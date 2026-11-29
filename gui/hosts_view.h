@@ -88,6 +88,7 @@ public:
 	QStringList granted() const;
 
 private:
+	void resizeEvent(class QResizeEvent *event) override;
 	struct fzn_gui_rpc *m_rpc;
 
 	QTableWidget *m_table;

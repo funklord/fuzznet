@@ -1865,6 +1865,20 @@ SABOTAGES = [
 		"a share from the contacts page is asked at the level chosen -- sec 1557",
 	),
 	(
+		"contacts-view-key-column-kept-narrow",
+		"gui/contacts_view.cpp",
+		"\tconst bool narrow = fzn_phone_layout(event->size().width());\n",
+		"\tconst bool narrow = false;\n",
+		"a phone's width folds the key column away -- sec 1558",
+	),
+	(
+		"hosts-view-key-column-kept-narrow",
+		"gui/hosts_view.cpp",
+		"\tconst bool narrow = fzn_phone_layout(event->size().width());\n",
+		"\tconst bool narrow = false;\n",
+		"a phone's width folds the key column away -- sec 1558",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

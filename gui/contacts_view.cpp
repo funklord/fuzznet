@@ -2,6 +2,7 @@
 #include "contacts_view.h"
 #include "combo.h"
 #include "plain_label.h"
+#include "phone_layout.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
 #include "qr_view.h"
@@ -18,6 +19,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QVector>
@@ -741,4 +743,15 @@ void fzn_contacts_view::read_shared(const QString &name)
 	m_shared->setText(n ? tr("%1 may fetch %n file(s) from this host: %2.", nullptr, (int)n)
 	                              .arg(name, files.join(QStringLiteral(", ")))
 	                    : tr("%1 may fetch none of this host's files.").arg(name));
+}
+
+/* A PHONE'S WIDTH, sec 1558 -- below sec 1271's line, or as the host pins
+ * it: the key column folds away, choosing a row saying the whole key
+ * (secs 1546, 1556). */
+void fzn_contacts_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	const bool narrow = fzn_phone_layout(event->size().width());
+	m_contacts->setColumnHidden(1, narrow);
+	m_requests->setColumnHidden(1, narrow);
 }

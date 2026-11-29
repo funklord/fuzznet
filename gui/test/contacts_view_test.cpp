@@ -11,6 +11,7 @@
 
 #include <QApplication>
 #include <QPushButton>
+#include <QTableWidget>
 #include <QLineEdit>
 
 #include <stdio.h>
@@ -304,6 +305,16 @@ int main(int argc, char **argv)
 		      "a card asked inline was not read as add_contact reads one");
 	}
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
+	/* A PHONE'S WIDTH FOLDS THE KEY COLUMN AWAY (sec 1558), and a wide one
+	 * brings it back. */
+	{
+		auto *t = v.findChild<QTableWidget *>();
+		v.show();
+		v.resize(320, 600);
+		const bool folded = t && t->isColumnHidden(1);
+		v.resize(800, 600);
+		CHECK(folded && !t->isColumnHidden(1), "the key column did not fold away at a phone's width");
+	}
 
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");

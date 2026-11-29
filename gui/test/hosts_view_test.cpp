@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QLabel>
 #include <QPushButton>
+#include <QTableWidget>
 
 #include <stdio.h>
 #include <string.h>
@@ -204,6 +205,16 @@ int main(int argc, char **argv)
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+	/* A PHONE'S WIDTH FOLDS THE KEY COLUMN AWAY (sec 1558), and a wide one
+	 * brings it back. */
+	{
+		auto *t = v.findChild<QTableWidget *>();
+		v.show();
+		v.resize(320, 600);
+		const bool folded = t && t->isColumnHidden(1);
+		v.resize(800, 600);
+		CHECK(folded && !t->isColumnHidden(1), "the key column did not fold away at a phone's width");
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

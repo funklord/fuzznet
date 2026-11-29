@@ -105,6 +105,7 @@ public:
 	QString shared() const;
 
 private:
+	void resizeEvent(class QResizeEvent *event) override;
 	struct fzn_gui_rpc *m_rpc;
 	struct keys;
 	keys *m_keys; /* each row's full key, contacts' and requests' */

@@ -79363,3 +79363,18 @@ only for an active contact chosen: shown always, it pushed the view's own
 status off an 80x24 terminal, which the qtty render gate caught. Test:
 `contacts_view_test` -- shared at about 10 km and stopped, each asked
 of the node by name and level and said. Sabotage: one, probed.
+
+## 1558. Contacts and hosts at a phone's width
+
+fuzzypickles' contacts and hosts comparisons (inbox 20261127T0955Z,
+20261127T0950Z): both pages fold for a phone. Ours fitted 320 px only by
+squeezing every column. At a phone's width -- sec 1271's line,
+`fzn_phone_layout`, which a host may pin -- the key column now folds away
+in both: the contacts and requests tables, and the hosts table. Choosing
+a row still says the whole
+key (secs 1546, 1556), so nothing is lost but the glance. Tests:
+`contacts_view_test`, `hosts_view_test` -- shown at 320 px the column is
+hidden, at 800 px back. The first cut folded under 400 px, copied from
+the reach view (sec 1196); sec 1271 had moved the line to 600 for that
+very reason, and three views had been wrong at 400. Sabotage: two,
+probed.

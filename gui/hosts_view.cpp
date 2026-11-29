@@ -1,6 +1,7 @@
 /* This user's other hosts, as a widget: gui/hosts_view.h, sec 1124. */
 #include "hosts_view.h"
 #include "plain_label.h"
+#include "phone_layout.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
 #include "qr_view.h"
@@ -14,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -438,3 +440,12 @@ bool fzn_hosts_view::apply_chain()
 	return true;
 }
 
+/* A PHONE'S WIDTH, sec 1558 -- below sec 1271's line, or as the host pins
+ * it: the key column folds away, choosing a row saying the whole key
+ * (secs 1546, 1556). */
+void fzn_hosts_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	const bool narrow = fzn_phone_layout(event->size().width());
+	m_table->setColumnHidden(1, narrow);
+}
