@@ -1795,6 +1795,13 @@ SABOTAGES = [
 		"a file not known yet keeps its wait -- sec 1551",
 	),
 	(
+		"group-view-stale-roster",
+		"gui/group_view.cpp",
+		"\tif (name != m_group) {\n\t\tm_members->clear();\n",
+		"\tif (0) {\n\t\tm_members->clear();\n",
+		"another group chosen empties the roster at once -- sec 1552",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

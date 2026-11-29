@@ -179,6 +179,15 @@ int main(int argc, char **argv)
 	watered = 2;
 	CHECK(v.refresh() && v.members().filter("dan").value(0).endsWith(" -- has 3 of your 5 lines"),
 	      "a member holding some of this host's lines was not said as a count of them");
+	/* ANOTHER GROUP CHOSEN (sec 1552): the old rows gone at once, so a
+	 * failed refresh leaves no stale names under the new title. */
+	silent = 1;
+	v.set_group("work");
+	CHECK(!v.refresh() && v.members().isEmpty() && v.addable().isEmpty(),
+	      "another group chosen kept the old group's members");
+	silent = 0;
+	v.set_group("family");
+	(void)v.refresh();
 	watered = 0;
 	/* AN UNREADABLE EARLIER-LINES SETTING (sec 1540): the roster shown,
 	 * the setting unoffered and said. */

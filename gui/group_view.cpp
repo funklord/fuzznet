@@ -90,6 +90,17 @@ fzn_group_view::~fzn_group_view() { delete m_rpc; }
 
 void fzn_group_view::set_group(const QString &name)
 {
+	/* EMPTIED ON A CHANGE, sec 1552: a refresh of the new group that fails
+	 * left the old group's members under the new one's title
+	 * (fuzzypickles' test_the_roster_follows_the_selection). */
+	if (name != m_group) {
+		m_members->clear();
+		m_contacts->clear();
+		m_members->setAccessibleName(tr("Members"));
+		m_admin = false;
+		m_earlier_known = false;
+		enable();
+	}
 	m_group = name;
 	m_title->setText(name);
 }

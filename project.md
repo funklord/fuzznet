@@ -79273,3 +79273,12 @@ so nothing waits forever unseen. Their terminal does the same (their
 e65b839c). Two entries named lines this changed and were retargeted.
 Test: `conversation_view_test` -- a file not known yet keeps its wait.
 Sabotage: one new, two retargeted, each probed.
+
+## 1552. Another group chosen empties the roster at once
+
+fuzzypickles hosting `group_view`: `set_group` changed the title and
+kept the old rows until a refresh succeeded, and a refresh that fails
+returns early without clearing -- so a failed refresh of group B showed
+group A's members under B's title. Choosing another group now empties
+the members, the contacts offered, the count and the admin's rights at
+once. Test: `group_view_test`. Sabotage: one, probed.
