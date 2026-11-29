@@ -1,6 +1,7 @@
 /* How this host is reached, as a widget: gui/reach_view.h, sec 1134. */
 #include "reach_view.h"
 #include "plain_label.h"
+#include "phone_layout.h"
 #include "keep_place.h"
 #include "size_words.h"
 
@@ -22,8 +23,6 @@ extern "C" {
 
 #include <string.h>
 
-/* Narrower than this, the columns a phone can do without are hidden. */
-#define NARROW_PX 400
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -350,7 +349,8 @@ void fzn_reach_view::narrow(bool yes)
 void fzn_reach_view::resizeEvent(QResizeEvent *event)
 {
 	QWidget::resizeEvent(event);
-	narrow(event->size().width() < NARROW_PX);
+	/* A PHONE BY SEC 1271'S LINE, or as the host pins it (sec 1560). */
+	narrow(fzn_phone_layout(event->size().width()));
 }
 
 QString fzn_reach_view::outside() const { return m_outside->text(); }

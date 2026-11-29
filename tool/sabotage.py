@@ -1900,6 +1900,20 @@ SABOTAGES = [
 		"a scanned code that is not a card is refused as one -- sec 1559",
 	),
 	(
+		"leg-view-phone-at-400",
+		"gui/leg_view.cpp",
+		"\tnarrow(fzn_phone_layout(event->size().width()));\n",
+		"\tnarrow(event->size().width() < 400);\n",
+		"a Pixel's 411 dp is laid out for a phone -- secs 1271, 1560",
+	),
+	(
+		"reach-view-phone-at-400",
+		"gui/reach_view.cpp",
+		"\tnarrow(fzn_phone_layout(event->size().width()));\n",
+		"\tnarrow(event->size().width() < 400);\n",
+		"a Pixel's 411 dp is laid out for a phone -- secs 1271, 1560",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",
@@ -18453,7 +18467,7 @@ SABOTAGES = [
 	(
 		"reach-view-never-narrow",
 		"gui/reach_view.cpp",
-		"\tnarrow(event->size().width() < NARROW_PX);\n",
+		"\tnarrow(fzn_phone_layout(event->size().width()));\n",
 		"\tnarrow(false);\n",
 		"a phone's width keeps every column -- sec 1196",
 	),

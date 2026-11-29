@@ -79409,3 +79409,17 @@ Tests: `contacts_view_test` -- two wrapped cards each asked; a drawn card
 scanned is asked once and seen again passed over; a code not a card
 refused. `devices_view_test` unchanged and passing. Sabotage: three new,
 one moved, probed.
+
+## 1560. The leg and reach views follow the phone line
+
+Sec 1271 moved the phone line from 400 px to 600, Android's compact
+class, and let a host pin it, because three views at 400 kept a Pixel's
+411 dp at desktop columns. Two more were still at 400: the leg view
+(sec 1210) and the reach view (sec 1196), each with its own `NARROW_PX`.
+Found writing sec 1558, which copied the reach view's 400 at first. Both
+now ask `fzn_phone_layout`, so a host's pin reaches them too; no view
+keeps a width of its own (`grep NARROW_PX gui/` is empty). Tests:
+`leg_view_test`, `reach_view_test` -- at 500 px each is laid out for a
+phone, at 800 not. Sabotage: `leg-view-phone-at-400` and
+`reach-view-phone-at-400`, and `reach-view-never-narrow` retargeted,
+each probed.

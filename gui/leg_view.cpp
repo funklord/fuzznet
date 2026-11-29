@@ -1,6 +1,7 @@
 /* This host's legs, as a widget: leg_view.h, sec 1210. */
 #include "leg_view.h"
 #include "plain_label.h"
+#include "phone_layout.h"
 #include "size_words.h"
 #include "rpc_ask.h"
 
@@ -9,8 +10,6 @@
 #include <QResizeEvent>
 #include <QTableWidget>
 #include <QVBoxLayout>
-
-#define NARROW_PX 400
 
 enum { COL_ADDRESS, COL_OVER, COL_LATENCY, COL_ANSWERED, COL_COST, COL_BUDGET, COLS };
 
@@ -100,7 +99,7 @@ bool fzn_leg_view::refresh()
 	m_summary->setText(legs->count ? tr("%1 leg(s), %2 answering").arg(legs->count).arg(answering)
 	                               : tr("No legs yet: nothing has been asked of a peer."));
 	delete legs;
-	narrow(width() < NARROW_PX);
+	narrow(fzn_phone_layout(width()));
 	return true;
 }
 
@@ -134,5 +133,6 @@ void fzn_leg_view::narrow(bool yes)
 void fzn_leg_view::resizeEvent(QResizeEvent *event)
 {
 	QWidget::resizeEvent(event);
-	narrow(event->size().width() < NARROW_PX);
+	/* A PHONE BY SEC 1271'S LINE, or as the host pins it (sec 1560). */
+	narrow(fzn_phone_layout(event->size().width()));
 }

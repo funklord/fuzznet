@@ -63,6 +63,15 @@ int main(int argc, char **argv)
 	v.narrow(true);
 	CHECK(v.rows().value(0) == "192.0.2.7:4000 | 9 of 10", "a narrow view kept more than address and answers");
 	v.narrow(false);
+	/* A PIXEL'S 411 DP IS A PHONE (sec 1560): sec 1271's line, not 400. */
+	v.show();
+	v.resize(500, 400);
+	app.processEvents();
+	CHECK(v.rows().value(0) == "192.0.2.7:4000 | 9 of 10", "a 500 px view was not laid out for a phone");
+	v.resize(800, 400);
+	app.processEvents();
+	CHECK(v.rows().value(0).count(QStringLiteral(" | ")) > 1, "an 800 px view stayed laid out for a phone");
+	v.hide();
 
 	/* A NODE FROM BEFORE SEC 1210: nine fields, read, the rest unsaid. */
 	legs = "ok 1 0 0 192.0.2.7:4000,42,25,1,3,10,9,9,9\n";

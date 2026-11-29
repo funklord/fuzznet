@@ -103,6 +103,10 @@ int main(int argc, char **argv)
 		v.resize(300, 600);
 		app.processEvents();
 		CHECK(seen && seen->isColumnHidden(1), "a phone's width kept who reported each address");
+		/* A PIXEL'S 411 DP IS A PHONE (sec 1560): sec 1271's line, not 400. */
+		v.resize(500, 600);
+		app.processEvents();
+		CHECK(seen && seen->isColumnHidden(1), "a 500 px view was not laid out for a phone");
 		v.resize(800, 600);
 		app.processEvents();
 		CHECK(seen && !seen->isColumnHidden(1), "a desktop's width hid who reported each address");
