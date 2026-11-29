@@ -162,6 +162,27 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	}
 	m_address_row->hide();
 	col->addWidget(m_address_row);
+	/* WHAT THE CHOSEN CONTACT SEES OF YOU, set here (sec 1557). */
+	{
+		auto *share_row = new QHBoxLayout;
+		m_precision = new fzn_combo_box(this);
+		m_precision->addItem(tr("Exactly"));
+		m_precision->addItem(tr("To about 1 km"));
+		m_precision->addItem(tr("To about 10 km"));
+		m_precision->setAccessibleName(tr("How exactly they see your location"));
+		m_share = new QPushButton(tr("Share my location"), this);
+		m_unshare = new QPushButton(tr("Stop sharing"), this);
+		/* TWO LINES, so a 320 px screen holds them (sec 1503). */
+		share_row->addWidget(m_share);
+		share_row->addWidget(m_unshare);
+		col->addWidget(m_precision);
+		col->addLayout(share_row);
+		connect(m_share, &QPushButton::clicked, [this]() { (void)share_location(m_precision->currentIndex()); });
+		connect(m_unshare, &QPushButton::clicked, [this]() { (void)stop_sharing(); });
+		m_precision->hide();
+		m_share->hide();
+		m_unshare->hide();
+	}
 	col->addWidget(m_shared);
 	col->addWidget(m_status);
 
@@ -303,6 +324,34 @@ QString fzn_contacts_view::contact_detail(int row) const
 	                                                                         : tr("sees your location exactly");
 	return tr("%1. Their key: %2. %3 %4.")
 	        .arg(where, groups.join(QLatin1Char(' ')), item->text(), location);
+}
+
+bool fzn_contacts_view::share_location(int precision) { return set_share(true, precision); }
+
+bool fzn_contacts_view::stop_sharing() { return set_share(false, 0); }
+
+bool fzn_contacts_view::set_share(bool on, int precision)
+{
+	const int row = m_contacts->currentRow();
+	int siblings = 0;
+
+	if (row < 0 || row >= m_keys->contact.size() || m_keys->state.at(row) != FZN_RPC_CONTACT_ACTIVE
+	    || precision < 0 || precision > FZN_RPC_LOCATION_PRECISION_MAX)
+		return false;
+	const QString name = m_contacts->item(row, 0)->text();
+	const QByteArray who = name.toUtf8();
+	if (fzn_rpc_location_share(&m_rpc->c, who.constData(), (size_t)who.size(), on ? 1 : 0, (uint8_t)precision,
+	                           &siblings)
+	    != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	/* READ BACK, not assumed (sec 1556's reason): the refresh asks the node
+	 * who sees what, and the detail says it. */
+	refresh();
+	say(on ? tr("%1 sees your location now, %2.").arg(name, m_precision->itemText(precision).toLower())
+	       : tr("%1 no longer sees your location.").arg(name));
+	return true;
 }
 
 bool fzn_contacts_view::card_drawn() const { return m_card_qr->has_code(); }
@@ -505,6 +554,14 @@ void fzn_contacts_view::select_contact(int row)
 	m_shared->clear();
 	if (chosen && state == FZN_RPC_CONTACT_ACTIVE)
 		read_shared(m_contacts->item(row, 0)->text());
+	/* THE SHARE ROW FOR AN ACTIVE CONTACT CHOSEN ONLY (sec 1557): shown
+	 * always, it pushed the view's own status off an 80x24 terminal. */
+	{
+		const bool active = chosen && m_keys->state.at(row) == FZN_RPC_CONTACT_ACTIVE;
+		m_precision->setVisible(active);
+		m_share->setVisible(active);
+		m_unshare->setVisible(active);
+	}
 	m_remove->setEnabled(chosen);
 	m_approve->setEnabled(false);
 	m_reject->setEnabled(false);

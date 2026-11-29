@@ -66,6 +66,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 aaaa000000000000\n");
 	if (!strcmp(line, "get file " PHOTO))
 		return (size_t)snprintf(reply, cap, "ok 1 1 2048 whole private 0\n");
+	/* A SHARE ASKED OR STOPPED (sec 1557). */
+	if (!strncmp(line, "grant stream location ", 22) || !strncmp(line, "revoke stream location ", 23)) {
+		snprintf(last, sizeof last, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	/* BOB SEES THIS USER'S LOCATION, to about 1 km (sec 1556). */
 	if (!strcmp(line, "list stream location granted 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 bob,1\n");
@@ -231,6 +236,17 @@ int main(int argc, char **argv)
 	CHECK(v.contact_detail(0).contains(". Their key: ") && v.contact_detail(0).endsWith("bob sees your location to about 1 km.")
 	              && v.contact_detail(1).endsWith("alice does not see your location."),
 	      "a contact chosen did not say its key and whether it sees this user's location");
+	/* SHARED FROM THIS PAGE (sec 1557): the grant asked by name and level,
+	 * read back after; stopped the same way. */
+	v.select_contact(1);
+	last[0] = '\0';
+	CHECK(v.share_location(2) && !strcmp(last, "grant stream location alice 2")
+	              && v.status() == "alice sees your location now, to about 10 km.",
+	      "a share from the contacts page was not asked of the node and said");
+	last[0] = '\0';
+	CHECK(v.stop_sharing() && !strcmp(last, "revoke stream location alice")
+	              && v.status() == "alice no longer sees your location.",
+	      "stopping a share from the contacts page was not asked of the node and said");
 	/* MY CARD AS A CODE (sec 1555): drawn when Copy my card is pressed. */
 	{
 		QPushButton *copy = nullptr;

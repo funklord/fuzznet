@@ -79347,3 +79347,19 @@ reads it from `list stream location granted`, and the view never called
 it, so every contact would have read as unshared. It is called after the
 listing now. Test: `contacts_view_test` -- bob, shared to about 1 km, said
 so; alice, not shared, said so. Sabotage: one, probed.
+
+## 1557. Location shared from the contacts page
+
+fuzzypickles' contacts comparison (inbox 20261127T0955Z, item 7): its
+page shares this user's location with a contact -- the precision, share,
+change, stop -- and reads back what the node took. Ours did that only in
+the location view. The contacts page now has the same, for the contact
+chosen: a precision (exactly, to about 1 km, to about 10 km) and "Share
+my location" / "Stop sharing", asked as the location view asks
+(`fzn_rpc_location_share`), then read back by a refresh and said in the
+contact's detail (sec 1556). Two lines, so a 320 px screen still holds
+the view: the first try in one row failed its width check. The row shows
+only for an active contact chosen: shown always, it pushed the view's own
+status off an 80x24 terminal, which the qtty render gate caught. Test:
+`contacts_view_test` -- shared at about 10 km and stopped, each asked
+of the node by name and level and said. Sabotage: one, probed.

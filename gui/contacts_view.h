@@ -85,6 +85,11 @@ public:
 	 * whole key in groups, and whether and how exactly it sees this user's
 	 * location. */
 	QString contact_detail(int row) const;
+	/* THE CHOSEN CONTACT SEES THIS USER'S LOCATION, or no longer does (sec
+	 * 1557), from this page as from the location view: `precision` a
+	 * fzn_rpc_location_precision_t. Whether the node took it. */
+	bool share_location(int precision);
+	bool stop_sharing();
 	QString request_detail(int row) const;
 	bool use_card_address(int row);
 	bool add_contact(const QString &card, const QString &name);
@@ -115,6 +120,9 @@ private:
 	QPushButton *m_my_card;
 	QPushButton *m_add;
 	QWidget *m_card_row;
+	class QComboBox *m_precision = nullptr;
+	QPushButton *m_share = nullptr, *m_unshare = nullptr;
+	bool set_share(bool on, int precision);
 	class fzn_qr_view *m_card_qr = nullptr;
 	std::function<QString(const QString &)> m_veto;
 	bool vetoed(const QString &name);

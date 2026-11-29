@@ -1858,6 +1858,13 @@ SABOTAGES = [
 		"who sees this user's location is read back with the contacts -- sec 1556",
 	),
 	(
+		"contacts-view-share-level-dropped",
+		"gui/contacts_view.cpp",
+		"\tif (fzn_rpc_location_share(&m_rpc->c, who.constData(), (size_t)who.size(), on ? 1 : 0, (uint8_t)precision,\n",
+		"\tif (fzn_rpc_location_share(&m_rpc->c, who.constData(), (size_t)who.size(), on ? 1 : 0, (uint8_t)0,\n",
+		"a share from the contacts page is asked at the level chosen -- sec 1557",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",
