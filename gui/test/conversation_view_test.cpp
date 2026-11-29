@@ -335,7 +335,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		 * export, written where it was told. */
 		const char *to = strrchr(line, ' ');
 		if (to && strstr(to, "/save-")) {
-			FILE *f = fopen(to + 1, "wb");
+			/* A NEW FILE ONLY, as node/files.c opens it (O_EXCL, sec 1570). */
+			FILE *f = fopen(to + 1, "wbx");
 			if (f) {
 				fputs("exported bytes", f);
 				fclose(f);

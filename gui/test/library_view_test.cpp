@@ -72,7 +72,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			if (movie && off + n > MOVIE_REACHED)
 				return (size_t)snprintf(reply, cap, "error the fetch has not reached that range yet\n");
 			QFile out(QString::fromUtf8(path));
-			if (!out.open(QIODevice::WriteOnly))
+			/* A NEW FILE ONLY, as the node writes a range (sec 1570). */
+			if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly))
 				return (size_t)snprintf(reply, cap, "error no\n");
 			out.write(QByteArray((int)n, movie ? 'm' : 's'));
 			return (size_t)snprintf(reply, cap, movie ? "ok partial\n" : "ok whole\n");

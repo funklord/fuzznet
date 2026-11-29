@@ -150,7 +150,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	    && (!strncmp(hex, "2121", 4) || !strncmp(hex, "2626", 4) || !strncmp(hex, "2828", 4))) {
 		const QByteArray &b = hex[1] == '1' ? jpeg : hex[1] == '6' ? thumbed : big;
 		QFile out(QString::fromUtf8(path));
-		if (off > (unsigned long long)b.size() || !out.open(QIODevice::WriteOnly))
+		/* A NEW FILE ONLY, as the node writes a range (sec 1570). */
+		if (off > (unsigned long long)b.size() || !out.open(QIODevice::WriteOnly | QIODevice::NewOnly))
 			return (size_t)snprintf(reply, cap, "error no\n");
 		out.write(b.mid((int)off, (int)n));
 		if (&b == &big)
