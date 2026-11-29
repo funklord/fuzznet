@@ -25,9 +25,7 @@
 
 #include <string.h>
 
-#ifdef FZN_QR_DECODE_ON
-#include "../qr/decode.h"
-#endif
+#include "qr_frame.h"
 extern "C" {
 #include "../node/invite.h"
 }
@@ -57,8 +55,8 @@ static QString failed_words(const fzn_gui_rpc *r)
 }
 
 fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_keys(new keys), m_scanner(nullptr), m_scan_width(0),
-      m_scan_height(0), m_join_looks(0)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_keys(new keys), m_reader(new fzn_qr_frame_reader),
+      m_join_looks(0)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
@@ -214,9 +212,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 fzn_devices_view::~fzn_devices_view()
 {
 	delete m_camera;
-#ifdef FZN_QR_DECODE_ON
-	fzn_qr_scanner_free(m_scanner);
-#endif
+	delete m_reader;
 	delete m_keys;
 	delete m_rpc;
 }
@@ -463,39 +459,18 @@ bool fzn_devices_view::can_scan()
 bool fzn_devices_view::scan_frame(const QImage &frame)
 {
 #ifdef FZN_QR_DECODE_ON
-	uint8_t text[FZN_INVITE_TEXT_MAX + 64u];
-	unsigned w = (unsigned)frame.width(), h = (unsigned)frame.height();
-	QImage gray;
-	QByteArray rows;
-	int n;
-
 	/* A JOIN UNDER WAY takes no second code: the frames that follow the one
 	 * read are the same code, again and again. */
 	if (m_join_looks || frame.isNull())
 		return false;
-	gray = frame.convertToFormat(QImage::Format_Grayscale8);
-	if (!m_scanner || m_scan_width != w || m_scan_height != h) {
-		fzn_qr_scanner_free(m_scanner);
-		m_scanner = fzn_qr_scanner_new(w, h);
-		m_scan_width = m_scanner ? w : 0;
-		m_scan_height = m_scanner ? h : 0;
-		if (!m_scanner)
-			return false;
-	}
-	/* ROWS END TO END, as the decoder reads them: a QImage pads each row to
-	 * four bytes. */
-	rows.resize((int)(w * h));
-	for (unsigned y = 0; y < h; y++)
-		memcpy(rows.data() + (size_t)y * w, gray.constScanLine((int)y), w);
-	n = fzn_qr_scan_frame(m_scanner, (const uint8_t *)rows.constData(), w, h, text, sizeof(text));
-	if (n <= 0)
+	const QByteArray text = m_reader->read(frame, FZN_INVITE_TEXT_MAX + 64u);
+	if (text.isEmpty())
 		return false;
-	if ((size_t)n < sizeof(FZN_INVITE_TEXT_PREFIX) - 1u
-	    || memcmp(text, FZN_INVITE_TEXT_PREFIX, sizeof(FZN_INVITE_TEXT_PREFIX) - 1u)) {
+	if (!text.startsWith(FZN_INVITE_TEXT_PREFIX)) {
 		m_status->setText(tr("That code is not a join code. Scan the code shown under \"Make a code\" on your other host."));
 		return false;
 	}
-	m_join_code->setText(QString::fromLatin1((const char *)text, n));
+	m_join_code->setText(QString::fromLatin1(text));
 	return join(m_join_code->text());
 #else
 	(void)frame;

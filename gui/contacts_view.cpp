@@ -6,6 +6,8 @@
 #include "choose_accessible.h"
 #include "keep_place.h"
 #include "qr_view.h"
+#include "qr_frame.h"
+#include "camera_feed.h"
 
 #include "rpc_ask.h"
 
@@ -117,21 +119,58 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_card->setAccessibleName(tr("Their card"));
 	auto *ask_card = new QPushButton(tr("Ask"), m_card_row);
 	auto *cancel_card = new QPushButton(tr("Cancel"), m_card_row);
+	/* THEIR CARD SCANNED (sec 1559), as the devices view scans a join
+	 * code: a phone's camera at the card another phone shows. */
+	m_reader = new fzn_qr_frame_reader;
+	m_scan_card = new QPushButton(tr("Scan"), m_card_row);
+	m_scan_card->setAccessibleName(tr("Scan their card with the camera"));
+	m_scan_card->setEnabled(fzn_qr_frame_reader::built() && fzn_camera_feed::built());
+	m_camera = new fzn_camera_feed(
+	        this,
+	        [this](const QImage &frame) {
+		        if (scan_frame(frame))
+			        stop_camera();
+	        },
+	        [this]() {
+		        m_scan_card->setText(tr("Scan"));
+		        say(m_camera->why());
+	        });
+	m_camera->set_gray(true);
+	/* THE CARD ON A LINE OF ITS OWN, its acts under it: four in a row were
+	 * wider than a 320 px screen (sec 1559). */
 	{
-		auto *row = new QHBoxLayout(m_card_row);
-		row->addWidget(m_card, 1);
+		auto *card_col = new QVBoxLayout(m_card_row);
+		auto *row = new QHBoxLayout;
+		card_col->addWidget(m_card);
 		row->addWidget(ask_card);
+		row->addWidget(m_scan_card);
 		row->addWidget(cancel_card);
+		row->addStretch(1);
+		card_col->addLayout(row);
 	}
 	m_card_row->hide();
+	connect(m_scan_card, &QPushButton::clicked, [this]() {
+		if (m_camera->running()) {
+			stop_camera();
+			return;
+		}
+		if (!m_camera->start()) {
+			say(m_camera->why());
+			return;
+		}
+		m_scanned.clear();
+		m_scan_card->setText(tr("Stop the camera"));
+		say(tr("Point the camera at the card on their screen."));
+	});
 	connect(ask_card, &QPushButton::clicked, [this]() {
-		if (add_contact(m_card->text(), m_name->text())) {
+		if (add_cards(m_card->text())) {
 			m_card->clear();
 			m_card_row->hide();
 		}
 	});
 	connect(m_card, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });
 	connect(cancel_card, &QPushButton::clicked, [this]() {
+		stop_camera();
 		m_card->clear();
 		m_card_row->hide();
 	});
@@ -248,6 +287,8 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 
 fzn_contacts_view::~fzn_contacts_view()
 {
+	delete m_camera;
+	delete m_reader;
 	delete m_keys;
 	delete m_rpc;
 }
@@ -355,6 +396,70 @@ bool fzn_contacts_view::set_share(bool on, int precision)
 	       : tr("%1 no longer sees your location.").arg(name));
 	return true;
 }
+
+int fzn_contacts_view::add_cards(const QString &text)
+{
+	static const QString prefix = QStringLiteral("FZC1:");
+	/* SPLIT ON THE PREFIX, not on spaces: a card may come wrapped, and its
+	 * base32 holds no colon, so FZC1: begins a card and nothing else. */
+	const QString flat = text.simplified().remove(QLatin1Char(' '));
+	QStringList cards;
+	int asked = 0, refused = 0;
+	QString last_refusal;
+
+	for (int at = flat.indexOf(prefix); at >= 0;) {
+		const int next = flat.indexOf(prefix, at + prefix.size());
+		cards << flat.mid(at, next < 0 ? -1 : next - at);
+		at = next;
+	}
+	if (cards.size() <= 1)
+		return add_contact(text, m_name->text()) ? 1 : 0;
+	for (const QString &card : cards) {
+		if (add_contact(card, QString())) {
+			asked++;
+		} else {
+			refused++;
+			last_refusal = status();
+		}
+	}
+	say(refused ? tr("Asked %1 of %2 cards to be contacts; the last refused: %3")
+	                      .arg(asked)
+	                      .arg(cards.size())
+	                      .arg(last_refusal)
+	            : tr("Asked all %1 cards to be contacts; they answer from their requests.").arg(asked));
+	return asked;
+}
+
+bool fzn_contacts_view::scan_frame(const QImage &frame)
+{
+	if (!fzn_qr_frame_reader::built()) {
+		say(tr("This build cannot read a code from a picture. Paste the card instead."));
+		return false;
+	}
+	const QByteArray text = m_reader->read(frame, 4400u);
+	/* THE SAME CARD AGAIN is the frames after the one read: asked once. */
+	if (text.isEmpty() || text == m_scanned)
+		return false;
+	m_scanned = text;
+	if (!text.startsWith("FZC1:")) {
+		say(tr("That code is not a card. Scan the code under Copy my card on their screen."));
+		return false;
+	}
+	m_card->setText(QString::fromLatin1(text));
+	if (!add_contact(m_card->text(), m_name->text()))
+		return false;
+	m_card->clear();
+	m_card_row->hide();
+	return true;
+}
+
+void fzn_contacts_view::stop_camera()
+{
+	m_camera->stop();
+	m_scan_card->setText(tr("Scan"));
+}
+
+bool fzn_contacts_view::camera_running() const { return m_camera->running(); }
 
 bool fzn_contacts_view::card_drawn() const { return m_card_qr->has_code(); }
 

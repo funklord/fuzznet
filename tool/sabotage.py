@@ -1879,6 +1879,27 @@ SABOTAGES = [
 		"a phone's width folds the key column away -- sec 1558",
 	),
 	(
+		"contacts-view-cards-taken-whole",
+		"gui/contacts_view.cpp",
+		"\tif (cards.size() <= 1)\n",
+		"\tif (true)\n",
+		"several cards pasted together are each asked -- sec 1559",
+	),
+	(
+		"contacts-view-scan-asks-again",
+		"gui/contacts_view.cpp",
+		"\tif (text.isEmpty() || text == m_scanned)\n",
+		"\tif (text.isEmpty())\n",
+		"a card the camera keeps seeing is asked once -- sec 1559",
+	),
+	(
+		"contacts-view-scan-any-code",
+		"gui/contacts_view.cpp",
+		"\tif (!text.startsWith(\"FZC1:\")) {\n",
+		"\tif (false) {\n",
+		"a scanned code that is not a card is refused as one -- sec 1559",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",
@@ -18158,10 +18179,10 @@ SABOTAGES = [
 	),
 	(
 		"devices-view-scan-padded-rows",
-		"gui/devices_view.cpp",
-		"\t\tmemcpy(rows.data() + (size_t)y * w, gray.constScanLine((int)y), w);\n",
-		"\t\tmemcpy(rows.data() + (size_t)y * w, gray.constBits() + (size_t)y * w, w);\n",
-		"a picture whose width is not a multiple of four is read slanted, and its code never found -- sec 1158",
+		"gui/qr_frame.h",
+		"\t\t\tmemcpy(rows.data() + (size_t)y * w, gray.constScanLine((int)y), w);\n",
+		"\t\t\tmemcpy(rows.data() + (size_t)y * w, gray.constBits() + (size_t)y * w, w);\n",
+		"a picture whose width is not a multiple of four is read slanted, and its code never found -- secs 1158, 1559",
 	),
 	(
 		"camera-feed-every-frame",

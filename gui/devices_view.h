@@ -45,7 +45,6 @@ class QTimer;
 class fzn_qr_view;
 class fzn_camera_feed;
 struct fzn_gui_rpc;
-struct fzn_qr_scanner;
 
 class fzn_devices_view : public QWidget {
 public:
@@ -130,8 +129,7 @@ private:
 	QPushButton *m_join_found;
 	QTimer *m_look_timer;
 	fzn_camera_feed *m_camera;
-	struct fzn_qr_scanner *m_scanner; /* kept across frames of one size */
-	unsigned m_scan_width, m_scan_height;
+	class fzn_qr_frame_reader *m_reader; /* kept across frames (sec 1559) */
 	QTimer *m_join_timer;
 	int m_join_looks; /* looks left before the node's five minutes are up */
 	QLabel *m_status;

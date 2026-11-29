@@ -1491,7 +1491,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h \
-            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/library_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h \
+            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/library_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/notebook_view_test.cpp gui/test/retention_view_test.cpp \
@@ -4002,7 +4002,8 @@ $(QUIRC_OBJS): $(BUILD_DIR)/quirc-build/%.o: $(QUIRC_DIR)/lib/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) $(QUIRC_SAN_EXCEPT) -w -DQUIRC_MAX_REGIONS=65534 -I$(QUIRC_DIR)/lib -MMD -MP -c $< -o $@
 $(BUILD_DIR)/qr/decode.o: CFLAGS += -DQUIRC_MAX_REGIONS=65534 -I$(QUIRC_DIR)/lib
-$(BUILD_DIR)/gui/devices_view.o $(BUILD_DIR)/gui/test/devices_view_test.o: \
+$(BUILD_DIR)/gui/devices_view.o $(BUILD_DIR)/gui/test/devices_view_test.o \
+$(BUILD_DIR)/gui/contacts_view.o $(BUILD_DIR)/gui/test/contacts_view_test.o: \
 	CXXFLAGS += $(if $(QR_DECODE_ON),-DFZN_QR_DECODE_ON)
 QR_DECODE_OBJS := $(if $(QR_DECODE_ON),$(BUILD_DIR)/qr/decode.o $(QUIRC_OBJS))
 
@@ -4111,9 +4112,10 @@ $(BUILD_DIR)/gui/test/settings_view_test: $(BUILD_DIR)/gui/test/settings_view_te
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/contacts_view_test: $(BUILD_DIR)/gui/test/contacts_view_test.o \
                                        $(BUILD_DIR)/gui/contacts_view.o $(BUILD_DIR)/gui/qr_view.o \
-                                       $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/gui/camera_feed.o \
+                                       $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
+	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 # The devices view draws its code with the QR widget (sec 1122).
 $(BUILD_DIR)/gui/test/devices_view_test: $(BUILD_DIR)/gui/test/devices_view_test.o \
                                       $(BUILD_DIR)/gui/devices_view.o $(BUILD_DIR)/gui/qr_view.o \

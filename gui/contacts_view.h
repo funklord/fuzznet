@@ -93,6 +93,15 @@ public:
 	QString request_detail(int row) const;
 	bool use_card_address(int row);
 	bool add_contact(const QString &card, const QString &name);
+	/* SEVERAL CARDS AT ONCE (sec 1559): pasted together, each asked under
+	 * the name it offers; one alone takes the name box as add_contact
+	 * does. How many were asked. */
+	int add_cards(const QString &text);
+	/* A CARD READ FROM A PICTURE (sec 1559) -- a camera's frame -- and
+	 * asked as though pasted; the same card seen again is passed over.
+	 * Whether one was asked. */
+	bool scan_frame(const QImage &frame);
+	bool camera_running() const;
 
 	/* WHAT IS ON SCREEN: each contact as NAME KEY16, each request as
 	 * PROPOSED KEY16, the name line, and the status line. */
@@ -121,6 +130,11 @@ private:
 	QPushButton *m_my_card;
 	QPushButton *m_add;
 	QWidget *m_card_row;
+	class fzn_camera_feed *m_camera = nullptr;
+	class fzn_qr_frame_reader *m_reader = nullptr;
+	QPushButton *m_scan_card = nullptr;
+	QByteArray m_scanned;
+	void stop_camera();
 	class QComboBox *m_precision = nullptr;
 	QPushButton *m_share = nullptr, *m_unshare = nullptr;
 	bool set_share(bool on, int precision);

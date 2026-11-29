@@ -8,8 +8,13 @@
  */
 
 #include "../contacts_view.h"
+#include "../qr_frame.h"
+extern "C" {
+#include "../../qr/qr.h"
+}
 
 #include <QApplication>
+#include <QImage>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QLineEdit>
@@ -37,6 +42,31 @@ static int checks, failures;
 
 /* A REAL CARD, `get card ada` of a fuzznetd of 2026-11-26 (sec 1484): its
  * shape is what the view reads; its signature is the node's to check. */
+/* How many contacts were asked for (sec 1559). */
+static int contact_adds;
+
+/* A CODE AS A CAMERA WOULD SEE IT, drawn by this tree's encoder, as the
+ * devices test draws one (sec 1559). */
+static QImage drawn(const char *text, int scale)
+{
+	static uint8_t modules[177u * 177u];
+	size_t size = 0;
+
+	if (fzn_qr_encode(text, strlen(text), FZN_QR_LEVEL_M, modules, sizeof(modules), &size) != FZN_QR_OK)
+		return QImage();
+	int side = (int)(size + 2u * FZN_QR_QUIET) * scale;
+	QImage img(side, side, QImage::Format_RGB32);
+	img.fill(Qt::white);
+	for (size_t y = 0; y < size; y++)
+		for (size_t x = 0; x < size; x++)
+			if (modules[y * size + x])
+				for (int dy = 0; dy < scale; dy++)
+					for (int dx = 0; dx < scale; dx++)
+						img.setPixel((int)(x + FZN_QR_QUIET) * scale + dx,
+						             (int)(y + FZN_QR_QUIET) * scale + dy, 0xff000000u);
+	return img;
+}
+
 static const char ADA_CARD[] =
         "FZC1:AGKABOAB5RTAQKIVKUKS5DNW2F3EPQ3CRYRAE62BBN4G27PMAGNMWCD3ZG6ADBHMMYECSFKVCUXI3NWROZD4GYUOEIBHWQILPBWX33ABTLFQQ66JXRMNXJL334Q7JRLBB7LHXQTYC3G2RVJ2HDHUP4DM4M6WIPHY2L7HIAAAAAAGWCEPJGQ6YTQCYILIFBWOA66"
         "DZFW5THTYQUVRSTO7LZTLYD4E5NPNVOETSPKNOLOFWNBX2TZYA6ZPAYDWSPPXZQGF2EMLSQ6WIL5WXRHFN3AOBEYTENZOGAXDALRRUYIAAAADMFSGCAAAAAAAAAAAAACHWM4M336JJFCEDWS3PT4PN2YOAIX2T7L6CQAABMHQCITSLJ2T3APVPAVFMCHC2U4VQRUXGL5LCAZLPEUGQI7XZK2B26L7GP64DBYF";
@@ -95,6 +125,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strncmp(line, "add contact ", 12)) {
+		contact_adds++;
 		snprintf(last, sizeof last, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok %s\n", ZED);
 	}
@@ -272,6 +303,32 @@ int main(int argc, char **argv)
 	CHECK(v.add_contact(QString::fromLatin1(ADA_CARD), QString()) && !strncmp(last, "add contact ada ", 16)
 	              && v.status() == "Asked ada to be a contact; they answer from their requests.",
 	      "a card was not added under the name it offers, or not said");
+	last[0] = '\0';
+	/* SEVERAL CARDS AT ONCE (sec 1559), wrapped as a paste may wrap them:
+	 * each asked under the name it offers. */
+	{
+		const QString two = QString::fromLatin1(ADA_CARD) + QStringLiteral("\n  ") + QString::fromLatin1(ADA_CARD);
+		const int before = contact_adds;
+		CHECK(v.add_cards(two) == 2 && contact_adds == before + 2 && !strncmp(last, "add contact ada ", 16)
+		              && v.status().startsWith("Asked all 2 cards"),
+		      "two cards pasted together were not each asked");
+	}
+	/* A CARD SCANNED (sec 1559): asked once, though the camera sees it again. */
+	{
+		const int before = contact_adds;
+		v.set_name(QString());
+		const bool read = v.scan_frame(drawn(ADA_CARD, 3));
+		const bool again = v.scan_frame(drawn(ADA_CARD, 3));
+		if (fzn_qr_frame_reader::built())
+			CHECK(read && !again && contact_adds == before + 1 && !strncmp(last, "add contact ada ", 16),
+			      "a card scanned was not asked once");
+		else
+			CHECK(!read && !again && contact_adds == before && v.status().contains("cannot read a code"),
+			      "a build that cannot scan did not say so");
+		CHECK(!v.scan_frame(drawn("HELLO", 3))
+		              && v.status().contains(fzn_qr_frame_reader::built() ? "not a card" : "cannot read a code"),
+		      "a code that is not a card was not refused, said");
+	}
 	last[0] = '\0';
 	CHECK(!v.add_contact(QString::fromLatin1(ADA_CARD), QStringLiteral("bob")) && !last[0]
 	              && v.status().contains("already have a contact of that name"),

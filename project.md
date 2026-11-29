@@ -79378,3 +79378,34 @@ hidden, at 800 px back. The first cut folded under 400 px, copied from
 the reach view (sec 1196); sec 1271 had moved the line to 600 for that
 very reason, and three views had been wrong at 400. Sabotage: two,
 probed.
+
+## 1559. Several cards at once, and a card scanned with the camera
+
+fuzzypickles' contacts comparison (inbox 20261127T0955Z, items 2 and 5):
+its add form takes several at once, and reads a card with the camera.
+
+- **Several cards at once.** The inline card line (sec 1515) took one.
+  Cards pasted together are now each asked, under the name each offers
+  (`add_cards`); one alone still takes the name box. They are split on
+  `FZC1:`, not on spaces, since a paste may wrap a card and its base32
+  holds no colon. The line says "Asked all 2 cards", or how many of how
+  many and the last refusal.
+- **Scan.** Beside Ask, as the devices view scans a join code (sec
+  1158): the camera's frames are read until a card is found, which is
+  asked as though pasted. The same card seen again -- the frames after
+  the one read -- is passed over, so a refusal (a name already held) is
+  said once and the card stays in the box to rename and Ask. A code that
+  is not a card is said to be one. Without quirc the button is off and
+  a frame says this build cannot read a code.
+- **One reader for both.** The frame-to-text half of the devices view's
+  scan -- grey, rows packed end to end, a scanner kept per frame size --
+  moves into `gui/qr_frame.h` (`fzn_qr_frame_reader`), header-only and
+  compiled under the decoder's flag in both views; its padded-rows
+  sabotage moves with it and is still caught by the devices test.
+- The card and its acts are on two lines: four in one row were wider
+  than a 320 px screen.
+
+Tests: `contacts_view_test` -- two wrapped cards each asked; a drawn card
+scanned is asked once and seen again passed over; a code not a card
+refused. `devices_view_test` unchanged and passing. Sabotage: three new,
+one moved, probed.
