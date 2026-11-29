@@ -79593,3 +79593,36 @@ with the traffic view's names.
 Test: `share_view_test` -- a retired contact not offered; a picked file
 (the forced-staging seam, sec 1537) taken and sent through a staged
 copy, not by its own path. Sabotage: two, probed.
+
+## 1567. The picker tells its host, and keeps the pack chosen
+
+fuzzypickles will host the sticker picker as its Stickers page once it
+does three things theirs does (their message after sec 1566):
+
+- **Told to the host.** `on_log`, as the contacts, hosts and settings
+  views have (secs 1553, 1565): the fifteen places the status line was
+  set now go through one `say`.
+- **A batch's refusals, a line each.** Adding several files already said
+  "Kept 2 of 3." and each refused file's reason; each refused file is
+  now a line of its own to the host's log, before the summary.
+- **The pack chosen kept across a refresh.** A refresh made every tab
+  again and showed Recent, so a poll took the person off the pack they
+  were looking at. The pack is kept by its root and shown again.
+
+The rest of their list -- several files at once, specs as well as
+packs, `content://` staged, let go confirmed and held to the pack
+chosen, saved to a file, shown by root (secs 1298, 1515, 1532, 1562)
+-- was there. A first run's bundled pack is the host's own to offer.
+
+**The sticker editor moves here next.** Building packs is a feature
+another consumer could want, so it is fuzznet's (sec 1070), and
+fuzzypickles, whose editor it is, has handed it over: their
+`sticker_editor` and `text_box_canvas`, their five editor tests, and
+the properties to keep -- clashing names said, art read by its content,
+a message or name sticker's text box drawn and dragged on the art, a
+kind's fields greyed where it lacks them, a desktop and a phone layout,
+and the node building and keeping the pack (`put sticker SPEC`).
+
+Test: `sticker_picker_view_test` -- a refused file and the summary
+logged; the pack chosen still shown after a refresh. Sabotage: three,
+probed.

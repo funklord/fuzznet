@@ -626,9 +626,16 @@ int main(int argc, char **argv)
 		else
 			qputenv("XDG_CACHE_HOME", cache_was);
 	}
+	QStringList logged;
+	v.on_log([&logged](const QString &line) { logged << line; });
 	CHECK(!v.keep_files({ "/tmp/fzn-good.fzs", "/tmp/fzn-bad.fzs" })
 	              && v.status().startsWith("Kept 1 of 2.") && v.status().contains("fzn-bad.fzs: not a sticker pack"),
 	      "keeping two packs, one refused, was not said with why");
+	/* EACH REFUSED FILE A LINE, then the summary (sec 1567). */
+	CHECK(logged.size() >= 2 && logged.contains(QStringLiteral("fzn-bad.fzs: not a sticker pack"))
+	              && logged.last().startsWith("Kept 1 of 2."),
+	      "a batch's refused file and its summary were not told the host's log");
+	v.on_log(nullptr);
 
 	/* FINDING A STICKER, sec 1298: found by its words, shown as its tab
 	 * shows it, chosen with its box asking for words; none said; cleared,
@@ -709,6 +716,13 @@ int main(int argc, char **argv)
 		CHECK(!v.save_pack(4, to), "a pack that is not there was saved");
 	}
 	CHECK(v.minimumSizeHint().width() <= 320, "the picker is wider than a 320 px screen");
+	/* THE PACK CHOSEN KEPT ACROSS A REFRESH (sec 1567). */
+	if (QTabWidget *tabs = v.findChild<QTabWidget *>()) {
+		(void)v.show_pack(QStringLiteral(PACK));
+		const bool chosen = tabs->currentWidget()->property("pack").toByteArray() == PACK;
+		CHECK(chosen && v.refresh() && tabs->currentWidget()->property("pack").toByteArray() == PACK,
+		      "a refresh put the person back on Recent from the pack chosen");
+	}
 	/* SHOWN BY ITS ROOT (sec 1562), as a search hit names one. */
 	if (QTabWidget *tabs = v.findChild<QTabWidget *>()) {
 		tabs->setCurrentIndex(0);

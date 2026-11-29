@@ -2012,6 +2012,27 @@ SABOTAGES = [
 		"only active contacts are offered to share with -- sec 1566",
 	),
 	(
+		"sticker-picker-log-untold",
+		"gui/sticker_picker_view.cpp",
+		"\t\tm_log(words);\n",
+		"\t\t;\n",
+		"each act's outcome is told to the host's log -- sec 1567",
+	),
+	(
+		"sticker-picker-refusals-unlogged",
+		"gui/sticker_picker_view.cpp",
+		"\t\t\tm_log(w);\n",
+		"\t\t\t;\n",
+		"each file a batch refused is a line to the host's log -- sec 1567",
+	),
+	(
+		"sticker-picker-pack-lost-on-refresh",
+		"gui/sticker_picker_view.cpp",
+		"\t\t(void)show_pack(QString::fromLatin1(was));\n",
+		"\t\t;\n",
+		"the pack chosen is kept across a refresh -- sec 1567",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

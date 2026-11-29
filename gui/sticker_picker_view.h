@@ -79,6 +79,9 @@ public:
 	 * pack's at each refresh. How many stickers were drawn by this look. */
 	/* THE PACK SHOWN BY ITS ROOT (sec 1562), 64 hex digits, as a search
 	 * hit names one: its tab brought forward. Whether it is kept here. */
+	/* EACH ACT'S OUTCOME told to the host (sec 1567), a line at a time --
+	 * a batch kept, with each file refused and why, among them. */
+	void on_log(std::function<void(const QString &line)> log);
 	bool show_pack(const QString &root_hex);
 	/* A KEPT PACK SAVED AS A FILE (sec 1562), `fzn_rpc_sticker_file_write`,
 	 * which any node keeps again: `pack` counts the packs' tabs, Recent
@@ -122,6 +125,8 @@ public:
 	QString status() const;
 
 private:
+	std::function<void(const QString &line)> m_log;
+	void say(const QString &words);
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_pick;
 	std::function<bool(const QString &, int, QString *)> m_words;

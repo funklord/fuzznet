@@ -168,7 +168,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 		if (m_forget_armed != at || now > m_forget_armed_at + 10) {
 			m_forget_armed = at;
 			m_forget_armed_at = now;
-			m_status->setText(tr("Press Let go again to let %1 go from your stickers. You can keep it again "
+			say(tr("Press Let go again to let %1 go from your stickers. You can keep it again "
 			                     "from any message that carries one of its stickers.")
 			                          .arg(m_tabs->tabText(m_tabs->indexOf(pack_list(at)))));
 			return;
@@ -176,7 +176,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 		m_forget_armed = -1;
 		forget(at);
 	});
-	m_status->setText(tr("No sticker packs kept yet."));
+	say(tr("No sticker packs kept yet."));
 	m_play = new QTimer(this);
 	m_play->setInterval(PLAY_FRAME_MS);
 	connect(m_play, &QTimer::timeout, [this]() { play_frame(); });
@@ -263,12 +263,16 @@ bool fzn_sticker_picker_view::refresh()
 	size_t p, i;
 
 	if (fzn_rpc_sticker_list(&m_rpc->c, &packs) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		fzn_rpc_sticker_packs_release(&packs);
 		delete items;
 		return m_rpc->c.answered;
 	}
 	rest(); /* the items are about to go */
+	/* THE PACK CHOSEN KEPT ACROSS A REFRESH (sec 1567), by its root: the
+	 * tabs are made again, and a poll would put the person back on Recent. */
+	const QByteArray was = m_tabs->currentWidget() ? m_tabs->currentWidget()->property("pack").toByteArray()
+	                                               : QByteArray();
 	while (m_tabs->count()) {
 		QWidget *w = m_tabs->widget(0);
 		m_tabs->removeTab(0);
@@ -311,12 +315,14 @@ bool fzn_sticker_picker_view::refresh()
 		m_tabs->addTab(list, said(packs.entries[p].name, packs.entries[p].name_len));
 	}
 	/* SAID HOW, sec 1548: an empty picker names the way to fill it. */
-	m_status->setText(packs.count ? QString()
+	say(packs.count ? QString()
 	                              : tr("No sticker packs kept yet. Add some with \"Add sticker packs\", or keep "
 	                                   "the pack of a sticker someone sent you."));
 	fzn_rpc_sticker_packs_release(&packs);
 	delete items;
 	show_recent();
+	if (!was.isEmpty())
+		(void)show_pack(QString::fromLatin1(was));
 	(void)draw_shown();
 	return true;
 }
@@ -488,7 +494,7 @@ bool fzn_sticker_picker_view::sound(QListWidgetItem *item)
 	if (fzn_rpc_sticker_sound(&m_rpc->c, pack.constData(), (size_t)pack.size(), id, p.constData(), (size_t)p.size(),
 	                          &bytes)
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	m_sounds->at.insert(key, path);
@@ -520,7 +526,7 @@ void fzn_sticker_picker_view::set_find(const QString &text)
 	m_found->show();
 	memset(matched, 0, sizeof *matched);
 	if (fzn_rpc_sticker_match(&m_rpc->c, typed.constData(), (size_t)typed.size(), matched) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		delete matched;
 		return;
 	}
@@ -541,7 +547,7 @@ void fzn_sticker_picker_view::set_find(const QString &text)
 					m_found->addItem(list->item(r)->clone());
 		}
 	}
-	m_status->setText(m_found->count() ? QString() : tr("No sticker kept here fits that."));
+	say(m_found->count() ? QString() : tr("No sticker kept here fits that."));
 	delete matched;
 }
 
@@ -640,7 +646,7 @@ bool fzn_sticker_picker_view::pick_item(QListWidgetItem *item)
 	                                                   w.constData(), (size_t)w.size(), ref, sizeof ref,
 	                                                   &ref_len))
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	m_pick(QString::fromUtf8(ref, (int)ref_len));
@@ -650,6 +656,17 @@ bool fzn_sticker_picker_view::pick_item(QListWidgetItem *item)
 		m_picked();
 	return true;
 }
+
+/* WHAT AN ACT CAME TO, said and told the host's log (sec 1567), as the
+ * contacts, hosts and settings views tell theirs (secs 1553, 1565). */
+void fzn_sticker_picker_view::say(const QString &words)
+{
+	m_status->setText(words);
+	if (m_log && !words.isEmpty())
+		m_log(words);
+}
+
+void fzn_sticker_picker_view::on_log(std::function<void(const QString &line)> log) { m_log = std::move(log); }
 
 bool fzn_sticker_picker_view::show_pack(const QString &root_hex)
 {
@@ -675,18 +692,18 @@ bool fzn_sticker_picker_view::save_pack(int pack, const QString &path)
 	QTemporaryFile staged(fzn_staged_template("pack"));
 	const QByteArray at = fzn_stage_out(path, staged).toUtf8();
 	if (at.isEmpty()) {
-		m_status->setText(tr("%1 could not be saved: no place to write it.").arg(name));
+		say(tr("%1 could not be saved: no place to write it.").arg(name));
 		return false;
 	}
 	if (fzn_rpc_sticker_file_write(&m_rpc->c, root, at.constData(), (size_t)at.size(), nullptr) != FZN_RPC_OK) {
-		m_status->setText(tr("%1 could not be saved: %2").arg(name, failed_words(m_rpc)));
+		say(tr("%1 could not be saved: %2").arg(name, failed_words(m_rpc)));
 		return false;
 	}
 	if (!fzn_stage_out_done(path, staged)) {
-		m_status->setText(tr("%1 could not be written to %2.").arg(name, fzn_picked_name(path)));
+		say(tr("%1 could not be written to %2.").arg(name, fzn_picked_name(path)));
 		return false;
 	}
-	m_status->setText(tr("Saved %1 to %2; any host keeps it again with Add sticker packs.")
+	say(tr("Saved %1 to %2; any host keeps it again with Add sticker packs.")
 	                          .arg(name, fzn_picked_name(path)));
 	return true;
 }
@@ -701,11 +718,11 @@ bool fzn_sticker_picker_view::forget(int pack)
 	if (hex.size() != 64 || fzn_hex_decode(hex.constData(), root, sizeof root) != 0)
 		return false;
 	if (fzn_rpc_sticker_forget(&m_rpc->c, root) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("Let %1 go.").arg(name));
+	say(tr("Let %1 go.").arg(name));
 	return true;
 }
 
@@ -735,10 +752,15 @@ bool fzn_sticker_picker_view::keep_files(const QStringList &paths)
 			why << QStringLiteral("%1: %2").arg(fzn_picked_name(f), failed_words(m_rpc));
 	}
 	refresh();
+	/* EACH FILE REFUSED, A LINE TO THE HOST'S LOG (sec 1567), before the
+	 * summary that names them all. */
+	for (const QString &w : why)
+		if (m_log)
+			m_log(w);
 	QString words = tr("Kept %1 of %2.").arg(kept).arg(files.size());
 	if (!why.isEmpty())
 		words += QLatin1Char(' ') + why.join(QStringLiteral("; ")) + QLatin1Char('.');
-	m_status->setText(words);
+	say(words);
 	return kept == files.size();
 }
 
