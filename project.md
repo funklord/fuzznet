@@ -79237,3 +79237,14 @@ then show in the library too, which changes what a person sees there),
 or the node keeps a root-to-name index of attachments apart from the
 library. Which one is a question of what the library is for, and
 waits on that answer.
+
+## 1549. A group member's badge from the host
+
+fuzzypickles' group comparison (inbox 20261127T0950Z): its roster shows
+each member's place from the window's own source (Nearby), as the
+conversations list's badge (sec 1232). The last group item before it
+hosts `group_view`. `set_badge(fn)` is asked for each member by contact
+name at a refresh; a non-empty answer is said on the row after the admin
+mark, dimmed when the host says it is stale. This user's own row and a
+member who is no contact get none. Test: `group_view_test`. Sabotage:
+one, probed.

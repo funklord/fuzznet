@@ -40,6 +40,9 @@ public:
 	 * told -- the group left, and its members added, removed or made or
 	 * unmade admins. */
 	void on_left(std::function<void(const QString &group)> left);
+	/* A MEMBER'S BADGE FROM THE HOST, sec 1549: called with a member's
+	 * contact name at each refresh; empty for none, `*stale` set to dim it. */
+	void set_badge(std::function<QString(const QString &name, bool *stale)> badge);
 	void on_members_changed(std::function<void(const QString &group)> changed);
 	fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_group_view() override;
@@ -73,6 +76,7 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_left, m_members_changed;
+	std::function<QString(const QString &, bool *)> m_badge;
 	QString m_group;
 	bool m_admin;
 	/* Whether the earlier-lines setting was read (sec 1540). */

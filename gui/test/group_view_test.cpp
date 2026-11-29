@@ -106,6 +106,21 @@ int main(int argc, char **argv)
 	snprintf(members, sizeof members, "4 0 " SELF " *bob carol " STRANGER);
 	CHECK(v.refresh() && v.members() == QStringList({ "you", "bob (admin)", "carol", "(not a contact)" }),
 	      "the members were not shown with this user as you and the admins marked");
+	/* THE HOST'S BADGE (sec 1549): a member's place, said on its row,
+	 * dimmed when stale; none on this user's own row. */
+	v.set_badge([](const QString &name, bool *stale) {
+		*stale = name == "carol";
+		return name == "bob" ? QStringLiteral("2 km away") : name == "carol" ? QStringLiteral("seen 3 h ago") : QString();
+	});
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		CHECK(v.refresh() && v.members().contains("bob (admin) -- 2 km away") && v.members().contains("carol -- seen 3 h ago")
+		              && v.members().value(0) == "you" && list
+		              && list->item(2)->foreground().color() != list->item(1)->foreground().color(),
+		      "a member's badge was not said on its row, or a stale one not dimmed");
+	}
+	v.set_badge(nullptr);
+	(void)v.refresh();
 	/* HOW MANY, sec 1548. */
 	{
 		QListWidget *list = v.findChild<QListWidget *>();

@@ -1774,6 +1774,13 @@ SABOTAGES = [
 		"a host is told a sticker was picked -- sec 1548",
 	),
 	(
+		"group-view-badge-unsaid",
+		"gui/group_view.cpp",
+		"\t\tif (!badge.isEmpty())\n\t\t\tsaid += QStringLiteral(\" -- \") + badge;\n",
+		"",
+		"a member's badge from the host is said on its row -- sec 1549",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

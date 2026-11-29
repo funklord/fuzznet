@@ -134,6 +134,13 @@ bool fzn_group_view::refresh()
 		QString said = you ? tr("you") : !name.isEmpty() ? name : QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i));
 		if (m->admin)
 			said += tr(" (admin)");
+		/* THE HOST'S BADGE, sec 1549 -- where a member is, from its own
+		 * source (fuzzypickles' Nearby), as the conversations list's
+		 * (sec 1232); dimmed when stale. */
+		bool stale = false;
+		const QString badge = m_badge && !you && !name.isEmpty() ? m_badge(name, &stale) : QString();
+		if (!badge.isEmpty())
+			said += QStringLiteral(" -- ") + badge;
 		if (watered && !you && show.own_high_seq)
 			/* COUNTS, both: how many of this host's lines the member holds,
 			 * against how many it has written (node/groups.c's `have`) --
@@ -147,6 +154,8 @@ bool fzn_group_view::refresh()
 		auto *item = new QListWidgetItem(said, m_members);
 		item->setData(ROLE_NAME, you ? QString() : name);
 		item->setData(ROLE_ADMIN, (bool)m->admin);
+		if (!badge.isEmpty() && stale)
+			item->setForeground(palette().brush(QPalette::Disabled, QPalette::Text));
 		if (!name.isEmpty())
 			in.insert(name);
 	}
@@ -324,6 +333,11 @@ QStringList fzn_group_view::addable() const
 }
 
 bool fzn_group_view::may_change() const { return m_admin; }
+
+void fzn_group_view::set_badge(std::function<QString(const QString &name, bool *stale)> badge)
+{
+	m_badge = std::move(badge);
+}
 
 void fzn_group_view::on_left(std::function<void(const QString &group)> left) { m_left = std::move(left); }
 
