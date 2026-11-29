@@ -96,12 +96,10 @@ public:
 	                     const fzn_revocation_store_t *revocations, uint64_t now);
 
 	/* What is on the screen. A test reads these; a consumer auditing what
-	 * it holds wants the first. */
+	 * it holds wants the state. */
 	state shown_state() const;
 	QString state_text() const;
-	QString capability_text() const;
 	QString grantee_text() const;
-	QString expiry_text() const;
 
 private:
 	state state_;

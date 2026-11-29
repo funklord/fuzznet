@@ -31,6 +31,7 @@
 #include "notebook_view.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QString>
 #include <QStringList>
@@ -183,10 +184,13 @@ public:
 	int pending_saves() const;
 	int land_pending();
 	/* A STICKER WHOSE PACK HAS NOT COME, drawn when it lands (sec 1534):
-	 * looked for again on the watch's tick while shown, as many as
-	 * FZN_ART_TRIES times a sticker, then left as its words. How many
-	 * were drawn by this look. */
+	 * looked for again on the watch's tick while shown, for a minute from
+	 * its first miss (sec 1563), then left as its words. How many were
+	 * drawn by this look. */
 	int redraw_waiting();
+	/* HOW LONG A STICKER'S ART IS LOOKED FOR before it is left as its words
+	 * (sec 1563), a minute unless set -- a test sets it short. */
+	void set_art_wait_ms(int ms);
 	/* TOUCH, BY THE HOST'S WORD, sec 1535: 1 finger-sized targets and
 	 * bubbles, 0 neither, -1 (the default) by the view's width -- as the
 	 * conversations list's set_layout. A tablet a host knows is touched
@@ -279,7 +283,13 @@ private:
 	 * state, and for a group who read it. Empty until a refresh. */
 	QByteArray m_newest_seen;
 	/* Looks for each undrawn sticker's art, by sticker and words. */
-	QHash<QByteArray, int> m_art_tries;
+	/* WHEN EACH STICKER'S ART WAS FIRST MISSED, monotonic ms: it is looked
+	 * for a minute from then (sec 1534), counted in time rather than in
+	 * looks, since every refresh looks and a busy conversation refreshes
+	 * many times a second (sec 1563). */
+	QHash<QByteArray, qint64> m_art_since;
+	QElapsedTimer m_art_clock;
+	int m_art_wait_ms = 60000;
 	int m_touch_pin = -1;
 	/* A PRESS HELD ON A LINE, sec 1541: its timer and where it began. */
 	QTimer *m_hold = nullptr;

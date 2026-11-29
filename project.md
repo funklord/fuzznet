@@ -79484,3 +79484,29 @@ ours (this run):
 Test: `sticker_picker_view_test` -- the pack written where asked and
 said, one not kept refused; shown by its root, one not kept not shown;
 320 px. Sabotage: two, probed.
+
+## 1563. A sticker's art waits a minute, not thirty looks; two dead declarations
+
+fuzzypickles (inbox 20261129T1622Z): sec 1534 looked for a sticker's
+missing art "a minute of the watch's two-second ticks", 30 tries, but
+counted a try on every `draw_stickers` -- which every refresh runs, not
+only the watch. A busy conversation's message events, or a host that
+refreshes, spent the 30 in seconds; the sticker was settled as its words
+and, when its pack landed, never drawn -- the case sec 1534 exists for.
+Their suite caught it one run in three by refreshing in a tight loop.
+
+The wait is now time from the first miss, a minute, however often the
+view looks (`m_art_since`, a monotonic clock); `set_art_wait_ms` sets
+it, for a test. Counting only the watch's ticks was the other answer;
+time is the bound the words describe, and holds whatever calls the
+drawing.
+
+And, the lens from sec 1562's `outstanding_text`: a scan of every GUI
+header for a method declared and defined nowhere found two more,
+`fzn_capability_view::capability_text()` and `expiry_text()`, declared
+since `b07549b5` with no labels behind them; gone. The same scan over
+the C headers' 2099 declared functions found none undefined.
+
+Tests: `conversation_view_test` -- forty refreshes with the art away
+leave it waiting, drawn when the pack lands; with the wait spent it is
+left as words. Sabotage: two, probed.

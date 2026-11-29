@@ -242,9 +242,6 @@ static uint64_t file_size(const QByteArray &ref)
 
 /* LINES ASKED FOR, a page at a time: the newest first, older on demand. */
 #define LINES_PAGE 200u
-/* Looks for a sticker's art before it is left as its words: a minute of
- * the watch's two-second ticks (sec 1534). */
-#define FZN_ART_TRIES 30
 /* How long a press is held for a line's menu: a phone's long press. */
 #define FZN_HOLD_MS 600
 /* How long a file asked for by opening it is waited for: a day. */
@@ -2010,10 +2007,18 @@ void fzn_conversation_view::draw_stickers()
 			                          &len, &format)
 			      == FZN_RPC_OK;
 		}
-		/* NOT HERE YET: looked for again (sec 1534), and after
-		 * FZN_ART_TRIES looks left as its words, drawn as nothing. */
-		if (!got && ++m_art_tries[key] >= FZN_ART_TRIES)
-			m_art->drawn.insert(key, QIcon());
+		/* NOT HERE YET: looked for again (sec 1534), and a minute after the
+		 * first miss left as its words, drawn as nothing (sec 1563). */
+		if (!got) {
+			if (!m_art_clock.isValid())
+				m_art_clock.start();
+			const qint64 now = m_art_clock.elapsed();
+			auto since = m_art_since.constFind(key);
+			if (since == m_art_since.constEnd())
+				m_art_since.insert(key, now);
+			else if (now - since.value() >= m_art_wait_ms)
+				m_art->drawn.insert(key, QIcon());
+		}
 		if (got) {
 			QIcon icon;
 			/* WHAT MOVES IS KEPT TO PLAY, sec 1300 and 1322: a Lottie, and a
@@ -2087,6 +2092,8 @@ void fzn_conversation_view::end_sticker_words()
 	m_words_row->hide();
 	reply_to(m_reply_to);
 }
+
+void fzn_conversation_view::set_art_wait_ms(int ms) { m_art_wait_ms = ms; }
 
 int fzn_conversation_view::redraw_waiting()
 {

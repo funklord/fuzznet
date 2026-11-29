@@ -710,6 +710,36 @@ int main(int argc, char **argv)
 		const int asked = art_asked;
 		CHECK(late.redraw_waiting() == 0 && art_asked == asked, "a look with nothing waiting asked for art");
 	}
+	/* MANY LOOKS ARE NOT A MINUTE (sec 1563, fuzzypickles' 1622Z): forty
+	 * refreshes while the art is away leave the sticker waiting, not
+	 * settled as its words, and it is drawn when the pack lands; with the
+	 * wait spent, it is left as its words. */
+	{
+		fzn_conversation_view busy(node, nullptr);
+		int sticker_row = -1;
+
+		art_away = 1;
+		(void)busy.open("dan");
+		for (int r = 0; r < busy.lines().size(); r++)
+			if (busy.lines().value(r).contains("waving") || busy.lines().value(r).contains("sticker"))
+				sticker_row = r;
+		for (int i = 0; i < 40; i++)
+			(void)busy.refresh();
+		const bool still_waiting = sticker_row >= 0 && busy.waiting_for_packs() == 1;
+		art_away = 0;
+		CHECK(still_waiting && busy.redraw_waiting() == 1 && busy.drawn(sticker_row),
+		      "refreshes spent a sticker's wait for its art, and it was never drawn when the pack landed");
+	}
+	{
+		fzn_conversation_view gone(node, nullptr);
+
+		art_away = 1;
+		gone.set_art_wait_ms(0);
+		(void)gone.open("dan");
+		(void)gone.refresh();
+		CHECK(gone.waiting_for_packs() == 0, "a sticker whose wait was spent was not left as its words");
+		art_away = 0;
+	}
 	/* A STICKER'S WORDS WRITTEN IN THE COMPOSER (sec 1536): sent with the
 	 * sticker; cancelled, nothing sent and the line a line again. */
 	{

@@ -1956,6 +1956,20 @@ SABOTAGES = [
 		"a pack named by its root is brought forward -- sec 1562",
 	),
 	(
+		"conversation-view-art-wait-by-looks",
+		"gui/conversation_view.cpp",
+		"\t\t\telse if (now - since.value() >= m_art_wait_ms)\n",
+		"\t\t\telse\n",
+		"many looks are not a minute: a sticker's art waits by time -- sec 1563",
+	),
+	(
+		"conversation-view-art-wait-never-starts",
+		"gui/conversation_view.cpp",
+		"\t\t\t\tm_art_since.insert(key, now);\n",
+		"\t\t\t\t;\n",
+		"a sticker's art is left as its words once its wait is spent -- sec 1563",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",
