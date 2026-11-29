@@ -1977,6 +1977,27 @@ SABOTAGES = [
 		"a phone's width folds the traffic trees to name and rate -- sec 1564",
 	),
 	(
+		"settings-view-held-not-reread",
+		"gui/settings_view.cpp",
+		"\t\t\tif (current_row() == row)\n\t\t\t\t(void)select(row);\n",
+		"\t\t\tif (current_row() == row)\n\t\t\t\t;\n",
+		"a held write is read again once it lands -- sec 1565",
+	),
+	(
+		"settings-view-restart-unsaid",
+		"gui/settings_view.cpp",
+		"\tconst bool waits = restart || (e->flags & FZN_SCHEMA_RESTART);\n",
+		"\tconst bool waits = restart;\n",
+		"a value that waits for a restart says so -- sec 1565",
+	),
+	(
+		"settings-view-log-untold",
+		"gui/settings_view.cpp",
+		"\t\tm_log(words);\n",
+		"\t\t;\n",
+		"each act's outcome is told to the host's log -- sec 1565",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

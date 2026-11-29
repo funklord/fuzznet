@@ -11,6 +11,7 @@
 
 #include <QAccessible>
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QTreeWidget>
 
 #include <stdio.h>
@@ -123,8 +124,10 @@ int main(int argc, char **argv)
 	              && v.chosen() == "Default (off)" && v.where() == "Following the default.",
 	      "an unset flag did not offer the default first and follow it");
 	v.choose("on");
+	QStringList logged;
+	v.on_log([&logged](const QString &line) { logged << line; });
 	CHECK(v.apply() && !strcmp(last, "set setting host net/gps on") && v.chosen() == "on"
-	              && v.where() == "Set on this host.",
+	              && v.where() == "Set on this host." && logged == QStringList({ "net.gps: set." }),
 	      "a flag set on was not written for the host, or did not read back");
 
 	/* THE DEFAULT CHOSEN AGAIN IS A CLEAR, not `off` written down. */
@@ -138,10 +141,26 @@ int main(int argc, char **argv)
 	              && v.notes().contains("Peers can see"),
 	      "a duration's bounds, restart or advertised note was not shown");
 	v.choose("2m");
+	/* ITS RESTART SAID (sec 1565), from the schema's flag. */
 	CHECK(v.apply() && !strcmp(last, "set setting estate call/ring 2m")
-	              && v.where().startsWith("Set above this host"),
+	              && v.where().startsWith("Set above this host")
+	              && v.status() == "call.ring: set; it takes effect when the node restarts.",
 	      "an estate's duration was not written for the estate");
 
+	/* A HELD WRITE READ AGAIN once it lands (sec 1565): the node answers
+	 * `held`, writes it about a second later, and the view reads it then. */
+	{
+		write_reply = "ok held";
+		v.choose("3m");
+		const bool taken = v.apply() && v.status() == "call.ring: taken; it is written within about a second.";
+		write_reply = "ok";
+		snprintf(cell("call/ring"), 32, "3m");
+		QElapsedTimer waited;
+		waited.start();
+		while (waited.elapsed() < 1700)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		CHECK(taken && v.chosen() == "3m", "a held write was not read again once it landed");
+	}
 	/* A SENSITIVE VALUE: set, never shown. */
 	snprintf(token, sizeof token, "s3cret");
 	CHECK(v.select(1) && v.chosen().isEmpty() && v.notes().contains("it is not shown"),

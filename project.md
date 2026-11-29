@@ -79529,3 +79529,40 @@ autoRemove deletes it at its path when it goes out of scope, after the
 node has written there. They answered with a test that fails with
 autoRemove off. The comparison read the code without that rule in mind;
 temp files in their tree are worth reading with it.
+
+## 1565. The settings view says a restart, reads a held write again, and tells its host
+
+From a comparison of fuzzypickles' Settings page with ours (this run):
+
+- **A restart said.** A value that takes effect at the next start now
+  says so when set ("call.ring: set; it takes effect when the node
+  restarts"); before, it looked like one that did not take. Theirs reads
+  `fzn_rpc_config_set`'s `restart` out-parameter -- **which no reply
+  ever sets**: `*restart_required = 0` is its only assignment in
+  `local/rpc.c`, so their words never fire. Ours decides from the
+  schema's `FZN_SCHEMA_RESTART`, the flag the view already shows as a
+  note, and still honours the out-parameter should it come to mean
+  something. The parameter's documentation in `local/rpc.h` now says
+  what it does -- always 0 -- and points at the schema's flag: making
+  the node report it would be a wire change and a round trip per set,
+  to repeat what the schema already says.
+- **A held write read again.** A value written soon after another is
+  held to its window (sec 1034) and written about a second later, so
+  the read made after it showed the last one. The view reads the
+  setting again 1.5 s on, if it is still the one chosen.
+- **Told to the host.** `on_log`, as the contacts and hosts views have
+  (sec 1553): each act's outcome, a line at a time.
+
+**Found in theirs, and sent to them** (their inbox 20261129T1721Z): their
+editor is filled from the row's shown text, which for a sensitive
+setting is a placeholder, "(configured)". For `remote/admin`, a
+sensitive flag, the box opens on "off" whatever it is, and one press of
+Set turns remote admin off. Ours opens a redacted row empty with no flag
+chosen, and Apply refuses an empty value.
+
+Left: theirs lists every setting's value at once (about 50 round trips
+each poll) and folds for a phone; ours shows the chosen one's.
+
+Test: `settings_view_test` -- a set logged; a restart said from the
+schema; held, then landed, read again after 1.5 s. Sabotage: three,
+probed.

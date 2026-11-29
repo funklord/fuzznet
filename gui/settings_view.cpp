@@ -14,6 +14,7 @@
 #include <QHeaderView>
 #include <QTreeWidget>
 #include <QPushButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <stdlib.h>
@@ -319,6 +320,17 @@ void fzn_settings_view::choose(const QString &value)
 		m_value->setEditText(value);
 }
 
+/* WHAT AN ACT CAME TO, said and told the host's log (sec 1565), as the
+ * contacts and hosts views do (sec 1553). */
+void fzn_settings_view::say(const QString &words)
+{
+	m_status->setText(words);
+	if (m_log && !words.isEmpty())
+		m_log(words);
+}
+
+void fzn_settings_view::on_log(std::function<void(const QString &line)> log) { m_log = std::move(log); }
+
 bool fzn_settings_view::apply()
 {
 	int row = current_row();
@@ -335,21 +347,36 @@ bool fzn_settings_view::apply()
 	} else {
 		QByteArray v = m_value->currentText().toUtf8();
 		if (v.isEmpty()) {
-			m_status->setText(tr("Type a value, or choose the default."));
+			say(tr("Type a value, or choose the default."));
 			return false;
 		}
 		rc = fzn_rpc_config_set(&m_rpc->c, e->key, e->key_len, v.constData(), (size_t)v.size(),
 		                        nullptr, 0, &restart);
 	}
 	if (rc != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	const bool held = m_rpc->c.held;
+	const QString key = QString::fromUtf8(e->key, (int)e->key_len);
 	select(row);
-	m_status->setText(held ? tr("Taken; it is being written.")
-	                  : follow ? tr("Following the default.")
-	                           : tr("Set."));
+	/* A VALUE THAT WAITS FOR A RESTART says so (sec 1565): otherwise it
+	 * looks like one that did not take. The schema's flag decides it: the
+	 * client's `restart` out-parameter is never set by any reply. */
+	const bool waits = restart || (e->flags & FZN_SCHEMA_RESTART);
+	say(held      ? tr("%1: taken; it is written within about a second.").arg(key)
+	    : follow  ? tr("%1: following the default.").arg(key)
+	    : waits   ? tr("%1: set; it takes effect when the node restarts.").arg(key)
+	              : tr("%1: set.").arg(key));
+	/* A HELD WRITE READ AGAIN once it lands (sec 1565): the newest held
+	 * value is written about a second later, so the read just made shows
+	 * the last one. */
+	if (held) {
+		QTimer::singleShot(1500, this, [this, row]() {
+			if (current_row() == row)
+				(void)select(row);
+		});
+	}
 	return true;
 }
 

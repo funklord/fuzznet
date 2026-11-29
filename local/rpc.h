@@ -300,8 +300,10 @@ int fzn_rpc_music_list(fzn_rpc_t *c, fzn_rpc_music_list_t *out);
 int fzn_rpc_photo_list(fzn_rpc_t *c, fzn_rpc_photo_list_t *out);
 int fzn_rpc_transfer_list(fzn_rpc_t *c, fzn_rpc_transfer_list_resp_t *out);
 int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out);
-/* `instance` and `expected` NULL or empty where there is none. On FZN_RPC_OK,
- * *restart_required (NULL ok) says whether the value waits for a restart. */
+/* `instance` and `expected` NULL or empty where there is none.
+ * *restart_required (NULL ok) is always 0: no reply says it (sec 1565).
+ * Whether a value waits for a restart is its schema entry's
+ * FZN_SCHEMA_RESTART, which a screen already reads to show it. */
 int fzn_rpc_config_set(fzn_rpc_t *c, const char *key, size_t key_len, const char *value,
                         size_t value_len, const char *expected, size_t expected_len,
                         int *restart_required);

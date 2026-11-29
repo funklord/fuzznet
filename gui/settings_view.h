@@ -41,6 +41,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
 struct fzn_gui_rpc;
 class QCheckBox;
 class QComboBox;
@@ -62,6 +64,9 @@ public:
 	 * apply. Whether the node took it. */
 	bool select(int row);
 	void choose(const QString &value);
+	/* EACH ACT'S OUTCOME told to the host (sec 1565), a line at a time,
+	 * as the contacts and hosts views tell theirs. */
+	void on_log(std::function<void(const QString &line)> log);
 	bool apply();
 	/* List the advanced settings too, or hide them again. */
 	void show_advanced(bool on);
@@ -87,6 +92,8 @@ public:
 	QStringList groups() const;
 
 private:
+	std::function<void(const QString &line)> m_log;
+	void say(const QString &words);
 	struct fzn_gui_rpc *m_rpc;
 	struct entry;
 	entry *m_entries;
