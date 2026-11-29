@@ -138,6 +138,30 @@ int main(int argc, char **argv)
 		      "Remove acted on the first press, or did not say to press again");
 		v.select_request(0);
 	}
+	/* NAMED FIRST, AND ENTER APPROVES (sec 1553). */
+	{
+		QPushButton *approve_button = nullptr;
+		QLineEdit *name_box = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Approve")
+				approve_button = b;
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->text() == v.name())
+				name_box = e;
+		v.set_name("");
+		const bool off = approve_button && !approve_button->isEnabled();
+		v.set_name("eve");
+		CHECK(off && approve_button->isEnabled(), "Approve was offered with no name, or not with one");
+		v.name_allowed([](const QString &) { return QStringLiteral("stopped here"); });
+		QStringList logged;
+		v.on_log([&logged](const QString &line) { logged << line; });
+		if (name_box)
+			name_box->returnPressed();
+		v.name_allowed(nullptr);
+		v.on_log(nullptr);
+		CHECK(name_box && v.status() == "stopped here", "Enter in the name did not approve the request chosen");
+		CHECK(logged == QStringList({ "stopped here" }), "a refusal was not told the host's log (sec 1553)");
+	}
 	/* A HOST'S RULE FOR NAMES (sec 1550): refused in the host's words,
 	 * nothing asked of the node; lifted, the same approve goes ahead. */
 	v.name_allowed([](const QString &name) {

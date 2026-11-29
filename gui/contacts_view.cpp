@@ -167,13 +167,26 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	fzn_choose_on_accessible_select(m_contacts, nullptr);
 	fzn_choose_on_accessible_select(m_requests, nullptr);
 	connect(m_approve, &QPushButton::clicked, [this]() { approve(); });
+	/* THE NAME TYPED (sec 1553): Approve follows it, and Enter does what
+	 * the choice offers -- approves a request, renames a contact. */
+	connect(m_name, &QLineEdit::textChanged, [this](const QString &typed) {
+		const int row = m_requests->currentRow();
+		m_approve->setEnabled(row >= 0 && row < m_keys->request.size() && !typed.trimmed().isEmpty());
+	});
+	connect(m_name, &QLineEdit::returnPressed, [this]() {
+		const int request = m_requests->currentRow();
+		if (request >= 0 && request < m_keys->request.size())
+			(void)approve();
+		else if (m_contacts->currentRow() >= 0)
+			(void)rename();
+	});
 	/* ONE-WAY ACTS ASKED BY PRESSING AGAIN (sec 1515). */
 	connect(m_reject, &QPushButton::clicked, [this]() {
 		const QString who = m_name->text();
 		if (m_again.confirmed(QStringLiteral("reject ") + who))
 			reject();
 		else
-			m_status->setText(tr("Press Reject again to turn away %1's request.").arg(who));
+			say(tr("Press Reject again to turn away %1's request.").arg(who));
 	});
 	connect(m_rename, &QPushButton::clicked, [this]() { rename(); });
 	connect(m_remove, &QPushButton::clicked, [this]() {
@@ -181,14 +194,14 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		if (m_again.confirmed(QStringLiteral("remove ") + who))
 			remove();
 		else
-			m_status->setText(tr("Press Remove again to remove %1 as a contact; they are not told.").arg(who));
+			say(tr("Press Remove again to remove %1 as a contact; they are not told.").arg(who));
 	});
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_my_card, &QPushButton::clicked, [this]() {
 		const QString card = my_card();
 		if (!card.isEmpty()) {
 			QGuiApplication::clipboard()->setText(card);
-			m_status->setText(tr("Your card is copied: send it to whom you want as a contact."));
+			say(tr("Your card is copied: send it to whom you want as a contact."));
 		}
 	});
 	connect(m_add, &QPushButton::clicked, [this]() {
@@ -204,6 +217,18 @@ fzn_contacts_view::~fzn_contacts_view()
 	delete m_rpc;
 }
 
+/* WHAT AN ACT CAME TO, said and told the host's log (sec 1553), as the
+ * conversations list says it (sec 1508): a host that hides or replaces
+ * this status line still hears it. */
+void fzn_contacts_view::say(const QString &line)
+{
+	m_status->setText(line);
+	if (m_log && !line.isEmpty())
+		m_log(line);
+}
+
+void fzn_contacts_view::on_log(std::function<void(const QString &line)> log) { m_log = std::move(log); }
+
 static QString failed_words(const fzn_gui_rpc *r)
 {
 	return QString::fromUtf8(fzn_gui_rpc_silent(r));
@@ -216,7 +241,7 @@ QString fzn_contacts_view::my_card()
 	if (fzn_rpc_card_show(&m_rpc->c, nullptr, 0u, &out) != FZN_RPC_OK) {
 		const QString refused = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
 		if (!offer_card_addresses(refused))
-			m_status->setText(refused);
+			say(refused);
 		return QString();
 	}
 	m_address_row->hide();
@@ -243,7 +268,7 @@ bool fzn_contacts_view::offer_card_addresses(const QString &refused)
 	if (!m_card_address->count())
 		return false;
 	m_address_row->show();
-	m_status->setText(tr("Your card needs where this host is reached. Choose one your contacts see it at."));
+	say(tr("Your card needs where this host is reached. Choose one your contacts see it at."));
 	return true;
 }
 
@@ -292,14 +317,14 @@ bool fzn_contacts_view::use_card_address(int row)
 	if (fzn_rpc_config_set(&m_rpc->c, "net.address", 11u, value.constData(), (size_t)value.size(), nullptr, 0,
 	                       nullptr)
 	    != FZN_RPC_OK) {
-		m_status->setText(tr("%1 was refused: %2").arg(address, failed_words(m_rpc)));
+		say(tr("%1 was refused: %2").arg(address, failed_words(m_rpc)));
 		return false;
 	}
 	const QString card = my_card();
 	if (card.isEmpty())
 		return false;
 	QGuiApplication::clipboard()->setText(card);
-	m_status->setText(tr("Your card carries %1 and is copied: send it to whom you want as a contact.").arg(address));
+	say(tr("Your card carries %1 and is copied: send it to whom you want as a contact.").arg(address));
 	return true;
 }
 
@@ -312,7 +337,7 @@ bool fzn_contacts_view::vetoed(const QString &name)
 	const QString why = m_veto ? m_veto(name) : QString();
 	if (why.isEmpty())
 		return false;
-	m_status->setText(why);
+	say(why);
 	return true;
 }
 
@@ -327,12 +352,12 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	if (fzn_rpc_node_card_read(text.constData(), (size_t)text.size(), offered, sizeof(offered), where,
 	                           sizeof(where))
 	    != FZN_RPC_OK) {
-		m_status->setText(tr("That is not a fuzznet card: it begins FZC1:."));
+		say(tr("That is not a fuzznet card: it begins FZC1:."));
 		return false;
 	}
 	const QByteArray local = (name.trimmed().isEmpty() ? QString::fromUtf8(offered) : name.trimmed()).toUtf8();
 	if (local.isEmpty()) {
-		m_status->setText(tr("Name the contact: their card offers no name."));
+		say(tr("Name the contact: their card offers no name."));
 		return false;
 	}
 	if (vetoed(QString::fromUtf8(local)))
@@ -340,11 +365,11 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	if (fzn_rpc_peer_request_send(&m_rpc->c, (const uint8_t *)text.constData(), (size_t)text.size(),
 	                              local.constData(), (size_t)local.size(), nullptr, 0u, &out)
 	    != FZN_RPC_OK) {
-		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		say(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("Asked %1 to be a contact; they answer from their requests.").arg(QString::fromUtf8(local)));
+	say(tr("Asked %1 to be a contact; they answer from their requests.").arg(QString::fromUtf8(local)));
 	return true;
 }
 
@@ -359,7 +384,7 @@ bool fzn_contacts_view::refresh()
 	    || fzn_rpc_peer_request_list(&m_rpc->c, pending) != FZN_RPC_OK) {
 		free(list.entries);
 		delete pending;
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
 		return m_rpc->c.answered;
 	}
@@ -394,7 +419,7 @@ bool fzn_contacts_view::refresh()
 		m_keys->request.append(QByteArray((const char *)r->requester_host_pubkey, 32));
 	}
 	free(list.entries);
-	m_status->setText(list.count || pending->count ? QString() : tr("No contacts yet."));
+	say(list.count || pending->count ? QString() : tr("No contacts yet."));
 	delete pending;
 	/* One table's row is chosen at a time; whichever was, is again. */
 	const int contact = contact_place.restore(), request = request_place.restore();
@@ -462,11 +487,13 @@ void fzn_contacts_view::select_request(int row)
 			/* BEFORE APPROVING, sec 1546: how long it has waited, where it
 			 * came from, and the whole key, in groups to read against
 			 * the card they were given -- fuzzypickles' 0955Z item 5. */
-			m_status->setText(request_detail(row));
+			say(request_detail(row));
 		}
 		m_name_for = key;
 	}
-	m_approve->setEnabled(chosen);
+	/* NAMED FIRST (sec 1553): Approve waits for a name, as the node would
+	 * refuse none. */
+	m_approve->setEnabled(chosen && !m_name->text().trimmed().isEmpty());
 	m_reject->setEnabled(chosen);
 	m_rename->setText(tr("Rename"));
 	m_rename->setEnabled(false);
@@ -482,7 +509,7 @@ bool fzn_contacts_view::approve()
 		return false;
 	QByteArray name = m_name->text().trimmed().toUtf8();
 	if (name.isEmpty()) {
-		m_status->setText(tr("Give the new contact a name first."));
+		say(tr("Give the new contact a name first."));
 		return false;
 	}
 	if (vetoed(QString::fromUtf8(name)))
@@ -491,11 +518,11 @@ bool fzn_contacts_view::approve()
 	if (fzn_rpc_peer_request_approve(&m_rpc->c, (const uint8_t *)m_keys->request.at(row).constData(),
 	                                 name.constData(), (size_t)name.size(), &out)
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("%1 is a contact now.").arg(QString::fromUtf8(name)));
+	say(tr("%1 is a contact now.").arg(QString::fromUtf8(name)));
 	return true;
 }
 
@@ -506,11 +533,11 @@ bool fzn_contacts_view::reject()
 		return false;
 	if (fzn_rpc_peer_request_reject(&m_rpc->c, (const uint8_t *)m_keys->request.at(row).constData())
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("The request was turned away."));
+	say(tr("The request was turned away."));
 	return true;
 }
 
@@ -521,12 +548,12 @@ bool fzn_contacts_view::rename()
 		return false;
 	uint8_t state = m_keys->state.at(row);
 	if (state == FZN_RPC_CONTACT_RETIRED) {
-		m_status->setText(tr("Your hosts removed this contact for good; it is not added back here."));
+		say(tr("Your hosts removed this contact for good; it is not added back here."));
 		return false;
 	}
 	QByteArray name = m_name->text().trimmed().toUtf8();
 	if (name.isEmpty()) {
-		m_status->setText(tr("Type the new name first."));
+		say(tr("Type the new name first."));
 		return false;
 	}
 	if (vetoed(QString::fromUtf8(name)))
@@ -536,11 +563,11 @@ bool fzn_contacts_view::rename()
 	if (fzn_rpc_peer_rename(&m_rpc->c, (const uint8_t *)m_keys->contact.at(row).constData(),
 	                        name.constData(), (size_t)name.size())
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	refresh();
-	m_status->setText(state == FZN_RPC_CONTACT_ACTIVE
+	say(state == FZN_RPC_CONTACT_ACTIVE
 	                          ? tr("Renamed %1.").arg(QString::fromUtf8(name))
 	                          : tr("%1 is a contact again.").arg(QString::fromUtf8(name)));
 	return true;
@@ -553,11 +580,11 @@ bool fzn_contacts_view::remove()
 		return false;
 	QByteArray name = m_contacts->item(row, 0)->text().toUtf8();
 	if (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("%1 removed.").arg(QString::fromUtf8(name)));
+	say(tr("%1 removed.").arg(QString::fromUtf8(name)));
 	return true;
 }
 

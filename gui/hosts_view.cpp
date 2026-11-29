@@ -3,6 +3,7 @@
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
+#include "qr_view.h"
 
 #include "rpc_ask.h"
 
@@ -105,6 +106,12 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	grant->addWidget(m_make_admin);
 	grant->addWidget(m_given, 1);
 	col->addLayout(grant);
+	/* THE CHAIN AS A CODE TOO (sec 1554), as fuzzypickles' window shows it:
+	 * the other host's camera reads it where typing 200 characters fails. */
+	m_chain_qr = new fzn_qr_view(this);
+	m_chain_qr->setAccessibleName(tr("The chain as a code to scan"));
+	m_chain_qr->hide();
+	col->addWidget(m_chain_qr);
 	auto *apply = new QHBoxLayout;
 	apply->addWidget(m_chain, 1);
 	apply->addWidget(m_apply);
@@ -184,20 +191,34 @@ bool fzn_hosts_view::reset_host()
 	fzn_rpc_identity_reset_resp_t out;
 
 	if (!m_user_known || m_reset_typed->text() != m_reset_phrase) {
-		m_status->setText(m_user_known ? tr("Type this host's name, %1, to reset it.").arg(m_reset_phrase)
+		say(m_user_known ? tr("Type this host's name, %1, to reset it.").arg(m_reset_phrase)
 		                               : tr("The node did not say who this host is."));
 		return false;
 	}
 	if (fzn_rpc_identity_reset(&m_rpc->c, m_user, &out) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	m_reset_typed->clear();
-	m_status->setText(tr("This host was reset: %1 file(s) wiped, and its node has stopped.").arg(out.files));
+	say(tr("This host was reset: %1 file(s) wiped, and its node has stopped.").arg(out.files));
 	return true;
 }
 
 fzn_hosts_view::~fzn_hosts_view() { delete m_rpc; }
+
+/* WHAT AN ACT CAME TO, said and told the host's log (sec 1553), as the
+ * conversations list says it (sec 1508): a host that hides or replaces
+ * this status line still hears it. */
+void fzn_hosts_view::say(const QString &line)
+{
+	m_status->setText(line);
+	if (m_log && !line.isEmpty())
+		m_log(line);
+}
+
+void fzn_hosts_view::on_log(std::function<void(const QString &line)> log) { m_log = std::move(log); }
+
+void fzn_hosts_view::on_capabilities_changed(std::function<void()> changed) { m_capabilities_changed = std::move(changed); }
 
 bool fzn_hosts_view::refresh()
 {
@@ -206,7 +227,7 @@ bool fzn_hosts_view::refresh()
 	fzn_keep_answer answer(m_status);
 
 	if (fzn_rpc_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
 		delete hosts;
 		return m_rpc->c.answered;
@@ -226,7 +247,7 @@ bool fzn_hosts_view::refresh()
 		/* AS THE NODE JUDGED IT at this listing: a pairing either way. */
 		m_table->setItem((int)i, 3, new QTableWidgetItem(h->valid ? tr("yes") : tr("no")));
 	}
-	m_status->setText(hosts->count ? QString() : tr("This user has no other host yet."));
+	say(hosts->count ? QString() : tr("This user has no other host yet."));
 	/* EVERY AUTHORITY THIS HOST HAS ISSUED, sec 1542: each capability, to
 	 * whom -- named as one of this user's hosts where it is one -- until
 	 * when, and revoked as far as this host has heard. Admin alone, and a
@@ -307,11 +328,11 @@ bool fzn_hosts_view::set_address()
 	if (fzn_rpc_sibling_set_address(&m_rpc->c, name.constData(), (size_t)name.size(), at.constData(),
 	                                (size_t)at.size())
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("%1 is reached at %2 now.").arg(QString::fromUtf8(name), QString::fromUtf8(at)));
+	say(tr("%1 is reached at %2 now.").arg(QString::fromUtf8(name), QString::fromUtf8(at)));
 	return true;
 }
 
@@ -321,14 +342,14 @@ bool fzn_hosts_view::back_up(const QString &dir)
 	fzn_rpc_identity_backup_resp_t out;
 
 	if (at.isEmpty()) {
-		m_status->setText(tr("Say which empty directory to back up into."));
+		say(tr("Say which empty directory to back up into."));
 		return false;
 	}
 	if (fzn_rpc_identity_backup(&m_rpc->c, at.constData(), (size_t)at.size(), &out) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
-	m_status->setText(tr("Backed up: %1 file(s), %2 byte(s), in %3.")
+	say(tr("Backed up: %1 file(s), %2 byte(s), in %3.")
 	                          .arg(out.files)
 	                          .arg(out.bytes)
 	                          .arg(QString::fromUtf8(at)));
@@ -355,6 +376,8 @@ void fzn_hosts_view::set_chain_text(const QString &chain) { m_chain->setText(cha
 
 QString fzn_hosts_view::granted_chain() const { return m_given->text(); }
 
+bool fzn_hosts_view::chain_drawn() const { return m_chain_qr->has_code(); }
+
 QStringList fzn_hosts_view::granted() const { return m_granted_said; }
 
 /* THE CHOSEN HOST MADE AN ADMIN: the node grants it and answers the chain,
@@ -370,7 +393,7 @@ bool fzn_hosts_view::make_admin()
 
 	if (name.isEmpty() || fzn_rpc_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
 		if (!name.isEmpty())
-			m_status->setText(failed_words(m_rpc));
+			say(failed_words(m_rpc));
 		delete hosts;
 		return false;
 	}
@@ -378,14 +401,16 @@ bool fzn_hosts_view::make_admin()
 		if (QString::fromUtf8(hosts->entries[i].name, (int)hosts->entries[i].name_len) == name)
 			key = hosts->entries[i].host_pubkey;
 	if (!key || fzn_rpc_cap_grant(&m_rpc->c, FZN_RPC_CAP_ADMIN, key, 0, &out) != FZN_RPC_OK) {
-		m_status->setText(key ? failed_words(m_rpc) : tr("%1 is no longer one of this user's hosts.").arg(name));
+		say(key ? failed_words(m_rpc) : tr("%1 is no longer one of this user's hosts.").arg(name));
 		delete hosts;
 		return false;
 	}
 	delete hosts;
 	refresh();
 	m_given->setText(QString::fromUtf8((const char *)out.chain_blob, (int)out.chain_blob_len));
-	m_status->setText(tr("%1 is granted admin. Carry the chain above to it and apply it there.").arg(name));
+	m_chain_qr->show_text(m_given->text(), FZN_QR_LEVEL_M);
+	m_chain_qr->setVisible(m_chain_qr->has_code());
+	say(tr("%1 is granted admin. Carry the chain above to it and apply it there.").arg(name));
 	return true;
 }
 
@@ -396,16 +421,20 @@ bool fzn_hosts_view::apply_chain()
 	const QByteArray chain = m_chain->text().trimmed().toUtf8();
 
 	if (chain.isEmpty()) {
-		m_status->setText(tr("Paste the chain another host gave this one."));
+		say(tr("Paste the chain another host gave this one."));
 		return false;
 	}
 	if (fzn_rpc_cap_install(&m_rpc->c, FZN_RPC_CAP_ADMIN, (const uint8_t *)chain.constData(), (size_t)chain.size())
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		say(failed_words(m_rpc));
 		return false;
 	}
 	m_chain->clear();
-	m_status->setText(tr("Applied: this host is an admin now, and its node has started again with it."));
+	say(tr("Applied: this host is an admin now, and its node has started again with it."));
+	/* TOLD (sec 1553): the host refreshes what it shows of this host's
+	 * authority. */
+	if (m_capabilities_changed)
+		m_capabilities_changed();
 	return true;
 }
 

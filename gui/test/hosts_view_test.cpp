@@ -140,11 +140,13 @@ int main(int argc, char **argv)
 	 * revoked; a chain given to this host applied, and a bad one refused. */
 	CHECK(v.refresh() && v.granted().isEmpty(), "a host that granted nothing listed a grant");
 	v.select(0);
+	CHECK(!v.chain_drawn(), "a code was drawn before any chain was granted");
 	CHECK(v.make_admin() && v.granted_chain() == "h1 aaaa bbbb cccc" && v.status().contains("phone is granted admin")
 	              && v.granted() == QStringList({ "admin to phone, never lapsing",
 	                                              "admin to 0000000000000000, never lapsing, revoked as far as this "
 	                                              "host has heard" }),
 	      "a host made an admin did not show its chain, or the grants were not named");
+	CHECK(v.chain_drawn(), "the chain granted was not drawn as a code to scan (sec 1554)");
 	/* EVERY AUTHORITY ISSUED (sec 1542): a share grant, lapsed, said with
 	 * its date; a read that fails said so, not as none. */
 	granted = 2;
@@ -160,7 +162,17 @@ int main(int argc, char **argv)
 	}
 	granted = 1;
 	v.set_chain_text("h1 dddd eeee");
+	/* TOLD THE HOST (sec 1553): the outcome to its log, and the authority
+	 * changed. */
+	QStringList logged;
+	int changed = 0;
+	v.on_log([&logged](const QString &line) { logged << line; });
+	v.on_capabilities_changed([&changed]() { changed++; });
 	CHECK(v.apply_chain() && v.status().startsWith("Applied"), "a chain given to this host was not applied");
+	CHECK(changed == 1 && !logged.isEmpty() && logged.last().startsWith("Applied"),
+	      "the host was not told the chain applied, in its log and as authority changed");
+	v.on_log(nullptr);
+	v.on_capabilities_changed(nullptr);
 	v.set_chain_text("h1 ffff");
 	CHECK(!v.apply_chain() && v.status() == "that chain does not verify", "a bad chain was not refused in the node's words");
 	v.set_chain_text("");

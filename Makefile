@@ -4131,7 +4131,8 @@ $(BUILD_DIR)/gui/test/clock_notice_test: $(BUILD_DIR)/gui/test/clock_notice_test
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/hosts_view_test: $(BUILD_DIR)/gui/test/hosts_view_test.o \
-                                    $(BUILD_DIR)/gui/hosts_view.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/hosts_view.o $(BUILD_DIR)/gui/qr_view.o \
+                                    $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/conversation_view_test: $(BUILD_DIR)/gui/test/conversation_view_test.o \

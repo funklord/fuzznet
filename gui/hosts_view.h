@@ -36,6 +36,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -44,6 +46,10 @@ struct fzn_gui_rpc;
 
 class fzn_hosts_view : public QWidget {
 public:
+	/* EVERY ACT'S OUTCOME TOLD THE HOST'S LOG (sec 1553). */
+	void on_log(std::function<void(const QString &line)> log);
+	/* TOLD AFTER A CHAIN IS APPLIED HERE (sec 1553). */
+	void on_capabilities_changed(std::function<void()> changed);
 	fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_hosts_view() override;
 
@@ -76,6 +82,8 @@ public:
 	QString status() const;
 	/* The chain a grant answered, to carry to its host; and whom this host
 	 * has granted admin, as said. */
+	/* Whether the chain granted is drawn as a code (sec 1554). */
+	bool chain_drawn() const;
 	QString granted_chain() const;
 	QStringList granted() const;
 
@@ -104,6 +112,10 @@ private:
 	QLabel *m_granted;
 	QStringList m_granted_said;
 	QLabel *m_status;
+	class fzn_qr_view *m_chain_qr = nullptr;
+	std::function<void(const QString &)> m_log;
+	std::function<void()> m_capabilities_changed;
+	void say(const QString &line);
 };
 
 #endif /* FZN_GUI_HOSTS_VIEW_H */

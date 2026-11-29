@@ -1678,8 +1678,8 @@ SABOTAGES = [
 	(
 		"contacts-view-card-address-unoffered",
 		"gui/contacts_view.cpp",
-		"\tm_address_row->show();\n\tm_status->setText(tr(\"Your card needs",
-		"\tm_status->setText(tr(\"Your card needs",
+		"\tm_address_row->show();\n\tsay(tr(\"Your card needs",
+		"\tsay(tr(\"Your card needs",
 		"a card refused for want of an address offers where peers see this host -- sec 1539",
 	),
 	(
@@ -1748,7 +1748,7 @@ SABOTAGES = [
 	(
 		"contacts-view-request-unexplained",
 		"gui/contacts_view.cpp",
-		"\t\t\tm_status->setText(request_detail(row));\n",
+		"\t\t\tsay(request_detail(row));\n",
 		"",
 		"a request chosen says its age, address and whole key -- sec 1546",
 	),
@@ -1800,6 +1800,41 @@ SABOTAGES = [
 		"\tif (name != m_group) {\n\t\tm_members->clear();\n",
 		"\tif (0) {\n\t\tm_members->clear();\n",
 		"another group chosen empties the roster at once -- sec 1552",
+	),
+	(
+		"contacts-view-enter-ignored",
+		"gui/contacts_view.cpp",
+		"\t\t\t(void)approve();\n\t\telse if (m_contacts->currentRow() >= 0)\n",
+		"\t\t\t;\n\t\telse if (m_contacts->currentRow() >= 0)\n",
+		"Enter in the name approves the request chosen -- sec 1553",
+	),
+	(
+		"contacts-view-log-untold",
+		"gui/contacts_view.cpp",
+		"\tif (m_log && !line.isEmpty())\n\t\tm_log(line);\n",
+		"",
+		"every act's outcome is told the host's log -- sec 1553",
+	),
+	(
+		"hosts-view-capabilities-untold",
+		"gui/hosts_view.cpp",
+		"\tif (m_capabilities_changed)\n\t\tm_capabilities_changed();\n",
+		"",
+		"the host is told when a chain applied here -- sec 1553",
+	),
+	(
+		"contacts-view-approve-ignores-typing",
+		"gui/contacts_view.cpp",
+		"\t\tm_approve->setEnabled(row >= 0 && row < m_keys->request.size() && !typed.trimmed().isEmpty());\n",
+		"\t\t(void)typed;\n\t\t(void)row;\n",
+		"Approve follows the name being typed -- sec 1553",
+	),
+	(
+		"hosts-view-chain-undrawn",
+		"gui/hosts_view.cpp",
+		"\tm_chain_qr->show_text(m_given->text(), FZN_QR_LEVEL_M);\n",
+		"",
+		"the chain granted is drawn as a code to scan -- sec 1554",
 	),
 	(
 		"clock-words-no-hours",
@@ -15740,15 +15775,15 @@ SABOTAGES = [
 	(
 		"contacts-view-approve-nameless",
 		"gui/contacts_view.cpp",
-		"\tif (name.isEmpty()) {\n\t\tm_status->setText(tr(\"Give the new contact a name first.\"));\n",
-		"\tif (0) {\n\t\tm_status->setText(tr(\"Give the new contact a name first.\"));\n",
+		"\tif (name.isEmpty()) {\n\t\tsay(tr(\"Give the new contact a name first.\"));\n",
+		"\tif (0) {\n\t\tsay(tr(\"Give the new contact a name first.\"));\n",
 		"a request is approved under no name -- sec 1107",
 	),
 	(
 		"contacts-view-remove-refusal-wordless",
 		"gui/contacts_view.cpp",
-		"\tif (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {\n\t\tm_status->setText(failed_words(m_rpc));\n",
-		"\tif (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {\n\t\tm_status->setText(tr(\"Refused.\"));\n",
+		"\tif (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {\n\t\tsay(failed_words(m_rpc));\n",
+		"\tif (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {\n\t\tsay(tr(\"Refused.\"));\n",
 		"a refused remove loses the node's words -- sec 1107",
 	),
 	(
@@ -15782,8 +15817,8 @@ SABOTAGES = [
 	(
 		"contacts-view-retired-added-back",
 		"gui/contacts_view.cpp",
-		"\tif (state == FZN_RPC_CONTACT_RETIRED) {\n\t\tm_status->setText(tr(\"Your hosts removed this contact for good; it is not added back here.\"));\n",
-		"\tif (0) {\n\t\tm_status->setText(tr(\"Your hosts removed this contact for good; it is not added back here.\"));\n",
+		"\tif (state == FZN_RPC_CONTACT_RETIRED) {\n\t\tsay(tr(\"Your hosts removed this contact for good; it is not added back here.\"));\n",
+		"\tif (0) {\n\t\tsay(tr(\"Your hosts removed this contact for good; it is not added back here.\"));\n",
 		"a contact removed for good is added back from the view -- sec 1118",
 	),
 	(
@@ -15964,8 +15999,8 @@ SABOTAGES = [
 	(
 		"hosts-view-backup-without-directory",
 		"gui/hosts_view.cpp",
-		"\tif (at.isEmpty()) {\n\t\tm_status->setText(tr(\"Say which empty directory to back up into.\"));\n",
-		"\tif (0) {\n\t\tm_status->setText(tr(\"Say which empty directory to back up into.\"));\n",
+		"\tif (at.isEmpty()) {\n\t\tsay(tr(\"Say which empty directory to back up into.\"));\n",
+		"\tif (0) {\n\t\tsay(tr(\"Say which empty directory to back up into.\"));\n",
 		"a backup is asked for with no directory given -- sec 1133",
 	),
 	(

@@ -79282,3 +79282,36 @@ returns early without clearing -- so a failed refresh of group B showed
 group A's members under B's title. Choosing another group now empties
 the members, the contacts offered, the count and the admin's rights at
 once. Test: `group_view_test`. Sabotage: one, probed.
+
+## 1553. Contacts and hosts tell their host; the name before Approve
+
+Toward fuzzypickles swapping its contacts and hosts screens for ours
+(inbox 20261127T0950Z, 0955Z):
+
+- **A log line for every act.** Both views now say what an act came to
+  through one `say()`, which sets the status line and tells a host's
+  `on_log` -- the conversations list's shape (sec 1508) -- so a host that
+  hides or replaces the status line still hears it. The change was
+  mechanical, 26 sites in the contacts view and 16 in the hosts view;
+  each file keeps one `m_status->setText`, inside `say`. Six sabotage
+  entries named the rewritten lines and were retargeted and re-probed.
+- **The hosts view tells its host the authority changed**
+  (`on_capabilities_changed`) after a chain is applied here.
+- **Approve waits for a name** and follows it as it is typed; **Enter**
+  in the name approves the request chosen, or renames the contact
+  chosen.
+
+An entry on the check made when a request is chosen survived: the test
+reaches the same state through the name box's change, so that entry was
+dropped and one put on the change handler instead. Tests:
+`contacts_view_test`, `hosts_view_test`. Sabotage: four new, six
+retargeted, each probed.
+
+## 1554. The chain granted, as a code to scan
+
+fuzzypickles' hosts comparison: its window shows the chain granted to
+another host as a QR code as well as text; the other host's camera reads
+it where typing two hundred characters fails. The hosts view now draws
+it under the grant row once a chain is granted (`chain_drawn()`), the
+devices view's shape. Its test now links the QR view. Test:
+`hosts_view_test`. Sabotage: one, probed.

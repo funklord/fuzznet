@@ -42,6 +42,8 @@ class QTableWidget;
 
 class fzn_contacts_view : public QWidget {
 public:
+	/* EVERY ACT'S OUTCOME TOLD THE HOST'S LOG (sec 1553). */
+	void on_log(std::function<void(const QString &line)> log);
 	fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_contacts_view() override;
 
@@ -117,6 +119,8 @@ private:
 	fzn_press_again m_again; /* Reject and Remove asked again, sec 1515 */
 	QLineEdit *m_card;
 	QLabel *m_status;
+	std::function<void(const QString &)> m_log;
+	void say(const QString &line);
 	QLabel *m_shared;
 	void read_shared(const QString &name);
 };
