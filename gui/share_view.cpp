@@ -6,6 +6,7 @@
 #include "notice_line.h"
 #include "rpc_ask.h"
 #include "size_words.h"
+#include "staged_file.h"
 
 #include <QByteArray>
 #include <QFileInfo>
@@ -60,18 +61,24 @@ fzn_share_view::~fzn_share_view() { delete m_rpc; }
 bool fzn_share_view::set_file(const QString &path)
 {
 	const QFileInfo f(path);
+	/* A PHONE'S PICKED FILE (sec 1566), a content:// URI: no QFileInfo
+	 * file, but one this app can open, and staged for the node at send. */
+	const bool picked = fzn_picked_uri(path);
+	QFile probe(path);
+	const bool readable = picked ? probe.open(QIODevice::ReadOnly) : f.isFile();
 
 	m_file.clear();
 	m_text->clear();
 	m_text->hide();
-	if (path.isEmpty() || !f.isFile()) {
+	if (path.isEmpty() || !readable) {
 		m_what->setText(tr("Nothing has been shared."));
 		m_notice->say(path.isEmpty() ? QString() : tr("%1 is not a file this can send.").arg(path));
 		choose(m_list->currentRow());
 		return false;
 	}
 	m_file = path;
-	m_what->setText(tr("Send %1, %2, to:").arg(f.fileName(), fzn_size_words((uint64_t)f.size())));
+	m_what->setText(tr("Send %1, %2, to:")
+	                        .arg(fzn_picked_name(path), fzn_size_words((uint64_t)(picked ? probe.size() : f.size()))));
 	m_notice->clear();
 	choose(m_list->currentRow());
 	return true;
@@ -101,7 +108,10 @@ bool fzn_share_view::refresh()
 	m_all.clear();
 	if (fzn_rpc_peer_list(&m_rpc->c, peers) == FZN_RPC_OK) {
 		for (size_t i = 0; i < peers->count; i++)
-			m_all << QString::fromUtf8(peers->entries[i].name, (int)peers->entries[i].name_len);
+			/* ACTIVE CONTACTS ONLY (sec 1566): one suspended, removed or
+			 * retired is served nothing, so a line to it goes nowhere. */
+			if (peers->entries[i].state == FZN_RPC_CONTACT_ACTIVE)
+				m_all << QString::fromUtf8(peers->entries[i].name, (int)peers->entries[i].name_len);
 	} else {
 		m_notice->say(failed_words(m_rpc));
 		ok = false;
@@ -159,9 +169,14 @@ bool fzn_share_view::send()
 	if (!m_file.isEmpty()) {
 		/* STORED HERE, PRIVATE, and sent as a line, which grants it to the
 		 * conversation -- the conversation's own Send a file. */
-		const QByteArray at = m_file.toUtf8(), base = QFileInfo(m_file).fileName().toUtf8();
+		QTemporaryFile staged(fzn_staged_template("share"));
+		const QByteArray at = fzn_stage_in(m_file, staged).toUtf8(), base = fzn_picked_name(m_file).toUtf8();
 		fzn_rpc_blob_add_resp_t stored;
 
+		if (at.isEmpty()) {
+			m_notice->say(tr("%1 could not be read.").arg(QString::fromUtf8(base)));
+			return false;
+		}
 		if (fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &stored)
 		            != FZN_RPC_OK
 		    || fzn_rpc_message_attach(&m_rpc->c, name.constData(), (size_t)name.size(), group ? 1 : 0, stored.root,

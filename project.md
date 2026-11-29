@@ -79566,3 +79566,30 @@ each poll) and folds for a phone; ours shows the chosen one's.
 Test: `settings_view_test` -- a set logged; a restart said from the
 schema; held, then landed, read again after 1.5 s. Sabotage: three,
 probed.
+
+## 1566. The share view takes a phone's picked file, and offers active contacts only
+
+From a comparison of fuzzypickles' Files tab with our share view (this
+run), two faults of ours:
+
+- **A phone's picked file was refused.** An Android picker hands back a
+  `content://` URI, which `QFileInfo::isFile()` rejects, so the view
+  said "not a file this can send" -- and had it passed, the raw URI went
+  to the node, which cannot open it. The conversation view and the
+  library stage such a file (sec 1532); the share view now does too:
+  taken when this app can open it, said by its provider's name and its
+  size, and sent through a staged copy that goes with its
+  QTemporaryFile.
+- **Suspended, removed and retired contacts were offered.** Such a
+  contact is served nothing (sec 1118), so a file shared to one went
+  nowhere. Only active contacts are listed now, as their Files tab
+  lists them.
+
+Left: their Files tab also lists every conversation's files, newest
+first. A list across conversations is the node-side index of received
+attachments the holder has been asked about (sec 1548), so it waits
+with the traffic view's names.
+
+Test: `share_view_test` -- a retired contact not offered; a picked file
+(the forced-staging seam, sec 1537) taken and sent through a staged
+copy, not by its own path. Sabotage: two, probed.

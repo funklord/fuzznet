@@ -1998,6 +1998,20 @@ SABOTAGES = [
 		"each act's outcome is told to the host's log -- sec 1565",
 	),
 	(
+		"share-view-picked-unstaged",
+		"gui/share_view.cpp",
+		"fzn_stage_in(m_file, staged).toUtf8()",
+		"m_file.toUtf8()",
+		"a phone's picked file goes to the node through a staged copy -- sec 1566",
+	),
+	(
+		"share-view-offers-retired",
+		"gui/share_view.cpp",
+		"\t\t\tif (peers->entries[i].state == FZN_RPC_CONTACT_ACTIVE)\n",
+		"\t\t\tif (true)\n",
+		"only active contacts are offered to share with -- sec 1566",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

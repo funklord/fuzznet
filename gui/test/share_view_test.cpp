@@ -6,6 +6,7 @@
  * told where; a text sent to a group; a refusal said, the words kept.
  */
 #include "../share_view.h"
+#include "../staged_file.h"
 
 #include <QApplication>
 #include <QDir>
@@ -31,6 +32,7 @@ static int checks, failures;
 #define BOB "b0b0000000000000000000000000000000000000000000000000000000000001"
 #define DAN "da40000000000000000000000000000000000000000000000000000000000003"
 #define FAMILY "f0f0000000000000000000000000000000000000000000000000000000000009"
+#define ZED "2ed0000000000000000000000000000000000000000000000000000000000007"
 #define ROOT "5555555555555555555555555555555555555555555555555555555555555555"
 #define KEY "6666666666666666666666666666666666666666666666666666666666666666"
 
@@ -41,7 +43,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (!strcmp(line, "list contact 0"))
-		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " dan," DAN "\n");
+		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " dan," DAN " zed," ZED ",retired\n");
 	if (!strcmp(line, "list group 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," FAMILY ",1\n");
 	if (!strncmp(line, "put file ", 9)) {
@@ -72,6 +74,7 @@ int main(int argc, char **argv)
 	CHECK(v.listed() == QStringList({ "@family" }), "the filter did not narrow the list, whatever its case");
 	v.set_filter("");
 	CHECK(v.listed().size() == 3, "an empty filter did not list them all again");
+	CHECK(!v.listed().contains("zed"), "a retired contact was offered to share with");
 
 	/* NOT A FILE: refused, and nothing to send. */
 	CHECK(!v.set_file("/nonexistent/fzn-share") && v.status().contains("not a file") && !v.send(),
@@ -91,6 +94,15 @@ int main(int argc, char **argv)
 	              && told == "bob" && v.status().startsWith("Sent "),
 	      "the file was not stored here and sent to bob as a line, the host told where");
 
+	/* A PHONE'S PICKED FILE (sec 1566), walked with a plain one: taken,
+	 * said by name and size, and sent through a staged copy. */
+	fzn_stage_force(true);
+	last_put[0] = '\0';
+	CHECK(v.set_file(f.fileName()) && v.shared().contains("5 bytes") && v.send()
+	              && !strncmp(last_put, "put file ", 9)
+	              && !strstr(last_put, QFile::encodeName(f.fileName()).constData()) && strstr(last_put, "/share-"),
+	      "a picked file was refused, or sent by its own path rather than a staged copy");
+	fzn_stage_force(false);
 	/* WORDS, to the group. */
 	told.clear();
 	last_add[0] = '\0';
