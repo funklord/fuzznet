@@ -92,6 +92,14 @@ public:
 	bool stop_sharing();
 	QString request_detail(int row) const;
 	bool use_card_address(int row);
+	/* AN ADDRESS TYPED for the card (sec 1561), `HOST:PORT`, written as a
+	 * chosen one is. */
+	bool use_typed_address(const QString &address);
+	/* THE HOST'S BADGE on each contact's row (sec 1561), as the
+	 * conversations list and the group roster take one (secs 1232, 1549):
+	 * where the contact is, from the host's own source, dimmed when
+	 * `*stale` is set. Read at each refresh; nullptr for none. */
+	void set_badge(std::function<QString(const QString &name, bool *stale)> badge);
 	bool add_contact(const QString &card, const QString &name);
 	/* SEVERAL CARDS AT ONCE (sec 1559): pasted together, each asked under
 	 * the name it offers; one alone takes the name box as add_contact
@@ -130,6 +138,7 @@ private:
 	QPushButton *m_my_card;
 	QPushButton *m_add;
 	QWidget *m_card_row;
+	std::function<QString(const QString &name, bool *stale)> m_badge;
 	class fzn_camera_feed *m_camera = nullptr;
 	class fzn_qr_frame_reader *m_reader = nullptr;
 	QPushButton *m_scan_card = nullptr;

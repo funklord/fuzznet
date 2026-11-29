@@ -4112,7 +4112,7 @@ $(BUILD_DIR)/gui/test/settings_view_test: $(BUILD_DIR)/gui/test/settings_view_te
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/contacts_view_test: $(BUILD_DIR)/gui/test/contacts_view_test.o \
                                        $(BUILD_DIR)/gui/contacts_view.o $(BUILD_DIR)/gui/qr_view.o \
-                                       $(BUILD_DIR)/gui/camera_feed.o \
+                                       $(BUILD_DIR)/gui/camera_feed.o $(BUILD_DIR)/net/own_address.o \
                                        $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
@@ -8800,7 +8800,7 @@ QTTY_RPC_OBJS := $(RPC_OBJS) $(BUILD_DIR)/local/escape.o $(CONTACT_CARD_OBJS) \
                  $(BUILD_DIR)/messages/attachment.o $(BUILD_DIR)/messages/reply.o \
                  $(BUILD_DIR)/sticker/pack.o $(BUILD_DIR)/search/words.o $(BUILD_DIR)/location/location.o $(BUILD_DIR)/hex/hex.o \
                  $(BUILD_DIR)/location/geo.o
-QTTY_RENDER_OBJS := $(BUILD_DIR)/cli/log_print.o $(BUILD_DIR)/qr/qr.o \
+QTTY_RENDER_OBJS := $(BUILD_DIR)/cli/log_print.o $(BUILD_DIR)/qr/qr.o $(BUILD_DIR)/net/own_address.o \
                     $(filter-out $(BUILD_DIR)/wire/generated/situ.o,$(MEDIA_TAGS_OBJS)) \
                     $(BUILD_DIR)/cli/manifest_print.o \
                     $(BUILD_DIR)/cli/ledger_print.o $(BUILD_DIR)/record/ledger.o \

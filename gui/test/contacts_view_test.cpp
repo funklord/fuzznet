@@ -10,6 +10,9 @@
 #include "../contacts_view.h"
 #include "../qr_frame.h"
 extern "C" {
+#include "../../net/own_address.h"
+}
+extern "C" {
 #include "../../qr/qr.h"
 }
 
@@ -72,6 +75,8 @@ static const char ADA_CARD[] =
         "DZFW5THTYQUVRSTO7LZTLYD4E5NPNVOETSPKNOLOFWNBX2TZYA6ZPAYDWSPPXZQGF2EMLSQ6WIL5WXRHFN3AOBEYTENZOGAXDALRRUYIAAAADMFSGCAAAAAAAAAAAAACHWM4M336JJFCEDWS3PT4PN2YOAIX2T7L6CQAABMHQCITSLJ2T3APVPAVFMCHC2U4VQRUXGL5LCAZLPEUGQI7XZK2B26L7GP64DBYF";
 
 static int silent;
+/* No peer has reported this host yet (sec 1561). */
+static int no_peers;
 /* This host has no address yet; one is set (sec 1539). */
 static int no_address;
 static char address_set[160];
@@ -113,7 +118,20 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return no_address ? (size_t)snprintf(reply, cap,
 		                                     "error no card: this host has no address and its estate no manifest entry\n")
 		                  : (size_t)snprintf(reply, cap, "ok %s\n", ADA_CARD);
-	/* WHERE TWO PEERS SEE THIS HOST (sec 1539). */
+	/* WHO THIS HOST IS AND ITS PEER PORT, 4600 (sec 1561). */
+	if (!strcmp(line, "get identity"))
+		return (size_t)snprintf(reply, cap, "ok %064d %064d\n", 7, 8);
+	if (!strcmp(line, "get setting host host/name"))
+		return (size_t)snprintf(reply, cap, "ok host ada\n");
+	if (!strcmp(line, "list capability"))
+		return (size_t)snprintf(reply, cap, "ok 0\n");
+	if (!strcmp(line, "get message owed"))
+		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+	if (!strcmp(line, "get node"))
+		return (size_t)snprintf(reply, cap, "ok udp 4600 started 1\n");
+	/* WHERE TWO PEERS SEE THIS HOST (sec 1539), or nobody yet (sec 1561). */
+	if (!strcmp(line, "get address") && no_peers)
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "get address"))
 		return (size_t)snprintf(reply, cap, "ok 2 1 0123456789abcdef,203.0.113.5,4000,1700000000 "
 		                                    "fedcba9876543210,198.51.100.7,4100,1700000100\n");
@@ -293,9 +311,42 @@ int main(int argc, char **argv)
 	/* NO ADDRESS YET (sec 1539): the card refused, where peers see this
 	 * host offered; one chosen is written and the card then shown. */
 	no_address = 1;
-	CHECK(v.my_card().isEmpty() && v.card_addresses() == QStringList({ "203.0.113.5:4000", "198.51.100.7:4100" })
-	              && v.status().startsWith("Your card needs where this host is reached"),
-	      "a card refused for want of an address did not offer where peers see this host");
+	{
+		/* WHERE PEERS SEE IT FIRST, then this machine's own interfaces on
+		 * the node's peer port (sec 1561). */
+		const bool refused = v.my_card().isEmpty();
+		const QStringList offered = v.card_addresses();
+		bool own_on_port = true;
+		for (int i = 2; i < offered.size(); i++)
+			own_on_port = own_on_port && offered.at(i).endsWith(":4600");
+		CHECK(refused && offered.mid(0, 2) == QStringList({ "203.0.113.5:4000", "198.51.100.7:4100" }) && own_on_port
+		              && v.status().startsWith("Your card needs where this host is reached"),
+		      "a card refused for want of an address did not offer where peers see this host, then its own");
+	}
+	/* A FRESH HOST (sec 1561): nobody has reported it, so its own
+	 * interfaces are offered, or one typed is taken. */
+	{
+		fzn_iface_addr_t locals[16];
+		const size_t own = fzn_local_ipv4_addresses(locals, 16u);
+		no_peers = 1;
+		const bool refused = v.my_card().isEmpty();
+		const QStringList offered = v.card_addresses();
+		bool all_own = true;
+		for (const QString &a : offered)
+			all_own = all_own && a.endsWith(":4600");
+		CHECK(refused && (offered.size() > 0) == (own > 0) && all_own
+		              && v.status().startsWith("Your card needs where this host is reached"),
+		      "a fresh host was not offered its own interfaces on the peer port");
+		CHECK(!v.use_typed_address(QStringLiteral("nowhere")) && !v.use_typed_address(QStringLiteral("192.0.2.9:port"))
+		              && v.status().contains("HOST:PORT") && no_address,
+		      "an address typed without a port was taken");
+		CHECK(v.use_typed_address(QStringLiteral(" 192.0.2.9:4600 ")) && strstr(address_set, "192.0.2.9 4600")
+		              && !no_address && v.status().startsWith("Your card carries 192.0.2.9:4600"),
+		      "an address typed was not written as this host's");
+		no_peers = 0;
+		no_address = 1;
+		(void)v.my_card();
+	}
 	CHECK(v.use_card_address(1) && strstr(address_set, "198.51.100.7 4100") && !no_address
 	              && v.status().startsWith("Your card carries 198.51.100.7:4100") && v.card_addresses().isEmpty(),
 	      "an address chosen was not written as this host's, or the card not shown after");
@@ -304,6 +355,22 @@ int main(int argc, char **argv)
 	              && v.status() == "Asked ada to be a contact; they answer from their requests.",
 	      "a card was not added under the name it offers, or not said");
 	last[0] = '\0';
+	/* THE HOST'S BADGE on a contact's row (sec 1561), dimmed when stale. */
+	{
+		auto *table = v.findChild<QTableWidget *>();
+		v.set_badge([](const QString &name, bool *stale) {
+			*stale = name == "bob";
+			return name == "bob" ? QStringLiteral("near, 2 h ago") : QString();
+		});
+		v.refresh();
+		const QTableWidgetItem *bob = table ? table->item(0, 2) : nullptr;
+		CHECK(bob && bob->text() == "near, 2 h ago"
+		              && bob->foreground().color() == v.palette().color(QPalette::Disabled, QPalette::Text)
+		              && table->item(1, 2)->text().isEmpty(),
+		      "a contact's badge was not said on its row, dimmed when stale");
+		v.set_badge(nullptr);
+		v.refresh();
+	}
 	/* SEVERAL CARDS AT ONCE (sec 1559), wrapped as a paste may wrap them:
 	 * each asked under the name it offers. */
 	{

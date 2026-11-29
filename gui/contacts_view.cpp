@@ -7,6 +7,10 @@
 #include "keep_place.h"
 #include "qr_view.h"
 #include "qr_frame.h"
+
+extern "C" {
+#include "../net/own_address.h"
+}
 #include "camera_feed.h"
 
 #include "rpc_ask.h"
@@ -194,12 +198,14 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_address_row = new QWidget(this);
 	m_card_address = new fzn_combo_box(m_address_row);
 	m_card_address->setAccessibleName(tr("Where this host is reached"));
+	/* ONE TYPED, too (sec 1561): where nothing offered is right. */
+	m_card_address->setEditable(true);
 	{
 		auto *use = new QPushButton(tr("Use for my card"), m_address_row);
 		auto *row = new QHBoxLayout(m_address_row);
 		row->addWidget(m_card_address, 1);
 		row->addWidget(use);
-		connect(use, &QPushButton::clicked, [this]() { (void)use_card_address(m_card_address->currentIndex()); });
+		connect(use, &QPushButton::clicked, [this]() { (void)use_typed_address(m_card_address->currentText()); });
 	}
 	m_address_row->hide();
 	col->addWidget(m_address_row);
@@ -325,8 +331,10 @@ QString fzn_contacts_view::my_card()
 }
 
 /* A CARD REFUSED FOR WANT OF AN ADDRESS (the node's "no card: this host
- * has no address"): the addresses peers report, offered. None reported,
- * the refusal stands as it was. */
+ * has no address"): the addresses peers report, then this machine's own
+ * interfaces on the node's peer port, ranked by net/own_address.h (sec
+ * 1561) -- a fresh host has no peers to report one, and its first card is
+ * the one that matters. The box takes one typed as well. */
 bool fzn_contacts_view::offer_card_addresses(const QString &refused)
 {
 	fzn_rpc_addr_observe_resp_t seen;
@@ -341,10 +349,26 @@ bool fzn_contacts_view::offer_card_addresses(const QString &refused)
 			if (!at.isEmpty() && m_card_address->findText(at) < 0)
 				m_card_address->addItem(at);
 		}
-	if (!m_card_address->count())
-		return false;
+	{
+		fzn_rpc_status_resp_t self;
+		fzn_iface_addr_t locals[16];
+		char found[16][FZN_OWN_ADDRESS_MAX + 1];
+
+		memset(&self, 0, sizeof self);
+		if (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK && self.peer_port) {
+			const size_t n = fzn_local_ipv4_addresses(locals, 16u);
+			const size_t k = fzn_own_address_candidates(nullptr, locals, n, self.peer_port, found, 16u);
+			for (size_t i = 0; i < k; i++) {
+				const QString at = QString::fromUtf8(found[i]);
+				if (m_card_address->findText(at) < 0)
+					m_card_address->addItem(at);
+			}
+		}
+	}
 	m_address_row->show();
-	say(tr("Your card needs where this host is reached. Choose one your contacts see it at."));
+	say(m_card_address->count()
+	            ? tr("Your card needs where this host is reached. Choose one, or type HOST:PORT.")
+	            : tr("Your card needs where this host is reached. Type it as HOST:PORT."));
 	return true;
 }
 
@@ -498,11 +522,26 @@ QStringList fzn_contacts_view::card_addresses() const
 
 bool fzn_contacts_view::use_card_address(int row)
 {
-	const QString address = row >= 0 && row < m_card_address->count() ? m_card_address->itemText(row) : QString();
+	return use_typed_address(row >= 0 && row < m_card_address->count() ? m_card_address->itemText(row) : QString());
+}
+
+void fzn_contacts_view::set_badge(std::function<QString(const QString &name, bool *stale)> badge)
+{
+	m_badge = std::move(badge);
+}
+
+bool fzn_contacts_view::use_typed_address(const QString &typed)
+{
+	const QString address = typed.trimmed();
 	const int colon = address.lastIndexOf(QLatin1Char(':'));
 
-	if (colon <= 0 || colon + 1 >= address.size())
+	bool port_ok = false;
+	const uint port = colon > 0 ? address.mid(colon + 1).toUInt(&port_ok) : 0u;
+
+	if (colon <= 0 || !port_ok || port == 0u || port > 65535u) {
+		say(tr("Write where this host is reached as HOST:PORT."));
 		return false;
+	}
 	/* WRITTEN AS THE REACH VIEW ADVERTISES ONE (sec 1196): `HOST PORT`. */
 	const QByteArray value = (address.left(colon) + QLatin1Char(' ') + address.mid(colon + 1)).toUtf8();
 	if (fzn_rpc_config_set(&m_rpc->c, "net.address", 11u, value.constData(), (size_t)value.size(), nullptr, 0,
@@ -595,7 +634,19 @@ bool fzn_contacts_view::refresh()
 		m_contacts->item((int)i, 0)->setData(Qt::UserRole, QString::fromUtf8(p->address, (int)p->address_len));
 		m_contacts->item((int)i, 0)->setData(Qt::UserRole + 1, p->share_location ? 1 + (int)p->share_precision : 0);
 		m_contacts->setItem((int)i, 1, new QTableWidgetItem(short_key(p->root_pubkey)));
-		m_contacts->setItem((int)i, 2, new QTableWidgetItem(state_words(p->state)));
+		/* THE HOST'S BADGE beside the standing (sec 1561), dimmed when stale. */
+		{
+			const QString name = QString::fromUtf8(p->name, (int)p->name_len);
+			bool stale = false;
+			const QString badge = m_badge && p->state == FZN_RPC_CONTACT_ACTIVE ? m_badge(name, &stale) : QString();
+			QString said = state_words(p->state);
+			if (!badge.isEmpty())
+				said += (said.isEmpty() ? QString() : QStringLiteral(" -- ")) + badge;
+			auto *cell = new QTableWidgetItem(said);
+			if (!badge.isEmpty() && stale)
+				cell->setForeground(palette().brush(QPalette::Disabled, QPalette::Text));
+			m_contacts->setItem((int)i, 2, cell);
+		}
 		m_keys->contact.append(QByteArray((const char *)p->root_pubkey, 32));
 		m_keys->state.append(p->state);
 	}

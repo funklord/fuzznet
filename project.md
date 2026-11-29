@@ -79423,3 +79423,34 @@ keeps a width of its own (`grep NARROW_PX gui/` is empty). Tests:
 phone, at 800 not. Sabotage: `leg-view-phone-at-400` and
 `reach-view-phone-at-400`, and `reach-view-never-narrow` retargeted,
 each probed.
+
+## 1561. A fresh host's first card, and a badge on each contact
+
+fuzzypickles, hosting the contacts view in place of its Peers page (inbox
+20261129T1526Z, and a message asking for the badge):
+
+- **A fresh host could not make its first card.** A card needs
+  `net/address`, and the view offered only the addresses peers report
+  seeing this host at (sec 1539). With no contacts yet nobody has
+  reported one, so nothing was offered, the card was refused, and the
+  first contact could not be made from the window -- the moment a card
+  matters most, the first two people in a room pairing on a LAN. The
+  offer now goes on to this machine's own interfaces on the node's peer
+  port (`fzn_rpc_status`'s `peer_port`), ranked by `net/own_address.h`
+  (sec 1094, itself taken from fuzzypickles' address candidates): Wi-Fi
+  and Ethernet first, virtual and cellular after, link-local last. The
+  box takes one typed as well (`use_typed_address`), refused without a
+  usable `:PORT`. Reported addresses still come first, since a peer's
+  view of this host beats the host's own guess past a NAT.
+- **A badge on each contact.** `set_badge`, the shape the conversations
+  list and the group roster take (secs 1232, 1549): the host's own words
+  for where the contact is, beside its standing on the contact's row,
+  dimmed when the host marks them stale.
+
+Tests: `contacts_view_test` -- reported addresses first, then own ones on
+port 4600; with no peers, own ones alone; a typed address with no port
+or a word for one refused, a typed one written; bob's badge said and
+dimmed, alice's row empty. The test and the qtty render binary link
+`net/own_address.o` (the render gate failed to link without it); hosts
+have it in the library. Sabotage: four new, sec 1539's offer entry
+retargeted, each probed.

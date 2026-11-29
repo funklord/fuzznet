@@ -1678,8 +1678,8 @@ SABOTAGES = [
 	(
 		"contacts-view-card-address-unoffered",
 		"gui/contacts_view.cpp",
-		"\tm_address_row->show();\n\tsay(tr(\"Your card needs",
-		"\tsay(tr(\"Your card needs",
+		"\tm_address_row->show();\n\tsay(m_card_address->count()",
+		"\tsay(m_card_address->count()",
 		"a card refused for want of an address offers where peers see this host -- sec 1539",
 	),
 	(
@@ -1912,6 +1912,34 @@ SABOTAGES = [
 		"\tnarrow(fzn_phone_layout(event->size().width()));\n",
 		"\tnarrow(event->size().width() < 400);\n",
 		"a Pixel's 411 dp is laid out for a phone -- secs 1271, 1560",
+	),
+	(
+		"contacts-view-card-own-interfaces-unoffered",
+		"gui/contacts_view.cpp",
+		"\t\tif (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK && self.peer_port) {\n",
+		"\t\tif (false) {\n",
+		"a fresh host's card offers its own interfaces on the peer port -- sec 1561",
+	),
+	(
+		"contacts-view-typed-port-unchecked",
+		"gui/contacts_view.cpp",
+		"\tif (colon <= 0 || !port_ok || port == 0u || port > 65535u) {\n",
+		"\tif (colon <= 0) {\n",
+		"an address typed without a usable port is refused -- sec 1561",
+	),
+	(
+		"contacts-view-badge-unsaid",
+		"gui/contacts_view.cpp",
+		"\t\t\t\tsaid += (said.isEmpty() ? QString() : QStringLiteral(\" -- \")) + badge;\n",
+		"\t\t\t\t;\n",
+		"the host's badge is said on a contact's row -- sec 1561",
+	),
+	(
+		"contacts-view-badge-never-dim",
+		"gui/contacts_view.cpp",
+		"\t\t\t\tcell->setForeground(palette().brush(QPalette::Disabled, QPalette::Text));\n",
+		"",
+		"a stale badge is dimmed -- sec 1561",
 	),
 	(
 		"clock-words-no-hours",
