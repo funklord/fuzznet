@@ -4,6 +4,7 @@
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
+#include "qr_view.h"
 
 #include "rpc_ask.h"
 
@@ -142,6 +143,11 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addLayout(change);
 	col->addLayout(cards);
 	col->addWidget(m_card_row);
+	/* MY CARD AS A CODE TO SCAN (sec 1555), shown with Copy my card. */
+	m_card_qr = new fzn_qr_view(this);
+	m_card_qr->setAccessibleName(tr("Your card as a code to scan"));
+	m_card_qr->hide();
+	col->addWidget(m_card_qr);
 	/* WHERE THIS HOST IS REACHED, offered when the card is refused for
 	 * want of it (sec 1539): one row, a choice and a button. */
 	m_address_row = new QWidget(this);
@@ -194,13 +200,19 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		if (m_again.confirmed(QStringLiteral("remove ") + who))
 			remove();
 		else
-			say(tr("Press Remove again to remove %1 as a contact; they are not told.").arg(who));
+			/* AND HOW TO UNDO IT (sec 1555), fuzzypickles' 0955Z item 4. */
+			say(tr("Press Remove again to remove %1 as a contact; they are not told, and you can add them "
+			       "back from this list.")
+			            .arg(who));
 	});
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_my_card, &QPushButton::clicked, [this]() {
 		const QString card = my_card();
 		if (!card.isEmpty()) {
 			QGuiApplication::clipboard()->setText(card);
+			/* AND AS A CODE (sec 1555): a phone's camera reads it. */
+			m_card_qr->show_text(card, FZN_QR_LEVEL_M);
+			m_card_qr->setVisible(m_card_qr->has_code());
 			say(tr("Your card is copied: send it to whom you want as a contact."));
 		}
 	});
@@ -271,6 +283,29 @@ bool fzn_contacts_view::offer_card_addresses(const QString &refused)
 	say(tr("Your card needs where this host is reached. Choose one your contacts see it at."));
 	return true;
 }
+
+QString fzn_contacts_view::contact_detail(int row) const
+{
+	if (row < 0 || row >= m_keys->contact.size() || !m_contacts->item(row, 0))
+		return QString();
+	const QTableWidgetItem *item = m_contacts->item(row, 0);
+	const QString address = item->data(Qt::UserRole).toString();
+	const int sees = item->data(Qt::UserRole + 1).toInt();
+	const QString hex = QString::fromLatin1(m_keys->contact.at(row).toHex());
+	QStringList groups;
+
+	for (int i = 0; i < hex.size(); i += 4)
+		groups << hex.mid(i, 4);
+	const QString where = address.isEmpty() ? tr("No address known") : tr("Reached at %1").arg(address);
+	const QString location = sees == 0 ? tr("does not see your location")
+	                         : sees == 1 + FZN_RPC_LOCATION_PRECISION_COARSE ? tr("sees your location to about 1 km")
+	                         : sees == 1 + FZN_RPC_LOCATION_PRECISION_REGION ? tr("sees your location to about 10 km")
+	                                                                         : tr("sees your location exactly");
+	return tr("%1. Their key: %2. %3 %4.")
+	        .arg(where, groups.join(QLatin1Char(' ')), item->text(), location);
+}
+
+bool fzn_contacts_view::card_drawn() const { return m_card_qr->has_code(); }
 
 QString fzn_contacts_view::request_detail(int row) const
 {
@@ -391,12 +426,18 @@ bool fzn_contacts_view::refresh()
 	/* THE PERSON'S PLACE AND THEIR LAST ANSWER, kept across the refill
 	 * (sec 1225). */
 	fzn_keep_place contact_place(m_contacts, 1), request_place(m_requests, 1);
+	/* WHO SEES THIS USER'S LOCATION, read back (sec 1556): a listing of
+	 * its own, which the contacts listing does not carry. */
+	fzn_rpc_peer_shares(&m_rpc->c, &list);
 	m_contacts->setRowCount((int)list.count);
 	m_keys->contact.clear();
 	m_keys->state.clear();
 	for (size_t i = 0; i < list.count; i++) {
 		const fzn_rpc_peer_list_entry_t *p = &list.entries[i];
 		m_contacts->setItem((int)i, 0, new QTableWidgetItem(QString::fromUtf8(p->name, (int)p->name_len)));
+		/* FOR WHAT A CONTACT'S CHOICE SAYS (sec 1556). */
+		m_contacts->item((int)i, 0)->setData(Qt::UserRole, QString::fromUtf8(p->address, (int)p->address_len));
+		m_contacts->item((int)i, 0)->setData(Qt::UserRole + 1, p->share_location ? 1 + (int)p->share_precision : 0);
 		m_contacts->setItem((int)i, 1, new QTableWidgetItem(short_key(p->root_pubkey)));
 		m_contacts->setItem((int)i, 2, new QTableWidgetItem(state_words(p->state)));
 		m_keys->contact.append(QByteArray((const char *)p->root_pubkey, 32));
@@ -446,8 +487,12 @@ void fzn_contacts_view::select_contact(int row)
 		if (m_contacts->currentRow() != row)
 			m_contacts->setCurrentCell(row, 0);
 		const QString key = QStringLiteral("c") + m_keys->contact.at(row).toHex();
-		if (key != m_name_for)
+		if (key != m_name_for) {
 			m_name->setText(m_contacts->item(row, 0)->text());
+			/* WHO THEY ARE, AND WHAT THEY SEE OF YOU (sec 1556) --
+			 * fuzzypickles' 0955Z item 6. */
+			say(contact_detail(row));
+		}
 		m_name_for = key;
 	}
 	/* A RENAME ADDS BACK a contact in a state (sec 576): the button says so,

@@ -1837,6 +1837,27 @@ SABOTAGES = [
 		"the chain granted is drawn as a code to scan -- sec 1554",
 	),
 	(
+		"contacts-view-card-undrawn",
+		"gui/contacts_view.cpp",
+		"\t\t\tm_card_qr->show_text(card, FZN_QR_LEVEL_M);\n",
+		"",
+		"my card is drawn as a code to scan -- sec 1555",
+	),
+	(
+		"contacts-view-remove-undo-unsaid",
+		"gui/contacts_view.cpp",
+		"\"back from this list.\")",
+		"\"\")",
+		"removing a contact says how to undo it -- sec 1555",
+	),
+	(
+		"contacts-view-shares-unread",
+		"gui/contacts_view.cpp",
+		"\tfzn_rpc_peer_shares(&m_rpc->c, &list);\n",
+		"",
+		"who sees this user's location is read back with the contacts -- sec 1556",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

@@ -66,6 +66,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 aaaa000000000000\n");
 	if (!strcmp(line, "get file " PHOTO))
 		return (size_t)snprintf(reply, cap, "ok 1 1 2048 whole private 0\n");
+	/* BOB SEES THIS USER'S LOCATION, to about 1 km (sec 1556). */
+	if (!strcmp(line, "list stream location granted 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 bob,1\n");
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 5 0 bob,%s alice,%s carol,%s,suspended zed,%s,later dee,%s,retired\n",
@@ -134,7 +137,7 @@ int main(int argc, char **argv)
 		last[0] = '\0';
 		if (remove_button)
 			remove_button->click();
-		CHECK(remove_button && !last[0] && v.status().startsWith("Press Remove again"),
+		CHECK(remove_button && !last[0] && v.status().startsWith("Press Remove again") && v.status().contains("add them back"),
 		      "Remove acted on the first press, or did not say to press again");
 		v.select_request(0);
 	}
@@ -224,6 +227,21 @@ int main(int argc, char **argv)
 	 * added under the name it offers, or the one typed; a name held
 	 * refused before asking; text that is no card refused. */
 	CHECK(v.my_card() == QString::fromLatin1(ADA_CARD), "this host's card was not read");
+	/* WHO A CONTACT IS, AND WHAT IT SEES OF YOU (sec 1556). */
+	CHECK(v.contact_detail(0).contains(". Their key: ") && v.contact_detail(0).endsWith("bob sees your location to about 1 km.")
+	              && v.contact_detail(1).endsWith("alice does not see your location."),
+	      "a contact chosen did not say its key and whether it sees this user's location");
+	/* MY CARD AS A CODE (sec 1555): drawn when Copy my card is pressed. */
+	{
+		QPushButton *copy = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Copy my card")
+				copy = b;
+		const bool before = v.card_drawn();
+		if (copy)
+			copy->click();
+		CHECK(copy && !before && v.card_drawn(), "my card was not drawn as a code to scan");
+	}
 	/* NO ADDRESS YET (sec 1539): the card refused, where peers see this
 	 * host offered; one chosen is written and the card then shown. */
 	no_address = 1;

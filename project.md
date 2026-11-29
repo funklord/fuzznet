@@ -79315,3 +79315,35 @@ it where typing two hundred characters fails. The hosts view now draws
 it under the grant row once a chain is granted (`chain_drawn()`), the
 devices view's shape. Its test now links the QR view. Test:
 `hosts_view_test`. Sabotage: one, probed.
+
+## 1555. My card as a code; removing says how to undo it
+
+fuzzypickles' contacts comparison (inbox 20261127T0955Z, items 2 and 4):
+
+- **My card as a QR code.** "Copy my card" copied text alone; the card
+  is now also drawn as a code under the card row, which a phone's camera
+  reads (`card_drawn()`). Scanning one with the camera is the other
+  half, and waits on a camera path in this view (the devices view has
+  one, `camera_feed`).
+- **Removing says how to undo it.** The press-again warning now ends
+  "they are not told, and you can add them back from this list" --
+  removed contacts are listed with Add back.
+
+The contacts test now links the QR view. Test: `contacts_view_test`.
+Sabotage: two, each probed.
+
+## 1556. Who a contact is, and what it sees of you
+
+fuzzypickles' contacts comparison (inbox 20261127T0955Z, item 6): its
+page shows a contact's address, whole key and location consent. Ours
+showed a name, a key's first bytes and its standing. Choosing a contact
+now says "Reached at ADDRESS. Their key: 1234 5678 .... NAME sees your
+location to about 1 km" -- or exactly, or to about 10 km, or "does not
+see your location" -- when the choice changes (`contact_detail`).
+
+**Found on the way, a fault:** the view never read who sees this user's
+location. The contacts listing does not carry it; `fzn_rpc_peer_shares`
+reads it from `list stream location granted`, and the view never called
+it, so every contact would have read as unshared. It is called after the
+listing now. Test: `contacts_view_test` -- bob, shared to about 1 km, said
+so; alice, not shared, said so. Sabotage: one, probed.

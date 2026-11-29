@@ -79,6 +79,12 @@ public:
 	QStringList card_addresses() const;
 	/* WHAT A REQUEST'S CHOICE SAYS (sec 1546): how long ago it was asked,
 	 * from where, and the requester's whole key in groups of four. */
+	/* Whether my card is drawn as a code (sec 1555). */
+	bool card_drawn() const;
+	/* WHAT A CONTACT'S CHOICE SAYS (sec 1556): where it is reached, its
+	 * whole key in groups, and whether and how exactly it sees this user's
+	 * location. */
+	QString contact_detail(int row) const;
 	QString request_detail(int row) const;
 	bool use_card_address(int row);
 	bool add_contact(const QString &card, const QString &name);
@@ -109,6 +115,7 @@ private:
 	QPushButton *m_my_card;
 	QPushButton *m_add;
 	QWidget *m_card_row;
+	class fzn_qr_view *m_card_qr = nullptr;
 	std::function<QString(const QString &)> m_veto;
 	bool vetoed(const QString &name);
 	QWidget *m_address_row = nullptr;
