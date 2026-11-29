@@ -115,6 +115,17 @@ int main(int argc, char **argv)
 	CHECK(!view.refresh() && view.summary().startsWith(QStringLiteral("Traffic could not be read"))
 	              && view.by_family()->topLevelItemCount() == 2,
 	      "a silent node was not said so, or the trees were cleared");
+	/* A PHONE'S WIDTH (sec 1564): the name and the rate; rows, down and
+	 * up fold away, and come back at a desktop's. */
+	view.show();
+	view.resize(400, 600);
+	app.processEvents();
+	const bool folded = view.by_host()->isColumnHidden(1) && view.by_host()->isColumnHidden(3)
+	                    && !view.by_host()->isColumnHidden(4) && view.by_family()->isColumnHidden(2);
+	view.resize(900, 600);
+	app.processEvents();
+	CHECK(folded && !view.by_family()->isColumnHidden(2), "the traffic trees did not fold at a phone's width");
+	view.hide();
 	if (failures) {
 		fprintf(stderr, "gui traffic_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

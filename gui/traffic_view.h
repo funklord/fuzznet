@@ -56,6 +56,9 @@ public:
 	QTreeWidget *by_family() const { return by_family_; }
 	QTreeWidget *by_host() const { return by_host_; }
 
+protected:
+	void resizeEvent(class QResizeEvent *event) override;
+
 private:
 	fzn_gui_rpc *rpc_;
 	QLabel *summary_;

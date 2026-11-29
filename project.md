@@ -79464,8 +79464,9 @@ ours (this run):
   (`fzn_rpc_sticker_file_write`), to hand to someone or keep elsewhere;
   ours could only keep and let go. The picker has "Save to a file" for
   the pack on show (`save_pack`), through a staged copy where the place
-  is a phone's picked one, removed after -- theirs leaves its staged
-  copy behind on every save, which they were told.
+  is a phone's picked one, removed after. (This said theirs left its
+  staged copy behind; it does not -- a QTemporaryFile's autoRemove takes
+  it, and their test now holds that. Corrected in sec 1564.)
 - **A pack shown by its root** (`show_pack`), as their search hit opens
   one.
 - Its acts take two rows, what comes in above and what the pack on show
@@ -79510,3 +79511,21 @@ the C headers' 2099 declared functions found none undefined.
 Tests: `conversation_view_test` -- forty refreshes with the art away
 leave it waiting, drawn when the pack lands; with the wait spent it is
 left as words. Sabotage: two, probed.
+
+## 1564. The traffic view at a phone's width; a correction to sec 1562
+
+fuzzypickles' Transfers tab folds for a phone; ours squeezed five
+columns. At a phone's width -- sec 1271's line, `fzn_phone_layout`, which
+a host may pin -- both trees keep what a row names and its rate, with
+rows, down and up folding away: three numbers four characters wide say
+nothing. Theirs keeps its two naming columns; ours has one, its second
+being a count, so the rate stays instead -- "how fast" is what the tab
+is for. Test: `traffic_view_test` -- at 400 px folded, at 900 back.
+Sabotage: `traffic-view-never-narrow`, probed.
+
+**Correction.** Sec 1562 said fuzzypickles' Save left its staged copy
+behind on every save. It does not: the copy is a QTemporaryFile, whose
+autoRemove deletes it at its path when it goes out of scope, after the
+node has written there. They answered with a test that fails with
+autoRemove off. The comparison read the code without that rule in mind;
+temp files in their tree are worth reading with it.

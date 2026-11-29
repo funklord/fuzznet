@@ -1,12 +1,14 @@
 /* What this node has moved, by family and by host: traffic_view.h, sec 1182. */
 #include "traffic_view.h"
 #include "plain_label.h"
+#include "phone_layout.h"
 #include "keep_place.h"
 
 #include "rpc_ask.h"
 
 #include <QHash>
 #include <QLabel>
+#include <QResizeEvent>
 #include <QMap>
 #include <QSet>
 #include <QSplitter>
@@ -207,4 +209,18 @@ bool fzn_traffic_view::refresh()
 		said += tr(" -- listing %1 of %2 rows").arg(v.count).arg(v.rows_total);
 	summary_->setText(said);
 	return true;
+}
+
+/* A PHONE'S WIDTH, sec 1564 -- sec 1271's line, or as the host pins it: each
+ * tree keeps what it names and how fast it moves, rows, down and up folding
+ * away, since three numbers four characters wide say nothing. fuzzypickles'
+ * Transfers tab keeps its two naming columns; ours has one, and its second
+ * is a count. */
+void fzn_traffic_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	const bool narrow = fzn_phone_layout(event->size().width());
+	for (QTreeWidget *tree : { by_family_, by_host_ })
+		for (int c = 1; c <= 3; c++)
+			tree->setColumnHidden(c, narrow);
 }

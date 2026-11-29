@@ -1970,6 +1970,13 @@ SABOTAGES = [
 		"a sticker's art is left as its words once its wait is spent -- sec 1563",
 	),
 	(
+		"traffic-view-never-narrow",
+		"gui/traffic_view.cpp",
+		"\tconst bool narrow = fzn_phone_layout(event->size().width());\n",
+		"\tconst bool narrow = false;\n",
+		"a phone's width folds the traffic trees to name and rate -- sec 1564",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",
