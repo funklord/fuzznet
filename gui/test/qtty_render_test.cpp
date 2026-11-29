@@ -69,6 +69,8 @@ extern "C" {
 #include "../reach_view.h"
 #include "../conversations_view.h"
 #include "../sticker_picker_view.h"
+#include "../sticker_editor_view.h"
+#include "../text_box_canvas.h"
 #include "../call_view.h"
 #include "../share_view.h"
 #include "../call_bar.h"
@@ -455,6 +457,8 @@ static void test_every_widget_survives_a_terminal(void)
 	(void)leg_v.refresh();
 	fzn_conversations_view conversations_v(empty_node, nullptr);
 	fzn_sticker_picker_view picker_v(empty_node, nullptr);
+	fzn_sticker_editor_view editor_v(empty_node, nullptr);
+	fzn_text_box_canvas canvas_v;
 	fzn_call_view call_v(empty_node, nullptr);
 	fzn_share_view share_v(empty_node, nullptr);
 	fzn_call_bar bar_v(ringing_node, nullptr);
@@ -784,6 +788,10 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "conversations_view", &conversations_v, "No conversations yet." },
 			/* NO PACK YET IS SAID, not an empty strip of tabs (sec 1141). */
 			{ "sticker_picker_view", &picker_v, "No sticker packs kept yet." },
+			/* A PACK TO MAKE, named first (sec 1568). */
+			{ "sticker_editor_view", &editor_v, "Pack name" },
+			/* NO ART YET IS SAID, not a blank square (sec 1568). */
+			{ "text_box_canvas", &canvas_v, "no art to draw the box on" },
 			/* NO CALL IS SAID, not an empty list (sec 1142). */
 			{ "call_view", &call_v, "No call." },
 			/* NOTHING SHARED IS SAID, sec 1257. */

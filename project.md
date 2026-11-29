@@ -79626,3 +79626,60 @@ and the node building and keeping the pack (`put sticker SPEC`).
 Test: `sticker_picker_view_test` -- a refused file and the summary
 logged; the pack chosen still shown after a refresh. Sabotage: three,
 probed.
+
+## 1568. The sticker editor, moved here from fuzzypickles
+
+Building packs is a feature any consumer could want, so it is fuzznet's
+(sec 1070); fuzzypickles, whose editor it was, handed it over (sec 1567)
+with its tests and the properties to keep. `fzn_sticker_editor_view`
+(`gui/sticker_editor_view.{h,cpp}`), with `fzn_text_box_canvas`
+(`gui/text_box_canvas.{h,cpp}`), is their `sticker_editor` and
+`text_box_canvas` under this tree's rules:
+
+- **The node builds and keeps the pack.** Build stages the spec and the
+  art it names where the node reads them, asks `put sticker SPEC` (sec
+  1278) itself, and tells the host the root (`on_pack_kept`), which a
+  host hands the picker's `show_pack` (sec 1562). Theirs named a
+  `fzp sticker-import` command line after a save; ours has none to name,
+  so Save says Build is the way. Before the node is asked, two stickers
+  that would clash -- the same number twice, or the same art twice, byte
+  for byte -- are named by their places, which the node's one refusal
+  for a pack that will not build cannot say.
+- **Art read by its bytes**: `fzn_sticker_inspect_art`, their
+  `sticker_inspect`, now in `gui/sticker_render` beside drawing -- PNG
+  from APNG by `acTL` before `IDAT`, WebP, Lottie through thorvg where it
+  is built in and said otherwise, size from the header alone. Art from
+  outside the pack folder is refused, naming the folder.
+- **The text box drawn and dragged on the art**, in the art's pixels
+  whatever its shown size; the fill and the ink each picked from the
+  art, one pick at a time; the turn kept; all in the spec and read back.
+- **A kind's fields greyed** from the format's own table,
+  `fzn_sticker_field_applies`.
+- **Two arrangements of one set of widgets**: a desktop's pack beside the
+  sticker chosen, and a phone's pack as the screen with a sticker opened
+  over it by a click (not by a selection, which also moves when the list
+  is rebuilt). Theirs followed a host switch; ours follows
+  `fzn_phone_layout` at each resize, so a host's pin reaches it as it
+  reaches every view.
+- No Q_OBJECT, as every view here: the canvas's two signals are
+  callbacks; margins and fixed widths, which the pixel-geometry gate
+  refuses here, are gone; and its strings are ASCII.
+
+**What the terminal gate found** (`qtty_render_test`, which every widget
+here must face): four inputs with no accessible name (id, kind,
+description, keywords), now named; the pack line's label squeezed to
+"Pack nam" on an 80-column terminal, now two lines in both
+arrangements; and a minimum of 705 px. That last is worse than it looks:
+a host's layout never makes a widget narrower than its minimum, so a
+phone's editor would never be resized under the line and never take its
+phone arrangement. The desktop page now scrolls instead of holding the
+editor wide, and the editor's minimum is the phone arrangement's.
+
+Test: `sticker_editor_view_test`, their five ported -- clashes named,
+including the parser's own refusal of one number twice; a PNG named
+`.webp` recorded as PNG, junk and outside art refused; the box dragged at
+twice the art's size landing in its pixels, fill and ink picked, turn
+kept, all through the spec and back; kinds greyed one by one; the phone
+arrangement moving the same widgets and losing nothing -- and the node
+building it, the host told its root, a refusal said, a phone's editor
+within 320 px. Sabotage: eight, one per property, each probed.

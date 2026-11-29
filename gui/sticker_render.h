@@ -81,4 +81,23 @@ unsigned long fzn_sticker_render_decodes(void);
  */
 QPixmap fzn_sticker_with_text(const QPixmap &drawn, const fzn_sticker_entry_t *entry,
                               const QString &text);
+/*
+ * WHAT A FILE ON DISK IS, for the sticker editor adding a rendition (sec
+ * 1568, fuzzypickles' sticker_inspect, the half fuzznet had left behind):
+ * its format SNIFFED FROM THE BYTES, never the extension -- a .png holding
+ * WebP would put that lie in the pack -- and its size MEASURED, never typed,
+ * since a manifest whose size disagrees with its art draws wrong on the far
+ * side of a transfer. Raster from the header alone, so a 40-megapixel photo
+ * picked by mistake costs a few bytes' read; Lottie through thorvg where it
+ * is built in, said otherwise.
+ */
+struct fzn_sticker_art_info {
+	bool usable = false;
+	uint8_t format = 0; /* fzn_sticker_format_t, when usable */
+	int width = 0;
+	int height = 0;
+	QString reason; /* why not, when it is not */
+};
+fzn_sticker_art_info fzn_sticker_inspect_art(const QString &path);
+
 #endif /* FZN_GUI_STICKER_RENDER_H */

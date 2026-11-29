@@ -1,6 +1,7 @@
 #include "sticker_render.h"
 
 #include <QBuffer>
+#include <QFile>
 #include <QImage>
 #include <QImageReader>
 #include <QFont>
@@ -551,4 +552,94 @@ QPixmap fzn_sticker_with_text(const QPixmap &drawn, const fzn_sticker_entry_t *e
 	p.drawText(box, flags, text);
 	p.end();
 	return QPixmap::fromImage(out);
+}
+
+/* THE HEAD OF A FILE, for sniffing (sec 1568): bounded, since a file
+ * somebody picked may be a disc image clicked by mistake. An APNG's acTL
+ * must precede its first IDAT, so a few kilobytes settle every real one. */
+static QByteArray art_head(const QString &path)
+{
+	QFile f(path);
+	return f.open(QIODevice::ReadOnly) ? f.read(8192) : QByteArray();
+}
+
+fzn_sticker_art_info fzn_sticker_inspect_art(const QString &path)
+{
+	fzn_sticker_art_info info;
+	const QByteArray head = art_head(path);
+	static const char png_magic[] = "\x89PNG\r\n\x1a\n";
+
+	if (head.isEmpty()) {
+		info.reason = QObject::tr("that file could not be read");
+		return info;
+	}
+	if (head.startsWith(QByteArray(png_magic, 8))) {
+		/* APNG IS A PNG WITH acTL before its first IDAT: the manifest must
+		 * say which, or a still claims movement and an animation hides it. */
+		const int actl = head.indexOf("acTL"), idat = head.indexOf("IDAT");
+		info.format = actl >= 0 && (idat < 0 || actl < idat) ? FZN_STICKER_APNG : FZN_STICKER_PNG;
+	} else if (head.size() >= 12 && head.startsWith("RIFF") && head.mid(8, 4) == "WEBP") {
+		info.format = FZN_STICKER_WEBP;
+	} else {
+		/* LOTTIE IS JSON, with no magic: a brace after any whitespace is as
+		 * far as sniffing honestly goes, and the load decides. */
+		int i = 0;
+		while (i < head.size() && QChar::isSpace((unsigned char)head[i]))
+			i++;
+		if (i >= head.size() || head[i] != '{') {
+			info.reason = QObject::tr("that is not a PNG, APNG, WebP or Lottie file");
+			return info;
+		}
+		info.format = FZN_STICKER_LOTTIE;
+	}
+	if (info.format == FZN_STICKER_LOTTIE) {
+#ifdef FZN_THORVG_ON
+		if (tvg::Initializer::init(0) != tvg::Result::Success) {
+			info.reason = QObject::tr("the vector renderer could not start");
+			return info;
+		}
+		{
+			/* FROM THE BYTES, named "lottie": thorvg's path load picks a
+			 * loader by extension. Bounded at a rendition's 8 MiB. */
+			QFile f(path);
+			QByteArray all;
+			if (f.open(QIODevice::ReadOnly) && f.size() <= 8 * 1024 * 1024)
+				all = f.readAll();
+			auto picture = tvg::Picture::gen();
+			float w = 0.0f, h = 0.0f;
+			const bool ok = picture && !all.isEmpty()
+			                && picture->load(all.constData(), (uint32_t)all.size(), "lottie", "", true)
+			                           == tvg::Result::Success
+			                && picture->size(&w, &h) == tvg::Result::Success;
+			if (ok && w >= 1.0f && h >= 1.0f) {
+				info.width = (int)(w + 0.5f);
+				info.height = (int)(h + 0.5f);
+				info.usable = true;
+			} else {
+				info.reason = QObject::tr("that animation could not be read");
+			}
+		}
+		tvg::Initializer::term();
+#else
+		info.reason = QObject::tr("this build cannot read a Lottie animation");
+		return info;
+#endif
+	} else {
+		QImageReader reader(path);
+		const QSize size = reader.size();
+		if (size.isValid() && size.width() > 0 && size.height() > 0) {
+			info.width = size.width();
+			info.height = size.height();
+			info.usable = true;
+		} else {
+			info.reason = QObject::tr("that image's size could not be read");
+		}
+	}
+	/* THE MANIFEST HOLDS 16 BITS: refused here, where the file can be
+	 * named, rather than wrapped into a plausible small number. */
+	if (info.usable && (info.width > 65535 || info.height > 65535)) {
+		info.usable = false;
+		info.reason = QObject::tr("that image is too large to record");
+	}
+	return info;
 }
