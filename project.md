@@ -79454,3 +79454,33 @@ dimmed, alice's row empty. The test and the qtty render binary link
 `net/own_address.o` (the render gate failed to link without it); hosts
 have it in the library. Sabotage: four new, sec 1539's offer entry
 retargeted, each probed.
+
+## 1562. A pack saved to a file, and shown by its root; a dead declaration
+
+From a comparison of fuzzypickles' stickers and transfers screens with
+ours (this run):
+
+- **Save to a file.** Their packs page writes a kept pack out
+  (`fzn_rpc_sticker_file_write`), to hand to someone or keep elsewhere;
+  ours could only keep and let go. The picker has "Save to a file" for
+  the pack on show (`save_pack`), through a staged copy where the place
+  is a phone's picked one, removed after -- theirs leaves its staged
+  copy behind on every save, which they were told.
+- **A pack shown by its root** (`show_pack`), as their search hit opens
+  one.
+- Its acts take two rows, what comes in above and what the pack on show
+  does below: four in one row were wider than a 320 px screen, which the
+  picker's test now checks as the other views' do.
+- **Specs were not a gap.** The comparison read our "Add sticker packs"
+  as refusing a `.spec`; `put sticker PATH` takes a spec as well as a
+  built pack (sec 1278), and a local path is not staged, so its files
+  stay beside it.
+- **`fzn_transfer_view::outstanding_text()`** was declared in the
+  installed header since the view was written (`6c416629`) and never
+  defined, so a host calling it failed to link. The view has no
+  outstanding widget -- the printer's line says it -- so the
+  declaration is gone.
+
+Test: `sticker_picker_view_test` -- the pack written where asked and
+said, one not kept refused; shown by its root, one not kept not shown;
+320 px. Sabotage: two, probed.

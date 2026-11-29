@@ -158,6 +158,18 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok " PACK "\n");
 	if (!strcmp(line, "put sticker /tmp/fzn-bad.fzs"))
 		return (size_t)snprintf(reply, cap, "error not a sticker pack\n");
+	/* THE PACK SAVED AS A FILE (sec 1562): the blob whole here, then
+	 * written where asked, as the node writes it. */
+	if (!strcmp(line, "get file " PACK))
+		return (size_t)snprintf(reply, cap, "ok 1 1 10 whole private 0\n");
+	if (!strncmp(line, "get file " PACK, 9 + 64) && strlen(line) > 9 + 145) {
+		FILE *f = fopen(line + 9 + 145, "w");
+		if (!f)
+			return (size_t)snprintf(reply, cap, "error cannot write there\n");
+		fputs("pack bytes", f);
+		fclose(f);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
 }
 
@@ -685,6 +697,26 @@ int main(int argc, char **argv)
 		CHECK(v.found().isEmpty(), "clearing the search left stickers found");
 	}
 	CHECK(!v.forget(4) && !let_go, "a pack that is not there was let go");
+	/* SAVED AS A FILE (sec 1562): written where asked, and said. */
+	{
+		QTemporaryDir dir;
+		const QString to = dir.filePath(QStringLiteral("waves.fzs"));
+		QFile written(to);
+		const bool saved = v.save_pack(0, to);
+		CHECK(saved && written.open(QIODevice::ReadOnly) && written.readAll() == "pack bytes"
+		              && v.status().startsWith("Saved waves to waves.fzs"),
+		      "the pack on show was not saved where asked, and said");
+		CHECK(!v.save_pack(4, to), "a pack that is not there was saved");
+	}
+	CHECK(v.minimumSizeHint().width() <= 320, "the picker is wider than a 320 px screen");
+	/* SHOWN BY ITS ROOT (sec 1562), as a search hit names one. */
+	if (QTabWidget *tabs = v.findChild<QTabWidget *>()) {
+		tabs->setCurrentIndex(0);
+		const bool shown = v.show_pack(QStringLiteral(PACK).toUpper());
+		CHECK(shown && tabs->currentWidget()->property("pack").toByteArray() == PACK
+		              && !v.show_pack(QString(64, QLatin1Char('9'))),
+		      "a pack was not shown by its root, or one not kept was");
+	}
 	/* LET GO ASKED BY PRESSING AGAIN (sec 1515): the first press lets
 	 * nothing go, and says how. */
 	{

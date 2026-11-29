@@ -1942,6 +1942,20 @@ SABOTAGES = [
 		"a stale badge is dimmed -- sec 1561",
 	),
 	(
+		"sticker-picker-save-unwritten",
+		"gui/sticker_picker_view.cpp",
+		"\tif (fzn_rpc_sticker_file_write(&m_rpc->c, root, at.constData(), (size_t)at.size(), nullptr) != FZN_RPC_OK) {\n",
+		"\tif (false) {\n",
+		"a pack saved to a file is written by the node -- sec 1562",
+	),
+	(
+		"sticker-picker-show-pack-ignored",
+		"gui/sticker_picker_view.cpp",
+		"\t\t\tm_tabs->setCurrentIndex(t);\n\t\t\treturn true;\n",
+		"\t\t\treturn true;\n",
+		"a pack named by its root is brought forward -- sec 1562",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

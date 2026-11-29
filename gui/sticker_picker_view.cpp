@@ -108,19 +108,28 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 	 * this user; kept again from any line that carries one of its stickers. */
 	m_forget = new QPushButton(tr("Let go"), this);
 	m_forget->setAccessibleName(tr("Let the sticker pack on show go"));
+	/* SAVED AS A FILE (sec 1562), to hand to someone or keep elsewhere. */
+	m_save = new QPushButton(tr("Save to a file"), this);
+	m_save->setAccessibleName(tr("Save the sticker pack on show to a file"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
+	/* TWO ROWS of acts, so a 320 px screen holds them (sec 1562): what
+	 * comes in above, what the pack on show does below. */
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_keep);
-	row->addWidget(m_forget);
 	row->addWidget(m_refresh);
 	row->addStretch(1);
+	auto *pack_row = new QHBoxLayout;
+	pack_row->addWidget(m_forget);
+	pack_row->addWidget(m_save);
+	pack_row->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_find);
 	col->addWidget(m_tabs, 1);
 	col->addWidget(m_found, 1);
 	col->addLayout(row);
+	col->addLayout(pack_row);
 	col->addWidget(m_status);
 
 	connect(m_keep, &QPushButton::clicked, [this]() {
@@ -136,6 +145,17 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 	 * is the one gesture it has, so it sends as activation does. */
 	fzn_choose_on_accessible_select(m_found, [this](const QModelIndex &at) { pick_item(m_found->item(at.row())); });
 	connect(m_found, &QListWidget::itemClicked, [this](QListWidgetItem *item) { clicked(item); });
+	connect(m_save, &QPushButton::clicked, [this]() {
+		const int at = pack_of_tab(m_tabs->currentIndex());
+
+		if (at < 0)
+			return;
+		const QString name = m_tabs->tabText(m_tabs->currentIndex());
+		const QString path = QFileDialog::getSaveFileName(this, tr("Save sticker pack"), name + QStringLiteral(".fzs"),
+		                                                  tr("Sticker packs (*.fzs)"));
+		if (!path.isEmpty())
+			(void)save_pack(at, path);
+	});
 	connect(m_forget, &QPushButton::clicked, [this]() {
 		const int at = pack_of_tab(m_tabs->currentIndex());
 
@@ -628,6 +648,46 @@ bool fzn_sticker_picker_view::pick_item(QListWidgetItem *item)
 	 * own closes it here. */
 	if (m_picked)
 		m_picked();
+	return true;
+}
+
+bool fzn_sticker_picker_view::show_pack(const QString &root_hex)
+{
+	const QByteArray want = root_hex.trimmed().toLatin1().toLower();
+
+	for (int t = 0; want.size() == 64 && t < m_tabs->count(); t++)
+		if (m_tabs->widget(t)->property("pack").toByteArray().toLower() == want) {
+			m_tabs->setCurrentIndex(t);
+			return true;
+		}
+	return false;
+}
+
+bool fzn_sticker_picker_view::save_pack(int pack, const QString &path)
+{
+	QWidget *tab = pack_list(pack);
+	const QByteArray hex = tab ? tab->property("pack").toByteArray() : QByteArray();
+	const QString name = tab ? m_tabs->tabText(m_tabs->indexOf(tab)) : QString();
+	uint8_t root[32];
+
+	if (hex.size() != 64 || fzn_hex_decode(hex.constData(), root, sizeof root) != 0 || path.isEmpty())
+		return false;
+	QTemporaryFile staged(fzn_staged_template("pack"));
+	const QByteArray at = fzn_stage_out(path, staged).toUtf8();
+	if (at.isEmpty()) {
+		m_status->setText(tr("%1 could not be saved: no place to write it.").arg(name));
+		return false;
+	}
+	if (fzn_rpc_sticker_file_write(&m_rpc->c, root, at.constData(), (size_t)at.size(), nullptr) != FZN_RPC_OK) {
+		m_status->setText(tr("%1 could not be saved: %2").arg(name, failed_words(m_rpc)));
+		return false;
+	}
+	if (!fzn_stage_out_done(path, staged)) {
+		m_status->setText(tr("%1 could not be written to %2.").arg(name, fzn_picked_name(path)));
+		return false;
+	}
+	m_status->setText(tr("Saved %1 to %2; any host keeps it again with Add sticker packs.")
+	                          .arg(name, fzn_picked_name(path)));
 	return true;
 }
 

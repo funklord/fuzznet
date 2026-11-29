@@ -77,6 +77,14 @@ public:
 	 * over `on_words` and the picker's own row. */
 	/* A PACK'S ART DRAWN WHEN ITS TAB IS SHOWN (sec 1547), not every
 	 * pack's at each refresh. How many stickers were drawn by this look. */
+	/* THE PACK SHOWN BY ITS ROOT (sec 1562), 64 hex digits, as a search
+	 * hit names one: its tab brought forward. Whether it is kept here. */
+	bool show_pack(const QString &root_hex);
+	/* A KEPT PACK SAVED AS A FILE (sec 1562), `fzn_rpc_sticker_file_write`,
+	 * which any node keeps again: `pack` counts the packs' tabs, Recent
+	 * apart, as Let go does. A phone's picked place is written through a
+	 * staged copy, removed after. Whether it was written. */
+	bool save_pack(int pack, const QString &path);
 	int draw_shown();
 	void on_pick_words(std::function<void(const QByteArray &pack, quint64 id, int limit, const QString &what)> pick);
 
@@ -145,6 +153,7 @@ private:
 	QPushButton *m_keep;
 	QPushButton *m_refresh;
 	QPushButton *m_forget;
+	QPushButton *m_save = nullptr;
 	int m_forget_armed = -1;
 	qint64 m_forget_armed_at = 0;
 	/* THE WORDS ASKED ON A ROW OF THE PICKER (sec 1515), where a dialog

@@ -97,7 +97,6 @@ public:
 	state shown_state() const;
 	QString state_text() const;
 	QString progress_text() const;
-	QString outstanding_text() const;
 	QString window_text() const;
 
 	/* Leaves held and leaves wanted, as the widget read them. A consumer
