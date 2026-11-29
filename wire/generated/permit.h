@@ -620,7 +620,7 @@ static inline uint32_t fzn_permit_target_body_id_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 0u, situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(0u, view.limit), situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_numeric_extent(whole);
@@ -657,7 +657,7 @@ static inline uint32_t fzn_permit_target_body_text_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 0u, situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(0u, view.limit), situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_text_name_extent(whole);
@@ -1017,7 +1017,7 @@ static inline uint32_t fzn_permit_local_target_body_group_extent(situ_view_t vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 0u, situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(0u, view.limit), situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_group_target_extent(whole);
@@ -1057,7 +1057,7 @@ static inline uint32_t fzn_permit_local_target_body_user_extent(situ_view_t view
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 0u, situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(0u, view.limit), situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_target_extent(whole);
@@ -2248,7 +2248,7 @@ static inline uint32_t fzn_permit_grant_body_local_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, fzn_permit_grant_body_local_offset(view), situ_remaining_u32(view.limit, fzn_permit_grant_body_local_offset(view)), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(fzn_permit_grant_body_local_offset(view), view.limit), situ_remaining_u32(view.limit, fzn_permit_grant_body_local_offset(view)), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_local_grant_extent(whole);
@@ -2301,7 +2301,7 @@ static inline uint32_t fzn_permit_grant_body_group_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, fzn_permit_grant_body_group_offset(view), situ_remaining_u32(view.limit, fzn_permit_grant_body_group_offset(view)), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(fzn_permit_grant_body_group_offset(view), view.limit), situ_remaining_u32(view.limit, fzn_permit_grant_body_group_offset(view)), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_group_grant_extent(whole);
@@ -2346,7 +2346,7 @@ static inline uint32_t fzn_permit_grant_body_user_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, fzn_permit_grant_body_user_offset(view), situ_remaining_u32(view.limit, fzn_permit_grant_body_user_offset(view)), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(fzn_permit_grant_body_user_offset(view), view.limit), situ_remaining_u32(view.limit, fzn_permit_grant_body_user_offset(view)), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_user_grant_extent(whole);
@@ -3019,7 +3019,7 @@ static inline uint32_t fzn_permit_rule_body_host_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 0u, situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(0u, view.limit), situ_remaining_u32(view.limit, 0u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_permit_host_rule_extent(whole);

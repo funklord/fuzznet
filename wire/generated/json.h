@@ -3087,7 +3087,7 @@ static inline uint32_t fzn_json_value_body_as_string_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, fzn_json_value_body_as_string_offset(view), situ_remaining_u32(view.limit, fzn_json_value_body_as_string_offset(view)), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(fzn_json_value_body_as_string_offset(view), view.limit), situ_remaining_u32(view.limit, fzn_json_value_body_as_string_offset(view)), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_json_text_extent(whole);
@@ -3193,7 +3193,7 @@ static inline uint32_t fzn_json_value_body_as_number_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, fzn_json_value_body_as_number_offset(view), situ_remaining_u32(view.limit, fzn_json_value_body_as_number_offset(view)), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(fzn_json_value_body_as_number_offset(view), view.limit), situ_remaining_u32(view.limit, fzn_json_value_body_as_number_offset(view)), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_json_number_extent(whole);

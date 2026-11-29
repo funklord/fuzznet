@@ -8,6 +8,14 @@
 
 #include "json.h"
 
+static situ_err_t fzn_json_member_check_below(situ_view_t view, uint32_t *which);
+static situ_err_t fzn_json_members_check_below(situ_view_t view, uint32_t *which);
+static situ_err_t fzn_json_object_check_below(situ_view_t view, uint32_t *which);
+static situ_err_t fzn_json_element_check_below(situ_view_t view, uint32_t *which);
+static situ_err_t fzn_json_elements_check_below(situ_view_t view, uint32_t *which);
+static situ_err_t fzn_json_array_check_below(situ_view_t view, uint32_t *which);
+static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which);
+
 situ_err_t fzn_json_closed_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -37,7 +45,7 @@ situ_err_t fzn_json_closed_validate(situ_view_t view)
 	return fzn_json_closed_check(view, NULL);
 }
 
-situ_err_t fzn_json_member_check(situ_view_t view, uint32_t *which)
+static situ_err_t fzn_json_member_check_below(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
 	 * that does not want the identity passes NULL, and the
@@ -56,14 +64,6 @@ situ_err_t fzn_json_member_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
-	}
-	/* `member` nests at most 64 deep (`[depth]`), so a message
-	 * past it is malformed in the way a thirteenth month is. */
-	if (fzn_json_member_nesting(view) > 64u) {
-		/* The struct, not one of its members: nesting is the
-		 * shape's property and no member broke it. */
-		*which = 0xFFFFFFFFu;
-		return SITU_ERR_CONSTRAINT;
 	}
 	/* member.open: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
@@ -95,7 +95,7 @@ situ_err_t fzn_json_member_check(situ_view_t view, uint32_t *which)
 			*which = FZN_JSON_MEMBER_HELD_CHECK;
 			return err;
 		}
-		err = fzn_json_value_validate(nested);
+		err = fzn_json_value_check_below(nested, NULL);
 		if (err != SITU_OK) {
 			*which = FZN_JSON_MEMBER_HELD_CHECK;
 			return err;
@@ -111,12 +111,45 @@ situ_err_t fzn_json_member_check(situ_view_t view, uint32_t *which)
 	return SITU_OK;
 }
 
+/* The probe, once, at the top of the cycle; every level below
+ * is bounded by it, and is checked without probing again. */
+situ_err_t fzn_json_member_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_MEMBER_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `member` nests at most 64 deep (`[depth]`), so a message
+	 * past it is malformed in the way a thirteenth month is. */
+	if (fzn_json_member_nesting(view) > 64u) {
+		/* The struct, not one of its members: nesting is the
+		 * shape's property and no member broke it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return fzn_json_member_check_below(view, which);
+}
+
 situ_err_t fzn_json_member_validate(situ_view_t view)
 {
 	return fzn_json_member_check(view, NULL);
 }
 
-situ_err_t fzn_json_members_check(situ_view_t view, uint32_t *which)
+static situ_err_t fzn_json_members_check_below(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
 	 * that does not want the identity passes NULL, and the
@@ -135,14 +168,6 @@ situ_err_t fzn_json_members_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
-	}
-	/* `members` nests at most 64 deep (`[depth]`), so a message
-	 * past it is malformed in the way a thirteenth month is. */
-	if (fzn_json_members_nesting(view) > 64u) {
-		/* The struct, not one of its members: nesting is the
-		 * shape's property and no member broke it. */
-		*which = 0xFFFFFFFFu;
-		return SITU_ERR_CONSTRAINT;
 	}
 	/* `entries` ends by its own rule, and a frame that
 	 * stops first cut it short. */
@@ -175,7 +200,7 @@ situ_err_t fzn_json_members_check(situ_view_t view, uint32_t *which)
 				situ_err_t  err = situ_view_sub(view, at, size, &one);
 
 				if (err == SITU_OK) {
-					err = fzn_json_member_check(one, NULL);
+					err = fzn_json_member_check_below(one, NULL);
 				}
 				if (err != SITU_OK) {
 					*which = FZN_JSON_MEMBERS_ENTRIES_CHECK;
@@ -193,12 +218,45 @@ situ_err_t fzn_json_members_check(situ_view_t view, uint32_t *which)
 	return SITU_OK;
 }
 
+/* The probe, once, at the top of the cycle; every level below
+ * is bounded by it, and is checked without probing again. */
+situ_err_t fzn_json_members_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_MEMBERS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `members` nests at most 64 deep (`[depth]`), so a message
+	 * past it is malformed in the way a thirteenth month is. */
+	if (fzn_json_members_nesting(view) > 64u) {
+		/* The struct, not one of its members: nesting is the
+		 * shape's property and no member broke it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return fzn_json_members_check_below(view, which);
+}
+
 situ_err_t fzn_json_members_validate(situ_view_t view)
 {
 	return fzn_json_members_check(view, NULL);
 }
 
-situ_err_t fzn_json_object_check(situ_view_t view, uint32_t *which)
+static situ_err_t fzn_json_object_check_below(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
 	 * that does not want the identity passes NULL, and the
@@ -217,14 +275,6 @@ situ_err_t fzn_json_object_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
-	}
-	/* `object` nests at most 64 deep (`[depth]`), so a message
-	 * past it is malformed in the way a thirteenth month is. */
-	if (fzn_json_object_nesting(view) > 64u) {
-		/* The struct, not one of its members: nesting is the
-		 * shape's property and no member broke it. */
-		*which = 0xFFFFFFFFu;
-		return SITU_ERR_CONSTRAINT;
 	}
 	/* object.next: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
@@ -267,7 +317,7 @@ situ_err_t fzn_json_object_check(situ_view_t view, uint32_t *which)
 		const situ_err_t got = fzn_json_object_body_as_members_view(view, &arm);
 
 		if (got == SITU_OK) {
-			const situ_err_t err = fzn_json_members_validate(arm);
+			const situ_err_t err = fzn_json_members_check_below(arm, NULL);
 
 			if (err != SITU_OK) {
 				*which = FZN_JSON_OBJECT_BODY_AS_MEMBERS_CHECK;
@@ -280,11 +330,91 @@ situ_err_t fzn_json_object_check(situ_view_t view, uint32_t *which)
 	return SITU_OK;
 }
 
+/* The probe, once, at the top of the cycle; every level below
+ * is bounded by it, and is checked without probing again. */
+situ_err_t fzn_json_object_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_OBJECT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `object` nests at most 64 deep (`[depth]`), so a message
+	 * past it is malformed in the way a thirteenth month is. */
+	if (fzn_json_object_nesting(view) > 64u) {
+		/* The struct, not one of its members: nesting is the
+		 * shape's property and no member broke it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return fzn_json_object_check_below(view, which);
+}
+
 situ_err_t fzn_json_object_validate(situ_view_t view)
 {
 	return fzn_json_object_check(view, NULL);
 }
 
+static situ_err_t fzn_json_element_check_below(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_ELEMENT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* element.held : value -- its own constraints */
+	{
+		situ_view_t nested;
+		situ_err_t err = fzn_json_element_held_view(view, &nested);
+
+		if (err != SITU_OK) {
+			*which = FZN_JSON_ELEMENT_HELD_CHECK;
+			return err;
+		}
+		err = fzn_json_value_check_below(nested, NULL);
+		if (err != SITU_OK) {
+			*which = FZN_JSON_ELEMENT_HELD_CHECK;
+			return err;
+		}
+	}
+	/* element.sep: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_json_element_sep_offset(view), 1u)) {
+		*which = FZN_JSON_ELEMENT_SEP_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+/* The probe, once, at the top of the cycle; every level below
+ * is bounded by it, and is checked without probing again. */
 situ_err_t fzn_json_element_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -313,29 +443,7 @@ situ_err_t fzn_json_element_check(situ_view_t view, uint32_t *which)
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* element.held : value -- its own constraints */
-	{
-		situ_view_t nested;
-		situ_err_t err = fzn_json_element_held_view(view, &nested);
-
-		if (err != SITU_OK) {
-			*which = FZN_JSON_ELEMENT_HELD_CHECK;
-			return err;
-		}
-		err = fzn_json_value_validate(nested);
-		if (err != SITU_OK) {
-			*which = FZN_JSON_ELEMENT_HELD_CHECK;
-			return err;
-		}
-	}
-	/* element.sep: its offset is a sum of lengths the message
-	 * chose, so the frame is not known to contain it. The accessor
-	 * answers safely; this is where the message is called malformed. */
-	if (!situ_in_bounds(view, fzn_json_element_sep_offset(view), 1u)) {
-		*which = FZN_JSON_ELEMENT_SEP_CHECK;
-		return SITU_ERR_BOUNDS;
-	}
-	return SITU_OK;
+	return fzn_json_element_check_below(view, which);
 }
 
 situ_err_t fzn_json_element_validate(situ_view_t view)
@@ -343,7 +451,7 @@ situ_err_t fzn_json_element_validate(situ_view_t view)
 	return fzn_json_element_check(view, NULL);
 }
 
-situ_err_t fzn_json_elements_check(situ_view_t view, uint32_t *which)
+static situ_err_t fzn_json_elements_check_below(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
 	 * that does not want the identity passes NULL, and the
@@ -362,14 +470,6 @@ situ_err_t fzn_json_elements_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
-	}
-	/* `elements` nests at most 64 deep (`[depth]`), so a message
-	 * past it is malformed in the way a thirteenth month is. */
-	if (fzn_json_elements_nesting(view) > 64u) {
-		/* The struct, not one of its members: nesting is the
-		 * shape's property and no member broke it. */
-		*which = 0xFFFFFFFFu;
-		return SITU_ERR_CONSTRAINT;
 	}
 	/* `entries` ends by its own rule, and a frame that
 	 * stops first cut it short. */
@@ -402,7 +502,7 @@ situ_err_t fzn_json_elements_check(situ_view_t view, uint32_t *which)
 				situ_err_t  err = situ_view_sub(view, at, size, &one);
 
 				if (err == SITU_OK) {
-					err = fzn_json_element_check(one, NULL);
+					err = fzn_json_element_check_below(one, NULL);
 				}
 				if (err != SITU_OK) {
 					*which = FZN_JSON_ELEMENTS_ENTRIES_CHECK;
@@ -420,12 +520,45 @@ situ_err_t fzn_json_elements_check(situ_view_t view, uint32_t *which)
 	return SITU_OK;
 }
 
+/* The probe, once, at the top of the cycle; every level below
+ * is bounded by it, and is checked without probing again. */
+situ_err_t fzn_json_elements_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_ELEMENTS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `elements` nests at most 64 deep (`[depth]`), so a message
+	 * past it is malformed in the way a thirteenth month is. */
+	if (fzn_json_elements_nesting(view) > 64u) {
+		/* The struct, not one of its members: nesting is the
+		 * shape's property and no member broke it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return fzn_json_elements_check_below(view, which);
+}
+
 situ_err_t fzn_json_elements_validate(situ_view_t view)
 {
 	return fzn_json_elements_check(view, NULL);
 }
 
-situ_err_t fzn_json_array_check(situ_view_t view, uint32_t *which)
+static situ_err_t fzn_json_array_check_below(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
 	 * that does not want the identity passes NULL, and the
@@ -444,14 +577,6 @@ situ_err_t fzn_json_array_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
-	}
-	/* `array` nests at most 64 deep (`[depth]`), so a message
-	 * past it is malformed in the way a thirteenth month is. */
-	if (fzn_json_array_nesting(view) > 64u) {
-		/* The struct, not one of its members: nesting is the
-		 * shape's property and no member broke it. */
-		*which = 0xFFFFFFFFu;
-		return SITU_ERR_CONSTRAINT;
 	}
 	/* array.next: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
@@ -494,7 +619,7 @@ situ_err_t fzn_json_array_check(situ_view_t view, uint32_t *which)
 		const situ_err_t got = fzn_json_array_body_as_elements_view(view, &arm);
 
 		if (got == SITU_OK) {
-			const situ_err_t err = fzn_json_elements_validate(arm);
+			const situ_err_t err = fzn_json_elements_check_below(arm, NULL);
 
 			if (err != SITU_OK) {
 				*which = FZN_JSON_ARRAY_BODY_AS_ELEMENTS_CHECK;
@@ -505,6 +630,39 @@ situ_err_t fzn_json_array_check(situ_view_t view, uint32_t *which)
 		}
 	}
 	return SITU_OK;
+}
+
+/* The probe, once, at the top of the cycle; every level below
+ * is bounded by it, and is checked without probing again. */
+situ_err_t fzn_json_array_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_ARRAY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `array` nests at most 64 deep (`[depth]`), so a message
+	 * past it is malformed in the way a thirteenth month is. */
+	if (fzn_json_array_nesting(view) > 64u) {
+		/* The struct, not one of its members: nesting is the
+		 * shape's property and no member broke it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return fzn_json_array_check_below(view, which);
 }
 
 situ_err_t fzn_json_array_validate(situ_view_t view)
@@ -731,7 +889,7 @@ situ_err_t fzn_json_number_validate(situ_view_t view)
 	return fzn_json_number_check(view, NULL);
 }
 
-situ_err_t fzn_json_value_check(situ_view_t view, uint32_t *which)
+static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
 	 * that does not want the identity passes NULL, and the
@@ -742,14 +900,6 @@ situ_err_t fzn_json_value_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
-	/* `value` nests at most 64 deep (`[depth]`), so a message
-	 * past it is malformed in the way a thirteenth month is. */
-	if (fzn_json_value_nesting(view) > 64u) {
-		/* The struct, not one of its members: nesting is the
-		 * shape's property and no member broke it. */
-		*which = 0xFFFFFFFFu;
-		return SITU_ERR_CONSTRAINT;
-	}
 	/* value.kind: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
@@ -772,7 +922,7 @@ situ_err_t fzn_json_value_check(situ_view_t view, uint32_t *which)
 		const situ_err_t got = fzn_json_value_body_as_object_view(view, &arm);
 
 		if (got == SITU_OK) {
-			const situ_err_t err = fzn_json_object_validate(arm);
+			const situ_err_t err = fzn_json_object_check_below(arm, NULL);
 
 			if (err != SITU_OK) {
 				*which = FZN_JSON_VALUE_BODY_AS_OBJECT_CHECK;
@@ -791,7 +941,7 @@ situ_err_t fzn_json_value_check(situ_view_t view, uint32_t *which)
 		const situ_err_t got = fzn_json_value_body_as_array_view(view, &arm);
 
 		if (got == SITU_OK) {
-			const situ_err_t err = fzn_json_array_validate(arm);
+			const situ_err_t err = fzn_json_array_check_below(arm, NULL);
 
 			if (err != SITU_OK) {
 				*which = FZN_JSON_VALUE_BODY_AS_ARRAY_CHECK;
@@ -897,6 +1047,30 @@ situ_err_t fzn_json_value_check(situ_view_t view, uint32_t *which)
 		}
 	}
 	return SITU_OK;
+}
+
+/* The probe, once, at the top of the cycle; every level below
+ * is bounded by it, and is checked without probing again. */
+situ_err_t fzn_json_value_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	/* `value` nests at most 64 deep (`[depth]`), so a message
+	 * past it is malformed in the way a thirteenth month is. */
+	if (fzn_json_value_nesting(view) > 64u) {
+		/* The struct, not one of its members: nesting is the
+		 * shape's property and no member broke it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return fzn_json_value_check_below(view, which);
 }
 
 situ_err_t fzn_json_value_validate(situ_view_t view)

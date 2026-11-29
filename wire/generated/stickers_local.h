@@ -2307,7 +2307,7 @@ static inline uint32_t fzn_stickers_local_message_body_pack_row_extent(situ_view
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_pack_row_extent(whole);
@@ -2358,7 +2358,7 @@ static inline uint32_t fzn_stickers_local_message_body_item_row_extent(situ_view
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_item_row_extent(whole);
@@ -2439,7 +2439,7 @@ static inline uint32_t fzn_stickers_local_message_body_reference_extent(situ_vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_reference_ask_extent(whole);
@@ -2475,7 +2475,7 @@ static inline uint32_t fzn_stickers_local_message_body_referenced_extent(situ_vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_referenced_row_extent(whole);
@@ -2510,7 +2510,7 @@ static inline uint32_t fzn_stickers_local_message_body_art_extent(situ_view_t vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_art_ask_extent(whole);
@@ -2567,7 +2567,7 @@ static inline uint32_t fzn_stickers_local_message_body_put_extent(situ_view_t vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_put_ask_extent(whole);
@@ -2617,7 +2617,7 @@ static inline uint32_t fzn_stickers_local_message_body_recent_row_extent(situ_vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_recent_row_extent(whole);
@@ -2649,7 +2649,7 @@ static inline uint32_t fzn_stickers_local_message_body_match_extent(situ_view_t 
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_match_ask_extent(whole);
@@ -2685,7 +2685,7 @@ static inline uint32_t fzn_stickers_local_message_body_match_row_extent(situ_vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_stickers_local_match_row_extent(whole);

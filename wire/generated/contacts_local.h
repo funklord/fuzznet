@@ -847,7 +847,7 @@ static inline uint32_t fzn_contacts_local_message_body_row_extent(situ_view_t vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_contacts_local_row_extent(whole);
@@ -881,7 +881,7 @@ static inline uint32_t fzn_contacts_local_message_body_add_extent(situ_view_t vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_contacts_local_add_extent(whole);
@@ -960,7 +960,7 @@ static inline uint32_t fzn_contacts_local_message_body_request_row_extent(situ_v
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_contacts_local_request_row_extent(whole);
@@ -996,7 +996,7 @@ static inline uint32_t fzn_contacts_local_message_body_grant_extent(situ_view_t 
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_contacts_local_add_extent(whole);

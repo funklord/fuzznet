@@ -79683,3 +79683,33 @@ kept, all through the spec and back; kinds greyed one by one; the phone
 arrangement moving the same widgets and losing nothing -- and the node
 building it, the host told its root, a refusal said, a phone's editor
 within 320 px. Sabotage: eight, one per property, each probed.
+
+## 1569. Taking situ 14e20b35's generated code and runtime
+
+The schema gate was red: `make schema SITU_DIR=../situ` against situ
+`14e20b35` found `wire/generated/frame.h` stale, and situ had said (inbox
+20261127T2025Z) that many generated headers differed from its output.
+Regenerated from situ HEAD with the gate's own commands (`make -n schema`
+replayed into scratch, every output compared rather than the first):
+24 files differ, and the runtime header.
+
+- **Offsets clamped to a view's limit** (`situ_min_u32(N, view.limit)`)
+  before a sub-view is taken, in the `_local` and `_wire` headers: a
+  short view no longer asks for a sub-view starting past its end.
+- **JSON's nesting probed once**, at the top of a check, every level
+  below bounded by it -- the depth situ enforces, which is why this
+  tree's own guard went in 6fb31504 (sec 1480).
+- **Additions**: `situ_fzn_frame_sealed_range` (where the sealed region
+  lies), `routing_record_build.h` and `manifest_record_build.h` gaining
+  their sealing builders (situ 26.1192-1194), and in the runtime the
+  `situ_sealing_t` a builder hands the caller's AEAD and a WebSocket
+  payload length reader. `wire/generated/situ.h` takes the new body
+  under its banner, now naming 14e20b35; `situ.c`'s body is unchanged.
+
+No layout and no call this tree makes changed. Using situ's seal
+builders for the routing record and manifest -- the `fzn_seal_build`
+and `fzn_seal_open` wrappers situ suggested -- is optional and not done
+here.
+
+Tests: `make schema SITU_DIR=../situ` (against 14e20b35, every output
+matching), make test, installcheck, livecheck, style.

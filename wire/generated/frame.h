@@ -384,6 +384,21 @@ static inline situ_err_t situ_fzn_frame_sealed_open(situ_view_t view, int verifi
 	out->view = view;
 	return SITU_OK;
 }
+/** Where `sealed` lies: its offset in the frame and
+ * its length, the ciphertext a caller opens before
+ * situ_fzn_frame_sealed_open(). */
+static inline situ_err_t situ_fzn_frame_sealed_range(situ_view_t view, uint32_t *offset, uint32_t *len)
+{
+	const uint32_t at = 96u;
+	const uint32_t n  = situ_nonneg_u32((int64_t)32 + (int64_t)((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 94u)))));
+
+	if (situ_remaining_u32(view.limit, at) < n) {
+		return SITU_ERR_BOUNDS;
+	}
+	*offset = at;
+	*len    = n;
+	return SITU_OK;
+}
 
 /** fzn_frame.sealed.capability : u8  at AbsoluteStatic(0x60)
  * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed

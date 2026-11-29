@@ -1414,7 +1414,7 @@ static inline uint32_t fzn_call_message_body_frame_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 10u, situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(10u, view.limit), situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_call_frame_extent(whole);
@@ -1570,7 +1570,7 @@ static inline uint32_t fzn_call_message_body_media_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 10u, situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(10u, view.limit), situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_call_whole_extent(whole);
@@ -1655,7 +1655,7 @@ static inline uint32_t fzn_call_message_body_ended_row_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 10u, situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(10u, view.limit), situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_call_ended_row_extent(whole);
@@ -1708,7 +1708,7 @@ static inline uint32_t fzn_call_message_body_history_extent(situ_view_t view)
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 10u, situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(10u, view.limit), situ_remaining_u32(view.limit, 10u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_call_history_extent(whole);

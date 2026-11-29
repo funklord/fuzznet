@@ -3727,7 +3727,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_node_peer_extent(s
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_node_peer_body_extent(whole);
@@ -3776,7 +3776,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_pairing_extent(sit
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_pairing_body_extent(whole);
@@ -3826,7 +3826,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_vote_extent(situ_v
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_vote_body_extent(whole);
@@ -3905,7 +3905,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_admin_confirm_exte
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_admin_confirm_body_extent(whole);
@@ -3939,7 +3939,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_own_admin_extent(s
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_own_admin_body_extent(whole);
@@ -3989,7 +3989,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_note_extent(situ_v
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_note_body_extent(whole);
@@ -4021,7 +4021,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_note_purge_extent(
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_note_purge_body_extent(whole);
@@ -4072,7 +4072,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_contact_extent(sit
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_contact_body_extent(whole);
@@ -4122,7 +4122,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_shared_note_extent
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_shared_note_body_extent(whole);
@@ -4154,7 +4154,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_received_share_ext
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_received_share_body_extent(whole);
@@ -4191,7 +4191,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_log_rule_extent(si
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_log_rule_body_extent(whole);
@@ -4241,7 +4241,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_admin_retention_ex
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_admin_retention_body_extent(whole);
@@ -4276,7 +4276,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_roster_extent(situ
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_roster_body_extent(whole);
@@ -4325,7 +4325,7 @@ static inline uint32_t fzn_persist_wire_fzn_persist_blob_body_succession_extent(
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_persist_wire_fzn_persist_succession_body_extent(whole);

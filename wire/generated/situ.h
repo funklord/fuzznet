@@ -1,4 +1,4 @@
-/* Vendored from situ's runtime/c/ at abf7ef5d, unmodified below this
+/* Vendored from situ's runtime/c/ at 14e20b35, unmodified below this
  * comment. `make schema SITU_DIR=...` re-copies both files and refuses on
  * drift, so this cannot quietly diverge.
  *
@@ -162,6 +162,34 @@ static inline situ_err_t situ_msg_transmittable(const situ_msg_t *msg)
 {
 	return msg->dirty == 0u ? SITU_OK : SITU_ERR_TAG;
 }
+
+/* What a builder hands the caller's AEAD to seal a region in place
+ * (26.1192). situ never sees a key or runs a cipher (14.6): the primitive
+ * and the key are the caller's, behind `ctx`; what situ states is which
+ * bytes are which. `aad` is the tag's coverage before the region -- the
+ * same span `<tag>_covered()` hands a reader, less the region -- and the
+ * seal encrypts `text` where it lies and writes the tag. `key_id` is the
+ * value of the field the region's `key =` names, for a caller holding
+ * more than one key. A nonzero return refuses the build with SITU_ERR_TAG
+ * and the region is zeroed, so no plaintext is left in the buffer.
+ *
+ * A tag over authenticated bytes and no sealed region -- a MAC or a
+ * signature -- is the same call with nothing to encrypt: `aad` is its
+ * whole coverage, `text` is NULL and the seal writes `tag` (26.1193). */
+typedef struct situ_sealing {
+	uint64_t       key_id;
+	int            has_key_id;
+	const uint8_t *nonce;           /* NULL where the region names none */
+	uint32_t       nonce_len;
+	const uint8_t *aad;
+	uint32_t       aad_len;
+	uint8_t       *text;            /* plaintext in, ciphertext out */
+	uint32_t       text_len;
+	uint8_t       *tag;
+	uint32_t       tag_len;
+} situ_sealing_t;
+
+typedef int (*situ_seal_fn)(void *ctx, const situ_sealing_t *sealing);
 
 /* A view: a resolved frame base plus a bounds limit, passed by value. Field
  * access inside a view is a constant offset from base, with the bounds check
@@ -2288,6 +2316,7 @@ static inline uint32_t situ_varint_marked_put(uint8_t *p, uint32_t avail,
 #define SITU_COMPACTSIZE_FORM 0xFDu, 0xFDu, 3u, 0x842u, 0, 0xFFu
 #define SITU_LENENC_FORM      0xFBu, 0xFCu, 3u, 0x832u, 0, 0xFFu
 #define SITU_CBOR_FORM        24u, 24u, 4u, 0x8421u, 1, 0x1Fu
+#define SITU_WEBSOCKET_FORM   126u, 126u, 2u, 0x82u, 1, 0x7Fu
 
 static inline uint32_t situ_varint_der_get(const uint8_t *p, uint32_t avail,
         uint32_t max_bytes, uint64_t *out)
@@ -2358,6 +2387,26 @@ static inline uint32_t situ_varint_cbor_put(uint8_t *p, uint32_t avail,
         uint64_t value)
 {
 	return situ_varint_marked_put(p, avail, value, SITU_CBOR_FORM);
+}
+
+/* A WebSocket frame's payload length (RFC 6455, 5.2): the low seven bits of
+ * a byte whose top one is the mask flag. */
+static inline uint32_t situ_varint_websocket_get(const uint8_t *p,
+        uint32_t avail, uint32_t max_bytes, uint64_t *out)
+{
+	return situ_varint_marked_get(p, avail, max_bytes, SITU_WEBSOCKET_FORM,
+	                              out);
+}
+
+static inline uint32_t situ_varint_websocket_len(uint64_t value)
+{
+	return situ_varint_marked_len(value, 126u, 2u, 0x82u);
+}
+
+static inline uint32_t situ_varint_websocket_put(uint8_t *p, uint32_t avail,
+        uint64_t value)
+{
+	return situ_varint_marked_put(p, avail, value, SITU_WEBSOCKET_FORM);
 }
 
 /* An integer in the low `prefix` bits of a byte, where all of them set says

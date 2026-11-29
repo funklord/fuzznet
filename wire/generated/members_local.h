@@ -3063,7 +3063,7 @@ static inline uint32_t fzn_members_local_message_body_sibling_row_extent(situ_vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_sibling_row_extent(whole);
@@ -3118,7 +3118,7 @@ static inline uint32_t fzn_members_local_message_body_capability_row_extent(situ
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_capability_row_extent(whole);
@@ -3169,7 +3169,7 @@ static inline uint32_t fzn_members_local_message_body_grant_row_extent(situ_view
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_grant_row_extent(whole);
@@ -3226,7 +3226,7 @@ static inline uint32_t fzn_members_local_message_body_invite_row_extent(situ_vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_invite_row_extent(whole);
@@ -3401,7 +3401,7 @@ static inline uint32_t fzn_members_local_message_body_rekey_row_extent(situ_view
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_rekey_row_extent(whole);
@@ -3450,7 +3450,7 @@ static inline uint32_t fzn_members_local_message_body_staged_row_extent(situ_vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_staged_row_extent(whole);
@@ -3503,7 +3503,7 @@ static inline uint32_t fzn_members_local_message_body_preset_row_extent(situ_vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_preset_row_extent(whole);
@@ -3555,7 +3555,7 @@ static inline uint32_t fzn_members_local_message_body_self_row_extent(situ_view_
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_self_row_extent(whole);
@@ -3591,7 +3591,7 @@ static inline uint32_t fzn_members_local_message_body_act_extent(situ_view_t vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_act_extent(whole);
@@ -3690,7 +3690,7 @@ static inline uint32_t fzn_members_local_message_body_granted_extent(situ_view_t
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_members_local_granted_row_extent(whole);

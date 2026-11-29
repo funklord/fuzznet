@@ -1579,7 +1579,7 @@ static inline uint32_t fzn_messages_local_message_body_newest_row_extent(situ_vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_messages_local_newest_row_extent(whole);
@@ -1655,7 +1655,7 @@ static inline uint32_t fzn_messages_local_message_body_line_row_extent(situ_view
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_messages_local_line_row_extent(whole);
@@ -1701,7 +1701,7 @@ static inline uint32_t fzn_messages_local_message_body_send_extent(situ_view_t v
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_messages_local_send_extent(whole);

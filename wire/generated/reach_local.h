@@ -1002,7 +1002,7 @@ static inline uint32_t fzn_reach_local_message_body_leg_row_extent(situ_view_t v
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_reach_local_leg_row_extent(whole);

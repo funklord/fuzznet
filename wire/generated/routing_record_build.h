@@ -33,6 +33,158 @@ static inline void situ_put(uint8_t *to, const uint8_t *from, uint32_t n)
 }
 #endif
 
+/** Build a fzn_chain_hop into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_chain_hop
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_routing_record_fzn_chain_hop_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		uint8_t object,
+		const uint8_t *grantor,
+		const uint8_t *grantee,
+		const uint8_t *capability,
+		uint64_t issued_at,
+		uint64_t expires_at,
+		uint8_t delegable,
+		situ_seal_fn situ_seal,
+		void *situ_seal_ctx,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)object;
+	situ_at += 1u;
+
+	if (grantor == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, grantor, 32u);
+	situ_at += 32u;
+
+	if (grantee == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, grantee, 32u);
+	situ_at += 32u;
+
+	if (capability == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, capability, 32u);
+	situ_at += 32u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)issued_at);
+	situ_at += 8u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)expires_at);
+	situ_at += 8u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)delegable;
+	situ_at += 1u;
+
+	/* signature: 64 byte(s) the seal writes. */
+	if (situ_cap - situ_at < 64u) {
+		return SITU_ERR_BOUNDS;
+	}
+	memset(situ_out + situ_at, 0, 64u);
+	situ_at += 64u;
+	{
+		situ_msg_t     situ_need_msg;
+		situ_view_t    situ_need_view;
+		situ_sealing_t situ_sealing;
+		uint32_t       situ_need_at = 0;
+		uint32_t       situ_need_len = 0;
+
+		situ_msg_init(&situ_need_msg, situ_out, situ_at);
+		if (fzn_routing_record_fzn_chain_hop_view(&situ_need_msg, 0, &situ_need_view) != SITU_OK
+		    || fzn_routing_record_fzn_chain_hop_signature_covered(situ_need_view, &situ_need_at, &situ_need_len) != SITU_OK
+		    || situ_need_at + situ_need_len > (situ_at - 64u)
+		    || fzn_routing_record_fzn_chain_hop_signature_ptr(situ_need_view) != situ_out + (situ_at - 64u) + 0u) {
+			/* The reader puts the region or its tag elsewhere than
+			 * they were written: a length the caller stated
+			 * disagrees with the bytes. */
+			memset(situ_out + (situ_at - 64u) + 0u, 0, 64u);
+			return SITU_ERR_CONSTRAINT;
+		}
+		situ_sealing.key_id = 0u;
+		situ_sealing.has_key_id = 0;
+		situ_sealing.nonce = NULL;
+		situ_sealing.nonce_len = 0u;
+		situ_sealing.aad = situ_out + situ_need_at;
+		situ_sealing.aad_len = situ_need_len;
+		situ_sealing.text = NULL;
+		situ_sealing.text_len = 0u;
+		situ_sealing.tag = situ_out + (situ_at - 64u) + 0u;
+		situ_sealing.tag_len = 64u;
+		if (situ_seal == NULL || situ_seal(situ_seal_ctx, &situ_sealing) != 0) {
+			memset(situ_out + (situ_at - 64u) + 0u, 0, 64u);
+			return SITU_ERR_TAG;
+		}
+	}
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_routing_record_fzn_chain_hop_view(&situ_msg, 0, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_routing_record_fzn_chain_hop_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
 /** Build a fzn_routing_entry into `situ_out`, one member at a time in
  *  schema order, and validate the result before reporting it.
  *

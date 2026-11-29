@@ -2458,7 +2458,7 @@ static inline uint32_t fzn_search_local_message_body_list_extent(situ_view_t vie
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_search_local_local_ask_extent(whole);
@@ -2492,7 +2492,7 @@ static inline uint32_t fzn_search_local_message_body_fetch_extent(situ_view_t vi
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_search_local_local_ask_extent(whole);
@@ -2562,7 +2562,7 @@ static inline uint32_t fzn_search_local_message_body_hit_extent(situ_view_t view
 {
 	situ_view_t whole;
 
-	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
 		return 0u;
 	}
 	return fzn_search_local_hit_extent(whole);
