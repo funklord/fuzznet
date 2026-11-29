@@ -79259,3 +79259,17 @@ the view does not enforce it; it lets a host. `name_allowed(fn)` is
 asked before approving, renaming and adding a contact; a non-empty
 answer is the refusal, said, and nothing is asked of the node. Test:
 `contacts_view_test`. Sabotage: one, probed.
+
+## 1551. A file asked for keeps its wait until it is whole
+
+fuzzypickles, read from the code (inbox 20261129T1116Z): sec 1526's
+`land_pending` let a waiting save go when the node did not know the
+file. Right after the ask, with the file's holder away, the node may
+know nothing of it yet -- so the save was dropped unsaid, where the
+person had been told it would be saved when it arrived. A wait is now
+kept until the file is whole, known or not. After a day it is let go and
+said ("did not arrive within a day ... open it again to ask once more"),
+so nothing waits forever unseen. Their terminal does the same (their
+e65b839c). Two entries named lines this changed and were retargeted.
+Test: `conversation_view_test` -- a file not known yet keeps its wait.
+Sabotage: one new, two retargeted, each probed.

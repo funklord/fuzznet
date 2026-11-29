@@ -271,6 +271,7 @@ private:
 	struct pending_save {
 		QByteArray ref;
 		QString where;
+		qint64 asked_at; /* seconds: a wait is let go, said, after a day */
 	};
 	QVector<pending_save> m_pending;
 	bool save_ref(const QByteArray &ref, const QString &where);

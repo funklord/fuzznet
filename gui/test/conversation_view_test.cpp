@@ -64,6 +64,7 @@ static int dan_pack_kept;
 static int bob_more;
 static char last_set[200], last_add[600], last_file[600];
 static int file_partial;
+static int file_unknown;
 /* The file dan sent: its root is 64 hex digits of the number 3. */
 #define FILE_ROOT "0000000000000000000000000000000000000000000000000000000000000003"
 #define FILE_KEY "0000000000000000000000000000000000000000000000000000000000000004"
@@ -322,6 +323,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "1700005700000,1700005700000,1,fzn:file/%064d/%064d/2500000%%20holiday.jpg\n",
 		                        1, 2, 3, 4);
 	/* THE FILE, WHOLE HERE once asked for. */
+	/* THE FILE NOT KNOWN YET, its holder away (sec 1551). */
+	if (file_unknown && !strcmp(line, "get file " FILE_ROOT))
+		return (size_t)snprintf(reply, cap, "error not all here\n");
 	if (!strcmp(line, "get file " FILE_ROOT))
 		return (size_t)snprintf(reply, cap, file_partial ? "ok 10 4 2500000 partial private 0\n"
 		                                                 : "ok 10 10 2500000 whole private 0\n");
@@ -580,6 +584,10 @@ int main(int argc, char **argv)
 	CHECK(d.pending_saves() == 1 && d.land_pending() == 0 && d.pending_saves() == 1
 	              && d.status().contains("saved to /tmp/holiday.jpg when it arrives"),
 	      "a file asked for by opening it was not kept to be saved, or was saved while partial");
+	/* NOT KNOWN YET (sec 1551): the wait kept, nothing written. */
+	file_unknown = 1;
+	CHECK(d.land_pending() == 0 && d.pending_saves() == 1, "a file not known yet lost its wait");
+	file_unknown = 0;
 	file_partial = 0;
 	last_file[0] = '\0';
 	CHECK(d.land_pending() == 1 && !strncmp(last_file, "get file " FILE_ROOT, 9 + 64)

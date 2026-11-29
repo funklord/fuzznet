@@ -1531,14 +1531,14 @@ SABOTAGES = [
 	(
 		"conversation-view-pending-forgotten",
 		"gui/conversation_view.cpp",
-		"\t\tm_pending.append({ ref, where });\n",
+		"\t\tm_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch() });\n",
 		"",
 		"a file asked for by opening it is kept to be saved when it lands -- sec 1526",
 	),
 	(
 		"conversation-view-pending-saved-partial",
 		"gui/conversation_view.cpp",
-		"\t\tif (st.known && !st.complete) {\n",
+		"\t\tif (!st.known || !st.complete) {\n",
 		"\t\tif (0) {\n",
 		"a waiting file is written only once whole -- sec 1526",
 	),
@@ -1786,6 +1786,13 @@ SABOTAGES = [
 		"\tconst QString why = m_veto ? m_veto(name) : QString();\n",
 		"\tconst QString why;\n",
 		"a host's rule for names is asked before a name is used -- sec 1550",
+	),
+	(
+		"conversation-view-unknown-wait-dropped",
+		"gui/conversation_view.cpp",
+		"\t\tif (!st.known || !st.complete) {\n",
+		"\t\tif (st.known && !st.complete) {\n",
+		"a file not known yet keeps its wait -- sec 1551",
 	),
 	(
 		"clock-words-no-hours",

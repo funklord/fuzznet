@@ -247,6 +247,8 @@ static uint64_t file_size(const QByteArray &ref)
 #define FZN_ART_TRIES 30
 /* How long a press is held for a line's menu: a phone's long press. */
 #define FZN_HOLD_MS 600
+/* How long a file asked for by opening it is waited for: a day. */
+#define FZN_PENDING_SAVE_S (24 * 3600)
 
 /* The most lines shown: the newest, as many as a conversation's screen
  * holds and a few pages more. */
@@ -1488,12 +1490,24 @@ int fzn_conversation_view::land_pending()
 			i++;
 			continue;
 		}
-		if (st.known && !st.complete) {
-			i++;
+		/* NOT YET WHOLE -- OR NOT YET KNOWN, sec 1551: right after the ask,
+		 * with its holder away, the node may know nothing of the file yet,
+		 * and the wait was dropped unsaid where the person had been told
+		 * "saved when it arrives" (fuzzypickles' 20261129T1116Z). It waits
+		 * until whole; after FZN_PENDING_SAVE_S it is let go, and said. */
+		if (!st.known || !st.complete) {
+			if (QDateTime::currentSecsSinceEpoch() - p.asked_at < FZN_PENDING_SAVE_S) {
+				i++;
+				continue;
+			}
+			m_pending.removeAt(i);
+			m_notice->say(tr("%1 did not arrive within a day and is no longer waited for; open it again to "
+			                 "ask once more.")
+			                      .arg(QString::fromUtf8(p.ref.mid(72))));
 			continue;
 		}
 		m_pending.removeAt(i);
-		if (st.known && save_ref(p.ref, p.where))
+		if (save_ref(p.ref, p.where))
 			landed++;
 	}
 	return landed;
@@ -1611,7 +1625,7 @@ bool fzn_conversation_view::save_file(const QByteArray &ref, const QString &wher
 	for (const pending_save &p : m_pending)
 		held = held || p.ref == ref;
 	if (!held)
-		m_pending.append({ ref, where });
+		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch() });
 	m_notice->say(tr("Asked for the file, said to be %1. It is saved to %2 when it arrives.")
 	                      .arg(fzn_size_words(file_size(ref)), where));
 	return true;
