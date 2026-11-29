@@ -303,6 +303,19 @@ bool fzn_contacts_view::use_card_address(int row)
 	return true;
 }
 
+void fzn_contacts_view::name_allowed(std::function<QString(const QString &name)> veto) { m_veto = std::move(veto); }
+
+/* THE HOST'S RULE FOR A NAME, asked before it is used (sec 1550): a
+ * non-empty answer is the refusal, said. */
+bool fzn_contacts_view::vetoed(const QString &name)
+{
+	const QString why = m_veto ? m_veto(name) : QString();
+	if (why.isEmpty())
+		return false;
+	m_status->setText(why);
+	return true;
+}
+
 bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 {
 	const QByteArray text = card.simplified().remove(QLatin1Char(' ')).toUtf8();
@@ -322,6 +335,8 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 		m_status->setText(tr("Name the contact: their card offers no name."));
 		return false;
 	}
+	if (vetoed(QString::fromUtf8(local)))
+		return false;
 	if (fzn_rpc_peer_request_send(&m_rpc->c, (const uint8_t *)text.constData(), (size_t)text.size(),
 	                              local.constData(), (size_t)local.size(), nullptr, 0u, &out)
 	    != FZN_RPC_OK) {
@@ -470,6 +485,8 @@ bool fzn_contacts_view::approve()
 		m_status->setText(tr("Give the new contact a name first."));
 		return false;
 	}
+	if (vetoed(QString::fromUtf8(name)))
+		return false;
 	fzn_rpc_peer_request_approve_resp_t out;
 	if (fzn_rpc_peer_request_approve(&m_rpc->c, (const uint8_t *)m_keys->request.at(row).constData(),
 	                                 name.constData(), (size_t)name.size(), &out)
@@ -512,6 +529,8 @@ bool fzn_contacts_view::rename()
 		m_status->setText(tr("Type the new name first."));
 		return false;
 	}
+	if (vetoed(QString::fromUtf8(name)))
+		return false;
 	/* BY KEY, so a name two contacts share is no obstacle (sec 893). For a
 	 * contact in a state the same ask adds it back. */
 	if (fzn_rpc_peer_rename(&m_rpc->c, (const uint8_t *)m_keys->contact.at(row).constData(),

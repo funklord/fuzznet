@@ -32,6 +32,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
 struct fzn_gui_rpc;
 class QLabel;
 class QLineEdit;
@@ -61,6 +63,11 @@ public:
 	 * the other side's card added, asking them to be a contact under
 	 * `name` (the name their card offers where empty). The buttons copy the
 	 * one and ask for the other. */
+	/* A HOST'S OWN RULE FOR NAMES, sec 1550 -- fuzzypickles': no name is
+	 * both a contact's and a group's. Asked before approving, renaming and
+	 * adding; a non-empty answer is the refusal, said, and nothing is
+	 * asked of the node. The node's own rule (sec 893) is not this. */
+	void name_allowed(std::function<QString(const QString &name)> veto);
 	QString my_card();
 	/* WHERE THIS HOST IS REACHED, CHOSEN, sec 1539: a card is refused
 	 * while this host has no address, and the addresses its peers report
@@ -100,6 +107,8 @@ private:
 	QPushButton *m_my_card;
 	QPushButton *m_add;
 	QWidget *m_card_row;
+	std::function<QString(const QString &)> m_veto;
+	bool vetoed(const QString &name);
 	QWidget *m_address_row = nullptr;
 	class QComboBox *m_card_address = nullptr;
 	/* The refusal and its offer, when the card has no address. */

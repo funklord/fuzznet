@@ -79248,3 +79248,14 @@ name at a refresh; a non-empty answer is said on the row after the admin
 mark, dimmed when the host says it is stale. This user's own row and a
 member who is no contact get none. Test: `group_view_test`. Sabotage:
 one, probed.
+
+## 1550. A host's own rule for contact names
+
+fuzzypickles corrected the tally: its rule is not two contacts sharing a
+name, which sec 893 allows, but the holder's rule for fuzzypickles of
+2026-11-17 -- no name is both a contact's and a group's, because its
+window lists them together. That is a client's rule, not the node's, so
+the view does not enforce it; it lets a host. `name_allowed(fn)` is
+asked before approving, renaming and adding a contact; a non-empty
+answer is the refusal, said, and nothing is asked of the node. Test:
+`contacts_view_test`. Sabotage: one, probed.

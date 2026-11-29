@@ -138,6 +138,16 @@ int main(int argc, char **argv)
 		      "Remove acted on the first press, or did not say to press again");
 		v.select_request(0);
 	}
+	/* A HOST'S RULE FOR NAMES (sec 1550): refused in the host's words,
+	 * nothing asked of the node; lifted, the same approve goes ahead. */
+	v.name_allowed([](const QString &name) {
+		return name == "family" ? QStringLiteral("family is a group's name here.") : QString();
+	});
+	v.set_name("family");
+	last[0] = '\0';
+	CHECK(!v.approve() && !last[0] && v.status() == "family is a group's name here.",
+	      "a name the host refuses was approved, or the refusal not said");
+	v.name_allowed(nullptr);
 	v.set_name("eve_from_work");
 	CHECK(v.approve() && !strcmp(last, "grant request " EVE " eve_from_work"),
 	      "a request was not approved under the name chosen");

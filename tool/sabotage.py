@@ -1781,6 +1781,13 @@ SABOTAGES = [
 		"a member's badge from the host is said on its row -- sec 1549",
 	),
 	(
+		"contacts-view-veto-unasked",
+		"gui/contacts_view.cpp",
+		"\tconst QString why = m_veto ? m_veto(name) : QString();\n",
+		"\tconst QString why;\n",
+		"a host's rule for names is asked before a name is used -- sec 1550",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",
