@@ -152,7 +152,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 			return;
 		const QString name = m_tabs->tabText(m_tabs->currentIndex());
 		const QString path = QFileDialog::getSaveFileName(this, tr("Save sticker pack"), name + QStringLiteral(".fzs"),
-		                                                  tr("Sticker packs (*.fzs)"));
+		                                                  fzn_file_filter(tr("Sticker packs (*.fzs)")));
 		if (!path.isEmpty())
 			(void)save_pack(at, path);
 	});
@@ -730,7 +730,7 @@ bool fzn_sticker_picker_view::keep_files(const QStringList &paths)
 {
 	QStringList files = paths.isEmpty()
 	                            ? QFileDialog::getOpenFileNames(this, tr("Add sticker packs"), QString(),
-	                                                            tr("Sticker packs and their specs (*.fzs *.spec)"))
+	                                                            fzn_file_filter(tr("Sticker packs and their specs (*.fzs *.spec)")))
 	                            : paths;
 	QStringList why;
 	int kept = 0;

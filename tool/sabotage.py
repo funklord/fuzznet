@@ -976,13 +976,6 @@ SABOTAGES = [
 		"a row chosen stays chosen across a refresh, as a host polls -- sec 1488",
 	),
 	(
-		"settings-view-choice-dropped",
-		"gui/settings_view.cpp",
-		"\tfzn_keep_place kept(m_list);\n",
-		"",
-		"a row chosen stays chosen across a refresh, as a host polls -- sec 1488",
-	),
-	(
 		"forks-view-choice-dropped",
 		"gui/forks_view.cpp",
 		"\tfzn_keep_place kept(m_tree);\n",
@@ -2087,6 +2080,34 @@ SABOTAGES = [
 		"\tset_layout_mode(fzn_phone_layout(event->size().width()) ? layout_mode::mobile : layout_mode::desktop);\n",
 		"\tset_layout_mode(layout_mode::desktop);\n",
 		"a phone's width arranges the editor for a phone -- sec 1568",
+	),
+	(
+		"stage-out-name-held",
+		"gui/staged_file.h",
+		"\tQFile::remove(staged.fileName());\n",
+		"",
+		"a staged save hands the node a fresh name, not a file it refuses to write over -- sec 1569",
+	),
+	(
+		"stage-out-existing-unstaged",
+		"gui/staged_file.h",
+		"\tif (!fzn_picked_uri(where) && !QFileInfo::exists(where))\n",
+		"\tif (!fzn_picked_uri(where))\n",
+		"a save over a file that exists is staged and copied out -- sec 1569",
+	),
+	(
+		"settings-view-typed-lost",
+		"gui/settings_view.cpp",
+		"\t\t\tchoose(typed);\n",
+		"\t\t\t;\n",
+		"a value typed and not applied is kept across a refresh -- sec 1570",
+	),
+	(
+		"settings-view-choice-lost",
+		"gui/settings_view.cpp",
+		"\t\tif (!select(row))\n\t\t\tbreak;\n",
+		"\t\tbreak;\n",
+		"the setting chosen is chosen again after a refresh -- sec 1570",
 	),
 	(
 		"clock-words-no-hours",

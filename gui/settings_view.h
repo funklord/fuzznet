@@ -84,6 +84,9 @@ public:
 	QStringList keys() const;
 	QStringList offered() const;
 	QString chosen() const;
+	/* The setting chosen, by its key, and whether Reach can be asked of it. */
+	QString chosen_setting() const { return chosen_key(); }
+	bool can_reach() const;
 	QString where() const;
 	QString notes() const;
 	QString status() const;
@@ -100,7 +103,12 @@ private:
 	int m_count;
 	int *m_shown; /* the listed rows' entries, advanced ones left out unless asked */
 	int m_shown_count;
-	bool fill();
+	/* The rows drawn again; `key` chosen again where it is still listed,
+	 * and `typed` put back over its value where `edited` (sec 1570). */
+	bool fill(const QString &key = QString(), bool edited = false, const QString &typed = QString());
+	QString chosen_key() const;
+	/* Whether the value shown was changed by the person since it was read. */
+	bool m_edited = false;
 	int chosen_entry() const;
 	int current_row() const;
 	QTreeWidgetItem **m_items; /* each listed setting's row in the tree */

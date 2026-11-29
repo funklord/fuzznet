@@ -6,6 +6,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "staged_file.h"
 #include "sticker_render.h"
 #include "text_box_canvas.h"
 
@@ -387,7 +388,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	connect(m_add_rendition_button, &QPushButton::clicked, [this]() {
 		const QString file = QFileDialog::getOpenFileName(
 		        this, tr("Art for this sticker"), m_folder,
-		        tr("Sticker art (*.png *.apng *.webp *.json);;Every file (*)"));
+		        fzn_file_filter(tr("Sticker art (*.png *.apng *.webp *.json);;Every file (*)")));
 		QString error;
 		if (!file.isEmpty() && !add_rendition((uint8_t)m_role->currentData().toInt(), file, &error))
 			set_status(error, true);
@@ -401,7 +402,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	});
 	connect(m_open_button, &QPushButton::clicked, [this]() {
 		const QString path = QFileDialog::getOpenFileName(this, tr("Open a pack spec"), m_folder,
-		                                                  tr("Pack spec (*.spec *.txt);;Every file (*)"));
+		                                                  fzn_file_filter(tr("Pack spec (*.spec *.txt);;Every file (*)")));
 		QString error;
 		if (!path.isEmpty() && !open_spec(path, &error))
 			set_status(error, true);
@@ -412,7 +413,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 		const QString path = QFileDialog::getSaveFileName(
 		        this, tr("Save this pack's spec"),
 		        m_folder.isEmpty() ? QStringLiteral("pack.spec") : m_folder + QStringLiteral("/pack.spec"),
-		        tr("Pack spec (*.spec *.txt);;Every file (*)"));
+		        fzn_file_filter(tr("Pack spec (*.spec *.txt);;Every file (*)")));
 		QString error;
 		if (!path.isEmpty() && !save_spec(path, &error))
 			set_status(error, true);

@@ -38,6 +38,9 @@ fzn_settings_view::fzn_settings_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* NAMED FOR A SCREEN READER, sec 1120. */
 	m_list->setAccessibleName(tr("Settings"));
 	m_value->setAccessibleName(tr("The chosen setting's value"));
+	/* A VALUE CHANGED BY THE PERSON, kept across a refresh (sec 1570);
+	 * select() reads it in again and says it is not. */
+	connect(m_value, &QComboBox::currentTextChanged, [this]() { m_edited = true; });
 	m_where = fzn_plain_label(this);
 	m_notes = fzn_plain_label(this);
 	m_notes->setWordWrap(true);
@@ -100,6 +103,13 @@ bool fzn_settings_view::refresh()
 {
 	/* A PAGE OF THE SCHEMA IS LARGE, so it lives on the heap for the read. */
 	auto *schema = new fzn_rpc_config_schema_resp_t;
+	/* WHAT IS CHOSEN AND TYPED, taken while the rows it names still exist
+	 * (sec 1570): the arrays are made again below, and a host refreshing
+	 * a shown page every two seconds took the person's choice and their
+	 * half-typed value with every poll. */
+	const QString key = chosen_key();
+	const bool edited = m_edited;
+	const QString typed = m_value->currentText();
 	if (fzn_rpc_config_schema(&m_rpc->c, "", 0, schema) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		delete schema;
@@ -120,13 +130,21 @@ bool fzn_settings_view::refresh()
 	                  : schema->count ? QString()
 	                                  : tr("The node declares no settings."));
 	delete schema;
-	return fill();
+	return fill(key, edited, typed);
 }
 
 /* THE LISTED ROWS: every setting, an advanced one only when asked for. */
-bool fzn_settings_view::fill()
+bool fzn_settings_view::can_reach() const { return m_reach->isEnabled(); }
+
+QString fzn_settings_view::chosen_key() const
 {
-	fzn_keep_place kept(m_list);
+	const int at = chosen_entry();
+	return at < 0 ? QString() : QString::fromUtf8(m_entries[at].schema.key);
+}
+
+bool fzn_settings_view::fill(const QString &key, bool edited, const QString &typed)
+{
+	auto *kept = new fzn_keep_place(m_list);
 
 	m_list->blockSignals(true);
 	m_list->clear();
@@ -168,6 +186,20 @@ bool fzn_settings_view::fill()
 	}
 	m_list->expandAll();
 	m_list->blockSignals(false);
+	delete kept; /* the place put back here, before the choice is */
+	/* THE SETTING CHOSEN, CHOSEN AGAIN by its key, read afresh, and what
+	 * the person had typed over it put back (sec 1570). */
+	for (int row = 0; !key.isEmpty() && row < m_shown_count; row++) {
+		if (QString::fromUtf8(m_entries[m_shown[row]].schema.key) != key)
+			continue;
+		if (!select(row))
+			break;
+		if (edited) {
+			choose(typed);
+			m_edited = true;
+		}
+		return true;
+	}
 	m_value->clear();
 	m_value->setEnabled(false);
 	m_apply->setEnabled(false);
@@ -184,7 +216,7 @@ void fzn_settings_view::show_advanced(bool on)
 		m_advanced->setChecked(on); /* toggled() calls back here */
 		return;
 	}
-	fill();
+	fill(chosen_key(), m_edited, m_value->currentText());
 }
 
 int fzn_settings_view::current_row() const
@@ -204,9 +236,10 @@ int fzn_settings_view::chosen_entry() const
 
 void fzn_settings_view::set_filter(keep_fn keep, void *ctx)
 {
+	const QString key = chosen_key();
 	m_keep = keep;
 	m_keep_ctx = ctx;
-	fill();
+	fill(key, m_edited, m_value->currentText());
 }
 
 QStringList fzn_settings_view::groups() const
@@ -287,6 +320,7 @@ bool fzn_settings_view::select(int row)
 	m_value->setEnabled(true);
 	m_apply->setEnabled(true);
 	m_reach->setEnabled(true);
+	m_edited = false;
 	m_reached->clear();
 
 	m_where->setText(got.set_at == FZN_SCHEMA_HOST     ? tr("Set on this host.")

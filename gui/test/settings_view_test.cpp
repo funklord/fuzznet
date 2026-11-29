@@ -119,6 +119,19 @@ int main(int argc, char **argv)
 		      "a chosen setting was dropped by a refresh");
 	}
 
+	/* THE CHOICE AND A VALUE TYPED KEPT ACROSS A REFRESH (sec 1570),
+	 * fuzzypickles' two: a host refreshes a shown page every two seconds. */
+	{
+		const int last = v.keys().size() - 1;
+		const QString key = v.keys().value(last);
+		CHECK(v.select(last) && v.refresh() && v.chosen_setting() == key && v.can_reach(),
+		      "the last setting chosen was not chosen again after a refresh, Reach with it");
+		CHECK(v.select(2), "fixture: a duration chosen");
+		v.choose("7m");
+		CHECK(v.refresh() && v.chosen_setting() == v.keys().value(2) && v.chosen() == "7m",
+		      "a value typed and not applied was lost to a refresh");
+		CHECK(v.select(2) && v.chosen() != "7m", "choosing a setting again did not read it afresh");
+	}
 	/* A FLAG: the default first, saying what it is, then on and off. */
 	CHECK(v.select(0) && v.offered() == QStringList({ "Default (off)", "on", "off" })
 	              && v.chosen() == "Default (off)" && v.where() == "Following the default.",

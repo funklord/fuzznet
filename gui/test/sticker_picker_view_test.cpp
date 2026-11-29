@@ -9,6 +9,7 @@
  */
 
 #include "../sticker_picker_view.h"
+#include "../staged_file.h"
 
 #include <QAccessible>
 #include <QListWidget>
@@ -163,7 +164,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get file " PACK))
 		return (size_t)snprintf(reply, cap, "ok 1 1 10 whole private 0\n");
 	if (!strncmp(line, "get file " PACK, 9 + 64) && strlen(line) > 9 + 145) {
-		FILE *f = fopen(line + 9 + 145, "w");
+		/* A NEW FILE ONLY, as node/files.c opens it (O_EXCL, sec 1569). */
+		FILE *f = fopen(line + 9 + 145, "wx");
 		if (!f)
 			return (size_t)snprintf(reply, cap, "error cannot write there\n");
 		fputs("pack bytes", f);
@@ -714,6 +716,16 @@ int main(int argc, char **argv)
 		              && v.status().startsWith("Saved waves to waves.fzs"),
 		      "the pack on show was not saved where asked, and said");
 		CHECK(!v.save_pack(4, to), "a pack that is not there was saved");
+		/* SAVED AGAIN OVER IT, and through a phone's staging (sec 1569). */
+		CHECK(v.save_pack(0, to) && v.status().startsWith("Saved waves"),
+		      "a second save over the same file was refused");
+		fzn_stage_force(true);
+		const QString picked = dir.filePath(QStringLiteral("picked.fzs"));
+		const bool staged = v.save_pack(0, picked);
+		fzn_stage_force(false);
+		QFile out(picked);
+		CHECK(staged && out.open(QIODevice::ReadOnly) && out.readAll() == "pack bytes",
+		      "a save through a phone's staging was refused or not copied out");
 	}
 	CHECK(v.minimumSizeHint().width() <= 320, "the picker is wider than a 320 px screen");
 	/* THE PACK CHOSEN KEPT ACROSS A REFRESH (sec 1567). */

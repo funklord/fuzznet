@@ -73,23 +73,45 @@ inline QString fzn_stage_in(const QString &picked, QTemporaryFile &staged)
  * could be made. */
 inline QString fzn_stage_out(const QString &where, QTemporaryFile &staged)
 {
-	if (!fzn_picked_uri(where))
+	/* A FILE THAT IS THERE ALREADY IS STAGED TOO (sec 1569): the node writes
+	 * only a new file (O_EXCL), so a save over one a dialog has just offered
+	 * to replace was refused -- the ordinary second save. */
+	if (!fzn_picked_uri(where) && !QFileInfo::exists(where))
 		return where;
 	if (!staged.open())
 		return QString();
 	staged.close();
+	/* A FRESH NAME, NOT A FILE (sec 1569): the node refuses to write over
+	 * one, and the QTemporaryFile made it to reserve the name -- so every
+	 * staged save failed against a real node, and only the suites' nodes,
+	 * which write over anything, took it. The name is freed and the
+	 * QTemporaryFile still removes what the node writes there. */
 	QFile::remove(staged.fileName());
 	return staged.fileName();
 }
 
-/* What the node wrote, copied out to `where` when it is a picked one. */
+/* THE STAGED COPY COPIED OUT to where it was asked for, when one was made;
+ * a path written by the node itself needs nothing. */
 inline bool fzn_stage_out_done(const QString &where, const QTemporaryFile &staged)
 {
-	if (!fzn_picked_uri(where))
+	if (staged.fileName().isEmpty())
 		return true;
 	QFile in(staged.fileName()), to(where);
 	return in.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly | QIODevice::Truncate)
 	       && fzn_copy_whole(in, to);
+}
+
+/* A FILE DIALOG'S FILTER, or none on Android (sec 1569): its picker types
+ * files by MIME and greys out what it has no type for -- a .fzs or a
+ * .spec -- so a filter there hides the very files it names. */
+inline QString fzn_file_filter(const QString &filter)
+{
+#ifdef Q_OS_ANDROID
+	(void)filter;
+	return QString();
+#else
+	return filter;
+#endif
 }
 
 /* The name a picked file goes under: its provider's, not the URI's last

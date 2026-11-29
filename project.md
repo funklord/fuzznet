@@ -79713,3 +79713,57 @@ here.
 
 Tests: `make schema SITU_DIR=../situ` (against 14e20b35, every output
 matching), make test, installcheck, livecheck, style.
+
+## 1570. A staged save the node can write, and a save over a file
+
+fuzzypickles, porting its Stickers page onto ours (inbox
+20261129T2103Z): `save_pack` over a file that exists failed -- the
+ordinary second save, after a dialog has offered to replace it -- and the
+picker's Save dialog greyed out `.fzs` on Android. Reading why found a
+worse fault behind the first:
+
+- **Every staged save failed against a real node.** The node writes an
+  export only to a new file (`O_EXCL`, `node/files.c`), and
+  `fzn_stage_out` made its QTemporaryFile -- creating the file -- to
+  reserve the name it handed over. So on a phone every save through
+  staging was refused: a file saved from a conversation (sec 1524), a
+  note's (the notebook view), and a pack (sec 1562). The suites' nodes
+  write over anything, which is why none said so. The name is now freed
+  before it is handed over; the QTemporaryFile still removes what the
+  node writes there.
+- **A save over a file that exists is staged too**, and copied out over
+  it. A path that is new is still the node's to write directly, so a
+  conversation's video is not copied twice; theirs staged every save,
+  which also covers a node that cannot reach the host's path at all (a
+  private `/tmp`) -- left until such a host is met.
+- **No filter on Android** (`fzn_file_filter`): its picker types files
+  by MIME and greys out what it has no type for, so a filter of `*.fzs`
+  hid the very files it named. The picker's and the editor's dialogs use
+  it.
+
+Tests: `sticker_picker_view_test`, its node now writing a new file only
+as the node does -- a pack saved twice over one path, and through a
+phone's staging, each written. Sabotage: `stage-out-name-held` and
+`stage-out-existing-unstaged`, probed.
+
+## 1571. The settings view keeps the setting chosen and a value typed
+
+fuzzypickles, comparing its Settings page with ours for a swap (inbox
+20261129T2127Z): ours is the stronger, but a refresh dropped the setting
+chosen and a value typed and not applied, and their window refreshes a
+shown page every two seconds. The list's place was kept (sec 1488), and
+the row with it, but `fill` then emptied the value box and turned Apply
+and Reach off -- so sec 1488's test, which read only the row, passed.
+And `refresh` freed the arrays the choice is read from before `fill`
+read it.
+
+The key chosen, whether the value was changed, and its text are now
+taken in `refresh` before anything is freed; after the rows are drawn
+again the key is chosen again, its setting read afresh, and the typed
+text put back. `chosen_setting()` and `can_reach()` say it for a host
+and a test. Their two tests ported to `settings_view_test`: the last
+setting chosen still chosen after a refresh, Reach with it; a value
+typed and not applied still there after one, and gone once chosen
+again. Sabotage: two new; sec 1488's `settings-view-choice-dropped`
+dropped, since removing the place-keeper no longer loses the choice --
+the key does that now -- and the scroll it keeps has no check.
