@@ -79909,3 +79909,16 @@ Tests: `attachments_test` (a file only sent is named by its line),
 (a file in the library before it went keeps no `from`; a fifth file,
 sent and then filed, loses its `from` and is kept by the trim).
 Sabotage: three, each probed, and the index's entry retargeted.
+
+## 1577. The traffic view empties its trees when the node stops answering
+
+The traffic view, ported with fuzzypickles' rules (sec 1182), kept its
+trees -- rows, rates and all -- when a read failed, and said the failure
+on its summary; its test held that. A node that stopped answering then
+looked busy: its last rates read as traffic still moving. fuzzypickles'
+Transfers page had the same rule, found it wrong, and now empties both
+trees (their f6068ead, inbox 20261130T1417Z). Ours does the same; the
+summary says why they are empty, and the next good read fills them.
+
+Test: `traffic_view_test`, a silent node -- both trees empty, the
+failure said. Sabotage: one, probed.

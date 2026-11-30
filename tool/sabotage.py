@@ -22212,6 +22212,13 @@ SABOTAGES = [
 		"a sent file the person files in the library is still let go by its attachment rules; live_trim s0 -- sec 1576",
 	),
 	(
+		"traffic-view-silent-rows-kept",
+		"gui/traffic_view.cpp",
+		"\t\tby_family_->clear();\n\t\tby_host_->clear();\n\t\treturn false;\n",
+		"\t\treturn false;\n",
+		"a node that stopped answering still shows its last rows and rates as moving; traffic_view_test -- sec 1577",
+	),
+	(
 		"daemon-received-unnamed",
 		"node/daemon.c",
 		"\tput += received_claim(root, \"name\", name, name_len, capability);\n",

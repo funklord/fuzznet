@@ -176,6 +176,12 @@ bool fzn_traffic_view::refresh()
 
 	if (fzn_rpc_transfer_list(&rpc_->c, &v) != FZN_RPC_OK) {
 		summary_->setText(tr("Traffic could not be read: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(rpc_))));
+		/* NOTHING SHOWN AS MOVING that nobody can say moves (sec 1577): the
+		 * last rows and rates of a node that stopped answering read as a
+		 * busy one. fuzzypickles' Transfers page found it and empties its
+		 * trees (their f6068ead); the summary says why they are empty. */
+		by_family_->clear();
+		by_host_->clear();
 		return false;
 	}
 	/* THE LIBRARY'S NAMES, where it lists any: a node with no catalogue

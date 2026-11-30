@@ -113,8 +113,8 @@ int main(int argc, char **argv)
 	      "an open family was folded by a refresh, or a folded one opened");
 	silent = 1;
 	CHECK(!view.refresh() && view.summary().startsWith(QStringLiteral("Traffic could not be read"))
-	              && view.by_family()->topLevelItemCount() == 2,
-	      "a silent node was not said so, or the trees were cleared");
+	              && view.by_family()->topLevelItemCount() == 0 && view.by_host()->topLevelItemCount() == 0,
+	      "a silent node was not said so, or its last rows still showed as moving");
 	/* A PHONE'S WIDTH (sec 1564): the name and the rate; rows, down and
 	 * up fold away, and come back at a desktop's. */
 	view.show();
