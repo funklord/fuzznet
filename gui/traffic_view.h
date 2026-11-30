@@ -48,7 +48,8 @@ public:
 	~fzn_traffic_view() override;
 
 	/* Ask the node and draw; whether it answered. A node that did not is
-	 * said so on the summary line, and the trees keep what they last held. */
+	 * said so on the summary line, and both trees are emptied, so nothing
+	 * shows as moving that nobody can say moves (fuzznet sec 1577). */
 	bool refresh();
 
 	/* What is on the screen. */

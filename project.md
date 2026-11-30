@@ -79921,7 +79921,10 @@ trees (their f6068ead, inbox 20261130T1417Z). Ours does the same; the
 summary says why they are empty, and the next good read fills them.
 
 Test: `traffic_view_test`, a silent node -- both trees empty, the
-failure said. Sabotage: one, probed.
+failure said. Sabotage: one, probed. The header's account of `refresh`
+still said the trees kept what they last held; fuzzypickles found it
+(inbox 20261130T1727Z), and it says what the view does now. fuzzypickles
+hosts the traffic view as its Transfers page from 03930170.
 
 ## 1578. situ's one-pass JSON check taken
 
