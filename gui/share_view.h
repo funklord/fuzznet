@@ -38,10 +38,18 @@ public:
 	fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_share_view() override;
 
-	/* WHAT WAS SHARED: a file by its path, or a text. Each replaces the
-	 * other. Whether there is something to send. */
+	/* WHAT WAS SHARED: files by their paths -- several, as a gallery's
+	 * selection arrives -- and words, which may come with them (a browser
+	 * sharing a picture and its link). Files replace files and words
+	 * words; each keeps the other (sec 1573). Whether there is something
+	 * to send. */
 	bool set_file(const QString &path);
+	bool set_files(const QStringList &paths);
 	bool set_text(const QString &text);
+	/* DON'T SEND: nothing is held after, and the host is told, to drop
+	 * whatever copies it made (sec 1573). */
+	void decline();
+	void on_declined(std::function<void()> declined) { m_declined = std::move(declined); }
 
 	/* Ask for this user's contacts and groups. Whether the node answered. */
 	bool refresh();
@@ -65,16 +73,22 @@ public:
 
 private:
 	struct fzn_gui_rpc *m_rpc;
-	QString m_file;
+	QStringList m_files;
 	QStringList m_all;
 	std::function<void(const QString &)> m_sent;
+	std::function<void()> m_declined;
 	void fill();
+	/* What is held, said, and Send offered or not. */
+	void say_shared();
+	bool holding() const;
+	void let_go();
 
 	QLabel *m_what;
 	QLineEdit *m_text;
 	QLineEdit *m_filter;
 	QListWidget *m_list;
 	QPushButton *m_send;
+	QPushButton *m_decline;
 	fzn_notice_line *m_notice;
 };
 

@@ -79777,3 +79777,31 @@ suite held only a withheld text. `settings_view_test`'s node now has a
 withheld flag too, `zone/lock`, set: chosen, it opens with nothing
 chosen and Apply refuses ("Type a value"), writing nothing. Sabotage:
 `settings-view-withheld-flag-guessed`, opening it on "off", probed.
+
+## 1573. The share view: sent once, several files, files with words, declined
+
+fuzzypickles, to host the share view in place of its share bar (inbox
+20261130T0900Z), compared the two at c680ebc0; four things theirs does:
+
+- **Sent once.** A send that went kept what was shared and Send on, so a
+  second press -- or an activation, which sends too -- stored and
+  attached the same file again. After a send that went nothing is held,
+  Send is off, and the notice keeps what went where.
+- **Several files at once** (`set_files`), as a gallery's selection
+  arrives (Android's ACTION_SEND_MULTIPLE): "Send 3 files, 4.2 MB, to:",
+  each stored and attached in turn. What did not go is kept to send
+  again and named; what went is not sent twice.
+- **A file and words together**, as a browser shares a picture and its
+  link: files replace files and words replace words, each keeping the
+  other; the words, still editable, go after the files.
+- **Don't send** (`decline`, `on_declined`): nothing held after, the host
+  told, so it can drop the copies its share target made.
+
+Left, theirs and offered as optional: a line for no contact and no group
+to send to; the empty list says it as plainly for now.
+
+Test: `share_view_test` -- a second send after one that went sends
+nothing; two files and words said, each sent, the words after; a share
+declined tells the host and holds nothing; a refused send keeps the
+words. Sabotage: four new, three retargeted at the rewritten send,
+probed.

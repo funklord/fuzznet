@@ -112,12 +112,54 @@ int main(int argc, char **argv)
 	              && told == "@family",
 	      "the words were not sent to the group chosen, the host told where");
 
+	/* SENT ONCE (sec 1573): nothing held after, so a second press or an
+	 * activation sends nothing again. */
+	last_add[0] = '\0';
+	CHECK(!v.send() && !last_add[0] && v.shared().isEmpty() && v.status().startsWith("Sent to @family"),
+	      "what went was sent again, or the notice of it was lost");
+
 	/* REFUSED: said, and the words kept. */
 	refuse_send = 1;
 	told.clear();
+	v.set_text("see you at eight");
 	v.choose(0);
 	CHECK(!v.send() && v.status() == "bob is not reachable" && v.shared() == "see you at eight" && told.isEmpty(),
 	      "a refusal was not said, or the words were lost, or the host told it went");
+
+	refuse_send = 0;
+	/* SEVERAL FILES AT ONCE, and words with them (sec 1573): each stored
+	 * and attached, the words after, all said, nothing held after. */
+	{
+		QTemporaryFile a, b;
+		a.open();
+		a.write("one");
+		a.close();
+		b.open();
+		b.write("two!");
+		b.close();
+		v.set_text(QString());
+		CHECK(v.set_files({ a.fileName(), b.fileName() }) && v.set_text("look at these")
+		              && v.shared().startsWith("Send 2 files, 7 bytes, and these words"),
+		      "two files and words together were not said as such");
+		int puts = 0;
+		last_put[0] = last_add[0] = '\0';
+		v.choose(0);
+		const bool sent = v.send();
+		puts = strstr(last_put, QFile::encodeName(b.fileName()).constData()) ? 1 : 0;
+		CHECK(sent && puts && strstr(last_add, "look%20at%20these") && v.shared().isEmpty()
+		              && v.status().contains(QFileInfo(a.fileName()).fileName())
+		              && v.status().contains(QFileInfo(b.fileName()).fileName()),
+		      "two files and their words were not each sent and said");
+	}
+	/* DON'T SEND (sec 1573): nothing held, the host told. */
+	{
+		bool declined = false;
+		v.on_declined([&declined]() { declined = true; });
+		v.set_text("never mind");
+		v.decline();
+		CHECK(declined && v.shared().isEmpty() && !v.send() && v.status() == "Not sent.",
+		      "a share declined was kept, or the host not told");
+	}
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");

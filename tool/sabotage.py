@@ -1993,8 +1993,8 @@ SABOTAGES = [
 	(
 		"share-view-picked-unstaged",
 		"gui/share_view.cpp",
-		"fzn_stage_in(m_file, staged).toUtf8()",
-		"m_file.toUtf8()",
+		"fzn_stage_in(file, staged).toUtf8()",
+		"file.toUtf8()",
 		"a phone's picked file goes to the node through a staged copy -- sec 1566",
 	),
 	(
@@ -2115,6 +2115,34 @@ SABOTAGES = [
 		"\t\tm_value->setCurrentIndex(m_value->findText(QString::fromUtf8(got.value)));\n",
 		"\t\tm_value->setCurrentIndex(2);\n",
 		"a withheld flag that is set opens with nothing chosen, and Apply writes nothing -- sec 1572",
+	),
+	(
+		"share-view-sends-twice",
+		"gui/share_view.cpp",
+		"\tlet_go();\n\tm_notice->say(went.isEmpty()",
+		"\tm_notice->say(went.isEmpty()",
+		"nothing is held after a send that went, so it is not sent again -- sec 1573",
+	),
+	(
+		"share-view-first-file-only",
+		"gui/share_view.cpp",
+		"\t\twent << QString::fromUtf8(base);\n\t}\n",
+		"\t\twent << QString::fromUtf8(base);\n\t\tbreak;\n\t}\n",
+		"several files shared are each sent -- sec 1573",
+	),
+	(
+		"share-view-words-dropped-with-files",
+		"gui/share_view.cpp",
+		"\tif (!text.isEmpty()\n",
+		"\tif (false\n",
+		"words shared with files are sent after them -- sec 1573",
+	),
+	(
+		"share-view-decline-untold",
+		"gui/share_view.cpp",
+		"\tif (m_declined)\n\t\tm_declined();\n",
+		"",
+		"a share declined tells the host, to drop its copies -- sec 1573",
 	),
 	(
 		"clock-words-no-hours",
@@ -20287,15 +20315,15 @@ SABOTAGES = [
 	(
 		"share-file-sent-as-words",
 		"gui/share_view.cpp",
-		"\tif (!m_file.isEmpty()) {\n\t\t/* STORED HERE, PRIVATE, and sent as a line, which grants it to the\n",
-		"\tif (0) {\n\t\t/* STORED HERE, PRIVATE, and sent as a line, which grants it to the\n",
+		"\tfor (const QString &file : m_files) {\n\t\tQTemporaryFile staged(fzn_staged_template(\"share\"));\n",
+		"\tfor (const QString &file : QStringList()) {\n\t\tQTemporaryFile staged(fzn_staged_template(\"share\"));\n",
 		"a file shared is sent as empty words, never the file -- sec 1257",
 	),
 	(
 		"share-host-told-on-refusal",
 		"gui/share_view.cpp",
-		"\t\t\t/* THE WORDS KEPT, so nothing is lost to a refusal. */\n\t\t\tm_notice->say(failed_words(m_rpc));\n\t\t\treturn false;\n",
-		"\t\t\tm_notice->say(failed_words(m_rpc));\n\t\t\tif (m_sent)\n\t\t\t\tm_sent(to);\n\t\t\treturn false;\n",
+		"\t\treturn false;\n\t}\n\tlet_go();\n",
+		"\t\tif (m_sent)\n\t\t\tm_sent(to);\n\t\treturn false;\n\t}\n\tlet_go();\n",
 		"the host is told a refused share went, and opens a conversation it never reached -- sec 1257",
 	),
 	(
