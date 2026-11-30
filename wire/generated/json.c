@@ -15,6 +15,19 @@ static situ_err_t fzn_json_element_check_below(situ_view_t view, uint32_t *which
 static situ_err_t fzn_json_elements_check_below(situ_view_t view, uint32_t *which);
 static situ_err_t fzn_json_array_check_below(situ_view_t view, uint32_t *which);
 static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which);
+static situ_err_t fzn_json_member_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+static situ_err_t fzn_json_members_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_json_members_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_json_object_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_json_object_body_as_members_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static situ_err_t fzn_json_element_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+static situ_err_t fzn_json_elements_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_json_elements_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_json_array_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_json_array_body_as_elements_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_json_value_body_as_object_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static uint32_t fzn_json_value_body_as_array_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
 
 situ_err_t fzn_json_closed_check(situ_view_t view, uint32_t *which)
 {
@@ -133,6 +146,14 @@ situ_err_t fzn_json_member_check(situ_view_t view, uint32_t *which)
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
 	}
+	{
+		uint32_t span;
+		uint32_t marks[1];
+
+		if (fzn_json_member_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 	/* `member` nests at most 64 deep (`[depth]`), so a message
 	 * past it is malformed in the way a thirteenth month is. */
 	if (fzn_json_member_nesting(view) > 64u) {
@@ -239,6 +260,13 @@ situ_err_t fzn_json_members_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
+	}
+	{
+		uint32_t span;
+
+		if (fzn_json_members_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
 	}
 	/* `members` nests at most 64 deep (`[depth]`), so a message
 	 * past it is malformed in the way a thirteenth month is. */
@@ -352,6 +380,13 @@ situ_err_t fzn_json_object_check(situ_view_t view, uint32_t *which)
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
 	}
+	{
+		uint32_t span;
+
+		if (fzn_json_object_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 	/* `object` nests at most 64 deep (`[depth]`), so a message
 	 * past it is malformed in the way a thirteenth month is. */
 	if (fzn_json_object_nesting(view) > 64u) {
@@ -434,6 +469,14 @@ situ_err_t fzn_json_element_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
+	}
+	{
+		uint32_t span;
+		uint32_t marks[1];
+
+		if (fzn_json_element_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
 	}
 	/* `element` nests at most 64 deep (`[depth]`), so a message
 	 * past it is malformed in the way a thirteenth month is. */
@@ -541,6 +584,13 @@ situ_err_t fzn_json_elements_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
+	}
+	{
+		uint32_t span;
+
+		if (fzn_json_elements_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
 	}
 	/* `elements` nests at most 64 deep (`[depth]`), so a message
 	 * past it is malformed in the way a thirteenth month is. */
@@ -653,6 +703,13 @@ situ_err_t fzn_json_array_check(situ_view_t view, uint32_t *which)
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
+	}
+	{
+		uint32_t span;
+
+		if (fzn_json_array_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
 	}
 	/* `array` nests at most 64 deep (`[depth]`), so a message
 	 * past it is malformed in the way a thirteenth month is. */
@@ -1062,6 +1119,13 @@ situ_err_t fzn_json_value_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_json_value_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 	/* `value` nests at most 64 deep (`[depth]`), so a message
 	 * past it is malformed in the way a thirteenth month is. */
 	if (fzn_json_value_nesting(view) > 64u) {
@@ -1078,3 +1142,760 @@ situ_err_t fzn_json_value_validate(situ_view_t view)
 	return fzn_json_value_check(view, NULL);
 }
 
+
+static situ_err_t fzn_json_member_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_sep = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (depth > 64u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (view.limit < FZN_JSON_MEMBER_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	term = fzn_json_member_open_stride_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	term = fzn_json_member_key_span_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	term = fzn_json_member_colon_stride_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	{
+		situ_view_t rest;
+
+		(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+		ok = fzn_json_value_check_fast(rest, NULL, 1, &term, depth + 1u);
+		if (ok != SITU_OK) {
+			return ok;
+		}
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_sep = situ_advance_u32(at, fzn_json_member_sep_lead_from(view, at), view.limit);
+	marks[0] = o_sep;
+	term = fzn_json_member_sep_stride_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_MEMBER_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* member.open: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_json_member_open_offset(view), 1u)) {
+		*which = FZN_JSON_MEMBER_OPEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `key` runs to `"""`, and a
+	 * frame that does not contain it was cut short: the member ran
+	 * to the end of the buffer rather than to its own end. */
+	if (!fzn_json_member_key_terminated(view)) {
+		*which = FZN_JSON_MEMBER_KEY_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* member.colon: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_json_member_colon_offset(view), 1u)) {
+		*which = FZN_JSON_MEMBER_COLON_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* member.sep: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_sep, 1u)) {
+		*which = FZN_JSON_MEMBER_SEP_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_json_members_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	int ended = 0;
+	uint32_t read[1];
+	uint32_t at = start;
+	uint32_t n  = 0u;
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		ok = fzn_json_member_check_fast(element, NULL, 1, &size, read, depth + 1u);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (ok != SITU_OK) {
+			return ok;
+		}
+		at = at + size;
+		n  = n + 1u;
+		if (!(fzn_json_member_sep_get_from(element, read[0]) == 44)) {
+			ended = 1;
+			break;
+		}
+	}
+	if (!ended) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	(void)n;
+	*span = at - start;
+	return SITU_OK;
+}
+
+static situ_err_t fzn_json_members_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (depth > 64u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (view.limit < FZN_JSON_MEMBERS_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	ok = fzn_json_members_entries_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_MEMBERS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `entries` ends by its own rule, and a frame that
+	 * stops first cut it short. */
+	/* members.entries: each `member` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	return SITU_OK;
+}
+
+static uint32_t fzn_json_object_body_as_members_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 1u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_json_members_check_fast(rest, NULL, 1, &span, depth + 1u);
+	*ok = ok_;
+	return span;
+}
+
+static situ_err_t fzn_json_object_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_body = 0u;
+	uint32_t e_body = 0u;
+	uint32_t sel_body = 0xFFFFFFFFu;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (depth > 64u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (view.limit < FZN_JSON_OBJECT_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	term = fzn_json_object_next_stride_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_body = at;
+	ok = SITU_OK;
+	term = (fzn_json_object_next_get(view) == 125u ? 1u : (fzn_json_object_body_as_members_fast(view, at, &ok, &sel_body, depth)));
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_body = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_OBJECT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* object.next: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_json_object_next_offset(view), 1u)) {
+		*which = FZN_JSON_OBJECT_NEXT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* object.body: the arm the discriminant selects has to
+	 * fit the frame (26.777). */
+	if (situ_remaining_u32(view.limit, o_body) < ((fzn_json_object_next_get(view) == 125u ? 1u : (e_body)))) {
+		*which = FZN_JSON_OBJECT_BODY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* object.body.as_empty: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = fzn_json_object_body_as_empty_view(view, &arm);
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_json_closed_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_JSON_OBJECT_BODY_AS_EMPTY_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* object.body.as_members: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	return SITU_OK;
+}
+
+static situ_err_t fzn_json_element_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_sep = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (depth > 64u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (view.limit < FZN_JSON_ELEMENT_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	{
+		situ_view_t rest;
+
+		(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+		ok = fzn_json_value_check_fast(rest, NULL, 1, &term, depth + 1u);
+		if (ok != SITU_OK) {
+			return ok;
+		}
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_sep = situ_advance_u32(at, fzn_json_element_sep_lead_from(view, at), view.limit);
+	marks[0] = o_sep;
+	term = fzn_json_element_sep_stride_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_ELEMENT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* element.sep: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_sep, 1u)) {
+		*which = FZN_JSON_ELEMENT_SEP_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_json_elements_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	int ended = 0;
+	uint32_t read[1];
+	uint32_t at = start;
+	uint32_t n  = 0u;
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		ok = fzn_json_element_check_fast(element, NULL, 1, &size, read, depth + 1u);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (ok != SITU_OK) {
+			return ok;
+		}
+		at = at + size;
+		n  = n + 1u;
+		if (!(fzn_json_element_sep_get_from(element, read[0]) == 44)) {
+			ended = 1;
+			break;
+		}
+	}
+	if (!ended) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	(void)n;
+	*span = at - start;
+	return SITU_OK;
+}
+
+static situ_err_t fzn_json_elements_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (depth > 64u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (view.limit < FZN_JSON_ELEMENTS_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	ok = fzn_json_elements_entries_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_ELEMENTS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `entries` ends by its own rule, and a frame that
+	 * stops first cut it short. */
+	/* elements.entries: each `element` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	return SITU_OK;
+}
+
+static uint32_t fzn_json_array_body_as_elements_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 1u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_json_elements_check_fast(rest, NULL, 1, &span, depth + 1u);
+	*ok = ok_;
+	return span;
+}
+
+static situ_err_t fzn_json_array_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_body = 0u;
+	uint32_t e_body = 0u;
+	uint32_t sel_body = 0xFFFFFFFFu;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (depth > 64u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (view.limit < FZN_JSON_ARRAY_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	term = fzn_json_array_next_stride_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_body = at;
+	ok = SITU_OK;
+	term = (fzn_json_array_next_get(view) == 93u ? 1u : (fzn_json_array_body_as_elements_fast(view, at, &ok, &sel_body, depth)));
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_body = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_JSON_ARRAY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* array.next: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_json_array_next_offset(view), 1u)) {
+		*which = FZN_JSON_ARRAY_NEXT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* array.body: the arm the discriminant selects has to
+	 * fit the frame (26.777). */
+	if (situ_remaining_u32(view.limit, o_body) < ((fzn_json_array_next_get(view) == 93u ? 1u : (e_body)))) {
+		*which = FZN_JSON_ARRAY_BODY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* array.body.as_empty: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = fzn_json_array_body_as_empty_view(view, &arm);
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_json_closed_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_JSON_ARRAY_BODY_AS_EMPTY_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* array.body.as_elements: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	return SITU_OK;
+}
+
+static uint32_t fzn_json_value_body_as_object_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 0u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_json_object_check_fast(rest, NULL, 1, &span, depth + 1u);
+	*ok = ok_;
+	return span;
+}
+
+static uint32_t fzn_json_value_body_as_array_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 1u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_json_array_check_fast(rest, NULL, 1, &span, depth + 1u);
+	*ok = ok_;
+	return span;
+}
+
+static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_body = 0u;
+	uint32_t e_body = 0u;
+	uint32_t sel_body = 0xFFFFFFFFu;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (depth > 64u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	term = fzn_json_value_kind_stride_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_body = at;
+	ok = SITU_OK;
+	term = (fzn_json_value_kind_get(view) == 123u ? (fzn_json_value_body_as_object_fast(view, at, &ok, &sel_body, depth)) : (fzn_json_value_kind_get(view) == 91u ? (fzn_json_value_body_as_array_fast(view, at, &ok, &sel_body, depth)) : (fzn_json_value_kind_get(view) == 34u ? (fzn_json_value_body_as_string_extent(view)) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (fzn_json_value_body_as_number_extent(view))))))));
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_body = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	/* value.kind: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_json_value_kind_offset(view), 1u)) {
+		*which = FZN_JSON_VALUE_KIND_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* value.body: the arm the discriminant selects has to
+	 * fit the frame (26.777). */
+	if (situ_remaining_u32(view.limit, o_body) < ((fzn_json_value_kind_get(view) == 123u ? (e_body) : (fzn_json_value_kind_get(view) == 91u ? (e_body) : (fzn_json_value_kind_get(view) == 34u ? (fzn_json_value_body_as_string_extent(view)) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (fzn_json_value_body_as_number_extent(view)))))))))) {
+		*which = FZN_JSON_VALUE_BODY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* value.body.as_object: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	/* value.body.as_array: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	/* value.body.as_string: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = fzn_json_value_body_as_string_view(view, &arm);
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_json_text_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_JSON_VALUE_BODY_AS_STRING_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* value.body.as_true: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = fzn_json_value_body_as_true_view(view, &arm);
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_json_yes_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_JSON_VALUE_BODY_AS_TRUE_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* value.body.as_false: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = fzn_json_value_body_as_false_view(view, &arm);
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_json_no_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_JSON_VALUE_BODY_AS_FALSE_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* value.body.as_null: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = fzn_json_value_body_as_null_view(view, &arm);
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_json_nothing_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_JSON_VALUE_BODY_AS_NULL_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* value.body.as_number: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = fzn_json_value_body_as_number_view(view, &arm);
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_json_number_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_JSON_VALUE_BODY_AS_NUMBER_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	return SITU_OK;
+}

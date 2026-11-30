@@ -79922,3 +79922,20 @@ summary says why they are empty, and the next good read fills them.
 
 Test: `traffic_view_test`, a silent node -- both trees empty, the
 failure said. Sabotage: one, probed.
+
+## 1578. situ's one-pass JSON check taken
+
+situ 26.1196 (994c5d2c, inbox 20261130T1351Z): each struct of a
+recursion cycle gains a `_check_fast` that `check` tries before the
+nesting probe, falling back to the old path on any refusal, so every
+verdict is what it was. situ measured 0.71 to 24.9 MB/s on JSON nested
+six deep, 3.3 to 14.8 on a flat array -- the Keep import's reader
+(sec 1471). `wire/generated/json.c` gains 821 lines and loses none; no
+other committed output moved, and the runtime is unchanged. Taken from
+situ's HEAD with the schema gate's own commands, every output compared;
+situ's 26.1197 (38e42d7e, a recursion holder's zero minimum) moves no
+file here, as situ said. Code size: json.o grows by about a third, on
+the import path alone.
+
+Tests: `make schema SITU_DIR=../situ`, make test, livecheck-faults
+(`live_keep`).
