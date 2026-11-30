@@ -22179,7 +22179,7 @@ SABOTAGES = [
 	(
 		"attachments-received-name-unkept",
 		"node/attachments.c",
-		"\tif (direction == FZN_MESSAGE_IN)\n\t\tnamed_note(a, contact, att);\n",
+		"\t(void)direction;\n\tnamed_note(a, contact, att);\n",
 		"\t(void)direction;\n",
 		"a received file's name is not kept, so it never enters the library by it; attachments_test -- sec 1574",
 	),
@@ -22189,6 +22189,27 @@ SABOTAGES = [
 		"\t\t\t\tc = (char)(c - 'A' + 'a');\n",
 		"\t\t\t\tc = (char)(c + 0);\n",
 		"a photograph named .JPG has no kind, as a phone names them; attachment_test -- sec 1574",
+	),
+	(
+		"daemon-sent-unnamed",
+		"node/daemon.c",
+		"\t * while a contact fetches it, as a received file is while it comes. */\n\t(void)catalog_received(a.root);\n",
+		"\t * while a contact fetches it, as a received file is while it comes. */\n",
+		"a file this user sent is not in the library, so the traffic view shows its upload by its root; live_pairing h3, live_trim s0 -- sec 1576",
+	),
+	(
+		"daemon-library-own-ignored",
+		"node/daemon.c",
+		"\t    || !fzn_attachments_received(&node_attachments, root, conversation, name, &name_len)\n\t    || library_own(root))\n",
+		"\t    || !fzn_attachments_received(&node_attachments, root, conversation, name, &name_len))\n",
+		"a file in the library, once sent, becomes an attachment its rules let go; live_trim s0 -- sec 1576",
+	),
+	(
+		"daemon-filed-keeps-from",
+		"node/daemon.c",
+		"\tif (request->parsed == FZN_VERB_ADD && !(name_len == 4u && !memcmp(name, \"from\", 4u))) {\n",
+		"\tif (0) {\n",
+		"a sent file the person files in the library is still let go by its attachment rules; live_trim s0 -- sec 1576",
 	),
 	(
 		"daemon-received-unnamed",

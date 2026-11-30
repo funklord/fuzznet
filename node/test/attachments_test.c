@@ -222,9 +222,9 @@ static void test_a_line_noted_once(void)
 	      "a line told twice is noted once");
 }
 
-/* A RECEIVED FILE'S NAME KEPT BY ITS ROOT, sec 1574: the first line in
- * names it, a later line does not rename it, and a file only sent has
- * none. */
+/* A FILE'S NAME KEPT BY ITS ROOT, sec 1574: the first line in names it, a
+ * later line does not rename it, and a file only sent is named by its
+ * line too (sec 1576). */
 static void test_a_received_name_kept(void)
 {
 	uint8_t contact[32], conversation[32], root[32], id[16];
@@ -254,8 +254,9 @@ static void test_a_received_name_kept(void)
 	memset(root, 0x06, sizeof(root));
 	memset(id, 3, sizeof(id));
 	CHECK(fzn_attachments_take(&A, contact, FZN_MESSAGE_OUT, id, 680u, &att, &added) && added == 1
-	              && !fzn_attachments_received(&A, root, conversation, name, &name_len),
-	      "a file only sent was named as received");
+	              && fzn_attachments_received(&A, root, conversation, name, &name_len)
+	              && !strcmp(name, "other.png") && conversation[0] == 0xc2,
+	      "a file only sent was not named by its line");
 }
 
 /* x's attachments, ten bytes a month, August to October; a file of each. */

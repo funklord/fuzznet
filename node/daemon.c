@@ -11700,6 +11700,10 @@ static int attachment_note(const uint8_t *contact, uint8_t direction, const uint
 	return 1;
 }
 
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
+static int catalog_received(const uint8_t root[FZN_PUBKEY_LEN]);
+#endif
+
 static void attachment_seen(const uint8_t *contact, uint8_t direction, const uint8_t *id,
                             uint32_t epoch, const uint8_t *text, size_t len)
 {
@@ -11709,8 +11713,14 @@ static void attachment_seen(const uint8_t *contact, uint8_t direction, const uin
 	if (!attachment_note(contact, direction, id, epoch, text, len, &a))
 		return;
 	if (!files_on || direction != FZN_MESSAGE_OUT
-	    || fzn_node_files_held(&files, a.root, &held) != FZN_NODE_FILES_OK
-	    || fzn_node_files_share(&files, a.root, contact, 1, wall_ms()) != FZN_NODE_FILES_OK)
+	    || fzn_node_files_held(&files, a.root, &held) != FZN_NODE_FILES_OK)
+		return;
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
+	/* SENT FROM HERE, IN THE LIBRARY by its line's name, sec 1576: named
+	 * while a contact fetches it, as a received file is while it comes. */
+	(void)catalog_received(a.root);
+#endif
+	if (fzn_node_files_share(&files, a.root, contact, 1, wall_ms()) != FZN_NODE_FILES_OK)
 		return;
 	say(FZN_ENTRY_DEBUG, "messages", "attachment %02x%02x%02x%02x granted to %02x%02x%02x%02x",
 	    a.root[0], a.root[1], a.root[2], a.root[3], contact[0], contact[1], contact[2],
@@ -17743,6 +17753,32 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 		return (size_t)snprintf(reply, cap, "error the journal would not take it\n");
 	catalog_hushed = 1;
 	index_catalog();
+	/* A PERSON FILING A CONVERSATION'S FILE, sec 1576: this host's `from`
+	 * taken back, so the file is the library's own and its attachment
+	 * rules no longer let it go (`attachment_held_elsewhere`). */
+	if (request->parsed == FZN_VERB_ADD && !(name_len == 4u && !memcmp(name, "from", 4u))) {
+		n = fzn_node_catalog_count_of(&node_catalog, root);
+		if (n > set_cap) {
+			fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+			if (more) {
+				set = more;
+				set_cap = n;
+			}
+		}
+		n = fzn_node_catalog_assertions(&node_catalog, root, set, n < set_cap ? n : set_cap);
+		for (i = 0; i < n; i++)
+			if (set[i].live && set[i].issuer_len == FZN_PUBKEY_LEN
+			    && !memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) && set[i].name_len == 4u
+			    && !memcmp(set[i].name, "from", 4u)
+			    && fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM,
+			                                  contact_id->sign, FZN_CATALOG_RETRACT_KIND, root,
+			                                  (const uint8_t *)"from", 4u, wall_ms(), NULL)
+			               == FZN_NODE_JOURNAL_OK) {
+				index_catalog();
+				break;
+			}
+	}
 	catalog_hushed = 0;
 	journal_pushed = 1;
 	return (size_t)snprintf(reply, cap, "ok\n");
@@ -18399,6 +18435,39 @@ static int received_claim(const uint8_t root[FZN_PUBKEY_LEN], const char *name, 
 	return catalog_put_as(root, name, value, value_len, capability);
 }
 
+/* IN THIS HOST'S LIBRARY ON ITS OWN, sec 1576: a live claim of this
+ * host's about `root` and no `from` among them -- a file a person added,
+ * which a line sending it must not turn into an attachment the rules
+ * then let go. */
+static int library_own(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i;
+	int own = 0;
+
+	if (n > set_cap) {
+		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+		/* NOT READ, LEFT ALONE: nothing claimed is better than a file
+		 * the rules may take. */
+		if (!more)
+			return 1;
+		set = more;
+		set_cap = n;
+	}
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	for (i = 0; i < n && i < set_cap; i++) {
+		if (!set[i].live || set[i].issuer_len != FZN_PUBKEY_LEN
+		    || memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) != 0)
+			continue;
+		if (set[i].name_len == 4u && !memcmp(set[i].name, "from", 4u))
+			return 0;
+		own = 1;
+	}
+	return own;
+}
+
 /* A FILE THAT CAME IN A CONVERSATION, IN THE LIBRARY, sec 1574 (the
  * holder's answer to sec 1548): by the name its line gave it, the kind
  * that name says, and `from` its conversation -- a contact's key or a
@@ -18419,7 +18488,8 @@ static int catalog_received(const uint8_t root[FZN_PUBKEY_LEN])
 	int put = 0, held;
 
 	if (!contact_id || !files_on || !node_attachments.store
-	    || !fzn_attachments_received(&node_attachments, root, conversation, name, &name_len))
+	    || !fzn_attachments_received(&node_attachments, root, conversation, name, &name_len)
+	    || library_own(root))
 		return 0;
 	held = fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole;
 	capability = held ? FZN_CATALOG_CAP_HOLDER : FZN_CATALOG_CAP_NONE;

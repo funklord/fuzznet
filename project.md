@@ -79848,8 +79848,8 @@ somebody's, not a record of this person's music. It is still heard here.
 
 Not done, and not needed for the answer: a received file is not entered
 when only another of the user's hosts fetched it -- that host claims it,
-and every host's library lists it from there. A file only sent is not
-entered; it was the person's own already, put by them.
+and every host's library lists it from there. A file only sent was left
+out here, and is entered since sec 1576.
 
 Tests: `attachments_test` (the name kept, first line wins, a file only
 sent has none), `attachment_test` (the kind by name), `live_pairing` h3
@@ -79875,3 +79875,37 @@ its `client/call_past.c` copy when it pins this.
 Test: `rpc_test` -- each outcome's wording, a length past an hour with
 hours, a video said, words cut to the room with their whole length
 returned. Sabotage: one, probed.
+
+## 1576. Sent attachments in the library too, and filing one keeps it
+
+fuzzypickles' traffic comparison (inbox 20261130T1417Z): a file this
+user sent showed by its root in the traffic view while a contact fetched
+it -- the commonest upload there is -- because sec 1574 entered only
+received files, and the library is where the view finds names. Theirs
+names roots from every conversation line, sent or received.
+
+**A file sent is entered as one received is**: the attachment index
+keeps the first line's name in either direction, and the host holding
+the file when its line goes out claims `name`, `kind` and `from` (the
+conversation it went to) as its holder. The holder's answer to sec 1548
+was the catalogue rather than an index apart; a sent file is the same
+question.
+
+**Two guards, so the library and the attachment rules do not fight:**
+
+- **A file already in this host's library on its own** -- a live claim
+  of this host's and no `from` among them -- is left as it is. Sending
+  a file from the library would otherwise give it a `from`, and the
+  attachment rules would let a person's own file go with the month.
+- **A person filing a conversation's file** -- any `add catalog` by this
+  host's own user, but of `from` -- takes this host's `from` back. The
+  file is then the library's own, and kept past its attachment rules
+  (`attachment_held_elsewhere`). Where it came from is lost with it;
+  the library does not show it yet, and nothing reads it but the rules
+  and the AcoustID gate.
+
+Tests: `attachments_test` (a file only sent is named by its line),
+`live_pairing` h3 (A's catalogue of the file it sent), `live_trim` s0/s
+(a file in the library before it went keeps no `from`; a fifth file,
+sent and then filed, loses its `from` and is kept by the trim).
+Sabotage: three, each probed, and the index's entry retargeted.

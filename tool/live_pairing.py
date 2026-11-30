@@ -45,7 +45,8 @@ A asks, B is asked, C asks and is turned away.
        from A, which granted it as the line went out, and exports A's bytes
        (sec 794)
     h3 the file B fetched is in B's library catalogue by the line's name,
-       its kind and its conversation, B its holder (sec 1574)
+       its kind and its conversation, B its holder (sec 1574); the file A
+       sent is in A's (sec 1576)
 
 `--skew S` runs A S seconds ahead and B S behind, by faketime (sec 767):
 the asker and the asked 2S apart.
@@ -727,8 +728,15 @@ def main(argv):
 			# AN ISSUER BY THE FIRST EIGHT BYTES of its key, as fuzznetd names one.
 			if len(holders) != 3 or holders[:2] != ["ok", "1"] or not keys["b"].startswith(holders[2]):
 				raise failed("h3: the received file's holders read %r" % holders)
+			# AND SENT, sec 1576: A, which sent it, has it in its library by the
+			# same name, B's conversation where it went, A its holder.
+			rows = ask(socks["a"], "list catalog " + root).split()
+			said = set((r.split(",")[1], r.split(",")[2]) for r in rows
+			           if r.count(",") == 3 and keys["a"].startswith(r.split(",")[3]))
+			if not {("name", "holiday%20photo.jpg"), ("kind", "image/jpeg"), ("from", keys["b"])} <= said:
+				raise failed("h3: A's catalogue of the file it sent reads %r" % rows)
 			print("livecheck: h3: the received file in B's library by its line's name, its "
-			      "kind and its conversation, B its holder")
+			      "kind and its conversation, B its holder; the sent one in A's")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

@@ -203,8 +203,10 @@ int fzn_attachments_take(const fzn_attachments_t *a, const uint8_t contact[32], 
 		return 0;
 	if (!new_hold)
 		return 1;
-	if (direction == FZN_MESSAGE_IN)
-		named_note(a, contact, att);
+	/* IN OR OUT, sec 1576: a file this user sent is named while a contact
+	 * fetches it, as one received is while it comes. */
+	(void)direction;
+	named_note(a, contact, att);
 	if (!conversation_add(a, contact))
 		return 0;
 	memset(e, 0, sizeof(e));

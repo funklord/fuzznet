@@ -32,7 +32,9 @@ and over a third, three files attached sixty days back, sec 795:
                                                  a received file, in the
                                                  catalogue by its line alone
                                                  (sec 1574), is removed and
-                                                 its claims taken back
+                                                 its claims taken back; a
+                                                 file sent and then filed
+                                                 stays (sec 1576)
 and over a fourth, three records of one station and one lease, sec 815:
     t  `prune records text=seen/ count 1`     -> the station's newest stays,
                                                  the lease is untouched
@@ -338,13 +340,24 @@ def write_attachments(run, tag):
 			if len(put) < 2 or put[0] != "ok":
 				raise failed("%s: put file answered %r" % (tag, put))
 			roots.append(put[1][:64])
+			# THE SECOND IN THE LIBRARY BEFORE IT IS SENT (sec 1576): its
+			# line must not turn it into an attachment the rules let go.
+			if n == 2:
+				reply = ask(run.sock, "add catalog %s name kept" % roots[1])
+				if reply != "ok":
+					raise failed("%s: add catalog answered %r" % (tag, reply))
 			reply = ask(run.sock, "add message %s out %s attach %s file%d.bin"
 			            % (CONTACT, "%02x" % (0x10 + n) + "00" * 15, roots[-1], n))
 			if reply != "ok":
 				raise failed("%s: add message ... attach answered %r" % (tag, reply))
-		reply = ask(run.sock, "add catalog %s name kept" % roots[1])
-		if reply != "ok":
-			raise failed("%s: add catalog answered %r" % (tag, reply))
+		# SENT, IN THE LIBRARY by its line (sec 1576); one already there is
+		# left as the person filed it.
+		rows = ask(run.sock, "list catalog " + roots[0])
+		if ",from," + CONTACT + "," not in rows or ",name,file1.bin," not in rows:
+			raise failed("%s: a file sent is not in the catalogue by its line: %r" % (tag, rows))
+		rows = ask(run.sock, "list catalog " + roots[1])
+		if ",from," in rows or ",name,kept," not in rows:
+			raise failed("%s: a file in the library was taken for its line's: %r" % (tag, rows))
 		# A SAVED PACK, the other holder asked at removal (sec 795): put
 		# from a spec, which saves it, and sent as a file like any other.
 		packdir = os.path.join(run.scratch, "pack")
@@ -392,11 +405,29 @@ def write_attachments(run, tag):
 		if ",from," + CONTACT + "," not in rows or ",name,photo.jpg," not in rows:
 			raise failed("%s: the received photo is not in the catalogue by its line: %r"
 			             % (tag, rows))
+		# SENT, THEN FILED BY THE PERSON (sec 1576): `add catalog` takes the
+		# line's `from` back, so the file is the library's and kept.
+		path = os.path.join(run.scratch, "file5")
+		with open(path, "wb") as f:
+			f.write(os.urandom(3005))
+		put = ask(run.sock, "put file " + path).split()
+		if len(put) < 2 or put[0] != "ok":
+			raise failed("%s: put file answered %r" % (tag, put))
+		roots.append(put[1][:64])
+		reply = ask(run.sock, "add message %s out %s attach %s file5.bin"
+		            % (CONTACT, "15" + "00" * 15, roots[4]))
+		if reply != "ok" or ",from," not in ask(run.sock, "list catalog " + roots[4]):
+			raise failed("%s: the fifth file sent is not in the catalogue by its line: %r"
+			             % (tag, reply))
+		reply = ask(run.sock, "add catalog %s name filed" % roots[4])
+		rows = ask(run.sock, "list catalog " + roots[4])
+		if reply != "ok" or ",from," in rows or ",name,filed," not in rows:
+			raise failed("%s: a sent file filed by the person kept its `from`: %r" % (tag, rows))
 	finally:
 		d.stop()
-	print("livecheck: %s: four files attached under %s, the second in the catalogue, the "
-	      "third a saved sticker pack, the fourth received and in the catalogue by its "
-	      "line" % (tag, fake))
+	print("livecheck: %s: five files attached under %s, the second in the catalogue before "
+	      "it went, the third a saved sticker pack, the fourth received and in the "
+	      "catalogue by its line, the fifth sent and then filed" % (tag, fake))
 	return roots
 
 
@@ -418,9 +449,11 @@ def attachments_trimmed(run, tag, roots):
 			if got is None:
 				time.sleep(0.2)
 		counts = tuple(int(g) for g in got.groups())
-		if counts != (1, 1, 4, 2, 0):
-			raise failed("%s: the attachment trim said %r; expected one rule, one month, four "
+		if counts != (1, 1, 5, 2, 0):
+			raise failed("%s: the attachment trim said %r; expected one rule, one month, five "
 			             "holds released, two files removed" % (tag, counts))
+		if ask(run.sock, "get file %s check" % roots[4]).strip() != "ok intact":
+			raise failed("%s: a sent file the person filed was removed" % tag)
 		if ask(run.sock, "get file %s check" % roots[0]).strip() == "ok intact":
 			raise failed("%s: the file nothing else held is still here" % tag)
 		if ask(run.sock, "get file %s check" % roots[1]).strip() != "ok intact":
