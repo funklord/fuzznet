@@ -2,6 +2,7 @@
  * family and per host from the daemon's own sums, its rows beneath, a file
  * by the library's name and a peer by its address, what was open kept open
  * across a refresh, and a node that did not answer said so. */
+#include "../phone_layout.h"
 #include "../traffic_view.h"
 
 #include <QApplication>
@@ -125,6 +126,16 @@ int main(int argc, char **argv)
 	view.resize(900, 600);
 	app.processEvents();
 	CHECK(folded && !view.by_family()->isColumnHidden(2), "the traffic trees did not fold at a phone's width");
+	/* A PIN TAKEN WITH NO RESIZE (sec 1580): a host choosing the phone
+	 * layout, then the desktop, in a window that keeps its size. */
+	fzn_phone_layout_pin(1);
+	app.processEvents();
+	const bool pinned_folded = view.by_family()->isColumnHidden(2) && view.by_host()->isColumnHidden(1);
+	fzn_phone_layout_pin(0);
+	app.processEvents();
+	CHECK(pinned_folded && !view.by_family()->isColumnHidden(2) && !view.by_host()->isColumnHidden(1),
+	      "a layout pinned without a resize did not reach the view already drawn");
+	fzn_phone_layout_pin(-1);
 	view.hide();
 	if (failures) {
 		fprintf(stderr, "gui traffic_view_test: %d of %d checks failed\n", failures, checks);

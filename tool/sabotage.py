@@ -22177,6 +22177,13 @@ SABOTAGES = [
 		"a call past an hour is said as sixty-odd minutes; rpc_test -- sec 1575",
 	),
 	(
+		"phone-layout-pin-untold",
+		"gui/phone_layout.h",
+		"\t\tQCoreApplication::sendEvent(w, &same);\n",
+		"\t\t(void)same;\n",
+		"a layout pinned in a window that keeps its size leaves every view drawn as it was; traffic_view_test -- sec 1580",
+	),
+	(
 		"attachments-received-name-unkept",
 		"node/attachments.c",
 		"\t(void)direction;\n\tnamed_note(a, contact, att);\n",

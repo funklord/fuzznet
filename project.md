@@ -79965,3 +79965,26 @@ than its timed round is a separate question, not taken up here.
 Test: `live_object_missed` passes; sabotage
 `object-miss-not-asked-again` probed against it, CAUGHT -- A does not
 read `on` within 20 s of R being heard again.
+
+## 1580. A layout pinned later reaches the views already drawn
+
+fuzzypickles' gui_test (inbox 20261130T1756Z): with the traffic view
+drawn, its window pinned the phone layout and then the desktop
+(`fzn_phone_layout_pin`) without changing size, and the trees stayed
+folded. Every view here reads the layout in its `resizeEvent` (sec
+1271), and a pin taken with no resize -- a person choosing Desktop in a
+window that keeps its size, or a view on a hidden tab -- reached none
+of them; `phone_layout.h` said to pin before the views are shown.
+
+A pin that changes the answer now sends every widget a resize to its
+own size, the event each view already reads the layout on, so the ten
+views follow at once with nothing added to any of them. A registry of
+views, or a `set_narrow` on each, was the other way: ten views'
+worth of the same wiring, and each new view one more to forget. The
+pin is rare and the event cheap, and a widget that does not read the
+layout takes a resize to its own size as nothing. fuzzypickles' same-
+size resize after each pin can go.
+
+Test: `traffic_view_test` -- drawn at a desktop's width, pinned to the
+phone and folded, pinned to the desktop and unfolded, with no resize.
+Sabotage: one, probed.
