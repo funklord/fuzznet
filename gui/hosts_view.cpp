@@ -29,6 +29,8 @@ static QString failed_words(const fzn_gui_rpc *r)
 fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_table = new QTableWidget(0, 4, this);

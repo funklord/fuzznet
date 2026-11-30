@@ -405,6 +405,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
                                              QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0), m_max(LINES_PAGE)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_title = fzn_plain_label(this);

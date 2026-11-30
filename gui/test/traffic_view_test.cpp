@@ -6,6 +6,7 @@
 #include "../traffic_view.h"
 
 #include <QApplication>
+#include <QResizeEvent>
 #include <QTreeWidget>
 
 #include <stdio.h>
@@ -135,6 +136,25 @@ int main(int argc, char **argv)
 	app.processEvents();
 	CHECK(pinned_folded && !view.by_family()->isColumnHidden(2) && !view.by_host()->isColumnHidden(1),
 	      "a layout pinned without a resize did not reach the view already drawn");
+	/* A VIEW DELETED BY ANOTHER'S RESIZE, mid-pin (sec 1580): passed over,
+	 * not handed to Qt dangling -- fuzzypickles' crash, 20261130T1913Z. */
+	{
+		auto *victim = new QWidget;
+		struct killer : QWidget {
+			QWidget *victim = nullptr;
+			void resizeEvent(QResizeEvent *) override
+			{
+				delete victim;
+				victim = nullptr;
+			}
+		} k;
+		k.victim = victim;
+		fzn_phone_layout_watch(&k);
+		fzn_phone_layout_watch(victim);
+		fzn_phone_layout_pin(1);
+		CHECK(!k.victim, "fixture: the first view's resize did not delete the second");
+		fzn_phone_layout_pin(0);
+	}
 	fzn_phone_layout_pin(-1);
 	view.hide();
 	if (failures) {

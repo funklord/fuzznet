@@ -75,6 +75,8 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_keys(new keys)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_contacts = table(this, { tr("Contact"), tr("Key"), tr("State") });

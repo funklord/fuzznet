@@ -36,6 +36,8 @@ extern "C" {
 fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_now(0), m_mine{ 0, 0, 0, 0 }, m_have_mine(false)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_own = fzn_plain_label(this);

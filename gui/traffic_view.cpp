@@ -56,6 +56,8 @@ static QString row_label(const fzn_rpc_transfer_entry_t *e, const QHash<QString,
 fzn_traffic_view::fzn_traffic_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
         : QWidget(parent), rpc_(new fzn_gui_rpc)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
+	fzn_phone_layout_watch(this);
 	QVBoxLayout *layout = new QVBoxLayout(this);
 	QSplitter *split = new QSplitter(Qt::Vertical, this);
 

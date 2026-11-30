@@ -115,6 +115,8 @@ bool is_nameable_file(const QFileInfo &info) { return info.isNativePath() && inf
 fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	fzn_rpc_sticker_manifest_init(&m_manifest, nullptr, 0);
 

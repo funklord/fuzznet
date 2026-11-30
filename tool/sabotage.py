@@ -22179,9 +22179,16 @@ SABOTAGES = [
 	(
 		"phone-layout-pin-untold",
 		"gui/phone_layout.h",
-		"\t\tQCoreApplication::sendEvent(w, &same);\n",
+		"\t\tQCoreApplication::sendEvent(w.data(), &same);\n",
 		"\t\t(void)same;\n",
 		"a layout pinned in a window that keeps its size leaves every view drawn as it was; traffic_view_test -- sec 1580",
+	),
+	(
+		"phone-layout-pin-dangling",
+		"gui/phone_layout.h",
+		"\t\tif (!w)\n\t\t\tcontinue;\n\t\tQResizeEvent same",
+		"\t\tQResizeEvent same",
+		"a view deleted by another's resize during a pin is handed to Qt anyway, and the host crashes; traffic_view_test -- sec 1580",
 	),
 	(
 		"attachments-received-name-unkept",

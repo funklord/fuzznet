@@ -79984,18 +79984,32 @@ folded. Every view here reads the layout in its `resizeEvent` (sec
 window that keeps its size, or a view on a hidden tab -- reached none
 of them; `phone_layout.h` said to pin before the views are shown.
 
-A pin that changes the answer now sends every widget a resize to its
-own size, the event each view already reads the layout on, so the ten
-views follow at once with nothing added to any of them. A registry of
-views, or a `set_narrow` on each, was the other way: ten views'
-worth of the same wiring, and each new view one more to forget. The
-pin is rare and the event cheap, and a widget that does not read the
-layout takes a resize to its own size as nothing. fuzzypickles' same-
-size resize after each pin can go.
+A pin that changes the answer now sends each view that reads the
+layout a resize to its own size, the event it already reads the layout
+on, so the ten views follow at once. First built as a resize to every
+widget in the application, to spare the views any wiring; that crashed
+a real window and was replaced by the registry the next paragraph
+describes. A `set_narrow` on each view stays the way not taken: a host
+would have to call ten of them. fuzzypickles' same-size resize after
+each pin can go.
 
 Test: `traffic_view_test` -- drawn at a desktop's width, pinned to the
 phone and folded, pinned to the desktop and unfolded, with no resize.
 Sabotage: one, probed.
+
+**The first answer crashed fuzzypickles' window** (inbox
+20261130T1913Z): SIGSEGV in `notifyInternal2` from the pin, every run of
+their GUI suite. It took `QApplication::allWidgets()` once and sent each
+widget a resize; a resize handler that deletes a widget -- a fold that
+rebuilds a layout, anything Qt or a host does -- left the rest of that
+list dangling, and the window had dozens of widgets of three trees' and
+Qt's own. Now only the views that read the layout are told: each joins
+with `fzn_phone_layout_watch(this)` when it is made, held as a
+`QPointer`, and the pin walks a copy and passes over a view gone. Ten
+views gain one line each, and Qt's own widgets get no synthetic resize
+at all. `traffic_view_test` now has a view whose resize deletes another
+watched view mid-pin; a second sabotage takes the guard out and the
+test crashes.
 
 ## 1581. live_faults: a deadline the run fits, and phase u read right
 
