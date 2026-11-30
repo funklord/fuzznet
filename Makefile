@@ -8579,7 +8579,7 @@ livecheck-embedded: embedded $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 # an estate of eleven members past a round's siblings, asked in turns (sec 964);
 # and sync-load saying a queue the rounds do not drain (sec 966).
 livecheck-faults: fuzznetd-faults
-	@timeout 900 python3 tool/live_faults.py $(BUILD_DIR)/faults/fuzznetd
+	@timeout 1300 python3 tool/live_faults.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1000 python3 tool/live_estate.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd

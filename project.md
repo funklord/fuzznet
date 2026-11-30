@@ -79943,6 +79943,14 @@ the import path alone.
 Tests: `make schema SITU_DIR=../situ`, make test, livecheck-faults
 (`live_keep`).
 
+situ since offers `situc build --no-one-pass` (26.1201, inbox
+20261130T1821Z), which leaves the fast checks out: json.o 22712 bytes
+of text by default, 16833 without. Not taken for now: the reader
+serves the Keep import, where a 50 MB export read at 0.7 MB/s is a
+minute and more, and gpsd's reports. fuzznetd links it in every
+profile (gpsd's reader), so a board short of 5.9 KB is where
+`--no-one-pass` would be worth choosing, per build.
+
 ## 1579. live_object_missed waits until R's round holds A
 
 `livecheck-faults` was red at `live_object_missed` phase r -- "no its
@@ -79988,3 +79996,39 @@ size resize after each pin can go.
 Test: `traffic_view_test` -- drawn at a desktop's width, pinned to the
 phone and folded, pinned to the desktop and unfolded, with no resize.
 Sabotage: one, probed.
+
+## 1581. live_faults: a deadline the run fits, and phase u read right
+
+`livecheck-faults` was red at `live_faults` before this run's changes
+(a faults build of 886318ef failed the same way): the run passed its
+600 s deadline in phase u, so u's own verdict was never read. Measured
+with the deadline lifted, at a load of 1.5: phases a to t 535 s -- r
+alone 220 s, seven depths of a trim pass each waiting for its pass --
+and u 233 s. The deadline is 1200 s, the Makefile's bound 1300 s.
+
+Read at last, u failed on its own: after a crash at the receiver's
+13th sync, S held the line once and whole, and R, started again,
+offered nothing. That is right -- S's crash came after it had taken
+the line and R's settle had gone through, and a delivery pass logs an
+offer only when it sends one. u now accepts that ending when R's own
+listing says the line is settled or read, and still requires S to hold
+it once and whole; any other ending fails as before, with R's listing
+in the words.
+
+`live_trim`'s deadline failure named "240 s", its own figure, for
+every script that imports it and sets another; it says "its deadline"
+now.
+
+**Open, intermittent:** in two of three whole runs, u failed at S
+started again after its crash -- "could not bind udp port" (46144 at
+depth 2, 45886 at depth 18) -- and the third passed, as did u alone. S
+runs unwrapped, its UDP socket is close-on-exec and u starts no child,
+and by the time anyone looked the port was free. Both ports lie in the
+machine's ephemeral range (32768-60999), as every live port here does,
+but a stranger's socket taking one exact port twice in some 120
+restarts is too unlikely to be the story. Not settled: the shared
+daemon start (`live_trim.port_holder`) now says who held the port with
+the failure, so the next one names its holder.
+
+Test: `live_faults` whole, against `faults/fuzznetd`: passed once, and
+the two failures above.

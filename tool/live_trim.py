@@ -82,7 +82,9 @@ class failed(Exception):
 def left():
 	remaining = DEADLINE - time.monotonic()
 	if remaining <= 0:
-		raise failed("the run passed its 240 s deadline")
+		# NOT A NUMBER HERE: scripts that import this set their own
+		# deadline, and "240 s" in live_faults' failure read as this one's.
+		raise failed("the run passed its deadline")
 	return remaining
 
 
@@ -128,6 +130,22 @@ def ask(sock_path, line):
 	finally:
 		s.close()
 	return buf.decode(errors="replace").rstrip("\n")
+
+
+def port_holder(said):
+	"""WHO HELD THE PORT a daemon could not bind, said with the failure
+	(project.md sec 1581): live_faults phase u failed so twice in three
+	whole runs, at a daemon started again on its own port after a crash,
+	and by the time anyone looked the port was free. Bounded: one `ss`."""
+	m = re.search(r"could not bind udp port (\d+)", said)
+	if not m:
+		return ""
+	try:
+		out = subprocess.run(["ss", "-uapn"], capture_output=True, text=True, timeout=5).stdout
+	except (OSError, subprocess.TimeoutExpired):
+		return "\n(ss could not be run to say who held the port)"
+	held = [l for l in out.splitlines() if ":%s " % m.group(1) in l]
+	return "\nheld then by:\n" + ("\n".join(held) if held else "(nothing ss could see)")
 
 
 def stop_process(proc, wrapped):
@@ -203,7 +221,7 @@ def start_daemon(d, run, argv, env, sock, tag):
 			return
 		said = d.stderr()
 		if FAKETIME_CLASH not in said or attempt == FAKETIME_TRIES - 1:
-			raise failed("%s: the daemon exited before listening:\n%s" % (tag, said))
+			raise failed("%s: the daemon exited before listening:\n%s%s" % (tag, said, port_holder(said)))
 		d.err.seek(0)
 		d.err.truncate()
 

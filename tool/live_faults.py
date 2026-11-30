@@ -116,7 +116,10 @@ import live_trim  # noqa: E402
 
 # ONE DEADLINE FOR THE WHOLE RUN, its own: phases o and p (sec 733) doubled
 # the run to about two minutes at a load of 250, past half live_trim's 240 s.
-live_trim.DEADLINE = time.monotonic() + 600.0
+# Measured 2026-11-30 at a load of 1.5 (sec 1581): a to t 535 s -- r alone
+# 220 s, seven depths of a trim pass each waiting for its pass -- and u
+# 233 s, so the run passed 600 s at u and failed there unread for days.
+live_trim.DEADLINE = time.monotonic() + 1200.0
 from live_events import subscriber  # noqa: E402
 
 # A CONTACT PASS that asked S: phase d's.
@@ -471,9 +474,20 @@ def delivery_faults(run, scratch, sock_dir):
 							break
 						time.sleep(0.5)
 					count, whole = held_at_s()
+					# OR NOTHING LEFT TO OFFER: S's crash came after it took the
+					# line and R's settle went through, so R, started again,
+					# rightly sends nothing and says nothing -- an offer is
+					# logged only when one is sent. R's own listing says so.
+					if answered is None:
+						rows = [w for w in ask(sock["r"], "list message sam").split()
+						        if "," + line + "," in w]
+						if rows and set(rows[0].split(",")) & {"settled", "read"}:
+							answered = "settled before"
 					if answered is None or count != 1 or not whole:
-						raise failed("%s R's offers said %r, and S holds the line %d time(s), "
-						             "whole %s" % (where, offered.findall(r.log()), count, whole))
+						raise failed("%s R's offers said %r, R lists the line %r, and S holds "
+						             "the line %d time(s), whole %s"
+						             % (where, offered.findall(r.log()),
+						                ask(sock["r"], "list message sam")[:300], count, whole))
 				finally:
 					r.stop()
 			finally:
