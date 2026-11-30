@@ -79767,3 +79767,13 @@ typed and not applied still there after one, and gone once chosen
 again. Sabotage: two new; sec 1488's `settings-view-choice-dropped`
 dropped, since removing the place-keeper no longer loses the choice --
 the key does that now -- and the scroll it keeps has no check.
+
+## 1572. A withheld flag that is set, held by the settings test
+
+fuzzypickles, hosting our settings view (their 96077df4): their own page
+had opened a sensitive flag on "off" and written it with one Set (sec
+1565), and they test ours against `remote/admin` on a real node; our
+suite held only a withheld text. `settings_view_test`'s node now has a
+withheld flag too, `zone/lock`, set: chosen, it opens with nothing
+chosen and Apply refuses ("Type a value"), writing nothing. Sabotage:
+`settings-view-withheld-flag-guessed`, opening it on "off", probed.

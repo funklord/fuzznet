@@ -2110,6 +2110,13 @@ SABOTAGES = [
 		"the setting chosen is chosen again after a refresh -- sec 1570",
 	),
 	(
+		"settings-view-withheld-flag-guessed",
+		"gui/settings_view.cpp",
+		"\t\tm_value->setCurrentIndex(m_value->findText(QString::fromUtf8(got.value)));\n",
+		"\t\tm_value->setCurrentIndex(2);\n",
+		"a withheld flag that is set opens with nothing chosen, and Apply writes nothing -- sec 1572",
+	),
+	(
 		"clock-words-no-hours",
 		"gui/clock_words.h",
 		"return s >= 3600u ?",

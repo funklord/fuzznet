@@ -50,18 +50,20 @@ static int checks, failures;
 #define GPS "net/gps,flag,host,0,1,off,-,-,sample%20gpsd"
 #define RING "call/ring,duration,estate,5,600,45s,s,restart+advertised,how%20long%20a%20call%20rings"
 #define TOKEN "net/token,text,host,0,64,-,-,sensitive,a%20token"
+/* A WITHHELD FLAG (sec 1572), as remote/admin is: its value never sent. */
+#define LOCK "zone/lock,flag,host,0,1,off,-,sensitive,a%20lock"
 #define DEEP "net/deep,count,host,0,9,3,-,advanced,a%20knob"
 #define B_HOST "bb00000000000000000000000000000000000000000000000000000000000002"
 #define C_HOST "cc00000000000000000000000000000000000000000000000000000000000003"
 
 /* THE NODE: each setting's value, or none, and what it says to a write. */
-static char gps[32], ring[32], token[32];
+static char gps[32], ring[32], token[32], lock[32];
 static const char *write_reply = "ok";
 static char last[128];
 
 static char *cell(const char *key)
 {
-	return !strcmp(key, "net/gps") ? gps : !strcmp(key, "call/ring") ? ring : token;
+	return !strcmp(key, "net/gps") ? gps : !strcmp(key, "call/ring") ? ring : !strcmp(key, "zone/lock") ? lock : token;
 }
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -70,12 +72,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 
 	(void)ctx;
 	if (!strcmp(line, "list schema 0"))
-		return (size_t)snprintf(reply, cap, "ok 4 0 %s %s %s %s\n", GPS, RING, TOKEN, DEEP);
+		return (size_t)snprintf(reply, cap, "ok 5 0 %s %s %s %s %s\n", GPS, RING, TOKEN, DEEP, LOCK);
 	if (!strcmp(line, "list setting-holders call/ring 0"))
 		return (size_t)snprintf(reply, cap, "ok 4 0 2 0 %s,4,1700 %s,2,1600\n", B_HOST, C_HOST);
 	if (sscanf(line, "get schema %31s", key) == 1)
 		return (size_t)snprintf(reply, cap, "ok %s\n",
-		                        !strcmp(key, "net/gps") ? GPS : !strcmp(key, "call/ring") ? RING : TOKEN);
+		                        !strcmp(key, "net/gps")     ? GPS
+		                        : !strcmp(key, "call/ring") ? RING
+		                        : !strcmp(key, "zone/lock") ? LOCK
+		                                                    : TOKEN);
 	if (sscanf(line, "get setting here %31s", key) == 1 || sscanf(line, "get setting estate %31s", key) == 1) {
 		const char *v = cell(key);
 		if (!*v)
@@ -105,7 +110,7 @@ int main(int argc, char **argv)
 	QApplication app(argc, argv);
 	fzn_settings_view v(node, nullptr);
 
-	CHECK(v.refresh() && v.keys() == QStringList({ "net.gps", "net.token", "call.ring" }),
+	CHECK(v.refresh() && v.keys() == QStringList({ "net.gps", "net.token", "call.ring", "zone.lock" }),
 	      "the settings were not listed");
 	/* A SETTING CHOSEN, under its heading, kept by a refresh (sec 1488). */
 	{
@@ -173,6 +178,17 @@ int main(int argc, char **argv)
 		while (waited.elapsed() < 1700)
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 		CHECK(taken && v.chosen() == "3m", "a held write was not read again once it landed");
+	}
+	/* A WITHHELD FLAG THAT IS SET (sec 1572), as remote/admin is: nothing
+	 * chosen, since "off" would be a guess, and Apply refuses rather than
+	 * writing one -- the fault fuzzypickles' page had (their 74281e61). */
+	{
+		snprintf(lock, sizeof lock, "on");
+		const int at = (int)v.keys().indexOf(QStringLiteral("zone.lock"));
+		last[0] = '\0';
+		CHECK(at >= 0 && v.select(at) && v.chosen().isEmpty() && !v.apply() && !last[0]
+		              && v.status().contains("Type a value"),
+		      "a withheld flag that is set opened on a value, or was written by Apply untouched");
 	}
 	/* A SENSITIVE VALUE: set, never shown. */
 	snprintf(token, sizeof token, "s3cret");
@@ -247,12 +263,12 @@ int main(int argc, char **argv)
 	/* ADVANCED SETTINGS WAIT UNTIL ASKED FOR. */
 	CHECK(!v.keys().contains("net.deep"), "an advanced setting was listed before it was asked for");
 	v.show_advanced(true);
-	CHECK(v.keys().contains("net.deep") && v.keys().size() == 4, "show advanced did not list it");
+	CHECK(v.keys().contains("net.deep") && v.keys().size() == 5, "show advanced did not list it");
 	v.show_advanced(false);
 	CHECK(!v.keys().contains("net.deep"), "hiding advanced settings again did not");
 
 	/* GROUPED BY THE FIRST PART, each group where its first key falls. */
-	CHECK(v.groups() == QStringList({ "net", "call" }), "the settings were not grouped by first part");
+	CHECK(v.groups() == QStringList({ "net", "call", "zone" }), "the settings were not grouped by first part");
 
 	/* THE HOST'S FILTER: a key it handles itself is not offered. */
 	v.set_filter(not_gps, nullptr);
