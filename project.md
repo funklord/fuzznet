@@ -79857,3 +79857,21 @@ sent has none), `attachment_test` (the kind by name), `live_pairing` h3
 holder), `live_trim` s (a received, fetched and catalogued file removed
 by the rules with its claims taken back, beside the file the catalogue
 keeps). Sabotage: six, each probed.
+
+## 1575. A past call's words in the client library
+
+fuzzypickles' requirement (inbox 20261130T1155Z): its terminal and
+command line now say a contact's past calls (sec 1255), and had copied
+the conversation view's wording into C to do it -- two copies of one
+wording, which drift. **`fzn_rpc_call_past_words`** (`local/rpc.h`,
+beside `fzn_rpc_ended_words`) says a past call from this user's side --
+"You called bob, 2:05", "Missed call from bob (video)", "You declined
+bob's call" -- and the conversation view now says it through that
+function, so every client says one call alike. In English, as
+`fzn_rpc_ended_words` is: fuzznet carries no translations, and a view
+translating its own copy is the drift this removes. fuzzypickles drops
+its `client/call_past.c` copy when it pins this.
+
+Test: `rpc_test` -- each outcome's wording, a length past an hour with
+hours, a video said, words cut to the room with their whole length
+returned. Sabotage: one, probed.

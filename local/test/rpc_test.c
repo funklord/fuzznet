@@ -153,6 +153,36 @@ static void test_every_unread_count_is_read(void)
  * (secs 1082, 1090): answered or turned away on another of the user's hosts
  * is said so and never missed; a ring the caller gave up on, or nobody took,
  * is. */
+/* A PAST CALL IN WORDS, sec 1575: the conversation view's wording, the
+ * length past an hour said with hours, a video said, cut to fit. */
+static void test_a_past_call_in_words(void)
+{
+	fzn_rpc_call_past_t p;
+	char out[64];
+
+	memset(&p, 0, sizeof(p));
+	p.out = 1;
+	p.outcome = FZN_RPC_CALL_ANSWERED;
+	p.seconds = 125u;
+	CHECK(fzn_rpc_call_past_words(&p, "bob", out, sizeof(out)) == 20 && !strcmp(out, "You called bob, 2:05"),
+	      "an answered call out was not said with its length");
+	p.out = 0;
+	p.seconds = 3725u;
+	CHECK(fzn_rpc_call_past_words(&p, "bob", out, sizeof(out)) > 0 && !strcmp(out, "bob called you, 1:02:05"),
+	      "a call past an hour was not said with its hours");
+	p.outcome = FZN_RPC_CALL_MISSED;
+	p.kinds = 2u;
+	CHECK(fzn_rpc_call_past_words(&p, "bob", out, sizeof(out)) > 0 && !strcmp(out, "Missed call from bob (video)"),
+	      "a missed video call was not said so");
+	p.outcome = FZN_RPC_CALL_DECLINED;
+	p.kinds = 0;
+	CHECK(fzn_rpc_call_past_words(&p, "bob", out, sizeof(out)) > 0 && !strcmp(out, "You declined bob's call"),
+	      "a call declined here was not said from this side");
+	CHECK(fzn_rpc_call_past_words(&p, "bob", out, 4u) == 23 && !strcmp(out, "You"),
+	      "words past the room were not cut, or their whole length not said");
+	CHECK(fzn_rpc_call_past_words(NULL, "bob", out, sizeof(out)) == -1, "a null call was said");
+}
+
 static void test_a_missed_call_is_told_from_one_taken_elsewhere(void)
 {
 	CHECK(strcmp(fzn_rpc_ended_words("answered-elsewhere"), "answered on another of your devices") == 0,
@@ -2829,6 +2859,7 @@ int main(void)
 	test_groups_are_read_across_pages();
 	test_a_group_row_that_does_not_parse_is_unreadable();
 	test_every_unread_count_is_read();
+	test_a_past_call_in_words();
 	test_a_missed_call_is_told_from_one_taken_elsewhere();
 	test_a_refusal_keeps_the_node_s_words();
 	test_a_null_object_word_is_refused();

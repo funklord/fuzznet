@@ -20349,10 +20349,10 @@ SABOTAGES = [
 	),
 	(
 		"history-view-missed-unsaid",
-		"gui/conversation_view.cpp",
-		"\t\treturn QObject::tr(\"Missed call from %1\").arg(who) + video;\n",
-		"\t\treturn QObject::tr(\"You called %1, no answer\").arg(who) + video;\n",
-		"a call missed here is said as one the other end did not answer -- sec 1255",
+		"local/rpc.c",
+		"\t\treturn snprintf(out, cap, \"Missed call from %s%s\", who, video);\n",
+		"\t\treturn snprintf(out, cap, \"You called %s, no answer%s\", who, video);\n",
+		"a call missed here is said as one the other end did not answer; the wording the library's since sec 1575 -- sec 1255",
 	),
 	(
 		"history-node-binary-rows-unwritten",
@@ -22168,6 +22168,13 @@ SABOTAGES = [
 		"\tif (f->phase != 1 || slot >= FZN_TRANSFER_MAX_ASSIGNS || !f->out[slot].live\n\t    || f->out[slot].gen != (tag >> 8))\n",
 		"\tif (f->phase != 1 || slot >= FZN_TRANSFER_MAX_ASSIGNS || !f->out[slot].live)\n",
 		"sec 694: a span's answer that comes after the span was asked again lands in a slot reused for another; files_test's stepped fetch catches it taking the new span's place",
+	),
+	(
+		"rpc-call-past-no-hours",
+		"local/rpc.c",
+		"\tif (p->seconds >= 3600u)\n\t\tsnprintf(lasted, sizeof lasted, \"%u:%02u:%02u\"",
+		"\tif (0)\n\t\tsnprintf(lasted, sizeof lasted, \"%u:%02u:%02u\"",
+		"a call past an hour is said as sixty-odd minutes; rpc_test -- sec 1575",
 	),
 	(
 		"attachments-received-name-unkept",

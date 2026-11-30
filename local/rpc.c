@@ -7084,6 +7084,36 @@ const char *fzn_rpc_ended_words(const char *reason) {
 	return reason;
 }
 
+int fzn_rpc_call_past_words(const fzn_rpc_call_past_t *p, const char *who, char *out, size_t cap) {
+	if (!p || !who || (!out && cap)) return -1;
+	const char *video = (p->kinds & 2u) ? " (video)" : "";
+	char lasted[32];
+	if (p->seconds >= 3600u)
+		snprintf(lasted, sizeof lasted, "%u:%02u:%02u", (unsigned)(p->seconds / 3600u),
+		         (unsigned)(p->seconds / 60u % 60u), (unsigned)(p->seconds % 60u));
+	else
+		snprintf(lasted, sizeof lasted, "%u:%02u", (unsigned)(p->seconds / 60u), (unsigned)(p->seconds % 60u));
+	switch (p->outcome) {
+	case FZN_RPC_CALL_ANSWERED:
+		return p->out ? snprintf(out, cap, "You called %s, %s%s", who, lasted, video)
+		              : snprintf(out, cap, "%s called you, %s%s", who, lasted, video);
+	case FZN_RPC_CALL_MISSED:
+		return snprintf(out, cap, "Missed call from %s%s", who, video);
+	case FZN_RPC_CALL_DECLINED:
+		return p->out ? snprintf(out, cap, "%s declined your call%s", who, video)
+		              : snprintf(out, cap, "You declined %s's call%s", who, video);
+	case FZN_RPC_CALL_BUSY:
+		return snprintf(out, cap, "You called %s, busy%s", who, video);
+	case FZN_RPC_CALL_NO_ANSWER:
+		return snprintf(out, cap, "You called %s, no answer%s", who, video);
+	case FZN_RPC_CALL_ELSEWHERE:
+		return snprintf(out, cap, "%s called you, taken on another device%s", who, video);
+	default:
+		return p->out ? snprintf(out, cap, "You called %s, it did not connect%s", who, video)
+		              : snprintf(out, cap, "%s's call did not connect%s", who, video);
+	}
+}
+
 /* `list call`: `ok N ID,STATE,KINDS ...`, every live call. */
 /* `list call history NAME`'s words: the outcome word to its number. */
 static uint8_t call_outcome_of(const char *w, size_t n) {

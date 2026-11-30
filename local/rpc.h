@@ -530,6 +530,13 @@ int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_
 /* REASON as a person reads it; the word itself for one this client does not
  * know, so a reason fuzznet adds later is still said. */
 const char *fzn_rpc_ended_words(const char *reason);
+/* A PAST CALL IN A PERSON'S WORDS, from this user's side (sec 1575): "You
+ * called bob, 2:05", "Missed call from bob (video)" -- `who` the contact
+ * as the caller names it. One wording for every client, the conversation
+ * view's, so the terminal, the command line and the view say one call
+ * alike. Written into `out` of `cap`, NUL ended and cut to fit; the length
+ * the whole words take, as snprintf counts, or -1 for a null. */
+int fzn_rpc_call_past_words(const fzn_rpc_call_past_t *p, const char *who, char *out, size_t cap);
 /* A MISSED CALL: one that rang in here and ended with REASON while still
  * ringing -- the caller gave up (hung-up), nobody answered in time
  * (no-answer) or the caller went (gone). Answered or turned away on another
