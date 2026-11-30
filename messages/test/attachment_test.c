@@ -120,8 +120,24 @@ static void test_the_suite_can_tell_pass_from_fail(void)
 	checks -= 1;
 }
 
+/* A KIND BY ITS NAME, sec 1574, whatever the case of the extension; none
+ * for a name with no extension, or one that is only an extension. */
+static void test_a_kind_by_name(void)
+{
+	const char *k;
+
+	CHECK((k = fzn_attachment_kind("holiday.JPG", 11u)) && !strcmp(k, "image/jpeg"),
+	      "a photograph by its extension");
+	CHECK((k = fzn_attachment_kind("a.b.flac", 8u)) && !strcmp(k, "audio/flac"), "the last extension");
+	CHECK((k = fzn_attachment_kind("clip.mp4x", 8u)) && !strcmp(k, "video/mp4"), "the length given, not the string's");
+	CHECK(!fzn_attachment_kind("README", 6u) && !fzn_attachment_kind(".png", 4u)
+	              && !fzn_attachment_kind("trailing.", 9u) && !fzn_attachment_kind("x.zzz", 5u),
+	      "a kind for a name with no known extension");
+}
+
 int main(void)
 {
+	test_a_kind_by_name();
 	test_written_and_read_back();
 	test_what_is_refused();
 	test_the_suite_can_tell_pass_from_fail();

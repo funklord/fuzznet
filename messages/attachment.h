@@ -55,4 +55,10 @@ int fzn_attachment_format(const fzn_attachment_t *a, char *out, size_t cap, size
  * ordinary message it is. Every attachment a client shows passes here. */
 int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out);
 
+/* A FILE'S KIND BY ITS NAME, sec 1574: the media type its extension
+ * says, for the common photographs, tunes, videos and documents -- what a
+ * library sorts and filters by when a received file enters it, as a
+ * client names a file it adds. NULL for a name this does not know. */
+const char *fzn_attachment_kind(const char *name, size_t len);
+
 #endif /* FZN_MESSAGES_ATTACHMENT_H */

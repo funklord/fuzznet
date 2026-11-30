@@ -11829,16 +11829,46 @@ static fzn_node_catalog_t node_catalog;
 /* WHETHER ANOTHER HOLDER NAMES `root`, asked at the moment an attachment
  * rule would let the file go: the catalogue, or a saved sticker pack --
  * each where the build has it (sec 856). */
+#ifdef FZN_CATALOG_ON
+static size_t catalog_retract_own(const uint8_t root[FZN_BLOB_HASH_LEN]);
+#endif
+
 static int attachment_held_elsewhere(void *ctx, const uint8_t root[32])
 {
 	(void)ctx;
 	(void)root;
 #ifdef FZN_CATALOG_ON
 	{
-		fzn_catalog_assertion_t one;
+		static fzn_catalog_assertion_t *set;
+		static size_t set_cap;
+		size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, k;
 
-		if (fzn_node_catalog_assertions(&node_catalog, root, &one, 1u) > 0u)
-			return 1;
+		if (n > set_cap) {
+			fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+			/* NOT READ, KEPT: a file is never let go on a guess. */
+			if (!more)
+				return 1;
+			set = more;
+			set_cap = n;
+		}
+		n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+		/* A LIVE CLAIM OF A HOST NOT HERE BY A CONVERSATION, sec 1574: a
+		 * received file enters the library with `from` its conversation,
+		 * and those claims are the attachment's own, which its rules let
+		 * go -- they would otherwise keep every received file for good.
+		 * A claim taken back (sec 1009) keeps nothing either. */
+		for (i = 0; i < n && i < set_cap; i++) {
+			if (!set[i].live)
+				continue;
+			for (k = 0; k < n && k < set_cap; k++)
+				if (set[k].live && set[k].issuer_len == set[i].issuer_len
+				    && !memcmp(set[k].issuer, set[i].issuer, set[i].issuer_len) && set[k].name_len == 4u
+				    && !memcmp(set[k].name, "from", 4u))
+					break;
+			if (k == n || k == set_cap)
+				return 1;
+		}
 	}
 #endif
 #ifdef FZND_STICKERS
@@ -11860,7 +11890,14 @@ static int attachment_remove(void *ctx, const uint8_t root[32])
 	if (!files_on)
 		return 0;
 	err = fzn_node_files_remove(&files, root);
-	return err == FZN_NODE_FILES_OK || err == FZN_NODE_FILES_ERR_ABSENT;
+	if (err != FZN_NODE_FILES_OK && err != FZN_NODE_FILES_ERR_ABSENT)
+		return 0;
+#ifdef FZN_CATALOG_ON
+	/* AND ITS CLAIMS WITH IT, sec 1009: a received file is in the library
+	 * by this host's claims (sec 1574), which must not outlive its bytes. */
+	(void)catalog_retract_own(root);
+#endif
+	return 1;
 }
 
 /* THE ATTACHMENT RULES APPLIED, sec 795, from the rules gathered. */
@@ -17849,9 +17886,20 @@ static int catalog_says(const uint8_t root[FZN_PUBKEY_LEN], const char *name, co
 /* `name` = `value` of `root`, this host's, onto its catalogue stream. A
  * size or a length is a carried fact (C3, sec 652's duration), and so is
  * what a host measured hearing a tune (sec 1457); the rest are labels. 1
- * when the journal took it. */
+ * when the journal took it. Made as the holder of the bytes, as every
+ * claim here is but a received file's while it is on its way (sec 1574),
+ * which `catalog_put_as` makes with no capability. */
+static int catalog_put_as(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value,
+                          size_t value_len, fzn_catalog_capability_t capability);
+
 static int catalog_put(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value,
                        size_t value_len)
+{
+	return catalog_put_as(root, name, value, value_len, FZN_CATALOG_CAP_HOLDER);
+}
+
+static int catalog_put_as(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value,
+                          size_t value_len, fzn_catalog_capability_t capability)
 {
 	static uint8_t body[FZN_RECORD_MAX_LEN];
 	fzn_catalog_assertion_t a;
@@ -17871,7 +17919,7 @@ static int catalog_put(const uint8_t root[FZN_PUBKEY_LEN], const char *name, con
 	a.attr_class = fact ? FZN_CATALOG_FACT : FZN_CATALOG_LABEL;
 	a.scope = FZN_CATALOG_ESTATE;
 	a.merge = FZN_CATALOG_DISTINCT;
-	a.capability = FZN_CATALOG_CAP_HOLDER;
+	a.capability = capability;
 	return value_len <= FZN_NODE_CATALOG_VALUE_MAX
 	       && fzn_catalog_attribute_encode(&a, body, sizeof(body), &len) == FZN_CATALOG_OK
 	       && fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM,
@@ -18265,6 +18313,11 @@ static int sound_identifiable(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	char kind[64];
 
+	/* NOR A FILE THAT CAME IN A CONVERSATION, sec 1574: a voice message
+	 * or a friend's recording is somebody's, not a record of this
+	 * person's music. */
+	if (catalog_first(root, "from", kind, sizeof(kind)))
+		return 0;
 	return !catalog_first(root, "kind", kind, sizeof(kind)) || strncmp(kind, "audio/", 6u) == 0;
 }
 
@@ -18310,6 +18363,84 @@ static int sound_queue(const uint8_t root[FZN_PUBKEY_LEN])
 	}
 	memcpy(sound_line[sound_waiting++], root, FZN_PUBKEY_LEN);
 	return 1;
+}
+
+/* ONE CLAIM OF A RECEIVED FILE: `name` = `value` as `capability`, unless
+ * this host claims it so already -- or, for a name or a kind, claims
+ * another value, which a person or another host gave and which the line
+ * does not overrule. A claim made while the file was on its way is made
+ * again as its holder's once it is here. 1 when it was made. */
+static int received_claim(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value,
+                          size_t value_len, fzn_catalog_capability_t capability)
+{
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, name_len = strlen(name);
+
+	if (n > set_cap) {
+		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+		if (!more)
+			return 0;
+		set = more;
+		set_cap = n;
+	}
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	for (i = 0; i < n && i < set_cap; i++) {
+		if (!set[i].live || set[i].issuer_len != FZN_PUBKEY_LEN
+		    || memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) != 0 || set[i].name_len != name_len
+		    || memcmp(set[i].name, name, name_len) != 0)
+			continue;
+		if (set[i].value_len == value_len && !memcmp(set[i].value, value, value_len))
+			return set[i].capability != capability && catalog_put_as(root, name, value, value_len, capability);
+		if (strcmp(name, "from") != 0)
+			return 0;
+	}
+	return catalog_put_as(root, name, value, value_len, capability);
+}
+
+/* A FILE THAT CAME IN A CONVERSATION, IN THE LIBRARY, sec 1574 (the
+ * holder's answer to sec 1548): by the name its line gave it, the kind
+ * that name says, and `from` its conversation -- a contact's key or a
+ * group's id. Asked for, it is named with no capability, as on its way
+ * (sec 1132); here whole, it is claimed as its holder's, and read for
+ * what it says of itself and heard, as a file a library adds is. `from`
+ * keeps the attachment rules over it (`attachment_held_elsewhere`) and
+ * keeps it from being identified for a stranger (`sound_identifiable`).
+ * How many claims were made. */
+static int catalog_received(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	uint8_t conversation[FZN_PUBKEY_LEN];
+	char name[FZN_ATTACHMENT_NAME_MAX + 1u], from[2u * FZN_PUBKEY_LEN + 1u];
+	size_t name_len = 0;
+	fzn_node_file_status_t st;
+	fzn_catalog_capability_t capability;
+	const char *kind;
+	int put = 0, held;
+
+	if (!contact_id || !files_on || !node_attachments.store
+	    || !fzn_attachments_received(&node_attachments, root, conversation, name, &name_len))
+		return 0;
+	held = fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole;
+	capability = held ? FZN_CATALOG_CAP_HOLDER : FZN_CATALOG_CAP_NONE;
+	hex_of(conversation, FZN_PUBKEY_LEN, from);
+	put += received_claim(root, "name", name, name_len, capability);
+	put += received_claim(root, "from", from, 2u * FZN_PUBKEY_LEN, capability);
+	if ((kind = fzn_attachment_kind(name, name_len)))
+		put += received_claim(root, "kind", kind, strlen(kind), capability);
+	if (!put)
+		return 0;
+	/* TAKEN UP BEFORE IT IS READ: what the tags join to a tune -- its
+	 * companions by name, sec 1472 -- is looked up in the catalogue. */
+	catalog_hushed = 1;
+	index_catalog();
+	if (held && tags_of(root) > 0)
+		index_catalog();
+	catalog_hushed = 0;
+	journal_pushed = 1;
+	if (held)
+		(void)sound_queue(root);
+	return put;
 }
 
 struct sound_hearing {
@@ -19354,6 +19485,15 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 		if (named && request->parsed == FZN_VERB_GET && left > 0u && !(left == 6u && !memcmp(at, " check", 6u)))
 			stream_touch(which);
 	}
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
+	/* A RECEIVED FILE ASKED FOR, sec 1574: in the library by its line's name
+	 * from the moment it is on its way here, as a library file being
+	 * fetched is (sec 1132), so a view of transfers names it. */
+	if (request->parsed == FZN_VERB_FETCH && n >= 2u && reply[0] == 'o' && reply[1] == 'k'
+	    && (unhex_n(w, w_len, ref, sizeof(ref)) ? (memcpy(root, ref, sizeof(root)), 1)
+	                                             : unhex_n(w, w_len, root, sizeof(root))))
+		(void)catalog_received(root);
+#endif
 #ifdef FZN_CATALOG_ON
 	/* REMOVED, AND ITS CLAIMS WITH IT, sec 1009. */
 	if (request->parsed == FZN_VERB_REMOVE && n >= 2u && reply[0] == 'o' && reply[1] == 'k'
@@ -26127,6 +26267,10 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 #ifdef FZN_CATALOG_ON
 			/* HOLDING IT NOW, its description too, sec 1014. */
 			(void)catalog_adopt(r);
+#endif
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
+			/* A RECEIVED FILE, in the library by its line's name, sec 1574. */
+			(void)catalog_received(r);
 #endif
 		}
 		else if (placed)

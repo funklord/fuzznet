@@ -179,7 +179,9 @@ bool fzn_traffic_view::refresh()
 		return false;
 	}
 	/* THE LIBRARY'S NAMES, where it lists any: a node with no catalogue
-	 * names nothing, and each file is then its root. */
+	 * names nothing, and each file is then its root. A file a conversation
+	 * sent is there by its line's name from the moment it is asked for
+	 * (fuzznet sec 1574). */
 	if (fzn_rpc_library_list(&rpc_->c, &library) == FZN_RPC_OK)
 		for (i = 0; i < library.count; i++)
 			if (library.entries[i].name_len)

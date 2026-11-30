@@ -45,6 +45,16 @@ int fzn_attachments_take(const fzn_attachments_t *a, const uint8_t contact[32], 
                          const uint8_t id[16], uint32_t epoch, const fzn_attachment_t *att,
                          int *added);
 
+/* THE NAME A RECEIVED LINE GAVE A FILE, sec 1574: the first line to send
+ * `root` IN keeps its name and its conversation -- a contact's key or a
+ * group's id -- in `conversation`, so the file enters the library
+ * catalogue by that name when it is fetched here. 1 when a line did; a
+ * file only sent, or sent before this was kept and not yet told again
+ * (sec 796), has none. */
+int fzn_attachments_received(const fzn_attachments_t *a, const uint8_t root[32],
+                             uint8_t conversation[32], char name[FZN_ATTACHMENT_NAME_MAX + 1u],
+                             size_t *name_len);
+
 /* How many attachments `contact`'s conversation has noted. */
 uint64_t fzn_attachments_count(const fzn_attachments_t *a, const uint8_t contact[32]);
 

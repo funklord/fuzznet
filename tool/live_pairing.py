@@ -44,6 +44,8 @@ A asks, B is asked, C asks and is turned away.
        holds nothing until it asks, then fetches by the whole reference
        from A, which granted it as the line went out, and exports A's bytes
        (sec 794)
+    h3 the file B fetched is in B's library catalogue by the line's name,
+       its kind and its conversation, B its holder (sec 1574)
 
 `--skew S` runs A S seconds ahead and B S behind, by faketime (sec 767):
 the asker and the asked 2S apart.
@@ -706,6 +708,27 @@ def main(argv):
 					raise failed("h2: the file B exported is not the file A attached")
 			print("livecheck: h2: A attached a file, its reference written by fuzznet; B "
 			      "fetched it by that reference only when asked, and holds A's bytes")
+			# h3: RECEIVED, IN THE LIBRARY, sec 1574: the file B fetched is in
+			# its catalogue by the name A's line gave it, with the kind that
+			# name says and A's conversation as where it came from -- and B,
+			# holding it, is its holder.
+			until = time.monotonic() + 30.0
+			want = {("name", "holiday%20photo.jpg"), ("kind", "image/jpeg"), ("from", keys["a"])}
+			while True:
+				rows = ask(socks["b"], "list catalog " + root).split()
+				said = set((r.split(",")[1], r.split(",")[2]) for r in rows
+				           if r.count(",") == 3 and keys["b"].startswith(r.split(",")[3]))
+				if want <= said:
+					break
+				if time.monotonic() > until:
+					raise failed("h3: B's catalogue of the received file reads %r" % rows)
+				time.sleep(1.0)
+			holders = ask(socks["b"], "get catalog " + root).split()
+			# AN ISSUER BY THE FIRST EIGHT BYTES of its key, as fuzznetd names one.
+			if len(holders) != 3 or holders[:2] != ["ok", "1"] or not keys["b"].startswith(holders[2]):
+				raise failed("h3: the received file's holders read %r" % holders)
+			print("livecheck: h3: the received file in B's library by its line's name, its "
+			      "kind and its conversation, B its holder")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

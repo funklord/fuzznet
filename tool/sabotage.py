@@ -22169,6 +22169,48 @@ SABOTAGES = [
 		"\tif (f->phase != 1 || slot >= FZN_TRANSFER_MAX_ASSIGNS || !f->out[slot].live)\n",
 		"sec 694: a span's answer that comes after the span was asked again lands in a slot reused for another; files_test's stepped fetch catches it taking the new span's place",
 	),
+	(
+		"attachments-received-name-unkept",
+		"node/attachments.c",
+		"\tif (direction == FZN_MESSAGE_IN)\n\t\tnamed_note(a, contact, att);\n",
+		"\t(void)direction;\n",
+		"a received file's name is not kept, so it never enters the library by it; attachments_test -- sec 1574",
+	),
+	(
+		"attachment-kind-case-bound",
+		"messages/attachment.c",
+		"\t\t\t\tc = (char)(c - 'A' + 'a');\n",
+		"\t\t\t\tc = (char)(c + 0);\n",
+		"a photograph named .JPG has no kind, as a phone names them; attachment_test -- sec 1574",
+	),
+	(
+		"daemon-received-unnamed",
+		"node/daemon.c",
+		"\tput += received_claim(root, \"name\", name, name_len, capability);\n",
+		"\t(void)name_len;\n",
+		"a received file enters the library with no name; live_pairing h3, live_trim s0 -- sec 1574",
+	),
+	(
+		"daemon-received-never-holder",
+		"node/daemon.c",
+		"\tcapability = held ? FZN_CATALOG_CAP_HOLDER : FZN_CATALOG_CAP_NONE;\n",
+		"\tcapability = FZN_CATALOG_CAP_NONE;\n",
+		"a received file held here is never claimed as held, so no host is its holder; live_pairing h3 -- sec 1574",
+	),
+	(
+		"daemon-received-claims-keep",
+		"node/daemon.c",
+		"\t\t\t\t    && !memcmp(set[k].name, \"from\", 4u))\n",
+		"\t\t\t\t    && 0)\n",
+		"a received file's own claims keep it past its attachment rules for good; live_trim s -- sec 1574",
+	),
+	(
+		"daemon-trimmed-claims-stay",
+		"node/daemon.c",
+		"\t * by this host's claims (sec 1574), which must not outlive its bytes. */\n\t(void)catalog_retract_own(root);\n",
+		"\t * by this host's claims (sec 1574), which must not outlive its bytes. */\n",
+		"a file the attachment rules removed is still claimed held, so other hosts ask this one for it; live_trim s -- sec 1574",
+	),
 ]
 
 # Entries known to survive for a reason rather than through a gap. Listed so

@@ -124,3 +124,46 @@ int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out)
 	out->name_len = name_len;
 	return 1;
 }
+
+const char *fzn_attachment_kind(const char *name, size_t len)
+{
+	static const struct {
+		const char *ext, *kind;
+	} kinds[] = {
+		{ "jpg", "image/jpeg" },  { "jpeg", "image/jpeg" }, { "png", "image/png" },
+		{ "gif", "image/gif" },   { "webp", "image/webp" }, { "heic", "image/heic" },
+		{ "heif", "image/heif" }, { "avif", "image/avif" }, { "bmp", "image/bmp" },
+		{ "tif", "image/tiff" },  { "tiff", "image/tiff" }, { "svg", "image/svg+xml" },
+		{ "mp3", "audio/mpeg" },  { "flac", "audio/flac" }, { "ogg", "audio/ogg" },
+		{ "oga", "audio/ogg" },   { "opus", "audio/ogg" },  { "m4a", "audio/mp4" },
+		{ "aac", "audio/aac" },   { "wav", "audio/wav" },   { "mp4", "video/mp4" },
+		{ "m4v", "video/mp4" },   { "mkv", "video/x-matroska" }, { "webm", "video/webm" },
+		{ "mov", "video/quicktime" }, { "avi", "video/x-msvideo" },
+		{ "pdf", "application/pdf" }, { "txt", "text/plain" }, { "md", "text/markdown" },
+	};
+	size_t dot, ext_len, i, k;
+
+	if (!name)
+		return NULL;
+	for (dot = len; dot > 0u && name[dot - 1u] != '.'; dot--)
+		;
+	/* A NAME WITH NO EXTENSION, or one that is all extension (".png"). */
+	if (dot < 2u || dot == len)
+		return NULL;
+	ext_len = len - dot;
+	for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+		if (strlen(kinds[i].ext) != ext_len)
+			continue;
+		for (k = 0; k < ext_len; k++) {
+			char c = name[dot + k];
+
+			if (c >= 'A' && c <= 'Z')
+				c = (char)(c - 'A' + 'a');
+			if (c != kinds[i].ext[k])
+				break;
+		}
+		if (k == ext_len)
+			return kinds[i].kind;
+	}
+	return NULL;
+}

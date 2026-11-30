@@ -222,6 +222,42 @@ static void test_a_line_noted_once(void)
 	      "a line told twice is noted once");
 }
 
+/* A RECEIVED FILE'S NAME KEPT BY ITS ROOT, sec 1574: the first line in
+ * names it, a later line does not rename it, and a file only sent has
+ * none. */
+static void test_a_received_name_kept(void)
+{
+	uint8_t contact[32], conversation[32], root[32], id[16];
+	char name[FZN_ATTACHMENT_NAME_MAX + 1u];
+	size_t name_len = 0;
+	fzn_attachment_t att;
+	int added = 0;
+
+	fresh();
+	memset(contact, 0xc1, sizeof(contact));
+	memset(root, 0x05, sizeof(root));
+	CHECK(take(0xc1, 1, 680u, 0x05, 10u, &added) && added == 1
+	              && fzn_attachments_received(&A, root, conversation, name, &name_len)
+	              && name_len == 1u && !strcmp(name, "f") && !memcmp(conversation, contact, 32u),
+	      "a received file's name and conversation were not kept");
+	memset(&att, 0, sizeof(att));
+	memset(att.root, 0x05, sizeof(att.root));
+	memcpy(att.name, "other.png", 9u);
+	att.name_len = 9u;
+	memset(id, 2, sizeof(id));
+	memset(contact, 0xc2, sizeof(contact));
+	CHECK(fzn_attachments_take(&A, contact, FZN_MESSAGE_IN, id, 680u, &att, &added) && added == 1
+	              && fzn_attachments_received(&A, root, conversation, name, &name_len)
+	              && !strcmp(name, "f") && conversation[0] == 0xc1,
+	      "a second line renamed a received file");
+	memset(att.root, 0x06, sizeof(att.root));
+	memset(root, 0x06, sizeof(root));
+	memset(id, 3, sizeof(id));
+	CHECK(fzn_attachments_take(&A, contact, FZN_MESSAGE_OUT, id, 680u, &att, &added) && added == 1
+	              && !fzn_attachments_received(&A, root, conversation, name, &name_len),
+	      "a file only sent was named as received");
+}
+
 /* x's attachments, ten bytes a month, August to October; a file of each. */
 static int three_months(void)
 {
@@ -387,6 +423,7 @@ int main(void)
 	H.hash = &HASH;
 	test_a_hold_is_claimed_and_released_once();
 	test_a_line_noted_once();
+	test_a_received_name_kept();
 	test_the_rules_let_go_by_the_month();
 	test_a_file_held_otherwise_stays();
 	test_a_removal_that_cannot_run_waits();

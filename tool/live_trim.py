@@ -28,7 +28,11 @@ and over a third, three files attached sixty days back, sec 795:
     s  `prune attachments age 1d`             -> the file nothing else holds
                                                  is removed; the one the
                                                  catalogue names stays, and
-                                                 so does a saved sticker pack
+                                                 so does a saved sticker pack;
+                                                 a received file, in the
+                                                 catalogue by its line alone
+                                                 (sec 1574), is removed and
+                                                 its claims taken back
 and over a fourth, three records of one station and one lease, sec 815:
     t  `prune records text=seen/ count 1`     -> the station's newest stays,
                                                  the lease is untouched
@@ -365,10 +369,34 @@ def write_attachments(run, tag):
 		            % (CONTACT, "13" + "00" * 15, fields[1], fields[2], int(fields[3])))
 		if reply != "ok":
 			raise failed("%s: the line carrying the pack answered %r" % (tag, reply))
+		# RECEIVED AND FETCHED, sec 1574: a contact's line sends a file,
+		# asked for, so in the catalogue by the line's name with `from`
+		# the conversation -- the attachment's own claims, which keep it
+		# no longer than its rules.
+		path = os.path.join(run.scratch, "file4")
+		with open(path, "wb") as f:
+			f.write(os.urandom(3004))
+		put = ask(run.sock, "put file " + path).split()
+		if len(put) < 2 or put[0] != "ok" or len(put[1]) != 144:
+			raise failed("%s: put file answered %r" % (tag, put))
+		ref = put[1]
+		roots.append(ref[:64])
+		reply = ask(run.sock, "add message %s in %s fzn:file/%s/%s/%d%%20photo.jpg"
+		            % (CONTACT, "14" + "00" * 15, ref[:64], ref[64:128], int(ref[128:], 16)))
+		if reply != "ok":
+			raise failed("%s: the line carrying the photo answered %r" % (tag, reply))
+		reply = ask(run.sock, "fetch file " + ref)
+		if reply != "ok":
+			raise failed("%s: fetching the received photo answered %r" % (tag, reply))
+		rows = ask(run.sock, "list catalog " + roots[3])
+		if ",from," + CONTACT + "," not in rows or ",name,photo.jpg," not in rows:
+			raise failed("%s: the received photo is not in the catalogue by its line: %r"
+			             % (tag, rows))
 	finally:
 		d.stop()
-	print("livecheck: %s: three files attached under %s, the second in the catalogue, the "
-	      "third a saved sticker pack" % (tag, fake))
+	print("livecheck: %s: four files attached under %s, the second in the catalogue, the "
+	      "third a saved sticker pack, the fourth received and in the catalogue by its "
+	      "line" % (tag, fake))
 	return roots
 
 
@@ -390,22 +418,28 @@ def attachments_trimmed(run, tag, roots):
 			if got is None:
 				time.sleep(0.2)
 		counts = tuple(int(g) for g in got.groups())
-		if counts != (1, 1, 3, 1, 0):
-			raise failed("%s: the attachment trim said %r; expected one rule, one month, three "
-			             "holds released, one file removed" % (tag, counts))
+		if counts != (1, 1, 4, 2, 0):
+			raise failed("%s: the attachment trim said %r; expected one rule, one month, four "
+			             "holds released, two files removed" % (tag, counts))
 		if ask(run.sock, "get file %s check" % roots[0]).strip() == "ok intact":
 			raise failed("%s: the file nothing else held is still here" % tag)
 		if ask(run.sock, "get file %s check" % roots[1]).strip() != "ok intact":
 			raise failed("%s: the file the catalogue names was removed" % tag)
 		if ask(run.sock, "get file %s check" % roots[2]).strip() != "ok intact":
 			raise failed("%s: the saved sticker pack was removed" % tag)
+		if ask(run.sock, "get file %s check" % roots[3]).strip() == "ok intact":
+			raise failed("%s: the received file, catalogued by its line alone, was kept" % tag)
+		rows = ask(run.sock, "list catalog " + roots[3])
+		if ",from," in rows or ",name," in rows:
+			raise failed("%s: the removed file's claims were not taken back: %r" % (tag, rows))
 		if not ask(run.sock, "list sticker").startswith("ok 1 0 " + roots[2]):
 			raise failed("%s: the saved pack is no longer listed: %r"
 			             % (tag, ask(run.sock, "list sticker")))
 	finally:
 		d.stop()
 	print("livecheck: %s: the month's attachments let go: the file nothing else held "
-	      "removed, the catalogue's and the saved pack kept" % tag)
+	      "and the received one removed, its claims taken back; the catalogue's and the "
+	      "saved pack kept" % tag)
 
 
 RECORDS_RE = re.compile(r"trim pass: (\d+) of \d+ rule\(s\) over records")

@@ -143,6 +143,45 @@ static int hold_id(const fzn_attachments_t *a, const uint8_t contact[32], uint8_
 	return a->hash->hash(a->hash->ctx, out, FZN_FILE_HOLD_ID_LEN, in, sizeof(in));
 }
 
+/* A RECEIVED FILE'S NAME by its root: the conversation, then the name.
+ * The first line to name it keeps it; told again, it changes nothing. */
+#define NAMED_MAX (32u + FZN_ATTACHMENT_NAME_MAX)
+
+static void named_note(const fzn_attachments_t *a, const uint8_t contact[32],
+                       const fzn_attachment_t *att)
+{
+	uint8_t row[32], v[NAMED_MAX];
+	size_t len = 0;
+
+	if (!att->name_len || att->name_len > FZN_ATTACHMENT_NAME_MAX
+	    || !row_of(a, "named", att->root, 0u, row)
+	    || a->store->load(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, v, sizeof(v), &len))
+		return;
+	memcpy(v, contact, 32u);
+	memcpy(v + 32u, att->name, att->name_len);
+	/* A NAME UNSAVED costs only the name: the file is held and noted as
+	 * before, and is fetched and kept by its root. */
+	(void)a->store->save(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, v, 32u + att->name_len);
+}
+
+int fzn_attachments_received(const fzn_attachments_t *a, const uint8_t root[32],
+                             uint8_t conversation[32], char name[FZN_ATTACHMENT_NAME_MAX + 1u],
+                             size_t *name_len)
+{
+	uint8_t row[32], v[NAMED_MAX];
+	size_t len = 0;
+
+	if (!ready(a) || !root || !conversation || !name || !name_len || !row_of(a, "named", root, 0u, row)
+	    || !a->store->load(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, v, sizeof(v), &len)
+	    || len <= 32u || len > NAMED_MAX)
+		return 0;
+	memcpy(conversation, v, 32u);
+	memcpy(name, v + 32u, len - 32u);
+	name[len - 32u] = '\0';
+	*name_len = len - 32u;
+	return 1;
+}
+
 int fzn_attachments_take(const fzn_attachments_t *a, const uint8_t contact[32], uint8_t direction,
                          const uint8_t id[16], uint32_t epoch, const fzn_attachment_t *att,
                          int *added)
@@ -164,6 +203,8 @@ int fzn_attachments_take(const fzn_attachments_t *a, const uint8_t contact[32], 
 		return 0;
 	if (!new_hold)
 		return 1;
+	if (direction == FZN_MESSAGE_IN)
+		named_note(a, contact, att);
 	if (!conversation_add(a, contact))
 		return 0;
 	memset(e, 0, sizeof(e));

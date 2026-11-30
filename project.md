@@ -79228,15 +79228,12 @@ From fuzzypickles' remaining lists (inbox 20261127T0950Z and 0955Z):
 Tests: `group_view_test`, `sticker_picker_view_test`, `hosts_view_test`.
 Sabotage: two, each probed.
 
-**Open, for the holder:** a file that came in a conversation shows in
-the traffic view by its root, because only the library's catalogue
-names files there and nothing lists attachments' names across
-conversations; reading every conversation at each refresh is the wrong
-cost. Two ways: received attachments enter the library catalogue (they
-then show in the library too, which changes what a person sees there),
-or the node keeps a root-to-name index of attachments apart from the
-library. Which one is a question of what the library is for, and
-waits on that answer.
+**Settled by the holder 2026-11-30: received attachments enter the
+library catalogue** (sec 1574). The question was how the traffic view
+should name a file that came in a conversation, which it showed by its
+root: through the catalogue, so the library lists it too, or a
+root-to-name index of attachments apart from the library. The second was
+not taken.
 
 ## 1549. A group member's badge from the host
 
@@ -79805,3 +79802,58 @@ nothing; two files and words said, each sent, the words after; a share
 declined tells the host and holds nothing; a refused send keeps the
 words. Sabotage: four new, three retargeted at the rewritten send,
 probed.
+
+## 1574. Received attachments in the library catalogue
+
+The holder's answer to sec 1548 (2026-11-30): **a file that came in a
+conversation enters the library catalogue**, so the library lists it and
+every view naming files by the catalogue -- the traffic view first --
+names it.
+
+**Named when asked for, claimed when here.** The attachment index
+(`node/attachments.h`) keeps, for each file a line sent IN, the first
+such line's name and its conversation -- a contact's key or a group's
+id -- by the file's root. When the file is asked for (`fetch file`),
+this host says of it `name`, `kind` and `from` (the conversation, 64
+hex) with no capability: on its way, as a library file being fetched is
+(sec 1132), and not yet a holder's claim, since only a host holding the
+bytes may make one (C8) -- fuzzypickles' 20261110T2331Z showed what a
+false holder costs. Once it is here whole, the same claims are made
+again as its holder's, and the file is read for its tags and heard, as
+a file a library adds is (secs 1447, 1457). A name or a kind this host
+already gives the file -- a person's, or one adopted from another host
+(sec 1014) -- is not overruled by the line's. A file not asked for is
+not in the library: the library is what this user's hosts hold, and a
+gigabyte nobody fetched is not that.
+
+**The kind from the name** (`fzn_attachment_kind`): a small table of the
+common photograph, tune, video and document extensions, case folded, to
+the media types a client's own lookup gives them; nothing for the rest.
+The music and photo catalogues (sec 1449) also find a file by its tags,
+so a kind missed costs little.
+
+**The attachment rules still let it go.** Until now any catalogue claim
+kept a file past its rules (`attachment_held_elsewhere`), so a received
+file's own claims would have kept every received file for good. A claim
+now keeps a file only when it is live and its issuer does not say
+`from` of it: a host that has it only because a conversation sent it
+holds it as an attachment. A claim taken back (sec 1009) keeps nothing
+either -- it was counted before, and is a host saying it has let go. A
+file the rules remove has its claims taken back, as `remove file` does,
+so no host goes on asking this one for it.
+
+**Never identified for a stranger.** A file with a `from` is not sent to
+AcoustID (sec 1464): a voice message or a friend's recording is
+somebody's, not a record of this person's music. It is still heard here.
+
+Not done, and not needed for the answer: a received file is not entered
+when only another of the user's hosts fetched it -- that host claims it,
+and every host's library lists it from there. A file only sent is not
+entered; it was the person's own already, put by them.
+
+Tests: `attachments_test` (the name kept, first line wins, a file only
+sent has none), `attachment_test` (the kind by name), `live_pairing` h3
+(B's catalogue after the fetch: name, kind, from, and B its only
+holder), `live_trim` s (a received, fetched and catalogued file removed
+by the rules with its claims taken back, beside the file the catalogue
+keeps). Sabotage: six, each probed.
