@@ -79942,3 +79942,26 @@ the import path alone.
 
 Tests: `make schema SITU_DIR=../situ`, make test, livecheck-faults
 (`live_keep`).
+
+## 1579. live_object_missed waits until R's round holds A
+
+`livecheck-faults` was red at `live_object_missed` phase r -- "no its
+change's round missing A was logged within 5 s" -- before this run's
+changes too (measured against a faults build of 886318ef). Bisected over
+475 commits with the test as it stands: the first bad commit is
+046debc9, which keeps the listener across a start in place. The daemon
+was right and the test held a timing. R learns a new sibling's address
+at its timed round, up to a minute in, and only a change round that
+holds A can miss A; A pulls R on its own, so phase a used to end after
+that round only because A's start in place after `add join` was slow.
+046debc9 made it quick: phases a and b ended within 30 s, R's rounds
+held 0 peers throughout, and nothing could be missed or logged, while A
+still read the change by its own pull.
+
+Phase a now waits, up to 75 s, for a round of R's holding a peer before
+R is cut off. Whether R should learn a sibling it paired itself sooner
+than its timed round is a separate question, not taken up here.
+
+Test: `live_object_missed` passes; sabotage
+`object-miss-not-asked-again` probed against it, CAUGHT -- A does not
+read `on` within 20 s of R being heard again.

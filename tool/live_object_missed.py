@@ -125,6 +125,13 @@ def main(argv):
 			t = heard(socks["a"], "a2", lambda: expect(socks["r"], "r", "set object lamp off", "ok"))
 			polled("a", "get object lamp", lambda g: g.startswith("ok off "), "not off", 15.0)
 			print("livecheck: a: R made an object, A reads it, and R's set reached A in %.1f s" % t)
+			# A AMONG R'S PEERS before R is cut off: R learns a sibling's
+			# address at its timed round, up to a minute in, and only a round
+			# that holds A can miss it. A pulls R on its own, so phase a was
+			# once over before that round only because A's start in place was
+			# slow; 046debc9 made it quick, and R's round held nobody to miss.
+			started["r"].wait_for(re.compile(r"a round with [1-9]\d* peer\(s\)"),
+			                      "a round of R's holding A", within=75.0)
 
 			# b: R cut off for its change's round, then heard again.
 			with open(mute, "w"):
