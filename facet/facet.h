@@ -573,6 +573,21 @@ fzn_facet_err_t fzn_facet_evaluate(const fzn_facet_expr_t *expr,
 fzn_facet_err_t fzn_facet_entity_matches(const fzn_facet_expr_t *expr, const fzn_facet_node_t *nodes,
                                          size_t node_count, int *selected);
 
+/* THE SAME, A RANGE ANSWERED BY ORDER (sec 1585): each RANGE term's
+ * dimension found in `dims` and its bounds and the entity's values compared
+ * by that dimension's collation key (F7, F20). A RANGE's parent is a node of
+ * the dimension -- `a`, whose children are `a/x` -- or the dimension's ROOT,
+ * named by the dimension itself (`bpm` under `bpm`), whose children are the
+ * values holding no '/', as a flat dimension's are. A RANGE on a dimension
+ * `dims` does not declare, or with a bound whose key would misorder (F20's
+ * unpadded run), is FZN_FACET_ERR_INCOMPLETE, refused rather than guessed
+ * (F25); an entity's value whose key would misorder lies within no range,
+ * an absence rather than a wrong answer. Everything else as
+ * `fzn_facet_entity_matches`. */
+fzn_facet_err_t fzn_facet_entity_matches_ordered(const fzn_facet_expr_t *expr, const fzn_facet_node_t *nodes,
+                                                 size_t node_count, const fzn_facet_dimension_t *dims,
+                                                 size_t dim_count, int *selected);
+
 /* A stable, allocation-free name for an error. */
 const char *fzn_facet_err_str(fzn_facet_err_t err);
 

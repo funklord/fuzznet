@@ -38,6 +38,12 @@ size_t fzn_search_filter_encode(fzn_search_filter_words_t *f, uint8_t *out, size
  * or no `where` at all. `line` is borrowed until the call returns. */
 size_t fzn_search_filter_line(const char *line, size_t len, uint8_t *out, size_t cap);
 
+/* THE DIMENSIONS A SPAN ORDERS, sec 1585: `DIM=LO..HI` (either end empty
+ * for open, both inclusive) is a RANGE under the dimension's root, and
+ * answered only over these -- the library's numbers, each in natural order
+ * -- by the same table on every host. `*count` its length. */
+const fzn_facet_dimension_t *fzn_search_dimensions(size_t *count);
+
 /* WHAT A FILTER NAMES, sec 1468: a query's filter read once, so a store
  * tags a hit first with the facets the filter asks about -- a hit holds
  * FZN_SEARCH_FACETS_MAX, and one filled in a store's own order can leave

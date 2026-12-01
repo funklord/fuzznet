@@ -377,6 +377,19 @@ static void test_a_filter_word(void)
 	CHECK(fzn_search_filter_word(&f, 0, "kind=photo", 10) == 1 && f.n_pos == 1u,
 	      "a filter word was not taken");
 	CHECK(fzn_search_filter_word(&f, 0, "kind", 4) == 0, "a word with no value was taken");
+	/* A SPAN, sec 1585: a RANGE under the dimension's root, both ends
+	 * inclusive, either open; both open, or a span among alternatives,
+	 * refused. */
+	memset(&f, 0, sizeof(f));
+	CHECK(fzn_search_filter_word(&f, 0, "bpm=120..130", 12) == 1 && f.pos[0].kind == FZN_FACET_RANGE
+	              && f.pos[0].node.id_len == 3u && !memcmp(f.pos[0].node.id, "bpm", 3u) && f.pos[0].lo.id_len == 3u
+	              && f.pos[0].lo.inclusive && f.pos[0].hi.id_len == 3u && !memcmp(f.pos[0].hi.id, "130", 3u)
+	              && f.pos[0].hi.inclusive,
+	      "a span was not a RANGE under its dimension's root, both ends kept");
+	CHECK(fzn_search_filter_word(&f, 0, "year=..1999", 11) == 1 && !f.pos[1].lo.id && f.pos[1].hi.id_len == 4u,
+	      "a span open below was not taken so");
+	CHECK(fzn_search_filter_word(&f, 0, "bpm=..", 6) == 0 && fzn_search_filter_word(&f, 0, "bpm=1..2|3", 10) == 0,
+	      "a span open at both ends, or among alternatives, was taken");
 }
 
 int main(void)

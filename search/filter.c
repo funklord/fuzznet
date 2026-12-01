@@ -20,6 +20,22 @@ int fzn_search_filter_word(fzn_search_filter_words_t *f, int negated, const char
 	dim_len = (size_t)(eq - w);
 	t = negated ? &f->neg[f->n_neg++] : &f->pos[f->n_pos++];
 	memset(t, 0, sizeof(*t));
+	/* A SPAN, `DIM=LO..HI`, sec 1585: either end left open, both inclusive,
+	 * under the dimension's root, which is named by the dimension. */
+	for (v = eq + 1; v + 1 < end; v++)
+		if (v[0] == '.' && v[1] == '.') {
+			const uint8_t *lo = eq + 1, *hi = v + 2;
+
+			if ((lo == v && hi == end) || memchr(lo, '|', (size_t)(end - lo)))
+				return 0;
+			t->kind = FZN_FACET_RANGE;
+			t->node = (fzn_facet_node_t){ w, dim_len, w, dim_len };
+			if (lo != v)
+				t->lo = (fzn_facet_bound_t){ lo, (size_t)(v - lo), 1 };
+			if (hi != end)
+				t->hi = (fzn_facet_bound_t){ hi, (size_t)(end - hi), 1 };
+			return 1;
+		}
 	for (v = eq + 1; v < end;) {
 		const uint8_t *bar = memchr(v, '|', (size_t)(end - v)), *stop = bar ? bar : end;
 
@@ -131,4 +147,27 @@ int fzn_search_filter_names(const fzn_search_filter_named_t *f, const char *dim,
 		if (term_names(&f->expr.neg[i], dim, dim_len, value, value_len))
 			return 1;
 	return 0;
+}
+
+/* THE ORDERED DIMENSIONS, sec 1585: the library's numbers, each in natural
+ * order with every digit run padded to twelve -- a duration in ms, a size
+ * in bytes, a tempo, a year -- so `bpm=120..130` orders 99 before 100 alike
+ * on every host. A dimension not here has no order a span could be asked
+ * by, and a span over it is refused. */
+static const fzn_facet_dimension_t ordered[] = {
+	{ (const uint8_t *)"bpm", 3u, FZN_FACET_COLLATE_NATURAL, 12u },
+	{ (const uint8_t *)"disc", 4u, FZN_FACET_COLLATE_NATURAL, 12u },
+	{ (const uint8_t *)"duration", 8u, FZN_FACET_COLLATE_NATURAL, 12u },
+	{ (const uint8_t *)"height", 6u, FZN_FACET_COLLATE_NATURAL, 12u },
+	{ (const uint8_t *)"size", 4u, FZN_FACET_COLLATE_NATURAL, 12u },
+	{ (const uint8_t *)"track", 5u, FZN_FACET_COLLATE_NATURAL, 12u },
+	{ (const uint8_t *)"width", 5u, FZN_FACET_COLLATE_NATURAL, 12u },
+	{ (const uint8_t *)"year", 4u, FZN_FACET_COLLATE_NATURAL, 12u },
+};
+
+const fzn_facet_dimension_t *fzn_search_dimensions(size_t *count)
+{
+	if (count)
+		*count = sizeof(ordered) / sizeof(ordered[0]);
+	return ordered;
 }

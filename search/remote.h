@@ -50,8 +50,9 @@ typedef struct fzn_search_ask {
 
 /* THE FILTER `filter` SET ON `a`, sec 1319: its bytes kept, decoded, and
  * `a->query.keep` installed to hold each hit's facets to it
- * (`fzn_facet_entity_matches`). 1; 0 for bytes that are no expression, more
- * terms or members than room, or a RANGE, which one hit cannot answer.
+ * (`fzn_facet_entity_matches_ordered`, sec 1585). 1; 0 for bytes that are
+ * no expression, more terms or members than room, or a RANGE over a
+ * dimension `fzn_search_dimensions` does not order.
  * None (`len` 0) clears it. */
 int fzn_search_ask_filter(fzn_search_ask_t *a, const uint8_t *filter, size_t len);
 

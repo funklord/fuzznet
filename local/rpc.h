@@ -958,7 +958,9 @@ int fzn_rpc_search_list(fzn_rpc_t *c, const char *with, const char *words, const
  * `genre`, `artist`, `year` -- as the library holds them (sec 1331). WORDS
  * empty or NULL with a filter is a LISTING (sec 1582): every library file
  * the filter keeps, each once, so music is browsed by genre or a kind
- * listed alone. */
+ * listed alone. `DIM=LO..HI` is a span, either end left open, over the
+ * library's numbers -- `bpm`, `year`, `duration`, `size`, `width`, `height`,
+ * `track`, `disc` -- in natural order (sec 1585): `bpm=120..130`. */
 int fzn_rpc_search_fetch_where(fzn_rpc_t *c, const char *with, const char *words, const char *where,
                                const fzn_rpc_search_hit_t *after, size_t *asked);
 int fzn_rpc_search_list_where(fzn_rpc_t *c, const char *with, const char *words, const char *where,

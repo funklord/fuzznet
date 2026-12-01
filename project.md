@@ -80085,10 +80085,9 @@ already reaches every host of the estate. Rejected too: a listing
 answered by every store with its words-scored hits dropped, which
 pays each store's walk for no hit.
 
-Ranges are not yet a filter (`fzn_search_ask_filter` refuses a RANGE,
-which one hit cannot answer), so a tempo is listed by its value as
-the library holds it (`bpm=128.00`), not by a span; a span of tempo
-is the music view's grouping (sec 1458).
+A tempo is listed by a span, `bpm=120..130`, since sec 1585; until
+then a filter refused a RANGE, and a tempo was named by its exact
+value.
 
 **Tests:** `search_test` (59): a listing runs only the store that
 lists, a query of neither refused. `remote_test` (30): a listing's ask
@@ -80195,3 +80194,55 @@ over a socket pair that answers and one that does not, compositing,
 half-block rows, fitting, scaling, the kitty transmission in chunks
 and its stacking order. Sabotage `term-gfx-sixel-by-any-digit`,
 caught.
+
+## 1585. A span in a filter: the library's numbers by order, across the estate
+
+Sec 1582 listed the library by a filter alone, and said what it could
+not: a filter refused a RANGE, "which one hit cannot answer", so a
+tempo was asked by its exact value. A DJ choosing the next tune wants
+the ones near its tempo (sec 1458), and the music view could group only
+the host's own library.
+
+**`DIM=LO..HI` is a span**: a facet RANGE, either end left open, both
+inclusive -- `where bpm=120..130`, `bpm:120..130` in the search box,
+`year=..1999`. It is answered on each hit by
+`fzn_facet_entity_matches_ordered`: the hit's value and the bounds
+compared by the dimension's collation key, F7 by F20, so `99` comes
+before `100`.
+
+**Every host orders alike** because the dimensions a span may name are
+one table in the code, `fzn_search_dimensions`: the library's numbers
+-- `bpm`, `year`, `duration`, `size`, `width`, `height`, `track`,
+`disc` -- each natural with digit runs padded to twelve. F7 says two
+hosts that disagreed on a dimension's order would select different
+files; a table both carry cannot disagree. A span over a dimension not
+in it (`loudness`, whose minus sign natural order cannot place) is
+refused where the filter is read, once, as is a bound whose key would
+misorder (F20's run past the width); a hit's value that would misorder
+lies within no span, an absence rather than a wrong place (F25).
+
+**A flat dimension's root is named by the dimension itself** -- `bpm`
+under `bpm` -- since the codec requires a RANGE's parent to carry a
+name and the facet model gives a root none; its children are the
+values holding no '/'. A tree's node `a` has the children `a/x`,
+weighed by their last part. Decided here, as the convention a hit's
+flat facets needed, and written into `facet/facet.h` beside the call.
+
+**Natural order is byte order after padding**, so `130.00` lies after
+`130`: an inclusive `120..130` leaves out a tune at exactly 130.00,
+which the library writes with two decimals. Said here rather than
+special-cased; `120..130.00` or `120..131` asks for it.
+
+Rejected: a numeric comparison of the values -- facet is opaque about
+what it classifies, and a second order would be a second language
+beside F20's; and a per-host table of dimensions, which F7 forbids.
+
+**Tests:** `facet_test` (72): natural order, open and exclusive bounds,
+a range in N, a tree's child and the root's grandchild, an undeclared
+dimension and a misordering bound refused, a misordering value within
+none. `search_test` (62): the span word, open below, both ends open
+and among alternatives refused. `node_catalog_test` (40): a tune by
+its tempo's span, none above it, `loudness` refused.
+`search_view_test` (22): `bpm:120..130` asked as the span. Sabotage
+`facet-range-lower-bound-ignored` and `search-span-open-both-ends`,
+each caught.

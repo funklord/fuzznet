@@ -541,6 +541,93 @@ static void test_entity_matches(void)
 	}
 }
 
+/* A RANGE ANSWERED BY ORDER, sec 1585: a tempo under its dimension's root,
+ * natural order, either bound open or exclusive; a tree's children; an
+ * undeclared dimension and a misordering bound refused; a misordering value
+ * within no range. */
+static fzn_facet_term_t span(const char *dim, const char *parent, const char *lo, int lo_in, const char *hi,
+                             int hi_in)
+{
+	fzn_facet_term_t t;
+	memset(&t, 0, sizeof(t));
+	t.kind = FZN_FACET_RANGE;
+	t.node = node(dim, parent);
+	if (lo) {
+		t.lo.id = (const uint8_t *)lo;
+		t.lo.id_len = strlen(lo);
+		t.lo.inclusive = lo_in;
+	}
+	if (hi) {
+		t.hi.id = (const uint8_t *)hi;
+		t.hi.id_len = strlen(hi);
+		t.hi.inclusive = hi_in;
+	}
+	return t;
+}
+
+static int spans(const fzn_facet_term_t *t, int negated, const fzn_facet_node_t *at, size_t n,
+                 const fzn_facet_dimension_t *dims, size_t n_dims, int *selected)
+{
+	fzn_facet_term_t pos[1], neg[1];
+	fzn_facet_expr_t e = { pos, 1, NULL, 0 };
+
+	if (negated) {
+		pos[0] = prefix("kind", "audio");
+		neg[0] = *t;
+		e.neg = neg;
+		e.neg_count = 1;
+	} else {
+		pos[0] = *t;
+	}
+	*selected = -1;
+	return fzn_facet_entity_matches_ordered(&e, at, n, dims, n_dims, selected);
+}
+
+static void test_ranges_by_order(void)
+{
+	static const fzn_facet_dimension_t dims[2] = {
+		{ (const uint8_t *)"bpm", 3u, FZN_FACET_COLLATE_NATURAL, 6u },
+		{ (const uint8_t *)"genre", 5u, FZN_FACET_COLLATE_RAW, 0u },
+	};
+	const fzn_facet_node_t tune[2] = { node("kind", "audio"), node("bpm", "98.50") };
+	const fzn_facet_node_t fast[2] = { node("kind", "audio"), node("bpm", "128.00") };
+	const fzn_facet_node_t odd[2] = { node("kind", "audio"), node("bpm", "1234567") };
+	const fzn_facet_node_t deep[2] = { node("kind", "audio"), node("genre", "house/deep") };
+	int sel = -1;
+	fzn_facet_term_t t;
+
+	t = span("bpm", "bpm", "90", 1, "100", 1);
+	CHECK(spans(&t, 0, tune, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 1,
+	      "98.50 was not between 90 and 100 -- the order was not natural");
+	CHECK(spans(&t, 0, fast, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 0, "128.00 was between 90 and 100");
+	t = span("bpm", "bpm", "100", 1, NULL, 0);
+	CHECK(spans(&t, 0, fast, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 1
+	              && spans(&t, 0, tune, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 0,
+	      "an open upper bound did not hold above 100 alone");
+	t = span("bpm", "bpm", NULL, 0, "98.50", 0);
+	CHECK(spans(&t, 0, tune, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 0,
+	      "an exclusive bound held its own value");
+	t = span("bpm", "bpm", "120", 1, "130", 1);
+	CHECK(spans(&t, 1, fast, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 0
+	              && spans(&t, 1, tune, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 1,
+	      "a range in N did not take out the tune within it alone");
+	t = span("genre", "house", "a", 1, "e", 1);
+	CHECK(spans(&t, 0, deep, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 1,
+	      "a tree's child was not weighed under its parent");
+	t = span("genre", "genre", "a", 1, "z", 1);
+	CHECK(spans(&t, 0, deep, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 0,
+	      "a grandchild was taken for a child of the dimension's root");
+	t = span("year", "year", "1990", 1, "2000", 1);
+	CHECK(spans(&t, 0, tune, 2, dims, 2, &sel) == FZN_FACET_ERR_INCOMPLETE && sel == 0,
+	      "a range over an undeclared dimension was answered");
+	t = span("bpm", "bpm", "1234567", 1, NULL, 0);
+	CHECK(spans(&t, 0, odd, 2, dims, 2, &sel) == FZN_FACET_ERR_INCOMPLETE,
+	      "a bound whose key misorders was not refused (F20)");
+	t = span("bpm", "bpm", "1", 1, NULL, 0);
+	CHECK(spans(&t, 0, odd, 2, dims, 2, &sel) == FZN_FACET_OK && sel == 0,
+	      "a value whose key misorders was placed within a range");
+}
+
 int main(void)
 {
 	test_collation();
@@ -550,6 +637,7 @@ int main(void)
 	test_normalize();
 	test_evaluate();
 	test_entity_matches();
+	test_ranges_by_order();
 
 	printf("facet_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures == 0 ? 0 : 1;

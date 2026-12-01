@@ -20810,6 +20810,20 @@ SABOTAGES = [
 		"a sticker meant behind the text is drawn over it, its z-index never sent -- sec 1584",
 	),
 	(
+		"facet-range-lower-bound-ignored",
+		"facet/facet.c",
+		"if (c < 0 || (c == 0 && !t->lo.inclusive))",
+		"if (c < -1 || (c == 0 && !t->lo.inclusive))",
+		"a value below a range's lower bound lies within it -- sec 1585",
+	),
+	(
+		"search-span-open-both-ends",
+		"search/filter.c",
+		"if ((lo == v && hi == end) || memchr(lo, '|', (size_t)(end - lo)))",
+		"if (memchr(lo, '|', (size_t)(end - lo)))",
+		"a span with no bound at either end is taken, a range that selects everything -- sec 1585",
+	),
+	(
 		"music-view-tempo-fastest-first",
 		"gui/music_view.cpp",
 		"g = { bpm > 0 ? bpm : 100000,",

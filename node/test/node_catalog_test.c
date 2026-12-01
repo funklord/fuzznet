@@ -292,6 +292,20 @@ static void test_the_files_are_searched(void)
 		      "a listing of two kinds did not give each named file once");
 		CHECK(fzn_search_run(&store, 1u, &ask.query, a, hits, &count, &more) && count == 0u,
 		      "a contact was listed this user's library");
+		/* BY A SPAN, sec 1585: the song's tempo, 128.00, within 120..130
+		 * and not within 129..; a span over a dimension with no order
+		 * here refused. */
+		flen = fzn_search_filter_line("where bpm=120..130", 18u, filter, sizeof(filter));
+		CHECK(flen && fzn_search_query_init(&ask.query, "", 0u, 10u) && fzn_search_ask_filter(&ask, filter, flen)
+		              && fzn_search_run(&store, 1u, &ask.query, NULL, hits, &count, &more) && count == 1u
+		              && !memcmp(hits[0].key, song, 32u),
+		      "a tempo within a span was not listed");
+		flen = fzn_search_filter_line("where bpm=129..", 15u, filter, sizeof(filter));
+		CHECK(flen && fzn_search_query_init(&ask.query, "", 0u, 10u) && fzn_search_ask_filter(&ask, filter, flen)
+		              && fzn_search_run(&store, 1u, &ask.query, NULL, hits, &count, &more) && count == 0u,
+		      "a tempo below a span was listed");
+		flen = fzn_search_filter_line("where loudness=1..2", 19u, filter, sizeof(filter));
+		CHECK(flen && !fzn_search_ask_filter(&ask, filter, flen), "a span over an unordered dimension was taken");
 	}
 	fzn_node_catalog_free(&cat);
 }

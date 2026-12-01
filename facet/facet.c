@@ -383,6 +383,125 @@ fzn_facet_err_t fzn_facet_entity_matches(const fzn_facet_expr_t *expr, const fzn
 	return FZN_FACET_OK;
 }
 
+/* THE LONGEST COLLATION KEY a hit's range is weighed by: a value or bound
+ * of at most 255 bytes, every digit run padded; longer is past the room
+ * and refused as F20's would be. */
+#define FZN_FACET_KEY_MAX 1024u
+
+/* A FLAT DIMENSION'S ROOT, sec 1585: the node named by the dimension
+ * itself, `bpm` under `bpm`, its children the values with no '/'. A tree's
+ * node `a` has the children `a/x`. */
+static int child_of(const fzn_facet_node_t *n, const fzn_facet_node_t *parent, const uint8_t **leaf, size_t *leaf_len)
+{
+	const int root = bytes_eq(parent->id, parent->id_len, parent->dim, parent->dim_len);
+	size_t from = 0, i;
+
+	if (!bytes_eq(n->dim, n->dim_len, parent->dim, parent->dim_len) || !n->id_len)
+		return 0;
+	if (!root) {
+		if (n->id_len <= parent->id_len + 1u || memcmp(n->id, parent->id, parent->id_len) != 0
+		    || n->id[parent->id_len] != '/')
+			return 0;
+		from = parent->id_len + 1u;
+	}
+	for (i = from; i < n->id_len; i++)
+		if (n->id[i] == '/')
+			return 0;
+	*leaf = n->id + from;
+	*leaf_len = n->id_len - from;
+	return 1;
+}
+
+/* A RANGE ON ONE ENTITY, F7 by the dimension's collation: 1 where a child of
+ * the range's parent lies within its bounds, 0 where none does -- a value
+ * whose key would misorder (F20's unpadded run) lying within none, an
+ * absence rather than a wrong answer. -1 for bounds that cannot be ordered. */
+static int range_holds(const fzn_facet_term_t *t, const fzn_facet_node_t *nodes, size_t node_count,
+                       const fzn_facet_dimension_t *dim)
+{
+	uint8_t lo[FZN_FACET_KEY_MAX], hi[FZN_FACET_KEY_MAX], key[FZN_FACET_KEY_MAX];
+	size_t lo_len = 0, hi_len = 0, key_len, i, n;
+	int unpadded = 0, c;
+	const int lo_open = bound_open(&t->lo), hi_open = bound_open(&t->hi);
+
+	if ((!lo_open && (fzn_facet_collate_for(dim, t->lo.id, t->lo.id_len, lo, sizeof(lo), &lo_len, &unpadded)
+	                          != FZN_FACET_OK
+	                  || unpadded))
+	    || (!hi_open && (fzn_facet_collate_for(dim, t->hi.id, t->hi.id_len, hi, sizeof(hi), &hi_len, &unpadded)
+	                             != FZN_FACET_OK
+	                     || unpadded)))
+		return -1;
+	for (i = 0; i < node_count; i++) {
+		const uint8_t *leaf;
+		size_t leaf_len;
+
+		if (!child_of(&nodes[i], &t->node, &leaf, &leaf_len)
+		    || fzn_facet_collate_for(dim, leaf, leaf_len, key, sizeof(key), &key_len, &unpadded) != FZN_FACET_OK
+		    || unpadded)
+			continue;
+		if (!lo_open) {
+			n = key_len < lo_len ? key_len : lo_len;
+			c = memcmp(key, lo, n);
+			if (!c)
+				c = key_len < lo_len ? -1 : key_len > lo_len;
+			if (c < 0 || (c == 0 && !t->lo.inclusive))
+				continue;
+		}
+		if (!hi_open) {
+			n = key_len < hi_len ? key_len : hi_len;
+			c = memcmp(key, hi, n);
+			if (!c)
+				c = key_len < hi_len ? -1 : key_len > hi_len;
+			if (c > 0 || (c == 0 && !t->hi.inclusive))
+				continue;
+		}
+		return 1;
+	}
+	return 0;
+}
+
+fzn_facet_err_t fzn_facet_entity_matches_ordered(const fzn_facet_expr_t *expr, const fzn_facet_node_t *nodes,
+                                                 size_t node_count, const fzn_facet_dimension_t *dims,
+                                                 size_t dim_count, int *selected)
+{
+	fzn_facet_err_t err;
+	size_t i;
+	int holds;
+
+	if (!expr || !selected || (node_count && !nodes) || (dim_count && !dims))
+		return FZN_FACET_ERR_MALFORMED;
+	*selected = 0;
+	err = fzn_facet_validate(expr);
+	if (err != FZN_FACET_OK)
+		return err;
+	/* EVERY RANGE ORDERABLE before answering: its dimension declared and
+	 * its bounds keyed without misordering, or refused wherever it stands,
+	 * F25. */
+	for (i = 0; i < expr->pos_count + expr->neg_count; i++) {
+		const fzn_facet_term_t *t = i < expr->pos_count ? &expr->pos[i] : &expr->neg[i - expr->pos_count];
+		const fzn_facet_dimension_t *d;
+
+		if (t->kind != FZN_FACET_RANGE)
+			continue;
+		d = fzn_facet_dimension_find(dims, dim_count, t->node.dim, t->node.dim_len);
+		if (!d || range_holds(t, NULL, 0, d) < 0)
+			return FZN_FACET_ERR_INCOMPLETE; /* no order declared, F7 */
+	}
+	for (i = 0; i < expr->pos_count + expr->neg_count; i++) {
+		const int positive = i < expr->pos_count;
+		const fzn_facet_term_t *t = positive ? &expr->pos[i] : &expr->neg[i - expr->pos_count];
+
+		holds = t->kind == FZN_FACET_RANGE
+		                ? range_holds(t, nodes, node_count,
+		                              fzn_facet_dimension_find(dims, dim_count, t->node.dim, t->node.dim_len))
+		                : term_holds(t, nodes, node_count);
+		if (holds != positive)
+			return FZN_FACET_OK;
+	}
+	*selected = 1;
+	return FZN_FACET_OK;
+}
+
 fzn_facet_err_t fzn_facet_evaluate(const fzn_facet_expr_t *expr,
                                    const fzn_facet_index_ops_t *index,
                                    fzn_facet_entity_t *out, size_t out_cap,

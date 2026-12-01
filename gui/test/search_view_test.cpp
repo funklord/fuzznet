@@ -122,6 +122,8 @@ int main(int argc, char **argv)
 	      "a filter in the words was not asked as the search's filter");
 	CHECK(view.search(QStringLiteral("kind:audio/ogg")) && !strcmp(last, "fetch search where kind=audio/ogg"),
 	      "a filter alone was not asked as a listing");
+	CHECK(view.search(QStringLiteral("bpm:120..130")) && !strcmp(last, "fetch search where bpm=120..130"),
+	      "a span typed in the box was not asked as the filter's span (sec 1585)");
 	CHECK(!view.search(QStringLiteral(" ")) && view.status() == QStringLiteral("Say what to search for."),
 	      "a search of neither words nor a filter was asked, or not said");
 	CHECK(view.search(QStringLiteral("10:30 heron")) && !strcmp(last, "fetch search 10:30 heron"),

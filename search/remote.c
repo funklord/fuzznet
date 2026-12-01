@@ -35,11 +35,16 @@ static int filter_keep(void *ctx, const fzn_search_hit_t *hit)
 		at[i].id = (const uint8_t *)hit->facets[i].value;
 		at[i].id_len = hit->facets[i].value_len;
 	}
-	return fzn_facet_entity_matches(&a->expr, at, n, &selected) == FZN_FACET_OK && selected;
+	size_t dims;
+	const fzn_facet_dimension_t *d = fzn_search_dimensions(&dims);
+
+	return fzn_facet_entity_matches_ordered(&a->expr, at, n, d, dims, &selected) == FZN_FACET_OK && selected;
 }
 
 int fzn_search_ask_filter(fzn_search_ask_t *a, const uint8_t *filter, size_t len)
 {
+	const fzn_facet_dimension_t *dims_at;
+	size_t dims = 0;
 	int selected = 0;
 
 	if (!a || (len && !filter) || len > sizeof(a->filter))
@@ -52,12 +57,14 @@ int fzn_search_ask_filter(fzn_search_ask_t *a, const uint8_t *filter, size_t len
 	if (!len)
 		return 1;
 	memcpy(a->filter, filter, len);
-	/* WHOLE, AND ANSWERABLE OF ONE HIT: a RANGE is refused here, once,
-	 * rather than at every hit. */
+	/* WHOLE, AND ANSWERABLE OF ONE HIT: a RANGE over a dimension with no
+	 * order here, or bounds that would misorder, is refused here, once,
+	 * rather than at every hit (sec 1585). */
+	dims_at = fzn_search_dimensions(&dims);
 	if (fzn_facet_expr_decode(a->filter, len, a->pos, FZN_SEARCH_FILTER_TERMS, a->neg, FZN_SEARCH_FILTER_TERMS,
 	                          a->members, FZN_SEARCH_FILTER_MEMBERS, &a->expr, NULL)
 	            != FZN_FACET_OK
-	    || fzn_facet_entity_matches(&a->expr, NULL, 0, &selected) != FZN_FACET_OK)
+	    || fzn_facet_entity_matches_ordered(&a->expr, NULL, 0, dims_at, dims, &selected) != FZN_FACET_OK)
 		return 0;
 	a->filter_len = len;
 	a->query.filter = a->filter;
