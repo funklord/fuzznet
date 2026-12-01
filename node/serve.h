@@ -294,7 +294,16 @@ typedef struct fzn_node_state {
 	 * -- or "a datagram"; empty when nothing was answered. */
 	char held_what[40];
 	uint64_t held_what_ms;
+	/* HOW MANY DATAGRAMS A PASS READS FROM `udp_fd` while more are waiting,
+	 * sec 1594: 0 for FZN_NODE_DATAGRAMS_A_PASS, which is what a daemon
+	 * wants; 1 for a fixture stepping a request's pieces one at a time. */
+	unsigned datagrams_a_pass;
 } fzn_node_state_t;
+
+/* A pass's datagrams when `datagrams_a_pass` is 0, and the time past which
+ * it reads no more however many wait, in milliseconds. */
+#define FZN_NODE_DATAGRAMS_A_PASS 128u
+#define FZN_NODE_DATAGRAMS_PASS_MS 10u
 
 /* How many of a daemon's own descriptors a pass polls. */
 #define FZN_NODE_OWN_FDS_MAX 16u

@@ -357,6 +357,8 @@ int main(void)
 	memcpy(state.config.root, pubkey[0], FZN_PUBKEY_LEN);
 	state.listen_fd = -1;
 	state.udp_fd = node_udp;
+	/* ONE DATAGRAM A PASS, sec 1594: the cases step a request's pieces. */
+	state.datagrams_a_pass = 1u;
 	state.peers = &node_peer;
 	state.peer_count = 1u;
 	state.hash = &hash_ops;

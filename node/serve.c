@@ -744,6 +744,33 @@ void fzn_node_serve_release(fzn_node_state_t *state)
 	state->n_waiting = state->waiting_cap = state->polled_cap = state->wait_polled_cap = 0;
 }
 
+/* THE SERVING SOCKET DRAINED A BATCH AT A TIME, sec 1594: what is waiting,
+ * up to `datagrams_a_pass` of it or FZN_NODE_DATAGRAMS_PASS_MS, whichever
+ * comes first. One datagram a pass was what the socket was read at, and a
+ * daemon's pass runs every tick it has between reads: a reply of 67 pieces
+ * relayed back through this socket to the socket awaiting it (sec 1036)
+ * overflowed the socket's buffer while the loop went round, and a file's
+ * fetch lived on resends -- 83 s for 4 MB on loopback, 12,000 datagrams
+ * dropped, where from the awaiting socket itself it took two seconds
+ * (fuzzypickles' inbox 20261201T1121Z). Bounded, so a flood still leaves
+ * the pass its turn. How many were read. */
+static unsigned serve_ready_datagrams(fzn_node_state_t *state, uint64_t began)
+{
+	const unsigned most = state->datagrams_a_pass ? state->datagrams_a_pass
+	                                              : FZN_NODE_DATAGRAMS_A_PASS;
+	unsigned n = 0;
+	struct pollfd more;
+
+	do {
+		serve_ready_datagram(state);
+		more.fd = state->udp_fd;
+		more.events = POLLIN;
+		more.revents = 0;
+	} while (++n < most && more.fd >= 0 && monotonic_ms() - began < FZN_NODE_DATAGRAMS_PASS_MS
+	         && poll(&more, 1, 0) == 1 && (more.revents & POLLIN));
+	return n;
+}
+
 int fzn_node_run_once(fzn_node_state_t *state, int timeout_ms)
 {
 	struct pollfd *fds;
@@ -891,7 +918,7 @@ int fzn_node_run_once(fzn_node_state_t *state, int timeout_ms)
 	if (ui >= 0 && (fds[ui].revents & POLLIN)) {
 		uint64_t began = monotonic_ms(), took;
 
-		serve_ready_datagram(state);
+		handled += (int)serve_ready_datagrams(state, began) - 1;
 		took = monotonic_ms() - began;
 		if (took >= state->held_what_ms) {
 			memcpy(state->held_what, "a datagram", sizeof("a datagram"));

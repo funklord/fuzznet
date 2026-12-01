@@ -266,6 +266,30 @@ static void test_run_once_probe(void)
 	(void)fzn_udp_send(sfd, &to, datagram, sizeof(datagram));
 	(void)fzn_node_run_once(&state, 1000);
 	ok(probed.calls == 1, "a probe with no handler went somewhere");
+	/* A BURST IN ONE PASS, sec 1594: what waits is read in one pass, so a
+	 * reply's pieces relayed through the serving socket are not left to
+	 * overflow it while the daemon's loop goes round; one a pass, the
+	 * control, leaves the rest waiting. */
+	state.on_probe = probe_heard;
+	{
+		unsigned i, pass;
+
+		for (pass = 0; pass < 2u; pass++) {
+			memset(&probed, 0, sizeof(probed));
+			state.datagrams_a_pass = pass ? 1u : 0u;
+			for (i = 0; i < 40u; i++)
+				(void)fzn_udp_send(sfd, &to, datagram, sizeof(datagram));
+			if (pass == 0)
+				ok(fzn_node_run_once(&state, 1000) == 40 && probed.calls == 40,
+				   "a pass left datagrams waiting on the serving socket");
+			else {
+				ok(fzn_node_run_once(&state, 1000) == 1 && probed.calls == 1,
+				   "control: a pass of one read other than one");
+				while (fzn_node_run_once(&state, 0) > 0)
+					;
+			}
+		}
+	}
 out:
 	if (ufd >= 0)
 		fzn_udp_close(ufd);

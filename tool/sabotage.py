@@ -2458,6 +2458,16 @@ SABOTAGES = [
 		"that arrives wrong. sec 370",
 	),
 	(
+		"serve-drains-a-burst-in-one-pass",
+		"node/serve.c",
+		"\t} while (++n < most && more.fd >= 0",
+		"\t} while (++n < 1u && more.fd >= 0",
+		"a pass reads what waits on the serving socket, not one datagram: "
+		"a reply's 67 pieces relayed back through it overflowed its buffer "
+		"while the daemon's loop went round, and a file's fetch took 83 s "
+		"for 4 MB (fuzzypickles' inbox 20261201T1121Z). sec 1594",
+	),
+	(
 		"caller-branch-numbers-apart",
 		"node/caller.c",
 		"\tto->next_msg = 0;\n\tstart_numbering(to);\n\tif (",

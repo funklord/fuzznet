@@ -80452,3 +80452,37 @@ fast; sec 1594 did.
 **Tests:** pair_test: a branch asking beside its caller numbers apart
 and both are answered, each on its own socket; sabotage
 `caller-branch-numbers-apart` CAUGHT.
+
+## 1594. The serving socket is drained a batch a pass
+
+With sec 1593's numbering in place, the reproduction still took 300 s
+and more for 24 MB, and the first leaf came after 77 s; alice sent 78,917
+pieces again. Over the same loopback, a fetch whose asks left from the
+leg's own socket took 1.8 s. The difference was where the answer landed.
+Asks sent from the serving socket (sec 1036, once a round has heard the
+host's hello) are answered there, and the serving loop relays each piece
+to the leg's socket. `fzn_node_run_once` read one datagram from the
+serving socket a pass, and a daemon's pass runs every tick it has, so a
+68 KB answer's 67 pieces overflowed the socket's 212,992-byte buffer
+before the loop came back. A 4 MB run counted 11,996 receive-buffer drops
+against 20,132 datagrams received. The leg's socket, drained whole by
+its asks, never had the problem.
+
+A pass now reads what waits on the serving socket: up to
+`FZN_NODE_DATAGRAMS_A_PASS` (128) datagrams or `FZN_NODE_DATAGRAMS_PASS_MS`
+(10 ms), whichever comes first, checking with a poll of no wait before
+each further read, so a flood still leaves the pass its turn.
+`fzn_node_state_t.datagrams_a_pass` sets the batch, 0 for the default. The
+pair and provision fixtures set it to 1, because they step a request's
+pieces one at a time and take one off the socket themselves as lost.
+`fzn_node_run_once` returns how many datagrams it read.
+
+The reproduction after both changes: 24 MB whole in 6.4 s, the first
+leaf after 1.0 s, no piece sent again. Before them: 300 s and not whole,
+the first leaf after 73 s, 87,122 pieces sent again. The kernel's buffer
+stays at its default (`net.core.rmem_max`), which nobody without
+privilege can raise.
+
+**Tests:** serve_test: forty probes sent at once are served in one pass,
+with a pass of one as the control; sabotage
+`serve-drains-a-burst-in-one-pass` CAUGHT.

@@ -760,6 +760,8 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 	memcpy(state.node_pubkey, node->id.pubkey, FZN_PUBKEY_LEN);
 	state.listen_fd = -1;
 	state.udp_fd = node_fd;
+	/* ONE DATAGRAM A PASS, sec 1594: the cases step a request's pieces. */
+	state.datagrams_a_pass = 1u;
 	state.peers = peers;
 	state.peer_count = loaded;
 	state.hash = &hash_ops;
@@ -2153,6 +2155,8 @@ static int granted_by(struct node *server, const uint8_t root[FZN_PUBKEY_LEN],
 	memcpy(state.node_pubkey, server->id.pubkey, FZN_PUBKEY_LEN);
 	state.listen_fd = -1;
 	state.udp_fd = sfd;
+	/* ONE DATAGRAM A PASS, sec 1594: the cases step a request's pieces. */
+	state.datagrams_a_pass = 1u;
 	state.peers = peers;
 	state.peer_count = loaded;
 	state.hash = &hash_ops;
@@ -2722,6 +2726,8 @@ static int carried_over_hop(struct node *root, struct node *member, const fzn_ca
 	memcpy(state.node_pubkey, root->id.pubkey, FZN_PUBKEY_LEN);
 	state.listen_fd = -1;
 	state.udp_fd = sfd;
+	/* ONE DATAGRAM A PASS, sec 1594: the cases step a request's pieces. */
+	state.datagrams_a_pass = 1u;
 	state.peers = peers;
 	state.peer_count = loaded;
 	state.hash = &hash_ops;
