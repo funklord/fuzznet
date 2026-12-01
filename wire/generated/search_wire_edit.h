@@ -114,6 +114,9 @@ typedef struct {
 	uint8_t within_len;
 	const uint8_t *within;	/* into your backing */
 	uint32_t within_span;
+	uint16_t exclude_len;
+	const uint8_t *exclude;	/* into your backing */
+	uint32_t exclude_span;
 } fzn_search_wire_ask_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -132,6 +135,7 @@ static inline situ_err_t fzn_search_wire_ask_edit_backing(const situ_msg_t *msg,
 	*need += fzn_search_wire_ask_after_key_len(view);
 	*need += fzn_search_wire_ask_filter_len(view);
 	*need += fzn_search_wire_ask_within_len(view);
+	*need += fzn_search_wire_ask_exclude_len(view);
 	return SITU_OK;
 }
 
@@ -200,6 +204,13 @@ static inline situ_err_t fzn_search_wire_ask_edit_decode(const situ_msg_t *msg,
 		backing[at + i] = fzn_search_wire_ask_within_ptr(view)[i];
 	}
 	at += out->within_span;
+	out->exclude_len = fzn_search_wire_ask_exclude_len_get(view);
+	out->exclude_span = fzn_search_wire_ask_exclude_len(view);
+	out->exclude     = backing + at;
+	for (uint32_t i = 0u; i < out->exclude_span; i++) {
+		backing[at + i] = fzn_search_wire_ask_exclude_ptr(view)[i];
+	}
+	at += out->exclude_span;
 	(void)at;
 	return SITU_OK;
 }

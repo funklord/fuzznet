@@ -54,7 +54,7 @@ static int name_of(const fzn_node_catalog_t *c, const uint8_t *entity, const uin
  * dimensions `facet` was made for. Its name is no facet: the words find
  * it. */
 static void facets_of(const fzn_node_catalog_t *c, const uint8_t *entity, const fzn_search_filter_named_t *d,
-                      fzn_search_hit_t *h)
+                      const fzn_search_filter_named_t *x, fzn_search_hit_t *h)
 {
 	static fzn_catalog_assertion_t about[256];
 	const size_t n = fzn_node_catalog_assertions(c, entity, about, sizeof(about) / sizeof(about[0]));
@@ -64,7 +64,12 @@ static void facets_of(const fzn_node_catalog_t *c, const uint8_t *entity, const 
 	for (pass = 0; pass < 3; pass++)
 		for (k = 0; k < n; k++) {
 			const int kind = about[k].name_len == 4u && memcmp(about[k].name, "kind", 4u) == 0;
-			const int asked = !kind && fzn_search_filter_names(d, (const char *)about[k].name, about[k].name_len, NULL, 0u);
+			/* ASKED BY THE FILTER OR THE EXCLUSION (sec 1591): either
+			 * must see the claim it weighs. */
+			const int asked = !kind
+			                  && (fzn_search_filter_names(d, (const char *)about[k].name, about[k].name_len, NULL, 0u)
+			                      || fzn_search_filter_names(x, (const char *)about[k].name, about[k].name_len, NULL,
+			                                                 0u));
 			char dim[FZN_SEARCH_FACET_DIM_MAX + 1u];
 
 			if (!about[k].live || (pass == 0) != kind || (pass == 1) != asked
@@ -94,7 +99,7 @@ int fzn_node_catalog_search(void *ctx, const fzn_search_query_t *q, const uint8_
                             void *emit_ctx)
 {
 	const fzn_node_catalog_t *c = ctx;
-	static fzn_search_filter_named_t dims;
+	static fzn_search_filter_named_t dims, excluded;
 	size_t i;
 
 	if (!c || !q || !emit)
@@ -104,6 +109,7 @@ int fzn_node_catalog_search(void *ctx, const fzn_search_query_t *q, const uint8_
 	if (asker || q->within)
 		return 1;
 	fzn_search_filter_named_read(&dims, q->filter, q->filter_len);
+	fzn_search_filter_named_read(&excluded, q->exclude, q->exclude_len);
 	for (i = 0; i < c->count; i++) {
 		const fzn_node_catalog_entry_t *e = &c->entries[i];
 		const uint8_t *shown;
@@ -130,7 +136,7 @@ int fzn_node_catalog_search(void *ctx, const fzn_search_query_t *q, const uint8_
 			shown_len = e->value_len;
 		}
 		fzn_search_snippet(q, (const char *)shown, shown_len, &h);
-		facets_of(c, e->entity, &dims, &h);
+		facets_of(c, e->entity, &dims, &excluded, &h);
 		if (!emit(emit_ctx, &h))
 			return 1;
 	}

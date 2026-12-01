@@ -42,6 +42,19 @@ size_t fzn_search_filter_encode(fzn_search_filter_words_t *f, uint8_t *out, size
  * or no `where` at all. `line` is borrowed until the call returns. */
 size_t fzn_search_filter_line(const char *line, size_t len, uint8_t *out, size_t cap);
 
+/* AN EXCLUSION, sec 1591: words with only `not` terms -- "heron
+ * -kind:list" -- select nothing by F14, but beside a search's words they
+ * take from the words' hits. `fzn_search_filter_exclude_encode` writes the
+ * `not` terms as an expression of their own, the one a query's EXCLUDE
+ * carries: its length, or 0 where `f` has a term it keeps (then the
+ * `not` terms ride in FILTER) or none at all. `fzn_search_filter_line_parts`
+ * reads a line as `fzn_search_filter_line` does into whichever fits --
+ * FILTER where a term is kept, EXCLUDE where only `not` terms are, the
+ * other's length 0: 1, or 0 for a line that is no filter. */
+size_t fzn_search_filter_exclude_encode(fzn_search_filter_words_t *f, uint8_t *out, size_t cap);
+int fzn_search_filter_line_parts(const char *line, size_t len, uint8_t *keep, size_t keep_cap, size_t *keep_len,
+                                 uint8_t *drop, size_t drop_cap, size_t *drop_len);
+
 /* A SEARCH AS A PERSON TYPES IT, sec 1588: `text` split into the words
  * searched and the filter, the one rule every client reads it by -- a term
  * `NAME:VALUE` (NAME a-z and _, VALUE one byte or more) is `where

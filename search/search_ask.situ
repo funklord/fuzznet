@@ -18,6 +18,9 @@ struct store {
 // facet expression the hits' facets must satisfy, run where the data is.
 // WITHIN a conversation every hit must be in -- a group's id, sec 1400 --
 // its 32 bytes, or none: it only narrows what the asker is answered.
+// EXCLUDE a facet expression whose matches are taken out of the words'
+// hits -- `not` terms with nothing kept, which FILTER, needing a term it
+// keeps (F14), cannot carry (sec 1591); none when 0.
 struct ask {
 	u8    words_len;                // none in a listing, which has a filter (sec 1582)
 	u8    words[words_len];
@@ -37,6 +40,8 @@ struct ask {
 	u8    filter[filter_len];        // a facet expression, facet/codec.h's encoding; none when 0 (sec 1319)
 	u8    within_len [max = 32];
 	u8    within[within_len];        // a conversation's id, or none when 0 (sec 1400)
+	u16   exclude_len [max = 512];
+	u8    exclude[exclude_len];      // a facet expression whose hits are dropped, beside words (sec 1591)
 }
 
 // ONE ENCODING OF A CONVERSATION: all 32 bytes of its id, or none.
@@ -49,3 +54,9 @@ when ask.within_len != 0 && ask.within_len != 32
 when ask.words_len == 0 && ask.filter_len == 0
 	refuse nothing_asked
 	"an ask of no words lists by a filter";
+
+// AN EXCLUSION SUBTRACTS FROM THE WORDS' HITS (sec 1591): with no words
+// there is nothing to subtract from, and a listing names what it wants.
+when ask.exclude_len != 0 && ask.words_len == 0
+	refuse exclusion_without_words
+	"an exclusion takes away from the words' hits";

@@ -100,6 +100,12 @@ typedef struct fzn_search_query {
 	 * hits' facets, carried as it is to every host asked; none when 0. */
 	const uint8_t *filter;
 	size_t filter_len;
+	/* AN EXCLUSION, sec 1591: `facet/codec.h`'s encoding of an expression
+	 * whose matches are taken out of the words' hits -- `not` terms with
+	 * nothing kept, which FILTER cannot carry (F14). Only beside words:
+	 * there is nothing to take from otherwise. None when 0. */
+	const uint8_t *exclude;
+	size_t exclude_len;
 	/* WITHIN ONE CONVERSATION, sec 1400: its 32-byte id -- a group's -- or
 	 * NULL. Carried to every host asked, it only narrows: a store answers
 	 * what it would have, in that conversation alone. */
@@ -139,7 +145,8 @@ typedef struct fzn_search_store {
 int fzn_search_query_init(fzn_search_query_t *q, const char *words, size_t len, size_t k);
 
 /* WHETHER `q` CAN RUN: 1 where it has words, or none and a filter -- a
- * listing; 0 for a query that would select nothing. */
+ * listing; 0 for a query that would select nothing, or an exclusion with
+ * no words to take from (sec 1591). */
 int fzn_search_query_runs(const fzn_search_query_t *q);
 
 /* A FACET ON `hit`, as a store tags it: 1, or 0 where it already holds

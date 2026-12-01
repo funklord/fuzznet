@@ -72,14 +72,45 @@ size_t fzn_search_filter_encode(fzn_search_filter_words_t *f, uint8_t *out, size
 	return fzn_facet_expr_encode(&e, out, cap, &len) == FZN_FACET_OK ? len : 0u;
 }
 
-size_t fzn_search_filter_line(const char *line, size_t len, uint8_t *out, size_t cap)
+static int filter_words_read(fzn_search_filter_words_t *f, const char *line, size_t len);
+
+size_t fzn_search_filter_exclude_encode(fzn_search_filter_words_t *f, uint8_t *out, size_t cap)
+{
+	static fzn_search_filter_words_t x;
+
+	if (!f || !out || f->n_pos || !f->n_neg)
+		return 0;
+	/* THE `not` TERMS AS WHAT THE EXCLUSION SELECTS, sec 1591: its P,
+	 * which a hit it matches is taken out by. Members still point into
+	 * `f`'s room. */
+	memset(&x, 0, sizeof(x));
+	memcpy(x.pos, f->neg, f->n_neg * sizeof(f->neg[0]));
+	x.n_pos = f->n_neg;
+	return fzn_search_filter_encode(&x, out, cap);
+}
+
+int fzn_search_filter_line_parts(const char *line, size_t len, uint8_t *keep, size_t keep_cap, size_t *keep_len,
+                                 uint8_t *drop, size_t drop_cap, size_t *drop_len)
 {
 	static fzn_search_filter_words_t f;
+
+	if (!line || !keep || !keep_len || !drop || !drop_len)
+		return 0;
+	*keep_len = *drop_len = 0;
+	if (!filter_words_read(&f, line, len))
+		return 0;
+	if (f.n_pos)
+		return (*keep_len = fzn_search_filter_encode(&f, keep, keep_cap)) != 0;
+	return f.n_neg && (*drop_len = fzn_search_filter_exclude_encode(&f, drop, drop_cap)) != 0;
+}
+
+/* THE WORDS OF A FILTER LINE read into `f`: 1, or 0 for any other word, a
+ * `where` or `not` with nothing after, or a word that is no term. */
+static int filter_words_read(fzn_search_filter_words_t *f, const char *line, size_t len)
+{
 	size_t at = 0;
 
-	if (!line || !out)
-		return 0;
-	memset(&f, 0, sizeof(f));
+	memset(f, 0, sizeof(*f));
 	for (;;) {
 		size_t w, n, v;
 		int negated;
@@ -98,9 +129,18 @@ size_t fzn_search_filter_line(const char *line, size_t len, uint8_t *out, size_t
 			at++;
 		for (v = at; at < len && line[at] != ' '; at++)
 			;
-		if (at == v || !fzn_search_filter_word(&f, negated, line + v, at - v))
+		if (at == v || !fzn_search_filter_word(f, negated, line + v, at - v))
 			return 0;
 	}
+	return 1;
+}
+
+size_t fzn_search_filter_line(const char *line, size_t len, uint8_t *out, size_t cap)
+{
+	static fzn_search_filter_words_t f;
+
+	if (!line || !out || !filter_words_read(&f, line, len))
+		return 0;
 	return fzn_search_filter_encode(&f, out, cap);
 }
 

@@ -80360,3 +80360,42 @@ exactly what it did.
 library, `search --text kind:audio/ogg` lists it by its kind alone and
 `kind:image/jpeg` lists nothing. Sabotage
 `node-cli-search-filter-dropped`, caught by it.
+
+## 1591. An exclusion beside words: "heron -kind:list"
+
+fuzzypickles found (inbox 20261201T0927Z) that a typed search whose
+filter is only `not` terms -- "heron -kind:list", "beach -kind:video"
+-- was refused as no filter, in the window as in a terminal: the facet
+language needs a term it keeps (F14), since a difference subtracts
+from a set the expression itself selected. Beside words there is such
+a set, the words' hits; a person asks exactly this, and had to name a
+kind they wanted to say which they did not.
+
+**The ask gains EXCLUDE**, a second facet expression whose matches are
+taken out of the words' hits: `fzn_search_filter_exclude_encode` writes
+the `not` terms as an expression of their own, and a hit is kept where
+the filter (if any) holds and the exclusion (if any) does not. F14 is
+untouched -- each expression keeps its own P -- and the facet core
+learns nothing. Only beside words: an exclusion with none is refused
+at every door (`fzn_search_query_runs`, the ask's `when ... refuse
+exclusion_without_words`, the client), since a listing (sec 1582)
+names what it wants. Where a term is kept, the `not` terms ride in the
+filter as before. The library store tags a hit with the claims the
+exclusion names too (sec 1468's reason), so it can see what it drops.
+
+On the wire: `exclude_len u16 [max = 512]` and its bytes end the ask,
+`situc wire --check` two compatible changes; the local leg's held ask
+grows to 1550. Every ask vector gains its empty exclusion, and
+`ask_exclude` carries one. Rejected: a universal node for P (the facet
+model has none, F15 notwithstanding), and an exclusion kept in the
+client, which would drop hits only after every host had spent its K on
+them.
+
+**Tests:** `remote_test` (33): an ask with an exclusion read back with
+it, none written without words, the cut of a filter moved past it.
+`node_catalog_test` (43): "harbour" with its own kind left out finds
+nothing, with another's the song; an exclusion with no words does not
+run. `search_view_test` (23): "heron -kind:list" asked. `rpc_probe`:
+an exclusion beside words reads over the binary leg, with no words is
+refused. `live_node_cli` part f, the same from a shell. Sabotage
+`search-exclusion-ignored`, caught.

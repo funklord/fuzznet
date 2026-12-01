@@ -21,12 +21,13 @@ static int name_ok(const uint8_t *name, size_t len)
 	return 1;
 }
 
-/* A HIT KEPT BY THE FILTER: its facets as the nodes it is at. */
-static int filter_keep(void *ctx, const fzn_search_hit_t *hit)
+/* WHETHER `expr` HOLDS FOR `hit`: its facets as the nodes it is at, a
+ * span weighed by the ordered dimensions (sec 1585). */
+static int hit_matches(const fzn_facet_expr_t *expr, const fzn_search_hit_t *hit)
 {
-	const fzn_search_ask_t *a = ctx;
 	fzn_facet_node_t at[FZN_SEARCH_FACETS_MAX];
-	size_t i, n = hit->n_facets < FZN_SEARCH_FACETS_MAX ? hit->n_facets : FZN_SEARCH_FACETS_MAX;
+	size_t i, n = hit->n_facets < FZN_SEARCH_FACETS_MAX ? hit->n_facets : FZN_SEARCH_FACETS_MAX, dims;
+	const fzn_facet_dimension_t *d = fzn_search_dimensions(&dims);
 	int selected = 0;
 
 	for (i = 0; i < n; i++) {
@@ -35,42 +36,84 @@ static int filter_keep(void *ctx, const fzn_search_hit_t *hit)
 		at[i].id = (const uint8_t *)hit->facets[i].value;
 		at[i].id_len = hit->facets[i].value_len;
 	}
-	size_t dims;
-	const fzn_facet_dimension_t *d = fzn_search_dimensions(&dims);
+	return fzn_facet_entity_matches_ordered(expr, at, n, d, dims, &selected) == FZN_FACET_OK && selected;
+}
 
-	return fzn_facet_entity_matches_ordered(&a->expr, at, n, d, dims, &selected) == FZN_FACET_OK && selected;
+/* A HIT KEPT: at the filter where there is one, and at nothing the
+ * exclusion names where there is one (sec 1591). */
+static int filter_keep(void *ctx, const fzn_search_hit_t *hit)
+{
+	const fzn_search_ask_t *a = ctx;
+
+	if (a->filter_len && !hit_matches(&a->expr, hit))
+		return 0;
+	return !(a->exclude_len && hit_matches(&a->exclude_expr, hit));
+}
+
+/* THE KEEP INSTALLED where a filter or an exclusion is set, none where
+ * neither is. */
+static void keep_install(fzn_search_ask_t *a)
+{
+	const int any = a->filter_len || a->exclude_len;
+
+	a->query.keep = any ? filter_keep : NULL;
+	a->query.keep_ctx = any ? a : NULL;
+}
+
+/* `len` bytes of `in` decoded into `expr` over the given room, and
+ * answerable of one hit: a RANGE over a dimension with no order here, or
+ * bounds that would misorder, refused here, once, rather than at every
+ * hit (sec 1585). 1, or 0. */
+static int expr_read(const uint8_t *in, size_t len, fzn_facet_term_t *pos, fzn_facet_term_t *neg,
+                     fzn_facet_node_t *members, fzn_facet_expr_t *expr)
+{
+	size_t dims = 0;
+	const fzn_facet_dimension_t *d = fzn_search_dimensions(&dims);
+	int selected = 0;
+
+	return fzn_facet_expr_decode(in, len, pos, FZN_SEARCH_FILTER_TERMS, neg, FZN_SEARCH_FILTER_TERMS, members,
+	                             FZN_SEARCH_FILTER_MEMBERS, expr, NULL)
+	               == FZN_FACET_OK
+	       && fzn_facet_entity_matches_ordered(expr, NULL, 0, d, dims, &selected) == FZN_FACET_OK;
 }
 
 int fzn_search_ask_filter(fzn_search_ask_t *a, const uint8_t *filter, size_t len)
 {
-	const fzn_facet_dimension_t *dims_at;
-	size_t dims = 0;
-	int selected = 0;
-
 	if (!a || (len && !filter) || len > sizeof(a->filter))
 		return 0;
 	a->query.filter = NULL;
 	a->query.filter_len = 0;
-	a->query.keep = NULL;
-	a->query.keep_ctx = NULL;
 	a->filter_len = 0;
+	keep_install(a);
 	if (!len)
 		return 1;
 	memcpy(a->filter, filter, len);
-	/* WHOLE, AND ANSWERABLE OF ONE HIT: a RANGE over a dimension with no
-	 * order here, or bounds that would misorder, is refused here, once,
-	 * rather than at every hit (sec 1585). */
-	dims_at = fzn_search_dimensions(&dims);
-	if (fzn_facet_expr_decode(a->filter, len, a->pos, FZN_SEARCH_FILTER_TERMS, a->neg, FZN_SEARCH_FILTER_TERMS,
-	                          a->members, FZN_SEARCH_FILTER_MEMBERS, &a->expr, NULL)
-	            != FZN_FACET_OK
-	    || fzn_facet_entity_matches_ordered(&a->expr, NULL, 0, dims_at, dims, &selected) != FZN_FACET_OK)
+	if (!expr_read(a->filter, len, a->pos, a->neg, a->members, &a->expr))
 		return 0;
 	a->filter_len = len;
 	a->query.filter = a->filter;
 	a->query.filter_len = len;
-	a->query.keep = filter_keep;
-	a->query.keep_ctx = a;
+	keep_install(a);
+	return 1;
+}
+
+int fzn_search_ask_exclude(fzn_search_ask_t *a, const uint8_t *exclude, size_t len)
+{
+	if (!a || (len && !exclude) || len > sizeof(a->exclude))
+		return 0;
+	a->query.exclude = NULL;
+	a->query.exclude_len = 0;
+	a->exclude_len = 0;
+	keep_install(a);
+	if (!len)
+		return 1;
+	memcpy(a->exclude, exclude, len);
+	if (!expr_read(a->exclude, len, a->exclude_pos, a->exclude_neg, a->exclude_members, &a->exclude_expr))
+		return 0;
+	a->exclude_len = len;
+	a->query.exclude = a->exclude;
+	a->query.exclude_len = len;
+	keep_install(a);
 	return 1;
 }
 
@@ -79,7 +122,8 @@ size_t fzn_search_ask_write(const char *words, size_t words_len, const fzn_searc
 {
 	uint8_t stores[FZN_SEARCH_ASK_STORES_MAX * (1u + FZN_SEARCH_STORE_NAME_MAX)];
 	uint8_t body[1u + FZN_SEARCH_TEXT_MAX + sizeof(stores) + 8u + 8u + 1u + 1u + 4u + 8u + 1u
-	             + FZN_SEARCH_STORE_NAME_MAX + 1u + FZN_SEARCH_KEY_MAX + 2u + FZN_SEARCH_FILTER_MAX + 1u + 32u];
+	             + FZN_SEARCH_STORE_NAME_MAX + 1u + FZN_SEARCH_KEY_MAX + 2u + FZN_SEARCH_FILTER_MAX + 1u + 32u
+	             + 2u + FZN_SEARCH_FILTER_MAX];
 	const fzn_search_hit_t *after = q ? q->after : NULL;
 	uint32_t at = 0, wrote = 0;
 	size_t i, after_store_len = after ? strlen(after->store) : 0u;
@@ -87,6 +131,7 @@ size_t fzn_search_ask_write(const char *words, size_t words_len, const fzn_searc
 	if ((words_len && !words) || words_len > FZN_SEARCH_TEXT_MAX || !fzn_search_query_runs(q) || q->n_stores > FZN_SEARCH_ASK_STORES_MAX
 	    || !q->k || q->k > FZN_SEARCH_K_MAX || !out
 	    || q->filter_len > FZN_SEARCH_FILTER_MAX || (q->filter_len && !q->filter)
+	    || q->exclude_len > FZN_SEARCH_FILTER_MAX || (q->exclude_len && !q->exclude)
 	    || (after && (!name_ok((const uint8_t *)after->store, after_store_len) || !after->key_len
 	                  || after->key_len > FZN_SEARCH_KEY_MAX)))
 		return 0;
@@ -106,7 +151,8 @@ size_t fzn_search_ask_write(const char *words, size_t words_len, const fzn_searc
 	                              after ? (const uint8_t *)after->store : NULL, (uint32_t)after_store_len,
 	                              after ? after->key : NULL, after ? (uint32_t)after->key_len : 0u,
 	                              q->filter_len ? q->filter : NULL, (uint32_t)q->filter_len, q->within,
-	                              q->within ? 32u : 0u, &wrote)
+	                              q->within ? 32u : 0u, q->exclude_len ? q->exclude : NULL,
+	                              (uint32_t)q->exclude_len, &wrote)
 	            != SITU_OK
 	    || fzn_search_wire_message_build_ask(out, cap > UINT32_MAX ? UINT32_MAX : (uint32_t)cap, FZN_CMD_SEARCH,
 	                                         body, wrote, &at)
@@ -117,7 +163,8 @@ size_t fzn_search_ask_write(const char *words, size_t words_len, const fzn_searc
 
 int fzn_search_ask_read(const uint8_t *in, size_t len, fzn_search_ask_t *out)
 {
-	static uint8_t copy[2u * (1u + FZN_SEARCH_TEXT_MAX) + 256u + 2u + FZN_SEARCH_FILTER_MAX + 1u + 32u];
+	static uint8_t copy[2u * (1u + FZN_SEARCH_TEXT_MAX) + 256u + 2u + FZN_SEARCH_FILTER_MAX + 1u + 32u + 2u
+	                    + FZN_SEARCH_FILTER_MAX];
 	situ_msg_t m;
 	situ_view_t v, b, s;
 	uint32_t i, n;
@@ -174,6 +221,7 @@ int fzn_search_ask_read(const uint8_t *in, size_t len, fzn_search_ask_t *out)
 	/* A LISTING HAS ITS FILTER (sec 1582), which the schema's `when` held
 	 * it to; one that is no expression is refused with it. */
 	return fzn_search_ask_filter(out, fzn_search_wire_ask_filter_ptr(b), fzn_search_wire_ask_filter_len_get(b))
+	       && fzn_search_ask_exclude(out, fzn_search_wire_ask_exclude_ptr(b), fzn_search_wire_ask_exclude_len_get(b))
 	       && fzn_search_query_runs(&out->query);
 }
 

@@ -403,15 +403,18 @@ static int parse(const fzn_node_search_t *s, const uint8_t *at, size_t left, siz
 	a->query.stores = n_names ? a->stores : NULL;
 	a->query.n_stores = n_names;
 	a->query.after = has_after ? &a->after : NULL;
-	/* NO WORDS IS A LISTING (sec 1582), which needs its filter. */
-	if (!f.n_pos && !f.n_neg)
-		return fzn_search_query_runs(&a->query);
-	{
+	/* NO WORDS IS A LISTING (sec 1582), which needs its filter; `not`
+	 * terms alone are an exclusion, taken from the words' hits (sec 1591),
+	 * and refused with no words by the query. */
+	if (f.n_pos || f.n_neg) {
 		uint8_t bytes[FZN_SEARCH_FILTER_MAX];
-		size_t len = fzn_search_filter_encode(&f, bytes, sizeof(bytes));
+		size_t len = f.n_pos ? fzn_search_filter_encode(&f, bytes, sizeof(bytes))
+		                     : fzn_search_filter_exclude_encode(&f, bytes, sizeof(bytes));
 
-		return len && fzn_search_ask_filter(a, bytes, len);
+		if (!len || !(f.n_pos ? fzn_search_ask_filter(a, bytes, len) : fzn_search_ask_exclude(a, bytes, len)))
+			return 0;
 	}
+	return fzn_search_query_runs(&a->query);
 }
 
 /* `ok COUNT MORE` and EXTRA, then as many rows as the reply holds: fewer
@@ -564,7 +567,7 @@ int fzn_node_search_fetch(fzn_node_search_t *s, const uint8_t *ask, size_t len, 
 	fzn_search_store_t stores[FZN_NODE_SEARCH_STORES];
 	size_t n;
 
-	static uint8_t narrowed[FZN_SEARCH_TEXT_MAX + 1024u];
+	static uint8_t narrowed[FZN_SEARCH_TEXT_MAX + 2u * FZN_SEARCH_FILTER_MAX + 512u];
 
 	held.live = 0;
 	held.generation++;
@@ -656,7 +659,7 @@ size_t fzn_node_search_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		return rows(hits, count, more, extra, reply, cap);
 	}
 	if (request->parsed == FZN_VERB_FETCH) {
-		static uint8_t ask[FZN_SEARCH_TEXT_MAX + 512u];
+		static uint8_t ask[FZN_SEARCH_TEXT_MAX + 2u * FZN_SEARCH_FILTER_MAX + 512u];
 		size_t ask_len;
 
 		size_t asked = 0;

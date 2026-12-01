@@ -46,6 +46,12 @@ typedef struct fzn_search_ask {
 	fzn_facet_term_t pos[FZN_SEARCH_FILTER_TERMS], neg[FZN_SEARCH_FILTER_TERMS];
 	fzn_facet_node_t members[FZN_SEARCH_FILTER_MEMBERS];
 	fzn_facet_expr_t expr;
+	/* THE EXCLUSION, sec 1591, held as the filter is. */
+	uint8_t exclude[FZN_SEARCH_FILTER_MAX];
+	size_t exclude_len;
+	fzn_facet_term_t exclude_pos[FZN_SEARCH_FILTER_TERMS], exclude_neg[FZN_SEARCH_FILTER_TERMS];
+	fzn_facet_node_t exclude_members[FZN_SEARCH_FILTER_MEMBERS];
+	fzn_facet_expr_t exclude_expr;
 } fzn_search_ask_t;
 
 /* THE FILTER `filter` SET ON `a`, sec 1319: its bytes kept, decoded, and
@@ -56,6 +62,11 @@ typedef struct fzn_search_ask {
  * None (`len` 0) clears it. */
 int fzn_search_ask_filter(fzn_search_ask_t *a, const uint8_t *filter, size_t len);
 
+/* THE EXCLUSION `exclude` SET ON `a`, sec 1591: an expression whose
+ * matches are taken out of the words' hits, kept, decoded and held to each
+ * hit as the filter is, with it where both are set. 1; 0 as
+ * `fzn_search_ask_filter` refuses. None (`len` 0) clears it. */
+int fzn_search_ask_exclude(fzn_search_ask_t *a, const uint8_t *exclude, size_t len);
 /* AN ASK for `q`, whose words were `words` as typed, into `out`: its
  * length, or 0 for words past FZN_SEARCH_TEXT_MAX, none without a filter
  * (a listing has one, sec 1582), more than

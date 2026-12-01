@@ -114,11 +114,30 @@ static void test_an_ask_reads_back(void)
 		              && !listed.query.words.n && listed.query.filter_len == filter_len && listed.query.keep
 		              && fzn_search_query_runs(&listed.query),
 		      "a listing did not read back to run");
-		/* ITS FILTER CUT AWAY: FILTER_LEN 0, the WITHIN byte after it. */
-		if (n > filter_len + 3u) {
-			out[n - filter_len - 3u] = 0u;
-			out[n - filter_len - 2u] = 0u;
-			out[n - filter_len - 1u] = 0u;
+		/* AN EXCLUSION BESIDE WORDS, sec 1591: written and read back as
+		 * one; with no words, not written. */
+		{
+			static uint8_t drop[FZN_SEARCH_FILTER_MAX], keep[FZN_SEARCH_FILTER_MAX], wrote[600];
+			static fzn_search_ask_t excluded;
+			size_t keep_len = 0, drop_len = 0, wn;
+			fzn_search_query_t xq = q;
+
+			CHECK(fzn_search_filter_line_parts("not kind=list", 13u, keep, sizeof(keep), &keep_len, drop,
+			                                   sizeof(drop), &drop_len)
+			              && !keep_len && drop_len,
+			      "fixture: an exclusion");
+			xq.exclude = drop;
+			xq.exclude_len = drop_len;
+			wn = fzn_search_ask_write("cake", 4u, &xq, wrote, sizeof(wrote));
+			CHECK(wn && fzn_search_ask_read(wrote, wn, &excluded) && excluded.query.exclude_len == drop_len
+			              && !excluded.query.filter_len && excluded.query.keep,
+			      "an ask with an exclusion did not read back with it");
+			CHECK(!fzn_search_ask_write("", 0u, &xq, wrote, sizeof(wrote)), "an exclusion with no words was written");
+		}
+		/* ITS FILTER CUT AWAY: FILTER_LEN 0, then the WITHIN byte and
+		 * EXCLUDE's two after it, none of either (sec 1591). */
+		if (n > filter_len + 5u) {
+			memset(out + n - filter_len - 5u, 0, 5u);
 			CHECK(!fzn_search_ask_read(out, n - filter_len, &listed), "an ask of no words and no filter was read");
 		}
 	}

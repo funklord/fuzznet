@@ -11,7 +11,8 @@
     e  a command nobody knows is status 1 with the usage; a node not there is
        said with the face's name before the words
     f  `search --text kind:audio/ogg` lists a file the library holds by its
-       kind alone, and another kind lists nothing (sec 1590)
+       kind alone, and another kind lists nothing (sec 1590); its words
+       with its kind left out find nothing, with another kind's, it (1591)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -122,7 +123,15 @@ def main(argv):
 			r = cli(prog, ["search", "--text", "kind:image/jpeg"] + at)
 			if "harbour.ogg" in r.stdout or "nothing found" not in r.stdout:
 				raise failed("f: kind:image/jpeg listed %r" % r.stdout)
-			print("livecheck: f: a file listed by its kind alone, typed as the window takes it")
+			# AN EXCLUSION BESIDE WORDS (sec 1591): the song by its name, not
+			# when its kind is left out, and still when another kind is.
+			r = cli(prog, ["search", "--text", "harbour -kind:audio/ogg"] + at)
+			if "harbour.ogg" in r.stdout:
+				raise failed("f: harbour -kind:audio/ogg listed %r" % r.stdout)
+			r = cli(prog, ["search", "--text", "harbour -kind:image/jpeg"] + at)
+			if "harbour.ogg" not in r.stdout:
+				raise failed("f: harbour -kind:image/jpeg listed %r" % r.stdout)
+			print("livecheck: f: a file listed by its kind alone, and its words with a kind left out")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:

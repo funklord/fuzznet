@@ -15,7 +15,7 @@ int fzn_search_query_init(fzn_search_query_t *q, const char *words, size_t len, 
 
 int fzn_search_query_runs(const fzn_search_query_t *q)
 {
-	return q && (q->words.n || q->filter_len);
+	return q && (q->words.n || q->filter_len) && (q->words.n || !q->exclude_len);
 }
 
 int fzn_search_before(const fzn_search_hit_t *a, const fzn_search_hit_t *b)

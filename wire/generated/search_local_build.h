@@ -133,6 +133,8 @@ static inline situ_err_t fzn_search_local_ask_build(
 		uint32_t filter__len,
 		const uint8_t *within_,
 		uint32_t within__len,
+		const uint8_t *exclude_,
+		uint32_t exclude__len,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -371,6 +373,28 @@ static inline situ_err_t fzn_search_local_ask_build(
 		situ_put(situ_out + situ_at, within_, within__len);
 	}
 	situ_at += within__len;
+
+	/* exclude_len: the length of `exclude_`, which the schema states. */
+	if (exclude__len > 65535u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)exclude__len);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < exclude__len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (exclude__len != 0u) {
+		if (exclude_ == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, exclude_, exclude__len);
+	}
+	situ_at += exclude__len;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how

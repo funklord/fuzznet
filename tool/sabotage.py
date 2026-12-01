@@ -761,8 +761,8 @@ SABOTAGES = [
 	(
 		"catalog-search-filter-dims-last",
 		"node/catalog_search.c",
-		"\t\t\tconst int asked = !kind && fzn_search_filter_names(d, (const char *)about[k].name, about[k].name_len, NULL, 0u);\n",
-		"\t\t\tconst int asked = 0;\n",
+		"\t\t\tconst int asked = !kind\n",
+		"\t\t\tconst int asked = 0 && !kind\n",
 		"a hit carries the claims its filter names before any other, or `where` never sees them -- sec 1468",
 	),
 	(
@@ -19797,7 +19797,7 @@ SABOTAGES = [
 	(
 		"library-hit-untagged",
 		"node/catalog_search.c",
-		"\t\tfacets_of(c, e->entity, &dims, &h);\n",
+		"\t\tfacets_of(c, e->entity, &dims, &excluded, &h);\n",
 		"",
 		"a library hit carries none of its claims, so no filter selects a file by them; node_catalog_test -- sec 1331",
 	),
@@ -20843,6 +20843,13 @@ SABOTAGES = [
 		"fzn_rpc_search_fetch_where(&g_call, o->peer, words, where, NULL, &asked);",
 		"fzn_rpc_search_fetch_where(&g_call, o->peer, words, NULL, NULL, &asked);",
 		"a shell's kind:audio is dropped, and a filter alone lists nothing -- sec 1590",
+	),
+	(
+		"search-exclusion-ignored",
+		"search/remote.c",
+		"return !(a->exclude_len && hit_matches(&a->exclude_expr, hit));",
+		"return 1;",
+		"\"heron -kind:list\" finds the lists it was told to leave out -- sec 1591",
 	),
 	(
 		"music-view-tempo-fastest-first",

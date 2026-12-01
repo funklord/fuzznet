@@ -179,6 +179,14 @@ int main(int argc, char **argv)
 		failed++;
 		fprintf(stderr, "rpc_probe: a fresh host listed %zu file(s) of a kind\n", page.count);
 	}
+	/* AN EXCLUSION BESIDE WORDS (sec 1591) reads; with no words it is
+	 * refused before anything is sent. */
+	ASK(fzn_rpc_search_list_where, NULL, "probe", "not kind=list", NULL, &page);
+	made++;
+	if (fzn_rpc_search_list_where(&c, NULL, "", "not kind=list", NULL, &page) != FZN_RPC_ERR_MALFORMED) {
+		failed++;
+		fprintf(stderr, "rpc_probe: an exclusion with no words was not refused: %s\n", c.error);
+	}
 	made++;
 	if (fzn_rpc_search_list_where(&c, NULL, "", NULL, NULL, &page) != FZN_RPC_ERR_MALFORMED) {
 		failed++;

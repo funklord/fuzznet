@@ -12263,8 +12263,8 @@ static int search_with_key(fzn_rpc_t *c, const char *with, uint8_t key[32]) {
  * the failure said. */
 static int search_ask_write(fzn_rpc_t *c, uint8_t op, const char *with, const char *words, const char *where,
                             const fzn_rpc_search_hit_t *after, uint8_t *out, size_t cap, size_t *len) {
-	uint8_t ask[1024], local[1100], key[32], filter[FZN_SEARCH_FILTER_MAX];
-	size_t filter_len = 0;
+	uint8_t ask[1600], local[1700], key[32], filter[FZN_SEARCH_FILTER_MAX], exclude[FZN_SEARCH_FILTER_MAX];
+	size_t filter_len = 0, exclude_len = 0;
 	uint32_t ask_len = 0, local_len = 0, n = 0;
 	const char *w = words ? words : "";
 	size_t w_len;
@@ -12279,14 +12279,21 @@ static int search_ask_write(fzn_rpc_t *c, uint8_t op, const char *with, const ch
 	    || (after && (after->key_len > 48 || strlen(after->store) > 16)))
 		return encode_failed(c);
 	/* A FILTER, sec 1324: typed as the verb takes it, encoded here. */
-	if (where && *where && !(filter_len = fzn_search_filter_line(where, strlen(where), filter, sizeof filter)))
+	/* `not` TERMS ALONE ARE AN EXCLUSION, sec 1591: taken from the words'
+	 * hits, so only beside words -- a listing names what it wants. */
+	if (where && *where
+	    && !fzn_search_filter_line_parts(where, strlen(where), filter, sizeof filter, &filter_len, exclude,
+	                                     sizeof exclude, &exclude_len))
 		return fail(c, FZN_RPC_ERR_MALFORMED, "not a filter: where DIM=VALUE, not DIM=VALUE");
+	if (exclude_len && !w_len)
+		return fail(c, FZN_RPC_ERR_MALFORMED, "a filter of `not` terms alone needs words to take from");
 	if (fzn_search_local_ask_build(ask, sizeof ask, (const uint8_t *)w, (uint32_t)w_len, NULL, 0, 0, 0, 20,
 	                               after ? 1 : 0, after ? after->score : 0, after ? after->time_ms : 0,
 	                               after ? (const uint8_t *)after->store : NULL,
 	                               after ? (uint32_t)strlen(after->store) : 0, after ? after->key : NULL,
 	                               after ? (uint32_t)after->key_len : 0, filter_len ? filter : NULL,
-	                               (uint32_t)filter_len, NULL, 0, &ask_len)
+	                               (uint32_t)filter_len, NULL, 0, exclude_len ? exclude : NULL,
+	                               (uint32_t)exclude_len, &ask_len)
 	        != SITU_OK
 	    || fzn_search_local_local_ask_build(local, sizeof local, (uint8_t)(with && *with ? 1 : 0), key, ask, ask_len,
 	                                        &local_len)

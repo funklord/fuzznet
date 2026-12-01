@@ -120,6 +120,8 @@ int main(int argc, char **argv)
 	CHECK(view.search(QStringLiteral("heron label:home -kind:list"))
 	              && !strcmp(last, "fetch search where label=home not kind=list heron"),
 	      "a filter in the words was not asked as the search's filter");
+	CHECK(view.search(QStringLiteral("heron -kind:list")) && !strcmp(last, "fetch search not kind=list heron"),
+	      "an exclusion beside words was not asked (sec 1591)");
 	CHECK(view.search(QStringLiteral("kind:audio/ogg")) && !strcmp(last, "fetch search where kind=audio/ogg"),
 	      "a filter alone was not asked as a listing");
 	CHECK(view.search(QStringLiteral("bpm:120..130")) && !strcmp(last, "fetch search where bpm=120..130"),

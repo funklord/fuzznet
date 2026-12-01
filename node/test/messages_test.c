@@ -2110,8 +2110,13 @@ static void test_the_search_here(void)
 		CHECK(SEARCH(line) && replied("ok 2 0 lines,"), "a filter for either writer did not find both");
 		CHECK(SEARCH("list search where with=group dinner") && replied("ok 0 0"),
 		      "a filter for a group's lines found a contact's");
+		/* AN EXCLUSION BESIDE WORDS, sec 1591: run against the words'
+		 * hits, where it was refused before. */
 		snprintf(line, sizeof(line), "list search not from=%s dinner", carol);
-		CHECK(SEARCH(line) && replied("malformed"), "a filter with nothing a hit must be at was run");
+		CHECK(SEARCH(line) && replied("ok 1 0 lines,") && strstr(reply, ",dinner%20sounds%20good"),
+		      "an exclusion of carol's lines beside words did not find this user's reply alone");
+		snprintf(line, sizeof(line), "list search not from=%s", carol);
+		CHECK(SEARCH(line) && replied("malformed"), "an exclusion with no words to take from was run");
 		s.user = saved;
 	}
 	/* THE NEXT PAGE, after the first row. */

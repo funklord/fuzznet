@@ -306,6 +306,29 @@ static void test_the_files_are_searched(void)
 		      "a tempo below a span was listed");
 		flen = fzn_search_filter_line("where loudness=1..2", 19u, filter, sizeof(filter));
 		CHECK(flen && !fzn_search_ask_filter(&ask, filter, flen), "a span over an unordered dimension was taken");
+		/* AN EXCLUSION BESIDE WORDS, sec 1591: "harbour" finds the song;
+		 * with its own kind excluded nothing, with another's the song. */
+		{
+			uint8_t keep[FZN_SEARCH_FILTER_MAX], drop[FZN_SEARCH_FILTER_MAX];
+			size_t keep_len = 0, drop_len = 0;
+
+			CHECK(fzn_search_filter_line_parts("not kind=audio/ogg", 18u, keep, sizeof(keep), &keep_len, drop,
+			                                   sizeof(drop), &drop_len)
+			              && !keep_len && drop_len && fzn_search_query_init(&ask.query, "harbour", 7u, 10u)
+			              && fzn_search_ask_filter(&ask, NULL, 0u) && fzn_search_ask_exclude(&ask, drop, drop_len)
+			              && fzn_search_run(&store, 1u, &ask.query, NULL, hits, &count, &more) && count == 0u,
+			      "a file of an excluded kind was found by its words");
+			CHECK(fzn_search_filter_line_parts("not kind=image/jpeg", 19u, keep, sizeof(keep), &keep_len, drop,
+			                                   sizeof(drop), &drop_len)
+			              && fzn_search_query_init(&ask.query, "harbour", 7u, 10u)
+			              && fzn_search_ask_exclude(&ask, drop, drop_len)
+			              && fzn_search_run(&store, 1u, &ask.query, NULL, hits, &count, &more) && count == 1u
+			              && !memcmp(hits[0].key, song, 32u),
+			      "a file found by its words was taken out by another kind's exclusion");
+			CHECK(fzn_search_query_init(&ask.query, "", 0u, 10u) && fzn_search_ask_exclude(&ask, drop, drop_len)
+			              && !fzn_search_run(&store, 1u, &ask.query, NULL, hits, &count, &more),
+			      "an exclusion with no words ran");
+		}
 	}
 	fzn_node_catalog_free(&cat);
 }
