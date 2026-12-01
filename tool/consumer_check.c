@@ -231,6 +231,8 @@
 #include <fuzznet/cli/node_cli.h>
 #include <fuzznet/term/term_gfx.h>
 #include <fuzznet/term/sticker_draw.h>
+#include <fuzznet/term/png_decode.h>
+#include <fuzznet/term/miniz_export.h>
 #include <fuzznet/local/rpc_types.h>
 #include <fuzznet/local/rpc_err.h>
 #include <fuzznet/local/rpc_capability.h>
@@ -512,6 +514,8 @@
 #include "cli/node_cli.h"
 #include "term/term_gfx.h"
 #include "term/sticker_draw.h"
+#include "term/png_decode.h"
+#include "term/miniz_export.h"
 #include "local/rpc_types.h"
 #include "local/rpc_err.h"
 #include "local/rpc_capability.h"

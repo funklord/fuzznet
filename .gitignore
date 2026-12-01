@@ -387,6 +387,7 @@ __pycache__/
 /messages/test/reply_test
 /search/test/search_test
 /term/test/term_gfx_test
+/term/test/png_decode_test
 /search/test/remote_test
 /node/test/offer_test
 /net/test/ports_test
@@ -395,6 +396,7 @@ __pycache__/
 /faults/
 /thorvg-build/
 /quirc-build/
+/miniz-build/
 /lean/
 /embedded/
 /fuzznet-bridge

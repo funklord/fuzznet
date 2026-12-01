@@ -420,7 +420,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
-             cli/node_cli.h term/term_gfx.h term/sticker_draw.h \
+             cli/node_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
@@ -3986,6 +3986,37 @@ $(BUILD_DIR)/gui/test/conversation_view_test.o: \
 	CXXFLAGS += $(if $(THORVG_ON),-DFZN_THORVG_ON -I$(THORVG_DIR)/inc)
 STICKER_RENDER_OBJS := $(BUILD_DIR)/gui/sticker_render.o $(if $(THORVG_ON),$(THORVG_OBJS))
 
+# A PICTURE DECODED FOR A TERMINAL, sec 1587: fuzzypickles' PNG reader,
+# moved with the tiers it feeds (sec 1584) once the holder chose miniz, whose
+# `tinfl` alone it inflates with -- deflate, stdio, time and the zlib-named
+# shims compiled out (the shims warn as unused under this tree's flags), each
+# switch removing code. MINIZ_DIR is the consumer's to point at its own copy
+# (the leaf decides, as for Monocypher); an empty miniz/ builds no decoder,
+# said by `test`. miniz.h includes a "miniz_export.h" its CMake would write:
+# term/miniz_export.h, empty, stands in, the submodule kept pristine.
+MINIZ_VENDORED := miniz
+MINIZ_DIR      ?= $(MINIZ_VENDORED)
+PNG_ON         := $(if $(wildcard $(MINIZ_DIR)/miniz_tinfl.h),1)
+PNG_SKIP       := $(if $(PNG_ON),,the vendored $(MINIZ_DIR)/ is empty, so a terminal client decodes no picture here. Run 'git submodule update --init $(MINIZ_DIR)'.)
+MINIZ_CFLAGS   := -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_DEFLATE_APIS -DMINIZ_NO_ZLIB_COMPATIBLE_NAMES \
+                  -I$(MINIZ_DIR) -Iterm
+MINIZ_OBJS     := $(if $(PNG_ON),$(addprefix $(BUILD_DIR)/miniz-build/,miniz.o miniz_tinfl.o))
+PNG_OBJS       := $(if $(PNG_ON),$(BUILD_DIR)/term/png_decode.o $(MINIZ_OBJS))
+$(MINIZ_OBJS): $(BUILD_DIR)/miniz-build/%.o: $(MINIZ_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -w $(MINIZ_CFLAGS) -MMD -MP -c $< -o $@
+$(BUILD_DIR)/term/png_decode.o: CPPFLAGS += $(MINIZ_CFLAGS)
+# NOT IN SRCS, as qr/decode.c is not: it needs miniz's headers, which an
+# installed tree does not carry, so installcheck could not compile it. Built
+# by its rule into the client archive and its test; the census names it.
+TEST_SRCS += $(if $(PNG_ON),term/test/png_decode_test.c)
+TEST_BINS += $(if $(PNG_ON),$(BUILD_DIR)/term/test/png_decode_test)
+$(BUILD_DIR)/term/test/png_decode_test: $(BUILD_DIR)/term/test/png_decode_test.o $(PNG_OBJS) \
+                                        $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/term/term_gfx.o \
+                                        $(BUILD_DIR)/local/rpc_err.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # A CODE READ FROM A PICTURE, sec 1158: the devices view joins with a code it
 # scans, through qr/decode.c over the vendored quirc -- the recogniser
 # `qrcheck` has proved since sec 1095, now linked where a person uses it.
@@ -6198,7 +6229,7 @@ CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/wire/generated/record_row.o \
                     $(BUILD_DIR)/wire/generated/revocation_record.o $(BUILD_DIR)/state/scope.o \
                     $(BUILD_DIR)/wire/generated/setting_record.o \
-                    $(NODE_CLI_OBJS)
+                    $(NODE_CLI_OBJS) $(PNG_OBJS)
 $(BUILD_DIR)/libfuzznet-client.a: $(RPC_LINK_OBJS) $(CLIENT_LIB_EXTRA) $(MONO_OBJS) $(FLOG_OBJS)
 	@mkdir -p $(dir $@)
 	@rm -f $@
@@ -6835,6 +6866,9 @@ runtests: $(TEST_BINS)
 	fi
 	@if [ -n "$(QR_DECODE_SKIP)" ] && [ -n "$(GUI_ON)" ]; then \
 		echo "test: $(QR_DECODE_SKIP)"; \
+	fi
+	@if [ -n "$(PNG_SKIP)" ]; then \
+		echo "test: $(PNG_SKIP)"; \
 	fi
 	@if [ -n "$(PERSIST_FILE_SKIP)" ]; then \
 		echo "test: the file-backed persist backend was NOT built, so its tests"; \
@@ -7561,7 +7595,8 @@ style: $(OBJS)
 	@# kept apart so it can be retired (sec 1278).
 	@known=" $(SRCS) $(PROG_SRCS) $(TEST_SRCS) $(GEN_SRCS) $(GEN_TEST_SRCS) $(MONO_SRCS) $(MONO_TSRC) \
 	         $(FLOG_TSRC) tool/consumer_check.c qr/test/qr_quirc_check.c \
-	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c $(BOARD_SRCS) "; \
+	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c $(BOARD_SRCS) \
+	         term/png_decode.c term/test/png_decode_test.c "; \
 	unlisted=; n=0; \
 	for c in `find . -name '*.c' -not -path './build/*' -not -path './san/*' \
 	                 -not -path './*-coverage/*' -not -path './.claude/*' \
@@ -9911,7 +9946,7 @@ clean:
 	@# thorvg's objects too (sec 1151), kept out of the submodule, and
 	@# quirc's the devices view links (sec 1158).
 	@for d in "$(BUILD_DIR)/faults" "$(BUILD_DIR)/lean" "$(BUILD_DIR)/embedded" \
-	          "$(BUILD_DIR)/thorvg-build" "$(BUILD_DIR)/quirc-build" "$(BOARD_DIR)"; do \
+	          "$(BUILD_DIR)/thorvg-build" "$(BUILD_DIR)/quirc-build" "$(BUILD_DIR)/miniz-build" "$(BOARD_DIR)"; do \
 		if [ -d "$$d" ]; then echo "removing $$d"; rm -rf "$$d"; fi; \
 	done
 	@# AND `arrangements`' trees, one an arrangement, each named from the

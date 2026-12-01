@@ -63814,7 +63814,7 @@ is the register, rewritten in place as features land; "where" says where each li
 | Registered remote procedures (RRPC) for extensions | protocol, `FZN_CMD_RRPC`, the `rrpc` verb (sec 1088) | | |
 | Reachability: NAT, relays, LAN, legs | protocol, metrics, `link_view` (model-fed), `leg_view` hosted over `list leg` with cost, budget and in use (secs 1121, 1210), `reach_view` (outside address, LAN, relay, keeping up, secs 1134-1135) | none: fuzzypickles' Connection page hosts `reach_view` and `leg_view`, and keeps whether the phone records its position | |
 | The typed client: every node command as a function and struct | `local/rpc*`, `fzn_rpc_` (secs 1098-1099); the per-refresh listings in binary (secs 1152-1180), and the hosted views on the node's socket so in binary (sec 1181) | fuzzypickles' copy, until it pins past it | joining and the join offer, text by their own sections (1250, 1288); every other call is binary (secs 1208-1318, sec 0); a procedure in binary since sec 1411 |
-| Terminal graphics | `qtty/` vendored; what a terminal draws and each tier's encoder, `term/` (sec 1584) | fuzzypickles' PNG decoder, over its miniz, until a decoder is chosen here (the holder's, sec 1584) | |
+| Terminal graphics | `qtty/` vendored; what a terminal draws, each tier's encoder and a PNG's pixels, `term/` (secs 1584, 1587) | none: the PNG decoder too, over a vendored miniz (sec 1587) | |
 | CLI | `cli/`; every node command, `fzn_node_cli_main` under a consumer's face (sec 1583) | fuzzypickles' `fzp` until it pins past it, keeping `arrivals-watch` | |
 | Encodings (hex, base64) | `hex/hex.c`, the public codec (sec 1092); every writer and reader on it (secs 1146, 1147) | | |
 
@@ -80176,17 +80176,8 @@ The names move from `fzp_gfx_` to `fzn_gfx_`; the code and its tests
 are as fuzzypickles wrote them (to its 714b0f51), their citations of
 its sections said as fuzzypickles'. Both join `libfuzznet-client.a`.
 
-**The PNG decoder stays with fuzzypickles**, for now: it inflates with
-miniz, which fuzzypickles vendors and fuzznet does not. The tiers take
-pixels, and kitty takes the PNG's own bytes, so nothing here waits on
-it.
-
-**Open, the holder's** (a dependency): what decodes a picture for a
-terminal client here. ThorVG, vendored for Lottie stickers (sec 1151),
-carries a PNG loader of its own, built today with only the Lottie
-loader on, but it is C++ and a terminal client is C; miniz's inflate,
-one file, would be a new submodule. Best guess: miniz's `tinfl` alone,
-the smaller and the one fuzzypickles already runs.
+**The PNG decoder followed** (sec 1587): the holder chose miniz, its
+`tinfl` alone, as the decoder a terminal client draws with here.
 
 **Tests:** `term_gfx_test` (fuzzypickles' sticker_gfx_test without its
 decoder's cases): the tier table, the reply parser's traps, a detect
@@ -80273,3 +80264,35 @@ open 26.1202). Its cost in C, situ measured: 22.5 to 15.9 MB/s on
 JSON forbids refused, five it allows read -- against the old code,
 `{"a";1}` and `{'a":1}` framed. tpv, gpsd and notes_store tests
 unchanged and passing.
+
+## 1587. A terminal client's PNG decoder is fuzznet's, over a vendored miniz
+
+Sec 1584 moved a terminal's picture tiers here and left the decoder
+behind, its inflate being miniz, which fuzznet did not vendor; whether
+it should was the holder's. **The holder's answer, 2026-12-01: miniz.**
+
+`term/png_decode.h` -- PNG to RGBA for the tiers that need pixels,
+the header alone for kitty, which sends the PNG's own bytes -- moves
+whole from fuzzypickles (to its 2ccfa361) as `fzn_png_`, with its
+test: every scanline filter, a palette, a colour key, the refusals, a
+mutated file, a picture from bytes to cells. Its bound is the
+caller's `max_pixels`, a refusal rather than a clamp, and it inflates
+into a buffer sized from the header rather than to the heap, so
+neither the picture's dimensions nor its compressed stream decide what
+this host allocates.
+
+**miniz is a submodule at the root**, `miniz/`, by its https address,
+pinned where fuzzypickles' is (3.1.2, 77d0dce8), so the two trees build
+one miniz. Only `miniz.c` and `miniz_tinfl.c` are compiled, into
+`miniz-build/`, quietly as the other vendored code is, with deflate,
+stdio, time and the zlib-named shims switched off -- each switch
+removes code, and the shims warn as unused under this tree's flags.
+`miniz.h` includes a `miniz_export.h` its CMake would write;
+`term/miniz_export.h`, empty, stands in, the submodule kept pristine.
+**`MINIZ_DIR` is the consumer's to point at its own copy**, the leaf
+deciding as for Monocypher; an empty `miniz/` builds no decoder, and
+`test` says so. The decoder and miniz join `libfuzznet-client.a` where
+it is built.
+
+**Tests:** `png_decode_test`, fuzzypickles' cases as they were.
+Sabotage `png-decode-no-pixel-ceiling`, caught.

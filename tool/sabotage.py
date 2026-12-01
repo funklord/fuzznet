@@ -20824,6 +20824,13 @@ SABOTAGES = [
 		"a span with no bound at either end is taken, a range that selects everything -- sec 1585",
 	),
 	(
+		"png-decode-no-pixel-ceiling",
+		"term/png_decode.c",
+		"if ((uint64_t)hdr.w * hdr.h > max_pixels) {",
+		"if (0) {",
+		"a picture's size, out of the file, decides how much this host allocates -- sec 1587",
+	),
+	(
 		"music-view-tempo-fastest-first",
 		"gui/music_view.cpp",
 		"g = { bpm > 0 ? bpm : 100000,",
