@@ -11,7 +11,8 @@ shares the folder with R.
     b  R fetches the file by that reference -- from S, which serves it because
        the share reaches its attachment -- and exports the same bytes
     c  S takes the share back: R, the file removed, fetches it again and is
-       given nothing
+       given nothing -- and S says it withheld the file (c2), so the nothing
+       was S refusing and not an ask dropped before S read it
 
 Against a daemon that serves a file only by its own share rows (sec 493), b
 never brings the file; against one that keeps serving after the folder is
@@ -135,6 +136,7 @@ def main(argv):
 			      % (time.monotonic() - began))
 
 			# c: UNSHARED, and the file given no more.
+			unshared_at = len(s.log())
 			expect(socks["s"], "s", "remove share %s rory" % folder[1], "ok")
 			expect(socks["r"], "r", "remove file " + ref[:64], "ok")
 			expect(socks["r"], "r", "fetch file " + ref, "ok")
@@ -146,6 +148,14 @@ def main(argv):
 				time.sleep(1.0)
 			print("livecheck: c: the folder unshared, R was given nothing of the film in %.0f s"
 			      % GONE_S)
+			# c2: AND THE SILENCE WAS S'S REFUSAL, by S's own word: a refused ask is
+			# answered with nothing, as one never read is. Without this c passed on
+			# asks dropped before S read them -- until sec 1593, a fetch numbered as
+			# the last was dropped as a stranger's copy while S still served the
+			# unshared folder (sec 1598).
+			if ("file %s: withheld from" % ref[:8]) not in s.log()[unshared_at:]:
+				raise failed("c2: S never said it withheld the film: R's asks did not reach it")
+			print("livecheck: c2: and S said it withheld the film from R")
 		except failed as e:
 			print("livecheck: FAILED: %s" % e, file=sys.stderr)
 			return 1

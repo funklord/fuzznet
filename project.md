@@ -80672,3 +80672,27 @@ when pinned to a0014a4a (sec 1595). It passes unpinned again.
 
 **Tests:** `make schema SITU_DIR=../situ` against 83a6f524, `make test`,
 `installcheck`, `style`.
+
+## 1600. A withheld file is said, so a refusal can be told from silence
+
+A contact's file ask that no share reaches is answered with nothing: the
+reply is the same as for an ask never read. `live_browse` c read that
+silence as a refusal, and so passed for as long as R's asks were dropped
+before S read them (sec 1598). An absence asserted over a window needs a
+positive control. Pairing's f ("then level 1") and keep's f ("came back
+when asked for") have one. Browse's c had none.
+
+Now `files_shared` logs `file R8: withheld from S8, shared with it by
+nothing` at debug level. It logs once per sender and root, or again after
+ten seconds, since a refused fetch is asked again every round. `live_browse`
+c2 requires that line in S's log after the unshare. The pre-fix daemon
+fails c2 and the fixed one passes. The pre-fix daemon also lacks the line
+altogether, so that run shows only that c2 can fail.
+
+The other absence-asserting live phases were read for the same shape.
+`live_device` d and `live_session` e print the refusal they were given.
+`live_rot` e waits for a deletion that only a sync can carry. `live_keep`
+f and `live_pairing` f end with the thing given. None of them passes on
+silence alone.
+
+**Tests:** `live_browse` c2.

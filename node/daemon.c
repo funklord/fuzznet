@@ -26573,8 +26573,37 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 static size_t files_shared(void *ctx, const uint8_t *sender, const uint8_t *request,
                            size_t request_len, uint8_t *reply, size_t reply_cap)
 {
-	return fzn_node_files_answer_shared((const fzn_node_files_t *)ctx, sender, request,
-	                                    request_len, reply, reply_cap);
+	/* A FILE WITHHELD, said, sec 1598: refused, a contact's ask is answered
+	 * with nothing, as one never received is -- so a test reading that
+	 * silence as a refusal passed on asks dropped before they were read.
+	 * Once a sender and root, or again after ten seconds. */
+	static uint8_t said_who[4], said_root[4];
+	static uint64_t said_at;
+	uint8_t root[FZN_BLOB_HASH_LEN], cookie[FZN_MSG_COOKIE_LEN];
+	uint64_t first = 0, count = 0, now;
+	uint32_t transfer = 0;
+	fzn_msg_type_t type;
+	size_t n = fzn_node_files_answer_shared((const fzn_node_files_t *)ctx, sender, request,
+	                                        request_len, reply, reply_cap);
+
+	if (n || !sender || fzn_msg_peek(request, request_len, &type) != FZN_MSG_OK)
+		return n;
+	if (!(type == FZN_MSG_HAVE_QUERY
+	      && fzn_msg_have_query_parse(request, request_len, root) == FZN_MSG_OK)
+	    && !(type == FZN_MSG_WANT
+	         && fzn_msg_want_parse(request, request_len, &transfer, cookie, root, &first, &count)
+	                    == FZN_MSG_OK))
+		return 0;
+	now = wall_ms();
+	if (memcmp(said_who, sender, 4u) || memcmp(said_root, root, 4u) || now - said_at >= 10000u) {
+		memcpy(said_who, sender, 4u);
+		memcpy(said_root, root, 4u);
+		said_at = now;
+		say(FZN_ENTRY_DEBUG, "files", "file %02x%02x%02x%02x: withheld from %02x%02x%02x%02x, "
+		    "shared with it by nothing", root[0], root[1], root[2], root[3], sender[0],
+		    sender[1], sender[2], sender[3]);
+	}
+	return 0;
 }
 
 static int files_forget(void *ctx, const uint8_t *grantee)
