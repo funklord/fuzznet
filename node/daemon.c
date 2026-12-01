@@ -537,6 +537,16 @@ static size_t verify_memo_kept;
 static fzn_persist_ops_t contact_cached, note_cached, label_cached, setting_cached;
 static fzn_persist_ops_t store_delta_ops;
 static int store_delta_on;
+/* THE ROWS A SHARE'S REACH IS WORKED OUT FROM, sec 1598: the share rows and
+ * the groups' logs, whose saves and removes move `notes_stamp` as a note's
+ * do. Sec 995 keeps the last asker's scope while that stamp stands, and the
+ * stamp counted notes alone: a folder unshared went on reaching its files
+ * for that contact until a note moved. Hidden until sec 1593, by the very
+ * fault that section fixed -- a second fetch numbered as the first was
+ * dropped as a stranger's copy, so it looked refused. */
+static fzn_persist_ops_t scope_counted;
+static const fzn_persist_ops_t *scope_counted_base;
+static uint64_t scope_rows_moved;
 static fzn_pressure_t host_pressure;
 static fzn_pressure_turns_t host_turns;
 static fzn_pressure_rules_t host_rules;
@@ -15968,11 +15978,78 @@ static uint64_t contacts_stamp(void *ctx)
 	       + store_delta.dropped;
 }
 
-/* THE SAME FOR A NOTE, sec 928. */
+/* THE SAME FOR A NOTE, sec 928, and for the rows a share reaches by, sec 1598. */
 static uint64_t notes_stamp(void *ctx)
 {
 	(void)ctx;
-	return note_cache.changes + store_delta.writes + store_delta.flushed + store_delta.dropped;
+	return note_cache.changes + scope_rows_moved + store_delta.writes + store_delta.flushed
+	       + store_delta.dropped;
+}
+
+static int scope_slot(fzn_persist_slot_t slot)
+{
+	return slot == FZN_PERSIST_NOTE_SHARE || slot == FZN_PERSIST_GROUP
+	       || slot == FZN_PERSIST_GROUP_ACT;
+}
+
+static int scope_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out,
+                      size_t cap, size_t *len)
+{
+	(void)ctx;
+	return scope_counted_base->load(scope_counted_base->ctx, slot, subject, out, cap, len);
+}
+
+/* COUNTED WHETHER OR NOT IT TOOK: what the store holds after a failed write
+ * is its own to say, and a stamp moved for nothing costs one walk. */
+static int scope_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
+                      const uint8_t *bytes, size_t len)
+{
+	(void)ctx;
+	if (scope_slot(slot))
+		scope_rows_moved++;
+	return scope_counted_base->save(scope_counted_base->ctx, slot, subject, bytes, len);
+}
+
+static int scope_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t max,
+                      size_t *count)
+{
+	(void)ctx;
+	return scope_counted_base->list(scope_counted_base->ctx, slot, out, max, count);
+}
+
+static int scope_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject)
+{
+	(void)ctx;
+	if (scope_slot(slot))
+		scope_rows_moved++;
+	return scope_counted_base->remove(scope_counted_base->ctx, slot, subject);
+}
+
+static int scope_each(void *ctx, fzn_persist_slot_t slot,
+                      int (*fn)(void *arg, const uint8_t subject[FZN_PUBKEY_LEN]), void *arg)
+{
+	(void)ctx;
+	return scope_counted_base->each(scope_counted_base->ctx, slot, fn, arg);
+}
+
+static uint64_t scope_stamp(void *ctx, fzn_persist_slot_t slot)
+{
+	(void)ctx;
+	return scope_counted_base->stamp(scope_counted_base->ctx, slot);
+}
+
+/* `base` WITH ITS SHARE AND GROUP WRITES COUNTED, into `ops`. */
+static void scope_count_ops(const fzn_persist_ops_t *base, fzn_persist_ops_t *ops)
+{
+	memset(ops, 0, sizeof(*ops));
+	scope_counted_base = base;
+	ops->ctx = (void *)(uintptr_t)base;
+	ops->load = scope_load;
+	ops->save = scope_save;
+	ops->list = base->list ? scope_list : NULL;
+	ops->remove = base->remove ? scope_remove : NULL;
+	ops->each = base->each ? scope_each : NULL;
+	ops->stamp = base->stamp ? scope_stamp : NULL;
 }
 
 /* EVERY CONTACT, into `r` grown to hold them. */
@@ -28355,8 +28432,10 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * file each -- at 20000 contacts, 20000 files a walk and 0.45 s a round. */
 		fzn_persist_cache_init(&setting_cache, &label_cached, FZN_PERSIST_SETTING,
 		                       &setting_cached);
+		/* THE SHARE AND GROUP WRITES COUNTED, sec 1598. */
+		scope_count_ops(&setting_cached, &scope_counted);
 		/* A STORE THAT GOES ON WHEN ITS DISK WILL NOT, sec 917. */
-		fzn_persist_delta_init(&store_delta, &setting_cached, 0u, &store_delta_ops);
+		fzn_persist_delta_init(&store_delta, &scope_counted, 0u, &store_delta_ops);
 		store_delta_on = 1;
 		store_ops = &store_delta_ops;
 		dlog.store = store_ops;

@@ -80607,3 +80607,48 @@ and `log_set`, so a test can see that a host's hooks arrived.
 the host's player once the view is given one, and its log once the view
 is given that. Sabotage `conversation-picker-gets-the-sound` and
 `conversation-picker-gets-the-log`, both caught.
+
+## 1598. An unshared folder stops reaching its files at once
+
+`make livecheck` after sec 1593 failed `live_browse` c, three runs in three:
+S took the folder's share from R, R removed the film and asked again, and S
+served all 600 pieces. The daemon before sec 1593 passed, and the daemon at
+1593 alone failed, so the change exposed this fault rather than causing it.
+
+Sec 995 keeps the last asker's scope -- the notes a contact's shares reach
+-- while the notes store's stamp stands, and says what the scope depends on:
+the share rows, the groups, the notes. But `notes_stamp` counted the note
+cache and the delta store's held writes, and nothing else. A share row saved
+or removed through a working disk moved it not at all. So once R had been
+answered, an unshared folder went on reaching its files for R until a note
+moved. The same holds for a member taken out of a group sharing a folder,
+whose group row moved no stamp either.
+
+Phase c had passed only because of the fault sec 1593 fixed. The second
+fetch's legs were copied from the round's caller and numbered from the
+same place as the first fetch's. S read each request as the same number
+with new bytes from a new port, and dropped it as a stranger's copy
+(sec 900). The test read that silence as a refusal. Numbered apart, the
+asks reached S's check, and the stale scope answered yes.
+
+The fix is a counting layer in the daemon's persist chain, under the delta
+store and over the settings cache. Every save or remove of
+`FZN_PERSIST_NOTE_SHARE`, `FZN_PERSIST_GROUP` or `FZN_PERSIST_GROUP_ACT`
+moves `scope_rows_moved`, and `notes_stamp` adds that count. The count moves
+whether or not the write took, because after a failed write the store's
+contents are the store's to say, and a stamp moved for nothing costs one
+walk. The attached-files index that `fzn_node_notes_shares_file` reads
+keeps by the same stamp and is put right by the same change.
+
+Options rejected:
+- **The persist file store's per-slot stamp (sec 971).** It moves only when
+  a slot gains or loses a subject. A share row rewritten in place, such as
+  its catch-up flag, would not move it. It also reads 0 ("cannot say")
+  whenever the directory's time is not its own, and the scope cache treats
+  two zeros as equal.
+- **Counting every write.** The stamp would then move with every line and
+  log, and sec 995's saving would be gone under traffic.
+
+**Tests:** `live_browse` c is the guard. It fails 3 of 3 at c166b372 and
+passes with the fix. No `make test` binary links the daemon's store chain,
+so no sabotage entry is added: it would only survive.
