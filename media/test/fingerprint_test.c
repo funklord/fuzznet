@@ -234,14 +234,16 @@ static void printing(void)
 	      "a service that is not there answered");
 }
 
-/* ONLY JSON IS FRAMED, sec 1586: a colon, a separator or a key's quote
- * JSON does not allow is refused, as situ's example now refuses them --
- * the reader every JSON answer here goes through (AcoustID, gpsd, a Keep
- * note). */
+/* ONLY JSON IS FRAMED, secs 1586 and 1589: a colon, a separator, a key's
+ * quote or a number's leading zero JSON does not allow is refused, as
+ * situ's example now refuses them -- the reader every JSON answer here
+ * goes through (AcoustID, gpsd, a Keep note). */
 static void only_json(void)
 {
-	static const char *const bad[] = { "{\"a\";1}", "[1;2]", "{'a\":1}", "{\"a\":1;", "[1,2}", "{\"a\":1]" };
-	static const char *const good[] = { "{\"a\":1}", "[1,2]", "{ \"a\" : [ 1 , 2 ] }", "{}", "[]" };
+	static const char *const bad[] = { "{\"a\";1}", "[1;2]", "{'a\":1}", "{\"a\":1;", "[1,2}", "{\"a\":1]",
+		                            "[01]", "{\"a\":-01}", "[00.5]" };
+	static const char *const good[] = { "{\"a\":1}", "[1,2]", "{ \"a\" : [ 1 , 2 ] }", "{}", "[]",
+		                             "[0]", "[-0]", "[0.5]", "[0e3]", "[10]" };
 	situ_msg_t m;
 	situ_view_t v;
 	size_t i;

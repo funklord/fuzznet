@@ -947,6 +947,14 @@ situ_err_t fzn_json_number_check(situ_view_t view, uint32_t *which)
 	}
 	*which = 0xFFFFFFFFu;
 
+	/* `[minimal]`: one spelling per value, so a leading zero
+	 * is a second way to write a number that already has one. */
+	if (!situ_digits_minimal(fzn_json_number_value_ptr(view),
+			fzn_json_number_value_len(view), 10u)) {
+		*which = FZN_JSON_NUMBER_VALUE_CHECK;
+		 return SITU_ERR_CONSTRAINT;
+	}
+
 	/* number.value: its digits have to be digits, in range. */
 	{
 		int64_t parsed;

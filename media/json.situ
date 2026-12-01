@@ -287,8 +287,12 @@ struct text {
 // cent of this `i64` significand's range has no canonical JSON NUMBER
 // form at all. `Canonical` here would be a claim wrong for most of what
 // the member can read.
+//
+// A LEADING ZERO IS REFUSED, as JSON refuses it: `0`, `-0`, `0.5` and
+// `0e3` read; `01`, `-01` and `00.5` do not (situ 26.1205, 2f27435c; sec
+// 1589). It removes a spelling, not the many: `10` and `1e1` remain two.
 struct number {
-	scaled i64  value  before ',' | ']' | '}' [trim];
+	scaled i64  value  before ',' | ']' | '}' [trim, leading_zeros = refused];
 }
 
 struct yes     { u8  word[4]  [must_eq = "true"]; }

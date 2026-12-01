@@ -80255,9 +80255,8 @@ member, `,` or `]` after an element. `situc wire --check` calls it four
 compatible changes, none breaking. Regenerated against situ d1332df9;
 `json.c` gains the checks and nothing else here moved.
 
-**Still accepted, as situ's is:** a leading zero, `[01]` -- `scaled`
-reads digits and JSON's rule is a grammar no attribute states (situ's
-open 26.1202). Its cost in C, situ measured: 22.5 to 15.9 MB/s on
+**A leading zero, `[01]`, was left open** with situ's, and is refused
+since sec 1589. situ measured the cost in C: 22.5 to 15.9 MB/s on
 250 KB nested six deep; the answers read here are a few kilobytes.
 
 **Tests:** `fingerprint_test` frames the walker's documents: six that
@@ -80320,3 +80319,25 @@ is the one fuzzypickles asked for. `search/filter.h` gains the
 a capital, an empty name or value and "10:30" kept as words, a buffer
 too small refused. `search_view_test` (22) unchanged and passing
 through the C rule. Sabotage `search-typed-digits-a-name`, caught.
+
+## 1589. A JSON number's leading zero refused, and situ's runtime re-vendored
+
+Sec 1586 left `[01]` read where JSON refuses it, as situ's own example
+did: `scaled` read digits. situ closed it on the holder's word (inbox
+20261201T0736Z, situ 26.1205 at 2f27435c, the runtime's symbol list at
+67235e3b): a `scaled` number takes `[leading_zeros = refused]`, so `0`,
+`-0`, `0.5` and `0e3` read, and `01`, `-01` and `00.5` do not.
+`media/json.situ`'s number takes it; `situc wire --check` calls it one
+compatible change. `10` and `1e1` remain two spellings of one value,
+and the map still says so.
+
+**The runtime is re-vendored at 67235e3b**: the scaled check calls a
+new `situ_digit_of`, and `situ_digits_minimal` and `situ_digits_spelled`
+refuse a `0` only before another digit of the radix -- the same verdict
+over an integer's digits, so the `[minimal]` fields here read nothing
+differently. The schema gate, against 67235e3b, finds every other
+generated file unchanged.
+
+**Tests:** `fingerprint_test` frames `[01]`, `{"a":-01}` and `[00.5]`
+and refuses them, and reads `[0]`, `[-0]`, `[0.5]`, `[0e3]` and `[10]`.
+tpv, gpsd and notes_store tests unchanged and passing.
