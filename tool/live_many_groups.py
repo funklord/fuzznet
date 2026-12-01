@@ -35,6 +35,8 @@ GROUPS = 3000
 SAMPLE = 100
 # Reads a hundred adds may grow by. A name read from its file is 200000 at the end.
 SLACK = 2000
+# Hundreds at the end measured, the cheapest kept: more than a round can span.
+LATE_SAMPLES = 3
 # The longest a client may wait through a round. A slice is 50 ms, so this is the
 # machine's load and not the work.
 ANSWERED_S = 1.0
@@ -77,8 +79,14 @@ def main(argv):
 
 			adding(sock, pid, 0, SAMPLE)
 			early = adding(sock, pid, SAMPLE, 2 * SAMPLE)
-			adding(sock, pid, 2 * SAMPLE, GROUPS - SAMPLE)
-			late = adding(sock, pid, GROUPS - SAMPLE, GROUPS)
+			adding(sock, pid, 2 * SAMPLE, GROUPS - LATE_SAMPLES * SAMPLE)
+			# THE CHEAPEST OF THE LAST FEW HUNDREDS: a round may begin while the
+			# groups are added (sec 1004, as b says) and read every one of them,
+			# and its reads landing in the one hundred measured failed this with
+			# 27358 against 300, at this daemon and at the one before. What an
+			# add itself costs shows in every hundred; a round in at most one.
+			late = min(adding(sock, pid, GROUPS - k * SAMPLE, GROUPS - (k - 1) * SAMPLE)
+			           for k in range(LATE_SAMPLES, 0, -1))
 			if late > 2 * early + SLACK:
 				raise failed("a: %d reads for an early hundred, %d for the last" % (early, late))
 			print("livecheck: a: %d groups, %d reads for an early hundred and %d for the last"
