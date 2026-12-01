@@ -12,6 +12,10 @@
 
 #include "../facet/facet.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* A FILTER'S MOST TERMS on each side, and alternation members in all. */
 #define FZN_SEARCH_FILTER_TERMS 8u
 #define FZN_SEARCH_FILTER_MEMBERS 16u
@@ -38,6 +42,15 @@ size_t fzn_search_filter_encode(fzn_search_filter_words_t *f, uint8_t *out, size
  * or no `where` at all. `line` is borrowed until the call returns. */
 size_t fzn_search_filter_line(const char *line, size_t len, uint8_t *out, size_t cap);
 
+/* A SEARCH AS A PERSON TYPES IT, sec 1588: `text` split into the words
+ * searched and the filter, the one rule every client reads it by -- a term
+ * `NAME:VALUE` (NAME a-z and _, VALUE one byte or more) is `where
+ * NAME=VALUE`, `-NAME:VALUE` is `not NAME=VALUE`, and anything else is a
+ * word, so "10:30" stays one. `words` the words, single-spaced; `where`
+ * the filter as `fzn_rpc_search_fetch_where` takes it; either may come out
+ * empty. 0, or -1 for a buffer too small or a NULL. */
+int fzn_search_filter_typed(const char *text, char *words, size_t words_cap, char *where, size_t where_cap);
+
 /* THE DIMENSIONS A SPAN ORDERS, sec 1585: `DIM=LO..HI` (either end empty
  * for open, both inclusive) is a RANGE under the dimension's root, and
  * answered only over these -- the library's numbers, each in natural order
@@ -63,5 +76,9 @@ typedef struct fzn_search_filter_named {
 void fzn_search_filter_named_read(fzn_search_filter_named_t *f, const uint8_t *filter, size_t len);
 int fzn_search_filter_names(const fzn_search_filter_named_t *f, const char *dim, size_t dim_len, const char *value,
                             size_t value_len);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* FZN_SEARCH_FILTER_H */

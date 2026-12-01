@@ -171,3 +171,78 @@ const fzn_facet_dimension_t *fzn_search_dimensions(size_t *count)
 		*count = sizeof(ordered) / sizeof(ordered[0]);
 	return ordered;
 }
+
+/* A TYPED TERM, sec 1588: `NAME:VALUE` or `-NAME:VALUE`, NAME one or more of
+ * a-z and _, VALUE at least one byte -- so "10:30" stays a word. */
+static int typed_term(const char *w, size_t n, size_t *colon)
+{
+	size_t i = w[0] == '-' ? 1u : 0u, start = i;
+
+	while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || w[i] == '_'))
+		i++;
+	if (i == start || i >= n || w[i] != ':' || i + 1u == n)
+		return 0;
+	*colon = i;
+	return 1;
+}
+
+/* One more piece onto `out` (`*used` of `cap`), a space before it unless
+ * first: 0, or -1 where it does not fit with its terminator. */
+static int put(char *out, size_t cap, size_t *used, const char *a, size_t a_len, const char *b, size_t b_len)
+{
+	const size_t sep = *used ? 1u : 0u;
+
+	if (*used + sep + a_len + b_len + 1u > cap)
+		return -1;
+	if (sep)
+		out[(*used)++] = ' ';
+	memcpy(out + *used, a, a_len);
+	*used += a_len;
+	memcpy(out + *used, b, b_len);
+	*used += b_len;
+	out[*used] = '\0';
+	return 0;
+}
+
+int fzn_search_filter_typed(const char *text, char *words, size_t words_cap, char *where, size_t where_cap)
+{
+	size_t at = 0, len, w_used = 0, f_used = 0;
+
+	if (!text || !words || !words_cap || !where || !where_cap)
+		return -1;
+	words[0] = '\0';
+	where[0] = '\0';
+	len = strlen(text);
+	while (at < len) {
+		size_t from, n, colon;
+
+		while (at < len && (text[at] == ' ' || text[at] == '\t'))
+			at++;
+		if (at == len)
+			break;
+		for (from = at; at < len && text[at] != ' ' && text[at] != '\t'; at++)
+			;
+		n = at - from;
+		if (typed_term(text + from, n, &colon)) {
+			const int negated = text[from] == '-';
+			const size_t name = from + (negated ? 1u : 0u);
+			char term[512]; /* a typed term, as long as a filter is (512) */
+
+			/* `where NAME=VALUE`, or `not NAME=VALUE`. */
+			if (n + 6u > sizeof(term))
+				return -1;
+			memcpy(term, negated ? "not " : "where ", negated ? 4u : 6u);
+			memcpy(term + (negated ? 4u : 6u), text + name, colon - (name - from));
+			{
+				const size_t k = (negated ? 4u : 6u) + colon - (name - from);
+
+				term[k] = '=';
+				if (put(where, where_cap, &f_used, term, k + 1u, text + from + colon + 1u, n - colon - 1u))
+					return -1;
+			}
+		} else if (put(words, words_cap, &w_used, text + from, n, "", 0u)) {
+			return -1;
+		}
+	}
+	return 0;
+}

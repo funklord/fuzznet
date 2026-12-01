@@ -20831,6 +20831,13 @@ SABOTAGES = [
 		"a picture's size, out of the file, decides how much this host allocates -- sec 1587",
 	),
 	(
+		"search-typed-digits-a-name",
+		"search/filter.c",
+		"while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || w[i] == '_'))",
+		"while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || w[i] == '_' || (w[i] >= '0' && w[i] <= '9')))",
+		"\"10:30\" typed in a search is taken as a filter on a facet named 10 -- sec 1588",
+	),
+	(
 		"music-view-tempo-fastest-first",
 		"gui/music_view.cpp",
 		"g = { bpm > 0 ? bpm : 100000,",

@@ -1,5 +1,7 @@
 /* The one search, as a widget: gui/search_view.h, sec 1293. */
 #include "search_view.h"
+
+#include "../search/filter.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "combo.h"
@@ -169,33 +171,36 @@ bool fzn_search_view::refresh()
 /* A FILTER IN THE WORDS, sec 1482: `NAME:VALUE` keeps a hit at that facet
  * -- `where NAME=VALUE`, as the search's filter takes it (sec 1324) -- and
  * `-NAME:VALUE` leaves it out, `not NAME=VALUE`; the rest are the words
- * searched. NAME lower-case letters and _, VALUE anything after the colon. */
-static const QRegularExpression &filter_term()
+ * searched. One rule for every client, `fzn_search_filter_typed` (sec
+ * 1588), which a terminal reads its box by too. */
+static void typed(const QString &text, QString *words, QString *where)
 {
-	static const QRegularExpression term(QStringLiteral("^(-?)([a-z_]+):(\\S+)$"));
-	return term;
+	const QByteArray in = text.toUtf8();
+	QByteArray w(in.size() + 1, '\0'), f(in.size() * 4 + 16, '\0'); /* `a:b` is `where a=b` */
+
+	if (fzn_search_filter_typed(in.constData(), w.data(), (size_t)w.size(), f.data(), (size_t)f.size()) != 0) {
+		*words = text.simplified();
+		where->clear();
+		return;
+	}
+	*words = QString::fromUtf8(w.constData());
+	*where = QString::fromUtf8(f.constData());
 }
 
 QString fzn_search_view::filter_of(const QString &text)
 {
-	QStringList out;
-	for (const QString &w : text.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-		const QRegularExpressionMatch m = filter_term().match(w);
-		if (m.hasMatch())
-			out << QStringLiteral("%1 %2=%3")
-			               .arg(m.captured(1).isEmpty() ? QStringLiteral("where") : QStringLiteral("not"),
-			                    m.captured(2), m.captured(3));
-	}
-	return out.join(QLatin1Char(' '));
+	QString words, where;
+
+	typed(text, &words, &where);
+	return where;
 }
 
 QString fzn_search_view::filter_free(const QString &text)
 {
-	QStringList out;
-	for (const QString &w : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
-		if (!filter_term().match(w).hasMatch())
-			out << w;
-	return out.join(QLatin1Char(' '));
+	QString words, where;
+
+	typed(text, &words, &where);
+	return words;
 }
 
 /* ASK FOR A PAGE: the first, or the one after the last hit shown. */

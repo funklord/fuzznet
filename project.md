@@ -80296,3 +80296,27 @@ it is built.
 
 **Tests:** `png_decode_test`, fuzzypickles' cases as they were.
 Sabotage `png-decode-no-pixel-ceiling`, caught.
+
+## 1588. A search as typed, split by one rule for every client
+
+fuzzypickles' terminal client searched `kind:audio`, `-kind:list` and
+`bpm:120..130` as literal words, and so could not list by a filter
+alone (sec 1582) or ask a span (sec 1585): the rule that splits a typed
+search into its words and its filter (sec 1482) lived only in the search
+view, as a C++ regular expression (fuzzypickles' inbox 20261201T0725Z).
+Copied into the terminal it would have been two spellings of one
+syntax, free to drift.
+
+**`fzn_search_filter_typed(text, words, cap, where, cap)`**, in
+`search/filter.h` beside the filter's other readers: a term
+`NAME:VALUE`, NAME one or more of a-z and _, VALUE a byte or more, is
+`where NAME=VALUE`; `-NAME:VALUE` is `not NAME=VALUE`; anything else is
+a word, so "10:30" stays one. The view's `filter_of` and `filter_free`
+call it now, so the window and a terminal read a box alike; the shape
+is the one fuzzypickles asked for. `search/filter.h` gains the
+`extern "C"` guard a C++ caller needs.
+
+**Tests:** `search_test` (66): words and filter split, a filter alone,
+a capital, an empty name or value and "10:30" kept as words, a buffer
+too small refused. `search_view_test` (22) unchanged and passing
+through the C rule. Sabotage `search-typed-digits-a-name`, caught.

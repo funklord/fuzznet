@@ -390,6 +390,25 @@ static void test_a_filter_word(void)
 	      "a span open below was not taken so");
 	CHECK(fzn_search_filter_word(&f, 0, "bpm=..", 6) == 0 && fzn_search_filter_word(&f, 0, "bpm=1..2|3", 10) == 0,
 	      "a span open at both ends, or among alternatives, was taken");
+	/* AS A PERSON TYPES IT, sec 1588: one rule for every client. */
+	{
+		char words[64], where[128];
+
+		CHECK(fzn_search_filter_typed("heron  label:home -kind:list 10:30", words, sizeof(words), where,
+		                              sizeof(where))
+		                      == 0
+		              && !strcmp(words, "heron 10:30") && !strcmp(where, "where label=home not kind=list"),
+		      "a typed search was not split into its words and its filter");
+		CHECK(fzn_search_filter_typed("bpm:120..130", words, sizeof(words), where, sizeof(where)) == 0
+		              && !words[0] && !strcmp(where, "where bpm=120..130"),
+		      "a filter alone was not split as one");
+		CHECK(fzn_search_filter_typed("kind: :x Kind:x -:x", words, sizeof(words), where, sizeof(where)) == 0
+		              && !strcmp(words, "kind: :x Kind:x -:x") && !where[0],
+		      "a word with no name, no value or a capital was taken as a filter");
+		CHECK(fzn_search_filter_typed("kind:audio", words, sizeof(words), where, 10u) == -1
+		              && fzn_search_filter_typed(NULL, words, sizeof(words), where, sizeof(where)) == -1,
+		      "a filter past its buffer, or no text, was not refused");
+	}
 }
 
 int main(void)
