@@ -123,6 +123,10 @@ public:
 	QStringList recent() const;
 	bool pick_recent(int row);
 	QString status() const;
+	/* WHETHER A HOST'S PLAYER AND LOG ARE SET (sec 1597): a view hosting this
+	 * picker hands its own on, and nothing else says it did. */
+	bool sound_set() const;
+	bool log_set() const;
 
 private:
 	std::function<void(const QString &line)> m_log;

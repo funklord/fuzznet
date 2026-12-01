@@ -668,6 +668,10 @@ void fzn_sticker_picker_view::say(const QString &words)
 
 void fzn_sticker_picker_view::on_log(std::function<void(const QString &line)> log) { m_log = std::move(log); }
 
+bool fzn_sticker_picker_view::sound_set() const { return (bool)m_sound; }
+
+bool fzn_sticker_picker_view::log_set() const { return (bool)m_log; }
+
 bool fzn_sticker_picker_view::show_pack(const QString &root_hex)
 {
 	const QByteArray want = root_hex.trimmed().toLatin1().toLower();

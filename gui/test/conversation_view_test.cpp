@@ -9,6 +9,7 @@
  */
 
 #include "../conversation_view.h"
+#include "../sticker_picker_view.h"
 #include "../staged_file.h"
 #include "../menu_exec.h"
 #include "../../local/rpc_types.h"
@@ -634,6 +635,18 @@ int main(int argc, char **argv)
 		QStringList played;
 
 		h.on_sound([&played](const QString &path) { played << path; });
+		/* THE COMPOSER'S PICKER GIVEN THE SAME PLAYER AND LOG, sec 1597. */
+		{
+			fzn_sticker_picker_view *picker = nullptr;
+
+			for (QWidget *w : h.findChildren<QWidget *>())
+				if (!picker)
+					picker = dynamic_cast<fzn_sticker_picker_view *>(w);
+			CHECK(picker && picker->sound_set() && !picker->log_set(),
+			      "the composer's picker was not given the host's player");
+			h.on_log([](const QString &) {});
+			CHECK(picker && picker->log_set(), "the composer's picker was not given the host's log");
+		}
 		h.open(QStringLiteral("ike"));
 		/* THE LINE A REFRESH CHOOSES PLAYS NOTHING: only a person's choice. */
 		h.select_line(0);

@@ -790,7 +790,13 @@ void fzn_conversation_view::merge_calls(bool full, uint32_t now)
 
 void fzn_conversation_view::mark_read_when(std::function<bool()> may) { m_may_mark = std::move(may); }
 
-void fzn_conversation_view::on_log(std::function<void(const QString &line)> log) { m_notice->on_said(std::move(log)); }
+/* THE COMPOSER'S PICKER TOLD TOO, sec 1597: a pack kept or a file refused
+ * there is this view's act, and a host can reach no picker inside it. */
+void fzn_conversation_view::on_log(std::function<void(const QString &line)> log)
+{
+	m_picker->on_log(log);
+	m_notice->on_said(std::move(log));
+}
 
 void fzn_conversation_view::set_watch_ms(int ms)
 {
@@ -1878,7 +1884,14 @@ bool fzn_conversation_view::popped() const { return !m_art->popping.isEmpty() &&
 
 bool fzn_conversation_view::effected() const { return !m_art->popping.isEmpty() && m_art->behind; }
 
-void fzn_conversation_view::on_sound(std::function<void(const QString &)> play) { m_sound = std::move(play); }
+/* AND THE COMPOSER'S PICKER PLAYS WITH IT, sec 1597, as `on_add_packs` is
+ * handed on: a sticker touched there played its picture and not its sound,
+ * whatever the host set (fuzzypickles, inbox 20261201T1636Z). */
+void fzn_conversation_view::on_sound(std::function<void(const QString &)> play)
+{
+	m_picker->on_sound(play);
+	m_sound = std::move(play);
+}
 
 /* THE CHOSEN STICKER'S SOUND, sec 1301, where its pack says it has one and
  * the host plays sounds: written once, then handed to the host's player

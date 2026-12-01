@@ -80587,3 +80587,23 @@ digit in the name (`K1nd:x`) still keeps a term a word, as "10:30" does.
 lowered, its value as typed. `search_view_test` (24): the search field
 asks for no capital. Sabotage `search-typed-name-either-case` and
 `search-typed-name-lowered`, both caught.
+
+## 1597. The composer's sticker picker plays with the host's player
+
+fuzzypickles (inbox 20261201T1636Z), listing the hooks each hosted view
+offers and checking its window sets each: the conversation view's
+composer picker (`m_picker`) never played a sticker's sound. The view
+kept `on_sound` for its log alone, though `on_add_packs` is handed on,
+and a host can reach no picker inside the view. So a sticker touched in
+the composer showed its picture and not its sound, whatever the host set.
+
+The same shape, searched for in the view's other hooks: `on_log` reached
+only the view's notice line. The picker's own outcomes -- a pack kept,
+each file refused and why (sec 1567) -- were lost to the host the same
+way. Both are now handed on. `fzn_sticker_picker_view` gains `sound_set`
+and `log_set`, so a test can see that a host's hooks arrived.
+
+**Tests:** `conversation_view_test` (124): the composer's picker holds
+the host's player once the view is given one, and its log once the view
+is given that. Sabotage `conversation-picker-gets-the-sound` and
+`conversation-picker-gets-the-log`, both caught.

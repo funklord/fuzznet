@@ -2485,6 +2485,25 @@ SABOTAGES = [
 		"facet `kind` and not one that never exists. sec 1596",
 	),
 	(
+		"conversation-picker-gets-the-sound",
+		"gui/conversation_view.cpp",
+		"\tm_picker->on_sound(play);\n",
+		"",
+		"the composer's sticker picker plays with the player the host gives "
+		"the conversation view: a host can reach no picker inside it, and a "
+		"sticker touched there played its picture and not its sound "
+		"(fuzzypickles, inbox 20261201T1636Z). sec 1597",
+	),
+	(
+		"conversation-picker-gets-the-log",
+		"gui/conversation_view.cpp",
+		"\tm_picker->on_log(log);\n",
+		"",
+		"the composer's sticker picker tells the host's log what it did -- a "
+		"pack kept, a file refused and why -- as the view's own acts are. "
+		"sec 1597",
+	),
+	(
 		"serve-drains-a-burst-in-one-pass",
 		"node/serve.c",
 		"\t} while (++n < most && more.fd >= 0",
