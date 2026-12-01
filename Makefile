@@ -313,7 +313,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              local/line.c local/socket.c local/client.c local/escape.c \
              local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c \
-             cli/node_cli.c \
+             cli/node_cli.c term/term_gfx.c term/sticker_draw.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/tags.c \
              node/peer_persist.c \
              node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/clocks_binary.c \
@@ -420,7 +420,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
-             cli/node_cli.h \
+             cli/node_cli.h term/term_gfx.h term/sticker_draw.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
@@ -576,6 +576,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/log_list_test.c node/test/clocks_test.c \
              location/test/tpv_test.c location/test/gpsd_test.c \
              sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c search/test/search_test.c search/test/remote_test.c \
+             term/test/term_gfx_test.c \
              sticker/test/sticker_fuzz.c node/test/records_test.c node/test/decisions_test.c node/test/invite_test.c node/test/offer_test.c net/test/ports_test.c node/test/presets_test.c node/test/votes_test.c local/test/client_config_test.c node/test/responsible_test.c \
              node/test/group_fuzz.c \
              node/test/attachments_test.c \
@@ -736,6 +737,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/messages/test/attachment_test \
              $(BUILD_DIR)/messages/test/reply_test \
              $(BUILD_DIR)/search/test/search_test \
+             $(BUILD_DIR)/term/test/term_gfx_test \
              $(BUILD_DIR)/search/test/remote_test \
              $(BUILD_DIR)/node/test/attachments_test \
              $(BUILD_DIR)/node/test/peer_persist_test \
@@ -6178,7 +6180,7 @@ daemon-link-check: $(BUILD_DIR)/libfuzznetd.a
 # the typed client -- a note's items and the settings schema's words, with
 # the generated layouts each reads, which an archive linked without
 # --gc-sections asks for.
-NODE_CLI_OBJS := $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/state/schema.o \
+NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/state/schema.o \
                  $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/settings_registry.o
 CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/contact/contact.o \
@@ -6361,6 +6363,13 @@ $(BUILD_DIR)/messages/test/attachment_test: $(BUILD_DIR)/messages/test/attachmen
 	$(CC) $(CFLAGS) $^ -o $@
 
 # One search over every store, sec 1287: the engine and the words.
+# A PICTURE IN A TERMINAL, sec 1584: what the terminal can draw and each
+# tier's encoder, pure functions over a captured stream.
+$(BUILD_DIR)/term/test/term_gfx_test: $(BUILD_DIR)/term/test/term_gfx_test.o $(BUILD_DIR)/term/term_gfx.o \
+                                      $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/local/rpc_err.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 $(BUILD_DIR)/search/test/search_test: $(BUILD_DIR)/search/test/search_test.o \
                                       $(BUILD_DIR)/search/search.o $(BUILD_DIR)/search/words.o \
                                       $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o \

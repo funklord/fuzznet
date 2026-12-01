@@ -20796,6 +20796,20 @@ SABOTAGES = [
 		"the face's socket variable is never read, so `fzp status` asks the default node -- sec 1583",
 	),
 	(
+		"term-gfx-sixel-by-any-digit",
+		"term/term_gfx.c",
+		"if (v == 4) sixel = 1;",
+		"if (v % 10 == 4) sixel = 1;",
+		"a device-attributes parameter merely holding a 4 reads as sixel -- sec 1584",
+	),
+	(
+		"term-kitty-stacking-dropped",
+		"term/sticker_draw.c",
+		"rows, z, more);",
+		"rows, 0, more);",
+		"a sticker meant behind the text is drawn over it, its z-index never sent -- sec 1584",
+	),
+	(
 		"music-view-tempo-fastest-first",
 		"gui/music_view.cpp",
 		"g = { bpm > 0 ? bpm : 100000,",

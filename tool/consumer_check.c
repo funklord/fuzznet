@@ -229,6 +229,8 @@
 #include <fuzznet/local/client.h>
 #include <fuzznet/local/rpc.h>
 #include <fuzznet/cli/node_cli.h>
+#include <fuzznet/term/term_gfx.h>
+#include <fuzznet/term/sticker_draw.h>
 #include <fuzznet/local/rpc_types.h>
 #include <fuzznet/local/rpc_err.h>
 #include <fuzznet/local/rpc_capability.h>
@@ -508,6 +510,8 @@
 #include "hex/hex.h"
 #include "local/rpc.h"
 #include "cli/node_cli.h"
+#include "term/term_gfx.h"
+#include "term/sticker_draw.h"
 #include "local/rpc_types.h"
 #include "local/rpc_err.h"
 #include "local/rpc_capability.h"

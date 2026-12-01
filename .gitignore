@@ -386,6 +386,7 @@ __pycache__/
 /messages/test/attachment_test
 /messages/test/reply_test
 /search/test/search_test
+/term/test/term_gfx_test
 /search/test/remote_test
 /node/test/offer_test
 /net/test/ports_test

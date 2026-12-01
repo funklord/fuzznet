@@ -63814,7 +63814,7 @@ is the register, rewritten in place as features land; "where" says where each li
 | Registered remote procedures (RRPC) for extensions | protocol, `FZN_CMD_RRPC`, the `rrpc` verb (sec 1088) | | |
 | Reachability: NAT, relays, LAN, legs | protocol, metrics, `link_view` (model-fed), `leg_view` hosted over `list leg` with cost, budget and in use (secs 1121, 1210), `reach_view` (outside address, LAN, relay, keeping up, secs 1134-1135) | none: fuzzypickles' Connection page hosts `reach_view` and `leg_view`, and keeps whether the phone records its position | |
 | The typed client: every node command as a function and struct | `local/rpc*`, `fzn_rpc_` (secs 1098-1099); the per-refresh listings in binary (secs 1152-1180), and the hosted views on the node's socket so in binary (sec 1181) | fuzzypickles' copy, until it pins past it | joining and the join offer, text by their own sections (1250, 1288); every other call is binary (secs 1208-1318, sec 0); a procedure in binary since sec 1411 |
-| Terminal graphics | `qtty/` vendored | terminal client's drawing | |
+| Terminal graphics | `qtty/` vendored; what a terminal draws and each tier's encoder, `term/` (sec 1584) | fuzzypickles' PNG decoder, over its miniz, until a decoder is chosen here (the holder's, sec 1584) | |
 | CLI | `cli/`; every node command, `fzn_node_cli_main` under a consumer's face (sec 1583) | fuzzypickles' `fzp` until it pins past it, keeping `arrivals-watch` | |
 | Encodings (hex, base64) | `hex/hex.c`, the public codec (sec 1092); every writer and reader on it (secs 1146, 1147) | | |
 
@@ -80156,3 +80156,42 @@ a setting read, set and read back; search, peer-list and library-list
 on a fresh host; an unknown command and a missing node said under the
 face's name. fuzzypickles' scenarios are the wider proof once they pin
 it.
+
+## 1584. A picture in a terminal: the tiers and the terminal's answer are fuzznet's
+
+The register's terminal-graphics row (sec 1070) named "terminal
+client's drawing" as still fuzzypickles'. Its two parts that know
+nothing of fuzzypickles move here whole, as `term/`:
+`term/term_gfx.h`, what a terminal can draw -- kitty graphics, sixel,
+truecolor half-blocks, 16 colours or a description -- asked in one
+batched query with device attributes as the fence and a bound for a
+terminal that answers nothing; and `term/sticker_draw.h`, each tier's
+encoder as a pure function writing through a callback, fitting,
+scaling and compositing against the terminal's own background. Any
+terminal client of the node draws a sticker, a cover or a photograph
+the same way, and none has to learn again that a device-attributes
+parameter merely holding a 4 is not sixel, or that a kitty picture's
+z-index rides on its first chunk alone.
+
+The names move from `fzp_gfx_` to `fzn_gfx_`; the code and its tests
+are as fuzzypickles wrote them (to its 714b0f51), their citations of
+its sections said as fuzzypickles'. Both join `libfuzznet-client.a`.
+
+**The PNG decoder stays with fuzzypickles**, for now: it inflates with
+miniz, which fuzzypickles vendors and fuzznet does not. The tiers take
+pixels, and kitty takes the PNG's own bytes, so nothing here waits on
+it.
+
+**Open, the holder's** (a dependency): what decodes a picture for a
+terminal client here. ThorVG, vendored for Lottie stickers (sec 1151),
+carries a PNG loader of its own, built today with only the Lottie
+loader on, but it is C++ and a terminal client is C; miniz's inflate,
+one file, would be a new submodule. Best guess: miniz's `tinfl` alone,
+the smaller and the one fuzzypickles already runs.
+
+**Tests:** `term_gfx_test` (fuzzypickles' sticker_gfx_test without its
+decoder's cases): the tier table, the reply parser's traps, a detect
+over a socket pair that answers and one that does not, compositing,
+half-block rows, fitting, scaling, the kitty transmission in chunks
+and its stacking order. Sabotage `term-gfx-sixel-by-any-digit`,
+caught.
