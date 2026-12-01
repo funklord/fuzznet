@@ -58,6 +58,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_reset = new QPushButton(tr("Reset this host"), this);
 	m_reset->setEnabled(false);
 	m_make_admin = new QPushButton(tr("Make admin"), this);
+	m_unlink = new QPushButton(tr("Unlink this host..."), this);
 	m_given = new QLineEdit(this);
 	m_given->setReadOnly(true);
 	m_given->setAccessibleName(tr("The chain to carry to that host"));
@@ -107,6 +108,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	reset->addWidget(m_reset);
 	col->addLayout(reset);
 	auto *grant = new QHBoxLayout;
+	grant->addWidget(m_unlink);
 	grant->addWidget(m_make_admin);
 	grant->addWidget(m_given, 1);
 	col->addLayout(grant);
@@ -131,6 +133,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_set, &QPushButton::clicked, [this]() { set_address(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_make_admin, &QPushButton::clicked, [this]() { make_admin(); });
+	connect(m_unlink, &QPushButton::clicked, [this]() { unlink(); });
 	connect(m_apply, &QPushButton::clicked, [this]() { apply_chain(); });
 	connect(m_back_up, &QPushButton::clicked, [this]() { back_up(m_backup_dir->text()); });
 	connect(m_reset_typed, &QLineEdit::textChanged, [this](const QString &t) {
@@ -240,6 +243,8 @@ bool fzn_hosts_view::refresh()
 	 * (sec 1225). */
 	fzn_keep_place place(m_table, 1);
 	m_table->setRowCount((int)hosts->count);
+	m_row_keys.clear();
+	m_row_unlinked.clear();
 	for (i = 0; i < hosts->count; i++) {
 		const fzn_rpc_sibling_entry_t *h = &hosts->entries[i];
 		m_table->setItem((int)i, 0, new QTableWidgetItem(QString::fromUtf8(h->name, (int)h->name_len)));
@@ -248,8 +253,12 @@ bool fzn_hosts_view::refresh()
 		m_table->setItem((int)i, 2, new QTableWidgetItem(h->address_len ? QString::fromUtf8(h->address,
 		                                                                                     (int)h->address_len)
 		                                                                : tr("not known")));
-		/* AS THE NODE JUDGED IT at this listing: a pairing either way. */
-		m_table->setItem((int)i, 3, new QTableWidgetItem(h->valid ? tr("yes") : tr("no")));
+		/* AS THE NODE JUDGED IT at this listing: a pairing either way, or
+		 * unlinked here (sec 1595), which sends it nothing whatever pairs. */
+		m_table->setItem((int)i, 3, new QTableWidgetItem(h->unlinked ? tr("unlinked")
+		                                                 : h->valid ? tr("yes") : tr("no")));
+		m_row_keys << QString::fromLatin1(QByteArray((const char *)h->host_pubkey, 32).toHex());
+		m_row_unlinked << (h->unlinked != 0);
 	}
 	say(hosts->count ? QString() : tr("This user has no other host yet."));
 	/* EVERY AUTHORITY THIS HOST HAS ISSUED, sec 1542: each capability, to
@@ -318,6 +327,56 @@ void fzn_hosts_view::select(int row)
 		m_address_for.clear();
 	m_set->setEnabled(chosen);
 	m_make_admin->setEnabled(chosen);
+	/* A PRESS ARMED FOR ONE HOST IS NOT FOR ANOTHER, sec 1595. */
+	if (m_unlink_armed != row)
+		m_unlink_armed = -1;
+	const bool unlinked = chosen && row < m_row_unlinked.size() && m_row_unlinked[row];
+	m_unlink->setEnabled(chosen && row < m_row_keys.size());
+	m_unlink->setText(unlinked ? tr("Link this host again")
+	                  : m_unlink_armed >= 0 ? tr("Yes, unlink it")
+	                                        : tr("Unlink this host..."));
+	m_unlink->setAccessibleName(m_unlink->text());
+}
+
+QString fzn_hosts_view::unlink_text() const { return m_unlink->text(); }
+
+bool fzn_hosts_view::unlink()
+{
+	const int row = m_table->currentRow();
+
+	if (row < 0 || row >= m_table->rowCount() || row >= m_row_keys.size())
+		return false;
+	const QString name = m_table->item(row, 0)->text();
+	const QByteArray key = QByteArray::fromHex(m_row_keys[row].toLatin1());
+
+	if (m_row_unlinked[row]) {
+		if (fzn_rpc_host_relink(&m_rpc->c, (const uint8_t *)key.constData()) != FZN_RPC_OK) {
+			say(failed_words(m_rpc));
+			return false;
+		}
+		refresh();
+		say(tr("%1 is linked again: this host sends to it from its next round.").arg(name));
+		return true;
+	}
+	/* THE FIRST PRESS SAYS WHAT IT IS NOT. */
+	if (m_unlink_armed != row) {
+		m_unlink_armed = row;
+		select(row);
+		say(tr("Unlinking %1 stops this host sending it anything. It does not revoke it: it can "
+		       "still ask for what its grants allow, and your other hosts still send to it. To "
+		       "end its access, vote to revoke it under Governance. Press again to unlink.")
+		            .arg(name));
+		return false;
+	}
+	m_unlink_armed = -1;
+	if (fzn_rpc_host_unlink(&m_rpc->c, (const uint8_t *)key.constData()) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		select(row);
+		return false;
+	}
+	refresh();
+	say(tr("%1 is unlinked here: this host sends it nothing more. It is not revoked.").arg(name));
+	return true;
 }
 
 void fzn_hosts_view::set_address_text(const QString &address) { m_address->setText(address); }

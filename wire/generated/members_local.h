@@ -54,6 +54,8 @@ typedef enum fzn_members_local_op {
 	FZN_MEMBERS_LOCAL_OP_UNREVOKE = 155,
 	FZN_MEMBERS_LOCAL_OP_GRANT = 156,
 	FZN_MEMBERS_LOCAL_OP_GRANTED = 157,
+	FZN_MEMBERS_LOCAL_OP_UNLINK = 158,
+	FZN_MEMBERS_LOCAL_OP_RELINK = 159,
 } fzn_members_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -91,6 +93,8 @@ static inline int fzn_members_local_op_is_known(fzn_members_local_op_t value)
 	case FZN_MEMBERS_LOCAL_OP_UNREVOKE:
 	case FZN_MEMBERS_LOCAL_OP_GRANT:
 	case FZN_MEMBERS_LOCAL_OP_GRANTED:
+	case FZN_MEMBERS_LOCAL_OP_UNLINK:
+	case FZN_MEMBERS_LOCAL_OP_RELINK:
 		return 1;
 	default:
 		return 0;
@@ -647,7 +651,7 @@ static inline uint8_t *fzn_members_local_sibling_row_key_ptr(situ_view_t view)
 	return situ_base(view) + 0u;
 }
 
-#define FZN_MEMBERS_LOCAL_SIBLING_ROW_PAIRED_VALUE_MAX 1u
+#define FZN_MEMBERS_LOCAL_SIBLING_ROW_PAIRED_VALUE_MAX 2u
 
 /** sibling_row.paired : u8  at AbsoluteStatic(0x20)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -3030,7 +3034,7 @@ static inline fzn_members_local_op_t fzn_members_local_message_op_get(situ_view_
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 1434) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `siblings`, `sibling_row`, `capabilities`, `capability_row`, `grants`, `grant_row`, `invite`, `invite_row`, `waiting`, `waiting_row`, `answer`, `roots`, `root_row`, `quorum_row`, `votes`, `vote_row`, `successions`, `rekey_row`, `staged`, `staged_row`, `presets`, `preset_row`, `self`, `self_row`, `act`, `revoke`, `revoked`, `unrevoke`, `grant`, `granted` is
+/** `body` is a variant: exactly one of `siblings`, `sibling_row`, `capabilities`, `capability_row`, `grants`, `grant_row`, `invite`, `invite_row`, `waiting`, `waiting_row`, `answer`, `roots`, `root_row`, `quorum_row`, `votes`, `vote_row`, `successions`, `rekey_row`, `staged`, `staged_row`, `presets`, `preset_row`, `self`, `self_row`, `act`, `revoke`, `revoked`, `unrevoke`, `grant`, `granted`, `unlink`, `relink` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -3082,7 +3086,7 @@ static inline situ_err_t fzn_members_local_message_body_sibling_row_view(situ_vi
 	return situ_view_sub(view, 2u, size, out);
 }
 
-#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SIBLING_ROW_PAIRED_VALUE_MAX 1u
+#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SIBLING_ROW_PAIRED_VALUE_MAX 2u
 
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_SIBLING_ROW_HEARD_VALUE_MAX 1u
 
@@ -3712,6 +3716,36 @@ static inline situ_err_t fzn_members_local_message_body_granted_view(situ_view_t
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_GRANTED_CHAIN_LEN_VALUE_MIN 179u
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_GRANTED_CHAIN_LEN_VALUE_MAX 1432u
 
+/** message.body.unlink, present when the discriminant selects `op.unlink`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_members_local_message_body_unlink_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_members_local_message_op_get(view) != 158u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MEMBERS_LOCAL_HOST_ASK_SIZE_FIXED, out);
+}
+
+/** message.body.relink, present when the discriminant selects `op.relink`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_members_local_message_body_relink_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_members_local_message_op_get(view) != 159u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MEMBERS_LOCAL_HOST_ASK_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -3959,6 +3993,20 @@ static inline situ_err_t fzn_members_local_message_required(const uint8_t *data,
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_members_local_message_op_get(view) == 158u) {
+			e = fzn_members_local_host_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_members_local_message_op_get(view) == 159u) {
+			e = fzn_members_local_host_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -4026,6 +4074,8 @@ situ_err_t fzn_members_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_UNREVOKE_CHECK 30u
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_GRANT_CHECK 31u
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_GRANTED_CHECK 32u
+#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_UNLINK_CHECK 33u
+#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_RELINK_CHECK 34u
 
 #ifdef __cplusplus
 }

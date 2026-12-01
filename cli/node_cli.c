@@ -323,8 +323,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                reached. The address is local bookkeeping, so this changes no\n"
 	      "                authentication)\n"
 	      "  host-remove --name NAME                   (unlink one of your hosts from THIS\n"
-	      "                host: nothing more is replicated to it. Unlink it on each of\n"
-	      "                your other hosts too, which keep their own lists)\n"
+	      "                host: it is sent nothing more from here. It is NOT revoked --\n"
+	      "                it can still ask for what its grants allow; host-revoke ends\n"
+	      "                that. Unlink it on each of your other hosts too)\n"
+	      "  host-link --name NAME                     (link an unlinked host again)\n"
 	      "  contact-card-show [--name DISPLAY_NAME]\n"
 	      "                                               (prints this host's own contact card,\n"
 	      "                                                hex and FZC1: text -- share it with anyone\n"
@@ -4318,7 +4320,8 @@ static int do_host_list(void) {
 	for (size_t i = 0; i < v.count; i++) {
 		const fzn_rpc_sibling_entry_t *e = &v.entries[i];
 		cli_safe_t sn, sa;
-		printf("%-16s %-7s ", cli_safe(e->name, &sn), e->valid ? "valid" : "INVALID");
+		printf("%-16s %-8s ", cli_safe(e->name, &sn),
+		       e->unlinked ? "unlinked" : e->valid ? "valid" : "INVALID");
 		print_hex(e->host_pubkey, sizeof(e->host_pubkey));
 		printf(" %s\n", cli_safe(e->address, &sa));
 	}
@@ -4359,8 +4362,25 @@ static int do_host_remove(const cli_opts_t *o) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* What it did and what it did not, since the second is the part a
 	 * person with a lost phone most needs (fuzzypickles sec 159). */
-	printf("unlinked from this host: nothing more is replicated to it. Your other "
-	        "hosts still list it until it is unlinked there too.\n");
+	printf("unlinked from this host: it is sent nothing more from here. It is not "
+	        "revoked: it can still ask for what its grants allow, and your other hosts "
+	        "still send to it until it is unlinked there too.\n");
+	return 0;
+}
+
+/* AN UNLINKED HOST LINKED AGAIN, sec 1595. */
+static int do_host_link(const cli_opts_t *o) {
+	if (!o->name) {
+		say("host-link requires --name NAME\n");
+		return 1;
+	}
+	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("name is empty or too long\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_sibling_relink(&g_call, o->name, strlen(o->name));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("linked again: this host sends to it from its next round.\n");
 	return 0;
 }
 
@@ -4778,6 +4798,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-list") == 0) return do_host_list();
 	if (strcmp(cmd, "host-address") == 0) return do_host_address(o);
 	if (strcmp(cmd, "host-remove") == 0) return do_host_remove(o);
+	if (strcmp(cmd, "host-link") == 0) return do_host_link(o);
 	if (strcmp(cmd, "host-join-request") == 0) return do_host_join_request(o);
 	if (strcmp(cmd, "host-join-approve") == 0) return do_host_join_approve(o);
 	if (strcmp(cmd, "host-join-install") == 0) return do_host_join_install(o);

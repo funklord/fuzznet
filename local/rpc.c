@@ -3846,6 +3846,8 @@ static int node_siblings(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
 			 * pairing either way, `paired`, else `unpaired`. It was read and
 			 * dropped, and every host listed as valid. */
 			e->valid = paired_len == 6 && memcmp(paired, "paired", 6) == 0;
+			/* OR `unlinked`, sec 1595: sent nothing from this node. */
+			e->unlinked = paired_len == 8 && memcmp(paired, "unlinked", 8) == 0;
 		}
 		from += listed;
 		if (!listed || from >= total) break;
@@ -3858,6 +3860,8 @@ static int node_siblings(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
  * sixteen or more of its key's hex digits. Two callers took the key prefix
  * alone, so once a node's devices were shown by name, Unlink and Set
  * address on a shown row answered "no such sibling". */
+static int sibling_link(fzn_rpc_t *c, int unlink, const uint8_t host_pubkey[32]);
+
 static int node_sibling_named(fzn_rpc_t *c, const char *name, size_t name_len, char hex[65]) {
 	if (!name_len || name_len > 64) return node_unasked(c, FZN_RPC_ERR_NO_PEER, "no such sibling");
 	fzn_rpc_sibling_list_resp_t *all = malloc(sizeof(*all));
@@ -3880,12 +3884,28 @@ static int node_sibling_named(fzn_rpc_t *c, const char *name, size_t name_len, c
 	return FZN_RPC_OK;
 }
 
-/* `remove peer KEY`, the sibling `name` names. */
+/* THE SIBLING `name` NAMES, UNLINKED, sec 1595: `remove sibling KEY`. It was
+ * `remove peer KEY`, which dropped the host's grant to this node -- what it
+ * may do here, not what it is sent -- and the next round's pairing pass
+ * paired it again, so fzp's `host-remove` said "nothing more is replicated
+ * to it" of a host that was sent everything. */
 static int node_sibling_remove(fzn_rpc_t *c, const char *name, size_t name_len) {
-	char hex[65], arg[16 + 64 + 1];
+	char hex[65];
+	uint8_t key[32];
 	const int rc = node_sibling_named(c, name, name_len, hex);
 	if (rc != FZN_RPC_OK) return rc;
-	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "peer %s", hex));
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return unreadable(c);
+	return sibling_link(c, 1, key);
+}
+
+/* AND LINKED AGAIN, by name. */
+static int node_sibling_relink(fzn_rpc_t *c, const char *name, size_t name_len) {
+	char hex[65];
+	uint8_t key[32];
+	const int rc = node_sibling_named(c, name, name_len, hex);
+	if (rc != FZN_RPC_OK) return rc;
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return unreadable(c);
+	return sibling_link(c, 0, key);
 }
 
 /* `lan_discover` on fuzznetd (sec 284): `fetch lan`, fuzznet sec 624, sends
@@ -5184,7 +5204,9 @@ static void siblings_each(void *ctx, const uint8_t *msg, size_t len) {
 		memcpy(e->address, fzn_members_local_sibling_row_where_ptr(b), where_len);
 		e->address_len = where_len;
 	}
-	e->valid = fzn_members_local_sibling_row_paired_get(b);
+	/* PAIRED 1, or 2 for unlinked here (sec 1595). */
+	e->valid = fzn_members_local_sibling_row_paired_get(b) == 1;
+	e->unlinked = fzn_members_local_sibling_row_paired_get(b) == 2;
 }
 
 int fzn_rpc_sibling_list(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
@@ -8446,6 +8468,10 @@ int fzn_rpc_sibling_remove(fzn_rpc_t *c, const char *name, size_t name_len) {
 	return node_sibling_remove(c, name, name_len);
 }
 
+int fzn_rpc_sibling_relink(fzn_rpc_t *c, const char *name, size_t name_len) {
+	return node_sibling_relink(c, name, name_len);
+}
+
 /* ---- step 6 (sec 281) ---- */
 
 /* WHAT THIS NODE HOLDS AND HAS GRANTED, IN BINARY, sec 1188: a row each,
@@ -8998,6 +9024,28 @@ int fzn_rpc_host_unrevoke(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
 	char arg[11 + 64 + 1], hex[65];
 	fzn_hex_encode(host_pubkey, 32, hex);
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "revocation %s", hex));
+}
+
+/* A SIBLING UNLINKED, OR LINKED AGAIN, sec 1595: `remove sibling KEY` and
+ * `add sibling KEY`, in binary where the node speaks it. */
+static int sibling_link(fzn_rpc_t *c, int unlink, const uint8_t host_pubkey[32]) {
+	{
+		int text = 0;
+		const int rc = revoke_binary(c, unlink ? FZN_MEMBERS_LOCAL_OP_UNLINK : FZN_MEMBERS_LOCAL_OP_RELINK,
+		                             host_pubkey, NULL, &text);
+		if (!text) return rc;
+	}
+	char arg[8 + 64 + 1], hex[65];
+	fzn_hex_encode(host_pubkey, 32, hex);
+	return node_ack(c, unlink ? "remove" : "add", arg, snprintf(arg, sizeof arg, "sibling %s", hex));
+}
+
+int fzn_rpc_host_unlink(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
+	return sibling_link(c, 1, host_pubkey);
+}
+
+int fzn_rpc_host_relink(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
+	return sibling_link(c, 0, host_pubkey);
 }
 
 /* ---- step 7 (sec 281) ---- */

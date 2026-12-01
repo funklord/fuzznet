@@ -20,6 +20,10 @@ with the other, and A, which has no pull peers, fetches from neither.
     e  A is stopped. C sets one of its own host cells and restarts; B,
        whose --root-at reaches nobody, reads C's value, which it can only
        have taken from C, as a round's pull peer (sec 586)
+    e2 B unlinks C (`remove sibling KEY`, sec 1595), and lists it unlinked;
+       C sets the cell again, and B's round, asking C nothing, still reads
+       the old value; B links C again (`add sibling KEY`) and its next
+       round reads the new one
 
     f  pieces placed on a host that went away, moved (sec 601): each host
        logs into small segments, B archives its own, and with the estate's
@@ -242,6 +246,57 @@ def main(argv):
 			finally:
 				c.stop()
 			print("livecheck: e: with the root away, B took C's setting from C")
+
+			# e2: C UNLINKED AT B, sec 1595: B's round asks C nothing, so a
+			# value C sets is not taken -- C's own round went before B was up,
+			# so nothing pushed it either -- and B lists C as unlinked; linked
+			# again, B's next round takes it.
+			def c_sets(tag, value):
+				c = daemon(run, tag, dirs["c"], socks["c"], extra=c_args)
+				try:
+					c.wait_for(ROUND_END_RE, "C's round")
+					expect(socks["c"], "c", "set setting host x/away %s" % value, "ok")
+				finally:
+					c.stop()
+
+			def b_reads(tag, then=None):
+				c = daemon(run, tag + "c", dirs["c"], socks["c"], extra=c_args)
+				try:
+					c.wait_for(ROUND_END_RE, "C's round")
+					b = daemon(run, tag + "b", dirs["b"], socks["b"], extra=b_args)
+					try:
+						b.wait_for(ROUND_END_RE, "B's round")
+						got = ask(socks["b"], "get setting host=%s x/away" % keys["c"]).strip()
+						if then:
+							then()
+						return got
+					finally:
+						b.stop()
+				finally:
+					c.stop()
+
+			b = daemon(run, "be2", dirs["b"], socks["b"], extra=b_args)
+			try:
+				b.wait_for(ROUND_END_RE, "B's round")
+				expect(socks["b"], "e2", "remove sibling " + keys["c"],
+				       "ok unlinked here only; it is not revoked")
+				expect(socks["b"], "e2", "remove sibling " + "00" * 32,
+				       "error no such host of this estate")
+				listed = ask(socks["b"], "list sibling")
+				if keys["c"] + "," not in listed or ",unlinked," not in listed:
+					raise failed("e2: B's listing does not name C unlinked: %r" % listed[:300])
+			finally:
+				b.stop()
+			c_sets("ce3", "2")
+			got = b_reads("e2u")
+			if got != "ok host 1":
+				raise failed("e2: with C unlinked, B read C's setting as %r, not still 1" % got)
+			got = b_reads("e2r", lambda: expect(socks["b"], "e2", "add sibling " + keys["c"], "ok"))
+			got = b_reads("e2l")
+			if got != "ok host 2":
+				raise failed("e2: linked again, B read C's setting as %r, not 2" % got)
+			print("livecheck: e2: C unlinked at B was asked nothing and listed unlinked; "
+			      "linked again, B took C's new setting")
 
 			# f: pieces moved off a gone keeper, sec 601.
 			logs = {k: os.path.join(scratch, "log-" + k) for k in ("a", "b", "c")}

@@ -19,10 +19,13 @@
  * AND RESETTING THIS HOST, sec 1215 (the holder, sec 1208: "possible but
  * hard"): its keys and state wiped and its node stopped, behind a warning
  * that it cannot be undone and the host's own name typed out in full.
- * NOT HERE, ON PURPOSE: removing a host. A person who has lost a phone and
- * finds a Remove button beside it will take it for the end of that phone's
- * access, and it is not -- a lost device's grant ends by k votes to revoke
- * it, which the governance view asks for. The view says where that is.
+ * AND UNLINKING A HOST, sec 1595 (the holder, 2026-12-01: "unlinking hosts
+ * should be done"): this host sends the chosen one nothing more, until it
+ * is linked again. A person who has lost a phone will take an unlink for the
+ * end of that phone's access, and it is not -- its grant ends by k votes to
+ * revoke it, which the governance view asks for -- so the first press only
+ * says that, and the user's other hosts still sending to it, and a second
+ * press on the same host unlinks it. The view says where revoking is.
  *
  * Through the typed client on the host's ask callback (`rpc_ask.h`), as the
  * contacts and devices views are. NO Q_OBJECT AND THEREFORE NO moc.
@@ -32,6 +35,7 @@
 
 #include "notebook_view.h"
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -72,6 +76,12 @@ public:
 	QString reset_phrase() const;
 	bool reset_host();
 	bool make_admin();
+	/* UNLINK THE CHOSEN HOST, sec 1595, or link an unlinked one again: the
+	 * first press on a linked host says what unlinking does not do, the
+	 * second unlinks it. Whether anything was done. `unlink_text` is the
+	 * button's words now. */
+	bool unlink();
+	QString unlink_text() const;
 	void set_chain_text(const QString &chain);
 	bool apply_chain();
 
@@ -107,6 +117,12 @@ private:
 	QString m_address_for; /* the host the address box was filled for */
 	QPushButton *m_back_up;
 	QPushButton *m_make_admin;
+	/* UNLINKING, sec 1595: each row's whole key and whether the node has it
+	 * unlinked, and the row a first press armed, -1 for none. */
+	QPushButton *m_unlink;
+	QStringList m_row_keys; /* hex, 64 */
+	QList<bool> m_row_unlinked;
+	int m_unlink_armed = -1;
 	QLineEdit *m_given;   /* the chain a grant answered, read-only */
 	QLineEdit *m_chain;   /* a chain given to this host */
 	QPushButton *m_apply;

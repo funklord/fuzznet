@@ -424,13 +424,19 @@ typedef enum fzn_persist_slot {
 	 * restart between the two does not lose what the user did.
 	 * `node/groups.h` keeps it. sec 951. */
 	FZN_PERSIST_GROUP_LOST = 71u,
+	/* Per host, keyed by its key: a sibling this host has unlinked, and
+	 * when -- sent nothing, paired to no more, named to nobody, until it is
+	 * linked again. A heard row's layout, the time being the unlink's.
+	 * CORE: lost, the host is paired again and sent to. `node/siblings.h`
+	 * keeps it. sec 1595. */
+	FZN_PERSIST_HOST_UNLINKED = 72u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 72u
+#define FZN_PERSIST_SLOT_END 73u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

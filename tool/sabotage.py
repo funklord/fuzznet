@@ -2458,6 +2458,16 @@ SABOTAGES = [
 		"that arrives wrong. sec 370",
 	),
 	(
+		"siblings-list-passes-over-unlinked",
+		"node/siblings.c",
+		"\tif (in->store && fzn_node_siblings_unlinked(in->store, host, NULL))\n\t\treturn 1;",
+		"\tif (0)\n\t\treturn 1;",
+		"the siblings' listing passes over a host unlinked here: every way "
+		"a host reaches its siblings -- the round, the pairing pass, settling, "
+		"sealing, the devices offered to contacts -- reads it, so a host "
+		"listed after an unlink is sent everything as before. sec 1595",
+	),
+	(
 		"serve-drains-a-burst-in-one-pass",
 		"node/serve.c",
 		"\t} while (++n < most && more.fd >= 0",
@@ -15332,8 +15342,8 @@ SABOTAGES = [
 	(
 		"siblings-list-says-room",
 		"node/siblings.c",
-		"\treturn in.n > cap ? FZN_NODE_SIBLINGS_ROOM : FZN_NODE_SIBLINGS_OK;\n",
-		"\treturn in.n > cap ? FZN_NODE_SIBLINGS_BACKEND : FZN_NODE_SIBLINGS_OK;\n",
+		"\tin.store = store->load ? store : NULL;\n\tif (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))\n\t\treturn FZN_NODE_SIBLINGS_BACKEND;\n\t*count = in.n;\n\treturn in.n > cap ? FZN_NODE_SIBLINGS_ROOM : FZN_NODE_SIBLINGS_OK;\n",
+		"\tin.store = store->load ? store : NULL;\n\tif (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))\n\t\treturn FZN_NODE_SIBLINGS_BACKEND;\n\t*count = in.n;\n\treturn in.n > cap ? FZN_NODE_SIBLINGS_BACKEND : FZN_NODE_SIBLINGS_OK;\n",
 		"a 65th sibling reads as a store that would not list, and pairing, pulling and settling over the estate's machines stop -- sec 704",
 	),
 	(
@@ -21435,7 +21445,7 @@ SABOTAGES = [
 	(
 		"rpc-siblings-binary-unpaired-valid",
 		"local/rpc.c",
-		"\te->valid = fzn_members_local_sibling_row_paired_get(b);\n",
+		"\te->valid = fzn_members_local_sibling_row_paired_get(b) == 1;\n",
 		"\te->valid = 1;\n",
 		"an unpaired host read in binary is listed as valid -- sec 1176",
 	),

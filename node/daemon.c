@@ -7646,18 +7646,57 @@ static int siblings_gather(uint8_t (**hosts_out)[FZN_PUBKEY_LEN], size_t *n_out)
 	                             : 0u)
 	               != FZN_NODE_SIBLINGS_OK)
 		return 0;
-	/* AND THE MEMBERS PAIRED INTO THIS NODE, each once. */
+	/* AND THE MEMBERS PAIRED INTO THIS NODE, each once -- but not one
+	 * unlinked here (sec 1595), which still holds its pairing into this host,
+	 * unlinking revoking nothing, and is listed once below as unlinked. */
 	if (running_admin && running_admin->state)
 		for (i = 0; i < running_admin->state->peer_count && n < hosts_room.cap; i++) {
 			const fzn_node_peer_t *pe = &running_admin->state->peers[i];
 
-			if (fzn_node_peer_contact(&running_admin->state->config, pe))
+			if (fzn_node_peer_contact(&running_admin->state->config, pe)
+			    || fzn_node_siblings_unlinked(node_apply.store, pe->sender, NULL))
 				continue;
 			for (k = 0; k < n && memcmp(hosts[k], pe->sender, FZN_PUBKEY_LEN) != 0; k++)
 				;
 			if (k == n)
 				memcpy(hosts[n++], pe->sender, FZN_PUBKEY_LEN);
 		}
+	/* AND EVERY ONE UNLINKED HERE, sec 1595, so it can be linked again. */
+	{
+		static struct key_room unlinked_room;
+		size_t u = 0, j;
+
+		for (;;) {
+			fzn_node_siblings_err_t e = fzn_node_siblings_list_unlinked(
+			        node_apply.store, unlinked_room.keys, unlinked_room.cap, &u);
+
+			if (e == FZN_NODE_SIBLINGS_OK)
+				break;
+			if (e != FZN_NODE_SIBLINGS_ROOM)
+				return 0;
+			free(unlinked_room.keys);
+			unlinked_room.cap = u + FZN_NODE_SIBLINGS_MAX;
+			if (!(unlinked_room.keys = calloc(unlinked_room.cap, sizeof(*unlinked_room.keys)))) {
+				unlinked_room.cap = 0;
+				return 0;
+			}
+		}
+		for (j = 0; j < u; j++) {
+			if (n == hosts_room.cap) {
+				size_t room = hosts_room.cap + u + FZN_NODE_SIBLINGS_MAX;
+				uint8_t (*grown)[FZN_PUBKEY_LEN] = realloc(hosts_room.keys, room * sizeof(*grown));
+
+				if (!grown)
+					return 0;
+				hosts_room.keys = hosts = grown;
+				hosts_room.cap = room;
+			}
+			for (k = 0; k < n && memcmp(hosts[k], unlinked_room.keys[j], FZN_PUBKEY_LEN) != 0; k++)
+				;
+			if (k == n)
+				memcpy(hosts[n++], unlinked_room.keys[j], FZN_PUBKEY_LEN);
+		}
+	}
 	*hosts_out = hosts;
 	*n_out = n;
 	return 1;
@@ -7669,7 +7708,8 @@ static int siblings_gather(uint8_t (**hosts_out)[FZN_PUBKEY_LEN], size_t *n_out)
  * `host/name`, raw, empty for none. */
 struct sibling_fact {
 	char where[FZN_NODE_SETTINGS_HOST_MAX + 8u];
-	int paired, heard;
+	/* UNLINKED here, sec 1595: sent nothing, whatever pairings stand. */
+	int paired, heard, unlinked;
 	uint64_t heard_s;
 	uint8_t name[32];
 	size_t name_len;
@@ -7695,6 +7735,7 @@ static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
 		(void)snprintf(f->where + w, sizeof(f->where) - w, ":%u", (unsigned)port);
 	} else
 		f->where[0] = '\0';
+	f->unlinked = fzn_node_siblings_unlinked(node_apply.store, host, NULL);
 	f->paired = fzn_node_pairing_load(node_apply.store, host, &pairing) == FZN_PERSIST_OK;
 	fzn_wipe(&pairing, sizeof(pairing));
 	for (j = 0; !f->paired && running_admin && running_admin->state
@@ -7715,6 +7756,63 @@ static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
 	}
 }
 
+/* `remove sibling KEY` and `add sibling KEY`, sec 1595: a sibling this host
+ * sends nothing more, and linked again. Unlinking is what a lost device is
+ * SENT, and only that -- its grants stand until k votes revoke it, and the
+ * user's other hosts send to it until each is told -- so the answer says
+ * both. This node's own user only, a host this one knows only, and never
+ * this host itself. */
+static size_t sibling_link_local(fzn_origin_t origin, int unlink, const uint8_t *rest,
+                                 size_t rest_len, char *reply, size_t cap)
+{
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	uint8_t key[FZN_PUBKEY_LEN];
+	size_t n = 0, i;
+	fzn_node_siblings_err_t err;
+
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied which hosts this host sends to is its own "
+		                                    "user's\n");
+	if (rest_len != 1u + 2u * FZN_PUBKEY_LEN || rest[0] != ' ')
+		return (size_t)snprintf(reply, cap, "malformed %s sibling KEY\n", unlink ? "remove" : "add");
+	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+		const int hi = fzn_hex_digit(rest[1u + 2u * i]), lo = fzn_hex_digit(rest[2u + 2u * i]);
+
+		if (hi < 0 || lo < 0)
+			return (size_t)snprintf(reply, cap, "malformed %s sibling KEY\n",
+			                        unlink ? "remove" : "add");
+		key[i] = (uint8_t)(hi << 4 | lo);
+	}
+	if (!node_apply.store || !routing_self)
+		return (size_t)snprintf(reply, cap, "error this node keeps no estate\n");
+	if (memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0)
+		return (size_t)snprintf(reply, cap, "error that is this host\n");
+	if (!unlink) {
+		if (!fzn_node_siblings_unlinked(node_apply.store, key, NULL))
+			return (size_t)snprintf(reply, cap, "error that host is not unlinked here\n");
+		err = fzn_node_siblings_relink(node_apply.store, key);
+		if (err != FZN_NODE_SIBLINGS_OK)
+			return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_siblings_err_str(err));
+		say(FZN_ENTRY_INFO, "node/siblings", "a sibling linked again: %02x%02x%02x%02x",
+		    key[0], key[1], key[2], key[3]);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!siblings_gather(&hosts, &n))
+		return (size_t)snprintf(reply, cap, "error the siblings would not read\n");
+	for (i = 0; i < n && memcmp(hosts[i], key, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (i == n)
+		return (size_t)snprintf(reply, cap, "error no such host of this estate\n");
+	err = fzn_node_siblings_unlink(node_apply.store, key, wall_ms() * 1000u);
+	if (err != FZN_NODE_SIBLINGS_OK)
+		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_siblings_err_str(err));
+	say(FZN_ENTRY_INFO, "node/siblings",
+	    "a sibling unlinked: %02x%02x%02x%02x, sent nothing more from this host; its grants "
+	    "stand",
+	    key[0], key[1], key[2], key[3]);
+	return (size_t)snprintf(reply, cap, "ok unlinked here only; it is not revoked\n");
+}
+
 static size_t sibling_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                             size_t cap)
 {
@@ -7725,8 +7823,12 @@ static size_t sibling_local(fzn_origin_t origin, const fzn_request_t *request, c
 	const uint8_t *arg = request->arg;
 	size_t arg_len = request->arg_len;
 
-	if (request->parsed != FZN_VERB_LIST || !arg || arg_len < 7u || memcmp(arg, "sibling", 7u) != 0
-	    || (arg_len > 7u && arg[7] != ' '))
+	if (!arg || arg_len < 7u || memcmp(arg, "sibling", 7u) != 0 || (arg_len > 7u && arg[7] != ' '))
+		return 0;
+	if (request->parsed == FZN_VERB_REMOVE || request->parsed == FZN_VERB_ADD)
+		return sibling_link_local(origin, request->parsed == FZN_VERB_REMOVE, arg + 7u,
+		                          arg_len - 7u, reply, cap);
+	if (request->parsed != FZN_VERB_LIST)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied where this estate's hosts are is its own "
@@ -7763,7 +7865,8 @@ static size_t sibling_local(fzn_origin_t origin, const fzn_request_t *request, c
 		else
 			(void)snprintf(name, sizeof(name), "-");
 		len += snprintf(entry + len, sizeof(entry) - (size_t)len, ",%s,%s,%s,%s",
-		                f.where[0] ? f.where : "-", f.paired ? "paired" : "unpaired", heard, name);
+		                f.where[0] ? f.where : "-",
+		                f.unlinked ? "unlinked" : f.paired ? "paired" : "unpaired", heard, name);
 		/* A PAGE IS WHAT FITS: the next one starts at the first left out. */
 		if (len <= 0 || at + (size_t)len + 2u > cap)
 			break;
@@ -21941,6 +22044,28 @@ static int local_act(int fd, fzn_origin_t origin, situ_view_t v)
  * `remove revocation KEY`, run as the socket runs a line; a revocation's
  * answer -- `ok KEY [already] keeping CUT|nothing` -- said as a row, then
  * ok, and a refusal as a STATUS in the verb's words. */
+/* A SIBLING UNLINKED OR LINKED AGAIN, IN BINARY, sec 1595: the text verb's
+ * line run, its answer a STATUS in its words. */
+static int local_sibling_link(int fd, fzn_origin_t origin, situ_view_t v)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	const int unlink = fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_UNLINK;
+	char arg[16u + 2u * FZN_PUBKEY_LEN], hex[2u * FZN_PUBKEY_LEN + 1u];
+	situ_view_t b;
+	size_t n;
+
+	if ((unlink ? fzn_members_local_message_body_unlink_view(v, &b)
+	            : fzn_members_local_message_body_relink_view(v, &b))
+	    != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a members request"), 0;
+	hex_of(fzn_members_local_host_ask_key_ptr(b), FZN_PUBKEY_LEN, hex);
+	n = (size_t)snprintf(arg, sizeof(arg), "sibling %s", hex);
+	n = sibling_link_local(origin, unlink, (const uint8_t *)arg + 7u, n - 7u, reply,
+	                       sizeof(reply) - 1u);
+	reply[n] = '\0';
+	return verb_status(fd, reply, n);
+}
+
 static int local_revoke(int fd, fzn_origin_t origin, situ_view_t v)
 {
 	static char reply[FZN_REPLY_MAX + 1u];
@@ -22083,6 +22208,9 @@ static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return local_revoke(fd, origin, v);
 	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_GRANT)
 		return local_grant_admin(fd, origin, v);
+	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_UNLINK
+	    || fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_RELINK)
+		return local_sibling_link(fd, origin, v);
 	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_SELF)
 		return running_admin ? local_self(fd, origin)
 		                     : (local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no estate"), 0);
@@ -22098,7 +22226,8 @@ static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		if (memcmp(hosts[i], routing_self, FZN_PUBKEY_LEN) == 0)
 			continue;
 		sibling_fact_of(hosts[i], now, now_us, &f);
-		if (fzn_members_local_sibling_row_build(row, sizeof(row), hosts[i], (uint8_t)(f.paired ? 1 : 0),
+		if (fzn_members_local_sibling_row_build(row, sizeof(row), hosts[i],
+		                                        (uint8_t)(f.unlinked ? 2 : f.paired ? 1 : 0),
 		                                        (uint8_t)(f.heard ? 1 : 0), f.heard_s, (const uint8_t *)f.where,
 		                                        (uint32_t)strlen(f.where), f.name, (uint32_t)f.name_len,
 		                                        &row_len)

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  siblings=128 sibling_row=129 capabilities=130 capability_row=131 grants=132 grant_row=133 invite=134 invite_row=135 waiting=136 waiting_row=137 answer=138 roots=139 root_row=140 quorum_row=141 votes=142 vote_row=143 successions=144 rekey_row=145 staged=146 staged_row=147 presets=148 preset_row=149 self=150 self_row=151 act=152 revoke=153 revoked=154 unrevoke=155 grant=156 granted=157
+  siblings=128 sibling_row=129 capabilities=130 capability_row=131 grants=132 grant_row=133 invite=134 invite_row=135 waiting=136 waiting_row=137 answer=138 roots=139 root_row=140 quorum_row=141 votes=142 vote_row=143 successions=144 rekey_row=145 staged=146 staged_row=147 presets=148 preset_row=149 self=150 self_row=151 act=152 revoke=153 revoked=154 unrevoke=155 grant=156 granted=157 unlink=158 relink=159
 
 enum act_kind : u8 unknown=error
   root_add=0 root_remove=1 quorum=2 vote_against=3 succession=4 staged_confirm=5 preset=6 vote_setting=7
@@ -98,6 +98,8 @@ struct message size=2..1436
   body case 155: unrevoke host_ask
   body case 156: grant host_ask
   body case 157: granted granted_row
+  body case 158: unlink host_ask
+  body case 159: relink host_ask
   body case default: error
 
 struct nothing size=0
@@ -137,7 +139,7 @@ struct self_row size=84..148
 
 struct sibling_row size=45..336
   @0x0000   32        u8         key  big
-  @0x0020   1         u8         paired  max=1
+  @0x0020   1         u8         paired  max=2
   @0x0021   1         u8         heard  max=1
   @0x0022   8         u64        heard_s  big
   @0x002a   2         u16        where_len  big max=259

@@ -63798,7 +63798,7 @@ is the register, rewritten in place as features land; "where" says where each li
 
 | Feature | In fuzznet | Still in a consumer, to move | Missing |
 |---|---|---|---|
-| Identity, estate, roots, k, revocation, succession, governance | protocol, state, `governance_view`, `devices_view` (a device invited or joined by code, secs 1122-1123), `hosts_view` (sec 1124), `forks_view` (decided apart, sec 1127) | fuzzypickles' Hosts page, waiting on the holder's word on removing a host (their `#hosts-unlink`); Setup hosts `devices_view` | none -- identity reset, on `hosts_view` (sec 1215), and join by request (secs 1288, its J1-J3), which sec 1127 left out, built on the holder's word of sec 1208; backup on `hosts_view` (sec 1133) |
+| Identity, estate, roots, k, revocation, succession, governance | protocol, state, `governance_view`, `devices_view` (a device invited or joined by code, secs 1122-1123), `hosts_view` (sec 1124), `forks_view` (decided apart, sec 1127) | fuzzypickles' Hosts page, its unlink now fuzznet's (sec 1595, their `#hosts-unlink` answered by the holder); Setup hosts `devices_view` | none -- identity reset, on `hosts_view` (sec 1215), and join by request (secs 1288, its J1-J3), which sec 1127 left out, built on the holder's word of sec 1208; backup on `hosts_view` (sec 1133) |
 | Pairing, joining, invites, cards | protocol, `qr_view` encode, QR decode (`qr/decode.c`, by `qrcheck`, sec 1095), own addresses for a card (`net/own_address.c`, sec 1094); a code scanned on `devices_view` through it (sec 1158), and the recogniser a backend any consumer calls (sec 1213) | | |
 | Contacts, requests, suspension, names | protocol, state, `contacts_view` (sec 1107) with each contact's state (sec 1118) | none: fuzzypickles hosts `contacts_view` (their 34e350cc) | |
 | Chat, 1:1 and groups: lines, attachments, read state, history | protocol, state; a group's read position, every conversation's unread in one reply, a read at the held position silent (sec 1084), every conversation's newest line in one reply (sec 1136); `conversation_view` for a contact or group, with delivery marks (secs 1126, 1128); `group_view`, a group's members and admins (sec 1143); each conversation's menu (sec 1144) | none: fuzzypickles hosts the conversation, conversations and group views, and its window and terminal read and set a group's position on the node since 2026-11-12 (sec 1084; their word, 2026-11-30) | |
@@ -80494,3 +80494,70 @@ number is answered twice with different replies. Against a daemon with sec
 1593 alone the file was not whole after 60 s; against one with this
 section's drain alone, A answered three numbers twice differently; with
 both, the file took 2.0 to 2.5 s.
+
+## 1595. Unlinking a host: sent nothing, not revoked
+
+**The holder, 2026-12-01: "unlinking hosts should be done."** That answers
+fuzzypickles' `#hosts-unlink`. Their Hosts page had an Unlink button (their
+sec 159), and ours left removal out on purpose (sec 1124). The question
+was whether they follow ours or fuzznet offers an unlink that says what
+it does not do. It is the second.
+
+**What it is.** fuzzypickles' sec 159 measured the distinction first:
+revoking stops what a host may DO, unlinking stops what it is SENT. Here a
+host's siblings are every estate member whose prekey it keeps, paired by
+the round (sec 579), so dropping a pairing would last one round. The mark
+is a slot of its own, `FZN_PERSIST_HOST_UNLINKED` (72, core: lost, the
+host is paired and sent to again), keyed by the host, in the heard row's
+layout (`node/heard_row.situ`: a version, then the time of the unlink).
+`fzn_node_siblings_list` passes over a marked host, and every way this
+host reaches its siblings reads that listing: the round's sibling
+targets, the pairing pass, settling lines, sealing copies, and the
+devices offered to contacts. So one test of the mark covers them all.
+`list sibling` still names it, PAIRED `unlinked` (2 in binary, the
+`sibling_row.paired` bound widened), so it can be linked again. The
+members this host serves are gathered without it, since an unlinked host
+still holds its pairing here.
+
+**What it is not, said wherever it is offered.** It does not revoke: the
+host may still ask for whatever its grants allow, and a revocation by k
+votes ends that. It is local: the user's other hosts send to it until each
+is told. Whether an unlink should travel the estate, as a revocation
+does, stays the holder's question, as fuzzypickles left it. This host's
+pairing to the unlinked host is kept: `fzn_node_pairing_estate` reads
+this host's estate from its pairings, and keeping it lets a re-link
+resume at once.
+
+**The ways in:**
+- `remove sibling KEY` and `add sibling KEY` in text, ops `unlink` (158)
+  and `relink` (159) in `node/members_local.situ`. Refused for this host
+  itself, and an unlink for a host this one does not know.
+- The typed client's `fzn_rpc_host_unlink`/`_relink`, and
+  `fzn_rpc_sibling_entry_t.unlinked`.
+- `fzn_rpc_sibling_remove` by name, and `fzn_rpc_sibling_relink`.
+- The command line's `host-remove` and a new `host-link`.
+- `hosts_view`'s "Unlink this host...". The first press only says what
+  unlinking does not do, a press armed for one host is disarmed by
+  choosing another, and the second press unlinks. An unlinked host's row
+  reads `unlinked`, and its button links it again.
+
+**A fault fixed on the way.** `fzn_rpc_sibling_remove`, the command line's
+`host-remove` since the port of sec 1583, sent `remove peer KEY`. That
+drops the host's grant to this node, which is what it may do here, not
+what it is sent, and the next round's pairing pass paired it again. It
+printed "nothing more is replicated to it" about a host that was sent
+everything. It now unlinks.
+
+**Tests:**
+- apply_test: two of 300 siblings unlinked are listed no more, listed as
+  unlinked with their time, and listed again once linked. The fixture's
+  store is now keyed by slot as well as subject, as every backend is.
+- rpc_test: an unlinked row read as unlinked in binary and in text, and an
+  unlink sent as its op with the key.
+- hosts_view_test: the two presses, the disarm, the row shown, and linking
+  again.
+- live_siblings phase e2: B unlinks C and lists it unlinked, and a bad key
+  is refused. C sets a cell, and B's round, asking C nothing, still reads
+  the old value; linked again, B's next round reads the new one. With the
+  listing's filter sabotaged, e2 failed: B read the new value.
+- Sabotage `siblings-list-passes-over-unlinked` CAUGHT by apply_test.

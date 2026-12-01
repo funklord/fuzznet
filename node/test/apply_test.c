@@ -2097,14 +2097,17 @@ static void test_a_capability_held(void)
  * routing manifest came out empty, and clears were never forgotten again.
  * Forgetting 300 takes two of the walk's batches of 256. */
 #define MANY_ROWS 3400u
+/* KEYED BY SLOT AND SUBJECT, as every backend is: the siblings' unlinked
+ * marks (sec 1595) share their hosts' subjects with the prekeys. */
 static struct {
+	fzn_persist_slot_t slot;
 	uint8_t subject[FZN_PUBKEY_LEN];
 	uint8_t bytes[FZN_SETTING_MAX + 32u];
 	size_t len;
 	int used;
 } many_rows[MANY_ROWS];
 
-static int many_find(const uint8_t *subject, int make)
+static int many_find(fzn_persist_slot_t slot, const uint8_t *subject, int make)
 {
 	size_t i, free_one = MANY_ROWS;
 
@@ -2114,12 +2117,13 @@ static int many_find(const uint8_t *subject, int make)
 				free_one = i;
 			continue;
 		}
-		if (memcmp(many_rows[i].subject, subject, FZN_PUBKEY_LEN) == 0)
+		if (many_rows[i].slot == slot && memcmp(many_rows[i].subject, subject, FZN_PUBKEY_LEN) == 0)
 			return (int)i;
 	}
 	if (!make || free_one == MANY_ROWS)
 		return -1;
 	many_rows[free_one].used = 1;
+	many_rows[free_one].slot = slot;
 	memcpy(many_rows[free_one].subject, subject, FZN_PUBKEY_LEN);
 	return (int)free_one;
 }
@@ -2127,10 +2131,9 @@ static int many_find(const uint8_t *subject, int make)
 static int many_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out,
                      size_t cap, size_t *len)
 {
-	int i = many_find(subject, 0);
+	int i = many_find(slot, subject, 0);
 
 	(void)ctx;
-	(void)slot;
 	if (i < 0 || many_rows[i].len > cap)
 		return 0;
 	memcpy(out, many_rows[i].bytes, many_rows[i].len);
@@ -2144,10 +2147,9 @@ static int many_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	int i;
 
 	(void)ctx;
-	(void)slot;
 	if (len > sizeof(many_rows[0].bytes))
 		return 0;
-	i = many_find(subject, 1);
+	i = many_find(slot, subject, 1);
 	if (i < 0)
 		return 0;
 	memcpy(many_rows[i].bytes, bytes, len);
@@ -2157,10 +2159,9 @@ static int many_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 
 static int many_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject)
 {
-	int i = many_find(subject, 0);
+	int i = many_find(slot, subject, 0);
 
 	(void)ctx;
-	(void)slot;
 	if (i >= 0)
 		many_rows[i].used = 0;
 	return 1;
@@ -2172,9 +2173,8 @@ static int many_each(void *ctx, fzn_persist_slot_t slot,
 	size_t i;
 
 	(void)ctx;
-	(void)slot;
 	for (i = 0; i < MANY_ROWS; i++)
-		if (many_rows[i].used && !fn(arg, many_rows[i].subject))
+		if (many_rows[i].used && many_rows[i].slot == slot && !fn(arg, many_rows[i].subject))
 			break;
 	return 1;
 }
@@ -2561,6 +2561,36 @@ static void test_siblings_of_hundreds(void)
 	              && fzn_node_siblings_list(&store, hosts, 300u, &count) == FZN_NODE_SIBLINGS_OK
 	              && count == 300u,
 	      "300 siblings into 64 did not say how many, or did not all list into room");
+	/* UNLINKED, sec 1595: two of them unlinked are listed no more, the
+	 * listing of the unlinked has them with when, and linked again they are
+	 * back; relinking one never unlinked is no fault. */
+	{
+		static uint8_t gone[4][FZN_PUBKEY_LEN];
+		uint64_t at = 0;
+		size_t n_gone = 0;
+
+		CHECK(fzn_node_siblings_unlink(&store, hosts[5], 1234u) == FZN_NODE_SIBLINGS_OK
+		              && fzn_node_siblings_unlink(&store, hosts[200], 99u) == FZN_NODE_SIBLINGS_OK
+		              && fzn_node_siblings_unlinked(&store, hosts[5], &at) && at == 1234u
+		              && !fzn_node_siblings_unlinked(&store, hosts[6], NULL),
+		      "an unlinked sibling was not marked, with when, or one not unlinked was");
+		memcpy(member, hosts[5], sizeof(member));
+		CHECK(fzn_node_siblings_list(&store, hosts, 300u, &count) == FZN_NODE_SIBLINGS_OK
+		              && count == 298u,
+		      "the siblings listed two unlinked ones");
+		for (i = 0; i < count && memcmp(hosts[i], member, sizeof(member)) != 0; i++)
+			;
+		CHECK(i == count, "an unlinked sibling was listed");
+		CHECK(fzn_node_siblings_list_unlinked(&store, gone, 4u, &n_gone) == FZN_NODE_SIBLINGS_OK
+		              && n_gone == 2u,
+		      "the unlinked were not listed as unlinked");
+		CHECK(fzn_node_siblings_relink(&store, member) == FZN_NODE_SIBLINGS_OK
+		              && fzn_node_siblings_relink(&store, hosts[6]) == FZN_NODE_SIBLINGS_OK
+		              && !fzn_node_siblings_unlinked(&store, member, NULL)
+		              && fzn_node_siblings_list(&store, hosts, 300u, &count) == FZN_NODE_SIBLINGS_OK
+		              && count == 299u,
+		      "a sibling linked again was not listed again");
+	}
 }
 
 int main(void)

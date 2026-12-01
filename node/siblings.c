@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "../constant_time/constant_time.h"
+#include "../wire/generated/heard_row.h"
+#include "../wire/generated/heard_row_build.h"
 
 const char *fzn_node_siblings_err_str(fzn_node_siblings_err_t err)
 {
@@ -77,12 +79,72 @@ fzn_node_siblings_err_t fzn_node_siblings_prekey(const fzn_persist_ops_t *store,
 struct siblings_into {
 	uint8_t (*hosts)[FZN_PUBKEY_LEN];
 	size_t cap, n;
+	/* The store asked whether each is unlinked; NULL lists every one. */
+	const fzn_persist_ops_t *store;
 };
+
+/* AN UNLINKED MARK, sec 1595, in `node/heard_row.situ`'s layout: the
+ * version, then the time -- here the unlink's. */
+#define UNLINKED_LEN FZN_HEARD_ROW_FZN_HEARD_SIZE_FIXED
+
+int fzn_node_siblings_unlinked(const fzn_persist_ops_t *store, const uint8_t host[FZN_PUBKEY_LEN],
+                               uint64_t *at_us)
+{
+	uint8_t row[UNLINKED_LEN + 1u];
+	size_t len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (at_us)
+		*at_us = 0;
+	if (!store || !store->load || !host
+	    || !store->load(store->ctx, FZN_PERSIST_HOST_UNLINKED, host, row, sizeof(row), &len)
+	    || len != UNLINKED_LEN)
+		return 0;
+	situ_msg_init(&m, row, (uint32_t)len);
+	if (fzn_heard_row_fzn_heard_view(&m, 0u, &v) != SITU_OK
+	    || fzn_heard_row_fzn_heard_validate(v) != SITU_OK)
+		return 0;
+	if (at_us)
+		*at_us = fzn_heard_row_fzn_heard_at_us_get(v);
+	return 1;
+}
+
+fzn_node_siblings_err_t fzn_node_siblings_unlink(const fzn_persist_ops_t *store,
+                                                 const uint8_t host[FZN_PUBKEY_LEN],
+                                                 uint64_t at_us)
+{
+	uint8_t row[UNLINKED_LEN];
+	uint32_t wrote = 0;
+
+	if (!store || !store->save || !host)
+		return FZN_NODE_SIBLINGS_MALFORMED;
+	if (fzn_heard_row_fzn_heard_build(row, sizeof(row), 1u, at_us, &wrote) != SITU_OK
+	    || wrote != UNLINKED_LEN)
+		return FZN_NODE_SIBLINGS_MALFORMED;
+	return store->save(store->ctx, FZN_PERSIST_HOST_UNLINKED, host, row, sizeof(row))
+	               ? FZN_NODE_SIBLINGS_OK
+	               : FZN_NODE_SIBLINGS_BACKEND;
+}
+
+fzn_node_siblings_err_t fzn_node_siblings_relink(const fzn_persist_ops_t *store,
+                                                 const uint8_t host[FZN_PUBKEY_LEN])
+{
+	if (!store || !store->remove || !host)
+		return FZN_NODE_SIBLINGS_MALFORMED;
+	return store->remove(store->ctx, FZN_PERSIST_HOST_UNLINKED, host) ? FZN_NODE_SIBLINGS_OK
+	                                                                  : FZN_NODE_SIBLINGS_BACKEND;
+}
 
 static int sibling_into(void *arg, const uint8_t host[FZN_PUBKEY_LEN])
 {
 	struct siblings_into *in = arg;
 
+	/* NOT ONE UNLINKED HERE, sec 1595: every caller of the listing is a way
+	 * this host reaches its siblings, and an unlinked one is reached by
+	 * none. */
+	if (in->store && fzn_node_siblings_unlinked(in->store, host, NULL))
+		return 1;
 	if (in->n < in->cap)
 		memcpy(in->hosts[in->n], host, FZN_PUBKEY_LEN);
 	in->n++;
@@ -103,7 +165,29 @@ fzn_node_siblings_err_t fzn_node_siblings_list(const fzn_persist_ops_t *store,
 	in.hosts = hosts;
 	in.cap = cap;
 	in.n = 0;
+	in.store = store->load ? store : NULL;
 	if (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))
+		return FZN_NODE_SIBLINGS_BACKEND;
+	*count = in.n;
+	return in.n > cap ? FZN_NODE_SIBLINGS_ROOM : FZN_NODE_SIBLINGS_OK;
+}
+
+fzn_node_siblings_err_t fzn_node_siblings_list_unlinked(const fzn_persist_ops_t *store,
+                                                        uint8_t (*hosts)[FZN_PUBKEY_LEN],
+                                                        size_t cap, size_t *count)
+{
+	struct siblings_into in;
+
+	if (!count)
+		return FZN_NODE_SIBLINGS_MALFORMED;
+	*count = 0;
+	if (!store || (!store->list && !store->each) || (!hosts && cap))
+		return FZN_NODE_SIBLINGS_MALFORMED;
+	in.hosts = hosts;
+	in.cap = cap;
+	in.n = 0;
+	in.store = NULL;
+	if (!fzn_persist_each(store, FZN_PERSIST_HOST_UNLINKED, sibling_into, &in))
 		return FZN_NODE_SIBLINGS_BACKEND;
 	*count = in.n;
 	return in.n > cap ? FZN_NODE_SIBLINGS_ROOM : FZN_NODE_SIBLINGS_OK;

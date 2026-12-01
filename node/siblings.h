@@ -71,12 +71,44 @@ fzn_node_siblings_err_t fzn_node_siblings_prekey(const fzn_persist_ops_t *store,
                                                  const uint8_t host[FZN_PUBKEY_LEN],
                                                  uint8_t out[FZN_PREKEY_LEN_TOTAL]);
 
-/* Every host whose prekey is kept, walked into `hosts`: BACKEND when the
+/* Every host whose prekey is kept and is not unlinked here (sec 1595),
+ * walked into `hosts`: BACKEND when the
  * store will not, ROOM with `*count` the number kept when more than `cap`
  * are. It was BACKEND past `cap`, and every caller read a 65th sibling as a
  * store that would not list. */
 fzn_node_siblings_err_t fzn_node_siblings_list(const fzn_persist_ops_t *store,
                                                uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t cap,
                                                size_t *count);
+
+/*
+ * UNLINKING A SIBLING, sec 1595: this host sends `host` nothing more, pairs
+ * to it no more, and names it to nobody -- `fzn_node_siblings_list` passes
+ * over it -- until it is linked again. It is what a lost device is SENT,
+ * and only that: it revokes nothing, so the device may still ask for
+ * whatever its grants allow (a revocation by k votes ends that), and it is
+ * this host's alone, so the user's other hosts send to it until each is
+ * told. `at_us` is when, kept for the listing. OK, MALFORMED for a store
+ * that cannot save, BACKEND when it would not.
+ */
+fzn_node_siblings_err_t fzn_node_siblings_unlink(const fzn_persist_ops_t *store,
+                                                 const uint8_t host[FZN_PUBKEY_LEN],
+                                                 uint64_t at_us);
+
+/* LINKED AGAIN: the mark gone, the host listed, paired and sent to as
+ * before. OK when it is gone, never having been there included;
+ * MALFORMED for a store that cannot forget. */
+fzn_node_siblings_err_t fzn_node_siblings_relink(const fzn_persist_ops_t *store,
+                                                 const uint8_t host[FZN_PUBKEY_LEN]);
+
+/* 1 when `host` is unlinked here, with when into `at_us` (may be NULL); 0
+ * when it is not, or the mark will not read. */
+int fzn_node_siblings_unlinked(const fzn_persist_ops_t *store, const uint8_t host[FZN_PUBKEY_LEN],
+                               uint64_t *at_us);
+
+/* Every host unlinked here, walked into `hosts` as `fzn_node_siblings_list`
+ * walks the linked: the hosts it passes over, for a listing that says so. */
+fzn_node_siblings_err_t fzn_node_siblings_list_unlinked(const fzn_persist_ops_t *store,
+                                                        uint8_t (*hosts)[FZN_PUBKEY_LEN],
+                                                        size_t cap, size_t *count);
 
 #endif /* FZN_NODE_SIBLINGS_H */

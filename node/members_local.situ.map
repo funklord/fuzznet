@@ -148,6 +148,10 @@ struct message size=2..1436 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.granted                   offset=AbsoluteStatic(0x02) size=Bounded(181, 1434) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.granted.chain_len         offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   message.body.granted.chain             offset=AbsoluteStatic(0x04) size=Bounded(179, 1432) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.unlink                    offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.unlink.key                offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.relink                    offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.relink.key                offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
 
 struct nothing size=0
 

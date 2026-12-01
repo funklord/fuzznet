@@ -703,7 +703,10 @@ int fzn_rpc_peer_remove(fzn_rpc_t *c, const char *name, size_t name_len);
 int fzn_rpc_contact_remove(fzn_rpc_t *c, const uint8_t key[32]);
 int fzn_rpc_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
                                  const char *address, size_t address_len);
+/* THE SIBLING A NAME NAMES (or its key's first 16 hex and on), UNLINKED
+ * (sec 1595) as `fzn_rpc_host_unlink` unlinks it, and linked again. */
 int fzn_rpc_sibling_remove(fzn_rpc_t *c, const char *name, size_t name_len);
+int fzn_rpc_sibling_relink(fzn_rpc_t *c, const char *name, size_t name_len);
 
 /* ---- step 6 (sec 281): capabilities ---- */
 
@@ -733,6 +736,14 @@ int fzn_rpc_host_revoke(fzn_rpc_t *c, const uint8_t host_pubkey[32], fzn_rpc_hos
 /* The vote withdrawn, `remove revocation KEY`: the host's grant is
  * honoured again, and one whose pairing was removed is paired again. */
 int fzn_rpc_host_unrevoke(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
+/* UNLINKED, sec 1595, `remove sibling KEY`: the node sends the host nothing
+ * more -- no round, push or copy -- and names it to nobody, until
+ * `fzn_rpc_host_relink`. It is not a revocation: the host may still ask for
+ * whatever its grants allow, and the user's other hosts send to it until
+ * each is told. Refused for this host itself and for a host the node does
+ * not know. */
+int fzn_rpc_host_unlink(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
+int fzn_rpc_host_relink(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
 
 /* ---- step 7 (sec 281): identity, hosts, prekeys ---- */
 

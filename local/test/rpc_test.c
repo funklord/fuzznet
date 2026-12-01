@@ -2285,6 +2285,35 @@ static void test_siblings_in_binary(void)
 		              && strcmp(s.asked[0], "list sibling 0") == 0,
 		      "a node reading no siblings in binary was not asked by the verb");
 	}
+	/* UNLINKED, sec 1595: PAIRED 2 in binary and `unlinked` in text read as
+	 * unlinked and not valid; the unlink and the link again sent as their
+	 * ops with the key. */
+	{
+		static struct bscript unl, ack, none;
+		struct script s = { { "ok 1 0 " "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c,-,unlinked,-,-" },
+			            0, 1, 0, { { 0 } } };
+		uint8_t key[32];
+
+		sibling_onto(&unl, 0, 0x7c, 2u, "", "");
+		status_onto(&unl, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &unl);
+		CHECK(fzn_rpc_sibling_list(&c, &out) == FZN_RPC_OK && out.count == 1 && out.entries[0].unlinked
+		              && !out.entries[0].valid,
+		      "a sibling unlinked, in binary, was not read as unlinked");
+		status_onto(&none, 0, FZN_STATUS_MALFORMED, "not a channel's asking");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &none;
+		CHECK(fzn_rpc_sibling_list(&c, &out) == FZN_RPC_OK && out.count == 1 && out.entries[0].unlinked
+		              && !out.entries[0].valid,
+		      "a sibling unlinked, in text, was not read as unlinked");
+		memset(key, 0x7c, sizeof(key));
+		status_onto(&ack, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &ack);
+		CHECK(fzn_rpc_host_unlink(&c, key) == FZN_RPC_OK && ack.asked[0][0] == 0x09 && ack.asked[0][1] == 158u
+		              && ack.asked[0][2] == 0x7c,
+		      "an unlink was not sent as its op with the key");
+	}
 }
 
 /* ONE TRANSFER ROW framed onto answer `i`, sec 1177. */

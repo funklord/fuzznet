@@ -42,6 +42,8 @@ enum op : u8 {
 	unrevoke       = 155, // the vote withdrawn, as `remove revocation KEY`
 	grant          = 156, // the admin capability granted a host, as `grant admin KEY` (sec 1310)
 	granted        = 157, // an answer: the grantee's whole admin chain
+	unlink         = 158, // a sibling this host sends nothing, as `remove sibling KEY` (sec 1595)
+	relink         = 159, // linked again, as `add sibling KEY`
 	default        = error,
 }
 
@@ -91,13 +93,14 @@ struct act {
 	u8   word[word_len];
 }
 
-// KEY the host's. PAIRED 1 when either holds a pairing to the other.
+// KEY the host's. PAIRED 1 when either holds a pairing to the other, 2
+// when this host has unlinked it (sec 1595) and sends it nothing.
 // HEARD 1 when it has answered, HEARD_S then the seconds since it last did.
 // WHERE where a round reaches it, HOST:PORT, empty for nowhere; NAME its own
 // `host/name`, raw, empty for none.
 struct sibling_row {
 	u8   key[32];
-	u8   paired [max = 1];
+	u8   paired [max = 2];
 	u8   heard [max = 1];
 	u64  heard_s;
 	u16  where_len [max = 259];
@@ -247,6 +250,8 @@ struct message {
 		case op.unrevoke:       host_ask       unrevoke;
 		case op.grant:          host_ask       grant;
 		case op.granted:        granted_row    granted;
+		case op.unlink:         host_ask       unlink;
+		case op.relink:         host_ask       relink;
 		default: error;
 	}
 }

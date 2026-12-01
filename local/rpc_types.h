@@ -811,6 +811,8 @@ typedef struct fzn_rpc_sibling_entry {
 	              cross_signed and fzn_rpc_cap_list_entry_t's valid). The
 	              sibling's prekey_pk is never exposed here, internal only
 	              (core/src/sibling_internal.h's fzn_rpc_sibling_channel_info). */
+	int unlinked; /* 1 when the node has unlinked it (sec 1595): it is sent
+	                 nothing from that node, and `valid` is then 0 */
 } fzn_rpc_sibling_entry_t;
 
 typedef struct fzn_rpc_sibling_list_resp {
