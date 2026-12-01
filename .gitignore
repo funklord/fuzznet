@@ -349,6 +349,7 @@ __pycache__/
 /messages/test/messages_test
 /node/test/messages_test
 /fuzznetd
+/fuzznet
 /libfuzznetd.a
 /libfuzznet-client.a
 /.situ-head/

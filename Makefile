@@ -313,6 +313,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              local/line.c local/socket.c local/client.c local/escape.c \
              local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c \
+             cli/node_cli.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/tags.c \
              node/peer_persist.c \
              node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/clocks_binary.c \
@@ -382,7 +383,7 @@ OBJS       = $(SRCS:%.c=$(BUILD_DIR)/%.o) $(GEN_OBJS)
 # Program sources: a main(), so neither a library object nor a test.
 # fuzznetd is the first executable this project builds (sec 300); the
 # C-source census names PROG_SRCS so a program is accounted for too.
-PROG_SRCS := node/fuzznetd.c node/test/ext_daemon.c net/bridge.c device/test/device_sim.c
+PROG_SRCS := node/fuzznetd.c node/test/ext_daemon.c net/bridge.c device/test/device_sim.c tool/fuzznet_main.c
 PROG_OBJS := $(PROG_SRCS:%.c=$(BUILD_DIR)/%.o)
 
 # The objects fuzznetd and its runtime test both link: the node, the
@@ -419,6 +420,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
+             cli/node_cli.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
@@ -6172,6 +6174,12 @@ daemon-link-check: $(BUILD_DIR)/libfuzznetd.a
 # client-link-check, pulling none of them, passed. Found by linking the
 # whole archive and adding what it named until it named nothing; the check
 # links it whole now.
+# THE NODE'S COMMAND LINE, sec 1583: what `fzn_node_cli_main` calls beyond
+# the typed client -- a note's items and the settings schema's words, with
+# the generated layouts each reads, which an archive linked without
+# --gc-sections asks for.
+NODE_CLI_OBJS := $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/state/schema.o \
+                 $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/settings_registry.o
 CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/contact/contact.o \
                     $(BUILD_DIR)/wire/generated/fix_row.o $(BUILD_DIR)/chain/chain.o \
@@ -6187,7 +6195,8 @@ CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/wire/generated/manifest_record.o $(BUILD_DIR)/ratchet/ratchet.o \
                     $(BUILD_DIR)/wire/generated/record_row.o \
                     $(BUILD_DIR)/wire/generated/revocation_record.o $(BUILD_DIR)/state/scope.o \
-                    $(BUILD_DIR)/wire/generated/setting_record.o
+                    $(BUILD_DIR)/wire/generated/setting_record.o \
+                    $(NODE_CLI_OBJS)
 $(BUILD_DIR)/libfuzznet-client.a: $(RPC_LINK_OBJS) $(CLIENT_LIB_EXTRA) $(MONO_OBJS) $(FLOG_OBJS)
 	@mkdir -p $(dir $@)
 	@rm -f $@
@@ -6195,6 +6204,15 @@ $(BUILD_DIR)/libfuzznet-client.a: $(RPC_LINK_OBJS) $(CLIENT_LIB_EXTRA) $(MONO_OB
 
 .PHONY: client-lib client-flags client-link-check
 client-lib: $(BUILD_DIR)/libfuzznet-client.a
+
+# `fuzznet`, THE NODE'S COMMAND LINE under fuzznet's own name (sec 1583): the
+# face with nothing of its own, linked from the client archive alone, as a
+# consumer's is. Not in a bare `make`: a consumer ships it under its name.
+.PHONY: fuzznet-cli
+fuzznet-cli: $(BUILD_DIR)/fuzznet
+$(BUILD_DIR)/fuzznet: $(BUILD_DIR)/tool/fuzznet_main.o $(BUILD_DIR)/libfuzznet-client.a
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ -o $@ -lm
 
 client-flags:
 	@echo "FZN_CLIENT_CFLAGS=-I$(abspath .) -I$(abspath wire/generated)"
@@ -8424,7 +8442,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
 # STATIC MEMORY PAST RAM AND SWAP IS REFUSED AT EXEC, sec 941, before anything can be
 # logged: a small machine, by default overcommit. What grows goes on the heap.
 FUZZNETD_BSS_MAX := 536870912
-livecheck: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE)
+livecheck: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet
 ifeq ($(and $(FUZZNETD),$(RECORD_STORE_FILE_ON),$(LOG_FILE_ON),$(NOTES_ON),$(GROUPS_ON)),)
 	@echo "livecheck: SKIPPED -- it needs fuzznetd, the record store, log files, notes" \
 	      "and groups (its scripts use both to test others), and this build lacks one"
@@ -8475,6 +8493,7 @@ endif
 	@$(if $(GROUPS_ON),timeout 200 python3 tool/live_many_groups.py $(FUZZNETD),echo \
 	  "livecheck: many groups SKIPPED -- this build has no groups")
 	@timeout 120 python3 tool/live_rpc.py $(FUZZNETD) $(RPC_PROBE)
+	@timeout 120 python3 tool/live_node_cli.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 240 python3 tool/live_store_trouble.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_preset.py $(FUZZNETD)
 	@timeout 700 python3 tool/live_votes.py $(FUZZNETD)
@@ -9860,7 +9879,7 @@ MONO_CLEAN := $(MONO_SRCS:%.c=$(BUILD_DIR)/%.o) $(MONO_SRCS:%.c=$(BUILD_DIR)/%.d
 # SOME build made, and the one before may have had the binding.
 PROG_CLEAN := $(PROG_OBJS) $(PROG_OBJS:.o=.d) $(BUILD_DIR)/fuzznetd \
               $(BUILD_DIR)/node/test/ext_daemon $(BUILD_DIR)/fuzznet-bridge \
-              $(BUILD_DIR)/device/test/device_sim
+              $(BUILD_DIR)/device/test/device_sim $(BUILD_DIR)/fuzznet
 
 clean:
 	@# THE SANITIZER TREE, which `sancheck` keeps between runs so that an

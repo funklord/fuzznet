@@ -63815,7 +63815,7 @@ is the register, rewritten in place as features land; "where" says where each li
 | Reachability: NAT, relays, LAN, legs | protocol, metrics, `link_view` (model-fed), `leg_view` hosted over `list leg` with cost, budget and in use (secs 1121, 1210), `reach_view` (outside address, LAN, relay, keeping up, secs 1134-1135) | none: fuzzypickles' Connection page hosts `reach_view` and `leg_view`, and keeps whether the phone records its position | |
 | The typed client: every node command as a function and struct | `local/rpc*`, `fzn_rpc_` (secs 1098-1099); the per-refresh listings in binary (secs 1152-1180), and the hosted views on the node's socket so in binary (sec 1181) | fuzzypickles' copy, until it pins past it | joining and the join offer, text by their own sections (1250, 1288); every other call is binary (secs 1208-1318, sec 0); a procedure in binary since sec 1411 |
 | Terminal graphics | `qtty/` vendored | terminal client's drawing | |
-| CLI | `cli/` | fuzzypickles' `fzp` CLI over its client | |
+| CLI | `cli/`; every node command, `fzn_node_cli_main` under a consumer's face (sec 1583) | fuzzypickles' `fzp` until it pins past it, keeping `arrivals-watch` | |
 | Encodings (hex, base64) | `hex/hex.c`, the public codec (sec 1092); every writer and reader on it (secs 1146, 1147) | | |
 
 ## 1071. A call rings every host of the user, and the first to answer takes it, 2026-11-12
@@ -80098,3 +80098,61 @@ file once and shown by its name; two kinds; nothing for a contact.
 `search_view_test` (21): `kind:audio/ogg` alone asked as a listing.
 `rpc_probe` under `live_rpc`: a listing read over the binary path, one
 of neither refused before it is sent.
+
+## 1583. The node's command line is fuzznet's; `fzp` is a face over it
+
+The register's CLI row (sec 1070) said "fuzzypickles' `fzp` CLI over its
+client": some 130 commands -- contacts, lines, groups, files and the
+library, notes, stickers, calls, location, settings, the estate -- every
+one a node command over fuzznet's typed client, written in
+fuzzypickles' `cli/main.c`. By the register's rule ("its CLI, its
+tests") another consumer could want every one, and none could have it
+without copying 4800 lines.
+
+**`cli/node_cli.h`: `fzn_node_cli_main(argc, argv, face)`.** The
+commands moved whole, as `fzn_daemon_main` took the daemon (sec 667): a
+program is a FACE -- the name every message and `--version` opens with,
+its version and copyright, the variable that names the node's socket
+beside `--node-socket` and fuzznet's default, whether a platform has no
+default socket (an Android app names its node), and commands of its own
+tried first, with their lines for `--help`. fuzzypickles' only command
+of its own is `arrivals-watch`, a phone service's words while the app
+is gone (their answer, 2026-12-01); everything else is here.
+
+**What scripts read is kept as it was**, at fuzzypickles' asking: each
+command's name, flags and words, its exit status (1 for "not clear" on
+`sync-load` and `clock-show`), and `--help` and `--version` under the
+face's name, which their manual page is made from -- their end-to-end
+scenarios grep the lines in some 85 ways. Measured against their `fzp`
+at their 4d34cf51: `--help` the same bytes but for `arrivals-watch`,
+which a face's lines put after fuzznet's, and a node not there said in
+the same words with the same status. Two help lines lose the
+program's name, `watch \`blob-status --root ...\`` and "the 64 hex
+characters `status` shows", where a name written into the words would
+be wrong for every face but one. The help is written in pieces under
+4095 bytes each, which `-Wpedantic` holds a string to; its bytes are
+the same.
+
+**`fuzznet`**, built by `make fuzznet-cli`, is the face with nothing of
+its own: named `fuzznet`, its socket by `FUZZNET_NODE_SOCKET`. Not in a
+bare `make`: the library is the software and fuzznetd a test peer (sec
+902); a consumer ships the command line under its own name.
+`cli/node_cli.o`, `notes/note.o` and `state/schema.o`, with the
+generated `note_row.o` and `settings_registry.o` they read, join
+`libfuzznet-client.a`, which a consumer links for `fzn_rpc_` already;
+the two generated ones were found by linking a face without
+`--gc-sections`, which this tree's own link had hidden (sec 1422's
+shape). Citations of fuzzypickles' sections in the moved comments say
+"fuzzypickles sec N", so none reads as one of these.
+
+Rejected: keeping the CLI in fuzzypickles and copying it to the next
+consumer that wants one -- the divergence the register exists to stop;
+and a face that rewrites messages, which would make each consumer's
+words a second thing to keep in step.
+
+**Tests:** `live_node_cli` in `livecheck`: `--version`, `--help` on
+stdout, no command a usage; `status` by the flag and by the variable;
+a setting read, set and read back; search, peer-list and library-list
+on a fresh host; an unknown command and a missing node said under the
+face's name. fuzzypickles' scenarios are the wider proof once they pin
+it.

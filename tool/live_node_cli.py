@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""The node's command line against a running node: `make livecheck`, sec 1583.
+
+    a  --version says the face's name and version; --help is on stdout with
+       status 0 and lists the commands; no command is status 1, its usage on
+       stderr
+    b  `status` by --node-socket names this user's key; by the face's
+       variable, FUZZNET_NODE_SOCKET, the same
+    c  a setting read, set and read back as this host's own
+    d  `search --text`, `peer-list` and `library-list` answer a fresh host
+    e  a command nobody knows is status 1 with the usage; a node not there is
+       said with the face's name before the words
+
+fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
+ways (their test/e2e); this holds fuzznet's own build to it.
+
+BOUNDED FROM INSIDE as live_rpc.py is: one deadline, the daemon in its own
+process group, and checked gone.
+
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import command, daemon  # noqa: E402
+from live_trim import failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 90.0
+
+
+def cli(prog, args, env=None, code=0):
+	"""PROG run with ARGS; its stdout, where it ended with CODE."""
+	r = subprocess.run([prog] + args, capture_output=True, text=True, timeout=30, env=env)
+	if r.returncode != code:
+		raise failed("%s answered %d, not %d:\n%s%s" % (" ".join(args), r.returncode, code, r.stdout,
+		                                                r.stderr))
+	return r
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_node_cli.py PATH_TO_FUZZNETD PATH_TO_FUZZNET_CLI", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	prog = os.path.abspath(argv[2])
+	run.started = []
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		store = os.path.join(scratch, "s")
+		sock = os.path.join(sock_dir, "s")
+		os.mkdir(store)
+		d = None
+		try:
+			r = cli(prog, ["--version"])
+			if not r.stdout.startswith("fuzznet "):
+				raise failed("a: --version said %r" % r.stdout)
+			r = cli(prog, ["--help"])
+			if "commands:" not in r.stdout or "  status\n" not in r.stdout or r.stderr \
+			   or "FUZZNET_NODE_SOCKET" not in r.stdout:
+				raise failed("a: --help said %r" % r.stdout[:200])
+			r = cli(prog, [], code=1)
+			if "usage:" not in r.stderr:
+				raise failed("a: no command said %r" % r.stderr[:200])
+			print("livecheck: a: --version, --help on stdout, and no command a usage")
+
+			command(run, ["--fuzznet-dir=" + store, "--new-root"], None)
+			d = daemon(run, "s0", store, sock)
+			r = cli(prog, ["status", "--node-socket", sock])
+			key = [ln for ln in r.stdout.splitlines() if ln.startswith("user pubkey: ")]
+			if len(key) != 1 or len(key[0].split()[2]) != 64:
+				raise failed("b: status said %r" % r.stdout)
+			env = dict(os.environ, FUZZNET_NODE_SOCKET=sock)
+			if cli(prog, ["status"], env=env).stdout != r.stdout:
+				raise failed("b: status by FUZZNET_NODE_SOCKET differed from status by the flag")
+			print("livecheck: b: status names this user's key, by the flag and by the variable")
+
+			at = ["--node-socket", sock]
+			before = cli(prog, ["config-get", "--key", "message.unsend"] + at).stdout
+			cli(prog, ["config-set", "--key", "message.unsend", "--value", "true"] + at)
+			after = cli(prog, ["config-get", "--key", "message.unsend"] + at).stdout
+			if "[this host]" not in after or after == before:
+				raise failed("c: a setting read %r, then %r once set" % (before, after))
+			print("livecheck: c: a setting read %r, set, and read back %r" % (before.strip(),
+			                                                                  after.strip()))
+
+			for args in (["search", "--text", "probe"], ["peer-list"], ["library-list"]):
+				cli(prog, args + at)
+			print("livecheck: d: search, peer-list and library-list answered a fresh host")
+
+			r = cli(prog, ["nosuchcommand"] + at, code=1)
+			if "usage:" not in r.stderr:
+				raise failed("e: an unknown command said %r" % r.stderr[:200])
+			r = cli(prog, ["status", "--node-socket", os.path.join(sock_dir, "none")], code=1)
+			if not r.stderr.startswith("fuzznet: "):
+				raise failed("e: a node not there was said %r" % r.stderr[:200])
+			print("livecheck: e: an unknown command a usage, a missing node said as fuzznet's")
+		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
+			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
+			return 1
+		finally:
+			if d:
+				d.stop()
+	print("livecheck: the node's command line reads what a running node says")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv))

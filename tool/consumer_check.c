@@ -228,6 +228,7 @@
 #include <fuzznet/hex/hex.h>
 #include <fuzznet/local/client.h>
 #include <fuzznet/local/rpc.h>
+#include <fuzznet/cli/node_cli.h>
 #include <fuzznet/local/rpc_types.h>
 #include <fuzznet/local/rpc_err.h>
 #include <fuzznet/local/rpc_capability.h>
@@ -506,6 +507,7 @@
 #include "local/escape.h"
 #include "hex/hex.h"
 #include "local/rpc.h"
+#include "cli/node_cli.h"
 #include "local/rpc_types.h"
 #include "local/rpc_err.h"
 #include "local/rpc_capability.h"

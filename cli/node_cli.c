@@ -1,0 +1,4870 @@
+/* The node's command line, every node command from a shell: node_cli.h, sec
+ * 1583. Written by fuzzypickles as `fzp` (its cli/main.c, to its 4d34cf51);
+ * its citations of its own sections say "fuzzypickles sec N". */
+/* realpath, gmtime_r, nanosleep and PATH_MAX under -std=c11. */
+#define _DEFAULT_SOURCE
+
+#include "node_cli.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#ifndef _WIN32
+#include <glob.h> /* a pattern a shell did not expand; Windows has no glob */
+#endif
+#include "../local/rpc_compat.h"
+#include <time.h>
+#include <unistd.h>
+
+#include "../local/rpc.h" /* the typed calls: every request a command makes */
+#include "../local/rpc_types.h"
+#include "../notes/note.h" /* fuzznet's note: types, flags, items */
+#include "../messages/reply.h"      /* a reply, a reaction, by a line's id */
+#include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
+#include "../local/rpc_sticker_read.h"     /* manifests of any size, allocated */
+
+#include "../local/rpc_encoding.h"
+#include "../hex/hex.h"
+#include "../local/rpc_err.h"
+#include "../location/location.h" /* location-record builds a fix */
+
+/* THE PROGRAM THIS IS RUN AS, its face: whose name every message opens
+ * with, as each did when the program was its own (sec 1583). */
+static const fzn_node_cli_face_t *g_face;
+
+/* A MISTAKE SAID: the program's name, then the words, to stderr. */
+static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *fmt, ...) {
+	va_list ap;
+	fprintf(stderr, "%s: ", g_face->name);
+	va_start(ap, fmt);
+	vfprintf(stderr, fmt, ap);
+	va_end(ap);
+}
+
+/* THE CONTACTS WHO ARE CONTACTS: a list with the suspended and the asked
+ * left out, so a name means somebody one can write to. */
+static int peer_list_active(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
+	const int rc = fzn_rpc_peer_list(c, out);
+	if (rc != FZN_RPC_OK) return rc;
+	size_t kept = 0;
+	for (size_t i = 0; i < out->count; i++)
+		if (out->entries[i].state == FZN_RPC_CONTACT_ACTIVE) out->entries[kept++] = out->entries[i];
+	out->count = kept;
+	return rc;
+}
+
+/* NO NAME IS BOTH A CONTACT'S AND A GROUP'S (sec 893: refused at use): 1
+ * where NAME is taken on the other side -- a contact's, for a group being
+ * named; a group's, for a contact -- 0 where not, -1 where the node could
+ * not say. */
+static int name_clash(fzn_rpc_t *c, const char *name, size_t len, int for_group) {
+	if (len == 0) return 0;
+	if (for_group) {
+		static fzn_rpc_peer_list_resp_t peers;
+		if (peer_list_active(c, &peers) != FZN_RPC_OK) return -1;
+		for (size_t i = 0; i < peers.count; i++)
+			if (peers.entries[i].name_len == len && memcmp(peers.entries[i].name, name, len) == 0) return 1;
+		return 0;
+	}
+	static fzn_rpc_group_list_resp_t groups;
+	if (fzn_rpc_group_list(c, &groups) != FZN_RPC_OK) return -1;
+	for (size_t i = 0; i < groups.count; i++)
+		if (groups.entries[i].name_len == len && memcmp(groups.entries[i].name, name, len) == 0) return 1;
+	return 0;
+}
+
+/* A LENGTH as a person reads it, H:MM:SS or M:SS; "-" for none. */
+static const char *say_length(uint64_t ms, char *out, size_t cap) {
+	if (!ms) return "-";
+	const uint64_t sec = ms / 1000u;
+	if (sec >= 3600u)
+		snprintf(out, cap, "%u:%02u:%02u", (unsigned)(sec / 3600u), (unsigned)(sec / 60u % 60u),
+		         (unsigned)(sec % 60u));
+	else
+		snprintf(out, cap, "%u:%02u", (unsigned)(sec / 60u), (unsigned)(sec % 60u));
+	return out;
+}
+
+static const char *album_by(const fzn_rpc_music_entry_t *e) {
+	return e->album_artist[0] ? e->album_artist : e->artist;
+}
+
+/* THE MUSIC BY ALBUM: its artist, the album, disc and track, then title. */
+static int music_order(const void *a, const void *b) {
+	const fzn_rpc_music_entry_t *x = a, *y = b;
+	int c = strcmp(album_by(x), album_by(y));
+	if (!c) c = strcmp(x->album, y->album);
+	if (!c) c = (int)x->disc - (int)y->disc;
+	if (!c) c = (int)x->track - (int)y->track;
+	if (!c) c = strcmp(x->title[0] ? x->title : x->name, y->title[0] ? y->title : y->name);
+	return c;
+}
+
+/* THE PHOTOGRAPHS by when taken, the unsaid last, then by name. */
+static int photo_order(const void *a, const void *b) {
+	const fzn_rpc_photo_entry_t *x = a, *y = b;
+	if (!x->taken[0] != !y->taken[0]) return x->taken[0] ? -1 : 1;
+	int c = strcmp(x->taken, y->taken);
+	return c ? c : strcmp(x->name, y->name);
+}
+
+/* To stderr for a mistake, and to stdout with status 0 for --help, which is
+ * what a reader asked for and what the manual page is generated from. The
+ * face's own commands follow fuzznet's. */
+static void usage_list(FILE *out, const char *prog);
+static void usage_to(FILE *out, const char *prog) {
+	fprintf(out,
+	        "usage: %s <command> [--node-socket PATH]\n"
+	        "A command asks the node at PATH, or at %s, or at\n"
+	        "fuzznet's default socket.\n",
+	        prog, g_face->socket_env ? g_face->socket_env : "FUZZNET_NODE_SOCKET");
+	usage_list(out, prog);
+	if (g_face->usage) fputs(g_face->usage, out);
+}
+
+static void usage_list(FILE *out, const char *prog) {
+	(void)prog;
+	/* IN PIECES, each within the 4095 bytes C asks a compiler to take. */
+	fputs("commands:\n"
+	      "  status\n"
+	      "  sync-load                                  (what waits to sync and whether the\n"
+	      "                                             rounds clear it; 1 when they do not)\n"
+	      "  location-show [--origin NAME]              (omit --origin for this host)\n"
+	      "  location-share --name PEER (--enable | --disable)\n"
+	      "                 [--precision exact|coarse|region]  (coarse ~1km, region ~10km)\n"
+	      "  location-fetch --name NAME\n"
+	      "  location-record --lat DEGREES --lon DEGREES [--accuracy M] [--altitude M]\n"
+	      "                (record a position for this host by hand, now -- what\n"
+	      "                 the phone app does with each fix its platform gives it.\n"
+	      "                 Refused while location is switched off)\n"
+	      "  relay-status                               (what this host is carrying for\n"
+	      "                others, and how close each peer is to its quota)\n"
+	      "  identity-backup --out DIR                  (copy this host's whole state\n"
+	      "                directory somewhere safe. The daemon copies it, so nothing\n"
+	      "                has to be stopped; DIR must be one only you can read)\n"
+	      "  identity-reset --identity USER_PUBKEY      (DISCARD this host's whole\n"
+	      "                state and stop the daemon. USER_PUBKEY is the one `status`\n"
+	      "                shows, as the confirmation; back up first. Settings are kept)\n"
+	      "  config-schema [--key PREFIX]               (walk the setting registry)\n"
+	      "  config-get --key KEY\n"
+	      "  config-set --key KEY --value V [--if-current OLD]\n"
+	      "  config-clear --key KEY                     (follow the default again)\n"
+	      "  prekey-show\n"
+	      "  peer-list\n"
+	      "  peer-remove --name NAME\n"
+	      "  peer-rename --host KEY --name NEW_NAME    (a contact by its key, which is how\n"
+	      "                two sharing a name come apart; peer-list prints the key)\n"
+	      "  search --text WORDS [--peer NAME]         (this user's lines, notes, stickers and\n"
+	      "                                             contacts on every host of theirs; with\n"
+	      "                                             --peer, what is shared with that contact,\n"
+	      "                                             asked of their hosts alone)\n"
+	      "  message-send --to NAME --text TEXT\n"
+	      "  message-reply (--to NAME | --to-group NAME) --id HEX --text TEXT\n"
+	      "                (answer a line, by the id inbox --ids or group-lines prints)\n"
+	      "  message-react (--to NAME | --to-group NAME) --id HEX [--value MARK]\n"
+	      "                (react to a line; no --value takes your reaction back)\n"
+	      "  message-unsend (--to NAME | --to-group NAME) --id HEX\n"
+	      "                (take back your own line, within the hour; message.unsend must\n",
+	      out);
+	fputs("                be on here and at their end)\n"
+	      "  inbox [--peer NAME] [--offset N] [--ids]  (newest first; --peer: one\n"
+	      "                                              conversation; --offset: older;\n"
+	      "                                              --ids: each line's id first)\n"
+	      "  sticker-import --file PATH [--out PACK]    (the node builds a collection from a\n"
+	      "                spec file and the art beside it, and keeps it. With --out, also\n"
+	      "                write it to PACK; PACK a directory, the file is named by the\n"
+	      "                pack's id, ID.fzs. Any number of paths, or a quoted pattern\n"
+	      "                (\"dir/*/pack.txt\"); several with --out need a directory)\n"
+	      "  sticker-add --file PACK       (keep a pack file as it is, on this node)\n"
+	      "  sticker-send (--to NAME | --to-group NAME) --root HEX --id N [--text WORDS]\n"
+	      "                (send a sticker from a collection you have saved, to a peer or a\n"
+	      "                group; its description comes from the pack,\n"
+	      "                not from you. --text gives a message or name sticker its words,\n"
+	      "                which go with this message only)\n"
+	      "  notes-import --file PATH [--title NAME]     (one-shot import of a Google Keep\n"
+	      "                 note (JSON), a KNotes calendar (VJOURNAL), or a DIRECTORY of\n"
+	      "                 either -- a Keep Takeout is one file per note. They land flat\n"
+	      "                 under one node -- neither export has a hierarchy and this will\n"
+	      "                 not invent one. A note too long to store is reported, never cut)\n"
+	      "  notes-share --id HEX (--to NAME | --to-group NAME) [--backfill]\n"
+	      "                 (publish a note and everything under it, read-only. Live: notes\n"
+	      "                 added under it later are published too. --to-group sends under\n"
+	      "                 the group's own ratchet, so removing a member stops their\n"
+	      "                 access without anything else being done. --backfill also sends\n"
+	      "                 it to anyone who JOINS the group later; without it they see\n"
+	      "                 only what follows their joining)\n"
+	      "  notes-unshare --id HEX (--to NAME | --to-group NAME)\n"
+	      "                 (stop sending. Does NOT recall what they already have -- nothing\n"
+	      "                 can)\n"
+	      "  library-add --root HEX --key HEX [--name N] [--kind K] [--size N]\n"
+	      "            [--duration MS]                    (say this host holds a file, and\n"
+	      "                 what it is. Calling this IS the claim: nothing verifies it, and\n"
+	      "                 other hosts will come here for the bytes)\n"
+	      "  library-list                                 (every file any of your hosts\n"
+	      "                 holds, with how many hold each and whether this one does)\n"
+	      "  library-show --root HEX                      (one file: what it is, whether this\n"
+	      "                 host holds it, and the key of every host that claims it)\n"
+	      "  music-list                                   (the music your hosts hold, by\n"
+	      "                 album: what each file says of itself, its length, and where\n",
+	      out);
+	fputs("                 it is)\n"
+	      "  photo-list                                   (the photographs and a phone's\n"
+	      "                 videos, by when taken: size, camera and where, if said)\n"
+	      "  library-read-tags                            (read what each held file says\n"
+	      "                 of itself, for a library catalogued before that was read)\n"
+	      "  library-play --root HEX [--out PATH] [--offset N]  (play a file: write\n"
+	      "                 the part that has arrived, in order, from --offset (default\n"
+	      "                 0), stopping where the fetch has got to. Without --out,\n"
+	      "                 reports how much is playable and stops. A file still\n"
+	      "                 arriving is normal -- run blob-fetch alongside. Stopped\n"
+	      "                 at an --offset not yet here, it asks the fetch to bring\n"
+	      "                 the file from there next)\n"
+	      "  notes-empty-trash                            (start erasing every note you\n"
+	      "                 trashed. Each of your other devices must sign off before\n"
+	      "                 anything is removed, so this reports what it queued, not what\n"
+	      "                 it deleted -- a device that is switched off holds it up, and\n"
+	      "                 the note is hidden meanwhile)\n"
+	      "  notes-shares                                 (what you publish, and what is\n"
+	      "                 published to you, with the --from key each incoming share is\n"
+	      "                 read with)\n"
+	      "  notes-show --id HEX [--from KEY | --from-group CHAT_ID]\n"
+	      "                                               (one note in full, including the\n"
+	      "                 text, which notes-list does not carry. --from reads a sharer's\n"
+	      "                 tree instead of your own; notes-shares prints the key)\n"
+	      "  notes-labels --id HEX [--labels A,B]         (a note's labels: set them,\n"
+	      "                 comma-separated, \"\" clearing them, then print them)\n"
+	      "  notes-edit --id HEX [--title T] [--text X] [--trash | --untrash]\n"
+	      "                                               (rewrite a note; a field you do\n"
+	      "                 not give is KEPT, not cleared, so changing a title cannot lose\n"
+	      "                 the body. The note keeps its place in the tree)\n"
+	      "  notes-attach --file PATH [--parent HEX] [--title T]\n"
+	      "                                               (put a file into a folder, as a\n"
+	      "                 note holding its reference, titled by its name unless --title;\n"
+	      "                 a folder shared shares a lasting means to fetch its files)\n"
+	      "  notes-file --id HEX [--from KEY | --from-group CHAT_ID] [--fetch]\n"
+	      "             [--out PATH]                      (an attachment's file: how much is\n"
+	      "                 here; --fetch starts fetching it from whoever holds it or\n"
+	      "                 shares it; --out writes it out once it is whole)\n"
+	      "  notes-add [--parent HEX] --title T [--text X] [--type note|list|folder]\n"
+	      "            [--item TEXT ...]                  (--item makes it a checklist;\n",
+	      out);
+	fputs("                 prefix one with \"[x] \" for an item already done)\n"
+	      "                                               (write a note; --parent nests it\n"
+	      "                 under another, and its id is printed so you can)\n"
+	      "  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
+	      "                                              (notes under one, or the top level.\n"
+	      "                 A note the tree cannot reach from the top is shown there anyway\n"
+	      "                 and marked, and a note two of your hosts disagree about appears\n"
+	      "                 under both and is marked too. --from reads a sharer's tree\n"
+	      "                 instead of your own; notes-shares prints the key)\n"
+	      "  sticker-list                                (collections you have saved)\n"
+	      "  sticker-forget --root HEX                   (stop keeping one; the bytes are\n"
+	      "                 untouched and old messages stay viewable)\n"
+	      "  clock-show                                  (whether this node's clock is right\n"
+	      "                against your other devices', and peers whose clocks disagree\n"
+	      "                with this node's by more than a request lives, so that nothing\n"
+	      "                gets through between them -- behind or ahead, by how many\n"
+	      "                seconds, and when last seen)\n"
+	      "  delivery                                    (where each message you have\n"
+	      "                sent has got to; anything you sent that is NOT listed has\n"
+	      "                been settled and is finished with)\n"
+	      "  host-join-request --name NAME [--address ADDR:PORT]\n"
+	      "                             (run on a new host; --address is where the\n"
+	      "                              approving host reaches this one)\n"
+	      "  host-join-approve --request-blob HEX\n"
+	      "                    [--address ADDR:PORT]\n"
+	      "                             (run on a host of the estate; --address is\n"
+	      "                              where the new host reaches this one)\n"
+	      "  host-revoke --host KEY      (end a host of this estate, whole; the vote reaches\n"
+	      "                              your other hosts by itself)\n"
+	      "  host-unrevoke --host KEY    (withdraw it)\n"
+	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
+	      "                              this node needs its address set)\n"
+	      "  host-invite-confirm --value on|off  (whether a device waits for a word here)\n"
+	      "  estate-show                                 (the estate's roots and k, the votes\n"
+	      "                held, re-keys, changes staged to revert, and the profile)\n"
+	      "  estate-confirm --key TOKEN                  (keep a staged change before its\n"
+	      "                deadline; estate-show lists the token)\n"
+	      "  estate-succession-confirm --key OLD_KEY     (confirm a re-key)\n"
+	      "  estate-root-add --key KEY | estate-root-remove --key KEY  (a root's to do)\n"
+	      "  estate-quorum --value K                     (votes it takes to revoke a host)\n",
+	      out);
+	fputs("  estate-vote --key KEY                       (this host's vote to revoke KEY;\n"
+	      "                at k votes the host's grant goes)\n"
+	      "  estate-profile --value NAME                 (switch the profile in force)\n"
+	      "  host-invite-waiting         (devices waiting to join by a code)\n"
+	      "  host-invite-grant --host KEY | host-invite-refuse --host KEY\n"
+	      "  host-join --code FZI1:...   (run on the new device; one code, nothing to\n"
+	      "                              carry back)\n"
+	      "  host-join-install --approval-blob HEX\n"
+	      "                                               (run on the new host)\n"
+	      "  cap-grant --type TYPE --to HOST_PUBKEY_HEX [--duration SECONDS]\n"
+	      "                             (a node grants admin alone, and its grants do\n"
+	      "                              not expire, so a --duration is refused)\n"
+	      "  cap-install --type TYPE --chain-blob HEX\n"
+	      "  cap-show\n"
+	      "  cap-granted                               (what this host has ISSUED to\n"
+	      "                others -- not what they still hold: a grant is handed over\n"
+	      "                and the granter never learns whether it was installed)\n"
+	      "    TYPE is one of: admin, host-manage, store, relay, send, peer-manage\n"
+	      "  host-list                                   (the other hosts of this estate)\n"
+	      "  host-address --name NAME --address ADDR:PORT (correct where a sibling is\n"
+	      "                reached. The address is local bookkeeping, so this changes no\n"
+	      "                authentication)\n"
+	      "  host-remove --name NAME                   (unlink one of your hosts from THIS\n"
+	      "                host: nothing more is replicated to it. Unlink it on each of\n"
+	      "                your other hosts too, which keep their own lists)\n"
+	      "  contact-card-show [--name DISPLAY_NAME]\n"
+	      "                                               (prints this host's own contact card,\n"
+	      "                                                hex and FZC1: text -- share it with anyone\n"
+	      "                                                who should be able to peer-request you)\n"
+	      "  peer-request --card FZC1:...|HEX --name LOCAL_NAME\n"
+	      "                [--propose-name NAME]\n"
+	      "                                               (adopt a contact card, add its issuer\n"
+	      "                                                as LOCAL_NAME immediately, and send\n"
+	      "                                                them a pairing request)\n"
+	      "  peer-request-list                           (pending incoming requests)\n"
+	      "  peer-request-approve --host HOST_PUBKEY_HEX --name LOCAL_NAME\n"
+	      "  peer-request-reject --host HOST_PUBKEY_HEX\n"
+	      "  config-status --key KEY                    (which of your hosts have applied\n"
+	      "                a synced setting; \"accepted locally\" is not \"applied there\")\n"
+	      "  lan-discover                               (probe this network for hosts you\n",
+	      out);
+	fputs("                already know, and show which have answered. Link-local only:\n"
+	      "                it finds nothing beyond your own segment, by design)\n"
+	      "  addr-observe                               (ask every registered peer what\n"
+	      "                address it sees this host at, and show what they have said.\n"
+	      "                Answers arrive over UDP, so run it again after a moment)\n"
+	      "  transfer-list                              (what is moving, to whom, under\n"
+	      "                which subsystem, and how fast. Totals survive a restart;\n"
+	      "                rates start again from zero, having no interval yet)\n"
+	      "  location-status                            (whether this host is actually\n"
+	      "                sampling its position -- which is not the same question as\n"
+	      "                what location.enabled says)\n"
+	      "  link-status                                (what each address has cost to\n"
+	      "                reach: measured latency, how many probes were answered, what\n"
+	      "                the far end declared, and the budget spent against it)\n"
+	      "  file-send (--to NAME | --to-group NAME) --file PATH\n"
+	      "                (send a file to one peer or a group: stored private,\n"
+	      "                 named in an ordinary message, granted to whoever receives it)\n"
+	      "  file-save --ref TEXT --out PATH             (fetch what a reference names\n"
+	      "                and write it out -- deliberately an act, not automatic)\n"
+	      "  blob-add --file PATH [--private]            (store a file as a content-addressed\n"
+	      "                blob; prints the reference. Public by default, which dedups\n"
+	      "                identical content across users -- --private does not)\n"
+	      "  blob-status --root HEX                     (how much of a blob this host holds)\n"
+	      "  blob-share --root HEX (--to NAME | --to-group NAME | --public)\n"
+	      "  blob-unshare --root HEX (--to NAME | --to-group NAME | --public)\n"
+	      "                                               (let a contact, a group or every\n"
+	      "                 contact fetch a stored file from this host, or no longer)\n"
+	      "  blob-remove --root HEX                     (delete this host's copy of a blob;\n"
+	      "                other hosts' copies stay and it can be fetched again from\n"
+	      "                one; held nowhere else, it leaves the library. Refused\n"
+	      "                while a transfer of it runs)\n"
+	      "  blob-scrub --root HEX                      (re-verify what this host holds of a\n"
+	      "                blob and drop anything that rotted; exits 1 if anything did)\n"
+	      "  blob-fetch --root HEX                      (start pulling a blob from whoever\n"
+	      "                holds it; returns once started, not once finished -- watch\n"
+	      "                blob-status)\n"
+	      "  blob-export --root HEX --out PATH [--key HEX]  (write a complete blob back out;\n"
+	      "                --key only for a blob someone else shared with you)\n"
+	      "  log-show                                    (this host's own recent operational\n"
+	      "                                                log, most-recent-first)\n",
+	      out);
+	fputs("  call --to NAME[,NAME...] [--kind audio|video|both]\n"
+	      "                                               (ring a contact, or several; prints\n"
+	      "                 the call's id. The media is the client's: this rings, answers\n"
+	      "                 and hangs up, and carries no sound)\n"
+	      "  call-answer --id ID | call-decline --id ID | call-hangup --id ID\n"
+	      "  call-list                                   (every live call: its id, whether it\n"
+	      "                 rings in, rings out or is up, what it carries, and with\n"
+	      "                 whom where the node says and they are a contact)\n"
+	      "  call-history --peer NAME                    (that contact's past calls, newest\n"
+	      "                 first, kept on every device of yours: when, and as the\n"
+	      "                 window says it -- \"Missed call from NAME\", \"You called\n"
+	      "                 NAME, 1:05\")\n"
+	      "  call-watch                                  (prints `ring ID audio|video [NAME]` when a\n"
+	      "                 call starts ringing for this user, `missed ID REASON [NAME]`\n"
+	      "                 when one stopped unanswered, `quiet` when none rings any\n"
+	      "                 more; for a phone's service while its app is gone)\n"
+	      "  group-create --group NAME                   (a group is its own principal --\n"
+	      "                                                you become its creator/admin)\n"
+	      "  group-add-member --group NAME --peer PEER_NAME\n"
+	      "                                               (creator-only; PEER_NAME must already\n"
+	      "                                                be a contact, added via the\n"
+	      "                                                contact-card/pairing-request flow)\n"
+	      "  group-remove-member --group NAME --peer PEER_NAME\n"
+	      "                                               (creator-only)\n"
+	      "  group-add-admin --group NAME --peer PEER_NAME\n"
+	      "  group-remove-admin --group NAME --peer PEER_NAME\n"
+	      "                                               (make a member one of the\n"
+	      "                 group's admins, who may change who is in it, or no longer;\n"
+	      "                 an admin's to ask)\n"
+	      "  group-show --group NAME                     (this host's local copy of the roster)\n"
+	      "  group-list                                  (every group this host knows about)\n"
+	      "  group-earlier --group NAME --earlier on|off (whether a member added later gets\n"
+	      "                what retention still holds, earlier messages and files alike)\n"
+	      "  retention-list\n"
+	      "  retention-add --rule RULE | retention-remove --rule RULE\n"
+	      "                (how much this node keeps, by age, size or count: `keep * age\n"
+	      "                90d`, `prune messages size 1G`; every prune applies, any keep\n"
+	      "                protects what it covers)\n"
+	      "  object-add --name N [--value \"on off\"]    (a named object, an estate's: the\n"
+	      "                words it may hold, or any word)\n",
+	      out);
+	fputs("  object-set --name N --value V | object-get --name N | object-remove --name N\n"
+	      "  object-list                                 (every object, its value and when)\n"
+	      "  object-watch --name N                      (its value now, then a line each\n"
+	      "                                             time it changes, until killed)\n"
+	      "  fork-list                                   (what your hosts decided apart: each\n"
+	      "                side of a subject, one standing until it is decided again)\n"
+	      "  fork-settle --subject S --value V           (decide it again, which closes it)\n"
+	      "  group-delete --group NAME                   (leave the group: its name and shares\n"
+	      "                                                are forgotten here)\n"
+	      "  group-send --group NAME --text TEXT         (live message, delivered to every\n"
+	      "                                                current member)\n"
+	      "  group-lines --group NAME                    (the group's lines, each with its id)\n"
+	      "  group-history-show --group NAME --peer PEER_NAME\n"
+	      "                                               (this host's local view of one\n"
+	      "                                                member's messages, most-recent-first)\n",
+	      out);
+}
+
+static void usage(const char *prog) { usage_to(stderr, prog); }
+
+static void print_hex(const uint8_t *data, size_t len) {
+	for (size_t i = 0; i < len; i++) printf("%02x", data[i]);
+}
+
+/*
+ * A host name is validated loosely -- general UTF-8 -- but a SIBLING name is
+ * ASCII [a-zA-Z0-9_], because it becomes a storage-key suffix. So a host may
+ * legitimately be called "my-laptop" and then never be registerable as
+ * anyone's sibling, which by the note printed after linking means a
+ * capability revocation can never reach it.
+ *
+ * Warned rather than refused: permitting general UTF-8 host names is a
+ * deliberate decision and not one to overturn in passing. But the user is
+ * choosing the name right now, when changing it costs nothing, and the
+ * alternative is discovering it after a link that silently half-worked.
+ */
+static void warn_if_unusable_as_sibling(const char *name) {
+	if (fzn_rpc_is_valid_peer_name(name, strlen(name))) return;
+	say(
+	        "warning: \"%s\" cannot be used as a sibling name (only letters, digits and "
+	        "underscore), so other hosts of yours will not be able to register this one -- and "
+	        "capability revocations will not reach it. Rename it now, or accept that it must be "
+	        "linked by hand under a different name.\n",
+	        name);
+}
+
+static int hex_decode(const char *hex, uint8_t *out, size_t out_len) {
+	return fzn_hex_decode(hex, out, out_len);
+}
+
+/* Like hex_decode, but for blobs whose exact length varies (host_name is
+ * embedded and length-prefixed) -- returns the actual decoded byte count
+ * rather than requiring the caller to already know it. */
+static int hex_decode_var(const char *hex, uint8_t *out, size_t out_cap, size_t *out_len) {
+	return fzn_hex_decode_var(hex, out, out_cap, out_len);
+}
+
+/* A blob as hex, and as the text it is where it is text -- a node's
+ * contact card is `FZC1:` and base32 (sec 617), which another
+ * person pastes. Base58 and its checksummed form went 2026-11-12: they were
+ * fzpd's binary blobs' print forms. */
+static void print_blob(const char *label, const uint8_t *data, size_t len, int is_text) {
+	printf("%s (hex):\n", label);
+	print_hex(data, len);
+	/* Its own line, ended here: what a command prints next follows it, and
+	 * a reader takes the hex as a whole line (the Base58 block that used to
+	 * follow was what ended it). */
+	printf("\n");
+	if (is_text) printf("%s (text):\n%.*s\n", label, (int)len, (const char *)data);
+}
+
+/*
+ * A whole decimal number from 0 to `max` (fuzzypickles sec 136), or -1.
+ *
+ * strtoull alone coerces instead of refusing: it takes "-1" as 2^64 - 1, stops
+ * at the first non-digit so "12MB" is 12, and turns "abc" into 0 when the end
+ * pointer is not read. Each of those reached a request as a number nobody
+ * typed -- a sticker id past 65535 became a different sticker once narrowed.
+ * So a sign, a space, trailing text, an empty string and an overflow are all
+ * refused here, and the range is the field's own.
+ */
+static int parse_count(const char *s, unsigned long long max, unsigned long long *out) {
+	if (!s || s[0] < '0' || s[0] > '9') return -1;
+	char *end = NULL;
+	errno = 0;
+	unsigned long long v = strtoull(s, &end, 10);
+	if (errno != 0 || !end || *end != '\0' || v > max) return -1;
+	*out = v;
+	return 0;
+}
+
+/* Degrees, as a person writes them ("59.3293", "-18.07"), into 1e-7
+ * degrees exactly -- no floating point, so what was typed is what is
+ * recorded. More than seven places, a missing whole part, trailing text and
+ * a value past `max_e7` are refused. */
+static int parse_degrees_e7(const char *s, int64_t max_e7, int32_t *out) {
+	if (!s) return -1;
+	int neg = 0;
+	if (*s == '-') neg = 1, s++;
+	if (*s < '0' || *s > '9') return -1;
+	int64_t whole = 0;
+	while (*s >= '0' && *s <= '9') {
+		whole = whole * 10 + (*s++ - '0');
+		if (whole > 180) return -1;
+	}
+	int64_t frac = 0;
+	int places = 0;
+	if (*s == '.') {
+		s++;
+		while (*s >= '0' && *s <= '9') {
+			if (++places > 7) return -1;
+			frac = frac * 10 + (*s++ - '0');
+		}
+		if (places == 0) return -1;
+	}
+	if (*s != '\0') return -1;
+	for (; places < 7; places++) frac *= 10;
+	const int64_t v = whole * 10000000 + frac;
+	if (v > max_e7) return -1;
+	*out = (int32_t)(neg ? -v : v);
+	return 0;
+}
+
+/*
+ * Text somebody else wrote, made safe to print (fzn_rpc_tty_escape), for the
+ * fields that are refused at parse only when they carry a C0 control: names
+ * and addresses from pairing requests, cards, groups, siblings and file
+ * references. Those checks let the C1 controls through, and xterm acts on a
+ * C1 CSI received as UTF-8 (fuzzypickles sec 139). Every field here is at most
+ * 64 bytes, so the buffer holds any of them escaped.
+ */
+typedef struct {
+	char s[2 * 64 + 1];
+} cli_safe_t;
+static const char *cli_safe(const char *text, cli_safe_t *buf) {
+	return fzn_rpc_tty_escape(text, strlen(text), buf->s, sizeof buf->s);
+}
+
+static int parse_cap_type(const char *s, fzn_rpc_capability_type_t *out) {
+	if (strcmp(s, "admin") == 0) {
+		*out = FZN_RPC_CAP_ADMIN;
+	} else if (strcmp(s, "host-manage") == 0) {
+		*out = FZN_RPC_CAP_HOST_MANAGE;
+	} else if (strcmp(s, "store") == 0) {
+		*out = FZN_RPC_CAP_STORE;
+	} else if (strcmp(s, "relay") == 0) {
+		*out = FZN_RPC_CAP_RELAY;
+	} else if (strcmp(s, "send") == 0) {
+		*out = FZN_RPC_CAP_SEND;
+	} else if (strcmp(s, "peer-manage") == 0) {
+		*out = FZN_RPC_CAP_PEER_MANAGE;
+	} else {
+		return -1;
+	}
+	return 0;
+}
+
+static void print_timestamp(uint64_t unix_time) {
+	/* 0 is what a node sends for what it keeps no time of (fuzzypickles sec 284); 1970
+	 * would be a claim. */
+	if (unix_time == 0) {
+		printf("unknown");
+		return;
+	}
+	time_t t = (time_t)unix_time;
+	struct tm tm_buf;
+	fzn_rpc_gmtime(&t, &tm_buf);
+	char buf[32];
+	strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm_buf);
+	printf("%s (%llu)", buf, (unsigned long long)unix_time);
+}
+
+/* "<iso8601 of stime>", with " +Ns"/" -Ns" (rtime - stime) appended only
+ * when the gap exceeds 1 second -- clock skew and network delay are
+ * indistinguishable from here, this is informational, not a security
+ * signal. */
+static void print_inbox_timestamp(uint64_t stime, uint64_t rtime) {
+	time_t t = (time_t)stime;
+	struct tm tm_buf;
+	fzn_rpc_gmtime(&t, &tm_buf);
+	char buf[32];
+	strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm_buf);
+	printf("%s", buf);
+	long long diff = (long long)rtime - (long long)stime;
+	if (diff > 1 || diff < -1) {
+		printf(" %+llds", diff);
+	}
+}
+
+/*
+ * One-shot import of a Keep or KNotes export (fuzzypickles sec 22).
+ *
+ * THE NODE READS THE EXPORT (sec 440's `add import`, its
+ * notes/import.c) and recognises a note already here by its own rule. Here
+ * the files are only told apart by their first bytes, to name the folder and
+ * to say when there is nothing to import. Until 2026-11-09 they were parsed
+ * here as well, with this tree's own copy: fuzznet's imports checklists and
+ * labels, which that copy refused and dropped.
+ *
+ * NEITHER SOURCE HAS A HIERARCHY, so this does not invent one: the notes land
+ * flat under a single node named for the import, and the user moves them
+ * afterwards. Guessing folders from Keep's labels would produce a structure
+ * they never made, once, irreversibly, at the moment they had the least
+ * context -- and a note may carry several labels, so there is not even a
+ * defensible guess to make.
+ *
+ * A DIRECTORY IS THE ORDINARY SHAPE OF A KEEP EXPORT, so `--file` takes one.
+ * Takeout writes `Takeout/Keep/<title>.json`, one file per note, alongside an
+ * HTML rendering of each and any attachments; pointing this at a single JSON
+ * file imports a single note, which is almost never what somebody has.
+ *
+ * ONLY `.json` AND `.ics` ARE READ, and what is not one of those is not
+ * counted as a loss -- a Takeout has one `.html` per note, and reporting
+ * "412 files skipped" after importing 412 notes would be noise that hides the
+ * refusals that matter. A file that DOES look like an export and could not be
+ * read is counted, because that one is a note that did not come across.
+ */
+
+/* An absolute bound on the directory scan, so a wrong `--file` cannot walk
+ * something enormous. Set by what a person might hold (the holder, 2026-11-06:
+ * notes in the hundreds of thousands). */
+#define IMPORT_DIR_SCAN_MAX 4000000
+
+enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2 };
+
+/*
+ * What one export file is, from its first bytes: the node reads and imports
+ * it (fuzznet's notes/import.c), so this only names the folder and tells an
+ * export from the rest of a Takeout. By content, not by name -- an export
+ * renamed off a phone is common.
+ */
+static int sniff_one_file(const char *path) {
+	char head[4097];
+	FILE *f = fopen(path, "rb");
+	if (!f) return IMPORT_UNREADABLE;
+	const size_t len = fread(head, 1, sizeof head - 1, f);
+	const int failed = ferror(f);
+	fclose(f);
+	if (failed) return IMPORT_UNREADABLE;
+	head[len] = '\0';
+	if (strstr(head, "BEGIN:VCALENDAR") || strstr(head, "BEGIN:VJOURNAL")) return IMPORT_KNOTES;
+	const char *p = head;
+	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+	return *p == '{' ? IMPORT_KEEP : IMPORT_UNKNOWN;
+}
+
+/* Whether `name` ends in `ext`. */
+static int has_ext(const char *name, const char *ext) {
+	size_t n = strlen(name), e = strlen(ext);
+	return n > e && strcmp(name + n - e, ext) == 0;
+}
+
+/* Every export file in `dir`. Returns non-zero only if the directory itself
+ * could not be read. */
+static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, size_t *skipped) {
+	size_t scanned = 0;
+	struct dirent *ent;
+	DIR *d = opendir(dir);
+
+	if (!d) return 1;
+	while ((ent = readdir(d)) != NULL) {
+		char full[1024];
+		struct stat st;
+		int what;
+
+		if (++scanned > IMPORT_DIR_SCAN_MAX) break;
+		if (ent->d_name[0] == '.') continue;
+		if (!has_ext(ent->d_name, ".json") && !has_ext(ent->d_name, ".ics")) continue;
+
+		if ((size_t)snprintf(full, sizeof(full), "%s/%s", dir, ent->d_name) >= sizeof(full) ||
+		    stat(full, &st) != 0 || !S_ISREG(st.st_mode)) {
+			(*skipped)++;
+			continue;
+		}
+		what = sniff_one_file(full);
+		if (what == IMPORT_KEEP) {
+			*saw_keep = 1;
+		} else if (what == IMPORT_KNOTES) {
+			*saw_knotes = 1;
+		} else {
+			(*skipped)++;
+		}
+	}
+	closedir(d);
+	return 0;
+}
+
+/* The one call state of a run: every request goes to this node. */
+static fzn_rpc_t g_call;
+
+/* The last call's failure, as a person reads it: the node's own words where
+ * it gave some, otherwise what went wrong getting an answer at all. */
+static int call_failed(int rc) {
+	say("error: %s\n", g_call.error[0] ? g_call.error : fzn_rpc_err_str(rc));
+	return 1;
+}
+
+/* Whether `s` runs to between `least` and `most` bytes: what a request can
+ * carry, said here in this program's words before anything is asked. */
+/* A contact on a command line: a name, or its 64-hex key, which reaches one of
+ * two sharing a name (sec 893). */
+#define CLI_WHO_MAX 64
+
+static int length_in(const char *s, size_t least, size_t most) {
+	const size_t n = strlen(s);
+	return n >= least && n <= most;
+}
+
+static int do_notes_import(const char *path, const char *label) {
+	static fzn_rpc_notes_add_resp_t parent;
+	static fzn_rpc_notes_import_resp_t r;
+	struct stat st;
+	uint8_t root[32];
+	const char *title;
+	size_t skipped = 0;
+	int saw_keep = 0, saw_knotes = 0, is_dir;
+
+	if (!path) {
+		say("notes-import requires --file PATH\n");
+		return 1;
+	}
+	if (stat(path, &st) != 0) {
+		say("could not read %s\n", path);
+		return 1;
+	}
+	is_dir = S_ISDIR(st.st_mode);
+
+	if (is_dir) {
+		if (import_directory(path, &saw_keep, &saw_knotes, &skipped) != 0) {
+			say("could not read the directory %s\n", path);
+			return 1;
+		}
+	} else {
+		switch (sniff_one_file(path)) {
+			case IMPORT_KEEP: saw_keep = 1; break;
+			case IMPORT_KNOTES: saw_knotes = 1; break;
+			case IMPORT_UNKNOWN:
+				say(
+				        "%s is neither a Keep note (JSON) nor a KNotes calendar (VJOURNAL)\n",
+				        path);
+				return 1;
+			default:
+				say(
+				        "could not read %s (or it is larger than this can import)\n", path);
+				return 1;
+		}
+	}
+
+	/* Named for what was actually found, not for what was hoped for. */
+	if (label) {
+		title = label;
+	} else if (saw_keep && saw_knotes) {
+		title = "Imported notes";
+	} else if (saw_knotes) {
+		title = "Imported from KNotes";
+	} else {
+		title = "Imported from Keep";
+	}
+
+	if (!saw_keep && !saw_knotes) {
+		if (is_dir) {
+			printf("nothing to import: %s holds no Keep notes (.json) or KNotes calendars "
+			       "(.ics)\n",
+			       path);
+		} else {
+			printf("nothing to import: %s holds no notes\n", path);
+		}
+		return skipped > 0 ? 1 : 0;
+	}
+
+	/* The node they all go under, so an import can be undone by moving or
+	 * ignoring one thing rather than hunting for what arrived. */
+	memset(root, 0, sizeof(root));
+	if (fzn_rpc_notes_add(&g_call, root, title, strlen(title), "", 0, 0, 0, FZN_NOTE_TYPE_FOLDER,
+	                       &parent) != FZN_RPC_OK) {
+		say("could not create the node to import under\n");
+		return 1;
+	}
+
+	if (fzn_rpc_notes_import(&g_call, parent.id, path, strlen(path), &r) != FZN_RPC_OK) {
+		say("%s\n", g_call.error);
+		return 1;
+	}
+	if (!r.imported && !r.already && !r.undated && !r.refused) {
+		printf("nothing to import: %s holds no notes; the folder \"%s\" is empty\n", path, title);
+		return 0;
+	}
+	printf("imported %zu note(s) under \"%s\"\n", r.imported, title);
+	/*
+	 * WHAT A SECOND RUN DID, said rather than left to be inferred from a
+	 * count of zero. fuzzypickles sec 22 settled skip-and-report: a note already here is
+	 * left exactly as it is, edits included, and the user is told how many
+	 * that was. "imported 0" alone would read as a failure.
+	 */
+	if (r.already > 0)
+		printf("%zu note(s) were already imported and were left untouched, including any "
+		       "changes you have made to them here\n",
+		       r.already);
+	/*
+	 * And the ones that cannot be recognised at all, because the export gave
+	 * them no creation time. These are imported EVERY run, so saying so is
+	 * the difference between a user understanding a growing pile and
+	 * assuming the de-duplication is broken.
+	 */
+	if (r.undated > 0)
+		printf("%zu note(s) carry no creation time in the export, so they cannot be "
+		       "recognised on a later import and will arrive again\n",
+		       r.undated);
+	/* What stayed behind, said while the export is still at hand: a Keep
+	 * note's attachments are not imported (sec 985). */
+	if (r.attached > 0)
+		printf("%zu note(s) had attachments, which stay in the export: they were not imported\n",
+		       r.attached);
+	printf("id: ");
+	print_hex(parent.id, sizeof(parent.id));
+	printf("\n");
+	/*
+	 * Everything that did not come across, said plainly and while the export
+	 * still exists. A count alone would leave the user knowing something was
+	 * lost and not what.
+	 */
+	if (r.refused > 0) {
+		printf("\n%zu note(s) were NOT imported", r.refused);
+		if (r.pending) printf(" (%zu import once their content is here)", r.pending);
+		printf(":\n");
+		for (const char *t = r.refused_titles, *nl; *t; t = nl + 1) {
+			nl = strchr(t, '\n');
+			char shown[3 * FZN_RPC_NOTES_TITLE_MAX + 1];
+			fzn_rpc_tty_escape(t, (size_t)(nl - t), shown, sizeof shown);
+			printf("  %s\n", shown);
+		}
+	}
+	return r.refused || skipped ? 1 : 0;
+}
+
+/*
+ * call-watch: a line when a call starts ringing for this user -- `ring ID
+ * audio` or `ring ID video`, the caller's contact name after it where
+ * known -- `missed ID REASON [NAME]` when one stops ringing without being
+ * answered or turned away, and `quiet` once none rings any more, until
+ * it is killed. For a phone's daemon service, which turns the first into
+ * the incoming-call notification and the second into taking it down.
+ *
+ * Woken by the node's `event call`, and read every two seconds as well:
+ * the node drops an event rather than block, and a ring missed for a
+ * minute is a call missed. (Until fuzznet 6b52488 a ring's own event never
+ * arrived at all, 20261112T0450Z.) Ends with status 1 if the
+ * node cannot be asked at the start; afterwards a node that goes away is
+ * waited for, since the service restarts it.
+ */
+/* `ring ID audio|video [NAME]`: NAME, the caller's contact name, last and
+ * only where the node says whose the call is and it is a contact. */
+static void say_ring(fzn_rpc_t *c, const fzn_rpc_entry_t *e) {
+	char name[FZN_RPC_PEER_NAME_MAX + 1] = "";
+	if (e->has_user) fzn_rpc_user_name(c, e->user, name, sizeof name);
+	printf("ring %s %s%s%s\n", e->id, e->kinds & FZN_RPC_VIDEO ? "video" : "audio", name[0] ? " " : "",
+	       name);
+}
+
+/* `missed ID REASON [NAME]`, as `ring` says its caller. */
+static void say_missed(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *why) {
+	char name[FZN_RPC_PEER_NAME_MAX + 1] = "";
+	if (e->has_user) fzn_rpc_user_name(c, e->user, name, sizeof name);
+	printf("missed %s %s%s%s\n", e->id, why, name[0] ? " " : "", name);
+}
+
+static int do_call_watch(void) {
+	fzn_rpc_t *c = &g_call;
+	static fzn_rpc_entry_t had[FZN_RPC_CALLS_MAX], now[FZN_RPC_CALLS_MAX];
+	size_t had_n = 0, n = 0;
+	if (fzn_rpc_calls(c, had, FZN_RPC_CALLS_MAX, &had_n) != FZN_RPC_OK) {
+		say("%s\n", c->error);
+		return 1;
+	}
+	int ringing = 0;
+	for (size_t i = 0; i < had_n; i++) {
+		if (had[i].state != FZN_RPC_RINGING_IN) continue;
+		say_ring(c, &had[i]);
+		ringing = 1;
+	}
+	fflush(stdout);
+	int fd = -1;
+	static fzn_rpc_node_events_t nev;
+	nev.fd = -1;
+	for (;;) {
+		if (fd < 0) fd = fzn_rpc_node_events_open(&nev, c->node_socket) == 0 ? nev.fd : -1;
+		struct pollfd p = {.fd = fd, .events = POLLIN};
+		const int ready = fd >= 0 ? poll(&p, 1, 2000) : (sleep(2), 0);
+		if (ready < 0 && errno != EINTR) break;
+		if (ready > 0) {
+			char subject[32], name[80];
+			int got;
+			while ((got = fzn_rpc_node_events_next(&nev, subject, sizeof subject, name, sizeof name)) == 1)
+				; /* any event: the calls are read below either way */
+			if (got < 0) {
+				fzn_rpc_node_events_close(&nev);
+				fd = -1;
+			}
+		}
+		if (fzn_rpc_calls(c, now, FZN_RPC_CALLS_MAX, &n) != FZN_RPC_OK) continue;
+		/* MISSED: a call that rang in and left the list without this user
+		 * taking it or turning it away anywhere, as the node says why
+		 * (fuzznet secs 1082, 1090). Said before `quiet`, so a service
+		 * that takes the ring down can leave the missed call up. */
+		for (size_t j = 0; j < had_n; j++) {
+			if (had[j].state != FZN_RPC_RINGING_IN) continue;
+			int still = 0;
+			for (size_t i = 0; i < n && !still; i++) still = strcmp(had[j].id, now[i].id) == 0;
+			char why[FZN_RPC_REASON_MAX] = "";
+			if (still || fzn_rpc_ended(c, had[j].id, why, sizeof why) != FZN_RPC_OK || !fzn_rpc_missed(why))
+				continue;
+			say_missed(c, &had[j], why);
+		}
+		int rings = 0;
+		for (size_t i = 0; i < n; i++) {
+			if (now[i].state != FZN_RPC_RINGING_IN) continue;
+			rings = 1;
+			int known = 0;
+			for (size_t j = 0; j < had_n; j++)
+				known |= strcmp(had[j].id, now[i].id) == 0 && had[j].state == FZN_RPC_RINGING_IN;
+			if (!known) say_ring(c, &now[i]);
+		}
+		if (ringing && !rings) printf("quiet\n");
+		ringing = rings;
+		memcpy(had, now, n * sizeof now[0]);
+		had_n = n;
+		fflush(stdout);
+	}
+	fzn_rpc_node_events_close(&nev);
+	return 1;
+}
+
+static int do_sticker_import(const char *spec_path, const char *out_path);
+
+/* A path that is not there and carries a glob character is a pattern the
+ * shell did not expand -- quoted, or from a script -- and is expanded here. */
+static int is_pattern(const char *path) {
+#ifdef _WIN32
+	(void)path;
+	return 0;
+#else
+	struct stat st;
+	return stat(path, &st) != 0 && strpbrk(path, "*?[") != NULL;
+#endif
+}
+
+/*
+ * Several specs, each handled as the one-file command handles it, the host
+ * reading the art. One that fails is reported and the rest go on; the exit
+ * status says whether any failed.
+ */
+static int do_sticker_import_many(const char **args, size_t arg_count, const char *out_path) {
+	struct stat st;
+	if (out_path && (stat(out_path, &st) != 0 || !S_ISDIR(st.st_mode))) {
+		say("--out with several files needs a directory, to write each under its id\n");
+		return 1;
+	}
+	size_t done = 0, failed = 0, total = 0;
+	for (size_t a = 0; a < arg_count; a++) {
+		const char *one[1] = {args[a]};
+		const char *const *paths = one;
+		size_t path_count = 1;
+#ifndef _WIN32
+		glob_t g;
+		memset(&g, 0, sizeof g);
+		if (is_pattern(args[a])) {
+			int flags = 0;
+#ifdef GLOB_TILDE
+			flags |= GLOB_TILDE;
+#endif
+			if (glob(args[a], flags, NULL, &g) != 0 || g.gl_pathc == 0) {
+				say("%s matches nothing\n", args[a]);
+				failed++;
+				total++;
+				globfree(&g);
+				continue;
+			}
+			paths = (const char *const *)g.gl_pathv;
+			path_count = g.gl_pathc;
+		}
+#endif
+		for (size_t p = 0; p < path_count; p++) {
+			total++;
+			printf("%s:\n", paths[p]);
+			if (do_sticker_import(paths[p], out_path) == 0) done++;
+			else failed++;
+		}
+#ifndef _WIN32
+		globfree(&g);
+#endif
+	}
+	printf("%zu of %zu imported%s", done, total, failed ? ", " : "\n");
+	if (failed) printf("%zu failed\n", failed);
+	return failed ? 1 : 0;
+}
+
+/* A sticker collection from a spec file and the art beside it (fuzzypickles
+ * fuzzypickles sec 15's import), which the node builds; paths are relative to the spec.
+ * With `out_path` it is written there as well, as a pack file: ID.fzs in a
+ * directory. Kept either way, since forgetting it after could forget a pack
+ * the user already had, the same art building the same root. */
+static int do_sticker_import(const char *spec_path, const char *out_path) {
+	if (!spec_path) {
+		say("sticker-import requires --file PATH (a pack spec)\n");
+		return 1;
+	}
+	char full[PATH_MAX];
+	if (!fzn_rpc_realpath(spec_path, full)) {
+		say("could not read %s\n", spec_path);
+		return 1;
+	}
+	uint8_t root[32];
+	int host_only = 0;
+	if (fzn_rpc_sticker_put(&g_call, full, strlen(full), root, &host_only) != FZN_RPC_OK) {
+		say("%s: %s\n", spec_path, g_call.error);
+		return 1;
+	}
+	char hex[65];
+	fzn_hex_encode(root, 32, hex);
+	if (!out_path) {
+		printf("imported on the node: %s%s\n", hex,
+		       host_only ? " (kept for this host only: it may not set the estate's settings)" : "");
+		return 0;
+	}
+	/* The id names the file, so it is known only once one is written. */
+	char dest[PATH_MAX];
+	struct stat st;
+	const int into_dir = stat(out_path, &st) == 0 && S_ISDIR(st.st_mode);
+	if (!fzn_rpc_realpath(into_dir ? out_path : ".", dest)) return 1;
+	char temp[PATH_MAX + 32];
+	if (into_dir)
+		snprintf(temp, sizeof temp, "%s/.pack.%ld", dest, (long)getpid());
+	else if (out_path[0] == '/')
+		snprintf(temp, sizeof temp, "%s", out_path);
+	else
+		snprintf(temp, sizeof temp, "%s/%s", dest, out_path);
+	uint64_t id = 0;
+	if (fzn_rpc_sticker_file_write(&g_call, root, temp, strlen(temp), &id) != FZN_RPC_OK) {
+		say("%s: %s\n", spec_path, g_call.error);
+		return 1;
+	}
+	if (into_dir) {
+		char named[PATH_MAX + 32];
+		snprintf(named, sizeof named, "%s/%" PRIu64 ".fzs", dest, id);
+		if (rename(temp, named) != 0) {
+			say("could not write %s\n", named);
+			return 1;
+		}
+		printf("wrote %s\n", named);
+	} else {
+		printf("wrote %s\n", temp);
+	}
+	printf("id:   %" PRIu64 "\nroot: %s\n", id, hex);
+	return 0;
+}
+
+/* A pack file kept as it is. */
+static int do_sticker_add(const char *path) {
+	char full[PATH_MAX];
+	if (!path || !fzn_rpc_realpath(path, full)) {
+		say("sticker-add requires --file PACK\n");
+		return 1;
+	}
+	uint8_t root[32];
+	if (fzn_rpc_sticker_file_keep(&g_call, full, strlen(full), root, NULL) != FZN_RPC_OK) {
+		say("%s: %s\n", path, g_call.error);
+		return 1;
+	}
+	char hex[65];
+	fzn_hex_encode(root, 32, hex);
+	printf("kept: %s\n", hex);
+	return 0;
+}
+
+/*
+ * Peers whose clocks disagree with this node's (sec 717). Said
+ * positively when there are none, which is the ordinary state.
+ */
+static int do_clock_show(void) {
+	/* The estate's verdict on this node's own clock (sec 719): an
+	 * older node has none, which is said rather than failed on. */
+	fzn_rpc_clock_estate_t e;
+	if (fzn_rpc_clock_get(&g_call, &e) == FZN_RPC_OK) {
+		static const char *const states[] = {"right", "WRONG", "unsure"};
+		const long long ms = (long long)e.offset_ms;
+		printf("this node's clock: %s, %lld ms %s the estate's, %u other device(s) measured\n",
+		       states[e.state], ms < 0 ? -ms : ms, ms > 0 ? "behind" : "ahead of", e.devices);
+	} else {
+		printf("this node's clock: no estate time (%s)\n", g_call.error);
+	}
+	fzn_rpc_clock_list_t l;
+	if (fzn_rpc_clock_list(&g_call, &l) != FZN_RPC_OK) {
+		say("%s\n", g_call.error);
+		fzn_rpc_clock_list_release(&l);
+		return 1;
+	}
+	if (l.count == 0) printf("no clock disagrees with this node's\n");
+	for (size_t i = 0; i < l.count; i++) {
+		const fzn_rpc_clock_row_t *r = &l.rows[i];
+		print_hex(r->key, sizeof r->key);
+		printf("  %-6s %llu s  seen ", r->ahead ? "ahead" : "behind", (unsigned long long)r->seconds);
+		print_timestamp(r->at);
+		printf("\n");
+	}
+	fzn_rpc_clock_list_release(&l);
+	return 0;
+}
+
+static int do_sticker_list(void) {
+	fzn_rpc_sticker_packs_t all;
+	if (fzn_rpc_sticker_list(&g_call, &all) != FZN_RPC_OK) {
+		fzn_rpc_sticker_packs_release(&all);
+		say("could not read your saved collections\n");
+		return 1;
+	}
+	/* Said positively: an empty collection is the ordinary starting state,
+	 * not a broken command. */
+	if (all.count == 0) printf("you have saved no sticker collections\n");
+	for (size_t i = 0; i < all.count; i++) {
+		const fzn_rpc_sticker_list_entry_t *e = &all.entries[i];
+		char nsafe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		printf("%-24s ",
+		       e->name_len ? fzn_rpc_tty_escape(e->name, e->name_len, nsafe, sizeof nsafe) : "(unnamed)");
+		print_hex(e->root, sizeof(e->root));
+		printf("  saved ");
+		print_timestamp(e->saved_at);
+		printf("\n");
+	}
+	fzn_rpc_sticker_packs_release(&all);
+	return 0;
+}
+
+/*
+ * Sending a sticker from a collection this user has saved. A sticker send IS
+ * a message send -- fuzzypickles section 15's whole point -- so it inherits the outbox, the
+ * retry and the acknowledgements by being one, not by being told to behave
+ * like one.
+ *
+ * THE NODE WRITES THE REFERENCE, `fzn:` with the pack's length (fuzznet sec
+ * 680), and grants the pack as the line goes out. The sender's words, for a
+ * sticker that carries them, go in the node's reference (sec 830);
+ * the node refuses them for a sticker with no text box, in its words.
+ *
+ * The DESCRIPTION comes from the pack's manifest and is never typed. fuzzypickles section 15
+ * makes it required and differentiating because it is the terminal
+ * fallback, the accessibility text and what search runs over; a hand-typed
+ * one would be none of those reliably, and would differ between two people
+ * sending the same sticker.
+ */
+/* To a peer by --to, or to a group by --to-group, as the window sends a
+ * sticker to either: a group's goes as a group line, which grants the pack
+ * to its members as a peer's does to the peer. */
+static int do_sticker_send(const char *to, const char *to_group, const char *root_hex, uint64_t id,
+                           const char *words) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!to == !to_group || !root_hex || hex_decode(root_hex, root, sizeof(root)) != 0) {
+		say("sticker-send requires --to NAME or --to-group NAME, and --root HEX\n");
+		return 1;
+	}
+
+	/* A sticker with a box will not go without its words: the node lists
+	 * each sticker's limit (sec 841) and holds words to it, but a
+	 * send with none is the sender's to stop. A list that cannot be read
+	 * leaves the send to the node. */
+	static fzn_rpc_node_sticker_items_resp_t items;
+	if (!(words && *words) &&
+	    fzn_rpc_sticker_items(&g_call, root_hex, strlen(root_hex), &items) == FZN_RPC_OK)
+		for (size_t i = 0; i < items.count; i++)
+			if (items.entries[i].id == id && items.entries[i].text_limit > 0) {
+				say(
+				        "that sticker takes your words: give --text WORDS (up to %u "
+				        "characters)\n",
+				        (unsigned)items.entries[i].text_limit);
+				return 1;
+			}
+	char text[FZN_STICKER_REF_MAX + 64];
+	size_t text_len = 0;
+	const int asked = words && *words
+	                      ? fzn_rpc_sticker_reference_words(&g_call, root_hex, strlen(root_hex), id,
+	                                                         words, strlen(words), text, sizeof text,
+	                                                         &text_len)
+	                      : fzn_rpc_sticker_reference(&g_call, root_hex, strlen(root_hex), id, text,
+	                                                   sizeof text, &text_len);
+	if (asked != FZN_RPC_OK ||
+	    (to_group ? fzn_rpc_group_send(&g_call, to_group, strlen(to_group), text, text_len)
+	              : fzn_rpc_message_send(&g_call, to, strlen(to), text, text_len)) != FZN_RPC_OK) {
+		say("%s\n", g_call.error);
+		return 1;
+	}
+	const char *said = NULL;
+	size_t said_len = 0;
+	if (fzn_rpc_sticker_items(&g_call, root_hex, strlen(root_hex), &items) == FZN_RPC_OK)
+		for (size_t i = 0; i < items.count && !said; i++)
+			if (items.entries[i].id == id) {
+				said = items.entries[i].description;
+				said_len = items.entries[i].description_len;
+			}
+	char dsafe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+	if (said)
+		printf("sent: %s\n", fzn_rpc_tty_escape(said, said_len, dsafe, sizeof dsafe));
+	else
+		printf("sent sticker %" PRIu64 "\n", id);
+	return 0;
+}
+
+/* library-list: the whole listing, however many pages it took. */
+static int do_library_list(void) {
+	static fzn_rpc_library_list_all_t all;
+	const int rc = fzn_rpc_library_list(&g_call, &all);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Every row's holders and size come with the listing (2026-11-09). */
+	for (size_t i = 0; i < all.count; i++) {
+		const fzn_rpc_library_list_entry_t *e = &all.entries[i];
+		/*
+		 * HERE OR ELSEWHERE, said plainly, because it is the one thing
+		 * that decides whether playing this costs a transfer. The holder
+		 * count is fuzzypickles sec 24's availability metadata, and it is a count of
+		 * CLAIMS -- what each host said about itself, not a measurement
+		 * taken now.
+		 *
+		 * ESCAPED, as library-show escapes the same two fields
+		 * (fuzzypickles sec 137). The name is whatever was catalogued
+		 * -- a file's name on disk can hold an escape character, and
+		 * an entry can arrive from another of this user's hosts -- so
+		 * printed raw it reached the terminal as control sequences:
+		 * measured, an OSC title-set went straight through.
+		 */
+		char safe_name[2 * 256 + 1], safe_kind[2 * 64 + 1];
+		printf("%s %-40s", e->held_here ? "here " : "remote",
+		       e->unreadable ? "(a newer host wrote this)"
+		       : e->name_len ? fzn_rpc_tty_escape(e->name, e->name_len, safe_name, sizeof safe_name)
+		                     : "(unnamed)");
+		printf("  %u host%s", (unsigned)e->holders, e->holders == 1 ? "" : "s");
+		if (e->kind_len)
+			printf("  %s", fzn_rpc_tty_escape(e->kind, e->kind_len, safe_kind, sizeof safe_kind));
+		printf("  ");
+		print_hex(e->root, sizeof e->root);
+		printf("\n");
+	}
+	if (all.count == 0) printf("the library is empty\n");
+	return 0;
+}
+
+/* Escaped for the terminal: the words are other hosts' and other people's
+ * (library-list, fuzzypickles sec 137). `fallback` where nothing was said. */
+static const char *said(const char *s, const char *fallback, char *out, size_t cap) {
+	return *s ? fzn_rpc_tty_escape(s, strlen(s), out, cap) : fallback;
+}
+
+/*
+ * music-list: fuzznet's music catalogue (sec 1449), what the window's
+ * Music page shows, a line a track under a line an album: "ALBUM -- BY
+ * (YEAR)", then "here|remote  N. TITLE  LENGTH  ROOT", the artist added
+ * where it is not the album's, and tempo and key where heard. Play one
+ * with library-play --root.
+ */
+static int do_music_list(void) {
+	static fzn_rpc_music_list_t list;
+	const int rc = fzn_rpc_music_list(&g_call, &list);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	qsort(list.entries, list.count, sizeof list.entries[0], music_order);
+	char a[2 * 256 + 1], b[2 * 256 + 1], len[24];
+	const fzn_rpc_music_entry_t *last = NULL;
+	for (size_t i = 0; i < list.count; i++) {
+		const fzn_rpc_music_entry_t *e = &list.entries[i];
+		if (!last || strcmp(album_by(last), album_by(e)) || strcmp(last->album, e->album)) {
+			printf("%s -- %s", said(e->album, "(no album)", a, sizeof a),
+			       said(album_by(e), "(no artist)", b, sizeof b));
+			if (e->year) printf(" (%u)", (unsigned)e->year);
+			printf("\n");
+		}
+		last = e;
+		printf("  %s ", e->held_here ? "here  " : "remote");
+		if (e->track) printf("%2u. ", (unsigned)e->track);
+		else printf("    ");
+		printf("%s", said(e->title, e->name[0] ? e->name : "(untitled)", a, sizeof a));
+		if (e->artist[0] && strcmp(e->artist, album_by(e)))
+			printf(" -- %s", said(e->artist, "", b, sizeof b));
+		printf("  %s", say_length(e->duration_ms, len, sizeof len));
+		if (e->bpm[0]) printf("  %s bpm", said(e->bpm, "", b, sizeof b));
+		if (e->key[0]) printf("  %s", said(e->key, "", b, sizeof b));
+		printf("  ");
+		print_hex(e->root, sizeof e->root);
+		printf("\n");
+	}
+	if (list.count == 0) printf("no music in the library\n");
+	fzn_rpc_music_list_release(&list);
+	return 0;
+}
+
+/*
+ * photo-list: fuzznet's photo catalogue (sec 1450): each photograph,
+ * or a phone's video, by when it was taken -- "here|remote  TAKEN  WxH
+ * NAME", then the camera, a video's length and where it was taken, as
+ * said, and its root.
+ */
+static int do_photo_list(void) {
+	static fzn_rpc_photo_list_t list;
+	const int rc = fzn_rpc_photo_list(&g_call, &list);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	qsort(list.entries, list.count, sizeof list.entries[0], photo_order);
+	char a[2 * 256 + 1], len[24];
+	for (size_t i = 0; i < list.count; i++) {
+		const fzn_rpc_photo_entry_t *e = &list.entries[i];
+		printf("%s %-19s", e->held_here ? "here  " : "remote", said(e->taken, "-", a, sizeof a));
+		if (e->width && e->height) printf("  %ux%u", (unsigned)e->width, (unsigned)e->height);
+		printf("  %s", said(e->name, "(unnamed)", a, sizeof a));
+		if (e->camera[0]) printf("  %s", said(e->camera, "", a, sizeof a));
+		if (e->video) printf("  video %s", say_length(e->duration_ms, len, sizeof len));
+		if (e->place)
+			printf("  at %.5f,%.5f", e->latitude_e7 / 1e7, e->longitude_e7 / 1e7);
+		printf("  ");
+		print_hex(e->root, sizeof e->root);
+		printf("\n");
+	}
+	if (list.count == 0) printf("no photographs in the library\n");
+	fzn_rpc_photo_list_release(&list);
+	return 0;
+}
+
+/*
+ * library-read-tags: a library catalogued before files were read for what
+ * they say of themselves (sec 1447), read now, a page a request
+ * until every held file has been. A page that does not move on ends it.
+ */
+static int do_library_read_tags(void) {
+	uint32_t from = 0, total = 0, learned = 0;
+	do {
+		uint32_t next = 0, asserted = 0;
+		const int rc = fzn_rpc_library_read_tags(&g_call, from, &next, &total, &asserted);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		learned += asserted;
+		if (next <= from) break;
+		from = next;
+	} while (from < total);
+	printf("read %u file%s, %u name%s learned\n", (unsigned)from, from == 1 ? "" : "s",
+	       (unsigned)learned, learned == 1 ? "" : "s");
+	return 0;
+}
+
+/*
+ * Sending an arbitrary file to one peer (fuzzypickles sec 11): blob-add the
+ * file, name the result in an ordinary message, done. fuzzypickles sec 11 settles that
+ * stickers, file transfer and the global store are one mechanism, and this
+ * is that mechanism used one-to-one.
+ *
+ * PRIVATE TIER, unlike a sticker pack. The public tier buys dedup, and its
+ * cost is that somebody holding a candidate file can confirm this host serves
+ * it. For art meant to be seen by everyone that is no cost at all; for the
+ * file a person is sending to one other person it is the whole question.
+ * Anybody who wants the dedup can `blob-add` themselves and send the
+ * reference by hand.
+ *
+ * THE SIZE COMES FROM THE NODE'S OWN ACCOUNTING, not from a stat() here:
+ * blob-add answers with the byte length it actually stored, so the number
+ * said is the number the transfer will move rather than a second measurement
+ * that could disagree with it.
+ */
+/* To a peer by --to, or to a group by --to-group (the word notes-share and
+ * blob-share use), as the window sends one to either: the node grants the
+ * file to whoever the line goes to. */
+static int do_file_send(const char *to, const char *group, const char *path) {
+	if (!to == !group || !path) {
+		say("file-send requires --to NAME or --to-group NAME, and --file PATH\n");
+		return 1;
+	}
+	const int is_group = group != NULL;
+	if (is_group) to = group;
+	if (!length_in(path, 1, FZN_RPC_BLOB_PATH_MAX)) {
+		say("path is empty or too long\n");
+		return 1;
+	}
+	static fzn_rpc_blob_add_resp_t added;
+	if (fzn_rpc_blob_add(&g_call, path, strlen(path), FZN_RPC_BLOB_TIER_PRIVATE, &added) != FZN_RPC_OK) {
+		say("could not store %s\n", path);
+		return 1;
+	}
+
+	/* The name is the last path component and nothing else: what the sender
+	 * had it filed under is their business, and a directory in the token
+	 * would be a path in somebody else's save dialog. */
+	const char *base = strrchr(path, '/');
+	base = base ? base + 1 : path;
+
+	fzn_attachment_t ref;
+	memset(&ref, 0, sizeof(ref));
+	memcpy(ref.root, added.root, sizeof(ref.root));
+	memcpy(ref.key, added.key, sizeof(ref.key));
+	ref.size = added.byte_len;
+	ref.name_len = strlen(base);
+	if (ref.name_len > FZN_ATTACHMENT_NAME_MAX) {
+		say("that filename is longer than a reference can carry (%d bytes)\n",
+		        FZN_ATTACHMENT_NAME_MAX);
+		return 1;
+	}
+	memcpy(ref.name, base, ref.name_len);
+
+	/* Checked as a reference would be, though the node writes the one that
+	 * goes out: a name no reference can carry is the sender's to fix. */
+	char text[FZN_ATTACHMENT_REF_MAX + 1];
+	size_t text_len = 0;
+	if (!fzn_attachment_format(&ref, text, sizeof(text), &text_len)) {
+		say("\"%s\" is not a name a reference can carry -- no separators, no "
+		                 "leading dot, no control characters\n",
+		        base);
+		return 1;
+	}
+
+	/* THE NODE WRITES THE REFERENCE AND GRANTS THE FILE to the conversation
+	 * as the line goes out (sec 794). */
+	const int rc = fzn_rpc_message_attach(&g_call, to, strlen(to), is_group, added.root, ref.name, ref.name_len);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("sent %s (%llu bytes) to %s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
+	       is_group ? "the group " : "", to);
+	return 0;
+}
+
+/*
+ * The other end: fetch what a reference names and write it out.
+ *
+ * DELIBERATELY AN ACT, NOT A SWEEP. A sticker is fetched the moment it
+ * arrives, because a conversation with a hole in it cannot be read; a file is
+ * not, because it can be a gigabyte and pulling every file anybody sends
+ * would spend the recipient's disk and bandwidth on their behalf. The size in
+ * the reference is what makes that a decision somebody can take.
+ *
+ * THE NODE CHOOSES WHOM TO FETCH FROM, by the whole reference: a token that
+ * named a host would let a sender point a recipient's fetch at any host it
+ * liked, and a contact on a node may have no address on file.
+ */
+static int do_file_save(const char *ref_text, const char *out_path) {
+	if (!ref_text || !out_path) {
+		say("file-save requires --ref TEXT and --out PATH\n");
+		return 1;
+	}
+	fzn_attachment_t ref;
+	memset(&ref, 0, sizeof(ref));
+	if (!fzn_attachment_parse(ref_text, strlen(ref_text), &ref)) {
+		say("that is not a file reference\n");
+		return 1;
+	}
+
+	static fzn_rpc_blob_fetch_resp_t started;
+	if (fzn_rpc_blob_fetch_ref(&g_call, ref.root, ref.key, ref.size, &started) != FZN_RPC_OK) {
+		say("could not start fetching it: %s\n", g_call.error);
+		return 1;
+	}
+
+	/*
+	 * blob-fetch returns once STARTED, so this waits. Bounded, and the bound
+	 * is reported as what it is -- a wait that gave up, not a file that does
+	 * not exist. fuzzypickles sec 14 is emphatic that a negative result from a timed wait
+	 * is a claim about the timeout.
+	 */
+	static const int wait_seconds = 60;
+	int complete = 0;
+	for (int elapsed = 0; elapsed < wait_seconds; elapsed++) {
+		static fzn_rpc_blob_status_resp_t st;
+		if (fzn_rpc_blob_status(&g_call, ref.root, &st) != FZN_RPC_OK) {
+			say("could not read the transfer's progress\n");
+			return 1;
+		}
+		if (st.complete) {
+			complete = 1;
+			break;
+		}
+		sleep(1);
+	}
+	if (!complete) {
+		say("%s has not arrived within %d seconds -- it may still be coming, "
+		                 "watch `blob-status --root ...`\n",
+		        ref.name, wait_seconds);
+		return 1;
+	}
+
+	static fzn_rpc_blob_export_resp_t written;
+	if (fzn_rpc_blob_export(&g_call, ref.root, ref.key, out_path, strlen(out_path), &written) !=
+	    FZN_RPC_OK) {
+		say("could not write %s\n", out_path);
+		return 1;
+	}
+	cli_safe_t n;
+	printf("saved %s to %s\n", cli_safe(ref.name, &n), out_path);
+	return 0;
+}
+
+/* Every option, parsed once. ONE handler per name, interpreted per command:
+ * --to is a contact to message-send and a host key to cap-grant, --id a
+ * sticker to sticker-send and a note to notes-edit, --type a capability to
+ * cap-grant and a note's kind to notes-add. A second handler for a name is
+ * either shadowed by the first or shadows it, and both happened here. */
+typedef struct cli_opts {
+	const char *code;
+	const char *node_socket;
+	const char *name, *address, *to, *to_group, *text, *title, *id, *root, *key, *value;
+	const char *if_current, *instance, *type, *duration, *parent, *labels, *from, *from_group;
+	const char *file, *out, *ref, *peer, *group, *host, *origin, *kind, *size, *offset;
+	const char *card, *propose_name, *request_blob;
+	const char *approval_blob, *chain_blob, *identity;
+	const char *lat, *lon, *accuracy, *altitude;
+	int backfill, trash, untrash, private_tier, fetch, public_tier, ids;
+	int share_enable, share_given;
+	uint8_t precision;
+	const uint8_t *items; /* notes-add --item, as fuzzypickles sec 22's item sequence */
+	size_t items_len;     /* 0 = no --item was given */
+	const char **import_paths; /* every path sticker-import was given */
+	size_t import_count;
+	const char *earlier, *rule, *subject;
+} cli_opts_t;
+
+/*
+ * sync-load: what waits to cross and whether the rounds clear it (fuzznet sec
+ * 966), and, when they do not, what to do -- the holder wants a person told
+ * to write better rules. Exit 1 on a verdict other than ok, so a script can
+ * watch for it.
+ */
+static int do_sync_load(void) {
+	static fzn_rpc_sync_load_t v;
+	const int rc = fzn_rpc_sync_load(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("sync load %llu%%, %s\n", (unsigned long long)v.load_pct, v.verdict);
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_sync_queue_t *q = &v.queues[i];
+		printf("  %-12s now %llu, peak %llu, mean %llu, %s\n", q->name, (unsigned long long)q->now,
+		       (unsigned long long)q->peak, (unsigned long long)q->mean, q->trend);
+	}
+	const char *advice = fzn_rpc_sync_load_advice(&v);
+	if (advice) printf("%s\n", advice);
+	return advice ? 1 : 0;
+}
+
+static int do_status(void) {
+	static fzn_rpc_status_resp_t v;
+	const int rc = fzn_rpc_status(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("user pubkey: ");
+	print_hex(v.user_pubkey, sizeof(v.user_pubkey));
+	printf("\nroot:        %s\n", v.is_root ? "yes" : "no");
+	if (v.is_root) {
+		printf("identity:    ");
+		print_timestamp(v.identity_created_at);
+		printf("\n");
+	}
+	if (v.has_host) {
+		cli_safe_t hn;
+		printf("host name:   %s\n", cli_safe(v.host_name, &hn));
+		printf("host pubkey: ");
+		print_hex(v.host_pubkey, sizeof(v.host_pubkey));
+		printf("\nhost:        ");
+		print_timestamp(v.host_created_at);
+		printf("\ncross-signed: %s\n", v.cross_signed ? "yes" : "no");
+	} else {
+		printf("host:        none\n");
+	}
+	/*
+	 * Only when there is something to say. A line reading "held: 0"
+	 * on every status invocation would train the reader to skip
+	 * exactly the line that matters on the day it is not zero.
+	 */
+	if (v.settle_pending > 0) {
+		printf("replicating: %llu message(s) not yet on all of this user's storing hosts\n",
+		        (unsigned long long)v.settle_pending);
+	}
+	if (v.outbox_held > 0) {
+		printf("held:        %llu message(s) awaiting settlement",
+		        (unsigned long long)v.outbox_held);
+		if (v.outbox_delivered > 0) {
+			printf(" (%llu delivered, waiting on the recipient's own hosts)",
+			        (unsigned long long)v.outbox_delivered);
+		}
+		printf("\n");
+	}
+	/*
+	 * Worded as a device of the reader's own rather than as a queue
+	 * depth, because that is the action it implies and it is the one
+	 * cause on this list they can do something about immediately.
+	 */
+	if (v.delegate_queued > 0) {
+		printf("handed over: %llu message(s) waiting for another of your hosts to take "
+		        "them\n",
+		        (unsigned long long)v.delegate_queued);
+	}
+	/* Given up on, and not kept (fuzzypickles sec 204): say so, and to whom. */
+	if (v.delegate_failed > 0) {
+		printf("not delivered: %llu handed-over message(s) no host of yours could "
+		       "take, the last to %.*s -- see the daemon log\n",
+		       (unsigned long long)v.delegate_failed, (int)v.delegate_failed_last_len,
+		       v.delegate_failed_last);
+	}
+	return 0;
+}
+
+static int do_prekey_show(void) {
+	static fzn_rpc_prekey_show_resp_t v;
+	const int rc = fzn_rpc_prekey_show(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("prekey blob:\n");
+	print_hex(v.blob, sizeof(v.blob));
+	printf("\n");
+	return 0;
+}
+
+static int do_peer_list(void) {
+	static fzn_rpc_peer_list_resp_t v;
+	const int rc = peer_list_active(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	fzn_rpc_peer_shares(&g_call, &v);
+	if (v.count == 0) {
+		printf("(no peers registered)\n");
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_peer_list_entry_t *e = &v.entries[i];
+		printf("%-16s ", e->name);
+		/* A node keys a contact by its user's root and names no host
+		 * (fuzzypickles sec 284): the root, rather than a key of zeros that names
+		 * nobody. */
+		static const uint8_t none[32];
+		print_hex(memcmp(e->host_pubkey, none, 32) ? e->host_pubkey : e->root_pubkey,
+		          sizeof(e->host_pubkey));
+		/* Named rather than blank, because the absence of a word is
+		 * not a statement: "location: no" says this host answers no
+		 * query from that peer, where an empty column says only that
+		 * something was not printed. Location is the most sensitive
+		 * thing here and it is the read-back for a grant, so it says
+		 * which of the two it is every time. */
+		/* When sharing, say at what precision, since a coarse or
+		 * region grant serves a deliberately degraded track -- the
+		 * read-back distinguishes "sharing exactly" from
+		 * "sharing coarsened". */
+		const char *loc =
+		    !e->share_location ? "no"
+		    : e->share_precision == FZN_RPC_LOCATION_PRECISION_COARSE ? "yes(coarse)"
+		    : e->share_precision == FZN_RPC_LOCATION_PRECISION_REGION ? "yes(region)"
+		                                                          : "yes";
+		cli_safe_t ad;
+		printf(" %s location:%s\n", cli_safe(e->address, &ad), loc);
+	}
+	return 0;
+}
+
+static int do_lan_discover(void) {
+	static fzn_rpc_lan_discover_resp_t v;
+	const int rc = fzn_rpc_lan_discover(&g_call, 1, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < v.count; i++) {
+		printf("found peer=%s at=%llu\n", v.entries[i].address,
+		          (unsigned long long)v.entries[i].seen_at);
+	}
+	if (v.count == 0) printf("(nobody found on this network yet)\n");
+	/* Said apart from the list: "could not probe" and "probed and
+	 * nobody is there" are different states an empty list conflates. */
+	if (v.probed) {
+		printf("probe sent -- run this again in a moment\n");
+	} else {
+		printf("no probe sent: check net.lan_discovery_address and that an identity exists\n");
+	}
+	return 0;
+}
+
+static int do_addr_observe(void) {
+	static fzn_rpc_addr_observe_resp_t v;
+	const int rc = fzn_rpc_addr_observe(&g_call, 1, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/*
+	 * Every answer, named by who gave it, rather than one line reading
+	 * "your address is". The peer doing the observing is the only
+	 * party that can see the address and so the only one that can lie
+	 * about it -- two peers who cannot see each other's replies
+	 * agreeing is evidence, and collapsing them would throw away
+	 * exactly the disagreement worth noticing.
+	 */
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_addr_observed_entry_t *e = &v.entries[i];
+		printf("reporter=%s sees=%s at=%llu\n", e->reporter, e->address,
+		          (unsigned long long)e->observed_at);
+	}
+	if (v.count == 0) {
+		printf("(no peer has reported an address yet)\n");
+	}
+	/*
+	 * Said separately from the count above, because "asked nobody" and
+	 * "asked and nobody has answered yet" are different states and a
+	 * single empty list reads as the second when it may be the first.
+	 */
+	printf("probes sent: %u\n", (unsigned)v.probes_sent);
+	if (v.probes_sent > 0) {
+		printf("answers arrive over UDP -- run this again in a moment\n");
+	}
+	return 0;
+}
+
+static int do_relay_status(void) {
+	static fzn_rpc_relay_status_resp_t v;
+	const int rc = fzn_rpc_relay_status(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("relaying: %s\n", v.enabled ? "on" : "off");
+	if (v.quota_bytes == 0) {
+		/* Spelled out, because a zero that meant "carry nothing" would
+		 * be the opposite policy behind the same number. */
+		printf("quota: unlimited per peer\n");
+	} else {
+		printf("quota: %llu bytes per peer per %llu s\n",
+		          (unsigned long long)v.quota_bytes, (unsigned long long)v.window_s);
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		printf("peer=%s used=%llu refused=%llu\n", v.entries[i].peer,
+		          (unsigned long long)v.entries[i].bytes_used,
+		          (unsigned long long)v.entries[i].refused);
+	}
+	/*
+	 * An unlimited quota keeps no rows at all -- fuzzypickles sec 7 is explicit
+	 * that it costs no table entry -- so this host does not know what
+	 * it has carried. Saying "nothing carried" would be a false
+	 * statement rather than an empty one, and it would be made to
+	 * exactly the operator running without a ceiling.
+	 */
+	if (v.quota_bytes == 0) {
+		printf("(no per-peer accounting is kept while the quota is unlimited)\n");
+	} else if (v.count == 0) {
+		printf("(nothing carried for anyone yet)\n");
+	}
+	return 0;
+}
+
+static int do_transfer_list(void) {
+	static fzn_rpc_transfer_list_resp_t v;
+	const int rc = fzn_rpc_transfer_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0 && v.rows_total == 0) {
+		printf("nothing moving\n");
+		return 0;
+	}
+	/*
+	 * Totals AND rates, because they are different claims: a rate
+	 * alone reports a finished transfer as nothing, and a total alone
+	 * cannot tell a stall from a completion. Raw bytes rather than a
+	 * rounded size -- this is what a script compares, and rounding
+	 * would make two hosts disagree about the same traffic.
+	 */
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_transfer_entry_t *e = &v.entries[i];
+		if (e->family[0])
+			printf("family=%s peer=%s key=", e->family, e->peer_address);
+		else
+			printf("cmd=0x%02x peer=%s key=", e->subsystem, e->peer_address);
+		if (e->key_len == 0) {
+			printf("-");
+		} else if (e->key_kind == FZN_RPC_METER_KEY_BLOB) {
+			print_hex(e->key, e->key_len);
+		} else {
+			printf("%.*s", (int)e->key_len, (const char *)e->key);
+		}
+		printf(" down=%llu up=%llu rate_down=%llu rate_up=%llu since=%llu last=%llu\n",
+		          (unsigned long long)e->bytes_down, (unsigned long long)e->bytes_up,
+		          (unsigned long long)e->rate_down, (unsigned long long)e->rate_up,
+		          (unsigned long long)e->first_seen, (unsigned long long)e->last_seen);
+	}
+	/*
+	 * What is NOT on the list, said out loud. A bounded answer that does
+	 * not admit its bound reads as a complete one, and the two are
+	 * indistinguishable to anything parsing this.
+	 */
+	if (v.rows_total > v.count) {
+		printf("showing %u of %u rows (all a reply holds)\n", (unsigned)v.count,
+		          (unsigned)v.rows_total);
+	}
+	/*
+	 * The node's own sums, not this program's. Adding the rows
+	 * above would understate by whatever the reply could not carry,
+	 * and would do it silently -- a row that did not arrive looks
+	 * exactly like a row that does not exist.
+	 */
+	for (size_t i = 0; i < v.subsystem_count; i++) {
+		const fzn_rpc_transfer_subsystem_t *t = &v.subsystems[i];
+		if (t->family[0])
+			printf("subsystem family=%s", t->family);
+		else
+			printf("subsystem cmd=0x%02x", t->subsystem);
+		printf(" rows=%u down=%llu up=%llu rate_down=%llu rate_up=%llu\n", (unsigned)t->rows,
+		          (unsigned long long)t->bytes_down, (unsigned long long)t->bytes_up,
+		          (unsigned long long)t->rate_down, (unsigned long long)t->rate_up);
+		if (t->evicted_down == 0 && t->evicted_up == 0) continue;
+		printf("cmd=0x%02x evicted down=%llu up=%llu (counted, peer no longer tracked)\n",
+		          t->subsystem, (unsigned long long)t->evicted_down,
+		          (unsigned long long)t->evicted_up);
+	}
+	for (size_t i = 0; i < v.host_count; i++) {
+		const fzn_rpc_transfer_host_t *h = &v.hosts[i];
+		printf("host peer=%s rows=%u down=%llu up=%llu "
+		          "rate_down=%llu rate_up=%llu\n",
+		          h->peer_address, (unsigned)h->rows,
+		          (unsigned long long)h->bytes_down, (unsigned long long)h->bytes_up,
+		          (unsigned long long)h->rate_down, (unsigned long long)h->rate_up);
+	}
+	/* Same admission as the rows, for the same reason: a breakdown
+	 * that does not say it is partial reads as a complete one. */
+	if (v.hosts_total > v.host_count) {
+		printf("showing %u of %u hosts (all a reply holds)\n", (unsigned)v.host_count,
+		          (unsigned)v.hosts_total);
+	}
+	return 0;
+}
+
+static int do_link_status(void) {
+	static fzn_rpc_leg_list_resp_t v;
+	const int rc = fzn_rpc_leg_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		/*
+		 * A link is registered on first use, so an empty table means
+		 * nothing has been sent anywhere yet -- which is a different
+		 * thing from every link being down, and worth saying rather
+		 * than printing an empty list somebody reads as failure.
+		 */
+		printf("no links registered -- nothing has been sent to a peer yet\n");
+		return 0;
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_leg_entry_t *e = &v.entries[i];
+		char transport[24];
+		printf("link %s %s metric=%u cost=%u", e->address,
+		          fzn_rpc_transport_name(e->transport, transport, sizeof(transport)),
+		          (unsigned)e->metric, (unsigned)e->cost);
+		/*
+		 * The PREDICATE, not the value. A link measured at 0 ms is a
+		 * fast one -- loopback, a peer on the same machine -- and
+		 * printing "rtt=0" for both that and an unmeasured link is
+		 * the conflation the table itself had to stop making.
+		 */
+		if (e->replied > 0) {
+			printf(" rtt=%ums", (unsigned)e->rtt_ms);
+		} else {
+			printf(" rtt=unmeasured");
+		}
+		printf(" %u/%u answered", (unsigned)e->replied, (unsigned)e->sent);
+		if (e->consecutive_failures > 0) {
+			printf(" failures=%u", (unsigned)e->consecutive_failures);
+		}
+		if (e->outstanding) printf(" outstanding");
+		if (!e->in_use) printf(" unused");
+		printf("\n");
+		/* Ages, because the table's clock is monotonic and a stamp
+		 * off it means nothing on this side of the socket. */
+		if (e->sent > 0) {
+			printf("  last attempt %llums ago", (unsigned long long)e->since_attempt_ms);
+			if (e->replied > 0) {
+				printf(", last reply %llums ago",
+				          (unsigned long long)e->since_success_ms);
+			} else {
+				printf(", never answered");
+			}
+			printf("\n");
+		}
+		/* Unlimited is the default and every link's state until
+		 * something configures otherwise, so it says so rather than
+		 * rendering as a budget of nothing fully spent. */
+		if (e->budget_limit == 0) {
+			printf("  budget unlimited\n");
+		} else {
+			printf("  budget %llu/%llu bytes per %llums\n",
+			          (unsigned long long)e->budget_spent,
+			          (unsigned long long)e->budget_limit,
+			          (unsigned long long)e->budget_window_ms);
+		}
+	}
+	return 0;
+}
+
+/*
+ * ONE FILE, AND WHO CLAIMS IT. library-list gives a count, and a count is the
+ * part that cannot be acted on: which host to wake, which to ask. Holders are
+ * printed as full keys, one per line so they can be piped.
+ */
+static int do_library_show(const cli_opts_t *o) {
+	uint8_t root[32];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("library-show requires --root HEX (64 hex chars)\n");
+		return 1;
+	}
+	static fzn_rpc_library_show_resp_t v;
+	const int rc = fzn_rpc_library_show(&g_call, root, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.unreadable) {
+		printf("name: (a newer host wrote this -- its record cannot be read here)\n");
+	} else {
+		char safe[2 * 256 + 1];
+		printf("name: %s\n",
+		       v.name_len ? fzn_rpc_tty_escape(v.name, v.name_len, safe, sizeof safe)
+		                  : "(unnamed)");
+		if (v.kind_len) printf("kind: %s\n", fzn_rpc_tty_escape(v.kind, v.kind_len, safe,
+		                                                     sizeof safe));
+		if (v.size) printf("size: %llu bytes\n", (unsigned long long)v.size);
+		if (v.duration_ms)
+			printf("duration: %llu ms\n", (unsigned long long)v.duration_ms);
+	}
+	printf("held here: %s\n", v.held_here ? "yes" : "no");
+	printf("holders: %u\n", (unsigned)v.holders);
+	for (size_t i = 0; i < v.holder_count; i++) {
+		printf("  ");
+		print_hex(v.holder_keys[i], 32);
+		printf("\n");
+	}
+	/* Said, not implied: the count is of claims, and more can
+	 * claim it than one response carries. */
+	if (v.holders > v.holder_count)
+		printf("  (%u more than this response carries)\n",
+		       (unsigned)(v.holders - v.holder_count));
+	return 0;
+}
+
+static int do_library_add(const cli_opts_t *o) {
+	static fzn_rpc_library_add_req_t lreq;
+	memset(&lreq, 0, sizeof lreq);
+	if (!o->root || hex_decode(o->root, lreq.root, sizeof lreq.root) != 0) {
+		say("library-add requires --root HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (!o->key || hex_decode(o->key, lreq.content_key, sizeof lreq.content_key) != 0) {
+		say("library-add requires --key HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (o->name) {
+		lreq.name_len = strlen(o->name);
+		if (lreq.name_len > 255) {
+			say("--name is too long\n");
+			return 1;
+		}
+		memcpy(lreq.name, o->name, lreq.name_len);
+	}
+	if (o->kind) {
+		lreq.kind_len = strlen(o->kind);
+		if (lreq.kind_len > 64) {
+			say("--kind is too long\n");
+			return 1;
+		}
+		memcpy(lreq.kind, o->kind, lreq.kind_len);
+	}
+	unsigned long long n = 0;
+	if (o->size) {
+		if (parse_count(o->size, ULLONG_MAX, &n) != 0) {
+			say("--size must be a number of bytes\n");
+			return 1;
+		}
+		lreq.size = n;
+	}
+	if (o->duration) {
+		if (parse_count(o->duration, ULLONG_MAX, &n) != 0) {
+			say("--duration must be a number of milliseconds\n");
+			return 1;
+		}
+		lreq.duration_ms = n;
+	}
+	const int rc = fzn_rpc_library_add(&g_call, &lreq);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("catalogued\n");
+	return 0;
+}
+
+static int do_library_play(const cli_opts_t *o) {
+	uint8_t root[32];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("library-play requires --root HEX (64 hex chars)\n");
+		return 1;
+	}
+	/*
+	 * THE LOOP LIVES HERE, exactly as blob-scrub's does and for the same
+	 * reason: each request is bounded so the node stays responsive to
+	 * everybody else, and a long read becomes many short ones. It is also
+	 * what makes this a stream -- each slice is written out as it arrives
+	 * rather than accumulated and handed over at the end.
+	 *
+	 * IT STOPS AT AN UNDERRUN RATHER THAN WAITING. A CLI that blocked
+	 * would have to decide how long to wait for bytes that may never
+	 * come, and the honest answer belongs to whoever is driving the
+	 * fetch: this reports where it got to and exits 2, so a script can
+	 * tell "the file ended" from "the file has not arrived yet".
+	 */
+	/*
+	 * WHERE TO START. The node holds no cursor -- every request carries its
+	 * own offset -- so seeking from a script is just naming one.
+	 *
+	 * NOT BOUNDED BY THE PLAYABLE PREFIX: an offset into a hole is a
+	 * legitimate thing to ask for and the honest answer is the underrun
+	 * below, not a refusal. Bounding it here would make the same command
+	 * succeed or fail depending on how far a fetch had got.
+	 */
+	uint64_t at = 0;
+	if (o->offset) {
+		unsigned long long n = 0;
+		if (parse_count(o->offset, ULLONG_MAX, &n) != 0) {
+			say("--offset must be a number of bytes\n");
+			return 2;
+		}
+		at = (uint64_t)n;
+	}
+	/* OPENED ONLY ONCE THE ARGUMENTS ARE READ: a refused offset left an
+	 * empty file behind, and its handle open. */
+	FILE *out = NULL;
+	if (o->out) {
+		out = fopen(o->out, "wb");
+		if (!out) {
+			say("cannot write %s\n", o->out);
+			return 1;
+		}
+	}
+	/* Separate from `at`, which is a POSITION once an offset is allowed.
+	 * Reporting the position as the amount written would overstate every
+	 * seeked read by exactly the offset. */
+	uint64_t wrote = 0;
+	uint64_t size = 0, playable = 0;
+	int complete = 0, stalled = 0;
+	for (;;) {
+		static fzn_rpc_library_play_resp_t v;
+		const int rc = fzn_rpc_library_play(&g_call, root, at, (uint16_t)FZN_RPC_LIBRARY_PLAY_MAX_SLICE, &v);
+		if (rc != FZN_RPC_OK) {
+			if (out) fclose(out);
+			return call_failed(rc);
+		}
+		size = v.size;
+		playable = v.playable;
+		complete = v.complete;
+		if (v.underrun) {
+			stalled = 1;
+			break;
+		}
+		if (v.data_len == 0) break; /* end of file */
+		if (out && fwrite(v.data, 1, v.data_len, out) != v.data_len) {
+			say("cannot write %s\n", o->out);
+			fclose(out);
+			return 1;
+		}
+		at += v.data_len;
+		wrote += v.data_len;
+		if (!out) break; /* reporting only: one round trip is enough */
+	}
+	if (out) {
+		/* Both, whatever the first says: a failed flush still closes. */
+		const int flushed = fflush(out) == 0;
+		if (fclose(out) != 0 || !flushed) {
+			say("cannot write %s\n", o->out);
+			return 1;
+		}
+	}
+	printf("%llu of %llu bytes playable%s\n", (unsigned long long)playable,
+	       (unsigned long long)size, complete ? " (all of it is here)" : "");
+	if (out) printf("wrote %llu bytes to %s\n", (unsigned long long)wrote, o->out);
+	if (stalled) {
+		printf("stopped at %llu: the rest has not arrived yet\n", (unsigned long long)at);
+		/* A SEEK INTO WHAT HAS NOT ARRIVED moves the fetch there (fuzznet
+		 * fuzzypickles sec 998), so the next run finds these bytes first rather than
+		 * after everything before them. Only when an offset was asked for:
+		 * a read from the start is already where a fetch begins. */
+		if (o->offset) {
+			if (fzn_rpc_blob_fetch_at(&g_call, root, at) == FZN_RPC_OK)
+				printf("asked the fetch to bring it from %llu next\n", (unsigned long long)at);
+			else
+				printf("could not move the fetch there: %s\n", g_call.error);
+		}
+		return 2;
+	}
+	return 0;
+}
+
+static int do_notes_add(const cli_opts_t *o) {
+	uint8_t parent[32];
+	memset(parent, 0, sizeof(parent));
+	/* No --parent is the top level, which is the all-zero root: not a
+	 * node, has no record, and cannot be moved. */
+	if (o->parent && hex_decode(o->parent, parent, sizeof(parent)) != 0) {
+		say("--parent takes 64 hex characters\n");
+		return 1;
+	}
+	if (!o->title || !*o->title) {
+		say("notes-add requires --title\n");
+		return 1;
+	}
+	/*
+	 * NAMES RATHER THAN NUMBERS, and only what this build can write: a
+	 * numeric option would let a user invent a type no reader knows. See
+	 * control.h on why an unknown type is preserved on read and refused
+	 * on write, and fzn_note_type_writable on why `attachment` is absent.
+	 */
+	uint16_t note_type = FZN_NOTE_TYPE_NOTE;
+	if (o->type) {
+		if (strcmp(o->type, "note") == 0) {
+			note_type = FZN_NOTE_TYPE_NOTE;
+		} else if (strcmp(o->type, "list") == 0) {
+			note_type = FZN_NOTE_TYPE_LIST;
+		} else if (strcmp(o->type, "folder") == 0) {
+			note_type = FZN_NOTE_TYPE_FOLDER;
+		} else {
+			say("--type must be note, list or folder\n");
+			return 2;
+		}
+	}
+	if (o->items_len && o->text) {
+		say("give --item or --text, not both: a checklist spends the same "
+		                "bytes prose would\n");
+		return 2;
+	}
+	if (o->items_len) note_type = FZN_NOTE_TYPE_LIST;
+	const char *text = o->items_len ? (const char *)o->items : (o->text ? o->text : "");
+	const size_t text_len = o->items_len ? o->items_len : strlen(text);
+	if (strlen(o->title) > FZN_RPC_NOTES_TITLE_MAX || text_len > FZN_RPC_NOTES_TEXT_MAX) {
+		say("failed to build request (is the note too long?)\n");
+		return 1;
+	}
+	/* A person typing a note: created NOW, and never skipped -- two notes
+	 * may legitimately share a title, and refusing the second would be a
+	 * client deciding the user did not mean it. */
+	static fzn_rpc_notes_add_resp_t v;
+	const int rc = fzn_rpc_notes_add(&g_call, parent, o->title, strlen(o->title), text, text_len, 0, 0,
+	                                  note_type, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("id: ");
+	print_hex(v.id, sizeof(v.id));
+	printf("\n");
+	return 0;
+}
+
+static int do_notes_edit(const cli_opts_t *o) {
+	uint8_t id[32];
+	uint8_t fields = 0;
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-edit requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	/*
+	 * ABSENT IS NOT EMPTY. Only the fields actually given are sent, and
+	 * the node keeps the rest -- so `notes-edit --id X --title "New"`
+	 * changes the title and leaves the body alone. Clearing a field is
+	 * still possible and has to be said: --text "" is an empty text.
+	 */
+	if (o->title) fields |= FZN_RPC_NOTES_EDIT_TITLE;
+	if (o->text) fields |= FZN_RPC_NOTES_EDIT_TEXT;
+	if (o->trash) fields |= FZN_RPC_NOTES_EDIT_TRASH;
+	if (o->untrash) fields |= FZN_RPC_NOTES_EDIT_UNTRASH;
+	if (o->trash && o->untrash) {
+		say("--trash and --untrash ask for opposite things\n");
+		return 2;
+	}
+	if (fields == 0) {
+		say("notes-edit needs --title, --text, --trash or --untrash; with "
+		                "none of them there is nothing to change\n");
+		return 1;
+	}
+	const char *title = o->title ? o->title : "", *text = o->text ? o->text : "";
+	if (strlen(title) > FZN_RPC_NOTES_TITLE_MAX || strlen(text) > FZN_RPC_NOTES_TEXT_MAX) {
+		say("failed to build request (is the note too long?)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_notes_edit(&g_call, id, fields, title, strlen(title), text, strlen(text));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("id: ");
+	print_hex(id, sizeof(id));
+	printf("\n");
+	return 0;
+}
+
+/* notes-share and notes-unshare, told apart by `cmd`. */
+static int do_notes_share(const cli_opts_t *o, const char *cmd) {
+	const int sharing = strcmp(cmd, "notes-share") == 0;
+	uint8_t subtree[32];
+	if (!o->id || hex_decode(o->id, subtree, sizeof(subtree)) != 0) {
+		say("%s requires --id HEX (the note to publish)\n", cmd);
+		return 1;
+	}
+	if (o->to && o->to_group) {
+		say("%s takes --to OR --to-group, not both\n", cmd);
+		return 1;
+	}
+	if (!o->to && !o->to_group) {
+		say("%s requires --to NAME (a contact) or --to-group NAME\n", cmd);
+		return 1;
+	}
+	const char *whom = o->to ? o->to : o->to_group;
+	if (!*whom) {
+		say("%s was given an empty name\n", cmd);
+		return 1;
+	}
+	if (o->backfill && !o->to_group) {
+		say("--backfill applies to --to-group: a contact has no "
+		                "roster to grow\n");
+		return 2;
+	}
+	if (strlen(whom) > CLI_WHO_MAX) {
+		say("failed to build request\n");
+		return 1;
+	}
+	/*
+	 * SAY WHAT UN-SHARING ACTUALLY DID. fuzzypickles sec 22 settled that it stops future
+	 * sends and cannot recall what a contact already holds, and a user who
+	 * is not told that will believe they have withdrawn something.
+	 */
+	if (!sharing) {
+		const int rc = fzn_rpc_notes_unshare(&g_call, subtree, whom, strlen(whom), o->to_group != NULL);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("no longer sharing: %s will get no further updates.\n", whom);
+		printf("what they already have stays on their device -- this cannot "
+		       "recall it.\n");
+		return 0;
+	}
+	static fzn_rpc_notes_share_resp_t sv;
+	const int rc = fzn_rpc_notes_share(&g_call, subtree, whom, strlen(whom), o->to_group != NULL,
+	                                    o->backfill, &sv);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("shared\n");
+	/*
+	 * SAY WHEN A PUBLISH IS PARTIAL. The push sends only the claims this
+	 * host issued, so notes the user wrote on another of their own devices
+	 * stay behind -- fuzzypickles sec 22. On stderr and named: the success
+	 * line stays parseable and the shortfall is still impossible to miss.
+	 */
+	if (sv.withheld > 0) {
+		/* Spelled for one as well as for many: one is the commonest answer
+		 * a person will see, and "1 note(s)" reads as a machine talking. */
+		say(
+		        "note: %zu note%s under this one %s written on another of "
+		        "your devices and %s NOT being published -- a share carries only "
+		        "what this host wrote. Share from that device as well, or run "
+		        "notes-shares to see the count change.\n",
+		        sv.withheld, sv.withheld == 1 ? "" : "s",
+		        sv.withheld == 1 ? "was" : "were",
+		        sv.withheld == 1 ? "is" : "are");
+	}
+	return 0;
+}
+
+static int do_notes_shares(void) {
+	static fzn_rpc_notes_shares_resp_t v;
+	const int rc = fzn_rpc_notes_shares(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	size_t out_n = 0, in_n = 0;
+	for (size_t i = 0; i < v.count; i++) {
+		if (v.entries[i].incoming) { in_n++; } else { out_n++; }
+	}
+	if (out_n == 0 && in_n == 0) {
+		printf("nothing is shared, in either direction\n");
+		return 0;
+	}
+	if (out_n) printf("you publish:\n");
+	for (size_t i = 0; i < v.count; i++) {
+		if (v.entries[i].incoming) continue;
+		printf("  to %-20s ", v.entries[i].peer);
+		print_hex(v.entries[i].subtree, 32);
+		/* Whether a member who joins later is caught up (fuzzypickles sec 22),
+		 * said on every group row because it cannot be undone. */
+		if (v.entries[i].to_group)
+			printf(v.entries[i].backfill ? "  (group; catches up new members)"
+			                             : "  (group; new members get what follows)");
+		printf("\n");
+		/*
+		 * Repeated here and not only at share time because a share
+		 * is LIVE: a folder that was whole when published becomes
+		 * partial as soon as the user writes into it from their
+		 * other device, and nothing would announce that.
+		 */
+		if (v.entries[i].withheld)
+			printf("      %zu note%s here %s written on another of your devices and "
+			       "%s NOT published\n",
+			       v.entries[i].withheld, v.entries[i].withheld == 1 ? "" : "s",
+			       v.entries[i].withheld == 1 ? "was" : "were",
+			       v.entries[i].withheld == 1 ? "is" : "are");
+	}
+	if (in_n) printf("published to you:\n");
+	for (size_t i = 0; i < v.count; i++) {
+		if (!v.entries[i].incoming) continue;
+		/*
+		 * THE KEY IS PRINTED WHETHER OR NOT A NAME WAS FOUND, and
+		 * on its own line labelled with the flag that takes it,
+		 * because this is where a recipient gets it from: every
+		 * read of a shared note is `--from KEY` and there is no
+		 * other listing. A row that showed only a nickname would
+		 * be a share the user can see and cannot open.
+		 */
+		printf("  note ");
+		print_hex(v.entries[i].subtree, 32);
+		printf("\n    from %s\n      --from ",
+		       v.entries[i].peer_len ? v.entries[i].peer : "(not a contact of yours)");
+		print_hex(v.entries[i].issuer, 32);
+		printf("\n");
+	}
+	if (v.truncated) printf("(more than %u rows; the rest are not shown)\n",
+	                        FZN_RPC_NOTES_SHARES_LIST_MAX);
+	return 0;
+}
+
+/* The tree --from or --from-group names, into `from`; 0, or -1 said. */
+static int parse_from(const cli_opts_t *o, uint8_t from[32]) {
+	memset(from, 0, 32);
+	if (o->from && o->from_group) {
+		say("--from and --from-group name different trees; give one\n");
+		return -1;
+	}
+	if (o->from_group && hex_decode(o->from_group, from, 32) != 0) {
+		say("--from-group takes 64 hex characters (a group's chat_id, as "
+		                "group-list prints it)\n");
+		return -1;
+	}
+	if (o->from && hex_decode(o->from, from, 32) != 0) {
+		say("--from takes 64 hex characters (a sharer's key, as "
+		                "notes-shares prints it)\n");
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * A FILE INTO A FOLDER (sec 1000): put privately, then attached by
+ * its reference. Private, because the key travels in the note anyway and a
+ * public tier would let anybody holding the same bytes find it.
+ */
+static int do_notes_attach(const cli_opts_t *o) {
+	uint8_t parent[32] = {0};
+	if (!o->file) {
+		say("notes-attach requires --file PATH\n");
+		return 1;
+	}
+	if (o->parent && hex_decode(o->parent, parent, sizeof parent) != 0) {
+		say("--parent takes 64 hex characters (a folder's id)\n");
+		return 1;
+	}
+	const char *title = o->title;
+	if (!title) {
+		title = strrchr(o->file, '/');
+		title = title ? title + 1 : o->file;
+	}
+	static fzn_rpc_blob_add_resp_t put;
+	int rc = fzn_rpc_blob_add(&g_call, o->file, strlen(o->file), FZN_RPC_BLOB_TIER_PRIVATE, &put);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	uint8_t id[32];
+	rc = fzn_rpc_notes_attach(&g_call, parent, put.root, put.key, put.byte_len, title,
+	                           strlen(title), id);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	char hex[65];
+	fzn_hex_encode(id, 32, hex);
+	printf("id: %s\n", hex);
+	printf("bytes: %llu\n", (unsigned long long)put.byte_len);
+	return 0;
+}
+
+/* An attachment's file: where it stands, and on asking, fetched or written
+ * out. From a sharer's tree it is fetched from the sharer, whose share is
+ * what lets this user have it (sec 1000). */
+static int do_notes_file(const cli_opts_t *o) {
+	uint8_t id[32], from[32], root[32], key[32];
+	uint64_t length = 0;
+	if (parse_from(o, from) != 0) return 1;
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-file requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	const int shared = o->from || o->from_group;
+	int rc = fzn_rpc_note_ref(&g_call, id, shared ? from : NULL, o->from_group != NULL, root, key,
+	                           &length);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	char hex[65];
+	fzn_hex_encode(root, 32, hex);
+	printf("root: %s\n", hex);
+	printf("bytes: %llu\n", (unsigned long long)length);
+	if (o->fetch) {
+		static fzn_rpc_blob_fetch_resp_t got;
+		rc = fzn_rpc_blob_fetch_ref(&g_call, root, key, length, &got);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("fetching -- run notes-file again to see how much is here\n");
+	}
+	static fzn_rpc_blob_status_resp_t st;
+	rc = fzn_rpc_blob_status(&g_call, root, &st);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!st.known)
+		printf("here: none of it\n");
+	else if (st.complete)
+		printf("here: all of it\n");
+	else
+		printf("here: %llu of %llu parts\n", (unsigned long long)st.leaves_held,
+		       (unsigned long long)st.leaf_count);
+	if (o->out) {
+		if (!st.known || !st.complete) {
+			say("not all of it is here yet; --fetch it first\n");
+			return 1;
+		}
+		static fzn_rpc_blob_export_resp_t ex;
+		rc = fzn_rpc_blob_export(&g_call, root, key, o->out, strlen(o->out), &ex);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("wrote %s\n", o->out);
+	}
+	return 0;
+}
+
+static int do_notes_show(const cli_opts_t *o) {
+	uint8_t id[32];
+	uint8_t from[32];
+	/*
+	 * --from names a SHARER BY KEY, because that is what an incoming
+	 * share row carries: a record arrives with an issuer, not a nickname,
+	 * and resolving one to the other is a thing only a client with a
+	 * contact list can do. `notes-shares` prints the keys.
+	 */
+	if (parse_from(o, from) != 0) return 1;
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-show requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	static fzn_rpc_notes_show_resp_t v;
+	const int rc = fzn_rpc_notes_show(&g_call, id, from, o->from_group != NULL, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	char tsafe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+	printf("%s\n",
+	       v.title_len ? fzn_rpc_tty_escape(v.title, v.title_len, tsafe, sizeof tsafe)
+	                   : "(untitled)");
+	/*
+	 * WHAT `text` MEANS DEPENDS ON THE TYPE, so printing it as a
+	 * string is only right for one of them. A LIST spends those
+	 * bytes on a length-prefixed item sequence; printing that raw
+	 * puts the length bytes on a terminal as control characters.
+	 */
+	if (v.content_type == FZN_NOTE_TYPE_LIST) {
+		fzn_note_t note;
+		fzn_note_item_t item;
+		size_t cursor = 0;
+		fzn_note_err_t e;
+		memset(&note, 0, sizeof note);
+		note.flags = v.flags;
+		note.text = (const uint8_t *)v.text;
+		note.text_len = v.text_len;
+		printf("\n");
+		while ((e = fzn_note_item_next(&note, &cursor, &item)) == FZN_NOTE_OK) {
+			char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+			printf("  [%c] %s\n",
+			       (item.flags & FZN_NOTE_ITEM_FLAG_CHECKED) ? 'x' : ' ',
+			       fzn_rpc_tty_escape((const char *)item.text, item.text_len, safe,
+			                      sizeof safe));
+		}
+		/* A clean end is FZN_NOTE_ERR_SHORT. Anything else means
+		 * the sequence was truncated, and saying so beats
+		 * printing the items that did parse and stopping. */
+		if (e != FZN_NOTE_ERR_SHORT)
+			printf("  [the rest of this list is unreadable: %s]\n",
+			       fzn_note_err_str(e));
+	} else if (v.content_type == FZN_NOTE_TYPE_FOLDER) {
+		printf("\n[a folder: its children are the point -- notes-list --parent it]\n");
+	} else if (!fzn_note_type_known(v.content_type)) {
+		/*
+		 * SHOWN, NEVER DROPPED. Another of your hosts is newer
+		 * than this one and wrote something this build cannot
+		 * render. Its place in the tree is still known, so say
+		 * what it is and leave it alone.
+		 */
+		printf("\n[a note of type 0x%04x, which this host is too old to read.\n"
+		       " It is kept and re-published unchanged.]\n",
+		       (unsigned)v.content_type);
+		/* The text on its own lines, so a note can be piped somewhere
+		 * without the header having to be stripped off it. */
+	} else if (v.text_len) {
+		static char safe[2 * FZN_RPC_NOTES_TEXT_MAX + 1];
+		printf("\n%s\n", fzn_rpc_tty_escape(v.text, v.text_len, safe, sizeof safe));
+	}
+	printf("\nid: ");
+	print_hex(v.id, sizeof(v.id));
+	printf("\n");
+	{
+		int at_top = 1;
+		for (size_t k = 0; k < sizeof(v.parent); k++)
+			if (v.parent[k]) at_top = 0;
+		if (!at_top) {
+			printf("parent: ");
+			print_hex(v.parent, sizeof(v.parent));
+			printf("\n");
+		}
+	}
+	if (!v.reachable) printf("[elsewhere: the root cannot reach this note]\n");
+	if (v.contested) printf("[contested: your hosts disagree about its parent]\n");
+	return 0;
+}
+
+static int do_notes_list(const cli_opts_t *o) {
+	uint8_t parent[32];
+	uint8_t from[32];
+	memset(parent, 0, sizeof(parent));
+	if (parse_from(o, from) != 0) return 1;
+	if (o->parent && hex_decode(o->parent, parent, sizeof(parent)) != 0) {
+		say("--parent takes 64 hex characters\n");
+		return 1;
+	}
+	static fzn_rpc_notes_list_resp_t v;
+	const int rc = fzn_rpc_notes_list(&g_call, parent, from, o->from_group != NULL, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		/* Said positively: no notes is the ordinary starting
+		 * state rather than a command that did not work. */
+		printf("you have no notes here yet\n");
+		return 0;
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		char tsafe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		printf("%-40s ",
+		       v.entries[i].title_len
+		           ? fzn_rpc_tty_escape(v.entries[i].title, v.entries[i].title_len, tsafe,
+		                            sizeof tsafe)
+		           : "(untitled)");
+		print_hex(v.entries[i].id, sizeof(v.entries[i].id));
+		/*
+		 * Both marks are printed because both change what the
+		 * user is looking at. "elsewhere" is a note the top
+		 * level cannot reach -- in a loop, or waiting for a
+		 * parent that has not arrived -- shown here rather than
+		 * lost. "contested" is one two of your hosts disagree
+		 * about, which is why it appears twice; unmarked, that
+		 * reads as a bug in the software.
+		 */
+		if (!v.entries[i].reachable) printf("  [elsewhere]");
+		if (v.entries[i].contested) printf("  [contested]");
+		/* A file is read with notes-file, not notes-show (sec 1000). */
+		if (v.entries[i].content_type == FZN_NOTE_TYPE_ATTACHMENT) printf("  [file]");
+		printf("\n");
+	}
+	if (v.truncated) {
+		/* Not "more than 256": with long titles a listing stops well
+		 * short of that (fuzzypickles sec 170). */
+		printf("(more notes than one listing carries; the rest are not shown)\n");
+	}
+	return 0;
+}
+
+static int do_notes_empty_trash(void) {
+	static fzn_rpc_notes_empty_trash_resp_t v;
+	const int rc = fzn_rpc_notes_empty_trash(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/*
+	 * QUEUED, NOT DELETED, and the wording matters. Erasure
+	 * happens when the last of this user's devices has signed
+	 * off, which may be days away; telling somebody their notes
+	 * are gone when a switched-off laptop still holds them would
+	 * be a lie they act on.
+	 */
+	if (v.queued == 0 && v.pending == 0) {
+		printf("the trash is empty\n");
+	} else {
+		if (v.queued) printf("queued %zu note(s) for erasure\n", v.queued);
+		if (v.pending)
+			printf("%zu still waiting for your other devices to sign off\n",
+			       v.pending);
+	}
+	return 0;
+}
+
+/* Sec 869's labels: set them when --labels is given, then print. */
+static int do_notes_labels(const cli_opts_t *o) {
+	uint8_t id[32];
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-labels requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (o->labels) {
+		char wire[FZN_RPC_NOTES_LABELS_MAX];
+		size_t used = 0, count = 0;
+		for (const char *at = o->labels;;) {
+			const char *end = strchr(at, ',');
+			const char *a = at, *b = end ? end : at + strlen(at);
+			while (a < b && (*a == ' ' || *a == '\t')) a++;
+			while (b > a && (b[-1] == ' ' || b[-1] == '\t')) b--;
+			if (b > a) {
+				if (used + (count ? 1u : 0u) + (size_t)(b - a) > sizeof wire) {
+					say("those labels are too long\n");
+					return 1;
+				}
+				if (count) wire[used++] = '\0';
+				memcpy(wire + used, a, (size_t)(b - a));
+				used += (size_t)(b - a);
+				count++;
+			}
+			if (!end) break;
+			at = end + 1;
+		}
+		if (fzn_rpc_note_labels_set(&g_call, id, wire, used) != FZN_RPC_OK) {
+			say("%s\n", g_call.error);
+			return 1;
+		}
+	}
+	static char held[FZN_RPC_NOTES_LABELS_MAX];
+	size_t len = 0;
+	uint32_t colour = 0;
+	if (fzn_rpc_note_meta(&g_call, id, held, sizeof held, &len, &colour) != FZN_RPC_OK) {
+		say("%s\n", g_call.error);
+		return 1;
+	}
+	/* One label a line, so a label holding a comma reads as one. */
+	for (size_t i = 0; i < len;) {
+		const char *end = memchr(held + i, 0, len - i);
+		const size_t one = end ? (size_t)(end - (held + i)) : len - i;
+		char safe[2 * FZN_RPC_NOTES_LABELS_MAX + 1];
+		printf("label: %s\n", fzn_rpc_tty_escape(held + i, one, safe, sizeof safe));
+		i += one + 1;
+	}
+	if (!len) printf("no labels\n");
+	return 0;
+}
+
+static int do_delivery(void) {
+	static fzn_rpc_delivery_list_resp_t v;
+	const int rc = fzn_rpc_delivery_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		/* Said positively rather than as an empty list: nothing
+		 * outstanding is the good state, and a bare blank screen
+		 * reads as a broken command. */
+		printf("everything you have sent has been settled\n");
+		return 0;
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_delivery_entry_t *e = &v.entries[i];
+		printf("%-16s ", e->peer_name);
+		print_hex(e->commitment, sizeof(e->commitment));
+		/* Two states, worded as what they mean to the reader rather
+		 * than as flag names: one says nobody has it, the other says
+		 * somebody does and their own devices have not finished. */
+		printf("  %s  sent ", e->delivered ? "delivered, settling" : "not yet delivered");
+		print_timestamp(e->first_sent);
+		printf("  attempts %llu\n", (unsigned long long)e->attempts);
+	}
+	return 0;
+}
+
+/*
+ * THE ONE SEARCH (fuzznet secs 1287-1294), as the window's Search page
+ * asks it: fetch, then read the page until every host asked has answered
+ * or been given up on -- at most 16 reads a quarter second apart, the
+ * bound fuzznet's own view keeps, so a host that never answers costs four
+ * seconds and is said, not waited on. One line a hit: where, when, the
+ * words found (another person's, so escaped for the terminal).
+ */
+static const char *search_where(const char *store) {
+	if (strcmp(store, "lines") == 0) return "line";
+	if (strcmp(store, "notes") == 0) return "note";
+	if (strcmp(store, "stickers") == 0) return "sticker";
+	if (strcmp(store, "contacts") == 0) return "contact";
+	return store;
+}
+
+static int do_search(const cli_opts_t *o) {
+	if (!o->text || !*o->text) {
+		say("search needs --text WORDS\n");
+		return 1;
+	}
+	size_t asked = 0;
+	int rc = fzn_rpc_search_fetch(&g_call, o->peer, o->text, NULL, &asked);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	static fzn_rpc_search_page_t page;
+	for (int polls = 0;; polls++) {
+		rc = fzn_rpc_search_get(&g_call, &page);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (page.answered + page.late >= page.asked || polls >= 15) break;
+		const struct timespec quarter = {0, 250 * 1000 * 1000};
+		nanosleep(&quarter, NULL);
+	}
+	for (size_t i = 0; i < page.count; i++) {
+		const fzn_rpc_search_hit_t *h = &page.hits[i];
+		char said[4 * sizeof h->snippet];
+		printf("%-8s ", search_where(h->store));
+		if (h->time_ms) print_timestamp(h->time_ms / 1000u);
+		else printf("%-10s", "-");
+		printf("  %s\n", fzn_rpc_tty_escape(h->snippet, h->snippet_len, said, sizeof said));
+	}
+	if (!page.count) printf("nothing found\n");
+	if (page.answered + page.late < page.asked)
+		printf("(%zu of %zu host(s) answered so far)\n", page.answered, page.asked);
+	else if (page.late)
+		printf("(%zu of %zu host(s) did not answer)\n", page.late, page.asked);
+	if (page.partial) printf("(only the newest were searched)\n");
+	if (page.more) printf("(more than these)\n");
+	return 0;
+}
+
+/*
+ * A page of the stored lines from --offset, cut here from every line the call
+ * reads (fuzzypickles sec 171): --peer for one conversation, which the bare listing could
+ * not show past a page of messages from anyone; --offset for an older page.
+ */
+/*
+ * A REPLY, A REACTION, AN UNSEND, by a line's id (fuzznet secs 1282, 1284):
+ * what the window and the terminal do to a chosen line, for a script or a
+ * shell. The id is the one `inbox --ids` prints. A reply and a reaction
+ * are lines of their own, written by fuzznet's message code and sent as
+ * any line is; an unsend asks the node, which sends it only with
+ * `message/unsend` on here, and the other end honours it for this user's
+ * own line, within the hour, only where it is on there too.
+ * A person's line by --to and the id `inbox --ids` prints; a group's by
+ * --to-group and the id `group-lines` prints, sent as a group line, and an
+ * unsend naming the group `@NAME` as the node reads one.
+ */
+static int do_message_act(const char *cmd, const cli_opts_t *o) {
+	uint8_t id[16];
+	const char *to = o->to ? o->to : o->to_group;
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || !o->id || strlen(o->id) != 32 ||
+	    hex_decode(o->id, id, sizeof id) != 0) {
+		say(
+		        "%s requires --to NAME or --to-group NAME, and --id HEX (32 hex, as inbox --ids or "
+		        "group-lines prints it)\n",
+		        cmd);
+		return 1;
+	}
+	if (strcmp(cmd, "message-unsend") == 0) {
+		char who[CLI_WHO_MAX + 2];
+		snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+		const int rc = fzn_rpc_message_unsend(&g_call, who, strlen(who), id);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("asked %s to let the line go\n", who);
+		return 0;
+	}
+	char out[FZN_MESSAGE_REPLY_HEAD_LEN + FZN_RPC_PEER_TEXT_MAX + 1];
+	size_t n;
+	if (strcmp(cmd, "message-reply") == 0) {
+		if (!o->text || !*o->text) {
+			say("message-reply requires --text TEXT\n");
+			return 1;
+		}
+		n = fzn_message_reply_write(id, o->text, strlen(o->text), out, sizeof out);
+		if (!n) {
+			say("that reply is longer than a line carries\n");
+			return 1;
+		}
+	} else { /* message-react: --value the reaction, none to take one's back */
+		const char *r = o->value ? o->value : "";
+		n = fzn_message_reaction_write(id, r, strlen(r), out, sizeof out);
+		if (!n) {
+			say("a reaction is one short mark, at most %u bytes\n",
+			        (unsigned)FZN_MESSAGE_REACTION_MAX);
+			return 1;
+		}
+	}
+	const int rc = o->to_group ? fzn_rpc_group_send(&g_call, to, strlen(to), out, n)
+	                           : fzn_rpc_message_send(&g_call, to, strlen(to), out, n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("sent to %s%s\n", o->to_group ? "the group " : "", to);
+	return 0;
+}
+
+/* A group's lines, each with its id first, newest last as the node lists
+ * them: what message-reply, -react and -unsend --to-group name a line by.
+ * group-history-show reads one member's stream by sequence and carries no
+ * id. */
+static int do_group_lines(const cli_opts_t *o) {
+	if (!o->group || !length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("group-lines requires --group NAME\n");
+		return 1;
+	}
+	static fzn_rpc_group_line_t lines[FZN_RPC_INBOX_MAX_ENTRIES];
+	size_t count = 0;
+	const int rc = fzn_rpc_group_lines(&g_call, o->group, strlen(o->group), lines, FZN_RPC_INBOX_MAX_ENTRIES, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (count == 0) printf("(no lines)\n");
+	for (size_t i = 0; i < count; i++) {
+		const fzn_rpc_inbox_entry_t *e = &lines[i].line;
+		char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		print_hex(e->commitment, sizeof e->commitment);
+		printf(" %s%s: %s\n", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : e->sender_name,
+		       fzn_rpc_tty_escape(e->text, strlen(e->text), safe, sizeof safe));
+	}
+	return 0;
+}
+
+static int do_inbox(const cli_opts_t *o) {
+	const char *peer = o->peer ? o->peer : "";
+	unsigned long long off = 0;
+	if (o->offset && parse_count(o->offset, 0xFFFF, &off) != 0) {
+		say("--offset must be a count of messages\n");
+		return 2;
+	}
+	if (strlen(peer) > CLI_WHO_MAX) {
+		say("failed to build request\n");
+		return 1;
+	}
+	static fzn_rpc_inbox_entry_t lines[FZN_RPC_INBOX_MAX_ENTRIES];
+	size_t total = 0;
+	const int rc = fzn_rpc_inbox_lines(&g_call, peer, strlen(peer), lines, FZN_RPC_INBOX_MAX_ENTRIES, &total);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	const size_t first = (size_t)off < total ? (size_t)off : total;
+	const size_t count = total - first < FZN_RPC_INBOX_PAGE_MAX ? total - first : FZN_RPC_INBOX_PAGE_MAX;
+	if (count == 0) {
+		printf("(inbox empty)\n");
+	}
+	static const uint8_t no_id[16];
+	for (size_t i = 0; i < count; i++) {
+		const fzn_rpc_inbox_entry_t *e = &lines[first + i];
+		/* --ids: each line's id first, what message-reply, -react and
+		 * -unsend name it by. Asked for, so the listing scripts read keeps
+		 * its shape; a line older than the field has none, and says so. */
+		if (o->ids) {
+			if (memcmp(e->commitment, no_id, sizeof no_id) == 0) printf("%-32s ", "(no id)");
+			else print_hex(e->commitment, sizeof e->commitment);
+			if (memcmp(e->commitment, no_id, sizeof no_id) != 0) printf(" ");
+		}
+		print_inbox_timestamp(e->stime, e->rtime);
+		/* An arrow rather than a name for one's own messages: "you"
+		 * would be a name a contact could also have, and the two
+		 * directions have to be unmistakable in a log that now
+		 * carries both. */
+		const char *dir = e->outgoing ? " -> " : " <- ";
+		/* The message text is peer-supplied and only UTF-8-validated,
+		 * so a control character in it would reach this plain terminal
+		 * live (fuzzypickles sec 28's display side); render it caret-safe. The name
+		 * is an allowlist identifier and needs no escaping. */
+		char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		fzn_rpc_tty_escape(e->text, strlen(e->text), safe, sizeof safe);
+		if (e->sender_name_len > 0) {
+			printf("%s%s: %s\n", dir, e->sender_name, safe);
+		} else {
+			printf("%s", dir);
+			print_hex(e->sender_host_pubkey, sizeof(e->sender_host_pubkey));
+			printf(": %s\n", safe);
+		}
+	}
+	if (first + count < total)
+		printf("(older messages: --offset %u)\n", (unsigned)(off + count));
+	return 0;
+}
+
+static int do_log_show(void) {
+	static fzn_rpc_log_show_resp_t v;
+	const int rc = fzn_rpc_log_show(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		printf("(no log entries)\n");
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_log_entry_t *e = &v.entries[i];
+		char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		printf("%llu %s\n", (unsigned long long)e->seq,
+		       fzn_rpc_tty_escape(e->text, strlen(e->text), safe, sizeof safe));
+	}
+	return 0;
+}
+
+/* The tier public unless --private: the dedup it buys is the point of the
+ * tier, and its cost -- that someone holding a candidate file can confirm you
+ * serve it -- only bites content worth hiding. */
+static int do_blob_add(const cli_opts_t *o) {
+	if (!o->file) {
+		say("blob-add requires --file PATH\n");
+		return 1;
+	}
+	if (!length_in(o->file, 1, FZN_RPC_BLOB_PATH_MAX)) {
+		say("path is empty or too long\n");
+		return 1;
+	}
+	static fzn_rpc_blob_add_resp_t v;
+	const int rc = fzn_rpc_blob_add(&g_call, o->file, strlen(o->file),
+	                                 o->private_tier ? FZN_RPC_BLOB_TIER_PRIVATE : FZN_RPC_BLOB_TIER_PUBLIC, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Root and key printed together and labelled as one thing:
+	 * the root alone names the ciphertext and is what a peer is
+	 * asked for, but without the key it decrypts to nothing. For
+	 * a private blob this pair is the ONLY way it ever travels,
+	 * since a private blob is not discoverable by id. */
+	printf("root: ");
+	print_hex(v.root, sizeof(v.root));
+	printf("\nkey:  ");
+	print_hex(v.key, sizeof(v.key));
+	printf("\nreference (give this to a recipient): ");
+	print_hex(v.root, sizeof(v.root));
+	print_hex(v.key, sizeof(v.key));
+	printf("\n%llu bytes in %llu leaves\n", (unsigned long long)v.byte_len,
+	       (unsigned long long)v.leaf_count);
+	return 0;
+}
+
+/* CALLS (fuzznet secs 1017-1028): rung, answered and hung up from here; the
+ * media is a client's to carry, and this one carries none. */
+static int do_call(const char *cmd, const cli_opts_t *o) {
+	/* A CONTACT'S PAST CALLS (sec 1255), so one missed while
+	 * nothing was looking is still found. */
+	if (strcmp(cmd, "call-history") == 0) {
+		if (!o->peer) {
+			say("call-history requires --peer NAME\n");
+			return 1;
+		}
+		fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
+		size_t n = 0;
+		const int rc = fzn_rpc_call_history(&g_call, o->peer, strlen(o->peer), past, FZN_RPC_CALL_HISTORY_MAX, &n);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!n) printf("no calls with %s\n", o->peer);
+		for (size_t i = 0; i < n; i++) {
+			const time_t at = (time_t)past[i].started;
+			struct tm tm;
+			char when[32] = "unknown";
+			char said[160];
+			if (past[i].started) {
+				fzn_rpc_gmtime(&at, &tm);
+				strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S UTC", &tm);
+			}
+			/* NO WORDS, NO GARBAGE: a call the words could not be made
+			 * for is said as one, rather than as an unwritten buffer. */
+			if (fzn_rpc_call_past_words(&past[i], o->peer, said, sizeof said) < 0)
+				snprintf(said, sizeof said, "a call");
+			printf("%s  %s\n", when, said);
+		}
+		return 0;
+	}
+	if (strcmp(cmd, "call-list") == 0) {
+		static fzn_rpc_entry_t v[FZN_RPC_CALLS_MAX];
+		size_t n = 0;
+		const int rc = fzn_rpc_calls(&g_call, v, FZN_RPC_CALLS_MAX, &n);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!n) printf("no calls\n");
+		for (size_t i = 0; i < n; i++) {
+			/* The other end by its contact name, where the node says
+			 * whose it is and it is a contact (sec 1040). */
+			char name[FZN_RPC_PEER_NAME_MAX + 1] = "";
+			if (v[i].has_user) fzn_rpc_user_name(&g_call, v[i].user, name, sizeof name);
+			printf("%s  %-11s  %s%s%s\n", v[i].id,
+			       v[i].state == FZN_RPC_RINGING_IN    ? "ringing-in"
+			       : v[i].state == FZN_RPC_RINGING_OUT ? "ringing-out"
+			                                            : "up",
+			       v[i].kinds == (FZN_RPC_AUDIO | FZN_RPC_VIDEO) ? "audio and video"
+			       : v[i].kinds == FZN_RPC_VIDEO                  ? "video"
+			                                                       : "audio",
+			       name[0] ? "  with " : "", name);
+		}
+		return 0;
+	}
+	if (strcmp(cmd, "call") == 0) {
+		if (!o->to) {
+			say("call requires --to NAME[,NAME...]\n");
+			return 1;
+		}
+		uint8_t kinds = FZN_RPC_AUDIO;
+		if (o->kind) {
+			if (strcmp(o->kind, "audio") == 0) kinds = FZN_RPC_AUDIO;
+			else if (strcmp(o->kind, "video") == 0) kinds = FZN_RPC_VIDEO;
+			else if (strcmp(o->kind, "both") == 0) kinds = FZN_RPC_AUDIO | FZN_RPC_VIDEO;
+			else {
+				say("--kind is audio, video or both\n");
+				return 1;
+			}
+		}
+		char id[FZN_RPC_ID_HEX + 1];
+		const int rc = fzn_rpc_ring(&g_call, o->to, strlen(o->to), kinds, id);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("id: %s\n", id);
+		return 0;
+	}
+	const char *what = strcmp(cmd, "call-answer") == 0    ? "answer"
+	                   : strcmp(cmd, "call-decline") == 0 ? "decline"
+	                                                      : "hangup";
+	if (!o->id || strlen(o->id) != FZN_RPC_ID_HEX) {
+		say("%s requires --id ID (16 hex, as call and call-list print it)\n", cmd);
+		return 1;
+	}
+	const int rc = fzn_rpc_respond(&g_call, o->id, what);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s\n", strcmp(what, "answer") == 0    ? "answered"
+	               : strcmp(what, "decline") == 0 ? "declined"
+	                                              : "hung up");
+	return 0;
+}
+
+static int do_blob_share(const cli_opts_t *o, int share) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	const char *cmd = share ? "blob-share" : "blob-unshare";
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("%s requires --root HEX (64 hex chars)\n", cmd);
+		return 1;
+	}
+	if (!!o->to + !!o->to_group + !!o->public_tier != 1) {
+		say("%s takes one of --to NAME, --to-group NAME or --public\n", cmd);
+		return 1;
+	}
+	char to[2 + CLI_WHO_MAX + 1];
+	if (o->to_group) snprintf(to, sizeof to, "@%s", o->to_group);
+	else if (o->to) snprintf(to, sizeof to, "%s", o->to);
+	const int rc = fzn_rpc_file_share(&g_call, root, o->public_tier ? NULL : to, share);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(share ? "shared\n" : "no longer shared\n");
+	return 0;
+}
+
+static int do_blob_remove(const cli_opts_t *o) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("blob-remove requires --root HEX (64 hex chars)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_file_remove(&g_call, root);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("removed: this host's copy is gone\n");
+	return 0;
+}
+
+static int do_blob_status(const cli_opts_t *o) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("blob-status requires --root HEX (64 hex chars)\n");
+		return 1;
+	}
+	static fzn_rpc_blob_status_resp_t v;
+	const int rc = fzn_rpc_blob_status(&g_call, root, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!v.known) {
+		printf("not held: this host has never heard of that root\n");
+		return 0;
+	}
+	printf("leaves:   %llu of %llu\n", (unsigned long long)v.leaves_held,
+	       (unsigned long long)v.leaf_count);
+	printf("ranges:   %u\n", v.range_count);
+	printf("complete: %s\n", v.complete ? "yes" : "no");
+	if (v.complete) printf("bytes:    %llu\n", (unsigned long long)v.byte_len);
+	/*
+	 * Which tier this host stored it under, read back from the key
+	 * record rather than from whatever was asked for. Public means
+	 * a convergent key derived from the content, so any other
+	 * holder of the same bytes arrives at the same root without
+	 * ever having spoken; private means a random one, so they do
+	 * not.
+	 *
+	 * "unknown" is printed rather than guessed: a blob pulled from
+	 * a peer arrived as a reference and this host wrote no key
+	 * record for it, so there is no tier here to report.
+	 */
+	printf("tier:     %s\n",
+	       v.tier == FZN_RPC_BLOB_TIER_PRIVATE
+	           ? "private (random key -- not discoverable by content)"
+	           : v.tier == FZN_RPC_BLOB_TIER_PUBLIC
+	                 ? "public (convergent key -- dedups across users)"
+	                 : "unknown (this host holds no key record for it)");
+	/* WHOM IT IS SHARED WITH (sec 1016), each with the key
+	 * blob-unshare --to takes for one no longer a contact or group. */
+	static fzn_rpc_file_share_t *shares;
+	static size_t shares_room;
+	size_t shares_count = 0;
+	if (fzn_rpc_file_shares(&g_call, root, &shares, &shares_room, &shares_count) == FZN_RPC_OK) {
+		for (size_t i = 0; i < shares_count; i++) {
+			const fzn_rpc_file_share_t *sh = &shares[i];
+			if (sh->kind == FZN_RPC_FILE_SHARE_EVERYONE) {
+				printf("shared:   with every contact\n");
+				continue;
+			}
+			printf("shared:   with %s %s  key=", sh->kind == FZN_RPC_FILE_SHARE_GROUP ? "group" : "contact",
+			       sh->name[0] ? sh->name : "(no longer known here)");
+			print_hex(sh->key, 32);
+			printf("\n");
+		}
+	}
+	return 0;
+}
+
+static int do_blob_export(const cli_opts_t *o) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("blob-export requires --root HEX (64 hex chars)\n");
+		return 1;
+	}
+	if (!o->out) {
+		say("blob-export requires --out PATH\n");
+		return 1;
+	}
+	/* The key is optional: a blob this host added has its own on disk.
+	 * One pulled from a peer arrived as a reference, and the key came
+	 * with it. */
+	uint8_t key[32];
+	if (o->key && hex_decode(o->key, key, sizeof(key)) != 0) {
+		say("--key must be 64 hex chars\n");
+		return 1;
+	}
+	if (!length_in(o->out, 1, FZN_RPC_BLOB_PATH_MAX)) {
+		say("path is empty or too long\n");
+		return 1;
+	}
+	static fzn_rpc_blob_export_resp_t v;
+	const int rc = fzn_rpc_blob_export(&g_call, root, o->key ? key : NULL, o->out, strlen(o->out), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("wrote %llu bytes\n", (unsigned long long)v.byte_len);
+	return 0;
+}
+
+static int do_blob_scrub(const cli_opts_t *o) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("blob-scrub requires --root HEX (64 hex chars)\n");
+		return 1;
+	}
+	/*
+	 * The loop lives here rather than in the node: each request is bounded
+	 * so the node stays responsive to everyone else, and a long scrub
+	 * becomes many short requests. Progress is printed as it goes, since on
+	 * a large blob this is the only sign it is working.
+	 */
+	uint64_t at = 0, checked = 0, dropped = 0, leaf_count = 0;
+	for (;;) {
+		static fzn_rpc_blob_scrub_resp_t v;
+		const int rc = fzn_rpc_blob_scrub(&g_call, root, at, &v);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		checked += v.checked;
+		dropped += v.dropped;
+		leaf_count = v.leaf_count;
+		if (v.done) break;
+		if (v.next_index <= at) {
+			say("scrub made no progress, stopping\n");
+			return 1;
+		}
+		at = v.next_index;
+		printf("scrubbed %llu of %llu leaves...\n", (unsigned long long)at,
+		       (unsigned long long)leaf_count);
+	}
+	printf("checked %llu of %llu leaves, dropped %llu\n", (unsigned long long)checked,
+	       (unsigned long long)leaf_count, (unsigned long long)dropped);
+	if (dropped > 0) {
+		printf("those ranges are back on the want-list -- blob-fetch will repair them\n");
+	}
+	return dropped > 0 ? 1 : 0;
+}
+
+static int do_blob_fetch(const cli_opts_t *o) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("blob-fetch requires --root HEX (64 hex chars)\n");
+		return 1;
+	}
+	static fzn_rpc_blob_fetch_resp_t v;
+	const int rc = fzn_rpc_blob_fetch(&g_call, root, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Started, not finished: a blob is many round trips and this socket is
+	 * not holding a connection open for them. */
+	printf("transfer %u started -- watch it with blob-status\n", v.transfer_id);
+	return 0;
+}
+
+static int do_config_status(const cli_opts_t *o) {
+	if (!o->key) {
+		say("config-status requires --key KEY\n");
+		return 1;
+	}
+	const char *inst = o->instance ? o->instance : "";
+	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX) || strlen(inst) > FZN_RPC_PEER_NAME_MAX) {
+		say("invalid key or instance\n");
+		return 1;
+	}
+	static fzn_rpc_config_status_resp_t v;
+	const int rc = fzn_rpc_config_status(&g_call, o->key, strlen(o->key), inst, strlen(inst), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.local_seq == 0) {
+		printf("not set on this host\n");
+	} else {
+		printf("sequence in force here: %llu\n", (unsigned long long)v.local_seq);
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		if (v.rows[i].acked == 0) {
+			printf("  %-20s not confirmed\n", v.rows[i].name);
+		} else if (v.rows[i].acked < v.local_seq) {
+			printf("  %-20s behind (applied sequence %llu)\n", v.rows[i].name,
+			       (unsigned long long)v.rows[i].acked);
+		} else {
+			printf("  %-20s applied\n", v.rows[i].name);
+		}
+	}
+	if (v.count == 0) printf("  (no siblings to apply it)\n");
+	return 0;
+}
+
+/* WHERE A SETTING MAY STAND, and where a value stands, in words: the node's
+ * schema says FZN_SCHEMA_ESTATE and _HOST (sec 1099). */
+static const char *scope_words(unsigned scopes) {
+	if ((scopes & FZN_SCHEMA_ESTATE) && (scopes & FZN_SCHEMA_HOST)) return "estate,host";
+	if (scopes & FZN_SCHEMA_ESTATE) return "estate";
+	if (scopes & FZN_SCHEMA_HOST) return "host";
+	return "-";
+}
+
+static const char *set_at_words(unsigned set_at) {
+	return set_at == FZN_SCHEMA_HOST ? "this host" : set_at == FZN_SCHEMA_ESTATE ? "every host" : "default";
+}
+
+static int do_config_schema(const cli_opts_t *o) {
+	const char *prefix = o->key ? o->key : "";
+	if (strlen(prefix) > FZN_RPC_CONFIG_KEY_MAX) {
+		say("failed to build request\n");
+		return 1;
+	}
+	static fzn_rpc_config_schema_resp_t v;
+	const int rc = fzn_rpc_config_schema(&g_call, prefix, strlen(prefix), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_config_schema_entry_t *e = &v.entries[i];
+		printf("%s\n", e->key);
+		printf("    %s\n", e->summary);
+		printf("    type=%s", fzn_schema_type_name(e->type));
+		if (e->type == FZN_SCHEMA_COUNT || e->type == FZN_SCHEMA_DURATION) {
+			printf(" range=%lld..%lld", (long long)e->min, (long long)e->max);
+			if (e->unit_len) printf(" unit=%s", e->unit);
+		}
+		printf(" default=%s\n", e->default_value);
+		printf("    scope=%s", scope_words(e->scopes));
+		if (e->flags & FZN_SCHEMA_RESTART) printf(" restart-required");
+		if (e->flags & FZN_SCHEMA_SENSITIVE) printf(" sensitive");
+		if (e->flags & FZN_SCHEMA_ADVANCED) printf(" advanced");
+		if (e->flags & FZN_SCHEMA_ADVERTISED) printf(" advertised");
+		if (e->flags & FZN_SCHEMA_VERB) printf(" set-by-its-own-verb");
+		if (e->flags & FZN_SCHEMA_SAFE_LOWER) printf(" safer-lower");
+		if (e->flags & FZN_SCHEMA_SAFE_HIGHER) printf(" safer-higher");
+		printf("\n");
+	}
+	if (v.truncated) {
+		printf("(more settings match -- narrow with --key PREFIX)\n");
+	}
+	return 0;
+}
+
+static int do_config_get(const cli_opts_t *o) {
+	if (!o->key) {
+		say("config-get requires --key KEY\n");
+		return 1;
+	}
+	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX)) {
+		say("failed to build request\n");
+		return 1;
+	}
+	static fzn_rpc_config_get_resp_t v;
+	const int rc = fzn_rpc_config_get(&g_call, o->key, strlen(o->key), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Provenance beside the value: without it a user cannot tell
+	 * an edit that took effect from one that was ignored. */
+	if (v.redacted) {
+		/* Say plainly that the value is withheld rather than printing
+		 * the empty string it arrived as -- an empty line would read
+		 * as "this setting has no value", which is a different and
+		 * usually wrong thing. */
+		printf("%s  [%s]\n", v.configured ? "(set, write-only)" : "(not set)", set_at_words(v.set_at));
+	} else {
+		printf("%s  [%s]\n", v.value, set_at_words(v.set_at));
+	}
+	return 0;
+}
+
+/*
+ * Whether a change to `key` waits for a restart: its declaration's
+ * FZN_SCHEMA_RESTART. No reply to `set` says it since sec 1565, so
+ * the reply's flag read here before left "restart required" unprintable.
+ */
+static int waits_for_restart(const char *key) {
+	static fzn_rpc_config_schema_resp_t one;
+	if (fzn_rpc_config_schema(&g_call, key, strlen(key), &one) != FZN_RPC_OK) return 0;
+	for (size_t i = 0; i < one.count; i++)
+		if (one.entries[i].key_len == strlen(key) && memcmp(one.entries[i].key, key, one.entries[i].key_len) == 0)
+			return (one.entries[i].flags & FZN_SCHEMA_RESTART) != 0;
+	return 0;
+}
+
+static int do_config_set(const cli_opts_t *o) {
+	if (!o->key || !o->value) {
+		say("config-set requires --key KEY --value VALUE\n");
+		return 1;
+	}
+	const char *expect = o->if_current ? o->if_current : "";
+	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX) || strlen(o->value) > FZN_RPC_CONFIG_VALUE_MAX ||
+	    strlen(expect) > FZN_RPC_CONFIG_VALUE_MAX) {
+		say("failed to build request\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_config_set(&g_call, o->key, strlen(o->key), o->value, strlen(o->value),
+	                                   *expect ? expect : NULL, strlen(expect), NULL);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Held: taken, written within about a second (sec 1037). */
+	const int held = g_call.held;
+	printf(held ? "ok held (written within a second)\n" : waits_for_restart(o->key) ? "ok (restart required)\n" : "ok\n");
+	return 0;
+}
+
+/*
+ * BACK TO THE DEFAULT (sec 1103): the value set here cleared, so the
+ * setting follows the default, or a value set for every host, again -- the
+ * window's "Default (X)". The choice not to have one, kept apart from a value
+ * that happens to equal the default, which config-set cannot express.
+ */
+static int do_config_clear(const cli_opts_t *o) {
+	if (!o->key) {
+		say("config-clear requires --key KEY\n");
+		return 1;
+	}
+	if (!length_in(o->key, 1, FZN_RPC_CONFIG_KEY_MAX)) {
+		say("failed to build request\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_config_clear(&g_call, o->key, strlen(o->key));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	const int held = g_call.held;
+	printf(held ? "ok held (written within a second)\n" : waits_for_restart(o->key) ? "ok (restart required)\n" : "ok\n");
+	return 0;
+}
+
+static int do_location_status(void) {
+	static fzn_rpc_location_status_resp_t st;
+	const int rc = fzn_rpc_location_status(&g_call, &st);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/*
+	 * BOTH ANSWERS, always, and never one standing in for the
+	 * other. "configured" is what was asked for and "sampling" is
+	 * what is happening; printing only the second would hide that
+	 * anything was ever asked, and printing only the first is the
+	 * defect this verb exists to make visible.
+	 */
+	printf("configured: %s\n", st.configured ? "on" : "off");
+	printf("sampling:   %s\n", st.sampling ? "yes" : "no");
+	/* Named whether or not it is answering: a wrong port and a
+	 * stopped gpsd are different problems and read the same
+	 * without it. */
+	if (st.source_len > 0) {
+		printf("source:     %s every %us\n", st.source, (unsigned)st.interval_s);
+	}
+	if (!st.sampling && st.configured) {
+		/* The case worth a sentence rather than a flag: somebody
+		 * asked for a track and is not getting one. */
+		const char *why = "for an unrecorded reason";
+		if (st.stopped_reason == FZN_RPC_LOCATION_STOPPED_UNREACHABLE) {
+			why = "the source is not answering -- is gpsd running, at that host "
+			       "and port?";
+		} else if (st.stopped_reason == FZN_RPC_LOCATION_STOPPED_SOURCE) {
+			why = "the source could not be set up at all";
+		} else if (st.stopped_reason == FZN_RPC_LOCATION_STOPPED_TIMER) {
+			why = "no sampling timer could be registered";
+		}
+		printf("NOT sampling though it was asked to: %s\n", why);
+	}
+	return 0;
+}
+
+static int do_location_show(const cli_opts_t *o) {
+	/* --origin defaults to this host's own track. */
+	const char *origin = o->origin ? o->origin : "";
+	if (strlen(origin) > CLI_WHO_MAX) {
+		say("failed to build request\n");
+		return 1;
+	}
+	static fzn_rpc_location_show_resp_t v;
+	const int rc = fzn_rpc_location_show(&g_call, origin, strlen(origin), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/*
+	 * The last answer from that peer (fuzzypickles sec 101), before the fixes: a
+	 * friend who shares and has nothing answers with none, which is
+	 * a different fact from never having answered.
+	 */
+	if (v.answered) {
+		const uint64_t now = (uint64_t)time(NULL);
+		printf("last answer: %llus ago, %u fix%s\n",
+		       (unsigned long long)(now > v.answered_at ? now - v.answered_at : 0),
+		       (unsigned)v.answered_fixes, v.answered_fixes == 1 ? "" : "es");
+	}
+	if (v.count == 0) {
+		printf("(no location fixes)\n");
+		return 0;
+	}
+	printf("high water: %llu\n", (unsigned long long)v.high_water_seq);
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_location_show_entry_t *e = &v.entries[i];
+		/* Coordinates as plain decimal degrees: this is the one place
+		 * a human reads them, and 1e-7 units would be unreadable. */
+		printf("%llu  %+.7f %+.7f", (unsigned long long)e->seq, e->lat_e7 / 1e7,
+		       e->lon_e7 / 1e7);
+		/* Accuracy prints as an ellipse when the axes differ, which is
+		 * the honest shape -- see geolocation.md. */
+		/* 0 metres means the receiver reported no estimate -- say so
+		 * rather than printing a fabricated radius as a measurement. */
+		if (e->acc_e_m == 0 || e->acc_n_m == 0) {
+			printf("  +/-?");
+		} else if (e->acc_e_m == e->acc_n_m) {
+			printf("  +/-%um", e->acc_e_m);
+		} else {
+			printf("  +/-%um E %um N", e->acc_e_m, e->acc_n_m);
+		}
+		if (e->has_alt) {
+			printf("  alt %dm", e->alt_m);
+			if (e->acc_v_m) {
+				printf(" +/-%um", e->acc_v_m);
+			} else {
+				printf(" +/-?");
+			}
+		}
+		if (e->has_bearing) printf("  brg %u", e->bearing_deg);
+		if (e->is_coarse) printf("  [coarse]");
+		printf("  ");
+		print_timestamp(e->utc_s);
+		printf("\n");
+	}
+	return 0;
+}
+
+static int do_location_share(const cli_opts_t *o) {
+	if (!o->name) {
+		say("location-share requires --name PEER\n");
+		return 1;
+	}
+	if (!o->share_given) {
+		say("location-share requires --enable or --disable\n");
+		return 1;
+	}
+	if (!length_in(o->name, 1, CLI_WHO_MAX)) {
+		say("failed to build request\n");
+		return 1;
+	}
+	int reaches = 0;
+	const int rc = fzn_rpc_location_share(&g_call, o->name, strlen(o->name), o->share_enable,
+	                                       o->precision, &reaches);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* A share is the user's (fuzzypickles sec 103) and travels in the signed peer record;
+	 * a host that cannot sign one changed only itself, and "ok" alone would
+	 * claim otherwise. */
+	if (reaches)
+		printf("ok\n");
+	else
+		printf("ok, on this host only -- it holds no peer-manage capability, so "
+		       "your other hosts keep what they had\n");
+	return 0;
+}
+
+static int do_location_fetch(const cli_opts_t *o) {
+	if (!o->name) {
+		say("location-fetch requires --name NAME\n");
+		return 1;
+	}
+	/* No --origin: a peer answers only about itself, so asking one about a
+	 * third party is a request that cannot be honoured rather than one that
+	 * is merely refused. */
+	if (!length_in(o->name, 1, CLI_WHO_MAX)) {
+		say("invalid name\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_location_fetch(&g_call, o->name, strlen(o->name));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* The query went out, which is not an answer coming back: location-show
+	 * is where the answer appears, if the far side chose to give one. */
+	printf("ok\n");
+	return 0;
+}
+
+/* A pin dropped by hand, recorded as this host's own fix, now. The Android
+ * app hands the platform's fixes over the same request. */
+static int do_location_record(const cli_opts_t *o) {
+	fzn_location_fix_t fix;
+	memset(&fix, 0, sizeof(fix));
+	fix.acc_e = fix.acc_n = FZN_LOCATION_ACC_UNKNOWN;
+	if (parse_degrees_e7(o->lat, 900000000, &fix.lat_e7) != 0 ||
+	    parse_degrees_e7(o->lon, 1800000000, &fix.lon_e7) != 0) {
+		say("location-record requires --lat DEGREES --lon DEGREES, "
+		                "at most seven places\n");
+		return 1;
+	}
+	if (o->accuracy) {
+		unsigned long long acc = 0;
+		if (parse_count(o->accuracy, UINT32_MAX, &acc) != 0) {
+			say("--accuracy is whole metres\n");
+			return 1;
+		}
+		fix.acc_e = fix.acc_n = fzn_location_acc_encode((uint32_t)acc);
+	}
+	if (o->altitude) {
+		char *end = NULL;
+		errno = 0;
+		long alt = strtol(o->altitude, &end, 10);
+		if (errno != 0 || !end || *end != '\0' || end == o->altitude || alt < INT16_MIN ||
+		    alt > INT16_MAX) {
+			say("--altitude is whole metres\n");
+			return 1;
+		}
+		fix.alt_m = (int16_t)alt;
+		fix.has_alt = 1;
+		fix.acc_v = FZN_LOCATION_ACC_UNKNOWN;
+	}
+	fix.utc_s = (uint32_t)time(NULL);
+	int recorded = 0;
+	const int rc = fzn_rpc_location_record(&g_call, &fix, &recorded);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Said, not left to `ok`: a discarded fix answered with a bare ok reads
+	 * as a recorded one. */
+	printf(recorded ? "recorded\n"
+	                : "discarded: less accurate than this host keeps "
+	                  "(location.accuracy)\n");
+	return 0;
+}
+
+static int do_identity_backup(const cli_opts_t *o) {
+	if (!o->out) {
+		say("identity-backup needs --out DIR\n");
+		return 1;
+	}
+	if (!length_in(o->out, 1, FZN_RPC_BLOB_PATH_MAX)) {
+		say("failed to build request\n");
+		return 1;
+	}
+	static fzn_rpc_identity_backup_resp_t v;
+	const int rc = fzn_rpc_identity_backup(&g_call, o->out, strlen(o->out), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* The figures are the evidence a backup happened -- "ok" alone
+	 * cannot be told from a backup of nothing. */
+	printf("copied %llu file(s), %llu bytes\n", (unsigned long long)v.files,
+	          (unsigned long long)v.bytes);
+	printf("these files include secret keys -- encrypt whatever you copy them onto\n");
+	return 0;
+}
+
+static int do_identity_reset(const cli_opts_t *o) {
+	/* Named rather than fetched: a reset that looked the identity up
+	 * itself would need no confirmation at all, and this cannot be undone
+	 * (fuzzypickles sec 110). */
+	uint8_t named[32];
+	if (!o->identity || hex_decode(o->identity, named, sizeof(named)) != 0) {
+		say("identity-reset needs --identity USER_PUBKEY, the 64 hex "
+		                "characters `status` shows as the user pubkey\n");
+		return 1;
+	}
+	static fzn_rpc_identity_reset_resp_t v;
+	const int rc = fzn_rpc_identity_reset(&g_call, named, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("removed %llu file(s); the daemon has stopped\n", (unsigned long long)v.files);
+	printf("start it again for a new identity\n");
+	return 0;
+}
+
+/* NO NAME IS BOTH (`name_clash` above): refused with the reason, as the
+ * window refuses it, since a group made here shows in the window's one
+ * list beside the contact it would be confused with. */
+static int name_refused(const char *name, int for_group) {
+	if (name_clash(&g_call, name, strlen(name), for_group) != 1) return 0;
+	say("%s is already called %s; choose another name, so the two are told apart\n",
+	        for_group ? "a contact" : "a group", name);
+	return 1;
+}
+
+static int do_group_create(const cli_opts_t *o) {
+	if (!o->group) {
+		say("group-create requires --group NAME\n");
+		return 1;
+	}
+	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("invalid name\n");
+		return 1;
+	}
+	if (name_refused(o->group, 1)) return 1;
+	static fzn_rpc_group_create_resp_t v;
+	const int rc = fzn_rpc_group_create(&g_call, o->group, strlen(o->group), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("chat_id (hex): ");
+	print_hex(v.chat_id, sizeof(v.chat_id));
+	printf("\n");
+	return 0;
+}
+
+/* group-add-member and group-remove-member: the act goes into the group's
+ * signed log (sec 626), so it says only what happened there. */
+static int do_group_member(const cli_opts_t *o, const char *cmd) {
+	const int adding = strcmp(cmd, "group-add-member") == 0 || strcmp(cmd, "group-add-admin") == 0;
+	const int admin = strstr(cmd, "-admin") != NULL;
+	if (!o->group || !o->peer) {
+		say("%s requires --group NAME --peer PEER_NAME\n", cmd);
+		return 1;
+	}
+	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) || !length_in(o->peer, 1, CLI_WHO_MAX)) {
+		say("invalid name\n");
+		return 1;
+	}
+	size_t approvals = 0, needed = 0;
+	const int rc = admin ? fzn_rpc_group_admin(&g_call, o->group, strlen(o->group), o->peer,
+	                                            strlen(o->peer), adding, &approvals, &needed)
+	               : adding ? fzn_rpc_group_add_member(&g_call, o->group, strlen(o->group), o->peer,
+	                                                    strlen(o->peer))
+	                        : fzn_rpc_group_remove_member(&g_call, o->group, strlen(o->group),
+	                                                       o->peer, strlen(o->peer));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (needed) {
+		/* A proposal: another admin approves by asking the same. */
+		printf("proposed: %zu of the %zu admins needed agree; each other admin must ask the "
+		       "same\n",
+		       approvals, needed);
+		return 0;
+	}
+	printf(admin ? (adding ? "admin added\n" : "admin removed\n")
+	             : (adding ? "member added\n" : "member removed\n"));
+	return 0;
+}
+
+static int do_group_show(const cli_opts_t *o) {
+	if (!o->group) {
+		say("group-show requires --group NAME\n");
+		return 1;
+	}
+	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("invalid name\n");
+		return 1;
+	}
+	static fzn_rpc_group_show_resp_t v;
+	const int rc = fzn_rpc_group_show(&g_call, o->group, strlen(o->group), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* An older daemon has no such word, and the roster stands without it. */
+	(void)fzn_rpc_group_water(&g_call, o->group, strlen(o->group), &v);
+	printf("group: %s\n", v.group_name);
+	printf("chat_id (hex): ");
+	print_hex(v.chat_id, sizeof(v.chat_id));
+	printf("\n");
+	/* A group has no key and no epoch: its admins are the roots its log
+	 * names (sec 626). */
+	printf("admin (you are one of its admins): %s\n", v.is_admin ? "yes" : "no");
+	int earlier = 0;
+	if (fzn_rpc_group_earlier_get(&g_call, o->group, strlen(o->group), &earlier) == FZN_RPC_OK)
+		printf("earlier: %s\n", earlier ? "on (a member added later reads what retention holds)"
+		                                 : "off (a member added later starts from joining)");
+	printf("members (%zu):\n", v.member_count);
+	for (size_t i = 0; i < v.member_count; i++) {
+		const fzn_rpc_group_member_entry_t *m = &v.members[i];
+		cli_safe_t mn;
+		/* A nameless row is this user or somebody who is not a contact. */
+		const char *nameless = fzn_rpc_group_nameless_label(&v, i);
+		printf("  %s  root_pubkey=", m->name_len > 0 ? cli_safe(m->name, &mn) : nameless);
+		print_hex(m->root_pubkey, sizeof(m->root_pubkey));
+		if (m->admin) printf("  (admin)");
+		/* What this host has written and they have said they hold: a floor,
+		 * and nothing for this user's own row. */
+		if (v.own_high_seq > 0 && m->name_len > 0) {
+			if (!m->heard)
+				printf("  no word yet on your %llu messages", (unsigned long long)v.own_high_seq);
+			else if (m->acked_seq >= v.own_high_seq)
+				printf("  has all %llu of your messages", (unsigned long long)v.own_high_seq);
+			else
+				printf("  has at least %llu of your %llu messages",
+				       (unsigned long long)m->acked_seq, (unsigned long long)v.own_high_seq);
+		}
+		printf("\n");
+	}
+	return 0;
+}
+
+static int do_object_watch(const char *name);
+
+static int do_object(const char *cmd, const cli_opts_t *o) {
+	if (strcmp(cmd, "object-list") == 0) {
+		static fzn_rpc_object_list_resp_t v;
+		const int rc = fzn_rpc_object_list(&g_call, &v);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!v.count) printf("no objects\n");
+		for (size_t i = 0; i < v.count; i++) {
+			cli_safe_t n, w;
+			printf("%s = %s  (%s)\n", cli_safe(v.entries[i].name, &n),
+			       v.entries[i].value[0] ? cli_safe(v.entries[i].value, &w) : "(not set)",
+			       v.entries[i].allowed);
+		}
+		return 0;
+	}
+	if (!o->name) {
+		say("%s requires --name N\n", cmd);
+		return 1;
+	}
+	if (strcmp(cmd, "object-watch") == 0) return do_object_watch(o->name);
+	int rc;
+	if (strcmp(cmd, "object-get") == 0) {
+		fzn_rpc_object_t v;
+		int found = 0;
+		rc = fzn_rpc_object_get(&g_call, o->name, &v, &found);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!found) {
+			say("no such object\n");
+			return 1;
+		}
+		cli_safe_t w;
+		printf("%s\n", v.value[0] ? cli_safe(v.value, &w) : "(not set)");
+		return 0;
+	}
+	if (strcmp(cmd, "object-add") == 0) {
+		rc = fzn_rpc_object_add(&g_call, o->name, o->value ? o->value : "");
+	} else if (strcmp(cmd, "object-remove") == 0) {
+		rc = fzn_rpc_object_remove(&g_call, o->name);
+	} else if (strcmp(cmd, "object-set") == 0) {
+		if (!o->value) {
+			say("object-set requires --value V\n");
+			return 1;
+		}
+		rc = fzn_rpc_object_set(&g_call, o->name, o->value);
+	} else {
+		/* Named, not fallen into: `object-sett` set the object until
+		 * 2026-11-12, and the documented-commands gate could not see the
+		 * verb at all. */
+		say("no such command: %s\n", cmd);
+		return 2;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(g_call.held ? "ok held (written within a second)\n" : "ok\n");
+	return 0;
+}
+
+/*
+ * object-watch: the object's value now, then a line each time it changes,
+ * until killed -- the subscribing half of a named object, for a script on a
+ * small device that acts on a lamp's word. Woken by the node's `object`
+ * events, which name the object in hex; any of them reads the value again,
+ * as an event only says what to read and a dropped one costs a minute at
+ * most, the safety net arrivals-watch keeps for the same reason. An object
+ * removed says `(removed)` once and is watched for its return. Ends with
+ * status 1 if there is no such object at the start.
+ */
+static int do_object_watch(const char *name) {
+	fzn_rpc_t *c = &g_call;
+	fzn_rpc_object_t v;
+	int found = 0;
+	const int rc = fzn_rpc_object_get(c, name, &v, &found);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!found) {
+		say("no such object\n");
+		return 1;
+	}
+	char shown[sizeof v.value + 1];
+	int shown_found = 1;
+	snprintf(shown, sizeof shown, "%s", v.value);
+	cli_safe_t w;
+	printf("%s\n", v.value[0] ? cli_safe(v.value, &w) : "(not set)");
+	fflush(stdout);
+	int fd = -1;
+	static fzn_rpc_node_events_t nev;
+	nev.fd = -1;
+	for (;;) {
+		if (fd < 0) fd = fzn_rpc_node_events_open(&nev, c->node_socket) == 0 ? nev.fd : -1;
+		struct pollfd p = {.fd = fd, .events = POLLIN};
+		const int ready = fd >= 0 ? poll(&p, 1, 60000) : (sleep(5), 0);
+		if (ready < 0 && errno != EINTR) break;
+		int changed = ready == 0;
+		if (ready > 0) {
+			char subject[32], hex[80];
+			int got;
+			while ((got = fzn_rpc_node_events_next(&nev, subject, sizeof subject, hex, sizeof hex)) == 1)
+				if (strcmp(subject, "object") == 0) changed = 1;
+			if (got < 0) {
+				fzn_rpc_node_events_close(&nev);
+				fd = -1;
+				changed = 1;
+			}
+		}
+		if (!changed) continue;
+		found = 0;
+		if (fzn_rpc_object_get(c, name, &v, &found) != FZN_RPC_OK) continue;
+		if (!found) {
+			if (shown_found) printf("(removed)\n");
+			shown_found = 0;
+		} else if (!shown_found || strcmp(shown, v.value) != 0) {
+			snprintf(shown, sizeof shown, "%s", v.value);
+			shown_found = 1;
+			printf("%s\n", v.value[0] ? cli_safe(v.value, &w) : "(not set)");
+		}
+		fflush(stdout);
+	}
+	fzn_rpc_node_events_close(&nev);
+	return 1;
+}
+
+static int do_group_earlier(const cli_opts_t *o) {
+	const int on = o->earlier && strcmp(o->earlier, "on") == 0;
+	if (!o->group || !o->earlier || (!on && strcmp(o->earlier, "off") != 0)) {
+		say("group-earlier requires --group NAME --earlier on|off\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_group_earlier(&g_call, o->group, strlen(o->group), on);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(on ? "a member added later gets what retention still holds\n"
+	          : "a member added later starts from their joining\n");
+	return 0;
+}
+
+static int do_retention(const char *cmd, const cli_opts_t *o) {
+	if (strcmp(cmd, "retention-list") == 0) {
+		static char text[FZN_RPC_REPLY_MAX];
+		size_t len = 0;
+		const int rc = fzn_rpc_retention_list(&g_call, text, sizeof text, &len);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		fputs(len ? text : "no retention rules on this node\n", stdout);
+		return 0;
+	}
+	if (!o->rule) {
+		say("%s requires --rule RULE\n", cmd);
+		return 1;
+	}
+	const int add = strcmp(cmd, "retention-add") == 0;
+	const int rc = add ? fzn_rpc_retention_add(&g_call, o->rule, strlen(o->rule))
+	                   : fzn_rpc_retention_remove(&g_call, o->rule, strlen(o->rule));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s: %s\n", add ? "added" : "removed", o->rule);
+	return 0;
+}
+
+static int do_group_delete(const cli_opts_t *o) {
+	if (!o->group) {
+		say("group-delete requires --group NAME\n");
+		return 1;
+	}
+	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("invalid name\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_group_delete(&g_call, o->group, strlen(o->group));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* `remove group` is a leave, its own act in the group's log, so the
+	 * others do not go on listing you. */
+	printf("group left (its name and shares forgotten here)\n");
+	return 0;
+}
+
+static int do_group_list(void) {
+	static fzn_rpc_group_list_resp_t v;
+	const int rc = fzn_rpc_group_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) printf("(no groups)\n");
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_group_list_entry_t *e = &v.entries[i];
+		printf("%s  members=%zu  admin=%s  chat_id=", e->name, e->member_count,
+		       e->is_admin ? "yes" : "no");
+		print_hex(e->chat_id, sizeof(e->chat_id));
+		printf("\n");
+	}
+	return 0;
+}
+
+static int do_group_send(const cli_opts_t *o) {
+	if (!o->group || !o->text) {
+		say("group-send requires --group NAME --text TEXT\n");
+		return 1;
+	}
+	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) || !length_in(o->text, 1, FZN_RPC_PEER_TEXT_MAX)) {
+		say("invalid group name or text\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_group_send(&g_call, o->group, strlen(o->group), o->text, strlen(o->text));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("message sent\n");
+	return 0;
+}
+
+static int do_group_history_show(const cli_opts_t *o) {
+	if (!o->group) {
+		say("group-history-show requires --group NAME\n");
+		return 1;
+	}
+	/* --peer defaults to empty, meaning "my own sent messages". */
+	const char *peer = o->peer ? o->peer : "";
+	if (!length_in(o->group, 1, FZN_RPC_PEER_NAME_MAX) || strlen(peer) > CLI_WHO_MAX) {
+		say("invalid name\n");
+		return 1;
+	}
+	static fzn_rpc_group_history_show_resp_t v;
+	const int rc = fzn_rpc_group_history_show(&g_call, o->group, strlen(o->group), peer, strlen(peer), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("high water seq: %llu\n", (unsigned long long)v.high_water_seq);
+	if (v.count == 0) printf("(no messages)\n");
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_group_history_entry_t *e = &v.entries[i];
+		char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		printf("%llu %s\n", (unsigned long long)e->seq,
+		       fzn_rpc_tty_escape(e->text, strlen(e->text), safe, sizeof safe));
+	}
+	return 0;
+}
+
+static int do_host_join_request(const cli_opts_t *o) {
+	if (!o->name) {
+		say("host-join-request requires --name NAME\n");
+		return 1;
+	}
+	warn_if_unusable_as_sibling(o->name);
+	const char *address = o->address ? o->address : "";
+	if (!length_in(o->name, 1, FZN_RPC_HOST_NAME_MAX) || strlen(address) > FZN_RPC_PEER_ADDRESS_MAX) {
+		say("invalid host name (must be 1-%d bytes)\n", FZN_RPC_HOST_NAME_MAX);
+		return 1;
+	}
+	static fzn_rpc_host_join_request_resp_t v;
+	const int rc = fzn_rpc_host_join_request(&g_call, o->name, strlen(o->name), address, strlen(address), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Carried to the approving host's host-join-approve, by --request-blob
+	 * HEX. */
+	print_blob("join request blob", v.blob, v.blob_len, 0);
+	return 0;
+}
+
+static int do_host_join_approve(const cli_opts_t *o) {
+	if (!o->request_blob) {
+		say("host-join-approve requires --request-blob HEX\n");
+		return 1;
+	}
+	uint8_t blob[FZN_RPC_JOIN_REQUEST_BLOB_LEN];
+	size_t blob_len;
+	if (fzn_hex_decode_var(o->request_blob, blob, sizeof(blob), &blob_len) != 0) {
+		say("--request-blob is not hex, or is too long\n");
+		return 1;
+	}
+	const char *address = o->address ? o->address : "";
+	if (strlen(address) > FZN_RPC_PEER_ADDRESS_MAX) {
+		say("failed to build request\n");
+		return 1;
+	}
+	static fzn_rpc_host_join_approve_resp_t v;
+	const int rc = fzn_rpc_host_join_approve(&g_call, blob, blob_len, address, strlen(address), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Carried back to the new host's host-join-install, by --approval-blob
+	 * HEX. */
+	print_blob("join approval blob", v.blob, v.blob_len, 0);
+
+	if (v.conferred_count > 0) {
+		printf("conferred:");
+		for (size_t i = 0; i < v.conferred_count; i++) {
+			printf(" %s", fzn_rpc_capability_type_name((fzn_rpc_capability_type_t)v.conferred[i]));
+		}
+		printf("\n");
+	}
+	/* The approval can succeed while the sibling entry quietly does not
+	 * happen -- a name another device already has, an address the joiner
+	 * never supplied -- and refusing the join over a registry entry would
+	 * be worse; saying nothing was. */
+	if (!v.registered) {
+		say(
+		        "warning: the joining host was NOT recorded as a sibling: no address "
+		        "was given on either side. Give one and approve again.\n");
+	}
+	return 0;
+}
+
+static int do_host_invite(void) {
+	char code[512];
+	const int rc = fzn_rpc_device_invite(&g_call, code, sizeof code);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s\n", code);
+	return 0;
+}
+
+/*
+ * THE ESTATE'S GOVERNANCE from a command line (fuzznet secs 1023, 1261):
+ * what the window shows on its Estate page through fuzznet's governance
+ * view, for a person on SSH or a headless box, who has no window. The node
+ * lists and decides; this asks and prints. A staged change reverts at its
+ * deadline unless somebody confirms it, which on a box with no screen was
+ * not possible from this tree's clients before 2026-11-25.
+ *
+ * Words a node or another host wrote -- a setting's cell and value, a
+ * staged change's key -- are escaped before they reach the terminal.
+ */
+typedef struct {
+	char s[2 * FZN_RPC_GOVERNANCE_WORD + 1];
+} cli_word_t;
+static const char *cli_word(const char *text, cli_word_t *buf) {
+	return fzn_rpc_tty_escape(text, strlen(text), buf->s, sizeof buf->s);
+}
+
+static int do_estate_show(void) {
+	static fzn_rpc_roots_t roots;
+	static fzn_rpc_votes_t votes;
+	static fzn_rpc_setting_votes_t settings;
+	static fzn_rpc_successions_t successions;
+	static fzn_rpc_staged_t staged;
+	static fzn_rpc_presets_t presets;
+	cli_word_t a, b, c;
+	int rc = fzn_rpc_roots(&g_call, &roots);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("roots (%zu), k %u -- votes it takes to revoke a host:\n", roots.count, roots.k);
+	for (size_t i = 0; i < roots.count; i++)
+		printf("  %s%s\n", roots.root[i].key, roots.root[i].acting ? "  (this host acts as it)" : "");
+	if (roots.more) printf("  ... and more than %d\n", FZN_RPC_GOVERNANCE_MAX);
+
+	if ((rc = fzn_rpc_votes(&g_call, &votes)) != FZN_RPC_OK) return call_failed(rc);
+	printf("votes to revoke (%zu):\n", votes.count);
+	for (size_t i = 0; i < votes.count; i++)
+		printf("  against %.16s by %.16s%s\n", votes.vote[i].against, votes.vote[i].voter,
+		       votes.vote[i].withdrawn ? "  (withdrawn)" : "");
+	if (votes.more) printf("  ... and more than %d\n", FZN_RPC_GOVERNANCE_MAX);
+
+	if ((rc = fzn_rpc_setting_votes(&g_call, &settings)) != FZN_RPC_OK) return call_failed(rc);
+	printf("votes on a host's setting (%zu):\n", settings.count);
+	for (size_t i = 0; i < settings.count; i++)
+		printf("  %s = %s by %.16s (version %llu)\n", cli_word(settings.vote[i].cell, &a),
+		       cli_word(settings.vote[i].value, &b), settings.vote[i].voter,
+		       (unsigned long long)settings.vote[i].version);
+	if (settings.more) printf("  ... and more than %d\n", FZN_RPC_GOVERNANCE_MAX);
+
+	if ((rc = fzn_rpc_successions(&g_call, &successions)) != FZN_RPC_OK) return call_failed(rc);
+	printf("re-keys (%zu):\n", successions.count);
+	for (size_t i = 0; i < successions.count; i++)
+		printf("  %s -> %s  %s\n", successions.rekey[i].old_key, successions.rekey[i].new_key,
+		       cli_word(successions.rekey[i].state, &a));
+	if (successions.more) printf("  ... and more than %d\n", FZN_RPC_GOVERNANCE_MAX);
+
+	if ((rc = fzn_rpc_staged(&g_call, &staged)) != FZN_RPC_OK) return call_failed(rc);
+	printf("staged changes, reverting at their deadline unless confirmed (%zu):\n", staged.count);
+	for (size_t i = 0; i < staged.count; i++) {
+		/* The node says the deadline in milliseconds since 1970; a person
+		 * reads a time. Anything else it says is printed as it came. */
+		char when[40];
+		unsigned long long ms = 0;
+		struct tm tm;
+		time_t secs;
+		const int as_time = parse_count(staged.change[i].deadline, ~0ull, &ms) == 0 &&
+		                    (secs = (time_t)(ms / 1000u)) > 0 && gmtime_r(&secs, &tm) &&
+		                    strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S UTC", &tm) > 0;
+		if (!as_time) snprintf(when, sizeof when, "%s", cli_word(staged.change[i].deadline, &c));
+		printf("  %s  token %s  until %s\n", cli_word(staged.change[i].key, &a),
+		       cli_word(staged.change[i].token, &b), when);
+	}
+	if (staged.more) printf("  ... and more than %d\n", FZN_RPC_GOVERNANCE_MAX);
+
+	if ((rc = fzn_rpc_presets(&g_call, &presets)) != FZN_RPC_OK) return call_failed(rc);
+	printf("profile: %s", cli_word(presets.current, &a));
+	if (presets.count) {
+		printf("  (choices:");
+		for (size_t i = 0; i < presets.count; i++) printf(" %s", cli_word(presets.choice[i], &a));
+		printf(")");
+	}
+	printf("\n");
+	return 0;
+}
+
+/* One act on the estate, each the node's to allow: it refuses in its own
+ * words what this host may not do, and those are printed as they come. */
+static int do_estate_act(const char *cmd, const cli_opts_t *o) {
+	int rc;
+	if (strcmp(cmd, "estate-confirm") == 0 || strcmp(cmd, "estate-succession-confirm") == 0 ||
+	    strcmp(cmd, "estate-root-add") == 0 || strcmp(cmd, "estate-root-remove") == 0 ||
+	    strcmp(cmd, "estate-vote") == 0) {
+		if (!o->key || !length_in(o->key, 1, FZN_RPC_GOVERNANCE_WORD)) {
+			say("%s requires --key %s\n", cmd,
+			        strcmp(cmd, "estate-confirm") == 0 ? "TOKEN (as estate-show lists it)" : "KEY (64 hex)");
+			return 1;
+		}
+		const size_t n = strlen(o->key);
+		if (strcmp(cmd, "estate-confirm") == 0) rc = fzn_rpc_staged_confirm(&g_call, o->key, n);
+		else if (strcmp(cmd, "estate-succession-confirm") == 0)
+			rc = fzn_rpc_succession_confirm(&g_call, o->key, n);
+		else if (strcmp(cmd, "estate-vote") == 0) rc = fzn_rpc_vote_against(&g_call, o->key, n);
+		else rc = fzn_rpc_root_change(&g_call, strcmp(cmd, "estate-root-add") == 0, o->key, n);
+	} else if (strcmp(cmd, "estate-quorum") == 0) {
+		unsigned long long k = 0;
+		if (parse_count(o->value, 255, &k) != 0 || k == 0) {
+			say("estate-quorum requires --value K, a whole number of votes from 1\n");
+			return 1;
+		}
+		rc = fzn_rpc_quorum_set(&g_call, (unsigned)k);
+	} else { /* estate-profile */
+		if (!o->value || !length_in(o->value, 1, 63)) {
+			say("estate-profile requires --value NAME (estate-show lists the choices)\n");
+			return 1;
+		}
+		rc = fzn_rpc_preset_choose(&g_call, o->value, strlen(o->value));
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("done: %s\n", cmd);
+	return 0;
+}
+
+static int do_host_invite_confirm(const cli_opts_t *o) {
+	const int on = o->value && strcmp(o->value, "on") == 0;
+	if (!o->value || (!on && strcmp(o->value, "off") != 0)) {
+		say("host-invite-confirm requires --value on|off\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_device_confirm_set(&g_call, on);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(on ? "a device waits for a word here\n" : "a code alone lets a device in\n");
+	return 0;
+}
+
+static int do_host_invite_waiting(void) {
+	uint8_t keys[16][32];
+	size_t count = 0;
+	const int rc = fzn_rpc_device_waiting(&g_call, keys, 16, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < count; i++) {
+		print_hex(keys[i], 32);
+		printf("\n");
+	}
+	if (!count) printf("no device is waiting\n");
+	return 0;
+}
+
+static int do_host_invite_answer(const cli_opts_t *o, int let_in) {
+	uint8_t key[32];
+	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
+		say("that needs --host KEY (64 hex)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_device_answer(&g_call, key, let_in);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(let_in ? "let in\n" : "turned away\n");
+	return 0;
+}
+
+static int do_fork_list(void) {
+	static fzn_rpc_fork_side_t sides[64];
+	size_t count = 0;
+	const int rc = fzn_rpc_fork_list(&g_call, sides, 64, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!count) printf("nothing was decided apart\n");
+	for (size_t i = 0; i < count; i++) {
+		cli_safe_t value;
+		printf("%s\t%s\t", sides[i].subject, cli_safe(sides[i].value, &value));
+		print_hex(sides[i].host, 32);
+		printf("\n");
+	}
+	return 0;
+}
+
+static int do_fork_settle(const cli_opts_t *o) {
+	if (!o->subject || !o->value) {
+		say("fork-settle requires --subject S --value V\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_fork_settle(&g_call, o->subject, o->value);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("decided: %s\n", o->value);
+	return 0;
+}
+
+static int do_host_join(const cli_opts_t *o) {
+	if (!o->code) {
+		say("host-join requires --code FZI1:...\n");
+		return 1;
+	}
+	int joined = 0;
+	const int rc = fzn_rpc_device_join(&g_call, o->code, strlen(o->code), &joined);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(joined ? "joined\n" : "still asking the host; the node goes on for five minutes\n");
+	return 0;
+}
+
+static int do_host_join_install(const cli_opts_t *o) {
+	if (!o->approval_blob) {
+		say("host-join-install requires --approval-blob HEX\n");
+		return 1;
+	}
+	uint8_t blob[FZN_RPC_JOIN_APPROVAL_BLOB_LEN];
+	size_t blob_len;
+	if (fzn_hex_decode_var(o->approval_blob, blob, sizeof(blob), &blob_len) != 0) {
+		say("--approval-blob is not hex, or is too long\n");
+		return 1;
+	}
+	static fzn_rpc_host_join_install_resp_t v;
+	const int rc = fzn_rpc_host_join_install(&g_call, blob, blob_len, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Only when it did not happen: a remedy named at the wrong moment is
+	 * worse than none, because it teaches them the note means nothing.
+	 * Said here at all because this is the moment they have both machines
+	 * in front of them. */
+	if (!v.registered) {
+		say(
+		        "note: this host and the approving host appear in each other's host-list "
+		        "only when an address was given to the approval\n");
+	}
+	printf("host pubkey: ");
+	print_hex(v.host.host_pubkey, sizeof(v.host.host_pubkey));
+	printf("\ncreated:     ");
+	print_timestamp(v.host.created_at);
+	printf("\ncross-sign:  ");
+	print_hex(v.host.cross_sign_sig, sizeof(v.host.cross_sign_sig));
+	printf("\n");
+	return 0;
+}
+
+static int do_cap_grant(const cli_opts_t *o) {
+	if (!o->type || !o->to) {
+		say("cap-grant requires --type TYPE --to HOST_PUBKEY_HEX "
+		                 "[--duration SECONDS]\n");
+		return 1;
+	}
+	fzn_rpc_capability_type_t type;
+	if (parse_cap_type(o->type, &type) != 0) {
+		say("--type must be one of: admin, host-manage, store, relay, send, peer-manage\n");
+		return 1;
+	}
+	uint8_t grantee_pubkey[32];
+	if (hex_decode(o->to, grantee_pubkey, sizeof(grantee_pubkey)) != 0) {
+		say("--to must be exactly %d hex characters\n",
+		        (int)(sizeof(grantee_pubkey) * 2));
+		return 1;
+	}
+	unsigned long long duration = 0;
+	if (o->duration && parse_count(o->duration, ULLONG_MAX, &duration) != 0) {
+		say("--duration must be a number of seconds\n");
+		return 1;
+	}
+	static fzn_rpc_cap_grant_resp_t v;
+	const int rc = fzn_rpc_cap_grant(&g_call, type, grantee_pubkey, duration, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("capability chain blob (carry this to the grantee's cap-install):\n");
+	print_hex(v.chain_blob, v.chain_blob_len);
+	printf("\n");
+	return 0;
+}
+
+static int do_cap_install(const cli_opts_t *o) {
+	if (!o->type || !o->chain_blob) {
+		say("cap-install requires --type TYPE --chain-blob HEX\n");
+		return 1;
+	}
+	fzn_rpc_capability_type_t type;
+	if (parse_cap_type(o->type, &type) != 0) {
+		say("--type must be one of: admin, host-manage, store, relay, send, peer-manage\n");
+		return 1;
+	}
+	static uint8_t blob[FZN_RPC_CAP_CHAIN_BLOB_LEN];
+	size_t blob_len;
+	if (hex_decode_var(o->chain_blob, blob, sizeof(blob), &blob_len) != 0) {
+		say("--chain-blob is not valid hex or is too long\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_cap_install(&g_call, type, blob, blob_len);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("capability installed\n");
+	return 0;
+}
+
+static int do_cap_granted(void) {
+	static fzn_rpc_cap_granted_resp_t v;
+	const int rc = fzn_rpc_cap_granted(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		printf("(this host has issued no capability grants)\n");
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_cap_granted_entry_t *e = &v.entries[i];
+		printf("%-12s ", fzn_rpc_capability_type_name(e->type));
+		print_hex(e->grantee_pubkey, sizeof(e->grantee_pubkey));
+		printf("  granted ");
+		print_timestamp(e->granted_at);
+		if (e->expires_at == FZN_RPC_CAP_NO_EXPIRY) {
+			printf("  expires: never");
+		} else {
+			printf("  expires: ");
+			print_timestamp(e->expires_at);
+			/*
+			 * SAID, not left as arithmetic. A timestamp in the
+			 * past is the reader's job to notice otherwise, and
+			 * the question this listing answers is which of these
+			 * are still outstanding -- so a lapsed grant that
+			 * looks exactly like a live one defeats it. The
+			 * ncurses client has always distinguished the two;
+			 * this did not.
+			 */
+			if (e->expires_at <= (uint64_t)time(NULL)) printf(" -- LAPSED");
+		}
+		/* Said only when true, and said as what this host KNOWS:
+		 * a revocation another host issued and never propagated
+		 * here cannot be seen from here. */
+		if (e->revoked) printf("  REVOKED (as far as this host has heard)");
+		printf("\n");
+	}
+	return 0;
+}
+
+static int do_cap_show(void) {
+	static fzn_rpc_cap_list_resp_t v;
+	const int rc = fzn_rpc_cap_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		printf("(no capabilities held)\n");
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_cap_list_entry_t *e = &v.entries[i];
+		/* REVOKED is its own state, not a flavour of INVALID: one
+		 * means somebody took this away, the other means the chain
+		 * does not check out, and an operator needs to know which. */
+		const char *state = e->revoked ? "REVOKED" : (e->valid ? "valid" : "INVALID");
+		printf("%-12s %-7s hops=%d", fzn_rpc_capability_type_name(e->type), state, e->hop_count);
+		if (e->valid) {
+			if (e->expires_at == FZN_RPC_CAP_NO_EXPIRY) {
+				printf(" expires: never");
+			} else {
+				printf(" expires: ");
+				print_timestamp(e->expires_at);
+			}
+		}
+		printf("\n");
+	}
+	return 0;
+}
+
+static int do_host_list(void) {
+	static fzn_rpc_sibling_list_resp_t v;
+	const int rc = fzn_rpc_sibling_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		printf("(no siblings registered)\n");
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_sibling_entry_t *e = &v.entries[i];
+		cli_safe_t sn, sa;
+		printf("%-16s %-7s ", cli_safe(e->name, &sn), e->valid ? "valid" : "INVALID");
+		print_hex(e->host_pubkey, sizeof(e->host_pubkey));
+		printf(" %s\n", cli_safe(e->address, &sa));
+	}
+	return 0;
+}
+
+static int do_host_address(const cli_opts_t *o) {
+	if (!o->name || !o->address) {
+		say("host-address requires --name NAME and --address ADDR:PORT\n");
+		return 1;
+	}
+	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX) || !length_in(o->address, 1, FZN_RPC_PEER_ADDRESS_MAX)) {
+		say("name or address is empty or too long\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_sibling_set_address(&g_call, o->name, strlen(o->name), o->address,
+	                                            strlen(o->address));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* Says what it is FOR rather than that it worked. Somebody running this
+	 * is recovering from a peer that pings and never answers, and the next
+	 * thing they need to know is that the far side has its own copy to
+	 * correct. */
+	printf("address updated. The sibling holds its own registry: if it has this "
+	        "host at the wrong address too, correct it there as well.\n");
+	return 0;
+}
+
+static int do_host_remove(const cli_opts_t *o) {
+	if (!o->name) {
+		say("host-remove requires --name NAME\n");
+		return 1;
+	}
+	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("name is empty or too long\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_sibling_remove(&g_call, o->name, strlen(o->name));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* What it did and what it did not, since the second is the part a
+	 * person with a lost phone most needs (fuzzypickles sec 159). */
+	printf("unlinked from this host: nothing more is replicated to it. Your other "
+	        "hosts still list it until it is unlinked there too.\n");
+	return 0;
+}
+
+static int do_contact_card_show(const cli_opts_t *o) {
+	const char *display_name = o->name ? o->name : "";
+	if (strlen(display_name) > FZN_RPC_PEER_NAME_MAX) {
+		say("invalid display name\n");
+		return 1;
+	}
+	static fzn_rpc_card_show_resp_t v;
+	const int rc = fzn_rpc_card_show(&g_call, display_name, strlen(display_name), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	print_blob("contact card", v.card_blob, v.card_blob_len, 1);
+	return 0;
+}
+
+static int do_peer_request(const cli_opts_t *o) {
+	if (!o->card) {
+		say("peer-request requires --card FZC1:... or --card HEX\n");
+		return 1;
+	}
+	if (!o->name) {
+		say("peer-request requires --name LOCAL_NAME\n");
+		return 1;
+	}
+	uint8_t card[FZN_RPC_CONTACT_CARD_BLOB_LEN];
+	size_t card_len;
+	/* A fuzznet card's own text, `FZC1:` and base32, as a node and
+	 * the Qt client show it (sec 617): the bytes are the text. */
+	if (o->card && strncmp(o->card, "FZC1:", 5) == 0 && strlen(o->card) <= sizeof(card)) {
+		card_len = strlen(o->card);
+		memcpy(card, o->card, card_len);
+	} else if (fzn_hex_decode_var(o->card, card, sizeof(card), &card_len) != 0) {
+		say("--card is neither a card's FZC1: text nor its hex, or is too long\n");
+		return 1;
+	}
+	const char *proposed = o->propose_name ? o->propose_name : "";
+	if (card_len == 0 || !length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX) ||
+	    strlen(proposed) > FZN_RPC_PEER_NAME_MAX) {
+		say("invalid card, name, or proposed name\n");
+		return 1;
+	}
+	if (name_refused(o->name, 0)) return 1;
+	static fzn_rpc_peer_request_send_resp_t v;
+	const int rc = fzn_rpc_peer_request_send(&g_call, card, card_len, o->name, strlen(o->name), proposed,
+	                                          strlen(proposed), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("added locally and pairing request sent to host pubkey: ");
+	print_hex(v.target_host_pubkey, sizeof(v.target_host_pubkey));
+	printf("\n");
+	return 0;
+}
+
+static int do_peer_request_list(void) {
+	static fzn_rpc_peer_request_list_resp_t v;
+	const int rc = fzn_rpc_peer_request_list(&g_call, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (v.count == 0) {
+		printf("(no pending pairing requests)\n");
+	}
+	for (size_t i = 0; i < v.count; i++) {
+		const fzn_rpc_pending_request_entry_t *e = &v.entries[i];
+		print_hex(e->requester_host_pubkey, sizeof(e->requester_host_pubkey));
+		/* A STRANGER wrote both: this is an unauthenticated request. */
+		cli_safe_t pn, pa;
+		printf(" proposed-name=%-16s address=%-22s received: ",
+		       cli_safe(e->proposed_display_name, &pn), cli_safe(e->address, &pa));
+		print_timestamp(e->received_at);
+		printf("\n");
+	}
+	return 0;
+}
+
+static int do_peer_request_approve(const cli_opts_t *o) {
+	if (!o->host || !o->name) {
+		say("peer-request-approve requires --host HOST_PUBKEY_HEX --name "
+		                 "LOCAL_NAME\n");
+		return 1;
+	}
+	uint8_t host_pubkey[32];
+	if (hex_decode(o->host, host_pubkey, sizeof(host_pubkey)) != 0) {
+		say("--host must be exactly %d hex characters\n",
+		        (int)(sizeof(host_pubkey) * 2));
+		return 1;
+	}
+	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
+		say("invalid name\n");
+		return 1;
+	}
+	if (name_refused(o->name, 0)) return 1;
+	static fzn_rpc_peer_request_approve_resp_t v;
+	const int rc = fzn_rpc_peer_request_approve(&g_call, host_pubkey, o->name, strlen(o->name), &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("approved, peer added, host pubkey: ");
+	print_hex(v.host_pubkey, sizeof(v.host_pubkey));
+	printf("\n");
+	return 0;
+}
+
+static int do_peer_request_reject(const cli_opts_t *o) {
+	if (!o->host) {
+		say("peer-request-reject requires --host HOST_PUBKEY_HEX\n");
+		return 1;
+	}
+	uint8_t host_pubkey[32];
+	if (hex_decode(o->host, host_pubkey, sizeof(host_pubkey)) != 0) {
+		say("--host must be exactly %d hex characters\n",
+		        (int)(sizeof(host_pubkey) * 2));
+		return 1;
+	}
+	const int rc = fzn_rpc_peer_request_reject(&g_call, host_pubkey);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("rejected\n");
+	return 0;
+}
+
+/* A whole host, by its key: a node revokes a host and not a capability of it,
+ * and the vote reaches the user's other hosts by itself. */
+static int do_host_revoke(const cli_opts_t *o, int undo) {
+	uint8_t key[32];
+	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
+		say("%s requires --host KEY (64 hex)\n", undo ? "host-unrevoke" : "host-revoke");
+		return 1;
+	}
+	if (undo) {
+		const int rc = fzn_rpc_host_unrevoke(&g_call, key);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("revocation withdrawn\n");
+		return 0;
+	}
+	static fzn_rpc_host_revoke_resp_t v;
+	const int rc = fzn_rpc_host_revoke(&g_call, key, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(v.already ? "already revoked\n" : "revoked\n");
+	if (v.keeps_nothing) printf("nothing it did is kept\n");
+	return 0;
+}
+
+static int do_peer_rename(const cli_opts_t *o) {
+	uint8_t key[32];
+	if (!o->host || !o->name || hex_decode(o->host, key, sizeof key) != 0) {
+		say("peer-rename requires --host KEY (64 hex) and --name NEW_NAME\n");
+		return 1;
+	}
+	if (name_refused(o->name, 0)) return 1;
+	const int rc = fzn_rpc_peer_rename(&g_call, key, o->name, strlen(o->name));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("renamed %s\n", o->name);
+	return 0;
+}
+
+static int do_peer_remove(const cli_opts_t *o) {
+	if (!o->name) {
+		say("peer-remove requires --name NAME\n");
+		return 1;
+	}
+	if (!length_in(o->name, 1, CLI_WHO_MAX)) {
+		say("invalid peer name\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_peer_remove(&g_call, o->name, strlen(o->name));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("peer removed\n");
+	return 0;
+}
+
+static int do_message_send(const cli_opts_t *o) {
+	if (!o->to || !o->text) {
+		say("message-send requires --to NAME --text TEXT\n");
+		return 1;
+	}
+	if (!length_in(o->to, 1, CLI_WHO_MAX) || !length_in(o->text, 1, FZN_RPC_PEER_TEXT_MAX)) {
+		say("invalid peer name or message text\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_message_send(&g_call, o->to, strlen(o->to), o->text, strlen(o->text));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("sent (no delivery confirmation)\n");
+	return 0;
+}
+
+static int do_sticker_forget(const cli_opts_t *o) {
+	uint8_t root[32];
+	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
+		say("sticker-forget requires --root HEX (64 hex characters)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_sticker_forget(&g_call, root);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("ok\n");
+	return 0;
+}
+
+/* The checklist --item builds, in fuzzypickles sec 22's item layout: one byte of flags,
+ * two of length, then the text. */
+static uint8_t note_items[FZN_RPC_NOTES_TEXT_MAX];
+
+/*
+ * One --item, ENCODED AS IT IS PARSED rather than collected and encoded later,
+ * so the cap is enforced against the sequence that will actually be sent. A
+ * leading "[x] " marks it done, which is the spelling notes-show prints, so
+ * what a person reads back is what they can type in. 0, or -1 said.
+ */
+static int add_note_item(cli_opts_t *o, const char *it) {
+	uint8_t item_flags = 0;
+	if (strncmp(it, "[x] ", 4) == 0) {
+		item_flags = FZN_NOTE_ITEM_FLAG_CHECKED;
+		it += 4;
+	} else if (strncmp(it, "[ ] ", 4) == 0) {
+		it += 4;
+	}
+	const size_t n = strlen(it);
+	if (n > 0xFFFFu || o->items_len + 3 + n > sizeof(note_items)) {
+		say("the checklist is too long for one node\n");
+		return -1;
+	}
+	note_items[o->items_len++] = item_flags;
+	note_items[o->items_len++] = (uint8_t)(n >> 8);
+	note_items[o->items_len++] = (uint8_t)(n & 0xFFu);
+	memcpy(note_items + o->items_len, it, n);
+	o->items_len += n;
+	o->items = note_items;
+	return 0;
+}
+
+/* The options; 0, or the exit status of a command line that does not parse. */
+static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) {
+	const struct {
+		const char *flag;
+		const char **value;
+	} valued[] = {
+		{"--node-socket", &o->node_socket},
+		{"--name", &o->name},
+		{"--address", &o->address},
+		{"--to-group", &o->to_group},
+		{"--to", &o->to},
+		{"--text", &o->text},
+		{"--title", &o->title},
+		{"--id", &o->id},
+		{"--root", &o->root},
+		{"--key", &o->key},
+		{"--value", &o->value},
+		{"--if-current", &o->if_current},
+		{"--instance", &o->instance},
+		{"--type", &o->type},
+		{"--duration", &o->duration},
+		{"--parent", &o->parent},
+		{"--labels", &o->labels},
+		{"--from-group", &o->from_group},
+		{"--from", &o->from},
+		{"--out", &o->out},
+		{"--ref", &o->ref},
+		{"--peer", &o->peer},
+		{"--group", &o->group},
+		{"--earlier", &o->earlier},
+		{"--subject", &o->subject},
+		{"--rule", &o->rule},
+		{"--host", &o->host},
+		{"--origin", &o->origin},
+		{"--kind", &o->kind},
+		{"--size", &o->size},
+		{"--offset", &o->offset},
+		{"--card", &o->card},
+		{"--code", &o->code},
+		{"--propose-name", &o->propose_name},
+		{"--request-blob", &o->request_blob},
+		{"--approval-blob", &o->approval_blob},
+		{"--chain-blob", &o->chain_blob},
+		{"--identity", &o->identity},
+		{"--lat", &o->lat},
+		{"--lon", &o->lon},
+		{"--accuracy", &o->accuracy},
+		{"--altitude", &o->altitude},
+	};
+	const int importing = strcmp(cmd, "sticker-import") == 0;
+	for (int i = 2; i < argc; i++) {
+		int taken = 0;
+		for (size_t f = 0; f < sizeof valued / sizeof valued[0] && !taken; f++)
+			if (strcmp(argv[i], valued[f].flag) == 0 && i + 1 < argc) {
+				*valued[f].value = argv[++i];
+				taken = 1;
+			}
+		if (taken) continue;
+		if (strcmp(argv[i], "--trash") == 0) {
+			/* Moves a note to the trash. It is still there, still syncs, and
+			 * still comes back if another device disagrees -- notes-empty-trash
+			 * is what actually starts removing it. */
+			o->trash = 1;
+		} else if (strcmp(argv[i], "--untrash") == 0) {
+			o->untrash = 1;
+		} else if (strcmp(argv[i], "--backfill") == 0) {
+			/* No argument: a bare flag, because it is opt-in and there is
+			 * nothing to say but yes. Turning it off again is not offered --
+			 * see notes_share_internal.h, a share already backfilled cannot
+			 * be un-backfilled, and unshare is what stops a share. */
+			o->backfill = 1;
+		} else if (strcmp(argv[i], "--private") == 0) {
+			o->private_tier = 1;
+		} else if (strcmp(argv[i], "--ids") == 0) {
+			o->ids = 1;
+		} else if (strcmp(argv[i], "--fetch") == 0) {
+			o->fetch = 1;
+		} else if (strcmp(argv[i], "--public") == 0) {
+			o->public_tier = 1;
+		} else if (strcmp(argv[i], "--enable") == 0) {
+			o->share_enable = 1;
+			o->share_given = 1;
+		} else if (strcmp(argv[i], "--disable") == 0) {
+			o->share_enable = 0;
+			o->share_given = 1;
+		} else if (strcmp(argv[i], "--my-address") == 0 && i + 1 < argc) {
+			/* Read and not used: a node's own card carries where it is
+			 * reached, and fuzznet's live check still passes this. */
+			i++;
+		} else if (strcmp(argv[i], "--item") == 0 && i + 1 < argc) {
+			if (add_note_item(o, argv[++i]) != 0) return 2;
+		} else if (strcmp(argv[i], "--precision") == 0 && i + 1 < argc) {
+			const char *p = argv[++i];
+			if (strcmp(p, "exact") == 0) {
+				o->precision = FZN_RPC_LOCATION_PRECISION_EXACT;
+			} else if (strcmp(p, "coarse") == 0) {
+				o->precision = FZN_RPC_LOCATION_PRECISION_COARSE;
+			} else if (strcmp(p, "region") == 0) {
+				o->precision = FZN_RPC_LOCATION_PRECISION_REGION;
+			} else {
+				say("--precision must be exact, coarse, or region\n");
+				return 1;
+			}
+		} else if (strcmp(argv[i], "--file") == 0 && i + 1 < argc) {
+			o->file = argv[++i];
+			/* sticker-import takes any number: --file repeated, the paths a
+			 * shell glob after --file expands to, or a quoted pattern. */
+			if (importing) o->import_paths[o->import_count++] = o->file;
+		} else if (importing && o->import_count > 0 && argv[i][0] != '-') {
+			o->import_paths[o->import_count++] = argv[i];
+		} else {
+			usage(argv[0]);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* The command named, or -1 for one that is not. */
+static int run_command(const char *cmd, const cli_opts_t *o) {
+	if (strcmp(cmd, "status") == 0) return do_status();
+	if (strcmp(cmd, "sync-load") == 0) return do_sync_load();
+	if (strcmp(cmd, "call-watch") == 0) return do_call_watch();
+	if (strcmp(cmd, "prekey-show") == 0) return do_prekey_show();
+	if (strcmp(cmd, "peer-list") == 0) return do_peer_list();
+	if (strcmp(cmd, "peer-rename") == 0) return do_peer_rename(o);
+	if (strcmp(cmd, "peer-remove") == 0) return do_peer_remove(o);
+	if (strcmp(cmd, "peer-request") == 0) return do_peer_request(o);
+	if (strcmp(cmd, "peer-request-list") == 0) return do_peer_request_list();
+	if (strcmp(cmd, "peer-request-approve") == 0) return do_peer_request_approve(o);
+	if (strcmp(cmd, "peer-request-reject") == 0) return do_peer_request_reject(o);
+	if (strcmp(cmd, "contact-card-show") == 0) return do_contact_card_show(o);
+	if (strcmp(cmd, "message-send") == 0) return do_message_send(o);
+	if (strcmp(cmd, "search") == 0) return do_search(o);
+	if (strcmp(cmd, "inbox") == 0) return do_inbox(o);
+	if (strcmp(cmd, "group-lines") == 0) return do_group_lines(o);
+	if (strcmp(cmd, "message-reply") == 0 || strcmp(cmd, "message-react") == 0 ||
+	    strcmp(cmd, "message-unsend") == 0)
+		return do_message_act(cmd, o);
+	if (strcmp(cmd, "delivery") == 0) return do_delivery();
+	if (strcmp(cmd, "file-send") == 0) return do_file_send(o->to, o->to_group, o->file);
+	if (strcmp(cmd, "file-save") == 0) return do_file_save(o->ref, o->out);
+	if (strcmp(cmd, "sticker-add") == 0) return do_sticker_add(o->file);
+	if (strcmp(cmd, "sticker-import") == 0) {
+		if (o->import_count > 1 || (o->import_count == 1 && is_pattern(o->import_paths[0])))
+			return do_sticker_import_many(o->import_paths, o->import_count, o->out);
+		return do_sticker_import(o->file, o->out);
+	}
+	if (strcmp(cmd, "sticker-send") == 0) {
+		unsigned long long id = 0;
+		if (o->id && (parse_count(o->id, UINT64_MAX, &id) != 0 || id == 0)) {
+			say("--id must be a sticker number from 1 to 2^64-1\n");
+			return 1;
+		}
+		return do_sticker_send(o->to, o->to_group, o->root, (uint64_t)id, o->text);
+	}
+	if (strcmp(cmd, "sticker-list") == 0) return do_sticker_list();
+	if (strcmp(cmd, "sticker-forget") == 0) return do_sticker_forget(o);
+	if (strcmp(cmd, "clock-show") == 0) return do_clock_show();
+	if (strcmp(cmd, "lan-discover") == 0) return do_lan_discover();
+	if (strcmp(cmd, "addr-observe") == 0) return do_addr_observe();
+	if (strcmp(cmd, "transfer-list") == 0) return do_transfer_list();
+	if (strcmp(cmd, "link-status") == 0) return do_link_status();
+	if (strcmp(cmd, "relay-status") == 0) return do_relay_status();
+	if (strcmp(cmd, "log-show") == 0) return do_log_show();
+	if (strcmp(cmd, "location-status") == 0) return do_location_status();
+	if (strcmp(cmd, "location-show") == 0) return do_location_show(o);
+	if (strcmp(cmd, "location-share") == 0) return do_location_share(o);
+	if (strcmp(cmd, "location-fetch") == 0) return do_location_fetch(o);
+	if (strcmp(cmd, "location-record") == 0) return do_location_record(o);
+	if (strcmp(cmd, "notes-import") == 0) return do_notes_import(o->file, o->title);
+	if (strcmp(cmd, "notes-add") == 0) return do_notes_add(o);
+	if (strcmp(cmd, "notes-edit") == 0) return do_notes_edit(o);
+	if (strcmp(cmd, "notes-share") == 0 || strcmp(cmd, "notes-unshare") == 0)
+		return do_notes_share(o, cmd);
+	if (strcmp(cmd, "notes-shares") == 0) return do_notes_shares();
+	if (strcmp(cmd, "notes-show") == 0) return do_notes_show(o);
+	if (strcmp(cmd, "notes-attach") == 0) return do_notes_attach(o);
+	if (strcmp(cmd, "notes-file") == 0) return do_notes_file(o);
+	if (strcmp(cmd, "notes-list") == 0) return do_notes_list(o);
+	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
+	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
+	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);
+	if (strcmp(cmd, "library-list") == 0) return do_library_list();
+	if (strcmp(cmd, "music-list") == 0) return do_music_list();
+	if (strcmp(cmd, "photo-list") == 0) return do_photo_list();
+	if (strcmp(cmd, "library-read-tags") == 0) return do_library_read_tags();
+	if (strcmp(cmd, "library-show") == 0) return do_library_show(o);
+	if (strcmp(cmd, "library-play") == 0) return do_library_play(o);
+	if (strcmp(cmd, "host-list") == 0) return do_host_list();
+	if (strcmp(cmd, "host-address") == 0) return do_host_address(o);
+	if (strcmp(cmd, "host-remove") == 0) return do_host_remove(o);
+	if (strcmp(cmd, "host-join-request") == 0) return do_host_join_request(o);
+	if (strcmp(cmd, "host-join-approve") == 0) return do_host_join_approve(o);
+	if (strcmp(cmd, "host-join-install") == 0) return do_host_join_install(o);
+	if (strcmp(cmd, "host-invite") == 0) return do_host_invite();
+	if (strcmp(cmd, "host-invite-confirm") == 0) return do_host_invite_confirm(o);
+	if (strcmp(cmd, "estate-show") == 0) return do_estate_show();
+	if (strcmp(cmd, "estate-confirm") == 0 || strcmp(cmd, "estate-succession-confirm") == 0 ||
+	    strcmp(cmd, "estate-root-add") == 0 || strcmp(cmd, "estate-root-remove") == 0 ||
+	    strcmp(cmd, "estate-vote") == 0 || strcmp(cmd, "estate-quorum") == 0 ||
+	    strcmp(cmd, "estate-profile") == 0)
+		return do_estate_act(cmd, o);
+	if (strcmp(cmd, "host-invite-waiting") == 0) return do_host_invite_waiting();
+	if (strcmp(cmd, "host-invite-grant") == 0) return do_host_invite_answer(o, 1);
+	if (strcmp(cmd, "host-invite-refuse") == 0) return do_host_invite_answer(o, 0);
+	if (strcmp(cmd, "fork-list") == 0) return do_fork_list();
+	if (strcmp(cmd, "fork-settle") == 0) return do_fork_settle(o);
+	if (strcmp(cmd, "host-revoke") == 0) return do_host_revoke(o, 0);
+	if (strcmp(cmd, "host-unrevoke") == 0) return do_host_revoke(o, 1);
+	if (strcmp(cmd, "host-join") == 0) return do_host_join(o);
+	if (strcmp(cmd, "cap-grant") == 0) return do_cap_grant(o);
+	if (strcmp(cmd, "cap-install") == 0) return do_cap_install(o);
+	if (strcmp(cmd, "cap-granted") == 0) return do_cap_granted();
+	if (strcmp(cmd, "cap-show") == 0) return do_cap_show();
+	if (strcmp(cmd, "config-schema") == 0) return do_config_schema(o);
+	if (strcmp(cmd, "config-get") == 0) return do_config_get(o);
+	if (strcmp(cmd, "config-set") == 0) return do_config_set(o);
+	if (strcmp(cmd, "config-clear") == 0) return do_config_clear(o);
+	if (strcmp(cmd, "config-status") == 0) return do_config_status(o);
+	if (strcmp(cmd, "identity-backup") == 0) return do_identity_backup(o);
+	if (strcmp(cmd, "identity-reset") == 0) return do_identity_reset(o);
+	if (strcmp(cmd, "group-create") == 0) return do_group_create(o);
+	if (strcmp(cmd, "group-add-member") == 0 || strcmp(cmd, "group-remove-member") == 0 ||
+	    strcmp(cmd, "group-add-admin") == 0 || strcmp(cmd, "group-remove-admin") == 0)
+		return do_group_member(o, cmd);
+	if (strcmp(cmd, "group-show") == 0) return do_group_show(o);
+	if (strcmp(cmd, "group-list") == 0) return do_group_list();
+	if (strcmp(cmd, "group-delete") == 0) return do_group_delete(o);
+	if (strcmp(cmd, "group-earlier") == 0) return do_group_earlier(o);
+	if (strncmp(cmd, "object-", 7) == 0) return do_object(cmd, o);
+	if (strncmp(cmd, "retention-", 10) == 0) return do_retention(cmd, o);
+	if (strcmp(cmd, "group-send") == 0) return do_group_send(o);
+	if (strcmp(cmd, "group-history-show") == 0) return do_group_history_show(o);
+	if (strcmp(cmd, "blob-add") == 0) return do_blob_add(o);
+	if (strcmp(cmd, "blob-status") == 0) return do_blob_status(o);
+	if (strcmp(cmd, "blob-remove") == 0) return do_blob_remove(o);
+	if (strcmp(cmd, "blob-share") == 0) return do_blob_share(o, 1);
+	if (strcmp(cmd, "call") == 0 || strcmp(cmd, "call-list") == 0 || strcmp(cmd, "call-history") == 0 ||
+	    strcmp(cmd, "call-answer") == 0 ||
+	    strcmp(cmd, "call-decline") == 0 || strcmp(cmd, "call-hangup") == 0)
+		return do_call(cmd, o);
+	if (strcmp(cmd, "blob-unshare") == 0) return do_blob_share(o, 0);
+	if (strcmp(cmd, "blob-export") == 0) return do_blob_export(o);
+	if (strcmp(cmd, "blob-scrub") == 0) return do_blob_scrub(o);
+	if (strcmp(cmd, "blob-fetch") == 0) return do_blob_fetch(o);
+	return -1;
+}
+
+int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
+	static const fzn_node_cli_face_t plain = { "fuzznet", NULL, NULL, NULL, NULL, NULL, NULL, 0 };
+	g_face = face && face->name ? face : &plain;
+	if (argc < 2) {
+		usage(argv[0]);
+		return 1;
+	}
+	/* The first line is the version alone, which a script may parse; who
+	 * wrote it goes on a line of its own. */
+	if (strcmp(argv[1], "--version") == 0) {
+		printf("%s %s\n", g_face->name, g_face->version ? g_face->version : "");
+		if (g_face->copyright) printf("%s\n", g_face->copyright);
+		return 0;
+	}
+	if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
+		usage_to(stdout, argv[0]);
+		return 0;
+	}
+	const char *cmd = argv[1];
+	static cli_opts_t o;
+	o.precision = FZN_RPC_LOCATION_PRECISION_EXACT;
+	/* Never more paths than argc. */
+	o.import_paths = calloc((size_t)argc, sizeof(*o.import_paths));
+	if (!o.import_paths) {
+		say("out of memory\n");
+		return 1;
+	}
+	/* THE NODE, by --node-socket, the face's variable or fuzznet's default
+	 * socket; a face's own command first, which reads its own arguments. */
+	fzn_rpc_init(&g_call);
+	const char *flag = NULL, *env = g_face->socket_env ? getenv(g_face->socket_env) : NULL;
+	for (int i = 2; i + 1 < argc; i++)
+		if (strcmp(argv[i], "--node-socket") == 0) flag = argv[i + 1];
+	const char *chosen = flag && *flag ? flag : env && *env ? env : g_face->no_default ? "" : "default";
+	if (fzn_rpc_set_node_socket(&g_call, chosen) != 0) {
+		say("that node socket path is too long\n");
+		return 1;
+	}
+	if (g_face->command) {
+		const int own = g_face->command(g_face->ctx, &g_call, argc, argv);
+		if (own >= 0) return own;
+	}
+	const int parsed = parse_options(argc, argv, cmd, &o);
+	if (parsed != 0) return parsed;
+	const int rc = run_command(cmd, &o);
+	if (rc < 0) {
+		usage(argv[0]);
+		return 1;
+	}
+	return rc;
+}

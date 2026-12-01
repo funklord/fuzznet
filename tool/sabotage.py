@@ -20789,6 +20789,13 @@ SABOTAGES = [
 		"the library answers a listing with nothing, a kind never listed alone -- sec 1582",
 	),
 	(
+		"node-cli-socket-variable-unread",
+		"cli/node_cli.c",
+		"*env = g_face->socket_env ? getenv(g_face->socket_env) : NULL;",
+		"*env = NULL;",
+		"the face's socket variable is never read, so `fzp status` asks the default node -- sec 1583",
+	),
+	(
 		"music-view-tempo-fastest-first",
 		"gui/music_view.cpp",
 		"g = { bpm > 0 ? bpm : 100000,",
