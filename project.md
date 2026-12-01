@@ -80561,3 +80561,29 @@ everything. It now unlinks.
   the old value; linked again, B's next round reads the new one. With the
   listing's filter sabotaged, e2 failed: B read the new value.
 - Sabotage `siblings-list-passes-over-unlinked` CAUGHT by apply_test.
+
+## 1596. A typed filter's name in either case: a phone's capital
+
+fuzzypickles, on the Android emulator (inbox 20261201T1624Z): typed first
+into the search view, `kind:text/plain` arrived as `Kind:text/plain`, since
+a phone's keyboard capitalises a field's first letter. Sec 1588's rule took
+a name of a-z and _ only, so the term went into the words, and the search
+silently asked for "Kind:text/plain". On a phone the first term of every
+search is capitalised, so a filter typed first never worked there.
+
+Both of the fixes they offered are taken:
+
+- `typed_term` reads the name in either case and writes it lowered. No
+  two filter names differ by case, and the value is kept as typed, so
+  `-LABEL:Home` is `not label=Home`. The terminal's Search tab, on the
+  same call, gets this for free.
+- The view's field asks the keyboard for no capital and no prediction
+  (`Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText`).
+
+The case sec 1588's test held as a word, `Kind:x`, is now a filter. A
+digit in the name (`K1nd:x`) still keeps a term a word, as "10:30" does.
+
+**Tests:** `search_test` (67): a capitalised name read as the filter,
+lowered, its value as typed. `search_view_test` (24): the search field
+asks for no capital. Sabotage `search-typed-name-either-case` and
+`search-typed-name-lowered`, both caught.

@@ -2468,6 +2468,23 @@ SABOTAGES = [
 		"listed after an unlink is sent everything as before. sec 1595",
 	),
 	(
+		"search-typed-name-either-case",
+		"search/filter.c",
+		"|| (w[i] >= 'A' && w[i] <= 'Z') || w[i] == '_'))",
+		"|| w[i] == '_'))",
+		"a typed filter's name is read in either case: a phone capitalises a "
+		"field's first letter, and `Kind:text/plain` was searched as words. "
+		"sec 1596",
+	),
+	(
+		"search-typed-name-lowered",
+		"search/filter.c",
+		"\t\t\t\t\t\tterm[c] = (char)(term[c] - 'A' + 'a');",
+		"\t\t\t\t\t\tterm[c] = term[c];",
+		"a capitalised filter name is written lowered, so `Kind:` asks for the "
+		"facet `kind` and not one that never exists. sec 1596",
+	),
+	(
 		"serve-drains-a-burst-in-one-pass",
 		"node/serve.c",
 		"\t} while (++n < most && more.fd >= 0",
@@ -20864,8 +20881,8 @@ SABOTAGES = [
 	(
 		"search-typed-digits-a-name",
 		"search/filter.c",
-		"while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || w[i] == '_'))",
-		"while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || w[i] == '_' || (w[i] >= '0' && w[i] <= '9')))",
+		"while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || (w[i] >= 'A'",
+		"while (i < n && ((w[i] >= '0' && w[i] <= '9') || (w[i] >= 'a' && w[i] <= 'z') || (w[i] >= 'A'",
 		"\"10:30\" typed in a search is taken as a filter on a facet named 10 -- sec 1588",
 	),
 	(

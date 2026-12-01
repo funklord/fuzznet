@@ -10,6 +10,7 @@
 #include "../combo.h"
 
 #include <QApplication>
+#include <QLineEdit>
 
 #include <stdio.h>
 #include <string.h>
@@ -88,6 +89,17 @@ int main(int argc, char **argv)
 	qputenv("QT_QPA_PLATFORM", "offscreen");
 	QApplication app(argc, argv);
 	fzn_search_view view(node, nullptr);
+	/* NO CAPITAL FROM A PHONE'S KEYBOARD, sec 1596: every field the view types
+	 * a search into asks for none. */
+	{
+		int fields = 0, hinted = 0;
+
+		for (QLineEdit *e : view.findChildren<QLineEdit *>()) {
+			fields++;
+			hinted += (e->inputMethodHints() & Qt::ImhNoAutoUppercase) != 0;
+		}
+		CHECK(fields >= 1 && hinted >= 1, "the search field lets a phone capitalise its first letter");
+	}
 	QString opened_store;
 	QByteArray opened_key;
 

@@ -65,6 +65,9 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	memset(m_page, 0, sizeof *m_page);
 
 	m_find = new QLineEdit(this);
+	/* NO CAPITAL FROM A PHONE'S KEYBOARD, sec 1596, nor its guesses: a search
+	 * is names and words as typed. */
+	m_find->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
 	m_find->setPlaceholderText(tr("Search everything"));
 	m_find->setAccessibleName(tr("Words to search for"));
 	m_find->setToolTip(tr("Words to find. NAME:VALUE keeps only what has it -- label:home, kind:audio/mpeg, "

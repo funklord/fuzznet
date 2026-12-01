@@ -402,9 +402,16 @@ static void test_a_filter_word(void)
 		CHECK(fzn_search_filter_typed("bpm:120..130", words, sizeof(words), where, sizeof(where)) == 0
 		              && !words[0] && !strcmp(where, "where bpm=120..130"),
 		      "a filter alone was not split as one");
-		CHECK(fzn_search_filter_typed("kind: :x Kind:x -:x", words, sizeof(words), where, sizeof(where)) == 0
-		              && !strcmp(words, "kind: :x Kind:x -:x") && !where[0],
-		      "a word with no name, no value or a capital was taken as a filter");
+		CHECK(fzn_search_filter_typed("kind: :x -:x K1nd:x", words, sizeof(words), where, sizeof(where)) == 0
+		              && !strcmp(words, "kind: :x -:x K1nd:x") && !where[0],
+		      "a word with no name, no value or a digit in its name was taken as a filter");
+		/* A PHONE'S CAPITAL, sec 1596: the name read in either case and
+		 * written lowered, the value as typed. */
+		CHECK(fzn_search_filter_typed("Kind:text/plain heron -LABEL:Home", words, sizeof(words), where,
+		                              sizeof(where))
+		                      == 0
+		              && !strcmp(words, "heron") && !strcmp(where, "where kind=text/plain not label=Home"),
+		      "a capitalised filter name was not read as the filter, lowered");
 		CHECK(fzn_search_filter_typed("kind:audio", words, sizeof(words), where, 10u) == -1
 		              && fzn_search_filter_typed(NULL, words, sizeof(words), where, sizeof(where)) == -1,
 		      "a filter past its buffer, or no text, was not refused");

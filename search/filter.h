@@ -57,8 +57,8 @@ int fzn_search_filter_line_parts(const char *line, size_t len, uint8_t *keep, si
 
 /* A SEARCH AS A PERSON TYPES IT, sec 1588: `text` split into the words
  * searched and the filter, the one rule every client reads it by -- a term
- * `NAME:VALUE` (NAME a-z and _, VALUE one byte or more) is `where
- * NAME=VALUE`, `-NAME:VALUE` is `not NAME=VALUE`, and anything else is a
+ * `NAME:VALUE` (NAME letters and _, in either case and written lowered,
+ * sec 1596; VALUE one byte or more, as typed) is `where NAME=VALUE`, `-NAME:VALUE` is `not NAME=VALUE`, and anything else is a
  * word, so "10:30" stays one. `words` the words, single-spaced; `where`
  * the filter as `fzn_rpc_search_fetch_where` takes it; either may come out
  * empty. 0, or -1 for a buffer too small or a NULL. */

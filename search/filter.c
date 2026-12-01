@@ -213,12 +213,16 @@ const fzn_facet_dimension_t *fzn_search_dimensions(size_t *count)
 }
 
 /* A TYPED TERM, sec 1588: `NAME:VALUE` or `-NAME:VALUE`, NAME one or more of
- * a-z and _, VALUE at least one byte -- so "10:30" stays a word. */
+ * a-z and _, VALUE at least one byte -- so "10:30" stays a word. NAME IN
+ * EITHER CASE, sec 1596: a phone's keyboard capitalises a field's first
+ * letter, so `kind:text/plain` typed first arrived as `Kind:text/plain` and
+ * was searched as words; no two filter names differ by case, and the name
+ * is written lowered. */
 static int typed_term(const char *w, size_t n, size_t *colon)
 {
 	size_t i = w[0] == '-' ? 1u : 0u, start = i;
 
-	while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || w[i] == '_'))
+	while (i < n && ((w[i] >= 'a' && w[i] <= 'z') || (w[i] >= 'A' && w[i] <= 'Z') || w[i] == '_'))
 		i++;
 	if (i == start || i >= n || w[i] != ':' || i + 1u == n)
 		return 0;
@@ -275,6 +279,11 @@ int fzn_search_filter_typed(const char *text, char *words, size_t words_cap, cha
 			memcpy(term + (negated ? 4u : 6u), text + name, colon - (name - from));
 			{
 				const size_t k = (negated ? 4u : 6u) + colon - (name - from);
+				size_t c;
+
+				for (c = negated ? 4u : 6u; c < k; c++)
+					if (term[c] >= 'A' && term[c] <= 'Z')
+						term[c] = (char)(term[c] - 'A' + 'a');
 
 				term[k] = '=';
 				if (put(where, where_cap, &f_used, term, k + 1u, text + from + colon + 1u, n - colon - 1u))
