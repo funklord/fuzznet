@@ -10,6 +10,8 @@
  */
 #include "../analysis.h"
 #include "../fingerprint.h"
+#include "../../wire/generated/json.h"
+#include "../../wire/json_walk.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -232,8 +234,30 @@ static void printing(void)
 	      "a service that is not there answered");
 }
 
+/* ONLY JSON IS FRAMED, sec 1586: a colon, a separator or a key's quote
+ * JSON does not allow is refused, as situ's example now refuses them --
+ * the reader every JSON answer here goes through (AcoustID, gpsd, a Keep
+ * note). */
+static void only_json(void)
+{
+	static const char *const bad[] = { "{\"a\";1}", "[1;2]", "{'a\":1}", "{\"a\":1;", "[1,2}", "{\"a\":1]" };
+	static const char *const good[] = { "{\"a\":1}", "[1,2]", "{ \"a\" : [ 1 , 2 ] }", "{}", "[]" };
+	situ_msg_t m;
+	situ_view_t v;
+	size_t i;
+	int refused = 1, read = 1;
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+		refused &= !fzn_json_walk_frame(bad[i], strlen(bad[i]), &m, &v);
+	CHECK(refused, "a separator, colon or quote JSON does not allow was framed");
+	for (i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+		read &= fzn_json_walk_frame(good[i], strlen(good[i]), &m, &v);
+	CHECK(read, "a JSON value was refused");
+}
+
 int main(void)
 {
+	only_json();
 	reading();
 	printing();
 	if (failures) {

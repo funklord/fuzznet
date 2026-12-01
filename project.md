@@ -80246,3 +80246,30 @@ its tempo's span, none above it, `loudness` refused.
 `search_view_test` (22): `bpm:120..130` asked as the span. Sabotage
 `facet-range-lower-bound-ignored` and `search-span-open-both-ends`,
 each caught.
+
+## 1586. Only JSON is framed: a separator, colon or quote JSON forbids is refused
+
+situ found (inbox 20261201T0317Z) that `media/json.situ` -- the reader
+every JSON answer here goes through: AcoustID's (sec 1463), gpsd's TPV
+(sec 1470), a Keep note (sec 1471) -- held a member's colon and
+separator, an element's separator and a key's opening quote as bare
+`u8`s, so `{"a";1}`, `[1;2]` and `{'a":1}` framed as JSON. Changing
+every byte outside a string of six documents to each of fifteen bytes,
+situ measured 440 of 1783 accepted that JSON refuses; the readers
+agreed with each other, which a differential cannot see.
+
+**Taken as situ fixed its example (1b78697f, 26.1202):** the quote and
+colon `must_eq`, and each separator a closed enum, `,` or `}` after a
+member, `,` or `]` after an element. `situc wire --check` calls it four
+compatible changes, none breaking. Regenerated against situ d1332df9;
+`json.c` gains the checks and nothing else here moved.
+
+**Still accepted, as situ's is:** a leading zero, `[01]` -- `scaled`
+reads digits and JSON's rule is a grammar no attribute states (situ's
+open 26.1202). Its cost in C, situ measured: 22.5 to 15.9 MB/s on
+250 KB nested six deep; the answers read here are a few kilobytes.
+
+**Tests:** `fingerprint_test` frames the walker's documents: six that
+JSON forbids refused, five it allows read -- against the old code,
+`{"a";1}` and `{'a":1}` framed. tpv, gpsd and notes_store tests
+unchanged and passing.

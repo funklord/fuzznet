@@ -85,6 +85,11 @@ static situ_err_t fzn_json_member_check_below(situ_view_t view, uint32_t *which)
 		*which = FZN_JSON_MEMBER_OPEN_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* member.open [must_eq = 34] */
+	if (fzn_json_member_open_get(view) != 34) {
+		*which = FZN_JSON_MEMBER_OPEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
 	/* `key` runs to `"""`, and a
 	 * frame that does not contain it was cut short: the member ran
 	 * to the end of the buffer rather than to its own end. */
@@ -98,6 +103,11 @@ static situ_err_t fzn_json_member_check_below(situ_view_t view, uint32_t *which)
 	if (!situ_in_bounds(view, fzn_json_member_colon_offset(view), 1u)) {
 		*which = FZN_JSON_MEMBER_COLON_CHECK;
 		return SITU_ERR_BOUNDS;
+	}
+	/* member.colon [must_eq = 58] */
+	if (fzn_json_member_colon_get(view) != 58) {
+		*which = FZN_JSON_MEMBER_COLON_CHECK;
+		return SITU_ERR_CONSTRAINT;
 	}
 	/* member.held : value -- its own constraints */
 	{
@@ -120,6 +130,11 @@ static situ_err_t fzn_json_member_check_below(situ_view_t view, uint32_t *which)
 	if (!situ_in_bounds(view, fzn_json_member_sep_offset(view), 1u)) {
 		*which = FZN_JSON_MEMBER_SEP_CHECK;
 		return SITU_ERR_BOUNDS;
+	}
+	/* member.sep: `after_member` rejects unknown values (section 8.7) */
+	if (!fzn_json_after_member_is_known(fzn_json_member_sep_get(view))) {
+		*which = FZN_JSON_MEMBER_SEP_CHECK;
+		return SITU_ERR_CONSTRAINT;
 	}
 	return SITU_OK;
 }
@@ -444,6 +459,11 @@ static situ_err_t fzn_json_element_check_below(situ_view_t view, uint32_t *which
 	if (!situ_in_bounds(view, fzn_json_element_sep_offset(view), 1u)) {
 		*which = FZN_JSON_ELEMENT_SEP_CHECK;
 		return SITU_ERR_BOUNDS;
+	}
+	/* element.sep: `after_element` rejects unknown values (section 8.7) */
+	if (!fzn_json_after_element_is_known(fzn_json_element_sep_get(view))) {
+		*which = FZN_JSON_ELEMENT_SEP_CHECK;
+		return SITU_ERR_CONSTRAINT;
 	}
 	return SITU_OK;
 }
@@ -1222,6 +1242,11 @@ static situ_err_t fzn_json_member_check_fast(situ_view_t view, uint32_t *which, 
 		*which = FZN_JSON_MEMBER_OPEN_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* member.open [must_eq = 34] */
+	if (fzn_json_member_open_get(view) != 34) {
+		*which = FZN_JSON_MEMBER_OPEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
 	/* `key` runs to `"""`, and a
 	 * frame that does not contain it was cut short: the member ran
 	 * to the end of the buffer rather than to its own end. */
@@ -1236,12 +1261,22 @@ static situ_err_t fzn_json_member_check_fast(situ_view_t view, uint32_t *which, 
 		*which = FZN_JSON_MEMBER_COLON_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* member.colon [must_eq = 58] */
+	if (fzn_json_member_colon_get(view) != 58) {
+		*which = FZN_JSON_MEMBER_COLON_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
 	/* member.sep: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
 	if (!situ_in_bounds(view, o_sep, 1u)) {
 		*which = FZN_JSON_MEMBER_SEP_CHECK;
 		return SITU_ERR_BOUNDS;
+	}
+	/* member.sep: `after_member` rejects unknown values (section 8.7) */
+	if (!fzn_json_after_member_is_known(fzn_json_member_sep_get_from(view, o_sep))) {
+		*which = FZN_JSON_MEMBER_SEP_CHECK;
+		return SITU_ERR_CONSTRAINT;
 	}
 	return SITU_OK;
 }
@@ -1509,6 +1544,11 @@ static situ_err_t fzn_json_element_check_fast(situ_view_t view, uint32_t *which,
 	if (!situ_in_bounds(view, o_sep, 1u)) {
 		*which = FZN_JSON_ELEMENT_SEP_CHECK;
 		return SITU_ERR_BOUNDS;
+	}
+	/* element.sep: `after_element` rejects unknown values (section 8.7) */
+	if (!fzn_json_after_element_is_known(fzn_json_element_sep_get_from(view, o_sep))) {
+		*which = FZN_JSON_ELEMENT_SEP_CHECK;
+		return SITU_ERR_CONSTRAINT;
 	}
 	return SITU_OK;
 }

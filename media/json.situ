@@ -112,6 +112,14 @@ struct object [depth = 64] {
 	}
 }
 
+// What may follow a member or an element: a comma and another, or the
+// close of the container. Closed, so that any other byte is refused rather
+// than ending the run: these were bare `u8`s until 2026-12-01, and
+// `{"a";1}` and `[1;2]` validated while JSON refuses them (situ inbox
+// 20261201T0317Z, situ 1b78697f; sec 1586).
+enum after_member : u8 { more = ',', last = '}', default = error }
+enum after_element : u8 { more = ',', last = ']', default = error }
+
 struct members [depth = 64] {
 	member  entries[] while (sep == ',');
 }
@@ -123,11 +131,11 @@ struct members [depth = 64] {
 // between where it starts and where the next one does, or the run walks into
 // the middle of itself.
 struct member [depth = 64] {
-	u8     open   skip;
+	u8     open   skip [must_eq = '"'];
 	u8     key[]  until "\"";
-	u8     colon  skip;
+	u8     colon  skip [must_eq = ':'];
 	value  held;
-	u8     sep    skip;
+	after_member  sep  skip;
 }
 
 // Three of the five leads are here, and the two that are not are as
@@ -167,7 +175,7 @@ struct closed { u8  close; }
 
 struct element [depth = 64] {
 	value  held;
-	u8     sep  skip;
+	after_element  sep  skip;
 }
 
 // A string: its opening quote, its content, and its closing one.
