@@ -8,6 +8,8 @@
 
 #include "search_local.h"
 
+static situ_err_t fzn_search_local_hit_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+
 situ_err_t fzn_search_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -145,6 +147,14 @@ situ_err_t fzn_search_local_hit_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[2];
+
+		if (fzn_search_local_hit_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_SEARCH_LOCAL_HIT_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -426,3 +436,161 @@ situ_err_t fzn_search_local_message_validate(situ_view_t view)
 	return fzn_search_local_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_search_local_hit_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_store = 0u;
+	uint32_t o_key_len = 0u;
+	uint32_t o_key = 0u;
+	uint32_t o_score = 0u;
+	uint32_t o_time_ms = 0u;
+	uint32_t o_snippet_len = 0u;
+	uint32_t o_snippet = 0u;
+	uint32_t e_store = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_SEARCH_LOCAL_HIT_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	o_store = at;
+	term = fzn_search_local_hit_store_extent_from(view, at);
+	e_store = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_key_len = at;
+	marks[0] = o_key_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_key = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_local_hit_key_len_get_from(view, marks[0])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_score = at;
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	o_time_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_snippet_len = at;
+	marks[1] = o_snippet_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_snippet = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_local_hit_snippet_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_SEARCH_LOCAL_HIT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* hit.store : store -- its own constraints */
+	{
+		situ_view_t nested;
+		situ_err_t err = situ_view_sub(view, o_store, e_store, &nested);
+
+		if (err != SITU_OK) {
+			*which = FZN_SEARCH_LOCAL_HIT_STORE_CHECK;
+			return err;
+		}
+		err = fzn_search_local_store_validate(nested);
+		if (err != SITU_OK) {
+			*which = FZN_SEARCH_LOCAL_HIT_STORE_CHECK;
+			return err;
+		}
+	}
+	/* hit.key_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_key_len, 1u)) {
+		*which = FZN_SEARCH_LOCAL_HIT_KEY_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* hit.key_len [min = 1] */
+	if (fzn_search_local_hit_key_len_get_from(view, o_key_len) < 1) {
+		*which = FZN_SEARCH_LOCAL_HIT_KEY_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* hit.key_len [max = 48] */
+	if (fzn_search_local_hit_key_len_get_from(view, o_key_len) > 48) {
+		*which = FZN_SEARCH_LOCAL_HIT_KEY_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* hit.key: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_key) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_local_hit_key_len_get_from(view, o_key_len))))) {
+		*which = FZN_SEARCH_LOCAL_HIT_KEY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* hit.score: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_score, 4u)) {
+		*which = FZN_SEARCH_LOCAL_HIT_SCORE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* hit.time_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_time_ms, 8u)) {
+		*which = FZN_SEARCH_LOCAL_HIT_TIME_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* hit.snippet_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_snippet_len, 1u)) {
+		*which = FZN_SEARCH_LOCAL_HIT_SNIPPET_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* hit.snippet_len [max = 120] */
+	if (fzn_search_local_hit_snippet_len_get_from(view, o_snippet_len) > 120) {
+		*which = FZN_SEARCH_LOCAL_HIT_SNIPPET_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* hit.snippet: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_snippet) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_local_hit_snippet_len_get_from(view, o_snippet_len))))) {
+		*which = FZN_SEARCH_LOCAL_HIT_SNIPPET_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}

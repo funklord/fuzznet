@@ -8,6 +8,10 @@
 
 #include "members_wire.h"
 
+static situ_err_t fzn_members_wire_fzn_members_member_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_members_wire_fzn_members_page_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_members_wire_fzn_members_page_members_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
+
 situ_err_t fzn_members_wire_fzn_members_query_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -139,6 +143,13 @@ situ_err_t fzn_members_wire_fzn_members_page_check(situ_view_t view, uint32_t *w
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_members_wire_fzn_members_page_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_PAGE_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -221,3 +232,174 @@ situ_err_t fzn_members_wire_fzn_members_page_validate(situ_view_t view)
 	return fzn_members_wire_fzn_members_page_check(view, NULL);
 }
 
+
+static situ_err_t fzn_members_wire_fzn_members_member_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_MEMBER_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (33u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 33u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[32u])) * 179u;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_MEMBER_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_member.hop_count [min = 1] */
+	if (fzn_members_wire_fzn_members_member_hop_count_get(view) < 1) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_MEMBER_HOP_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_member.hop_count [max = 8] */
+	if (fzn_members_wire_fzn_members_member_hop_count_get(view) > 8) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_MEMBER_HOP_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_member.hops: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 33u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[32u])) * 179u)) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_MEMBER_HOPS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_member.hops is a run of `fzn_members_hop`. Its elements are
+	 * not validated here: one has nothing to refuse, names
+	 * itself, or takes arguments (26.789). */
+	return SITU_OK;
+}
+
+static situ_err_t fzn_members_wire_fzn_members_page_members_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	uint32_t at = start;
+	uint32_t n  = 0u;
+
+	while (n < fzn_members_wire_fzn_members_page_members_count(view) && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		ok = fzn_members_wire_fzn_members_member_check_fast(element, NULL, 1, &size, depth);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		if (ok != SITU_OK) {
+			return ok;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	if (n != fzn_members_wire_fzn_members_page_members_count(view)) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	*span = at - start;
+	return SITU_OK;
+}
+
+static situ_err_t fzn_members_wire_fzn_members_page_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t e_members = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_PAGE_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (7u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 7u;
+	ok = fzn_members_wire_fzn_members_page_members_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_members = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MEMBERS_WIRE_FZN_MEMBERS_PAGE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_page.version [must_eq = 9] */
+	if (fzn_members_wire_fzn_members_page_version_get(view) != 9) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_PAGE_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_page.type: `fzn_members_type` rejects unknown values (section 8.7) */
+	if (!fzn_members_wire_fzn_members_type_is_known(fzn_members_wire_fzn_members_page_type_get(view))) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_PAGE_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_page.type [must_eq = 12] */
+	if (fzn_members_wire_fzn_members_page_type_get(view) != 12) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_PAGE_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_members_page.members: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	/* fzn_members_page.members: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 7u) < (e_members)) {
+		*which = FZN_MEMBERS_WIRE_FZN_MEMBERS_PAGE_MEMBERS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_members_page.members: each `fzn_members_member` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	return SITU_OK;
+}

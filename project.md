@@ -80399,3 +80399,20 @@ run. `search_view_test` (23): "heron -kind:list" asked. `rpc_probe`:
 an exclusion beside words reads over the binary leg, with no words is
 refused. `live_node_cli` part f, the same from a shell. Sabotage
 `search-exclusion-ignored`, caught.
+
+## 1592. situ's one-pass checks taken for the structs nothing recurses through
+
+situ's C generator, past 67235e3b (af87bd79, ec61e830, 371bcd76), gives
+a struct nothing recurses through the one-pass `_check_fast` that sec
+1578 took for JSON's recursive ones: tried before the nested probe,
+falling back to it on any refusal, so every verdict is what it was.
+Regenerated with the schema gate's own commands against situ
+5e6bfdb3: eleven generated sources gain the checks and lose nothing --
+`contact_card_record`, `contact_devices_wire`, `entry_record`,
+`exchange_wire`, `gather_wire`, `members_wire`, `permit`,
+`reconcile_wire`, `search_local`, `search_wire`, `sync_wire` -- and no
+header, contract, map or runtime moves.
+
+**Tests:** `make schema SITU_DIR=../situ` against 5e6bfdb3; make test,
+installcheck and style, each generated layout's vectors and every
+suite reading them unchanged and passing.

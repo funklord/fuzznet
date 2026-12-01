@@ -8,6 +8,22 @@
 
 #include "permit.h"
 
+static situ_err_t fzn_permit_numeric_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_permit_text_name_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_permit_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_permit_target_body_id_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static uint32_t fzn_permit_target_body_text_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static situ_err_t fzn_permit_group_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_permit_local_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_permit_local_target_body_group_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static uint32_t fzn_permit_local_target_body_user_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static situ_err_t fzn_permit_local_grant_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_permit_local_grant_rights_len_fast(situ_view_t view, uint32_t o_rights);
+static situ_err_t fzn_permit_group_grant_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_permit_group_grant_rights_len_fast(situ_view_t view, uint32_t o_rights);
+static situ_err_t fzn_permit_user_grant_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static uint32_t fzn_permit_user_grant_rights_len_fast(situ_view_t view, uint32_t o_rights);
+
 situ_err_t fzn_permit_numeric_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -350,6 +366,13 @@ situ_err_t fzn_permit_local_grant_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_permit_local_grant_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_PERMIT_LOCAL_GRANT_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -422,6 +445,13 @@ situ_err_t fzn_permit_group_grant_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_permit_group_grant_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_PERMIT_GROUP_GRANT_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -494,6 +524,13 @@ situ_err_t fzn_permit_user_grant_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_permit_user_grant_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_PERMIT_USER_GRANT_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -1310,4 +1347,667 @@ void fzn_permit_group_list_messages(situ_view_t view, uint32_t *ids, size_t cap,
 	}
 
 	*count = held;
+}
+
+static situ_err_t fzn_permit_numeric_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_NUMERIC_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	term = fzn_permit_numeric_id_span_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_NUMERIC_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* numeric.hash [must_eq = 35] */
+	if (fzn_permit_numeric_hash_get(view) != 35) {
+		*which = FZN_PERMIT_NUMERIC_HASH_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* `id` runs to `"="`, and a
+	 * frame that does not contain it was cut short: the member ran
+	 * to the end of the buffer rather than to its own end. */
+	if (!fzn_permit_numeric_id_terminated(view)) {
+		*which = FZN_PERMIT_NUMERIC_ID_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+
+	/* numeric.id: its digits have to be digits, in range. */
+	{
+		uint64_t parsed;
+		situ_err_t e = fzn_permit_numeric_id_get(view, &parsed);
+
+		if (e != SITU_OK) {
+			*which = FZN_PERMIT_NUMERIC_ID_CHECK;
+			return e;
+		}
+	}
+	/* numeric.id [max = 4294967294] */
+	if (fzn_permit_numeric_id_value(view) > 4294967294) {
+		*which = FZN_PERMIT_NUMERIC_ID_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_permit_text_name_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t e_text = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_TEXT_NAME_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	term = fzn_permit_text_name_text_span_from(view, at);
+	e_text = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_TEXT_NAME_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* `text` runs to `"="`, and a
+	 * frame that does not contain it was cut short: the member ran
+	 * to the end of the buffer rather than to its own end. */
+	if (!fzn_permit_text_name_text_terminated(view)) {
+		*which = FZN_PERMIT_TEXT_NAME_TEXT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* text_name.text [chars = "\x2D.0-9A-Z_a-z"] */
+	{
+		static const uint8_t chars_table[32] = {
+			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x60u, 0xFFu, 0x03u,
+			0xFEu, 0xFFu, 0xFFu, 0x87u, 0xFEu, 0xFFu, 0xFFu, 0x07u,
+			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+		};
+		const uint8_t *chars_at = fzn_permit_text_name_text_ptr(view);
+		const uint32_t chars_n = fzn_permit_text_name_text_len(view);
+		uint32_t chars_i;
+
+		for (chars_i = 0; chars_i < chars_n; chars_i++) {
+			const uint8_t b = chars_at[chars_i];
+
+			if (((chars_table[b >> 3] >> (b & 7u)) & 1u) == 0u) {
+				*which = FZN_PERMIT_TEXT_NAME_TEXT_CHECK;
+				return SITU_ERR_CONSTRAINT;
+			}
+		}
+	}
+
+	/* What the schema refuses this message over (0051). `*which` is set
+	 * to the sentinel rather than to an id: a CHECK id names a member
+	 * and a `when` is a predicate over the whole struct, so there
+	 * is none to name. `messages` names one of these. Written on the
+	 * line above the refusal because that is `check`'s contract. */
+	if (e_text < 2) {
+		/* empty_name */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static uint32_t fzn_permit_target_body_id_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 0u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_permit_numeric_check_fast(rest, NULL, 1, &span, depth);
+	*ok = ok_;
+	return span;
+}
+
+static uint32_t fzn_permit_target_body_text_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 1u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_permit_text_name_check_fast(rest, NULL, 1, &span, depth);
+	*ok = ok_;
+	return span;
+}
+
+static situ_err_t fzn_permit_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t e_body = 0u;
+	uint32_t sel_body = 0xFFFFFFFFu;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_TARGET_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	ok = SITU_OK;
+	term = (fzn_permit_target_first_get(view) == 35u ? (fzn_permit_target_body_id_fast(view, at, &ok, &sel_body, depth)) : (fzn_permit_target_body_text_fast(view, at, &ok, &sel_body, depth)));
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_body = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_TARGET_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* target.body: the arm the discriminant selects has to
+	 * fit the frame (26.777). */
+	if (situ_remaining_u32(view.limit, 0u) < ((fzn_permit_target_first_get(view) == 35u ? (e_body) : (e_body)))) {
+		*which = FZN_PERMIT_TARGET_BODY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* target.body.id: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	/* target.body.text: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	return SITU_OK;
+}
+
+static situ_err_t fzn_permit_group_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_GROUP_TARGET_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	{
+		situ_view_t rest;
+
+		(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+		ok = fzn_permit_target_check_fast(rest, NULL, 1, &term, depth);
+		if (ok != SITU_OK) {
+			return ok;
+		}
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_GROUP_TARGET_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* group_target.sigil [must_eq = 64] */
+	if (fzn_permit_group_target_sigil_get(view) != 64) {
+		*which = FZN_PERMIT_GROUP_TARGET_SIGIL_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static uint32_t fzn_permit_local_target_body_group_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 0u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_permit_group_target_check_fast(rest, NULL, 1, &span, depth);
+	*ok = ok_;
+	return span;
+}
+
+static uint32_t fzn_permit_local_target_body_user_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	uint32_t span = 0u;
+	situ_err_t ok_;
+
+	*selected = 1u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	ok_ = fzn_permit_target_check_fast(rest, NULL, 1, &span, depth);
+	*ok = ok_;
+	return span;
+}
+
+static situ_err_t fzn_permit_local_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t e_body = 0u;
+	uint32_t sel_body = 0xFFFFFFFFu;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_LOCAL_TARGET_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	ok = SITU_OK;
+	term = (fzn_permit_local_target_first_get(view) == 64u ? (fzn_permit_local_target_body_group_fast(view, at, &ok, &sel_body, depth)) : (fzn_permit_local_target_body_user_fast(view, at, &ok, &sel_body, depth)));
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_body = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_LOCAL_TARGET_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* local_target.body: the arm the discriminant selects has to
+	 * fit the frame (26.777). */
+	if (situ_remaining_u32(view.limit, 0u) < ((fzn_permit_local_target_first_get(view) == 64u ? (e_body) : (e_body)))) {
+		*which = FZN_PERMIT_LOCAL_TARGET_BODY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* local_target.body.group: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	/* local_target.body.user: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	return SITU_OK;
+}
+
+static uint32_t fzn_permit_local_grant_rights_len_fast(situ_view_t view, uint32_t o_rights)
+{
+	return fzn_permit_local_grant_rights_len_from(view, o_rights);
+}
+
+static situ_err_t fzn_permit_local_grant_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_rights = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_LOCAL_GRANT_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (6u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 6u;
+	{
+		situ_view_t rest;
+
+		(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+		ok = fzn_permit_local_target_check_fast(rest, NULL, 1, &term, depth);
+		if (ok != SITU_OK) {
+			return ok;
+		}
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_rights = at;
+	term = fzn_permit_local_grant_rights_span_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_LOCAL_GRANT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* local_grant.scheme [must_eq = "local:"] */
+	{
+		static const uint8_t want[][6] = {
+			{ 0x6Cu, 0x6Fu, 0x63u, 0x61u, 0x6Cu, 0x3Au },
+		};
+		const uint32_t at = 0u;
+		uint32_t a, i;
+		int matched = 0;
+
+		for (a = 0; a < 1u && !matched; a++) {
+			matched = 1;
+			for (i = 0; i < 6u; i++) {
+				if ((situ_base(view))[at + i] != want[a][i]) {
+					matched = 0;
+					break;
+				}
+			}
+		}
+		if (!matched) {
+			*which = FZN_PERMIT_LOCAL_GRANT_SCHEME_CHECK;
+			return SITU_ERR_CONSTRAINT;
+		}
+	}
+	/* `rights` is one of `rights_word`'s 5 spelling(s). */
+	if (fzn_permit_rights_word_which(fzn_permit_local_grant_rights_ptr(view), fzn_permit_local_grant_rights_len_fast(view, o_rights))
+			== FZN_PERMIT_RIGHTS_WORD_UNKNOWN) {
+		*which = FZN_PERMIT_LOCAL_GRANT_RIGHTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static uint32_t fzn_permit_group_grant_rights_len_fast(situ_view_t view, uint32_t o_rights)
+{
+	return fzn_permit_group_grant_rights_len_from(view, o_rights);
+}
+
+static situ_err_t fzn_permit_group_grant_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_rights = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_GROUP_GRANT_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (6u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 6u;
+	{
+		situ_view_t rest;
+
+		(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+		ok = fzn_permit_target_check_fast(rest, NULL, 1, &term, depth);
+		if (ok != SITU_OK) {
+			return ok;
+		}
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_rights = at;
+	term = fzn_permit_group_grant_rights_span_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_GROUP_GRANT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* group_grant.scheme [must_eq = "group:"] */
+	{
+		static const uint8_t want[][6] = {
+			{ 0x67u, 0x72u, 0x6Fu, 0x75u, 0x70u, 0x3Au },
+		};
+		const uint32_t at = 0u;
+		uint32_t a, i;
+		int matched = 0;
+
+		for (a = 0; a < 1u && !matched; a++) {
+			matched = 1;
+			for (i = 0; i < 6u; i++) {
+				if ((situ_base(view))[at + i] != want[a][i]) {
+					matched = 0;
+					break;
+				}
+			}
+		}
+		if (!matched) {
+			*which = FZN_PERMIT_GROUP_GRANT_SCHEME_CHECK;
+			return SITU_ERR_CONSTRAINT;
+		}
+	}
+	/* `rights` is one of `rights_word`'s 5 spelling(s). */
+	if (fzn_permit_rights_word_which(fzn_permit_group_grant_rights_ptr(view), fzn_permit_group_grant_rights_len_fast(view, o_rights))
+			== FZN_PERMIT_RIGHTS_WORD_UNKNOWN) {
+		*which = FZN_PERMIT_GROUP_GRANT_RIGHTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static uint32_t fzn_permit_user_grant_rights_len_fast(situ_view_t view, uint32_t o_rights)
+{
+	return fzn_permit_user_grant_rights_len_from(view, o_rights);
+}
+
+static situ_err_t fzn_permit_user_grant_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_rights = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_PERMIT_USER_GRANT_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (5u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 5u;
+	{
+		situ_view_t rest;
+
+		(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+		ok = fzn_permit_target_check_fast(rest, NULL, 1, &term, depth);
+		if (ok != SITU_OK) {
+			return ok;
+		}
+	}
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_rights = at;
+	term = fzn_permit_user_grant_rights_span_from(view, at);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PERMIT_USER_GRANT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* user_grant.scheme [must_eq = "user:"] */
+	{
+		static const uint8_t want[][5] = {
+			{ 0x75u, 0x73u, 0x65u, 0x72u, 0x3Au },
+		};
+		const uint32_t at = 0u;
+		uint32_t a, i;
+		int matched = 0;
+
+		for (a = 0; a < 1u && !matched; a++) {
+			matched = 1;
+			for (i = 0; i < 5u; i++) {
+				if ((situ_base(view))[at + i] != want[a][i]) {
+					matched = 0;
+					break;
+				}
+			}
+		}
+		if (!matched) {
+			*which = FZN_PERMIT_USER_GRANT_SCHEME_CHECK;
+			return SITU_ERR_CONSTRAINT;
+		}
+	}
+	/* `rights` is one of `rights_word`'s 5 spelling(s). */
+	if (fzn_permit_rights_word_which(fzn_permit_user_grant_rights_ptr(view), fzn_permit_user_grant_rights_len_fast(view, o_rights))
+			== FZN_PERMIT_RIGHTS_WORD_UNKNOWN) {
+		*which = FZN_PERMIT_USER_GRANT_RIGHTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
 }
