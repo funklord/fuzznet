@@ -80486,3 +80486,11 @@ privilege can raise.
 **Tests:** serve_test: forty probes sent at once are served in one pass,
 with a pass of one as the control; sabotage
 `serve-drains-a-burst-in-one-pass` CAUGHT.
+`tool/live_fetch_serving.py`, in livecheck, is the reproduction kept:
+two contacts serving UDP, B's second round past, 8 MB attached and fetched.
+It checks that A answers at B's serving port (the way under test), that
+the file is whole within 60 s with the same bytes, and that no message
+number is answered twice with different replies. Against a daemon with sec
+1593 alone the file was not whole after 60 s; against one with this
+section's drain alone, A answered three numbers twice differently; with
+both, the file took 2.0 to 2.5 s.
