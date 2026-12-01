@@ -2458,6 +2458,17 @@ SABOTAGES = [
 		"that arrives wrong. sec 370",
 	),
 	(
+		"caller-branch-numbers-apart",
+		"node/caller.c",
+		"\tto->next_msg = 0;\n\tstart_numbering(to);\n\tif (",
+		"\tif (0 && ",
+		"a caller branched onto a socket of its own numbers apart from the "
+		"one it was copied from. Numbered on from it, a fetch leg and the "
+		"round asking the same host sent one number twice on one session, "
+		"and the answer routed back by it went to the other's socket "
+		"(fuzzypickles' inbox 20261201T1121Z). sec 1593",
+	),
+	(
 		"caller-skips-another-msgs-reply",
 		"node/caller.c",
 		"\t\tif (!any && opened.msg != *msg) {\n\t\t\tcaller->elsewhere++;\n\t\t\tcontinue;",

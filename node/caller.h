@@ -261,6 +261,20 @@ fzn_caller_err_t fzn_caller_want(fzn_caller_t *caller, uint32_t msg, uint64_t ex
  * Nothing else is carried: keys, socket and counts are `to`'s own. */
 void fzn_caller_carry(fzn_caller_t *to, const fzn_caller_t *from);
 
+/* BRANCH A CALLER ONTO A SOCKET OF ITS OWN, sec 1593: `to` becomes a copy of
+ * `from` -- its session, node and hooks -- that sends from `fd`, reads into
+ * `reasm`, and numbers from a start of its own (sec 910) well away from
+ * `from`'s next number. A plain copy numbered on from `from`'s number, so
+ * while both asked, the node had two requests under one number on one
+ * session, and where answers come back by a route keyed on the number --
+ * the serving socket's, sec 1036 -- the second route replaced the first
+ * and one answer went to the other's socket, to be dropped there. A file's
+ * fetch, whose legs are such copies, then lived on resends: 83 s for a
+ * first batch, 7999 pieces sent again (fuzzypickles' inbox
+ * 20261201T1121Z). Counts and the messages `from` gave up on are not
+ * `to`'s. */
+void fzn_caller_branch(fzn_caller_t *to, const fzn_caller_t *from, int fd, fzn_reasm_t *reasm);
+
 /* Both, for a caller with no loop of its own.
  *
  * Seals `payload` as one frame, sends it, and receives until the reply

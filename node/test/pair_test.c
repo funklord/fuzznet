@@ -1167,6 +1167,41 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 		caller.next_msg = again.next_msg;
 	}
 
+	/* ---- A BRANCH NUMBERS APART, sec 1593: a copy of the caller on a socket
+	 * of its own, asking while the caller asks, sends under numbers of its own
+	 * and both are answered, each on its own socket. Numbered on from the
+	 * caller's, the two sent the same number and an answer routed by it went
+	 * to the other's socket (fuzzypickles' inbox 20261201T1121Z). */
+	{
+		fzn_caller_t branch;
+		int branch_fd = -1;
+		uint32_t mine = 0, theirs = 0;
+		uint8_t reply_b[64];
+		size_t reply_b_len = 0;
+
+		CHECK(fzn_udp_bind(AF_INET, "127.0.0.1", 0, &branch_fd) == FZN_UDP_OK,
+		      "fixture: the branch's socket would not bind");
+		fzn_caller_branch(&branch, &caller, branch_fd, &table);
+		CHECK(branch.fd == branch_fd && branch.reasm == &table && branch.sends == 0u
+		              && branch.forgotten_used == 0u
+		              && (uint32_t)(branch.next_msg - caller.next_msg + (1u << 30)) >= (1u << 31),
+		      "a branch kept the caller's socket, counts or forgotten messages, or numbered "
+		      "near it");
+		CHECK(fzn_caller_send(&caller, PING, sizeof(PING), 3500u, &theirs) == FZN_CALLER_OK
+		              && fzn_caller_send(&branch, PING, sizeof(PING), 3500u, &mine) == FZN_CALLER_OK
+		              && mine != theirs && fzn_node_run_once(&state, 1000) == 1
+		              && fzn_node_run_once(&state, 1000) == 1
+		              && fzn_caller_recv(&branch, mine, reply_b, sizeof(reply_b), &reply_b_len, 2000u)
+		                         == FZN_CALLER_OK
+		              && fzn_caller_recv(&caller, theirs, reply, sizeof(reply), &reply_len, 2000u)
+		                         == FZN_CALLER_OK
+		              && reply_b_len == sizeof(PONG) && reply_len == sizeof(PONG),
+		      "a branch asking beside its caller was not answered on its own socket under a "
+		      "number of its own");
+		if (branch_fd >= 0)
+			fzn_udp_close(branch_fd);
+	}
+
 	/* ---- NO ANSWER IS TAKEN FOR ONE, sec 737: the session key is one key
 	 * both ways, so a hello or a request the peer sends to this caller's
 	 * socket opens here. A copy of the caller, sending from the node's

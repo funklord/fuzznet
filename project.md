@@ -80416,3 +80416,39 @@ header, contract, map or runtime moves.
 **Tests:** `make schema SITU_DIR=../situ` against 5e6bfdb3; make test,
 installcheck and style, each generated layout's vectors and every
 suite reading them unchanged and passing.
+
+## 1593. A fetch leg numbers apart from the round's caller it was copied from
+
+fuzzypickles' library-plays scenario failed in full runs: bob asked alice
+for a 24 MB attachment and nothing arrived for 83 s (inbox
+20261201T1121Z, both nodes' logs). The logs showed one cause plainly.
+A fetch's leg, a session ask and a search ask each copied the round
+target's caller whole, `next_msg` included, so each numbered on from the
+same number as the caller it was copied from. Alice's log answered message
+3242897555 twice -- 68151 bytes to the leg's want, then 26 to the round's
+notes ask. Two harms follow from one number on one session:
+
+- where the asks leave from the serving socket (sec 1036), the answer's
+  route back is keyed on (host, number), so the second route replaced the
+  first and one answer went to the other's socket, to be dropped there;
+- every batch of a fetch opens new legs, and each began at the round
+  caller's unchanged number, so batch after batch reused the same numbers
+  from new ports -- the shape sec 900 drops as a stranger's copy when the
+  bytes repeat.
+
+`fzn_caller_branch` (`node/caller.h`) makes the copy: the same session,
+node and hooks on a socket of its own, with counts and the messages
+given up on cleared, numbering from a random start of its own (sec 910)
+at least a quarter of the number space from the source's next. The three
+copies use it. `fzn_caller_carry` stays for a caller rebuilt on the same
+session, which must number on.
+
+A reproduction from `tool/live_pairing.py`'s setup: two contacts serving
+UDP, a 24 MB attachment, the fetch begun after a round has learned the
+other's hello. Before the change, 20 numbers were answered twice with
+different replies; after it, none. That alone did not make the fetch
+fast; sec 1594 did.
+
+**Tests:** pair_test: a branch asking beside its caller numbers apart
+and both are answered, each on its own socket; sabotage
+`caller-branch-numbers-apart` CAUGHT.

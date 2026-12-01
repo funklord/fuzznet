@@ -20401,9 +20401,7 @@ static int session_ask(const uint8_t host[FZN_PUBKEY_LEN])
 	}
 	request[0] = FZN_CMD_SESSION;
 	request[1] = FZN_SUBCMD_SESSION_ASK;
-	a->caller = pt->caller;
-	a->caller.fd = a->fd;
-	a->caller.reasm = table;
+	fzn_caller_branch(&a->caller, &pt->caller, a->fd, table);
 	memcpy(a->host, host, FZN_PUBKEY_LEN);
 	memcpy(a->to, pt->caller.node.storage, pt->caller.node.len);
 	a->to_len = (unsigned)pt->caller.node.len;
@@ -24526,9 +24524,7 @@ static int search_ask_one(const struct pull_target *pt, fzn_reasm_t *table, cons
 		(*nowhere)++;
 		return 0;
 	}
-	a->caller = pt->caller;
-	a->caller.fd = a->fd;
-	a->caller.reasm = table;
+	fzn_caller_branch(&a->caller, &pt->caller, a->fd, table);
 	a->generation = generation;
 	if (!fzn_node_asks_send(&round_asks, &a->caller, ask, len, wall_clock() + 60u, SEARCH_ASK_WAIT_MS,
 	                        search_answered, a)) {
@@ -26136,9 +26132,9 @@ static int fetch_leg_up(struct fetch_leg *l, const struct pull_target *pt, fzn_r
 	    || fzn_udp_bind(sa->sa_family == AF_INET6 ? AF_INET6 : AF_INET, NULL, 0, &fd)
 	               != FZN_UDP_OK)
 		return 0;
-	l->caller = pt->caller;
-	l->caller.fd = fd;
-	l->caller.reasm = table;
+	/* NUMBERED APART FROM `pt`'s, sec 1593: the round asks the same host while
+	 * the fetch runs. */
+	fzn_caller_branch(&l->caller, &pt->caller, fd, table);
 	l->fd = fd;
 	return 1;
 }
