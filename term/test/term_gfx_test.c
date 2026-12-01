@@ -29,7 +29,7 @@ static int failures = 0;
 #define CHECK(cond)                                                   \
   do {                                                                \
     if (!(cond)) {                                                    \
-      fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+      fprintf(stderr, "FAIL term_gfx_test.c:%d: %s\n", __LINE__, #cond);  \
       failures++;                                                     \
     }                                                                 \
   } while (0)
@@ -37,7 +37,7 @@ static int failures = 0;
 #define CHECK_STR(got, want)                                                            \
   do {                                                                                  \
     if (strcmp((got), (want)) != 0) {                                                   \
-      fprintf(stderr, "FAIL %s:%d: got [%s] want [%s]\n", __FILE__, __LINE__, (got),     \
+      fprintf(stderr, "FAIL term_gfx_test.c:%d: got [%s] want [%s]\n", __LINE__, (got),  \
               (want));                                                                  \
       failures++;                                                                       \
     }                                                                                   \
