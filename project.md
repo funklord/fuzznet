@@ -63807,7 +63807,7 @@ is the register, rewritten in place as features land; "where" says where each li
 | Location, Nearby | fixes, grants, levels, distance, bearing and a fix's age (`location/geo.c`, sec 1093), `location_view` with a grant's precision for every contact (secs 1109, 1119) | none: fuzzypickles' Nearby hosts `location_view`, feeding it the device's compass | |
 | Notes | protocol, store, sharing, `notebook_view` | | |
 | Files, library, playback while arriving, share target | fetch, holds, attachments, `transfer_view` (model-fed), `library_view` with a file's progress (secs 1131-1132), `traffic_view` hosted, by family and by host (sec 1182), Play through the host's player (sec 1156); `share_view`, what another program shares sent to a conversation (sec 1257); what a file says of itself read where its bytes are -- EXIF, ID3v2, FLAC, Ogg, MP4 (secs 1447-1452) -- and the music and photo catalogues, `fzn_rpc_music_list`, `fzn_rpc_photo_list`, `music_view`, `photo_view` (secs 1449-1450); a tune heard where its bytes are for its tempo, key and loudness (sec 1457), the music ordered and found by them (sec 1458), and the recording it is asked of AcoustID with the user's key (sec 1459) | the platform's share intent, handing `share_view` its file or text (fuzzypickles hosts the view); snurra's beats.ini cache, to move onto the catalogue (inbox 20261126T0505Z) | |
-| Streams (app streams), catalogue, browse | protocol, `catalog/`; the library found in by name and kind (`library_view`, sec 1207) | | none measured (sec 1414): the listing pages and fetches a row's detail on demand, and a facet query cannot list a kind alone |
+| Streams (app streams), catalogue, browse | protocol, `catalog/`; the library found in by name and kind (`library_view`, sec 1207) | | none measured (sec 1414): the listing pages and fetches a row's detail on demand; a kind is listed alone, across the estate, by a filter with no words (sec 1582) |
 | Settings, schema, presets, votes | protocol, schema, rate gate, `settings_view` (sec 1103); presets and a setting's votes on `governance_view` (secs 1023, 1029) | none: fuzzypickles hosts `settings_view` | |
 | Logs, retention, metrics | logging, retention, `retention_view` (named and 320 px, sec 1120), `log_view`, `metric/log/*` | | |
 | Named objects (buttons, lamps) | protocol, store, rate gate, `objects_view` (sec 1102) | | |
@@ -80046,3 +80046,55 @@ the failure, so the next one names its holder.
 
 Test: `live_faults` whole, against `faults/fuzznetd`: passed once, and
 the two failures above.
+
+## 1582. A listing: the library browsed by a filter alone, across the estate
+
+The register's last measured gap in the catalogue row (sec 1070, from
+sec 1414): a search hit needed words, so `kind=audio` or `genre=house`
+could not be asked on its own -- browsing the estate's music by what it
+is, the holder's "finding all these values and storing the metadata
+for sorting and searching" (sec 1457), was possible only by listing a
+host's whole library and sifting it in the client, and only for this
+host.
+
+**A query of no words and a filter is a LISTING.** It runs over every
+host asked as a search does -- the same ask, the same answer, cursor
+and merge -- and each host gives every item its stores hold that the
+filter keeps, each scored 1, so the order is time and then key. A
+query of neither is refused at every door: `fzn_search_query_runs`
+in the engine, the ask's `when ... refuse nothing_asked` on the wire
+(its `words_len` no longer `min = 1`), the verb, the client and the
+search view, whose find box takes `kind:audio/ogg` alone. A filter of
+`not` terms alone does not encode (the facet language has no universe
+to subtract from), so a listing names at least one value it wants.
+
+**Only a store that lists answers one**: `fzn_search_store_t` gains
+`lists`, and the engine never runs a store that does not. The
+library's (`node/catalog_search.c`) lists, each file once by the first
+live claim the words would read, shown by its name and tagged with its
+claims as before (sec 1468). Lines, notes, stickers and contacts do
+not: each is found by words alone, and run on a listing would walk
+everything it holds to emit nothing -- lines up to their budget (sec
+1328). Listing a conversation's lines is the history view's work and
+a pack's stickers the picker's, each over its own call.
+
+Rejected: a separate verb or call for browsing the catalogue by
+facet. It would carry the same filter, the same paging across hosts
+and the same merge, a second door to one room; the search's ask
+already reaches every host of the estate. Rejected too: a listing
+answered by every store with its words-scored hits dropped, which
+pays each store's walk for no hit.
+
+Ranges are not yet a filter (`fzn_search_ask_filter` refuses a RANGE,
+which one hit cannot answer), so a tempo is listed by its value as
+the library holds it (`bpm=128.00`), not by a span; a span of tempo
+is the music view's grouping (sec 1458).
+
+**Tests:** `search_test` (59): a listing runs only the store that
+lists, a query of neither refused. `remote_test` (30): a listing's ask
+read back to run, the same bytes with the filter cut refused; vector
+`ask_listing`. `node_catalog_test` (37): a kind listed alone, each
+file once and shown by its name; two kinds; nothing for a contact.
+`search_view_test` (21): `kind:audio/ogg` alone asked as a listing.
+`rpc_probe` under `live_rpc`: a listing read over the binary path, one
+of neither refused before it is sent.

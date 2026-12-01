@@ -27,6 +27,13 @@
  * the filter installs (`search/remote.h`). A filter runs where the data is;
  * hits merged from other hosts carry no facets and were filtered there.
  *
+ * A LISTING IS A QUERY OF NO WORDS AND A FILTER (sec 1582): every item a
+ * store holds that the filter keeps, each scored 1, so the one order is the
+ * time's and then the key's. Only a store that LISTS answers one -- the
+ * library's, whose files are browsed by kind, genre or tempo -- since a
+ * store found only by words would walk everything it holds to emit nothing.
+ * A query of neither words nor a filter selects nothing and is refused.
+ *
  * A STORE SCORES AN ITEM FROM THE ITEM AND THE QUERY ALONE -- never from
  * what else a host holds -- so every host that holds it gives it one score
  * and one time, and a copy can never stand after the cursor its twin was
@@ -121,11 +128,19 @@ typedef struct fzn_search_store {
 	int (*run)(void *ctx, const fzn_search_query_t *q, const uint8_t *asker, fzn_search_emit_t emit,
 	           void *emit_ctx);
 	void *ctx;
+	/* WHETHER IT ANSWERS A LISTING, a query of no words (sec 1582): 0
+	 * leaves it out of one, its run never called. */
+	int lists;
 } fzn_search_store_t;
 
 /* THE QUERY FOR `words`, `len` bytes, everything else open: `k` hits. 1, or
- * 0 for no word to search by or a `k` out of range. */
+ * 0 for a `k` out of range. Words that hold none make a listing, which runs
+ * only once a filter is set (`fzn_search_query_runs`). */
 int fzn_search_query_init(fzn_search_query_t *q, const char *words, size_t len, size_t k);
+
+/* WHETHER `q` CAN RUN: 1 where it has words, or none and a filter -- a
+ * listing; 0 for a query that would select nothing. */
+int fzn_search_query_runs(const fzn_search_query_t *q);
 
 /* A FACET ON `hit`, as a store tags it: 1, or 0 where it already holds
  * FZN_SEARCH_FACETS_MAX or a part is past its bound. */

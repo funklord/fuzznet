@@ -12114,7 +12114,8 @@ static int search_arg(char *out, size_t cap, const char *with, const char *words
 		                      after->score, after->time_ms);
 		if (n >= cap) return -1;
 	}
-	n += (size_t)snprintf(out + n, cap - n, " %s", words ? words : "");
+	/* NONE IN A LISTING (sec 1582), the line ending on its filter. */
+	if (words && *words) n += (size_t)snprintf(out + n, cap - n, " %s", words);
 	return n < cap ? (int)n : -1;
 }
 
@@ -12273,7 +12274,9 @@ static int search_ask_write(fzn_rpc_t *c, uint8_t op, const char *with, const ch
 	w_len = strlen(w);
 	memset(key, 0, sizeof key);
 	if (with && *with && (rc = search_with_key(c, with, key)) != FZN_RPC_OK) return rc;
-	if (!w_len || w_len > 255 || (after && (after->key_len > 48 || strlen(after->store) > 16)))
+	/* NO WORDS LISTS BY THE FILTER (fuzznet sec 1582): one of the two. */
+	if ((!w_len && !(where && *where)) || w_len > 255
+	    || (after && (after->key_len > 48 || strlen(after->store) > 16)))
 		return encode_failed(c);
 	/* A FILTER, sec 1324: typed as the verb takes it, encoded here. */
 	if (where && *where && !(filter_len = fzn_search_filter_line(where, strlen(where), filter, sizeof filter)))

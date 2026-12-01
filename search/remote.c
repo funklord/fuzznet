@@ -77,7 +77,7 @@ size_t fzn_search_ask_write(const char *words, size_t words_len, const fzn_searc
 	uint32_t at = 0, wrote = 0;
 	size_t i, after_store_len = after ? strlen(after->store) : 0u;
 
-	if (!words || !words_len || words_len > FZN_SEARCH_TEXT_MAX || !q || q->n_stores > FZN_SEARCH_ASK_STORES_MAX
+	if ((words_len && !words) || words_len > FZN_SEARCH_TEXT_MAX || !fzn_search_query_runs(q) || q->n_stores > FZN_SEARCH_ASK_STORES_MAX
 	    || !q->k || q->k > FZN_SEARCH_K_MAX || !out
 	    || q->filter_len > FZN_SEARCH_FILTER_MAX || (q->filter_len && !q->filter)
 	    || (after && (!name_ok((const uint8_t *)after->store, after_store_len) || !after->key_len
@@ -164,7 +164,10 @@ int fzn_search_ask_read(const uint8_t *in, size_t len, fzn_search_ask_t *out)
 		memcpy(out->within, fzn_search_wire_ask_within_ptr(b), 32u);
 		out->query.within = out->within;
 	}
-	return fzn_search_ask_filter(out, fzn_search_wire_ask_filter_ptr(b), fzn_search_wire_ask_filter_len_get(b));
+	/* A LISTING HAS ITS FILTER (sec 1582), which the schema's `when` held
+	 * it to; one that is no expression is refused with it. */
+	return fzn_search_ask_filter(out, fzn_search_wire_ask_filter_ptr(b), fzn_search_wire_ask_filter_len_get(b))
+	       && fzn_search_query_runs(&out->query);
 }
 
 size_t fzn_search_answer_write(const fzn_search_hit_t *hits, size_t n, int more, uint8_t *out, size_t cap)

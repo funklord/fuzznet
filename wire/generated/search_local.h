@@ -236,7 +236,7 @@ static inline situ_err_t fzn_search_local_store_validate(situ_view_t view)
 
 /* ---- struct ask ---- */
 
-#define FZN_SEARCH_LOCAL_ASK_SIZE_MIN   38u
+#define FZN_SEARCH_LOCAL_ASK_SIZE_MIN   37u
 #define FZN_SEARCH_LOCAL_ASK_SIZE_MAX   1036u
 
 /* INVALIDATION: a ask view, and every view derived from
@@ -265,8 +265,6 @@ static inline situ_err_t fzn_search_local_ask_view(const situ_msg_t *msg, uint32
 static inline uint32_t fzn_search_local_ask_walked(situ_view_t view, uint32_t index);
 
 
-#define FZN_SEARCH_LOCAL_ASK_WORDS_LEN_VALUE_MIN 1u
-
 /** ask.words_len : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
@@ -284,7 +282,7 @@ static inline uint8_t *fzn_search_local_ask_words_len_ptr(situ_view_t view)
  * which takes the message and bumps its generation. */
 
 /** ask.words : u8  at AbsoluteStatic(0x01)
- * size=Bounded(1, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ * size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
  */
 static inline uint32_t fzn_search_local_ask_words_len(situ_view_t view)
 {
@@ -1284,25 +1282,25 @@ static inline void fzn_search_local_ask_words_len_set(situ_msg_t *msg, situ_view
  * another schema importing the same file defines the same
  * names, and those definitions need not agree.
  */
-#define FZN_SEARCH_LOCAL_ASK_WORDS_LEN_CHECK 0u
-#define FZN_SEARCH_LOCAL_ASK_WORDS_CHECK 1u
-#define FZN_SEARCH_LOCAL_ASK_STORE_COUNT_CHECK 2u
-#define FZN_SEARCH_LOCAL_ASK_STORES_CHECK 3u
-#define FZN_SEARCH_LOCAL_ASK_SINCE_MS_CHECK 4u
-#define FZN_SEARCH_LOCAL_ASK_UNTIL_MS_CHECK 5u
-#define FZN_SEARCH_LOCAL_ASK_K_CHECK 6u
-#define FZN_SEARCH_LOCAL_ASK_HAS_AFTER_CHECK 7u
-#define FZN_SEARCH_LOCAL_ASK_AFTER_SCORE_CHECK 8u
-#define FZN_SEARCH_LOCAL_ASK_AFTER_TIME_MS_CHECK 9u
-#define FZN_SEARCH_LOCAL_ASK_AFTER_STORE_LEN_CHECK 10u
-#define FZN_SEARCH_LOCAL_ASK_AFTER_STORE_CHECK 11u
-#define FZN_SEARCH_LOCAL_ASK_AFTER_KEY_LEN_CHECK 12u
-#define FZN_SEARCH_LOCAL_ASK_AFTER_KEY_CHECK 13u
-#define FZN_SEARCH_LOCAL_ASK_FILTER_LEN_CHECK 14u
-#define FZN_SEARCH_LOCAL_ASK_FILTER_CHECK 15u
-#define FZN_SEARCH_LOCAL_ASK_WITHIN_LEN_CHECK 16u
-#define FZN_SEARCH_LOCAL_ASK_WITHIN_CHECK 17u
+#define FZN_SEARCH_LOCAL_ASK_WORDS_CHECK 0u
+#define FZN_SEARCH_LOCAL_ASK_STORE_COUNT_CHECK 1u
+#define FZN_SEARCH_LOCAL_ASK_STORES_CHECK 2u
+#define FZN_SEARCH_LOCAL_ASK_SINCE_MS_CHECK 3u
+#define FZN_SEARCH_LOCAL_ASK_UNTIL_MS_CHECK 4u
+#define FZN_SEARCH_LOCAL_ASK_K_CHECK 5u
+#define FZN_SEARCH_LOCAL_ASK_HAS_AFTER_CHECK 6u
+#define FZN_SEARCH_LOCAL_ASK_AFTER_SCORE_CHECK 7u
+#define FZN_SEARCH_LOCAL_ASK_AFTER_TIME_MS_CHECK 8u
+#define FZN_SEARCH_LOCAL_ASK_AFTER_STORE_LEN_CHECK 9u
+#define FZN_SEARCH_LOCAL_ASK_AFTER_STORE_CHECK 10u
+#define FZN_SEARCH_LOCAL_ASK_AFTER_KEY_LEN_CHECK 11u
+#define FZN_SEARCH_LOCAL_ASK_AFTER_KEY_CHECK 12u
+#define FZN_SEARCH_LOCAL_ASK_FILTER_LEN_CHECK 13u
+#define FZN_SEARCH_LOCAL_ASK_FILTER_CHECK 14u
+#define FZN_SEARCH_LOCAL_ASK_WITHIN_LEN_CHECK 15u
+#define FZN_SEARCH_LOCAL_ASK_WITHIN_CHECK 16u
 #define FZN_SEARCH_LOCAL_ASK_WITHIN_NOT_A_CONVERSATION_MSG 0u
+#define FZN_SEARCH_LOCAL_ASK_NOTHING_ASKED_MSG 1u
 static inline situ_err_t fzn_search_local_ask_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -1322,11 +1320,6 @@ static inline situ_err_t fzn_search_local_ask_check(situ_view_t view, uint32_t *
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
-	}
-	/* ask.words_len [min = 1] */
-	if (fzn_search_local_ask_words_len_get(view) < 1) {
-		*which = FZN_SEARCH_LOCAL_ASK_WORDS_LEN_CHECK;
-		return SITU_ERR_CONSTRAINT;
 	}
 	/* ask.words: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
@@ -1541,6 +1534,11 @@ static inline situ_err_t fzn_search_local_ask_check(situ_view_t view, uint32_t *
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_CONSTRAINT;
 	}
+	if ((fzn_search_local_ask_words_len_get(view) == 0) && (fzn_search_local_ask_filter_len_get(view) == 0)) {
+		/* nothing_asked */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
 	return SITU_OK;
 }
 
@@ -1562,6 +1560,13 @@ static inline void fzn_search_local_ask_messages(situ_view_t view, uint32_t *ids
 		}
 		held++;
 	}
+	/* refuse nothing_asked */
+	if ((fzn_search_local_ask_words_len_get(view) == 0) && (fzn_search_local_ask_filter_len_get(view) == 0)) {
+		if (held < cap) {
+			ids[held] = FZN_SEARCH_LOCAL_ASK_NOTHING_ASKED_MSG;
+		}
+		held++;
+	}
 
 	*count = held;
 }
@@ -1576,6 +1581,7 @@ static inline void fzn_search_local_ask_messages(situ_view_t view, uint32_t *ids
 void fzn_search_local_ask_messages(situ_view_t view, uint32_t *ids, size_t cap,
 		size_t *count);
 #define FZN_SEARCH_LOCAL_ASK_WITHIN_NOT_A_CONVERSATION_MSG 0u
+#define FZN_SEARCH_LOCAL_ASK_NOTHING_ASKED_MSG 1u
 
 /* ---- struct nothing ---- */
 

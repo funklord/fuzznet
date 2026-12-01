@@ -1,6 +1,7 @@
 /* The library's files as a store of the one search: catalog_search.h, sec 1299. */
 #include "catalog_search.h"
 
+#include <stdint.h>
 #include <string.h>
 
 #include "../search/filter.h"
@@ -76,6 +77,19 @@ static void facets_of(const fzn_node_catalog_t *c, const uint8_t *entity, const 
 		}
 }
 
+/* THE ENTRY A LISTING SHOWS ITS FILE BY (sec 1582): the first live one the
+ * words would read, so each file is emitted once however many claims it
+ * has. */
+static int first_shown(const fzn_node_catalog_t *c, size_t i)
+{
+	size_t j = c->entries[i].same_entity;
+
+	for (; j != SIZE_MAX && j < c->count; j = c->entries[j].same_entity)
+		if (c->entries[j].live && c->entries[j].value_len && searched(&c->entries[j]))
+			return 0;
+	return 1;
+}
+
 int fzn_node_catalog_search(void *ctx, const fzn_search_query_t *q, const uint8_t *asker, fzn_search_emit_t emit,
                             void *emit_ctx)
 {
@@ -99,7 +113,10 @@ int fzn_node_catalog_search(void *ctx, const fzn_search_query_t *q, const uint8_
 
 		if (!e->live || !e->value_len || !searched(e))
 			continue;
-		s = fzn_search_score(&q->words, (const char *)e->value, e->value_len);
+		/* A LISTING, sec 1582: every file once, scored alike, the filter
+		 * choosing which; its facets are what it is chosen by. */
+		s = q->words.n ? fzn_search_score(&q->words, (const char *)e->value, e->value_len)
+		               : (unsigned)first_shown(c, i);
 		if (!s)
 			continue;
 		memset(&h, 0, sizeof(h));

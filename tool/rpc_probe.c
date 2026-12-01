@@ -171,6 +171,19 @@ int main(int argc, char **argv)
 		failed++;
 		fprintf(stderr, "rpc_probe: a filter that is none was not refused: %s\n", c.error);
 	}
+	/* A LISTING (sec 1582): no words and a filter reads, a fresh host's
+	 * library listing nothing; no words and no filter is refused before
+	 * anything is sent. */
+	ASK(fzn_rpc_search_list_where, NULL, "", "where kind=audio/ogg", NULL, &page);
+	if (page.count) {
+		failed++;
+		fprintf(stderr, "rpc_probe: a fresh host listed %zu file(s) of a kind\n", page.count);
+	}
+	made++;
+	if (fzn_rpc_search_list_where(&c, NULL, "", NULL, NULL, &page) != FZN_RPC_ERR_MALFORMED) {
+		failed++;
+		fprintf(stderr, "rpc_probe: a search of no words and no filter was not refused: %s\n", c.error);
+	}
 	/* THE STICKERS SENT LATELY (sec 1317): none on a fresh host. */
 	ASK(fzn_rpc_sticker_recent, &recent);
 	if (recent.count) {

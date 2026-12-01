@@ -10,7 +10,12 @@ int fzn_search_query_init(fzn_search_query_t *q, const char *words, size_t len, 
 	memset(q, 0, sizeof(*q));
 	fzn_search_words_of(words, len, &q->words);
 	q->k = k;
-	return q->words.n != 0u;
+	return 1;
+}
+
+int fzn_search_query_runs(const fzn_search_query_t *q)
+{
+	return q && (q->words.n || q->filter_len);
 }
 
 int fzn_search_before(const fzn_search_hit_t *a, const fzn_search_hit_t *b)
@@ -111,13 +116,13 @@ int fzn_search_run_partial(const fzn_search_store_t *stores, size_t n_stores, co
 	int ok = 1;
 
 	if (!q || !out || !count || !more || !partial || q->k == 0u || q->k > FZN_SEARCH_K_MAX
-	    || (n_stores && !stores))
+	    || (n_stores && !stores) || !fzn_search_query_runs(q))
 		return 0;
 	*partial = 0;
 	memset(&g, 0, sizeof(g));
 	g.q = q;
 	for (i = 0; i < n_stores; i++)
-		if (stores[i].name && stores[i].run && asked(q, stores[i].name)) {
+		if (stores[i].name && stores[i].run && asked(q, stores[i].name) && (q->words.n || stores[i].lists)) {
 			const int r = stores[i].run(stores[i].ctx, q, asker, take, &g);
 
 			if (!r)

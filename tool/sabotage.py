@@ -20775,6 +20775,20 @@ SABOTAGES = [
 		"the key a host heard is no word, and \"8A\" finds nothing -- sec 1458",
 	),
 	(
+		"search-listing-runs-every-store",
+		"search/search.c",
+		"asked(q, stores[i].name) && (q->words.n || stores[i].lists)) {",
+		"asked(q, stores[i].name)) {",
+		"a listing runs the stores found by words alone, each walking all it holds -- sec 1582",
+	),
+	(
+		"catalog-search-lists-nothing",
+		"node/catalog_search.c",
+		": (unsigned)first_shown(c, i);",
+		": 0u;",
+		"the library answers a listing with nothing, a kind never listed alone -- sec 1582",
+	),
+	(
 		"music-view-tempo-fastest-first",
 		"gui/music_view.cpp",
 		"g = { bpm > 0 ? bpm : 100000,",

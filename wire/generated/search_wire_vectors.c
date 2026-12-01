@@ -178,6 +178,30 @@ static void test_message_ask_within(void **state)
 	situ_check_bytes(buf, vector_message_ask_within, sizeof(buf));
 }
 
+/* message / ask_listing */
+static const uint8_t vector_message_ask_listing[42u] = {
+	0x1A, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xAA, 0xBB, 0xCC, 0x00,
+};
+
+static void test_message_ask_listing(void **state)
+{
+	uint8_t     buf[42u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_ask_listing, sizeof(buf));
+	situ_msg_init(&msg, buf, 42u);
+	situ_check_eq(fzn_search_wire_message_view(&msg, 0, 42u, &view), SITU_OK);
+	situ_check_eq(fzn_search_wire_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_search_wire_message_cmd_set(view, fzn_search_wire_message_cmd_get(view));
+	fzn_search_wire_message_op_set(&msg, view, fzn_search_wire_message_op_get(view));
+	situ_check_bytes(buf, vector_message_ask_listing, sizeof(buf));
+}
+
 /* message / answer_one */
 static const uint8_t vector_message_answer_one[30u] = {
 	0x1A, 0x02, 0x00, 0x00, 0x01, 0x05, 0x6E, 0x6F, 0x74, 0x65, 0x73, 0x01, 0x07, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE8, 0x04, 0x63, 0x61, 0x6B, 0x65,
@@ -256,6 +280,7 @@ int main(void)
 		situ_check_case(test_message_ask_cake),
 		situ_check_case(test_message_ask_after),
 		situ_check_case(test_message_ask_within),
+		situ_check_case(test_message_ask_listing),
 		situ_check_case(test_message_answer_one),
 		situ_check_case(test_message_answer_none),
 		situ_check_case(test_message_answer_partial),

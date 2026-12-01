@@ -111,7 +111,7 @@ static uint32_t next(void)
 static void test_one_order_one_hit_each(void)
 {
 	static fixed_t a, b;
-	fzn_search_store_t stores[2] = { { "lines", run_fixed, &a }, { "names", run_fixed, &b } };
+	fzn_search_store_t stores[2] = { { "lines", run_fixed, &a, 0 }, { "names", run_fixed, &b, 0 } };
 	fzn_search_query_t q;
 	fzn_search_hit_t out[FZN_SEARCH_K_MAX];
 	const char *only[] = { "names" };
@@ -150,9 +150,11 @@ static void test_one_order_one_hit_each(void)
 	q.to_ms = 6u;
 	CHECK(fzn_search_run(stores, 2, &q, NULL, out, &count, &more) && count == 2u && out[0].time_ms == 5u,
 	      "the window let in a hit outside it");
-	CHECK(!fzn_search_query_init(&q, "  ,", 3u, 10u) && !fzn_search_query_init(&q, "x", 1u, 0u)
-	              && !fzn_search_query_init(&q, "x", 1u, FZN_SEARCH_K_MAX + 1u),
-	      "a query of no word, or of a K out of range, was taken");
+	CHECK(!fzn_search_query_init(&q, "x", 1u, 0u) && !fzn_search_query_init(&q, "x", 1u, FZN_SEARCH_K_MAX + 1u),
+	      "a query of a K out of range was taken");
+	CHECK(fzn_search_query_init(&q, "  ,", 3u, 10u) && !fzn_search_query_runs(&q)
+	              && !fzn_search_run(stores, 2, &q, NULL, out, &count, &more),
+	      "a query of no word and no filter ran");
 }
 
 /* PAGING BY CURSOR, and THE DISTRIBUTED CLAIM: random items over three
@@ -163,7 +165,7 @@ static void test_one_order_one_hit_each(void)
 static void test_pages_merge_as_one(void)
 {
 	static fixed_t host[3], all, answer[3];
-	fzn_search_store_t whole = { "lines", run_fixed, &all }, from[3], answers[3];
+	fzn_search_store_t whole = { "lines", run_fixed, &all, 0 }, from[3], answers[3];
 	fzn_search_hit_t page[FZN_SEARCH_K_MAX], merged[FZN_SEARCH_K_MAX], last;
 	fzn_search_query_t q;
 	unsigned char seen[64];
@@ -176,8 +178,8 @@ static void test_pages_merge_as_one(void)
 	for (h = 0; h < 3u; h++) {
 		host[h].name = answer[h].name = "lines";
 		host[h].n = 0;
-		from[h] = (fzn_search_store_t){ "lines", run_fixed, &host[h] };
-		answers[h] = (fzn_search_store_t){ "lines", run_fixed, &answer[h] };
+		from[h] = (fzn_search_store_t){ "lines", run_fixed, &host[h], 0 };
+		answers[h] = (fzn_search_store_t){ "lines", run_fixed, &answer[h], 0 };
 	}
 	for (i = 0; i < 40u; i++) {
 		const unsigned s = 50u + (unsigned)(next() % 4u) * 50u;
@@ -253,7 +255,7 @@ static void test_keep_runs_where_the_stores_are(void)
 {
 	static fixed_t f;
 	static fzn_search_hit_t out[FZN_SEARCH_K_MAX];
-	const fzn_search_store_t store = { "notes", run_fixed, &f };
+	const fzn_search_store_t store = { "notes", run_fixed, &f, 0 };
 	fzn_search_query_t q;
 	size_t n = 0, i;
 	int more = 0, odd = 1;
@@ -272,6 +274,49 @@ static void test_keep_runs_where_the_stores_are(void)
 	      "a merge of hits from other hosts filtered them again");
 }
 
+/* A LISTING, sec 1582: no words and a filter runs, and only a store that
+ * lists is asked -- one found by words alone is never run. */
+static int run_counted(void *ctx, const fzn_search_query_t *q, const uint8_t *asker, fzn_search_emit_t emit,
+                       void *emit_ctx)
+{
+	static int runs;
+
+	if (!ctx)
+		return runs;
+	runs++;
+	return run_fixed(ctx, q, asker, emit, emit_ctx);
+}
+
+static void test_a_listing(void)
+{
+	static fixed_t files, lines;
+	static fzn_search_hit_t out[FZN_SEARCH_K_MAX];
+	static const uint8_t filter[1] = { 1u };
+	fzn_search_store_t stores[2] = { { "files", run_fixed, &files, 1 }, { "lines", run_counted, &lines, 0 } };
+	fzn_search_query_t q;
+	size_t n = 0, i;
+	int more = 0;
+
+	files.name = "files";
+	lines.name = "lines";
+	files.n = lines.n = 0;
+	for (i = 0; i < 4u; i++) {
+		hit(&files, (uint8_t)i, 1u, 0u);
+		hit(&lines, (uint8_t)(10u + i), 100u, 5u);
+	}
+	CHECK(fzn_search_query_init(&q, "", 0u, 10u), "fixture: a listing");
+	q.filter = filter;
+	q.filter_len = sizeof(filter);
+	q.keep = keep_odd;
+	CHECK(fzn_search_query_runs(&q) && fzn_search_run(stores, 2u, &q, NULL, out, &n, &more) && n == 2u
+	              && !strcmp(out[0].store, "files") && !strcmp(out[1].store, "files"),
+	      "a listing gave other than the listing store's two the filter kept");
+	CHECK(run_counted(NULL, NULL, NULL, NULL, NULL) == 0, "a store found by words alone was run for a listing");
+	CHECK(fzn_search_query_init(&q, "cake", 4u, 10u) && fzn_search_run(stores, 2u, &q, NULL, out, &n, &more)
+	              && n == 8u && run_counted(NULL, NULL, NULL, NULL, NULL) == 1,
+	      "a query of words left a store out");
+}
+
 /* A STORE THAT STOPPED SHORT, sec 1328: its 2 makes the run partial; a
  * store that finished, not. */
 static int run_short(void *ctx, const fzn_search_query_t *q, const uint8_t *asker, fzn_search_emit_t emit,
@@ -285,7 +330,7 @@ static void test_a_store_that_stopped_short(void)
 {
 	static fixed_t f;
 	static fzn_search_hit_t out[FZN_SEARCH_K_MAX];
-	fzn_search_store_t store = { "notes", run_short, &f };
+	fzn_search_store_t store = { "notes", run_short, &f, 0 };
 	fzn_search_query_t q;
 	size_t n = 0;
 	int more = 0, partial = 0;
@@ -343,6 +388,7 @@ int main(void)
 	test_the_snippet();
 	test_keep_runs_where_the_stores_are();
 	test_a_store_that_stopped_short();
+	test_a_listing();
 	{
 		const int before = failures;
 

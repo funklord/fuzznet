@@ -27,9 +27,9 @@ struct answer size=3..9953
   @0x0002   1         u8         count  max=50
   @0x0003   0..9950   hit        hits  sized-by=count
 
-struct ask size=38..1036
-  @0x0000   1         u8         words_len  min=1
-  @0x0001   1..255    u8         words  sized-by=words_len
+struct ask size=37..1036
+  @0x0000   1         u8         words_len
+  @0x0001   0..255    u8         words  sized-by=words_len
   ~         1         u8         store_count  max=8
   ~         0..136    store      stores  sized-by=store_count
   ~         8         u64        since_ms  big
@@ -46,6 +46,7 @@ struct ask size=38..1036
   ~         0..512    u8         filter  sized-by=filter_len
   ~         1         u8         within_len  max=32
   ~         0..32     u8         within  sized-by=within_len
+  ask refuses: nothing_asked when ask.words_len == 0 && ask.filter_len == 0
   ask refuses: within_not_a_conversation when ask.within_len != 0 && ask.within_len != 32
 
 struct hit size=17..199

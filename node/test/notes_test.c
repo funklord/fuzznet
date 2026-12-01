@@ -1510,7 +1510,7 @@ static void test_group_share(void)
 	 * same; within another group, neither. */
 	{
 		static fzn_search_hit_t hits[FZN_SEARCH_K_MAX];
-		fzn_search_store_t store = { "notes", fzn_node_notes_search, &notes };
+		fzn_search_store_t store = { "notes", fzn_node_notes_search, &notes, 0 };
 		fzn_search_query_t q;
 		uint8_t other[FZN_PUBKEY_LEN];
 		char g2[65];
@@ -3261,7 +3261,7 @@ static void test_the_join_floor_at_its_second(void)
 static void test_search(void)
 {
 	static fzn_search_hit_t hits[FZN_SEARCH_K_MAX];
-	fzn_search_store_t store = { "notes", fzn_node_notes_search, &notes };
+	fzn_search_store_t store = { "notes", fzn_node_notes_search, &notes, 0 };
 	fzn_search_query_t q;
 	char milk[65], list[65], gone[65], line[256], key[65];
 	size_t count = 0, i;

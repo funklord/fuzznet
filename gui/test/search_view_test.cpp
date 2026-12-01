@@ -116,12 +116,14 @@ int main(int argc, char **argv)
 	CHECK(view.search(QStringLiteral("heron"), QStringLiteral("bob")) && !strcmp(last, "fetch search with bob heron"),
 	      "a search with a contact did not name the contact");
 	/* A FILTER IN THE WORDS, sec 1482: kept as where, left out as not,
-	 * the rest searched; a filter alone is no search. */
+	 * the rest searched; a filter alone lists (sec 1582). */
 	CHECK(view.search(QStringLiteral("heron label:home -kind:list"))
 	              && !strcmp(last, "fetch search where label=home not kind=list heron"),
 	      "a filter in the words was not asked as the search's filter");
-	CHECK(!view.search(QStringLiteral("label:home")) && view.status() == QStringLiteral("Say what to search for."),
-	      "a filter with nothing to search for was asked");
+	CHECK(view.search(QStringLiteral("kind:audio/ogg")) && !strcmp(last, "fetch search where kind=audio/ogg"),
+	      "a filter alone was not asked as a listing");
+	CHECK(!view.search(QStringLiteral(" ")) && view.status() == QStringLiteral("Say what to search for."),
+	      "a search of neither words nor a filter was asked, or not said");
 	CHECK(view.search(QStringLiteral("10:30 heron")) && !strcmp(last, "fetch search 10:30 heron"),
 	      "a word holding a colon was taken as a filter");
 	CHECK(!view.search(QStringLiteral("heron"), QStringLiteral("nobody")) && view.status().contains(QStringLiteral("no such contact")),

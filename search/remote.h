@@ -56,7 +56,8 @@ typedef struct fzn_search_ask {
 int fzn_search_ask_filter(fzn_search_ask_t *a, const uint8_t *filter, size_t len);
 
 /* AN ASK for `q`, whose words were `words` as typed, into `out`: its
- * length, or 0 for words past FZN_SEARCH_TEXT_MAX or none, more than
+ * length, or 0 for words past FZN_SEARCH_TEXT_MAX, none without a filter
+ * (a listing has one, sec 1582), more than
  * FZN_SEARCH_ASK_STORES_MAX stores, or a name past its bound. */
 size_t fzn_search_ask_write(const char *words, size_t words_len, const fzn_search_query_t *q, uint8_t *out,
                             size_t cap);

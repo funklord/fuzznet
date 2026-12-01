@@ -229,14 +229,14 @@ size_t fzn_node_search_stores(fzn_node_search_t *s, fzn_search_store_t out[FZN_N
 	if (!s || !out)
 		return 0;
 	if (s->messages)
-		out[n++] = (fzn_search_store_t){ "lines", run_lines, s };
+		out[n++] = (fzn_search_store_t){ "lines", run_lines, s, 0 };
 	/* A SUBSYSTEM'S OWN STORE, as its module gives it: the kept stickers'
 	 * is `fzn_node_stickers_search`'s, added by whoever has stickers. */
 	for (i = 0; i < FZN_NODE_SEARCH_EXTRA; i++)
 		if (s->extra[i].run)
 			out[n++] = s->extra[i];
 	if (s->contacts)
-		out[n++] = (fzn_search_store_t){ "contacts", run_contacts, (void *)(uintptr_t)s->contacts };
+		out[n++] = (fzn_search_store_t){ "contacts", run_contacts, (void *)(uintptr_t)s->contacts, 0 };
 	return n;
 }
 
@@ -319,7 +319,8 @@ static int cursor_of(const uint8_t *w, size_t n, fzn_search_hit_t *h)
 }
 
 /* THE ROWS AND THEIR SPACE: what a search line takes, `[with NAME|@GROUP]
- * [in STORE]... [after CURSOR] WORDS`, read into `a` with K, and the contact
+ * [in STORE]... [after CURSOR] [where|not DIM=VALUE]... WORDS`, WORDS none
+ * in a listing, which has a filter (sec 1582), read into `a` with K, and the contact
  * NAME names, or the group @GROUP does (sec 1399), into `with` (`*has_with`
  * set); 1, or 0 for a line of the wrong shape -- a NAME that is no contact
  * here, or a GROUP no group, included. */
@@ -339,8 +340,9 @@ static int parse(const fzn_node_search_t *s, const uint8_t *at, size_t left, siz
 		const uint8_t *save = at;
 		size_t save_left = left;
 
+		/* THE LINE ENDED ON ITS OPTIONS: no words, a listing (sec 1582). */
 		if (!word(&at, &left, &w, &n))
-			return 0;
+			break;
 		if (is(w, n, "with") && !*has_with && word(&at, &left, &w, &n)) {
 			fzn_contact_t c;
 
@@ -401,8 +403,9 @@ static int parse(const fzn_node_search_t *s, const uint8_t *at, size_t left, siz
 	a->query.stores = n_names ? a->stores : NULL;
 	a->query.n_stores = n_names;
 	a->query.after = has_after ? &a->after : NULL;
+	/* NO WORDS IS A LISTING (sec 1582), which needs its filter. */
 	if (!f.n_pos && !f.n_neg)
-		return 1;
+		return fzn_search_query_runs(&a->query);
 	{
 		uint8_t bytes[FZN_SEARCH_FILTER_MAX];
 		size_t len = fzn_search_filter_encode(&f, bytes, sizeof(bytes));

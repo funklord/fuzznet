@@ -29304,7 +29304,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_search.user = &node_apply.root;
 #ifdef FZN_CATALOG_ON
 					/* THE LIBRARY'S FILES, by name and kind (sec 1299). */
-					node_search.extra[2] = (fzn_search_store_t){ "files", fzn_node_catalog_search, &node_catalog };
+					node_search.extra[2] = (fzn_search_store_t){ "files", fzn_node_catalog_search, &node_catalog, 1 };
 #endif
 					node_search.ask_hosts = search_ask_hosts;
 					node_search.contacts = node_messages.m.store;
@@ -29596,7 +29596,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_stickers.recent = stickers_recent;
 #endif
 #ifdef FZND_SEARCH
-					node_search.extra[0] = (fzn_search_store_t){ "stickers", fzn_node_stickers_search, &node_stickers };
+					node_search.extra[0] = (fzn_search_store_t){ "stickers", fzn_node_stickers_search, &node_stickers, 0 };
 #endif
 #endif
 				} else {
@@ -29670,7 +29670,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					/* AND THE NOTES' STORE OF THE ONE SEARCH, sec 1287
 					 * step 4: a consumer's reading, as the verbs are. */
 #ifdef FZND_SEARCH
-					node_search.extra[1] = (fzn_search_store_t){ "notes", fzn_node_notes_search, &node_notes };
+					node_search.extra[1] = (fzn_search_store_t){ "notes", fzn_node_notes_search, &node_notes, 0 };
 #endif
 #endif
 					admin.notes_remote = notes_remote_said;

@@ -231,7 +231,8 @@ bool fzn_search_view::search(const QString &text, const QString &with)
 	m_words = text.trimmed();
 	m_with = with;
 	m_where = filter_of(m_words);
-	if (filter_free(m_words).isEmpty()) {
+	/* A FILTER ALONE LISTS (sec 1582): `kind:audio` every audio file. */
+	if (filter_free(m_words).isEmpty() && m_where.isEmpty()) {
 		m_status->setText(tr("Say what to search for."));
 		return false;
 	}

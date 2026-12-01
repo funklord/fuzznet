@@ -6,6 +6,7 @@
 #include "../catalog.h"
 #include "../catalog_search.h"
 #include "../../search/filter.h"
+#include "../../search/remote.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -168,7 +169,7 @@ static void test_a_library_is_kept_whole(void)
 static void test_the_files_are_searched(void)
 {
 	static fzn_search_hit_t hits[FZN_SEARCH_K_MAX];
-	fzn_search_store_t store = { "files", fzn_node_catalog_search, &cat };
+	fzn_search_store_t store = { "files", fzn_node_catalog_search, &cat, 1 };
 	fzn_search_query_t q;
 	uint8_t a[32], b[32], song[32], talk[32], body[512];
 	size_t len, count = 0;
@@ -259,6 +260,38 @@ static void test_the_files_are_searched(void)
 			tempo |= !strcmp(hits[0].facets[i].dim, "bpm") && !strcmp(hits[0].facets[i].value, "128.00");
 		CHECK(tempo && !strcmp(hits[0].facets[0].dim, "kind"),
 		      "a claim the filter names was left off the hit, so the filter could never see it");
+	}
+	/* A LISTING, sec 1582: no words and a filter -- a kind alone -- gives
+	 * every file of that kind once, however many claims it has; a file of
+	 * another kind not; and both, where the filter names both. */
+	{
+		static fzn_search_ask_t ask;
+		static uint8_t filter[FZN_SEARCH_FILTER_MAX];
+		uint8_t photo[32];
+		size_t flen;
+
+		memset(photo, 0x60, sizeof(photo));
+		len = attribute("name", "pier.jpg", body, sizeof(body));
+		CHECK(len && fzn_node_catalog_take(&cat, a, photo, 9u, FZN_CATALOG_ATTRIBUTE_KIND, body, len)
+		                     == FZN_NODE_CATALOG_OK,
+		      "fixture: a photograph");
+		len = attribute("kind", "image/jpeg", body, sizeof(body));
+		CHECK(len && fzn_node_catalog_take(&cat, a, photo, 10u, FZN_CATALOG_ATTRIBUTE_KIND, body, len)
+		                     == FZN_NODE_CATALOG_OK,
+		      "fixture: its kind");
+		flen = fzn_search_filter_line("where kind=audio/ogg", 20u, filter, sizeof(filter));
+		CHECK(flen && fzn_search_query_init(&ask.query, "", 0u, 10u) && fzn_search_ask_filter(&ask, filter, flen),
+		      "fixture: a listing of a kind");
+		CHECK(fzn_search_run(&store, 1u, &ask.query, NULL, hits, &count, &more) && count == 1u
+		              && !memcmp(hits[0].key, song, 32u) && !strcmp(hits[0].snippet, "Harbour Lights.ogg")
+		              && hits[0].score == 1u,
+		      "a kind listed alone was not every file of it once, shown by its name");
+		flen = fzn_search_filter_line("where kind=audio/ogg|image/jpeg", 31u, filter, sizeof(filter));
+		CHECK(flen && fzn_search_query_init(&ask.query, "", 0u, 10u) && fzn_search_ask_filter(&ask, filter, flen)
+		              && fzn_search_run(&store, 1u, &ask.query, NULL, hits, &count, &more) && count == 2u,
+		      "a listing of two kinds did not give each named file once");
+		CHECK(fzn_search_run(&store, 1u, &ask.query, a, hits, &count, &more) && count == 0u,
+		      "a contact was listed this user's library");
 	}
 	fzn_node_catalog_free(&cat);
 }

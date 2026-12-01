@@ -19,7 +19,7 @@ struct store {
 // WITHIN a conversation every hit must be in -- a group's id, sec 1400 --
 // its 32 bytes, or none: it only narrows what the asker is answered.
 struct ask {
-	u8    words_len [min = 1];
+	u8    words_len;                // none in a listing, which has a filter (sec 1582)
 	u8    words[words_len];
 	u8    store_count [max = 8];
 	store stores[store_count];
@@ -43,3 +43,9 @@ struct ask {
 when ask.within_len != 0 && ask.within_len != 32
 	refuse within_not_a_conversation
 	"a conversation is named by its 32 bytes";
+
+// A LISTING HAS A FILTER (sec 1582): an ask of no words and no filter
+// selects nothing.
+when ask.words_len == 0 && ask.filter_len == 0
+	refuse nothing_asked
+	"an ask of no words lists by a filter";

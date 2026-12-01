@@ -98,7 +98,30 @@ static void test_an_ask_reads_back(void)
 	n = fzn_search_ask_write("cake", 4u, &q, out, sizeof(out));
 	CHECK(n && fzn_search_ask_read(out, n, &back) && !back.query.after && !back.query.n_stores,
 	      "an ask with no cursor and every store did not read back so");
-	CHECK(!fzn_search_ask_write("", 0u, &q, out, sizeof(out)), "an ask of no words was written");
+	CHECK(!fzn_search_ask_write("", 0u, &q, out, sizeof(out)), "an ask of no words and no filter was written");
+	{
+		/* A LISTING, sec 1582: no words and a filter, written and read
+		 * back to run; the same bytes with the filter gone refused. */
+		static uint8_t filter[FZN_SEARCH_FILTER_MAX];
+		static fzn_search_ask_t listed;
+		const size_t filter_len = fzn_search_filter_line("where kind=audio", 16u, filter, sizeof(filter));
+		fzn_search_query_t lq = q;
+
+		lq.filter = filter;
+		lq.filter_len = filter_len;
+		n = fzn_search_ask_write("", 0u, &lq, out, sizeof(out));
+		CHECK(filter_len && n && fzn_search_ask_read(out, n, &listed) && !listed.words_len
+		              && !listed.query.words.n && listed.query.filter_len == filter_len && listed.query.keep
+		              && fzn_search_query_runs(&listed.query),
+		      "a listing did not read back to run");
+		/* ITS FILTER CUT AWAY: FILTER_LEN 0, the WITHIN byte after it. */
+		if (n > filter_len + 3u) {
+			out[n - filter_len - 3u] = 0u;
+			out[n - filter_len - 2u] = 0u;
+			out[n - filter_len - 1u] = 0u;
+			CHECK(!fzn_search_ask_read(out, n - filter_len, &listed), "an ask of no words and no filter was read");
+		}
+	}
 	{
 		/* HALF A CURSOR: its store and key there, HAS_AFTER 0. */
 		static const uint8_t half[] = { 0x1a, 0x01, 0x01, 'x', 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -157,7 +180,7 @@ static void test_an_answer_reads_back(void)
 /* THE HOST'S PART equals the search run where the stores are, page by page. */
 static void test_a_host_answers_as_the_stores_would(void)
 {
-	static const fzn_search_store_t stores[] = { { "notes", run_notes, NULL } };
+	static const fzn_search_store_t stores[] = { { "notes", run_notes, NULL, 0 } };
 	static fzn_search_hit_t local[FZN_SEARCH_K_MAX], remote[FZN_SEARCH_K_MAX];
 	static uint8_t ask[1024], answer[FZN_SEARCH_ANSWER_MAX];
 	fzn_search_query_t q;
@@ -194,7 +217,7 @@ static void test_a_host_answers_as_the_stores_would(void)
  * which one hit cannot answer, refused. */
 static void test_a_filter_travels_with_the_ask(void)
 {
-	static const fzn_search_store_t stores[] = { { "notes", run_notes, NULL } };
+	static const fzn_search_store_t stores[] = { { "notes", run_notes, NULL, 0 } };
 	static fzn_search_hit_t remote[FZN_SEARCH_K_MAX];
 	static uint8_t ask[1024], answer[FZN_SEARCH_ANSWER_MAX], filter[256];
 	static fzn_search_ask_t back;

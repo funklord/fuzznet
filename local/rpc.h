@@ -954,7 +954,11 @@ int fzn_rpc_search_list(fzn_rpc_t *c, const char *with, const char *words, const
  * must not, `DIM=A|B` for any of several; NULL or empty for none. Each
  * host asked runs it on what it holds. A line's facets are `conversation`,
  * `from` (a writer's root key in hex) and `with` (`contact`, `group`); a
- * sticker's `pack` (sec 1319). */
+ * sticker's `pack` (sec 1319); a library file's its claims -- `kind`,
+ * `genre`, `artist`, `year` -- as the library holds them (sec 1331). WORDS
+ * empty or NULL with a filter is a LISTING (sec 1582): every library file
+ * the filter keeps, each once, so music is browsed by genre or a kind
+ * listed alone. */
 int fzn_rpc_search_fetch_where(fzn_rpc_t *c, const char *with, const char *words, const char *where,
                                const fzn_rpc_search_hit_t *after, size_t *asked);
 int fzn_rpc_search_list_where(fzn_rpc_t *c, const char *with, const char *words, const char *where,
