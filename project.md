@@ -80652,3 +80652,23 @@ Options rejected:
 **Tests:** `live_browse` c is the guard. It fails 3 of 3 at c166b372 and
 passes with the fix. No `make test` binary links the daemon's store chain,
 so no sabotage entry is added: it would only survive.
+
+## 1599. situ's accessors ask a repeated offset once: the take
+
+situ 83a6f524 (inbox 20261201T1951Z) finishes the codegen series begun at
+ffc7221b. A getter or setter of a member placed behind one of no fixed size
+asked its offset twice: once for the fit check, then again for the read or
+write. Each ask walks what lies in front. A variant's length asked its
+discriminant once per arm. All four backends now hold the answer in a
+local, where that is provably exact. situ measured verdicts unchanged.
+
+The schema gate's own commands, run against 83a6f524, change one file
+here: `wire/generated/frame.h`, where the tag's pointer now reads its
+offset once. No other generated source, header, map, contract or runtime
+moves, because fuzznet's other schemas place nothing behind a member of no
+fixed size that a generated accessor reaches twice. The gate had read
+every generated file stale at situ's head since ffc7221b, and passed only
+when pinned to a0014a4a (sec 1595). It passes unpinned again.
+
+**Tests:** `make schema SITU_DIR=../situ` against 83a6f524, `make test`,
+`installcheck`, `style`.

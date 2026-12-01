@@ -454,8 +454,9 @@ static inline uint32_t situ_fzn_frame_tag_offset(situ_view_t view)
  */
 static inline uint8_t *situ_fzn_frame_tag_ptr(situ_view_t view)
 {
-	return situ_in_bounds(view, situ_fzn_frame_tag_offset(view), 16u)
-		? situ_base(view) + situ_fzn_frame_tag_offset(view)
+	const uint32_t at_once_0 = situ_fzn_frame_tag_offset(view);
+	return situ_in_bounds(view, at_once_0, 16u)
+		? situ_base(view) + at_once_0
 		: NULL;
 }
 
