@@ -80341,3 +80341,22 @@ generated file unchanged.
 **Tests:** `fingerprint_test` frames `[01]`, `{"a":-01}` and `[00.5]`
 and refuses them, and reads `[0]`, `[-0]`, `[0.5]`, `[0e3]` and `[10]`.
 tpv, gpsd and notes_store tests unchanged and passing.
+
+## 1590. The command line's search reads a filter as typed
+
+The command line came from fuzzypickles (sec 1583) with `search --text`
+sending every typed word as a word, so `kind:audio`, `-kind:list` and
+`bpm:120..130` were searched for as text, and a shell could neither
+list the library by a filter alone (sec 1582) nor ask a span (sec 1585)
+-- what the window and, since sec 1588, a terminal can.
+
+`search --text` now splits its words by `fzn_search_filter_typed` (sec
+1588) and asks `fzn_rpc_search_fetch_where`: the same box, the same
+rule, in every client. A library file's hit is said as `file`. The
+help says the typed form; a line of words with no typed term asks
+exactly what it did.
+
+**Tests:** `live_node_cli` part f: a file stored and filed in the
+library, `search --text kind:audio/ogg` lists it by its kind alone and
+`kind:image/jpeg` lists nothing. Sabotage
+`node-cli-search-filter-dropped`, caught by it.

@@ -33,6 +33,7 @@
 #include "../hex/hex.h"
 #include "../local/rpc_err.h"
 #include "../location/location.h" /* location-record builds a fix */
+#include "../search/filter.h"     /* a search as typed, sec 1588 */
 
 /* THE PROGRAM THIS IS RUN AS, its face: whose name every message opens
  * with, as each did when the program was its own (sec 1583). */
@@ -164,7 +165,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  search --text WORDS [--peer NAME]         (this user's lines, notes, stickers and\n"
 	      "                                             contacts on every host of theirs; with\n"
 	      "                                             --peer, what is shared with that contact,\n"
-	      "                                             asked of their hosts alone)\n"
+	      "                                             asked of their hosts alone. NAME:VALUE in\n"
+	      "                                             WORDS keeps a hit at that facet, -NAME:VALUE\n"
+	      "                                             leaves it out, bpm:120..130 is a span; a\n"
+	      "                                             filter alone lists the library's files)\n"
 	      "  message-send --to NAME --text TEXT\n"
 	      "  message-reply (--to NAME | --to-group NAME) --id HEX --text TEXT\n"
 	      "                (answer a line, by the id inbox --ids or group-lines prints)\n"
@@ -2656,6 +2660,7 @@ static const char *search_where(const char *store) {
 	if (strcmp(store, "notes") == 0) return "note";
 	if (strcmp(store, "stickers") == 0) return "sticker";
 	if (strcmp(store, "contacts") == 0) return "contact";
+	if (strcmp(store, "files") == 0) return "file";
 	return store;
 }
 
@@ -2665,7 +2670,20 @@ static int do_search(const cli_opts_t *o) {
 		return 1;
 	}
 	size_t asked = 0;
-	int rc = fzn_rpc_search_fetch(&g_call, o->peer, o->text, NULL, &asked);
+	/* AS TYPED, sec 1590: `kind:audio` a filter, `-kind:list` one left
+	 * out, `bpm:120..130` a span, by the rule the window reads its box by
+	 * (sec 1588) -- and a filter alone lists (sec 1582). */
+	const size_t text_len = strlen(o->text);
+	char *words = malloc(text_len + 1u), *where = malloc(4u * text_len + 16u);
+	if (!words || !where || fzn_search_filter_typed(o->text, words, text_len + 1u, where, 4u * text_len + 16u) != 0) {
+		free(words);
+		free(where);
+		say("search: those words could not be read\n");
+		return 1;
+	}
+	int rc = fzn_rpc_search_fetch_where(&g_call, o->peer, words, where, NULL, &asked);
+	free(words);
+	free(where);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	static fzn_rpc_search_page_t page;
 	for (int polls = 0;; polls++) {

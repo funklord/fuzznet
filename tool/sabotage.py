@@ -20838,6 +20838,13 @@ SABOTAGES = [
 		"\"10:30\" typed in a search is taken as a filter on a facet named 10 -- sec 1588",
 	),
 	(
+		"node-cli-search-filter-dropped",
+		"cli/node_cli.c",
+		"fzn_rpc_search_fetch_where(&g_call, o->peer, words, where, NULL, &asked);",
+		"fzn_rpc_search_fetch_where(&g_call, o->peer, words, NULL, NULL, &asked);",
+		"a shell's kind:audio is dropped, and a filter alone lists nothing -- sec 1590",
+	),
+	(
 		"music-view-tempo-fastest-first",
 		"gui/music_view.cpp",
 		"g = { bpm > 0 ? bpm : 100000,",

@@ -10,6 +10,8 @@
     d  `search --text`, `peer-list` and `library-list` answer a fresh host
     e  a command nobody knows is status 1 with the usage; a node not there is
        said with the face's name before the words
+    f  `search --text kind:audio/ogg` lists a file the library holds by its
+       kind alone, and another kind lists nothing (sec 1590)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -98,6 +100,29 @@ def main(argv):
 			for args in (["search", "--text", "probe"], ["peer-list"], ["library-list"]):
 				cli(prog, args + at)
 			print("livecheck: d: search, peer-list and library-list answered a fresh host")
+
+			# f: a search as typed (sec 1590): a file in the library listed by
+			# its kind alone, and not by a kind it is not.
+			song = os.path.join(scratch, "harbour.ogg")
+			with open(song, "wb") as f:
+				f.write(os.urandom(3000))
+			r = cli(prog, ["blob-add", "--file", song, "--private"] + at)
+			said = dict(ln.split(":", 1) for ln in r.stdout.splitlines()[:2])
+			root, key = said["root"].strip(), said["key"].strip()
+			cli(prog, ["library-add", "--root", root, "--key", key, "--name", "harbour.ogg", "--kind",
+			           "audio/ogg", "--size", "3000"] + at)
+			deadline = time.monotonic() + 20.0
+			while True:
+				r = cli(prog, ["search", "--text", "kind:audio/ogg"] + at)
+				if "harbour.ogg" in r.stdout or time.monotonic() > deadline:
+					break
+				time.sleep(0.5)
+			if not any(ln.startswith("file ") and "harbour.ogg" in ln for ln in r.stdout.splitlines()):
+				raise failed("f: kind:audio/ogg alone listed %r" % r.stdout)
+			r = cli(prog, ["search", "--text", "kind:image/jpeg"] + at)
+			if "harbour.ogg" in r.stdout or "nothing found" not in r.stdout:
+				raise failed("f: kind:image/jpeg listed %r" % r.stdout)
+			print("livecheck: f: a file listed by its kind alone, typed as the window takes it")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:
