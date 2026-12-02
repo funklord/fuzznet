@@ -8,6 +8,8 @@
 
 #include "objects.h"
 
+static situ_err_t fzn_objects_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+
 situ_err_t fzn_objects_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -217,6 +219,14 @@ situ_err_t fzn_objects_row_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[2];
+
+		if (fzn_objects_row_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_OBJECTS_ROW_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -466,3 +476,158 @@ situ_err_t fzn_objects_message_validate(situ_view_t view)
 	return fzn_objects_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_objects_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_value_len = 0u;
+	uint32_t o_value = 0u;
+	uint32_t o_at_ms = 0u;
+	uint32_t o_by = 0u;
+	uint32_t o_allowed_len = 0u;
+	uint32_t o_allowed = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_OBJECTS_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_value_len = at;
+	marks[0] = o_value_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_value = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_objects_row_value_len_get_from(view, marks[0])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_at_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_by = at;
+	if (32u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 32u;
+	o_allowed_len = at;
+	marks[1] = o_allowed_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_allowed = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_objects_row_allowed_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_OBJECTS_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* row.name_len [min = 1] */
+	if (fzn_objects_row_name_len_get(view) < 1) {
+		*which = FZN_OBJECTS_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* row.name_len [max = 32] */
+	if (fzn_objects_row_name_len_get(view) > 32) {
+		*which = FZN_OBJECTS_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* row.name: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
+		*which = FZN_OBJECTS_ROW_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* row.value_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_value_len, 1u)) {
+		*which = FZN_OBJECTS_ROW_VALUE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* row.value_len [max = 64] */
+	if (fzn_objects_row_value_len_get_from(view, o_value_len) > 64) {
+		*which = FZN_OBJECTS_ROW_VALUE_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* row.value: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_value) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_objects_row_value_len_get_from(view, o_value_len))))) {
+		*which = FZN_OBJECTS_ROW_VALUE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* row.at_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_at_ms, 8u)) {
+		*which = FZN_OBJECTS_ROW_AT_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* row.by: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_by, 32u)) {
+		*which = FZN_OBJECTS_ROW_BY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* row.allowed_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_allowed_len, 1u)) {
+		*which = FZN_OBJECTS_ROW_ALLOWED_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* row.allowed_len [min = 1] */
+	if (fzn_objects_row_allowed_len_get_from(view, o_allowed_len) < 1) {
+		*which = FZN_OBJECTS_ROW_ALLOWED_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* row.allowed: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_allowed) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_objects_row_allowed_len_get_from(view, o_allowed_len))))) {
+		*which = FZN_OBJECTS_ROW_ALLOWED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}

@@ -8,6 +8,9 @@
 
 #include "provision_record.h"
 
+static situ_err_t fzn_provision_record_fzn_provision_card_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+static situ_err_t fzn_provision_record_fzn_provision_card_prekey_view_fast(situ_view_t view, uint32_t o_prekey, situ_view_t *out);
+
 situ_err_t fzn_provision_record_fzn_provision_card_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -19,6 +22,14 @@ situ_err_t fzn_provision_record_fzn_provision_card_check(situ_view_t view, uint3
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[2];
+
+		if (fzn_provision_record_fzn_provision_card_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_PROVISION_RECORD_FZN_PROVISION_CARD_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -216,3 +227,286 @@ situ_err_t fzn_provision_record_fzn_provision_card_validate(situ_view_t view)
 	return fzn_provision_record_fzn_provision_card_check(view, NULL);
 }
 
+
+static situ_err_t fzn_provision_record_fzn_provision_card_prekey_view_fast(situ_view_t view, uint32_t o_prekey, situ_view_t *out)
+{
+	return situ_view_sub(view, o_prekey, FZN_PREKEY_RECORD_FZN_PREKEY_RECORD_SIZE_FIXED, out);
+}
+
+static situ_err_t fzn_provision_record_fzn_provision_card_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_proof_count = 0u;
+	uint32_t o_proof = 0u;
+	uint32_t o_prekey = 0u;
+	uint32_t o_expires_at = 0u;
+	uint32_t o_host_len = 0u;
+	uint32_t o_host = 0u;
+	uint32_t o_port = 0u;
+	uint32_t o_signature = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_PROVISION_RECORD_FZN_PROVISION_CARD_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	if (35u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 35u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u])) * 179u;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_proof_count = at;
+	marks[0] = o_proof_count;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_proof = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_provision_record_fzn_provision_card_proof_count_get_from(view, marks[0]))) * 130u;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_prekey = at;
+	if (138u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 138u;
+	o_expires_at = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_host_len = at;
+	marks[1] = o_host_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_host = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_provision_record_fzn_provision_card_host_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_port = at;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_signature = at;
+	if (64u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 64u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_PROVISION_RECORD_FZN_PROVISION_CARD_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.version [must_eq = 1] */
+	if (fzn_provision_record_fzn_provision_card_version_get(view) != 1) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_provision_card.object [must_eq = 151] */
+	if (fzn_provision_record_fzn_provision_card_object_get(view) != 151) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_OBJECT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_provision_card.hop_count [min = 1] */
+	if (fzn_provision_record_fzn_provision_card_hop_count_get(view) < 1) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_HOP_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_provision_card.hop_count [max = 8] */
+	if (fzn_provision_record_fzn_provision_card_hop_count_get(view) > 8) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_HOP_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_provision_card.chain: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 35u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u])) * 179u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_CHAIN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.chain: each `fzn_chain_hop` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]));
+		uint32_t at = 35u;
+		uint32_t n  = 0u;
+
+		while (n < total && at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+				break;
+			}
+			size = FZN_HOP_RECORD_FZN_CHAIN_HOP_SIZE_FIXED;
+			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_hop_record_fzn_chain_hop_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_CHAIN_CHECK;
+					return err;
+				}
+			}
+			at = at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	/* fzn_provision_card.proof_count: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_proof_count, 1u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PROOF_COUNT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.proof_count [max = 3] */
+	if (fzn_provision_record_fzn_provision_card_proof_count_get_from(view, o_proof_count) > 3) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PROOF_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_provision_card.proof: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_proof) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_provision_record_fzn_provision_card_proof_count_get_from(view, o_proof_count))) * 130u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PROOF_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.proof: each `fzn_root_add` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_provision_record_fzn_provision_card_proof_count_get_from(view, o_proof_count)));
+		uint32_t at = o_proof;
+		uint32_t n  = 0u;
+
+		while (n < total && at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+				break;
+			}
+			size = FZN_ROOT_ACT_RECORD_FZN_ROOT_ADD_SIZE_FIXED;
+			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_root_act_record_fzn_root_add_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PROOF_CHECK;
+					return err;
+				}
+			}
+			at = at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	/* fzn_provision_card.prekey: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_prekey, 138u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PREKEY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.prekey : fzn_prekey_record -- its own constraints */
+	{
+		situ_view_t nested;
+		situ_err_t err = fzn_provision_record_fzn_provision_card_prekey_view_fast(view, o_prekey, &nested);
+
+		if (err != SITU_OK) {
+			*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PREKEY_CHECK;
+			return err;
+		}
+		err = fzn_prekey_record_fzn_prekey_record_validate(nested);
+		if (err != SITU_OK) {
+			*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PREKEY_CHECK;
+			return err;
+		}
+	}
+	/* fzn_provision_card.expires_at: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_expires_at, 8u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_EXPIRES_AT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.host_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_host_len, 1u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_HOST_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.host_len [max = 253] */
+	if (fzn_provision_record_fzn_provision_card_host_len_get_from(view, o_host_len) > 253) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_HOST_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_provision_card.host: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_host) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_provision_record_fzn_provision_card_host_len_get_from(view, o_host_len))))) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_HOST_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.port: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_port, 2u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_PORT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_provision_card.signature: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_signature, 64u)) {
+		*which = FZN_PROVISION_RECORD_FZN_PROVISION_CARD_SIGNATURE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}

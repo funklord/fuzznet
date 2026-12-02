@@ -28,6 +28,8 @@ static uint32_t fzn_json_array_body_as_elements_fast(situ_view_t view, uint32_t 
 static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static uint32_t fzn_json_value_body_as_object_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
 static uint32_t fzn_json_value_body_as_array_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static uint32_t fzn_json_value_body_as_string_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
+static uint32_t fzn_json_value_body_as_number_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth);
 
 situ_err_t fzn_json_closed_check(situ_view_t view, uint32_t *which)
 {
@@ -1787,6 +1789,42 @@ static uint32_t fzn_json_value_body_as_array_fast(situ_view_t view, uint32_t at,
 	return span;
 }
 
+static uint32_t fzn_json_value_body_as_string_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	situ_view_t one;
+	uint32_t span;
+
+	(void)depth;
+	*selected = 2u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	span = fzn_json_text_extent(rest);
+	if (situ_view_sub(view, at, span, &one) != SITU_OK) {
+		*ok = SITU_ERR_BOUNDS;
+		return span;
+	}
+	*ok = fzn_json_text_validate(one);
+	return span;
+}
+
+static uint32_t fzn_json_value_body_as_number_fast(situ_view_t view, uint32_t at, situ_err_t *ok, uint32_t *selected, uint32_t depth)
+{
+	situ_view_t rest;
+	situ_view_t one;
+	uint32_t span;
+
+	(void)depth;
+	*selected = 6u;
+	(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+	span = fzn_json_number_extent(rest);
+	if (situ_view_sub(view, at, span, &one) != SITU_OK) {
+		*ok = SITU_ERR_BOUNDS;
+		return span;
+	}
+	*ok = fzn_json_number_validate(one);
+	return span;
+}
+
 static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
 {
 	uint32_t at = 0u;
@@ -1807,7 +1845,7 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	at = at + term;
 	o_body = at;
 	ok = SITU_OK;
-	term = (fzn_json_value_kind_get(view) == 123u ? (fzn_json_value_body_as_object_fast(view, at, &ok, &sel_body, depth)) : (fzn_json_value_kind_get(view) == 91u ? (fzn_json_value_body_as_array_fast(view, at, &ok, &sel_body, depth)) : (fzn_json_value_kind_get(view) == 34u ? (fzn_json_value_body_as_string_extent(view)) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (fzn_json_value_body_as_number_extent(view))))))));
+	term = (fzn_json_value_kind_get(view) == 123u ? (fzn_json_value_body_as_object_fast(view, at, &ok, &sel_body, depth)) : (fzn_json_value_kind_get(view) == 91u ? (fzn_json_value_body_as_array_fast(view, at, &ok, &sel_body, depth)) : (fzn_json_value_kind_get(view) == 34u ? (fzn_json_value_body_as_string_fast(view, at, &ok, &sel_body, depth)) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (fzn_json_value_body_as_number_fast(view, at, &ok, &sel_body, depth))))))));
 	if (ok != SITU_OK) {
 		return ok;
 	}
@@ -1838,7 +1876,7 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	}
 	/* value.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, o_body) < ((fzn_json_value_kind_get(view) == 123u ? (e_body) : (fzn_json_value_kind_get(view) == 91u ? (e_body) : (fzn_json_value_kind_get(view) == 34u ? (fzn_json_value_body_as_string_extent(view)) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (fzn_json_value_body_as_number_extent(view)))))))))) {
+	if (situ_remaining_u32(view.limit, o_body) < ((fzn_json_value_kind_get(view) == 123u ? (e_body) : (fzn_json_value_kind_get(view) == 91u ? (e_body) : (fzn_json_value_kind_get(view) == 34u ? (e_body) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (e_body))))))))) {
 		*which = FZN_JSON_VALUE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
@@ -1854,21 +1892,6 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	 * its own constraints, and its own validator is what knows
 	 * them. A different arm is nothing to check; this arm not
 	 * fitting the frame is a malformed message. */
-	{
-		situ_view_t arm;
-		const situ_err_t got = !(fzn_json_value_kind_get(view) != 34u) ? fzn_json_value_body_as_string_view(view, &arm) : SITU_ERR_VERSION;
-
-		if (got == SITU_OK) {
-			const situ_err_t err = fzn_json_text_validate(arm);
-
-			if (err != SITU_OK) {
-				*which = FZN_JSON_VALUE_BODY_AS_STRING_CHECK;
-				return err;
-			}
-		} else if (got != SITU_ERR_VERSION) {
-			return got;
-		}
-	}
 	/* value.body.as_true: the arm the discriminant selects carries
 	 * its own constraints, and its own validator is what knows
 	 * them. A different arm is nothing to check; this arm not
@@ -1930,20 +1953,5 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	 * its own constraints, and its own validator is what knows
 	 * them. A different arm is nothing to check; this arm not
 	 * fitting the frame is a malformed message. */
-	{
-		situ_view_t arm;
-		const situ_err_t got = !((fzn_json_value_kind_get(view) == 123u || fzn_json_value_kind_get(view) == 91u || fzn_json_value_kind_get(view) == 34u || fzn_json_value_kind_get(view) == 116u || fzn_json_value_kind_get(view) == 102u || fzn_json_value_kind_get(view) == 110u)) ? fzn_json_value_body_as_number_view(view, &arm) : SITU_ERR_VERSION;
-
-		if (got == SITU_OK) {
-			const situ_err_t err = fzn_json_number_validate(arm);
-
-			if (err != SITU_OK) {
-				*which = FZN_JSON_VALUE_BODY_AS_NUMBER_CHECK;
-				return err;
-			}
-		} else if (got != SITU_ERR_VERSION) {
-			return got;
-		}
-	}
 	return SITU_OK;
 }

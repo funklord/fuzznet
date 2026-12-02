@@ -8,6 +8,8 @@
 
 #include "files_local.h"
 
+static situ_err_t fzn_files_local_music_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+
 situ_err_t fzn_files_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -336,6 +338,14 @@ situ_err_t fzn_files_local_music_row_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[17];
+
+		if (fzn_files_local_music_row_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_FILES_LOCAL_MUSIC_ROW_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -1304,3 +1314,607 @@ situ_err_t fzn_files_local_message_validate(situ_view_t view)
 	return fzn_files_local_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_files_local_music_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_artist_len = 0u;
+	uint32_t o_artist = 0u;
+	uint32_t o_album_len = 0u;
+	uint32_t o_album = 0u;
+	uint32_t o_album_artist_len = 0u;
+	uint32_t o_album_artist = 0u;
+	uint32_t o_genre_len = 0u;
+	uint32_t o_genre = 0u;
+	uint32_t o_composer_len = 0u;
+	uint32_t o_composer = 0u;
+	uint32_t o_bpm_len = 0u;
+	uint32_t o_bpm = 0u;
+	uint32_t o_key_len = 0u;
+	uint32_t o_key = 0u;
+	uint32_t o_beat_len = 0u;
+	uint32_t o_beat = 0u;
+	uint32_t o_loudness_len = 0u;
+	uint32_t o_loudness = 0u;
+	uint32_t o_peak_len = 0u;
+	uint32_t o_peak = 0u;
+	uint32_t o_acoustid_len = 0u;
+	uint32_t o_acoustid = 0u;
+	uint32_t o_recording_len = 0u;
+	uint32_t o_recording = 0u;
+	uint32_t o_video_len = 0u;
+	uint32_t o_video = 0u;
+	uint32_t o_tracklist_len = 0u;
+	uint32_t o_tracklist = 0u;
+	uint32_t o_lyrics_len = 0u;
+	uint32_t o_lyrics = 0u;
+	uint32_t o_beatmap_len = 0u;
+	uint32_t o_beatmap = 0u;
+	uint32_t o_name_len = 0u;
+	uint32_t o_name = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_FILES_LOCAL_MUSIC_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	marks[2] = view.limit;
+	marks[3] = view.limit;
+	marks[4] = view.limit;
+	marks[5] = view.limit;
+	marks[6] = view.limit;
+	marks[7] = view.limit;
+	marks[8] = view.limit;
+	marks[9] = view.limit;
+	marks[10] = view.limit;
+	marks[11] = view.limit;
+	marks[12] = view.limit;
+	marks[13] = view.limit;
+	marks[14] = view.limit;
+	marks[15] = view.limit;
+	marks[16] = view.limit;
+	if (54u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 54u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[53u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_artist_len = at;
+	marks[0] = o_artist_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_artist = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_artist_len_get_from(view, marks[0])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_album_len = at;
+	marks[1] = o_album_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_album = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_album_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_album_artist_len = at;
+	marks[2] = o_album_artist_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_album_artist = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_album_artist_len_get_from(view, marks[2])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_genre_len = at;
+	marks[3] = o_genre_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_genre = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_genre_len_get_from(view, marks[3])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_composer_len = at;
+	marks[4] = o_composer_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_composer = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_composer_len_get_from(view, marks[4])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_bpm_len = at;
+	marks[5] = o_bpm_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_bpm = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_bpm_len_get_from(view, marks[5])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_key_len = at;
+	marks[6] = o_key_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_key = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_key_len_get_from(view, marks[6])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_beat_len = at;
+	marks[7] = o_beat_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_beat = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_beat_len_get_from(view, marks[7])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_loudness_len = at;
+	marks[8] = o_loudness_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_loudness = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_loudness_len_get_from(view, marks[8])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_peak_len = at;
+	marks[9] = o_peak_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_peak = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_peak_len_get_from(view, marks[9])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_acoustid_len = at;
+	marks[10] = o_acoustid_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_acoustid = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_acoustid_len_get_from(view, marks[10])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_recording_len = at;
+	marks[11] = o_recording_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_recording = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_recording_len_get_from(view, marks[11])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_video_len = at;
+	marks[12] = o_video_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_video = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_video_len_get_from(view, marks[12])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_tracklist_len = at;
+	marks[13] = o_tracklist_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_tracklist = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_tracklist_len_get_from(view, marks[13])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_lyrics_len = at;
+	marks[14] = o_lyrics_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_lyrics = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_lyrics_len_get_from(view, marks[14])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_beatmap_len = at;
+	marks[15] = o_beatmap_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_beatmap = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_beatmap_len_get_from(view, marks[15])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_name_len = at;
+	marks[16] = o_name_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_name = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_name_len_get_from(view, marks[16])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_FILES_LOCAL_MUSIC_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.held_here [max = 1] */
+	if (fzn_files_local_music_row_held_here_get(view) > 1) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_HELD_HERE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.title: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 54u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[53u])))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_TITLE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.artist_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_artist_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ARTIST_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.artist: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_artist) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_artist_len_get_from(view, o_artist_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ARTIST_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.album_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_album_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ALBUM_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.album: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_album) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_album_len_get_from(view, o_album_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ALBUM_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.album_artist_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_album_artist_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ALBUM_ARTIST_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.album_artist: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_album_artist) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_album_artist_len_get_from(view, o_album_artist_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ALBUM_ARTIST_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.genre_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_genre_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_GENRE_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.genre: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_genre) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_genre_len_get_from(view, o_genre_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_GENRE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.composer_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_composer_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_COMPOSER_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.composer: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_composer) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_composer_len_get_from(view, o_composer_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_COMPOSER_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.bpm_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_bpm_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BPM_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.bpm_len [max = 16] */
+	if (fzn_files_local_music_row_bpm_len_get_from(view, o_bpm_len) > 16) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BPM_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.bpm: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_bpm) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_bpm_len_get_from(view, o_bpm_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BPM_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.key_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_key_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_KEY_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.key_len [max = 16] */
+	if (fzn_files_local_music_row_key_len_get_from(view, o_key_len) > 16) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_KEY_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.key: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_key) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_key_len_get_from(view, o_key_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_KEY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.beat_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_beat_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BEAT_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.beat_len [max = 16] */
+	if (fzn_files_local_music_row_beat_len_get_from(view, o_beat_len) > 16) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BEAT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.beat: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_beat) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_beat_len_get_from(view, o_beat_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BEAT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.loudness_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_loudness_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_LOUDNESS_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.loudness_len [max = 16] */
+	if (fzn_files_local_music_row_loudness_len_get_from(view, o_loudness_len) > 16) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_LOUDNESS_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.loudness: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_loudness) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_loudness_len_get_from(view, o_loudness_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_LOUDNESS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.peak_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_peak_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_PEAK_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.peak_len [max = 16] */
+	if (fzn_files_local_music_row_peak_len_get_from(view, o_peak_len) > 16) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_PEAK_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.peak: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_peak) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_peak_len_get_from(view, o_peak_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_PEAK_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.acoustid_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_acoustid_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ACOUSTID_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.acoustid_len [max = 36] */
+	if (fzn_files_local_music_row_acoustid_len_get_from(view, o_acoustid_len) > 36) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ACOUSTID_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.acoustid: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_acoustid) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_acoustid_len_get_from(view, o_acoustid_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_ACOUSTID_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.recording_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_recording_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_RECORDING_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.recording_len [max = 36] */
+	if (fzn_files_local_music_row_recording_len_get_from(view, o_recording_len) > 36) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_RECORDING_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.recording: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_recording) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_recording_len_get_from(view, o_recording_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_RECORDING_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.video_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_video_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_VIDEO_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.video_len [max = 32] */
+	if (fzn_files_local_music_row_video_len_get_from(view, o_video_len) > 32) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_VIDEO_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.video: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_video) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_video_len_get_from(view, o_video_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_VIDEO_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.tracklist_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_tracklist_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_TRACKLIST_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.tracklist_len [max = 32] */
+	if (fzn_files_local_music_row_tracklist_len_get_from(view, o_tracklist_len) > 32) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_TRACKLIST_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.tracklist: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_tracklist) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_tracklist_len_get_from(view, o_tracklist_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_TRACKLIST_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.lyrics_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_lyrics_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_LYRICS_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.lyrics_len [max = 32] */
+	if (fzn_files_local_music_row_lyrics_len_get_from(view, o_lyrics_len) > 32) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_LYRICS_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.lyrics: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_lyrics) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_lyrics_len_get_from(view, o_lyrics_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_LYRICS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.beatmap_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_beatmap_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BEATMAP_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.beatmap_len [max = 32] */
+	if (fzn_files_local_music_row_beatmap_len_get_from(view, o_beatmap_len) > 32) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BEATMAP_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* music_row.beatmap: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_beatmap) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_beatmap_len_get_from(view, o_beatmap_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_BEATMAP_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.name_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_name_len, 1u)) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* music_row.name: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_name) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_files_local_music_row_name_len_get_from(view, o_name_len))))) {
+		*which = FZN_FILES_LOCAL_MUSIC_ROW_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}

@@ -81006,3 +81006,18 @@ taken here.
 heard address equals the advertised one, so no live script here shows
 the difference. The case it serves, a member behind a NAT, is the hull
 estates journey's shape (sec 1038), and it was not run for this change.
+
+## 1608. situ 1c613093: the take
+
+situ 1c613093 (inbox 20261202T0909Z) is four commits past 0e8a4639 (sec
+1605). The changes are in generated code only. A C struct that places
+five or more members by measure now tries its one-pass check from
+`check` (its 26.1222). In every backend, a variant arm that is a struct
+outside the one-pass set is measured and validated by the walk, not
+checked a second time (26.1223). Regenerated against a scratch clone
+pinned at 1c613093, six files move: `files_local.c`, `json.c`,
+`messages_local.c`, `objects.c`, `provision_record.c` and
+`settings_local.c`. No contract, map or runtime changes.
+
+**Tests:** `make schema` against 1c613093, `make test`, `installcheck`,
+`style`.

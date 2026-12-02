@@ -8,6 +8,8 @@
 
 #include "messages_local.h"
 
+static situ_err_t fzn_messages_local_line_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
+
 situ_err_t fzn_messages_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -205,6 +207,14 @@ situ_err_t fzn_messages_local_line_row_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+		uint32_t marks[2];
+
+		if (fzn_messages_local_line_row_check_fast(view, NULL, 0, &span, marks, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_MESSAGES_LOCAL_LINE_ROW_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -574,3 +584,160 @@ situ_err_t fzn_messages_local_message_validate(situ_view_t view)
 	return fzn_messages_local_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_messages_local_line_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_sender_len = 0u;
+	uint32_t o_sender = 0u;
+	uint32_t o_text_len = 0u;
+	uint32_t o_text = 0u;
+	uint32_t o_read_by = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_MESSAGES_LOCAL_LINE_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	if (69u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 69u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[68u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_sender_len = at;
+	marks[0] = o_sender_len;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_sender = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_messages_local_line_row_sender_len_get_from(view, marks[0])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_text_len = at;
+	marks[1] = o_text_len;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_text = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_messages_local_line_row_text_len_get_from(view, marks[1])));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_read_by = at;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MESSAGES_LOCAL_LINE_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* line_row.group [max = 1] */
+	if (fzn_messages_local_line_row_group_get(view) > 1) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_GROUP_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* line_row.outgoing [max = 1] */
+	if (fzn_messages_local_line_row_outgoing_get(view) > 1) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_OUTGOING_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* line_row.state [max = 6] */
+	if (fzn_messages_local_line_row_state_get(view) > 6) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* line_row.readable [max = 1] */
+	if (fzn_messages_local_line_row_readable_get(view) > 1) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_READABLE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* line_row.name_len [max = 64] */
+	if (fzn_messages_local_line_row_name_len_get(view) > 64) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_NAME_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* line_row.name: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 69u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[68u])))) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* line_row.sender_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_sender_len, 1u)) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_SENDER_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* line_row.sender_len [max = 64] */
+	if (fzn_messages_local_line_row_sender_len_get_from(view, o_sender_len) > 64) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_SENDER_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* line_row.sender: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_sender) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_messages_local_line_row_sender_len_get_from(view, o_sender_len))))) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_SENDER_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* line_row.text_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_text_len, 2u)) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_TEXT_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* line_row.text_len [max = 512] */
+	if (fzn_messages_local_line_row_text_len_get_from(view, o_text_len) > 512) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_TEXT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* line_row.text: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_text) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_messages_local_line_row_text_len_get_from(view, o_text_len))))) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_TEXT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* line_row.read_by: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_read_by, 2u)) {
+		*which = FZN_MESSAGES_LOCAL_LINE_ROW_READ_BY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
