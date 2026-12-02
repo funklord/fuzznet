@@ -76,6 +76,18 @@ public:
 	void set_precision(int precision);
 	int precision() const;
 
+	/* HOW LONG FIXES ARE KEPT ON THIS HOST, sec 1610 -- fuzzypickles'
+	 * 20261202T1426Z: location is on by default, the most sensitive thing
+	 * kept, and nothing here said for how long or offered less. A choice
+	 * of the default (as many as there is room for), a day or a week,
+	 * this user's fixes and contacts' together, written as sec 1609's rule
+	 * (fzn_rpc_location_keep_set); 0 is the default. `keep` is the choice
+	 * as of the last refresh, and `keep_said` the line under it: what is
+	 * kept, and any other rule in force, the estate's included. */
+	bool set_keep(uint32_t age_s);
+	uint32_t keep() const;
+	QString keep_said() const;
+
 	/* The clock, seconds since 1970; 0 reads the system's. */
 	void set_now(uint32_t utc_s);
 
@@ -164,6 +176,10 @@ private:
 	QPushButton *m_share;
 	QPushButton *m_unshare;
 	QComboBox *m_precision;
+	QComboBox *m_keep;
+	QLabel *m_keep_said;
+	uint32_t m_keep_s = 0;
+	void keep_show();
 	QPushButton *m_refresh;
 	QLabel *m_status;
 };

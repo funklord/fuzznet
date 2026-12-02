@@ -1474,6 +1474,48 @@ static void test_rules_in_binary(void)
 	      "the old call for this host's rules did not ask in binary with its scope");
 }
 
+/* HOW LONG LOCATION FIXES ARE KEPT, sec 1610: the choice read from this
+ * host's rule, and what else is in force here and for the estate; a
+ * week chosen added before the day goes; the default chosen removes the
+ * rule and adds none; a host rule within "location" shown though no
+ * choice, and one for another stream not. */
+static void test_location_keep(void)
+{
+	static struct script read = { { "ok 2 keep%20*%20age%2030d prune%20streams%20text=location%20age%201d",
+		                        "ok 2 prune%20streams%20text=sensor%20age%201h prune%20streams%20age%2030d" },
+		                      0, 2, 0, { { 0 } } };
+	static struct script week = { { "ok 2 keep%20*%20age%2030d prune%20streams%20text=location%20age%201d", "ok", "ok" },
+		                      0, 3, 0, { { 0 } } };
+	static struct script none = { { "ok 1 prune%20streams%20text=location%20age%207d", "ok" }, 0, 2, 0, { { 0 } } };
+	static struct script same = { { "ok 1 prune%20streams%20text=location%20age%207d" }, 0, 1, 0, { { 0 } } };
+	static struct script other = { { "ok 2 prune%20streams%20text=sensor%20age%201h prune%20streams%20text=loc%20age%202h",
+		                         "ok 0" },
+		                       0, 2, 0, { { 0 } } };
+	static fzn_rpc_location_keep_t k;
+
+	on(&c, &read);
+	CHECK(fzn_rpc_location_keep(&c, &k) == FZN_RPC_OK && k.age_s == 86400u
+	              && !strcmp(k.here, "prune streams text=location age 1d") && !strcmp(k.estate, "prune streams age 30d")
+	              && !strcmp(read.asked[0], "list retention") && !strcmp(read.asked[1], "list estate-retention"),
+	      "a day was not read as this host's choice, with the estate's rule beside it");
+	on(&c, &week);
+	CHECK(fzn_rpc_location_keep_set(&c, 7u * 86400u) == FZN_RPC_OK && week.at == 3u
+	              && !strcmp(week.asked[1], "add retention prune streams text=location age 7d")
+	              && !strcmp(week.asked[2], "remove retention prune streams text=location age 1d"),
+	      "a week was not added before the day it replaces was removed");
+	on(&c, &none);
+	CHECK(fzn_rpc_location_keep_set(&c, 0u) == FZN_RPC_OK && none.at == 2u
+	              && !strcmp(none.asked[1], "remove retention prune streams text=location age 7d"),
+	      "the default did not remove the choice and add nothing");
+	on(&c, &same);
+	CHECK(fzn_rpc_location_keep_set(&c, 7u * 86400u) == FZN_RPC_OK && same.at == 1u,
+	      "the choice in force was written again");
+	on(&c, &other);
+	CHECK(fzn_rpc_location_keep(&c, &k) == FZN_RPC_OK && k.age_s == 0u
+	              && !strcmp(k.here, "prune streams text=loc age 2h") && !k.estate[0],
+	      "a host's own rule within location was not shown, or another stream's was");
+}
+
 /* A CONTACT'S PAST CALLS IN BINARY, sec 1255: asked by the name, each row
  * read with its id, direction, kinds, outcome, start and length, one past
  * the room left out; a refusal in the node's words. */
@@ -2867,6 +2909,7 @@ int main(void)
 	test_calls_in_binary();
 	test_call_history_in_binary();
 	test_rules_in_binary();
+	test_location_keep();
 	test_governance_typed();
 	test_governance_in_binary();
 	test_self_in_binary();

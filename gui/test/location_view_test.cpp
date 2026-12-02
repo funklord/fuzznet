@@ -37,12 +37,40 @@ static int checks, failures;
 
 static int silent, no_self;
 static char last[160];
+/* THE RETENTION RULES, sec 1610: this host's, in the node's spelling, the
+ * estate's one, and whether an add is refused. */
+static QStringList host_rules;
+static QString estate_rule;
+static int refuse_rules;
+
+static size_t rules_listed(const QStringList &rules, char *reply, size_t cap)
+{
+	QByteArray out = QByteArray("ok ") + QByteArray::number(rules.size());
+
+	for (const QString &r : rules)
+		out += ' ' + r.toUtf8().replace(' ', "%20");
+	return (size_t)snprintf(reply, cap, "%s\n", out.constData());
+}
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (!strcmp(line, "list retention"))
+		return rules_listed(host_rules, reply, cap);
+	if (!strcmp(line, "list estate-retention"))
+		return rules_listed(estate_rule.isEmpty() ? QStringList() : QStringList{ estate_rule }, reply, cap);
+	if (!strncmp(line, "add retention ", 14u)) {
+		if (refuse_rules)
+			return (size_t)snprintf(reply, cap, "error the rule store is full\n");
+		host_rules << QString::fromUtf8(line + 14);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "remove retention ", 17u)) {
+		host_rules.removeAll(QString::fromUtf8(line + 17));
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "get location"))
 		return (size_t)snprintf(reply, cap, "ok 1 off 30 10 5 0 1700003500 platform\n");
 	if (!strcmp(line, "get identity"))
@@ -238,6 +266,34 @@ int main(int argc, char **argv)
 	              && v.badge_for("bob") == "1 min ago",
 	      "a host with no fix of its own did not say why, or measured from nothing");
 	no_self = 0;
+
+	/* HOW LONG POSITIONS ARE KEPT, sec 1610: the default is no rule and
+	 * says so; a week chosen is one rule, a day after it replaces it; a
+	 * span typed as a rule is shown as itself; the estate's rule is said
+	 * beside the choice; a refusal keeps the choice there was; and the
+	 * default chosen leaves no rule at all. */
+	CHECK(v.refresh() && v.keep() == 0u && v.keep_said().contains("as many as there is room for")
+	              && !v.keep_said().contains("rule"),
+	      "the default was not shown, or said a rule there is none of");
+	CHECK(v.set_keep(7u * 86400u) && host_rules == QStringList{ "prune streams text=location age 7d" }
+	              && v.keep() == 7u * 86400u && v.keep_said().contains("for a week"),
+	      "a week chosen was not one rule, read back");
+	CHECK(v.set_keep(86400u) && host_rules == QStringList{ "prune streams text=location age 1d" }
+	              && v.keep() == 86400u,
+	      "a day chosen after a week left two rules");
+	host_rules = QStringList{ "prune streams text=location age 3d" };
+	estate_rule = "prune streams age 30d";
+	CHECK(v.refresh() && v.keep() == 3u * 86400u && v.keep_said().contains("for 3 days")
+	              && v.keep_said().contains("The estate's rule applies too: prune streams age 30d"),
+	      "a span typed as a rule, or the estate's rule, was not said");
+	refuse_rules = 1;
+	CHECK(!v.set_keep(86400u) && v.keep() == 3u * 86400u && v.keep_said().contains("full")
+	              && host_rules == QStringList{ "prune streams text=location age 3d" },
+	      "a refused choice was shown as kept, or the old rule went");
+	refuse_rules = 0;
+	estate_rule.clear();
+	CHECK(v.set_keep(0u) && host_rules.isEmpty() && v.keep() == 0u,
+	      "the default chosen left a rule behind");
 
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");

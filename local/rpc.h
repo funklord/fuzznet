@@ -599,6 +599,27 @@ typedef struct fzn_rpc_rules {
 int fzn_rpc_rules(fzn_rpc_t *c, int estate, fzn_rpc_rules_t *out);
 int fzn_rpc_rule_change(fzn_rpc_t *c, int estate, int add, const char *rule, size_t rule_len);
 
+/* HOW LONG THIS HOST KEEPS LOCATION FIXES (fuzznet sec 1610), a choice
+ * over sec 1609's rule rather than a rule typed: `age_s` is this host's
+ * `prune streams text=location age N`, 0 where it has none -- the
+ * default, as many as the ring holds. Own fixes and contacts' together.
+ * WHAT IS IN FORCE besides, each the first rule of its scope reaching
+ * location's records (a streams rule whose text= is absent or within
+ * "location"), "" for none: `here` this host's, which is the choice's own
+ * rule where there is one, and `estate` the estate's, which applies here
+ * too. */
+typedef struct fzn_rpc_location_keep {
+	uint32_t age_s;
+	char here[FZN_RPC_RULE_MAX + 1];
+	char estate[FZN_RPC_RULE_MAX + 1];
+} fzn_rpc_location_keep_t;
+int fzn_rpc_location_keep(fzn_rpc_t *c, fzn_rpc_location_keep_t *out);
+/* THE CHOICE MADE: `age_s` seconds, or 0 for the default, which removes
+ * the rule -- its absence is the default, so a choice survives a change
+ * of default. The new rule is added before an old one goes, so a refusal
+ * leaves the choice there was. */
+int fzn_rpc_location_keep_set(fzn_rpc_t *c, uint32_t age_s);
+
 /* THE ESTATE'S GOVERNANCE (fuzznet secs 1023, 1261): its roots and k, the
  * votes this host holds against a key and for a host's setting, the
  * re-keys, the changes staged to revert, and the profile in force -- each

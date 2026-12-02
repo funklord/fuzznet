@@ -81072,3 +81072,51 @@ changes.
   weighs the one rule, and `list location` holds the newest alone.
 - Sabotage `streams-trim-prune-past-limit` (a prune rule taking nothing)
   fails `streams_test`.
+
+## 1610. How long positions are kept, a choice on the location view
+
+fuzzypickles' requirement (inbox 20261202T1426Z) was this. fzpd presets
+location on, along with share-new and follow, so every phone records
+and receives fixes by default. Sec 1609's rule bounds how long they are
+kept, but a person reached it only by typing `prune streams
+text=location age 7d` into the retention view or a terminal prompt.
+Nothing on the location page said for how long the most sensitive data
+kept here is held, or offered less.
+
+`fzn_rpc_location_keep` and `_keep_set` (`local/rpc.h`) make it a
+choice. The UI travels with its subsystem, as the view does, and a
+terminal takes the same two calls.
+
+- **The choice is one rule of this host's:** exactly `prune streams
+  text=location age N`, in the unit the node lists it back in. The
+  default is no rule at all, so a choice survives a change of default
+  (the config-records-choices rule). Choosing writes the new rule
+  before removing the old one, so a refusal leaves the choice there
+  was. Any other rule is the person's own and is never touched.
+- **Own fixes and contacts' together**, with no `source=`. The request
+  left together or apart to us. A person deciding how long positions
+  stay on their phone is answering one question. A split choice would
+  need two rows and a sentence explaining them, and the rule grammar
+  already offers apart to whoever wants it.
+- **What else is in force is said beside it:** this host's own rule
+  reaching location's records, meaning a streams rule whose `text=` is
+  absent or lies within "location" (the trim's own test), and the
+  estate's, which applies here too and which this choice cannot lift.
+  A span typed as a rule shows as itself (a fourth item, "3 days, as
+  set"), so the view never claims a default that is not in force.
+
+`fzn_location_view` gains "Keep positions: Default (as many as fit) /
+A day / A week". `set_keep`, `keep` and `keep_said` drive it headless.
+The view still fits 320 px.
+
+**Tests:** `rpc_test` `test_location_keep` covers:
+- the choice read with the estate's rule beside it;
+- a week added before the day goes;
+- the default removing the rule and adding none;
+- the choice in force not written again;
+- a host rule within "location" shown, and another stream's rule not.
+
+`location_view_test` covers the same against a fake rule store, plus a
+refusal that keeps the old choice. Sabotage entries
+`location-keep-replaces-the-choice` and `location-keep-reads-the-estate`
+were each run by hand, and both tests caught each.

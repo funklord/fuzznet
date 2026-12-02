@@ -13290,6 +13290,20 @@ SABOTAGES = [
 		"a streams rule prunes nothing: a contact's location is kept to the ring whatever the user's rules say -- sec 1609",
 	),
 	(
+		"location-keep-replaces-the-choice",
+		'local/rpc.c',
+		"\t\tif (location_choice(rules->rule[i], &age) && age != age_s)\n\t\t\trc = fzn_rpc_rule_change(c, 0, 0,",
+		"\t\tif (location_choice(rules->rule[i], &age) && age != age_s && 0)\n\t\t\trc = fzn_rpc_rule_change(c, 0, 0,",
+		"a choice of how long positions are kept adds a rule and never removes the last: the default chosen leaves a day in force -- sec 1610",
+	),
+	(
+		"location-keep-reads-the-estate",
+		'local/rpc.c',
+		"\t\t\tif (!at[0] && location_reached(rules->rule[i]))",
+		"\t\t\tif (!estate && !at[0] && location_reached(rules->rule[i]))",
+		"the estate's rule on positions is not said beside this host's choice, which then claims a default it does not have -- sec 1610",
+	),
+	(
 		"siblings-unlinked-asks-the-estate",
 		'node/siblings.c',
 		"\treturn marked_here(store, host, at_us) || fzn_node_siblings_unlinked_estate(host);",

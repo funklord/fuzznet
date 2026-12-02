@@ -64,6 +64,15 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_precision = new fzn_combo_box(this);
 	m_precision->addItems({ tr("Exactly"), tr("To about 1 km"), tr("To about 10 km") });
 	m_precision->setAccessibleName(tr("How exactly they see your position"));
+	/* HOW LONG POSITIONS ARE KEPT, sec 1610: each item's seconds its data,
+	 * the default's 0 -- no rule at all. */
+	m_keep = new fzn_combo_box(this);
+	m_keep->addItem(tr("Default (as many as fit)"), 0u);
+	m_keep->addItem(tr("A day"), 86400u);
+	m_keep->addItem(tr("A week"), 7u * 86400u);
+	m_keep->setAccessibleName(tr("How long positions are kept here"));
+	m_keep_said = fzn_plain_label(this);
+	m_keep_said->setWordWrap(true);
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_map = new QPushButton(tr("Show on a map"), this);
 	m_map->setAccessibleName(tr("Show the chosen contact's position on a map"));
@@ -111,6 +120,11 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addLayout(grant);
 	col->addLayout(give);
 	col->addWidget(m_status);
+	auto *kept = new QHBoxLayout;
+	kept->addWidget(fzn_plain_label(tr("Keep positions:"), this));
+	kept->addWidget(m_keep, 1);
+	col->addLayout(kept);
+	col->addWidget(m_keep_said);
 
 	connect(m_table, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select(r); });
@@ -121,6 +135,9 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_share, &QPushButton::clicked, [this]() { share(true); });
 	connect(m_unshare, &QPushButton::clicked, [this]() { share(false); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
+	/* A PERSON'S CHOICE ONLY: `activated`, never a refresh setting it. */
+	connect(m_keep, QOverload<int>::of(&QComboBox::activated),
+	        [this](int i) { set_keep(m_keep->itemData(i).toUInt()); });
 	select(-1);
 }
 
@@ -314,8 +331,74 @@ bool fzn_location_view::refresh()
 	fzn_keep_answer::said(m_status);
 	select(chosen);
 	answer.restore();
+	keep_show();
 	return true;
 }
+
+/* A SPAN in a person's words: a week, 3 days, 12 h. */
+static QString span_words(uint32_t s)
+{
+	if (s % (7u * 86400u) == 0)
+		return s == 7u * 86400u ? QObject::tr("a week") : QObject::tr("%1 weeks").arg(s / (7u * 86400u));
+	if (s % 86400u == 0)
+		return s == 86400u ? QObject::tr("a day") : QObject::tr("%1 days").arg(s / 86400u);
+	if (s % 3600u == 0)
+		return QObject::tr("%1 h").arg(s / 3600u);
+	if (s % 60u == 0)
+		return QObject::tr("%1 min").arg(s / 60u);
+	return QObject::tr("%1 s").arg(s);
+}
+
+/* THE CHOICE AS THE HOST HOLDS IT, and the line saying what is kept: a
+ * span not offered -- typed as a rule -- shown as a fourth item, so the
+ * choice never claims a default that is not in force. */
+void fzn_location_view::keep_show()
+{
+	auto *k = new fzn_rpc_location_keep_t;
+
+	if (fzn_rpc_location_keep(&m_rpc->c, k) != FZN_RPC_OK) {
+		m_keep_said->setText(tr("How long positions are kept could not be read: %1").arg(failed_words(m_rpc)));
+		delete k;
+		return;
+	}
+	m_keep_s = k->age_s;
+	while (m_keep->count() > 3)
+		m_keep->removeItem(3);
+	int at = m_keep->findData(k->age_s);
+	if (at < 0) {
+		m_keep->addItem(tr("%1, as set").arg(span_words(k->age_s)), k->age_s);
+		at = m_keep->count() - 1;
+	}
+	m_keep->setCurrentIndex(at);
+	QString said = k->age_s ? tr("Your positions and your contacts' are kept here for %1.").arg(span_words(k->age_s))
+	                        : tr("Your positions and your contacts' are kept here as many as there is room for.");
+	/* WHERE ELSE A LIMIT COMES FROM: a rule of this host's own, or the
+	 * estate's, which applies here too and which this choice cannot lift. */
+	if (!k->age_s && k->here[0])
+		said += QLatin1Char(' ') + tr("A rule of this host's own applies: %1.").arg(QString::fromUtf8(k->here));
+	if (k->estate[0])
+		said += QLatin1Char(' ') + tr("The estate's rule applies too: %1.").arg(QString::fromUtf8(k->estate));
+	m_keep_said->setText(said);
+	delete k;
+}
+
+bool fzn_location_view::set_keep(uint32_t age_s)
+{
+	if (fzn_rpc_location_keep_set(&m_rpc->c, age_s) != FZN_RPC_OK) {
+		const QString why = failed_words(m_rpc);
+
+		/* THE CHOICE THERE WAS, shown again: the new one was not kept. */
+		m_keep->setCurrentIndex(qMax(0, m_keep->findData(m_keep_s)));
+		m_keep_said->setText(why.isEmpty() ? tr("The host would not keep that choice.") : why);
+		return false;
+	}
+	keep_show();
+	return true;
+}
+
+uint32_t fzn_location_view::keep() const { return m_keep_s; }
+
+QString fzn_location_view::keep_said() const { return m_keep_said->text(); }
 
 void fzn_location_view::select(int row)
 {

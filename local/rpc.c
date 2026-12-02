@@ -7983,6 +7983,111 @@ int fzn_rpc_rule_change(fzn_rpc_t *c, int estate, int add, const char *rule, siz
 	                snprintf(arg, sizeof arg, "%s %.*s", estate ? "estate-retention" : "retention", (int)rule_len, rule));
 }
 
+/* ---- how long location fixes are kept (sec 1610) -------------------- */
+
+#define LOCATION_CHOICE "prune streams text=location age "
+
+/* A CHOICE'S RULE: exactly `prune streams text=location age N` with its
+ * unit, as the node lists it back (log/retain.c's spelling), N's seconds
+ * in `*age_s`. Any other rule is somebody's own, and left alone. */
+static int location_choice(const char *r, uint32_t *age_s) {
+	const size_t head = sizeof LOCATION_CHOICE - 1u, n = strlen(r);
+	uint64_t v = 0;
+	size_t i;
+	if (n < head + 2u || memcmp(r, LOCATION_CHOICE, head) != 0) return 0;
+	for (i = head; i < n - 1u && r[i] >= '0' && r[i] <= '9'; i++) {
+		v = v * 10u + (uint64_t)(r[i] - '0');
+		if (v > UINT32_MAX) return 0;
+	}
+	if (i == head || i != n - 1u) return 0;
+	switch (r[i]) {
+	case 'd': v *= 86400u; break;
+	case 'h': v *= 3600u; break;
+	case 'm': v *= 60u; break;
+	case 's': break;
+	default: return 0;
+	}
+	if (!v || v > UINT32_MAX) return 0;
+	*age_s = (uint32_t)v;
+	return 1;
+}
+
+/* A RULE REACHING LOCATION'S RECORDS: a streams prune or keep whose text=,
+ * if it has one, lies within "location" -- the trim's own test, sec 1609.
+ * An escaped match holds a byte "location" has not. */
+static int location_reached(const char *r) {
+	static const char name[] = "location";
+	const char *m;
+	size_t len, i;
+	if (strncmp(r, "prune streams", 13) != 0 && strncmp(r, "keep streams", 12) != 0) return 0;
+	if (!(m = strstr(r, " text="))) return 1;
+	m += 6;
+	len = strcspn(m, " ");
+	if (!len || len > sizeof name - 1u || memchr(m, '%', len)) return 0;
+	for (i = 0; i + len <= sizeof name - 1u; i++)
+		if (memcmp(name + i, m, len) == 0) return 1;
+	return 0;
+}
+
+int fzn_rpc_location_keep(fzn_rpc_t *c, fzn_rpc_location_keep_t *out) {
+	fzn_rpc_rules_t *rules;
+	int rc = FZN_RPC_OK;
+	memset(out, 0, sizeof(*out));
+	if (!(rules = malloc(sizeof(*rules)))) return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "out of memory reading the rules");
+	for (int estate = 0; estate < 2 && rc == FZN_RPC_OK; estate++) {
+		char *at = estate ? out->estate : out->here;
+		if ((rc = fzn_rpc_rules(c, estate, rules)) != FZN_RPC_OK) break;
+		for (size_t i = 0; i < rules->count; i++) {
+			uint32_t age = 0;
+			/* THIS HOST'S CHOICE wins its scope's line: it is what the
+			 * choice shows, whatever rule came before it. */
+			if (!estate && location_choice(rules->rule[i], &age)) {
+				out->age_s = age;
+				snprintf(at, FZN_RPC_RULE_MAX + 1, "%s", rules->rule[i]);
+				break;
+			}
+			if (!at[0] && location_reached(rules->rule[i]))
+				snprintf(at, FZN_RPC_RULE_MAX + 1, "%s", rules->rule[i]);
+		}
+	}
+	free(rules);
+	return rc;
+}
+
+int fzn_rpc_location_keep_set(fzn_rpc_t *c, uint32_t age_s) {
+	fzn_rpc_rules_t *rules;
+	char rule[sizeof LOCATION_CHOICE + 16];
+	int rc, have = 0;
+	if (!(rules = malloc(sizeof(*rules)))) return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "out of memory reading the rules");
+	if ((rc = fzn_rpc_rules(c, 0, rules)) != FZN_RPC_OK) {
+		free(rules);
+		return rc;
+	}
+	for (size_t i = 0; i < rules->count; i++) {
+		uint32_t age = 0;
+		if (age_s && location_choice(rules->rule[i], &age) && age == age_s) have = 1;
+	}
+	/* THE NEW ONE FIRST, in the largest unit that divides it, as the node
+	 * would list it. */
+	if (age_s && !have) {
+		const uint32_t unit = age_s % 86400u == 0 ? 86400u : age_s % 3600u == 0 ? 3600u : age_s % 60u == 0 ? 60u : 1u;
+		const int n = snprintf(rule, sizeof rule, LOCATION_CHOICE "%lu%c", (unsigned long)(age_s / unit),
+		                       unit == 86400u ? 'd' : unit == 3600u ? 'h' : unit == 60u ? 'm' : 's');
+		if ((rc = fzn_rpc_rule_change(c, 0, 1, rule, (size_t)n)) != FZN_RPC_OK) {
+			free(rules);
+			return rc;
+		}
+	}
+	/* THEN EVERY OTHER CHOICE GOES: one rule in force, not one per click. */
+	for (size_t i = 0; i < rules->count && rc == FZN_RPC_OK; i++) {
+		uint32_t age = 0;
+		if (location_choice(rules->rule[i], &age) && age != age_s)
+			rc = fzn_rpc_rule_change(c, 0, 0, rules->rule[i], strlen(rules->rule[i]));
+	}
+	free(rules);
+	return rc;
+}
+
 /* ---- the estate's governance, typed (sec 1261) ---------------------- */
 
 /* A FIELD of `len` bytes into `dst`, terminated: 0 where it does not fit. */
