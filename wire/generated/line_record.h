@@ -1227,7 +1227,10 @@ static inline situ_err_t fzn_line_record_fzn_message_stored_sealed_next(situ_vie
 	uint32_t at = index == 0u ? fzn_line_record_fzn_message_stored_sealed_offset(view) : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_line_record_fzn_message_stored_sealed_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_line_record_fzn_message_stored_sealed_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 

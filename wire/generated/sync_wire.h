@@ -906,7 +906,10 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_records_records_next(situ_
 	uint32_t at = index == 0u ? 3u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_sync_wire_fzn_notes_sync_records_records_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_sync_wire_fzn_notes_sync_records_records_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 

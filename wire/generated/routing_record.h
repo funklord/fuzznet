@@ -785,7 +785,10 @@ static inline situ_err_t fzn_routing_record_fzn_routing_entries_next(situ_view_t
 	uint32_t at = index == 0u ? 84u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_routing_record_fzn_routing_entries_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_routing_record_fzn_routing_entries_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 

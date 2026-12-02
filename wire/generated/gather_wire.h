@@ -902,7 +902,10 @@ static inline situ_err_t fzn_gather_wire_fzn_gather_ring_records_next(situ_view_
 	uint32_t at = index == 0u ? 5u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_gather_wire_fzn_gather_ring_records_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_gather_wire_fzn_gather_ring_records_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 
@@ -1292,7 +1295,10 @@ static inline situ_err_t fzn_gather_wire_fzn_gather_lines_lines_next(situ_view_t
 	uint32_t at = index == 0u ? 21u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_gather_wire_fzn_gather_lines_lines_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_gather_wire_fzn_gather_lines_lines_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 

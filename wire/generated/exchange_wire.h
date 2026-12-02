@@ -813,7 +813,10 @@ static inline situ_err_t fzn_exchange_wire_fzn_exchange_records_records_next(sit
 	uint32_t at = index == 0u ? 4u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_exchange_wire_fzn_exchange_records_records_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_exchange_wire_fzn_exchange_records_records_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 
@@ -1153,7 +1156,10 @@ static inline situ_err_t fzn_exchange_wire_fzn_exchange_push_records_next(situ_v
 	uint32_t at = index == 0u ? 4u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_exchange_wire_fzn_exchange_push_records_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_exchange_wire_fzn_exchange_push_records_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 

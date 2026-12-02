@@ -1656,7 +1656,10 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_objects_objects_next(s
 	uint32_t at = index == 0u ? 5u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_reconcile_wire_fzn_reconcile_objects_objects_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_reconcile_wire_fzn_reconcile_objects_objects_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 

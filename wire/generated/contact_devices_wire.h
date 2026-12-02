@@ -956,7 +956,10 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_entri
 	uint32_t at = index == 0u ? 5u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_contact_devices_wire_fzn_contact_devices_list_entries_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_contact_devices_wire_fzn_contact_devices_list_entries_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 
@@ -2171,7 +2174,10 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_devices_items_item
 	uint32_t at = index == 0u ? 9u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_contact_devices_wire_fzn_contact_devices_items_items_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_contact_devices_wire_fzn_contact_devices_items_items_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 
@@ -2808,7 +2814,10 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_devices_kept_rows_
 	uint32_t at = index == 0u ? 8u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 
@@ -3458,7 +3467,10 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_devices_act_entrie
 	uint32_t at = index == 0u ? 8u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_contact_devices_wire_fzn_contact_devices_act_entries_entries_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_contact_devices_wire_fzn_contact_devices_act_entries_entries_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 

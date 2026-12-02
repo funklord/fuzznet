@@ -23,7 +23,7 @@ int fzn_json_walk_members(const struct situ_view *value_at,
                           void *ctx)
 {
 	situ_view_t object, members, member, held;
-	situ_cursor_t cursor = { 0u, 0u };
+	situ_cursor_t cursor = { 0 };
 
 	if (!value_at || !each || fzn_json_value_body_as_object_view(*value_at, &object) != SITU_OK)
 		return 0;
@@ -44,7 +44,7 @@ int fzn_json_walk_elements(const struct situ_view *value_at, int (*each)(const s
                            void *ctx)
 {
 	situ_view_t array, elements, element, held;
-	situ_cursor_t cursor = { 0u, 0u };
+	situ_cursor_t cursor = { 0 };
 
 	if (!value_at || !each || fzn_json_value_body_as_array_view(*value_at, &array) != SITU_OK)
 		return 0;

@@ -1,4 +1,4 @@
-/* Vendored from situ's runtime/c/ at 67235e3b, unmodified below this
+/* Vendored from situ's runtime/c/ at 54519585, unmodified below this
  * comment. `make schema SITU_DIR=...` re-copies both files and refuses on
  * drift, so this cannot quietly diverge.
  *

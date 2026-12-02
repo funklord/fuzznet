@@ -81158,3 +81158,29 @@ The bind failures sec 1581 left open did not recur in these runs.
 failed in 4 of 10 runs, always at persist.synced:1 (two of
 those with the 150 s wait alone). After it: 4 of 4 passed, two of
 them through the race, each saying "1 after a first answered held".
+
+
+## 1612. situ 54519585: a counted run's count kept on the cursor
+
+situ 54519585 (inbox 20261202T1110Z, its 26.1224) adds `total` to the
+runtime's cursor, so `situ_cursor_t` is now `{ at, n, total }`. A counted
+run's `_next` reads its count on a pass's first call and keeps it.
+Before, it asked for the count on every call, so a count sitting behind
+another run walked that run once per element. situ measured a C pass
+over a hundred such elements at 550,561 instructions before and 25,662
+after.
+
+This take is the generated code and the runtime together, as they must
+be. `wire/generated/situ.h` is re-vendored, with its banner naming
+54519585, and `situ.c`'s banner too, its body unchanged. 13 generated
+files move. Regenerated against a scratch clone pinned at 54519585.
+
+**One change by hand:** `wire/json_walk.c` started its two cursors with
+`{ 0u, 0u }`. That is still correct, since the third member is zeroed,
+but `-Wextra` now warns of a missing initializer. They are written `{ 0 }`,
+the runtime header's own spelling. Zeroing a cursor is still all it
+takes to start a pass. fuzznet vendors no Rust runtime.
+
+**Tests:** `make schema` against 54519585, `make test`, `installcheck`
+and `style`. The full `make livecheck` passed over this and secs
+1602-1609. `livecheck-faults` passed whole with sec 1611's change.

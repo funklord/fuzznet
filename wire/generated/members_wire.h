@@ -498,7 +498,10 @@ static inline situ_err_t fzn_members_wire_fzn_members_page_members_next(situ_vie
 	uint32_t at = index == 0u ? 7u : cursor->at;
 	uint32_t n  = index == 0u ? 0u : index - 1u;
 
-	if (index >= fzn_members_wire_fzn_members_page_members_count(view)) {
+	if (index == 0u) {
+		cursor->total = fzn_members_wire_fzn_members_page_members_count(view);
+	}
+	if (index >= cursor->total) {
 		return SITU_ERR_BOUNDS;
 	}
 
