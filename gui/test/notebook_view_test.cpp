@@ -543,6 +543,44 @@ static void test_notes_are_made_saved_and_read_back(void)
 	      "the top lists the folder and not the note inside it");
 }
 
+/* AN ADDRESS-BOOK ENTRY, sec 1624: made in a folder with its name, its
+ * fields edited as lines `KIND (TYPE) *: VALUE` and saved as the entry's
+ * fields, read back the same -- in binary too -- and a line that is no field
+ * refused by its number, nothing dropped. */
+static void test_an_address_book_entry_is_edited_as_lines(void)
+{
+	const QString lines = QStringLiteral("email (work) *: anna@example.org\nphone (cell): +46 70 555 0100\n"
+	                                     "note: met in Umeå\\nsecond line\naddress (home): ;;Storgatan 1;Stockholm;;;");
+	QString folder, entry;
+	QStringList log;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	w.set_log([&log](const QString &l) { log << l; });
+	CHECK(w.new_folder(QStringLiteral("People")), "fixture: a folder");
+	folder = w.listed_ids().value(0);
+	CHECK(w.descend(folder, QStringLiteral("People")), "fixture: in it");
+	CHECK(w.new_person(QStringLiteral("Anna Svensson")) && w.title_text() == QStringLiteral("Anna Svensson")
+	              && w.body_text().isEmpty() && w.editable(),
+	      "an entry is made with its name and no fields, and opened to edit");
+	entry = w.open_id();
+	w.findChild<QPlainTextEdit *>()->setPlainText(lines);
+	CHECK(w.save(), "its fields are saved");
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && w.body_text() == lines, "and read back as the same lines");
+	w.answer_binary(node_binary, nullptr);
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && w.body_text() == lines, "in binary too");
+	w.answer_binary(nullptr, nullptr);
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("email: a@b.c\nnot a field at all"));
+	CHECK(!w.save() && w.status().contains(QStringLiteral("line 2")), "a line that is no field stops the save, named");
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("colour: blue"));
+	CHECK(!w.save() && w.status().contains(QStringLiteral("not a kind of field")), "nor is a kind there is not");
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && w.body_text() == lines, "and the entry is as it was saved");
+}
+
 static void test_the_trash_is_its_own_view(void)
 {
 	QString a, b;
@@ -1560,6 +1598,7 @@ int main(int argc, char **argv)
 	memset(SELF, 0x51, sizeof(SELF));
 	test_an_empty_notebook_and_a_silent_node_read_differently();
 	test_notes_are_made_saved_and_read_back();
+	test_an_address_book_entry_is_edited_as_lines();
 	test_the_trash_is_its_own_view();
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();

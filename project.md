@@ -55,8 +55,8 @@ listener port spans (`150e3106`).
   one alarm queue as the new parts (sec 1616, seven steps). The holder
   accepted the one item store, address book first (2026-12-02). Built:
   content lines (sec 1617), recurrence and time zones (secs 1619-1620),
-  and the address book's entries with vCard in and out (secs 1621-1623,
-  2.1 as phones export it included). The
+  and the address book's entries with vCard in and out, made and
+  edited in the notebook (secs 1621-1624). The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -81935,3 +81935,59 @@ live run of the CLI was made by hand against a fuzznetd with a fresh
 root: it imported a 2.1 card and a 4.0 card into "Address book",
 showed one entry's fields, and exported both. No live script holds
 this yet.
+
+## 1624. An entry made and edited in the notebook
+
+**fuzzypickles found the fault this closes** (inbox 20261202T2137Z, at
+f2507802): an imported entry opened in the notebook put its packed body
+into the text editor, length bytes drawn as characters and editable,
+and `notes-show` printed the same bytes. An edit either saved broken
+bytes or was refused by the shape check with no reason a person could
+see. Their stopgap ask was to read the fields, read-only. Sec 1623 made
+`notes-show` read them, and what follows reads them editably, in a form
+that cannot save broken bytes.
+
+The address book's entries are notes (sec 1621), and the notebook view
+already lists, opens, moves, shares and saves notes. So entries are
+made and edited there, not in a second view written beside it. That is
+sec 1616's own rule: reuse.
+
+- **A new entry.**
+  - `add person PARENT NAME`, and the binary add with type 5, make an
+    entry with its name and no fields. An entry of none is one, and the
+    shape check (sec 1621) holds.
+  - `fzn_rpc_note_add` sends type 5, and the text fallback says
+    `person`.
+  - `node/notes_local.situ`'s add takes a content type up to 5. Type 4,
+    an attachment, keeps its own verb and stays refused.
+  - The notebook's "New person" button calls `new_person`.
+- **Its fields as lines.** An opened entry shows one field a line:
+
+      email (work) *: anna@example.org
+      note: met in Umeå\nsecond line
+
+  This is the kind, the type words in brackets, `*` where preferred,
+  then the value, with a newline written `\n` and a backslash `\\` so a
+  field stays one line. Saving reads the lines back into an entry
+  through `fzn_person_*` and sets it as the note's text, which the node
+  checks is one entry. A line that is no field, or names no kind,
+  stops the save and is named by its number. Nothing is dropped.
+- **This is a first form, not the last.** The lines are exact and
+  testable, and editing them is editing text. Rows of fields with a
+  kind chooser, the shape address books on phones use, are the next
+  step for the view. They will build on the same parse, so what a
+  person types and what the rows write read the same.
+
+**Tests:**
+
+- `notebook_view_test`:
+  - an entry made in a folder with its name and no fields;
+  - four fields saved as lines and read back the same, in text and in
+    binary;
+  - a line that is no field refused as "line 2";
+  - a kind there is not refused;
+  - the entry unchanged after both refusals.
+- `notes_test`:
+  - `add person` makes a type-5 entry;
+  - its vCard has the name and no fields;
+  - a text that is not an entry's fields is refused.

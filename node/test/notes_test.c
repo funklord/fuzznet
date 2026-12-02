@@ -1896,6 +1896,21 @@ static void test_import_vcard(void)
 		snprintf(vline, sizeof(vline), "get note %s vcard", folder);
 		CHECK(ask(vline) == FZN_REPLY_ERROR, "a folder is no address-book entry");
 	}
+	/* A NEW ENTRY, sec 1624: `add person`, begun with no fields; its text
+	 * is an entry's or not set at all. */
+	{
+		char made[65], pline[160];
+
+		snprintf(pline, sizeof(pline), "add person %s Nils Holm", folder);
+		CHECK(ask(pline) == FZN_REPLY_OK, "an entry is added");
+		take_id(made);
+		snprintf(pline, sizeof(pline), "get note %s", made);
+		CHECK(ask(pline) == FZN_REPLY_OK && !strncmp(detail_of(), "5 0 ", 4u), "of the PERSON type");
+		snprintf(pline, sizeof(pline), "get note %s vcard", made);
+		CHECK(ask(pline) == FZN_REPLY_OK && has("FN:Nils%20Holm%0d%0aEND:VCARD"), "with a name and no fields");
+		snprintf(pline, sizeof(pline), "set note %s text not an entry", made);
+		CHECK(ask(pline) != FZN_REPLY_OK, "a text that is not an entry's fields is refused");
+	}
 	CHECK(unlink(path) == 0, "cleanup: the address book");
 }
 

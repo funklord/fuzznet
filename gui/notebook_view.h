@@ -104,6 +104,9 @@ public:
 	                   void *ctx);
 	bool new_note(const QString &title);
 	bool new_folder(const QString &title);
+	/* An address-book entry, sec 1624: its fields then edited as lines,
+	 * `KIND (TYPE) *: VALUE`. */
+	bool new_person(const QString &name);
 	/* CHECKLISTS, sec 442: a list's items are lines `[ ] text` and
 	 * `[x] text` in the body, which is read-only for a list; they change
 	 * one at a time through these. */
@@ -240,6 +243,7 @@ private:
 	bool m_trash = false;
 	/* Whether the open note is a checklist, and its items' ticks. */
 	bool m_is_list = false;
+	bool m_is_person = false;
 	bool m_archived = false;
 	/* The open note's flags, as `get note` gave them. */
 	unsigned m_flags = 0;
@@ -288,6 +292,7 @@ private:
 	QPlainTextEdit *m_body;
 	QPushButton *m_new_note;
 	QPushButton *m_new_folder;
+	QPushButton *m_new_person;
 	QPushButton *m_save;
 	QPushButton *m_trash_button;
 	QPushButton *m_restore;

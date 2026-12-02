@@ -7521,10 +7521,24 @@ SABOTAGES = [
 		"the un-share warning is not on screen when somebody shares -- sec 439",
 	),
 	(
+		"notebook-person-saved-as-text",
+		'gui/notebook_view.cpp',
+		"\t\tif (m_is_person && person_parse(m_body->toPlainText(), &text, &why) != 1) {",
+		"\t\tif (0 && m_is_person && person_parse(m_body->toPlainText(), &text, &why) != 1) {",
+		"an address-book entry's lines are saved as its text, which is no entry, and every edit is refused without a reason -- sec 1624",
+	),
+	(
+		"notes-add-person-without-fields",
+		'node/notes.c',
+		"\tif (type == FZN_NOTE_TYPE_PERSON) {",
+		"\tif (0 && type == FZN_NOTE_TYPE_PERSON) {",
+		"a new address-book entry is refused for having no text, so none can be made by hand -- sec 1624",
+	),
+	(
 		"notebook-view-saves-the-text",
 		"gui/notebook_view.cpp",
-		"\tif (m_body->isEnabled() && !m_is_list) {\n\t\tif (note_text(",
-		"\tif (0) {\n\t\tif (note_text(",
+		"\tif (m_body->isEnabled() && !m_is_list) {\n\t\tQByteArray text = m_body->toPlainText().toUtf8();",
+		"\tif (0) {\n\t\tQByteArray text = m_body->toPlainText().toUtf8();",
 		"Save keeps the title and drops the text -- sec 439",
 	),
 	(

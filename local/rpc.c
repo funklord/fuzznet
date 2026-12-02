@@ -6323,7 +6323,8 @@ int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const c
 	uint8_t row[2 + 32 + 2 + 1 + 255], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	int text = 0;
-	if (!id || (!title && title_len) || title_len > 255 || type < 1 || type > 3) return encode_failed(c);
+	/* A NOTE, A LIST, A FOLDER, OR AN ADDRESS-BOOK ENTRY (5, sec 1624). */
+	if (!id || (!title && title_len) || title_len > 255 || type < 1 || type > 5 || type == 4) return encode_failed(c);
 	if (fzn_notes_local_add_build(row, sizeof row, parent ? parent : top, type, (const uint8_t *)title,
 	                              (uint32_t)title_len, &row_len) != SITU_OK
 	    || fzn_notes_local_message_build_add(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
@@ -6336,7 +6337,8 @@ int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const c
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	fzn_hex_encode(parent ? parent : top, 32, hex);
-	const int n = snprintf(arg, sizeof arg, "%s %s %.*s", type == 3 ? "folder" : type == 2 ? "list" : "note", hex,
+	const int n = snprintf(arg, sizeof arg, "%s %s %.*s",
+	                       type == 5 ? "person" : type == 3 ? "folder" : type == 2 ? "list" : "note", hex,
 	                       (int)title_len, title ? title : "");
 	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
 	const int trc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);

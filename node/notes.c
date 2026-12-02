@@ -399,6 +399,19 @@ static size_t add(fzn_node_notes_t *n, uint16_t type, const uint8_t *at, size_t 
 	memset(&note, 0, sizeof(note));
 	note.title = at;
 	note.title_len = left;
+	/* AN ADDRESS-BOOK ENTRY BEGINS WITH NO FIELDS, sec 1624: an entry of
+	 * none is one, and its fields are set as its text after. */
+	if (type == FZN_NOTE_TYPE_PERSON) {
+		static uint8_t empty[8];
+		size_t empty_len = 0;
+		fzn_person_builder_t b;
+
+		fzn_person_begin(&b, empty, sizeof(empty));
+		if (!fzn_person_finish(&b, empty, sizeof(empty), &empty_len))
+			return say(reply, cap, FZN_REPLY_ERROR, "an empty entry would not build");
+		note.text = empty;
+		note.text_len = empty_len;
+	}
 	err = fzn_notes_create(author_of(n), parent, type, &note, now(n), id);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);
@@ -3390,9 +3403,10 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		return add_attachment(n, at, left, reply, reply_cap);
 	}
 	if (!is_word(subject, subject_len, "note") && !is_word(subject, subject_len, "folder")
-	    && !is_word(subject, subject_len, "list"))
+	    && !is_word(subject, subject_len, "list") && !is_word(subject, subject_len, "person"))
 		return 0;
-	if ((is_word(subject, subject_len, "folder") || is_word(subject, subject_len, "list"))
+	if ((is_word(subject, subject_len, "folder") || is_word(subject, subject_len, "list")
+	     || is_word(subject, subject_len, "person"))
 	    && request->parsed != FZN_VERB_ADD)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_SET
@@ -3404,9 +3418,10 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 	switch (request->parsed) {
 	case FZN_VERB_ADD:
 		return add(n,
-		           is_word(subject, subject_len, "folder") ? FZN_NOTE_TYPE_FOLDER
-		           : is_word(subject, subject_len, "list") ? FZN_NOTE_TYPE_LIST
-		                                                   : FZN_NOTE_TYPE_NOTE,
+		           is_word(subject, subject_len, "folder")   ? FZN_NOTE_TYPE_FOLDER
+		           : is_word(subject, subject_len, "list")   ? FZN_NOTE_TYPE_LIST
+		           : is_word(subject, subject_len, "person") ? FZN_NOTE_TYPE_PERSON
+		                                                     : FZN_NOTE_TYPE_NOTE,
 		           at, left, reply, reply_cap);
 	case FZN_VERB_SET:
 		return set(n, at, left, reply, reply_cap);
