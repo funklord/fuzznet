@@ -81571,3 +81571,32 @@ case, the NUL) now name `pim/content_line.c`. Each still fails
 Two new sabotage entries, an unfold that keeps its space and a fold
 past 75 octets, were run by hand and caught. The three repointed
 entries were too.
+
+## 1618. situ 635829c7: one-pass checks for getter-made reads
+
+situ's inbox note 20261202T1835Z announced two commits.
+
+- **ea91c82b** (situ 26.1226) is a change to C code generation only.
+  The flat one-pass check now takes a struct whose getter it had no
+  `_get_from` for, making one from the getter, and also takes a
+  `before ... | end` run. For Matroska with clusters of unknown size,
+  situ measured 2.41 times fewer instructions per check.
+  - Here, 24 generated `.c` files move. Each gains the `_get_from`
+    reads its check now makes in one pass.
+  - Nothing else moves: no header, map, contract, tamper harness or
+    runtime. `media/*.situ`'s output is unchanged, so `situ.h` and
+    `situ.c` keep their 54519585 banner (sec 1612).
+- **635829c7** adds situ's decision 0072: situ stays exact, and a
+  format with inexact content is an exact envelope around an opaque
+  region that someone else's code reads. Here that is the media
+  containers handed to FFmpeg and Chromaprint, and the free text in
+  id3, exif, json and the message records. The decision suggests a
+  comment on each such member naming what reads it. The comment changes
+  nothing that is read, so it is not taken here.
+
+**How it was taken.** `make schema` stops at the first stale file. A
+scratch copy of the Makefile reported every stale file and kept situ's
+output. The 24 files were copied from that output, and the real
+`make schema SITU_DIR=../situ` then passed against 635829c7.
+
+**Tests:** `make schema`, `make test`, `installcheck`.

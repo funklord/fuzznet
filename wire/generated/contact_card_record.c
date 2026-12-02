@@ -8,8 +8,16 @@
 
 #include "contact_card_record.h"
 
+
+static inline uint16_t fzn_contact_card_record_fzn_contact_card_seed_port_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + known) + 0u))
+		: (uint16_t)0;
+}
+static situ_err_t fzn_contact_card_record_fzn_contact_card_seed_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_card_record_fzn_contact_card_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
-static int fzn_contact_card_record_fzn_contact_card_seeds_fits_fast(situ_view_t view, uint32_t o_seeds);
+static situ_err_t fzn_contact_card_record_fzn_contact_card_seeds_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
 
 situ_err_t fzn_contact_card_record_fzn_contact_card_seed_check(situ_view_t view, uint32_t *which)
 {
@@ -267,39 +275,165 @@ situ_err_t fzn_contact_card_record_fzn_contact_card_validate(situ_view_t view)
 }
 
 
-static int fzn_contact_card_record_fzn_contact_card_seeds_fits_fast(situ_view_t view, uint32_t o_seeds)
+static situ_err_t fzn_contact_card_record_fzn_contact_card_seed_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
 {
-	const uint32_t total = fzn_contact_card_record_fzn_contact_card_seeds_count(view);
-	uint32_t at = o_seeds;
-	uint32_t n  = 0u;
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_port = 0u;
+	uint32_t o_transport = 0u;
+	uint32_t o_metric = 0u;
+	uint32_t term;
 
-	while (n < total) {
+	*span = 0u;
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_port = at;
+	if (2u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 2u;
+	o_transport = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_metric = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_card_seed.address_len [min = 1] */
+	if (fzn_contact_card_record_fzn_contact_card_seed_address_len_get(view) < 1) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_ADDRESS_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_card_seed.address_len [max = 253] */
+	if (fzn_contact_card_record_fzn_contact_card_seed_address_len_get(view) > 253) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_ADDRESS_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_card_seed.address: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_ADDRESS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_card_seed.address [chars = "\x2D.0-:A-Za-z"] */
+	{
+		static const uint8_t chars_table[32] = {
+			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x60u, 0xFFu, 0x07u,
+			0xFEu, 0xFFu, 0xFFu, 0x07u, 0xFEu, 0xFFu, 0xFFu, 0x07u,
+			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+			0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+		};
+		const uint8_t *chars_at = fzn_contact_card_record_fzn_contact_card_seed_address_ptr(view);
+		const uint32_t chars_n = fzn_contact_card_record_fzn_contact_card_seed_address_len(view);
+		uint32_t chars_i;
+
+		for (chars_i = 0; chars_i < chars_n; chars_i++) {
+			const uint8_t b = chars_at[chars_i];
+
+			if (((chars_table[b >> 3] >> (b & 7u)) & 1u) == 0u) {
+				*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_ADDRESS_CHECK;
+				return SITU_ERR_CONSTRAINT;
+			}
+		}
+	}
+	/* fzn_contact_card_seed.port: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_port, 2u)) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_PORT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_card_seed.port [min = 1] */
+	if (fzn_contact_card_record_fzn_contact_card_seed_port_get_from(view, o_port) < 1) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_PORT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_card_seed.transport: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_transport, 1u)) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_TRANSPORT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_card_seed.metric: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_metric, 1u)) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_METRIC_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_contact_card_record_fzn_contact_card_seeds_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_contact_card_record_fzn_contact_card_seeds_count(view);
+
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
-		if (at >= view.limit) {
-			return 0;
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
 		}
-		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element)
-				!= SITU_OK) {
-			return 0;
+		ok = fzn_contact_card_record_fzn_contact_card_seed_check_fast(element, NULL, 1, &size, depth);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
 		}
-		size = fzn_contact_card_record_fzn_contact_card_seed_extent(element);
-		if (size == 0u) {
-			return 0;
-		}
-		if (size > situ_remaining_u32(view.limit, at)) {
-			return 0;
+		if (ok != SITU_OK) {
+			return ok;
 		}
 		at = at + size;
 		n  = n + 1u;
 	}
-	return 1;
+	if (n != total) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	*span = at - start;
+	return SITU_OK;
 }
 
 static situ_err_t fzn_contact_card_record_fzn_contact_card_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth)
 {
-	(void)depth;
 	uint32_t at = 0u;
 	uint32_t o_host = 0u;
 	uint32_t o_seed_count = 0u;
@@ -311,6 +445,7 @@ static situ_err_t fzn_contact_card_record_fzn_contact_card_check_fast(situ_view_
 	uint32_t e_host = 0u;
 	uint32_t e_seeds = 0u;
 	uint32_t term;
+	situ_err_t ok;
 
 	*span = 0u;
 	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SIZE_MIN) {
@@ -336,7 +471,10 @@ static situ_err_t fzn_contact_card_record_fzn_contact_card_check_fast(situ_view_
 	}
 	at = at + 1u;
 	o_seeds = at;
-	term = fzn_contact_card_record_fzn_contact_card_seeds_span_from_marked(view, marks, at);
+	ok = fzn_contact_card_record_fzn_contact_card_seeds_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
 	e_seeds = term;
 	if (term > situ_remaining_u32(view.limit, at)) {
 		return SITU_ERR_BOUNDS;
@@ -433,10 +571,6 @@ static situ_err_t fzn_contact_card_record_fzn_contact_card_check_fast(situ_view_
 	/* fzn_contact_card.seeds: every element the count declares is in the
 	 * frame. No span check can see this -- a span is how far the run
 	 * REACHED, and a walk that gave up early reaches less (26.676). */
-	if (!fzn_contact_card_record_fzn_contact_card_seeds_fits_fast(view, o_seeds)) {
-		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEEDS_CHECK;
-		return SITU_ERR_BOUNDS;
-	}
 	/* fzn_contact_card.seeds: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
 	 * message that does not fit is called malformed. */
@@ -447,39 +581,6 @@ static situ_err_t fzn_contact_card_record_fzn_contact_card_check_fast(situ_view_
 	/* fzn_contact_card.seeds: each `fzn_contact_card_seed` the run holds, through its
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
-	{
-		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contact_card_record_fzn_contact_card_seed_count_get_from(view, o_seed_count)));
-		uint32_t at = o_seeds;
-		uint32_t n  = 0u;
-
-		while (n < total && at < view.limit) {
-			situ_view_t element;
-			uint32_t    size;
-
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
-				break;
-			}
-			size = fzn_contact_card_record_fzn_contact_card_seed_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
-				break;
-			}
-			{
-				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
-
-				if (err == SITU_OK) {
-					err = fzn_contact_card_record_fzn_contact_card_seed_check(one, NULL);
-				}
-				if (err != SITU_OK) {
-					*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEEDS_CHECK;
-					return err;
-				}
-			}
-			at = at + size;
-			n  = n + 1u;
-		}
-		(void)n;
-	}
 	/* fzn_contact_card.name_len: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */

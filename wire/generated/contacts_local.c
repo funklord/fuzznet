@@ -8,6 +8,14 @@
 
 #include "contacts_local.h"
 
+
+static inline uint8_t fzn_contacts_local_request_row_where_len_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+
 situ_err_t fzn_contacts_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller

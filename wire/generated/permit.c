@@ -8,6 +8,13 @@
 
 #include "permit.h"
 
+
+static inline uint8_t fzn_permit_grant_kind_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
 static situ_err_t fzn_permit_numeric_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_permit_text_name_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_permit_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);

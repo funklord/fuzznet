@@ -8,6 +8,22 @@
 
 #include "reach_local.h"
 
+
+static inline uint8_t fzn_reach_local_leg_row_measured_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_reach_local_leg_row_in_use_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+static situ_err_t fzn_reach_local_leg_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+
 situ_err_t fzn_reach_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -68,6 +84,13 @@ situ_err_t fzn_reach_local_leg_row_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_reach_local_leg_row_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_REACH_LOCAL_LEG_ROW_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -339,3 +362,303 @@ situ_err_t fzn_reach_local_message_validate(situ_view_t view)
 	return fzn_reach_local_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_reach_local_leg_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_measured = 0u;
+	uint32_t o_latency_ms = 0u;
+	uint32_t o_loss_permille = 0u;
+	uint32_t o_observations = 0u;
+	uint32_t o_age_s = 0u;
+	uint32_t o_asked = 0u;
+	uint32_t o_answered = 0u;
+	uint32_t o_sent = 0u;
+	uint32_t o_received = 0u;
+	uint32_t o_since_asked_ms = 0u;
+	uint32_t o_since_answer_ms = 0u;
+	uint32_t o_lost_in_row = 0u;
+	uint32_t o_outstanding = 0u;
+	uint32_t o_in_use = 0u;
+	uint32_t o_cost_ms = 0u;
+	uint32_t o_budget_limit = 0u;
+	uint32_t o_budget_spent = 0u;
+	uint32_t o_budget_window_ms = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_REACH_LOCAL_LEG_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_measured = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_latency_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_loss_permille = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_observations = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_age_s = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_asked = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_answered = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_sent = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_received = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_since_asked_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_since_answer_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_lost_in_row = at;
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	o_outstanding = at;
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	o_in_use = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_cost_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_budget_limit = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_budget_spent = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_budget_window_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_REACH_LOCAL_LEG_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.address_len [max = 52] */
+	if (fzn_reach_local_leg_row_address_len_get(view) > 52) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_ADDRESS_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* leg_row.address: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_ADDRESS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.measured: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_measured, 1u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_MEASURED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.measured [max = 1] */
+	if (fzn_reach_local_leg_row_measured_get_from(view, o_measured) > 1) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_MEASURED_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* leg_row.latency_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_latency_ms, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_LATENCY_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.loss_permille: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_loss_permille, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_LOSS_PERMILLE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.observations: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_observations, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_OBSERVATIONS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.age_s: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_age_s, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_AGE_S_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.asked: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_asked, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_ASKED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.answered: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_answered, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_ANSWERED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.sent: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_sent, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_SENT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.received: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_received, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_RECEIVED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.since_asked_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_since_asked_ms, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_SINCE_ASKED_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.since_answer_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_since_answer_ms, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_SINCE_ANSWER_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.lost_in_row: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_lost_in_row, 4u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_LOST_IN_ROW_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.outstanding: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_outstanding, 4u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_OUTSTANDING_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.in_use: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_in_use, 1u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_IN_USE_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.in_use [max = 1] */
+	if (fzn_reach_local_leg_row_in_use_get_from(view, o_in_use) > 1) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_IN_USE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* leg_row.cost_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_cost_ms, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_COST_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.budget_limit: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_budget_limit, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_BUDGET_LIMIT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.budget_spent: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_budget_spent, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_BUDGET_SPENT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* leg_row.budget_window_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_budget_window_ms, 8u)) {
+		*which = FZN_REACH_LOCAL_LEG_ROW_BUDGET_WINDOW_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}

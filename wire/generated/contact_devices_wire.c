@@ -8,9 +8,24 @@
 
 #include "contact_devices_wire.h"
 
+
+static inline uint8_t fzn_contact_devices_wire_fzn_contact_device_hop_count_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
 static situ_err_t fzn_contact_devices_wire_fzn_contact_act_listed_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_act_entries_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_act_entries_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_item_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_listed_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_items_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_items_items_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
@@ -1260,13 +1275,114 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_act_entries_check
 	return SITU_OK;
 }
 
-static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_listed_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_item_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
 {
 	(void)depth;
 	uint32_t at = 0u;
-	uint32_t o_item = 0u;
-	uint32_t e_item = 0u;
+	uint32_t o_hop_count = 0u;
+	uint32_t o_hops = 0u;
 	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (3u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 3u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 1u)));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_hop_count = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_hops = at;
+	term = situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get(view)) * 179);
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_estate_item.kind [min = 1] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view) < 1) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_estate_item.kind [max = 3] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view) > 3) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_estate_item.record_len [min = 1] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view) < 1) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_estate_item.record_len [max = 242] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view) > 242) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_estate_item.record: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 3u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 1u))))) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_RECORD_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_estate_item.hop_count: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_hop_count, 1u)) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_HOP_COUNT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_estate_item.hop_count [max = 8] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get_from(view, o_hop_count) > 8) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_HOP_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_estate_item.hops: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_hops) < (situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get_from(view, o_hop_count)) * 179))) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_HOPS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_listed_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t term;
+	situ_err_t ok;
 
 	*span = 0u;
 	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_LISTED_SIZE_MIN) {
@@ -1276,9 +1392,15 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_listed_check_fast(
 		return SITU_ERR_BOUNDS;
 	}
 	at = at + 2u;
-	o_item = at;
-	term = fzn_contact_devices_wire_fzn_contact_estate_listed_item_extent_from(view, at);
-	e_item = term;
+	{
+		situ_view_t rest;
+
+		(void)situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &rest);
+		ok = fzn_contact_devices_wire_fzn_contact_estate_item_check_fast(rest, NULL, 1, &term, depth);
+		if (ok != SITU_OK) {
+			return ok;
+		}
+	}
 	if (term > situ_remaining_u32(view.limit, at)) {
 		return SITU_ERR_BOUNDS;
 	}
@@ -1304,21 +1426,6 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_listed_check_fast(
 		 * sets `*which` on the line above it. */
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
-	}
-	/* fzn_contact_estate_listed.item : fzn_contact_estate_item -- its own constraints */
-	{
-		situ_view_t nested;
-		situ_err_t err = situ_view_sub(view, o_item, e_item, &nested);
-
-		if (err != SITU_OK) {
-			*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_LISTED_ITEM_CHECK;
-			return err;
-		}
-		err = fzn_contact_devices_wire_fzn_contact_estate_item_validate(nested);
-		if (err != SITU_OK) {
-			*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_LISTED_ITEM_CHECK;
-			return err;
-		}
 	}
 	return SITU_OK;
 }

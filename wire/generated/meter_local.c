@@ -8,6 +8,22 @@
 
 #include "meter_local.h"
 
+
+static inline uint8_t fzn_meter_local_transfer_row_peer_len_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_meter_local_transfer_row_has_key_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+static situ_err_t fzn_meter_local_transfer_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+
 situ_err_t fzn_meter_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -93,6 +109,13 @@ situ_err_t fzn_meter_local_transfer_row_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_meter_local_transfer_row_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
 
 	if (view.limit < FZN_METER_LOCAL_TRANSFER_ROW_SIZE_MIN) {
 		/* The whole struct is short, so no member is the one
@@ -308,3 +331,200 @@ situ_err_t fzn_meter_local_message_validate(situ_view_t view)
 	return fzn_meter_local_message_check(view, NULL);
 }
 
+
+static situ_err_t fzn_meter_local_transfer_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t o_peer_len = 0u;
+	uint32_t o_peer = 0u;
+	uint32_t o_has_key = 0u;
+	uint32_t o_key = 0u;
+	uint32_t o_up = 0u;
+	uint32_t o_down = 0u;
+	uint32_t o_rate_up = 0u;
+	uint32_t o_rate_down = 0u;
+	uint32_t o_first_s = 0u;
+	uint32_t o_last_s = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_METER_LOCAL_TRANSFER_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_peer_len = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_peer = at;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_meter_local_transfer_row_peer_len_get(view)));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_has_key = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_key = at;
+	if (32u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 32u;
+	o_up = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_down = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_rate_up = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_rate_down = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_first_s = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	o_last_s = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_METER_LOCAL_TRANSFER_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.family_len [max = 23] */
+	if (fzn_meter_local_transfer_row_family_len_get(view) > 23) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_FAMILY_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* transfer_row.family: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_FAMILY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.peer_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_peer_len, 1u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_PEER_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.peer_len [max = 64] */
+	if (fzn_meter_local_transfer_row_peer_len_get_from(view, o_peer_len) > 64) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_PEER_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* transfer_row.peer: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_peer) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_meter_local_transfer_row_peer_len_get_from(view, o_peer_len))))) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_PEER_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.has_key: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_has_key, 1u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_HAS_KEY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.has_key [max = 1] */
+	if (fzn_meter_local_transfer_row_has_key_get_from(view, o_has_key) > 1) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_HAS_KEY_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* transfer_row.key: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_key, 32u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_KEY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.up: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_up, 8u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_UP_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.down: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_down, 8u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_DOWN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.rate_up: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_rate_up, 8u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_RATE_UP_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.rate_down: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_rate_down, 8u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_RATE_DOWN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.first_s: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_first_s, 8u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_FIRST_S_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* transfer_row.last_s: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_last_s, 8u)) {
+		*which = FZN_METER_LOCAL_TRANSFER_ROW_LAST_S_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
