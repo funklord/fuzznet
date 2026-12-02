@@ -9202,6 +9202,35 @@ static int contact_pairing(const uint8_t key[FZN_PUBKEY_LEN], fzn_node_pairing_t
 /* THE CONTACT HOSTS THIS NODE DELIVERS TO, rebuilt: each kept device with
  * an address whose owner stands, a pairing derived from its prekey, in
  * its contact's manifest order. */
+/* WHERE A HOST WAS HEARD, sec 1036's rule asked for it: where it said hello
+ * from lately (sec 697), or where it was introduced (sec 698) while that
+ * holds, learnt into the reach table first. 1 with the address as text, 0
+ * when neither is held -- the caller then dials what the host advertised.
+ * The contact round and the group share pass both ask it (sec 1607): the
+ * share pass dialled only the address a member's host had signed into its
+ * HOST act, which goes stale when the host moves and never reaches one
+ * behind a NAT. */
+static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], char seen[FZN_UDP_HOST_MAX],
+                     uint16_t *seen_port)
+{
+	const struct introduced *in = intro_of(who, 0);
+	fzn_reach_pair_t way;
+	fzn_udp_addr_t at;
+	uint64_t when = 0;
+
+	if (!reach_ready())
+		return 0;
+	if (fzn_node_relay_where(&relay_tables, who, &at, &when))
+		fzn_reach_learn(&reach_table, who, FZN_REACH_SERVING, &at, FZN_REACH_HELLO, when);
+	if (in && in->port && in->until
+	    && fzn_udp_resolve(contact_family, in->host, in->port, &at) == FZN_UDP_OK)
+		fzn_reach_learn(&reach_table, who, FZN_REACH_TARGET, &at, FZN_REACH_INTRODUCED,
+		                in->until - FZND_INTRO_S);
+	return fzn_reach_best(&reach_table, who, wall_clock(), &way)
+	       && (way.source == FZN_REACH_HELLO || way.source == FZN_REACH_INTRODUCED)
+	       && fzn_udp_addr_text(&way.remote, seen, seen_port) == FZN_UDP_OK;
+}
+
 static void load_contact_targets(void)
 {
 	static struct devices_room room;
@@ -9248,8 +9277,6 @@ static void load_contact_targets(void)
 	for (i = 0; i < n && ncontact_targets < ct_cap; i++) {
 		struct contact_target *ct = &contact_targets[ncontact_targets];
 		fzn_routing_t r;
-		fzn_udp_addr_t at;
-		uint64_t when = 0;
 		char seen[FZN_UDP_HOST_MAX];
 		uint16_t seen_port = 0;
 		/* WHERE IT SAID HELLO FROM, sec 697, heard lately: the address
@@ -9262,22 +9289,7 @@ static void load_contact_targets(void)
 		 * before an introduction, as this round always chose. Its advertised
 		 * address stays the fallback below, unresolved here. */
 		const uint8_t *who = fzn_contact_device_key(&kept[i]);
-		const struct introduced *in = intro_of(who, 0);
-		fzn_reach_pair_t way;
-		int heard = 0;
-
-		if (reach_ready()) {
-			if (fzn_node_relay_where(&relay_tables, who, &at, &when))
-				fzn_reach_learn(&reach_table, who, FZN_REACH_SERVING, &at, FZN_REACH_HELLO,
-				                when);
-			if (in && in->port && in->until
-			    && fzn_udp_resolve(contact_family, in->host, in->port, &at) == FZN_UDP_OK)
-				fzn_reach_learn(&reach_table, who, FZN_REACH_TARGET, &at, FZN_REACH_INTRODUCED,
-				                in->until - FZND_INTRO_S);
-			heard = fzn_reach_best(&reach_table, who, wall_clock(), &way)
-			        && (way.source == FZN_REACH_HELLO || way.source == FZN_REACH_INTRODUCED)
-			        && fzn_udp_addr_text(&way.remote, seen, &seen_port) == FZN_UDP_OK;
-		}
+		const int heard = heard_way(who, seen, &seen_port);
 
 		if ((!kept[i].port && !heard)
 		    || !fzn_node_admin_contact_stands(running_admin, kept[i].owner))
@@ -15187,7 +15199,9 @@ static void member_targets_build(uint64_t now)
 		for (k = 0; k < g.n_hosts; k++) {
 			const fzn_group_host_t *h = &g.hosts[k];
 			struct member_host *m;
-			int r;
+			char seen[FZN_UDP_HOST_MAX];
+			uint16_t seen_port = 0;
+			int r, heard;
 
 			if (memcmp(h->owner, own.owner, FZN_PUBKEY_LEN) == 0
 			    || !fzn_group_is_member(&g, h->owner) || !group_host_device(&g, h, &d))
@@ -15210,8 +15224,11 @@ static void member_targets_build(uint64_t now)
 			if (r < 0)
 				say(FZN_ENTRY_DEBUG, "node/groups", "a member's host was not paired: %s",
 				    why ? why : "it would not pair");
-			/* REACHED SOMEWHERE, so one to ask in its turn. */
-			if (!d.port || !d.address_len || d.address_len > FZN_NODE_RECEIVED_HOST_MAX)
+			/* REACHED SOMEWHERE, so one to ask in its turn: where it was
+			 * heard first, as the contact round asks (sec 1607), else what
+			 * its HOST act advertised. */
+			heard = heard_way(h->key, seen, &seen_port);
+			if (!heard && (!d.port || !d.address_len || d.address_len > FZN_NODE_RECEIVED_HOST_MAX))
 				continue;
 			if (askable == member_hosts_room) {
 				size_t room = member_hosts_room ? member_hosts_room * 2u : 32u;
@@ -15225,9 +15242,14 @@ static void member_targets_build(uint64_t now)
 			m = &member_hosts[askable++];
 			memcpy(m->owner, h->owner, FZN_PUBKEY_LEN);
 			memcpy(m->record, d.record, sizeof(m->record));
-			memcpy(m->address, d.address, d.address_len);
-			m->address[d.address_len] = '\0';
-			m->port = d.port;
+			if (heard) {
+				(void)snprintf(m->address, sizeof(m->address), "%s", seen);
+				m->port = seen_port;
+			} else {
+				memcpy(m->address, d.address, d.address_len);
+				m->address[d.address_len] = '\0';
+				m->port = d.port;
+			}
 		}
 	}
 	/* THIS ROUND'S TURN, wrapping past the last to the first. */

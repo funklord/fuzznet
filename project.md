@@ -80973,3 +80973,36 @@ Clearing the setting is the estate's relink.
 - Sabotage `siblings-unlinked-asks-the-estate` (the local mark alone)
   fails `apply_test`. The two entries of sec 1595 were moved onto the
   listing's new text.
+
+## 1607. The group share pass asks where a host was heard, as the contact round does
+
+Found by the survey of sec 1035's fourth shape. A group member's host
+carries its prekey and address in its HOST act, and the share pass
+(`member_targets_build`) dialled that address alone. A HOST act is
+issued again only when the prekey rotates (`rotated()` in `node/groups.c`), so
+the address it signed goes stale when the host moves, and is a home
+network's when the host sits behind a NAT. The contact round already
+asks sec 1036's rule for a contact's host: where it said hello from
+lately, else where it was introduced, else what it advertised. Both
+passes asked about the same host key would take two different
+addresses.
+
+`heard_way` holds the contact round's lookup: the hello and the
+introduction learnt into the reach table, and `fzn_reach_best` asked.
+The contact round and the share pass both call it now. The share pass
+dials the heard address first and the HOST act's address otherwise, and
+a host with no advertised address is asked when it has been heard.
+
+**What it reaches, and what it does not.** Hellos go to pull peers and
+to contacts' hosts (sec 697), not to every group member's host. So the
+gain is for a member's host that is also a contact's host, or one
+answering on the LAN. A member's host that is neither is heard by no
+one and is still dialled at its HOST act's address. Sending hellos to
+every member's host is a wider question, sec 697's choice, and is not
+taken here.
+
+**Tests:** `live_groups`, `live_group_hosts`, `live_contacts` and
+`live_relay` pass, along with `make test` and `style`. On loopback a
+heard address equals the advertised one, so no live script here shows
+the difference. The case it serves, a member behind a NAT, is the hull
+estates journey's shape (sec 1038), and it was not run for this change.
