@@ -144,6 +144,12 @@ typedef struct fzn_node_files {
 		uint64_t leaf;
 	} *playheads;
 	size_t n_playheads, playheads_room;
+	/* THE FETCH RUNNING HERE, sec 1601: the spool its leaves are placed in,
+	 * by root. Its bitmap reaches the sidecar only when the fetch's turn
+	 * ends, so what is read and said held reads this beside the sidecar --
+	 * a leaf is playable once placed, not once its turn of 4096 is done.
+	 * Set and cleared by the fetching steps; NULL when none runs. */
+	const fzn_spool_t *receiving;
 	/* A FILE ALSO SERVED TO `sender` BY SOMETHING ELSE, sec 1000: the notes,
 	 * whose attachment naming `root` a share reaches. NULL for nothing else. */
 	int (*also_shared)(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],

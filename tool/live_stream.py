@@ -12,6 +12,11 @@ whole file in half a second, too fast to see in which order.
        (FZN_TUNE_LEAVES_A_ROUND), so the order is seen
     b  M seeks back to the start, and the whole file comes, exported the
        same bytes as R put
+    c  sec 1601: M lets it go and fetches it again from the playhead at 20
+       per cent loss, its turns its default 4096 leaves; the playhead's
+       range is read while fewer than a turn's leaves are held -- read as it
+       lands. A turn's bitmap reached the sidecar only at the turn's end,
+       37 s at that loss, and nothing in it could be read until then
 
 Against a daemon that fetches every file from its first leaf, the start
 is here first, and a fails.
@@ -36,10 +41,15 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 300.0
+live_trim.DEADLINE = time.monotonic() + 420.0
 
 SIZE = 8 * 1024 * 1024
 WHOLE_S = 180.0
+# Phase c: a turn's leaves, the daemon's FZND_FILE_LEAVES_A_ROUND, and how
+# long the playhead's range may take at its loss -- under 2 s measured,
+# where a turn ended at 37 to 43 s.
+TURN_LEAVES = 4096
+LOSS_S = 100.0
 
 
 def main(argv):
@@ -131,12 +141,41 @@ def main(argv):
 			if not filecmp.cmp(src, out, shallow=False):
 				raise failed("b: the file M exported is not the one R put")
 			print("livecheck: b: whole in %.1f s, and the same bytes" % (time.monotonic() - began))
+
+			# c: AT 20 PER CENT LOSS, READ AS IT LANDS -- M started again
+			# lossy, the file let go and fetched anew from the playhead.
+			expect(socks["m"], "m", "remove file " + ref[:64], "ok")
+			started["m"].stop()
+			os.environ["FZN_FAULT_LOSS"] = "20"
+			os.environ["FZN_FAULT_SEED"] = str(os.getpid())
+			started["m"] = daemon(run, "m3", dirs["m"], socks["m"],
+			                      extra=["--udp-port=%d" % port["m"],
+			                             "--root-at", "127.0.0.1", str(port["r"])])
+			answering(socks["m"], "m")
+			expect(socks["m"], "m", "fetch file %s at %d" % (ref, head), "ok")
+			began = time.monotonic()
+			while not ask(socks["m"], "get file %s %d 65536 %s" % (ref, head, part)).startswith("ok"):
+				if os.path.exists(part):
+					os.remove(part)
+				if time.monotonic() - began > LOSS_S:
+					raise failed("c: the playhead's range not read in %.0f s at 20%% loss" % LOSS_S)
+				time.sleep(0.05)
+			at_head = time.monotonic() - began
+			os.remove(part)
+			held = int(ask(socks["m"], "get file " + ref[:64]).split()[1])
+			if held >= TURN_LEAVES:
+				raise failed("c: the playhead's range read only with %d leaves held, a turn's "
+				             "%d: what a turn placed was not read until it ended" % (held, TURN_LEAVES))
+			print("livecheck: c: at 20%% loss the playhead's range read in %.1f s, %d leaves held, "
+			      "inside a turn of %d" % (at_head, held, TURN_LEAVES))
 		except failed as e:
 			print("livecheck: FAILED: %s" % e, file=sys.stderr)
 			return 1
 		finally:
 			os.environ.pop("FZN_TUNE_FETCH_WINDOW", None)
 			os.environ.pop("FZN_TUNE_LEAVES_A_ROUND", None)
+			os.environ.pop("FZN_FAULT_LOSS", None)
+			os.environ.pop("FZN_FAULT_SEED", None)
 			for who in ("m", "r"):
 				if who in started:
 					started[who].stop()

@@ -1142,6 +1142,8 @@ static void start_fetching(fzn_node_files_fetching_t *f)
 	}
 	f->err = FZN_NODE_FILES_OK;
 	f->phase = 1;
+	/* READ AS IT LANDS, sec 1601. */
+	f->files->receiving = &f->h.spool;
 }
 
 int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, size_t *peer,
@@ -1346,6 +1348,8 @@ fzn_node_files_err_t fzn_node_files_fetching_end(fzn_node_files_fetching_t *f, u
 	if (!f)
 		return FZN_NODE_FILES_ERR_MALFORMED;
 	err = f->err;
+	if (f->files && f->files->receiving == &f->h.spool)
+		f->files->receiving = NULL;
 	if (f->opened) {
 		if (fzn_spool_file_checkpoint(&f->h.file, &f->h.spool) != FZN_SPOOL_OK
 		    && err == FZN_NODE_FILES_OK)
@@ -2129,6 +2133,7 @@ static int open_any(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_H
 	char path[FZN_SPOOL_FILE_PATH_MAX], len_path[FZN_SPOOL_FILE_PATH_MAX];
 	const fzn_spool_ops_t *ops;
 	uint64_t leaves = 0;
+	int running;
 
 	memset(h, 0, sizeof(*h));
 	h->file.fd = -1;
@@ -2138,13 +2143,31 @@ static int open_any(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_H
 	    || h->length > FZN_NODE_FILE_MAX
 	    || fzn_blob_geometry(h->length, &h->leaves, &h->last) != FZN_BLOB_OK)
 		return 0;
-	/* NO SIDECAR YET: wanted and not begun, nothing here. */
-	if (fzn_spool_file_leaves(path, root, &leaves) != FZN_SPOOL_OK || leaves != h->leaves)
+	running = files->receiving && files->receiving->leaves == h->leaves
+	          && files->receiving->present_len >= FZN_SPOOL_BITMAP_LEN(h->leaves)
+	          && memcmp(files->receiving->root, root, FZN_BLOB_HASH_LEN) == 0;
+	/* NO SIDECAR YET: wanted and not begun, nothing here -- unless its
+	 * fetch is running and has placed leaves its first turn has not yet
+	 * checkpointed (sec 1601). */
+	if (!running
+	    && (fzn_spool_file_leaves(path, root, &leaves) != FZN_SPOOL_OK || leaves != h->leaves))
 		return 1;
+	leaves = h->leaves;
 	ops = fzn_spool_file_reopen(&h->file, path);
 	if (!ops)
 		return 1;
 	(void)fzn_spool_file_resume(&h->file, root, leaves, present, FZN_SPOOL_BITMAP_LEN(leaves));
+	/* THE RUNNING FETCH'S LEAVES BESIDE THE SIDECAR'S, sec 1601: placed in
+	 * the file already (the page cache serves them to this reader before
+	 * the turn's fsync), and only the bitmap saying so waits for the turn's
+	 * end. A leaf the sidecar holds the fetch holds too, having resumed
+	 * from it, so this only adds. */
+	if (running) {
+		size_t b;
+
+		for (b = 0; b < FZN_SPOOL_BITMAP_LEN(leaves); b++)
+			present[b] |= files->receiving->present[b];
+	}
 	if (fzn_spool_open(&h->spool, root, leaves, present, FZN_SPOOL_BITMAP_LEN(leaves), ops)
 	    != FZN_SPOOL_OK) {
 		fzn_spool_file_close(&h->file);

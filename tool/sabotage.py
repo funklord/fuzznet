@@ -2504,6 +2504,16 @@ SABOTAGES = [
 		"sec 1597",
 	),
 	(
+		"files-read-as-it-lands",
+		"node/files.c",
+		"\tf->files->receiving = &f->h.spool;",
+		"\t(void)0;",
+		"a leaf a fetch has placed is read and said held at once, not when "
+		"its turn's bitmap is checkpointed: at 20 per cent loss a turn of "
+		"4096 leaves took 37 s, and a player waited all of it for its "
+		"playhead's 64 KiB. sec 1601",
+	),
+	(
 		"serve-drains-a-burst-in-one-pass",
 		"node/serve.c",
 		"\t} while (++n < most && more.fd >= 0",

@@ -80696,3 +80696,49 @@ f and `live_pairing` f end with the thing given. None of them passes on
 silence alone.
 
 **Tests:** `live_browse` c2.
+
+## 1601. A fetched leaf is readable once placed, not once its turn ends
+
+snurra measured this on 2026-11-13 (inbox 20261113T2344Z): at 20 per cent
+loss, moving a fetch to the middle of a file did not make the middle
+playable any sooner than the whole. The note said the question was "taken
+to measure", and nothing measured it until now.
+
+**The cause.** The daemon fetches a file in turns of
+`FZND_FILE_LEAVES_A_ROUND`, 4096 leaves. Each leaf is written to the file
+as it arrives. The bitmap that says a leaf is held reaches the sidecar
+only at `fzn_node_files_fetching_end`, when the turn's fsync and
+checkpoint run. Both `status` and `read_range` read the sidecar, so
+nothing placed during a turn could be read until the turn ended. Without
+loss a turn takes 0.4 s and the gap never shows. At 20 per cent loss a
+turn took 37 to 43 s. With the playhead three quarters into an 8 MB file,
+its 64 KiB became readable at 41.5 and 42.9 s, the same moment as the
+file's start. The held count went 0, then 4160, then 8192.
+
+**Now.** `fzn_node_files_t.receiving` points at the running fetch's spool
+from `start_fetching` until `fetching_end`. `open_any`, which serves both
+`status` and `read_range`, ORs that in-memory bitmap into the sidecar's,
+and opens the file even before a first checkpoint has made a sidecar. The
+bytes are already in the file, and the page cache gives them to the
+reader before the turn's fsync. One fetch runs at a time (the store keeps
+one receiving bitmap), so one pointer is enough.
+
+**Considered and not done:** checkpointing every second during a turn. A
+checkpoint is an fsync and a rename on the daemon's only thread, and on a
+slow disk (the I/O stalls of sec 1594's runs) that would stall every
+other answer. Crash safety is unchanged: a crash still loses the turn's
+uncheckpointed leaves, and they are asked for again.
+
+**Measured, 8 MB at 20 per cent loss, playhead at three quarters:** the
+playhead's range readable at 1.8 s (41.5 and 42.9 s before), the start
+at 18.5 s, the whole at 75.8 s (80.1 s before). From the start with no
+playhead: the first range at 6.7 s. The held count now climbs steadily
+(256, 1088, 2304 ...), which `library_view`'s per-file progress (sec 1131)
+shows too. Without loss: unchanged.
+
+**Tests:** `node/test/files_test.c` reads a leaf placed part way through
+a stepped turn, refuses one not placed, and checks the store lets go of
+the fetch at its end. `live_stream` c lets the file go and fetches it
+again from the playhead at 20 per cent loss, then requires the range to
+be read while fewer than a turn's 4096 leaves are held. The sabotaged
+build reads it only at 4096. Sabotage entry `files-read-as-it-lands`.

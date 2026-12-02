@@ -630,6 +630,71 @@ static void test_the_fetch_as_steps(const fzn_node_files_t *A, const fzn_node_fi
 	CHECK(entries(dir_s) == 0u && rmdir(dir_s) == 0, "the stepped fetch's store did not empty");
 }
 
+/* READ AS IT LANDS, sec 1601: part way through a fetch's turn, before its
+ * bitmap is checkpointed, the leaves placed are said held and read, those
+ * not placed refused; once the turn ends the store no longer looks at it.
+ * Before, nothing was held until the turn's end -- 37 s for 4096 leaves at
+ * 20 per cent loss, every one of them arrived but none playable. */
+static void test_a_leaf_is_read_as_it_lands(const fzn_node_files_t *A,
+                                            const fzn_node_file_ref_t *ref)
+{
+	static fzn_node_files_t B;
+	static fzn_node_files_fetching_t f;
+	static uint8_t reply[FZN_NODE_FILES_REPLY_MAX];
+	uint8_t request[FZN_MSG_WANT_LEN];
+	size_t len, peer, passes = 0, holders = 0;
+	uint32_t tag;
+	uint64_t placed = 0;
+	fzn_node_file_status_t st;
+	char dir_s[160], part[160];
+	int whole = 1;
+
+	(void)snprintf(dir_s, sizeof(dir_s), "%s/landing", top);
+	(void)snprintf(part, sizeof(part), "%s/landing_part", top);
+	CHECK(fzn_node_files_init(&B, dir_s, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK
+	              && fzn_node_files_want(&B, ref->root, ref->length) == FZN_NODE_FILES_OK
+	              && fzn_node_files_fetching_begin(&f, &B, ref->root, 1u, 1u, UINT64_MAX)
+	                         == FZN_NODE_FILES_OK,
+	      "fixture: a stepped fetch begun at B");
+	/* ONE SPAN PLACED, the rest of the turn still to come. */
+	while (!fzn_node_files_fetching_over(&f) && f.placed == 0u && passes++ < 100u
+	       && fzn_node_files_fetching_next(&f, 1000u, &peer, &tag, request, sizeof(request), &len)) {
+		size_t got = fzn_node_files_answer(A, request, len, reply, sizeof(reply));
+
+		fzn_node_files_fetching_take(&f, tag, got ? reply : NULL, got, 1000u);
+	}
+	CHECK(!fzn_node_files_fetching_over(&f) && f.placed > 0u && f.placed < 301u,
+	      "fixture: the fetch is part way, a span placed");
+	CHECK(fzn_node_files_status(&B, ref->root, &st) == FZN_NODE_FILES_OK && st.held == f.placed
+	              && !st.whole,
+	      "the leaves placed in the running turn not said held");
+	CHECK(fzn_node_files_read_range(&B, ref, 0u, 1024u, part, &whole) == FZN_NODE_FILES_OK
+	              && !whole,
+	      "a leaf placed in the running turn was not read");
+	{
+		FILE *a = fopen(src_path, "rb"), *b = fopen(part, "rb");
+		uint8_t want[1024], got[1024];
+
+		CHECK(a && b && fread(want, 1u, sizeof(want), a) == sizeof(want)
+		              && fread(got, 1u, sizeof(got), b) == sizeof(got)
+		              && memcmp(want, got, sizeof(got)) == 0,
+		      "the leaf read as it landed was not those bytes of the file");
+		if (a)
+			(void)fclose(a);
+		if (b)
+			(void)fclose(b);
+	}
+	(void)remove(part);
+	CHECK(fzn_node_files_read_range(&B, ref, 299u * 1024u, 100u, part, &whole)
+	              == FZN_NODE_FILES_ERR_ABSENT
+	              && access(part, F_OK) != 0,
+	      "a leaf the running turn had not placed was read");
+	(void)fzn_node_files_fetching_end(&f, &placed, &holders);
+	CHECK(B.receiving == NULL, "the store still looks at a fetch that has ended");
+	(void)fzn_node_files_remove(&B, ref->root);
+	CHECK(entries(dir_s) == 0u && rmdir(dir_s) == 0, "the landing fetch's store did not empty");
+}
+
 /* A PEER WHOSE LARGE ANSWERS ARE LOST, sec 839: a reply of more than four
  * leaves never arrives, as one of 31 pieces at 20 per cent loss nearly
  * never does. The span asked of it shrinks to what comes, and the file is
@@ -1875,6 +1940,7 @@ int main(void)
 		              && fzn_node_files_put(&F, src_path, &stepped) == FZN_NODE_FILES_OK,
 		      "fixture: A holds a file of 301 leaves for the stepped fetch");
 		test_the_fetch_as_steps(&F, &stepped);
+		test_a_leaf_is_read_as_it_lands(&F, &stepped);
 		test_a_lossy_peer_is_asked_less(&F, &stepped);
 #ifdef FZN_STICKERS_ON
 		test_the_sticker_verbs_are_this_users(&F);
