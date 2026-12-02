@@ -13283,6 +13283,13 @@ SABOTAGES = [
 		"another user on this machine reads and grants this user's location -- sec 769",
 	),
 	(
+		"peer-member-asks-revocations",
+		'node/remote.c',
+		"\t                       config->revocations, NULL)\n\t       != FZN_AUTHZ_DENIED;",
+		"\t                       NULL, NULL)\n\t       != FZN_AUTHZ_DENIED;",
+		"a revoked member, its peer row standing, is still admitted as a notes writer -- sec 1603",
+	),
+	(
 		"streams-answer-from-the-ring",
 		'node/streams.c',
 		"\tif (last >= FZN_STREAM_KEEP && since < last - FZN_STREAM_KEEP)\n\t\treturn last - FZN_STREAM_KEEP + 1u;",

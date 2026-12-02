@@ -2377,8 +2377,19 @@ static void test_an_estate(const fzn_cap_id_t *cap)
 				uint8_t record[FZN_REVOCATION_LEN];
 				fzn_revocation_record_t rec;
 
+				fzn_node_config_t member = { 0 };
+
 				CHECK(granted_by(&d, r.id.pubkey, &n, cap, NULL) == 1,
 				      "D did not grant N, served by its membership, over the wire");
+				/* A MEMBER STILL, sec 1603: what counts D's members from its
+				 * peer rows -- a notes store's writers -- asks the chain as
+				 * serving does, so N is one until R revokes it. */
+				member.serves_remote = 1;
+				member.remote_capability = *cap;
+				memcpy(member.root, r.id.pubkey, FZN_PUBKEY_LEN);
+				CHECK(served < d_loaded
+				              && fzn_node_peer_member(&member, &d_peers[served], &d.sign, 1300u),
+				      "N, served by its membership, was not D's member");
 				CHECK(fzn_revocation_store_init(&revoked, entries, 4) == FZN_CHAIN_OK
 				              && fzn_revocation_issue(r.id.pubkey, cap, n.id.pubkey, 1400u, 0u,
 				                                      NULL, &r.sign, record)
@@ -2389,6 +2400,9 @@ static void test_an_estate(const fzn_cap_id_t *cap)
 				                         == FZN_CHAIN_OK
 				              && granted_by(&d, r.id.pubkey, &n, cap, &revoked) == 0,
 				      "D granted N, served by its membership, after R revoked it");
+				member.revocations = &revoked;
+				CHECK(!fzn_node_peer_member(&member, &d_peers[served], &d.sign, 1500u),
+				      "N was still D's member, its peer row standing, after R revoked it");
 			}
 			CHECK(fzn_node_pair_member(&d.id, r.id.pubkey, cap, &d.ops, n_rec,
 			                           (const uint8_t (*)[FZN_HOP_LEN])n_peers[0].hop_bytes, 2u,

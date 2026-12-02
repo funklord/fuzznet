@@ -80771,3 +80771,57 @@ at or past the head, `since` at its top, a short stream, a new follower
 of a million-record stream starting at the ring's oldest, and an asker
 inside the ring. Sabotage `streams-answer-from-the-ring` removes the
 clamp, and `streams_test` fails it on the million-record case.
+
+## 1603. A revoked member is no notes writer, its peer row standing
+
+Found by the survey of sec 1035's fourth shape (per-peer tables keyed by
+a host or user key). "Who is a member of this estate" has five sources:
+the peer rows that are not contacts, the grants table, the siblings
+store, the members the last round proved, and the standing roots.
+Readers mix them. The sibling round asks the grants and passes over a
+revoked sibling (sec 976). `admit_writers`, which rebuilds the notes
+store's writer set every pass (sec 451), took every non-contact peer
+row as a member. **No path removes a revoked member's peer row**:
+`remove peer` is the user's own verb, and unpairing a contact's device
+refuses members. So a revoked member stayed a writer. Sec 496 records
+the opposite as the contract: notes from a writer are refused while it
+is revoked, and fetched again after an undo.
+
+Serving was never affected, since `fzn_node_serve_authorise` decides
+each frame against the revocation store. The gap is a revoked device's
+note written after the cut and relayed by a sibling that has not yet
+learnt the vote. A host that has learnt it took the note, because the
+writer was still admitted.
+
+**`fzn_node_peer_member`** (`node/remote.h`) asks what serving asks: no
+contact, and the peer's own chain decided against the revocation store
+now. Asking the grants instead (`fzn_node_apply_holds`), as the sibling
+round does, would have refused a device paired a moment ago, whose grant
+has not reached the estate's streams. Sec 451 admits such a device at
+once.
+
+**Only the writers move.** The estate's streams are still followed for a
+revoked member, because its acts from before the cut stand (sec 496) and
+a host that joins later fetches them from the stream. Its notes after
+the cut arrive and are refused by the writer set, as sec 496 describes.
+
+**Tests:** `pair_test`: N, paired to D by its membership, is D's member
+until R revokes it, and not afterwards, with its peer row in place.
+Sabotage `peer-member-asks-revocations` (the decision made without the
+store) fails it. The daemon's call is one line in `admit_writers` and
+no live script covers it. A run would need a third host to relay a
+revoked writer's note before learning the vote.
+
+**The survey's other findings, recorded where they stand:**
+- **A group host's prekey and address** are read from its HOST act by
+  the share pass and from `fzn_contact_device` by the contact round. A
+  HOST act is issued again only when the prekey rotates, so the share
+  pass dials the address frozen at the last act. It does not consult
+  the hello, introduction or reach tables that the contact round reads
+  (sec 1036).
+- **A removed contact's peer rows and device rows stay**. Every reader
+  checks the roster and the name book (`contact_stands`) except
+  `fzn_node_peer_contact`, which reads only the chain.
+- **"Heard" is three stores**: by address per round, by key on disk,
+  and the relay's hello table. `mark_heard` writes the key store from
+  the address one, so a sibling that moved is judged per address.

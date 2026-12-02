@@ -2903,9 +2903,11 @@ static size_t n_pulled_members;
 
 /* THE WRITERS BEYOND THIS NODE AND ITS PULL PEERS, rebuilt from what is live
  * now, sec 451: the estate's standing roots (sec 450), the peers paired to
- * this node that are no contact (sec 436), and the members the last round
- * proved. Asked every pass of the loop, so a device paired or un-paired on
- * the socket is a writer, or not, at once rather than after a restart. */
+ * this node that are members still (sec 436, sec 1603: a revoked member's
+ * peer row stays, and its notes were admitted by it), and the members the
+ * last round proved. Asked every pass of the loop, so a device paired or
+ * un-paired on the socket is a writer, or not, at once rather than after a
+ * restart. */
 static void admit_writers(const fzn_node_state_t *state, const fzn_node_roots_t *roots)
 {
 	static uint8_t keys[FZN_NODE_NOTES_WRITERS][FZN_PUBKEY_LEN];
@@ -2915,7 +2917,7 @@ static void admit_writers(const fzn_node_state_t *state, const fzn_node_roots_t 
 		return;
 	n = fzn_node_roots_standing(roots, keys, FZN_NODE_NOTES_WRITERS);
 	for (i = 0; i < state->peer_count && n < FZN_NODE_NOTES_WRITERS; i++)
-		if (!fzn_node_peer_contact(&state->config, &state->peers[i]))
+		if (fzn_node_peer_member(&state->config, &state->peers[i], state->sign, wall_clock()))
 			memcpy(keys[n++], state->peers[i].sender, FZN_PUBKEY_LEN);
 	for (i = 0; i < n_pulled_members && n < FZN_NODE_NOTES_WRITERS; i++)
 		memcpy(keys[n++], pulled_members[i], FZN_PUBKEY_LEN);

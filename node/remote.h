@@ -56,6 +56,15 @@ typedef struct fzn_node_peer {
  * checked against -- asks this first. */
 int fzn_node_peer_contact(const fzn_node_config_t *config, const fzn_node_peer_t *peer);
 
+/* WHETHER `peer` IS A MEMBER STILL, sec 1603: no contact, and its own chain
+ * authorises it now, as serving it would ask -- so a device paired a moment
+ * ago is one before its grant reaches the estate's streams, and one revoked
+ * or expired is not. Revocation leaves the peer row in place, so anything
+ * counting the estate's members from the peer rows -- a notes store's
+ * writers, the streams followed -- asks this rather than the row alone. */
+int fzn_node_peer_member(const fzn_node_config_t *config, const fzn_node_peer_t *peer,
+                         const fzn_sign_ops_t *sign, uint64_t now);
+
 /* How serving one datagram ended. GRANTED and DENIED both authenticated the
  * sender -- the frame opened -- and differ only in the authorisation.
  * DROPPED means the frame did not authenticate: a sender that is not this

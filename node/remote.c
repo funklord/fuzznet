@@ -143,6 +143,23 @@ int fzn_node_peer_contact(const fzn_node_config_t *config, const fzn_node_peer_t
 	return memcmp(fzn_hop_capability(hop)->b, config->share_capability.b, FZN_CAP_ID_LEN) == 0;
 }
 
+int fzn_node_peer_member(const fzn_node_config_t *config, const fzn_node_peer_t *peer,
+                         const fzn_sign_ops_t *sign, uint64_t now)
+{
+	fzn_chain_hop_t hops[FZN_CHAIN_MAX_HOPS];
+	size_t i;
+
+	if (!config || !peer || peer->hop_count == 0u || peer->hop_count > FZN_CHAIN_MAX_HOPS
+	    || fzn_node_peer_contact(config, peer))
+		return 0;
+	for (i = 0; i < peer->hop_count; i++)
+		if (fzn_hop_open(peer->hop_bytes[i], FZN_HOP_LEN, &hops[i]) != FZN_CHAIN_OK)
+			return 0;
+	return fzn_node_decide(config, FZN_ORIGIN_REMOTE, hops, peer->hop_count, now, sign,
+	                       config->revocations, NULL)
+	       != FZN_AUTHZ_DENIED;
+}
+
 int fzn_node_seal_reply_chunk(const fzn_node_peer_t *peer,
                               const uint8_t node_pubkey[FZN_PUBKEY_LEN],
                               const uint8_t *payload, size_t payload_len,
