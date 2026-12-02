@@ -81991,3 +81991,38 @@ sec 1616's own rule: reuse.
   - `add person` makes a type-5 entry;
   - its vCard has the name and no fields;
   - a text that is not an entry's fields is refused.
+
+## 1625. One field layout for every PIM item
+
+Sec 1616's aim is that the PIM features share as much as they can. The
+address book's entry (sec 1621) was a field list of its own,
+`pim/person.situ`: each field a kind, a preference, a type word and a
+value. An event is the same shape with other kinds: a start, an end, a
+rule, a place. So the layout is now every item's, `pim/item.situ`, and
+`pim/item.h` builds and walks it. `pim/person.h` is a thin layer over
+it, keeping its kinds and its vCard.
+
+- **Nothing stored changes.** The two layouts are the same byte for
+  byte. `person_test` checks this against the bytes sec 1621 stored,
+  written out by hand.
+- **A kind is a number from 1, read.** The address book's schema had
+  refused any kind it did not name. So a field kind a newer host adds
+  would have made the whole entry unreadable on an older host, where a
+  note of an unknown type is shown and kept (`fzn_note_type_known`).
+  Now it reads, and the notebook shows it as what it is not known to
+  be.
+- **Written, a kind is the item type's.** `fzn_person_add` writes only
+  the address book's thirteen kinds. A sabotage entry guards that.
+
+The person API keeps its names and its types, now aliases of the
+item's, so nothing calling it moved. `pim/person.situ` and its four
+generated files are gone, and `pim/item.situ` and its four took their
+place.
+
+**Tests:**
+
+- `person_test`: 23 checks, the stored-bytes check among them.
+- `note_test`, `notes_store_test` and `notes_test` pass unchanged.
+- The sabotage entry that guarded the person body's exact length now
+  names `pim/item.c`. It was run again by hand and caught, as was the
+  new kind check.

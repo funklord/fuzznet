@@ -13339,10 +13339,17 @@ SABOTAGES = [
 		"a Latin-1 address is stored as bytes that are not UTF-8, and shows as replacement characters -- sec 1622",
 	),
 	(
-		"person-body-takes-bytes-after",
+		"person-writes-a-kind-it-does-not-know",
 		'pim/person.c',
-		"\tif (!body || len > UINT32_MAX || fzn_person_body_required(body, (uint32_t)len, &need) != SITU_OK\n\t    || need != len)",
-		"\tif (!body || len > UINT32_MAX || fzn_person_body_required(body, (uint32_t)len, &need) != SITU_OK\n\t    || need > len)",
+		"\tif (b && (kind < FZN_PERSON_NAME || kind > FZN_PERSON_OTHER)) {",
+		"\tif (0 && b && (kind < FZN_PERSON_NAME || kind > FZN_PERSON_OTHER)) {",
+		"an address-book entry is written with a kind no build names, which every host then shows as unknown -- sec 1625",
+	),
+	(
+		"person-body-takes-bytes-after",
+		'pim/item.c',
+		"\tif (!body || len > UINT32_MAX || fzn_item_body_required(body, (uint32_t)len, &need) != SITU_OK\n\t    || need != len)",
+		"\tif (!body || len > UINT32_MAX || fzn_item_body_required(body, (uint32_t)len, &need) != SITU_OK\n\t    || need > len)",
 		"an entry with bytes after it is read as one, so two hosts disagree on what a note's text holds -- sec 1621",
 	),
 	(

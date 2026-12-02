@@ -255,7 +255,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
              wire/generated/settings_registry.c wire/generated/permit.c wire/generated/verify_memo_record.c \
              wire/generated/exif.c wire/generated/id3.c wire/generated/flac.c wire/generated/ogg.c wire/generated/mp4.c wire/generated/mpeg.c \
-             wire/generated/json.c wire/generated/tzif.c wire/generated/person.c \
+             wire/generated/json.c wire/generated/tzif.c wire/generated/item.c \
              wire/generated/contact_card_record.c wire/generated/routing_record.c \
              wire/generated/fix_row.c wire/generated/opjournal_row.c \
              wire/generated/contact_request_record.c wire/generated/prekey_record.c \
@@ -360,7 +360,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              record/record.c record/journal.c record/sync.c record/exchange.c \
              record/ledger.c \
              state/state.c state/scope.c state/setting.c state/schema.c notes/note.c notes/text.c \
-             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c pim/content_line.c pim/recur.c pim/tz.c pim/person.c pim/person_vcard.c \
+             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c pim/content_line.c pim/recur.c pim/tz.c pim/item.c pim/person.c pim/person_vcard.c \
              notes/sync.c notes/share.c notes/received.c \
              trust/trust.c \
              log/log.c log/capture.c log/entry.c log/ring.c log/retain.c log/thin.c log/cause.c log/view.c \
@@ -464,7 +464,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              record/record.h record/journal.h record/sync.h record/exchange.h \
              record/ledger.h \
              state/state.h state/scope.h state/setting.h state/schema.h notes/note.h notes/text.h \
-             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h pim/recur.h pim/tz.h pim/person.h \
+             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h pim/recur.h pim/tz.h pim/item.h pim/person.h \
              notes/sync.h notes/share.h notes/received.h \
              trust/trust.h \
              log/log.h log/capture.h log/entry.h log/ring.h log/retain.h log/thin.h log/cause.h log/view.h \
@@ -2630,7 +2630,7 @@ $(BUILD_DIR)/trust/test/trust_walk_test: $(BUILD_DIR)/trust/test/trust_walk_test
 # notes/ parses and builds a note body and its blob reference, and calls
 # nothing: blob/ and tree/ give it constants only. sec 422.
 $(BUILD_DIR)/notes/test/note_test: $(BUILD_DIR)/notes/test/note_test.o \
-                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o
+                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -2642,7 +2642,7 @@ $(BUILD_DIR)/node/test/stage_fuzz: $(BUILD_DIR)/node/test/stage_fuzz.o \
 
 # A note as another host wrote it, fuzzed: its meta and payload, sec 818.
 $(BUILD_DIR)/notes/test/note_fuzz: $(BUILD_DIR)/notes/test/note_fuzz.o \
-                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o
+                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -2686,7 +2686,7 @@ $(BUILD_DIR)/node/test/files_test: $(BUILD_DIR)/node/test/files_test.o \
 $(BUILD_DIR)/node/test/shelf_test: $(BUILD_DIR)/node/test/shelf_test.o \
                                    $(BUILD_DIR)/node/shelf.o \
                                    $(BUILD_DIR)/notes/text.o \
-                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o \
+                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o \
                                    $(BUILD_DIR)/spool/spool_file.o \
                                    $(BUILD_DIR)/spool/spool.o \
                                    $(BUILD_DIR)/spool/message.o $(BUILD_DIR)/wire/generated/message_wire.o \
@@ -2706,7 +2706,7 @@ $(BUILD_DIR)/notes/test/notes_store_test: $(BUILD_DIR)/notes/test/notes_store_te
                                           $(BUILD_DIR)/notes/author.o \
                                           $(BUILD_DIR)/notes/purge.o \
                                           $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o $(JSON_WALK_OBJS) \
-                                          $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o \
+                                          $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                           $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                                           $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
                                           $(BUILD_DIR)/persist/persist.o $(BUILD_DIR)/wire/generated/persist_wire.o \
@@ -2740,7 +2740,7 @@ $(BUILD_DIR)/notes/test/notes_sync_test: $(BUILD_DIR)/notes/test/notes_sync_test
                                          $(BUILD_DIR)/notes/view.o \
                                          $(BUILD_DIR)/notes/author.o \
                                          $(BUILD_DIR)/notes/purge.o \
-                                         $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o \
+                                         $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                          $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                                          $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
                                          $(BUILD_DIR)/persist/persist.o $(BUILD_DIR)/wire/generated/persist_wire.o \
@@ -2762,7 +2762,7 @@ $(BUILD_DIR)/notes/test/notes_sync_fuzz: $(BUILD_DIR)/notes/test/notes_sync_fuzz
                                    $(BUILD_DIR)/notes/view.o \
                                    $(BUILD_DIR)/notes/author.o \
                                    $(BUILD_DIR)/notes/purge.o \
-                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o \
+                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                    $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                                    $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
                                    $(BUILD_DIR)/persist/persist.o $(BUILD_DIR)/wire/generated/persist_wire.o \
@@ -2797,7 +2797,7 @@ $(BUILD_DIR)/node/test/notes_test: $(BUILD_DIR)/node/test/notes_test.o \
                                    $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
                                    $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
                                    $(BUILD_DIR)/chain/service.o \
-                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o \
+                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                    $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                                    $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
                                    $(BUILD_DIR)/local/vocabulary.o \
@@ -2814,7 +2814,7 @@ $(BUILD_DIR)/node/test/notes_test: $(BUILD_DIR)/node/test/notes_test.o \
 # notes/text seals a long note's text into a spool and opens it back. sec 423.
 $(BUILD_DIR)/notes/test/text_test: $(BUILD_DIR)/notes/test/text_test.o \
                                    $(BUILD_DIR)/notes/text.o \
-                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o \
+                                   $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/situ.o \
                                    $(BUILD_DIR)/spool/spool.o \
                                    $(BUILD_DIR)/blob/blob.o \
                                    $(BUILD_DIR)/constant_time/constant_time.o
@@ -4364,7 +4364,7 @@ $(BUILD_DIR)/gui/test/notebook_view_test: $(BUILD_DIR)/gui/test/notebook_view_te
                                      $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
                                      $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
                                      $(BUILD_DIR)/chain/service.o \
-                                     $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o \
+                                     $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                      $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                                      $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
                                      $(BUILD_DIR)/local/vocabulary.o \
@@ -4717,7 +4717,7 @@ $(BUILD_DIR)/wire/test/relay_fuzz: $(BUILD_DIR)/wire/test/relay_fuzz.o \
 # An address-book entry, and vCard in and out, sec 1621.
 $(BUILD_DIR)/pim/test/person_test: $(BUILD_DIR)/pim/test/person_test.o $(BUILD_DIR)/pim/person.o \
                                    $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/content_line.o \
-                                   $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/situ.o
+                                   $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -6085,7 +6085,7 @@ FUZZNETD_NOTES_OBJS := $(BUILD_DIR)/node/notes.o $(BUILD_DIR)/local/escape.o $(B
                        $(BUILD_DIR)/notes/purge.o $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o \
                        $(BUILD_DIR)/notes/sync.o $(BUILD_DIR)/wire/generated/sync_wire.o \
                        $(BUILD_DIR)/notes/share.o $(BUILD_DIR)/notes/received.o \
-                       $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
+                       $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                        $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o
 
 # The note-text shelf fuzznetd carries where spool files are built. sec 424.
@@ -6093,7 +6093,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
                        $(if $(STICKERS_ON),$(BUILD_DIR)/node/stickers.o $(BUILD_DIR)/search/search.o $(BUILD_DIR)/node/stickers_binary.o) \
                        $(BUILD_DIR)/sticker/pack.o $(BUILD_DIR)/search/words.o \
                        $(BUILD_DIR)/blob/levels.o $(BUILD_DIR)/notes/text.o \
-                       $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/spool/spool_file.o \
+                       $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/spool/spool_file.o \
                        $(BUILD_DIR)/spool/spool.o $(BUILD_DIR)/spool/message.o $(BUILD_DIR)/wire/generated/message_wire.o \
                        $(BUILD_DIR)/spool/plan.o $(BUILD_DIR)/spool/transfer.o \
                        $(BUILD_DIR)/blob/blob.o
@@ -6248,7 +6248,7 @@ daemon-link-check: $(BUILD_DIR)/libfuzznetd.a
 # the typed client -- a note's items and the settings schema's words, with
 # the generated layouts each reads, which an archive linked without
 # --gc-sections asks for.
-NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/state/schema.o \
+NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/state/schema.o \
                  $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/settings_registry.o
 CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/contact/contact.o \
@@ -6605,7 +6605,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                       $(BUILD_DIR)/node/buckets.o $(BUILD_DIR)/wire/generated/buckets_row.o \
                                       $(BUILD_DIR)/node/reconcile.o $(BUILD_DIR)/wire/generated/reconcile_wire.o \
                                       $(BUILD_DIR)/node/apply.o \
-                                      $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o \
+                                      $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                       $(BUILD_DIR)/local/client.o \
                                       $(BUILD_DIR)/node/roots.o \
                                       $(BUILD_DIR)/roster/roster.o $(BUILD_DIR)/wire/generated/roster_record.o \
@@ -8400,7 +8400,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/heard_row.situ node/routing_record.situ node/contact_devices_wire.situ \
               node/contact_card_record.situ node/contact_request_record.situ node/group_act_record.situ \
               node/settings_registry.situ node/group_line_wire.situ location/fix_row.situ sticker/pack.situ node/objects.situ node/rrpc_local.situ node/permit.situ \
-              media/exif.situ media/id3.situ media/flac.situ media/ogg.situ media/mp4.situ media/mpeg.situ media/json.situ pim/tzif.situ pim/person.situ \
+              media/exif.situ media/id3.situ media/flac.situ media/ogg.situ media/mp4.situ media/mpeg.situ media/json.situ pim/tzif.situ pim/item.situ \
               node/messages_local.situ node/contacts_local.situ node/groups_local.situ \
               node/streams_local.situ node/stickers_local.situ node/files_local.situ \
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
@@ -8941,7 +8941,7 @@ QTTY_RENDER_OBJS := $(BUILD_DIR)/cli/log_print.o $(BUILD_DIR)/qr/qr.o $(BUILD_DI
                     $(FLOG_OBJS) \
                     $(BUILD_DIR)/catalog/sweep.o $(BUILD_DIR)/catalog/retention.o \
                     $(BUILD_DIR)/catalog/catalog.o $(BUILD_DIR)/wire/generated/attribute_row.o \
-                    $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/wire/generated/person.o $(BUILD_DIR)/wire/generated/note_row.o \
+                    $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                     $(BUILD_DIR)/constant_time/constant_time.o $(QTTY_RPC_OBJS)
 
 qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(THORVG_OBJS)) $(if $(LOG_FILE_ON),$(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o $(BUILD_DIR)/log/ring.o $(BUILD_DIR)/log/view.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/log/capture.o))
@@ -9380,9 +9380,9 @@ schema:
 	@# AND A TIME ZONE'S FILE, sec 1620.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_tzif \
 	         --out $(BUILD_DIR)/.gen.new pim/tzif.situ >/dev/null 2>&1
-	@# AND AN ADDRESS-BOOK ENTRY, sec 1621, with its builders.
-	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_person --layer edit \
-	         --out $(BUILD_DIR)/.gen.new pim/person.situ >/dev/null 2>&1
+	@# AND A PIM ITEM's FIELDS, every item's, sec 1625, with its builders.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_item --layer edit \
+	         --out $(BUILD_DIR)/.gen.new pim/item.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_group_line_wire --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/group_line_wire.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_group_line_wire \
@@ -9439,7 +9439,7 @@ schema:
 	          address_vectors.c \
 	          objects.c objects.h objects_edit.h objects_build.h objects_vectors.c \
 	          rrpc_local.c rrpc_local.h rrpc_local_edit.h rrpc_local_build.h rrpc_local_vectors.c \
-	          permit.c permit.h exif.c exif.h id3.c id3.h flac.c flac.h ogg.c ogg.h mp4.c mp4.h mpeg.c mpeg.h json.c json.h tzif.c tzif.h person.c person.h person_build.h person_edit.h \
+	          permit.c permit.h exif.c exif.h id3.c id3.h flac.c flac.h ogg.c ogg.h mp4.c mp4.h mpeg.c mpeg.h json.c json.h tzif.c tzif.h item.c item.h item_build.h item_edit.h \
 	          messages_local.c messages_local.h messages_local_edit.h messages_local_build.h \
 	          messages_local_vectors.c contacts_local.c contacts_local.h contacts_local_edit.h \
 	          contacts_local_build.h contacts_local_vectors.c groups_local.c groups_local.h \

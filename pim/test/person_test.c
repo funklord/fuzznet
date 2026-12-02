@@ -112,6 +112,16 @@ static void test_build(void)
 	CHECK(fzn_person_finish(&b, body, sizeof(body), &len) && fzn_person_valid(body, len)
 	              && fzn_person_count(body, len) == 2u,
 	      "an entry of two fields is built");
+	/* THE BYTES sec 1621 STORED, unchanged by the move to one item layout
+	 * (sec 1625): version, count, then kind, pref, type and value each a
+	 * u16 length and its bytes. */
+	{
+		static const uint8_t was[] = { 1, 0, 2, 2, 1, 0, 4, 'w', 'o', 'r', 'k', 0, 5, 'a', '@', 'b', '.', 'c', 11, 0,
+			                       0, 0, 0, 64 };
+
+		CHECK(len == sizeof(was) + 64u && memcmp(body, was, sizeof(was)) == 0,
+		      "an entry is laid out byte for byte as sec 1621 stored it");
+	}
 	CHECK(fzn_person_field(body, len, 0, &f) && f.kind == FZN_PERSON_EMAIL && f.pref == 1u
 	              && is(f.type, f.type_len, "work") && is(f.value, f.value_len, "a@b.c")
 	              && fzn_person_field(body, len, 1, &f) && f.kind == FZN_PERSON_CONTACT && f.type_len == 0u

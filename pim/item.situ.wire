@@ -1,5 +1,5 @@
 # situ wire signature v4
-# schema: person.situ
+# schema: item.situ
 #
 # What the bytes mean, and nothing about what they cost. Committed and
 # checked so that a change here is a change somebody reviews.
@@ -18,16 +18,13 @@
 endian big
 target buffer
 
-enum kind : u8 unknown=error
-  name=1 email=2 phone=3 address=4 org=5 title=6 url=7 birthday=8 note=9 nickname=10 contact=11 uid=12 other=13
-
 struct body size=3..8590065663
   @0x0000   1         u8         version  must_eq=1
   @0x0001   2         u16        count  big
   @0x0003   0..8590065660 field      fields  sized-by=count
 
 struct field size=6..131076
-  @0x0000   1         kind       what
+  @0x0000   1         u8         what  min=1
   @0x0001   1         u8         pref  max=100
   @0x0002   2..65537  text       type  big
   ~         2..65537  text       value  big

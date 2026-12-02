@@ -1,0 +1,32 @@
+// A PIM item's fields: one layout for every kind of item the one item
+// store keeps -- an address-book entry (sec 1621), an event (sec 1626) --
+// held as a note's text. project.md sec 1625, sec 1616's "harmonize and
+// reuse as many components as possible".
+//
+// An item is its fields, each a kind, a preference, a type word and a
+// value, in the order they were written. What a kind means is the item
+// type's own (pim/person.h, pim/event.h); here it is a number from 1, so a
+// kind a newer host writes still reads on an older one, shown as what it
+// is not known to be rather than refused.
+
+target buffer;
+endian big;
+
+// A string of up to 65535 bytes: a type word or a value.
+struct text {
+	u16  len;
+	u8   bytes[len];
+}
+
+struct field {
+	u8    what    [min = 1];
+	u8    pref    [max = 100];  // 1 most preferred, 0 none
+	text  type;                 // home, work, a TZID, ... as written; empty for none
+	text  value;
+}
+
+struct body {
+	u8     version  [must_eq = 1];
+	u16    count;
+	field  fields[count];
+}

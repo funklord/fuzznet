@@ -3,7 +3,7 @@
  * kept as a note of the PERSON type (notes/note.h) -- the holder's one item
  * store, address book first (2026-12-02, sec 1616). The note's title is the
  * name shown, its labels the entry's categories, and its text the entry's
- * fields, laid out by `pim/person.situ`.
+ * fields, laid out by `pim/item.situ` as every item's are (sec 1625).
  *
  * A FIELD is a kind (below), a preference (vCard's PREF, 1 the most
  * preferred, 0 none), a type word as vCard writes it (`home`, `work,voice`;
@@ -21,6 +21,8 @@
  */
 #ifndef FZN_PIM_PERSON_H
 #define FZN_PIM_PERSON_H
+
+#include "item.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -42,26 +44,13 @@ enum fzn_person_field_kind {
 	FZN_PERSON_OTHER = 13
 };
 
-/* The longest a type word or a value is: a u16's reach. */
-#define FZN_PERSON_TEXT_MAX 65535u
+/* The longest a type word or a value is: an item's (sec 1625). */
+#define FZN_PERSON_TEXT_MAX FZN_ITEM_TEXT_MAX
 
-typedef struct fzn_person_field {
-	int kind;
-	uint8_t pref;
-	const uint8_t *type;
-	size_t type_len;
-	const uint8_t *value;
-	size_t value_len;
-} fzn_person_field_t;
-
-/* AN ENTRY BUILT a field at a time into the caller's buffer, then finished
- * into a body. A field that does not fit, or is not one, sets `failed`, and
- * the finish refuses. */
-typedef struct fzn_person_builder {
-	uint8_t *fields;
-	size_t cap, used;
-	int failed;
-} fzn_person_builder_t;
+/* AN ENTRY IS AN ITEM, sec 1625: its fields and its builder are
+ * `pim/item.h`'s, the kinds above its own. */
+typedef fzn_item_field_t fzn_person_field_t;
+typedef fzn_item_builder_t fzn_person_builder_t;
 
 void fzn_person_begin(fzn_person_builder_t *b, uint8_t *scratch, size_t cap);
 void fzn_person_add(fzn_person_builder_t *b, int kind, uint8_t pref, const uint8_t *type, size_t type_len,
