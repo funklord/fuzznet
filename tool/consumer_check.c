@@ -322,6 +322,8 @@
 #include <fuzznet/log/retain.h>
 #include <fuzznet/log/thin.h>
 #include <fuzznet/pim/content_line.h>
+#include <fuzznet/pim/recur.h>
+#include <fuzznet/pim/tz.h>
 #include <fuzznet/log/cause.h>
 #include <fuzznet/log/view.h>
 #include <fuzznet/node/received.h>
@@ -592,6 +594,8 @@
 #include "log/retain.h"
 #include "log/thin.h"
 #include "pim/content_line.h"
+#include "pim/recur.h"
+#include "pim/tz.h"
 #include "log/cause.h"
 #include "log/view.h"
 #include "node/received.h"

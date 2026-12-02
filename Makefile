@@ -255,7 +255,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
              wire/generated/settings_registry.c wire/generated/permit.c wire/generated/verify_memo_record.c \
              wire/generated/exif.c wire/generated/id3.c wire/generated/flac.c wire/generated/ogg.c wire/generated/mp4.c wire/generated/mpeg.c \
-             wire/generated/json.c \
+             wire/generated/json.c wire/generated/tzif.c \
              wire/generated/contact_card_record.c wire/generated/routing_record.c \
              wire/generated/fix_row.c wire/generated/opjournal_row.c \
              wire/generated/contact_request_record.c wire/generated/prekey_record.c \
@@ -360,7 +360,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              record/record.c record/journal.c record/sync.c record/exchange.c \
              record/ledger.c \
              state/state.c state/scope.c state/setting.c state/schema.c notes/note.c notes/text.c \
-             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c pim/content_line.c \
+             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c pim/content_line.c pim/recur.c pim/tz.c \
              notes/sync.c notes/share.c notes/received.c \
              trust/trust.c \
              log/log.c log/capture.c log/entry.c log/ring.c log/retain.c log/thin.c log/cause.c log/view.c \
@@ -464,7 +464,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              record/record.h record/journal.h record/sync.h record/exchange.h \
              record/ledger.h \
              state/state.h state/scope.h state/setting.h state/schema.h notes/note.h notes/text.h \
-             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h \
+             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h pim/recur.h pim/tz.h \
              notes/sync.h notes/share.h notes/received.h \
              trust/trust.h \
              log/log.h log/capture.h log/entry.h log/ring.h log/retain.h log/thin.h log/cause.h log/view.h \
@@ -553,7 +553,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              persist/test/persist_fuzz.c \
              wire/test/relay_fuzz.c \
              wire/test/json_fuzz.c \
-             pim/test/content_line_test.c \
+             pim/test/content_line_test.c pim/test/recur_test.c pim/test/tz_test.c \
              log/test/log_fuzz.c \
              persist/test/persist_kat_test.c \
              spool/test/spool_test.c \
@@ -936,6 +936,8 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/relay_fuzz \
              $(BUILD_DIR)/wire/test/json_fuzz \
              $(BUILD_DIR)/pim/test/content_line_test \
+             $(BUILD_DIR)/pim/test/recur_test \
+             $(BUILD_DIR)/pim/test/tz_test \
              $(BUILD_DIR)/log/test/log_fuzz
 
 # ---------------------------------------------------------------------------
@@ -4711,6 +4713,16 @@ $(BUILD_DIR)/wire/test/relay_fuzz: $(BUILD_DIR)/wire/test/relay_fuzz.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# An RRULE walked, sec 1619; a zone read from its TZif file, sec 1620.
+$(BUILD_DIR)/pim/test/recur_test: $(BUILD_DIR)/pim/test/recur_test.o $(BUILD_DIR)/pim/recur.o \
+                                  $(BUILD_DIR)/pim/content_line.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+$(BUILD_DIR)/pim/test/tz_test: $(BUILD_DIR)/pim/test/tz_test.o $(BUILD_DIR)/pim/tz.o \
+                              $(BUILD_DIR)/wire/generated/tzif.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # vCard's and iCalendar's content lines, read and written once, sec 1617.
 $(BUILD_DIR)/pim/test/content_line_test: $(BUILD_DIR)/pim/test/content_line_test.o \
                                          $(BUILD_DIR)/pim/content_line.o
@@ -8380,7 +8392,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/heard_row.situ node/routing_record.situ node/contact_devices_wire.situ \
               node/contact_card_record.situ node/contact_request_record.situ node/group_act_record.situ \
               node/settings_registry.situ node/group_line_wire.situ location/fix_row.situ sticker/pack.situ node/objects.situ node/rrpc_local.situ node/permit.situ \
-              media/exif.situ media/id3.situ media/flac.situ media/ogg.situ media/mp4.situ media/mpeg.situ media/json.situ \
+              media/exif.situ media/id3.situ media/flac.situ media/ogg.situ media/mp4.situ media/mpeg.situ media/json.situ pim/tzif.situ \
               node/messages_local.situ node/contacts_local.situ node/groups_local.situ \
               node/streams_local.situ node/stickers_local.situ node/files_local.situ \
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
@@ -9357,6 +9369,9 @@ schema:
 		$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_$$m \
 		         --out $(BUILD_DIR)/.gen.new media/$$m.situ >/dev/null 2>&1 || exit 1; \
 	done
+	@# AND A TIME ZONE'S FILE, sec 1620.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_tzif \
+	         --out $(BUILD_DIR)/.gen.new pim/tzif.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_group_line_wire --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/group_line_wire.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_group_line_wire \
@@ -9413,7 +9428,7 @@ schema:
 	          address_vectors.c \
 	          objects.c objects.h objects_edit.h objects_build.h objects_vectors.c \
 	          rrpc_local.c rrpc_local.h rrpc_local_edit.h rrpc_local_build.h rrpc_local_vectors.c \
-	          permit.c permit.h exif.c exif.h id3.c id3.h flac.c flac.h ogg.c ogg.h mp4.c mp4.h mpeg.c mpeg.h json.c json.h \
+	          permit.c permit.h exif.c exif.h id3.c id3.h flac.c flac.h ogg.c ogg.h mp4.c mp4.h mpeg.c mpeg.h json.c json.h tzif.c tzif.h \
 	          messages_local.c messages_local.h messages_local_edit.h messages_local_build.h \
 	          messages_local_vectors.c contacts_local.c contacts_local.h contacts_local_edit.h \
 	          contacts_local_build.h contacts_local_vectors.c groups_local.c groups_local.h \

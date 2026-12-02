@@ -1,0 +1,75 @@
+// A time zone as the system keeps it: a TZif file (RFC 9636), read from
+// /usr/share/zoneinfo so a calendar's TZID turns a wall-clock time into an
+// instant. project.md sec 1620, sec 1616's time zones.
+//
+// SOURCES. RFC 9636, sections 3.1 (the header), 3.2 (the data block) and
+// 3.3 (the footer). A file is a version-1 header and data block, with
+// 32-bit times, then -- in version 2 and later, every file a current
+// system ships -- a second header and block with 64-bit times, then a
+// footer: a newline, a POSIX TZ string for times past the last
+// transition, and a newline.
+//
+// WHAT C KEEPS (pim/tz.c): finding the second block after the first, the
+// footer after it, and the POSIX TZ string's grammar, which is text.
+
+target buffer;
+endian big;
+
+// 3.1: the counts each block's arrays are sized by.
+struct header {
+	u8   magic[4]      [must_eq = "TZif"];
+	u8   version;
+	u8   reserved[15];
+	u32  isutcnt;
+	u32  isstdcnt;
+	u32  leapcnt;
+	u32  timecnt;
+	u32  typecnt       [min = 1];
+	u32  charcnt       [min = 1];
+}
+
+require size(header) == 44;
+
+// 3.2: a local time type -- its offset from UT in seconds, whether it is
+// daylight time, and where its abbreviation starts in the block's chars.
+struct type {
+	i32  utoff;
+	u8   isdst        [max = 1];
+	u8   desigidx;
+}
+
+require size(type) == 6;
+
+struct leap32 {
+	i32  occurrence;
+	i32  correction;
+}
+
+struct leap64 {
+	i64  occurrence;
+	i32  correction;
+}
+
+// 3.2, version 1: transitions as 32-bit seconds since 1970.
+struct block32 {
+	header   head;
+	i32           times[head.timecnt];
+	u8            types_of[head.timecnt];
+	type     types[head.typecnt];
+	u8            chars[head.charcnt];
+	leap32   leaps[head.leapcnt];
+	u8            isstd[head.isstdcnt];
+	u8            isut[head.isutcnt];
+}
+
+// 3.2, version 2 and later: the same with 64-bit times.
+struct block64 {
+	header   head;
+	i64           times[head.timecnt];
+	u8            types_of[head.timecnt];
+	type     types[head.typecnt];
+	u8            chars[head.charcnt];
+	leap64   leaps[head.leapcnt];
+	u8            isstd[head.isstdcnt];
+	u8            isut[head.isutcnt];
+}

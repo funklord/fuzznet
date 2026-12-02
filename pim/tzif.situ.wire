@@ -1,0 +1,63 @@
+# situ wire signature v4
+# schema: tzif.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+struct block32 size=51..94489280534
+  @0x0000   44        header     head  big
+  @0x002c   0..17179869180 i32        times  sized-by=head.timecnt
+  ~         0..4294967295 u8         types_of  sized-by=head.timecnt
+  ~         6..25769803770 type       types  big sized-by=head.typecnt
+  ~         1..4294967295 u8         chars  sized-by=head.charcnt
+  ~         0..34359738360 leap32     leaps  sized-by=head.leapcnt
+  ~         0..4294967295 u8         isstd  sized-by=head.isstdcnt
+  ~         0..4294967295 u8         isut  sized-by=head.isutcnt
+
+struct block64 size=51..128849018894
+  @0x0000   44        header     head  big
+  @0x002c   0..34359738360 i64        times  sized-by=head.timecnt
+  ~         0..4294967295 u8         types_of  sized-by=head.timecnt
+  ~         6..25769803770 type       types  big sized-by=head.typecnt
+  ~         1..4294967295 u8         chars  sized-by=head.charcnt
+  ~         0..51539607540 leap64     leaps  sized-by=head.leapcnt
+  ~         0..4294967295 u8         isstd  sized-by=head.isstdcnt
+  ~         0..4294967295 u8         isut  sized-by=head.isutcnt
+
+struct header size=44
+  @0x0000   4         u8         magic  big must_eq="TZif"
+  @0x0004   1         u8         version
+  @0x0005   15        u8         reserved  big
+  @0x0014   4         u32        isutcnt  big
+  @0x0018   4         u32        isstdcnt  big
+  @0x001c   4         u32        leapcnt  big
+  @0x0020   4         u32        timecnt  big
+  @0x0024   4         u32        typecnt  big min=1
+  @0x0028   4         u32        charcnt  big min=1
+
+struct leap32 size=8
+  @0x0000   4         i32        occurrence  big
+  @0x0004   4         i32        correction  big
+
+struct leap64 size=12
+  @0x0000   8         i64        occurrence  big
+  @0x0008   4         i32        correction  big
+
+struct type size=6
+  @0x0000   4         i32        utoff  big
+  @0x0004   1         u8         isdst  max=1
+  @0x0005   1         u8         desigidx

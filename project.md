@@ -53,7 +53,9 @@ listener port spans (`150e3106`).
   and planned on the notes store generalised, with the line grammar
   vCard, iCalendar and mail headers share, time zones, recurrence and
   one alarm queue as the new parts (sec 1616, seven steps; the first,
-  content lines read and written once, built in sec 1617). The
+  content lines read and written once, built in sec 1617; recurrence
+  and time zones, step 4's parts that storage does not touch, in secs
+  1619-1620). The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -81508,6 +81510,36 @@ items, which one search already is.
 - **The schema language** for typed item bodies stays the holder's
   with situ (sec 1268). Steps 1 to 3 can be built on situ as it is.
 
+**situ's view of derived rows (20261202T1848Z, its answer the same
+evening), for the holder to decide.** The holder asked fuzznet to explain
+schema-driven storage to situ. The explanation was sec 1276's case: the
+codec is free, and what would decide it is a schema that declares the
+derived rows. situ's answer: its decision 0072 does not rule them out,
+since a derived row is an exact function of records, and its decision
+0070 already went as far as keyed cells, key families and a merge order.
+
+The split situ proposes:
+
+- **situ's part.**
+  - Keys from named fields.
+  - Aggregates as exact rules: the newest by a field, the newest N, one
+    per key with a winner order, a count.
+  - Versions, and what reads an older one, which `situc wire` and its
+    diff already cover.
+  - A generated `derive(record) -> rows` function.
+- **fuzznet's part.** Running the reindex, as that same call over the
+  journal, so no kind can forget its line. Also storage, durability,
+  reconcile and the host-key tie-break.
+
+Key functions are allowed only where they are exact: ASCII lower case
+or a pinned Unicode version, a named hash, and date parts in UTC.
+Otherwise two readers disagree.
+
+Separately, the holder asked situ to package its C walker for
+embedding, as the reader for stores whose schema is made at run time.
+situ will say when that API exists. Until then fuzznet hand-writes its
+rows, and nothing in this plan waits.
+
 ## 1617. Content lines, vCard's and iCalendar's, read and written once
 
 Sec 1616's first step. vCard (RFC 6350 section 3.3) and iCalendar
@@ -81600,3 +81632,139 @@ output. The 24 files were copied from that output, and the real
 `make schema SITU_DIR=../situ` then passed against 635829c7.
 
 **Tests:** `make schema`, `make test`, `installcheck`.
+
+## 1619. Recurrence: an RRULE walked from its start
+
+Sec 1616 names recurrence as one of the parts events, tasks and alarms
+share, and no part of it depends on how items are stored. So it is built
+ahead of the store decision. `pim/recur.h` reads an iCalendar RRULE
+(RFC 5545 section 3.3.10) and walks its occurrences from a start, one at
+a time.
+
+**The parts read** are the ones calendars write:
+
+- `FREQ` DAILY, WEEKLY, MONTHLY or YEARLY;
+- `INTERVAL`, `COUNT`, `UNTIL` (a date or a date-time) and `WKST`;
+- `BYDAY` with ordinals where a month or a year holds them;
+- `BYMONTHDAY` counting from either end, `BYMONTH`, and `BYSETPOS` from
+  either end.
+
+The rest are said UNSUPPORTED, not read as something they do not say:
+`FREQ` SECONDLY to HOURLY, `BYWEEKNO`, `BYYEARDAY`, `BYHOUR`,
+`BYMINUTE` and `BYSECOND`. An event that recurs wrongly is worse than
+one shown once and named as not understood.
+
+A rule is MALFORMED when it has any of these:
+
+- no `FREQ`;
+- both `COUNT` and `UNTIL`;
+- a part given twice;
+- an ordinal day in a daily or weekly rule, or past the fifth in a
+  monthly one;
+- a day 0;
+- `BYSETPOS` with no other BY part;
+- a part not in the RFC.
+
+**Semantics, from the RFC:**
+
+- The start is the first occurrence and counts toward `COUNT` (section
+  3.8.5.3).
+- A month without the day (the 30th of February) is passed over, not
+  moved.
+- `BYMONTHDAY` without `BYMONTH` expands a yearly rule over every month.
+- `BYDAY` alone counts its ordinals within the year. Beside `BYMONTH`
+  it counts them within the month.
+- A weekly rule's weeks begin on `WKST`.
+- An `UNTIL` that is a date takes its whole day.
+
+The walk is in the start's own terms: a date, or a date-time floating,
+in UTC, or in a zone. Turning a wall-clock occurrence into an instant is
+the time zones' work, which comes next in sec 1616's step 4. It also
+ends a rule that can never occur again: after ten thousand periods with
+none (a daily rule for the 29th of February passes 1460), and at the
+year 9999.
+
+**Tests:** `recur_test` checks:
+
+- twenty of RFC 5545 section 3.8.5.3's examples, each compared day for
+  day with the RFC's own list. These include both WKST examples, every
+  Friday the 13th, the last work day of the month, the third Tuesday,
+  Wednesday or Thursday, every 20th Monday of the year, and the US
+  election day every four years.
+- edge cases: the 29th of February yearly, a rule that can never occur
+  again, `UNTIL` as a date, `COUNT=1`, an `UNTIL` before the start, and
+  the end of the year 9999;
+- three unsupported forms and nine malformed ones.
+
+Five mutations were run by hand and each was caught, three of them
+kept as sabotage entries: the last weekday off by a week, `BYSETPOS`
+from the end off by one, and weeks ignoring `WKST`.
+
+## 1620. Time zones: an IANA zone read from its TZif file
+
+The other part of sec 1616's step 4 that does not depend on storage. A
+calendar's `DTSTART;TZID=Europe/Stockholm:20250310T090000` names a
+wall-clock time in a zone. An alarm needs the instant, and a recurrence
+walked by sec 1619 gives wall-clock times. `pim/tz.h` turns one into
+the other with the system's own zone data.
+
+**The file is a layout, so it is a situ schema** (`pim/tzif.situ`,
+RFC 9636). Each of its two data blocks is a header whose counts size
+the arrays after it. Generated C frames and validates both blocks, and
+`pim/tz.c` keeps what is not layout:
+
+- finding the second block after the first;
+- the footer after the second block;
+- the POSIX TZ string in the footer, which is text.
+
+The names follow sec 1313's rule: `fzn_tzif_block64_*`, not
+`fzn_tzif_tzif_*`.
+
+**The file's transitions answer for the times they cover. The footer's
+rule answers after the last one,** so a recurrence a century ahead is
+placed by the rule the zone keeps now. The POSIX string reader takes:
+
+- quoted abbreviations (`<+0330>`);
+- `M`, `J` and plain day forms;
+- times past 24 hours and negative times, which RFC 9636 allows and
+  Israel and Greenland use.
+
+A rule whose daylight time starts after it ends in the calendar year
+(the southern hemisphere) is read as such. Leap seconds are not
+counted, as calendars and POSIX time do not count them.
+
+**A wall-clock time that does not exist, or exists twice**, is placed
+as RFC 5545 section 3.3.5 says:
+
+- 02:30 in the spring gap takes the offset before the gap, so it is
+  03:30 summer time;
+- 02:30 as clocks go back is the first of the two.
+
+The offsets a day either side are the candidates. Transitions are
+months apart, so a time is one of them, both, or neither.
+
+**A zone's name is checked before it becomes a path.** Allowed are
+letters, digits and `_+-.`, separated by `/`. Refused are an empty, `.`
+or `..` part, and a leading `/`. A TZID from somebody's invitation
+cannot name a file outside `$TZDIR` or `/usr/share/zoneinfo`.
+
+**Tests:** `tz_test` reads Europe/Stockholm, America/New_York,
+Asia/Kolkata and Australia/Sydney. They are copied from tzdata 2026b
+as `pim/test/zoneinfo/`, named as IANA names them since a TZID is that
+name, and loaded through `TZDIR`. It checks:
+
+- offsets in 2023, 2024 and 2100, and Stockholm's local mean time in
+  1811;
+- **the footer's rule against the file's own transitions:** each zone's
+  transitions are cut at 2010, and every hour from 2010 to 2037 must
+  give the offset the whole file gives. All four agree.
+- the spring gap and the autumn overlap in Stockholm and New York;
+- seven POSIX strings beyond the four, Israel's 26:00 start among them,
+  and seven malformed ones;
+- eight zone names that would leave the tree;
+- each file cut at every length, never read, and mangled 4000 ways. A
+  mangled file that reads names only types it has, its times rising.
+
+Five mutations were run by hand and each was caught, three of them
+kept as sabotage entries: the rule's end in the wrong offset, the
+overlap at the second time, and the `..` check gone.
