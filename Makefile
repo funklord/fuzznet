@@ -360,7 +360,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              record/record.c record/journal.c record/sync.c record/exchange.c \
              record/ledger.c \
              state/state.c state/scope.c state/setting.c state/schema.c notes/note.c notes/text.c \
-             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c \
+             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c pim/content_line.c \
              notes/sync.c notes/share.c notes/received.c \
              trust/trust.c \
              log/log.c log/capture.c log/entry.c log/ring.c log/retain.c log/thin.c log/cause.c log/view.c \
@@ -464,7 +464,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              record/record.h record/journal.h record/sync.h record/exchange.h \
              record/ledger.h \
              state/state.h state/scope.h state/setting.h state/schema.h notes/note.h notes/text.h \
-             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h \
+             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h \
              notes/sync.h notes/share.h notes/received.h \
              trust/trust.h \
              log/log.h log/capture.h log/entry.h log/ring.h log/retain.h log/thin.h log/cause.h log/view.h \
@@ -553,6 +553,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              persist/test/persist_fuzz.c \
              wire/test/relay_fuzz.c \
              wire/test/json_fuzz.c \
+             pim/test/content_line_test.c \
              log/test/log_fuzz.c \
              persist/test/persist_kat_test.c \
              spool/test/spool_test.c \
@@ -934,6 +935,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/persist/test/persist_fuzz \
              $(BUILD_DIR)/wire/test/relay_fuzz \
              $(BUILD_DIR)/wire/test/json_fuzz \
+             $(BUILD_DIR)/pim/test/content_line_test \
              $(BUILD_DIR)/log/test/log_fuzz
 
 # ---------------------------------------------------------------------------
@@ -2700,7 +2702,7 @@ $(BUILD_DIR)/notes/test/notes_store_test: $(BUILD_DIR)/notes/test/notes_store_te
                                           $(BUILD_DIR)/notes/view.o \
                                           $(BUILD_DIR)/notes/author.o \
                                           $(BUILD_DIR)/notes/purge.o \
-                                          $(BUILD_DIR)/notes/import.o $(JSON_WALK_OBJS) \
+                                          $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(JSON_WALK_OBJS) \
                                           $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/wire/generated/note_row.o \
                                           $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \
                                           $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
@@ -2783,7 +2785,7 @@ $(BUILD_DIR)/node/test/notes_test: $(BUILD_DIR)/node/test/notes_test.o \
                                    $(BUILD_DIR)/notes/sync.o $(BUILD_DIR)/wire/generated/sync_wire.o \
                                    $(BUILD_DIR)/notes/share.o \
                                    $(BUILD_DIR)/notes/received.o \
-                                   $(BUILD_DIR)/notes/import.o $(JSON_WALK_OBJS) \
+                                   $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(JSON_WALK_OBJS) \
                                    $(BUILD_DIR)/contact/contact.o \
                                    $(BUILD_DIR)/node/groups.o $(BUILD_DIR)/node/group_log.o \
                                    $(BUILD_DIR)/node/group_lines.o $(BUILD_DIR)/node/group_line.o \
@@ -4350,7 +4352,7 @@ $(BUILD_DIR)/gui/test/notebook_view_test: $(BUILD_DIR)/gui/test/notebook_view_te
                                      $(BUILD_DIR)/notes/sync.o $(BUILD_DIR)/wire/generated/sync_wire.o \
                                      $(BUILD_DIR)/notes/share.o \
                                      $(BUILD_DIR)/notes/received.o \
-                                     $(BUILD_DIR)/notes/import.o $(JSON_WALK_OBJS) \
+                                     $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(JSON_WALK_OBJS) \
                                      $(BUILD_DIR)/contact/contact.o \
                                      $(BUILD_DIR)/node/groups.o $(BUILD_DIR)/node/group_log.o \
                                      $(BUILD_DIR)/node/group_lines.o $(BUILD_DIR)/node/group_line.o \
@@ -4706,6 +4708,12 @@ $(BUILD_DIR)/wire/test/relay_fuzz: $(BUILD_DIR)/wire/test/relay_fuzz.o \
                                           $(BUILD_DIR)/wire/generated/frame.o \
                                           $(BUILD_DIR)/wire/generated/situ.o \
                                      $(BUILD_DIR)/constant_time/constant_time.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# vCard's and iCalendar's content lines, read and written once, sec 1617.
+$(BUILD_DIR)/pim/test/content_line_test: $(BUILD_DIR)/pim/test/content_line_test.o \
+                                         $(BUILD_DIR)/pim/content_line.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -6054,7 +6062,7 @@ $(BUILD_DIR)/node/test/log_buckets_test: $(BUILD_DIR)/node/test/log_buckets_test
 FUZZNETD_NOTES_OBJS := $(BUILD_DIR)/node/notes.o $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/notes/store.o \
                        $(BUILD_DIR)/search/search.o $(BUILD_DIR)/search/words.o \
                        $(BUILD_DIR)/notes/view.o $(BUILD_DIR)/notes/author.o \
-                       $(BUILD_DIR)/notes/purge.o $(BUILD_DIR)/notes/import.o \
+                       $(BUILD_DIR)/notes/purge.o $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o \
                        $(BUILD_DIR)/notes/sync.o $(BUILD_DIR)/wire/generated/sync_wire.o \
                        $(BUILD_DIR)/notes/share.o $(BUILD_DIR)/notes/received.o \
                        $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \

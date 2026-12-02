@@ -6,6 +6,7 @@
 #include "../wire/bytes.h"
 #include "../wire/generated/json.h"
 #include "../wire/json_walk.h"
+#include "../pim/content_line.h"
 
 #include <string.h>
 
@@ -413,123 +414,21 @@ fzn_notes_err_t fzn_notes_import_keep(const uint8_t *json, size_t len, fzn_notes
 
 /* ---- KNotes: iCalendar VJOURNAL ---------------------------------------- */
 
-/* A logical line, unfolded: room for an escaped text at the bound. */
+/* A logical line, unfolded: room for an escaped text at the bound. Read
+ * by `pim/content_line.h` since sec 1617, the grammar vCard shares. */
 static uint8_t line[(2u * FZN_NOTE_TEXT_MAX) + 1024u];
 
-/* Unfold the line at `*at` into `line`; 0 when it ran past the buffer, and
- * the rest of it is still consumed. */
-static int ics_line(const uint8_t *s, size_t len, size_t *at, size_t *line_len)
+/* Whether `l` is `name:VALUE`, the value compared without case. */
+static int is_marker(const fzn_content_line_t *l, const char *name, const char *value)
 {
-	size_t i = *at, n = 0;
-	int fits = 1;
+	size_t i, n = strlen(value);
 
-	for (;;) {
-		for (; i < len && s[i] != '\n'; i++) {
-			if (s[i] == '\r')
-				continue;
-			if (n < sizeof(line))
-				line[n++] = s[i];
-			else
-				fits = 0;
-		}
-		if (i < len)
-			i++;
-		/* A line starting with a space or a tab continues the last. */
-		if (i < len && (s[i] == ' ' || s[i] == '\t')) {
-			i++;
-			continue;
-		}
-		break;
-	}
-	*at = i;
-	*line_len = n;
-	return fits;
-}
-
-static int upper_eq(uint8_t a, char b)
-{
-	return (a >= 'a' && a <= 'z' ? (uint8_t)(a - 32) : a) == (uint8_t)b;
-}
-
-/* The value of property `name` -- its parameters skipped -- or NULL. Names
- * are case-insensitive (RFC 5545 section 3.1). */
-static const uint8_t *ics_value(size_t line_len, const char *name, size_t *v_len)
-{
-	size_t n = strlen(name), i;
-
-	if (line_len <= n)
-		return NULL;
+	if (!fzn_content_line_is(l, name) || l->params || l->group || l->value_len != n)
+		return 0;
 	for (i = 0; i < n; i++)
-		if (!upper_eq(line[i], name[i]))
-			return NULL;
-	if (line[n] != ':' && line[n] != ';')
-		return NULL;
-	for (i = n; i < line_len && line[i] != ':'; i++)
-		;
-	if (i >= line_len)
-		return NULL;
-	*v_len = line_len - i - 1u;
-	return line + i + 1u;
-}
-
-/* TEXT unescaping (RFC 5545 section 3.3.11): \n, \N, and an escaped
- * character as itself. 0 when it ran past `cap`, -1 for a NUL. */
-static int ics_unescape(const uint8_t *v, size_t v_len, uint8_t *out, size_t cap,
-                        size_t *out_len)
-{
-	size_t i, n = 0;
-
-	for (i = 0; i < v_len; i++) {
-		uint8_t c = v[i];
-
-		if (c == '\\' && i + 1u < v_len) {
-			c = v[++i];
-			if (c == 'n' || c == 'N')
-				c = '\n';
-		}
-		if (c == 0u)
-			return -1;
-		if (n == cap)
+		if ((l->value[i] & 0xdfu) != ((uint8_t)value[i] & 0xdfu))
 			return 0;
-		out[n++] = c;
-	}
-	*out_len = n;
 	return 1;
-}
-
-/* YYYYMMDDTHHMMSSZ, UTC only; 0 for anything else. */
-static uint64_t ics_datetime_ms(const uint8_t *v, size_t len)
-{
-	unsigned y, mo, d, h, mi, s;
-	long long era, yoe, doy, doe, days;
-	unsigned ye;
-	size_t i;
-
-	if (len != 16u || v[8] != 'T' || v[15] != 'Z')
-		return 0;
-	for (i = 0; i < 15u; i++)
-		if (i != 8u && (v[i] < '0' || v[i] > '9'))
-			return 0;
-#define D2(a) (((unsigned)(v[a] - '0') * 10u) + (unsigned)(v[(a) + 1] - '0'))
-	y = (D2(0) * 100u) + D2(2);
-	mo = D2(4);
-	d = D2(6);
-	h = D2(9);
-	mi = D2(11);
-	s = D2(13);
-#undef D2
-	if (mo < 1u || mo > 12u || d < 1u || d > 31u || h > 23u || mi > 59u || s > 60u)
-		return 0;
-	/* Days from the civil date, Howard Hinnant's algorithm, as theirs. */
-	ye = mo <= 2u ? y - 1u : y;
-	era = (long long)ye / 400;
-	yoe = (long long)ye - (era * 400);
-	doy = ((153 * ((long long)mo + (mo > 2u ? -3 : 9)) + 2) / 5) + d - 1;
-	doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy;
-	days = (era * 146097) + doe - 719468;
-	if (days < 0)
-		return 0;
-	return (((uint64_t)days * 86400u) + (h * 3600u) + (mi * 60u) + s) * 1000u;
 }
 
 fzn_notes_err_t fzn_notes_import_knotes(const uint8_t *ics, size_t len, fzn_notes_import_fn fn,
@@ -537,18 +436,27 @@ fzn_notes_err_t fzn_notes_import_knotes(const uint8_t *ics, size_t len, fzn_note
                                         void *refused_ctx)
 {
 	fzn_notes_import_entry_t e;
-	size_t at = 0, line_len = 0;
+	size_t at = 0;
 	int in = 0, too_long = 0, bad = 0;
 
 	if (!ics || !fn)
 		return FZN_NOTES_ERR_MALFORMED;
 	memset(&e, 0, sizeof(e));
-	while (at < len) {
-		const uint8_t *v;
-		size_t v_len = 0;
-		int fits = ics_line(ics, len, &at, &line_len);
+	for (;;) {
+		fzn_content_line_t l;
+		fzn_content_line_err_t got = fzn_content_line_next(ics, len, &at, line, sizeof(line), &l);
 
-		if (line_len >= 14u && memcmp(line, "BEGIN:VJOURNAL", 14u) == 0) {
+		if (got == FZN_CONTENT_LINE_END)
+			break;
+		/* NOTHING CUT: a line past the buffer is this note refused. A
+		 * line not in the grammar says nothing, as it never did. */
+		if (got == FZN_CONTENT_LINE_TOO_LONG) {
+			too_long |= in;
+			continue;
+		}
+		if (got != FZN_CONTENT_LINE_OK)
+			continue;
+		if (is_marker(&l, "BEGIN", "VJOURNAL")) {
 			/* ONE LEFT OPEN by this one lost its END: refused, as one
 			 * never ended at the end of the file is below, and not
 			 * dropped without a word (sec 1614). */
@@ -568,7 +476,7 @@ fzn_notes_err_t fzn_notes_import_knotes(const uint8_t *ics, size_t len, fzn_note
 		}
 		if (!in)
 			continue;
-		if (line_len >= 12u && memcmp(line, "END:VJOURNAL", 12u) == 0) {
+		if (is_marker(&l, "END", "VJOURNAL")) {
 			in = 0;
 			if (bad)
 				refuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, title, e.title_len);
@@ -580,27 +488,28 @@ fzn_notes_err_t fzn_notes_import_knotes(const uint8_t *ics, size_t len, fzn_note
 				return FZN_NOTES_ERR_FULL;
 			continue;
 		}
-		/* NOTHING CUT: a line past the buffer is this note refused. */
-		if (!fits) {
-			too_long = 1;
-			continue;
-		}
-		if ((v = ics_value(line_len, "SUMMARY", &v_len)) != NULL) {
-			int r = ics_unescape(v, v_len, title, sizeof(title), &e.title_len);
+		if (fzn_content_line_is(&l, "SUMMARY")) {
+			int r = fzn_content_line_text(l.value, l.value_len, title, sizeof(title), &e.title_len);
 
 			if (r == 0) {
 				e.title_len = title_cut(title, sizeof(title));
 				r = 1;
 			}
 			bad |= r < 0;
-		} else if ((v = ics_value(line_len, "DESCRIPTION", &v_len)) != NULL) {
-			int r = ics_unescape(v, v_len, text, sizeof(text), &e.text_len);
+		} else if (fzn_content_line_is(&l, "DESCRIPTION")) {
+			int r = fzn_content_line_text(l.value, l.value_len, text, sizeof(text), &e.text_len);
 
 			too_long |= r == 0;
 			bad |= r < 0;
 		}
-		else if ((v = ics_value(line_len, "CREATED", &v_len)) != NULL)
-			e.created_at_ms = ics_datetime_ms(v, v_len);
+		else if (fzn_content_line_is(&l, "CREATED")) {
+			/* UTC by RFC 5545 section 3.8.7.1; any other form, undated. */
+			fzn_content_time_t t;
+
+			e.created_at_ms = fzn_content_line_time(l.value, l.value_len, &t) && t.has_time && t.utc
+			                          ? fzn_content_time_utc_ms(&t)
+			                          : 0u;
+		}
 		/* DTSTAMP IS NOT TAKEN. fuzzypickles used it when CREATED was
 		 * absent; it is when the export was written, the same for every
 		 * note in a file, so it would be stored as each note's creation

@@ -6815,10 +6815,10 @@ SABOTAGES = [
 	),
 	(
 		"import-knotes-unfolds",
-		"notes/import.c",
-		"\t\tif (i < len && (s[i] == ' ' || s[i] == '\\t')) {\n\t\t\ti++;\n\t\t\tcontinue;\n\t\t}\n",
+		"pim/content_line.c",
+		"\t\t\tif (i < len && (s[i] == ' ' || s[i] == '\\t')) {\n\t\t\t\ti++;\n\t\t\t\tcontinue;\n\t\t\t}\n",
 		"",
-		"every long KNotes note imports as its first 75 octets -- sec 429",
+		"every long KNotes note imports as its first 75 octets -- sec 429, the reader moved in sec 1617",
 	),
 	(
 		"import-knotes-resets",
@@ -6836,10 +6836,10 @@ SABOTAGES = [
 	),
 	(
 		"import-knotes-case",
-		"notes/import.c",
-		"\treturn (a >= 'a' && a <= 'z' ? (uint8_t)(a - 32) : a) == (uint8_t)b;\n",
-		"\treturn a == (uint8_t)b;\n",
-		"a property written in lower case, which RFC 5545 allows, is not read -- sec 429",
+		"pim/content_line.c",
+		"\t\tif (upper(a[i]) != upper((uint8_t)b[i]))\n",
+		"\t\tif (a[i] != (uint8_t)b[i])\n",
+		"a property written in lower case, which RFC 5545 allows, is not read -- sec 429, the reader moved in sec 1617",
 	),
 	(
 		"import-refuses-escaped-nul",
@@ -6857,7 +6857,7 @@ SABOTAGES = [
 	),
 	(
 		"import-knotes-refuses-nul",
-		"notes/import.c",
+		"pim/content_line.c",
 		"\t\tif (c == 0u)\n\t\t\treturn -1;\n",
 		"",
 		"a NUL in a KNotes value reaches a title -- sec 429",
@@ -13302,6 +13302,20 @@ SABOTAGES = [
 		"\t\t\tif (!at[0] && location_reached(rules->rule[i]))",
 		"\t\t\tif (!estate && !at[0] && location_reached(rules->rule[i]))",
 		"the estate's rule on positions is not said beside this host's choice, which then claims a default it does not have -- sec 1610",
+	),
+	(
+		"content-line-unfold-keeps-the-space",
+		'pim/content_line.c',
+		"\t\t\tif (i < len && (s[i] == ' ' || s[i] == '\\t')) {\n\t\t\t\ti++;\n\t\t\t\tcontinue;",
+		"\t\t\tif (i < len && (s[i] == ' ' || s[i] == '\\t')) {\n\t\t\t\tcontinue;",
+		"a folded vCard or iCalendar line keeps the space that folded it, so a name or a word is split by a space nobody wrote -- sec 1617",
+	),
+	(
+		"content-line-folds-past-75",
+		'pim/content_line.c',
+		"\tif (f->line + need > 75u) {",
+		"\tif (f->line + need > 76u) {",
+		"a written line runs one octet past RFC 5545's 75, which a strict reader refuses -- sec 1617",
 	),
 	(
 		"thin-summary-loses-the-minimum",

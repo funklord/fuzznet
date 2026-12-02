@@ -52,7 +52,8 @@ listener port spans (`150e3106`).
   classic PIM features read as one shape, typed items in collections,
   and planned on the notes store generalised, with the line grammar
   vCard, iCalendar and mail headers share, time zones, recurrence and
-  one alarm queue as the new parts (sec 1616, seven steps). The
+  one alarm queue as the new parts (sec 1616, seven steps; the first,
+  content lines read and written once, built in sec 1617). The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -81506,3 +81507,67 @@ items, which one search already is.
   these. This blocks nothing before step 7.
 - **The schema language** for typed item bodies stays the holder's
   with situ (sec 1268). Steps 1 to 3 can be built on situ as it is.
+
+## 1617. Content lines, vCard's and iCalendar's, read and written once
+
+Sec 1616's first step. vCard (RFC 6350 section 3.3) and iCalendar
+(RFC 5545 section 3.1) are one line grammar:
+
+    [group "."] name *(";" param) ":" value
+
+with values listed by commas and quoted where they hold `;`, `:` or
+`,`. A long line is folded by CRLF and a space or tab. The KNotes
+importer read a part of that grammar with static helpers of its own.
+`pim/content_line.h` now reads and writes the whole of it, and the
+importer reads through it, so the address book and the calendar start
+from a reader that already has a user.
+
+What it reads:
+
+- **Lines unfolded.** A bare LF is taken for CRLF, as the importers met
+  in files people have.
+- **Names, a vCard group, parameters by name.** Names are compared
+  without case (RFC 5545 section 2).
+- **A parameter's values one at a time,** quotes taken off.
+- **TEXT escapes:** `\n` and `\N` are a newline; `\\`, `\;` and `\,`
+  are the character itself; a NUL is said.
+- **DATE and DATE-TIME values:** UTC, floating, or by a TZID parameter
+  to come. The 29th of February is taken in a leap year alone.
+
+A line not in the grammar is consumed and said MALFORMED. A line past
+the caller's buffer is consumed and said TOO_LONG, never cut, so the
+importer refuses the journal it belonged to as before.
+
+Writing: name, parameters and value, with TEXT escapes added on
+request. The line is folded at 75 octets and never inside a UTF-8
+character (RFC 5545 section 3.1), and ended CRLF. A line break in a
+value that is not TEXT is refused, as is a name that is not one.
+
+**What moved, and what it changed for KNotes:**
+
+- `BEGIN:VJOURNAL` and `END:VJOURNAL` are compared as a name and a value
+  without case. Before, they were a case-sensitive prefix of the line,
+  so `BEGIN:VJOURNALX` began a journal.
+- A `CREATED` line's parameters are read past, as before.
+- Its time is taken only as UTC, as before.
+
+The sabotage entries that guarded the importer's copies (unfolding,
+case, the NUL) now name `pim/content_line.c`. Each still fails
+`notes_store_test`, and `content_line_test` too.
+
+**Tests:** `content_line_test` covers:
+
+- a card with a group, two parameters, a value holding a colon, a line
+  folded by a space after a bare LF and one folded by a tab inside a
+  UTF-8 character, and a quoted parameter holding `;`;
+- three malformed lines and lines past the buffer, each consumed;
+- dates and times, and five refused forms;
+- a 549-byte value of euro signs and escaped bytes, written folded and
+  read back byte for byte;
+- the card cut at every length into two buffer sizes, and mangled 20000
+  ways, in buffers of exactly its length under `sancheck`.
+
+`notes_store_test`'s 197 checks pass unchanged, plain and sanitized.
+Two new sabotage entries, an unfold that keeps its space and a fold
+past 75 octets, were run by hand and caught. The three repointed
+entries were too.
