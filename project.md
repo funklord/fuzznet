@@ -81184,3 +81184,37 @@ takes to start a pass. fuzznet vendors no Rust runtime.
 **Tests:** `make schema` against 54519585, `make test`, `installcheck`
 and `style`. The full `make livecheck` passed over this and secs
 1602-1609. `livecheck-faults` passed whole with sec 1611's change.
+
+## 1613. JSON from outside, framed and walked under mutation
+
+AcoustID's answers come from a web service, gpsd's TPV from a socket,
+and Keep notes from a file somebody downloaded. All three are framed by
+situ's generated `fzn_json` and walked by `wire/json_walk.c` (sec 1469).
+The only tests were on the documents those readers expect, plus one
+document nested past the depth bound (sec 1480). No document was cut,
+mangled or spliced, and situ's cursor code under the walk changed with
+sec 1612.
+
+`wire/test/json_fuzz` mangles twelve seeds: two AcoustID answers and an
+error, a TPV and a VERSION, a Keep note, and shapes those carry none of
+(empty containers, escapes, nesting eight deep). It flips, splices,
+inserts, removes and duplicates spans, then cuts short. Each case is held
+in a buffer of exactly its length, so `sancheck` turns a read past it
+into a failure. Every member, element, string and number is walked, as
+deep as the document goes, and every key, string and number must lie
+inside the framed value. The framed bytes alone must frame again to the
+same length, and a seed with garbage after it must frame as without it.
+Every seed is also cut at every length. Floors on what was reached fail
+a run that framed or walked too little. It is in `make test`, in
+`sancheck`, and in `make fuzz` with `CASES`.
+
+**What it met: a number at the top is framed by the byte after it.**
+`number` is `scaled i64 value before ',' | ']' | '}'` in
+`media/json.situ`. So `5,"r"` frames one byte by reading the comma,
+and `5` alone does not frame. `json_walk.h` said bytes past the value
+are not read; it now names this exception. No reader here takes a number
+standing alone (all three read objects), so nothing else changes, and
+the property is asserted for every other kind.
+
+**Tests:** 20000 cases in `make test`, then 2000000 under AddressSanitizer
+and UBSan.

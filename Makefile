@@ -552,6 +552,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              persist/test/persist_test.c \
              persist/test/persist_fuzz.c \
              wire/test/relay_fuzz.c \
+             wire/test/json_fuzz.c \
              log/test/log_fuzz.c \
              persist/test/persist_kat_test.c \
              spool/test/spool_test.c \
@@ -932,6 +933,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/disclose/test/disclose_fuzz \
              $(BUILD_DIR)/persist/test/persist_fuzz \
              $(BUILD_DIR)/wire/test/relay_fuzz \
+             $(BUILD_DIR)/wire/test/json_fuzz \
              $(BUILD_DIR)/log/test/log_fuzz
 
 # ---------------------------------------------------------------------------
@@ -4707,6 +4709,13 @@ $(BUILD_DIR)/wire/test/relay_fuzz: $(BUILD_DIR)/wire/test/relay_fuzz.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# JSON from outside (AcoustID, gpsd, Keep), framed and walked under
+# mutation, sec 1613.
+$(BUILD_DIR)/wire/test/json_fuzz: $(BUILD_DIR)/wire/test/json_fuzz.o $(JSON_WALK_OBJS) \
+                                  $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 $(BUILD_DIR)/persist/test/persist_fuzz: $(BUILD_DIR)/persist/test/persist_fuzz.o \
                                           $(BUILD_DIR)/persist/persist.o $(BUILD_DIR)/wire/generated/persist_wire.o \
                                           $(BUILD_DIR)/trust/trust.o \
@@ -6943,6 +6952,7 @@ FUZZ_BINS := $(BUILD_DIR)/chunk/test/reassembly_fuzz \
              $(BUILD_DIR)/catalog/test/plan_fuzz \
              $(BUILD_DIR)/persist/test/persist_fuzz \
              $(BUILD_DIR)/wire/test/relay_fuzz \
+             $(BUILD_DIR)/wire/test/json_fuzz \
              $(BUILD_DIR)/log/test/log_fuzz \
              $(BUILD_DIR)/spool/test/transfer_fuzz \
              $(BUILD_DIR)/spool/test/scrub_fuzz \
