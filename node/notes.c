@@ -956,6 +956,32 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		             &wrote);
 		return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + wrote);
 	}
+	/* `get note ID vcard [FROM]`, sec 1623: an address-book entry as one
+	 * vCard 4.0, `ok TOTAL FROM TEXT` a page at a time as `text` is, the
+	 * text escaped -- its CRLFs `%0D%0A`. */
+	if (is_word(field, field_len, "vcard")) {
+		static char card[FZN_NOTE_PAYLOAD_MAX * 2u];
+		size_t card_len = 0;
+
+		if (node->content_type != FZN_NOTE_TYPE_PERSON)
+			return say(reply, cap, FZN_REPLY_ERROR, "not an address-book entry");
+		if (!fzn_person_to_vcard(note.title, note.title_len, note.labels, note.labels_len, note.text,
+		                         note.text_len, card, sizeof(card), &card_len))
+			return say(reply, cap, FZN_REPLY_ERROR, "the entry does not write as a vCard");
+		if (word(&at, &left, &w, &w_len))
+			for (i = 0; i < w_len; i++) {
+				if (w[i] < '0' || w[i] > '9' || from > sizeof(card))
+					return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
+				from = (from * 10u) + (size_t)(w[i] - '0');
+			}
+		if (from > card_len)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "past the card");
+		k = snprintf(detail, sizeof(detail), "%zu %zu ", card_len, from);
+		if (k < 0 || (size_t)k >= limit)
+			return 0;
+		(void)escape((const uint8_t *)card + from, card_len - from, detail + k, limit - (size_t)k, &wrote);
+		return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + wrote);
+	}
 	if (is_word(field, field_len, "file")) {
 		const uint8_t *body = note.text;
 		size_t body_len = note.text_len;
@@ -992,7 +1018,7 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 	fzn_notes_err_t err;
 
 	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | file PATH]");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | file PATH]");
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);

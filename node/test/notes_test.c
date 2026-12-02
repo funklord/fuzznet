@@ -1877,6 +1877,25 @@ static void test_import_vcard(void)
 	CHECK(fzn_search_query_init(&q, "0199", 4u, 10u)
 	              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
 	      "and by a part of its phone number");
+	/* OUT AGAIN AS vCard, sec 1623: `get note ID vcard`, its CRLFs escaped. */
+	{
+		char anna[65], vline[160];
+		size_t k;
+
+		for (k = 0; k < 32u && count; k++)
+			snprintf(anna + 2u * k, 3u, "%02x", hits[0].key[k]);
+		CHECK(fzn_search_query_init(&q, "anna", 4u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
+		      "fixture: Anna's entry");
+		for (k = 0; k < 32u && count; k++)
+			snprintf(anna + 2u * k, 3u, "%02x", hits[0].key[k]);
+		snprintf(vline, sizeof(vline), "get note %s vcard", anna);
+		CHECK(ask(vline) == FZN_REPLY_OK && has("109 0 BEGIN:VCARD%0d%0aVERSION:4.0%0d%0aFN:Anna%20Svensson")
+		              && has("EMAIL;TYPE=work:anna@example.org") && has("CATEGORIES:friends") && has("END:VCARD"),
+		      "an entry is written out whole as vCard 4.0");
+		snprintf(vline, sizeof(vline), "get note %s vcard", folder);
+		CHECK(ask(vline) == FZN_REPLY_ERROR, "a folder is no address-book entry");
+	}
 	CHECK(unlink(path) == 0, "cleanup: the address book");
 }
 

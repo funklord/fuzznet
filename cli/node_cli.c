@@ -25,6 +25,7 @@
 #include "../local/rpc.h" /* the typed calls: every request a command makes */
 #include "../local/rpc_types.h"
 #include "../notes/note.h" /* fuzznet's note: types, flags, items */
+#include "../pim/person.h" /* an address-book entry, and vCard (sec 1621) */
 #include "../messages/reply.h"      /* a reply, a reaction, by a line's id */
 #include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
 #include "../local/rpc_sticker_read.h"     /* manifests of any size, allocated */
@@ -262,6 +263,9 @@ static void usage_list(FILE *out, const char *prog) {
 	fputs("                 prefix one with \"[x] \" for an item already done)\n"
 	      "                                               (write a note; --parent nests it\n"
 	      "                 under another, and its id is printed so you can)\n"
+	      "  notes-export-vcard --parent HEX            (the address-book entries in a\n"
+	      "                 folder as vCard 4.0 on stdout, for a phone or another\n"
+	      "                 address book; an entry not here yet is named on stderr)\n"
 	      "  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                              (notes under one, or the top level.\n"
 	      "                 A note the tree cannot reach from the top is shown there anyway\n"
@@ -2479,6 +2483,29 @@ static int do_notes_show(const cli_opts_t *o) {
 		if (e != FZN_NOTE_ERR_SHORT)
 			printf("  [the rest of this list is unreadable: %s]\n",
 			       fzn_note_err_str(e));
+	} else if (v.content_type == FZN_NOTE_TYPE_PERSON) {
+		/* AN ADDRESS-BOOK ENTRY's FIELDS, sec 1621, one a line: its text
+		 * is a layout, and printed raw it would be bytes. */
+		static const char *const KIND[14] = { "", "name", "email", "phone", "address", "org", "title",
+			                              "url", "birthday", "note", "nickname", "contact", "uid", "other" };
+		fzn_person_field_t f;
+		size_t i;
+
+		printf("\n");
+		for (i = 0; fzn_person_field((const uint8_t *)v.text, v.text_len, i, &f); i++) {
+			char type_safe[512], vsafe[2 * 4096 + 1];
+
+			printf("  %s%s%s%s%s: %s\n", f.kind >= 1 && f.kind <= 13 ? KIND[f.kind] : "?",
+			       f.type_len ? " (" : "",
+			       f.type_len ? fzn_rpc_tty_escape((const char *)f.type, f.type_len < 200u ? f.type_len : 200u,
+			                                       type_safe, sizeof type_safe)
+			                  : "",
+			       f.type_len ? ")" : "", f.pref ? " *" : "",
+			       fzn_rpc_tty_escape((const char *)f.value, f.value_len < 4096u ? f.value_len : 4096u, vsafe,
+			                          sizeof vsafe));
+		}
+		if (!i && v.text_len)
+			printf("  [the entry does not read: it is not an address-book entry's fields]\n");
 	} else if (v.content_type == FZN_NOTE_TYPE_FOLDER) {
 		printf("\n[a folder: its children are the point -- notes-list --parent it]\n");
 	} else if (!fzn_note_type_known(v.content_type)) {
@@ -2562,6 +2589,51 @@ static int do_notes_list(const cli_opts_t *o) {
 		printf("(more notes than one listing carries; the rest are not shown)\n");
 	}
 	return 0;
+}
+
+/* A FOLDER's ADDRESS-BOOK ENTRIES AS vCard, sec 1623: each entry opened
+ * whole and written here, so a node that does not write vCard still has
+ * its entries exported. An entry whose text is not here yet is named on
+ * stderr and left out, never written half. */
+static int do_notes_export_vcard(const cli_opts_t *o) {
+	static fzn_rpc_notes_list_resp_t v;
+	static char card[2 * 256 * 1024];
+	uint8_t parent[32], from[32];
+	size_t i, written = 0, missing = 0;
+
+	memset(from, 0, sizeof(from));
+	if (!o->parent || hex_decode(o->parent, parent, sizeof(parent)) != 0) {
+		say("notes-export-vcard requires --parent HEX, the folder (64 hex characters)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_notes_list(&g_call, parent, from, 0, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (i = 0; i < v.count; i++) {
+		fzn_rpc_note_open_t n;
+		size_t len = 0;
+
+		if (v.entries[i].content_type != FZN_NOTE_TYPE_PERSON) continue;
+		memset(&n, 0, sizeof(n));
+		if (fzn_rpc_note_open(&g_call, NULL, v.entries[i].id, &n) != FZN_RPC_OK || n.pending
+		    || !fzn_person_to_vcard((const uint8_t *)n.title, n.title_len, (const uint8_t *)n.labels,
+		                            n.labels_len, (const uint8_t *)n.text, n.text_len, card, sizeof(card), &len)) {
+			char tsafe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+
+			say("not exported: %s\n",
+			    fzn_rpc_tty_escape(v.entries[i].title, v.entries[i].title_len, tsafe, sizeof tsafe));
+			missing++;
+		} else if (fwrite(card, 1, len, stdout) != len) {
+			fzn_rpc_note_open_release(&n);
+			say("could not write to stdout\n");
+			return 1;
+		} else {
+			written++;
+		}
+		fzn_rpc_note_open_release(&n);
+	}
+	if (v.truncated) say("the folder holds more than one listing carries; the rest were not exported\n");
+	say("%zu entr%s exported%s\n", written, written == 1u ? "y" : "ies", missing ? ", some not" : "");
+	return missing || v.truncated ? 1 : 0;
 }
 
 static int do_notes_empty_trash(void) {
@@ -4808,6 +4880,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-attach") == 0) return do_notes_attach(o);
 	if (strcmp(cmd, "notes-file") == 0) return do_notes_file(o);
 	if (strcmp(cmd, "notes-list") == 0) return do_notes_list(o);
+	if (strcmp(cmd, "notes-export-vcard") == 0) return do_notes_export_vcard(o);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);

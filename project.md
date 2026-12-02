@@ -55,7 +55,7 @@ listener port spans (`150e3106`).
   one alarm queue as the new parts (sec 1616, seven steps). The holder
   accepted the one item store, address book first (2026-12-02). Built:
   content lines (sec 1617), recurrence and time zones (secs 1619-1620),
-  and the address book's entries with vCard in and out (secs 1621-1622,
+  and the address book's entries with vCard in and out (secs 1621-1623,
   2.1 as phones export it included). The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
@@ -81905,3 +81905,33 @@ Two smaller readings came with it, true of 3.0 as well:
   - the strict reader still refusing.
 - `notes_test` imports the 2.1 card through `add import` as the fourth
   entry.
+
+## 1623. The address book out again: vCard export, and an entry shown
+
+Sec 1621 read address books in. Its entries now go out again, and the
+CLI can show one.
+
+- **`get note ID vcard [FROM]`** answers an address-book entry as one
+  vCard 4.0: `ok TOTAL FROM TEXT`, a page at a time as `text` pages, its
+  CRLFs escaped. Any other note is refused, "not an address-book entry".
+  It is for a client that speaks only the verbs.
+- **`fuzznet notes-export-vcard --parent FOLDER`** writes every entry
+  in a folder to stdout as vCard 4.0, ready for a phone or another
+  address book.
+  - Each entry is opened whole in binary (`fzn_rpc_note_open`) and
+    written by `fzn_person_to_vcard` on the client's side, so the node
+    has nothing to page.
+  - An entry whose text is not here yet is named on stderr and left
+    out, never written half. The command then ends 1, as it does when
+    the folder holds more than one listing carries.
+- **`fuzznet notes-show`** prints a PERSON note's fields, one a line:
+  each field's kind, its type words, `*` where it is preferred, and its
+  value. Before this it would have printed the entry's text raw, a
+  layout's bytes, as it prints a note's.
+
+**Tests:** `notes_test` checks that an imported entry comes out
+whole as vCard 4.0 through the verb, and that a folder is refused. A
+live run of the CLI was made by hand against a fuzznetd with a fresh
+root: it imported a 2.1 card and a 4.0 card into "Address book",
+showed one entry's fields, and exported both. No live script holds
+this yet.
