@@ -13304,6 +13304,27 @@ SABOTAGES = [
 		"the estate's rule on positions is not said beside this host's choice, which then claims a default it does not have -- sec 1610",
 	),
 	(
+		"vcard-bare-parameter-refused",
+		'pim/content_line.c',
+		"\t\tif (bare && (b[i] == ';' || b[i] == ':')) {",
+		"\t\tif (0 && bare && (b[i] == ';' || b[i] == ':')) {",
+		"every vCard 2.1 card a phone exports is refused for its `TEL;CELL:` -- sec 1622",
+	),
+	(
+		"vcard-soft-break-not-joined",
+		'pim/content_line.c',
+		"\t\t\tif (bare && fits && i < len && soft_break(buf, n)) {",
+		"\t\t\tif (0 && bare && fits && i < len && soft_break(buf, n)) {",
+		"a long quoted-printable note ends at its first soft line break and the card is refused -- sec 1622",
+	),
+	(
+		"vcard-latin1-not-converted",
+		'pim/person_vcard.c',
+		"\t\tlatin1 |= param_is(&l->param[i], \"CHARSET\") && value_is(&l->param[i], \"ISO-8859-1\");",
+		"\t\t(void)latin1;",
+		"a Latin-1 address is stored as bytes that are not UTF-8, and shows as replacement characters -- sec 1622",
+	),
+	(
 		"person-body-takes-bytes-after",
 		'pim/person.c',
 		"\tif (!body || len > UINT32_MAX || fzn_person_body_required(body, (uint32_t)len, &need) != SITU_OK\n\t    || need != len)",
@@ -13320,7 +13341,7 @@ SABOTAGES = [
 	(
 		"person-categories-split-at-escaped-comma",
 		'pim/person_vcard.c',
-		"\t\t\t\tescaped = !escaped && l->value[j] == '\\\\';",
+		"\t\t\t\tescaped = !escaped && dv[j] == '\\\\';",
 		"\t\t\t\tescaped = 0;",
 		"a category holding a comma, `work\\, past`, is split into two labels -- sec 1621",
 	),

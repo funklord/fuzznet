@@ -63,7 +63,7 @@ static int values(const uint8_t *b, size_t n, size_t *i)
 	}
 }
 
-static fzn_content_line_err_t parse(const uint8_t *b, size_t n, fzn_content_line_t *out)
+static fzn_content_line_err_t parse(const uint8_t *b, size_t n, fzn_content_line_t *out, int bare)
 {
 	fzn_content_line_t l;
 	size_t i = 0, k;
@@ -88,7 +88,18 @@ static fzn_content_line_err_t parse(const uint8_t *b, size_t n, fzn_content_line
 		p = &l.param[l.params++];
 		i++;
 		p->name = b + i;
-		if (!(p->name_len = token(b, n, &i)) || i == n || b[i] != '=')
+		if (!(p->name_len = token(b, n, &i)) || i == n)
+			return FZN_CONTENT_LINE_MALFORMED;
+		/* A BARE PARAMETER, vCard 2.1's `TEL;CELL:`, is a TYPE value
+		 * where the caller reads that dialect (sec 1622). */
+		if (bare && (b[i] == ';' || b[i] == ':')) {
+			p->values = p->name;
+			p->values_len = p->name_len;
+			p->name = (const uint8_t *)"TYPE";
+			p->name_len = 4u;
+			continue;
+		}
+		if (b[i] != '=')
 			return FZN_CONTENT_LINE_MALFORMED;
 		k = ++i;
 		if (!values(b, n, &i))
@@ -104,8 +115,30 @@ static fzn_content_line_err_t parse(const uint8_t *b, size_t n, fzn_content_line
 	return FZN_CONTENT_LINE_OK;
 }
 
-fzn_content_line_err_t fzn_content_line_next(const uint8_t *s, size_t len, size_t *at, uint8_t *buf,
-                                             size_t cap, fzn_content_line_t *out)
+/* Whether the line so far names quoted-printable before its colon and ends
+ * in `=`, a soft line break that joins the next physical line. */
+static int soft_break(const uint8_t *b, size_t n)
+{
+	static const char QP[] = "QUOTED-PRINTABLE";
+	size_t i, colon;
+
+	if (!n || b[n - 1u] != '=')
+		return 0;
+	for (colon = 0; colon < n && b[colon] != ':'; colon++)
+		;
+	for (i = 0; i + sizeof(QP) - 1u <= colon; i++) {
+		size_t k;
+
+		for (k = 0; k < sizeof(QP) - 1u && upper(b[i + k]) == (uint8_t)QP[k]; k++)
+			;
+		if (k == sizeof(QP) - 1u)
+			return 1;
+	}
+	return 0;
+}
+
+static fzn_content_line_err_t next_line(const uint8_t *s, size_t len, size_t *at, uint8_t *buf, size_t cap,
+                                        fzn_content_line_t *out, int bare)
 {
 	size_t i, n;
 	int fits;
@@ -134,14 +167,32 @@ fzn_content_line_err_t fzn_content_line_next(const uint8_t *s, size_t len, size_
 				i++;
 				continue;
 			}
+			/* AND IN vCard 2.1, a quoted-printable value's `=` at the
+			 * end of a line: the `=` dropped, the next line joined. */
+			if (bare && fits && i < len && soft_break(buf, n)) {
+				n--;
+				continue;
+			}
 			break;
 		}
 		*at = i;
 		if (!fits)
 			return FZN_CONTENT_LINE_TOO_LONG;
 		if (n)
-			return parse(buf, n, out);
+			return parse(buf, n, out, bare);
 	}
+}
+
+fzn_content_line_err_t fzn_content_line_next(const uint8_t *s, size_t len, size_t *at, uint8_t *buf,
+                                             size_t cap, fzn_content_line_t *out)
+{
+	return next_line(s, len, at, buf, cap, out, 0);
+}
+
+fzn_content_line_err_t fzn_content_line_next_vcard(const uint8_t *s, size_t len, size_t *at, uint8_t *buf,
+                                                   size_t cap, fzn_content_line_t *out)
+{
+	return next_line(s, len, at, buf, cap, out, 1);
 }
 
 int fzn_content_line_is(const fzn_content_line_t *line, const char *name)
@@ -433,7 +484,7 @@ int fzn_content_line_write_head(char *out, size_t cap, size_t *len, const uint8_
 	/* THE HEAD IS ONE: a line of it and an empty value parses whole. */
 	memcpy(line, head, head_len);
 	line[head_len] = ':';
-	if (parse(line, head_len + 1u, &l) != FZN_CONTENT_LINE_OK || l.value_len != 0u)
+	if (parse(line, head_len + 1u, &l, 1) != FZN_CONTENT_LINE_OK || l.value_len != 0u)
 		return 0;
 	if (!emit_text(&f, head, head_len))
 		return 0;

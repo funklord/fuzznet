@@ -63,6 +63,15 @@ typedef struct fzn_content_line {
 fzn_content_line_err_t fzn_content_line_next(const uint8_t *s, size_t len, size_t *at, uint8_t *buf,
                                              size_t cap, fzn_content_line_t *out);
 
+/* `fzn_content_line_next` IN vCard's DIALECTS, 2.1 included (sec 1622): a
+ * parameter with no `=` (`TEL;CELL:`) is read as a TYPE value, and a
+ * value whose line names QUOTED-PRINTABLE and ends in `=` continues on
+ * the next physical line, the `=` dropped -- the soft line break, which
+ * would otherwise end the line in the middle of a value. Not for
+ * iCalendar, whose grammar has neither. */
+fzn_content_line_err_t fzn_content_line_next_vcard(const uint8_t *s, size_t len, size_t *at, uint8_t *buf,
+                                                   size_t cap, fzn_content_line_t *out);
+
 /* Whether `line`'s name is `name`, without case. */
 int fzn_content_line_is(const fzn_content_line_t *line, const char *name);
 

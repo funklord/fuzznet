@@ -34,26 +34,111 @@ static uint8_t value_text[FZN_PERSON_TEXT_MAX];
 
 /* Whether every parameter of `l` is one a mapped property keeps: TYPE and
  * PREF read, VALUE and CHARSET said by the kind itself. */
+static int param_is(const fzn_content_param_t *p, const char *name)
+{
+	fzn_content_line_t one;
+
+	memset(&one, 0, sizeof(one));
+	one.name = p->name;
+	one.name_len = p->name_len;
+	return fzn_content_line_is(&one, name);
+}
+
+/* Whether a parameter's one value is `want`, without case. */
+static int value_is(const fzn_content_param_t *p, const char *want)
+{
+	fzn_content_line_t one;
+	size_t at = 0, vn;
+	const uint8_t *v;
+
+	if (!fzn_content_line_param_value(p, &at, &v, &vn))
+		return 0;
+	memset(&one, 0, sizeof(one));
+	one.name = v;
+	one.name_len = vn;
+	return fzn_content_line_is(&one, want);
+}
+
+/* Whether every parameter of `l` is one a mapped property keeps: TYPE and
+ * PREF read, VALUE said by the kind itself, and since sec 1622 vCard
+ * 2.1's ENCODING and CHARSET where this reads them -- quoted-printable
+ * and 8-bit, UTF-8, ASCII and Latin-1. A value in base64, or another
+ * character set, is kept as it came. */
 static int plain_params(const fzn_content_line_t *l)
 {
 	size_t i;
 
 	for (i = 0; i < l->params; i++) {
-		static const char *const OK[4] = { "TYPE", "PREF", "VALUE", "CHARSET" };
-		size_t k;
-		int known = 0;
+		const fzn_content_param_t *p = &l->param[i];
 
-		for (k = 0; k < 4u; k++) {
-			fzn_content_line_t one;
-
-			memset(&one, 0, sizeof(one));
-			one.name = l->param[i].name;
-			one.name_len = l->param[i].name_len;
-			known |= fzn_content_line_is(&one, OK[k]);
-		}
-		if (!known)
-			return 0;
+		if (param_is(p, "TYPE") || param_is(p, "PREF") || param_is(p, "VALUE"))
+			continue;
+		if (param_is(p, "ENCODING")
+		    && (value_is(p, "QUOTED-PRINTABLE") || value_is(p, "8BIT") || value_is(p, "7BIT")))
+			continue;
+		if (param_is(p, "CHARSET")
+		    && (value_is(p, "UTF-8") || value_is(p, "US-ASCII") || value_is(p, "ISO-8859-1")))
+			continue;
+		return 0;
 	}
+	return 1;
+}
+
+/* A VALUE AS ITS LINE SAYS IT IS WRITTEN, decoded (sec 1622): quoted-
+ * printable's `=XX` read, and Latin-1 turned to UTF-8. 1 with it in
+ * `*out`/`*n`, 0 for one that does not decode or will not fit. */
+static uint8_t decoded[FZN_PERSON_TEXT_MAX * 2u];
+
+static int decode(const fzn_content_line_t *l, const uint8_t **out, size_t *n)
+{
+	static uint8_t qp[FZN_PERSON_TEXT_MAX * 2u];
+	const uint8_t *v = l->value;
+	size_t vn = l->value_len, i, k = 0;
+	int latin1 = 0, quoted = 0;
+
+	for (i = 0; i < l->params; i++) {
+		quoted |= param_is(&l->param[i], "ENCODING") && value_is(&l->param[i], "QUOTED-PRINTABLE");
+		latin1 |= param_is(&l->param[i], "CHARSET") && value_is(&l->param[i], "ISO-8859-1");
+	}
+	if (quoted) {
+		for (i = 0; i < vn; i++) {
+			if (k == sizeof(qp))
+				return 0;
+			if (v[i] == '=') {
+				unsigned hi, lo;
+
+				/* `=` AND TWO HEX DIGITS, or the value is not one. */
+				if (i + 2u >= vn)
+					return 0;
+				hi = v[i + 1u] <= '9' ? (unsigned)(v[i + 1u] - '0') : (unsigned)((v[i + 1u] | 0x20) - 'a' + 10);
+				lo = v[i + 2u] <= '9' ? (unsigned)(v[i + 2u] - '0') : (unsigned)((v[i + 2u] | 0x20) - 'a' + 10);
+				if (hi > 15u || lo > 15u)
+					return 0;
+				qp[k++] = (uint8_t)((hi << 4) | lo);
+				i += 2u;
+			} else {
+				qp[k++] = v[i];
+			}
+		}
+		v = qp;
+		vn = k;
+	}
+	if (latin1) {
+		for (i = 0, k = 0; i < vn; i++) {
+			if (k + 2u > sizeof(decoded))
+				return 0;
+			if (v[i] < 0x80u) {
+				decoded[k++] = v[i];
+			} else {
+				decoded[k++] = (uint8_t)(0xc0u | (v[i] >> 6));
+				decoded[k++] = (uint8_t)(0x80u | (v[i] & 0x3fu));
+			}
+		}
+		v = decoded;
+		vn = k;
+	}
+	*out = v;
+	*n = vn;
 	return 1;
 }
 
@@ -108,21 +193,37 @@ static void name_from_n(struct card *c, const uint8_t *v, size_t n)
 		fallback(c, 1, out, o);
 }
 
-static void type_of(const fzn_content_line_t *l, uint8_t *out, size_t cap, size_t *n)
+/* EVERY TYPE's values, lower case, joined by commas -- vCard 2.1 writes one
+ * TYPE a word (`TEL;CELL;VOICE:`) -- `pref` among them taken out and said
+ * in `*pref`, as 3.0 writes a preference. */
+static void type_of(const fzn_content_line_t *l, uint8_t *out, size_t cap, size_t *n, int *pref)
 {
-	const fzn_content_param_t *p = fzn_content_line_param(l, "TYPE");
-	size_t at = 0;
-	const uint8_t *v;
-	size_t vn;
+	size_t p;
 
 	*n = 0;
-	while (p && fzn_content_line_param_value(p, &at, &v, &vn)) {
-		size_t i;
+	*pref = 0;
+	for (p = 0; p < l->params; p++) {
+		size_t at = 0, vn;
+		const uint8_t *v;
 
-		if (*n && *n < cap)
-			out[(*n)++] = ',';
-		for (i = 0; i < vn && *n < cap; i++)
-			out[(*n)++] = (uint8_t)(v[i] >= 'A' && v[i] <= 'Z' ? v[i] + 32 : v[i]);
+		if (!param_is(&l->param[p], "TYPE"))
+			continue;
+		while (fzn_content_line_param_value(&l->param[p], &at, &v, &vn)) {
+			fzn_content_line_t word;
+			size_t i;
+
+			memset(&word, 0, sizeof(word));
+			word.name = v;
+			word.name_len = vn;
+			if (fzn_content_line_is(&word, "PREF")) {
+				*pref = 1;
+				continue;
+			}
+			if (*n && *n < cap)
+				out[(*n)++] = ',';
+			for (i = 0; i < vn && *n < cap; i++)
+				out[(*n)++] = (uint8_t)(v[i] >= 'A' && v[i] <= 'Z' ? v[i] + 32 : v[i]);
+		}
 	}
 }
 
@@ -143,15 +244,46 @@ static uint8_t pref_of(const fzn_content_line_t *l)
 	return n >= 1u && n <= 100u ? (uint8_t)n : 0u;
 }
 
+/* A LINE BREAK IS A NEWLINE: 2.1's quoted `=0D=0A` keeps its CR, which the
+ * writer would drop, and a round trip would differ. The length left. */
+static size_t newlines(uint8_t *t, size_t n)
+{
+	size_t from, to;
+
+	for (from = 0, to = 0; from < n; from++)
+		if (!(t[from] == '\r' && from + 1u < n && t[from + 1u] == '\n'))
+			t[to++] = t[from];
+	return to;
+}
+
 /* One property of a card into it. */
 static void property(struct card *c, const fzn_content_line_t *l, const uint8_t *raw_head, size_t head_len)
 {
 	size_t i, n = 0;
+	const uint8_t *dv = l->value;
+	size_t dn = l->value_len;
+	const int plain = plain_params(l);
 
 	if (fzn_content_line_is(l, "VERSION") || fzn_content_line_is(l, "PRODID"))
 		return;
+	/* DECODED FIRST where the line says how it is written, sec 1622: a
+	 * value that says quoted-printable and is not is the card refused. */
+	if (plain && !decode(l, &dv, &dn)) {
+		c->bad = 1;
+		return;
+	}
+	/* A NAME OR CATEGORIES IN A FORM NOT READ HERE -- base64, a character
+	 * set other than three -- is the card refused: stored as written it
+	 * would show as bytes. */
+	if (!plain && (fzn_content_line_is(l, "FN") || fzn_content_line_is(l, "CATEGORIES"))) {
+		for (i = 0; i < l->params; i++)
+			if (param_is(&l->param[i], "ENCODING") || param_is(&l->param[i], "CHARSET")) {
+				c->bad = 1;
+				return;
+			}
+	}
 	if (fzn_content_line_is(l, "FN")) {
-		int r = fzn_content_line_text(l->value, l->value_len, card_name, sizeof(card_name), &c->name_len);
+		int r = fzn_content_line_text(dv, dn, card_name, sizeof(card_name), &c->name_len);
 
 		c->bad |= r < 0;
 		/* A NAME PAST A TITLE'S BOUND is kept whole as a field, and the
@@ -170,16 +302,16 @@ static void property(struct card *c, const fzn_content_line_t *l, const uint8_t 
 
 		/* A COMMA-SEPARATED TEXT LIST, each a label: split at a comma no
 		 * backslash escapes, then each read as TEXT. */
-		for (j = 0; j <= l->value_len; j++) {
+		for (j = 0; j <= dn; j++) {
 			size_t got = 0;
 
-			if (j < l->value_len && (escaped || l->value[j] != ',')) {
-				escaped = !escaped && l->value[j] == '\\';
+			if (j < dn && (escaped || dv[j] != ',')) {
+				escaped = !escaped && dv[j] == '\\';
 				continue;
 			}
 			if (c->labels_len && c->labels_len < sizeof(labels))
 				labels[c->labels_len++] = '\0';
-			if (fzn_content_line_text(l->value + start, j - start, labels + c->labels_len,
+			if (fzn_content_line_text(dv + start, j - start, labels + c->labels_len,
 			                          sizeof(labels) - c->labels_len, &got)
 			    != 1) {
 				c->too_long = 1;
@@ -191,32 +323,37 @@ static void property(struct card *c, const fzn_content_line_t *l, const uint8_t 
 		return;
 	}
 	for (i = 0; i < MAPPED_N; i++)
-		if (fzn_content_line_is(l, MAPPED[i].name) && plain_params(l)) {
-			uint8_t type[256];
+		if (fzn_content_line_is(l, MAPPED[i].name) && plain) {
+			uint8_t type[256], pref;
 			size_t type_len = 0;
-			const uint8_t *value = l->value;
+			const uint8_t *value = dv;
+			int typed_pref = 0;
 
-			n = l->value_len;
+			n = dn;
 			if (MAPPED[i].text) {
-				int r = fzn_content_line_text(l->value, l->value_len, value_text, sizeof(value_text), &n);
+				int r = fzn_content_line_text(dv, dn, value_text, sizeof(value_text), &n);
 
 				if (r <= 0) {
 					c->bad |= r < 0;
 					c->too_long |= r == 0;
 					return;
 				}
+				n = newlines(value_text, n);
 				value = value_text;
 			}
-			type_of(l, type, sizeof(type), &type_len);
+			type_of(l, type, sizeof(type), &type_len, &typed_pref);
+			pref = pref_of(l);
+			if (!pref && typed_pref)
+				pref = 1u;
 			if (MAPPED[i].kind == FZN_PERSON_NAME)
-				name_from_n(c, l->value, l->value_len);
+				name_from_n(c, dv, dn);
 			else if (MAPPED[i].kind == FZN_PERSON_ORG)
-				fallback(c, 2, l->value, l->value_len);
+				fallback(c, 2, dv, dn);
 			else if (MAPPED[i].kind == FZN_PERSON_EMAIL)
 				fallback(c, 3, value, n);
 			if (n > FZN_PERSON_TEXT_MAX)
 				c->too_long = 1;
-			fzn_person_add(&c->b, MAPPED[i].kind, pref_of(l), type, type_len, value, n);
+			fzn_person_add(&c->b, MAPPED[i].kind, pref, type, type_len, value, n);
 			return;
 		}
 	/* ANYTHING ELSE, KEPT AS IT CAME: its head as the type, its value as
@@ -257,7 +394,7 @@ int fzn_person_from_vcard(const uint8_t *vcf, size_t len, fzn_person_take_fn tak
 		return 1;
 	for (;;) {
 		fzn_content_line_t l;
-		fzn_content_line_err_t got = fzn_content_line_next(vcf, len, &at, line, sizeof(line), &l);
+		fzn_content_line_err_t got = fzn_content_line_next_vcard(vcf, len, &at, line, sizeof(line), &l);
 
 		if (got == FZN_CONTENT_LINE_END)
 			break;

@@ -55,7 +55,8 @@ listener port spans (`150e3106`).
   one alarm queue as the new parts (sec 1616, seven steps). The holder
   accepted the one item store, address book first (2026-12-02). Built:
   content lines (sec 1617), recurrence and time zones (secs 1619-1620),
-  and the address book's entries with vCard in and out (sec 1621). The
+  and the address book's entries with vCard in and out (secs 1621-1622,
+  2.1 as phones export it included). The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -81856,3 +81857,51 @@ field with nothing to decide.
   and a body with bytes after it. Three entries that named the
   importer's changed lines were repointed. All seven were run by hand
   and caught.
+
+## 1622. vCard 2.1, as phones export it
+
+Sec 1621 refused vCard 2.1 cards. Phones commonly export 2.1: Android's
+contacts export, and many older phones' backups. Its card differs from
+3.0's in three ways, each now read:
+
+- **Bare parameters.** `TEL;CELL;PREF:` is a TYPE value per word.
+  `fzn_content_line_next_vcard` reads a parameter with no `=` as one.
+  The strict reader, iCalendar's, still refuses it, since that grammar
+  has none.
+- **Quoted-printable values.** `ENCODING=QUOTED-PRINTABLE` writes bytes
+  as `=XX`, and breaks a long line with a soft line break: an `=` at the
+  end of the line and the rest on the next, with no leading space. The
+  vCard reader joins such a line, but only where the line names
+  QUOTED-PRINTABLE, so a base64 value ending `==` is not joined. Its
+  `=XX` are decoded before the value is used.
+- **Character sets.** `CHARSET=ISO-8859-1` is turned into UTF-8.
+  `UTF-8` and `US-ASCII` are taken as they are. A name or categories in
+  any other character set, or in base64, refuses the card and says so:
+  stored as written, it would show as bytes. Any other property in such
+  a form is kept as OTHER, as it came.
+
+Two smaller readings came with it, true of 3.0 as well:
+
+- `pref` among a property's TYPE words is a preference of 1, as 3.0
+  writes one.
+- A text value's CRLF is a newline. 2.1's quoted `=0D=0A` kept the CR,
+  which the writer drops, so a round trip would differ.
+
+**Tests:**
+
+- `person_test` reads a 2.1 card in the shape phones write:
+  - a quoted-printable UTF-8 name and N;
+  - `TEL;CELL;PREF` and `TEL;HOME;VOICE`;
+  - a Latin-1 address in quoted-printable;
+  - a note with a soft line break and a CRLF;
+  - a folded base64 photo kept as it came.
+
+  It writes the card out as 4.0, and reading it back gives the same
+  entry, byte for byte. A name in Shift_JIS is refused.
+- `content_line_test` checks the dialect:
+  - bare parameters;
+  - a soft line break joined;
+  - an `=` at the end of a line that is not quoted-printable kept;
+  - the strict reader still refusing.
+- `notes_test` imports the 2.1 card through `add import` as the fourth
+  entry.

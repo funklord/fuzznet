@@ -107,6 +107,34 @@ static void test_read(void)
 	      "TEXT past its room, or holding a NUL, is said");
 }
 
+/* vCard's DIALECTS, sec 1622: a bare parameter a TYPE value, and a
+ * quoted-printable soft line break joined -- neither in the strict reader. */
+static void test_vcard_dialect(void)
+{
+	static const char v21[] = "TEL;CELL;PREF:+46 70\r\nNOTE;ENCODING=QUOTED-PRINTABLE:one=\r\ntwo\r\n"
+	                          "X:ends=\r\nnext:line\r\n";
+	static uint8_t buf[256];
+	const uint8_t *s = (const uint8_t *)v21;
+	fzn_content_line_t l;
+	const uint8_t *v;
+	size_t at = 0, k = 0, n = 0;
+
+	CHECK(fzn_content_line_next_vcard(s, sizeof(v21) - 1u, &at, buf, sizeof(buf), &l) == FZN_CONTENT_LINE_OK
+	              && l.params == 2u && fzn_content_line_param(&l, "TYPE")
+	              && fzn_content_line_param_value(&l.param[0], &k, &v, &n) && is(v, n, "CELL")
+	              && (k = 0, fzn_content_line_param_value(&l.param[1], &k, &v, &n)) && is(v, n, "PREF"),
+	      "bare parameters read as TYPE values");
+	CHECK(fzn_content_line_next_vcard(s, sizeof(v21) - 1u, &at, buf, sizeof(buf), &l) == FZN_CONTENT_LINE_OK
+	              && is(l.value, l.value_len, "onetwo"),
+	      "a quoted-printable soft line break joins the next line, the = dropped");
+	CHECK(fzn_content_line_next_vcard(s, sizeof(v21) - 1u, &at, buf, sizeof(buf), &l) == FZN_CONTENT_LINE_OK
+	              && is(l.value, l.value_len, "ends="),
+	      "an = at the end of a line not quoted-printable is the value's own");
+	at = 0;
+	CHECK(fzn_content_line_next(s, sizeof(v21) - 1u, &at, buf, sizeof(buf), &l) == FZN_CONTENT_LINE_MALFORMED,
+	      "the strict reader still refuses a bare parameter");
+}
+
 static void test_time(void)
 {
 	fzn_content_time_t t;
@@ -247,6 +275,7 @@ static void test_mangled(void)
 int main(void)
 {
 	test_read();
+	test_vcard_dialect();
 	test_time();
 	test_write();
 	test_mangled();

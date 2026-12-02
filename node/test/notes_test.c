@@ -1836,9 +1836,10 @@ static int put_file(const char *path, const char *text, size_t len)
 	return ok;
 }
 
-/* AN ADDRESS BOOK, sec 1621: a vCard file imported as PERSON entries, a
- * second import writing nothing, two people of one name both kept, and an
- * entry found by its mail address as a person. */
+/* AN ADDRESS BOOK, sec 1621: a vCard file imported as PERSON entries, a 2.1
+ * card among them (sec 1622), a second import writing nothing, two people
+ * of one name both kept, and an entry found by its mail address as a
+ * person. */
 static void test_import_vcard(void)
 {
 	static const char vcf[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Anna Svensson\r\n"
@@ -1860,14 +1861,14 @@ static void test_import_vcard(void)
 	CHECK(ask("add folder top People") == FZN_REPLY_OK, "fixture: a folder to import into");
 	take_id(folder);
 	snprintf(line, sizeof(line), "add import %s %s", folder, path);
-	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 0 1 0 0 0 ", 14u) && has("Old"),
-	      "three cards imported, none counted undated, and the 2.1 card refused by its name");
-	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "0 3 0 1 0 0 0", 13u),
-	      "a second import recognises all three -- the two Eriks apart -- and writes nothing");
+	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "4 0 0 0 0 0 0"),
+	      "four cards imported, a 2.1 card among them (sec 1622), none counted undated");
+	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0"),
+	      "a second import recognises all four -- the two Eriks apart -- and writes nothing");
 	snprintf(line, sizeof(line), "list note %s", folder);
-	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0", 3u) && has(",5,0,1,0,Anna%20Svensson,friends")
-	              && has(",5,0,1,0,Erik%20Berg,"),
-	      "the three are in the folder, of type 5, by their names, with the category");
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "4 0", 3u) && has(",5,0,1,0,Anna%20Svensson,friends")
+	              && has(",5,0,1,0,Erik%20Berg,") && has(",5,0,1,0,Old,"),
+	      "the four are in the folder, of type 5, by their names, with the category");
 	CHECK(fzn_search_query_init(&q, "anna@example.org", 16u, 10u)
 	              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
 	              && hits[0].n_facets >= 2u && !strcmp(hits[0].facets[0].dim, "kind")

@@ -165,10 +165,64 @@ static void test_vcard_in(void)
 	      "no FN: named from N's given and family, then from ORG");
 }
 
+/* vCard 2.1, AS PHONES EXPORT IT, sec 1622: bare TYPE words, PREF among them,
+ * quoted-printable values with soft line breaks, a Latin-1 address, and a
+ * base64 photo kept as it came. */
+static const char CARD21[] =
+        "BEGIN:VCARD\r\n"
+        "VERSION:2.1\r\n"
+        "N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=C3=85berg;Bj=C3=B6rn;;;\r\n"
+        "FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Bj=C3=B6rn =C3=85berg\r\n"
+        "TEL;CELL;PREF:+46701234567\r\n"
+        "TEL;HOME;VOICE:08-123456\r\n"
+        "EMAIL;HOME:bjorn@example.se\r\n"
+        "ADR;HOME;CHARSET=ISO-8859-1;ENCODING=QUOTED-PRINTABLE:;;Storv=E4gen 3;Ume=E5;;901 00;Sverige\r\n"
+        "NOTE;ENCODING=QUOTED-PRINTABLE:first line=0D=0A=\r\n"
+        "second line\r\n"
+        "PHOTO;ENCODING=BASE64;JPEG:/9j/4AAQ\r\n"
+        " SkZJRg==\r\n"
+        "\r\n"
+        "END:VCARD\r\n";
+
+static void test_vcard_21(void)
+{
+	static char out[16384];
+	static struct taken first;
+	fzn_person_field_t f;
+	size_t len = 0;
+
+	reset();
+	CHECK(fzn_person_from_vcard((const uint8_t *)CARD21, sizeof(CARD21) - 1u, take, NULL, refused, NULL)
+	              && n_got == 1u && n_refused == 0u && is(got[0].name, got[0].name_len, "Bj\xc3\xb6rn \xc3\x85" "berg"),
+	      "a 2.1 card is read, its quoted-printable UTF-8 name decoded");
+	CHECK(fzn_person_count(got[0].body, got[0].body_len) == 7u
+	              && fzn_person_field(got[0].body, got[0].body_len, 0, &f) && f.kind == FZN_PERSON_NAME
+	              && is(f.value, f.value_len, "\xc3\x85" "berg;Bj\xc3\xb6rn;;;"),
+	      "seven fields, N decoded");
+	CHECK(fzn_person_field(got[0].body, got[0].body_len, 1, &f) && f.kind == FZN_PERSON_PHONE && f.pref == 1u
+	              && is(f.type, f.type_len, "cell") && fzn_person_field(got[0].body, got[0].body_len, 2, &f)
+	              && f.pref == 0u && is(f.type, f.type_len, "home,voice"),
+	      "bare TYPE words read, PREF among them a preference");
+	CHECK(fzn_person_field(got[0].body, got[0].body_len, 4, &f) && f.kind == FZN_PERSON_ADDRESS
+	              && is(f.value, f.value_len, ";;Storv\xc3\xa4gen 3;Ume\xc3\xa5;;901 00;Sverige")
+	              && fzn_person_field(got[0].body, got[0].body_len, 5, &f) && f.kind == FZN_PERSON_NOTE
+	              && is(f.value, f.value_len, "first line\nsecond line"),
+	      "a Latin-1 address turned to UTF-8; a soft line break joined and a CRLF a newline");
+	CHECK(fzn_person_field(got[0].body, got[0].body_len, 6, &f) && f.kind == FZN_PERSON_OTHER
+	              && is(f.type, f.type_len, "PHOTO;ENCODING=BASE64;JPEG") && is(f.value, f.value_len, "/9j/4AAQSkZJRg=="),
+	      "a base64 photo kept as it came");
+	first = got[0];
+	CHECK(fzn_person_to_vcard(first.name, first.name_len, first.labels, first.labels_len, first.body, first.body_len,
+	                          out, sizeof(out), &len)
+	              && (reset(), fzn_person_from_vcard((const uint8_t *)out, len, take, NULL, refused, NULL)) && n_got == 1u
+	              && got[0].body_len == first.body_len && memcmp(got[0].body, first.body, first.body_len) == 0,
+	      "written out as 4.0 and read back, the same entry");
+}
+
 static void test_refused(void)
 {
 	static const char *const BAD[] = {
-		"BEGIN:VCARD\r\nVERSION:2.1\r\nFN:Old\r\nTEL;CELL:+46 70\r\nEND:VCARD\r\n",
+		"BEGIN:VCARD\r\nVERSION:2.1\r\nFN;CHARSET=SHIFT_JIS:\x93\xfa\r\nEND:VCARD\r\n",
 		"BEGIN:VCARD\r\nVERSION:4.0\r\nEMAIL:\r\nEND:VCARD\r\n",
 		"BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Cut off\r\n",
 		"BEGIN:VCARD\r\nFN:Open\r\nBEGIN:VCARD\r\nFN:Whole\r\nEND:VCARD\r\n",
@@ -182,8 +236,8 @@ static void test_refused(void)
 		(void)fzn_person_from_vcard((const uint8_t *)BAD[i], strlen(BAD[i]), take, NULL, refused, NULL);
 		all = all && n_got == WANT_GOT[i] && n_refused == 1u && refusals[0] == FZN_PERSON_UNPARSED;
 	}
-	CHECK(all, "a 2.1 bare parameter, a card with no name, one never ended, and one the next begins inside: "
-	           "each refused and said");
+	CHECK(all, "a name in a character set not read here, a card with no name, one never ended, and one the "
+	           "next begins inside: each refused and said");
 }
 
 static void test_round_trip(void)
@@ -270,6 +324,7 @@ int main(void)
 {
 	test_build();
 	test_vcard_in();
+	test_vcard_21();
 	test_refused();
 	test_round_trip();
 	test_mangled();
