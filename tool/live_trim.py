@@ -38,6 +38,9 @@ and over a third, three files attached sixty days back, sec 795:
 and over a fourth, three records of one station and one lease, sec 815:
     t  `prune records text=seen/ count 1`     -> the station's newest stays,
                                                  the lease is untouched
+and over a fifth, three location fixes, two kept two hours back, sec 1609:
+    u  `prune streams text=location age 30m`  -> the newest stays, the two
+                                                 older go
 
 b, c and e are the controls, and a control means nothing unless the trim
 ran: every phase waits for the daemon's own debug line saying a trim pass
@@ -541,6 +544,64 @@ def records_trimmed(run, tag):
 	      "lease was untouched" % tag)
 
 
+STREAMS_RE = re.compile(r"trim pass: (\d+) of \d+ rule\(s\) over streams")
+
+
+def streams_trimmed(run, tag):
+	"""Two fixes kept under a clock two hours back and one under the real
+	one, then the daemon started again under `prune streams text=location
+	age 30m`: the newest stays and the two older go -- by the daemon's own
+	pass line and by `list location` (sec 1609). A fix is stamped when the
+	host keeps it, so the clock is faked, and checked to have been."""
+	then = datetime.datetime.now() - datetime.timedelta(hours=2)
+	d = daemon(run, tag + "0", fake="@" + then.strftime("%Y-%m-%d %H:%M:%S"))
+	try:
+		if ask(run.sock, "set setting host location/enabled on") != "ok":
+			raise failed("%s: location/enabled was not set" % tag)
+		for i in range(2):
+			got = ask(run.sock, "add location 59.32932%d0 18.0685810 acc 5 5" % i)
+			if not got.startswith("ok "):
+				raise failed("%s: add location answered %r" % (tag, got))
+	finally:
+		d.stop()
+	d = daemon(run, tag + "1")
+	try:
+		got = ask(run.sock, "add location 59.3293290 18.0685810 acc 5 5")
+		if not got.startswith("ok "):
+			raise failed("%s: add location answered %r" % (tag, got))
+		before = ask(run.sock, "list location").split()[1:]
+		ats = sorted(int(r.split(",")[2]) for r in before)
+		if len(before) != 3 or ats[0] > time.time() - 3600:
+			raise failed("%s: three fixes, two of them two hours old, were not held: %r"
+			             % (tag, before))
+	finally:
+		d.stop()
+	d = daemon(run, tag, extra=["--log-rule=prune streams text=location age 30m"])
+	try:
+		until = time.monotonic() + 30.0
+		got = None
+		while got is None:
+			for name in sorted(os.listdir(d.log_dir)):
+				with open(os.path.join(d.log_dir, name), "rb") as f:
+					got = STREAMS_RE.search(f.read(1 << 20).decode(errors="replace"))
+				if got:
+					break
+			if got is None and (left() < 0.1 or time.monotonic() > until):
+				raise failed("%s: no streams trim pass was logged within 30 s" % tag)
+			if got is None:
+				time.sleep(0.2)
+		if int(got.group(1)) != 1:
+			raise failed("%s: the streams pass weighed %s rule(s), not the one given"
+			             % (tag, got.group(1)))
+		after = ask(run.sock, "list location").split()[1:]
+		if len(after) != 1 or int(after[0].split(",")[2]) < time.time() - 1800:
+			raise failed("%s: after the trim the fixes are %r" % (tag, after))
+	finally:
+		d.stop()
+	print("livecheck: %s: under an age of 30m, this host's two old fixes went and the "
+	      "newest stayed" % tag)
+
+
 def main(argv):
 	if len(argv) != 2:
 		print("usage: live_trim.py PATH_TO_FUZZNETD", file=sys.stderr)
@@ -587,6 +648,9 @@ def main(argv):
 			run.node = os.path.join(scratch, "node4")
 			os.mkdir(run.node)
 			records_trimmed(run, "t")
+			run.node = os.path.join(scratch, "node5")
+			os.mkdir(run.node)
+			streams_trimmed(run, "u")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

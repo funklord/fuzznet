@@ -6320,6 +6320,8 @@ static int attachments_backfill(void);
  * messages' trim, which a host with no messages -- a lean or embedded build,
  * the hosts objects live on -- never reaches, so no records rule and no
  * default ever ran there. */
+static void streams_trim(uint64_t now);
+
 static void records_trim(uint64_t now)
 {
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
@@ -6497,6 +6499,7 @@ static void messages_round(struct pull_target *pulls, size_t npulls, uint64_t no
 	size_t p;
 
 	records_trim(now);
+	streams_trim(now);
 	if (!messages_absorb())
 		return;
 	messages_trim(now);
@@ -15703,6 +15706,33 @@ static void group_settle(struct pull_target *pulls, size_t npulls, uint64_t now)
 #define FZND_STREAM_FETCHES_MAX 8u
 
 static fzn_streams_t node_streams;
+
+/* A HOST'S STREAMS TRIMMED, sec 1609, hourly as records are (sec 815): every
+ * record of every stream held here -- this host's own location among them,
+ * and its contacts' -- weighed by the streams rules that reach this host.
+ * With none, each (stream, host) keeps its ring of FZN_STREAM_KEEP. */
+static void streams_trim(uint64_t now)
+{
+	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX], mine[FZN_RETAIN_RULES_MAX];
+	static uint64_t next_trim;
+	size_t gathered, n_mine, gone = 0;
+	fzn_streams_err_t err;
+
+	if (!node_streams.store || (now < next_trim && next_trim <= now + FZND_TRIM_EVERY))
+		return;
+	next_trim = now + FZND_TRIM_EVERY;
+	gathered = gather_rules(rules);
+	n_mine = fzn_retain_select_streams(rules, gathered, dlog.has_host ? dlog.host : NULL,
+	                                   here_machine(), mine);
+	err = fzn_streams_trim(&node_streams, mine, n_mine, wall_clock(), &gone);
+	if (err != FZN_STREAMS_OK)
+		say(FZN_ENTRY_WARNING, "streams", "trimming by the rules failed (%s)",
+		    fzn_streams_err_str(err));
+	else if (gone)
+		say(FZN_ENTRY_INFO, "streams", "%zu stream record(s) trimmed by the rules", gone);
+	say(FZN_ENTRY_DEBUG, "streams", "trim pass: %zu of %zu rule(s) over streams", n_mine,
+	    gathered);
+}
 static struct {
 	uint8_t key[FZN_PUBKEY_LEN];
 	uint64_t at;

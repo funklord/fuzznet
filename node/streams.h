@@ -80,6 +80,18 @@ int fzn_stream_name_ok(const char *name, size_t len);
 fzn_streams_err_t fzn_streams_keep(const fzn_streams_t *s, const char *name, size_t name_len,
                                    const uint8_t origin[32], const fzn_stream_record_t *r);
 
+/* TRIMMED BY THE RULES, sec 1609: every record held of every stream and
+ * host, weighed by the streams rules `rules` (`log/retain.h`, those that
+ * reach this host): a prune rule reaching it and past its limit, or a
+ * streams policy that drops, lets it go, unless a keep rule reaching it is
+ * within its own. An age is against the record's `at` and `now_s`; a count
+ * is each (stream, host)'s newest. A record let go reads as never held,
+ * which every reader of a stream already passes over. `*gone` (may be
+ * NULL) counts them. MALFORMED for a store that cannot remove. */
+struct fzn_retain_rule;
+fzn_streams_err_t fzn_streams_trim(const fzn_streams_t *s, const struct fzn_retain_rule *rules,
+                                   size_t n, uint64_t now_s, size_t *gone);
+
 /* The last record kept of `origin`'s in `name`, 0 for none. */
 uint64_t fzn_streams_last(const fzn_streams_t *s, const char *name, size_t name_len,
                           const uint8_t origin[32]);

@@ -1,9 +1,11 @@
 /* App streams: project.md sec 632, and the header. */
 #include "streams.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "../wire/bytes.h"
+#include "../log/retain.h"
 
 const char *fzn_streams_err_str(fzn_streams_err_t err)
 {
@@ -430,4 +432,147 @@ size_t fzn_streams_record_put(const fzn_stream_record_t *r, uint8_t *out, size_t
 		at += r->rendition_len[k];
 	}
 	return at;
+}
+
+/* ---- trimmed by the rules, sec 1609 ------------------------------------ */
+
+struct head_row {
+	char name[FZN_STREAM_NAME_MAX];
+	size_t name_len;
+	uint8_t origin[32];
+	uint64_t last;
+};
+
+struct heads_walk {
+	const fzn_streams_t *s;
+	struct head_row *rows;
+	size_t n, cap;
+	int failed;
+};
+
+static int head_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	struct heads_walk *w = arg;
+	uint8_t bytes[HEAD_MAX];
+	size_t len = 0;
+
+	if (!w->s->store->load(w->s->store->ctx, FZN_PERSIST_STREAM_HEAD, subject, bytes,
+	                       sizeof(bytes), &len)
+	    || len < 8u + 32u + 1u || bytes[40] == 0u || bytes[40] > FZN_STREAM_NAME_MAX
+	    || len != 8u + 32u + 1u + bytes[40])
+		return 1;
+	if (w->n == w->cap) {
+		size_t cap = w->cap ? w->cap * 2u : 16u;
+		struct head_row *more = realloc(w->rows, cap * sizeof(*more));
+
+		if (!more) {
+			w->failed = 1;
+			return 0;
+		}
+		w->rows = more;
+		w->cap = cap;
+	}
+	w->rows[w->n].last = fzn_get_be64(bytes);
+	memcpy(w->rows[w->n].origin, bytes + 8, 32u);
+	w->rows[w->n].name_len = bytes[40];
+	memcpy(w->rows[w->n].name, bytes + 41, bytes[40]);
+	w->n++;
+	return 1;
+}
+
+/* Whether streams rule `r` reaches `h`'s records: whose, and its text
+ * within the stream's name. */
+static int rule_reaches(const fzn_retain_rule_t *r, const struct head_row *h)
+{
+	size_t i;
+
+	if (r->kind == FZN_RETAIN_POLICY || r->data != FZN_RETAIN_STREAMS
+	    || (r->has_source && memcmp(r->source, h->origin, 32u) != 0))
+		return 0;
+	if (!r->match_len)
+		return 1;
+	for (i = 0; i + r->match_len <= h->name_len; i++)
+		if (memcmp(h->name + i, r->match, r->match_len) == 0)
+			return 1;
+	return 0;
+}
+
+/* Whether a record `place` newest of its (stream, host), written at `at`,
+ * is within `r`'s limit: an age in microseconds, a record's time in
+ * seconds; one written ahead of this clock is within any age. */
+static int rule_within(const fzn_retain_rule_t *r, uint64_t place, uint64_t at, uint64_t now_s)
+{
+	if (r->limit == FZN_RETAIN_COUNT)
+		return place < r->value;
+	return at >= now_s || now_s - at <= r->value / 1000000u;
+}
+
+fzn_streams_err_t fzn_streams_trim(const fzn_streams_t *s, const struct fzn_retain_rule *rules,
+                                   size_t n, uint64_t now_s, size_t *gone)
+{
+	struct heads_walk w;
+	fzn_streams_err_t err = FZN_STREAMS_OK;
+	size_t i, r, went = 0;
+	int drops = 0;
+
+	if (gone)
+		*gone = 0;
+	if (!usable(s) || (n && !rules))
+		return FZN_STREAMS_ERR_MALFORMED;
+	if (!n)
+		return FZN_STREAMS_OK;
+	if (!s->store->remove)
+		return FZN_STREAMS_ERR_MALFORMED;
+	for (r = 0; r < n; r++)
+		drops |= rules[r].kind == FZN_RETAIN_POLICY && rules[r].data == FZN_RETAIN_STREAMS
+		         && rules[r].drop;
+	memset(&w, 0, sizeof(w));
+	w.s = s;
+	if (!fzn_persist_each(s->store, FZN_PERSIST_STREAM_HEAD, head_walked, &w) || w.failed) {
+		free(w.rows);
+		return FZN_STREAMS_ERR_BACKEND;
+	}
+	for (i = 0; i < w.n && err == FZN_STREAMS_OK; i++) {
+		const struct head_row *h = &w.rows[i];
+		const uint64_t from = fzn_streams_answer_from(0u, h->last);
+		uint64_t seq, place = 0;
+		int any = drops;
+
+		for (r = 0; r < n && !any; r++)
+			any = rule_reaches(&rules[r], h);
+		if (!any)
+			continue;
+		/* NEWEST FIRST, so a record's place among those held is counted. */
+		for (seq = h->last; from && seq >= from; seq--) {
+			fzn_stream_record_t rec;
+			uint8_t subject[32];
+			int kept = 0, pruned = 0;
+
+			if (fzn_streams_get(s, h->name, h->name_len, h->origin, seq, &rec) != FZN_STREAMS_OK)
+				continue;
+			for (r = 0; r < n && !kept; r++) {
+				if (!rule_reaches(&rules[r], h))
+					continue;
+				if (rules[r].kind == FZN_RETAIN_KEEP && rule_within(&rules[r], place, rec.at, now_s))
+					kept = 1;
+				if (rules[r].kind == FZN_RETAIN_PRUNE
+				    && !rule_within(&rules[r], place, rec.at, now_s))
+					pruned = 1;
+			}
+			place++;
+			if (kept || (!pruned && !drops))
+				continue;
+			if (!subject_of(s, 'r', h->name, h->name_len, h->origin, seq % FZN_STREAM_KEEP,
+			                subject)
+			    || !s->store->remove(s->store->ctx, FZN_PERSIST_STREAM_RECORD, subject)) {
+				err = FZN_STREAMS_ERR_BACKEND;
+				break;
+			}
+			went++;
+		}
+	}
+	free(w.rows);
+	if (gone)
+		*gone = went;
+	return err;
 }

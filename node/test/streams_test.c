@@ -4,6 +4,7 @@
  * or the coarsest the record has. A stub hash over a store in memory. */
 
 #include "../streams.h"
+#include "../../log/retain.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -382,6 +383,84 @@ static void test_take_stops_at_the_first_not_kept(void)
 
 /* EACH LIMIT AT ITS EDGE, sec 770: a name of 32 and of 33, four levels
  * of 64 bytes and a fifth or a 65th -- each taken at it, refused past. */
+/* A STREAMS RULE, sec 1609, built as `log/retain.h` reads one. */
+static fzn_retain_rule_t streams_rule(fzn_retain_kind_t kind, fzn_retain_limit_t limit,
+                                      uint64_t value, const char *text, const uint8_t *source)
+{
+	fzn_retain_rule_t r;
+
+	memset(&r, 0, sizeof(r));
+	r.kind = kind;
+	r.data = FZN_RETAIN_STREAMS;
+	r.limit = limit;
+	r.value = value;
+	if (text) {
+		r.match_len = strlen(text);
+		memcpy(r.match, text, r.match_len);
+	}
+	if (source) {
+		r.has_source = 1;
+		memcpy(r.source, source, 32u);
+	}
+	return r;
+}
+
+/* TRIMMED BY THE RULES, sec 1609: an age over one host's location takes
+ * its old records and leaves another host's and another stream's; a count
+ * keeps each (stream, host)'s newest; a keep rule spares what a drop
+ * policy would take; what went reads as never held, and the answer passes
+ * over it. */
+static void test_trimmed_by_the_rules(void)
+{
+	uint8_t me[32], you[32];
+	fzn_stream_record_t r, got;
+	fzn_retain_rule_t rules[3];
+	size_t gone = 0;
+	uint64_t seq;
+
+	memset(rows, 0, sizeof(rows));
+	memset(me, 0x61, sizeof(me));
+	memset(you, 0x62, sizeof(you));
+	/* `record` writes seq N at 1000 + N: ten of each, at 1001 to 1010. */
+	for (seq = 1; seq <= 10u; seq++) {
+		record(&r, seq, 1u);
+		CHECK(fzn_streams_keep(&S, "location", 8u, me, &r) == FZN_STREAMS_OK
+		              && fzn_streams_keep(&S, "location", 8u, you, &r) == FZN_STREAMS_OK
+		              && fzn_streams_keep(&S, "heart", 5u, me, &r) == FZN_STREAMS_OK,
+		      "fixture: ten records of two hosts' location and one's heart");
+	}
+	/* AN AGE OF 4 s at 1010: 1006 to 1010 within, 1001 to 1005 past. */
+	rules[0] = streams_rule(FZN_RETAIN_PRUNE, FZN_RETAIN_AGE, 4000000u, "location", me);
+	CHECK(fzn_streams_trim(&S, rules, 1u, 1010u, &gone) == FZN_STREAMS_OK && gone == 5u,
+	      "an age over one host's location did not take its five old records");
+	CHECK(fzn_streams_get(&S, "location", 8u, me, 5u, &got) == FZN_STREAMS_ERR_ABSENT
+	              && fzn_streams_get(&S, "location", 8u, me, 6u, &got) == FZN_STREAMS_OK
+	              && fzn_streams_get(&S, "location", 8u, you, 1u, &got) == FZN_STREAMS_OK
+	              && fzn_streams_get(&S, "heart", 5u, me, 1u, &got) == FZN_STREAMS_OK
+	              && fzn_streams_last(&S, "location", 8u, me) == 10u,
+	      "the age took a record within it, another host's, another stream's, or the head");
+	/* A COUNT OF 2: each (stream, host)'s newest two of what is held. */
+	rules[0] = streams_rule(FZN_RETAIN_PRUNE, FZN_RETAIN_COUNT, 2u, NULL, NULL);
+	CHECK(fzn_streams_trim(&S, rules, 1u, 1010u, &gone) == FZN_STREAMS_OK
+	              && gone == 3u + 8u + 8u,
+	      "a count of two did not keep each stream and host's newest two");
+	CHECK(fzn_streams_get(&S, "location", 8u, me, 9u, &got) == FZN_STREAMS_OK
+	              && fzn_streams_get(&S, "location", 8u, me, 8u, &got) == FZN_STREAMS_ERR_ABSENT
+	              && fzn_streams_get(&S, "heart", 5u, me, 10u, &got) == FZN_STREAMS_OK,
+	      "a count of two kept other than the newest two");
+	/* A DROP POLICY, and a keep rule over heart: only heart stays. */
+	rules[0] = streams_rule(FZN_RETAIN_POLICY, FZN_RETAIN_AGE, 0u, NULL, NULL);
+	rules[0].limit = 0;
+	rules[0].drop = 1;
+	rules[1] = streams_rule(FZN_RETAIN_KEEP, FZN_RETAIN_COUNT, 5u, "heart", NULL);
+	CHECK(fzn_streams_trim(&S, rules, 2u, 1010u, &gone) == FZN_STREAMS_OK && gone == 4u
+	              && fzn_streams_get(&S, "heart", 5u, me, 9u, &got) == FZN_STREAMS_OK
+	              && fzn_streams_get(&S, "location", 8u, you, 10u, &got) == FZN_STREAMS_ERR_ABSENT,
+	      "a drop policy did not take what no keep rule spares, or took what one does");
+	CHECK(fzn_streams_trim(&S, rules, 0u, 1010u, &gone) == FZN_STREAMS_OK && gone == 0u,
+	      "no rules took a record");
+}
+
 static void test_bounds(void)
 {
 	static const uint8_t host[32] = { 0x73 };
@@ -496,6 +575,7 @@ int main(void)
 	test_next_survives_a_lost_head();
 	test_take_stops_at_the_first_not_kept();
 	test_bounds();
+	test_trimmed_by_the_rules();
 	test_who_may_ask();
 	if (failures) {
 		fprintf(stderr, "node streams_test: %d of %d checks failed\n", failures, checks);

@@ -81021,3 +81021,54 @@ pinned at 1c613093, six files move: `files_local.c`, `json.c`,
 
 **Tests:** `make schema` against 1c613093, `make test`, `installcheck`,
 `style`.
+
+## 1609. A host's streams trimmed by the retention rules, location's among them
+
+Found by the survey of sec 1035's third shape. A stream's records (sec
+632), location's fixes among them, are kept by a ring of
+`FZN_STREAM_KEEP` (1024) per stream and host. That is fuzzypickles'
+bound, about eight hours of fixes at one every thirty seconds, and days
+at a slower rate. No retention rule reached them. Every other kind a host
+keeps is weighed by the one set of rules (secs 531, 566, 815), and
+`node/streams.h` calls location the most sensitive thing kept. A user
+could not shorten how long their contacts' fixes are held here, or their
+own.
+
+**A data word of its own, `streams`, shaped as sec 815's records:**
+
+    prune|keep streams [source=HOST] [text=NAME] [host=] [machine=] age|count N
+    policy streams keep|drop
+
+- `source=` is whose records: the host that wrote them.
+- `text=` is a substring of the stream's name, `location` for fixes.
+- A count is each (stream, host)'s newest N.
+- An age is against the time the record was kept.
+- There is no size limit: a record is small, and kept or let go one at
+  a time.
+- A log rule's selectors, a contact, `copy` and a list are refused.
+- A log rule for a program called `streams` is written `log streams`,
+  as `records` is.
+
+`fzn_streams_trim` decides as a records trim does. A record goes when a
+prune rule reaching it is past its limit, or a streams policy drops, and
+no keep rule reaching it is within its own. A record that goes is
+removed from its ring slot. The head stays, so the numbering goes on,
+and every reader already passes over a slot that holds nothing:
+`streams_remote`'s answer, `list location`, the ring read of
+`fzn_streams_next`. fuzznetd runs it hourly in the trim pass beside the
+records (`streams_trim`), and once at start. With no rule, nothing
+changes.
+
+**Tests:**
+- `retain_test`: a streams rule reads and writes back; its policy is
+  streams' alone; selectors, contacts, lists and sizes are refused; a
+  program called streams is a log rule.
+- `streams_test`: an age over one host's location takes its old records
+  and leaves another host's, another stream's, and the head. A count
+  keeps each (stream, host)'s newest. A drop policy takes what no keep
+  rule spares.
+- `live_trim` u: two fixes kept under a clock two hours back and one
+  now. Under `prune streams text=location age 30m`, the daemon's pass
+  weighs the one rule, and `list location` holds the newest alone.
+- Sabotage `streams-trim-prune-past-limit` (a prune rule taking nothing)
+  fails `streams_test`.

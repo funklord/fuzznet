@@ -582,6 +582,55 @@ static void test_message_rules(void)
 /* A NOTE'S HISTORY, sec 581: its rules in the same grammar, a scope at most,
  * kept apart from the log's and the messages'; a log program called
  * history is written with its data word. */
+/* A HOST'S STREAMS' RULES, sec 1609: whose and a text within the name, a
+ * count or an age, a policy; a log's selectors, a contact, a list and a
+ * size refused; a program called streams a log rule. */
+static void test_streams_rules(void)
+{
+	static const char *const BAD[] = {
+		"prune streams level=D age 1d",
+		"prune streams subsystem=x age 1d",
+		"prune streams copy age 1d",
+		"prune streams list=x age 1d",
+		"prune streams size 1k",
+		"prune streams contact=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa age 1d",
+	};
+	fzn_retain_rule_t in[3], out[3], x;
+	uint8_t host[32], machine[FZN_ENTRY_MACHINE_LEN];
+	char t[FZN_RETAIN_TEXT_MAX];
+	size_t i, len = 0;
+	int all = 1;
+
+	memset(host, 0xbb, sizeof(host));
+	memset(machine, 0x0b, sizeof(machine));
+	in[0] = rule("prune streams source=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc "
+	             "text=location age 2h");
+	CHECK(in[0].data == FZN_RETAIN_STREAMS && in[0].kind == FZN_RETAIN_PRUNE && in[0].has_source
+	              && in[0].match_len == 8u && in[0].limit == FZN_RETAIN_AGE
+	              && fzn_retain_text(&in[0], t, sizeof(t), &len) == FZN_RETAIN_OK
+	              && fzn_retain_parse(t, len, &x) == FZN_RETAIN_OK && x.data == FZN_RETAIN_STREAMS
+	              && x.has_source && x.value == in[0].value,
+	      "a streams rule did not read, or write back as it reads");
+	in[1] = rule("policy streams drop");
+	CHECK(in[1].data == FZN_RETAIN_STREAMS && in[1].kind == FZN_RETAIN_POLICY && in[1].drop
+	              && fzn_retain_text(&in[1], t, sizeof(t), &len) == FZN_RETAIN_OK
+	              && strcmp(t, "policy streams drop") == 0
+	              && fzn_retain_policy_drops(in, 2u, FZN_RETAIN_STREAMS)
+	              && !fzn_retain_policy_drops(in, 2u, FZN_RETAIN_RECORDS),
+	      "a streams policy reads, writes back, and is streams' alone");
+	for (i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++)
+		all = all && fzn_retain_parse(BAD[i], strlen(BAD[i]), &x) == FZN_RETAIN_ERR_MALFORMED;
+	CHECK(all, "a streams rule naming a log selector, a contact, a list or a size was taken");
+	in[2] = rule("prune log streams age 1d");
+	CHECK(in[2].data == FZN_RETAIN_LOG && strcmp(in[2].program, "streams") == 0
+	              && fzn_retain_text(&in[2], t, sizeof(t), &len) == FZN_RETAIN_OK
+	              && strcmp(t, "prune log streams age 1d") == 0,
+	      "a program called streams is a log rule, written with its data word");
+	CHECK(fzn_retain_select_streams(in, 3u, host, machine, out) == 2u
+	              && out[0].data == FZN_RETAIN_STREAMS && out[1].data == FZN_RETAIN_STREAMS,
+	      "the streams rules were not the ones selected");
+}
+
 static void test_history_rules(void)
 {
 	static const char *const BAD[] = {
@@ -870,6 +919,7 @@ int main(void)
 	test_message_rules();
 	test_contacts_each_all_and_default();
 	test_history_rules();
+	test_streams_rules();
 	test_archive_rules();
 	test_policies();
 	if (failures) {

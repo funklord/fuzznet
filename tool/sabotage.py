@@ -8286,7 +8286,7 @@ SABOTAGES = [
 	(
 		"retain-source-only-on-copies",
 		"log/retain.c",
-		"\tif (out->has_source && !out->copy && out->data != FZN_RETAIN_RECORDS)\n\t\treturn FZN_RETAIN_ERR_MALFORMED;\n",
+		"\tif (out->has_source && !out->copy && out->data != FZN_RETAIN_RECORDS\n\t    && out->data != FZN_RETAIN_STREAMS)\n\t\treturn FZN_RETAIN_ERR_MALFORMED;\n",
 		"",
 		"a source on a rule for this node's own log is read, and the rule is then refused by every writer that checks it -- sec 487",
 	),
@@ -13281,6 +13281,13 @@ SABOTAGES = [
 		"\treturn origin == FZN_ORIGIN_SAME_USER ? NULL : \"streams are this node's own user's\";",
 		"\treturn origin != FZN_ORIGIN_NONE ? NULL : \"streams are this node's own user's\";",
 		"another user on this machine reads and grants this user's location -- sec 769",
+	),
+	(
+		"streams-trim-prune-past-limit",
+		'node/streams.c',
+		"\t\t\t\tif (rules[r].kind == FZN_RETAIN_PRUNE\n\t\t\t\t    && !rule_within(&rules[r], place, rec.at, now_s))",
+		"\t\t\t\tif (rules[r].kind == FZN_RETAIN_PRUNE\n\t\t\t\t    && 0)",
+		"a streams rule prunes nothing: a contact's location is kept to the ring whatever the user's rules say -- sec 1609",
 	),
 	(
 		"siblings-unlinked-asks-the-estate",

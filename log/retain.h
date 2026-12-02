@@ -182,7 +182,11 @@ typedef enum fzn_retain_data {
 	/* A host's records, sec 815: `source=` whose, `text=` within the key,
 	 * `list=NAME` a member of a list in it (sec 855); a count is each
 	 * key's newest, per host. */
-	FZN_RETAIN_RECORDS = 4
+	FZN_RETAIN_RECORDS = 4,
+	/* A host's streams' records, location's among them, sec 1609:
+	 * `source=` whose, `text=` within the stream's name; a count is each
+	 * (stream, host)'s newest. */
+	FZN_RETAIN_STREAMS = 5
 } fzn_retain_data_t;
 
 typedef struct fzn_retain_rule {
@@ -260,6 +264,11 @@ size_t fzn_retain_select_messages(const fzn_retain_rule_t *in, size_t n, const u
 
 /* The RECORDS rules of `in` that reach this node, sec 815. */
 size_t fzn_retain_select_records(const fzn_retain_rule_t *in, size_t n, const uint8_t host[32],
+                                 const uint8_t machine[FZN_ENTRY_MACHINE_LEN],
+                                 fzn_retain_rule_t *out);
+
+/* The STREAMS rules of `in` that reach this node, sec 1609. */
+size_t fzn_retain_select_streams(const fzn_retain_rule_t *in, size_t n, const uint8_t host[32],
                                  const uint8_t machine[FZN_ENTRY_MACHINE_LEN],
                                  fzn_retain_rule_t *out);
 
