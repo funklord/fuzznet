@@ -153,6 +153,25 @@ static void record(fzn_stream_record_t *r, uint64_t seq, size_t levels)
 	}
 }
 
+/* AN ANSWER BEGINS WHERE THE RING CAN STILL HOLD, never further back:
+ * its work is the ring's size, not the distance from what was asked. */
+static void test_answer_from(void)
+{
+	const uint64_t K = FZN_STREAM_KEEP;
+
+	CHECK(fzn_streams_answer_from(0u, 0u) == 0u, "an empty stream answered from a seq");
+	CHECK(fzn_streams_answer_from(5u, 5u) == 0u && fzn_streams_answer_from(9u, 5u) == 0u,
+	      "an asker as far on as the head was answered from a seq");
+	CHECK(fzn_streams_answer_from(UINT64_MAX, 5u) == 0u, "since at its top wrapped round to 0");
+	CHECK(fzn_streams_answer_from(0u, 5u) == 1u && fzn_streams_answer_from(3u, 5u) == 4u,
+	      "a short stream not answered from just past since");
+	CHECK(fzn_streams_answer_from(0u, 1000000u) == 1000000u - K + 1u,
+	      "a new follower of a long stream walked from 1, not from what the ring holds");
+	CHECK(fzn_streams_answer_from(1000000u - K, 1000000u) == 1000000u - K + 1u
+	      && fzn_streams_answer_from(1000000u - 10u, 1000000u) == 1000000u - 9u,
+	      "an asker within the ring not answered from just past since");
+}
+
 static void test_records_kept_in_order(void)
 {
 	fzn_stream_record_t r, got;
@@ -471,6 +490,7 @@ int main(void)
 {
 	test_the_suite_can_tell_pass_from_fail();
 	test_records_kept_in_order();
+	test_answer_from();
 	test_grants_and_levels();
 	test_hundreds();
 	test_next_survives_a_lost_head();

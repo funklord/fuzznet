@@ -66932,8 +66932,11 @@ bytes, one leaf, and the stall did not show. A reproduction wants a file
 of many leaves, as snurra's 938, fetched while the timing of its
 `asking` and arrival lines is read. The fix is fuzznet's; both consumers
 asked for it.
-**This is the next thing to do here** -- above the binary categories,
-since a library play that never begins is a broken app.
+**Settled since, 2026-12-02.** The fetch that never ended was found and
+fixed in secs 1593-1594: a lent leg's asks were numbered from the wrong
+caller, and the serving socket read one datagram a pass. The 24 s wait
+on a lossy link was a turn's leaves being unreadable until the turn
+ended, which sec 1601 fixed.
 
 **situ, 20261114T1138Z -- resend interval beside the total wait.** situ
 71e573cd (its 26.1039), approved by its holder: `relation ... [resend_ms =
@@ -80742,3 +80745,29 @@ the fetch at its end. `live_stream` c lets the file go and fetches it
 again from the playhead at 20 per cent loss, then requires the range to
 be read while fewer than a turn's 4096 leaves are held. The sabotaged
 build reads it only at 4096. Sabotage entry `files-read-as-it-lands`.
+
+## 1602. A stream answer walks the ring, not the distance from `since`
+
+Found by the survey of sec 1035's third shape (streams of a host's samples):
+`streams_remote` answered a `STREAM_QUERY` by loading every seq from the
+asker's `since + 1` to the head, one store load each. A host keeps only the
+last `FZN_STREAM_KEEP` (1024) of its records, so every seq before those is
+a miss, and a miss does not fill the reply, so the reply's cap never
+stopped the loop. A new follower asks from 0. Against a host that has
+written a million fixes, about a year at one every 30 s, that is a million
+loads inside one answer on the serving loop. `stream_ask_allowed` limits
+one asker to one query every 2 s, but its table holds 32 askers and gives
+way to a 33rd. A `since` of 2^64-1 wrapped `since + 1` to 0, which is the
+same walk.
+
+`fzn_streams_answer_from` (`node/streams.h`) says where an answer begins:
+past `since`, but no further back than the oldest seq the ring can hold,
+and nothing when the asker is at or past the head. The answer's work is
+the ring's size at most. Group lines already answered this way, from
+their own base (sec 664).
+
+**Tests:** `streams_test` (1091 checks) covers an empty stream, an asker
+at or past the head, `since` at its top, a short stream, a new follower
+of a million-record stream starting at the ring's oldest, and an asker
+inside the ring. Sabotage `streams-answer-from-the-ring` removes the
+clamp, and `streams_test` fails it on the million-record case.

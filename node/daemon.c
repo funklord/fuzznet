@@ -16183,7 +16183,8 @@ static size_t streams_remote(const uint8_t *sender, const uint8_t *request, size
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "asked too soon");
 	/* THIS HOST'S OWN STREAM, never another's it holds. */
 	last = fzn_streams_last(&node_streams, name, name_len, contact_id->pubkey);
-	for (s = since + 1u; s <= last && cap > at; s++) {
+	/* FROM WHAT THE RING CAN HOLD, not from `since`: each seq is a load. */
+	for (s = fzn_streams_answer_from(since, last); s && s <= last && cap > at; s++) {
 		size_t before = at;
 
 		if (fzn_streams_get(&node_streams, name, name_len, contact_id->pubkey, s, &r)

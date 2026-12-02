@@ -234,6 +234,15 @@ fzn_streams_err_t fzn_streams_keep(const fzn_streams_t *s, const char *name, siz
 	return FZN_STREAMS_OK;
 }
 
+uint64_t fzn_streams_answer_from(uint64_t since, uint64_t last)
+{
+	if (since >= last)
+		return 0;
+	if (last >= FZN_STREAM_KEEP && since < last - FZN_STREAM_KEEP)
+		return last - FZN_STREAM_KEEP + 1u;
+	return since + 1u;
+}
+
 fzn_streams_err_t fzn_streams_get(const fzn_streams_t *s, const char *name, size_t name_len,
                                   const uint8_t origin[32], uint64_t seq,
                                   fzn_stream_record_t *out)

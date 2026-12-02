@@ -84,6 +84,13 @@ fzn_streams_err_t fzn_streams_keep(const fzn_streams_t *s, const char *name, siz
 uint64_t fzn_streams_last(const fzn_streams_t *s, const char *name, size_t name_len,
                           const uint8_t origin[32]);
 
+/* WHERE AN ANSWER TO `since` BEGINS when `last` is the newest kept: the
+ * first seq past `since` that the ring can still hold, 0 when nothing is
+ * past it. An answer walks from here, so its work is the ring's size at
+ * most, never the distance from `since` -- a new follower of a host that
+ * has written a million fixes asks from 0. */
+uint64_t fzn_streams_answer_from(uint64_t since, uint64_t last);
+
 /* A STREAM QUERY'S BODY, after its version and type: the name's length,
  * the name, and the last seq held of the asked host's records, 8 bytes
  * big-endian. ENCODE into `out`: its length, 0 for a name out of range

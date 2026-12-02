@@ -13283,6 +13283,13 @@ SABOTAGES = [
 		"another user on this machine reads and grants this user's location -- sec 769",
 	),
 	(
+		"streams-answer-from-the-ring",
+		'node/streams.c',
+		"\tif (last >= FZN_STREAM_KEEP && since < last - FZN_STREAM_KEEP)\n\t\treturn last - FZN_STREAM_KEEP + 1u;",
+		"\tif (0)\n\t\treturn last - FZN_STREAM_KEEP + 1u;",
+		"a stream answer walks every seq from since, a load each, a million for a new follower of a long stream -- sec 1602",
+	),
+	(
 		"streams-take-stops-at-first-not-kept",
 		'node/streams.c',
 		"\t\t\tif (stopped_at)\n\t\t\t\t*stopped_at = r.seq;\n\t\t\treturn err;",
