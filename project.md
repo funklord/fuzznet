@@ -48,6 +48,13 @@ listener port spans (`150e3106`).
 
 **Open, in order:**
 
+- **Address book, calendar and e-mail** (the holder, 2026-12-02): the
+  classic PIM features read as one shape, typed items in collections,
+  and planned on the notes store generalised, with the line grammar
+  vCard, iCalendar and mail headers share, time zones, recurrence and
+  one alarm queue as the new parts (sec 1616, seven steps). The
+  holder's: mail transport (IMAP/SMTP to a provider, a host as server,
+  or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -81346,3 +81353,156 @@ rules.
   taken. Both were run by hand: the first caught by `pack_test`, the
   second by both tests. The lost minimum was missed until the fixture's
   first leg had its least figure last in each minute.
+
+## 1616. Address book, calendar and e-mail: the classic PIM features, and what they share {#pim}
+
+Status:  open
+Decides: pim-storage
+
+**The holder, 2026-12-02:** "we need address book, calendar and e-mail
+storage features. Maybe do an analysis of all the classic PIM features
+to ensure that they harmonize and reuse as many components as possible."
+E-mail was already named for "the future" in sec 1268: "a distributed
+filtered set of folders, using our existing data primitives or extending
+them".
+
+**What is here today: none of the three.**
+
+- **No person record that is not a peer.** A contact is a key and a
+  name (sec 893), and the contact card is a pairing artifact (sec 617).
+- **No event or task kind.** The only iCalendar the tree reads is
+  KNotes' VJOURNAL, on import into notes (`notes/import.c`, secs 429,
+  1614).
+- **No mail parser or protocol.** None of RFC 5322, MIME, mbox, IMAP,
+  SMTP, CardDAV, CalDAV or JMAP.
+- **No alarm.** Nothing fires at a wall-clock time. `sched/` chooses a
+  link, not a moment, and the only periodic hook is a daemon
+  extension's `tick` (`node/daemon.h`).
+
+What is here is most of what the three need underneath.
+
+### The classic features, and the parts they share
+
+The classic set is what Outlook, Evolution, KDE's Kontact (KAddressBook,
+KOrganizer, KMail, KNotes, Akregator) and the Palm organiser before them
+settled on. Older software is preferred as a guide here, for the reason
+working-practice gives:
+
+| feature | its items | open standard | its collections |
+|---|---|---|---|
+| address book | a person or organisation: names, addresses, phones, mail addresses, a photo, dates | vCard 4 (RFC 6350); CardDAV (RFC 6352); JMAP Contacts | address books |
+| calendar | an event: a start, an end or duration, a time zone, a recurrence, attendees, alarms | iCalendar VEVENT (RFC 5545); iTIP/iMIP invitations (RFC 5546, 6047); CalDAV (RFC 4791) | calendars |
+| tasks | a to-do: due, priority, status, percent done, recurrence, alarms | iCalendar VTODO | task lists |
+| journal | a dated entry | iCalendar VJOURNAL | -- |
+| notes | free text, a checklist | (none; KNotes used VJOURNAL) | notebooks, folders |
+| reminders | an alarm on an event or task, or standing alone | iCalendar VALARM | -- |
+| e-mail | a message: headers, a MIME body tree, attachments, flags | RFC 5322, MIME (RFC 2045-2049); IMAP, SMTP, JMAP Mail (RFC 8621) | folders (mailboxes), and saved searches |
+
+**Read across the rows, they are one shape:** typed items, each with a
+stable id and versions, kept in collections. Each needs:
+
+- shared or carried to other hosts and people;
+- found by search, and ordered by an index on a field (a name, a start
+  time, a due date, a date received);
+- trimmed by retention;
+- read and written in a standard text format.
+
+Three of the formats (vCard, iCalendar, and RFC 5322 headers) share
+one line grammar: a name, parameters, a value, folded by a leading
+space. And the time-bound ones share three things beyond it: time
+zones, recurrence, and alarms.
+
+### What each shared part reuses
+
+| part | reused from | what is missing |
+|---|---|---|
+| an item: typed, versioned, carried estate-wide, history kept | **notes** (secs 422-453, 511-520): a journal stream per author, content in sealed blobs, types kept and shown when unknown, history under retention (sec 581) | item types beyond NOTE, LIST, FOLDER, ATTACHMENT; a typed body |
+| a typed body | **situ** schemas, as every layout here is (sec 1311); the storage evaluation of sec 1276 found the codec free (7 ns on a 5.5 us load) | the declarations sec 1276 names: a row's key, its aggregate, what a reindex rebuilds, the version a reader takes -- the holder's question with situ (sec 1268) |
+| a collection | **notes' FOLDER type** (secs 422-453) and their sharing to contacts and groups (secs 435-438, 471, 986-988) | a collection's kind (address book, calendar, mailbox), so a view knows which items it lists |
+| sharing with people | notes' shares, group shares and backfill (secs 471, 625, sec 1406's members) | -- |
+| carried to the user's other hosts | the one journal and bucketed reconcile (secs 500-524, 565-573) | -- |
+| search | **one search** (sec 1287) with facets (secs 1319, 1324): a new kind is one more store in the table `node/daemon.c` registers | a store per item kind, and the facets a kind gives (a calendar's month, a task's status, a mail's sender) |
+| an index by a field | the derived rows each subsystem writes (sec 1276), the catalogue's attributes and facets (`catalog/`, secs 311-341) | a start-time index wide enough for a recurrence (below) |
+| retention | the rules (log/retain.h), one data word per kind (sec 531) | a data word per kind: events past their end, done tasks, mail by folder |
+| attachments | sealed blobs, `fzn:file/...` references (sec 793) | -- |
+| a line grammar for vCard, iCalendar, RFC 5322 headers | `notes/import.c`'s unfolding, value and escape readers (`ics_line`, `ics_value`, `ics_unescape`, `ics_datetime_ms`), now cut and mangle tested (sec 1614) | lifting them out of the importer into one reader and a writer, parameters read (`TZID=`, `TYPE=`), and whether situ declares this grammar as it does JSON (sec 1469) |
+| a person referenced | contacts (a peer's key) | an address-book entry may name a contact's key, so a person who is also a peer is one person: attendees, mail senders and chat partners resolve to the same entry |
+| time zones | the clock (sec 719) is UTC in microseconds | the IANA database, read where the host has it (`/usr/share/zoneinfo`) and carried for a host that does not |
+| recurrence | -- | RRULE expansion over a window, shared by events, tasks and alarms |
+| alarms | -- | one wall-clock queue in the daemon, next firing first, on the extension `tick`; told through the event subscription every view already uses |
+| views | `notebook_view`, `contacts_view`, `search_view`, `share_view`, qtkit | a list-and-detail view per kind, sharing one item editor's frame |
+
+### Recommendations, by the aims
+
+**One item store, notes generalised, rather than a store per kind.**
+Notes already have everything an item needs that is not
+kind-specific: the journal stream, sealing, history, sharing, folders,
+search, import, the view. A second and third purpose-built store would
+repeat it all, and sec 1276 has measured that repetition, in the reindex
+code each kind needs written once. So: item types for a contact entry,
+an event, a task and a mail message beside NOTE and LIST; a folder's
+kind for the collection; each type's body a situ schema. A note's text
+bound (256 KiB sealed) is enough for any vCard or event. A mail body
+past it goes to a blob as an attachment does.
+
+**The text formats are import and export, not storage.** An address
+entry is stored as its schema's fields, not as a vCard. vCard and
+iCalendar in and out keep the user's data portable and let a phone's
+address book be taken whole. That is the role Keep and KNotes import
+already have (sec 1471), and the same rules hold: a page at a time, no
+truncation, refused when it does not read.
+
+**E-mail is the outlier in two ways, and it is worth saying which.**
+
+1. **Volume.** Tens of thousands of messages, so the per-folder index
+   and retention matter from the first day.
+2. **Mail comes from outside.** Another person's server sends it, not a
+   peer. Storing it fits the item store; receiving and sending do not
+   fit anything here.
+
+So mail storage can be built on the item store with the rest. Getting
+mail in and out is a separate decision (below). A folder that is "a
+distributed filtered set" (sec 1268) is a saved search over the mail
+items, which one search already is.
+
+**Order, each step useful alone:**
+
+1. **The line grammar as one reader and writer**, from `notes/import.c`,
+   with parameters, and its cut-and-mangle test.
+2. **Item types and collection kinds in the notes store**, each body a
+   situ schema, with a search store and a retention data word. Build
+   the address book first: no time zones, and it is the one the other
+   two refer to.
+3. **vCard import and export.**
+4. **The calendar**: events, time zones, recurrence expanded over a
+   window, and iCalendar import and export. Tasks ride with it: VTODO
+   is the same grammar and the same recurrence.
+5. **Alarms**: the wall-clock queue, for events and tasks.
+6. **Mail storage**: RFC 5322 and MIME read, Message-ID as the key
+   that merges copies, folders as saved searches. Then the transport
+   below.
+7. **Views**: address book, calendar and agenda, tasks, mail, each
+   from the shared editor.
+
+**For the holder:**
+
+- **Mail transport.** Three ways, not exclusive:
+  - (a) A host fetches from and sends through the user's existing
+    provider by IMAP and SMTP. Smallest, and the common case.
+  - (b) A host is itself a mail server for the user's domain. Needs a
+    reachable always-on host, the same condition as the sticker store
+    (sec 1312).
+  - (c) Mail between fuzznet users rides fuzznet's own carriage,
+    sealed, with RFC 5322 only at the edges.
+
+  Best guess: (a) first, (c) as it falls out of the item store, and (b)
+  only with an always-on host. This blocks step 6's transport, not its
+  storage.
+- **Phones and other clients.** Serving CardDAV and CalDAV (and, for
+  mail, IMAP or JMAP) from a host would let a phone's own apps read the
+  estate's address book and calendar. Building fuzznet's own views
+  only is the other way. Best guess: the views first, a CardDAV and
+  CalDAV server after, since phones' own apps are where people keep
+  these. This blocks nothing before step 7.
+- **The schema language** for typed item bodies stays the holder's
+  with situ (sec 1268). Steps 1 to 3 can be built on situ as it is.
