@@ -1836,6 +1836,49 @@ static int put_file(const char *path, const char *text, size_t len)
 	return ok;
 }
 
+/* AN ADDRESS BOOK, sec 1621: a vCard file imported as PERSON entries, a
+ * second import writing nothing, two people of one name both kept, and an
+ * entry found by its mail address as a person. */
+static void test_import_vcard(void)
+{
+	static const char vcf[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Anna Svensson\r\n"
+	                          "EMAIL;TYPE=work:anna@example.org\r\nCATEGORIES:friends\r\nEND:VCARD\r\n"
+	                          "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Erik Berg\r\nTEL:+46 8 555 0199\r\nEND:VCARD\r\n"
+	                          "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Erik Berg\r\nTEL:+46 70 555 0123\r\nEND:VCARD\r\n"
+	                          "BEGIN:VCARD\r\nVERSION:2.1\r\nFN:Old\r\nTEL;CELL:1\r\nEND:VCARD\r\n";
+	static fzn_search_hit_t hits[FZN_SEARCH_K_MAX];
+	fzn_search_store_t store = { "notes", fzn_node_notes_search, &notes, 0 };
+	fzn_search_query_t q;
+	char path[96], folder[65], line[256];
+	size_t count = 0;
+	int more = 0, fd;
+
+	setup(0);
+	snprintf(path, sizeof(path), "/tmp/fzn-notes-vcf-XXXXXX");
+	fd = mkstemp(path);
+	CHECK(fd >= 0 && close(fd) == 0 && put_file(path, vcf, sizeof(vcf) - 1u), "fixture: an address book");
+	CHECK(ask("add folder top People") == FZN_REPLY_OK, "fixture: a folder to import into");
+	take_id(folder);
+	snprintf(line, sizeof(line), "add import %s %s", folder, path);
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 0 1 0 0 0 ", 14u) && has("Old"),
+	      "three cards imported, none counted undated, and the 2.1 card refused by its name");
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "0 3 0 1 0 0 0", 13u),
+	      "a second import recognises all three -- the two Eriks apart -- and writes nothing");
+	snprintf(line, sizeof(line), "list note %s", folder);
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0", 3u) && has(",5,0,1,0,Anna%20Svensson,friends")
+	              && has(",5,0,1,0,Erik%20Berg,"),
+	      "the three are in the folder, of type 5, by their names, with the category");
+	CHECK(fzn_search_query_init(&q, "anna@example.org", 16u, 10u)
+	              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
+	              && hits[0].n_facets >= 2u && !strcmp(hits[0].facets[0].dim, "kind")
+	              && !strcmp(hits[0].facets[0].value, "person") && !strcmp(hits[0].facets[1].value, "friends"),
+	      "an entry is found by its mail address, a person with its category");
+	CHECK(fzn_search_query_init(&q, "0199", 4u, 10u)
+	              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
+	      "and by a part of its phone number");
+	CHECK(unlink(path) == 0, "cleanup: the address book");
+}
+
 static void test_import(void)
 {
 	static const char milk[] = "{\"title\":\"milk\",\"textContent\":\"two pints\","
@@ -3387,6 +3430,7 @@ int main(void)
 	test_note_in_binary();
 	test_the_join_floor_at_its_second();
 	test_import();
+	test_import_vcard();
 	test_checklist();
 	test_pages_kept();
 	test_collecting_texts();

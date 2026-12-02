@@ -5,6 +5,7 @@
 #include "../wire/generated/note_row_build.h"
 
 #include "../session/commitment.h"
+#include "../pim/person.h"
 
 #include "../wire/bytes.h"
 
@@ -19,6 +20,7 @@ int fzn_note_type_known(uint16_t content_type)
 	case FZN_NOTE_TYPE_LIST:
 	case FZN_NOTE_TYPE_FOLDER:
 	case FZN_NOTE_TYPE_ATTACHMENT:
+	case FZN_NOTE_TYPE_PERSON:
 		return 1;
 	default:
 		/* Including the reserved type, and every type a newer host may
@@ -35,6 +37,8 @@ int fzn_note_type_writable(uint16_t content_type)
 	case FZN_NOTE_TYPE_FOLDER:
 	/* WRITABLE SINCE sec 1000: a file in a folder, for browsing. */
 	case FZN_NOTE_TYPE_ATTACHMENT:
+	/* AND sec 1621: an address-book entry. */
+	case FZN_NOTE_TYPE_PERSON:
 		return 1;
 	default:
 		return 0;
@@ -75,6 +79,13 @@ fzn_note_err_t fzn_note_shape_ok(uint16_t content_type, const fzn_note_t *note)
 		 * fetches the file by. Anything else is no attachment. */
 		if (note->text_len != FZN_NOTE_BLOB_REF_LEN || !note->text
 		    || fzn_get_be64(note->text + FZN_BLOB_HASH_LEN + FZN_BLOB_KEY_LEN) == 0u)
+			return FZN_NOTE_ERR_PARTITION;
+		return FZN_NOTE_OK;
+	case FZN_NOTE_TYPE_PERSON:
+		/* A NAME TO SHOW AND ITS FIELDS, sec 1621: an entry with no name
+		 * would list as a blank row, and a text that is not one entry
+		 * would read as fields on one host and nothing on another. */
+		if (!note->title_len || !note->text || !fzn_person_valid(note->text, note->text_len))
 			return FZN_NOTE_ERR_PARTITION;
 		return FZN_NOTE_OK;
 	default:

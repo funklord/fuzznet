@@ -324,6 +324,7 @@
 #include <fuzznet/pim/content_line.h>
 #include <fuzznet/pim/recur.h>
 #include <fuzznet/pim/tz.h>
+#include <fuzznet/pim/person.h>
 #include <fuzznet/log/cause.h>
 #include <fuzznet/log/view.h>
 #include <fuzznet/node/received.h>
@@ -596,6 +597,7 @@
 #include "pim/content_line.h"
 #include "pim/recur.h"
 #include "pim/tz.h"
+#include "pim/person.h"
 #include "log/cause.h"
 #include "log/view.h"
 #include "node/received.h"

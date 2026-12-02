@@ -1,0 +1,40 @@
+# situ capability map v1
+# schema: person.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct body size=3..8590065663 access=Sequential mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  body.version                           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  body.count                             offset=AbsoluteStatic(0x01) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  body.fields                            offset=AbsoluteStatic(0x03) size=Bounded(0, 8590065660) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting
+  body.fields[]                          offset=FrameStatic(0x00) size=Bounded(6, 131076) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting address=Unstable
+  body.fields[].what                     offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  body.fields[].pref                     offset=FrameStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  body.fields[].type                     offset=FrameStatic(0x02) size=Bounded(2, 65537) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  body.fields[].type.len                 offset=FrameStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  body.fields[].type.bytes               offset=FrameStatic(0x04) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  body.fields[].value                    offset=Dynamic size=Bounded(2, 65537) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  body.fields[].value.len                offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord address=FrameStable
+  body.fields[].value.bytes              offset=FrameStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
+
+struct field size=6..131076 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  field.what                             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  field.pref                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  field.type                             offset=AbsoluteStatic(0x02) size=Bounded(2, 65537) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  field.type.len                         offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  field.type.bytes                       offset=AbsoluteStatic(0x04) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  field.value                            offset=Dynamic size=Bounded(2, 65537) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  field.value.len                        offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord address=FrameStable
+  field.value.bytes                      offset=FrameStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
+
+struct text size=2..65537 mutate=Shifting repr=ValueConverted
+  text.len                               offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  text.bytes                             offset=AbsoluteStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting

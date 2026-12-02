@@ -1,0 +1,56 @@
+// An address-book entry -- a person, or an organisation, as a vCard is
+// either -- held as a note's text (notes/note.h's PERSON type). project.md
+// sec 1621, sec 1616's step 2: the holder's one item store, address book
+// first (2026-12-02).
+//
+// The entry is its fields, each a kind, a preference, a type word and a
+// value, in the order they were written. vCard 4 (RFC 6350) is how one is
+// read in and written out (pim/person.h); this is how it is kept, so a
+// reader needs no vCard parser and a field's kind is a number, not a name
+// to compare.
+//
+// WHAT C KEEPS (pim/person.c): the values' own grammar -- a name's five
+// parts and an address's seven, separated by `;` as vCard writes them -- and
+// the mapping to and from vCard's properties.
+
+target buffer;
+endian big;
+
+// A string of up to 65535 bytes: a type word or a value.
+struct text {
+	u16  len;
+	u8   bytes[len];
+}
+
+// What a field is. OTHER keeps a vCard property this build does not map,
+// its name and parameters as the type and its value as written, so an entry
+// read in and written out loses nothing.
+enum kind : u8 {
+	name     = 1,   // family;given;additional;prefixes;suffixes (vCard N)
+	email    = 2,
+	phone    = 3,
+	address  = 4,   // pobox;extended;street;locality;region;code;country (ADR)
+	org      = 5,
+	title    = 6,
+	url      = 7,
+	birthday = 8,   // YYYYMMDD, or --MMDD with no year
+	note     = 9,
+	nickname = 10,
+	contact  = 11,  // a fuzznet contact's key, 64 hex digits: the same person as a peer
+	uid      = 12,
+	other    = 13,
+	default  = error
+}
+
+struct field {
+	kind  what;
+	u8    pref    [max = 100];  // vCard PREF: 1 most preferred, 0 none
+	text  type;                 // home, work, cell, ... as written; empty for none
+	text  value;
+}
+
+struct body {
+	u8     version  [must_eq = 1];
+	u16    count;
+	field  fields[count];
+}

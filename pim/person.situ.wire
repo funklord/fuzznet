@@ -1,0 +1,37 @@
+# situ wire signature v4
+# schema: person.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum kind : u8 unknown=error
+  name=1 email=2 phone=3 address=4 org=5 title=6 url=7 birthday=8 note=9 nickname=10 contact=11 uid=12 other=13
+
+struct body size=3..8590065663
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   2         u16        count  big
+  @0x0003   0..8590065660 field      fields  sized-by=count
+
+struct field size=6..131076
+  @0x0000   1         kind       what
+  @0x0001   1         u8         pref  max=100
+  @0x0002   2..65537  text       type  big
+  ~         2..65537  text       value  big
+
+struct text size=2..65537
+  @0x0000   2         u16        len  big
+  @0x0002   0..65535  u8         bytes  sized-by=len

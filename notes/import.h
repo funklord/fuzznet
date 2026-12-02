@@ -115,6 +115,16 @@ fzn_notes_err_t fzn_notes_import_knotes(const uint8_t *ics, size_t len, fzn_note
                                         void *refused_ctx);
 
 /*
+ * AN ADDRESS BOOK, sec 1621: every card of a vCard 3.0 or 4.0 file, each an
+ * entry of the PERSON type -- its name the title, its categories the labels,
+ * its fields the text (pim/person.h). A card it cannot read is refused by
+ * the name it had, UNPARSED or TOO_LONG, never cut. Undated: a card says
+ * when it was revised, not when the person was met.
+ */
+fzn_notes_err_t fzn_notes_import_vcard(const uint8_t *vcf, size_t len, fzn_notes_import_fn fn, void *ctx,
+                                       fzn_notes_import_refused_fn refused, void *refused_ctx);
+
+/*
  * An import in progress: where notes go, how long texts are sealed, and the
  * tally. Hand `fzn_notes_import_take` to a parser with this as its context,
  * and `fzn_notes_import_refuse` as its refusal hook.

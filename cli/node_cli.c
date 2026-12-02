@@ -652,7 +652,7 @@ static void print_inbox_timestamp(uint64_t stime, uint64_t rtime) {
  * notes in the hundreds of thousands). */
 #define IMPORT_DIR_SCAN_MAX 4000000
 
-enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2 };
+enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2, IMPORT_VCARD = 3 };
 
 /*
  * What one export file is, from its first bytes: the node reads and imports
@@ -670,6 +670,8 @@ static int sniff_one_file(const char *path) {
 	if (failed) return IMPORT_UNREADABLE;
 	head[len] = '\0';
 	if (strstr(head, "BEGIN:VCALENDAR") || strstr(head, "BEGIN:VJOURNAL")) return IMPORT_KNOTES;
+	/* AN ADDRESS BOOK, sec 1621. */
+	if (strstr(head, "BEGIN:VCARD")) return IMPORT_VCARD;
 	const char *p = head;
 	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
 	return *p == '{' ? IMPORT_KEEP : IMPORT_UNKNOWN;
@@ -683,7 +685,8 @@ static int has_ext(const char *name, const char *ext) {
 
 /* Every export file in `dir`. Returns non-zero only if the directory itself
  * could not be read. */
-static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, size_t *skipped) {
+static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int *saw_vcard,
+                            size_t *skipped) {
 	size_t scanned = 0;
 	struct dirent *ent;
 	DIR *d = opendir(dir);
@@ -696,7 +699,8 @@ static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, siz
 
 		if (++scanned > IMPORT_DIR_SCAN_MAX) break;
 		if (ent->d_name[0] == '.') continue;
-		if (!has_ext(ent->d_name, ".json") && !has_ext(ent->d_name, ".ics")) continue;
+		if (!has_ext(ent->d_name, ".json") && !has_ext(ent->d_name, ".ics") && !has_ext(ent->d_name, ".vcf"))
+			continue;
 
 		if ((size_t)snprintf(full, sizeof(full), "%s/%s", dir, ent->d_name) >= sizeof(full) ||
 		    stat(full, &st) != 0 || !S_ISREG(st.st_mode)) {
@@ -708,6 +712,8 @@ static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, siz
 			*saw_keep = 1;
 		} else if (what == IMPORT_KNOTES) {
 			*saw_knotes = 1;
+		} else if (what == IMPORT_VCARD) {
+			*saw_vcard = 1;
 		} else {
 			(*skipped)++;
 		}
@@ -744,7 +750,7 @@ static int do_notes_import(const char *path, const char *label) {
 	uint8_t root[32];
 	const char *title;
 	size_t skipped = 0;
-	int saw_keep = 0, saw_knotes = 0, is_dir;
+	int saw_keep = 0, saw_knotes = 0, saw_vcard = 0, is_dir;
 
 	if (!path) {
 		say("notes-import requires --file PATH\n");
@@ -757,7 +763,7 @@ static int do_notes_import(const char *path, const char *label) {
 	is_dir = S_ISDIR(st.st_mode);
 
 	if (is_dir) {
-		if (import_directory(path, &saw_keep, &saw_knotes, &skipped) != 0) {
+		if (import_directory(path, &saw_keep, &saw_knotes, &saw_vcard, &skipped) != 0) {
 			say("could not read the directory %s\n", path);
 			return 1;
 		}
@@ -765,9 +771,11 @@ static int do_notes_import(const char *path, const char *label) {
 		switch (sniff_one_file(path)) {
 			case IMPORT_KEEP: saw_keep = 1; break;
 			case IMPORT_KNOTES: saw_knotes = 1; break;
+			case IMPORT_VCARD: saw_vcard = 1; break;
 			case IMPORT_UNKNOWN:
 				say(
-				        "%s is neither a Keep note (JSON) nor a KNotes calendar (VJOURNAL)\n",
+				        "%s is not a Keep note (JSON), a KNotes calendar (VJOURNAL) or an "
+				        "address book (vCard)\n",
 				        path);
 				return 1;
 			default:
@@ -780,7 +788,9 @@ static int do_notes_import(const char *path, const char *label) {
 	/* Named for what was actually found, not for what was hoped for. */
 	if (label) {
 		title = label;
-	} else if (saw_keep && saw_knotes) {
+	} else if (saw_vcard && !saw_keep && !saw_knotes) {
+		title = "Address book";
+	} else if (saw_keep + saw_knotes + saw_vcard > 1) {
 		title = "Imported notes";
 	} else if (saw_knotes) {
 		title = "Imported from KNotes";
@@ -788,10 +798,10 @@ static int do_notes_import(const char *path, const char *label) {
 		title = "Imported from Keep";
 	}
 
-	if (!saw_keep && !saw_knotes) {
+	if (!saw_keep && !saw_knotes && !saw_vcard) {
 		if (is_dir) {
-			printf("nothing to import: %s holds no Keep notes (.json) or KNotes calendars "
-			       "(.ics)\n",
+			printf("nothing to import: %s holds no Keep notes (.json), KNotes calendars "
+			       "(.ics) or address books (.vcf)\n",
 			       path);
 		} else {
 			printf("nothing to import: %s holds no notes\n", path);

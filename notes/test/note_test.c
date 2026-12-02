@@ -4,6 +4,7 @@
 
 #include "../note.h"
 #include "../../session/commitment.h"
+#include "../../pim/person.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -346,6 +347,7 @@ static void test_writable_is_narrower_than_known(void)
 	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_NOTE) == 1);
 	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_LIST) == 1);
 	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_FOLDER) == 1);
+	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_PERSON) == 1 && fzn_note_type_known(FZN_NOTE_TYPE_PERSON) == 1);
 
 	/* The reserved value and a type from a newer host: neither originates here. */
 	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_NONE) == 0);
@@ -354,7 +356,7 @@ static void test_writable_is_narrower_than_known(void)
 	/* NOTHING WRITABLE THAT IS NOT KNOWN, over the registry and past it. */
 	{
 		int wider = 0;
-		for (unsigned t = 0; t <= 0x0005u; t++)
+		for (unsigned t = 0; t <= 0x0006u; t++)
 			if (fzn_note_type_writable((uint16_t)t) && !fzn_note_type_known((uint16_t)t)) wider++;
 		CHECK(wider == 0);
 	}
@@ -382,6 +384,38 @@ static void test_an_attachment_is_a_reference(void)
 	n.text_len = sizeof(ref);
 	memset(ref + FZN_BLOB_HASH_LEN + FZN_BLOB_KEY_LEN, 0, 8u);
 	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_ATTACHMENT, &n) == FZN_NOTE_ERR_PARTITION);
+}
+
+/*
+ * AN ADDRESS-BOOK ENTRY IS A NAME AND ITS FIELDS, sec 1621: a text that is
+ * one entry, and a title to show. Garbage, an entry cut short, or no name,
+ * and this host does not write it.
+ */
+static void test_a_person_is_a_name_and_an_entry(void)
+{
+	static uint8_t scratch[256], body[256];
+	fzn_person_builder_t b;
+	size_t len = 0;
+	fzn_note_t n;
+
+	fzn_person_begin(&b, scratch, sizeof(scratch));
+	fzn_person_add(&b, FZN_PERSON_EMAIL, 0, NULL, 0u, (const uint8_t *)"a@b.c", 5u);
+	CHECK(fzn_person_finish(&b, body, sizeof(body), &len));
+	memset(&n, 0, sizeof(n));
+	n.title = (const uint8_t *)"Anna";
+	n.title_len = 4u;
+	n.text = body;
+	n.text_len = len;
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_PERSON, &n) == FZN_NOTE_OK);
+	n.text_len = len - 1u;
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_PERSON, &n) == FZN_NOTE_ERR_PARTITION);
+	n.text = (const uint8_t *)"plain text";
+	n.text_len = 10u;
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_PERSON, &n) == FZN_NOTE_ERR_PARTITION);
+	n.text = body;
+	n.text_len = len;
+	n.title_len = 0u;
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_PERSON, &n) == FZN_NOTE_ERR_PARTITION);
 }
 
 /*
@@ -725,6 +759,7 @@ int main(void)
 	test_error_strings_exist_for_every_code();
 	test_writable_is_narrower_than_known();
 	test_an_attachment_is_a_reference();
+	test_a_person_is_a_name_and_an_entry();
 	test_a_folder_may_not_carry_text_or_labels();
 	test_a_list_must_hold_items_that_parse();
 	test_an_unknown_flag_is_not_written();

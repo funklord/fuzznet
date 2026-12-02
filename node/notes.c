@@ -11,6 +11,7 @@
 #include "../search/filter.h"
 #include "../notes/share.h"
 #include "../notes/text.h"
+#include "../pim/person.h"
 #include "../wire/bytes.h"
 #include "../wire/cmd.h"
 #include "../wire/generated/notes_local.h"
@@ -2135,10 +2136,10 @@ static void name_refused(void *ctx, fzn_notes_import_refusal_t why, const uint8_
  * opens `BEGIN:VCALENDAR`, a Keep note `{`, after any byte-order mark and
  * white space. A name is what a person or a mail client gave the file, and
  * a calendar saved as `notes.txt` or a note with no suffix is still one.
- * 'i', 'j', or 0 for neither. */
+ * 'i', 'j', 'v' for a vCard address book (sec 1621), or 0 for none. */
 static int sniff_export(const char *path)
 {
-	static const char cal[] = "BEGIN:VCALENDAR";
+	static const char cal[] = "BEGIN:VCALENDAR", card[] = "BEGIN:VCARD";
 	uint8_t head[64];
 	size_t got, i = 0;
 	FILE *f = fopen(path, "rb");
@@ -2155,6 +2156,9 @@ static int sniff_export(const char *path)
 		return 'j';
 	if (got - i >= sizeof(cal) - 1u && !strncasecmp((const char *)head + i, cal, sizeof(cal) - 1u))
 		return 'i';
+	/* AN ADDRESS BOOK, sec 1621. */
+	if (got - i >= sizeof(card) - 1u && !strncasecmp((const char *)head + i, card, sizeof(card) - 1u))
+		return 'v';
 	return 0;
 }
 
@@ -2225,10 +2229,27 @@ static void import_ics_file(fzn_notes_import_run_t *run, const char *path, const
 	free(ics);
 }
 
+/* An address book in a directory, refused by its file as a calendar is. */
+static void import_vcf_file(fzn_notes_import_run_t *run, const char *path, const char *name)
+{
+	size_t len = 0;
+	int too_big = 0;
+	uint8_t *vcf = slurp(path, FZN_NODE_NOTES_IMPORT_ICS_MAX, &len, &too_big);
+
+	if (!vcf) {
+		fzn_notes_import_refuse(run, too_big ? FZN_NOTES_IMPORT_TOO_LONG
+		                                     : FZN_NOTES_IMPORT_UNPARSED,
+		                        (const uint8_t *)name, strlen(name));
+		return;
+	}
+	(void)fzn_notes_import_vcard(vcf, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
+	free(vcf);
+}
+
 /* WHAT A DIRECTORY'S IMPORT READS, and the order: bytes, not the locale's. */
 static int importable(const struct dirent *e)
 {
-	return ends_with(e->d_name, ".json") || ends_with(e->d_name, ".ics");
+	return ends_with(e->d_name, ".json") || ends_with(e->d_name, ".ics") || ends_with(e->d_name, ".vcf");
 }
 
 static int by_name(const struct dirent **a, const struct dirent **b)
@@ -2348,7 +2369,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 				free(entries[i]);
 				continue;
 			}
-			if (run.seen < run.from && !ends_with(name, ".ics")) {
+			if (run.seen < run.from && !ends_with(name, ".ics") && !ends_with(name, ".vcf")) {
 				run.seen++;
 				free(entries[i]);
 				continue;
@@ -2359,6 +2380,8 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 				                        strlen(name));
 			else if (ends_with(name, ".ics"))
 				import_ics_file(&run, file, name);
+			else if (ends_with(name, ".vcf"))
+				import_vcf_file(&run, file, name);
 			else
 				import_keep_file(&run, file, name);
 			free(entries[i]);
@@ -2375,13 +2398,17 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		(void)fzn_notes_import_knotes(ics, len, fzn_notes_import_take, &run,
 		                              fzn_notes_import_refuse, &run);
 		free(ics);
+	} else if (sniffed == 'v' || (!sniffed && ends_with(path, ".vcf"))) {
+		const char *base = strrchr(path, '/');
+
+		import_vcf_file(&run, path, base ? base + 1 : path);
 	} else if (sniffed == 'j' || (!sniffed && ends_with(path, ".json"))) {
 		const char *base = strrchr(path, '/');
 
 		import_keep_file(&run, path, base ? base + 1 : path);
 	} else {
 		return say(reply, cap, FZN_REPLY_MALFORMED,
-		           "a KNotes .ics, a Keep .json, or a Takeout directory");
+		           "a KNotes .ics, a Keep .json, a vCard .vcf, or a Takeout directory");
 	}
 	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
 	             run.undated, run.refused, run.pending, run.attached,
@@ -2662,6 +2689,15 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 				score_field(q, item.text, item.text_len, &best, &from, &from_len);
 		} else if (node->content_type == FZN_NOTE_TYPE_NOTE) {
 			score_field(q, note.text, note.text_len, &best, &from, &from_len);
+		} else if (node->content_type == FZN_NOTE_TYPE_PERSON) {
+			/* AN ENTRY's VALUES, sec 1621: a mail address, a phone
+			 * number, a street -- never the body's own bytes. */
+			fzn_person_field_t field;
+			size_t fi;
+
+			for (fi = 0; fzn_person_field(note.text, note.text_len, fi, &field); fi++)
+				if (field.kind != FZN_PERSON_OTHER && field.kind != FZN_PERSON_UID)
+					score_field(q, field.value, field.value_len, &best, &from, &from_len);
 		}
 		for (label = 0; label < fzn_note_label_count(&note); label++) {
 			const uint8_t *l;
@@ -2688,6 +2724,8 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			(void)fzn_search_facet_add(&h, "kind", "list", 4u);
 		else if (node->content_type == FZN_NOTE_TYPE_NOTE)
 			(void)fzn_search_facet_add(&h, "kind", "note", 4u);
+		else if (node->content_type == FZN_NOTE_TYPE_PERSON)
+			(void)fzn_search_facet_add(&h, "kind", "person", 6u);
 		for (pass = 0; pass < 2; pass++)
 			for (label = 0; label < fzn_note_label_count(&note); label++) {
 				const uint8_t *l;

@@ -1,0 +1,282 @@
+/*
+ * person_test -- an address-book entry, project.md sec 1621: built and
+ * walked; vCard 3.0 and 4.0 read -- FN, N, EMAIL with TYPE and PREF, TEL as a
+ * URI, ADR, ORG, BDAY, NOTE's escapes, CATEGORIES, and a property this build
+ * does not map kept as it came; a card with no FN named from N, then ORG; a
+ * 2.1 card's bare parameter, a card never ended and one with no name refused
+ * and said; the round trip, vCard in, out and in again, the same entry byte
+ * for byte; and a file cut at every length and mangled, in buffers of
+ * exactly its length for `sancheck`.
+ */
+#include "../person.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                                \
+	do {                                                                             \
+		checks++;                                                                \
+		if (!(cond)) {                                                           \
+			failures++;                                                      \
+			fprintf(stderr, "  FAIL person_test.c:%d: %s\n", __LINE__, what); \
+		}                                                                        \
+	} while (0)
+
+static int is(const uint8_t *b, size_t n, const char *want)
+{
+	return n == strlen(want) && (n == 0 || memcmp(b, want, n) == 0);
+}
+
+#define MAX_TAKEN 8u
+
+static struct taken {
+	uint8_t name[256], labels[512], body[8192];
+	size_t name_len, labels_len, body_len;
+} got[MAX_TAKEN];
+static size_t n_got, n_refused;
+static fzn_person_refusal_t refusals[8];
+
+static int take(void *ctx, const uint8_t *name, size_t name_len, const uint8_t *labels, size_t labels_len,
+                const uint8_t *body, size_t body_len)
+{
+	struct taken *t = &got[n_got % MAX_TAKEN];
+
+	(void)ctx;
+	n_got++;
+	if (name_len > sizeof(t->name) || labels_len > sizeof(t->labels) || body_len > sizeof(t->body))
+		return 0;
+	memcpy(t->name, name, name_len);
+	memcpy(t->labels, labels, labels_len);
+	memcpy(t->body, body, body_len);
+	t->name_len = name_len;
+	t->labels_len = labels_len;
+	t->body_len = body_len;
+	return 0;
+}
+
+static void refused(void *ctx, fzn_person_refusal_t why, const uint8_t *name, size_t name_len)
+{
+	(void)ctx;
+	(void)name;
+	(void)name_len;
+	refusals[n_refused % 8u] = why;
+	n_refused++;
+}
+
+static void reset(void)
+{
+	n_got = 0;
+	n_refused = 0;
+}
+
+static const char CARDS[] =
+        "BEGIN:VCARD\r\n"
+        "VERSION:4.0\r\n"
+        "FN:Anna Svensson\r\n"
+        "N:Svensson;Anna;;Dr.;\r\n"
+        "EMAIL;TYPE=work;PREF=1:anna@example.org\r\n"
+        "EMAIL;TYPE=home:anna\\,s@example.net\r\n"
+        "TEL;VALUE=uri;TYPE=cell,voice:tel:+46-70-555-0100\r\n"
+        "ADR;TYPE=home:;;Storgatan 1;Stockholm;;111 22;Sweden\r\n"
+        "ORG:Example AB;Research\r\n"
+        "BDAY:19800214\r\n"
+        "NOTE:met at the conference\\nsecond line\r\n"
+        "CATEGORIES:friends,work\\, past\r\n"
+        "X-ABC;X-PARAM=\"a;b\":kept as it came\r\n"
+        "PRODID:-//Example//Exporter//EN\r\n"
+        "END:VCARD\r\n"
+        "BEGIN:VCARD\r\n"
+        "VERSION:3.0\r\n"
+        "N:Berg;Erik;;;\r\n"
+        "TEL;TYPE=WORK:+46 8 555 0199\r\n"
+        "END:VCARD\r\n"
+        "BEGIN:VCARD\r\n"
+        "VERSION:3.0\r\n"
+        "ORG:Acme Ltd\r\n"
+        "END:VCARD\r\n";
+
+static void test_build(void)
+{
+	static uint8_t scratch[1024], body[1024];
+	fzn_person_builder_t b;
+	fzn_person_field_t f;
+	size_t len = 0;
+
+	fzn_person_begin(&b, scratch, sizeof(scratch));
+	fzn_person_add(&b, FZN_PERSON_EMAIL, 1, (const uint8_t *)"work", 4u, (const uint8_t *)"a@b.c", 5u);
+	fzn_person_add(&b, FZN_PERSON_CONTACT, 0, NULL, 0u,
+	               (const uint8_t *)"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 64u);
+	CHECK(fzn_person_finish(&b, body, sizeof(body), &len) && fzn_person_valid(body, len)
+	              && fzn_person_count(body, len) == 2u,
+	      "an entry of two fields is built");
+	CHECK(fzn_person_field(body, len, 0, &f) && f.kind == FZN_PERSON_EMAIL && f.pref == 1u
+	              && is(f.type, f.type_len, "work") && is(f.value, f.value_len, "a@b.c")
+	              && fzn_person_field(body, len, 1, &f) && f.kind == FZN_PERSON_CONTACT && f.type_len == 0u
+	              && !fzn_person_field(body, len, 2, &f),
+	      "and walked back field by field");
+	CHECK(!fzn_person_valid(body, len - 1u) && !fzn_person_valid(body, len + 1u),
+	      "a body cut short, or with a byte after it, is not one");
+	fzn_person_begin(&b, scratch, sizeof(scratch));
+	fzn_person_add(&b, 99, 0, NULL, 0u, NULL, 0u);
+	CHECK(b.failed && !fzn_person_finish(&b, body, sizeof(body), &len), "a kind that is not one fails the entry");
+	fzn_person_begin(&b, scratch, 8u);
+	fzn_person_add(&b, FZN_PERSON_NOTE, 0, NULL, 0u, (const uint8_t *)"far too long for eight", 22u);
+	CHECK(b.failed, "a field past the scratch fails the entry, not cut");
+}
+
+static void test_vcard_in(void)
+{
+	fzn_person_field_t f;
+	size_t i, kinds[14] = { 0 };
+
+	reset();
+	CHECK(fzn_person_from_vcard((const uint8_t *)CARDS, sizeof(CARDS) - 1u, take, NULL, refused, NULL)
+	              && n_got == 3u && n_refused == 0u,
+	      "three cards, three entries");
+	CHECK(is(got[0].name, got[0].name_len, "Anna Svensson")
+	              && got[0].labels_len == 18u && memcmp(got[0].labels, "friends\0work, past", 18u) == 0,
+	      "FN is the name, CATEGORIES the labels, an escaped comma inside one");
+	for (i = 0; fzn_person_field(got[0].body, got[0].body_len, i, &f); i++)
+		kinds[f.kind]++;
+	CHECK(i == 9u && kinds[FZN_PERSON_NAME] == 1u && kinds[FZN_PERSON_EMAIL] == 2u
+	              && kinds[FZN_PERSON_PHONE] == 1u && kinds[FZN_PERSON_ADDRESS] == 1u
+	              && kinds[FZN_PERSON_ORG] == 1u && kinds[FZN_PERSON_BIRTHDAY] == 1u
+	              && kinds[FZN_PERSON_NOTE] == 1u && kinds[FZN_PERSON_OTHER] == 1u,
+	      "nine fields: VERSION and PRODID not kept, the X- property kept");
+	CHECK(fzn_person_field(got[0].body, got[0].body_len, 1, &f) && f.kind == FZN_PERSON_EMAIL && f.pref == 1u
+	              && is(f.type, f.type_len, "work") && is(f.value, f.value_len, "anna@example.org")
+	              && fzn_person_field(got[0].body, got[0].body_len, 2, &f)
+	              && is(f.value, f.value_len, "anna,s@example.net"),
+	      "EMAIL's TYPE and PREF read, its escapes read");
+	CHECK(fzn_person_field(got[0].body, got[0].body_len, 3, &f) && f.kind == FZN_PERSON_PHONE
+	              && is(f.type, f.type_len, "cell,voice") && is(f.value, f.value_len, "tel:+46-70-555-0100")
+	              && fzn_person_field(got[0].body, got[0].body_len, 4, &f)
+	              && is(f.value, f.value_len, ";;Storgatan 1;Stockholm;;111 22;Sweden"),
+	      "a TEL URI and an address's seven parts kept as written");
+	CHECK(fzn_person_field(got[0].body, got[0].body_len, 7, &f) && f.kind == FZN_PERSON_NOTE
+	              && is(f.value, f.value_len, "met at the conference\nsecond line")
+	              && fzn_person_field(got[0].body, got[0].body_len, 8, &f) && f.kind == FZN_PERSON_OTHER
+	              && is(f.type, f.type_len, "X-ABC;X-PARAM=\"a;b\"") && is(f.value, f.value_len, "kept as it came"),
+	      "NOTE's newline read; the X- property's head and value as they came");
+	CHECK(is(got[1].name, got[1].name_len, "Erik Berg") && is(got[2].name, got[2].name_len, "Acme Ltd"),
+	      "no FN: named from N's given and family, then from ORG");
+}
+
+static void test_refused(void)
+{
+	static const char *const BAD[] = {
+		"BEGIN:VCARD\r\nVERSION:2.1\r\nFN:Old\r\nTEL;CELL:+46 70\r\nEND:VCARD\r\n",
+		"BEGIN:VCARD\r\nVERSION:4.0\r\nEMAIL:\r\nEND:VCARD\r\n",
+		"BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Cut off\r\n",
+		"BEGIN:VCARD\r\nFN:Open\r\nBEGIN:VCARD\r\nFN:Whole\r\nEND:VCARD\r\n",
+	};
+	static const size_t WANT_GOT[] = { 0, 0, 0, 1 };
+	size_t i;
+	int all = 1;
+
+	for (i = 0; i < 4u; i++) {
+		reset();
+		(void)fzn_person_from_vcard((const uint8_t *)BAD[i], strlen(BAD[i]), take, NULL, refused, NULL);
+		all = all && n_got == WANT_GOT[i] && n_refused == 1u && refusals[0] == FZN_PERSON_UNPARSED;
+	}
+	CHECK(all, "a 2.1 bare parameter, a card with no name, one never ended, and one the next begins inside: "
+	           "each refused and said");
+}
+
+static void test_round_trip(void)
+{
+	static char out[16384];
+	static struct taken first[3];
+	size_t i, len = 0;
+	int same = 1;
+
+	reset();
+	(void)fzn_person_from_vcard((const uint8_t *)CARDS, sizeof(CARDS) - 1u, take, NULL, refused, NULL);
+	memcpy(first, got, sizeof(first));
+	for (i = 0; i < 3u; i++) {
+		size_t before = n_got;
+
+		if (!fzn_person_to_vcard(first[i].name, first[i].name_len, first[i].labels, first[i].labels_len,
+		                         first[i].body, first[i].body_len, out, sizeof(out), &len)) {
+			same = 0;
+			continue;
+		}
+		(void)fzn_person_from_vcard((const uint8_t *)out, len, take, NULL, refused, NULL);
+		same = same && n_got == before + 1u && got[before].body_len == first[i].body_len
+		       && memcmp(got[before].body, first[i].body, first[i].body_len) == 0
+		       && got[before].name_len == first[i].name_len
+		       && memcmp(got[before].name, first[i].name, first[i].name_len) == 0
+		       && got[before].labels_len == first[i].labels_len
+		       && memcmp(got[before].labels, first[i].labels, first[i].labels_len) == 0;
+	}
+	CHECK(same && n_refused == 0u, "each entry written as vCard 4.0 and read back is the same entry, byte for byte");
+	CHECK(fzn_person_to_vcard(first[0].name, first[0].name_len, first[0].labels, first[0].labels_len,
+	                          first[0].body, first[0].body_len, out, sizeof(out), &len)
+	              && strstr(out, "EMAIL;TYPE=work;PREF=1:anna@example.org\r\n")
+	              && strstr(out, "X-ABC;X-PARAM=\"a;b\":kept as it came\r\n")
+	              && strstr(out, "CATEGORIES:friends,work\\, past\r\n") && !strstr(out, "PRODID"),
+	      "written as vCard writes it: parameters, an unmapped property as it came, the labels a list");
+}
+
+static uint32_t next_rand(uint32_t *seed)
+{
+	*seed = (*seed * 1103515245u) + 12345u;
+	return (*seed >> 16) & 0x7fffu;
+}
+
+static void test_mangled(void)
+{
+	static const char with[] = "\r\n :;,=\"\\\0Aa";
+	const size_t len = sizeof(CARDS) - 1u;
+	size_t cut, i, bad = 0;
+	uint32_t seed = 11u;
+
+	for (cut = 0; cut <= len; cut++) {
+		uint8_t *m = malloc(cut ? cut : 1u);
+
+		if (!m)
+			break;
+		memcpy(m, CARDS, cut);
+		reset();
+		(void)fzn_person_from_vcard(m, cut, take, NULL, refused, NULL);
+		for (i = 0; i < n_got && i < MAX_TAKEN; i++)
+			bad += (size_t)(!fzn_person_valid(got[i].body, got[i].body_len));
+		bad += (size_t)(n_got > 3u);
+		free(m);
+	}
+	for (i = 0; i < 20000u; i++) {
+		uint8_t *m = malloc(len);
+		unsigned k, rounds = 1u + next_rand(&seed) % 4u;
+		size_t j;
+
+		if (!m)
+			break;
+		memcpy(m, CARDS, len);
+		for (k = 0; k < rounds; k++)
+			m[next_rand(&seed) % len] = (uint8_t)with[next_rand(&seed) % (sizeof(with) - 1u)];
+		reset();
+		(void)fzn_person_from_vcard(m, len, take, NULL, refused, NULL);
+		for (j = 0; j < n_got && j < MAX_TAKEN; j++)
+			bad += (size_t)(!fzn_person_valid(got[j].body, got[j].body_len));
+		free(m);
+	}
+	CHECK(bad == 0u, "cut and mangled, every entry taken is a valid body, and no more than the cards");
+}
+
+int main(void)
+{
+	test_build();
+	test_vcard_in();
+	test_refused();
+	test_round_trip();
+	test_mangled();
+	if (failures) {
+		fprintf(stderr, "person_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("person_test: all %d checks passed\n", checks);
+	return 0;
+}

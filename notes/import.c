@@ -7,6 +7,7 @@
 #include "../wire/generated/json.h"
 #include "../wire/json_walk.h"
 #include "../pim/content_line.h"
+#include "../pim/person.h"
 
 #include <string.h>
 
@@ -523,6 +524,58 @@ fzn_notes_err_t fzn_notes_import_knotes(const uint8_t *ics, size_t len, fzn_note
 	return FZN_NOTES_OK;
 }
 
+/* ---- vCard, sec 1621 ------------------------------------------------------ */
+
+struct vcard_run {
+	fzn_notes_import_fn fn;
+	void *ctx;
+	fzn_notes_import_refused_fn refused;
+	void *refused_ctx;
+};
+
+static int vcard_take(void *ctx, const uint8_t *name, size_t name_len, const uint8_t *cats, size_t cats_len,
+                      const uint8_t *body, size_t body_len)
+{
+	struct vcard_run *v = ctx;
+	fzn_notes_import_entry_t e;
+
+	/* A LABEL LIST PAST A NOTE'S BOUND, or a name past a title's, is the
+	 * card refused rather than cut (sec 982's rule for titles: cut where
+	 * a listing shows it, the whole kept -- here the whole is a field). */
+	if (cats_len > FZN_NOTE_LABELS_MAX) {
+		refuse(v->refused, v->refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, name, name_len);
+		return 0;
+	}
+	memset(&e, 0, sizeof(e));
+	e.content_type = FZN_NOTE_TYPE_PERSON;
+	e.title = name;
+	e.title_len = title_cut(name, name_len < FZN_NOTE_TITLE_MAX ? name_len : FZN_NOTE_TITLE_MAX);
+	e.text = body;
+	e.text_len = body_len;
+	e.labels = cats;
+	e.labels_len = cats_len;
+	return v->fn(v->ctx, &e) ? 1 : 0;
+}
+
+static void vcard_refused(void *ctx, fzn_person_refusal_t why, const uint8_t *name, size_t name_len)
+{
+	struct vcard_run *v = ctx;
+
+	refuse(v->refused, v->refused_ctx,
+	       why == FZN_PERSON_TOO_LONG ? FZN_NOTES_IMPORT_TOO_LONG : FZN_NOTES_IMPORT_UNPARSED, name, name_len);
+}
+
+fzn_notes_err_t fzn_notes_import_vcard(const uint8_t *vcf, size_t len, fzn_notes_import_fn fn, void *ctx,
+                                       fzn_notes_import_refused_fn refused, void *refused_ctx)
+{
+	struct vcard_run v = { fn, ctx, refused, refused_ctx };
+
+	if (!vcf || !fn)
+		return FZN_NOTES_ERR_MALFORMED;
+	return fzn_person_from_vcard(vcf, len, vcard_take, &v, vcard_refused, &v) ? FZN_NOTES_OK
+	                                                                          : FZN_NOTES_ERR_FULL;
+}
+
 /* ---- the run ------------------------------------------------------------- */
 
 /* WHETHER THIS ENTRY IS IN THE PAGE, sec 991: 1 to take it, 0 to pass it
@@ -576,13 +629,19 @@ static int imported_before(const fzn_notes_import_run_t *run,
 		if (fzn_note_meta_open(view->nodes[i].content_type, view->nodes[i].content,
 		                       view->nodes[i].content_len, &meta)
 		            != FZN_NOTE_OK
-		    || meta.created_at_ms != e->created_at_ms)
+		    || (e->content_type != FZN_NOTE_TYPE_PERSON && meta.created_at_ms != e->created_at_ms))
 			continue;
 		switch (fzn_notes_read(run->author->store, run->author->open, run->author->text_ctx,
 		                       &view->nodes[i], &meta, payload, sizeof(payload), &note)) {
 		case FZN_NOTES_OK:
+			/* AN ENTRY IS THE SAME ONE only with the same fields, sec 1621:
+			 * two people may share a name, and neither has a creation
+			 * time to tell them apart. */
 			if (note.title_len == e->title_len
-			    && memcmp(note.title, e->title, e->title_len) == 0)
+			    && memcmp(note.title, e->title, e->title_len) == 0
+			    && (e->content_type != FZN_NOTE_TYPE_PERSON
+			        || (view->nodes[i].content_type == FZN_NOTE_TYPE_PERSON && note.text_len == e->text_len
+			            && memcmp(note.text, e->text, e->text_len) == 0)))
 				return 1;
 			break;
 		case FZN_NOTES_ERR_PENDING:
@@ -619,7 +678,8 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	fzn_note_t note;
 	fzn_notes_err_t err;
 
-	if (e->created_at_ms) {
+	/* AN ENTRY IS LOOKED FOR BY ITS FIELDS, dated or not (sec 1621). */
+	if (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON) {
 		int before = imported_before(run, e);
 
 		if (before > 0) {
@@ -657,7 +717,8 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	run->imported++;
 	if (e->attachments)
 		run->attached++;
-	if (!e->created_at_ms)
+	/* UNDATED is a note's lack; a card has no creation time to lack. */
+	if (!e->created_at_ms && e->content_type != FZN_NOTE_TYPE_PERSON)
 		run->undated++;
 	return 0;
 }

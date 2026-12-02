@@ -355,6 +355,41 @@ static int is_name(const char *s)
 	return 1;
 }
 
+/* `:` and the value, escaped where `text`, then CRLF. */
+static int finish_value(struct folded *f, const uint8_t *value, size_t value_len, int text, size_t *len)
+{
+	size_t i;
+
+	if (!emit(f, (const uint8_t *)":", 1u))
+		return 0;
+	for (i = 0; i < value_len;) {
+		uint8_t c = value[i];
+		uint8_t esc[2] = { '\\', 0 };
+
+		if (text && (c == '\n' || c == '\\' || c == ';' || c == ',')) {
+			esc[1] = c == '\n' ? (uint8_t)'n' : c;
+			if (!emit(f, esc, 2u))
+				return 0;
+			i++;
+		} else if (text && c == '\r') {
+			i++;
+		} else if (c == '\r' || c == '\n' || c == 0u) {
+			return 0;
+		} else {
+			size_t k = char_len(value + i, value_len - i);
+
+			if (!emit(f, value + i, k))
+				return 0;
+			i += k;
+		}
+	}
+	if (f->n + 2u >= f->cap)
+		return 0;
+	memcpy(f->out + f->n, "\r\n", 3u);
+	*len = f->n + 2u;
+	return 1;
+}
+
 int fzn_content_line_write(char *out, size_t cap, size_t *len, const char *name,
                            const fzn_content_param_t *params, size_t n_params, const uint8_t *value,
                            size_t value_len, int text)
@@ -382,32 +417,25 @@ int fzn_content_line_write(char *out, size_t cap, size_t *len, const char *name,
 		    || !emit(&f, (const uint8_t *)"=", 1u) || !emit_text(&f, p->values, p->values_len))
 			return 0;
 	}
-	if (!emit(&f, (const uint8_t *)":", 1u))
-		return 0;
-	for (i = 0; i < value_len;) {
-		uint8_t c = value[i];
-		uint8_t esc[2] = { '\\', 0 };
+	return finish_value(&f, value, value_len, text, len);
+}
 
-		if (text && (c == '\n' || c == '\\' || c == ';' || c == ',')) {
-			esc[1] = c == '\n' ? (uint8_t)'n' : c;
-			if (!emit(&f, esc, 2u))
-				return 0;
-			i++;
-		} else if (text && c == '\r') {
-			i++;
-		} else if (c == '\r' || c == '\n' || c == 0u) {
-			return 0;
-		} else {
-			size_t k = char_len(value + i, value_len - i);
+int fzn_content_line_write_head(char *out, size_t cap, size_t *len, const uint8_t *head,
+                                size_t head_len, const uint8_t *value, size_t value_len, int text)
+{
+	struct folded f = { out, cap, 0, 0 };
+	uint8_t line[1025];
+	fzn_content_line_t l;
 
-			if (!emit(&f, value + i, k))
-				return 0;
-			i += k;
-		}
-	}
-	if (f.n + 2u >= f.cap)
+	if (!out || !cap || !len || !head || !head_len || head_len > 1024u || (!value && value_len))
 		return 0;
-	memcpy(out + f.n, "\r\n", 3u);
-	*len = f.n + 2u;
-	return 1;
+	out[0] = '\0';
+	/* THE HEAD IS ONE: a line of it and an empty value parses whole. */
+	memcpy(line, head, head_len);
+	line[head_len] = ':';
+	if (parse(line, head_len + 1u, &l) != FZN_CONTENT_LINE_OK || l.value_len != 0u)
+		return 0;
+	if (!emit_text(&f, head, head_len))
+		return 0;
+	return finish_value(&f, value, value_len, text, len);
 }

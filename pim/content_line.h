@@ -107,4 +107,11 @@ int fzn_content_line_write(char *out, size_t cap, size_t *len, const char *name,
                            const fzn_content_param_t *params, size_t n_params, const uint8_t *value,
                            size_t value_len, int text);
 
+/* ONE LINE WRITTEN FROM ITS HEAD AS READ: `head` the name and parameters
+ * as a line held them (`X-ABC;TYPE=home`, at most 1024 bytes), checked to
+ * be that, then `:` and `value` as `fzn_content_line_write` writes it --
+ * so a property read and not understood is written back as it came. */
+int fzn_content_line_write_head(char *out, size_t cap, size_t *len, const uint8_t *head,
+                                size_t head_len, const uint8_t *value, size_t value_len, int text);
+
 #endif /* FZN_PIM_CONTENT_LINE_H */

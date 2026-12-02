@@ -6865,15 +6865,15 @@ SABOTAGES = [
 	(
 		"import-run-dedups",
 		"notes/import.c",
-		"\tif (e->created_at_ms) {\n\t\tint before = imported_before(run, e);\n",
+		"\tif (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON) {\n\t\tint before = imported_before(run, e);\n",
 		"\tif (0) {\n\t\tint before = imported_before(run, e);\n",
 		"a second import of the same export doubles every note -- sec 429",
 	),
 	(
 		"import-run-dedup-by-title",
 		"notes/import.c",
-		"\t\t\tif (note.title_len == e->title_len\n\t\t\t    && memcmp(note.title, e->title, e->title_len) == 0)\n",
-		"\t\t\tif (1)\n",
+		"\t\t\tif (note.title_len == e->title_len\n\t\t\t    && memcmp(note.title, e->title, e->title_len) == 0\n",
+		"\t\t\tif (1\n",
 		"two notes made in one millisecond are one note to a re-import, and the second is never brought across -- sec 429",
 	),
 	(
@@ -7558,7 +7558,7 @@ SABOTAGES = [
 	(
 		"notes-import-takeout-reads-notes-only",
 		"node/notes.c",
-		"\treturn ends_with(e->d_name, \".json\") || ends_with(e->d_name, \".ics\");",
+		"\treturn ends_with(e->d_name, \".json\") || ends_with(e->d_name, \".ics\") || ends_with(e->d_name, \".vcf\");",
 		"\t(void)e;\n\treturn 1;",
 		"every attachment in a Takeout is parsed as a note and refused -- sec 440",
 	),
@@ -13302,6 +13302,34 @@ SABOTAGES = [
 		"\t\t\tif (!at[0] && location_reached(rules->rule[i]))",
 		"\t\t\tif (!estate && !at[0] && location_reached(rules->rule[i]))",
 		"the estate's rule on positions is not said beside this host's choice, which then claims a default it does not have -- sec 1610",
+	),
+	(
+		"person-body-takes-bytes-after",
+		'pim/person.c',
+		"\tif (!body || len > UINT32_MAX || fzn_person_body_required(body, (uint32_t)len, &need) != SITU_OK\n\t    || need != len)",
+		"\tif (!body || len > UINT32_MAX || fzn_person_body_required(body, (uint32_t)len, &need) != SITU_OK\n\t    || need > len)",
+		"an entry with bytes after it is read as one, so two hosts disagree on what a note's text holds -- sec 1621",
+	),
+	(
+		"person-shape-takes-any-text",
+		'notes/note.c',
+		"\t\tif (!note->title_len || !note->text || !fzn_person_valid(note->text, note->text_len))",
+		"\t\tif (!note->title_len)",
+		"an address-book entry whose text is no entry is written, and reads as fields on no host -- sec 1621",
+	),
+	(
+		"person-categories-split-at-escaped-comma",
+		'pim/person_vcard.c',
+		"\t\t\t\tescaped = !escaped && l->value[j] == '\\\\';",
+		"\t\t\t\tescaped = 0;",
+		"a category holding a comma, `work\\, past`, is split into two labels -- sec 1621",
+	),
+	(
+		"person-import-dedupe-by-creation-time",
+		'notes/import.c',
+		"\t\t    || (e->content_type != FZN_NOTE_TYPE_PERSON && meta.created_at_ms != e->created_at_ms))",
+		"\t\t    || meta.created_at_ms != e->created_at_ms)",
+		"an address book imported twice is imported twice, every entry a duplicate -- sec 1621",
 	),
 	(
 		"tz-rule-end-in-standard-time",
