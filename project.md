@@ -81218,3 +81218,24 @@ the property is asserted for every other kind.
 
 **Tests:** 20000 cases in `make test`, then 2000000 under AddressSanitizer
 and UBSan.
+
+## 1614. A KNotes journal the next one begins inside is refused
+
+Read for sec 1613's lens, the other importer of outside text. A
+`BEGIN:VJOURNAL` arriving while a journal was open reset the entry, so
+a file that lost one `END:VJOURNAL` dropped that journal without a
+word: neither imported nor counted among the refusals. A journal never
+ended at the end of the file was already refused, since half a note
+stored as a whole one is the silent loss the importer refuses (sec
+1471). One left open by the next is the same case, and is now refused
+the same way, as `FZN_NOTES_IMPORT_UNPARSED` under the title it had.
+
+The KNotes parser also had no cut or mangle test, where Keep's has both.
+`notes_store_test` now cuts a two-journal file at every length and
+replaces every byte with each of seven an ICS line is made of
+(`\`, CR, LF, space, `:`, `;`, NUL), in a buffer of exactly its length
+for `sancheck`. Every journal begun is taken or refused once, and none
+is taken whose END the bytes did not reach.
+
+**Tests:** `notes_store_test`, plain and sanitized. Without the fix it
+fails "a journal left open by the next is refused, not dropped".

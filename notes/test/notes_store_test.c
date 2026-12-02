@@ -17,6 +17,7 @@
 #include "chain_stub.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -1528,6 +1529,71 @@ static void test_import_parsing(void)
 		      "a lower-case property name is read, and DTSTAMP is not a creation time");
 		CHECK(refusal_count == 1u && refusals[0] == FZN_NOTES_IMPORT_UNPARSED,
 		      "a journal never ended is refused, not taken half");
+	}
+	/* A KNOTES FILE CUT AND MANGLED, sec 1614, as the Keep note is above:
+	 * every cut, and every byte replaced by each of the seven an ICS line
+	 * is made of, in a buffer of exactly its length so that `sancheck`
+	 * sees a read past it. Every journal begun is taken or refused, once,
+	 * and none is taken whose END the bytes did not reach. */
+	{
+		static const char ics[] = "BEGIN:VCALENDAR\r\nBEGIN:VJOURNAL\r\n"
+		                          "SUMMARY;LANGUAGE=en:first\\, really\r\n"
+		                          "DESCRIPTION:line one\\nline \r\n two\\\\ \\N\r\n"
+		                          "CREATED:20231114T221320Z\r\nEND:VJOURNAL\r\n"
+		                          "BEGIN:VJOURNAL\r\nsummary:second\r\nEND:VJOURNAL\r\n"
+		                          "END:VCALENDAR\r\n";
+		static const char with[7] = { '\\', '\r', '\n', ' ', ':', ';', '\0' };
+		const size_t len = sizeof(ics) - 1u;
+		size_t at, ends, begins, bad = 0;
+		int k;
+
+		for (at = 0; at <= len; at++) {
+			uint8_t *m = malloc(at ? at : 1u);
+			const char *e;
+
+			if (!m)
+				break;
+			memcpy(m, ics, at);
+			for (ends = 0, e = ics; (e = strstr(e, "END:VJOURNAL")) && (size_t)(e - ics) + 12u <= at; e++)
+				ends++;
+			for (begins = 0, e = ics; (e = strstr(e, "BEGIN:VJOURNAL")) && (size_t)(e - ics) + 14u <= at; e++)
+				begins++;
+			reset_collect();
+			if (fzn_notes_import_knotes(m, at, collect, NULL, note_refusal, NULL) != FZN_NOTES_OK
+			    || got_count > ends || got_count + refusal_count != begins)
+				bad++;
+			free(m);
+		}
+		CHECK(bad == 0u, "a KNotes file cut short took a journal its bytes did not end, or lost one");
+		for (at = 0; at < len; at++)
+			for (k = 0; k < 7; k++) {
+				uint8_t *m = malloc(len);
+
+				if (!m)
+					break;
+				memcpy(m, ics, len);
+				m[at] = (uint8_t)with[k];
+				reset_collect();
+				if (fzn_notes_import_knotes(m, len, collect, NULL, note_refusal, NULL) != FZN_NOTES_OK
+				    || got_count + refusal_count < 1u || got_count + refusal_count > 2u)
+					bad++;
+				free(m);
+			}
+		CHECK(bad == 0u, "a mangled KNotes file lost a journal, or made one");
+	}
+	/* A JOURNAL THE NEXT ONE BEGINS INSIDE, its END lost, is refused --
+	 * it was dropped without a word, neither taken nor counted. */
+	{
+		static const char ics[] = "BEGIN:VJOURNAL\r\nSUMMARY:lost end\r\n"
+		                          "BEGIN:VJOURNAL\r\nSUMMARY:whole\r\nEND:VJOURNAL\r\n";
+
+		reset_collect();
+		CHECK(fzn_notes_import_knotes((const uint8_t *)ics, sizeof(ics) - 1u, collect, NULL,
+		                              note_refusal, NULL)
+		                      == FZN_NOTES_OK
+		              && got_count == 1u && is(got[0].title, got[0].title_len, "whole")
+		              && refusal_count == 1u && refusals[0] == FZN_NOTES_IMPORT_UNPARSED,
+		      "a journal left open by the next is refused, not dropped");
 	}
 	/* A LONG DESCRIPTION, FOLDED, TAKEN WHOLE: fuzzypickles' copy cut it at
 	 * 8 KiB without a word. */

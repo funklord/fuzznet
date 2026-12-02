@@ -549,6 +549,11 @@ fzn_notes_err_t fzn_notes_import_knotes(const uint8_t *ics, size_t len, fzn_note
 		int fits = ics_line(ics, len, &at, &line_len);
 
 		if (line_len >= 14u && memcmp(line, "BEGIN:VJOURNAL", 14u) == 0) {
+			/* ONE LEFT OPEN by this one lost its END: refused, as one
+			 * never ended at the end of the file is below, and not
+			 * dropped without a word (sec 1614). */
+			if (in)
+				refuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, title, e.title_len);
 			/* RESET WHOLE, the time included, or one entry's key becomes
 			 * the next one's and a re-import matches the wrong note. */
 			memset(&e, 0, sizeof(e));
