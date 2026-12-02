@@ -499,8 +499,9 @@ static situ_err_t fzn_gather_wire_fzn_gather_lines_lines_check_fast(situ_view_t 
 	situ_err_t ok = SITU_OK;
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_gather_wire_fzn_gather_lines_lines_count(view);
 
-	while (n < fzn_gather_wire_fzn_gather_lines_lines_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -517,7 +518,7 @@ static situ_err_t fzn_gather_wire_fzn_gather_lines_lines_check_fast(situ_view_t 
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_gather_wire_fzn_gather_lines_lines_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;
@@ -672,8 +673,9 @@ static situ_err_t fzn_gather_wire_fzn_gather_ring_records_check_fast(situ_view_t
 	situ_err_t ok = SITU_OK;
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_gather_wire_fzn_gather_ring_records_count(view);
 
-	while (n < fzn_gather_wire_fzn_gather_ring_records_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -690,7 +692,7 @@ static situ_err_t fzn_gather_wire_fzn_gather_ring_records_check_fast(situ_view_t
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_gather_wire_fzn_gather_ring_records_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;

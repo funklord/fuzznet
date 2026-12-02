@@ -80888,3 +80888,30 @@ cannot open, and the jump is what moves a conversation past a line whose
 secret never comes. One fix trades a loss for a stall. Whose
 conversation should win is not settled here and waits for a reported
 case.
+
+## 1605. situ's faster generated code: the take of 0e8a4639
+
+situ 0e8a4639 (inbox 20261202T0704Z) moves on from 83a6f524 (sec 1599).
+The schema language and the wire contract are unchanged. The generated
+code in every backend is faster:
+- Two quadratic walks are fixed (its 26.1217, 26.1218). A `[remaining]`
+  run of variable elements asked its own count once per element. A
+  counted run whose count sits behind another run re-walked that run
+  once per element.
+- Checks and validation are cheaper (26.1212-26.1216, 26.1219).
+- A one-byte overread in C is fixed (26.1220). situ measured that none
+  of fuzznet's schemas has the shape that reads it, and the guards
+  generated here are unchanged.
+
+The Python runtime changed as well, but fuzznet vendors only the C
+runtime, and that did not change.
+
+Regenerated with the schema gate's own commands against a scratch
+clone pinned at 0e8a4639, since situ's HEAD has moved past it unpushed.
+41 generated files move, among them the call, contact devices,
+exchange, gather, members, reconcile, search and sync wires and the
+local families. No contract, map or runtime changes.
+
+**Tests:** `make schema SITU_DIR=<clone at 0e8a4639>`, `make test`,
+`installcheck`, `style`; `live_contacts` and `live_groups` pass over the
+regenerated code.

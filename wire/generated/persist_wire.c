@@ -1241,7 +1241,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_trust_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 1u) ? fzn_persist_wire_fzn_persist_blob_body_trust_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_trust_body_validate(arm);
@@ -1260,7 +1260,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_secret_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 2u) ? fzn_persist_wire_fzn_persist_blob_body_secret_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_secret_body_validate(arm);
@@ -1279,7 +1279,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_peer_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 3u) ? fzn_persist_wire_fzn_persist_blob_body_peer_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_peer_body_validate(arm);
@@ -1298,7 +1298,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_chain_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 4u) ? fzn_persist_wire_fzn_persist_blob_body_chain_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_chain_body_validate(arm);
@@ -1317,7 +1317,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_node_peer_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 5u) ? fzn_persist_wire_fzn_persist_blob_body_node_peer_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_node_peer_body_validate(arm);
@@ -1336,7 +1336,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_identity_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 6u) ? fzn_persist_wire_fzn_persist_blob_body_identity_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_identity_body_validate(arm);
@@ -1355,7 +1355,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_pairing_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 7u) ? fzn_persist_wire_fzn_persist_blob_body_pairing_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_pairing_body_validate(arm);
@@ -1374,7 +1374,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_revocation_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 8u) ? fzn_persist_wire_fzn_persist_blob_body_revocation_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_revocation_body_validate(arm);
@@ -1393,7 +1393,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_vote_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 9u) ? fzn_persist_wire_fzn_persist_blob_body_vote_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_vote_body_validate(arm);
@@ -1412,7 +1412,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_root_add_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 11u) ? fzn_persist_wire_fzn_persist_blob_body_root_add_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_root_add_body_validate(arm);
@@ -1431,7 +1431,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_root_remove_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 12u) ? fzn_persist_wire_fzn_persist_blob_body_root_remove_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_root_remove_body_validate(arm);
@@ -1450,7 +1450,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_own_root_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 13u) ? fzn_persist_wire_fzn_persist_blob_body_own_root_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_own_root_body_validate(arm);
@@ -1469,7 +1469,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_admin_confirm_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 14u) ? fzn_persist_wire_fzn_persist_blob_body_admin_confirm_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_admin_confirm_body_validate(arm);
@@ -1488,7 +1488,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_own_admin_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 15u) ? fzn_persist_wire_fzn_persist_blob_body_own_admin_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_own_admin_body_validate(arm);
@@ -1507,7 +1507,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_quorum_set_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 16u) ? fzn_persist_wire_fzn_persist_blob_body_quorum_set_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_quorum_set_body_validate(arm);
@@ -1526,7 +1526,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_note_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 17u) ? fzn_persist_wire_fzn_persist_blob_body_note_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_note_body_validate(arm);
@@ -1545,7 +1545,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_note_purge_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 19u) ? fzn_persist_wire_fzn_persist_blob_body_note_purge_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_note_purge_body_validate(arm);
@@ -1564,7 +1564,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_note_partner_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 20u) ? fzn_persist_wire_fzn_persist_blob_body_note_partner_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_note_partner_body_validate(arm);
@@ -1583,7 +1583,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_contact_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 21u) ? fzn_persist_wire_fzn_persist_blob_body_contact_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_contact_body_validate(arm);
@@ -1602,7 +1602,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_note_share_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 22u) ? fzn_persist_wire_fzn_persist_blob_body_note_share_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_note_share_body_validate(arm);
@@ -1621,7 +1621,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_shared_note_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 23u) ? fzn_persist_wire_fzn_persist_blob_body_shared_note_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_shared_note_body_validate(arm);
@@ -1640,7 +1640,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_received_share_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 24u) ? fzn_persist_wire_fzn_persist_blob_body_received_share_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_received_share_body_validate(arm);
@@ -1659,7 +1659,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_log_rule_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 26u) ? fzn_persist_wire_fzn_persist_blob_body_log_rule_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_log_rule_body_validate(arm);
@@ -1678,7 +1678,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_retention_set_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 27u) ? fzn_persist_wire_fzn_persist_blob_body_retention_set_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_retention_set_body_validate(arm);
@@ -1697,7 +1697,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_admin_retention_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 28u) ? fzn_persist_wire_fzn_persist_blob_body_admin_retention_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_admin_retention_body_validate(arm);
@@ -1716,7 +1716,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_roster_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 29u) ? fzn_persist_wire_fzn_persist_blob_body_roster_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_roster_body_validate(arm);
@@ -1735,7 +1735,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_file_share_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 30u) ? fzn_persist_wire_fzn_persist_blob_body_file_share_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_file_share_body_validate(arm);
@@ -1754,7 +1754,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_succession_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 31u) ? fzn_persist_wire_fzn_persist_blob_body_succession_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_succession_body_validate(arm);
@@ -1773,7 +1773,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_note_purged_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 32u) ? fzn_persist_wire_fzn_persist_blob_body_note_purged_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_note_purged_body_validate(arm);
@@ -1792,7 +1792,7 @@ situ_err_t fzn_persist_wire_fzn_persist_blob_check(situ_view_t view, uint32_t *w
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_persist_wire_fzn_persist_blob_body_note_wrap_view(view, &arm);
+		const situ_err_t got = !(fzn_persist_wire_fzn_persist_blob_tag_get(view) != 33u) ? fzn_persist_wire_fzn_persist_blob_body_note_wrap_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_persist_wire_fzn_persist_note_wrap_body_validate(arm);

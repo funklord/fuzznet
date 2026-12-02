@@ -449,8 +449,9 @@ static inline uint32_t fzn_search_local_ask_stores_span_from(situ_view_t view, u
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_search_local_ask_stores_count(view);
 
-	while (n < fzn_search_local_ask_stores_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -471,8 +472,9 @@ static inline uint32_t fzn_search_local_ask_stores_span_from_marked(situ_view_t 
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_search_local_ask_stores_count_marked(view, marks);
 
-	while (n < fzn_search_local_ask_stores_count_marked(view, marks) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

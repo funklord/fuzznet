@@ -1269,8 +1269,9 @@ static inline uint32_t fzn_line_record_fzn_message_stored_sealed_span_from(situ_
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_line_record_fzn_message_stored_sealed_count(view);
 
-	while (n < fzn_line_record_fzn_message_stored_sealed_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

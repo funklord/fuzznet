@@ -302,8 +302,9 @@ static situ_err_t fzn_members_wire_fzn_members_page_members_check_fast(situ_view
 	situ_err_t ok = SITU_OK;
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_members_wire_fzn_members_page_members_count(view);
 
-	while (n < fzn_members_wire_fzn_members_page_members_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -320,7 +321,7 @@ static situ_err_t fzn_members_wire_fzn_members_page_members_check_fast(situ_view
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_members_wire_fzn_members_page_members_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;

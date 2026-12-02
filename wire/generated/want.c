@@ -169,7 +169,7 @@ situ_err_t fzn_want_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_want_message_body_pieces_view(view, &arm);
+		const situ_err_t got = !(fzn_want_message_op_get(view) != 1u) ? fzn_want_message_body_pieces_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_want_pieces_validate(arm);

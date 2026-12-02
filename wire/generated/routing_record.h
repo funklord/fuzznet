@@ -827,8 +827,9 @@ static inline uint32_t fzn_routing_record_fzn_routing_entries_span_from(situ_vie
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_routing_record_fzn_routing_entries_count(view);
 
-	while (n < fzn_routing_record_fzn_routing_entries_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

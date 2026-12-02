@@ -1198,8 +1198,9 @@ static inline uint32_t fzn_group_act_record_fzn_contact_devices_list_entries_spa
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_group_act_record_fzn_contact_devices_list_entries_count(view);
 
-	while (n < fzn_group_act_record_fzn_contact_devices_list_entries_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -2694,8 +2695,9 @@ static inline uint32_t fzn_group_act_record_fzn_contact_devices_items_items_span
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_group_act_record_fzn_contact_devices_items_items_count(view);
 
-	while (n < fzn_group_act_record_fzn_contact_devices_items_items_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -3484,8 +3486,9 @@ static inline uint32_t fzn_group_act_record_fzn_contact_devices_kept_rows_rows_s
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_group_act_record_fzn_contact_devices_kept_rows_rows_count(view);
 
-	while (n < fzn_group_act_record_fzn_contact_devices_kept_rows_rows_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -4287,8 +4290,9 @@ static inline uint32_t fzn_group_act_record_fzn_contact_devices_act_entries_entr
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_group_act_record_fzn_contact_devices_act_entries_entries_count(view);
 
-	while (n < fzn_group_act_record_fzn_contact_devices_act_entries_entries_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

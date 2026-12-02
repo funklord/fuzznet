@@ -756,8 +756,9 @@ static inline uint32_t fzn_entry_record_fzn_entry_record_causes_span_from(situ_v
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_entry_record_fzn_entry_record_causes_count(view);
 
-	while (n < fzn_entry_record_fzn_entry_record_causes_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -778,8 +779,9 @@ static inline uint32_t fzn_entry_record_fzn_entry_record_causes_span_from_marked
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_entry_record_fzn_entry_record_causes_count_marked(view, marks);
 
-	while (n < fzn_entry_record_fzn_entry_record_causes_count_marked(view, marks) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

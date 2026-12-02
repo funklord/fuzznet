@@ -944,8 +944,9 @@ static inline uint32_t fzn_gather_wire_fzn_gather_ring_records_span_from(situ_vi
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_gather_wire_fzn_gather_ring_records_count(view);
 
-	while (n < fzn_gather_wire_fzn_gather_ring_records_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -1333,8 +1334,9 @@ static inline uint32_t fzn_gather_wire_fzn_gather_lines_lines_span_from(situ_vie
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_gather_wire_fzn_gather_lines_lines_count(view);
 
-	while (n < fzn_gather_wire_fzn_gather_lines_lines_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

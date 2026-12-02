@@ -1157,8 +1157,9 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_act_entries_entri
 	situ_err_t ok = SITU_OK;
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_contact_devices_wire_fzn_contact_devices_act_entries_entries_count(view);
 
-	while (n < fzn_contact_devices_wire_fzn_contact_devices_act_entries_entries_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -1175,7 +1176,7 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_act_entries_entri
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_contact_devices_wire_fzn_contact_devices_act_entries_entries_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;
@@ -1327,8 +1328,9 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_items_items_check
 	situ_err_t ok = SITU_OK;
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_contact_devices_wire_fzn_contact_devices_items_items_count(view);
 
-	while (n < fzn_contact_devices_wire_fzn_contact_devices_items_items_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -1345,7 +1347,7 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_items_items_check
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_contact_devices_wire_fzn_contact_devices_items_items_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;
@@ -1500,8 +1502,9 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_ch
 	situ_err_t ok = SITU_OK;
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_count(view);
 
-	while (n < fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -1518,7 +1521,7 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_ch
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;
@@ -1658,8 +1661,9 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_entries_chec
 	situ_err_t ok = SITU_OK;
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_contact_devices_wire_fzn_contact_devices_list_entries_count(view);
 
-	while (n < fzn_contact_devices_wire_fzn_contact_devices_list_entries_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -1676,7 +1680,7 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_entries_chec
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_contact_devices_wire_fzn_contact_devices_list_entries_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;

@@ -948,8 +948,9 @@ static inline uint32_t fzn_sync_wire_fzn_notes_sync_records_records_span_from(si
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_sync_wire_fzn_notes_sync_records_records_count(view);
 
-	while (n < fzn_sync_wire_fzn_notes_sync_records_records_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

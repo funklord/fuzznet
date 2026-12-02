@@ -207,7 +207,7 @@ situ_err_t fzn_setting_record_fzn_setting_check(situ_view_t view, uint32_t *whic
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_setting_record_fzn_setting_tail_ranked_view(view, &arm);
+		const situ_err_t got = !(situ_remaining_u32(view.limit, fzn_setting_record_fzn_setting_tail_ranked_offset(view)) != 65u) ? fzn_setting_record_fzn_setting_tail_ranked_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_setting_record_fzn_setting_ranked_validate(arm);
@@ -226,7 +226,7 @@ situ_err_t fzn_setting_record_fzn_setting_check(situ_view_t view, uint32_t *whic
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_setting_record_fzn_setting_tail_unranked_view(view, &arm);
+		const situ_err_t got = !((situ_remaining_u32(view.limit, fzn_setting_record_fzn_setting_tail_ranked_offset(view)) == 65u)) ? fzn_setting_record_fzn_setting_tail_unranked_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_setting_record_fzn_setting_unranked_validate(arm);

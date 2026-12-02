@@ -661,7 +661,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_packs_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 128u) ? fzn_stickers_local_message_body_packs_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_nothing_validate(arm);
@@ -680,7 +680,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_pack_row_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 129u) ? fzn_stickers_local_message_body_pack_row_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_pack_row_validate(arm);
@@ -699,7 +699,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_items_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 130u) ? fzn_stickers_local_message_body_items_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_pack_ask_validate(arm);
@@ -718,7 +718,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_item_row_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 131u) ? fzn_stickers_local_message_body_item_row_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_item_row_validate(arm);
@@ -737,7 +737,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_keep_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 132u) ? fzn_stickers_local_message_body_keep_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_keep_ask_validate(arm);
@@ -756,7 +756,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_kept_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 133u) ? fzn_stickers_local_message_body_kept_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_kept_row_validate(arm);
@@ -775,7 +775,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_forget_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 134u) ? fzn_stickers_local_message_body_forget_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_pack_ask_validate(arm);
@@ -794,7 +794,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_reference_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 135u) ? fzn_stickers_local_message_body_reference_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_reference_ask_validate(arm);
@@ -813,7 +813,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_referenced_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 136u) ? fzn_stickers_local_message_body_referenced_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_referenced_row_validate(arm);
@@ -832,7 +832,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_art_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 137u) ? fzn_stickers_local_message_body_art_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_art_ask_validate(arm);
@@ -851,7 +851,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_drawn_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 138u) ? fzn_stickers_local_message_body_drawn_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_drawn_row_validate(arm);
@@ -870,7 +870,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_put_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 139u) ? fzn_stickers_local_message_body_put_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_put_ask_validate(arm);
@@ -889,7 +889,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_recent_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 140u) ? fzn_stickers_local_message_body_recent_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_nothing_validate(arm);
@@ -908,7 +908,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_recent_row_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 141u) ? fzn_stickers_local_message_body_recent_row_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_recent_row_validate(arm);
@@ -927,7 +927,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_match_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 142u) ? fzn_stickers_local_message_body_match_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_match_ask_validate(arm);
@@ -946,7 +946,7 @@ situ_err_t fzn_stickers_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_stickers_local_message_body_match_row_view(view, &arm);
+		const situ_err_t got = !(fzn_stickers_local_message_op_get(view) != 143u) ? fzn_stickers_local_message_body_match_row_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_stickers_local_match_row_validate(arm);

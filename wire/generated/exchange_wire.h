@@ -855,8 +855,9 @@ static inline uint32_t fzn_exchange_wire_fzn_exchange_records_records_span_from(
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_exchange_wire_fzn_exchange_records_records_count(view);
 
-	while (n < fzn_exchange_wire_fzn_exchange_records_records_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -1194,8 +1195,9 @@ static inline uint32_t fzn_exchange_wire_fzn_exchange_push_records_span_from(sit
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_exchange_wire_fzn_exchange_push_records_count(view);
 
-	while (n < fzn_exchange_wire_fzn_exchange_push_records_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

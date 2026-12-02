@@ -1698,8 +1698,9 @@ static inline uint32_t fzn_reconcile_wire_fzn_reconcile_objects_objects_span_fro
 {
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_reconcile_wire_fzn_reconcile_objects_objects_count(view);
 
-	while (n < fzn_reconcile_wire_fzn_reconcile_objects_objects_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 

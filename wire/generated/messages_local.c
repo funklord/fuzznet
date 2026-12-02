@@ -420,7 +420,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_newest_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 128u) ? fzn_messages_local_message_body_newest_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_nothing_validate(arm);
@@ -439,7 +439,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_unread_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 129u) ? fzn_messages_local_message_body_unread_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_nothing_validate(arm);
@@ -458,7 +458,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_newest_row_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 130u) ? fzn_messages_local_message_body_newest_row_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_newest_row_validate(arm);
@@ -477,7 +477,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_unread_row_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 131u) ? fzn_messages_local_message_body_unread_row_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_unread_row_validate(arm);
@@ -496,7 +496,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_lines_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 132u) ? fzn_messages_local_message_body_lines_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_lines_ask_validate(arm);
@@ -515,7 +515,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_line_row_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 133u) ? fzn_messages_local_message_body_line_row_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_line_row_validate(arm);
@@ -534,7 +534,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_send_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 134u) ? fzn_messages_local_message_body_send_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_send_validate(arm);
@@ -553,7 +553,7 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_messages_local_message_body_read_view(view, &arm);
+		const situ_err_t got = !(fzn_messages_local_message_op_get(view) != 135u) ? fzn_messages_local_message_body_read_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_messages_local_read_validate(arm);

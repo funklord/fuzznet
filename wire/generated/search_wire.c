@@ -267,7 +267,7 @@ situ_err_t fzn_search_wire_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_search_wire_message_body_ask_view(view, &arm);
+		const situ_err_t got = !(fzn_search_wire_message_op_get(view) != 1u) ? fzn_search_wire_message_body_ask_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_search_wire_ask_validate(arm);
@@ -286,7 +286,7 @@ situ_err_t fzn_search_wire_message_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_search_wire_message_body_answer_view(view, &arm);
+		const situ_err_t got = !(fzn_search_wire_message_op_get(view) != 2u) ? fzn_search_wire_message_body_answer_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_search_wire_answer_validate(arm);
@@ -472,8 +472,9 @@ static situ_err_t fzn_search_wire_answer_hits_check_fast(situ_view_t view, uint3
 	uint32_t inner[2];
 	uint32_t at = start;
 	uint32_t n  = 0u;
+	const uint32_t total = fzn_search_wire_answer_hits_count(view);
 
-	while (n < fzn_search_wire_answer_hits_count(view) && at < view.limit) {
+	while (n < total && at < view.limit) {
 		situ_view_t element;
 		uint32_t    size;
 
@@ -490,7 +491,7 @@ static situ_err_t fzn_search_wire_answer_hits_check_fast(situ_view_t view, uint3
 		at = at + size;
 		n  = n + 1u;
 	}
-	if (n != fzn_search_wire_answer_hits_count(view)) {
+	if (n != total) {
 		return SITU_ERR_CONSTRAINT;
 	}
 	*span = at - start;

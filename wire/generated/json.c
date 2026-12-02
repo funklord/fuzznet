@@ -338,7 +338,7 @@ static situ_err_t fzn_json_object_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_object_body_as_empty_view(view, &arm);
+		const situ_err_t got = !(fzn_json_object_next_get(view) != 125u) ? fzn_json_object_body_as_empty_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_closed_validate(arm);
@@ -357,7 +357,7 @@ static situ_err_t fzn_json_object_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_object_body_as_members_view(view, &arm);
+		const situ_err_t got = !((fzn_json_object_next_get(view) == 125u)) ? fzn_json_object_body_as_members_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_members_check_below(arm, NULL);
@@ -667,7 +667,7 @@ static situ_err_t fzn_json_array_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_array_body_as_empty_view(view, &arm);
+		const situ_err_t got = !(fzn_json_array_next_get(view) != 93u) ? fzn_json_array_body_as_empty_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_closed_validate(arm);
@@ -686,7 +686,7 @@ static situ_err_t fzn_json_array_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_array_body_as_elements_view(view, &arm);
+		const situ_err_t got = !((fzn_json_array_next_get(view) == 93u)) ? fzn_json_array_body_as_elements_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_elements_check_below(arm, NULL);
@@ -1004,7 +1004,7 @@ static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_object_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 123u) ? fzn_json_value_body_as_object_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_object_check_below(arm, NULL);
@@ -1023,7 +1023,7 @@ static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_array_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 91u) ? fzn_json_value_body_as_array_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_array_check_below(arm, NULL);
@@ -1042,7 +1042,7 @@ static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_string_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 34u) ? fzn_json_value_body_as_string_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_text_validate(arm);
@@ -1061,7 +1061,7 @@ static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_true_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 116u) ? fzn_json_value_body_as_true_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_yes_validate(arm);
@@ -1080,7 +1080,7 @@ static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_false_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 102u) ? fzn_json_value_body_as_false_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_no_validate(arm);
@@ -1099,7 +1099,7 @@ static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_null_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 110u) ? fzn_json_value_body_as_null_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_nothing_validate(arm);
@@ -1118,7 +1118,7 @@ static situ_err_t fzn_json_value_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_number_view(view, &arm);
+		const situ_err_t got = !((fzn_json_value_kind_get(view) == 123u || fzn_json_value_kind_get(view) == 91u || fzn_json_value_kind_get(view) == 34u || fzn_json_value_kind_get(view) == 116u || fzn_json_value_kind_get(view) == 102u || fzn_json_value_kind_get(view) == 110u)) ? fzn_json_value_body_as_number_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_number_validate(arm);
@@ -1469,7 +1469,7 @@ static situ_err_t fzn_json_object_check_fast(situ_view_t view, uint32_t *which, 
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_object_body_as_empty_view(view, &arm);
+		const situ_err_t got = !(fzn_json_object_next_get(view) != 125u) ? fzn_json_object_body_as_empty_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_closed_validate(arm);
@@ -1741,7 +1741,7 @@ static situ_err_t fzn_json_array_check_fast(situ_view_t view, uint32_t *which, i
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_array_body_as_empty_view(view, &arm);
+		const situ_err_t got = !(fzn_json_array_next_get(view) != 93u) ? fzn_json_array_body_as_empty_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_closed_validate(arm);
@@ -1856,7 +1856,7 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_string_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 34u) ? fzn_json_value_body_as_string_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_text_validate(arm);
@@ -1875,7 +1875,7 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_true_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 116u) ? fzn_json_value_body_as_true_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_yes_validate(arm);
@@ -1894,7 +1894,7 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_false_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 102u) ? fzn_json_value_body_as_false_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_no_validate(arm);
@@ -1913,7 +1913,7 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_null_view(view, &arm);
+		const situ_err_t got = !(fzn_json_value_kind_get(view) != 110u) ? fzn_json_value_body_as_null_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_nothing_validate(arm);
@@ -1932,7 +1932,7 @@ static situ_err_t fzn_json_value_check_fast(situ_view_t view, uint32_t *which, i
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = fzn_json_value_body_as_number_view(view, &arm);
+		const situ_err_t got = !((fzn_json_value_kind_get(view) == 123u || fzn_json_value_kind_get(view) == 91u || fzn_json_value_kind_get(view) == 34u || fzn_json_value_kind_get(view) == 116u || fzn_json_value_kind_get(view) == 102u || fzn_json_value_kind_get(view) == 110u)) ? fzn_json_value_body_as_number_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_number_validate(arm);
