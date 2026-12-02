@@ -81120,3 +81120,41 @@ The view still fits 320 px.
 refusal that keeps the old choice. Sabotage entries
 `location-keep-replaces-the-choice` and `location-keep-reads-the-estate`
 were each run by hand, and both tests caught each.
+
+## 1611. live_faults u: R offers for settling every round
+
+`livecheck-faults` failed in phase u after a crash at persist.synced:1.
+R's offers said `[('0', '0', '0', '0')]`, R listed its line as
+`delivered`, and S held it once and whole. The same failure came in four
+of ten runs of u alone against the same faults build. It always came at that depth, never deeper.
+
+The kept logs of one failure say why:
+- S's crash at its first sync came before S had filed the line.
+- The old R's resend, made within its wait, reached the restarted S just as S's
+  first round ended, and S filed the line then.
+- R, started again, offered the line at start. S answered HELD, since
+  S settles an IN line only at the end of a round (`settle_lines`). A
+  HELD answer to a delivered line is counted under no heading (sec
+  615), which explains the four zeros.
+- S settled the line at its second round.
+- R's rounds 2 and 3 offered nothing: a delivered line is offered
+  again for settling at start and then hourly (`settle_due`,
+  `FZND_SETTLE_EVERY`), an hour past the phase's 60 s.
+
+The daemon is right; the phase assumed S always settles before R's
+start offer arrives.
+
+Widening the wait to 150 s alone did not help: two of four runs still
+failed, because the next offer was an hour off. u now starts R's
+second daemon with `FZN_TUNE_SETTLE_EVERY=1`, so R offers for settling
+every round, and waits 150 s, two of R's rounds and some. R's first
+round always comes after S's: S started first and R delivers late in
+its round. The success line counts the crash points answered only
+after a first HELD.
+
+The bind failures sec 1581 left open did not recur in these runs.
+
+**Test:** phase u alone against `faults/fuzznetd`, before the change:
+failed in 4 of 10 runs, always at persist.synced:1 (two of
+those with the 150 s wait alone). After it: 4 of 4 passed, two of
+them through the race, each saying "1 after a first answered held".

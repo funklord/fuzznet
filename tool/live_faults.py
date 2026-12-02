@@ -431,6 +431,7 @@ def delivery_faults(run, scratch, sock_dir):
 		return reply.count("," + line + ","), ",%s," % line in reply and reply.rstrip().endswith(text)
 
 	swept = {}
+	again = 0
 	for point in ("persist.synced", "persist.renamed", "record.body"):
 		inside = 0
 		for n in range(1, 400):
@@ -464,13 +465,27 @@ def delivery_faults(run, scratch, sock_dir):
 					# R OFFERS AGAIN: started again, its first pass offers what
 					# is still being sent, and what was delivered for settling.
 					r.stop()
-					r = daemon(run, "u%s%dq" % (point[0], n), dirs["r"], sock["r"])
+					# SETTLING OFFERED EVERY ROUND, not hourly: a crash before S
+					# filed the line leaves R's resend to file it just after
+					# S's first round, so S settles it a round later, and R's
+					# offer at start is answered HELD -- counted as nothing.
+					# The daemon is right; the next settling offer is
+					# FZND_SETTLE_EVERY on, an hour past any wait here.
+					os.environ["FZN_TUNE_SETTLE_EVERY"] = "1"
+					try:
+						r = daemon(run, "u%s%dq" % (point[0], n), dirs["r"], sock["r"])
+					finally:
+						os.environ.pop("FZN_TUNE_SETTLE_EVERY", None)
+					# TWO OF R's ROUNDS AND SOME, so one comes after S's second.
 					answered = None
-					until = time.monotonic() + 60.0
+					until = time.monotonic() + 150.0
 					while time.monotonic() < until:
 						got = offered.findall(r.log())
 						if got and (int(got[-1][0]) or int(got[-1][1])):
 							answered = got[-1]
+							# HELD FIRST, SETTLED AFTER: the path above, counted.
+							if len(got) > 1:
+								again += 1
 							break
 						time.sleep(0.5)
 					count, whole = held_at_s()
@@ -498,8 +513,8 @@ def delivery_faults(run, scratch, sock_dir):
 	if not any(swept.values()):
 		raise failed("u: no crash point fell inside a delivery: %r" % swept)
 	print("livecheck: u: a crash at every write of a contact's delivery (%s), S started "
-	      "again: the line held once and whole, and R's offer answered"
-	      % ", ".join("%s %d" % kv for kv in swept.items()))
+	      "again: the line held once and whole, and R's offer answered (%d after a first "
+	      "answered held)" % (", ".join("%s %d" % kv for kv in swept.items()), again))
 
 
 def reconcile_from(sock, tag):
