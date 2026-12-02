@@ -2097,6 +2097,16 @@ static void test_a_capability_held(void)
  * routing manifest came out empty, and clears were never forgotten again.
  * Forgetting 300 takes two of the walk's batches of 256. */
 #define MANY_ROWS 3400u
+/* THE ESTATE'S WORD, sec 1606, for the siblings' test: two named. */
+static uint8_t estate_gone[FZN_PUBKEY_LEN], estate_gone_too[FZN_PUBKEY_LEN];
+
+static int estate_says(void *ctx, const uint8_t host[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	return memcmp(host, estate_gone, FZN_PUBKEY_LEN) == 0
+	       || memcmp(host, estate_gone_too, FZN_PUBKEY_LEN) == 0;
+}
+
 /* KEYED BY SLOT AND SUBJECT, as every backend is: the siblings' unlinked
  * marks (sec 1595) share their hosts' subjects with the prekeys. */
 static struct {
@@ -2590,6 +2600,35 @@ static void test_siblings_of_hundreds(void)
 		              && fzn_node_siblings_list(&store, hosts, 300u, &count) == FZN_NODE_SIBLINGS_OK
 		              && count == 299u,
 		      "a sibling linked again was not listed again");
+	}
+	/* UNLINKED BY THE ESTATE, sec 1606: a sibling the estate's word names is
+	 * listed no more, and listed once among the unlinked though it is also
+	 * marked here -- the one from above, this one and the estate's, three;
+	 * with no word, every one but the first is listed again. */
+	{
+		static uint8_t gone[4][FZN_PUBKEY_LEN];
+		size_t n_gone = 0;
+
+		memcpy(estate_gone, hosts[7], sizeof(estate_gone));
+		memcpy(estate_gone_too, hosts[9], sizeof(estate_gone_too));
+		CHECK(fzn_node_siblings_unlink(&store, hosts[9], 5u) == FZN_NODE_SIBLINGS_OK,
+		      "fixture: a sibling unlinked here and by the estate");
+		fzn_node_siblings_estate(estate_says, NULL);
+		CHECK(fzn_node_siblings_unlinked(&store, estate_gone, NULL)
+		              && fzn_node_siblings_unlinked_estate(estate_gone)
+		              && !fzn_node_siblings_unlinked_estate(hosts[8]),
+		      "the estate's unlink was not read, or read of another");
+		CHECK(fzn_node_siblings_list(&store, hosts, 300u, &count) == FZN_NODE_SIBLINGS_OK
+		              && count == 297u,
+		      "the siblings listed one the estate unlinked");
+		CHECK(fzn_node_siblings_list_unlinked(&store, gone, 4u, &n_gone) == FZN_NODE_SIBLINGS_OK
+		              && n_gone == 3u,
+		      "the estate's unlinked were not listed among the unlinked, each once");
+		fzn_node_siblings_estate(NULL, NULL);
+		CHECK(fzn_node_siblings_relink(&store, estate_gone_too) == FZN_NODE_SIBLINGS_OK
+		              && fzn_node_siblings_list(&store, hosts, 300u, &count) == FZN_NODE_SIBLINGS_OK
+		              && count == 299u,
+		      "with the estate's word gone, a sibling it named was not listed again");
 	}
 }
 

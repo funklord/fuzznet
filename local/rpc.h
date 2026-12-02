@@ -707,6 +707,10 @@ int fzn_rpc_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
  * (sec 1595) as `fzn_rpc_host_unlink` unlinks it, and linked again. */
 int fzn_rpc_sibling_remove(fzn_rpc_t *c, const char *name, size_t name_len);
 int fzn_rpc_sibling_relink(fzn_rpc_t *c, const char *name, size_t name_len);
+/* By name, on every host of the user's (sec 1606), as
+ * `fzn_rpc_host_unlink_estate` and `fzn_rpc_host_relink_estate`. */
+int fzn_rpc_sibling_remove_estate(fzn_rpc_t *c, const char *name, size_t name_len);
+int fzn_rpc_sibling_relink_estate(fzn_rpc_t *c, const char *name, size_t name_len);
 
 /* ---- step 6 (sec 281): capabilities ---- */
 
@@ -744,6 +748,14 @@ int fzn_rpc_host_unrevoke(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
  * not know. */
 int fzn_rpc_host_unlink(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
 int fzn_rpc_host_relink(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
+/* UNLINKED ON EVERY HOST OF THE USER'S, fuzznet sec 1606: as
+ * `fzn_rpc_host_unlink` here, and `host/unlinked` set on the host's cell,
+ * which the estate carries as it carries the host's name, so each of the
+ * user's hosts sends it nothing more. The unlink a person is offered; the
+ * one here only is the underlying command and a way to test. Linked again
+ * the same way, everywhere. Not a revocation either. */
+int fzn_rpc_host_unlink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
+int fzn_rpc_host_relink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
 
 /* ---- step 7 (sec 281): identity, hosts, prekeys ---- */
 

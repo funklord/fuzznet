@@ -34,7 +34,7 @@ static int checks, failures;
 
 #define ROOT "0c0c000000000000000000000000000000000000000000000000000000000003"
 
-static int silent, resets, phone_unlinked, unlinks, relinks;
+static int silent, resets, phone_unlinked, unlinks, relinks, estate_unlinks, estate_relinks;
 static char last[200];
 static int granted;
 
@@ -72,6 +72,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "add sibling " PHONE)) {
 		relinks++;
 		phone_unlinked = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	/* AND FOR THE ESTATE, sec 1606: the phone's cell set and cleared. */
+	if (!strcmp(line, "set setting host=" PHONE " host/unlinked on")) {
+		estate_unlinks++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host=" PHONE " host/unlinked")) {
+		estate_relinks++;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	/* WHO THIS HOST IS, for its reset (sec 1215): desk, of the user ROOT. */
@@ -137,20 +146,21 @@ int main(int argc, char **argv)
 	v.select(0);
 	CHECK(v.unlink_text() == "Unlink this host...", "a linked host was not offered unlinking");
 	CHECK(!v.unlink() && !unlinks && v.status().contains("does not revoke")
-	              && v.status().contains("your other hosts still send to it")
+	              && v.status().contains("all your hosts")
 	              && v.unlink_text() == "Yes, unlink it",
 	      "the first press unlinked, or did not say what unlinking does not do");
 	v.select(1);
 	v.select(0);
 	CHECK(v.unlink_text() == "Unlink this host..." && !v.unlink() && !unlinks,
 	      "a press armed for one host stayed armed past choosing another");
-	CHECK(v.unlink() && unlinks == 1
+	CHECK(v.unlink() && unlinks == 1 && estate_unlinks == 1
 	              && v.rows().value(0) == "phone | 0a0a000000000000 | 192.0.2.4:4000 | unlinked"
-	              && v.status().contains("unlinked here") && v.unlink_text() == "Link this host again",
-	      "the second press did not unlink the chosen host by its key, or was not shown so");
-	CHECK(v.unlink() && relinks == 1 && v.rows().value(0) == "phone | 0a0a000000000000 | 192.0.2.4:4000 | yes"
+	              && v.status().contains("your hosts send it nothing") && v.unlink_text() == "Link this host again",
+	      "the second press did not unlink the chosen host by its key on every host, or was not shown so");
+	CHECK(v.unlink() && relinks == 1 && estate_relinks == 1
+	              && v.rows().value(0) == "phone | 0a0a000000000000 | 192.0.2.4:4000 | yes"
 	              && v.status().contains("linked again"),
-	      "an unlinked host was not linked again");
+	      "an unlinked host was not linked again on every host");
 	/* A SPACE INSIDE, OR NONE: refused before the node is asked -- by the
 	 * client library itself, which checks the shape (sec 1548). */
 	v.set_address_text("192.0.2.9 :4000");

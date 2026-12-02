@@ -113,6 +113,8 @@ registry node {
 		"which of the library's files this host keeps a copy of, fetching each as the estate catalogues it: music (with each tune's tracklist, lyrics and beatmap), video, photos or all, apart by spaces; unset, none -- what it does not keep it still streams (sec 1473)";
 	"host/name" : text [min_size = 1, max_size = 32, scope = host]
 		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it (sec 848)";
+	"host/unlinked" : flag [default = "off", scope = host]
+		"on, none of the user's hosts sends this host anything until it is linked again -- an unlink the estate carries, not a revocation: it may still ask what its grants allow (sec 1606)";
 	"local/permit/" : text [min_size = 1, max_size = 256, scope = host]
 		"which local users and groups may read (r) or change (rw) a verb's subject on this host: group:NAME=r user:NAME=rw, #ID for a NAME (sec 852)";
 	"remote/permit/" : text [min_size = 1, max_size = 256, scope = host]

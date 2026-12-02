@@ -350,32 +350,35 @@ bool fzn_hosts_view::unlink()
 	const QByteArray key = QByteArray::fromHex(m_row_keys[row].toLatin1());
 
 	if (m_row_unlinked[row]) {
-		if (fzn_rpc_host_relink(&m_rpc->c, (const uint8_t *)key.constData()) != FZN_RPC_OK) {
+		if (fzn_rpc_host_relink_estate(&m_rpc->c, (const uint8_t *)key.constData()) != FZN_RPC_OK) {
 			say(failed_words(m_rpc));
 			return false;
 		}
 		refresh();
-		say(tr("%1 is linked again: this host sends to it from its next round.").arg(name));
+		say(tr("%1 is linked again: your hosts send to it from their next round.").arg(name));
 		return true;
 	}
 	/* THE FIRST PRESS SAYS WHAT IT IS NOT. */
 	if (m_unlink_armed != row) {
 		m_unlink_armed = row;
 		select(row);
-		say(tr("Unlinking %1 stops this host sending it anything. It does not revoke it: it can "
-		       "still ask for what its grants allow, and your other hosts still send to it. To "
-		       "end its access, vote to revoke it under Governance. Press again to unlink.")
+		/* EVERY HOST OF THE USER'S, sec 1606: the unlink a person is
+		 * offered travels the estate; the one here only is the node's. */
+		say(tr("Unlinking %1 stops all your hosts sending it anything. It does not revoke it: it "
+		       "can still ask for what its grants allow. To end its access, vote to revoke it "
+		       "under Governance. Press again to unlink.")
 		            .arg(name));
 		return false;
 	}
 	m_unlink_armed = -1;
-	if (fzn_rpc_host_unlink(&m_rpc->c, (const uint8_t *)key.constData()) != FZN_RPC_OK) {
+	if (fzn_rpc_host_unlink_estate(&m_rpc->c, (const uint8_t *)key.constData()) != FZN_RPC_OK) {
 		say(failed_words(m_rpc));
 		select(row);
 		return false;
 	}
 	refresh();
-	say(tr("%1 is unlinked here: this host sends it nothing more. It is not revoked.").arg(name));
+	say(tr("%1 is unlinked: your hosts send it nothing more, each from when it hears. It is not "
+	       "revoked.").arg(name));
 	return true;
 }
 

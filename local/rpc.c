@@ -9048,6 +9048,49 @@ int fzn_rpc_host_relink(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
 	return sibling_link(c, 0, host_pubkey);
 }
 
+/* ON EVERY HOST, sec 1606: unlinked here first, which refuses this host and
+ * one the node does not know, then the host's `host/unlinked` set for the
+ * estate to carry; linked again in the other order. */
+static int sibling_link_estate(fzn_rpc_t *c, int unlink, const uint8_t host_pubkey[32]) {
+	char arg[64 + 64 + 1], hex[65];
+	int rc;
+	fzn_hex_encode(host_pubkey, 32, hex);
+	if (unlink) {
+		rc = sibling_link(c, 1, host_pubkey);
+		if (rc != FZN_RPC_OK) return rc;
+		return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "setting host=%s host/unlinked on", hex));
+	}
+	rc = node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting host=%s host/unlinked", hex));
+	if (rc != FZN_RPC_OK) return rc;
+	return sibling_link(c, 0, host_pubkey);
+}
+
+int fzn_rpc_host_unlink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
+	return sibling_link_estate(c, 1, host_pubkey);
+}
+
+int fzn_rpc_host_relink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
+	return sibling_link_estate(c, 0, host_pubkey);
+}
+
+int fzn_rpc_sibling_remove_estate(fzn_rpc_t *c, const char *name, size_t name_len) {
+	char hex[65];
+	uint8_t key[32];
+	const int rc = node_sibling_named(c, name, name_len, hex);
+	if (rc != FZN_RPC_OK) return rc;
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return unreadable(c);
+	return sibling_link_estate(c, 1, key);
+}
+
+int fzn_rpc_sibling_relink_estate(fzn_rpc_t *c, const char *name, size_t name_len) {
+	char hex[65];
+	uint8_t key[32];
+	const int rc = node_sibling_named(c, name, name_len, hex);
+	if (rc != FZN_RPC_OK) return rc;
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return unreadable(c);
+	return sibling_link_estate(c, 0, key);
+}
+
 /* ---- step 7 (sec 281) ---- */
 
 int fzn_rpc_identity_generate(fzn_rpc_t *c, fzn_rpc_identity_generate_resp_t *out) {

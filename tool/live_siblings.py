@@ -24,6 +24,9 @@ with the other, and A, which has no pull peers, fetches from neither.
        C sets the cell again, and B's round, asking C nothing, still reads
        the old value; B links C again (`add sibling KEY`) and its next
        round reads the new one
+    e3 A unlinks C for the estate (`host/unlinked` on C's cell, sec 1606):
+       B, which never unlinked C, takes the word, lists C unlinked and asks
+       it nothing; cleared at A, B takes C's value again
 
     f  pieces placed on a host that went away, moved (sec 601): each host
        logs into small segments, B archives its own, and with the estate's
@@ -297,6 +300,53 @@ def main(argv):
 				raise failed("e2: linked again, B read C's setting as %r, not 2" % got)
 			print("livecheck: e2: C unlinked at B was asked nothing and listed unlinked; "
 			      "linked again, B took C's new setting")
+
+			# e3: C UNLINKED BY THE ESTATE, sec 1606: A sets C's
+			# `host/unlinked`; B, which never unlinked C itself, takes the
+			# word from A, lists C unlinked and asks C nothing; the word
+			# cleared at A, B's next round takes C's value again.
+			def a_then_b(tag, at_a, at_b=None):
+				a = daemon(run, tag + "a", dirs["a"], socks["a"], extra=["--udp-port=" + port_a])
+				try:
+					a.wait_for(ROUND_END_RE, "A's round")
+					at_a()
+					b = daemon(run, tag + "b", dirs["b"], socks["b"], extra=b_args)
+					try:
+						b.wait_for(ROUND_END_RE, "B's round")
+						if at_b:
+							at_b()
+					finally:
+						b.stop()
+				finally:
+					a.stop()
+
+			def b_says_unlinked(want):
+				got = ask(socks["b"], "get setting host=%s host/unlinked" % keys["c"]).strip()
+				listed = ask(socks["b"], "list sibling")
+				shown = keys["c"] + "," in listed and ",unlinked," in listed
+				# `ok RANK VALUE`: the setter's rank, then the value.
+				said = got.startswith("ok ") and got.split()[-1] == "on"
+				if said != want or shown != want:
+					raise failed("e3: B read C's host/unlinked as %r and listed C %s, wanting %s"
+					             % (got, "unlinked" if shown else "linked",
+					                "unlinked" if want else "linked"))
+
+			a_then_b("e3", lambda: expect(socks["a"], "e3",
+			                              "set setting host=%s host/unlinked on" % keys["c"], "ok"),
+			         lambda: b_says_unlinked(True))
+			c_sets("ce4", "3")
+			got = b_reads("e3u")
+			if got != "ok host 2":
+				raise failed("e3: with C unlinked by the estate, B read C's setting as %r, not still 2"
+				             % got)
+			a_then_b("e3r", lambda: expect(socks["a"], "e3",
+			                               "remove setting host=%s host/unlinked" % keys["c"], "ok"),
+			         lambda: b_says_unlinked(False))
+			got = b_reads("e3l")
+			if got != "ok host 3":
+				raise failed("e3: linked again by the estate, B read C's setting as %r, not 3" % got)
+			print("livecheck: e3: C unlinked by the estate, at A, was asked nothing by B and listed "
+			      "unlinked there; linked again at A, B took C's new setting")
 
 			# f: pieces moved off a gone keeper, sec 601.
 			logs = {k: os.path.join(scratch, "log-" + k) for k in ("a", "b", "c")}

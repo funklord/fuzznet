@@ -81,14 +81,32 @@ struct siblings_into {
 	size_t cap, n;
 	/* The store asked whether each is unlinked; NULL lists every one. */
 	const fzn_persist_ops_t *store;
+	/* ONLY THOSE THE ESTATE UNLINKED and this host did not, sec 1606. */
+	int estate_only;
 };
+
+/* THE ESTATE'S WORD, sec 1606: one daemon, one settings store. */
+static fzn_node_siblings_estate_fn estate_unlinked;
+static void *estate_ctx;
+
+void fzn_node_siblings_estate(fzn_node_siblings_estate_fn unlinked, void *ctx)
+{
+	estate_unlinked = unlinked;
+	estate_ctx = ctx;
+}
+
+int fzn_node_siblings_unlinked_estate(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	return host && estate_unlinked && estate_unlinked(estate_ctx, host) == 1;
+}
 
 /* AN UNLINKED MARK, sec 1595, in `node/heard_row.situ`'s layout: the
  * version, then the time -- here the unlink's. */
 #define UNLINKED_LEN FZN_HEARD_ROW_FZN_HEARD_SIZE_FIXED
 
-int fzn_node_siblings_unlinked(const fzn_persist_ops_t *store, const uint8_t host[FZN_PUBKEY_LEN],
-                               uint64_t *at_us)
+/* THE MARK HERE, sec 1595, with when. */
+static int marked_here(const fzn_persist_ops_t *store, const uint8_t host[FZN_PUBKEY_LEN],
+                       uint64_t *at_us)
 {
 	uint8_t row[UNLINKED_LEN + 1u];
 	size_t len = 0;
@@ -108,6 +126,12 @@ int fzn_node_siblings_unlinked(const fzn_persist_ops_t *store, const uint8_t hos
 	if (at_us)
 		*at_us = fzn_heard_row_fzn_heard_at_us_get(v);
 	return 1;
+}
+
+int fzn_node_siblings_unlinked(const fzn_persist_ops_t *store, const uint8_t host[FZN_PUBKEY_LEN],
+                               uint64_t *at_us)
+{
+	return marked_here(store, host, at_us) || fzn_node_siblings_unlinked_estate(host);
 }
 
 fzn_node_siblings_err_t fzn_node_siblings_unlink(const fzn_persist_ops_t *store,
@@ -143,7 +167,9 @@ static int sibling_into(void *arg, const uint8_t host[FZN_PUBKEY_LEN])
 	/* NOT ONE UNLINKED HERE, sec 1595: every caller of the listing is a way
 	 * this host reaches its siblings, and an unlinked one is reached by
 	 * none. */
-	if (in->store && fzn_node_siblings_unlinked(in->store, host, NULL))
+	if (in->estate_only ? !fzn_node_siblings_unlinked_estate(host)
+	                          || (in->store && marked_here(in->store, host, NULL))
+	                    : in->store && fzn_node_siblings_unlinked(in->store, host, NULL))
 		return 1;
 	if (in->n < in->cap)
 		memcpy(in->hosts[in->n], host, FZN_PUBKEY_LEN);
@@ -166,6 +192,7 @@ fzn_node_siblings_err_t fzn_node_siblings_list(const fzn_persist_ops_t *store,
 	in.cap = cap;
 	in.n = 0;
 	in.store = store->load ? store : NULL;
+	in.estate_only = 0;
 	if (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))
 		return FZN_NODE_SIBLINGS_BACKEND;
 	*count = in.n;
@@ -187,7 +214,14 @@ fzn_node_siblings_err_t fzn_node_siblings_list_unlinked(const fzn_persist_ops_t 
 	in.cap = cap;
 	in.n = 0;
 	in.store = NULL;
+	in.estate_only = 0;
 	if (!fzn_persist_each(store, FZN_PERSIST_HOST_UNLINKED, sibling_into, &in))
+		return FZN_NODE_SIBLINGS_BACKEND;
+	/* AND THE SIBLINGS THE ESTATE UNLINKED, sec 1606, each once: one marked
+	 * here as well is listed above. */
+	in.store = store->load ? store : NULL;
+	in.estate_only = 1;
+	if (estate_unlinked && !fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))
 		return FZN_NODE_SIBLINGS_BACKEND;
 	*count = in.n;
 	return in.n > cap ? FZN_NODE_SIBLINGS_ROOM : FZN_NODE_SIBLINGS_OK;

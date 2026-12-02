@@ -100,13 +100,25 @@ fzn_node_siblings_err_t fzn_node_siblings_unlink(const fzn_persist_ops_t *store,
 fzn_node_siblings_err_t fzn_node_siblings_relink(const fzn_persist_ops_t *store,
                                                  const uint8_t host[FZN_PUBKEY_LEN]);
 
-/* 1 when `host` is unlinked here, with when into `at_us` (may be NULL); 0
+/* UNLINKED BY THE ESTATE, sec 1606: whether the user's hosts were told to
+ * send `host` nothing, `host/unlinked` on its cell, as fuzznetd reads its
+ * settings. Set once by the daemon, NULL for none; a host it names is
+ * unlinked as one marked here is, by every caller of the functions below. */
+typedef int (*fzn_node_siblings_estate_fn)(void *ctx, const uint8_t host[FZN_PUBKEY_LEN]);
+void fzn_node_siblings_estate(fzn_node_siblings_estate_fn unlinked, void *ctx);
+
+/* 1 when the estate has unlinked `host` (sec 1606), 0 when not or none says. */
+int fzn_node_siblings_unlinked_estate(const uint8_t host[FZN_PUBKEY_LEN]);
+
+/* 1 when `host` is unlinked here or by the estate, with when it was
+ * unlinked here into `at_us` (may be NULL; 0 for the estate's alone); 0
  * when it is not, or the mark will not read. */
 int fzn_node_siblings_unlinked(const fzn_persist_ops_t *store, const uint8_t host[FZN_PUBKEY_LEN],
                                uint64_t *at_us);
 
-/* Every host unlinked here, walked into `hosts` as `fzn_node_siblings_list`
- * walks the linked: the hosts it passes over, for a listing that says so. */
+/* Every host unlinked here, and every sibling the estate has unlinked
+ * (sec 1606), walked into `hosts` as `fzn_node_siblings_list` walks the
+ * linked: the hosts it passes over, for a listing that says so. */
 fzn_node_siblings_err_t fzn_node_siblings_list_unlinked(const fzn_persist_ops_t *store,
                                                         uint8_t (*hosts)[FZN_PUBKEY_LEN],
                                                         size_t cap, size_t *count);

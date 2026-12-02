@@ -2460,8 +2460,8 @@ SABOTAGES = [
 	(
 		"siblings-list-passes-over-unlinked",
 		"node/siblings.c",
-		"\tif (in->store && fzn_node_siblings_unlinked(in->store, host, NULL))\n\t\treturn 1;",
-		"\tif (0)\n\t\treturn 1;",
+		"\t                    : in->store && fzn_node_siblings_unlinked(in->store, host, NULL))\n\t\treturn 1;",
+		"\t                    : 0)\n\t\treturn 1;",
 		"the siblings' listing passes over a host unlinked here: every way "
 		"a host reaches its siblings -- the round, the pairing pass, settling, "
 		"sealing, the devices offered to contacts -- reads it, so a host "
@@ -13283,6 +13283,13 @@ SABOTAGES = [
 		"another user on this machine reads and grants this user's location -- sec 769",
 	),
 	(
+		"siblings-unlinked-asks-the-estate",
+		'node/siblings.c',
+		"\treturn marked_here(store, host, at_us) || fzn_node_siblings_unlinked_estate(host);",
+		"\treturn marked_here(store, host, at_us);",
+		"a host the estate unlinked is still sent everything by every host that did not unlink it itself -- sec 1606",
+	),
+	(
 		"group-lines-page-range-ends",
 		'node/group_lines.c',
 		"\t       && (range->end || memcmp(host, range->hi, FZN_PUBKEY_LEN) < 0);",
@@ -15409,8 +15416,8 @@ SABOTAGES = [
 	(
 		"siblings-list-says-room",
 		"node/siblings.c",
-		"\tin.store = store->load ? store : NULL;\n\tif (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))\n\t\treturn FZN_NODE_SIBLINGS_BACKEND;\n\t*count = in.n;\n\treturn in.n > cap ? FZN_NODE_SIBLINGS_ROOM : FZN_NODE_SIBLINGS_OK;\n",
-		"\tin.store = store->load ? store : NULL;\n\tif (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))\n\t\treturn FZN_NODE_SIBLINGS_BACKEND;\n\t*count = in.n;\n\treturn in.n > cap ? FZN_NODE_SIBLINGS_BACKEND : FZN_NODE_SIBLINGS_OK;\n",
+		"\tin.store = store->load ? store : NULL;\n\tin.estate_only = 0;\n\tif (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))\n\t\treturn FZN_NODE_SIBLINGS_BACKEND;\n\t*count = in.n;\n\treturn in.n > cap ? FZN_NODE_SIBLINGS_ROOM : FZN_NODE_SIBLINGS_OK;\n",
+		"\tin.store = store->load ? store : NULL;\n\tin.estate_only = 0;\n\tif (!fzn_persist_each(store, FZN_PERSIST_SIBLING_PREKEY, sibling_into, &in))\n\t\treturn FZN_NODE_SIBLINGS_BACKEND;\n\t*count = in.n;\n\treturn in.n > cap ? FZN_NODE_SIBLINGS_BACKEND : FZN_NODE_SIBLINGS_OK;\n",
 		"a 65th sibling reads as a store that would not list, and pairing, pulling and settling over the estate's machines stop -- sec 704",
 	),
 	(

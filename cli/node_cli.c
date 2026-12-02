@@ -322,11 +322,15 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  host-address --name NAME --address ADDR:PORT (correct where a sibling is\n"
 	      "                reached. The address is local bookkeeping, so this changes no\n"
 	      "                authentication)\n"
-	      "  host-remove --name NAME                   (unlink one of your hosts from THIS\n"
-	      "                host: it is sent nothing more from here. It is NOT revoked --\n"
-	      "                it can still ask for what its grants allow; host-revoke ends\n"
-	      "                that. Unlink it on each of your other hosts too)\n"
-	      "  host-link --name NAME                     (link an unlinked host again)\n"
+	      "  host-remove --name NAME                   (unlink one of your hosts: none of\n"
+	      "                your hosts sends it anything more, each from when it hears.\n"
+	      "                It is NOT revoked -- it can still ask for what its grants\n"
+	      "                allow; host-revoke ends that)\n"
+	      "  host-link --name NAME                     (link an unlinked host again, on\n"
+	      "                every host)\n"
+	      "  host-unlink-here --name NAME              (unlink it from THIS host only; a\n"
+	      "                way to test. host-link-here links it here again)\n"
+	      "  host-link-here --name NAME\n"
 	      "  contact-card-show [--name DISPLAY_NAME]\n"
 	      "                                               (prints this host's own contact card,\n"
 	      "                                                hex and FZC1: text -- share it with anyone\n"
@@ -4349,38 +4353,46 @@ static int do_host_address(const cli_opts_t *o) {
 	return 0;
 }
 
-static int do_host_remove(const cli_opts_t *o) {
+/* UNLINKED, sec 1606: on every host of the user's (`estate`), the one a
+ * person is offered, or on this host alone (sec 1595). */
+static int do_host_unlink(const cli_opts_t *o, const char *cmd, int estate) {
 	if (!o->name) {
-		say("host-remove requires --name NAME\n");
+		say("%s requires --name NAME\n", cmd);
 		return 1;
 	}
 	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("name is empty or too long\n");
 		return 1;
 	}
-	const int rc = fzn_rpc_sibling_remove(&g_call, o->name, strlen(o->name));
+	const int rc = estate ? fzn_rpc_sibling_remove_estate(&g_call, o->name, strlen(o->name))
+	                      : fzn_rpc_sibling_remove(&g_call, o->name, strlen(o->name));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* What it did and what it did not, since the second is the part a
 	 * person with a lost phone most needs (fuzzypickles sec 159). */
-	printf("unlinked from this host: it is sent nothing more from here. It is not "
-	        "revoked: it can still ask for what its grants allow, and your other hosts "
-	        "still send to it until it is unlinked there too.\n");
+	if (estate)
+		printf("unlinked: none of your hosts sends it anything more, each from when it "
+		        "hears. It is not revoked: it can still ask for what its grants allow.\n");
+	else
+		printf("unlinked from this host: it is sent nothing more from here. It is not "
+		        "revoked, and your other hosts still send to it.\n");
 	return 0;
 }
 
-/* AN UNLINKED HOST LINKED AGAIN, sec 1595. */
-static int do_host_link(const cli_opts_t *o) {
+/* AN UNLINKED HOST LINKED AGAIN, sec 1595, everywhere or here (sec 1606). */
+static int do_host_link(const cli_opts_t *o, const char *cmd, int estate) {
 	if (!o->name) {
-		say("host-link requires --name NAME\n");
+		say("%s requires --name NAME\n", cmd);
 		return 1;
 	}
 	if (!length_in(o->name, 1, FZN_RPC_PEER_NAME_MAX)) {
 		say("name is empty or too long\n");
 		return 1;
 	}
-	const int rc = fzn_rpc_sibling_relink(&g_call, o->name, strlen(o->name));
+	const int rc = estate ? fzn_rpc_sibling_relink_estate(&g_call, o->name, strlen(o->name))
+	                      : fzn_rpc_sibling_relink(&g_call, o->name, strlen(o->name));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	printf("linked again: this host sends to it from its next round.\n");
+	printf(estate ? "linked again: your hosts send to it from their next round.\n"
+	              : "linked again here: this host sends to it from its next round.\n");
 	return 0;
 }
 
@@ -4797,8 +4809,10 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "library-play") == 0) return do_library_play(o);
 	if (strcmp(cmd, "host-list") == 0) return do_host_list();
 	if (strcmp(cmd, "host-address") == 0) return do_host_address(o);
-	if (strcmp(cmd, "host-remove") == 0) return do_host_remove(o);
-	if (strcmp(cmd, "host-link") == 0) return do_host_link(o);
+	if (strcmp(cmd, "host-remove") == 0) return do_host_unlink(o, cmd, 1);
+	if (strcmp(cmd, "host-link") == 0) return do_host_link(o, cmd, 1);
+	if (strcmp(cmd, "host-unlink-here") == 0) return do_host_unlink(o, cmd, 0);
+	if (strcmp(cmd, "host-link-here") == 0) return do_host_link(o, cmd, 0);
 	if (strcmp(cmd, "host-join-request") == 0) return do_host_join_request(o);
 	if (strcmp(cmd, "host-join-approve") == 0) return do_host_join_approve(o);
 	if (strcmp(cmd, "host-join-install") == 0) return do_host_join_install(o);

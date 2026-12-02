@@ -80525,8 +80525,9 @@ still holds its pairing here.
 **What it is not, said wherever it is offered.** It does not revoke: the
 host may still ask for whatever its grants allow, and a revocation by k
 votes ends that. It is local: the user's other hosts send to it until each
-is told. Whether an unlink should travel the estate, as a revocation
-does, stays the holder's question, as fuzzypickles left it. This host's
+is told. Whether an unlink should travel the estate was the holder's
+question, and is settled by sec 1606: both forms, the estate's the one a
+person meets. This host's
 pairing to the unlinked host is kept: `fzn_node_pairing_estate` reads
 this host's estate from its pairings, and keeping it lets a re-link
 resume at once.
@@ -80915,3 +80916,60 @@ local families. No contract, map or runtime changes.
 **Tests:** `make schema SITU_DIR=<clone at 0e8a4639>`, `make test`,
 `installcheck`, `style`; `live_contacts` and `live_groups` pass over the
 regenerated code.
+
+## 1606. Unlinking a host for the whole estate
+
+**The holder, 2026-12-02** (relayed by fuzzypickles in inbox
+20261202T0701Z, settled in their `#unlink-estate`, e5955b82): "unlinking
+should be possible both locally (as a testing method, and as a normal
+underlying command) and estate wide (normal for users)". That answers
+the question sec 1595 left open.
+
+**The estate's word is a host setting, `host/unlinked`**, a flag on the
+unlinked host's own cell. It is set on any of the user's hosts with
+`set setting host=KEY host/unlinked on`, and carried and ranked as every
+host cell is, as `host/name` is when one host names another (sec 848).
+A host that has the word passes the unlinked host over everywhere a
+local mark does. `fzn_node_siblings_unlinked` answers for either, through
+a hook fuzznetd registers (`fzn_node_siblings_estate`), and every way a
+host reaches its siblings already asks it (sec 1595). The unlinked
+listing names the estate's unlinked as well, each once, so `list
+sibling` still shows the host as `unlinked` and it can be linked again.
+Clearing the setting is the estate's relink.
+
+- **Rejected: a new record kind or a vote.** An unlink decides what a
+  host is sent, not what it may do. It needs the reach and ranking that
+  settings already have, and a revocation's k votes would make the
+  normal act as heavy as the protective one.
+- **The local form stays** (sec 1595): `remove sibling KEY`, ops 158 and
+  159, `fzn_rpc_host_unlink`. It is the underlying command and the way
+  to test one host alone.
+- **The form a person meets is the estate's**:
+  - `fzn_rpc_host_unlink_estate` unlinks here first, which refuses this
+    host and one the node does not know, then sets the word.
+    `fzn_rpc_host_relink_estate` clears the word, then links here.
+  - The by-name forms are `fzn_rpc_sibling_remove_estate` and
+    `fzn_rpc_sibling_relink_estate`.
+  - `hosts_view`'s Unlink and the command line's `host-remove` and
+    `host-link` use them.
+  - The command line's `host-unlink-here` and `host-link-here` keep the
+    local form.
+- **Not a security control.** The unlinked host may still ask for
+  whatever its grants allow, and it can write its own cell back off:
+  that only changes what it is sent. Ending what it may do is a
+  revocation, which the views say.
+
+**Tests:**
+- `apply_test`: a sibling the estate's word names is listed no more, and
+  is listed once among the unlinked though also marked here. With no
+  word, it is listed again.
+- `hosts_view_test`: the second press sets the phone's cell and unlinks
+  it here; linking again clears both.
+- `live_siblings` e3: A sets C's `host/unlinked`. B, which never unlinked
+  C, takes the word from A, reads it, lists C unlinked, and asks C
+  nothing: C's new value does not reach it. The word cleared at A, B's
+  next round takes C's value. As a control, a daemon whose siblings
+  predicate ignores the estate's word fails e3, B listing C linked.
+- Sabotage `siblings-unlinked-asks-the-estate` (the local mark alone)
+  fails `apply_test`. The two entries of sec 1595 were moved onto the
+  listing's new text.

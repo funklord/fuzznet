@@ -59,6 +59,7 @@ registry node
   key="contact/name/" cell=text family display=verb max_size=32 min_size=1 scope=estate
   key="group/member" cell=text max_size=255 min_size=1 scope=host
   key="host/name" cell=text max_size=32 min_size=1 scope=host
+  key="host/unlinked" cell=flag default="off" scope=host
   key="invite/confirm" cell=flag default="off" safe=higher scope=host
   key="journal/window" cell=count default="60" max=36500 min=1 scope=estate
   key="library/keep" cell=text max_size=32 min_size=3 scope=host

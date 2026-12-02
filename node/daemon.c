@@ -16833,6 +16833,22 @@ static uint64_t host_number(const char *key, uint64_t def);
 
 /* A HOST CELL's flag, sec 686: 1 on, 0 off, -1 unset or neither -- `on`
  * and `1` alike, as `state/schema.h` reads every flag. */
+/* `host/unlinked` ON `host`'s CELL, sec 1606: 1 when the estate has
+ * unlinked it, 0 when not, -1 when unset or unread. */
+static int estate_unlinked(void *ctx, const uint8_t host[FZN_PUBKEY_LEN])
+{
+	static const char KEY[] = "host/unlinked";
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	(void)ctx;
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)KEY,
+	                           sizeof(KEY) - 1u, value, &len, &rank))
+		return -1;
+	return fzn_schema_flag(value, len);
+}
+
 static int host_flag(const char *key)
 {
 	uint8_t value[FZN_SETTING_VALUE_MAX];
@@ -29650,6 +29666,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_settings.journal = &node_journal;
 				node_settings.id = &identity;
 				node_settings.apply = &node_apply;
+				/* THE ESTATE'S UNLINK, sec 1606, read by every way out. */
+				fzn_node_siblings_estate(estate_unlinked, NULL);
 				node_settings.estate = state.config.root;
 				/* A VERSION IS ITS SETTER'S CLOCK, and within a rank the
 				 * higher wins: estate time, sec 719 stage 4, so a fast
