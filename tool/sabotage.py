@@ -13283,6 +13283,13 @@ SABOTAGES = [
 		"another user on this machine reads and grants this user's location -- sec 769",
 	),
 	(
+		"group-lines-page-range-ends",
+		'node/group_lines.c',
+		"\t       && (range->end || memcmp(host, range->hi, FZN_PUBKEY_LEN) < 0);",
+		"\t       && (1 || memcmp(host, range->hi, FZN_PUBKEY_LEN) < 0);",
+		"a group lines sync's page answers every host past its start, the next pages' hosts from their first line -- sec 1604",
+	),
+	(
 		"peer-member-asks-revocations",
 		'node/remote.c',
 		"\t                       config->revocations, NULL)\n\t       != FZN_AUTHZ_DENIED;",
@@ -21920,9 +21927,9 @@ SABOTAGES = [
 	(
 		"group-water-full-sync-says-none",
 		"node/group_lines.c",
-		"\treturn entries < entries_max;\n",
-		"\treturn 1;\n",
-		"a sync too full to name this host says it holds none of its lines -- sec 911",
+		"\tif (!fzn_group_lines_in_range(range, self))\n\t\treturn 0;\n",
+		"\tif (0)\n\t\treturn 0;\n",
+		"a sync's page that does not hold this host says it holds none of its lines -- sec 911, sec 1604",
 	),
 	(
 		"group-lines-put-from-trims",

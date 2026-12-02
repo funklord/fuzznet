@@ -1,6 +1,7 @@
 /* A group's lines as a host holds them: project.md sec 629, and the header. */
 #include "group_lines.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "../wire/bytes.h"
@@ -169,18 +170,103 @@ fzn_group_lines_err_t fzn_group_lines_water(const fzn_group_lines_t *l,
 	return FZN_GROUP_LINES_OK;
 }
 
-int fzn_group_lines_water_said(const uint8_t *heads, size_t entries, size_t entries_max,
-                               const uint8_t self[FZN_PUBKEY_LEN], uint32_t *have)
+static int head_order(const void *a, const void *b)
+{
+	return memcmp(((const fzn_group_line_head_t *)a)->host,
+	              ((const fzn_group_line_head_t *)b)->host, FZN_PUBKEY_LEN);
+}
+
+void fzn_group_lines_sort(fzn_group_line_head_t *heads, size_t n)
+{
+	if (heads && n > 1u)
+		qsort(heads, n, sizeof(*heads), head_order);
+}
+
+size_t fzn_group_lines_page(const fzn_group_line_head_t *heads, size_t n, size_t per_page,
+                            size_t page, size_t *first, fzn_group_lines_range_t *range)
+{
+	size_t at, count;
+
+	memset(range, 0, sizeof(*range));
+	*first = 0;
+	if (per_page == 0u)
+		per_page = 1u;
+	if (per_page > FZN_GROUP_LINES_PAGE_MAX)
+		per_page = FZN_GROUP_LINES_PAGE_MAX;
+	if (!heads)
+		n = 0;
+	if (n == 0u || page > (n - 1u) / per_page) {
+		/* NO HEADS: page 0 stands for every key. Past the last: none. */
+		range->end = page == 0u;
+		if (!range->end)
+			memset(range->hi, 0, sizeof(range->hi));
+		return 0;
+	}
+	at = page * per_page;
+	count = n - at < per_page ? n - at : per_page;
+	*first = at;
+	if (page > 0u)
+		memcpy(range->lo, heads[at].host, FZN_PUBKEY_LEN);
+	if (at + count >= n)
+		range->end = 1;
+	else
+		memcpy(range->hi, heads[at + count].host, FZN_PUBKEY_LEN);
+	return count;
+}
+
+int fzn_group_lines_in_range(const fzn_group_lines_range_t *range,
+                             const uint8_t host[FZN_PUBKEY_LEN])
+{
+	return memcmp(host, range->lo, FZN_PUBKEY_LEN) >= 0
+	       && (range->end || memcmp(host, range->hi, FZN_PUBKEY_LEN) < 0);
+}
+
+int fzn_group_lines_named_ok(const uint8_t *named, size_t entries,
+                             const fzn_group_lines_range_t *range)
 {
 	size_t k;
 
-	for (k = 0; k < entries; k++, heads += FZN_PUBKEY_LEN + 4u)
-		if (memcmp(heads, self, FZN_PUBKEY_LEN) == 0) {
-			*have = fzn_get_be32(heads + FZN_PUBKEY_LEN);
+	for (k = 0; k < entries; k++) {
+		const uint8_t *e = named + k * FZN_GROUP_LINES_NAMED_LEN;
+
+		if (!fzn_group_lines_in_range(range, e)
+		    || (k > 0u && memcmp(e - FZN_GROUP_LINES_NAMED_LEN, e, FZN_PUBKEY_LEN) >= 0))
+			return 0;
+	}
+	return 1;
+}
+
+int fzn_group_lines_named(const uint8_t *named, size_t entries,
+                          const uint8_t host[FZN_PUBKEY_LEN], uint32_t *have)
+{
+	size_t lo = 0, hi = entries;
+
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2u;
+		const uint8_t *e = named + mid * FZN_GROUP_LINES_NAMED_LEN;
+		int c = memcmp(host, e, FZN_PUBKEY_LEN);
+
+		if (c == 0) {
+			*have = fzn_get_be32(e + FZN_PUBKEY_LEN);
 			return 1;
 		}
+		if (c < 0)
+			hi = mid;
+		else
+			lo = mid + 1u;
+	}
+	return 0;
+}
+
+int fzn_group_lines_water_said(const uint8_t *named, size_t entries,
+                               const fzn_group_lines_range_t *range,
+                               const uint8_t self[FZN_PUBKEY_LEN], uint32_t *have)
+{
 	*have = 0;
-	return entries < entries_max;
+	if (!fzn_group_lines_in_range(range, self))
+		return 0;
+	(void)fzn_group_lines_named(named, entries, self, have);
+	return 1;
 }
 
 fzn_group_lines_err_t fzn_group_lines_water_keep(const fzn_group_lines_t *l,

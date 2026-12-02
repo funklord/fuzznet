@@ -80825,3 +80825,66 @@ revoked writer's note before learning the vote.
 - **"Heard" is three stores**: by address per round, by key on disk,
   and the relay's hello table. `mark_heard` writes the key store from
   the address one, so a sibling that moved is judged per address.
+
+## 1604. A group's lines asked in pages: every head named, nothing resent
+
+Found by the survey of sec 1035's third shape. A `GROUP_LINES_SYNC`
+named at most 24 of the asker's heads (`FZND_GROUP_HEADS_MAX`), and the
+answerer served every host the sync did not name from its first line.
+A group allows 65535 hosts (`FZN_GROUP_HOSTS_MAX`). An asker holding
+lines from more than 24 sealing hosts named the first 24 in store order.
+Every round it was sent again every line it held of the others. The
+answer is capped at `FZND_PULL_REPLY_MAX`, so those lines could fill it
+before the asker's real gap, and a host past the 24th with a long
+history was never caught up.
+
+**A sync is now a page** (`node/group_lines.h`). It carries the heads
+the asker holds, sorted by host key, at most `FZN_GROUP_LINES_PAGE_MAX`
+(255), and the range of keys it stands for: from `lo` up to, not
+including, `hi`, or to the end on the last page. The answerer serves a
+named host past its head, and an unnamed host inside the range from its
+first line, since the asker would have named it had it held any. A host
+outside the range belongs to another page and is left out. Page 0 starts
+at the lowest key and the last page runs to the end, so every key lies
+in exactly one page's range. The lines talk asks a group's pages one
+step at a time (`lines_talk.page`), then the next group.
+- **Heads out of order, or outside the range, are refused** as
+  malformed. That makes the answerer's lookup a binary search and not a
+  walk of 65535 heads per named one.
+- **The high water (sec 911)** reads only from the page whose range
+  holds this host. A page that does not name it in range says it holds
+  none; another page says nothing.
+- **Rejected: naming the group log's hosts instead.** It would mean
+  loading a `fzn_group_t` on every ask, several MB of static state, and
+  it still misses a host the asker's log has not learnt.
+- The request gained 65 bytes and lost its cap, and an answerer from
+  before this refuses it as malformed. Wire changes are free (sec 924),
+  and an estate's hosts run one build.
+
+**Tests:** `groups_test` (194): 600 hosts' heads sorted and named on
+three pages, each in its own range, a named one found by halving; a key
+no head has lies in exactly one page's range, below every head, between
+them, or past them; a page past the last stands for nothing; heads out
+of order are refused; and the high water read as above. Sabotage
+`group-lines-page-range-ends` (a page answering every host past its
+start) fails it. `live_groups` passes on the faults build with
+`FZN_TUNE_GROUP_HEADS_PAGE=1`, which puts each host on a page of its
+own. As a control, the same run against a build whose lines talk never
+asks a second page fails at dr, where B holds no `second_from_a`. So the
+passing run did page. `live_groups`, `live_group_hosts` and
+`live_group_backfill` pass on the plain build.
+
+**Recorded, not changed: a sender's trim taken over held, unfiled
+lines.** The first line of a host in an answer may start past the
+asker's head when the answerer trimmed (sec 664). `fzn_group_lines_put_from`
+then trims the asker up to it, removing every line it held of that
+host. A line held and not yet filed is lost with them; such a line is
+waiting for its epoch's secret (sec 1516), or sits on a host that keeps
+none of the conversation (sec 886). Since sec 894 a host that only
+relays trims every month before the current one, so a lagging member
+that asks it across a month's end meets this. Refusing the jump while
+lines wait would keep them. But the filer stops at the first line it
+cannot open, and the jump is what moves a conversation past a line whose
+secret never comes. One fix trades a loss for a stall. Whose
+conversation should win is not settled here and waits for a reported
+case.

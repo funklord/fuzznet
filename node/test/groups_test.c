@@ -946,16 +946,27 @@ static void test_lines_trimmed_from_a_base(void)
 		fzn_group_lines_water_forget(&l, group, fresh);
 		CHECK(fzn_group_lines_water(&l, group, fresh, &w) == FZN_GROUP_LINES_ERR_ABSENT,
 		      "a forgotten high water stayed");
-		memcpy(said, fresh, 32u);
-		fzn_put_be32(said + 32u, 1u);
-		memcpy(said + 36u, host, 32u);
-		fzn_put_be32(said + 68u, 7u);
-		CHECK(fzn_group_lines_water_said(said, 2u, 2u, host, &have) == 1 && have == 7u,
-		      "a sync's second head was not read");
-		CHECK(fzn_group_lines_water_said(said, 1u, 2u, host, &have) == 1 && have == 0u,
-		      "a sync with room that left this host out did not say none");
-		CHECK(fzn_group_lines_water_said(said, 1u, 1u, host, &have) == 0,
-		      "a full sync that left this host out said none");
+		{
+			fzn_group_lines_range_t every, before;
+			const uint8_t *lo = memcmp(fresh, host, 32u) < 0 ? fresh : host;
+			const uint8_t *hi = lo == fresh ? host : fresh;
+
+			memset(&every, 0, sizeof(every));
+			every.end = 1;
+			memset(&before, 0, sizeof(before));
+			memcpy(before.hi, host, 32u);
+			memcpy(said, lo, 32u);
+			fzn_put_be32(said + 32u, lo == host ? 7u : 1u);
+			memcpy(said + 36u, hi, 32u);
+			fzn_put_be32(said + 68u, hi == host ? 7u : 1u);
+			CHECK(fzn_group_lines_water_said(said, 2u, &every, host, &have) == 1 && have == 7u,
+			      "a sync's head for this host was not read");
+			memcpy(said, fresh, 32u);
+			CHECK(fzn_group_lines_water_said(said, 1u, &every, host, &have) == 1 && have == 0u,
+			      "a page whose range holds this host and names it not did not say none");
+			CHECK(fzn_group_lines_water_said(said, 1u, &before, host, &have) == 0,
+			      "a page whose range ends before this host said none of it");
+		}
 	}
 	/* A VERSION 1 HEAD, as stored before sec 664, reads as base 0. */
 	{
@@ -1330,6 +1341,78 @@ static void test_a_host_whose_prekey_rotated(void)
 	      "a HOST act with a value of 2 was taken");
 }
 
+/* A SYNC IN PAGES, sec 1604: every head named on some page, sorted, and
+ * the pages' ranges covering every key between them, so a host the asker
+ * holds nothing of is answered on exactly one page. */
+static void test_a_sync_in_pages(void)
+{
+	static fzn_group_line_head_t heads[600];
+	static uint8_t named[FZN_GROUP_LINES_PAGE_MAX * FZN_GROUP_LINES_NAMED_LEN];
+	fzn_group_lines_range_t range, empty;
+	uint8_t probe[32];
+	size_t i, k, page, first, count, seen = 0, homes;
+	uint32_t have;
+	int ordered = 1, covered = 1, in_own = 1;
+
+	for (i = 0; i < 600u; i++) {
+		memset(&heads[i], 0, sizeof(heads[i]));
+		for (k = 0; k < 32u; k++)
+			heads[i].host[k] = (uint8_t)((i * 2654435761u >> (k % 4u * 8u)) ^ k);
+		heads[i].have = (uint32_t)i + 1u;
+	}
+	fzn_group_lines_sort(heads, 600u);
+	for (i = 1; i < 600u; i++)
+		ordered &= memcmp(heads[i - 1u].host, heads[i].host, 32u) < 0;
+	CHECK(ordered, "the heads were not sorted by key");
+	CHECK(fzn_group_lines_page(heads, 0u, 255u, 0u, &first, &range) == 0u && range.end
+	              && fzn_group_lines_in_range(&range, heads[0].host),
+	      "no heads asked for no host's lines");
+	for (page = 0; ; page++) {
+		count = fzn_group_lines_page(heads, 600u, 255u, page, &first, &range);
+		if (count == 0u)
+			break;
+		CHECK(count <= FZN_GROUP_LINES_PAGE_MAX && first == seen,
+		      "a page did not follow the one before");
+		for (k = 0; k < count; k++) {
+			memcpy(named + k * FZN_GROUP_LINES_NAMED_LEN, heads[first + k].host, 32u);
+			fzn_put_be32(named + k * FZN_GROUP_LINES_NAMED_LEN + 32u, heads[first + k].have);
+			in_own &= fzn_group_lines_in_range(&range, heads[first + k].host);
+		}
+		CHECK(fzn_group_lines_named_ok(named, count, &range),
+		      "a page's heads were out of order or out of its range");
+		CHECK(fzn_group_lines_named(named, count, heads[first + count / 2u].host, &have)
+		              && have == heads[first + count / 2u].have,
+		      "a named head was not found by halving");
+		seen += count;
+		if (range.end)
+			break;
+	}
+	CHECK(seen == 600u && page == 2u && in_own, "600 heads were not named on three pages");
+	CHECK(fzn_group_lines_page(heads, 600u, 255u, 3u, &first, &empty) == 0u && !empty.end
+	              && !fzn_group_lines_in_range(&empty, heads[0].host),
+	      "a page past the last stood for a key");
+	/* A KEY NO HEAD HAS lies in exactly one page's range, the first's below
+	 * every head and the last's past every one. */
+	for (i = 0; i < 3u && covered; i++) {
+		memset(probe, i == 0u ? 0x00 : i == 1u ? 0x80 : 0xff, sizeof(probe));
+		homes = 0;
+		for (page = 0; page < 3u; page++) {
+			(void)fzn_group_lines_page(heads, 600u, 255u, page, &first, &range);
+			homes += (size_t)fzn_group_lines_in_range(&range, probe);
+		}
+		covered = homes == 1u;
+	}
+	CHECK(covered, "a host the asker holds nothing of was in no page's range, or in two");
+	memcpy(named, heads[1].host, 32u);
+	memcpy(named + FZN_GROUP_LINES_NAMED_LEN, heads[0].host, 32u);
+	memset(&range, 0, sizeof(range));
+	range.end = 1;
+	CHECK(!fzn_group_lines_named_ok(named, 2u, &range), "heads out of order were taken");
+	CHECK(fzn_group_lines_page(heads, 600u, 1u, 599u, &first, &range) == 1u && range.end
+	              && first == 599u,
+	      "a page of one did not reach the last head");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -1347,6 +1430,7 @@ int main(void)
 	fzn_aead_monocypher_init(&AEAD);
 	fzn_random_system_init(&RNG);
 	memset(member.b, 0x44, sizeof(member.b));
+	test_a_sync_in_pages();
 	test_the_suite_can_tell_pass_from_fail();
 	test_epochs_reach_members_and_no_one_else();
 	test_a_secret_drawn_on_a_lost_fork_is_let_go();

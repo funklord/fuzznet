@@ -14428,24 +14428,47 @@ static void group_sync_start(struct pull_target *pt, const uint8_t *owner, int o
 /* ---- a group's lines, sec 629 ------------------------------------------------- */
 
 /* GROUP_LINES_SYNC asks, for one group, what lies past each head the
- * asker gives -- a sealing host and the last of its lines held; GROUP_LINES
- * answers each line as its place and its sealed bytes, oldest first per
- * host. A host the asker does not name is answered from its first line. */
-#define FZND_GROUP_HEAD_LEN (FZN_PUBKEY_LEN + 4u)
-#define FZND_GROUP_HEADS_MAX 24u
+ * asker gives -- a sealing host and the last of its lines held -- in pages
+ * (sec 1604, `node/group_lines.h`): the group, how many heads the page
+ * names, the heads sorted by key, then the range of keys it stands for.
+ * GROUP_LINES answers each line as its place and its sealed bytes, oldest
+ * first per host: a named host past its head, a host in the range the page
+ * does not name from its first line, and none outside the range. */
+#define FZND_LINES_SYNC_HEAD (3u + FZN_GROUP_ID_LEN)
 
 static fzn_group_lines_t group_lines;
 
-/* WHAT `sender` JUST SAID IT HOLDS of this host's lines, sec 911. */
-static void group_water_note(const fzn_group_t *g, const uint8_t *sender, const uint8_t *heads,
-                             size_t entries)
+/* WHAT `sender` JUST SAID IT HOLDS of this host's lines, sec 911: said only
+ * by the page whose range holds this host. */
+static void group_water_note(const fzn_group_t *g, const uint8_t *sender, const uint8_t *named,
+                             size_t entries, const fzn_group_lines_range_t *range)
 {
 	uint32_t have = 0;
 
 	if (contact_id && fzn_group_host(g, sender)
-	    && fzn_group_lines_water_said(heads, entries, FZND_GROUP_HEADS_MAX, contact_id->pubkey,
-	                                  &have))
+	    && fzn_group_lines_water_said(named, entries, range, contact_id->pubkey, &have))
 		(void)fzn_group_lines_water_keep(&group_lines, g->id, sender, have, wall_ms());
+}
+
+/* WHAT THIS HOST HOLDS of `host`'s lines, its heads sorted: the last held, 0
+ * for none. */
+static uint32_t sorted_have(const fzn_group_line_head_t *heads, size_t n,
+                            const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t lo = 0, hi = n;
+
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2u;
+		int c = memcmp(host, heads[mid].host, FZN_PUBKEY_LEN);
+
+		if (c == 0)
+			return heads[mid].have;
+		if (c < 0)
+			hi = mid;
+		else
+			lo = mid + 1u;
+	}
+	return 0;
 }
 
 static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
@@ -14454,17 +14477,27 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	static fzn_group_line_head_t heads[FZN_GROUP_HOSTS_MAX];
 	static fzn_group_t g;
 	static uint8_t line[FZN_GROUP_LINE_MAX];
+	fzn_group_lines_range_t range;
 	uint8_t owner[FZN_PUBKEY_LEN];
+	const uint8_t *named = request + FZND_LINES_SYNC_HEAD, *r;
 	size_t n = 0, i, k, at = 4u, count = 0, len = 0, entries;
 	size_t cap = reply_cap < FZND_PULL_REPLY_MAX ? reply_cap : FZND_PULL_REPLY_MAX;
 	int own;
 
-	if (request_len < 3u + FZN_GROUP_ID_LEN
-	    || request[2u + FZN_GROUP_ID_LEN] > FZND_GROUP_HEADS_MAX
-	    || request_len != 3u + FZN_GROUP_ID_LEN
-	                              + (size_t)request[2u + FZN_GROUP_ID_LEN] * FZND_GROUP_HEAD_LEN)
+	_Static_assert(FZN_GROUP_LINES_PAGE_MAX <= 255u, "a page's count is one byte");
+	if (request_len < FZND_LINES_SYNC_HEAD
+	    || request_len != FZND_LINES_SYNC_HEAD
+	                              + (size_t)request[2u + FZN_GROUP_ID_LEN] * FZN_GROUP_LINES_NAMED_LEN
+	                              + FZN_GROUP_LINES_RANGE_LEN)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "a group lines sync");
 	entries = request[2u + FZN_GROUP_ID_LEN];
+	r = named + entries * FZN_GROUP_LINES_NAMED_LEN;
+	memcpy(range.lo, r, FZN_PUBKEY_LEN);
+	memcpy(range.hi, r + FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+	range.end = r[2u * FZN_PUBKEY_LEN];
+	if (range.end > 1u || !fzn_group_lines_named_ok(named, entries, &range))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED,
+		                        "a group lines sync's heads out of order or range");
 	/* A MEMBER'S HOST too, sec 643, for a group listing its user, as a
 	 * contact's host is answered. */
 	if (!group_lines.store
@@ -14472,32 +14505,27 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	    || fzn_group_log_get(node_apply.store, request + 2, &g) != FZN_GROUP_LOG_OK
 	    || (!own && !fzn_group_is_member(&g, owner)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "lines only to members");
-	group_water_note(&g, sender, request + 3u + FZN_GROUP_ID_LEN, entries);
+	group_water_note(&g, sender, named, entries, &range);
 	if (cap < 4u
 	    || fzn_group_lines_heads(&group_lines, g.id, heads, FZN_GROUP_HOSTS_MAX, &n)
 	               != FZN_GROUP_LINES_OK)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the lines did not read");
+	fzn_group_lines_sort(heads, n);
 	/* THE ASKER HOLDING LINES THIS HOST LACKS, a new one of its own the
 	 * likeliest: asked back soon (sec 1004). */
 	for (k = 0; k < entries && !news_round_due; k++) {
-		const uint8_t *e = request + 3u + FZN_GROUP_ID_LEN + k * FZND_GROUP_HEAD_LEN;
-		uint32_t mine = 0;
+		const uint8_t *e = named + k * FZN_GROUP_LINES_NAMED_LEN;
 
-		for (i = 0; i < n; i++)
-			if (memcmp(e, heads[i].host, FZN_PUBKEY_LEN) == 0)
-				mine = heads[i].have;
-		if (fzn_get_be32(e + FZN_PUBKEY_LEN) > mine)
+		if (fzn_get_be32(e + FZN_PUBKEY_LEN) > sorted_have(heads, n, e))
 			news_round_due = 1;
 	}
 	for (i = 0; i < n; i++) {
 		uint32_t from = 0, s;
 
-		for (k = 0; k < entries; k++) {
-			const uint8_t *e = request + 3u + FZN_GROUP_ID_LEN + k * FZND_GROUP_HEAD_LEN;
-
-			if (memcmp(e, heads[i].host, FZN_PUBKEY_LEN) == 0)
-				from = fzn_get_be32(e + FZN_PUBKEY_LEN);
-		}
+		/* ANOTHER PAGE'S HOST, sec 1604: answered when that page asks. */
+		if (!fzn_group_lines_in_range(&range, heads[i].host))
+			continue;
+		(void)fzn_group_lines_named(named, entries, heads[i].host, &from);
 		/* FROM THE BASE, sec 664: the lines a rule trimmed here are gone,
 		 * and an answer starting past what was asked tells the asker so. */
 		if (from < heads[i].base)
@@ -14520,28 +14548,44 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	return at;
 }
 
-/* GROUP_LINES_SYNC for group `id`: the heads held here, into `request`.
- * Its length, or 0. */
-static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], uint8_t *request)
+/* GROUP_LINES_SYNC for group `id`, page `page` of the heads held here, into
+ * `request`; `*end` set on the last page. Its length, or 0. A page is
+ * FZN_GROUP_LINES_PAGE_MAX heads, FZN_TUNE_GROUP_HEADS_PAGE fewer on a
+ * faults build, so a test pages three hosts. */
+static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t page,
+                                  uint8_t *request, int *end)
 {
 	static fzn_group_line_head_t heads[FZN_GROUP_HOSTS_MAX];
-	size_t n = 0, i, entries;
+	const size_t per = FZN_TUNE("GROUP_HEADS_PAGE", FZN_GROUP_LINES_PAGE_MAX,
+	                            FZN_GROUP_LINES_PAGE_MAX);
+	fzn_group_lines_range_t range;
+	size_t n = 0, i, first, entries;
+	uint8_t *r;
 
+	*end = 1;
 	if (fzn_group_lines_heads(&group_lines, id, heads, FZN_GROUP_HOSTS_MAX, &n)
 	    != FZN_GROUP_LINES_OK)
 		return 0;
-	entries = n < FZND_GROUP_HEADS_MAX ? n : FZND_GROUP_HEADS_MAX;
+	fzn_group_lines_sort(heads, n);
+	entries = fzn_group_lines_page(heads, n, per, page, &first, &range);
+	if (entries == 0u && n > 0u)
+		return 0;
+	*end = range.end;
 	request[0] = FZN_CMD_GROUPS;
 	request[1] = FZN_SUBCMD_GROUPS_LINES_SYNC;
 	memcpy(request + 2, id, FZN_GROUP_ID_LEN);
 	request[2u + FZN_GROUP_ID_LEN] = (uint8_t)entries;
 	for (i = 0; i < entries; i++) {
-		uint8_t *e = request + 3u + FZN_GROUP_ID_LEN + i * FZND_GROUP_HEAD_LEN;
+		uint8_t *e = request + FZND_LINES_SYNC_HEAD + i * FZN_GROUP_LINES_NAMED_LEN;
 
-		memcpy(e, heads[i].host, FZN_PUBKEY_LEN);
-		fzn_put_be32(e + FZN_PUBKEY_LEN, heads[i].have);
+		memcpy(e, heads[first + i].host, FZN_PUBKEY_LEN);
+		fzn_put_be32(e + FZN_PUBKEY_LEN, heads[first + i].have);
 	}
-	return 3u + FZN_GROUP_ID_LEN + entries * FZND_GROUP_HEAD_LEN;
+	r = request + FZND_LINES_SYNC_HEAD + entries * FZN_GROUP_LINES_NAMED_LEN;
+	memcpy(r, range.lo, FZN_PUBKEY_LEN);
+	memcpy(r + FZN_PUBKEY_LEN, range.hi, FZN_PUBKEY_LEN);
+	r[2u * FZN_PUBKEY_LEN] = range.end;
+	return FZND_LINES_SYNC_HEAD + entries * FZN_GROUP_LINES_NAMED_LEN + FZN_GROUP_LINES_RANGE_LEN;
 }
 
 /* A GROUP_LINES answer taken: how many lines were kept; 0 for anything
@@ -15237,7 +15281,9 @@ static void group_shares_round(uint64_t now)
  * each sibling, and with each contact host chosen for a group, every peer
  * at once and each peer's groups in turn -- so the conversations are as
  * many as the peers, whatever the groups. */
-#define FZND_LINES_REQUEST_MAX (3u + FZN_GROUP_ID_LEN + FZND_GROUP_HEADS_MAX * FZND_GROUP_HEAD_LEN)
+#define FZND_LINES_REQUEST_MAX                                                                    \
+	(FZND_LINES_SYNC_HEAD + FZN_GROUP_LINES_PAGE_MAX * FZN_GROUP_LINES_NAMED_LEN               \
+	 + FZN_GROUP_LINES_RANGE_LEN)
 
 /* THE GROUPS THIS USER IS IN, this round's, grown to the groups held (sec
  * 773), and the talks' places in it. */
@@ -15252,6 +15298,8 @@ struct lines_talk {
 	struct pull_target *pt;
 	size_t *groups; /* places in `lines_groups`, `groups_cap` of room */
 	size_t groups_cap, n, at;
+	size_t page; /* the page of `at`'s heads asked next, sec 1604 */
+	int end;     /* whether the page asked was the group's last */
 	int silences;
 	uint8_t request[FZND_LINES_REQUEST_MAX];
 };
@@ -15259,11 +15307,13 @@ struct lines_talk {
 static struct lines_talk *lines_talks;
 static size_t n_lines_talks;
 
-/* THE NEXT GROUP's request, from `lt->at` on; 0 when none is left. */
+/* THE NEXT request, `lt->at`'s page `lt->page` and on; 0 when none is left. */
 static int lines_next(struct lines_talk *lt, uint8_t *request, size_t *len)
 {
-	for (; lt->at < lt->n; lt->at++)
-		if ((*len = group_lines_request(lines_groups[lt->groups[lt->at]], request)) != 0)
+	for (; lt->at < lt->n; lt->at++, lt->page = 0)
+		if ((*len = group_lines_request(lines_groups[lt->groups[lt->at]], lt->page, request,
+		                                &lt->end))
+		    != 0)
 			return 1;
 	return 0;
 }
@@ -15278,7 +15328,12 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 	if (!reply)
 		return 0;
 	lines_taken += group_lines_take(reply, reply_len);
-	lt->at++;
+	/* THE GROUP'S NEXT PAGE, sec 1604, or the next group. */
+	if (lt->end) {
+		lt->at++;
+		lt->page = 0;
+	} else
+		lt->page++;
 	if (!lines_next(lt, request, request_len))
 		return 0;
 	meter_asked(&lt->m, *request_len);
@@ -15299,6 +15354,8 @@ static struct lines_talk *lines_talk_for(struct pull_target *pt, int silences)
 	lines_talks[n_lines_talks].n = 0;
 	/* ITS ROOM KEPT, grown for this round below. */
 	lines_talks[n_lines_talks].at = 0;
+	lines_talks[n_lines_talks].page = 0;
+	lines_talks[n_lines_talks].end = 1;
 	lines_talks[n_lines_talks].silences = silences;
 	return &lines_talks[n_lines_talks++];
 }

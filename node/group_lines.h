@@ -112,11 +112,58 @@ typedef struct fzn_group_line_water {
 	uint64_t at;
 } fzn_group_line_water_t;
 
-/* WHAT A SYNC SAYS of `self`'s lines: its `entries` heads at `heads`, each a
- * host's key and a 4-byte place, `entries_max` being all a sync can name. 1
- * with `*have`. A host it leaves out it holds none of, unless the list was
- * full, which then says nothing, and 0. */
-int fzn_group_lines_water_said(const uint8_t *heads, size_t entries, size_t entries_max,
+/* A SYNC IN PAGES, sec 1604. A sync names the heads its asker holds, each a
+ * host's key and a 4-byte place, sorted by key, at most
+ * FZN_GROUP_LINES_PAGE_MAX at a time, with the range of keys the page
+ * stands for: from `lo` up to but not including `hi`, or to the end of the
+ * keys when `end` is set. A host in the range the page does not name is one
+ * the asker holds nothing of, and is answered from its first line; a host
+ * outside it is another page's. So an asker holding thousands of hosts'
+ * lines names every one, a page a step, and is sent nothing it holds. A
+ * sync named 24 heads and no range, and every host past them was answered
+ * from its first line each round, filling the answer with lines the asker
+ * held. */
+#define FZN_GROUP_LINES_PAGE_MAX 255u
+#define FZN_GROUP_LINES_NAMED_LEN (FZN_PUBKEY_LEN + 4u)
+#define FZN_GROUP_LINES_RANGE_LEN (2u * FZN_PUBKEY_LEN + 1u)
+
+typedef struct fzn_group_lines_range {
+	uint8_t lo[FZN_PUBKEY_LEN];
+	uint8_t hi[FZN_PUBKEY_LEN];
+	uint8_t end;
+} fzn_group_lines_range_t;
+
+/* `heads` sorted by host key, as a page needs them. */
+void fzn_group_lines_sort(fzn_group_line_head_t *heads, size_t n);
+
+/* PAGE `page` of `n` sorted heads, `per_page` a page (1 to
+ * FZN_GROUP_LINES_PAGE_MAX): how many it names, from `*first`, and the
+ * range it stands for. Page 0 begins at the lowest key and the last page
+ * runs to the end, so the pages cover every key between them; with no
+ * heads, page 0 names none and stands for every key. A page past the last
+ * names none, its range empty. */
+size_t fzn_group_lines_page(const fzn_group_line_head_t *heads, size_t n, size_t per_page,
+                            size_t page, size_t *first, fzn_group_lines_range_t *range);
+
+/* Whether `host` lies in `range`. */
+int fzn_group_lines_in_range(const fzn_group_lines_range_t *range,
+                             const uint8_t host[FZN_PUBKEY_LEN]);
+
+/* WHETHER A PAGE'S `entries` named heads at `named` are as a sync must
+ * send them: strictly ascending, and each in `range`. */
+int fzn_group_lines_named_ok(const uint8_t *named, size_t entries,
+                             const fzn_group_lines_range_t *range);
+
+/* `host`'s place in a page's named heads, found by halving: 1 with `*have`,
+ * 0 when the page does not name it. */
+int fzn_group_lines_named(const uint8_t *named, size_t entries,
+                          const uint8_t host[FZN_PUBKEY_LEN], uint32_t *have);
+
+/* WHAT A SYNC'S PAGE SAYS of `self`'s lines: 1 with `*have` when `self`
+ * lies in its range -- the place it names, or 0 when it names none -- and
+ * 0 when `self` is another page's, which says nothing. */
+int fzn_group_lines_water_said(const uint8_t *named, size_t entries,
+                               const fzn_group_lines_range_t *range,
                                const uint8_t self[FZN_PUBKEY_LEN], uint32_t *have);
 
 /* `host` SAID `have`, at `at`: written only when that differs from what it
