@@ -3,6 +3,7 @@
  * the walk over them, sec 474. */
 
 #include "../retain.h"
+#include "../thin.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -631,6 +632,105 @@ static void test_streams_rules(void)
 	      "the streams rules were not the ones selected");
 }
 
+/* THIN RULES, sec 1615: an entry rule over this node's own log, by a
+ * subsystem past an age, every so long; written back in one spelling; the
+ * coarsest step an entry's age has reached; none for an entry kept. */
+static void test_thin_rules(void)
+{
+	static const char *const BAD[] = {
+		"thin netcfgd age 1d every 1m",
+		"thin netcfgd subsystem=metric size 1M every 1m",
+		"thin netcfgd subsystem=metric count 9 every 1m",
+		"thin netcfgd subsystem=metric age 1d",
+		"thin netcfgd subsystem=metric age 1d every 0",
+		"thin netcfgd subsystem=metric age 1d each 1m",
+		"thin netcfgd copy age 1d every 1m",
+		"thin netcfgd archived subsystem=metric age 1d every 1m",
+		"thin messages age 1d every 1m",
+		"thin streams age 1d every 1m",
+		"thin netcfgd subsystem=metric age 1d every 1m extra",
+		"prune netcfgd subsystem=metric age 1d every 1m",
+	};
+	fzn_retain_rule_t r[3], x;
+	fzn_retain_walk_t walk;
+	char t[FZN_RETAIN_TEXT_MAX];
+	size_t i, len = 0;
+	uint64_t step = 9, now = 100u * DAY;
+	int all = 1;
+
+	r[0] = rule("thin log netcfgd subsystem=metric/leg age 24h every 60m");
+	CHECK(r[0].kind == FZN_RETAIN_THIN && r[0].data == FZN_RETAIN_LOG
+	              && r[0].step == 3600u * 1000000ull && r[0].value == DAY
+	              && fzn_retain_text(&r[0], t, sizeof(t), &len) == FZN_RETAIN_OK
+	              && strcmp(t, "thin netcfgd subsystem=metric/leg age 1d every 1h") == 0
+	              && fzn_retain_parse(t, len, &x) == FZN_RETAIN_OK && x.step == r[0].step,
+	      "a thin rule reads, and writes back in the largest units");
+	for (i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++)
+		all = all && fzn_retain_parse(BAD[i], strlen(BAD[i]), &x) == FZN_RETAIN_ERR_MALFORMED;
+	CHECK(all, "a thin rule with no subsystem, no age, no step, a copy, another kind's data, or a "
+	           "step on another rule was taken");
+
+	r[0] = rule("thin * subsystem=metric age 1d every 1m");
+	r[1] = rule("thin * subsystem=metric age 30d every 1h");
+	r[2] = rule("keep * level=E age 90d");
+	CHECK(fzn_retain_walk_init(&walk, "netcfgd", r, 3u, now) == FZN_RETAIN_OK
+	              && !fzn_retain_walk_judge(&walk, 0u, now - 1000u, FZN_ENTRY_INFO, "metric/leg",
+	                                        (const uint8_t *)"a,1", 3u, 10u, &step)
+	              && step == 0u
+	              && !fzn_retain_walk_judge(&walk, 0u, now - (2u * DAY), FZN_ENTRY_INFO, "metric/leg",
+	                                        (const uint8_t *)"a,1", 3u, 10u, &step)
+	              && step == 60u * 1000000ull
+	              && !fzn_retain_walk_judge(&walk, 0u, now - (40u * DAY), FZN_ENTRY_INFO, "metric",
+	                                        (const uint8_t *)"a,1", 3u, 10u, &step)
+	              && step == 3600u * 1000000ull
+	              && !fzn_retain_walk_judge(&walk, 0u, now - (40u * DAY), FZN_ENTRY_ERROR,
+	                                        "metric/leg", (const uint8_t *)"a,1", 3u, 10u, &step)
+	              && step == 0u
+	              && !fzn_retain_walk_judge(&walk, 0u, now - (40u * DAY), FZN_ENTRY_INFO, "apply",
+	                                        (const uint8_t *)"a,1", 3u, 10u, &step)
+	              && step == 0u,
+	      "the step is none within a day, the minute past it, the hour past thirty days, and "
+	      "none for a line kept or another subsystem's");
+}
+
+/* THE SUMMARY ITSELF, sec 1615: what log/thin.h reads and writes at its
+ * edges. */
+static void test_thin_summary(void)
+{
+	static fzn_thin_t acc, again;
+	char t[FZN_ENTRY_TEXT_MAX], wide[400];
+	size_t len = 0, i, k;
+
+	fzn_thin_init(&acc);
+	CHECK(fzn_thin_add(&acc, (const uint8_t *)"lamp", 4u, 1u)
+	              && fzn_thin_add(&acc, (const uint8_t *)"lamp", 4u, 2u)
+	              && fzn_thin_text(&acc, 60000000u, t, sizeof(t), &len)
+	              && strcmp(t, "lamp thin n=2 every=60 from=1 to=2 min=- max=- sum=- count=-") == 0,
+	      "an entry of no fields is counted");
+	fzn_thin_init(&again);
+	CHECK(fzn_thin_add(&again, (const uint8_t *)t, len, 5u) && again.n == 2u
+	              && fzn_thin_text(&again, 60000000u, t, sizeof(t), &len)
+	              && strcmp(t, "lamp thin n=2 every=60 from=1 to=2 min=- max=- sum=- count=-") == 0,
+	      "and its summary reads back as itself");
+	fzn_thin_init(&acc);
+	CHECK(!fzn_thin_add(&acc, (const uint8_t *)"k,1 thin n=x", 12u, 1u) && acc.n == 0u
+	              && !fzn_thin_add(&acc, (const uint8_t *)"k,1 thin n=1 from=1 to=1 min=1 max=1 sum=1",
+	                               42u, 1u)
+	              && !fzn_thin_add(&acc, (const uint8_t *)",1", 2u, 1u),
+	      "a summary missing a part, or an entry with no key, is not summed up");
+	CHECK(fzn_thin_add(&acc, (const uint8_t *)"k,9223372036854775807", 21u, 1u)
+	              && fzn_thin_add(&acc, (const uint8_t *)"k,9223372036854775807", 21u, 2u)
+	              && !fzn_thin_add(&acc, (const uint8_t *)"other,1", 7u, 3u)
+	              && acc.n == 2u && acc.field[0].sum == INT64_MAX && acc.field[0].count == 2u,
+	      "a sum stays at the bound, and another key's entry is not taken");
+	k = (size_t)snprintf(wide, sizeof(wide), "w");
+	for (i = 0; i <= FZN_THIN_FIELDS_MAX; i++)
+		k += (size_t)snprintf(wide + k, sizeof(wide) - k, ",%zu", i);
+	fzn_thin_init(&acc);
+	CHECK(!fzn_thin_add(&acc, (const uint8_t *)wide, k, 1u) && acc.n == 0u,
+	      "an entry past the fields a summary keeps stays as written");
+}
+
 static void test_history_rules(void)
 {
 	static const char *const BAD[] = {
@@ -920,6 +1020,8 @@ int main(void)
 	test_contacts_each_all_and_default();
 	test_history_rules();
 	test_streams_rules();
+	test_thin_rules();
+	test_thin_summary();
 	test_archive_rules();
 	test_policies();
 	if (failures) {

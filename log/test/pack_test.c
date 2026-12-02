@@ -552,6 +552,125 @@ static void test_entry_rules(void)
 
 /* ---- signed trailers, sec 482 ------------------------------------------- */
 
+/* ---- thinned by the step, sec 1615 -------------------------------------- */
+
+#define THIN_LINES 18u
+
+/* How many times `needle` is in `hay`. */
+static size_t times_in(const char *hay, const char *needle)
+{
+	size_t n = 0;
+
+	while ((hay = strstr(hay, needle)) != NULL) {
+		n++;
+		hay++;
+	}
+	return n;
+}
+
+static void test_thinning(void)
+{
+	const uint64_t now = 100u * DAY, t0 = 59u * DAY, second = 1000000u;
+	static char text[THIN_LINES * 2u][64];
+	struct line_spec l[(THIN_LINES * 2u) + 2u];
+	char a[160], za[200], chain_path[160], want[512];
+	uint8_t zero[32] = { 0 }, ha[32], carry[32];
+	size_t packed = 0, removed = 9, repacked = 9, i, n = 0;
+
+	/* TWO LEGS, a line each ten seconds for three minutes: a latency and a
+	 * loss that move -- the first leg's falling within each minute, so its
+	 * least is not its first -- a count sent that only grows, and a field
+	 * never measured. And an error line of the same subsystem a keep rule holds,
+	 * and a line of another subsystem. */
+	for (i = 0; i < THIN_LINES; i++) {
+		(void)snprintf(text[i], sizeof(text[i]), "10.0.0.1:6290,%u,%u,%u,-",
+		               (unsigned)(((i / 6u) * 60u) + 60u - ((i % 6u) * 10u)), (unsigned)(i % 3u),
+		               (unsigned)(100u + i));
+		l[n++] = (struct line_spec){ FZN_ENTRY_INFO, "metric/leg", text[i], t0 + (i * 10u * second) };
+		(void)snprintf(text[THIN_LINES + i], sizeof(text[0]), "10.0.0.2:6290,%u,0,%u,-",
+		               (unsigned)(5u + i), (unsigned)(7u * i));
+		l[n++] = (struct line_spec){ FZN_ENTRY_INFO, "metric/leg", text[THIN_LINES + i],
+		                             t0 + (i * 10u * second) + 1u };
+	}
+	l[n++] = (struct line_spec){ FZN_ENTRY_ERROR, "metric/leg", "10.0.0.1:6290,999,9,9,-",
+	                             t0 + (5u * second) };
+	l[n++] = (struct line_spec){ FZN_ENTRY_INFO, "apply", "kept as written", t0 + (6u * second) };
+	snprintf(a, sizeof(a), "%s/netcfgd.%llu.30.log", top, (unsigned long long)(t0 + DAY));
+	snprintf(za, sizeof(za), "%s.zst", a);
+	snprintf(chain_path, sizeof(chain_path), "%s/netcfgd.chain", top);
+	CHECK(write_classic(a, l, n, 0u)
+	              && fzn_log_pack_dir(top, "netcfgd", &HASH, NULL, now - 10000u, 1000u, &packed)
+	                         == FZN_LOG_PACK_OK
+	              && packed == 1u && fzn_log_pack_verify(za, zero, &HASH, ha) == FZN_LOG_PACK_OK,
+	      "fixture: two legs' figures every ten seconds for three minutes, forty days old");
+
+	{
+		const char *const r[] = { "thin netcfgd subsystem=metric age 1d every 1m",
+			                  "keep netcfgd level=E age 90d" };
+
+		CHECK(retain(r, 2u, now, &removed, &repacked) && removed == 0u && repacked == 1u,
+		      "a thin rule by the minute repacks the segment");
+	}
+	(void)packed_text(za);
+	CHECK(times_in((char *)back, " thin n=6 every=60 ") == 6u
+	              && times_in((char *)back, "metric/leg") == 7u,
+	      "each leg's six lines of each minute are one summary: six in all, and the error line");
+	/* THE FIRST MINUTE OF THE FIRST LEG: latencies 60 down to 10, losses 0,1,2,0,1,2,
+	 * sent 100..105, and the field never measured. */
+	(void)snprintf(want, sizeof(want),
+	               "10.0.0.1:6290,35,1,102,- thin n=6 every=60 from=%llu to=%llu min=10,0,100,- "
+	               "max=60,2,105,- sum=210,6,615,- count=6,6,6,-",
+	               (unsigned long long)t0, (unsigned long long)(t0 + (50u * second)));
+	CHECK(strstr((char *)back, want) != NULL,
+	      "a summary says each figure's mean, min, max, sum and count, and a field with none "
+	      "as it was");
+	CHECK(strstr((char *)back, "10.0.0.1:6290,999,9,9,-") && strstr((char *)back, "kept as written")
+	              && !strstr((char *)back, "10.0.0.1:6290,50,1,101,-"),
+	      "the line a keep rule holds stays as written, and so does another subsystem's; a "
+	      "summed-up line is gone");
+	CHECK(fzn_log_pack_verify(za, zero, &HASH, carry) == FZN_LOG_PACK_OK && memcmp(carry, ha, 32u) == 0
+	              && strstr((char *)back, "dropped=30\n"),
+	      "it verifies, carries its first hash, and counts the thirty lines fewer");
+
+	{
+		const char *const r[] = { "thin netcfgd subsystem=metric age 1d every 1m",
+			                  "keep netcfgd level=E age 90d" };
+
+		CHECK(retain(r, 2u, now, &removed, &repacked) && removed == 0u && repacked == 0u,
+		      "thinned again by the same rule, nothing changes");
+	}
+	{
+		const char *const r[] = { "thin netcfgd subsystem=metric age 1d every 1m",
+			                  "thin netcfgd subsystem=metric age 30d every 1h",
+			                  "keep netcfgd level=E age 90d" };
+
+		CHECK(retain(r, 3u, now, &removed, &repacked) && repacked == 1u,
+		      "a second rung, by the hour past thirty days, repacks it again");
+	}
+	(void)packed_text(za);
+	/* THE HOUR OF THE FIRST LEG, summed up from the three minutes' summaries,
+	 * says exactly what one sum over its eighteen lines would. */
+	(void)snprintf(want, sizeof(want),
+	               "10.0.0.1:6290,95,1,108,- thin n=18 every=3600 from=%llu to=%llu "
+	               "min=10,0,100,- max=180,2,117,- sum=1710,18,1953,- count=18,18,18,-",
+	               (unsigned long long)t0, (unsigned long long)(t0 + (170u * second)));
+	CHECK(strstr((char *)back, want) != NULL && times_in((char *)back, " thin n=18 every=3600 ") == 2u
+	              && times_in((char *)back, " thin ") == 2u,
+	      "the coarser step's summary of summaries is exact: one per leg for the hour");
+	(void)snprintf(want, sizeof(want),
+	               "10.0.0.2:6290,13,0,59,- thin n=18 every=3600 from=%llu to=%llu "
+	               "min=5,0,0,- max=22,0,119,- sum=243,0,1071,- count=18,18,18,-",
+	               (unsigned long long)(t0 + 1u), (unsigned long long)(t0 + (170u * second) + 1u));
+	CHECK(strstr((char *)back, want) != NULL, "and the second leg's");
+	CHECK(fzn_log_pack_verify(za, zero, &HASH, carry) == FZN_LOG_PACK_OK && memcmp(carry, ha, 32u) == 0
+	              && strstr((char *)back, "dropped=34\n"),
+	      "and it still verifies from its first hash, thirty-four lines fewer");
+
+	(void)remove(za);
+	(void)remove(a);
+	(void)remove(chain_path);
+}
+
 static void test_signed_trailers(void)
 {
 	static const uint64_t SETTLE = 10u * 1000000u;
@@ -874,6 +993,7 @@ int main(void)
 	test_one_segment();
 	test_a_directory();
 	test_entry_rules();
+	test_thinning();
 	test_signed_trailers();
 	test_archive();
 	test_three_hundred_segments();

@@ -4,6 +4,7 @@
 
 #include "pack.h"
 #include "entry.h"
+#include "thin.h"
 #include "../hex/hex.h"
 
 #include <dirent.h>
@@ -942,10 +943,12 @@ static fzn_log_pack_err_t held_scan(const char *dir, const char *program,
 	return FZN_LOG_PACK_OK;
 }
 
-/* One segment's lines judged, newest first; `drop[i]` per line. 1 when
+/* One segment's lines judged, newest first; `drop[i]` per line, and the
+ * step a line that stays is thinned by in `step[i]` (sec 1615). 1 when
  * every line goes. Headers go only with the whole. */
 static int judge(fzn_retain_walk_t *walk, uint8_t mark, const uint8_t *b, size_t n,
-                 const size_t *starts, size_t lines, uint8_t *drop, size_t *dropped)
+                 const size_t *starts, size_t lines, uint8_t *drop, uint64_t *step,
+                 size_t *dropped)
 {
 	static uint8_t text[FZN_ENTRY_TEXT_MAX];
 	static const uint8_t no_machine[FZN_ENTRY_MACHINE_LEN] = { 0 };
@@ -960,12 +963,14 @@ static int judge(fzn_retain_walk_t *walk, uint8_t mark, const uint8_t *b, size_t
 		fzn_entry_t e;
 
 		drop[i] = 0;
+		step[i] = 0;
 		if (line[0] == '#')
 			continue;
 		if (fzn_entry_classic_parse(line, len, no_machine, &e, host, text, sizeof(text))
 		    == FZN_ENTRY_OK)
-			drop[i] = (uint8_t)fzn_retain_walk_entry(walk, mark, e.time_us, e.level,
-			                                         e.subsystem, e.text, e.text_len, len);
+			drop[i] = (uint8_t)fzn_retain_walk_judge(walk, mark, e.time_us, e.level,
+			                                         e.subsystem, e.text, e.text_len, len,
+			                                         &step[i]);
 		else
 			drop[i] = (uint8_t)whole;
 		if (drop[i])
@@ -976,23 +981,231 @@ static int judge(fzn_retain_walk_t *walk, uint8_t mark, const uint8_t *b, size_t
 	return kept_other == 0u && (*dropped > 0u || whole);
 }
 
-/* A packed segment repacked without the lines `drop` names. */
+/* ---- thinning, sec 1615 ------------------------------------------------- */
+
+/* ONE (STEP, SUBSYSTEM, KEY)'s run of lines in the step being summed up:
+ * lines come oldest first, so a step's lines of one key are summed up
+ * until a line of the next step arrives. */
+struct thin_stream {
+	uint64_t step, bucket;
+	char subsystem[FZN_ENTRY_SUBSYSTEM_MAX + 1u];
+	uint8_t key[FZN_THIN_KEY_MAX];
+	size_t key_len;
+	fzn_thin_t acc;
+	size_t *members, n_members, cap_members;
+};
+
+struct thin_table {
+	struct thin_stream **slot;
+	size_t cap, used;
+};
+
+static uint64_t thin_hash(uint64_t step, const char *subsystem, const uint8_t *key, size_t key_len)
+{
+	uint64_t h = 1469598103934665603u ^ step;
+	size_t i;
+
+	for (i = 0; subsystem[i]; i++)
+		h = (h ^ (uint8_t)subsystem[i]) * 1099511628211u;
+	h = (h ^ 0xffu) * 1099511628211u;
+	for (i = 0; i < key_len; i++)
+		h = (h ^ key[i]) * 1099511628211u;
+	return h;
+}
+
+static int thin_same(const struct thin_stream *t, uint64_t step, const char *subsystem,
+                     const uint8_t *key, size_t key_len)
+{
+	return t->step == step && t->key_len == key_len && memcmp(t->key, key, key_len) == 0
+	       && strcmp(t->subsystem, subsystem) == 0;
+}
+
+/* The stream of (step, subsystem, key), made where there is none; NULL
+ * only when memory is short. */
+static struct thin_stream *thin_find(struct thin_table *t, uint64_t step, const char *subsystem,
+                                     const uint8_t *key, size_t key_len)
+{
+	size_t at;
+
+	if (t->used * 2u >= t->cap) {
+		size_t cap = t->cap ? t->cap * 2u : 64u, i;
+		struct thin_stream **slot = calloc(cap, sizeof(*slot));
+
+		if (!slot)
+			return NULL;
+		for (i = 0; i < t->cap; i++)
+			if (t->slot[i]) {
+				size_t j = (size_t)(thin_hash(t->slot[i]->step, t->slot[i]->subsystem,
+				                              t->slot[i]->key, t->slot[i]->key_len)
+				                    & (cap - 1u));
+
+				while (slot[j])
+					j = (j + 1u) & (cap - 1u);
+				slot[j] = t->slot[i];
+			}
+		free(t->slot);
+		t->slot = slot;
+		t->cap = cap;
+	}
+	at = (size_t)(thin_hash(step, subsystem, key, key_len) & (t->cap - 1u));
+	while (t->slot[at]) {
+		if (thin_same(t->slot[at], step, subsystem, key, key_len))
+			return t->slot[at];
+		at = (at + 1u) & (t->cap - 1u);
+	}
+	t->slot[at] = calloc(1u, sizeof(**t->slot));
+	if (!t->slot[at])
+		return NULL;
+	t->slot[at]->step = step;
+	(void)snprintf(t->slot[at]->subsystem, sizeof(t->slot[at]->subsystem), "%s", subsystem);
+	memcpy(t->slot[at]->key, key, key_len);
+	t->slot[at]->key_len = key_len;
+	t->used++;
+	return t->slot[at];
+}
+
+static void thin_table_free(struct thin_table *t)
+{
+	size_t i;
+
+	for (i = 0; i < t->cap; i++)
+		if (t->slot[i]) {
+			free(t->slot[i]->members);
+			free(t->slot[i]);
+		}
+	free(t->slot);
+}
+
+/* THE STEP'S LINES, two or more, as one: its summary in place of the first,
+ * the rest dropped. Fewer, or a summary past what a line holds, and the
+ * lines stay as written. 0 only when memory is short. */
+static int thin_flush(struct thin_stream *s, const uint8_t *b, size_t body, const size_t *starts,
+                      size_t lines, uint8_t *drop, char **repl, size_t *repl_len,
+                      size_t *thinned)
+{
+	static uint8_t text[FZN_ENTRY_TEXT_MAX];
+	static char summary[FZN_ENTRY_TEXT_MAX + 1u], line[FZN_ENTRY_LINE_MAX + 1u];
+	static const uint8_t no_machine[FZN_ENTRY_MACHINE_LEN] = { 0 };
+	size_t first, end, n, k;
+	char host[FZN_ENTRY_WORD_MAX + 1u];
+	fzn_entry_t e;
+
+	if (s->n_members < 2u) {
+		s->n_members = 0;
+		return 1;
+	}
+	first = s->members[0];
+	end = first + 1u < lines ? starts[first + 1u] : body;
+	if (fzn_thin_text(&s->acc, s->step, summary, sizeof(summary), &n)
+	    && fzn_entry_classic_parse((const char *)b + starts[first], end - starts[first],
+	                               no_machine, &e, host, text, sizeof(text))
+	               == FZN_ENTRY_OK) {
+		e.text = (const uint8_t *)summary;
+		e.text_len = n;
+		e.time_us = s->acc.from_us;
+		if (fzn_entry_classic(&e, host, line, sizeof(line), &n) == FZN_ENTRY_OK) {
+			if (!(repl[first] = malloc(n)))
+				return 0;
+			memcpy(repl[first], line, n);
+			repl_len[first] = n;
+			for (k = 1; k < s->n_members; k++)
+				drop[s->members[k]] = 1;
+			*thinned += s->n_members - 1u;
+		}
+	}
+	s->n_members = 0;
+	return 1;
+}
+
+/* The lines `step` names summed up by it, oldest first: a summary written
+ * into `repl` for each step of two lines or more, the rest set in `drop`,
+ * `*thinned` counting them. 0 only when memory is short. */
+static int thin_pass(const uint8_t *b, size_t body, const size_t *starts, size_t lines,
+                     const uint64_t *step, uint8_t *drop, char **repl, size_t *repl_len,
+                     size_t *thinned)
+{
+	static uint8_t text[FZN_ENTRY_TEXT_MAX];
+	static const uint8_t no_machine[FZN_ENTRY_MACHINE_LEN] = { 0 };
+	struct thin_table t = { NULL, 0, 0 };
+	size_t i;
+	int ok = 1;
+
+	*thinned = 0;
+	for (i = 0; i < lines && ok; i++) {
+		size_t end = i + 1u < lines ? starts[i + 1u] : body, key_len;
+		char host[FZN_ENTRY_WORD_MAX + 1u];
+		const uint8_t *key;
+		struct thin_stream *s;
+		fzn_entry_t e;
+		uint64_t bucket;
+
+		if (!step[i] || drop[i]
+		    || fzn_entry_classic_parse((const char *)b + starts[i], end - starts[i], no_machine,
+		                               &e, host, text, sizeof(text))
+		               != FZN_ENTRY_OK
+		    || !fzn_thin_key(e.text, e.text_len, &key, &key_len))
+			continue;
+		if (!(s = thin_find(&t, step[i], e.subsystem, key, key_len))) {
+			ok = 0;
+			break;
+		}
+		bucket = e.time_us / step[i];
+		if (s->n_members && s->bucket != bucket
+		    && !thin_flush(s, b, body, starts, lines, drop, repl, repl_len, thinned)) {
+			ok = 0;
+			break;
+		}
+		if (!s->n_members) {
+			fzn_thin_init(&s->acc);
+			s->bucket = bucket;
+		}
+		if (!fzn_thin_add(&s->acc, e.text, e.text_len, e.time_us))
+			continue;
+		if (s->n_members == s->cap_members) {
+			size_t cap = s->cap_members ? s->cap_members * 2u : 8u;
+			size_t *m = realloc(s->members, cap * sizeof(*m));
+
+			if (!m) {
+				ok = 0;
+				break;
+			}
+			s->members = m;
+			s->cap_members = cap;
+		}
+		s->members[s->n_members++] = i;
+	}
+	for (i = 0; ok && i < t.cap; i++)
+		if (t.slot[i] && !thin_flush(t.slot[i], b, body, starts, lines, drop, repl, repl_len, thinned))
+			ok = 0;
+	thin_table_free(&t);
+	return ok;
+}
+
+/* A packed segment repacked without the lines `drop` names, and with a
+ * summary in place of each line `repl` names (sec 1615; NULL for none). */
 static fzn_log_pack_err_t repack(const char *path, const char *tmp, const uint8_t *b, size_t n,
                                  size_t body, const size_t *starts, size_t lines,
-                                 const uint8_t *drop, size_t dropped, const trailer_t *old,
+                                 const uint8_t *drop, char *const *repl, const size_t *repl_len,
+                                 size_t dropped, const trailer_t *old,
                                  const fzn_hash_ops_t *hash,
                                  const fzn_log_pack_signer_t *signer)
 {
-	uint8_t *kept = malloc(body ? body : 1u), carry[FZN_LOG_PACK_HASH_LEN];
-	size_t used = 0, i;
+	uint8_t *kept, carry[FZN_LOG_PACK_HASH_LEN];
+	size_t used = 0, i, room = body;
 	trailer_t tr;
 
-	if (!kept)
+	for (i = 0; repl && i < lines; i++)
+		if (repl[i])
+			room += repl_len[i];
+	if (!(kept = malloc(room ? room : 1u)))
 		return FZN_LOG_PACK_ERR_FILE;
 	for (i = 0; i < lines; i++) {
 		size_t end = i + 1u < lines ? starts[i + 1u] : body;
 
-		if (!drop[i]) {
+		if (repl && repl[i]) {
+			memcpy(kept + used, repl[i], repl_len[i]);
+			used += repl_len[i];
+		} else if (!drop[i]) {
 			memcpy(kept + used, b + starts[i], end - starts[i]);
 			used += end - starts[i];
 		}
@@ -1081,7 +1294,9 @@ fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program
 	entries = fzn_retain_reads_entries(program, rules, n_rules);
 	for (i = 0; i < l.n && err == FZN_LOG_PACK_OK; i++) {
 		uint8_t *b = NULL, *drop = NULL;
-		size_t *starts = NULL, len = 0, body, lines = 0, dropped = 0, j;
+		uint64_t *step = NULL;
+		char **repl = NULL;
+		size_t *starts = NULL, *repl_len = NULL, len = 0, body, lines = 0, dropped = 0, j;
 		trailer_t tr;
 		int all, readable;
 
@@ -1111,7 +1326,8 @@ fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program
 					lines++;
 			starts = malloc((lines ? lines : 1u) * sizeof(*starts));
 			drop = malloc(lines ? lines : 1u);
-			readable = starts && drop;
+			step = malloc((lines ? lines : 1u) * sizeof(*step));
+			readable = starts && drop && step;
 		}
 		if (!readable) {
 			all = l.marks[i] == FZN_RETAIN_MARK_PRUNED;
@@ -1119,7 +1335,21 @@ fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program
 			for (j = 0, lines = 0; j < body; j++)
 				if (j == 0u || b[j - 1u] == '\n')
 					starts[lines++] = j;
-			all = judge(&walk, l.marks[i], b, body, starts, lines, drop, &dropped);
+			all = judge(&walk, l.marks[i], b, body, starts, lines, drop, step, &dropped);
+			/* THINNED, sec 1615: a packed segment's lines a thin rule
+			 * reached, summed up by their step. */
+			for (j = 0; !all && l.segs[i].packed && j < lines && !step[j]; j++)
+				;
+			if (!all && l.segs[i].packed && j < lines) {
+				size_t thinned = 0;
+
+				repl = calloc(lines, sizeof(*repl));
+				repl_len = calloc(lines, sizeof(*repl_len));
+				if (!repl || !repl_len
+				    || !thin_pass(b, body, starts, lines, step, drop, repl, repl_len, &thinned))
+					err = FZN_LOG_PACK_ERR_FILE;
+				dropped += thinned;
+			}
 		}
 		/* HELD BACK BY THE CALLER, sec 592: a fossil short of its replicas. */
 		if (all && may_go && !may_go(may_go_ctx, l.segs[i].name))
@@ -1131,11 +1361,17 @@ fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program
 			else
 				(*removed)++;
 		} else if (readable && dropped && l.segs[i].packed) {
-			err = repack(path, tmp, b, len, body, starts, lines, drop, dropped, &tr, hash,
-			             signer);
+			if (err == FZN_LOG_PACK_OK)
+				err = repack(path, tmp, b, len, body, starts, lines, drop, repl, repl_len,
+				             dropped, &tr, hash, signer);
 			if (err == FZN_LOG_PACK_OK)
 				(*repacked)++;
 		}
+		for (j = 0; repl && j < lines; j++)
+			free(repl[j]);
+		free(repl);
+		free(repl_len);
+		free(step);
 		free(b);
 		free(starts);
 		free(drop);

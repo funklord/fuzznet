@@ -363,7 +363,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c \
              notes/sync.c notes/share.c notes/received.c \
              trust/trust.c \
-             log/log.c log/capture.c log/entry.c log/ring.c log/retain.c log/cause.c log/view.c \
+             log/log.c log/capture.c log/entry.c log/ring.c log/retain.c log/thin.c log/cause.c log/view.c \
              sched/sched.c \
              link/link.c
 # RECURSIVE, NOT SNAPSHOT, and that is a fix rather than a style choice.
@@ -467,7 +467,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h \
              notes/sync.h notes/share.h notes/received.h \
              trust/trust.h \
-             log/log.h log/capture.h log/entry.h log/ring.h log/retain.h log/cause.h log/view.h \
+             log/log.h log/capture.h log/entry.h log/ring.h log/retain.h log/thin.h log/cause.h log/view.h \
              sched/sched.h \
              link/link.h
 
@@ -2538,7 +2538,7 @@ $(BUILD_DIR)/log/test/ring_test: $(BUILD_DIR)/log/test/ring_test.o \
 
 # Packing closed segments with libzstd, in a scratch directory. sec 459.
 $(BUILD_DIR)/log/test/pack_test: $(BUILD_DIR)/log/test/pack_test.o \
-                                 $(BUILD_DIR)/log/pack.o \
+                                 $(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o \
                                  $(BUILD_DIR)/log/retain.o \
                                  $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/wire/generated/situ.o \
                                  $(BUILD_DIR)/log/capture.o
@@ -2560,7 +2560,7 @@ $(BUILD_DIR)/log/test/gather_test: $(BUILD_DIR)/log/test/gather_test.o \
                                    $(BUILD_DIR)/log/ring.o \
                                    $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/wire/generated/situ.o \
                                    $(BUILD_DIR)/log/capture.o \
-                                   $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o \
+                                   $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o \
                                      $(BUILD_DIR)/log/retain.o)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@ $(if $(LOG_PACK_ON),$(ZSTD_LIBS))
@@ -2575,7 +2575,7 @@ $(BUILD_DIR)/log/test/view_test: $(BUILD_DIR)/log/test/view_test.o \
 
 # The prune and keep rules: pure. sec 460.
 $(BUILD_DIR)/log/test/retain_test: $(BUILD_DIR)/log/test/retain_test.o \
-                                   $(BUILD_DIR)/log/retain.o
+                                   $(BUILD_DIR)/log/retain.o $(BUILD_DIR)/log/thin.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -6045,7 +6045,7 @@ $(BUILD_DIR)/node/test/piece_buckets_test: $(BUILD_DIR)/node/test/piece_buckets_
 $(BUILD_DIR)/node/test/log_buckets_test: $(BUILD_DIR)/node/test/log_buckets_test.o \
                                          $(BUILD_DIR)/node/log_buckets.o \
                                          $(BUILD_DIR)/node/reconcile.o $(BUILD_DIR)/wire/generated/reconcile_wire.o \
-                                         $(BUILD_DIR)/log/copy.o $(BUILD_DIR)/log/pack.o \
+                                         $(BUILD_DIR)/log/copy.o $(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o \
                                          $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(NODE_APPLY_LINK)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@ $(ZSTD_LIBS)
@@ -6117,7 +6117,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/device/device.o $(MEDIA_
               $(if $(LOG_FILE_ON),,$(BUILD_DIR)/log/ring.o) \
               $(if $(LOG_FILE_ON),$(BUILD_DIR)/log/logger.o $(BUILD_DIR)/log/ring.o \
                 $(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o) \
-              $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/copy.o \
+              $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o $(BUILD_DIR)/log/copy.o \
                 $(BUILD_DIR)/node/log_buckets.o $(BUILD_DIR)/node/pieces.o $(BUILD_DIR)/wire/generated/piece_wire.o \
                 $(BUILD_DIR)/node/piece_buckets.o $(BUILD_DIR)/chunk/erasure.o) \
               $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/routing.o \
@@ -6560,7 +6560,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                         $(BUILD_DIR)/spool/spool_file.o) \
                                       $(if $(LOG_FILE_ON),$(BUILD_DIR)/log/logger.o \
                                         $(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o) \
-                                      $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o \
+                                      $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o \
                                         $(BUILD_DIR)/log/copy.o \
                                         $(BUILD_DIR)/node/pieces.o $(BUILD_DIR)/wire/generated/piece_wire.o) \
                                       $(BUILD_DIR)/state/scope.o \

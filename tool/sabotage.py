@@ -13304,6 +13304,20 @@ SABOTAGES = [
 		"the estate's rule on positions is not said beside this host's choice, which then claims a default it does not have -- sec 1610",
 	),
 	(
+		"thin-summary-loses-the-minimum",
+		'log/thin.c',
+		"\t\tif (!f->count || v < f->min)\n\t\t\tf->min = v;",
+		"\t\tif (!f->count)\n\t\t\tf->min = v;",
+		"a thinned step's summary says its first figure as the least, so a gauge's low point is lost -- sec 1615",
+	),
+	(
+		"thin-takes-the-finest-step",
+		'log/retain.c',
+		"\t\t} else if (rule->kind == FZN_RETAIN_THIN && rule->step > thin) {",
+		"\t\t} else if (rule->kind == FZN_RETAIN_THIN && (!thin || rule->step < thin)) {",
+		"a history past every rung of a thinning ladder is kept by the finest step, not thinned further -- sec 1615",
+	),
+	(
 		"siblings-unlinked-asks-the-estate",
 		'node/siblings.c',
 		"\treturn marked_here(store, host, at_us) || fzn_node_siblings_unlinked_estate(host);",

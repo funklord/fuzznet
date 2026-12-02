@@ -244,6 +244,14 @@ fzn_retain_err_t fzn_retain_parse(const char *line, size_t len, fzn_retain_rule_
 	end = line + len;
 	while (count < 12u && next_word(&at, end, &w[count], &n[count]))
 		count++;
+	/* A THIN RULE ENDS `every STEP`, sec 1615: read off first, so the
+	 * limit is the last two words as in every other rule. */
+	if (count >= 4u && is(w[0], n[0], "thin")) {
+		if (next_word(&at, end, &limit_w, &limit_n) || !is(w[count - 2u], n[count - 2u], "every")
+		    || !number(w[count - 1u], n[count - 1u], FZN_RETAIN_AGE, &out->step) || !out->step)
+			return FZN_RETAIN_ERR_MALFORMED;
+		count -= 2u;
+	}
 	/* POLICY log|messages|history keep|drop [host=] [machine=], secs 566,
 	 * 581. */
 	if (count >= 3u && is(w[0], n[0], "policy")) {
@@ -410,7 +418,15 @@ fzn_retain_err_t fzn_retain_parse(const char *line, size_t len, fzn_retain_rule_
 		out->kind = FZN_RETAIN_KEEP;
 	else if (is(w[0], n[0], "archive"))
 		out->kind = FZN_RETAIN_ARCHIVE;
+	else if (is(w[0], n[0], "thin"))
+		out->kind = FZN_RETAIN_THIN;
 	else
+		return FZN_RETAIN_ERR_MALFORMED;
+	/* A THIN RULE, sec 1615: this node's own log, by a subsystem, past an
+	 * age -- the summary being of figures some producer writes. */
+	if (out->kind == FZN_RETAIN_THIN
+	    && (out->data != FZN_RETAIN_LOG || out->copy || out->archived || !out->subsystem[0]
+	        || !is(limit_w, limit_n, "age")))
 		return FZN_RETAIN_ERR_MALFORMED;
 	/* A RULE OVER THE ARCHIVE, sec 589: prune or keep, of whole segments --
 	 * this node's own, or with `copy` its archived copies, sec 591. */
@@ -457,6 +473,7 @@ fzn_retain_err_t fzn_retain_text(const fzn_retain_rule_t *rule, char *out, size_
 	        match[(FZN_RETAIN_MATCH_MAX * 3u) + 7u + 6u + FZN_RETAIN_LIST_MAX];
 	char scope[8u + 9u + 64u + 8u + 64u + 6u + 64u + 9u + 32u + 1u];
 	char what[16u + FZN_ENTRY_WORD_MAX];
+	char step[32] = "";
 	uint64_t v;
 	size_t i, k = 0;
 	int n;
@@ -595,9 +612,28 @@ fzn_retain_err_t fzn_retain_text(const fzn_retain_rule_t *rule, char *out, size_
 		(void)snprintf(what, sizeof(what), "log %s", rule->program);
 	else
 		(void)snprintf(what, sizeof(what), "%s", rule->program);
-	n = snprintf(out, cap, "%s %s%s%s%s%s%s%s%s %s %llu%s",
+	/* A THIN RULE's step after its age, in the largest unit as the age
+	 * is, sec 1615. */
+	if (rule->kind == FZN_RETAIN_THIN) {
+		static const struct { uint64_t us; char u; } STEP[] = {
+			{ 86400u * (uint64_t)1000000u, 'd' }, { 3600u * (uint64_t)1000000u, 'h' },
+			{ 60u * (uint64_t)1000000u, 'm' },    { 1000000u, 's' },
+		};
+		uint64_t s = rule->step;
+
+		for (i = 0; i < 4u; i++)
+			if (s % STEP[i].us == 0u) {
+				s /= STEP[i].us;
+				step[0] = ' ';
+				(void)snprintf(step + 1, sizeof(step) - 1u, "every %llu%c", (unsigned long long)s,
+				               STEP[i].u);
+				break;
+			}
+	}
+	n = snprintf(out, cap, "%s %s%s%s%s%s%s%s%s %s %llu%s%s",
 	             rule->kind == FZN_RETAIN_PRUNE    ? "prune"
 	             : rule->kind == FZN_RETAIN_ARCHIVE ? "archive"
+	             : rule->kind == FZN_RETAIN_THIN    ? "thin"
 	                                                : "keep",
 	             what,
 	             rule->copy && rule->archived ? " copy archived"
@@ -610,7 +646,7 @@ fzn_retain_err_t fzn_retain_text(const fzn_retain_rule_t *rule, char *out, size_
 	             rule->limit == FZN_RETAIN_AGE    ? "age"
 	             : rule->limit == FZN_RETAIN_SIZE ? "size"
 	                                              : "count",
-	             (unsigned long long)v, unit);
+	             (unsigned long long)v, unit, step);
 	if (n <= 0 || (size_t)n >= cap)
 		return FZN_RETAIN_ERR_MALFORMED;
 	*len = (size_t)n;
@@ -689,6 +725,14 @@ static int rule_ok(const fzn_retain_rule_t *r)
 		       && (r->has_machine == 0 || r->has_machine == 1);
 	if (r->drop)
 		return 0;
+	/* A STEP, a thin rule's alone and whole seconds; and a thin rule an
+	 * entry rule over this node's own log, by age. sec 1615. */
+	if ((r->kind == FZN_RETAIN_THIN) != (r->step != 0u) || r->step % 1000000u)
+		return 0;
+	if (r->kind == FZN_RETAIN_THIN
+	    && (r->data != FZN_RETAIN_LOG || r->copy || r->archived || !r->subsystem[0]
+	        || r->limit != FZN_RETAIN_AGE))
+		return 0;
 	/* A LIST, a records rule's alone and a name in shape, sec 855. */
 	if (memchr(r->list, '\0', sizeof(r->list)) == NULL
 	    || (r->list[0] && (r->data != FZN_RETAIN_RECORDS || !list_ok(r->list, strlen(r->list)))))
@@ -731,7 +775,7 @@ static int rule_ok(const fzn_retain_rule_t *r)
 		return 0;
 	return r->data == FZN_RETAIN_LOG && !r->has_contact && !r->all_contacts && !r->is_default
 	       && (r->kind == FZN_RETAIN_PRUNE || r->kind == FZN_RETAIN_KEEP
-	           || r->kind == FZN_RETAIN_ARCHIVE)
+	           || r->kind == FZN_RETAIN_ARCHIVE || r->kind == FZN_RETAIN_THIN)
 	       && (r->limit == FZN_RETAIN_AGE || r->limit == FZN_RETAIN_SIZE
 	           || r->limit == FZN_RETAIN_COUNT)
 	       && memchr(r->program, '\0', sizeof(r->program)) != NULL
@@ -1094,10 +1138,21 @@ int fzn_retain_walk_entry(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_u
                           fzn_entry_level_t level, const char *subsystem, const uint8_t *text,
                           size_t text_len, uint64_t bytes)
 {
+	return fzn_retain_walk_judge(walk, mark, time_us, level, subsystem, text, text_len, bytes,
+	                             NULL);
+}
+
+int fzn_retain_walk_judge(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_us,
+                          fzn_entry_level_t level, const char *subsystem, const uint8_t *text,
+                          size_t text_len, uint64_t bytes, uint64_t *step)
+{
 	int pruned = (mark & FZN_RETAIN_MARK_PRUNED) != 0;
 	int kept = (mark & FZN_RETAIN_MARK_KEPT) != 0;
+	uint64_t thin = 0;
 	size_t r;
 
+	if (step)
+		*step = 0;
 	if (!walk || !subsystem || (!text && text_len))
 		return 0;
 	for (r = 0; r < walk->n_rules; r++) {
@@ -1133,7 +1188,12 @@ int fzn_retain_walk_entry(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_u
 				kept = 1;
 		} else if (rule->kind == FZN_RETAIN_PRUNE) {
 			pruned = 1;
+		} else if (rule->kind == FZN_RETAIN_THIN && rule->step > thin) {
+			/* THE COARSEST STEP its age has reached, sec 1615. */
+			thin = rule->step;
 		}
 	}
+	if (step && !kept && !pruned)
+		*step = thin;
 	return pruned && !kept;
 }

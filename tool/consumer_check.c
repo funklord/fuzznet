@@ -320,6 +320,7 @@
 #include <fuzznet/log/entry.h>
 #include <fuzznet/log/ring.h>
 #include <fuzznet/log/retain.h>
+#include <fuzznet/log/thin.h>
 #include <fuzznet/log/cause.h>
 #include <fuzznet/log/view.h>
 #include <fuzznet/node/received.h>
@@ -588,6 +589,7 @@
 #include "log/entry.h"
 #include "log/ring.h"
 #include "log/retain.h"
+#include "log/thin.h"
 #include "log/cause.h"
 #include "log/view.h"
 #include "node/received.h"

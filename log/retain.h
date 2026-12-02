@@ -127,6 +127,22 @@
  * is. WHERE TWO DISAGREE, KEEP WINS, as a keep rule wins over a prune:
  * the set semantics of sec 460 the holder kept over first-match chains.
  *
+ * THINNED, sec 1615 -- the holder's history whose oldest values are thinned
+ * out while the newest stay dense:
+ *     thin [log] PROGRAM|* [host=] [machine=] [level=] subsystem=PATH
+ *          [text=] age N every STEP
+ * An entry the rule selects, written longer than N ago, is summed up with
+ * the others of its STEP -- the same subsystem, the same key (its text to
+ * the first comma), the same STEP-long window since the epoch -- into one
+ * entry in their place (`log/thin.h` says what a summary holds). Several
+ * thin rules make a ladder: `age 1d every 1m` and `age 30d every 1h` keep a
+ * day as written, a month by the minute and the rest by the hour, the
+ * coarsest step an entry's age has reached winning. A keep rule protecting
+ * an entry protects it from thinning too, and a prune rule taking it takes
+ * it whole. Only this node's own log, and only an entry rule: a copy is
+ * kept whole (sec 483), and thinning a segment's every line by no selector
+ * would sum up lines that are no figures.
+ *
  * The plan is pure -- no clock, no files -- and the logger's backend does
  * the removing (`fzn_logger_retain`).
  */
@@ -153,7 +169,10 @@ typedef enum fzn_retain_kind {
 	FZN_RETAIN_POLICY = 3,
 	/* MOVED TO THE FOSSIL CLASS, sec 588: a log segment past its limit,
 	 * packed, moved to the archive rather than removed. */
-	FZN_RETAIN_ARCHIVE = 4
+	FZN_RETAIN_ARCHIVE = 4,
+	/* SUMMED UP BY THE STEP past its age, sec 1615: an entry rule over
+	 * this node's own log. */
+	FZN_RETAIN_THIN = 5
 } fzn_retain_kind_t;
 
 typedef enum fzn_retain_limit {
@@ -233,6 +252,9 @@ typedef struct fzn_retain_rule {
 	uint64_t value;
 	/* A POLICY's: 1 drop, 0 keep. */
 	int drop;
+	/* A THIN RULE's step, microseconds, a whole number of seconds; 0 for
+	 * every other kind. sec 1615. */
+	uint64_t step;
 } fzn_retain_rule_t;
 
 /* WHETHER `data`'S DEFAULT IS DROP among `rules` (already selected for
@@ -380,5 +402,13 @@ fzn_retain_err_t fzn_retain_walk_init(fzn_retain_walk_t *walk, const char *progr
 int fzn_retain_walk_entry(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_us,
                           fzn_entry_level_t level, const char *subsystem, const uint8_t *text,
                           size_t text_len, uint64_t bytes);
+
+/* `fzn_retain_walk_entry`, and for an entry that stays, the STEP it is
+ * thinned by into `*step` (sec 1615): the coarsest of the thin rules whose
+ * age it is past, or 0 -- always 0 where a keep rule protects it or it
+ * goes. */
+int fzn_retain_walk_judge(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_us,
+                          fzn_entry_level_t level, const char *subsystem, const uint8_t *text,
+                          size_t text_len, uint64_t bytes, uint64_t *step);
 
 #endif /* FZN_LOG_RETAIN_H */

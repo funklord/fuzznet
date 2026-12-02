@@ -81239,3 +81239,110 @@ is taken whose END the bytes did not reach.
 
 **Tests:** `notes_store_test`, plain and sanitized. Without the fix it
 fails "a journal left open by the next is refused, not dropped".
+
+## 1615. History thinned by the step: the newest dense, the oldest summed up
+
+**The holder, 2026-12-02:** "do we have a logarithmic series storage?
+... historical values the oldest ones are thinned out whereas new value
+series are very tight", and then "build the thinning, a summary per step".
+
+There was none. A value's history is the log (sec 1034): `metric/log/leg`
+and `metric/log/meter` write a row every so many seconds (sec 1053), and
+the retention rules (sec 460, 474) keep or prune entries whole. Nothing
+said "past a day, one an hour".
+
+**Decided: a third kind of retention rule, beside prune and keep.**
+
+    thin [log] PROGRAM|* [host=] [machine=] [level=] subsystem=PATH
+         [text=] age N every STEP
+
+An entry the rule selects, written longer than N ago, is summed up with
+the others of its step into one entry in their place. "Its step" means
+the same subsystem, the same key (its text up to the first comma, which
+is how every metric row is written), and the same STEP-long window since
+the epoch. Several rules make a ladder: `age 1d every 1m` with
+`age 30d every 1h` keeps a day as written, a month by the minute and the
+rest by the hour. The coarsest step an entry's age has reached wins.
+
+The rest follows the rules already there:
+
+- Keep wins, as it does over prune (sec 460), so a kept entry is not
+  thinned.
+- A pruned entry goes whole.
+- A thin rule names a subsystem, because a summary is of figures, and
+  only metric-like producers write them.
+- A thin rule takes an age, because "the oldest" is the point.
+- Only this node's own log is thinned. A copy stays whole for the reason
+  sec 483 gives: its bytes and signature are the source's.
+
+**What a step's summary holds** (`log/thin.h`):
+
+    KEY,V1,...,Vk thin n=N every=S from=T0 to=T1 min=... max=... sum=... count=...
+
+Each V is a figure's mean, or a text field's latest. Each list has one
+value per field, with `-` where the field held no figure. The prefix is
+the row's own shape, so a reader of the row reads a summary's means
+unchanged.
+
+**Why min, max, sum and count, and not a declared kind per field.** A
+gauge reads as its mean, min and max. A counter that only grows reads as
+its max (its latest) and max less min (what it grew by in the step). So
+no producer has to declare which of its fields are which, and the leg
+row's nineteen fields and the meter's six are summed up as written.
+The rejected alternatives:
+
+- **Declaring a kind per field** in the metric layer. That means a
+  table to keep in step with every producer's format, for what four
+  numbers already say.
+- **Keeping one sample per step.** The holder asked for a summary. A
+  sample loses the extremes a summary keeps, and a latency's worst
+  minute is what a history is read for.
+
+**A summary of summaries is exact.** Min, max, sum and count combine.
+So an hour summed from its sixty minute summaries says what one sum
+over the raw rows would. The test checks this byte for byte: three
+minutes of summaries become one hour, matching the eighteen rows it
+came from. A sum past a signed 64-bit integer stays at the bound.
+
+**How it is applied.** Through the repack that entry rules already use
+(sec 474):
+
+- A packed segment whose lines a thin rule reached is rewritten. Each
+  step of two lines or more becomes its summary, in the first line's
+  place and at its time; the others are dropped.
+- The segment carries its version-2 trailer with the first hash and the
+  count of lines fewer. It is re-signed (sec 482) and verified before it
+  replaces the old one.
+- A step is summed within its segment. A step straddling two segments
+  gives two summaries, which a coarser rung later sums into one.
+- Running the same rules again changes nothing.
+- An entry with more than 32 fields, or a key or word past the bounds,
+  stays as written.
+
+**Where to set it:** like any retention rule, by `add retention RULE` on
+a host or estate-wide. The daemon's log round applies it with the entry
+rules.
+
+**Tests:**
+
+- `pack_test`: two legs every ten seconds for three minutes, forty days
+  old.
+  - Thinned by the minute, they give six summaries, one checked to the
+    byte.
+  - An error line held by a keep rule and another subsystem's line stay
+    as written.
+  - The chain verifies from its first hash.
+  - A second pass with the same rules changes nothing.
+  - Adding an hourly rung sums the minute summaries into exactly the
+    hour's.
+- `retain_test`:
+  - The rule reads and writes back in the largest units.
+  - Eleven bad forms are refused.
+  - The ladder picks none, the minute or the hour by age, and none for
+    a kept entry or another subsystem's.
+  - The summary's edges: no fields, a malformed summary, too many
+    fields, a saturating sum, another key.
+- `tool/sabotage.py`: two entries, a lost minimum and the finest step
+  taken. Both were run by hand: the first caught by `pack_test`, the
+  second by both tests. The lost minimum was missed until the fixture's
+  first leg had its least figure last in each minute.
