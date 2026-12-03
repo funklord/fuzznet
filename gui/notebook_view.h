@@ -243,7 +243,8 @@ private:
 	bool m_trash = false;
 	/* Whether the open note is a checklist, and its items' ticks. */
 	bool m_is_list = false;
-	bool m_is_person = false;
+	/* AN ITEM's TYPE, PERSON or EVENT, its text edited as lines; 0 for none. */
+	int m_item_type = 0;
 	bool m_archived = false;
 	/* The open note's flags, as `get note` gave them. */
 	unsigned m_flags = 0;

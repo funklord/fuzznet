@@ -14,6 +14,8 @@ extern "C" {
 #include "../node/notes.h"
 #include "../notes/note.h"
 #include "../pim/person.h"
+#include "../pim/event.h"
+#include "../pim/item_lines.h"
 }
 
 #include <QCheckBox>
@@ -100,116 +102,64 @@ static QString as_shown(QString text)
 	return text;
 }
 
-/* AN ADDRESS-BOOK ENTRY AS LINES, sec 1624: one field a line,
- *     KIND[ (TYPE)][ *]: VALUE
- * the kind a word, the type words in brackets, `*` where it is preferred, and
- * the value with its newlines and backslashes written `\n` and `\\` so a
- * field stays one line. What a person edits is what is saved, read back
- * through `person_parse`. */
-static const char *const PERSON_KIND[14] = { "", "name", "email", "phone", "address", "org", "title",
-	                                     "url", "birthday", "note", "nickname", "contact", "uid", "other" };
-
-static QString person_shown(const QByteArray &body)
+/* AN ITEM AS LINES, secs 1624 and 1626 -- an address-book entry's or an
+ * event's fields, one a line, `KIND (TYPE) *: VALUE` -- through
+ * `pim/item_lines.h`, the one formatter and parser a terminal uses too.
+ * The kinds' names are the note type's. */
+static int item_names(int type, const char *const **names, size_t *n, int (**writes)(int))
 {
-	const uint8_t *b = reinterpret_cast<const uint8_t *>(body.constData());
-	fzn_person_field_t f;
-	QStringList lines;
-	size_t i;
-
-	for (i = 0; fzn_person_field(b, (size_t)body.size(), i, &f); i++) {
-		QString value = QString::fromUtf8(reinterpret_cast<const char *>(f.value), (int)f.value_len);
-		QString line = QString::fromLatin1(f.kind >= 1 && f.kind <= 13 ? PERSON_KIND[f.kind] : "other");
-
-		value.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-		value.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
-		if (f.type_len)
-			line += QStringLiteral(" (%1)").arg(
-			        QString::fromUtf8(reinterpret_cast<const char *>(f.type), (int)f.type_len));
-		if (f.pref)
-			line += QStringLiteral(" *");
-		lines << line + QStringLiteral(": ") + value;
+	if (type == FZN_NOTE_TYPE_PERSON) {
+		*names = fzn_person_kind_names;
+		*n = FZN_PERSON_KIND_NAMES;
+		*writes = fzn_person_kind_known;
+		return 1;
 	}
-	return lines.join(QLatin1Char('\n'));
+	if (type == FZN_NOTE_TYPE_EVENT) {
+		*names = fzn_event_kind_names;
+		*n = FZN_EVENT_KIND_NAMES;
+		*writes = fzn_event_kind_known;
+		return 1;
+	}
+	return 0;
 }
 
-/* And back: 1 with the entry in `*body`, or 0 with the line that does not
- * read named in `*why` -- nothing dropped without a word. An empty line is
- * passed over. */
-static int person_parse(const QString &text, QByteArray *body, QString *why)
+static QString item_shown(int type, const QByteArray &body)
 {
-	static uint8_t scratch[256 * 1024];
-	QByteArray out(256 * 1024 + 16, '\0');
-	fzn_person_builder_t b;
-	size_t len = 0;
-	int n = 0;
+	static char out[4 * 256 * 1024];
+	const char *const *names;
+	int (*writes)(int);
+	size_t n, len = 0;
 
-	fzn_person_begin(&b, scratch, sizeof(scratch));
-	for (const QString &raw : text.split(QLatin1Char('\n'))) {
-		const QString line = raw.trimmed();
-		int colon, kind = 0, pref = 0;
-		QString head, type, value;
+	if (!item_names(type, &names, &n, &writes)
+	    || !fzn_item_lines_write(reinterpret_cast<const uint8_t *>(body.constData()), (size_t)body.size(), names, n,
+	                             out, sizeof(out), &len))
+		return QString();
+	return QString::fromUtf8(out, (int)len);
+}
 
-		n++;
-		if (line.isEmpty())
-			continue;
-		/* THE VALUE AFTER THE FIRST ": " THAT ENDS THE HEAD, or a head
-		 * ending ":" with an empty value. */
-		colon = line.indexOf(QStringLiteral(": "));
-		if (colon < 0 && line.endsWith(QLatin1Char(':')))
-			colon = line.size() - 1;
-		if (colon < 0) {
-			*why = QStringLiteral("line %1 has no \"kind: value\"").arg(n);
-			return 0;
-		}
-		head = line.left(colon).trimmed();
-		value = colon + 2 <= line.size() ? line.mid(colon + 2) : QString();
-		if (head.endsWith(QLatin1Char('*'))) {
-			pref = 1;
-			head.chop(1);
-			head = head.trimmed();
-		}
-		if (head.endsWith(QLatin1Char(')')) && head.contains(QStringLiteral(" ("))) {
-			const int open = head.indexOf(QStringLiteral(" ("));
+/* And back: 1 with the item in `*body`, or 0 with the line that does not
+ * read named in `*why` -- nothing dropped without a word. */
+static int item_parse(int type, const QString &text, QByteArray *body, QString *why)
+{
+	static uint8_t scratch[256 * 1024], out[256 * 1024 + 16];
+	const QByteArray t = text.toUtf8();
+	const char *const *names;
+	int (*writes)(int);
+	size_t n, len = 0, line = 0;
+	fzn_item_lines_why_t w;
 
-			type = head.mid(open + 2, head.size() - open - 3);
-			head = head.left(open);
-		}
-		for (int k = 1; k <= 13; k++)
-			if (head.compare(QLatin1String(PERSON_KIND[k]), Qt::CaseInsensitive) == 0)
-				kind = k;
-		if (!kind) {
-			*why = QStringLiteral("line %1: \"%2\" is not a kind of field").arg(n).arg(head);
-			return 0;
-		}
-		/* `\n` A NEWLINE, `\\` A BACKSLASH. */
-		{
-			QString v;
-
-			for (int i = 0; i < value.size(); i++) {
-				if (value[i] == QLatin1Char('\\') && i + 1 < value.size()) {
-					i++;
-					v += value[i] == QLatin1Char('n') ? QLatin1Char('\n') : value[i];
-				} else {
-					v += value[i];
-				}
-			}
-			value = v;
-		}
-		const QByteArray t = type.toUtf8(), v = value.toUtf8();
-
-		fzn_person_add(&b, kind, (uint8_t)pref, reinterpret_cast<const uint8_t *>(t.constData()), (size_t)t.size(),
-		               reinterpret_cast<const uint8_t *>(v.constData()), (size_t)v.size());
-		if (b.failed) {
-			*why = QStringLiteral("line %1 is past what an entry holds").arg(n);
-			return 0;
-		}
-	}
-	if (!fzn_person_finish(&b, reinterpret_cast<uint8_t *>(out.data()), (size_t)out.size(), &len)) {
-		*why = QStringLiteral("the entry does not fit");
+	if (!item_names(type, &names, &n, &writes))
+		return 0;
+	if (!fzn_item_lines_read(t.constData(), (size_t)t.size(), names, n, writes, scratch, sizeof(scratch), out,
+	                         sizeof(out), &len, &line, &w)) {
+		*why = w == FZN_ITEM_LINES_NO_COLON  ? QStringLiteral("line %1 has no \"kind: value\"").arg(line)
+		       : w == FZN_ITEM_LINES_NO_KIND ? QStringLiteral("line %1 is not a kind of field").arg(line)
+		       : w == FZN_ITEM_LINES_REFUSED ? QStringLiteral("line %1 names a kind this build does not write").arg(line)
+		       : line                        ? QStringLiteral("line %1 is past what an item holds").arg(line)
+		                                     : QStringLiteral("the fields do not fit");
 		return 0;
 	}
-	out.truncate((int)len);
-	*body = out;
+	*body = QByteArray(reinterpret_cast<const char *>(out), (int)len);
 	return 1;
 }
 
@@ -1126,8 +1076,8 @@ void fzn_notebook_view::refresh_note()
 			if (!r.pending && r.type != FZN_NOTE_TYPE_FOLDER && r.type != FZN_NOTE_TYPE_ATTACHMENT
 			    && r.type != FZN_NOTE_TYPE_LIST) {
 				/* AN ENTRY's TEXT IS ITS FIELDS, shown as lines (sec 1624). */
-				r.body = r.type == FZN_NOTE_TYPE_PERSON
-				                 ? person_shown(QByteArray(opened.text ? opened.text : "", (int)opened.text_len))
+				r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT
+				                 ? item_shown(r.type, QByteArray(opened.text ? opened.text : "", (int)opened.text_len))
 				                 : as_shown(QString::fromUtf8(opened.text ? opened.text : "", (int)opened.text_len));
 				r.body_known = true;
 			}
@@ -1189,7 +1139,8 @@ void fzn_notebook_view::refresh_note()
 						QFile in(path);
 
 						if (in.open(QIODevice::ReadOnly))
-							r.body = r.type == FZN_NOTE_TYPE_PERSON ? person_shown(in.readAll())
+							r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT
+							                 ? item_shown(r.type, in.readAll())
 							                                        : as_shown(QString::fromUtf8(in.readAll()));
 						r.body_known = true;
 					} else {
@@ -1206,7 +1157,7 @@ void fzn_notebook_view::refresh_note()
 			if (!keep_title)
 				m_title->setText(m_title_read);
 			m_is_list = type == FZN_NOTE_TYPE_LIST;
-			m_is_person = type == FZN_NOTE_TYPE_PERSON;
+			m_item_type = type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT ? type : 0;
 			/* NOT HERE YET, sec 514: there is no content to show, and an
 			 * edit of it the node would refuse. It can still be moved,
 			 * pinned or trashed. */
@@ -1814,7 +1765,7 @@ bool fzn_notebook_view::save()
 
 		/* AN ENTRY's LINES BACK INTO ITS FIELDS, sec 1624; a line that
 		 * does not read stops the save, named. */
-		if (m_is_person && person_parse(m_body->toPlainText(), &text, &why) != 1) {
+		if (m_item_type && item_parse(m_item_type, m_body->toPlainText(), &text, &why) != 1) {
 			fail(QStringLiteral("The entry was not saved: %1").arg(why));
 			return false;
 		}

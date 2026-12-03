@@ -26,6 +26,8 @@
 #include "../local/rpc_types.h"
 #include "../notes/note.h" /* fuzznet's note: types, flags, items */
 #include "../pim/person.h" /* an address-book entry, and vCard (sec 1621) */
+#include "../pim/event.h" /* a calendar event, and iCalendar (sec 1626) */
+#include "../pim/item_lines.h" /* an item as lines (sec 1626) */
 #include "../messages/reply.h"      /* a reply, a reaction, by a line's id */
 #include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
 #include "../local/rpc_sticker_read.h"     /* manifests of any size, allocated */
@@ -266,6 +268,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  notes-export-vcard --parent HEX            (the address-book entries in a\n"
 	      "                 folder as vCard 4.0 on stdout, for a phone or another\n"
 	      "                 address book; an entry not here yet is named on stderr)\n"
+	      "  notes-export-ical --parent HEX             (the events in a folder as one\n"
+	      "                 iCalendar on stdout, for a calendar application)\n"
 	      "  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                              (notes under one, or the top level.\n"
 	      "                 A note the tree cannot reach from the top is shown there anyway\n"
@@ -656,7 +660,7 @@ static void print_inbox_timestamp(uint64_t stime, uint64_t rtime) {
  * notes in the hundreds of thousands). */
 #define IMPORT_DIR_SCAN_MAX 4000000
 
-enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2, IMPORT_VCARD = 3 };
+enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2, IMPORT_VCARD = 3, IMPORT_CALENDAR = 4 };
 
 /*
  * What one export file is, from its first bytes: the node reads and imports
@@ -673,6 +677,9 @@ static int sniff_one_file(const char *path) {
 	fclose(f);
 	if (failed) return IMPORT_UNREADABLE;
 	head[len] = '\0';
+	/* A CALENDAR WITH EVENTS, sec 1626, named for them; its journals are
+	 * read too. */
+	if (strstr(head, "BEGIN:VEVENT")) return IMPORT_CALENDAR;
 	if (strstr(head, "BEGIN:VCALENDAR") || strstr(head, "BEGIN:VJOURNAL")) return IMPORT_KNOTES;
 	/* AN ADDRESS BOOK, sec 1621. */
 	if (strstr(head, "BEGIN:VCARD")) return IMPORT_VCARD;
@@ -718,6 +725,8 @@ static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int
 			*saw_knotes = 1;
 		} else if (what == IMPORT_VCARD) {
 			*saw_vcard = 1;
+		} else if (what == IMPORT_CALENDAR) {
+			*saw_knotes = 2;
 		} else {
 			(*skipped)++;
 		}
@@ -776,6 +785,7 @@ static int do_notes_import(const char *path, const char *label) {
 			case IMPORT_KEEP: saw_keep = 1; break;
 			case IMPORT_KNOTES: saw_knotes = 1; break;
 			case IMPORT_VCARD: saw_vcard = 1; break;
+			case IMPORT_CALENDAR: saw_knotes = 2; break;
 			case IMPORT_UNKNOWN:
 				say(
 				        "%s is not a Keep note (JSON), a KNotes calendar (VJOURNAL) or an "
@@ -794,7 +804,9 @@ static int do_notes_import(const char *path, const char *label) {
 		title = label;
 	} else if (saw_vcard && !saw_keep && !saw_knotes) {
 		title = "Address book";
-	} else if (saw_keep + saw_knotes + saw_vcard > 1) {
+	} else if (saw_knotes == 2 && !saw_keep && !saw_vcard) {
+		title = "Calendar";
+	} else if (saw_keep + !!saw_knotes + saw_vcard > 1) {
 		title = "Imported notes";
 	} else if (saw_knotes) {
 		title = "Imported from KNotes";
@@ -2483,29 +2495,20 @@ static int do_notes_show(const cli_opts_t *o) {
 		if (e != FZN_NOTE_ERR_SHORT)
 			printf("  [the rest of this list is unreadable: %s]\n",
 			       fzn_note_err_str(e));
-	} else if (v.content_type == FZN_NOTE_TYPE_PERSON) {
-		/* AN ADDRESS-BOOK ENTRY's FIELDS, sec 1621, one a line: its text
-		 * is a layout, and printed raw it would be bytes. */
-		static const char *const KIND[14] = { "", "name", "email", "phone", "address", "org", "title",
-			                              "url", "birthday", "note", "nickname", "contact", "uid", "other" };
-		fzn_person_field_t f;
-		size_t i;
+	} else if (v.content_type == FZN_NOTE_TYPE_PERSON || v.content_type == FZN_NOTE_TYPE_EVENT) {
+		/* AN ITEM's FIELDS, secs 1621 and 1626, one a line as the notebook
+		 * shows them (`pim/item_lines.h`): its text is a layout, and
+		 * printed raw it would be bytes. */
+		static char lines[4 * 256 * 1024], safe[2 * sizeof lines + 1];
+		size_t len = 0;
+		const int person = v.content_type == FZN_NOTE_TYPE_PERSON;
 
-		printf("\n");
-		for (i = 0; fzn_person_field((const uint8_t *)v.text, v.text_len, i, &f); i++) {
-			char type_safe[512], vsafe[2 * 4096 + 1];
-
-			printf("  %s%s%s%s%s: %s\n", f.kind >= 1 && f.kind <= 13 ? KIND[f.kind] : "?",
-			       f.type_len ? " (" : "",
-			       f.type_len ? fzn_rpc_tty_escape((const char *)f.type, f.type_len < 200u ? f.type_len : 200u,
-			                                       type_safe, sizeof type_safe)
-			                  : "",
-			       f.type_len ? ")" : "", f.pref ? " *" : "",
-			       fzn_rpc_tty_escape((const char *)f.value, f.value_len < 4096u ? f.value_len : 4096u, vsafe,
-			                          sizeof vsafe));
-		}
-		if (!i && v.text_len)
-			printf("  [the entry does not read: it is not an address-book entry's fields]\n");
+		if (fzn_item_lines_write((const uint8_t *)v.text, v.text_len,
+		                         person ? fzn_person_kind_names : fzn_event_kind_names,
+		                         person ? FZN_PERSON_KIND_NAMES : FZN_EVENT_KIND_NAMES, lines, sizeof lines, &len))
+			printf("\n%s\n", fzn_rpc_tty_escape(lines, len, safe, sizeof safe));
+		else if (v.text_len)
+			printf("\n  [the fields do not read]\n");
 	} else if (v.content_type == FZN_NOTE_TYPE_FOLDER) {
 		printf("\n[a folder: its children are the point -- notes-list --parent it]\n");
 	} else if (!fzn_note_type_known(v.content_type)) {
@@ -2595,7 +2598,7 @@ static int do_notes_list(const cli_opts_t *o) {
  * whole and written here, so a node that does not write vCard still has
  * its entries exported. An entry whose text is not here yet is named on
  * stderr and left out, never written half. */
-static int do_notes_export_vcard(const cli_opts_t *o) {
+static int do_notes_export(const cli_opts_t *o, int ical) {
 	static fzn_rpc_notes_list_resp_t v;
 	static char card[2 * 256 * 1024];
 	uint8_t parent[32], from[32];
@@ -2603,20 +2606,26 @@ static int do_notes_export_vcard(const cli_opts_t *o) {
 
 	memset(from, 0, sizeof(from));
 	if (!o->parent || hex_decode(o->parent, parent, sizeof(parent)) != 0) {
-		say("notes-export-vcard requires --parent HEX, the folder (64 hex characters)\n");
+		say("%s requires --parent HEX, the folder (64 hex characters)\n",
+		    ical ? "notes-export-ical" : "notes-export-vcard");
 		return 1;
 	}
 	const int rc = fzn_rpc_notes_list(&g_call, parent, from, 0, &v);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* A CALENDAR's EVENTS IN ONE VCALENDAR, sec 1626. */
+	if (ical) printf("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//fuzznet//notes//EN\r\n");
 	for (i = 0; i < v.count; i++) {
 		fzn_rpc_note_open_t n;
 		size_t len = 0;
 
-		if (v.entries[i].content_type != FZN_NOTE_TYPE_PERSON) continue;
+		if (v.entries[i].content_type != (ical ? FZN_NOTE_TYPE_EVENT : FZN_NOTE_TYPE_PERSON)) continue;
 		memset(&n, 0, sizeof(n));
 		if (fzn_rpc_note_open(&g_call, NULL, v.entries[i].id, &n) != FZN_RPC_OK || n.pending
-		    || !fzn_person_to_vcard((const uint8_t *)n.title, n.title_len, (const uint8_t *)n.labels,
-		                            n.labels_len, (const uint8_t *)n.text, n.text_len, card, sizeof(card), &len)) {
+		    || !(ical ? fzn_event_to_ical((const uint8_t *)n.title, n.title_len, (const uint8_t *)n.labels,
+		                                  n.labels_len, (const uint8_t *)n.text, n.text_len, card, sizeof(card), &len)
+		              : fzn_person_to_vcard((const uint8_t *)n.title, n.title_len, (const uint8_t *)n.labels,
+		                                    n.labels_len, (const uint8_t *)n.text, n.text_len, card, sizeof(card),
+		                                    &len))) {
 			char tsafe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
 
 			say("not exported: %s\n",
@@ -2631,8 +2640,10 @@ static int do_notes_export_vcard(const cli_opts_t *o) {
 		}
 		fzn_rpc_note_open_release(&n);
 	}
+	if (ical) printf("END:VCALENDAR\r\n");
 	if (v.truncated) say("the folder holds more than one listing carries; the rest were not exported\n");
-	say("%zu entr%s exported%s\n", written, written == 1u ? "y" : "ies", missing ? ", some not" : "");
+	say("%zu %s exported%s\n", written,
+	    ical ? (written == 1u ? "event" : "events") : (written == 1u ? "entry" : "entries"), missing ? ", some not" : "");
 	return missing || v.truncated ? 1 : 0;
 }
 
@@ -4880,7 +4891,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-attach") == 0) return do_notes_attach(o);
 	if (strcmp(cmd, "notes-file") == 0) return do_notes_file(o);
 	if (strcmp(cmd, "notes-list") == 0) return do_notes_list(o);
-	if (strcmp(cmd, "notes-export-vcard") == 0) return do_notes_export_vcard(o);
+	if (strcmp(cmd, "notes-export-vcard") == 0) return do_notes_export(o, 0);
+	if (strcmp(cmd, "notes-export-ical") == 0) return do_notes_export(o, 1);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);

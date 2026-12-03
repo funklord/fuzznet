@@ -12,6 +12,7 @@
 #include "../notes/share.h"
 #include "../notes/text.h"
 #include "../pim/person.h"
+#include "../pim/event.h"
 #include "../wire/bytes.h"
 #include "../wire/cmd.h"
 #include "../wire/generated/notes_local.h"
@@ -972,15 +973,21 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	/* `get note ID vcard [FROM]`, sec 1623: an address-book entry as one
 	 * vCard 4.0, `ok TOTAL FROM TEXT` a page at a time as `text` is, the
 	 * text escaped -- its CRLFs `%0D%0A`. */
-	if (is_word(field, field_len, "vcard")) {
+	/* AND `get note ID ical [FROM]`, sec 1626: an event as one VEVENT,
+	 * paged and escaped the same way. */
+	if (is_word(field, field_len, "vcard") || is_word(field, field_len, "ical")) {
 		static char card[FZN_NOTE_PAYLOAD_MAX * 2u];
 		size_t card_len = 0;
+		const int ical = is_word(field, field_len, "ical");
 
-		if (node->content_type != FZN_NOTE_TYPE_PERSON)
-			return say(reply, cap, FZN_REPLY_ERROR, "not an address-book entry");
-		if (!fzn_person_to_vcard(note.title, note.title_len, note.labels, note.labels_len, note.text,
-		                         note.text_len, card, sizeof(card), &card_len))
-			return say(reply, cap, FZN_REPLY_ERROR, "the entry does not write as a vCard");
+		if (node->content_type != (ical ? FZN_NOTE_TYPE_EVENT : FZN_NOTE_TYPE_PERSON))
+			return say(reply, cap, FZN_REPLY_ERROR, ical ? "not an event" : "not an address-book entry");
+		if (ical ? !fzn_event_to_ical(note.title, note.title_len, note.labels, note.labels_len, note.text,
+		                              note.text_len, card, sizeof(card), &card_len)
+		         : !fzn_person_to_vcard(note.title, note.title_len, note.labels, note.labels_len, note.text,
+		                                note.text_len, card, sizeof(card), &card_len))
+			return say(reply, cap, FZN_REPLY_ERROR, ical ? "the event does not write as iCalendar"
+			                                             : "the entry does not write as a vCard");
 		if (word(&at, &left, &w, &w_len))
 			for (i = 0; i < w_len; i++) {
 				if (w[i] < '0' || w[i] > '9' || from > sizeof(card))
@@ -1031,7 +1038,7 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 	fzn_notes_err_t err;
 
 	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | file PATH]");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH]");
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);
@@ -2265,6 +2272,8 @@ static void import_ics_file(fzn_notes_import_run_t *run, const char *path, const
 	}
 	(void)fzn_notes_import_knotes(ics, len, fzn_notes_import_take, run, fzn_notes_import_refuse,
 	                              run);
+	/* AND ITS EVENTS, sec 1626: a calendar holds both. */
+	(void)fzn_notes_import_events(ics, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
 	free(ics);
 }
 
@@ -2436,6 +2445,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 			           too_big ? "past what one import reads" : "cannot read that file");
 		(void)fzn_notes_import_knotes(ics, len, fzn_notes_import_take, &run,
 		                              fzn_notes_import_refuse, &run);
+		(void)fzn_notes_import_events(ics, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
 		free(ics);
 	} else if (sniffed == 'v' || (!sniffed && ends_with(path, ".vcf"))) {
 		const char *base = strrchr(path, '/');
@@ -2737,6 +2747,14 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			for (fi = 0; fzn_person_field(note.text, note.text_len, fi, &field); fi++)
 				if (field.kind != FZN_PERSON_OTHER && field.kind != FZN_PERSON_UID)
 					score_field(q, field.value, field.value_len, &best, &from, &from_len);
+		} else if (node->content_type == FZN_NOTE_TYPE_EVENT) {
+			/* AN EVENT's PLACE AND WORDS, sec 1626. */
+			fzn_item_field_t field;
+			size_t fi;
+
+			for (fi = 0; fzn_item_field(note.text, note.text_len, fi, &field); fi++)
+				if (field.kind == FZN_EVENT_LOCATION || field.kind == FZN_EVENT_DESCRIPTION)
+					score_field(q, field.value, field.value_len, &best, &from, &from_len);
 		}
 		for (label = 0; label < fzn_note_label_count(&note); label++) {
 			const uint8_t *l;
@@ -2765,6 +2783,8 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			(void)fzn_search_facet_add(&h, "kind", "note", 4u);
 		else if (node->content_type == FZN_NOTE_TYPE_PERSON)
 			(void)fzn_search_facet_add(&h, "kind", "person", 6u);
+		else if (node->content_type == FZN_NOTE_TYPE_EVENT)
+			(void)fzn_search_facet_add(&h, "kind", "event", 5u);
 		for (pass = 0; pass < 2; pass++)
 			for (label = 0; label < fzn_note_label_count(&note); label++) {
 				const uint8_t *l;

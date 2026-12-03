@@ -58,6 +58,13 @@ void fzn_person_add(fzn_person_builder_t *b, int kind, uint8_t pref, const uint8
 /* 1 with the body's `*len` bytes in `out`, or 0. */
 int fzn_person_finish(const fzn_person_builder_t *b, uint8_t *out, size_t cap, size_t *len);
 
+/* THE KINDS' NAMES, as an entry's lines write them (`pim/item_lines.h`):
+ * `fzn_person_kind_names[k]` is kind k's, FZN_PERSON_KIND_NAMES of them,
+ * [0] unused; and whether this build writes kind k. */
+#define FZN_PERSON_KIND_NAMES 14u
+extern const char *const fzn_person_kind_names[FZN_PERSON_KIND_NAMES];
+int fzn_person_kind_known(int kind);
+
 /* Whether `len` bytes are one entry, and exactly one. */
 int fzn_person_valid(const uint8_t *body, size_t len);
 

@@ -125,6 +125,16 @@ fzn_notes_err_t fzn_notes_import_vcard(const uint8_t *vcf, size_t len, fzn_notes
                                        fzn_notes_import_refused_fn refused, void *refused_ctx);
 
 /*
+ * A CALENDAR's EVENTS, sec 1626: every VEVENT of an iCalendar file, each an
+ * entry of the EVENT type (pim/event.h) -- its summary the title, its
+ * categories the labels, its fields the text. A file's VJOURNALs are
+ * KNotes' (fzn_notes_import_knotes), read from the same bytes. An event
+ * with no start, or one that will not read, is refused by its summary.
+ */
+fzn_notes_err_t fzn_notes_import_events(const uint8_t *ics, size_t len, fzn_notes_import_fn fn, void *ctx,
+                                        fzn_notes_import_refused_fn refused, void *refused_ctx);
+
+/*
  * An import in progress: where notes go, how long texts are sealed, and the
  * tally. Hand `fzn_notes_import_take` to a parser with this as its context,
  * and `fzn_notes_import_refuse` as its refusal hook.

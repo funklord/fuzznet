@@ -56,7 +56,9 @@ listener port spans (`150e3106`).
   accepted the one item store, address book first (2026-12-02). Built:
   content lines (sec 1617), recurrence and time zones (secs 1619-1620),
   and the address book's entries with vCard in and out, made and
-  edited in the notebook (secs 1621-1624). The
+  edited in the notebook (secs 1621-1624), one field layout for every
+  item (sec 1625), and calendar events with iCalendar in and out (sec
+  1626). Next: making an event in the notebook, tasks, alarms. The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -82026,3 +82028,93 @@ place.
 - The sabotage entry that guarded the person body's exact length now
   names `pim/item.c`. It was run again by hand and caught, as was the
   new kind check.
+
+## 1626. The calendar: an event is a note of the EVENT type
+
+After the address book, the calendar (sec 1616, step 4). An event is a
+note of a new type, `FZN_NOTE_TYPE_EVENT` (6). It is carried, shared,
+kept, trimmed, searched and imported by the notes store, as entries are
+(sec 1621). The note's three parts are used this way:
+
+- **title:** the event's SUMMARY;
+- **labels:** its CATEGORIES;
+- **text:** an item (sec 1625) with the event's kinds.
+
+**The event's kinds** (`pim/event.h`):
+
+- start, end, duration, rule;
+- location, description, status, uid;
+- organizer, attendee, url;
+- exdate, rdate, alarm, other.
+
+How they are kept:
+
+- **Times keep the organiser's meaning.** A start, end, exdate or rdate
+  keeps its value as iCalendar writes it (`20250310T090000`, or with a
+  `Z`, or a date alone) and its TZID as the field's type. The time is
+  the wall-clock time meant, and sec 1620's zones turn it into an
+  instant where one is wanted. A rule is an RRULE's value, for sec
+  1619's walk.
+- **Parameters a property needs are kept.** An organiser's and an
+  attendee's parameters (`CN=Anna`, `ROLE=...;CN=Erik`) are kept whole
+  as the type.
+- **An alarm keeps its lines.** A VALARM is kept as its lines, one a
+  line, and written back inside BEGIN and END.
+- **The rest is kept as it came.** DTSTAMP, X- properties, and a mapped
+  property with a parameter this build does not read are all kept as
+  OTHER, the head and value as written.
+- **An event has a start.** Without one it is on no day. The shape
+  check and the importer both refuse it.
+- **A VTIMEZONE is not kept.** A TZID names an IANA zone the host's own
+  data describes. Outlook's Windows zone names are not IANA's, and
+  mapping them waits for a calendar that writes them.
+
+**One calendar file, both its items.** `add import` reads an iCalendar
+file's VJOURNALs as KNotes notes (sec 429), as before, and its VEVENTs
+as events. Both come from the same bytes. The CLI names the folder
+"Calendar" when the file holds events. An event, like an entry, counts
+as already imported only with the same summary and fields.
+
+**Out again, and seen:**
+
+- `get note ID ical [FROM]` writes one VEVENT.
+- `fuzznet notes-export-ical --parent FOLDER` writes a folder's events
+  as one VCALENDAR.
+- Search scores an event's location and description, with the facet
+  `kind=event`.
+
+**One text form for every item, in C** (fuzzypickles' ask, inbox
+20261202T2240Z). The lines the notebook edits an entry in (sec 1624)
+were C++ inside the view. A terminal that wanted to edit fields would
+have had to write a second parser, and the two would drift.
+`pim/item_lines.h` now holds the formatter and the parser:
+
+- each item type passes its kinds' names (`fzn_person_kind_names`,
+  `fzn_event_kind_names`) and which kinds it writes;
+- `notes-show` and the notebook both call it, and the notebook edits
+  events as it edits entries;
+- a kind a newer host wrote is shown `#K` and kept by an edit.
+
+**Tests:**
+
+- `event_test` reads an iCalendar file holding a VTIMEZONE, a zoned
+  weekly meeting, an all-day event, an event with no start and a
+  VTODO. It checks:
+  - two events taken and one refused, with each kind's value, zone and
+    parameters;
+  - each event written out and read back the same, byte for byte;
+  - the meeting's start and rule walked by sec 1619 and placed by sec
+    1620: Mondays at 09:00 in Stockholm are 08:00 UTC in March and
+    07:00 once summer time began on the 30th;
+  - the lines written and read back the same, a line with no colon
+    refused by its number, an unknown kind refused, and a newer
+    host's kind kept as `#20`;
+  - the file cut at every length and mangled 20000 ways.
+- `notes_test` imports a calendar into the address book's folder. The
+  event and the journal are imported, the event with no start
+  refused, and a second import recognises the event. It finds the
+  event by its place as an event and writes it out as a VEVENT.
+- `note_test` checks the EVENT shape.
+- Three sabotage entries were run by hand and caught: an event with no
+  start kept, a newline not read back, and a start losing its zone.
+  Two importer entries were repointed.

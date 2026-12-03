@@ -60,9 +60,12 @@ enum fzn_note_content_type {
 	FZN_NOTE_TYPE_FOLDER = 0x0003,     /* a container: header only */
 	FZN_NOTE_TYPE_ATTACHMENT = 0x0004, /* a file: its text the file's blob
 	                                      reference, 72 bytes (sec 1000) */
-	FZN_NOTE_TYPE_PERSON = 0x0005      /* an address-book entry: its title
+	FZN_NOTE_TYPE_PERSON = 0x0005,     /* an address-book entry: its title
 	                                      the name shown, its text the
 	                                      fields (pim/person.h, sec 1621) */
+	FZN_NOTE_TYPE_EVENT = 0x0006       /* a calendar event: its title the
+	                                      summary, its text the fields
+	                                      (pim/event.h, sec 1626) */
 };
 
 /* AN UNKNOWN CONTENT TYPE IS SHOWN, NEVER DROPPED. A user's hosts do not

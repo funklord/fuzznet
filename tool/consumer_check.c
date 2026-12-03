@@ -326,6 +326,8 @@
 #include <fuzznet/pim/tz.h>
 #include <fuzznet/pim/item.h>
 #include <fuzznet/pim/person.h>
+#include <fuzznet/pim/event.h>
+#include <fuzznet/pim/item_lines.h>
 #include <fuzznet/log/cause.h>
 #include <fuzznet/log/view.h>
 #include <fuzznet/node/received.h>
@@ -600,6 +602,8 @@
 #include "pim/tz.h"
 #include "pim/item.h"
 #include "pim/person.h"
+#include "pim/event.h"
+#include "pim/item_lines.h"
 #include "log/cause.h"
 #include "log/view.h"
 #include "node/received.h"

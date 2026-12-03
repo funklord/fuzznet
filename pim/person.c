@@ -3,6 +3,16 @@
 
 #include <string.h>
 
+const char *const fzn_person_kind_names[FZN_PERSON_KIND_NAMES] = {
+	"", "name", "email", "phone", "address", "org", "title", "url", "birthday", "note", "nickname", "contact", "uid",
+	"other"
+};
+
+int fzn_person_kind_known(int kind)
+{
+	return kind >= FZN_PERSON_NAME && kind <= FZN_PERSON_OTHER;
+}
+
 /* ---- the entry: an item, of the address book's kinds (sec 1625) -------- */
 
 void fzn_person_begin(fzn_person_builder_t *b, uint8_t *scratch, size_t cap)

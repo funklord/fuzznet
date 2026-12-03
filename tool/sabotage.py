@@ -6865,7 +6865,7 @@ SABOTAGES = [
 	(
 		"import-run-dedups",
 		"notes/import.c",
-		"\tif (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON) {\n\t\tint before = imported_before(run, e);\n",
+		"\tif (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON || e->content_type == FZN_NOTE_TYPE_EVENT) {\n\t\tint before = imported_before(run, e);\n",
 		"\tif (0) {\n\t\tint before = imported_before(run, e);\n",
 		"a second import of the same export doubles every note -- sec 429",
 	),
@@ -7523,8 +7523,8 @@ SABOTAGES = [
 	(
 		"notebook-person-saved-as-text",
 		'gui/notebook_view.cpp',
-		"\t\tif (m_is_person && person_parse(m_body->toPlainText(), &text, &why) != 1) {",
-		"\t\tif (0 && m_is_person && person_parse(m_body->toPlainText(), &text, &why) != 1) {",
+		"\t\tif (m_item_type && item_parse(m_item_type, m_body->toPlainText(), &text, &why) != 1) {",
+		"\t\tif (0 && m_item_type && item_parse(m_item_type, m_body->toPlainText(), &text, &why) != 1) {",
 		"an address-book entry's lines are saved as its text, which is no entry, and every edit is refused without a reason -- sec 1624",
 	),
 	(
@@ -13339,6 +13339,27 @@ SABOTAGES = [
 		"a Latin-1 address is stored as bytes that are not UTF-8, and shows as replacement characters -- sec 1622",
 	),
 	(
+		"event-without-a-start",
+		'pim/event.c',
+		"\t\tif (f.kind == FZN_EVENT_START)\n\t\t\treturn 1;\n\treturn 0;",
+		"\t\tif (f.kind == FZN_EVENT_START)\n\t\t\treturn 1;\n\treturn 1;",
+		"an event with no start is kept, and lists on no day -- sec 1626",
+	),
+	(
+		"item-lines-newline-not-read",
+		'pim/item_lines.c',
+		"\t\t\t\tvalue[v++] = text[i] == 'n' ? (uint8_t)'\\n' : (uint8_t)text[i];",
+		"\t\t\t\tvalue[v++] = (uint8_t)text[i];",
+		"an edited note's newlines come back as the letter n, every multi-line field run together -- sec 1626",
+	),
+	(
+		"event-start-loses-its-zone",
+		'pim/event_ical.c',
+		"\t\t\tif (MAPPED[i].zoned && param_is(&l->param[p], \"TZID\")) {",
+		"\t\t\tif (0 && MAPPED[i].zoned && param_is(&l->param[p], \"TZID\")) {",
+		"an event's start is kept without its time zone, so a meeting at 09:00 in Stockholm is read as one at 09:00 nowhere -- sec 1626",
+	),
+	(
 		"person-writes-a-kind-it-does-not-know",
 		'pim/person.c',
 		"\tif (b && (kind < FZN_PERSON_NAME || kind > FZN_PERSON_OTHER)) {",
@@ -13369,7 +13390,7 @@ SABOTAGES = [
 	(
 		"person-import-dedupe-by-creation-time",
 		'notes/import.c',
-		"\t\t    || (e->content_type != FZN_NOTE_TYPE_PERSON && meta.created_at_ms != e->created_at_ms))",
+		"\t\t    || (e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT\n\t\t        && meta.created_at_ms != e->created_at_ms))",
 		"\t\t    || meta.created_at_ms != e->created_at_ms)",
 		"an address book imported twice is imported twice, every entry a duplicate -- sec 1621",
 	),

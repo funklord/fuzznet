@@ -1896,6 +1896,42 @@ static void test_import_vcard(void)
 		snprintf(vline, sizeof(vline), "get note %s vcard", folder);
 		CHECK(ask(vline) == FZN_REPLY_ERROR, "a folder is no address-book entry");
 	}
+	/* A CALENDAR, sec 1626: its events imported into the same folder, a
+	 * second import writing nothing, one out again as iCalendar, and found
+	 * by its place as an event. */
+	{
+		static const char ics[] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+		                          "BEGIN:VEVENT\r\nDTSTART;TZID=Europe/Stockholm:20250310T090000\r\n"
+		                          "SUMMARY:Planning\r\nLOCATION:Room Tegner\r\nEND:VEVENT\r\n"
+		                          "BEGIN:VEVENT\r\nSUMMARY:No start\r\nEND:VEVENT\r\n"
+		                          "BEGIN:VJOURNAL\r\nSUMMARY:A journal\r\nEND:VJOURNAL\r\n"
+		                          "END:VCALENDAR\r\n";
+		char cal[96], eline[256], ev[65];
+		size_t k;
+		int efd;
+
+		snprintf(cal, sizeof(cal), "/tmp/fzn-notes-ics-XXXXXX");
+		efd = mkstemp(cal);
+		CHECK(efd >= 0 && close(efd) == 0 && put_file(cal, ics, sizeof(ics) - 1u), "fixture: a calendar");
+		snprintf(eline, sizeof(eline), "add import %s %s", folder, cal);
+		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 1 1 0 0 0", 13u),
+		      "its event and its journal imported, the journal undated, the event with no start refused");
+		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 1 1 1 0 0 0", 13u),
+		      "again: the event recognised by its fields, the undated journal imported again as sec 440 has it");
+		CHECK(fzn_search_query_init(&q, "tegner", 6u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
+		              && hits[0].n_facets >= 1u && !strcmp(hits[0].facets[0].value, "event"),
+		      "the event is found by its place, as an event");
+		for (k = 0; k < 32u && count; k++)
+			snprintf(ev + 2u * k, 3u, "%02x", hits[0].key[k]);
+		snprintf(eline, sizeof(eline), "get note %s ical", ev);
+		CHECK(ask(eline) == FZN_REPLY_OK && has("BEGIN:VEVENT%0d%0aSUMMARY:Planning")
+		              && has("DTSTART;TZID=Europe/Stockholm:20250310T090000"),
+		      "and written out as a VEVENT");
+		snprintf(eline, sizeof(eline), "get note %s vcard", ev);
+		CHECK(ask(eline) == FZN_REPLY_ERROR, "an event is no address-book entry");
+		CHECK(unlink(cal) == 0, "cleanup: the calendar");
+	}
 	/* A NEW ENTRY, sec 1624: `add person`, begun with no fields; its text
 	 * is an entry's or not set at all. */
 	{

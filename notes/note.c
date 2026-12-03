@@ -6,6 +6,7 @@
 
 #include "../session/commitment.h"
 #include "../pim/person.h"
+#include "../pim/event.h"
 
 #include "../wire/bytes.h"
 
@@ -21,6 +22,7 @@ int fzn_note_type_known(uint16_t content_type)
 	case FZN_NOTE_TYPE_FOLDER:
 	case FZN_NOTE_TYPE_ATTACHMENT:
 	case FZN_NOTE_TYPE_PERSON:
+	case FZN_NOTE_TYPE_EVENT:
 		return 1;
 	default:
 		/* Including the reserved type, and every type a newer host may
@@ -37,8 +39,9 @@ int fzn_note_type_writable(uint16_t content_type)
 	case FZN_NOTE_TYPE_FOLDER:
 	/* WRITABLE SINCE sec 1000: a file in a folder, for browsing. */
 	case FZN_NOTE_TYPE_ATTACHMENT:
-	/* AND sec 1621: an address-book entry. */
+	/* AND sec 1621: an address-book entry; and sec 1626, an event. */
 	case FZN_NOTE_TYPE_PERSON:
+	case FZN_NOTE_TYPE_EVENT:
 		return 1;
 	default:
 		return 0;
@@ -86,6 +89,13 @@ fzn_note_err_t fzn_note_shape_ok(uint16_t content_type, const fzn_note_t *note)
 		 * would list as a blank row, and a text that is not one entry
 		 * would read as fields on one host and nothing on another. */
 		if (!note->title_len || !note->text || !fzn_person_valid(note->text, note->text_len))
+			return FZN_NOTE_ERR_PARTITION;
+		return FZN_NOTE_OK;
+	case FZN_NOTE_TYPE_EVENT:
+		/* ITS FIELDS, A START AMONG THEM, sec 1626: an event on no day
+		 * would list on none. A summary may be empty, as iCalendar's
+		 * may. */
+		if (!note->text || !fzn_event_valid(note->text, note->text_len))
 			return FZN_NOTE_ERR_PARTITION;
 		return FZN_NOTE_OK;
 	default:

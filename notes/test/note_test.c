@@ -5,6 +5,7 @@
 #include "../note.h"
 #include "../../session/commitment.h"
 #include "../../pim/person.h"
+#include "../../pim/event.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -356,7 +357,7 @@ static void test_writable_is_narrower_than_known(void)
 	/* NOTHING WRITABLE THAT IS NOT KNOWN, over the registry and past it. */
 	{
 		int wider = 0;
-		for (unsigned t = 0; t <= 0x0006u; t++)
+		for (unsigned t = 0; t <= 0x0007u; t++)
 			if (fzn_note_type_writable((uint16_t)t) && !fzn_note_type_known((uint16_t)t)) wider++;
 		CHECK(wider == 0);
 	}
@@ -416,6 +417,14 @@ static void test_a_person_is_a_name_and_an_entry(void)
 	n.text_len = len;
 	n.title_len = 0u;
 	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_PERSON, &n) == FZN_NOTE_ERR_PARTITION);
+	/* AN EVENT, sec 1626: an item with a start; its summary may be empty. */
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_EVENT, &n) == FZN_NOTE_ERR_PARTITION);
+	fzn_item_begin(&b, scratch, sizeof(scratch));
+	fzn_item_add(&b, FZN_EVENT_START, 0, NULL, 0u, (const uint8_t *)"20250101", 8u);
+	CHECK(fzn_item_finish(&b, body, sizeof(body), &len));
+	n.text_len = len;
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_EVENT, &n) == FZN_NOTE_OK);
+	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_EVENT) == 1);
 }
 
 /*
