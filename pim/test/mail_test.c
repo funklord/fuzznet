@@ -1,0 +1,173 @@
+/*
+ * mail_test -- a mail message read, project.md sec 1635: headers unfolded
+ * and found in any case; RFC 2047's words in UTF-8, Latin-1 and Q and B,
+ * the space between two dropped and an unknown charset left as written;
+ * the Message-ID; dates with and without a day's name, an obsolete zone
+ * and a two-digit year; the text of a plain message, of a multipart one
+ * with a quoted-printable Latin-1 part, of a base64 one, an attachment
+ * passed over, a tree deeper than the bound not walked, and a first text
+ * past the room refused rather than a later one answered.
+ */
+#include "../mail.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                              \
+	do {                                                                           \
+		checks++;                                                              \
+		if (!(cond)) {                                                         \
+			failures++;                                                    \
+			fprintf(stderr, "  FAIL mail_test.c:%d: %s\n", __LINE__, what); \
+		}                                                                      \
+	} while (0)
+
+static char out[65536];
+static size_t out_len;
+
+static int is(const char *want)
+{
+	return out_len == strlen(want) && !memcmp(out, want, out_len);
+}
+
+#define M(s) ((const uint8_t *)(s)), (sizeof(s) - 1u)
+
+static const char plain[] = "From: Grace Hopper <grace@example.org>\r\n"
+                            "To: Anna <anna@example.org>\r\n"
+                            "Subject: the compiler,\r\n"
+                            "  at last\r\n"
+                            "message-id:  <1234.5678@example.org>\r\n"
+                            "Date: Tue, 3 Dec 2024 09:15:00 +0100\r\n"
+                            "\r\n"
+                            "It runs.\r\n";
+
+static void test_headers(void)
+{
+	size_t head = fzn_mail_body_at(M(plain));
+
+	CHECK(head == sizeof(plain) - 1u - 10u, "the body starts after the empty line");
+	CHECK(fzn_mail_header((const uint8_t *)plain, head, "subject", 0, out, sizeof(out), &out_len)
+	              && is("the compiler,  at last"),
+	      "a folded header unfolded, its white space kept");
+	CHECK(fzn_mail_header((const uint8_t *)plain, head, "FROM", 0, out, sizeof(out), &out_len)
+	              && is("Grace Hopper <grace@example.org>"),
+	      "found in any case");
+	CHECK(!fzn_mail_header((const uint8_t *)plain, head, "cc", 0, out, sizeof(out), &out_len), "none absent");
+	CHECK(fzn_mail_message_id(M(plain), out, sizeof(out), &out_len) && is("1234.5678@example.org"),
+	      "the Message-ID, its brackets off");
+	CHECK(fzn_mail_text(M(plain), out, sizeof(out), &out_len) && is("It runs.\r\n"),
+	      "a message with no Content-Type is plain text");
+	{
+		static const char lf[] = "Subject: one\nX: y\n\nbody\n";
+
+		CHECK(fzn_mail_body_at(M(lf)) == sizeof(lf) - 1u - 5u
+		              && fzn_mail_header((const uint8_t *)lf, 18u, "x", 0, out, sizeof(out), &out_len) && is("y"),
+		      "LF line ends read as CR LF");
+	}
+}
+
+static void test_words(void)
+{
+	static const char a[] = "=?utf-8?Q?Gr=C3=A5_morgon?= =?ISO-8859-1?B?5OT2?= and =?koi8-r?B?AAA=?= done";
+
+	CHECK(fzn_mail_words(a, sizeof(a) - 1u, out, sizeof(out), &out_len)
+	              && is("Gr\xc3\xa5 morgon\xc3\xa4\xc3\xa4\xc3\xb6 and =?koi8-r?B?AAA=?= done"),
+	      "Q and B words decoded to UTF-8, the space between two dropped, an unknown charset left as written");
+	CHECK(fzn_mail_words("a  b", 4u, out, sizeof(out), &out_len) && is("a  b"), "plain text kept");
+	CHECK(fzn_mail_words("=?utf-8?q?x?= y", 15u, out, sizeof(out), &out_len) && is("x y"),
+	      "the space after a word before plain text kept");
+	CHECK(fzn_mail_words("=?windows-1252?Q?=80?=", 22u, out, sizeof(out), &out_len) && is("\xe2\x82\xac"),
+	      "Windows-1252's euro");
+}
+
+static void test_dates(void)
+{
+	static const char d1[] = "Date: Tue, 3 Dec 2024 09:15:00 +0100\r\n\r\n";
+	static const char d2[] = "Date: 3 Dec 2024 08:15 GMT\r\n\r\n";
+	static const char d3[] = "Date: Tue, 03 Dec 24 03:15:00 EST (Eastern)\r\n\r\n";
+	static const char d4[] = "Date: tomorrow\r\n\r\n";
+	static const char d5[] = "Date: Mon, 2 Dec 2024 23:15:00 -0900\r\n\r\n";
+	int64_t t = 0;
+
+	CHECK(fzn_mail_date(M(d1), &t) && t == 1733213700, "a full date, its zone taken off");
+	CHECK(fzn_mail_date(M(d2), &t) && t == 1733213700, "no day's name, no seconds, GMT");
+	CHECK(fzn_mail_date(M(d3), &t) && t == 1733213700, "a two-digit year, an American zone, a comment");
+	CHECK(!fzn_mail_date(M(d4), &t), "a date that does not read refused");
+	CHECK(fzn_mail_date(M(d5), &t) && t == 1733213700, "a zone west of Greenwich, the day before");
+}
+
+static void test_mime(void)
+{
+	static const char alt[] = "MIME-Version: 1.0\r\n"
+	                          "Content-Type: multipart/mixed; boundary=\"outer b\"\r\n"
+	                          "\r\n"
+	                          "preamble\r\n"
+	                          "--outer b\r\n"
+	                          "Content-Type: multipart/alternative;\r\n"
+	                          "  boundary=inner\r\n"
+	                          "\r\n"
+	                          "--inner\r\n"
+	                          "Content-Type: text/html\r\n"
+	                          "\r\n"
+	                          "<p>no</p>\r\n"
+	                          "--inner\r\n"
+	                          "Content-Type: text/plain; charset=ISO-8859-1\r\n"
+	                          "Content-Transfer-Encoding: quoted-printable\r\n"
+	                          "\r\n"
+	                          "R=E4ksm=F6rg=E5s, a long line wrapped =\r\n"
+	                          "here.\r\n"
+	                          "--inner--\r\n"
+	                          "--outer b\r\n"
+	                          "Content-Type: text/plain\r\n"
+	                          "Content-Disposition: attachment; filename=a.txt\r\n"
+	                          "\r\n"
+	                          "the attachment\r\n"
+	                          "--outer b--\r\n";
+	static const char b64[] = "Content-Type: text/plain; charset=utf-8\r\n"
+	                          "Content-Transfer-Encoding: base64\r\n"
+	                          "\r\n"
+	                          "R3LDpSBt\r\nb3Jnb24=\r\n";
+	static const char attached[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+	                               "--x\r\nContent-Type: text/plain\r\nContent-Disposition: attachment\r\n\r\nno\r\n"
+	                               "--x--\r\n";
+	char deep[4096];
+	size_t k = 0, i;
+
+	CHECK(fzn_mail_text(M(alt), out, sizeof(out), &out_len)
+	              && is("R\xc3\xa4ksm\xc3\xb6rg\xc3\xa5s, a long line wrapped here."),
+	      "the plain alternative read: quoted-printable undone, Latin-1 made UTF-8, the html passed over");
+	CHECK(fzn_mail_text(M(b64), out, sizeof(out), &out_len) && is("Gr\xc3\xa5 morgon"), "base64 undone");
+	CHECK(!fzn_mail_text(M(attached), out, sizeof(out), &out_len), "an attachment is no text");
+	for (i = 0; i < 12u; i++)
+		k += (size_t)snprintf(deep + k, sizeof(deep) - k, "Content-Type: multipart/mixed; boundary=b%zu\r\n\r\n--b%zu\r\n",
+		                      i, i);
+	k += (size_t)snprintf(deep + k, sizeof(deep) - k, "Content-Type: text/plain\r\n\r\ndeep\r\n");
+	for (i = 12u; i-- > 0;)
+		k += (size_t)snprintf(deep + k, sizeof(deep) - k, "--b%zu--\r\n", i);
+	CHECK(!fzn_mail_text((const uint8_t *)deep, k, out, sizeof(out), &out_len), "a tree deeper than the bound not walked");
+	CHECK(!fzn_mail_text(M(alt), out, 10u, &out_len), "a text past the room refused");
+	{
+		static const char two[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+		                          "--x\r\nContent-Type: text/plain\r\n\r\nthe first, a long text\r\n"
+		                          "--x\r\nContent-Type: text/plain\r\n\r\nshort\r\n--x--\r\n";
+
+		CHECK(!fzn_mail_text(M(two), out, 10u, &out_len),
+		      "the first text past the room is refused, not answered by a later part that fits (mail_fuzz)");
+	}
+}
+
+int main(void)
+{
+	test_headers();
+	test_words();
+	test_dates();
+	test_mime();
+	if (failures) {
+		fprintf(stderr, "mail_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("mail_test: all %d checks passed\n", checks);
+	return 0;
+}

@@ -360,7 +360,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              record/record.c record/journal.c record/sync.c record/exchange.c \
              record/ledger.c \
              state/state.c state/scope.c state/setting.c state/schema.c notes/note.c notes/text.c \
-             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c pim/content_line.c pim/recur.c pim/tz.c pim/item.c pim/item_lines.c pim/person.c pim/person_vcard.c pim/event.c pim/event_ical.c pim/ical.c pim/task.c pim/task_ical.c pim/alarm.c \
+             notes/store.c notes/view.c notes/author.c notes/purge.c notes/import.c pim/content_line.c pim/recur.c pim/tz.c pim/item.c pim/item_lines.c pim/person.c pim/person_vcard.c pim/event.c pim/event_ical.c pim/ical.c pim/task.c pim/task_ical.c pim/alarm.c pim/mail.c \
              notes/sync.c notes/share.c notes/received.c \
              trust/trust.c \
              log/log.c log/capture.c log/entry.c log/ring.c log/retain.c log/thin.c log/cause.c log/view.c \
@@ -464,7 +464,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              record/record.h record/journal.h record/sync.h record/exchange.h \
              record/ledger.h \
              state/state.h state/scope.h state/setting.h state/schema.h notes/note.h notes/text.h \
-             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h pim/recur.h pim/tz.h pim/item.h pim/item_lines.h pim/person.h pim/event.h pim/ical.h pim/task.h pim/alarm.h \
+             notes/store.h notes/view.h notes/author.h notes/purge.h notes/import.h pim/content_line.h pim/recur.h pim/tz.h pim/item.h pim/item_lines.h pim/person.h pim/event.h pim/ical.h pim/task.h pim/alarm.h pim/mail.h \
              notes/sync.h notes/share.h notes/received.h \
              trust/trust.h \
              log/log.h log/capture.h log/entry.h log/ring.h log/retain.h log/thin.h log/cause.h log/view.h \
@@ -553,7 +553,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              persist/test/persist_fuzz.c \
              wire/test/relay_fuzz.c \
              wire/test/json_fuzz.c \
-             pim/test/content_line_test.c pim/test/recur_test.c pim/test/tz_test.c pim/test/person_test.c pim/test/event_test.c pim/test/alarm_test.c \
+             pim/test/content_line_test.c pim/test/recur_test.c pim/test/tz_test.c pim/test/person_test.c pim/test/event_test.c pim/test/alarm_test.c pim/test/mail_test.c pim/test/mail_fuzz.c \
              log/test/log_fuzz.c \
              persist/test/persist_kat_test.c \
              spool/test/spool_test.c \
@@ -941,6 +941,8 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/pim/test/person_test \
              $(BUILD_DIR)/pim/test/event_test \
              $(BUILD_DIR)/pim/test/alarm_test \
+             $(BUILD_DIR)/pim/test/mail_test \
+             $(BUILD_DIR)/pim/test/mail_fuzz \
              $(BUILD_DIR)/log/test/log_fuzz
 
 # ---------------------------------------------------------------------------
@@ -4726,6 +4728,16 @@ $(BUILD_DIR)/pim/test/event_test: $(BUILD_DIR)/pim/test/event_test.o $(BUILD_DIR
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# A mail message read, sec 1635: the reader and its fuzz harness link it
+# alone.
+$(BUILD_DIR)/pim/test/mail_test: $(BUILD_DIR)/pim/test/mail_test.o $(BUILD_DIR)/pim/mail.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+$(BUILD_DIR)/pim/test/mail_fuzz: $(BUILD_DIR)/pim/test/mail_fuzz.o $(BUILD_DIR)/pim/mail.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # When an event's or a task's alarm fires, sec 1630.
 $(BUILD_DIR)/pim/test/alarm_test: $(BUILD_DIR)/pim/test/alarm_test.o $(BUILD_DIR)/pim/alarm.o \
                                   $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task.o \
@@ -6990,6 +7002,7 @@ FUZZ_BINS := $(BUILD_DIR)/chunk/test/reassembly_fuzz \
              $(BUILD_DIR)/sticker/test/sticker_fuzz \
              $(BUILD_DIR)/node/test/group_fuzz \
              $(BUILD_DIR)/notes/test/note_fuzz \
+             $(BUILD_DIR)/pim/test/mail_fuzz \
              $(BUILD_DIR)/notes/test/notes_sync_fuzz \
              $(BUILD_DIR)/node/test/reconcile_fuzz \
              $(BUILD_DIR)/node/test/votes_fuzz \

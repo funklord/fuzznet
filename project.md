@@ -82435,3 +82435,63 @@ Four sabotages were run by hand and each was caught:
 - Preferred dropped;
 - the lines left visible;
 - the `#K` entry not offered.
+
+## 1635. A mail message read
+
+Step 6 of sec 1616 is mail storage. Its first half is reading a message;
+the transport is the holder's question there and blocks none of this.
+`pim/mail.h` reads an RFC 5322 message as a file holds it, with CR LF or
+LF line ends. It answers five things:
+
+- **a header**, by name in any case, unfolded: the line breaks go and
+  the white space that folded the header stays (RFC 5322 section
+  2.2.3);
+- **RFC 2047's encoded words** in a header, Q and B, decoded to UTF-8.
+  The white space between two adjacent words is dropped, as section 6.2
+  says. A word in a charset not read here is left as written;
+- **the Message-ID**, its brackets taken off. This is the key that will
+  merge copies of one message held by two hosts;
+- **the date** as UTC. The day's name is optional, a two-digit year is
+  read as section 4.3 says, the American zone names are read, any other
+  obsolete zone is read as -0000, and comments are passed over;
+- **the text**: the MIME tree walked to the first text/plain part that
+  is not an attachment. Quoted-printable or base64 is undone, and the
+  charset is made UTF-8.
+
+**The charsets read** are UTF-8, US-ASCII, ISO-8859-1 and Windows-1252,
+which cover nearly all of a European's mail. A text in another charset
+is refused rather than shown as mojibake, and so is a word left as
+written. More can be added as tables when mail in them arrives.
+
+**It reads a stranger's bytes**, so it allocates nothing and reads
+within the message's own length. It does not walk a MIME tree deeper than
+`FZN_MAIL_DEPTH_MAX` (8). Its answer does not depend on the room it is
+given: a text that does not fit is refused, not cut. `mail_fuzz` found
+the one place where it did depend on the room. A first text part too
+long for the room was passed over, and the next text part that fit was
+answered as though it were the message's text. Running out of room now
+ends the walk.
+
+**Tests:**
+
+- `mail_test`, 22 checks:
+  - headers folded, in any case, and with LF line ends;
+  - encoded words in three charsets, and one in an unknown charset;
+  - Message-ID;
+  - five dates, one west of Greenwich;
+  - a nested multipart with an HTML alternative, a quoted-printable
+    Latin-1 part and an attachment;
+  - base64;
+  - an attachment alone;
+  - a tree twelve deep;
+  - the first text past the room.
+- `mail_fuzz` mutates four real shapes and feeds random bytes. It
+  checks that nothing is written past the room, and that a text read
+  again with exactly its own length as the room is the same bytes,
+  while one byte less is refused.
+
+Six sabotages were run by hand and each was caught. The zone-sign
+sabotage was caught only after a date west of Greenwich was added.
+
+**Next:** a MAIL note type keyed by Message-ID, with `.eml` and mbox
+import and search.

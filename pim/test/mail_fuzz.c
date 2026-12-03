@@ -1,0 +1,183 @@
+/*
+ * A fuzz harness for the mail reader, pim/mail.c, sec 1635. A message
+ * comes from another person's server, so every byte is untrusted: a reader
+ * that reads past a header, a part or its own buffer is a crash a stranger
+ * can send. This asks, of messages mutated from real shapes -- folded
+ * headers, encoded words, nested multiparts, quoted-printable and base64
+ * -- and of random bytes:
+ *
+ *   1. NOTHING IS WRITTEN PAST THE ROOM GIVEN. Each call is handed a room
+ *      with a canary after it; the canary must survive, and a length
+ *      answered must be within the room (the sanitizer build makes reads
+ *      past the input bite too).
+ *   2. THE ROOM DOES NOT CHANGE THE ANSWER. A text read, then read again
+ *      with exactly its own length as the room, is the same bytes; with one
+ *      byte less it is refused, not cut.
+ *
+ * Floors: enough mutated messages must still give their text, and enough
+ * must be refused, or the run tested only one side.
+ */
+
+#include "../mail.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FUZZ_DEFAULT_CASES 20000u
+#define FUZZ_MIN_CASES 1000u
+#define MSG_MAX 4096u
+#define ROOM 8192u
+#define CANARY 0xa5u
+
+static const char *const seeds[] = {
+	"From: =?utf-8?Q?Gr=C3=A5?= <a@b>\r\nSubject: one,\r\n two\r\nMessage-ID: <x@y>\r\n"
+	"Date: Tue, 3 Dec 2024 09:15:00 +0100\r\n\r\nbody\r\n",
+	"Content-Type: multipart/mixed; boundary=\"o b\"\r\n\r\n--o b\r\n"
+	"Content-Type: multipart/alternative; boundary=i\r\n\r\n--i\r\nContent-Type: text/html\r\n\r\n<p>\r\n"
+	"--i\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
+	"R=E4k =\r\nsm=F6r\r\n--i--\r\n--o b\r\nContent-Disposition: attachment\r\n\r\nx\r\n--o b--\r\n",
+	"Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\nR3LDpSBt\r\nb3Jnb24=\r\n",
+	"Subject: =?windows-1252?B?gA==?= =?koi8-r?Q?x?=\nDate: 3 Dec 24 08:15 EST (x)\n\nlf only\n",
+};
+
+static const char splice[] = "\r\n=?-:;\" \t_<>()b=Q?B";
+
+struct coverage {
+	unsigned long text, refused;
+};
+
+static uint32_t next(uint32_t *s)
+{
+	*s ^= *s << 13;
+	*s ^= *s >> 17;
+	*s ^= *s << 5;
+	return *s;
+}
+
+static unsigned long floor_of(unsigned long cases, unsigned long per)
+{
+	return cases / per ? cases / per : 1u;
+}
+
+static int canary_held(const uint8_t *room, size_t cap)
+{
+	size_t i;
+
+	for (i = cap; i < cap + 64u; i++)
+		if (room[i] != CANARY)
+			return 0;
+	return 1;
+}
+
+static int fuzz_one(uint32_t seed, struct coverage *cov)
+{
+	static uint8_t msg[MSG_MAX], room[ROOM + 64u], again[ROOM + 64u];
+	uint32_t s = seed * 2654435761u + 1u;
+	size_t len, i, n, cap, got = 0, got2 = 0;
+	int64_t t;
+
+	if (next(&s) % 8u == 0u) {
+		len = next(&s) % MSG_MAX;
+		for (i = 0; i < len; i++)
+			msg[i] = (uint8_t)next(&s);
+	} else {
+		const char *base = seeds[next(&s) % (sizeof(seeds) / sizeof(seeds[0]))];
+
+		len = strlen(base);
+		memcpy(msg, base, len);
+		for (n = next(&s) % 6u; n; n--) {
+			size_t at = len ? next(&s) % len : 0;
+
+			switch (next(&s) % 4u) {
+			case 0:
+				msg[at] = (uint8_t)next(&s);
+				break;
+			case 1:
+				msg[at] = (uint8_t)splice[next(&s) % (sizeof(splice) - 1u)];
+				break;
+			case 2:
+				len = at;
+				break;
+			default:
+				if (len < MSG_MAX) {
+					memmove(msg + at + 1u, msg + at, len - at);
+					msg[at] = (uint8_t)splice[next(&s) % (sizeof(splice) - 1u)];
+					len++;
+				}
+			}
+		}
+	}
+	cap = 1u + next(&s) % ROOM;
+	(void)fzn_mail_body_at(msg, len);
+	memset(room, CANARY, sizeof(room));
+	if (fzn_mail_header(msg, fzn_mail_body_at(msg, len), "subject", 0, (char *)room, cap, &got) && got > cap)
+		return 1;
+	if (!canary_held(room, cap))
+		return 1;
+	if (got <= cap) {
+		static char words[ROOM + 64u];
+		size_t wn = 0;
+
+		memset(words, CANARY, sizeof(words));
+		if (fzn_mail_words((const char *)room, got, words, cap, &wn) && wn > cap)
+			return 1;
+		if (!canary_held((const uint8_t *)words, cap))
+			return 1;
+	}
+	memset(room, CANARY, sizeof(room));
+	if (fzn_mail_message_id(msg, len, (char *)room, cap, &got) && got > cap)
+		return 1;
+	if (!canary_held(room, cap))
+		return 1;
+	(void)fzn_mail_date(msg, len, &t);
+	memset(room, CANARY, sizeof(room));
+	if (fzn_mail_text(msg, len, (char *)room, ROOM, &got)) {
+		if (got > ROOM || !canary_held(room, ROOM))
+			return 1;
+		cov->text++;
+		memset(again, CANARY, sizeof(again));
+		if (!fzn_mail_text(msg, len, (char *)again, got, &got2) || got2 != got || memcmp(room, again, got) != 0
+		    || !canary_held(again, got))
+			return 1;
+		if (got && fzn_mail_text(msg, len, (char *)again, got - 1u, &got2))
+			return 1;
+	} else {
+		if (!canary_held(room, ROOM))
+			return 1;
+		cov->refused++;
+	}
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	unsigned long cases = FUZZ_DEFAULT_CASES, c;
+	struct coverage cov = { 0, 0 };
+
+	if (argc > 1) {
+		cases = strtoul(argv[1], NULL, 10);
+		if (cases == 0)
+			cases = FUZZ_DEFAULT_CASES;
+	}
+	if (cases < FUZZ_MIN_CASES) {
+		printf("mail_fuzz: %lu cases is below FUZZ_MIN_CASES (%u), so this run will not report success. "
+		       "Re-run with %u or more.\n",
+		       cases, (unsigned)FUZZ_MIN_CASES, (unsigned)FUZZ_MIN_CASES);
+		return 1;
+	}
+	for (c = 0; c < cases; c++)
+		if (fuzz_one((uint32_t)c + 1u, &cov)) {
+			printf("mail_fuzz: FAILED on case %lu (seed %lu)\n", c, c + 1u);
+			return 1;
+		}
+	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 8u)) {
+		printf("mail_fuzz: REACHED TOO LITTLE -- %lu texts read, %lu refused in %lu cases.\n", cov.text,
+		       cov.refused, cases);
+		return 1;
+	}
+	printf("mail_fuzz: %lu cases, %lu texts read and read again the same in their own room, %lu refused\n", cases,
+	       cov.text, cov.refused);
+	return 0;
+}
