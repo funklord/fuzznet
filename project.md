@@ -59,7 +59,12 @@ listener port spans (`150e3106`).
   edited in the notebook (secs 1621-1624), one field layout for every
   item (sec 1625), and calendar events with iCalendar in and out (sec
   1626), made by hand (sec 1628), tasks (sec 1629), and when an alarm
-  fires (sec 1630), said by the host as it comes (sec 1632). The
+  fires (sec 1630), said by the host as it comes (sec 1632) and in the
+  notebook (sec 1638), tasks marked done (sec 1641); fields edited as
+  rows (sec 1634); the agenda, as a verb, a client call and a week's
+  widget (secs 1637, 1639); mail read and kept as notes, .eml and mbox
+  in, a message past a note kept with its attachments as files (secs
+  1635, 1636, 1640). The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -82775,3 +82780,30 @@ the node's import bound.
 Five sabotages were run by hand and each was caught: never split,
 written out without its parts, a forged header taken, parts not shared,
 and a part with no body split.
+
+## 1641. A task done
+
+A task (sec 1629) could be made and edited, but not finished. `set note
+ID done` rewrites its fields through `fzn_task_mark` (`pim/task.h`):
+
+- **done:** STATUS is COMPLETED, and COMPLETED is stamped with the
+  node's time in UTC;
+- **not done again** (`set note ID undone`): STATUS is NEEDS-ACTION, and
+  the COMPLETED stamp goes.
+
+Every other field keeps its place. The UTC stamp is computed from days
+since 1970, with no libc time and no locale. A note that is no task is
+refused. The notebook shows a task a Mark done button, turned round to
+Mark not done by the task's own status as its lines read.
+
+**Tests:**
+
+- `event_test`: done keeps the other fields and stamps the time;
+  undone; a text that is no item.
+- `notes_test`: through the verb, out as iCalendar, and a folder
+  refused.
+- `notebook_view_test`: the button, turned round and back, and absent
+  on a note.
+
+Three sabotages were run by hand and each was caught: the old status
+kept, undone marking done, and the button never turning.

@@ -2054,6 +2054,18 @@ static void test_import_vcard(void)
 		CHECK(ask(tline) == FZN_REPLY_OK && !strncmp(detail_of(), "7 0 ", 4u), "of the TASK type");
 		snprintf(tline, sizeof(tline), "get note %s ical", made);
 		CHECK(ask(tline) == FZN_REPLY_OK && has("BEGIN:VTODO%0d%0aSUMMARY:Taxes%0d%0aEND:VTODO"), "with no fields");
+		/* DONE AND UNDONE, sec 1641. */
+		snprintf(tline, sizeof(tline), "set note %s done", made);
+		CHECK(ask(tline) == FZN_REPLY_OK, "marked done");
+		snprintf(tline, sizeof(tline), "get note %s ical", made);
+		CHECK(ask(tline) == FZN_REPLY_OK && has("STATUS:COMPLETED%0d%0aCOMPLETED:"), "done, and when");
+		snprintf(tline, sizeof(tline), "set note %s undone", made);
+		CHECK(ask(tline) == FZN_REPLY_OK, "marked undone");
+		snprintf(tline, sizeof(tline), "get note %s ical", made);
+		CHECK(ask(tline) == FZN_REPLY_OK && has("STATUS:NEEDS-ACTION") && !has("COMPLETED:"),
+		      "needing action again, no completion");
+		snprintf(tline, sizeof(tline), "set note %s done", folder);
+		CHECK(ask(tline) == FZN_REPLY_ERROR, "a folder is no task to mark done");
 	}
 	/* THE ALARM QUEUE, sec 1632: the soonest alarm among the events and
 	 * tasks, two coming at one instant both told, the next after them, and

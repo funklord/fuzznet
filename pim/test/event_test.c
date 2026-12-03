@@ -329,6 +329,44 @@ static void test_mangled(void)
 	CHECK(bad == 0u, "cut and mangled, every event taken is valid, and no more than the file holds");
 }
 
+/* A body's field of `kind`, its first. */
+static int body_field(const uint8_t *body, size_t len, int kind, fzn_item_field_t *out)
+{
+	size_t i;
+
+	for (i = 0; fzn_item_field(body, len, i, out); i++)
+		if (out->kind == kind)
+			return 1;
+	return 0;
+}
+
+/* A TASK DONE AND UNDONE, sec 1641. */
+static void test_task_done(void)
+{
+	static uint8_t scratch[4096], body[4096], marked[4096], again[4096];
+	fzn_item_builder_t b;
+	fzn_item_field_t f;
+	size_t len = 0, mlen = 0, alen = 0;
+
+	fzn_item_begin(&b, scratch, sizeof(scratch));
+	fzn_item_add(&b, FZN_TASK_DUE, 0u, NULL, 0u, (const uint8_t *)"20250120", 8u);
+	fzn_item_add(&b, FZN_TASK_STATUS, 0u, NULL, 0u, (const uint8_t *)"IN-PROCESS", 10u);
+	fzn_item_add(&b, FZN_TASK_DESCRIPTION, 0u, NULL, 0u, (const uint8_t *)"forms", 5u);
+	CHECK(fzn_item_finish(&b, body, sizeof(body), &len) && !fzn_task_done(body, len), "fixture: a task under way");
+	CHECK(fzn_task_mark(body, len, 1, 1737380700, scratch, sizeof(scratch), marked, sizeof(marked), &mlen)
+	              && fzn_task_done(marked, mlen) && fzn_item_count(marked, mlen) == 4u
+	              && body_field(marked, mlen, FZN_TASK_COMPLETED, &f) && is(f.value, f.value_len, "20250120T134500Z")
+	              && body_field(marked, mlen, FZN_TASK_DUE, &f) && body_field(marked, mlen, FZN_TASK_DESCRIPTION, &f),
+	      "done: status COMPLETED, completed now in UTC, its other fields kept");
+	CHECK(fzn_task_mark(marked, mlen, 0, 1737380700, scratch, sizeof(scratch), again, sizeof(again), &alen)
+	              && !fzn_task_done(again, alen) && !body_field(again, alen, FZN_TASK_COMPLETED, &f)
+	              && body_field(again, alen, FZN_TASK_STATUS, &f) && is(f.value, f.value_len, "NEEDS-ACTION")
+	              && fzn_item_count(again, alen) == 3u,
+	      "undone: needs action, no completion");
+	CHECK(!fzn_task_mark((const uint8_t *)"plain", 5u, 1, 0, scratch, sizeof(scratch), marked, sizeof(marked), &mlen),
+	      "a text that is no item refused");
+}
+
 int main(void)
 {
 	test_read();
@@ -336,6 +374,7 @@ int main(void)
 	test_with_recurrence_and_zones();
 	test_lines();
 	test_task();
+	test_task_done();
 	test_mangled();
 	if (failures) {
 		fprintf(stderr, "event_test: %d of %d checks failed\n", failures, checks);

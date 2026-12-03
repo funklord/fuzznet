@@ -562,6 +562,35 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 			return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL)
 			                           : refuse(reply, cap, err);
 		}
+	/* A TASK DONE, or not, sec 1641: `set note ID done|undone`, its STATUS
+	 * and COMPLETED rewritten, every other field kept. */
+	if (is_word(field, field_len, "done") || is_word(field, field_len, "undone")) {
+		static uint8_t scratch[FZN_NOTE_TEXT_MAX], marked[FZN_NOTE_TEXT_MAX];
+		static fzn_note_t note;
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		size_t idx = 0, marked_len = 0;
+
+		if (left)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID done|undone");
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		node = find(n, id, &idx);
+		if (!node)
+			return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+		if (node->content_type != FZN_NOTE_TYPE_TASK)
+			return say(reply, cap, FZN_REPLY_ERROR, "not a task");
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK)
+			return say(reply, cap, FZN_REPLY_ERROR, "the task does not read");
+		err = read_note(n, &n->store, node, &meta, &note);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		if (!fzn_task_mark(note.text, note.text_len, is_word(field, field_len, "done"), (int64_t)(now(n) / 1000u),
+		                   scratch, sizeof(scratch), marked, sizeof(marked), &marked_len))
+			return say(reply, cap, FZN_REPLY_ERROR, "the task's fields do not read");
+		return set_text(n, id, marked, marked_len, reply, cap);
+	}
 	if (is_word(field, field_len, "title")) {
 		memset(&with, 0, sizeof(with));
 		with.title = at;

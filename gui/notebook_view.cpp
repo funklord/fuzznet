@@ -438,6 +438,18 @@ void fzn_notebook_view::show_item_form()
 	m_fields_bar->setVisible(item);
 	m_body->setVisible(!rows);
 	m_add_field->setEnabled(rows && !m_body->isReadOnly());
+	/* DONE OR NOT, by the task's own STATUS as its lines now read. */
+	{
+		QByteArray body;
+		QString why;
+		const bool task = m_item_type == FZN_NOTE_TYPE_TASK;
+		const bool done = task && item_parse(m_item_type, m_body->toPlainText(), &body, &why) == 1
+		                  && fzn_task_done(reinterpret_cast<const uint8_t *>(body.constData()), (size_t)body.size());
+
+		m_task_done->setVisible(task);
+		m_task_done->setEnabled(task && !m_body->isReadOnly());
+		m_task_done->setText(done ? QStringLiteral("Mark not done") : QStringLiteral("Mark done"));
+	}
 	m_as_lines->setText(m_lines_shown ? QStringLiteral("Edit as fields") : QStringLiteral("Edit as lines"));
 }
 
@@ -514,12 +526,17 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		m_add_field = new QPushButton(QStringLiteral("Add field"), m_fields_bar);
 		m_as_lines = new QPushButton(QStringLiteral("Edit as lines"), m_fields_bar);
 		m_add_field->setObjectName(QStringLiteral("add_field"));
+		m_task_done = new QPushButton(QStringLiteral("Mark done"), m_fields_bar);
+		m_task_done->setObjectName(QStringLiteral("task_done"));
+		bar->addWidget(m_task_done);
 		m_as_lines->setObjectName(QStringLiteral("as_lines"));
 		bar->addWidget(m_add_field);
 		bar->addWidget(m_as_lines);
 		m_fields_bar->setLayout(bar);
 		m_fields_bar->hide();
 		connect(m_add_field, &QPushButton::clicked, this, [this]() { add_field_row(0, false, QString(), QString()); });
+		connect(m_task_done, &QPushButton::clicked, this,
+		        [this]() { mark_done(m_task_done->text() == QStringLiteral("Mark done")); });
 		connect(m_as_lines, &QPushButton::clicked, this, [this]() {
 			if (m_lines_shown) {
 				m_lines_shown = false;
@@ -892,6 +909,23 @@ void fzn_notebook_view::on_event(const QString &subject, const QString &name)
 	set_status(line);
 	if (m_alarm)
 		m_alarm(name, title);
+}
+
+bool fzn_notebook_view::mark_done(bool done)
+{
+	QString why;
+
+	if (m_open.isEmpty() || m_item_type != FZN_NOTE_TYPE_TASK)
+		return false;
+	if (ask(QStringLiteral("set note %1 %2").arg(m_open, done ? QStringLiteral("done") : QStringLiteral("undone")),
+	        &why)
+	    != 1) {
+		fail(QStringLiteral("The task was not marked: %1").arg(why));
+		return false;
+	}
+	say(done ? QStringLiteral("Marked done.") : QStringLiteral("Marked not done."));
+	refresh();
+	return true;
 }
 
 void fzn_notebook_view::say(const QString &line)

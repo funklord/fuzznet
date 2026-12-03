@@ -13542,6 +13542,27 @@ SABOTAGES = [
 		"a mail with a malformed part is stored mangled, and does not join back -- sec 1640",
 	),
 	(
+		"task-mark-keeps-the-old-status",
+		'pim/task.c',
+		"\t\tif (f.kind != FZN_TASK_STATUS && f.kind != FZN_TASK_COMPLETED)",
+		"\t\tif (f.kind != FZN_TASK_COMPLETED)",
+		"a task marked done keeps its old status beside the new, and reads as both -- sec 1641",
+	),
+	(
+		"task-undone-marks-done",
+		'node/notes.c',
+		"\t\tif (!fzn_task_mark(note.text, note.text_len, is_word(field, field_len, \"done\"), (int64_t)(now(n) / 1000u),",
+		"\t\tif (!fzn_task_mark(note.text, note.text_len, 1, (int64_t)(now(n) / 1000u),",
+		"a task marked not done is marked done -- sec 1641",
+	),
+	(
+		"notebook-done-button-never-turns",
+		'gui/notebook_view.cpp',
+		"\t\tm_task_done->setText(done ? QStringLiteral(\"Mark not done\") : QStringLiteral(\"Mark done\"));",
+		"\t\tm_task_done->setText(QStringLiteral(\"Mark done\"));",
+		"a done task offers only Mark done, and cannot be undone from the notebook -- sec 1641",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",

@@ -41,6 +41,17 @@ extern const char *const fzn_task_kind_names[FZN_TASK_KIND_NAMES];
 /* Whether `len` bytes are a task: one item. */
 int fzn_task_valid(const uint8_t *body, size_t len);
 
+/* WHETHER IT IS DONE, sec 1641: its STATUS says COMPLETED. */
+int fzn_task_done(const uint8_t *body, size_t len);
+
+/* MARKED DONE, or not, sec 1641: `body` with its STATUS and COMPLETED
+ * fields replaced -- STATUS COMPLETED and COMPLETED at `now` (seconds since
+ * 1970 UTC) when `done`, STATUS NEEDS-ACTION and no COMPLETED when not --
+ * every other field kept in its order, built in `scratch`. 1 with
+ * `*out_len`, or 0 for a body that is no item or no room. */
+int fzn_task_mark(const uint8_t *body, size_t len, int done, int64_t now, uint8_t *scratch, size_t scratch_cap,
+                  uint8_t *out, size_t cap, size_t *out_len);
+
 /* VTODO as `pim/ical.h` reads and writes it, and the two calls an event
  * has, for a task. */
 extern const fzn_ical_component_t fzn_task_ical;

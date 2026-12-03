@@ -97,6 +97,9 @@ public:
 	 * desktop or phone notification, which a widget posting its own would
 	 * double. Other subjects are the host's refresh. */
 	void on_event(const QString &subject, const QString &name);
+	/* THE OPEN TASK marked done, or not, by the node (sec 1641): whether
+	 * it took it. */
+	bool mark_done(bool done);
 	void set_alarm(std::function<void(const QString &id, const QString &title)> alarm)
 	{
 		m_alarm = std::move(alarm);
@@ -275,6 +278,8 @@ private:
 	QWidget *m_fields_bar;
 	QPushButton *m_add_field;
 	QPushButton *m_as_lines;
+	/* A TASK DONE, or not again, sec 1641. */
+	QPushButton *m_task_done;
 	bool m_lines_shown = false;
 	bool m_syncing = false;
 	/* WHAT THE ROWS STAND FOR: the lines, the note and whether it could be

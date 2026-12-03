@@ -777,6 +777,30 @@ static void test_an_alarm_is_said(void)
 	CHECK(w.status() == QStringLiteral("Alarm: Ring the bell"), "and said in the status line");
 }
 
+/* A TASK MARKED DONE, and not again, sec 1641. */
+static void test_a_task_is_marked_done(void)
+{
+	QPushButton *done;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_task(QStringLiteral("Rent")), "fixture: a task");
+	done = w.findChild<QPushButton *>(QStringLiteral("task_done"));
+	CHECK(done && done->isVisibleTo(&w) && done->text() == QStringLiteral("Mark done"), "a task offers Mark done");
+	if (done)
+		done->click();
+	CHECK(w.body_text().contains(QStringLiteral("status: COMPLETED")) && w.body_text().contains(QStringLiteral("completed: "))
+	              && done && done->text() == QStringLiteral("Mark not done"),
+	      "done, and when, and the button turned round");
+	if (done)
+		done->click();
+	CHECK(w.body_text().contains(QStringLiteral("status: NEEDS-ACTION"))
+	              && !w.body_text().contains(QStringLiteral("completed: ")),
+	      "not done again");
+	CHECK(w.new_note(QStringLiteral("plain")) && done && !done->isVisibleTo(&w), "a note offers no Mark done");
+}
+
 static void test_the_trash_is_its_own_view(void)
 {
 	QString a, b;
@@ -1800,6 +1824,7 @@ int main(int argc, char **argv)
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();
 	test_an_alarm_is_said();
+	test_a_task_is_marked_done();
 	test_the_trash_is_its_own_view();
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();
