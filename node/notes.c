@@ -4102,6 +4102,145 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
 }
 
+/* ---- the address book as a list, sec 1646 ------------------------------ */
+
+/* WHAT A ROW IS SORTED BY: the name's first bytes, lowered as ASCII. */
+#define PERSON_KEY 48u
+
+struct person_row {
+	char key[PERSON_KEY];
+	uint32_t at;
+};
+
+static int people_by_name(const void *pa, const void *pb)
+{
+	const struct person_row *a = pa, *b = pb;
+	const int k = memcmp(a->key, b->key, PERSON_KEY);
+
+	/* BY NAME, case aside; then the id, so every host lists alike. */
+	return k ? k : memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
+}
+
+/* AN ENTRY's EMAIL OR PHONE as a row shows it: the preferred one, else the
+ * first. Empty for none. */
+static void person_pick(const fzn_note_t *note, int kind, const uint8_t **value, size_t *len)
+{
+	const size_t count = fzn_person_count(note->text, note->text_len);
+	fzn_person_field_t f;
+	size_t i;
+
+	*value = (const uint8_t *)"";
+	*len = 0;
+	for (i = 0; i < count; i++)
+		if (fzn_person_field(note->text, note->text_len, i, &f) && f.kind == kind && (!*len || f.pref)) {
+			*value = f.value;
+			*len = f.value_len;
+			if (f.pref)
+				return;
+		}
+}
+
+/* `list people [INDEX]`, sec 1646: every address-book entry, by name, a
+ * page at a time -- `ok TOTAL INDEX ID,EMAIL,PHONE,NAME ...`, the three
+ * escaped, EMAIL and PHONE the preferred one or else the first, empty for
+ * none. Trashed entries are not listed. */
+static size_t list_people(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_note_t note;
+	static char detail[FZN_REPLY_MAX];
+	struct person_row *rows = NULL;
+	const size_t limit = fzn_reply_ok_room(cap);
+	size_t count = 0, room = 0, i, used, index = 0, w_len = 0;
+	const uint8_t *w = NULL;
+	int m;
+
+	if (word(&at, &left, &w, &w_len))
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "list people [INDEX]");
+			index = (index * 10u) + (size_t)(w[i] - '0');
+		}
+	if (left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "list people [INDEX]");
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the address book");
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+		struct person_row r;
+		size_t k;
+
+		if (node->content_type != FZN_NOTE_TYPE_PERSON || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			continue;
+		memset(&r, 0, sizeof(r));
+		for (k = 0; k < note.title_len && k < PERSON_KEY; k++)
+			r.key[k] = (char)(note.title[k] >= 'A' && note.title[k] <= 'Z' ? note.title[k] + 32 : note.title[k]);
+		r.at = (uint32_t)i;
+		if (count == room) {
+			size_t more = room ? room * 2u : 64u;
+			struct person_row *grown = realloc(rows, more * sizeof(*grown));
+
+			if (!grown) {
+				free(rows);
+				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the address book");
+			}
+			rows = grown;
+			room = more;
+		}
+		rows[count++] = r;
+	}
+	if (index > count) {
+		free(rows);
+		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last entry");
+	}
+	if (count)
+		qsort(rows, count, sizeof(*rows), people_by_name);
+	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
+	if (m < 0 || (size_t)m >= limit) {
+		free(rows);
+		return 0;
+	}
+	used = (size_t)m;
+	for (i = index; i < count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		fzn_note_meta_t meta;
+		const uint8_t *email, *phone;
+		size_t email_len, phone_len, k, wrote = 0;
+
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			memset(&note, 0, sizeof(note));
+		person_pick(&note, FZN_PERSON_EMAIL, &email, &email_len);
+		person_pick(&note, FZN_PERSON_PHONE, &phone, &phone_len);
+		/* THE ROW WHOLE OR NOT AT ALL: one cut is the next page's. */
+		k = used;
+		if (k + 2u + (FZN_TREE_ID_LEN * 2u) >= limit)
+			break;
+		detail[k++] = ' ';
+		hex_of(node->id, FZN_TREE_ID_LEN, detail + k);
+		k += FZN_TREE_ID_LEN * 2u;
+		detail[k++] = ',';
+		if (escape(email, email_len, detail + k, limit - k, &wrote) < email_len || k + wrote + 1u >= limit)
+			break;
+		k += wrote;
+		detail[k++] = ',';
+		if (escape(phone, phone_len, detail + k, limit - k, &wrote) < phone_len || k + wrote + 1u >= limit)
+			break;
+		k += wrote;
+		detail[k++] = ',';
+		if (escape(note.title, note.title_len, detail + k, limit - k, &wrote) < note.title_len)
+			break;
+		used = k + wrote;
+	}
+	free(rows);
+	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
                           const fzn_request_t *request, char *reply, size_t reply_cap)
 {
@@ -4169,6 +4308,13 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 			return say(reply, reply_cap, FZN_REPLY_DENIED,
 			           "notes need this node's own user");
 		return import(n, at, left, reply, reply_cap);
+	}
+	if (is_word(subject, subject_len, "people")) {
+		if (request->parsed != FZN_VERB_LIST)
+			return 0;
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return say(reply, reply_cap, FZN_REPLY_DENIED, "notes need this node's own user");
+		return list_people(n, at, left, reply, reply_cap);
 	}
 	if (is_word(subject, subject_len, "tasks")) {
 		if (request->parsed != FZN_VERB_LIST)

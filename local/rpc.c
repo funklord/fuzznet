@@ -6673,6 +6673,54 @@ int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done) {
 	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
+/* `ID,EMAIL,PHONE,NAME`, sec 1646: a value past its room is cut, as a
+ * title is. */
+static int person_row(const char *w, size_t n, fzn_rpc_person_row_t *r) {
+	const char *end = w + n, *c1 = memchr(w, ',', n), *c2, *c3;
+	int cut = 0;
+	if (!c1 || !(c2 = memchr(c1 + 1, ',', (size_t)(end - c1 - 1))) || !(c3 = memchr(c2 + 1, ',', (size_t)(end - c2 - 1))))
+		return 0;
+	memset(r, 0, sizeof(*r));
+	if (!node_key(w, (size_t)(c1 - w), r->id)) return 0;
+	if (!node_unescape(c1 + 1, (size_t)(c2 - c1 - 1), r->email, sizeof r->email - 1, &r->email_len, &cut)) return 0;
+	r->email[r->email_len] = '\0';
+	if (!node_unescape(c2 + 1, (size_t)(c3 - c2 - 1), r->phone, sizeof r->phone - 1, &r->phone_len, &cut)) return 0;
+	r->phone[r->phone_len] = '\0';
+	if (!node_unescape(c3 + 1, (size_t)(end - c3 - 1), r->name, sizeof r->name - 1, &r->name_len, &cut)) return 0;
+	r->name[r->name_len] = '\0';
+	return 1;
+}
+
+int fzn_rpc_people(fzn_rpc_t *c, fzn_rpc_person_row_t *rows, size_t cap, size_t *count, size_t *total) {
+	char arg[48];
+	size_t index = 0;
+	*count = 0;
+	*total = 0;
+	for (unsigned page = 0; page < (1u << 20); page++) {
+		const int arg_len = snprintf(arg, sizeof arg, "people %zu", index);
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, got_total = 0, got_index = 0;
+		if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "too long");
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &got_total) || !node_number(rest, rest_len, &at, &got_index)
+		    || got_index != index)
+			return unreadable(c);
+		*total = got_total;
+		const char *q = rest + at, *e = rest + rest_len, *w;
+		size_t w_len, read = 0;
+		while (node_word(&q, e, &w, &w_len)) {
+			if (*count < cap && !person_row(w, w_len, &rows[*count])) return unreadable(c);
+			if (*count < cap) (*count)++;
+			read++;
+		}
+		index += read;
+		if (index >= got_total || *count >= cap) return FZN_RPC_OK;
+		if (!read) return unreadable(c);
+	}
+	return unreadable(c);
+}
+
 /* ` SIZE,TYPE,NAME`, sec 1643: SIZE `-` where the node cannot say. */
 static int part_row(const char *w, size_t n, fzn_rpc_mail_part_t *r) {
 	const char *end = w + n, *c1 = memchr(w, ',', n), *c2;

@@ -13565,8 +13565,8 @@ SABOTAGES = [
 	(
 		"tasks-list-shows-the-trash",
 		'node/notes.c',
-		"\t\t    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r",
-		"\t\t    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r",
+		"\t\t    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r, 0, sizeof(r));\n\t\tr.done",
+		"\t\t    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r, 0, sizeof(r));\n\t\tr.done",
 		"a task thrown away is still on the to-do list -- sec 1642",
 	),
 	(
@@ -13708,6 +13708,27 @@ SABOTAGES = [
 		"\t\t(void)fzn_mail_parts_each(note.text, note.text_len, drop_one, n);\n",
 		"",
 		"a purged mail's parts are read and none let go -- sec 1645",
+	),
+	(
+		"people-list-shows-the-trash",
+		'node/notes.c',
+		"\t\t    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r, 0, sizeof(r));\n\t\tfor (k = 0;",
+		"\t\t    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r, 0, sizeof(r));\n\t\tfor (k = 0;",
+		"a person thrown away is still in the address book -- sec 1646",
+	),
+	(
+		"people-pick-any-field",
+		'node/notes.c',
+		"&f) && f.kind == kind && (!*len || f.pref)) {",
+		"&f) && (!*len || f.pref)) {",
+		"the address book shows a name where the email or the phone goes -- sec 1646",
+	),
+	(
+		"people-view-filter-ignored",
+		'gui/people_view.cpp',
+		"\t\titem->setHidden(!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive));",
+		"\t\titem->setHidden(false);",
+		"finding a name in the address book finds nothing -- sec 1646",
 	),
 	(
 		"notebook-mail-saved-over",

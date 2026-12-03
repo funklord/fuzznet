@@ -2006,6 +2006,27 @@ static void test_import_vcard(void)
 		      "an entry is written out whole as vCard 4.0");
 		snprintf(vline, sizeof(vline), "get note %s vcard", folder);
 		CHECK(ask(vline) == FZN_REPLY_ERROR, "a folder is no address-book entry");
+		/* THE ADDRESS BOOK AS A LIST, sec 1646: every entry by name, its
+		 * email and phone; a page; a trashed entry left out. */
+		{
+			const char *a, *e, *o;
+
+			CHECK(ask("list people") == FZN_REPLY_OK && !strncmp(detail_of(), "4 0 ", 4u)
+			              && (a = strstr(detail_of(), ",anna@example.org,,Anna%20Svensson")) != NULL
+			              && (e = strstr(detail_of(), ",,+46%208%20555%200199,Erik%20Berg")) != NULL
+			              && (o = strstr(detail_of(), ",,1,Old")) != NULL && a < e && e < o
+			              && strstr(detail_of(), ",,+46%2070%20555%200123,Erik%20Berg") != NULL,
+			      "the four listed by name, each with its email or phone");
+			CHECK(ask("list people 3") == FZN_REPLY_OK && !strncmp(detail_of(), "4 3 ", 4u) && has(",Old")
+			              && !has("Erik"),
+			      "a page from the fourth");
+			CHECK(ask("list people x") == FZN_REPLY_MALFORMED && ask("list people 5") == FZN_REPLY_MALFORMED,
+			      "an index that is no number, or past the last, refused");
+			snprintf(vline, sizeof(vline), "set note %s trash", anna);
+			CHECK(ask(vline) == FZN_REPLY_OK && ask("list people") == FZN_REPLY_OK
+			              && !strncmp(detail_of(), "3 0 ", 4u) && !has("Anna"),
+			      "a trashed entry is not listed");
+		}
 	}
 	/* A CALENDAR, sec 1626: its events imported into the same folder, a
 	 * second import writing nothing, one out again as iCalendar, and found

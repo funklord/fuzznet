@@ -122,6 +122,29 @@ static void test_the_tasks_are_read(void)
 	}
 }
 
+/* `list people INDEX`, fuzznet sec 1646: ID,EMAIL,PHONE,NAME, paged, an
+ * empty email or phone read as none. */
+static void test_the_people_are_read(void)
+{
+	struct script s = { { "ok 3 0 " ID_A ",anna@example.org,,Anna%20Svensson " ID_B ",,+46%208%20555,Erik",
+		              "ok 3 2 " ID_A ",,,Old" },
+		            0, 2, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 notanid,,,x" }, 0, 1, 0, { { 0 } } };
+	static fzn_rpc_person_row_t rows[4];
+	size_t count = 0, total = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_people(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 3 && total == 3
+	              && !strcmp(s.asked[0], "list people 0") && !strcmp(s.asked[1], "list people 2"),
+	      "the people on two pages were not all read");
+	CHECK(rows[0].id[0] == 0xaa && !strcmp(rows[0].name, "Anna Svensson") && !strcmp(rows[0].email, "anna@example.org")
+	              && rows[0].phone_len == 0 && !strcmp(rows[1].phone, "+46 8 555") && rows[1].email_len == 0
+	              && !strcmp(rows[2].name, "Old"),
+	      "an entry's id, name, email and phone were not read");
+	on(&c, &bad);
+	CHECK(fzn_rpc_people(&c, rows, 4, &count, &total) != FZN_RPC_OK, "an id that is none was taken");
+}
+
 /* `get note ID parts INDEX`, fuzznet sec 1643: SIZE,TYPE,NAME a row, `-`
  * for a size the node cannot say; `get note ID part N PATH` answers the
  * bytes written. */
@@ -3050,6 +3073,7 @@ int main(void)
 	test_the_agenda_is_read_across_pages();
 	test_the_tasks_are_read();
 	test_a_mails_parts_are_read();
+	test_the_people_are_read();
 	test_groups_are_read_across_pages();
 	test_a_group_row_that_does_not_parse_is_unreadable();
 	test_every_unread_count_is_read();

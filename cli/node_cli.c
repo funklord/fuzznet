@@ -278,6 +278,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 repeating one each time it falls)\n"
 	      "  notes-tasks [--kind all]                   (the tasks not done, the dated by their\n"
 	      "                 due day, then the undated newest first; all adds the done)\n"
+	      "  notes-people                               (the address book: every entry by\n"
+	      "                 name, with its email and phone)\n"
 	      "  notes-part --id HEX --index N --out PATH   (a mail's attachment N, as notes-show\n"
 	      "                 numbers them, written out alone and decoded; PATH on the\n"
 	      "                 host's own disk, as notes-file --out)\n"
@@ -2715,6 +2717,31 @@ static int do_notes_tasks(const cli_opts_t *o) {
 	return 0;
 }
 
+/* notes-people, sec 1646: the address book, a line an entry -- its name,
+ * then its email and phone where it has them. */
+static int do_notes_people(void) {
+	static fzn_rpc_person_row_t people[4096];
+	size_t count = 0, total = 0;
+
+	const int rc = fzn_rpc_people(&g_call, people, sizeof people / sizeof people[0], &count, &total);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < count; i++) {
+		static char name[2 * sizeof people[0].name + 1], email[2 * sizeof people[0].email + 1],
+		        phone[2 * sizeof people[0].phone + 1];
+
+		printf("%s", people[i].name_len ? fzn_rpc_tty_escape(people[i].name, people[i].name_len, name, sizeof name)
+		                                : "(no name)");
+		if (people[i].email_len)
+			printf("  %s", fzn_rpc_tty_escape(people[i].email, people[i].email_len, email, sizeof email));
+		if (people[i].phone_len)
+			printf("  %s", fzn_rpc_tty_escape(people[i].phone, people[i].phone_len, phone, sizeof phone));
+		printf("\n");
+	}
+	if (!total) printf("the address book is empty\n");
+	else if (count < total) printf("... %zu more\n", total - count);
+	return 0;
+}
+
 /* A SIZE a person reads: bytes, KiB or MiB. */
 static const char *size_words(uint64_t n, char *out, size_t cap) {
 	if (n < 1024u) snprintf(out, cap, "%llu bytes", (unsigned long long)n);
@@ -5083,6 +5110,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-export-ical") == 0) return do_notes_export(o, 1);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
+	if (strcmp(cmd, "notes-people") == 0) return do_notes_people();
 	if (strcmp(cmd, "notes-part") == 0) return do_notes_part(o);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();

@@ -437,6 +437,20 @@ int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap,
  * by its note's id: `set note ID done|undone`. */
 int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done);
 
+/* THE ADDRESS BOOK (fuzznet sec 1646): every entry, by name, read page
+ * after page into `rows` as the tasks are. `email` and `phone` are the
+ * preferred one or else the first, empty for none. */
+typedef struct fzn_rpc_person_row {
+	uint8_t id[32];
+	char name[FZN_RPC_NOTES_TITLE_MAX + 1];
+	size_t name_len;
+	char email[256];
+	size_t email_len;
+	char phone[128];
+	size_t phone_len;
+} fzn_rpc_person_row_t;
+int fzn_rpc_people(fzn_rpc_t *c, fzn_rpc_person_row_t *rows, size_t cap, size_t *count, size_t *total);
+
 /* A MAIL's ATTACHMENTS (fuzznet sec 1643): each, in the order the message
  * holds them, read page after page into `rows` as the agenda is -- the
  * index of a row is its place, what fzn_rpc_note_part_write takes. `size`

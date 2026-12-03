@@ -64,8 +64,11 @@ listener port spans (`150e3106`).
   rows (sec 1634); the agenda, as a verb, a client call and a week's
   widget (secs 1637, 1639); mail read and kept as notes, .eml and mbox
   in, a message past a note kept with its attachments as files (secs
-  1635, 1636, 1640). The
-  holder's: mail transport (IMAP/SMTP to a provider, a host as server,
+  1635, 1636, 1640), its attachments listed and saved one at a time
+  (sec 1643) and let go when it is purged (sec 1645); the tasks and the
+  address book as views of their own (secs 1644, 1646). Mail folders as
+  saved searches wait on the holder's filtered-set design with situ
+  (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
@@ -83039,3 +83042,45 @@ for good, since after the mark nothing can name them.
   emptied lets it go, by its name.
 - `live_events` phase g2: a live daemon holds the photo's file before
   the purge, and not after.
+
+## 1646. The address book, as a list
+
+Step 7 of sec 1616's plan, for the address book. Its entries (PERSON
+notes, sec 1621) showed only inside the folders they were imported or
+written into. A person looking up a number had to know the folder, and
+an entry was found only by searching for it. Now every entry can be seen
+at once, by name.
+
+**`list people [INDEX]`** answers `ok TOTAL INDEX ID,EMAIL,PHONE,NAME
+...`, a page at a time, as `list tasks` does:
+
+- every entry in every folder, by name with case set aside, ties by id
+  so every host lists alike;
+- EMAIL and PHONE escaped, each the preferred one (`TYPE=pref`, `*`)
+  or else the first, empty for none;
+- trashed entries not listed.
+
+**The client** gains `fzn_rpc_people`. **The CLI** gains `fuzznet
+notes-people`, a line an entry. **`gui/people_view`** is the window, on
+`tasks_view`'s pattern:
+
+- each row is the name, then the email and phone where there are any;
+- a filter keeps the rows holding what is typed, case aside, and
+  survives a refresh;
+- opening a row hands its id to the host, which shows the entry in the
+  notebook to edit.
+
+**Tests:**
+
+- `notes_test`: the four imported entries by name with their emails and
+  phones, a page from the fourth, a malformed or past-the-end index
+  refused, and a trashed entry left out.
+- `rpc_test`: two pages, an empty email or phone, an id that is none
+  refused.
+- `people_view_test`: the rows, a filter by name, number and address,
+  kept across a refresh and cleared, a row opened, an empty book, and a
+  silent node.
+- `qtty_render_test` renders the view.
+
+`tasks-list-shows-the-trash` is spelled with its next line, since the
+people list's filter now reads the same.
