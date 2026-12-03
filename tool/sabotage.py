@@ -13339,6 +13339,27 @@ SABOTAGES = [
 		"a Latin-1 address is stored as bytes that are not UTF-8, and shows as replacement characters -- sec 1622",
 	),
 	(
+		"alarm-ignores-exdate",
+		'pim/alarm.c',
+		"\t\t\t\tif (!wall_of(&t, &wall) || excluded(body, len, task, wall))",
+		"\t\t\t\tif (!wall_of(&t, &wall))",
+		"a meeting cancelled for one week still alarms that week -- sec 1630",
+	),
+	(
+		"alarm-end-forgets-the-length",
+		'pim/alarm.c',
+		"\t\t\t\t       + (from_end ? length : 0);",
+		"\t\t\t\t       + 0;",
+		"an alarm at a meeting's end rings at its start -- sec 1630",
+	),
+	(
+		"alarm-absolute-read-as-duration",
+		'pim/alarm.c',
+		"\t\t\tif (val && fzn_content_line_param_value(val, &k, &v, &vn) && vn == 9u && !memcmp(v, \"DATE-TIME\", 9u)) {",
+		"\t\t\tif (0 && val && fzn_content_line_param_value(val, &k, &v, &vn) && vn == 9u && !memcmp(v, \"DATE-TIME\", 9u)) {",
+		"an alarm set for an instant never fires -- sec 1630",
+	),
+	(
 		"event-ical-reads-no-start",
 		'pim/event_ical.c',
 		"\t{ \"DTSTART\", FZN_EVENT_START, 0, 1, 0 },",

@@ -1,0 +1,34 @@
+/*
+ * WHEN AN ALARM FIRES, project.md sec 1630: an event's or a task's VALARMs
+ * (pim/event.h, pim/task.h) read, and the next instant one of them fires
+ * after a given one -- the piece a host's alarm queue asks of each item.
+ *
+ * A TRIGGER is a duration before or after the item's start (an event's
+ * DTSTART, a task's DTSTART or, by RELATED=END, an event's end or a task's
+ * DUE), or an absolute UTC time (`TRIGGER;VALUE=DATE-TIME:...Z`). A
+ * repeating item's alarm fires for each occurrence its rule walks
+ * (`pim/recur.h`), an EXDATE's occurrence left out, each placed in its
+ * TZID's zone (`pim/tz.h`); a time with no zone, or a date, is read in the
+ * caller's `floating` zone, NULL for UTC.
+ */
+#ifndef FZN_PIM_ALARM_H
+#define FZN_PIM_ALARM_H
+
+#include "tz.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* An RFC 5545 duration (`-PT15M`, `P1D`, `PT1H30M`, `-P1W`) as signed
+ * seconds: 1, or 0 for one that is not. */
+int fzn_alarm_duration(const uint8_t *text, size_t len, int64_t *seconds);
+
+/* THE NEXT FIRING strictly after `after` (seconds since 1970 UTC) of the
+ * item `body` -- an event's when `task` is 0, a task's when 1 -- into
+ * `*fire`, and which of its alarms in `*which` (0 the first). 1, or 0 for
+ * none: no alarm, no time to fire by, or none left. Zones are loaded from
+ * TZDIR as `fzn_tz_load` loads them. */
+int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
+                   int64_t *fire, size_t *which);
+
+#endif /* FZN_PIM_ALARM_H */

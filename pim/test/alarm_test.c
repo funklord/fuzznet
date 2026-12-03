@@ -1,0 +1,126 @@
+/*
+ * alarm_test -- when an alarm fires, project.md sec 1630: durations read;
+ * a weekly meeting in Stockholm with an alarm fifteen minutes before, its
+ * EXDATE's week passed over and the alarm moving with summer time; an
+ * absolute trigger; one counted from the end; a task's the day before it
+ * is due; and none for an item with no alarm. Run from the tree's root.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include "../alarm.h"
+#include "../event.h"
+#include "../task.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                               \
+	do {                                                                            \
+		checks++;                                                               \
+		if (!(cond)) {                                                          \
+			failures++;                                                     \
+			fprintf(stderr, "  FAIL alarm_test.c:%d: %s\n", __LINE__, what); \
+		}                                                                       \
+	} while (0)
+
+static uint8_t body[8192];
+static size_t body_len;
+
+static int take(void *ctx, const uint8_t *s, size_t sn, const uint8_t *l, size_t ln, const uint8_t *b, size_t bn)
+{
+	(void)ctx;
+	(void)s;
+	(void)sn;
+	(void)l;
+	(void)ln;
+	if (bn <= sizeof(body)) {
+		memcpy(body, b, bn);
+		body_len = bn;
+	}
+	return 0;
+}
+
+/* The one item of `ics`, an event's or with `task` a task's. */
+static int item(const char *ics, int task)
+{
+	body_len = 0;
+	if (task)
+		(void)fzn_task_from_ical((const uint8_t *)ics, strlen(ics), take, NULL, NULL, NULL);
+	else
+		(void)fzn_event_from_ical((const uint8_t *)ics, strlen(ics), take, NULL, NULL, NULL);
+	return body_len != 0;
+}
+
+static void test_durations(void)
+{
+	int64_t s = 0;
+
+	CHECK(fzn_alarm_duration((const uint8_t *)"-PT15M", 6u, &s) && s == -900, "-PT15M");
+	CHECK(fzn_alarm_duration((const uint8_t *)"P1D", 3u, &s) && s == 86400, "P1D");
+	CHECK(fzn_alarm_duration((const uint8_t *)"PT1H30M", 7u, &s) && s == 5400, "PT1H30M");
+	CHECK(fzn_alarm_duration((const uint8_t *)"-P1W", 4u, &s) && s == -604800, "-P1W");
+	CHECK(fzn_alarm_duration((const uint8_t *)"P1DT2H", 6u, &s) && s == 93600, "P1DT2H");
+	CHECK(!fzn_alarm_duration((const uint8_t *)"PT", 2u, &s) && !fzn_alarm_duration((const uint8_t *)"P1H", 3u, &s)
+	              && !fzn_alarm_duration((const uint8_t *)"15M", 3u, &s)
+	              && !fzn_alarm_duration((const uint8_t *)"P1DT1D", 6u, &s),
+	      "forms that are no duration refused");
+}
+
+static void test_event(void)
+{
+	static const char ics[] =
+	        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Planning\r\n"
+	        "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=Europe/Stockholm:20250310T100000\r\n"
+	        "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10\r\nEXDATE;TZID=Europe/Stockholm:20250317T090000\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:PT0S\r\nEND:VALARM\r\n"
+	        "END:VEVENT\r\nEND:VCALENDAR\r\n";
+	int64_t fire = 0;
+	size_t which = 9;
+
+	CHECK(setenv("TZDIR", "pim/test/zoneinfo", 1) == 0 && item(ics, 0), "fixture: a weekly meeting");
+	CHECK(fzn_alarm_next(body, body_len, 0, NULL, 0, &fire, &which) && fire == 1741592700 && which == 0u,
+	      "the first: 08:45 in Stockholm, 07:45 UTC, on 10 March");
+	CHECK(fzn_alarm_next(body, body_len, 0, NULL, 1741592700, &fire, &which) && fire == 1741597200 && which == 1u,
+	      "then the one counted from the end: 10:00, 09:00 UTC");
+	CHECK(fzn_alarm_next(body, body_len, 0, NULL, 1741597200, &fire, &which) && fire == 1742802300 && which == 0u,
+	      "then 24 March: the 17th's week is an exception");
+	CHECK(fzn_alarm_next(body, body_len, 0, NULL, 1742806800, &fire, &which) && fire == 1743403500,
+	      "and 31 March at 06:45 UTC, summer time begun");
+	CHECK(!fzn_alarm_next(body, body_len, 0, NULL, 1900000000, &fire, &which), "none after the tenth meeting");
+}
+
+static void test_absolute_and_task(void)
+{
+	static const char absolute[] = "BEGIN:VEVENT\r\nDTSTART:20250101T130000Z\r\n"
+	                               "BEGIN:VALARM\r\nTRIGGER;VALUE=DATE-TIME:20250101T120000Z\r\nEND:VALARM\r\n"
+	                               "END:VEVENT\r\n";
+	static const char due[] = "BEGIN:VTODO\r\nSUMMARY:Taxes\r\nDUE;VALUE=DATE:20250120\r\n"
+	                          "BEGIN:VALARM\r\nTRIGGER;RELATED=END:-P1D\r\nEND:VALARM\r\nEND:VTODO\r\n";
+	static const char none[] = "BEGIN:VEVENT\r\nDTSTART:20250101T130000Z\r\nEND:VEVENT\r\n";
+	int64_t fire = 0;
+	size_t which = 9;
+
+	CHECK(item(absolute, 0) && fzn_alarm_next(body, body_len, 0, NULL, 0, &fire, &which) && fire == 1735732800,
+	      "an absolute trigger fires at its own instant");
+	CHECK(!fzn_alarm_next(body, body_len, 0, NULL, 1735732800, &fire, &which), "and once");
+	CHECK(item(due, 1) && fzn_alarm_next(body, body_len, 1, NULL, 0, &fire, &which) && fire == 1737244800,
+	      "a task's alarm the day before it is due, the date read in UTC with no floating zone");
+	CHECK(item(none, 0) && !fzn_alarm_next(body, body_len, 0, NULL, 0, &fire, &which), "no alarm, none fires");
+}
+
+int main(void)
+{
+	test_durations();
+	test_event();
+	test_absolute_and_task();
+	if (failures) {
+		fprintf(stderr, "alarm_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("alarm_test: all %d checks passed\n", checks);
+	return 0;
+}

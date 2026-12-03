@@ -329,6 +329,7 @@
 #include <fuzznet/pim/event.h>
 #include <fuzznet/pim/ical.h>
 #include <fuzznet/pim/task.h>
+#include <fuzznet/pim/alarm.h>
 #include <fuzznet/pim/item_lines.h>
 #include <fuzznet/log/cause.h>
 #include <fuzznet/log/view.h>
@@ -607,6 +608,7 @@
 #include "pim/event.h"
 #include "pim/ical.h"
 #include "pim/task.h"
+#include "pim/alarm.h"
 #include "pim/item_lines.h"
 #include "log/cause.h"
 #include "log/view.h"

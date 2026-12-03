@@ -58,7 +58,8 @@ listener port spans (`150e3106`).
   and the address book's entries with vCard in and out, made and
   edited in the notebook (secs 1621-1624), one field layout for every
   item (sec 1625), and calendar events with iCalendar in and out (sec
-  1626), made by hand (sec 1628), and tasks (sec 1629). Next: alarms. The
+  1626), made by hand (sec 1628), tasks (sec 1629), and when an alarm
+  fires (sec 1630). Next: the host's alarm queue. The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -82236,3 +82237,48 @@ KNotes' importer is brought onto it.
 - Sabotage: five entries for the new and moved files, all run by hand.
   The task's DUE mapping was missed until the sample's VTODO gained a
   due day. Four entries were repointed for the move and caught again.
+
+## 1630. When an alarm fires
+
+Sec 1616's step 5 is the alarms, in two parts: when an item's alarm
+fires, and a host's queue that fires it. This section is the first part,
+`pim/alarm.h`. `fzn_alarm_next` gives the first instant strictly after a
+given one at which any of an event's or a task's VALARMs fires, and which
+alarm it is.
+
+A TRIGGER takes one of three forms:
+
+- **A duration before or after the start**, `-PT15M`
+  (`fzn_alarm_duration` reads RFC 5545's durations: weeks, days and
+  times).
+- **A duration from the end, `RELATED=END`.** An event's end is its
+  DTEND, or its start plus its DURATION. A task's end is its DUE day.
+- **An absolute UTC instant**, `VALUE=DATE-TIME`. It fires once.
+
+A repeating item's alarm fires for each occurrence. The occurrences are
+walked by its rule (sec 1619), an EXDATE's occurrence is left out, and
+each is placed in its TZID's zone (sec 1620). So a meeting at 09:00 in
+Stockholm alarms at 07:45 UTC in March and 06:45 once summer time has
+begun. A time with no zone, or a date, is read in the caller's
+`floating` zone, which is UTC where the caller names none. The walk
+stops after 100,000 occurrences.
+
+**Next:** the queue, on the host. It asks each event and task for its
+next firing at start and after each change, keeps the soonest, and says
+it when it comes, through the events a client already subscribes to.
+
+**Tests:** `alarm_test` covers:
+
+- durations, and four forms refused;
+- a weekly Stockholm meeting with two alarms:
+  - the first fifteen minutes before;
+  - then the one from the end;
+  - the EXDATE's week passed over;
+  - summer time moving the UTC instant;
+  - none after the tenth meeting;
+- an absolute trigger, firing once;
+- a task's alarm the day before its due date;
+- no alarm, none fires.
+
+Three sabotages were run by hand and caught: the EXDATE ignored, the
+end's length dropped, and an absolute trigger read as a duration.

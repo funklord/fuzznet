@@ -166,6 +166,7 @@
 /pim/test/tz_test
 /pim/test/person_test
 /pim/test/event_test
+/pim/test/alarm_test
 /log/test/log_fuzz
 /prekey/test/prekey_fuzz
 /persist/test/persist_test
