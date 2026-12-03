@@ -145,6 +145,29 @@ static void test_the_people_are_read(void)
 	CHECK(fzn_rpc_people(&c, rows, 4, &count, &total) != FZN_RPC_OK, "an id that is none was taken");
 }
 
+/* `list mail INDEX`, fuzznet sec 1653: ID,DATE,FROM,SUBJECT, paged, an
+ * empty sender read as none. */
+static void test_the_mail_is_read(void)
+{
+	struct script s = { { "ok 3 0 " ID_A ",1733313600,Anna,Lunch " ID_B ",1733213700,,R%c3%a4kning",
+		              "ok 3 2 " ID_A ",0,Grace%20Hopper,Old" },
+		            0, 2, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 " ID_A ",-1,x,y" }, 0, 1, 0, { { 0 } } };
+	static fzn_rpc_mail_row_t rows[4];
+	size_t count = 0, total = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_mail(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 3 && total == 3
+	              && !strcmp(s.asked[0], "list mail 0") && !strcmp(s.asked[1], "list mail 2"),
+	      "the mail on two pages was not all read");
+	CHECK(rows[0].id[0] == 0xaa && rows[0].date == 1733313600 && !strcmp(rows[0].from, "Anna")
+	              && !strcmp(rows[0].subject, "Lunch") && rows[1].from_len == 0
+	              && !strcmp(rows[1].subject, "R\xc3\xa4kning") && !strcmp(rows[2].from, "Grace Hopper"),
+	      "a mail's id, date, sender and subject were not read");
+	on(&c, &bad);
+	CHECK(fzn_rpc_mail(&c, rows, 4, &count, &total) != FZN_RPC_OK, "a date that is none was taken");
+}
+
 /* `get note ID parts INDEX`, fuzznet sec 1643: SIZE,TYPE,NAME a row, `-`
  * for a size the node cannot say; `get note ID part N PATH` answers the
  * bytes written. */
@@ -3074,6 +3097,7 @@ int main(void)
 	test_the_tasks_are_read();
 	test_a_mails_parts_are_read();
 	test_the_people_are_read();
+	test_the_mail_is_read();
 	test_groups_are_read_across_pages();
 	test_a_group_row_that_does_not_parse_is_unreadable();
 	test_every_unread_count_is_read();

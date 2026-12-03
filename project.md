@@ -83295,3 +83295,57 @@ terminal does.
 
 **Tests:** `tasks_view_test` finds a box on a row, ticks it, sees the
 node asked to mark that row's task done, and sees nothing opened.
+
+## 1653. The mail, as a list
+
+Step 7 of sec 1616's plan, for mail, the last of its four views. Mail
+(MAIL notes, sec 1636) showed only inside the folders it was imported
+into, among the notes there, by title. Reading what came in meant opening
+each folder. Now every mail can be seen at once, newest first, as a mail
+client's message list shows it.
+
+**`list mail [INDEX]`** answers `ok TOTAL INDEX ID,DATE,FROM,SUBJECT
+...`, a page at a time, as `list people` does:
+
+- every mail in every folder, newest first, ties by id so every host
+  lists alike;
+- DATE is UTC seconds: the creation time the import took from the Date
+  header, or the time of the import where there was none. The order is
+  decided from the note's meta alone, so no sealed blob is opened for a
+  row past the page;
+- FROM is From's display name, its encoded words decoded and its quotes
+  dropped, or the address where there is no name, empty where there is
+  no From. SUBJECT is the note's title, which is the decoded Subject;
+- trashed mail is not listed.
+
+Folders as saved searches (sec 1616 step 6) stay with the holder's
+schema question (sec 1268). This list does not pre-empt them: it is the
+one view every saved search would narrow.
+
+**The client** gains `fzn_rpc_mail`. **The CLI** gains `fuzznet
+notes-mail`, a line a message. **`gui/mail_view`** is the window, on
+`people_view`'s pattern:
+
+- each row is the date in local time, the sender and the subject, with
+  a missing one said so;
+- a filter keeps the rows whose sender or subject holds what is typed,
+  case aside, and survives a refresh;
+- one tap opens a row (sec 1651), handing its id to the host, which
+  shows the mail in the notebook, its attachments there to save
+  (sec 1643);
+- a long subject wraps (sec 1650).
+
+**Tests:**
+
+- `notes_test`: the two imported mails newest first, each with its date,
+  sender's name and subject; a malformed or past-the-end index refused;
+  a trashed mail left out.
+- `rpc_test`: two pages, an empty sender, a date that is not a number
+  refused.
+- `mail_view_test`: the rows in UTC, a missing date, sender and subject
+  said; a filter by sender and by subject, kept across a refresh and
+  cleared; a row opened, by tap once; no mail; a silent node.
+- `qtty_render_test` renders the view.
+- `tool/live_events.py` phase g1, against a running fuzznetd: the
+  imported mail listed by its id, its time of import (it has no Date),
+  its sender's name and its subject.

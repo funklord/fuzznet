@@ -451,6 +451,20 @@ typedef struct fzn_rpc_person_row {
 } fzn_rpc_person_row_t;
 int fzn_rpc_people(fzn_rpc_t *c, fzn_rpc_person_row_t *rows, size_t cap, size_t *count, size_t *total);
 
+/* THE MAIL (fuzznet sec 1653): every message in every folder, newest
+ * first, read page after page into `rows` as the address book is. `date`
+ * is UTC seconds, its Date header's or else when it was taken in; `from`
+ * the sender's name, else the address, empty where it names none. */
+typedef struct fzn_rpc_mail_row {
+	uint8_t id[32];
+	int64_t date;
+	char from[256];
+	size_t from_len;
+	char subject[FZN_RPC_NOTES_TITLE_MAX + 1];
+	size_t subject_len;
+} fzn_rpc_mail_row_t;
+int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total);
+
 /* A MAIL's ATTACHMENTS (fuzznet sec 1643): each, in the order the message
  * holds them, read page after page into `rows` as the agenda is -- the
  * index of a row is its place, what fzn_rpc_note_part_write takes. `size`

@@ -2326,6 +2326,7 @@ static void test_import_vcard(void)
 		                           "From: Anna <anna@example.org>\n"
 		                           "Subject: Lunch\n"
 		                           "Message-ID: <m2@example.org>\n"
+		                           "Date: Wed, 4 Dec 2024 12:00:00 +0000\n"
 		                           "\n"
 		                           ">From the start, noodles.\n"
 		                           "\n"
@@ -2357,6 +2358,17 @@ static void test_import_vcard(void)
 		CHECK(fzn_search_query_init(&q, "noodles", 7u, 10u)
 		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
 		      "the second found by its text");
+		/* THE MAIL AS A LIST, sec 1653: newest first, by Date, each its
+		 * date, its sender's name and its subject; trashed mail left out. */
+		{
+			const char *anna, *grace;
+
+			CHECK(ask("list mail") == FZN_REPLY_OK && (anna = strstr(reply, ",1733313600,Anna,Lunch"))
+			              && (grace = strstr(reply, ",1733213700,Grace%20Hopper,R")) && anna < grace,
+			      "the two listed newest first, each its date, its sender's name and its subject");
+			CHECK(ask("list mail x") == FZN_REPLY_MALFORMED && ask("list mail 99") == FZN_REPLY_MALFORMED,
+			      "an index past the last refused");
+		}
 		for (k = 0; k < 32u && count; k++)
 			snprintf(mid + 2u * k, 3u, "%02x", hits[0].key[k]);
 		snprintf(mline, sizeof(mline), "get note %s", mid);
@@ -2369,6 +2381,10 @@ static void test_import_vcard(void)
 		CHECK(ask(mline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 0"), "a plain mail has no attachments (sec 1643)");
 		snprintf(mline, sizeof(mline), "get note %s parts", folder);
 		CHECK(ask(mline) == FZN_REPLY_ERROR && has("not a mail"), "nor does a folder");
+		snprintf(mline, sizeof(mline), "set note %s trash", mid);
+		CHECK(ask(mline) == FZN_REPLY_OK && ask("list mail") == FZN_REPLY_OK && !has(",Anna,Lunch")
+		              && has(",Grace%20Hopper,"),
+		      "a trashed mail is not listed (sec 1653)");
 		CHECK(unlink(mail_path) == 0, "cleanup: mail");
 	}
 	/* A MAIL PAST A NOTE, sec 1640: its attachment set aside as a file,

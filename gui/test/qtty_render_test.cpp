@@ -70,6 +70,7 @@ extern "C" {
 #include "../agenda_view.h"
 #include "../tasks_view.h"
 #include "../people_view.h"
+#include "../mail_view.h"
 #include "../conversations_view.h"
 #include "../sticker_picker_view.h"
 #include "../sticker_editor_view.h"
@@ -462,6 +463,8 @@ static void test_every_widget_survives_a_terminal(void)
 	(void)tasks_v.refresh();
 	fzn_people_view people_v(empty_node, nullptr);
 	(void)people_v.refresh();
+	fzn_mail_view mail_v(empty_node, nullptr);
+	(void)mail_v.refresh();
 	fzn_leg_view leg_v(empty_node, nullptr);
 	(void)leg_v.refresh();
 	fzn_conversations_view conversations_v(empty_node, nullptr);
@@ -795,6 +798,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "agenda_view", &agenda_v, "Nothing this week." },
 			{ "tasks_view", &tasks_v, "Nothing to do." },
 			{ "people_view", &people_v, "The address book is empty." },
+			{ "mail_view", &mail_v, "No mail." },
 			/* NO LEG YET IS SAID, not an empty table (sec 1210). */
 			{ "leg_view", &leg_v, "No legs yet" },
 			/* NONE YET IS SAID, not an empty tree (sec 1138). */

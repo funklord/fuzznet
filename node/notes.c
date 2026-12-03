@@ -4320,6 +4320,160 @@ static size_t list_people(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
 }
 
+/* ---- the mail as a list, sec 1653 -------------------------------------- */
+
+struct mail_row {
+	uint64_t at_ms;
+	uint32_t at;
+};
+
+static int mail_by_date(const void *pa, const void *pb)
+{
+	const struct mail_row *a = pa, *b = pb;
+
+	/* NEWEST FIRST; then the id, so every host lists alike. */
+	if (a->at_ms != b->at_ms)
+		return a->at_ms > b->at_ms ? -1 : 1;
+	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
+}
+
+/* WHO SENT IT, as a row shows it: From's name, its encoded words decoded
+ * and its quotes dropped; the address where it gives no name; empty where
+ * it has no From. */
+static void mail_sender(const fzn_note_t *note, char *out, size_t cap, size_t *len)
+{
+	static char raw[1024], decoded[2048];
+	const size_t head = fzn_mail_body_at(note->text, note->text_len);
+	size_t n = 0, d = 0, a, b;
+
+	*len = 0;
+	if (!fzn_mail_header(note->text, head, "from", 0, raw, sizeof(raw), &n)
+	    || !fzn_mail_words(raw, n, decoded, sizeof(decoded), &d))
+		return;
+	for (a = 0; a < d && decoded[a] != '<'; a++)
+		;
+	if (a < d) {
+		/* `Name <a@b>`: the name, else what the brackets hold. */
+		for (b = a; b > 0 && (decoded[b - 1u] == ' ' || decoded[b - 1u] == '\t' || decoded[b - 1u] == '"'); b--)
+			;
+		for (a = 0; a < b && (decoded[a] == ' ' || decoded[a] == '\t' || decoded[a] == '"'); a++)
+			;
+		if (b <= a) {
+			for (a = 0; a < d && decoded[a] != '<'; a++)
+				;
+			for (b = ++a; b < d && decoded[b] != '>'; b++)
+				;
+		}
+	} else {
+		for (a = 0; a < d && (decoded[a] == ' ' || decoded[a] == '\t'); a++)
+			;
+		for (b = d; b > a && (decoded[b - 1u] == ' ' || decoded[b - 1u] == '\t'); b--)
+			;
+	}
+	if (b <= a)
+		return;
+	*len = b - a < cap ? b - a : cap;
+	memcpy(out, decoded + a, *len);
+}
+
+/* `list mail [INDEX]`, sec 1653: every mail in every folder, newest first,
+ * a page at a time -- `ok TOTAL INDEX ID,DATE,FROM,SUBJECT ...`, DATE its
+ * time in UTC seconds (its Date header, else when it was taken in), FROM
+ * and SUBJECT escaped. Trashed mail is not listed. */
+static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_note_t note;
+	static char detail[FZN_REPLY_MAX], from[1024];
+	struct mail_row *rows = NULL;
+	const size_t limit = fzn_reply_ok_room(cap);
+	size_t count = 0, room = 0, i, used, index = 0, w_len = 0;
+	const uint8_t *w = NULL;
+	int m;
+
+	if (word(&at, &left, &w, &w_len))
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "list mail [INDEX]");
+			index = (index * 10u) + (size_t)(w[i] - '0');
+		}
+	if (left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "list mail [INDEX]");
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+		struct mail_row r;
+
+		/* THE META ALONE decides and sorts: no blob is opened for a
+		 * row past the page. */
+		if (node->content_type != FZN_NOTE_TYPE_MAIL || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED))
+			continue;
+		r.at_ms = meta.created_at_ms;
+		r.at = (uint32_t)i;
+		if (count == room) {
+			size_t more = room ? room * 2u : 64u;
+			struct mail_row *grown = realloc(rows, more * sizeof(*grown));
+
+			if (!grown) {
+				free(rows);
+				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
+			}
+			rows = grown;
+			room = more;
+		}
+		rows[count++] = r;
+	}
+	if (index > count) {
+		free(rows);
+		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last mail");
+	}
+	if (count)
+		qsort(rows, count, sizeof(*rows), mail_by_date);
+	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
+	if (m < 0 || (size_t)m >= limit) {
+		free(rows);
+		return 0;
+	}
+	used = (size_t)m;
+	for (i = index; i < count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		fzn_note_meta_t meta;
+		size_t from_len = 0, k, wrote = 0;
+
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			memset(&note, 0, sizeof(note));
+		mail_sender(&note, from, sizeof(from), &from_len);
+		/* THE ROW WHOLE OR NOT AT ALL: one cut is the next page's. */
+		k = used;
+		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 22u >= limit)
+			break;
+		detail[k++] = ' ';
+		hex_of(node->id, FZN_TREE_ID_LEN, detail + k);
+		k += FZN_TREE_ID_LEN * 2u;
+		m = snprintf(detail + k, limit - k, ",%llu,", (unsigned long long)(rows[i].at_ms / 1000u));
+		if (m < 0 || (size_t)m >= limit - k)
+			break;
+		k += (size_t)m;
+		if (escape((const uint8_t *)from, from_len, detail + k, limit - k, &wrote) < from_len
+		    || k + wrote + 1u >= limit)
+			break;
+		k += wrote;
+		detail[k++] = ',';
+		if (escape(note.title, note.title_len, detail + k, limit - k, &wrote) < note.title_len)
+			break;
+		used = k + wrote;
+	}
+	free(rows);
+	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
                           const fzn_request_t *request, char *reply, size_t reply_cap)
 {
@@ -4387,6 +4541,13 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 			return say(reply, reply_cap, FZN_REPLY_DENIED,
 			           "notes need this node's own user");
 		return import(n, at, left, reply, reply_cap);
+	}
+	if (is_word(subject, subject_len, "mail")) {
+		if (request->parsed != FZN_VERB_LIST)
+			return 0;
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return say(reply, reply_cap, FZN_REPLY_DENIED, "notes need this node's own user");
+		return list_mail(n, at, left, reply, reply_cap);
 	}
 	if (is_word(subject, subject_len, "people")) {
 		if (request->parsed != FZN_VERB_LIST)

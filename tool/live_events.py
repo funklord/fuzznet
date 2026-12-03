@@ -26,6 +26,8 @@ One daemon over one store, and clients of its local socket:
     g  a mail with a 300 KiB photo, past what a note holds, lists the photo
        by name, type and decoded size -- measured from the file it was set
        aside to -- and writes it out alone, byte for byte (sec 1643)
+    g1 that mail in `list mail`: its id, its time of import (it has no
+       Date), its sender's name and its subject (sec 1653)
     g2 that mail purged, its photo's file goes with it (sec 1645)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
@@ -354,6 +356,17 @@ def main(argv):
 					             % (reply, len(written), "the same" if written == photo else "not the same"))
 				print("livecheck: g: a mail's photo set aside was listed by name, type and size, "
 				      "and written out alone, byte for byte")
+
+				# g1: THE MAIL AS A LIST, sec 1653: with no Date, as of its
+				# import; its sender by name, its subject as its title.
+				rows = ask(sock, "list mail").split()
+				if rows[:3] != ["ok", "1", "0"] or len(rows) != 4:
+					raise failed("g1: list mail answered %r" % rows)
+				row = rows[3].split(",")
+				if len(row) != 4 or row[0] != mail[0] or row[2:] != ["Grace", "harbour"] \
+				   or not row[1].isdigit() or abs(int(row[1]) - time.time()) > 120:
+					raise failed("g1: the mail was listed as %r" % rows[3])
+				print("livecheck: g1: the mail listed by its id, its time of import, its sender and its subject")
 
 				# g2: PURGED, ITS FILE GOES WITH IT, sec 1645: held while the
 				# mail is, removed when the trash is emptied.

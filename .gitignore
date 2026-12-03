@@ -102,6 +102,7 @@
 /gui/test/agenda_view_test
 /gui/test/tasks_view_test
 /gui/test/people_view_test
+/gui/test/mail_view_test
 /gui/test/conversations_view_test
 /gui/test/sticker_picker_view_test
 /gui/test/sticker_editor_view_test
