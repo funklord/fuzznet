@@ -7838,8 +7838,8 @@ SABOTAGES = [
 	(
 		"notes-mark-tells-once",
 		"notes/store.c",
-		"\tif (fzn_notes_purged(store, id))\n\t\treturn FZN_NOTES_OK;\n\tif (fzn_persist_head_write",
-		"\tif (fzn_persist_head_write",
+		"\tif (fzn_notes_purged(store, id))\n\t\treturn FZN_NOTES_OK;\n\t/* WHAT ONLY THE NOTE NAMES",
+		"\t/* WHAT ONLY THE NOTE NAMES",
 		"every retry of an erase writes another purge record into the history -- sec 519",
 	),
 	(
@@ -13694,6 +13694,20 @@ SABOTAGES = [
 		"done ? \"done\" : \"undone\"",
 		"\"done\"",
 		"a client cannot mark a task not done again -- sec 1644",
+	),
+	(
+		"purging-hook-untold",
+		'notes/store.c',
+		"\tif (store->purging)\n\t\tstore->purging(store->purging_ctx, id);\n",
+		"",
+		"every purged mail leaves its photos on disk for good -- sec 1645",
+	),
+	(
+		"purging-mail-parts-kept",
+		'node/notes.c',
+		"\t\t(void)fzn_mail_parts_each(note.text, note.text_len, drop_one, n);\n",
+		"",
+		"a purged mail's parts are read and none let go -- sec 1645",
 	),
 	(
 		"notebook-mail-saved-over",

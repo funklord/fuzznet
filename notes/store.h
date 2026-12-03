@@ -186,6 +186,12 @@ typedef struct fzn_notes_store {
 	 * stream. NULL after `fzn_notes_store_init`, and for a sharer's tree. */
 	void (*purged)(void *ctx, const uint8_t id[FZN_SUBJECT_LEN]);
 	void *purged_ctx;
+	/* Told once, just BEFORE a note is first marked purged here, while its
+	 * text can still be read (sec 1645): the node lets go of what the note
+	 * alone names outside the store -- a mail's parts set aside as files.
+	 * NULL after `fzn_notes_store_init`, and for a sharer's tree. */
+	void (*purging)(void *ctx, const uint8_t id[FZN_SUBJECT_LEN]);
+	void *purging_ctx;
 	/* Claims this store takes, 0 for FZN_NOTES_MAX: a test need not fill that many. */
 	size_t bound;
 	/* A NUMBER THAT MOVES WITH ANY NOTE WRITTEN, sec 928, so a view loaded and not

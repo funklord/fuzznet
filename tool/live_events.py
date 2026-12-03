@@ -26,6 +26,7 @@ One daemon over one store, and clients of its local socket:
     g  a mail with a 300 KiB photo, past what a note holds, lists the photo
        by name, type and decoded size -- measured from the file it was set
        aside to -- and writes it out alone, byte for byte (sec 1643)
+    g2 that mail purged, its photo's file goes with it (sec 1645)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
 come; against one that blocks on a subscriber, phase b does.
@@ -353,6 +354,25 @@ def main(argv):
 					             % (reply, len(written), "the same" if written == photo else "not the same"))
 				print("livecheck: g: a mail's photo set aside was listed by name, type and size, "
 				      "and written out alone, byte for byte")
+
+				# g2: PURGED, ITS FILE GOES WITH IT, sec 1645: held while the
+				# mail is, removed when the trash is emptied.
+				m = re.search(r"X-Fuzznet-Part:%20([0-9a-f]{144})", text)
+				if not m:
+					raise failed("g2: no part named in %r" % text[:300])
+				root = m.group(1)[:64]
+				# `ok HELD COUNT LENGTH whole|partial ...`: the state word.
+				reply = ask(sock, "get file " + root)
+				if not reply.startswith("ok ") or " whole " not in reply:
+					raise failed("g2: the part's file before the purge answered %r" % reply)
+				expect(sock, "g2", "set note %s trash" % mail[0], "ok")
+				reply = ask(sock, "remove note trash")
+				if not reply.startswith("ok "):
+					raise failed("g2: emptying the trash answered %r" % reply)
+				reply = ask(sock, "get file " + root)
+				if reply.startswith("ok ") and " whole " in reply:
+					raise failed("g2: the part's file was still held after the purge: %r" % reply)
+				print("livecheck: g2: the mail purged, its photo's file went with it")
 			finally:
 				for sub in subs:
 					sub.close()

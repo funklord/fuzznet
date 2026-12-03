@@ -82746,7 +82746,7 @@ case.
 **Shared with the mail.** A contact who may read a mail may fetch its
 parts' files: they join the table of files attachment notes name
 (sec 1000's, `fzn_node_notes_shares_file`). A purged mail's part files
-are not removed yet, since files are removed only on request.
+go with it (sec 1645).
 
 **Where the parts go:** the node's hooks, `keep_part`, `fetch_part` and
 `part_ctx` on `fzn_node_notes_t`. fuzznetd seals each part with
@@ -82987,3 +82987,55 @@ text. fuzzypickles' terminal can use the same call.
   - a silent node said.
 - `rpc_test`: done and undone asked by the id, and a refusal not taken.
 - `qtty_render_test` renders the view in a character cell.
+
+## 1645. A purged mail's parts go with it
+
+Sec 1640 sets a mail's attachments aside as files when the message is
+past what a note holds, and left them on disk when the mail was purged:
+files are removed only on request, and nothing ever asked. Nothing could
+ask, either. A part's file is in no folder and no library, so a person
+had no way to name it, and every purged mail with a photo left its photo
+for good. That was a leak, not a policy.
+
+**Why removing them is safe:** each part is sealed under a fresh key
+(`fzn_node_files_put`), so its root is its mail's alone. A copy of the
+same message merges by its Message-ID (sec 1638), so no second mail
+names the file. A contact the mail was shared with could fetch the
+part's file, but a purge takes the mail from them as well.
+
+**When:** a purge is a mark, then the note's wrap key and claims erased
+(sec 518), and once the mark is written the text no longer reads. So the
+notes store gains a second hook beside `purged`. `purging` is told once,
+just before the mark, while the text still reads. The node's hook:
+
+1. reads the note through a view of its own, since it runs inside a
+   purge whose caller may be walking the shared view;
+2. if the note is a mail, hands each part it names (`fzn_mail_parts_each`)
+   to `drop_part`, a hook beside `keep_part` and `fetch_part`.
+
+fuzznetd's `drop_part` removes the file by the root its name gives
+(`fzn_node_files_remove`). Every way a note is erased goes through the
+mark: emptying the trash, a purge settled with the user's other hosts,
+and one learned from them (`notes/sync.c`). So each host lets go of the
+part files it holds.
+
+**An attachment note's file is left, and that is open.** A purged
+ATTACHMENT note (sec 1000) leaves its file the same way, and once the
+note is gone nothing a person can see names the file. But unlike a mail
+part, an attachment's file may also be one the library or the catalogue
+names, for example an attachment made from a library file. Letting it go
+on a purge would need the check message attachments already make
+(`attachment_held_elsewhere` in `node/daemon.c`), and a file wrongly let
+go is a person's file lost. Not built; whether it should be is open.
+
+A crash between the drop and the mark leaves a mail that is being purged
+anyway. Its erase is retried, and the drop is asked again for files
+already gone, which is harmless. The other order would leave the files
+for good, since after the mark nothing can name them.
+
+**Tests:**
+
+- `notes_test`: the 300 KiB mail trashed keeps its part, and the trash
+  emptied lets it go, by its name.
+- `live_events` phase g2: a live daemon holds the photo's file before
+  the purge, and not after.

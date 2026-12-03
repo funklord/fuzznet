@@ -46,6 +46,10 @@ static fzn_notes_view_t *view;
 
 /* Below: a purge marked here, said in this node's stream. sec 519. */
 static void told_purged(void *ctx, const uint8_t id[FZN_SUBJECT_LEN]);
+static void told_purging(void *ctx, const uint8_t id[FZN_SUBJECT_LEN]);
+static fzn_notes_err_t read_note(const fzn_node_notes_t *n, const fzn_notes_store_t *store,
+                                 const fzn_tree_node_t *node, fzn_note_meta_t *meta,
+                                 fzn_note_t *note);
 
 /* Every note's payload, opened (sec 514): one at a time, read and done. */
 static uint8_t payload_buf[FZN_NOTE_PAYLOAD_MAX];
@@ -167,6 +171,8 @@ fzn_notes_err_t fzn_node_notes_init(fzn_node_notes_t *notes, const fzn_persist_o
 		return err;
 	notes->store.purged = told_purged;
 	notes->store.purged_ctx = notes;
+	notes->store.purging = told_purging;
+	notes->store.purging_ctx = notes;
 	/* THIS NODE'S OWN NOTES KEEP THEIR HISTORY, sec 581; a sharer's tree
 	 * is opened with none. */
 	notes->store.history = 1;
@@ -251,6 +257,41 @@ static void told_purged(void *ctx, const uint8_t id[FZN_SUBJECT_LEN])
 	    || !n->chain(n->chain_ctx, n->author.issuer, n->author.sign, FZN_NOTE_PURGE_KIND, id,
 	                 body, sizeof(body), now(n), record, sizeof(record), &len))
 		n->purges_untold++;
+}
+
+/* A MAIL PURGED HERE, sec 1645: each part it set aside as a file (sec
+ * 1640) let go, by the name it was kept by. Each part was sealed under a
+ * fresh key, so no other note names its file. Read through a view of its
+ * own: this is called from inside a purge, whose caller may be walking
+ * the shared one. */
+static void drop_one(void *ctx, const char *name, size_t name_len)
+{
+	const fzn_node_notes_t *n = ctx;
+
+	n->drop_part(n->part_ctx, name, name_len);
+}
+
+static void told_purging(void *ctx, const uint8_t id[FZN_SUBJECT_LEN])
+{
+	static fzn_notes_view_t *own;
+	static fzn_note_t note;
+	fzn_node_notes_t *n = (fzn_node_notes_t *)ctx;
+	fzn_note_meta_t meta;
+	size_t i;
+
+	if (!n->drop_part || (!own && !(own = calloc(1u, sizeof(*own))))
+	    || fzn_notes_view_load(&n->store, own) != FZN_NOTES_OK)
+		return;
+	for (i = 0; i < own->count; i++) {
+		const fzn_tree_node_t *node = &own->nodes[i];
+
+		if (memcmp(node->id, id, FZN_TREE_ID_LEN) != 0 || node->content_type != FZN_NOTE_TYPE_MAIL
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			continue;
+		(void)fzn_mail_parts_each(note.text, note.text_len, drop_one, n);
+		return;
+	}
 }
 
 /* The author, with the node's content and chain hooks as they are now:

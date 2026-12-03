@@ -217,6 +217,10 @@ typedef struct fzn_node_notes {
 	fzn_mail_keep_fn keep_part;
 	fzn_mail_fetch_fn fetch_part;
 	void *part_ctx;
+	/* AND LET GO when the mail is purged here, sec 1645: each part's file
+	 * removed by the name it was kept by. NULL, a purged mail's part files
+	 * stay. */
+	void (*drop_part)(void *ctx, const char *name, size_t name_len);
 } fzn_node_notes_t;
 
 /*

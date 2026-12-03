@@ -12164,6 +12164,31 @@ static int mail_part_fetch(void *ctx, const char *name, size_t name_len, uint8_t
 	*len = (size_t)got;
 	return 1;
 }
+
+/* AND LET GO when the mail is purged, sec 1645: the part's file removed,
+ * by the root its name gives. A name that does not read, or a file not
+ * here, leaves nothing to do. */
+static void mail_part_drop(void *ctx, const char *name, size_t name_len)
+{
+	fzn_node_files_t *f = ctx;
+	fzn_node_file_ref_t ref;
+	uint8_t bytes[FZN_NODE_FILE_REF_LEN];
+	size_t i;
+
+	if (!f || name_len != 2u * FZN_NODE_FILE_REF_LEN)
+		return;
+	for (i = 0; i < sizeof(bytes); i++) {
+		const int hi = fzn_hex_digit_lower(name[2u * i]), lo = fzn_hex_digit_lower(name[2u * i + 1u]);
+
+		if (hi < 0 || lo < 0)
+			return;
+		bytes[i] = (uint8_t)((hi << 4) | lo);
+	}
+	if (fzn_node_file_ref_read(bytes, &ref))
+		(void)fzn_node_files_remove(f, ref.root);
+	fzn_wipe(bytes, sizeof(bytes));
+	fzn_wipe(&ref, sizeof(ref));
+}
 #endif
 
 static int attachment_remove(void *ctx, const uint8_t root[32])
@@ -30166,6 +30191,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					               < (int)sizeof(mail_part_dir)) {
 						node_notes.keep_part = mail_part_keep;
 						node_notes.fetch_part = mail_part_fetch;
+						node_notes.drop_part = mail_part_drop;
 						node_notes.part_ctx = &files;
 					}
 #endif

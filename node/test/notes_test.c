@@ -1891,6 +1891,21 @@ static int part_keep(void *ctx, const uint8_t *body, size_t len, char *name, siz
 	return 1;
 }
 
+/* THE PARTS LET GO, sec 1645: each name, a space after it. */
+static char parts_dropped[64];
+
+static void part_drop(void *ctx, const char *name, size_t name_len)
+{
+	const size_t at = strlen(parts_dropped);
+
+	(void)ctx;
+	if (at + name_len + 2u <= sizeof(parts_dropped)) {
+		memcpy(parts_dropped + at, name, name_len);
+		parts_dropped[at + name_len] = ' ';
+		parts_dropped[at + name_len + 1u] = '\0';
+	}
+}
+
 static int part_fetch(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap, size_t *len)
 {
 	size_t i;
@@ -2352,6 +2367,14 @@ static void test_import_vcard(void)
 		snprintf(bline, sizeof(bline), "add import %s %s", folder, big_path);
 		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0", 13u) && has("unparsed"),
 		      "a message carrying the parts' header from outside refused as unparsed");
+		/* PURGED, its part let go with it, sec 1645 -- and only then. */
+		notes.drop_part = part_drop;
+		parts_dropped[0] = '\0';
+		snprintf(bline, sizeof(bline), "set note %s trash", bid);
+		CHECK(ask(bline) == FZN_REPLY_OK && !parts_dropped[0], "a mail trashed keeps its part");
+		CHECK(ask("remove note trash") == FZN_REPLY_OK && !strcmp(parts_dropped, "part0 "),
+		      "a mail purged lets its part go, by its name");
+		notes.drop_part = NULL;
 		notes.keep_part = NULL;
 		notes.fetch_part = NULL;
 		for (k = 0; k < parts_n; k++)

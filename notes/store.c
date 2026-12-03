@@ -108,6 +108,8 @@ fzn_notes_err_t fzn_notes_store_init(fzn_notes_store_t *store, const fzn_persist
 	store->hash = hash;
 	store->purged = NULL;
 	store->purged_ctx = NULL;
+	store->purging = NULL;
+	store->purging_ctx = NULL;
 	store->history = 0;
 	return FZN_NOTES_OK;
 }
@@ -424,6 +426,12 @@ fzn_notes_err_t fzn_notes_mark_purged(const fzn_notes_store_t *store,
 	 * retries an erase is owed must not tell it again. */
 	if (fzn_notes_purged(store, id))
 		return FZN_NOTES_OK;
+	/* WHAT ONLY THE NOTE NAMES goes first, sec 1645: after the mark its
+	 * text no longer reads. A crash between leaves a note being purged
+	 * anyway, its erase retried, and what was let go asked again for
+	 * nothing. */
+	if (store->purging)
+		store->purging(store->purging_ctx, id);
 	if (fzn_persist_head_write(blob, sizeof(blob), PURGED_BODY, FZN_PERSIST_BLOB_NOTE_PURGED)
 	    != FZN_PERSIST_OK)
 		return FZN_NOTES_ERR_MALFORMED;
