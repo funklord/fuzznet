@@ -82380,3 +82380,58 @@ publish is unaffected.
 each a type-6 note. Without the yield it fails with fuzzypickles'
 reply. Repeated against the restructured check, the 64-hex control
 still fails as before.
+
+## 1634. An item's fields as rows
+
+Sec 1624 gave the notebook an item's fields as lines, `KIND (TYPE) *:
+VALUE`, and named rows with a kind chooser as the form to follow. Now an
+address-book entry, an event or a task opens as rows. Each row has:
+
+- a chooser of the type's kinds, by name;
+- the type words;
+- Preferred;
+- the value;
+- Remove.
+
+Add field adds a row, and "Edit as lines" shows the lines in its place,
+with "Edit as fields" coming back.
+
+**The lines stay what a save reads.** Every edit of a row writes the
+lines again, through the item builder and `fzn_item_lines_write`, the
+formatter a terminal uses. Lines set while the rows show (a note
+opened, a refresh) are read back into rows through `fzn_item_lines_read`.
+So there is one save path, and the rows can say nothing the lines
+cannot. Lines that do not read stay shown as lines, with the reason in
+the status.
+
+**A row is not rebuilt under the person typing in it.** The rows
+remember the lines, the note and whether it could be edited when they
+were made. A refresh that changed none of these leaves them alone, so a
+row added and not yet given a value survives the view's timer. A row
+with no value is not yet a field and writes no line.
+
+**The kinds offered** are the type's named kinds that it writes. A row
+of a kind this build does not name, one a newer host wrote, offers its
+own number, `#40`, so editing it keeps it. Every named kind is written
+by every type today. The "writes" filter is therefore a guard with
+nothing yet to refuse, and no test can reach it.
+
+**Tests:** `notebook_view_test` makes a new entry and checks each of
+these:
+
+- it opens as rows, with the lines hidden;
+- Add field adds a row and writes no line until it has a value;
+- the row's kinds are the address book's;
+- a refresh leaves the row alone;
+- the row filled in writes `email (work) *: grace@example.org`;
+- it is saved and read back as the same row;
+- Edit as lines and back rebuilds the rows from lines typed meanwhile;
+- Remove takes a row and its line;
+- a `#40` row keeps its kind through an edit.
+
+Four sabotages were run by hand and each was caught:
+
+- the rows rebuilt on every refresh;
+- Preferred dropped;
+- the lines left visible;
+- the `#K` entry not offered.

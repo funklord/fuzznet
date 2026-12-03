@@ -59,6 +59,7 @@
 class QCheckBox;
 struct fzn_gui_rpc;
 class QComboBox;
+class QVBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -248,8 +249,31 @@ private:
 	bool m_trash = false;
 	/* Whether the open note is a checklist, and its items' ticks. */
 	bool m_is_list = false;
-	/* AN ITEM's TYPE, PERSON or EVENT, its text edited as lines; 0 for none. */
+	/* AN ITEM's TYPE, PERSON, EVENT or TASK, its text edited as lines; 0 for none. */
 	int m_item_type = 0;
+	/* ITS FIELDS AS ROWS, sec 1634: a kind chosen, a type, preferred and a
+	 * value a row, over the lines (`m_body`), which stay what a save reads.
+	 * `m_lines_shown` while a person asked for the lines instead;
+	 * `m_syncing` while one side writes the other. */
+	QWidget *m_fields;
+	QWidget *m_fields_area;
+	QWidget *m_fields_bar;
+	QPushButton *m_add_field;
+	QPushButton *m_as_lines;
+	bool m_lines_shown = false;
+	bool m_syncing = false;
+	/* WHAT THE ROWS STAND FOR: the lines, the note and whether it could be
+	 * edited when they were last made or written, so a refresh that
+	 * changed none of them leaves a row being typed in -- or one added and
+	 * not yet given a value -- alone. */
+	QString m_rows_text;
+	QString m_rows_note;
+	bool m_rows_read_only = false;
+	bool rows_stale() const;
+	void rows_from_lines();
+	void lines_from_rows();
+	void add_field_row(int kind, bool preferred, const QString &type, const QString &value);
+	void show_item_form();
 	bool m_archived = false;
 	/* The open note's flags, as `get note` gave them. */
 	unsigned m_flags = 0;

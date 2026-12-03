@@ -37,6 +37,7 @@ extern "C" {
 #include <QComboBox>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QCheckBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -624,6 +625,79 @@ static void test_a_task_is_made_and_edited_as_lines(void)
 	CHECK(w.save(), "its due day, priority and words are saved");
 	w.findChild<QPlainTextEdit *>()->clear();
 	CHECK(w.open_note(entry) && w.body_text() == lines, "and read back as the same lines");
+}
+
+/* AN ITEM's FIELDS AS ROWS, sec 1634: a field added by its kind's name,
+ * saved, read back as a row; the lines a click away and back; a refresh
+ * leaving a row added and not yet given a value alone. */
+static QList<QWidget *> field_rows(fzn_notebook_view &w)
+{
+	return w.findChild<QWidget *>(QStringLiteral("item_fields"))
+	        ->findChildren<QWidget *>(QStringLiteral("field_row"), Qt::FindDirectChildrenOnly);
+}
+
+static void test_an_entry_is_edited_as_rows(void)
+{
+	QList<QWidget *> rows;
+	QString entry;
+	QComboBox *kind;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_person(QStringLiteral("Grace Hopper")) && field_rows(w).isEmpty()
+	              && !w.findChild<QPlainTextEdit *>()->isVisibleTo(&w)
+	              && w.findChild<QWidget *>(QStringLiteral("item_fields"))->isVisibleTo(&w),
+	      "a new entry opens as rows, none yet, the lines hidden");
+	entry = w.open_id();
+	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 1 && w.body_text().isEmpty(), "Add field adds a row, not yet a field without a value");
+	kind = rows.size() == 1 ? rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind")) : nullptr;
+	CHECK(kind && kind->findText(QStringLiteral("email")) >= 0 && kind->findText(QStringLiteral("summary")) < 0,
+	      "its kinds are the address book's");
+	w.refresh();
+	CHECK(field_rows(w).size() == 1, "a refresh leaves the row being filled in alone");
+	if (kind) {
+		kind->setCurrentIndex(kind->findText(QStringLiteral("email")));
+		rows[0]->findChild<QLineEdit *>(QStringLiteral("field_type"))->setText(QStringLiteral("work"));
+		rows[0]->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->setChecked(true);
+		rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->setText(QStringLiteral("grace@example.org"));
+		Q_EMIT rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->textEdited(QStringLiteral("grace@example.org"));
+	}
+	CHECK(w.body_text() == QStringLiteral("email (work) *: grace@example.org"), "the row written as its line");
+	CHECK(w.save(), "and saved");
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && (rows = field_rows(w)).size() == 1
+	              && rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind"))->currentText() == QStringLiteral("email")
+	              && rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->text()
+	                         == QStringLiteral("grace@example.org")
+	              && rows[0]->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isChecked(),
+	      "read back as the same row");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	CHECK(w.findChild<QPlainTextEdit *>()->isVisibleTo(&w)
+	              && !w.findChild<QWidget *>(QStringLiteral("item_fields"))->isVisibleTo(&w),
+	      "Edit as lines shows the lines");
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("email: grace@example.org\nphone: 555"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	CHECK(field_rows(w).size() == 2, "and back, the rows are what the lines now say");
+	rows = field_rows(w);
+	if (rows.size() == 2)
+		rows[1]->findChild<QPushButton *>(QStringLiteral("field_remove"))->click();
+	CHECK(field_rows(w).size() == 1 && w.body_text() == QStringLiteral("email: grace@example.org"),
+	      "Remove takes the row and its line");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("#40: a newer host's"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 1 && rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind"))->currentText()
+	                                  == QStringLiteral("#40"),
+	      "a kind this build does not name is a row of its own number");
+	if (rows.size() == 1) {
+		rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->setText(QStringLiteral("kept"));
+		Q_EMIT rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->textEdited(QStringLiteral("kept"));
+	}
+	CHECK(w.body_text() == QStringLiteral("#40: kept"), "and an edit of it keeps its kind");
 }
 
 static void test_the_trash_is_its_own_view(void)
@@ -1646,6 +1720,7 @@ int main(int argc, char **argv)
 	test_an_address_book_entry_is_edited_as_lines();
 	test_an_event_is_made_and_edited_as_lines();
 	test_a_task_is_made_and_edited_as_lines();
+	test_an_entry_is_edited_as_rows();
 	test_the_trash_is_its_own_view();
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();

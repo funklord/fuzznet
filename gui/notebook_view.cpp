@@ -34,6 +34,7 @@ extern "C" {
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTemporaryFile>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 #include <stdlib.h>
@@ -255,6 +256,157 @@ private:
 	int m_gap;
 };
 
+/* ---- an item's fields as rows, sec 1634 ----------------------------------- */
+
+/* A ROW: the kind chooser, the type, preferred, the value, and Remove. Its
+ * widgets carry object names, so a test (and an accessibility tool) finds
+ * each by what it is. */
+void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &type, const QString &value)
+{
+	const char *const *names;
+	int (*writes)(int);
+	size_t n, k;
+	auto *row = new QWidget(m_fields);
+	auto *line = new flow_row();
+	auto *chooser = new QComboBox(row);
+	auto *type_edit = new QLineEdit(type, row);
+	auto *pref = new QCheckBox(QStringLiteral("Preferred"), row);
+	auto *value_edit = new QLineEdit(value, row);
+	auto *remove = new QPushButton(QStringLiteral("Remove"), row);
+	const bool read_only = m_body->isReadOnly();
+
+	row->setObjectName(QStringLiteral("field_row"));
+	chooser->setObjectName(QStringLiteral("field_kind"));
+	chooser->setAccessibleName(QStringLiteral("Kind"));
+	type_edit->setObjectName(QStringLiteral("field_type"));
+	type_edit->setPlaceholderText(QStringLiteral("Type"));
+	type_edit->setAccessibleName(QStringLiteral("Type"));
+	pref->setObjectName(QStringLiteral("field_preferred"));
+	value_edit->setObjectName(QStringLiteral("field_value"));
+	value_edit->setPlaceholderText(QStringLiteral("Value"));
+	value_edit->setAccessibleName(QStringLiteral("Value"));
+	remove->setObjectName(QStringLiteral("field_remove"));
+	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
+	 * build does not -- kept, so an edit loses nothing. */
+	if (item_names(m_item_type, &names, &n, &writes)) {
+		for (k = 1; k < n; k++)
+			if (names[k] && (!writes || writes((int)k) || (int)k == kind))
+				chooser->addItem(QString::fromLatin1(names[k]), (int)k);
+	}
+	if (kind > 0 && chooser->findData(kind) < 0)
+		chooser->addItem(QStringLiteral("#%1").arg(kind), kind);
+	chooser->setCurrentIndex(kind > 0 ? chooser->findData(kind) : 0);
+	pref->setChecked(preferred);
+	value_edit->setText(value);
+	type_edit->setReadOnly(read_only);
+	value_edit->setReadOnly(read_only);
+	chooser->setEnabled(!read_only);
+	pref->setEnabled(!read_only);
+	remove->setEnabled(!read_only);
+	line->addWidget(chooser);
+	line->addWidget(type_edit);
+	line->addWidget(pref);
+	line->addWidget(value_edit);
+	line->addWidget(remove);
+	row->setLayout(line);
+	static_cast<QVBoxLayout *>(m_fields->layout())->insertWidget(m_fields->layout()->count() - 1, row);
+	connect(chooser, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { lines_from_rows(); });
+	connect(type_edit, &QLineEdit::textEdited, this, [this]() { lines_from_rows(); });
+	connect(pref, &QCheckBox::toggled, this, [this]() { lines_from_rows(); });
+	connect(value_edit, &QLineEdit::textEdited, this, [this]() { lines_from_rows(); });
+	connect(remove, &QPushButton::clicked, this, [this, row]() {
+		row->hide();
+		row->deleteLater();
+		row->setObjectName(QStringLiteral("field_removed"));
+		lines_from_rows();
+	});
+}
+
+/* THE ROWS FROM THE LINES: every field of the item they read as. Lines
+ * that do not read are left as lines, shown, the reason said. */
+void fzn_notebook_view::rows_from_lines()
+{
+	QByteArray body;
+	QString why;
+	fzn_item_field_t f;
+	size_t i;
+
+	if (!m_item_type || m_syncing)
+		return;
+	if (item_parse(m_item_type, m_body->toPlainText(), &body, &why) != 1) {
+		m_lines_shown = true;
+		set_status(QStringLiteral("The fields are shown as lines: %1").arg(why));
+		show_item_form();
+		return;
+	}
+	m_rows_text = m_body->toPlainText();
+	m_rows_note = m_open;
+	m_rows_read_only = m_body->isReadOnly();
+	m_syncing = true;
+	for (QWidget *row : m_fields->findChildren<QWidget *>(QStringLiteral("field_row"), Qt::FindDirectChildrenOnly)) {
+		row->setObjectName(QStringLiteral("field_removed"));
+		row->hide();
+		row->deleteLater();
+	}
+	for (i = 0; fzn_item_field(reinterpret_cast<const uint8_t *>(body.constData()), (size_t)body.size(), i, &f); i++)
+		add_field_row(f.kind, f.pref != 0, QString::fromUtf8(reinterpret_cast<const char *>(f.type), (int)f.type_len),
+		              QString::fromUtf8(reinterpret_cast<const char *>(f.value), (int)f.value_len));
+	m_syncing = false;
+}
+
+/* THE LINES FROM THE ROWS, so a save -- which reads the lines -- saves
+ * what the rows say. A row with no value is not yet a field. */
+void fzn_notebook_view::lines_from_rows()
+{
+	static uint8_t scratch[256 * 1024], out[256 * 1024 + 16];
+	fzn_item_builder_t b;
+	size_t len = 0;
+	QByteArray body;
+
+	if (!m_item_type || m_syncing)
+		return;
+	fzn_item_begin(&b, scratch, sizeof(scratch));
+	for (QWidget *row : m_fields->findChildren<QWidget *>(QStringLiteral("field_row"), Qt::FindDirectChildrenOnly)) {
+		const auto *chooser = row->findChild<QComboBox *>(QStringLiteral("field_kind"));
+		const QByteArray type = row->findChild<QLineEdit *>(QStringLiteral("field_type"))->text().toUtf8();
+		const QByteArray value = row->findChild<QLineEdit *>(QStringLiteral("field_value"))->text().toUtf8();
+		const bool pref = row->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isChecked();
+
+		if (value.isEmpty() || chooser->currentIndex() < 0)
+			continue;
+		fzn_item_add(&b, chooser->currentData().toInt(), pref ? 1u : 0u,
+		             reinterpret_cast<const uint8_t *>(type.constData()), (size_t)type.size(),
+		             reinterpret_cast<const uint8_t *>(value.constData()), (size_t)value.size());
+	}
+	if (!fzn_item_finish(&b, out, sizeof(out), &len)) {
+		set_status(QStringLiteral("The fields are past what an item holds."));
+		return;
+	}
+	body = QByteArray(reinterpret_cast<const char *>(out), (int)len);
+	m_syncing = true;
+	m_body->setPlainText(item_shown(m_item_type, body));
+	m_syncing = false;
+	m_rows_text = m_body->toPlainText();
+}
+
+bool fzn_notebook_view::rows_stale() const
+{
+	return m_body->toPlainText() != m_rows_text || m_open != m_rows_note || m_body->isReadOnly() != m_rows_read_only;
+}
+
+/* ROWS OR LINES, for an item; neither bar for any other note. */
+void fzn_notebook_view::show_item_form()
+{
+	const bool item = m_item_type != 0;
+	const bool rows = item && !m_lines_shown;
+
+	m_fields_area->setVisible(rows);
+	m_fields_bar->setVisible(item);
+	m_body->setVisible(!rows);
+	m_add_field->setEnabled(rows && !m_body->isReadOnly());
+	m_as_lines->setText(m_lines_shown ? QStringLiteral("Edit as fields") : QStringLiteral("Edit as lines"));
+}
+
 static QDateTime version_when(const QString &item)
 {
 	return QDateTime::fromMSecsSinceEpoch(
@@ -310,6 +462,48 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* PLAIN TEXT BY CONSTRUCTION: a note's own text never renders as rich
 	 * text (fuzzypickles' sec 28). */
 	m_body = new QPlainTextEdit(this);
+	/* AN ITEM's FIELDS AS ROWS, sec 1634, in a scroller -- an entry may
+	 * hold many -- with Add field, and the lines a click away. */
+	{
+		auto *scroller = new QScrollArea(this);
+		auto *bar = new flow_row();
+
+		m_fields = new QWidget(scroller);
+		m_fields->setObjectName(QStringLiteral("item_fields"));
+		m_fields->setLayout(new QVBoxLayout());
+		static_cast<QVBoxLayout *>(m_fields->layout())->addStretch(1);
+		scroller->setWidget(m_fields);
+		scroller->setWidgetResizable(true);
+		scroller->hide();
+		m_fields_area = scroller;
+		m_fields_bar = new QWidget(this);
+		m_add_field = new QPushButton(QStringLiteral("Add field"), m_fields_bar);
+		m_as_lines = new QPushButton(QStringLiteral("Edit as lines"), m_fields_bar);
+		m_add_field->setObjectName(QStringLiteral("add_field"));
+		m_as_lines->setObjectName(QStringLiteral("as_lines"));
+		bar->addWidget(m_add_field);
+		bar->addWidget(m_as_lines);
+		m_fields_bar->setLayout(bar);
+		m_fields_bar->hide();
+		connect(m_add_field, &QPushButton::clicked, this, [this]() { add_field_row(0, false, QString(), QString()); });
+		connect(m_as_lines, &QPushButton::clicked, this, [this]() {
+			if (m_lines_shown) {
+				m_lines_shown = false;
+				m_rows_text.clear();
+				m_rows_note.clear();
+				rows_from_lines();
+			} else {
+				m_lines_shown = true;
+			}
+			show_item_form();
+		});
+		/* LINES SET WHILE THE ROWS SHOW -- a note opened, a refresh --
+		 * are the rows' to show. */
+		connect(m_body, &QPlainTextEdit::textChanged, this, [this]() {
+			if (m_item_type && !m_lines_shown && !m_syncing && rows_stale())
+				rows_from_lines();
+		});
+	}
 	m_new_note = new QPushButton(QStringLiteral("New note"), this);
 	m_new_folder = new QPushButton(QStringLiteral("New folder"), this);
 	/* AN ADDRESS-BOOK ENTRY, sec 1624: named like a new note, its fields
@@ -493,6 +687,8 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	outer->addWidget(m_title);
 	outer->addWidget(m_labels);
 	outer->addWidget(m_body, 1);
+	outer->addWidget(m_fields_area, 1);
+	outer->addWidget(m_fields_bar);
 	outer->addLayout(history_row);
 	outer->addLayout(item_row);
 	outer->addLayout(edit_row);
@@ -1255,6 +1451,10 @@ void fzn_notebook_view::refresh_note()
 	m_title->setReadOnly(!editing || pending);
 	m_labels->setReadOnly(!editing || pending || !have);
 	m_body->setReadOnly(!editing || m_is_list || pending);
+	/* THE ROWS AS EDITABLE AS THE LINES, rebuilt to say so. */
+	if (m_item_type && !m_lines_shown && rows_stale())
+		rows_from_lines();
+	show_item_form();
 	m_new_list->setEnabled(editing);
 	m_item_text->setEnabled(editing && m_is_list && !pending);
 	m_add_item->setEnabled(editing && m_is_list && !pending);
