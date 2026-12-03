@@ -1001,7 +1001,9 @@ static inline uint32_t fzn_settings_registry_address_host_span_from(situ_view_t 
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_settings_registry_address_host_len_from(view, at) + (fzn_settings_registry_address_host_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_settings_registry_address_host_len_from(view, at);
+
+	return end + (end < (situ_min_u32(252u, situ_remaining_u32(view.limit, at))) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_settings_registry_address_host_span(situ_view_t view)

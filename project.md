@@ -82118,3 +82118,27 @@ have had to write a second parser, and the two would drift.
 - Three sabotage entries were run by hand and caught: an event with no
   start kept, a newline not read back, and a start losing its zone.
   Two importer entries were repointed.
+
+## 1627. situ 4b9b8500: a byte-set scan in the runtime
+
+situ moved past 498c7194, which sec 1626 was checked against. situ's inbox
+note 20261203T0016Z asked for the runtime to be re-vendored with it,
+from a9b1baff (`situ_scan_bytes`). This take is that, at 4b9b8500, which
+also holds 26.1232's one-scan delimited spans. Its
+4b9b8500 adds `situ_scan_bytes` to the C runtime. Where every
+alternative a `before` list names is one byte, the scan tests a set of
+bytes rather than walking each alternative's length and match loop.
+JSON's number is the case: it ends at `,`, `]` or `}`, and situ
+measured about twelve instructions a byte per alternative before.
+Delimited members also take their span from one scan.
+
+- `wire/generated/situ.h` is re-vendored, its banner naming 4b9b8500.
+  `situ.c` is unchanged and keeps its own banner.
+- `json.h`, `permit.h` and `settings_registry.h` move. Nothing else
+  does.
+
+The take used the same scratch-Makefile method as sec 1618. This time
+the runtime check's removal of its extraction on drift had to be kept
+off as well.
+
+**Tests:** `make schema` against 4b9b8500, `make test`, `installcheck`.

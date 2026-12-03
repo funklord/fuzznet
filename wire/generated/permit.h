@@ -227,7 +227,9 @@ static inline uint32_t fzn_permit_numeric_id_span_from(situ_view_t view, uint32_
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_permit_numeric_id_len_from(view, at) + (fzn_permit_numeric_id_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_permit_numeric_id_len_from(view, at);
+
+	return end + (end < (situ_min_u32(11u, situ_remaining_u32(view.limit, at))) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_permit_numeric_id_span(situ_view_t view)
@@ -443,7 +445,9 @@ static inline uint32_t fzn_permit_text_name_text_span_from(situ_view_t view, uin
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_permit_text_name_text_len_from(view, at) + (fzn_permit_text_name_text_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_permit_text_name_text_len_from(view, at);
+
+	return end + (end < (situ_min_u32(64u, situ_remaining_u32(view.limit, at))) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_permit_text_name_text_span(situ_view_t view)
@@ -1329,7 +1333,9 @@ static inline uint32_t fzn_permit_local_grant_rights_span_from(situ_view_t view,
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_permit_local_grant_rights_len_from(view, at) + (fzn_permit_local_grant_rights_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_permit_local_grant_rights_len_from(view, at);
+
+	return end + (end < (situ_remaining_u32(view.limit, at)) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_permit_local_grant_rights_span(situ_view_t view)
@@ -1617,7 +1623,9 @@ static inline uint32_t fzn_permit_group_grant_rights_span_from(situ_view_t view,
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_permit_group_grant_rights_len_from(view, at) + (fzn_permit_group_grant_rights_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_permit_group_grant_rights_len_from(view, at);
+
+	return end + (end < (situ_remaining_u32(view.limit, at)) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_permit_group_grant_rights_span(situ_view_t view)
@@ -1905,7 +1913,9 @@ static inline uint32_t fzn_permit_user_grant_rights_span_from(situ_view_t view, 
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_permit_user_grant_rights_len_from(view, at) + (fzn_permit_user_grant_rights_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_permit_user_grant_rights_len_from(view, at);
+
+	return end + (end < (situ_remaining_u32(view.limit, at)) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_permit_user_grant_rights_span(situ_view_t view)
@@ -2826,7 +2836,9 @@ static inline uint32_t fzn_permit_host_rule_key_span_from(situ_view_t view, uint
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_permit_host_rule_key_len_from(view, at) + (fzn_permit_host_rule_key_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_permit_host_rule_key_len_from(view, at);
+
+	return end + (end < (situ_min_u32(65u, situ_remaining_u32(view.limit, at))) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_permit_host_rule_key_span(situ_view_t view)
@@ -3516,7 +3528,9 @@ static inline uint32_t fzn_permit_group_name_name_span_from(situ_view_t view, ui
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_permit_group_name_name_len_from(view, at) + (fzn_permit_group_name_name_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_permit_group_name_name_len_from(view, at);
+
+	return end + (end < (situ_min_u32(33u, situ_remaining_u32(view.limit, at))) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_permit_group_name_name_span(situ_view_t view)

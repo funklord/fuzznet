@@ -2323,7 +2323,9 @@ static inline uint32_t fzn_json_text_chars_span_from(situ_view_t view, uint32_t 
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_json_text_chars_len_from(view, at) + (fzn_json_text_chars_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_json_text_chars_len_from(view, at);
+
+	return end + (end < (situ_remaining_u32(view.limit, at)) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_json_text_chars_span(situ_view_t view)
@@ -2639,11 +2641,7 @@ static inline situ_err_t fzn_json_number_view(const situ_msg_t *msg, uint32_t of
  * it means this scan, which is why the map calls their offsets Scanned
  * rather than Dynamic: it is a search, and the delimiter may not be there.
  */
-static const uint8_t fzn_json_number_value_delim_0[1] = {0x2Cu};
-static const uint8_t fzn_json_number_value_delim_1[1] = {0x5Du};
-static const uint8_t fzn_json_number_value_delim_2[1] = {0x7Du};
-static const uint8_t *const fzn_json_number_value_delim[3] = {fzn_json_number_value_delim_0, fzn_json_number_value_delim_1, fzn_json_number_value_delim_2};
-static const uint8_t fzn_json_number_value_delim_len[3] = {1u, 1u, 1u};
+static const uint8_t fzn_json_number_value_delim[3] = {0x2Cu, 0x5Du, 0x7Du};
 
 /** The scan, from a base the caller already knows.
  *
@@ -2660,21 +2658,19 @@ static inline uint32_t fzn_json_number_value_raw_len_from(situ_view_t view, uint
 {
 	uint32_t took = 0u;
 
-	return situ_scan_any(situ_base(view) + at, situ_remaining_u32(view.limit, at), fzn_json_number_value_delim, fzn_json_number_value_delim_len, 3u, &took);
+	return situ_scan_bytes(situ_base(view) + at, situ_remaining_u32(view.limit, at), fzn_json_number_value_delim, 3u, &took);
 }
 
 /** How long the alternative that matched is. The span includes the
  * delimiter, and with several of them that length is a property of
  * the message rather than of the schema -- so it is read rather than
- * written as a constant. Two scans for one span, which is what the
- * alternation costs and is why a single delimiter still compiles to
- * the one-scan form above.
+ * written as a constant. The span takes both from one scan (26.1232).
  */
 static inline uint32_t fzn_json_number_value_took_from(situ_view_t view, uint32_t at)
 {
 	uint32_t took = 0u;
 
-	(void)situ_scan_any(situ_base(view) + at, situ_remaining_u32(view.limit, at), fzn_json_number_value_delim, fzn_json_number_value_delim_len, 3u, &took);
+	(void)situ_scan_bytes(situ_base(view) + at, situ_remaining_u32(view.limit, at), fzn_json_number_value_delim, 3u, &took);
 	return took;
 }
 
@@ -3707,7 +3703,9 @@ static inline uint32_t fzn_json_member_key_span_from(situ_view_t view, uint32_t 
 	 * member ran to the end of the buffer, and claiming the extra
 	 * bytes would put the next one past the limit its own bounds
 	 * check trusts. */
-	return fzn_json_member_key_len_from(view, at) + (fzn_json_member_key_terminated_from(view, at) ? 1u : 0u);
+	const uint32_t end = fzn_json_member_key_len_from(view, at);
+
+	return end + (end < (situ_remaining_u32(view.limit, at)) ? 1u : 0u);
 }
 
 static inline uint32_t fzn_json_member_key_span(situ_view_t view)
