@@ -66,7 +66,8 @@ listener port spans (`150e3106`).
   in, a message past a note kept with its attachments as files (secs
   1635, 1636, 1640), its attachments listed and saved one at a time
   (sec 1643) and let go when it is purged (sec 1645); the tasks and the
-  address book as views of their own (secs 1644, 1646). Mail folders as
+  address book as views of their own (secs 1644, 1646); a repeating
+  task done moves to its next occurrence (sec 1647). Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
@@ -83084,3 +83085,52 @@ notes-people`, a line an entry. **`gui/people_view`** is the window, on
 
 `tasks-list-shows-the-trash` is spelled with its next line, since the
 people list's filter now reads the same.
+
+## 1647. A repeating task done moves to its next occurrence
+
+A task may repeat: its RRULE is kept (sec 1629), and the agenda shows
+each occurrence (sec 1637). But marking it done (sec 1641) set the whole
+series COMPLETED. A weekly chore done once left the to-do list for good.
+
+**Decided here, by older software's answer.** A to-do list moves a
+repeating task on when it is done:
+
+- Outlook advances the task and keeps a completed copy of the occurrence;
+- Apple's Reminders and Google Tasks advance it with no copy;
+- Thunderbird marks the one occurrence done.
+
+The first two read the same to a person: the task comes back, due next
+time. fuzznet advances with no copy, because a copy is a second note
+the user's other hosts must carry, for a record nobody asked for. The
+alternative a holder may prefer later is Outlook's copy; it changes only
+the node verb.
+
+**`fzn_task_advance`** (`pim/alarm.h`, beside `fzn_task_due`, since it
+walks the rule):
+
+1. It walks the rule from the task's START, or else its DUE, as the
+   agenda places it, to the occurrence after.
+2. It moves START and DUE by the whole days between. Every rule read
+   here is a day or longer and keeps the time of day, so whole days are
+   exact. Each keeps its time, its `Z` and its zone.
+3. It writes COUNT one less, since COUNT counts from the start that just
+   moved.
+4. It sets STATUS to NEEDS-ACTION and drops COMPLETED.
+
+It answers 0 where there is nothing to move to: no rule, nothing to walk
+from, a rule not read here (FREQ=HOURLY, say), or the last of its COUNT
+or UNTIL. `set note ID done` then marks the task done as before.
+`undone` is unchanged.
+
+**Tests:**
+
+- `alarm_test`:
+  - a weekly task moves a week by its due day, COUNT one less, still
+    open;
+  - a monthly task on the 31st skips a month without one, from its start
+    in Stockholm, its time and zone kept and its due moved with it;
+  - the last of its COUNT, an hourly rule and a task that does not
+    repeat each move nothing;
+  - no room is said.
+- `notes_test`: a weekly task with COUNT=2 imported and done moves to the
+  next week, still open; done again, it is done.

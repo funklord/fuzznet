@@ -388,3 +388,145 @@ int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int6
 	*due = instant(&t, wall, it.end_tz, it.end_tz_len, floating);
 	return 1;
 }
+
+/* ---- a repeating task done, sec 1647 ------------------------------------- */
+
+/* `n` as `digits` decimal digits at `out`. */
+static void put_digits(char *out, unsigned n, unsigned digits)
+{
+	while (digits--) {
+		out[digits] = (char)('0' + (n % 10u));
+		n /= 10u;
+	}
+}
+
+/* `t` moved `days` whole days, written as it was read: `YYYYMMDD`, or
+ * `YYYYMMDDTHHMMSS` with its `Z`. Its length, or 0 for one past 9999. */
+static size_t shifted(const fzn_content_time_t *t, int64_t days, char out[17])
+{
+	int64_t wall;
+	size_t k = 8u;
+
+	if (!wall_of(t, &wall))
+		return 0;
+	{
+		/* Howard Hinnant's civil_from_days. */
+		const int64_t z = (wall / 86400) + days + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
+		const int64_t doe = z - era * 146097;
+		const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+		const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+		const int64_t mp = (5 * doy + 2) / 153;
+		const int64_t d = doy - (153 * mp + 2) / 5 + 1;
+		const int64_t m = mp < 10 ? mp + 3 : mp - 9;
+		const int64_t y = yoe + era * 400 + (m <= 2);
+
+		if (y < 0 || y > 9999)
+			return 0;
+		put_digits(out, (unsigned)y, 4u);
+		put_digits(out + 4, (unsigned)m, 2u);
+		put_digits(out + 6, (unsigned)d, 2u);
+	}
+	if (t->has_time) {
+		out[k++] = 'T';
+		put_digits(out + k, t->hour, 2u);
+		put_digits(out + k + 2u, t->minute, 2u);
+		put_digits(out + k + 4u, t->second, 2u);
+		k += 6u;
+		if (t->utc)
+			out[k++] = 'Z';
+	}
+	return k;
+}
+
+/* The rule with its COUNT one less, into `out`: its length, or 0 for no
+ * room. A rule with no COUNT is copied as it is. */
+static size_t rule_counted_down(const uint8_t *rule, size_t len, uint32_t count, uint8_t *out, size_t cap)
+{
+	size_t at, k = 0, end;
+
+	for (at = 0; at + 6u <= len; at++) {
+		size_t c;
+		int same = 1;
+
+		if (at && rule[at - 1u] != ';')
+			continue;
+		for (c = 0; c < 6u; c++)
+			if ((rule[at + c] | 0x20) != (uint8_t)"count="[c] && !(c == 5u && rule[at + c] == '='))
+				same = 0;
+		if (!same)
+			continue;
+		for (end = at + 6u; end < len && rule[end] != ';'; end++)
+			;
+		if (at + 6u + 10u + (len - end) > cap)
+			return 0;
+		memcpy(out, rule, at + 6u);
+		k = at + 6u;
+		{
+			char digits[10];
+			unsigned n = count - 1u, d = 0;
+
+			do
+				digits[d++] = (char)('0' + (n % 10u));
+			while ((n /= 10u) && d < sizeof(digits));
+			while (d)
+				out[k++] = (uint8_t)digits[--d];
+		}
+		memcpy(out + k, rule + end, len - end);
+		return k + (len - end);
+	}
+	if (len > cap)
+		return 0;
+	memcpy(out, rule, len);
+	return len;
+}
+
+int fzn_task_advance(const uint8_t *body, size_t len, uint8_t *scratch, size_t scratch_cap, uint8_t *out, size_t cap,
+                     size_t *out_len)
+{
+	static fzn_recur_walk_t walk;
+	fzn_recur_rule_t rule;
+	fzn_content_time_t anchor, first, next;
+	fzn_item_builder_t b;
+	fzn_item_field_t f;
+	struct item it;
+	int64_t from, to, days;
+	uint8_t counted[512];
+	size_t i, counted_len = 0;
+
+	if (!body || !out_len || !read_item(body, len, 1, &it) || !it.rule)
+		return 0;
+	/* WALKED FROM ITS START, or else its due day, as the agenda places it. */
+	if (!(it.start ? fzn_content_line_time(it.start, it.start_len, &anchor)
+	               : it.end && fzn_content_line_time(it.end, it.end_len, &anchor))
+	    || fzn_recur_parse(it.rule, it.rule_len, &rule) != FZN_RECUR_OK
+	    || fzn_recur_begin(&walk, &rule, &anchor) != FZN_RECUR_OK || !fzn_recur_next(&walk, &first)
+	    || !fzn_recur_next(&walk, &next) || !wall_of(&anchor, &from) || !wall_of(&next, &to))
+		return 0;
+	/* EVERY RULE READ HERE IS A DAY OR LONGER, keeping the time of day: the
+	 * move is whole days. */
+	days = (to / 86400) - (from / 86400);
+	if (days <= 0)
+		return 0;
+	if (rule.count && !(counted_len = rule_counted_down(it.rule, it.rule_len, rule.count, counted, sizeof(counted))))
+		return -1;
+	fzn_item_begin(&b, scratch, scratch_cap);
+	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+		fzn_content_time_t t;
+		char moved[17];
+		size_t moved_len;
+
+		if (f.kind == FZN_TASK_STATUS || f.kind == FZN_TASK_COMPLETED)
+			continue;
+		if ((f.kind == FZN_TASK_START || f.kind == FZN_TASK_DUE) && fzn_content_line_time(f.value, f.value_len, &t)) {
+			if (!(moved_len = shifted(&t, days, moved)))
+				return 0;
+			fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)moved, moved_len);
+		} else if (f.kind == FZN_TASK_RULE && counted_len) {
+			fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, counted, counted_len);
+		} else {
+			fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
+		}
+	}
+	fzn_item_add(&b, FZN_TASK_STATUS, 0u, NULL, 0u, (const uint8_t *)"NEEDS-ACTION", 12u);
+	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -1;
+}

@@ -169,12 +169,85 @@ static void test_occurrences(void)
 	}
 }
 
+/* ---- a repeating task done, sec 1647 ---- */
+
+static uint8_t moved[8192], scratch[8192];
+static size_t moved_len;
+
+/* The value of the `index`-th field of `kind` in `moved`, as a string; ""
+ * for none. Its type (a TZID) into `type` where asked. */
+static const char *moved_field(int kind, char *type)
+{
+	static char value[256];
+	fzn_item_field_t f;
+	size_t i;
+
+	value[0] = '\0';
+	if (type)
+		type[0] = '\0';
+	for (i = 0; fzn_item_field(moved, moved_len, i, &f); i++)
+		if (f.kind == kind && f.value_len < sizeof(value)) {
+			memcpy(value, f.value, f.value_len);
+			value[f.value_len] = '\0';
+			if (type && f.type_len < 64u) {
+				memcpy(type, f.type, f.type_len);
+				type[f.type_len] = '\0';
+			}
+			break;
+		}
+	return value;
+}
+
+static void test_task_advance(void)
+{
+	static const char weekly[] = "BEGIN:VTODO\r\nSUMMARY:Bins\r\nDUE;VALUE=DATE:20300105\r\n"
+	                             "RRULE:FREQ=WEEKLY;COUNT=3\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\n";
+	static const char timed[] = "BEGIN:VTODO\r\nSUMMARY:Standup notes\r\n"
+	                            "DTSTART;TZID=Europe/Stockholm:20300131T090000\r\n"
+	                            "DUE;TZID=Europe/Stockholm:20300131T170000\r\n"
+	                            "RRULE:FREQ=MONTHLY;BYMONTHDAY=31\r\nEND:VTODO\r\n";
+	static const char last[] = "BEGIN:VTODO\r\nSUMMARY:Once more\r\nDUE;VALUE=DATE:20300105\r\n"
+	                           "RRULE:FREQ=DAILY;COUNT=1\r\nEND:VTODO\r\n";
+	static const char hourly[] = "BEGIN:VTODO\r\nSUMMARY:Ping\r\nDUE:20300105T100000Z\r\n"
+	                             "RRULE:FREQ=HOURLY\r\nEND:VTODO\r\n";
+	static const char once[] = "BEGIN:VTODO\r\nSUMMARY:Taxes\r\nDUE;VALUE=DATE:20300105\r\nEND:VTODO\r\n";
+	char type[64];
+
+	CHECK(item(weekly, 1)
+	              && fzn_task_advance(body, body_len, scratch, sizeof(scratch), moved, sizeof(moved), &moved_len) == 1
+	              && !strcmp(moved_field(FZN_TASK_DUE, NULL), "20300112")
+	              && !strcmp(moved_field(FZN_TASK_RULE, NULL), "FREQ=WEEKLY;COUNT=2")
+	              && !strcmp(moved_field(FZN_TASK_STATUS, NULL), "NEEDS-ACTION")
+	              && !fzn_task_done(moved, moved_len),
+	      "a weekly task done moves a week by its due day, one fewer to go, still open");
+	CHECK(item(timed, 1)
+	              && fzn_task_advance(body, body_len, scratch, sizeof(scratch), moved, sizeof(moved), &moved_len) == 1
+	              && !strcmp(moved_field(FZN_TASK_START, type), "20300331T090000")
+	              && !strcmp(type, "Europe/Stockholm")
+	              && !strcmp(moved_field(FZN_TASK_DUE, NULL), "20300331T170000")
+	              && !strcmp(moved_field(FZN_TASK_RULE, NULL), "FREQ=MONTHLY;BYMONTHDAY=31"),
+	      "the 31st skips a month that has none, from its start, its time and zone kept and its due moved with it");
+	CHECK(item(last, 1)
+	              && fzn_task_advance(body, body_len, scratch, sizeof(scratch), moved, sizeof(moved), &moved_len) == 0,
+	      "the last of its COUNT has nothing to move to");
+	CHECK(item(hourly, 1)
+	              && fzn_task_advance(body, body_len, scratch, sizeof(scratch), moved, sizeof(moved), &moved_len) == 0,
+	      "a rule not read here moves nothing");
+	CHECK(item(once, 1)
+	              && fzn_task_advance(body, body_len, scratch, sizeof(scratch), moved, sizeof(moved), &moved_len) == 0,
+	      "nor does a task that does not repeat");
+	CHECK(item(weekly, 1)
+	              && fzn_task_advance(body, body_len, scratch, sizeof(scratch), moved, 8u, &moved_len) == -1,
+	      "no room said, not a task done");
+}
+
 int main(void)
 {
 	test_durations();
 	test_event();
 	test_absolute_and_task();
 	test_occurrences();
+	test_task_advance();
 	if (failures) {
 		fprintf(stderr, "alarm_test: %d of %d checks failed\n", failures, checks);
 		return 1;

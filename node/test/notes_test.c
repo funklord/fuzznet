@@ -2235,6 +2235,37 @@ static void test_import_vcard(void)
 			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: back from the trash");
 			snprintf(tline, sizeof(tline), "set note %s undone", taxes);
 			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: undone again");
+			/* A REPEATING TASK DONE, sec 1647: moved a week and kept
+			 * open; done on its last, done. */
+			{
+				static const char bins[] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nSUMMARY:Bins\r\n"
+				                           "DUE;VALUE=DATE:20300106\r\nRRULE:FREQ=WEEKLY;COUNT=2\r\n"
+				                           "END:VTODO\r\nEND:VCALENDAR\r\n";
+				char bpath[96], bid[65], iline[256];
+				const char *b;
+				int bfd;
+
+				snprintf(bpath, sizeof(bpath), "/tmp/fzn-notes-bins-XXXXXX");
+				bfd = mkstemp(bpath);
+				CHECK(bfd >= 0 && close(bfd) == 0 && put_file(bpath, bins, sizeof(bins) - 1u),
+				      "fixture: a weekly task");
+				snprintf(iline, sizeof(iline), "add import %s %s", folder, bpath);
+				CHECK(ask(iline) == FZN_REPLY_OK && ask("list tasks") == FZN_REPLY_OK
+				              && (b = strstr(detail_of(), "1893888000,0,")) != NULL,
+				      "fixture: the bins due on the 6th");
+				memset(bid, '0', 64u);
+				bid[64] = '\0';
+				if ((b = strstr(detail_of(), "1893888000,0,")) != NULL)
+					memcpy(bid, b + 13, 64u);
+				snprintf(tline, sizeof(tline), "set note %s done", bid);
+				CHECK(ask(tline) == FZN_REPLY_OK && ask("list tasks") == FZN_REPLY_OK
+				              && strstr(detail_of(), "1894492800,0,") && !strstr(detail_of(), "1893888000,0,"),
+				      "a weekly task done moves to the next week, still open");
+				CHECK(ask(tline) == FZN_REPLY_OK && ask("list tasks all") == FZN_REPLY_OK
+				              && strstr(detail_of(), "1894492800,1,"),
+				      "done on its last, it is done");
+				CHECK(unlink(bpath) == 0, "cleanup: the weekly task");
+			}
 		}
 	}
 	/* MAIL, sec 1636: a message imported from a .eml, then an mbox holding

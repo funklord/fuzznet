@@ -48,4 +48,16 @@ size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn
  * its midnight. 1, or 0 for a task with no due day that reads. */
 int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t *due);
 
+/* A REPEATING TASK DONE, sec 1647: moved to its next occurrence and kept
+ * open, as a to-do list does -- its rule walked from its START, or else
+ * its DUE, to the occurrence after it; START and DUE moved by the whole
+ * days between, each keeping its time of day and its zone; a COUNT one
+ * less; STATUS NEEDS-ACTION and no COMPLETED. 1 with the body in `out`
+ * (built in `scratch`); 0 where there is nothing to move to -- no rule,
+ * nothing to walk it from, a rule not read here, or one that has ended --
+ * and the task is marked done as one that does not repeat; -1 for no
+ * room. */
+int fzn_task_advance(const uint8_t *body, size_t len, uint8_t *scratch, size_t scratch_cap, uint8_t *out, size_t cap,
+                     size_t *out_len);
+
 #endif /* FZN_PIM_ALARM_H */

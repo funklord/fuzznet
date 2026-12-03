@@ -627,6 +627,17 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		err = read_note(n, &n->store, node, &meta, &note);
 		if (err != FZN_NOTES_OK)
 			return refuse(reply, cap, err);
+		/* A REPEATING ONE DONE moves to its next occurrence and stays
+		 * open, sec 1647; one with nothing to move to is done. */
+		if (is_word(field, field_len, "done")) {
+			const int moved = fzn_task_advance(note.text, note.text_len, scratch, sizeof(scratch), marked,
+			                                   sizeof(marked), &marked_len);
+
+			if (moved < 0)
+				return say(reply, cap, FZN_REPLY_ERROR, "the task's next occurrence does not fit");
+			if (moved)
+				return set_text(n, id, marked, marked_len, reply, cap);
+		}
 		if (!fzn_task_mark(note.text, note.text_len, is_word(field, field_len, "done"), (int64_t)(now(n) / 1000u),
 		                   scratch, sizeof(scratch), marked, sizeof(marked), &marked_len))
 			return say(reply, cap, FZN_REPLY_ERROR, "the task's fields do not read");

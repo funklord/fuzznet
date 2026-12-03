@@ -13731,6 +13731,27 @@ SABOTAGES = [
 		"finding a name in the address book finds nothing -- sec 1646",
 	),
 	(
+		"task-advance-count-kept",
+		'pim/alarm.c',
+		"\tif (rule.count && !(counted_len = rule_counted_down(",
+		"\tif (0 && !(counted_len = rule_counted_down(",
+		"a task to be done three times comes back for ever -- sec 1647",
+	),
+	(
+		"task-advance-time-lost",
+		'pim/alarm.c',
+		"\tif (t->has_time) {\n\t\tout[k++] = 'T';",
+		"\tif (0) {\n\t\tout[k++] = 'T';",
+		"a repeating task's hour is lost the first time it is done -- sec 1647",
+	),
+	(
+		"task-done-not-advanced",
+		'node/notes.c',
+		"\t\t\tif (moved)\n\t\t\t\treturn set_text(n, id, marked, marked_len, reply, cap);\n",
+		"",
+		"a weekly chore done once is gone from the list for good -- sec 1647",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",
