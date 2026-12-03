@@ -48,6 +48,15 @@ size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn
  * its midnight. 1, or 0 for a task with no due day that reads. */
 int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t *due);
 
+/* AN ADDRESS-BOOK ENTRY's BIRTHDAY on the calendar, sec 1648: its BDAY
+ * (`19850412`, `1985-04-12`, or with no year `--0412`, `--04-12`; a time
+ * after it passed over) as a whole day each year that overlaps [`from`,
+ * `to`), in order -- none before the year of birth where it is given, and
+ * the 29th of February on the 28th in a year without one. Placed at
+ * midnight in `floating`. How many were told. */
+size_t fzn_person_birthdays(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t from, int64_t to,
+                            fzn_item_occurrence_fn fn, void *ctx);
+
 /* A REPEATING TASK DONE, sec 1647: moved to its next occurrence and kept
  * open, as a to-do list does -- its rule walked from its START, or else
  * its DUE, to the occurrence after it; START and DUE moved by the whole

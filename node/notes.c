@@ -3906,8 +3906,10 @@ static int number_word(const uint8_t **at, size_t *left, int64_t *v)
  * overlaps [FROM, TO) -- seconds since 1970 UTC -- in order of start, a
  * page at a time. A repeating one is each occurrence its rule walks, its
  * exceptions left out, each placed in its zone (sec 1637). DAY is 1 for a
- * whole day, TYPE the note's (6, 7); a task is on its start, or else its
- * due day, and one with neither is on none. Trashed notes are not listed. */
+ * whole day, TYPE the note's (5, 6, 7); a task is on its start, or else its
+ * due day, and one with neither is on none; an address-book entry is on
+ * its birthday each year, its name the title (sec 1648). Trashed notes are
+ * not listed. */
 static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	static fzn_note_t note;
@@ -3928,15 +3930,19 @@ static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	for (i = 0; i < view->count && !a.full; i++) {
 		const fzn_tree_node_t *node = &view->nodes[i];
 		const int task = node->content_type == FZN_NOTE_TYPE_TASK;
+		const int person = node->content_type == FZN_NOTE_TYPE_PERSON;
 		fzn_note_meta_t meta;
 
-		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task) || !view->mark[i]
+		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task && !person) || !view->mark[i]
 		    || fzn_notes_purge_pending(&n->store, node->id)
 		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
 		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
 			continue;
 		a.at = (uint32_t)i;
-		(void)fzn_item_occurrences(note.text, note.text_len, task, host_zone(), from, to, agenda_take, &a);
+		if (person)
+			(void)fzn_person_birthdays(note.text, note.text_len, host_zone(), from, to, agenda_take, &a);
+		else
+			(void)fzn_item_occurrences(note.text, note.text_len, task, host_zone(), from, to, agenda_take, &a);
 	}
 	if (a.full) {
 		free(a.rows);

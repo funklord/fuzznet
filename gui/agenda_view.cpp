@@ -115,8 +115,10 @@ bool fzn_agenda_view::refresh()
 		else
 			when = QStringLiteral("%1–%2").arg(start.toString(QStringLiteral("HH:mm")),
 			                                        end.toString(QStringLiteral("HH:mm")));
+		/* AN ADDRESS-BOOK ENTRY's BIRTHDAY, sec 1648: its name says whose. */
+		const QString title = r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)");
 		row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
-		        when, r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)")));
+		        when, r.type == 5 ? QStringLiteral("%1's birthday").arg(title) : title));
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
 		m_list->addItem(row);
 	}

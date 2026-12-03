@@ -2203,6 +2203,27 @@ static void test_import_vcard(void)
 		      "a page from the fourth");
 		CHECK(ask("list agenda 1893888000 1893369600") == FZN_REPLY_MALFORMED, "a window ending before it starts refused");
 		CHECK(ask("list agenda 1893369600 1893888000 9") == FZN_REPLY_MALFORMED, "a page past the last refused");
+		/* A BIRTHDAY, sec 1648: an address-book entry's BDAY a whole day
+		 * on the agenda, type 5, by its name. */
+		{
+			static const char born[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Hedy Lamarr\r\nBDAY:19141109\r\n"
+			                           "END:VCARD\r\nBEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ada\r\nBDAY:--0302\r\n"
+			                           "END:VCARD\r\n";
+			char bpath[96], iline[256];
+			int bfd;
+
+			snprintf(bpath, sizeof(bpath), "/tmp/fzn-notes-bday-XXXXXX");
+			bfd = mkstemp(bpath);
+			CHECK(bfd >= 0 && close(bfd) == 0 && put_file(bpath, born, sizeof(born) - 1u), "fixture: two birthdays");
+			snprintf(iline, sizeof(iline), "add import %s %s", folder, bpath);
+			CHECK(ask(iline) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u), "fixture: imported");
+			CHECK(ask("list agenda 1898640000 1898726400") == FZN_REPLY_OK
+			              && !strncmp(detail_of(), "1 0 1898640000,1898726400,1,5,", 30u) && has(",Ada"),
+			      "Ada's birthday, given with no year, a whole day on the 2nd of March 2030");
+			CHECK(ask("list agenda 1920412800 1920499200") == FZN_REPLY_OK && has(",1,5,") && has(",Hedy%20Lamarr"),
+			      "and Hedy Lamarr's on the 9th of November");
+			CHECK(unlink(bpath) == 0, "cleanup: the birthdays");
+		}
 		/* THE TASKS, sec 1642: open ones, the dated first, the undated
 		 * newest first; one marked done leaves them, and comes back last
 		 * with `all`. */

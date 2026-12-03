@@ -67,7 +67,8 @@ listener port spans (`150e3106`).
   1635, 1636, 1640), its attachments listed and saved one at a time
   (sec 1643) and let go when it is purged (sec 1645); the tasks and the
   address book as views of their own (secs 1644, 1646); a repeating
-  task done moves to its next occurrence (sec 1647). Mail folders as
+  task done moves to its next occurrence (sec 1647); birthdays on the
+  agenda (sec 1648). Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
@@ -83134,3 +83135,44 @@ or UNTIL. `set note ID done` then marks the task done as before.
   - no room is said.
 - `notes_test`: a weekly task with COUNT=2 imported and done moves to the
   next week, still open; done again, it is done.
+
+## 1648. Birthdays on the agenda
+
+An address-book entry keeps a birthday (BDAY, sec 1621), and nothing
+showed it. A calendar shows its address book's birthdays as yearly
+whole days: Outlook, Apple's Calendar and Google Calendar all do.
+
+**`list agenda`** now gives each entry's birthday as a whole day in
+every year the window touches. TYPE is 5, the entry's, and the title is
+its name. The view says "NAME's birthday", and `fuzznet notes-agenda`
+does too.
+
+**`fzn_person_birthdays`** (`pim/alarm.h`) reads vCard's forms of BDAY:
+
+- `19850412` and `1985-04-12`;
+- with no year, `--0412` and `--04-12`;
+- a time after the date passed over.
+
+A day is placed at midnight in the host's zone, as an all-day event is.
+None falls before the year of birth, where the year is given.
+
+**The 29th of February falls on the 28th** in a year without one.
+Outlook and Google Calendar do so; some calendars use the 1st of March.
+The 28th keeps the day in the month a person was born in.
+
+A birthday is not an event: it has no note of its own and no alarm.
+Opening its row opens the entry. An alarm for birthdays, a day ahead
+say, would be a setting of the user's; nobody has asked for it.
+
+**Tests:**
+
+- `alarm_test`:
+  - a birthday a whole day in the year asked, and one written with
+    dashes overlapping a window inside it;
+  - a yearless 29th of February over four years, on the 28th three
+    times;
+  - none before the year of birth;
+  - a BDAY that does not read, and none at all, on no day.
+- `notes_test`: two imported entries' birthdays on the agenda, a yearless
+  one and one with a year, type 5, by name.
+- `agenda_view_test`: a birthday row says whose.

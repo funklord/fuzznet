@@ -8,6 +8,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "../alarm.h"
+#include "../person.h"
 #include "../event.h"
 #include "../task.h"
 
@@ -241,6 +242,50 @@ static void test_task_advance(void)
 	      "no room said, not a task done");
 }
 
+/* ---- birthdays, sec 1648 ---- */
+
+/* An entry named `name` born `bday` (none where NULL) into `body`. */
+static int person(const char *name, const char *bday)
+{
+	static uint8_t built[1024];
+	fzn_item_builder_t b;
+
+	fzn_item_begin(&b, built, sizeof(built));
+	fzn_item_add(&b, FZN_PERSON_NAME, 0u, NULL, 0u, (const uint8_t *)name, strlen(name));
+	if (bday)
+		fzn_item_add(&b, FZN_PERSON_BIRTHDAY, 0u, NULL, 0u, (const uint8_t *)bday, strlen(bday));
+	return fzn_item_finish(&b, body, sizeof(body), &body_len);
+}
+
+static void test_birthdays(void)
+{
+	told = 0;
+	CHECK(person("Anna", "19850412")
+	              && fzn_person_birthdays(body, body_len, NULL, 1893456000, 1924992000, occurrence, NULL) == 1
+	              && starts[0] == 1902182400 && ends[0] == 1902182400 + 86400 && days[0],
+	      "a birthday is a whole day in the year asked");
+	told = 0;
+	CHECK(person("Anna", "1985-04-12")
+	              && fzn_person_birthdays(body, body_len, NULL, 1902225600, 1902225601, occurrence, NULL) == 1,
+	      "written with dashes, and overlapping a window inside it");
+	told = 0;
+	CHECK(person("Leap", "--0229")
+	              && fzn_person_birthdays(body, body_len, NULL, 1861920000, 1988150400, occurrence, NULL) == 4
+	              && starts[0] == 1866931200 && starts[3] == 1961625600,
+	      "with no year, every year; the 29th of February on the 28th in a year without one");
+	told = 0;
+	CHECK(person("Young", "2031-06-01")
+	              && fzn_person_birthdays(body, body_len, NULL, 1893456000, 1956528000, occurrence, NULL) == 1
+	              && starts[0] == 1938038400,
+	      "none before the year of birth");
+	CHECK(person("Odd", "sometime in May")
+	              && fzn_person_birthdays(body, body_len, NULL, 1893456000, 1924992000, occurrence, NULL) == 0,
+	      "a birthday that does not read is on no day");
+	CHECK(person("None", NULL)
+	              && fzn_person_birthdays(body, body_len, NULL, 1893456000, 1924992000, occurrence, NULL) == 0,
+	      "nor is an entry with none");
+}
+
 int main(void)
 {
 	test_durations();
@@ -248,6 +293,7 @@ int main(void)
 	test_absolute_and_task();
 	test_occurrences();
 	test_task_advance();
+	test_birthdays();
 	if (failures) {
 		fprintf(stderr, "alarm_test: %d of %d checks failed\n", failures, checks);
 		return 1;

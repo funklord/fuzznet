@@ -4,6 +4,7 @@
 #include "event.h"
 #include "item.h"
 #include "recur.h"
+#include "person.h"
 #include "task.h"
 
 #include <string.h>
@@ -529,4 +530,101 @@ int fzn_task_advance(const uint8_t *body, size_t len, uint8_t *scratch, size_t s
 	}
 	fzn_item_add(&b, FZN_TASK_STATUS, 0u, NULL, 0u, (const uint8_t *)"NEEDS-ACTION", 12u);
 	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -1;
+}
+
+/* ---- birthdays, sec 1648 -------------------------------------------------- */
+
+/* `n` digits at `s` as a number, or -1. */
+static int digits_of(const uint8_t *s, size_t n)
+{
+	int v = 0;
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		if (s[i] < '0' || s[i] > '9')
+			return -1;
+		v = (v * 10) + (s[i] - '0');
+	}
+	return v;
+}
+
+/* A BDAY's year (0 for none), month and day: 1, or 0 for one that does not
+ * read. */
+static int birthday_of(const uint8_t *v, size_t n, int *year, int *month, int *day)
+{
+	size_t end;
+
+	/* A TIME AFTER IT, `T...`, is no part of the day. */
+	for (end = 0; end < n && v[end] != 'T'; end++)
+		;
+	*year = 0;
+	if (end == 8u && v[0] != '-') {
+		*year = digits_of(v, 4u);
+		*month = digits_of(v + 4, 2u);
+		*day = digits_of(v + 6, 2u);
+	} else if (end == 10u && v[4] == '-' && v[7] == '-') {
+		*year = digits_of(v, 4u);
+		*month = digits_of(v + 5, 2u);
+		*day = digits_of(v + 8, 2u);
+	} else if (end == 6u && v[0] == '-' && v[1] == '-') {
+		*month = digits_of(v + 2, 2u);
+		*day = digits_of(v + 4, 2u);
+	} else if (end == 7u && v[0] == '-' && v[1] == '-' && v[4] == '-') {
+		*month = digits_of(v + 2, 2u);
+		*day = digits_of(v + 5, 2u);
+	} else {
+		return 0;
+	}
+	return *year >= 0 && *month >= 1 && *month <= 12 && *day >= 1 && *day <= 31;
+}
+
+static int leap(int y)
+{
+	return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+}
+
+size_t fzn_person_birthdays(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t from, int64_t to,
+                            fzn_item_occurrence_fn fn, void *ctx)
+{
+	static const uint8_t days_in[12] = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	fzn_item_field_t f;
+	size_t i, told = 0;
+	int born = 0, month = 0, day = 0, found = 0, y, first, last;
+
+	if (!body || !fn || to <= from || !fzn_item_valid(body, len))
+		return 0;
+	for (i = 0; !found && fzn_item_field(body, len, i, &f); i++)
+		if (f.kind == FZN_PERSON_BIRTHDAY)
+			found = birthday_of(f.value, f.value_len, &born, &month, &day);
+	if (!found || day > days_in[month - 1])
+		return 0;
+	/* THE YEARS THE WINDOW TOUCHES, a day either side for the zone. */
+	first = (int)(1970 + ((from - 86400) / 86400) / 366);
+	last = (int)(1970 + ((to + 86400) / 86400) / 365) + 1;
+	if (first < 1970)
+		first = 1970;
+	if (born > first)
+		first = born;
+	if (last > 9999)
+		last = 9999;
+	for (y = first; y <= last; y++) {
+		fzn_content_time_t t;
+		int64_t wall, start, end;
+		const int d = month == 2 && day == 29 && !leap(y) ? 28 : day;
+
+		memset(&t, 0, sizeof(t));
+		t.year = (uint16_t)y;
+		t.month = (uint8_t)month;
+		t.day = (uint8_t)d;
+		if (!wall_of(&t, &wall))
+			continue;
+		start = instant(&t, wall, NULL, 0u, floating);
+		end = instant(&t, wall + 86400, NULL, 0u, floating);
+		if (start >= to || end <= from)
+			continue;
+		told++;
+		if (fn(ctx, start, end, 1))
+			break;
+	}
+	return told;
 }

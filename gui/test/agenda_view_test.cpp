@@ -43,6 +43,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "ok 3 0 1893402000,1893402000,0,6," ID_A ",Early "
 		                        "1893500100,1893503700,0,6," ID_B ",Lunch%%2c%%20Anna "
 		                        "1893801600,1893888000,1,7," ID_A ",Rent\n");
+	/* A BIRTHDAY, sec 1648: an address-book entry, type 5. */
+	if (!strcmp(line, "list agenda 1898208000 1898812800 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 1898640000,1898726400,1,5," ID_A ",Ada\n");
 	if (!strncmp(line, "list agenda ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
@@ -72,6 +75,8 @@ int main(int argc, char **argv)
 	              && v.status() == QStringLiteral("Nothing this week."),
 	      "the next week was not its own window, said empty");
 	CHECK(v.previous_week() && v.rows().size() == 6, "back a week was not the first again");
+	CHECK(v.show_week(QDate(2030, 3, 2)) && v.rows() == QStringList({ "Saturday 2 March", "All day  Ada's birthday" }),
+	      "a birthday was not said as whose");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
 	if (failures) {
