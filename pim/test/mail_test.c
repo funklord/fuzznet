@@ -265,6 +265,76 @@ static void test_split(void)
 	refuse_keep = 0;
 }
 
+/* ---- attachments, sec 1643 ---- */
+
+static char seen[1024];
+static size_t seen_len;
+
+static int attachment_seen(void *ctx, const fzn_mail_attachment_t *a)
+{
+	int k = snprintf(seen + seen_len, sizeof(seen) - seen_len, "%zu:%.*s:%s:%s:%zu:%d;", a->index, (int)a->name_len,
+	                 a->name, a->type, a->encoding, a->size == FZN_MAIL_SIZE_UNKNOWN ? (size_t)9999 : a->size,
+	                 a->part ? 1 : 0);
+
+	if (k > 0 && (size_t)k < sizeof(seen) - seen_len)
+		seen_len += (size_t)k;
+	return ctx == NULL;
+}
+
+static void test_attachments(void)
+{
+	static const char photo[] =
+	        "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+	        "--x\r\nContent-Type: text/plain\r\n\r\nHere is the photo of the harbour.\r\n"
+	        "--x\r\nContent-Type: image/jpeg; name=\"ignored.jpg\"\r\n"
+	        "Content-Disposition: attachment; filename=\"C:\\\\photos\\\\harbour.jpg\"\r\n"
+	        "Content-Transfer-Encoding: base64\r\n\r\n"
+	        "/9j/4AAQ\r\nSkZJRg==\r\n"
+	        "--x\r\nContent-Type: application/pdf; name=\"=?utf-8?Q?r=C3=A4kning.pdf?=\"\r\n\r\n"
+	        "%PDF\r\n"
+	        "--x\r\nContent-Type: text/plain\r\nContent-Disposition: inline;\r\n"
+	        " filename*0*=iso-8859-1''%E5r;\r\n filename*1=\".txt\"\r\n"
+	        "Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+	        "a=3Db\r\n"
+	        "--x\r\nContent-Type: text/calendar; charset=utf-8\r\n"
+	        "Content-Disposition: attachment; filename*=UTF-8''m%C3%B6te.ics\r\n\r\nBEGIN\r\n"
+	        "--x--\r\n";
+	static uint8_t split[4096], decoded[64];
+	size_t n = 0, parts = 0;
+
+	seen_len = 0;
+	CHECK(fzn_mail_attachments_each(M(alt), attachment_seen, NULL) == 1u
+	              && !strcmp(seen, "0:a.txt:text/plain::14:0;"),
+	      "the text and the html alternative are no attachment; the file marked one is");
+	seen_len = 0;
+	CHECK(fzn_mail_attachments_each(M(photo), attachment_seen, NULL) == 4u
+	              && !strcmp(seen, "0:harbour.jpg:image/jpeg:base64:10:0;"
+	                               "1:r\xc3\xa4kning.pdf:application/pdf::4:0;"
+	                               "2:\xc3\xa5r.txt:text/plain:quoted-printable:3:0;"
+	                               "3:m\xc3\xb6te.ics:text/calendar::5:0;"),
+	      "each named: a disposition's filename over a type's name, its directory taken off; RFC 2047 in a "
+	      "name; RFC 2231 continued in Latin-1, and extended in UTF-8; decoded sizes");
+	CHECK(fzn_mail_attachments_each(M(photo), attachment_seen, (void *)1) == 1u, "a walk stopped by its caller stops");
+	CHECK(fzn_mail_attachments_each(M(plain), NULL, NULL) == 0u, "a plain message has none");
+	kept_n = 0;
+	seen_len = 0;
+	CHECK(fzn_mail_split(M(photo), keep, NULL, split, sizeof(split), &n, &parts) && parts == 3u
+	              && fzn_mail_attachments_each(split, n, attachment_seen, NULL) == 4u
+	              && !strncmp(seen, "0:harbour.jpg:image/jpeg:base64:9999:1;", 39u),
+	      "a part set aside still listed, by name, its size not known here");
+	CHECK(fzn_mail_decode((const uint8_t *)"/9j/4AAQ\r\nSkZJRg==", 20u, "BASE64", decoded, sizeof(decoded)) == 10u
+	              && !memcmp(decoded, "\xff\xd8\xff\xe0\x00\x10JFIF", 10u),
+	      "base64 undone, in any case");
+	CHECK(fzn_mail_decode((const uint8_t *)"a=3Db=\r\nc", 9u, "quoted-printable", decoded, sizeof(decoded)) == 4u
+	              && !memcmp(decoded, "a=bc", 4u),
+	      "quoted-printable undone");
+	CHECK(fzn_mail_decode((const uint8_t *)"raw", 3u, "", decoded, 2u) == (size_t)-1
+	              && fzn_mail_decode((const uint8_t *)"raw", 3u, "8bit", NULL, 0) == 3u,
+	      "none: past the room refused, counted without an output");
+	CHECK(fzn_mail_decode((const uint8_t *)"begin 644", 9u, "x-uuencode", NULL, 0) == (size_t)-1,
+	      "an encoding not read here refused");
+}
+
 int main(void)
 {
 	test_headers();
@@ -272,6 +342,7 @@ int main(void)
 	test_dates();
 	test_mime();
 	test_split();
+	test_attachments();
 	if (failures) {
 		fprintf(stderr, "mail_test: %d of %d checks failed\n", failures, checks);
 		return 1;

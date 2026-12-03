@@ -100,6 +100,11 @@ public:
 	/* THE OPEN TASK marked done, or not, by the node (sec 1641): whether
 	 * it took it. */
 	bool mark_done(bool done);
+	/* THE OPEN MAIL's ATTACHMENT `index`, as the attachments chooser lists
+	 * them (sec 1643), written out alone by the node to `path` -- empty to
+	 * ask with a file dialog, named as the sender named it. Whether it was
+	 * written. */
+	bool save_part(int index, const QString &path);
 	void set_alarm(std::function<void(const QString &id, const QString &title)> alarm)
 	{
 		m_alarm = std::move(alarm);
@@ -280,6 +285,13 @@ private:
 	QPushButton *m_as_lines;
 	/* A TASK DONE, or not again, sec 1641. */
 	QPushButton *m_task_done;
+	/* A MAIL's ATTACHMENTS, sec 1643: chosen, then saved; listed again
+	 * only when another note opens, so a refresh keeps the choice. */
+	QWidget *m_parts_bar;
+	QComboBox *m_parts;
+	QPushButton *m_save_part;
+	QString m_parts_note;
+	QStringList m_part_names;
 	bool m_lines_shown = false;
 	bool m_syncing = false;
 	/* WHAT THE ROWS STAND FOR: the lines, the note and whether it could be
@@ -294,6 +306,8 @@ private:
 	void lines_from_rows();
 	void add_field_row(int kind, bool preferred, const QString &type, const QString &value);
 	void show_item_form();
+	/* The attachments row for the open note: a mail's listed, else hidden. */
+	void show_parts(bool mail);
 	bool m_archived = false;
 	/* The open note's flags, as `get note` gave them. */
 	unsigned m_flags = 0;

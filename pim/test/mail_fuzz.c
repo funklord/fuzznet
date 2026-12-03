@@ -15,6 +15,9 @@
  *   2. THE ROOM DOES NOT CHANGE THE ANSWER. A text read, then read again
  *      with exactly its own length as the room, is the same bytes; with one
  *      byte less it is refused, not cut.
+ *   4. AN ATTACHMENT IS WHAT IT SAYS, sec 1643: each listed in place
+ *      decodes to exactly the size the list gave, in a room that size and
+ *      not one byte less; a split message lists as many as it came with.
  *
  * Floors: enough mutated messages must still give their text, and enough
  * must be refused, or the run tested only one side.
@@ -42,13 +45,49 @@ static const char *const seeds[] = {
 	"R=E4k =\r\nsm=F6r\r\n--i--\r\n--o b\r\nContent-Disposition: attachment\r\n\r\nx\r\n--o b--\r\n",
 	"Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\nR3LDpSBt\r\nb3Jnb24=\r\n",
 	"Subject: =?windows-1252?B?gA==?= =?koi8-r?Q?x?=\nDate: 3 Dec 24 08:15 EST (x)\n\nlf only\n",
+	"Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nphoto\r\n"
+	"--x\r\nContent-Type: image/jpeg; name=\"=?utf-8?Q?h=C3=A4r.jpg?=\"\r\n"
+	"Content-Disposition: attachment; filename*0*=utf-8''h%C3%A4;\r\n filename*1=\"r.jpg\"\r\n"
+	"Content-Transfer-Encoding: base64\r\n\r\n/9j/4AAQ\r\nSkZJRg==\r\n"
+	"--x\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"a/b.txt\"\r\n"
+	"Content-Transfer-Encoding: quoted-printable\r\n\r\na=3Db=\r\nc\r\n--x--\r\n",
 };
 
 static const char splice[] = "\r\n=?-:;\" \t_<>()b=Q?B";
 
 struct coverage {
-	unsigned long text, refused, split;
+	unsigned long text, refused, split, attached;
 };
+
+/* PROPERTY 4: each attachment in place decoded in exactly its room. */
+static int attachment_bad;
+static unsigned long attachments_checked;
+
+static int attachment_held(void *ctx, const fzn_mail_attachment_t *a)
+{
+	static uint8_t room[MSG_MAX + 64u];
+	size_t i;
+
+	(void)ctx;
+	if (a->name_len > 1024u || !a->type || !a->encoding)
+		attachment_bad = 1;
+	if (!a->body || a->size == FZN_MAIL_SIZE_UNKNOWN)
+		return 1;
+	if (a->size > a->body_len) {
+		attachment_bad = 1;
+		return 0;
+	}
+	memset(room, CANARY, sizeof(room));
+	if (fzn_mail_decode(a->body, a->body_len, a->encoding, room, a->size) != a->size)
+		attachment_bad = 1;
+	for (i = a->size; i < a->size + 64u; i++)
+		if (room[i] != CANARY)
+			attachment_bad = 1;
+	if (a->size && fzn_mail_decode(a->body, a->body_len, a->encoding, room, a->size - 1u) != (size_t)-1)
+		attachment_bad = 1;
+	attachments_checked++;
+	return !attachment_bad;
+}
 
 /* THE PARTS SET ASIDE, as views into the message, named "pN". */
 static const uint8_t *kept[64];
@@ -156,8 +195,17 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 				return 1;
 			if (parts)
 				cov->split++;
+			if (fzn_mail_attachments_each(split, n_split, NULL, NULL) != fzn_mail_attachments_each(msg, len, NULL, NULL))
+				return 1;
 		}
 	}
+	attachment_bad = 0;
+	attachments_checked = 0;
+	(void)fzn_mail_attachments_each(msg, len, attachment_held, NULL);
+	if (attachment_bad)
+		return 1;
+	if (attachments_checked)
+		cov->attached++;
 	cap = 1u + next(&s) % ROOM;
 	(void)fzn_mail_body_at(msg, len);
 	memset(room, CANARY, sizeof(room));
@@ -203,7 +251,7 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 int main(int argc, char **argv)
 {
 	unsigned long cases = FUZZ_DEFAULT_CASES, c;
-	struct coverage cov = { 0, 0, 0 };
+	struct coverage cov = { 0, 0, 0, 0 };
 
 	if (argc > 1) {
 		cases = strtoul(argv[1], NULL, 10);
@@ -221,13 +269,15 @@ int main(int argc, char **argv)
 			printf("mail_fuzz: FAILED on case %lu (seed %lu)\n", c, c + 1u);
 			return 1;
 		}
-	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 8u) || cov.split < floor_of(cases, 16u)) {
-		printf("mail_fuzz: REACHED TOO LITTLE -- %lu texts read, %lu refused, %lu split in %lu cases.\n",
-		       cov.text, cov.refused, cov.split, cases);
+	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 8u) || cov.split < floor_of(cases, 16u)
+	    || cov.attached < floor_of(cases, 16u)) {
+		printf("mail_fuzz: REACHED TOO LITTLE -- %lu texts read, %lu refused, %lu split, %lu with attachments "
+		       "decoded in %lu cases.\n",
+		       cov.text, cov.refused, cov.split, cov.attached, cases);
 		return 1;
 	}
 	printf("mail_fuzz: %lu cases, %lu texts read and read again the same in their own room, %lu refused, "
-	       "%lu split and joined back whole\n",
-	       cases, cov.text, cov.refused, cov.split);
+	       "%lu split and joined back whole, %lu with attachments decoded to their size\n",
+	       cases, cov.text, cov.refused, cov.split, cov.attached);
 	return 0;
 }

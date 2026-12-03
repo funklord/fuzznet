@@ -27,6 +27,7 @@ extern "C" {
 }
 
 #include "../notebook_view.h"
+#include "../staged_file.h"
 #include "../combo.h"
 
 #include <QAccessible>
@@ -746,7 +747,72 @@ static void test_a_mail_is_shown_read(void)
 		              && strstr(raw, "Content-Transfer-Encoding:"),
 		      "its stored text still the message itself, base64 and all");
 	}
+	{
+		auto *parts = w.findChild<QComboBox *>(QStringLiteral("mail_parts"));
+
+		CHECK(parts && !parts->isVisibleTo(&w), "a mail with no attachment shows no attachments");
+	}
 	(void)remove(path);
+}
+
+/* A MAIL's ATTACHMENT, sec 1643: listed under its text by name, type and
+ * size, and saved alone through the node, base64 undone. */
+static void test_a_mails_attachment_is_saved(void)
+{
+	static const char eml[] = "From: Grace <grace@example.org>\r\n"
+	                          "Subject: Harbour\r\n"
+	                          "Message-ID: <harbour-view@example.org>\r\n"
+	                          "Content-Type: multipart/mixed; boundary=b\r\n"
+	                          "\r\n"
+	                          "--b\r\nContent-Type: text/plain\r\n\r\nHere is the photo of the harbour.\r\n"
+	                          "--b\r\nContent-Type: image/jpeg\r\n"
+	                          "Content-Disposition: attachment; filename=\"harbour.jpg\"\r\n"
+	                          "Content-Transfer-Encoding: base64\r\n\r\n"
+	                          "/9j/4AAQSkZJRg==\r\n"
+	                          "--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\n"
+	                          "tide\r\n--b--\r\n";
+	char path[64], out[64], got[32];
+	FILE *f;
+	size_t n = 0;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	snprintf(path, sizeof(path), "/tmp/fzn-view-part-%ld.eml", (long)getpid());
+	snprintf(out, sizeof(out), "/tmp/fzn-view-part-%ld.jpg", (long)getpid());
+	f = fopen(path, "wb");
+	CHECK(f && fwrite(eml, 1u, sizeof(eml) - 1u, f) == sizeof(eml) - 1u, "fixture: a message");
+	if (f)
+		(void)fclose(f);
+	CHECK(w.import_file(QString::fromLatin1(path)) && w.open_note(w.listed_ids().value(0)), "a mail opened");
+	auto *parts = w.findChild<QComboBox *>(QStringLiteral("mail_parts"));
+	CHECK(parts && parts->isVisibleTo(&w) && parts->count() == 2
+	              && parts->itemText(0) == QStringLiteral("harbour.jpg (image/jpeg, 10 bytes)")
+	              && parts->itemText(1) == QStringLiteral("notes.txt (text/plain, 4 bytes)"),
+	      "its photo and its notes listed by name, type and size");
+	if (parts)
+		parts->setCurrentIndex(1);
+	w.refresh();
+	CHECK(parts && parts->count() == 2 && parts->currentIndex() == 1, "and a refresh keeps the list and the choice");
+	CHECK(w.save_part(0, QString::fromLatin1(out)) && (f = fopen(out, "rb")) != nullptr
+	              && (n = fread(got, 1u, sizeof(got), f), fclose(f) == 0) && n == 10u
+	              && !memcmp(got, "\xff\xd8\xff\xe0\x00\x10JFIF", 10u),
+	      "saved alone, base64 undone");
+	CHECK(!w.save_part(2, QString::fromLatin1(out)), "an attachment not there is not saved");
+	/* A PHONE's PICKED PLACE, sec 1532: staged, the node writing a file
+	 * in the cache, copied out over what is there (fuzzypickles, inbox
+	 * 20261203T1819Z). */
+	(void)remove(out);
+	f = fopen(out, "wb");
+	CHECK(f && fclose(f) == 0, "fixture: the picker's empty document");
+	fzn_stage_force(true);
+	n = 0;
+	CHECK(w.save_part(1, QString::fromLatin1(out)) && (f = fopen(out, "rb")) != nullptr
+	              && (n = fread(got, 1u, sizeof(got), f), fclose(f) == 0) && n == 4u && !memcmp(got, "tide", 4u),
+	      "saved to a picked place through a staged copy");
+	fzn_stage_force(false);
+	(void)remove(path);
+	(void)remove(out);
 }
 
 /* AN ALARM HANDED IN, sec 1638: the host's `event alarm ID` said as the
@@ -1823,6 +1889,7 @@ int main(int argc, char **argv)
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();
+	test_a_mails_attachment_is_saved();
 	test_an_alarm_is_said();
 	test_a_task_is_marked_done();
 	test_the_trash_is_its_own_view();

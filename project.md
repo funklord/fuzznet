@@ -82847,3 +82847,107 @@ one with no due day.
 
 Five sabotages were run by hand and each was caught: the trash listed, the done shown, done unread by the client,
 the undated oldest first, and the due day ignored.
+
+## 1643. A mail's attachments, listed and saved one at a time
+
+Since sec 1640 a mail with a photo imports whole and writes out whole.
+But a reader could not tell it had an attachment: `fzn_mail_text` gives
+the text only, and nothing named the parts. fuzzypickles' terminal and
+the notebook both showed "Here is the photo of the harbour." with no
+sign of harbour.jpg (fuzzypickles' requirement, inbox 20261203T1617Z).
+
+**What counts as an attachment** is a leaf part that is a file to a
+reader. That is a part that is:
+
+- marked `attachment`; or
+- carries a file name; or
+- has a type that is not text (an image, a PDF, a forwarded message).
+
+The text and an HTML alternative without a name are not attachments.
+An inline text part with a name is both shown and listed, as mail
+clients do.
+
+**`pim/mail.h`:**
+
+- `fzn_mail_attachments_each(msg, len, fn, ctx)` walks the same MIME
+  tree as `fzn_mail_text`, under the same depth bound. Each attachment
+  is handed over with:
+  - its index;
+  - its name as UTF-8;
+  - its type and transfer encoding, lowered;
+  - its body in place, still encoded;
+  - its decoded size.
+- A part set aside (sec 1640) is listed too, by the name it is kept by,
+  its size `FZN_MAIL_SIZE_UNKNOWN`. Only the host can read its file.
+- `fzn_mail_decode(body, len, encoding, out, cap)` undoes base64,
+  quoted-printable or none. With `out` NULL it only counts.
+
+**The name** is read in this order:
+
+1. RFC 2231's `filename*=charset''...` or its continuations
+   (`filename*0*=`, `filename*1=`), from the disposition;
+2. a plain `filename=`, with RFC 2047 words decoded (mailers write
+   these against the RFC, and readers decode them anyway);
+3. the type's `name` the same way.
+
+A charset not read here leaves the bytes as they came. Any directory in
+the name is taken off: the name is the sender's words, never a path. The
+node never writes to the name in any case; the asker names the path.
+
+**The node:**
+
+- `get note ID parts [FROM]` answers `ok TOTAL FROM SIZE,TYPE,NAME ...`,
+  TYPE and NAME escaped, paged like `list tasks`. A part set aside is
+  measured by fetching its file and decoding it. SIZE is `-` where that
+  file is not on this host.
+- `get note ID part N PATH` writes the N-th alone, decoded, to an
+  absolute PATH with mode 0600, and answers `ok SIZE`. This is beside
+  `get note ID message PATH`, and the node is what answers it because
+  only the node can fetch a part set aside.
+
+**The client** gains `fzn_rpc_note_parts` and `fzn_rpc_note_part_write`.
+**The CLI** lists a mail's attachments under its text in `notes-show`,
+numbered (`0  harbour.jpg (image/jpeg, 300 KiB)`). `fuzznet notes-part
+--id ID --index N --out PATH` saves one, a relative PATH made absolute
+from where it was run. Both were run against a live fuzznetd holding a
+300 KiB photo set aside: the file came back byte for byte, and an index
+not there was refused. **The notebook** shows a mail's attachments in a
+chooser under its text, with a "Save attachment..." button; `save_part`
+is public for a host or a test. The list is read again only when
+another note opens, so a refresh keeps the choice. On a phone the picker
+answers a content:// URI, which the node cannot open. The first build
+handed that URI over as it was, and fuzzypickles found only the picker's
+empty document on the emulator (their inbox 20261203T1819Z). So the save
+stages through `fzn_stage_out` and `fzn_stage_out_done` as the view's
+other saves do (sec 1532): the node writes into this app's cache, and the
+app copies the file out.
+
+**Tests:**
+
+- `mail_test`:
+  - `alt`'s text and HTML not listed, its attachment listed;
+  - a message naming its files four ways (a Windows path, a 2047 word,
+    a 2231 continuation in Latin-1, a 2231 extended value in UTF-8),
+    with decoded sizes;
+  - a walk stopped by its caller;
+  - a split message's parts still listed, by name and with no size;
+  - base64, quoted-printable and none decoded; past the room refused;
+  - an encoding not read here refused.
+- `mail_fuzz` gains property 4: each attachment in place decodes to
+  exactly its listed size, in a room that size and not one byte less,
+  and a split message lists as many as it came with. Run for 200,000
+  cases, and for 100,000 under ASan and UBSan.
+- `notes_test`: the 300 KiB mail's photo listed with its size measured
+  from its file, written out alone and compared byte for byte, a part
+  not there and a relative path refused, a plain mail listing none, a
+  folder refused, and with the file out of reach listed with `-` and
+  not written.
+- `rpc_test`: two pages, an escaped name, `-` and an empty name read,
+  a write asked with its path, a relative path not sent, a size that is
+  no number refused.
+- `notebook_view_test`: two attachments listed, the second chosen and
+  kept across a refresh, the photo saved and compared, an index not
+  there refused, a save to a picked place staged and copied over the
+  picker's empty file, and a mail without attachments showing none.
+- `live_events` phase g: a 300 KiB photo set aside, listed, and written
+  out byte for byte by a live daemon.

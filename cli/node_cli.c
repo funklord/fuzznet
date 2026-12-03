@@ -278,6 +278,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 repeating one each time it falls)\n"
 	      "  notes-tasks [--kind all]                   (the tasks not done, the dated by their\n"
 	      "                 due day, then the undated newest first; all adds the done)\n"
+	      "  notes-part --id HEX --index N --out PATH   (a mail's attachment N, as notes-show\n"
+	      "                 numbers them, written out alone and decoded; PATH on the\n"
+	      "                 host's own disk, as notes-file --out)\n"
 	      "  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                              (notes under one, or the top level.\n"
 	      "                 A note the tree cannot reach from the top is shown there anyway\n"
@@ -1584,6 +1587,7 @@ typedef struct cli_opts {
 	const char **import_paths; /* every path sticker-import was given */
 	size_t import_count;
 	const char *earlier, *rule, *subject;
+	const char *index; /* notes-part: which attachment, as notes-show numbers them */
 } cli_opts_t;
 
 /*
@@ -2465,6 +2469,8 @@ static int do_notes_file(const cli_opts_t *o) {
 	return 0;
 }
 
+static void print_mail_parts(const uint8_t id[32]);
+
 static int do_notes_show(const cli_opts_t *o) {
 	uint8_t id[32];
 	uint8_t from[32];
@@ -2548,6 +2554,9 @@ static int do_notes_show(const cli_opts_t *o) {
 			printf("\n%s\n", fzn_rpc_tty_escape(text, n, safe, sizeof safe));
 		else
 			printf("\n  [no plain text in this message]\n");
+		/* ITS ATTACHMENTS, sec 1643 -- this user's own mail only: the
+		 * host measures a part set aside from its file. */
+		if (!o->from && !o->from_group) print_mail_parts(id);
 	} else if (v.content_type == FZN_NOTE_TYPE_FOLDER) {
 		printf("\n[a folder: its children are the point -- notes-list --parent it]\n");
 	} else if (!fzn_note_type_known(v.content_type)) {
@@ -2703,6 +2712,72 @@ static int do_notes_tasks(const cli_opts_t *o) {
 	}
 	if (!total) printf("no tasks%s\n", all ? "" : " to do");
 	else if (count < total) printf("... %zu more\n", total - count);
+	return 0;
+}
+
+/* A SIZE a person reads: bytes, KiB or MiB. */
+static const char *size_words(uint64_t n, char *out, size_t cap) {
+	if (n < 1024u) snprintf(out, cap, "%llu bytes", (unsigned long long)n);
+	else if (n < 1024u * 1024u) snprintf(out, cap, "%llu KiB", (unsigned long long)((n + 512u) / 1024u));
+	else snprintf(out, cap, "%.1f MiB", (double)n / (1024.0 * 1024.0));
+	return out;
+}
+
+/* A MAIL's ATTACHMENTS under its text, sec 1643: numbered as notes-part
+ * takes them. */
+static void print_mail_parts(const uint8_t id[32]) {
+	static fzn_rpc_mail_part_t parts[64];
+	size_t count = 0, total = 0;
+
+	if (fzn_rpc_note_parts(&g_call, id, parts, sizeof parts / sizeof parts[0], &count, &total) != FZN_RPC_OK
+	    || !total)
+		return;
+	printf("\nattachments:\n");
+	for (size_t i = 0; i < count; i++) {
+		char safe[2 * sizeof parts[0].name + 1], tsafe[2 * sizeof parts[0].type + 1], size[32];
+
+		printf("  %zu  %s (%s, %s)\n", i,
+		       parts[i].name_len ? fzn_rpc_tty_escape(parts[i].name, parts[i].name_len, safe, sizeof safe)
+		                         : "(unnamed)",
+		       fzn_rpc_tty_escape(parts[i].type, strlen(parts[i].type), tsafe, sizeof tsafe),
+		       parts[i].size == FZN_RPC_PART_SIZE_UNKNOWN ? "size not known here"
+		                                                  : size_words(parts[i].size, size, sizeof size));
+	}
+	if (count < total) printf("  ... %zu more\n", total - count);
+	printf("(notes-part --id ID --index N --out PATH saves one)\n");
+}
+
+/* notes-part, sec 1643: one attachment written out alone, by the host --
+ * a part set aside is a file only it can read. */
+static int do_notes_part(const cli_opts_t *o) {
+	uint8_t id[32];
+	unsigned long long index = 0;
+	char path[4096], cwd[4096];
+	uint64_t size = 0;
+
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-part requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (!o->index || parse_count(o->index, 1000000u, &index) != 0) {
+		say("notes-part requires --index N, as notes-show numbers the attachments\n");
+		return 1;
+	}
+	if (!o->out || !o->out[0]) {
+		say("notes-part requires --out PATH\n");
+		return 1;
+	}
+	/* THE HOST TAKES AN ABSOLUTE PATH: a relative one is made so here,
+	 * from where this was run. */
+	if (o->out[0] == '/') {
+		snprintf(path, sizeof path, "%s", o->out);
+	} else if (!getcwd(cwd, sizeof cwd) || snprintf(path, sizeof path, "%s/%s", cwd, o->out) >= (int)sizeof path) {
+		say("cannot make %s absolute\n", o->out);
+		return 1;
+	}
+	const int rc = fzn_rpc_note_part_write(&g_call, id, (size_t)index, path, &size);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("wrote %llu bytes to %s\n", (unsigned long long)size, path);
 	return 0;
 }
 
@@ -4860,6 +4935,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		{"--kind", &o->kind},
 		{"--size", &o->size},
 		{"--offset", &o->offset},
+		{"--index", &o->index},
 		{"--card", &o->card},
 		{"--code", &o->code},
 		{"--propose-name", &o->propose_name},
@@ -5007,6 +5083,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-export-ical") == 0) return do_notes_export(o, 1);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
+	if (strcmp(cmd, "notes-part") == 0) return do_notes_part(o);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);

@@ -935,6 +935,127 @@ static void note_standing(const fzn_notes_store_t *store, const uint8_t id[FZN_T
 	*contested = is_disputed(id);
 }
 
+/* ---- a mail's attachments, sec 1643 ---------------------------------- */
+
+/* A PART's BYTES as they are kept -- in place, or fetched back from the file
+ * it was set aside to -- with its transfer encoding undone into a buffer
+ * of its own: 1 with `*out` (freed by the caller) and `*out_len`. */
+static int part_decoded(const fzn_node_notes_t *n, const fzn_mail_attachment_t *a, uint8_t **out, size_t *out_len)
+{
+	const uint8_t *body = a->body;
+	size_t body_len = a->body_len, got;
+	uint8_t *fetched = NULL;
+
+	*out = NULL;
+	if (!body) {
+		const size_t room = FZN_NODE_NOTES_IMPORT_ICS_MAX;
+
+		if (!n->fetch_part || !(fetched = malloc(room))
+		    || !n->fetch_part(n->part_ctx, a->part, a->part_len, fetched, room, &body_len)) {
+			free(fetched);
+			return 0;
+		}
+		body = fetched;
+	}
+	/* NEVER LONGER than its encoded self, and one byte for an empty one. */
+	if (!(*out = malloc(body_len ? body_len : 1u))) {
+		free(fetched);
+		return 0;
+	}
+	got = fzn_mail_decode(body, body_len, a->encoding, *out, body_len);
+	free(fetched);
+	if (got == (size_t)-1) {
+		free(*out);
+		*out = NULL;
+		return 0;
+	}
+	*out_len = got;
+	return 1;
+}
+
+struct parts_list {
+	const fzn_node_notes_t *n;
+	size_t from;
+	char *detail;
+	size_t used, limit;
+	int full;
+};
+
+/* ` SIZE,TYPE,NAME` for each from `from`, as far as the reply holds; SIZE
+ * `-` for a part whose file is not here, or in an encoding not undone. */
+static int part_row(void *ctx, const fzn_mail_attachment_t *a)
+{
+	struct parts_list *pl = ctx;
+	size_t size = a->size, wrote = 0, wrote_name = 0;
+	char head[32];
+	int m;
+
+	if (a->index < pl->from)
+		return 1;
+	if (size == FZN_MAIL_SIZE_UNKNOWN && !a->body) {
+		uint8_t *bytes = NULL;
+
+		if (part_decoded(pl->n, a, &bytes, &size))
+			free(bytes);
+		else
+			size = FZN_MAIL_SIZE_UNKNOWN;
+	}
+	if (size == FZN_MAIL_SIZE_UNKNOWN)
+		m = snprintf(head, sizeof(head), " -,");
+	else
+		m = snprintf(head, sizeof(head), " %zu,", size);
+	if (m < 0 || (size_t)m >= sizeof(head) || pl->used + (size_t)m + 1u >= pl->limit) {
+		pl->full = 1;
+		return 0;
+	}
+	memcpy(pl->detail + pl->used, head, (size_t)m);
+	if (escape((const uint8_t *)a->type, strlen(a->type), pl->detail + pl->used + (size_t)m,
+	           pl->limit - pl->used - (size_t)m - 1u, &wrote) < strlen(a->type)) {
+		pl->full = 1;
+		return 0;
+	}
+	pl->detail[pl->used + (size_t)m + wrote] = ',';
+	if (escape((const uint8_t *)a->name, a->name_len, pl->detail + pl->used + (size_t)m + wrote + 1u,
+	           pl->limit - pl->used - (size_t)m - wrote - 1u, &wrote_name) < a->name_len) {
+		pl->full = 1;
+		return 0;
+	}
+	pl->used += (size_t)m + wrote + 1u + wrote_name;
+	return 1;
+}
+
+struct part_out {
+	const fzn_node_notes_t *n;
+	size_t index;
+	const char *path;
+	int found, written;
+	size_t size;
+};
+
+/* THE ONE ASKED FOR, decoded and written to its path, 0600. */
+static int part_write(void *ctx, const fzn_mail_attachment_t *a)
+{
+	struct part_out *po = ctx;
+	uint8_t *bytes = NULL;
+	int fd, ok;
+
+	if (a->index != po->index)
+		return 1;
+	po->found = 1;
+	if (!part_decoded(po->n, a, &bytes, &po->size))
+		return 0;
+	fd = open(po->path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0) {
+		free(bytes);
+		return 0;
+	}
+	ok = write(fd, bytes, po->size) == (ssize_t)po->size;
+	ok = (close(fd) == 0) && ok;
+	free(bytes);
+	po->written = ok ? 1 : -1;
+	return 0;
+}
+
 static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
                           const uint8_t id[FZN_TREE_ID_LEN], const fzn_tree_node_t *node,
                           int historical, const uint8_t *at, size_t left, char *reply,
@@ -1064,6 +1185,72 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		(void)escape((const uint8_t *)card + from, card_len - from, detail + k, limit - (size_t)k, &wrote);
 		return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + wrote);
 	}
+	/* `get note ID parts [FROM]`, sec 1643: a mail's attachments, `ok
+	 * TOTAL FROM` then ` SIZE,TYPE,NAME` each from FROM as far as a reply
+	 * holds, TYPE and NAME escaped -- a part set aside measured from its
+	 * file, `-` where that is not here. */
+	if (is_word(field, field_len, "parts")) {
+		struct parts_list pl;
+		size_t total;
+
+		if (node->content_type != FZN_NOTE_TYPE_MAIL)
+			return say(reply, cap, FZN_REPLY_ERROR, "not a mail");
+		if (word(&at, &left, &w, &w_len))
+			for (i = 0; i < w_len; i++) {
+				if (w[i] < '0' || w[i] > '9' || from > FZN_NOTE_PAYLOAD_MAX)
+					return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID parts [FROM]");
+				from = (from * 10u) + (size_t)(w[i] - '0');
+			}
+		total = fzn_mail_attachments_each(note.text, note.text_len, NULL, NULL);
+		if (from > total)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "past the last part");
+		k = snprintf(detail, sizeof(detail), "%zu %zu", total, from);
+		if (k < 0 || (size_t)k >= limit)
+			return 0;
+		memset(&pl, 0, sizeof(pl));
+		pl.n = n;
+		pl.from = from;
+		pl.detail = detail;
+		pl.used = (size_t)k;
+		pl.limit = limit;
+		(void)fzn_mail_attachments_each(note.text, note.text_len, part_row, &pl);
+		return answer(reply, cap, FZN_REPLY_OK, detail, pl.used);
+	}
+	/* `get note ID part N PATH`, sec 1643: the N-th of those alone, its
+	 * transfer encoding undone, written to PATH -- `ok SIZE`. The name
+	 * the sender gave it is never the path: the asker chooses that. */
+	if (is_word(field, field_len, "part")) {
+		struct part_out po;
+		char name[512];
+		size_t index = 0;
+
+		if (!word(&at, &left, &w, &w_len) || w_len > 9u)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID part N PATH, PATH absolute");
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9')
+				return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID part N PATH, PATH absolute");
+			index = (index * 10u) + (size_t)(w[i] - '0');
+		}
+		if (left == 0u || left >= sizeof(name) || memchr(at, '\0', left) || at[0] != '/')
+			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID part N PATH, PATH absolute");
+		if (node->content_type != FZN_NOTE_TYPE_MAIL)
+			return say(reply, cap, FZN_REPLY_ERROR, "not a mail");
+		memcpy(name, at, left);
+		name[left] = '\0';
+		memset(&po, 0, sizeof(po));
+		po.n = n;
+		po.index = index;
+		po.path = name;
+		(void)fzn_mail_attachments_each(note.text, note.text_len, part_write, &po);
+		if (!po.found)
+			return say(reply, cap, FZN_REPLY_ERROR, "no such part");
+		if (po.written < 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "the file did not write whole");
+		if (!po.written)
+			return say(reply, cap, FZN_REPLY_ERROR, "the part is not here, or does not write");
+		k = snprintf(detail, sizeof(detail), "%zu", po.size);
+		return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
+	}
 	/* `get note ID message PATH`, sec 1640: a mail as it came, its parts
 	 * set aside fetched back into it -- the file `file` writes, whole. */
 	if (is_word(field, field_len, "file") || is_word(field, field_len, "message")) {
@@ -1123,7 +1310,7 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 	fzn_notes_err_t err;
 
 	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH]");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | parts [FROM] | part N PATH]");
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);

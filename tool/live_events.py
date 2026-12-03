@@ -23,6 +23,9 @@ One daemon over one store, and clients of its local socket:
        no subject, and `add event SUBJECT` still publishes one (sec 1631)
     f  an imported event's alarm three seconds off is said, `event alarm ID`,
        once as it comes (sec 1632)
+    g  a mail with a 300 KiB photo, past what a note holds, lists the photo
+       by name, type and decoded size -- measured from the file it was set
+       aside to -- and writes it out alone, byte for byte (sec 1643)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
 come; against one that blocks on a subscriber, phase b does.
@@ -34,6 +37,7 @@ gone, and every socket read under a timeout.
 Exit 0 on a pass, 1 on a failure.
 """
 
+import base64
 import os
 import re
 import socket
@@ -314,6 +318,41 @@ def main(argv):
 				if got != ["event alarm " + soonest[2]]:
 					raise failed("f: the alarm was said as %r, the soonest being %r" % (got, soonest))
 				print("livecheck: f: an event's alarm was said once as it came, by the note's id")
+
+				# g: A MAIL's ATTACHMENT, sec 1643: imported past a note, so set
+				# aside as a file; listed, then written out alone and decoded.
+				photo = bytes((i * 7) & 0xff for i in range(300 * 1024))
+				encoded = base64.encodebytes(photo).replace(b"\n", b"\r\n")
+				eml = os.path.join(scratch, "harbour.eml")
+				with open(eml, "wb") as f:
+					f.write(b"From: Grace <grace@example.org>\r\nMessage-ID: <harbour@example.org>\r\n"
+					        b"Subject: harbour\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n"
+					        b"--b\r\nContent-Type: text/plain\r\n\r\nHere is the photo of the harbour.\r\n"
+					        b"--b\r\nContent-Type: image/jpeg\r\n"
+					        b"Content-Disposition: attachment; filename=harbour.jpg\r\n"
+					        b"Content-Transfer-Encoding: base64\r\n\r\n" + encoded + b"--b--\r\n")
+				reply = ask(sock, "add import %s %s" % ("0" * 64, eml))
+				if not reply.startswith("ok 1 "):
+					raise failed("g: the mail imported answered %r" % reply)
+				mail = [r.split(",")[0] for r in ask(sock, "list note " + "0" * 64).split()[3:]
+				        if r.split(",")[1:2] == ["8"]]
+				if len(mail) != 1:
+					raise failed("g: the mail was not listed once: %r" % mail)
+				text = ask(sock, "get note %s text" % mail[0])
+				if "X-Fuzznet-Part:" not in text.replace("%20", " "):
+					raise failed("g: the photo was not set aside: %r" % text[:200])
+				parts = ask(sock, "get note %s parts" % mail[0])
+				if parts != "ok 1 0 %d,image/jpeg,harbour.jpg" % len(photo):
+					raise failed("g: the parts were listed as %r" % parts)
+				out = os.path.join(scratch, "harbour.jpg")
+				reply = ask(sock, "get note %s part 0 %s" % (mail[0], out))
+				with open(out, "rb") as f:
+					written = f.read()
+				if reply != "ok %d" % len(photo) or written != photo:
+					raise failed("g: the photo written out answered %r, %d bytes, %s"
+					             % (reply, len(written), "the same" if written == photo else "not the same"))
+				print("livecheck: g: a mail's photo set aside was listed by name, type and size, "
+				      "and written out alone, byte for byte")
 			finally:
 				for sub in subs:
 					sub.close()

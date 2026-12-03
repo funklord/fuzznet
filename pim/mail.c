@@ -205,7 +205,7 @@ static int b64_of(int c)
 }
 
 /* Base64 into `out`, anything outside the alphabet passed over, ending at
- * `=`: the bytes written, or (size_t)-1 for no room. */
+ * `=`: the bytes written, or (size_t)-1 for no room; `out` NULL counts. */
 static size_t base64_decode(const uint8_t *in, size_t n, uint8_t *out, size_t cap)
 {
 	uint32_t acc = 0;
@@ -221,16 +221,19 @@ static size_t base64_decode(const uint8_t *in, size_t n, uint8_t *out, size_t ca
 		bits += 6;
 		if (bits >= 8) {
 			bits -= 8;
-			if (k == cap)
+			/* NO OUTPUT: only counted. */
+			if (out && k == cap)
 				return (size_t)-1;
-			out[k++] = (uint8_t)(acc >> bits);
+			if (out)
+				out[k] = (uint8_t)(acc >> bits);
+			k++;
 		}
 	}
 	return k;
 }
 
 /* Quoted-printable into `out`: `=XX` a byte, `=` at a line's end a soft
- * break; with `header`, RFC 2047's Q, `_` a space. */
+ * break; with `header`, RFC 2047's Q, `_` a space. `out` NULL counts. */
 static size_t qp_decode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int header)
 {
 	size_t i, k = 0;
@@ -252,9 +255,11 @@ static size_t qp_decode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, i
 		} else if (header && c == '_') {
 			c = ' ';
 		}
-		if (k == cap)
+		if (out && k == cap)
 			return (size_t)-1;
-		out[k++] = c;
+		if (out)
+			out[k] = c;
+		k++;
 	}
 	return k;
 }
@@ -946,4 +951,236 @@ size_t fzn_mail_parts_each(const uint8_t *msg, size_t len, fzn_mail_part_name_fn
 size_t fzn_mail_parts_named(const uint8_t *msg, size_t len)
 {
 	return fzn_mail_parts_each(msg, len, NULL, NULL);
+}
+
+/* ---- attachments, sec 1643 ----------------------------------------------- */
+
+size_t fzn_mail_decode(const uint8_t *body, size_t len, const char *encoding, uint8_t *out, size_t cap)
+{
+	const size_t en = encoding ? strlen(encoding) : 0u;
+
+	if (!body && len)
+		return (size_t)-1;
+	if (!en || same_word(encoding, en, "7bit") || same_word(encoding, en, "8bit")
+	    || same_word(encoding, en, "binary")) {
+		if (!out)
+			return len;
+		if (len > cap)
+			return (size_t)-1;
+		if (len)
+			memcpy(out, body, len);
+		return len;
+	}
+	if (same_word(encoding, en, "base64"))
+		return base64_decode(body, len, out, cap);
+	if (same_word(encoding, en, "quoted-printable"))
+		return qp_decode(body, len, out, cap, 0);
+	return (size_t)-1;
+}
+
+/* RFC 2231's `%XX` appended to `raw`: 0 for no room. */
+static int percent_append(const char *s, size_t n, uint8_t *raw, size_t cap, size_t *k)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		int c = (unsigned char)s[i];
+
+		if (c == '%' && i + 2u < n && hex_of(s[i + 1u]) >= 0 && hex_of(s[i + 2u]) >= 0) {
+			c = (hex_of(s[i + 1u]) << 4) | hex_of(s[i + 2u]);
+			i += 2u;
+		}
+		if (*k == cap)
+			return 0;
+		raw[(*k)++] = (uint8_t)c;
+	}
+	return 1;
+}
+
+/* RFC 2231's FIRST SEGMENT, `charset'language'value`, its value appended
+ * to `raw`; one with no quotes is read as the value alone. */
+static int extended_first(const char *seg, size_t sn, uint8_t *raw, size_t cap, size_t *rn, charset_t *cs)
+{
+	const char *q1 = memchr(seg, '\'', sn);
+	const char *q2 = q1 ? memchr(q1 + 1, '\'', sn - (size_t)(q1 + 1 - seg)) : NULL;
+	size_t from = 0;
+
+	if (q1 && q2) {
+		*cs = charset_of(seg, (size_t)(q1 - seg));
+		if (*cs == CS_UNKNOWN)
+			*cs = CS_UTF8;
+		from = (size_t)(q2 + 1 - seg);
+	}
+	return percent_append(seg + from, sn - from, raw, cap, rn);
+}
+
+/* `base*`, `base*N` or `base*N*` into `out`: an RFC 2231 parameter's name.
+ * `index` (size_t)-1 for none; `base` is this file's own short word. */
+static void param_name(char *out, size_t cap, const char *base, size_t index, int star)
+{
+	char digits[24];
+	size_t k = strlen(base), d = 0;
+
+	memcpy(out, base, k);
+	out[k++] = '*';
+	if (index != (size_t)-1) {
+		do
+			digits[d++] = (char)('0' + (index % 10u));
+		while ((index /= 10u) && d < sizeof(digits));
+		while (d && k + 2u < cap)
+			out[k++] = digits[--d];
+		if (star)
+			out[k++] = '*';
+	}
+	out[k] = '\0';
+}
+
+/* A FILE NAME in the parameter `base` of a header's value: RFC 2231's
+ * `base*=utf-8''...` or its continuations `base*0*=`, `base*1=` ..., or a
+ * plain `base=`, whose RFC 2047 words mailers write against the RFC and
+ * readers decode anyway. 1 with the name as UTF-8; a charset not read
+ * here leaves the bytes as they came. */
+static int name_param(const char *v, size_t n, const char *base, char *out, size_t cap, size_t *out_len)
+{
+	char pname[64], seg[1024];
+	uint8_t raw[1024];
+	size_t rn = 0, sn = 0, segments = 0;
+	charset_t cs = CS_UTF8;
+
+	param_name(pname, sizeof(pname), base, (size_t)-1, 0);
+	if (param_of(v, n, pname, seg, sizeof(seg), &sn)) {
+		if (!extended_first(seg, sn, raw, sizeof(raw), &rn, &cs))
+			return 0;
+		segments = 1u;
+	} else {
+		for (; segments < 64u; segments++) {
+			int encoded = 1;
+
+			param_name(pname, sizeof(pname), base, segments, 1);
+			if (!param_of(v, n, pname, seg, sizeof(seg), &sn)) {
+				encoded = 0;
+				param_name(pname, sizeof(pname), base, segments, 0);
+				if (!param_of(v, n, pname, seg, sizeof(seg), &sn))
+					break;
+			}
+			if (encoded && !segments) {
+				if (!extended_first(seg, sn, raw, sizeof(raw), &rn, &cs))
+					return 0;
+			} else if (encoded) {
+				if (!percent_append(seg, sn, raw, sizeof(raw), &rn))
+					return 0;
+			} else {
+				if (sn > sizeof(raw) - rn)
+					return 0;
+				memcpy(raw + rn, seg, sn);
+				rn += sn;
+			}
+		}
+	}
+	if (segments) {
+		*out_len = 0;
+		return rn && to_utf8(cs, raw, rn, out, cap, out_len);
+	}
+	if (!param_of(v, n, base, seg, sizeof(seg), &sn) || !sn)
+		return 0;
+	return fzn_mail_words(seg, sn, out, cap, out_len) && *out_len;
+}
+
+struct attach_walk {
+	fzn_mail_attachment_fn fn;
+	void *ctx;
+	size_t count;
+	int stop;
+};
+
+static void attach_entity(const uint8_t *e, size_t len, unsigned depth, struct attach_walk *aw)
+{
+	char v[2048], d[2048], type[256], boundary[256], word[64], encoding[64], name[1024];
+	size_t head = fzn_mail_body_at(e, len), n = 0, dn = 0, bn = 0, name_len = 0, line_at = 0, line_end = 0, i;
+	const uint8_t *body = e + head;
+	const size_t body_len = len - head;
+	const char *part = NULL;
+	size_t part_len = 0;
+	int attachment;
+	fzn_mail_attachment_t a;
+
+	if (aw->stop || depth > FZN_MAIL_DEPTH_MAX)
+		return;
+	if (!fzn_mail_header(e, head, "content-type", 0, v, sizeof(v), &n))
+		n = 0;
+	(void)first_word(v, n, type, sizeof(type));
+	if (!n || !type[0])
+		strcpy(type, "text/plain");
+	if (!fzn_mail_header(e, head, "content-disposition", 0, d, sizeof(d), &dn))
+		dn = 0;
+	attachment = dn && first_word(d, dn, word, sizeof(word)) && !strcmp(word, "attachment");
+	if (!strncmp(type, "multipart/", 10u)) {
+		size_t at = 0, from, ln, part_at = 0;
+		int in = 0, last = 0;
+
+		if (!param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) || !bn)
+			return;
+		while (!aw->stop && next_line(body, body_len, &at, &from, &ln)) {
+			if (!is_delimiter(body + from, ln, boundary, bn, &last))
+				continue;
+			if (in) {
+				size_t end = from;
+
+				if (end > part_at && body[end - 1u] == '\n')
+					end--;
+				if (end > part_at && body[end - 1u] == '\r')
+					end--;
+				attach_entity(body + part_at, end - part_at, depth + 1u, aw);
+			}
+			if (last)
+				break;
+			in = 1;
+			part_at = at;
+		}
+		return;
+	}
+	if (!(dn && name_param(d, dn, "filename", name, sizeof(name), &name_len))
+	    && !(n && name_param(v, n, "name", name, sizeof(name), &name_len)))
+		name_len = 0;
+	/* THE TEXT, and an HTML alternative, are no file to a reader. */
+	if (!attachment && !name_len && !strncmp(type, "text/", 5u))
+		return;
+	/* THE SENDER's WORDS, never a path: whatever directory they name is
+	 * no part of the file. */
+	for (i = name_len; i > 0; i--)
+		if (name[i - 1u] == '/' || name[i - 1u] == '\\') {
+			memmove(name, name + i, name_len - i);
+			name_len -= i;
+			break;
+		}
+	if (!fzn_mail_header(e, head, "content-transfer-encoding", 0, d, sizeof(d), &dn)
+	    || !first_word(d, dn, encoding, sizeof(encoding)))
+		encoding[0] = '\0';
+	memset(&a, 0, sizeof(a));
+	if (part_line(e, head, &line_at, &part, &part_len, &line_end)) {
+		a.part = part;
+		a.part_len = part_len;
+		a.size = FZN_MAIL_SIZE_UNKNOWN;
+	} else {
+		a.body = body;
+		a.body_len = body_len;
+		a.size = fzn_mail_decode(body, body_len, encoding, NULL, 0);
+	}
+	a.index = aw->count++;
+	a.name = name;
+	a.name_len = name_len;
+	a.type = type;
+	a.encoding = encoding;
+	if (aw->fn && !aw->fn(aw->ctx, &a))
+		aw->stop = 1;
+}
+
+size_t fzn_mail_attachments_each(const uint8_t *msg, size_t len, fzn_mail_attachment_fn fn, void *ctx)
+{
+	struct attach_walk aw = { fn, ctx, 0, 0 };
+
+	if (!msg)
+		return 0;
+	attach_entity(msg, len, 0, &aw);
+	return aw.count;
 }

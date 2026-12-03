@@ -433,6 +433,27 @@ int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t 
  * its due instant and `all_day` 1 where it has one, `end` 1 where it is
  * done; `type` is 7. */
 int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap, size_t *count, size_t *total);
+
+/* A MAIL's ATTACHMENTS (fuzznet sec 1643): each, in the order the message
+ * holds them, read page after page into `rows` as the agenda is -- the
+ * index of a row is its place, what fzn_rpc_note_part_write takes. `size`
+ * is decoded, FZN_RPC_PART_SIZE_UNKNOWN where the node cannot say (a part
+ * set aside whose file is not on it); `name` is the sender's, never a
+ * path, and may be empty. */
+#define FZN_RPC_PART_SIZE_UNKNOWN ((uint64_t)-1)
+typedef struct fzn_rpc_mail_part {
+	uint64_t size;
+	char type[128];
+	char name[1024];
+	size_t name_len;
+} fzn_rpc_mail_part_t;
+int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *rows, size_t cap, size_t *count,
+                       size_t *total);
+
+/* ONE OF THEM WRITTEN OUT ALONE, its transfer encoding undone, to `path`
+ * -- absolute, the node's own file system, as `get note ID message`
+ * writes: `*size` the bytes written. */
+int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size);
 /* An empty acknowledgement. `fields` is FZN_RPC_NOTES_EDIT_*; the strings are
  * read only for the fields named. */
 /* A FILE IN A FOLDER (fuzznet sec 1000): a note of type ATTACHMENT whose

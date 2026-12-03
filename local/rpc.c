@@ -6663,6 +6663,74 @@ int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap,
 	return unreadable(c);
 }
 
+/* ` SIZE,TYPE,NAME`, sec 1643: SIZE `-` where the node cannot say. */
+static int part_row(const char *w, size_t n, fzn_rpc_mail_part_t *r) {
+	const char *end = w + n, *c1 = memchr(w, ',', n), *c2;
+	size_t type_len = 0;
+	int cut = 0;
+	if (!c1 || !(c2 = memchr(c1 + 1, ',', (size_t)(end - c1 - 1)))) return 0;
+	memset(r, 0, sizeof(*r));
+	if (c1 - w == 1 && w[0] == '-') {
+		r->size = FZN_RPC_PART_SIZE_UNKNOWN;
+	} else if (!node_u64(w, (size_t)(c1 - w), &r->size)) {
+		return 0;
+	}
+	if (!node_unescape(c1 + 1, (size_t)(c2 - c1 - 1), r->type, sizeof r->type - 1, &type_len, &cut) || cut) return 0;
+	r->type[type_len] = '\0';
+	if (!node_unescape(c2 + 1, (size_t)(end - c2 - 1), r->name, sizeof r->name - 1, &r->name_len, &cut)) return 0;
+	r->name[r->name_len] = '\0';
+	return 1;
+}
+
+int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *rows, size_t cap, size_t *count,
+                       size_t *total) {
+	char arg[96], hex[65];
+	size_t index = 0;
+	*count = 0;
+	*total = 0;
+	fzn_hex_encode(id, 32, hex);
+	for (unsigned page = 0; page < (1u << 20); page++) {
+		const int arg_len = snprintf(arg, sizeof arg, "note %s parts %zu", hex, index);
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, got_total = 0, got_index = 0;
+		if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "too long");
+		const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &got_total) || !node_number(rest, rest_len, &at, &got_index)
+		    || got_index != index)
+			return unreadable(c);
+		*total = got_total;
+		const char *q = rest + at, *e = rest + rest_len, *w;
+		size_t w_len, read = 0;
+		while (node_word(&q, e, &w, &w_len)) {
+			if (*count < cap && !part_row(w, w_len, &rows[*count])) return unreadable(c);
+			if (*count < cap) (*count)++;
+			read++;
+		}
+		index += read;
+		if (index >= got_total || *count >= cap) return FZN_RPC_OK;
+		if (!read) return unreadable(c);
+	}
+	return unreadable(c);
+}
+
+int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size) {
+	char arg[96 + 512], hex[65];
+	const size_t path_len = path ? strlen(path) : 0u;
+	/* THE NODE's FILE SYSTEM, sec 662: an absolute path, on one line. */
+	if (!path_len || path[0] != '/' || path_len >= 512u || memchr(path, '\n', path_len) || memchr(path, '\r', path_len))
+		return encode_failed(c);
+	fzn_hex_encode(id, 32, hex);
+	const int arg_len = snprintf(arg, sizeof arg, "note %s part %zu %s", hex, index, path);
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_u64(rest, rest_len, size)) return unreadable(c);
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *title,
                        size_t title_len, const char *text, size_t text_len,
                        uint64_t created_at_ms, int skip_if_exists, uint16_t content_type,

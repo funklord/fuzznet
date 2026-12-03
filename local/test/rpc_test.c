@@ -110,6 +110,38 @@ static void test_the_tasks_are_read(void)
 	CHECK(fzn_rpc_tasks(&c, 0, rows, 4, &count, &total) != FZN_RPC_OK, "a due day that is no number was taken");
 }
 
+/* `get note ID parts INDEX`, fuzznet sec 1643: SIZE,TYPE,NAME a row, `-`
+ * for a size the node cannot say; `get note ID part N PATH` answers the
+ * bytes written. */
+static void test_a_mails_parts_are_read(void)
+{
+	struct script s = { { "ok 3 0 237600,image/jpeg,h%c3%a4r%2c1.jpg -,application/pdf,",
+		              "ok 3 2 4,text/plain,a.txt" },
+		            0, 2, 0, { { 0 } } };
+	struct script w = { { "ok 237600" }, 0, 1, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 big,image/jpeg,x" }, 0, 1, 0, { { 0 } } };
+	static fzn_rpc_mail_part_t rows[4];
+	static const uint8_t id[32] = { 0xaa };
+	size_t count = 0, total = 0;
+	uint64_t size = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_note_parts(&c, id, rows, 4, &count, &total) == FZN_RPC_OK && count == 3 && total == 3
+	              && !strcmp(s.asked[0], "get note aa00000000000000000000000000000000000000000000000000000000000000 parts 0")
+	              && !strncmp(s.asked[1] + 74, "parts 2", 7),
+	      "a mail's parts on two pages were not all read");
+	CHECK(rows[0].size == 237600 && !strcmp(rows[0].type, "image/jpeg") && !strcmp(rows[0].name, "h\xc3\xa4r,1.jpg")
+	              && rows[1].size == FZN_RPC_PART_SIZE_UNKNOWN && rows[1].name_len == 0 && rows[2].size == 4,
+	      "a part's size, type and name were not read");
+	on(&c, &w);
+	CHECK(fzn_rpc_note_part_write(&c, id, 2, "/home/x/a b.jpg", &size) == FZN_RPC_OK && size == 237600
+	              && !strcmp(w.asked[0] + 73, " part 2 /home/x/a b.jpg"),
+	      "a part was not written where asked");
+	CHECK(fzn_rpc_note_part_write(&c, id, 0, "relative", &size) != FZN_RPC_OK, "a relative path was sent");
+	on(&c, &bad);
+	CHECK(fzn_rpc_note_parts(&c, id, rows, 4, &count, &total) != FZN_RPC_OK, "a size that is no number was taken");
+}
+
 /* `list agenda FROM TO INDEX`, fuzznet sec 1637: paged, each row
  * START,END,DAY,TYPE,ID,TITLE, the title escaped; a full array stops the
  * reading, the total still said. */
@@ -3005,6 +3037,7 @@ int main(void)
 	test_a_node_that_reads_no_binary_is_asked_in_text();
 	test_the_agenda_is_read_across_pages();
 	test_the_tasks_are_read();
+	test_a_mails_parts_are_read();
 	test_groups_are_read_across_pages();
 	test_a_group_row_that_does_not_parse_is_unreadable();
 	test_every_unread_count_is_read();

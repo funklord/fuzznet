@@ -90,4 +90,40 @@ size_t fzn_mail_parts_named(const uint8_t *msg, size_t len);
 typedef void (*fzn_mail_part_name_fn)(void *ctx, const char *name, size_t name_len);
 size_t fzn_mail_parts_each(const uint8_t *msg, size_t len, fzn_mail_part_name_fn fn, void *ctx);
 
+/* ---- attachments, sec 1643 ---------------------------------------------- */
+
+/* A SIZE NOT KNOWN without the part's file: a part set aside. */
+#define FZN_MAIL_SIZE_UNKNOWN ((size_t)-1)
+
+/* ONE ATTACHMENT of a message: a leaf part that is a file to a reader --
+ * marked `attachment`, or carrying a file name, or of a type not text --
+ * an image, a PDF, a forwarded message. The text and an HTML
+ * alternative without a name are not. */
+typedef struct fzn_mail_attachment {
+	size_t index;          /* 0, 1, ... in the order the message holds them */
+	const char *name;      /* the file name as UTF-8 -- RFC 2231 or 2047 */
+	size_t name_len;       /* decoded, any directory taken off -- or 0 */
+	const char *type;      /* `image/jpeg`, lowered, NUL-ended */
+	const char *encoding;  /* `base64`, lowered, NUL-ended; "" for none */
+	const uint8_t *body;   /* in place, still encoded; NULL when set aside */
+	size_t body_len;
+	const char *part;      /* the name it is kept by when set aside (sec */
+	size_t part_len;       /* 1640), else NULL and 0 */
+	size_t size;           /* decoded; FZN_MAIL_SIZE_UNKNOWN when set aside
+	                        * or in an encoding not undone here */
+} fzn_mail_attachment_t;
+
+/* 1 to go on, 0 to stop the walk. The pointers last for the call. */
+typedef int (*fzn_mail_attachment_fn)(void *ctx, const fzn_mail_attachment_t *a);
+
+/* EACH ATTACHMENT, walking the MIME tree fzn_mail_text walks: how many were
+ * handed to `fn` (which may be NULL, to count them). */
+size_t fzn_mail_attachments_each(const uint8_t *msg, size_t len, fzn_mail_attachment_fn fn, void *ctx);
+
+/* A PART's TRANSFER ENCODING UNDONE: `encoding` as the walk gives it --
+ * base64, quoted-printable, or none (7bit, 8bit, binary, ""). The bytes
+ * written to `out` (`cap`), or with `out` NULL only counted; (size_t)-1
+ * for no room or an encoding not read here. Never longer than `len`. */
+size_t fzn_mail_decode(const uint8_t *body, size_t len, const char *encoding, uint8_t *out, size_t cap);
+
 #endif /* FZN_PIM_MAIL_H */

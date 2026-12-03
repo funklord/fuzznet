@@ -555,6 +555,22 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 				rows_from_lines();
 		});
 	}
+	/* A MAIL's ATTACHMENTS, sec 1643: the text says nothing of them. */
+	{
+		auto *row = new QHBoxLayout;
+
+		m_parts_bar = new QWidget(this);
+		m_parts = new fzn_combo_box(m_parts_bar);
+		m_parts->setObjectName(QStringLiteral("mail_parts"));
+		m_parts->setAccessibleName(QStringLiteral("Attachments"));
+		m_save_part = new QPushButton(QStringLiteral("Save attachment..."), m_parts_bar);
+		m_save_part->setObjectName(QStringLiteral("save_part"));
+		row->addWidget(m_parts, 1);
+		row->addWidget(m_save_part);
+		m_parts_bar->setLayout(row);
+		m_parts_bar->hide();
+		connect(m_save_part, &QPushButton::clicked, this, [this]() { save_part(m_parts->currentIndex(), QString()); });
+	}
 	m_new_note = new QPushButton(QStringLiteral("New note"), this);
 	m_new_folder = new QPushButton(QStringLiteral("New folder"), this);
 	/* AN ADDRESS-BOOK ENTRY, sec 1624: named like a new note, its fields
@@ -740,6 +756,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	outer->addWidget(m_body, 1);
 	outer->addWidget(m_fields_area, 1);
 	outer->addWidget(m_fields_bar);
+	outer->addWidget(m_parts_bar);
 	outer->addLayout(history_row);
 	outer->addLayout(item_row);
 	outer->addLayout(edit_row);
@@ -909,6 +926,92 @@ void fzn_notebook_view::on_event(const QString &subject, const QString &name)
 	set_status(line);
 	if (m_alarm)
 		m_alarm(name, title);
+}
+
+/* A SIZE a person reads. */
+static QString size_words(uint64_t n)
+{
+	if (n < 1024u)
+		return QStringLiteral("%1 bytes").arg(n);
+	if (n < 1024u * 1024u)
+		return QStringLiteral("%1 KiB").arg((n + 512u) / 1024u);
+	return QStringLiteral("%1 MiB").arg((double)n / (1024.0 * 1024.0), 0, 'f', 1);
+}
+
+void fzn_notebook_view::show_parts(bool mail)
+{
+	static fzn_rpc_mail_part_t parts[64];
+	size_t count = 0, total = 0;
+	const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
+
+	if (!mail || idb.size() != 32) {
+		m_parts_bar->hide();
+		m_parts_note.clear();
+		return;
+	}
+	if (m_parts_note == m_open)
+		return;
+	m_parts_note = m_open;
+	m_parts->clear();
+	m_part_names.clear();
+	if (fzn_rpc_note_parts(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), parts,
+	                       sizeof(parts) / sizeof(parts[0]), &count, &total)
+	            != FZN_RPC_OK
+	    || !count) {
+		m_parts_bar->hide();
+		return;
+	}
+	for (size_t i = 0; i < count; i++) {
+		const QString name = QString::fromUtf8(parts[i].name, (int)parts[i].name_len);
+
+		m_part_names << name;
+		m_parts->addItem(QStringLiteral("%1 (%2, %3)")
+		                         .arg(name.isEmpty() ? QStringLiteral("unnamed") : name,
+		                              QString::fromUtf8(parts[i].type),
+		                              parts[i].size == FZN_RPC_PART_SIZE_UNKNOWN ? QStringLiteral("size not known here")
+		                                                                         : size_words(parts[i].size)));
+	}
+	m_parts_bar->show();
+}
+
+bool fzn_notebook_view::save_part(int index, const QString &path)
+{
+	const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
+	QString where = path;
+	uint64_t size = 0;
+	QTemporaryFile staged(fzn_staged_template("part"));
+
+	if (!m_is_mail || idb.size() != 32 || index < 0 || index >= m_part_names.size())
+		return false;
+	if (where.isEmpty())
+		where = QFileDialog::getSaveFileName(this, QStringLiteral("Save the attachment"), m_part_names.value(index));
+	if (where.isEmpty())
+		return false;
+	/* THE NODE WRITES IT, sec 1643, on its own disk: a plain path made
+	 * whole; a phone's picked place (a content:// URI, which the node
+	 * cannot open) staged in this app's cache and copied out, sec 1532 --
+	 * handed over as it was, the picker's empty document was all that
+	 * reached it (fuzzypickles, inbox 20261203T1819Z). */
+	if (!fzn_picked_uri(where))
+		where = QFileInfo(where).absoluteFilePath();
+	const QString node_path = fzn_stage_out(where, staged);
+	const QByteArray at = node_path.toUtf8();
+	if (node_path.isEmpty()
+	    || fzn_rpc_note_part_write(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), (size_t)index,
+	                               at.constData(), &size)
+	               != FZN_RPC_OK) {
+		fail(QStringLiteral("The attachment was not saved: %1")
+		             .arg(node_path.isEmpty()   ? QStringLiteral("no place to stage it")
+		                  : m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+		                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	if (!fzn_stage_out_done(where, staged)) {
+		fail(QStringLiteral("The attachment was not saved: %1 could not be written.").arg(where));
+		return false;
+	}
+	say(QStringLiteral("Saved %1 bytes to %2.").arg(size).arg(where));
+	return true;
 }
 
 bool fzn_notebook_view::mark_done(bool done)
@@ -1534,6 +1637,7 @@ void fzn_notebook_view::refresh_note()
 	m_title->setReadOnly(!editing || pending);
 	m_labels->setReadOnly(!editing || pending || !have);
 	m_body->setReadOnly(!editing || m_is_list || m_is_mail || pending);
+	show_parts(have && m_is_mail && !pending && !shared());
 	/* THE ROWS AS EDITABLE AS THE LINES, rebuilt to say so. */
 	if (m_item_type && !m_lines_shown && rows_stale())
 		rows_from_lines();

@@ -2265,6 +2265,10 @@ static void test_import_vcard(void)
 		CHECK(ask(mline) == FZN_REPLY_OK && has("From:%20Anna") && has("%0a%0aFrom%20the%20start%2c%20noodles.%0a")
 		              && !has(">From") && !has("noodles.%0a%0a"),
 		      "kept as it came, its >From given back and the mbox's separating line not its own");
+		snprintf(mline, sizeof(mline), "get note %s parts", mid);
+		CHECK(ask(mline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 0"), "a plain mail has no attachments (sec 1643)");
+		snprintf(mline, sizeof(mline), "get note %s parts", folder);
+		CHECK(ask(mline) == FZN_REPLY_ERROR && has("not a mail"), "nor does a folder");
 		CHECK(unlink(mail_path) == 0, "cleanup: mail");
 	}
 	/* A MAIL PAST A NOTE, sec 1640: its attachment set aside as a file,
@@ -2319,6 +2323,31 @@ static void test_import_vcard(void)
 		              && (got = fread(back, 1u, sizeof(back), f), fclose(f) == 0) && got == len
 		              && !memcmp(back, big, len),
 		      "and written out as it came, byte for byte");
+		/* ITS ATTACHMENTS, sec 1643: listed, the one set aside measured
+		 * from its file; written out alone, base64 undone. */
+		snprintf(bline, sizeof(bline), "get note %s parts", bid);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 237600,image/jpeg,trip.jpg"),
+		      "its photo listed: decoded size, type, name");
+		snprintf(bline, sizeof(bline), "get note %s parts 1", bid);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 1"), "a page past the last is empty");
+		snprintf(bline, sizeof(bline), "get note %s part 0 %s", bid, out_path);
+		got = 0;
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "237600") && (f = fopen(out_path, "rb")) != NULL
+		              && (got = fread(back, 1u, sizeof(back), f), fclose(f) == 0) && got == 237600u
+		              && !memcmp(back, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01ABC", 57u)
+		              && !memcmp(back + got - 54u, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01", 54u),
+		      "and written out alone, fetched from its file and decoded");
+		snprintf(bline, sizeof(bline), "get note %s part 1 %s", bid, out_path);
+		CHECK(ask(bline) == FZN_REPLY_ERROR && has("no such part"), "a part not there refused");
+		snprintf(bline, sizeof(bline), "get note %s part 0 relative", bid);
+		CHECK(ask(bline) == FZN_REPLY_MALFORMED, "a relative path refused");
+		notes.fetch_part = NULL;
+		snprintf(bline, sizeof(bline), "get note %s parts", bid);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 -,image/jpeg,trip.jpg"),
+		      "with its file out of reach, still listed, its size not known");
+		snprintf(bline, sizeof(bline), "get note %s part 0 %s", bid, out_path);
+		CHECK(ask(bline) == FZN_REPLY_ERROR, "nor written");
+		notes.fetch_part = part_fetch;
 		CHECK(put_file(big_path, forged, sizeof(forged) - 1u), "fixture: a forged one");
 		snprintf(bline, sizeof(bline), "add import %s %s", folder, big_path);
 		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0", 13u) && has("unparsed"),
