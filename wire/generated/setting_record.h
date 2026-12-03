@@ -478,7 +478,7 @@ static inline uint32_t fzn_setting_record_fzn_setting_tail_unranked_offset(situ_
 }
 static inline situ_err_t fzn_setting_record_fzn_setting_tail_unranked_view(situ_view_t view, situ_view_t *out)
 {
-	if ((situ_remaining_u32(view.limit, fzn_setting_record_fzn_setting_tail_ranked_offset(view)) == 65u)) {
+	if (situ_remaining_u32(view.limit, fzn_setting_record_fzn_setting_tail_ranked_offset(view)) == 65u) {
 		return SITU_ERR_VERSION;
 	}
 	return situ_view_sub(view, fzn_setting_record_fzn_setting_tail_unranked_offset(view), FZN_SETTING_RECORD_FZN_SETTING_UNRANKED_SIZE_FIXED, out);

@@ -238,7 +238,7 @@ situ_err_t fzn_exif_ifd_check(situ_view_t view, uint32_t *which, uint16_t arg_or
 	/* ifd.entries: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
 	 * message that does not fit is called malformed. */
-	if (situ_remaining_u32(view.limit, 2u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u))) * 12u)) {
+	if (situ_remaining_u32(view.limit, 2u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u))) * 12u)) {
 		*which = FZN_EXIF_IFD_ENTRIES_CHECK;
 		return SITU_ERR_BOUNDS;
 	}

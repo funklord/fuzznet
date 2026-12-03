@@ -668,7 +668,7 @@ static inline uint32_t fzn_permit_target_body_text_extent(situ_view_t view)
 }
 static inline situ_err_t fzn_permit_target_body_text_view(situ_view_t view, situ_view_t *out)
 {
-	if ((fzn_permit_target_first_get(view) == 35u)) {
+	if (fzn_permit_target_first_get(view) == 35u) {
 		return SITU_ERR_VERSION;
 	}
 	situ_view_t whole;
@@ -1068,7 +1068,7 @@ static inline uint32_t fzn_permit_local_target_body_user_extent(situ_view_t view
 }
 static inline situ_err_t fzn_permit_local_target_body_user_view(situ_view_t view, situ_view_t *out)
 {
-	if ((fzn_permit_local_target_first_get(view) == 64u)) {
+	if (fzn_permit_local_target_first_get(view) == 64u) {
 		return SITU_ERR_VERSION;
 	}
 	situ_view_t whole;
@@ -3088,7 +3088,7 @@ static inline int fzn_permit_rule_body_word_terminated(situ_view_t view)
 
 static inline situ_err_t fzn_permit_rule_body_word_ptr(situ_view_t view, const uint8_t **out, uint32_t *len)
 {
-	if ((fzn_permit_rule_kind_get(view) == 104u)) {
+	if (fzn_permit_rule_kind_get(view) == 104u) {
 		return SITU_ERR_VERSION;
 	}
 	*out = situ_base(view) + 0u;

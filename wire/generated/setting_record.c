@@ -8,21 +8,6 @@
 
 #include "setting_record.h"
 
-
-static inline uint8_t fzn_setting_record_fzn_setting_op_get_from(situ_view_t view, uint32_t known)
-{
-	return situ_in_bounds(view, known, 1u)
-		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
-		: (uint8_t)0;
-}
-
-static inline uint16_t fzn_setting_record_fzn_setting_value_len_get_from(situ_view_t view, uint32_t known)
-{
-	return situ_in_bounds(view, known, 2u)
-		? (uint16_t)(situ_get_be16((situ_base(view) + known) + 0u))
-		: (uint16_t)0;
-}
-
 situ_err_t fzn_setting_record_fzn_setting_ranked_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -241,7 +226,7 @@ situ_err_t fzn_setting_record_fzn_setting_check(situ_view_t view, uint32_t *whic
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = !((situ_remaining_u32(view.limit, fzn_setting_record_fzn_setting_tail_ranked_offset(view)) == 65u)) ? fzn_setting_record_fzn_setting_tail_unranked_view(view, &arm) : SITU_ERR_VERSION;
+		const situ_err_t got = !(situ_remaining_u32(view.limit, fzn_setting_record_fzn_setting_tail_ranked_offset(view)) == 65u) ? fzn_setting_record_fzn_setting_tail_unranked_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_setting_record_fzn_setting_unranked_validate(arm);

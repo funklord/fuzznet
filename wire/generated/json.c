@@ -359,7 +359,7 @@ static situ_err_t fzn_json_object_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = !((fzn_json_object_next_get(view) == 125u)) ? fzn_json_object_body_as_members_view(view, &arm) : SITU_ERR_VERSION;
+		const situ_err_t got = !(fzn_json_object_next_get(view) == 125u) ? fzn_json_object_body_as_members_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_members_check_below(arm, NULL);
@@ -688,7 +688,7 @@ static situ_err_t fzn_json_array_check_below(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = !((fzn_json_array_next_get(view) == 93u)) ? fzn_json_array_body_as_elements_view(view, &arm) : SITU_ERR_VERSION;
+		const situ_err_t got = !(fzn_json_array_next_get(view) == 93u) ? fzn_json_array_body_as_elements_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_json_elements_check_below(arm, NULL);

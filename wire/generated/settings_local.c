@@ -8,13 +8,6 @@
 
 #include "settings_local.h"
 
-
-static inline uint16_t fzn_settings_local_setting_ask_value_len_get_from(situ_view_t view, uint32_t known)
-{
-	return situ_in_bounds(view, known, 2u)
-		? (uint16_t)(situ_get_be16((situ_base(view) + known) + 0u))
-		: (uint16_t)0;
-}
 static situ_err_t fzn_settings_local_fork_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
 
 situ_err_t fzn_settings_local_nothing_check(situ_view_t view, uint32_t *which)

@@ -8,14 +8,6 @@
 
 #include "stickers_local.h"
 
-
-static inline uint16_t fzn_stickers_local_match_ask_typed_len_get_from(situ_view_t view, uint32_t known)
-{
-	return situ_in_bounds(view, known, 2u)
-		? (uint16_t)(situ_get_be16((situ_base(view) + known) + 0u))
-		: (uint16_t)0;
-}
-
 situ_err_t fzn_stickers_local_nothing_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller

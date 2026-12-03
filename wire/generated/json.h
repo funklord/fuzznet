@@ -788,7 +788,7 @@ static inline uint32_t fzn_json_object_body_as_members_extent(situ_view_t view)
 }
 static inline situ_err_t fzn_json_object_body_as_members_view(situ_view_t view, situ_view_t *out)
 {
-	if ((fzn_json_object_next_get(view) == 125u)) {
+	if (fzn_json_object_next_get(view) == 125u) {
 		return SITU_ERR_VERSION;
 	}
 	situ_view_t whole;
@@ -2038,7 +2038,7 @@ static inline uint32_t fzn_json_array_body_as_elements_extent(situ_view_t view)
 }
 static inline situ_err_t fzn_json_array_body_as_elements_view(situ_view_t view, situ_view_t *out)
 {
-	if ((fzn_json_array_next_get(view) == 93u)) {
+	if (fzn_json_array_next_get(view) == 93u) {
 		return SITU_ERR_VERSION;
 	}
 	situ_view_t whole;

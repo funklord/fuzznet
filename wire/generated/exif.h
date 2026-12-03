@@ -369,7 +369,7 @@ static inline int fzn_exif_tiff_header_byte_order_is_little(situ_view_t view)
 {
 	const uint16_t held = situ_get_be16(situ_base(view) + 0u);
 
-	return (held == 0x4949u);
+	return held == 0x4949u;
 }
 static inline uint16_t fzn_exif_tiff_header_byte_order_get(situ_view_t view)
 {
@@ -477,11 +477,11 @@ static inline situ_err_t fzn_exif_ifd_entry_view(const situ_msg_t *msg, uint32_t
  */
 static inline uint16_t fzn_exif_ifd_entry_tag_get(situ_view_t view, uint16_t arg_order)
 {
-	return (uint16_t)((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u));
+	return (uint16_t)(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u));
 }
 static inline void fzn_exif_ifd_entry_tag_set(situ_view_t view, uint16_t arg_order, uint16_t value)
 {
-	if ((arg_order == 0x4949u)) {
+	if (arg_order == 0x4949u) {
 		situ_put_le16(situ_base(view) + 0u, (uint16_t)value);
 	} else {
 		situ_put_be16(situ_base(view) + 0u, (uint16_t)value);
@@ -493,11 +493,11 @@ static inline void fzn_exif_ifd_entry_tag_set(situ_view_t view, uint16_t arg_ord
  */
 static inline uint16_t fzn_exif_ifd_entry_type_get(situ_view_t view, uint16_t arg_order)
 {
-	return (uint16_t)((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 2u) : situ_get_be16(situ_base(view) + 2u));
+	return (uint16_t)(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 2u) : situ_get_be16(situ_base(view) + 2u));
 }
 static inline void fzn_exif_ifd_entry_type_set(situ_view_t view, uint16_t arg_order, uint16_t value)
 {
-	if ((arg_order == 0x4949u)) {
+	if (arg_order == 0x4949u) {
 		situ_put_le16(situ_base(view) + 2u, (uint16_t)value);
 	} else {
 		situ_put_be16(situ_base(view) + 2u, (uint16_t)value);
@@ -509,11 +509,11 @@ static inline void fzn_exif_ifd_entry_type_set(situ_view_t view, uint16_t arg_or
  */
 static inline uint32_t fzn_exif_ifd_entry_count_get(situ_view_t view, uint16_t arg_order)
 {
-	return (uint32_t)((arg_order == 0x4949u) ? situ_get_le32(situ_base(view) + 4u) : situ_get_be32(situ_base(view) + 4u));
+	return (uint32_t)(arg_order == 0x4949u ? situ_get_le32(situ_base(view) + 4u) : situ_get_be32(situ_base(view) + 4u));
 }
 static inline void fzn_exif_ifd_entry_count_set(situ_view_t view, uint16_t arg_order, uint32_t value)
 {
-	if ((arg_order == 0x4949u)) {
+	if (arg_order == 0x4949u) {
 		situ_put_le32(situ_base(view) + 4u, (uint32_t)value);
 	} else {
 		situ_put_be32(situ_base(view) + 4u, (uint32_t)value);
@@ -555,7 +555,7 @@ static inline situ_err_t fzn_exif_ifd_entry_value_shorts_get(situ_view_t view, u
 	if (index >= held) {
 		return SITU_ERR_BOUNDS;
 	}
-	*out = (uint16_t)((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 8u + index * 2u + 0u) : situ_get_be16(situ_base(view) + 8u + index * 2u + 0u));
+	*out = (uint16_t)(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 8u + index * 2u + 0u) : situ_get_be16(situ_base(view) + 8u + index * 2u + 0u));
 	return SITU_OK;
 }
 
@@ -568,13 +568,13 @@ static inline situ_err_t fzn_exif_ifd_entry_value_shorts_get(situ_view_t view, u
  */
 static inline situ_err_t fzn_exif_ifd_entry_value_long_get(situ_view_t view, uint32_t *out, uint16_t arg_order)
 {
-	if ((fzn_exif_ifd_entry_type_get(view, arg_order) == 3u)) {
+	if (fzn_exif_ifd_entry_type_get(view, arg_order) == 3u) {
 		return SITU_ERR_VERSION;
 	}
 	if (!situ_in_bounds(view, 8u, 4u)) {
 		return SITU_ERR_BOUNDS;
 	}
-	*out = (uint32_t)((arg_order == 0x4949u) ? situ_get_le32(situ_base(view) + 8u) : situ_get_be32(situ_base(view) + 8u));
+	*out = (uint32_t)(arg_order == 0x4949u ? situ_get_le32(situ_base(view) + 8u) : situ_get_be32(situ_base(view) + 8u));
 	return SITU_OK;
 }
 
@@ -643,7 +643,7 @@ static inline situ_err_t fzn_exif_ifd_view(const situ_msg_t *msg, uint32_t offse
  */
 static inline uint16_t fzn_exif_ifd_count_get(situ_view_t view, uint16_t arg_order)
 {
-	return (uint16_t)((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u));
+	return (uint16_t)(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u));
 }
 /* No plain setter: `count` decides where later members
  * start, so writing it must invalidate outstanding views. Use
@@ -655,7 +655,7 @@ static inline uint16_t fzn_exif_ifd_count_get(situ_view_t view, uint16_t arg_ord
  */
 static inline uint32_t fzn_exif_ifd_entries_count(situ_view_t view, uint16_t arg_order)
 {
-	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u)));
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u)));
 }
 static inline situ_err_t fzn_exif_ifd_entries_at(situ_view_t view, uint32_t index, situ_view_t *out, uint16_t arg_order)
 {
@@ -680,7 +680,7 @@ static inline situ_err_t fzn_exif_ifd_entries_at(situ_view_t view, uint32_t inde
 static inline uint32_t fzn_exif_ifd_next_offset(situ_view_t view, uint16_t arg_order)
 {
 	uint32_t offset = 2u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u))) * 12u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u))) * 12u), view.limit);
 
 	return offset;
 }
@@ -691,7 +691,7 @@ static inline uint32_t fzn_exif_ifd_next_offset(situ_view_t view, uint16_t arg_o
 static inline uint32_t fzn_exif_ifd_next_get(situ_view_t view, uint16_t arg_order)
 {
 	return situ_in_bounds(view, fzn_exif_ifd_next_offset(view, arg_order), 4u)
-		? (uint32_t)((arg_order == 0x4949u) ? situ_get_le32((situ_base(view) + fzn_exif_ifd_next_offset(view, arg_order)) + 0u) : situ_get_be32((situ_base(view) + fzn_exif_ifd_next_offset(view, arg_order)) + 0u))
+		? (uint32_t)(arg_order == 0x4949u ? situ_get_le32((situ_base(view) + fzn_exif_ifd_next_offset(view, arg_order)) + 0u) : situ_get_be32((situ_base(view) + fzn_exif_ifd_next_offset(view, arg_order)) + 0u))
 		: (uint32_t)0;
 }
 /** Does nothing where the member does not fit the view: its offset is a
@@ -701,7 +701,7 @@ static inline uint32_t fzn_exif_ifd_next_get(situ_view_t view, uint16_t arg_orde
 static inline void fzn_exif_ifd_next_set(situ_view_t view, uint16_t arg_order, uint32_t value)
 {
 	if (situ_in_bounds(view, fzn_exif_ifd_next_offset(view, arg_order), 4u)) {
-		if ((arg_order == 0x4949u)) {
+		if (arg_order == 0x4949u) {
 		situ_put_le32((situ_base(view) + fzn_exif_ifd_next_offset(view, arg_order)) + 0u, (uint32_t)value);
 	} else {
 		situ_put_be32((situ_base(view) + fzn_exif_ifd_next_offset(view, arg_order)) + 0u, (uint32_t)value);
@@ -738,7 +738,7 @@ static inline situ_err_t fzn_exif_ifd_required(const uint8_t *data, uint32_t hav
 		return SITU_ERR_TRUNCATED;
 	}
 	{
-		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64((arg_order == 0x4949u) ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u))), 12u);
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64(arg_order == 0x4949u ? situ_get_le16(situ_base(view) + 0u) : situ_get_be16(situ_base(view) + 0u))), 12u);
 
 		at = situ_need_u32(at, len);
 	}
@@ -763,7 +763,7 @@ static inline uint16_t fzn_exif_ifd_entries_arg_order(situ_view_t view, uint16_t
  */
 static inline void fzn_exif_ifd_count_set(situ_msg_t *msg, situ_view_t view, uint16_t arg_order, uint16_t value)
 {
-	if ((arg_order == 0x4949u)) {
+	if (arg_order == 0x4949u) {
 		situ_put_le16(situ_base(view) + 0u, (uint16_t)value);
 	} else {
 		situ_put_be16(situ_base(view) + 0u, (uint16_t)value);
@@ -815,11 +815,11 @@ static inline situ_err_t fzn_exif_rational_view(const situ_msg_t *msg, uint32_t 
  */
 static inline uint32_t fzn_exif_rational_numerator_get(situ_view_t view, uint16_t arg_order)
 {
-	return (uint32_t)((arg_order == 0x4949u) ? situ_get_le32(situ_base(view) + 0u) : situ_get_be32(situ_base(view) + 0u));
+	return (uint32_t)(arg_order == 0x4949u ? situ_get_le32(situ_base(view) + 0u) : situ_get_be32(situ_base(view) + 0u));
 }
 static inline void fzn_exif_rational_numerator_set(situ_view_t view, uint16_t arg_order, uint32_t value)
 {
-	if ((arg_order == 0x4949u)) {
+	if (arg_order == 0x4949u) {
 		situ_put_le32(situ_base(view) + 0u, (uint32_t)value);
 	} else {
 		situ_put_be32(situ_base(view) + 0u, (uint32_t)value);
@@ -831,11 +831,11 @@ static inline void fzn_exif_rational_numerator_set(situ_view_t view, uint16_t ar
  */
 static inline uint32_t fzn_exif_rational_denominator_get(situ_view_t view, uint16_t arg_order)
 {
-	return (uint32_t)((arg_order == 0x4949u) ? situ_get_le32(situ_base(view) + 4u) : situ_get_be32(situ_base(view) + 4u));
+	return (uint32_t)(arg_order == 0x4949u ? situ_get_le32(situ_base(view) + 4u) : situ_get_be32(situ_base(view) + 4u));
 }
 static inline void fzn_exif_rational_denominator_set(situ_view_t view, uint16_t arg_order, uint32_t value)
 {
-	if ((arg_order == 0x4949u)) {
+	if (arg_order == 0x4949u) {
 		situ_put_le32(situ_base(view) + 4u, (uint32_t)value);
 	} else {
 		situ_put_be32(situ_base(view) + 4u, (uint32_t)value);

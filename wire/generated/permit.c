@@ -8,13 +8,6 @@
 
 #include "permit.h"
 
-
-static inline uint8_t fzn_permit_grant_kind_get_from(situ_view_t view, uint32_t known)
-{
-	return situ_in_bounds(view, known, 1u)
-		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
-		: (uint8_t)0;
-}
 static situ_err_t fzn_permit_numeric_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_permit_text_name_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_permit_target_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
@@ -221,7 +214,7 @@ situ_err_t fzn_permit_target_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = !((fzn_permit_target_first_get(view) == 35u)) ? fzn_permit_target_body_text_view(view, &arm) : SITU_ERR_VERSION;
+		const situ_err_t got = !(fzn_permit_target_first_get(view) == 35u) ? fzn_permit_target_body_text_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_permit_text_name_validate(arm);
@@ -341,7 +334,7 @@ situ_err_t fzn_permit_local_target_check(situ_view_t view, uint32_t *which)
 	 * fitting the frame is a malformed message. */
 	{
 		situ_view_t arm;
-		const situ_err_t got = !((fzn_permit_local_target_first_get(view) == 64u)) ? fzn_permit_local_target_body_user_view(view, &arm) : SITU_ERR_VERSION;
+		const situ_err_t got = !(fzn_permit_local_target_first_get(view) == 64u) ? fzn_permit_local_target_body_user_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
 			const situ_err_t err = fzn_permit_target_validate(arm);
@@ -924,7 +917,7 @@ situ_err_t fzn_permit_rule_check(situ_view_t view, uint32_t *which)
 	/* rule.body.word: checked where the discriminant
 	 * selects this arm, and nothing to check where it does
 	 * not. */
-	if (!((fzn_permit_rule_kind_get(view) == 104u))) {
+	if (!(fzn_permit_rule_kind_get(view) == 104u)) {
 		/* `word` is one of `rule_word`'s 4 spelling(s), where selected. */
 		{
 			const uint8_t *token_at = NULL;

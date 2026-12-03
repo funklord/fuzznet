@@ -9,13 +9,6 @@
 #include "contact_devices_wire.h"
 
 
-static inline uint8_t fzn_contact_devices_wire_fzn_contact_device_hop_count_get_from(situ_view_t view, uint32_t known)
-{
-	return situ_in_bounds(view, known, 1u)
-		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
-		: (uint8_t)0;
-}
-
 static inline uint8_t fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get_from(situ_view_t view, uint32_t known)
 {
 	return situ_in_bounds(view, known, 1u)
