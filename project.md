@@ -82282,3 +82282,26 @@ it when it comes, through the events a client already subscribes to.
 
 Three sabotages were run by hand and caught: the EXDATE ignored, the
 end's length dropped, and an absolute trigger read as a duration.
+
+## 1631. `add event PARENT SUMMARY` reaches the notes
+
+fuzzypickles found it (inbox 20261203T0149Z, at 161dc2ef). `add event`
+was already a verb: sec 1419's event published for the application,
+`add event SUBJECT [NAME]`. `local_handle` asks `event_local` before
+the notes, and it claimed every `add event`. So the calendar event of
+sec 1628 was answered "malformed add event SUBJECT [NAME]" on a real
+node, and never made. `notes_test` and `rpc_test` had passed because
+each answers the notes' verb directly, not through `local_handle`.
+
+**The verbs part by the shape of their first word.** A subject is at
+most 16 characters (`FZN_NODE_EVENTS_SUBJECT_MAX`), so a word of 64
+hex digits, a note's id, is never one. `event_local` now leaves such an
+`add event` to the notes. The alternative was a different word for one
+of the two. That was set aside because "event" is the calendar's word,
+and the other verb is a published interface (sec 1419) that renaming
+would break.
+
+**Tests:** `tool/live_events.py` gains phase e, against a running
+fuzznetd. `add event` with a 64-hex parent makes a note of type 6, and
+`add event build-done` still publishes. Run against a daemon without
+the yield, e fails with the reply fuzzypickles saw.

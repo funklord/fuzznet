@@ -13360,6 +13360,13 @@ SABOTAGES = [
 		"an alarm set for an instant never fires -- sec 1630",
 	),
 	(
+		"add-event-parent-taken-as-subject",
+		'node/daemon.c',
+		"\t\t\tif (i == 64u)\n\t\t\t\treturn 0;",
+		"\t\t\tif (0 && i == 64u)\n\t\t\t\treturn 0;",
+		"a calendar event made by add event PARENT SUMMARY is answered malformed and never made; make livecheck's live_events e -- sec 1631",
+	),
+	(
 		"event-ical-reads-no-start",
 		'pim/event_ical.c',
 		"\t{ \"DTSTART\", FZN_EVENT_START, 0, 1, 0 },",

@@ -19,6 +19,8 @@ One daemon over one store, and clients of its local socket:
     d  one line added to a conversation raises `event message` once, not
        again when the node absorbs its own record (sec 876); and one
        catalogue assertion raises `event catalog` once
+    e  `add event PARENT SUMMARY` makes a calendar event, a 64-hex parent being
+       no subject, and `add event SUBJECT` still publishes one (sec 1631)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
 come; against one that blocks on a subscriber, phase b does.
@@ -31,6 +33,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import re
 import socket
 import subprocess
 import resource
@@ -170,6 +173,7 @@ def main(argv):
 						raise failed("a3: %s read %r after a group was made in binary" % (sub.tag, line))
 				print("livecheck: a3: a group made in binary answered its id and told both subscribers")
 
+
 				# b: one hangs up; the other is still told, and the daemon
 				# still answers.
 				subs.pop(0).close()
@@ -264,6 +268,19 @@ def main(argv):
 					raise failed("d: one catalogue assertion raised %r" % got)
 				print("livecheck: d: one line added raised `event message` once, and one "
 				      "catalogue assertion `event catalog` once")
+				# e: `add event PARENT SUMMARY` is a calendar event (sec 1631),
+				# not an event published: a 64-hex parent is no subject.
+				reply = ask(sock, "add event %s Standup" % ("0" * 64))
+				if not re.match(r"^ok [0-9a-f]{64}$", reply):
+					raise failed("e: add event with a parent answered %r" % reply)
+				got = ask(sock, "get note %s" % reply.split()[1])
+				if not got.startswith("ok 6 "):
+					raise failed("e: the event made is %r, not of type 6" % got)
+				reply = ask(sock, "add event build-done")
+				if not reply.startswith("ok "):
+					raise failed("e: an event published answered %r" % reply)
+				print("livecheck: e: add event with a parent made a calendar event, and one with a "
+				      "subject was still published")
 			finally:
 				for sub in subs:
 					sub.close()
