@@ -4,12 +4,14 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
+#include <QMetaObject>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -44,8 +46,26 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	outer->addWidget(m_status);
 	connect(m_all, &QCheckBox::toggled, this, [this](bool all) { show_done(all); });
 	connect(m_toggle, &QPushButton::clicked, this, [this]() { toggle_row(m_list->currentRow()); });
-	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
-	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
+	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651 -- but
+	 * not the tap that ticked its box: that click is the box's. */
+	fzn_open_on_tap(m_list, [this](int row) {
+		if (row == m_ticked_row && QDateTime::currentMSecsSinceEpoch() - m_ticked_at <= QApplication::doubleClickInterval())
+			return;
+		open_row(row);
+	});
+	/* EACH ROW's BOX MARKS IT DONE, or not done again, sec 1652, as a to-do
+	 * list's does: a tap on it by finger or mouse, and a screen reader's
+	 * toggle of a checkable item. Asked of the node once the click is over,
+	 * since the answer reads the list again. */
+	connect(m_list, &QListWidget::itemChanged, this, [this](QListWidgetItem *item) {
+		const int row = m_list->row(item);
+
+		if (m_filling || !item || (item->checkState() == Qt::Checked) == item->data(ROLE_DONE).toBool())
+			return;
+		m_ticked_row = row;
+		m_ticked_at = QDateTime::currentMSecsSinceEpoch();
+		QMetaObject::invokeMethod(this, [this, row]() { toggle_row(row); }, Qt::QueuedConnection);
+	});
 	/* THE BUTTON SAYS WHAT IT WILL DO to the row chosen. */
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
 		const QListWidgetItem *item = m_list->item(row);
@@ -77,7 +97,9 @@ bool fzn_tasks_view::refresh()
 	size_t count = 0, total = 0, i;
 	const int keep = m_list->currentRow();
 
+	m_filling = true;
 	m_list->clear();
+	m_filling = false;
 	if (fzn_rpc_tasks(&m_rpc->c, m_all->isChecked() ? 1 : 0, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		return false;
@@ -89,13 +111,16 @@ bool fzn_tasks_view::refresh()
 		                                         QDateTime::fromSecsSinceEpoch(r.start).toLocalTime().date(),
 		                                         QStringLiteral("ddd d MMM")))
 		                               : QStringLiteral("no due day");
-		auto *row = new QListWidgetItem(QStringLiteral("%1 %2  %3").arg(
-		        r.end ? QStringLiteral("[x]") : QStringLiteral("[ ]"), when,
-		        r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)")));
+		auto *row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
+		        when, r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)")));
 
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
 		row->setData(ROLE_DONE, r.end != 0);
+		row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
+		row->setCheckState(r.end ? Qt::Checked : Qt::Unchecked);
+		m_filling = true;
 		m_list->addItem(row);
+		m_filling = false;
 	}
 	/* THE PLACE KEPT, as near as the list allows: a row just marked done
 	 * leaves it, and the next takes its place. */
@@ -145,8 +170,11 @@ QStringList fzn_tasks_view::rows() const
 	QStringList out;
 	int i;
 
+	/* THE BOX AS TEXT, `[ ]` or `[x]`, as the terminal shows a task. */
 	for (i = 0; i < m_list->count(); i++)
-		out << m_list->item(i)->text();
+		out << QStringLiteral("%1 %2").arg(m_list->item(i)->checkState() == Qt::Checked ? QStringLiteral("[x]")
+		                                                                                : QStringLiteral("[ ]"),
+		                                   m_list->item(i)->text());
 	return out;
 }
 

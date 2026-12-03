@@ -2,10 +2,12 @@
  * THE TASKS, as a widget: fuzznet sec 1644, over sec 1642's `list tasks`.
  *
  * The to-do list: every task not done, the dated by their due day, then
- * the undated newest first -- each row `[ ] due Mon 5 Dec  Rent`. "Show
- * done" adds the done after them, `[x]`. "Mark done" marks the chosen row
- * done, or not done again (sec 1641), and the list is read again. Opening
- * a row hands its note's id to the host, which shows it in the notebook.
+ * the undated newest first -- each row a box and `due Mon 5 Dec  Rent`.
+ * "Show done" adds the done after them, ticked. Ticking a row's box marks
+ * it done, or not done again (sec 1641, 1652), as does "Mark done" for the
+ * chosen row, and the list is read again. A tap elsewhere on a row opens
+ * it (sec 1651), handing its note's id to the host, which shows it in the
+ * notebook.
  *
  * Due days are shown in the local zone; the node gives each as its
  * midnight in the host's zone (`fzn_task_due`).
@@ -60,6 +62,11 @@ private:
 	QListWidget *m_list;
 	QPushButton *m_toggle;
 	QLabel *m_status;
+	/* THE ROW WHOSE BOX WAS LAST TICKED, and when, sec 1652: the click
+	 * that ticked it opens nothing. `m_filling` while the list is made. */
+	int m_ticked_row = -1;
+	qint64 m_ticked_at = 0;
+	bool m_filling = false;
 };
 
 #endif /* FZN_GUI_TASKS_VIEW_H */

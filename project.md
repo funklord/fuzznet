@@ -83269,3 +83269,29 @@ done (sec 1641).
 **Tests:** each of the three views has a click open the row once and the
 following activation open nothing more. `notebook_view_test` has a click
 enter a folder.
+
+## 1652. A task's box marks it done
+
+With one tap opening a task row (sec 1651), fuzzypickles' window, whose
+Tasks page shows the Notes page when a row is opened (as its Agenda
+page does), left the Tasks page before Mark done could act. By mouse or
+finger, the page's own Mark done was reachable only by keyboard.
+
+**Each row has a check box**, as a to-do list's rows do in every app
+that has one:
+
+- a tap on the box marks the task done, or not done again;
+- a tap elsewhere on the row opens it;
+- a screen reader announces the box and can toggle it, as a checkable
+  item.
+
+The box's click also arrives as the row's click, so the row whose box
+was just ticked is not opened by it. The node is asked once the click
+is over, queued, since the answer reads the list again and must not
+rebuild it inside its own signal. "Mark done" stays for the chosen row,
+and for the keyboard. A row's text is now its due day and title, the box
+carrying what `[ ]` and `[x]` said. `rows()` still writes them, as the
+terminal does.
+
+**Tests:** `tasks_view_test` finds a box on a row, ticks it, sees the
+node asked to mark that row's task done, and sees nothing opened.

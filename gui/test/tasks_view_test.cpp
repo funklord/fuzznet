@@ -90,6 +90,27 @@ int main(int argc, char **argv)
 		CHECK(list && opened == QStringLiteral(ID_A) && opens == 1, "a tap did not open the row, once");
 		v.set_open([&opened](const QString &id) { opened = id; });
 	}
+	/* ITS BOX TICKED, sec 1652: the node asked, once the click is over,
+	 * and the click that ticked it opens nothing. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		int opens = 0;
+
+		v.set_open([&opened, &opens](const QString &id) {
+			opened = id;
+			opens++;
+		});
+		marked[0] = '\0';
+		if (list && list->item(1)) {
+			CHECK((list->item(1)->flags() & Qt::ItemIsUserCheckable) && list->item(1)->checkState() == Qt::Unchecked,
+			      "a row has no box to tick");
+			list->item(1)->setCheckState(Qt::Checked);
+			Q_EMIT list->itemClicked(list->item(1));
+		}
+		QApplication::processEvents();
+		CHECK(!strcmp(marked, "set note " ID_B " done") && opens == 0, "ticking a row's box did not mark it done, alone");
+		v.set_open([&opened](const QString &id) { opened = id; });
+	}
 	CHECK(v.toggle_row(0) && !strcmp(marked, "set note " ID_A " done") && v.status() == QStringLiteral("Marked done."),
 	      "marking a row done did not ask the node by its id");
 	CHECK(v.show_done(true) && !strcmp(asked, "list tasks all 0") && v.rows().size() == 3

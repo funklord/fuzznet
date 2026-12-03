@@ -13822,6 +13822,20 @@ SABOTAGES = [
 		"a folder in the notebook wants a double tap on a phone -- sec 1651",
 	),
 	(
+		"tasks-box-ticks-nothing",
+		'gui/tasks_view.cpp',
+		"\t\tQMetaObject::invokeMethod(this, [this, row]() { toggle_row(row); }, Qt::QueuedConnection);\n",
+		"",
+		"ticking a task's box changes the box and never the task -- sec 1652",
+	),
+	(
+		"tasks-box-tick-opens",
+		'gui/tasks_view.cpp',
+		"<= QApplication::doubleClickInterval())\n\t\t\treturn;\n\t\topen_row(row);",
+		"<= QApplication::doubleClickInterval())\n\t\t\t(void)0;\n\t\topen_row(row);",
+		"ticking a task's box also throws the window to the notebook -- sec 1652",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",
