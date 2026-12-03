@@ -17,6 +17,7 @@ extern "C" {
 #include "../pim/event.h"
 #include "../pim/task.h"
 #include "../pim/item_lines.h"
+#include "../pim/mail.h"
 }
 
 #include <QCheckBox>
@@ -143,6 +144,39 @@ static QString item_shown(int type, const QByteArray &body)
 	                             out, sizeof(out), &len))
 		return QString();
 	return QString::fromUtf8(out, (int)len);
+}
+
+/* A MAIL AS A PERSON READS IT, sec 1636: who, to whom and when, then its
+ * text -- the message itself is MIME, base64 as often as not, and is kept
+ * as it came, never edited here. */
+static QString mail_shown(const QByteArray &message)
+{
+	static const char *const shown[] = { "From", "To", "Cc", "Date" };
+	static char raw[4096], words[4096], text[256 * 1024];
+	const uint8_t *m = reinterpret_cast<const uint8_t *>(message.constData());
+	const size_t len = (size_t)message.size(), head = fzn_mail_body_at(m, len);
+	size_t raw_n = 0, n = 0, h;
+	QString out;
+
+	for (h = 0; h < sizeof(shown) / sizeof(shown[0]); h++)
+		if (fzn_mail_header(m, head, shown[h], 0, raw, sizeof(raw), &raw_n)
+		    && fzn_mail_words(raw, raw_n, words, sizeof(words), &n))
+			out += QStringLiteral("%1: %2\n").arg(QLatin1String(shown[h]), QString::fromUtf8(words, (int)n));
+	out += QLatin1Char('\n');
+	out += fzn_mail_text(m, len, text, sizeof(text), &n) ? QString::fromUtf8(text, (int)n)
+	                                                     : QStringLiteral("(no plain text in this message)");
+	return as_shown(out);
+}
+
+/* A NOTE's TEXT AS SHOWN: an item's fields as lines, a mail read, any
+ * other text as it is. */
+static QString body_shown(int type, const QByteArray &bytes)
+{
+	if (type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK)
+		return item_shown(type, bytes);
+	if (type == FZN_NOTE_TYPE_MAIL)
+		return mail_shown(bytes);
+	return as_shown(QString::fromUtf8(bytes));
 }
 
 /* And back: 1 with the item in `*body`, or 0 with the line that does not
@@ -1241,6 +1275,7 @@ void fzn_notebook_view::refresh_note()
 		m_body->clear();
 	m_body_read.clear();
 	m_is_list = false;
+	m_is_mail = false;
 	m_ticks.clear();
 	m_flags = 0;
 	if (have) {
@@ -1285,9 +1320,7 @@ void fzn_notebook_view::refresh_note()
 			if (!r.pending && r.type != FZN_NOTE_TYPE_FOLDER && r.type != FZN_NOTE_TYPE_ATTACHMENT
 			    && r.type != FZN_NOTE_TYPE_LIST) {
 				/* AN ENTRY's TEXT IS ITS FIELDS, shown as lines (sec 1624). */
-				r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT || r.type == FZN_NOTE_TYPE_TASK
-				                 ? item_shown(r.type, QByteArray(opened.text ? opened.text : "", (int)opened.text_len))
-				                 : as_shown(QString::fromUtf8(opened.text ? opened.text : "", (int)opened.text_len));
+				r.body = body_shown(r.type, QByteArray(opened.text ? opened.text : "", (int)opened.text_len));
 				r.body_known = true;
 			}
 			/* A CHECKLIST'S TEXT IS ITS ITEMS (sec 442), so they came with
@@ -1348,9 +1381,7 @@ void fzn_notebook_view::refresh_note()
 						QFile in(path);
 
 						if (in.open(QIODevice::ReadOnly))
-							r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT || r.type == FZN_NOTE_TYPE_TASK
-							                 ? item_shown(r.type, in.readAll())
-							                                        : as_shown(QString::fromUtf8(in.readAll()));
+							r.body = body_shown(r.type, in.readAll());
 						r.body_known = true;
 					} else {
 						r.body_why = why;
@@ -1366,6 +1397,7 @@ void fzn_notebook_view::refresh_note()
 			if (!keep_title)
 				m_title->setText(m_title_read);
 			m_is_list = type == FZN_NOTE_TYPE_LIST;
+			m_is_mail = type == FZN_NOTE_TYPE_MAIL;
 			m_item_type = type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK
 			                      ? type
 			                      : 0;
@@ -1450,7 +1482,7 @@ void fzn_notebook_view::refresh_note()
 		                          "change."));
 	m_title->setReadOnly(!editing || pending);
 	m_labels->setReadOnly(!editing || pending || !have);
-	m_body->setReadOnly(!editing || m_is_list || pending);
+	m_body->setReadOnly(!editing || m_is_list || m_is_mail || pending);
 	/* THE ROWS AS EDITABLE AS THE LINES, rebuilt to say so. */
 	if (m_item_type && !m_lines_shown && rows_stale())
 		rows_from_lines();
@@ -2021,7 +2053,8 @@ bool fzn_notebook_view::save()
 	}
 	/* THE TEXT IN PIECES, sec 1219, through the typed client: it may hold
 	 * newlines and be far past one message. A folder has none to save. */
-	if (m_body->isEnabled() && !m_is_list) {
+	/* A MAIL's TEXT IS THE MESSAGE, sec 1636, shown read; never saved. */
+	if (m_body->isEnabled() && !m_is_list && !m_is_mail) {
 		QByteArray text = m_body->toPlainText().toUtf8();
 
 		/* AN ENTRY's LINES BACK INTO ITS FIELDS, sec 1624; a line that

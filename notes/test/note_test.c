@@ -358,7 +358,7 @@ static void test_writable_is_narrower_than_known(void)
 	/* NOTHING WRITABLE THAT IS NOT KNOWN, over the registry and past it. */
 	{
 		int wider = 0;
-		for (unsigned t = 0; t <= 0x0008u; t++)
+		for (unsigned t = 0; t <= 0x0009u; t++)
 			if (fzn_note_type_writable((uint16_t)t) && !fzn_note_type_known((uint16_t)t)) wider++;
 		CHECK(wider == 0);
 	}
@@ -432,6 +432,19 @@ static void test_a_person_is_a_name_and_an_entry(void)
 	n.text_len = 5u;
 	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_TASK, &n) == FZN_NOTE_ERR_PARTITION);
 	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_TASK) == 1);
+	/* A MAIL, sec 1636: a message naming its sender or its Message-ID;
+	 * plain text, or headers naming neither, is none. */
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_MAIL, &n) == FZN_NOTE_ERR_PARTITION);
+	n.text = (const uint8_t *)"From: a@example.org\r\n\r\nhi\r\n";
+	n.text_len = strlen((const char *)n.text);
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_MAIL, &n) == FZN_NOTE_OK);
+	n.text = (const uint8_t *)"Message-ID: <x@y>\r\n\r\nhi\r\n";
+	n.text_len = strlen((const char *)n.text);
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_MAIL, &n) == FZN_NOTE_OK);
+	n.text = (const uint8_t *)"Subject: no sender\r\n\r\nhi\r\n";
+	n.text_len = strlen((const char *)n.text);
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_MAIL, &n) == FZN_NOTE_ERR_PARTITION);
+	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_MAIL) == 1 && fzn_note_type_known(FZN_NOTE_TYPE_MAIL) == 1);
 }
 
 /*

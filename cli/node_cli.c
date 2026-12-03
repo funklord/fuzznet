@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <glob.h> /* a pattern a shell did not expand; Windows has no glob */
@@ -28,6 +29,7 @@
 #include "../pim/person.h" /* an address-book entry, and vCard (sec 1621) */
 #include "../pim/event.h" /* a calendar event, and iCalendar (sec 1626) */
 #include "../pim/task.h" /* a task (sec 1629) */
+#include "../pim/mail.h" /* a mail message (sec 1636) */
 #include "../pim/item_lines.h" /* an item as lines (sec 1626) */
 #include "../messages/reply.h"      /* a reply, a reaction, by a line's id */
 #include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
@@ -661,7 +663,7 @@ static void print_inbox_timestamp(uint64_t stime, uint64_t rtime) {
  * notes in the hundreds of thousands). */
 #define IMPORT_DIR_SCAN_MAX 4000000
 
-enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2, IMPORT_VCARD = 3, IMPORT_CALENDAR = 4 };
+enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2, IMPORT_VCARD = 3, IMPORT_CALENDAR = 4, IMPORT_MAIL = 5 };
 
 /*
  * What one export file is, from its first bytes: the node reads and imports
@@ -686,6 +688,12 @@ static int sniff_one_file(const char *path) {
 	if (strstr(head, "BEGIN:VCARD")) return IMPORT_VCARD;
 	const char *p = head;
 	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+	/* MAIL, sec 1636: an mbox's `From ` line, or a message opening with a
+	 * header every mail carries one of -- as the node sniffs it. */
+	static const char *const opens[] = { "From ", "Return-Path:", "Received:", "From:", "Message-ID:", "Date:",
+	                                     "Delivered-To:", "MIME-Version:" };
+	for (size_t o = 0; o < sizeof opens / sizeof opens[0]; o++)
+		if (!strncasecmp(p, opens[o], strlen(opens[o]))) return IMPORT_MAIL;
 	return *p == '{' ? IMPORT_KEEP : IMPORT_UNKNOWN;
 }
 
@@ -697,7 +705,7 @@ static int has_ext(const char *name, const char *ext) {
 
 /* Every export file in `dir`. Returns non-zero only if the directory itself
  * could not be read. */
-static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int *saw_vcard,
+static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int *saw_vcard, int *saw_mail,
                             size_t *skipped) {
 	size_t scanned = 0;
 	struct dirent *ent;
@@ -711,7 +719,8 @@ static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int
 
 		if (++scanned > IMPORT_DIR_SCAN_MAX) break;
 		if (ent->d_name[0] == '.') continue;
-		if (!has_ext(ent->d_name, ".json") && !has_ext(ent->d_name, ".ics") && !has_ext(ent->d_name, ".vcf"))
+		if (!has_ext(ent->d_name, ".json") && !has_ext(ent->d_name, ".ics") && !has_ext(ent->d_name, ".vcf")
+		    && !has_ext(ent->d_name, ".eml") && !has_ext(ent->d_name, ".mbox"))
 			continue;
 
 		if ((size_t)snprintf(full, sizeof(full), "%s/%s", dir, ent->d_name) >= sizeof(full) ||
@@ -728,6 +737,8 @@ static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int
 			*saw_vcard = 1;
 		} else if (what == IMPORT_CALENDAR) {
 			*saw_knotes = 2;
+		} else if (what == IMPORT_MAIL) {
+			*saw_mail = 1;
 		} else {
 			(*skipped)++;
 		}
@@ -764,7 +775,7 @@ static int do_notes_import(const char *path, const char *label) {
 	uint8_t root[32];
 	const char *title;
 	size_t skipped = 0;
-	int saw_keep = 0, saw_knotes = 0, saw_vcard = 0, is_dir;
+	int saw_keep = 0, saw_knotes = 0, saw_vcard = 0, saw_mail = 0, is_dir;
 
 	if (!path) {
 		say("notes-import requires --file PATH\n");
@@ -777,7 +788,7 @@ static int do_notes_import(const char *path, const char *label) {
 	is_dir = S_ISDIR(st.st_mode);
 
 	if (is_dir) {
-		if (import_directory(path, &saw_keep, &saw_knotes, &saw_vcard, &skipped) != 0) {
+		if (import_directory(path, &saw_keep, &saw_knotes, &saw_vcard, &saw_mail, &skipped) != 0) {
 			say("could not read the directory %s\n", path);
 			return 1;
 		}
@@ -787,10 +798,11 @@ static int do_notes_import(const char *path, const char *label) {
 			case IMPORT_KNOTES: saw_knotes = 1; break;
 			case IMPORT_VCARD: saw_vcard = 1; break;
 			case IMPORT_CALENDAR: saw_knotes = 2; break;
+			case IMPORT_MAIL: saw_mail = 1; break;
 			case IMPORT_UNKNOWN:
 				say(
-				        "%s is not a Keep note (JSON), a KNotes calendar (VJOURNAL) or an "
-				        "address book (vCard)\n",
+				        "%s is not a Keep note (JSON), a KNotes calendar (VJOURNAL), an "
+				        "address book (vCard) or mail (.eml, mbox)\n",
 				        path);
 				return 1;
 			default:
@@ -803,11 +815,13 @@ static int do_notes_import(const char *path, const char *label) {
 	/* Named for what was actually found, not for what was hoped for. */
 	if (label) {
 		title = label;
+	} else if (saw_mail && !saw_keep && !saw_knotes && !saw_vcard) {
+		title = "Mail";
 	} else if (saw_vcard && !saw_keep && !saw_knotes) {
 		title = "Address book";
 	} else if (saw_knotes == 2 && !saw_keep && !saw_vcard) {
 		title = "Calendar";
-	} else if (saw_keep + !!saw_knotes + saw_vcard > 1) {
+	} else if (saw_keep + !!saw_knotes + saw_vcard + saw_mail > 1) {
 		title = "Imported notes";
 	} else if (saw_knotes) {
 		title = "Imported from KNotes";
@@ -815,10 +829,10 @@ static int do_notes_import(const char *path, const char *label) {
 		title = "Imported from Keep";
 	}
 
-	if (!saw_keep && !saw_knotes && !saw_vcard) {
+	if (!saw_keep && !saw_knotes && !saw_vcard && !saw_mail) {
 		if (is_dir) {
 			printf("nothing to import: %s holds no Keep notes (.json), KNotes calendars "
-			       "(.ics) or address books (.vcf)\n",
+			       "(.ics), address books (.vcf) or mail (.eml, .mbox)\n",
 			       path);
 		} else {
 			printf("nothing to import: %s holds no notes\n", path);
@@ -2512,6 +2526,23 @@ static int do_notes_show(const cli_opts_t *o) {
 			printf("\n%s\n", fzn_rpc_tty_escape(lines, len, safe, sizeof safe));
 		else if (v.text_len)
 			printf("\n  [the fields do not read]\n");
+	} else if (v.content_type == FZN_NOTE_TYPE_MAIL) {
+		/* A MAIL, sec 1636: who, to whom and when, then its text -- the
+		 * raw message is MIME, base64 as often as not. */
+		static const char *const shown[] = { "From", "To", "Cc", "Date" };
+		static char raw[4096], words[4096], text[256 * 1024], safe[2 * sizeof text + 1];
+		const size_t head = fzn_mail_body_at((const uint8_t *)v.text, v.text_len);
+		size_t raw_n = 0, n = 0;
+
+		printf("\n");
+		for (size_t h = 0; h < sizeof shown / sizeof shown[0]; h++)
+			if (fzn_mail_header((const uint8_t *)v.text, head, shown[h], 0, raw, sizeof raw, &raw_n)
+			    && fzn_mail_words(raw, raw_n, words, sizeof words, &n))
+				printf("%s: %s\n", shown[h], fzn_rpc_tty_escape(words, n, safe, sizeof safe));
+		if (fzn_mail_text((const uint8_t *)v.text, v.text_len, text, sizeof text, &n))
+			printf("\n%s\n", fzn_rpc_tty_escape(text, n, safe, sizeof safe));
+		else
+			printf("\n  [no plain text in this message]\n");
 	} else if (v.content_type == FZN_NOTE_TYPE_FOLDER) {
 		printf("\n[a folder: its children are the point -- notes-list --parent it]\n");
 	} else if (!fzn_note_type_known(v.content_type)) {

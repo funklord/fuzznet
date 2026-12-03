@@ -10,6 +10,7 @@
 #include "../pim/person.h"
 #include "../pim/event.h"
 #include "../pim/task.h"
+#include "../pim/mail.h"
 
 #include <string.h>
 
@@ -636,6 +637,107 @@ fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes
 	return fzn_task_from_ical(ics, len, event_take, &ir, event_refused, &ir) ? FZN_NOTES_OK : FZN_NOTES_ERR_FULL;
 }
 
+/* ---- mail, sec 1636 ------------------------------------------------------ */
+
+/* One message: its subject decoded for the title, its Date for the
+ * creation time, the bytes as they came for the text. */
+static int mail_one(const uint8_t *msg, size_t len, fzn_notes_import_fn fn, void *ctx,
+                    fzn_notes_import_refused_fn refused, void *refused_ctx)
+{
+	static char raw[4096], subject[4096];
+	fzn_notes_import_entry_t e;
+	size_t head = fzn_mail_body_at(msg, len), raw_n = 0, subject_n = 0;
+	int64_t date;
+
+	if (!fzn_mail_header(msg, head, "subject", 0, raw, sizeof(raw), &raw_n)
+	    || !fzn_mail_words(raw, raw_n, subject, sizeof(subject), &subject_n))
+		subject_n = 0;
+	if (!fzn_mail_header(msg, head, "from", 0, raw, sizeof(raw), &raw_n)
+	    && !fzn_mail_header(msg, head, "message-id", 0, raw, sizeof(raw), &raw_n)) {
+		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, (const uint8_t *)subject, subject_n);
+		return 0;
+	}
+	if (len > FZN_NOTE_TEXT_MAX) {
+		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, (const uint8_t *)subject, subject_n);
+		return 0;
+	}
+	memset(&e, 0, sizeof(e));
+	e.content_type = FZN_NOTE_TYPE_MAIL;
+	e.title = (const uint8_t *)subject;
+	e.title_len = title_cut(e.title, subject_n < FZN_NOTE_TITLE_MAX ? subject_n : FZN_NOTE_TITLE_MAX);
+	e.text = msg;
+	e.text_len = len;
+	if (fzn_mail_date(msg, len, &date) && date > 0)
+		e.created_at_ms = (uint64_t)date * 1000u;
+	return fn(ctx, &e) ? 1 : 0;
+}
+
+/* Whether the line at `at` opens `From ` (an mbox's separator) or, with
+ * `quoted`, `>From `, `>>From `... (mboxrd's escape of one in a body). */
+static int from_line(const uint8_t *s, size_t len, size_t at, int quoted)
+{
+	if (quoted) {
+		if (at >= len || s[at] != '>')
+			return 0;
+		while (at < len && s[at] == '>')
+			at++;
+	}
+	return len - at >= 5u && memcmp(s + at, "From ", 5u) == 0;
+}
+
+fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes_import_fn fn, void *ctx,
+                                      fzn_notes_import_refused_fn refused, void *refused_ctx)
+{
+	static uint8_t msg[FZN_NOTE_TEXT_MAX + 1u];
+	size_t at, start, k;
+
+	if (!data || !fn)
+		return FZN_NOTES_ERR_MALFORMED;
+	if (!from_line(data, len, 0, 0))
+		return mail_one(data, len, fn, ctx, refused, refused_ctx) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
+	/* AN MBOX: each message from the line after its `From ` line up to
+	 * the empty line before the next. */
+	at = 0;
+	while (at < len) {
+		int too_long = 0;
+
+		while (at < len && data[at] != '\n')
+			at++;
+		start = at < len ? at + 1u : len;
+		k = 0;
+		for (at = start; at < len;) {
+			size_t end = at, next;
+
+			while (end < len && data[end] != '\n')
+				end++;
+			next = end < len ? end + 1u : len;
+			/* THE NEXT MESSAGE: a `From ` line after an empty one. */
+			if (from_line(data, len, at, 0) && at >= 2u
+			    && (data[at - 2u] == '\n' || (at >= 3u && data[at - 2u] == '\r' && data[at - 3u] == '\n')))
+				break;
+			if (from_line(data, len, at, 1))
+				at++;
+			if (k + (next - at) > FZN_NOTE_TEXT_MAX)
+				too_long = 1;
+			else
+				memcpy(msg + k, data + at, next - at);
+			k += next - at;
+			at = next;
+		}
+		/* THE EMPTY LINE an mbox puts between two messages is its own. */
+		if (!too_long && k >= 4u && !memcmp(msg + k - 4u, "\r\n\r\n", 4u))
+			k -= 2u;
+		else if (!too_long && k >= 2u && msg[k - 2u] == '\n' && msg[k - 1u] == '\n')
+			k -= 1u;
+		if (too_long) {
+			refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, NULL, 0);
+		} else if (k && mail_one(msg, k, fn, ctx, refused, refused_ctx)) {
+			return FZN_NOTES_ERR_FULL;
+		}
+	}
+	return FZN_NOTES_OK;
+}
+
 /* ---- the run ------------------------------------------------------------- */
 
 /* WHETHER THIS ENTRY IS IN THE PAGE, sec 991: 1 to take it, 0 to pass it
@@ -672,6 +774,29 @@ void fzn_notes_import_refuse(void *ctx, fzn_notes_import_refusal_t why, const ui
  * its payload. 1 when one is, 0 when none is -- and -1 when none is but a
  * note made at that time has content not here yet, so whether it is this
  * one cannot be told (sec 577). */
+/* THE TYPES LOOKED FOR BY WHAT THEY HOLD, dated or not: an address-book
+ * entry, an event and a task by their fields (secs 1621, 1626, 1629), a
+ * mail by its Message-ID (sec 1636) -- a card has no creation time, and a
+ * mail's Date is the sender's, two of whose messages may share it. */
+static int by_fields(uint16_t type)
+{
+	return type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK
+	       || type == FZN_NOTE_TYPE_MAIL;
+}
+
+/* THE SAME ONE: a mail by its Message-ID where both carry one, else by
+ * every byte, as the other types are. */
+static int same_held(uint16_t type, const uint8_t *a, size_t an, const uint8_t *b, size_t bn)
+{
+	char ia[1024], ib[1024];
+	size_t na = 0, nb = 0;
+
+	if (type == FZN_NOTE_TYPE_MAIL && fzn_mail_message_id(a, an, ia, sizeof(ia), &na)
+	    && fzn_mail_message_id(b, bn, ib, sizeof(ib), &nb))
+		return na == nb && memcmp(ia, ib, na) == 0;
+	return an == bn && memcmp(a, b, an) == 0;
+}
+
 static int imported_before(const fzn_notes_import_run_t *run,
                            const fzn_notes_import_entry_t *e)
 {
@@ -689,8 +814,7 @@ static int imported_before(const fzn_notes_import_run_t *run,
 		if (fzn_note_meta_open(view->nodes[i].content_type, view->nodes[i].content,
 		                       view->nodes[i].content_len, &meta)
 		            != FZN_NOTE_OK
-		    || (e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT
-		        && e->content_type != FZN_NOTE_TYPE_TASK && meta.created_at_ms != e->created_at_ms))
+		    || (!by_fields(e->content_type) && meta.created_at_ms != e->created_at_ms))
 			continue;
 		switch (fzn_notes_read(run->author->store, run->author->open, run->author->text_ctx,
 		                       &view->nodes[i], &meta, payload, sizeof(payload), &note)) {
@@ -700,10 +824,9 @@ static int imported_before(const fzn_notes_import_run_t *run,
 			 * time to tell them apart. */
 			if (note.title_len == e->title_len
 			    && memcmp(note.title, e->title, e->title_len) == 0
-			    && ((e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT
-			         && e->content_type != FZN_NOTE_TYPE_TASK)
-			        || (view->nodes[i].content_type == e->content_type && note.text_len == e->text_len
-			            && memcmp(note.text, e->text, e->text_len) == 0)))
+			    && (!by_fields(e->content_type)
+			        || (view->nodes[i].content_type == e->content_type
+			            && same_held(e->content_type, note.text, note.text_len, e->text, e->text_len))))
 				return 1;
 			break;
 		case FZN_NOTES_ERR_PENDING:
@@ -741,8 +864,7 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	fzn_notes_err_t err;
 
 	/* AN ITEM IS LOOKED FOR BY ITS FIELDS, dated or not (secs 1621, 1626). */
-	if (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON || e->content_type == FZN_NOTE_TYPE_EVENT
-	    || e->content_type == FZN_NOTE_TYPE_TASK) {
+	if (e->created_at_ms || by_fields(e->content_type)) {
 		int before = imported_before(run, e);
 
 		if (before > 0) {
@@ -781,8 +903,7 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	if (e->attachments)
 		run->attached++;
 	/* UNDATED is a note's lack; a card has no creation time to lack. */
-	if (!e->created_at_ms && e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT
-	    && e->content_type != FZN_NOTE_TYPE_TASK)
+	if (!e->created_at_ms && !by_fields(e->content_type))
 		run->undated++;
 	return 0;
 }

@@ -2030,6 +2030,72 @@ static void test_import_vcard(void)
 		CHECK(unlink(cal) == 0, "cleanup: alarms");
 		notes.store.stamp = NULL;
 	}
+	/* MAIL, sec 1636: a message imported from a .eml, then an mbox holding
+	 * a copy of it -- recognised by its Message-ID -- and a second, its
+	 * escaped `>From` line given back; one naming no sender refused; found
+	 * by its sender and its text as mail. */
+	{
+		static const char eml[] = "From: Grace Hopper <grace@example.org>\r\n"
+		                          "To: Anna <anna@example.org>\r\n"
+		                          "Subject: =?utf-8?Q?R=C3=A4kning?=\r\n"
+		                          "Message-ID: <m1@example.org>\r\n"
+		                          "Date: Tue, 3 Dec 2024 09:15:00 +0100\r\n"
+		                          "Content-Type: text/plain; charset=utf-8\r\n"
+		                          "Content-Transfer-Encoding: quoted-printable\r\n"
+		                          "\r\n"
+		                          "The invoice is on its w=\r\nay.\r\n";
+		static const char mbox[] = "From grace@example.org Tue Dec  3 08:15:00 2024\n"
+		                           "From: Grace Hopper <grace@example.org>\n"
+		                           "Subject: =?utf-8?Q?R=C3=A4kning?=\n"
+		                           "Message-ID: <m1@example.org>\n"
+		                           "Date: Tue, 3 Dec 2024 09:15:00 +0100\n"
+		                           "\n"
+		                           "A copy, as another host fetched it.\n"
+		                           "\n"
+		                           "From anna@example.org Wed Dec  4 12:00:00 2024\n"
+		                           "From: Anna <anna@example.org>\n"
+		                           "Subject: Lunch\n"
+		                           "Message-ID: <m2@example.org>\n"
+		                           "\n"
+		                           ">From the start, noodles.\n"
+		                           "\n"
+		                           "From nobody Wed Dec  4 12:00:00 2024\n"
+		                           "Subject: no sender\n"
+		                           "\n"
+		                           "who?\n";
+		char mail_path[96], mline[256], mid[65];
+		size_t k;
+		int mfd;
+
+		snprintf(mail_path, sizeof(mail_path), "/tmp/fzn-notes-mail-XXXXXX");
+		mfd = mkstemp(mail_path);
+		CHECK(mfd >= 0 && close(mfd) == 0 && put_file(mail_path, eml, sizeof(eml) - 1u), "fixture: a message");
+		snprintf(mline, sizeof(mline), "add import %s %s", folder, mail_path);
+		CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 0 0 0 0 0", 13u), "a .eml imported");
+		CHECK(put_file(mail_path, mbox, sizeof(mbox) - 1u) && ask(mline) == FZN_REPLY_OK
+		              && !strncmp(detail_of(), "1 1 0 1 0 0 0", 13u) && has("unparsed,no%20sender"),
+		      "an mbox: the copy recognised by its Message-ID, the second imported, the one naming no sender "
+		      "refused as unparsed, by its subject");
+		CHECK(fzn_search_query_init(&q, "grace", 5u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
+		              && hits[0].n_facets >= 1u && !strcmp(hits[0].facets[0].value, "mail"),
+		      "found by its sender, as mail");
+		CHECK(fzn_search_query_init(&q, "invoice", 7u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
+		      "and by its text, quoted-printable undone");
+		CHECK(fzn_search_query_init(&q, "noodles", 7u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
+		      "the second found by its text");
+		for (k = 0; k < 32u && count; k++)
+			snprintf(mid + 2u * k, 3u, "%02x", hits[0].key[k]);
+		snprintf(mline, sizeof(mline), "get note %s", mid);
+		CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "8 0 ", 4u), "of the MAIL type");
+		snprintf(mline, sizeof(mline), "get note %s text", mid);
+		CHECK(ask(mline) == FZN_REPLY_OK && has("From:%20Anna") && has("%0a%0aFrom%20the%20start%2c%20noodles.%0a")
+		              && !has(">From") && !has("noodles.%0a%0a"),
+		      "kept as it came, its >From given back and the mbox's separating line not its own");
+		CHECK(unlink(mail_path) == 0, "cleanup: mail");
+	}
 	/* A NEW EVENT, sec 1628: `add event`, on today's date, all day; a text
 	 * that is no event refused. */
 	{

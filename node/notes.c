@@ -14,6 +14,7 @@
 #include "../pim/person.h"
 #include "../pim/event.h"
 #include "../pim/task.h"
+#include "../pim/mail.h"
 #include "../pim/alarm.h"
 #include "../wire/bytes.h"
 #include "../wire/cmd.h"
@@ -2237,6 +2238,17 @@ static int sniff_export(const char *path)
 	/* AN ADDRESS BOOK, sec 1621. */
 	if (got - i >= sizeof(card) - 1u && !strncasecmp((const char *)head + i, card, sizeof(card) - 1u))
 		return 'v';
+	/* MAIL, sec 1636: an mbox's `From ` line, or a message opening with a
+	 * header every mail carries one of. */
+	{
+		static const char *const opens[] = { "From ",         "Return-Path:", "Received:",     "From:",
+		                                     "Message-ID:",   "Date:",        "Delivered-To:", "MIME-Version:" };
+		size_t o;
+
+		for (o = 0; o < sizeof(opens) / sizeof(opens[0]); o++)
+			if (got - i >= strlen(opens[o]) && !strncasecmp((const char *)head + i, opens[o], strlen(opens[o])))
+				return 'm';
+	}
 	return 0;
 }
 
@@ -2311,6 +2323,23 @@ static void import_ics_file(fzn_notes_import_run_t *run, const char *path, const
 	free(ics);
 }
 
+/* Mail in a directory -- one `.eml` a message, or an `.mbox` of many --
+ * refused by its file as a calendar is, sec 1636. */
+static void import_mail_file(fzn_notes_import_run_t *run, const char *path, const char *name)
+{
+	size_t len = 0;
+	int too_big = 0;
+	uint8_t *mail = slurp(path, FZN_NODE_NOTES_IMPORT_ICS_MAX, &len, &too_big);
+
+	if (!mail) {
+		fzn_notes_import_refuse(run, too_big ? FZN_NOTES_IMPORT_TOO_LONG : FZN_NOTES_IMPORT_UNPARSED,
+		                        (const uint8_t *)name, strlen(name));
+		return;
+	}
+	(void)fzn_notes_import_mail(mail, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
+	free(mail);
+}
+
 /* An address book in a directory, refused by its file as a calendar is. */
 static void import_vcf_file(fzn_notes_import_run_t *run, const char *path, const char *name)
 {
@@ -2331,7 +2360,8 @@ static void import_vcf_file(fzn_notes_import_run_t *run, const char *path, const
 /* WHAT A DIRECTORY'S IMPORT READS, and the order: bytes, not the locale's. */
 static int importable(const struct dirent *e)
 {
-	return ends_with(e->d_name, ".json") || ends_with(e->d_name, ".ics") || ends_with(e->d_name, ".vcf");
+	return ends_with(e->d_name, ".json") || ends_with(e->d_name, ".ics") || ends_with(e->d_name, ".vcf")
+	       || ends_with(e->d_name, ".eml") || ends_with(e->d_name, ".mbox");
 }
 
 static int by_name(const struct dirent **a, const struct dirent **b)
@@ -2451,7 +2481,8 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 				free(entries[i]);
 				continue;
 			}
-			if (run.seen < run.from && !ends_with(name, ".ics") && !ends_with(name, ".vcf")) {
+			if (run.seen < run.from && !ends_with(name, ".ics") && !ends_with(name, ".vcf")
+			    && !ends_with(name, ".mbox")) {
 				run.seen++;
 				free(entries[i]);
 				continue;
@@ -2464,6 +2495,8 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 				import_ics_file(&run, file, name);
 			else if (ends_with(name, ".vcf"))
 				import_vcf_file(&run, file, name);
+			else if (ends_with(name, ".eml") || ends_with(name, ".mbox"))
+				import_mail_file(&run, file, name);
 			else
 				import_keep_file(&run, file, name);
 			free(entries[i]);
@@ -2486,13 +2519,17 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		const char *base = strrchr(path, '/');
 
 		import_vcf_file(&run, path, base ? base + 1 : path);
+	} else if (sniffed == 'm' || (!sniffed && (ends_with(path, ".eml") || ends_with(path, ".mbox")))) {
+		const char *base = strrchr(path, '/');
+
+		import_mail_file(&run, path, base ? base + 1 : path);
 	} else if (sniffed == 'j' || (!sniffed && ends_with(path, ".json"))) {
 		const char *base = strrchr(path, '/');
 
 		import_keep_file(&run, path, base ? base + 1 : path);
 	} else {
 		return say(reply, cap, FZN_REPLY_MALFORMED,
-		           "a KNotes .ics, a Keep .json, a vCard .vcf, or a Takeout directory");
+		           "a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a Takeout directory");
 	}
 	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
 	             run.undated, run.refused, run.pending, run.attached,
@@ -2798,6 +2835,22 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			for (fi = 0; fzn_item_field(note.text, note.text_len, fi, &field); fi++)
 				if (field.kind == FZN_TASK_LOCATION || field.kind == FZN_TASK_DESCRIPTION)
 					score_field(q, field.value, field.value_len, &best, &from, &from_len);
+		} else if (node->content_type == FZN_NOTE_TYPE_MAIL) {
+			/* A MAIL's SENDER, RECIPIENTS AND TEXT, sec 1636, the
+			 * headers' encoded words decoded -- never the raw bytes,
+			 * whose base64 would match nothing a person types. Each in
+			 * its own buffer, since the best is shown after. */
+			static char raw[4096], who[3][4096], text[FZN_NOTE_TEXT_MAX];
+			static const char *const addressed[3] = { "from", "to", "cc" };
+			const size_t head = fzn_mail_body_at(note.text, note.text_len);
+			size_t raw_n = 0, n_out = 0, w;
+
+			for (w = 0; w < 3u; w++)
+				if (fzn_mail_header(note.text, head, addressed[w], 0, raw, sizeof(raw), &raw_n)
+				    && fzn_mail_words(raw, raw_n, who[w], sizeof(who[w]), &n_out))
+					score_field(q, (const uint8_t *)who[w], n_out, &best, &from, &from_len);
+			if (fzn_mail_text(note.text, note.text_len, text, sizeof(text), &n_out))
+				score_field(q, (const uint8_t *)text, n_out, &best, &from, &from_len);
 		}
 		for (label = 0; label < fzn_note_label_count(&note); label++) {
 			const uint8_t *l;
@@ -2830,6 +2883,8 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			(void)fzn_search_facet_add(&h, "kind", "event", 5u);
 		else if (node->content_type == FZN_NOTE_TYPE_TASK)
 			(void)fzn_search_facet_add(&h, "kind", "task", 4u);
+		else if (node->content_type == FZN_NOTE_TYPE_MAIL)
+			(void)fzn_search_facet_add(&h, "kind", "mail", 4u);
 		for (pass = 0; pass < 2; pass++)
 			for (label = 0; label < fzn_note_label_count(&note); label++) {
 				const uint8_t *l;

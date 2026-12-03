@@ -66,9 +66,12 @@ enum fzn_note_content_type {
 	FZN_NOTE_TYPE_EVENT = 0x0006,      /* a calendar event: its title the
 	                                      summary, its text the fields
 	                                      (pim/event.h, sec 1626) */
-	FZN_NOTE_TYPE_TASK = 0x0007        /* a task: its title the summary,
+	FZN_NOTE_TYPE_TASK = 0x0007,       /* a task: its title the summary,
 	                                      its text the fields (pim/task.h,
 	                                      sec 1629) */
+	FZN_NOTE_TYPE_MAIL = 0x0008        /* a mail message: its title the
+	                                      subject, its text the message as
+	                                      it came (pim/mail.h, sec 1636) */
 };
 
 /* AN UNKNOWN CONTENT TYPE IS SHOWN, NEVER DROPPED. A user's hosts do not

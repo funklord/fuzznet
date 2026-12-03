@@ -8,6 +8,7 @@
 #include "../pim/person.h"
 #include "../pim/event.h"
 #include "../pim/task.h"
+#include "../pim/mail.h"
 
 #include "../wire/bytes.h"
 
@@ -25,6 +26,7 @@ int fzn_note_type_known(uint16_t content_type)
 	case FZN_NOTE_TYPE_PERSON:
 	case FZN_NOTE_TYPE_EVENT:
 	case FZN_NOTE_TYPE_TASK:
+	case FZN_NOTE_TYPE_MAIL:
 		return 1;
 	default:
 		/* Including the reserved type, and every type a newer host may
@@ -42,10 +44,11 @@ int fzn_note_type_writable(uint16_t content_type)
 	/* WRITABLE SINCE sec 1000: a file in a folder, for browsing. */
 	case FZN_NOTE_TYPE_ATTACHMENT:
 	/* AND sec 1621: an address-book entry; sec 1626, an event; sec 1629, a
-	 * task. */
+	 * task; sec 1636, a mail. */
 	case FZN_NOTE_TYPE_PERSON:
 	case FZN_NOTE_TYPE_EVENT:
 	case FZN_NOTE_TYPE_TASK:
+	case FZN_NOTE_TYPE_MAIL:
 		return 1;
 	default:
 		return 0;
@@ -108,6 +111,21 @@ fzn_note_err_t fzn_note_shape_ok(uint16_t content_type, const fzn_note_t *note)
 		if (!note->text || !fzn_task_valid(note->text, note->text_len))
 			return FZN_NOTE_ERR_PARTITION;
 		return FZN_NOTE_OK;
+	case FZN_NOTE_TYPE_MAIL: {
+		/* A MESSAGE AS IT CAME, sec 1636, kept whole -- its headers are
+		 * what a reply, a thread and a copy elsewhere are found by. It
+		 * names its sender or its Message-ID, or it is no message. */
+		static char v[4096];
+		size_t head, vn = 0;
+
+		if (!note->text || !note->text_len)
+			return FZN_NOTE_ERR_PARTITION;
+		head = fzn_mail_body_at(note->text, note->text_len);
+		if (!fzn_mail_header(note->text, head, "from", 0, v, sizeof(v), &vn)
+		    && !fzn_mail_header(note->text, head, "message-id", 0, v, sizeof(v), &vn))
+			return FZN_NOTE_ERR_PARTITION;
+		return FZN_NOTE_OK;
+	}
 	default:
 		return FZN_NOTE_ERR_TYPE;
 	}

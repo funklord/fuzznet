@@ -249,6 +249,8 @@ private:
 	bool m_trash = false;
 	/* Whether the open note is a checklist, and its items' ticks. */
 	bool m_is_list = false;
+	/* Whether it is a mail, shown read and never saved (sec 1636). */
+	bool m_is_mail = false;
 	/* AN ITEM's TYPE, PERSON, EVENT or TASK, its text edited as lines; 0 for none. */
 	int m_item_type = 0;
 	/* ITS FIELDS AS ROWS, sec 1634: a kind chosen, a type, preferred and a

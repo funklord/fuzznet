@@ -700,6 +700,55 @@ static void test_an_entry_is_edited_as_rows(void)
 	CHECK(w.body_text() == QStringLiteral("#40: kept"), "and an edit of it keeps its kind");
 }
 
+/* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
+ * and its text decoded, the lines read-only and a save leaving the
+ * message as it came. */
+static void test_a_mail_is_shown_read(void)
+{
+	static const char eml[] = "From: =?utf-8?Q?Gr=C3=A5_Hopper?= <grace@example.org>\r\n"
+	                          "To: Anna <anna@example.org>\r\n"
+	                          "Subject: Lunch\r\n"
+	                          "Message-ID: <view@example.org>\r\n"
+	                          "Content-Type: text/plain; charset=utf-8\r\n"
+	                          "Content-Transfer-Encoding: base64\r\n"
+	                          "\r\n"
+	                          "Tm9vZGxlcyBhdCBub29uLg==\r\n";
+	char path[64];
+	FILE *f;
+	QString id, shown;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	snprintf(path, sizeof(path), "/tmp/fzn-view-mail-%ld.eml", (long)getpid());
+	f = fopen(path, "wb");
+	CHECK(f && fwrite(eml, 1u, sizeof(eml) - 1u, f) == sizeof(eml) - 1u, "fixture: a message");
+	if (f)
+		(void)fclose(f);
+	CHECK(w.import_file(QString::fromLatin1(path)) && w.list()->count() == 1
+	              && w.list()->item(0)->text() == QStringLiteral("Lunch"),
+	      "a mail imported, listed by its subject");
+	id = w.listed_ids().value(0);
+	CHECK(w.open_note(id), "and opened");
+	shown = w.body_text();
+	CHECK(shown == QStringLiteral("From: Grå Hopper <grace@example.org>\nTo: Anna <anna@example.org>\n\n"
+	                              "Noodles at noon."),
+	      "shown as its sender, its recipient and its text, base64 and the encoded word undone");
+	CHECK(w.findChild<QPlainTextEdit *>()->isReadOnly(), "read-only");
+	w.findChild<QLineEdit *>(QStringLiteral("note_title"))->setText(QStringLiteral("Lunch on Friday"));
+	CHECK(w.save() && w.open_note(id) && w.body_text() == shown && w.title_text() == QStringLiteral("Lunch on Friday"),
+	      "a save renames it and leaves the message as it came");
+	{
+		static char raw[8192];
+		const QByteArray line = QStringLiteral("get note %1 text").arg(id).toUtf8();
+
+		CHECK(node_ask(nullptr, line.constData(), raw, sizeof(raw)) && strstr(raw, "Tm9vZGxlcyBhdCBub29uLg==")
+		              && strstr(raw, "Content-Transfer-Encoding:"),
+		      "its stored text still the message itself, base64 and all");
+	}
+	(void)remove(path);
+}
+
 static void test_the_trash_is_its_own_view(void)
 {
 	QString a, b;
@@ -1721,6 +1770,7 @@ int main(int argc, char **argv)
 	test_an_event_is_made_and_edited_as_lines();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
+	test_a_mail_is_shown_read();
 	test_the_trash_is_its_own_view();
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();

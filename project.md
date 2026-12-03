@@ -82495,3 +82495,91 @@ sabotage was caught only after a date west of Greenwich was added.
 
 **Next:** a MAIL note type keyed by Message-ID, with `.eml` and mbox
 import and search.
+
+## 1636. Mail kept as notes
+
+Sec 1616's step 6, the storage half. A mail message is a note of a new
+type, `FZN_NOTE_TYPE_MAIL` (8):
+
+- **its title** is the subject, its encoded words decoded (sec 1635);
+- **its text** is the message as it came, every byte;
+- **its creation time** is its Date.
+
+**The message is kept whole, not taken apart into fields** as an
+address-book entry or an event is. Its headers are what a reply, a
+thread, a copy held by another host and a future IMAP server all find
+it by. Its MIME body is the sender's, and nothing here should need to
+re-encode it to send it back out. Everything a person sees is read from
+it as needed, through `pim/mail.h`. A message past a note's text,
+256 KiB, is refused as too long. That limit is the next thing mail needs:
+attachments as blobs (sec 1000's references) beside a text kept under the
+limit.
+
+**One message, however many copies.** A second import, or the same
+message fetched by another host, is recognised by its Message-ID. The
+Date is not enough: it is the sender's, and two messages may share it.
+So mail joins the types an import looks for by what they hold, with the
+address book, events and tasks, each through one predicate,
+`by_fields`. A message with no Message-ID is compared byte for byte.
+
+**Its shape:** a message names its sender or its Message-ID, or it is
+no message. Plain text given the MAIL type is refused.
+
+**Import:**
+
+- `add import PARENT PATH` takes a `.eml` (one message) or an mbox
+  (many);
+- a file is known by an mbox's `From ` line, or by a message opening
+  with a header every mail carries one of: Return-Path, Received, From,
+  Message-ID, Date, Delivered-To or MIME-Version;
+- an mbox is split at each `From ` line that follows an empty one, the
+  empty line between two messages is the mbox's own and not kept, and
+  mboxrd's `>From` lines get their `From` back;
+- a message naming neither sender nor Message-ID is refused as
+  unparsed, by its subject;
+- a directory's `.eml` and `.mbox` files are read with its other
+  exports;
+- the CLI names a file of mail "Mail".
+
+An mbox is read whole up to the importer's 16 MiB bound. Streaming a
+larger one is to come when a person's archive needs it.
+
+**Search** scores a mail's From, To and Cc, encoded words decoded, and
+its text, with transfer encoding and charset undone. It never scores the
+raw bytes, whose base64 would match nothing a person types. The facet is
+`kind=mail`. `fuzznet notes-show` prints From, To, Cc and Date, then the
+text.
+
+**The notebook shows a mail read, never edited.** It shows the same
+headers and the text, read-only. A save of a mail (its title, its
+labels) never writes the text. If it did, what was shown would replace
+the message it was read from.
+
+**Tests:**
+
+- `notebook_view_test`: a `.eml` with an encoded sender and base64 text
+  is imported, listed by its subject, and shown decoded and read-only.
+  Renamed and saved, its stored text is still the message itself.
+- `note_test`: the MAIL shape, with a sender, with only a Message-ID,
+  with neither, and as plain text.
+- `notes_test`:
+  - a `.eml` with an encoded subject and quoted-printable text imported;
+  - an mbox holding a copy of it (recognised by Message-ID), a second
+    message with an escaped `>From` line (imported), and one naming no
+    sender (refused as unparsed);
+  - found by sender and by text as mail;
+  - the second kept as it came, `>From` given back and the mbox's
+    separating line not its own.
+
+Ten sabotages were run by hand and each was caught, three of them in
+the notebook (saved over, editable, shown raw). The other seven:
+
+- the copy compared by bytes;
+- `>From` kept;
+- the separating line kept;
+- the sniff gone;
+- the text not searched;
+- the shape check gone;
+- the importer's own refusal gone. This one was caught only once the
+  test read the refusal's reason, since the store refuses the same
+  message later as "failed".
