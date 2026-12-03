@@ -375,6 +375,15 @@ static inline situ_err_t fzn_tzif_leap32_required(const uint8_t *data, uint32_t 
  */
 situ_err_t fzn_tzif_leap32_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_tzif_leap32_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct leap64 ---- */
 
 #define FZN_TZIF_LEAP64_SIZE_FIXED 12u
@@ -435,6 +444,15 @@ static inline situ_err_t fzn_tzif_leap64_required(const uint8_t *data, uint32_t 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_tzif_leap64_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_tzif_leap64_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct block32 ---- */
 

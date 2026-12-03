@@ -173,23 +173,23 @@ situ_err_t fzn_roster_record_fzn_roster_bundle_check(situ_view_t view, uint32_t 
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]));
-		uint32_t at = fzn_roster_record_fzn_roster_bundle_hops_offset(view);
+		uint32_t run_at = fzn_roster_record_fzn_roster_bundle_hops_offset(view);
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = FZN_HOP_RECORD_FZN_CHAIN_HOP_SIZE_FIXED;
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_hop_record_fzn_chain_hop_check(one, NULL);
@@ -199,7 +199,7 @@ situ_err_t fzn_roster_record_fzn_roster_bundle_check(situ_view_t view, uint32_t 
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;

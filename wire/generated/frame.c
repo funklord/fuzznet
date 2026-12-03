@@ -35,12 +35,12 @@ situ_err_t situ_fzn_hop_check(situ_view_t view, uint32_t *which)
 	}
 	/* reserved u8[1] [must_be_zero] */
 	{
-		const uint32_t at = 4u;
+		const uint32_t check_at = 4u;
 		const uint32_t n  = 1u;
 		uint32_t i;
 
 		for (i = 0; i < n; i++) {
-			if ((situ_base(view))[at + i] != 0u) {
+			if ((situ_base(view))[check_at + i] != 0u) {
 				*which = SITU_FZN_HOP_RESERVED0_CHECK;
 				return SITU_ERR_CONSTRAINT;
 			}

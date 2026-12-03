@@ -114,6 +114,15 @@ static inline situ_err_t fzn_json_closed_required(const uint8_t *data, uint32_t 
  */
 situ_err_t fzn_json_closed_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_json_closed_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct members ---- */
 
 #define FZN_JSON_MEMBERS_SIZE_MIN   4u
@@ -189,8 +198,6 @@ static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth
 static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
 static inline situ_err_t fzn_json_value_required(const uint8_t *data, uint32_t have, uint32_t *need);
 static inline situ_err_t fzn_json_value_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline situ_err_t fzn_json_member_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_member_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
 static inline fzn_json_after_member_t fzn_json_member_sep_get(situ_view_t view);
 
 /* members.entries : member  at AbsoluteStatic(0x00)
@@ -411,7 +418,6 @@ static inline uint32_t fzn_json_members_extent(situ_view_t view)
  * that saturated at the bound could not tell a conforming
  * message from a violating one.
  */
-static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth);
 static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth)
 {
 	uint32_t deepest = depth;
@@ -589,45 +595,6 @@ static inline situ_err_t fzn_json_object_view(const situ_msg_t *msg, uint32_t of
  * otherwise nest as deep as its bytes allow, and 20.1 promises
  * generated code has a bounded stack.
  */
-static inline uint32_t fzn_json_member_extent(situ_view_t view);
-static inline uint32_t fzn_json_member_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_member_t fzn_json_member_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_member_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_member_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_member_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_members_extent(situ_view_t view);
-static inline uint32_t fzn_json_members_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_members_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_members_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_object_extent(situ_view_t view);
-static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_object_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_object_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_element_extent(situ_view_t view);
-static inline uint32_t fzn_json_element_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_element_t fzn_json_element_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_element_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_element_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_element_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_elements_extent(situ_view_t view);
-static inline uint32_t fzn_json_elements_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_elements_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_elements_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_array_extent(situ_view_t view);
-static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_array_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_array_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_value_extent(situ_view_t view);
-static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_value_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_value_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
 
 /** object.open : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -841,7 +808,6 @@ static inline uint32_t fzn_json_object_extent(situ_view_t view)
  * that saturated at the bound could not tell a conforming
  * message from a violating one.
  */
-static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth);
 static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth)
 {
 	uint32_t deepest = depth;
@@ -1026,45 +992,6 @@ static inline situ_err_t fzn_json_element_view(const situ_msg_t *msg, uint32_t o
  * otherwise nest as deep as its bytes allow, and 20.1 promises
  * generated code has a bounded stack.
  */
-static inline uint32_t fzn_json_member_extent(situ_view_t view);
-static inline uint32_t fzn_json_member_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_member_t fzn_json_member_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_member_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_member_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_member_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_members_extent(situ_view_t view);
-static inline uint32_t fzn_json_members_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_members_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_members_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_object_extent(situ_view_t view);
-static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_object_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_object_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_element_extent(situ_view_t view);
-static inline uint32_t fzn_json_element_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_element_t fzn_json_element_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_element_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_element_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_element_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_elements_extent(situ_view_t view);
-static inline uint32_t fzn_json_elements_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_elements_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_elements_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_array_extent(situ_view_t view);
-static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_array_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_array_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_value_extent(situ_view_t view);
-static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_value_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_value_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
 
 /** element.held : value  at AbsoluteStatic(0x00)
  * size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
@@ -1244,7 +1171,6 @@ static inline uint32_t fzn_json_element_extent(situ_view_t view)
  * that saturated at the bound could not tell a conforming
  * message from a violating one.
  */
-static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth);
 static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth)
 {
 	uint32_t deepest = depth;
@@ -1406,47 +1332,6 @@ static inline situ_err_t fzn_json_elements_view(const situ_msg_t *msg, uint32_t 
  * otherwise nest as deep as its bytes allow, and 20.1 promises
  * generated code has a bounded stack.
  */
-static inline uint32_t fzn_json_member_extent(situ_view_t view);
-static inline uint32_t fzn_json_member_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_member_t fzn_json_member_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_member_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_member_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_member_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_members_extent(situ_view_t view);
-static inline uint32_t fzn_json_members_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_members_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_members_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_object_extent(situ_view_t view);
-static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_object_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_object_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_element_extent(situ_view_t view);
-static inline uint32_t fzn_json_element_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_element_t fzn_json_element_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_element_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_element_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_element_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_elements_extent(situ_view_t view);
-static inline uint32_t fzn_json_elements_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_elements_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_elements_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_array_extent(situ_view_t view);
-static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_array_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_array_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_value_extent(situ_view_t view);
-static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_value_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_value_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline situ_err_t fzn_json_element_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_element_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
 static inline fzn_json_after_element_t fzn_json_element_sep_get(situ_view_t view);
 
 /* elements.entries : element  at AbsoluteStatic(0x00)
@@ -1661,7 +1546,6 @@ static inline uint32_t fzn_json_elements_extent(situ_view_t view)
  * that saturated at the bound could not tell a conforming
  * message from a violating one.
  */
-static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth);
 static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth)
 {
 	uint32_t deepest = depth;
@@ -1839,45 +1723,6 @@ static inline situ_err_t fzn_json_array_view(const situ_msg_t *msg, uint32_t off
  * otherwise nest as deep as its bytes allow, and 20.1 promises
  * generated code has a bounded stack.
  */
-static inline uint32_t fzn_json_member_extent(situ_view_t view);
-static inline uint32_t fzn_json_member_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_member_t fzn_json_member_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_member_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_member_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_member_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_members_extent(situ_view_t view);
-static inline uint32_t fzn_json_members_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_members_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_members_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_object_extent(situ_view_t view);
-static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_object_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_object_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_element_extent(situ_view_t view);
-static inline uint32_t fzn_json_element_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_element_t fzn_json_element_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_element_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_element_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_element_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_elements_extent(situ_view_t view);
-static inline uint32_t fzn_json_elements_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_elements_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_elements_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_array_extent(situ_view_t view);
-static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_array_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_array_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_value_extent(situ_view_t view);
-static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_value_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_value_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
 
 /** array.open : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -2085,7 +1930,6 @@ static inline uint32_t fzn_json_array_extent(situ_view_t view)
  * that saturated at the bound could not tell a conforming
  * message from a violating one.
  */
-static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth);
 static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth)
 {
 	uint32_t deepest = depth;
@@ -2888,45 +2732,6 @@ static inline situ_err_t fzn_json_value_view(const situ_msg_t *msg, uint32_t off
  * otherwise nest as deep as its bytes allow, and 20.1 promises
  * generated code has a bounded stack.
  */
-static inline uint32_t fzn_json_member_extent(situ_view_t view);
-static inline uint32_t fzn_json_member_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_member_t fzn_json_member_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_member_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_member_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_member_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_members_extent(situ_view_t view);
-static inline uint32_t fzn_json_members_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_members_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_members_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_object_extent(situ_view_t view);
-static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_object_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_object_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_element_extent(situ_view_t view);
-static inline uint32_t fzn_json_element_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_element_t fzn_json_element_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_element_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_element_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_element_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_elements_extent(situ_view_t view);
-static inline uint32_t fzn_json_elements_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_elements_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_elements_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_array_extent(situ_view_t view);
-static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_array_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_array_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_value_extent(situ_view_t view);
-static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_value_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_value_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
 
 /** value.kind : u8  at Scanned
  * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -3290,7 +3095,6 @@ static inline uint32_t fzn_json_value_extent(situ_view_t view)
  * that saturated at the bound could not tell a conforming
  * message from a violating one.
  */
-static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
 static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth)
 {
 	uint32_t deepest = depth;
@@ -3526,45 +3330,6 @@ static inline situ_err_t fzn_json_member_view(const situ_msg_t *msg, uint32_t of
  * otherwise nest as deep as its bytes allow, and 20.1 promises
  * generated code has a bounded stack.
  */
-static inline uint32_t fzn_json_member_extent(situ_view_t view);
-static inline uint32_t fzn_json_member_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_member_t fzn_json_member_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_member_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_member_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_member_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_members_extent(situ_view_t view);
-static inline uint32_t fzn_json_members_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_members_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_members_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_members_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_object_extent(situ_view_t view);
-static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_object_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_object_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_object_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_element_extent(situ_view_t view);
-static inline uint32_t fzn_json_element_extent_at(situ_view_t view, uint32_t depth);
-static inline fzn_json_after_element_t fzn_json_element_sep_get_from(situ_view_t view, uint32_t at);
-static inline uint32_t fzn_json_element_extent_marked_at(situ_view_t view, uint32_t depth, uint32_t *marks);
-static inline uint32_t fzn_json_element_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_element_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_element_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_elements_extent(situ_view_t view);
-static inline uint32_t fzn_json_elements_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_elements_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_elements_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_elements_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_array_extent(situ_view_t view);
-static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_array_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_array_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_array_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
-static inline uint32_t fzn_json_value_extent(situ_view_t view);
-static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth);
-static inline uint32_t fzn_json_value_nesting_at(situ_view_t view, uint32_t depth);
-static inline situ_err_t fzn_json_value_required(const uint8_t *data, uint32_t have, uint32_t *need);
-static inline situ_err_t fzn_json_value_required_at(const uint8_t *data, uint32_t have, uint32_t *need, uint32_t depth);
 
 #define FZN_JSON_MEMBER_OPEN_VALUE_MIN 34u
 #define FZN_JSON_MEMBER_OPEN_VALUE_MAX 34u
@@ -4020,7 +3785,6 @@ static inline uint32_t fzn_json_member_extent(situ_view_t view)
  * that saturated at the bound could not tell a conforming
  * message from a violating one.
  */
-static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth);
 static inline uint32_t fzn_json_member_nesting_at(situ_view_t view, uint32_t depth)
 {
 	uint32_t deepest = depth;

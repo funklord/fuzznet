@@ -592,6 +592,15 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_id_required(const uint
  */
 situ_err_t fzn_reconcile_wire_fzn_reconcile_id_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_id_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_reconcile_ids ---- */
 
 #define FZN_RECONCILE_WIRE_FZN_RECONCILE_IDS_SIZE_MIN   13u
@@ -1310,6 +1319,15 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_spine_entry_required(c
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_reconcile_wire_fzn_reconcile_spine_entry_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_spine_entry_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_reconcile_base ---- */
 
@@ -2061,6 +2079,15 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_bucket_required(const 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_reconcile_wire_fzn_reconcile_bucket_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_bucket_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_reconcile_buckets ---- */
 

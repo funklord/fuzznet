@@ -217,25 +217,25 @@ static situ_err_t fzn_json_members_check_below(situ_view_t view, uint32_t *which
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
 	{
-		uint32_t at = 0u;
+		uint32_t run_at = 0u;
 		uint32_t n  = 0u;
 
-		while (at < view.limit) {
+		while (run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_json_member_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				/* A zero-extent element would walk here forever, and one
 				 * running past the limit was never in this frame. */
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_json_member_check_below(one, NULL);
@@ -245,7 +245,7 @@ static situ_err_t fzn_json_members_check_below(situ_view_t view, uint32_t *which
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 			if (!(fzn_json_member_sep_get(element) == 44)) {
 				break;
@@ -546,25 +546,25 @@ static situ_err_t fzn_json_elements_check_below(situ_view_t view, uint32_t *whic
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
 	{
-		uint32_t at = 0u;
+		uint32_t run_at = 0u;
 		uint32_t n  = 0u;
 
-		while (at < view.limit) {
+		while (run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_json_element_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				/* A zero-extent element would walk here forever, and one
 				 * running past the limit was never in this frame. */
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_json_element_check_below(one, NULL);
@@ -574,7 +574,7 @@ static situ_err_t fzn_json_elements_check_below(situ_view_t view, uint32_t *whic
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 			if (!(fzn_json_element_sep_get(element) == 44)) {
 				break;
@@ -809,14 +809,14 @@ situ_err_t fzn_json_yes_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][4] = {
 			{ 0x74u, 0x72u, 0x75u, 0x65u },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 4u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -860,14 +860,14 @@ situ_err_t fzn_json_no_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][5] = {
 			{ 0x66u, 0x61u, 0x6Cu, 0x73u, 0x65u },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 5u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -911,14 +911,14 @@ situ_err_t fzn_json_nothing_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][4] = {
 			{ 0x6Eu, 0x75u, 0x6Cu, 0x6Cu },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 4u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}

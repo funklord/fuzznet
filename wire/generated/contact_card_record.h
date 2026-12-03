@@ -1411,23 +1411,23 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_check(
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[3u]));
-		uint32_t at = 5u;
+		uint32_t run_at = 5u;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_contact_card_record_fzn_contact_devices_listed_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_contact_card_record_fzn_contact_devices_listed_check(one, NULL);
@@ -1437,7 +1437,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_check(
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;
@@ -2925,23 +2925,23 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_items_check
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[6u]));
-		uint32_t at = 9u;
+		uint32_t run_at = 9u;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_contact_card_record_fzn_contact_estate_listed_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_contact_card_record_fzn_contact_estate_listed_check(one, NULL);
@@ -2951,7 +2951,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_items_check
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;
@@ -3708,23 +3708,23 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_kept_rows_c
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[6u]));
-		uint32_t at = 8u;
+		uint32_t run_at = 8u;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_contact_card_record_fzn_contact_estate_row_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_contact_card_record_fzn_contact_estate_row_check(one, NULL);
@@ -3734,7 +3734,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_kept_rows_c
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;
@@ -4517,23 +4517,23 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_act_entries
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[6u]));
-		uint32_t at = 8u;
+		uint32_t run_at = 8u;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_contact_card_record_fzn_contact_act_listed_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_contact_card_record_fzn_contact_act_listed_check(one, NULL);
@@ -4543,7 +4543,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_act_entries
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;

@@ -175,6 +175,15 @@ static inline situ_err_t fzn_session_frame_wire_fzn_session_text_required(const 
  */
 situ_err_t fzn_session_frame_wire_fzn_session_text_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_session_frame_wire_fzn_session_text_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_session_ask ---- */
 
 #define FZN_SESSION_FRAME_WIRE_FZN_SESSION_ASK_SIZE_FIXED 20u
@@ -232,6 +241,15 @@ static inline situ_err_t fzn_session_frame_wire_fzn_session_ask_required(const u
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_session_frame_wire_fzn_session_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_session_frame_wire_fzn_session_ask_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_session_grant ---- */
 
@@ -302,6 +320,15 @@ static inline situ_err_t fzn_session_frame_wire_fzn_session_grant_required(const
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_session_frame_wire_fzn_session_grant_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_session_frame_wire_fzn_session_grant_check(situ_view_t view, uint32_t *which);
 
 #ifdef __cplusplus
 }

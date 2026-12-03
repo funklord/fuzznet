@@ -225,6 +225,15 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_claim_required(const uint8
  */
 situ_err_t fzn_sync_wire_fzn_notes_sync_claim_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_sync_wire_fzn_notes_sync_claim_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_notes_sync_index ---- */
 
 #define FZN_SYNC_WIRE_FZN_NOTES_SYNC_INDEX_SIZE_MIN   12u
@@ -455,6 +464,15 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_key_required(const uint8_t
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_sync_wire_fzn_notes_sync_key_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_sync_wire_fzn_notes_sync_key_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_notes_sync_records_query ---- */
 
@@ -1449,6 +1467,15 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_note_id_required(const uin
  */
 situ_err_t fzn_sync_wire_fzn_notes_sync_note_id_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_sync_wire_fzn_notes_sync_note_id_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_notes_sync_purges ---- */
 
 #define FZN_SYNC_WIRE_FZN_NOTES_SYNC_PURGES_SIZE_MIN   3u
@@ -1744,6 +1771,15 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_writer_required(const uint
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_sync_wire_fzn_notes_sync_writer_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_sync_wire_fzn_notes_sync_writer_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_notes_sync_writers ---- */
 
@@ -2189,6 +2225,15 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_wrap_required(const uint8_
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_sync_wire_fzn_notes_sync_wrap_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_sync_wire_fzn_notes_sync_wrap_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_notes_sync_wraps_query ---- */
 

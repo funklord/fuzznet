@@ -147,6 +147,15 @@ static inline situ_err_t fzn_notes_local_nothing_required(const uint8_t *data, u
  */
 situ_err_t fzn_notes_local_nothing_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_notes_local_nothing_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct stamp_row ---- */
 
 #define FZN_NOTES_LOCAL_STAMP_ROW_SIZE_FIXED 8u
@@ -195,6 +204,15 @@ static inline situ_err_t fzn_notes_local_stamp_row_required(const uint8_t *data,
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_notes_local_stamp_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_notes_local_stamp_row_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct note_ask ---- */
 
@@ -250,6 +268,15 @@ static inline situ_err_t fzn_notes_local_note_ask_required(const uint8_t *data, 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_notes_local_note_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_notes_local_note_ask_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct note_fields ---- */
 
@@ -958,6 +985,15 @@ static inline situ_err_t fzn_notes_local_added_required(const uint8_t *data, uin
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_notes_local_added_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_notes_local_added_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct change ---- */
 
@@ -1747,6 +1783,15 @@ static inline situ_err_t fzn_notes_local_trash_emptied_required(const uint8_t *d
  */
 situ_err_t fzn_notes_local_trash_emptied_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_notes_local_trash_emptied_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct attach ---- */
 
 #define FZN_NOTES_LOCAL_ATTACH_SIZE_MIN   105u
@@ -2315,6 +2360,15 @@ static inline situ_err_t fzn_notes_local_notes_required(const uint8_t *data, uin
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_notes_local_notes_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_notes_local_notes_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct note_row ---- */
 

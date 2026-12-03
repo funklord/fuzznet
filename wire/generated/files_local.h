@@ -115,6 +115,15 @@ static inline situ_err_t fzn_files_local_nothing_required(const uint8_t *data, u
  */
 situ_err_t fzn_files_local_nothing_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_nothing_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct library_file ---- */
 
 #define FZN_FILES_LOCAL_LIBRARY_FILE_SIZE_FIXED 32u
@@ -161,6 +170,15 @@ static inline situ_err_t fzn_files_local_library_file_required(const uint8_t *da
  */
 situ_err_t fzn_files_local_library_file_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_library_file_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct file ---- */
 
 #define FZN_FILES_LOCAL_FILE_SIZE_FIXED 32u
@@ -206,6 +224,15 @@ static inline situ_err_t fzn_files_local_file_required(const uint8_t *data, uint
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_files_local_file_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_file_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct file_row ---- */
 
@@ -825,6 +852,15 @@ static inline situ_err_t fzn_files_local_tags_page_required(const uint8_t *data,
  */
 situ_err_t fzn_files_local_tags_page_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_tags_page_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct tags_done ---- */
 
 #define FZN_FILES_LOCAL_TAGS_DONE_SIZE_FIXED 12u
@@ -897,6 +933,15 @@ static inline situ_err_t fzn_files_local_tags_done_required(const uint8_t *data,
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_files_local_tags_done_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_tags_done_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct sound_done ---- */
 
@@ -982,6 +1027,15 @@ static inline situ_err_t fzn_files_local_sound_done_required(const uint8_t *data
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_files_local_sound_done_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_sound_done_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct music_row ---- */
 

@@ -293,23 +293,23 @@ situ_err_t fzn_gather_wire_fzn_gather_ring_check(situ_view_t view, uint32_t *whi
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 3u)));
-		uint32_t at = 5u;
+		uint32_t run_at = 5u;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_gather_wire_fzn_gather_record_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_gather_wire_fzn_gather_record_check(one, NULL);
@@ -319,7 +319,7 @@ situ_err_t fzn_gather_wire_fzn_gather_ring_check(situ_view_t view, uint32_t *whi
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;
@@ -398,23 +398,23 @@ situ_err_t fzn_gather_wire_fzn_gather_lines_check(situ_view_t view, uint32_t *wh
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 19u)));
-		uint32_t at = 21u;
+		uint32_t run_at = 21u;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_gather_wire_fzn_gather_line_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_gather_wire_fzn_gather_line_check(one, NULL);
@@ -424,7 +424,7 @@ situ_err_t fzn_gather_wire_fzn_gather_lines_check(situ_view_t view, uint32_t *wh
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;

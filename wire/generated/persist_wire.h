@@ -179,6 +179,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_trust_body_required(const 
  */
 situ_err_t fzn_persist_wire_fzn_persist_trust_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_trust_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_secret_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_SECRET_BODY_SIZE_FIXED 40u
@@ -244,6 +253,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_secret_body_required(const
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_persist_wire_fzn_persist_secret_body_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_secret_body_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_persist_peer_body ---- */
 
@@ -395,6 +413,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_chain_body_required(const 
  */
 situ_err_t fzn_persist_wire_fzn_persist_chain_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_chain_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_identity_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_IDENTITY_BODY_SIZE_FIXED 32u
@@ -449,6 +476,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_identity_body_required(con
  */
 situ_err_t fzn_persist_wire_fzn_persist_identity_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_identity_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_hop ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_HOP_SIZE_FIXED 179u
@@ -502,6 +538,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_hop_required(const uint8_t
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_persist_wire_fzn_persist_hop_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_hop_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_persist_pairing_body ---- */
 
@@ -751,6 +796,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_revocation_body_required(c
  */
 situ_err_t fzn_persist_wire_fzn_persist_revocation_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_revocation_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_vote_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_VOTE_BODY_SIZE_MIN   243u
@@ -971,6 +1025,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_root_add_body_required(con
  */
 situ_err_t fzn_persist_wire_fzn_persist_root_add_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_root_add_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_root_remove_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_ROOT_REMOVE_BODY_SIZE_FIXED 162u
@@ -1024,6 +1087,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_root_remove_body_required(
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_persist_wire_fzn_persist_root_remove_body_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_root_remove_body_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_persist_quorum_set_body ---- */
 
@@ -1079,6 +1151,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_quorum_set_body_required(c
  */
 situ_err_t fzn_persist_wire_fzn_persist_quorum_set_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_quorum_set_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_retention_set_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_RETENTION_SET_BODY_SIZE_FIXED 258u
@@ -1132,6 +1213,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_retention_set_body_require
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_persist_wire_fzn_persist_retention_set_body_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_retention_set_body_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_persist_admin_retention_body ---- */
 
@@ -1541,6 +1631,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_file_share_body_required(c
  */
 situ_err_t fzn_persist_wire_fzn_persist_file_share_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_file_share_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_succession_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_SUCCESSION_BODY_SIZE_MIN   195u
@@ -1760,6 +1859,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_own_root_body_required(con
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_persist_wire_fzn_persist_own_root_body_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_own_root_body_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_persist_admin_confirm_body ---- */
 
@@ -2342,6 +2450,15 @@ static inline uint32_t fzn_persist_wire_fzn_persist_note_body_extent(situ_view_t
  */
 situ_err_t fzn_persist_wire_fzn_persist_note_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_note_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_note_purged_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_NOTE_PURGED_BODY_SIZE_FIXED 1u
@@ -2469,6 +2586,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_note_wrap_body_required(co
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_persist_wire_fzn_persist_note_wrap_body_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_note_wrap_body_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_persist_purge_host ---- */
 
@@ -2792,6 +2918,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_note_partner_body_required
  */
 situ_err_t fzn_persist_wire_fzn_persist_note_partner_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_note_partner_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_contact_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_CONTACT_BODY_SIZE_MIN   10u
@@ -3072,6 +3207,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_note_share_body_required(c
  */
 situ_err_t fzn_persist_wire_fzn_persist_note_share_body_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_note_share_body_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_persist_shared_note_body ---- */
 
 #define FZN_PERSIST_WIRE_FZN_PERSIST_SHARED_NOTE_BODY_SIZE_MIN   64u
@@ -3165,6 +3309,15 @@ static inline uint32_t fzn_persist_wire_fzn_persist_shared_note_body_extent(situ
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_persist_wire_fzn_persist_shared_note_body_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_persist_wire_fzn_persist_shared_note_body_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_persist_received_share_body ---- */
 

@@ -33,14 +33,14 @@ situ_err_t fzn_ogg_ogg_page_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][4] = {
 			{ 0x4Fu, 0x67u, 0x67u, 0x53u },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 4u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -106,14 +106,14 @@ situ_err_t fzn_ogg_vorbis_comment_packet_check(situ_view_t view, uint32_t *which
 		static const uint8_t want[][6] = {
 			{ 0x76u, 0x6Fu, 0x72u, 0x62u, 0x69u, 0x73u },
 		};
-		const uint32_t at = 1u;
+		const uint32_t check_at = 1u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 6u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -157,14 +157,14 @@ situ_err_t fzn_ogg_opus_tags_packet_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][8] = {
 			{ 0x4Fu, 0x70u, 0x75u, 0x73u, 0x54u, 0x61u, 0x67u, 0x73u },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 8u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -213,14 +213,14 @@ situ_err_t fzn_ogg_vorbis_id_packet_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][6] = {
 			{ 0x76u, 0x6Fu, 0x72u, 0x62u, 0x69u, 0x73u },
 		};
-		const uint32_t at = 1u;
+		const uint32_t check_at = 1u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 6u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -279,14 +279,14 @@ situ_err_t fzn_ogg_opus_head_packet_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][8] = {
 			{ 0x4Fu, 0x70u, 0x75u, 0x73u, 0x48u, 0x65u, 0x61u, 0x64u },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 8u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}

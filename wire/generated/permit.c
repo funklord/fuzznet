@@ -387,14 +387,14 @@ situ_err_t fzn_permit_local_grant_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][6] = {
 			{ 0x6Cu, 0x6Fu, 0x63u, 0x61u, 0x6Cu, 0x3Au },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 6u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -466,14 +466,14 @@ situ_err_t fzn_permit_group_grant_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][6] = {
 			{ 0x67u, 0x72u, 0x6Fu, 0x75u, 0x70u, 0x3Au },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 6u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -545,14 +545,14 @@ situ_err_t fzn_permit_user_grant_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][5] = {
 			{ 0x75u, 0x73u, 0x65u, 0x72u, 0x3Au },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 5u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -726,25 +726,25 @@ situ_err_t fzn_permit_permit_check(situ_view_t view, uint32_t *which)
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
 	{
-		uint32_t at = 0u;
+		uint32_t run_at = 0u;
 		uint32_t n  = 0u;
 
-		while (at < view.limit) {
+		while (run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_permit_grant_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				/* A zero-extent element would walk here forever, and one
 				 * running past the limit was never in this frame. */
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_permit_grant_check(one, NULL);
@@ -754,7 +754,7 @@ situ_err_t fzn_permit_permit_check(situ_view_t view, uint32_t *which)
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 			if (!(1)) {
 				break;
@@ -795,14 +795,14 @@ situ_err_t fzn_permit_host_rule_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][5] = {
 			{ 0x68u, 0x6Fu, 0x73u, 0x74u, 0x3Au },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 5u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -1058,25 +1058,25 @@ situ_err_t fzn_permit_remote_permit_check(situ_view_t view, uint32_t *which)
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
 	{
-		uint32_t at = 0u;
+		uint32_t run_at = 0u;
 		uint32_t n  = 0u;
 
-		while (at < view.limit) {
+		while (run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_permit_rule_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				/* A zero-extent element would walk here forever, and one
 				 * running past the limit was never in this frame. */
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_permit_rule_check(one, NULL);
@@ -1086,7 +1086,7 @@ situ_err_t fzn_permit_remote_permit_check(situ_view_t view, uint32_t *which)
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 			if (!(1)) {
 				break;
@@ -1277,25 +1277,25 @@ situ_err_t fzn_permit_group_list_check(situ_view_t view, uint32_t *which)
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
 	{
-		uint32_t at = 0u;
+		uint32_t run_at = 0u;
 		uint32_t n  = 0u;
 
-		while (at < view.limit && n < 16u) {
+		while (run_at < view.limit && n < 16u) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_permit_group_name_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				/* A zero-extent element would walk here forever, and one
 				 * running past the limit was never in this frame. */
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_permit_group_name_check(one, NULL);
@@ -1305,7 +1305,7 @@ situ_err_t fzn_permit_group_list_check(situ_view_t view, uint32_t *which)
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 			if (!(1)) {
 				break;
@@ -1799,14 +1799,14 @@ static situ_err_t fzn_permit_local_grant_check_fast(situ_view_t view, uint32_t *
 		static const uint8_t want[][6] = {
 			{ 0x6Cu, 0x6Fu, 0x63u, 0x61u, 0x6Cu, 0x3Au },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 6u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -1892,14 +1892,14 @@ static situ_err_t fzn_permit_group_grant_check_fast(situ_view_t view, uint32_t *
 		static const uint8_t want[][6] = {
 			{ 0x67u, 0x72u, 0x6Fu, 0x75u, 0x70u, 0x3Au },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 6u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}
@@ -1985,14 +1985,14 @@ static situ_err_t fzn_permit_user_grant_check_fast(situ_view_t view, uint32_t *w
 		static const uint8_t want[][5] = {
 			{ 0x75u, 0x73u, 0x65u, 0x72u, 0x3Au },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 5u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}

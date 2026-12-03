@@ -88,6 +88,15 @@ static inline situ_err_t fzn_keys_wire_fzn_message_key_given_required(const uint
  */
 situ_err_t fzn_keys_wire_fzn_message_key_given_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_keys_wire_fzn_message_key_given_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_message_keys_give ---- */
 
 #define FZN_KEYS_WIRE_FZN_MESSAGE_KEYS_GIVE_SIZE_MIN   71u
@@ -452,6 +461,15 @@ static inline situ_err_t fzn_keys_wire_fzn_message_key_wanted_required(const uin
  */
 situ_err_t fzn_keys_wire_fzn_message_key_wanted_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_keys_wire_fzn_message_key_wanted_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct fzn_message_keys_want ---- */
 
 #define FZN_KEYS_WIRE_FZN_MESSAGE_KEYS_WANT_SIZE_MIN   71u
@@ -700,6 +718,15 @@ static inline situ_err_t fzn_keys_wire_fzn_message_key_held_required(const uint8
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_keys_wire_fzn_message_key_held_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_keys_wire_fzn_message_key_held_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fzn_message_keys ---- */
 

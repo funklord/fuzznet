@@ -33,14 +33,14 @@ situ_err_t fzn_flac_flac_marker_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][4] = {
 			{ 0x66u, 0x4Cu, 0x61u, 0x43u },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 4u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}

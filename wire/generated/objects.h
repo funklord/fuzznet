@@ -87,6 +87,15 @@ static inline situ_err_t fzn_objects_nothing_required(const uint8_t *data, uint3
  */
 situ_err_t fzn_objects_nothing_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_objects_nothing_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct named ---- */
 
 #define FZN_OBJECTS_NAMED_SIZE_MIN   2u

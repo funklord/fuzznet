@@ -117,6 +117,15 @@ static inline situ_err_t fzn_call_nothing_required(const uint8_t *data, uint32_t
  */
 situ_err_t fzn_call_nothing_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_nothing_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct ring ---- */
 
 #define FZN_CALL_RING_SIZE_FIXED 33u
@@ -468,6 +477,15 @@ static inline uint32_t fzn_call_whole_extent(situ_view_t view)
  */
 situ_err_t fzn_call_whole_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_whole_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct report ---- */
 
 #define FZN_CALL_REPORT_SIZE_FIXED 19u
@@ -580,6 +598,15 @@ static inline situ_err_t fzn_call_report_required(const uint8_t *data, uint32_t 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_call_report_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_call_report_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct participant ---- */
 

@@ -33,14 +33,14 @@ situ_err_t fzn_id3_id3_header_check(situ_view_t view, uint32_t *which)
 		static const uint8_t want[][3] = {
 			{ 0x49u, 0x44u, 0x33u },
 		};
-		const uint32_t at = 0u;
+		const uint32_t check_at = 0u;
 		uint32_t a, i;
 		int matched = 0;
 
 		for (a = 0; a < 1u && !matched; a++) {
 			matched = 1;
 			for (i = 0; i < 3u; i++) {
-				if ((situ_base(view))[at + i] != want[a][i]) {
+				if ((situ_base(view))[check_at + i] != want[a][i]) {
 					matched = 0;
 					break;
 				}

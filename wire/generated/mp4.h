@@ -79,6 +79,15 @@ static inline situ_err_t fzn_mp4_box_required(const uint8_t *data, uint32_t have
  */
 situ_err_t fzn_mp4_box_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_box_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct box_large ---- */
 
 #define FZN_MP4_BOX_LARGE_SIZE_FIXED 8u
@@ -127,6 +136,15 @@ static inline situ_err_t fzn_mp4_box_large_required(const uint8_t *data, uint32_
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_mp4_box_large_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_box_large_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct full_box ---- */
 
@@ -192,6 +210,15 @@ static inline situ_err_t fzn_mp4_full_box_required(const uint8_t *data, uint32_t
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_mp4_full_box_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_full_box_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct mvhd_v0 ---- */
 
@@ -278,6 +305,15 @@ static inline situ_err_t fzn_mp4_mvhd_v0_required(const uint8_t *data, uint32_t 
  */
 situ_err_t fzn_mp4_mvhd_v0_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_mvhd_v0_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct mvhd_v1 ---- */
 
 #define FZN_MP4_MVHD_V1_SIZE_FIXED 28u
@@ -362,6 +398,15 @@ static inline situ_err_t fzn_mp4_mvhd_v1_required(const uint8_t *data, uint32_t 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_mp4_mvhd_v1_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_mvhd_v1_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct item_data ---- */
 
@@ -597,6 +642,15 @@ static inline situ_err_t fzn_mp4_item_pair_required(const uint8_t *data, uint32_
  */
 situ_err_t fzn_mp4_item_pair_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_item_pair_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct tkhd_v0 ---- */
 
 #define FZN_MP4_TKHD_V0_SIZE_FIXED 20u
@@ -694,6 +748,15 @@ static inline situ_err_t fzn_mp4_tkhd_v0_required(const uint8_t *data, uint32_t 
  */
 situ_err_t fzn_mp4_tkhd_v0_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_tkhd_v0_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct tkhd_v1 ---- */
 
 #define FZN_MP4_TKHD_V1_SIZE_FIXED 32u
@@ -790,6 +853,15 @@ static inline situ_err_t fzn_mp4_tkhd_v1_required(const uint8_t *data, uint32_t 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_mp4_tkhd_v1_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_tkhd_v1_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct tkhd_rest ---- */
 
@@ -923,6 +995,15 @@ static inline situ_err_t fzn_mp4_tkhd_rest_required(const uint8_t *data, uint32_
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_mp4_tkhd_rest_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_tkhd_rest_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct xyz ---- */
 
@@ -1136,6 +1217,15 @@ static inline situ_err_t fzn_mp4_keys_head_required(const uint8_t *data, uint32_
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_mp4_keys_head_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_mp4_keys_head_check(situ_view_t view, uint32_t *which);
 
 #ifdef __cplusplus
 }

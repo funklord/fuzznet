@@ -1465,23 +1465,23 @@ static inline situ_err_t fzn_search_local_ask_check(situ_view_t view, uint32_t *
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_local_ask_store_count_get(view)));
-		uint32_t at = fzn_search_local_ask_stores_offset(view);
+		uint32_t run_at = fzn_search_local_ask_stores_offset(view);
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_search_local_store_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_search_local_store_check(one, NULL);
@@ -1491,7 +1491,7 @@ static inline situ_err_t fzn_search_local_ask_check(situ_view_t view, uint32_t *
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;
@@ -1758,6 +1758,15 @@ static inline situ_err_t fzn_search_local_nothing_required(const uint8_t *data, 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_search_local_nothing_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_search_local_nothing_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct local_ask ---- */
 
@@ -2520,6 +2529,15 @@ static inline situ_err_t fzn_search_local_fetched_required(const uint8_t *data, 
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_search_local_fetched_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_search_local_fetched_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct message ---- */
 

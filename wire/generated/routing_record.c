@@ -184,23 +184,23 @@ situ_err_t fzn_routing_record_fzn_routing_check(situ_view_t view, uint32_t *whic
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[83u]));
-		uint32_t at = 84u;
+		uint32_t run_at = 84u;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = fzn_routing_record_fzn_routing_entry_extent(element);
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_routing_record_fzn_routing_entry_check(one, NULL);
@@ -210,7 +210,7 @@ situ_err_t fzn_routing_record_fzn_routing_check(situ_view_t view, uint32_t *whic
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;
@@ -239,23 +239,23 @@ situ_err_t fzn_routing_record_fzn_routing_check(situ_view_t view, uint32_t *whic
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_routing_record_fzn_routing_hop_count_get(view)));
-		uint32_t at = fzn_routing_record_fzn_routing_hops_offset(view);
+		uint32_t run_at = fzn_routing_record_fzn_routing_hops_offset(view);
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = FZN_ROUTING_RECORD_FZN_CHAIN_HOP_SIZE_FIXED;
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_routing_record_fzn_chain_hop_check(one, NULL);
@@ -265,7 +265,7 @@ situ_err_t fzn_routing_record_fzn_routing_check(situ_view_t view, uint32_t *whic
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;
@@ -565,23 +565,23 @@ static situ_err_t fzn_routing_record_fzn_routing_check_fast(situ_view_t view, ui
 	 * is an arm of (26.789, 26.790). */
 	{
 		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_routing_record_fzn_routing_hop_count_get_from(view, o_hop_count)));
-		uint32_t at = o_hops;
+		uint32_t run_at = o_hops;
 		uint32_t n  = 0u;
 
-		while (n < total && at < view.limit) {
+		while (n < total && run_at < view.limit) {
 			situ_view_t element;
 			uint32_t    size;
 
-			if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
 				break;
 			}
 			size = FZN_ROUTING_RECORD_FZN_CHAIN_HOP_SIZE_FIXED;
-			if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
 				break;
 			}
 			{
 				situ_view_t one;
-				situ_err_t  err = situ_view_sub(view, at, size, &one);
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
 
 				if (err == SITU_OK) {
 					err = fzn_routing_record_fzn_chain_hop_check(one, NULL);
@@ -591,7 +591,7 @@ static situ_err_t fzn_routing_record_fzn_routing_check_fast(situ_view_t view, ui
 					return err;
 				}
 			}
-			at = at + size;
+			run_at = run_at + size;
 			n  = n + 1u;
 		}
 		(void)n;

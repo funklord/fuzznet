@@ -599,6 +599,15 @@ static inline situ_err_t fzn_exif_ifd_entry_required(const uint8_t *data, uint32
  */
 situ_err_t fzn_exif_ifd_entry_validate(situ_view_t view, uint16_t arg_order);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_exif_ifd_entry_check(situ_view_t view, uint32_t *which, uint16_t arg_order);
+
 /* ---- struct ifd ---- */
 
 #define FZN_EXIF_IFD_SIZE_MIN   6u
@@ -862,6 +871,15 @@ static inline situ_err_t fzn_exif_rational_required(const uint8_t *data, uint32_
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_exif_rational_validate(situ_view_t view, uint16_t arg_order);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_exif_rational_check(situ_view_t view, uint32_t *which, uint16_t arg_order);
 
 #ifdef __cplusplus
 }

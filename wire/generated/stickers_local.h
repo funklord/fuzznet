@@ -107,6 +107,15 @@ static inline situ_err_t fzn_stickers_local_nothing_required(const uint8_t *data
  */
 situ_err_t fzn_stickers_local_nothing_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_stickers_local_nothing_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct pack_row ---- */
 
 #define FZN_STICKERS_LOCAL_PACK_ROW_SIZE_MIN   43u
@@ -356,6 +365,15 @@ static inline situ_err_t fzn_stickers_local_pack_ask_required(const uint8_t *dat
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_stickers_local_pack_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_stickers_local_pack_ask_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct item_row ---- */
 
@@ -731,6 +749,15 @@ static inline situ_err_t fzn_stickers_local_keep_ask_required(const uint8_t *dat
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_stickers_local_keep_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_stickers_local_keep_ask_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct kept_row ---- */
 

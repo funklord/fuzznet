@@ -125,6 +125,15 @@ static inline situ_err_t fzn_groups_local_nothing_required(const uint8_t *data, 
  */
 situ_err_t fzn_groups_local_nothing_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_groups_local_nothing_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct row ---- */
 
 #define FZN_GROUPS_LOCAL_ROW_SIZE_MIN   46u
@@ -625,6 +634,15 @@ static inline situ_err_t fzn_groups_local_created_required(const uint8_t *data, 
  */
 situ_err_t fzn_groups_local_created_validate(situ_view_t view);
 
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_groups_local_created_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct proposed ---- */
 
 #define FZN_GROUPS_LOCAL_PROPOSED_SIZE_FIXED 4u
@@ -685,6 +703,15 @@ static inline situ_err_t fzn_groups_local_proposed_required(const uint8_t *data,
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_groups_local_proposed_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_groups_local_proposed_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct backfill_ask ---- */
 
@@ -945,6 +972,15 @@ static inline situ_err_t fzn_groups_local_members_ask_required(const uint8_t *da
  * SITU_CHECKED, and available explicitly in any build.
  */
 situ_err_t fzn_groups_local_members_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_groups_local_members_ask_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct member_row ---- */
 
