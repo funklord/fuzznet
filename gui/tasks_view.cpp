@@ -27,6 +27,9 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	m_all = new QCheckBox(QStringLiteral("Show done"), this);
 	m_list = new QListWidget(this);
+	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
+	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
+	m_list->setWordWrap(true);
 	m_list->setAccessibleName(QStringLiteral("Tasks"));
 	m_toggle = new QPushButton(QStringLiteral("Mark done"), this);
 	m_toggle->setEnabled(false);

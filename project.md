@@ -83207,3 +83207,27 @@ view (sec 1482).
 
 **Tests:** `notes_test` finds the imported event with `month` 2025-03, a
 task with `status` open, and the mail with `from` grace@example.org.
+
+## 1650. A long title wraps
+
+fuzzypickles found on a 1080 px phone that a long task title ("Water the
+plants on the balcony before the weekend") ran past the list's edge, and
+the list scrolled sideways (2026-12-03). None of the list views wrapped
+or elided a row.
+
+A row now wraps in the tasks, agenda, address-book and notebook lists.
+To-do and reminder apps wrap a title rather than cut it, and so does
+the conversation view's line list here (`m_lines` in
+`gui/conversation_view.cpp`).
+Measured with Qt 6 at 300 px: `setWordWrap(true)` alone fits a long row
+to the viewport and leaves no sideways scroll, including after a window
+900 px wide is narrowed. So each list sets it, with no helper or
+delegate.
+
+**Not covered:** the music and search views are tables, a different
+widget, whose columns decide their width. Whether they elide or wrap is
+a question of their own.
+
+**Tests:** `tasks_view_test` lists a long title at 300 px and finds no
+sideways scroll. The agenda, address-book and notebook tests check that
+their list wraps.

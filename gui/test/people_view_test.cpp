@@ -9,6 +9,7 @@
 #include "../people_view.h"
 
 #include <QApplication>
+#include <QListWidget>
 
 #include <stdio.h>
 #include <string.h>
@@ -69,6 +70,7 @@ int main(int argc, char **argv)
 	v.filter(QString());
 	CHECK(v.rows().size() == 3, "a cleared filter did not show every entry again");
 	CHECK(!v.open_row(9), "a row not there opened something");
+	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long name does not wrap (sec 1650)");
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("The address book is empty."),
 	      "an empty book was not said");

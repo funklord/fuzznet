@@ -21,6 +21,9 @@ fzn_people_view::fzn_people_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_filter->setPlaceholderText(QStringLiteral("Find a name, an address or a number"));
 	m_filter->setAccessibleName(QStringLiteral("Find in the address book"));
 	m_list = new QListWidget(this);
+	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
+	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
+	m_list->setWordWrap(true);
 	m_list->setAccessibleName(QStringLiteral("Address book"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);

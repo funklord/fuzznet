@@ -497,6 +497,9 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 	m_list = new QListWidget(this);
+	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
+	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
+	m_list->setWordWrap(true);
 	m_show_trash = new QCheckBox(QStringLiteral("Show trash"), this);
 	m_show_archived = new QCheckBox(QStringLiteral("Show archived"), this);
 	m_pin = new QPushButton(QStringLiteral("Pin"), this);

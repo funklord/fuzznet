@@ -502,6 +502,7 @@ static void test_notes_are_made_saved_and_read_back(void)
 	CHECK(w.new_folder(QStringLiteral("Recipes")), "a folder is made");
 	CHECK(w.list()->count() == 1 && w.list()->item(0)->text() == QStringLiteral("Recipes/"),
 	      "and listed as a folder");
+	CHECK(w.list()->wordWrap(), "a long title does not wrap (sec 1650)");
 	folder = w.listed_ids().value(0);
 	/* A SCREEN READER ENTERS IT, sec 1423: its double tap only selects, and
 	 * enters a folder as activation does. Then back out, for what follows. */

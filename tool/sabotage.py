@@ -13787,6 +13787,20 @@ SABOTAGES = [
 		"a search cannot be narrowed to open tasks, a month or a sender -- sec 1649",
 	),
 	(
+		"tasks-view-rows-unwrapped",
+		'gui/tasks_view.cpp',
+		"\tm_list->setWordWrap(true);\n",
+		"",
+		"a long task runs past a phone's edge and the list scrolls sideways -- sec 1650",
+	),
+	(
+		"notebook-rows-unwrapped",
+		'gui/notebook_view.cpp',
+		"\tm_list->setWordWrap(true);\n",
+		"",
+		"a long note title runs past a phone's edge and the list scrolls sideways -- sec 1650",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",

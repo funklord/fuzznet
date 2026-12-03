@@ -9,6 +9,8 @@
 #include "../tasks_view.h"
 
 #include <QApplication>
+#include <QListWidget>
+#include <QScrollBar>
 #include <QLocale>
 
 #include <stdio.h>
@@ -29,7 +31,7 @@ static int checks, failures;
 #define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
 #define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
 
-static int silent, empty;
+static int silent, empty, long_title;
 static char asked[200], marked[200];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -44,6 +46,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (empty && !strncmp(line, "list tasks ", 11u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (long_title && !strcmp(line, "list tasks 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 -,0," ID_A
+		                        ",Water%%20the%%20plants%%20on%%20the%%20balcony%%20before%%20the%%20weekend%%2c%%20and%%20the%%20kitchen\n");
 	if (!strcmp(line, "list tasks 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 1893801600,0," ID_A ",Rent -,0," ID_B ",Fix%%20the%%20gate\n");
 	if (!strcmp(line, "list tasks all 0"))
@@ -75,6 +80,20 @@ int main(int argc, char **argv)
 	CHECK(v.toggle_row(2) && !strcmp(marked, "set note " ID_C " undone"), "a done row was not marked not done");
 	CHECK(!v.toggle_row(7) && !v.open_row(7), "a row not there did something");
 	CHECK(v.show_done(false) && !strcmp(asked, "list tasks 0") && v.rows().size() == 2, "the done were not hidden again");
+	/* A LONG TITLE WRAPS AT A PHONE's WIDTH, sec 1650: no sideways scroll. */
+	long_title = 1;
+	v.resize(300, 400);
+	v.show();
+	CHECK(v.refresh(), "fixture: a long title");
+	QApplication::processEvents();
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+
+		CHECK(list && list->horizontalScrollBar()->maximum() == 0
+		              && list->visualItemRect(list->item(0)).width() <= list->viewport()->width(),
+		      "a long title ran past the edge at 300 px");
+	}
+	long_title = 0;
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing to do."),
 	      "an empty list was not said");

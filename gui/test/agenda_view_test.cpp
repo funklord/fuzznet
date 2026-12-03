@@ -10,6 +10,7 @@
 #include "../agenda_view.h"
 
 #include <QApplication>
+#include <QListWidget>
 #include <QLocale>
 
 #include <stdio.h>
@@ -77,6 +78,7 @@ int main(int argc, char **argv)
 	CHECK(v.previous_week() && v.rows().size() == 6, "back a week was not the first again");
 	CHECK(v.show_week(QDate(2030, 3, 2)) && v.rows() == QStringList({ "Saturday 2 March", "All day  Ada's birthday" }),
 	      "a birthday was not said as whose");
+	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
 	if (failures) {

@@ -28,6 +28,9 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_today = new QPushButton(QStringLiteral("This week"), this);
 	m_next = new QPushButton(QStringLiteral("Next week"), this);
 	m_list = new QListWidget(this);
+	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
+	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
+	m_list->setWordWrap(true);
 	m_list->setAccessibleName(QStringLiteral("Agenda"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
