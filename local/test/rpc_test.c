@@ -108,6 +108,18 @@ static void test_the_tasks_are_read(void)
 	      "a task's due day, whether done, its id and title were not read");
 	on(&c, &bad);
 	CHECK(fzn_rpc_tasks(&c, 0, rows, 4, &count, &total) != FZN_RPC_OK, "a due day that is no number was taken");
+	{
+		struct script d = { { "ok", "ok", "error not a task" }, 0, 3, 0, { { 0 } } };
+		static const uint8_t id[32] = { 0xaa };
+
+		on(&c, &d);
+		CHECK(fzn_rpc_task_done(&c, id, 1) == FZN_RPC_OK
+		              && !strcmp(d.asked[0], "set note aa00000000000000000000000000000000000000000000000000000000000000 done"),
+		      "a task was not marked done by its id");
+		CHECK(fzn_rpc_task_done(&c, id, 0) == FZN_RPC_OK && !strcmp(d.asked[1] + 73, " undone"),
+		      "a task was not marked not done");
+		CHECK(fzn_rpc_task_done(&c, id, 1) != FZN_RPC_OK, "a refusal was taken");
+	}
 }
 
 /* `get note ID parts INDEX`, fuzznet sec 1643: SIZE,TYPE,NAME a row, `-`

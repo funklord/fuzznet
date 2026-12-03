@@ -6663,6 +6663,16 @@ int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap,
 	return unreadable(c);
 }
 
+int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done) {
+	char arg[96], hex[65];
+	fzn_hex_encode(id, 32, hex);
+	const int arg_len = snprintf(arg, sizeof arg, "note %s %s", hex, done ? "done" : "undone");
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+}
+
 /* ` SIZE,TYPE,NAME`, sec 1643: SIZE `-` where the node cannot say. */
 static int part_row(const char *w, size_t n, fzn_rpc_mail_part_t *r) {
 	const char *end = w + n, *c1 = memchr(w, ',', n), *c2;

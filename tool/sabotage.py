@@ -13682,6 +13682,20 @@ SABOTAGES = [
 		"an attachment saved on a phone leaves the picker's empty file -- sec 1643",
 	),
 	(
+		"tasks-view-done-unread",
+		'gui/tasks_view.cpp',
+		"\t\trow->setData(ROLE_DONE, r.end != 0);",
+		"\t\trow->setData(ROLE_DONE, false);",
+		"a done task in the tasks view can only be marked done again -- sec 1644",
+	),
+	(
+		"rpc-task-done-always",
+		'local/rpc.c',
+		"done ? \"done\" : \"undone\"",
+		"\"done\"",
+		"a client cannot mark a task not done again -- sec 1644",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",

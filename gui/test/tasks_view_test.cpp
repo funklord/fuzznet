@@ -1,0 +1,89 @@
+/*
+ * tasks_view_test -- the tasks as a widget, sec 1644, against a scripted
+ * node behind the ask callback: the open tasks, a due day and none; the
+ * done shown too; a row marked done asked of the node by its id, and a
+ * done row marked not done again; a row opened handing its note's id to
+ * the host; nothing to do said so; and a node that does not answer.
+ */
+
+#include "../tasks_view.h"
+
+#include <QApplication>
+#include <QLocale>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                                    \
+	do {                                                                                 \
+		checks++;                                                                    \
+		if (!(cond)) {                                                               \
+			failures++;                                                          \
+			fprintf(stderr, "  FAIL tasks_view_test.cpp:%d: %s\n", __LINE__, what); \
+		}                                                                            \
+	} while (0)
+
+#define ID_A "aa00000000000000000000000000000000000000000000000000000000000001"
+#define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
+#define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
+
+static int silent, empty;
+static char asked[200], marked[200];
+
+static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	snprintf(asked, sizeof(asked), "%s", line);
+	if (silent)
+		return 0;
+	if (!strncmp(line, "set note ", 9u)) {
+		snprintf(marked, sizeof(marked), "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (empty && !strncmp(line, "list tasks ", 11u))
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (!strcmp(line, "list tasks 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 1893801600,0," ID_A ",Rent -,0," ID_B ",Fix%%20the%%20gate\n");
+	if (!strcmp(line, "list tasks all 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 3 0 1893801600,0," ID_A ",Rent -,0," ID_B ",Fix%%20the%%20gate "
+		                        "-,1," ID_C ",Taxes\n");
+	return (size_t)snprintf(reply, cap, "error unknown\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	qputenv("TZ", "UTC"); /* a node's times read the same anywhere */
+	QApplication app(argc, argv);
+	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
+	fzn_tasks_view v(node, nullptr);
+	QString opened;
+
+	v.set_open([&opened](const QString &id) { opened = id; });
+	CHECK(v.refresh() && !strcmp(asked, "list tasks 0"), "the open tasks were not asked");
+	CHECK(v.rows() == QStringList({ "[ ] due Sat 5 Jan  Rent", "[ ] no due day  Fix the gate" }),
+	      "the tasks were not each with its due day, or none, and its title");
+	CHECK(v.open_row(1) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
+	CHECK(v.toggle_row(0) && !strcmp(marked, "set note " ID_A " done") && v.status() == QStringLiteral("Marked done."),
+	      "marking a row done did not ask the node by its id");
+	CHECK(v.show_done(true) && !strcmp(asked, "list tasks all 0") && v.rows().size() == 3
+	              && v.rows().at(2) == QStringLiteral("[x] no due day  Taxes"),
+	      "the done were not shown after the open");
+	CHECK(v.toggle_row(2) && !strcmp(marked, "set note " ID_C " undone"), "a done row was not marked not done");
+	CHECK(!v.toggle_row(7) && !v.open_row(7), "a row not there did something");
+	CHECK(v.show_done(false) && !strcmp(asked, "list tasks 0") && v.rows().size() == 2, "the done were not hidden again");
+	empty = 1;
+	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing to do."),
+	      "an empty list was not said");
+	silent = 1;
+	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
+	if (failures) {
+		fprintf(stderr, "tasks_view_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("tasks_view_test: all %d checks passed\n", checks);
+	return 0;
+}

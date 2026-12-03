@@ -433,6 +433,9 @@ int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t 
  * its due instant and `all_day` 1 where it has one, `end` 1 where it is
  * done; `type` is 7. */
 int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap, size_t *count, size_t *total);
+/* A TASK MARKED DONE, or with `done` 0 not done again (fuzznet sec 1641),
+ * by its note's id: `set note ID done|undone`. */
+int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done);
 
 /* A MAIL's ATTACHMENTS (fuzznet sec 1643): each, in the order the message
  * holds them, read page after page into `rows` as the agenda is -- the

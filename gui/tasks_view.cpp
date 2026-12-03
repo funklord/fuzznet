@@ -1,0 +1,151 @@
+/* The tasks as a widget: gui/tasks_view.h, sec 1644. */
+#include "tasks_view.h"
+#include "plain_label.h"
+#include "rpc_ask.h"
+
+#include <QCheckBox>
+#include <QDateTime>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QLocale>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+/* TASKS AT MOST: past it the rest are counted, not shown. */
+#define ROWS_MAX 2000u
+
+/* Where a row says whether its task is done, beside its id. */
+#define ROLE_DONE (Qt::UserRole + 1)
+
+fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
+        : QWidget(parent), m_rpc(new fzn_gui_rpc)
+{
+	auto *outer = new QVBoxLayout(this);
+	auto *bar = new QHBoxLayout();
+
+	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	m_all = new QCheckBox(QStringLiteral("Show done"), this);
+	m_list = new QListWidget(this);
+	m_list->setAccessibleName(QStringLiteral("Tasks"));
+	m_toggle = new QPushButton(QStringLiteral("Mark done"), this);
+	m_toggle->setEnabled(false);
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
+	bar->addWidget(m_all);
+	bar->addStretch(1);
+	bar->addWidget(m_toggle);
+	outer->addLayout(bar);
+	outer->addWidget(m_list, 1);
+	outer->addWidget(m_status);
+	connect(m_all, &QCheckBox::toggled, this, [this](bool all) { show_done(all); });
+	connect(m_toggle, &QPushButton::clicked, this, [this]() { toggle_row(m_list->currentRow()); });
+	connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) { open_row(m_list->row(item)); });
+	/* THE BUTTON SAYS WHAT IT WILL DO to the row chosen. */
+	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
+		const QListWidgetItem *item = m_list->item(row);
+
+		m_toggle->setEnabled(item != nullptr);
+		m_toggle->setText(item && item->data(ROLE_DONE).toBool() ? QStringLiteral("Mark not done")
+		                                                         : QStringLiteral("Mark done"));
+	});
+}
+
+fzn_tasks_view::~fzn_tasks_view()
+{
+	delete m_rpc;
+}
+
+bool fzn_tasks_view::show_done(bool all)
+{
+	if (m_all->isChecked() != all) {
+		/* The checkbox's own signal reads the list again. */
+		m_all->setChecked(all);
+		return true;
+	}
+	return refresh();
+}
+
+bool fzn_tasks_view::refresh()
+{
+	static fzn_rpc_agenda_row_t found[ROWS_MAX];
+	size_t count = 0, total = 0, i;
+	const int keep = m_list->currentRow();
+
+	m_list->clear();
+	if (fzn_rpc_tasks(&m_rpc->c, m_all->isChecked() ? 1 : 0, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
+		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		return false;
+	}
+	for (i = 0; i < count; i++) {
+		const fzn_rpc_agenda_row_t &r = found[i];
+		/* THE DUE DAY, given as its midnight in the host's zone. */
+		const QString when = r.all_day ? QStringLiteral("due %1").arg(QLocale().toString(
+		                                         QDateTime::fromSecsSinceEpoch(r.start).toLocalTime().date(),
+		                                         QStringLiteral("ddd d MMM")))
+		                               : QStringLiteral("no due day");
+		auto *row = new QListWidgetItem(QStringLiteral("%1 %2  %3").arg(
+		        r.end ? QStringLiteral("[x]") : QStringLiteral("[ ]"), when,
+		        r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)")));
+
+		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
+		row->setData(ROLE_DONE, r.end != 0);
+		m_list->addItem(row);
+	}
+	/* THE PLACE KEPT, as near as the list allows: a row just marked done
+	 * leaves it, and the next takes its place. */
+	if (m_list->count())
+		m_list->setCurrentRow(keep < 0 ? 0 : qMin(keep, m_list->count() - 1));
+	m_status->setText(total == 0       ? (m_all->isChecked() ? QStringLiteral("No tasks.")
+	                                                         : QStringLiteral("Nothing to do."))
+	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
+	                                  : QString());
+	return true;
+}
+
+bool fzn_tasks_view::open_row(int row)
+{
+	const QListWidgetItem *item = m_list->item(row);
+	const QString id = item ? item->data(Qt::UserRole).toString() : QString();
+
+	if (id.isEmpty())
+		return false;
+	if (m_open)
+		m_open(id);
+	return true;
+}
+
+bool fzn_tasks_view::toggle_row(int row)
+{
+	const QListWidgetItem *item = m_list->item(row);
+	const QByteArray id = item ? QByteArray::fromHex(item->data(Qt::UserRole).toString().toLatin1()) : QByteArray();
+	const bool done = item && !item->data(ROLE_DONE).toBool();
+
+	if (id.size() != 32)
+		return false;
+	if (fzn_rpc_task_done(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()), done ? 1 : 0)
+	    != FZN_RPC_OK) {
+		m_status->setText(QStringLiteral("The task was not marked: %1")
+		                          .arg(m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+		                                                 : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	refresh();
+	m_status->setText(done ? QStringLiteral("Marked done.") : QStringLiteral("Marked not done."));
+	return true;
+}
+
+QStringList fzn_tasks_view::rows() const
+{
+	QStringList out;
+	int i;
+
+	for (i = 0; i < m_list->count(); i++)
+		out << m_list->item(i)->text();
+	return out;
+}
+
+QString fzn_tasks_view::status() const
+{
+	return m_status->text();
+}

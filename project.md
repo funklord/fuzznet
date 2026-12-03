@@ -82951,3 +82951,39 @@ app copies the file out.
   picker's empty file, and a mail without attachments showing none.
 - `live_events` phase g: a 300 KiB photo set aside, listed, and written
   out byte for byte by a live daemon.
+
+## 1644. The tasks, as a view
+
+Step 7 of sec 1616's plan, for tasks. The agenda view (sec 1639) shows
+a task on its due day, so a task with no due day showed only in its
+folder, and the to-do list of sec 1642 had a client call and a CLI but
+no window. `gui/tasks_view` is that window, beside `agenda_view` and on
+its pattern: no moc, the typed client on the host's ask callback, and a
+row opened handing its note's id to the host.
+
+- Each row is `[ ] due Sat 5 Jan  Rent`, or `[ ] no due day  Fix the
+  gate`, in the node's order: the dated by their due day, then the
+  undated newest first.
+- **Show done** adds the done after them, `[x]`.
+- **Mark done** marks the chosen row done, or not done again where it
+  is done. The button says which. The list is read again, and the
+  place is kept as near as the list allows: a row just marked done
+  leaves it, and the next takes its place.
+
+**The client** gains `fzn_rpc_task_done(c, id, done)`, the typed call for
+sec 1641's `set note ID done|undone`, which the notebook had sent as
+text. fuzzypickles' terminal can use the same call.
+
+**Tests:**
+
+- `tasks_view_test`, against a scripted node:
+  - the open tasks with a due day and with none;
+  - a row opened handed to the host;
+  - a row marked done asked of the node by its id;
+  - the done shown after the open, and a done row marked not done;
+  - a row not there doing nothing;
+  - the done hidden again;
+  - nothing to do said so;
+  - a silent node said.
+- `rpc_test`: done and undone asked by the id, and a refusal not taken.
+- `qtty_render_test` renders the view in a character cell.
