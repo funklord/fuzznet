@@ -3469,7 +3469,9 @@ static size_t alarm_walk(fzn_node_notes_t *n, int64_t after, int64_t until,
 		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task) || !view->mark[i]
 		    || fzn_notes_purge_pending(store, node->id)
 		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
-		    || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK)
+		    /* A TRASHED ONE RINGS NOT, sec 1637: thrown away is not
+		     * still to come. */
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK)
 			continue;
 		if (!fzn_alarm_next(note.text, note.text_len, task, host_zone(), after, &at, &w))
 			continue;
@@ -3543,6 +3545,152 @@ size_t fzn_node_notes_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 	return len;
 }
 
+/* ---- the agenda, sec 1637 ------------------------------------------------ */
+
+struct occurrence {
+	int64_t start, end;
+	uint32_t at; /* the node's place in the view */
+	uint8_t day;
+};
+
+struct agenda {
+	struct occurrence *rows;
+	size_t count, cap;
+	uint32_t at;
+	int full;
+};
+
+static int agenda_take(void *ctx, int64_t start, int64_t end, int all_day)
+{
+	struct agenda *a = ctx;
+
+	/* GROWN AS NEEDED: a daily event over a long window is thousands. */
+	if (a->count == a->cap) {
+		size_t cap = a->cap ? a->cap * 2u : 256u;
+		struct occurrence *grown = realloc(a->rows, cap * sizeof(*grown));
+
+		if (!grown) {
+			a->full = 1;
+			return 1;
+		}
+		a->rows = grown;
+		a->cap = cap;
+	}
+	a->rows[a->count].start = start;
+	a->rows[a->count].end = end;
+	a->rows[a->count].at = a->at;
+	a->rows[a->count++].day = (uint8_t)(all_day != 0);
+	return 0;
+}
+
+static int by_start(const void *pa, const void *pb)
+{
+	const struct occurrence *a = pa, *b = pb;
+
+	if (a->start != b->start)
+		return a->start < b->start ? -1 : 1;
+	if (a->end != b->end)
+		return a->end < b->end ? -1 : 1;
+	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
+}
+
+static int number_word(const uint8_t **at, size_t *left, int64_t *v)
+{
+	const uint8_t *w;
+	size_t w_len, i;
+
+	if (!word(at, left, &w, &w_len) || !w_len || w_len > 18u)
+		return 0;
+	for (*v = 0, i = 0; i < w_len; i++) {
+		if (w[i] < '0' || w[i] > '9')
+			return 0;
+		*v = (*v * 10) + (w[i] - '0');
+	}
+	return 1;
+}
+
+/* `list agenda FROM TO [INDEX]`: `ok TOTAL INDEX START,END,DAY,TYPE,ID,TITLE
+ * ...`, every occurrence of an event or a task (secs 1626, 1629) that
+ * overlaps [FROM, TO) -- seconds since 1970 UTC -- in order of start, a
+ * page at a time. A repeating one is each occurrence its rule walks, its
+ * exceptions left out, each placed in its zone (sec 1637). DAY is 1 for a
+ * whole day, TYPE the note's (6, 7); a task is on its start, or else its
+ * due day, and one with neither is on none. Trashed notes are not listed. */
+static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_note_t note;
+	static char detail[FZN_REPLY_MAX];
+	struct agenda a = { NULL, 0, 0, 0, 0 };
+	const size_t limit = fzn_reply_ok_room(cap);
+	int64_t from, to, index = 0;
+	size_t i, used, answered;
+	int m;
+
+	if (!number_word(&at, &left, &from) || !number_word(&at, &left, &to)
+	    || (left && !number_word(&at, &left, &index)) || left || to <= from)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "list agenda FROM TO [INDEX], FROM before TO");
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the agenda");
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+	for (i = 0; i < view->count && !a.full; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		const int task = node->content_type == FZN_NOTE_TYPE_TASK;
+		fzn_note_meta_t meta;
+
+		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task) || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			continue;
+		a.at = (uint32_t)i;
+		(void)fzn_item_occurrences(note.text, note.text_len, task, host_zone(), from, to, agenda_take, &a);
+	}
+	if (a.full) {
+		free(a.rows);
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the agenda");
+	}
+	if ((size_t)index > a.count) {
+		free(a.rows);
+		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last occurrence");
+	}
+	if (a.count)
+		qsort(a.rows, a.count, sizeof(*a.rows), by_start);
+	m = snprintf(detail, sizeof(detail), "%zu %lld", a.count, (long long)index);
+	if (m < 0 || (size_t)m >= limit) {
+		free(a.rows);
+		return 0;
+	}
+	used = (size_t)m;
+	/* AS MANY ROWS AS FIT, whole: the next INDEX is TOTAL less the rest. */
+	for (i = (size_t)index, answered = 0; i < a.count; i++) {
+		const struct occurrence *o = &a.rows[i];
+		const fzn_tree_node_t *node = &view->nodes[o->at];
+		fzn_note_meta_t meta;
+		char row[256], id[(FZN_TREE_ID_LEN * 2u) + 1u];
+		size_t wrote = 0, k;
+
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			note.title_len = 0;
+		for (k = 0; k < FZN_TREE_ID_LEN; k++)
+			(void)snprintf(id + (k * 2u), 3u, "%02x", node->id[k]);
+		m = snprintf(row, sizeof(row), " %lld,%lld,%u,%u,%s,", (long long)o->start, (long long)o->end,
+		             (unsigned)o->day, (unsigned)node->content_type, id);
+		if (m < 0 || (size_t)m >= sizeof(row) || used + (size_t)m >= limit)
+			break;
+		if (escape(note.title, note.title_len, detail + used + (size_t)m, limit - used - (size_t)m, &wrote)
+		    < note.title_len)
+			break;
+		memcpy(detail + used, row, (size_t)m);
+		used += (size_t)m + wrote;
+		answered++;
+	}
+	free(a.rows);
+	(void)answered;
+	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
                           const fzn_request_t *request, char *reply, size_t reply_cap)
 {
@@ -3610,6 +3758,13 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 			return say(reply, reply_cap, FZN_REPLY_DENIED,
 			           "notes need this node's own user");
 		return import(n, at, left, reply, reply_cap);
+	}
+	if (is_word(subject, subject_len, "agenda")) {
+		if (request->parsed != FZN_VERB_LIST)
+			return 0;
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return say(reply, reply_cap, FZN_REPLY_DENIED, "notes need this node's own user");
+		return list_agenda(n, at, left, reply, reply_cap);
 	}
 	if (is_word(subject, subject_len, "sharer")) {
 		if (request->parsed != FZN_VERB_LIST)

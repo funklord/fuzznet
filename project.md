@@ -82583,3 +82583,64 @@ the notebook (saved over, editable, shown raw). The other seven:
 - the importer's own refusal gone. This one was caught only once the
   test read the refusal's reason, since the store refuses the same
   message later as "failed".
+
+## 1637. The agenda
+
+Sec 1616's step 7 is the views. Each needs what the calendar holds as
+days: every occurrence in a window, not every item. So the first piece
+is `list agenda FROM TO [INDEX]`. It answers `ok TOTAL INDEX
+START,END,DAY,TYPE,ID,TITLE ...`: every occurrence of an event or a task
+overlapping [FROM, TO), as seconds since 1970 UTC, in order of start, a
+page at a time.
+
+**Occurrences** are `fzn_item_occurrences` (`pim/alarm.h`), beside the
+alarm walk it shares:
+
+- **when:** an event is at its start. A task is at its start, or else
+  at its due day; a task with neither is on no day;
+- **the rule:** a repeating item is each occurrence its rule walks, an
+  EXDATE's left out, each placed in its zone;
+- **how long:** an event runs from its start to its end, or for its
+  DURATION. An all-day one that says neither is a whole day. A task is
+  an instant, or a whole day if dated.
+
+The walk stops at the first occurrence past the window, since rules
+walk forward, or at 100,000 occurrences. A floating time is read in the
+host's `TZ`, as the alarms read it (sec 1632).
+
+**Trashed items are on no day, and ring no alarm.** Writing the agenda
+showed that sec 1632's queue rang an event in the trash, so it now
+passes over trashed items too. The order is by start, then end, then
+note id, so every host lists one week alike. A page holds as many whole
+rows as fit, and the next INDEX is the count already answered.
+
+**Tests:**
+
+- `alarm_test`, five occurrence checks:
+  - March's weekly meetings: the 17th an exception, the 31st an hour
+    earlier in UTC;
+  - a window between two meetings holds none;
+  - an all-day event with no end is the whole day;
+  - a task on its due day;
+  - a task with no date on none.
+- `notes_test`, against the calendars imported above:
+  - the first week of 2030 holds three events and a task's due day, in
+    order;
+  - a trashed event leaves the agenda and its alarm leaves the queue;
+  - a page from the fourth row;
+  - a backwards window and a page past the end are refused.
+
+Six sabotages were run by hand and each was caught: unsorted, the trash
+listed, the trash rung, an all-day event with no length, the EXDATE
+ignored, and the due day ignored.
+
+**The client's call** is `fzn_rpc_agenda(c, from, to, rows, cap, &count,
+&total)` (`local/rpc.h`). It reads page after page into the caller's
+rows, each with start, end, whole day, type, note id and title, and the
+title unescaped. It stops when the rows are full, with the total still
+said. `rpc_test` checks two pages, an escaped title, a task's whole day,
+a full array, a row naming no note, and an empty window. Two sabotages
+were run by hand and both were caught: the first page alone, and a row
+without its id.
+
+**Next:** the notebook's agenda view over this call.

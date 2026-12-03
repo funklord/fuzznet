@@ -2026,9 +2026,58 @@ static void test_import_vcard(void)
 		CHECK(put_file(cal, sooner, sizeof(sooner) - 1u) && ask(aline) == FZN_REPLY_OK
 		              && ask("get alarm 0") == FZN_REPLY_OK && !strncmp(detail_of(), "1893402000 ", 11u),
 		      "a calendar imported since: its event's alarm is the soonest now");
+		{
+			char early[65], tline[160];
+
+			memset(early, '0', 64u);
+			if (strlen(detail_of()) >= 11u + 64u)
+				memcpy(early, detail_of() + 11u, 64u);
+			early[64] = '\0';
+			snprintf(tline, sizeof(tline), "set note %s trash", early);
+			CHECK(ask(tline) == FZN_REPLY_OK && ask("get alarm 0") == FZN_REPLY_OK
+			              && !strncmp(detail_of(), "1893499200 ", 11u),
+			      "trashed, it rings not: the soonest is the one before (sec 1637)");
+			snprintf(tline, sizeof(tline), "set note %s untrash", early);
+			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: back from the trash");
+		}
 		CHECK(ask("get alarm x") == FZN_REPLY_MALFORMED, "an instant that is no number refused");
 		CHECK(unlink(cal) == 0, "cleanup: alarms");
 		notes.store.stamp = NULL;
+	}
+	/* THE AGENDA, sec 1637: the first week of 2030 from the calendars
+	 * above -- three events and a task's due day, in order of start, a
+	 * task with no date on none -- and a page past the first. */
+	{
+		const char *d;
+
+		CHECK(ask("list agenda 1893369600 1893888000") == FZN_REPLY_OK
+		              && !strncmp(detail_of(), "4 0 1893402000,1893402000,0,6,", 30u),
+		      "four occurrences, the earliest first: an instant has no length");
+		d = detail_of();
+		CHECK(strstr(d, ",Early ") && strstr(d, " 1893500100,1893500100,0,6,") && strstr(d, ",Lunch ")
+		              && strstr(d, " 1893502800,1893502800,0,6,") && strstr(d, ",Review ")
+		              && strstr(d, " 1893801600,1893888000,1,7,") && strstr(d, ",Rent")
+		              && strstr(d, ",Lunch ") < strstr(d, ",Review "),
+		      "then lunch, the review, and the rent's due day, whole");
+		{
+			char early[65], tline[160];
+			const char *early_at = strstr(d, "1893402000,1893402000,0,6,");
+
+			CHECK(early_at != NULL, "fixture: the early event's id");
+			memcpy(early, early_at ? early_at + 26 : "0000000000000000000000000000000000000000000000000000000000000000", 64u);
+			early[64] = '\0';
+			snprintf(tline, sizeof(tline), "set note %s trash", early);
+			CHECK(ask(tline) == FZN_REPLY_OK && ask("list agenda 1893369600 1893888000") == FZN_REPLY_OK
+			              && !strncmp(detail_of(), "3 0 1893500100,", 15u),
+			      "a trashed event is on no day");
+			snprintf(tline, sizeof(tline), "set note %s untrash", early);
+			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: back from the trash");
+		}
+		CHECK(ask("list agenda 1893369600 1893888000 3") == FZN_REPLY_OK
+		              && !strncmp(detail_of(), "4 3 1893801600,", 15u),
+		      "a page from the fourth");
+		CHECK(ask("list agenda 1893888000 1893369600") == FZN_REPLY_MALFORMED, "a window ending before it starts refused");
+		CHECK(ask("list agenda 1893369600 1893888000 9") == FZN_REPLY_MALFORMED, "a page past the last refused");
 	}
 	/* MAIL, sec 1636: a message imported from a .eml, then an mbox holding
 	 * a copy of it -- recognised by its Message-ID -- and a second, its

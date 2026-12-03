@@ -90,6 +90,38 @@ static void on(fzn_rpc_t *c, struct script *s)
 
 static fzn_rpc_t c;
 
+/* `list agenda FROM TO INDEX`, fuzznet sec 1637: paged, each row
+ * START,END,DAY,TYPE,ID,TITLE, the title escaped; a full array stops the
+ * reading, the total still said. */
+static void test_the_agenda_is_read_across_pages(void)
+{
+	struct script s = { { "ok 3 0 100,200,0,6," ID_A ",Planning%2c%20weekly 300,300,0,6," ID_B ",Early",
+		              "ok 3 2 400,486800,1,7," ID_A ",Rent" },
+		            0, 2, 0, { { 0 } } };
+	struct script t = { { "ok 3 0 100,200,0,6," ID_A ",Planning 300,300,0,6," ID_B ",Early" }, 0, 1, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 100,200,0,6,notanid,x" }, 0, 1, 0, { { 0 } } };
+	static fzn_rpc_agenda_row_t rows[4];
+	size_t count = 0, total = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_agenda(&c, 0, 1000, rows, 4, &count, &total) == FZN_RPC_OK && count == 3 && total == 3,
+	      "three occurrences on two pages were not all read");
+	CHECK(strcmp(s.asked[0], "list agenda 0 1000 0") == 0 && strcmp(s.asked[1], "list agenda 0 1000 2") == 0,
+	      "the second page was not asked from where the first ended");
+	CHECK(rows[0].start == 100 && rows[0].end == 200 && !rows[0].all_day && rows[0].type == 6
+	              && rows[0].id[0] == 0xaa && !strcmp(rows[0].title, "Planning, weekly"),
+	      "a row was not read field by field, its title unescaped");
+	CHECK(rows[2].all_day && rows[2].type == 7 && rows[2].end == 486800 && !strcmp(rows[2].title, "Rent"),
+	      "a task's whole day was not read");
+	on(&c, &t);
+	CHECK(fzn_rpc_agenda(&c, 0, 1000, rows, 1, &count, &total) == FZN_RPC_OK && count == 1 && total == 3,
+	      "a full array did not stop the reading with the total said");
+	on(&c, &bad);
+	CHECK(fzn_rpc_agenda(&c, 0, 1000, rows, 4, &count, &total) != FZN_RPC_OK, "a row with no id was taken");
+	CHECK(fzn_rpc_agenda(&c, 10, 10, rows, 4, &count, &total) == FZN_RPC_ERR_MALFORMED,
+	      "an empty window was asked");
+}
+
 /* `list group FROM`: paged, each row NAME,COUNT,ID,ADMIN[,LINES]. */
 static void test_groups_are_read_across_pages(void)
 {
@@ -2951,6 +2983,7 @@ int main(void)
 	test_objects_in_binary();
 	test_procedure_in_binary();
 	test_a_node_that_reads_no_binary_is_asked_in_text();
+	test_the_agenda_is_read_across_pages();
 	test_groups_are_read_across_pages();
 	test_a_group_row_that_does_not_parse_is_unreadable();
 	test_every_unread_count_is_read();

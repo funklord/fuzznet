@@ -6533,6 +6533,82 @@ int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *pat
 	return unreadable(c);
 }
 
+/* One `START,END,DAY,TYPE,ID,TITLE` row of `list agenda`. */
+static int agenda_row(const char *w, size_t n, fzn_rpc_agenda_row_t *r) {
+	const char *end = w + n, *f[5];
+	size_t k = 0;
+	f[0] = w;
+	for (const char *p = w; p < end && k < 5; p++)
+		if (*p == ',') f[k++] = p + 1;
+	if (k != 5) return 0;
+	/* f[0] START, then END, DAY, TYPE, ID; the title after the fifth comma. */
+	const char *start = w;
+	const char *fields[6] = { start, f[0], f[1], f[2], f[3], f[4] };
+	int64_t v[4];
+	for (size_t i = 0; i < 4; i++) {
+		const char *p = fields[i], *stop = fields[i + 1] - 1;
+		int negative = 0;
+		size_t digits = 0;
+		v[i] = 0;
+		if (p < stop && *p == '-') {
+			negative = 1;
+			p++;
+		}
+		for (; p < stop; p++, digits++) {
+			if (*p < '0' || *p > '9' || digits >= 18) return 0;
+			v[i] = v[i] * 10 + (*p - '0');
+		}
+		if (!digits) return 0;
+		if (negative) v[i] = -v[i];
+	}
+	if (v[2] < 0 || v[2] > 1 || v[3] < 0 || v[3] > 0xffff) return 0;
+	r->start = v[0];
+	r->end = v[1];
+	r->all_day = (uint8_t)v[2];
+	r->type = (uint16_t)v[3];
+	if (!node_key(fields[4], (size_t)(fields[5] - 1 - fields[4]), r->id)) return 0;
+	int cut = 0;
+	r->title_len = 0;
+	if (!node_unescape(fields[5], (size_t)(end - fields[5]), r->title, sizeof r->title - 1, &r->title_len, &cut))
+		return 0;
+	r->title[r->title_len] = '\0';
+	return 1;
+}
+
+int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t *rows, size_t cap,
+                   size_t *count, size_t *total) {
+	char arg[96];
+	size_t index = 0;
+	*count = 0;
+	*total = 0;
+	if (from < 0 || to <= from) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the window ends before it starts");
+	/* A page at a time until every row is read or `rows` is full; bounded
+	 * as every paging here is, should a node answer without moving on. */
+	for (unsigned page = 0; page < (1u << 20); page++) {
+		const int arg_len = snprintf(arg, sizeof arg, "agenda %lld %lld %zu", (long long)from, (long long)to, index);
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, got_total = 0, got_index = 0;
+		if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "too long");
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &got_total) || !node_number(rest, rest_len, &at, &got_index)
+		    || got_index != index)
+			return unreadable(c);
+		*total = got_total;
+		const char *q = rest + at, *end = rest + rest_len, *w;
+		size_t w_len, read = 0;
+		while (node_word(&q, end, &w, &w_len)) {
+			if (*count < cap && !agenda_row(w, w_len, &rows[*count])) return unreadable(c);
+			if (*count < cap) (*count)++;
+			read++;
+		}
+		index += read;
+		if (index >= got_total || *count >= cap) return FZN_RPC_OK;
+		if (!read) return unreadable(c); /* a page that did not move on */
+	}
+	return unreadable(c);
+}
+
 int fzn_rpc_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *title,
                        size_t title_len, const char *text, size_t text_len,
                        uint64_t created_at_ms, int skip_if_exists, uint16_t content_type,

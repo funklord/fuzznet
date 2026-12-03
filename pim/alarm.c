@@ -302,3 +302,74 @@ int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *fl
 		*fire = best;
 	return found;
 }
+
+/* ---- occurrences, sec 1637 ----------------------------------------------- */
+
+size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t from,
+                            int64_t to, fzn_item_occurrence_fn fn, void *ctx)
+{
+	struct item it;
+	fzn_content_time_t anchor, end, t;
+	const uint8_t *tz;
+	size_t tz_len, n = 0, told = 0;
+	int64_t anchor_wall, length = 0;
+	fzn_recur_rule_t r;
+	fzn_recur_walk_t w;
+	int walked, all_day;
+
+	if (!fn || from >= to || !read_item(body, len, task, &it))
+		return 0;
+	/* WHEN IT IS: an event's start; a task's start, or else its due day. */
+	if (it.start && fzn_content_line_time(it.start, it.start_len, &anchor) && wall_of(&anchor, &anchor_wall)) {
+		tz = it.start_tz;
+		tz_len = it.start_tz_len;
+	} else if (task && it.end && fzn_content_line_time(it.end, it.end_len, &anchor) && wall_of(&anchor, &anchor_wall)) {
+		tz = it.end_tz;
+		tz_len = it.end_tz_len;
+		it.start = NULL;
+	} else {
+		return 0;
+	}
+	all_day = !anchor.has_time;
+	/* HOW LONG: an event's end less its start, or its DURATION; a day for
+	 * an all-day one that says neither; a task is an instant, or its day. */
+	if (!task && it.end && fzn_content_line_time(it.end, it.end_len, &end)) {
+		int64_t end_wall;
+
+		if (wall_of(&end, &end_wall))
+			length = instant(&end, end_wall, it.end_tz, it.end_tz_len, floating)
+			         - instant(&anchor, anchor_wall, tz, tz_len, floating);
+	} else if (!task && it.duration) {
+		(void)fzn_alarm_duration(it.duration, it.duration_len, &length);
+	}
+	if (length <= 0 && all_day)
+		length = 86400;
+	if (length < 0)
+		length = 0;
+	walked = it.rule && it.start && fzn_recur_parse(it.rule, it.rule_len, &r) == FZN_RECUR_OK
+	         && fzn_recur_begin(&w, &r, &anchor) == FZN_RECUR_OK;
+	for (;;) {
+		int64_t wall, start;
+
+		if (walked) {
+			if (n++ >= OCCURRENCES_MAX || !fzn_recur_next(&w, &t))
+				break;
+		} else {
+			if (n++)
+				break;
+			t = anchor;
+		}
+		if (!wall_of(&t, &wall))
+			continue;
+		start = instant(&t, wall, tz, tz_len, floating);
+		/* A RULE WALKS FORWARD: past the window, nothing later is in it. */
+		if (start >= to)
+			break;
+		if (excluded(body, len, task, wall) || start + (length ? length : 1) <= from)
+			continue;
+		told++;
+		if (fn(ctx, start, start + length, all_day))
+			break;
+	}
+	return told;
+}

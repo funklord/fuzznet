@@ -31,4 +31,17 @@ int fzn_alarm_duration(const uint8_t *text, size_t len, int64_t *seconds);
 int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
                    int64_t *fire, size_t *which);
 
+/* ONE OCCURRENCE: its start and end (seconds since 1970 UTC; the end the
+ * start for an instant) and whether it is a whole day. Nonzero stops the
+ * walk. */
+typedef int (*fzn_item_occurrence_fn)(void *ctx, int64_t start, int64_t end, int all_day);
+
+/* EVERY OCCURRENCE of an event or (with `task`) a task that overlaps
+ * [`from`, `to`), in order, to `fn` -- sec 1637's agenda. An event's own
+ * start; a task's start, or else its due day. Its rule walked, EXDATEs
+ * left out, each placed in its TZID's zone or `floating`; an all-day one
+ * a day long where it says no end. How many were told. */
+size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t from,
+                            int64_t to, fzn_item_occurrence_fn fn, void *ctx);
+
 #endif /* FZN_PIM_ALARM_H */

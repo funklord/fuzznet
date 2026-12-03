@@ -410,6 +410,22 @@ typedef struct fzn_rpc_notes_import_resp {
 } fzn_rpc_notes_import_resp_t;
 int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *path,
                           size_t path_len, fzn_rpc_notes_import_resp_t *out);
+
+/* THE AGENDA (fuzznet sec 1637): every occurrence of an event or a task
+ * overlapping [`from`, `to`) -- seconds since 1970 UTC -- in order of
+ * start, read page after page into the caller's `rows` (`cap`). `*count`
+ * rows were read and `*total` are in the window; past `cap` the rest are
+ * left, counted. A repeating item is a row an occurrence. */
+typedef struct fzn_rpc_agenda_row {
+	int64_t start, end; /* end == start for an instant */
+	uint8_t all_day;
+	uint16_t type; /* 6 an event, 7 a task */
+	uint8_t id[32];
+	char title[FZN_RPC_NOTES_TITLE_MAX + 1];
+	size_t title_len;
+} fzn_rpc_agenda_row_t;
+int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t *rows, size_t cap,
+                   size_t *count, size_t *total);
 /* An empty acknowledgement. `fields` is FZN_RPC_NOTES_EDIT_*; the strings are
  * read only for the fields named. */
 /* A FILE IN A FOLDER (fuzznet sec 1000): a note of type ATTACHMENT whose

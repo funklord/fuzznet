@@ -112,11 +112,61 @@ static void test_absolute_and_task(void)
 	CHECK(item(none, 0) && !fzn_alarm_next(body, body_len, 0, NULL, 0, &fire, &which), "no alarm, none fires");
 }
 
+/* WHAT THE WALK TOLD, sec 1637. */
+static int64_t starts[16], ends[16];
+static int days[16];
+static size_t told;
+
+static int occurrence(void *ctx, int64_t start, int64_t end, int all_day)
+{
+	(void)ctx;
+	if (told < 16u) {
+		starts[told] = start;
+		ends[told] = end;
+		days[told] = all_day;
+	}
+	told++;
+	return 0;
+}
+
+static void test_occurrences(void)
+{
+	static const char weekly[] =
+	        "BEGIN:VEVENT\r\nSUMMARY:Planning\r\n"
+	        "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=Europe/Stockholm:20250310T100000\r\n"
+	        "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10\r\nEXDATE;TZID=Europe/Stockholm:20250317T090000\r\n"
+	        "END:VEVENT\r\n";
+	static const char day[] = "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20250120\r\nEND:VEVENT\r\n";
+	static const char due[] = "BEGIN:VTODO\r\nSUMMARY:Taxes\r\nDUE;VALUE=DATE:20250120\r\nEND:VTODO\r\n";
+	static const char none[] = "BEGIN:VTODO\r\nSUMMARY:Someday\r\nEND:VTODO\r\n";
+
+	told = 0;
+	CHECK(item(weekly, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1740787200, 1743465600, occurrence, NULL) == 3u
+	              && told == 3u && starts[0] == 1741593600 && ends[0] == 1741597200 && starts[1] == 1742803200
+	              && starts[2] == 1743404400 && ends[2] == 1743408000 && !days[0],
+	      "March's meetings: the 10th, the 24th (the 17th an exception), and the 31st an hour earlier in UTC");
+	told = 0;
+	CHECK(fzn_item_occurrences(body, body_len, 0, NULL, 1741597200, 1742803200, occurrence, NULL) == 0u,
+	      "a window from one's end to the next's start holds none");
+	told = 0;
+	CHECK(item(day, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1737331200 + 3600, 1737331200 + 7200, occurrence,
+	                                           NULL) == 1u
+	              && starts[0] == 1737331200 && ends[0] == 1737417600 && days[0],
+	      "an all-day event with no end is the whole day");
+	told = 0;
+	CHECK(item(due, 1) && fzn_item_occurrences(body, body_len, 1, NULL, 1737331200, 1737417600, occurrence, NULL) == 1u
+	              && starts[0] == 1737331200,
+	      "a task with only a due day is on that day");
+	CHECK(item(none, 1) && fzn_item_occurrences(body, body_len, 1, NULL, 0, 1900000000, occurrence, NULL) == 0u,
+	      "a task with no date is on no day");
+}
+
 int main(void)
 {
 	test_durations();
 	test_event();
 	test_absolute_and_task();
+	test_occurrences();
 	if (failures) {
 		fprintf(stderr, "alarm_test: %d of %d checks failed\n", failures, checks);
 		return 1;
