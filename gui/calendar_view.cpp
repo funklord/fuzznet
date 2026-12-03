@@ -1,0 +1,200 @@
+/* The calendar as a widget: gui/calendar_view.h, sec 1654. */
+#include "calendar_view.h"
+#include "open_on_tap.h"
+#include "plain_label.h"
+#include "rpc_ask.h"
+
+#include <QCalendarWidget>
+#include <QDateTime>
+#include <QLabel>
+#include <QListWidget>
+#include <QTextCharFormat>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+/* A MONTH's OCCURRENCES at most: past it the rest are counted, not shown. */
+#define ROWS_MAX 6000u
+
+fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
+        : QWidget(parent), m_rpc(new fzn_gui_rpc)
+{
+	auto *outer = new QVBoxLayout(this);
+
+	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	m_month = new QCalendarWidget(this);
+	m_month->setFirstDayOfWeek(Qt::Monday);
+	m_month->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+	m_month->setAccessibleName(QStringLiteral("Calendar"));
+	m_list = new QListWidget(this);
+	/* A LONG TITLE WRAPS, sec 1650. */
+	m_list->setWordWrap(true);
+	m_list->setAccessibleName(QStringLiteral("The day chosen"));
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
+	outer->addWidget(m_month);
+	outer->addWidget(m_list, 1);
+	outer->addWidget(m_status);
+	/* TURNING THE MONTH asks for it; choosing a day in it asks nothing. */
+	connect(m_month, &QCalendarWidget::currentPageChanged, this, [this](int year, int month) {
+		if (!m_filling && QDate(year, month, 1) != m_first)
+			show_day(QDate(year, month, 1));
+	});
+	connect(m_month, &QCalendarWidget::selectionChanged, this, [this]() {
+		if (m_filling)
+			return;
+		if (QDate(m_month->selectedDate().year(), m_month->selectedDate().month(), 1) != m_first)
+			show_day(m_month->selectedDate());
+		else
+			fill_day();
+	});
+	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
+	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
+	m_first = QDate(QDate::currentDate().year(), QDate::currentDate().month(), 1);
+}
+
+fzn_calendar_view::~fzn_calendar_view()
+{
+	delete m_rpc;
+}
+
+QList<QDate> fzn_calendar_view::days_of(const item &it) const
+{
+	const QDate first = QDateTime::fromSecsSinceEpoch(it.start).toLocalTime().date();
+	QDate last = QDateTime::fromSecsSinceEpoch(it.end).toLocalTime().date();
+	const QDate month_end = m_first.addMonths(1).addDays(-1);
+	QList<QDate> out;
+
+	/* AN END AT MIDNIGHT is the day before's end: a whole day ends at
+	 * the next one's start. */
+	if (it.end > it.start && QDateTime::fromSecsSinceEpoch(it.end).toLocalTime().time() == QTime(0, 0))
+		last = last.addDays(-1);
+	if (last < first)
+		last = first;
+	for (QDate d = first < m_first ? m_first : first; d <= last && d <= month_end; d = d.addDays(1))
+		out << d;
+	return out;
+}
+
+bool fzn_calendar_view::show_day(const QDate &day)
+{
+	static fzn_rpc_agenda_row_t found[ROWS_MAX];
+	size_t count = 0, total = 0, i;
+	QDate chosen = day.isValid() ? day : QDate::currentDate();
+
+	m_first = QDate(chosen.year(), chosen.month(), 1);
+	/* THE LOCAL MONTH, as UTC seconds: midnight on its first to midnight
+	 * on the next month's, however summer time moves them. */
+	const qint64 from = QDateTime(m_first, QTime(0, 0)).toSecsSinceEpoch();
+	const qint64 to = QDateTime(m_first.addMonths(1), QTime(0, 0)).toSecsSinceEpoch();
+
+	m_filling = true;
+	m_month->setCurrentPage(m_first.year(), m_first.month());
+	m_month->setSelectedDate(chosen);
+	m_filling = false;
+	for (const QDate &d : m_marked)
+		m_month->setDateTextFormat(d, QTextCharFormat());
+	m_marked.clear();
+	m_items.clear();
+	if (fzn_rpc_agenda(&m_rpc->c, from, to, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
+		m_list->clear();
+		m_more.clear();
+		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		return false;
+	}
+	for (i = 0; i < count; i++) {
+		const fzn_rpc_agenda_row_t &r = found[i];
+		item it;
+
+		it.start = r.start;
+		it.end = r.end;
+		it.all_day = r.all_day != 0;
+		it.type = r.type;
+		it.id = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex());
+		it.title = r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)");
+		m_items << it;
+		for (const QDate &d : days_of(it))
+			if (!m_marked.contains(d))
+				m_marked << d;
+	}
+	std::sort(m_marked.begin(), m_marked.end());
+	for (const QDate &d : m_marked) {
+		QTextCharFormat bold;
+
+		bold.setFontWeight(QFont::Bold);
+		m_month->setDateTextFormat(d, bold);
+	}
+	m_more = count < total ? QStringLiteral("%1 of %2 this month shown.").arg(count).arg(total) : QString();
+	fill_day();
+	return true;
+}
+
+bool fzn_calendar_view::refresh()
+{
+	return show_day(m_month->selectedDate());
+}
+
+void fzn_calendar_view::fill_day()
+{
+	const QDate day = m_month->selectedDate();
+
+	m_list->clear();
+	for (const item &it : m_items) {
+		if (!days_of(it).contains(day))
+			continue;
+		const QDateTime start = QDateTime::fromSecsSinceEpoch(it.start).toLocalTime();
+		const QDateTime end = QDateTime::fromSecsSinceEpoch(it.end).toLocalTime();
+		QString when;
+
+		if (it.all_day)
+			when = QStringLiteral("All day");
+		else if (it.end == it.start)
+			when = start.toString(QStringLiteral("HH:mm"));
+		else
+			when = QStringLiteral("%1–%2").arg(start.toString(QStringLiteral("HH:mm")),
+			                                        end.toString(QStringLiteral("HH:mm")));
+		/* AN ADDRESS-BOOK ENTRY's BIRTHDAY, sec 1648: its name says whose. */
+		auto *row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
+		        when, it.type == 5 ? QStringLiteral("%1's birthday").arg(it.title) : it.title));
+		row->setData(Qt::UserRole, it.id);
+		m_list->addItem(row);
+	}
+	m_status->setText(!m_more.isEmpty() ? m_more : m_list->count() ? QString() : QStringLiteral("Nothing on this day."));
+}
+
+bool fzn_calendar_view::open_row(int row)
+{
+	const QListWidgetItem *item = m_list->item(row);
+	const QString id = item ? item->data(Qt::UserRole).toString() : QString();
+
+	if (id.isEmpty())
+		return false;
+	if (m_open)
+		m_open(id);
+	return true;
+}
+
+QDate fzn_calendar_view::chosen() const
+{
+	return m_month->selectedDate();
+}
+
+QList<QDate> fzn_calendar_view::marked() const
+{
+	return m_marked;
+}
+
+QStringList fzn_calendar_view::rows() const
+{
+	QStringList out;
+	int i;
+
+	for (i = 0; i < m_list->count(); i++)
+		out << m_list->item(i)->text();
+	return out;
+}
+
+QString fzn_calendar_view::status() const
+{
+	return m_status->text();
+}

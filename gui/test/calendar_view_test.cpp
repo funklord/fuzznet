@@ -1,0 +1,125 @@
+/*
+ * calendar_view_test -- the calendar as a widget, sec 1654, against a
+ * scripted node behind the ask callback: a day's month asked from its
+ * first to the next month's; the days holding something in bold, those of
+ * a trip lasting three days and of a conference begun the month before
+ * each marked; a day chosen listing what it holds, a birthday by whose,
+ * with no second ask; the next month asked as its own window; a row
+ * opened, by one tap once; and a node that does not answer.
+ */
+
+#include "../calendar_view.h"
+
+#include <QApplication>
+#include <QCalendarWidget>
+#include <QListWidget>
+#include <QLocale>
+#include <QTextCharFormat>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures, asks;
+
+#define CHECK(cond, what)                                                                       \
+	do {                                                                                    \
+		checks++;                                                                       \
+		if (!(cond)) {                                                                  \
+			failures++;                                                             \
+			fprintf(stderr, "  FAIL calendar_view_test.cpp:%d: %s\n", __LINE__, what); \
+		}                                                                               \
+	} while (0)
+
+#define ID_A "aa00000000000000000000000000000000000000000000000000000000000001"
+#define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
+#define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
+
+static int silent;
+static char asked[160];
+
+static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	snprintf(asked, sizeof(asked), "%s", line);
+	asks++;
+	if (silent)
+		return 0;
+	/* JANUARY 2030, in UTC: a conference from noon on 30 December to ten
+	 * on 2 January; an instant on the 1st; a trip the 10th to the 12th,
+	 * whole days; Ada's birthday on the 20th. */
+	if (!strcmp(line, "list agenda 1893456000 1896134400 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 4 0 1893326400,1893578400,0,6," ID_A ",Conference "
+		                        "1893488400,1893488400,0,6," ID_B ",Early "
+		                        "1894233600,1894492800,1,6," ID_C ",Trip "
+		                        "1895097600,1895184000,1,5," ID_A ",Ada\n");
+	if (!strncmp(line, "list agenda ", 12u))
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	return (size_t)snprintf(reply, cap, "error unknown\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	qputenv("TZ", "UTC"); /* a node's times read the same anywhere */
+	QApplication app(argc, argv);
+	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
+	fzn_calendar_view v(node, nullptr);
+	QString opened;
+
+	v.set_open([&opened](const QString &id) { opened = id; });
+	CHECK(v.show_day(QDate(2030, 1, 11)) && !strcmp(asked, "list agenda 1893456000 1896134400 0"),
+	      "a day's month was not asked from its first to the next month's");
+	CHECK(v.marked()
+	              == QList<QDate>({ QDate(2030, 1, 1), QDate(2030, 1, 2), QDate(2030, 1, 10), QDate(2030, 1, 11),
+	                                QDate(2030, 1, 12), QDate(2030, 1, 20) }),
+	      "the days holding something were not each marked, a trip's every day, a conference's in this month");
+	CHECK(v.chosen() == QDate(2030, 1, 11) && v.rows() == QStringList({ "All day  Trip" }),
+	      "the day chosen did not list the trip it falls in");
+	CHECK(v.findChild<QCalendarWidget *>()
+	              && v.findChild<QCalendarWidget *>()->dateTextFormat(QDate(2030, 1, 10)).fontWeight() == QFont::Bold
+	              && v.findChild<QCalendarWidget *>()->dateTextFormat(QDate(2030, 1, 9)).fontWeight() != QFont::Bold,
+	      "a day holding something was not bold, or one holding nothing was");
+	asks = 0;
+	if (v.findChild<QCalendarWidget *>())
+		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 1));
+	CHECK(asks == 0 && v.rows() == QStringList({ "12:00–10:00  Conference", "09:00  Early" }),
+	      "choosing another day of the month asked again, or did not list what it holds");
+	if (v.findChild<QCalendarWidget *>())
+		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 20));
+	CHECK(v.rows() == QStringList({ "All day  Ada's birthday" }), "a birthday was not said as whose");
+	CHECK(v.open_row(0) && opened == QStringLiteral(ID_A), "opening a row did not hand its note to the host");
+	/* ONE TAP OPENS, sec 1651. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		int opens = 0;
+
+		v.set_open([&opened, &opens](const QString &id) {
+			opened = id;
+			opens++;
+		});
+		opened.clear();
+		if (list && list->count()) {
+			Q_EMIT list->itemClicked(list->item(0));
+			Q_EMIT list->itemActivated(list->item(0));
+		}
+		CHECK(list && opened == QStringLiteral(ID_A) && opens == 1, "a tap did not open the row, once");
+	}
+	if (v.findChild<QCalendarWidget *>())
+		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 21));
+	CHECK(v.rows().isEmpty() && v.status() == QStringLiteral("Nothing on this day."), "an empty day was not said");
+	if (v.findChild<QCalendarWidget *>())
+		v.findChild<QCalendarWidget *>()->setCurrentPage(2030, 2);
+	CHECK(!strcmp(asked, "list agenda 1896134400 1898553600 0") && v.marked().isEmpty(),
+	      "turning to the next month did not ask for it as its own window");
+	CHECK(!v.open_row(9), "a row not there opened something");
+	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
+	silent = 1;
+	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
+	if (failures) {
+		fprintf(stderr, "calendar_view_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("calendar_view_test: all %d checks passed\n", checks);
+	return 0;
+}

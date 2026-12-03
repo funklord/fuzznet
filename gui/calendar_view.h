@@ -1,0 +1,86 @@
+/*
+ * THE CALENDAR, as a widget: fuzznet sec 1654, over sec 1637's `list
+ * agenda`, a month at a time.
+ *
+ * A month's grid, Monday first, each day that holds something in bold; a
+ * day chosen lists under the grid what it holds -- each event, task and
+ * birthday, its time or "All day", its title -- as the agenda lists a
+ * day. Something lasting several days marks each of them. Turning the
+ * month asks the node for that month; choosing a day in it asks nothing.
+ * Opening a row hands its note's id to the host, which shows it in the
+ * notebook; this view edits nothing.
+ *
+ * Times are local, as the host's clock is; the month is the local month,
+ * asked of the node as UTC seconds.
+ *
+ * Through the typed client on the host's ask callback (`rpc_ask.h`).
+ * NO Q_OBJECT AND THEREFORE NO moc.
+ */
+#ifndef FZN_GUI_CALENDAR_VIEW_H
+#define FZN_GUI_CALENDAR_VIEW_H
+
+#include "notebook_view.h"
+
+#include <QDate>
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+#include <functional>
+
+class QCalendarWidget;
+class QLabel;
+class QListWidget;
+struct fzn_gui_rpc;
+
+class fzn_calendar_view : public QWidget {
+public:
+	fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
+	~fzn_calendar_view() override;
+
+	/* The host's: a row opened, by its note's id. */
+	void set_open(std::function<void(const QString &id)> open) { m_open = std::move(open); }
+
+	/* The month holding `day`, `day` chosen in it; whether the node
+	 * answered. */
+	bool show_day(const QDate &day);
+	/* Ask again for the month shown, the chosen day kept. */
+	bool refresh();
+	/* WHAT A PERSON DOES, public because a headless test cannot tap: open
+	 * the row at `row` of `rows()`; whether it was one. */
+	bool open_row(int row);
+
+	/* WHAT IS ON SCREEN: the day chosen, the days of the month in bold,
+	 * each line under the grid -- "TIME  TITLE" -- and the status line. */
+	QDate chosen() const;
+	QList<QDate> marked() const;
+	QStringList rows() const;
+	QString status() const;
+
+private:
+	struct item {
+		qint64 start, end;
+		bool all_day;
+		int type;
+		QString id, title;
+	};
+
+	void fill_day();
+	/* The local days `it` falls on, within the month shown. */
+	QList<QDate> days_of(const item &it) const;
+
+	struct fzn_gui_rpc *m_rpc;
+	std::function<void(const QString &)> m_open;
+	QDate m_first;
+	QList<item> m_items;
+	QList<QDate> m_marked;
+	QString m_more; /* "N of M shown", or empty */
+	bool m_filling = false;
+
+	QCalendarWidget *m_month;
+	QListWidget *m_list;
+	QLabel *m_status;
+};
+
+#endif /* FZN_GUI_CALENDAR_VIEW_H */

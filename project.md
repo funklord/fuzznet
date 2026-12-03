@@ -83349,3 +83349,42 @@ notes-mail`, a line a message. **`gui/mail_view`** is the window, on
 - `tool/live_events.py` phase g1, against a running fuzznetd: the
   imported mail listed by its id, its time of import (it has no Date),
   its sender's name and its subject.
+
+## 1654. The calendar, as a month
+
+Step 7 of sec 1616's plan names a calendar beside the agenda. The agenda
+(sec 1639) lists a week; nothing showed which days of a month are taken,
+which is what a calendar is looked at for: a free weekend, the date of a
+trip.
+
+**`gui/calendar_view`** is a month's grid over the same `list agenda`
+(sec 1637), Monday first:
+
+- each day holding something is in bold. Something lasting several
+  days marks each of them, within the month. An end at midnight is the
+  day before's end, so a whole day marks one day, not two;
+- choosing a day lists under the grid what it holds, as the agenda
+  lists a day: its time or "All day", its title, a birthday by whose
+  (sec 1648). Nothing on it is said;
+- turning the month asks the node for that month, its first local
+  midnight to the next month's as UTC seconds. Choosing a day within
+  it asks nothing, the month's rows being kept;
+- one tap opens a row (sec 1651), handing its id to the host to show in
+  the notebook. The view edits nothing.
+
+It is Qt's own `QCalendarWidget`, which a screen reader already reads
+and the keyboard already moves, rather than a grid drawn here.
+
+**Tests:** `calendar_view_test`, against a scripted January 2030 in UTC:
+
+- the month asked from its first;
+- the days marked: a trip's three, a conference's two in this month of
+  four, an instant's, a birthday's;
+- bold on a taken day and not on a free one;
+- a day chosen listing its rows with no second ask;
+- a birthday by whose, a row opened by one tap once, and an empty day
+  said;
+- the next month asked as its own window;
+- a silent node.
+
+`qtty_render_test` renders the view.
