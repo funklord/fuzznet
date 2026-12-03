@@ -63,9 +63,12 @@ enum fzn_note_content_type {
 	FZN_NOTE_TYPE_PERSON = 0x0005,     /* an address-book entry: its title
 	                                      the name shown, its text the
 	                                      fields (pim/person.h, sec 1621) */
-	FZN_NOTE_TYPE_EVENT = 0x0006       /* a calendar event: its title the
+	FZN_NOTE_TYPE_EVENT = 0x0006,      /* a calendar event: its title the
 	                                      summary, its text the fields
 	                                      (pim/event.h, sec 1626) */
+	FZN_NOTE_TYPE_TASK = 0x0007        /* a task: its title the summary,
+	                                      its text the fields (pim/task.h,
+	                                      sec 1629) */
 };
 
 /* AN UNKNOWN CONTENT TYPE IS SHOWN, NEVER DROPPED. A user's hosts do not

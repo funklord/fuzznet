@@ -782,7 +782,7 @@ static inline uint8_t *fzn_notes_local_add_parent_ptr(situ_view_t view)
 }
 
 #define FZN_NOTES_LOCAL_ADD_CONTENT_TYPE_VALUE_MIN 1u
-#define FZN_NOTES_LOCAL_ADD_CONTENT_TYPE_VALUE_MAX 6u
+#define FZN_NOTES_LOCAL_ADD_CONTENT_TYPE_VALUE_MAX 7u
 
 /** add.content_type : u16  at AbsoluteStatic(0x20)
  * size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
@@ -2948,7 +2948,7 @@ static inline situ_err_t fzn_notes_local_message_body_add_view(situ_view_t view,
 }
 
 #define FZN_NOTES_LOCAL_MESSAGE_BODY_ADD_CONTENT_TYPE_VALUE_MIN 1u
-#define FZN_NOTES_LOCAL_MESSAGE_BODY_ADD_CONTENT_TYPE_VALUE_MAX 6u
+#define FZN_NOTES_LOCAL_MESSAGE_BODY_ADD_CONTENT_TYPE_VALUE_MAX 7u
 
 /** message.body.added, present when the discriminant selects `op.added`.
  *

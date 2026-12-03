@@ -79,14 +79,14 @@ struct note_fields {
 
 // A NOTE MADE under PARENT, zero for the top: CONTENT_TYPE the note's
 // type, 1 a note, 2 a checklist, 3 a folder, 5 an address-book entry (sec
-// 1624), 6 an event (sec 1628), as `add note|list|folder|person|event` make
-// them -- 4, an attachment, has a verb of its own and is refused here;
-// TITLE raw.
+// 1624), 6 an event (sec 1628), 7 a task (sec 1629), as `add
+// note|list|folder|person|event|task` make them -- 4, an attachment, has a
+// verb of its own and is refused here; TITLE raw.
 // Answered `added`, the new id, then a STATUS ok -- or a STATUS refusing
 // it, in the verb's words.
 struct add {
 	u8   parent[32];
-	u16  content_type [min = 1, max = 6];
+	u16  content_type [min = 1, max = 7];
 	u8   title_len;
 	u8   title[title_len];
 }

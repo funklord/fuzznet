@@ -27,6 +27,7 @@
 #include "../notes/note.h" /* fuzznet's note: types, flags, items */
 #include "../pim/person.h" /* an address-book entry, and vCard (sec 1621) */
 #include "../pim/event.h" /* a calendar event, and iCalendar (sec 1626) */
+#include "../pim/task.h" /* a task (sec 1629) */
 #include "../pim/item_lines.h" /* an item as lines (sec 1626) */
 #include "../messages/reply.h"      /* a reply, a reaction, by a line's id */
 #include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
@@ -679,7 +680,7 @@ static int sniff_one_file(const char *path) {
 	head[len] = '\0';
 	/* A CALENDAR WITH EVENTS, sec 1626, named for them; its journals are
 	 * read too. */
-	if (strstr(head, "BEGIN:VEVENT")) return IMPORT_CALENDAR;
+	if (strstr(head, "BEGIN:VEVENT") || strstr(head, "BEGIN:VTODO")) return IMPORT_CALENDAR;
 	if (strstr(head, "BEGIN:VCALENDAR") || strstr(head, "BEGIN:VJOURNAL")) return IMPORT_KNOTES;
 	/* AN ADDRESS BOOK, sec 1621. */
 	if (strstr(head, "BEGIN:VCARD")) return IMPORT_VCARD;
@@ -2495,17 +2496,19 @@ static int do_notes_show(const cli_opts_t *o) {
 		if (e != FZN_NOTE_ERR_SHORT)
 			printf("  [the rest of this list is unreadable: %s]\n",
 			       fzn_note_err_str(e));
-	} else if (v.content_type == FZN_NOTE_TYPE_PERSON || v.content_type == FZN_NOTE_TYPE_EVENT) {
+	} else if (v.content_type == FZN_NOTE_TYPE_PERSON || v.content_type == FZN_NOTE_TYPE_EVENT
+	           || v.content_type == FZN_NOTE_TYPE_TASK) {
 		/* AN ITEM's FIELDS, secs 1621 and 1626, one a line as the notebook
 		 * shows them (`pim/item_lines.h`): its text is a layout, and
 		 * printed raw it would be bytes. */
 		static char lines[4 * 256 * 1024], safe[2 * sizeof lines + 1];
 		size_t len = 0;
-		const int person = v.content_type == FZN_NOTE_TYPE_PERSON;
+		const int person = v.content_type == FZN_NOTE_TYPE_PERSON, task = v.content_type == FZN_NOTE_TYPE_TASK;
 
 		if (fzn_item_lines_write((const uint8_t *)v.text, v.text_len,
-		                         person ? fzn_person_kind_names : fzn_event_kind_names,
-		                         person ? FZN_PERSON_KIND_NAMES : FZN_EVENT_KIND_NAMES, lines, sizeof lines, &len))
+		                         person ? fzn_person_kind_names : task ? fzn_task_kind_names : fzn_event_kind_names,
+		                         person ? FZN_PERSON_KIND_NAMES : task ? FZN_TASK_KIND_NAMES : FZN_EVENT_KIND_NAMES,
+		                         lines, sizeof lines, &len))
 			printf("\n%s\n", fzn_rpc_tty_escape(lines, len, safe, sizeof safe));
 		else if (v.text_len)
 			printf("\n  [the fields do not read]\n");
@@ -2618,11 +2621,15 @@ static int do_notes_export(const cli_opts_t *o, int ical) {
 		fzn_rpc_note_open_t n;
 		size_t len = 0;
 
-		if (v.entries[i].content_type != (ical ? FZN_NOTE_TYPE_EVENT : FZN_NOTE_TYPE_PERSON)) continue;
+		const uint16_t type = v.entries[i].content_type;
+
+		/* A CALENDAR's EVENTS AND TASKS, sec 1629. */
+		if (ical ? type != FZN_NOTE_TYPE_EVENT && type != FZN_NOTE_TYPE_TASK : type != FZN_NOTE_TYPE_PERSON) continue;
 		memset(&n, 0, sizeof(n));
 		if (fzn_rpc_note_open(&g_call, NULL, v.entries[i].id, &n) != FZN_RPC_OK || n.pending
-		    || !(ical ? fzn_event_to_ical((const uint8_t *)n.title, n.title_len, (const uint8_t *)n.labels,
-		                                  n.labels_len, (const uint8_t *)n.text, n.text_len, card, sizeof(card), &len)
+		    || !(ical ? (type == FZN_NOTE_TYPE_TASK ? fzn_task_to_ical : fzn_event_to_ical)(
+		                        (const uint8_t *)n.title, n.title_len, (const uint8_t *)n.labels, n.labels_len,
+		                        (const uint8_t *)n.text, n.text_len, card, sizeof(card), &len)
 		              : fzn_person_to_vcard((const uint8_t *)n.title, n.title_len, (const uint8_t *)n.labels,
 		                                    n.labels_len, (const uint8_t *)n.text, n.text_len, card, sizeof(card),
 		                                    &len))) {

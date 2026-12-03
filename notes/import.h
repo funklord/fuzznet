@@ -134,6 +134,11 @@ fzn_notes_err_t fzn_notes_import_vcard(const uint8_t *vcf, size_t len, fzn_notes
 fzn_notes_err_t fzn_notes_import_events(const uint8_t *ics, size_t len, fzn_notes_import_fn fn, void *ctx,
                                         fzn_notes_import_refused_fn refused, void *refused_ctx);
 
+/* A CALENDAR's TASKS, sec 1629: every VTODO, each an entry of the TASK
+ * type (pim/task.h), as events are. */
+fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes_import_fn fn, void *ctx,
+                                       fzn_notes_import_refused_fn refused, void *refused_ctx);
+
 /*
  * An import in progress: where notes go, how long texts are sealed, and the
  * tally. Hand `fzn_notes_import_take` to a parser with this as its context,

@@ -13,6 +13,7 @@
 #include "../notes/text.h"
 #include "../pim/person.h"
 #include "../pim/event.h"
+#include "../pim/task.h"
 #include "../wire/bytes.h"
 #include "../wire/cmd.h"
 #include "../wire/generated/notes_local.h"
@@ -424,9 +425,10 @@ static size_t add(fzn_node_notes_t *n, uint16_t type, const uint8_t *at, size_t 
 		note.text = first;
 		note.text_len = first_len;
 	}
-	/* AN ADDRESS-BOOK ENTRY BEGINS WITH NO FIELDS, sec 1624: an entry of
-	 * none is one, and its fields are set as its text after. */
-	if (type == FZN_NOTE_TYPE_PERSON) {
+	/* AN ADDRESS-BOOK ENTRY BEGINS WITH NO FIELDS, sec 1624, and so does A
+	 * TASK, sec 1629: an item of none is one of either, and its fields are
+	 * set as its text after. */
+	if (type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_TASK) {
 		static uint8_t empty[8];
 		size_t empty_len = 0;
 		fzn_person_builder_t b;
@@ -1004,10 +1006,14 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		size_t card_len = 0;
 		const int ical = is_word(field, field_len, "ical");
 
-		if (node->content_type != (ical ? FZN_NOTE_TYPE_EVENT : FZN_NOTE_TYPE_PERSON))
-			return say(reply, cap, FZN_REPLY_ERROR, ical ? "not an event" : "not an address-book entry");
-		if (ical ? !fzn_event_to_ical(note.title, note.title_len, note.labels, note.labels_len, note.text,
-		                              note.text_len, card, sizeof(card), &card_len)
+		const int task = node->content_type == FZN_NOTE_TYPE_TASK;
+
+		/* A TASK IS ITS VTODO, sec 1629, through the same verb. */
+		if (ical ? node->content_type != FZN_NOTE_TYPE_EVENT && !task : node->content_type != FZN_NOTE_TYPE_PERSON)
+			return say(reply, cap, FZN_REPLY_ERROR, ical ? "not an event or a task" : "not an address-book entry");
+		if (ical ? !(task ? fzn_task_to_ical : fzn_event_to_ical)(note.title, note.title_len, note.labels,
+		                                                          note.labels_len, note.text, note.text_len, card,
+		                                                          sizeof(card), &card_len)
 		         : !fzn_person_to_vcard(note.title, note.title_len, note.labels, note.labels_len, note.text,
 		                                note.text_len, card, sizeof(card), &card_len))
 			return say(reply, cap, FZN_REPLY_ERROR, ical ? "the event does not write as iCalendar"
@@ -2296,8 +2302,10 @@ static void import_ics_file(fzn_notes_import_run_t *run, const char *path, const
 	}
 	(void)fzn_notes_import_knotes(ics, len, fzn_notes_import_take, run, fzn_notes_import_refuse,
 	                              run);
-	/* AND ITS EVENTS, sec 1626: a calendar holds both. */
+	/* AND ITS EVENTS, sec 1626, and ITS TASKS, sec 1629: a calendar holds
+	 * them all. */
 	(void)fzn_notes_import_events(ics, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
+	(void)fzn_notes_import_tasks(ics, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
 	free(ics);
 }
 
@@ -2470,6 +2478,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		(void)fzn_notes_import_knotes(ics, len, fzn_notes_import_take, &run,
 		                              fzn_notes_import_refuse, &run);
 		(void)fzn_notes_import_events(ics, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
+		(void)fzn_notes_import_tasks(ics, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
 		free(ics);
 	} else if (sniffed == 'v' || (!sniffed && ends_with(path, ".vcf"))) {
 		const char *base = strrchr(path, '/');
@@ -2779,6 +2788,14 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			for (fi = 0; fzn_item_field(note.text, note.text_len, fi, &field); fi++)
 				if (field.kind == FZN_EVENT_LOCATION || field.kind == FZN_EVENT_DESCRIPTION)
 					score_field(q, field.value, field.value_len, &best, &from, &from_len);
+		} else if (node->content_type == FZN_NOTE_TYPE_TASK) {
+			/* A TASK's PLACE AND WORDS, sec 1629. */
+			fzn_item_field_t field;
+			size_t fi;
+
+			for (fi = 0; fzn_item_field(note.text, note.text_len, fi, &field); fi++)
+				if (field.kind == FZN_TASK_LOCATION || field.kind == FZN_TASK_DESCRIPTION)
+					score_field(q, field.value, field.value_len, &best, &from, &from_len);
 		}
 		for (label = 0; label < fzn_note_label_count(&note); label++) {
 			const uint8_t *l;
@@ -2809,6 +2826,8 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			(void)fzn_search_facet_add(&h, "kind", "person", 6u);
 		else if (node->content_type == FZN_NOTE_TYPE_EVENT)
 			(void)fzn_search_facet_add(&h, "kind", "event", 5u);
+		else if (node->content_type == FZN_NOTE_TYPE_TASK)
+			(void)fzn_search_facet_add(&h, "kind", "task", 4u);
 		for (pass = 0; pass < 2; pass++)
 			for (label = 0; label < fzn_note_label_count(&note); label++) {
 				const uint8_t *l;
@@ -3448,10 +3467,11 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 	}
 	if (!is_word(subject, subject_len, "note") && !is_word(subject, subject_len, "folder")
 	    && !is_word(subject, subject_len, "list") && !is_word(subject, subject_len, "person")
-	    && !is_word(subject, subject_len, "event"))
+	    && !is_word(subject, subject_len, "event") && !is_word(subject, subject_len, "task"))
 		return 0;
 	if ((is_word(subject, subject_len, "folder") || is_word(subject, subject_len, "list")
-	     || is_word(subject, subject_len, "person") || is_word(subject, subject_len, "event"))
+	     || is_word(subject, subject_len, "person") || is_word(subject, subject_len, "event")
+	     || is_word(subject, subject_len, "task"))
 	    && request->parsed != FZN_VERB_ADD)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_SET
@@ -3467,6 +3487,7 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		           : is_word(subject, subject_len, "list")   ? FZN_NOTE_TYPE_LIST
 		           : is_word(subject, subject_len, "person") ? FZN_NOTE_TYPE_PERSON
 		           : is_word(subject, subject_len, "event")  ? FZN_NOTE_TYPE_EVENT
+		           : is_word(subject, subject_len, "task")   ? FZN_NOTE_TYPE_TASK
 		                                                     : FZN_NOTE_TYPE_NOTE,
 		           at, left, reply, reply_cap);
 	case FZN_VERB_SET:

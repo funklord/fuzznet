@@ -26,7 +26,7 @@ enum field : u8 unknown=error
 
 struct add size=35..290
   @0x0000   32        u8         parent  big
-  @0x0020   2         u16        content_type  big min=1 max=6
+  @0x0020   2         u16        content_type  big min=1 max=7
   @0x0022   1         u8         title_len
   @0x0023   0..255    u8         title  sized-by=title_len
 

@@ -2107,11 +2107,11 @@ static int node_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *ti
 	/* AN ADDRESS-BOOK ENTRY (5) AND AN EVENT (6), sec 1628: made by
 	 * `add person|event`, the node beginning each as one (no fields; today,
 	 * all day), its text -- an item's fields, given -- set after. */
-	const int person = content_type == 0x0005, event = content_type == 0x0006;
+	const int person = content_type == 0x0005, event = content_type == 0x0006, task = content_type == 0x0007;
 	if (skip_if_exists)
 		return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE,
 		                    "a node imports an export whole (notes_import), not a note at a time");
-	if (content_type != 0x0001 && !folder && !list && !person && !event)
+	if (content_type != 0x0001 && !folder && !list && !person && !event && !task)
 		return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "a node has no such kind of note");
 	if (!node_title_ok(title, title_len)) return node_title_refused(c);
 	if (text_len > FZN_RPC_NOTES_TEXT_MAX)
@@ -2127,6 +2127,7 @@ static int node_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *ti
 	                             : list   ? "list"
 	                             : person ? "person"
 	                             : event  ? "event"
+	                             : task   ? "task"
 	                                      : "note",
 	                             p, (int)title_len, title);
 	const char *rest = NULL;
@@ -6332,9 +6333,9 @@ int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const c
 	uint8_t row[2 + 32 + 2 + 1 + 255], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	int text = 0;
-	/* A NOTE, A LIST, A FOLDER, AN ADDRESS-BOOK ENTRY (5, sec 1624), OR AN
-	 * EVENT (6, sec 1628). */
-	if (!id || (!title && title_len) || title_len > 255 || type < 1 || type > 6 || type == 4) return encode_failed(c);
+	/* A NOTE, A LIST, A FOLDER, AN ADDRESS-BOOK ENTRY (5, sec 1624), AN
+	 * EVENT (6, sec 1628), OR A TASK (7, sec 1629). */
+	if (!id || (!title && title_len) || title_len > 255 || type < 1 || type > 7 || type == 4) return encode_failed(c);
 	if (fzn_notes_local_add_build(row, sizeof row, parent ? parent : top, type, (const uint8_t *)title,
 	                              (uint32_t)title_len, &row_len) != SITU_OK
 	    || fzn_notes_local_message_build_add(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
@@ -6348,7 +6349,8 @@ int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const c
 	size_t rest_len = 0;
 	fzn_hex_encode(parent ? parent : top, 32, hex);
 	const int n = snprintf(arg, sizeof arg, "%s %s %.*s",
-	                       type == 6   ? "event"
+	                       type == 7   ? "task"
+	                       : type == 6 ? "event"
 	                       : type == 5 ? "person"
 	                       : type == 3 ? "folder"
 	                       : type == 2 ? "list"

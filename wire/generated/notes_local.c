@@ -207,8 +207,8 @@ situ_err_t fzn_notes_local_add_check(situ_view_t view, uint32_t *which)
 		*which = FZN_NOTES_LOCAL_ADD_CONTENT_TYPE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* add.content_type [max = 6] */
-	if (fzn_notes_local_add_content_type_get(view) > 6) {
+	/* add.content_type [max = 7] */
+	if (fzn_notes_local_add_content_type_get(view) > 7) {
 		*which = FZN_NOTES_LOCAL_ADD_CONTENT_TYPE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

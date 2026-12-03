@@ -15,6 +15,7 @@ extern "C" {
 #include "../notes/note.h"
 #include "../pim/person.h"
 #include "../pim/event.h"
+#include "../pim/task.h"
 #include "../pim/item_lines.h"
 }
 
@@ -112,6 +113,12 @@ static int item_names(int type, const char *const **names, size_t *n, int (**wri
 		*names = fzn_person_kind_names;
 		*n = FZN_PERSON_KIND_NAMES;
 		*writes = fzn_person_kind_known;
+		return 1;
+	}
+	if (type == FZN_NOTE_TYPE_TASK) {
+		*names = fzn_task_kind_names;
+		*n = FZN_TASK_KIND_NAMES;
+		*writes = fzn_task_kind_known;
 		return 1;
 	}
 	if (type == FZN_NOTE_TYPE_EVENT) {
@@ -309,6 +316,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * then typed as lines. */
 	m_new_person = new QPushButton(QStringLiteral("New person"), this);
 	m_new_event = new QPushButton(QStringLiteral("New event"), this);
+	m_new_task = new QPushButton(QStringLiteral("New task"), this);
 	m_save = new QPushButton(QStringLiteral("Save"), this);
 	m_trash_button = new QPushButton(QStringLiteral("Trash"), this);
 	m_restore = new QPushButton(QStringLiteral("Restore"), this);
@@ -453,6 +461,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	edit_row->addWidget(m_new_folder);
 	edit_row->addWidget(m_new_person);
 	edit_row->addWidget(m_new_event);
+	edit_row->addWidget(m_new_task);
 	edit_row->addWidget(m_new_list);
 	edit_row->addWidget(m_save);
 	item_row->addWidget(m_item_text);
@@ -528,6 +537,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_new_folder, &QPushButton::clicked, this, [this]() { ask_new_folder(); });
 	connect(m_new_person, &QPushButton::clicked, this, [this]() { new_person(QStringLiteral("Unnamed")); });
 	connect(m_new_event, &QPushButton::clicked, this, [this]() { new_event(QStringLiteral("Untitled event")); });
+	connect(m_new_task, &QPushButton::clicked, this, [this]() { new_task(QStringLiteral("Untitled task")); });
 	connect(m_trash_button, &QPushButton::clicked, this, [this]() { trash(); });
 	connect(m_new_list, &QPushButton::clicked, this,
 	        [this]() { new_list(QStringLiteral("New list")); });
@@ -1079,7 +1089,7 @@ void fzn_notebook_view::refresh_note()
 			if (!r.pending && r.type != FZN_NOTE_TYPE_FOLDER && r.type != FZN_NOTE_TYPE_ATTACHMENT
 			    && r.type != FZN_NOTE_TYPE_LIST) {
 				/* AN ENTRY's TEXT IS ITS FIELDS, shown as lines (sec 1624). */
-				r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT
+				r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT || r.type == FZN_NOTE_TYPE_TASK
 				                 ? item_shown(r.type, QByteArray(opened.text ? opened.text : "", (int)opened.text_len))
 				                 : as_shown(QString::fromUtf8(opened.text ? opened.text : "", (int)opened.text_len));
 				r.body_known = true;
@@ -1142,7 +1152,7 @@ void fzn_notebook_view::refresh_note()
 						QFile in(path);
 
 						if (in.open(QIODevice::ReadOnly))
-							r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT
+							r.body = r.type == FZN_NOTE_TYPE_PERSON || r.type == FZN_NOTE_TYPE_EVENT || r.type == FZN_NOTE_TYPE_TASK
 							                 ? item_shown(r.type, in.readAll())
 							                                        : as_shown(QString::fromUtf8(in.readAll()));
 						r.body_known = true;
@@ -1160,7 +1170,9 @@ void fzn_notebook_view::refresh_note()
 			if (!keep_title)
 				m_title->setText(m_title_read);
 			m_is_list = type == FZN_NOTE_TYPE_LIST;
-			m_item_type = type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT ? type : 0;
+			m_item_type = type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK
+			                      ? type
+			                      : 0;
 			/* NOT HERE YET, sec 514: there is no content to show, and an
 			 * edit of it the node would refuse. It can still be moved,
 			 * pinned or trashed. */
@@ -1254,6 +1266,7 @@ void fzn_notebook_view::refresh_note()
 	m_new_folder->setEnabled(editing);
 	m_new_person->setEnabled(editing);
 	m_new_event->setEnabled(editing);
+	m_new_task->setEnabled(editing);
 	m_save->setEnabled(editing && have && !pending);
 	m_trash_button->setEnabled(editing && have && !m_trash);
 	m_restore->setEnabled(editing && have && m_trash);
@@ -1593,6 +1606,28 @@ bool fzn_notebook_view::new_note(const QString &title)
 	refresh_note();
 	refresh_shares();
 	say(QStringLiteral("Made the note %1.").arg(one_line));
+	return true;
+}
+
+/* A TASK, sec 1629: made with its summary and no fields -- a to-do needs
+ * no date -- then opened, its due day and the rest edited as lines. */
+bool fzn_notebook_view::new_task(const QString &summary)
+{
+	QString id;
+	QString one_line = QString(summary).replace(QLatin1Char('\n'), QLatin1Char(' '));
+
+	if (shared() || one_line.isEmpty())
+		return false;
+	if (note_add(FZN_NOTE_TYPE_TASK, one_line, &id) != 1) {
+		fail(QStringLiteral("The task was not made: %1").arg(id));
+		return false;
+	}
+	m_open = id;
+	m_viewing = -1;
+	refresh_list();
+	refresh_note();
+	refresh_shares();
+	say(QStringLiteral("Made the task %1.").arg(one_line));
 	return true;
 }
 

@@ -606,6 +606,26 @@ static void test_an_event_is_made_and_edited_as_lines(void)
 	CHECK(w.open_note(entry) && w.body_text() == lines, "and the event is as it was");
 }
 
+/* A TASK, sec 1629: made with no fields, a due day and a priority saved as
+ * lines and read back. */
+static void test_a_task_is_made_and_edited_as_lines(void)
+{
+	const QString lines = QStringLiteral("due: 20250415\npriority: 1\ndescription: the forms");
+	QString entry;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_task(QStringLiteral("Taxes")) && w.title_text() == QStringLiteral("Taxes") && w.body_text().isEmpty()
+	              && w.editable(),
+	      "a task is made with no fields and opened to edit");
+	entry = w.open_id();
+	w.findChild<QPlainTextEdit *>()->setPlainText(lines);
+	CHECK(w.save(), "its due day, priority and words are saved");
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && w.body_text() == lines, "and read back as the same lines");
+}
+
 static void test_the_trash_is_its_own_view(void)
 {
 	QString a, b;
@@ -1625,6 +1645,7 @@ int main(int argc, char **argv)
 	test_notes_are_made_saved_and_read_back();
 	test_an_address_book_entry_is_edited_as_lines();
 	test_an_event_is_made_and_edited_as_lines();
+	test_a_task_is_made_and_edited_as_lines();
 	test_the_trash_is_its_own_view();
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();

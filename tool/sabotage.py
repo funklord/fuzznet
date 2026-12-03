@@ -6865,7 +6865,7 @@ SABOTAGES = [
 	(
 		"import-run-dedups",
 		"notes/import.c",
-		"\tif (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON || e->content_type == FZN_NOTE_TYPE_EVENT) {\n\t\tint before = imported_before(run, e);\n",
+		"\tif (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON || e->content_type == FZN_NOTE_TYPE_EVENT\n\t    || e->content_type == FZN_NOTE_TYPE_TASK) {\n\t\tint before = imported_before(run, e);\n",
 		"\tif (0) {\n\t\tint before = imported_before(run, e);\n",
 		"a second import of the same export doubles every note -- sec 429",
 	),
@@ -7530,8 +7530,8 @@ SABOTAGES = [
 	(
 		"notes-add-person-without-fields",
 		'node/notes.c',
-		"\tif (type == FZN_NOTE_TYPE_PERSON) {",
-		"\tif (0 && type == FZN_NOTE_TYPE_PERSON) {",
+		"\tif (type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_TASK) {",
+		"\tif (0 && (type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_TASK)) {",
 		"a new address-book entry is refused for having no text, so none can be made by hand -- sec 1624",
 	),
 	(
@@ -13339,6 +13339,34 @@ SABOTAGES = [
 		"a Latin-1 address is stored as bytes that are not UTF-8, and shows as replacement characters -- sec 1622",
 	),
 	(
+		"event-ical-reads-no-start",
+		'pim/event_ical.c',
+		"\t{ \"DTSTART\", FZN_EVENT_START, 0, 1, 0 },",
+		"\t{ \"X-NOT-START\", FZN_EVENT_START, 0, 1, 0 },",
+		"no event's start is read, so every calendar imports as refusals -- sec 1629",
+	),
+	(
+		"task-shape-takes-any-text",
+		'pim/task.c',
+		"\treturn fzn_item_valid(body, len);",
+		"\t(void)body;\n\t(void)len;\n\treturn 1;",
+		"a task whose text is no item is written, and reads as fields on no host -- sec 1629",
+	),
+	(
+		"task-ical-reads-no-due",
+		'pim/task_ical.c',
+		"\t{ \"DUE\", FZN_TASK_DUE, 0, 1, 0 },",
+		"\t{ \"X-NOT-DUE\", FZN_TASK_DUE, 0, 1, 0 },",
+		"a task's due day is read as a property this build does not map, and never shows as due -- sec 1629",
+	),
+	(
+		"ical-reads-another-component",
+		'pim/ical.c',
+		"\t\tif (is_marker(&l, \"BEGIN\", c->name)) {",
+		"\t\tif (fzn_content_line_is(&l, \"BEGIN\") && !is_marker(&l, \"BEGIN\", \"VALARM\")) {",
+		"a calendar's tasks are read as events and its events as tasks -- sec 1629",
+	),
+	(
 		"event-made-without-a-start",
 		'node/notes.c',
 		"\tif (type == FZN_NOTE_TYPE_EVENT) {",
@@ -13347,9 +13375,9 @@ SABOTAGES = [
 	),
 	(
 		"event-all-day-without-value-date",
-		'pim/event_ical.c',
-		"\t\tif (MAPPED[m].zoned && !f.type_len && f.value_len == 8u) {",
-		"\t\tif (0 && MAPPED[m].zoned && !f.type_len && f.value_len == 8u) {",
+		'pim/ical.c',
+		"\t\tif (c->map[m].zoned && !f.type_len && f.value_len == 8u) {",
+		"\t\tif (0 && c->map[m].zoned && !f.type_len && f.value_len == 8u) {",
 		"an all-day start is written without VALUE=DATE, which a strict calendar refuses -- sec 1628",
 	),
 	(
@@ -13368,9 +13396,9 @@ SABOTAGES = [
 	),
 	(
 		"event-start-loses-its-zone",
-		'pim/event_ical.c',
-		"\t\t\tif (MAPPED[i].zoned && param_is(&l->param[p], \"TZID\")) {",
-		"\t\t\tif (0 && MAPPED[i].zoned && param_is(&l->param[p], \"TZID\")) {",
+		'pim/ical.c',
+		"\t\t\tif (e->c->map[i].zoned && param_is(&l->param[p], \"TZID\")) {",
+		"\t\t\tif (0 && e->c->map[i].zoned && param_is(&l->param[p], \"TZID\")) {",
 		"an event's start is kept without its time zone, so a meeting at 09:00 in Stockholm is read as one at 09:00 nowhere -- sec 1626",
 	),
 	(
@@ -13404,7 +13432,7 @@ SABOTAGES = [
 	(
 		"person-import-dedupe-by-creation-time",
 		'notes/import.c',
-		"\t\t    || (e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT\n\t\t        && meta.created_at_ms != e->created_at_ms))",
+		"\t\t    || (e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT\n\t\t        && e->content_type != FZN_NOTE_TYPE_TASK && meta.created_at_ms != e->created_at_ms))",
 		"\t\t    || meta.created_at_ms != e->created_at_ms)",
 		"an address book imported twice is imported twice, every entry a duplicate -- sec 1621",
 	),

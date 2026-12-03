@@ -6,6 +6,7 @@
 #include "../../session/commitment.h"
 #include "../../pim/person.h"
 #include "../../pim/event.h"
+#include "../../pim/task.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -357,7 +358,7 @@ static void test_writable_is_narrower_than_known(void)
 	/* NOTHING WRITABLE THAT IS NOT KNOWN, over the registry and past it. */
 	{
 		int wider = 0;
-		for (unsigned t = 0; t <= 0x0007u; t++)
+		for (unsigned t = 0; t <= 0x0008u; t++)
 			if (fzn_note_type_writable((uint16_t)t) && !fzn_note_type_known((uint16_t)t)) wider++;
 		CHECK(wider == 0);
 	}
@@ -425,6 +426,12 @@ static void test_a_person_is_a_name_and_an_entry(void)
 	n.text_len = len;
 	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_EVENT, &n) == FZN_NOTE_OK);
 	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_EVENT) == 1);
+	/* A TASK, sec 1629: any item, no date needed; plain text is none. */
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_TASK, &n) == FZN_NOTE_OK);
+	n.text = (const uint8_t *)"plain";
+	n.text_len = 5u;
+	CHECK(fzn_note_shape_ok(FZN_NOTE_TYPE_TASK, &n) == FZN_NOTE_ERR_PARTITION);
+	CHECK(fzn_note_type_writable(FZN_NOTE_TYPE_TASK) == 1);
 }
 
 /*

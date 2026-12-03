@@ -9,6 +9,7 @@
 #include "../pim/content_line.h"
 #include "../pim/person.h"
 #include "../pim/event.h"
+#include "../pim/task.h"
 
 #include <string.h>
 
@@ -579,10 +580,17 @@ fzn_notes_err_t fzn_notes_import_vcard(const uint8_t *vcf, size_t len, fzn_notes
 
 /* ---- events, sec 1626 ---------------------------------------------------- */
 
+/* AN EVENT OR A TASK, as the run says: `struct item_run` carries the type. */
+struct item_run {
+	struct vcard_run v;
+	uint16_t type;
+};
+
 static int event_take(void *ctx, const uint8_t *summary, size_t summary_len, const uint8_t *cats, size_t cats_len,
                       const uint8_t *body, size_t body_len)
 {
-	struct vcard_run *v = ctx;
+	struct item_run *ir = ctx;
+	struct vcard_run *v = &ir->v;
 	fzn_notes_import_entry_t e;
 
 	if (cats_len > FZN_NOTE_LABELS_MAX) {
@@ -590,7 +598,7 @@ static int event_take(void *ctx, const uint8_t *summary, size_t summary_len, con
 		return 0;
 	}
 	memset(&e, 0, sizeof(e));
-	e.content_type = FZN_NOTE_TYPE_EVENT;
+	e.content_type = ir->type;
 	e.title = summary;
 	e.title_len = title_cut(summary, summary_len < FZN_NOTE_TITLE_MAX ? summary_len : FZN_NOTE_TITLE_MAX);
 	e.text = body;
@@ -600,22 +608,32 @@ static int event_take(void *ctx, const uint8_t *summary, size_t summary_len, con
 	return v->fn(v->ctx, &e) ? 1 : 0;
 }
 
-static void event_refused(void *ctx, fzn_event_refusal_t why, const uint8_t *summary, size_t summary_len)
+static void event_refused(void *ctx, fzn_ical_refusal_t why, const uint8_t *summary, size_t summary_len)
 {
-	struct vcard_run *v = ctx;
+	struct vcard_run *v = &((struct item_run *)ctx)->v;
 
 	refuse(v->refused, v->refused_ctx,
-	       why == FZN_EVENT_TOO_LONG ? FZN_NOTES_IMPORT_TOO_LONG : FZN_NOTES_IMPORT_UNPARSED, summary, summary_len);
+	       why == FZN_ICAL_TOO_LONG ? FZN_NOTES_IMPORT_TOO_LONG : FZN_NOTES_IMPORT_UNPARSED, summary, summary_len);
 }
 
 fzn_notes_err_t fzn_notes_import_events(const uint8_t *ics, size_t len, fzn_notes_import_fn fn, void *ctx,
                                         fzn_notes_import_refused_fn refused, void *refused_ctx)
 {
-	struct vcard_run v = { fn, ctx, refused, refused_ctx };
+	struct item_run ir = { { fn, ctx, refused, refused_ctx }, FZN_NOTE_TYPE_EVENT };
 
 	if (!ics || !fn)
 		return FZN_NOTES_ERR_MALFORMED;
-	return fzn_event_from_ical(ics, len, event_take, &v, event_refused, &v) ? FZN_NOTES_OK : FZN_NOTES_ERR_FULL;
+	return fzn_event_from_ical(ics, len, event_take, &ir, event_refused, &ir) ? FZN_NOTES_OK : FZN_NOTES_ERR_FULL;
+}
+
+fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes_import_fn fn, void *ctx,
+                                       fzn_notes_import_refused_fn refused, void *refused_ctx)
+{
+	struct item_run ir = { { fn, ctx, refused, refused_ctx }, FZN_NOTE_TYPE_TASK };
+
+	if (!ics || !fn)
+		return FZN_NOTES_ERR_MALFORMED;
+	return fzn_task_from_ical(ics, len, event_take, &ir, event_refused, &ir) ? FZN_NOTES_OK : FZN_NOTES_ERR_FULL;
 }
 
 /* ---- the run ------------------------------------------------------------- */
@@ -672,7 +690,7 @@ static int imported_before(const fzn_notes_import_run_t *run,
 		                       view->nodes[i].content_len, &meta)
 		            != FZN_NOTE_OK
 		    || (e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT
-		        && meta.created_at_ms != e->created_at_ms))
+		        && e->content_type != FZN_NOTE_TYPE_TASK && meta.created_at_ms != e->created_at_ms))
 			continue;
 		switch (fzn_notes_read(run->author->store, run->author->open, run->author->text_ctx,
 		                       &view->nodes[i], &meta, payload, sizeof(payload), &note)) {
@@ -682,7 +700,8 @@ static int imported_before(const fzn_notes_import_run_t *run,
 			 * time to tell them apart. */
 			if (note.title_len == e->title_len
 			    && memcmp(note.title, e->title, e->title_len) == 0
-			    && ((e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT)
+			    && ((e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT
+			         && e->content_type != FZN_NOTE_TYPE_TASK)
 			        || (view->nodes[i].content_type == e->content_type && note.text_len == e->text_len
 			            && memcmp(note.text, e->text, e->text_len) == 0)))
 				return 1;
@@ -722,7 +741,8 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	fzn_notes_err_t err;
 
 	/* AN ITEM IS LOOKED FOR BY ITS FIELDS, dated or not (secs 1621, 1626). */
-	if (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON || e->content_type == FZN_NOTE_TYPE_EVENT) {
+	if (e->created_at_ms || e->content_type == FZN_NOTE_TYPE_PERSON || e->content_type == FZN_NOTE_TYPE_EVENT
+	    || e->content_type == FZN_NOTE_TYPE_TASK) {
 		int before = imported_before(run, e);
 
 		if (before > 0) {
@@ -761,7 +781,8 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	if (e->attachments)
 		run->attached++;
 	/* UNDATED is a note's lack; a card has no creation time to lack. */
-	if (!e->created_at_ms && e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT)
+	if (!e->created_at_ms && e->content_type != FZN_NOTE_TYPE_PERSON && e->content_type != FZN_NOTE_TYPE_EVENT
+	    && e->content_type != FZN_NOTE_TYPE_TASK)
 		run->undated++;
 	return 0;
 }

@@ -110,6 +110,8 @@ public:
 	/* A calendar event, sec 1628: made on today's date, all day, its fields
 	 * then edited as lines. */
 	bool new_event(const QString &summary);
+	/* A task, sec 1629: made with no fields, then edited as lines. */
+	bool new_task(const QString &summary);
 	/* CHECKLISTS, sec 442: a list's items are lines `[ ] text` and
 	 * `[x] text` in the body, which is read-only for a list; they change
 	 * one at a time through these. */
@@ -298,6 +300,7 @@ private:
 	QPushButton *m_new_folder;
 	QPushButton *m_new_person;
 	QPushButton *m_new_event;
+	QPushButton *m_new_task;
 	QPushButton *m_save;
 	QPushButton *m_trash_button;
 	QPushButton *m_restore;

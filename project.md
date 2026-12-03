@@ -58,7 +58,7 @@ listener port spans (`150e3106`).
   and the address book's entries with vCard in and out, made and
   edited in the notebook (secs 1621-1624), one field layout for every
   item (sec 1625), and calendar events with iCalendar in and out (sec
-  1626), made by hand (sec 1628). Next: tasks, alarms. The
+  1626), made by hand (sec 1628), and tasks (sec 1629). Next: alarms. The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -82176,3 +82176,63 @@ off as well.
   - lines with no start refused, the event left as it was.
 - Sabotage: an event made with no start, and an all-day start without
   its `VALUE=DATE`. Both run by hand and caught.
+
+## 1629. Tasks, and one iCalendar reader for every component
+
+**Tasks** are the calendar's other item (sec 1616). A task is a note of
+a new type, `FZN_NOTE_TYPE_TASK` (7). Its title is its SUMMARY, its
+labels its CATEGORIES, and its text an item (sec 1625) with a task's
+kinds (`pim/task.h`):
+
+- due, start, completed;
+- status, priority, percent;
+- rule, description, location;
+- uid, url, alarm, other.
+
+A task needs no date, since a to-do with no due day is still one. So
+its shape is any item, as an address-book entry's is. `add task PARENT
+SUMMARY`, the binary add with type 7, both client add paths, and the
+notebook's "New task" button make one with no fields. Its due day and
+the rest are then edited as lines (sec 1626).
+
+**One reader for VEVENT and VTODO.** Sec 1626's iCalendar code was an
+event's. A task needs the same: TEXT values unescaped, times with their
+TZIDs, an alarm's lines, unmapped properties kept as they came. So
+`pim/event_ical.c` became `pim/ical.c`, a reader and writer driven by a
+component's table (`pim/ical.h`). The table gives the component's
+name, which property is which kind and how its value is kept, the alarm
+and other kinds, and what makes a body valid. `pim/event_ical.c` and
+`pim/task_ical.c` are each a table and two calls. The event's API is
+unchanged: its refusal and callback types are now aliases of the
+component's. A journal, sec 429's, could become a third table when
+KNotes' importer is brought onto it.
+
+**Where tasks go:**
+
+- An iCalendar file's VTODOs are imported beside its VEVENTs and
+  VJOURNALs.
+- `get note ID ical` writes a task as its VTODO.
+- `fuzznet notes-export-ical` writes a folder's events and tasks in
+  one VCALENDAR.
+- Search scores a task's description and location, with the facet
+  `kind=task`.
+- The CLI names a file holding only tasks "Calendar", as one holding
+  events.
+
+**Tests:**
+
+- `event_test` reads the sample's VTODO through the same reader: its
+  start, and a due day that is a date. It is written back as a VTODO,
+  its due day `VALUE=DATE`, read again the same, and shown as lines in
+  a task's kinds. The sixteen event checks pass unchanged over the
+  table-driven reader.
+- `notes_test`:
+  - the calendar fixture gains a VTODO, imported, recognised again,
+    found by its words as a task and written out as a VTODO;
+  - `add task` makes a type-7 note with no fields.
+- `note_test` checks the TASK shape.
+- `notebook_view_test`: a new task's due day, priority and words saved
+  as lines and read back.
+- Sabotage: five entries for the new and moved files, all run by hand.
+  The task's DUE mapping was missed until the sample's VTODO gained a
+  due day. Four entries were repointed for the move and caught again.

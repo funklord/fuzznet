@@ -12,6 +12,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "../event.h"
+#include "../task.h"
 #include "../item_lines.h"
 #include "../recur.h"
 #include "../tz.h"
@@ -90,7 +91,7 @@ static const char ICS[] =
         "END:VEVENT\r\n"
         "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20251224\r\nSUMMARY:Christmas Eve\r\nEND:VEVENT\r\n"
         "BEGIN:VEVENT\r\nSUMMARY:No start\r\nEND:VEVENT\r\n"
-        "BEGIN:VTODO\r\nSUMMARY:A task\r\nDTSTART:20250101T000000Z\r\nEND:VTODO\r\n"
+        "BEGIN:VTODO\r\nSUMMARY:A task\r\nDTSTART:20250101T000000Z\r\nDUE;VALUE=DATE:20250120\r\nEND:VTODO\r\n"
         "END:VCALENDAR\r\n";
 
 static int field(const struct taken *t, int kind, fzn_item_field_t *out)
@@ -251,6 +252,39 @@ static void test_lines(void)
 	      "a kind a newer host wrote is shown as #20 and kept by an edit");
 }
 
+/* A TASK, sec 1629: the file's VTODO read through the same component
+ * reader, its start kept with its kind, written back as a VTODO and read
+ * again the same, and shown as lines in a task's kinds. */
+static void test_task(void)
+{
+	static char out[4096], cal[4200], text[1024];
+	static struct taken first;
+	fzn_item_field_t f;
+	size_t len = 0, n;
+
+	n_got = n_refused = 0;
+	CHECK(fzn_task_from_ical((const uint8_t *)ICS, sizeof(ICS) - 1u, take, NULL, refused, NULL) && n_got == 1u
+	              && n_refused == 0u && is(got[0].summary, got[0].summary_len, "A task")
+	              && field(&got[0], FZN_TASK_START, &f) && is(f.value, f.value_len, "20250101T000000Z")
+	              && field(&got[0], FZN_TASK_DUE, &f) && f.type_len == 0u && is(f.value, f.value_len, "20250120"),
+	      "the VTODO read as a task, its start and its due day, the events passed over");
+	first = got[0];
+	CHECK(fzn_task_to_ical(first.summary, first.summary_len, first.labels, first.labels_len, first.body, first.body_len,
+	                       out, sizeof(out), &len)
+	              && !strncmp(out, "BEGIN:VTODO\r\n", 13u) && strstr(out, "DUE;VALUE=DATE:20250120\r\n")
+	              && strstr(out, "END:VTODO\r\n"),
+	      "written as a VTODO, its due day a date");
+	n = (size_t)snprintf(cal, sizeof(cal), "BEGIN:VCALENDAR\r\n%sEND:VCALENDAR\r\n", out);
+	n_got = 0;
+	CHECK(fzn_task_from_ical((const uint8_t *)cal, n, take, NULL, refused, NULL) && n_got == 1u
+	              && got[0].body_len == first.body_len && memcmp(got[0].body, first.body, first.body_len) == 0,
+	      "and read back the same task");
+	CHECK(fzn_item_lines_write(first.body, first.body_len, fzn_task_kind_names, FZN_TASK_KIND_NAMES, text, sizeof(text),
+	                           &len)
+	              && strcmp(text, "start: 20250101T000000Z\ndue: 20250120") == 0,
+	      "shown as lines in a task's kinds");
+}
+
 static uint32_t next_rand(uint32_t *seed)
 {
 	*seed = (*seed * 1103515245u) + 12345u;
@@ -301,6 +335,7 @@ int main(void)
 	test_round_trip();
 	test_with_recurrence_and_zones();
 	test_lines();
+	test_task();
 	test_mangled();
 	if (failures) {
 		fprintf(stderr, "event_test: %d of %d checks failed\n", failures, checks);

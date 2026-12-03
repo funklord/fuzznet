@@ -22,6 +22,7 @@
 #define FZN_PIM_EVENT_H
 
 #include "item.h"
+#include "ical.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -53,17 +54,17 @@ extern const char *const fzn_event_kind_names[FZN_EVENT_KIND_NAMES];
 /* Whether `len` bytes are an event: one item, with a start. */
 int fzn_event_valid(const uint8_t *body, size_t len);
 
-typedef enum fzn_event_refusal {
-	FZN_EVENT_UNPARSED = 1, /* no start, no END, a line not in the grammar */
-	FZN_EVENT_TOO_LONG = 2  /* a line or a value past what an item holds */
-} fzn_event_refusal_t;
+/* WHY AN EVENT WAS REFUSED, and the callbacks: an iCalendar component's
+ * (`pim/ical.h`, sec 1629) -- UNPARSED for no start, no END, a line not in
+ * the grammar; TOO_LONG for a line or value past what an item holds. */
+typedef fzn_ical_refusal_t fzn_event_refusal_t;
+#define FZN_EVENT_UNPARSED FZN_ICAL_UNPARSED
+#define FZN_EVENT_TOO_LONG FZN_ICAL_TOO_LONG
+typedef fzn_ical_take_fn fzn_event_take_fn;
+typedef fzn_ical_refused_fn fzn_event_refused_fn;
 
-/* One event read: its summary, its categories NUL-separated, its body.
- * Return nonzero to stop. */
-typedef int (*fzn_event_take_fn)(void *ctx, const uint8_t *summary, size_t summary_len, const uint8_t *labels,
-                                 size_t labels_len, const uint8_t *body, size_t body_len);
-typedef void (*fzn_event_refused_fn)(void *ctx, fzn_event_refusal_t why, const uint8_t *summary,
-                                     size_t summary_len);
+/* VEVENT as `pim/ical.h` reads and writes it. */
+extern const fzn_ical_component_t fzn_event_ical;
 
 /* Each VEVENT of `len` bytes of iCalendar, taken or refused; 1, or 0 when
  * `take` stopped it. */

@@ -7,6 +7,7 @@
 #include "../session/commitment.h"
 #include "../pim/person.h"
 #include "../pim/event.h"
+#include "../pim/task.h"
 
 #include "../wire/bytes.h"
 
@@ -23,6 +24,7 @@ int fzn_note_type_known(uint16_t content_type)
 	case FZN_NOTE_TYPE_ATTACHMENT:
 	case FZN_NOTE_TYPE_PERSON:
 	case FZN_NOTE_TYPE_EVENT:
+	case FZN_NOTE_TYPE_TASK:
 		return 1;
 	default:
 		/* Including the reserved type, and every type a newer host may
@@ -39,9 +41,11 @@ int fzn_note_type_writable(uint16_t content_type)
 	case FZN_NOTE_TYPE_FOLDER:
 	/* WRITABLE SINCE sec 1000: a file in a folder, for browsing. */
 	case FZN_NOTE_TYPE_ATTACHMENT:
-	/* AND sec 1621: an address-book entry; and sec 1626, an event. */
+	/* AND sec 1621: an address-book entry; sec 1626, an event; sec 1629, a
+	 * task. */
 	case FZN_NOTE_TYPE_PERSON:
 	case FZN_NOTE_TYPE_EVENT:
+	case FZN_NOTE_TYPE_TASK:
 		return 1;
 	default:
 		return 0;
@@ -96,6 +100,12 @@ fzn_note_err_t fzn_note_shape_ok(uint16_t content_type, const fzn_note_t *note)
 		 * would list on none. A summary may be empty, as iCalendar's
 		 * may. */
 		if (!note->text || !fzn_event_valid(note->text, note->text_len))
+			return FZN_NOTE_ERR_PARTITION;
+		return FZN_NOTE_OK;
+	case FZN_NOTE_TYPE_TASK:
+		/* ITS FIELDS, sec 1629: a to-do needs no date, but its text is an
+		 * item's or it reads as fields on no host. */
+		if (!note->text || !fzn_task_valid(note->text, note->text_len))
 			return FZN_NOTE_ERR_PARTITION;
 		return FZN_NOTE_OK;
 	default:

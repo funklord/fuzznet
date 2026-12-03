@@ -1905,6 +1905,7 @@ static void test_import_vcard(void)
 		                          "SUMMARY:Planning\r\nLOCATION:Room Tegner\r\nEND:VEVENT\r\n"
 		                          "BEGIN:VEVENT\r\nSUMMARY:No start\r\nEND:VEVENT\r\n"
 		                          "BEGIN:VJOURNAL\r\nSUMMARY:A journal\r\nEND:VJOURNAL\r\n"
+		                          "BEGIN:VTODO\r\nSUMMARY:Laundry\r\nDESCRIPTION:whites first\r\nEND:VTODO\r\n"
 		                          "END:VCALENDAR\r\n";
 		char cal[96], eline[256], ev[65];
 		size_t k;
@@ -1914,10 +1915,24 @@ static void test_import_vcard(void)
 		efd = mkstemp(cal);
 		CHECK(efd >= 0 && close(efd) == 0 && put_file(cal, ics, sizeof(ics) - 1u), "fixture: a calendar");
 		snprintf(eline, sizeof(eline), "add import %s %s", folder, cal);
-		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 1 1 0 0 0", 13u),
-		      "its event and its journal imported, the journal undated, the event with no start refused");
-		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 1 1 1 0 0 0", 13u),
-		      "again: the event recognised by its fields, the undated journal imported again as sec 440 has it");
+		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 1 1 0 0 0", 13u),
+		      "its event, its task (sec 1629) and its journal imported, the journal undated, the event with no "
+		      "start refused");
+		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 2 1 1 0 0 0", 13u),
+		      "again: the event and the task recognised by their fields, the undated journal imported again as "
+		      "sec 440 has it");
+		CHECK(fzn_search_query_init(&q, "whites", 6u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
+		              && hits[0].n_facets >= 1u && !strcmp(hits[0].facets[0].value, "task"),
+		      "the task is found by its words, as a task");
+		{
+			char tk[65], tline[160];
+
+			for (k = 0; k < 32u && count; k++)
+				snprintf(tk + 2u * k, 3u, "%02x", hits[0].key[k]);
+			snprintf(tline, sizeof(tline), "get note %s ical", tk);
+			CHECK(ask(tline) == FZN_REPLY_OK && has("BEGIN:VTODO%0d%0aSUMMARY:Laundry"), "and written out as a VTODO");
+		}
 		CHECK(fzn_search_query_init(&q, "tegner", 6u, 10u)
 		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
 		              && hits[0].n_facets >= 1u && !strcmp(hits[0].facets[0].value, "event"),
@@ -1931,6 +1946,18 @@ static void test_import_vcard(void)
 		snprintf(eline, sizeof(eline), "get note %s vcard", ev);
 		CHECK(ask(eline) == FZN_REPLY_ERROR, "an event is no address-book entry");
 		CHECK(unlink(cal) == 0, "cleanup: the calendar");
+	}
+	/* A NEW TASK, sec 1629: `add task`, with no fields, out as a VTODO. */
+	{
+		char made[65], tline[160];
+
+		snprintf(tline, sizeof(tline), "add task %s Taxes", folder);
+		CHECK(ask(tline) == FZN_REPLY_OK, "a task is added");
+		take_id(made);
+		snprintf(tline, sizeof(tline), "get note %s", made);
+		CHECK(ask(tline) == FZN_REPLY_OK && !strncmp(detail_of(), "7 0 ", 4u), "of the TASK type");
+		snprintf(tline, sizeof(tline), "get note %s ical", made);
+		CHECK(ask(tline) == FZN_REPLY_OK && has("BEGIN:VTODO%0d%0aSUMMARY:Taxes%0d%0aEND:VTODO"), "with no fields");
 	}
 	/* A NEW EVENT, sec 1628: `add event`, on today's date, all day; a text
 	 * that is no event refused. */
