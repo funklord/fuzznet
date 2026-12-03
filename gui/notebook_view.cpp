@@ -5,6 +5,7 @@
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "combo.h"
+#include "size_words.h"
 
 #include "rpc_ask.h"
 
@@ -928,16 +929,6 @@ void fzn_notebook_view::on_event(const QString &subject, const QString &name)
 		m_alarm(name, title);
 }
 
-/* A SIZE a person reads. */
-static QString size_words(uint64_t n)
-{
-	if (n < 1024u)
-		return QStringLiteral("%1 bytes").arg(n);
-	if (n < 1024u * 1024u)
-		return QStringLiteral("%1 KiB").arg((n + 512u) / 1024u);
-	return QStringLiteral("%1 MiB").arg((double)n / (1024.0 * 1024.0), 0, 'f', 1);
-}
-
 void fzn_notebook_view::show_parts(bool mail)
 {
 	static fzn_rpc_mail_part_t parts[64];
@@ -969,7 +960,7 @@ void fzn_notebook_view::show_parts(bool mail)
 		                         .arg(name.isEmpty() ? QStringLiteral("unnamed") : name,
 		                              QString::fromUtf8(parts[i].type),
 		                              parts[i].size == FZN_RPC_PART_SIZE_UNKNOWN ? QStringLiteral("size not known here")
-		                                                                         : size_words(parts[i].size)));
+		                                                                         : fzn_size_words(parts[i].size)));
 	}
 	m_parts_bar->show();
 }
