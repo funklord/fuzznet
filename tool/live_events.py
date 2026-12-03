@@ -21,6 +21,8 @@ One daemon over one store, and clients of its local socket:
        catalogue assertion raises `event catalog` once
     e  `add event PARENT SUMMARY` makes a calendar event, a 64-hex parent being
        no subject, and `add event SUBJECT` still publishes one (sec 1631)
+    f  an imported event's alarm three seconds off is said, `event alarm ID`,
+       once as it comes (sec 1632)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
 come; against one that blocks on a subscriber, phase b does.
@@ -281,6 +283,28 @@ def main(argv):
 					raise failed("e: an event published answered %r" % reply)
 				print("livecheck: e: add event with a parent made a calendar event, and one with a "
 				      "subject was still published")
+
+				# f: AN ALARM SAID AS IT COMES, sec 1632: an event whose alarm
+				# is three seconds off is imported, and each subscriber is told
+				# `event alarm ID` once, the note's id.
+				when = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(time.time() + 3))
+				ics = os.path.join(scratch, "alarm.ics")
+				with open(ics, "w") as f:
+					f.write("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20300101T120000Z\r\n"
+					        "SUMMARY:Soon\r\nBEGIN:VALARM\r\nTRIGGER;VALUE=DATE-TIME:%s\r\n"
+					        "END:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" % when)
+				for sub in subs:
+					sub.lines_within(0.5)
+				reply = ask(sock, "add import %s %s" % ("0" * 64, ics))
+				if not reply.startswith("ok 1 "):
+					raise failed("f: the calendar imported answered %r" % reply)
+				soonest = ask(sock, "get alarm").split()
+				if len(soonest) != 4 or soonest[0] != "ok":
+					raise failed("f: get alarm answered %r" % soonest)
+				got = [l for l in subs[0].lines_within(8.0) if l.startswith("event alarm")]
+				if got != ["event alarm " + soonest[2]]:
+					raise failed("f: the alarm was said as %r, the soonest being %r" % (got, soonest))
+				print("livecheck: f: an event's alarm was said once as it came, by the note's id")
 			finally:
 				for sub in subs:
 					sub.close()

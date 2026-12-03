@@ -14,6 +14,7 @@
 #include "../pim/person.h"
 #include "../pim/event.h"
 #include "../pim/task.h"
+#include "../pim/alarm.h"
 #include "../wire/bytes.h"
 #include "../wire/cmd.h"
 #include "../wire/generated/notes_local.h"
@@ -30,6 +31,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define ID_HEX (FZN_TREE_ID_LEN * 2u)
@@ -3355,6 +3357,118 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
                           const fzn_request_t *request, char *reply, size_t reply_cap);
 
+/* THE HOST's ZONE, sec 1632, for a floating time: TZ's, loaded once; NULL,
+ * UTC, where TZ is unset or names no zone this host holds. */
+static const fzn_tz_t *host_zone(void)
+{
+	static fzn_tz_t zone;
+	static int tried, held;
+	const char *name;
+
+	if (!tried) {
+		tried = 1;
+		name = getenv("TZ");
+		if (name && *name == ':')
+			name++;
+		held = name && *name && fzn_tz_load(name, &zone) == FZN_TZ_OK;
+	}
+	return held ? &zone : NULL;
+}
+
+/* ---- the alarm queue, sec 1632 ------------------------------------------- */
+
+/* THE SOONEST, kept while the store's stamp and the instant asked after
+ * stand: the daemon asks every turn of its loop, and a walk reads every
+ * event and task. */
+static struct {
+	int valid, found;
+	uint64_t stamp;
+	int64_t after, fire;
+	uint8_t id[FZN_TREE_ID_LEN];
+	size_t which;
+} alarm_cache;
+
+/* EVERY EVENT AND TASK's next firing after `after`: the soonest into the
+ * cache, and each at or before `until` to `due` (which may be NULL): how
+ * many were, 0 too where the notes would not read. */
+static size_t alarm_walk(fzn_node_notes_t *n, int64_t after, int64_t until,
+                      fzn_node_notes_alarm_fn due, void *ctx)
+{
+	static fzn_note_t note;
+	const fzn_notes_store_t *store = &n->store;
+	size_t i, said = 0;
+
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return 0;
+	alarm_cache.valid = 0;
+	if (fzn_notes_view_load(store, view) != FZN_NOTES_OK)
+		return 0;
+	alarm_cache.found = 0;
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+		int64_t at;
+		size_t w;
+		int task = node->content_type == FZN_NOTE_TYPE_TASK;
+
+		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task) || !view->mark[i]
+		    || fzn_notes_purge_pending(store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK)
+			continue;
+		if (!fzn_alarm_next(note.text, note.text_len, task, host_zone(), after, &at, &w))
+			continue;
+		if (due && at <= until) {
+			due(ctx, node->id, at, w);
+			said++;
+		}
+		if (!alarm_cache.found || at < alarm_cache.fire) {
+			alarm_cache.found = 1;
+			alarm_cache.fire = at;
+			alarm_cache.which = w;
+			memcpy(alarm_cache.id, node->id, FZN_TREE_ID_LEN);
+		}
+	}
+	alarm_cache.valid = 1;
+	alarm_cache.stamp = store->stamp ? store->stamp(store->stamp_ctx) : 0u;
+	alarm_cache.after = after;
+	return said;
+}
+
+int fzn_node_notes_alarm_next(fzn_node_notes_t *n, int64_t after, int64_t *fire,
+                              uint8_t id[FZN_TREE_ID_LEN], size_t *which)
+{
+	const fzn_notes_store_t *store;
+
+	if (!n || !fire || !id || !which)
+		return 0;
+	store = &n->store;
+	if (!alarm_cache.valid || !store->stamp || alarm_cache.after != after
+	    || alarm_cache.stamp != store->stamp(store->stamp_ctx))
+		(void)alarm_walk(n, after, after, NULL, NULL);
+	if (!alarm_cache.valid || !alarm_cache.found)
+		return 0;
+	*fire = alarm_cache.fire;
+	*which = alarm_cache.which;
+	memcpy(id, alarm_cache.id, FZN_TREE_ID_LEN);
+	return 1;
+}
+
+size_t fzn_node_notes_alarms_due(fzn_node_notes_t *n, int64_t after, int64_t until,
+                                 fzn_node_notes_alarm_fn due, void *ctx)
+{
+	int64_t fire;
+	uint8_t id[FZN_TREE_ID_LEN];
+	size_t which;
+
+	/* NOTHING DUE, said by the cache without a walk: the daemon asks every
+	 * turn of its loop. */
+	if (!n || !due || until <= after || !fzn_node_notes_alarm_next(n, after, &fire, id, &which)
+	    || fire > until)
+		return 0;
+	return alarm_walk(n, after, until, due, ctx);
+}
+
 size_t fzn_node_notes_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
                             char *reply, size_t reply_cap)
 {
@@ -3401,6 +3515,38 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		               (unsigned long long)(n->store.stamp ? n->store.stamp(n->store.stamp_ctx)
 		                                                   : 0u));
 		return say(reply, reply_cap, FZN_REPLY_OK, stamp);
+	}
+	/* `get alarm [AFTER]`, sec 1632: the soonest an event's or a task's
+	 * alarm fires strictly after AFTER (seconds since 1970 UTC; now where
+	 * absent) -- `ok FIRE ID WHICH`, or `ok none`. A floating time is read
+	 * in the host's TZ, UTC where it names none. */
+	if (is_word(subject, subject_len, "alarm")) {
+		char said[24 + (FZN_TREE_ID_LEN * 2u) + 24];
+		uint8_t id[FZN_TREE_ID_LEN];
+		const uint8_t *w;
+		size_t w_len, which, i, k;
+		int64_t after = (int64_t)time(NULL), fire;
+
+		if (request->parsed != FZN_VERB_GET)
+			return 0;
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return say(reply, reply_cap, FZN_REPLY_DENIED, "notes need this node's own user");
+		if (word(&at, &left, &w, &w_len)) {
+			if (left || w_len > 18u)
+				return say(reply, reply_cap, FZN_REPLY_MALFORMED, "get alarm [AFTER]");
+			for (after = 0, i = 0; i < w_len; i++) {
+				if (w[i] < '0' || w[i] > '9')
+					return say(reply, reply_cap, FZN_REPLY_MALFORMED, "get alarm [AFTER]");
+				after = (after * 10) + (w[i] - '0');
+			}
+		}
+		if (!fzn_node_notes_alarm_next(n, after, &fire, id, &which))
+			return say(reply, reply_cap, FZN_REPLY_OK, "none");
+		k = (size_t)snprintf(said, sizeof(said), "%lld ", (long long)fire);
+		for (i = 0; i < FZN_TREE_ID_LEN; i++)
+			k += (size_t)snprintf(said + k, sizeof(said) - k, "%02x", id[i]);
+		(void)snprintf(said + k, sizeof(said) - k, " %zu", which);
+		return say(reply, reply_cap, FZN_REPLY_OK, said);
 	}
 	if (is_word(subject, subject_len, "import")) {
 		if (request->parsed != FZN_VERB_ADD)

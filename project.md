@@ -59,7 +59,7 @@ listener port spans (`150e3106`).
   edited in the notebook (secs 1621-1624), one field layout for every
   item (sec 1625), and calendar events with iCalendar in and out (sec
   1626), made by hand (sec 1628), tasks (sec 1629), and when an alarm
-  fires (sec 1630). Next: the host's alarm queue. The
+  fires (sec 1630), said by the host as it comes (sec 1632). The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -82305,3 +82305,58 @@ would break.
 fuzznetd. `add event` with a 64-hex parent makes a note of type 6, and
 `add event build-done` still publishes. Run against a daemon without
 the yield, e fails with the reply fuzzypickles saw.
+
+## 1632. The alarm queue
+
+Sec 1630's second part: the host says an alarm when it comes. The
+daemon asks the notes each turn of its loop for every alarm come since
+it last said one, and says each as `event alarm NOTE-ID` to its local
+subscribers (sec 609). A client already listening for notes' events
+hears the alarm the same way, and can then read the note.
+
+**The queue is a cache, not a table.** `fzn_node_notes_alarm_next`
+walks every event and task for its next firing (sec 1630) and keeps the
+soonest. It keeps it while the notes' stamp (sec 928) and the instant
+asked after both stand. So each turn costs one stamp read until a note
+is written or an alarm comes. Nothing is stored. An alarm's state is the
+item's own VALARM, which travels with the note and is edited as its
+lines. That is why there is no second record of it to reconcile.
+
+**Said once, as it comes.** The daemon keeps the instant it has said up
+to. `fzn_node_notes_alarms_due` tells every item whose next firing lies
+between then and now, so two meetings at 09:00 both ring. Only then does
+the instant move. An alarm whose instant passed while the daemon was
+down is not said at start: it is a reminder of something already begun.
+Whether a client should hear the ones missed is a question for when one
+asks. They are all still readable from the items.
+
+**A floating time**, and an all-day date, is read in the host's `TZ`,
+and in UTC where `TZ` names no zone the host holds.
+
+`get alarm [AFTER]` answers the soonest after AFTER (now where absent):
+`ok FIRE NOTE-ID WHICH`, or `ok none`.
+
+**Tests:** `notes_test` imports a calendar of three alarms:
+
+- two at 12:00 on 1 January 2030, one fifteen minutes before a lunch,
+  the other an absolute instant;
+- a task's, the day before it is due.
+
+It checks:
+
+- the soonest is 12:00, and both coincident alarms are told, once;
+- the task's is next, then none;
+- asked again with nothing written, the soonest is kept;
+- a calendar imported since moves the soonest (the cache follows the
+  stamp, which the test turns on as the daemon's is).
+- an instant that is no number is refused.
+
+`tool/live_events.py` phase f imports an event whose alarm is three
+seconds off. Each subscriber is told `event alarm ID` once, with the id
+`get alarm` named. Sabotage, by hand:
+
+- the cache blind to the stamp (caught once the test turned the stamp
+  on; before that, the test's store had none, so every ask walked);
+- one of two coincident alarms told;
+- tasks skipped;
+- the daemon saying nothing, caught by phase f.

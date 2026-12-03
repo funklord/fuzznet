@@ -372,6 +372,24 @@ typedef int (*fzn_node_notes_put_t)(void *ctx, const uint8_t *msg, size_t len);
 int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t *msg, size_t len,
                           fzn_node_notes_put_t put, void *put_ctx);
 
+/* THE ALARM QUEUE, sec 1632: the soonest instant strictly after `after`
+ * (seconds since 1970 UTC) at which an event's or a task's alarm fires
+ * (`pim/alarm.h`), the note's id and which of its alarms: 1, or 0 for
+ * none. A floating time is read in the host's TZ, UTC where it names none.
+ * Kept while no note is written and `after` stands, so asking every turn
+ * of a loop walks the notes only when one changed. */
+int fzn_node_notes_alarm_next(fzn_node_notes_t *n, int64_t after, int64_t *fire, uint8_t id[FZN_TREE_ID_LEN],
+                              size_t *which);
+
+/* Told an alarm that has come: the note, the instant, which of its alarms. */
+typedef void (*fzn_node_notes_alarm_fn)(void *ctx, const uint8_t id[FZN_TREE_ID_LEN], int64_t fire, size_t which);
+
+/* EVERY ALARM COME in (`after`, `until`], to `due` -- each item's first
+ * there, coincident alarms of two items both told. How many were; 0
+ * without a walk where the soonest is later. */
+size_t fzn_node_notes_alarms_due(fzn_node_notes_t *n, int64_t after, int64_t until, fzn_node_notes_alarm_fn due,
+                                 void *ctx);
+
 /* The verbs above, for `node/admin.h`'s hook. 0 when `request` is not one. */
 size_t fzn_node_notes_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
                             char *reply, size_t reply_cap);

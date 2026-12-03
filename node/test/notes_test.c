@@ -1836,6 +1836,25 @@ static int put_file(const char *path, const char *text, size_t len)
 	return ok;
 }
 
+/* WHAT THE ALARM QUEUE TOLD, sec 1632. */
+struct alarms_told {
+	size_t count;
+	int64_t fire[8];
+	uint8_t id[8][FZN_TREE_ID_LEN];
+};
+
+static void alarm_told(void *ctx, const uint8_t id[FZN_TREE_ID_LEN], int64_t fire, size_t which)
+{
+	struct alarms_told *t = ctx;
+
+	(void)which;
+	if (t->count < 8u) {
+		t->fire[t->count] = fire;
+		memcpy(t->id[t->count], id, FZN_TREE_ID_LEN);
+	}
+	t->count++;
+}
+
 /* AN ADDRESS BOOK, sec 1621: a vCard file imported as PERSON entries, a 2.1
  * card among them (sec 1622), a second import writing nothing, two people
  * of one name both kept, and an entry found by its mail address as a
@@ -1958,6 +1977,58 @@ static void test_import_vcard(void)
 		CHECK(ask(tline) == FZN_REPLY_OK && !strncmp(detail_of(), "7 0 ", 4u), "of the TASK type");
 		snprintf(tline, sizeof(tline), "get note %s ical", made);
 		CHECK(ask(tline) == FZN_REPLY_OK && has("BEGIN:VTODO%0d%0aSUMMARY:Taxes%0d%0aEND:VTODO"), "with no fields");
+	}
+	/* THE ALARM QUEUE, sec 1632: the soonest alarm among the events and
+	 * tasks, two coming at one instant both told, the next after them, and
+	 * a note written moving the soonest. */
+	{
+		static const char ics[] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+		                          "BEGIN:VEVENT\r\nDTSTART:20300101T121500Z\r\nSUMMARY:Lunch\r\n"
+		                          "BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\n"
+		                          "BEGIN:VEVENT\r\nDTSTART:20300101T130000Z\r\nSUMMARY:Review\r\n"
+		                          "BEGIN:VALARM\r\nTRIGGER;VALUE=DATE-TIME:20300101T120000Z\r\nEND:VALARM\r\n"
+		                          "END:VEVENT\r\n"
+		                          "BEGIN:VTODO\r\nSUMMARY:Rent\r\nDUE;VALUE=DATE:20300105\r\n"
+		                          "BEGIN:VALARM\r\nTRIGGER;RELATED=END:-P1D\r\nEND:VALARM\r\nEND:VTODO\r\n"
+		                          "END:VCALENDAR\r\n";
+		static const char sooner[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20291231T090000Z\r\n"
+		                             "SUMMARY:Early\r\nBEGIN:VALARM\r\nTRIGGER:PT0S\r\nEND:VALARM\r\n"
+		                             "END:VEVENT\r\nEND:VCALENDAR\r\n";
+		char cal[96], aline[256];
+		struct alarms_told told = { 0 };
+		int64_t fire = 0;
+		uint8_t id[FZN_TREE_ID_LEN];
+		size_t which = 9;
+		int afd;
+
+		/* THE STAMP ON, as the daemon's is, so the soonest is kept
+		 * between asks and found again when a note is written. */
+		notes.store.stamp = written_stamp;
+		snprintf(cal, sizeof(cal), "/tmp/fzn-notes-alarm-XXXXXX");
+		afd = mkstemp(cal);
+		CHECK(afd >= 0 && close(afd) == 0 && put_file(cal, ics, sizeof(ics) - 1u), "fixture: alarms");
+		snprintf(aline, sizeof(aline), "add import %s %s", folder, cal);
+		CHECK(ask(aline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 0 0 0 0 0", 13u), "fixture: imported");
+		CHECK(ask("get alarm 0") == FZN_REPLY_OK && !strncmp(detail_of(), "1893499200 ", 11u),
+		      "the soonest: 12:00 on 1 January 2030, two alarms coming then");
+		CHECK(fzn_node_notes_alarms_due(&notes, 0, 1893499200, alarm_told, &told) == 2u && told.count == 2u
+		              && told.fire[0] == 1893499200 && told.fire[1] == 1893499200
+		              && memcmp(told.id[0], told.id[1], FZN_TREE_ID_LEN) != 0,
+		      "both told, the one before its start and the one at its instant");
+		CHECK(fzn_node_notes_alarms_due(&notes, 1893499200, 1893499200 + 60, alarm_told, &told) == 0u
+		              && told.count == 2u,
+		      "and neither again");
+		CHECK(fzn_node_notes_alarm_next(&notes, 1893499200, &fire, id, &which) && fire == 1893715200,
+		      "then the task's, the day before it is due");
+		CHECK(ask("get alarm 1893715200") == FZN_REPLY_OK && !strcmp(detail_of(), "none"), "then none");
+		CHECK(ask("get alarm 0") == FZN_REPLY_OK && !strncmp(detail_of(), "1893499200 ", 11u),
+		      "asked again after nothing: the soonest kept");
+		CHECK(put_file(cal, sooner, sizeof(sooner) - 1u) && ask(aline) == FZN_REPLY_OK
+		              && ask("get alarm 0") == FZN_REPLY_OK && !strncmp(detail_of(), "1893402000 ", 11u),
+		      "a calendar imported since: its event's alarm is the soonest now");
+		CHECK(ask("get alarm x") == FZN_REPLY_MALFORMED, "an instant that is no number refused");
+		CHECK(unlink(cal) == 0, "cleanup: alarms");
+		notes.store.stamp = NULL;
 	}
 	/* A NEW EVENT, sec 1628: `add event`, on today's date, all day; a text
 	 * that is no event refused. */

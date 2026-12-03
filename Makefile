@@ -2790,7 +2790,7 @@ $(BUILD_DIR)/node/test/notes_test: $(BUILD_DIR)/node/test/notes_test.o \
                                    $(BUILD_DIR)/notes/sync.o $(BUILD_DIR)/wire/generated/sync_wire.o \
                                    $(BUILD_DIR)/notes/share.o \
                                    $(BUILD_DIR)/notes/received.o \
-                                   $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(JSON_WALK_OBJS) \
+                                   $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/alarm.o $(BUILD_DIR)/pim/recur.o $(BUILD_DIR)/pim/tz.o $(BUILD_DIR)/wire/generated/tzif.o $(JSON_WALK_OBJS) \
                                    $(BUILD_DIR)/contact/contact.o \
                                    $(BUILD_DIR)/node/groups.o $(BUILD_DIR)/node/group_log.o \
                                    $(BUILD_DIR)/node/group_lines.o $(BUILD_DIR)/node/group_line.o \
@@ -4357,7 +4357,7 @@ $(BUILD_DIR)/gui/test/notebook_view_test: $(BUILD_DIR)/gui/test/notebook_view_te
                                      $(BUILD_DIR)/notes/sync.o $(BUILD_DIR)/wire/generated/sync_wire.o \
                                      $(BUILD_DIR)/notes/share.o \
                                      $(BUILD_DIR)/notes/received.o \
-                                     $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(JSON_WALK_OBJS) \
+                                     $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/alarm.o $(BUILD_DIR)/pim/recur.o $(BUILD_DIR)/pim/tz.o $(BUILD_DIR)/wire/generated/tzif.o $(JSON_WALK_OBJS) \
                                      $(BUILD_DIR)/contact/contact.o \
                                      $(BUILD_DIR)/node/groups.o $(BUILD_DIR)/node/group_log.o \
                                      $(BUILD_DIR)/node/group_lines.o $(BUILD_DIR)/node/group_line.o \
@@ -6104,7 +6104,7 @@ $(BUILD_DIR)/node/test/log_buckets_test: $(BUILD_DIR)/node/test/log_buckets_test
 FUZZNETD_NOTES_OBJS := $(BUILD_DIR)/node/notes.o $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/notes/store.o \
                        $(BUILD_DIR)/search/search.o $(BUILD_DIR)/search/words.o \
                        $(BUILD_DIR)/notes/view.o $(BUILD_DIR)/notes/author.o \
-                       $(BUILD_DIR)/notes/purge.o $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o \
+                       $(BUILD_DIR)/notes/purge.o $(BUILD_DIR)/notes/import.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/alarm.o $(BUILD_DIR)/pim/recur.o $(BUILD_DIR)/pim/tz.o $(BUILD_DIR)/wire/generated/tzif.o \
                        $(BUILD_DIR)/notes/sync.o $(BUILD_DIR)/wire/generated/sync_wire.o \
                        $(BUILD_DIR)/notes/share.o $(BUILD_DIR)/notes/received.o \
                        $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/tree/tree.o $(BUILD_DIR)/wire/generated/tree_row.o \

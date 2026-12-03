@@ -11078,6 +11078,40 @@ static void ext_ready(void *ctx, int fd)
 		daemon_ext->ready(daemon_ext->ctx, fd);
 }
 
+/* ---- alarms, sec 1632 ---------------------------------------------------- */
+
+/* SAID UP TO this instant: an alarm is said once, as its instant comes, as
+ * `event alarm NOTE-ID`. One whose instant passed while the daemon was down
+ * is not said at start -- a reminder of a meeting already over. */
+static int64_t alarm_said;
+
+static void alarm_say(void *ctx, const uint8_t id[FZN_TREE_ID_LEN], int64_t fire, size_t which)
+{
+	char hex[(FZN_TREE_ID_LEN * 2u) + 1u];
+	size_t i;
+
+	(void)ctx;
+	(void)fire;
+	(void)which;
+	for (i = 0; i < FZN_TREE_ID_LEN; i++)
+		(void)snprintf(hex + (i * 2u), 3u, "%02x", id[i]);
+	publish("alarm", hex);
+}
+
+static void alarm_tick(void)
+{
+	int64_t now = (int64_t)wall_clock();
+
+	if (!alarm_said) {
+		alarm_said = now;
+		return;
+	}
+	/* AFTER MOVES ONLY WHEN ONE IS SAID, so the notes' cache answers
+	 * every other turn without a walk. */
+	if (now > alarm_said && fzn_node_notes_alarms_due(&node_notes, alarm_said, now, alarm_say, NULL))
+		alarm_said = now;
+}
+
 static void ext_tick(void)
 {
 	if (daemon_ext && daemon_ext->tick)
@@ -30785,6 +30819,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("invite_tick", invite_tick());
 			LOOP_TIMED("preset_tick", preset_tick());
 			LOOP_TIMED("ext_tick", ext_tick());
+			LOOP_TIMED("alarm_tick", alarm_tick());
 			/* A TUNE HEARD in its child, read once that has ended, sec 1457. */
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
