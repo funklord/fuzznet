@@ -749,6 +749,34 @@ static void test_a_mail_is_shown_read(void)
 	(void)remove(path);
 }
 
+/* AN ALARM HANDED IN, sec 1638: the host's `event alarm ID` said as the
+ * note's title, in the status line and to the host's callback; any other
+ * subject, or a name that is no id, passes. */
+static void test_an_alarm_is_said(void)
+{
+	QString told_id, told_title;
+	int told = 0;
+	QString id;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	w.set_alarm([&](const QString &i, const QString &t) {
+		told++;
+		told_id = i;
+		told_title = t;
+	});
+	CHECK(w.new_event(QStringLiteral("Ring the bell")), "fixture: an event");
+	id = w.open_id();
+	w.on_event(QStringLiteral("note"), id);
+	w.on_event(QStringLiteral("alarm"), QStringLiteral("cafe"));
+	CHECK(told == 0, "another subject, or no id, is not an alarm");
+	w.on_event(QStringLiteral("alarm"), id);
+	CHECK(told == 1 && told_id == id && told_title == QStringLiteral("Ring the bell"),
+	      "the alarm handed to the host with the note's title");
+	CHECK(w.status() == QStringLiteral("Alarm: Ring the bell"), "and said in the status line");
+}
+
 static void test_the_trash_is_its_own_view(void)
 {
 	QString a, b;
@@ -1771,6 +1799,7 @@ int main(int argc, char **argv)
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();
+	test_an_alarm_is_said();
 	test_the_trash_is_its_own_view();
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();

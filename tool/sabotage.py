@@ -13444,6 +13444,20 @@ SABOTAGES = [
 		"a task with a due day and no start is on no day -- sec 1637",
 	),
 	(
+		"notebook-alarm-from-anything",
+		'gui/notebook_view.cpp',
+		"\tif (subject != QStringLiteral(\"alarm\") || name.size() != 64)\n\t\treturn;",
+		"\tif (subject != QStringLiteral(\"alarm\"))\n\t\treturn;",
+		"a malformed alarm event rings as an untitled alarm -- sec 1638",
+	),
+	(
+		"notebook-alarm-not-handed-on",
+		'gui/notebook_view.cpp',
+		"\tif (m_alarm)\n\t\tm_alarm(name, title);",
+		"\t(void)0;",
+		"an alarm shows in the notebook's status line and never reaches the desktop or the phone -- sec 1638",
+	),
+	(
 		"rpc-agenda-first-page-only",
 		'local/rpc.c',
 		"\t\tif (index >= got_total || *count >= cap) return FZN_RPC_OK;",

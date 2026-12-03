@@ -90,6 +90,18 @@ public:
 	 * it when the surface is shown and on its own timer; nothing here polls. */
 	void refresh();
 
+	/* AN EVENT THE HOST READ, sec 1638: the host owns the subscription
+	 * (`fzn_rpc_node_events_*`) and hands each `event SUBJECT NAME` here.
+	 * On `alarm` the note's title is read, said in the status line and the
+	 * log, and handed to the alarm callback -- the host's to turn into a
+	 * desktop or phone notification, which a widget posting its own would
+	 * double. Other subjects are the host's refresh. */
+	void on_event(const QString &subject, const QString &name);
+	void set_alarm(std::function<void(const QString &id, const QString &title)> alarm)
+	{
+		m_alarm = std::move(alarm);
+	}
+
 	/* THE ACTIONS, public because a headless test cannot drive the input
 	 * dialogs and double-clicks that reach them. Each says what happened
 	 * through the log, and returns whether the node took it. */
@@ -235,6 +247,7 @@ private:
 	QHash<QString, QString> m_sharer_keys;
 	std::function<void(const QString &)> m_log;
 	std::function<void(const QString &)> m_notice;
+	std::function<void(const QString &, const QString &)> m_alarm;
 
 	/* Whose tree: empty is this user's own, else a contact's name. */
 	QString m_tree;

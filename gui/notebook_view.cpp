@@ -877,6 +877,23 @@ int fzn_notebook_view::ask(const QString &line, QString *detail)
 	return kind == FZN_REPLY_OK ? 1 : 0;
 }
 
+void fzn_notebook_view::on_event(const QString &subject, const QString &name)
+{
+	QString detail, title;
+
+	if (subject != QStringLiteral("alarm") || name.size() != 64)
+		return;
+	/* THE TITLE by the line verb every host answers: `TYPE FLAGS CREATED
+	 * EDITED PARENT blob|pending LEN REACHABLE CONTESTED TITLE`. */
+	if (ask(QStringLiteral("get note %1").arg(name), &detail) == 1)
+		title = unescape(detail.section(QLatin1Char(' '), 9));
+	const QString line = QStringLiteral("Alarm: %1").arg(title.isEmpty() ? QStringLiteral("(untitled)") : title);
+	say(line);
+	set_status(line);
+	if (m_alarm)
+		m_alarm(name, title);
+}
+
 void fzn_notebook_view::say(const QString &line)
 {
 	if (m_log)

@@ -82644,3 +82644,29 @@ were run by hand and both were caught: the first page alone, and a row
 without its id.
 
 **Next:** the notebook's agenda view over this call.
+
+## 1638. An alarm said in the notebook
+
+fuzzypickles asked (2026-12-03) for the notebook to show sec 1632's
+`event alarm ID`. The notebook owns no events socket: each window
+subscribes itself (`fzn_rpc_node_events_*`) and refreshes its views. So
+the view takes events from its host. `on_event(subject, name)` is called
+for each `event SUBJECT NAME` the host reads. On `alarm` it reads the
+note's title through the line verb every host answers, says "Alarm:
+TITLE" in its status line and log, and hands `(id, title)` to the host's
+callback, `set_alarm`.
+
+**The notification is the host's, not the view's.** fuzzypickles'
+window already raises one, with `QApplication::alert` on the desktop and
+its service's notification on Android, where it asks for the permission
+itself. A widget posting its own would double it on the phone. The view
+is a callback rather than a signal, by sec 140's rule of no moc.
+
+**Tests:** `notebook_view_test` checks:
+
+- another subject, or a name that is no id, is passed over;
+- an alarm for a new event reaches the callback with its id and title;
+- the status line says it.
+
+Two sabotages were run by hand and both were caught: any name taken as
+an alarm, and the callback not called.
