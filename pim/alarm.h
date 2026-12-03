@@ -44,4 +44,8 @@ typedef int (*fzn_item_occurrence_fn)(void *ctx, int64_t start, int64_t end, int
 size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t from,
                             int64_t to, fzn_item_occurrence_fn fn, void *ctx);
 
+/* A TASK's DUE INSTANT, sec 1642: its DUE placed in its zone, a date at
+ * its midnight. 1, or 0 for a task with no due day that reads. */
+int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t *due);
+
 #endif /* FZN_PIM_ALARM_H */

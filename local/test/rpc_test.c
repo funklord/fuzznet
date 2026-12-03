@@ -90,6 +90,26 @@ static void on(fzn_rpc_t *c, struct script *s)
 
 static fzn_rpc_t c;
 
+/* `list tasks [all] INDEX`, fuzznet sec 1642: DUE,DONE,ID,TITLE, `-` for no
+ * due day. */
+static void test_the_tasks_are_read(void)
+{
+	struct script s = { { "ok 2 0 1893801600,0," ID_A ",Rent -,1," ID_B ",Some%20day" }, 0, 1, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 x,0," ID_A ",Rent" }, 0, 1, 0, { { 0 } } };
+	static fzn_rpc_agenda_row_t rows[4];
+	size_t count = 0, total = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_tasks(&c, 1, rows, 4, &count, &total) == FZN_RPC_OK && count == 2 && total == 2
+	              && !strcmp(s.asked[0], "list tasks all 0"),
+	      "the tasks were not read, all asked");
+	CHECK(rows[0].all_day && rows[0].start == 1893801600 && !rows[0].end && !strcmp(rows[0].title, "Rent")
+	              && !rows[1].all_day && rows[1].end == 1 && rows[1].id[0] == 0xbb && !strcmp(rows[1].title, "Some day"),
+	      "a task's due day, whether done, its id and title were not read");
+	on(&c, &bad);
+	CHECK(fzn_rpc_tasks(&c, 0, rows, 4, &count, &total) != FZN_RPC_OK, "a due day that is no number was taken");
+}
+
 /* `list agenda FROM TO INDEX`, fuzznet sec 1637: paged, each row
  * START,END,DAY,TYPE,ID,TITLE, the title escaped; a full array stops the
  * reading, the total still said. */
@@ -2984,6 +3004,7 @@ int main(void)
 	test_procedure_in_binary();
 	test_a_node_that_reads_no_binary_is_asked_in_text();
 	test_the_agenda_is_read_across_pages();
+	test_the_tasks_are_read();
 	test_groups_are_read_across_pages();
 	test_a_group_row_that_does_not_parse_is_unreadable();
 	test_every_unread_count_is_read();

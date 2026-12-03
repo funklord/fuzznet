@@ -60,7 +60,7 @@ listener port spans (`150e3106`).
   item (sec 1625), and calendar events with iCalendar in and out (sec
   1626), made by hand (sec 1628), tasks (sec 1629), and when an alarm
   fires (sec 1630), said by the host as it comes (sec 1632) and in the
-  notebook (sec 1638), tasks marked done (sec 1641); fields edited as
+  notebook (sec 1638), tasks marked done (sec 1641) and listed, the CLI too (sec 1642); fields edited as
   rows (sec 1634); the agenda, as a verb, a client call and a week's
   widget (secs 1637, 1639); mail read and kept as notes, .eml and mbox
   in, a message past a note kept with its attachments as files (secs
@@ -82807,3 +82807,43 @@ Mark not done by the task's own status as its lines read.
 
 Three sabotages were run by hand and each was caught: the old status
 kept, undone marking done, and the button never turning.
+
+## 1642. The tasks, as a list
+
+The agenda (sec 1637) shows a task on its day, so a task with no due day
+showed nowhere but its folder. `list tasks [all] [INDEX]` lists every
+task not done, a page at a time, as `ok TOTAL INDEX DUE,DONE,ID,TITLE
+...`:
+
+- the dated first, by their due day. DUE is seconds since 1970 UTC, a
+  date at its midnight in the host's zone, through `fzn_task_due`
+  (`pim/alarm.h`);
+- then the undated, the newest edited first;
+- with `all`, the done after them, DONE 1.
+
+DUE is `-` for a task with none. Trashed tasks are not listed. Ties go
+by note id, so every host lists alike.
+
+**The client's call** is `fzn_rpc_tasks(c, all, rows, cap, &count,
+&total)`, into the agenda's rows, with the due instant as `start` and
+done as `end`. **The CLI** gains `fuzznet notes-agenda [--duration
+DAYS]`, every event and task from today's local midnight for DAYS days
+(7 by default), and `fuzznet notes-tasks [--kind all]`. Both print a row
+a line in the local zone. They were run against a live fuzznetd
+importing a calendar of an event tomorrow, a task due in three days and
+one with no due day.
+
+**Tests:**
+
+- `alarm_test`: a due date read as its midnight, and a task with none.
+- `rpc_test`: two rows, one with no due day and done, and a due day
+  that is no number refused.
+- `notes_test`:
+  - three open tasks in their order;
+  - one marked done leaves the list and comes back last with `all`;
+  - a page;
+  - an index that is no number;
+  - a trashed task is on no list.
+
+Five sabotages were run by hand and each was caught: the trash listed, the done shown, done unread by the client,
+the undated oldest first, and the due day ignored.

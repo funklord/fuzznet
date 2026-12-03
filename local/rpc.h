@@ -426,6 +426,13 @@ typedef struct fzn_rpc_agenda_row {
 } fzn_rpc_agenda_row_t;
 int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t *rows, size_t cap,
                    size_t *count, size_t *total);
+
+/* THE TASKS (fuzznet sec 1642): every task not done -- with `all`, the done
+ * after them -- the dated by their due day, then the undated newest first,
+ * read page after page into `rows` as the agenda is. A row's `start` is
+ * its due instant and `all_day` 1 where it has one, `end` 1 where it is
+ * done; `type` is 7. */
+int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap, size_t *count, size_t *total);
 /* An empty acknowledgement. `fields` is FZN_RPC_NOTES_EDIT_*; the strings are
  * read only for the fields named. */
 /* A FILE IN A FOLDER (fuzznet sec 1000): a note of type ATTACHMENT whose

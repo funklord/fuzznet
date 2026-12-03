@@ -3744,6 +3744,136 @@ static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
 }
 
+/* ---- the tasks, sec 1642 ------------------------------------------------- */
+
+struct task_row {
+	int64_t due;     /* 0 where it has none */
+	uint64_t edited; /* the order of the undated, newest first */
+	uint32_t at;
+	uint8_t has_due, done;
+};
+
+static int by_due(const void *pa, const void *pb)
+{
+	const struct task_row *a = pa, *b = pb;
+
+	/* OPEN BEFORE DONE; the dated by their day, before the undated; those
+	 * newest first; then the id, so every host lists alike. */
+	if (a->done != b->done)
+		return a->done ? 1 : -1;
+	if (a->has_due != b->has_due)
+		return a->has_due ? -1 : 1;
+	if (a->has_due && a->due != b->due)
+		return a->due < b->due ? -1 : 1;
+	if (!a->has_due && a->edited != b->edited)
+		return a->edited > b->edited ? -1 : 1;
+	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
+}
+
+/* `list tasks [all] [INDEX]`: `ok TOTAL INDEX DUE,DONE,ID,TITLE ...`, every
+ * task not done -- or with `all`, the done after them -- the dated by their
+ * due day (seconds since 1970 UTC, a date its midnight in the host's zone),
+ * then the undated, newest first, a page at a time (sec 1642). DUE is `-`
+ * for none, DONE 1 for a task done. Trashed tasks are not listed. */
+static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_note_t note;
+	static char detail[FZN_REPLY_MAX];
+	struct task_row *rows = NULL;
+	const size_t limit = fzn_reply_ok_room(cap);
+	size_t count = 0, room = 0, i, used, index = 0;
+	const uint8_t *w = NULL;
+	size_t w_len = 0;
+	int all = 0, m;
+
+	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "all")) {
+		all = 1;
+		if (!word(&at, &left, &w, &w_len))
+			w_len = 0;
+	}
+	if (w_len) {
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "list tasks [all] [INDEX]");
+			index = (index * 10u) + (size_t)(w[i] - '0');
+		}
+	}
+	if (left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "list tasks [all] [INDEX]");
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the tasks");
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+		struct task_row r;
+
+		if (node->content_type != FZN_NOTE_TYPE_TASK || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			continue;
+		memset(&r, 0, sizeof(r));
+		r.done = (uint8_t)(fzn_task_done(note.text, note.text_len) != 0);
+		if (r.done && !all)
+			continue;
+		r.has_due = (uint8_t)(fzn_task_due(note.text, note.text_len, host_zone(), &r.due) != 0);
+		r.edited = meta.edited_at_ms;
+		r.at = (uint32_t)i;
+		if (count == room) {
+			size_t more = room ? room * 2u : 64u;
+			struct task_row *grown = realloc(rows, more * sizeof(*grown));
+
+			if (!grown) {
+				free(rows);
+				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the tasks");
+			}
+			rows = grown;
+			room = more;
+		}
+		rows[count++] = r;
+	}
+	if (index > count) {
+		free(rows);
+		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last task");
+	}
+	if (count)
+		qsort(rows, count, sizeof(*rows), by_due);
+	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
+	if (m < 0 || (size_t)m >= limit) {
+		free(rows);
+		return 0;
+	}
+	used = (size_t)m;
+	for (i = index; i < count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		fzn_note_meta_t meta;
+		char row[128], id[(FZN_TREE_ID_LEN * 2u) + 1u], due[24];
+		size_t wrote = 0, k;
+
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
+			note.title_len = 0;
+		for (k = 0; k < FZN_TREE_ID_LEN; k++)
+			(void)snprintf(id + (k * 2u), 3u, "%02x", node->id[k]);
+		if (rows[i].has_due)
+			(void)snprintf(due, sizeof(due), "%lld", (long long)rows[i].due);
+		else
+			(void)snprintf(due, sizeof(due), "-");
+		m = snprintf(row, sizeof(row), " %s,%u,%s,", due, (unsigned)rows[i].done, id);
+		if (m < 0 || (size_t)m >= sizeof(row) || used + (size_t)m >= limit)
+			break;
+		if (escape(note.title, note.title_len, detail + used + (size_t)m, limit - used - (size_t)m, &wrote)
+		    < note.title_len)
+			break;
+		memcpy(detail + used, row, (size_t)m);
+		used += (size_t)m + wrote;
+	}
+	free(rows);
+	return answer(reply, cap, FZN_REPLY_OK, detail, used);
+}
+
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
                           const fzn_request_t *request, char *reply, size_t reply_cap)
 {
@@ -3811,6 +3941,13 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 			return say(reply, reply_cap, FZN_REPLY_DENIED,
 			           "notes need this node's own user");
 		return import(n, at, left, reply, reply_cap);
+	}
+	if (is_word(subject, subject_len, "tasks")) {
+		if (request->parsed != FZN_VERB_LIST)
+			return 0;
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return say(reply, reply_cap, FZN_REPLY_DENIED, "notes need this node's own user");
+		return list_tasks(n, at, left, reply, reply_cap);
 	}
 	if (is_word(subject, subject_len, "agenda")) {
 		if (request->parsed != FZN_VERB_LIST)

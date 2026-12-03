@@ -139,6 +139,7 @@ static void test_occurrences(void)
 	static const char day[] = "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20250120\r\nEND:VEVENT\r\n";
 	static const char due[] = "BEGIN:VTODO\r\nSUMMARY:Taxes\r\nDUE;VALUE=DATE:20250120\r\nEND:VTODO\r\n";
 	static const char none[] = "BEGIN:VTODO\r\nSUMMARY:Someday\r\nEND:VTODO\r\n";
+	const char *const due_task_text = due;
 
 	told = 0;
 	CHECK(item(weekly, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1740787200, 1743465600, occurrence, NULL) == 3u
@@ -159,6 +160,13 @@ static void test_occurrences(void)
 	      "a task with only a due day is on that day");
 	CHECK(item(none, 1) && fzn_item_occurrences(body, body_len, 1, NULL, 0, 1900000000, occurrence, NULL) == 0u,
 	      "a task with no date is on no day");
+	{
+		int64_t at = 0;
+
+		CHECK(item(due_task_text, 1) && fzn_task_due(body, body_len, NULL, &at) && at == 1737331200,
+		      "a task's due day is its midnight (sec 1642)");
+		CHECK(item(none, 1) && !fzn_task_due(body, body_len, NULL, &at), "and one with none has none");
+	}
 }
 
 int main(void)

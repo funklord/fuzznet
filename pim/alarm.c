@@ -373,3 +373,18 @@ size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn
 	}
 	return told;
 }
+
+/* ---- a task's due instant, sec 1642 -------------------------------------- */
+
+int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t *due)
+{
+	struct item it;
+	fzn_content_time_t t;
+	int64_t wall;
+
+	if (!due || !read_item(body, len, 1, &it) || !it.end || !fzn_content_line_time(it.end, it.end_len, &t)
+	    || !wall_of(&t, &wall))
+		return 0;
+	*due = instant(&t, wall, it.end_tz, it.end_tz_len, floating);
+	return 1;
+}

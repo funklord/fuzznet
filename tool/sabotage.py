@@ -13411,8 +13411,8 @@ SABOTAGES = [
 	(
 		"agenda-lists-the-trash",
 		'node/notes.c',
-		"\t\t    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)",
-		"\t\t    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)",
+		"\t\t    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\ta.at",
+		"\t\t    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\ta.at",
 		"a meeting thrown away still shows on its day -- sec 1637",
 	),
 	(
@@ -13460,8 +13460,8 @@ SABOTAGES = [
 	(
 		"rpc-agenda-first-page-only",
 		'local/rpc.c',
-		"\t\tif (index >= got_total || *count >= cap) return FZN_RPC_OK;",
-		"\t\treturn FZN_RPC_OK;",
+		"\t\tif (index >= got_total || *count >= cap) return FZN_RPC_OK;\n\t\tif (!read) return unreadable(c); /*",
+		"\t\treturn FZN_RPC_OK;\n\t\tif (!read) return unreadable(c); /*",
 		"a client shows only the first page of a busy week's agenda -- sec 1637",
 	),
 	(
@@ -13563,6 +13563,41 @@ SABOTAGES = [
 		"a done task offers only Mark done, and cannot be undone from the notebook -- sec 1641",
 	),
 	(
+		"tasks-list-shows-the-trash",
+		'node/notes.c',
+		"\t\t    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r",
+		"\t\t    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)\n\t\t\tcontinue;\n\t\tmemset(&r",
+		"a task thrown away is still on the to-do list -- sec 1642",
+	),
+	(
+		"rpc-tasks-done-unread",
+		'local/rpc.c',
+		"\tr->end = c1[1] - '0';",
+		"\tr->end = 0;",
+		"a client shows every task as not done -- sec 1642",
+	),
+	(
+		"tasks-list-shows-the-done",
+		'node/notes.c',
+		"\t\tif (r.done && !all)\n\t\t\tcontinue;",
+		"\t\t(void)all;",
+		"a to-do list fills with what is already done -- sec 1642",
+	),
+	(
+		"tasks-undated-oldest-first",
+		'node/notes.c',
+		"\t\treturn a->edited > b->edited ? -1 : 1;",
+		"\t\treturn a->edited < b->edited ? -1 : 1;",
+		"the task just written is at the bottom of the undated -- sec 1642",
+	),
+	(
+		"tasks-due-day-ignored",
+		'node/notes.c',
+		"\t\tr.has_due = (uint8_t)(fzn_task_due(note.text, note.text_len, host_zone(), &r.due) != 0);",
+		"\t\tr.has_due = 0;",
+		"a task due tomorrow sorts among the undated -- sec 1642",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",
@@ -13631,6 +13666,34 @@ SABOTAGES = [
 		"\tif (!fzn_mail_header(msg, head, \"from\", 0, raw, sizeof(raw), &raw_n)\n\t    && !fzn_mail_header(msg, head, \"message-id\", 0, raw, sizeof(raw), &raw_n)) {",
 		"\tif (0) {",
 		"a mail that is no message is refused as a store failure, not as unreadable -- sec 1636",
+	),
+	(
+		"notebook-rows-rebuilt-every-refresh",
+		'gui/notebook_view.cpp',
+		"\treturn m_body->toPlainText() != m_rows_text || m_open != m_rows_note || m_body->isReadOnly() != m_rows_read_only;",
+		"\treturn true;",
+		"a field being typed into, or just added, vanishes at the notebook's next refresh -- sec 1634",
+	),
+	(
+		"notebook-rows-drop-preferred",
+		'gui/notebook_view.cpp',
+		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), pref ? 1u : 0u,",
+		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), 0u,",
+		"a preferred address ticked in the rows is saved as not preferred -- sec 1634",
+	),
+	(
+		"notebook-rows-lines-left-visible",
+		'gui/notebook_view.cpp',
+		"\tm_body->setVisible(!rows);",
+		"\tm_body->setVisible(true);",
+		"the rows and the lines both show, and an edit of one is undone by the other -- sec 1634",
+	),
+	(
+		"notebook-rows-unknown-kind-lost",
+		'gui/notebook_view.cpp',
+		"\tif (kind > 0 && chooser->findData(kind) < 0)\n\t\tchooser->addItem(QStringLiteral(\"#%1\").arg(kind), kind);",
+		"\t(void)0;",
+		"a field a newer host wrote becomes another kind when edited here -- sec 1634",
 	),
 	(
 		"notebook-rows-rebuilt-every-refresh",

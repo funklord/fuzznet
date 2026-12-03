@@ -2167,6 +2167,39 @@ static void test_import_vcard(void)
 		      "a page from the fourth");
 		CHECK(ask("list agenda 1893888000 1893369600") == FZN_REPLY_MALFORMED, "a window ending before it starts refused");
 		CHECK(ask("list agenda 1893369600 1893888000 9") == FZN_REPLY_MALFORMED, "a page past the last refused");
+		/* THE TASKS, sec 1642: open ones, the dated first, the undated
+		 * newest first; one marked done leaves them, and comes back last
+		 * with `all`. */
+		{
+			char tline[160], taxes[65];
+			const char *t;
+
+			CHECK(ask("list tasks") == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 1893801600,0,", 17u)
+			              && (t = strstr(detail_of(), ",Taxes")) != NULL && strstr(detail_of(), ",Laundry")
+			              && t < strstr(detail_of(), ",Laundry"),
+			      "three open: the rent by its due day, then the undated newest first");
+			memset(taxes, '0', 64u);
+			taxes[64] = '\0';
+			if ((t = strstr(detail_of(), ",Taxes")) != NULL && t - detail_of() >= 64)
+				memcpy(taxes, t - 64, 64u);
+			snprintf(tline, sizeof(tline), "set note %s done", taxes);
+			CHECK(ask(tline) == FZN_REPLY_OK && ask("list tasks") == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u)
+			              && !strstr(detail_of(), ",Taxes"),
+			      "one done leaves the open ones");
+			CHECK(ask("list tasks all") == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 ", 4u)
+			              && strstr(detail_of(), ",1," ) && strstr(detail_of(), ",Taxes") > strstr(detail_of(), ",Laundry"),
+			      "and comes back last with all, marked done");
+			CHECK(ask("list tasks all 2") == FZN_REPLY_OK && !strncmp(detail_of(), "3 2 -,1,", 8u), "a page from the third");
+			CHECK(ask("list tasks x") == FZN_REPLY_MALFORMED, "an index that is no number refused");
+			snprintf(tline, sizeof(tline), "set note %s trash", taxes);
+			CHECK(ask(tline) == FZN_REPLY_OK && ask("list tasks all") == FZN_REPLY_OK
+			              && !strncmp(detail_of(), "2 0 ", 4u) && !strstr(detail_of(), ",Taxes"),
+			      "a trashed task is on no list");
+			snprintf(tline, sizeof(tline), "set note %s untrash", taxes);
+			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: back from the trash");
+			snprintf(tline, sizeof(tline), "set note %s undone", taxes);
+			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: undone again");
+		}
 	}
 	/* MAIL, sec 1636: a message imported from a .eml, then an mbox holding
 	 * a copy of it -- recognised by its Message-ID -- and a second, its

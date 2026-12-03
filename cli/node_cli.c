@@ -273,6 +273,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 address book; an entry not here yet is named on stderr)\n"
 	      "  notes-export-ical --parent HEX             (the events in a folder as one\n"
 	      "                 iCalendar on stdout, for a calendar application)\n"
+	      "  notes-agenda [--duration DAYS]             (every event and task from today's\n"
+	      "                 midnight for DAYS days, 7 by default, in order, a\n"
+	      "                 repeating one each time it falls)\n"
+	      "  notes-tasks [--kind all]                   (the tasks not done, the dated by their\n"
+	      "                 due day, then the undated newest first; all adds the done)\n"
 	      "  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                              (notes under one, or the top level.\n"
 	      "                 A note the tree cannot reach from the top is shown there anyway\n"
@@ -2632,6 +2637,75 @@ static int do_notes_list(const cli_opts_t *o) {
  * whole and written here, so a node that does not write vCard still has
  * its entries exported. An entry whose text is not here yet is named on
  * stderr and left out, never written half. */
+/* THE AGENDA AND THE TASKS, secs 1637 and 1642: read through the client's
+ * calls, each row a line, times in the local zone. */
+static fzn_rpc_agenda_row_t g_rows[4096];
+
+static int do_notes_agenda(const cli_opts_t *o) {
+	char *end = NULL;
+	const long days = o->duration ? strtol(o->duration, &end, 10) : 7;
+	size_t count = 0, total = 0;
+	time_t now = time(NULL);
+	struct tm day;
+
+	if (o->duration && (!end || *end || days < 1 || days > 3660)) {
+		say("notes-agenda --duration takes a number of days, 1 to 3660\n");
+		return 1;
+	}
+	if (!localtime_r(&now, &day)) return 1;
+	day.tm_hour = day.tm_min = day.tm_sec = 0;
+	day.tm_isdst = -1;
+	const time_t from = mktime(&day);
+	day.tm_mday += (int)days;
+	day.tm_isdst = -1;
+	const time_t to = mktime(&day);
+	const int rc = fzn_rpc_agenda(&g_call, (int64_t)from, (int64_t)to, g_rows, sizeof g_rows / sizeof g_rows[0],
+	                              &count, &total);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < count; i++) {
+		const time_t s = (time_t)g_rows[i].start, e = (time_t)g_rows[i].end;
+		struct tm st, et;
+		char when[64], until[16], safe[2 * sizeof g_rows[0].title + 1];
+
+		if (!localtime_r(&s, &st) || !localtime_r(&e, &et)) continue;
+		strftime(when, sizeof when, g_rows[i].all_day ? "%a %d %b, all day" : "%a %d %b %H:%M", &st);
+		if (!g_rows[i].all_day && e != s) strftime(until, sizeof until, "-%H:%M", &et);
+		else until[0] = '\0';
+		printf("%s%s  %s%s\n", when, until, g_rows[i].type == FZN_NOTE_TYPE_TASK ? "[task] " : "",
+		       fzn_rpc_tty_escape(g_rows[i].title, g_rows[i].title_len, safe, sizeof safe));
+	}
+	if (!total) printf("nothing in the next %ld day(s)\n", days);
+	else if (count < total) printf("... %zu more\n", total - count);
+	return 0;
+}
+
+static int do_notes_tasks(const cli_opts_t *o) {
+	const int all = o->kind && !strcmp(o->kind, "all");
+	size_t count = 0, total = 0;
+
+	if (o->kind && !all) {
+		say("notes-tasks --kind takes all\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_tasks(&g_call, all, g_rows, sizeof g_rows / sizeof g_rows[0], &count, &total);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < count; i++) {
+		char when[32] = "no due day", safe[2 * sizeof g_rows[0].title + 1];
+
+		if (g_rows[i].all_day) {
+			const time_t d = (time_t)g_rows[i].start;
+			struct tm dt;
+
+			if (localtime_r(&d, &dt)) strftime(when, sizeof when, "due %a %d %b %Y", &dt);
+		}
+		printf("%s %-22s %s\n", g_rows[i].end ? "[x]" : "[ ]", when,
+		       fzn_rpc_tty_escape(g_rows[i].title, g_rows[i].title_len, safe, sizeof safe));
+	}
+	if (!total) printf("no tasks%s\n", all ? "" : " to do");
+	else if (count < total) printf("... %zu more\n", total - count);
+	return 0;
+}
+
 static int do_notes_export(const cli_opts_t *o, int ical) {
 	static fzn_rpc_notes_list_resp_t v;
 	static char card[2 * 256 * 1024];
@@ -4931,6 +5005,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-list") == 0) return do_notes_list(o);
 	if (strcmp(cmd, "notes-export-vcard") == 0) return do_notes_export(o, 0);
 	if (strcmp(cmd, "notes-export-ical") == 0) return do_notes_export(o, 1);
+	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
+	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);
