@@ -13388,10 +13388,17 @@ SABOTAGES = [
 		"no client is told an alarm has come; make livecheck's live_events f -- sec 1632",
 	),
 	(
+		"add-event-top-taken-as-subject",
+		'node/daemon.c',
+		"\t\t\tif (p_len == 3u && !memcmp(p, \"top\", 3u))\n\t\t\t\treturn 0;",
+		"\t\t\tif (0 && p_len == 3u && !memcmp(p, \"top\", 3u))\n\t\t\t\treturn 0;",
+		"a calendar event made at the top level is answered malformed; make livecheck's live_events e -- sec 1633",
+	),
+	(
 		"add-event-parent-taken-as-subject",
 		'node/daemon.c',
-		"\t\t\tif (i == 64u)\n\t\t\t\treturn 0;",
-		"\t\t\tif (0 && i == 64u)\n\t\t\t\treturn 0;",
+		"\t\t\tif (p_len == 64u && i == 64u)\n\t\t\t\treturn 0;",
+		"\t\t\tif (0 && p_len == 64u && i == 64u)\n\t\t\t\treturn 0;",
 		"a calendar event made by add event PARENT SUMMARY is answered malformed and never made; make livecheck's live_events e -- sec 1631",
 	),
 	(

@@ -649,15 +649,21 @@ static size_t event_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	/* A NOTE's PARENT IS NOT A SUBJECT, sec 1631: `add event PARENT
 	 * SUMMARY` makes a calendar event (sec 1628), its PARENT a note's id
 	 * of 64 hex digits -- longer than any subject may be -- so that one is
-	 * the notes' to answer (fuzzypickles' inbox 20261203T0149Z). */
+	 * the notes' to answer (fuzzypickles' inbox 20261203T0149Z). AND
+	 * `top`, sec 1633, the word a client sends for the top level: no
+	 * subject is `top`, which is the notes' now (their 20261203T0238Z). */
 	{
 		const uint8_t *peek = at, *p;
 		size_t peek_left = left, p_len, i;
 
-		if (next_word(&peek, &peek_left, &p, &p_len) && p_len == 64u) {
-			for (i = 0; i < 64u && ((p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'f')); i++)
+		if (next_word(&peek, &peek_left, &p, &p_len)) {
+			if (p_len == 3u && !memcmp(p, "top", 3u))
+				return 0;
+			for (i = 0; p_len == 64u && i < 64u
+			            && ((p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'f'));
+			     i++)
 				;
-			if (i == 64u)
+			if (p_len == 64u && i == 64u)
 				return 0;
 		}
 	}

@@ -19,7 +19,7 @@ One daemon over one store, and clients of its local socket:
     d  one line added to a conversation raises `event message` once, not
        again when the node absorbs its own record (sec 876); and one
        catalogue assertion raises `event catalog` once
-    e  `add event PARENT SUMMARY` makes a calendar event, a 64-hex parent being
+    e  `add event PARENT SUMMARY` makes a calendar event, a 64-hex parent or `top` being
        no subject, and `add event SUBJECT` still publishes one (sec 1631)
     f  an imported event's alarm three seconds off is said, `event alarm ID`,
        once as it comes (sec 1632)
@@ -278,11 +278,20 @@ def main(argv):
 				got = ask(sock, "get note %s" % reply.split()[1])
 				if not got.startswith("ok 6 "):
 					raise failed("e: the event made is %r, not of type 6" % got)
+				# AND AT THE TOP, sec 1633: a client names the top level `top`,
+				# and a summary of hex digits is still a summary.
+				for summary in ("Retro", "cafe"):
+					reply = ask(sock, "add event top %s" % summary)
+					if not re.match(r"^ok [0-9a-f]{64}$", reply):
+						raise failed("e: add event top %s answered %r" % (summary, reply))
+					got = ask(sock, "get note %s" % reply.split()[1])
+					if not got.startswith("ok 6 "):
+						raise failed("e: the event made at the top is %r" % got)
 				reply = ask(sock, "add event build-done")
 				if not reply.startswith("ok "):
 					raise failed("e: an event published answered %r" % reply)
-				print("livecheck: e: add event with a parent made a calendar event, and one with a "
-				      "subject was still published")
+				print("livecheck: e: add event with a parent, or at the top, made a calendar event, "
+				      "and one with a subject was still published")
 
 				# f: AN ALARM SAID AS IT COMES, sec 1632: an event whose alarm
 				# is three seconds off is imported, and each subscriber is told

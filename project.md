@@ -82360,3 +82360,23 @@ seconds off. Each subscriber is told `event alarm ID` once, with the id
 - one of two coincident alarms told;
 - tasks skipped;
 - the daemon saying nothing, caught by phase f.
+
+## 1633. `add event top SUMMARY` reaches the notes too
+
+fuzzypickles found sec 1631 short (inbox 20261203T0238Z, at 8633a1ee).
+A client names the top level `top`, not 64 hex digits (`local/rpc.c`
+`node_parent`), and `top` is a valid subject. So `add event top Retro`
+was still answered malformed. Worse, `add event top cafe`, a summary
+that is a hex word, would have published an event `top` without a word.
+
+**`top` is the notes' word now.** No publisher in fuzznet,
+fuzzypickles, netcfgd, raidcfgd, snurra or hembygd uses the subject
+`top` (searched 2026-12-03), so `event_local` yields an `add event`
+whose first word is `top`, as it yields a 64-hex one. A subject of
+`top` is therefore not publishable through the text verb. The binary
+publish is unaffected.
+
+**Tests:** phase e adds `add event top Retro` and `add event top cafe`,
+each a type-6 note. Without the yield it fails with fuzzypickles'
+reply. Repeated against the restructured check, the 64-hex control
+still fails as before.
