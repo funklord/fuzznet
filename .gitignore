@@ -99,6 +99,7 @@
 /gui/test/rpc_ask_test
 /gui/test/traffic_view_test
 /gui/test/reach_view_test
+/gui/test/agenda_view_test
 /gui/test/conversations_view_test
 /gui/test/sticker_picker_view_test
 /gui/test/sticker_editor_view_test

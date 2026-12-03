@@ -1,0 +1,83 @@
+/*
+ * agenda_view_test -- the agenda as a widget, sec 1639, against a scripted
+ * node behind the ask callback: a week from its Monday, each day that
+ * holds something under its heading, an instant, a meeting with its end
+ * and a whole day; the next week asked as its own window; a week with
+ * nothing said so; a row opened handing its note's id to the host, a
+ * heading opening nothing; and a node that does not answer.
+ */
+
+#include "../agenda_view.h"
+
+#include <QApplication>
+#include <QLocale>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                                     \
+	do {                                                                                  \
+		checks++;                                                                     \
+		if (!(cond)) {                                                                \
+			failures++;                                                           \
+			fprintf(stderr, "  FAIL agenda_view_test.cpp:%d: %s\n", __LINE__, what); \
+		}                                                                             \
+	} while (0)
+
+#define ID_A "aa00000000000000000000000000000000000000000000000000000000000001"
+#define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
+
+static int silent;
+static char asked[160];
+
+static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	snprintf(asked, sizeof(asked), "%s", line);
+	if (silent)
+		return 0;
+	if (!strcmp(line, "list agenda 1893369600 1893974400 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 3 0 1893402000,1893402000,0,6," ID_A ",Early "
+		                        "1893500100,1893503700,0,6," ID_B ",Lunch%%2c%%20Anna "
+		                        "1893801600,1893888000,1,7," ID_A ",Rent\n");
+	if (!strncmp(line, "list agenda ", 12u))
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	return (size_t)snprintf(reply, cap, "error unknown\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	qputenv("TZ", "UTC"); /* a node's times read the same anywhere */
+	QApplication app(argc, argv);
+	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
+	fzn_agenda_view v(node, nullptr);
+	QString opened;
+
+	v.set_open([&opened](const QString &id) { opened = id; });
+	CHECK(v.show_week(QDate(2030, 1, 3)) && !strcmp(asked, "list agenda 1893369600 1893974400 0"),
+	      "a Thursday's week was not asked from its Monday to the next");
+	CHECK(v.rows()
+	              == QStringList({ "Monday 31 December", "09:00  Early", "Tuesday 1 January",
+	                               "12:15–13:15  Lunch, Anna", "Saturday 5 January", "All day  Rent" }),
+	      "the week was not each day under its heading, an instant, a meeting with its end, a whole day");
+	CHECK(v.week().contains(QStringLiteral("31 December 2029")), "the week was not named by its Monday");
+	CHECK(v.open_row(3) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
+	opened.clear();
+	CHECK(!v.open_row(0) && opened.isEmpty(), "a day's heading opened something");
+	CHECK(v.next_week() && !strcmp(asked, "list agenda 1893974400 1894579200 0") && v.rows().isEmpty()
+	              && v.status() == QStringLiteral("Nothing this week."),
+	      "the next week was not its own window, said empty");
+	CHECK(v.previous_week() && v.rows().size() == 6, "back a week was not the first again");
+	silent = 1;
+	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
+	if (failures) {
+		fprintf(stderr, "agenda_view_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("agenda_view_test: all %d checks passed\n", checks);
+	return 0;
+}

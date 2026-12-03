@@ -67,6 +67,7 @@ extern "C" {
 #include "../search_view.h"
 #include "../traffic_view.h"
 #include "../reach_view.h"
+#include "../agenda_view.h"
 #include "../conversations_view.h"
 #include "../sticker_picker_view.h"
 #include "../sticker_editor_view.h"
@@ -453,6 +454,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_traffic_view traffic_v(empty_node, nullptr);
 	(void)traffic_v.refresh();
 	fzn_reach_view reach_v(empty_node, nullptr);
+	fzn_agenda_view agenda_v(empty_node, nullptr);
+	(void)agenda_v.refresh();
 	fzn_leg_view leg_v(empty_node, nullptr);
 	(void)leg_v.refresh();
 	fzn_conversations_view conversations_v(empty_node, nullptr);
@@ -782,6 +785,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "traffic_view", &traffic_v, "nothing moving" },
 			/* NOTHING KNOWN YET IS SAID, not a blank line (sec 1134). */
 			{ "reach_view", &reach_v, "is not known yet" },
+			/* AN EMPTY WEEK IS SAID, not a blank list (sec 1639). */
+			{ "agenda_view", &agenda_v, "Nothing this week." },
 			/* NO LEG YET IS SAID, not an empty table (sec 1210). */
 			{ "leg_view", &leg_v, "No legs yet" },
 			/* NONE YET IS SAID, not an empty tree (sec 1138). */

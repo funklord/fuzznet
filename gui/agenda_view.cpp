@@ -1,0 +1,159 @@
+/* The agenda as a widget: gui/agenda_view.h, sec 1639. */
+#include "agenda_view.h"
+#include "plain_label.h"
+#include "rpc_ask.h"
+
+#include <QDateTime>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QLocale>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+#include <stdlib.h>
+
+/* A WEEK's OCCURRENCES at most: past it the rest are counted, not shown. */
+#define ROWS_MAX 2000u
+
+fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
+        : QWidget(parent), m_rpc(new fzn_gui_rpc)
+{
+	auto *outer = new QVBoxLayout(this);
+	auto *bar = new QHBoxLayout();
+
+	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	m_week = fzn_plain_label(this);
+	m_previous = new QPushButton(QStringLiteral("Previous week"), this);
+	m_today = new QPushButton(QStringLiteral("This week"), this);
+	m_next = new QPushButton(QStringLiteral("Next week"), this);
+	m_list = new QListWidget(this);
+	m_list->setAccessibleName(QStringLiteral("Agenda"));
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
+	bar->addWidget(m_previous);
+	bar->addWidget(m_today);
+	bar->addWidget(m_next);
+	outer->addWidget(m_week);
+	outer->addLayout(bar);
+	outer->addWidget(m_list, 1);
+	outer->addWidget(m_status);
+	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_week(); });
+	connect(m_today, &QPushButton::clicked, this, [this]() { this_week(); });
+	connect(m_next, &QPushButton::clicked, this, [this]() { next_week(); });
+	connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) { open_row(m_list->row(item)); });
+	m_monday = QDate::currentDate().addDays(1 - QDate::currentDate().dayOfWeek());
+}
+
+fzn_agenda_view::~fzn_agenda_view()
+{
+	delete m_rpc;
+}
+
+bool fzn_agenda_view::show_week(const QDate &day)
+{
+	if (!day.isValid())
+		return false;
+	m_monday = day.addDays(1 - day.dayOfWeek());
+	return refresh();
+}
+
+bool fzn_agenda_view::previous_week()
+{
+	return show_week(m_monday.addDays(-7));
+}
+
+bool fzn_agenda_view::next_week()
+{
+	return show_week(m_monday.addDays(7));
+}
+
+bool fzn_agenda_view::this_week()
+{
+	return show_week(QDate::currentDate());
+}
+
+bool fzn_agenda_view::refresh()
+{
+	static fzn_rpc_agenda_row_t found[ROWS_MAX];
+	/* THE LOCAL WEEK, as UTC seconds: midnight Monday to midnight Monday,
+	 * however long summer time makes it. */
+	const qint64 from = QDateTime(m_monday, QTime(0, 0)).toSecsSinceEpoch();
+	const qint64 to = QDateTime(m_monday.addDays(7), QTime(0, 0)).toSecsSinceEpoch();
+	size_t count = 0, total = 0, i;
+	QDate shown_day;
+
+	m_week->setText(QStringLiteral("Week of %1").arg(QLocale().toString(m_monday, QLocale::LongFormat)));
+	m_list->clear();
+	if (fzn_rpc_agenda(&m_rpc->c, from, to, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
+		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		return false;
+	}
+	for (i = 0; i < count; i++) {
+		const fzn_rpc_agenda_row_t &r = found[i];
+		const QDateTime start = QDateTime::fromSecsSinceEpoch(r.start).toLocalTime();
+		const QDateTime end = QDateTime::fromSecsSinceEpoch(r.end).toLocalTime();
+		/* BEGUN BEFORE THE WEEK, it is shown on its first day here. */
+		const QDate day = start.date() < m_monday ? m_monday : start.date();
+		QString when;
+		QListWidgetItem *row;
+
+		if (day != shown_day) {
+			auto *heading = new QListWidgetItem(QLocale().toString(day, QStringLiteral("dddd d MMMM")));
+			QFont bold = heading->font();
+
+			bold.setBold(true);
+			heading->setFont(bold);
+			heading->setFlags(Qt::ItemIsEnabled);
+			m_list->addItem(heading);
+			shown_day = day;
+		}
+		if (r.all_day)
+			when = QStringLiteral("All day");
+		else if (r.end == r.start)
+			when = start.toString(QStringLiteral("HH:mm"));
+		else
+			when = QStringLiteral("%1–%2").arg(start.toString(QStringLiteral("HH:mm")),
+			                                        end.toString(QStringLiteral("HH:mm")));
+		row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
+		        when, r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)")));
+		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
+		m_list->addItem(row);
+	}
+	m_status->setText(total == 0       ? QStringLiteral("Nothing this week.")
+	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
+	                                  : QString());
+	return true;
+}
+
+bool fzn_agenda_view::open_row(int row)
+{
+	const QListWidgetItem *item = m_list->item(row);
+	const QString id = item ? item->data(Qt::UserRole).toString() : QString();
+
+	if (id.isEmpty())
+		return false;
+	if (m_open)
+		m_open(id);
+	return true;
+}
+
+QString fzn_agenda_view::week() const
+{
+	return m_week->text();
+}
+
+QStringList fzn_agenda_view::rows() const
+{
+	QStringList out;
+	int i;
+
+	for (i = 0; i < m_list->count(); i++)
+		out << m_list->item(i)->text();
+	return out;
+}
+
+QString fzn_agenda_view::status() const
+{
+	return m_status->text();
+}

@@ -82670,3 +82670,39 @@ is a callback rather than a signal, by sec 140's rule of no moc.
 
 Two sabotages were run by hand and both were caught: any name taken as
 an alarm, and the callback not called.
+
+## 1639. The agenda as a widget
+
+`gui/agenda_view.h` shows sec 1637's agenda a week at a time, Monday
+first:
+
+- each day that holds something is under its own heading;
+- under it is each occurrence of an event or a task, in order, as its
+  time (or "All day"), then its title;
+- a meeting shows its end, an instant only its start;
+- a repeating meeting is a row each week it falls in;
+- Previous week, This week and Next week move the window;
+- opening a row hands its note's id to the host, which shows it in the
+  notebook. The view edits nothing.
+
+**Times are local.** The window is the local week, midnight Monday to
+midnight Monday, however long summer time makes it. It is asked of the
+node as UTC seconds, and each time is shown in the local zone, as the
+host's clock is. An occurrence that began before the week shows on the
+week's first day. A week past 2,000 occurrences shows the first 2,000 and
+says how many there are.
+
+**Tests:** `agenda_view_test` runs against a scripted node in UTC with a
+British locale. It checks:
+
+- a Thursday's week is asked from its Monday;
+- the rows are each day under its heading, an instant, a meeting with
+  its end and an escaped comma, and a whole day;
+- the week is named by its Monday;
+- opening a row hands its id over, and a heading opens nothing;
+- the next week is asked as its own window and said to be empty;
+- back a week is the first again;
+- a silent node is said.
+
+Three sabotages were run by hand and each was caught: no day headings,
+the week from any day, and a meeting without its end.

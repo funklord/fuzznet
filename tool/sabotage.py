@@ -13472,6 +13472,27 @@ SABOTAGES = [
 		"an agenda row names no note, and opening it opens nothing -- sec 1637",
 	),
 	(
+		"agenda-view-no-day-headings",
+		'gui/agenda_view.cpp',
+		"\t\tif (day != shown_day) {",
+		"\t\tif (0) {",
+		"a week's agenda is one list of times with no day to tell them apart -- sec 1639",
+	),
+	(
+		"agenda-view-week-from-any-day",
+		'gui/agenda_view.cpp',
+		"\tm_monday = day.addDays(1 - day.dayOfWeek());",
+		"\tm_monday = day;",
+		"the agenda's week starts on whatever day was asked, and Monday's meetings fall off it -- sec 1639",
+	),
+	(
+		"agenda-view-meetings-without-ends",
+		'gui/agenda_view.cpp',
+		"\t\telse if (r.end == r.start)",
+		"\t\telse if (1)",
+		"a meeting shows when it starts and never when it ends -- sec 1639",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",
