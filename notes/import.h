@@ -50,6 +50,7 @@
 #include <stdint.h>
 
 #include "author.h"
+#include "../pim/mail.h"
 
 /* One note as an export describes it, a VIEW into the parser's scratch that
  * is valid only during the callback it is handed to. For a LIST, `text` is
@@ -145,9 +146,14 @@ fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes
  * back. Each is an entry of the MAIL type (pim/mail.h): its title the
  * subject decoded, its text the message as it came, its creation time its
  * Date. A message naming neither sender nor Message-ID is refused as
- * unparsed, one past a note's text as too long. */
+ * unparsed, one past a note's text as too long -- unless `keep` is given:
+ * then its attachments are set aside through it (pim/mail.h, sec 1640) and
+ * the rest kept, refused as too long only if that rest is. A message
+ * already naming a part set aside was not split here and is refused as
+ * unparsed: its header is this library's. */
 fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes_import_fn fn, void *ctx,
-                                      fzn_notes_import_refused_fn refused, void *refused_ctx);
+                                      fzn_notes_import_refused_fn refused, void *refused_ctx, fzn_mail_keep_fn keep,
+                                      void *keep_ctx);
 
 /*
  * An import in progress: where notes go, how long texts are sealed, and the

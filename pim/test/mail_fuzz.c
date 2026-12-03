@@ -10,6 +10,8 @@
  *      with a canary after it; the canary must survive, and a length
  *      answered must be within the room (the sanitizer build makes reads
  *      past the input bite too).
+ *   3. A SPLIT JOINS BACK, sec 1640: a message whose attachments are set
+ *      aside, joined again, is the message byte for byte.
  *   2. THE ROOM DOES NOT CHANGE THE ANSWER. A text read, then read again
  *      with exactly its own length as the room, is the same bytes; with one
  *      byte less it is refused, not cut.
@@ -45,8 +47,42 @@ static const char *const seeds[] = {
 static const char splice[] = "\r\n=?-:;\" \t_<>()b=Q?B";
 
 struct coverage {
-	unsigned long text, refused;
+	unsigned long text, refused, split;
 };
+
+/* THE PARTS SET ASIDE, as views into the message, named "pN". */
+static const uint8_t *kept[64];
+static size_t kept_len[64], kept_n;
+
+static int keep(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len)
+{
+	(void)ctx;
+	if (kept_n >= 64u || cap < 8u)
+		return 0;
+	kept[kept_n] = body;
+	kept_len[kept_n] = len;
+	*name_len = (size_t)snprintf(name, cap, "p%zu", kept_n++);
+	return 1;
+}
+
+static int fetch(void *ctx, const char *name, size_t name_len, uint8_t *to, size_t cap, size_t *len)
+{
+	size_t i = 0, k;
+
+	(void)ctx;
+	if (name_len < 2u || name[0] != 'p')
+		return 0;
+	for (k = 1; k < name_len; k++) {
+		if (name[k] < '0' || name[k] > '9')
+			return 0;
+		i = (i * 10u) + (size_t)(name[k] - '0');
+	}
+	if (i >= kept_n || kept_len[i] > cap)
+		return 0;
+	memcpy(to, kept[i], kept_len[i]);
+	*len = kept_len[i];
+	return 1;
+}
 
 static uint32_t next(uint32_t *s)
 {
@@ -109,6 +145,19 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 			}
 		}
 	}
+	{
+		static uint8_t split[MSG_MAX + 4096u], joined[MSG_MAX + 4096u];
+		size_t n_split = 0, n_joined = 0, parts = 0;
+
+		kept_n = 0;
+		if (fzn_mail_split(msg, len, keep, NULL, split, sizeof(split), &n_split, &parts)) {
+			if (!fzn_mail_join(split, n_split, fetch, NULL, joined, sizeof(joined), &n_joined) || n_joined != len
+			    || memcmp(joined, msg, len) != 0 || fzn_mail_parts_named(split, n_split) != parts)
+				return 1;
+			if (parts)
+				cov->split++;
+		}
+	}
 	cap = 1u + next(&s) % ROOM;
 	(void)fzn_mail_body_at(msg, len);
 	memset(room, CANARY, sizeof(room));
@@ -154,7 +203,7 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 int main(int argc, char **argv)
 {
 	unsigned long cases = FUZZ_DEFAULT_CASES, c;
-	struct coverage cov = { 0, 0 };
+	struct coverage cov = { 0, 0, 0 };
 
 	if (argc > 1) {
 		cases = strtoul(argv[1], NULL, 10);
@@ -172,12 +221,13 @@ int main(int argc, char **argv)
 			printf("mail_fuzz: FAILED on case %lu (seed %lu)\n", c, c + 1u);
 			return 1;
 		}
-	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 8u)) {
-		printf("mail_fuzz: REACHED TOO LITTLE -- %lu texts read, %lu refused in %lu cases.\n", cov.text,
-		       cov.refused, cases);
+	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 8u) || cov.split < floor_of(cases, 16u)) {
+		printf("mail_fuzz: REACHED TOO LITTLE -- %lu texts read, %lu refused, %lu split in %lu cases.\n",
+		       cov.text, cov.refused, cov.split, cases);
 		return 1;
 	}
-	printf("mail_fuzz: %lu cases, %lu texts read and read again the same in their own room, %lu refused\n", cases,
-	       cov.text, cov.refused);
+	printf("mail_fuzz: %lu cases, %lu texts read and read again the same in their own room, %lu refused, "
+	       "%lu split and joined back whole\n",
+	       cases, cov.text, cov.refused, cov.split);
 	return 0;
 }

@@ -82706,3 +82706,72 @@ British locale. It checks:
 
 Three sabotages were run by hand and each was caught: no day headings,
 the week from any day, and a meeting without its end.
+
+## 1640. A mail past a note: its attachments as files
+
+Sec 1636 refused a message past a note's text, 256 KiB, and a message
+with a photo in it is usually past that. Raising the bound was set
+aside: it is every note's (sec 514's sealing, 25 uses), and its own
+deliberate change. Instead **a message past the bound has its
+attachments set aside as files**, the sec 1000 files an attachment note
+names, and the note keeps the rest.
+
+**What is set aside:** every leaf part except a text/plain one that is
+not an attachment. That covers photos, documents, and an HTML
+alternative. Each keeps its headers in the note, gains `X-Fuzznet-Part:
+NAME` after them, and loses its body. The NAME is the file's reference
+in hex, 144 digits. The boundaries, the headers and the text stay byte
+for byte, so the note still reads, searches and dedupes as before.
+
+**Each part is kept as it came, still in its transfer encoding.**
+Decoding it would make the stored file usable on its own. But the
+message could then not be rebuilt byte for byte, and a signed message
+(DKIM signs the body) or a byte-compared copy (sec 1636) needs that. So
+`fzn_mail_join` puts every part back with a plain copy, and `get note ID
+message PATH` writes the whole message out again. `fzn_mail_split` and
+`fzn_mail_join` walk the MIME tree, never lines, so a body that quotes
+the header is not read as one.
+
+**The header is ours, so one arriving from outside is forged.** Read as
+ours, it would fetch whatever file it names into the message on export.
+An import refuses such a message as unparsed. A leaf with no empty line
+has no body to set aside and stays in place; `mail_fuzz` found that
+case.
+
+**Shared with the mail.** A contact who may read a mail may fetch its
+parts' files: they join the table of files attachment notes name
+(sec 1000's, `fzn_node_notes_shares_file`). A purged mail's part files
+are not removed yet, since files are removed only on request.
+
+**Where the parts go:** the node's hooks, `keep_part`, `fetch_part` and
+`part_ctx` on `fzn_node_notes_t`. fuzznetd seals each part with
+`fzn_node_files_put` and exports it back, through a working file in its
+store's directory. Without the hooks, a message past the bound is
+refused as too long, as before. An mbox's message may be up to 16 MiB,
+the node's import bound.
+
+**Tests:**
+
+- `mail_test` (35):
+  - the sample message split: the HTML alternative and the attachment
+    set aside, the text kept and still read;
+  - the parts named and walked;
+  - joined back byte for byte, and refused past its room;
+  - LF line ends;
+  - a single-part message not split;
+  - a message already naming a part refused;
+  - a body quoting the header not counted;
+  - a refused part refusing the split.
+- `mail_fuzz`: every message that splits joins back byte for byte.
+- `notes_test`:
+  - a 318 KiB message refused as too long without the hooks, and
+    imported with them, its photo set aside as it came;
+  - found by its text, its note holding the rest;
+  - written out whole again;
+  - a forged header refused as unparsed;
+  - a mail in a folder shared with a contact makes its part's file
+    hers to fetch.
+
+Five sabotages were run by hand and each was caught: never split,
+written out without its parts, a forged header taken, parts not shared,
+and a part with no body split.

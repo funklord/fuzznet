@@ -234,6 +234,25 @@ static fzn_persist_ops_t OPS = { mem_load, mem_save, mem_list, mem_remove, NULL,
 /* ---- asking -------------------------------------------------------------- */
 
 static fzn_node_notes_t notes;
+
+/* A PART NAMED BY A FILE's REFERENCE, as the daemon names one: 144 hex. */
+#define PART_REF "aa223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" \
+                 "0102030405060708090a0b0c0d0e0f100102030405060708090a0b0c0d0e0f10" \
+                 "0000000000012345"
+
+static int part_keep_ref(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len)
+{
+	(void)ctx;
+	(void)body;
+	(void)len;
+	if (cap < sizeof(PART_REF) - 1u)
+		return 0;
+	memcpy(name, PART_REF, sizeof(PART_REF) - 1u);
+	*name_len = sizeof(PART_REF) - 1u;
+	return 1;
+}
+
+static int put_file(const char *path, const char *text, size_t len);
 static char reply[FZN_REPLY_MAX + 1u];
 static size_t reply_len;
 
@@ -1452,6 +1471,36 @@ static void test_share(void)
 		snprintf(big, sizeof(big), "set note %s parent %s", a, f);
 		CHECK(ask(big) == FZN_REPLY_OK && fzn_node_notes_shares_file(&notes, carol, root),
 		      "moved back, it was not");
+		/* AND A MAIL's PART, sec 1640: a mail in the folder shares the
+		 * file its attachment was set aside as. */
+		{
+			static char mail[300 * 1024];
+			char mail_path[96];
+			size_t len, k;
+			int mfd;
+
+			for (k = 0; k < sizeof(root); k++)
+				root[k] = (uint8_t)strtoul((char[]){ PART_REF[2u * k], PART_REF[2u * k + 1u], 0 }, NULL, 16);
+			CHECK(!fzn_node_notes_shares_file(&notes, carol, root), "fixture: the part's file not hers yet");
+			len = (size_t)snprintf(mail, sizeof(mail),
+			                       "From: a@example.org\r\nMessage-ID: <shared-part@example.org>\r\n"
+			                       "Content-Type: multipart/mixed; boundary=b\r\n\r\n"
+			                       "--b\r\nContent-Type: text/plain\r\n\r\nsee the file\r\n"
+			                       "--b\r\nContent-Type: application/octet-stream\r\n\r\n");
+			memset(mail + len, 'z', 280u * 1024u);
+			len += 280u * 1024u;
+			len += (size_t)snprintf(mail + len, sizeof(mail) - len, "\r\n--b--\r\n");
+			snprintf(mail_path, sizeof(mail_path), "/tmp/fzn-notes-sharedmail-XXXXXX");
+			mfd = mkstemp(mail_path);
+			CHECK(mfd >= 0 && close(mfd) == 0 && put_file(mail_path, mail, len), "fixture: a mail past a note");
+			notes.keep_part = part_keep_ref;
+			snprintf(big, sizeof(big), "add import %s %s", f, mail_path);
+			CHECK(ask(big) == FZN_REPLY_OK && !strncmp(detail_of(), "1 ", 2u)
+			              && fzn_node_notes_shares_file(&notes, carol, root),
+			      "a mail's part in the folder shared with carol is hers to fetch");
+			notes.keep_part = NULL;
+			CHECK(unlink(mail_path) == 0, "cleanup: the shared mail");
+		}
 		notes.store.stamp = NULL;
 	}
 
@@ -1826,6 +1875,34 @@ static void test_shared_reads(void)
 
 /* `add import`, sec 440: a Takeout directory, a KNotes calendar, and what
  * either refuses, named. Scratch is named and removed by name. */
+/* A MAIL's PARTS, kept in memory as the daemon keeps them in files, sec
+ * 1640: named "part0", "part1"... */
+static uint8_t *parts_kept[8];
+static size_t parts_len[8], parts_n;
+
+static int part_keep(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len)
+{
+	(void)ctx;
+	if (parts_n >= 8u || cap < 8u || !(parts_kept[parts_n] = malloc(len ? len : 1u)))
+		return 0;
+	memcpy(parts_kept[parts_n], body, len);
+	parts_len[parts_n] = len;
+	*name_len = (size_t)snprintf(name, cap, "part%zu", parts_n++);
+	return 1;
+}
+
+static int part_fetch(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap, size_t *len)
+{
+	size_t i;
+
+	(void)ctx;
+	if (name_len != 5u || memcmp(name, "part", 4u) || (i = (size_t)(name[4] - '0')) >= parts_n || parts_len[i] > cap)
+		return 0;
+	memcpy(out, parts_kept[i], parts_len[i]);
+	*len = parts_len[i];
+	return 1;
+}
+
 static int put_file(const char *path, const char *text, size_t len)
 {
 	FILE *f = fopen(path, "wb");
@@ -2144,6 +2221,69 @@ static void test_import_vcard(void)
 		              && !has(">From") && !has("noodles.%0a%0a"),
 		      "kept as it came, its >From given back and the mbox's separating line not its own");
 		CHECK(unlink(mail_path) == 0, "cleanup: mail");
+	}
+	/* A MAIL PAST A NOTE, sec 1640: its attachment set aside as a file,
+	 * the rest kept and found, the message written out whole again; one
+	 * forging the header refused; without the hooks, refused as too long. */
+	{
+		static char big[400 * 1024], back[400 * 1024];
+		static const char forged[] = "From: x@example.org\r\nMessage-ID: <forged@example.org>\r\n"
+		                             "Content-Type: multipart/mixed; boundary=b\r\n\r\n"
+		                             "--b\r\nContent-Type: image/png\r\nX-Fuzznet-Part: part0\r\n\r\n--b--\r\n";
+		char big_path[96], out_path[96], bline[256], bid[65];
+		size_t len, k, got;
+		int bfd;
+		FILE *f;
+
+		len = (size_t)snprintf(big, sizeof(big),
+		                       "From: Grace Hopper <grace@example.org>\r\nSubject: The photos\r\n"
+		                       "Message-ID: <big@example.org>\r\n"
+		                       "Content-Type: multipart/mixed; boundary=\"cut\"\r\n\r\n"
+		                       "--cut\r\nContent-Type: text/plain\r\n\r\nHere are the photos from the trip.\r\n"
+		                       "--cut\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: base64\r\n"
+		                       "Content-Disposition: attachment; filename=trip.jpg\r\n\r\n");
+		for (k = 0; k < 4400u; k++) {
+			memcpy(big + len, "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAx\r\n", 74u);
+			len += 74u;
+		}
+		len += (size_t)snprintf(big + len, sizeof(big) - len, "--cut--\r\n");
+		CHECK(len > 300u * 1024u, "fixture: a message past a note's text");
+		snprintf(big_path, sizeof(big_path), "/tmp/fzn-notes-bigmail-XXXXXX");
+		bfd = mkstemp(big_path);
+		CHECK(bfd >= 0 && close(bfd) == 0 && put_file(big_path, big, len), "fixture: written");
+		snprintf(bline, sizeof(bline), "add import %s %s", folder, big_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0", 13u) && has("too-long"),
+		      "without a place for its parts, refused as too long");
+		notes.keep_part = part_keep;
+		notes.fetch_part = part_fetch;
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 0 0 0 0 0", 13u) && parts_n == 1u
+		              && parts_len[0] == 4400u * 74u - 2u,
+		      "with one, imported: its photo set aside as it came");
+		CHECK(fzn_search_query_init(&q, "trip", 4u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
+		      "found by its text");
+		for (k = 0; k < 32u && count; k++)
+			snprintf(bid + 2u * k, 3u, "%02x", hits[0].key[k]);
+		snprintf(bline, sizeof(bline), "get note %s text", bid);
+		CHECK(ask(bline) == FZN_REPLY_OK && has("X-Fuzznet-Part:%20part0") && strlen(detail_of()) < 2000u,
+		      "the note holds the rest, the part named");
+		snprintf(out_path, sizeof(out_path), "/tmp/fzn-notes-bigmail-out-%ld", (long)getpid());
+		snprintf(bline, sizeof(bline), "get note %s message %s", bid, out_path);
+		got = 0;
+		CHECK(ask(bline) == FZN_REPLY_OK && (f = fopen(out_path, "rb")) != NULL
+		              && (got = fread(back, 1u, sizeof(back), f), fclose(f) == 0) && got == len
+		              && !memcmp(back, big, len),
+		      "and written out as it came, byte for byte");
+		CHECK(put_file(big_path, forged, sizeof(forged) - 1u), "fixture: a forged one");
+		snprintf(bline, sizeof(bline), "add import %s %s", folder, big_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0", 13u) && has("unparsed"),
+		      "a message carrying the parts' header from outside refused as unparsed");
+		notes.keep_part = NULL;
+		notes.fetch_part = NULL;
+		for (k = 0; k < parts_n; k++)
+			free(parts_kept[k]);
+		parts_n = 0;
+		CHECK(unlink(big_path) == 0 && unlink(out_path) == 0, "cleanup: big mail");
 	}
 	/* A NEW EVENT, sec 1628: `add event`, on today's date, all day; a text
 	 * that is no event refused. */

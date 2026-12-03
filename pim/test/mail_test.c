@@ -8,6 +8,8 @@
  * passed over, a tree deeper than the bound not walked, and a first text
  * past the room refused rather than a later one answered.
  */
+#define _GNU_SOURCE /* memmem */
+
 #include "../mail.h"
 
 #include <stdio.h>
@@ -98,33 +100,38 @@ static void test_dates(void)
 	CHECK(fzn_mail_date(M(d5), &t) && t == 1733213700, "a zone west of Greenwich, the day before");
 }
 
+static const char alt[] = "MIME-Version: 1.0\r\n"
+                          "Content-Type: multipart/mixed; boundary=\"outer b\"\r\n"
+                          "\r\n"
+                          "preamble\r\n"
+                          "--outer b\r\n"
+                          "Content-Type: multipart/alternative;\r\n"
+                          "  boundary=inner\r\n"
+                          "\r\n"
+                          "--inner\r\n"
+                          "Content-Type: text/html\r\n"
+                          "\r\n"
+                          "<p>no</p>\r\n"
+                          "--inner\r\n"
+                          "Content-Type: text/plain; charset=ISO-8859-1\r\n"
+                          "Content-Transfer-Encoding: quoted-printable\r\n"
+                          "\r\n"
+                          "R=E4ksm=F6rg=E5s, a long line wrapped =\r\n"
+                          "here.\r\n"
+                          "--inner--\r\n"
+                          "--outer b\r\n"
+                          "Content-Type: text/plain\r\n"
+                          "Content-Disposition: attachment; filename=a.txt\r\n"
+                          "\r\n"
+                          "the attachment\r\n"
+                          "--outer b--\r\n";
+
+static int keep(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len);
+static int fetch(void *ctx, const char *name, size_t name_len, uint8_t *to, size_t cap, size_t *len);
+static size_t kept_n;
+
 static void test_mime(void)
 {
-	static const char alt[] = "MIME-Version: 1.0\r\n"
-	                          "Content-Type: multipart/mixed; boundary=\"outer b\"\r\n"
-	                          "\r\n"
-	                          "preamble\r\n"
-	                          "--outer b\r\n"
-	                          "Content-Type: multipart/alternative;\r\n"
-	                          "  boundary=inner\r\n"
-	                          "\r\n"
-	                          "--inner\r\n"
-	                          "Content-Type: text/html\r\n"
-	                          "\r\n"
-	                          "<p>no</p>\r\n"
-	                          "--inner\r\n"
-	                          "Content-Type: text/plain; charset=ISO-8859-1\r\n"
-	                          "Content-Transfer-Encoding: quoted-printable\r\n"
-	                          "\r\n"
-	                          "R=E4ksm=F6rg=E5s, a long line wrapped =\r\n"
-	                          "here.\r\n"
-	                          "--inner--\r\n"
-	                          "--outer b\r\n"
-	                          "Content-Type: text/plain\r\n"
-	                          "Content-Disposition: attachment; filename=a.txt\r\n"
-	                          "\r\n"
-	                          "the attachment\r\n"
-	                          "--outer b--\r\n";
 	static const char b64[] = "Content-Type: text/plain; charset=utf-8\r\n"
 	                          "Content-Transfer-Encoding: base64\r\n"
 	                          "\r\n"
@@ -147,6 +154,15 @@ static void test_mime(void)
 	for (i = 12u; i-- > 0;)
 		k += (size_t)snprintf(deep + k, sizeof(deep) - k, "--b%zu--\r\n", i);
 	CHECK(!fzn_mail_text((const uint8_t *)deep, k, out, sizeof(out), &out_len), "a tree deeper than the bound not walked");
+	{
+		static uint8_t deep_out[8192];
+		size_t dn = 0, dparts = 0;
+
+		kept_n = 0;
+		CHECK(!fzn_mail_split((const uint8_t *)deep, k, keep, NULL, deep_out, sizeof(deep_out), &dn, &dparts)
+		              && !fzn_mail_join((const uint8_t *)deep, k, fetch, NULL, deep_out, sizeof(deep_out), &dn),
+		      "nor split, nor joined (sec 1640)");
+	}
 	CHECK(!fzn_mail_text(M(alt), out, 10u, &out_len), "a text past the room refused");
 	{
 		static const char two[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
@@ -158,12 +174,104 @@ static void test_mime(void)
 	}
 }
 
+/* WHAT WAS SET ASIDE, by name: "p0", "p1"... sec 1640. */
+static const uint8_t *kept[8];
+static size_t kept_len[8];
+static int refuse_keep;
+
+static int keep(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len)
+{
+	(void)ctx;
+	if (refuse_keep || kept_n >= 8u || cap < 4u)
+		return 0;
+	kept[kept_n] = body;
+	kept_len[kept_n] = len;
+	*name_len = (size_t)snprintf(name, cap, "p%zu", kept_n);
+	kept_n++;
+	return 1;
+}
+
+static int fetch(void *ctx, const char *name, size_t name_len, uint8_t *to, size_t cap, size_t *len)
+{
+	size_t i;
+
+	(void)ctx;
+	if (name_len != 2u || name[0] != 'p' || (i = (size_t)(name[1] - '0')) >= kept_n || kept_len[i] > cap)
+		return 0;
+	memcpy(to, kept[i], kept_len[i]);
+	*len = kept_len[i];
+	return 1;
+}
+
+static char names[64];
+static size_t names_len;
+
+static void name_seen(void *ctx, const char *name, size_t len)
+{
+	(void)ctx;
+	if (names_len + len + 1u < sizeof(names)) {
+		memcpy(names + names_len, name, len);
+		names_len += len;
+		names[names_len++] = ' ';
+	}
+}
+
+static void test_split(void)
+{
+	static uint8_t split[8192], joined[8192];
+	static const char forged[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+	                             "--x\r\nContent-Type: image/png\r\nX-Fuzznet-Part: p0\r\n\r\n--x--\r\n";
+	static const char quoted[] = "Subject: a forward\r\n\r\nX-Fuzznet-Part: p0\r\n";
+	static const char lf[] = "Content-Type: multipart/mixed; boundary=x\n\n"
+	                         "--x\nContent-Type: text/plain\n\nhello\n"
+	                         "--x\nContent-Type: image/png\nContent-Transfer-Encoding: base64\n\niVBORw0KGgo=\n--x--\n";
+	size_t n = 0, j = 0, parts = 9;
+
+	kept_n = 0;
+	CHECK(fzn_mail_split(M(alt), keep, NULL, split, sizeof(split), &n, &parts) && parts == 2u && kept_n == 2u,
+	      "the HTML alternative and the attachment set aside, the text kept");
+	CHECK(memmem(split, n, "X-Fuzznet-Part: p0\r\n", 20u) && memmem(split, n, "X-Fuzznet-Part: p1\r\n", 20u)
+	              && !memmem(split, n, "<p>no</p>", 9u) && !memmem(split, n, "the attachment", 14u),
+	      "each named after its headers, its body gone");
+	CHECK(kept_len[1] == 14u && !memcmp(kept[1], "the attachment", 14u),
+	      "a body set aside as it came, up to the line break its delimiter owns");
+	CHECK(fzn_mail_text(split, n, out, sizeof(out), &out_len)
+	              && is("R\xc3\xa4ksm\xc3\xb6rg\xc3\xa5s, a long line wrapped here."),
+	      "the split message's text reads as the whole's");
+	CHECK(fzn_mail_parts_named(split, n) == 2u && fzn_mail_parts_named(M(alt)) == 0u, "the parts named counted");
+	names_len = 0;
+	CHECK(fzn_mail_parts_each(split, n, name_seen, NULL) == 2u && names_len == 6u && !memcmp(names, "p0 p1 ", 6u),
+	      "and each named, in order");
+	CHECK(fzn_mail_join(split, n, fetch, NULL, joined, sizeof(joined), &j) && j == sizeof(alt) - 1u
+	              && !memcmp(joined, alt, j),
+	      "joined again, byte for byte");
+	CHECK(!fzn_mail_join(split, n, fetch, NULL, joined, j - 1u, &j), "a join past the room refused");
+	kept_n = 0;
+	CHECK(fzn_mail_split(M(lf), keep, NULL, split, sizeof(split), &n, &parts) && parts == 1u
+	              && memmem(split, n, "base64\nX-Fuzznet-Part: p0\n\n\n--x--", 33u)
+	              && fzn_mail_join(split, n, fetch, NULL, joined, sizeof(joined), &j) && j == sizeof(lf) - 1u
+	              && !memcmp(joined, lf, j),
+	      "LF line ends kept, the image set aside and joined back");
+	kept_n = 0;
+	CHECK(fzn_mail_split(M(plain), keep, NULL, split, sizeof(split), &n, &parts) && parts == 0u
+	              && n == sizeof(plain) - 1u && !memcmp(split, plain, n),
+	      "a message of one part is not split");
+	CHECK(!fzn_mail_split(M(forged), keep, NULL, split, sizeof(split), &n, &parts)
+	              && fzn_mail_parts_named(M(forged)) == 1u,
+	      "a message already naming a part is refused");
+	CHECK(fzn_mail_parts_named(M(quoted)) == 0u, "a body's line is no header");
+	refuse_keep = 1;
+	CHECK(!fzn_mail_split(M(alt), keep, NULL, split, sizeof(split), &n, &parts), "a part refused refuses the split");
+	refuse_keep = 0;
+}
+
 int main(void)
 {
 	test_headers();
 	test_words();
 	test_dates();
 	test_mime();
+	test_split();
 	if (failures) {
 		fprintf(stderr, "mail_test: %d of %d checks failed\n", failures, checks);
 		return 1;

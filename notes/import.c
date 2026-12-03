@@ -641,9 +641,14 @@ fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes
 
 /* One message: its subject decoded for the title, its Date for the
  * creation time, the bytes as they came for the text. */
+/* THE MAIL IMPORT's BOUND, sec 1640: what one message may be, its parts set
+ * aside -- the node's file import's, 16 MiB. */
+#define MAIL_MAX (16u * 1024u * 1024u)
+
 static int mail_one(const uint8_t *msg, size_t len, fzn_notes_import_fn fn, void *ctx,
-                    fzn_notes_import_refused_fn refused, void *refused_ctx)
+                    fzn_notes_import_refused_fn refused, void *refused_ctx, fzn_mail_keep_fn keep, void *keep_ctx)
 {
+	static uint8_t split[FZN_NOTE_TEXT_MAX];
 	static char raw[4096], subject[4096];
 	fzn_notes_import_entry_t e;
 	size_t head = fzn_mail_body_at(msg, len), raw_n = 0, subject_n = 0;
@@ -657,9 +662,22 @@ static int mail_one(const uint8_t *msg, size_t len, fzn_notes_import_fn fn, void
 		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, (const uint8_t *)subject, subject_n);
 		return 0;
 	}
-	if (len > FZN_NOTE_TEXT_MAX) {
-		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, (const uint8_t *)subject, subject_n);
+	/* OUR OWN HEADER, from outside: forged, and read as ours it would
+	 * fetch whatever file it names into the message (sec 1640). */
+	if (fzn_mail_parts_named(msg, len)) {
+		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, (const uint8_t *)subject, subject_n);
 		return 0;
+	}
+	if (len > FZN_NOTE_TEXT_MAX) {
+		size_t split_len = 0, parts = 0;
+
+		/* PAST A NOTE: the attachments set aside, the rest kept. */
+		if (!keep || !fzn_mail_split(msg, len, keep, keep_ctx, split, sizeof(split), &split_len, &parts) || !parts) {
+			refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, (const uint8_t *)subject, subject_n);
+			return 0;
+		}
+		msg = split;
+		len = split_len;
 	}
 	memset(&e, 0, sizeof(e));
 	e.content_type = FZN_NOTE_TYPE_MAIL;
@@ -686,15 +704,18 @@ static int from_line(const uint8_t *s, size_t len, size_t at, int quoted)
 }
 
 fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes_import_fn fn, void *ctx,
-                                      fzn_notes_import_refused_fn refused, void *refused_ctx)
+                                      fzn_notes_import_refused_fn refused, void *refused_ctx, fzn_mail_keep_fn keep,
+                                      void *keep_ctx)
 {
-	static uint8_t msg[FZN_NOTE_TEXT_MAX + 1u];
+	/* UNTOUCHED UNTIL USED: an mbox's message is copied here only to give
+	 * its `>From` lines back. */
+	static uint8_t msg[MAIL_MAX];
 	size_t at, start, k;
 
 	if (!data || !fn)
 		return FZN_NOTES_ERR_MALFORMED;
 	if (!from_line(data, len, 0, 0))
-		return mail_one(data, len, fn, ctx, refused, refused_ctx) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
+		return mail_one(data, len, fn, ctx, refused, refused_ctx, keep, keep_ctx) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
 	/* AN MBOX: each message from the line after its `From ` line up to
 	 * the empty line before the next. */
 	at = 0;
@@ -717,7 +738,7 @@ fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes
 				break;
 			if (from_line(data, len, at, 1))
 				at++;
-			if (k + (next - at) > FZN_NOTE_TEXT_MAX)
+			if (k + (next - at) > sizeof(msg))
 				too_long = 1;
 			else
 				memcpy(msg + k, data + at, next - at);
@@ -731,7 +752,7 @@ fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes
 			k -= 1u;
 		if (too_long) {
 			refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, NULL, 0);
-		} else if (k && mail_one(msg, k, fn, ctx, refused, refused_ctx)) {
+		} else if (k && mail_one(msg, k, fn, ctx, refused, refused_ctx, keep, keep_ctx)) {
 			return FZN_NOTES_ERR_FULL;
 		}
 	}

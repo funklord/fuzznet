@@ -51,4 +51,43 @@ int fzn_mail_date(const uint8_t *msg, size_t len, int64_t *utc);
  * message with no text/plain part, or one whose text does not fit. */
 int fzn_mail_text(const uint8_t *msg, size_t len, char *out, size_t cap, size_t *out_len);
 
+/* A PART SET ASIDE, sec 1640: its body exactly as it came (still in its
+ * transfer encoding) to keep, and the name it is kept by -- the caller's
+ * words, a file reference in hex say -- written to `name` (`cap`). 1, or 0
+ * to refuse, which refuses the split. */
+typedef int (*fzn_mail_keep_fn)(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap,
+                                size_t *name_len);
+
+/* THE MESSAGE WITH ITS ATTACHMENTS SET ASIDE, sec 1640, for a message past
+ * what one note holds: every leaf part but a text/plain one that is no
+ * attachment -- files, images, an HTML alternative -- has its body handed
+ * to `keep`, and in the message written to `out` (`cap`) keeps its headers,
+ * gains `X-Fuzznet-Part: NAME` after them, and has an empty body. The
+ * rest, and every boundary, byte for byte. A message that is one part is
+ * not split. 1 with `*out_len` and the parts set aside in `*parts`, or 0
+ * for no room, a part refused, or a tree past FZN_MAIL_DEPTH_MAX. */
+int fzn_mail_split(const uint8_t *msg, size_t len, fzn_mail_keep_fn keep, void *ctx, uint8_t *out, size_t cap,
+                   size_t *out_len, size_t *parts);
+
+/* A PART FETCHED BACK by its name: 1 with its body in `out` (`cap`), or 0. */
+typedef int (*fzn_mail_fetch_fn)(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap,
+                                 size_t *len);
+
+/* AND BACK: every part carrying `X-Fuzznet-Part` given its body again,
+ * fetched by its name, the header taken out -- the message as it came,
+ * byte for byte. 1 with `*out_len`, or 0 for no room or a part not
+ * fetched. */
+int fzn_mail_join(const uint8_t *msg, size_t len, fzn_mail_fetch_fn fetch, void *ctx, uint8_t *out, size_t cap,
+                  size_t *out_len);
+
+/* HOW MANY PARTS NAME ONE SET ASIDE: a message as it came names none,
+ * since the header is this library's; one that does was not split here,
+ * and is refused rather than joined (sec 1640). */
+size_t fzn_mail_parts_named(const uint8_t *msg, size_t len);
+
+/* EACH NAME a part is kept by, to `fn` -- what keeps the parts' files from
+ * being collected while the mail is held (sec 1640). How many. */
+typedef void (*fzn_mail_part_name_fn)(void *ctx, const char *name, size_t name_len);
+size_t fzn_mail_parts_each(const uint8_t *msg, size_t len, fzn_mail_part_name_fn fn, void *ctx);
+
 #endif /* FZN_PIM_MAIL_H */

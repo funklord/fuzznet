@@ -683,3 +683,267 @@ int fzn_mail_text(const uint8_t *msg, size_t len, char *out, size_t cap, size_t 
 		return 0;
 	return entity_text(msg, len, 0, out, cap, out_len) == 1;
 }
+
+/* ---- attachments set aside, sec 1640 ------------------------------------- */
+
+#define PART_HEADER "X-Fuzznet-Part: "
+
+/* The output so far, and a span of the message appended to it. */
+struct writer {
+	uint8_t *out;
+	size_t cap, k;
+	int full;
+};
+
+static void put(struct writer *w, const void *b, size_t n)
+{
+	/* NO OUTPUT AT ALL: a walk that only counts. */
+	if (!w->out)
+		return;
+	if (w->full || n > w->cap - w->k) {
+		w->full = 1;
+		return;
+	}
+	memcpy(w->out + w->k, b, n);
+	w->k += n;
+}
+
+/* Whether the headers end in an empty line -- `fzn_mail_body_at` gives
+ * the length both for a message with none and for one whose empty line is
+ * its last. */
+static int has_blank_line(const uint8_t *e, size_t head)
+{
+	if (head == 1u)
+		return e[0] == '\n';
+	if (head == 2u && e[0] == '\r')
+		return e[1] == '\n';
+	return head >= 2u && e[head - 1u] == '\n'
+	       && (e[head - 2u] == '\n' || (head >= 3u && e[head - 2u] == '\r' && e[head - 3u] == '\n'));
+}
+
+/* Where an entity's empty line begins -- the place a header is added --
+ * and whether its lines end CR LF. */
+static size_t blank_line_at(const uint8_t *e, size_t head, int *crlf)
+{
+	*crlf = head >= 2u && e[head - 2u] == '\r';
+	return head - (*crlf ? 2u : 1u);
+}
+
+/* The split's walk over one entity at `e` (`len`): copied to `w`, a leaf
+ * set aside unless it is the text or the message's only part. */
+static int split_entity(const uint8_t *e, size_t len, unsigned depth, int root, fzn_mail_keep_fn keep, void *ctx,
+                        struct writer *w, size_t *parts)
+{
+	char v[1024], type[256], boundary[256], word[64];
+	size_t head = fzn_mail_body_at(e, len), n = 0, bn = 0;
+	const uint8_t *body = e + head;
+	const size_t body_len = len - head;
+	int attachment = 0;
+
+	if (depth > FZN_MAIL_DEPTH_MAX)
+		return 0;
+	if (!fzn_mail_header(e, head, "content-type", 0, v, sizeof(v), &n))
+		n = 0;
+	(void)first_word(v, n, type, sizeof(type));
+	if (!n)
+		strcpy(type, "text/plain");
+	{
+		char d[256];
+		size_t dn = 0;
+
+		attachment = fzn_mail_header(e, head, "content-disposition", 0, d, sizeof(d), &dn)
+		             && first_word(d, dn, word, sizeof(word)) && !strcmp(word, "attachment");
+	}
+	if (!strncmp(type, "multipart/", 10u) && param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) && bn) {
+		size_t at = 0, from, ln, part_at = 0, copied = 0;
+		int in = 0, last = 0;
+
+		/* THE HEADERS AND EVERY DELIMITER copied; each part between two
+		 * walked in its turn. */
+		put(w, e, head);
+		while (next_line(body, body_len, &at, &from, &ln)) {
+			if (!is_delimiter(body + from, ln, boundary, bn, &last))
+				continue;
+			if (in) {
+				size_t end = from;
+
+				if (end > part_at && body[end - 1u] == '\n')
+					end--;
+				if (end > part_at && body[end - 1u] == '\r')
+					end--;
+				if (!split_entity(body + part_at, end - part_at, depth + 1u, 0, keep, ctx, w, parts))
+					return 0;
+				copied = end;
+			}
+			/* FROM WHERE THE LAST PART ENDED to this delimiter's line
+			 * end: the preamble, or the line break and the delimiter. */
+			put(w, body + copied, at - copied);
+			copied = at;
+			if (last)
+				break;
+			in = 1;
+			part_at = at;
+		}
+		put(w, body + copied, body_len - copied);
+		return !w->full;
+	}
+	/* A LEAF: kept in place where it is the text, or the message's only
+	 * part; otherwise its headers, the name it is kept by, no body. */
+	if (root || (!strcmp(type, "text/plain") && !attachment) || !has_blank_line(e, head)) {
+		put(w, e, len);
+		return !w->full;
+	}
+	{
+		char name[512];
+		size_t name_len = 0;
+		int crlf;
+		const size_t blank = blank_line_at(e, head, &crlf);
+
+		if (!keep || !keep(ctx, body, body_len, name, sizeof(name), &name_len) || !name_len
+		    || memchr(name, '\n', name_len) || memchr(name, '\r', name_len))
+			return 0;
+		put(w, e, blank);
+		put(w, PART_HEADER, sizeof(PART_HEADER) - 1u);
+		put(w, name, name_len);
+		put(w, crlf ? "\r\n" : "\n", crlf ? 2u : 1u);
+		put(w, e + blank, head - blank);
+		(*parts)++;
+	}
+	return !w->full;
+}
+
+int fzn_mail_split(const uint8_t *msg, size_t len, fzn_mail_keep_fn keep, void *ctx, uint8_t *out, size_t cap,
+                   size_t *out_len, size_t *parts)
+{
+	struct writer w = { out, cap, 0, 0 };
+
+	if (!msg || !out || !out_len || !parts)
+		return 0;
+	*parts = 0;
+	/* A MESSAGE ALREADY NAMING A PART was not split here: its own header
+	 * would be read as ours on the way back. */
+	if (fzn_mail_parts_named(msg, len))
+		return 0;
+	if (!split_entity(msg, len, 0, 1, keep, ctx, &w, parts) || w.full)
+		return 0;
+	*out_len = w.k;
+	return 1;
+}
+
+/* WHERE AN ENTITY's `X-Fuzznet-Part:` LINE IS, in its headers: 1 with the
+ * line's start, its name and the line's end; 0 for none. Folded headers are
+ * not ours: the split writes the line whole. */
+static int part_line(const uint8_t *e, size_t head, size_t *line_at, const char **name, size_t *name_len,
+                     size_t *line_end)
+{
+	size_t at = 0, from, n;
+
+	while (next_line(e, head, &at, &from, &n) && n)
+		if (n > sizeof(PART_HEADER) - 1u && !memcmp(e + from, PART_HEADER, sizeof(PART_HEADER) - 1u)) {
+			*line_at = from;
+			*name = (const char *)e + from + sizeof(PART_HEADER) - 1u;
+			*name_len = n - (sizeof(PART_HEADER) - 1u);
+			*line_end = at;
+			return 1;
+		}
+	return 0;
+}
+
+/* The join's walk, the split's mirror: a leaf naming a part has the line
+ * taken out and its body fetched; `fetch` NULL only counts them. */
+struct each {
+	fzn_mail_part_name_fn fn;
+	void *ctx;
+};
+
+static int join_entity(const uint8_t *e, size_t len, unsigned depth, fzn_mail_fetch_fn fetch, void *ctx,
+                       struct writer *w, size_t *named, const struct each *each)
+{
+	char v[1024], type[256], boundary[256];
+	size_t head = fzn_mail_body_at(e, len), n = 0, bn = 0, line_at, line_end, name_len;
+	const uint8_t *body = e + head;
+	const size_t body_len = len - head;
+	const char *name;
+
+	if (depth > FZN_MAIL_DEPTH_MAX)
+		return 0;
+	if (!fzn_mail_header(e, head, "content-type", 0, v, sizeof(v), &n))
+		n = 0;
+	(void)first_word(v, n, type, sizeof(type));
+	if (!strncmp(type, "multipart/", 10u) && param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) && bn) {
+		size_t at = 0, from, ln, part_at = 0, copied = 0;
+		int in = 0, last = 0;
+
+		put(w, e, head);
+		while (next_line(body, body_len, &at, &from, &ln)) {
+			if (!is_delimiter(body + from, ln, boundary, bn, &last))
+				continue;
+			if (in) {
+				size_t end = from;
+
+				if (end > part_at && body[end - 1u] == '\n')
+					end--;
+				if (end > part_at && body[end - 1u] == '\r')
+					end--;
+				if (!join_entity(body + part_at, end - part_at, depth + 1u, fetch, ctx, w, named, each))
+					return 0;
+				copied = end;
+			}
+			put(w, body + copied, at - copied);
+			copied = at;
+			if (last)
+				break;
+			in = 1;
+			part_at = at;
+		}
+		put(w, body + copied, body_len - copied);
+		return !w->full;
+	}
+	if (!part_line(e, head, &line_at, &name, &name_len, &line_end)) {
+		put(w, e, len);
+		return !w->full;
+	}
+	(*named)++;
+	if (each && each->fn)
+		each->fn(each->ctx, name, name_len);
+	put(w, e, line_at);
+	put(w, e + line_end, head - line_end);
+	if (fetch) {
+		size_t got = 0;
+
+		if (w->full || !fetch(ctx, name, name_len, w->out + w->k, w->cap - w->k, &got) || got > w->cap - w->k)
+			return 0;
+		w->k += got;
+	}
+	return !w->full;
+}
+
+int fzn_mail_join(const uint8_t *msg, size_t len, fzn_mail_fetch_fn fetch, void *ctx, uint8_t *out, size_t cap,
+                  size_t *out_len)
+{
+	struct writer w = { out, cap, 0, 0 };
+	size_t named = 0;
+
+	if (!msg || !out || !out_len || !fetch || !join_entity(msg, len, 0, fetch, ctx, &w, &named, NULL) || w.full)
+		return 0;
+	*out_len = w.k;
+	return 1;
+}
+
+size_t fzn_mail_parts_each(const uint8_t *msg, size_t len, fzn_mail_part_name_fn fn, void *ctx)
+{
+	struct writer w = { NULL, 0, 0, 0 };
+	const struct each each = { fn, ctx };
+	size_t named = 0;
+
+	/* WALKED, NOT COPIED: the writer has no output. */
+	if (!msg)
+		return 0;
+	(void)join_entity(msg, len, 0, NULL, NULL, &w, &named, &each);
+	return named;
+}
+
+size_t fzn_mail_parts_named(const uint8_t *msg, size_t len)
+{
+	return fzn_mail_parts_each(msg, len, NULL, NULL);
+}

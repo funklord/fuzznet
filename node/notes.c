@@ -1035,24 +1035,47 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		(void)escape((const uint8_t *)card + from, card_len - from, detail + k, limit - (size_t)k, &wrote);
 		return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + wrote);
 	}
-	if (is_word(field, field_len, "file")) {
+	/* `get note ID message PATH`, sec 1640: a mail as it came, its parts
+	 * set aside fetched back into it -- the file `file` writes, whole. */
+	if (is_word(field, field_len, "file") || is_word(field, field_len, "message")) {
 		const uint8_t *body = note.text;
 		size_t body_len = note.text_len;
+		uint8_t *joined = NULL;
 		char name[512];
 		int fd, ok;
 
 		/* AN ABSOLUTE PATH ONLY, sec 662: a note's text written where the
 		 * daemon was started is a private note in a place nobody chose. */
 		if (left == 0u || left >= sizeof(name) || memchr(at, '\0', left) || at[0] != '/')
-			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID file PATH, PATH absolute");
+			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID file|message PATH, PATH absolute");
 		memcpy(name, at, left);
 		name[left] = '\0';
+		if (is_word(field, field_len, "message")) {
+			const size_t room = note.text_len + FZN_NODE_NOTES_IMPORT_ICS_MAX;
+
+			if (node->content_type != FZN_NOTE_TYPE_MAIL)
+				return say(reply, cap, FZN_REPLY_ERROR, "not a mail");
+			if (fzn_mail_parts_named(note.text, note.text_len)) {
+				if (!n->fetch_part)
+					return say(reply, cap, FZN_REPLY_ERROR, "its parts are files this host cannot read");
+				if (!(joined = malloc(room)))
+					return say(reply, cap, FZN_REPLY_ERROR, "no memory for the message");
+				if (!fzn_mail_join(note.text, note.text_len, n->fetch_part, n->part_ctx, joined, room, &body_len)) {
+					free(joined);
+					return say(reply, cap, FZN_REPLY_ERROR, "a part of it is not here");
+				}
+				body = joined;
+			}
+		}
 		/* 0600: a note is as private as the store it came from. */
 		fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-		if (fd < 0)
+		if (fd < 0) {
+			free(joined);
 			return say(reply, cap, FZN_REPLY_ERROR, "cannot write that file");
+		}
 		ok = write(fd, body, body_len) == (ssize_t)body_len;
 		ok = (close(fd) == 0) && ok;
+		free(joined);
 		if (!ok)
 			return say(reply, cap, FZN_REPLY_ERROR, "the file did not write whole");
 		k = snprintf(detail, sizeof(detail), "%zu", body_len);
@@ -1071,7 +1094,7 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 	fzn_notes_err_t err;
 
 	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH]");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH]");
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);
@@ -2325,7 +2348,7 @@ static void import_ics_file(fzn_notes_import_run_t *run, const char *path, const
 
 /* Mail in a directory -- one `.eml` a message, or an `.mbox` of many --
  * refused by its file as a calendar is, sec 1636. */
-static void import_mail_file(fzn_notes_import_run_t *run, const char *path, const char *name)
+static void import_mail_file(fzn_node_notes_t *n, fzn_notes_import_run_t *run, const char *path, const char *name)
 {
 	size_t len = 0;
 	int too_big = 0;
@@ -2336,7 +2359,8 @@ static void import_mail_file(fzn_notes_import_run_t *run, const char *path, cons
 		                        (const uint8_t *)name, strlen(name));
 		return;
 	}
-	(void)fzn_notes_import_mail(mail, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run);
+	(void)fzn_notes_import_mail(mail, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run, n->keep_part,
+	                            n->part_ctx);
 	free(mail);
 }
 
@@ -2496,7 +2520,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 			else if (ends_with(name, ".vcf"))
 				import_vcf_file(&run, file, name);
 			else if (ends_with(name, ".eml") || ends_with(name, ".mbox"))
-				import_mail_file(&run, file, name);
+				import_mail_file(n, &run, file, name);
 			else
 				import_keep_file(&run, file, name);
 			free(entries[i]);
@@ -2522,7 +2546,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	} else if (sniffed == 'm' || (!sniffed && (ends_with(path, ".eml") || ends_with(path, ".mbox")))) {
 		const char *base = strrchr(path, '/');
 
-		import_mail_file(&run, path, base ? base + 1 : path);
+		import_mail_file(n, &run, path, base ? base + 1 : path);
 	} else if (sniffed == 'j' || (!sniffed && ends_with(path, ".json"))) {
 		const char *base = strrchr(path, '/');
 
@@ -4307,6 +4331,49 @@ static uint64_t attached_stamp;
 static const fzn_notes_store_t *attached_of;
 static int attached_read;
 
+/* ONE MORE FILE a note names, its claim key beside it. 0 for no memory. */
+static int attached_add(const uint8_t root[FZN_BLOB_HASH_LEN], const uint8_t key[FZN_PUBKEY_LEN])
+{
+	if (n_attached == attached_room) {
+		size_t room = attached_room ? attached_room * 2u : 64u;
+		struct root_claim *more = realloc(attached, room * sizeof(*more));
+
+		if (!more)
+			return 0;
+		attached = more;
+		attached_room = room;
+	}
+	memcpy(attached[n_attached].root, root, FZN_BLOB_HASH_LEN);
+	memcpy(attached[n_attached].key, key, FZN_PUBKEY_LEN);
+	n_attached++;
+	return 1;
+}
+
+/* A MAIL's PART, sec 1640: named by its file's reference in hex. */
+struct part_names {
+	const uint8_t *key;
+	int failed;
+};
+
+static void attached_part(void *ctx, const char *name, size_t name_len)
+{
+	struct part_names *p = ctx;
+	uint8_t ref[FZN_NOTE_BLOB_REF_LEN];
+	size_t i;
+
+	if (name_len != 2u * FZN_NOTE_BLOB_REF_LEN)
+		return;
+	for (i = 0; i < FZN_NOTE_BLOB_REF_LEN; i++) {
+		const int hi = fzn_hex_digit_lower(name[2u * i]), lo = fzn_hex_digit_lower(name[2u * i + 1u]);
+
+		if (hi < 0 || lo < 0)
+			return;
+		ref[i] = (uint8_t)((hi << 4) | lo);
+	}
+	if (!attached_add(ref, p->key))
+		p->failed = 1;
+}
+
 static int attached_fresh(fzn_node_notes_t *n)
 {
 	static uint8_t keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
@@ -4331,22 +4398,23 @@ static int attached_fresh(fzn_node_notes_t *n)
 		            != FZN_NOTES_OK
 		    || fzn_record_open(claim_record, len, &rec) != FZN_RECORD_OK
 		    || fzn_tree_open(rec, &node) != FZN_TREE_OK
-		    || node.content_type != FZN_NOTE_TYPE_ATTACHMENT
-		    || read_note(n, store, &node, &meta, &note) != FZN_NOTES_OK
-		    || note.text_len != FZN_NOTE_BLOB_REF_LEN)
+		    || (node.content_type != FZN_NOTE_TYPE_ATTACHMENT && node.content_type != FZN_NOTE_TYPE_MAIL)
+		    || read_note(n, store, &node, &meta, &note) != FZN_NOTES_OK)
 			continue;
-		if (n_attached == attached_room) {
-			size_t room = attached_room ? attached_room * 2u : 64u;
-			struct root_claim *more = realloc(attached, room * sizeof(*more));
+		/* AND A MAIL's PARTS, sec 1640: shared with the mail, so whoever
+		 * may read it may fetch them. */
+		if (node.content_type == FZN_NOTE_TYPE_MAIL) {
+			struct part_names p = { keys[i], 0 };
 
-			if (!more)
+			(void)fzn_mail_parts_each(note.text, note.text_len, attached_part, &p);
+			if (p.failed)
 				return 0;
-			attached = more;
-			attached_room = room;
+			continue;
 		}
-		memcpy(attached[n_attached].root, note.text, FZN_BLOB_HASH_LEN);
-		memcpy(attached[n_attached].key, keys[i], FZN_PUBKEY_LEN);
-		n_attached++;
+		if (note.text_len != FZN_NOTE_BLOB_REF_LEN)
+			continue;
+		if (!attached_add(note.text, keys[i]))
+			return 0;
 	}
 	if (n_attached > 1u)
 		qsort(attached, n_attached, sizeof(*attached), by_root);

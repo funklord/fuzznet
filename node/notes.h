@@ -210,6 +210,13 @@ typedef struct fzn_node_notes {
 	/* Notes one `add import` takes, sec 991: 0 for
 	 * FZN_NODE_NOTES_IMPORT_BATCH; a suite gives fewer. */
 	size_t import_batch;
+	/* A MAIL's PARTS AS FILES, sec 1640: set aside when a message is past
+	 * what a note holds, and fetched back by `get note ID message`. NULL,
+	 * such a message is refused as too long. Each part's name is its
+	 * file's reference, 144 hex digits. */
+	fzn_mail_keep_fn keep_part;
+	fzn_mail_fetch_fn fetch_part;
+	void *part_ctx;
 } fzn_node_notes_t;
 
 /*

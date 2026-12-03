@@ -12077,6 +12077,95 @@ static int attachment_held_elsewhere(void *ctx, const uint8_t root[32])
 	return 0;
 }
 
+#ifdef FZN_FILES_ON
+/* ---- a mail's parts as files, sec 1640 ----------------------------------- */
+
+/* WHERE A PART WAITS while it is sealed or opened: the store's own
+ * directory, never the working one. */
+static char mail_part_dir[FZN_NODE_SHELF_DIR_MAX];
+
+/* A part kept: sealed as a file under a fresh key, named by its
+ * reference in hex. */
+static int mail_part_keep(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len)
+{
+	fzn_node_files_t *f = ctx;
+	fzn_node_file_ref_t ref;
+	uint8_t bytes[FZN_NODE_FILE_REF_LEN];
+	char path[FZN_NODE_SHELF_DIR_MAX + 32];
+	int fd, ok, n;
+
+	if (!f || cap < 2u * FZN_NODE_FILE_REF_LEN)
+		return 0;
+	n = snprintf(path, sizeof(path), "%s/mail-part.XXXXXX", mail_part_dir);
+	if (n < 0 || (size_t)n >= sizeof(path) || (fd = mkstemp(path)) < 0)
+		return 0;
+	ok = write(fd, body, len) == (ssize_t)len;
+	ok = (close(fd) == 0) && ok;
+	ok = ok && fzn_node_files_put(f, path, &ref) == FZN_NODE_FILES_OK;
+	(void)unlink(path);
+	if (!ok)
+		return 0;
+	fzn_node_file_ref_write(&ref, bytes);
+	fzn_wipe(&ref, sizeof(ref));
+	for (n = 0; n < (int)sizeof(bytes); n++)
+		fzn_hex_byte(bytes[n], name + (2 * n));
+	fzn_wipe(bytes, sizeof(bytes));
+	*name_len = 2u * FZN_NODE_FILE_REF_LEN;
+	return 1;
+}
+
+/* And fetched back: opened into a working file, read, and the file gone. */
+static int mail_part_fetch(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap, size_t *len)
+{
+	const fzn_node_files_t *f = ctx;
+	fzn_node_file_ref_t ref;
+	uint8_t bytes[FZN_NODE_FILE_REF_LEN];
+	char path[FZN_NODE_SHELF_DIR_MAX + 32];
+	ssize_t got;
+	size_t i;
+	int fd, n, ok;
+
+	if (!f || name_len != 2u * FZN_NODE_FILE_REF_LEN)
+		return 0;
+	for (i = 0; i < sizeof(bytes); i++) {
+		const int hi = fzn_hex_digit_lower(name[2u * i]), lo = fzn_hex_digit_lower(name[2u * i + 1u]);
+
+		if (hi < 0 || lo < 0)
+			return 0;
+		bytes[i] = (uint8_t)((hi << 4) | lo);
+	}
+	if (!fzn_node_file_ref_read(bytes, &ref))
+		return 0;
+	fzn_wipe(bytes, sizeof(bytes));
+	if (ref.length > cap) {
+		fzn_wipe(&ref, sizeof(ref));
+		return 0;
+	}
+	n = snprintf(path, sizeof(path), "%s/mail-part.XXXXXX", mail_part_dir);
+	if (n < 0 || (size_t)n >= sizeof(path) || (fd = mkstemp(path)) < 0) {
+		fzn_wipe(&ref, sizeof(ref));
+		return 0;
+	}
+	/* THE EXPORT MAKES ITS FILE ITSELF, and refuses one that is there. */
+	(void)close(fd);
+	(void)unlink(path);
+	ok = fzn_node_files_export(f, &ref, path) == FZN_NODE_FILES_OK;
+	fzn_wipe(&ref, sizeof(ref));
+	if (!ok)
+		return 0;
+	fd = open(path, O_RDONLY);
+	(void)unlink(path);
+	if (fd < 0)
+		return 0;
+	got = read(fd, out, cap);
+	(void)close(fd);
+	if (got < 0)
+		return 0;
+	*len = (size_t)got;
+	return 1;
+}
+#endif
+
 static int attachment_remove(void *ctx, const uint8_t root[32])
 {
 	fzn_node_files_err_t err;
@@ -30068,6 +30157,16 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						node_notes.span = shelf_span;
 						admin.text_shared = shared_text;
 						admin.text_shared_ctx = &shelf;
+					}
+#endif
+#ifdef FZN_FILES_ON
+					/* A MAIL PAST A NOTE, sec 1640: its parts as files. */
+					if (files_on
+					    && snprintf(mail_part_dir, sizeof(mail_part_dir), "%s", bulk_dir)
+					               < (int)sizeof(mail_part_dir)) {
+						node_notes.keep_part = mail_part_keep;
+						node_notes.fetch_part = mail_part_fetch;
+						node_notes.part_ctx = &files;
 					}
 #endif
 #ifdef FZN_RECORD_STORE_FILE_ON
