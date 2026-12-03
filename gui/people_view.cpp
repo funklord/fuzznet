@@ -1,5 +1,6 @@
 /* The address book as a widget: gui/people_view.h, sec 1646. */
 #include "people_view.h"
+#include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 
@@ -31,7 +32,8 @@ fzn_people_view::fzn_people_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	outer->addWidget(m_list, 1);
 	outer->addWidget(m_status);
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
-	connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) { open_row(m_list->row(item)); });
+	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
+	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
 }
 
 fzn_people_view::~fzn_people_view()

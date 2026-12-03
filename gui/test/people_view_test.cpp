@@ -60,6 +60,24 @@ int main(int argc, char **argv)
 	              == QStringList({ "Anna Svensson  anna@example.org", "Erik Berg  +46 8 555 0199", "Old" }),
 	      "the entries were not each by name, with an email or a phone where it has one");
 	CHECK(v.open_row(1) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
+	/* ONE TAP OPENS, sec 1651: a click opens the row once, and the
+	 * activation a double click brings after it opens nothing more. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		int opens = 0;
+
+		v.set_open([&opened, &opens](const QString &id) {
+			opened = id;
+			opens++;
+		});
+		opened.clear();
+		if (list) {
+			Q_EMIT list->itemClicked(list->item(2));
+			Q_EMIT list->itemActivated(list->item(2));
+		}
+		CHECK(list && opened == QStringLiteral(ID_C) && opens == 1, "a tap did not open the row, once");
+		v.set_open([&opened](const QString &id) { opened = id; });
+	}
 	v.filter(QStringLiteral("ANNA"));
 	CHECK(v.rows() == QStringList({ "Anna Svensson  anna@example.org" }), "a filter by name, case aside, kept others");
 	v.filter(QStringLiteral("0199"));

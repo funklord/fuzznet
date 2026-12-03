@@ -503,6 +503,10 @@ static void test_notes_are_made_saved_and_read_back(void)
 	CHECK(w.list()->count() == 1 && w.list()->item(0)->text() == QStringLiteral("Recipes/"),
 	      "and listed as a folder");
 	CHECK(w.list()->wordWrap(), "a long title does not wrap (sec 1650)");
+	/* ONE TAP ENTERS IT, sec 1651, and the double click's activation
+	 * after it is no second act. */
+	Q_EMIT w.list()->itemClicked(w.list()->item(0));
+	CHECK(w.list()->count() == 0 && w.ascend() && w.list()->count() == 1, "a tap did not enter the folder");
 	folder = w.listed_ids().value(0);
 	/* A SCREEN READER ENTERS IT, sec 1423: its double tap only selects, and
 	 * enters a folder as activation does. Then back out, for what follows. */

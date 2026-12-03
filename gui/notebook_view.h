@@ -291,6 +291,9 @@ private:
 	QComboBox *m_parts;
 	QPushButton *m_save_part;
 	QString m_parts_note;
+	/* WHEN A CLICK LAST ENTERED A FOLDER, sec 1651: the double click's
+	 * activation after it is no second act. */
+	qint64 m_entered_at = 0;
 	QStringList m_part_names;
 	bool m_lines_shown = false;
 	bool m_syncing = false;

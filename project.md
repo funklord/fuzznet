@@ -83231,3 +83231,41 @@ a question of their own.
 **Tests:** `tasks_view_test` lists a long title at 300 px and finds no
 sideways scroll. The agenda, address-book and notebook tests check that
 their list wraps.
+
+## 1651. One tap opens a row
+
+fuzzypickles read the list views against two decisions already made
+here (inbox 20261203T2103Z):
+
+1. The agenda and task lists opened a row on activation alone and did
+   not carry the accessible-select hook. Under TalkBack a row could be
+   chosen but never opened, since a screen reader's double tap only
+   selects (sec 1423). The address book, new in sec 1646, did the same.
+   That is everyone who uses the phone through a screen reader.
+2. The notebook entered a folder on activation: a double click on the
+   desktop, a double tap on a phone. Sec 1496 settled that "one click or
+   tap opens it" for the conversations list, and a phone user does not
+   expect to double-tap a folder.
+
+**`gui/open_on_tap.h`**, header-only like `choose_accessible.h`, gives a
+list sec 1496's rule in one call, `fzn_open_on_tap(list, open)`:
+
+- a click opens the row;
+- the activation a double click brings after that click is swallowed,
+  so it is one act and not two;
+- Enter's activation, with no click before it, opens the row;
+- a screen reader's choice opens it.
+
+The agenda, tasks and address-book views use it. The notebook keeps its
+own accessible hook and gains a click that enters a folder, with the
+double click's activation after it swallowed. Its notes already open as
+they become current.
+
+**A task row opens on a tap too**, which also makes it current, so Mark
+done still acts on it wherever the host keeps the view in sight. Under
+TalkBack, a task is marked done in the notebook, which has its own Mark
+done (sec 1641).
+
+**Tests:** each of the three views has a click open the row once and the
+following activation open nothing more. `notebook_view_test` has a click
+enter a folder.

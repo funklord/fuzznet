@@ -70,6 +70,24 @@ int main(int argc, char **argv)
 	      "the week was not each day under its heading, an instant, a meeting with its end, a whole day");
 	CHECK(v.week().contains(QStringLiteral("31 December 2029")), "the week was not named by its Monday");
 	CHECK(v.open_row(3) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
+	/* ONE TAP OPENS, sec 1651: a click opens the row once, and the
+	 * activation a double click brings after it opens nothing more. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		int opens = 0;
+
+		v.set_open([&opened, &opens](const QString &id) {
+			opened = id;
+			opens++;
+		});
+		opened.clear();
+		if (list) {
+			Q_EMIT list->itemClicked(list->item(1));
+			Q_EMIT list->itemActivated(list->item(1));
+		}
+		CHECK(list && opened == QStringLiteral(ID_A) && opens == 1, "a tap did not open the row, once");
+		v.set_open([&opened](const QString &id) { opened = id; });
+	}
 	opened.clear();
 	CHECK(!v.open_row(0) && opened.isEmpty(), "a day's heading opened something");
 	CHECK(v.next_week() && !strcmp(asked, "list agenda 1893974400 1894579200 0") && v.rows().isEmpty()

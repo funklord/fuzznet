@@ -1,5 +1,6 @@
 /* The tasks as a widget: gui/tasks_view.h, sec 1644. */
 #include "tasks_view.h"
+#include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 
@@ -43,7 +44,8 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	outer->addWidget(m_status);
 	connect(m_all, &QCheckBox::toggled, this, [this](bool all) { show_done(all); });
 	connect(m_toggle, &QPushButton::clicked, this, [this]() { toggle_row(m_list->currentRow()); });
-	connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) { open_row(m_list->row(item)); });
+	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
+	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
 	/* THE BUTTON SAYS WHAT IT WILL DO to the row chosen. */
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
 		const QListWidgetItem *item = m_list->item(row);

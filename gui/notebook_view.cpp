@@ -21,6 +21,7 @@ extern "C" {
 #include "../pim/mail.h"
 }
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
@@ -774,7 +775,19 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			open_tree(m_trees->currentData().toString());
 	});
 	connect(m_up, &QPushButton::clicked, this, [this]() { ascend(); });
+	/* ONE TAP ENTERS A FOLDER (sec 1651, sec 1496's rule), and Enter;
+	 * activation alone wanted a double tap on a phone. The activation a
+	 * double click brings after its first click entered it is swallowed:
+	 * the list it would act on is the folder's own. */
+	connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+		if (item && item->data(ROLE_TYPE).toInt() == FZN_NOTE_TYPE_FOLDER) {
+			m_entered_at = QDateTime::currentMSecsSinceEpoch();
+			descend(item->data(ROLE_ID).toString(), item->data(ROLE_TITLE).toString());
+		}
+	});
 	connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
+		if (QDateTime::currentMSecsSinceEpoch() - m_entered_at <= QApplication::doubleClickInterval())
+			return;
 		if (item && item->data(ROLE_TYPE).toInt() == FZN_NOTE_TYPE_FOLDER)
 			descend(item->data(ROLE_ID).toString(), item->data(ROLE_TITLE).toString());
 	});

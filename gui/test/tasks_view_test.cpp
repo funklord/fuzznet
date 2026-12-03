@@ -72,6 +72,24 @@ int main(int argc, char **argv)
 	CHECK(v.rows() == QStringList({ "[ ] due Sat 5 Jan  Rent", "[ ] no due day  Fix the gate" }),
 	      "the tasks were not each with its due day, or none, and its title");
 	CHECK(v.open_row(1) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
+	/* ONE TAP OPENS, sec 1651: a click opens the row once, and the
+	 * activation a double click brings after it opens nothing more. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		int opens = 0;
+
+		v.set_open([&opened, &opens](const QString &id) {
+			opened = id;
+			opens++;
+		});
+		opened.clear();
+		if (list) {
+			Q_EMIT list->itemClicked(list->item(0));
+			Q_EMIT list->itemActivated(list->item(0));
+		}
+		CHECK(list && opened == QStringLiteral(ID_A) && opens == 1, "a tap did not open the row, once");
+		v.set_open([&opened](const QString &id) { opened = id; });
+	}
 	CHECK(v.toggle_row(0) && !strcmp(marked, "set note " ID_A " done") && v.status() == QStringLiteral("Marked done."),
 	      "marking a row done did not ask the node by its id");
 	CHECK(v.show_done(true) && !strcmp(asked, "list tasks all 0") && v.rows().size() == 3

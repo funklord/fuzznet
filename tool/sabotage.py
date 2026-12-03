@@ -13801,6 +13801,27 @@ SABOTAGES = [
 		"a long note title runs past a phone's edge and the list scrolls sideways -- sec 1650",
 	),
 	(
+		"open-on-tap-click-ignored",
+		'gui/open_on_tap.h',
+		"\t\twas->at = QDateTime::currentMSecsSinceEpoch();\n\t\topen(was->row);\n",
+		"\t\twas->at = QDateTime::currentMSecsSinceEpoch();\n",
+		"a tap on an agenda, task or address-book row does nothing on a phone -- sec 1651",
+	),
+	(
+		"open-on-tap-double-opens",
+		'gui/open_on_tap.h',
+		"<= QApplication::doubleClickInterval())\n\t\t\treturn;\n\t\topen(row);",
+		"<= QApplication::doubleClickInterval())\n\t\t\t(void)0;\n\t\topen(row);",
+		"a double click opens the row twice, the host told twice -- sec 1651",
+	),
+	(
+		"notebook-folder-tap-ignored",
+		'gui/notebook_view.cpp',
+		"\t\t\tm_entered_at = QDateTime::currentMSecsSinceEpoch();\n\t\t\tdescend(item->data(ROLE_ID).toString(), item->data(ROLE_TITLE).toString());\n",
+		"\t\t\tm_entered_at = QDateTime::currentMSecsSinceEpoch();\n",
+		"a folder in the notebook wants a double tap on a phone -- sec 1651",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",
