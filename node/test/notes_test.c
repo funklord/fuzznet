@@ -2069,6 +2069,17 @@ static void test_import_vcard(void)
 		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
 		              && hits[0].n_facets >= 1u && !strcmp(hits[0].facets[0].value, "event"),
 		      "the event is found by its place, as an event");
+		CHECK(count == 1u && hits[0].n_facets >= 2u && !strcmp(hits[0].facets[1].dim, "month")
+		              && !strcmp(hits[0].facets[1].value, "2025-03"),
+		      "with its month, as written (sec 1649)");
+		CHECK(fzn_search_query_init(&q, "whites", 6u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
+		              && hits[0].n_facets >= 2u && !strcmp(hits[0].facets[0].value, "task")
+		              && !strcmp(hits[0].facets[1].dim, "status") && !strcmp(hits[0].facets[1].value, "open"),
+		      "a task is found with its status, open (sec 1649)");
+		CHECK(fzn_search_query_init(&q, "tegner", 6u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
+		      "fixture: the event again");
 		for (k = 0; k < 32u && count; k++)
 			snprintf(ev + 2u * k, 3u, "%02x", hits[0].key[k]);
 		snprintf(eline, sizeof(eline), "get note %s ical", ev);
@@ -2337,8 +2348,9 @@ static void test_import_vcard(void)
 		      "refused as unparsed, by its subject");
 		CHECK(fzn_search_query_init(&q, "grace", 5u, 10u)
 		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
-		              && hits[0].n_facets >= 1u && !strcmp(hits[0].facets[0].value, "mail"),
-		      "found by its sender, as mail");
+		              && hits[0].n_facets >= 2u && !strcmp(hits[0].facets[0].value, "mail")
+		              && !strcmp(hits[0].facets[1].dim, "from") && !strcmp(hits[0].facets[1].value, "grace@example.org"),
+		      "found by its sender, as mail, its sender's address a facet (sec 1649)");
 		CHECK(fzn_search_query_init(&q, "invoice", 7u, 10u)
 		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
 		      "and by its text, quoted-printable undone");

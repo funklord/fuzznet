@@ -68,7 +68,8 @@ listener port spans (`150e3106`).
   (sec 1643) and let go when it is purged (sec 1645); the tasks and the
   address book as views of their own (secs 1644, 1646); a repeating
   task done moves to its next occurrence (sec 1647); birthdays on the
-  agenda (sec 1648). Mail folders as
+  agenda (sec 1648); search facets for a task's status, an event's
+  month and a mail's sender (sec 1649). Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
@@ -83176,3 +83177,33 @@ say, would be a setting of the user's; nobody has asked for it.
 - `notes_test`: two imported entries' birthdays on the agenda, a yearless
   one and one with a year, type 5, by name.
 - `agenda_view_test`: a birthday row says whose.
+
+## 1649. A kind's own search facets
+
+Sec 1616's table names the facets each PIM kind gives the one search: a
+task's status, a calendar's month and a mail's sender. A notes hit
+carried only `kind` and its labels, so "the open tasks" or "mail from
+Anna" could be asked only as words.
+
+Each now carries one facet of its own:
+
+| kind | facet | value |
+|---|---|---|
+| task | `status` | `open`, or `done` where its STATUS says COMPLETED |
+| event | `month` | `YYYY-MM` of its start as written |
+| mail | `from` | the sender's address alone, lowered |
+
+An event's month is taken as written, not placed in a zone. A facet is
+the same on every host that holds the note (sec 1332), and a host's own
+zone would make it differ. A sender too long for a facet, or one with no
+`@`, gives none.
+
+A hit holds four facets (`FZN_SEARCH_FACETS_MAX`). The kind's facet goes
+after the labels the query's filter names and before the rest, so it
+displaces only a label nobody asked about. That is the order sec 1468
+chose for labels. A filter takes them as it takes any facet:
+`status:open`, `-status:done`, `from:anna@example.org` in the search
+view (sec 1482).
+
+**Tests:** `notes_test` finds the imported event with `month` 2025-03, a
+task with `status` open, and the mail with `from` grace@example.org.

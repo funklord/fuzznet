@@ -13780,6 +13780,13 @@ SABOTAGES = [
 		"the calendar shows a bare name on a day, nothing saying it is a birthday -- sec 1648",
 	),
 	(
+		"search-kind-facet-missing",
+		'node/notes.c',
+		"\t\t\tif (pass == 1)\n\t\t\t\tkind_facet(node->content_type, &note, &h);\n",
+		"",
+		"a search cannot be narrowed to open tasks, a month or a sender -- sec 1649",
+	),
+	(
 		"notebook-mail-saved-over",
 		'gui/notebook_view.cpp',
 		"\tif (m_body->isEnabled() && !m_is_list && !m_is_mail) {",

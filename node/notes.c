@@ -3036,6 +3036,62 @@ static void score_field(const fzn_search_query_t *q, const uint8_t *text, size_t
 	}
 }
 
+/* A KIND's OWN FACET, sec 1649, as sec 1616 names them: a task's status,
+ * `open` or `done`; an event's month, `YYYY-MM` of its start as written;
+ * a mail's sender, the address alone, lowered. None where it does not
+ * read. */
+static void kind_facet(uint16_t type, const fzn_note_t *note, fzn_search_hit_t *h)
+{
+	if (type == FZN_NOTE_TYPE_TASK) {
+		const int done = fzn_task_done(note->text, note->text_len);
+
+		(void)fzn_search_facet_add(h, "status", done ? "done" : "open", 4u);
+	} else if (type == FZN_NOTE_TYPE_EVENT) {
+		fzn_item_field_t f;
+		size_t i;
+
+		for (i = 0; fzn_item_field(note->text, note->text_len, i, &f); i++)
+			if (f.kind == FZN_EVENT_START && f.value_len >= 6u) {
+				char month[8];
+				size_t k;
+
+				for (k = 0; k < 6u; k++)
+					if (f.value[k] < '0' || f.value[k] > '9')
+						return;
+				memcpy(month, f.value, 4u);
+				month[4] = '-';
+				memcpy(month + 5, f.value + 4, 2u);
+				(void)fzn_search_facet_add(h, "month", month, 7u);
+				return;
+			}
+	} else if (type == FZN_NOTE_TYPE_MAIL) {
+		static char from[1024];
+		char address[FZN_SEARCH_FACET_VALUE_MAX + 1u];
+		const size_t head = fzn_mail_body_at(note->text, note->text_len);
+		size_t n = 0, a, b, k;
+
+		if (!fzn_mail_header(note->text, head, "from", 0, from, sizeof(from), &n))
+			return;
+		/* `Name <a@b>`, or the address bare. */
+		for (a = 0; a < n && from[a] != '<'; a++)
+			;
+		if (a < n) {
+			for (b = ++a; b < n && from[b] != '>'; b++)
+				;
+		} else {
+			for (a = 0; a < n && (from[a] == ' ' || from[a] == '\t'); a++)
+				;
+			for (b = n; b > a && (from[b - 1u] == ' ' || from[b - 1u] == '\t'); b--)
+				;
+		}
+		if (b <= a || b - a > FZN_SEARCH_FACET_VALUE_MAX || !memchr(from + a, '@', b - a))
+			return;
+		for (k = 0; k < b - a; k++)
+			address[k] = (char)(from[a + k] >= 'A' && from[a + k] <= 'Z' ? from[a + k] + 32 : from[a + k]);
+		(void)fzn_search_facet_add(h, "from", address, b - a);
+	}
+}
+
 /* ONE TREE'S NOTES: its title, its text or its items, and its labels, each
  * scored and the best taken -- from the note alone, so every host holding
  * it scores it alike. A note pending purge, trashed, or whose content is
@@ -3177,7 +3233,12 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 			(void)fzn_search_facet_add(&h, "kind", "task", 4u);
 		else if (node->content_type == FZN_NOTE_TYPE_MAIL)
 			(void)fzn_search_facet_add(&h, "kind", "mail", 4u);
-		for (pass = 0; pass < 2; pass++)
+		for (pass = 0; pass < 2; pass++) {
+			/* ITS KIND's OWN FACET, sec 1649, after the labels the
+			 * filter names and before the rest: it displaces only a
+			 * label nobody asked for. */
+			if (pass == 1)
+				kind_facet(node->content_type, &note, &h);
 			for (label = 0; label < fzn_note_label_count(&note); label++) {
 				const uint8_t *l;
 				size_t l_len;
@@ -3186,6 +3247,7 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 				    && fzn_search_filter_names(&asked, "label", 5u, (const char *)l, l_len) == (pass == 0))
 					(void)fzn_search_facet_add(&h, "label", (const char *)l, l_len);
 			}
+		}
 		if (!emit(emit_ctx, &h))
 			return 1;
 	}
