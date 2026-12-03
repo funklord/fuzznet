@@ -1932,6 +1932,22 @@ static void test_import_vcard(void)
 		CHECK(ask(eline) == FZN_REPLY_ERROR, "an event is no address-book entry");
 		CHECK(unlink(cal) == 0, "cleanup: the calendar");
 	}
+	/* A NEW EVENT, sec 1628: `add event`, on today's date, all day; a text
+	 * that is no event refused. */
+	{
+		char made[65], eline[160];
+
+		snprintf(eline, sizeof(eline), "add event %s Standup", folder);
+		CHECK(ask(eline) == FZN_REPLY_OK, "an event is added");
+		take_id(made);
+		snprintf(eline, sizeof(eline), "get note %s", made);
+		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "6 0 ", 4u), "of the EVENT type");
+		snprintf(eline, sizeof(eline), "get note %s ical", made);
+		CHECK(ask(eline) == FZN_REPLY_OK && has("SUMMARY:Standup") && has("DTSTART;VALUE=DATE:"),
+		      "on a day, all day");
+		snprintf(eline, sizeof(eline), "set note %s text not an event", made);
+		CHECK(ask(eline) != FZN_REPLY_OK, "a text that is no event is refused");
+	}
 	/* A NEW ENTRY, sec 1624: `add person`, begun with no fields; its text
 	 * is an entry's or not set at all. */
 	{

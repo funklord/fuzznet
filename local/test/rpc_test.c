@@ -1479,6 +1479,28 @@ static void test_rules_in_binary(void)
  * week chosen added before the day goes; the default chosen removes the
  * rule and adds none; a host rule within "location" shown though no
  * choice, and one for another stream not. */
+/* AN ENTRY AND AN EVENT MADE ON A NODE, sec 1628 (fuzzypickles' inbox
+ * 20261203T0031Z): `fzn_rpc_notes_add` with type 5 and 6 asks `add person`
+ * and `add event`, where it refused both as no kind of note. */
+static void test_notes_add_person_and_event(void)
+{
+	static struct script person = { { "ok 1111111111111111111111111111111111111111111111111111111111111111" },
+		                        0, 1, 0, { { 0 } } };
+	static struct script event = { { "ok 2222222222222222222222222222222222222222222222222222222222222222" },
+		                       0, 1, 0, { { 0 } } };
+	static const uint8_t top[32];
+	static fzn_rpc_notes_add_resp_t r;
+
+	on(&c, &person);
+	CHECK(fzn_rpc_notes_add(&c, top, "Anna", 4u, "", 0u, 0u, 0, 0x0005, &r) == FZN_RPC_OK && person.at == 1u
+	              && !strncmp(person.asked[0], "add person ", 11u) && strstr(person.asked[0], " Anna") && r.id[0] == 0x11u,
+	      "an address-book entry was not added on a node as `add person`");
+	on(&c, &event);
+	CHECK(fzn_rpc_notes_add(&c, top, "Standup", 7u, "", 0u, 0u, 0, 0x0006, &r) == FZN_RPC_OK && event.at == 1u
+	              && !strncmp(event.asked[0], "add event ", 10u) && r.id[0] == 0x22u,
+	      "an event was not added on a node as `add event`");
+}
+
 static void test_location_keep(void)
 {
 	static struct script read = { { "ok 2 keep%20*%20age%2030d prune%20streams%20text=location%20age%201d",
@@ -2910,6 +2932,7 @@ int main(void)
 	test_call_history_in_binary();
 	test_rules_in_binary();
 	test_location_keep();
+	test_notes_add_person_and_event();
 	test_governance_typed();
 	test_governance_in_binary();
 	test_self_in_binary();

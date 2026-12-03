@@ -381,7 +381,11 @@ int fzn_event_to_ical(const uint8_t *summary_in, size_t summary_len, const uint8
 			 * not. */
 			continue;
 		}
-		if (MAPPED[m].zoned && f.type_len) {
+		/* A DATE WITH NO TIME SAYS SO, sec 1628: RFC 5545 3.3.4 wants
+		 * VALUE=DATE on it, and a strict reader refuses one without. */
+		if (MAPPED[m].zoned && !f.type_len && f.value_len == 8u) {
+			put_named(&o, MAPPED[m].name, (const uint8_t *)"VALUE=DATE", 10u, f.value, f.value_len, 0);
+		} else if (MAPPED[m].zoned && f.type_len) {
 			static uint8_t tz[300];
 
 			if (f.type_len + 5u > sizeof(tz)) {

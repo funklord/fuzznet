@@ -400,6 +400,30 @@ static size_t add(fzn_node_notes_t *n, uint16_t type, const uint8_t *at, size_t 
 	memset(&note, 0, sizeof(note));
 	note.title = at;
 	note.title_len = left;
+	/* AN EVENT BEGINS ON THE DAY IT IS MADE, sec 1628: an event has a
+	 * start (sec 1626), so it is made with today's date, all day, and its
+	 * time is set as its text after. */
+	if (type == FZN_NOTE_TYPE_EVENT) {
+		static uint8_t scratch[64], first[64];
+		/* ROOM FOR ANY YEAR an int holds, though only eight bytes are kept. */
+		uint8_t day[40];
+		size_t first_len = 0;
+		fzn_item_builder_t b;
+		int64_t z = (int64_t)(now(n) / 86400000u) + 719468;
+		int64_t era = z / 146097, doe = z - era * 146097;
+		int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+		int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+		int d = (int)(doy - (153 * mp + 2) / 5 + 1), m = (int)(mp < 10 ? mp + 3 : mp - 9);
+		int y = (int)(yoe + era * 400 + (m <= 2));
+
+		(void)snprintf((char *)day, sizeof(day), "%04d%02d%02d", y, m, d);
+		fzn_item_begin(&b, scratch, sizeof(scratch));
+		fzn_item_add(&b, FZN_EVENT_START, 0, NULL, 0u, day, 8u);
+		if (!fzn_item_finish(&b, first, sizeof(first), &first_len))
+			return say(reply, cap, FZN_REPLY_ERROR, "a new event would not build");
+		note.text = first;
+		note.text_len = first_len;
+	}
 	/* AN ADDRESS-BOOK ENTRY BEGINS WITH NO FIELDS, sec 1624: an entry of
 	 * none is one, and its fields are set as its text after. */
 	if (type == FZN_NOTE_TYPE_PERSON) {
@@ -3423,10 +3447,11 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		return add_attachment(n, at, left, reply, reply_cap);
 	}
 	if (!is_word(subject, subject_len, "note") && !is_word(subject, subject_len, "folder")
-	    && !is_word(subject, subject_len, "list") && !is_word(subject, subject_len, "person"))
+	    && !is_word(subject, subject_len, "list") && !is_word(subject, subject_len, "person")
+	    && !is_word(subject, subject_len, "event"))
 		return 0;
 	if ((is_word(subject, subject_len, "folder") || is_word(subject, subject_len, "list")
-	     || is_word(subject, subject_len, "person"))
+	     || is_word(subject, subject_len, "person") || is_word(subject, subject_len, "event"))
 	    && request->parsed != FZN_VERB_ADD)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_SET
@@ -3441,6 +3466,7 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		           is_word(subject, subject_len, "folder")   ? FZN_NOTE_TYPE_FOLDER
 		           : is_word(subject, subject_len, "list")   ? FZN_NOTE_TYPE_LIST
 		           : is_word(subject, subject_len, "person") ? FZN_NOTE_TYPE_PERSON
+		           : is_word(subject, subject_len, "event")  ? FZN_NOTE_TYPE_EVENT
 		                                                     : FZN_NOTE_TYPE_NOTE,
 		           at, left, reply, reply_cap);
 	case FZN_VERB_SET:

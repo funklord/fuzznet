@@ -107,6 +107,9 @@ public:
 	/* An address-book entry, sec 1624: its fields then edited as lines,
 	 * `KIND (TYPE) *: VALUE`. */
 	bool new_person(const QString &name);
+	/* A calendar event, sec 1628: made on today's date, all day, its fields
+	 * then edited as lines. */
+	bool new_event(const QString &summary);
 	/* CHECKLISTS, sec 442: a list's items are lines `[ ] text` and
 	 * `[x] text` in the body, which is read-only for a list; they change
 	 * one at a time through these. */
@@ -294,6 +297,7 @@ private:
 	QPushButton *m_new_note;
 	QPushButton *m_new_folder;
 	QPushButton *m_new_person;
+	QPushButton *m_new_event;
 	QPushButton *m_save;
 	QPushButton *m_trash_button;
 	QPushButton *m_restore;

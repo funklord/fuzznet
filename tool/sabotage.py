@@ -13339,6 +13339,20 @@ SABOTAGES = [
 		"a Latin-1 address is stored as bytes that are not UTF-8, and shows as replacement characters -- sec 1622",
 	),
 	(
+		"event-made-without-a-start",
+		'node/notes.c',
+		"\tif (type == FZN_NOTE_TYPE_EVENT) {",
+		"\tif (0 && type == FZN_NOTE_TYPE_EVENT) {",
+		"a new event is refused for having no start, so none can be made by hand -- sec 1628",
+	),
+	(
+		"event-all-day-without-value-date",
+		'pim/event_ical.c',
+		"\t\tif (MAPPED[m].zoned && !f.type_len && f.value_len == 8u) {",
+		"\t\tif (0 && MAPPED[m].zoned && !f.type_len && f.value_len == 8u) {",
+		"an all-day start is written without VALUE=DATE, which a strict calendar refuses -- sec 1628",
+	),
+	(
 		"event-without-a-start",
 		'pim/event.c',
 		"\t\tif (f.kind == FZN_EVENT_START)\n\t\t\treturn 1;\n\treturn 0;",

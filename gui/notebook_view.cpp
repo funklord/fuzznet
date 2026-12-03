@@ -308,6 +308,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* AN ADDRESS-BOOK ENTRY, sec 1624: named like a new note, its fields
 	 * then typed as lines. */
 	m_new_person = new QPushButton(QStringLiteral("New person"), this);
+	m_new_event = new QPushButton(QStringLiteral("New event"), this);
 	m_save = new QPushButton(QStringLiteral("Save"), this);
 	m_trash_button = new QPushButton(QStringLiteral("Trash"), this);
 	m_restore = new QPushButton(QStringLiteral("Restore"), this);
@@ -451,6 +452,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	edit_row->addWidget(m_new_note);
 	edit_row->addWidget(m_new_folder);
 	edit_row->addWidget(m_new_person);
+	edit_row->addWidget(m_new_event);
 	edit_row->addWidget(m_new_list);
 	edit_row->addWidget(m_save);
 	item_row->addWidget(m_item_text);
@@ -525,6 +527,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	        [this]() { new_note(QStringLiteral("Untitled")); });
 	connect(m_new_folder, &QPushButton::clicked, this, [this]() { ask_new_folder(); });
 	connect(m_new_person, &QPushButton::clicked, this, [this]() { new_person(QStringLiteral("Unnamed")); });
+	connect(m_new_event, &QPushButton::clicked, this, [this]() { new_event(QStringLiteral("Untitled event")); });
 	connect(m_trash_button, &QPushButton::clicked, this, [this]() { trash(); });
 	connect(m_new_list, &QPushButton::clicked, this,
 	        [this]() { new_list(QStringLiteral("New list")); });
@@ -1250,6 +1253,7 @@ void fzn_notebook_view::refresh_note()
 	m_new_note->setEnabled(editing);
 	m_new_folder->setEnabled(editing);
 	m_new_person->setEnabled(editing);
+	m_new_event->setEnabled(editing);
 	m_save->setEnabled(editing && have && !pending);
 	m_trash_button->setEnabled(editing && have && !m_trash);
 	m_restore->setEnabled(editing && have && m_trash);
@@ -1589,6 +1593,28 @@ bool fzn_notebook_view::new_note(const QString &title)
 	refresh_note();
 	refresh_shares();
 	say(QStringLiteral("Made the note %1.").arg(one_line));
+	return true;
+}
+
+/* A CALENDAR EVENT, sec 1628: made on today's date, all day, then opened,
+ * its start and the rest edited as lines. */
+bool fzn_notebook_view::new_event(const QString &summary)
+{
+	QString id;
+	QString one_line = QString(summary).replace(QLatin1Char('\n'), QLatin1Char(' '));
+
+	if (shared() || one_line.isEmpty())
+		return false;
+	if (note_add(FZN_NOTE_TYPE_EVENT, one_line, &id) != 1) {
+		fail(QStringLiteral("The event was not made: %1").arg(id));
+		return false;
+	}
+	m_open = id;
+	m_viewing = -1;
+	refresh_list();
+	refresh_note();
+	refresh_shares();
+	say(QStringLiteral("Made the event %1.").arg(one_line));
 	return true;
 }
 

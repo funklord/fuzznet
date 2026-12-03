@@ -58,7 +58,7 @@ listener port spans (`150e3106`).
   and the address book's entries with vCard in and out, made and
   edited in the notebook (secs 1621-1624), one field layout for every
   item (sec 1625), and calendar events with iCalendar in and out (sec
-  1626). Next: making an event in the notebook, tasks, alarms. The
+  1626), made by hand (sec 1628). Next: tasks, alarms. The
   holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
@@ -82142,3 +82142,37 @@ the runtime check's removal of its extraction on drift had to be kept
 off as well.
 
 **Tests:** `make schema` against 4b9b8500, `make test`, `installcheck`.
+
+## 1628. An event made by hand, and an all-day start said so
+
+- **`add event PARENT SUMMARY`**, the binary add with type 6, and the
+  notebook's "New event" button make an event that begins on the day
+  it is made, all day. An event has a start (sec 1626), so it cannot be
+  made with none. The person then edits its start and the rest as
+  lines, as an entry's are (sec 1624).
+  - `fzn_rpc_note_add` takes type 6, and its text fallback says `event`.
+  - `node/notes_local.situ`'s add takes a content type up to 6.
+- **The client's other add path takes both** (fuzzypickles' inbox
+  20261203T0031Z). `fzn_rpc_notes_add` on a node that answers in text
+  (`node_notes_add`) still refused type 5 as "no such kind of note".
+  Sec 1624 had taught only `fzn_rpc_note_add`. It now adds types 5 and 6
+  by `add person` and `add event`, and sets a given text after. The
+  terminal's new-person key waited on this.
+- **A date with no time is written `VALUE=DATE`.** Sec 1626 wrote an
+  all-day start as `DTSTART:20251224`. RFC 5545 section 3.3.4 wants
+  `DTSTART;VALUE=DATE:20251224`, and a strict reader refuses the
+  other. Read back, the parameter is the value's own form again, so a
+  round trip still gives the same event.
+
+**Tests:**
+
+- `event_test`: an all-day start written `VALUE=DATE`.
+- `notes_test`: `add event` makes a type-6 event on a day, all day, and
+  a text that is no event is refused.
+- `notebook_view_test`:
+  - a new event opened with its start line;
+  - a zoned start, a place and a rule saved and read back as the same
+    lines;
+  - lines with no start refused, the event left as it was.
+- Sabotage: an event made with no start, and an all-day start without
+  its `VALUE=DATE`. Both run by hand and caught.

@@ -166,6 +166,10 @@ static void test_round_trip(void)
 	              && strstr(out, "ATTENDEE;ROLE=REQ-PARTICIPANT;CN=Erik:mailto:erik@example.org\r\n")
 	              && strstr(out, "X-WR-COLOR;X-A=1:red\r\n"),
 	      "written as iCalendar writes it: the zone, the escaped summary, the alarm, parameters as they came");
+	CHECK(fzn_event_to_ical(first[1].summary, first[1].summary_len, first[1].labels, first[1].labels_len, first[1].body,
+	                        first[1].body_len, out, sizeof(out), &len)
+	              && strstr(out, "DTSTART;VALUE=DATE:20251224\r\n"),
+	      "a start with no time is written VALUE=DATE, as RFC 5545 3.3.4 wants (sec 1628)");
 }
 
 /* THE PIECES TOGETHER: the stored start and rule walked, each occurrence

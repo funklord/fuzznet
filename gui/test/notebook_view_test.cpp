@@ -581,6 +581,31 @@ static void test_an_address_book_entry_is_edited_as_lines(void)
 	CHECK(w.open_note(entry) && w.body_text() == lines, "and the entry is as it was saved");
 }
 
+/* A CALENDAR EVENT, sec 1628: made on today's date, its fields edited as
+ * lines as an entry's are, and one with no start refused by the node. */
+static void test_an_event_is_made_and_edited_as_lines(void)
+{
+	const QString lines = QStringLiteral("start (Europe/Stockholm): 20250310T090000\nlocation: Room 4\n"
+	                                     "rule: FREQ=WEEKLY;BYDAY=MO");
+	QString entry;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_event(QStringLiteral("Planning")) && w.title_text() == QStringLiteral("Planning")
+	              && w.body_text().startsWith(QStringLiteral("start: ")) && w.editable(),
+	      "an event is made on a day and opened to edit");
+	entry = w.open_id();
+	w.findChild<QPlainTextEdit *>()->setPlainText(lines);
+	CHECK(w.save(), "its start, place and rule are saved");
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && w.body_text() == lines, "and read back as the same lines");
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("location: nowhere"));
+	CHECK(!w.save(), "an event with no start is not saved");
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && w.body_text() == lines, "and the event is as it was");
+}
+
 static void test_the_trash_is_its_own_view(void)
 {
 	QString a, b;
@@ -1599,6 +1624,7 @@ int main(int argc, char **argv)
 	test_an_empty_notebook_and_a_silent_node_read_differently();
 	test_notes_are_made_saved_and_read_back();
 	test_an_address_book_entry_is_edited_as_lines();
+	test_an_event_is_made_and_edited_as_lines();
 	test_the_trash_is_its_own_view();
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();
