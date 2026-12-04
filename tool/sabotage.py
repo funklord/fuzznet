@@ -14340,6 +14340,13 @@ SABOTAGES = [
 		"Qt's month menu, a popup that aborts the app under TalkBack, is offered -- sec 1680",
 	),
 	(
+		'parts-chooser-full-width',
+		'gui/notebook_view.cpp',
+		'\t\tm_parts->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);\n',
+		'',
+		'the attachments chooser asks for its longest name, and a phone scrolls sideways -- sec 1681',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

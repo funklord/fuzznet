@@ -1062,12 +1062,20 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	}
 	/* A MAIL's ATTACHMENTS, sec 1643: the text says nothing of them. */
 	{
-		auto *row = new QHBoxLayout;
+		/* A ROW THAT WRAPS, and a chooser no wider than a short name: an
+		 * invitation's `invite.ics (text/calendar, 235 bytes)` beside its
+		 * two buttons was wider than a 1080 px phone, and the whole
+		 * notebook scrolled sideways (fuzzypickles, inbox
+		 * 20261204T1300Z). The chooser's list still shows each whole. */
+		auto *row = new flow_row();
 
 		m_parts_bar = new QWidget(this);
+		m_parts_bar->setObjectName(QStringLiteral("mail_parts_bar"));
 		m_parts = new fzn_combo_box(m_parts_bar);
 		m_parts->setObjectName(QStringLiteral("mail_parts"));
 		m_parts->setAccessibleName(QStringLiteral("Attachments"));
+		m_parts->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		m_parts->setMinimumContentsLength(16);
 		m_save_part = new QPushButton(QStringLiteral("Save attachment..."), m_parts_bar);
 		m_save_part->setObjectName(QStringLiteral("save_part"));
 		/* ADD TO CALENDAR, sec 1666: shown for an invitation's
@@ -1075,7 +1083,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		m_import_part = new QPushButton(QStringLiteral("Add to calendar"), m_parts_bar);
 		m_import_part->setObjectName(QStringLiteral("import_part"));
 		m_import_part->hide();
-		row->addWidget(m_parts, 1);
+		row->addWidget(m_parts);
 		row->addWidget(m_import_part);
 		row->addWidget(m_save_part);
 		m_parts_bar->setLayout(row);

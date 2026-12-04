@@ -1297,6 +1297,17 @@ static void test_an_invitation_is_added_to_the_calendar(void)
 	CHECK(parts && add && parts->count() == 2 && parts->currentIndex() == 0 && add->isVisibleTo(&w)
 	              && add->text() == QStringLiteral("Add to calendar"),
 	      "its calendar part offers Add to calendar");
+	/* NO WIDER THAN A PHONE, sec 1666 (fuzzypickles, inbox 20261204T1300Z):
+	 * the row wraps, and its chooser does not ask for its whole longest
+	 * name, so it needs less than that name beside Add to calendar. */
+	{
+		auto *bar = w.findChild<QWidget *>(QStringLiteral("mail_parts_bar"));
+
+		CHECK(bar && parts && add
+		              && bar->minimumSizeHint().width()
+		                         < parts->fontMetrics().horizontalAdvance(parts->itemText(0)) + add->sizeHint().width(),
+		      "the attachments row needs a part's whole name beside its button: a phone scrolls sideways");
+	}
 	if (parts)
 		parts->setCurrentIndex(1);
 	CHECK(add && !add->isVisibleTo(&w) && !w.import_part(1), "a text part offers nothing, and is not imported");

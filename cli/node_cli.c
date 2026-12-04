@@ -702,20 +702,23 @@ static int sniff_one_file(const char *path) {
 	fclose(f);
 	if (failed) return IMPORT_UNREADABLE;
 	head[len] = '\0';
+	const char *p = head;
+	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+	/* MAIL, sec 1636: an mbox's `From ` line, or a message opening with a
+	 * header every mail carries one of -- as the node sniffs it. Asked
+	 * FIRST, by how the file opens: a mail carrying an invitation holds a
+	 * VEVENT in its first bytes, and was named Calendar (fuzzypickles,
+	 * inbox 20261204T1300Z). */
+	static const char *const opens[] = { "From ", "Return-Path:", "Received:", "From:", "Message-ID:", "Date:",
+	                                     "Delivered-To:", "MIME-Version:" };
+	for (size_t o = 0; o < sizeof opens / sizeof opens[0]; o++)
+		if (!strncasecmp(p, opens[o], strlen(opens[o]))) return IMPORT_MAIL;
 	/* A CALENDAR WITH EVENTS, sec 1626, named for them; its journals are
 	 * read too. */
 	if (strstr(head, "BEGIN:VEVENT") || strstr(head, "BEGIN:VTODO")) return IMPORT_CALENDAR;
 	if (strstr(head, "BEGIN:VCALENDAR") || strstr(head, "BEGIN:VJOURNAL")) return IMPORT_KNOTES;
 	/* AN ADDRESS BOOK, sec 1621. */
 	if (strstr(head, "BEGIN:VCARD")) return IMPORT_VCARD;
-	const char *p = head;
-	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
-	/* MAIL, sec 1636: an mbox's `From ` line, or a message opening with a
-	 * header every mail carries one of -- as the node sniffs it. */
-	static const char *const opens[] = { "From ", "Return-Path:", "Received:", "From:", "Message-ID:", "Date:",
-	                                     "Delivered-To:", "MIME-Version:" };
-	for (size_t o = 0; o < sizeof opens / sizeof opens[0]; o++)
-		if (!strncasecmp(p, opens[o], strlen(opens[o]))) return IMPORT_MAIL;
 	return *p == '{' ? IMPORT_KEEP : IMPORT_UNKNOWN;
 }
 

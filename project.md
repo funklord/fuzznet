@@ -84504,3 +84504,30 @@ spoken alike with the buttons that are.
 - the month shown is named;
 - Previous month asks for January as its own window;
 - the Next month button turns to February.
+
+## 1681. An invitation mail filed as mail, and its attachment row on a phone
+
+fuzzypickles checked sec 1666 on a phone 1080 px wide (inbox
+20261204T1300Z). Add to calendar worked. Two things around it did not.
+
+- **`fuzznet notes-import` of an invitation `.eml` named its folder
+  Calendar.** The CLI names the import's folder from the file's first
+  4 kB (`sniff_one_file`). It searched those bytes for `BEGIN:VEVENT`
+  before asking whether the file opens like a mail. An invitation
+  carries its VEVENT within the first 4 kB, so the mail was filed under
+  Calendar. The node itself read it as mail all along, so only the name
+  was wrong. The CLI now asks first how the file opens, the mail
+  headers the node sniffs by, so a mail is Mail whatever it carries.
+  Adding its event is Add to calendar's job. A live import of
+  fuzzypickles' `.eml` and of a plain `.ics` names them Mail and
+  Calendar. No unit test reaches the CLI's sniffing, which is static.
+- **The attachment row was wider than the phone.** The chooser showed
+  `invite.ics (text/calendar, 235 bytes)` and asked for all of it,
+  with Add to calendar and Save beside it in a row that could not wrap.
+  So the whole notebook scrolled sideways, and Save, "New task" and the
+  rest went past the edge. The row now wraps, as the field rows do
+  (sec 1634). The chooser asks for room for sixteen characters, not its
+  longest item, while its list still shows each item whole.
+  `notebook_view_test` checks that the row needs less than a part's
+  whole name beside its button. That check failed with the old row and
+  chooser restored.
