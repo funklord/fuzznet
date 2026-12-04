@@ -84562,3 +84562,29 @@ callback, the button is not shown.
   take it, and clicked, it hands the host the day chosen.
 - `notebook_view_test`: an event made on a day is saved as starting
   that day, all day, and one on no day is not made.
+
+## 1683. An object rebuilt when its flags change
+
+A define comes and goes with what is present. `-DFZN_FLOG_ON` is added
+once the flog submodule is fetched (the Makefile's `FLOG_ON`). Objects
+compiled before that kept their flog-less code: the `.d` files track
+headers, not flags, so nothing rebuilt them. That happened in a
+worktree built before its submodules were fetched. `revocation_test`
+there failed with nothing wrong in the code, its check that a full
+store logs a critical event. A sabotage run in that tree read every
+entry as CAUGHT, and each was caught by that test rather than by the
+one written for it. Reading what caught each entry is what showed it
+(sec 943). The run was cleaned and run again.
+
+**Every object now depends on `$(BUILD_DIR)/.compile-flags`**, the
+compiler and its flags (C, C++, generated, Qt) written one line. The
+file is rewritten only when its content changes (makefile-hazards:
+write `.new`, `cmp`, replace on a difference), so a change of flags
+rebuilds everything and nothing else does. Measured in a fresh tree:
+
+- a second `make` wrote no file;
+- `make FLOG_DIR=` (flog off) compiled 354 C objects, and `make`
+  after it 354 again;
+- a touched `pim/alarm.c` compiled that one alone.
+
+`clean` names the stamp, and `.gitignore` names `/.compile-flags`.

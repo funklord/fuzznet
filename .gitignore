@@ -368,6 +368,7 @@ __pycache__/
 /libfuzznet-client.a
 /.situ-head/
 /.gen.new/
+/.compile-flags
 
 # `installcheck`'s DESTDIR staging tree. BUILD_DIR defaults to `.`, so this
 # lands in the repository root, and the target's `rm -rf` runs at both ends

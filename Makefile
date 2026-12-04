@@ -10068,7 +10068,7 @@ clean:
 	@# which filters -MMD out for the reason the probe rules give.
 	@for f in $(OBJS) $(TEST_OBJS) $(DEPS) $(TEST_BINS) $(MONO_CLEAN) $(PROG_CLEAN) \
 	          $(FLOG_CLEAN) $(GUI_CLEAN) $(BUILD_DIR)/tool/ct_control.o \
-	          $(BUILD_DIR)/tool/wipe_control.o; do \
+	          $(BUILD_DIR)/tool/wipe_control.o $(FLAGS_STAMP); do \
 		if [ -e "$$f" ]; then echo "removing $$f"; rm -f "$$f"; fi; \
 	done
 	@# CLEAN CHECKS ITS OWN WORK, which is the only way "quietly removed
@@ -10096,5 +10096,23 @@ clean:
 		fi; \
 	fi
 	@echo "fuzznet: clean"
+
+# THE FLAGS AN OBJECT WAS COMPILED WITH, a stamp per build tree that moves
+# only when they do (makefile-hazards: write .new, cmp, replace on a
+# difference), and every object built here depends on it. A define comes
+# and goes with what is present: `-DFZN_FLOG_ON` appears once the flog
+# submodule is fetched. Objects compiled before that kept their flog-less
+# code, the .d files saw no change, and revocation_test failed in a tree
+# with nothing wrong in it -- which made every sabotage entry run there
+# read CAUGHT by a test unrelated to it (sec 1683). Placed last, so every
+# object list is whole when the line naming them is read.
+FLAGS_STAMP := $(BUILD_DIR)/.compile-flags
+FLAGS_NOW = $(CC) $(CFLAGS) $(CPPFLAGS) $(GEN_CFLAGS) $(CXX) $(CXXFLAGS) $(QT_CFLAGS)
+.PHONY: flags-stamp-every-time
+$(FLAGS_STAMP): flags-stamp-every-time
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(subst ','\'',$(FLAGS_NOW))' > $@.new
+	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
+$(OBJS) $(TEST_OBJS) $(GUI_OBJS) $(GUI_TOBJ) $(THORVG_OBJS) $(QR_DECODE_OBJS) $(PROG_OBJS): $(FLAGS_STAMP)
 
 -include $(DEPS)
