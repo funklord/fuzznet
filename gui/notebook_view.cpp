@@ -2415,9 +2415,9 @@ bool fzn_notebook_view::empty_trash()
 
 bool fzn_notebook_view::import_file(const QString &path)
 {
-	/* IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED, summed over the
+	/* IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED, summed over the
 	 * pages, and the refused named as they came. */
-	qulonglong sum[6] = { 0, 0, 0, 0, 0, 0 };
+	qulonglong sum[7] = { 0, 0, 0, 0, 0, 0, 0 };
 	QStringList refused;
 	qulonglong from = 0;
 	int page;
@@ -2432,7 +2432,7 @@ bool fzn_notebook_view::import_file(const QString &path)
 		fail(QStringLiteral("Nothing was imported: %1 could not be read.").arg(fzn_picked_name(path)));
 		return false;
 	}
-	/* A PAGE AT A TIME, sec 991: `... ATTACHED NEXT REASON,NAME ...`, NEXT
+	/* A PAGE AT A TIME, sec 991: `... ATTACHED UPDATED NEXT REASON,NAME ...`, NEXT
 	 * the FROM to ask again with, 0 when done -- so the node answers its
 	 * other callers between pages of a large export. */
 	for (page = 0; page < 4096; page++) {
@@ -2454,9 +2454,9 @@ bool fzn_notebook_view::import_file(const QString &path)
 		 * export, with why (sec 982), and PENDING of them will come across
 		 * once their content is here (sec 578); ATTACHED since sec 985. */
 		f = detail.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-		for (i = 0; i < 6; i++)
+		for (i = 0; i < 7; i++)
 			sum[i] += f.value(i).toULongLong();
-		for (i = 7; i < f.size(); i++) {
+		for (i = 8; i < f.size(); i++) {
 			const int comma = f[i].indexOf(QLatin1Char(','));
 			const QString why = comma < 0 ? QString() : f[i].left(comma);
 			const QString name = unescape(comma < 0 ? f[i] : f[i].mid(comma + 1));
@@ -2472,11 +2472,17 @@ bool fzn_notebook_view::import_file(const QString &path)
 			else
 				refused << name;
 		}
-		from = f.value(6).toULongLong();
+		from = f.value(7).toULongLong();
 		if (!from)
 			break;
 	}
 	say(QStringLiteral("Imported %1 note(s); %2 were here already.").arg(sum[0]).arg(sum[1]));
+	/* A LATER REVISION, sec 1659: a moved meeting or a changed card written
+	 * over the one held, said so the user knows which way it went. */
+	if (sum[6] > 0)
+		say(QStringLiteral("%1 held item(s) were replaced by a later revision in the file; "
+		                   "the earlier one is kept in each item's history.")
+		            .arg(sum[6]));
 	if (sum[3] > 0) {
 		say(QStringLiteral("%1 could not be imported: %2")
 		            .arg(sum[3])

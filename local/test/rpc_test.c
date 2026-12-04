@@ -243,6 +243,26 @@ static void test_a_folder_is_written_as_an_mbox(void)
 	      "a count that is no number was taken");
 }
 
+/* `add import PARENT [FROM] PATH`, fuzznet secs 991 and 1659: `IMPORTED
+ * ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED NEXT`, then the refused
+ * as REASON,TITLE, a page at a time and summed. */
+static void test_an_import_says_what_a_later_revision_replaced(void)
+{
+	struct script s = { { "ok 2 1 0 1 0 0 3 256 unparsed,bad", "ok 1 0 0 0 0 0 4 0" }, 0, 2, 0, { { 0 } } };
+	struct script old = { { "ok 2 1 0 0 0 0 0" }, 0, 1, 0, { { 0 } } };
+	static const uint8_t folder[32] = { 0xbb };
+	fzn_rpc_notes_import_resp_t r;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_notes_import(&c, folder, "/a.ics", 6, &r) == FZN_RPC_OK && r.imported == 3 && r.already == 1
+	              && r.refused == 1 && r.updated == 7 && !strcmp(r.refused_titles, "unparsed: bad\n")
+	              && !strcmp(s.asked[1] + 76, "256 /a.ics"),
+	      "the items a later revision replaced were not read and summed across the pages (sec 1659)");
+	on(&c, &old);
+	CHECK(fzn_rpc_notes_import(&c, folder, "/a.ics", 6, &r) != FZN_RPC_OK,
+	      "a reply one count short was taken");
+}
+
 /* `list agenda FROM TO INDEX`, fuzznet sec 1637: paged, each row
  * START,END,DAY,TYPE,ID,TITLE, the title escaped; a full array stops the
  * reading, the total still said. */
@@ -3142,6 +3162,7 @@ int main(void)
 	test_the_people_are_read();
 	test_the_mail_is_read();
 	test_a_folder_is_written_as_an_mbox();
+	test_an_import_says_what_a_later_revision_replaced();
 	test_groups_are_read_across_pages();
 	test_a_group_row_that_does_not_parse_is_unreadable();
 	test_every_unread_count_is_read();

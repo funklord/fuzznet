@@ -6494,10 +6494,10 @@ int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *pat
 		size_t rest_len = 0, at = 0;
 		const int rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
 		if (rc != FZN_RPC_OK) return rc;
-		/* `IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED NEXT`, then each
-		 * refused note as REASON,TITLE. */
-		size_t v[7];
-		for (size_t k = 0; k < 7; k++)
+		/* `IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED NEXT`,
+		 * then each refused note as REASON,TITLE (UPDATED since sec 1659). */
+		size_t v[8];
+		for (size_t k = 0; k < 8; k++)
 			if (!node_number(rest, rest_len, &at, &v[k])) return unreadable(c);
 		out->imported += v[0];
 		out->already += v[1];
@@ -6505,6 +6505,7 @@ int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *pat
 		out->refused += v[3];
 		out->pending += v[4];
 		out->attached += v[5];
+		out->updated += v[6];
 		const char *q = rest + at, *end = rest + rest_len, *w;
 		size_t w_len;
 		while (node_word(&q, end, &w, &w_len)) {
@@ -6526,9 +6527,9 @@ int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *pat
 			out->refused_titles[out->refused_titles_len++] = '\n';
 		}
 		out->refused_titles[out->refused_titles_len] = '\0';
-		if (!v[6]) return FZN_RPC_OK;
-		if (v[6] <= from) return unreadable(c); /* a page that did not move on */
-		from = v[6];
+		if (!v[7]) return FZN_RPC_OK;
+		if (v[7] <= from) return unreadable(c); /* a page that did not move on */
+		from = v[7];
 	}
 	return unreadable(c);
 }

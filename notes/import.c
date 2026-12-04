@@ -818,13 +818,140 @@ static int same_held(uint16_t type, const uint8_t *a, size_t an, const uint8_t *
 	return an == bn && memcmp(a, b, an) == 0;
 }
 
+/* AN ITEM'S UID AND REVISION, sec 1659: the UID its kind's own field, the
+ * revision SEQUENCE and LAST-MODIFIED for an event or a task (RFC 5545
+ * 3.8.7.4, 3.8.7.3), REV for an entry (RFC 6350 6.7.4), the last two kept
+ * as OTHER fields under their heads (secs 1621, 1626). A stamp is its
+ * digits only, so 1995-10-31T22:27:10Z and 19951031T222710Z read alike.
+ * An event's or a task's RECURRENCE-ID is part of its name (RFC 5545
+ * 3.8.4.4): a series and one occurrence moved out of it share a UID and
+ * are two items. */
+struct revision {
+	const uint8_t *uid;
+	size_t uid_len;
+	char occurrence[24];
+	size_t occurrence_len;
+	int has_sequence;
+	unsigned long sequence;
+	char stamp[24];
+	size_t stamp_len;
+};
+
+static int uid_kind(uint16_t type)
+{
+	switch (type) {
+	case FZN_NOTE_TYPE_PERSON:
+		return FZN_PERSON_UID;
+	case FZN_NOTE_TYPE_EVENT:
+		return FZN_EVENT_UID;
+	case FZN_NOTE_TYPE_TASK:
+		return FZN_TASK_UID;
+	default:
+		return 0;
+	}
+}
+
+static int other_kind(uint16_t type)
+{
+	return type == FZN_NOTE_TYPE_PERSON ? FZN_PERSON_OTHER
+	       : type == FZN_NOTE_TYPE_EVENT ? FZN_EVENT_OTHER
+	                                     : FZN_TASK_OTHER;
+}
+
+/* Whether a kept head names `name`: its name, any case, up to a parameter. */
+static int head_is(const uint8_t *h, size_t n, const char *name)
+{
+	size_t i, len = strlen(name);
+
+	if (n < len || (n > len && h[len] != ';'))
+		return 0;
+	for (i = 0; i < len; i++)
+		if ((h[i] | 0x20) != (name[i] | 0x20))
+			return 0;
+	return 1;
+}
+
+/* A value's digits, as far as `cap` holds them. */
+static size_t digits(const uint8_t *v, size_t n, char *out, size_t cap)
+{
+	size_t k, got = 0;
+
+	for (k = 0; k < n && got < cap; k++)
+		if (v[k] >= '0' && v[k] <= '9')
+			out[got++] = (char)v[k];
+	return got;
+}
+
+static void revision_of(uint16_t type, const uint8_t *body, size_t len, struct revision *r)
+{
+	const int uid = uid_kind(type), other = other_kind(type);
+	const char *stamp_head = type == FZN_NOTE_TYPE_PERSON ? "REV" : "LAST-MODIFIED";
+	size_t i, k, n = fzn_item_count(body, len);
+	fzn_item_field_t f;
+
+	memset(r, 0, sizeof(*r));
+	for (i = 0; i < n; i++) {
+		if (!fzn_item_field(body, len, i, &f))
+			break;
+		if (f.kind == uid && f.value_len && !r->uid) {
+			r->uid = f.value;
+			r->uid_len = f.value_len;
+		} else if (f.kind == other && type != FZN_NOTE_TYPE_PERSON
+		           && head_is(f.type, f.type_len, "SEQUENCE") && f.value_len && f.value_len < 10) {
+			unsigned long v = 0;
+
+			for (k = 0; k < f.value_len && f.value[k] >= '0' && f.value[k] <= '9'; k++)
+				v = v * 10u + (unsigned long)(f.value[k] - '0');
+			if (k == f.value_len) {
+				r->has_sequence = 1;
+				r->sequence = v;
+			}
+		} else if (f.kind == other && type != FZN_NOTE_TYPE_PERSON
+		           && head_is(f.type, f.type_len, "RECURRENCE-ID")) {
+			r->occurrence_len = digits(f.value, f.value_len, r->occurrence, sizeof(r->occurrence));
+			/* An occurrence named by no date is still one, apart from
+			 * the series. */
+			if (!r->occurrence_len)
+				r->occurrence[r->occurrence_len++] = '-';
+		} else if (f.kind == other && head_is(f.type, f.type_len, stamp_head)) {
+			r->stamp_len = digits(f.value, f.value_len, r->stamp, sizeof(r->stamp));
+			/* A date at least, or no stamp to go by. */
+			if (r->stamp_len < 8)
+				r->stamp_len = 0;
+		}
+	}
+}
+
+/* WHETHER `in` IS A LATER REVISION than `held`, the two of one UID: a
+ * higher SEQUENCE, or the same one (absent reads as 0, RFC 5545) and a
+ * later stamp. Neither said is not later: the same item, as it was. */
+static int later_revision(const struct revision *in, const struct revision *held)
+{
+	size_t n;
+	int c;
+
+	if (in->sequence != held->sequence)
+		return in->sequence > held->sequence;
+	if (!in->stamp_len || !held->stamp_len)
+		return 0;
+	n = in->stamp_len < held->stamp_len ? in->stamp_len : held->stamp_len;
+	c = memcmp(in->stamp, held->stamp, n);
+	return c > 0;
+}
+
 static int imported_before(const fzn_notes_import_run_t *run,
-                           const fzn_notes_import_entry_t *e)
+                           const fzn_notes_import_entry_t *e, uint8_t update_id[FZN_TREE_ID_LEN])
 {
 	static uint8_t payload[FZN_NOTE_PAYLOAD_MAX];
 	const fzn_notes_view_t *view = run->author->view;
+	struct revision in, held;
 	size_t i;
 	int unknown = 0;
+
+	if (uid_kind(e->content_type))
+		revision_of(e->content_type, e->text, e->text_len, &in);
+	else
+		memset(&in, 0, sizeof(in));
 
 	if (fzn_notes_view_load(run->author->store, run->author->view) != FZN_NOTES_OK)
 		return 0;
@@ -840,6 +967,26 @@ static int imported_before(const fzn_notes_import_run_t *run,
 		switch (fzn_notes_read(run->author->store, run->author->open, run->author->text_ctx,
 		                       &view->nodes[i], &meta, payload, sizeof(payload), &note)) {
 		case FZN_NOTES_OK:
+			/* ONE UID, ONE ITEM, sec 1659: a held item of the same type
+			 * and UID is this one. A later revision replaces its fields;
+			 * any other is the item as held, edits kept (fuzzypickles
+			 * sec 22's skip-and-report). */
+			if (in.uid && view->nodes[i].content_type == e->content_type) {
+				revision_of(e->content_type, note.text, note.text_len, &held);
+				if (held.uid && held.uid_len == in.uid_len
+				    && memcmp(held.uid, in.uid, in.uid_len) == 0
+				    && held.occurrence_len == in.occurrence_len
+				    && memcmp(held.occurrence, in.occurrence, in.occurrence_len) == 0) {
+					if ((note.title_len == e->title_len
+					     && memcmp(note.title, e->title, e->title_len) == 0
+					     && note.text_len == e->text_len
+					     && memcmp(note.text, e->text, e->text_len) == 0)
+					    || !later_revision(&in, &held))
+						return 1;
+					memcpy(update_id, view->nodes[i].id, FZN_TREE_ID_LEN);
+					return 2;
+				}
+			}
 			/* AN ENTRY IS THE SAME ONE only with the same fields, sec 1621:
 			 * two people may share a name, and neither has a creation
 			 * time to tell them apart. */
@@ -886,8 +1033,30 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 
 	/* AN ITEM IS LOOKED FOR BY ITS FIELDS, dated or not (secs 1621, 1626). */
 	if (e->created_at_ms || by_fields(e->content_type)) {
-		int before = imported_before(run, e);
+		uint8_t held_id[FZN_TREE_ID_LEN];
+		int before = imported_before(run, e, held_id);
 
+		/* A LATER REVISION OF A HELD ITEM, sec 1659: its title and fields
+		 * replace the held one's as an edit, so the version it replaces
+		 * stays in the note's history (sec 581); labels, colour and
+		 * flags are the user's own and stay. */
+		if (before == 2) {
+			memset(&note, 0, sizeof(note));
+			note.title = e->title;
+			note.title_len = e->title_len;
+			note.text = e->text;
+			note.text_len = e->text_len;
+			err = fzn_notes_edit(run->author, held_id, FZN_NOTES_EDIT_TITLE | FZN_NOTES_EDIT_TEXT,
+			                     &note, 0, 0, run->now_ms);
+			if (err != FZN_NOTES_OK) {
+				fzn_notes_import_refuse(run, err == FZN_NOTES_ERR_MALFORMED ? FZN_NOTES_IMPORT_TOO_LONG
+				                                                             : FZN_NOTES_IMPORT_FAILED,
+				                        e->title, e->title_len);
+				return err == FZN_NOTES_ERR_FULL;
+			}
+			run->updated++;
+			return 0;
+		}
 		if (before > 0) {
 			run->already++;
 			return 0;

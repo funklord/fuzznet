@@ -1984,9 +1984,9 @@ static void test_import_vcard(void)
 	CHECK(ask("add folder top People") == FZN_REPLY_OK, "fixture: a folder to import into");
 	take_id(folder);
 	snprintf(line, sizeof(line), "add import %s %s", folder, path);
-	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "4 0 0 0 0 0 0"),
+	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "4 0 0 0 0 0 0 0"),
 	      "four cards imported, a 2.1 card among them (sec 1622), none counted undated");
-	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0"),
+	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0 0"),
 	      "a second import recognises all four -- the two Eriks apart -- and writes nothing");
 	snprintf(line, sizeof(line), "list note %s", folder);
 	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "4 0", 3u) && has(",5,0,1,0,Anna%20Svensson,friends")
@@ -2040,7 +2040,7 @@ static void test_import_vcard(void)
 			CHECK(cards == 4u && strstr(book, "FN:Anna Svensson") && strstr(book, "TEL:+46 70 555 0123"),
 			      "each a vCard 4.0");
 			snprintf(vline, sizeof(vline), "add import %s %s", folder, book_path);
-			CHECK(ask(vline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0"),
+			CHECK(ask(vline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0 0"),
 			      "and it reads back as the four held already");
 			CHECK(unlink(book_path) == 0, "cleanup: the .vcf");
 		}
@@ -2085,10 +2085,10 @@ static void test_import_vcard(void)
 		efd = mkstemp(cal);
 		CHECK(efd >= 0 && close(efd) == 0 && put_file(cal, ics, sizeof(ics) - 1u), "fixture: a calendar");
 		snprintf(eline, sizeof(eline), "add import %s %s", folder, cal);
-		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 1 1 0 0 0", 13u),
+		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 1 1 0 0 0 0", 15u),
 		      "its event, its task (sec 1629) and its journal imported, the journal undated, the event with no "
 		      "start refused");
-		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 2 1 1 0 0 0", 13u),
+		CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 2 1 1 0 0 0 0", 15u),
 		      "again: the event and the task recognised by their fields, the undated journal imported again as "
 		      "sec 440 has it");
 		CHECK(fzn_search_query_init(&q, "whites", 6u, 10u)
@@ -2149,7 +2149,7 @@ static void test_import_vcard(void)
 			              && !strstr(cal_out, "journal"),
 			      "one VCALENDAR, its VEVENT and its VTODO, nothing else");
 			snprintf(eline, sizeof(eline), "add import %s %s", folder, cal_path);
-			CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 0 0 0 0", 13u),
+			CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 0 0 0 0 0", 15u),
 			      "and it reads back as the two held already");
 			snprintf(eline, sizeof(eline), "get note %s ics %s", ev, cal_path);
 			CHECK(ask(eline) == FZN_REPLY_ERROR && has("not a folder"), "an event is no folder");
@@ -2175,6 +2175,132 @@ static void test_import_vcard(void)
 			CHECK(unlink(cal_path) == 0, "cleanup: the .ics");
 		}
 		CHECK(unlink(cal) == 0, "cleanup: the calendar");
+	}
+	/* ONE UID, ONE ITEM, sec 1659: a later revision of a held event or
+	 * entry written over it, an equal or older one left as held -- a local
+	 * edit kept -- and another UID a new item. */
+	{
+		static const char v0[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m1@example.org\r\nSEQUENCE:0\r\n"
+		                         "DTSTART:20250401T100000Z\r\nSUMMARY:Review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		static const char v1[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m1@example.org\r\nSEQUENCE:1\r\n"
+		                         "DTSTART:20250402T100000Z\r\nSUMMARY:Review moved\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		static const char v1_stamped[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m1@example.org\r\nSEQUENCE:1\r\n"
+		                                 "LAST-MODIFIED:20250305T080000Z\r\nDTSTART:20250409T100000Z\r\n"
+		                                 "SUMMARY:Review unproven\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		static const char v2[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m1@example.org\r\nSEQUENCE:2\r\n"
+		                         "LAST-MODIFIED:20250305T080000Z\r\nDTSTART:20250403T100000Z\r\n"
+		                         "SUMMARY:Review again\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		static const char v2_later[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m1@example.org\r\nSEQUENCE:2\r\n"
+		                               "LAST-MODIFIED:20250306T080000Z\r\nDTSTART:20250404T100000Z\r\n"
+		                               "SUMMARY:Review last\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		static const char v2_same[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m1@example.org\r\nSEQUENCE:2\r\n"
+		                              "LAST-MODIFIED:20250306T080000Z\r\nDTSTART:20250409T100000Z\r\n"
+		                              "SUMMARY:Review elsewhere\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		static const char other[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m2@example.org\r\nSEQUENCE:0\r\n"
+		                            "DTSTART:20250401T100000Z\r\nSUMMARY:Review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		static const char c0[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:c1\r\nREV:2025-01-01T00:00:00Z\r\n"
+		                         "FN:Lena Holm\r\nTEL:+46 8 555 0100\r\nEND:VCARD\r\n";
+		static const char c1[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:c1\r\nREV:20250201T000000Z\r\n"
+		                         "FN:Lena Holm\r\nTEL:+46 8 555 0111\r\nEND:VCARD\r\n";
+		static const char c_bare[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:c1\r\n"
+		                             "FN:Lena Holm\r\nTEL:+46 8 555 0122\r\nEND:VCARD\r\n";
+		const struct {
+			const char *text;
+			size_t len;
+			const char *suffix, *counts, *what;
+		} steps[] = {
+			{ v0, sizeof(v0) - 1u, "ics", "1 0 0 0 0 0 0 0", "an event with a UID imported" },
+			{ v0, sizeof(v0) - 1u, "ics", "0 1 0 0 0 0 0 0", "the same again: held already" },
+			{ v1, sizeof(v1) - 1u, "ics", "0 0 0 0 0 0 1 0", "a higher SEQUENCE written over the held one" },
+			{ v0, sizeof(v0) - 1u, "ics", "0 1 0 0 0 0 0 0", "the older again: the held one left as it is" },
+			{ v1_stamped, sizeof(v1_stamped) - 1u, "ics", "0 1 0 0 0 0 0 0",
+			  "the same SEQUENCE, a LAST-MODIFIED the held one lacks: not shown later, held" },
+			{ v2, sizeof(v2) - 1u, "ics", "0 0 0 0 0 0 1 0", "SEQUENCE 2 over it" },
+			{ v2_later, sizeof(v2_later) - 1u, "ics", "0 0 0 0 0 0 1 0",
+			  "the same SEQUENCE, a later LAST-MODIFIED: over it" },
+			{ v2_same, sizeof(v2_same) - 1u, "ics", "0 1 0 0 0 0 0 0",
+			  "the same SEQUENCE and LAST-MODIFIED, other fields: the held one, edits kept" },
+			{ other, sizeof(other) - 1u, "ics", "1 0 0 0 0 0 0 0", "another UID, one title: a new event" },
+			{ c0, sizeof(c0) - 1u, "vcf", "1 0 0 0 0 0 0 0", "an entry with a UID and a REV imported" },
+			{ c1, sizeof(c1) - 1u, "vcf", "0 0 0 0 0 0 1 0", "a later REV, written another way, over it" },
+			{ c_bare, sizeof(c_bare) - 1u, "vcf", "0 1 0 0 0 0 0 0", "no REV: not later, the held one kept" },
+		};
+		char rev_folder[65], rline[256], rpath[96], rid[65];
+		size_t s, k;
+		const char *a;
+
+		CHECK(ask("add folder top Revisions") == FZN_REPLY_OK, "fixture: a folder for revisions");
+		take_id(rev_folder);
+		for (s = 0; s < sizeof(steps) / sizeof(steps[0]); s++) {
+			const char *want = steps[s].counts;
+
+			snprintf(rpath, sizeof(rpath), "/tmp/fzn-notes-rev-%ld-%zu.%s", (long)getpid(), s, steps[s].suffix);
+			snprintf(rline, sizeof(rline), "add import %s %s", rev_folder, rpath);
+			CHECK(put_file(rpath, steps[s].text, steps[s].len) && ask(rline) == FZN_REPLY_OK
+			              && !strcmp(detail_of(), want),
+			      steps[s].what);
+			if (strcmp(detail_of(), want))
+				fprintf(stderr, "  step %zu answered %s\n", s, detail_of());
+			CHECK(unlink(rpath) == 0, "cleanup: a revision");
+			if (s == 2u) {
+				snprintf(rline, sizeof(rline), "list note %s", rev_folder);
+				CHECK(ask(rline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0", 3u) && has("Review%20moved")
+				              && !has(",Review,") && !has(",Review "),
+				      "one event, its new title");
+				a = strstr(detail_of(), " ");
+				a = a ? strstr(a + 1, " ") : NULL;
+				for (k = 0; a && k < 64u; k++)
+					rid[k] = a[1 + k];
+				rid[64] = '\0';
+				snprintf(rline, sizeof(rline), "get note %s ical", rid);
+				CHECK(ask(rline) == FZN_REPLY_OK && has("DTSTART:20250402T100000Z") && has("SEQUENCE:1"),
+				      "its new start and SEQUENCE");
+			}
+		}
+		snprintf(rline, sizeof(rline), "get note %s ical", rid);
+		CHECK(ask(rline) == FZN_REPLY_OK && has("DTSTART:20250404T100000Z") && has("SUMMARY:Review%20last")
+		              && has("SEQUENCE:2"),
+		      "the event the latest revision: no older, equal or unproven one replaced it");
+		snprintf(rline, sizeof(rline), "list history %s", rid);
+		CHECK(ask(rline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 ", 4u) && has(",here,Review ")
+		              && has(",here,Review%20moved ") && has(",here,Review%20again"),
+		      "each revision written over kept in the event's history (sec 581)");
+		snprintf(rline, sizeof(rline), "list note %s", rev_folder);
+		CHECK(ask(rline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0", 3u),
+		      "two events and one entry: no copy of either UID");
+		CHECK(fzn_search_query_init(&q, "0111", 4u, 10u)
+		              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
+		      "the entry carries the later REV's number");
+		/* A SERIES AND ONE OCCURRENCE MOVED OUT OF IT share a UID and are
+		 * two items, the RECURRENCE-ID telling them apart; a later
+		 * revision of the occurrence replaces it alone. */
+		{
+			static const char series[] =
+			        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s1@example.org\r\nDTSTART:20250501T090000Z\r\n"
+			        "RRULE:FREQ=WEEKLY;COUNT=4\r\nSUMMARY:Standup\r\nEND:VEVENT\r\n"
+			        "BEGIN:VEVENT\r\nUID:s1@example.org\r\nRECURRENCE-ID:20250508T090000Z\r\nSEQUENCE:1\r\n"
+			        "DTSTART:20250508T100000Z\r\nSUMMARY:Standup late\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+			static const char moved[] =
+			        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s1@example.org\r\nRECURRENCE-ID:20250508T090000Z\r\n"
+			        "SEQUENCE:2\r\nDTSTART:20250508T110000Z\r\nSUMMARY:Standup later\r\nEND:VEVENT\r\n"
+			        "END:VCALENDAR\r\n";
+
+			snprintf(rpath, sizeof(rpath), "/tmp/fzn-notes-rev-%ld-series.ics", (long)getpid());
+			snprintf(rline, sizeof(rline), "add import %s %s", rev_folder, rpath);
+			CHECK(put_file(rpath, series, sizeof(series) - 1u) && ask(rline) == FZN_REPLY_OK
+			              && !strcmp(detail_of(), "2 0 0 0 0 0 0 0"),
+			      "a series and its moved occurrence imported as two events");
+			CHECK(ask(rline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 2 0 0 0 0 0 0"),
+			      "and again, both held");
+			CHECK(put_file(rpath, moved, sizeof(moved) - 1u) && ask(rline) == FZN_REPLY_OK
+			              && !strcmp(detail_of(), "0 0 0 0 0 0 1 0"),
+			      "the occurrence's later revision replaces it");
+			snprintf(rline, sizeof(rline), "list note %s", rev_folder);
+			CHECK(ask(rline) == FZN_REPLY_OK && !strncmp(detail_of(), "5 0", 3u) && has(",Standup")
+			              && has(",Standup%20later") && !has(",Standup%20late "),
+			      "the series as it was, beside its occurrence moved again");
+			CHECK(unlink(rpath) == 0, "cleanup: the series");
+		}
 	}
 	/* A NEW TASK, sec 1629: `add task`, with no fields, out as a VTODO. */
 	{
@@ -2230,7 +2356,7 @@ static void test_import_vcard(void)
 		afd = mkstemp(cal);
 		CHECK(afd >= 0 && close(afd) == 0 && put_file(cal, ics, sizeof(ics) - 1u), "fixture: alarms");
 		snprintf(aline, sizeof(aline), "add import %s %s", folder, cal);
-		CHECK(ask(aline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 0 0 0 0 0", 13u), "fixture: imported");
+		CHECK(ask(aline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 0 0 0 0 0 0", 15u), "fixture: imported");
 		CHECK(ask("get alarm 0") == FZN_REPLY_OK && !strncmp(detail_of(), "1893499200 ", 11u),
 		      "the soonest: 12:00 on 1 January 2030, two alarms coming then");
 		CHECK(fzn_node_notes_alarms_due(&notes, 0, 1893499200, alarm_told, &told) == 2u && told.count == 2u
@@ -2428,9 +2554,9 @@ static void test_import_vcard(void)
 		mfd = mkstemp(mail_path);
 		CHECK(mfd >= 0 && close(mfd) == 0 && put_file(mail_path, eml, sizeof(eml) - 1u), "fixture: a message");
 		snprintf(mline, sizeof(mline), "add import %s %s", folder, mail_path);
-		CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 0 0 0 0 0", 13u), "a .eml imported");
+		CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 0 0 0 0 0 0", 15u), "a .eml imported");
 		CHECK(put_file(mail_path, mbox, sizeof(mbox) - 1u) && ask(mline) == FZN_REPLY_OK
-		              && !strncmp(detail_of(), "1 1 0 1 0 0 0", 13u) && has("unparsed,no%20sender"),
+		              && !strncmp(detail_of(), "1 1 0 1 0 0 0 0", 15u) && has("unparsed,no%20sender"),
 		      "an mbox: the copy recognised by its Message-ID, the second imported, the one naming no sender "
 		      "refused as unparsed, by its subject");
 		CHECK(fzn_search_query_init(&q, "grace", 5u, 10u)
@@ -2476,7 +2602,7 @@ static void test_import_vcard(void)
 			              && (a = strstr(box, "\n\n>From the start, noodles.\n\n")) != NULL && g < a,
 			      "oldest first, each From line its sender and its Date, as it came, its >From quoted again");
 			snprintf(mline, sizeof(mline), "add import %s %s", folder, box_path);
-			CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 0 0 0 0", 13u),
+			CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 0 0 0 0 0", 15u),
 			      "and it reads back as the two held already");
 			snprintf(mline, sizeof(mline), "get note %s mbox relative", folder);
 			CHECK(ask(mline) == FZN_REPLY_MALFORMED, "a relative path refused");
@@ -2554,11 +2680,11 @@ static void test_import_vcard(void)
 		bfd = mkstemp(big_path);
 		CHECK(bfd >= 0 && close(bfd) == 0 && put_file(big_path, big, len), "fixture: written");
 		snprintf(bline, sizeof(bline), "add import %s %s", folder, big_path);
-		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0", 13u) && has("too-long"),
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0 0", 15u) && has("too-long"),
 		      "without a place for its parts, refused as too long");
 		notes.keep_part = part_keep;
 		notes.fetch_part = part_fetch;
-		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 0 0 0 0 0", 13u) && parts_n == 1u
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 0 0 0 0 0 0", 15u) && parts_n == 1u
 		              && parts_len[0] == 4400u * 74u - 2u,
 		      "with one, imported: its photo set aside as it came");
 		CHECK(fzn_search_query_init(&q, "trip", 4u, 10u)
@@ -2610,7 +2736,7 @@ static void test_import_vcard(void)
 		      "with it, in the folder's mbox whole, its photo fetched back (sec 1655)");
 		CHECK(put_file(big_path, forged, sizeof(forged) - 1u), "fixture: a forged one");
 		snprintf(bline, sizeof(bline), "add import %s %s", folder, big_path);
-		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0", 13u) && has("unparsed"),
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0 0", 15u) && has("unparsed"),
 		      "a message carrying the parts' header from outside refused as unparsed");
 		/* PURGED, its part let go with it, sec 1645 -- and only then. */
 		notes.drop_part = part_drop;
@@ -2700,12 +2826,12 @@ static void test_import(void)
 	snprintf(line, sizeof(line), "add import %s %s", folder, dir);
 	CHECK(ask_as(FZN_ORIGIN_LOCAL, line) == FZN_REPLY_DENIED,
 	      "another user may not make the node read a path");
-	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 0 1 0 0 0 ", 14u),
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 0 1 0 0 0 0 ", 16u),
 	      "a Takeout imports its two notes and refuses the one that will not parse");
-	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 1 0 0 0", 13u),
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 1 0 0 0 0", 15u),
 	      "a second import recognises both and writes nothing");
 	snprintf(line, sizeof(line), "add import %s %s", folder, f_ics);
-	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 1 0 0 0 0"),
+	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 1 0 0 0 0 0"),
 	      "a KNotes calendar imports both journals, one of them undated");
 	snprintf(line, sizeof(line), "list note %s", folder);
 	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "4 0", 3u) && has(",milk")
@@ -2722,7 +2848,7 @@ static void test_import(void)
 		CHECK(put_file(cal_txt, ics, sizeof(ics) - 1u) && put_file(bare, milk, sizeof(milk) - 1u),
 		      "fixture: a calendar and a note under other names");
 		snprintf(line, sizeof(line), "add import %s %s", folder, cal_txt);
-		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 1 1 0 0 0 0"),
+		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 1 1 0 0 0 0 0"),
 		      "a calendar named .txt is read as one: its dated note is here already, and "
 		      "its undated one imported again, as sec 440 has it");
 		snprintf(line, sizeof(line), "add import %s %s", folder, bare);
@@ -2744,10 +2870,10 @@ static void test_import(void)
 		              && put_file(one, milk, sizeof(milk) - 1u),
 		      "fixture: an extracted archive");
 		snprintf(line, sizeof(line), "add import %s %s", folder, top);
-		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 1 0 0 0 0 0"),
+		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 1 0 0 0 0 0 0"),
 		      "the archive's top finds Takeout/Keep, and its note is here already");
 		snprintf(line, sizeof(line), "add import %s %s", folder, take);
-		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 1 0 0 0 0 0"),
+		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 1 0 0 0 0 0 0"),
 		      "and so does Takeout");
 		CHECK(unlink(one) == 0 && rmdir(keep) == 0 && rmdir(take) == 0 && rmdir(top) == 0,
 		      "cleanup: the archive");
@@ -2763,7 +2889,7 @@ static void test_import(void)
 		snprintf(f_beach, sizeof(f_beach), "%s.beach.json", dir);
 		snprintf(line, sizeof(line), "add import %s %s", folder, f_beach);
 		CHECK(put_file(f_beach, photo, sizeof(photo) - 1u) && ask(line) == FZN_REPLY_OK
-		              && !strcmp(detail_of(), "1 0 0 0 0 1 0"),
+		              && !strcmp(detail_of(), "1 0 0 0 0 1 0 0"),
 		      "a note with a file beside it is imported and counted as attached");
 		snprintf(line, sizeof(line), "list note %s", folder);
 		{
@@ -2810,15 +2936,15 @@ static void test_import(void)
 		snprintf(page[0], sizeof(page[0]), "add import %s %s", folder, many);
 		snprintf(page[1], sizeof(page[1]), "add import %s 4 %s", folder, many);
 		snprintf(page[2], sizeof(page[2]), "add import %s 8 %s", folder, many);
-		CHECK(ask(page[0]) == FZN_REPLY_OK && !strcmp(detail_of(), "4 0 0 0 0 0 4"),
+		CHECK(ask(page[0]) == FZN_REPLY_OK && !strcmp(detail_of(), "4 0 0 0 0 0 0 4"),
 		      "the first page is four notes, and says where the next begins");
-		CHECK(ask(page[1]) == FZN_REPLY_OK && !strcmp(detail_of(), "4 0 0 0 0 0 8"),
+		CHECK(ask(page[1]) == FZN_REPLY_OK && !strcmp(detail_of(), "4 0 0 0 0 0 0 8"),
 		      "the second is the next four");
-		CHECK(ask(page[2]) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 0 0 0 0 0"),
+		CHECK(ask(page[2]) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 0 0 0 0 0 0"),
 		      "the third is the last two, and says it is the last");
-		CHECK(ask(page[0]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 4")
-		              && ask(page[1]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 8")
-		              && ask(page[2]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 2 0 0 0 0 0"),
+		CHECK(ask(page[0]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0 4")
+		              && ask(page[1]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0 8")
+		              && ask(page[2]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 2 0 0 0 0 0 0"),
 		      "imported again, the same pages recognise all ten");
 		/* A CALENDAR PAGED, its entries counted by the parser's own order:
 		 * the dated one here already, then the undated one, which sec 440
@@ -2826,8 +2952,8 @@ static void test_import(void)
 		notes.import_batch = 1u;
 		snprintf(page[0], sizeof(page[0]), "add import %s %s", folder, f_ics);
 		snprintf(page[1], sizeof(page[1]), "add import %s 1 %s", folder, f_ics);
-		CHECK(ask(page[0]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 1 0 0 0 0 1")
-		              && ask(page[1]) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 1 0 0 0 0"),
+		CHECK(ask(page[0]) == FZN_REPLY_OK && !strcmp(detail_of(), "0 1 0 0 0 0 0 1")
+		              && ask(page[1]) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 1 0 0 0 0 0"),
 		      "a calendar is paged by its own entries, the first passed over on the second page");
 		notes.import_batch = 0u;
 		for (i2 = 0; i2 < 10; i2++) {
@@ -2890,7 +3016,7 @@ static void test_import(void)
 	CHECK(put_file(f_big, big, FZN_NODE_NOTES_IMPORT_FILE_MAX + 1u),
 	      "fixture: a Keep file one byte past the bound");
 	snprintf(line, sizeof(line), "add import %s %s", folder, f_big);
-	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0 ", 14u)
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0 0 ", 16u)
 	              && has(" too-long,") && has(".big.json"),
 	      "a file past the bound is refused and named");
 
@@ -2904,12 +3030,12 @@ static void test_import(void)
 
 		snprintf(line, sizeof(line), "add import %s %s", folder, f_tea);
 		CHECK(put_file(f_tea, tea, sizeof(tea) - 1u) && ask(line) == FZN_REPLY_OK
-		              && !strcmp(detail_of(), "1 0 0 0 0 0 0"),
+		              && !strcmp(detail_of(), "1 0 0 0 0 0 0 0"),
 		      "fixture: a note imported");
 		blob_stub_last_root(root);
 		memcpy(ref.root, root, sizeof(root));
 		blob_stub_drop(&ref);
-		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 0 0 1 1 0 0 pending,tea"),
+		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 0 0 1 1 0 0 0 pending,tea"),
 		      "imported again while its content is not here, it is refused as pending, "
 		      "counted and named");
 	}

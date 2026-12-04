@@ -67,7 +67,9 @@
  *                                  FROM (sec 991); answers IMPORTED ALREADY
  *                                  UNDATED REFUSED PENDING ATTACHED --
  *                                  imported with files left in the export
- *                                  (sec 985) -- NEXT, the FROM to ask again
+ *                                  (sec 985) -- UPDATED -- held items a
+ *                                  later revision of their UID replaced
+ *                                  (sec 1659) -- NEXT, the FROM to ask again
  *                                  with or 0 when done, and each refused
  *                                  note as REASON,TITLE:
  *                                  unparsed, too-long, failed or pending

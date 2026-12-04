@@ -6865,8 +6865,8 @@ SABOTAGES = [
 	(
 		"import-run-dedups",
 		"notes/import.c",
-		"\tif (e->created_at_ms || by_fields(e->content_type)) {\n\t\tint before = imported_before(run, e);\n",
-		"\tif (0) {\n\t\tint before = imported_before(run, e);\n",
+		"\tif (e->created_at_ms || by_fields(e->content_type)) {\n\t\tuint8_t held_id[FZN_TREE_ID_LEN];\n",
+		"\tif (0) {\n\t\tuint8_t held_id[FZN_TREE_ID_LEN];\n",
 		"a second import of the same export doubles every note -- sec 429",
 	),
 	(
@@ -6907,8 +6907,8 @@ SABOTAGES = [
 	(
 		"node-notes-import-answers-pending",
 		"node/notes.c",
-		"\t             run.undated, run.refused, run.pending, run.attached,\n",
-		"\t             run.undated, run.refused, (size_t)0, run.attached,\n",
+		"\t             run.undated, run.refused, run.pending, run.attached, run.updated,\n",
+		"\t             run.undated, run.refused, (size_t)0, run.attached, run.updated,\n",
 		"the import reply says none of the refused are pending, and the notebook never tells the user to import again -- sec 578",
 	),
 	(
@@ -7593,9 +7593,9 @@ SABOTAGES = [
 	(
 		"notebook-view-import-names-after-five",
 		"gui/notebook_view.cpp",
+		"\t\tfor (i = 8; i < f.size(); i++) {\n",
 		"\t\tfor (i = 7; i < f.size(); i++) {\n",
-		"\t\tfor (i = 6; i < f.size(); i++) {\n",
-		"the pending count is named as a refused note -- sec 578",
+		"a count is named as a refused note -- sec 578",
 	),
 	(
 		"capture-escapes-control-bytes",
@@ -13862,6 +13862,48 @@ SABOTAGES = [
 		"\tm_list->viewport()->installEventFilter(this);",
 		"\t(void)0;",
 		"a finger at the edge of a task's small check box opens the row instead of ticking it -- sec 1658",
+	),
+	(
+		"revision-never-replaces",
+		'notes/import.c',
+		"\t\tif (before == 2) {",
+		"\t\tif (before == 3) {",
+		"a moved meeting re-imported stays at its old time, its later revision counted as held -- sec 1659",
+	),
+	(
+		"revision-any-replaces",
+		'notes/import.c',
+		"\t\t\t\t\t    || !later_revision(&in, &held))",
+		"\t\t\t\t\t    || 0)",
+		"an older or equal revision of a held item overwrites it, local edits lost -- sec 1659",
+	),
+	(
+		"revision-stamp-ignored",
+		'notes/import.c',
+		"\tc = memcmp(in->stamp, held->stamp, n);",
+		"\tc = 0;",
+		"a revision with the same SEQUENCE and a later LAST-MODIFIED or REV is not taken -- sec 1659",
+	),
+	(
+		"revision-occurrence-ignored",
+		'notes/import.c',
+		"\t\t\t\t    && held.occurrence_len == in.occurrence_len\n",
+		"\t\t\t\t    && 1\n",
+		"one moved occurrence of a series is taken for the series, and dropped or written over it -- sec 1659",
+	),
+	(
+		"import-updated-unsummed",
+		'local/rpc.c',
+		"\t\tout->updated += v[6];",
+		"\t\tout->updated = v[6];",
+		"a client importing over pages says only the last page's replaced items -- sec 1659",
+	),
+	(
+		"import-updated-unsaid",
+		'gui/notebook_view.cpp',
+		"\tif (sum[6] > 0)\n\t\tsay(QStringLiteral(\"%1 held item(s) were replaced",
+		"\tif (sum[6] > 99)\n\t\tsay(QStringLiteral(\"%1 held item(s) were replaced",
+		"the notebook does not say that an import replaced held items -- sec 1659",
 	),
 	(
 		"task-advance-count-kept",

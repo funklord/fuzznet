@@ -2912,9 +2912,10 @@ static int by_name(const struct dirent **a, const struct dirent **b)
 /* `add import PARENT PATH`: a KNotes `.ics`, a Keep note's `.json`, or a
  * Takeout directory of them, into the folder PARENT. sec 440. The node reads
  * PATH as itself, which is why the verb needs its own user. Answers
- * `IMPORTED ALREADY UNDATED REFUSED PENDING` and the refused notes' titles;
- * PENDING counts the refused that import again once their content is here
- * (sec 578). */
+ * `IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED NEXT` and the
+ * refused notes' titles; PENDING counts the refused that import again once
+ * their content is here (sec 578), UPDATED the held items a later revision
+ * of their UID was written over (sec 1659). */
 static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
                      size_t cap)
 {
@@ -3071,8 +3072,8 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           "a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a Takeout directory");
 	}
-	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
-	             run.undated, run.refused, run.pending, run.attached,
+	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
+	             run.undated, run.refused, run.pending, run.attached, run.updated,
 	             run.stopped ? run.from + run.batch : (size_t)0);
 	if (k < 0 || (size_t)k >= limit)
 		return 0;

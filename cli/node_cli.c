@@ -869,7 +869,7 @@ static int do_notes_import(const char *path, const char *label) {
 		say("%s\n", g_call.error);
 		return 1;
 	}
-	if (!r.imported && !r.already && !r.undated && !r.refused) {
+	if (!r.imported && !r.already && !r.undated && !r.refused && !r.updated) {
 		printf("nothing to import: %s holds no notes; the folder \"%s\" is empty\n", path, title);
 		return 0;
 	}
@@ -884,6 +884,12 @@ static int do_notes_import(const char *path, const char *label) {
 		printf("%zu note(s) were already imported and were left untouched, including any "
 		       "changes you have made to them here\n",
 		       r.already);
+	/* A LATER REVISION of a held entry, event or task, sec 1659: written
+	 * over it, the earlier kept in its history. */
+	if (r.updated > 0)
+		printf("%zu held item(s) were replaced by a later revision in the export; the "
+		       "earlier one is kept in each item's history\n",
+		       r.updated);
 	/*
 	 * And the ones that cannot be recognised at all, because the export gave
 	 * them no creation time. These are imported EVERY run, so saying so is

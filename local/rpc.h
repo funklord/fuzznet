@@ -401,10 +401,11 @@ int fzn_rpc_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *title,
  * pending (fuzznet sec 982) -- as far as there is room; the counts are all
  * of them. `pending` counts refused notes that import again once their
  * content is held, `attached` notes imported whose files stayed in the
- * export (sec 985).
+ * export (sec 985), `updated` held entries, events and tasks a later
+ * revision of their UID was written over (sec 1659).
  */
 typedef struct fzn_rpc_notes_import_resp {
-	size_t imported, already, undated, refused, pending, attached;
+	size_t imported, already, undated, refused, pending, attached, updated;
 	char refused_titles[4096];
 	size_t refused_titles_len;
 } fzn_rpc_notes_import_resp_t;

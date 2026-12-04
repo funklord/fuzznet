@@ -170,6 +170,7 @@ typedef struct fzn_notes_import_run {
 	size_t refused;  /* every refusal, whichever stage it came from */
 	size_t pending;  /* of those, PENDING: import again once content arrives */
 	size_t attached; /* imported with files beside them left in the export */
+	size_t updated;  /* a later revision of a held item's UID, written over it (sec 1659) */
 	/* Where refusals are named, or NULL. */
 	fzn_notes_import_refused_fn on_refused;
 	void *refused_ctx;

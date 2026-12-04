@@ -69,10 +69,19 @@ listener port spans (`150e3106`).
   address book as views of their own (secs 1644, 1646); a repeating
   task done moves to its next occurrence (sec 1647); birthdays on the
   agenda (sec 1648); search facets for a task's status, an event's
-  month and a mail's sender (sec 1649). Mail folders as
+  month and a mail's sender (sec 1649); one tap opens a row, a task's
+  box ticks it (secs 1651, 1652, 1658); the mail as a list and the
+  calendar a month at a time (secs 1653, 1654); a folder written out as
+  mbox, vCard or iCalendar (secs 1655-1657); a later revision of a held
+  item's UID replacing it on import (sec 1659). Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
+  Also the holder's: an Outlook or Exchange TZID (`W. Europe Standard
+  Time`) names no IANA zone, so its times are read in the host's own
+  zone (sec 1626). The fix is CLDR's Windows-to-IANA table, which is
+  under the Unicode licence and carries its notice. Whether that may be
+  carried in the tree is a licensing decision, so it waits.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -81843,7 +81852,8 @@ field with nothing to decide.
 - **Recognised again:** an entry counts as already imported only with
   the same title and the same fields. Two people may share a name, and
   a card has no creation time to tell them apart. A second import of a
-  file writes nothing. A card is not counted as undated, since a
+  file writes nothing. Since sec 1659, an entry with a UID is
+  recognised by it, and a later REV replaces the held entry. A card is not counted as undated, since a
   creation time is not something it has.
 - **Search:** an entry is scored on its title, its labels and its
   fields' values, never the body's own bytes. A hit carries the facet
@@ -82085,7 +82095,9 @@ How they are kept:
 file's VJOURNALs as KNotes notes (sec 429), as before, and its VEVENTs
 as events. Both come from the same bytes. The CLI names the folder
 "Calendar" when the file holds events. An event, like an entry, counts
-as already imported only with the same summary and fields.
+as already imported only with the same summary and fields. Since sec 1659,
+an event or a task with a UID is recognised by it, and a later revision
+replaces the held one.
 
 **Out again, and seen:**
 
@@ -83585,3 +83597,78 @@ further in opens the row as before (sec 1651).
 list. A tap 200 px in opens the row and ticks nothing; a tap 40 px in,
 past the drawn box but within 48, ticks it and opens nothing. Without
 the filter, the 40 px tap fails.
+
+## 1659. One UID, one item: a later revision replaces the held one
+
+Sec 1656 made a folder writable as `.vcf` and `.ics`, so a calendar or
+an address book now goes out and comes back. Before this, an item counted
+as already imported only with every byte the same (secs 1621, 1626). So
+an invitation re-sent with the meeting moved, or a card edited on a phone
+and imported again, became a second item beside the first. The same held
+for an item edited here and its old file imported again.
+
+**An entry, an event and a task with a UID are one item per UID.** An
+import that finds a held item of the same type and UID does one of three
+things:
+
+- **The same bytes:** already held, as before.
+- **A later revision:** its title and fields replace the held ones.
+  - For an event or a task, later means a higher SEQUENCE, or the same
+    SEQUENCE and a later LAST-MODIFIED (RFC 5545 3.8.7.4 and 3.8.7.3; an
+    absent SEQUENCE is 0).
+  - For an entry, later means a later REV (RFC 6350 6.7.4).
+  - A stamp is compared by its digits, so `2025-01-01T00:00:00Z` and
+    `20250101T000000Z` read alike.
+- **Anything else:** an equal or older revision, or one with no stamp to
+  go by, is the item as held. It is left exactly as it is, local edits
+  included, which is fuzzypickles sec 22's skip-and-report rule applied
+  to the item a file names.
+
+**A series and an occurrence moved out of it are two items.** Outlook
+writes a recurring meeting with one moved week as two VEVENTs of one
+UID, the second carrying RECURRENCE-ID (RFC 5545 3.8.4.4). So an item's
+name is its UID and its RECURRENCE-ID together. Without that, the moved
+week would be held as the series, or written over the whole series.
+
+**The replacement is an edit, not a new note.** The version it replaces
+stays in the note's history (sec 581). Labels, colour and flags are the
+user's own and stay, so a task marked done here is not reopened by a
+file. An item with no UID is recognised as before, by its fields. A mail
+is recognised by its Message-ID (sec 1636).
+
+**Following Outlook and Evolution, not Thunderbird.** Outlook and
+Evolution update an item whose UID they hold. Thunderbird's import
+skips it as existing, which leaves a moved meeting at its old time.
+RFC 5546's own order, SEQUENCE and then a stamp, decides which copy is
+newer. DTSTAMP is not used: an export rewrites it on every write, so an
+old calendar exported today would win.
+
+**The reply gains UPDATED**, before NEXT: `add import` answers `IMPORTED
+ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED NEXT`. `fzn_rpc_notes_import`
+sums it into `updated`. The notebook says "N held item(s) were replaced by
+a later revision in the file; the earlier one is kept in each item's
+history." The CLI's `notes-import` says the same.
+
+**Tests:**
+
+- `notes_test` imports ten files into one folder:
+  - an event with a UID, then the same file again (held);
+  - SEQUENCE 1 (replaced), the SEQUENCE 0 file again (held);
+  - SEQUENCE 1 with a LAST-MODIFIED the held one lacks (held, nothing
+    proves it later);
+  - SEQUENCE 2 (replaced), the same SEQUENCE with a later LAST-MODIFIED
+    (replaced), and the same revision with other fields (held);
+  - another UID with the same title (a new event);
+  - a card with a REV, a later REV written another way (replaced), and
+    a card with no REV (held);
+  - a series and its moved occurrence (two events, held as two again),
+    then the occurrence's later revision (it alone replaced).
+
+  It then checks one event holding the latest revision, its three
+  earlier versions in its history, and the entry's newer number.
+- `rpc_test` reads UPDATED across two pages and refuses a reply one
+  count short.
+- `notebook_view_test` checks that the replaced count is said and summed
+  across pages.
+- A live probe ran the CLI against `fuzznetd`. A SEQUENCE 1 file
+  replaced the event, and the SEQUENCE 0 file was then held.

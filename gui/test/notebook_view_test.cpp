@@ -1187,7 +1187,7 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 
 	/* REFUSED, AND PENDING OF THEM, sec 578: a canned reply, since a note
 	 * whose content has not arrived needs a second host. */
-	imported = "ok 1 0 0 2 1 0 0 unparsed,bad%20one pending,waiting";
+	imported = "ok 1 0 0 2 1 0 0 0 unparsed,bad%20one pending,waiting";
 	CHECK(w.import_file(QString::fromLatin1(path)) && log.size() >= 3
 	              && log[log.size() - 2] == QStringLiteral("2 could not be imported: bad one (not readable), "
 	                                                     "waiting (content not here yet)")
@@ -1195,13 +1195,13 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	                                              "arrived here yet; import the same file again "
 	                                              "once it has."),
 	      "the refused are named, and the pending among them told to import again");
-	imported = "ok 0 0 0 1 0 0 0 too-long,bad";
+	imported = "ok 0 0 0 1 0 0 0 0 too-long,bad";
 	CHECK(w.import_file(QString::fromLatin1(path))
 	              && log.last() == QStringLiteral("1 could not be imported: bad (too long)"),
 	      "with none pending, nothing more is said");
 	/* TWO PAGES, sec 991: summed, the refused of both named. */
-	imported = "ok 200 50 0 1 0 2 256 unparsed,first";
-	imported_next = "ok 30 0 0 1 0 0 0 too-long,second";
+	imported = "ok 200 50 0 1 0 2 0 256 unparsed,first";
+	imported_next = "ok 30 0 0 1 0 0 0 0 too-long,second";
 	CHECK(w.import_file(QString::fromLatin1(path)) && log.size() >= 3
 	              && log[log.size() - 3] == QStringLiteral("Imported 230 note(s); 50 were here already.")
 	              && log[log.size() - 2]
@@ -1209,12 +1209,22 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	                                           "second (too long)"),
 	      "an import of two pages is said as one, its counts summed");
 	imported_next = NULL;
-	imported = "ok 2 0 0 0 0 1 0";
+	imported = "ok 2 0 0 0 0 1 0 0";
 	CHECK(w.import_file(QString::fromLatin1(path))
 	              && log.last() == QStringLiteral("1 imported note(s) had files attached, which "
 	                                              "were not imported; they are in the export "
 	                                              "beside each note."),
 	      "notes whose files stayed in the export are said (sec 985)");
+	/* A LATER REVISION, sec 1659, over two pages, summed and said. */
+	imported = "ok 0 1 0 0 0 0 1 256";
+	imported_next = "ok 0 0 0 0 0 0 2 0";
+	CHECK(w.import_file(QString::fromLatin1(path)) && log.size() >= 2
+	              && log[log.size() - 2] == QStringLiteral("Imported 0 note(s); 1 were here already.")
+	              && log.last() == QStringLiteral("3 held item(s) were replaced by a later revision in "
+	                                              "the file; the earlier one is kept in each item's "
+	                                              "history."),
+	      "items replaced by a later revision are said, their count summed");
+	imported_next = NULL;
 	imported = NULL;
 	(void)unlink(path);
 }
