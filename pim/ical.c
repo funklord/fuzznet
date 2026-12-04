@@ -278,6 +278,23 @@ static void put_head(struct out *o, const uint8_t *head, size_t head_len, const 
 		put(o, buf, n);
 }
 
+/* A VALUE OF DATES ONLY, `YYYYMMDD` or a comma-separated list of them --
+ * an RDATE's or EXDATE's too, whose default is a date-time. */
+static int dates_only(const uint8_t *v, size_t n)
+{
+	size_t at = 0, k;
+
+	while (at < n) {
+		for (k = 0; at + k < n && v[at + k] != ','; k++)
+			if (v[at + k] < '0' || v[at + k] > '9')
+				return 0;
+		if (k != 8u)
+			return 0;
+		at += k + 1u;
+	}
+	return n > 0 && v[n - 1u] != ',';
+}
+
 static void put_named(struct out *o, const char *name, const uint8_t *params, size_t params_len,
                       const uint8_t *value, size_t value_len, int text)
 {
@@ -371,7 +388,7 @@ int fzn_ical_to(const fzn_ical_component_t *c, const uint8_t *summary_in, size_t
 		}
 		/* A DATE WITH NO TIME SAYS SO, sec 1628: RFC 5545 3.3.4 wants
 		 * VALUE=DATE on it, and a strict reader refuses one without. */
-		if (c->map[m].zoned && !f.type_len && f.value_len == 8u) {
+		if (c->map[m].zoned && !f.type_len && dates_only(f.value, f.value_len)) {
 			put_named(&o, c->map[m].name, (const uint8_t *)"VALUE=DATE", 10u, f.value, f.value_len, 0);
 		} else if (c->map[m].zoned && f.type_len) {
 			static uint8_t tz[300];

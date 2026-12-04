@@ -82206,11 +82206,15 @@ off as well.
   all-day start as `DTSTART:20251224`. RFC 5545 section 3.3.4 wants
   `DTSTART;VALUE=DATE:20251224`, and a strict reader refuses the
   other. Read back, the parameter is the value's own form again, so a
-  round trip still gives the same event.
+  round trip still gives the same event. A list of dates is one too:
+  `RDATE;VALUE=DATE:20261224,20271224`, whose default is a date-time,
+  went out bare until sec 1685's split wrote one (the check had wanted
+  exactly eight bytes).
 
 **Tests:**
 
-- `event_test`: an all-day start written `VALUE=DATE`.
+- `event_test`: an all-day start written `VALUE=DATE`, and an RDATE's
+  list of dates.
 - `notes_test`: `add event` makes a type-6 event on a day, all day, and
   a text that is no event is refused.
 - `notebook_view_test`:

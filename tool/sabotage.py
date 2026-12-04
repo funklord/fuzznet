@@ -14361,6 +14361,13 @@ SABOTAGES = [
 		'an event made on a day chosen starts today -- sec 1682',
 	),
 	(
+		'ical-date-list-untyped',
+		'pim/ical.c',
+		'\t\tif (c->map[m].zoned && !f.type_len && dates_only(f.value, f.value_len)) {\n',
+		'\t\tif (c->map[m].zoned && !f.type_len && f.value_len == 8u) {\n',
+		"an RDATE's list of dates written as date-times -- sec 1628",
+	),
+	(
 		'detach-rule-kept',
 		'pim/alarm.c',
 		'\t\tif (f.kind == FZN_EVENT_RULE || f.kind == FZN_EVENT_RDATE || f.kind == FZN_EVENT_EXDATE\n',
@@ -14909,8 +14916,8 @@ SABOTAGES = [
 	(
 		"event-all-day-without-value-date",
 		'pim/ical.c',
-		"\t\tif (c->map[m].zoned && !f.type_len && f.value_len == 8u) {",
-		"\t\tif (0 && c->map[m].zoned && !f.type_len && f.value_len == 8u) {",
+		"\t\tif (c->map[m].zoned && !f.type_len && dates_only(f.value, f.value_len)) {",
+		"\t\tif (0 && c->map[m].zoned && !f.type_len && dates_only(f.value, f.value_len)) {",
 		"an all-day start is written without VALUE=DATE, which a strict calendar refuses -- sec 1628",
 	),
 	(

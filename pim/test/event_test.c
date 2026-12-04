@@ -89,7 +89,8 @@ static const char ICS[] =
         "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Soon\r\nEND:VALARM\r\n"
         "X-WR-COLOR;X-A=1:red\r\n"
         "END:VEVENT\r\n"
-        "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20251224\r\nSUMMARY:Christmas Eve\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20251224\r\nRDATE;VALUE=DATE:20261224,20271224\r\n"
+        "SUMMARY:Christmas Eve\r\nEND:VEVENT\r\n"
         "BEGIN:VEVENT\r\nSUMMARY:No start\r\nEND:VEVENT\r\n"
         "BEGIN:VTODO\r\nSUMMARY:A task\r\nDTSTART:20250101T000000Z\r\nDUE;VALUE=DATE:20250120\r\nEND:VTODO\r\n"
         "END:VCALENDAR\r\n";
@@ -171,6 +172,8 @@ static void test_round_trip(void)
 	                        first[1].body_len, out, sizeof(out), &len)
 	              && strstr(out, "DTSTART;VALUE=DATE:20251224\r\n"),
 	      "a start with no time is written VALUE=DATE, as RFC 5545 3.3.4 wants (sec 1628)");
+	CHECK(strstr(out, "RDATE;VALUE=DATE:20261224,20271224\r\n") != NULL,
+	      "and so is a list of dates: RDATE's own default is a date-time");
 }
 
 /* THE PIECES TOGETHER: the stored start and rule walked, each occurrence
