@@ -4502,20 +4502,18 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
                           const fzn_request_t *request, char *reply, size_t reply_cap);
 
-/* THE HOST's ZONE, sec 1632, for a floating time: TZ's, loaded once; NULL,
- * UTC, where TZ is unset or names no zone this host holds. */
+/* THE HOST's ZONE, sec 1632, for a floating time: TZ's, else the
+ * system's (sec 1689: a phone's process has no TZ, nor has a desktop
+ * that leaves it to /etc/localtime), loaded once; NULL, UTC, where none
+ * is named or this host holds none by that name. */
 static const fzn_tz_t *host_zone(void)
 {
 	static fzn_tz_t zone;
 	static int tried, held;
-	const char *name;
 
 	if (!tried) {
 		tried = 1;
-		name = getenv("TZ");
-		if (name && *name == ':')
-			name++;
-		held = name && *name && fzn_tz_load(name, &zone) == FZN_TZ_OK;
+		held = fzn_tz_load_host(&zone) == FZN_TZ_OK;
 	}
 	return held ? &zone : NULL;
 }

@@ -4802,6 +4802,9 @@ int main(void)
 {
 	memset(SELF, 0x51, sizeof(SELF));
 	memset(PEER, 0x9e, sizeof(PEER));
+	/* A FLOATING TIME READ IN UTC wherever this runs: unset, TZ is the
+	 * system's zone now (sec 1689). */
+	setenv("TZ", "UTC", 1);
 
 	test_add_list_get();
 	test_long_text();

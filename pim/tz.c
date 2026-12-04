@@ -1,4 +1,6 @@
 /* Time zones: pim/tz.h, sec 1620. */
+#define _POSIX_C_SOURCE 200809L
+
 #include "tz.h"
 #include "../wire/generated/tzif.h"
 
@@ -6,6 +8,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 /* The largest zone file read: the biggest IANA ships is under 4 KiB. */
 #define TZ_FILE_MAX (1024u * 1024u)
@@ -374,7 +380,170 @@ static int name_ok(const char *name)
 	}
 }
 
+static fzn_tz_err_t zone_file(const char *name, fzn_tz_t *out);
+
+/* A big-endian 32-bit number at `p`. */
+static uint32_t be32(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+/* ANDROID's ZONES ARE ONE FILE, sec 1689: a 24-byte head (`tzdata` and
+ * its version, then the index's, the data's and the final part's
+ * offsets, big-endian), an index of 52-byte entries -- a name of up to 40
+ * bytes, NUL-padded, then its TZif's offset from the data and its length
+ * -- and the TZif files. bionic reads its zones from it, and has no
+ * zoneinfo tree. */
+#define PACKED_HEAD 24u
+#define PACKED_ENTRY 52u
+#define PACKED_NAME 40u
+
+static fzn_tz_err_t load_packed(const char *path, const char *name, fzn_tz_t *out)
+{
+	uint8_t head[PACKED_HEAD], entry[PACKED_ENTRY], *b;
+	uint32_t index_at, data_at, at, len;
+	size_t name_len = strlen(name), n;
+	fzn_tz_err_t err = FZN_TZ_ABSENT;
+	FILE *f;
+
+	if (name_len >= PACKED_NAME || !(f = fopen(path, "rb")))
+		return FZN_TZ_ABSENT;
+	if (fread(head, 1u, sizeof(head), f) != sizeof(head) || memcmp(head, "tzdata", 6u)) {
+		fclose(f);
+		return FZN_TZ_MALFORMED;
+	}
+	index_at = be32(head + 12);
+	data_at = be32(head + 16);
+	if (data_at < index_at || fseek(f, (long)index_at, SEEK_SET) != 0) {
+		fclose(f);
+		return FZN_TZ_MALFORMED;
+	}
+	for (at = index_at; at + PACKED_ENTRY <= data_at; at += PACKED_ENTRY) {
+		if (fread(entry, 1u, sizeof(entry), f) != sizeof(entry))
+			break;
+		if (memcmp(entry, name, name_len) || (name_len < PACKED_NAME && entry[name_len] != '\0'))
+			continue;
+		len = be32(entry + PACKED_NAME + 4u);
+		if (len > TZ_FILE_MAX || fseek(f, (long)data_at + (long)be32(entry + PACKED_NAME), SEEK_SET) != 0) {
+			err = FZN_TZ_MALFORMED;
+			break;
+		}
+		if (!(b = malloc(len ? len : 1u))) {
+			err = FZN_TZ_MEMORY;
+			break;
+		}
+		n = fread(b, 1u, len, f);
+		err = n != len ? FZN_TZ_MALFORMED : fzn_tz_read(b, n, out);
+		free(b);
+		break;
+	}
+	fclose(f);
+	return err;
+}
+
 fzn_tz_err_t fzn_tz_load(const char *name, fzn_tz_t *out)
+{
+	fzn_tz_err_t err = zone_file(name, out);
+
+	if (err == FZN_TZ_ABSENT) {
+		static const char *const packed[] = { "/apex/com.android.tzdata/etc/tz/tzdata",
+			                              "/system/usr/share/zoneinfo/tzdata" };
+		const char *dir = getenv("TZDIR");
+		char path[512];
+		size_t i;
+
+		if (dir && dir[0] && (size_t)snprintf(path, sizeof(path), "%s/tzdata", dir) < sizeof(path)
+		    && (err = load_packed(path, name, out)) != FZN_TZ_ABSENT)
+			return err;
+		for (i = 0; i < sizeof(packed) / sizeof(packed[0]); i++)
+			if ((err = load_packed(packed[i], name, out)) != FZN_TZ_ABSENT)
+				return err;
+	}
+	return err;
+}
+
+int fzn_tz_name_of_link(const char *target, char *out, size_t cap)
+{
+	const char *at = target ? strstr(target, "zoneinfo/") : NULL;
+	size_t n;
+
+	if (!at || !out)
+		return 0;
+	at += 9;
+	/* A NAME UNDER IT, posix/ and right/ trees read as the zone itself. */
+	if (!strncmp(at, "posix/", 6u))
+		at += 6;
+	n = strlen(at);
+	if (!n || n >= cap || !name_ok(at))
+		return 0;
+	memcpy(out, at, n + 1u);
+	return 1;
+}
+
+int fzn_tz_host_name(char *out, size_t cap)
+{
+	const char *tz = getenv("TZ");
+	char link[512];
+	ssize_t n;
+	FILE *f;
+
+	if (!out || !cap)
+		return 0;
+	if (tz) {
+		size_t len;
+
+		if (*tz == ':')
+			tz++;
+		len = strlen(tz);
+		if (!len || len >= cap)
+			return 0;
+		memcpy(out, tz, len + 1u);
+		return 1;
+	}
+#ifdef __ANDROID__
+	{
+		char value[PROP_VALUE_MAX];
+		const int got = __system_property_get("persist.sys.timezone", value);
+
+		if (got > 0 && (size_t)got < cap) {
+			memcpy(out, value, (size_t)got + 1u);
+			return 1;
+		}
+	}
+#endif
+	n = readlink("/etc/localtime", link, sizeof(link) - 1u);
+	if (n > 0) {
+		link[n] = '\0';
+		if (fzn_tz_name_of_link(link, out, cap))
+			return 1;
+	}
+	/* DEBIAN's OTHER RECORD of it, one line. */
+	if ((f = fopen("/etc/timezone", "r")) != NULL) {
+		char line[128];
+		int ok = 0;
+
+		if (fgets(line, sizeof(line), f)) {
+			line[strcspn(line, "\r\n")] = '\0';
+			if (line[0] && strlen(line) < cap && name_ok(line)) {
+				memcpy(out, line, strlen(line) + 1u);
+				ok = 1;
+			}
+		}
+		fclose(f);
+		return ok;
+	}
+	return 0;
+}
+
+fzn_tz_err_t fzn_tz_load_host(fzn_tz_t *out)
+{
+	char name[256];
+
+	return fzn_tz_host_name(name, sizeof(name)) ? fzn_tz_load(name, out) : FZN_TZ_ABSENT;
+}
+
+/* One zone's file under the zone tree. */
+static fzn_tz_err_t zone_file(const char *name, fzn_tz_t *out)
 {
 	const char *dir = getenv("TZDIR");
 	char path[512];

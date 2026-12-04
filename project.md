@@ -90,7 +90,9 @@ listener port spans (`150e3106`).
   own, to be changed alone (sec 1684); a series split there, to change that
   one and every later one (sec 1685); each in the zone its date was
   given in (sec 1686); two entries for one person merged (sec 1687); an UNTIL in UTC read as
-  the instant it is, found by fuzzing the edits (sec 1688).
+  the instant it is, found by fuzzing the edits (sec 1688); a floating
+  time in the system's zone where TZ is unset, a phone's included, and
+  Android's packed zones read (sec 1689).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84895,3 +84897,46 @@ head counting what it keeps; an open series ending a second before in
 UTC; a split at an RDATE keeping the rule's phase; a split after the
 rule's COUNT ran out keeping the old rule; a skip at 03:30 UTC leaving
 Stockholm's 03:30.
+
+## 1689. A floating time in the system's zone, on a phone too
+
+**fuzzypickles' report (inbox 20261204T2112Z).** `host_zone()` read
+only `getenv("TZ")` and used UTC where it was unset. In POSIX an unset
+TZ means the system's zone, which is /etc/localtime on Linux. An
+Android app's process has no TZ at all; its zone is the
+`persist.sys.timezone` property. So on every phone, and on a desktop
+that leaves TZ unset, a floating time and an all-day date were placed in
+UTC. Seen there: with /etc/localtime Stockholm, a floating 12:00 showed
+at 13:00. West of UTC an all-day date or a birthday lands on the evening
+before, and its alarm rings hours off. Everyone on a phone is in it.
+
+**`fzn_tz_host_name` (`pim/tz.h`)** names the host's zone: TZ where it
+is set and not empty (its leading `:` off), else on Android the
+property, else the zone /etc/localtime links to (its path past
+`zoneinfo/`, a `posix/` tree read as the zone itself), else Debian's
+/etc/timezone. TZ set empty is UTC, as POSIX has it. `fzn_tz_load_host`
+loads it, and the node's `host_zone` uses that.
+
+**Android keeps its zones in one file**, so `fzn_tz_load` found none
+there: no /usr/share/zoneinfo, and every TZID in an imported invitation
+was read in the floating zone. bionic reads `tzdata`, a 24-byte head
+(`tzdata` and its version, then the index's, the data's and the final
+part's offsets), an index of 52-byte entries (a name of up to 40 bytes,
+the TZif's offset from the data and its length) and the TZif files.
+Where no zone file has a name, `fzn_tz_load` reads it from
+`$TZDIR/tzdata`, then the APEX's
+(`/apex/com.android.tzdata/etc/tz/tzdata`) and the system's
+(`/system/usr/share/zoneinfo/tzdata`). The name must match an entry
+exactly. Not yet run on a phone: the format is bionic's as read here,
+and fuzzypickles' device is where it is proved.
+
+**The tests pin TZ**, since unset it is the machine's zone now:
+`notes_test` sets UTC, as the GUI tests already did.
+
+**Tests:** `tz_test`: the zone a link names, relative and under
+`posix/`, and none for a path naming no zone or climbing out; TZ with
+its `:`; TZ set empty naming none; TZ unset naming what /etc/localtime
+links to on the machine running it; a packed tzdata of two zones built
+in a scratch directory with no zone tree, Stockholm and New York read
+from it with their offsets, a name's beginning and a zone it does not
+hold absent; the host's zone loaded by name.

@@ -75,8 +75,21 @@ fzn_tz_err_t fzn_tz_read(const uint8_t *bytes, size_t len, fzn_tz_t *out);
 /* THE ZONE `name` (`Europe/Stockholm`) from `$TZDIR`, or
  * /usr/share/zoneinfo: a name of letters, digits and `_+-/`, no `..` part
  * and no leading `/`, so a TZID from somebody's invitation cannot name a
- * file outside the zone tree. */
+ * file outside the zone tree. Where no file has it, Android's one packed
+ * `tzdata` (sec 1689): `$TZDIR/tzdata`, then the APEX's and the system's. */
 fzn_tz_err_t fzn_tz_load(const char *name, fzn_tz_t *out);
+
+/* THIS HOST's ZONE, sec 1689, for a floating time: TZ's where it is set
+ * and not empty; else the system's -- the `persist.sys.timezone`
+ * property on Android, where an app's process has no TZ, else the zone
+ * /etc/localtime links to, else /etc/timezone's first line. 1 with its
+ * name in `out`, or 0 where none is named (TZ set empty means UTC). */
+int fzn_tz_host_name(char *out, size_t cap);
+/* THE ZONE A LINK NAMES, its path past `zoneinfo/`, as /etc/localtime's
+ * target is: 1 with it in `out`, or 0 for a path naming none. */
+int fzn_tz_name_of_link(const char *target, char *out, size_t cap);
+/* The host's zone loaded: FZN_TZ_ABSENT where none is named. */
+fzn_tz_err_t fzn_tz_load_host(fzn_tz_t *out);
 
 void fzn_tz_free(fzn_tz_t *tz);
 

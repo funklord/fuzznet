@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int checks, failures;
 
@@ -263,8 +264,116 @@ static void test_mangled(void)
 	CHECK(read == 0u, "a zone cut short is never read");
 }
 
+/* ---- the host's zone, and Android's packed zones, sec 1689 ---- */
+
+static void put_be32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v >> 24);
+	p[1] = (uint8_t)(v >> 16);
+	p[2] = (uint8_t)(v >> 8);
+	p[3] = (uint8_t)v;
+}
+
+static void test_host(void)
+{
+	static const char *const packed_zones[2] = { "America/New_York", "Europe/Stockholm" };
+	char name[256], dir[256], path[300], link[512];
+	const char *tmp = getenv("TMPDIR");
+	const char *old_tz = getenv("TZ"), *old_dir = getenv("TZDIR");
+	char kept_tz[256] = "", kept_dir[256] = "";
+	uint8_t head[24] = { 0 }, entry[52];
+	fzn_tz_t tz;
+	FILE *f;
+	size_t i, at = 0, len[2] = { 0, 0 };
+	uint8_t *zone[2];
+	ssize_t n;
+
+	if (old_tz)
+		snprintf(kept_tz, sizeof(kept_tz), "%s", old_tz);
+	if (old_dir)
+		snprintf(kept_dir, sizeof(kept_dir), "%s", old_dir);
+	CHECK(fzn_tz_name_of_link("/usr/share/zoneinfo/Europe/Stockholm", name, sizeof(name))
+	              && !strcmp(name, "Europe/Stockholm"),
+	      "/etc/localtime's target names its zone");
+	CHECK(fzn_tz_name_of_link("../usr/share/zoneinfo/posix/America/New_York", name, sizeof(name))
+	              && !strcmp(name, "America/New_York"),
+	      "a relative one under posix/ too");
+	CHECK(!fzn_tz_name_of_link("/etc/hosts", name, sizeof(name))
+	              && !fzn_tz_name_of_link("/x/zoneinfo/../../etc/passwd", name, sizeof(name))
+	              && !fzn_tz_name_of_link("/x/zoneinfo/", name, sizeof(name)),
+	      "a path naming no zone, or climbing out, names none");
+	setenv("TZ", ":Europe/Stockholm", 1);
+	CHECK(fzn_tz_host_name(name, sizeof(name)) && !strcmp(name, "Europe/Stockholm"), "TZ named, its : off");
+	setenv("TZ", "", 1);
+	CHECK(!fzn_tz_host_name(name, sizeof(name)), "TZ set empty is UTC: no zone named");
+	unsetenv("TZ");
+	n = readlink("/etc/localtime", link, sizeof(link) - 1u);
+	if (n > 0) {
+		char want[256];
+
+		link[n] = '\0';
+		if (fzn_tz_name_of_link(link, want, sizeof(want)))
+			CHECK(fzn_tz_host_name(name, sizeof(name)) && !strcmp(name, want),
+			      "TZ unset: the zone /etc/localtime links to, as POSIX has it (fuzzypickles 20261204T2112Z)");
+	}
+	/* A PACKED tzdata of two zones, in a directory with no zone tree. */
+	(void)snprintf(dir, sizeof(dir), "%s/fzn-tz-packed-XXXXXX", tmp && tmp[0] ? tmp : "/tmp");
+	zone[0] = slurp(packed_zones[0], &len[0]);
+	zone[1] = slurp(packed_zones[1], &len[1]);
+	CHECK(mkdtemp(dir) && zone[0] && zone[1], "fixture: a directory and two zones' files");
+	(void)snprintf(path, sizeof(path), "%s/tzdata", dir);
+	if ((f = fopen(path, "wb")) != NULL && zone[0] && zone[1]) {
+		memcpy(head, "tzdata2024a", 11u);
+		put_be32(head + 12, 24u);
+		put_be32(head + 16, 24u + 2u * 52u);
+		put_be32(head + 20, (uint32_t)(24u + 2u * 52u + len[0] + len[1]));
+		fwrite(head, 1u, sizeof(head), f);
+		for (i = 0; i < 2u; i++) {
+			memset(entry, 0, sizeof(entry));
+			memcpy(entry, packed_zones[i], strlen(packed_zones[i]));
+			put_be32(entry + 40, (uint32_t)at);
+			put_be32(entry + 44, (uint32_t)len[i]);
+			fwrite(entry, 1u, sizeof(entry), f);
+			at += len[i];
+		}
+		fwrite(zone[0], 1u, len[0], f);
+		fwrite(zone[1], 1u, len[1], f);
+		fclose(f);
+	}
+	setenv("TZDIR", dir, 1);
+	memset(&tz, 0, sizeof(tz));
+	CHECK(fzn_tz_load("Europe/Stockholm", &tz) == FZN_TZ_OK && offset(&tz, 1736935200) == 3600
+	              && offset(&tz, 1752573600) == 7200,
+	      "Stockholm read from the packed file, an hour ahead in winter and two in summer");
+	fzn_tz_free(&tz);
+	memset(&tz, 0, sizeof(tz));
+	CHECK(fzn_tz_load("America/New_York", &tz) == FZN_TZ_OK && offset(&tz, 1736935200) == -18000,
+	      "and New York, the entry after the first");
+	fzn_tz_free(&tz);
+	memset(&tz, 0, sizeof(tz));
+	CHECK(fzn_tz_load("Europe/Stock", &tz) == FZN_TZ_ABSENT && fzn_tz_load("Asia/Kolkata", &tz) == FZN_TZ_ABSENT,
+	      "a name's beginning, or a zone it does not hold, is absent");
+	setenv("TZ", "Europe/Stockholm", 1);
+	memset(&tz, 0, sizeof(tz));
+	CHECK(fzn_tz_load_host(&tz) == FZN_TZ_OK && offset(&tz, 1736935200) == 3600, "the host's zone loaded by name");
+	fzn_tz_free(&tz);
+	(void)unlink(path);
+	(void)rmdir(dir);
+	free(zone[0]);
+	free(zone[1]);
+	if (kept_tz[0] || old_tz)
+		setenv("TZ", kept_tz, 1);
+	else
+		unsetenv("TZ");
+	if (old_dir)
+		setenv("TZDIR", kept_dir, 1);
+	else
+		unsetenv("TZDIR");
+}
+
 int main(void)
 {
+	test_host();
 	test_zones();
 	test_rule_matches_file();
 	test_rules();
