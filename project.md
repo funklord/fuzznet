@@ -84701,10 +84701,15 @@ opening the new series), and the command line `notes-split --id HEX
 Writing the RDATE lists found that a list of dates went out without
 `VALUE=DATE` (sec 1628, fixed with it).
 
-**Not yet:** an occurrence of the old series moved out on its own (sec
-1660) at or after START still names the old UID. It is shown at its own
-time, once, but no longer stands in for anything, and the new series has
-its own occurrence there too.
+**An occurrence moved out on its own (sec 1660) goes with its week.**
+One of the old series at or after START would still name the old UID,
+and so stand in for nothing while the new series showed its own
+occurrence beside it. After the split the node gives each such event
+the new series' UID (its RECURRENCE-ID already names the right
+instant), gathering their ids first and reading each again, since an
+edit moves what the view points at. One it cannot rewrite is said
+("split, but an occurrence moved out still names the old series") and
+the others are kept rewritten. Those before START stay the old one's.
 
 **Tests:**
 
@@ -84721,7 +84726,9 @@ its own occurrence there too.
   checks that the agenda shows the first two weeks on the old note and
   the rest on the new one, the two iCalendar texts, the folder, and the
   refusals: the first week, a week before the new series' own, and no
-  start.
+  start. With its second and fourth weeks moved out first, it checks the
+  fourth stands in for the new series' week (shown once, named by the
+  new UID) and the second keeps the old UID.
 - `rpc_test` checks the line asked, the new id read, an answer that is
   no id, a refusal, and a negative start.
 - `agenda_view_test` checks the button is offered as Skip is, opens the

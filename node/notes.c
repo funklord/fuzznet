@@ -573,6 +573,81 @@ static int series_held(fzn_node_notes_t *n, const uint8_t *uid, size_t uid_len, 
 	return 0;
 }
 
+/* THE OLD SERIES' OCCURRENCES MOVED OUT ON THEIR OWN at or after `from`
+ * (sec 1660), given the new series' UID so they stand in for its
+ * occurrences, after a split (sec 1685). Their ids are gathered first and
+ * each read again, since an edit moves what the view points at. 1, or 0
+ * where one could not be rewritten; the others are kept rewritten. */
+static int overrides_moved(fzn_node_notes_t *n, const uint8_t *old_uid, size_t old_len, const uint8_t *new_uid,
+                           size_t new_len, int64_t from)
+{
+	static uint8_t scratch[FZN_NOTE_TEXT_MAX], named[FZN_NOTE_TEXT_MAX];
+	static fzn_note_t note;
+	uint8_t (*ids)[FZN_TREE_ID_LEN] = NULL;
+	size_t count = 0, cap = 0, i, k;
+	int all = 1;
+
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return 0;
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+		const uint8_t *u;
+		size_t u_len;
+		int64_t at;
+
+		if (node->content_type != FZN_NOTE_TYPE_EVENT || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK
+		    || !fzn_item_recurrence_id(note.text, note.text_len, 0, host_zone(), &at) || at < from
+		    || !item_uid(note.text, note.text_len, 0, &u, &u_len) || u_len != old_len || memcmp(u, old_uid, old_len))
+			continue;
+		if (count == cap) {
+			size_t grown_cap = cap ? cap * 2u : 8u;
+			uint8_t (*grown)[FZN_TREE_ID_LEN] = realloc(ids, grown_cap * sizeof(*ids));
+
+			if (!grown) {
+				free(ids);
+				return 0;
+			}
+			ids = grown;
+			cap = grown_cap;
+		}
+		memcpy(ids[count++], node->id, FZN_TREE_ID_LEN);
+	}
+	for (k = 0; k < count; k++) {
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		fzn_item_builder_t b;
+		fzn_item_field_t f;
+		fzn_note_t with;
+		size_t idx = 0, named_len = 0;
+
+		if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK || !(node = find(n, ids[k], &idx))
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK) {
+			all = 0;
+			continue;
+		}
+		fzn_item_begin(&b, scratch, sizeof(scratch));
+		for (i = 0; fzn_item_field(note.text, note.text_len, i, &f); i++)
+			fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.kind == FZN_EVENT_UID ? new_uid : f.value,
+			             f.kind == FZN_EVENT_UID ? new_len : f.value_len);
+		memset(&with, 0, sizeof(with));
+		with.text = named;
+		if (!fzn_item_finish(&b, named, sizeof(named), &named_len)) {
+			all = 0;
+			continue;
+		}
+		with.text_len = named_len;
+		if (fzn_notes_edit(author_of(n), ids[k], FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n)) != FZN_NOTES_OK)
+			all = 0;
+	}
+	free(ids);
+	return all;
+}
+
 /* Whether an occurrence starts at `*(int64_t *)ctx`, told as -1 there. */
 static int starts_then(void *ctx, int64_t start, int64_t end, int all_day)
 {
@@ -986,6 +1061,23 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
 		if (err != FZN_NOTES_OK)
 			return refuse(reply, cap, err);
+		/* ITS OCCURRENCES MOVED OUT ON THEIR OWN from then on now stand
+		 * in for the new series' (sec 1660), named by its UID. */
+		{
+			static uint8_t old_uid[MOVED_UID_MAX], new_uid[MOVED_UID_MAX + 32u];
+			const uint8_t *u;
+			size_t old_len, new_len;
+
+			if (item_uid(head, head_len, 0, &u, &old_len) && old_len <= sizeof(old_uid)) {
+				memcpy(old_uid, u, old_len);
+				if (item_uid(tail, tail_len, 0, &u, &new_len) && new_len <= sizeof(new_uid)) {
+					memcpy(new_uid, u, new_len);
+					if (!overrides_moved(n, old_uid, old_len, new_uid, new_len, start))
+						return say(reply, cap, FZN_REPLY_ERROR,
+						           "split, but an occurrence moved out still names the old series");
+				}
+			}
+		}
 		hex_of(made_id, sizeof(made_id), hex);
 		return answer(reply, cap, FZN_REPLY_OK, hex, sizeof(hex));
 	}

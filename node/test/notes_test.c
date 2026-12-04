@@ -2650,7 +2650,7 @@ static void test_import_vcard(void)
 				                             "DTSTART:20310303T140000Z\r\nDTEND:20310303T150000Z\r\n"
 				                             "RRULE:FREQ=WEEKLY;COUNT=5\r\nSUMMARY:Review\r\nEND:VEVENT\r\n"
 				                             "END:VCALENDAR\r\n";
-				char rpath[96], review_id[65], later_id[65];
+				char rpath[96], review_id[65], later_id[65], week2_id[65], week4_id[65];
 				int rfd;
 
 				snprintf(rpath, sizeof(rpath), "/tmp/fzn-notes-split-XXXXXX");
@@ -2668,21 +2668,42 @@ static void test_import_vcard(void)
 				snprintf(sline, sizeof(sline), "set note %s split 1930312800", review_id);
 				CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "every one"),
 				      "split at the first: refused, that is every one");
+				/* THE SECOND AND FOURTH WEEKS MOVED OUT first, sec 1684:
+				 * the fourth, after the split, stands in for the new
+				 * series' week; the second stays the old one's. */
+				snprintf(sline, sizeof(sline), "set note %s detach 1930917600", review_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && strlen(detail_of()) == 64u, "fixture: the second week its own");
+				memcpy(week2_id, detail_of(), 64u);
+				week2_id[64] = '\0';
+				snprintf(sline, sizeof(sline), "set note %s detach 1932127200", review_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && strlen(detail_of()) == 64u, "fixture: the fourth week its own");
+				memcpy(week4_id, detail_of(), 64u);
+				week4_id[64] = '\0';
 				snprintf(sline, sizeof(sline), "set note %s split 1931522400", review_id);
 				CHECK(ask(sline) == FZN_REPLY_OK && strlen(detail_of()) == 64u, "split at the third week");
 				memcpy(later_id, detail_of(), 64u);
 				later_id[64] = '\0';
 				{
-					char second[160], third[160], third_old[160], fifth[160];
+					char second[160], third[160], third_old[160], fourth[160], fourth_new[160], fifth[160];
 
-					snprintf(second, sizeof(second), "1930917600,1930921200,0,6,%s", review_id);
+					snprintf(second, sizeof(second), "1930917600,1930921200,0,6,%s", week2_id);
+					snprintf(fourth, sizeof(fourth), "1932127200,1932130800,0,6,%s", week4_id);
+					snprintf(fourth_new, sizeof(fourth_new), "1932127200,1932130800,0,6,%s", later_id);
 					snprintf(third, sizeof(third), "1931522400,1931526000,0,6,%s", later_id);
 					snprintf(third_old, sizeof(third_old), "1931522400,1931526000,0,6,%s", review_id);
 					snprintf(fifth, sizeof(fifth), "1932732000,1932735600,0,6,%s", later_id);
 					CHECK(ask("list agenda 1930262400 1933545600") == FZN_REPLY_OK && has(second) && has(third)
 					              && !has(third_old) && has(fifth) && !has("1933336800,"),
 					      "still five weeks: two on the old series, the third to the fifth on the new");
+					CHECK(has(fourth) && !has(fourth_new),
+					      "the fourth week, moved out, stands in for the new series' fourth, not beside it");
 				}
+				snprintf(sline, sizeof(sline), "get note %s ical", week4_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && has("UID:review@x-R20310317T140000Z"),
+				      "named by the new series' UID");
+				snprintf(sline, sizeof(sline), "get note %s ical", week2_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && has("UID:review@x") && !has("UID:review@x-R"),
+				      "the second week still the old one's");
 				snprintf(sline, sizeof(sline), "get note %s ical", review_id);
 				CHECK(ask(sline) == FZN_REPLY_OK && has("RRULE:FREQ=WEEKLY;UNTIL=20310317T135959Z")
 				              && !has("COUNT"),
@@ -2713,6 +2734,10 @@ static void test_import_vcard(void)
 				CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: the review trashed");
 				snprintf(sline, sizeof(sline), "set note %s trash", later_id);
 				CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: its later weeks trashed");
+				snprintf(sline, sizeof(sline), "set note %s trash", week2_id);
+				CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: the second week trashed");
+				snprintf(sline, sizeof(sline), "set note %s trash", week4_id);
+				CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: the fourth week trashed");
 				CHECK(unlink(rpath) == 0, "cleanup: the review's file");
 			}
 			snprintf(sline, sizeof(sline), "set note %s trash", standup_id);

@@ -14445,6 +14445,13 @@ SABOTAGES = [
 		'a split asked of the node as a detach -- sec 1685',
 	),
 	(
+		'node-split-overrides-left',
+		'node/notes.c',
+		'\t\t\t\t\tif (!overrides_moved(n, old_uid, old_len, new_uid, new_len, start))\n',
+		'\t\t\t\t\tif (0 && !overrides_moved(n, old_uid, old_len, new_uid, new_len, start))\n',
+		"an occurrence moved out after a split still names the old series, shown beside the new one's -- sec 1685",
+	),
+	(
 		'detach-rule-kept',
 		'pim/alarm.c',
 		'\t\tif (f.kind == FZN_EVENT_RULE || f.kind == FZN_EVENT_RDATE || f.kind == FZN_EVENT_EXDATE\n',
