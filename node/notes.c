@@ -4493,20 +4493,24 @@ struct task_row {
 	uint64_t edited; /* the order of the undated, newest first */
 	uint32_t at;
 	uint8_t has_due, done;
+	uint8_t rank; /* PRIORITY 1 to 9, 10 for none */
 };
 
 static int by_due(const void *pa, const void *pb)
 {
 	const struct task_row *a = pa, *b = pb;
 
-	/* OPEN BEFORE DONE; the dated by their day, before the undated; those
-	 * newest first; then the id, so every host lists alike. */
+	/* OPEN BEFORE DONE; the dated by their day, before the undated; at
+	 * one time, or undated, the higher PRIORITY first (sec 1668); the
+	 * undated then newest first; then the id, so every host lists alike. */
 	if (a->done != b->done)
 		return a->done ? 1 : -1;
 	if (a->has_due != b->has_due)
 		return a->has_due ? -1 : 1;
 	if (a->has_due && a->due != b->due)
 		return a->due < b->due ? -1 : 1;
+	if (a->rank != b->rank)
+		return a->rank < b->rank ? -1 : 1;
 	if (!a->has_due && a->edited != b->edited)
 		return a->edited > b->edited ? -1 : 1;
 	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
@@ -4562,6 +4566,9 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 			continue;
 		r.has_due = (uint8_t)(fzn_task_due(note.text, note.text_len, host_zone(), &r.due) != 0);
 		r.edited = meta.edited_at_ms;
+		r.rank = (uint8_t)fzn_task_priority(note.text, note.text_len);
+		if (!r.rank)
+			r.rank = 10u;
 		r.at = (uint32_t)i;
 		if (count == room) {
 			size_t more = room ? room * 2u : 64u;

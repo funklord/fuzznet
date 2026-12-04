@@ -82849,6 +82849,9 @@ task not done, a page at a time, as `ok TOTAL INDEX DUE,DONE,ID,TITLE
 - then the undated, the newest edited first;
 - with `all`, the done after them, DONE 1.
 
+Since sec 1668, tasks due at the same time, and the undated, go by
+PRIORITY before anything else.
+
 DUE is `-` for a task with none. Trashed tasks are not listed. Ties go
 by note id, so every host lists alike.
 
@@ -84052,3 +84055,28 @@ Evolution form, its `Tzfile` variant, the Mozilla form, and the
 Evolution form quoted. Each puts the meeting at 08:00 UTC. A prefixed
 TZID ending in no zone, and an unprefixed name with a zone inside it,
 are both read in the floating zone.
+
+## 1668. Tasks of one due time, or undated, by priority
+
+A task's PRIORITY (RFC 5545: 1 highest to 9 lowest, 0 or absent for
+none) was kept as a field and never read. `list tasks` (sec 1642)
+broke ties between tasks due at the same time by note id, which is
+random. It listed the undated newest first. So "Call mother", marked
+most important, could sit below "Call bank", due at the same hour,
+on one host and above it on the next.
+
+**Now the higher priority comes first, and none comes last:**
+
+- among tasks due at the same instant;
+- among the undated, before newest-first.
+
+The due time still decides first, so an important task due next week
+does not overtake one due today. A PRIORITY that is
+not a single digit from 1 to 9 is read as none.
+`fzn_task_priority` (`pim/task.h`) reads it.
+
+**Tests:** `notes_test` imports three tasks due at one time, with
+priorities 5, 1 and none, and four undated ones with 1, 5, 9 and none,
+in that file order. Newest-first alone would list the undated in the
+reverse order. It checks the dated tasks come mother, bank, none, and
+the undated top, mid, low, none.

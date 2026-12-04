@@ -14025,6 +14025,27 @@ SABOTAGES = [
 		"a TZID with no / prefix is cut down to a zone it only contains -- sec 1667",
 	),
 	(
+		"task-priority-ignored",
+		'node/notes.c',
+		"\tif (a->rank != b->rank)\n\t\treturn a->rank < b->rank ? -1 : 1;\n",
+		"",
+		"tasks due at one time, and the undated, ignore their priority -- sec 1668",
+	),
+	(
+		"task-no-priority-first",
+		'node/notes.c',
+		"\t\tif (!r.rank)\n\t\t\tr.rank = 10u;\n",
+		"",
+		"a task with no priority is listed above the important ones -- sec 1668",
+	),
+	(
+		"task-priority-unread",
+		'pim/task.c',
+		"f.value[0] >= '1' && f.value[0] <= '9' ? f.value[0] - '0' : 0;",
+		"0 ? f.value[0] - '0' : 0;",
+		"PRIORITY is never read -- sec 1668",
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

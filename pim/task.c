@@ -31,6 +31,17 @@ int fzn_task_done(const uint8_t *body, size_t len)
 	return 0;
 }
 
+int fzn_task_priority(const uint8_t *body, size_t len)
+{
+	fzn_item_field_t f;
+	size_t i;
+
+	for (i = 0; fzn_item_field(body, len, i, &f); i++)
+		if (f.kind == FZN_TASK_PRIORITY)
+			return f.value_len == 1u && f.value[0] >= '1' && f.value[0] <= '9' ? f.value[0] - '0' : 0;
+	return 0;
+}
+
 /* `now` as `YYYYMMDDTHHMMSSZ`, from days since 1970 (Howard Hinnant's
  * civil_from_days), no locale and no libc time. */
 static void utc_stamp(int64_t now, char out[17])

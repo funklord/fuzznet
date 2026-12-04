@@ -2587,6 +2587,41 @@ static void test_import_vcard(void)
 				      "done on its last, it is done");
 				CHECK(unlink(bpath) == 0, "cleanup: the weekly task");
 			}
+			/* BY PRIORITY, sec 1668: at one due time the higher first;
+			 * the undated likewise, before newest-first, which alone
+			 * would list these four the other way round. */
+			{
+				static const char ranked[] =
+				        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+				        "BEGIN:VTODO\r\nSUMMARY:Call none\r\nDUE:20300110T120000Z\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nSUMMARY:Call bank\r\nDUE:20300110T120000Z\r\nPRIORITY:5\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nSUMMARY:Call mother\r\nDUE:20300110T120000Z\r\nPRIORITY:1\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nSUMMARY:Idea top\r\nPRIORITY:1\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nSUMMARY:Idea mid\r\nPRIORITY:5\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nSUMMARY:Idea low\r\nPRIORITY:9\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nSUMMARY:Idea none\r\nEND:VTODO\r\n"
+				        "END:VCALENDAR\r\n";
+				char rpath2[96], iline[256];
+				const char *p1, *p2, *p3, *p4;
+				int rfd;
+
+				snprintf(rpath2, sizeof(rpath2), "/tmp/fzn-notes-ranked-XXXXXX");
+				rfd = mkstemp(rpath2);
+				CHECK(rfd >= 0 && close(rfd) == 0 && put_file(rpath2, ranked, sizeof(ranked) - 1u),
+				      "fixture: tasks by priority");
+				snprintf(iline, sizeof(iline), "add import %s %s", folder, rpath2);
+				CHECK(ask(iline) == FZN_REPLY_OK && !strncmp(detail_of(), "7 0 ", 4u), "fixture: imported");
+				CHECK(ask("list tasks") == FZN_REPLY_OK && (p1 = strstr(detail_of(), ",Call%20mother")) != NULL
+				              && (p2 = strstr(detail_of(), ",Call%20bank")) != NULL
+				              && (p3 = strstr(detail_of(), ",Call%20none")) != NULL && p1 < p2 && p2 < p3,
+				      "due at one time: the highest priority first, none last");
+				CHECK(ask("list tasks") == FZN_REPLY_OK && (p1 = strstr(detail_of(), ",Idea%20top")) != NULL
+				              && (p2 = strstr(detail_of(), ",Idea%20mid")) != NULL
+				              && (p3 = strstr(detail_of(), ",Idea%20low")) != NULL
+				              && (p4 = strstr(detail_of(), ",Idea%20none")) != NULL && p1 < p2 && p2 < p3 && p3 < p4,
+				      "undated: by priority before newest first");
+				CHECK(unlink(rpath2) == 0, "cleanup: the tasks by priority");
+			}
 		}
 	}
 	/* MAIL, sec 1636: a message imported from a .eml, then an mbox holding

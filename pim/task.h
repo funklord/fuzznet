@@ -44,6 +44,10 @@ int fzn_task_valid(const uint8_t *body, size_t len);
 /* WHETHER IT IS DONE, sec 1641: its STATUS says COMPLETED. */
 int fzn_task_done(const uint8_t *body, size_t len);
 
+/* ITS PRIORITY, sec 1668: PRIORITY's 1 (highest) to 9, or 0 for none or
+ * one that is no such number. */
+int fzn_task_priority(const uint8_t *body, size_t len);
+
 /* MARKED DONE, or not, sec 1641: `body` with its STATUS and COMPLETED
  * fields replaced -- STATUS COMPLETED and COMPLETED at `now` (seconds since
  * 1970 UTC) when `done`, STATUS NEEDS-ACTION and no COMPLETED when not --
