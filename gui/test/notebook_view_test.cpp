@@ -1031,6 +1031,24 @@ static void test_a_tasks_priority_is_chosen(void)
 	              && !rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w)
 	              && w.body_text() == QStringLiteral("priority: 2\ndescription: the forms"),
 	      "a held 2 is shown as High and left as it is");
+	/* A ROW TURNED INTO A PRIORITY while its band chooser is hooked up:
+	 * showing the 2 as High must not write High's 1 over it. */
+	{
+		fzn_notebook_view turned(node_ask, nullptr);
+		QList<QWidget *> one;
+		QComboBox *kind;
+
+		CHECK(turned.new_task(QStringLiteral("Rent")), "fixture: another task");
+		turned.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+		turned.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("percent: 2"));
+		turned.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+		one = field_rows(turned);
+		kind = one.size() == 1 ? one[0]->findChild<QComboBox *>(QStringLiteral("field_kind")) : nullptr;
+		CHECK(kind && kind->findText(QStringLiteral("priority")) >= 0, "fixture: a row whose kind can turn");
+		if (kind)
+			kind->setCurrentIndex(kind->findText(QStringLiteral("priority")));
+		CHECK(turned.body_text() == QStringLiteral("priority: 2"), "a 2 turned into a priority stays 2");
+	}
 	CHECK(dynamic_cast<fzn_combo_box *>(priority) != nullptr, "the priority's chooser is the hooked kind (sec 1357)");
 	CHECK(!rows[1]->findChild<QComboBox *>(QStringLiteral("field_priority"))->isVisibleTo(&w),
 	      "a description offers no priority");
