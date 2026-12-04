@@ -35,7 +35,8 @@ typedef struct {
 	uint32_t address_span;
 	uint16_t port;
 	uint8_t hop_count;
-	uint8_t hops;
+	const uint8_t *hops;	/* into your backing */
+	uint32_t hops_len;
 } fzn_group_act_record_fzn_contact_device_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -50,6 +51,7 @@ static inline situ_err_t fzn_group_act_record_fzn_contact_device_edit_backing(co
 
 	*need = 0u;
 	*need += fzn_group_act_record_fzn_contact_device_address_len(view);
+	*need += fzn_group_act_record_fzn_contact_device_hops_len(view);
 	return SITU_OK;
 }
 
@@ -86,7 +88,12 @@ static inline situ_err_t fzn_group_act_record_fzn_contact_device_edit_decode(con
 	at += out->address_span;
 	out->port = fzn_group_act_record_fzn_contact_device_port_get(view);
 	out->hop_count = fzn_group_act_record_fzn_contact_device_hop_count_get(view);
-	out->hops = fzn_group_act_record_fzn_contact_device_hops_get(view);
+	out->hops_len = fzn_group_act_record_fzn_contact_device_hops_len(view);
+	out->hops     = backing + at;
+	for (uint32_t i = 0u; i < out->hops_len; i++) {
+		backing[at + i] = fzn_group_act_record_fzn_contact_device_hops_ptr(view)[i];
+	}
+	at += out->hops_len;
 	(void)at;
 	return SITU_OK;
 }
@@ -219,6 +226,77 @@ static inline situ_err_t fzn_group_act_record_fzn_contact_devices_listed_edit_de
 	return SITU_OK;
 }
 
+/* `fzn_contact_devices_records`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t type;
+	uint32_t from;
+	uint8_t count;
+	uint8_t more;
+	const uint8_t *records;	/* into your backing */
+	uint32_t records_len;
+} fzn_group_act_record_fzn_contact_devices_records_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_records_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_group_act_record_fzn_contact_devices_records_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_group_act_record_fzn_contact_devices_records_records_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_records_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_group_act_record_fzn_contact_devices_records_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_group_act_record_fzn_contact_devices_records_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_group_act_record_fzn_contact_devices_records_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->version = fzn_group_act_record_fzn_contact_devices_records_version_get(view);
+	out->type = fzn_group_act_record_fzn_contact_devices_records_type_get(view);
+	out->from = fzn_group_act_record_fzn_contact_devices_records_from_get(view);
+	out->count = fzn_group_act_record_fzn_contact_devices_records_count_get(view);
+	out->more = fzn_group_act_record_fzn_contact_devices_records_more_get(view);
+	out->records_len = fzn_group_act_record_fzn_contact_devices_records_records_len(view);
+	out->records     = backing + at;
+	for (uint32_t i = 0u; i < out->records_len; i++) {
+		backing[at + i] = fzn_group_act_record_fzn_contact_devices_records_records_ptr(view)[i];
+	}
+	at += out->records_len;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `fzn_contact_estate_item`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then
@@ -233,7 +311,8 @@ typedef struct {
 	const uint8_t *record;	/* into your backing */
 	uint32_t record_span;
 	uint8_t hop_count;
-	uint8_t hops;
+	const uint8_t *hops;	/* into your backing */
+	uint32_t hops_len;
 } fzn_group_act_record_fzn_contact_estate_item_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -248,6 +327,7 @@ static inline situ_err_t fzn_group_act_record_fzn_contact_estate_item_edit_backi
 
 	*need = 0u;
 	*need += fzn_group_act_record_fzn_contact_estate_item_record_len(view);
+	*need += fzn_group_act_record_fzn_contact_estate_item_hops_len(view);
 	return SITU_OK;
 }
 
@@ -283,7 +363,140 @@ static inline situ_err_t fzn_group_act_record_fzn_contact_estate_item_edit_decod
 	}
 	at += out->record_span;
 	out->hop_count = fzn_group_act_record_fzn_contact_estate_item_hop_count_get(view);
-	out->hops = fzn_group_act_record_fzn_contact_estate_item_hops_get(view);
+	out->hops_len = fzn_group_act_record_fzn_contact_estate_item_hops_len(view);
+	out->hops     = backing + at;
+	for (uint32_t i = 0u; i < out->hops_len; i++) {
+		backing[at + i] = fzn_group_act_record_fzn_contact_estate_item_hops_ptr(view)[i];
+	}
+	at += out->hops_len;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `fzn_contact_estate_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint16_t len;
+	const uint8_t *rest;	/* into your backing */
+	uint32_t rest_len;
+} fzn_group_act_record_fzn_contact_estate_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_estate_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_group_act_record_fzn_contact_estate_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_group_act_record_fzn_contact_estate_row_rest_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_estate_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_group_act_record_fzn_contact_estate_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_group_act_record_fzn_contact_estate_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_group_act_record_fzn_contact_estate_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->len = fzn_group_act_record_fzn_contact_estate_row_len_get(view);
+	out->rest_len = fzn_group_act_record_fzn_contact_estate_row_rest_len(view);
+	out->rest     = backing + at;
+	for (uint32_t i = 0u; i < out->rest_len; i++) {
+		backing[at + i] = fzn_group_act_record_fzn_contact_estate_row_rest_ptr(view)[i];
+	}
+	at += out->rest_len;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `fzn_contact_act_listed`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint16_t len;
+	uint8_t spine;
+	const uint8_t *bytes;	/* into your backing */
+	uint32_t bytes_len;
+} fzn_group_act_record_fzn_contact_act_listed_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_act_listed_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_group_act_record_fzn_contact_act_listed_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_group_act_record_fzn_contact_act_listed_bytes_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_act_listed_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_group_act_record_fzn_contact_act_listed_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_group_act_record_fzn_contact_act_listed_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_group_act_record_fzn_contact_act_listed_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->len = fzn_group_act_record_fzn_contact_act_listed_len_get(view);
+	out->spine = fzn_group_act_record_fzn_contact_act_listed_spine_get(view);
+	out->bytes_len = fzn_group_act_record_fzn_contact_act_listed_bytes_len(view);
+	out->bytes     = backing + at;
+	for (uint32_t i = 0u; i < out->bytes_len; i++) {
+		backing[at + i] = fzn_group_act_record_fzn_contact_act_listed_bytes_ptr(view)[i];
+	}
+	at += out->bytes_len;
 	(void)at;
 	return SITU_OK;
 }

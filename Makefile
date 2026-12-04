@@ -9554,7 +9554,7 @@ schema:
 	          buckets_row.c buckets_row.h buckets_row_build.h buckets_row_edit.h buckets_row_vectors.c \
 	          provision_record.c provision_record.h provision_record_edit.h provision_record_vectors.c \
 	          exchange_wire.c exchange_wire.h exchange_wire_build.h exchange_wire_edit.h exchange_wire_vectors.c \
-	          message_wire.c message_wire.h message_wire_build.h message_wire_edit.h message_wire_vectors.c \
+	          message_wire.c message_wire.h message_wire_build.h message_wire_vectors.c \
 	          contact_devices_wire.c contact_devices_wire.h contact_devices_wire_build.h contact_devices_wire_edit.h \
 	          contact_devices_wire_vectors.c \
 	          reconcile_wire.c reconcile_wire.h reconcile_wire_build.h reconcile_wire_edit.h reconcile_wire_vectors.c \
