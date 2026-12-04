@@ -822,6 +822,100 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 			return say(reply, cap, FZN_REPLY_ERROR, "the event's fields do not read or fit");
 		return set_text(n, id, skipped, skipped_len, reply, cap);
 	}
+	/* ONE OCCURRENCE MADE ITS OWN, sec 1684: `set note ID detach START`,
+	 * answered with the new event's id -- in the series' folder, under its
+	 * title, standing in for that occurrence (sec 1660) until it is edited
+	 * to say what changed. A series with no UID is given its note id as
+	 * one first, since a RECURRENCE-ID names its series by UID. An event
+	 * that is an occurrence already answers with its own id. */
+	if (is_word(field, field_len, "detach")) {
+		static uint8_t scratch[FZN_NOTE_TEXT_MAX], named[FZN_NOTE_TEXT_MAX], own[FZN_NOTE_TEXT_MAX];
+		static uint8_t title[FZN_NOTE_TEXT_MAX];
+		static fzn_note_t note;
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		fzn_note_t made;
+		uint8_t series_folder[FZN_TREE_ID_LEN], made_id[FZN_TREE_ID_LEN];
+		char hex[ID_HEX];
+		const uint8_t *body;
+		size_t idx = 0, own_len = 0, named_len = 0, body_len, title_len, k;
+		int64_t start = 0, moved_from;
+		int got;
+
+		if (!word(&at, &left, &w, &w_len) || left || w_len > 12u)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID detach START");
+		for (k = 0; k < w_len; k++) {
+			if (w[k] < '0' || w[k] > '9')
+				return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID detach START");
+			start = start * 10 + (w[k] - '0');
+		}
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		node = find(n, id, &idx);
+		if (!node)
+			return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+		if (node->content_type != FZN_NOTE_TYPE_EVENT)
+			return say(reply, cap, FZN_REPLY_ERROR, "not an event");
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event does not read");
+		err = read_note(n, &n->store, node, &meta, &note);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		memcpy(series_folder, node->parent, sizeof(series_folder));
+		if (note.title_len > sizeof(title))
+			return say(reply, cap, FZN_REPLY_ERROR, "the event's title does not fit");
+		title_len = note.title_len;
+		if (title_len)
+			memcpy(title, note.title, title_len);
+		if (fzn_item_recurrence_id(note.text, note.text_len, 0, host_zone(), &moved_from)) {
+			hex_of(id, FZN_TREE_ID_LEN, hex);
+			return answer(reply, cap, FZN_REPLY_OK, hex, sizeof(hex));
+		}
+		body = note.text;
+		body_len = note.text_len;
+		got = fzn_item_detach(body, body_len, host_zone(), start, scratch, sizeof(scratch), own, sizeof(own),
+		                      &own_len);
+		if (got == -3) {
+			fzn_item_builder_t b;
+			fzn_item_field_t f;
+
+			hex_of(id, FZN_TREE_ID_LEN, hex);
+			fzn_item_begin(&b, scratch, sizeof(scratch));
+			for (k = 0; fzn_item_field(body, body_len, k, &f); k++)
+				if (f.kind != FZN_EVENT_UID)
+					fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
+			fzn_item_add(&b, FZN_EVENT_UID, 0u, NULL, 0u, (const uint8_t *)hex, sizeof(hex));
+			if (!fzn_item_finish(&b, named, sizeof(named), &named_len))
+				return say(reply, cap, FZN_REPLY_ERROR, "the event's fields do not read or fit");
+			got = fzn_item_detach(named, named_len, host_zone(), start, scratch, sizeof(scratch), own,
+			                      sizeof(own), &own_len);
+			if (got == 1) {
+				memset(&with, 0, sizeof(with));
+				with.text = named;
+				with.text_len = named_len;
+				err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
+				if (err != FZN_NOTES_OK)
+					return refuse(reply, cap, err);
+			}
+		}
+		if (got == -1)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event does not repeat");
+		if (got == 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "no occurrence starts then");
+		if (got < 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event's fields do not read or fit");
+		memset(&made, 0, sizeof(made));
+		made.title = title;
+		made.title_len = title_len;
+		made.text = own;
+		made.text_len = own_len;
+		err = fzn_notes_create(author_of(n), series_folder, FZN_NOTE_TYPE_EVENT, &made, now(n), made_id);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		hex_of(made_id, sizeof(made_id), hex);
+		return answer(reply, cap, FZN_REPLY_OK, hex, sizeof(hex));
+	}
 	if (is_word(field, field_len, "title")) {
 		memset(&with, 0, sizeof(with));
 		with.title = at;

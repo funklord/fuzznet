@@ -49,6 +49,9 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_skip = new QPushButton(QStringLiteral("Skip this one"), this);
 	m_skip->setObjectName(QStringLiteral("skip_occurrence"));
 	m_skip->setEnabled(false);
+	m_change = new QPushButton(QStringLiteral("Change this one"), this);
+	m_change->setObjectName(QStringLiteral("change_occurrence"));
+	m_change->setEnabled(false);
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
 	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
@@ -65,17 +68,20 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	/* UNDER THE LIST, on its own line: beside the week's three buttons it
 	 * made the view wider than a 320 px cover screen (qtty_render_test). */
 	outer->addWidget(m_skip);
+	outer->addWidget(m_change);
 	outer->addWidget(m_status);
 	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_week(); });
 	connect(m_today, &QPushButton::clicked, this, [this]() { this_week(); });
 	connect(m_next, &QPushButton::clicked, this, [this]() { next_week(); });
 	connect(m_skip, &QPushButton::clicked, this, [this]() { skip_row(m_list->currentRow()); });
+	connect(m_change, &QPushButton::clicked, this, [this]() { change_row(m_list->currentRow()); });
 	/* OFFERED FOR AN EVENT's ROW only: a task moves on when done (sec
 	 * 1647), and a birthday is the address book's. */
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
 		const QListWidgetItem *item = m_list->item(row);
 
 		m_skip->setEnabled(item && item->data(ROLE_TYPE).toInt() == TYPE_EVENT);
+		m_change->setEnabled(m_skip->isEnabled());
 	});
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
@@ -208,6 +214,32 @@ bool fzn_agenda_view::skip_row(int row)
 	m_status->setText(QStringLiteral("Skipped %1 on %2.")
 	                          .arg(what, QLocale().toString(QDateTime::fromSecsSinceEpoch(start).toLocalTime().date(),
 	                                                        QStringLiteral("dddd d MMMM"))));
+	return true;
+}
+
+bool fzn_agenda_view::change_row(int row)
+{
+	const QListWidgetItem *item = m_list->item(row);
+	QByteArray id;
+	uint8_t made[32];
+
+	if (!item || item->data(ROLE_TYPE).toInt() != TYPE_EVENT)
+		return false;
+	id = QByteArray::fromHex(item->data(Qt::UserRole).toString().toLatin1());
+	if (id.size() != 32)
+		return false;
+	if (fzn_rpc_occurrence_detach(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
+	                              item->data(ROLE_START).toLongLong(), made)
+	    != FZN_RPC_OK) {
+		m_status->setText(QStringLiteral("Not changed: %1").arg(m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+		                                                                       : QString::fromUtf8(
+		                                                                                 fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	/* THE LIST FIRST, so the row it opens from is the new event's. */
+	refresh();
+	if (m_open)
+		m_open(QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(made), 32).toHex()));
 	return true;
 }
 

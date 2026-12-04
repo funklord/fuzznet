@@ -56,6 +56,10 @@ public:
 	 * a heading skips nothing, and the node refuses an event that does not
 	 * repeat, said in the status line. */
 	bool skip_row(int row);
+	/* CHANGE THIS ONE, sec 1684: the occurrence at `row` made an event of
+	 * its own by the node, standing in for it, and opened as a row is so
+	 * it can be edited; whether it was. Offered as Skip is. */
+	bool change_row(int row);
 
 	/* WHAT IS ON SCREEN: the week's heading, each line of the list -- a day's
 	 * heading, or "TIME  TITLE" -- and the status line. */
@@ -73,6 +77,7 @@ private:
 	QPushButton *m_today;
 	QPushButton *m_next;
 	QPushButton *m_skip;
+	QPushButton *m_change;
 	QListWidget *m_list;
 	QLabel *m_status;
 };

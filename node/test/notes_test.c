@@ -2593,6 +2593,56 @@ static void test_import_vcard(void)
 			snprintf(sline, sizeof(sline), "set note %s skip 1930381200", folder);
 			CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "not an event"),
 			      "a folder has no occurrence to skip");
+			/* ONE OCCURRENCE MADE ITS OWN, sec 1684: the third day, as
+			 * an event of its own standing in for it, the series given
+			 * its note id as a UID to be named by. */
+			{
+				char own_id[65], want[160];
+
+				snprintf(sline, sizeof(sline), "set note %s detach 1930467600", standup_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && strlen(detail_of()) == 64u
+				              && strcmp(detail_of(), standup_id) != 0,
+				      "the third day made its own: a new event's id");
+				memcpy(own_id, detail_of(), 64u);
+				own_id[64] = '\0';
+				snprintf(want, sizeof(want), "1930467600,1930468500,0,6,%s", own_id);
+				CHECK(ask("list agenda 1930262400 1930867200") == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u)
+				              && has(want),
+				      "still two that week, the third day now the new event's");
+				{
+					char series_parent[65] = "", own_parent[65] = "";
+
+					snprintf(sline, sizeof(sline), "get note %s", standup_id);
+					if (ask(sline) == FZN_REPLY_OK)
+						(void)sscanf(detail_of(), "%*s %*s %*s %*s %64s", series_parent);
+					snprintf(sline, sizeof(sline), "get note %s", own_id);
+					if (ask(sline) == FZN_REPLY_OK)
+						(void)sscanf(detail_of(), "%*s %*s %*s %*s %64s", own_parent);
+					CHECK(strlen(series_parent) == 64u && !strcmp(series_parent, own_parent),
+					      "made in the series' folder");
+				}
+				snprintf(want, sizeof(want), "UID:%s", standup_id);
+				snprintf(sline, sizeof(sline), "get note %s ical", own_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && has("RECURRENCE-ID:20310305T090000Z")
+				              && has("DTSTART:20310305T090000Z") && has("DTEND:20310305T091500Z") && has(want)
+				              && !has("RRULE") && has("SUMMARY:Standup"),
+				      "standing in for the 5th by the series' UID, a quarter of an hour long");
+				snprintf(sline, sizeof(sline), "get note %s ical", standup_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && has(want) && has("RRULE"),
+				      "the series, which had no UID, named by its note id");
+				snprintf(sline, sizeof(sline), "set note %s detach 1930467600", own_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && !strcmp(detail_of(), own_id),
+				      "an occurrence made its own already answers with itself");
+				snprintf(sline, sizeof(sline), "set note %s detach 1930467601", standup_id);
+				CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "no occurrence"),
+				      "a second past an occurrence is none");
+				snprintf(sline, sizeof(sline), "set note %s detach", standup_id);
+				CHECK(ask(sline) == FZN_REPLY_MALFORMED, "a detach with no start refused");
+				snprintf(sline, sizeof(sline), "set note %s skip 1930467600", own_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && ask("list agenda 1930262400 1930867200") == FZN_REPLY_OK
+				              && !strncmp(detail_of(), "1 0 1930294800,", 15u),
+				      "and skipped through its series, as a moved one is (sec 1670)");
+			}
 			snprintf(sline, sizeof(sline), "set note %s trash", standup_id);
 			CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: the standup trashed");
 			CHECK(unlink(spath) == 0, "cleanup: the standup's file");

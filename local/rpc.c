@@ -6705,6 +6705,19 @@ int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start) {
 	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
+int fzn_rpc_occurrence_detach(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]) {
+	char arg[112], hex[65];
+	if (start < 0 || !made) return encode_failed(c);
+	fzn_hex_encode(id, 32, hex);
+	const int arg_len = snprintf(arg, sizeof arg, "note %s detach %lld", hex, (long long)start);
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	return rest_len == 64 && node_key(rest, 64, made) ? FZN_RPC_OK : unreadable(c);
+}
+
 /* `ID,EMAIL,PHONE,NAME`, sec 1646: a value past its room is cut, as a
  * title is. */
 static int person_row(const char *w, size_t n, fzn_rpc_person_row_t *r) {

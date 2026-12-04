@@ -152,6 +152,22 @@ static void test_the_tasks_are_read(void)
 		CHECK(fzn_rpc_occurrence_skip(&c, id, -1) != FZN_RPC_OK && d.asked[2][0] == '\0',
 		      "a start before 1970 asked nothing");
 	}
+	/* ONE OCCURRENCE MADE ITS OWN, sec 1684: the new event's id read. */
+	{
+		struct script d = { { "ok " ID_B, "ok notanid", "error no occurrence starts then" }, 0, 3, 0, { { 0 } } };
+		static const uint8_t id[32] = { 0xaa };
+		uint8_t made[32] = { 0 };
+
+		on(&c, &d);
+		CHECK(fzn_rpc_occurrence_detach(&c, id, 1930467600, made) == FZN_RPC_OK
+		              && !strcmp(d.asked[0], "set note aa00000000000000000000000000000000000000000000000000000000000000 detach 1930467600")
+		              && made[0] == 0xbb && made[31] == 0x02,
+		      "an occurrence was not made its own, or its new id not read");
+		CHECK(fzn_rpc_occurrence_detach(&c, id, 1930467600, made) != FZN_RPC_OK, "an id that is none was taken");
+		CHECK(fzn_rpc_occurrence_detach(&c, id, 1930467600, made) != FZN_RPC_OK, "a refusal was taken");
+		CHECK(fzn_rpc_occurrence_detach(&c, id, -1, made) != FZN_RPC_OK && d.asked[3][0] == '\0',
+		      "a start before 1970 asked nothing");
+	}
 }
 
 /* `list people INDEX`, fuzznet sec 1646: ID,EMAIL,PHONE,NAME, paged, an

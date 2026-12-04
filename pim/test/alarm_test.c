@@ -356,6 +356,71 @@ static void test_skip(void)
 	      "an all-day RDATE's day skipped as a date");
 }
 
+/* ---- one occurrence made its own, sec 1684 ---- */
+
+static void test_detach(void)
+{
+	static const char weekly[] =
+	        "BEGIN:VEVENT\r\nUID:plan@example.org\r\nSUMMARY:Planning\r\n"
+	        "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=Europe/Stockholm:20250310T100000\r\n"
+	        "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10\r\nEXDATE;TZID=Europe/Stockholm:20250317T090000\r\n"
+	        "END:VEVENT\r\n";
+	static const char nameless[] =
+	        "BEGIN:VEVENT\r\nSUMMARY:Planning\r\nDTSTART:20250310T090000Z\r\n"
+	        "RRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT\r\n";
+	static const char once[] = "BEGIN:VEVENT\r\nUID:o@example.org\r\nDTSTART;VALUE=DATE:20250120\r\nEND:VEVENT\r\n";
+	static const char fair[] = "BEGIN:VEVENT\r\nUID:fair@example.org\r\nSUMMARY:Fair\r\n"
+	                           "DTSTART;VALUE=DATE:20250601\r\nDTEND;VALUE=DATE:20250602\r\n"
+	                           "RDATE;VALUE=DATE:20250608,20250615\r\nEND:VEVENT\r\n";
+	static uint8_t one[8192], work[8192];
+	static char ics[8192];
+	size_t one_len = 0, ics_len = 0;
+	int64_t moved_from = 0;
+
+	CHECK(item(weekly, 0)
+	              && fzn_item_detach(body, body_len, NULL, 1743404400, work, sizeof(work), one, sizeof(one), &one_len)
+	                         == 1
+	              && fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, one, one_len, ics, sizeof(ics),
+	                                   &ics_len),
+	      "the 31st's meeting made its own");
+	CHECK(strstr(ics, "DTSTART;TZID=Europe/Stockholm:20250331T090000\r\n")
+	              && strstr(ics, "DTEND;TZID=Europe/Stockholm:20250331T100000\r\n"),
+	      "at 09:00 to 10:00 in Stockholm, in summer time as the series is");
+	CHECK(strstr(ics, "RECURRENCE-ID;TZID=Europe/Stockholm:20250331T090000\r\n")
+	              && strstr(ics, "UID:plan@example.org\r\n") && strstr(ics, "SUMMARY:Planning\r\n"),
+	      "standing in for the 31st by the series' UID, its summary kept");
+	CHECK(!strstr(ics, "RRULE") && !strstr(ics, "EXDATE"), "and repeating no more");
+	CHECK(fzn_item_recurrence_id(one, one_len, 0, NULL, &moved_from) && moved_from == 1743404400,
+	      "its RECURRENCE-ID read back as the occurrence's instant");
+	told = 0;
+	CHECK(fzn_item_occurrences(one, one_len, 0, NULL, 1743379200, 1743465600, occurrence, NULL) == 1u
+	              && starts[0] == 1743404400,
+	      "and it occurs once, then");
+	CHECK(fzn_item_detach(body, body_len, NULL, 1742198400, work, sizeof(work), one, sizeof(one), &one_len) == 0,
+	      "the 17th, skipped already, is no occurrence to make its own");
+	CHECK(fzn_item_detach(body, body_len, NULL, 1743404400 + 60, work, sizeof(work), one, sizeof(one), &one_len)
+	              == 0,
+	      "nor is a minute past one");
+	CHECK(item(nameless, 0)
+	              && fzn_item_detach(body, body_len, NULL, 1741597200, work, sizeof(work), one, sizeof(one),
+	                                 &one_len)
+	                         == -3,
+	      "a series with no UID is named first");
+	CHECK(item(once, 0)
+	              && fzn_item_detach(body, body_len, NULL, 1737331200, work, sizeof(work), one, sizeof(one),
+	                                 &one_len)
+	                         == -1,
+	      "an event that does not repeat has no occurrence to make its own");
+	CHECK(item(fair, 0)
+	              && fzn_item_detach(body, body_len, NULL, 1749340800, work, sizeof(work), one, sizeof(one), &one_len)
+	                         == 1
+	              && fzn_event_to_ical((const uint8_t *)"Fair", 4u, NULL, 0u, one, one_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "DTSTART;VALUE=DATE:20250608\r\n") && strstr(ics, "DTEND;VALUE=DATE:20250609\r\n")
+	              && strstr(ics, "RECURRENCE-ID;VALUE=DATE:20250608\r\n") && !strstr(ics, "RDATE"),
+	      "an all-day RDATE's day made its own as a date, a day long");
+}
+
 /* ---- a globally unique TZID, sec 1667 ---- */
 
 /* A vendor's `/`-prefixed TZID read as the IANA zone it ends in; one that
@@ -582,6 +647,7 @@ int main(void)
 	test_occurrences();
 	test_rdates();
 	test_skip();
+	test_detach();
 	test_put_off();
 	test_prefixed_zone();
 	test_task_advance();

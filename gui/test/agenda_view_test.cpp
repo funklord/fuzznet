@@ -31,6 +31,7 @@ static int checks, failures;
 
 #define ID_A "aa00000000000000000000000000000000000000000000000000000000000001"
 #define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
+#define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
 
 static int silent;
 static char asked[160];
@@ -58,6 +59,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "set note " ID_B " skip 1893500100"))
 		return (size_t)snprintf(reply, cap, "ok\n");
 	if (!strcmp(line, "set note " ID_A " skip 1893402000"))
+		return (size_t)snprintf(reply, cap, "error the event does not repeat\n");
+	/* CHANGE THIS ONE, sec 1684: the lunch made its own as event C. */
+	if (!strcmp(line, "set note " ID_B " detach 1893500100"))
+		return (size_t)snprintf(reply, cap, "ok " ID_C "\n");
+	if (!strcmp(line, "set note " ID_A " detach 1893402000"))
 		return (size_t)snprintf(reply, cap, "error the event does not repeat\n");
 	if (!strncmp(line, "list agenda ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
@@ -123,6 +129,37 @@ int main(int argc, char **argv)
 		      "the lunch was not skipped by its id and start, the week asked again and the skip said");
 		CHECK(!v.skip_row(1) && v.status() == QStringLiteral("Not skipped: the event does not repeat"),
 		      "an event that does not repeat was not refused aloud");
+	}
+	/* CHANGE THIS ONE, sec 1684: offered as Skip is, the new event
+	 * opened. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *change = v.findChild<QPushButton *>(QStringLiteral("change_occurrence"));
+
+		CHECK(list && change, "fixture: the list and Change this one");
+		if (list && change) {
+			list->setCurrentRow(3);
+			CHECK(change->isEnabled(), "an event's row did not offer Change this one");
+			list->setCurrentRow(5);
+			CHECK(!change->isEnabled(), "a task's row offered Change this one");
+		}
+		opened.clear();
+		asked[0] = '\0';
+		CHECK(!v.change_row(5) && !v.change_row(0) && asked[0] == '\0' && opened.isEmpty(),
+		      "a task's row or a heading asked to change");
+		CHECK(v.change_row(3) && opened == QStringLiteral(ID_C)
+		              && !strcmp(asked, "list agenda 1893369600 1893974400 0"),
+		      "the lunch was not made its own by its id and start, the new event opened and the week asked again");
+		opened.clear();
+		CHECK(!v.change_row(1) && opened.isEmpty()
+		              && v.status() == QStringLiteral("Not changed: the event does not repeat"),
+		      "an event that does not repeat was not refused aloud, or something opened");
+		if (list && change) {
+			list->setCurrentRow(3);
+			opened.clear();
+			change->click();
+			CHECK(opened == QStringLiteral(ID_C), "the button did not change the chosen row");
+		}
 	}
 	CHECK(v.next_week() && !strcmp(asked, "list agenda 1893974400 1894579200 0") && v.rows().isEmpty()
 	              && v.status() == QStringLiteral("Nothing this week."),

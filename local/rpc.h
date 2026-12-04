@@ -450,6 +450,12 @@ int fzn_rpc_alarm_put_off(fzn_rpc_t *c, const uint8_t id[32], uint32_t seconds);
  * note ID skip START`. Refused for an event that does not repeat, and for
  * a start no occurrence has. */
 int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start);
+/* ONE OCCURRENCE MADE ITS OWN (fuzznet sec 1684), by its note's id and
+ * its `start` as for a skip: `set note ID detach START`. `made` is the
+ * new event's id -- in the series' folder, standing in for that one
+ * occurrence, opened to be edited -- or the note's own where it stands in
+ * for an occurrence already. Refused as a skip is. */
+int fzn_rpc_occurrence_detach(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]);
 
 /* THE ADDRESS BOOK (fuzznet sec 1646): every entry, by name, read page
  * after page into `rows` as the tasks are. `email` and `phone` are the

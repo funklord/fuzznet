@@ -117,4 +117,17 @@ int fzn_alarm_put_off(const uint8_t *body, size_t len, int task, int64_t now, in
 int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
                   size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len);
 
+/* ONE OCCURRENCE OF A REPEATING EVENT MADE ITS OWN, sec 1684: the
+ * occurrence starting at `at`, as `fzn_item_skip` finds it, written as an
+ * event of its own that stands in for it (sec 1660) -- the series' UID, a
+ * RECURRENCE-ID and a start both written as the start is, its end moved
+ * by as much, and no rule, RDATE, EXDATE or EXRULE. Every other field
+ * kept, so it is the series' until it is edited. 1 with it in `out`
+ * (built in `scratch`); 0 where no occurrence starts at `at`, or it is
+ * left out; -1 for an event that does not repeat; -2 where it does not
+ * read or fit; -3 for a series with no UID, which nothing could name it
+ * by. */
+int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                    size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len);
+
 #endif /* FZN_PIM_ALARM_H */

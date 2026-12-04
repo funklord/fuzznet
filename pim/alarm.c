@@ -853,6 +853,104 @@ int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int
 	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -2;
 }
 
+/* ---- one occurrence made its own, sec 1684 ------------------------------- */
+
+/* `t` moved `seconds` on, written as it was read: `YYYYMMDD`, or
+ * `YYYYMMDDTHHMMSS` with its `Z`. Its length, or 0 for one past 9999. */
+static size_t moved_by(const fzn_content_time_t *t, int64_t seconds, char out[17])
+{
+	fzn_content_time_t u = *t;
+	int64_t wall, days, of_day;
+
+	if (!wall_of(t, &wall))
+		return 0;
+	wall += seconds;
+	days = wall >= 0 ? wall / 86400 : -((-wall + 86399) / 86400);
+	of_day = wall - days * 86400;
+	u.hour = (uint8_t)(of_day / 3600);
+	u.minute = (uint8_t)((of_day / 60) % 60);
+	u.second = (uint8_t)(of_day % 60);
+	/* SHIFTED FROM THE EPOCH'S DAY: its own day and time are the ones read
+	 * above, not `t`'s. */
+	u.year = 1970u;
+	u.month = 1u;
+	u.day = 1u;
+	return shifted(&u, days, out);
+}
+
+int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                    size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
+{
+	struct occurrences o;
+	struct item it;
+	fzn_content_time_t anchor, t, end;
+	fzn_item_builder_t b;
+	fzn_item_field_t f;
+	int64_t wall, start, own, anchor_wall;
+	int repeats = 0, found = 0, named = 0;
+	char value[17], ended[17], head[160];
+	size_t value_len, ended_len, head_len, i;
+
+	if (!body || !out_len || !read_item(body, len, 0, &it) || !it.start
+	    || !fzn_content_line_time(it.start, it.start_len, &anchor) || !wall_of(&anchor, &anchor_wall))
+		return -2;
+	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+		if (f.kind == FZN_EVENT_RULE || f.kind == FZN_EVENT_RDATE)
+			repeats = 1;
+		if (f.kind == FZN_EVENT_UID && f.value_len)
+			named = 1;
+	}
+	if (!repeats)
+		return -1;
+	if (!named)
+		return -3;
+	occurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
+	while (occurrences_next(&o, &t, &wall, &start, &own)) {
+		if (start > at)
+			break;
+		if (start == at && !excluded(body, len, 0, wall)) {
+			found = 1;
+			break;
+		}
+	}
+	if (!found)
+		return 0;
+	t.utc = anchor.utc;
+	t.has_time = anchor.has_time;
+	if (!(value_len = shifted(&t, 0, value)))
+		return -2;
+	/* ITS RECURRENCE-ID's HEAD, the start's zone and form said in it. */
+	if (it.start_tz_len > 128u)
+		return -2;
+	for (i = 0; i < it.start_tz_len; i++)
+		if (it.start_tz[i] == ';' || it.start_tz[i] == ':' || it.start_tz[i] == ',' || it.start_tz[i] == '"')
+			return -2;
+	head_len = (size_t)snprintf(head, sizeof(head), "RECURRENCE-ID%s%s%.*s", anchor.has_time ? "" : ";VALUE=DATE",
+	                            it.start_tz_len ? ";TZID=" : "", (int)it.start_tz_len,
+	                            it.start_tz_len ? (const char *)it.start_tz : "");
+	fzn_item_begin(&b, scratch, scratch_cap);
+	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+		if (f.kind == FZN_EVENT_RULE || f.kind == FZN_EVENT_RDATE || f.kind == FZN_EVENT_EXDATE
+		    || (f.kind == FZN_EVENT_OTHER
+		        && (head_is(f.type, f.type_len, "EXRULE") || head_is(f.type, f.type_len, "RECURRENCE-ID"))))
+			continue;
+		if (f.kind == FZN_EVENT_START) {
+			fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)value, value_len);
+			continue;
+		}
+		/* THE END MOVED AS FAR AS THE START, in wall-clock time. */
+		if (f.kind == FZN_EVENT_END && fzn_content_line_time(f.value, f.value_len, &end)) {
+			if (!(ended_len = moved_by(&end, wall - anchor_wall, ended)))
+				return -2;
+			fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)ended, ended_len);
+			continue;
+		}
+		fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
+	}
+	fzn_item_add(&b, FZN_EVENT_OTHER, 0u, (const uint8_t *)head, head_len, (const uint8_t *)value, value_len);
+	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -2;
+}
+
 /* ---- birthdays, sec 1648 -------------------------------------------------- */
 
 /* `n` digits at `s` as a number, or -1. */

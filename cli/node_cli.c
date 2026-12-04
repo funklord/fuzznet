@@ -288,14 +288,17 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 dismissed; refused for an item with no alarm)\n"
 	      "  notes-skip --id HEX --start SECONDS        (one occurrence of a repeating event\n"
 	      "                 left out, by its start as notes-agenda --ids gives it)\n"
+	      "  notes-detach --id HEX --start SECONDS      (one occurrence made an event of its\n"
+	      "                 own, to be changed alone; prints the new event's id)\n"
 	      "  notes-people                               (the address book: every entry by\n"
 	      "                 name, with its email and phone)\n"
 	      "  notes-mail [--kind threads]                (the mail in every folder, newest\n"
 	      "                 first: date, sender, subject; threads: replies indented)\n"
 	      "  notes-part --id HEX --index N --out PATH   (a mail's attachment N, as notes-show\n"
 	      "                 numbers them, written out alone and decoded; PATH on the\n"
-	      "                 host's own disk, as notes-file --out)\n"
-	      "  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
+	      "                 host's own disk, as notes-file --out)\n",
+	      out);
+	fputs("  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                              (notes under one, or the top level.\n"
 	      "                 A note the tree cannot reach from the top is shown there anyway\n"
 	      "                 and marked, and a note two of your hosts disagree about appears\n"
@@ -1611,7 +1614,7 @@ typedef struct cli_opts {
 	size_t import_count;
 	const char *earlier, *rule, *subject;
 	const char *index; /* notes-part: which attachment, as notes-show numbers them */
-	const char *seconds, *start; /* notes-alarm-put-off, notes-skip */
+	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach */
 	int dismiss;
 } cli_opts_t;
 
@@ -2879,6 +2882,28 @@ static int do_notes_skip(const cli_opts_t *o) {
 	const int rc = fzn_rpc_occurrence_skip(&g_call, id, (int64_t)start);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("skipped\n");
+	return 0;
+}
+
+/* notes-detach, sec 1684: one occurrence made an event of its own, named
+ * as for notes-skip; the new event's id printed, to edit it by. */
+static int do_notes_detach(const cli_opts_t *o) {
+	uint8_t id[32], made[32];
+	unsigned long long start = 0;
+	char hex[65];
+
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-detach requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (!o->start || parse_count(o->start, 999999999999ull, &start) != 0) {
+		say("notes-detach requires --start SECONDS, the occurrence's start since 1970\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_occurrence_detach(&g_call, id, (int64_t)start, made);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	fzn_hex_encode(made, 32, hex);
+	printf("%s\n", hex);
 	return 0;
 }
 
@@ -5258,6 +5283,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
 	if (strcmp(cmd, "notes-alarm-put-off") == 0) return do_notes_alarm_put_off(o);
 	if (strcmp(cmd, "notes-skip") == 0) return do_notes_skip(o);
+	if (strcmp(cmd, "notes-detach") == 0) return do_notes_detach(o);
 	if (strcmp(cmd, "notes-people") == 0) return do_notes_people();
 	if (strcmp(cmd, "notes-mail") == 0) return do_notes_mail(o);
 	if (strcmp(cmd, "notes-part") == 0) return do_notes_part(o);

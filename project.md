@@ -86,7 +86,8 @@ listener port spans (`150e3106`).
   address each chosen or filled in rather than typed (secs 1671-1679);
   an alarm put off and an occurrence skipped from the command line
   (sec 1674); the calendar turning its own months and making an event on
-  the day chosen (secs 1680, 1682).
+  the day chosen (secs 1680, 1682); one occurrence made an event of its
+  own, to be changed alone (sec 1684).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84588,3 +84589,69 @@ rebuilds everything and nothing else does. Measured in a fresh tree:
 - a touched `pim/alarm.c` compiled that one alone.
 
 `clean` names the stamp, and `.gitignore` names `/.compile-flags`.
+
+## 1684. One occurrence changed alone
+
+A weekly meeting that moves to Thursday this week, or meets in another
+room once, could not be said to. Skipping it (sec 1670) loses it, and
+editing the event changes every week. RFC 5545 says it with an
+overriding component: the series' UID and a RECURRENCE-ID naming the
+occurrence replaced (sec 3.8.4.4). fuzznet already read those on
+import, a moved occurrence standing in for its series' one on the
+agenda and the alarms (sec 1660). Nothing made one.
+
+**`set note ID detach START`** makes the occurrence that starts at
+START, as for a skip, an event of its own and answers with its id. The
+new event is in the series' folder under its title. It carries every
+field of the series except its RRULE, RDATE, EXDATE and EXRULE. Its
+start and RECURRENCE-ID are both the occurrence's, written as the
+series' start is (its TZID, `Z`, or a date, as an EXDATE is in sec
+1670). Its DTEND is moved by as far as the start, in wall-clock time.
+A DURATION is kept as it is. Until it is edited it says what the series
+said, so the agenda is unchanged but for the row's id. The edit then
+says what changed, in the notebook as any event is.
+
+**A series with no UID is given its note id as one first.** A
+RECURRENCE-ID names its series only by UID, and events made in the
+notebook have none. The note id in hex is unique and stable, as an
+alarm's UID stem is (sec 1665). Exports then carry it, which is what an
+override needs to be read by another calendar.
+
+An event that stands in for an occurrence already answers with its own
+id, since it is already that occurrence's to edit. Refusals are a
+skip's: "the event does not repeat" and "no occurrence starts then".
+The new event is skipped as a moved one is, through its series (sec
+1670).
+
+`fzn_item_detach` (`pim/alarm.h`) builds the event, and
+`fzn_rpc_occurrence_detach` is the client call. The agenda view gains
+**Change this one** beside Skip this one, offered for the same rows,
+which opens the new event as a row is opened. The command line gains
+`notes-detach --id HEX --start SECONDS`, which prints the new id (its
+usage text was split, since it passed C99's 4095-character string).
+
+**Not yet:** "this and every later one" (a series split at an
+occurrence, its RRULE given an UNTIL and the rest a series of its own)
+is not offered; Outlook and Google offer both.
+
+**Tests:**
+
+- `alarm_test` makes a Stockholm weekly meeting's summer-time week its
+  own and checks its DTSTART, DTEND and RECURRENCE-ID in Stockholm time,
+  its UID and summary kept, no RRULE or EXDATE, the RECURRENCE-ID read
+  back as the instant, and that it occurs once. It checks the refusals
+  (a skipped week, a minute past one, an event that does not repeat), a
+  series with no UID answered -3, and an all-day RDATE's day made its
+  own as a date a day long.
+- `notes_test` makes a daily standup's third day its own, checks the
+  agenda lists it by the new id, the override's iCalendar, the series
+  given its note id as a UID, the second detach answered with itself,
+  the refusals, and a skip of it through its series.
+- `rpc_test` checks the line asked, the new id read, an answer that is
+  no id refused, a refusal, and a negative start asking nothing.
+- `agenda_view_test` checks the button is offered as Skip is, opens
+  the new event and asks for the week again, and shows a refusal.
+- Live: `notes-detach` against a running fuzznetd made a day its own,
+  the agenda listed it by the new id, a second detach answered with
+  it, and a start no occurrence had, a missing `--start` and an event
+  that does not repeat were refused.
