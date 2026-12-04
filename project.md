@@ -83388,3 +83388,71 @@ and the keyboard already moves, rather than a grid drawn here.
 - a silent node.
 
 `qtty_render_test` renders the view.
+
+## 1655. A folder's mail, written out as one mbox
+
+Sec 1616 asks that every item type is read and written in a standard text
+format. Address-book entries go out as vCard (sec 1623), events and tasks
+as iCalendar (secs 1626, 1629). Mail came in from `.eml` and mbox (sec
+1636) but had no way out, so a folder of it could not move to a mail
+program or another machine except through a fuzznet host.
+
+**`get note FOLDER mbox PATH`** has the host write the folder's mail to
+PATH as one mbox, and answer `ok WRITTEN LEFT BYTES`:
+
+- **Root as well as folders.** FOLDER may be the root, all zeros, which
+  holds mail as a folder does.
+- **What goes in.** Mail only, trashed and purge-pending mail left out,
+  oldest first by its Date, else by when it was taken in. That is the
+  order a mail program appends in.
+- **Each message as it came.** Its parts set aside (sec 1640) are fetched
+  back into it, as `get note ID message PATH` does.
+- **LEFT counts what was not written.** A mail whose parts are not on
+  this host is left out and counted. The form it is held in names this
+  library's files (`X-Fuzznet-Part`), which an import anywhere refuses as
+  forged.
+- **The host writes the file.** PATH is absolute, on the host's file
+  system, as `notes-part` and `message` take it (sec 662). Only the host
+  can read the parts. The file is 0600.
+
+**The format is mboxrd** (`fzn_mail_mboxrd`, pim/mail.c), the exact
+inverse of the importer:
+
+- **The `From ` line.** It names the sender: the Return-Path, else From's
+  address, else MAILER-DAEMON for a bounce's empty `<>`. Its time is the
+  Date in UTC, else when the mail was taken in, in asctime's form.
+- **Quoting.** Every line opening `From `, `>From `, `>>From ` and so on
+  gains one `>`, which the importer takes off.
+- **Line endings.** The message ends in its own line ending (CRLF or LF),
+  then an empty line in that same ending, which the importer treats as
+  the separator rather than as part of the message.
+
+So an export imported again gives the same bytes, and the importer
+recognises every message as one already held. The single exception is a
+message whose last line had no ending, which gains one.
+
+- **Rejected: mboxo.** It quotes only `From ` and so cannot be undone
+  exactly.
+- **Rejected: a maildir.** It needs a directory of uniquely named files
+  for what is one file to hand over.
+- **Rejected: the client joining parts itself.** The parts are files only
+  the host reads, and paging a large attachment through `get note ID text`
+  would re-join it for every page.
+
+`fuzznet notes-export-mbox --parent HEX --out PATH` is the command line's
+way to it, a relative PATH made absolute where it runs. It names any mail
+left out on stderr and then exits 1.
+
+**Tests:**
+
+- `mail_test`: the `From ` line from the address and the Date in UTC,
+  quoting one deeper, CRLF kept, MAILER-DAEMON for an empty Return-Path,
+  the time given where there is no Date, a last line ended, and a write
+  refused stopping it.
+- `notes_test`: a folder of two written oldest first and re-imported as
+  the two held already, a relative path refused, and a mail with its
+  photo set aside left out and counted without the part hook, whole with
+  it.
+- `rpc_test`: the ask and the three counts.
+- `live_events` phase g1: the root folder against a real daemon, the
+  photo back in its mail.

@@ -1184,3 +1184,143 @@ size_t fzn_mail_attachments_each(const uint8_t *msg, size_t len, fzn_mail_attach
 	attach_entity(msg, len, 0, &aw);
 	return aw.count;
 }
+
+/* ---- an mbox entry written, sec 1655 ------------------------------------ */
+
+/* THE ADDRESS a header names: what its angle brackets hold, else its first
+ * word -- printable and without spaces, as a `From ` line needs it. */
+static int mbox_address(const uint8_t *head, size_t len, const char *name, char *out, size_t cap, size_t *out_len)
+{
+	static char v[1024];
+	size_t n = 0, a, b, i;
+
+	if (!fzn_mail_header(head, len, name, 0, v, sizeof(v), &n))
+		return 0;
+	for (a = 0; a < n && v[a] != '<'; a++)
+		;
+	if (a < n) {
+		for (b = ++a; b < n && v[b] != '>'; b++)
+			;
+	} else {
+		for (a = 0; a < n && (v[a] == ' ' || v[a] == '\t'); a++)
+			;
+		for (b = a; b < n && v[b] != ' ' && v[b] != '\t'; b++)
+			;
+	}
+	if (b <= a || b - a >= cap)
+		return 0;
+	for (i = a; i < b; i++)
+		if ((unsigned char)v[i] <= 0x20u || (unsigned char)v[i] >= 0x7fu)
+			return 0;
+	memcpy(out, v + a, b - a);
+	*out_len = b - a;
+	return 1;
+}
+
+/* `Www Mmm dd hh:mm:ss yyyy`, asctime's form, for seconds since 1970 UTC. */
+static size_t mbox_date(int64_t t, char out[25])
+{
+	static const char days[] = "SunMonTueWedThuFriSat", months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+	int64_t z, era, y, secs;
+	unsigned doe, yoe, doy, mp, d, m, wd;
+
+	/* YEARS 1970 TO 9999 ONLY: four digits, and no date before the first. */
+	if (t < 0 || t > 253402300799)
+		t = 0;
+	z = t / 86400;
+	secs = t % 86400;
+	wd = (unsigned)((z + 4) % 7);
+	z += 719468;
+	era = z / 146097;
+	doe = (unsigned)(z - era * 146097);
+	yoe = (doe - doe / 1460u + doe / 36524u - doe / 146096u) / 365u;
+	y = (int64_t)yoe + era * 400;
+	doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
+	mp = (5u * doy + 2u) / 153u;
+	d = doy - (153u * mp + 2u) / 5u + 1u;
+	m = mp < 10u ? mp + 3u : mp - 9u;
+	y += m <= 2u;
+	memcpy(out, days + 3u * wd, 3u);
+	out[3] = ' ';
+	memcpy(out + 4, months + 3u * (m - 1u), 3u);
+	out[7] = ' ';
+	out[8] = d < 10u ? ' ' : (char)('0' + d / 10u);
+	out[9] = (char)('0' + d % 10u);
+	out[10] = ' ';
+	out[11] = (char)('0' + secs / 36000);
+	out[12] = (char)('0' + secs / 3600 % 10);
+	out[13] = ':';
+	out[14] = (char)('0' + secs % 3600 / 600);
+	out[15] = (char)('0' + secs % 3600 / 60 % 10);
+	out[16] = ':';
+	out[17] = (char)('0' + secs % 60 / 10);
+	out[18] = (char)('0' + secs % 10);
+	out[19] = ' ';
+	out[20] = (char)('0' + y / 1000);
+	out[21] = (char)('0' + y / 100 % 10);
+	out[22] = (char)('0' + y / 10 % 10);
+	out[23] = (char)('0' + y % 10);
+	out[24] = '\0';
+	return 24u;
+}
+
+int fzn_mail_mboxrd(const uint8_t *msg, size_t len, int64_t when, fzn_mail_write_fn fn, void *ctx)
+{
+	char line[128 + 1024], sender[1024];
+	const size_t head = fzn_mail_body_at(msg, len);
+	size_t sender_len = 0, k, at, start, i;
+	const char *end = "\n";
+	int64_t utc;
+
+	if (!fn || (!msg && len))
+		return 0;
+	/* AN EMPTY RETURN-PATH, `<>`, is a bounce's: its From says more. */
+	if (!mbox_address(msg, head, "return-path", sender, sizeof(sender), &sender_len)
+	    && !mbox_address(msg, head, "from", sender, sizeof(sender), &sender_len)) {
+		memcpy(sender, "MAILER-DAEMON", 13u);
+		sender_len = 13u;
+	}
+	if (fzn_mail_date(msg, len, &utc))
+		when = utc;
+	memcpy(line, "From ", 5u);
+	memcpy(line + 5, sender, sender_len);
+	k = 5u + sender_len;
+	line[k++] = ' ';
+	k += mbox_date(when, line + k);
+	/* THE ENDING its own last line has, else its first's, else LF. */
+	if (len && msg[len - 1u] == '\n') {
+		if (len >= 2u && msg[len - 2u] == '\r')
+			end = "\r\n";
+	} else {
+		for (i = 0; i < len && msg[i] != '\n'; i++)
+			;
+		if (i < len && i > 0u && msg[i - 1u] == '\r')
+			end = "\r\n";
+	}
+	memcpy(line + k, end, strlen(end));
+	k += strlen(end);
+	if (!fn(ctx, (const uint8_t *)line, k))
+		return 0;
+	/* EACH LINE OPENING `>*From ` one `>` deeper: what is written up to
+	 * it goes first. */
+	for (start = 0, at = 0; at < len;) {
+		size_t q = at;
+
+		while (q < len && msg[q] == '>')
+			q++;
+		if (len - q >= 5u && !memcmp(msg + q, "From ", 5u)) {
+			if ((at > start && !fn(ctx, msg + start, at - start)) || !fn(ctx, (const uint8_t *)">", 1u))
+				return 0;
+			start = at;
+		}
+		while (at < len && msg[at] != '\n')
+			at++;
+		if (at < len)
+			at++;
+	}
+	if (len > start && !fn(ctx, msg + start, len - start))
+		return 0;
+	if (len && msg[len - 1u] != '\n' && !fn(ctx, (const uint8_t *)end, strlen(end)))
+		return 0;
+	return fn(ctx, (const uint8_t *)end, strlen(end));
+}

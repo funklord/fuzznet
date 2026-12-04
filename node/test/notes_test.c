@@ -30,6 +30,18 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+
+/* Whether `len` bytes at `s` hold `want` anywhere. */
+static int holds(const char *s, size_t len, const char *want, size_t want_len)
+{
+	size_t i;
+
+	for (i = 0; want_len <= len && i <= len - want_len; i++)
+		if (!memcmp(s + i, want, want_len))
+			return 1;
+	return 0;
+}
+
 static int failures;
 static int checks;
 
@@ -2369,6 +2381,33 @@ static void test_import_vcard(void)
 			CHECK(ask("list mail x") == FZN_REPLY_MALFORMED && ask("list mail 99") == FZN_REPLY_MALFORMED,
 			      "an index past the last refused");
 		}
+		/* THE FOLDER AS ONE MBOX, sec 1655: oldest first, its `From `
+		 * lines quoted, and read back as the copies it is. */
+		{
+			static char box[4096];
+			char box_path[96];
+			size_t got = 0;
+			FILE *f;
+			const char *g, *a;
+
+			snprintf(box_path, sizeof(box_path), "/tmp/fzn-notes-mbox-%ld", (long)getpid());
+			snprintf(mline, sizeof(mline), "get note %s mbox %s", folder, box_path);
+			CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u) && (f = fopen(box_path, "rb")) != NULL
+			              && (got = fread(box, 1u, sizeof(box) - 1u, f), fclose(f) == 0)
+			              && (size_t)atol(detail_of() + 4) == got,
+			      "the folder's two mails written as one mbox, its size said");
+			box[got] = '\0';
+			CHECK(!strncmp(box, "From grace@example.org Tue Dec  3 08:15:00 2024\r\nFrom: Grace", 60u)
+			              && (g = strstr(box, "w=\r\nay.\r\n\r\nFrom anna@example.org Wed Dec  4 12:00:00 2024\n")) != NULL
+			              && (a = strstr(box, "\n\n>From the start, noodles.\n\n")) != NULL && g < a,
+			      "oldest first, each From line its sender and its Date, as it came, its >From quoted again");
+			snprintf(mline, sizeof(mline), "add import %s %s", folder, box_path);
+			CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 0 0 0 0", 13u),
+			      "and it reads back as the two held already");
+			snprintf(mline, sizeof(mline), "get note %s mbox relative", folder);
+			CHECK(ask(mline) == FZN_REPLY_MALFORMED, "a relative path refused");
+			CHECK(unlink(box_path) == 0, "cleanup: the mbox");
+		}
 		for (k = 0; k < 32u && count; k++)
 			snprintf(mid + 2u * k, 3u, "%02x", hits[0].key[k]);
 		snprintf(mline, sizeof(mline), "get note %s", mid);
@@ -2463,7 +2502,14 @@ static void test_import_vcard(void)
 		      "with its file out of reach, still listed, its size not known");
 		snprintf(bline, sizeof(bline), "get note %s part 0 %s", bid, out_path);
 		CHECK(ask(bline) == FZN_REPLY_ERROR, "nor written");
+		snprintf(bline, sizeof(bline), "get note %s mbox %s", folder, out_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 1 ", 4u),
+		      "nor written into the folder's mbox: left out and counted (sec 1655)");
 		notes.fetch_part = part_fetch;
+		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u) && (f = fopen(out_path, "rb")) != NULL
+		              && (got = fread(back, 1u, sizeof(back), f), fclose(f) == 0) && got > len
+		              && holds(back, got, big, len) && !holds(back, got, "X-Fuzznet-Part", 14u),
+		      "with it, in the folder's mbox whole, its photo fetched back (sec 1655)");
 		CHECK(put_file(big_path, forged, sizeof(forged) - 1u), "fixture: a forged one");
 		snprintf(bline, sizeof(bline), "add import %s %s", folder, big_path);
 		CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 0 0 1 0 0 0", 13u) && has("unparsed"),

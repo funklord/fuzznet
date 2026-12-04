@@ -485,6 +485,13 @@ int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *
  * -- absolute, the node's own file system, as `get note ID message`
  * writes: `*size` the bytes written. */
 int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size);
+
+/* A FOLDER's MAIL AS ONE MBOX, sec 1655: written by the node to `path`
+ * (absolute, its own file system, as above), oldest first, mboxrd -- what
+ * an import reads back. `*written` the mail written, `*left_out` those
+ * whose parts are not on the node, `*bytes` the file's size. */
+int fzn_rpc_notes_mbox_write(fzn_rpc_t *c, const uint8_t folder[32], const char *path, size_t *written,
+                             size_t *left_out, uint64_t *bytes);
 /* An empty acknowledgement. `fields` is FZN_RPC_NOTES_EDIT_*; the strings are
  * read only for the fields named. */
 /* A FILE IN A FOLDER (fuzznet sec 1000): a note of type ATTACHMENT whose

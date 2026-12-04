@@ -126,4 +126,17 @@ size_t fzn_mail_attachments_each(const uint8_t *msg, size_t len, fzn_mail_attach
  * for no room or an encoding not read here. Never longer than `len`. */
 size_t fzn_mail_decode(const uint8_t *body, size_t len, const char *encoding, uint8_t *out, size_t cap);
 
+/* A WRITE of `len` bytes: 1, or 0 to stop -- the caller's file, say. */
+typedef int (*fzn_mail_write_fn)(void *ctx, const uint8_t *bytes, size_t len);
+
+/* ONE MESSAGE AS AN MBOX ENTRY, sec 1655: the mboxrd form, the inverse of
+ * what fzn_notes_import_mail reads. A `From SENDER DATE` line -- SENDER its
+ * Return-Path, else its From's address, else MAILER-DAEMON; DATE its Date
+ * in UTC, else `when` -- then the message, each line opening `From `,
+ * `>From `, `>>From `... given one more `>`, ended in its own line ending
+ * if it was not, then an empty line in that same ending. So each entry
+ * reads back as the bytes it was written from, a message that did not end
+ * its last line aside. 1, or 0 where `fn` stopped. */
+int fzn_mail_mboxrd(const uint8_t *msg, size_t len, int64_t when, fzn_mail_write_fn fn, void *ctx);
+
 #endif /* FZN_PIM_MAIL_H */

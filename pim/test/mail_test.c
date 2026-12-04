@@ -335,6 +335,64 @@ static void test_attachments(void)
 	      "an encoding not read here refused");
 }
 
+/* AN MBOX ENTRY WRITTEN, sec 1655: mboxrd, its `From ` lines quoted one
+ * deeper, ended in the message's own line ending. */
+static int gather(void *ctx, const uint8_t *bytes, size_t len)
+{
+	size_t *most = ctx;
+
+	if (out_len + len > sizeof(out) || out_len + len > *most)
+		return 0;
+	memcpy(out + out_len, bytes, len);
+	out_len += len;
+	return 1;
+}
+
+static void test_mboxrd(void)
+{
+	static const char crlf[] = "From: Grace Hopper <grace@example.org>\r\n"
+	                           "Date: Tue, 3 Dec 2024 09:15:00 +0100\r\n"
+	                           "\r\n"
+	                           "From here on\r\n"
+	                           ">From there\r\n"
+	                           "Fromage\r\n";
+	static const char lf[] = "Return-Path: <>\n"
+	                         "Subject: bounced\n"
+	                         "\n"
+	                         "no last line ending";
+	static const char want_crlf[] = "From grace@example.org Tue Dec  3 08:15:00 2024\r\n"
+	                                "From: Grace Hopper <grace@example.org>\r\n"
+	                                "Date: Tue, 3 Dec 2024 09:15:00 +0100\r\n"
+	                                "\r\n"
+	                                ">From here on\r\n"
+	                                ">>From there\r\n"
+	                                "Fromage\r\n"
+	                                "\r\n";
+	static const char want_lf[] = "From MAILER-DAEMON Wed Dec  4 12:00:00 2024\n"
+	                              "Return-Path: <>\n"
+	                              "Subject: bounced\n"
+	                              "\n"
+	                              "no last line ending\n"
+	                              "\n";
+	size_t most = sizeof(out);
+
+	out_len = 0;
+	CHECK(fzn_mail_mboxrd(M(crlf), 0, gather, &most) && out_len == sizeof(want_crlf) - 1u
+	              && !memcmp(out, want_crlf, out_len),
+	      "its sender's address and its Date in UTC on the From line, From lines quoted, CRLF kept");
+	out_len = 0;
+	CHECK(fzn_mail_mboxrd(M(lf), 1733313600, gather, &most) && out_len == sizeof(want_lf) - 1u
+	              && !memcmp(out, want_lf, out_len),
+	      "an empty Return-Path and no From: MAILER-DAEMON; no Date: the time given; its last line ended");
+	out_len = 0;
+	most = 60u;
+	CHECK(!fzn_mail_mboxrd(M(crlf), 0, gather, &most), "a write refused stops it");
+	out_len = 0;
+	most = sizeof(out);
+	CHECK(fzn_mail_mboxrd(M(lf), -5, gather, &most) && !memcmp(out, "From MAILER-DAEMON Thu Jan  1 00:00:00 1970\n", 44u),
+	      "a time before 1970 written as its first second");
+}
+
 int main(void)
 {
 	test_headers();
@@ -343,6 +401,7 @@ int main(void)
 	test_mime();
 	test_split();
 	test_attachments();
+	test_mboxrd();
 	if (failures) {
 		fprintf(stderr, "mail_test: %d of %d checks failed\n", failures, checks);
 		return 1;

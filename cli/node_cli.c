@@ -272,7 +272,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 folder as vCard 4.0 on stdout, for a phone or another\n"
 	      "                 address book; an entry not here yet is named on stderr)\n"
 	      "  notes-export-ical --parent HEX             (the events in a folder as one\n"
-	      "                 iCalendar on stdout, for a calendar application)\n"
+	      "                 iCalendar on stdout, for a calendar application)\n",
+	      out);
+	fputs("  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
+	      "                 oldest first, for a mail program; written by the host,\n"
+	      "                 PATH on its own disk, as notes-part)\n"
 	      "  notes-agenda [--duration DAYS]             (every event and task from today's\n"
 	      "                 midnight for DAYS days, 7 by default, in order, a\n"
 	      "                 repeating one each time it falls)\n"
@@ -2836,6 +2840,39 @@ static int do_notes_part(const cli_opts_t *o) {
 	return 0;
 }
 
+/* notes-export-mbox, sec 1655: a folder's mail as one mbox, written by the
+ * host -- the parts it set aside are files only it can read. */
+static int do_notes_export_mbox(const cli_opts_t *o) {
+	uint8_t parent[32];
+	char path[4096], cwd[4096];
+	size_t written = 0, left_out = 0;
+	uint64_t bytes = 0;
+
+	if (!o->parent || hex_decode(o->parent, parent, sizeof(parent)) != 0) {
+		say("notes-export-mbox requires --parent HEX, the folder (64 hex characters)\n");
+		return 1;
+	}
+	if (!o->out || !o->out[0]) {
+		say("notes-export-mbox requires --out PATH\n");
+		return 1;
+	}
+	if (o->out[0] == '/') {
+		snprintf(path, sizeof path, "%s", o->out);
+	} else if (!getcwd(cwd, sizeof cwd) || snprintf(path, sizeof path, "%s/%s", cwd, o->out) >= (int)sizeof path) {
+		say("cannot make %s absolute\n", o->out);
+		return 1;
+	}
+	const int rc = fzn_rpc_notes_mbox_write(&g_call, parent, path, &written, &left_out, &bytes);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("wrote %zu %s, %llu bytes, to %s\n", written, written == 1u ? "mail" : "mails",
+	       (unsigned long long)bytes, path);
+	/* NAMED, NOT HIDDEN: a mail whose attachments are not on the host. */
+	if (left_out)
+		say("%zu %s not written: %s attachments are not on this host\n", left_out,
+		    left_out == 1u ? "mail" : "mails", left_out == 1u ? "its" : "their");
+	return left_out ? 1 : 0;
+}
+
 static int do_notes_export(const cli_opts_t *o, int ical) {
 	static fzn_rpc_notes_list_resp_t v;
 	static char card[2 * 256 * 1024];
@@ -5136,6 +5173,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-list") == 0) return do_notes_list(o);
 	if (strcmp(cmd, "notes-export-vcard") == 0) return do_notes_export(o, 0);
 	if (strcmp(cmd, "notes-export-ical") == 0) return do_notes_export(o, 1);
+	if (strcmp(cmd, "notes-export-mbox") == 0) return do_notes_export_mbox(o);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
 	if (strcmp(cmd, "notes-people") == 0) return do_notes_people();

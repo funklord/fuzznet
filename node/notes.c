@@ -26,6 +26,7 @@
 #include "../hex/hex.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1108,6 +1109,145 @@ static int part_write(void *ctx, const fzn_mail_attachment_t *a)
 	return 0;
 }
 
+/* ---- a folder's mail as one mbox, sec 1655 ------------------------------ */
+
+struct mbox_out {
+	int fd;
+	uint64_t bytes;
+};
+
+static int mbox_write(void *ctx, const uint8_t *bytes, size_t len)
+{
+	struct mbox_out *o = ctx;
+
+	while (len) {
+		const ssize_t w = write(o->fd, bytes, len);
+
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			return 0;
+		bytes += (size_t)w;
+		len -= (size_t)w;
+		o->bytes += (uint64_t)w;
+	}
+	return 1;
+}
+
+struct mbox_row {
+	uint64_t at_ms;
+	uint32_t at;
+};
+
+static int mbox_by_date(const void *pa, const void *pb)
+{
+	const struct mbox_row *a = pa, *b = pb;
+
+	/* OLDEST FIRST, as a mail program appends; then the id. */
+	if (a->at_ms != b->at_ms)
+		return a->at_ms < b->at_ms ? -1 : 1;
+	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
+}
+
+/* `get note FOLDER mbox PATH`: the folder's mail, trashed mail left out,
+ * oldest first, each as it came -- its parts set aside fetched back --
+ * written to PATH as one mboxrd file, `ok WRITTEN LEFT BYTES`; LEFT the
+ * mail whose parts are not on this host, not written: the form it is held
+ * in names this library's files, and would not read back anywhere. The
+ * view is the one `get` loaded. */
+static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uint8_t folder[FZN_TREE_ID_LEN],
+                         const char *path, char *reply, size_t cap)
+{
+	static fzn_note_t note;
+	static char detail[96];
+	struct mbox_row *rows = NULL;
+	struct mbox_out o;
+	size_t count = 0, room = 0, i, written = 0, left_out = 0;
+	int k, ok = 1;
+
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+
+		if (node->content_type != FZN_NOTE_TYPE_MAIL || !view->mark[i]
+		    || memcmp(node->parent, folder, FZN_TREE_ID_LEN) || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED))
+			continue;
+		if (count == room) {
+			const size_t more = room ? room * 2u : 64u;
+			struct mbox_row *grown = realloc(rows, more * sizeof(*grown));
+
+			if (!grown) {
+				free(rows);
+				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
+			}
+			rows = grown;
+			room = more;
+		}
+		rows[count].at_ms = meta.created_at_ms;
+		rows[count++].at = (uint32_t)i;
+	}
+	if (count)
+		qsort(rows, count, sizeof(*rows), mbox_by_date);
+	/* 0600: the mail is as private as the store it came from. */
+	o.fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	o.bytes = 0;
+	if (o.fd < 0) {
+		free(rows);
+		return say(reply, cap, FZN_REPLY_ERROR, "cannot write that file");
+	}
+	for (i = 0; ok && i < count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		fzn_note_meta_t meta;
+		const uint8_t *body;
+		size_t body_len;
+		uint8_t *joined = NULL;
+
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK) {
+			left_out++;
+			continue;
+		}
+		body = note.text;
+		body_len = note.text_len;
+		if (fzn_mail_parts_named(note.text, note.text_len)) {
+			const size_t join_room = note.text_len + FZN_NODE_NOTES_IMPORT_ICS_MAX;
+
+			if (!n->fetch_part || !(joined = malloc(join_room))
+			    || !fzn_mail_join(note.text, note.text_len, n->fetch_part, n->part_ctx, joined, join_room,
+			                      &body_len)) {
+				free(joined);
+				left_out++;
+				continue;
+			}
+			body = joined;
+		}
+		ok = fzn_mail_mboxrd(body, body_len, (int64_t)(meta.created_at_ms / 1000u), mbox_write, &o);
+		free(joined);
+		written += ok ? 1u : 0u;
+	}
+	free(rows);
+	ok = (close(o.fd) == 0) && ok;
+	if (!ok)
+		return say(reply, cap, FZN_REPLY_ERROR, "the file did not write whole");
+	k = snprintf(detail, sizeof(detail), "%zu %zu %llu", written, left_out, (unsigned long long)o.bytes);
+	return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
+}
+
+/* The PATH after `mbox`: absolute, as `message` takes it. */
+static size_t mbox_field(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uint8_t folder[FZN_TREE_ID_LEN],
+                         const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	char name[512];
+
+	if (left == 0u || left >= sizeof(name) || memchr(at, '\0', left) || at[0] != '/')
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note FOLDER mbox PATH, PATH absolute");
+	memcpy(name, at, left);
+	name[left] = '\0';
+	return write_mbox(n, store, folder, name, reply, cap);
+}
+
 static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
                           const uint8_t id[FZN_TREE_ID_LEN], const fzn_tree_node_t *node,
                           int historical, const uint8_t *at, size_t left, char *reply,
@@ -1303,6 +1443,14 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		k = snprintf(detail, sizeof(detail), "%zu", po.size);
 		return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
 	}
+	/* `get note FOLDER mbox PATH`, sec 1655: its mail as one mbox. */
+	if (is_word(field, field_len, "mbox")) {
+		if (historical || store != &n->store)
+			return say(reply, cap, FZN_REPLY_ERROR, "only a folder of this user's own");
+		if (node->content_type != FZN_NOTE_TYPE_FOLDER)
+			return say(reply, cap, FZN_REPLY_ERROR, "not a folder");
+		return mbox_field(n, store, id, at, left, reply, cap);
+	}
 	/* `get note ID message PATH`, sec 1640: a mail as it came, its parts
 	 * set aside fetched back into it -- the file `file` writes, whole. */
 	if (is_word(field, field_len, "file") || is_word(field, field_len, "message")) {
@@ -1361,8 +1509,17 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 	const fzn_tree_node_t *node;
 	fzn_notes_err_t err;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | parts [FROM] | part N PATH]");
+	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id))
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox PATH | parts [FROM] | part N PATH]");
+	/* THE ROOT HAS NO NOTE, but it holds mail as a folder does (sec 1655). */
+	if (fzn_tree_is_root(id)) {
+		if (store != &n->store || !word(&at, &left, &w, &w_len) || !is_word(w, w_len, "mbox"))
+			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox PATH | parts [FROM] | part N PATH]");
+		err = fzn_notes_view_load(store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		return mbox_field(n, store, id, at, left, reply, cap);
+	}
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);

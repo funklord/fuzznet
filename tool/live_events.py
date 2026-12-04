@@ -27,7 +27,8 @@ One daemon over one store, and clients of its local socket:
        by name, type and decoded size -- measured from the file it was set
        aside to -- and writes it out alone, byte for byte (sec 1643)
     g1 that mail in `list mail`: its id, its time of import (it has no
-       Date), its sender's name and its subject (sec 1653)
+       Date), its sender's name and its subject (sec 1653); and its folder
+       written as one mbox, the photo fetched back into it (sec 1655)
     g2 that mail purged, its photo's file goes with it (sec 1645)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
@@ -367,6 +368,17 @@ def main(argv):
 				   or not row[1].isdigit() or abs(int(row[1]) - time.time()) > 120:
 					raise failed("g1: the mail was listed as %r" % rows[3])
 				print("livecheck: g1: the mail listed by its id, its time of import, its sender and its subject")
+
+				# g1: AND THE FOLDER AS ONE MBOX, sec 1655: the photo fetched
+				# back into the mail from the file it was set aside to.
+				box = os.path.join(scratch, "top.mbox")
+				reply = ask(sock, "get note %s mbox %s" % ("0" * 64, box))
+				with open(box, "rb") as f:
+					written = f.read()
+				if reply != "ok 1 0 %d" % len(written) or not written.startswith(b"From grace@example.org ") \
+				   or encoded not in written or b"X-Fuzznet-Part" in written:
+					raise failed("g1: the mbox answered %r, %d bytes: %r" % (reply, len(written), written[:120]))
+				print("livecheck: g1: the folder written as one mbox, the photo back in its mail")
 
 				# g2: PURGED, ITS FILE GOES WITH IT, sec 1645: held while the
 				# mail is, removed when the trash is emptied.

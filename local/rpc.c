@@ -6839,6 +6839,27 @@ int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, co
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_notes_mbox_write(fzn_rpc_t *c, const uint8_t folder[32], const char *path, size_t *written,
+                             size_t *left_out, uint64_t *bytes) {
+	char arg[96 + 512], hex[65];
+	const size_t path_len = path ? strlen(path) : 0u;
+	/* THE NODE's FILE SYSTEM, sec 662: an absolute path, on one line. */
+	if (!path_len || path[0] != '/' || path_len >= 512u || memchr(path, '\n', path_len) || memchr(path, '\r', path_len))
+		return encode_failed(c);
+	fzn_hex_encode(folder, 32, hex);
+	const int arg_len = snprintf(arg, sizeof arg, "note %s mbox %s", hex, path);
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	/* `WRITTEN LEFT BYTES`, sec 1655. */
+	if (!node_number(rest, rest_len, &at, written) || !node_number(rest, rest_len, &at, left_out)
+	    || !node_u64(rest + at, rest_len - at, bytes))
+		return unreadable(c);
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *title,
                        size_t title_len, const char *text, size_t text_len,
                        uint64_t created_at_ms, int skip_if_exists, uint16_t content_type,
