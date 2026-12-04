@@ -2322,6 +2322,34 @@ static void test_import_vcard(void)
 				              && has(" 1746090000,1746090000,0,6,") && !has("1746694800,"),
 				      "and listed as cancelled in its place, the series' own week still out (sec 1661)");
 			}
+			/* A MOVED OCCURRENCE SKIPPED, sec 1670: the series' own week
+			 * left out by an EXDATE, so it does not come back, and the
+			 * moved one trashed. */
+			{
+				char moved_id[65], sline[160];
+				const char *row;
+
+				CHECK(ask("list agenda 1746057600 1748736000") == FZN_REPLY_OK
+				              && (row = strstr(detail_of(), " 1746702000,1746702000,2,6,")) != NULL,
+				      "fixture: the moved week's row");
+				memset(moved_id, '0', 64u);
+				moved_id[64] = '\0';
+				if (row && strlen(row) >= 27u + 64u)
+					memcpy(moved_id, row + 27, 64u);
+				snprintf(sline, sizeof(sline), "set note %s skip 1746694800", moved_id);
+				CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "no occurrence"),
+				      "a moved occurrence skipped by its series' start, not its own, refused");
+				snprintf(sline, sizeof(sline), "set note %s skip 1746702000", moved_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && ask("list agenda 1746057600 1748736000") == FZN_REPLY_OK
+				              && !strncmp(detail_of(), "3 0 ", 4u) && !has("1746702000,") && !has("1746694800,")
+				              && has("1746090000,") && has("1747299600,"),
+				      "the moved week skipped: gone, and the series' own week not back");
+				snprintf(sline, sizeof(sline), "set note %s untrash", moved_id);
+				CHECK(ask(sline) == FZN_REPLY_OK, "fixture: the moved week back from the trash");
+				CHECK(ask("list agenda 1746057600 1748736000") == FZN_REPLY_OK && !strncmp(detail_of(), "4 0 ", 4u)
+				              && has(" 1746702000,") && !has("1746694800,"),
+				      "back from the trash it stands again, the series' own week still out by its EXDATE");
+			}
 			/* THE OCCURRENCE FIRST: a series arriving after its moved
 			 * occurrence is a new item, not a revision of the one held. */
 			{

@@ -84148,6 +84148,17 @@ The node refuses an
 event with no RRULE and no RDATE ("the event does not repeat"; delete
 it instead), and a START no occurrence has, or one skipped already.
 
+**A moved occurrence (sec 1660) is skipped through its series.** It
+is a note of its own, with no rule. Trashing it alone would bring back
+the series' own occurrence at the RECURRENCE-ID. So the node first
+writes the EXDATE into the held series (the event with the same UID,
+no RECURRENCE-ID, not trashed), and only then trashes the moved note.
+Done in that order, a failure part-way leaves the moved occurrence
+shown, never the old time back. With no series held, the moved note is
+only trashed. START must be the moved occurrence's own start, as its
+agenda row gives it. Untrashing the moved note brings it back, and the
+series' week stays out.
+
 `fzn_item_skip` (`pim/alarm.h`) does the writing.
 `fzn_rpc_occurrence_skip` is the client call. The agenda view gains
 **Skip this one**, enabled only when the selected row is an event's,
@@ -84161,10 +84172,6 @@ the edit is made there.
 - An RDATE in a zone other than the start's is skipped by the
   start's TZID. The match holds inside fuzznet, but an export names
   the wrong zone for that one date.
-- A moved occurrence (sec 1660) is its own note with no rule, so
-  skipping it is refused. Taking it off means trashing that note, which
-  brings back the series' own occurrence. A skip of a moved occurrence
-  should write the EXDATE into the series as well.
 - There is no un-skip. The EXDATE is visible in `get note ID ical`.
 
 **Tests:**
@@ -84175,7 +84182,10 @@ the edit is made there.
   that does not repeat is refused, and that an all-day RDATE's day is
   skipped as a date.
 - `notes_test` skips a daily standup's second day by its agenda row,
-  then checks the agenda, the EXDATE and the refusals.
+  then checks the agenda, the EXDATE and the refusals. It also skips a
+  moved week by its own start (the series' start is refused), checks
+  that neither time is listed, and untrashes the moved week to show the
+  series' own week is still out.
 - `rpc_test` checks the line asked, a refusal, and that a negative
   start asks nothing.
 - `agenda_view_test` checks that Skip this one is offered for an

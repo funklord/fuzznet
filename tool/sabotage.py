@@ -14137,6 +14137,20 @@ SABOTAGES = [
 		'a skipped occurrence stays on the agenda until the week is asked again -- sec 1670',
 	),
 	(
+		'skip-moved-series-kept',
+		'node/notes.c',
+		'\t\t\tif (series_held(n, uid, uid_len, series_id, &series)) {\n',
+		'\t\t\tif (0 && series_held(n, uid, uid_len, series_id, &series)) {\n',
+		"a moved occurrence skipped brings its series' own occurrence back -- sec 1670",
+	),
+	(
+		'skip-moved-not-trashed',
+		'node/notes.c',
+		'\t\t\terr = fzn_notes_edit(author_of(n), id, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, now(n));\n',
+		'\t\t\terr = FZN_NOTES_OK;\n',
+		'a moved occurrence skipped is still listed -- sec 1670',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

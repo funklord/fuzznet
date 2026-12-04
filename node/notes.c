@@ -53,6 +53,10 @@ static fzn_notes_err_t read_note(const fzn_node_notes_t *n, const fzn_notes_stor
                                  fzn_note_t *note);
 /* Below: the host's zone for a floating time, sec 1632. */
 static const fzn_tz_t *host_zone(void);
+static int item_uid(const uint8_t *body, size_t len, int task, const uint8_t **uid, size_t *uid_len);
+/* THE LONGEST UID an occurrence moved out is matched by (sec 1660); a
+ * longer one's series keeps that occurrence. */
+#define MOVED_UID_MAX 255u
 
 /* Every note's payload, opened (sec 514): one at a time, read and done. */
 static uint8_t payload_buf[FZN_NOTE_PAYLOAD_MAX];
@@ -537,6 +541,51 @@ static size_t add_attachment(fzn_node_notes_t *n, const uint8_t *at, size_t left
 	return answer(reply, cap, FZN_REPLY_OK, hex, sizeof(hex));
 }
 
+/* ---- a moved occurrence skipped, sec 1670 -------------------------------- */
+
+/* THE SERIES a moved occurrence stands in for: the held event, not
+ * trashed, with its UID and no RECURRENCE-ID -- its id, and its text in
+ * `series`. Reading it reads over the payload any other note was read
+ * into. */
+static int series_held(fzn_node_notes_t *n, const uint8_t *uid, size_t uid_len, uint8_t id[FZN_TREE_ID_LEN],
+                       fzn_note_t *series)
+{
+	size_t i;
+
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		fzn_note_meta_t meta;
+		const uint8_t *u;
+		size_t u_len;
+		int64_t at;
+
+		if (node->content_type != FZN_NOTE_TYPE_EVENT || !view->mark[i]
+		    || fzn_notes_purge_pending(&n->store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, &n->store, node, &meta, series) != FZN_NOTES_OK
+		    || fzn_item_recurrence_id(series->text, series->text_len, 0, host_zone(), &at)
+		    || !item_uid(series->text, series->text_len, 0, &u, &u_len) || u_len != uid_len
+		    || memcmp(u, uid, uid_len) != 0)
+			continue;
+		memcpy(id, node->id, FZN_TREE_ID_LEN);
+		return 1;
+	}
+	return 0;
+}
+
+/* Whether an occurrence starts at `*(int64_t *)ctx`, told as -1 there. */
+static int starts_then(void *ctx, int64_t start, int64_t end, int all_day)
+{
+	int64_t *want = ctx;
+
+	(void)end;
+	(void)all_day;
+	if (start != *want)
+		return 0;
+	*want = -1;
+	return 1;
+}
+
 /* ---- set ----------------------------------------------------------------- */
 
 static size_t set_text(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN],
@@ -706,7 +755,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		const fzn_tree_node_t *node;
 		fzn_note_meta_t meta;
 		size_t idx = 0, skipped_len = 0, k;
-		int64_t start = 0;
+		int64_t start = 0, moved_from;
 		int got;
 
 		if (!word(&at, &left, &w, &w_len) || left || w_len > 12u)
@@ -729,6 +778,40 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		err = read_note(n, &n->store, node, &meta, &note);
 		if (err != FZN_NOTES_OK)
 			return refuse(reply, cap, err);
+		/* A MOVED OCCURRENCE (sec 1660) is its own note: its series'
+		 * occurrence is left out first, so nothing comes back, and then
+		 * the moved one trashed. With no series held, only trashed. */
+		if (fzn_item_recurrence_id(note.text, note.text_len, 0, host_zone(), &moved_from)) {
+			static fzn_note_t series;
+			uint8_t uid[MOVED_UID_MAX], series_id[FZN_TREE_ID_LEN];
+			const uint8_t *u;
+			size_t uid_len;
+			int64_t want = start;
+
+			(void)fzn_item_occurrences(note.text, note.text_len, 0, host_zone(), start, start + 1, starts_then,
+			                           &want);
+			if (want != -1)
+				return say(reply, cap, FZN_REPLY_ERROR, "no occurrence starts then");
+			if (!item_uid(note.text, note.text_len, 0, &u, &uid_len) || uid_len > MOVED_UID_MAX)
+				return say(reply, cap, FZN_REPLY_ERROR, "the moved occurrence names no series");
+			memcpy(uid, u, uid_len);
+			if (series_held(n, uid, uid_len, series_id, &series)) {
+				got = fzn_item_skip(series.text, series.text_len, host_zone(), moved_from, scratch,
+				                    sizeof(scratch), skipped, sizeof(skipped), &skipped_len);
+				if (got < 0)
+					return say(reply, cap, FZN_REPLY_ERROR, "the series' fields do not read or fit");
+				if (got == 1) {
+					memset(&with, 0, sizeof(with));
+					with.text = skipped;
+					with.text_len = skipped_len;
+					err = fzn_notes_edit(author_of(n), series_id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
+					if (err != FZN_NOTES_OK)
+						return refuse(reply, cap, err);
+				}
+			}
+			err = fzn_notes_edit(author_of(n), id, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, now(n));
+			return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
+		}
 		got = fzn_item_skip(note.text, note.text_len, host_zone(), start, scratch, sizeof(scratch), skipped,
 		                    sizeof(skipped), &skipped_len);
 		if (got == -1)
@@ -4142,10 +4225,6 @@ static struct {
 } alarm_cache;
 
 /* ---- occurrences moved out of a series, sec 1660 ------------------------- */
-
-/* THE LONGEST UID an occurrence moved out is matched by; a longer one's
- * series keeps that occurrence. */
-#define MOVED_UID_MAX 255u
 
 struct moved_one {
 	int64_t at;
