@@ -474,6 +474,17 @@ static void test_every_chooser_is_the_hooked_kind(void)
 				hooked++;
 		}
 		CHECK(combos >= 5 && hooked == combos, "a chooser of the notebook is not the hooked kind");
+		/* AND A FIELD ROW's KIND, made only once an item opens as rows
+		 * (sec 1634): the check above, with none open, could not see it. */
+		combos = hooked = 0;
+		if (w.new_person(QStringLiteral("Grace Hopper")))
+			w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+		for (QComboBox *c : w.findChildren<QComboBox *>(QStringLiteral("field_kind"))) {
+			combos++;
+			if (dynamic_cast<fzn_combo_box *>(c))
+				hooked++;
+		}
+		CHECK(combos == 1 && hooked == 1, "a field row's kind is not the hooked kind");
 	}
 }
 

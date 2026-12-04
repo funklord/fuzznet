@@ -340,7 +340,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	size_t n, k;
 	auto *row = new QWidget(m_fields);
 	auto *line = new flow_row();
-	auto *chooser = new QComboBox(row);
+	auto *chooser = new fzn_combo_box(row);
 	auto *type_edit = new QLineEdit(type, row);
 	auto *pref = new QCheckBox(QStringLiteral("Preferred"), row);
 	auto *value_edit = new QLineEdit(value, row);

@@ -14186,6 +14186,13 @@ SABOTAGES = [
 		'a date chooser opens a popup window, which aborts the app under TalkBack -- sec 1671',
 	),
 	(
+		'field-kind-unhooked',
+		'gui/notebook_view.cpp',
+		'\tauto *chooser = new fzn_combo_box(row);\n',
+		'\tauto *chooser = new QComboBox(row);\n',
+		"a field row's kind opens Qt's own list, past the host's hook -- sec 1357",
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

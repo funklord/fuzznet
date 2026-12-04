@@ -84221,6 +84221,14 @@ the time.
   date steps as a spin box, and a terminal draws both choosers through
   qtty's spin-box support.
 
+**Found on the way:** a field row's kind chooser (sec 1634) was a plain
+QComboBox, not the `fzn_combo_box` that sec 1357 requires of every
+chooser. So on an Android phone under TalkBack, choosing a field's kind
+opened Qt's own popup list, the abort sec 1357 exists for, past the
+host's hook. The notebook's check that every chooser is the hooked kind
+ran with no item open, so it never met a row. It is the hooked kind
+now, and the check opens an entry and adds a row first.
+
 **Not yet:** a rule chooser ("every week on Monday"). It needs RRULE's
 common shapes picked from a short list, with anything else kept as
 typed. A zone chooser is also not done: the TZID is still the type
