@@ -83981,3 +83981,42 @@ still not said at start (sec 1632).
     ACKNOWLEDGED and the snooze;
   - it is then dismissed;
   - a bad id or time is refused.
+
+## 1666. An invitation's calendar added from its mail
+
+A meeting invitation arrives as a mail carrying a `text/calendar` part
+(iTIP, RFC 5546). Since sec 1643 the notebook listed that part and could
+save it, but adding the meeting to the calendar meant three steps:
+save it to a file, find the file, and import it. The same was true of a
+card sent as a `.vcf`.
+
+**The attachments bar now offers "Add to calendar"** for a part typed
+`text/calendar` or `application/ics`, and **"Add to address book"** for
+`text/vcard`, `text/x-vcard` or `text/directory`. A part of any other
+type offers nothing. The node writes the part to a fresh name in the
+app's cache, as a save does (sec 1569). It then imports that file into
+the folder open, by the same paged `add import` the Import button uses,
+and the report says the same things. The cache file goes when the
+import ends.
+
+**This closes the loop for updates and cancellations without mail
+transport.** The import matches by UID and RECURRENCE-ID (sec 1659),
+which is global across the notes, not per folder. So the organiser's
+later mail moving the meeting, or calling it off with a higher SEQUENCE
+and STATUS:CANCELLED (sec 1661), replaces the meeting held wherever it
+was put. Adding the same invitation twice holds it once.
+
+**What it does not do:** answer the invitation. A reply (iTIP REPLY,
+the attendee's PARTSTAT) has to be sent, and sending mail is the
+holder's open question (sec 1616, mail transport). The METHOD line is
+read as any other line and does not change what is imported.
+
+**Tests:** `notebook_view_test` imports an invitation with a calendar
+part and a text part. It checks that:
+
+- the calendar part offers Add to calendar;
+- the text part offers nothing and is not imported;
+- the meeting is added beside the mail, and adding it again holds it
+  once;
+- a later mail's part, with a higher SEQUENCE and the meeting moved,
+  replaces the meeting held, and the report says so.

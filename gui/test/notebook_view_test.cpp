@@ -823,6 +823,92 @@ static void test_a_mails_attachment_is_saved(void)
 	(void)remove(out);
 }
 
+/* AN INVITATION ADDED TO THE CALENDAR, sec 1666: a mail's calendar part
+ * imported into the folder open; a later mail's moved meeting replacing
+ * it; a part of another type offered nothing. */
+static bool write_eml(const char *path, const char *eml)
+{
+	FILE *f = fopen(path, "wb");
+	const size_t n = strlen(eml);
+
+	return f && fwrite(eml, 1u, n, f) == n && fclose(f) == 0;
+}
+
+static int listed_with(fzn_notebook_view &w, const QString &text)
+{
+	int i, n = 0;
+
+	for (i = 0; i < w.list()->count(); i++)
+		if (w.list()->item(i)->text().contains(text))
+			n++;
+	return n;
+}
+
+static int listed_row(fzn_notebook_view &w, const QString &text)
+{
+	int i;
+
+	for (i = 0; i < w.list()->count(); i++)
+		if (w.list()->item(i)->text().contains(text))
+			return i;
+	return -1;
+}
+
+static void test_an_invitation_is_added_to_the_calendar(void)
+{
+	static const char first[] =
+	        "From: Ada <ada@example.org>\r\nSubject: Invitation: Board\r\nMessage-ID: <inv-1@example.org>\r\n"
+	        "Content-Type: multipart/mixed; boundary=b\r\n\r\n"
+	        "--b\r\nContent-Type: text/plain\r\n\r\nPlease come.\r\n"
+	        "--b\r\nContent-Type: text/calendar; method=REQUEST\r\nContent-Disposition: attachment; filename=invite.ics\r\n\r\n"
+	        "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:board@example.org\r\nSEQUENCE:0\r\n"
+	        "DTSTART:20300301T090000Z\r\nSUMMARY:Board meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	        "--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=agenda.txt\r\n\r\n"
+	        "items\r\n--b--\r\n";
+	static const char moved[] =
+	        "From: Ada <ada@example.org>\r\nSubject: Updated: Board\r\nMessage-ID: <inv-2@example.org>\r\n"
+	        "Content-Type: multipart/mixed; boundary=b\r\n\r\n"
+	        "--b\r\nContent-Type: text/calendar; method=REQUEST\r\nContent-Disposition: attachment; filename=invite.ics\r\n\r\n"
+	        "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:board@example.org\r\nSEQUENCE:1\r\n"
+	        "DTSTART:20300301T100000Z\r\nSUMMARY:Board meeting moved\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	        "--b--\r\n";
+	QStringList log;
+	char path[64];
+	int row;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	w.set_log([&log](const QString &l) { log << l; });
+	snprintf(path, sizeof(path), "/tmp/fzn-view-invite-%ld.eml", (long)getpid());
+	CHECK(write_eml(path, first) && w.import_file(QString::fromLatin1(path)) && w.list()->count() == 1
+	              && w.open_note(w.listed_ids().value(0)),
+	      "fixture: an invitation opened");
+	auto *parts = w.findChild<QComboBox *>(QStringLiteral("mail_parts"));
+	auto *add = w.findChild<QPushButton *>(QStringLiteral("import_part"));
+	CHECK(parts && add && parts->count() == 2 && parts->currentIndex() == 0 && add->isVisibleTo(&w)
+	              && add->text() == QStringLiteral("Add to calendar"),
+	      "its calendar part offers Add to calendar");
+	if (parts)
+		parts->setCurrentIndex(1);
+	CHECK(add && !add->isVisibleTo(&w) && !w.import_part(1), "a text part offers nothing, and is not imported");
+	if (parts)
+		parts->setCurrentIndex(0);
+	log.clear();
+	CHECK(w.import_part(0) && w.list()->count() == 2 && listed_with(w, QStringLiteral("Board meeting")) == 1
+	              && log.join(QLatin1Char('\n')).contains(QStringLiteral("Imported 1 note(s)")),
+	      "added: the meeting beside the mail");
+	CHECK(w.import_part(0) && w.list()->count() == 2, "added again: held already, not twice");
+	CHECK(write_eml(path, moved) && w.import_file(QString::fromLatin1(path)) && w.list()->count() == 3,
+	      "fixture: the update arrives");
+	row = listed_row(w, QStringLiteral("Updated: Board"));
+	log.clear();
+	CHECK(row >= 0 && w.open_note(w.listed_ids().value(row)) && w.import_part(0) && w.list()->count() == 3
+	              && listed_with(w, QStringLiteral("Board meeting moved")) == 1
+	              && log.join(QLatin1Char('\n')).contains(QStringLiteral("replaced by a later revision")),
+	      "the update's part replaces the meeting held, said so");
+	(void)remove(path);
+}
+
 /* A FOLDER EXPORTED, secs 1655-1656: its mail as an mbox, its address
  * book as a .vcf, its calendar as an .ics, the kind it holds most of
  * offered first, a phone's picked place through a staged copy. */
@@ -2046,6 +2132,7 @@ int main(int argc, char **argv)
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();
 	test_a_mails_attachment_is_saved();
+	test_an_invitation_is_added_to_the_calendar();
 	test_a_folder_is_exported();
 	test_an_alarm_is_said();
 	test_a_task_is_marked_done();

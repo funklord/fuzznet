@@ -112,6 +112,13 @@ public:
 	 * ask with a file dialog, named as the sender named it. Whether it was
 	 * written. */
 	bool save_part(int index, const QString &path);
+	/* THE OPEN MAIL's ATTACHMENT `index` IMPORTED, sec 1666: an
+	 * invitation's calendar, or a card, into the folder open, by the
+	 * same import as a file's -- so a meeting moved or called off by a
+	 * later mail replaces the one held (secs 1659, 1661). Offered as Add
+	 * to calendar or Add to address book for those types only. Whether it
+	 * was imported. */
+	bool import_part(int index);
 	void set_alarm(std::function<void(const QString &id, const QString &title)> alarm)
 	{
 		m_alarm = std::move(alarm);
@@ -312,11 +319,12 @@ private:
 	QWidget *m_parts_bar;
 	QComboBox *m_parts;
 	QPushButton *m_save_part;
+	QPushButton *m_import_part;
 	QString m_parts_note;
 	/* WHEN A CLICK LAST ENTERED A FOLDER, sec 1651: the double click's
 	 * activation after it is no second act. */
 	qint64 m_entered_at = 0;
-	QStringList m_part_names;
+	QStringList m_part_names, m_part_types;
 	bool m_lines_shown = false;
 	bool m_syncing = false;
 	/* WHAT THE ROWS STAND FOR: the lines, the note and whether it could be
@@ -333,6 +341,12 @@ private:
 	void show_item_form();
 	/* The attachments row for the open note: a mail's listed, else hidden. */
 	void show_parts(bool mail);
+	/* The import button named for the chosen part's type, or hidden. */
+	void show_import_part();
+	/* `add import` of a node-side path into the folder open, a page at a
+	 * time, what came and what did not said: import_file's and
+	 * import_part's one way in. */
+	bool import_node_path(const QString &node_path);
 	bool m_archived = false;
 	/* The open note's flags, as `get note` gave them. */
 	unsigned m_flags = 0;

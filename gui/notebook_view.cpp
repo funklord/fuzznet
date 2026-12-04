@@ -570,11 +570,20 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		m_parts->setAccessibleName(QStringLiteral("Attachments"));
 		m_save_part = new QPushButton(QStringLiteral("Save attachment..."), m_parts_bar);
 		m_save_part->setObjectName(QStringLiteral("save_part"));
+		/* ADD TO CALENDAR, sec 1666: shown for an invitation's
+		 * calendar or a card only. */
+		m_import_part = new QPushButton(QStringLiteral("Add to calendar"), m_parts_bar);
+		m_import_part->setObjectName(QStringLiteral("import_part"));
+		m_import_part->hide();
 		row->addWidget(m_parts, 1);
+		row->addWidget(m_import_part);
 		row->addWidget(m_save_part);
 		m_parts_bar->setLayout(row);
 		m_parts_bar->hide();
 		connect(m_save_part, &QPushButton::clicked, this, [this]() { save_part(m_parts->currentIndex(), QString()); });
+		connect(m_import_part, &QPushButton::clicked, this, [this]() { import_part(m_parts->currentIndex()); });
+		connect(m_parts, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		        [this](int) { show_import_part(); });
 	}
 	m_new_note = new QPushButton(QStringLiteral("New note"), this);
 	m_new_folder = new QPushButton(QStringLiteral("New folder"), this);
@@ -987,6 +996,7 @@ void fzn_notebook_view::show_parts(bool mail)
 	m_parts_note = m_open;
 	m_parts->clear();
 	m_part_names.clear();
+	m_part_types.clear();
 	if (fzn_rpc_note_parts(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), parts,
 	                       sizeof(parts) / sizeof(parts[0]), &count, &total)
 	            != FZN_RPC_OK
@@ -998,6 +1008,7 @@ void fzn_notebook_view::show_parts(bool mail)
 		const QString name = QString::fromUtf8(parts[i].name, (int)parts[i].name_len);
 
 		m_part_names << name;
+		m_part_types << QString::fromUtf8(parts[i].type).toLower();
 		m_parts->addItem(QStringLiteral("%1 (%2, %3)")
 		                         .arg(name.isEmpty() ? QStringLiteral("unnamed") : name,
 		                              QString::fromUtf8(parts[i].type),
@@ -1005,6 +1016,59 @@ void fzn_notebook_view::show_parts(bool mail)
 		                                                                         : fzn_size_words(parts[i].size)));
 	}
 	m_parts_bar->show();
+	show_import_part();
+}
+
+/* WHAT A PART ADDS TO, by its type: a calendar, an address book, or
+ * nothing an import reads. */
+static QString part_adds_to(const QString &type)
+{
+	if (type == QLatin1String("text/calendar") || type == QLatin1String("application/ics"))
+		return QStringLiteral("calendar");
+	if (type == QLatin1String("text/vcard") || type == QLatin1String("text/x-vcard")
+	    || type == QLatin1String("text/directory"))
+		return QStringLiteral("address book");
+	return QString();
+}
+
+void fzn_notebook_view::show_import_part()
+{
+	const QString to = part_adds_to(m_part_types.value(m_parts->currentIndex()));
+
+	m_import_part->setText(QStringLiteral("Add to %1").arg(to));
+	m_import_part->setVisible(!to.isEmpty() && !shared());
+}
+
+bool fzn_notebook_view::import_part(int index)
+{
+	const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
+	QTemporaryFile staged(fzn_staged_template("part"));
+	uint64_t size = 0;
+
+	if (!m_is_mail || shared() || idb.size() != 32 || index < 0 || index >= m_part_types.size()
+	    || part_adds_to(m_part_types.value(index)).isEmpty())
+		return false;
+	/* THE NODE WRITES IT to a fresh name in the cache -- reserved, then
+	 * freed, since the node writes no file over one (sec 1569) -- which it
+	 * then imports and the QTemporaryFile removes. */
+	QString node_path;
+	if (staged.open()) {
+		staged.close();
+		node_path = staged.fileName();
+		QFile::remove(node_path);
+	}
+	const QByteArray at = node_path.toUtf8();
+	if (node_path.isEmpty()
+	    || fzn_rpc_note_part_write(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), (size_t)index,
+	                               at.constData(), &size)
+	               != FZN_RPC_OK) {
+		fail(QStringLiteral("The attachment was not added: %1")
+		             .arg(node_path.isEmpty()   ? QStringLiteral("no place to stage it")
+		                  : m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+		                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	return import_node_path(node_path);
 }
 
 bool fzn_notebook_view::save_part(int index, const QString &path)
@@ -2531,12 +2595,6 @@ bool fzn_notebook_view::empty_trash()
 
 bool fzn_notebook_view::import_file(const QString &path)
 {
-	/* IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED, summed over the
-	 * pages, and the refused named as they came. */
-	qulonglong sum[7] = { 0, 0, 0, 0, 0, 0, 0 };
-	QStringList refused;
-	qulonglong from = 0;
-	int page;
 	QTemporaryFile staged(fzn_staged_template("import"));
 
 	if (shared() || path.isEmpty())
@@ -2548,6 +2606,18 @@ bool fzn_notebook_view::import_file(const QString &path)
 		fail(QStringLiteral("Nothing was imported: %1 could not be read.").arg(fzn_picked_name(path)));
 		return false;
 	}
+	return import_node_path(node_path);
+}
+
+bool fzn_notebook_view::import_node_path(const QString &node_path)
+{
+	/* IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED, summed over the
+	 * pages, and the refused named as they came. */
+	qulonglong sum[7] = { 0, 0, 0, 0, 0, 0, 0 };
+	QStringList refused;
+	qulonglong from = 0;
+	int page;
+
 	/* A PAGE AT A TIME, sec 991: `... ATTACHED UPDATED NEXT REASON,NAME ...`, NEXT
 	 * the FROM to ask again with, 0 when done -- so the node answers its
 	 * other callers between pages of a large export. */
