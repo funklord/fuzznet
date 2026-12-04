@@ -83457,6 +83457,12 @@ left out on stderr and then exits 1.
 - `rpc_test`: the ask and the three counts.
 - `live_events` phase g1: the root folder against a real daemon, the
   photo back in its mail.
+- `mail_fuzz`, property 5: every message, mutated or random, written as
+  an entry. The check reads it back as the importer does, but is written
+  apart from the writer: a `From ` line of printable words, no later line
+  opening `From `, and the message again. Over 20000 cases about 2200
+  have a line quoted, with a floor on that count. Breaking the quoting
+  fails it at the fourth case.
 
 ## 1656. A folder exported from the notebook, as mbox, vCard or iCalendar
 

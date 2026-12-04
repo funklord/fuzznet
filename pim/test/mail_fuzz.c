@@ -18,6 +18,11 @@
  *   4. AN ATTACHMENT IS WHAT IT SAYS, sec 1643: each listed in place
  *      decodes to exactly the size the list gave, in a room that size and
  *      not one byte less; a split message lists as many as it came with.
+ *   5. AN MBOX ENTRY READS BACK, sec 1655: its first line a `From ` line
+ *      of printable words, no later line opening `From ` -- where an
+ *      import would split it -- and, its separator taken off and one `>`
+ *      off each quoted line as fzn_notes_import_mail does, the message
+ *      again, its last line ended if it was not.
  *
  * Floors: enough mutated messages must still give their text, and enough
  * must be refused, or the run tested only one side.
@@ -51,13 +56,79 @@ static const char *const seeds[] = {
 	"Content-Transfer-Encoding: base64\r\n\r\n/9j/4AAQ\r\nSkZJRg==\r\n"
 	"--x\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"a/b.txt\"\r\n"
 	"Content-Transfer-Encoding: quoted-printable\r\n\r\na=3Db=\r\nc\r\n--x--\r\n",
+	/* PROPERTY 5's: lines an mbox must quote, at every depth, and one it
+	 * must not. */
+	"Return-Path: <>\nFrom: Anna <anna@example.org>\n\nFrom the start\n>From a reply\n>>From before\n"
+	"Fromage\n\nFrom after a blank\n",
 };
 
 static const char splice[] = "\r\n=?-:;\" \t_<>()b=Q?B";
 
 struct coverage {
-	unsigned long text, refused, split, attached;
+	unsigned long text, refused, split, attached, quoted;
 };
+
+/* PROPERTY 5: an entry gathered, bounded. */
+static uint8_t entry[2u * MSG_MAX + 2048u];
+static size_t entry_len;
+
+static int gather(void *ctx, const uint8_t *bytes, size_t len)
+{
+	(void)ctx;
+	if (len > sizeof(entry) - entry_len)
+		return 0;
+	memcpy(entry + entry_len, bytes, len);
+	entry_len += len;
+	return 1;
+}
+
+static int is_from(const uint8_t *s, size_t len, size_t at)
+{
+	return len - at >= 5u && memcmp(s + at, "From ", 5u) == 0;
+}
+
+/* The importer's reading of one entry, written apart from the writer: 1
+ * when it is `msg` again, `*quoted` set when a line was given back. */
+static int reads_back(const uint8_t *msg, size_t len, int *quoted)
+{
+	static uint8_t back[2u * MSG_MAX + 2048u];
+	size_t at = 0, k = 0, i;
+
+	while (at < entry_len && entry[at] != '\n')
+		at++;
+	if (at == entry_len || !is_from(entry, entry_len, 0))
+		return 0;
+	for (i = 5; i < at; i++)
+		if ((entry[i] < 0x20u || entry[i] >= 0x7fu) && !(entry[i] == '\r' && i + 1u == at))
+			return 0;
+	for (at++; at < entry_len;) {
+		size_t end = at, q = at;
+
+		while (end < entry_len && entry[end] != '\n')
+			end++;
+		end = end < entry_len ? end + 1u : end;
+		if (is_from(entry, entry_len, at))
+			return 0;
+		while (q < end && entry[q] == '>')
+			q++;
+		if (q > at && is_from(entry, entry_len, q)) {
+			at++;
+			*quoted = 1;
+		}
+		memcpy(back + k, entry + at, end - at);
+		k += end - at;
+		at = end;
+	}
+	if (k >= 4u && !memcmp(back + k - 4u, "\r\n\r\n", 4u))
+		k -= 2u;
+	else if (k >= 2u && back[k - 2u] == '\n' && back[k - 1u] == '\n')
+		k -= 1u;
+	if (msg[len - 1u] == '\n')
+		return k == len && !memcmp(back, msg, len);
+	/* ITS LAST LINE ENDED: one LF or CRLF more, and nothing else. */
+	return k > len && k - len <= 2u && !memcmp(back, msg, len) && back[k - 1u] == '\n'
+	       && (k - len == 1u || back[len] == '\r');
+}
 
 /* PROPERTY 4: each attachment in place decoded in exactly its room. */
 static int attachment_bad;
@@ -206,6 +277,16 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 		return 1;
 	if (attachments_checked)
 		cov->attached++;
+	if (len) {
+		int quoted = 0;
+
+		entry_len = 0;
+		if (!fzn_mail_mboxrd(msg, len, ((int64_t)next(&s) << 8) - ((int64_t)1 << 30), gather, NULL)
+		    || !reads_back(msg, len, &quoted))
+			return 1;
+		if (quoted)
+			cov->quoted++;
+	}
 	cap = 1u + next(&s) % ROOM;
 	(void)fzn_mail_body_at(msg, len);
 	memset(room, CANARY, sizeof(room));
@@ -251,7 +332,7 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 int main(int argc, char **argv)
 {
 	unsigned long cases = FUZZ_DEFAULT_CASES, c;
-	struct coverage cov = { 0, 0, 0, 0 };
+	struct coverage cov = { 0, 0, 0, 0, 0 };
 
 	if (argc > 1) {
 		cases = strtoul(argv[1], NULL, 10);
@@ -270,14 +351,15 @@ int main(int argc, char **argv)
 			return 1;
 		}
 	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 8u) || cov.split < floor_of(cases, 16u)
-	    || cov.attached < floor_of(cases, 16u)) {
+	    || cov.attached < floor_of(cases, 16u) || cov.quoted < floor_of(cases, 64u)) {
 		printf("mail_fuzz: REACHED TOO LITTLE -- %lu texts read, %lu refused, %lu split, %lu with attachments "
-		       "decoded in %lu cases.\n",
-		       cov.text, cov.refused, cov.split, cov.attached, cases);
+		       "decoded, %lu with a From line quoted in %lu cases.\n",
+		       cov.text, cov.refused, cov.split, cov.attached, cov.quoted, cases);
 		return 1;
 	}
 	printf("mail_fuzz: %lu cases, %lu texts read and read again the same in their own room, %lu refused, "
-	       "%lu split and joined back whole, %lu with attachments decoded to their size\n",
-	       cases, cov.text, cov.refused, cov.split, cov.attached);
+	       "%lu split and joined back whole, %lu with attachments decoded to their size, every one read back "
+	       "from an mbox entry, %lu with a From line quoted\n",
+	       cases, cov.text, cov.refused, cov.split, cov.attached, cov.quoted);
 	return 0;
 }
