@@ -48,6 +48,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
+#include <QDate>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -147,6 +148,9 @@ public:
 	/* A calendar event, sec 1628: made on today's date, all day, its fields
 	 * then edited as lines. */
 	bool new_event(const QString &summary);
+	/* AND ON A DAY CHOSEN, sec 1682 -- the calendar's "New event on this
+	 * day" -- all day on `day`, saved so; then edited as the other is. */
+	bool new_event(const QString &summary, const QDate &day);
 	/* A task, sec 1629: made with no fields, then edited as lines. */
 	bool new_task(const QString &summary);
 	/* CHECKLISTS, sec 442: a list's items are lines `[ ] text` and

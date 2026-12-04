@@ -14347,6 +14347,20 @@ SABOTAGES = [
 		'the attachments chooser asks for its longest name, and a phone scrolls sideways -- sec 1681',
 	),
 	(
+		'calendar-new-event-today',
+		'gui/calendar_view.cpp',
+		'\tm_new_event(chosen());\n',
+		'\tm_new_event(QDate::currentDate());\n',
+		'New event on this day makes it today, whatever day was chosen -- sec 1682',
+	),
+	(
+		'notebook-event-day-unsaved',
+		'gui/notebook_view.cpp',
+		'\tm_body->setPlainText(QStringLiteral("start: %1").arg(day.toString(QStringLiteral("yyyyMMdd"))));\n',
+		'',
+		'an event made on a day chosen starts today -- sec 1682',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

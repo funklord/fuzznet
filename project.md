@@ -77,7 +77,16 @@ listener port spans (`150e3106`).
   its series standing in for it on the agenda and the alarms (sec 1660);
   a cancelled one struck through and silent (sec 1661); the mail in
   conversations (sec 1662); a note opened from any view shown in its
-  folder (sec 1663).
+  folder (sec 1663); an event's RDATEs among its occurrences (sec 1664);
+  an alarm put off or dismissed (sec 1665); an invitation added from a
+  mail (sec 1666); a vendor's `/`-prefixed zone read (sec 1667); tasks
+  by priority and subtasks under their parent (secs 1668, 1669); one
+  occurrence skipped, a moved one through its series (sec 1670); a
+  row's time, rule, reminder, birthday, zone, priority, description and
+  address each chosen or filled in rather than typed (secs 1671-1679);
+  an alarm put off and an occurrence skipped from the command line
+  (sec 1674); the calendar turning its own months and making an event on
+  the day chosen (secs 1680, 1682).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84531,3 +84540,25 @@ fuzzypickles checked sec 1666 on a phone 1080 px wide (inbox
   `notebook_view_test` checks that the row needs less than a part's
   whole name beside its button. That check failed with the old row and
   chooser restored.
+
+## 1682. A new event on the day chosen
+
+The calendar (sec 1654) showed a month and the day chosen, but an event
+could only be made from the notebook's New event. That makes one today,
+whose date the person then moves (sec 1671). Every calendar lets a
+person pick the day first.
+
+**The calendar offers "New event on this day"** once the host sets
+`set_new_event`. It then hands the host the day chosen. The calendar
+view does not know which calendar folder the event belongs in, so the
+host makes it there with **`fzn_notebook_view::new_event(summary,
+day)`**. That makes the event as New event does, then saves its start
+as that day, all day, for the person to edit. Without the host's
+callback, the button is not shown.
+
+**Tests:**
+
+- `calendar_view_test`: the button is not offered with no host to
+  take it, and clicked, it hands the host the day chosen.
+- `notebook_view_test`: an event made on a day is saved as starting
+  that day, all day, and one on no day is not made.

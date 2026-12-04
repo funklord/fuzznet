@@ -45,6 +45,13 @@ public:
 
 	/* The host's: a row opened, by its note's id. */
 	void set_open(std::function<void(const QString &id)> open) { m_open = std::move(open); }
+	/* The host's, sec 1682: "New event on this day" pressed, with the day
+	 * chosen -- the host knows which calendar to make it in, and makes it
+	 * there (`fzn_notebook_view::new_event(summary, day)`). The button is
+	 * shown once this is set. */
+	void set_new_event(std::function<void(const QDate &day)> made);
+	/* WHAT A PERSON DOES: New event on this day; whether the host took it. */
+	bool new_event();
 
 	/* The month holding `day`, `day` chosen in it; whether the node
 	 * answered. */
@@ -82,6 +89,7 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_open;
+	std::function<void(const QDate &)> m_new_event;
 	QDate m_first;
 	QList<item> m_items;
 	QList<QDate> m_marked;
@@ -93,6 +101,7 @@ private:
 	QPushButton *m_previous;
 	QPushButton *m_this;
 	QPushButton *m_next;
+	QPushButton *m_new;
 	QListWidget *m_list;
 	QLabel *m_status;
 };

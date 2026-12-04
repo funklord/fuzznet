@@ -67,6 +67,9 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_previous = new QPushButton(QStringLiteral("Previous month"), this);
 	m_this = new QPushButton(QStringLiteral("This month"), this);
 	m_next = new QPushButton(QStringLiteral("Next month"), this);
+	m_new = new QPushButton(QStringLiteral("New event on this day"), this);
+	m_new->setObjectName(QStringLiteral("new_event_on_day"));
+	m_new->hide();
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650. */
 	m_list->setWordWrap(true);
@@ -86,7 +89,9 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_month(); });
 	connect(m_this, &QPushButton::clicked, this, [this]() { this_month(); });
 	connect(m_next, &QPushButton::clicked, this, [this]() { next_month(); });
+	outer->addWidget(m_new);
 	outer->addWidget(m_list, 1);
+	connect(m_new, &QPushButton::clicked, this, [this]() { new_event(); });
 	outer->addWidget(m_status);
 	/* TURNING THE MONTH asks for it; choosing a day in it asks nothing. */
 	connect(m_month, &QCalendarWidget::currentPageChanged, this, [this](int year, int month) {
@@ -109,6 +114,20 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 fzn_calendar_view::~fzn_calendar_view()
 {
 	delete m_rpc;
+}
+
+void fzn_calendar_view::set_new_event(std::function<void(const QDate &)> made)
+{
+	m_new_event = std::move(made);
+	m_new->setVisible(bool(m_new_event));
+}
+
+bool fzn_calendar_view::new_event()
+{
+	if (!m_new_event)
+		return false;
+	m_new_event(chosen());
+	return true;
 }
 
 bool fzn_calendar_view::previous_month()

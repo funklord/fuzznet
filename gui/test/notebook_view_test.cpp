@@ -627,6 +627,13 @@ static void test_an_event_is_made_and_edited_as_lines(void)
 	CHECK(!w.save(), "an event with no start is not saved");
 	w.findChild<QPlainTextEdit *>()->clear();
 	CHECK(w.open_note(entry) && w.body_text() == lines, "and the event is as it was");
+	/* ON A DAY CHOSEN, sec 1682: the calendar's New event on this day. */
+	CHECK(w.new_event(QStringLiteral("Party"), QDate(2030, 3, 9)) && w.title_text() == QStringLiteral("Party"),
+	      "an event made on a day chosen");
+	entry = w.open_id();
+	w.findChild<QPlainTextEdit *>()->clear();
+	CHECK(w.open_note(entry) && w.body_text() == QStringLiteral("start: 20300309"), "and saved on that day, all day");
+	CHECK(!w.new_event(QStringLiteral("Nothing"), QDate()), "an event on no day is not made");
 }
 
 /* A TASK, sec 1629: made with no fields, a due day and a priority saved as

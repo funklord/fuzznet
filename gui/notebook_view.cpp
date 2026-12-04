@@ -2831,6 +2831,16 @@ bool fzn_notebook_view::new_event(const QString &summary)
 	return true;
 }
 
+/* AN EVENT ON A DAY, sec 1682: made as above, then its start the day
+ * chosen, all day, saved -- what the person then edits. */
+bool fzn_notebook_view::new_event(const QString &summary, const QDate &day)
+{
+	if (!day.isValid() || !new_event(summary))
+		return false;
+	m_body->setPlainText(QStringLiteral("start: %1").arg(day.toString(QStringLiteral("yyyyMMdd"))));
+	return save();
+}
+
 /* AN ADDRESS-BOOK ENTRY, sec 1624: made with its name and no fields, then
  * opened, its fields edited as lines. */
 bool fzn_notebook_view::new_person(const QString &name)

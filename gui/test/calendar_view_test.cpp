@@ -129,6 +129,19 @@ int main(int argc, char **argv)
 	CHECK(!strcmp(asked, "list agenda 1896134400 1898553600 0") && v.marked().isEmpty(),
 	      "turning to the next month did not ask for it as its own window");
 	CHECK(!v.open_row(9), "a row not there opened something");
+	/* NEW EVENT ON THIS DAY, sec 1682: offered once the host takes it, and
+	 * handing it the day chosen. */
+	{
+		QPushButton *add = v.findChild<QPushButton *>(QStringLiteral("new_event_on_day"));
+		QDate made;
+
+		CHECK(add && !add->isVisibleTo(&v) && !v.new_event(), "New event on this day offered with no host to take it");
+		v.set_new_event([&made](const QDate &day) { made = day; });
+		if (add && add->isVisibleTo(&v))
+			add->click();
+		CHECK(add && add->isVisibleTo(&v) && made == v.chosen() && made.isValid(),
+		      "New event on this day did not hand the host the day chosen");
+	}
 	/* THE MONTH TURNED BY THE VIEW's OWN BUTTONS, sec 1680: Qt's bar,
 	 * whose menu is a popup that aborts the app under TalkBack, hidden. */
 	CHECK(v.findChild<QCalendarWidget *>() && !v.findChild<QCalendarWidget *>()->isNavigationBarVisible(),
