@@ -2322,6 +2322,30 @@ static void test_import_vcard(void)
 				              && has(" 1746090000,1746090000,0,6,") && !has("1746694800,"),
 				      "and listed as cancelled in its place, the series' own week still out (sec 1661)");
 			}
+			/* THE OCCURRENCE FIRST: a series arriving after its moved
+			 * occurrence is a new item, not a revision of the one held. */
+			{
+				static const char alone[] =
+				        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s2@example.org\r\n"
+				        "RECURRENCE-ID:20240508T090000Z\r\nSEQUENCE:1\r\nDTSTART:20240508T100000Z\r\n"
+				        "SUMMARY:Retro late\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+				static const char after[] =
+				        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s2@example.org\r\nSEQUENCE:2\r\n"
+				        "DTSTART:20240501T090000Z\r\nRRULE:FREQ=WEEKLY;COUNT=2\r\nSUMMARY:Retro\r\n"
+				        "END:VEVENT\r\nEND:VCALENDAR\r\n";
+
+				snprintf(rline, sizeof(rline), "add import %s %s", rev_folder, rpath);
+				CHECK(put_file(rpath, alone, sizeof(alone) - 1u) && ask(rline) == FZN_REPLY_OK
+				              && !strcmp(detail_of(), "1 0 0 0 0 0 0 0"),
+				      "a moved occurrence imported before its series");
+				CHECK(put_file(rpath, after, sizeof(after) - 1u) && ask(rline) == FZN_REPLY_OK
+				              && !strcmp(detail_of(), "1 0 0 0 0 0 0 0"),
+				      "its series, a later SEQUENCE, imported beside it, not over it");
+				snprintf(rline, sizeof(rline), "list note %s", rev_folder);
+				CHECK(ask(rline) == FZN_REPLY_OK && !strncmp(detail_of(), "7 0", 3u) && has(",Retro%20late")
+				              && has(",Retro"),
+				      "both held");
+			}
 			CHECK(unlink(rpath) == 0, "cleanup: the series");
 		}
 	}
