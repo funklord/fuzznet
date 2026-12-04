@@ -17,6 +17,7 @@
 #include <QAbstractButton>
 #include <QCalendarWidget>
 #include <QListWidget>
+#include <QPushButton>
 #include <QLocale>
 #include <QTextCharFormat>
 
@@ -128,6 +129,26 @@ int main(int argc, char **argv)
 	CHECK(!strcmp(asked, "list agenda 1896134400 1898553600 0") && v.marked().isEmpty(),
 	      "turning to the next month did not ask for it as its own window");
 	CHECK(!v.open_row(9), "a row not there opened something");
+	/* THE MONTH TURNED BY THE VIEW's OWN BUTTONS, sec 1680: Qt's bar,
+	 * whose menu is a popup that aborts the app under TalkBack, hidden. */
+	CHECK(v.findChild<QCalendarWidget *>() && !v.findChild<QCalendarWidget *>()->isNavigationBarVisible(),
+	      "Qt's navigation bar, with its popup menu, is shown (sec 1357)");
+	CHECK(v.month() == QStringLiteral("February 2030"), "the month shown is not named");
+	CHECK(v.previous_month() && !strcmp(asked, "list agenda 1893456000 1896134400 0")
+	              && v.month() == QStringLiteral("January 2030"),
+	      "Previous month did not ask for January as its own window");
+	{
+		QPushButton *next = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == QStringLiteral("Next month") && b->isVisibleTo(&v))
+				next = b;
+		if (next)
+			next->click();
+		CHECK(next && !strcmp(asked, "list agenda 1896134400 1898553600 0")
+		              && v.month() == QStringLiteral("February 2030"),
+		      "the Next month button did not turn to February");
+	}
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");

@@ -7,6 +7,9 @@
  * birthday, its time or "All day", its title -- as the agenda lists a
  * day. Something lasting several days marks each of them. Turning the
  * month asks the node for that month; choosing a day in it asks nothing.
+ * The month is turned by Previous month, This month and Next month under
+ * its name -- not by Qt's own bar, whose menu would abort the app on a
+ * phone under TalkBack (sec 1680).
  * Opening a row hands its note's id to the host, which shows it in the
  * notebook; this view edits nothing.
  *
@@ -32,6 +35,7 @@
 class QCalendarWidget;
 class QLabel;
 class QListWidget;
+class QPushButton;
 struct fzn_gui_rpc;
 
 class fzn_calendar_view : public QWidget {
@@ -45,6 +49,11 @@ public:
 	/* The month holding `day`, `day` chosen in it; whether the node
 	 * answered. */
 	bool show_day(const QDate &day);
+	bool previous_month();
+	bool next_month();
+	bool this_month();
+	/* The month shown, by name: "January 2030". */
+	QString month() const;
 	/* Ask again for the month shown, the chosen day kept. */
 	bool refresh();
 	/* WHAT A PERSON DOES, public because a headless test cannot tap: open
@@ -80,6 +89,10 @@ private:
 	bool m_filling = false;
 
 	QCalendarWidget *m_month;
+	QLabel *m_heading;
+	QPushButton *m_previous;
+	QPushButton *m_this;
+	QPushButton *m_next;
 	QListWidget *m_list;
 	QLabel *m_status;
 };

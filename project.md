@@ -84480,3 +84480,27 @@ is unescaped for showing and escaped again when written.
 - a phone has no parts;
 - a city with a comma is written back escaped, with the post office
   box kept, and saved.
+
+## 1680. The calendar turns its month with its own buttons
+
+The calendar (sec 1654) is Qt's QCalendarWidget. Its navigation bar
+was shown, and in it the month's name is a button that opens a menu of
+the months. That menu is a Qt::Popup window, the window sec 1357 found
+aborts a Widgets app on Android while TalkBack runs. So a person on a
+phone with TalkBack who tapped the month's name lost the app. This is
+the same fault sec 1671 found in a field row's kind chooser: a popup
+that reaches past the host's hook. The year's spin box beside it
+belongs to the same bar.
+
+**The bar is hidden.** The view has its own: the month's name ("January
+2030"), then Previous month, This month and Next month, as the agenda
+turns its weeks (sec 1639). Each asks the node for that month. Qt's
+hidden parts keep their names, marked "not shown", so they are not
+spoken alike with the buttons that are.
+
+**Tests:** `calendar_view_test` checks these:
+
+- Qt's bar is hidden;
+- the month shown is named;
+- Previous month asks for January as its own window;
+- the Next month button turns to February.

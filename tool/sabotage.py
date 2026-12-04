@@ -14333,6 +14333,13 @@ SABOTAGES = [
 		'an address edited loses its post office box -- sec 1679',
 	),
 	(
+		'calendar-qt-bar-shown',
+		'gui/calendar_view.cpp',
+		'\tm_month->setNavigationBarVisible(false);\n',
+		'',
+		"Qt's month menu, a popup that aborts the app under TalkBack, is offered -- sec 1680",
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

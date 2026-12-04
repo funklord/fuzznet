@@ -7,8 +7,11 @@
 #include <QCalendarWidget>
 #include <QDateTime>
 #include <QFont>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocale>
+#include <QPushButton>
 #include <QTextCharFormat>
 #include <QVBoxLayout>
 
@@ -38,30 +41,51 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_month->setFirstDayOfWeek(Qt::Monday);
 	m_month->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
 	m_month->setAccessibleName(QStringLiteral("Calendar"));
+	/* NO NAVIGATION BAR OF QT's, sec 1680: its month's name opens a menu,
+	 * a Qt::Popup, which aborts a Widgets app on Android under TalkBack
+	 * (sec 1357). The month is turned by this view's own buttons below. */
+	m_month->setNavigationBarVisible(false);
 	/* ITS PARTS NAMED, as a screen reader says them: Qt leaves the grid and
 	 * the year's field unnamed, and its two arrows speak alike as nothing
-	 * (qtty_render_test). Found by the names Qt gives them. */
+	 * (qtty_render_test). Found by the names Qt gives them; the hidden
+	 * bar's said as not shown, apart from the buttons that are. */
 	{
 		static const char *const parts[][2] = {
 			{ "qt_calendar_calendarview", "Days of the month" },
-			{ "qt_calendar_yearedit", "Year" },
-			{ "qt_calendar_prevmonth", "Previous month" },
-			{ "qt_calendar_nextmonth", "Next month" },
-			{ "qt_calendar_monthbutton", "Choose the month" },
-			{ "qt_calendar_yearbutton", "Choose the year" },
+			{ "qt_calendar_yearedit", "Year, not shown" },
+			{ "qt_calendar_prevmonth", "Previous month, not shown" },
+			{ "qt_calendar_nextmonth", "Next month, not shown" },
+			{ "qt_calendar_monthbutton", "Choose the month, not shown" },
+			{ "qt_calendar_yearbutton", "Choose the year, not shown" },
 		};
 
 		for (const auto &part : parts)
 			if (QWidget *w = m_month->findChild<QWidget *>(QString::fromLatin1(part[0])))
 				w->setAccessibleName(QString::fromLatin1(part[1]));
 	}
+	m_heading = fzn_plain_label(this);
+	m_previous = new QPushButton(QStringLiteral("Previous month"), this);
+	m_this = new QPushButton(QStringLiteral("This month"), this);
+	m_next = new QPushButton(QStringLiteral("Next month"), this);
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650. */
 	m_list->setWordWrap(true);
 	m_list->setAccessibleName(QStringLiteral("The day chosen"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	{
+		auto *bar = new QHBoxLayout();
+
+		bar->addWidget(m_previous);
+		bar->addWidget(m_this);
+		bar->addWidget(m_next);
+		outer->addWidget(m_heading);
+		outer->addLayout(bar);
+	}
 	outer->addWidget(m_month);
+	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_month(); });
+	connect(m_this, &QPushButton::clicked, this, [this]() { this_month(); });
+	connect(m_next, &QPushButton::clicked, this, [this]() { next_month(); });
 	outer->addWidget(m_list, 1);
 	outer->addWidget(m_status);
 	/* TURNING THE MONTH asks for it; choosing a day in it asks nothing. */
@@ -85,6 +109,26 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 fzn_calendar_view::~fzn_calendar_view()
 {
 	delete m_rpc;
+}
+
+bool fzn_calendar_view::previous_month()
+{
+	return show_day(m_first.addMonths(-1));
+}
+
+bool fzn_calendar_view::next_month()
+{
+	return show_day(m_first.addMonths(1));
+}
+
+bool fzn_calendar_view::this_month()
+{
+	return show_day(QDate::currentDate());
+}
+
+QString fzn_calendar_view::month() const
+{
+	return m_heading->text();
 }
 
 QList<QDate> fzn_calendar_view::days_of(const item &it) const
@@ -112,6 +156,7 @@ bool fzn_calendar_view::show_day(const QDate &day)
 	QDate chosen = day.isValid() ? day : QDate::currentDate();
 
 	m_first = QDate(chosen.year(), chosen.month(), 1);
+	m_heading->setText(QLocale().toString(m_first, QStringLiteral("MMMM yyyy")));
 	/* THE LOCAL MONTH, as UTC seconds: midnight on its first to midnight
 	 * on the next month's, however summer time moves them. */
 	const qint64 from = QDateTime(m_first, QTime(0, 0)).toSecsSinceEpoch();
