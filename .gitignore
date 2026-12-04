@@ -174,6 +174,7 @@
 /pim/test/alarm_test
 /pim/test/mail_test
 /pim/test/mail_fuzz
+/pim/test/ical_fuzz
 /log/test/log_fuzz
 /prekey/test/prekey_fuzz
 /persist/test/persist_test

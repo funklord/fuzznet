@@ -160,11 +160,16 @@ static int read_item(const uint8_t *body, size_t len, int task, struct item *it)
 	return fzn_item_valid(body, len);
 }
 
-/* Whether the occurrence at wall-clock `wall` is one an EXDATE removes. */
-static int excluded(const uint8_t *body, size_t len, int task, int64_t wall)
+/* Whether the occurrence at wall-clock `wall`, instant `at`, is one an
+ * EXDATE removes. A date removes the day's; a time removes the instant it
+ * names in its own zone, sec 1688 -- matched by wall clock alone, a skip
+ * of 03:30 UTC took out an RDATE at 03:30 in Stockholm too. A floating
+ * time, no TZID and no `Z`, is read in the floating zone, as a floating
+ * RDATE is (`extra_after`), so a skip of one finds it. */
+static int excluded(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t wall, int64_t at)
 {
 	fzn_item_field_t f;
-	size_t i, at, start;
+	size_t i, k, start;
 
 	if (task)
 		return 0;
@@ -172,17 +177,17 @@ static int excluded(const uint8_t *body, size_t len, int task, int64_t wall)
 		if (f.kind != FZN_EVENT_EXDATE)
 			continue;
 		/* A LIST, comma-separated, each a date or a date-time. */
-		for (at = 0, start = 0; at <= f.value_len; at++) {
+		for (k = 0, start = 0; k <= f.value_len; k++) {
 			fzn_content_time_t t;
 			int64_t w;
 
-			if (at < f.value_len && f.value[at] != ',')
+			if (k < f.value_len && f.value[k] != ',')
 				continue;
-			if (fzn_content_line_time(f.value + start, at - start, &t) && wall_of(&t, &w)) {
-				if (t.has_time ? w == wall : w == wall - (wall % 86400))
+			if (fzn_content_line_time(f.value + start, k - start, &t) && wall_of(&t, &w)) {
+				if (!t.has_time ? w == wall - (wall % 86400) : instant(&t, w, f.type, f.type_len, floating) == at)
 					return 1;
 			}
-			start = at + 1u;
+			start = k + 1u;
 		}
 	}
 	return 0;
@@ -260,6 +265,10 @@ struct occurrences {
 	int have_rule, have_extra, extra_any;
 	fzn_content_time_t rule_t, extra_t;
 	int64_t rule_wall, rule_at, extra_wall, extra_at, extra_len;
+	/* A UTC UNTIL on a start that is not UTC, sec 1688: ended by instant
+	 * here, the walk knowing no zone. */
+	int until_by_instant;
+	int64_t until_at;
 };
 
 static void rule_pull(struct occurrences *o)
@@ -280,6 +289,9 @@ static void rule_pull(struct occurrences *o)
 			continue;
 		o->rule_t = t;
 		o->rule_at = instant(&t, o->rule_wall, o->tz, o->tz_len, o->floating);
+		/* IN ORDER, so the first past the UNTIL ends the rule. */
+		if (o->until_by_instant && o->rule_at > o->until_at)
+			return;
 		o->have_rule = 1;
 		return;
 	}
@@ -308,8 +320,18 @@ static void occurrences_begin(struct occurrences *o, const uint8_t *body, size_t
 	o->anchor = *anchor;
 	o->tz = tz;
 	o->tz_len = tz_len;
-	o->walked = rule && fzn_recur_parse(rule, rule_len, &r) == FZN_RECUR_OK
-	            && fzn_recur_begin(&o->w, &r, anchor) == FZN_RECUR_OK;
+	o->walked = rule && fzn_recur_parse(rule, rule_len, &r) == FZN_RECUR_OK;
+	/* A UTC UNTIL IS AN INSTANT, RFC 5545 sec 3.3.10, and is how a zoned
+	 * start's is written. The walk compares wall clocks, so in Stockholm
+	 * an UNTIL at the last start, 08:00Z, ended the rule before that
+	 * 09:00 occurrence. Compared here by instant instead, its own form
+	 * kept for a date or a UTC start. */
+	if (o->walked && r.has_until && r.until.utc && r.until.has_time && anchor->has_time && !anchor->utc
+	    && wall_of(&r.until, &o->until_at)) {
+		o->until_by_instant = 1;
+		r.has_until = 0;
+	}
+	o->walked = o->walked && fzn_recur_begin(&o->w, &r, anchor) == FZN_RECUR_OK;
 	o->extras = !task;
 	o->extra_any = 1;
 	rule_pull(o);
@@ -480,7 +502,7 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 			                  it.rule_len);
 			at = 0;
 			while (occurrences_next(&o, &t, &wall, &when, &own)) {
-				if (excluded(body, len, task, wall))
+				if (excluded(body, len, task, floating, wall, when))
 					continue;
 				/* MOVED OUT, sec 1660: the occurrence standing in for
 				 * it rings for itself. */
@@ -566,7 +588,7 @@ size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, co
 		/* IN ORDER: past the window, nothing later is in it. */
 		if (start >= to)
 			break;
-		if (excluded(body, len, task, wall) || start + (span ? span : 1) <= from
+		if (excluded(body, len, task, floating, wall, start) || start + (span ? span : 1) <= from
 		    || (moved && moved(moved_ctx, start)))
 			continue;
 		told++;
@@ -885,7 +907,7 @@ int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int
 	while (occurrences_next(&o, &t, &wall, &start, &own)) {
 		if (start > at)
 			break;
-		if (start == at && !excluded(body, len, 0, wall)) {
+		if (start == at && !excluded(body, len, 0, floating, wall, start)) {
 			found = 1;
 			break;
 		}
@@ -962,7 +984,7 @@ int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, i
 	while (occurrences_next(&o, &t, &wall, &start, &own)) {
 		if (start > at)
 			break;
-		if (start == at && !excluded(body, len, 0, wall)) {
+		if (start == at && !excluded(body, len, 0, floating, wall, start)) {
 			found = 1;
 			break;
 		}
@@ -1043,31 +1065,35 @@ static size_t rule_ended(const uint8_t *rule, size_t len, int drop_until, const 
 	return k;
 }
 
-/* One RDATE's or EXDATE's list cut at the occurrence's wall clock: the
- * values before it (`later` 0) or after it (1) -- the occurrence itself
- * is the tail's start -- into `out`, comma separated. Its length, 0 for none kept, or -1 for one that does not read
- * or fit. */
-static long dates_cut(const uint8_t *v, size_t n, int64_t wall, int later, uint8_t *out, size_t cap)
+/* One RDATE's or EXDATE's list, its values read in `tz` (sec 1688: by
+ * instant, a value in another zone than the start's being common), cut
+ * at instant `at`: the values before it (`later` 0) or after it (1) --
+ * the occurrence itself is the tail's start -- into `out`, comma
+ * separated. Its length, 0 for none kept, or -1 for one that does not
+ * read or fit. */
+static long dates_cut(const uint8_t *v, size_t n, const uint8_t *tz, size_t tz_len, const fzn_tz_t *floating,
+                      int64_t at, int later, uint8_t *out, size_t cap)
 {
-	size_t at = 0, end, k = 0;
+	size_t from = 0, end, k = 0;
 
-	while (at < n) {
+	while (from < n) {
 		fzn_content_time_t t;
-		int64_t w;
+		int64_t w, when;
 
-		for (end = at; end < n && v[end] != ','; end++)
+		for (end = from; end < n && v[end] != ','; end++)
 			;
-		if (!fzn_content_line_time(v + at, end - at, &t) || !wall_of(&t, &w))
+		if (!fzn_content_line_time(v + from, end - from, &t) || !wall_of(&t, &w))
 			return -1;
-		if (later ? w > wall : w < wall) {
-			if (k + 1u + (end - at) > cap)
+		when = instant(&t, w, tz, tz_len, floating);
+		if (later ? when > at : when < at) {
+			if (k + 1u + (end - from) > cap)
 				return -1;
 			if (k)
 				out[k++] = ',';
-			memcpy(out + k, v + at, end - at);
-			k += end - at;
+			memcpy(out + k, v + from, end - from);
+			k += end - from;
 		}
-		at = end + 1u;
+		from = end + 1u;
 	}
 	return (long)k;
 }
@@ -1087,10 +1113,13 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 	const uint8_t *tz;
 	size_t tz_len;
 	int64_t wall = 0, start, own, anchor_wall, w;
-	int repeats = 0, found = 0, before = 0, has_rule = 0, half;
+	int repeats = 0, found = 0, before = 0, has_rule = 0, half, have_next = 0, from_rule, until_by_instant = 0;
 	uint32_t earlier = 0;
-	char value[17], ended[17], until[24], counted[24];
-	size_t value_len, ended_len, i;
+	char value[17], ended[17], until[24], counted[24], first[17];
+	size_t value_len, ended_len, first_len = 0, first_tz_len, i;
+	fzn_content_time_t next_r;
+	int64_t next_at = 0, next_wall = 0, until_at = 0, tail_wall;
+	const uint8_t *first_tz;
 
 	if (!body || !head_len || !tail_len || !read_item(body, len, 0, &it) || !it.start
 	    || !fzn_content_line_time(it.start, it.start_len, &anchor) || !wall_of(&anchor, &anchor_wall))
@@ -1104,12 +1133,12 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 	while (occurrences_next(&o, &t, &w, &start, &own)) {
 		if (start > at)
 			break;
-		if (start == at && !excluded(body, len, 0, w)) {
+		if (start == at && !excluded(body, len, 0, floating, w, start)) {
 			found = 1;
 			wall = w;
 			break;
 		}
-		if (start < at && !excluded(body, len, 0, w))
+		if (start < at && !excluded(body, len, 0, floating, w, start))
 			before = 1;
 	}
 	if (!found)
@@ -1122,13 +1151,55 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 	if (!(value_len = shifted(&t, 0, value)))
 		return -2;
 	/* THE RULE's OCCURRENCES BEFORE IT, which its COUNT counted, left out
-	 * or not (RFC 5545 sec 3.3.10). */
+	 * or not (RFC 5545 sec 3.3.10), and its first from it on: the tail's
+	 * start, so the tail keeps the rule's phase where the occurrence
+	 * split at is an RDATE's (sec 1688). A UTC UNTIL ends it by instant,
+	 * as `occurrences_begin` has it. */
 	if (it.rule && fzn_recur_parse(it.rule, it.rule_len, &rule) == FZN_RECUR_OK) {
+		fzn_recur_rule_t walked = rule;
+
 		has_rule = 1;
-		if (fzn_recur_begin(&walk, &rule, &anchor) != FZN_RECUR_OK)
+		if (walked.has_until && walked.until.utc && walked.until.has_time && anchor.has_time && !anchor.utc
+		    && wall_of(&walked.until, &until_at)) {
+			until_by_instant = 1;
+			walked.has_until = 0;
+		}
+		if (fzn_recur_begin(&walk, &walked, &anchor) != FZN_RECUR_OK)
 			return -2;
-		while (fzn_recur_next(&walk, &r) && wall_of(&r, &w) && w < wall)
-			earlier++;
+		while (fzn_recur_next(&walk, &r) && wall_of(&r, &w)) {
+			const int64_t when = instant(&r, w, it.start_tz, it.start_tz_len, floating);
+
+			if (until_by_instant && when > until_at)
+				break;
+			if (when < at) {
+				earlier++;
+				continue;
+			}
+			have_next = 1;
+			next_r = r;
+			next_at = when;
+			next_wall = w;
+			break;
+		}
+	}
+	from_rule = have_next && next_at == at;
+	/* THE TAIL's START: the occurrence where the rule gives it or gives
+	 * none later; else the rule's next, in the start's form and zone, the
+	 * occurrence kept as the RDATE it is. */
+	if (from_rule || !have_next) {
+		memcpy(first, value, value_len);
+		first_len = value_len;
+		first_tz = tz;
+		first_tz_len = tz_len;
+		tail_wall = wall;
+	} else {
+		next_r.utc = anchor.utc;
+		next_r.has_time = anchor.has_time;
+		if (!(first_len = shifted(&next_r, 0, first)))
+			return -2;
+		first_tz = it.start_tz;
+		first_tz_len = it.start_tz_len;
+		tail_wall = next_wall;
 	}
 	/* THE HEAD's UNTIL, as RFC 5545 has it: a date for an all-day start,
 	 * UTC for a zoned or UTC one, floating for a floating one. A second
@@ -1154,6 +1225,9 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 	if (has_rule && rule.count) {
 		if (rule.count > earlier)
 			(void)snprintf(counted, sizeof(counted), "COUNT=%u", (unsigned)(rule.count - earlier));
+		/* THE HEAD COUNTS WHAT IT KEEPS, its own end being the nearer
+		 * where the rule ends before the split. */
+		(void)snprintf(until, sizeof(until), "COUNT=%u", (unsigned)earlier);
 	}
 	for (half = 0; half < 2; half++) {
 		uint8_t *out = half ? tail : head;
@@ -1164,25 +1238,36 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 			long kept;
 			size_t n;
 
-			if (f.kind == FZN_EVENT_RULE) {
-				/* THE TAIL's RULE ENDED ALREADY where its COUNT was used. */
-				if (half && has_rule && rule.count && !counted[0])
+			if (f.kind == FZN_EVENT_RULE && !half && (!earlier || !have_next)) {
+				/* THE HEAD's RULE AS IT WAS where it gives nothing from the
+				 * split on, and none where it gave nothing before. */
+				if (earlier)
+					fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
+			} else if (f.kind == FZN_EVENT_RULE) {
+				/* THE TAIL's RULE ENDED ALREADY where its COUNT was used, or
+				 * it gives no occurrence from then on. */
+				if (half && has_rule && ((rule.count && !counted[0]) || !have_next))
 					continue;
 				if (!(n = rule_ended(f.value, f.value_len, !half, half ? counted : until, cut, sizeof(cut))))
 					return -2;
 				fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, cut, n);
 			} else if (f.kind == FZN_EVENT_RDATE || f.kind == FZN_EVENT_EXDATE) {
-				if ((kept = dates_cut(f.value, f.value_len, wall, half, cut, sizeof(cut))) < 0)
+				/* AN RDATE SPLIT AT stays one where the tail starts later. */
+				if ((kept = dates_cut(f.value, f.value_len, f.type, f.type_len, floating,
+				                      half && f.kind == FZN_EVENT_RDATE && !from_rule && have_next ? at - 1 : at,
+				                      half, cut, sizeof(cut)))
+				    < 0)
 					return -2;
 				if (kept)
 					fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, cut, (size_t)kept);
 			} else if (half && f.kind == FZN_EVENT_START) {
-				fzn_item_add(&b, f.kind, f.pref, tz, tz_len, (const uint8_t *)value, value_len);
+				fzn_item_add(&b, f.kind, f.pref, first_tz, first_tz_len, (const uint8_t *)first, first_len);
 			} else if (half && f.kind == FZN_EVENT_END && fzn_content_line_time(f.value, f.value_len, &end)) {
-				if (!(ended_len = moved_by(&end, wall - anchor_wall, ended)))
+				if (!(ended_len = moved_by(&end, tail_wall - anchor_wall, ended)))
 					return -2;
-				fzn_item_add(&b, f.kind, f.pref, zone_is_start(&f, &it) ? tz : f.type,
-				             zone_is_start(&f, &it) ? tz_len : f.type_len, (const uint8_t *)ended, ended_len);
+				fzn_item_add(&b, f.kind, f.pref, zone_is_start(&f, &it) ? first_tz : f.type,
+				             zone_is_start(&f, &it) ? first_tz_len : f.type_len, (const uint8_t *)ended,
+				             ended_len);
 			} else if (half && f.kind == FZN_EVENT_UID) {
 				if (f.value_len + 2u + value_len > sizeof(cut))
 					return -2;

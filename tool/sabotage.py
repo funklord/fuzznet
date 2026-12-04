@@ -13341,8 +13341,8 @@ SABOTAGES = [
 	(
 		"alarm-ignores-exdate",
 		'pim/alarm.c',
-		"\t\t\t\tif (excluded(body, len, task, wall))\n\t\t\t\t\tcontinue;\n\t\t\t\t/* MOVED OUT",
-		"\t\t\t\tif (0)\n\t\t\t\t\tcontinue;\n\t\t\t\t/* MOVED OUT",
+		'\t\t\t\tif (excluded(body, len, task, floating, wall, when))\n\t\t\t\t\tcontinue;\n\t\t\t\t/* MOVED OUT',
+		'\t\t\t\tif (0)\n\t\t\t\t\tcontinue;\n\t\t\t\t/* MOVED OUT',
 		"a meeting cancelled for one week still alarms that week -- sec 1630",
 	),
 	(
@@ -13432,8 +13432,8 @@ SABOTAGES = [
 	(
 		"occurrence-ignores-exdate",
 		'pim/alarm.c',
-		"\t\tif (excluded(body, len, task, wall) || start + (span ? span : 1) <= from\n",
-		"\t\tif (start + (span ? span : 1) <= from\n",
+		'\t\tif (excluded(body, len, task, floating, wall, start) || start + (span ? span : 1) <= from\n',
+		'\t\tif (start + (span ? span : 1) <= from\n',
 		"a meeting cancelled for one week still shows that week -- sec 1637",
 	),
 	(
@@ -14097,8 +14097,8 @@ SABOTAGES = [
 	(
 		'skip-skipped-again',
 		'pim/alarm.c',
-		'\t * `at` ends the search. */\n\toccurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);\n\twhile (occurrences_next(&o, &t, &wall, &start, &own)) {\n\t\tif (start > at)\n\t\t\tbreak;\n\t\tif (start == at && !excluded(body, len, 0, wall)) {\n',
-		'\t * `at` ends the search. */\n\toccurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);\n\twhile (occurrences_next(&o, &t, &wall, &start, &own)) {\n\t\tif (start > at)\n\t\t\tbreak;\n\t\tif (start == at) {\n',
+		'\t\tif (start > at)\n\t\t\tbreak;\n\t\tif (start == at && !excluded(body, len, 0, floating, wall, start)) {\n\t\t\tfound = 1;\n\t\t\tbreak;\n\t\t}\n\t}\n\tif (!found)\n\t\treturn 0;\n\t/* AS THE OCCURRENCE IS WRITTEN',
+		'\t\tif (start > at)\n\t\t\tbreak;\n\t\tif (start == at) {\n\t\t\tfound = 1;\n\t\t\tbreak;\n\t\t}\n\t}\n\tif (!found)\n\t\treturn 0;\n\t/* AS THE OCCURRENCE IS WRITTEN',
 		'an occurrence skipped already is skipped again, one more EXDATE each time -- sec 1670',
 	),
 	(
@@ -14391,8 +14391,8 @@ SABOTAGES = [
 	(
 		'split-dates-both-halves',
 		'pim/alarm.c',
-		'\t\tif (later ? w > wall : w < wall) {\n',
-		'\t\tif (w != wall) {\n',
+		'\t\tif (later ? when > at : when < at) {\n',
+		'\t\tif (when != at) {\n',
 		"a split's RDATEs and EXDATEs kept on both halves -- sec 1685",
 	),
 	(
@@ -14471,6 +14471,41 @@ SABOTAGES = [
 		'\t\t\tfzn_item_add(&b, f.kind, f.pref, zone_is_start(&f, &it) ? tz : f.type,\n\t\t\t             zone_is_start(&f, &it) ? tz_len : f.type_len, (const uint8_t *)ended, ended_len);\n',
 		'\t\t\tfzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)ended, ended_len);\n',
 		"an occurrence made its own from another zone's RDATE ends at that zone's hour in the start's zone -- sec 1686",
+	),
+	(
+		'until-utc-by-wall',
+		'pim/alarm.c',
+		'\tif (o->walked && r.has_until && r.until.utc && r.until.has_time && anchor->has_time && !anchor->utc\n',
+		'\tif (0 && o->walked && r.has_until && r.until.utc && r.until.has_time && anchor->has_time && !anchor->utc\n',
+		"a zoned series' UNTIL in UTC compared as a wall clock, its last start lost -- sec 1688",
+	),
+	(
+		'exdate-by-wall',
+		'pim/alarm.c',
+		'\t\t\t\tif (!t.has_time ? w == wall - (wall % 86400) : instant(&t, w, f.type, f.type_len, floating) == at)\n',
+		'\t\t\t\tif (!t.has_time ? w == wall - (wall % 86400) : w == wall)\n',
+		'an EXDATE takes out every occurrence at its wall clock, whatever the zone -- sec 1688',
+	),
+	(
+		'split-rdate-phase-lost',
+		'pim/alarm.c',
+		'\tfrom_rule = have_next && next_at == at;\n',
+		'\tfrom_rule = 1;\n',
+		"a split at an RDATE moves the rule's days to the RDATE's -- sec 1688",
+	),
+	(
+		'split-head-count-to-until',
+		'pim/alarm.c',
+		'\t\t(void)snprintf(until, sizeof(until), "COUNT=%u", (unsigned)earlier);\n',
+		'',
+		"a split head's COUNT becomes an UNTIL, counting nothing it skipped -- sec 1688",
+	),
+	(
+		'split-head-overruns',
+		'pim/alarm.c',
+		'\t\t\tif (f.kind == FZN_EVENT_RULE && !half && (!earlier || !have_next)) {\n',
+		'\t\t\tif (0) {\n',
+		'a split after the rule ran out gives the old series more than it had -- sec 1688',
 	),
 	(
 		'person-merge-once-doubled',

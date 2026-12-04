@@ -89,7 +89,8 @@ listener port spans (`150e3106`).
   the day chosen (secs 1680, 1682); one occurrence made an event of its
   own, to be changed alone (sec 1684); a series split there, to change that
   one and every later one (sec 1685); each in the zone its date was
-  given in (sec 1686); two entries for one person merged (sec 1687).
+  given in (sec 1686); two entries for one person merged (sec 1687); an UNTIL in UTC read as
+  the instant it is, found by fuzzing the edits (sec 1688).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84681,19 +84682,26 @@ new one from it.
 answers with the new series' id. `fzn_item_split` writes both halves:
 
 - **The old series (the head)** keeps everything before START. Its
-  RRULE loses its COUNT and gains an UNTIL a second before the
-  occurrence, in the form RFC 5545 sec 3.3.10 requires: UTC for a zoned
-  or UTC start, floating for a floating one, the day before for an
-  all-day one. Its RDATEs and EXDATEs from START on are dropped.
-- **The new series (the tail)** starts at the occurrence, written as the
-  start is, with its DTEND moved as far (as sec 1684 does). Its COUNT
-  is the old COUNT less the rule's occurrences before START, skipped
-  ones included, since COUNT counts those; a rule whose COUNT was used up
-  before START (the occurrence being an RDATE) is dropped. An UNTIL is
-  kept as it was. It takes the RDATEs and EXDATEs after START. Its UID is
-  the old one with `-R` and the start's value after it, as Google does,
-  so the two halves are told apart and the new one's own overrides can
-  name it. A series with no UID makes one with none.
+  RRULE ends at the nearer of its own end and START: a COUNT becomes
+  the number of the rule's occurrences before START, skipped ones
+  included, since COUNT counts those; a rule with no COUNT gains an
+  UNTIL a second before the occurrence, in the form RFC 5545 sec
+  3.3.10 requires (UTC for a zoned or UTC start, floating for a
+  floating one, the day before for an all-day one). A rule that gives
+  nothing from START on is kept as it was, and one that gave nothing
+  before it is dropped. Its RDATEs and EXDATEs from START on go.
+- **The new series (the tail)** starts at the occurrence, written as it
+  was given (sec 1686), with its DTEND moved as far (as sec 1684 does).
+  Where the occurrence is an RDATE's and the rule has one later, the
+  tail starts at the rule's next instead, in the start's form and zone,
+  and the RDATE stays one: started at the RDATE, a fortnightly Tuesday
+  rule became a fortnightly Saturday one (found by `ical_fuzz`, sec
+  1688). Its COUNT is the old COUNT less the rule's occurrences before
+  START; a rule with none left is dropped. An UNTIL is kept as it was.
+  It takes the RDATEs and EXDATEs after START. Its UID is the old one
+  with `-R` and the occurrence's value after it, so the two halves are
+  told apart and the new one's own overrides can name it. A series with
+  no UID makes one with none.
 
 The new series is made first, in the series' folder under its title,
 and the old one is ended after it. A failure between leaves the later
@@ -84834,3 +84842,56 @@ the entries.
 - Live: two vCards imported, `notes-people --ids` named them, a merge
   with itself and one with no `--from` refused, and the merge left one
   entry with the email and the phone.
+
+## 1688. A repeating event fuzzed, and an UNTIL in UTC read as an instant
+
+`pim/test/ical_fuzz` builds events from the shapes other calendars
+write and checks the occurrences and the three edits on them (secs
+1670, 1684, 1685): a start in UTC, floating, in Stockholm, in New York
+or a date; a rule by day, week, month or year, with a COUNT, an UNTIL
+or neither; RDATEs in the start's zone, another or UTC; an end or a
+duration; a UID or none. Over a window of fourteen months it asks:
+
+1. the occurrences come in order, none twice;
+2. a skip takes out exactly the one, and skipping it again finds none;
+3. a detached occurrence names that instant and occurs once, then;
+4. a split loses and adds nothing, the old series' before the
+   occurrence and the new one's from it, also after a skip, and a split
+   at the first is refused.
+
+Floors hold each edit to being reached. It runs in `make test`, 4000
+cases. Its first runs found four faults:
+
+- **An UNTIL in UTC was compared as a wall clock**, since 570448d1.
+  RFC 5545 writes a zoned start's UNTIL in UTC, and the rule walk
+  (`past_until` in `pim/recur.c`) compares fields, knowing no zone. So
+  a Stockholm weekly meeting whose UNTIL is its last start, `08:00Z`,
+  lost that 09:00 occurrence, and a New York one could gain one past
+  its end. This is any imported series with an end, from any calendar
+  in a zone ahead of or behind UTC. The occurrence walk
+  (`occurrences_begin`) now takes a UTC UNTIL on a start that is not
+  UTC off the rule and ends it by instant. A date or a UTC start keeps
+  the walk's own comparison, which is right for them. The task advance
+  still walks by wall clock; a task's rule ending by UNTIL at the very
+  instant is the case left.
+- **An EXDATE was matched by wall clock alone** (`excluded`, since sec
+  1630). A skip of a daily 03:30 UTC occurrence also took out an RDATE
+  at 03:30 in Stockholm that day. A date still removes the day's
+  occurrence; a time now removes the instant it names in its own zone,
+  a floating one in the floating zone, as a floating RDATE is read. A
+  writer that leaves the zone off an EXDATE of a zoned series is no
+  longer matched by its wall clock: the case given up for exactness.
+- **A split compared wall clocks across zones**: the rule's earlier
+  occurrences counted for the COUNT, and RDATE and EXDATE lists cut at
+  the occurrence. Both are by instant now.
+- **A split at an RDATE moved the rule** and **a split after a COUNT
+  ran out extended it**. Both are in sec 1685's bullets.
+
+**Tests:** `ical_fuzz` (4000 cases in `make test`; 100,000 plain and
+20,000 under the sanitizers by hand), with the faults back each found
+on its first failing seed. `alarm_test`: a Stockholm series' last start
+kept and a New York one ended before 13:00Z, by UNTILs in UTC; a split
+head counting what it keeps; an open series ending a second before in
+UTC; a split at an RDATE keeping the rule's phase; a split after the
+rule's COUNT ran out keeping the old rule; a skip at 03:30 UTC leaving
+Stockholm's 03:30.

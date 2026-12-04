@@ -445,11 +445,11 @@ static void test_split(void)
 	                         == 1,
 	      "the planning split at the 31st");
 	CHECK(fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, head, head_len, ics, sizeof(ics), &ics_len)
-	              && strstr(ics, "RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20250331T065959Z\r\n") && !strstr(ics, "COUNT")
+	              && strstr(ics, "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=3\r\n")
 	              && strstr(ics, "EXDATE;TZID=Europe/Stockholm:20250317T090000\r\n")
 	              && strstr(ics, "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\n")
 	              && strstr(ics, "UID:plan@example.org\r\n"),
-	      "the head ends a second before, in UTC as RFC 5545 has it for a zoned start, its skip kept");
+	      "the head counts the three it keeps, the skipped one among them as COUNT counts it, its skip kept");
 	told = 0;
 	CHECK(fzn_item_occurrences(head, head_len, 0, NULL, 1740787200, 1746057600, occurrence, NULL) == 2u
 	              && starts[0] == 1741593600 && starts[1] == 1742803200,
@@ -468,6 +468,23 @@ static void test_split(void)
 	                     sizeof(tail), &tail_len)
 	              == -4,
 	      "split at the first is every one");
+	/* WITH NO COUNT the head ends by an UNTIL a second before, in UTC as
+	 * RFC 5545 has it for a zoned start. */
+	CHECK(item("BEGIN:VEVENT\r\nUID:open@example.org\r\nDTSTART;TZID=Europe/Stockholm:20250310T090000\r\n"
+	           "RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n",
+	           0)
+	              && fzn_item_split(body, body_len, NULL, 1743404400, work, sizeof(work), head, sizeof(head),
+	                                &head_len, tail, sizeof(tail), &tail_len)
+	                         == 1
+	              && fzn_event_to_ical((const uint8_t *)"Open", 4u, NULL, 0u, head, head_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "RRULE:FREQ=WEEKLY;UNTIL=20250331T065959Z\r\n"),
+	      "an open series ends a second before, in UTC");
+	told = 0;
+	CHECK(fzn_item_occurrences(head, head_len, 0, NULL, 1740787200, 1746057600, occurrence, NULL) == 3u
+	              && starts[2] == 1742803200,
+	      "and its last is the 24th, though the UNTIL is a UTC instant and the start Stockholm's (sec 1688)");
+	CHECK(item(weekly, 0), "fixture: the planning again");
 	CHECK(fzn_item_split(body, body_len, NULL, 1742198400, work, sizeof(work), head, sizeof(head), &head_len, tail,
 	                     sizeof(tail), &tail_len)
 	              == 0,
@@ -516,6 +533,64 @@ static void test_other_zone(void)
 	size_t one_len = 0, two_len = 0, ics_len = 0;
 	int64_t moved_from = 0;
 
+	/* AN UNTIL IN UTC IS AN INSTANT, sec 1688: the last start written as
+	 * 08:00Z is the 24th's 09:00 in Stockholm, and is kept; New York's
+	 * 09:00 on the 20th of March is 13:00Z, so an UNTIL at 12:00Z ends
+	 * before it. */
+	told = 0;
+	CHECK(item("BEGIN:VEVENT\r\nDTSTART;TZID=Europe/Stockholm:20250310T090000\r\n"
+	           "RRULE:FREQ=WEEKLY;UNTIL=20250324T080000Z\r\nEND:VEVENT\r\n",
+	           0)
+	              && fzn_item_occurrences(body, body_len, 0, NULL, 1741392000, 1743465600, occurrence, NULL) == 3u
+	              && starts[2] == 1742803200,
+	      "a Stockholm series' last start, its UNTIL in UTC, is kept");
+	told = 0;
+	CHECK(item("BEGIN:VEVENT\r\nDTSTART;TZID=America/New_York:20250306T090000\r\n"
+	           "RRULE:FREQ=WEEKLY;UNTIL=20250320T120000Z\r\nEND:VEVENT\r\n",
+	           0)
+	              && fzn_item_occurrences(body, body_len, 0, NULL, 1741219200, 1743465600, occurrence, NULL) == 2u,
+	      "and a New York one's ends before 09:00 on the 20th, which is 13:00 in UTC");
+	/* AN EXDATE NAMES AN INSTANT, sec 1688: a daily 03:30 UTC series with
+	 * an extra date at 03:30 in Stockholm (01:30 UTC) on the 2nd of June
+	 * -- skipping the series' 2nd leaves Stockholm's. */
+	CHECK(item("BEGIN:VEVENT\r\nUID:early@example.org\r\nDTSTART:20250530T033000Z\r\n"
+	           "RRULE:FREQ=DAILY;COUNT=9\r\nRDATE;TZID=Europe/Stockholm:20250602T033000\r\nEND:VEVENT\r\n",
+	           0)
+	              && fzn_item_skip(body, body_len, NULL, 1748835000, work, sizeof(work), one, sizeof(one), &one_len)
+	                         == 1,
+	      "fixture: the series' 2nd of June skipped");
+	told = 0;
+	CHECK(fzn_item_occurrences(one, one_len, 0, NULL, 1748822400, 1748908800, occurrence, NULL) == 1u
+	              && starts[0] == 1748827800,
+	      "and Stockholm's 03:30 that day, at the same wall clock, is left");
+	/* A SPLIT AT AN RDATE KEEPS THE RULE's PHASE, sec 1688: a fortnightly
+	 * Tuesday with an extra Saturday, split there, goes on on Tuesdays. */
+	CHECK(item("BEGIN:VEVENT\r\nUID:fort@example.org\r\nDTSTART:20250304T090000Z\r\n"
+	           "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=4\r\nRDATE:20250322T090000Z\r\nEND:VEVENT\r\n",
+	           0)
+	              && fzn_item_split(body, body_len, NULL, 1742634000, work, sizeof(work), one, sizeof(one), &one_len,
+	                                two, sizeof(two), &two_len)
+	                         == 1
+	              && fzn_event_to_ical((const uint8_t *)"Fort", 4u, NULL, 0u, two, two_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "DTSTART:20250401T090000Z\r\n") && strstr(ics, "RDATE:20250322T090000Z\r\n")
+	              && strstr(ics, "COUNT=2"),
+	      "split at the Saturday, the new series starts on the next Tuesday, the Saturday an RDATE");
+	told = 0;
+	CHECK(fzn_item_occurrences(two, two_len, 0, NULL, 1740787200, 1746057600, occurrence, NULL) == 3u
+	              && starts[0] == 1742634000 && starts[1] == 1743498000 && starts[2] == 1744707600,
+	      "and holds the Saturday and the two Tuesdays left");
+	/* A SPLIT AFTER THE COUNT RAN OUT leaves the old rule as it was. */
+	CHECK(item("BEGIN:VEVENT\r\nUID:short@example.org\r\nDTSTART:20250304T090000Z\r\n"
+	           "RRULE:FREQ=WEEKLY;COUNT=2\r\nRDATE:20250401T090000Z\r\nEND:VEVENT\r\n",
+	           0)
+	              && fzn_item_split(body, body_len, NULL, 1743498000, work, sizeof(work), one, sizeof(one), &one_len,
+	                                two, sizeof(two), &two_len)
+	                         == 1,
+	      "fixture: split at an RDATE after the rule's two");
+	told = 0;
+	CHECK(fzn_item_occurrences(one, one_len, 0, NULL, 1740787200, 1746057600, occurrence, NULL) == 2u,
+	      "the old series keeps its two, no third");
 	told = 0;
 	CHECK(item(planning, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1741392000, 1743465600, occurrence, NULL) == 4u
 	              && starts[2] == 1742475600 && starts[3] == 1742644800,

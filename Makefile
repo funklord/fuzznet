@@ -553,7 +553,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              persist/test/persist_fuzz.c \
              wire/test/relay_fuzz.c \
              wire/test/json_fuzz.c \
-             pim/test/content_line_test.c pim/test/recur_test.c pim/test/tz_test.c pim/test/person_test.c pim/test/event_test.c pim/test/alarm_test.c pim/test/mail_test.c pim/test/mail_fuzz.c \
+             pim/test/content_line_test.c pim/test/recur_test.c pim/test/tz_test.c pim/test/person_test.c pim/test/event_test.c pim/test/alarm_test.c pim/test/mail_test.c pim/test/mail_fuzz.c pim/test/ical_fuzz.c \
              log/test/log_fuzz.c \
              persist/test/persist_kat_test.c \
              spool/test/spool_test.c \
@@ -943,6 +943,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/pim/test/alarm_test \
              $(BUILD_DIR)/pim/test/mail_test \
              $(BUILD_DIR)/pim/test/mail_fuzz \
+             $(BUILD_DIR)/pim/test/ical_fuzz \
              $(BUILD_DIR)/log/test/log_fuzz
 
 # ---------------------------------------------------------------------------
@@ -4764,6 +4765,17 @@ $(BUILD_DIR)/pim/test/mail_fuzz: $(BUILD_DIR)/pim/test/mail_fuzz.o $(BUILD_DIR)/
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# A repeating event's occurrences, skipped, detached and split, fuzzed:
+# sec 1688.
+$(BUILD_DIR)/pim/test/ical_fuzz: $(BUILD_DIR)/pim/test/ical_fuzz.o $(BUILD_DIR)/pim/alarm.o \
+                                 $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task.o \
+                                 $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/item.o \
+                                 $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/recur.o $(BUILD_DIR)/pim/tz.o \
+                                 $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/tzif.o \
+                                 $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # When an event's or a task's alarm fires, sec 1630.
 $(BUILD_DIR)/pim/test/alarm_test: $(BUILD_DIR)/pim/test/alarm_test.o $(BUILD_DIR)/pim/alarm.o \
                                   $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task.o \
@@ -7029,6 +7041,7 @@ FUZZ_BINS := $(BUILD_DIR)/chunk/test/reassembly_fuzz \
              $(BUILD_DIR)/node/test/group_fuzz \
              $(BUILD_DIR)/notes/test/note_fuzz \
              $(BUILD_DIR)/pim/test/mail_fuzz \
+             $(BUILD_DIR)/pim/test/ical_fuzz \
              $(BUILD_DIR)/notes/test/notes_sync_fuzz \
              $(BUILD_DIR)/node/test/reconcile_fuzz \
              $(BUILD_DIR)/node/test/votes_fuzz \

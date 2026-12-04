@@ -2736,9 +2736,8 @@ static void test_import_vcard(void)
 				CHECK(ask(sline) == FZN_REPLY_OK && has("UID:review@x") && !has("UID:review@x-R"),
 				      "the second week still the old one's");
 				snprintf(sline, sizeof(sline), "get note %s ical", review_id);
-				CHECK(ask(sline) == FZN_REPLY_OK && has("RRULE:FREQ=WEEKLY;UNTIL=20310317T135959Z")
-				              && !has("COUNT"),
-				      "the old series ends a second before");
+				CHECK(ask(sline) == FZN_REPLY_OK && has("RRULE:FREQ=WEEKLY;COUNT=2") && !has("UNTIL"),
+				      "the old series counts the two it keeps");
 				snprintf(sline, sizeof(sline), "get note %s ical", later_id);
 				CHECK(ask(sline) == FZN_REPLY_OK && has("RRULE:FREQ=WEEKLY;COUNT=3")
 				              && has("DTSTART:20310317T140000Z") && has("UID:review@x-R20310317T140000Z")
