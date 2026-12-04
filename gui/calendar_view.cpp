@@ -6,6 +6,7 @@
 
 #include <QCalendarWidget>
 #include <QDateTime>
+#include <QFont>
 #include <QLabel>
 #include <QListWidget>
 #include <QTextCharFormat>
@@ -15,6 +16,17 @@
 
 /* A MONTH's OCCURRENCES at most: past it the rest are counted, not shown. */
 #define ROWS_MAX 6000u
+
+/* A CANCELLED ROW, sec 1661: struck through, and said in its text, since
+ * a strike is not read aloud. */
+static void strike(QListWidgetItem *row)
+{
+	QFont struck = row->font();
+
+	struck.setStrikeOut(true);
+	row->setFont(struck);
+	row->setText(row->text() + QStringLiteral(" (cancelled)"));
+}
 
 fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
         : QWidget(parent), m_rpc(new fzn_gui_rpc)
@@ -126,13 +138,17 @@ bool fzn_calendar_view::show_day(const QDate &day)
 		it.start = r.start;
 		it.end = r.end;
 		it.all_day = r.all_day != 0;
+		it.cancelled = r.cancelled != 0;
 		it.type = r.type;
 		it.id = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex());
 		it.title = r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)");
 		m_items << it;
-		for (const QDate &d : days_of(it))
-			if (!m_marked.contains(d))
-				m_marked << d;
+		/* A DAY IS BOLD for what will happen on it; a cancelled meeting
+		 * is listed on its day, sec 1661, and takes none. */
+		if (!it.cancelled)
+			for (const QDate &d : days_of(it))
+				if (!m_marked.contains(d))
+					m_marked << d;
 	}
 	std::sort(m_marked.begin(), m_marked.end());
 	for (const QDate &d : m_marked) {
@@ -173,6 +189,8 @@ void fzn_calendar_view::fill_day()
 		/* AN ADDRESS-BOOK ENTRY's BIRTHDAY, sec 1648: its name says whose. */
 		auto *row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
 		        when, it.type == 5 ? QStringLiteral("%1's birthday").arg(it.title) : it.title));
+		if (it.cancelled)
+			strike(row);
 		row->setData(Qt::UserRole, it.id);
 		m_list->addItem(row);
 	}

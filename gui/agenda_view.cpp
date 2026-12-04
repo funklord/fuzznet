@@ -5,6 +5,7 @@
 #include "rpc_ask.h"
 
 #include <QDateTime>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -16,6 +17,17 @@
 
 /* A WEEK's OCCURRENCES at most: past it the rest are counted, not shown. */
 #define ROWS_MAX 2000u
+
+/* A CANCELLED ROW, sec 1661: struck through, and said in its text, since
+ * a strike is not read aloud. */
+static void strike(QListWidgetItem *row)
+{
+	QFont struck = row->font();
+
+	struck.setStrikeOut(true);
+	row->setFont(struck);
+	row->setText(row->text() + QStringLiteral(" (cancelled)"));
+}
 
 fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
         : QWidget(parent), m_rpc(new fzn_gui_rpc)
@@ -124,6 +136,10 @@ bool fzn_agenda_view::refresh()
 		const QString title = r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)");
 		row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
 		        when, r.type == 5 ? QStringLiteral("%1's birthday").arg(title) : title));
+		/* CALLED OFF, sec 1661: still shown, struck through and said, so a
+		 * screen reader hears it too. */
+		if (r.cancelled)
+			strike(row);
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
 		m_list->addItem(row);
 	}

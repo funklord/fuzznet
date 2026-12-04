@@ -158,6 +158,33 @@ static void test_moved(void)
 	      "March holds the 10th and the 31st: the 17th excepted, the 24th moved out");
 }
 
+/* CALLED OFF, sec 1661: a cancelled meeting, or task, rings no alarm. */
+static void test_cancelled(void)
+{
+	static const char ev[] =
+	        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Planning\r\nSTATUS:%s\r\n"
+	        "DTSTART:20300101T120000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+	        "END:VEVENT\r\nEND:VCALENDAR\r\n";
+	static const char td[] =
+	        "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSUMMARY:Rent\r\nSTATUS:CANCELLED\r\n"
+	        "DUE;VALUE=DATE:20300102\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-P1D\r\nEND:VALARM\r\n"
+	        "END:VTODO\r\nEND:VCALENDAR\r\n";
+	char ics[512];
+	int64_t fire = 0;
+	size_t which = 0;
+
+	snprintf(ics, sizeof(ics), ev, "CONFIRMED");
+	CHECK(item(ics, 0) && !fzn_item_cancelled(body, body_len, 0)
+	              && fzn_alarm_next(body, body_len, 0, NULL, 0, &fire, &which) && fire == 1893498300,
+	      "a confirmed meeting rings fifteen minutes before");
+	snprintf(ics, sizeof(ics), ev, "cancelled");
+	CHECK(item(ics, 0) && fzn_item_cancelled(body, body_len, 0)
+	              && !fzn_alarm_next(body, body_len, 0, NULL, 0, &fire, &which),
+	      "a cancelled one, any case, rings none");
+	CHECK(item(td, 1) && fzn_item_cancelled(body, body_len, 1) && !fzn_alarm_next(body, body_len, 1, NULL, 0, &fire, &which),
+	      "nor a cancelled task");
+}
+
 static void test_absolute_and_task(void)
 {
 	static const char absolute[] = "BEGIN:VEVENT\r\nDTSTART:20250101T130000Z\r\n"
@@ -355,6 +382,7 @@ int main(void)
 	test_durations();
 	test_event();
 	test_moved();
+	test_cancelled();
 	test_absolute_and_task();
 	test_occurrences();
 	test_task_advance();

@@ -420,6 +420,7 @@ int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *pat
 typedef struct fzn_rpc_agenda_row {
 	int64_t start, end; /* end == start for an instant */
 	uint8_t all_day;
+	uint8_t cancelled; /* its STATUS CANCELLED: called off (fuzznet sec 1661) */
 	uint16_t type; /* 6 an event, 7 a task */
 	uint8_t id[32];
 	char title[FZN_RPC_NOTES_TITLE_MAX + 1];

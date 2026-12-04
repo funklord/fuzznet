@@ -74,7 +74,8 @@ listener port spans (`150e3106`).
   calendar a month at a time (secs 1653, 1654); a folder written out as
   mbox, vCard or iCalendar (secs 1655-1657); a later revision of a held
   item's UID replacing it on import (sec 1659); an occurrence moved out of
-  its series standing in for it on the agenda and the alarms (sec 1660).
+  its series standing in for it on the agenda and the alarms (sec 1660);
+  a cancelled one struck through and silent (sec 1661).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -83,7 +84,12 @@ listener port spans (`150e3106`).
   Time`) names no IANA zone, so its times are read in the host's own
   zone (sec 1626). The fix is CLDR's Windows-to-IANA table, which is
   under the Unicode licence and carries its notice. Whether that may be
-  carried in the tree is a licensing decision, so it waits.
+  carried in the tree is a licensing decision, so it waits. And what a
+  shared calendar folder sends for an event marked CLASS:PRIVATE or
+  CONFIDENTIAL: now everything, as for any note. Outlook shows its
+  delegates a busy block. Withholding the event, or sending a redacted
+  copy, changes what other people receive, so it waits too. Best guess:
+  the redacted copy, its time and "Busy".
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -83720,3 +83726,41 @@ walked with it. With nothing moved anywhere, the walk is as before.
 - `notes_test` lists May 2025's agenda after sec 1659's series and its
   moved week. It shows four rows, the second week at 11:00 and not at
   09:00. Without the moved test the check fails.
+
+## 1661. A cancelled meeting is shown as cancelled, and does not ring
+
+Since sec 1659, an organiser's cancellation arrives as a later revision
+of the meeting: STATUS:CANCELLED with a higher SEQUENCE. Google writes
+one week called off as an occurrence moved out (sec 1660) with that
+STATUS. Nothing read it. A cancelled meeting stayed on the agenda as if
+it would happen, made its day bold in the month, and rang its alarm.
+
+**A cancelled event or task stays listed, struck through, and rings
+nothing.**
+
+- `fzn_item_cancelled` reads STATUS as CANCELLED in any case (RFC 5545
+  3.8.1.11), and `fzn_alarm_next` finds no firing for such an item.
+- `list agenda`'s DAY word is flags: 1 a whole day, 2 cancelled. The
+  client reads them as `all_day` and `cancelled`, and refuses a DAY past
+  3.
+- The week's agenda and the calendar's day list strike the row through
+  and end it "(cancelled)", since a strike is not read aloud. The month
+  grid makes a day bold only for something that will happen.
+- The CLI's `notes-agenda` ends the line "(cancelled)".
+
+**Shown rather than hidden, following Thunderbird and Evolution**, which
+strike a cancelled meeting through. Google hides it. Hiding it leaves the
+person to wonder whether the meeting was ever there, and a struck row
+answers that and still frees the time. Removing it is the person's own
+act: trash it.
+
+**Tests:**
+
+- `alarm_test`: a confirmed meeting rings, a cancelled one in lower case
+  does not, nor does a cancelled task.
+- `notes_test`: sec 1660's moved week, cancelled by a later revision,
+  is listed in its place with DAY 2, and the series' own week stays out.
+- `rpc_test`: rows with DAY 2 and 3 are read, and 4 is refused.
+- `agenda_view_test` and `calendar_view_test`: a cancelled meeting and
+  whole day are struck through and said, and a cancelled visit leaves
+  its day unmarked.

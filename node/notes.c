@@ -4276,7 +4276,7 @@ size_t fzn_node_notes_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 struct occurrence {
 	int64_t start, end;
 	uint32_t at; /* the node's place in the view */
-	uint8_t day;
+	uint8_t day; /* 1 a whole day, 2 cancelled (sec 1661) */
 };
 
 struct agenda {
@@ -4339,8 +4339,8 @@ static int number_word(const uint8_t **at, size_t *left, int64_t *v)
  * ...`, every occurrence of an event or a task (secs 1626, 1629) that
  * overlaps [FROM, TO) -- seconds since 1970 UTC -- in order of start, a
  * page at a time. A repeating one is each occurrence its rule walks, its
- * exceptions left out, each placed in its zone (sec 1637). DAY is 1 for a
- * whole day, TYPE the note's (5, 6, 7); a task is on its start, or else its
+ * exceptions left out, each placed in its zone (sec 1637). DAY is flags: 1
+ * a whole day, 2 a cancelled event or task (sec 1661). TYPE the note's (5, 6, 7); a task is on its start, or else its
  * due day, and one with neither is on none; an address-book entry is on
  * its birthday each year, its name the title (sec 1648). Trashed notes are
  * not listed. */
@@ -4379,9 +4379,15 @@ static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 		else {
 			struct series s;
 			fzn_item_moved_fn moved_fn = series_of(&note, task, &s);
+			const size_t before = a.count;
+			size_t k;
 
 			(void)fzn_item_occurrences_except(note.text, note.text_len, task, host_zone(), from, to, moved_fn,
 			                                  &s, agenda_take, &a);
+			/* CALLED OFF, sec 1661: listed, and said to be. */
+			if (fzn_item_cancelled(note.text, note.text_len, task))
+				for (k = before; k < a.count; k++)
+					a.rows[k].day |= 2u;
 		}
 	}
 	if (a.full) {

@@ -6562,10 +6562,12 @@ static int agenda_row(const char *w, size_t n, fzn_rpc_agenda_row_t *r) {
 		if (!digits) return 0;
 		if (negative) v[i] = -v[i];
 	}
-	if (v[2] < 0 || v[2] > 1 || v[3] < 0 || v[3] > 0xffff) return 0;
+	/* DAY is flags: 1 a whole day, 2 cancelled (fuzznet sec 1661). */
+	if (v[2] < 0 || v[2] > 3 || v[3] < 0 || v[3] > 0xffff) return 0;
 	r->start = v[0];
 	r->end = v[1];
-	r->all_day = (uint8_t)v[2];
+	r->all_day = (uint8_t)(v[2] & 1);
+	r->cancelled = (uint8_t)(v[2] >> 1);
 	r->type = (uint16_t)v[3];
 	if (!node_key(fields[4], (size_t)(fields[5] - 1 - fields[4]), r->id)) return 0;
 	int cut = 0;

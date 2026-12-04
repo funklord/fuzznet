@@ -47,6 +47,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* A BIRTHDAY, sec 1648: an address-book entry, type 5. */
 	if (!strcmp(line, "list agenda 1898208000 1898812800 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 1898640000,1898726400,1,5," ID_A ",Ada\n");
+	/* CALLED OFF, sec 1661: DAY 2 a meeting cancelled, 3 a whole day. */
+	if (!strcmp(line, "list agenda 1898812800 1899417600 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 2 0 1898845200,1898848800,2,6," ID_A ",Standup "
+		                        "1898985600,1899072000,3,6," ID_B ",Offsite\n");
 	if (!strncmp(line, "list agenda ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
@@ -96,6 +101,13 @@ int main(int argc, char **argv)
 	CHECK(v.previous_week() && v.rows().size() == 6, "back a week was not the first again");
 	CHECK(v.show_week(QDate(2030, 3, 2)) && v.rows() == QStringList({ "Saturday 2 March", "All day  Ada's birthday" }),
 	      "a birthday was not said as whose");
+	CHECK(v.show_week(QDate(2030, 3, 9))
+	              && v.rows()
+	                         == QStringList({ "Monday 4 March", "09:00–10:00  Standup (cancelled)",
+	                                          "Wednesday 6 March", "All day  Offsite (cancelled)" })
+	              && v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->item(1)->font().strikeOut()
+	              && !v.findChild<QListWidget *>()->item(0)->font().strikeOut(),
+	      "a cancelled meeting, or whole day, was not listed struck through and said so (sec 1661)");
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");

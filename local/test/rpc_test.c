@@ -273,6 +273,8 @@ static void test_the_agenda_is_read_across_pages(void)
 		            0, 2, 0, { { 0 } } };
 	struct script t = { { "ok 3 0 100,200,0,6," ID_A ",Planning 300,300,0,6," ID_B ",Early" }, 0, 1, 0, { { 0 } } };
 	struct script bad = { { "ok 1 0 100,200,0,6,notanid,x" }, 0, 1, 0, { { 0 } } };
+	struct script off = { { "ok 2 0 100,200,2,6," ID_A ",Standup 300,400,3,6," ID_B ",Offsite" }, 0, 1, 0, { { 0 } } };
+	struct script past = { { "ok 1 0 100,200,4,6," ID_A ",x" }, 0, 1, 0, { { 0 } } };
 	static fzn_rpc_agenda_row_t rows[4];
 	size_t count = 0, total = 0;
 
@@ -291,6 +293,12 @@ static void test_the_agenda_is_read_across_pages(void)
 	      "a full array did not stop the reading with the total said");
 	on(&c, &bad);
 	CHECK(fzn_rpc_agenda(&c, 0, 1000, rows, 4, &count, &total) != FZN_RPC_OK, "a row with no id was taken");
+	on(&c, &off);
+	CHECK(fzn_rpc_agenda(&c, 0, 1000, rows, 4, &count, &total) == FZN_RPC_OK && count == 2 && rows[0].cancelled
+	              && !rows[0].all_day && rows[1].cancelled && rows[1].all_day,
+	      "DAY's flags were not read: 2 cancelled, 3 a cancelled whole day (sec 1661)");
+	on(&c, &past);
+	CHECK(fzn_rpc_agenda(&c, 0, 1000, rows, 4, &count, &total) != FZN_RPC_OK, "a DAY past its two flags was taken");
 	CHECK(fzn_rpc_agenda(&c, 10, 10, rows, 4, &count, &total) == FZN_RPC_ERR_MALFORMED,
 	      "an empty window was asked");
 }

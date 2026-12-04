@@ -53,10 +53,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	 * whole days; Ada's birthday on the 20th. */
 	if (!strcmp(line, "list agenda 1893456000 1896134400 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 4 0 1893326400,1893578400,0,6," ID_A ",Conference "
+		                        "ok 5 0 1893326400,1893578400,0,6," ID_A ",Conference "
 		                        "1893488400,1893488400,0,6," ID_B ",Early "
 		                        "1894233600,1894492800,1,6," ID_C ",Trip "
-		                        "1895097600,1895184000,1,5," ID_A ",Ada\n");
+		                        "1895097600,1895184000,1,5," ID_A ",Ada "
+		                        "1895562000,1895565600,2,6," ID_B ",Dentist\n");
 	if (!strncmp(line, "list agenda ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
@@ -92,6 +93,16 @@ int main(int argc, char **argv)
 	if (v.findChild<QCalendarWidget *>())
 		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 20));
 	CHECK(v.rows() == QStringList({ "All day  Ada's birthday" }), "a birthday was not said as whose");
+	/* CALLED OFF, sec 1661: the 25th's cancelled visit is no mark on the
+	 * month (the marked days above), but is listed on its day, struck. */
+	if (v.findChild<QCalendarWidget *>())
+		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 25));
+	CHECK(v.rows() == QStringList({ "09:00–10:00  Dentist (cancelled)" }) && v.findChild<QListWidget *>()
+	              && v.findChild<QListWidget *>()->item(0)->font().strikeOut()
+	              && v.findChild<QCalendarWidget *>()->dateTextFormat(QDate(2030, 1, 25)).fontWeight() != QFont::Bold,
+	      "a cancelled visit marked its day, or was not listed struck through and said so");
+	if (v.findChild<QCalendarWidget *>())
+		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 20));
 	CHECK(v.open_row(0) && opened == QStringLiteral(ID_A), "opening a row did not hand its note to the host");
 	/* ONE TAP OPENS, sec 1651. */
 	{

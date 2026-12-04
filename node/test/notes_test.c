@@ -2305,6 +2305,23 @@ static void test_import_vcard(void)
 			              && has("1746694800,") == 0 && has("1746702000,") && has(",Standup%20later")
 			              && has("1746090000,") && has("1747299600,") && has("1747904400,"),
 			      "a moved occurrence stands in for its series' own, which is not listed (sec 1660)");
+			/* CALLED OFF, sec 1661: the moved week's cancellation, a later
+			 * revision of it, still listed in its place, flagged. */
+			{
+				static const char off[] =
+				        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s1@example.org\r\n"
+				        "RECURRENCE-ID:20250508T090000Z\r\nSEQUENCE:3\r\nSTATUS:CANCELLED\r\n"
+				        "DTSTART:20250508T110000Z\r\nSUMMARY:Standup later\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+				snprintf(rline, sizeof(rline), "add import %s %s", rev_folder, rpath);
+				CHECK(put_file(rpath, off, sizeof(off) - 1u) && ask(rline) == FZN_REPLY_OK
+				              && !strcmp(detail_of(), "0 0 0 0 0 0 1 0"),
+				      "the moved week's cancellation replaces it");
+				CHECK(ask("list agenda 1746057600 1748736000") == FZN_REPLY_OK
+				              && !strncmp(detail_of(), "4 0 ", 4u) && has(" 1746702000,1746702000,2,6,")
+				              && has(" 1746090000,1746090000,0,6,") && !has("1746694800,"),
+				      "and listed as cancelled in its place, the series' own week still out (sec 1661)");
+			}
 			CHECK(unlink(rpath) == 0, "cleanup: the series");
 		}
 	}

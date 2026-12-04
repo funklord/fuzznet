@@ -2694,9 +2694,10 @@ static int do_notes_agenda(const cli_opts_t *o) {
 		strftime(when, sizeof when, g_rows[i].all_day ? "%a %d %b, all day" : "%a %d %b %H:%M", &st);
 		if (!g_rows[i].all_day && e != s) strftime(until, sizeof until, "-%H:%M", &et);
 		else until[0] = '\0';
-		printf("%s%s  %s%s%s\n", when, until, g_rows[i].type == FZN_NOTE_TYPE_TASK ? "[task] " : "",
+		printf("%s%s  %s%s%s%s\n", when, until, g_rows[i].type == FZN_NOTE_TYPE_TASK ? "[task] " : "",
 		       fzn_rpc_tty_escape(g_rows[i].title, g_rows[i].title_len, safe, sizeof safe),
-		       g_rows[i].type == FZN_NOTE_TYPE_PERSON ? "'s birthday" : "");
+		       g_rows[i].type == FZN_NOTE_TYPE_PERSON ? "'s birthday" : "",
+		       g_rows[i].cancelled ? " (cancelled)" : "");
 	}
 	if (!total) printf("nothing in the next %ld day(s)\n", days);
 	else if (count < total) printf("... %zu more\n", total - count);

@@ -62,6 +62,7 @@ private:
 	struct item {
 		qint64 start, end;
 		bool all_day;
+		bool cancelled;
 		int type;
 		QString id, title;
 	};

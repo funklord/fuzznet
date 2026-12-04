@@ -51,6 +51,11 @@ size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn
  * naming none. */
 int fzn_item_recurrence_id(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t *at);
 
+/* CANCELLED, sec 1661: whether an event's or (with `task`) a task's STATUS
+ * is CANCELLED, as an organiser's cancellation and an occurrence called
+ * off say (RFC 5545 3.8.1.11). Such an item rings no alarm. */
+int fzn_item_cancelled(const uint8_t *body, size_t len, int task);
+
 /* Whether a series' occurrence starting at `start` was moved out of it:
  * nonzero leaves it out. */
 typedef int (*fzn_item_moved_fn)(void *ctx, int64_t start);

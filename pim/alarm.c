@@ -230,7 +230,8 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 	size_t i, alarm = 0;
 	int have_start, have_end, found = 0;
 
-	if (!fire || !which || !read_item(body, len, task, &it))
+	/* CALLED OFF, sec 1661: a cancelled meeting does not ring. */
+	if (!fire || !which || !read_item(body, len, task, &it) || fzn_item_cancelled(body, len, task))
 		return 0;
 	have_start = it.start && fzn_content_line_time(it.start, it.start_len, &start) && wall_of(&start, &start_wall);
 	have_end = it.end && fzn_content_line_time(it.end, it.end_len, &end);
@@ -406,6 +407,25 @@ static int head_is(const uint8_t *h, size_t n, const char *name)
 		if ((h[i] | 0x20) != (name[i] | 0x20))
 			return 0;
 	return 1;
+}
+
+int fzn_item_cancelled(const uint8_t *body, size_t len, int task)
+{
+	static const char word[] = "CANCELLED";
+	fzn_item_field_t f;
+	size_t i, k;
+
+	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+		if (f.kind != (task ? FZN_TASK_STATUS : FZN_EVENT_STATUS))
+			continue;
+		if (f.value_len != sizeof(word) - 1u)
+			return 0;
+		for (k = 0; k < f.value_len; k++)
+			if ((f.value[k] | 0x20) != (word[k] | 0x20))
+				return 0;
+		return 1;
+	}
+	return 0;
 }
 
 int fzn_item_recurrence_id(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t *at)
