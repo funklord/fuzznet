@@ -59,10 +59,12 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	bar->addWidget(m_previous);
 	bar->addWidget(m_today);
 	bar->addWidget(m_next);
-	bar->addWidget(m_skip);
 	outer->addWidget(m_week);
 	outer->addLayout(bar);
 	outer->addWidget(m_list, 1);
+	/* UNDER THE LIST, on its own line: beside the week's three buttons it
+	 * made the view wider than a 320 px cover screen (qtty_render_test). */
+	outer->addWidget(m_skip);
 	outer->addWidget(m_status);
 	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_week(); });
 	connect(m_today, &QPushButton::clicked, this, [this]() { this_week(); });
