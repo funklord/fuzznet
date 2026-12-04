@@ -88,7 +88,8 @@ listener port spans (`150e3106`).
   (sec 1674); the calendar turning its own months and making an event on
   the day chosen (secs 1680, 1682); one occurrence made an event of its
   own, to be changed alone (sec 1684); a series split there, to change that
-  one and every later one (sec 1685).
+  one and every later one (sec 1685); each in the zone its date was
+  given in (sec 1686).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84184,9 +84185,8 @@ the edit is made there.
 
 **Not yet:**
 
-- An RDATE in a zone other than the start's is skipped by the
-  start's TZID. The match holds inside fuzznet, but an export names
-  the wrong zone for that one date.
+- ~~An RDATE in a zone other than the start's is skipped by the
+  start's TZID.~~ Written in the RDATE's own zone since sec 1686.
 - There is no un-skip. The EXDATE is visible in `get note ID ical`.
 
 **Tests:**
@@ -84738,3 +84738,36 @@ the others are kept rewritten. Those before START stay the old one's.
   the second split with the agenda listing it and the third on the new
   id, and a start no occurrence had and an event that does not repeat
   refused.
+
+## 1686. An occurrence named in the zone it was given in
+
+An RDATE carries its own TZID, or a `Z`, or none. Its occurrences are
+placed in that zone (sec 1664), but skipping one (sec 1670), making one
+its own (sec 1684) or splitting at one (sec 1685) wrote its wall-clock
+time under the start's TZID. Inside fuzznet the skip still matched,
+since an EXDATE is matched by wall clock (`excluded`). Everywhere else
+it named the wrong instant. A Stockholm meeting's extra date given as
+09:00 in New York was skipped as `EXDATE;TZID=Europe/Stockholm:...T090000`,
+four hours off, which another calendar honours at that time or not at
+all. Made its own, it was moved to 09:00 Stockholm time inside fuzznet
+too, since its new start was read in Stockholm's zone.
+
+**`occurrence_form` (`pim/alarm.c`) names an occurrence as it was
+given.** Where an RDATE gives it (the same wall clock and the same
+instant), the EXDATE, the RECURRENCE-ID and the new start take that
+RDATE's TZID and form (its `Z`, its date). Otherwise they take the
+start's, as before. A DTEND in the start's zone moves into the
+occurrence's with it, by the same wall-clock length. One given in a zone
+of its own stays there.
+
+**Tests:**
+
+- `alarm_test` gives a Stockholm weekly meeting an extra date at 09:00
+  in New York (13:00 UTC) and one at noon UTC. It checks the New York
+  one skipped as `EXDATE;TZID=America/New_York:...T090000`, the UTC one
+  as `EXDATE:...Z`, the New York one made its own in New York's zone an
+  hour long with a RECURRENCE-ID naming 13:00 UTC, and a split at it
+  starting the new series in New York's zone. With every occurrence
+  named in the start's zone, five of those checks fail. The check that
+  the skipped date is gone passed either way, which is why the bug went
+  unseen.

@@ -14090,8 +14090,8 @@ SABOTAGES = [
 	(
 		'skip-written-in-utc',
 		'pim/alarm.c',
-		'\t/* AS THE START IS WRITTEN: the same wall-clock form, its `Z` or a date. */\n\tt.utc = anchor.utc;\n',
-		'\t/* AS THE START IS WRITTEN: the same wall-clock form, its `Z` or a date. */\n\tt.utc = 1;\n',
+		"\t * a date, in the start's zone or its RDATE's (sec 1686). */\n\toccurrence_form(body, len, floating, at, wall, &it, &anchor, &form, &tz, &tz_len);\n\tt.utc = form.utc;\n",
+		"\t * a date, in the start's zone or its RDATE's (sec 1686). */\n\toccurrence_form(body, len, floating, at, wall, &it, &anchor, &form, &tz, &tz_len);\n\tt.utc = 1;\n",
 		'a skipped occurrence of a zoned event is written in UTC, so its wall-clock match misses -- sec 1670',
 	),
 	(
@@ -14452,6 +14452,20 @@ SABOTAGES = [
 		"an occurrence moved out after a split still names the old series, shown beside the new one's -- sec 1685",
 	),
 	(
+		'rdate-zone-ignored',
+		'pim/alarm.c',
+		'\t\t\t    && instant(&e, w, f.type, f.type_len, floating) == at) {\n',
+		'\t\t\t    && 0) {\n',
+		"an occurrence an RDATE gives in another zone is named in the start's, the wrong instant -- sec 1686",
+	),
+	(
+		'detach-end-zone-kept',
+		'pim/alarm.c',
+		'\t\t\tfzn_item_add(&b, f.kind, f.pref, zone_is_start(&f, &it) ? tz : f.type,\n\t\t\t             zone_is_start(&f, &it) ? tz_len : f.type_len, (const uint8_t *)ended, ended_len);\n',
+		'\t\t\tfzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)ended, ended_len);\n',
+		"an occurrence made its own from another zone's RDATE ends at that zone's hour in the start's zone -- sec 1686",
+	),
+	(
 		'detach-rule-kept',
 		'pim/alarm.c',
 		'\t\tif (f.kind == FZN_EVENT_RULE || f.kind == FZN_EVENT_RDATE || f.kind == FZN_EVENT_EXDATE\n',
@@ -14461,15 +14475,15 @@ SABOTAGES = [
 	(
 		'detach-start-unmoved',
 		'pim/alarm.c',
-		'\t\tif (f.kind == FZN_EVENT_START) {\n\t\t\tfzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)value, value_len);\n',
-		'\t\tif (f.kind == FZN_EVENT_START) {\n\t\t\tfzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);\n',
+		'\t\tif (f.kind == FZN_EVENT_START) {\n\t\t\tfzn_item_add(&b, f.kind, f.pref, tz, tz_len, (const uint8_t *)value, value_len);\n',
+		'\t\tif (f.kind == FZN_EVENT_START) {\n\t\t\tfzn_item_add(&b, f.kind, f.pref, tz, tz_len, f.value, f.value_len);\n',
 		"an occurrence made its own starts on the series' first day -- sec 1684",
 	),
 	(
 		'detach-end-unmoved',
 		'pim/alarm.c',
-		'\t\t/* THE END MOVED AS FAR AS THE START, in wall-clock time. */\n\t\tif (f.kind == FZN_EVENT_END && fzn_content_line_time(f.value, f.value_len, &end)) {\n\t\t\tif (!(ended_len = moved_by(&end, wall - anchor_wall, ended)))\n',
-		'\t\t/* THE END MOVED AS FAR AS THE START, in wall-clock time. */\n\t\tif (f.kind == FZN_EVENT_END && fzn_content_line_time(f.value, f.value_len, &end)) {\n\t\t\tif (!(ended_len = moved_by(&end, 0, ended)))\n',
+		"\t\t * occurrence's zone where it was in the start's. */\n\t\tif (f.kind == FZN_EVENT_END && fzn_content_line_time(f.value, f.value_len, &end)) {\n\t\t\tif (!(ended_len = moved_by(&end, wall - anchor_wall, ended)))\n",
+		"\t\t * occurrence's zone where it was in the start's. */\n\t\tif (f.kind == FZN_EVENT_END && fzn_content_line_time(f.value, f.value_len, &end)) {\n\t\t\tif (!(ended_len = moved_by(&end, 0, ended)))\n",
 		"an occurrence made its own ends on the series' first day -- sec 1684",
 	),
 	(

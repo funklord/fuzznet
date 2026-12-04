@@ -498,6 +498,60 @@ static void test_split(void)
 	      "and its tail the rest");
 }
 
+/* ---- an occurrence named in its RDATE's own zone, sec 1686 ---- */
+
+/* A Stockholm weekly planning with one extra date given in New York and
+ * one in UTC: each skipped, made its own or split at in the zone and form
+ * it was given in. 20 March, 09:00 in New York (summer time from the 9th)
+ * is 13:00 UTC; 09:00 in Stockholm (winter time) would be 08:00. */
+static void test_other_zone(void)
+{
+	static const char planning[] =
+	        "BEGIN:VEVENT\r\nUID:plan@example.org\r\nSUMMARY:Planning\r\n"
+	        "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=Europe/Stockholm:20250310T100000\r\n"
+	        "RRULE:FREQ=WEEKLY;COUNT=2\r\nRDATE;TZID=America/New_York:20250320T090000\r\n"
+	        "RDATE:20250322T120000Z\r\nEND:VEVENT\r\n";
+	static uint8_t one[8192], two[8192], work[8192];
+	static char ics[8192];
+	size_t one_len = 0, two_len = 0, ics_len = 0;
+	int64_t moved_from = 0;
+
+	told = 0;
+	CHECK(item(planning, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1741392000, 1743465600, occurrence, NULL) == 4u
+	              && starts[2] == 1742475600 && starts[3] == 1742644800,
+	      "fixture: New York's 09:00 is 13:00 UTC, and the UTC date noon");
+	CHECK(fzn_item_skip(body, body_len, NULL, 1742475600, work, sizeof(work), one, sizeof(one), &one_len) == 1
+	              && fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, one, one_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "EXDATE;TZID=America/New_York:20250320T090000\r\n"),
+	      "New York's date skipped in New York's zone, not Stockholm's");
+	CHECK(fzn_item_skip(body, body_len, NULL, 1742644800, work, sizeof(work), two, sizeof(two), &two_len) == 1
+	              && fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, two, two_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "EXDATE:20250322T120000Z\r\n"),
+	      "the UTC date skipped in UTC");
+	told = 0;
+	CHECK(fzn_item_occurrences(one, one_len, 0, NULL, 1741392000, 1743465600, occurrence, NULL) == 3u
+	              && starts[2] == 1742644800,
+	      "and New York's is gone");
+	CHECK(fzn_item_detach(body, body_len, NULL, 1742475600, work, sizeof(work), one, sizeof(one), &one_len) == 1
+	              && fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, one, one_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "DTSTART;TZID=America/New_York:20250320T090000\r\n")
+	              && strstr(ics, "DTEND;TZID=America/New_York:20250320T100000\r\n")
+	              && strstr(ics, "RECURRENCE-ID;TZID=America/New_York:20250320T090000\r\n"),
+	      "New York's date made its own in New York's zone, an hour long");
+	CHECK(fzn_item_recurrence_id(one, one_len, 0, NULL, &moved_from) && moved_from == 1742475600,
+	      "naming 13:00 UTC");
+	CHECK(fzn_item_split(body, body_len, NULL, 1742475600, work, sizeof(work), one, sizeof(one), &one_len, two,
+	                     sizeof(two), &two_len)
+	                      == 1
+	              && fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, two, two_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "DTSTART;TZID=America/New_York:20250320T090000\r\n"),
+	      "and split at in New York's zone");
+}
+
 /* ---- a globally unique TZID, sec 1667 ---- */
 
 /* A vendor's `/`-prefixed TZID read as the IANA zone it ends in; one that
@@ -726,6 +780,7 @@ int main(void)
 	test_skip();
 	test_detach();
 	test_split();
+	test_other_zone();
 	test_put_off();
 	test_prefixed_zone();
 	test_task_advance();
