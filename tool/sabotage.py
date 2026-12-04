@@ -14312,6 +14312,27 @@ SABOTAGES = [
 		'a description typed in its box is not written -- sec 1678',
 	),
 	(
+		'address-comma-unescaped',
+		'gui/notebook_view.cpp',
+		'\t\tp.replace(QLatin1Char(\',\'), QStringLiteral("\\\\,"));\n',
+		'',
+		'a city with a comma is written unescaped and splits into a list -- sec 1679',
+	),
+	(
+		'address-list-split',
+		'gui/notebook_view.cpp',
+		"\t\t} else if (c == QLatin1Char(',')) {\n\t\t\treturn false;\n",
+		"\t\t} else if (c == QLatin1Char(',') && 0) {\n\t\t\treturn false;\n",
+		'an address whose part is a list is shown merged in one box -- sec 1679',
+	),
+	(
+		'address-box-lost',
+		'gui/notebook_view.cpp',
+		'\t\tif (!address_split(value_edit->text(), &parts))\n',
+		'\t\tif (1)\n',
+		'an address edited loses its post office box -- sec 1679',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

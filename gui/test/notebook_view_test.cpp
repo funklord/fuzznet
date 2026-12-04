@@ -1076,6 +1076,48 @@ static void test_a_description_keeps_its_lines(void)
 	CHECK(w.save(), "and saved");
 }
 
+/* AN ADDRESS IN ITS PARTS, sec 1679: an ADR shown as street, city and the
+ * rest, unescaped; a city moved written back escaped, the post office box
+ * kept; a part that is a list typed; a phone offering none. */
+static void test_an_address_is_filled_in(void)
+{
+	QList<QWidget *> rows;
+	QLineEdit *street, *city;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_person(QStringLiteral("Grace Hopper")), "fixture: an entry");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral(
+	        "address (home): Box 9;;1 Main St\\\\; rear;Springfield;IL;62701;USA\n"
+	        "address: ;;a\\,b,c;;;;\nphone: 555"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 3, "fixture: three rows");
+	if (rows.size() != 3)
+		return;
+	street = rows[0]->findChild<QLineEdit *>(QStringLiteral("field_address_street"));
+	city = rows[0]->findChild<QLineEdit *>(QStringLiteral("field_address_locality"));
+	CHECK(street && city && street->isVisibleTo(&w) && street->text() == QStringLiteral("1 Main St; rear")
+	              && city->text() == QStringLiteral("Springfield")
+	              && rows[0]->findChild<QLineEdit *>(QStringLiteral("field_address_country"))->text()
+	                         == QStringLiteral("USA")
+	              && !rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "an address shown in its parts, unescaped, nothing on one line to type");
+	CHECK(!rows[1]->findChild<QWidget *>(QStringLiteral("field_address"))->isVisibleTo(&w)
+	              && rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "one whose part is a list is typed");
+	CHECK(!rows[2]->findChild<QWidget *>(QStringLiteral("field_address"))->isVisibleTo(&w), "a phone has no parts");
+	if (!city)
+		return;
+	city->setText(QStringLiteral("Arlington, VA"));
+	Q_EMIT city->textEdited(QStringLiteral("Arlington, VA"));
+	CHECK(w.body_text().startsWith(QStringLiteral("address (home): Box 9;;1 Main St\\\\; rear;Arlington\\\\, VA;IL;62701;USA\n")),
+	      "a city moved written back escaped, the post office box kept");
+	CHECK(w.save(), "and saved");
+}
+
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
@@ -2502,6 +2544,7 @@ int main(int argc, char **argv)
 	test_an_events_zone_is_chosen();
 	test_a_tasks_priority_is_chosen();
 	test_a_description_keeps_its_lines();
+	test_an_address_is_filled_in();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();

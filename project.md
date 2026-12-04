@@ -84450,3 +84450,33 @@ one-line value.
   one line to type;
 - a place is one line;
 - a line added is written back with its breaks and saved.
+
+## 1679. An address filled in by its parts
+
+An entry's address is a vCard ADR (sec 1621), kept as written. That is
+seven parts split by `;`, with `\;`, `\,` and `\\` escaped inside a part
+(RFC 6350 sec 6.3.1): `;;1 Main St;Springfield;IL;62701;USA`. Typed
+into a row, a person had to count semicolons and escape commas, and a
+city with a comma in it ("Arlington, VA") would have split.
+
+**An address row now shows its parts as boxes**: street, flat or floor
+(the extended address), city, region, postal code and country. Each
+is unescaped for showing and escaped again when written.
+
+- The post office box, the first part, is kept as it came and not
+  shown. It is rare, and a box for it would crowd a phone.
+- **An address that is not a plain one stays typed.** That means one
+  with more than seven parts, or one whose part is a list (an unescaped
+  `,`, which vCard allows). Splitting a list into one box would merge
+  its values.
+- The value stays what a save reads (sec 1634). A line break in a part
+  is `\n` in the ADR, and a part's box shows it as a break.
+
+**Tests:** `notebook_view_test` checks these:
+
+- an address with an escaped `;` in its street is shown in its parts,
+  unescaped;
+- one whose part is a list is typed;
+- a phone has no parts;
+- a city with a comma is written back escaped, with the post office
+  box kept, and saved.

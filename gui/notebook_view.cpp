@@ -352,6 +352,71 @@ static bool prose_kind(int type, int kind)
 	       || (type == FZN_NOTE_TYPE_PERSON && kind == FZN_PERSON_NOTE);
 }
 
+/* AN ADDRESS, sec 1679: vCard's ADR, seven parts split by `;` -- post
+ * office box, extended, street, locality, region, postal code, country
+ * (RFC 6350 sec 6.3.1) -- kept as written, `\;` `\,` `\\` `\n` escaped. */
+static bool address_kind(int type, int kind)
+{
+	return type == FZN_NOTE_TYPE_PERSON && kind == FZN_PERSON_ADDRESS;
+}
+
+/* Its seven parts unescaped, or false for one that is no plain address --
+ * more than seven, or a part that is a list (an unescaped `,`). */
+static bool address_split(const QString &v, QStringList *parts)
+{
+	QString part;
+	int i;
+
+	parts->clear();
+	for (i = 0; i < v.size(); i++) {
+		const QChar c = v[i];
+
+		if (c == QLatin1Char('\\') && i + 1 < v.size()) {
+			const QChar e = v[++i];
+
+			part += e == QLatin1Char('n') || e == QLatin1Char('N') ? QChar(QLatin1Char('\n')) : e;
+		} else if (c == QLatin1Char(';')) {
+			*parts << part;
+			part.clear();
+		} else if (c == QLatin1Char(',')) {
+			return false;
+		} else {
+			part += c;
+		}
+	}
+	*parts << part;
+	if (parts->size() > 7)
+		return false;
+	while (parts->size() < 7)
+		*parts << QString();
+	return true;
+}
+
+static QString address_join(const QStringList &parts)
+{
+	QStringList out;
+
+	for (QString p : parts) {
+		p.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+		p.replace(QLatin1Char(';'), QStringLiteral("\\;"));
+		p.replace(QLatin1Char(','), QStringLiteral("\\,"));
+		p.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+		out << p;
+	}
+	return out.join(QLatin1Char(';'));
+}
+
+/* THE PARTS A PERSON FILLS IN, by their place in ADR; the post office box
+ * (0) is kept as it came. */
+static const struct {
+	int at;
+	const char *name, *label;
+} ADDRESS_PARTS[] = {
+	{ 2, "street", "Street" },       { 1, "extended", "Flat, floor" }, { 3, "locality", "City" },
+	{ 4, "region", "Region" },       { 5, "code", "Postal code" },     { 6, "country", "Country" },
+};
+#define ADDRESS_PARTS_N (int)(sizeof(ADDRESS_PARTS) / sizeof(ADDRESS_PARTS[0]))
+
 /* A KIND HOLDING A RULE, sec 1672: an event's or a task's RRULE. */
 static bool rule_kind(int type, int kind)
 {
@@ -472,6 +537,8 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	auto *zone = new fzn_combo_box(row);
 	auto *priority = new fzn_combo_box(row);
 	auto *prose = new QPlainTextEdit(row);
+	auto *address = new QWidget(row);
+	QList<QLineEdit *> address_parts;
 	const bool read_only = m_body->isReadOnly();
 	int r;
 
@@ -520,6 +587,22 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	prose->setPlaceholderText(QStringLiteral("Value"));
 	prose->setTabChangesFocus(true);
 	/* THREE LINES TALL, and growing no further: a row among rows. */
+	address->setObjectName(QStringLiteral("field_address"));
+	{
+		auto *parts = new flow_row();
+
+		for (r = 0; r < ADDRESS_PARTS_N; r++) {
+			auto *part = new QLineEdit(address);
+
+			part->setObjectName(QStringLiteral("field_address_%1").arg(QString::fromLatin1(ADDRESS_PARTS[r].name)));
+			part->setPlaceholderText(QString::fromLatin1(ADDRESS_PARTS[r].label));
+			part->setAccessibleName(QString::fromLatin1(ADDRESS_PARTS[r].label));
+			part->setReadOnly(read_only);
+			parts->addWidget(part);
+			address_parts << part;
+		}
+		address->setLayout(parts);
+	}
 	prose->setFixedHeight(prose->fontMetrics().lineSpacing() * 3 + 2 * prose->frameWidth()
 	                      + (int)prose->document()->documentMargin() * 2);
 	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
@@ -559,6 +642,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	line->addWidget(zone);
 	line->addWidget(priority);
 	line->addWidget(prose);
+	line->addWidget(address);
 	line->addWidget(remove);
 	row->setLayout(line);
 	static_cast<QVBoxLayout *>(m_fields->layout())->insertWidget(m_fields->layout()->count() - 1, row);
@@ -568,7 +652,8 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	 * iCalendar does, a `Z` kept, the wall-clock time in the row's own
 	 * zone with no zone of this host's applied. A value they cannot show
 	 * (a list, a PERIOD, a typo) leaves them off and the value shown. */
-	auto show_when = [this, chooser, type_edit, value_edit, date_edit, time_edit, all_day, repeat, remind, zone, priority, prose]() {
+	auto show_when = [this, chooser, type_edit, value_edit, date_edit, time_edit, all_day, repeat, remind, zone, priority, prose, address,
+	                  address_parts]() {
 		QDate date;
 		QTime time;
 		bool has_time = true, utc = false;
@@ -671,8 +756,18 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 			prose->blockSignals(false);
 		}
 		prose->setVisible(is_prose);
+		/* AN ADDRESS IN ITS PARTS, sec 1679; one that is no plain
+		 * address typed. */
+		QStringList parts;
+		const bool is_address = address_kind(m_item_type, chooser->currentData().toInt()) && address_split(v, &parts);
+
+		if (is_address)
+			for (int k = 0; k < ADDRESS_PARTS_N; k++)
+				if (address_parts[k]->text() != parts[ADDRESS_PARTS[k].at])
+					address_parts[k]->setText(parts[ADDRESS_PARTS[k].at]);
+		address->setVisible(is_address);
 		value_edit->setVisible(!shown && (!is_rule || typed) && (!is_alarm || alarm_typed) && band < 0
-		                        && !is_prose);
+		                        && !is_prose && !is_address);
 	};
 	auto write_when = [this, chooser, value_edit, date_edit, time_edit, all_day, show_when]() {
 		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
@@ -701,12 +796,26 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	connect(date_edit, &QDateEdit::dateChanged, this, write_when);
 	connect(time_edit, &QTimeEdit::timeChanged, this, write_when);
 	connect(all_day, &QCheckBox::toggled, this, write_when);
-	/* A BAND CHOSEN writes 1, 5 or 9, or none; a value held -- a 2, say
-	 * -- is left as it is until a band is chosen. */
+	/* A PART OF AN ADDRESS typed, sec 1679: the ADR written again. */
+	auto write_address = [this, value_edit, address_parts]() {
+		QStringList parts;
+
+		/* THE POST OFFICE BOX, and any part not shown, as it was. */
+		if (!address_split(value_edit->text(), &parts))
+			parts = QStringList({ QString(), QString(), QString(), QString(), QString(), QString(), QString() });
+		for (int k = 0; k < ADDRESS_PARTS_N; k++)
+			parts[ADDRESS_PARTS[k].at] = address_parts[k]->text();
+		value_edit->setText(address_join(parts));
+		lines_from_rows();
+	};
+	for (QLineEdit *part : address_parts)
+		connect(part, &QLineEdit::textEdited, this, write_address);
 	connect(prose, &QPlainTextEdit::textChanged, this, [this, prose, value_edit]() {
 		value_edit->setText(prose->toPlainText());
 		lines_from_rows();
 	});
+	/* A BAND CHOSEN writes 1, 5 or 9, or none; a value held -- a 2, say
+	 * -- is left as it is until a band is chosen. */
 	connect(priority, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, priority, value_edit]() {
 		value_edit->setText(priority->currentData().toString());
 		lines_from_rows();
