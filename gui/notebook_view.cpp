@@ -586,7 +586,6 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	prose->setAccessibleName(QStringLiteral("Value"));
 	prose->setPlaceholderText(QStringLiteral("Value"));
 	prose->setTabChangesFocus(true);
-	/* THREE LINES TALL, and growing no further: a row among rows. */
 	address->setObjectName(QStringLiteral("field_address"));
 	{
 		auto *parts = new flow_row();
@@ -603,8 +602,14 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		}
 		address->setLayout(parts);
 	}
-	prose->setFixedHeight(prose->fontMetrics().lineSpacing() * 3 + 2 * prose->frameWidth()
-	                      + (int)prose->document()->documentMargin() * 2);
+	/* THREE LINES TALL, and growing no further: a row among rows. Lines of
+	 * the font, which a character cell honours as three rows. */
+	{
+		const int three = prose->fontMetrics().lineSpacing() * 3 + 2 * prose->frameWidth()
+		                  + (int)prose->document()->documentMargin() * 2;
+
+		prose->setFixedHeight(three); /* qtty-allow: three of the font's lines, not pixels chosen */
+	}
 	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
 	 * build does not -- kept, so an edit loses nothing. */
 	if (item_names(m_item_type, &names, &n, &writes)) {
