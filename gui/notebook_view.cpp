@@ -39,6 +39,7 @@ extern "C" {
 #include <QScrollBar>
 #include <QTemporaryFile>
 #include <QTimeEdit>
+#include <QTimeZone>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -443,6 +444,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	auto *all_day = new QCheckBox(QStringLiteral("All day"), row);
 	auto *repeat = new fzn_combo_box(row);
 	auto *remind = new fzn_combo_box(row);
+	auto *zone = new fzn_combo_box(row);
 	const bool read_only = m_body->isReadOnly();
 	int r;
 
@@ -478,6 +480,8 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	for (r = 0; r < REMINDERS_N; r++)
 		remind->addItem(QString::fromLatin1(REMINDERS[r].name), QString::fromLatin1(REMINDERS[r].trigger));
 	remind->addItem(QStringLiteral("Other, typed"), QStringLiteral("typed"));
+	zone->setObjectName(QStringLiteral("field_zone"));
+	zone->setAccessibleName(QStringLiteral("Time zone"));
 	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
 	 * build does not -- kept, so an edit loses nothing. */
 	if (item_names(m_item_type, &names, &n, &writes)) {
@@ -500,6 +504,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	all_day->setEnabled(!read_only);
 	repeat->setEnabled(!read_only);
 	remind->setEnabled(!read_only);
+	zone->setEnabled(!read_only);
 	line->addWidget(chooser);
 	line->addWidget(type_edit);
 	line->addWidget(pref);
@@ -509,6 +514,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	line->addWidget(all_day);
 	line->addWidget(repeat);
 	line->addWidget(remind);
+	line->addWidget(zone);
 	line->addWidget(remove);
 	row->setLayout(line);
 	static_cast<QVBoxLayout *>(m_fields->layout())->insertWidget(m_fields->layout()->count() - 1, row);
@@ -518,7 +524,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	 * iCalendar does, a `Z` kept, the wall-clock time in the row's own
 	 * zone with no zone of this host's applied. A value they cannot show
 	 * (a list, a PERIOD, a typo) leaves them off and the value shown. */
-	auto show_when = [this, chooser, value_edit, date_edit, time_edit, all_day, repeat, remind]() {
+	auto show_when = [this, chooser, type_edit, value_edit, date_edit, time_edit, all_day, repeat, remind, zone]() {
 		QDate date;
 		QTime time;
 		bool has_time = true, utc = false;
@@ -573,9 +579,37 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		time_edit->setVisible(shown && !all_day->isChecked());
 		/* A BIRTHDAY is a day: no time, and nothing to untick. */
 		all_day->setVisible(shown && !is_day);
+		/* ITS ZONE, sec 1676, for a time of day not in UTC: the TZID,
+		 * the row's type word, chosen from the zones this host knows,
+		 * or none for the device's own. The list is made the first time
+		 * it is shown; a zone not in it -- a vendor's `/`-prefixed one --
+		 * is added, so choosing nothing loses it. */
+		const bool zoned = shown && !is_day && !all_day->isChecked() && !utc;
+
+		if (zoned && !zone->count()) {
+			zone->blockSignals(true);
+			zone->addItem(QStringLiteral("This device's zone"), QString());
+			for (const QByteArray &z : QTimeZone::availableTimeZoneIds())
+				zone->addItem(QString::fromLatin1(z), QString::fromLatin1(z));
+			zone->blockSignals(false);
+		}
+		if (zoned) {
+			const QString tz = type_edit->text();
+			int at = zone->findData(tz);
+
+			zone->blockSignals(true);
+			if (at < 0) {
+				zone->addItem(tz, tz);
+				at = zone->count() - 1;
+			}
+			zone->setCurrentIndex(at);
+			zone->blockSignals(false);
+		}
+		zone->setVisible(zoned);
+		type_edit->setVisible(!zoned);
 		value_edit->setVisible(!shown && (!is_rule || typed) && (!is_alarm || alarm_typed));
 	};
-	auto write_when = [this, chooser, value_edit, date_edit, time_edit, all_day]() {
+	auto write_when = [this, chooser, value_edit, date_edit, time_edit, all_day, show_when]() {
 		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
 		/* A BIRTHDAY kept in the form it came in, dashed or not. */
 		const bool dashed = day_kind(m_item_type, chooser->currentData().toInt())
@@ -585,7 +619,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		if (!all_day->isChecked())
 			v += time_edit->time().toString(QStringLiteral("'T'HHmmss")) + (utc ? QStringLiteral("Z") : QString());
 		value_edit->setText(v);
-		time_edit->setVisible(!all_day->isChecked());
+		show_when();
 		lines_from_rows();
 	};
 	show_when();
@@ -602,6 +636,10 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	connect(date_edit, &QDateEdit::dateChanged, this, write_when);
 	connect(time_edit, &QTimeEdit::timeChanged, this, write_when);
 	connect(all_day, &QCheckBox::toggled, this, write_when);
+	connect(zone, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, zone, type_edit]() {
+		type_edit->setText(zone->currentData().toString());
+		lines_from_rows();
+	});
 	connect(remind, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, remind, value_edit]() {
 		const QString trigger = remind->currentData().toString();
 

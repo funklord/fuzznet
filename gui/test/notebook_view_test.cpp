@@ -952,6 +952,54 @@ static void test_a_birthday_is_chosen(void)
 	      "a new one written as a date");
 }
 
+/* A ZONE CHOSEN, sec 1676: a zoned start's zone shown and changed by the
+ * chooser, written as its type word; none for the device's own; hidden
+ * for a whole day and a UTC time; a vendor's zone not listed kept. */
+static void test_an_events_zone_is_chosen(void)
+{
+	QList<QWidget *> rows;
+	QComboBox *zone;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_event(QStringLiteral("Planning")), "fixture: an event");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral(
+	        "start (Europe/Stockholm): 20250310T090000\nend: 20250310T100000Z\n"
+	        "exdate (/example.org/Europe/Stockholm): 20250317T090000"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 3, "fixture: three rows");
+	if (rows.size() != 3)
+		return;
+	zone = rows[0]->findChild<QComboBox *>(QStringLiteral("field_zone"));
+	CHECK(zone && zone->isVisibleTo(&w) && zone->currentText() == QStringLiteral("Europe/Stockholm")
+	              && !rows[0]->findChild<QLineEdit *>(QStringLiteral("field_type"))->isVisibleTo(&w),
+	      "a zoned start shows its zone chosen, no type word to type");
+	CHECK(dynamic_cast<fzn_combo_box *>(zone) != nullptr, "the zone's chooser is the hooked kind (sec 1357)");
+	CHECK(!rows[1]->findChild<QComboBox *>(QStringLiteral("field_zone"))->isVisibleTo(&w),
+	      "a UTC end offers no zone");
+	if (!zone)
+		return;
+	zone->setCurrentIndex(zone->findData(QStringLiteral("America/New_York")));
+	CHECK(w.body_text().startsWith(QStringLiteral("start (America/New_York): 20250310T090000\n")),
+	      "another zone written as the type word, the wall-clock time kept");
+	zone->setCurrentIndex(0);
+	CHECK(w.body_text().startsWith(QStringLiteral("start: 20250310T090000\n")), "the device's own zone writes none");
+	rows[0]->findChild<QCheckBox *>(QStringLiteral("field_all_day"))->setChecked(true);
+	CHECK(!zone->isVisibleTo(&w), "a whole day offers no zone");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(
+	        QStringLiteral("start (/example.org/Europe/Stockholm): 20250310T090000"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	zone = rows.size() == 1 ? rows[0]->findChild<QComboBox *>(QStringLiteral("field_zone")) : nullptr;
+	CHECK(zone && zone->currentText() == QStringLiteral("/example.org/Europe/Stockholm")
+	              && w.body_text() == QStringLiteral("start (/example.org/Europe/Stockholm): 20250310T090000"),
+	      "a vendor's zone not listed is shown and kept");
+}
+
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
@@ -2375,6 +2423,7 @@ int main(int argc, char **argv)
 	test_an_events_rule_is_chosen();
 	test_an_events_reminder_is_chosen();
 	test_a_birthday_is_chosen();
+	test_an_events_zone_is_chosen();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();

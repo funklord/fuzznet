@@ -14263,6 +14263,27 @@ SABOTAGES = [
 		'a dashed birthday is written undashed once moved -- sec 1675',
 	),
 	(
+		'zone-offered-for-utc',
+		'gui/notebook_view.cpp',
+		'\t\tconst bool zoned = shown && !is_day && !all_day->isChecked() && !utc;\n',
+		'\t\tconst bool zoned = shown && !is_day && !all_day->isChecked();\n',
+		'a UTC time is offered a zone, which would give it a TZID it cannot carry -- sec 1676',
+	),
+	(
+		'zone-unlisted-lost',
+		'gui/notebook_view.cpp',
+		'\t\t\tif (at < 0) {\n\t\t\t\tzone->addItem(tz, tz);\n\t\t\t\tat = zone->count() - 1;\n\t\t\t}\n',
+		'\t\t\tif (at < 0)\n\t\t\t\tat = 0;\n',
+		"a vendor's zone not in the list is shown as the device's own -- sec 1676",
+	),
+	(
+		'zone-not-written',
+		'gui/notebook_view.cpp',
+		'\t\ttype_edit->setText(zone->currentData().toString());\n',
+		'',
+		'a zone chosen is not written -- sec 1676',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

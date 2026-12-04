@@ -84229,8 +84229,7 @@ host's hook. The notebook's check that every chooser is the hooked kind
 ran with no item open, so it never met a row. It is the hooked kind
 now, and the check opens an entry and adds a row first.
 
-**Not yet:** a zone chooser. The TZID is still the type word. The
-rule chooser is sec 1672.
+The rule chooser is sec 1672, and the zone chooser sec 1676.
 
 **Tests:** `notebook_view_test` checks these:
 
@@ -84374,3 +84373,34 @@ time and no All day, since a birthday is a day.
 - moved, it is kept dashed;
 - one with no year, and an email, stay typed;
 - a new one is written as a date.
+
+## 1676. A time's zone chosen
+
+A time's zone is its TZID, kept as the row's type word,
+`start (Europe/Stockholm)` (sec 1626), and it was still typed. **A row
+holding a time of day now offers Time zone**, a chooser in place of
+the type word:
+
+- "This device's zone" writes no TZID. The time is then floating,
+  read in the host's zone (sec 1632).
+- Then every zone this host knows (`QTimeZone::availableTimeZoneIds`,
+  the system's zone data). The list is made the first time the chooser
+  is shown.
+- A zone the list lacks, such as a vendor's `/`-prefixed one (sec
+  1667), is added as it is. Showing the row therefore changes nothing.
+- Changing the zone keeps the wall-clock time, 09:00 in New York rather
+  than 09:00 in Stockholm. That is the RFC 5545 meaning of a TZID, and
+  the same rule as sec 1671's choosers.
+- No zone is offered for a whole day, a birthday, or a UTC time
+  (`Z`), none of which takes a TZID. Ticking All day hides it.
+- The chooser is an `fzn_combo_box` (sec 1357).
+
+**Tests:** `notebook_view_test` checks these:
+
+- a Stockholm start shows its zone and no type word;
+- the chooser is the hooked kind;
+- a UTC end offers no zone;
+- New York is written as the type word with the time kept;
+- the device's own zone writes none;
+- a whole day hides the chooser;
+- a vendor's zone not in the list is shown and kept.
