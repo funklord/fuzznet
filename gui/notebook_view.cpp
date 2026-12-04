@@ -24,6 +24,7 @@ extern "C" {
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDateEdit>
 #include <QDateTime>
 #include <QFile>
 #include <QFileDialog>
@@ -37,6 +38,7 @@ extern "C" {
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTemporaryFile>
+#include <QTimeEdit>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -294,6 +296,40 @@ private:
 
 /* ---- an item's fields as rows, sec 1634 ----------------------------------- */
 
+/* A KIND HOLDING ONE TIME, sec 1671: an event's start or end, a task's
+ * due day, start or completion. An EXDATE or RDATE may be a list or a
+ * PERIOD, and is left to its line. */
+static bool time_kind(int type, int kind)
+{
+	if (type == FZN_NOTE_TYPE_EVENT)
+		return kind == FZN_EVENT_START || kind == FZN_EVENT_END;
+	if (type == FZN_NOTE_TYPE_TASK)
+		return kind == FZN_TASK_DUE || kind == FZN_TASK_START || kind == FZN_TASK_COMPLETED;
+	return false;
+}
+
+/* `YYYYMMDD`, or `YYYYMMDDTHHMMSS` with or without its `Z`, as a date, a
+ * time and whether there is one, and the `Z`; false for anything else. */
+static bool time_read(const QString &v, QDate *date, QTime *time, bool *has_time, bool *utc)
+{
+	const int n = (int)v.size();
+	int i;
+
+	if (n != 8 && n != 15 && n != 16)
+		return false;
+	for (i = 0; i < n; i++) {
+		const QChar c = v[i];
+
+		if (i == 8 ? c != QLatin1Char('T') : i == 15 ? c != QLatin1Char('Z') : !c.isDigit() || c.unicode() > '9')
+			return false;
+	}
+	*date = QDate::fromString(v.left(8), QStringLiteral("yyyyMMdd"));
+	*has_time = n > 8;
+	*utc = n == 16;
+	*time = *has_time ? QTime::fromString(v.mid(9, 6), QStringLiteral("HHmmss")) : QTime(0, 0);
+	return date->isValid() && time->isValid();
+}
+
 /* A ROW: the kind chooser, the type, preferred, the value, and Remove. Its
  * widgets carry object names, so a test (and an accessibility tool) finds
  * each by what it is. */
@@ -309,6 +345,9 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	auto *pref = new QCheckBox(QStringLiteral("Preferred"), row);
 	auto *value_edit = new QLineEdit(value, row);
 	auto *remove = new QPushButton(QStringLiteral("Remove"), row);
+	auto *date_edit = new QDateEdit(row);
+	auto *time_edit = new QTimeEdit(row);
+	auto *all_day = new QCheckBox(QStringLiteral("All day"), row);
 	const bool read_only = m_body->isReadOnly();
 
 	row->setObjectName(QStringLiteral("field_row"));
@@ -322,6 +361,15 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	value_edit->setPlaceholderText(QStringLiteral("Value"));
 	value_edit->setAccessibleName(QStringLiteral("Value"));
 	remove->setObjectName(QStringLiteral("field_remove"));
+	date_edit->setObjectName(QStringLiteral("field_date"));
+	date_edit->setAccessibleName(QStringLiteral("Date"));
+	/* NO CALENDAR POPUP: it is a Qt::Popup, which aborts a Widgets app on
+	 * Android under TalkBack (sec 1357); the date steps as a spin box. */
+	date_edit->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
+	time_edit->setObjectName(QStringLiteral("field_time"));
+	time_edit->setAccessibleName(QStringLiteral("Time"));
+	time_edit->setDisplayFormat(QStringLiteral("HH:mm"));
+	all_day->setObjectName(QStringLiteral("field_all_day"));
 	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
 	 * build does not -- kept, so an edit loses nothing. */
 	if (item_names(m_item_type, &names, &n, &writes)) {
@@ -339,17 +387,78 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	chooser->setEnabled(!read_only);
 	pref->setEnabled(!read_only);
 	remove->setEnabled(!read_only);
+	date_edit->setEnabled(!read_only);
+	time_edit->setEnabled(!read_only);
+	all_day->setEnabled(!read_only);
 	line->addWidget(chooser);
 	line->addWidget(type_edit);
 	line->addWidget(pref);
 	line->addWidget(value_edit);
+	line->addWidget(date_edit);
+	line->addWidget(time_edit);
+	line->addWidget(all_day);
 	line->addWidget(remove);
 	row->setLayout(line);
 	static_cast<QVBoxLayout *>(m_fields->layout())->insertWidget(m_fields->layout()->count() - 1, row);
-	connect(chooser, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { lines_from_rows(); });
+	/* A TIME CHOSEN, sec 1671: for a kind holding one time, a date and a
+	 * time -- "All day" for a date alone -- in place of the value typed.
+	 * The value stays what a save reads: the choosers write it as
+	 * iCalendar does, a `Z` kept, the wall-clock time in the row's own
+	 * zone with no zone of this host's applied. A value they cannot show
+	 * (a list, a PERIOD, a typo) leaves them off and the value shown. */
+	auto show_when = [this, chooser, value_edit, date_edit, time_edit, all_day]() {
+		QDate date;
+		QTime time;
+		bool has_time = true, utc = false;
+		const QString v = value_edit->text();
+		const bool shown = time_kind(m_item_type, chooser->currentData().toInt())
+		                   && (v.isEmpty() || time_read(v, &date, &time, &has_time, &utc));
+
+		date_edit->blockSignals(true);
+		time_edit->blockSignals(true);
+		all_day->blockSignals(true);
+		if (shown && !v.isEmpty()) {
+			date_edit->setDate(date);
+			/* A DAY ALONE offers 09:00 when All day is unticked. */
+			time_edit->setTime(has_time ? time : QTime(9, 0));
+			all_day->setChecked(!has_time);
+		} else if (shown) {
+			date_edit->setDate(QDate::currentDate());
+			time_edit->setTime(QTime(9, 0));
+			all_day->setChecked(false);
+		}
+		date_edit->blockSignals(false);
+		time_edit->blockSignals(false);
+		all_day->blockSignals(false);
+		date_edit->setVisible(shown);
+		time_edit->setVisible(shown && !all_day->isChecked());
+		all_day->setVisible(shown);
+		value_edit->setVisible(!shown);
+	};
+	auto write_when = [this, value_edit, date_edit, time_edit, all_day]() {
+		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
+		QString v = date_edit->date().toString(QStringLiteral("yyyyMMdd"));
+
+		if (!all_day->isChecked())
+			v += time_edit->time().toString(QStringLiteral("'T'HHmmss")) + (utc ? QStringLiteral("Z") : QString());
+		value_edit->setText(v);
+		time_edit->setVisible(!all_day->isChecked());
+		lines_from_rows();
+	};
+	show_when();
+	connect(chooser, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, show_when]() {
+		show_when();
+		lines_from_rows();
+	});
 	connect(type_edit, &QLineEdit::textEdited, this, [this]() { lines_from_rows(); });
 	connect(pref, &QCheckBox::toggled, this, [this]() { lines_from_rows(); });
-	connect(value_edit, &QLineEdit::textEdited, this, [this]() { lines_from_rows(); });
+	connect(value_edit, &QLineEdit::textEdited, this, [this, show_when]() {
+		show_when();
+		lines_from_rows();
+	});
+	connect(date_edit, &QDateEdit::dateChanged, this, write_when);
+	connect(time_edit, &QTimeEdit::timeChanged, this, write_when);
+	connect(all_day, &QCheckBox::toggled, this, write_when);
 	connect(remove, &QPushButton::clicked, this, [this, row]() {
 		row->hide();
 		row->deleteLater();

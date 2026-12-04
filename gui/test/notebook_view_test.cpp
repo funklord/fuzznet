@@ -39,6 +39,8 @@ extern "C" {
 #include <QFile>
 #include <QDir>
 #include <QComboBox>
+#include <QDateEdit>
+#include <QTimeEdit>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QCheckBox>
@@ -707,6 +709,83 @@ static void test_an_entry_is_edited_as_rows(void)
 		Q_EMIT rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->textEdited(QStringLiteral("kept"));
 	}
 	CHECK(w.body_text() == QStringLiteral("#40: kept"), "and an edit of it keeps its kind");
+}
+
+/* A TIME CHOSEN, sec 1671: an event's start row offers a date, a time and
+ * All day in place of its value, and writes the value as iCalendar does;
+ * a `Z` is kept; a list, a rule and a value that is no time stay typed. */
+static void test_an_events_times_are_chosen(void)
+{
+	QList<QWidget *> rows;
+	QDateEdit *date;
+	QTimeEdit *time;
+	QCheckBox *all_day;
+	QLineEdit *value;
+	QString made;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_event(QStringLiteral("Planning")) && (rows = field_rows(w)).size() == 1, "fixture: an event, its start");
+	if (rows.size() != 1)
+		return;
+	date = rows[0]->findChild<QDateEdit *>(QStringLiteral("field_date"));
+	time = rows[0]->findChild<QTimeEdit *>(QStringLiteral("field_time"));
+	all_day = rows[0]->findChild<QCheckBox *>(QStringLiteral("field_all_day"));
+	value = rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"));
+	CHECK(date && time && all_day && value, "fixture: the row's choosers");
+	if (!date || !time || !all_day || !value)
+		return;
+	CHECK(!date->calendarPopup(), "the date opens no popup window (sec 1357)");
+	made = date->date().toString(QStringLiteral("yyyyMMdd"));
+	CHECK(date->isVisibleTo(&w) && w.body_text() == QStringLiteral("start: %1").arg(made) && all_day->isChecked()
+	              && !time->isVisibleTo(&w) && !value->isVisibleTo(&w),
+	      "a new event's start offers its day, all day, no time and no value to type");
+	all_day->setChecked(false);
+	CHECK(time->isVisibleTo(&w) && w.body_text() == QStringLiteral("start: %1T090000").arg(made),
+	      "not all day: a time offered, written as the day at 09:00");
+	date->setDate(QDate(2025, 3, 10));
+	time->setTime(QTime(14, 30));
+	CHECK(w.body_text() == QStringLiteral("start: 20250310T143000"), "a date and time chosen written as iCalendar's");
+	CHECK(w.save(), "and saved");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(
+	        QStringLiteral("start: 20250310T090000Z\nexdate: 20250317T090000Z,20250324T090000Z\nrule: FREQ=WEEKLY"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 3, "fixture: three rows");
+	if (rows.size() != 3)
+		return;
+	time = rows[0]->findChild<QTimeEdit *>(QStringLiteral("field_time"));
+	CHECK(time && time->isVisibleTo(&w) && time->time() == QTime(9, 0), "a UTC start read into its choosers");
+	if (time)
+		time->setTime(QTime(10, 0));
+	CHECK(w.body_text().startsWith(QStringLiteral("start: 20250310T100000Z\n")), "and its Z kept when the time moves");
+	CHECK(!rows[1]->findChild<QDateEdit *>(QStringLiteral("field_date"))->isVisibleTo(&w)
+	              && rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w)
+	              && !rows[2]->findChild<QDateEdit *>(QStringLiteral("field_date"))->isVisibleTo(&w),
+	      "a list of dates and a rule stay typed");
+	value = rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"));
+	value->setText(QStringLiteral("2025031"));
+	Q_EMIT value->textEdited(QStringLiteral("2025031"));
+	CHECK(value->isVisibleTo(&w) && !rows[0]->findChild<QDateEdit *>(QStringLiteral("field_date"))->isVisibleTo(&w),
+	      "a value that is no time is shown to type, the choosers off");
+	/* A TASK's DUE DAY chosen the same way. */
+	CHECK(w.new_task(QStringLiteral("Taxes")), "fixture: a task");
+	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+	rows = field_rows(w);
+	if (rows.size() == 1) {
+		QComboBox *kind = rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind"));
+
+		kind->setCurrentIndex(kind->findText(QStringLiteral("due")));
+		date = rows[0]->findChild<QDateEdit *>(QStringLiteral("field_date"));
+		all_day = rows[0]->findChild<QCheckBox *>(QStringLiteral("field_all_day"));
+		all_day->setChecked(true);
+		date->setDate(QDate(2025, 4, 15));
+	}
+	CHECK(rows.size() == 1 && rows[0]->findChild<QDateEdit *>(QStringLiteral("field_date"))->isVisibleTo(&w)
+	              && w.body_text() == QStringLiteral("due: 20250415"),
+	      "a task's due day chosen as a date");
 }
 
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
@@ -2128,6 +2207,7 @@ int main(int argc, char **argv)
 	test_notes_are_made_saved_and_read_back();
 	test_an_address_book_entry_is_edited_as_lines();
 	test_an_event_is_made_and_edited_as_lines();
+	test_an_events_times_are_chosen();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();

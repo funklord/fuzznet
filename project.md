@@ -84191,3 +84191,48 @@ the edit is made there.
 - `agenda_view_test` checks that Skip this one is offered for an
   event's row only, that a skip asks for the week again and says what
   it skipped, and that a refusal is shown.
+
+## 1671. A time chosen, not typed
+
+Rows (sec 1634) made an event's start a row, but its value was still
+typed in iCalendar's form: `20250310T090000`, or `20250310` for a whole
+day. That is error-prone at a desk and close to unusable on a phone's
+keyboard, so a calendar made in fuzznet could hardly be given a time.
+
+**A row of a kind that holds one time now offers a date, a time and
+All day** in place of the value. Those kinds are an event's start and
+end, and a task's due day, start and completion. Ticking All day hides
+the time.
+
+- The value stays what a save reads, as sec 1634 requires of rows.
+  The choosers write it the way iCalendar does: `YYYYMMDD`, or
+  `YYYYMMDDTHHMMSS` with its `Z` kept where it had one.
+- The time is the wall-clock time in the row's own zone, its type word
+  (`start (Europe/Stockholm)`). So the choosers are a plain date and a
+  plain time, neither of which carries a zone. So no zone of this
+  host's can shift what is written.
+- A day alone offers 09:00 when All day is unticked, not midnight.
+- **What the choosers cannot show stays typed.** An EXDATE or RDATE
+  may be a list or a PERIOD, so it is left to its value, as is a rule.
+  A value that is no time (a typo, a list in a start) shows the value
+  and hides the choosers until it reads again.
+- The date has no calendar popup. A popup is a Qt::Popup window, which
+  aborts a Widgets app on Android while TalkBack runs (sec 1357). The
+  date steps as a spin box, and a terminal draws both choosers through
+  qtty's spin-box support.
+
+**Not yet:** a rule chooser ("every week on Monday"). It needs RRULE's
+common shapes picked from a short list, with anything else kept as
+typed. A zone chooser is also not done: the TZID is still the type
+word.
+
+**Tests:** `notebook_view_test` checks these:
+
+- a new event's start offers its day, all day, with no time and no
+  value to type;
+- unticking All day writes the day at 09:00;
+- a date and time chosen are written in iCalendar's form and saved;
+- a UTC start keeps its `Z` when its time moves;
+- a list of EXDATEs and a rule stay typed;
+- a value that is no time shows the value and hides the choosers;
+- a task's due day is chosen as a date.
