@@ -84428,3 +84428,25 @@ low.
 - Low is written 9;
 - None writes no priority;
 - a word is typed.
+
+## 1678. A description keeps its lines
+
+An event's or a task's description, or an entry's note, is often
+paragraphs: an agenda, directions, a list. A row's value (sec 1634) is
+one line, and a person cannot type a line break into it. So a
+description edited as a row was squeezed onto one line, and a new one
+could hold no break.
+
+**A row of these kinds now shows its value in a box three lines
+tall**, which scrolls past that. What is typed there is written to the
+value with its breaks, and the lines keep them as `\n` (sec 1626). The
+value stays what a save reads. Tab leaves the box rather than typing a
+tab, as it would leave a one-line value. Every other kind keeps its
+one-line value.
+
+**Tests:** `notebook_view_test` checks these:
+
+- a description with a break is shown as its lines, with nothing on
+  one line to type;
+- a place is one line;
+- a line added is written back with its breaks and saved.

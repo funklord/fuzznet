@@ -14298,6 +14298,20 @@ SABOTAGES = [
 		'a held priority of 2 is rewritten as 1 by being shown -- sec 1677',
 	),
 	(
+		'prose-on-one-line',
+		'gui/notebook_view.cpp',
+		'\t       || (type == FZN_NOTE_TYPE_PERSON && kind == FZN_PERSON_NOTE);\n',
+		'\t       || (type == FZN_NOTE_TYPE_PERSON && kind == FZN_PERSON_NOTE) || 1;\n',
+		'every row is a box of lines, a place too -- sec 1678',
+	),
+	(
+		'prose-not-written',
+		'gui/notebook_view.cpp',
+		'\t\tvalue_edit->setText(prose->toPlainText());\n',
+		'',
+		'a description typed in its box is not written -- sec 1678',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

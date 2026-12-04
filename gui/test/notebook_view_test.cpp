@@ -1042,6 +1042,40 @@ static void test_a_tasks_priority_is_chosen(void)
 	      "one that is no priority is typed");
 }
 
+/* PROSE IN A BOX OF LINES, sec 1678: a description's paragraphs shown as
+ * lines and written back with their breaks; a place offering none. */
+static void test_a_description_keeps_its_lines(void)
+{
+	QList<QWidget *> rows;
+	QPlainTextEdit *prose;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_event(QStringLiteral("Planning")), "fixture: an event");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(
+	        QStringLiteral("start: 20250310T090000\ndescription: Agenda:\\n1. budget\nlocation: Room 4"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 3, "fixture: three rows");
+	if (rows.size() != 3)
+		return;
+	prose = rows[1]->findChild<QPlainTextEdit *>(QStringLiteral("field_prose"));
+	CHECK(prose && prose->isVisibleTo(&w) && prose->toPlainText() == QStringLiteral("Agenda:\n1. budget")
+	              && !rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "a description is shown as its lines, nothing on one line to type");
+	CHECK(!rows[2]->findChild<QPlainTextEdit *>(QStringLiteral("field_prose"))->isVisibleTo(&w),
+	      "a place is one line");
+	if (!prose)
+		return;
+	prose->setPlainText(QStringLiteral("Agenda:\n1. budget\n2. hiring"));
+	CHECK(w.body_text() == QStringLiteral("start: 20250310T090000\ndescription: Agenda:\\n1. budget\\n2. hiring\n"
+	                                      "location: Room 4"),
+	      "a line added written back with its breaks");
+	CHECK(w.save(), "and saved");
+}
+
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
@@ -2467,6 +2501,7 @@ int main(int argc, char **argv)
 	test_a_birthday_is_chosen();
 	test_an_events_zone_is_chosen();
 	test_a_tasks_priority_is_chosen();
+	test_a_description_keeps_its_lines();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();

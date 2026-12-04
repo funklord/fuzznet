@@ -343,6 +343,15 @@ static int priority_band(const QString &v)
 	return p <= 4 ? 1 : p == 5 ? 2 : 3;
 }
 
+/* A KIND HOLDING PROSE, sec 1678: an event's or a task's description, an
+ * entry's note -- paragraphs, which a one-line value cannot hold. */
+static bool prose_kind(int type, int kind)
+{
+	return (type == FZN_NOTE_TYPE_EVENT && kind == FZN_EVENT_DESCRIPTION)
+	       || (type == FZN_NOTE_TYPE_TASK && kind == FZN_TASK_DESCRIPTION)
+	       || (type == FZN_NOTE_TYPE_PERSON && kind == FZN_PERSON_NOTE);
+}
+
 /* A KIND HOLDING A RULE, sec 1672: an event's or a task's RRULE. */
 static bool rule_kind(int type, int kind)
 {
@@ -462,6 +471,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	auto *remind = new fzn_combo_box(row);
 	auto *zone = new fzn_combo_box(row);
 	auto *priority = new fzn_combo_box(row);
+	auto *prose = new QPlainTextEdit(row);
 	const bool read_only = m_body->isReadOnly();
 	int r;
 
@@ -505,6 +515,13 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	priority->addItem(QStringLiteral("High"), QStringLiteral("1"));
 	priority->addItem(QStringLiteral("Medium"), QStringLiteral("5"));
 	priority->addItem(QStringLiteral("Low"), QStringLiteral("9"));
+	prose->setObjectName(QStringLiteral("field_prose"));
+	prose->setAccessibleName(QStringLiteral("Value"));
+	prose->setPlaceholderText(QStringLiteral("Value"));
+	prose->setTabChangesFocus(true);
+	/* THREE LINES TALL, and growing no further: a row among rows. */
+	prose->setFixedHeight(prose->fontMetrics().lineSpacing() * 3 + 2 * prose->frameWidth()
+	                      + (int)prose->document()->documentMargin() * 2);
 	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
 	 * build does not -- kept, so an edit loses nothing. */
 	if (item_names(m_item_type, &names, &n, &writes)) {
@@ -529,6 +546,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	remind->setEnabled(!read_only);
 	zone->setEnabled(!read_only);
 	priority->setEnabled(!read_only);
+	prose->setReadOnly(read_only);
 	line->addWidget(chooser);
 	line->addWidget(type_edit);
 	line->addWidget(pref);
@@ -540,6 +558,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	line->addWidget(remind);
 	line->addWidget(zone);
 	line->addWidget(priority);
+	line->addWidget(prose);
 	line->addWidget(remove);
 	row->setLayout(line);
 	static_cast<QVBoxLayout *>(m_fields->layout())->insertWidget(m_fields->layout()->count() - 1, row);
@@ -549,7 +568,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	 * iCalendar does, a `Z` kept, the wall-clock time in the row's own
 	 * zone with no zone of this host's applied. A value they cannot show
 	 * (a list, a PERIOD, a typo) leaves them off and the value shown. */
-	auto show_when = [this, chooser, type_edit, value_edit, date_edit, time_edit, all_day, repeat, remind, zone, priority]() {
+	auto show_when = [this, chooser, type_edit, value_edit, date_edit, time_edit, all_day, repeat, remind, zone, priority, prose]() {
 		QDate date;
 		QTime time;
 		bool has_time = true, utc = false;
@@ -642,7 +661,18 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 			priority->setCurrentIndex(band);
 		priority->blockSignals(false);
 		priority->setVisible(band >= 0);
-		value_edit->setVisible(!shown && (!is_rule || typed) && (!is_alarm || alarm_typed) && band < 0);
+		/* PROSE IN A BOX OF LINES, sec 1678, filled from the value
+		 * unless it is what the box already holds. */
+		const bool is_prose = prose_kind(m_item_type, chooser->currentData().toInt());
+
+		if (is_prose && prose->toPlainText() != v) {
+			prose->blockSignals(true);
+			prose->setPlainText(v);
+			prose->blockSignals(false);
+		}
+		prose->setVisible(is_prose);
+		value_edit->setVisible(!shown && (!is_rule || typed) && (!is_alarm || alarm_typed) && band < 0
+		                        && !is_prose);
 	};
 	auto write_when = [this, chooser, value_edit, date_edit, time_edit, all_day, show_when]() {
 		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
@@ -673,6 +703,10 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	connect(all_day, &QCheckBox::toggled, this, write_when);
 	/* A BAND CHOSEN writes 1, 5 or 9, or none; a value held -- a 2, say
 	 * -- is left as it is until a band is chosen. */
+	connect(prose, &QPlainTextEdit::textChanged, this, [this, prose, value_edit]() {
+		value_edit->setText(prose->toPlainText());
+		lines_from_rows();
+	});
 	connect(priority, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, priority, value_edit]() {
 		value_edit->setText(priority->currentData().toString());
 		lines_from_rows();
