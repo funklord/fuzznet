@@ -83372,8 +83372,12 @@ trip.
 - one tap opens a row (sec 1651), handing its id to the host to show in
   the notebook. The view edits nothing.
 
-It is Qt's own `QCalendarWidget`, which a screen reader already reads
-and the keyboard already moves, rather than a grid drawn here.
+It is Qt's own `QCalendarWidget`, which the keyboard already moves,
+rather than a grid drawn here. A screen reader needs its parts named:
+Qt leaves the day grid and the year's field without names, and its two
+month arrows both read as nothing. The view names each one by the object
+name Qt gives it (`qt_calendar_prevmonth` and the rest); `qtty_render_test`
+found this.
 
 **Tests:** `calendar_view_test`, against a scripted January 2030 in UTC:
 

@@ -26,6 +26,23 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_month->setFirstDayOfWeek(Qt::Monday);
 	m_month->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
 	m_month->setAccessibleName(QStringLiteral("Calendar"));
+	/* ITS PARTS NAMED, as a screen reader says them: Qt leaves the grid and
+	 * the year's field unnamed, and its two arrows speak alike as nothing
+	 * (qtty_render_test). Found by the names Qt gives them. */
+	{
+		static const char *const parts[][2] = {
+			{ "qt_calendar_calendarview", "Days of the month" },
+			{ "qt_calendar_yearedit", "Year" },
+			{ "qt_calendar_prevmonth", "Previous month" },
+			{ "qt_calendar_nextmonth", "Next month" },
+			{ "qt_calendar_monthbutton", "Choose the month" },
+			{ "qt_calendar_yearbutton", "Choose the year" },
+		};
+
+		for (const auto &part : parts)
+			if (QWidget *w = m_month->findChild<QWidget *>(QString::fromLatin1(part[0])))
+				w->setAccessibleName(QString::fromLatin1(part[1]));
+	}
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650. */
 	m_list->setWordWrap(true);

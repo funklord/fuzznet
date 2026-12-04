@@ -11,6 +11,10 @@
 #include "../calendar_view.h"
 
 #include <QApplication>
+#include <QHeaderView>
+#include <QAbstractSpinBox>
+#include <QAbstractItemView>
+#include <QAbstractButton>
 #include <QCalendarWidget>
 #include <QListWidget>
 #include <QLocale>
@@ -116,6 +120,28 @@ int main(int argc, char **argv)
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
+	/* A SCREEN READER's NAMES, as qtty_render_test asks of every view: no
+	 * input of the month's unnamed, no two buttons spoken alike. */
+	{
+		QStringList unnamed, spoken;
+		int twice = 0;
+
+		for (QWidget *c : v.findChildren<QWidget *>()) {
+			if (qobject_cast<QHeaderView *>(c) || qobject_cast<QAbstractSpinBox *>(c->parentWidget())
+			    || qobject_cast<QAbstractItemView *>(c->parentWidget()))
+				continue;
+			if ((qobject_cast<QAbstractSpinBox *>(c) || qobject_cast<QAbstractItemView *>(c))
+			    && c->accessibleName().isEmpty())
+				unnamed << QString::fromLatin1(c->metaObject()->className());
+			if (auto *b = qobject_cast<QAbstractButton *>(c)) {
+				const QString said = b->accessibleName().isEmpty() ? b->text() : b->accessibleName();
+
+				twice += spoken.contains(said);
+				spoken << said;
+			}
+		}
+		CHECK(unnamed.isEmpty() && twice == 0, "the month left an input unnamed, or spoke two buttons alike");
+	}
 	if (failures) {
 		fprintf(stderr, "calendar_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;
