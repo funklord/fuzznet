@@ -329,6 +329,60 @@ static const struct {
 };
 #define RULES_N (int)(sizeof(RULES) / sizeof(RULES[0]))
 
+/* A KIND HOLDING AN ALARM, sec 1673: a VALARM's lines, BEGIN and END
+ * left to the writer (sec 1630). */
+static bool alarm_kind(int type, int kind)
+{
+	return (type == FZN_NOTE_TYPE_EVENT && kind == FZN_EVENT_ALARM)
+	       || (type == FZN_NOTE_TYPE_TASK && kind == FZN_TASK_ALARM);
+}
+
+/* THE REMINDERS OFFERED BY NAME, sec 1673: a TRIGGER before the start. */
+static const struct {
+	const char *name, *trigger;
+} REMINDERS[] = {
+	{ "At the start", "PT0S" },           { "5 minutes before", "-PT5M" }, { "15 minutes before", "-PT15M" },
+	{ "30 minutes before", "-PT30M" },    { "1 hour before", "-PT1H" },    { "1 day before", "-P1D" },
+};
+#define REMINDERS_N (int)(sizeof(REMINDERS) / sizeof(REMINDERS[0]))
+
+/* An alarm's TRIGGER where it is a plain one -- `TRIGGER:VALUE`, no
+ * parameter, so counted from the start -- else a null string. */
+static QString alarm_trigger(const QString &alarm)
+{
+	for (const QString &l : alarm.split(QLatin1Char('\n')))
+		if (l.startsWith(QLatin1String("TRIGGER:"), Qt::CaseInsensitive))
+			return l.mid(8).toUpper();
+	return QString();
+}
+
+/* The alarm with its TRIGGER `trigger`: a new one, shown, where it is
+ * empty; else its TRIGGER line replaced, every other kept but an
+ * ACKNOWLEDGED, since a reminder moved is a new one to ring (sec 1665). */
+static QString alarm_with(const QString &alarm, const QString &trigger)
+{
+	QStringList out;
+	bool put = false;
+
+	if (alarm.isEmpty())
+		return QStringLiteral("ACTION:DISPLAY\nDESCRIPTION:Reminder\nTRIGGER:%1").arg(trigger);
+	for (const QString &l : alarm.split(QLatin1Char('\n'))) {
+		if (l.startsWith(QLatin1String("ACKNOWLEDGED"), Qt::CaseInsensitive))
+			continue;
+		if (l.startsWith(QLatin1String("TRIGGER"), Qt::CaseInsensitive)
+		    && (l.size() == 7 || l[7] == QLatin1Char(':') || l[7] == QLatin1Char(';'))) {
+			if (!put)
+				out << QStringLiteral("TRIGGER:%1").arg(trigger);
+			put = true;
+			continue;
+		}
+		out << l;
+	}
+	if (!put)
+		out << QStringLiteral("TRIGGER:%1").arg(trigger);
+	return out.join(QLatin1Char('\n'));
+}
+
 /* `YYYYMMDD`, or `YYYYMMDDTHHMMSS` with or without its `Z`, as a date, a
  * time and whether there is one, and the `Z`; false for anything else. */
 static bool time_read(const QString &v, QDate *date, QTime *time, bool *has_time, bool *utc)
@@ -370,6 +424,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	auto *time_edit = new QTimeEdit(row);
 	auto *all_day = new QCheckBox(QStringLiteral("All day"), row);
 	auto *repeat = new fzn_combo_box(row);
+	auto *remind = new fzn_combo_box(row);
 	const bool read_only = m_body->isReadOnly();
 	int r;
 
@@ -399,6 +454,12 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	for (r = 0; r < RULES_N; r++)
 		repeat->addItem(QString::fromLatin1(RULES[r].name), QString::fromLatin1(RULES[r].rule));
 	repeat->addItem(QStringLiteral("Other, typed"), QStringLiteral("typed"));
+	remind->setObjectName(QStringLiteral("field_remind"));
+	remind->setAccessibleName(QStringLiteral("Remind"));
+	remind->addItem(QStringLiteral("When?"), QString());
+	for (r = 0; r < REMINDERS_N; r++)
+		remind->addItem(QString::fromLatin1(REMINDERS[r].name), QString::fromLatin1(REMINDERS[r].trigger));
+	remind->addItem(QStringLiteral("Other, typed"), QStringLiteral("typed"));
 	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
 	 * build does not -- kept, so an edit loses nothing. */
 	if (item_names(m_item_type, &names, &n, &writes)) {
@@ -420,6 +481,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	time_edit->setEnabled(!read_only);
 	all_day->setEnabled(!read_only);
 	repeat->setEnabled(!read_only);
+	remind->setEnabled(!read_only);
 	line->addWidget(chooser);
 	line->addWidget(type_edit);
 	line->addWidget(pref);
@@ -428,6 +490,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	line->addWidget(time_edit);
 	line->addWidget(all_day);
 	line->addWidget(repeat);
+	line->addWidget(remind);
 	line->addWidget(remove);
 	row->setLayout(line);
 	static_cast<QVBoxLayout *>(m_fields->layout())->insertWidget(m_fields->layout()->count() - 1, row);
@@ -437,7 +500,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	 * iCalendar does, a `Z` kept, the wall-clock time in the row's own
 	 * zone with no zone of this host's applied. A value they cannot show
 	 * (a list, a PERIOD, a typo) leaves them off and the value shown. */
-	auto show_when = [this, chooser, value_edit, date_edit, time_edit, all_day, repeat]() {
+	auto show_when = [this, chooser, value_edit, date_edit, time_edit, all_day, repeat, remind]() {
 		QDate date;
 		QTime time;
 		bool has_time = true, utc = false;
@@ -455,6 +518,18 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 			repeat->setCurrentIndex(named < 0 || typed ? repeat->count() - 1 : named);
 		repeat->blockSignals(false);
 		repeat->setVisible(is_rule);
+		/* A REMINDER BY NAME, sec 1673: its plain TRIGGER one of the
+		 * common ones, or none yet; any other alarm typed. */
+		const bool is_alarm = alarm_kind(m_item_type, chooser->currentData().toInt());
+		const QString trigger = alarm_trigger(v);
+		const int reminder = v.isEmpty() ? 0 : trigger.isEmpty() ? -1 : remind->findData(trigger);
+		const bool alarm_typed = reminder < 0 || remind->property("typed").toBool();
+
+		remind->blockSignals(true);
+		if (is_alarm)
+			remind->setCurrentIndex(alarm_typed ? remind->count() - 1 : reminder);
+		remind->blockSignals(false);
+		remind->setVisible(is_alarm);
 
 		date_edit->blockSignals(true);
 		time_edit->blockSignals(true);
@@ -475,7 +550,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		date_edit->setVisible(shown);
 		time_edit->setVisible(shown && !all_day->isChecked());
 		all_day->setVisible(shown);
-		value_edit->setVisible(!shown && (!is_rule || typed));
+		value_edit->setVisible(!shown && (!is_rule || typed) && (!is_alarm || alarm_typed));
 	};
 	auto write_when = [this, value_edit, date_edit, time_edit, all_day]() {
 		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
@@ -501,6 +576,18 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	connect(date_edit, &QDateEdit::dateChanged, this, write_when);
 	connect(time_edit, &QTimeEdit::timeChanged, this, write_when);
 	connect(all_day, &QCheckBox::toggled, this, write_when);
+	connect(remind, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, remind, value_edit]() {
+		const QString trigger = remind->currentData().toString();
+
+		remind->setProperty("typed", trigger == QLatin1String("typed"));
+		if (trigger == QLatin1String("typed")) {
+			value_edit->setVisible(true);
+			return;
+		}
+		value_edit->setText(trigger.isEmpty() ? QString() : alarm_with(value_edit->text(), trigger));
+		value_edit->setVisible(false);
+		lines_from_rows();
+	});
 	connect(repeat, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, repeat, value_edit]() {
 		const QString rule = repeat->currentData().toString();
 

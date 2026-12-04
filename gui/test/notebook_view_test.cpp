@@ -854,6 +854,62 @@ static void test_an_events_rule_is_chosen(void)
 	      "a rule with no name is typed");
 }
 
+/* A REMINDER CHOSEN BY NAME, sec 1673: an imported alarm fifteen minutes
+ * before read by its name and moved to an hour, its other lines kept and
+ * its acknowledgement dropped; a new one added by name; one counted from
+ * the end typed. */
+static void test_an_events_reminder_is_chosen(void)
+{
+	QList<QWidget *> rows;
+	QComboBox *remind;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_event(QStringLiteral("Standup")), "fixture: an event");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral(
+	        "start: 20250310T090000\n"
+	        "alarm: ACTION:DISPLAY\\nDESCRIPTION:Standup\\nTRIGGER:-PT15M\\nACKNOWLEDGED:20250303T084500Z\n"
+	        "alarm: ACTION:DISPLAY\\nTRIGGER;RELATED=END:PT0S"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 3, "fixture: three rows");
+	if (rows.size() != 3)
+		return;
+	remind = rows[1]->findChild<QComboBox *>(QStringLiteral("field_remind"));
+	CHECK(remind && remind->isVisibleTo(&w) && remind->currentText() == QStringLiteral("15 minutes before")
+	              && !rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "an alarm fifteen minutes before is read by its name, nothing to type");
+	CHECK(dynamic_cast<fzn_combo_box *>(remind) != nullptr, "the reminder's chooser is the hooked kind (sec 1357)");
+	CHECK(!rows[0]->findChild<QComboBox *>(QStringLiteral("field_remind"))->isVisibleTo(&w),
+	      "a start offers no reminder");
+	CHECK(rows[2]->findChild<QComboBox *>(QStringLiteral("field_remind"))->currentText()
+	                      == QStringLiteral("Other, typed")
+	              && rows[2]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "one counted from the end is typed");
+	if (!remind)
+		return;
+	remind->setCurrentIndex(remind->findText(QStringLiteral("1 hour before")));
+	CHECK(w.body_text().contains(QStringLiteral("\nalarm: ACTION:DISPLAY\\nDESCRIPTION:Standup\\nTRIGGER:-PT1H\n")),
+	      "moved to an hour: its other lines kept, its acknowledgement dropped");
+	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+	rows = field_rows(w);
+	if (rows.size() == 4) {
+		QComboBox *kind = rows[3]->findChild<QComboBox *>(QStringLiteral("field_kind"));
+		QComboBox *added;
+
+		kind->setCurrentIndex(kind->findText(QStringLiteral("alarm")));
+		added = rows[3]->findChild<QComboBox *>(QStringLiteral("field_remind"));
+		CHECK(added->isVisibleTo(&w) && added->currentText() == QStringLiteral("When?"), "a new alarm asks when");
+		added->setCurrentIndex(added->findText(QStringLiteral("5 minutes before")));
+	}
+	CHECK(rows.size() == 4
+	              && w.body_text().endsWith(QStringLiteral("\nalarm: ACTION:DISPLAY\\nDESCRIPTION:Reminder\\nTRIGGER:-PT5M")),
+	      "a new alarm five minutes before written whole");
+	CHECK(w.save(), "and saved");
+}
+
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
@@ -2275,6 +2331,7 @@ int main(int argc, char **argv)
 	test_an_event_is_made_and_edited_as_lines();
 	test_an_events_times_are_chosen();
 	test_an_events_rule_is_chosen();
+	test_an_events_reminder_is_chosen();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();

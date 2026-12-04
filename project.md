@@ -84286,3 +84286,50 @@ task's rule row offers the same.
 - Other shows the rule as it was, and keeps it typed while it is
   edited into a named one;
 - a monthly rule on the last day is typed.
+
+## 1673. A reminder chosen by name
+
+An alarm is a VALARM's own lines, BEGIN and END left to the writer
+(sec 1630): `ACTION:DISPLAY`, `TRIGGER:-PT15M` and the rest. As a row
+(sec 1634) that is one value holding newlines, which a row's one-line
+value cannot even be typed into. So no reminder could be added from
+the rows, and on a phone none at all.
+
+**An alarm row now offers Remind**, a chooser of the common ones:
+
+| name | TRIGGER |
+| --- | --- |
+| At the start | `PT0S` |
+| 5 minutes before | `-PT5M` |
+| 15 minutes before | `-PT15M` |
+| 30 minutes before | `-PT30M` |
+| 1 hour before | `-PT1H` |
+| 1 day before | `-P1D` |
+
+- **An alarm whose plain TRIGGER is one of these is shown by its
+  name.** A plain TRIGGER is `TRIGGER:VALUE`, with no parameter, so it
+  counts from the start. Any other alarm is typed under "Other, typed":
+  one counted from the end, an absolute one, a snooze (sec 1665).
+- **Choosing one replaces only the TRIGGER line.** Every other line an
+  imported alarm carries is kept: its DESCRIPTION, its UID, a sound.
+  The exception is ACKNOWLEDGED, which is dropped. A reminder moved is
+  a new one to ring, and an acknowledgement stamped after its new time
+  would keep it silent (sec 1665).
+- A new alarm row asks "When?". Choosing a reminder writes it whole:
+  `ACTION:DISPLAY`, `DESCRIPTION:Reminder` (RFC 5545 requires a
+  DESCRIPTION for DISPLAY) and its TRIGGER.
+- "When?" on an existing alarm removes its value, so the row writes no
+  line, as a row with no value does (sec 1634).
+- The chooser is an `fzn_combo_box` (sec 1357). A task's alarm row
+  offers the same.
+
+**Tests:** `notebook_view_test` checks these:
+
+- an alarm fifteen minutes before is read by its name;
+- the chooser is the hooked kind;
+- a start offers no reminder;
+- one counted from the end is typed;
+- moved to an hour, its DESCRIPTION is kept and its ACKNOWLEDGED
+  dropped;
+- a new alarm asks when, and five minutes before is written whole and
+  saved.
