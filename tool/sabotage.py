@@ -14445,6 +14445,13 @@ SABOTAGES = [
 		'a split asked of the node as a detach -- sec 1685',
 	),
 	(
+		'rpc-split-id-unread',
+		'local/rpc.c',
+		'\treturn rest_len == 64 && node_key(rest, 64, made) ? FZN_RPC_OK : unreadable(c);\n}\n\n/* `ID,EMAIL,PHONE,NAME`, sec 1646',
+		'\treturn rest_len == 64 ? FZN_RPC_OK : unreadable(c);\n}\n\n/* `ID,EMAIL,PHONE,NAME`, sec 1646',
+		"the new series' id after a split is not read -- sec 1685",
+	),
+	(
 		'node-split-overrides-left',
 		'node/notes.c',
 		'\t\t\t\t\tif (!overrides_moved(n, old_uid, old_len, new_uid, new_len, start))\n',
@@ -14524,8 +14531,8 @@ SABOTAGES = [
 	(
 		'rpc-detach-id-unread',
 		'local/rpc.c',
-		'\treturn rest_len == 64 && node_key(rest, 64, made) ? FZN_RPC_OK : unreadable(c);\n}\n\n/* `ID,EMAIL,PHONE,NAME`, sec 1646',
-		'\treturn rest_len == 64 ? FZN_RPC_OK : unreadable(c);\n}\n\n/* `ID,EMAIL,PHONE,NAME`, sec 1646',
+		'\treturn rest_len == 64 && node_key(rest, 64, made) ? FZN_RPC_OK : unreadable(c);\n}\n\nint fzn_rpc_occurrence_split(',
+		'\treturn rest_len == 64 ? FZN_RPC_OK : unreadable(c);\n}\n\nint fzn_rpc_occurrence_split(',
 		"the new event's id is not read -- sec 1684",
 	),
 	(
