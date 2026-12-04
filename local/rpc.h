@@ -422,6 +422,7 @@ typedef struct fzn_rpc_agenda_row {
 	uint8_t all_day;
 	uint8_t cancelled; /* its STATUS CANCELLED: called off (fuzznet sec 1661) */
 	uint16_t type; /* 6 an event, 7 a task */
+	uint16_t depth; /* a task's: how far below its parent task (fuzznet sec 1669) */
 	uint8_t id[32];
 	char title[FZN_RPC_NOTES_TITLE_MAX + 1];
 	size_t title_len;

@@ -2723,7 +2723,9 @@ static int do_notes_tasks(const cli_opts_t *o) {
 
 			if (localtime_r(&d, &dt)) strftime(when, sizeof when, "due %a %d %b %Y", &dt);
 		}
-		printf("%s %-22s %s\n", g_rows[i].end ? "[x]" : "[ ]", when,
+		/* A SUBTASK INDENTED under its parent, sec 1669, eight levels at most. */
+		printf("%*s%s %-22s %s\n", 2 * (g_rows[i].depth > 8 ? 8 : (int)g_rows[i].depth), "",
+		       g_rows[i].end ? "[x]" : "[ ]", when,
 		       fzn_rpc_tty_escape(g_rows[i].title, g_rows[i].title_len, safe, sizeof safe));
 	}
 	if (!total) printf("no tasks%s\n", all ? "" : " to do");

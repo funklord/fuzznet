@@ -2537,7 +2537,7 @@ static void test_import_vcard(void)
 			      "three open: the rent by its due day, then the undated newest first");
 			memset(taxes, '0', 64u);
 			taxes[64] = '\0';
-			if ((t = strstr(detail_of(), ",Taxes")) != NULL && t - detail_of() >= 64)
+			if ((t = strstr(detail_of(), ",0,Taxes")) != NULL && t - detail_of() >= 64)
 				memcpy(taxes, t - 64, 64u);
 			snprintf(tline, sizeof(tline), "set note %s done", taxes);
 			CHECK(ask(tline) == FZN_REPLY_OK && ask("list tasks") == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u)
@@ -2621,6 +2621,73 @@ static void test_import_vcard(void)
 				              && (p4 = strstr(detail_of(), ",Idea%20none")) != NULL && p1 < p2 && p2 < p3 && p3 < p4,
 				      "undated: by priority before newest first");
 				CHECK(unlink(rpath2) == 0, "cleanup: the tasks by priority");
+			}
+			/* SUBTASKS, sec 1669: each under its parent, its children in
+			 * their own order, a grandchild deeper; a ring of two cut; a
+			 * child whose parent is not here at the top. */
+			{
+				static const char tree[] =
+				        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+				        "BEGIN:VTODO\r\nUID:label@x\r\nSUMMARY:Label boxes\r\nRELATED-TO:pack@x\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nUID:move@x\r\nSUMMARY:Move house\r\nDUE;VALUE=DATE:20300201\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nUID:pack@x\r\nSUMMARY:Pack books\r\nRELATED-TO:move@x\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nUID:van@x\r\nSUMMARY:Book van\r\nDUE;VALUE=DATE:20300115\r\n"
+				        "RELATED-TO;RELTYPE=PARENT:move@x\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nUID:ring-a@x\r\nSUMMARY:Ring a\r\nRELATED-TO:ring-b@x\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nUID:ring-b@x\r\nSUMMARY:Ring b\r\nRELATED-TO:ring-a@x\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nUID:orphan@x\r\nSUMMARY:Orphan\r\nRELATED-TO:gone@x\r\nEND:VTODO\r\n"
+				        "BEGIN:VTODO\r\nUID:sib@x\r\nSUMMARY:Sibling\r\nRELATED-TO;RELTYPE=SIBLING:move@x\r\n"
+				        "END:VTODO\r\nEND:VCALENDAR\r\n";
+				char tpath[96], iline[256];
+				const char *p1, *p2, *p3, *p4;
+				int tfd;
+
+				snprintf(tpath, sizeof(tpath), "/tmp/fzn-notes-subtasks-XXXXXX");
+				tfd = mkstemp(tpath);
+				CHECK(tfd >= 0 && close(tfd) == 0 && put_file(tpath, tree, sizeof(tree) - 1u), "fixture: subtasks");
+				snprintf(iline, sizeof(iline), "add import %s %s", folder, tpath);
+				CHECK(ask(iline) == FZN_REPLY_OK && !strncmp(detail_of(), "8 0 ", 4u), "fixture: imported");
+				CHECK(ask("list tasks") == FZN_REPLY_OK && (p1 = strstr(detail_of(), ",0,Move%20house")) != NULL
+				              && (p2 = strstr(detail_of(), ",1,Book%20van")) != NULL
+				              && (p3 = strstr(detail_of(), ",1,Pack%20books")) != NULL
+				              && (p4 = strstr(detail_of(), ",2,Label%20boxes")) != NULL && p1 < p2 && p2 < p3
+				              && p3 < p4,
+				      "the move, then its van (due first) and its books, the books' labels below them");
+				/* EVERY PAGE, the rows past the first page's room. */
+				{
+					static char all[16384];
+					char pline[64];
+					size_t got = 0, total = 0, page;
+
+					all[0] = '\0';
+					for (page = 0; page < 16u; page++) {
+						const char *pd;
+						size_t k, on_page = 0;
+
+						snprintf(pline, sizeof(pline), "list tasks %zu", got);
+						if (ask(pline) != FZN_REPLY_OK)
+							break;
+						pd = detail_of();
+						total = strtoul(pd, NULL, 10);
+						for (k = 0; pd[k]; k++)
+							on_page += pd[k] == ' ';
+						on_page = on_page >= 2u ? on_page - 1u : 0u;
+						if (strlen(all) + strlen(pd) + 2u < sizeof(all)) {
+							strcat(all, " ");
+							strcat(all, pd);
+						}
+						got += on_page;
+						if (!on_page || got >= total)
+							break;
+					}
+					CHECK(got == total && total > 0u
+					              && ((strstr(all, ",0,Ring%20a") && strstr(all, ",1,Ring%20b"))
+					                  || (strstr(all, ",0,Ring%20b") && strstr(all, ",1,Ring%20a"))),
+					      "a ring of two cut: one at the top, the other under it");
+					CHECK(strstr(all, ",0,Orphan") && strstr(all, ",0,Sibling"),
+					      "a parent not here, and a sibling's RELATED-TO, leave a task at the top");
+				}
+				CHECK(unlink(tpath) == 0, "cleanup: the subtasks");
 			}
 		}
 	}

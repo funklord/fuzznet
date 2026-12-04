@@ -90,12 +90,13 @@ static void on(fzn_rpc_t *c, struct script *s)
 
 static fzn_rpc_t c;
 
-/* `list tasks [all] INDEX`, fuzznet sec 1642: DUE,DONE,ID,TITLE, `-` for no
- * due day. */
+/* `list tasks [all] INDEX`, fuzznet secs 1642, 1669: DUE,DONE,ID,DEPTH,TITLE,
+ * `-` for no due day. */
 static void test_the_tasks_are_read(void)
 {
-	struct script s = { { "ok 2 0 1893801600,0," ID_A ",Rent -,1," ID_B ",Some%20day" }, 0, 1, 0, { { 0 } } };
-	struct script bad = { { "ok 1 0 x,0," ID_A ",Rent" }, 0, 1, 0, { { 0 } } };
+	struct script s = { { "ok 2 0 1893801600,0," ID_A ",0,Rent -,1," ID_B ",2,Some%20day" }, 0, 1, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 x,0," ID_A ",0,Rent" }, 0, 1, 0, { { 0 } } };
+	struct script deep = { { "ok 1 0 -,0," ID_A ",x,Rent" }, 0, 1, 0, { { 0 } } };
 	static fzn_rpc_agenda_row_t rows[4];
 	size_t count = 0, total = 0;
 
@@ -106,8 +107,11 @@ static void test_the_tasks_are_read(void)
 	CHECK(rows[0].all_day && rows[0].start == 1893801600 && !rows[0].end && !strcmp(rows[0].title, "Rent")
 	              && !rows[1].all_day && rows[1].end == 1 && rows[1].id[0] == 0xbb && !strcmp(rows[1].title, "Some day"),
 	      "a task's due day, whether done, its id and title were not read");
+	CHECK(rows[0].depth == 0 && rows[1].depth == 2, "a subtask's depth was not read (sec 1669)");
 	on(&c, &bad);
 	CHECK(fzn_rpc_tasks(&c, 0, rows, 4, &count, &total) != FZN_RPC_OK, "a due day that is no number was taken");
+	on(&c, &deep);
+	CHECK(fzn_rpc_tasks(&c, 0, rows, 4, &count, &total) != FZN_RPC_OK, "a depth that is no number was taken");
 	{
 		struct script d = { { "ok", "ok", "error not a task" }, 0, 3, 0, { { 0 } } };
 		static const uint8_t id[32] = { 0xaa };

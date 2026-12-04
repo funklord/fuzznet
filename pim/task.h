@@ -48,6 +48,11 @@ int fzn_task_done(const uint8_t *body, size_t len);
  * one that is no such number. */
 int fzn_task_priority(const uint8_t *body, size_t len);
 
+/* ITS PARENT, sec 1669: the UID a `RELATED-TO` names, its RELTYPE PARENT
+ * or none (RFC 5545's default) -- kept as an OTHER line. 1 with the UID
+ * in `*uid`, or 0 for a task with none. */
+int fzn_task_parent(const uint8_t *body, size_t len, const uint8_t **uid, size_t *uid_len);
+
 /* MARKED DONE, or not, sec 1641: `body` with its STATUS and COMPLETED
  * fields replaced -- STATUS COMPLETED and COMPLETED at `now` (seconds since
  * 1970 UTC) when `done`, STATUS NEEDS-ACTION and no COMPLETED when not --

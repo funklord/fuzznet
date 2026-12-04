@@ -49,13 +49,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (long_title && !strcmp(line, "list tasks 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 -,0," ID_A
-		                        ",Water%%20the%%20plants%%20on%%20the%%20balcony%%20before%%20the%%20weekend%%2c%%20and%%20the%%20kitchen\n");
+		                        ",0,Water%%20the%%20plants%%20on%%20the%%20balcony%%20before%%20the%%20weekend%%2c%%20and%%20the%%20kitchen\n");
 	if (!strcmp(line, "list tasks 0"))
-		return (size_t)snprintf(reply, cap, "ok 2 0 1893801600,0," ID_A ",Rent -,0," ID_B ",Fix%%20the%%20gate\n");
+		return (size_t)snprintf(reply, cap, "ok 2 0 1893801600,0," ID_A ",0,Rent -,0," ID_B ",0,Fix%%20the%%20gate\n");
 	if (!strcmp(line, "list tasks all 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 3 0 1893801600,0," ID_A ",Rent -,0," ID_B ",Fix%%20the%%20gate "
-		                        "-,1," ID_C ",Taxes\n");
+		                        "ok 3 0 1893801600,0," ID_A ",0,Rent -,0," ID_B ",1,Fix%%20the%%20gate "
+		                        "-,1," ID_C ",0,Taxes\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
 }
 
@@ -117,6 +117,16 @@ int main(int argc, char **argv)
 	CHECK(v.show_done(true) && !strcmp(asked, "list tasks all 0") && v.rows().size() == 3
 	              && v.rows().at(2) == QStringLiteral("[x] no due day  Taxes"),
 	      "the done were not shown after the open");
+	/* A SUBTASK UNDER ITS PARENT, sec 1669: indented, and said so. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+
+		CHECK(v.rows().at(1) == QStringLiteral("[ ]    no due day  Fix the gate") && list && list->item(1)
+		              && list->item(1)->data(Qt::AccessibleTextRole).toString()
+		                         == QStringLiteral("Subtask, 1 down: no due day  Fix the gate")
+		              && !list->item(0)->data(Qt::AccessibleTextRole).isValid(),
+		      "a subtask was not indented under its parent, or not said to be one");
+	}
 	CHECK(v.toggle_row(2) && !strcmp(marked, "set note " ID_C " undone"), "a done row was not marked not done");
 	CHECK(!v.toggle_row(7) && !v.open_row(7), "a row not there did something");
 	CHECK(v.show_done(false) && !strcmp(asked, "list tasks 0") && v.rows().size() == 2, "the done were not hidden again");

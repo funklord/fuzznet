@@ -31,6 +31,55 @@ int fzn_task_done(const uint8_t *body, size_t len)
 	return 0;
 }
 
+/* Whether a kept head `h` is RELATED-TO naming a parent: no RELTYPE, or
+ * RELTYPE=PARENT, any case, quoted or not. */
+static int parent_head(const uint8_t *h, size_t n)
+{
+	static const char name[] = "RELATED-TO", key[] = "RELTYPE=", parent[] = "PARENT";
+	size_t i, at, k;
+
+	if (n < sizeof(name) - 1u)
+		return 0;
+	for (i = 0; i < sizeof(name) - 1u; i++)
+		if ((h[i] | 0x20) != (name[i] | 0x20))
+			return 0;
+	if (i < n && h[i] != ';')
+		return 0;
+	for (at = i; at < n; at++) {
+		if (h[at] != ';' || n - at - 1u < sizeof(key) - 1u)
+			continue;
+		for (k = 0; k < sizeof(key) - 1u && (h[at + 1u + k] | 0x20) == (key[k] | 0x20); k++)
+			;
+		if (k < sizeof(key) - 1u)
+			continue;
+		at += sizeof(key);
+		if (at < n && h[at] == '"')
+			at++;
+		for (k = 0; k < sizeof(parent) - 1u; k++)
+			if (at + k >= n || (h[at + k] | 0x20) != (parent[k] | 0x20))
+				return 0;
+		at += k;
+		return at == n || h[at] == ';' || h[at] == '"';
+	}
+	return 1;
+}
+
+int fzn_task_parent(const uint8_t *body, size_t len, const uint8_t **uid, size_t *uid_len)
+{
+	fzn_item_field_t f;
+	size_t i;
+
+	if (!uid || !uid_len)
+		return 0;
+	for (i = 0; fzn_item_field(body, len, i, &f); i++)
+		if (f.kind == FZN_TASK_OTHER && f.value_len && parent_head(f.type, f.type_len)) {
+			*uid = f.value;
+			*uid_len = f.value_len;
+			return 1;
+		}
+	return 0;
+}
+
 int fzn_task_priority(const uint8_t *body, size_t len)
 {
 	fzn_item_field_t f;

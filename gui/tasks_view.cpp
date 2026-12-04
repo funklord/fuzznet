@@ -152,8 +152,16 @@ bool fzn_tasks_view::refresh()
 		                                         QDateTime::fromSecsSinceEpoch(r.start).toLocalTime().date(),
 		                                         QStringLiteral("ddd d MMM")))
 		                               : QStringLiteral("no due day");
-		auto *row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
-		        when, r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)")));
+		const QString text = QStringLiteral("%1  %2").arg(
+		        when, r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)"));
+		/* A SUBTASK INDENTED under its parent, sec 1669: eight levels at
+		 * most so a deep list stays on a phone's screen, and said, an
+		 * indent not being read aloud. */
+		const int indent = r.depth > 8 ? 8 : r.depth;
+		auto *row = new QListWidgetItem(QString(indent * 3, QLatin1Char(' ')) + text);
+
+		if (r.depth)
+			row->setData(Qt::AccessibleTextRole, QStringLiteral("Subtask, %1 down: %2").arg(r.depth).arg(text));
 
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
 		row->setData(ROLE_DONE, r.end != 0);

@@ -82850,7 +82850,8 @@ task not done, a page at a time, as `ok TOTAL INDEX DUE,DONE,ID,TITLE
 - with `all`, the done after them, DONE 1.
 
 Since sec 1668, tasks due at the same time, and the undated, go by
-PRIORITY before anything else.
+PRIORITY before anything else. Since sec 1669 a row is `DUE,DONE,ID,DEPTH,TITLE`,
+a subtask listed under its parent.
 
 DUE is `-` for a task with none. Trashed tasks are not listed. Ties go
 by note id, so every host lists alike.
@@ -84080,3 +84081,50 @@ priorities 5, 1 and none, and four undated ones with 1, 5, 9 and none,
 in that file order. Newest-first alone would list the undated in the
 reverse order. It checks the dated tasks come mother, bank, none, and
 the undated top, mid, low, none.
+
+## 1669. Subtasks under their parent
+
+A VTODO names its parent with `RELATED-TO:UID`. Its RELTYPE is PARENT,
+which is also the default when none is given (RFC 5545 sec 3.2.15).
+That is how the standard writes a subtask. Since the first task import (sec 1629) the line was
+kept as an OTHER field and never read, so `list tasks` listed "Book
+van" and "Pack books" beside "Move house" in due order, as if they
+were unrelated.
+
+**`list tasks` now lists each subtask after its parent**, depth first:
+
+- A parent's children come right after it, in the list's own order
+  (due time, priority, newest; secs 1642, 1668), each child followed
+  by its own children.
+- A row is `DUE,DONE,ID,DEPTH,TITLE`. DEPTH is 0 for a task at the
+  top. It sits after the id so that a reader keying on `DUE,DONE,` and
+  the id's place is unchanged. It is a wire change, and the client
+  (`fzn_rpc_agenda_row_t.depth`) moves with it.
+- **A task stays at the top** when its parent is not listed: one done
+  while only open tasks are asked for, trashed, or never imported. The
+  same holds when its RELATED-TO is a SIBLING or CHILD, or names
+  itself.
+- **A ring of parents is cut** where the walk first meets it. The
+  first task of the ring, in list order, goes at the top and the rest
+  go under it, so every task is listed once.
+- Parents are matched by UID hash (FNV-1a, as sec 1662's mail ids).
+  Where two tasks share a UID, the first in list order is the parent.
+
+`fzn_task_parent` (`pim/task.h`) reads the parent UID. The tasks view
+indents a subtask three spaces a level, up to eight levels, and gives
+it the accessible text "Subtask, N down: ...". `fuzznet notes-tasks`
+indents two spaces a level.
+
+**Tests:**
+
+- `event_test` checks which RELATED-TO heads name a parent: none,
+  `RELTYPE=PARENT` in any case or quoted, and not SIBLING, PARENTAL,
+  `RELATED-TOO` or `X-RELATED-TO`.
+- `notes_test` imports a move with two subtasks, a grandchild under
+  one of them, a ring of two, an orphan and a sibling. It reads every
+  page and checks the order and depths: the dated subtask before the
+  undated one, the grandchild at 2, the ring cut once, and the orphan
+  and the sibling at the top.
+- `rpc_test` checks that DEPTH is read, and that one that is no
+  number is refused.
+- `tasks_view_test` checks the indent and the accessible text.

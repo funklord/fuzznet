@@ -6612,10 +6612,11 @@ int fzn_rpc_agenda(fzn_rpc_t *c, int64_t from, int64_t to, fzn_rpc_agenda_row_t 
 	return unreadable(c);
 }
 
-/* One `DUE,DONE,ID,TITLE` row of `list tasks`, into an agenda row. */
+/* One `DUE,DONE,ID,DEPTH,TITLE` row of `list tasks`, into an agenda row. */
 static int task_row(const char *w, size_t n, fzn_rpc_agenda_row_t *r) {
-	const char *end = w + n, *c1 = memchr(w, ',', n), *c2, *c3;
-	if (!c1 || !(c2 = memchr(c1 + 1, ',', (size_t)(end - c1 - 1))) || !(c3 = memchr(c2 + 1, ',', (size_t)(end - c2 - 1))))
+	const char *end = w + n, *c1 = memchr(w, ',', n), *c2, *c3, *c4;
+	if (!c1 || !(c2 = memchr(c1 + 1, ',', (size_t)(end - c1 - 1))) || !(c3 = memchr(c2 + 1, ',', (size_t)(end - c2 - 1)))
+	    || !(c4 = memchr(c3 + 1, ',', (size_t)(end - c3 - 1))))
 		return 0;
 	memset(r, 0, sizeof(*r));
 	r->type = 7;
@@ -6630,8 +6631,14 @@ static int task_row(const char *w, size_t n, fzn_rpc_agenda_row_t *r) {
 	if (c2 - c1 != 2 || (c1[1] != '0' && c1[1] != '1')) return 0;
 	r->end = c1[1] - '0';
 	if (!node_key(c2 + 1, (size_t)(c3 - c2 - 1), r->id)) return 0;
+	{
+		size_t at = 0, v = 0;
+		if (!node_number(c3 + 1, (size_t)(c4 - c3 - 1), &at, &v) || at != (size_t)(c4 - c3 - 1) || v > 65535u)
+			return 0;
+		r->depth = (uint16_t)v;
+	}
 	int cut = 0;
-	if (!node_unescape(c3 + 1, (size_t)(end - c3 - 1), r->title, sizeof r->title - 1, &r->title_len, &cut)) return 0;
+	if (!node_unescape(c4 + 1, (size_t)(end - c4 - 1), r->title, sizeof r->title - 1, &r->title_len, &cut)) return 0;
 	r->title[r->title_len] = '\0';
 	return 1;
 }

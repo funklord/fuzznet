@@ -367,6 +367,44 @@ static void test_task_done(void)
 	      "a text that is no item refused");
 }
 
+/* A SUBTASK's PARENT, sec 1669: RELATED-TO with no RELTYPE, or PARENT in
+ * any case or quoted; a SIBLING or CHILD names none. */
+static void test_task_parent(void)
+{
+	static const struct {
+		const char *head;
+		int parent;
+	} cases[] = {
+		{ "RELATED-TO", 1 },
+		{ "related-to;RELTYPE=PARENT", 1 },
+		{ "RELATED-TO;X-A=b;reltype=\"parent\"", 1 },
+		{ "RELATED-TO;RELTYPE=SIBLING", 0 },
+		{ "RELATED-TO;RELTYPE=PARENTAL", 0 },
+		{ "RELATED-TOO", 0 },
+		{ "X-RELATED-TO", 0 },
+	};
+	static uint8_t scratch[1024], body[1024];
+	fzn_item_builder_t b;
+	const uint8_t *uid = NULL;
+	size_t i, len = 0, uid_len = 0;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		fzn_item_begin(&b, scratch, sizeof(scratch));
+		fzn_item_add(&b, FZN_TASK_UID, 0u, NULL, 0u, (const uint8_t *)"child@x", 7u);
+		fzn_item_add(&b, FZN_TASK_OTHER, 0u, (const uint8_t *)cases[i].head, strlen(cases[i].head),
+		             (const uint8_t *)"mother@x", 8u);
+		uid_len = 0;
+		CHECK(fzn_item_finish(&b, body, sizeof(body), &len)
+		              && fzn_task_parent(body, len, &uid, &uid_len) == cases[i].parent
+		              && (!cases[i].parent || is(uid, uid_len, "mother@x")),
+		      "a RELATED-TO names a parent with no RELTYPE or PARENT, and only then");
+	}
+	fzn_item_begin(&b, scratch, sizeof(scratch));
+	fzn_item_add(&b, FZN_TASK_UID, 0u, NULL, 0u, (const uint8_t *)"alone@x", 7u);
+	CHECK(fzn_item_finish(&b, body, sizeof(body), &len) && !fzn_task_parent(body, len, &uid, &uid_len),
+	      "a task with none has no parent");
+}
+
 int main(void)
 {
 	test_read();
@@ -375,6 +413,7 @@ int main(void)
 	test_lines();
 	test_task();
 	test_task_done();
+	test_task_parent();
 	test_mangled();
 	if (failures) {
 		fprintf(stderr, "event_test: %d of %d checks failed\n", failures, checks);

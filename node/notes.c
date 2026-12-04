@@ -4491,10 +4491,132 @@ static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 struct task_row {
 	int64_t due;     /* 0 where it has none */
 	uint64_t edited; /* the order of the undated, newest first */
+	uint64_t uid, parent; /* their hashes, 0 for none (sec 1669) */
 	uint32_t at;
 	uint8_t has_due, done;
 	uint8_t rank; /* PRIORITY 1 to 9, 10 for none */
 };
+
+static uint64_t bytes_hash(const uint8_t *b, size_t n);
+
+/* A UID's hash, 0 never: 0 says "none". */
+static uint64_t uid_hash(const uint8_t *b, size_t n)
+{
+	const uint64_t h = bytes_hash(b, n);
+
+	return h ? h : 1u;
+}
+
+struct uid_at {
+	uint64_t uid;
+	uint32_t at;
+};
+
+static int uid_at_order(const void *pa, const void *pb)
+{
+	const struct uid_at *a = pa, *b = pb;
+
+	if (a->uid != b->uid)
+		return a->uid < b->uid ? -1 : 1;
+	return a->at < b->at ? -1 : a->at > b->at;
+}
+
+/* SUBTASKS UNDER THEIR PARENT, sec 1669: `rows`, in their order, walked
+ * from each task whose parent is not listed, each child after its parent
+ * and its earlier siblings' own, in the same order; a ring of parents is
+ * cut where it is first met. `out` gets the rows' places in the order to
+ * list them, `depth` each place's depth. 0 with no memory. */
+static int tasks_threaded(const struct task_row *rows, size_t count, uint32_t *out, uint32_t *depth)
+{
+	struct uid_at *keys = malloc(count * sizeof(*keys));
+	int32_t *parent = malloc(count * sizeof(*parent)), *first = malloc(count * sizeof(*first)),
+	        *next = malloc(count * sizeof(*next)), *last = malloc(count * sizeof(*last)),
+	        *cursor = malloc(count * sizeof(*cursor));
+	uint32_t *stack = malloc(count * sizeof(*stack));
+	uint8_t *told = calloc(count ? count : 1u, 1u);
+	size_t i, n = 0, made = 0, pass;
+	int ok = keys && parent && first && next && last && cursor && stack && told;
+
+	for (i = 0; ok && i < count; i++) {
+		keys[n].uid = rows[i].uid;
+		keys[n].at = (uint32_t)i;
+		n += rows[i].uid != 0;
+		first[i] = last[i] = next[i] = -1;
+	}
+	if (ok && n)
+		qsort(keys, n, sizeof(*keys), uid_at_order);
+	for (i = 0; ok && i < count; i++) {
+		struct uid_at want = { rows[i].parent, 0u }, *hit = NULL;
+		size_t lo = 0, hi = n;
+
+		parent[i] = -1;
+		/* THE FIRST ROW of that UID: the lowest place among its keys. */
+		while (rows[i].parent && lo < hi) {
+			const size_t mid = lo + (hi - lo) / 2u;
+
+			if (keys[mid].uid < want.uid) {
+				lo = mid + 1u;
+			} else {
+				if (keys[mid].uid == want.uid)
+					hit = &keys[mid];
+				hi = mid;
+			}
+		}
+		if (hit && hit->at != i)
+			parent[i] = (int32_t)hit->at;
+	}
+	for (i = 0; ok && i < count; i++) {
+		const int32_t p = parent[i];
+
+		if (p < 0)
+			continue;
+		if (last[p] < 0)
+			first[p] = (int32_t)i;
+		else
+			next[last[p]] = (int32_t)i;
+		last[p] = (int32_t)i;
+	}
+	/* EACH ROOT, then what a ring left untold, each walked depth first. */
+	for (pass = 0; ok && pass < 2u; pass++) {
+		for (i = 0; i < count; i++) {
+			size_t top = 0;
+
+			if (told[i] || (pass == 0u && parent[i] >= 0))
+				continue;
+			told[i] = 1;
+			out[made] = (uint32_t)i;
+			depth[made++] = 0;
+			stack[top++] = (uint32_t)i;
+			cursor[i] = first[i];
+			while (top) {
+				const uint32_t at = stack[top - 1u];
+				int32_t c = cursor[at];
+
+				while (c >= 0 && told[c])
+					c = next[c];
+				if (c < 0) {
+					top--;
+					continue;
+				}
+				cursor[at] = next[c];
+				told[c] = 1;
+				out[made] = (uint32_t)c;
+				depth[made++] = (uint32_t)top;
+				cursor[c] = first[c];
+				stack[top++] = (uint32_t)c;
+			}
+		}
+	}
+	free(keys);
+	free(parent);
+	free(first);
+	free(next);
+	free(last);
+	free(cursor);
+	free(stack);
+	free(told);
+	return ok && made == count;
+}
 
 static int by_due(const void *pa, const void *pb)
 {
@@ -4516,16 +4638,18 @@ static int by_due(const void *pa, const void *pb)
 	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
 }
 
-/* `list tasks [all] [INDEX]`: `ok TOTAL INDEX DUE,DONE,ID,TITLE ...`, every
+/* `list tasks [all] [INDEX]`: `ok TOTAL INDEX DUE,DONE,ID,DEPTH,TITLE ...`, every
  * task not done -- or with `all`, the done after them -- the dated by their
  * due day (seconds since 1970 UTC, a date its midnight in the host's zone),
- * then the undated, newest first, a page at a time (sec 1642). DUE is `-`
- * for none, DONE 1 for a task done. Trashed tasks are not listed. */
+ * then the undated, newest first, a page at a time (sec 1642); a subtask
+ * after its parent, DEPTH how far below it (sec 1669). DUE is `-` for
+ * none, DONE 1 for a task done. Trashed tasks are not listed. */
 static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	static fzn_note_t note;
 	static char detail[FZN_REPLY_MAX];
 	struct task_row *rows = NULL;
+	uint32_t *order = NULL, *depth = NULL;
 	const size_t limit = fzn_reply_ok_room(cap);
 	size_t count = 0, room = 0, i, used, index = 0;
 	const uint8_t *w = NULL;
@@ -4569,6 +4693,19 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 		r.rank = (uint8_t)fzn_task_priority(note.text, note.text_len);
 		if (!r.rank)
 			r.rank = 10u;
+		{
+			fzn_item_field_t f;
+			const uint8_t *p;
+			size_t k, p_len;
+
+			for (k = 0; fzn_item_field(note.text, note.text_len, k, &f); k++)
+				if (f.kind == FZN_TASK_UID && f.value_len) {
+					r.uid = uid_hash(f.value, f.value_len);
+					break;
+				}
+			if (fzn_task_parent(note.text, note.text_len, &p, &p_len))
+				r.parent = uid_hash(p, p_len);
+		}
 		r.at = (uint32_t)i;
 		if (count == room) {
 			size_t more = room ? room * 2u : 64u;
@@ -4589,14 +4726,25 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 	}
 	if (count)
 		qsort(rows, count, sizeof(*rows), by_due);
+	order = malloc((count ? count : 1u) * sizeof(*order));
+	depth = malloc((count ? count : 1u) * sizeof(*depth));
+	if (!order || !depth || !tasks_threaded(rows, count, order, depth)) {
+		free(rows);
+		free(order);
+		free(depth);
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the tasks");
+	}
 	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
 	if (m < 0 || (size_t)m >= limit) {
 		free(rows);
+		free(order);
+		free(depth);
 		return 0;
 	}
 	used = (size_t)m;
 	for (i = index; i < count; i++) {
-		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		const struct task_row *t = &rows[order[i]];
+		const fzn_tree_node_t *node = &view->nodes[t->at];
 		fzn_note_meta_t meta;
 		char row[128], id[(FZN_TREE_ID_LEN * 2u) + 1u], due[24];
 		size_t wrote = 0, k;
@@ -4606,11 +4754,11 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 			note.title_len = 0;
 		for (k = 0; k < FZN_TREE_ID_LEN; k++)
 			(void)snprintf(id + (k * 2u), 3u, "%02x", node->id[k]);
-		if (rows[i].has_due)
-			(void)snprintf(due, sizeof(due), "%lld", (long long)rows[i].due);
+		if (t->has_due)
+			(void)snprintf(due, sizeof(due), "%lld", (long long)t->due);
 		else
 			(void)snprintf(due, sizeof(due), "-");
-		m = snprintf(row, sizeof(row), " %s,%u,%s,", due, (unsigned)rows[i].done, id);
+		m = snprintf(row, sizeof(row), " %s,%u,%s,%u,", due, (unsigned)t->done, id, (unsigned)depth[i]);
 		if (m < 0 || (size_t)m >= sizeof(row) || used + (size_t)m >= limit)
 			break;
 		if (escape(note.title, note.title_len, detail + used + (size_t)m, limit - used - (size_t)m, &wrote)
@@ -4620,6 +4768,8 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 		used += (size_t)m + wrote;
 	}
 	free(rows);
+	free(order);
+	free(depth);
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
 }
 
