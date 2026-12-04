@@ -12,6 +12,7 @@
 #include <QListWidget>
 #include <QScrollBar>
 #include <QLocale>
+#include <QMouseEvent>
 
 #include <stdio.h>
 #include <string.h>
@@ -133,6 +134,44 @@ int main(int argc, char **argv)
 		      "a long title ran past the edge at 300 px");
 	}
 	long_title = 0;
+	/* THE BOX's FINGER TARGET, sec 1658: a tap 40 px in, past the box Qt
+	 * draws but within a finger's 48, ticks it and opens nothing; one
+	 * further in opens the row and ticks nothing (fuzzypickles,
+	 * 2026-12-04). */
+	CHECK(v.refresh(), "fixture: the list again");
+	QApplication::processEvents();
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		int opens = 0;
+		auto tap = [list](int x) {
+			const QRect r = list->visualItemRect(list->item(0));
+			const QPointF at(r.left() + x, r.center().y());
+			QMouseEvent press(QEvent::MouseButtonPress, at, list->viewport()->mapToGlobal(at), Qt::LeftButton,
+			                  Qt::LeftButton, Qt::NoModifier);
+			QMouseEvent release(QEvent::MouseButtonRelease, at, list->viewport()->mapToGlobal(at), Qt::LeftButton,
+			                    Qt::NoButton, Qt::NoModifier);
+
+			QApplication::sendEvent(list->viewport(), &press);
+			QApplication::sendEvent(list->viewport(), &release);
+			QApplication::processEvents();
+		};
+
+		v.set_open([&opened, &opens](const QString &id) {
+			opened = id;
+			opens++;
+		});
+		marked[0] = '\0';
+		CHECK(list && list->item(0) && list->item(0)->checkState() == Qt::Unchecked, "fixture: an open first row");
+		if (list && list->item(0))
+			tap(200);
+		CHECK(!marked[0] && opens == 1 && opened == QStringLiteral(ID_A),
+		      "a tap past the box's target did not open the row alone");
+		if (list && list->item(0))
+			tap(40);
+		CHECK(!strcmp(marked, "set note " ID_A " done") && opens == 1,
+		      "a tap 40 px into a row, within a finger's target for its box, did not tick it alone");
+		v.set_open([&opened](const QString &id) { opened = id; });
+	}
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing to do."),
 	      "an empty list was not said");

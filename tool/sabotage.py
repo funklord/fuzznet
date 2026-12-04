@@ -13857,6 +13857,13 @@ SABOTAGES = [
 		"a client exporting a folder stops after its first page -- sec 1657",
 	),
 	(
+		"tasks-box-target-drawn-only",
+		'gui/tasks_view.cpp',
+		"\tm_list->viewport()->installEventFilter(this);",
+		"\t(void)0;",
+		"a finger at the edge of a task's small check box opens the row instead of ticking it -- sec 1658",
+	),
+	(
 		"task-advance-count-kept",
 		'pim/alarm.c',
 		"\tif (rule.count && !(counted_len = rule_counted_down(",

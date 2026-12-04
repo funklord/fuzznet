@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
+#include <QMouseEvent>
 #include <QMetaObject>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -66,6 +67,10 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		m_ticked_at = QDateTime::currentMSecsSinceEpoch();
 		QMetaObject::invokeMethod(this, [this, row]() { toggle_row(row); }, Qt::QueuedConnection);
 	});
+	/* THE BOX's FINGER TARGET, sec 1658: Qt's indicator is drawn about
+	 * 11 dp square on a phone, so a finger at its edge opened the row
+	 * (fuzzypickles, 2026-12-04, at 1080 px). */
+	m_list->viewport()->installEventFilter(this);
 	/* THE BUTTON SAYS WHAT IT WILL DO to the row chosen. */
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
 		const QListWidgetItem *item = m_list->item(row);
@@ -74,6 +79,42 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		m_toggle->setText(item && item->data(ROLE_DONE).toBool() ? QStringLiteral("Mark not done")
 		                                                         : QStringLiteral("Mark done"));
 	});
+}
+
+bool fzn_tasks_view::eventFilter(QObject *watched, QEvent *event)
+{
+	const QEvent::Type type = event->type();
+
+	if (watched != m_list->viewport()
+	    || (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease
+	        && type != QEvent::MouseButtonDblClick))
+		return QWidget::eventFilter(watched, event);
+	const auto *mouse = static_cast<QMouseEvent *>(event);
+	const QPoint at = mouse->pos();
+	const QModelIndex index = m_list->indexAt(at);
+	const int row = index.isValid() ? index.row() : -1;
+	QListWidgetItem *item = m_list->item(row);
+
+	/* OUTSIDE THE TARGET, or another button: the list's own, and a
+	 * release there forgets a press that began in it. */
+	if (mouse->button() != Qt::LeftButton || !item || !(item->flags() & Qt::ItemIsUserCheckable)
+	    || at.x() - m_list->visualRect(index).left() >= FZN_TASKS_BOX_PX) {
+		if (type == QEvent::MouseButtonRelease)
+			m_box_press = -1;
+		return QWidget::eventFilter(watched, event);
+	}
+	/* INSIDE IT, the list sees nothing: neither Qt's own toggle in the
+	 * drawn box nor the click that would open the row. The release ticks
+	 * the box the press began on, through itemChanged as a toggle by a
+	 * screen reader does. */
+	if (type == QEvent::MouseButtonPress) {
+		m_box_press = row;
+	} else if (type == QEvent::MouseButtonRelease) {
+		if (m_box_press == row)
+			item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+		m_box_press = -1;
+	}
+	return true;
 }
 
 fzn_tasks_view::~fzn_tasks_view()

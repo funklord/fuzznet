@@ -83553,3 +83553,31 @@ as it can between an import's pages. The next export writes it.
   the file written at once; a page past the last is refused.
 - `rpc_test`: a second page asked from where the first ended and the two
   summed; a page going back refused.
+
+## 1658. A task's box is a finger's target
+
+Sec 1652 gave each task row a check box, and Qt draws that box at about
+28 px on a 1080 px phone, roughly 11 dp. Android's guidance for a touch
+target is 48 dp. A finger near the box's edge landed on the row and
+opened it instead of ticking the task. fuzzypickles saw this on a
+1080 px emulator after pinning c83cae0a.
+
+**The target is the row's first `FZN_TASKS_BOX_PX` logical pixels (48)**,
+which is 48 dp on a phone, whatever size the box is drawn. An event
+filter on the list's viewport takes a press and its release in that band.
+The release ticks the box the press began on, through `itemChanged` as a
+screen reader's toggle does, and the list sees neither: no click opens
+the row, and Qt's own toggle in the drawn box cannot add a second. A tap
+further in opens the row as before (sec 1651).
+
+- **Rejected: a larger indicator by style sheet.** That replaces the
+  platform style's drawn box with a style sheet's, and changes how every
+  row looks to fix where it is hit.
+- **The cost.** A tap on the first few letters of a title next to the
+  box ticks rather than opens. Those letters sit inside a finger's width
+  of the box, where the person most likely meant the box.
+
+**Tests:** `tasks_view_test` sends a real press and release to a shown
+list. A tap 200 px in opens the row and ticks nothing; a tap 40 px in,
+past the drawn box but within 48, ticks it and opens nothing. Without
+the filter, the 40 px tap fails.
