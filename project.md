@@ -87,7 +87,8 @@ listener port spans (`150e3106`).
   an alarm put off and an occurrence skipped from the command line
   (sec 1674); the calendar turning its own months and making an event on
   the day chosen (secs 1680, 1682); one occurrence made an event of its
-  own, to be changed alone (sec 1684).
+  own, to be changed alone (sec 1684); a series split there, to change that
+  one and every later one (sec 1685).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84634,9 +84635,7 @@ which opens the new event as a row is opened. The command line gains
 `notes-detach --id HEX --start SECONDS`, which prints the new id (its
 usage text was split, since it passed C99's 4095-character string).
 
-**Not yet:** "this and every later one" (a series split at an
-occurrence, its RRULE given an UNTIL and the rest a series of its own)
-is not offered; Outlook and Google offer both.
+"This and every later one" is sec 1685's split.
 
 **Tests:**
 
@@ -84659,3 +84658,76 @@ is not offered; Outlook and Google offer both.
   the agenda listed it by the new id, a second detach answered with
   it, and a start no occurrence had, a missing `--start` and an event
   that does not repeat were refused.
+
+## 1685. This and every later one
+
+A meeting that moves from Monday to Tuesday for good, from some week on,
+could be changed only for every week (editing the event) or one week at
+a time (sec 1684). Outlook, Google Calendar and Thunderbird all ask "this
+event, or this and following". RFC 5545 has no single form for it; what
+they write is two series: the old one ended before the occurrence, and a
+new one from it.
+
+**`set note ID split START`** does that, START as for a skip, and
+answers with the new series' id. `fzn_item_split` writes both halves:
+
+- **The old series (the head)** keeps everything before START. Its
+  RRULE loses its COUNT and gains an UNTIL a second before the
+  occurrence, in the form RFC 5545 sec 3.3.10 requires: UTC for a zoned
+  or UTC start, floating for a floating one, the day before for an
+  all-day one. Its RDATEs and EXDATEs from START on are dropped.
+- **The new series (the tail)** starts at the occurrence, written as the
+  start is, with its DTEND moved as far (as sec 1684 does). Its COUNT
+  is the old COUNT less the rule's occurrences before START, skipped
+  ones included, since COUNT counts those; a rule whose COUNT was used up
+  before START (the occurrence being an RDATE) is dropped. An UNTIL is
+  kept as it was. It takes the RDATEs and EXDATEs after START. Its UID is
+  the old one with `-R` and the start's value after it, as Google does,
+  so the two halves are told apart and the new one's own overrides can
+  name it. A series with no UID makes one with none.
+
+The new series is made first, in the series' folder under its title,
+and the old one is ended after it. A failure between leaves the later
+occurrences shown twice rather than lost. A split at the first
+occurrence is refused ("that is every one": edit the event), as is an
+event that is itself one occurrence (sec 1684), one that does not
+repeat, and a start no occurrence has.
+
+`fzn_rpc_occurrence_split` is the client call, the agenda gains **Change
+this and later** under Change this one (offered for the same rows,
+opening the new series), and the command line `notes-split --id HEX
+--start SECONDS`, which prints the new id.
+
+Writing the RDATE lists found that a list of dates went out without
+`VALUE=DATE` (sec 1628, fixed with it).
+
+**Not yet:** an occurrence of the old series moved out on its own (sec
+1660) at or after START still names the old UID. It is shown at its own
+time, once, but no longer stands in for anything, and the new series has
+its own occurrence there too.
+
+**Tests:**
+
+- `alarm_test` splits a Stockholm weekly meeting with a COUNT and a
+  skipped week at its fourth week. It checks the head's UNTIL in UTC, its
+  skip kept, and that it holds two weeks. It checks the tail's start, end,
+  COUNT of seven, no EXDATE, its UID, and that it holds five weeks in
+  the window. It also checks that a split at the first week or at a
+  skipped week is refused, that a floating daily series ends floating
+  while its tail keeps the series' UNTIL and has no UID, and that an
+  all-day RDATE fair is split into a lone first day and a series from
+  the second.
+- `notes_test` splits an imported weekly review at its third week. It
+  checks that the agenda shows the first two weeks on the old note and
+  the rest on the new one, the two iCalendar texts, the folder, and the
+  refusals: the first week, a week before the new series' own, and no
+  start.
+- `rpc_test` checks the line asked, the new id read, an answer that is
+  no id, a refusal, and a negative start.
+- `agenda_view_test` checks the button is offered as Skip is, opens the
+  new series and asks for the week again, and shows the refusal of a
+  split at the first.
+- Live: `notes-split` against a running fuzznetd, the first day refused,
+  the second split with the agenda listing it and the third on the new
+  id, and a start no occurrence had and an event that does not repeat
+  refused.

@@ -951,6 +951,194 @@ int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, i
 	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -2;
 }
 
+/* ---- a series split at one occurrence, sec 1685 -------------------------- */
+
+/* An RRULE with its COUNT dropped, and its UNTIL too where `drop_until`,
+ * and `extra` (`COUNT=N` or `UNTIL=...`, or empty) after it, into `out`:
+ * its length, or 0 for no room. */
+static size_t rule_ended(const uint8_t *rule, size_t len, int drop_until, const char *extra, uint8_t *out,
+                         size_t cap)
+{
+	size_t at = 0, k = 0, end, extra_len = strlen(extra);
+
+	while (at < len) {
+		for (end = at; end < len && rule[end] != ';'; end++)
+			;
+		if (!(end - at >= 6u && head_is(rule + at, 6u, "COUNT="))
+		    && !(drop_until && end - at >= 6u && head_is(rule + at, 6u, "UNTIL=")) && end > at) {
+			if (k && k < cap)
+				out[k++] = ';';
+			if (k + (end - at) > cap)
+				return 0;
+			memcpy(out + k, rule + at, end - at);
+			k += end - at;
+		}
+		at = end + 1u;
+	}
+	if (extra_len) {
+		if (k + 1u + extra_len > cap)
+			return 0;
+		if (k)
+			out[k++] = ';';
+		memcpy(out + k, extra, extra_len);
+		k += extra_len;
+	}
+	return k;
+}
+
+/* One RDATE's or EXDATE's list cut at the occurrence's wall clock: the
+ * values before it (`later` 0) or after it (1) -- the occurrence itself
+ * is the tail's start -- into `out`, comma separated. Its length, 0 for none kept, or -1 for one that does not read
+ * or fit. */
+static long dates_cut(const uint8_t *v, size_t n, int64_t wall, int later, uint8_t *out, size_t cap)
+{
+	size_t at = 0, end, k = 0;
+
+	while (at < n) {
+		fzn_content_time_t t;
+		int64_t w;
+
+		for (end = at; end < n && v[end] != ','; end++)
+			;
+		if (!fzn_content_line_time(v + at, end - at, &t) || !wall_of(&t, &w))
+			return -1;
+		if (later ? w > wall : w < wall) {
+			if (k + 1u + (end - at) > cap)
+				return -1;
+			if (k)
+				out[k++] = ',';
+			memcpy(out + k, v + at, end - at);
+			k += end - at;
+		}
+		at = end + 1u;
+	}
+	return (long)k;
+}
+
+int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                   size_t scratch_cap, uint8_t *head, size_t head_cap, size_t *head_len, uint8_t *tail,
+                   size_t tail_cap, size_t *tail_len)
+{
+	static fzn_recur_walk_t walk;
+	static uint8_t cut[FZN_ITEM_TEXT_MAX];
+	struct occurrences o;
+	struct item it;
+	fzn_recur_rule_t rule;
+	fzn_content_time_t anchor, t, end, r;
+	fzn_item_builder_t b;
+	fzn_item_field_t f;
+	int64_t wall = 0, start, own, anchor_wall, w;
+	int repeats = 0, found = 0, before = 0, has_rule = 0, half;
+	uint32_t earlier = 0;
+	char value[17], ended[17], until[24], counted[24];
+	size_t value_len, ended_len, i;
+
+	if (!body || !head_len || !tail_len || !read_item(body, len, 0, &it) || !it.start
+	    || !fzn_content_line_time(it.start, it.start_len, &anchor) || !wall_of(&anchor, &anchor_wall))
+		return -2;
+	for (i = 0; fzn_item_field(body, len, i, &f); i++)
+		if (f.kind == FZN_EVENT_RULE || f.kind == FZN_EVENT_RDATE)
+			repeats = 1;
+	if (!repeats)
+		return -1;
+	occurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
+	while (occurrences_next(&o, &t, &w, &start, &own)) {
+		if (start > at)
+			break;
+		if (start == at && !excluded(body, len, 0, w)) {
+			found = 1;
+			wall = w;
+			break;
+		}
+		if (start < at && !excluded(body, len, 0, w))
+			before = 1;
+	}
+	if (!found)
+		return 0;
+	if (!before)
+		return -4;
+	t.utc = anchor.utc;
+	t.has_time = anchor.has_time;
+	if (!(value_len = shifted(&t, 0, value)))
+		return -2;
+	/* THE RULE's OCCURRENCES BEFORE IT, which its COUNT counted, left out
+	 * or not (RFC 5545 sec 3.3.10). */
+	if (it.rule && fzn_recur_parse(it.rule, it.rule_len, &rule) == FZN_RECUR_OK) {
+		has_rule = 1;
+		if (fzn_recur_begin(&walk, &rule, &anchor) != FZN_RECUR_OK)
+			return -2;
+		while (fzn_recur_next(&walk, &r) && wall_of(&r, &w) && w < wall)
+			earlier++;
+	}
+	/* THE HEAD's UNTIL, as RFC 5545 has it: a date for an all-day start,
+	 * UTC for a zoned or UTC one, floating for a floating one. A second
+	 * before the occurrence, so it is not among them. */
+	{
+		fzn_content_time_t epoch = { 1970u, 1u, 1u, 0u, 0u, 0u, 1, 1 };
+		size_t n;
+
+		if (!anchor.has_time) {
+			n = shifted(&t, -1, until + 6);
+		} else if (anchor.utc || it.start_tz_len) {
+			n = moved_by(&epoch, at - 1, until + 6);
+		} else {
+			epoch.utc = 0;
+			n = moved_by(&epoch, wall - 1, until + 6);
+		}
+		if (!n)
+			return -2;
+		memcpy(until, "UNTIL=", 6u);
+		until[6u + n] = '\0';
+	}
+	counted[0] = '\0';
+	if (has_rule && rule.count) {
+		if (rule.count > earlier)
+			(void)snprintf(counted, sizeof(counted), "COUNT=%u", (unsigned)(rule.count - earlier));
+	}
+	for (half = 0; half < 2; half++) {
+		uint8_t *out = half ? tail : head;
+		size_t cap = half ? tail_cap : head_cap, *out_len = half ? tail_len : head_len;
+
+		fzn_item_begin(&b, scratch, scratch_cap);
+		for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+			long kept;
+			size_t n;
+
+			if (f.kind == FZN_EVENT_RULE) {
+				/* THE TAIL's RULE ENDED ALREADY where its COUNT was used. */
+				if (half && has_rule && rule.count && !counted[0])
+					continue;
+				if (!(n = rule_ended(f.value, f.value_len, !half, half ? counted : until, cut, sizeof(cut))))
+					return -2;
+				fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, cut, n);
+			} else if (f.kind == FZN_EVENT_RDATE || f.kind == FZN_EVENT_EXDATE) {
+				if ((kept = dates_cut(f.value, f.value_len, wall, half, cut, sizeof(cut))) < 0)
+					return -2;
+				if (kept)
+					fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, cut, (size_t)kept);
+			} else if (half && f.kind == FZN_EVENT_START) {
+				fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)value, value_len);
+			} else if (half && f.kind == FZN_EVENT_END && fzn_content_line_time(f.value, f.value_len, &end)) {
+				if (!(ended_len = moved_by(&end, wall - anchor_wall, ended)))
+					return -2;
+				fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, (const uint8_t *)ended, ended_len);
+			} else if (half && f.kind == FZN_EVENT_UID) {
+				if (f.value_len + 2u + value_len > sizeof(cut))
+					return -2;
+				memcpy(cut, f.value, f.value_len);
+				memcpy(cut + f.value_len, "-R", 2u);
+				memcpy(cut + f.value_len + 2u, value, value_len);
+				fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, cut, f.value_len + 2u + value_len);
+			} else {
+				fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
+			}
+		}
+		if (!fzn_item_finish(&b, out, cap, out_len))
+			return -2;
+	}
+	return 1;
+}
+
 /* ---- birthdays, sec 1648 -------------------------------------------------- */
 
 /* `n` digits at `s` as a number, or -1. */

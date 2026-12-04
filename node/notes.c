@@ -916,6 +916,79 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		hex_of(made_id, sizeof(made_id), hex);
 		return answer(reply, cap, FZN_REPLY_OK, hex, sizeof(hex));
 	}
+	/* THIS AND EVERY LATER ONE, sec 1685: `set note ID split START`, the
+	 * series ended before START and a new one made from it, answered with
+	 * the new one's id. The new one is made first and the old one ended
+	 * after, so a failure between leaves the later weeks shown twice,
+	 * never lost. */
+	if (is_word(field, field_len, "split")) {
+		static uint8_t scratch[FZN_NOTE_TEXT_MAX], head[FZN_NOTE_TEXT_MAX], tail[FZN_NOTE_TEXT_MAX];
+		static uint8_t title[FZN_NOTE_TEXT_MAX];
+		static fzn_note_t note;
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		fzn_note_t made;
+		uint8_t series_folder[FZN_TREE_ID_LEN], made_id[FZN_TREE_ID_LEN];
+		char hex[ID_HEX];
+		size_t idx = 0, head_len = 0, tail_len = 0, title_len, k;
+		int64_t start = 0, moved_from;
+		int got;
+
+		if (!word(&at, &left, &w, &w_len) || left || w_len > 12u)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID split START");
+		for (k = 0; k < w_len; k++) {
+			if (w[k] < '0' || w[k] > '9')
+				return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID split START");
+			start = start * 10 + (w[k] - '0');
+		}
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		node = find(n, id, &idx);
+		if (!node)
+			return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+		if (node->content_type != FZN_NOTE_TYPE_EVENT)
+			return say(reply, cap, FZN_REPLY_ERROR, "not an event");
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event does not read");
+		err = read_note(n, &n->store, node, &meta, &note);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		if (fzn_item_recurrence_id(note.text, note.text_len, 0, host_zone(), &moved_from))
+			return say(reply, cap, FZN_REPLY_ERROR, "one occurrence, not a series");
+		memcpy(series_folder, node->parent, sizeof(series_folder));
+		if (note.title_len > sizeof(title))
+			return say(reply, cap, FZN_REPLY_ERROR, "the event's title does not fit");
+		title_len = note.title_len;
+		if (title_len)
+			memcpy(title, note.title, title_len);
+		got = fzn_item_split(note.text, note.text_len, host_zone(), start, scratch, sizeof(scratch), head,
+		                     sizeof(head), &head_len, tail, sizeof(tail), &tail_len);
+		if (got == -1)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event does not repeat");
+		if (got == -4)
+			return say(reply, cap, FZN_REPLY_ERROR, "the first occurrence: that is every one");
+		if (got == 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "no occurrence starts then");
+		if (got < 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event's fields do not read or fit");
+		memset(&made, 0, sizeof(made));
+		made.title = title;
+		made.title_len = title_len;
+		made.text = tail;
+		made.text_len = tail_len;
+		err = fzn_notes_create(author_of(n), series_folder, FZN_NOTE_TYPE_EVENT, &made, now(n), made_id);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		memset(&with, 0, sizeof(with));
+		with.text = head;
+		with.text_len = head_len;
+		err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		hex_of(made_id, sizeof(made_id), hex);
+		return answer(reply, cap, FZN_REPLY_OK, hex, sizeof(hex));
+	}
 	if (is_word(field, field_len, "title")) {
 		memset(&with, 0, sizeof(with));
 		with.title = at;

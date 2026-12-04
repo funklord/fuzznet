@@ -2643,6 +2643,78 @@ static void test_import_vcard(void)
 				              && !strncmp(detail_of(), "1 0 1930294800,", 15u),
 				      "and skipped through its series, as a moved one is (sec 1670)");
 			}
+			/* THIS AND EVERY LATER ONE, sec 1685: a weekly review split at
+			 * its third week, the later weeks a series of their own. */
+			{
+				static const char review[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:review@x\r\n"
+				                             "DTSTART:20310303T140000Z\r\nDTEND:20310303T150000Z\r\n"
+				                             "RRULE:FREQ=WEEKLY;COUNT=5\r\nSUMMARY:Review\r\nEND:VEVENT\r\n"
+				                             "END:VCALENDAR\r\n";
+				char rpath[96], review_id[65], later_id[65];
+				int rfd;
+
+				snprintf(rpath, sizeof(rpath), "/tmp/fzn-notes-split-XXXXXX");
+				rfd = mkstemp(rpath);
+				CHECK(rfd >= 0 && close(rfd) == 0 && put_file(rpath, review, sizeof(review) - 1u),
+				      "fixture: a weekly review");
+				snprintf(sline, sizeof(sline), "add import %s %s", folder, rpath);
+				CHECK(ask(sline) == FZN_REPLY_OK, "fixture: imported");
+				memset(review_id, '0', 64u);
+				review_id[64] = '\0';
+				if (ask("list agenda 1930262400 1930867200") == FZN_REPLY_OK
+				    && (row = strstr(detail_of(), "1930312800,1930316400,0,6,")) != NULL)
+					memcpy(review_id, row + 26, 64u);
+				CHECK(row != NULL, "fixture: the review's first row");
+				snprintf(sline, sizeof(sline), "set note %s split 1930312800", review_id);
+				CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "every one"),
+				      "split at the first: refused, that is every one");
+				snprintf(sline, sizeof(sline), "set note %s split 1931522400", review_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && strlen(detail_of()) == 64u, "split at the third week");
+				memcpy(later_id, detail_of(), 64u);
+				later_id[64] = '\0';
+				{
+					char second[160], third[160], third_old[160], fifth[160];
+
+					snprintf(second, sizeof(second), "1930917600,1930921200,0,6,%s", review_id);
+					snprintf(third, sizeof(third), "1931522400,1931526000,0,6,%s", later_id);
+					snprintf(third_old, sizeof(third_old), "1931522400,1931526000,0,6,%s", review_id);
+					snprintf(fifth, sizeof(fifth), "1932732000,1932735600,0,6,%s", later_id);
+					CHECK(ask("list agenda 1930262400 1933545600") == FZN_REPLY_OK && has(second) && has(third)
+					              && !has(third_old) && has(fifth) && !has("1933336800,"),
+					      "still five weeks: two on the old series, the third to the fifth on the new");
+				}
+				snprintf(sline, sizeof(sline), "get note %s ical", review_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && has("RRULE:FREQ=WEEKLY;UNTIL=20310317T135959Z")
+				              && !has("COUNT"),
+				      "the old series ends a second before");
+				snprintf(sline, sizeof(sline), "get note %s ical", later_id);
+				CHECK(ask(sline) == FZN_REPLY_OK && has("RRULE:FREQ=WEEKLY;COUNT=3")
+				              && has("DTSTART:20310317T140000Z") && has("UID:review@x-R20310317T140000Z")
+				              && has("SUMMARY:Review"),
+				      "the new one counts the three left, under a UID of its own");
+				{
+					char series_parent[65] = "", later_parent[65] = "";
+
+					snprintf(sline, sizeof(sline), "get note %s", review_id);
+					if (ask(sline) == FZN_REPLY_OK)
+						(void)sscanf(detail_of(), "%*s %*s %*s %*s %64s", series_parent);
+					snprintf(sline, sizeof(sline), "get note %s", later_id);
+					if (ask(sline) == FZN_REPLY_OK)
+						(void)sscanf(detail_of(), "%*s %*s %*s %*s %64s", later_parent);
+					CHECK(strlen(series_parent) == 64u && !strcmp(series_parent, later_parent),
+					      "made in the series' folder");
+				}
+				snprintf(sline, sizeof(sline), "set note %s split 1930312800", later_id);
+				CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "no occurrence"),
+				      "the new series has no week before its own");
+				snprintf(sline, sizeof(sline), "set note %s split", review_id);
+				CHECK(ask(sline) == FZN_REPLY_MALFORMED, "a split with no start refused");
+				snprintf(sline, sizeof(sline), "set note %s trash", review_id);
+				CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: the review trashed");
+				snprintf(sline, sizeof(sline), "set note %s trash", later_id);
+				CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: its later weeks trashed");
+				CHECK(unlink(rpath) == 0, "cleanup: the review's file");
+			}
 			snprintf(sline, sizeof(sline), "set note %s trash", standup_id);
 			CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: the standup trashed");
 			CHECK(unlink(spath) == 0, "cleanup: the standup's file");

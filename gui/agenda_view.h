@@ -60,6 +60,11 @@ public:
 	 * its own by the node, standing in for it, and opened as a row is so
 	 * it can be edited; whether it was. Offered as Skip is. */
 	bool change_row(int row);
+	/* CHANGE THIS AND LATER, sec 1685: the series split at the occurrence
+	 * at `row`, the later ones a series of their own opened to be edited;
+	 * whether it was. Offered as Skip is; the node refuses the first
+	 * occurrence, which is every one. */
+	bool change_later_row(int row);
 
 	/* WHAT IS ON SCREEN: the week's heading, each line of the list -- a day's
 	 * heading, or "TIME  TITLE" -- and the status line. */
@@ -68,6 +73,10 @@ public:
 	QString status() const;
 
 private:
+	/* Both of the above: the node's new event opened, or its refusal
+	 * said. */
+	bool make_from_row(int row, bool later);
+
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_open;
 	QDate m_monday;
@@ -78,6 +87,7 @@ private:
 	QPushButton *m_next;
 	QPushButton *m_skip;
 	QPushButton *m_change;
+	QPushButton *m_change_later;
 	QListWidget *m_list;
 	QLabel *m_status;
 };

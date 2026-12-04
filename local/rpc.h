@@ -456,6 +456,11 @@ int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start);
  * occurrence, opened to be edited -- or the note's own where it stands in
  * for an occurrence already. Refused as a skip is. */
 int fzn_rpc_occurrence_detach(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]);
+/* THIS AND EVERY LATER ONE (fuzznet sec 1685): the series ended before
+ * the occurrence at `start` and a new one made from it, `made` its id:
+ * `set note ID split START`. Refused as a skip is, and at the first
+ * occurrence, which is every one. */
+int fzn_rpc_occurrence_split(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]);
 
 /* THE ADDRESS BOOK (fuzznet sec 1646): every entry, by name, read page
  * after page into `rows` as the tasks are. `email` and `phone` are the

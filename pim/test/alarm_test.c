@@ -421,6 +421,83 @@ static void test_detach(void)
 	      "an all-day RDATE's day made its own as a date, a day long");
 }
 
+/* ---- a series split at one occurrence, sec 1685 ---- */
+
+static void test_split(void)
+{
+	static const char weekly[] =
+	        "BEGIN:VEVENT\r\nUID:plan@example.org\r\nSUMMARY:Planning\r\n"
+	        "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=Europe/Stockholm:20250310T100000\r\n"
+	        "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10\r\nEXDATE;TZID=Europe/Stockholm:20250317T090000\r\n"
+	        "END:VEVENT\r\n";
+	static const char floating[] = "BEGIN:VEVENT\r\nSUMMARY:Drill\r\nDTSTART:20250310T090000\r\n"
+	                               "RRULE:FREQ=DAILY;UNTIL=20250320T090000\r\nEND:VEVENT\r\n";
+	static const char fair[] = "BEGIN:VEVENT\r\nUID:fair@example.org\r\nSUMMARY:Fair\r\n"
+	                           "DTSTART;VALUE=DATE:20250601\r\nDTEND;VALUE=DATE:20250602\r\n"
+	                           "RDATE;VALUE=DATE:20250608,20250615\r\nEND:VEVENT\r\n";
+	static uint8_t head[8192], tail[8192], work[8192];
+	static char ics[8192];
+	size_t head_len = 0, tail_len = 0, ics_len = 0;
+
+	CHECK(item(weekly, 0)
+	              && fzn_item_split(body, body_len, NULL, 1743404400, work, sizeof(work), head, sizeof(head), &head_len,
+	                                tail, sizeof(tail), &tail_len)
+	                         == 1,
+	      "the planning split at the 31st");
+	CHECK(fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, head, head_len, ics, sizeof(ics), &ics_len)
+	              && strstr(ics, "RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20250331T065959Z\r\n") && !strstr(ics, "COUNT")
+	              && strstr(ics, "EXDATE;TZID=Europe/Stockholm:20250317T090000\r\n")
+	              && strstr(ics, "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\n")
+	              && strstr(ics, "UID:plan@example.org\r\n"),
+	      "the head ends a second before, in UTC as RFC 5545 has it for a zoned start, its skip kept");
+	told = 0;
+	CHECK(fzn_item_occurrences(head, head_len, 0, NULL, 1740787200, 1746057600, occurrence, NULL) == 2u
+	              && starts[0] == 1741593600 && starts[1] == 1742803200,
+	      "and holds the 10th and the 24th only");
+	CHECK(fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, tail, tail_len, ics, sizeof(ics), &ics_len)
+	              && strstr(ics, "DTSTART;TZID=Europe/Stockholm:20250331T090000\r\n")
+	              && strstr(ics, "DTEND;TZID=Europe/Stockholm:20250331T100000\r\n")
+	              && strstr(ics, "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=7\r\n") && !strstr(ics, "EXDATE")
+	              && strstr(ics, "UID:plan@example.org-R20250331T090000\r\n"),
+	      "the tail starts the 31st, counts the seven left, and has a UID of its own");
+	told = 0;
+	CHECK(fzn_item_occurrences(tail, tail_len, 0, NULL, 1740787200, 1746057600, occurrence, NULL) == 5u
+	              && starts[0] == 1743404400 && starts[4] == 1745823600,
+	      "and holds the 31st to the 28th of April");
+	CHECK(fzn_item_split(body, body_len, NULL, 1741593600, work, sizeof(work), head, sizeof(head), &head_len, tail,
+	                     sizeof(tail), &tail_len)
+	              == -4,
+	      "split at the first is every one");
+	CHECK(fzn_item_split(body, body_len, NULL, 1742198400, work, sizeof(work), head, sizeof(head), &head_len, tail,
+	                     sizeof(tail), &tail_len)
+	              == 0,
+	      "a skipped week is no occurrence to split at");
+	CHECK(item(floating, 0)
+	              && fzn_item_split(body, body_len, NULL, 1742029200, work, sizeof(work), head, sizeof(head),
+	                                &head_len, tail, sizeof(tail), &tail_len)
+	                         == 1
+	              && fzn_event_to_ical((const uint8_t *)"Drill", 5u, NULL, 0u, head, head_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "RRULE:FREQ=DAILY;UNTIL=20250315T085959\r\n"),
+	      "a floating series ends floating");
+	CHECK(fzn_event_to_ical((const uint8_t *)"Drill", 5u, NULL, 0u, tail, tail_len, ics, sizeof(ics), &ics_len)
+	              && strstr(ics, "RRULE:FREQ=DAILY;UNTIL=20250320T090000\r\n") && strstr(ics, "DTSTART:20250315T090000\r\n")
+	              && !strstr(ics, "UID"),
+	      "and its tail keeps the series' own end, and no UID where it had none");
+	CHECK(item(fair, 0)
+	              && fzn_item_split(body, body_len, NULL, 1749340800, work, sizeof(work), head, sizeof(head),
+	                                &head_len, tail, sizeof(tail), &tail_len)
+	                         == 1
+	              && fzn_event_to_ical((const uint8_t *)"Fair", 4u, NULL, 0u, head, head_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && !strstr(ics, "RDATE") && strstr(ics, "DTSTART;VALUE=DATE:20250601\r\n"),
+	      "an all-day fair split at its second day keeps its first alone");
+	CHECK(fzn_event_to_ical((const uint8_t *)"Fair", 4u, NULL, 0u, tail, tail_len, ics, sizeof(ics), &ics_len)
+	              && strstr(ics, "DTSTART;VALUE=DATE:20250608\r\n") && strstr(ics, "DTEND;VALUE=DATE:20250609\r\n")
+	              && strstr(ics, "RDATE;VALUE=DATE:20250615\r\n") && strstr(ics, "UID:fair@example.org-R20250608\r\n"),
+	      "and its tail the rest");
+}
+
 /* ---- a globally unique TZID, sec 1667 ---- */
 
 /* A vendor's `/`-prefixed TZID read as the IANA zone it ends in; one that
@@ -648,6 +725,7 @@ int main(void)
 	test_rdates();
 	test_skip();
 	test_detach();
+	test_split();
 	test_put_off();
 	test_prefixed_zone();
 	test_task_advance();

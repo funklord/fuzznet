@@ -130,4 +130,19 @@ int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int
 int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
                     size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len);
 
+/* A REPEATING EVENT SPLIT AT ONE OCCURRENCE, sec 1685: "this and every
+ * later one". `head` is the series ending before the occurrence starting
+ * at `at` -- its RRULE's COUNT dropped and an UNTIL written just before,
+ * its RDATEs and EXDATEs from then on dropped. `tail` is a series of its
+ * own from that occurrence: its start (and its DTEND, moved as far) the
+ * occurrence's, its COUNT less the occurrences before, the RDATEs and
+ * EXDATEs from then on, and the series' UID with `-R` and the start's
+ * value after it (none for a series with none). 1 with both, each built
+ * in `scratch` in turn; 0 where no occurrence starts at `at`, or it is
+ * left out; -1 for an event that does not repeat; -2 where it does not
+ * read or fit; -4 at the first occurrence, which is every one. */
+int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                   size_t scratch_cap, uint8_t *head, size_t head_cap, size_t *head_len, uint8_t *tail,
+                   size_t tail_cap, size_t *tail_len);
+
 #endif /* FZN_PIM_ALARM_H */

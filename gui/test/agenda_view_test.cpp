@@ -32,6 +32,7 @@ static int checks, failures;
 #define ID_A "aa00000000000000000000000000000000000000000000000000000000000001"
 #define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
 #define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
+#define ID_D "dd00000000000000000000000000000000000000000000000000000000000004"
 
 static int silent;
 static char asked[160];
@@ -65,6 +66,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok " ID_C "\n");
 	if (!strcmp(line, "set note " ID_A " detach 1893402000"))
 		return (size_t)snprintf(reply, cap, "error the event does not repeat\n");
+	/* CHANGE THIS AND LATER, sec 1685: the lunch split, its later ones D. */
+	if (!strcmp(line, "set note " ID_B " split 1893500100"))
+		return (size_t)snprintf(reply, cap, "ok " ID_D "\n");
+	if (!strcmp(line, "set note " ID_A " split 1893402000"))
+		return (size_t)snprintf(reply, cap, "error the first occurrence: that is every one\n");
 	if (!strncmp(line, "list agenda ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
@@ -159,6 +165,37 @@ int main(int argc, char **argv)
 			opened.clear();
 			change->click();
 			CHECK(opened == QStringLiteral(ID_C), "the button did not change the chosen row");
+		}
+	}
+	/* CHANGE THIS AND LATER, sec 1685: offered as Skip is, the new series
+	 * opened. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *later = v.findChild<QPushButton *>(QStringLiteral("change_later"));
+
+		CHECK(list && later, "fixture: the list and Change this and later");
+		if (list && later) {
+			list->setCurrentRow(3);
+			CHECK(later->isEnabled(), "an event's row did not offer Change this and later");
+			list->setCurrentRow(5);
+			CHECK(!later->isEnabled(), "a task's row offered Change this and later");
+		}
+		opened.clear();
+		asked[0] = '\0';
+		CHECK(!v.change_later_row(5) && !v.change_later_row(0) && asked[0] == '\0' && opened.isEmpty(),
+		      "a task's row or a heading asked to split");
+		CHECK(v.change_later_row(3) && opened == QStringLiteral(ID_D)
+		              && !strcmp(asked, "list agenda 1893369600 1893974400 0"),
+		      "the lunch was not split at its id and start, the new series opened and the week asked again");
+		opened.clear();
+		CHECK(!v.change_later_row(1) && opened.isEmpty()
+		              && v.status() == QStringLiteral("Not changed: the first occurrence: that is every one"),
+		      "a split at the first was not refused aloud, or something opened");
+		if (list && later) {
+			list->setCurrentRow(3);
+			opened.clear();
+			later->click();
+			CHECK(opened == QStringLiteral(ID_D), "the button did not split at the chosen row");
 		}
 	}
 	CHECK(v.next_week() && !strcmp(asked, "list agenda 1893974400 1894579200 0") && v.rows().isEmpty()

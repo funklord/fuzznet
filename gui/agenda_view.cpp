@@ -52,6 +52,9 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_change = new QPushButton(QStringLiteral("Change this one"), this);
 	m_change->setObjectName(QStringLiteral("change_occurrence"));
 	m_change->setEnabled(false);
+	m_change_later = new QPushButton(QStringLiteral("Change this and later"), this);
+	m_change_later->setObjectName(QStringLiteral("change_later"));
+	m_change_later->setEnabled(false);
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
 	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
@@ -69,12 +72,14 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	 * made the view wider than a 320 px cover screen (qtty_render_test). */
 	outer->addWidget(m_skip);
 	outer->addWidget(m_change);
+	outer->addWidget(m_change_later);
 	outer->addWidget(m_status);
 	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_week(); });
 	connect(m_today, &QPushButton::clicked, this, [this]() { this_week(); });
 	connect(m_next, &QPushButton::clicked, this, [this]() { next_week(); });
 	connect(m_skip, &QPushButton::clicked, this, [this]() { skip_row(m_list->currentRow()); });
 	connect(m_change, &QPushButton::clicked, this, [this]() { change_row(m_list->currentRow()); });
+	connect(m_change_later, &QPushButton::clicked, this, [this]() { change_later_row(m_list->currentRow()); });
 	/* OFFERED FOR AN EVENT's ROW only: a task moves on when done (sec
 	 * 1647), and a birthday is the address book's. */
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
@@ -82,6 +87,7 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 
 		m_skip->setEnabled(item && item->data(ROLE_TYPE).toInt() == TYPE_EVENT);
 		m_change->setEnabled(m_skip->isEnabled());
+		m_change_later->setEnabled(m_skip->isEnabled());
 	});
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
@@ -219,18 +225,31 @@ bool fzn_agenda_view::skip_row(int row)
 
 bool fzn_agenda_view::change_row(int row)
 {
+	return make_from_row(row, false);
+}
+
+bool fzn_agenda_view::change_later_row(int row)
+{
+	return make_from_row(row, true);
+}
+
+bool fzn_agenda_view::make_from_row(int row, bool later)
+{
 	const QListWidgetItem *item = m_list->item(row);
 	QByteArray id;
 	uint8_t made[32];
+	int rc;
 
 	if (!item || item->data(ROLE_TYPE).toInt() != TYPE_EVENT)
 		return false;
 	id = QByteArray::fromHex(item->data(Qt::UserRole).toString().toLatin1());
 	if (id.size() != 32)
 		return false;
-	if (fzn_rpc_occurrence_detach(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
-	                              item->data(ROLE_START).toLongLong(), made)
-	    != FZN_RPC_OK) {
+	rc = later ? fzn_rpc_occurrence_split(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
+	                                      item->data(ROLE_START).toLongLong(), made)
+	           : fzn_rpc_occurrence_detach(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
+	                                       item->data(ROLE_START).toLongLong(), made);
+	if (rc != FZN_RPC_OK) {
 		m_status->setText(QStringLiteral("Not changed: %1").arg(m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
 		                                                                       : QString::fromUtf8(
 		                                                                                 fzn_gui_rpc_silent(m_rpc))));

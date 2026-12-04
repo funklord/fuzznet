@@ -168,6 +168,23 @@ static void test_the_tasks_are_read(void)
 		CHECK(fzn_rpc_occurrence_detach(&c, id, -1, made) != FZN_RPC_OK && d.asked[3][0] == '\0',
 		      "a start before 1970 asked nothing");
 	}
+	/* THIS AND EVERY LATER ONE, sec 1685: the new series' id read. */
+	{
+		struct script d = { { "ok " ID_B, "ok notanid", "error the first occurrence: that is every one" },
+			            0, 3, 0, { { 0 } } };
+		static const uint8_t id[32] = { 0xaa };
+		uint8_t made[32] = { 0 };
+
+		on(&c, &d);
+		CHECK(fzn_rpc_occurrence_split(&c, id, 1931522400, made) == FZN_RPC_OK
+		              && !strcmp(d.asked[0], "set note aa00000000000000000000000000000000000000000000000000000000000000 split 1931522400")
+		              && made[0] == 0xbb && made[31] == 0x02,
+		      "a series was not split, or the new one's id not read");
+		CHECK(fzn_rpc_occurrence_split(&c, id, 1931522400, made) != FZN_RPC_OK, "an id that is none was taken");
+		CHECK(fzn_rpc_occurrence_split(&c, id, 1931522400, made) != FZN_RPC_OK, "a refusal was taken");
+		CHECK(fzn_rpc_occurrence_split(&c, id, -1, made) != FZN_RPC_OK && d.asked[3][0] == '\0',
+		      "a start before 1970 asked nothing");
+	}
 }
 
 /* `list people INDEX`, fuzznet sec 1646: ID,EMAIL,PHONE,NAME, paged, an
