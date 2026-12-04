@@ -89,7 +89,7 @@ listener port spans (`150e3106`).
   the day chosen (secs 1680, 1682); one occurrence made an event of its
   own, to be changed alone (sec 1684); a series split there, to change that
   one and every later one (sec 1685); each in the zone its date was
-  given in (sec 1686).
+  given in (sec 1686); two entries for one person merged (sec 1687).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -104,6 +104,15 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
+  And where a mail's read state lives (found 2026-12-04, with sec
+  1687): mail has none, and each place costs something. A note flag is
+  refused by an older host's reader (unknown flags fail the meta
+  check), so read mail would vanish there. A `Status:` header written
+  into the stored message, as mbox does, adds a revision per read. A
+  synced set of seen ids is a new record kind beside the notes. Best
+  guess: the synced set, as a conversation's read position already is
+  (sec 1084), one record per change of state, and nothing on a read
+  that changes none.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -84771,3 +84780,57 @@ of its own stays there.
   named in the start's zone, five of those checks fail. The check that
   the skipped date is gone passed either way, which is why the bug went
   unseen.
+
+## 1687. Two entries for one person made one
+
+An address book filled from two phones, or a phone and an old export,
+holds one person twice: "Erik Berg" with his mobile, "erik berg" with
+his email, under two UIDs. One UID is one item (sec 1659), so nothing
+joined them, and the agenda showed a birthday twice where both had one.
+Google Contacts offers the merge as "Merge & fix".
+
+**`set note KEEP merge OTHER`** takes OTHER's fields into KEEP's and
+trashes OTHER, in that order, so a failure between leaves both rather
+than losing one. Trashed, OTHER can be taken back. `fzn_person_merge`
+(`pim/person.h`) decides what is taken:
+
+- **A kind an entry says once** (name, birthday, UID, contact,
+  organisation, title) is taken only where KEEP has none. KEEP's UID
+  stays. OTHER's is dropped, so a later import of OTHER's card makes it
+  again, which a re-merge settles.
+- **Any other** (email, phone, address, URL, nickname, note, and lines
+  kept whole) is added unless an equal one is held. An email is equal in
+  any case, a phone by its digits and a leading `+`, so `+46-8-5550101`
+  is `+46 8 555 01 01`. Anything else must match byte for byte.
+
+**The people view's Merge duplicates** finds entries whose names agree
+in any case and spacing, says how many ("Merge 2 duplicates"), and
+merges each into the first of its name as listed, saying the names kept.
+It is offered only where there are some. Same name alone is the signal.
+Two duplicates usually differ in everything else: one entry holds the
+phone, the other the email. Two different people of one name are what
+it would join wrongly; the trashed one can be taken back, and the
+status names who was merged.
+
+`fzn_rpc_person_merge` is the client call. The command line gains
+`notes-merge --id KEEP --from OTHER`, and `notes-people --ids` names
+the entries.
+
+**Tests:**
+
+- `person_test` merges two cards for one person. It checks that KEEP's
+  UID and birthday stand, an email in another case and a phone with
+  other spacing are not added twice while a new email and phone are, an
+  organisation and a note only the other held are taken, and a body
+  that is no entry is refused.
+- `notes_test` merges the address book's two Erik Bergs. It checks one
+  is listed, holding both phones, the other kept trashed, and that a
+  merge with itself, with a folder, or with no OTHER is refused.
+- `rpc_test`: the line asked, KEEP first, and a refusal.
+- `people_view_test`: the button is not offered with no duplicates,
+  offered as "Merge 2 duplicates" for two pairs in other case and
+  spacing, merges each into the first of its name, asks again, says
+  the names kept, and says a refusal.
+- Live: two vCards imported, `notes-people --ids` named them, a merge
+  with itself and one with no `--from` refused, and the merge left one
+  entry with the email and the phone.

@@ -6731,6 +6731,18 @@ int fzn_rpc_occurrence_split(fzn_rpc_t *c, const uint8_t id[32], int64_t start, 
 	return rest_len == 64 && node_key(rest, 64, made) ? FZN_RPC_OK : unreadable(c);
 }
 
+int fzn_rpc_person_merge(fzn_rpc_t *c, const uint8_t keep[32], const uint8_t other[32]) {
+	char arg[160], a[65], b[65];
+	if (!keep || !other) return encode_failed(c);
+	fzn_hex_encode(keep, 32, a);
+	fzn_hex_encode(other, 32, b);
+	const int arg_len = snprintf(arg, sizeof arg, "note %s merge %s", a, b);
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+}
+
 /* `ID,EMAIL,PHONE,NAME`, sec 1646: a value past its room is cut, as a
  * title is. */
 static int person_row(const char *w, size_t n, fzn_rpc_person_row_t *r) {

@@ -293,8 +293,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  notes-split --id HEX --start SECONDS       (a repeating event ended before that\n"
 	      "                 occurrence and a new series made from it, to change it and\n"
 	      "                 every later one; prints the new series' id)\n"
-	      "  notes-people                               (the address book: every entry by\n"
-	      "                 name, with its email and phone)\n"
+	      "  notes-merge --id HEX --from HEX            (two address-book entries for one\n"
+	      "                 person made one: --from's fields into --id's, --from trashed)\n"
+	      "  notes-people [--ids]                       (the address book: every entry by\n"
+	      "                 name, with its email and phone; --ids puts each one's id\n"
+	      "                 first, what notes-merge names it by)\n"
 	      "  notes-mail [--kind threads]                (the mail in every folder, newest\n"
 	      "                 first: date, sender, subject; threads: replies indented)\n"
 	      "  notes-part --id HEX --index N --out PATH   (a mail's attachment N, as notes-show\n"
@@ -2758,7 +2761,7 @@ static int do_notes_tasks(const cli_opts_t *o) {
 
 /* notes-people, sec 1646: the address book, a line an entry -- its name,
  * then its email and phone where it has them. */
-static int do_notes_people(void) {
+static int do_notes_people(const cli_opts_t *o) {
 	static fzn_rpc_person_row_t people[4096];
 	size_t count = 0, total = 0;
 
@@ -2768,6 +2771,12 @@ static int do_notes_people(void) {
 		static char name[2 * sizeof people[0].name + 1], email[2 * sizeof people[0].email + 1],
 		        phone[2 * sizeof people[0].phone + 1];
 
+		if (o->ids) {
+			char hex[65];
+
+			fzn_hex_encode(people[i].id, 32, hex);
+			printf("%s ", hex);
+		}
 		printf("%s", people[i].name_len ? fzn_rpc_tty_escape(people[i].name, people[i].name_len, name, sizeof name)
 		                                : "(no name)");
 		if (people[i].email_len)
@@ -2929,6 +2938,20 @@ static int do_notes_split(const cli_opts_t *o) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	fzn_hex_encode(made, 32, hex);
 	printf("%s\n", hex);
+	return 0;
+}
+
+/* notes-merge, sec 1687: --from's address-book entry taken into --id's. */
+static int do_notes_merge(const cli_opts_t *o) {
+	uint8_t keep[32], other[32];
+
+	if (!o->id || hex_decode(o->id, keep, sizeof(keep)) != 0 || !o->from || hex_decode(o->from, other, sizeof(other)) != 0) {
+		say("notes-merge requires --id HEX and --from HEX (64 hex characters each)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_person_merge(&g_call, keep, other);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("merged\n");
 	return 0;
 }
 
@@ -5310,7 +5333,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-skip") == 0) return do_notes_skip(o);
 	if (strcmp(cmd, "notes-detach") == 0) return do_notes_detach(o);
 	if (strcmp(cmd, "notes-split") == 0) return do_notes_split(o);
-	if (strcmp(cmd, "notes-people") == 0) return do_notes_people();
+	if (strcmp(cmd, "notes-merge") == 0) return do_notes_merge(o);
+	if (strcmp(cmd, "notes-people") == 0) return do_notes_people(o);
 	if (strcmp(cmd, "notes-mail") == 0) return do_notes_mail(o);
 	if (strcmp(cmd, "notes-part") == 0) return do_notes_part(o);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);

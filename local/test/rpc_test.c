@@ -168,6 +168,17 @@ static void test_the_tasks_are_read(void)
 		CHECK(fzn_rpc_occurrence_detach(&c, id, -1, made) != FZN_RPC_OK && d.asked[3][0] == '\0',
 		      "a start before 1970 asked nothing");
 	}
+	/* TWO ENTRIES MADE ONE, sec 1687. */
+	{
+		struct script d = { { "ok", "error not an address-book entry" }, 0, 2, 0, { { 0 } } };
+		static const uint8_t keep[32] = { 0xaa }, other[32] = { 0xbb };
+
+		on(&c, &d);
+		CHECK(fzn_rpc_person_merge(&c, keep, other) == FZN_RPC_OK
+		              && !strcmp(d.asked[0], "set note aa00000000000000000000000000000000000000000000000000000000000000 merge bb00000000000000000000000000000000000000000000000000000000000000"),
+		      "two entries were not merged by their ids, the kept one first");
+		CHECK(fzn_rpc_person_merge(&c, keep, other) != FZN_RPC_OK, "a refusal was taken");
+	}
 	/* THIS AND EVERY LATER ONE, sec 1685: the new series' id read. */
 	{
 		struct script d = { { "ok " ID_B, "ok notanid", "error the first occurrence: that is every one" },

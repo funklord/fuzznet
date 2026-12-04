@@ -10,6 +10,7 @@
 
 #include <QApplication>
 #include <QListWidget>
+#include <QPushButton>
 
 #include <stdio.h>
 #include <string.h>
@@ -29,8 +30,11 @@ static int checks, failures;
 #define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
 #define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
 
-static int silent, empty;
-static char asked[160];
+#define ID_D "dd00000000000000000000000000000000000000000000000000000000000004"
+#define ID_E "ee00000000000000000000000000000000000000000000000000000000000005"
+
+static int silent, empty, dupes, refuse_merge, merges;
+static char asked[160], merged[400];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -40,6 +44,20 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (empty && !strncmp(line, "list people ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	/* MERGE DUPLICATES, sec 1687: two Erik Bergs and two Anna Svenssons,
+	 * in other cases and spacing, until both are merged. */
+	if (dupes && merges < 2 && !strcmp(line, "list people 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 5 0 " ID_A ",anna@example.org,,Anna%%20Svensson " ID_E ",,1,ANNA%%20SVENSSON " ID_B
+		                        ",,+46%%208%%20555%%200199,Erik%%20Berg " ID_D ",,+46%%2070,erik%%20%%20berg " ID_C
+		                        ",,,Old\n");
+	if (!strncmp(line, "set note ", 9u) && strstr(line, " merge ")) {
+		snprintf(merged + strlen(merged), sizeof(merged) - strlen(merged), "%s|", line + 9);
+		if (refuse_merge)
+			return (size_t)snprintf(reply, cap, "error not an address-book entry\n");
+		merges++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list people 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 " ID_A ",anna@example.org,,Anna%%20Svensson " ID_B
@@ -89,6 +107,29 @@ int main(int argc, char **argv)
 	CHECK(v.rows().size() == 3, "a cleared filter did not show every entry again");
 	CHECK(!v.open_row(9), "a row not there opened something");
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long name does not wrap (sec 1650)");
+	/* MERGE DUPLICATES, sec 1687. */
+	{
+		QPushButton *merge = v.findChild<QPushButton *>(QStringLiteral("merge_duplicates"));
+
+		CHECK(merge && !merge->isEnabled(), "Merge duplicates offered with none");
+		dupes = 1;
+		CHECK(v.refresh() && merge && merge->isEnabled() && merge->text() == QStringLiteral("Merge 2 duplicates"),
+		      "two duplicates, in another case and spacing, not offered");
+		refuse_merge = 1;
+		merged[0] = '\0';
+		CHECK(v.merge_duplicates() == -1 && v.status() == QStringLiteral("Not merged: not an address-book entry"),
+		      "a refused merge was not said");
+		refuse_merge = 0;
+		merged[0] = '\0';
+		if (merge)
+			merge->click();
+		CHECK(!strcmp(merged, ID_A " merge " ID_E "|" ID_B " merge " ID_D "|"),
+		      "each duplicate was not merged into the first of its name");
+		CHECK(v.rows().size() == 3 && merge && !merge->isEnabled()
+		              && v.status() == QStringLiteral("Merged 2 duplicates: Anna Svensson, Erik Berg."),
+		      "the merged book was not asked again, or the merge not said");
+		dupes = 0;
+	}
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("The address book is empty."),
 	      "an empty book was not said");

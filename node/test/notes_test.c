@@ -2064,6 +2064,37 @@ static void test_import_vcard(void)
 			CHECK(ask(vline) == FZN_REPLY_OK && ask("list people") == FZN_REPLY_OK
 			              && !strncmp(detail_of(), "3 0 ", 4u) && !has("Anna"),
 			      "a trashed entry is not listed");
+			/* TWO ENTRIES FOR ONE PERSON MADE ONE, sec 1687: the two Erik
+			 * Bergs, a phone each. */
+			{
+				char erik[65] = "", other[65] = "";
+				const char *one, *two;
+
+				if (ask("list people") == FZN_REPLY_OK
+				    && (one = strstr(detail_of(), ",,+46%208%20555%200199,Erik%20Berg")) != NULL
+				    && (two = strstr(detail_of(), ",,+46%2070%20555%200123,Erik%20Berg")) != NULL
+				    && one - detail_of() >= 64 && two - detail_of() >= 64) {
+					memcpy(erik, one - 64, 64u);
+					memcpy(other, two - 64, 64u);
+				}
+				CHECK(erik[0] && other[0], "fixture: the two Erik Bergs' ids");
+				snprintf(vline, sizeof(vline), "set note %s merge %s", erik, erik);
+				CHECK(ask(vline) == FZN_REPLY_ERROR, "an entry merged with itself refused");
+				snprintf(vline, sizeof(vline), "set note %s merge %s", erik, folder);
+				CHECK(ask(vline) == FZN_REPLY_ERROR && strstr(detail_of(), "not an address-book entry"),
+				      "a folder is no entry to merge");
+				snprintf(vline, sizeof(vline), "set note %s merge %s", erik, other);
+				CHECK(ask(vline) == FZN_REPLY_OK && ask("list people") == FZN_REPLY_OK
+				              && !strncmp(detail_of(), "2 0 ", 4u) && has("Erik%20Berg") && !has(other),
+				      "merged: one Erik Berg listed");
+				snprintf(vline, sizeof(vline), "get note %s vcard", erik);
+				CHECK(ask(vline) == FZN_REPLY_OK && has("+46%208%20555%200199") && has("+46%2070%20555%200123"),
+				      "holding both phones");
+				snprintf(vline, sizeof(vline), "get note %s", other);
+				CHECK(ask(vline) == FZN_REPLY_OK, "the other kept, trashed, to be taken back");
+				snprintf(vline, sizeof(vline), "set note %s merge", erik);
+				CHECK(ask(vline) == FZN_REPLY_MALFORMED, "a merge with no other refused");
+			}
 		}
 	}
 	/* A CALENDAR, sec 1626: its events imported into the same folder, a

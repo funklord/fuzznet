@@ -23,6 +23,7 @@
 #include <functional>
 
 class QLabel;
+class QPushButton;
 class QLineEdit;
 class QListWidget;
 struct fzn_gui_rpc;
@@ -42,6 +43,11 @@ public:
 	/* WHAT A PERSON DOES, public because a headless test cannot
 	 * double-click: open the row at `row` of `rows()`; whether it was one. */
 	bool open_row(int row);
+	/* MERGE DUPLICATES, sec 1687: each set of entries sharing a name (in
+	 * any case and spacing) made one, the first listed kept and the rest
+	 * trashed by the node; how many were taken in, or -1 where the node
+	 * refused one. Offered only where there are some. */
+	int merge_duplicates();
 
 	/* WHAT IS ON SCREEN: each row shown, `NAME  EMAIL  PHONE`, and the
 	 * status line. */
@@ -54,6 +60,7 @@ private:
 
 	QLineEdit *m_filter;
 	QListWidget *m_list;
+	QPushButton *m_merge;
 	QLabel *m_status;
 };
 

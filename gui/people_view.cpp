@@ -5,12 +5,24 @@
 #include "rpc_ask.h"
 
 #include <QLabel>
+#include <QHash>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 /* ENTRIES AT MOST: past it the rest are counted, not shown. */
 #define ROWS_MAX 5000u
+
+/* WHAT A ROW HOLDS beside its note's id (Qt::UserRole): its name as the
+ * node gave it, empty for none. */
+#define ROLE_NAME (Qt::UserRole + 1)
+
+/* A NAME AS DUPLICATES ARE TOLD BY, sec 1687: any case, any spacing. */
+static QString name_key(const QString &name)
+{
+	return name.simplified().toCaseFolded();
+}
 
 fzn_people_view::fzn_people_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
         : QWidget(parent), m_rpc(new fzn_gui_rpc)
@@ -26,11 +38,16 @@ fzn_people_view::fzn_people_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
 	m_list->setWordWrap(true);
 	m_list->setAccessibleName(QStringLiteral("Address book"));
+	m_merge = new QPushButton(QStringLiteral("Merge duplicates"), this);
+	m_merge->setObjectName(QStringLiteral("merge_duplicates"));
+	m_merge->setEnabled(false);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 	outer->addWidget(m_filter);
 	outer->addWidget(m_list, 1);
+	outer->addWidget(m_merge);
 	outer->addWidget(m_status);
+	connect(m_merge, &QPushButton::clicked, this, [this]() { merge_duplicates(); });
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
@@ -44,9 +61,12 @@ fzn_people_view::~fzn_people_view()
 bool fzn_people_view::refresh()
 {
 	static fzn_rpc_person_row_t found[ROWS_MAX];
+	QHash<QString, int> seen;
 	size_t count = 0, total = 0, i;
+	int duplicates = 0;
 
 	m_list->clear();
+	m_merge->setEnabled(false);
 	if (fzn_rpc_people(&m_rpc->c, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		return false;
@@ -62,8 +82,14 @@ bool fzn_people_view::refresh()
 			parts << QString::fromUtf8(r.phone, (int)r.phone_len);
 		auto *row = new QListWidgetItem(parts.join(QStringLiteral("  ")));
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
+		row->setData(ROLE_NAME, r.name_len ? QString::fromUtf8(r.name, (int)r.name_len) : QString());
+		if (r.name_len && seen[name_key(row->data(ROLE_NAME).toString())]++)
+			duplicates++;
 		m_list->addItem(row);
 	}
+	m_merge->setText(duplicates ? QStringLiteral("Merge %1 duplicate%2").arg(duplicates).arg(duplicates == 1 ? "" : "s")
+	                            : QStringLiteral("Merge duplicates"));
+	m_merge->setEnabled(duplicates > 0);
 	m_status->setText(total == 0       ? QStringLiteral("The address book is empty.")
 	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
 	                                  : QString());
@@ -94,6 +120,53 @@ bool fzn_people_view::open_row(int row)
 	if (m_open)
 		m_open(id);
 	return true;
+}
+
+int fzn_people_view::merge_duplicates()
+{
+	QHash<QString, QString> kept, kept_name;
+	QStringList names;
+	int merged = 0, i;
+
+	for (i = 0; i < m_list->count(); i++) {
+		const QListWidgetItem *item = m_list->item(i);
+		const QString name = item->data(ROLE_NAME).toString();
+		const QString key = name_key(name);
+		QByteArray keep, other;
+
+		if (name.isEmpty())
+			continue;
+		if (!kept.contains(key)) {
+			kept.insert(key, item->data(Qt::UserRole).toString());
+			kept_name.insert(key, name);
+			continue;
+		}
+		keep = QByteArray::fromHex(kept.value(key).toLatin1());
+		other = QByteArray::fromHex(item->data(Qt::UserRole).toString().toLatin1());
+		if (keep.size() != 32 || other.size() != 32)
+			continue;
+		if (fzn_rpc_person_merge(&m_rpc->c, reinterpret_cast<const uint8_t *>(keep.constData()),
+		                         reinterpret_cast<const uint8_t *>(other.constData()))
+		    != FZN_RPC_OK) {
+			const QString why = m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+			                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+
+			refresh();
+			m_status->setText(QStringLiteral("Not merged: %1").arg(why));
+			return -1;
+		}
+		merged++;
+		/* SAID BY THE NAME KEPT, once however many joined it. */
+		if (!names.contains(kept_name.value(key)))
+			names << kept_name.value(key);
+	}
+	refresh();
+	if (merged)
+		m_status->setText(QStringLiteral("Merged %1 duplicate%2: %3.")
+		                          .arg(merged)
+		                          .arg(merged == 1 ? "" : "s")
+		                          .arg(names.join(QStringLiteral(", "))));
+	return merged;
 }
 
 QStringList fzn_people_view::rows() const

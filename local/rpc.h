@@ -461,6 +461,9 @@ int fzn_rpc_occurrence_detach(fzn_rpc_t *c, const uint8_t id[32], int64_t start,
  * `set note ID split START`. Refused as a skip is, and at the first
  * occurrence, which is every one. */
 int fzn_rpc_occurrence_split(fzn_rpc_t *c, const uint8_t id[32], int64_t start, uint8_t made[32]);
+/* TWO ADDRESS-BOOK ENTRIES MADE ONE (fuzznet sec 1687): `other`'s fields
+ * taken into `keep`'s, `other` trashed: `set note KEEP merge OTHER`. */
+int fzn_rpc_person_merge(fzn_rpc_t *c, const uint8_t keep[32], const uint8_t other[32]);
 
 /* THE ADDRESS BOOK (fuzznet sec 1646): every entry, by name, read page
  * after page into `rows` as the tasks are. `email` and `phone` are the

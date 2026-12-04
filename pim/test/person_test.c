@@ -330,8 +330,46 @@ static void test_mangled(void)
 	CHECK(bad == 0u, "cut and mangled, every entry taken is a valid body, and no more than the cards");
 }
 
+/* ---- two entries made one, sec 1687 ---- */
+
+static void test_merge(void)
+{
+	static const char cards[] =
+	        "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:a@x\r\nFN:Anna Svensson\r\nEMAIL:anna@example.org\r\n"
+	        "TEL:+46 8 555 01 01\r\nBDAY:19800302\r\nEND:VCARD\r\n"
+	        "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:b@x\r\nFN:anna svensson\r\nEMAIL:Anna@Example.org\r\n"
+	        "EMAIL:anna@work.example\r\nTEL:+46-8-5550101\r\nTEL:070 123 45 67\r\nBDAY:19810101\r\n"
+	        "ORG:Acme\r\nNOTE:Met at the fair\r\nEND:VCARD\r\n";
+	static uint8_t work[8192], merged[8192];
+	static char vcf[8192];
+	size_t merged_len = 0, vcf_len = 0;
+
+	n_got = 0;
+	CHECK(fzn_person_from_vcard((const uint8_t *)cards, sizeof(cards) - 1u, take, NULL, refused, NULL) && n_got == 2u,
+	      "fixture: two cards for one person");
+	CHECK(fzn_person_merge(got[0].body, got[0].body_len, got[1].body, got[1].body_len, work, sizeof(work), merged,
+	                       sizeof(merged), &merged_len)
+	              && fzn_person_to_vcard(got[0].name, got[0].name_len, NULL, 0u, merged, merged_len, vcf, sizeof(vcf),
+	                                     &vcf_len),
+	      "the two made one");
+	CHECK(strstr(vcf, "UID:a@x\r\n") && !strstr(vcf, "UID:b@x") && strstr(vcf, "BDAY:19800302\r\n")
+	              && !strstr(vcf, "19810101"),
+	      "the kept entry's UID and birthday stand; the other's are not added beside them");
+	CHECK(strstr(vcf, "EMAIL:anna@example.org\r\n") && !strstr(vcf, "Anna@Example.org")
+	              && strstr(vcf, "EMAIL:anna@work.example\r\n"),
+	      "an email equal in another case is not added twice; a new one is");
+	CHECK(strstr(vcf, "TEL:+46 8 555 01 01\r\n") && !strstr(vcf, "+46-8-5550101") && strstr(vcf, "TEL:070 123 45 67\r\n"),
+	      "a phone with the same digits is not added twice; a new one is");
+	CHECK(strstr(vcf, "ORG:Acme\r\n") && strstr(vcf, "NOTE:Met at the fair\r\n"),
+	      "what the kept entry did not say is taken from the other");
+	CHECK(!fzn_person_merge(got[0].body, got[0].body_len, (const uint8_t *)"x", 1u, work, sizeof(work), merged,
+	                        sizeof(merged), &merged_len),
+	      "a body that is no entry is refused");
+}
+
 int main(void)
 {
+	test_merge();
 	test_build();
 	test_vcard_in();
 	test_vcard_21();

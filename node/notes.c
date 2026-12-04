@@ -991,6 +991,56 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		hex_of(made_id, sizeof(made_id), hex);
 		return answer(reply, cap, FZN_REPLY_OK, hex, sizeof(hex));
 	}
+	/* TWO ENTRIES FOR ONE PERSON MADE ONE, sec 1687: `set note ID merge
+	 * OTHER`, OTHER's fields taken into ID's (`fzn_person_merge`) and
+	 * OTHER trashed after, so a failure between leaves both, never one
+	 * lost. Trashed, OTHER can be taken back. */
+	if (is_word(field, field_len, "merge")) {
+		static uint8_t scratch[FZN_NOTE_TEXT_MAX], kept[FZN_NOTE_TEXT_MAX], merged[FZN_NOTE_TEXT_MAX];
+		static fzn_note_t note;
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		uint8_t other[FZN_TREE_ID_LEN];
+		size_t idx = 0, kept_len, merged_len = 0;
+		int k;
+
+		if (!word(&at, &left, &w, &w_len) || left || !parse_id(w, w_len, other))
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID merge OTHER");
+		if (!memcmp(other, id, FZN_TREE_ID_LEN))
+			return say(reply, cap, FZN_REPLY_ERROR, "an entry is merged with another");
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		for (k = 0; k < 2; k++) {
+			node = find(n, k ? other : id, &idx);
+			if (!node)
+				return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+			if (node->content_type != FZN_NOTE_TYPE_PERSON)
+				return say(reply, cap, FZN_REPLY_ERROR, "not an address-book entry");
+			if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK)
+				return say(reply, cap, FZN_REPLY_ERROR, "the entry does not read");
+			err = read_note(n, &n->store, node, &meta, &note);
+			if (err != FZN_NOTES_OK)
+				return refuse(reply, cap, err);
+			if (!k) {
+				if (note.text_len > sizeof(kept))
+					return say(reply, cap, FZN_REPLY_ERROR, "the entry does not fit");
+				memcpy(kept, note.text, note.text_len);
+				kept_len = note.text_len;
+			}
+		}
+		if (!fzn_person_merge(kept, kept_len, note.text, note.text_len, scratch, sizeof(scratch), merged,
+		                      sizeof(merged), &merged_len))
+			return say(reply, cap, FZN_REPLY_ERROR, "the two do not read or fit as one");
+		memset(&with, 0, sizeof(with));
+		with.text = merged;
+		with.text_len = merged_len;
+		err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		err = fzn_notes_edit(author_of(n), other, 0u, NULL, FZN_NOTE_FLAG_TRASHED, 0u, now(n));
+		return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
+	}
 	/* THIS AND EVERY LATER ONE, sec 1685: `set note ID split START`, the
 	 * series ended before START and a new one made from it, answered with
 	 * the new one's id. The new one is made first and the old one ended

@@ -73,6 +73,16 @@ int fzn_person_valid(const uint8_t *body, size_t len);
 size_t fzn_person_count(const uint8_t *body, size_t len);
 int fzn_person_field(const uint8_t *body, size_t len, size_t index, fzn_person_field_t *out);
 
+/* TWO ENTRIES FOR ONE PERSON MADE ONE, sec 1687: every field of `keep`,
+ * and each of `other`'s it does not already say -- one of a kind an entry
+ * has once (a name, a birthday, a UID, a contact, an organisation, a
+ * title) only where `keep` has none; any other unless an equal one is
+ * held, an email equal in any case and a phone by its digits. 1 with the
+ * entry in `out` (built in `scratch`), or 0 where either is not an entry
+ * or the result does not fit. */
+int fzn_person_merge(const uint8_t *keep, size_t keep_len, const uint8_t *other, size_t other_len, uint8_t *scratch,
+                     size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len);
+
 /* ---- vCard --------------------------------------------------------------- */
 
 typedef enum fzn_person_refusal {
