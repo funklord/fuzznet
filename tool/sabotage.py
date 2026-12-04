@@ -14018,6 +14018,27 @@ SABOTAGES = [
 		"a screen reader hears a reply as a mail of its own, the indent not read aloud -- sec 1662",
 	),
 	(
+		"open-note-stays-put",
+		'gui/notebook_view.cpp',
+		"\t} else if (!id.isEmpty() && folders_of(id, &path, &titles)) {\n",
+		"\t} else if (0) {\n",
+		"a meeting opened from the calendar leaves the notebook at the top, two folder names and nothing chosen -- sec 1663",
+	),
+	(
+		"open-note-editor-hidden",
+		'gui/notebook_view.cpp',
+		"\t\t\tscroller->ensureWidgetVisible(m_title);\n",
+		"\t\t\t(void)scroller;\n",
+		"on a phone a note opened from elsewhere is loaded below the screen -- sec 1663",
+	),
+	(
+		"open-note-path-titles-dropped",
+		'gui/notebook_view.cpp',
+		"\t\t\ttitles->prepend(unescape(f.mid(9).join(QLatin1Char(' '))));\n",
+		"\t\t\ttitles->prepend(QString());\n",
+		"the folder a note was opened into is not named in the location -- sec 1663",
+	),
+	(
 		"import-updated-unsummed",
 		'local/rpc.c',
 		"\t\tout->updated += v[6];",

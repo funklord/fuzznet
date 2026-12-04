@@ -33,6 +33,8 @@ extern "C" {
 
 #include <QAccessible>
 #include <QApplication>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QDir>
@@ -1272,6 +1274,55 @@ static void test_a_checklist_is_lines_ticked_one_at_a_time(void)
 }
 
 /* MOVING, sec 453: cut, open the folder, move it there. */
+/* OPENED FROM ELSEWHERE, sec 1663 (fuzzypickles, 20261204T0355Z): the
+ * list goes to the note's folder with its row chosen, and the editor is
+ * scrolled into view in the host's scroller. */
+static void test_a_note_opened_by_id_is_shown_in_its_folder(void)
+{
+	setup();
+	auto *scroller = new QScrollArea;
+	auto *w = new fzn_notebook_view(node_ask, nullptr);
+	QString lunch, deep;
+	QListWidget *list = w->findChild<QListWidget *>();
+	/* Into a folder as a person goes: its row tapped. */
+	auto enter = [&list](const QString &shown) {
+		const QList<QListWidgetItem *> rows = list ? list->findItems(shown, Qt::MatchExactly) : QList<QListWidgetItem *>();
+
+		if (!rows.isEmpty())
+			Q_EMIT list->itemClicked(rows.first());
+		return !rows.isEmpty();
+	};
+
+	scroller->setWidget(w);
+	scroller->setWidgetResizable(false);
+	w->resize(360, 2400);
+	scroller->resize(360, 640);
+	scroller->show();
+	CHECK(w->new_folder(QStringLiteral("Calendar")) && enter(QStringLiteral("Calendar/"))
+	              && w->new_note(QStringLiteral("Lunch with Ada")),
+	      "fixture: a note in a folder");
+	lunch = w->open_id();
+	CHECK(w->new_folder(QStringLiteral("Older")) && enter(QStringLiteral("Older/"))
+	              && w->new_note(QStringLiteral("Deep one")),
+	      "fixture: one deeper");
+	deep = w->open_id();
+	while (w->ascend())
+		;
+	CHECK(w->location() == QStringLiteral("/"), "fixture: back at the top");
+	scroller->verticalScrollBar()->setValue(0);
+	CHECK(w->open_note(lunch) && w->location() == QStringLiteral("Calendar") && w->open_id() == lunch
+	              && w->title_text() == QStringLiteral("Lunch with Ada"),
+	      "a note opened from elsewhere did not take the list to its folder");
+	CHECK(list && list->currentItem() && list->currentItem()->text() == QStringLiteral("Lunch with Ada"),
+	      "its row was not chosen");
+	CHECK(scroller->verticalScrollBar()->value() > 0, "the editor was not scrolled into view in the host's scroller");
+	CHECK(w->open_note(deep) && w->location() == QStringLiteral("Calendar / Older") && list
+	              && list->currentItem() && list->currentItem()->text() == QStringLiteral("Deep one"),
+	      "a note two folders down was not shown in its folder");
+	CHECK(w->ascend() && w->location() == QStringLiteral("Calendar"), "up from there was not its parent");
+	delete scroller;
+}
+
 static void test_a_note_is_cut_and_moved(void)
 {
 	QString folder, sub, note;
@@ -1993,6 +2044,7 @@ int main(int argc, char **argv)
 	test_a_checklist_is_lines_ticked_one_at_a_time();
 	test_history_is_listed_when_the_notes_move();
 	test_the_writes_go_in_binary();
+	test_a_note_opened_by_id_is_shown_in_its_folder();
 	test_a_note_is_cut_and_moved();
 	test_pinned_first_and_the_archive_apart();
 	test_a_refresh_keeps_the_readers_place();

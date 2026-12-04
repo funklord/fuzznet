@@ -63,6 +63,7 @@ class QVBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QListWidgetItem;
 class QPlainTextEdit;
 class QPushButton;
 
@@ -116,6 +117,8 @@ public:
 	bool open_tree(const QString &contact); /* empty for this user's own */
 	bool descend(const QString &id, const QString &title);
 	bool ascend();
+	/* A NOTE OPENED BY ID, sec 1663: the list shows its folder, its row
+	 * chosen, and the editor is scrolled into view. */
 	bool open_note(const QString &id);
 	/* A HOST THAT ANSWERS BINARY ITSELF, sec 1201 -- an in-process node, or
 	 * a test of one -- gives the view's typed client that answer, as the
@@ -250,6 +253,11 @@ private:
 	QStringList items_of(const QString &get, QList<bool> *ticks);
 	void set_status(const QString &text);
 	bool shared() const { return !m_tree.isEmpty(); }
+	bool folders_of(const QString &id, QStringList *path, QStringList *titles);
+	void reveal_open();
+	QListWidgetItem *row_of(const QString &id) const;
+	/* A note opened where the list already is: a row chosen. */
+	bool open_here(const QString &id);
 	QString parent_id() const;
 
 	fzn_notebook_view_ask_t m_ask;

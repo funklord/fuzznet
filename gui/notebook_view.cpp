@@ -797,7 +797,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_list, &QListWidget::currentItemChanged, this,
 	        [this](QListWidgetItem *item, QListWidgetItem *) {
 		        if (!m_updating && item)
-			        open_note(item->data(ROLE_ID).toString());
+			        open_here(item->data(ROLE_ID).toString());
 	        });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects --
 	 * the note opens as it becomes current, and a folder is entered, the
@@ -2068,7 +2068,103 @@ bool fzn_notebook_view::ascend()
 	return true;
 }
 
+/* WHERE A NOTE IS, sec 1663: its folders from the top down, by `get note`'s
+ * parent, each with its title -- or false where one does not answer, or
+ * the climb is past any notebook's depth or comes round again. */
+bool fzn_notebook_view::folders_of(const QString &id, QStringList *path, QStringList *titles)
+{
+	const QString top(64, QLatin1Char('0'));
+	QString at = id, detail;
+	int depth;
+
+	path->clear();
+	titles->clear();
+	for (depth = 0; depth < 64; depth++) {
+		/* `TYPE FLAGS CREATED EDITED PARENT blob|pending LENGTH REACHABLE
+		 * CONTESTED TITLE`: the parent fifth, the title after the ninth. */
+		if (ask(QStringLiteral("get note %1").arg(at), &detail) != 1)
+			return false;
+		const QStringList f = detail.split(QLatin1Char(' '));
+		if (f.size() < 9)
+			return false;
+		if (at != id) {
+			path->prepend(at);
+			titles->prepend(unescape(f.mid(9).join(QLatin1Char(' '))));
+		}
+		at = f[4];
+		if (at == top)
+			return true;
+		if (at == id || path->contains(at))
+			return false;
+	}
+	return false;
+}
+
+/* THE OPEN NOTE SEEN, sec 1663: its row scrolled to in the list, and the
+ * editor scrolled to in whatever scroller the host put the view in -- on a
+ * phone the notebook is taller than the screen, and the editor below the
+ * rows that act on the list. */
+void fzn_notebook_view::reveal_open()
+{
+	QWidget *w;
+
+	if (m_list->currentItem())
+		m_list->scrollToItem(m_list->currentItem());
+	for (w = parentWidget(); w; w = w->parentWidget())
+		if (auto *scroller = qobject_cast<QScrollArea *>(w)) {
+			scroller->ensureWidgetVisible(m_title);
+			break;
+		}
+}
+
+/* The row of the list shown holding note `id`, or null. */
+QListWidgetItem *fzn_notebook_view::row_of(const QString &id) const
+{
+	int i;
+
+	for (i = 0; i < m_list->count(); i++)
+		if (m_list->item(i)->data(ROLE_ID).toString() == id)
+			return m_list->item(i);
+	return nullptr;
+}
+
 bool fzn_notebook_view::open_note(const QString &id)
+{
+	QStringList path, titles;
+	QListWidgetItem *here = id.isEmpty() ? nullptr : row_of(id);
+
+	/* OPENED FROM ELSEWHERE -- the agenda, the tasks, the address book,
+	 * the mail, the calendar -- the list goes to the note's folder with its
+	 * row chosen, sec 1663, as the terminal's Notes page does: before, it
+	 * stayed where it was, and a person who tapped a meeting saw two folder
+	 * names. This user's own notes, so a shared tree shown is left. */
+	if (here) {
+		/* WHERE THE LIST ALREADY IS: its row chosen, nothing asked. */
+		m_updating = true;
+		m_list->setCurrentItem(here);
+		m_updating = false;
+	} else if (!id.isEmpty() && folders_of(id, &path, &titles)) {
+		if (shared()) {
+			const int own = m_trees->findData(QString());
+
+			m_updating = true;
+			if (own >= 0)
+				m_trees->setCurrentIndex(own);
+			m_updating = false;
+			m_tree.clear();
+		}
+		m_path = path;
+		m_path_titles = titles;
+		m_open = id;
+		refresh_list();
+	}
+	const bool opened = open_here(id);
+
+	reveal_open();
+	return opened;
+}
+
+bool fzn_notebook_view::open_here(const QString &id)
 {
 	/* OPENED IS READ AFRESH, the same note too: asked for by name, unlike a
 	 * refresh, which keeps an unsaved edit (sec 1003). */

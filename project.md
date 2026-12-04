@@ -76,7 +76,8 @@ listener port spans (`150e3106`).
   item's UID replacing it on import (sec 1659); an occurrence moved out of
   its series standing in for it on the agenda and the alarms (sec 1660);
   a cancelled one struck through and silent (sec 1661); the mail in
-  conversations (sec 1662).
+  conversations (sec 1662); a note opened from any view shown in its
+  folder (sec 1663).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -83832,3 +83833,41 @@ indents two spaces a level.
 - `rpc_test` reads DEPTH beside the fields and refuses one past 255.
 - `mail_view_test` checks a reply indented under what it answers and
   said to be one, and the flat list as before once switched back.
+
+## 1663. A note opened from elsewhere is shown in its folder
+
+fuzzypickles found this (20261204T0355Z) on a 1080 px emulator, hosting
+the calendar, agenda, tasks, address book and mail views beside the
+notebook. Tapping a meeting called `open_note(ID)`, which loaded the
+note but left the list where it was. A person who tapped "Lunch with
+Ada" saw the top level, "Calendar/" and "Mail/", with nothing chosen.
+The editor holding the meeting was below the trash and pin rows, off
+the first screen of a phone. All five openers go through `open_note`.
+
+**`open_note` now shows the note in its folder.**
+
+- Where its row is in the list already shown, the row is chosen and
+  nothing is asked.
+- Otherwise the view climbs `get note`'s parent from the note to the
+  top, collecting each folder's id and title. It stops at 64 levels or
+  where the climb comes round again. It sets that path, lists the
+  folder with the note's row chosen, and scrolls the list to the row.
+  A shared tree shown is left for this user's own, since every opener
+  names this user's notes.
+- A climb that does not answer leaves the list as it was, and the note
+  is still opened.
+- The editor is then scrolled into view in the nearest scroller the
+  host put the view in (`QScrollArea::ensureWidgetVisible` on the
+  title). A host with no scroller has the whole view on screen, so
+  there is nothing to do.
+
+A row chosen in the list opens through `open_here`, as before, with no
+climb. This is the same walk fuzzypickles' terminal makes for its Notes
+page, but asked of the node by id rather than searched from the top.
+
+**Tests:** `notebook_view_test` puts the view in a 640 px scroller,
+makes "Calendar/Lunch with Ada" and "Calendar/Older/Deep one", and goes
+back to the top. It checks that opening each by id lists its folder by
+name with its row chosen, that the scroller moved to the editor, and
+that up from the deeper one is its parent. A checklist opened by id in
+binary still asks nothing (sec 1202).
