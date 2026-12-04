@@ -261,6 +261,45 @@ static void test_occurrences(void)
 	}
 }
 
+/* ---- the occurrence set, sec 1664 ---- */
+
+/* RDATEs add to a rule's occurrences, in order: one before the start, a
+ * PERIOD with its own length, one the rule gives already given once, one
+ * an EXDATE takes back. */
+static void test_rdates(void)
+{
+	static const char extra[] =
+	        "BEGIN:VEVENT\r\nSUMMARY:Review\r\nDTSTART:20250310T090000Z\r\nDTEND:20250310T100000Z\r\n"
+	        "RRULE:FREQ=WEEKLY;COUNT=2\r\nRDATE:20250320T150000Z,20250310T090000Z\r\n"
+	        "RDATE;VALUE=PERIOD:20250314T120000Z/PT30M\r\nRDATE:20250301T080000Z\r\n"
+	        "RDATE:20250325T070000Z\r\nEXDATE:20250325T070000Z\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:PT0S\r\nEND:VALARM\r\n"
+	        "END:VEVENT\r\n";
+	static const char days_only[] = "BEGIN:VEVENT\r\nSUMMARY:Fair\r\nDTSTART;VALUE=DATE:20250601\r\n"
+	                                "RDATE;VALUE=DATE:20250608,20250615\r\nEND:VEVENT\r\n";
+	int64_t fire = 0;
+	size_t which = 9;
+
+	told = 0;
+	CHECK(item(extra, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1740787200, 1743465600, occurrence, NULL) == 5u
+	              && told == 5u && starts[0] == 1740816000 && ends[0] == 1740819600 && starts[1] == 1741597200
+	              && starts[2] == 1741953600 && ends[2] == 1741955400 && starts[3] == 1742202000
+	              && starts[4] == 1742482800 && ends[4] == 1742486400,
+	      "March: the 1st, the 10th once, the 14th for half an hour, the 17th, the 20th; the 25th excepted");
+	CHECK(fzn_alarm_next(body, body_len, 0, NULL, 1741600800, &fire, &which) && fire == 1741952700 && which == 0u,
+	      "after the 10th ends, the 14th's alarm rings next, an RDATE's");
+	CHECK(fzn_alarm_next(body, body_len, 0, NULL, 1741953000, &fire, &which) && fire == 1741955400 && which == 1u,
+	      "its alarm at the end rings at the PERIOD's end, not an hour on");
+	CHECK(!fzn_alarm_next(body, body_len, 0, NULL, 1742486400, &fire, &which),
+	      "and after the 20th none: the 25th is excepted");
+	told = 0;
+	CHECK(item(days_only, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1748736000, 1751328000, occurrence, NULL) == 3u
+	              && starts[0] == 1748736000 && starts[1] == 1749340800 && starts[2] == 1749945600
+	              && ends[2] == 1750032000 && days[2],
+	      "with no rule, its start and each RDATE's day, whole days");
+}
+
 /* ---- a repeating task done, sec 1647 ---- */
 
 static uint8_t moved[8192], scratch[8192];
@@ -385,6 +424,7 @@ int main(void)
 	test_cancelled();
 	test_absolute_and_task();
 	test_occurrences();
+	test_rdates();
 	test_task_advance();
 	test_birthdays();
 	if (failures) {

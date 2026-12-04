@@ -7,7 +7,8 @@
  * DTSTART, a task's DTSTART or, by RELATED=END, an event's end or a task's
  * DUE), or an absolute UTC time (`TRIGGER;VALUE=DATE-TIME:...Z`). A
  * repeating item's alarm fires for each occurrence its rule walks
- * (`pim/recur.h`), an EXDATE's occurrence left out, each placed in its
+ * (`pim/recur.h`) and each its RDATEs add (sec 1664; a PERIOD's end its
+ * own), an EXDATE's occurrence left out, each placed in its
  * TZID's zone (`pim/tz.h`); a time with no zone, or a date, is read in the
  * caller's `floating` zone, NULL for UTC.
  */
@@ -38,9 +39,11 @@ typedef int (*fzn_item_occurrence_fn)(void *ctx, int64_t start, int64_t end, int
 
 /* EVERY OCCURRENCE of an event or (with `task`) a task that overlaps
  * [`from`, `to`), in order, to `fn` -- sec 1637's agenda. An event's own
- * start; a task's start, or else its due day. Its rule walked, EXDATEs
- * left out, each placed in its TZID's zone or `floating`; an all-day one
- * a day long where it says no end. How many were told. */
+ * start; a task's start, or else its due day. Its rule walked and an
+ * event's RDATEs added (sec 1664), one given twice told once and a PERIOD
+ * as long as it says, EXDATEs left out, each placed in its TZID's zone or
+ * `floating`; an all-day one a day long where it says no end. How many
+ * were told. */
 size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t from,
                             int64_t to, fzn_item_occurrence_fn fn, void *ctx);
 

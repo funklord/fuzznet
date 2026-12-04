@@ -175,6 +175,162 @@ static int excluded(const uint8_t *body, size_t len, int task, int64_t wall)
 	return 0;
 }
 
+/* ---- the occurrence set, sec 1664 ---------------------------------------- */
+
+/* The earliest RDATE occurrence after `after` (any, where `any`): its time,
+ * wall, instant and length -- a PERIOD's own, else -1 for the item's. Each
+ * value is a date, a date-time, or a PERIOD (`start/end`, `start/PT2H`),
+ * placed in its own TZID, floating without one. Scanned afresh each time,
+ * so an item's dates need no table, however many it gives. */
+static int extra_after(const uint8_t *body, size_t len, const fzn_tz_t *floating, int any, int64_t after,
+                       fzn_content_time_t *out, int64_t *out_wall, int64_t *out_at, int64_t *out_len)
+{
+	fzn_item_field_t f;
+	size_t i, at, start;
+	int found = 0;
+
+	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+		if (f.kind != FZN_EVENT_RDATE)
+			continue;
+		for (at = 0, start = 0; at <= f.value_len; at++) {
+			fzn_content_time_t t, e;
+			int64_t w, when, ew, length = -1;
+			size_t slash;
+
+			if (at < f.value_len && f.value[at] != ',')
+				continue;
+			for (slash = start; slash < at && f.value[slash] != '/'; slash++)
+				;
+			if (fzn_content_line_time(f.value + start, slash - start, &t) && wall_of(&t, &w)) {
+				when = instant(&t, w, f.type, f.type_len, floating);
+				if (slash < at) {
+					/* A PERIOD: its end, or its length. */
+					const uint8_t *p = f.value + slash + 1u;
+					size_t pn = at - slash - 1u;
+
+					if (pn && p[0] == 'P') {
+						if (!fzn_alarm_duration(p, pn, &length) || length < 0)
+							length = -1;
+					} else if (fzn_content_line_time(p, pn, &e) && wall_of(&e, &ew)) {
+						length = instant(&e, ew, f.type, f.type_len, floating) - when;
+						if (length < 0)
+							length = -1;
+					}
+				}
+				if ((any || when > after) && (!found || when < *out_at)) {
+					*out = t;
+					*out_wall = w;
+					*out_at = when;
+					*out_len = length;
+					found = 1;
+				}
+			}
+			start = at + 1u;
+		}
+	}
+	return found;
+}
+
+/* AN ITEM'S OCCURRENCES IN ORDER: its start, or each its rule walks, and
+ * each RDATE adds, merged by instant, one given twice given once (RFC
+ * 5545 sec 3.8.5.2). A task gives no RDATE. */
+struct occurrences {
+	const uint8_t *body;
+	size_t len;
+	const fzn_tz_t *floating;
+	const uint8_t *tz;
+	size_t tz_len;
+	fzn_content_time_t anchor;
+	fzn_recur_walk_t w;
+	int walked, extras;
+	size_t n;
+	int have_rule, have_extra, extra_any;
+	fzn_content_time_t rule_t, extra_t;
+	int64_t rule_wall, rule_at, extra_wall, extra_at, extra_len;
+};
+
+static void rule_pull(struct occurrences *o)
+{
+	o->have_rule = 0;
+	for (;;) {
+		fzn_content_time_t t;
+
+		if (o->walked) {
+			if (o->n++ >= OCCURRENCES_MAX || !fzn_recur_next(&o->w, &t))
+				return;
+		} else {
+			if (o->n++)
+				return;
+			t = o->anchor;
+		}
+		if (!wall_of(&t, &o->rule_wall))
+			continue;
+		o->rule_t = t;
+		o->rule_at = instant(&t, o->rule_wall, o->tz, o->tz_len, o->floating);
+		o->have_rule = 1;
+		return;
+	}
+}
+
+static void extra_pull(struct occurrences *o)
+{
+	int64_t last = o->extra_at;
+
+	o->have_extra = o->extras
+	                && extra_after(o->body, o->len, o->floating, o->extra_any, last, &o->extra_t, &o->extra_wall,
+	                               &o->extra_at, &o->extra_len);
+	o->extra_any = 0;
+}
+
+static void occurrences_begin(struct occurrences *o, const uint8_t *body, size_t len, int task,
+                              const fzn_tz_t *floating, const fzn_content_time_t *anchor, const uint8_t *tz,
+                              size_t tz_len, const uint8_t *rule, size_t rule_len)
+{
+	fzn_recur_rule_t r;
+
+	memset(o, 0, sizeof(*o));
+	o->body = body;
+	o->len = len;
+	o->floating = floating;
+	o->anchor = *anchor;
+	o->tz = tz;
+	o->tz_len = tz_len;
+	o->walked = rule && fzn_recur_parse(rule, rule_len, &r) == FZN_RECUR_OK
+	            && fzn_recur_begin(&o->w, &r, anchor) == FZN_RECUR_OK;
+	o->extras = !task;
+	o->extra_any = 1;
+	rule_pull(o);
+	extra_pull(o);
+}
+
+/* The next occurrence: 1 with its time, wall, instant and length (-1 for
+ * the item's own), or 0 past the last. */
+static int occurrences_next(struct occurrences *o, fzn_content_time_t *t, int64_t *wall, int64_t *at,
+                            int64_t *length)
+{
+	if (o->have_rule && (!o->have_extra || o->rule_at <= o->extra_at)) {
+		*t = o->rule_t;
+		*wall = o->rule_wall;
+		*at = o->rule_at;
+		*length = -1;
+		if (o->have_extra && o->extra_at == o->rule_at) {
+			*length = o->extra_len;
+			extra_pull(o);
+		}
+		rule_pull(o);
+		return 1;
+	}
+	if (o->have_extra) {
+		*t = o->extra_t;
+		*wall = o->extra_wall;
+		*at = o->extra_at;
+		*length = o->extra_len;
+		extra_pull(o);
+		return 1;
+	}
+	return 0;
+}
+
 /* One alarm's TRIGGER: an offset and which end it counts from, or an
  * absolute instant. 1, or 0 for an alarm with none that reads. */
 static int trigger_of(const uint8_t *lines, size_t n, int *absolute, int64_t *value, int *from_end)
@@ -267,33 +423,22 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 			if (at <= after)
 				continue;
 		} else if (have_start) {
-			/* EACH OCCURRENCE in turn, the first whose alarm is after. */
-			fzn_recur_rule_t r;
-			fzn_recur_walk_t w;
-			size_t n = 0;
-			int walked = it.rule && fzn_recur_parse(it.rule, it.rule_len, &r) == FZN_RECUR_OK
-			             && fzn_recur_begin(&w, &r, &start) == FZN_RECUR_OK;
+			/* EACH OCCURRENCE in turn, its rule's and its RDATEs'
+			 * (sec 1664), the first whose alarm is after. */
+			struct occurrences o;
+			int64_t wall, when, own;
 
+			occurrences_begin(&o, body, len, task, floating, &start, it.start_tz, it.start_tz_len, it.rule,
+			                  it.rule_len);
 			at = 0;
-			for (;;) {
-				int64_t wall, when;
-
-				if (walked) {
-					if (n++ >= OCCURRENCES_MAX || !fzn_recur_next(&w, &t))
-						break;
-				} else {
-					if (n++)
-						break;
-					t = start;
-				}
-				if (!wall_of(&t, &wall) || excluded(body, len, task, wall))
+			while (occurrences_next(&o, &t, &wall, &when, &own)) {
+				if (excluded(body, len, task, wall))
 					continue;
-				when = instant(&t, wall, it.start_tz, it.start_tz_len, floating);
 				/* MOVED OUT, sec 1660: the occurrence standing in for
 				 * it rings for itself. */
 				if (moved && moved(moved_ctx, when))
 					continue;
-				when += value + (from_end ? length : 0);
+				when += value + (from_end ? (own >= 0 ? own : length) : 0);
 				if (when > after) {
 					at = when;
 					break;
@@ -330,11 +475,10 @@ size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, co
 	struct item it;
 	fzn_content_time_t anchor, end, t;
 	const uint8_t *tz;
-	size_t tz_len, n = 0, told = 0;
-	int64_t anchor_wall, length = 0;
-	fzn_recur_rule_t r;
-	fzn_recur_walk_t w;
-	int walked, all_day;
+	size_t tz_len, told = 0;
+	int64_t anchor_wall, length = 0, wall, start, own;
+	struct occurrences o;
+	int all_day;
 
 	if (!fn || from >= to || !read_item(body, len, task, &it))
 		return 0;
@@ -365,30 +509,20 @@ size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, co
 		length = 86400;
 	if (length < 0)
 		length = 0;
-	walked = it.rule && it.start && fzn_recur_parse(it.rule, it.rule_len, &r) == FZN_RECUR_OK
-	         && fzn_recur_begin(&w, &r, &anchor) == FZN_RECUR_OK;
-	for (;;) {
-		int64_t wall, start;
+	/* ITS RULE'S AND ITS RDATEs' (sec 1664), in order. */
+	occurrences_begin(&o, body, len, task, floating, &anchor, tz, tz_len, it.start ? it.rule : NULL,
+	                  it.rule_len);
+	while (occurrences_next(&o, &t, &wall, &start, &own)) {
+		int64_t span = own >= 0 ? own : length;
 
-		if (walked) {
-			if (n++ >= OCCURRENCES_MAX || !fzn_recur_next(&w, &t))
-				break;
-		} else {
-			if (n++)
-				break;
-			t = anchor;
-		}
-		if (!wall_of(&t, &wall))
-			continue;
-		start = instant(&t, wall, tz, tz_len, floating);
-		/* A RULE WALKS FORWARD: past the window, nothing later is in it. */
+		/* IN ORDER: past the window, nothing later is in it. */
 		if (start >= to)
 			break;
-		if (excluded(body, len, task, wall) || start + (length ? length : 1) <= from
+		if (excluded(body, len, task, wall) || start + (span ? span : 1) <= from
 		    || (moved && moved(moved_ctx, start)))
 			continue;
 		told++;
-		if (fn(ctx, start, start + length, all_day))
+		if (fn(ctx, start, start + span, all_day))
 			break;
 	}
 	return told;

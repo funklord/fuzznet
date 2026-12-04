@@ -83871,3 +83871,50 @@ back to the top. It checks that opening each by id lists its folder by
 name with its row chosen, that the scroller moved to the editor, and
 that up from the deeper one is its parent. A checklist opened by id in
 binary still asks nothing (sec 1202).
+
+## 1664. An event's RDATEs are among its occurrences
+
+An event's RDATE was kept as a field from the first calendar import (sec
+1621) and never placed. An event with extra dates beside its rule, or
+with only a list of dates and no rule, showed its start alone on the
+agenda and rang only for that. RFC 5545 (sec 3.8.5.2) defines the occurrence set as DTSTART, the RRULE's
+occurrences and the RDATEs, less the EXDATEs.
+
+**`pim/alarm.c` now merges the rule's walk with the RDATEs by instant.**
+The agenda (`fzn_item_occurrences`) and the alarms (`fzn_alarm_next`)
+take the same merged walk, so the two cannot disagree.
+
+- **Each value is a date, a date-time or a PERIOD** (`start/end` or
+  `start/PT30M`). It is placed in its own TZID, and is floating without
+  one, as the RFC says.
+- **A PERIOD's occurrence lasts as long as it says.** An alarm counted
+  from the end rings at the period's end, not the event's length on
+  from its start. Any other RDATE takes the event's own length.
+- **An instant given twice is one occurrence.** This covers an RDATE on
+  a date the rule also gives, and two RDATEs on the same instant.
+- **An EXDATE takes back an RDATE** as it does a rule's occurrence. A
+  RECURRENCE-ID can move one out (sec 1660), the same as any other
+  occurrence.
+- **No table is kept.** The next RDATE is found by scanning the item's
+  RDATE values afresh for the earliest after the last given, so an
+  item may list as many as it likes. That scan is quadratic in the
+  number of RDATEs. Even a list of hundreds is a few thousand compares
+  per walk, against a body read once.
+
+A task gives no RDATE. The task item keeps none as its own field (an
+RDATE on a VTODO is an OTHER line), and a repeating task advances by
+its rule alone (sec 1647).
+
+**Tests:** `alarm_test` builds a weekly event with two weeks, plus
+RDATEs:
+
+- one before the start;
+- the start again;
+- a half-hour PERIOD;
+- a fifth date;
+- one an EXDATE takes back.
+
+It checks March's five occurrences in order with their ends, the next
+alarm landing on the PERIOD, its end alarm at the PERIOD's end, and
+nothing after the excepted date. A second event with no rule and two
+date RDATEs gives three whole days.
