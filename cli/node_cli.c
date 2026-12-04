@@ -277,11 +277,17 @@ static void usage_list(FILE *out, const char *prog) {
 	fputs("  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
 	      "                 oldest first, for a mail program; written by the host,\n"
 	      "                 PATH on its own disk, as notes-part)\n"
-	      "  notes-agenda [--duration DAYS]             (every event and task from today's\n"
+	      "  notes-agenda [--duration DAYS] [--ids]     (every event and task from today's\n"
 	      "                 midnight for DAYS days, 7 by default, in order, a\n"
-	      "                 repeating one each time it falls)\n"
+	      "                 repeating one each time it falls; --ids puts each\n"
+	      "                 note's id and start in seconds first)\n"
 	      "  notes-tasks [--kind all]                   (the tasks not done, the dated by their\n"
 	      "                 due day, then the undated newest first; all adds the done)\n"
+	      "  notes-alarm-put-off --id HEX (--seconds N | --dismiss)\n"
+	      "                 (an event's or task's alarms put off N seconds, or\n"
+	      "                 dismissed; refused for an item with no alarm)\n"
+	      "  notes-skip --id HEX --start SECONDS        (one occurrence of a repeating event\n"
+	      "                 left out, by its start as notes-agenda --ids gives it)\n"
 	      "  notes-people                               (the address book: every entry by\n"
 	      "                 name, with its email and phone)\n"
 	      "  notes-mail [--kind threads]                (the mail in every folder, newest\n"
@@ -1602,6 +1608,8 @@ typedef struct cli_opts {
 	size_t import_count;
 	const char *earlier, *rule, *subject;
 	const char *index; /* notes-part: which attachment, as notes-show numbers them */
+	const char *seconds, *start; /* notes-alarm-put-off, notes-skip */
+	int dismiss;
 } cli_opts_t;
 
 /*
@@ -2694,6 +2702,12 @@ static int do_notes_agenda(const cli_opts_t *o) {
 		strftime(when, sizeof when, g_rows[i].all_day ? "%a %d %b, all day" : "%a %d %b %H:%M", &st);
 		if (!g_rows[i].all_day && e != s) strftime(until, sizeof until, "-%H:%M", &et);
 		else until[0] = '\0';
+		/* --ids: the note's id and the start in seconds first, what
+		 * notes-skip and notes-alarm-put-off name it by (sec 1670). */
+		if (o->ids) {
+			print_hex(g_rows[i].id, sizeof g_rows[i].id);
+			printf(" %lld ", (long long)g_rows[i].start);
+		}
 		printf("%s%s  %s%s%s%s\n", when, until, g_rows[i].type == FZN_NOTE_TYPE_TASK ? "[task] " : "",
 		       fzn_rpc_tty_escape(g_rows[i].title, g_rows[i].title_len, safe, sizeof safe),
 		       g_rows[i].type == FZN_NOTE_TYPE_PERSON ? "'s birthday" : "",
@@ -2820,6 +2834,49 @@ static void print_mail_parts(const uint8_t id[32]) {
 	}
 	if (count < total) printf("  ... %zu more\n", total - count);
 	printf("(notes-part --id ID --index N --out PATH saves one)\n");
+}
+
+/* notes-alarm-put-off, sec 1665: an item's alarms put off or dismissed
+ * from the command line -- what a phone's notification runs once the app
+ * that posted it is gone (fuzzypickles, inbox 20261204T1243Z). */
+static int do_notes_alarm_put_off(const cli_opts_t *o) {
+	uint8_t id[32];
+	unsigned long long seconds = 0;
+
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-alarm-put-off requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (!o->seconds == !o->dismiss
+	    || (o->seconds && (parse_count(o->seconds, 99999999u, &seconds) != 0 || seconds == 0))) {
+		say("notes-alarm-put-off takes one of --seconds N (1 to 99999999) and --dismiss\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_alarm_put_off(&g_call, id, (uint32_t)seconds);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (seconds) printf("put off %llu seconds\n", seconds);
+	else printf("dismissed\n");
+	return 0;
+}
+
+/* notes-skip, sec 1670: one occurrence of a repeating event left out, by
+ * its start in seconds since 1970. */
+static int do_notes_skip(const cli_opts_t *o) {
+	uint8_t id[32];
+	unsigned long long start = 0;
+
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-skip requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (!o->start || parse_count(o->start, 999999999999ull, &start) != 0) {
+		say("notes-skip requires --start SECONDS, the occurrence's start since 1970\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_occurrence_skip(&g_call, id, (int64_t)start);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("skipped\n");
+	return 0;
 }
 
 /* notes-part, sec 1643: one attachment written out alone, by the host --
@@ -5044,6 +5101,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		{"--size", &o->size},
 		{"--offset", &o->offset},
 		{"--index", &o->index},
+		{"--seconds", &o->seconds},
+		{"--start", &o->start},
 		{"--card", &o->card},
 		{"--code", &o->code},
 		{"--propose-name", &o->propose_name},
@@ -5080,6 +5139,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			o->backfill = 1;
 		} else if (strcmp(argv[i], "--private") == 0) {
 			o->private_tier = 1;
+		} else if (strcmp(argv[i], "--dismiss") == 0) {
+			o->dismiss = 1;
 		} else if (strcmp(argv[i], "--ids") == 0) {
 			o->ids = 1;
 		} else if (strcmp(argv[i], "--fetch") == 0) {
@@ -5192,6 +5253,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-export-mbox") == 0) return do_notes_export_mbox(o);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
+	if (strcmp(cmd, "notes-alarm-put-off") == 0) return do_notes_alarm_put_off(o);
+	if (strcmp(cmd, "notes-skip") == 0) return do_notes_skip(o);
 	if (strcmp(cmd, "notes-people") == 0) return do_notes_people();
 	if (strcmp(cmd, "notes-mail") == 0) return do_notes_mail(o);
 	if (strcmp(cmd, "notes-part") == 0) return do_notes_part(o);

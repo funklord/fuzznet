@@ -84333,3 +84333,22 @@ the rows, and on a phone none at all.
   dropped;
 - a new alarm asks when, and five minutes before is written whole and
   saved.
+
+## 1674. An alarm put off, and an occurrence skipped, from the command line
+
+fuzzypickles asked for this (inbox 20261204T1243Z). Its phone posts an
+alarm notification from `fzp arrivals-watch` while the app itself may
+be gone. A notification's action can only run the command line, as the
+call notification's Decline runs `fzp call-decline`. The node's CLI
+had no verb for sec 1665's `set note ID snooze|dismiss`.
+
+- **`notes-alarm-put-off --id HEX (--seconds N | --dismiss)`** puts
+  the item's alarms off N seconds (1 to 99999999, which is what the
+  node reads) or dismisses them. Exactly one of the two must be given.
+  It exits 0 when the node took it, and prints the node's refusal
+  otherwise, for example for an item with no alarm.
+- **`notes-skip --id HEX --start SECONDS`** is sec 1670's skip.
+- **`notes-agenda --ids`** puts each row's note id and its start in
+  seconds first. Those are what the two verbs name an item and an
+  occurrence by. Without `--ids` the listing keeps its shape, as
+  `inbox --ids` does.
