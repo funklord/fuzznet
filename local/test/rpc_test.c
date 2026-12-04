@@ -200,13 +200,15 @@ static void test_a_mails_parts_are_read(void)
 	CHECK(fzn_rpc_note_parts(&c, id, rows, 4, &count, &total) != FZN_RPC_OK, "a size that is no number was taken");
 }
 
-/* `get note FOLDER mbox|vcf|ics PATH`, fuzznet secs 1655-1656: `WRITTEN LEFT
- * BYTES`. */
+/* `get note FOLDER mbox|vcf|ics [FROM] PATH`, fuzznet secs 1655-1657:
+ * `WRITTEN LEFT BYTES NEXT`, a page at a time. */
 static void test_a_folder_is_written_as_an_mbox(void)
 {
-	struct script w = { { "ok 12 1 40960000000" }, 0, 1, 0, { { 0 } } };
-	struct script ics = { { "ok 2 0 300" }, 0, 1, 0, { { 0 } } };
-	struct script bad = { { "ok 12 x 4" }, 0, 1, 0, { { 0 } } };
+	struct script w = { { "ok 12 1 40960000000 0" }, 0, 1, 0, { { 0 } } };
+	struct script ics = { { "ok 2 0 300 0" }, 0, 1, 0, { { 0 } } };
+	struct script pages = { { "ok 256 0 1000 256", "ok 3 2 30 0" }, 0, 2, 0, { { 0 } } };
+	struct script stuck = { { "ok 1 0 10 5", "ok 1 0 10 3" }, 0, 2, 0, { { 0 } } };
+	struct script bad = { { "ok 12 x 4 0" }, 0, 1, 0, { { 0 } } };
 	static const uint8_t folder[32] = { 0xbb };
 	size_t written = 0, left_out = 0;
 	uint64_t bytes = 0;
@@ -227,6 +229,15 @@ static void test_a_folder_is_written_as_an_mbox(void)
 	CHECK(fzn_rpc_notes_folder_write(&c, folder, (enum fzn_rpc_folder_format)3, "/x", &written, &left_out, &bytes)
 	              != FZN_RPC_OK,
 	      "a format past the three was sent");
+	on(&c, &pages);
+	CHECK(fzn_rpc_notes_folder_write(&c, folder, FZN_RPC_FOLDER_VCF, "/b.vcf", &written, &left_out, &bytes)
+	                      == FZN_RPC_OK
+	              && !strcmp(pages.asked[0] + 74, "vcf /b.vcf") && !strcmp(pages.asked[1] + 74, "vcf 256 /b.vcf")
+	              && written == 259 && left_out == 2 && bytes == 1030,
+	      "a folder's second page was not asked for from where the first ended, or the pages not summed (sec 1657)");
+	on(&c, &stuck);
+	CHECK(fzn_rpc_notes_folder_write(&c, folder, FZN_RPC_FOLDER_MBOX, "/x", &written, &left_out, &bytes) != FZN_RPC_OK,
+	      "a page going back was taken");
 	on(&c, &bad);
 	CHECK(fzn_rpc_notes_folder_write(&c, folder, FZN_RPC_FOLDER_MBOX, "/x", &written, &left_out, &bytes) != FZN_RPC_OK,
 	      "a count that is no number was taken");

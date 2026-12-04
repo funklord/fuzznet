@@ -2153,6 +2153,25 @@ static void test_import_vcard(void)
 			      "and it reads back as the two held already");
 			snprintf(eline, sizeof(eline), "get note %s ics %s", ev, cal_path);
 			CHECK(ask(eline) == FZN_REPLY_ERROR && has("not a folder"), "an event is no folder");
+			/* A PAGE AT A TIME, sec 1657: the VCALENDAR opened by the first
+			 * page and closed by the last. */
+			{
+				static char paged[8192];
+				size_t paged_len = 0;
+
+				notes.import_batch = 1u;
+				snprintf(eline, sizeof(eline), "get note %s ics %s", folder, cal_path);
+				CHECK(ask(eline) == FZN_REPLY_OK && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 1"),
+				      "a calendar's first page");
+				snprintf(eline, sizeof(eline), "get note %s ics 1 %s", folder, cal_path);
+				CHECK(ask(eline) == FZN_REPLY_OK && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 0"),
+				      "and its last");
+				CHECK((f = fopen(cal_path, "rb")) != NULL
+				              && (paged_len = fread(paged, 1u, sizeof(paged), f), fclose(f) == 0) && paged_len == got
+				              && !memcmp(paged, cal_out, got),
+				      "one VCALENDAR across the pages, as written at once");
+				notes.import_batch = 0u;
+			}
 			CHECK(unlink(cal_path) == 0, "cleanup: the .ics");
 		}
 		CHECK(unlink(cal) == 0, "cleanup: the calendar");
@@ -2461,6 +2480,30 @@ static void test_import_vcard(void)
 			      "and it reads back as the two held already");
 			snprintf(mline, sizeof(mline), "get note %s mbox relative", folder);
 			CHECK(ask(mline) == FZN_REPLY_MALFORMED, "a relative path refused");
+			/* A PAGE AT A TIME, sec 1657: the second page adds to the file
+			 * the first made, and the two are the file written at once. */
+			{
+				static char paged[4096];
+				size_t paged_len = 0;
+
+				notes.import_batch = 1u;
+				snprintf(mline, sizeof(mline), "get note %s mbox %s.2", folder, box_path);
+				CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 ", 4u)
+				              && strlen(detail_of()) > 6u && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 1"),
+				      "a page of one: the first written, the next page's start said");
+				snprintf(mline, sizeof(mline), "get note %s mbox 1 %s.2", folder, box_path);
+				CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 ", 4u)
+				              && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 0"),
+				      "the second written, and done");
+				snprintf(mline, sizeof(mline), "%s.2", box_path);
+				CHECK((f = fopen(mline, "rb")) != NULL
+				              && (paged_len = fread(paged, 1u, sizeof(paged), f), fclose(f) == 0)
+				              && paged_len == got && !memcmp(paged, box, got) && unlink(mline) == 0,
+				      "the two pages are the file written at once");
+				snprintf(mline, sizeof(mline), "get note %s mbox 2 %s.2", folder, box_path);
+				CHECK(ask(mline) == FZN_REPLY_MALFORMED, "a page past the last refused");
+				notes.import_batch = 0u;
+			}
 			CHECK(unlink(box_path) == 0, "cleanup: the mbox");
 		}
 		for (k = 0; k < 32u && count; k++)

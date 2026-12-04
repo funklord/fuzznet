@@ -375,7 +375,7 @@ def main(argv):
 				reply = ask(sock, "get note %s mbox %s" % ("0" * 64, box))
 				with open(box, "rb") as f:
 					written = f.read()
-				if reply != "ok 1 0 %d" % len(written) or not written.startswith(b"From grace@example.org ") \
+				if reply != "ok 1 0 %d 0" % len(written) or not written.startswith(b"From grace@example.org ") \
 				   or encoded not in written or b"X-Fuzznet-Part" in written:
 					raise failed("g1: the mbox answered %r, %d bytes: %r" % (reply, len(written), written[:120]))
 				print("livecheck: g1: the folder written as one mbox, the photo back in its mail")

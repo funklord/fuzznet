@@ -83514,3 +83514,36 @@ The import dialog now offers every format the node reads, and all files.
   staged copy; a format past the three refused.
 - `rpc_test`: the ask for `ics`, and a fourth format refused before
   sending.
+
+## 1657. A folder written a page at a time
+
+Sec 1616 names mail's volume, tens of thousands of messages, as its first
+difference from the other items. Secs 1655-1656 wrote a folder in one
+request, so a large one held the node for as long as it took, every mail
+joined from its parts and written. Every other caller waited meanwhile.
+An import had the same problem and pages for it (sec 991).
+
+**`get note FOLDER mbox|vcf|ics [FROM] PATH`** writes the notes from
+FROM, `FZN_NODE_NOTES_IMPORT_BATCH` of them (256), the same page an import
+takes:
+
+- **The file across pages.** The first page makes the file and later
+  pages add to it. The .ics's VCALENDAR is opened by the first page and
+  closed by the last.
+- **The reply.** `ok WRITTEN LEFT BYTES NEXT`: this page's counts, and
+  the FROM to ask again with, or 0 when done.
+- **The client.** `fzn_rpc_notes_folder_write` asks page after page and
+  sums the counts, so the notebook's Export and `notes-export-mbox` page
+  without knowing it. A node whose NEXT does not move forward is refused,
+  and so is one past 65536 pages.
+
+What is trashed or arrives between two pages can shift the order by one,
+as it can between an import's pages. The next export writes it.
+
+**Tests:**
+
+- `notes_test`: with a page of one, a folder of two mails and a calendar
+  of an event and a task are each written in two pages, byte for byte
+  the file written at once; a page past the last is refused.
+- `rpc_test`: a second page asked from where the first ended and the two
+  summed; a page going back refused.

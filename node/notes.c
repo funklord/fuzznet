@@ -1162,9 +1162,13 @@ static int folder_holds(enum folder_format format, uint16_t type)
 	return type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK;
 }
 
-/* `get note FOLDER mbox|vcf|ics PATH`, secs 1655-1656: what of the folder
- * the format holds, trashed notes left out, oldest first, written to PATH
- * as one file, `ok WRITTEN LEFT BYTES`. mbox: each mail as it came, its
+/* `get note FOLDER mbox|vcf|ics [FROM] PATH`, secs 1655-1657: what of the
+ * folder the format holds, trashed notes left out, oldest first, written
+ * to PATH as one file a page at a time -- FZN_NODE_NOTES_IMPORT_BATCH from
+ * FROM, the first page making the file and the rest adding to it, so the
+ * node answers its other callers between them as an import does (sec
+ * 991) -- `ok WRITTEN LEFT BYTES NEXT`, NEXT the FROM to ask again with or
+ * 0 when done, the counts and BYTES this page's. mbox: each mail as it came, its
  * parts set aside fetched back, as mboxrd; LEFT the mail whose parts are
  * not on this host -- the form it is held in names this library's files,
  * and would not read back anywhere. vcf: each entry a vCard 4.0, as `get
@@ -1172,9 +1176,11 @@ static int folder_holds(enum folder_format format, uint16_t type)
  * each task's VTODO, as `ical`; LEFT those whose content is not here yet,
  * or that do not write. The view is the one `get` loaded. */
 static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
-                           const uint8_t folder[FZN_TREE_ID_LEN], enum folder_format format, const char *path,
-                           char *reply, size_t cap)
+                           const uint8_t folder[FZN_TREE_ID_LEN], enum folder_format format, size_t from,
+                           const char *path, char *reply, size_t cap)
 {
+	const size_t batch = n->import_batch ? n->import_batch : FZN_NODE_NOTES_IMPORT_BATCH;
+	size_t end;
 	static fzn_note_t note;
 	static char detail[96], card[FZN_NOTE_PAYLOAD_MAX * 2u];
 	static const char calendar_head[] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//fuzznet//notes//EN\r\n",
@@ -1209,16 +1215,22 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	}
 	if (count)
 		qsort(rows, count, sizeof(*rows), folder_by_date);
-	/* 0600: the mail is as private as the store it came from. */
-	o.fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (from > count || (from && from == count)) {
+		free(rows);
+		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last");
+	}
+	end = count - from > batch ? from + batch : count;
+	/* 0600: the mail is as private as the store it came from. A later
+	 * page adds to the file the first made. */
+	o.fd = from ? open(path, O_WRONLY | O_APPEND) : open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	o.bytes = 0;
 	if (o.fd < 0) {
 		free(rows);
 		return say(reply, cap, FZN_REPLY_ERROR, "cannot write that file");
 	}
-	if (format == FOLDER_ICS)
+	if (format == FOLDER_ICS && !from)
 		ok = file_write(&o, (const uint8_t *)calendar_head, sizeof(calendar_head) - 1u);
-	for (i = 0; ok && i < count; i++) {
+	for (i = from; ok && i < end; i++) {
 		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
 		fzn_note_meta_t meta;
 		const uint8_t *body;
@@ -1267,13 +1279,14 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		free(joined);
 		written += ok ? 1u : 0u;
 	}
-	if (ok && format == FOLDER_ICS)
+	if (ok && format == FOLDER_ICS && end == count)
 		ok = file_write(&o, (const uint8_t *)calendar_tail, sizeof(calendar_tail) - 1u);
 	free(rows);
 	ok = (close(o.fd) == 0) && ok;
 	if (!ok)
 		return say(reply, cap, FZN_REPLY_ERROR, "the file did not write whole");
-	k = snprintf(detail, sizeof(detail), "%zu %zu %llu", written, left_out, (unsigned long long)o.bytes);
+	k = snprintf(detail, sizeof(detail), "%zu %zu %llu %zu", written, left_out, (unsigned long long)o.bytes,
+	             end < count ? end : (size_t)0);
 	return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
 }
 
@@ -1291,18 +1304,31 @@ static int folder_field(const uint8_t *field, size_t field_len, enum folder_form
 	return 1;
 }
 
-/* The PATH after the format: absolute, as `message` takes it. */
+/* [FROM] PATH after the format: a page's start, then the file -- absolute,
+ * as `message` takes it. */
 static size_t folder_written(fzn_node_notes_t *n, const fzn_notes_store_t *store,
                              const uint8_t folder[FZN_TREE_ID_LEN], enum folder_format format, const uint8_t *at,
                              size_t left, char *reply, size_t cap)
 {
 	char name[512];
+	size_t from = 0;
 
+	if (left && at[0] >= '0' && at[0] <= '9') {
+		const uint8_t *w;
+		size_t w_len, i;
+
+		(void)word(&at, &left, &w, &w_len);
+		for (i = 0; i < w_len; i++) {
+			if (w[i] < '0' || w[i] > '9' || from > FZN_NOTES_MAX)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "get note FOLDER mbox|vcf|ics [FROM] PATH");
+			from = (from * 10u) + (size_t)(w[i] - '0');
+		}
+	}
 	if (left == 0u || left >= sizeof(name) || memchr(at, '\0', left) || at[0] != '/')
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note FOLDER mbox|vcf|ics PATH, PATH absolute");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note FOLDER mbox|vcf|ics [FROM] PATH, PATH absolute");
 	memcpy(name, at, left);
 	name[left] = '\0';
-	return write_folder(n, store, folder, format, name, reply, cap);
+	return write_folder(n, store, folder, format, from, name, reply, cap);
 }
 
 static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,

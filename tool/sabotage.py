@@ -13824,7 +13824,7 @@ SABOTAGES = [
 	(
 		"folder-ics-unwrapped",
 		'node/notes.c',
-		"\tif (format == FOLDER_ICS)\n\t\tok = file_write(&o, (const uint8_t *)calendar_head",
+		"\tif (format == FOLDER_ICS && !from)\n\t\tok = file_write(&o, (const uint8_t *)calendar_head",
 		"\tif (0)\n\t\tok = file_write(&o, (const uint8_t *)calendar_head",
 		"a folder's .ics has no VCALENDAR around its events, which no calendar reads -- sec 1656",
 	),
@@ -13841,6 +13841,20 @@ SABOTAGES = [
 		"\t\tif (counts[i] > counts[best])\n\t\t\tbest = i;",
 		"\t\tif (0 && counts[i] > counts[best])\n\t\t\tbest = i;",
 		"the notebook offers to export a folder of contacts as mail -- sec 1656",
+	),
+	(
+		"folder-page-overwrites",
+		'node/notes.c',
+		"\to.fd = from ? open(path, O_WRONLY | O_APPEND) :",
+		"\to.fd = from ? open(path, O_WRONLY | O_TRUNC) :",
+		"a folder's later page overwrites what the first wrote, leaving the last page alone -- sec 1657",
+	),
+	(
+		"folder-write-first-page-only",
+		'local/rpc.c',
+		"\t\tif (!next) return FZN_RPC_OK;\n\t\tfrom = next;",
+		"\t\treturn FZN_RPC_OK;\n\t\tfrom = next;",
+		"a client exporting a folder stops after its first page -- sec 1657",
 	),
 	(
 		"task-advance-count-kept",

@@ -492,7 +492,9 @@ int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, co
  * .vcf, its events and tasks as one .ics. `folder` all zeros is the top.
  * `*written` how many went in; `*left_out` those that could not -- a
  * mail whose parts are not on the node, an entry whose content is not
- * here yet; `*bytes` the file's size. */
+ * here yet; `*bytes` the file's size. Asked a page at a time (sec 1657),
+ * so the node answers its other callers between pages; the counts are
+ * the pages' sums. */
 enum fzn_rpc_folder_format {
 	FZN_RPC_FOLDER_MBOX = 0,
 	FZN_RPC_FOLDER_VCF = 1,
