@@ -799,6 +799,61 @@ static void test_an_events_times_are_chosen(void)
 	      "a task's due day chosen as a date");
 }
 
+/* A RULE CHOSEN BY NAME, sec 1672: a weekly rule read as Every week, Every
+ * weekday chosen and written; Other keeping a rule typed while it is
+ * edited; a rule with no name typed; a row of another kind offering none. */
+static void test_an_events_rule_is_chosen(void)
+{
+	QList<QWidget *> rows;
+	QComboBox *repeat;
+	QLineEdit *value;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_event(QStringLiteral("Planning")), "fixture: an event");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(
+	        QStringLiteral("start: 20250310T090000\nrule: FREQ=WEEKLY\nlocation: Room 4"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 3, "fixture: three rows");
+	if (rows.size() != 3)
+		return;
+	repeat = rows[1]->findChild<QComboBox *>(QStringLiteral("field_repeat"));
+	value = rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"));
+	CHECK(repeat && value && repeat->isVisibleTo(&w) && repeat->currentText() == QStringLiteral("Every week")
+	              && !value->isVisibleTo(&w),
+	      "a weekly rule is read as Every week, nothing to type");
+	CHECK(dynamic_cast<fzn_combo_box *>(repeat) != nullptr, "the rule's chooser is the hooked kind (sec 1357)");
+	CHECK(!rows[2]->findChild<QComboBox *>(QStringLiteral("field_repeat"))->isVisibleTo(&w),
+	      "a place offers no rule");
+	if (!repeat || !value)
+		return;
+	repeat->setCurrentIndex(repeat->findText(QStringLiteral("Every weekday")));
+	CHECK(w.body_text()
+	              == QStringLiteral("start: 20250310T090000\nrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\nlocation: Room 4"),
+	      "Every weekday written as its rule");
+	repeat->setCurrentIndex(repeat->findText(QStringLiteral("Other, typed")));
+	CHECK(value->isVisibleTo(&w) && value->text() == QStringLiteral("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"),
+	      "Other shows the rule to type, as it was");
+	value->setText(QStringLiteral("FREQ=DAILY"));
+	Q_EMIT value->textEdited(QStringLiteral("FREQ=DAILY"));
+	CHECK(value->isVisibleTo(&w) && repeat->currentText() == QStringLiteral("Other, typed")
+	              && w.body_text().contains(QStringLiteral("\nrule: FREQ=DAILY\n")),
+	      "and stays typed while edited, though it reads as a named one");
+	CHECK(w.save(), "and saved");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(
+	        QStringLiteral("start: 20250310T090000\nrule: FREQ=MONTHLY;BYMONTHDAY=-1"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 2 && rows[1]->findChild<QComboBox *>(QStringLiteral("field_repeat"))->currentText()
+	                                  == QStringLiteral("Other, typed")
+	              && rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "a rule with no name is typed");
+}
+
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
@@ -2219,6 +2274,7 @@ int main(int argc, char **argv)
 	test_an_address_book_entry_is_edited_as_lines();
 	test_an_event_is_made_and_edited_as_lines();
 	test_an_events_times_are_chosen();
+	test_an_events_rule_is_chosen();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();

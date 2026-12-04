@@ -84229,10 +84229,8 @@ host's hook. The notebook's check that every chooser is the hooked kind
 ran with no item open, so it never met a row. It is the hooked kind
 now, and the check opens an entry and adds a row first.
 
-**Not yet:** a rule chooser ("every week on Monday"). It needs RRULE's
-common shapes picked from a short list, with anything else kept as
-typed. A zone chooser is also not done: the TZID is still the type
-word.
+**Not yet:** a zone chooser. The TZID is still the type word. The
+rule chooser is sec 1672.
 
 **Tests:** `notebook_view_test` checks these:
 
@@ -84244,3 +84242,47 @@ word.
 - a list of EXDATEs and a rule stay typed;
 - a value that is no time shows the value and hides the choosers;
 - a task's due day is chosen as a date.
+
+## 1672. A rule chosen by name
+
+A repeating event's rule was typed as an RRULE, `FREQ=WEEKLY;BYDAY=MO`.
+That is the same trouble sec 1671 removed for times, and the commonest
+thing a person does with a calendar: say a meeting is every week.
+
+**A rule row now offers Repeats**, a chooser of the common rules:
+
+| name | rule |
+| --- | --- |
+| Every day | `FREQ=DAILY` |
+| Every weekday | `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` |
+| Every week | `FREQ=WEEKLY` |
+| Every two weeks | `FREQ=WEEKLY;INTERVAL=2` |
+| Every month | `FREQ=MONTHLY` |
+| Every year | `FREQ=YEARLY` |
+
+Each repeats from the item's own start, its weekday or its day of the
+month (RFC 5545 sec 3.3.10), so none needs the day named.
+
+- A rule that is exactly one of these, in any case, is shown by its
+  name with no value to type.
+- "How often?" writes no rule.
+- **Any other rule is typed**, under "Other, typed": a COUNT, an
+  UNTIL, the last Friday of the month. So nothing a calendar sent is
+  lost to a chooser that cannot say it.
+- Choosing Other keeps the rule as it was and shows it to type. It
+  stays typed while it is edited, even once it reads as a named one, so
+  the field is not taken from under the person typing.
+- The chooser is an `fzn_combo_box` (sec 1357).
+
+As with sec 1671, the value stays what a save reads (sec 1634). A
+task's rule row offers the same.
+
+**Tests:** `notebook_view_test` checks these:
+
+- a weekly rule is read as Every week, with nothing to type;
+- the chooser is the hooked kind;
+- a place offers no rule;
+- Every weekday is written as its rule;
+- Other shows the rule as it was, and keeps it typed while it is
+  edited into a named one;
+- a monthly rule on the last day is typed.

@@ -308,6 +308,27 @@ static bool time_kind(int type, int kind)
 	return false;
 }
 
+/* A KIND HOLDING A RULE, sec 1672: an event's or a task's RRULE. */
+static bool rule_kind(int type, int kind)
+{
+	return (type == FZN_NOTE_TYPE_EVENT && kind == FZN_EVENT_RULE)
+	       || (type == FZN_NOTE_TYPE_TASK && kind == FZN_TASK_RULE);
+}
+
+/* THE RULES OFFERED BY NAME, sec 1672: the common ones, each repeating
+ * from the item's own start -- its weekday, its day of the month. */
+static const struct {
+	const char *name, *rule;
+} RULES[] = {
+	{ "Every day", "FREQ=DAILY" },
+	{ "Every weekday", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" },
+	{ "Every week", "FREQ=WEEKLY" },
+	{ "Every two weeks", "FREQ=WEEKLY;INTERVAL=2" },
+	{ "Every month", "FREQ=MONTHLY" },
+	{ "Every year", "FREQ=YEARLY" },
+};
+#define RULES_N (int)(sizeof(RULES) / sizeof(RULES[0]))
+
 /* `YYYYMMDD`, or `YYYYMMDDTHHMMSS` with or without its `Z`, as a date, a
  * time and whether there is one, and the `Z`; false for anything else. */
 static bool time_read(const QString &v, QDate *date, QTime *time, bool *has_time, bool *utc)
@@ -348,7 +369,9 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	auto *date_edit = new QDateEdit(row);
 	auto *time_edit = new QTimeEdit(row);
 	auto *all_day = new QCheckBox(QStringLiteral("All day"), row);
+	auto *repeat = new fzn_combo_box(row);
 	const bool read_only = m_body->isReadOnly();
+	int r;
 
 	row->setObjectName(QStringLiteral("field_row"));
 	chooser->setObjectName(QStringLiteral("field_kind"));
@@ -370,6 +393,12 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	time_edit->setAccessibleName(QStringLiteral("Time"));
 	time_edit->setDisplayFormat(QStringLiteral("HH:mm"));
 	all_day->setObjectName(QStringLiteral("field_all_day"));
+	repeat->setObjectName(QStringLiteral("field_repeat"));
+	repeat->setAccessibleName(QStringLiteral("Repeats"));
+	repeat->addItem(QStringLiteral("How often?"), QString());
+	for (r = 0; r < RULES_N; r++)
+		repeat->addItem(QString::fromLatin1(RULES[r].name), QString::fromLatin1(RULES[r].rule));
+	repeat->addItem(QStringLiteral("Other, typed"), QStringLiteral("typed"));
 	/* THE KINDS THIS TYPE WRITES, and the row's own where it is one this
 	 * build does not -- kept, so an edit loses nothing. */
 	if (item_names(m_item_type, &names, &n, &writes)) {
@@ -390,6 +419,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	date_edit->setEnabled(!read_only);
 	time_edit->setEnabled(!read_only);
 	all_day->setEnabled(!read_only);
+	repeat->setEnabled(!read_only);
 	line->addWidget(chooser);
 	line->addWidget(type_edit);
 	line->addWidget(pref);
@@ -397,6 +427,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	line->addWidget(date_edit);
 	line->addWidget(time_edit);
 	line->addWidget(all_day);
+	line->addWidget(repeat);
 	line->addWidget(remove);
 	row->setLayout(line);
 	static_cast<QVBoxLayout *>(m_fields->layout())->insertWidget(m_fields->layout()->count() - 1, row);
@@ -406,13 +437,24 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	 * iCalendar does, a `Z` kept, the wall-clock time in the row's own
 	 * zone with no zone of this host's applied. A value they cannot show
 	 * (a list, a PERIOD, a typo) leaves them off and the value shown. */
-	auto show_when = [this, chooser, value_edit, date_edit, time_edit, all_day]() {
+	auto show_when = [this, chooser, value_edit, date_edit, time_edit, all_day, repeat]() {
 		QDate date;
 		QTime time;
 		bool has_time = true, utc = false;
 		const QString v = value_edit->text();
 		const bool shown = time_kind(m_item_type, chooser->currentData().toInt())
 		                   && (v.isEmpty() || time_read(v, &date, &time, &has_time, &utc));
+		/* A RULE BY NAME, sec 1672: one of the common ones, or none yet;
+		 * any other, or Other chosen, typed. */
+		const bool is_rule = rule_kind(m_item_type, chooser->currentData().toInt());
+		const int named = v.isEmpty() ? 0 : repeat->findData(v.toUpper());
+		const bool typed = !is_rule || named < 0 || repeat->property("typed").toBool();
+
+		repeat->blockSignals(true);
+		if (is_rule)
+			repeat->setCurrentIndex(named < 0 || typed ? repeat->count() - 1 : named);
+		repeat->blockSignals(false);
+		repeat->setVisible(is_rule);
 
 		date_edit->blockSignals(true);
 		time_edit->blockSignals(true);
@@ -433,7 +475,7 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		date_edit->setVisible(shown);
 		time_edit->setVisible(shown && !all_day->isChecked());
 		all_day->setVisible(shown);
-		value_edit->setVisible(!shown);
+		value_edit->setVisible(!shown && (!is_rule || typed));
 	};
 	auto write_when = [this, value_edit, date_edit, time_edit, all_day]() {
 		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
@@ -459,6 +501,20 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	connect(date_edit, &QDateEdit::dateChanged, this, write_when);
 	connect(time_edit, &QTimeEdit::timeChanged, this, write_when);
 	connect(all_day, &QCheckBox::toggled, this, write_when);
+	connect(repeat, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, repeat, value_edit]() {
+		const QString rule = repeat->currentData().toString();
+
+		/* OTHER, TYPED: the value kept and shown to type, and kept typed
+		 * while it is edited, though it come to read as a named one. */
+		repeat->setProperty("typed", rule == QLatin1String("typed"));
+		if (rule == QLatin1String("typed")) {
+			value_edit->setVisible(true);
+			return;
+		}
+		value_edit->setText(rule);
+		value_edit->setVisible(false);
+		lines_from_rows();
+	});
 	connect(remove, &QPushButton::clicked, this, [this, row]() {
 		row->hide();
 		row->deleteLater();
