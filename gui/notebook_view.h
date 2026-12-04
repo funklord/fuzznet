@@ -168,6 +168,14 @@ public:
 	/* A KNotes .ics, a Keep .json or a Takeout directory into the folder
 	 * open, sec 440; the Import button reaches it behind a file dialog. */
 	bool import_file(const QString &path);
+	/* A FOLDER WRITTEN OUT, secs 1655-1656: the folder open -- the top when
+	 * none is -- as one file, `format` FZN_RPC_FOLDER_*: its mail as an
+	 * mbox, its address book as a .vcf, its events and tasks as an .ics.
+	 * The node writes it; a phone's picked place is staged (sec 1532). The
+	 * Export button reaches it behind a save dialog offering the three, the
+	 * kind the folder lists most of offered first (export_kind). */
+	bool export_folder(const QString &path, int format);
+	int export_kind() const;
 	/* FILES IN A FOLDER, sec 1001: the file at `path` put and attached to
 	 * the folder open (sec 1000); the open attachment's file fetched --
 	 * from this user's hosts, or the friend sharing it -- or saved to
@@ -372,6 +380,7 @@ private:
 	QLineEdit *m_folder_name;
 	QPushButton *m_folder_create;
 	QPushButton *m_import;
+	QPushButton *m_export;
 	QPushButton *m_attach;
 	QPushButton *m_fetch_file;
 	QPushButton *m_save_file;

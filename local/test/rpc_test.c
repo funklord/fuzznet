@@ -200,25 +200,35 @@ static void test_a_mails_parts_are_read(void)
 	CHECK(fzn_rpc_note_parts(&c, id, rows, 4, &count, &total) != FZN_RPC_OK, "a size that is no number was taken");
 }
 
-/* `get note FOLDER mbox PATH`, fuzznet sec 1655: `WRITTEN LEFT BYTES`. */
+/* `get note FOLDER mbox|vcf|ics PATH`, fuzznet secs 1655-1656: `WRITTEN LEFT
+ * BYTES`. */
 static void test_a_folder_is_written_as_an_mbox(void)
 {
 	struct script w = { { "ok 12 1 40960000000" }, 0, 1, 0, { { 0 } } };
+	struct script ics = { { "ok 2 0 300" }, 0, 1, 0, { { 0 } } };
 	struct script bad = { { "ok 12 x 4" }, 0, 1, 0, { { 0 } } };
 	static const uint8_t folder[32] = { 0xbb };
 	size_t written = 0, left_out = 0;
 	uint64_t bytes = 0;
 
 	on(&c, &w);
-	CHECK(fzn_rpc_notes_mbox_write(&c, folder, "/home/x/mail box", &written, &left_out, &bytes) == FZN_RPC_OK
+	CHECK(fzn_rpc_notes_folder_write(&c, folder, FZN_RPC_FOLDER_MBOX, "/home/x/mail box", &written, &left_out, &bytes) == FZN_RPC_OK
 	              && written == 12 && left_out == 1 && bytes == 40960000000ull
 	              && !strcmp(w.asked[0], "get note bb00000000000000000000000000000000000000000000000000000000000000 "
 	                                     "mbox /home/x/mail box"),
 	      "a folder's mbox was not asked for, or its counts not read");
-	CHECK(fzn_rpc_notes_mbox_write(&c, folder, "relative", &written, &left_out, &bytes) != FZN_RPC_OK,
+	CHECK(fzn_rpc_notes_folder_write(&c, folder, FZN_RPC_FOLDER_MBOX, "relative", &written, &left_out, &bytes) != FZN_RPC_OK,
 	      "a relative path was sent");
+	on(&c, &ics);
+	CHECK(fzn_rpc_notes_folder_write(&c, folder, FZN_RPC_FOLDER_ICS, "/c.ics", &written, &left_out, &bytes)
+	                      == FZN_RPC_OK
+	              && !strcmp(ics.asked[0] + 74, "ics /c.ics") && written == 2 && left_out == 0 && bytes == 300,
+	      "a folder's calendar was not asked for as ics");
+	CHECK(fzn_rpc_notes_folder_write(&c, folder, (enum fzn_rpc_folder_format)3, "/x", &written, &left_out, &bytes)
+	              != FZN_RPC_OK,
+	      "a format past the three was sent");
 	on(&c, &bad);
-	CHECK(fzn_rpc_notes_mbox_write(&c, folder, "/x", &written, &left_out, &bytes) != FZN_RPC_OK,
+	CHECK(fzn_rpc_notes_folder_write(&c, folder, FZN_RPC_FOLDER_MBOX, "/x", &written, &left_out, &bytes) != FZN_RPC_OK,
 	      "a count that is no number was taken");
 }
 

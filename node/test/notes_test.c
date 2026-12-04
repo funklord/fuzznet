@@ -2002,7 +2002,7 @@ static void test_import_vcard(void)
 	      "and by a part of its phone number");
 	/* OUT AGAIN AS vCard, sec 1623: `get note ID vcard`, its CRLFs escaped. */
 	{
-		char anna[65], vline[160];
+		char anna[65], vline[256];
 		size_t k;
 
 		for (k = 0; k < 32u && count; k++)
@@ -2018,6 +2018,32 @@ static void test_import_vcard(void)
 		      "an entry is written out whole as vCard 4.0");
 		snprintf(vline, sizeof(vline), "get note %s vcard", folder);
 		CHECK(ask(vline) == FZN_REPLY_ERROR, "a folder is no address-book entry");
+		/* THE FOLDER AS ONE .vcf, sec 1656: every entry, read back as the
+		 * four held already. */
+		{
+			static char book[4096];
+			char book_path[96];
+			const char *c;
+			size_t got = 0, cards = 0;
+			FILE *f;
+
+			snprintf(book_path, sizeof(book_path), "/tmp/fzn-notes-book-%ld.vcf", (long)getpid());
+			snprintf(vline, sizeof(vline), "get note %s vcf %s", folder, book_path);
+			CHECK(ask(vline) == FZN_REPLY_OK && !strncmp(detail_of(), "4 0 ", 4u)
+			              && (f = fopen(book_path, "rb")) != NULL
+			              && (got = fread(book, 1u, sizeof(book) - 1u, f), fclose(f) == 0)
+			              && (size_t)atol(detail_of() + 4) == got,
+			      "the folder's four entries written as one .vcf, its size said");
+			book[got] = '\0';
+			for (c = book; (c = strstr(c, "BEGIN:VCARD\r\nVERSION:4.0\r\n")) != NULL; c++)
+				cards++;
+			CHECK(cards == 4u && strstr(book, "FN:Anna Svensson") && strstr(book, "TEL:+46 70 555 0123"),
+			      "each a vCard 4.0");
+			snprintf(vline, sizeof(vline), "add import %s %s", folder, book_path);
+			CHECK(ask(vline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 4 0 0 0 0 0"),
+			      "and it reads back as the four held already");
+			CHECK(unlink(book_path) == 0, "cleanup: the .vcf");
+		}
 		/* THE ADDRESS BOOK AS A LIST, sec 1646: every entry by name, its
 		 * email and phone; a page; a trashed entry left out. */
 		{
@@ -2100,6 +2126,35 @@ static void test_import_vcard(void)
 		      "and written out as a VEVENT");
 		snprintf(eline, sizeof(eline), "get note %s vcard", ev);
 		CHECK(ask(eline) == FZN_REPLY_ERROR, "an event is no address-book entry");
+		/* THE FOLDER AS ONE .ics, sec 1656: one VCALENDAR of its event and
+		 * its task, read back as the two held already; its journal a note,
+		 * and its address-book entries no part of it. */
+		{
+			static char cal_out[8192];
+			char cal_path[96];
+			size_t got = 0;
+			FILE *f;
+
+			snprintf(cal_path, sizeof(cal_path), "/tmp/fzn-notes-cal-%ld.ics", (long)getpid());
+			snprintf(eline, sizeof(eline), "get note %s ics %s", folder, cal_path);
+			CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 ", 4u)
+			              && (f = fopen(cal_path, "rb")) != NULL
+			              && (got = fread(cal_out, 1u, sizeof(cal_out) - 1u, f), fclose(f) == 0)
+			              && (size_t)atol(detail_of() + 4) == got,
+			      "the folder's event and task written as one .ics, its size said");
+			cal_out[got] = '\0';
+			CHECK(!strncmp(cal_out, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", 30u) && got > 15u
+			              && !strcmp(cal_out + got - 15u, "END:VCALENDAR\r\n") && strstr(cal_out, "SUMMARY:Planning")
+			              && strstr(cal_out, "BEGIN:VTODO\r\nSUMMARY:Laundry") && !strstr(cal_out, "VCARD")
+			              && !strstr(cal_out, "journal"),
+			      "one VCALENDAR, its VEVENT and its VTODO, nothing else");
+			snprintf(eline, sizeof(eline), "add import %s %s", folder, cal_path);
+			CHECK(ask(eline) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 0 0 0 0", 13u),
+			      "and it reads back as the two held already");
+			snprintf(eline, sizeof(eline), "get note %s ics %s", ev, cal_path);
+			CHECK(ask(eline) == FZN_REPLY_ERROR && has("not a folder"), "an event is no folder");
+			CHECK(unlink(cal_path) == 0, "cleanup: the .ics");
+		}
 		CHECK(unlink(cal) == 0, "cleanup: the calendar");
 	}
 	/* A NEW TASK, sec 1629: `add task`, with no fields, out as a VTODO. */

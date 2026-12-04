@@ -6839,15 +6839,17 @@ int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, co
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_notes_mbox_write(fzn_rpc_t *c, const uint8_t folder[32], const char *path, size_t *written,
-                             size_t *left_out, uint64_t *bytes) {
+int fzn_rpc_notes_folder_write(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
+                               const char *path, size_t *written, size_t *left_out, uint64_t *bytes) {
+	static const char *const words[] = { "mbox", "vcf", "ics" };
 	char arg[96 + 512], hex[65];
 	const size_t path_len = path ? strlen(path) : 0u;
 	/* THE NODE's FILE SYSTEM, sec 662: an absolute path, on one line. */
-	if (!path_len || path[0] != '/' || path_len >= 512u || memchr(path, '\n', path_len) || memchr(path, '\r', path_len))
+	if (!path_len || path[0] != '/' || path_len >= 512u || memchr(path, '\n', path_len) || memchr(path, '\r', path_len)
+	    || (unsigned)format > (unsigned)FZN_RPC_FOLDER_ICS)
 		return encode_failed(c);
 	fzn_hex_encode(folder, 32, hex);
-	const int arg_len = snprintf(arg, sizeof arg, "note %s mbox %s", hex, path);
+	const int arg_len = snprintf(arg, sizeof arg, "note %s %s %s", hex, words[format], path);
 	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0;

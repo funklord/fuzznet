@@ -21,6 +21,7 @@ extern "C" {
 #include "../../notes/test/blob_stub.h"
 #include "../../notes/test/chain_stub.h"
 #include "../../local/vocabulary.h"
+#include "../../local/rpc.h"
 #include "../../local/rpc_err.h"
 #include "../../wire/cmd.h"
 #include "../../wire/status.h"
@@ -817,6 +818,82 @@ static void test_a_mails_attachment_is_saved(void)
 	      "saved to a picked place through a staged copy");
 	fzn_stage_force(false);
 	(void)remove(path);
+	(void)remove(out);
+}
+
+/* A FOLDER EXPORTED, secs 1655-1656: its mail as an mbox, its address
+ * book as a .vcf, its calendar as an .ics, the kind it holds most of
+ * offered first, a phone's picked place through a staged copy. */
+static int file_holds(const char *path, char *got, size_t cap, size_t *n)
+{
+	FILE *f = fopen(path, "rb");
+
+	if (!f)
+		return 0;
+	*n = fread(got, 1u, cap - 1u, f);
+	got[*n] = '\0';
+	return fclose(f) == 0;
+}
+
+static void test_a_folder_is_exported(void)
+{
+	static const char eml[] = "From: Grace <grace@example.org>\r\n"
+	                          "Subject: Tide\r\n"
+	                          "Message-ID: <tide@example.org>\r\n"
+	                          "Date: Wed, 4 Dec 2024 12:00:00 +0000\r\n"
+	                          "\r\n"
+	                          "From the harbour, the tide.\r\n";
+	static const char vcf[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Anna\r\nEND:VCARD\r\n"
+	                          "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Erik\r\nEND:VCARD\r\n";
+	static const char empty_calendar[] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//fuzznet//notes//EN\r\n"
+	                                     "END:VCALENDAR\r\n";
+	static char got[4096];
+	char in[64], out[64];
+	QStringList log;
+	size_t n = 0;
+	FILE *f;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	w.set_log([&log](const QString &l) { log << l; });
+	snprintf(in, sizeof(in), "/tmp/fzn-view-export-%ld.eml", (long)getpid());
+	snprintf(out, sizeof(out), "/tmp/fzn-view-export-%ld.out", (long)getpid());
+	CHECK(w.new_folder(QStringLiteral("Inbox")) && w.descend(w.listed_ids().value(0), QStringLiteral("Inbox")),
+	      "fixture: a folder");
+	f = fopen(in, "wb");
+	CHECK(f && fwrite(eml, 1u, sizeof(eml) - 1u, f) == sizeof(eml) - 1u && fclose(f) == 0
+	              && w.import_file(QString::fromLatin1(in)) && w.list()->count() == 1,
+	      "fixture: a mail in it");
+	CHECK(w.export_kind() == FZN_RPC_FOLDER_MBOX, "a folder of mail offers an mbox first");
+	CHECK(w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_MBOX) && file_holds(out, got, sizeof(got), &n)
+	              && !strncmp(got, "From grace@example.org Wed Dec  4 12:00:00 2024\r\nFrom: Grace", 58u)
+	              && strstr(got, "\r\n\r\n>From the harbour, the tide.\r\n\r\n")
+	              && log.last().startsWith(QStringLiteral("Exported 1 mail, ")),
+	      "its mail written as an mbox, its From line quoted, and said");
+	f = fopen(in, "wb");
+	CHECK(f && fwrite(vcf, 1u, sizeof(vcf) - 1u, f) == sizeof(vcf) - 1u && fclose(f) == 0
+	              && w.import_file(QString::fromLatin1(in)) && w.list()->count() == 3,
+	      "fixture: two address-book entries beside it");
+	CHECK(w.export_kind() == FZN_RPC_FOLDER_VCF, "two entries to one mail: the address book offered first");
+	CHECK(w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_VCF) && file_holds(out, got, sizeof(got), &n)
+	              && strstr(got, "FN:Anna\r\n") && strstr(got, "FN:Erik\r\n") && !strstr(got, "Grace")
+	              && log.last().startsWith(QStringLiteral("Exported 2 entries, ")),
+	      "its address book written as a .vcf, the mail no part of it");
+	/* A PHONE's PICKED PLACE, sec 1532: staged, copied out over what the
+	 * picker made. */
+	(void)remove(out);
+	f = fopen(out, "wb");
+	CHECK(f && fclose(f) == 0, "fixture: the picker's empty document");
+	fzn_stage_force(true);
+	CHECK(w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_ICS) && file_holds(out, got, sizeof(got), &n)
+	              && n == sizeof(empty_calendar) - 1u && !memcmp(got, empty_calendar, n)
+	              && log.last().startsWith(QStringLiteral("Exported 0 items, ")),
+	      "a calendar with nothing in it written to a picked place, through a staged copy");
+	fzn_stage_force(false);
+	CHECK(!w.export_folder(QString::fromLatin1(out), 3) && !w.export_folder(QString(), FZN_RPC_FOLDER_MBOX),
+	      "a format past the three, or no place, refused");
+	(void)remove(in);
 	(void)remove(out);
 }
 
@@ -1895,6 +1972,7 @@ int main(int argc, char **argv)
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();
 	test_a_mails_attachment_is_saved();
+	test_a_folder_is_exported();
 	test_an_alarm_is_said();
 	test_a_task_is_marked_done();
 	test_the_trash_is_its_own_view();

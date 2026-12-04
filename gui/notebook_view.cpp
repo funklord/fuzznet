@@ -657,6 +657,8 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	}
 	m_folder_row->hide();
 	m_import = new QPushButton(QStringLiteral("Import"), this);
+	m_export = new QPushButton(QStringLiteral("Export"), this);
+	m_export->setToolTip(QStringLiteral("Write this folder's mail, address book or calendar to a file"));
 	m_attach = new QPushButton(QStringLiteral("Attach file"), this);
 	m_fetch_file = new QPushButton(QStringLiteral("Fetch file"), this);
 	m_save_file = new QPushButton(QStringLiteral("Save file as..."), this);
@@ -735,6 +737,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	item_row->addWidget(m_toggle);
 	item_row->addWidget(m_remove_item);
 	edit_row->addWidget(m_import);
+	edit_row->addWidget(m_export);
 	edit_row->addWidget(m_attach);
 	edit_row->addWidget(m_fetch_file);
 	edit_row->addWidget(m_save_file);
@@ -852,10 +855,33 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_import, &QPushButton::clicked, this, [this]() {
 		QString path = QFileDialog::getOpenFileName(
 		        this, QStringLiteral("Import notes"), QString(),
-		        QStringLiteral("Keep or KNotes exports (*.json *.ics)"));
+		        QStringLiteral("Notes, address books, calendars and mail (*.json *.ics *.vcf *.eml *.mbox);;"
+		                       "All files (*)"));
 
 		if (!path.isEmpty())
 			import_file(path);
+	});
+	/* THE KIND THE FOLDER HOLDS MOST OF OFFERED FIRST; the filter chosen
+	 * says which is written, a phone's picked document having no name of
+	 * its own to read it from. */
+	connect(m_export, &QPushButton::clicked, this, [this]() {
+		static const char *const filters[] = { "Mail (*.mbox)", "Address book (*.vcf)", "Calendar (*.ics)" };
+		static const char *const suffixes[] = { "mbox", "vcf", "ics" };
+		QStringList all;
+		QString chosen = QString::fromLatin1(filters[export_kind()]);
+		const QString name = m_location->text().section(QLatin1Char('/'), -1).trimmed();
+		int i;
+
+		for (i = 0; i < 3; i++)
+			all << QString::fromLatin1(filters[i]);
+		const QString path = QFileDialog::getSaveFileName(
+		        this, QStringLiteral("Export this folder"),
+		        QStringLiteral("%1.%2").arg(name.isEmpty() ? QStringLiteral("notes") : name,
+		                                    QString::fromLatin1(suffixes[export_kind()])),
+		        all.join(QStringLiteral(";;")), &chosen);
+
+		if (!path.isEmpty())
+			export_folder(path, (int)all.indexOf(chosen) < 0 ? export_kind() : (int)all.indexOf(chosen));
 	});
 	/* A DAY PICKED SHOWS ITS NEWEST VERSION; "Current version" the note. */
 	connect(m_history_day, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -1018,6 +1044,76 @@ bool fzn_notebook_view::save_part(int index, const QString &path)
 		return false;
 	}
 	say(QStringLiteral("Saved %1 bytes to %2.").arg(size).arg(where));
+	return true;
+}
+
+int fzn_notebook_view::export_kind() const
+{
+	int counts[3] = { 0, 0, 0 }, i, best = FZN_RPC_FOLDER_MBOX;
+
+	for (i = 0; i < m_list->count(); i++) {
+		const int type = m_list->item(i)->data(ROLE_TYPE).toInt();
+
+		if (type == FZN_NOTE_TYPE_MAIL)
+			counts[FZN_RPC_FOLDER_MBOX]++;
+		else if (type == FZN_NOTE_TYPE_PERSON)
+			counts[FZN_RPC_FOLDER_VCF]++;
+		else if (type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK)
+			counts[FZN_RPC_FOLDER_ICS]++;
+	}
+	for (i = 1; i < 3; i++)
+		if (counts[i] > counts[best])
+			best = i;
+	return best;
+}
+
+bool fzn_notebook_view::export_folder(const QString &path, int format)
+{
+	static const char *const kinds[][2] = { { "mail", "mails" }, { "entry", "entries" }, { "item", "items" } };
+	const QString folder = parent_id();
+	QByteArray id(32, '\0');
+	QString where = path;
+	size_t written = 0, left_out = 0;
+	uint64_t bytes = 0;
+	QTemporaryFile staged(fzn_staged_template("export"));
+
+	if (shared() || path.isEmpty() || format < FZN_RPC_FOLDER_MBOX || format > FZN_RPC_FOLDER_ICS)
+		return false;
+	if (folder != QLatin1String("top"))
+		id = QByteArray::fromHex(folder.toLatin1());
+	if (id.size() != 32)
+		return false;
+	/* THE NODE WRITES IT, as an attachment saved (sec 1643): a plain path
+	 * made whole, a picked place staged and copied out. */
+	if (!fzn_picked_uri(where))
+		where = QFileInfo(where).absoluteFilePath();
+	const QString node_path = fzn_stage_out(where, staged);
+	const QByteArray at = node_path.toUtf8();
+	if (node_path.isEmpty()
+	    || fzn_rpc_notes_folder_write(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
+	                                  (enum fzn_rpc_folder_format)format, at.constData(), &written, &left_out, &bytes)
+	               != FZN_RPC_OK) {
+		fail(QStringLiteral("The folder was not exported: %1")
+		             .arg(node_path.isEmpty()   ? QStringLiteral("no place to stage it")
+		                  : m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+		                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	if (!fzn_stage_out_done(where, staged)) {
+		fail(QStringLiteral("The folder was not exported: %1 could not be written.").arg(where));
+		return false;
+	}
+	say(QStringLiteral("Exported %1 %2, %3, to %4.")
+	            .arg(written)
+	            .arg(QString::fromLatin1(kinds[format][written == 1u ? 0 : 1]), fzn_size_words(bytes),
+	                 fzn_picked_name(where)));
+	/* NAMED, NOT HIDDEN: what did not go in, and why. */
+	if (left_out)
+		fail(QStringLiteral("%1 %2 not exported: %3")
+		             .arg(left_out)
+		             .arg(QString::fromLatin1(kinds[format][left_out == 1u ? 0 : 1]),
+		                  format == FZN_RPC_FOLDER_MBOX ? QStringLiteral("attachments not on this host")
+		                                                : QStringLiteral("content not here yet")));
 	return true;
 }
 
@@ -1677,6 +1773,7 @@ void fzn_notebook_view::refresh_note()
 		m_folder_row->hide();
 	}
 	m_import->setEnabled(editing);
+	m_export->setEnabled(editing);
 	m_attach->setEnabled(editing);
 	m_fetch_file->setEnabled(!m_ref.isEmpty());
 	m_save_file->setEnabled(!m_ref.isEmpty());

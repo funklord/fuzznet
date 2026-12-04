@@ -13822,6 +13822,27 @@ SABOTAGES = [
 		"a folder's mbox carries a mail as held, naming this library's files for its parts -- sec 1655",
 	),
 	(
+		"folder-ics-unwrapped",
+		'node/notes.c',
+		"\tif (format == FOLDER_ICS)\n\t\tok = file_write(&o, (const uint8_t *)calendar_head",
+		"\tif (0)\n\t\tok = file_write(&o, (const uint8_t *)calendar_head",
+		"a folder's .ics has no VCALENDAR around its events, which no calendar reads -- sec 1656",
+	),
+	(
+		"folder-ics-tasks-left-out",
+		'node/notes.c',
+		"\treturn type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK;\n}",
+		"\treturn type == FZN_NOTE_TYPE_EVENT;\n}",
+		"a folder's .ics leaves its tasks out -- sec 1656",
+	),
+	(
+		"export-kind-first-only",
+		'gui/notebook_view.cpp',
+		"\t\tif (counts[i] > counts[best])\n\t\t\tbest = i;",
+		"\t\tif (0 && counts[i] > counts[best])\n\t\t\tbest = i;",
+		"the notebook offers to export a folder of contacts as mail -- sec 1656",
+	),
+	(
 		"task-advance-count-kept",
 		'pim/alarm.c',
 		"\tif (rule.count && !(counted_len = rule_counted_down(",

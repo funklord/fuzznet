@@ -1109,16 +1109,16 @@ static int part_write(void *ctx, const fzn_mail_attachment_t *a)
 	return 0;
 }
 
-/* ---- a folder's mail as one mbox, sec 1655 ------------------------------ */
+/* ---- a folder written as one file, secs 1655-1656 ----------------------- */
 
-struct mbox_out {
+struct file_out {
 	int fd;
 	uint64_t bytes;
 };
 
-static int mbox_write(void *ctx, const uint8_t *bytes, size_t len)
+static int file_write(void *ctx, const uint8_t *bytes, size_t len)
 {
-	struct mbox_out *o = ctx;
+	struct file_out *o = ctx;
 
 	while (len) {
 		const ssize_t w = write(o->fd, bytes, len);
@@ -1134,14 +1134,14 @@ static int mbox_write(void *ctx, const uint8_t *bytes, size_t len)
 	return 1;
 }
 
-struct mbox_row {
+struct folder_row {
 	uint64_t at_ms;
 	uint32_t at;
 };
 
-static int mbox_by_date(const void *pa, const void *pb)
+static int folder_by_date(const void *pa, const void *pb)
 {
-	const struct mbox_row *a = pa, *b = pb;
+	const struct folder_row *a = pa, *b = pb;
 
 	/* OLDEST FIRST, as a mail program appends; then the id. */
 	if (a->at_ms != b->at_ms)
@@ -1149,19 +1149,38 @@ static int mbox_by_date(const void *pa, const void *pb)
 	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
 }
 
-/* `get note FOLDER mbox PATH`: the folder's mail, trashed mail left out,
- * oldest first, each as it came -- its parts set aside fetched back --
- * written to PATH as one mboxrd file, `ok WRITTEN LEFT BYTES`; LEFT the
- * mail whose parts are not on this host, not written: the form it is held
- * in names this library's files, and would not read back anywhere. The
- * view is the one `get` loaded. */
-static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uint8_t folder[FZN_TREE_ID_LEN],
-                         const char *path, char *reply, size_t cap)
+/* THE THREE A FOLDER IS WRITTEN AS, sec 1656: its mail, its address-book
+ * entries, its events and tasks. */
+enum folder_format { FOLDER_MBOX, FOLDER_VCF, FOLDER_ICS };
+
+static int folder_holds(enum folder_format format, uint16_t type)
+{
+	if (format == FOLDER_MBOX)
+		return type == FZN_NOTE_TYPE_MAIL;
+	if (format == FOLDER_VCF)
+		return type == FZN_NOTE_TYPE_PERSON;
+	return type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK;
+}
+
+/* `get note FOLDER mbox|vcf|ics PATH`, secs 1655-1656: what of the folder
+ * the format holds, trashed notes left out, oldest first, written to PATH
+ * as one file, `ok WRITTEN LEFT BYTES`. mbox: each mail as it came, its
+ * parts set aside fetched back, as mboxrd; LEFT the mail whose parts are
+ * not on this host -- the form it is held in names this library's files,
+ * and would not read back anywhere. vcf: each entry a vCard 4.0, as `get
+ * note ID vcard` writes it; ics: one VCALENDAR of each event's VEVENT and
+ * each task's VTODO, as `ical`; LEFT those whose content is not here yet,
+ * or that do not write. The view is the one `get` loaded. */
+static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
+                           const uint8_t folder[FZN_TREE_ID_LEN], enum folder_format format, const char *path,
+                           char *reply, size_t cap)
 {
 	static fzn_note_t note;
-	static char detail[96];
-	struct mbox_row *rows = NULL;
-	struct mbox_out o;
+	static char detail[96], card[FZN_NOTE_PAYLOAD_MAX * 2u];
+	static const char calendar_head[] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//fuzznet//notes//EN\r\n",
+	                  calendar_tail[] = "END:VCALENDAR\r\n";
+	struct folder_row *rows = NULL;
+	struct file_out o;
 	size_t count = 0, room = 0, i, written = 0, left_out = 0;
 	int k, ok = 1;
 
@@ -1169,14 +1188,14 @@ static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, co
 		const fzn_tree_node_t *node = &view->nodes[i];
 		fzn_note_meta_t meta;
 
-		if (node->content_type != FZN_NOTE_TYPE_MAIL || !view->mark[i]
+		if (!folder_holds(format, node->content_type) || !view->mark[i]
 		    || memcmp(node->parent, folder, FZN_TREE_ID_LEN) || fzn_notes_purge_pending(&n->store, node->id)
 		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
 		    || (meta.flags & FZN_NOTE_FLAG_TRASHED))
 			continue;
 		if (count == room) {
 			const size_t more = room ? room * 2u : 64u;
-			struct mbox_row *grown = realloc(rows, more * sizeof(*grown));
+			struct folder_row *grown = realloc(rows, more * sizeof(*grown));
 
 			if (!grown) {
 				free(rows);
@@ -1189,7 +1208,7 @@ static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, co
 		rows[count++].at = (uint32_t)i;
 	}
 	if (count)
-		qsort(rows, count, sizeof(*rows), mbox_by_date);
+		qsort(rows, count, sizeof(*rows), folder_by_date);
 	/* 0600: the mail is as private as the store it came from. */
 	o.fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	o.bytes = 0;
@@ -1197,6 +1216,8 @@ static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, co
 		free(rows);
 		return say(reply, cap, FZN_REPLY_ERROR, "cannot write that file");
 	}
+	if (format == FOLDER_ICS)
+		ok = file_write(&o, (const uint8_t *)calendar_head, sizeof(calendar_head) - 1u);
 	for (i = 0; ok && i < count; i++) {
 		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
 		fzn_note_meta_t meta;
@@ -1207,6 +1228,25 @@ static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, co
 		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
 		    || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK) {
 			left_out++;
+			continue;
+		}
+		if (format != FOLDER_MBOX) {
+			size_t card_len = 0;
+			int wrote;
+
+			if (format == FOLDER_VCF)
+				wrote = fzn_person_to_vcard(note.title, note.title_len, note.labels, note.labels_len, note.text,
+				                            note.text_len, card, sizeof(card), &card_len);
+			else
+				wrote = (node->content_type == FZN_NOTE_TYPE_TASK ? fzn_task_to_ical : fzn_event_to_ical)(
+				        note.title, note.title_len, note.labels, note.labels_len, note.text, note.text_len, card,
+				        sizeof(card), &card_len);
+			if (!wrote) {
+				left_out++;
+				continue;
+			}
+			ok = file_write(&o, (const uint8_t *)card, card_len);
+			written += ok ? 1u : 0u;
 			continue;
 		}
 		body = note.text;
@@ -1223,10 +1263,12 @@ static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, co
 			}
 			body = joined;
 		}
-		ok = fzn_mail_mboxrd(body, body_len, (int64_t)(meta.created_at_ms / 1000u), mbox_write, &o);
+		ok = fzn_mail_mboxrd(body, body_len, (int64_t)(meta.created_at_ms / 1000u), file_write, &o);
 		free(joined);
 		written += ok ? 1u : 0u;
 	}
+	if (ok && format == FOLDER_ICS)
+		ok = file_write(&o, (const uint8_t *)calendar_tail, sizeof(calendar_tail) - 1u);
 	free(rows);
 	ok = (close(o.fd) == 0) && ok;
 	if (!ok)
@@ -1235,17 +1277,32 @@ static size_t write_mbox(fzn_node_notes_t *n, const fzn_notes_store_t *store, co
 	return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
 }
 
-/* The PATH after `mbox`: absolute, as `message` takes it. */
-static size_t mbox_field(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uint8_t folder[FZN_TREE_ID_LEN],
-                         const uint8_t *at, size_t left, char *reply, size_t cap)
+/* Whether `field` names a format a folder is written as, and which. */
+static int folder_field(const uint8_t *field, size_t field_len, enum folder_format *format)
+{
+	if (is_word(field, field_len, "mbox"))
+		*format = FOLDER_MBOX;
+	else if (is_word(field, field_len, "vcf"))
+		*format = FOLDER_VCF;
+	else if (is_word(field, field_len, "ics"))
+		*format = FOLDER_ICS;
+	else
+		return 0;
+	return 1;
+}
+
+/* The PATH after the format: absolute, as `message` takes it. */
+static size_t folder_written(fzn_node_notes_t *n, const fzn_notes_store_t *store,
+                             const uint8_t folder[FZN_TREE_ID_LEN], enum folder_format format, const uint8_t *at,
+                             size_t left, char *reply, size_t cap)
 {
 	char name[512];
 
 	if (left == 0u || left >= sizeof(name) || memchr(at, '\0', left) || at[0] != '/')
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note FOLDER mbox PATH, PATH absolute");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note FOLDER mbox|vcf|ics PATH, PATH absolute");
 	memcpy(name, at, left);
 	name[left] = '\0';
-	return write_mbox(n, store, folder, name, reply, cap);
+	return write_folder(n, store, folder, format, name, reply, cap);
 }
 
 static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
@@ -1443,13 +1500,18 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		k = snprintf(detail, sizeof(detail), "%zu", po.size);
 		return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
 	}
-	/* `get note FOLDER mbox PATH`, sec 1655: its mail as one mbox. */
-	if (is_word(field, field_len, "mbox")) {
-		if (historical || store != &n->store)
-			return say(reply, cap, FZN_REPLY_ERROR, "only a folder of this user's own");
-		if (node->content_type != FZN_NOTE_TYPE_FOLDER)
-			return say(reply, cap, FZN_REPLY_ERROR, "not a folder");
-		return mbox_field(n, store, id, at, left, reply, cap);
+	/* `get note FOLDER mbox|vcf|ics PATH`, secs 1655-1656: what it holds
+	 * as one file. */
+	{
+		enum folder_format format;
+
+		if (folder_field(field, field_len, &format)) {
+			if (historical || store != &n->store)
+				return say(reply, cap, FZN_REPLY_ERROR, "only a folder of this user's own");
+			if (node->content_type != FZN_NOTE_TYPE_FOLDER)
+				return say(reply, cap, FZN_REPLY_ERROR, "not a folder");
+			return folder_written(n, store, id, format, at, left, reply, cap);
+		}
 	}
 	/* `get note ID message PATH`, sec 1640: a mail as it came, its parts
 	 * set aside fetched back into it -- the file `file` writes, whole. */
@@ -1510,15 +1572,18 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 	fzn_notes_err_t err;
 
 	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id))
-		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox PATH | parts [FROM] | part N PATH]");
-	/* THE ROOT HAS NO NOTE, but it holds mail as a folder does (sec 1655). */
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox|vcf|ics PATH | parts [FROM] | part N PATH]");
+	/* THE ROOT HAS NO NOTE, but it holds what a folder does (secs
+	 * 1655-1656). */
 	if (fzn_tree_is_root(id)) {
-		if (store != &n->store || !word(&at, &left, &w, &w_len) || !is_word(w, w_len, "mbox"))
-			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox PATH | parts [FROM] | part N PATH]");
+		enum folder_format format;
+
+		if (store != &n->store || !word(&at, &left, &w, &w_len) || !folder_field(w, w_len, &format))
+			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox|vcf|ics PATH | parts [FROM] | part N PATH]");
 		err = fzn_notes_view_load(store, view);
 		if (err != FZN_NOTES_OK)
 			return refuse(reply, cap, err);
-		return mbox_field(n, store, id, at, left, reply, cap);
+		return folder_written(n, store, id, format, at, left, reply, cap);
 	}
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)

@@ -83439,8 +83439,9 @@ message whose last line had no ending, which gains one.
   the host reads, and paging a large attachment through `get note ID text`
   would re-join it for every page.
 
-`fuzznet notes-export-mbox --parent HEX --out PATH` is the command line's
-way to it, a relative PATH made absolute where it runs. It names any mail
+`fzn_rpc_notes_folder_write` (`FZN_RPC_FOLDER_MBOX`, sec 1656) is the
+client's way to it, and `fuzznet notes-export-mbox --parent HEX --out
+PATH` the command line's, a relative PATH made absolute where it runs. It names any mail
 left out on stderr and then exits 1.
 
 **Tests:**
@@ -83456,3 +83457,60 @@ left out on stderr and then exits 1.
 - `rpc_test`: the ask and the three counts.
 - `live_events` phase g1: the root folder against a real daemon, the
   photo back in its mail.
+
+## 1656. A folder exported from the notebook, as mbox, vCard or iCalendar
+
+Sec 1655 gave a folder's mail a way out, but only from the command line.
+Address books and calendars went out only through `notes-export-vcard`
+and `notes-export-ical`. Those build the file in the client, one note at
+a time. A phone runs neither. So no view could get anything out in a
+standard format, and the notebook's import dialog offered only `.json`
+and `.ics`, hiding the `.vcf`, `.eml` and `.mbox` files the node reads.
+
+**The node writes all three.** `get note FOLDER vcf PATH` and `get note
+FOLDER ics PATH` join `mbox` (sec 1655): the same order, the same
+trashed notes left out, the same `ok WRITTEN LEFT BYTES`. Each format
+writes its own notes:
+
+- **vcf**: every address-book entry as `get note ID vcard` writes it.
+- **ics**: one VCALENDAR of every event's VEVENT and every task's VTODO,
+  as `ical` writes each. A folder with none still gets an empty
+  VCALENDAR, which a calendar reads as empty.
+- **LEFT**: an entry whose content has not arrived, or that does not
+  write.
+
+The client API is one call, `fzn_rpc_notes_folder_write` with
+`FZN_RPC_FOLDER_MBOX`, `_VCF` or `_ICS`, in place of sec 1655's
+mbox-only one.
+
+**The notebook's Export button** writes the folder open, or the top, as
+one file:
+
+- **Which format.** The save dialog offers Mail (`*.mbox`), Address book
+  (`*.vcf`) and Calendar (`*.ics`). The kind the folder lists most of is
+  chosen first, with mail winning ties, the commonest export. The filter
+  chosen decides the format, because a phone's picked document has no
+  name to read a suffix from.
+- **Where it goes.** The node writes the file. A picked place is staged
+  and copied out (sec 1532), as an attachment is saved (sec 1643).
+- **What is said.** The log says what was written, and names what was
+  left out and why.
+
+**Rejected: an export per view** (address book, calendar, mail list).
+Those views list across folders, while an export is of a place the
+person chose. A folder is what the import fills, so it is what the
+export writes.
+
+The import dialog now offers every format the node reads, and all files.
+
+**Tests:**
+
+- `notes_test`: the address book's four entries written as one `.vcf`
+  and read back as held already; the calendar's event and task as one
+  VCALENDAR, its journal and its entries no part of it, read back the
+  same; an event refused as no folder.
+- `notebook_view_test`: the kind offered first; a mail, an address book
+  and an empty calendar written, the last to a picked place through a
+  staged copy; a format past the three refused.
+- `rpc_test`: the ask for `ics`, and a fourth format refused before
+  sending.

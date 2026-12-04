@@ -486,12 +486,20 @@ int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *
  * writes: `*size` the bytes written. */
 int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size);
 
-/* A FOLDER's MAIL AS ONE MBOX, sec 1655: written by the node to `path`
- * (absolute, its own file system, as above), oldest first, mboxrd -- what
- * an import reads back. `*written` the mail written, `*left_out` those
- * whose parts are not on the node, `*bytes` the file's size. */
-int fzn_rpc_notes_mbox_write(fzn_rpc_t *c, const uint8_t folder[32], const char *path, size_t *written,
-                             size_t *left_out, uint64_t *bytes);
+/* A FOLDER AS ONE FILE, secs 1655-1656, written by the node to `path`
+ * (absolute, its own file system, as above), oldest first, what an import
+ * reads back: its mail as an mbox (mboxrd), its address-book entries as a
+ * .vcf, its events and tasks as one .ics. `folder` all zeros is the top.
+ * `*written` how many went in; `*left_out` those that could not -- a
+ * mail whose parts are not on the node, an entry whose content is not
+ * here yet; `*bytes` the file's size. */
+enum fzn_rpc_folder_format {
+	FZN_RPC_FOLDER_MBOX = 0,
+	FZN_RPC_FOLDER_VCF = 1,
+	FZN_RPC_FOLDER_ICS = 2
+};
+int fzn_rpc_notes_folder_write(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
+                               const char *path, size_t *written, size_t *left_out, uint64_t *bytes);
 /* An empty acknowledgement. `fields` is FZN_RPC_NOTES_EDIT_*; the strings are
  * read only for the fields named. */
 /* A FILE IN A FOLDER (fuzznet sec 1000): a note of type ATTACHMENT whose

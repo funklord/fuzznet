@@ -2862,7 +2862,7 @@ static int do_notes_export_mbox(const cli_opts_t *o) {
 		say("cannot make %s absolute\n", o->out);
 		return 1;
 	}
-	const int rc = fzn_rpc_notes_mbox_write(&g_call, parent, path, &written, &left_out, &bytes);
+	const int rc = fzn_rpc_notes_folder_write(&g_call, parent, FZN_RPC_FOLDER_MBOX, path, &written, &left_out, &bytes);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("wrote %zu %s, %llu bytes, to %s\n", written, written == 1u ? "mail" : "mails",
 	       (unsigned long long)bytes, path);
