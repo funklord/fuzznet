@@ -84815,7 +84815,11 @@ than losing one. Trashed, OTHER can be taken back. `fzn_person_merge`
 
 **The people view's Merge duplicates** finds entries whose names agree
 in any case and spacing, says how many ("Merge 2 duplicates"), and
-merges each into the first of its name as listed, saying the names kept.
+merges each into the first of its name whose name is not all capitals,
+else the first listed, saying the names kept. List order is byte order,
+which puts "ADA LOVELACE" from a second phone's card before "Ada
+Lovelace" (fuzzypickles, 2026-12-05), so order alone kept the worse
+written one.
 It is offered only where there are some. Same name alone is the signal.
 Two duplicates usually differ in everything else: one entry holds the
 phone, the other the email. Two different people of one name are what
@@ -84839,7 +84843,8 @@ the entries.
 - `rpc_test`: the line asked, KEEP first, and a refusal.
 - `people_view_test`: the button is not offered with no duplicates,
   offered as "Merge 2 duplicates" for two pairs in other case and
-  spacing, merges each into the first of its name, asks again, says
+  spacing, merges each into its name's first not in capitals (the capitals listed
+  first), asks again, says
   the names kept, and says a refusal.
 - Live: two vCards imported, `notes-people --ids` named them, a merge
   with itself and one with no `--from` refused, and the merge left one

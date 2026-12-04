@@ -45,10 +45,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (empty && !strncmp(line, "list people ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	/* MERGE DUPLICATES, sec 1687: two Erik Bergs and two Anna Svenssons,
-	 * in other cases and spacing, until both are merged. */
+	 * in other cases and spacing -- the capitals listed first, as byte
+	 * order puts them -- until both are merged. */
 	if (dupes && merges < 2 && !strcmp(line, "list people 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 5 0 " ID_A ",anna@example.org,,Anna%%20Svensson " ID_E ",,1,ANNA%%20SVENSSON " ID_B
+		                        "ok 5 0 " ID_E ",,1,ANNA%%20SVENSSON " ID_A ",anna@example.org,,Anna%%20Svensson " ID_B
 		                        ",,+46%%208%%20555%%200199,Erik%%20Berg " ID_D ",,+46%%2070,erik%%20%%20berg " ID_C
 		                        ",,,Old\n");
 	if (!strncmp(line, "set note ", 9u) && strstr(line, " merge ")) {
@@ -124,7 +125,7 @@ int main(int argc, char **argv)
 		if (merge)
 			merge->click();
 		CHECK(!strcmp(merged, ID_A " merge " ID_E "|" ID_B " merge " ID_D "|"),
-		      "each duplicate was not merged into the first of its name");
+		      "each duplicate was not merged into its name's first not in capitals, else its first");
 		CHECK(v.rows().size() == 3 && merge && !merge->isEnabled()
 		              && v.status() == QStringLiteral("Merged 2 duplicates: Anna Svensson, Erik Berg."),
 		      "the merged book was not asked again, or the merge not said");

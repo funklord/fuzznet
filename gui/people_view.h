@@ -44,8 +44,9 @@ public:
 	 * double-click: open the row at `row` of `rows()`; whether it was one. */
 	bool open_row(int row);
 	/* MERGE DUPLICATES, sec 1687: each set of entries sharing a name (in
-	 * any case and spacing) made one, the first listed kept and the rest
-	 * trashed by the node; how many were taken in, or -1 where the node
+	 * any case and spacing) made one, the first whose name is not all
+	 * capitals kept (else the first listed) and the rest trashed by the
+	 * node; how many were taken in, or -1 where the node
 	 * refused one. Offered only where there are some. */
 	int merge_duplicates();
 

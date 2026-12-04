@@ -122,26 +122,42 @@ bool fzn_people_view::open_row(int row)
 	return true;
 }
 
+/* A NAME WRITTEN WITH CARE, sec 1687: not all capitals, as a second
+ * phone's card often is (fuzzypickles, 2026-12-05). */
+static bool cased(const QString &name)
+{
+	return name != name.toUpper();
+}
+
 int fzn_people_view::merge_duplicates()
 {
-	QHash<QString, QString> kept, kept_name;
+	QHash<QString, int> keeper;
 	QStringList names;
 	int merged = 0, i;
 
+	/* EACH NAME's KEEPER FIRST: its first row whose name is not all
+	 * capitals, else its first. */
+	for (i = 0; i < m_list->count(); i++) {
+		const QString name = m_list->item(i)->data(ROLE_NAME).toString();
+		const QString key = name_key(name);
+
+		if (name.isEmpty())
+			continue;
+		if (!keeper.contains(key)
+		    || (cased(name) && !cased(m_list->item(keeper.value(key))->data(ROLE_NAME).toString())))
+			keeper.insert(key, i);
+	}
 	for (i = 0; i < m_list->count(); i++) {
 		const QListWidgetItem *item = m_list->item(i);
 		const QString name = item->data(ROLE_NAME).toString();
 		const QString key = name_key(name);
+		const QListWidgetItem *kept;
 		QByteArray keep, other;
 
-		if (name.isEmpty())
+		if (name.isEmpty() || keeper.value(key) == i)
 			continue;
-		if (!kept.contains(key)) {
-			kept.insert(key, item->data(Qt::UserRole).toString());
-			kept_name.insert(key, name);
-			continue;
-		}
-		keep = QByteArray::fromHex(kept.value(key).toLatin1());
+		kept = m_list->item(keeper.value(key));
+		keep = QByteArray::fromHex(kept->data(Qt::UserRole).toString().toLatin1());
 		other = QByteArray::fromHex(item->data(Qt::UserRole).toString().toLatin1());
 		if (keep.size() != 32 || other.size() != 32)
 			continue;
@@ -157,8 +173,8 @@ int fzn_people_view::merge_duplicates()
 		}
 		merged++;
 		/* SAID BY THE NAME KEPT, once however many joined it. */
-		if (!names.contains(kept_name.value(key)))
-			names << kept_name.value(key);
+		if (!names.contains(kept->data(ROLE_NAME).toString()))
+			names << kept->data(ROLE_NAME).toString();
 	}
 	refresh();
 	if (merged)

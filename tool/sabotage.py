@@ -14578,11 +14578,11 @@ SABOTAGES = [
 		'an entry merged with itself is trashed -- sec 1687',
 	),
 	(
-		'people-merge-into-first-of-book',
+		'people-merge-keeps-capitals',
 		'gui/people_view.cpp',
-		'\t\tif (!kept.contains(key)) {\n',
-		'\t\tif (kept.isEmpty()) {\n',
-		"Merge duplicates merges every entry into the book's first -- sec 1687",
+		'\t\tif (!keeper.contains(key)\n\t\t    || (cased(name) && !cased(m_list->item(keeper.value(key))->data(ROLE_NAME).toString())))\n',
+		'\t\tif (!keeper.contains(key))\n',
+		'Merge duplicates keeps the all-capitals entry a second phone wrote -- sec 1687',
 	),
 	(
 		'people-merge-offered-none',
