@@ -14011,6 +14011,20 @@ SABOTAGES = [
 		"no part's type is kept, so none is offered to the calendar -- sec 1666",
 	),
 	(
+		"prefixed-tzid-uncut",
+		'pim/alarm.c',
+		"\t\t\ttail = name[0] == '/' ? strchr(tail + 1, '/') : NULL;\n",
+		"\t\t\ttail = NULL;\n",
+		"Evolution's /freeassociation.sourceforge.net/ TZID read in the host's zone -- sec 1667",
+	),
+	(
+		"unprefixed-tzid-cut",
+		'pim/alarm.c',
+		"\t\t\ttail = name[0] == '/' ? strchr(tail + 1, '/') : NULL;\n",
+		"\t\t\ttail = strchr(tail + 1, '/');\n",
+		"a TZID with no / prefix is cut down to a zone it only contains -- sec 1667",
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

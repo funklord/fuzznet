@@ -300,6 +300,45 @@ static void test_rdates(void)
 	      "with no rule, its start and each RDATE's day, whole days");
 }
 
+/* ---- a globally unique TZID, sec 1667 ---- */
+
+/* A vendor's `/`-prefixed TZID read as the IANA zone it ends in; one that
+ * ends in none read in the floating zone, here UTC. */
+static void test_prefixed_zone(void)
+{
+	static const char *const zones[] = {
+		"/freeassociation.sourceforge.net/Europe/Stockholm",
+		"/freeassociation.sourceforge.net/Tzfile/Europe/Stockholm",
+		"/mozilla.org/20070129_1/Europe/Stockholm",
+		"\"/freeassociation.sourceforge.net/Europe/Stockholm\"",
+	};
+	char ics[512];
+	size_t i;
+
+	for (i = 0; i < sizeof(zones) / sizeof(zones[0]); i++) {
+		snprintf(ics, sizeof(ics),
+		         "BEGIN:VEVENT\r\nSUMMARY:Planning\r\nDTSTART;TZID=%s:20250310T090000\r\nEND:VEVENT\r\n", zones[i]);
+		told = 0;
+		CHECK(item(ics, 0) && fzn_item_occurrences(body, body_len, 0, NULL, 1741392000, 1741651200, occurrence, NULL) == 1u
+		              && starts[0] == 1741593600,
+		      "a vendor's prefixed TZID read as Stockholm: 09:00 is 08:00 UTC");
+	}
+	told = 0;
+	CHECK(item("BEGIN:VEVENT\r\nSUMMARY:Planning\r\nDTSTART;TZID=/example.org/Nowhere/At/All:20250310T090000\r\n"
+	           "END:VEVENT\r\n",
+	           0)
+	              && fzn_item_occurrences(body, body_len, 0, NULL, 1741392000, 1741651200, occurrence, NULL) == 1u
+	              && starts[0] == 1741597200,
+	      "one ending in no zone read in the floating zone");
+	told = 0;
+	CHECK(item("BEGIN:VEVENT\r\nSUMMARY:Planning\r\nDTSTART;TZID=Nowhere/Europe/Stockholm:20250310T090000\r\n"
+	           "END:VEVENT\r\n",
+	           0)
+	              && fzn_item_occurrences(body, body_len, 0, NULL, 1741392000, 1741651200, occurrence, NULL) == 1u
+	              && starts[0] == 1741597200,
+	      "and one without the prefix is not cut: its name is the zone's or none");
+}
+
 /* ---- an alarm dismissed or put off, sec 1665 ---- */
 
 /* A daily lunch with an alarm fifteen minutes before and one at its end:
@@ -487,6 +526,7 @@ int main(void)
 	test_occurrences();
 	test_rdates();
 	test_put_off();
+	test_prefixed_zone();
 	test_task_advance();
 	test_birthdays();
 	if (failures) {

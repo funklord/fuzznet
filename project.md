@@ -84020,3 +84020,35 @@ part and a text part. It checks that:
   once;
 - a later mail's part, with a higher SEQUENCE and the meeting moved,
   replaces the meeting held, and the report says so.
+
+## 1667. A vendor's `/` TZID read as the zone it names
+
+RFC 5545 sec 3.2.19 lets a TZID open with `/` to say it is globally
+unique rather than a local name. Several clients use that form with a
+vendor's path and the IANA name at the end:
+
+- Evolution and libical write
+  `/freeassociation.sourceforge.net/Europe/Stockholm`, and sometimes
+  `.../Tzfile/Europe/Stockholm`;
+- older Thunderbird wrote `/mozilla.org/20070129_1/Europe/Berlin`.
+
+`fzn_tz_load` refuses a leading `/`, by design, so that a TZID cannot
+name a file outside the zone tree (sec 1620). So every such time was
+read in the host's own zone. A meeting at 09:00 Stockholm, held on a
+host in London, sat an hour off.
+
+**Such a TZID is now tried tail by tail, longest first.** Each tail
+starts after a `/`, and the first one that is a zone is used. The
+safety check is still `fzn_tz_load`'s own, since each tail is just
+another name it judges. A TZID without the prefix is not cut: it names
+a zone or nothing, as before. One whose tails are none of them is read
+in the floating zone, as an unknown name always was.
+
+The Windows names Outlook writes are a different matter. They need a
+mapping table, and that waits on the holder (sec 0).
+
+**Tests:** `alarm_test` reads a meeting at 09:00 under four TZIDs: the
+Evolution form, its `Tzfile` variant, the Mozilla form, and the
+Evolution form quoted. Each puts the meeting at 08:00 UTC. A prefixed
+TZID ending in no zone, and an unprefixed name with a zone inside it,
+are both read in the floating zone.

@@ -102,12 +102,24 @@ static int64_t instant(const fzn_content_time_t *t, int64_t wall, const uint8_t 
 	if (t->utc)
 		return wall;
 	if (tzid_len && tzid_len < sizeof(name)) {
+		const char *tail = name;
+
 		memcpy(name, tzid, tzid_len);
 		name[tzid_len] = '\0';
-		if (fzn_tz_load(name, &zone) == FZN_TZ_OK) {
-			at = fzn_tz_to_utc(&zone, wall);
-			fzn_tz_free(&zone);
-			return at;
+		/* A GLOBALLY UNIQUE TZID, sec 1667 (RFC 5545 sec 3.2.19's `/`
+		 * prefix): a vendor's path ending in the zone's IANA name, as
+		 * `/freeassociation.sourceforge.net/Europe/Stockholm` (Evolution,
+		 * libical) or `/mozilla.org/20070129_1/Europe/Berlin`. Each
+		 * shorter tail is tried, longest first, until one is a zone. */
+		while (tail) {
+			if (fzn_tz_load(tail, &zone) == FZN_TZ_OK) {
+				at = fzn_tz_to_utc(&zone, wall);
+				fzn_tz_free(&zone);
+				return at;
+			}
+			tail = name[0] == '/' ? strchr(tail + 1, '/') : NULL;
+			if (tail)
+				tail++;
 		}
 	}
 	return floating ? fzn_tz_to_utc(floating, wall) : wall;
