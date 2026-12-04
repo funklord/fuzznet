@@ -439,6 +439,12 @@ int fzn_rpc_tasks(fzn_rpc_t *c, int all, fzn_rpc_agenda_row_t *rows, size_t cap,
  * by its note's id: `set note ID done|undone`. */
 int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done);
 
+/* AN ALARM PUT OFF `seconds`, or with 0 dismissed (fuzznet sec 1665), by
+ * its event's or task's note id: `set note ID snooze SECONDS|dismiss`.
+ * Each of the item's alarms is acknowledged now; a snooze rings
+ * `seconds` on, at most 99999999 (the node reads eight digits). */
+int fzn_rpc_alarm_put_off(fzn_rpc_t *c, const uint8_t id[32], uint32_t seconds);
+
 /* THE ADDRESS BOOK (fuzznet sec 1646): every entry, by name, read page
  * after page into `rows` as the tasks are. `email` and `phone` are the
  * preferred one or else the first, empty for none. */

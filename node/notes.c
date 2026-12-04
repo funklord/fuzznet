@@ -644,6 +644,57 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 			return say(reply, cap, FZN_REPLY_ERROR, "the task's fields do not read");
 		return set_text(n, id, marked, marked_len, reply, cap);
 	}
+	/* AN ALARM DISMISSED, or PUT OFF for SECONDS, sec 1665: `set note ID
+	 * dismiss|snooze SECONDS`, each alarm of the event or task
+	 * acknowledged, a snooze added that rings SECONDS on. */
+	if (is_word(field, field_len, "dismiss") || is_word(field, field_len, "snooze")) {
+		static uint8_t scratch[FZN_NOTE_TEXT_MAX], put[FZN_NOTE_TEXT_MAX];
+		static fzn_note_t note;
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		char stem[ID_HEX + 1u];
+		size_t idx = 0, put_len = 0, k;
+		int64_t seconds = 0, when;
+		int got;
+
+		if (is_word(field, field_len, "snooze")) {
+			if (!word(&at, &left, &w, &w_len) || left || w_len > 8u)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID snooze SECONDS");
+			for (k = 0; k < w_len; k++) {
+				if (w[k] < '0' || w[k] > '9')
+					return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID snooze SECONDS");
+				seconds = seconds * 10 + (w[k] - '0');
+			}
+			if (seconds < 1)
+				return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID snooze SECONDS");
+		} else if (left) {
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID dismiss");
+		}
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		node = find(n, id, &idx);
+		if (!node)
+			return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+		if (node->content_type != FZN_NOTE_TYPE_EVENT && node->content_type != FZN_NOTE_TYPE_TASK)
+			return say(reply, cap, FZN_REPLY_ERROR, "not an event or a task");
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK)
+			return say(reply, cap, FZN_REPLY_ERROR, "the item does not read");
+		err = read_note(n, &n->store, node, &meta, &note);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		when = now(n) ? (int64_t)(now(n) / 1000u) : (int64_t)time(NULL);
+		hex_of(id, FZN_TREE_ID_LEN, stem);
+		stem[ID_HEX] = '\0';
+		got = fzn_alarm_put_off(note.text, note.text_len, node->content_type == FZN_NOTE_TYPE_TASK, when,
+		                        seconds ? when + seconds : 0, stem, scratch, sizeof(scratch), put, sizeof(put),
+		                        &put_len);
+		if (got < 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "no alarm");
+		if (!got)
+			return say(reply, cap, FZN_REPLY_ERROR, "the item's alarms do not read or fit");
+		return set_text(n, id, put, put_len, reply, cap);
+	}
 	if (is_word(field, field_len, "title")) {
 		memset(&with, 0, sizeof(with));
 		with.title = at;

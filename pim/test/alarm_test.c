@@ -300,6 +300,67 @@ static void test_rdates(void)
 	      "with no rule, its start and each RDATE's day, whole days");
 }
 
+/* ---- an alarm dismissed or put off, sec 1665 ---- */
+
+/* A daily lunch with an alarm fifteen minutes before and one at its end:
+ * put off ten minutes as the first rings, the snooze rings and the end's
+ * alarm still does; dismissed, the snooze is gone; the next day rings. */
+static void test_put_off(void)
+{
+	static const char lunch[] =
+	        "BEGIN:VEVENT\r\nUID:lunch@x\r\nSUMMARY:Lunch\r\nDTSTART:20300101T120000Z\r\nDTEND:20300101T130000Z\r\n"
+	        "RRULE:FREQ=DAILY;COUNT=2\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Lunch\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nUID:at-end@x\r\nTRIGGER;RELATED=END:PT0S\r\nEND:VALARM\r\n"
+	        "END:VEVENT\r\n";
+	static const char none[] = "BEGIN:VEVENT\r\nSUMMARY:Quiet\r\nDTSTART:20300101T120000Z\r\nEND:VEVENT\r\n";
+	static uint8_t put[8192], again[8192], work[8192];
+	static char ics[8192];
+	const int64_t rang = 1893498300, now = rang + 10, until = now + 600;
+	size_t put_len = 0, again_len = 0, ics_len = 0, which = 9;
+	int64_t fire = 0;
+
+	CHECK(item(lunch, 0) && fzn_alarm_next(body, body_len, 0, NULL, rang - 1, &fire, &which) && fire == rang,
+	      "the lunch's first alarm rings at 11:45");
+	CHECK(fzn_alarm_put_off(body, body_len, 0, now, until, "stem", work, sizeof(work), put, sizeof(put),
+	                        &put_len)
+	                      == 1
+	              && fzn_alarm_next(put, put_len, 0, NULL, now, &fire, &which) && fire == until && which == 2u,
+	      "put off ten minutes, a third alarm rings at 11:55:10");
+	CHECK(fzn_event_to_ical((const uint8_t *)"Lunch", 5u, NULL, 0u, put, put_len, ics, sizeof(ics), &ics_len)
+	              && strstr(ics, "ACKNOWLEDGED:20300101T114510Z\r\n") && strstr(ics, "UID:stem-1\r\n")
+	              && strstr(ics, "RELATED-TO;RELTYPE=SNOOZE:stem-1\r\n")
+	              && strstr(ics, "RELATED-TO;RELTYPE=SNOOZE:at-end@x\r\n")
+	              && strstr(ics, "TRIGGER;VALUE=DATE-TIME:20300101T115510Z\r\n") && !strstr(ics, "UID:stem-2"),
+	      "written out: each alarm acknowledged, the first given a UID, the snooze related to both");
+	CHECK(fzn_alarm_next(put, put_len, 0, NULL, 0, &fire, &which) && fire == until,
+	      "an acknowledged alarm does not ring again, even asked from before it");
+	CHECK(fzn_alarm_next(put, put_len, 0, NULL, until, &fire, &which) && fire == 1893502800 && which == 1u,
+	      "after the snooze, the end's alarm at 13:00");
+	CHECK(fzn_alarm_put_off(put, put_len, 0, until + 5, 0, "stem", work, sizeof(work), again, sizeof(again),
+	                        &again_len)
+	                      == 1
+	              && fzn_event_to_ical((const uint8_t *)"Lunch", 5u, NULL, 0u, again, again_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && !strstr(ics, "SNOOZE") && !strstr(ics, "UID:stem-2") && strstr(ics, "UID:stem-1\r\n")
+	              && strstr(ics, "ACKNOWLEDGED:20300101T115515Z\r\n") && !strstr(ics, "T114510Z"),
+	      "dismissed once the snooze rang: the snooze gone, the stamp moved on, the UID kept");
+	CHECK(fzn_alarm_next(again, again_len, 0, NULL, 1893502800, &fire, &which) && fire == 1893584700 && which == 0u,
+	      "the next day's alarm rings");
+	CHECK(fzn_alarm_put_off(body, body_len, 0, now, now, "stem", work, sizeof(work), put, sizeof(put),
+	                        &put_len)
+	              == 0,
+	      "put off to now refused");
+	CHECK(item(none, 0)
+	              && fzn_alarm_put_off(body, body_len, 0, now, until, "stem", work, sizeof(work), put,
+	                                   sizeof(put), &put_len)
+	                         == -1
+	              && fzn_alarm_put_off(body, body_len, 0, now, 0, "stem", work, sizeof(work), put, sizeof(put),
+	                                   &put_len)
+	                         == -1,
+	      "an event with no alarm has none to put off or dismiss");
+}
+
 /* ---- a repeating task done, sec 1647 ---- */
 
 static uint8_t moved[8192], scratch[8192];
@@ -425,6 +486,7 @@ int main(void)
 	test_absolute_and_task();
 	test_occurrences();
 	test_rdates();
+	test_put_off();
 	test_task_advance();
 	test_birthdays();
 	if (failures) {

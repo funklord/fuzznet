@@ -120,6 +120,19 @@ static void test_the_tasks_are_read(void)
 		      "a task was not marked not done");
 		CHECK(fzn_rpc_task_done(&c, id, 1) != FZN_RPC_OK, "a refusal was taken");
 	}
+	/* PUT OFF AND DISMISSED, sec 1665. */
+	{
+		struct script d = { { "ok", "ok", "error no alarm" }, 0, 3, 0, { { 0 } } };
+		static const uint8_t id[32] = { 0xaa };
+
+		on(&c, &d);
+		CHECK(fzn_rpc_alarm_put_off(&c, id, 600) == FZN_RPC_OK
+		              && !strcmp(d.asked[0], "set note aa00000000000000000000000000000000000000000000000000000000000000 snooze 600"),
+		      "an alarm was not put off by its item's id");
+		CHECK(fzn_rpc_alarm_put_off(&c, id, 0) == FZN_RPC_OK && !strcmp(d.asked[1] + 73, " dismiss"),
+		      "an alarm was not dismissed");
+		CHECK(fzn_rpc_alarm_put_off(&c, id, 60) != FZN_RPC_OK, "a refusal was taken");
+	}
 }
 
 /* `list people INDEX`, fuzznet sec 1646: ID,EMAIL,PHONE,NAME, paged, an

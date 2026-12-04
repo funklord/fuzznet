@@ -7,6 +7,7 @@
 #include "person.h"
 #include "task.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* WALKED THIS FAR at most for one alarm: a rule's occurrences past it are
@@ -370,6 +371,37 @@ static int trigger_of(const uint8_t *lines, size_t n, int *absolute, int64_t *va
 	return 0;
 }
 
+/* An alarm's line named `name`, any case, read into `l` (its value in
+ * `buf`). 1, or 0 for none that reads. */
+static int alarm_line(const uint8_t *lines, size_t n, const char *name, fzn_content_line_t *l, uint8_t *buf,
+                      size_t cap)
+{
+	size_t at = 0;
+
+	while (at < n) {
+		size_t from = at, sub = 0;
+
+		while (at < n && lines[at] != '\n')
+			at++;
+		if (fzn_content_line_next(lines + from, at - from, &sub, buf, cap, l) == FZN_CONTENT_LINE_OK
+		    && fzn_content_line_is(l, name))
+			return 1;
+		at++;
+	}
+	return 0;
+}
+
+/* An alarm's ACKNOWLEDGED, a UTC date-time, as an instant. */
+static int acknowledged_of(const uint8_t *lines, size_t n, int64_t *at)
+{
+	static uint8_t buf[512];
+	fzn_content_line_t l;
+	fzn_content_time_t t;
+
+	return alarm_line(lines, n, "ACKNOWLEDGED", &l, buf, sizeof(buf))
+	       && fzn_content_line_time(l.value, l.value_len, &t) && t.utc && t.has_time && wall_of(&t, at);
+}
+
 int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
                    int64_t *fire, size_t *which)
 {
@@ -404,13 +436,17 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 	}
 	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
 		int absolute, from_end;
-		int64_t value, at = 0;
+		int64_t value, at = 0, floor = after, acked;
 
 		if (f.kind != (task ? FZN_TASK_ALARM : FZN_EVENT_ALARM))
 			continue;
 		alarm++;
 		if (!trigger_of(f.value, f.value_len, &absolute, &value, &from_end))
 			continue;
+		/* ACKNOWLEDGED, sec 1665 (RFC 9074): what it rang for up to
+		 * then was dismissed, and does not ring again. */
+		if (acknowledged_of(f.value, f.value_len, &acked) && acked > floor)
+			floor = acked;
 		if (absolute) {
 			at = value;
 		} else if (task && from_end) {
@@ -420,7 +456,7 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 			if (!have_end || !wall_of(&end, &due_wall))
 				continue;
 			at = instant(&end, due_wall, it.end_tz, it.end_tz_len, floating) + value;
-			if (at <= after)
+			if (at <= floor)
 				continue;
 		} else if (have_start) {
 			/* EACH OCCURRENCE in turn, its rule's and its RDATEs'
@@ -439,7 +475,7 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 				if (moved && moved(moved_ctx, when))
 					continue;
 				when += value + (from_end ? (own >= 0 ? own : length) : 0);
-				if (when > after) {
+				if (when > floor) {
 					at = when;
 					break;
 				}
@@ -449,7 +485,7 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 		} else {
 			continue;
 		}
-		if (at > after && (!found || at < best)) {
+		if (at > floor && (!found || at < best)) {
 			best = at;
 			*which = alarm - 1u;
 			found = 1;
@@ -852,4 +888,167 @@ size_t fzn_person_birthdays(const uint8_t *body, size_t len, const fzn_tz_t *flo
 			break;
 	}
 	return told;
+}
+
+/* ---- an alarm dismissed or put off, sec 1665 ----------------------------- */
+
+/* `now` as `YYYYMMDDTHHMMSSZ`. */
+static void stamp_utc(int64_t now, char out[17])
+{
+	const int64_t days = now / 86400, secs = now % 86400;
+	const int64_t z = days + 719468, era = z / 146097;
+	const int64_t doe = z - era * 146097;
+	const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	const int64_t mp = (5 * doy + 2) / 153;
+	const int64_t d = doy - (153 * mp + 2) / 5 + 1;
+	const int64_t m = mp < 10 ? mp + 3 : mp - 9;
+	const int64_t y = yoe + era * 400 + (m <= 2);
+	char wide[64];
+
+	/* WIDE ENOUGH for any int, so the compiler need not prove the
+	 * fields' ranges; a time from year 0 to 9999 fills 16. */
+	(void)snprintf(wide, sizeof(wide), "%04d%02d%02dT%02d%02d%02dZ", (int)y, (int)m, (int)d, (int)(secs / 3600),
+	               (int)((secs / 60) % 60), (int)(secs % 60));
+	memcpy(out, wide, 16u);
+	out[16] = '\0';
+}
+
+/* A raw alarm line's name, up to its first `;` or `:`, is `name`, any case. */
+static int raw_named(const uint8_t *line, size_t n, const char *name)
+{
+	size_t i, len = strlen(name);
+
+	if (n <= len || (line[len] != ';' && line[len] != ':'))
+		return 0;
+	for (i = 0; i < len; i++)
+		if ((line[i] | 0x20) != (name[i] | 0x20))
+			return 0;
+	return 1;
+}
+
+/* Whether an alarm is a snooze, its RELATED-TO's RELTYPE=SNOOZE. */
+static int is_snooze(const uint8_t *lines, size_t n)
+{
+	static uint8_t buf[1024];
+	fzn_content_line_t l;
+	const fzn_content_param_t *rel;
+	const uint8_t *v;
+	size_t vn, k = 0;
+
+	if (!alarm_line(lines, n, "RELATED-TO", &l, buf, sizeof(buf)))
+		return 0;
+	rel = fzn_content_line_param(&l, "RELTYPE");
+	if (!rel || !fzn_content_line_param_value(rel, &k, &v, &vn) || vn != 6u)
+		return 0;
+	for (k = 0; k < 6u; k++)
+		if ((v[k] | 0x20) != ("snooze"[k]))
+			return 0;
+	return 1;
+}
+
+/* `a` then `bn` bytes of `b` onto `buf`, a line apart from what is there.
+ * 0 past `cap`. */
+static int put_line(uint8_t *buf, size_t cap, size_t *len, const char *a, const uint8_t *b, size_t bn)
+{
+	const size_t an = strlen(a), need = (*len ? 1u : 0u) + an + bn;
+
+	if (*len + need > cap)
+		return 0;
+	if (*len)
+		buf[(*len)++] = '\n';
+	memcpy(buf + *len, a, an);
+	*len += an;
+	if (bn)
+		memcpy(buf + *len, b, bn);
+	*len += bn;
+	return 1;
+}
+
+int fzn_alarm_put_off(const uint8_t *body, size_t len, int task, int64_t now, int64_t until, const char *uid_stem,
+                      uint8_t *scratch, size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
+{
+	static uint8_t lines[8192], snooze[8192];
+	const int kind = task ? FZN_TASK_ALARM : FZN_EVENT_ALARM;
+	fzn_item_builder_t b;
+	fzn_item_field_t f;
+	char when[17], uid[160];
+	size_t i, snooze_len = 0, alarms = 0;
+	int related = 0;
+
+	if (!fzn_item_valid(body, len) || !out_len || !uid_stem || now < 0 || (until && until <= now))
+		return 0;
+	stamp_utc(now, when);
+	fzn_item_begin(&b, scratch, scratch_cap);
+	if (until) {
+		char at[17];
+
+		stamp_utc(until, at);
+		if (!put_line(snooze, sizeof(snooze), &snooze_len, "ACTION:DISPLAY", NULL, 0u)
+		    || !put_line(snooze, sizeof(snooze), &snooze_len, "DESCRIPTION:Reminder", NULL, 0u)
+		    || !put_line(snooze, sizeof(snooze), &snooze_len, "TRIGGER;VALUE=DATE-TIME:", (const uint8_t *)at, 16u))
+			return 0;
+	}
+	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+		size_t at = 0, lines_len = 0;
+		int has_uid = 0, absolute, from_end;
+		int64_t value;
+		const int snoozed = f.kind == kind && is_snooze(f.value, f.value_len);
+
+		if (f.kind != kind) {
+			fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
+			continue;
+		}
+		alarms++;
+		/* A SNOOZE THAT HAS RUNG goes once dismissed (RFC 9074 sec 5). */
+		if (snoozed && trigger_of(f.value, f.value_len, &absolute, &value, &from_end) && absolute && value <= now)
+			continue;
+		/* ITS LINES, a stale ACKNOWLEDGED left out. */
+		while (at < f.value_len) {
+			size_t from = at;
+
+			while (at < f.value_len && f.value[at] != '\n')
+				at++;
+			if (raw_named(f.value + from, at - from, "UID")) {
+				const uint8_t *colon = memchr(f.value + from, ':', at - from);
+				const size_t un = colon ? (size_t)(f.value + at - colon - 1) : 0u;
+
+				has_uid = 1;
+				if (!snoozed && un && un < sizeof(uid)) {
+					memcpy(uid, colon + 1, un);
+					uid[un] = '\0';
+					if (until && !put_line(snooze, sizeof(snooze), &snooze_len, "RELATED-TO;RELTYPE=SNOOZE:",
+					                       (const uint8_t *)uid, un))
+						return 0;
+					related = 1;
+				}
+			}
+			if (at > from && !raw_named(f.value + from, at - from, "ACKNOWLEDGED")
+			    && !put_line(lines, sizeof(lines), &lines_len, "", f.value + from, at - from))
+				return 0;
+			at++;
+		}
+		/* ONE TO RELATE TO: an alarm with no UID is given one. */
+		if (!has_uid && !snoozed) {
+			const int un = snprintf(uid, sizeof(uid), "%s-%u", uid_stem, (unsigned)alarms);
+
+			if (un <= 0 || (size_t)un >= sizeof(uid)
+			    || !put_line(lines, sizeof(lines), &lines_len, "UID:", (const uint8_t *)uid, (size_t)un)
+			    || (until && !put_line(snooze, sizeof(snooze), &snooze_len, "RELATED-TO;RELTYPE=SNOOZE:",
+			                           (const uint8_t *)uid, (size_t)un)))
+				return 0;
+			related = 1;
+		}
+		if (!put_line(lines, sizeof(lines), &lines_len, "ACKNOWLEDGED:", (const uint8_t *)when, 16u))
+			return 0;
+		fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, lines, lines_len);
+	}
+	if (!alarms)
+		return -1;
+	if (until) {
+		if (!related)
+			return -1;
+		fzn_item_add(&b, kind, 0u, NULL, 0u, snooze, snooze_len);
+	}
+	return fzn_item_finish(&b, out, cap, out_len);
 }

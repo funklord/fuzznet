@@ -96,4 +96,14 @@ size_t fzn_person_birthdays(const uint8_t *body, size_t len, const fzn_tz_t *flo
 int fzn_task_advance(const uint8_t *body, size_t len, uint8_t *scratch, size_t scratch_cap, uint8_t *out, size_t cap,
                      size_t *out_len);
 
+/* AN ALARM DISMISSED, or PUT OFF, sec 1665 (RFC 9074): each of the item's
+ * alarms acknowledged at `now` -- what it rang for up to then does not
+ * ring again -- and a snooze alarm that has rung taken away. With `until`
+ * after `now`, a snooze alarm added that rings then, RELATED-TO each alarm
+ * put off by its UID; an alarm with none is given `UID_STEM-N`. Every
+ * other field kept. 1 with the item in `out`, 0 where the item does not
+ * read or does not fit, -1 where it has no alarm to put off. */
+int fzn_alarm_put_off(const uint8_t *body, size_t len, int task, int64_t now, int64_t until, const char *uid_stem,
+                      uint8_t *scratch, size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len);
+
 #endif /* FZN_PIM_ALARM_H */

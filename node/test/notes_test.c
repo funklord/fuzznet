@@ -2434,6 +2434,36 @@ static void test_import_vcard(void)
 			      "trashed, it rings not: the soonest is the one before (sec 1637)");
 			snprintf(tline, sizeof(tline), "set note %s untrash", early);
 			CHECK(ask(tline) == FZN_REPLY_OK, "fixture: back from the trash");
+			/* PUT OFF AND DISMISSED, sec 1665: as the early one rings,
+			 * ten minutes on; then dismissed once the snooze rang. */
+			{
+				const uint64_t was = clock_ms;
+				char want[96];
+
+				clock_ms = 1893402010000u;
+				snprintf(tline, sizeof(tline), "set note %s snooze 600", early);
+				snprintf(want, sizeof(want), "1893402610 %s 1", early);
+				CHECK(ask(tline) == FZN_REPLY_OK && ask("get alarm 1893402010") == FZN_REPLY_OK
+				              && !strcmp(detail_of(), want),
+				      "put off ten minutes: the snooze is the soonest, the item's second alarm");
+				CHECK(ask("get alarm 0") == FZN_REPLY_OK && !strcmp(detail_of(), want),
+				      "and the alarm put off rings not again, asked from before it");
+				clock_ms = 1893402700000u;
+				snprintf(tline, sizeof(tline), "set note %s dismiss", early);
+				CHECK(ask(tline) == FZN_REPLY_OK && ask("get alarm 0") == FZN_REPLY_OK
+				              && !strncmp(detail_of(), "1893499200 ", 11u),
+				      "dismissed after the snooze rang: neither rings, the soonest is the one after");
+				clock_ms = was;
+				snprintf(tline, sizeof(tline), "set note %s snooze 0", early);
+				CHECK(ask(tline) == FZN_REPLY_MALFORMED, "a snooze of no time refused");
+				snprintf(tline, sizeof(tline), "set note %s snooze 10 more", early);
+				CHECK(ask(tline) == FZN_REPLY_MALFORMED, "a snooze with more after refused");
+				snprintf(tline, sizeof(tline), "set note %s dismiss now", early);
+				CHECK(ask(tline) == FZN_REPLY_MALFORMED, "a dismiss with more after refused");
+				snprintf(tline, sizeof(tline), "set note %s snooze 60", folder);
+				CHECK(ask(tline) == FZN_REPLY_ERROR && strstr(detail_of(), "not an event"),
+				      "a folder has no alarm to put off");
+			}
 		}
 		CHECK(ask("get alarm x") == FZN_REPLY_MALFORMED, "an instant that is no number refused");
 		CHECK(unlink(cal) == 0, "cleanup: alarms");

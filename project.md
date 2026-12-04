@@ -83918,3 +83918,66 @@ It checks March's five occurrences in order with their ends, the next
 alarm landing on the PERIOD, its end alarm at the PERIOD's end, and
 nothing after the excepted date. A second event with no rule and two
 date RDATEs gives three whole days.
+
+## 1665. An alarm put off or dismissed
+
+A host said an alarm once, as it came (sec 1632), and the person could
+do nothing back. They could not put it off ten minutes, and could not
+say they had seen it. A host running fuzznet keeps its alarms in the
+items themselves, so the answer belongs in the item too. That way it
+travels to this user's other hosts, and to any calendar the item is
+exported to. RFC 9074 defines the standard form, and this follows it:
+
+- **Dismissed:** every VALARM of the item gains `ACKNOWLEDGED`, now in
+  UTC, replacing any it had. An alarm does not ring for an instant at or
+  before its ACKNOWLEDGED, so the dismissal holds however the item is
+  asked about later. A repeating item's later occurrences still ring.
+- **Put off:** dismissed as above, plus a new VALARM that rings at the
+  chosen instant (`TRIGGER;VALUE=DATE-TIME`), with
+  `RELATED-TO;RELTYPE=SNOOZE` naming each alarm it was put off from by
+  that alarm's UID. An alarm with no UID is given one, the note id and
+  its place among the item's alarms. That id is unique to this note,
+  and it is kept from then on.
+- **A snooze that has rung goes when the item is next dismissed or put
+  off**, as RFC 9074 sec 5 asks. One not yet rung is acknowledged and
+  stays.
+
+`set note ID dismiss` and `set note ID snooze SECONDS` (one to eight
+digits) take an event or a task. They are refused for any other note,
+and say `no alarm` for an item with none. The node's own clock says
+when "now" is. Clients call `fzn_rpc_alarm_put_off(c, id, seconds)`,
+with 0 to dismiss.
+
+`fzn_notebook_view::put_off_alarm(id, seconds)` serves the host's
+notification. The notification is the host's, by sec 1638, and so are
+its Snooze and Dismiss buttons. The view takes the id the alarm
+callback was handed, asks the node, and says the result in its status
+line.
+
+**What a dismissal does not do:** it does not silence a host that has
+already said the alarm, since each host says it as it comes. It does
+not bring back an alarm missed while a host was down either. Those are
+still not said at start (sec 1632).
+
+**Tests:**
+
+- `alarm_test` builds a daily lunch with an alarm fifteen minutes
+  before and one at its end. Put off as the first rings, the snooze
+  rings ten minutes on. Written out, each alarm is acknowledged, the
+  first is given a UID, and the snooze is related to both. Asked from
+  before, the acknowledged alarm does not ring again, and the end's
+  still does. Dismissed after the snooze rang, the snooze is gone, the
+  stamp has moved on and the UID is kept. The next day rings. A snooze
+  to now is refused, and an item with no alarm says so.
+- `notes_test` snoozes the early event through the node verb as it
+  rings, finds the snooze the soonest alarm, dismisses it after it
+  rang, and finds the next alarm soonest. It also checks that a
+  snooze of no time, words after either verb, and a folder are all
+  refused.
+- `rpc_test` checks the two lines asked and a refusal taken.
+- `notebook_view_test` checks:
+  - an event with no alarm is refused, with the reason;
+  - once given an alarm, it is put off and the item shows
+    ACKNOWLEDGED and the snooze;
+  - it is then dismissed;
+  - a bad id or time is refused.

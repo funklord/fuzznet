@@ -1134,6 +1134,26 @@ bool fzn_notebook_view::mark_done(bool done)
 	return true;
 }
 
+bool fzn_notebook_view::put_off_alarm(const QString &id, int seconds)
+{
+	QString why;
+
+	if (id.size() != 64 || seconds < 0 || seconds > 99999999)
+		return false;
+	if (ask(seconds ? QStringLiteral("set note %1 snooze %2").arg(id).arg(seconds)
+	                : QStringLiteral("set note %1 dismiss").arg(id),
+	        &why)
+	    != 1) {
+		fail(QStringLiteral("The alarm was not put off: %1").arg(why));
+		return false;
+	}
+	const QString line = seconds ? QStringLiteral("Alarm put off %1 minute(s).").arg((seconds + 59) / 60)
+	                             : QStringLiteral("Alarm dismissed.");
+	say(line);
+	set_status(line);
+	return true;
+}
+
 void fzn_notebook_view::say(const QString &line)
 {
 	if (m_log)

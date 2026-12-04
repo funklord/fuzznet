@@ -925,6 +925,19 @@ static void test_an_alarm_is_said(void)
 	CHECK(told == 1 && told_id == id && told_title == QStringLiteral("Ring the bell"),
 	      "the alarm handed to the host with the note's title");
 	CHECK(w.status() == QStringLiteral("Alarm: Ring the bell"), "and said in the status line");
+	/* PUT OFF AND DISMISSED, sec 1665, as the host's notification asks. */
+	CHECK(!w.put_off_alarm(id, 600) && w.status().contains(QStringLiteral("no alarm")),
+	      "an event with no alarm has none to put off, and says so");
+	w.findChild<QPlainTextEdit *>()->setPlainText(
+	        QStringLiteral("start: 20300101T120000Z\nalarm: ACTION:DISPLAY\\nTRIGGER:-PT15M"));
+	CHECK(w.save(), "fixture: given an alarm");
+	CHECK(w.put_off_alarm(id, 600) && w.status() == QStringLiteral("Alarm put off 10 minute(s)."),
+	      "put off ten minutes, said");
+	CHECK(w.open_note(id) && w.body_text().contains(QStringLiteral("ACKNOWLEDGED:"))
+	              && w.body_text().contains(QStringLiteral("RELTYPE=SNOOZE")),
+	      "the alarm acknowledged and a snooze beside it");
+	CHECK(w.put_off_alarm(id, 0) && w.status() == QStringLiteral("Alarm dismissed."), "dismissed, said");
+	CHECK(!w.put_off_alarm(QStringLiteral("cafe"), 60) && !w.put_off_alarm(id, -1), "no id, or no time, refused");
 }
 
 /* A TASK MARKED DONE, and not again, sec 1641. */

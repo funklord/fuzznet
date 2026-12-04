@@ -101,6 +101,12 @@ public:
 	/* THE OPEN TASK marked done, or not, by the node (sec 1641): whether
 	 * it took it. */
 	bool mark_done(bool done);
+	/* AN ALARM PUT OFF `seconds`, or with 0 dismissed (sec 1665), by the
+	 * note id the alarm callback was handed: the host's notification
+	 * calls it from its own Snooze and Dismiss. Each of the item's alarms
+	 * is acknowledged, so the dismissal travels with the note to this
+	 * user's other hosts. Whether the node took it. */
+	bool put_off_alarm(const QString &id, int seconds);
 	/* THE OPEN MAIL's ATTACHMENT `index`, as the attachments chooser lists
 	 * them (sec 1643), written out alone by the node to `path` -- empty to
 	 * ask with a file dialog, named as the sender named it. Whether it was
