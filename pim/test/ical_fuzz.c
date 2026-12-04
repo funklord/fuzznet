@@ -151,7 +151,7 @@ static void show(const char *whose, const struct occ *o)
 
 static int fail(uint32_t seed, const char *what, const char *ics)
 {
-	printf("ical_fuzz: seed %lu: %s\n%s\n", (unsigned long)seed, what, ics);
+	printf("ical_fuzz: FAILED on seed %lu: %s\n%s\n", (unsigned long)seed, what, ics);
 	return 1;
 }
 
