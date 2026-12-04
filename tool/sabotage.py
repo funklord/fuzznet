@@ -13997,13 +13997,6 @@ SABOTAGES = [
 		"the button does not say what a part is added to -- sec 1666",
 	),
 	(
-		"import-part-name-held",
-		'gui/notebook_view.cpp',
-		"\t\tnode_path = staged.fileName();\n\t\tQFile::remove(node_path);\n",
-		"\t\tnode_path = staged.fileName();\n",
-		"an invitation's part is never added: the node will not write over the reserved name -- sec 1666",
-	),
-	(
 		"part-types-unlisted",
 		'gui/notebook_view.cpp',
 		"\t\tm_part_types << QString::fromUtf8(parts[i].type).toLower();\n",

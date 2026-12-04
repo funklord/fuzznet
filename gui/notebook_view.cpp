@@ -1048,14 +1048,13 @@ bool fzn_notebook_view::import_part(int index)
 	if (!m_is_mail || shared() || idb.size() != 32 || index < 0 || index >= m_part_types.size()
 	    || part_adds_to(m_part_types.value(index)).isEmpty())
 		return false;
-	/* THE NODE WRITES IT to a fresh name in the cache -- reserved, then
-	 * freed, since the node writes no file over one (sec 1569) -- which it
-	 * then imports and the QTemporaryFile removes. */
+	/* THE NODE WRITES IT over a fresh name reserved in the cache (sec
+	 * 1569), truncating it, which it then imports and the QTemporaryFile
+	 * removes. */
 	QString node_path;
 	if (staged.open()) {
 		staged.close();
 		node_path = staged.fileName();
-		QFile::remove(node_path);
 	}
 	const QByteArray at = node_path.toUtf8();
 	if (node_path.isEmpty()
