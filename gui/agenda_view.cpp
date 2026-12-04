@@ -18,6 +18,12 @@
 /* A WEEK's OCCURRENCES at most: past it the rest are counted, not shown. */
 #define ROWS_MAX 2000u
 
+/* WHAT A ROW HOLDS beside its note's id (Qt::UserRole): its start, as the
+ * node gave it, and its type -- 6 an event, 7 a task, 5 a birthday. */
+#define ROLE_START (Qt::UserRole + 1)
+#define ROLE_TYPE (Qt::UserRole + 2)
+#define TYPE_EVENT 6
+
 /* A CANCELLED ROW, sec 1661: struck through, and said in its text, since
  * a strike is not read aloud. */
 static void strike(QListWidgetItem *row)
@@ -40,6 +46,9 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_previous = new QPushButton(QStringLiteral("Previous week"), this);
 	m_today = new QPushButton(QStringLiteral("This week"), this);
 	m_next = new QPushButton(QStringLiteral("Next week"), this);
+	m_skip = new QPushButton(QStringLiteral("Skip this one"), this);
+	m_skip->setObjectName(QStringLiteral("skip_occurrence"));
+	m_skip->setEnabled(false);
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
 	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
@@ -50,6 +59,7 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	bar->addWidget(m_previous);
 	bar->addWidget(m_today);
 	bar->addWidget(m_next);
+	bar->addWidget(m_skip);
 	outer->addWidget(m_week);
 	outer->addLayout(bar);
 	outer->addWidget(m_list, 1);
@@ -57,6 +67,14 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_week(); });
 	connect(m_today, &QPushButton::clicked, this, [this]() { this_week(); });
 	connect(m_next, &QPushButton::clicked, this, [this]() { next_week(); });
+	connect(m_skip, &QPushButton::clicked, this, [this]() { skip_row(m_list->currentRow()); });
+	/* OFFERED FOR AN EVENT's ROW only: a task moves on when done (sec
+	 * 1647), and a birthday is the address book's. */
+	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
+		const QListWidgetItem *item = m_list->item(row);
+
+		m_skip->setEnabled(item && item->data(ROLE_TYPE).toInt() == TYPE_EVENT);
+	});
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
 	m_monday = QDate::currentDate().addDays(1 - QDate::currentDate().dayOfWeek());
@@ -141,6 +159,8 @@ bool fzn_agenda_view::refresh()
 		if (r.cancelled)
 			strike(row);
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
+		row->setData(ROLE_START, (qlonglong)r.start);
+		row->setData(ROLE_TYPE, (int)r.type);
 		m_list->addItem(row);
 	}
 	m_status->setText(total == 0       ? QStringLiteral("Nothing this week.")
@@ -158,6 +178,34 @@ bool fzn_agenda_view::open_row(int row)
 		return false;
 	if (m_open)
 		m_open(id);
+	return true;
+}
+
+bool fzn_agenda_view::skip_row(int row)
+{
+	const QListWidgetItem *item = m_list->item(row);
+	QByteArray id;
+	qint64 start;
+	QString what;
+
+	if (!item || item->data(ROLE_TYPE).toInt() != TYPE_EVENT)
+		return false;
+	id = QByteArray::fromHex(item->data(Qt::UserRole).toString().toLatin1());
+	start = item->data(ROLE_START).toLongLong();
+	what = item->text();
+	if (id.size() != 32)
+		return false;
+	if (fzn_rpc_occurrence_skip(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()), start)
+	    != FZN_RPC_OK) {
+		m_status->setText(QStringLiteral("Not skipped: %1").arg(m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+		                                                                       : QString::fromUtf8(
+		                                                                                 fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	refresh();
+	m_status->setText(QStringLiteral("Skipped %1 on %2.")
+	                          .arg(what, QLocale().toString(QDateTime::fromSecsSinceEpoch(start).toLocalTime().date(),
+	                                                        QStringLiteral("dddd d MMMM"))));
 	return true;
 }
 

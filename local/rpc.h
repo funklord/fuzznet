@@ -445,6 +445,11 @@ int fzn_rpc_task_done(fzn_rpc_t *c, const uint8_t id[32], int done);
  * Each of the item's alarms is acknowledged now; a snooze rings
  * `seconds` on, at most 99999999 (the node reads eight digits). */
 int fzn_rpc_alarm_put_off(fzn_rpc_t *c, const uint8_t id[32], uint32_t seconds);
+/* ONE OCCURRENCE OF A REPEATING EVENT SKIPPED (fuzznet sec 1670), by its
+ * note's id and the occurrence's `start` as an agenda row gives it: `set
+ * note ID skip START`. Refused for an event that does not repeat, and for
+ * a start no occurrence has. */
+int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start);
 
 /* THE ADDRESS BOOK (fuzznet sec 1646): every entry, by name, read page
  * after page into `rows` as the tasks are. `email` and `phone` are the

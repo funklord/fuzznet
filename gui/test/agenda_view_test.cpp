@@ -4,7 +4,8 @@
  * holds something under its heading, an instant, a meeting with its end
  * and a whole day; the next week asked as its own window; a week with
  * nothing said so; a row opened handing its note's id to the host, a
- * heading opening nothing; and a node that does not answer.
+ * heading opening nothing; an event's occurrence skipped, offered for an
+ * event's row alone; and a node that does not answer.
  */
 
 #include "../agenda_view.h"
@@ -12,6 +13,7 @@
 #include <QApplication>
 #include <QListWidget>
 #include <QLocale>
+#include <QPushButton>
 
 #include <stdio.h>
 #include <string.h>
@@ -52,6 +54,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 2 0 1898845200,1898848800,2,6," ID_A ",Standup "
 		                        "1898985600,1899072000,3,6," ID_B ",Offsite\n");
+	/* SKIP THIS ONE, sec 1670: the lunch repeats, the early one not. */
+	if (!strcmp(line, "set note " ID_B " skip 1893500100"))
+		return (size_t)snprintf(reply, cap, "ok\n");
+	if (!strcmp(line, "set note " ID_A " skip 1893402000"))
+		return (size_t)snprintf(reply, cap, "error the event does not repeat\n");
 	if (!strncmp(line, "list agenda ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
@@ -95,6 +102,28 @@ int main(int argc, char **argv)
 	}
 	opened.clear();
 	CHECK(!v.open_row(0) && opened.isEmpty(), "a day's heading opened something");
+	/* SKIP THIS ONE, sec 1670. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *skip = v.findChild<QPushButton *>(QStringLiteral("skip_occurrence"));
+
+		CHECK(list && skip, "fixture: the list and Skip this one");
+		if (list && skip) {
+			list->setCurrentRow(3);
+			CHECK(skip->isEnabled(), "an event's row did not offer Skip this one");
+			list->setCurrentRow(5);
+			CHECK(!skip->isEnabled(), "a task's row offered Skip this one");
+			list->setCurrentRow(0);
+			CHECK(!skip->isEnabled(), "a heading offered Skip this one");
+		}
+		asked[0] = '\0';
+		CHECK(!v.skip_row(5) && !v.skip_row(0) && asked[0] == '\0', "a task's row or a heading asked to skip");
+		CHECK(v.skip_row(3) && !strcmp(asked, "list agenda 1893369600 1893974400 0")
+		              && v.status() == QStringLiteral("Skipped 12:15–13:15  Lunch, Anna on Tuesday 1 January."),
+		      "the lunch was not skipped by its id and start, the week asked again and the skip said");
+		CHECK(!v.skip_row(1) && v.status() == QStringLiteral("Not skipped: the event does not repeat"),
+		      "an event that does not repeat was not refused aloud");
+	}
 	CHECK(v.next_week() && !strcmp(asked, "list agenda 1893974400 1894579200 0") && v.rows().isEmpty()
 	              && v.status() == QStringLiteral("Nothing this week."),
 	      "the next week was not its own window, said empty");

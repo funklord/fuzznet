@@ -137,6 +137,18 @@ static void test_the_tasks_are_read(void)
 		      "an alarm was not dismissed");
 		CHECK(fzn_rpc_alarm_put_off(&c, id, 60) != FZN_RPC_OK, "a refusal was taken");
 	}
+	/* ONE OCCURRENCE SKIPPED, sec 1670. */
+	{
+		struct script d = { { "ok", "error the event does not repeat" }, 0, 2, 0, { { 0 } } };
+		static const uint8_t id[32] = { 0xaa };
+
+		on(&c, &d);
+		CHECK(fzn_rpc_occurrence_skip(&c, id, 1930381200) == FZN_RPC_OK
+		              && !strcmp(d.asked[0], "set note aa00000000000000000000000000000000000000000000000000000000000000 skip 1930381200"),
+		      "an occurrence was not skipped by its event's id and start");
+		CHECK(fzn_rpc_occurrence_skip(&c, id, 1930381200) != FZN_RPC_OK, "a refusal was taken");
+		CHECK(fzn_rpc_occurrence_skip(&c, id, -1) != FZN_RPC_OK && d.at == 2u, "a start before 1970 asked nothing");
+	}
 }
 
 /* `list people INDEX`, fuzznet sec 1646: ID,EMAIL,PHONE,NAME, paged, an

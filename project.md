@@ -84128,3 +84128,56 @@ indents two spaces a level.
 - `rpc_test` checks that DEPTH is read, and that one that is no
   number is refused.
 - `tasks_view_test` checks the indent and the accessible text.
+
+## 1670. One occurrence of a repeating event skipped
+
+A person whose weekly meeting is off this Monday had no way to say so.
+The occurrence could be opened, but the notebook shows the event, not
+the day chosen, and deleting the event takes every week with it.
+RFC 5545 says it with an EXDATE (sec 3.8.5.1), which the occurrence
+walk already honoured on import (secs 1630, 1664). Nothing wrote one.
+
+**`set note ID skip START`** leaves out the occurrence that starts at
+START, as `list agenda` gives it in UTC seconds. It appends an EXDATE
+written the way the start is written: the wall-clock time in the
+start's TZID, `Z` for a UTC start, or a date for an all-day event. The
+match is by wall-clock time (`excluded` in `pim/alarm.c`), so a skip of
+a 09:00 Stockholm meeting in summer time is written
+`EXDATE;TZID=Europe/Stockholm:20250331T090000`, not as the UTC instant.
+The node refuses an
+event with no RRULE and no RDATE ("the event does not repeat"; delete
+it instead), and a START no occurrence has, or one skipped already.
+
+`fzn_item_skip` (`pim/alarm.h`) does the writing.
+`fzn_rpc_occurrence_skip` is the client call. The agenda view gains
+**Skip this one**, enabled only when the selected row is an event's,
+since a task moves on when done (sec 1647) and a birthday belongs to
+the address book. The agenda was the view that edited nothing (sec
+1639). It is the only one that knows which occurrence was chosen, so
+the edit is made there.
+
+**Not yet:**
+
+- An RDATE in a zone other than the start's is skipped by the
+  start's TZID. The match holds inside fuzznet, but an export names
+  the wrong zone for that one date.
+- A moved occurrence (sec 1660) is its own note with no rule, so
+  skipping it is refused. Taking it off means trashing that note, which
+  brings back the series' own occurrence. A skip of a moved occurrence
+  should write the EXDATE into the series as well.
+- There is no un-skip. The EXDATE is visible in `get note ID ical`.
+
+**Tests:**
+
+- `alarm_test` skips a Stockholm weekly meeting in winter and then
+  in summer time, and checks the written EXDATEs. It checks that a
+  second skip and a start off by a minute are refused, that an event
+  that does not repeat is refused, and that an all-day RDATE's day is
+  skipped as a date.
+- `notes_test` skips a daily standup's second day by its agenda row,
+  then checks the agenda, the EXDATE and the refusals.
+- `rpc_test` checks the line asked, a refusal, and that a negative
+  start asks nothing.
+- `agenda_view_test` checks that Skip this one is offered for an
+  event's row only, that a skip asks for the week again and says what
+  it skipped, and that a refusal is shown.

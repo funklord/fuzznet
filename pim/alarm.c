@@ -805,6 +805,54 @@ int fzn_task_advance(const uint8_t *body, size_t len, uint8_t *scratch, size_t s
 	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -1;
 }
 
+/* ---- one occurrence skipped, sec 1670 ------------------------------------ */
+
+int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                  size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
+{
+	struct occurrences o;
+	struct item it;
+	fzn_content_time_t anchor, t;
+	fzn_item_builder_t b;
+	fzn_item_field_t f;
+	int64_t wall, start, own;
+	int repeats = 0, found = 0;
+	char value[17];
+	size_t value_len, i;
+
+	if (!body || !out_len || !read_item(body, len, 0, &it) || !it.start
+	    || !fzn_content_line_time(it.start, it.start_len, &anchor))
+		return -2;
+	for (i = 0; fzn_item_field(body, len, i, &f); i++)
+		if (f.kind == FZN_EVENT_RULE || f.kind == FZN_EVENT_RDATE)
+			repeats = 1;
+	if (!repeats)
+		return -1;
+	/* THE OCCURRENCE AS THE AGENDA GAVE IT: walked in order, so one past
+	 * `at` ends the search. */
+	occurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
+	while (occurrences_next(&o, &t, &wall, &start, &own)) {
+		if (start > at)
+			break;
+		if (start == at && !excluded(body, len, 0, wall)) {
+			found = 1;
+			break;
+		}
+	}
+	if (!found)
+		return 0;
+	/* AS THE START IS WRITTEN: the same wall-clock form, its `Z` or a date. */
+	t.utc = anchor.utc;
+	t.has_time = anchor.has_time;
+	if (!(value_len = shifted(&t, 0, value)))
+		return -2;
+	fzn_item_begin(&b, scratch, scratch_cap);
+	for (i = 0; fzn_item_field(body, len, i, &f); i++)
+		fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
+	fzn_item_add(&b, FZN_EVENT_EXDATE, 0u, it.start_tz, it.start_tz_len, (const uint8_t *)value, value_len);
+	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -2;
+}
+
 /* ---- birthdays, sec 1648 -------------------------------------------------- */
 
 /* `n` digits at `s` as a number, or -1. */

@@ -106,4 +106,15 @@ int fzn_task_advance(const uint8_t *body, size_t len, uint8_t *scratch, size_t s
 int fzn_alarm_put_off(const uint8_t *body, size_t len, int task, int64_t now, int64_t until, const char *uid_stem,
                       uint8_t *scratch, size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len);
 
+/* ONE OCCURRENCE OF A REPEATING EVENT SKIPPED, sec 1670: the occurrence
+ * starting at instant `at` -- as `fzn_item_occurrences` gives it -- left
+ * out by an EXDATE written as its start is, the wall-clock time in the
+ * start's TZID, a date for an all-day one, so the event's own zone rules
+ * which day it was. Every other field kept. 1 with the event in `out`
+ * (built in `scratch`); 0 where no occurrence starts at `at`, or it is
+ * left out already; -1 for an event with no rule and no RDATE, which
+ * nothing is skipped of; -2 where the event does not read or fit. */
+int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                  size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len);
+
 #endif /* FZN_PIM_ALARM_H */

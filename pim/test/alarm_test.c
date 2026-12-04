@@ -300,6 +300,62 @@ static void test_rdates(void)
 	      "with no rule, its start and each RDATE's day, whole days");
 }
 
+/* ---- one occurrence skipped, sec 1670 ---- */
+
+/* A weekly meeting in Stockholm skipped on the 24th, then on the 31st
+ * after summer time began: each written as 09:00 in its zone, the others
+ * kept; a skip of no occurrence, or one skipped already, refused; an event
+ * that does not repeat has nothing to skip; an all-day RDATE's day skipped
+ * as a date. */
+static void test_skip(void)
+{
+	static const char weekly[] =
+	        "BEGIN:VEVENT\r\nSUMMARY:Planning\r\n"
+	        "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=Europe/Stockholm:20250310T100000\r\n"
+	        "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10\r\nEND:VEVENT\r\n";
+	static const char once[] = "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20250120\r\nEND:VEVENT\r\n";
+	static const char fair[] = "BEGIN:VEVENT\r\nSUMMARY:Fair\r\nDTSTART;VALUE=DATE:20250601\r\n"
+	                           "RDATE;VALUE=DATE:20250608,20250615\r\nEND:VEVENT\r\n";
+	static uint8_t one[8192], two[8192], work[8192];
+	static char ics[8192];
+	size_t one_len = 0, two_len = 0, ics_len = 0;
+
+	CHECK(item(weekly, 0)
+	              && fzn_item_skip(body, body_len, NULL, 1742803200, work, sizeof(work), one, sizeof(one), &one_len)
+	                         == 1,
+	      "the 24th's meeting skipped");
+	told = 0;
+	CHECK(fzn_item_occurrences(one, one_len, 0, NULL, 1740787200, 1743465600, occurrence, NULL) == 3u
+	              && starts[0] == 1741593600 && starts[1] == 1742198400 && starts[2] == 1743404400,
+	      "March then holds the 10th, the 17th and the 31st");
+	CHECK(fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, one, one_len, ics, sizeof(ics), &ics_len)
+	              && strstr(ics, "EXDATE;TZID=Europe/Stockholm:20250324T090000\r\n"),
+	      "written out as 09:00 in Stockholm, as the start is");
+	CHECK(fzn_item_skip(one, one_len, NULL, 1743404400, work, sizeof(work), two, sizeof(two), &two_len) == 1
+	              && fzn_event_to_ical((const uint8_t *)"Planning", 8u, NULL, 0u, two, two_len, ics, sizeof(ics),
+	                                   &ics_len)
+	              && strstr(ics, "EXDATE;TZID=Europe/Stockholm:20250331T090000\r\n")
+	              && strstr(ics, "EXDATE;TZID=Europe/Stockholm:20250324T090000\r\n"),
+	      "the 31st, in summer time, is 09:00 too, and the 24th's skip kept");
+	CHECK(fzn_item_skip(one, one_len, NULL, 1742803200, work, sizeof(work), two, sizeof(two), &two_len) == 0,
+	      "the 24th skipped again: nothing starts then any more");
+	CHECK(fzn_item_skip(one, one_len, NULL, 1742803200 + 60, work, sizeof(work), two, sizeof(two), &two_len) == 0,
+	      "a minute after an occurrence's start is no occurrence");
+	CHECK(item(once, 0)
+	              && fzn_item_skip(body, body_len, NULL, 1737331200, work, sizeof(work), two, sizeof(two), &two_len)
+	                         == -1,
+	      "an event that does not repeat has nothing to skip");
+	told = 0;
+	CHECK(item(fair, 0)
+	              && fzn_item_skip(body, body_len, NULL, 1749340800, work, sizeof(work), two, sizeof(two), &two_len)
+	                         == 1
+	              && fzn_item_occurrences(two, two_len, 0, NULL, 1748736000, 1751328000, occurrence, NULL) == 2u
+	              && starts[0] == 1748736000 && starts[1] == 1749945600
+	              && fzn_event_to_ical((const uint8_t *)"Fair", 4u, NULL, 0u, two, two_len, ics, sizeof(ics), &ics_len)
+	              && strstr(ics, "EXDATE;VALUE=DATE:20250608\r\n"),
+	      "an all-day RDATE's day skipped as a date");
+}
+
 /* ---- a globally unique TZID, sec 1667 ---- */
 
 /* A vendor's `/`-prefixed TZID read as the IANA zone it ends in; one that
@@ -525,6 +581,7 @@ int main(void)
 	test_absolute_and_task();
 	test_occurrences();
 	test_rdates();
+	test_skip();
 	test_put_off();
 	test_prefixed_zone();
 	test_task_advance();

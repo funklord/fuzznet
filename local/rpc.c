@@ -6694,6 +6694,17 @@ int fzn_rpc_alarm_put_off(fzn_rpc_t *c, const uint8_t id[32], uint32_t seconds) 
 	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
+int fzn_rpc_occurrence_skip(fzn_rpc_t *c, const uint8_t id[32], int64_t start) {
+	char arg[112], hex[65];
+	if (start < 0) return encode_failed(c);
+	fzn_hex_encode(id, 32, hex);
+	const int arg_len = snprintf(arg, sizeof arg, "note %s skip %lld", hex, (long long)start);
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+}
+
 /* `ID,EMAIL,PHONE,NAME`, sec 1646: a value past its room is cut, as a
  * title is. */
 static int person_row(const char *w, size_t n, fzn_rpc_person_row_t *r) {

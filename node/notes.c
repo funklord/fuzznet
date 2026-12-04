@@ -51,6 +51,8 @@ static void told_purging(void *ctx, const uint8_t id[FZN_SUBJECT_LEN]);
 static fzn_notes_err_t read_note(const fzn_node_notes_t *n, const fzn_notes_store_t *store,
                                  const fzn_tree_node_t *node, fzn_note_meta_t *meta,
                                  fzn_note_t *note);
+/* Below: the host's zone for a floating time, sec 1632. */
+static const fzn_tz_t *host_zone(void);
 
 /* Every note's payload, opened (sec 514): one at a time, read and done. */
 static uint8_t payload_buf[FZN_NOTE_PAYLOAD_MAX];
@@ -694,6 +696,48 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		if (!got)
 			return say(reply, cap, FZN_REPLY_ERROR, "the item's alarms do not read or fit");
 		return set_text(n, id, put, put_len, reply, cap);
+	}
+	/* ONE OCCURRENCE OF A REPEATING EVENT SKIPPED, sec 1670: `set note ID
+	 * skip START`, START the occurrence's instant in UTC seconds as `list
+	 * agenda` gives it, left out by an EXDATE written as the start is. */
+	if (is_word(field, field_len, "skip")) {
+		static uint8_t scratch[FZN_NOTE_TEXT_MAX], skipped[FZN_NOTE_TEXT_MAX];
+		static fzn_note_t note;
+		const fzn_tree_node_t *node;
+		fzn_note_meta_t meta;
+		size_t idx = 0, skipped_len = 0, k;
+		int64_t start = 0;
+		int got;
+
+		if (!word(&at, &left, &w, &w_len) || left || w_len > 12u)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID skip START");
+		for (k = 0; k < w_len; k++) {
+			if (w[k] < '0' || w[k] > '9')
+				return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID skip START");
+			start = start * 10 + (w[k] - '0');
+		}
+		err = fzn_notes_view_load(&n->store, view);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		node = find(n, id, &idx);
+		if (!node)
+			return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+		if (node->content_type != FZN_NOTE_TYPE_EVENT)
+			return say(reply, cap, FZN_REPLY_ERROR, "not an event");
+		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event does not read");
+		err = read_note(n, &n->store, node, &meta, &note);
+		if (err != FZN_NOTES_OK)
+			return refuse(reply, cap, err);
+		got = fzn_item_skip(note.text, note.text_len, host_zone(), start, scratch, sizeof(scratch), skipped,
+		                    sizeof(skipped), &skipped_len);
+		if (got == -1)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event does not repeat");
+		if (got == 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "no occurrence starts then");
+		if (got < 0)
+			return say(reply, cap, FZN_REPLY_ERROR, "the event's fields do not read or fit");
+		return set_text(n, id, skipped, skipped_len, reply, cap);
 	}
 	if (is_word(field, field_len, "title")) {
 		memset(&with, 0, sizeof(with));

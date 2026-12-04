@@ -6,7 +6,9 @@
  * time or "All day", its title -- in order. A repeating meeting is a row
  * each week it falls in. Previous week, This week, Next week move the
  * window. Opening a row hands its note's id to the host, which shows it in
- * the notebook; this view edits nothing.
+ * the notebook. The one edit made here is Skip this one, sec 1670: the
+ * chosen occurrence of a repeating event taken off, the rest kept -- the
+ * notebook shows the event, not which of its days was chosen.
  *
  * Times are shown in the local zone, as the host's clock is; the window is
  * the local week, asked of the node as UTC seconds.
@@ -49,6 +51,11 @@ public:
 	/* WHAT A PERSON DOES, public because a headless test cannot
 	 * double-click: open the row at `row` of `rows()`; whether it was one. */
 	bool open_row(int row);
+	/* SKIP THIS ONE, sec 1670: the occurrence at `row` of a repeating event
+	 * left out by the node; whether it was. A task's row, a birthday's or
+	 * a heading skips nothing, and the node refuses an event that does not
+	 * repeat, said in the status line. */
+	bool skip_row(int row);
 
 	/* WHAT IS ON SCREEN: the week's heading, each line of the list -- a day's
 	 * heading, or "TIME  TITLE" -- and the status line. */
@@ -65,6 +72,7 @@ private:
 	QPushButton *m_previous;
 	QPushButton *m_today;
 	QPushButton *m_next;
+	QPushButton *m_skip;
 	QListWidget *m_list;
 	QLabel *m_status;
 };

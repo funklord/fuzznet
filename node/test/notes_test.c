@@ -2524,6 +2524,51 @@ static void test_import_vcard(void)
 			      "and Hedy Lamarr's on the 9th of November");
 			CHECK(unlink(bpath) == 0, "cleanup: the birthdays");
 		}
+		/* ONE OCCURRENCE SKIPPED, sec 1670: a daily standup's second day
+		 * taken off the agenda by its start, the others kept. */
+		{
+			static const char standup[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20310303T090000Z\r\n"
+			                              "DTEND:20310303T091500Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\n"
+			                              "SUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+			char spath[96], sline[256], standup_id[65];
+			const char *row;
+			int sfd;
+
+			snprintf(spath, sizeof(spath), "/tmp/fzn-notes-skip-XXXXXX");
+			sfd = mkstemp(spath);
+			CHECK(sfd >= 0 && close(sfd) == 0 && put_file(spath, standup, sizeof(standup) - 1u),
+			      "fixture: a daily standup");
+			snprintf(sline, sizeof(sline), "add import %s %s", folder, spath);
+			CHECK(ask(sline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 ", 4u), "fixture: imported");
+			CHECK(ask("list agenda 1930262400 1930867200") == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 ", 4u),
+			      "three standups that week");
+			memset(standup_id, '0', 64u);
+			standup_id[64] = '\0';
+			if ((row = strstr(detail_of(), "1930381200,1930382100,0,6,")) != NULL)
+				memcpy(standup_id, row + 26, 64u);
+			CHECK(row != NULL, "fixture: the second day's row");
+			snprintf(sline, sizeof(sline), "set note %s skip 1930381200", standup_id);
+			CHECK(ask(sline) == FZN_REPLY_OK && ask("list agenda 1930262400 1930867200") == FZN_REPLY_OK
+			              && !strncmp(detail_of(), "2 0 1930294800,", 15u) && !has("1930381200,")
+			              && has(" 1930467600,"),
+			      "the second day skipped: the first and the third left");
+			snprintf(sline, sizeof(sline), "get note %s ical", standup_id);
+			CHECK(ask(sline) == FZN_REPLY_OK && has("EXDATE:20310304T090000Z"),
+			      "kept as an EXDATE written as the start is, in UTC");
+			snprintf(sline, sizeof(sline), "set note %s skip 1930381200", standup_id);
+			CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "no occurrence"),
+			      "skipped again: nothing starts then");
+			snprintf(sline, sizeof(sline), "set note %s skip 19303812OO", standup_id);
+			CHECK(ask(sline) == FZN_REPLY_MALFORMED, "a start that is no number refused");
+			snprintf(sline, sizeof(sline), "set note %s skip", standup_id);
+			CHECK(ask(sline) == FZN_REPLY_MALFORMED, "a skip with no start refused");
+			snprintf(sline, sizeof(sline), "set note %s skip 1930381200", folder);
+			CHECK(ask(sline) == FZN_REPLY_ERROR && strstr(detail_of(), "not an event"),
+			      "a folder has no occurrence to skip");
+			snprintf(sline, sizeof(sline), "set note %s trash", standup_id);
+			CHECK(ask(sline) == FZN_REPLY_OK, "cleanup: the standup trashed");
+			CHECK(unlink(spath) == 0, "cleanup: the standup's file");
+		}
 		/* THE TASKS, sec 1642: open ones, the dated first, the undated
 		 * newest first; one marked done leaves them, and comes back last
 		 * with `all`. */
