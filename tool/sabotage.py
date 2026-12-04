@@ -14249,6 +14249,20 @@ SABOTAGES = [
 		'an alarm with no plain TRIGGER is shown as one not yet set -- sec 1673',
 	),
 	(
+		'birthday-not-chosen',
+		'gui/notebook_view.cpp',
+		'\treturn type == FZN_NOTE_TYPE_PERSON && kind == FZN_PERSON_BIRTHDAY;\n',
+		'\treturn false;\n',
+		'a birthday is still typed -- sec 1675',
+	),
+	(
+		'birthday-dashes-lost',
+		'gui/notebook_view.cpp',
+		"\t\t                    && value_edit->text().contains(QLatin1Char('-'));\n",
+		'\t\t                    && false;\n',
+		'a dashed birthday is written undashed once moved -- sec 1675',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

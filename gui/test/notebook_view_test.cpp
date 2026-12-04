@@ -910,6 +910,48 @@ static void test_an_events_reminder_is_chosen(void)
 	CHECK(w.save(), "and saved");
 }
 
+/* A BIRTHDAY CHOSEN, sec 1675: a date alone, no time and no All day; kept
+ * dashed where it came dashed; one with no year typed. */
+static void test_a_birthday_is_chosen(void)
+{
+	QList<QWidget *> rows;
+	QDateEdit *date;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_person(QStringLiteral("Grace Hopper")), "fixture: an entry");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("birthday: 1906-12-09\nbirthday: --1209\nemail: g@x.org"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 3, "fixture: three rows");
+	if (rows.size() != 3)
+		return;
+	date = rows[0]->findChild<QDateEdit *>(QStringLiteral("field_date"));
+	CHECK(date->isVisibleTo(&w) && date->date() == QDate(1906, 12, 9)
+	              && !rows[0]->findChild<QTimeEdit *>(QStringLiteral("field_time"))->isVisibleTo(&w)
+	              && !rows[0]->findChild<QCheckBox *>(QStringLiteral("field_all_day"))->isVisibleTo(&w)
+	              && !rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "a birthday is a date alone: no time, no All day, nothing to type");
+	date->setDate(QDate(1906, 12, 10));
+	CHECK(w.body_text().startsWith(QStringLiteral("birthday: 1906-12-10\n")), "moved, and kept dashed as it came");
+	CHECK(!rows[1]->findChild<QDateEdit *>(QStringLiteral("field_date"))->isVisibleTo(&w)
+	              && rows[1]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w)
+	              && !rows[2]->findChild<QDateEdit *>(QStringLiteral("field_date"))->isVisibleTo(&w),
+	      "one with no year, and an email, stay typed");
+	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
+	rows = field_rows(w);
+	if (rows.size() == 4) {
+		QComboBox *kind = rows[3]->findChild<QComboBox *>(QStringLiteral("field_kind"));
+
+		kind->setCurrentIndex(kind->findText(QStringLiteral("birthday")));
+		rows[3]->findChild<QDateEdit *>(QStringLiteral("field_date"))->setDate(QDate(1815, 12, 10));
+	}
+	CHECK(rows.size() == 4 && w.body_text().endsWith(QStringLiteral("\nbirthday: 18151210")),
+	      "a new one written as a date");
+}
+
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
@@ -2332,6 +2374,7 @@ int main(int argc, char **argv)
 	test_an_events_times_are_chosen();
 	test_an_events_rule_is_chosen();
 	test_an_events_reminder_is_chosen();
+	test_a_birthday_is_chosen();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();

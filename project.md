@@ -84352,3 +84352,25 @@ had no verb for sec 1665's `set note ID snooze|dismiss`.
   seconds first. Those are what the two verbs name an item and an
   occurrence by. Without `--ids` the listing keeps its shape, as
   `inbox --ids` does.
+
+## 1675. A birthday chosen
+
+An address-book entry's birthday is a vCard BDAY (sec 1648). It too
+was typed into a row, the last date in the item views still typed.
+**A birthday row now offers the date chooser of sec 1671**, with no
+time and no All day, since a birthday is a day.
+
+- A birthday is read as `YYYYMMDD` or `YYYY-MM-DD`, and written back
+  in the form it came in, so a vCard 3 card's dashes survive an edit.
+  A new one is written `YYYYMMDD`.
+- **One with no year, `--1209`** (vCard 4's truncated form, which sec
+  1648 reads), stays typed. The chooser cannot say "no year", and
+  giving it one would invent an age.
+
+**Tests:** `notebook_view_test` checks these:
+
+- a dashed birthday is a date alone, with no time, no All day and
+  nothing to type;
+- moved, it is kept dashed;
+- one with no year, and an email, stay typed;
+- a new one is written as a date.

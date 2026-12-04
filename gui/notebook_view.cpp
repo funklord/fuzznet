@@ -308,6 +308,24 @@ static bool time_kind(int type, int kind)
 	return false;
 }
 
+/* A KIND HOLDING A DAY, sec 1675: an address-book entry's birthday,
+ * `YYYYMMDD` or `YYYY-MM-DD`; one with no year (`--0302`) stays typed. */
+static bool day_kind(int type, int kind)
+{
+	return type == FZN_NOTE_TYPE_PERSON && kind == FZN_PERSON_BIRTHDAY;
+}
+
+static bool day_read(const QString &v, QDate *date)
+{
+	if (v.size() == 8 && !v.contains(QLatin1Char('-')))
+		*date = QDate::fromString(v, QStringLiteral("yyyyMMdd"));
+	else if (v.size() == 10)
+		*date = QDate::fromString(v, QStringLiteral("yyyy-MM-dd"));
+	else
+		return false;
+	return date->isValid();
+}
+
 /* A KIND HOLDING A RULE, sec 1672: an event's or a task's RRULE. */
 static bool rule_kind(int type, int kind)
 {
@@ -505,8 +523,10 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		QTime time;
 		bool has_time = true, utc = false;
 		const QString v = value_edit->text();
-		const bool shown = time_kind(m_item_type, chooser->currentData().toInt())
-		                   && (v.isEmpty() || time_read(v, &date, &time, &has_time, &utc));
+		const bool is_day = day_kind(m_item_type, chooser->currentData().toInt());
+		const bool shown = is_day ? v.isEmpty() || day_read(v, &date)
+		                          : time_kind(m_item_type, chooser->currentData().toInt())
+		                                    && (v.isEmpty() || time_read(v, &date, &time, &has_time, &utc));
 		/* A RULE BY NAME, sec 1672: one of the common ones, or none yet;
 		 * any other, or Other chosen, typed. */
 		const bool is_rule = rule_kind(m_item_type, chooser->currentData().toInt());
@@ -534,6 +554,8 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		date_edit->blockSignals(true);
 		time_edit->blockSignals(true);
 		all_day->blockSignals(true);
+		if (is_day)
+			has_time = false;
 		if (shown && !v.isEmpty()) {
 			date_edit->setDate(date);
 			/* A DAY ALONE offers 09:00 when All day is unticked. */
@@ -542,19 +564,23 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 		} else if (shown) {
 			date_edit->setDate(QDate::currentDate());
 			time_edit->setTime(QTime(9, 0));
-			all_day->setChecked(false);
+			all_day->setChecked(is_day);
 		}
 		date_edit->blockSignals(false);
 		time_edit->blockSignals(false);
 		all_day->blockSignals(false);
 		date_edit->setVisible(shown);
 		time_edit->setVisible(shown && !all_day->isChecked());
-		all_day->setVisible(shown);
+		/* A BIRTHDAY is a day: no time, and nothing to untick. */
+		all_day->setVisible(shown && !is_day);
 		value_edit->setVisible(!shown && (!is_rule || typed) && (!is_alarm || alarm_typed));
 	};
-	auto write_when = [this, value_edit, date_edit, time_edit, all_day]() {
+	auto write_when = [this, chooser, value_edit, date_edit, time_edit, all_day]() {
 		const bool utc = value_edit->text().endsWith(QLatin1Char('Z'));
-		QString v = date_edit->date().toString(QStringLiteral("yyyyMMdd"));
+		/* A BIRTHDAY kept in the form it came in, dashed or not. */
+		const bool dashed = day_kind(m_item_type, chooser->currentData().toInt())
+		                    && value_edit->text().contains(QLatin1Char('-'));
+		QString v = date_edit->date().toString(dashed ? QStringLiteral("yyyy-MM-dd") : QStringLiteral("yyyyMMdd"));
 
 		if (!all_day->isChecked())
 			v += time_edit->time().toString(QStringLiteral("'T'HHmmss")) + (utc ? QStringLiteral("Z") : QString());
