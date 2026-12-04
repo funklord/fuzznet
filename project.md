@@ -84404,3 +84404,27 @@ the type word:
 - the device's own zone writes none;
 - a whole day hides the chooser;
 - a vendor's zone not in the list is shown and kept.
+
+## 1677. A task's priority chosen
+
+A task's priority (sec 1668 orders by it) was typed as a digit from 1
+to 9. **A priority row now offers None, High, Medium and Low**. These
+are RFC 5545 sec 3.8.1.9's three bands: 1 to 4 high, 5 medium, 6 to 9
+low.
+
+- A held value is shown by its band and left as it is until a band is
+  chosen. So a task another client wrote with a 2 keeps its 2, and
+  sec 1668's order keeps it ahead of a 4.
+- High writes 1, Medium 5 and Low 9. None writes no priority, so the
+  row writes no line (sec 1634).
+- A value that is no priority, a word or a 12, stays typed.
+- The chooser is an `fzn_combo_box` (sec 1357).
+
+**Tests:** `notebook_view_test` checks these:
+
+- a held 2 is shown as High and left as it is;
+- the chooser is the hooked kind;
+- a description offers no priority;
+- Low is written 9;
+- None writes no priority;
+- a word is typed.

@@ -14284,6 +14284,20 @@ SABOTAGES = [
 		'a zone chosen is not written -- sec 1676',
 	),
 	(
+		'priority-band-wrong',
+		'gui/notebook_view.cpp',
+		'\treturn p <= 4 ? 1 : p == 5 ? 2 : 3;\n',
+		'\treturn p == 1 ? 1 : p == 5 ? 2 : 3;\n',
+		'a priority of 2 is shown as Low -- sec 1677',
+	),
+	(
+		'priority-held-rewritten',
+		'gui/notebook_view.cpp',
+		'\t\tpriority->blockSignals(true);\n\t\tif (band >= 0)\n',
+		'\t\tif (band >= 0)\n',
+		'a held priority of 2 is rewritten as 1 by being shown -- sec 1677',
+	),
+	(
 		"moved-occurrence-listed",
 		'node/notes.c',
 		"\t\treturn NULL;\n\treturn moved_out;\n",

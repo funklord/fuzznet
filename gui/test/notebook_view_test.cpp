@@ -1000,6 +1000,48 @@ static void test_an_events_zone_is_chosen(void)
 	      "a vendor's zone not listed is shown and kept");
 }
 
+/* A PRIORITY CHOSEN, sec 1677: a held 2 shown as High and left as it is;
+ * Low chosen written 9; None writing none; one that is no priority typed;
+ * an event's row offering none. */
+static void test_a_tasks_priority_is_chosen(void)
+{
+	QList<QWidget *> rows;
+	QComboBox *priority;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(w.new_task(QStringLiteral("Taxes")), "fixture: a task");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("priority: 2\ndescription: the forms"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 2, "fixture: two rows");
+	if (rows.size() != 2)
+		return;
+	priority = rows[0]->findChild<QComboBox *>(QStringLiteral("field_priority"));
+	CHECK(priority && priority->isVisibleTo(&w) && priority->currentText() == QStringLiteral("High")
+	              && !rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w)
+	              && w.body_text() == QStringLiteral("priority: 2\ndescription: the forms"),
+	      "a held 2 is shown as High and left as it is");
+	CHECK(dynamic_cast<fzn_combo_box *>(priority) != nullptr, "the priority's chooser is the hooked kind (sec 1357)");
+	CHECK(!rows[1]->findChild<QComboBox *>(QStringLiteral("field_priority"))->isVisibleTo(&w),
+	      "a description offers no priority");
+	if (!priority)
+		return;
+	priority->setCurrentIndex(priority->findText(QStringLiteral("Low")));
+	CHECK(w.body_text() == QStringLiteral("priority: 9\ndescription: the forms"), "Low written as 9");
+	priority->setCurrentIndex(priority->findText(QStringLiteral("None")));
+	CHECK(w.body_text() == QStringLiteral("description: the forms"), "None writes no priority");
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("priority: urgent"));
+	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+	rows = field_rows(w);
+	CHECK(rows.size() == 1 && !rows[0]->findChild<QComboBox *>(QStringLiteral("field_priority"))->isVisibleTo(&w)
+	              && rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w),
+	      "one that is no priority is typed");
+}
+
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
@@ -2424,6 +2466,7 @@ int main(int argc, char **argv)
 	test_an_events_reminder_is_chosen();
 	test_a_birthday_is_chosen();
 	test_an_events_zone_is_chosen();
+	test_a_tasks_priority_is_chosen();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
 	test_a_mail_is_shown_read();
