@@ -4046,6 +4046,122 @@ static struct {
 	size_t which;
 } alarm_cache;
 
+/* ---- occurrences moved out of a series, sec 1660 ------------------------- */
+
+/* THE LONGEST UID an occurrence moved out is matched by; a longer one's
+ * series keeps that occurrence. */
+#define MOVED_UID_MAX 255u
+
+struct moved_one {
+	int64_t at;
+	size_t uid_len;
+	uint8_t uid[MOVED_UID_MAX];
+};
+
+/* EVERY HELD ITEM NAMING A RECURRENCE-ID, by its UID and the instant it
+ * stands in for: read once a stamp of the notes, as the alarm cache is,
+ * since the agenda and the alarms both ask it for every series. */
+static struct {
+	int valid;
+	uint64_t stamp;
+	struct moved_one *rows;
+	size_t count, cap;
+} moved;
+
+static int item_uid(const uint8_t *body, size_t len, int task, const uint8_t **uid, size_t *uid_len)
+{
+	fzn_item_field_t f;
+	size_t i;
+
+	for (i = 0; fzn_item_field(body, len, i, &f); i++)
+		if (f.kind == (task ? FZN_TASK_UID : FZN_EVENT_UID) && f.value_len) {
+			*uid = f.value;
+			*uid_len = f.value_len;
+			return 1;
+		}
+	return 0;
+}
+
+static void moved_load(fzn_node_notes_t *n)
+{
+	static fzn_note_t note;
+	const fzn_notes_store_t *store = &n->store;
+	const uint64_t stamp = store->stamp ? store->stamp(store->stamp_ctx) : 0u;
+	size_t i;
+
+	if (moved.valid && store->stamp && moved.stamp == stamp)
+		return;
+	moved.valid = 0;
+	moved.count = 0;
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return;
+	if (fzn_notes_view_load(store, view) != FZN_NOTES_OK)
+		return;
+	for (i = 0; i < view->count; i++) {
+		const fzn_tree_node_t *node = &view->nodes[i];
+		const int task = node->content_type == FZN_NOTE_TYPE_TASK;
+		fzn_note_meta_t meta;
+		const uint8_t *uid;
+		size_t uid_len;
+		int64_t at;
+
+		if ((node->content_type != FZN_NOTE_TYPE_EVENT && !task) || !view->mark[i]
+		    || fzn_notes_purge_pending(store, node->id)
+		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+		    /* A TRASHED OCCURRENCE moves nothing: the series' own one
+		     * stands again. */
+		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK
+		    || !fzn_item_recurrence_id(note.text, note.text_len, task, host_zone(), &at)
+		    || !item_uid(note.text, note.text_len, task, &uid, &uid_len) || uid_len > MOVED_UID_MAX)
+			continue;
+		if (moved.count == moved.cap) {
+			size_t cap = moved.cap ? moved.cap * 2u : 16u;
+			struct moved_one *grown = realloc(moved.rows, cap * sizeof(*grown));
+
+			if (!grown)
+				return;
+			moved.rows = grown;
+			moved.cap = cap;
+		}
+		moved.rows[moved.count].at = at;
+		moved.rows[moved.count].uid_len = uid_len;
+		memcpy(moved.rows[moved.count++].uid, uid, uid_len);
+	}
+	moved.valid = 1;
+	moved.stamp = stamp;
+}
+
+/* A SERIES, by its UID: the moved test its walk asks of each occurrence. */
+struct series {
+	const uint8_t *uid;
+	size_t uid_len;
+};
+
+static int moved_out(void *ctx, int64_t start)
+{
+	const struct series *s = ctx;
+	size_t i;
+
+	for (i = 0; i < moved.count; i++)
+		if (moved.rows[i].at == start && moved.rows[i].uid_len == s->uid_len
+		    && memcmp(moved.rows[i].uid, s->uid, s->uid_len) == 0)
+			return 1;
+	return 0;
+}
+
+/* The moved test for an item: a series with a UID, while any occurrence is
+ * moved out of anything; NULL for an item that is itself one moved out, or
+ * one with no UID to be named by. */
+static fzn_item_moved_fn series_of(const fzn_note_t *note, int task, struct series *s)
+{
+	int64_t at;
+
+	if (!moved.count || fzn_item_recurrence_id(note->text, note->text_len, task, host_zone(), &at)
+	    || !item_uid(note->text, note->text_len, task, &s->uid, &s->uid_len))
+		return NULL;
+	return moved_out;
+}
+
 /* EVERY EVENT AND TASK's next firing after `after`: the soonest into the
  * cache, and each at or before `until` to `due` (which may be NULL): how
  * many were, 0 too where the notes would not read. */
@@ -4056,6 +4172,7 @@ static size_t alarm_walk(fzn_node_notes_t *n, int64_t after, int64_t until,
 	const fzn_notes_store_t *store = &n->store;
 	size_t i, said = 0;
 
+	moved_load(n);
 	if (!view && !(view = calloc(1u, sizeof(*view))))
 		return 0;
 	alarm_cache.valid = 0;
@@ -4076,8 +4193,14 @@ static size_t alarm_walk(fzn_node_notes_t *n, int64_t after, int64_t until,
 		     * still to come. */
 		    || (meta.flags & FZN_NOTE_FLAG_TRASHED) || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK)
 			continue;
-		if (!fzn_alarm_next(note.text, note.text_len, task, host_zone(), after, &at, &w))
-			continue;
+		{
+			struct series s;
+			fzn_item_moved_fn moved_fn = series_of(&note, task, &s);
+
+			if (!fzn_alarm_next_except(note.text, note.text_len, task, host_zone(), after, moved_fn, &s, &at,
+			                           &w))
+				continue;
+		}
 		if (due && at <= until) {
 			due(ctx, node->id, at, w);
 			said++;
@@ -4234,6 +4357,7 @@ static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	if (!number_word(&at, &left, &from) || !number_word(&at, &left, &to)
 	    || (left && !number_word(&at, &left, &index)) || left || to <= from)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "list agenda FROM TO [INDEX], FROM before TO");
+	moved_load(n);
 	if (!view && !(view = calloc(1u, sizeof(*view))))
 		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the agenda");
 	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
@@ -4252,8 +4376,13 @@ static size_t list_agenda(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 		a.at = (uint32_t)i;
 		if (person)
 			(void)fzn_person_birthdays(note.text, note.text_len, host_zone(), from, to, agenda_take, &a);
-		else
-			(void)fzn_item_occurrences(note.text, note.text_len, task, host_zone(), from, to, agenda_take, &a);
+		else {
+			struct series s;
+			fzn_item_moved_fn moved_fn = series_of(&note, task, &s);
+
+			(void)fzn_item_occurrences_except(note.text, note.text_len, task, host_zone(), from, to, moved_fn,
+			                                  &s, agenda_take, &a);
+		}
 	}
 	if (a.full) {
 		free(a.rows);

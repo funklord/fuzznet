@@ -94,6 +94,70 @@ static void test_event(void)
 	CHECK(!fzn_alarm_next(body, body_len, 0, NULL, 1900000000, &fire, &which), "none after the tenth meeting");
 }
 
+/* ONE OCCURRENCE MOVED OUT, sec 1660: the instant a RECURRENCE-ID names,
+ * in its zone, and a series walked with it left out. */
+static int moved_24th(void *ctx, int64_t start)
+{
+	(void)ctx;
+	return start == 1742803200; /* 24 March, 09:00 in Stockholm */
+}
+
+static int count_one(void *ctx, int64_t start, int64_t end, int all_day)
+{
+	(void)start;
+	(void)end;
+	(void)all_day;
+	++*(int *)ctx;
+	return 0;
+}
+
+static void test_moved(void)
+{
+	static const char series[] =
+	        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Planning\r\n"
+	        "DTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=Europe/Stockholm:20250310T100000\r\n"
+	        "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10\r\nEXDATE;TZID=Europe/Stockholm:20250317T090000\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+	        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:PT0S\r\nEND:VALARM\r\n"
+	        "END:VEVENT\r\nEND:VCALENDAR\r\n";
+	static const char *const ids[] = {
+		"RECURRENCE-ID;TZID=Europe/Stockholm:20250324T090000",
+		"RECURRENCE-ID;TZID=\"Europe/Stockholm\":20250324T090000",
+		"RECURRENCE-ID:20250324T080000Z",
+	};
+	char ics[512];
+	int64_t at = 0, fire = 0;
+	size_t i, which = 9;
+	int n = 0;
+
+	for (i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+		snprintf(ics, sizeof(ics),
+		         "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p@x\r\n%s\r\n"
+		         "DTSTART;TZID=Europe/Stockholm:20250325T090000\r\nSUMMARY:Planning\r\nEND:VEVENT\r\n"
+		         "END:VCALENDAR\r\n",
+		         ids[i]);
+		CHECK(item(ics, 0) && fzn_item_recurrence_id(body, body_len, 0, NULL, &at) && at == 1742803200,
+		      "a RECURRENCE-ID names 24 March, 08:00 UTC, its zone read, quoted or not, or as UTC");
+	}
+	CHECK(item("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p@x\r\nRECURRENCE-ID;VALUE=DATE:20250324\r\n"
+	           "DTSTART;VALUE=DATE:20250325\r\nSUMMARY:Day\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+	           0)
+	              && fzn_item_recurrence_id(body, body_len, 0, NULL, &at) && at == 1742774400,
+	      "a day's RECURRENCE-ID is its midnight in the floating zone");
+	CHECK(item(series, 0) && !fzn_item_recurrence_id(body, body_len, 0, NULL, &at), "a series names none");
+	CHECK(fzn_alarm_next_except(body, body_len, 0, NULL, 1741597200, moved_24th, NULL, &fire, &which)
+	              && fire == 1743403500 && which == 0u,
+	      "a series' alarms pass over its moved occurrence: 31 March next, not the 24th");
+	CHECK(fzn_alarm_next_except(body, body_len, 0, NULL, 1741597200, NULL, NULL, &fire, &which)
+	              && fire == 1742802300,
+	      "with nothing moved, the 24th rings");
+	CHECK(fzn_item_occurrences_except(body, body_len, 0, NULL, 1741392000, 1743465600, moved_24th, NULL,
+	                                  count_one, &n)
+	                      == 2u
+	              && n == 2,
+	      "March holds the 10th and the 31st: the 17th excepted, the 24th moved out");
+}
+
 static void test_absolute_and_task(void)
 {
 	static const char absolute[] = "BEGIN:VEVENT\r\nDTSTART:20250101T130000Z\r\n"
@@ -290,6 +354,7 @@ int main(void)
 {
 	test_durations();
 	test_event();
+	test_moved();
 	test_absolute_and_task();
 	test_occurrences();
 	test_task_advance();

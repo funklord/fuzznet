@@ -13348,8 +13348,8 @@ SABOTAGES = [
 	(
 		"alarm-end-forgets-the-length",
 		'pim/alarm.c',
-		"\t\t\t\t       + (from_end ? length : 0);",
-		"\t\t\t\t       + 0;",
+		"\t\t\t\twhen += value + (from_end ? length : 0);",
+		"\t\t\t\twhen += value + 0;",
 		"an alarm at a meeting's end rings at its start -- sec 1630",
 	),
 	(
@@ -13432,8 +13432,8 @@ SABOTAGES = [
 	(
 		"occurrence-ignores-exdate",
 		'pim/alarm.c',
-		"\t\tif (excluded(body, len, task, wall) || start + (length ? length : 1) <= from)",
-		"\t\tif (start + (length ? length : 1) <= from)",
+		"\t\tif (excluded(body, len, task, wall) || start + (length ? length : 1) <= from\n",
+		"\t\tif (start + (length ? length : 1) <= from\n",
 		"a meeting cancelled for one week still shows that week -- sec 1637",
 	),
 	(
@@ -13892,6 +13892,41 @@ SABOTAGES = [
 		"one moved occurrence of a series is taken for the series, and dropped or written over it -- sec 1659",
 	),
 	(
+		"moved-occurrence-listed",
+		'node/notes.c',
+		"\t\treturn NULL;\n\treturn moved_out;\n",
+		"\t\treturn NULL;\n\treturn NULL;\n",
+		"a week moved out of a series is on the agenda twice, at its old time too -- sec 1660",
+	),
+	(
+		"moved-occurrence-rings",
+		'pim/alarm.c',
+		"\t\t\t\tif (moved && moved(moved_ctx, when))\n",
+		"\t\t\t\tif (0)\n",
+		"a series' alarm rings at the old time of an occurrence moved out of it -- sec 1660",
+	),
+	(
+		"moved-occurrence-in-window",
+		'pim/alarm.c',
+		"\t\t    || (moved && moved(moved_ctx, start)))\n",
+		"\t\t    || 0)\n",
+		"a series' occurrences include one moved out of it -- sec 1660",
+	),
+	(
+		"recurrence-id-zone-ignored",
+		'pim/alarm.c',
+		"\t\t*at = instant(&t, wall, tz, tz_len, floating);\n",
+		"\t\t*at = instant(&t, wall, NULL, 0u, floating);\n",
+		"an occurrence moved out is matched in the floating zone, not its TZID's, and the old one stays -- sec 1660",
+	),
+	(
+		"recurrence-id-quoted-zone",
+		'pim/alarm.c',
+		"\t\t\t\tif (tz_len >= 2u && tz[0] == '\"' && tz[tz_len - 1u] == '\"') {\n",
+		"\t\t\t\tif (0) {\n",
+		"a quoted TZID on a RECURRENCE-ID names no zone -- sec 1660",
+	),
+	(
 		"import-updated-unsummed",
 		'local/rpc.c',
 		"\t\tout->updated += v[6];",
@@ -14153,8 +14188,8 @@ SABOTAGES = [
 	(
 		"alarm-queue-skips-tasks",
 		'node/notes.c',
-		"\t\tif ((node->content_type != FZN_NOTE_TYPE_EVENT && !task) || !view->mark[i]\n\t\t    || fzn_notes_purge_pending(store, node->id)",
-		"\t\tif ((node->content_type != FZN_NOTE_TYPE_EVENT) || !view->mark[i]\n\t\t    || fzn_notes_purge_pending(store, node->id)",
+		"\t\tif ((node->content_type != FZN_NOTE_TYPE_EVENT && !task) || !view->mark[i]\n\t\t    || fzn_notes_purge_pending(store, node->id)\n\t\t    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK\n\t\t    /* A TRASHED ONE RINGS NOT",
+		"\t\tif ((node->content_type != FZN_NOTE_TYPE_EVENT) || !view->mark[i]\n\t\t    || fzn_notes_purge_pending(store, node->id)\n\t\t    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK\n\t\t    /* A TRASHED ONE RINGS NOT",
 		"a task's alarm never rings -- sec 1632",
 	),
 	(

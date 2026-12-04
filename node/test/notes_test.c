@@ -2299,6 +2299,12 @@ static void test_import_vcard(void)
 			CHECK(ask(rline) == FZN_REPLY_OK && !strncmp(detail_of(), "5 0", 3u) && has(",Standup")
 			              && has(",Standup%20later") && !has(",Standup%20late "),
 			      "the series as it was, beside its occurrence moved again");
+			/* THE AGENDA, sec 1660: the series' second week stands
+			 * moved, at 11:00 rather than 09:00, once. */
+			CHECK(ask("list agenda 1746057600 1748736000") == FZN_REPLY_OK && !strncmp(detail_of(), "4 0 ", 4u)
+			              && has("1746694800,") == 0 && has("1746702000,") && has(",Standup%20later")
+			              && has("1746090000,") && has("1747299600,") && has("1747904400,"),
+			      "a moved occurrence stands in for its series' own, which is not listed (sec 1660)");
 			CHECK(unlink(rpath) == 0, "cleanup: the series");
 		}
 	}

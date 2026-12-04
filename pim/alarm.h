@@ -44,6 +44,25 @@ typedef int (*fzn_item_occurrence_fn)(void *ctx, int64_t start, int64_t end, int
 size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t from,
                             int64_t to, fzn_item_occurrence_fn fn, void *ctx);
 
+/* AN OCCURRENCE MOVED OUT OF ITS SERIES, sec 1660 (RFC 5545 3.8.4.4): an
+ * item carrying a RECURRENCE-ID stands in for the occurrence of the series
+ * of its UID that would have started at the instant it names, placed in
+ * its TZID's zone or `floating`. 1 with that instant, or 0 for an item
+ * naming none. */
+int fzn_item_recurrence_id(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t *at);
+
+/* Whether a series' occurrence starting at `start` was moved out of it:
+ * nonzero leaves it out. */
+typedef int (*fzn_item_moved_fn)(void *ctx, int64_t start);
+
+/* As `fzn_item_occurrences` and `fzn_alarm_next`, each occurrence `moved`
+ * names left out as an EXDATE's is; `moved` NULL for none. */
+size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating,
+                                   int64_t from, int64_t to, fzn_item_moved_fn moved, void *moved_ctx,
+                                   fzn_item_occurrence_fn fn, void *ctx);
+int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
+                          fzn_item_moved_fn moved, void *moved_ctx, int64_t *fire, size_t *which);
+
 /* A TASK's DUE INSTANT, sec 1642: its DUE placed in its zone, a date at
  * its midnight. 1, or 0 for a task with no due day that reads. */
 int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t *due);

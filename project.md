@@ -73,7 +73,9 @@ listener port spans (`150e3106`).
   box ticks it (secs 1651, 1652, 1658); the mail as a list and the
   calendar a month at a time (secs 1653, 1654); a folder written out as
   mbox, vCard or iCalendar (secs 1655-1657); a later revision of a held
-  item's UID replacing it on import (sec 1659). Mail folders as
+  item's UID replacing it on import (sec 1659); an occurrence moved out of
+  its series standing in for it on the agenda and the alarms (sec 1660).
+  Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
   or fuzznet's own carriage), and serving CardDAV/CalDAV to phones.
@@ -83672,3 +83674,49 @@ history." The CLI's `notes-import` says the same.
   across pages.
 - A live probe ran the CLI against `fuzznetd`. A SEQUENCE 1 file
   replaced the event, and the SEQUENCE 0 file was then held.
+
+## 1660. An occurrence moved out of its series stands in for it
+
+Sec 1659 found the shape: Outlook and Google write a weekly meeting with
+one week moved as two VEVENTs of one UID. The second carries a
+RECURRENCE-ID naming the week it replaces (RFC 5545 3.8.4.4). Sec 1659
+kept the two apart on import. The agenda and the alarms still walked the
+series as though nothing had moved. So the moved week showed twice, once
+at its old time and once at its new one, and its alarm rang at the old
+time as well.
+
+**A held item with a RECURRENCE-ID stands in for its series' occurrence
+at that instant.** `fzn_item_recurrence_id` reads the instant, placed in
+its TZID's zone (quoted or not) or the floating one, a date at its
+midnight. `fzn_item_occurrences_except` and `fzn_alarm_next_except` leave
+out each occurrence a callback names, as an EXDATE's is left out. The old
+calls are those with none.
+
+**The set is read once a stamp.** The host collects every event's and
+task's (UID, instant) that moves an occurrence. It does so once per
+notes stamp (sec 928), as the alarm cache does, since the agenda and the
+alarms both ask it for every series. Each series with a UID is then
+walked with it. With nothing moved anywhere, the walk is as before.
+
+- **A trashed or purged occurrence moves nothing.** The series' own
+  occurrence stands again, which is what deleting an exception means in
+  every calendar.
+- **The series is not edited.** Writing an EXDATE into it on import was
+  the other way. It changes the user's data to say what the occurrence
+  already says, and leaves a hole if the occurrence is later deleted.
+- **A UID past 255 bytes is not matched**, so its series keeps that
+  occurrence. RFC 5545's UIDs are short in practice, and the bound keeps
+  the set's rows fixed.
+
+**Tests:**
+
+- `alarm_test` covers:
+  - a RECURRENCE-ID in Stockholm's zone, quoted or not, and in UTC,
+    each naming 08:00 UTC on 24 March;
+  - a date's RECURRENCE-ID at its midnight, and a series naming none;
+  - the weekly meeting's alarms passing over a moved 24 March to the
+    31st, and ringing on the 24th with nothing moved;
+  - March's occurrences as the 10th and the 31st.
+- `notes_test` lists May 2025's agenda after sec 1659's series and its
+  moved week. It shows four rows, the second week at 11:00 and not at
+  09:00. Without the moved test the check fails.

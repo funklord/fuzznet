@@ -217,6 +217,12 @@ static int trigger_of(const uint8_t *lines, size_t n, int *absolute, int64_t *va
 int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
                    int64_t *fire, size_t *which)
 {
+	return fzn_alarm_next_except(body, len, task, floating, after, NULL, NULL, fire, which);
+}
+
+int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
+                          fzn_item_moved_fn moved, void *moved_ctx, int64_t *fire, size_t *which)
+{
 	struct item it;
 	fzn_item_field_t f;
 	fzn_content_time_t start, end, t;
@@ -281,8 +287,12 @@ int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *fl
 				}
 				if (!wall_of(&t, &wall) || excluded(body, len, task, wall))
 					continue;
-				when = instant(&t, wall, it.start_tz, it.start_tz_len, floating) + value
-				       + (from_end ? length : 0);
+				when = instant(&t, wall, it.start_tz, it.start_tz_len, floating);
+				/* MOVED OUT, sec 1660: the occurrence standing in for
+				 * it rings for itself. */
+				if (moved && moved(moved_ctx, when))
+					continue;
+				when += value + (from_end ? length : 0);
 				if (when > after) {
 					at = when;
 					break;
@@ -308,6 +318,13 @@ int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *fl
 
 size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t from,
                             int64_t to, fzn_item_occurrence_fn fn, void *ctx)
+{
+	return fzn_item_occurrences_except(body, len, task, floating, from, to, NULL, NULL, fn, ctx);
+}
+
+size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating,
+                                   int64_t from, int64_t to, fzn_item_moved_fn moved, void *moved_ctx,
+                                   fzn_item_occurrence_fn fn, void *ctx)
 {
 	struct item it;
 	fzn_content_time_t anchor, end, t;
@@ -366,13 +383,67 @@ size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn
 		/* A RULE WALKS FORWARD: past the window, nothing later is in it. */
 		if (start >= to)
 			break;
-		if (excluded(body, len, task, wall) || start + (length ? length : 1) <= from)
+		if (excluded(body, len, task, wall) || start + (length ? length : 1) <= from
+		    || (moved && moved(moved_ctx, start)))
 			continue;
 		told++;
 		if (fn(ctx, start, start + length, all_day))
 			break;
 	}
 	return told;
+}
+
+/* ---- an occurrence moved out, sec 1660 ----------------------------------- */
+
+/* Whether a kept head names `name`: its name, any case, up to a parameter. */
+static int head_is(const uint8_t *h, size_t n, const char *name)
+{
+	size_t i, len = strlen(name);
+
+	if (n < len || (n > len && h[len] != ';'))
+		return 0;
+	for (i = 0; i < len; i++)
+		if ((h[i] | 0x20) != (name[i] | 0x20))
+			return 0;
+	return 1;
+}
+
+int fzn_item_recurrence_id(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t *at)
+{
+	fzn_item_field_t f;
+	size_t i;
+
+	if (!at)
+		return 0;
+	for (i = 0; fzn_item_field(body, len, i, &f); i++) {
+		const uint8_t *tz = NULL, *p, *end;
+		size_t tz_len = 0;
+		fzn_content_time_t t;
+		int64_t wall;
+
+		if (f.kind != (task ? FZN_TASK_OTHER : FZN_EVENT_OTHER)
+		    || !head_is(f.type, f.type_len, "RECURRENCE-ID"))
+			continue;
+		/* ITS TZID, a parameter of the head kept as it came. */
+		for (p = f.type + 13u, end = f.type + f.type_len; p + 6u <= end; p++) {
+			if (*p == ';' && (p[1] | 0x20) == 't' && (p[2] | 0x20) == 'z' && (p[3] | 0x20) == 'i'
+			    && (p[4] | 0x20) == 'd' && p[5] == '=') {
+				tz = p + 6u;
+				for (tz_len = 0; tz + tz_len < end && tz[tz_len] != ';'; tz_len++)
+					;
+				if (tz_len >= 2u && tz[0] == '"' && tz[tz_len - 1u] == '"') {
+					tz++;
+					tz_len -= 2u;
+				}
+				break;
+			}
+		}
+		if (!fzn_content_line_time(f.value, f.value_len, &t) || !wall_of(&t, &wall))
+			return 0;
+		*at = instant(&t, wall, tz, tz_len, floating);
+		return 1;
+	}
+	return 0;
 }
 
 /* ---- a task's due instant, sec 1642 -------------------------------------- */
