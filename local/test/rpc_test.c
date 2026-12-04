@@ -147,7 +147,10 @@ static void test_the_tasks_are_read(void)
 		              && !strcmp(d.asked[0], "set note aa00000000000000000000000000000000000000000000000000000000000000 skip 1930381200"),
 		      "an occurrence was not skipped by its event's id and start");
 		CHECK(fzn_rpc_occurrence_skip(&c, id, 1930381200) != FZN_RPC_OK, "a refusal was taken");
-		CHECK(fzn_rpc_occurrence_skip(&c, id, -1) != FZN_RPC_OK && d.at == 2u, "a start before 1970 asked nothing");
+		/* A LINE PAST THE SCRIPT's REPLIES is still written in `asked`, so
+		 * the slot after the last answered must stay empty. */
+		CHECK(fzn_rpc_occurrence_skip(&c, id, -1) != FZN_RPC_OK && d.asked[2][0] == '\0',
+		      "a start before 1970 asked nothing");
 	}
 }
 
