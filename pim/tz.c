@@ -448,11 +448,16 @@ fzn_tz_err_t fzn_tz_load(const char *name, fzn_tz_t *out)
 	if (err == FZN_TZ_ABSENT) {
 		static const char *const packed[] = { "/apex/com.android.tzdata/etc/tz/tzdata",
 			                              "/system/usr/share/zoneinfo/tzdata" };
-		const char *dir = getenv("TZDIR");
+		const char *dir = getenv("TZDIR"), *root = getenv("ANDROID_TZDATA_ROOT");
 		char path[512];
 		size_t i;
 
 		if (dir && dir[0] && (size_t)snprintf(path, sizeof(path), "%s/tzdata", dir) < sizeof(path)
+		    && (err = load_packed(path, name, out)) != FZN_TZ_ABSENT)
+			return err;
+		/* WHERE THIS DEVICE's ZONES ARE, Android 10 on (fuzzypickles,
+		 * 2026-12-05): the APEX, named. */
+		if (root && root[0] && (size_t)snprintf(path, sizeof(path), "%s/etc/tz/tzdata", root) < sizeof(path)
 		    && (err = load_packed(path, name, out)) != FZN_TZ_ABSENT)
 			return err;
 		for (i = 0; i < sizeof(packed) / sizeof(packed[0]); i++)
@@ -481,6 +486,11 @@ int fzn_tz_name_of_link(const char *target, char *out, size_t cap)
 }
 
 int fzn_tz_host_name(char *out, size_t cap)
+{
+	return fzn_tz_host_name_at("/etc/localtime", "/etc/timezone", out, cap);
+}
+
+int fzn_tz_host_name_at(const char *link_path, const char *name_path, char *out, size_t cap)
 {
 	const char *tz = getenv("TZ");
 	char link[512];
@@ -511,14 +521,14 @@ int fzn_tz_host_name(char *out, size_t cap)
 		}
 	}
 #endif
-	n = readlink("/etc/localtime", link, sizeof(link) - 1u);
+	n = link_path ? readlink(link_path, link, sizeof(link) - 1u) : -1;
 	if (n > 0) {
 		link[n] = '\0';
 		if (fzn_tz_name_of_link(link, out, cap))
 			return 1;
 	}
 	/* DEBIAN's OTHER RECORD of it, one line. */
-	if ((f = fopen("/etc/timezone", "r")) != NULL) {
+	if (name_path && (f = fopen(name_path, "r")) != NULL) {
 		char line[128];
 		int ok = 0;
 

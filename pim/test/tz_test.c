@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int checks, failures;
@@ -277,7 +278,7 @@ static void put_be32(uint8_t *p, uint32_t v)
 static void test_host(void)
 {
 	static const char *const packed_zones[2] = { "America/New_York", "Europe/Stockholm" };
-	char name[256], dir[256], path[300], link[512];
+	char name[256], dir[256], path[320], link[512], sub[300], records[3][300];
 	const char *tmp = getenv("TMPDIR");
 	const char *old_tz = getenv("TZ"), *old_dir = getenv("TZDIR");
 	char kept_tz[256] = "", kept_dir[256] = "";
@@ -321,7 +322,12 @@ static void test_host(void)
 	zone[0] = slurp(packed_zones[0], &len[0]);
 	zone[1] = slurp(packed_zones[1], &len[1]);
 	CHECK(mkdtemp(dir) && zone[0] && zone[1], "fixture: a directory and two zones' files");
-	(void)snprintf(path, sizeof(path), "%s/tzdata", dir);
+	/* AT etc/tz/tzdata UNDER IT, where ANDROID_TZDATA_ROOT names it. */
+	(void)snprintf(sub, sizeof(sub), "%s/etc", dir);
+	(void)mkdir(sub, 0700);
+	(void)snprintf(sub, sizeof(sub), "%s/etc/tz", dir);
+	(void)mkdir(sub, 0700);
+	(void)snprintf(path, sizeof(path), "%s/tzdata", sub);
 	if ((f = fopen(path, "wb")) != NULL && zone[0] && zone[1]) {
 		memcpy(head, "tzdata2024a", 11u);
 		put_be32(head + 12, 24u);
@@ -340,7 +346,8 @@ static void test_host(void)
 		fwrite(zone[1], 1u, len[1], f);
 		fclose(f);
 	}
-	setenv("TZDIR", dir, 1);
+	setenv("TZDIR", sub, 1);
+	unsetenv("ANDROID_TZDATA_ROOT");
 	memset(&tz, 0, sizeof(tz));
 	CHECK(fzn_tz_load("Europe/Stockholm", &tz) == FZN_TZ_OK && offset(&tz, 1736935200) == 3600
 	              && offset(&tz, 1752573600) == 7200,
@@ -353,11 +360,42 @@ static void test_host(void)
 	memset(&tz, 0, sizeof(tz));
 	CHECK(fzn_tz_load("Europe/Stock", &tz) == FZN_TZ_ABSENT && fzn_tz_load("Asia/Kolkata", &tz) == FZN_TZ_ABSENT,
 	      "a name's beginning, or a zone it does not hold, is absent");
+	/* WITH TZDIR naming a directory that holds neither, the packed file
+	 * where ANDROID_TZDATA_ROOT says. */
+	setenv("TZDIR", dir, 1);
+	memset(&tz, 0, sizeof(tz));
+	CHECK(fzn_tz_load("Europe/Stockholm", &tz) == FZN_TZ_ABSENT, "fixture: no zone where TZDIR points");
+	setenv("ANDROID_TZDATA_ROOT", dir, 1);
+	memset(&tz, 0, sizeof(tz));
+	CHECK(fzn_tz_load("Europe/Stockholm", &tz) == FZN_TZ_OK && offset(&tz, 1736935200) == 3600,
+	      "read from $ANDROID_TZDATA_ROOT/etc/tz/tzdata, as on Android 10 and later");
+	fzn_tz_free(&tz);
+	unsetenv("ANDROID_TZDATA_ROOT");
+	setenv("TZDIR", sub, 1);
 	setenv("TZ", "Europe/Stockholm", 1);
 	memset(&tz, 0, sizeof(tz));
 	CHECK(fzn_tz_load_host(&tz) == FZN_TZ_OK && offset(&tz, 1736935200) == 3600, "the host's zone loaded by name");
 	fzn_tz_free(&tz);
+	/* THE SYSTEM's TWO RECORDS, TZ unset: the link first, its name file
+	 * after, each naming another zone here so either is told apart. */
+	unsetenv("TZ");
+	(void)snprintf(records[0], sizeof(records[0]), "%s/localtime", dir);
+	(void)snprintf(records[1], sizeof(records[1]), "%s/timezone", dir);
+	CHECK(symlink("/usr/share/zoneinfo/America/New_York", records[0]) == 0
+	              && (f = fopen(records[1], "w")) != NULL && fputs("Asia/Kolkata\n", f) >= 0 && fclose(f) == 0,
+	      "fixture: a link to New York and a name file saying Kolkata");
+	CHECK(fzn_tz_host_name_at(records[0], records[1], name, sizeof(name)) && !strcmp(name, "America/New_York"),
+	      "TZ unset: the zone the link names, first");
+	CHECK(fzn_tz_host_name_at(records[1], records[1], name, sizeof(name)) && !strcmp(name, "Asia/Kolkata"),
+	      "where there is no such link, the name file's");
+	(void)snprintf(records[2], sizeof(records[2]), "%s/none", dir);
+	CHECK(!fzn_tz_host_name_at(records[2], records[2], name, sizeof(name)), "and with neither, none: UTC");
+	(void)unlink(records[0]);
+	(void)unlink(records[1]);
 	(void)unlink(path);
+	(void)rmdir(sub);
+	(void)snprintf(sub, sizeof(sub), "%s/etc", dir);
+	(void)rmdir(sub);
 	(void)rmdir(dir);
 	free(zone[0]);
 	free(zone[1]);

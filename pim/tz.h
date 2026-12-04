@@ -76,7 +76,8 @@ fzn_tz_err_t fzn_tz_read(const uint8_t *bytes, size_t len, fzn_tz_t *out);
  * /usr/share/zoneinfo: a name of letters, digits and `_+-/`, no `..` part
  * and no leading `/`, so a TZID from somebody's invitation cannot name a
  * file outside the zone tree. Where no file has it, Android's one packed
- * `tzdata` (sec 1689): `$TZDIR/tzdata`, then the APEX's and the system's. */
+ * `tzdata` (sec 1689): `$TZDIR/tzdata`, `$ANDROID_TZDATA_ROOT/etc/tz/tzdata`
+ * as bionic's host build reads, then the APEX's and the system's. */
 fzn_tz_err_t fzn_tz_load(const char *name, fzn_tz_t *out);
 
 /* THIS HOST's ZONE, sec 1689, for a floating time: TZ's where it is set
@@ -85,6 +86,10 @@ fzn_tz_err_t fzn_tz_load(const char *name, fzn_tz_t *out);
  * /etc/localtime links to, else /etc/timezone's first line. 1 with its
  * name in `out`, or 0 where none is named (TZ set empty means UTC). */
 int fzn_tz_host_name(char *out, size_t cap);
+/* The same with the system's two records at `link_path` (a link, as
+ * /etc/localtime) and `name_path` (a name, as /etc/timezone) rather than
+ * /etc's, for a test or a host with another root. */
+int fzn_tz_host_name_at(const char *link_path, const char *name_path, char *out, size_t cap);
 /* THE ZONE A LINK NAMES, its path past `zoneinfo/`, as /etc/localtime's
  * target is: 1 with it in `out`, or 0 for a path naming none. */
 int fzn_tz_name_of_link(const char *target, char *out, size_t cap);

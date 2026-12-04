@@ -84924,11 +84924,21 @@ was read in the floating zone. bionic reads `tzdata`, a 24-byte head
 part's offsets), an index of 52-byte entries (a name of up to 40 bytes,
 the TZif's offset from the data and its length) and the TZif files.
 Where no zone file has a name, `fzn_tz_load` reads it from
-`$TZDIR/tzdata`, then the APEX's
+`$TZDIR/tzdata`, then `$ANDROID_TZDATA_ROOT/etc/tz/tzdata` (set on
+Android 10 and later, fuzzypickles found), then the APEX's
 (`/apex/com.android.tzdata/etc/tz/tzdata`) and the system's
 (`/system/usr/share/zoneinfo/tzdata`). The name must match an entry
-exactly. Not yet run on a phone: the format is bionic's as read here,
-and fuzzypickles' device is where it is proved.
+exactly. The layout, the paths and the property were checked against
+AOSP bionic's `libc/tzcode/bionic.cpp` (2026-12-05): the head is
+checked by its `tzdata` prefix, the offsets are big-endian, and an
+entry's start counts from the data's offset. Not yet run on a phone.
+
+**fuzzypickles measured both on the emulator** (inbox 20261204T2146Z,
+bssh_api36, Android 16, `persist.sys.timezone` Europe/Stockholm, no
+/usr/share/zoneinfo): an event at 10:00 America/New_York landed at
+10:00 UTC, five hours off, a UTC one right. In the node's process TZ is
+unset, not empty (read from `/proc/PID/environ`), so the unset rule
+covers phones.
 
 **The tests pin TZ**, since unset it is the machine's zone now:
 `notes_test` sets UTC, as the GUI tests already did.
@@ -84936,7 +84946,12 @@ and fuzzypickles' device is where it is proved.
 **Tests:** `tz_test`: the zone a link names, relative and under
 `posix/`, and none for a path naming no zone or climbing out; TZ with
 its `:`; TZ set empty naming none; TZ unset naming what /etc/localtime
-links to on the machine running it; a packed tzdata of two zones built
+links to on the machine running it, and, with a scratch link to New
+York and a name file saying Kolkata, the link first, the file where
+there is no link, none with neither (on a machine whose two records
+agree the first check could not tell them apart, which sabotage found);
+a packed tzdata of two zones built
 in a scratch directory with no zone tree, Stockholm and New York read
 from it with their offsets, a name's beginning and a zone it does not
-hold absent; the host's zone loaded by name.
+hold absent; the same file found by `ANDROID_TZDATA_ROOT` with TZDIR
+naming an empty directory; the host's zone loaded by name.

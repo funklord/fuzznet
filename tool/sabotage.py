@@ -14475,7 +14475,7 @@ SABOTAGES = [
 	(
 		'tz-host-ignores-localtime',
 		'pim/tz.c',
-		'\tn = readlink("/etc/localtime", link, sizeof(link) - 1u);\n',
+		'\tn = link_path ? readlink(link_path, link, sizeof(link) - 1u) : -1;\n',
 		'\tn = -1;\n',
 		"TZ unset reads as UTC, not the system's zone a phone or desktop has -- sec 1689",
 	),
