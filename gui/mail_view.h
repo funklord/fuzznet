@@ -22,6 +22,7 @@
 
 #include <functional>
 
+class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -39,6 +40,8 @@ public:
 	bool refresh();
 	/* Keep only the rows holding `text`; empty keeps every row. */
 	void filter(const QString &text);
+	/* In conversations or not, sec 1662, and asked again. */
+	void set_threads(bool on);
 	/* WHAT A PERSON DOES, public because a headless test cannot tap: open
 	 * the row at `row` of `rows()`; whether it was one. */
 	bool open_row(int row);
@@ -53,6 +56,7 @@ private:
 	std::function<void(const QString &)> m_open;
 
 	QLineEdit *m_filter;
+	QCheckBox *m_threads;
 	QListWidget *m_list;
 	QLabel *m_status;
 };

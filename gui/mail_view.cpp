@@ -4,6 +4,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 
+#include <QCheckBox>
 #include <QDateTime>
 #include <QLabel>
 #include <QLineEdit>
@@ -22,6 +23,9 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_filter = new QLineEdit(this);
 	m_filter->setPlaceholderText(QStringLiteral("Find a sender or a subject"));
 	m_filter->setAccessibleName(QStringLiteral("Find in the mail"));
+	/* IN CONVERSATIONS, sec 1662: each mail before its replies. */
+	m_threads = new QCheckBox(QStringLiteral("Conversations"), this);
+	m_threads->setAccessibleName(QStringLiteral("Show the mail in conversations"));
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
 	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03); a
@@ -31,9 +35,11 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 	outer->addWidget(m_filter);
+	outer->addWidget(m_threads);
 	outer->addWidget(m_list, 1);
 	outer->addWidget(m_status);
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
+	connect(m_threads, &QCheckBox::toggled, this, [this](bool) { refresh(); });
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
 }
@@ -49,7 +55,11 @@ bool fzn_mail_view::refresh()
 	size_t count = 0, total = 0, i;
 
 	m_list->clear();
-	if (fzn_rpc_mail(&m_rpc->c, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
+	const bool threads = m_threads->isChecked();
+
+	if ((threads ? fzn_rpc_mail_threads(&m_rpc->c, found, ROWS_MAX, &count, &total)
+	             : fzn_rpc_mail(&m_rpc->c, found, ROWS_MAX, &count, &total))
+	    != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		return false;
 	}
@@ -62,7 +72,15 @@ bool fzn_mail_view::refresh()
 		                     : QStringLiteral("(no date)"));
 		parts << (r.from_len ? QString::fromUtf8(r.from, (int)r.from_len) : QStringLiteral("(no sender)"));
 		parts << (r.subject_len ? QString::fromUtf8(r.subject, (int)r.subject_len) : QStringLiteral("(no subject)"));
-		auto *row = new QListWidgetItem(parts.join(QStringLiteral("  ")));
+		/* A REPLY INDENTED by how far down it answers, eight levels at
+		 * most so a long exchange stays on a phone's screen; and said, an
+		 * indent not being read aloud. */
+		const int indent = r.depth > 8 ? 8 : r.depth;
+		auto *row = new QListWidgetItem(QString(indent * 3, QLatin1Char(' ')) + parts.join(QStringLiteral("  ")));
+		if (threads && r.depth)
+			row->setData(Qt::AccessibleTextRole, QStringLiteral("Reply, %1 down: %2")
+			                                             .arg(r.depth)
+			                                             .arg(parts.join(QStringLiteral("  "))));
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
 		m_list->addItem(row);
 	}
@@ -84,6 +102,14 @@ void fzn_mail_view::filter(const QString &text)
 
 		item->setHidden(!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive));
 	}
+}
+
+void fzn_mail_view::set_threads(bool on)
+{
+	if (m_threads->isChecked() != on)
+		m_threads->setChecked(on); /* its own signal asks again */
+	else
+		refresh();
 }
 
 bool fzn_mail_view::open_row(int row)

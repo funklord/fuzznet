@@ -166,6 +166,21 @@ static void test_the_mail_is_read(void)
 	      "a mail's id, date, sender and subject were not read");
 	on(&c, &bad);
 	CHECK(fzn_rpc_mail(&c, rows, 4, &count, &total) != FZN_RPC_OK, "a date that is none was taken");
+	/* IN CONVERSATIONS, fuzznet sec 1662: DEPTH after DATE. */
+	{
+		struct script t = { { "ok 2 0 " ID_A ",1733313600,0,Anna,Lunch " ID_B ",1733400000,1,Bo,Re%3a%20Lunch" },
+			            0, 1, 0, { { 0 } } };
+		struct script deep = { { "ok 1 0 " ID_A ",1733313600,256,Anna,Lunch" }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &t);
+		CHECK(fzn_rpc_mail_threads(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 2
+		              && !strcmp(t.asked[0], "list mail threads 0") && rows[0].depth == 0 && rows[1].depth == 1
+		              && !strcmp(rows[1].from, "Bo") && !strcmp(rows[1].subject, "Re: Lunch")
+		              && rows[1].date == 1733400000,
+		      "the mail in conversations was not asked so, or a row's depth not read beside its fields");
+		on(&c, &deep);
+		CHECK(fzn_rpc_mail_threads(&c, rows, 4, &count, &total) != FZN_RPC_OK, "a depth past 255 was taken");
+	}
 }
 
 /* `get note ID parts INDEX`, fuzznet sec 1643: SIZE,TYPE,NAME a row, `-`

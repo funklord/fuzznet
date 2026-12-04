@@ -464,8 +464,13 @@ typedef struct fzn_rpc_mail_row {
 	size_t from_len;
 	char subject[FZN_RPC_NOTES_TITLE_MAX + 1];
 	size_t subject_len;
+	uint8_t depth; /* in conversations: 0 a conversation's first mail, 1 a reply to it, ... */
 } fzn_rpc_mail_row_t;
 int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total);
+/* THE SAME IN CONVERSATIONS (fuzznet sec 1662): conversations newest first
+ * by their newest mail, each mail before its replies, the replies oldest
+ * first, `depth` how far down it answers. */
+int fzn_rpc_mail_threads(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total);
 
 /* A MAIL's ATTACHMENTS (fuzznet sec 1643): each, in the order the message
  * holds them, read page after page into `rows` as the agenda is -- the

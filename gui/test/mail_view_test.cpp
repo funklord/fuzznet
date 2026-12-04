@@ -42,6 +42,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (empty && !strncmp(line, "list mail ", 10u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	/* IN CONVERSATIONS, sec 1662: Bo's answer under Anna's lunch. */
+	if (!strcmp(line, "list mail threads 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 3 0 " ID_A ",1733313600,0,Anna,Lunch " ID_B ",1733400000,1,Bo,Re%%3a%%20Lunch " ID_C
+		                        ",1733213700,0,Grace%%20Hopper,Old\n");
 	if (!strcmp(line, "list mail 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 " ID_A ",1733313600,Anna,Lunch " ID_B
@@ -95,6 +100,18 @@ int main(int argc, char **argv)
 	CHECK(!v.open_row(9), "a row not there opened something");
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(),
 	      "a long subject does not wrap (sec 1650)");
+	v.set_threads(true);
+	CHECK(!strcmp(asked, "list mail threads 0")
+	              && v.rows()
+	                         == QStringList({ "2024-12-04 12:00  Anna  Lunch", "   2024-12-05 12:00  Bo  Re: Lunch",
+	                                          "2024-12-03 08:15  Grace Hopper  Old" })
+	              && v.findChild<QListWidget *>()
+	              && v.findChild<QListWidget *>()->item(1)->data(Qt::AccessibleTextRole).toString()
+	                         == QStringLiteral("Reply, 1 down: 2024-12-05 12:00  Bo  Re: Lunch")
+	              && v.findChild<QListWidget *>()->item(0)->data(Qt::AccessibleTextRole).isNull(),
+	      "in conversations a reply was not indented under what it answers, and said to be one");
+	v.set_threads(false);
+	CHECK(!strcmp(asked, "list mail 0") && v.rows().size() == 3, "out of conversations the list was not as before");
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("No mail."), "no mail was not said");
 	silent = 1;

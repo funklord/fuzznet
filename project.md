@@ -75,7 +75,8 @@ listener port spans (`150e3106`).
   mbox, vCard or iCalendar (secs 1655-1657); a later revision of a held
   item's UID replacing it on import (sec 1659); an occurrence moved out of
   its series standing in for it on the agenda and the alarms (sec 1660);
-  a cancelled one struck through and silent (sec 1661).
+  a cancelled one struck through and silent (sec 1661); the mail in
+  conversations (sec 1662).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -83764,3 +83765,70 @@ act: trash it.
 - `agenda_view_test` and `calendar_view_test`: a cancelled meeting and
   whole day are struck through and said, and a cancelled visit leaves
   its day unmarked.
+
+## 1662. The mail in conversations
+
+Sec 1653 listed every mail newest first, so an imported archive's
+exchanges were scattered by date. A question sat a week away from its
+answer. Mail clients since mutt and Netscape have threaded messages by
+the ids they answer (RFC 5322 3.6.4), and the headers were already held.
+
+**`list mail threads [INDEX]`** lists the same mail in conversations.
+Each row is `ID,DATE,DEPTH,FROM,SUBJECT`, DEPTH 0 for a conversation's
+first mail.
+
+- **A mail's parent** is the nearest of the ids it answers that a held
+  mail carries. Those ids are its References in order, then its
+  In-Reply-To where References do not end with it.
+  `fzn_mail_thread_ids` reads them as 64-bit hashes, keeping the last
+  16 (`FZN_MAIL_THREAD_REFS`), since the nearest are the ones that
+  matter.
+- **A mail answering one not held** starts its own conversation.
+- **A loop**, two mails answering each other, is cut where it is
+  found.
+- **The order.** Conversations go newest first, by their newest mail,
+  so an old thread with a new answer comes to the top. Within one, each
+  mail comes before its replies, and the replies go oldest first, as
+  they were written.
+
+**JWZ's threading without its merge by subject.** Netscape's algorithm
+also joins mails whose subjects match once "Re:" is taken off. That
+joins strangers who wrote "Hello" or "Invoice", and the ids already
+place every reply a client wrote.
+
+**The cost.** Sec 1653's list decides from the meta alone, opening no
+blob past its page, and conversations need every mail's headers. So a
+mail's ids are cached by its note's id and a hash of its meta record,
+which any change to the note changes. A message's headers do not
+change, so each blob is read once in a host's life, and the first
+listing of a large archive is the only slow one. New rows are sorted
+in once per listing rather than one at a time. The cache lets go of
+mail no longer held once that outweighs what is.
+
+**The client** gains `fzn_rpc_mail_threads` and a row's `depth`.
+`mail_view` gains a "Conversations" check box. A reply is indented
+three spaces a level, eight levels at most so a long exchange stays on
+a phone's screen. Its accessible text says "Reply, N down: ...", since
+an indent is not read aloud. The CLI's `notes-mail --kind threads`
+indents two spaces a level.
+
+**Tests:**
+
+- `mail_test`: References read in order across a fold; an In-Reply-To
+  that ends them is not added twice, and one they do not end with is
+  added after them; a message with neither; of twenty ids, the last 16
+  kept.
+- `mail_fuzz` checks every case's ids: within their room, none read as
+  0, and alike when asked again. It runs clean over 20000 cases plain
+  and under ASan and UBSan, the first seed now carrying folded, empty,
+  unbracketed and too many ids.
+- `notes_test` imports seven mails:
+  - a conversation of four, with a reply to a reply and a late reply;
+  - one answering a mail not held;
+  - two answering each other.
+
+  It checks the order and every depth, the loop cut, a page from the
+  second row, and an index that is no number refused.
+- `rpc_test` reads DEPTH beside the fields and refuses one past 255.
+- `mail_view_test` checks a reply indented under what it answers and
+  said to be one, and the flat list as before once switched back.

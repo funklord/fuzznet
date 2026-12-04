@@ -2604,6 +2604,58 @@ static void test_import_vcard(void)
 			CHECK(ask("list mail x") == FZN_REPLY_MALFORMED && ask("list mail 99") == FZN_REPLY_MALFORMED,
 			      "an index past the last refused");
 		}
+		/* IN CONVERSATIONS, sec 1662: a conversation of four, replies
+		 * under what they answer and oldest first; one alone; two answering
+		 * each other, the loop cut; conversations newest first. */
+		{
+			static const char talk[] =
+			        "From a Sun Dec  1 10:00:00 2024\nFrom: t@example.org\nSubject: T-root\n"
+			        "Message-ID: <a@t>\nDate: Sun, 1 Dec 2024 10:00:00 +0000\n\none\n\n"
+			        "From a Mon Dec  2 10:00:00 2024\nFrom: t@example.org\nSubject: T-first-reply\n"
+			        "Message-ID: <b@t>\nIn-Reply-To: <a@t>\nDate: Mon, 2 Dec 2024 10:00:00 +0000\n\ntwo\n\n"
+			        "From a Tue Dec  3 10:00:00 2024\nFrom: t@example.org\nSubject: T-deeper\n"
+			        "Message-ID: <c@t>\nReferences: <a@t> <b@t>\nDate: Tue, 3 Dec 2024 10:00:00 +0000\n\nthree\n\n"
+			        "From a Wed Dec  4 10:00:00 2024\nFrom: t@example.org\nSubject: T-alone\n"
+			        "Message-ID: <d@t>\nIn-Reply-To: <gone@t>\nDate: Wed, 4 Dec 2024 10:00:00 +0000\n\nfour\n\n"
+			        "From a Thu Dec  5 10:00:00 2024\nFrom: t@example.org\nSubject: T-late-reply\n"
+			        "Message-ID: <e@t>\nReferences: <a@t>\nDate: Thu, 5 Dec 2024 10:00:00 +0000\n\nfive\n\n"
+			        "From a Fri Dec  6 10:00:00 2024\nFrom: t@example.org\nSubject: T-loop-x\n"
+			        "Message-ID: <x@t>\nIn-Reply-To: <y@t>\nDate: Fri, 6 Dec 2024 10:00:00 +0000\n\nsix\n\n"
+			        "From a Sat Dec  7 10:00:00 2024\nFrom: t@example.org\nSubject: T-loop-y\n"
+			        "Message-ID: <y@t>\nIn-Reply-To: <x@t>\nDate: Sat, 7 Dec 2024 10:00:00 +0000\n\nseven\n";
+			static const char *const want[] = { ",0,t@example.org,T-loop-x", ",1,t@example.org,T-loop-y",
+				                            ",0,t@example.org,T-root", ",1,t@example.org,T-first-reply",
+				                            ",2,t@example.org,T-deeper", ",1,t@example.org,T-late-reply",
+				                            ",0,t@example.org,T-alone" };
+			char tfolder[65], tline[256], tpath[96];
+			const char *last = NULL, *hit;
+			size_t w_at;
+			int in_order = 1;
+
+			CHECK(ask("add folder top Talk") == FZN_REPLY_OK, "fixture: a folder of talk");
+			take_id(tfolder);
+			snprintf(tpath, sizeof(tpath), "/tmp/fzn-notes-talk-%ld.mbox", (long)getpid());
+			snprintf(tline, sizeof(tline), "add import %s %s", tfolder, tpath);
+			CHECK(put_file(tpath, talk, sizeof(talk) - 1u) && ask(tline) == FZN_REPLY_OK
+			              && !strncmp(detail_of(), "7 0 ", 4u),
+			      "fixture: seven mails");
+			CHECK(unlink(tpath) == 0, "cleanup: the talk");
+			CHECK(ask("list mail threads") == FZN_REPLY_OK, "listed in conversations");
+			for (w_at = 0; w_at < sizeof(want) / sizeof(want[0]); w_at++) {
+				hit = strstr(reply, want[w_at]);
+				if (!hit || (last && hit < last)) {
+					in_order = 0;
+					fprintf(stderr, "  conversations: %s out of place in %s\n", want[w_at], reply);
+				}
+				last = hit;
+			}
+			CHECK(in_order, "conversations newest first, each mail before its replies, the replies oldest "
+			                "first, each at its depth, the loop cut and the one answering a mail not held alone");
+			CHECK(ask("list mail threads 1") == FZN_REPLY_OK && !strncmp(detail_of() + strcspn(detail_of(), " ") + 1u,
+			                                                          "1 ", 2u),
+			      "a page from the second");
+			CHECK(ask("list mail threads x") == FZN_REPLY_MALFORMED, "an index that is no number refused");
+		}
 		/* THE FOLDER AS ONE MBOX, sec 1655: oldest first, its `From `
 		 * lines quoted, and read back as the copies it is. */
 		{

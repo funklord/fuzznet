@@ -393,6 +393,75 @@ int fzn_mail_message_id(const uint8_t *msg, size_t len, char *out, size_t cap, s
 	return 1;
 }
 
+/* AN ID's HASH, FNV-1a over its bytes, 0 never: 0 says "none". */
+static uint64_t id_hash(const char *id, size_t n)
+{
+	uint64_t h = 0xcbf29ce484222325ull;
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		h ^= (uint8_t)id[i];
+		h *= 0x100000001b3ull;
+	}
+	return h ? h : 1u;
+}
+
+/* Each `<id>` of a header's value, in order, onto `refs`: the oldest let go
+ * once `cap` are held, so the last `cap` stay. */
+static void ids_of(const char *v, size_t n, uint64_t *refs, size_t cap, size_t *count, size_t *seen)
+{
+	size_t a = 0, b;
+
+	while (a < n) {
+		for (; a < n && v[a] != '<'; a++)
+			;
+		for (b = a; b < n && v[b] != '>'; b++)
+			;
+		if (b >= n)
+			return;
+		if (b > a + 1u) {
+			const uint64_t h = id_hash(v + a + 1u, b - a - 1u);
+
+			if (*count < cap) {
+				refs[(*count)++] = h;
+			} else if (cap) {
+				memmove(refs, refs + 1, (cap - 1u) * sizeof(*refs));
+				refs[cap - 1u] = h;
+			}
+			(*seen)++;
+		}
+		a = b + 1u;
+	}
+}
+
+void fzn_mail_thread_ids(const uint8_t *msg, size_t len, uint64_t *self, uint64_t *refs, size_t cap, size_t *n)
+{
+	static char v[8192];
+	char id[1024];
+	size_t head, got = 0, seen = 0, id_len = 0, k = 0, reply = 0, reply_seen = 0;
+	uint64_t answers[1];
+
+	if (self)
+		*self = 0;
+	if (n)
+		*n = 0;
+	if (!msg || !self || !refs || !n)
+		return;
+	if (fzn_mail_message_id(msg, len, id, sizeof(id), &id_len))
+		*self = id_hash(id, id_len);
+	head = fzn_mail_body_at(msg, len);
+	if (fzn_mail_header(msg, head, "references", 0, v, sizeof(v), &k))
+		ids_of(v, k, refs, cap, &got, &seen);
+	/* IN-REPLY-TO's id, after References where they do not already end
+	 * with it: some senders write only one of the two. */
+	if (fzn_mail_header(msg, head, "in-reply-to", 0, v, sizeof(v), &k)) {
+		ids_of(v, k, answers, 1u, &reply, &reply_seen);
+		if (reply && (!got || refs[got - 1u] != answers[0]))
+			ids_of(v, k, refs, cap, &got, &seen);
+	}
+	*n = got;
+}
+
 /* Days from 1970-01-01 to a civil date (Howard Hinnant's algorithm). */
 static int64_t days_of(int64_t y, unsigned m, unsigned d)
 {

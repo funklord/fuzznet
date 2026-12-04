@@ -348,6 +348,38 @@ static int gather(void *ctx, const uint8_t *bytes, size_t len)
 	return 1;
 }
 
+/* A MAIL's PLACE IN A CONVERSATION, sec 1662. */
+static void test_thread_ids(void)
+{
+	static const char refs[] = "Message-ID: <c@x>\r\nReferences: <a@x>\r\n <b@x>\r\nIn-Reply-To: <b@x>\r\n\r\nbody";
+	static const char reply[] = "Message-ID: <d@x>\r\nReferences: <a@x>\r\nIn-Reply-To: <c@x> (Ann)\r\n\r\n";
+	static const char none[] = "Subject: x\r\n\r\nbody";
+	uint64_t self = 9, ids[FZN_MAIL_THREAD_REFS], a = 0, b = 0, c = 0, cut[2];
+	size_t n = 9;
+	char many[2048];
+	int k, at;
+
+	fzn_mail_thread_ids(M("Message-ID: <a@x>\r\n\r\n"), &a, ids, FZN_MAIL_THREAD_REFS, &n);
+	fzn_mail_thread_ids(M("Message-ID: <b@x>\r\n\r\n"), &b, ids, FZN_MAIL_THREAD_REFS, &n);
+	fzn_mail_thread_ids(M(refs), &c, ids, FZN_MAIL_THREAD_REFS, &n);
+	CHECK(a && b && c && a != b && n == 2u && ids[0] == a && ids[1] == b,
+	      "References read in order across a fold, an In-Reply-To ending them not added twice");
+	fzn_mail_thread_ids(M(reply), &self, ids, FZN_MAIL_THREAD_REFS, &n);
+	CHECK(n == 2u && ids[0] == a && ids[1] == c, "an In-Reply-To they do not end with added after them");
+	fzn_mail_thread_ids(M(none), &self, ids, FZN_MAIL_THREAD_REFS, &n);
+	CHECK(self == 0 && n == 0, "no Message-ID and nothing answered");
+	at = snprintf(many, sizeof(many), "References:");
+	for (k = 0; k < 20; k++)
+		at += snprintf(many + at, sizeof(many) - (size_t)at, " <%d@x>", k);
+	snprintf(many + at, sizeof(many) - (size_t)at, "\r\n\r\n");
+	fzn_mail_thread_ids((const uint8_t *)many, strlen(many), &self, ids, FZN_MAIL_THREAD_REFS, &n);
+	fzn_mail_thread_ids(M("Message-ID: <19@x>\r\n\r\n"), &cut[1], cut, 0, &n);
+	CHECK(n == 0, "a message answering nothing answers none");
+	fzn_mail_thread_ids((const uint8_t *)many, strlen(many), &self, ids, FZN_MAIL_THREAD_REFS, &n);
+	CHECK(n == FZN_MAIL_THREAD_REFS && ids[FZN_MAIL_THREAD_REFS - 1u] == cut[1],
+	      "past the room, the nearest kept: the last of twenty last");
+}
+
 static void test_mboxrd(void)
 {
 	static const char crlf[] = "From: Grace Hopper <grace@example.org>\r\n"
@@ -402,6 +434,7 @@ int main(void)
 	test_split();
 	test_attachments();
 	test_mboxrd();
+	test_thread_ids();
 	if (failures) {
 		fprintf(stderr, "mail_test: %d of %d checks failed\n", failures, checks);
 		return 1;

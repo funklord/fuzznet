@@ -42,7 +42,11 @@
 #define CANARY 0xa5u
 
 static const char *const seeds[] = {
+	/* With sec 1662's ids answered: folded, empty, unbracketed, past
+	 * the room. */
 	"From: =?utf-8?Q?Gr=C3=A5?= <a@b>\r\nSubject: one,\r\n two\r\nMessage-ID: <x@y>\r\n"
+	"References: <a@x>\r\n <b@x> <> <1@x> <2@x> <3@x> <4@x> <5@x> <6@x> <7@x> <8@x> <9@x> <10@x> <11@x>\r\n"
+	" <12@x> <13@x> <14@x> <15@x> <16@x>\r\nIn-Reply-To: x@y <b@x\r\n"
 	"Date: Tue, 3 Dec 2024 09:15:00 +0100\r\n\r\nbody\r\n",
 	"Content-Type: multipart/mixed; boundary=\"o b\"\r\n\r\n--o b\r\n"
 	"Content-Type: multipart/alternative; boundary=i\r\n\r\n--i\r\nContent-Type: text/html\r\n\r\n<p>\r\n"
@@ -310,6 +314,23 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 	if (!canary_held(room, cap))
 		return 1;
 	(void)fzn_mail_date(msg, len, &t);
+	/* SEC 1662: a mail's place in a conversation, within its room, its
+	 * self never read as none when it has an id, and alike when asked
+	 * again. */
+	{
+		uint64_t self = 0, refs[FZN_MAIL_THREAD_REFS + 1u], self2 = 0, refs2[FZN_MAIL_THREAD_REFS];
+		size_t tn = 0, n2 = 0;
+
+		refs[FZN_MAIL_THREAD_REFS] = 0x5a5a5a5a5a5a5a5aull;
+		fzn_mail_thread_ids(msg, len, &self, refs, FZN_MAIL_THREAD_REFS, &tn);
+		fzn_mail_thread_ids(msg, len, &self2, refs2, FZN_MAIL_THREAD_REFS, &n2);
+		if (tn > FZN_MAIL_THREAD_REFS || refs[FZN_MAIL_THREAD_REFS] != 0x5a5a5a5a5a5a5a5aull || self != self2
+		    || tn != n2 || (tn && memcmp(refs, refs2, tn * sizeof(*refs)) != 0))
+			return 1;
+		for (size_t k = 0; k < tn; k++)
+			if (!refs[k])
+				return 1;
+	}
 	memset(room, CANARY, sizeof(room));
 	if (fzn_mail_text(msg, len, (char *)room, ROOM, &got)) {
 		if (got > ROOM || !canary_held(room, ROOM))

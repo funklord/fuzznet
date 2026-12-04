@@ -4760,28 +4760,276 @@ static void mail_sender(const fzn_note_t *note, char *out, size_t cap, size_t *l
 	memcpy(out, decoded + a, *len);
 }
 
+/* ---- the mail in conversations, sec 1662 ------------------------------- */
+
+/* A MAIL's IDS, read once: by its note's id and a hash of its meta record,
+ * which a change of the note changes. A message's headers do not change,
+ * so a list in conversations opens each mail's blob once a host's life,
+ * where sec 1653's list opens none past its page. */
+struct mail_ids {
+	uint8_t id[FZN_TREE_ID_LEN];
+	uint64_t content;
+	uint64_t self;
+	uint64_t refs[FZN_MAIL_THREAD_REFS];
+	uint8_t n;
+	uint8_t touched;
+};
+
+static struct {
+	struct mail_ids *rows;
+	size_t count, cap;
+} mail_ids;
+
+static uint64_t bytes_hash(const uint8_t *b, size_t n)
+{
+	uint64_t h = 0xcbf29ce484222325ull;
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		h ^= b[i];
+		h *= 0x100000001b3ull;
+	}
+	return h;
+}
+
+static int ids_by_id(const void *pa, const void *pb)
+{
+	return memcmp(((const struct mail_ids *)pa)->id, ((const struct mail_ids *)pb)->id, FZN_TREE_ID_LEN);
+}
+
+/* The ids of the mail at view node `at`, from the cache among its first
+ * `sorted` rows, else read and added past them; NULL where there is no
+ * room. A copy is handed back, the rows moving as they grow. */
+static int mail_ids_of(fzn_node_notes_t *n, size_t at, size_t sorted, struct mail_ids *out)
+{
+	static fzn_note_t note;
+	const fzn_tree_node_t *node = &view->nodes[at];
+	const uint64_t content = bytes_hash(node->content, node->content_len);
+	struct mail_ids key, *hit;
+	fzn_note_meta_t meta;
+	size_t got = 0;
+
+	memcpy(key.id, node->id, FZN_TREE_ID_LEN);
+	hit = sorted ? bsearch(&key, mail_ids.rows, sorted, sizeof(key), ids_by_id) : NULL;
+	if (hit && hit->content == content) {
+		hit->touched = 1;
+		*out = *hit;
+		return 1;
+	}
+	if (!hit && mail_ids.count == mail_ids.cap) {
+		size_t more = mail_ids.cap ? mail_ids.cap * 2u : 256u;
+		struct mail_ids *grown = realloc(mail_ids.rows, more * sizeof(*grown));
+
+		if (!grown)
+			return 0;
+		mail_ids.rows = grown;
+		mail_ids.cap = more;
+	}
+	if (!hit)
+		hit = &mail_ids.rows[mail_ids.count++];
+	memset(hit, 0, sizeof(*hit));
+	memcpy(hit->id, node->id, FZN_TREE_ID_LEN);
+	hit->content = content;
+	hit->touched = 1;
+	if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) == FZN_NOTE_OK
+	    && read_note(n, &n->store, node, &meta, &note) == FZN_NOTES_OK) {
+		fzn_mail_thread_ids(note.text, note.text_len, &hit->self, hit->refs, FZN_MAIL_THREAD_REFS, &got);
+		hit->n = (uint8_t)got;
+	}
+	*out = *hit;
+	return 1;
+}
+
+struct mail_self {
+	uint64_t self;
+	size_t row;
+};
+
+static int self_order(const void *pa, const void *pb)
+{
+	const struct mail_self *a = pa, *b = pb;
+
+	if (a->self != b->self)
+		return a->self < b->self ? -1 : 1;
+	return a->row < b->row ? -1 : a->row > b->row;
+}
+
+/* By the hash alone, to find any row carrying it. */
+static int self_only(const void *pa, const void *pb)
+{
+	const struct mail_self *a = pa, *b = pb;
+
+	return a->self < b->self ? -1 : a->self > b->self;
+}
+
+/* THE CONVERSATIONS' ORDER over `rows`, already newest first: into
+ * `order` the rows' places as listed, into `depth` each place's depth. A
+ * mail's parent is the last of the ids it answers that is held (JWZ's
+ * threading, without its merge by subject, which joins strangers who share
+ * one). Conversations go newest first, by their newest mail; within one,
+ * each mail before its replies, the replies oldest first. 1, or 0 for no
+ * memory. */
+static int mail_threads(fzn_node_notes_t *n, const struct mail_row *rows, size_t count, size_t *order,
+                        uint8_t *depth)
+{
+	struct mail_self *selves = calloc(count ? count : 1u, sizeof(*selves));
+	struct mail_ids *ids = calloc(count ? count : 1u, sizeof(*ids));
+	size_t *parent = calloc(count ? count : 1u, sizeof(*parent));
+	size_t *root = calloc(count ? count : 1u, sizeof(*root));
+	size_t *stack = calloc(count ? count : 1u, sizeof(*stack));
+	size_t *child_at = calloc(count + 1u, sizeof(*child_at));
+	size_t *children = calloc(count ? count : 1u, sizeof(*children));
+	size_t *seen = calloc(count ? count : 1u, sizeof(*seen));
+	uint32_t *lvl = calloc(count ? count : 1u, sizeof(*lvl));
+	const size_t none = (size_t)-1;
+	const size_t sorted = mail_ids.count;
+	size_t i, j, k, out = 0, roots = 0;
+	int ok = selves && ids && parent && root && stack && child_at && children && seen && lvl;
+
+	for (i = 0; ok && i < mail_ids.count; i++)
+		mail_ids.rows[i].touched = 0;
+	for (i = 0; ok && i < count; i++)
+		ok = mail_ids_of(n, rows[i].at, sorted, &ids[i]);
+	if (ok && mail_ids.count > sorted)
+		qsort(mail_ids.rows, mail_ids.count, sizeof(*mail_ids.rows), ids_by_id);
+	/* LET GO OF WHAT IS GONE once it outweighs what is here. */
+	if (ok && mail_ids.count > 2u * count + 256u) {
+		for (i = 0, j = 0; i < mail_ids.count; i++)
+			if (mail_ids.rows[i].touched)
+				mail_ids.rows[j++] = mail_ids.rows[i];
+		mail_ids.count = j;
+	}
+	for (i = 0; ok && i < count; i++) {
+		selves[i].self = ids[i].self;
+		selves[i].row = i;
+	}
+	if (ok)
+		qsort(selves, count, sizeof(*selves), self_order);
+	/* EACH ONE's PARENT: the nearest id it answers that a held mail
+	 * carries -- the first such, should two carry one. */
+	for (i = 0; ok && i < count; i++) {
+		parent[i] = none;
+		for (k = ids[i].n; k-- > 0 && parent[i] == none;) {
+			struct mail_self key = { ids[i].refs[k], 0 }, *hit;
+
+			hit = bsearch(&key, selves, count, sizeof(key), self_only);
+			while (hit && hit > selves && hit[-1].self == key.self)
+				hit--;
+			if (hit && hit->self && hit->row != i)
+				parent[i] = hit->row;
+		}
+	}
+	/* A LOOP CUT where it is found: A answering B answering A. */
+	for (i = 0; ok && i < count; i++) {
+		seen[i] = i + 1u;
+		for (j = i; parent[j] != none;) {
+			/* A path an earlier walk cleared is clear. */
+			if (seen[parent[j]] && seen[parent[j]] != i + 1u)
+				break;
+			if (seen[parent[j]] == i + 1u) {
+				parent[j] = none;
+				break;
+			}
+			j = parent[j];
+			seen[j] = i + 1u;
+		}
+	}
+	/* EACH ONE's ROOT and DEPTH, a path walked once. */
+	for (i = 0; ok && i < count; i++)
+		root[i] = none;
+	for (i = 0; ok && i < count; i++) {
+		size_t top = 0;
+
+		for (j = i; root[j] == none && parent[j] != none; j = parent[j])
+			stack[top++] = j;
+		if (root[j] == none) {
+			root[j] = j;
+			lvl[j] = 0;
+		}
+		while (top) {
+			k = stack[--top];
+			root[k] = root[parent[k]];
+			lvl[k] = lvl[parent[k]] + 1u;
+		}
+	}
+	/* CHILDREN BY PARENT, oldest first: `rows` is newest first, so a
+	 * parent's run is filled from the back. */
+	for (i = 0; ok && i < count; i++)
+		if (parent[i] != none)
+			child_at[parent[i] + 1u]++;
+	for (i = 0; ok && i < count; i++)
+		child_at[i + 1u] += child_at[i];
+	for (i = 0; ok && i < count; i++)
+		seen[i] = 0;
+	for (i = count; ok && i-- > 0;)
+		if (parent[i] != none)
+			children[child_at[parent[i]] + seen[parent[i]]++] = i;
+	/* CONVERSATIONS NEWEST FIRST: a root is reached at its newest mail's
+	 * place, the rows being newest first, and listed there. */
+	for (i = 0; ok && i < count; i++)
+		seen[i] = 0;
+	for (i = 0; ok && i < count; i++) {
+		size_t r = root[i], top = 0;
+
+		if (seen[r])
+			continue;
+		seen[r] = 1;
+		roots++;
+		stack[top++] = r;
+		while (top) {
+			k = stack[--top];
+			order[out] = k;
+			depth[out++] = (uint8_t)(lvl[k] > 255u ? 255u : lvl[k]);
+			/* Pushed newest first, so the oldest comes off next. */
+			for (j = child_at[k + 1u]; j-- > child_at[k];)
+				stack[top++] = children[j];
+		}
+	}
+	(void)roots;
+	free(selves);
+	free(ids);
+	free(parent);
+	free(root);
+	free(stack);
+	free(child_at);
+	free(children);
+	free(seen);
+	free(lvl);
+	return ok && out == count;
+}
+
 /* `list mail [INDEX]`, sec 1653: every mail in every folder, newest first,
  * a page at a time -- `ok TOTAL INDEX ID,DATE,FROM,SUBJECT ...`, DATE its
  * time in UTC seconds (its Date header, else when it was taken in), FROM
- * and SUBJECT escaped. Trashed mail is not listed. */
+ * and SUBJECT escaped. Trashed mail is not listed. `list mail threads
+ * [INDEX]`, sec 1662, lists the same in conversations, each row
+ * `ID,DATE,DEPTH,FROM,SUBJECT`, DEPTH 0 for a conversation's first mail. */
 static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	static fzn_note_t note;
 	static char detail[FZN_REPLY_MAX], from[1024];
 	struct mail_row *rows = NULL;
+	size_t *order = NULL;
+	uint8_t *depth = NULL;
 	const size_t limit = fzn_reply_ok_room(cap);
 	size_t count = 0, room = 0, i, used, index = 0, w_len = 0;
 	const uint8_t *w = NULL;
-	int m;
+	int m, threads = 0;
 
-	if (word(&at, &left, &w, &w_len))
+	/* IN CONVERSATIONS, sec 1662: `list mail threads [INDEX]`. */
+	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "threads")) {
+		threads = 1;
+		w_len = 0;
+		(void)word(&at, &left, &w, &w_len);
+	}
+	if (w_len)
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
-				return say(reply, cap, FZN_REPLY_MALFORMED, "list mail [INDEX]");
+				return say(reply, cap, FZN_REPLY_MALFORMED, "list mail [threads] [INDEX]");
 			index = (index * 10u) + (size_t)(w[i] - '0');
 		}
 	if (left)
-		return say(reply, cap, FZN_REPLY_MALFORMED, "list mail [INDEX]");
+		return say(reply, cap, FZN_REPLY_MALFORMED, "list mail [threads] [INDEX]");
 	if (!view && !(view = calloc(1u, sizeof(*view))))
 		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
 	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
@@ -4819,6 +5067,14 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 	}
 	if (count)
 		qsort(rows, count, sizeof(*rows), mail_by_date);
+	if (threads
+	    && (!(order = malloc((count ? count : 1u) * sizeof(*order))) || !(depth = malloc(count ? count : 1u))
+	        || !mail_threads(n, rows, count, order, depth))) {
+		free(rows);
+		free(order);
+		free(depth);
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the conversations");
+	}
 	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
 	if (m < 0 || (size_t)m >= limit) {
 		free(rows);
@@ -4826,7 +5082,8 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 	}
 	used = (size_t)m;
 	for (i = index; i < count; i++) {
-		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		const size_t r = threads ? order[i] : i;
+		const fzn_tree_node_t *node = &view->nodes[rows[r].at];
 		fzn_note_meta_t meta;
 		size_t from_len = 0, k, wrote = 0;
 
@@ -4836,12 +5093,14 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		mail_sender(&note, from, sizeof(from), &from_len);
 		/* THE ROW WHOLE OR NOT AT ALL: one cut is the next page's. */
 		k = used;
-		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 22u >= limit)
+		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 26u >= limit)
 			break;
 		detail[k++] = ' ';
 		hex_of(node->id, FZN_TREE_ID_LEN, detail + k);
 		k += FZN_TREE_ID_LEN * 2u;
-		m = snprintf(detail + k, limit - k, ",%llu,", (unsigned long long)(rows[i].at_ms / 1000u));
+		m = threads ? snprintf(detail + k, limit - k, ",%llu,%u,", (unsigned long long)(rows[r].at_ms / 1000u),
+		                       (unsigned)depth[i])
+		            : snprintf(detail + k, limit - k, ",%llu,", (unsigned long long)(rows[r].at_ms / 1000u));
 		if (m < 0 || (size_t)m >= limit - k)
 			break;
 		k += (size_t)m;
@@ -4855,6 +5114,8 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		used = k + wrote;
 	}
 	free(rows);
+	free(order);
+	free(depth);
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
 }
 

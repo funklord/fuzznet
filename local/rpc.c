@@ -6726,16 +6726,28 @@ int fzn_rpc_people(fzn_rpc_t *c, fzn_rpc_person_row_t *rows, size_t cap, size_t 
 
 /* `ID,DATE,FROM,SUBJECT`, sec 1653: a value past its room is cut, as a
  * title is. */
-static int mail_row(const char *w, size_t n, fzn_rpc_mail_row_t *r) {
-	const char *end = w + n, *c1 = memchr(w, ',', n), *c2, *c3;
-	uint64_t date = 0;
+/* ` ID,DATE,FROM,SUBJECT`, or with `threads` ` ID,DATE,DEPTH,FROM,SUBJECT`
+ * (fuzznet sec 1662). */
+static int mail_row(const char *w, size_t n, int threads, fzn_rpc_mail_row_t *r) {
+	const char *end = w + n, *c1 = memchr(w, ',', n), *c2, *c3, *cd = NULL;
+	uint64_t date = 0, depth = 0;
 	int cut = 0;
-	if (!c1 || !(c2 = memchr(c1 + 1, ',', (size_t)(end - c1 - 1))) || !(c3 = memchr(c2 + 1, ',', (size_t)(end - c2 - 1))))
+	if (!c1 || !(c2 = memchr(c1 + 1, ',', (size_t)(end - c1 - 1))))
+		return 0;
+	if (threads) {
+		cd = c2;
+		if (!(c2 = memchr(cd + 1, ',', (size_t)(end - cd - 1)))) return 0;
+	}
+	if (!(c3 = memchr(c2 + 1, ',', (size_t)(end - c2 - 1))))
 		return 0;
 	memset(r, 0, sizeof(*r));
 	if (!node_key(w, (size_t)(c1 - w), r->id)) return 0;
-	if (!node_u64(c1 + 1, (size_t)(c2 - c1 - 1), &date) || date > (uint64_t)INT64_MAX) return 0;
+	if (!node_u64(c1 + 1, (size_t)((cd ? cd : c2) - c1 - 1), &date) || date > (uint64_t)INT64_MAX) return 0;
 	r->date = (int64_t)date;
+	if (cd) {
+		if (!node_u64(cd + 1, (size_t)(c2 - cd - 1), &depth) || depth > 255u) return 0;
+		r->depth = (uint8_t)depth;
+	}
 	if (!node_unescape(c2 + 1, (size_t)(c3 - c2 - 1), r->from, sizeof r->from - 1, &r->from_len, &cut)) return 0;
 	r->from[r->from_len] = '\0';
 	if (!node_unescape(c3 + 1, (size_t)(end - c3 - 1), r->subject, sizeof r->subject - 1, &r->subject_len, &cut))
@@ -6744,13 +6756,13 @@ static int mail_row(const char *w, size_t n, fzn_rpc_mail_row_t *r) {
 	return 1;
 }
 
-int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total) {
+static int mail_list(fzn_rpc_t *c, int threads, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total) {
 	char arg[48];
 	size_t index = 0;
 	*count = 0;
 	*total = 0;
 	for (unsigned page = 0; page < (1u << 20); page++) {
-		const int arg_len = snprintf(arg, sizeof arg, "mail %zu", index);
+		const int arg_len = snprintf(arg, sizeof arg, threads ? "mail threads %zu" : "mail %zu", index);
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, got_total = 0, got_index = 0;
 		if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "too long");
@@ -6763,7 +6775,7 @@ int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *cou
 		const char *q = rest + at, *e = rest + rest_len, *w;
 		size_t w_len, read = 0;
 		while (node_word(&q, e, &w, &w_len)) {
-			if (*count < cap && !mail_row(w, w_len, &rows[*count])) return unreadable(c);
+			if (*count < cap && !mail_row(w, w_len, threads, &rows[*count])) return unreadable(c);
 			if (*count < cap) (*count)++;
 			read++;
 		}
@@ -6772,6 +6784,14 @@ int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *cou
 		if (!read) return unreadable(c);
 	}
 	return unreadable(c);
+}
+
+int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total) {
+	return mail_list(c, 0, rows, cap, count, total);
+}
+
+int fzn_rpc_mail_threads(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total) {
+	return mail_list(c, 1, rows, cap, count, total);
 }
 
 /* ` SIZE,TYPE,NAME`, sec 1643: SIZE `-` where the node cannot say. */

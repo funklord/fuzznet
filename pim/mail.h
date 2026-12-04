@@ -42,6 +42,16 @@ int fzn_mail_words(const char *in, size_t len, char *out, size_t cap, size_t *ou
 /* THE MESSAGE-ID, its angle brackets taken off: 1, or 0 for none. */
 int fzn_mail_message_id(const uint8_t *msg, size_t len, char *out, size_t cap, size_t *out_len);
 
+/* A MAIL's PLACE IN A CONVERSATION, sec 1662 (RFC 5322 3.6.4): its own
+ * Message-ID and the ids it answers, each as a 64-bit hash of the id
+ * inside its brackets (never 0). `*self` is 0 where it has no Message-ID.
+ * `refs` takes References' ids in order, oldest first, and In-Reply-To's
+ * after them where References does not end with it -- the last `cap` of
+ * them where there are more, the nearest being the ones that matter.
+ * `*n` says how many. */
+#define FZN_MAIL_THREAD_REFS 16u
+void fzn_mail_thread_ids(const uint8_t *msg, size_t len, uint64_t *self, uint64_t *refs, size_t cap, size_t *n);
+
 /* THE DATE, RFC 5322's date-time (`Tue, 3 Dec 2026 09:15:00 +0100`, the
  * day's name optional, obsolete zone names read), as seconds since 1970
  * UTC: 1, or 0 for none or one that does not read. */
