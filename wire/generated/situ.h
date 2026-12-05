@@ -1,4 +1,4 @@
-/* Vendored from situ's runtime/c/ at 4b9b8500, unmodified below this
+/* Vendored from situ's runtime/c/ at 5121edbf, unmodified below this
  * comment. `make schema SITU_DIR=...` re-copies both files and refuses on
  * drift, so this cannot quietly diverge.
  *
@@ -487,6 +487,27 @@ static inline void situ_put_le64(uint8_t *p, uint64_t v)
 {
 	situ_put_le32(p,     (uint32_t)(v));
 	situ_put_le32(p + 4, (uint32_t)(v >> 32));
+}
+
+/* A word's bytes reversed. A register is read as ONE volatile word -- the
+ * bus transaction -- and only then put in the order its block declares,
+ * so a big-endian register on a little-endian host is one load and a swap,
+ * never four byte loads (26.1257). */
+static inline uint16_t situ_swap16(uint16_t v)
+{
+	return (uint16_t)((uint32_t)(v >> 8) | (uint32_t)(v << 8));
+}
+
+static inline uint32_t situ_swap32(uint32_t v)
+{
+	return ((v & 0x000000FFu) << 24) | ((v & 0x0000FF00u) << 8)
+	     | ((v & 0x00FF0000u) >> 8)  | ((v & 0xFF000000u) >> 24);
+}
+
+static inline uint64_t situ_swap64(uint64_t v)
+{
+	return ((uint64_t)situ_swap32((uint32_t)v) << 32)
+	     | (uint64_t)situ_swap32((uint32_t)(v >> 32));
 }
 
 static inline uint16_t situ_get_ne16(const uint8_t *p)
