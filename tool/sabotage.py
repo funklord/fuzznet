@@ -14473,6 +14473,13 @@ SABOTAGES = [
 		"an occurrence made its own from another zone's RDATE ends at that zone's hour in the start's zone -- sec 1686",
 	),
 	(
+		'labels-comma-split',
+		'gui/notebook_view.cpp',
+		"\t\tif (text[i] == QLatin1Char('\\\\') && i + 1 < text.size()) {\n",
+		'\t\tif (0) {\n',
+		'a label holding a comma split in two by an edit of the labels -- sec 1692',
+	),
+	(
 		'lines-type-colon-bare',
 		'pim/item_lines.c',
 		"\t\t\t\tif (f.type[k] == ':' || f.type[k] == '\\\\')\n",

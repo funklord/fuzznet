@@ -2156,6 +2156,17 @@ static void test_labels_are_edited_and_shown(void)
 	CHECK(w.save() && w.listed_texts().contains(QStringLiteral("errands")),
 	      "emptied and saved, they are cleared");
 	CHECK(w.open_note(note) && w.labels_text().isEmpty(), "and stay cleared");
+	/* A LABEL HOLDING A COMMA, sec 1692: shown `\\,`, and an edit of the
+	 * field keeps it one label. */
+	w.set_labels_text(QStringLiteral("Team\\,s, Work"));
+	CHECK(w.save() && w.listed_texts().contains(QStringLiteral("errands  [Team,s, Work]")),
+	      "a typed \\, saved as a comma inside one label");
+	w.set_labels_text(QString());
+	CHECK(w.open_note(note) && w.labels_text() == QStringLiteral("Team\\,s, Work"),
+	      "opened again, the comma shown escaped");
+	w.set_labels_text(w.labels_text() + QStringLiteral(", home"));
+	CHECK(w.save() && w.listed_texts().contains(QStringLiteral("errands  [Team,s, Work, home]")),
+	      "a label added, Team,s still one label");
 }
 
 /* WHERE A NOTE STANDS, SAID, sec 987: one under two folders and one whose

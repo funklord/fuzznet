@@ -992,6 +992,44 @@ static QString version_label(const QString &item, bool day)
 	        .arg(when, writer, unescape(item.section(QLatin1Char(','), 3)));
 }
 
+/* A NOTE's LABELS IN ONE FIELD, sec 1692: comma-separated, a comma inside
+ * a label written `\,` and a backslash `\\` -- an imported label such as
+ * CATEGORIES `Team\,s` was split in two by any edit of the field. */
+static QString labels_shown(const QString &held)
+{
+	QStringList out;
+
+	if (held.isEmpty())
+		return QString();
+	for (QString one : held.split(QLatin1Char('\0'))) {
+		one.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+		one.replace(QLatin1Char(','), QStringLiteral("\\,"));
+		out << one;
+	}
+	return out.join(QStringLiteral(", "));
+}
+
+/* The labels as typed, split at each comma not escaped. */
+static QStringList labels_typed(const QString &text)
+{
+	QStringList out;
+	QString one;
+	int i;
+
+	for (i = 0; i < text.size(); i++) {
+		if (text[i] == QLatin1Char('\\') && i + 1 < text.size()) {
+			one += text[++i];
+		} else if (text[i] == QLatin1Char(',')) {
+			out << one;
+			one.clear();
+		} else {
+			one += text[i];
+		}
+	}
+	out << one;
+	return out;
+}
+
 fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
         : QWidget(parent), m_ask(ask), m_ask_ctx(ask_ctx), m_rpc(new fzn_gui_rpc)
 {
@@ -2264,8 +2302,7 @@ void fzn_notebook_view::refresh_note()
 			 * pinned or trashed. */
 			pending = r.pending;
 			if (!pending && type != FZN_NOTE_TYPE_FOLDER) {
-				m_labels_read = r.labels.isEmpty() ? QString()
-				                                   : r.labels.split(QLatin1Char('\0')).join(QStringLiteral(", "));
+				m_labels_read = labels_shown(r.labels);
 				if (!keep_labels)
 					m_labels->setText(m_labels_read);
 			}
@@ -3005,7 +3042,7 @@ bool fzn_notebook_view::save()
 	if (!m_labels->isReadOnly() && m_labels->text() != m_labels_read) {
 		QByteArray labels;
 
-		for (const QString &one : m_labels->text().split(QLatin1Char(',')))
+		for (const QString &one : labels_typed(m_labels->text()))
 			if (!one.trimmed().isEmpty()) {
 				if (!labels.isEmpty())
 					labels += '\0';

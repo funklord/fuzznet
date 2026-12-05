@@ -95,7 +95,7 @@ listener port spans (`150e3106`).
   Android's packed zones read (sec 1689); the iCalendar and vCard readers
   fuzzed at the byte, a quoted parameter written back quoted (sec 1690);
   an item edited as lines or rows keeping what the edit did not touch
-  (sec 1691).
+  (sec 1691), a label holding a comma too (sec 1692).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -85040,3 +85040,21 @@ backslash. fuzzypickles' terminal edits through the same functions
 written `\s` and `\t`, a rank `*5`, all read back the same, and a bare
 `*` still 1); `notebook_view_test` (an entry's email preferred at 5 stays
 5 when its note row is edited).
+
+## 1692. A label holding a comma kept whole
+
+The notebook shows a note's labels in one field, comma-separated, and a
+save split the field at every comma. A label can hold one: an event
+imported with `CATEGORIES:Work,Team\,s` is labelled `Work` and `Team,s`
+(sec 1626). Shown as `Work, Team,s`, an edit of the field saved three
+labels. Found walking the shape of sec 1691's faults, a form written
+and read back by its own pair that disagrees.
+
+A comma inside a label is shown `\,` and a backslash `\\`, and a save
+splits only at a comma not escaped. A label typed with `\,` is one
+label holding a comma. Only an edit of the labels field saves them
+(sec 983), so a note whose labels are not touched was never at risk.
+
+**Tests:** `notebook_view_test`: `Team\,s, Work` typed is saved as two
+labels, the first holding a comma; opened again it is shown escaped; a
+label added keeps `Team,s` whole.
