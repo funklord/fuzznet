@@ -39,12 +39,15 @@ static struct taken {
 static size_t n_got, n_refused;
 static fzn_person_refusal_t refusals[8];
 
+static size_t last_left_out;
+
 static int take(void *ctx, const uint8_t *name, size_t name_len, const uint8_t *labels, size_t labels_len,
-                const uint8_t *body, size_t body_len)
+                const uint8_t *body, size_t body_len, size_t left_out)
 {
 	struct taken *t = &got[n_got % MAX_TAKEN];
 
 	(void)ctx;
+	last_left_out = left_out;
 	n_got++;
 	if (name_len > sizeof(t->name) || labels_len > sizeof(t->labels) || body_len > sizeof(t->body))
 		return 0;
@@ -392,8 +395,47 @@ static void test_merge(void)
 	      "a body that is no entry is refused");
 }
 
+/* A PHOTO PAST AN ENTRY's BOUND, sec 1699: left out and counted, the person
+ * kept; any other property that long still refuses the card. */
+static int holds(const uint8_t *b, size_t n, const char *s)
+{
+	const size_t k = strlen(s);
+	size_t i;
+
+	for (i = 0; i + k <= n; i++)
+		if (!memcmp(b + i, s, k))
+			return 1;
+	return 0;
+}
+
+static void test_big_photo(void)
+{
+	static char card[90000];
+	size_t k, at;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		at = (size_t)snprintf(card, sizeof(card), "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Anna\r\nTEL:+46 8 555 0100\r\n%s:",
+		                      i ? "X-BIG" : "PHOTO;ENCODING=b;TYPE=JPEG");
+		for (k = 0; k < 70000u; k++)
+			card[at++] = 'A';
+		at += (size_t)snprintf(card + at, sizeof(card) - at, "\r\nEND:VCARD\r\n");
+		reset();
+		last_left_out = 99;
+		(void)fzn_person_from_vcard((const uint8_t *)card, at, take, NULL, refused, NULL);
+		if (!i)
+			CHECK(n_got == 1u && n_refused == 0u && last_left_out == 1u && got[0].body_len < 1000u
+			              && holds(got[0].body, got[0].body_len, "555 0100")
+			              && !holds(got[0].body, got[0].body_len, "AAAA"),
+			      "a person with a photo past the bound refused, or the photo kept, or not counted");
+		else
+			CHECK(n_got == 0u && n_refused == 1u, "another property past the bound not refused");
+	}
+}
+
 int main(void)
 {
+	test_big_photo();
 	test_merge();
 	test_type_words();
 	test_build();

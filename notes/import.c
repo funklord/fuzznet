@@ -537,7 +537,7 @@ struct vcard_run {
 };
 
 static int vcard_take(void *ctx, const uint8_t *name, size_t name_len, const uint8_t *cats, size_t cats_len,
-                      const uint8_t *body, size_t body_len)
+                      const uint8_t *body, size_t body_len, size_t left_out)
 {
 	struct vcard_run *v = ctx;
 	fzn_notes_import_entry_t e;
@@ -551,6 +551,9 @@ static int vcard_take(void *ctx, const uint8_t *name, size_t name_len, const uin
 	}
 	memset(&e, 0, sizeof(e));
 	e.content_type = FZN_NOTE_TYPE_PERSON;
+	/* A PHOTO LEFT OUT, sec 1699, said as a Keep note's files are: imported
+	 * without what it had attached, which is still in the file. */
+	e.attachments = left_out ? 1 : 0;
 	e.title = name;
 	e.title_len = title_cut(name, name_len < FZN_NOTE_TITLE_MAX ? name_len : FZN_NOTE_TITLE_MAX);
 	e.text = body;

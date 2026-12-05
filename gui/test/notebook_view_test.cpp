@@ -1810,8 +1810,7 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	imported = "ok 2 0 0 0 0 1 0 0";
 	CHECK(w.import_file(QString::fromLatin1(path))
 	              && log.last() == QStringLiteral("1 imported note(s) had files attached, which "
-	                                              "were not imported; they are in the export "
-	                                              "beside each note."),
+	                                              "were not imported; they are still in the export."),
 	      "notes whose files stayed in the export are said (sec 985)");
 	/* A LATER REVISION, sec 1659, over two pages, summed and said. */
 	imported = "ok 0 1 0 0 0 0 1 256";

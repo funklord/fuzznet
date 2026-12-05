@@ -85248,3 +85248,27 @@ flagged; `X-Status: A`, an F in the body, Read alone not); `notes_test`
 `X-Status: F` imported flagged); `rpc_test` (the field read, a value
 neither 0 nor 1 refused); `mail_view_test` (the mark and its words, the
 button both ways, a refusal); `live_events` g1 (the row's six fields).
+
+## 1699. A contact with a large photo imported, its photo left out
+
+A vCard's PHOTO is kept as it came (sec 1621), and a property whose value
+is past what an entry's field holds, 65,535 bytes, made the card
+TOO_LONG: refused whole. A phone's contact photo, base64 in the card,
+runs past that. Found walking the address book's goal for sec 1693's
+run: a 70,000-byte PHOTO refused the card. So a person exported from a
+phone with a photo of any size did not come across at all.
+
+A PHOTO, LOGO or SOUND past the bound is now left out and the rest of the
+card kept. The reader counts what it left out (the take callback's
+`left_out`), and the import says so the way it says a Keep note's files
+stayed behind (sec 985): ATTACHED, "imported note(s) had files attached,
+which were not imported; they are still in the export". No reply field
+changes. Any other property that long still refuses the card, since it
+is text the person wrote.
+
+**Not yet:** keeping such a photo as a file beside the entry, as a mail's
+attachments are (sec 1640), and showing it.
+
+**Tests:** `person_test` (a 70,000-byte PHOTO left out, counted, the
+telephone kept; a 70,000-byte X-property still refused); `notes_test`
+(the card imported, ATTACHED 1); `notebook_view_test` (the sentence).

@@ -3255,10 +3255,11 @@ bool fzn_notebook_view::import_node_path(const QString &node_path)
 			            .arg(sum[4]));
 	}
 	/* WHAT CAME ACROSS WITHOUT ITS FILES, sec 985: said, so a picture or a
-	 * recording is not lost without a word. */
+	 * recording is not lost without a word -- and a contact's photo past
+	 * what an entry holds, still in the .vcf (sec 1699). */
 	if (sum[5] > 0)
 		say(QStringLiteral("%1 imported note(s) had files attached, which were not imported; "
-		                   "they are in the export beside each note.")
+		                   "they are still in the export.")
 		            .arg(sum[5]));
 	refresh_list();
 	return true;

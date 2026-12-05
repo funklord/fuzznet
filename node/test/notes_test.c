@@ -3017,6 +3017,26 @@ static void test_import_vcard(void)
 			CHECK(ask("list mail x") == FZN_REPLY_MALFORMED && ask("list mail 99") == FZN_REPLY_MALFORMED,
 			      "an index past the last refused");
 		}
+		/* A PHOTO PAST AN ENTRY's BOUND, sec 1699: the person imported, the
+		 * photo left out and counted as a note's files are. */
+		{
+			static char big[80000];
+			char ppath[96], pline[256], pfolder[65];
+			size_t at = 0, b;
+
+			at = (size_t)snprintf(big, sizeof(big),
+			                      "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Photo Person\r\nPHOTO;ENCODING=b;TYPE=JPEG:");
+			for (b = 0; b < 70000u; b++)
+				big[at++] = 'A';
+			at += (size_t)snprintf(big + at, sizeof(big) - at, "\r\nEND:VCARD\r\n");
+			CHECK(ask("add folder top Photos") == FZN_REPLY_OK, "fixture: a folder for the photo");
+			take_id(pfolder);
+			snprintf(ppath, sizeof(ppath), "/tmp/fzn-notes-photo-%ld.vcf", (long)getpid());
+			snprintf(pline, sizeof(pline), "add import %s %s", pfolder, ppath);
+			CHECK(put_file(ppath, big, at) && ask(pline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 0 0 0 1 ", 12u),
+			      "a person with a photo past an entry's bound not imported, or the photo not counted");
+			CHECK(unlink(ppath) == 0, "cleanup: the photo card");
+		}
 		/* READ, sec 1693: a list of the estate's records, so every host of
 		 * the user's reads it alike; a mark where it is so already writes
 		 * nothing; marks in one millisecond each take. */

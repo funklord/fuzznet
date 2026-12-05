@@ -91,10 +91,13 @@ typedef enum fzn_person_refusal {
 } fzn_person_refusal_t;
 
 /* One entry read: its name (FN, or one made from N, ORG or EMAIL), its
- * categories NUL-separated, and its body. Return nonzero to stop. */
+ * categories NUL-separated, and its body; `left_out` how many of its
+ * pictures and sounds -- PHOTO, LOGO, SOUND -- were past what an entry
+ * holds and left out, the rest of the card kept (sec 1699). Return
+ * nonzero to stop. */
 typedef int (*fzn_person_take_fn)(void *ctx, const uint8_t *name, size_t name_len,
                                   const uint8_t *labels, size_t labels_len, const uint8_t *body,
-                                  size_t body_len);
+                                  size_t body_len, size_t left_out);
 /* One card refused, by the name it had where it had one. */
 typedef void (*fzn_person_refused_fn)(void *ctx, fzn_person_refusal_t why, const uint8_t *name,
                                       size_t name_len);

@@ -146,6 +146,7 @@ struct card {
 	fzn_person_builder_t b;
 	size_t name_len, labels_len;
 	int has_fn, too_long, bad;
+	size_t left_out; /* pictures and sounds past an entry's bound, sec 1699 */
 	/* A NAME TO SHOW where there is no FN, best first: N's given and
 	 * family, ORG, EMAIL. */
 	uint8_t fallback[256];
@@ -364,7 +365,14 @@ static void property(struct card *c, const fzn_content_line_t *l, const uint8_t 
 			return;
 		}
 	/* ANYTHING ELSE, KEPT AS IT CAME: its head as the type, its value as
-	 * written. */
+	 * written. A PICTURE OR A SOUND past what an entry holds is left out
+	 * and counted, the person kept, sec 1699: a phone's contact photo runs
+	 * past 64 KiB as base64, and refusing the card lost the person. */
+	if (l->value_len > FZN_PERSON_TEXT_MAX
+	    && (fzn_content_line_is(l, "PHOTO") || fzn_content_line_is(l, "LOGO") || fzn_content_line_is(l, "SOUND"))) {
+		c->left_out++;
+		return;
+	}
 	if (head_len > 1024u || l->value_len > FZN_PERSON_TEXT_MAX) {
 		c->too_long = 1;
 		return;
@@ -435,7 +443,7 @@ int fzn_person_from_vcard(const uint8_t *vcf, size_t len, fzn_person_take_fn tak
 				refuse(refused, refused_ctx, FZN_PERSON_UNPARSED, &c);
 			else if (c.too_long || !fzn_person_finish(&c.b, body, sizeof(body), &body_len))
 				refuse(refused, refused_ctx, FZN_PERSON_TOO_LONG, &c);
-			else if (take(ctx, shown, shown_len, labels, c.labels_len, body, body_len))
+			else if (take(ctx, shown, shown_len, labels, c.labels_len, body, body_len, c.left_out))
 				return 0;
 			continue;
 		}

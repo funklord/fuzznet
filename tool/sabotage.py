@@ -14606,6 +14606,20 @@ SABOTAGES = [
 		"a flagged mail drawn without its mark -- sec 1698",
 	),
 	(
+		'vcard-big-photo-refuses',
+		'pim/person_vcard.c',
+		'\t\tc->left_out++;\n\t\treturn;\n',
+		'\t\tc->too_long = 1;\n\t\treturn;\n',
+		"a contact with a large photo refused whole -- sec 1699",
+	),
+	(
+		'vcard-photo-left-out-unsaid',
+		'notes/import.c',
+		'\te.attachments = left_out ? 1 : 0;\n',
+		'',
+		"a contact imported without its photo, and nothing said -- sec 1699",
+	),
+	(
 		'mail-view-unread-only-shows-read',
 		'gui/mail_view.cpp',
 		'\t\t                || (m_unread_only->isChecked() && !item->data(ASKED_UNREAD_ROLE).toBool()));\n',
