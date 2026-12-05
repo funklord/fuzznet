@@ -19474,6 +19474,78 @@ static uint64_t whole_number(const uint8_t *p, size_t n)
 	return n ? 0u : v;
 }
 
+/* EACH ROOT'S LENGTH, read from its reference once: a root names its
+ * bytes, so its length never changes, and a library of 100,000 files is
+ * not read from the store again at every change of the catalogue. Only
+ * roots with a reference are kept; one without is asked again, as its
+ * reference may yet arrive. Open addressing, grown at half full. */
+static struct {
+	struct dups_length {
+		uint8_t root[FZN_PUBKEY_LEN];
+		uint64_t length;
+		int used;
+	} *slots;
+	size_t cap, used;
+} dups_lengths;
+
+static size_t dups_slot(const uint8_t root[FZN_PUBKEY_LEN], size_t cap)
+{
+	uint64_t h;
+	size_t at;
+
+	memcpy(&h, root, sizeof(h));
+	for (at = (size_t)(h % cap); dups_lengths.slots[at].used && memcmp(dups_lengths.slots[at].root, root, FZN_PUBKEY_LEN);
+	     at = (at + 1u) % cap)
+		;
+	return at;
+}
+
+/* `root`'s length: 1 with it, 0 where it has no reference here. */
+static int duplicates_length(const uint8_t root[FZN_PUBKEY_LEN], uint64_t *length)
+{
+	uint8_t ref_bytes[FZN_NODE_FILE_REF_LEN];
+	fzn_node_file_ref_t ref;
+	size_t at;
+
+	if (dups_lengths.cap) {
+		at = dups_slot(root, dups_lengths.cap);
+		if (dups_lengths.slots[at].used) {
+			*length = dups_lengths.slots[at].length;
+			return 1;
+		}
+	}
+	if (!node_apply.store || !fzn_node_file_ref_get(node_apply.store, root, ref_bytes)
+	    || !fzn_node_file_ref_read(ref_bytes, &ref)) {
+		fzn_wipe(ref_bytes, sizeof(ref_bytes));
+		return 0;
+	}
+	fzn_wipe(ref_bytes, sizeof(ref_bytes));
+	*length = ref.length;
+	fzn_wipe(&ref, sizeof(ref));
+	if (2u * (dups_lengths.used + 1u) > dups_lengths.cap) {
+		const size_t cap = dups_lengths.cap ? 2u * dups_lengths.cap : 1024u;
+		struct dups_length *old = dups_lengths.slots, *grown = calloc(cap, sizeof(*grown));
+		const size_t old_cap = dups_lengths.cap;
+		size_t i;
+
+		/* NOT KEPT, still answered: the next find reads it again. */
+		if (!grown)
+			return 1;
+		dups_lengths.slots = grown;
+		dups_lengths.cap = cap;
+		for (i = 0; i < old_cap; i++)
+			if (old[i].used)
+				grown[dups_slot(old[i].root, cap)] = old[i];
+		free(old);
+	}
+	at = dups_slot(root, dups_lengths.cap);
+	memcpy(dups_lengths.slots[at].root, root, FZN_PUBKEY_LEN);
+	dups_lengths.slots[at].length = *length;
+	dups_lengths.slots[at].used = 1;
+	dups_lengths.used++;
+	return 1;
+}
+
 /* One file's claims, as the finder reads them: 0 where it is no file of
  * the library's -- no reference, or a conversation's. */
 static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_file_t *f)
@@ -19482,9 +19554,8 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 		                            "year",  "track",  "disc",  "camera",       "place" };
 	static fzn_catalog_assertion_t *set;
 	static size_t set_cap;
-	uint8_t ref_bytes[FZN_NODE_FILE_REF_LEN];
-	fzn_node_file_ref_t ref;
 	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, k;
+	uint64_t length = 0;
 	unsigned seen = 0;
 
 	if (n > set_cap) {
@@ -19495,17 +19566,12 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 		set = more;
 		set_cap = n;
 	}
-	if (!node_apply.store || !fzn_node_file_ref_get(node_apply.store, root, ref_bytes)
-	    || !fzn_node_file_ref_read(ref_bytes, &ref)) {
-		fzn_wipe(ref_bytes, sizeof(ref_bytes));
+	if (!duplicates_length(root, &length))
 		return 0;
-	}
-	fzn_wipe(ref_bytes, sizeof(ref_bytes));
 	memset(f, 0, sizeof(*f));
 	memcpy(f->root, root, FZN_PUBKEY_LEN);
-	f->bytes = ref.length;
+	f->bytes = length;
 	f->lossless = -1;
-	fzn_wipe(&ref, sizeof(ref));
 	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
 	for (i = 0; i < n && i < set_cap; i++) {
 		const fzn_catalog_assertion_t *a = &set[i];
@@ -19630,21 +19696,36 @@ static int dups_row_order(const void *a, const void *b)
 	return d ? d : fzn_duplicates_compare(&dups_sorting[x], &dups_sorting[y], dups_order, dups_order_n);
 }
 
-/* The groups, found again where the catalogue has changed since: 0 where
- * memory ran out. */
-static int duplicates_find(void)
+/* The groups, found again where the catalogue, or what the estate set,
+ * has changed since: 0 where memory ran out. FINDING IS THE LOOP'S TIME
+ * -- 20,000 pictures take about a third of a second -- so a caller that
+ * is not a person asking (`fresh` 0: the keep and remove ticks) takes
+ * groups up to DUPLICATES_STALE_S old where the last finding took
+ * DUPLICATES_SLOW_MS or more, as long as the settings are those they were
+ * found by; a catalogue taking rounds from its peers changes many times a
+ * minute. A small library, found in a few milliseconds, is found again at
+ * every change, so a host just started does not keep the empty groups it
+ * found before its catalogue was read. */
+#define DUPLICATES_STALE_S 60u
+#define DUPLICATES_SLOW_MS 50u
+static uint64_t dups_found_at, dups_took_ms;
+
+static int duplicates_find(int fresh)
 {
 	uint8_t (*roots)[FZN_PUBKEY_LEN] = NULL;
 	size_t count = 0, cap = 0, i, unique = 0;
 	unsigned methods;
+	const uint64_t began = mono_ms();
 
 	fzn_duplicates_trump_t order[FZN_DUPLICATES_TRUMP_MAX];
 	size_t order_n = 0;
 
 	methods = duplicates_methods(order, &order_n);
 	/* FOUND AGAIN where the catalogue, or what the estate set, has changed. */
-	if (dups.found && dups.changed == node_catalog.changed && dups.methods == methods && dups_order_n == order_n
-	    && !memcmp(dups_order, order, order_n * sizeof(*order)))
+	if (dups.found && dups.methods == methods && dups_order_n == order_n
+	    && !memcmp(dups_order, order, order_n * sizeof(*order))
+	    && (dups.changed == node_catalog.changed
+	        || (!fresh && dups_took_ms >= DUPLICATES_SLOW_MS && wall_clock() < dups_found_at + DUPLICATES_STALE_S)))
 		return 1;
 	memcpy(dups_order, order, sizeof(order));
 	dups_order_n = order_n;
@@ -19706,6 +19787,10 @@ static int duplicates_find(void)
 	dups.changed = node_catalog.changed;
 	dups.methods = methods;
 	dups.found = 1;
+	dups_found_at = wall_clock();
+	dups_took_ms = mono_ms() - began;
+	say(FZN_ENTRY_DEBUG, "library", "duplicates: %zu group(s) among %zu printed file(s), found in %llu ms",
+	    dups.groups, dups.n, (unsigned long long)dups_took_ms);
 	return 1;
 }
 
@@ -19741,7 +19826,7 @@ static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	size_t lo = 0, hi;
 
-	if (duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find())
+	if (duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find(0))
 		return 0;
 	/* THE FILES ARE IN ROOT ORDER, as they were read. */
 	for (hi = dups.n; lo < hi;) {
@@ -19765,7 +19850,8 @@ static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
  * nothing fetches it back. Every host orders a group alike from the same
  * catalogue, so none keeps what another removes, and nothing is recorded
  * for the removal to stay done. Every few seconds, and at once when the
- * catalogue changes; at most DUPLICATES_PER_PASS a pass. */
+ * catalogue changes, against groups up to DUPLICATES_STALE_S old; at most
+ * DUPLICATES_PER_PASS a pass. */
 #define DUPLICATES_EVERY_S 10u
 #define DUPLICATES_PER_PASS 64u
 static struct {
@@ -19781,7 +19867,7 @@ static void duplicates_tick(void)
 		return;
 	dups_ticking.next = now + DUPLICATES_EVERY_S;
 	dups_ticking.changed = node_catalog.changed;
-	if (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find())
+	if (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find(0))
 		return;
 	for (i = 0; i < dups.n && removed < DUPLICATES_PER_PASS; i++) {
 		fzn_node_file_status_t st;
@@ -19828,7 +19914,7 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 	if (duplicates_mode() == DUPLICATES_OFF)
 		return from ? (size_t)snprintf(reply, cap, "malformed past the last group\n")
 		            : (size_t)snprintf(reply, cap, "ok 0 0\n");
-	if (!duplicates_find())
+	if (!duplicates_find(1))
 		return (size_t)snprintf(reply, cap, "error no memory\n");
 	if (from > dups.groups)
 		return (size_t)snprintf(reply, cap, "malformed past the last group\n");

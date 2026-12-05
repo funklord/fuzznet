@@ -23255,8 +23255,8 @@ SABOTAGES = [
 	(
 		"duplicates-removed-unasked",
 		"node/daemon.c",
-		"\tif (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find())\n\t\treturn;\n",
-		"\tif (!files_on || !journal_on || !contact_id || !duplicates_find())\n\t\treturn;\n",
+		"\tif (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find(0))\n\t\treturn;\n",
+		"\tif (!files_on || !journal_on || !contact_id || !duplicates_find(0))\n\t\treturn;\n",
 		"a host removes its duplicates though the estate said only to list them -- live_duplicates b, sec 1704",
 	),
 	(
@@ -23269,8 +23269,8 @@ SABOTAGES = [
 	(
 		"duplicates-settings-unread",
 		"node/daemon.c",
-		"\tif (dups.found && dups.changed == node_catalog.changed && dups.methods == methods && dups_order_n == order_n\n\t    && !memcmp(dups_order, order, order_n * sizeof(*order)))\n",
-		"\tif (dups.found && dups.changed == node_catalog.changed)\n",
+		"\tif (dups.found && dups.methods == methods && dups_order_n == order_n\n\t    && !memcmp(dups_order, order, order_n * sizeof(*order))\n",
+		"\tif (dups.found\n",
 		"a trump order the estate changes counts for nothing until the catalogue moves -- live_duplicates f, sec 1704",
 	),
 	(
@@ -23332,9 +23332,9 @@ SABOTAGES = [
 	(
 		"duplicates-never-found-again",
 		"node/daemon.c",
-		"if (dups.found && dups.changed == node_catalog.changed && dups.methods",
-		"if (dups.found && dups.methods",
-		"a copy put later is never found -- live_duplicates d, sec 1704",
+		"(!fresh && dups_took_ms >= DUPLICATES_SLOW_MS && wall_clock()",
+		"(dups_took_ms + DUPLICATES_SLOW_MS >= DUPLICATES_SLOW_MS && wall_clock()",
+		"a person asking is answered groups a minute stale, and a copy put since is not in them -- live_duplicates d, sec 1704",
 	),
 	(
 		"sound-picture-never-printed",

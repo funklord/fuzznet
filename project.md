@@ -76528,6 +76528,7 @@ each a catalogue attribute on the file's root:
 | `orientation` | EXIF `Orientation`, 1 to 8 | fact (hint) |
 | `bpm`, `beat`, `key`, `loudness`, `peak`, `heard` | the host holding the file, hearing it (sec 1457) | fact |
 | `musicbrainz_recording`, `acoustid` | the host, from a fingerprint (sec 1457) | label |
+| `print_picture`, `print_sound`, `print_video`, `printed` | the host holding the file, printing it (sec 1704) | fact |
 
 A tag's text is a label, not a fact, though the bytes hold it: it is
 what somebody wrote, a person may assert another, and DISTINCT merge
@@ -85586,3 +85587,26 @@ remove` with a second way to say it.
 **Tests:** `library_view_test` (47): duplicates offered first among the
 kinds, the two copies shown alone, each saying which trumps; none left,
 none offered and every file back. Sabotage: two entries, each caught.
+
+**At library scale.** Finding the groups is the daemon loop's time --
+20,000 pictures take about a third of a second -- and the catalogue of a
+host taking its peers' rounds changes many times a minute, while the
+keep tick asks whether a file is trumped every 5 s. So only a person
+asking (`list duplicates`) gets groups found from the catalogue as it
+stands; where the last finding took 50 ms or more, the keep and remove
+ticks take groups up to 60 s old, so long as the settings are those they
+were found by, and a removal can lag a change by that much. A smaller
+library is found again at every change: a first version that let every
+tick take stale groups left a host just started with the empty groups
+it found before its catalogue was read, and `live_keep` h never ended. Each root's length, read from its reference for the
+rate, is kept once read: a root names its bytes, so its length never
+changes, and a library is not read from the store again at every change.
+Each find logs how many groups among how many printed files and how long
+it took, at debug under `library`.
+
+**A file is printed by its media type**, `image/`, `audio/` or `video/`
+-- or, of no kind, as a tune where it has a length -- as `library/keep`
+reads `kind` (sec 1473). A file catalogued with a bare `image` is printed
+by nothing and found as no duplicate (fuzzypickles met it, 2026-12-05);
+the bare word is not taken here, so that keeping and printing read one
+file alike.
