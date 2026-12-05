@@ -380,6 +380,8 @@ private:
 	QPushButton *m_pin;
 	QPushButton *m_archive;
 	QLineEdit *m_title;
+	/* AN ENTRY's PHOTO, sec 1701, shown above its fields where it has one. */
+	QLabel *m_photo;
 	/* A NOTE'S LABELS, sec 983: edited as `a, b`, and what was read, so a
 	 * save writes them only when they changed. */
 	QLineEdit *m_labels;

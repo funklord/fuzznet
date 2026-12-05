@@ -99,7 +99,9 @@ listener port spans (`150e3106`).
   and unread, on every host of the user's (sec 1693), and imported read
   where its client had read it (sec 1694), shown alone (sec 1695), and
   read wherever it is opened (sec 1697); mail flagged, by its pin
-  (sec 1698).
+  (sec 1698); a contact with a large photo, or an event with a large
+  attachment, imported without it rather than refused (secs 1699, 1700);
+  an entry's photo shown (sec 1701).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -85267,7 +85269,7 @@ changes. Any other property that long still refuses the card, since it
 is text the person wrote.
 
 **Not yet:** keeping such a photo as a file beside the entry, as a mail's
-attachments are (sec 1640), and showing it.
+attachments are (sec 1640). A photo within the bound is shown (sec 1701).
 
 **Tests:** `person_test` (a 70,000-byte PHOTO left out, counted, the
 telephone kept; a 70,000-byte X-property still refused); `notes_test`
@@ -85289,3 +85291,22 @@ refuses the event.
 
 **Tests:** `event_test` (a 70,000-byte ATTACH left out and counted, the
 event kept; a 70,000-byte X-property still refused).
+
+## 1701. An address-book entry's photo shown
+
+A vCard's PHOTO was kept as it came (sec 1621) and shown nowhere but as
+a line of base64 among the fields. The notebook now shows it above an
+entry's title, at most 96 pixels a side, its shape kept, and named
+"Photo of NAME" for a screen reader.
+
+It reads the forms phones and clients write: vCard 2.1's
+`PHOTO;ENCODING=BASE64;JPEG`, 3.0's `PHOTO;ENCODING=b;TYPE=JPEG`, both
+base64, and 4.0's `PHOTO:data:image/jpeg;base64,...` (RFC 6350 section
+6.2.4), a group before the name too (`item1.PHOTO`). A photo given by
+URL is not fetched: a host reaching out to a stranger's server when an
+entry is opened would tell that server who looked. What Qt's image
+readers do not read is not shown, and nothing else changes. The line
+stays among the fields, so an edit keeps it.
+
+**Test:** `notebook_view_test`: a 3.0 card's photo and a 4.0 card's
+data URI each shown and named; an entry with none shows none.

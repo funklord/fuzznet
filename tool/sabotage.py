@@ -14627,6 +14627,20 @@ SABOTAGES = [
 		"an event with a large inline attachment refused whole -- sec 1700",
 	),
 	(
+		'person-photo-not-shown',
+		'gui/notebook_view.cpp',
+		'\t\t\t\tm_photo->show();\n',
+		'',
+		"an entry's photo never shown -- sec 1701",
+	),
+	(
+		'person-photo-data-uri-unread',
+		'gui/notebook_view.cpp',
+		'\t\t\tif (comma > 0 && value.left(comma).endsWith(";base64"))\n',
+		'\t\t\tif (0)\n',
+		"a vCard 4 photo, a data URI, not shown -- sec 1701",
+	),
+	(
 		'mail-view-unread-only-shows-read',
 		'gui/mail_view.cpp',
 		'\t\t                || (m_unread_only->isChecked() && !item->data(ASKED_UNREAD_ROLE).toBool()));\n',

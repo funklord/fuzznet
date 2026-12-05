@@ -40,6 +40,7 @@ extern "C" {
 #include <QFile>
 #include <QDir>
 #include <QComboBox>
+#include <QLabel>
 #include <QDateEdit>
 #include <QTimeEdit>
 #include <QLineEdit>
@@ -1176,6 +1177,47 @@ static void test_an_address_is_filled_in(void)
 /* A MAIL IS READ, NOT EDITED, sec 1636: imported, opened as its headers
  * and its text decoded, the lines read-only and a save leaving the
  * message as it came. */
+/* AN ENTRY's PHOTO, sec 1701: vCard 3.0's base64 and 4.0's data URI shown,
+ * none where the entry has none. */
+static void test_a_persons_photo_is_shown(void)
+{
+#define PNG_1X1 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	static const char vcf[] = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Anna Three\r\nPHOTO;ENCODING=b;TYPE=PNG:" PNG_1X1
+	                          "\r\nEND:VCARD\r\n"
+	                          "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bo Four\r\nPHOTO:data:image/png;base64," PNG_1X1
+	                          "\r\nEND:VCARD\r\n"
+	                          "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Cy None\r\nTEL:1\r\nEND:VCARD\r\n";
+#undef PNG_1X1
+	char path[64];
+	FILE *f;
+	QStringList ids;
+	int i;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	QLabel *photo = w.findChild<QLabel *>(QStringLiteral("person_photo"));
+
+	snprintf(path, sizeof(path), "/tmp/fzn-view-photo-%ld.vcf", (long)getpid());
+	f = fopen(path, "wb");
+	CHECK(f && fwrite(vcf, 1u, sizeof(vcf) - 1u, f) == sizeof(vcf) - 1u, "fixture: three cards");
+	if (f)
+		(void)fclose(f);
+	CHECK(w.import_file(QString::fromLatin1(path)) && w.list()->count() == 3, "fixture: three entries");
+	ids = w.listed_ids();
+	for (i = 0; i < w.list()->count(); i++) {
+		const QString name = w.list()->item(i)->text();
+
+		CHECK(w.open_note(ids.value(i)), "fixture: an entry opened");
+		if (name == QStringLiteral("Cy None"))
+			CHECK(photo && !photo->isVisibleTo(&w), "an entry with no photo shows one");
+		else
+			CHECK(photo && photo->isVisibleTo(&w) && !photo->pixmap().isNull()
+			              && photo->accessibleName() == QStringLiteral("Photo of %1").arg(name),
+			      "an entry's photo not shown, or not named");
+	}
+	(void)remove(path);
+}
+
 static void test_a_mail_is_shown_read(void)
 {
 	static const char eml[] = "From: =?utf-8?Q?Gr=C3=A5_Hopper?= <grace@example.org>\r\n"
@@ -2645,6 +2687,7 @@ int main(int argc, char **argv)
 	test_an_address_is_filled_in();
 	test_a_task_is_made_and_edited_as_lines();
 	test_an_entry_is_edited_as_rows();
+	test_a_persons_photo_is_shown();
 	test_a_mail_is_shown_read();
 	test_a_mails_attachment_is_saved();
 	test_an_invitation_is_added_to_the_calendar();

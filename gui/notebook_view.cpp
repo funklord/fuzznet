@@ -30,7 +30,9 @@ extern "C" {
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QLabel>
+#include <QPixmap>
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
@@ -175,6 +177,42 @@ static QString mail_shown(const QByteArray &message)
 
 /* A NOTE's TEXT AS SHOWN: an item's fields as lines, a mail read, any
  * other text as it is. */
+/* AN ENTRY's PHOTO, sec 1701, decoded from the PHOTO a vCard carried,
+ * kept as it came (sec 1621): vCard 2.1 and 3.0's ENCODING=BASE64 or b,
+ * and 4.0's `data:` URI. A photo by URL is not fetched. Empty for none. */
+static QByteArray person_photo(const QByteArray &bytes)
+{
+	const uint8_t *body = reinterpret_cast<const uint8_t *>(bytes.constData());
+	const size_t len = (size_t)bytes.size(), n = fzn_item_count(body, len);
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		fzn_item_field_t f;
+
+		if (!fzn_item_field(body, len, i, &f) || f.kind != FZN_PERSON_OTHER)
+			continue;
+		const QByteArray head = QByteArray(reinterpret_cast<const char *>(f.type), (int)f.type_len).toUpper();
+		const QByteArray value = QByteArray(reinterpret_cast<const char *>(f.value), (int)f.value_len);
+		QByteArray name = head.left(head.indexOf(';') < 0 ? head.size() : head.indexOf(';'));
+
+		/* A GROUP before the name, `item1.PHOTO`. */
+		if (name.contains('.'))
+			name = name.mid(name.lastIndexOf('.') + 1);
+		if (name != "PHOTO")
+			continue;
+		if (value.startsWith("data:")) {
+			const int comma = value.indexOf(',');
+
+			if (comma > 0 && value.left(comma).endsWith(";base64"))
+				return QByteArray::fromBase64(value.mid(comma + 1));
+			continue;
+		}
+		if (head.contains(";ENCODING=B") || head.contains(";BASE64"))
+			return QByteArray::fromBase64(value);
+	}
+	return QByteArray();
+}
+
 static QString body_shown(int type, const QByteArray &bytes)
 {
 	if (type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK)
@@ -1053,6 +1091,9 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_show_archived = new QCheckBox(QStringLiteral("Show archived"), this);
 	m_pin = new QPushButton(QStringLiteral("Pin"), this);
 	m_archive = new QPushButton(QStringLiteral("Archive"), this);
+	m_photo = new QLabel(this);
+	m_photo->setObjectName(QStringLiteral("person_photo"));
+	m_photo->hide();
 	m_title = new QLineEdit(this);
 	m_title->setObjectName(QStringLiteral("note_title"));
 	m_labels = new QLineEdit(this);
@@ -1324,6 +1365,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	outer->addWidget(m_list, 1);
 	outer->addLayout(trash_row);
 	outer->addWidget(m_empty_bar);
+	outer->addWidget(m_photo);
 	outer->addWidget(m_title);
 	outer->addWidget(m_labels);
 	outer->addWidget(m_body, 1);
@@ -2174,6 +2216,7 @@ void fzn_notebook_view::refresh_note()
 	m_is_mail = false;
 	m_ticks.clear();
 	m_flags = 0;
+	m_photo->hide();
 	if (have) {
 		QString get = shared() ? QStringLiteral("get shared %1 %2").arg(m_tree, m_open)
 		                       : QStringLiteral("get note %1").arg(m_open);
@@ -2184,6 +2227,7 @@ void fzn_notebook_view::refresh_note()
 			bool pending = false, reachable = true, contested = false, body_known = false;
 			bool items_known = false;
 			QString title, labels, ref, body, body_why;
+			QByteArray photo;
 			QStringList items;
 			QList<bool> ticks;
 		} r;
@@ -2218,6 +2262,8 @@ void fzn_notebook_view::refresh_note()
 				/* AN ENTRY's TEXT IS ITS FIELDS, shown as lines (sec 1624). */
 				r.body = body_shown(r.type, QByteArray(opened.text ? opened.text : "", (int)opened.text_len));
 				r.body_known = true;
+				if (r.type == FZN_NOTE_TYPE_PERSON)
+					r.photo = person_photo(QByteArray(opened.text ? opened.text : "", (int)opened.text_len));
 			}
 			/* A CHECKLIST'S TEXT IS ITS ITEMS (sec 442), so they came with
 			 * it, sec 1202: read here rather than asked again a page at a
@@ -2276,8 +2322,13 @@ void fzn_notebook_view::refresh_note()
 					if (ask(QStringLiteral("%1 file %2").arg(get, path), &why) == 1) {
 						QFile in(path);
 
-						if (in.open(QIODevice::ReadOnly))
-							r.body = body_shown(r.type, in.readAll());
+						if (in.open(QIODevice::ReadOnly)) {
+							const QByteArray all = in.readAll();
+
+							r.body = body_shown(r.type, all);
+							if (r.type == FZN_NOTE_TYPE_PERSON)
+								r.photo = person_photo(all);
+						}
 						r.body_known = true;
 					} else {
 						r.body_why = why;
@@ -2287,6 +2338,14 @@ void fzn_notebook_view::refresh_note()
 		}
 		if (read) {
 			const int type = r.type;
+			QImage photo;
+
+			/* THE PHOTO, sec 1701: at most 96 pixels a side, its shape kept. */
+			if (type == FZN_NOTE_TYPE_PERSON && !r.photo.isEmpty() && photo.loadFromData(r.photo)) {
+				m_photo->setPixmap(QPixmap::fromImage(photo.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+				m_photo->setAccessibleName(QStringLiteral("Photo of %1").arg(r.title));
+				m_photo->show();
+			}
 
 			m_flags = r.flags;
 			m_title_read = r.title;
