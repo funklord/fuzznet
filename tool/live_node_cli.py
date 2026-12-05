@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The node's command line against a running node: `make livecheck`, sec 1583.
+r"""The node's command line against a running node: `make livecheck`, sec 1583.
 
     a  --version says the face's name and version; --help is on stdout with
        status 0 and lists the commands; no command is status 1, its usage on
@@ -13,6 +13,8 @@
     f  `search --text kind:audio/ogg` lists a file the library holds by its
        kind alone, and another kind lists nothing (sec 1590); its words
        with its kind left out find nothing, with another kind's, it (1591)
+    g  `notes-labels --labels` splits only at a comma not escaped: `Team\,s`
+       is one label holding a comma, `a\\b` one holding a backslash (sec 1702)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -132,6 +134,17 @@ def main(argv):
 			if "harbour.ogg" not in r.stdout:
 				raise failed("f: harbour -kind:image/jpeg listed %r" % r.stdout)
 			print("livecheck: f: a file listed by its kind alone, and its words with a kind left out")
+
+			# g: LABELS AS THE WINDOW READS THEM (sec 1702).
+			r = cli(prog, ["notes-add", "--title", "Labelled"] + at)
+			ids = [ln.split()[1] for ln in r.stdout.splitlines() if ln.startswith("id: ")]
+			if len(ids) != 1:
+				raise failed("g: notes-add said %r" % r.stdout)
+			r = cli(prog, ["notes-labels", "--id", ids[0], "--labels", "Team\\,s, Work ,a\\\\b"] + at)
+			labels = sorted(ln[len("label: "):] for ln in r.stdout.splitlines() if ln.startswith("label: "))
+			if labels != ["Team,s", "Work", "a\\b"]:
+				raise failed("g: the labels were set as %r" % labels)
+			print("livecheck: g: a label holding a comma and one holding a backslash set whole")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:

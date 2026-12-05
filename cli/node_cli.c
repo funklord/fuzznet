@@ -249,7 +249,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 text, which notes-list does not carry. --from reads a sharer's\n"
 	      "                 tree instead of your own; notes-shares prints the key)\n"
 	      "  notes-labels --id HEX [--labels A,B]         (a note's labels: set them,\n"
-	      "                 comma-separated, \"\" clearing them, then print them)\n"
+	      "                 comma-separated, \\, a comma in one, \\\\ a backslash,\n"
+	      "                 \"\" clearing them, then print them)\n"
 	      "  notes-edit --id HEX [--title T] [--text X] [--trash | --untrash]\n"
 	      "                                               (rewrite a note; a field you do\n"
 	      "                 not give is KEPT, not cleared, so changing a title cannot lose\n"
@@ -3138,25 +3139,39 @@ static int do_notes_labels(const cli_opts_t *o) {
 		return 1;
 	}
 	if (o->labels) {
-		char wire[FZN_RPC_NOTES_LABELS_MAX];
+		char wire[FZN_RPC_NOTES_LABELS_MAX], one[FZN_RPC_NOTES_LABELS_MAX];
 		size_t used = 0, count = 0;
+		/* SPLIT AT A COMMA NOT ESCAPED, sec 1702, as the window's labels
+		 * field reads them (sec 1692): `\,` is a comma inside a label and a
+		 * backslash takes any character after it as itself. */
 		for (const char *at = o->labels;;) {
-			const char *end = strchr(at, ',');
-			const char *a = at, *b = end ? end : at + strlen(at);
-			while (a < b && (*a == ' ' || *a == '\t')) a++;
-			while (b > a && (b[-1] == ' ' || b[-1] == '\t')) b--;
+			size_t n = 0, a = 0, b;
+			int escaped_end = 0;
+			while (*at && *at != ',') {
+				escaped_end = *at == '\\' && at[1];
+				if (escaped_end) at++;
+				if (n == sizeof one) {
+					say("those labels are too long\n");
+					return 1;
+				}
+				one[n++] = *at++;
+			}
+			/* Blanks at either end go, but not one escaped. */
+			b = n;
+			while (a < b && (one[a] == ' ' || one[a] == '\t')) a++;
+			while (b > a && (one[b - 1] == ' ' || one[b - 1] == '\t') && !(b == n && escaped_end)) b--;
 			if (b > a) {
-				if (used + (count ? 1u : 0u) + (size_t)(b - a) > sizeof wire) {
+				if (used + (count ? 1u : 0u) + (b - a) > sizeof wire) {
 					say("those labels are too long\n");
 					return 1;
 				}
 				if (count) wire[used++] = '\0';
-				memcpy(wire + used, a, (size_t)(b - a));
-				used += (size_t)(b - a);
+				memcpy(wire + used, one + a, b - a);
+				used += b - a;
 				count++;
 			}
-			if (!end) break;
-			at = end + 1;
+			if (!*at) break;
+			at++;
 		}
 		if (fzn_rpc_note_labels_set(&g_call, id, wire, used) != FZN_RPC_OK) {
 			say("%s\n", g_call.error);

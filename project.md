@@ -85310,3 +85310,21 @@ stays among the fields, so an edit keeps it.
 
 **Test:** `notebook_view_test`: a 3.0 card's photo and a 4.0 card's
 data URI each shown and named; an entry with none shows none.
+
+## 1702. The command line's labels read as the window's are
+
+fuzzypickles' requirement (inbox 20261205T1008Z): sec 1692 let the
+window's labels field hold a comma inside a label, written `\,`, and a
+backslash written `\\`. `notes-labels --labels A,B` still split at every
+comma, so it could not set `Team,s`, and a script that read the labels
+(one a line) and wrote them back split them. Their terminal's `l` had
+the same fault, worse for a prompt filled in already: an Enter left
+untouched split the label. They fixed theirs (fuzzypickles d7c359e6).
+
+`--labels` is now read by the window's rule (`labels_typed`): a split only
+at a comma not escaped, a backslash taking the character after it as
+itself. Blanks at a label's ends still go, but not one escaped. So the
+three surfaces read one text alike.
+
+**Test:** `live_node_cli` phase g: `Team\,s, Work ,a\\b` sets three
+labels, `Team,s`, `Work` and `a\b`, printed one a line.
