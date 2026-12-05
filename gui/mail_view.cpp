@@ -56,14 +56,19 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	/* ONLY WHAT IS UNREAD, sec 1695. */
 	m_unread_only = new QCheckBox(QStringLiteral("Unread only"), this);
 	m_unread_only->setAccessibleName(QStringLiteral("Show only the mail not read"));
+	/* TWO ROWS, the choices and the marks, so the view fits a phone's
+	 * cover screen of 320 pixels (qtty_render_test): in one row it was 399. */
 	auto *bar = new QHBoxLayout;
 	bar->addWidget(m_threads);
 	bar->addWidget(m_unread_only);
 	bar->addStretch(1);
-	bar->addWidget(m_mark);
-	bar->addWidget(m_flag);
+	auto *marks = new QHBoxLayout;
+	marks->addWidget(m_mark);
+	marks->addWidget(m_flag);
+	marks->addStretch(1);
 	outer->addWidget(m_filter);
 	outer->addLayout(bar);
+	outer->addLayout(marks);
 	outer->addWidget(m_list, 1);
 	outer->addWidget(m_status);
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int) { current_changed(); });
