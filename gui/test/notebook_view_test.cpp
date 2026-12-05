@@ -1031,6 +1031,33 @@ static void test_a_tasks_priority_is_chosen(void)
 	              && !rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->isVisibleTo(&w)
 	              && w.body_text() == QStringLiteral("priority: 2\ndescription: the forms"),
 	      "a held 2 is shown as High and left as it is");
+	/* A PREFERENCE's RANK KEPT BY AN EDIT, sec 1691: an entry's email
+	 * preferred at 5 stays 5 when another row moves. */
+	{
+		fzn_notebook_view ranked(node_ask, nullptr);
+		QList<QWidget *> both;
+
+		CHECK(ranked.new_person(QStringLiteral("Ann")), "fixture: an entry");
+		ranked.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+		ranked.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("email *5: ann@example.org\nnote: hi"));
+		ranked.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
+		both = field_rows(ranked);
+		CHECK(both.size() == 2 && both[0]->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isChecked(),
+		      "fixture: two rows, the email preferred");
+		if (both.size() == 2) {
+			QLineEdit *note = both[1]->findChild<QLineEdit *>(QStringLiteral("field_value"));
+			QPlainTextEdit *box = both[1]->findChild<QPlainTextEdit *>(QStringLiteral("field_prose"));
+
+			if (box && box->isVisibleTo(&ranked))
+				box->setPlainText(QStringLiteral("hello"));
+			else if (note) {
+				note->setText(QStringLiteral("hello"));
+				Q_EMIT note->textEdited(note->text());
+			}
+		}
+		CHECK(ranked.body_text() == QStringLiteral("email *5: ann@example.org\nnote: hello"),
+		      "the note edited, the email still preferred at 5");
+	}
 	/* A ROW TURNED INTO A PRIORITY while its band chooser is hooked up:
 	 * showing the 2 as High must not write High's 1 over it. */
 	{

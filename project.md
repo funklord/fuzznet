@@ -93,7 +93,9 @@ listener port spans (`150e3106`).
   the instant it is, found by fuzzing the edits (sec 1688); a floating
   time in the system's zone where TZ is unset, a phone's included, and
   Android's packed zones read (sec 1689); the iCalendar and vCard readers
-  fuzzed at the byte, a quoted parameter written back quoted (sec 1690).
+  fuzzed at the byte, a quoted parameter written back quoted (sec 1690);
+  an item edited as lines or rows keeping what the edit did not touch
+  (sec 1691).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84937,7 +84939,12 @@ Android 10 and later, fuzzypickles found), then the APEX's
 exactly. The layout, the paths and the property were checked against
 AOSP bionic's `libc/tzcode/bionic.cpp` (2026-12-05): the head is
 checked by its `tzdata` prefix, the offsets are big-endian, and an
-entry's start counts from the data's offset. Not yet run on a phone.
+entry's start counts from the data's offset. **Proved on a device**
+(fuzzypickles, 2026-12-05, bssh_api36, fuzznet 9c6382d1, TZ unset,
+`persist.sys.timezone` Europe/Stockholm): through the app's own node, a
+floating 12:00 showed at 12:00, `DTSTART:20261209T150000Z` at 16:00, and
+`DTSTART;TZID=America/New_York:20261209T100000` at 16:00, where before
+it sat at 10:00.
 
 **fuzzypickles measured both on the emulator** (inbox 20261204T2146Z,
 bssh_api36, Android 16, `persist.sys.timezone` Europe/Stockholm, no
@@ -84999,3 +85006,37 @@ holding `"` and one without room refused); `person_test` (a quoted word
 written quoted, an empty word dropped, a comma in a word a separator,
 and the card read back the same); `event_test` (a TZID read quoted
 written quoted).
+
+## 1691. An edit keeps what it did not touch
+
+Every edit in the notebook writes an item as lines (sec 1626, `KIND
+(TYPE) *: VALUE`) or rows (sec 1634) and reads it back. `vcal_fuzz`
+(sec 1690) gained a fifth property, each item it reads written as lines
+and read back the same body, and found three ways an edit changed a
+field nobody touched:
+
+- **A type holding `: `** -- an invitation's `ATTENDEE;CN="Sales: Ann"`,
+  kept as the type `CN="Sales: Ann"` -- ended the line's head there, so
+  the line did not read and no edit of the event could be saved at all.
+  A type's `:` and `\` are written escaped (`\:`, `\\`); the reader
+  ends the head at the first unescaped `: ` and unescapes the type.
+- **A value's own blanks were trimmed.** The reader trims a line's ends,
+  as the editor gives lines back, so `LOCATION:Home<TAB>` lost its tab.
+  A tab and a return are written `\t` and `\r`, and a space at either
+  end of a value `\s`. A space inside a value is written as itself, so
+  ordinary text reads as before.
+- **A preference lost its rank.** vCard's PREF runs 1 to 100, and the
+  lines said only `*`, read back as 1. A rank other than 1 is written
+  `*5`; a bare `*` is 1. The rows did the same: their box saved 1 for
+  any rank. It keeps the rank it was shown with while it stays ticked.
+
+A person typing `\t`, `\r` or `\s` into the lines now gets a tab, a
+return or a space where they got the letter; `\\` is still a
+backslash. fuzzypickles' terminal edits through the same functions
+(sec 1626), so it follows without a change.
+
+**Tests:** `vcal_fuzz`, the lines round trip on every item taken;
+`event_test` (a type's `:` and `\` escaped, a value's edge spaces and tab
+written `\s` and `\t`, a rank `*5`, all read back the same, and a bare
+`*` still 1); `notebook_view_test` (an entry's email preferred at 5 stays
+5 when its note row is edited).

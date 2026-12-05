@@ -14473,6 +14473,41 @@ SABOTAGES = [
 		"an occurrence made its own from another zone's RDATE ends at that zone's hour in the start's zone -- sec 1686",
 	),
 	(
+		'lines-type-colon-bare',
+		'pim/item_lines.c',
+		"\t\t\t\tif (f.type[k] == ':' || f.type[k] == '\\\\')\n",
+		'\t\t\t\tif (0)\n',
+		"a type holding ': ' ends a line's head, and the event cannot be saved -- sec 1691",
+	),
+	(
+		'lines-edge-space-bare',
+		'pim/item_lines.c',
+		"\t\t\telse if (f.value[k] == ' ' && (k == 0 || k + 1u == f.value_len))\n",
+		'\t\t\telse if (0)\n',
+		"a value's edge spaces trimmed away by an edit -- sec 1691",
+	),
+	(
+		'lines-tab-bare',
+		'pim/item_lines.c',
+		"\t\t\telse if (f.value[k] == '\\t')\n",
+		'\t\t\telse if (0)\n',
+		"a value's tab trimmed away by an edit -- sec 1691",
+	),
+	(
+		'lines-rank-dropped',
+		'pim/item_lines.c',
+		'\t\t} else if (f.pref) {\n',
+		'\t\t} else if (0) {\n',
+		'a preference ranked 5 shown as none, and lost by an edit -- sec 1691',
+	),
+	(
+		'notebook-rank-lost',
+		'gui/notebook_view.cpp',
+		'\t\tconst unsigned pref = box->isChecked() ? (rank > 0 ? (unsigned)rank : 1u) : 0u;\n',
+		'\t\tconst unsigned pref = box->isChecked() ? 1u : 0u;\n',
+		"an entry's preference ranked 5 saved as 1 when another row moves -- sec 1691",
+	),
+	(
 		'param-quote-never',
 		'pim/content_line.c',
 		"\t\t\tif (v[i] == ';' || v[i] == ':' || (!list && v[i] == ','))\n\t\t\t\tquote = 1;\n",
@@ -15056,7 +15091,7 @@ SABOTAGES = [
 	(
 		"notebook-rows-drop-preferred",
 		'gui/notebook_view.cpp',
-		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), pref ? 1u : 0u,",
+		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), (uint8_t)pref,",
 		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), 0u,",
 		"a preferred address ticked in the rows is saved as not preferred -- sec 1634",
 	),
@@ -15084,7 +15119,7 @@ SABOTAGES = [
 	(
 		"notebook-rows-drop-preferred",
 		'gui/notebook_view.cpp',
-		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), pref ? 1u : 0u,",
+		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), (uint8_t)pref,",
 		"\t\tfzn_item_add(&b, chooser->currentData().toInt(), 0u,",
 		"a preferred address ticked in the rows is saved as not preferred -- sec 1634",
 	),
@@ -15196,8 +15231,8 @@ SABOTAGES = [
 	(
 		"item-lines-newline-not-read",
 		'pim/item_lines.c',
-		"\t\t\t\tvalue[v++] = text[i] == 'n' ? (uint8_t)'\\n' : (uint8_t)text[i];",
-		"\t\t\t\tvalue[v++] = (uint8_t)text[i];",
+		"\t\t\t\tvalue[v++] = text[i] == 'n'   ? (uint8_t)'\\n'",
+		"\t\t\t\tvalue[v++] = text[i] == 'N'   ? (uint8_t)'\\n'",
 		"an edited note's newlines come back as the letter n, every multi-line field run together -- sec 1626",
 	),
 	(

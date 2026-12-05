@@ -16,12 +16,16 @@
  *      length and the NUL, the same bytes; one byte less, refused.
  *   4. WRITTEN AND READ, THE SAME ITEM: what one item writes reads back
  *      as one item of the same body, byte for byte.
+ *   5. AS LINES AND BACK, THE SAME ITEM, sec 1691: each item written as
+ *      the lines a person edits (`pim/item_lines.h`) and read back is the
+ *      same body -- which the notebook does on every edit.
  *
  * Floors: enough texts must give items and enough must be refused, or
  * the run tested only one side.
  */
 
 #include "../event.h"
+#include "../item_lines.h"
 #include "../person.h"
 #include "../task.h"
 
@@ -42,6 +46,7 @@ static const char *const ical_seeds[] = {
 	" welcome\r\nDTSTART;TZID=Europe/Stockholm:20250310T090000\r\nDTEND;TZID=\"Europe/Stockholm\":20250310T100000\r\n"
 	"RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20250630T070000Z\r\nEXDATE;TZID=Europe/Stockholm:20250317T090000,20250324T090000\r\n"
 	"ATTENDEE;ROLE=REQ-PARTICIPANT;CN=\"Erik, B\";PARTSTAT=NEEDS-ACTION:mailto:erik@example.org\r\n"
+	"ATTENDEE;CN=\"Sales: Ann (Lead)\":mailto:ann@example.org\r\n"
 	"CATEGORIES:Work,Team\\,s\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT15M\r\nDESCRIPTION:Soon\r\n"
 	"END:VALARM\r\nX-WR-COLOR;X-A=1:red\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
 	"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20251224\r\nRDATE;VALUE=DATE:20261224,20271224\r\n"
@@ -211,7 +216,7 @@ static void show(const char *what, const uint8_t *b, size_t n)
 }
 
 struct coverage {
-	unsigned long taken, refused, written;
+	unsigned long taken, refused, written, lines;
 };
 
 static int fail(uint32_t seed, const char *what)
@@ -281,6 +286,30 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 		          &again))
 			return fail(seed, "written into one byte less than it needs, it was cut, not refused");
 		cov->written++;
+		/* 5. AS LINES AND BACK. */
+		{
+			static char lines[ROOM];
+			static uint8_t scratch[ROOM], back[ROOM];
+			const char *const *names = kind == 2   ? fzn_person_kind_names
+			                           : kind == 1 ? fzn_task_kind_names
+			                                       : fzn_event_kind_names;
+			const size_t n_names = kind == 2   ? FZN_PERSON_KIND_NAMES
+			                       : kind == 1 ? FZN_TASK_KIND_NAMES
+			                                   : FZN_EVENT_KIND_NAMES;
+			size_t lines_len = 0, back_len = 0, bad = 0;
+			fzn_item_lines_why_t why = FZN_ITEM_LINES_OK;
+
+			if (fzn_item_lines_write(t->body, t->body_len, names, n_names, lines, sizeof(lines), &lines_len)) {
+				if (!fzn_item_lines_read(lines, lines_len, names, n_names, NULL, scratch, sizeof(scratch), back,
+				                         sizeof(back), &back_len, &bad, &why)
+				    || back_len != t->body_len || memcmp(back, t->body, back_len) != 0) {
+					printf("  lines:\n%s\n  line %zu, why %d\n", lines, bad, (int)why);
+					show("  body", t->body, t->body_len);
+					return fail(seed, "an item as lines read back is not the same item");
+				}
+				cov->lines++;
+			}
+		}
 	}
 	/* 4. THE FIRST WRITTEN AND READ, THE SAME. */
 	if (n_got && !got[0].too_big
@@ -318,7 +347,7 @@ static unsigned long floor_of(unsigned long cases, unsigned long per)
 int main(int argc, char **argv)
 {
 	unsigned long cases = FUZZ_DEFAULT_CASES, c;
-	struct coverage cov = { 0, 0, 0 };
+	struct coverage cov = { 0, 0, 0, 0 };
 
 	if (argc > 1) {
 		cases = strtoul(argv[1], NULL, 10);
@@ -342,7 +371,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	printf("vcal_fuzz: %lu cases, %lu items taken and each one an item, %lu refused, %lu written within their "
-	       "room and the same in their own, every first read back the same\n",
-	       cases, cov.taken, cov.refused, cov.written);
+	       "room and the same in their own, every first read back the same, %lu as lines and back the same\n",
+	       cases, cov.taken, cov.refused, cov.written, cov.lines);
 	return 0;
 }

@@ -266,6 +266,29 @@ static void test_lines(void)
 	                                     scratch, sizeof(scratch), back, sizeof(back), &back_len, &line, &why)
 	              && back_len == body_len && memcmp(back, body, body_len) == 0,
 	      "a kind a newer host wrote is shown as #20 and kept by an edit");
+	/* WHAT AN EDIT LOST, sec 1691: a type holding ": ", a value's own
+	 * edge blanks and tab, and a preference's rank. */
+	fzn_item_begin(&b, scratch, sizeof(scratch));
+	fzn_item_add(&b, FZN_EVENT_ATTENDEE, 0, (const uint8_t *)"CN=\"Sales: Ann\\B\"", 17u,
+	             (const uint8_t *)"mailto:ann@example.org", 22u);
+	fzn_item_add(&b, FZN_EVENT_LOCATION, 0, NULL, 0u, (const uint8_t *)" Home\tRoom ", 11u);
+	fzn_item_add(&b, FZN_EVENT_URL, 5, NULL, 0u, (const uint8_t *)"https://x", 9u);
+	CHECK(fzn_item_finish(&b, body, sizeof(body), &body_len)
+	              && fzn_item_lines_write(body, body_len, fzn_event_kind_names, FZN_EVENT_KIND_NAMES, text, sizeof(text),
+	                                      &len)
+	              && strstr(text, "attendee (CN=\"Sales\\: Ann\\\\B\"): mailto:ann@example.org\n")
+	              && strstr(text, "location: \\sHome\\tRoom\\s\n") && strstr(text, "url *5: https://x"),
+	      "a type's : and \\ escaped, a value's edge spaces and tab written \\s and \\t, a rank *5");
+	CHECK(fzn_item_lines_read(text, len, fzn_event_kind_names, FZN_EVENT_KIND_NAMES, fzn_event_kind_known, scratch,
+	                          sizeof(scratch), back, sizeof(back), &back_len, &line, &why)
+	              && back_len == body_len && memcmp(back, body, body_len) == 0,
+	      "and read back the same, byte for byte (vcal_fuzz)");
+	CHECK(fzn_item_lines_read("url *: https://x", 16u, fzn_event_kind_names, FZN_EVENT_KIND_NAMES, fzn_event_kind_known,
+	                          scratch, sizeof(scratch), back, sizeof(back), &back_len, &line, &why)
+	              && fzn_item_lines_write(back, back_len, fzn_event_kind_names, FZN_EVENT_KIND_NAMES, text, sizeof(text),
+	                                      &len)
+	              && !strcmp(text, "url *: https://x"),
+	      "a bare * is still rank 1");
 }
 
 /* A TASK, sec 1629: the file's VTODO read through the same component

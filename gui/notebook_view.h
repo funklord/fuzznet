@@ -341,7 +341,7 @@ private:
 	bool rows_stale() const;
 	void rows_from_lines();
 	void lines_from_rows();
-	void add_field_row(int kind, bool preferred, const QString &type, const QString &value);
+	void add_field_row(int kind, int preferred, const QString &type, const QString &value);
 	void show_item_form();
 	/* The attachments row for the open note: a mail's listed, else hidden. */
 	void show_parts(bool mail);

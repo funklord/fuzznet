@@ -517,7 +517,7 @@ static bool time_read(const QString &v, QDate *date, QTime *time, bool *has_time
 /* A ROW: the kind chooser, the type, preferred, the value, and Remove. Its
  * widgets carry object names, so a test (and an accessibility tool) finds
  * each by what it is. */
-void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &type, const QString &value)
+void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &type, const QString &value)
 {
 	const char *const *names;
 	int (*writes)(int);
@@ -620,7 +620,10 @@ void fzn_notebook_view::add_field_row(int kind, bool preferred, const QString &t
 	if (kind > 0 && chooser->findData(kind) < 0)
 		chooser->addItem(QStringLiteral("#%1").arg(kind), kind);
 	chooser->setCurrentIndex(kind > 0 ? chooser->findData(kind) : 0);
-	pref->setChecked(preferred);
+	pref->setChecked(preferred != 0);
+	/* ITS RANK KEPT, sec 1691: vCard's PREF runs 1 to 100, and a box
+	 * saved as 1 changed a 5 on any edit of the entry. */
+	pref->setProperty("rank", preferred);
 	value_edit->setText(value);
 	type_edit->setReadOnly(read_only);
 	value_edit->setReadOnly(read_only);
@@ -890,7 +893,7 @@ void fzn_notebook_view::rows_from_lines()
 		row->deleteLater();
 	}
 	for (i = 0; fzn_item_field(reinterpret_cast<const uint8_t *>(body.constData()), (size_t)body.size(), i, &f); i++)
-		add_field_row(f.kind, f.pref != 0, QString::fromUtf8(reinterpret_cast<const char *>(f.type), (int)f.type_len),
+		add_field_row(f.kind, f.pref, QString::fromUtf8(reinterpret_cast<const char *>(f.type), (int)f.type_len),
 		              QString::fromUtf8(reinterpret_cast<const char *>(f.value), (int)f.value_len));
 	m_syncing = false;
 }
@@ -911,11 +914,13 @@ void fzn_notebook_view::lines_from_rows()
 		const auto *chooser = row->findChild<QComboBox *>(QStringLiteral("field_kind"));
 		const QByteArray type = row->findChild<QLineEdit *>(QStringLiteral("field_type"))->text().toUtf8();
 		const QByteArray value = row->findChild<QLineEdit *>(QStringLiteral("field_value"))->text().toUtf8();
-		const bool pref = row->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isChecked();
+		const QCheckBox *box = row->findChild<QCheckBox *>(QStringLiteral("field_preferred"));
+		const int rank = box->property("rank").toInt();
+		const unsigned pref = box->isChecked() ? (rank > 0 ? (unsigned)rank : 1u) : 0u;
 
 		if (value.isEmpty() || chooser->currentIndex() < 0)
 			continue;
-		fzn_item_add(&b, chooser->currentData().toInt(), pref ? 1u : 0u,
+		fzn_item_add(&b, chooser->currentData().toInt(), (uint8_t)pref,
 		             reinterpret_cast<const uint8_t *>(type.constData()), (size_t)type.size(),
 		             reinterpret_cast<const uint8_t *>(value.constData()), (size_t)value.size());
 	}
@@ -1044,7 +1049,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		bar->addWidget(m_as_lines);
 		m_fields_bar->setLayout(bar);
 		m_fields_bar->hide();
-		connect(m_add_field, &QPushButton::clicked, this, [this]() { add_field_row(0, false, QString(), QString()); });
+		connect(m_add_field, &QPushButton::clicked, this, [this]() { add_field_row(0, 0, QString(), QString()); });
 		connect(m_task_done, &QPushButton::clicked, this,
 		        [this]() { mark_done(m_task_done->text() == QStringLiteral("Mark done")); });
 		connect(m_as_lines, &QPushButton::clicked, this, [this]() {

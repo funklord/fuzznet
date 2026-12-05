@@ -43,19 +43,43 @@ int fzn_item_lines_write(const uint8_t *body, size_t body_len, const char *const
 
 			put(&o, unknown, (size_t)w);
 		}
+		/* A TYPE's `:` AND `\` ESCAPED, sec 1691: an invitation's
+		 * `CN="Sales: Ann"` ended the head at its `: `, and the line did
+		 * not read, so no edit of the event could be saved. */
 		if (f.type_len) {
 			put(&o, " (", 2u);
-			put(&o, f.type, f.type_len);
+			for (k = 0; k < f.type_len; k++) {
+				if (f.type[k] == ':' || f.type[k] == '\\')
+					put(&o, "\\", 1u);
+				put(&o, &f.type[k], 1u);
+			}
 			put(&o, ")", 1u);
 		}
-		if (f.pref)
+		/* A PREFERENCE's RANK where it is not 1, sec 1691: vCard's PREF
+		 * runs 1 to 100, and a bare `*` read back as 1 changed it. */
+		if (f.pref == 1u) {
 			put(&o, " *", 2u);
+		} else if (f.pref) {
+			char rank[8];
+			int w = snprintf(rank, sizeof(rank), " *%u", (unsigned)f.pref);
+
+			put(&o, rank, (size_t)w);
+		}
 		put(&o, ": ", 2u);
 		for (k = 0; k < f.value_len; k++) {
 			if (f.value[k] == '\\')
 				put(&o, "\\\\", 2u);
 			else if (f.value[k] == '\n')
 				put(&o, "\\n", 2u);
+			/* A TAB, A RETURN, and a space at either end, sec 1691: the
+			 * reader trims a line's blanks, as the editor gives it back,
+			 * so a value's own were lost on any edit. */
+			else if (f.value[k] == '\t')
+				put(&o, "\\t", 2u);
+			else if (f.value[k] == '\r')
+				put(&o, "\\r", 2u);
+			else if (f.value[k] == ' ' && (k == 0 || k + 1u == f.value_len))
+				put(&o, "\\s", 2u);
 			else
 				put(&o, &f.value[k], 1u);
 		}
@@ -91,7 +115,7 @@ int fzn_item_lines_read(const char *text, size_t len, const char *const *names, 
                         int (*writes)(int kind), uint8_t *scratch, size_t scratch_cap, uint8_t *out, size_t cap,
                         size_t *out_len, size_t *bad_line, fzn_item_lines_why_t *why)
 {
-	static uint8_t value[FZN_ITEM_TEXT_MAX];
+	static uint8_t value[FZN_ITEM_TEXT_MAX], type[FZN_ITEM_TEXT_MAX];
 	fzn_item_builder_t b;
 	size_t at = 0, line = 0;
 
@@ -103,7 +127,7 @@ int fzn_item_lines_read(const char *text, size_t len, const char *const *names, 
 		return 0;
 	fzn_item_begin(&b, scratch, scratch_cap);
 	while (at <= len) {
-		size_t start = at, end, colon, head_end, type_at = 0, type_len = 0, v = 0, i;
+		size_t start = at, end, colon, head_end, type_at = 0, type_len = 0, v = 0, i, k;
 		int kind = 0, pref = 0;
 
 		while (at < len && text[at] != '\n')
@@ -121,9 +145,11 @@ int fzn_item_lines_read(const char *text, size_t len, const char *const *names, 
 			continue;
 		}
 		*bad_line = line;
-		/* THE HEAD ENDS AT THE FIRST ": ", or at a ":" ending the line. */
+		/* THE HEAD ENDS AT THE FIRST ": ", or at a ":" ending the line --
+		 * not one escaped in a type, `\:`. */
 		for (colon = start; colon + 1u < end && !(text[colon] == ':' && text[colon + 1u] == ' '); colon++)
-			;
+			if (text[colon] == '\\' && colon + 2u < end)
+				colon++;
 		if (colon + 1u >= end) {
 			if (text[end - 1u] != ':') {
 				*why = FZN_ITEM_LINES_NO_COLON;
@@ -134,9 +160,22 @@ int fzn_item_lines_read(const char *text, size_t len, const char *const *names, 
 		head_end = colon;
 		while (head_end > start && blank(text[head_end - 1u]))
 			head_end--;
-		if (head_end > start && text[head_end - 1u] == '*') {
-			pref = 1;
-			head_end--;
+		/* `*`, or `*N` with its rank. */
+		for (i = head_end; i > start && text[i - 1u] >= '0' && text[i - 1u] <= '9'; i--)
+			;
+		if (i > start && text[i - 1u] == '*' && head_end - i <= 3u) {
+			size_t d;
+
+			pref = 0;
+			for (d = i; d < head_end; d++)
+				pref = (pref * 10) + (text[d] - '0');
+			if (i == head_end)
+				pref = 1;
+			if (pref < 1 || pref > 255) {
+				*why = FZN_ITEM_LINES_NO_KIND;
+				return 0;
+			}
+			head_end = i - 1u;
 			while (head_end > start && blank(text[head_end - 1u]))
 				head_end--;
 		}
@@ -174,12 +213,26 @@ int fzn_item_lines_read(const char *text, size_t len, const char *const *names, 
 			}
 			if (text[i] == '\\' && i + 1u < end) {
 				i++;
-				value[v++] = text[i] == 'n' ? (uint8_t)'\n' : (uint8_t)text[i];
+				value[v++] = text[i] == 'n'   ? (uint8_t)'\n'
+				             : text[i] == 't' ? (uint8_t)'\t'
+				             : text[i] == 'r' ? (uint8_t)'\r'
+				             : text[i] == 's' ? (uint8_t)' '
+				                              : (uint8_t)text[i];
 			} else {
 				value[v++] = (uint8_t)text[i];
 			}
 		}
-		fzn_item_add(&b, kind, (uint8_t)pref, (const uint8_t *)text + type_at, type_len, value, v);
+		/* THE TYPE UNESCAPED, `\:` and `\\`. */
+		if (type_len > sizeof(type)) {
+			*why = FZN_ITEM_LINES_TOO_LONG;
+			return 0;
+		}
+		for (i = 0, k = 0; i < type_len; i++) {
+			if (text[type_at + i] == '\\' && i + 1u < type_len)
+				i++;
+			type[k++] = (uint8_t)text[type_at + i];
+		}
+		fzn_item_add(&b, kind, (uint8_t)pref, type, k, value, v);
 		if (b.failed) {
 			*why = FZN_ITEM_LINES_TOO_LONG;
 			return 0;
