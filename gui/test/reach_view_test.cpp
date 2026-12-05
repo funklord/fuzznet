@@ -35,6 +35,9 @@ static int checks, failures;
 static int silent, alone, behind, refuse_address;
 static char last_set[128];
 
+static int relay_off;
+static char relay_said[96];
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -59,6 +62,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		              : (size_t)snprintf(reply, cap, "ok 34 ok peers,2,9,3,steady\n");
 	if (!strcmp(line, "get schema net/address"))
 		return (size_t)snprintf(reply, cap, "ok net/address,address,host,0,253,-,-,advertised,where\n");
+	/* RELAYING ON, before every other write (sec 1705). */
+	if (!strcmp(line, "set setting host relay/enabled on")) {
+		relay_off = 0;
+		snprintf(relay_said, sizeof relay_said, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strncmp(line, "set setting ", 12)) {
 		snprintf(last_set, sizeof last_set, "%s", line);
 		return (size_t)snprintf(reply, cap, refuse_address ? "malformed not an address\n" : "ok\n");
@@ -66,7 +75,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list log 0 I"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 1700000000000000,I,relay,0,a%%20peer%%20was%%20turned%%20away\n");
 	if (!strcmp(line, "get relay"))
-		return (size_t)snprintf(reply, cap, "ok 1 1048576 3600 1 abcdef0123456789,4096,0\n");
+		return (size_t)snprintf(reply, cap, relay_off ? "ok 0 0 3600 0\n" : "ok 1 1048576 3600 1 abcdef0123456789,4096,0\n");
+	/* RELAYING CHOSEN (sec 1705): the host's own setting. */
+	if (!strcmp(line, "get schema relay/enabled"))
+		return (size_t)snprintf(reply, cap, "ok relay/enabled,flag,host,0,1,off,-,-,relays\n");
+	if (!strcmp(line, "remove setting host relay/enabled")) {
+		relay_off = 1;
+		snprintf(relay_said, sizeof relay_said, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
 }
 
@@ -160,6 +177,16 @@ int main(int argc, char **argv)
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
 	CHECK(0, "deliberate");
 	failures--;
+	/* RELAYING AS A TICK (sec 1705): as the node says it; off cleared to the
+	 * default, on written, each said by the relay's own line. */
+	CHECK(v.refresh() && v.relaying(), "the tick did not show the relay on as the node said it");
+	CHECK(v.choose_relaying(false) && !strcmp(relay_said, "remove setting host relay/enabled") && !v.relaying()
+	              && v.relay() == "This host does not relay for others.",
+	      "relaying off was not cleared to the default, or not said");
+	CHECK(v.choose_relaying(true) && !strcmp(relay_said, "set setting host relay/enabled on") && v.relaying()
+	              && v.relay().startsWith("This host relays for others"),
+	      "relaying on was not written, or not said");
+	CHECK(v.minimumSizeHint().width() <= 320, "the tick made the view wider than a 320 px screen");
 	if (failures) {
 		fprintf(stderr, "gui reach_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

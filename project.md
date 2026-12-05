@@ -85817,3 +85817,30 @@ refusal.
 the defaults cleared, what a new contact sees said, a refusal kept, 320
 px with the choices open; rendered at 320 px and looked at. Sabotage:
 two entries, each caught.
+
+**Naming recordings, and relaying, where each lives.** Two more settings
+a person might change, until now words typed in the settings view:
+
+- The AcoustID key (`media/acoustid`, sec 1459) under "More choices" in
+  the music view, after one line saying what it does and what is sent --
+  a tune's fingerprint and length, nothing else; never a video or a file
+  from a conversation (sec 1464). "Use this key" sets it as the estate's,
+  an empty key refused before anything is sent; "Forget it" clears it.
+  The tunes heard before are asked after in turn by each device's sweep
+  (sec 1704), so no button is needed for them.
+- Relaying for others (`relay/enabled`, sec 622) as a tick in the reach
+  view beside its line on the relay, set from the node's answer at every
+  refresh and acting only on a person's tap; off clears the setting to
+  its default.
+
+Walked and left where they are: invite confirmation (the devices view's
+tick) and unlinking (the hosts view's button) already had controls; the
+log level, the relay's quota and window and the other advanced rows stay
+in the settings view, troubleshooting a person reaches through it; the
+ring time (`call/ring`) waits for a page where a person sets up calls,
+which no view is.
+
+**Tests:** `music_view_test` (39): an empty key not sent, a key set and
+shown, forgotten, 320 px with the choices open; rendered and looked at.
+`reach_view_test` (29): the tick as the node says it, off cleared, on
+written, each said. Sabotage: two entries, each caught.

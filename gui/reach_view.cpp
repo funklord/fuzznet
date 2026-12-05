@@ -14,6 +14,7 @@ extern "C" {
 #include <QByteArray>
 #include <QDateTime>
 #include <QHBoxLayout>
+#include <QCheckBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -98,6 +99,9 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_look_here = new QPushButton(tr("Look on this network"), this);
 	m_relay = fzn_plain_label(this);
 	m_relay->setWordWrap(true);
+	m_relaying = new QCheckBox(tr("Relay for others"), this);
+	m_relaying->setToolTip(tr("Let devices of yours and your contacts' that cannot reach each other directly pass "
+	                          "their traffic through this one"));
 	m_relayed = table(this, { tr("Peer"), tr("Used"), tr("Refused") }, tr("What each peer used of the relay"));
 	m_relayed->setObjectName(QStringLiteral("reach_relayed"));
 	m_activity = table(this, { tr("#"), tr("What the node did") }, tr("What this node did lately"));
@@ -125,6 +129,8 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_found, 1);
 	col->addLayout(here_row);
 	col->addWidget(m_relay);
+	col->addWidget(m_relaying);
+	connect(m_relaying, &QCheckBox::clicked, [this](bool on) { (void)choose_relaying(on); });
 	col->addWidget(m_relayed, 1);
 	col->addWidget(m_load);
 	col->addWidget(fzn_plain_label(tr("Lately"), this));
@@ -142,6 +148,24 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 }
 
 fzn_reach_view::~fzn_reach_view() { delete m_rpc; }
+
+/* RELAYING, chosen: on written, off cleared to follow the default (off),
+ * and what it means said. */
+bool fzn_reach_view::choose_relaying(bool on)
+{
+	const int rc = on ? fzn_rpc_config_set(&m_rpc->c, "relay.enabled", 13, "on", 2, nullptr, 0, nullptr)
+	                  : fzn_rpc_config_clear(&m_rpc->c, "relay.enabled", 13);
+	const QString why = QString::fromUtf8(m_rpc->c.error);
+
+	(void)refresh();
+	if (rc != FZN_RPC_OK) {
+		m_relay->setText(tr("Not changed: %1").arg(why));
+		return false;
+	}
+	return true;
+}
+
+bool fzn_reach_view::relaying() const { return m_relaying->isChecked(); }
 
 bool fzn_reach_view::refresh()
 {
@@ -206,6 +230,8 @@ bool fzn_reach_view::refresh()
 		                    { said(lan->entries[i].address, lan->entries[i].address_len),
 		                      QString::fromLatin1(QByteArray((const char *)lan->entries[i].host_pubkey, 8).toHex()),
 		                      when(lan->entries[i].seen_at) });
+	/* THE TICK AS THE NODE SAYS IT, never a refresh writing it. */
+	m_relaying->setChecked(relay->enabled);
 	/* THE RELAY: off, or on with its quota -- 0 is no limit, not none. */
 	m_relay->setText(!relay->enabled ? tr("This host does not relay for others.")
 	                 : tr("This host relays for others: %1 per %2 s each; %3 using it now.")

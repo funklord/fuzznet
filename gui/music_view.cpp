@@ -12,6 +12,7 @@ extern "C" {
 #include "../local/rpc_encoding.h"
 }
 
+#include <QCheckBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -212,6 +213,43 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addLayout(row);
 	col->addLayout(more);
 	col->addWidget(m_status);
+	/* MORE CHOICES: naming recordings by AcoustID, with what it is sent
+	 * said before a key is given (secs 1459, 1464). */
+	m_more = new QCheckBox(tr("More choices"), this);
+	m_choices = new QWidget(this);
+	{
+		auto *what = fzn_plain_label(tr("Name recordings with AcoustID: with your own key, free at acoustid.org, "
+		                                "a device hearing a tune sends AcoustID its fingerprint and length, nothing "
+		                                "else, and names the recording. Videos and files from conversations are "
+		                                "never sent."),
+		                             m_choices);
+		auto *box = new QVBoxLayout(m_choices);
+		auto *keys = new QHBoxLayout;
+
+		what->setWordWrap(true);
+		m_key = new QLineEdit(m_choices);
+		m_key->setPlaceholderText(tr("Your AcoustID key"));
+		m_key->setAccessibleName(tr("Your AcoustID client key"));
+		m_use_key = new QPushButton(tr("Use this key"), m_choices);
+		m_forget_key = new QPushButton(tr("Forget it"), m_choices);
+		m_forget_key->setAccessibleName(tr("Forget the AcoustID key"));
+		box->addWidget(what);
+		box->addWidget(m_key);
+		keys->addWidget(m_use_key);
+		keys->addWidget(m_forget_key);
+		keys->addStretch(1);
+		box->addLayout(keys);
+	}
+	m_choices->hide();
+	col->addWidget(m_more);
+	col->addWidget(m_choices);
+	connect(m_more, &QCheckBox::toggled, [this](bool on) {
+		m_choices->setVisible(on);
+		if (on)
+			read_key();
+	});
+	connect(m_use_key, &QPushButton::clicked, [this]() { (void)use_key(m_key->text()); });
+	connect(m_forget_key, &QPushButton::clicked, [this]() { (void)forget_key(); });
 
 	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *, QTreeWidgetItem *) {
 		QTreeWidgetItem *it = chosen();
@@ -266,6 +304,51 @@ struct album_key {
 		return a ? a < 0 : QString::compare(album, o.album, Qt::CaseInsensitive) < 0;
 	}
 };
+
+void fzn_music_view::read_key()
+{
+	fzn_rpc_config_get_resp_t got;
+
+	memset(&got, 0, sizeof got);
+	m_key->setText(fzn_rpc_config_get(&m_rpc->c, "media.acoustid", 14, &got) == FZN_RPC_OK
+	                       ? QString::fromUtf8(got.value, (int)got.value_len)
+	                       : QString());
+	m_forget_key->setEnabled(!m_key->text().isEmpty());
+}
+
+bool fzn_music_view::use_key(const QString &key)
+{
+	const QByteArray k = key.trimmed().toUtf8();
+
+	if (k.isEmpty()) {
+		m_status->setText(tr("Give the key acoustid.org registered to you first."));
+		return false;
+	}
+	if (fzn_rpc_config_set(&m_rpc->c, "media.acoustid", 14, k.constData(), (size_t)k.size(), nullptr, 0, nullptr)
+	    != FZN_RPC_OK) {
+		m_status->setText(tr("The key was not taken: %1").arg(QString::fromUtf8(m_rpc->c.error)));
+		return false;
+	}
+	read_key();
+	/* THOSE HEARD BEFORE TOO: each device's sweep asks after them in turn
+	 * (sec 1704's stage 2), no button needed. */
+	m_status->setText(tr("Recordings are named by AcoustID now, on every device, the tunes heard before "
+	                     "asked after in turn."));
+	return true;
+}
+
+bool fzn_music_view::forget_key()
+{
+	if (fzn_rpc_config_clear(&m_rpc->c, "media.acoustid", 14) != FZN_RPC_OK) {
+		m_status->setText(tr("The key was not forgotten: %1").arg(QString::fromUtf8(m_rpc->c.error)));
+		return false;
+	}
+	read_key();
+	m_status->setText(tr("The key is forgotten; nothing is sent to AcoustID."));
+	return true;
+}
+
+QString fzn_music_view::key_shown() const { return m_key->text(); }
 
 bool fzn_music_view::refresh()
 {

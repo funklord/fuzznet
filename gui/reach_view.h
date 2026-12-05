@@ -81,6 +81,16 @@ private:
 	QTreeWidget *m_found;
 	QPushButton *m_look_here;
 	QLabel *m_relay;
+	/* RELAYING FOR OTHERS, sec 622's relay/enabled, as a tick beside what
+	 * the view says of the relay (sec 1705). */
+	class QCheckBox *m_relaying;
+
+public:
+	/* As a person's tap on the tick: false where the node refused. */
+	bool choose_relaying(bool on);
+	bool relaying() const;
+
+private:
 	QTreeWidget *m_relayed;
 	QTreeWidget *m_activity;
 	QLabel *m_load;

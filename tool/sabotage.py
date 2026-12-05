@@ -23253,6 +23253,20 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"reach-view-relay-tick-unread",
+		"gui/reach_view.cpp",
+		"\tm_relaying->setChecked(relay->enabled);\n",
+		"",
+		"the relay tick shows unticked while the host relays, so a tap turns on what is on -- sec 1705",
+	),
+	(
+		"music-view-empty-key-sent",
+		"gui/music_view.cpp",
+		"\tif (k.isEmpty()) {\n\t\tm_status->setText(tr(\"Give the key",
+		"\tif (0) {\n\t\tm_status->setText(tr(\"Give the key",
+		"an empty AcoustID key is written as the estate's, which the node refuses unexplained -- sec 1705",
+	),
+	(
 		"location-view-refusal-overwritten",
 		"gui/location_view.cpp",
 		"\tif (done)\n\t\tm_status->setText(on ? tr(\"This device reads",

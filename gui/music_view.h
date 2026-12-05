@@ -117,6 +117,22 @@ private:
 	QList<struct fzn_rpc_music_entry> m_music; /* as last listed */
 	int m_left_out = 0;                         /* copies another trumps, not shown (sec 1704) */
 	QLabel *m_status;
+	/* NAMING RECORDINGS, sec 1459's `media/acoustid` as a control where the
+	 * music is (sec 1705), under "More choices". */
+	class QCheckBox *m_more;
+	QWidget *m_choices;
+	QLineEdit *m_key;
+	QPushButton *m_use_key;
+	QPushButton *m_forget_key;
+	void read_key();
+
+public:
+	/* For a test: the key used, or forgotten, as a person's taps do. */
+	bool use_key(const QString &key);
+	bool forget_key();
+	QString key_shown() const;
+
+private:
 	QString m_filter_said;
 };
 

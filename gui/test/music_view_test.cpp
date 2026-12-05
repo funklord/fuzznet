@@ -22,6 +22,7 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QCheckBox>
 
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +43,7 @@ static uint8_t me[32], other[32];
 static uint64_t seq = 1;
 static int hear_pages;
 static int silent, pages_asked, duplicated;
+static char acoustid[80], key_said[160];
 static char last[200];
 
 static void say(const uint8_t *issuer, uint8_t fill, const char *name, const char *value)
@@ -146,6 +148,30 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	/* THE DUPLICATES, sec 1704: Night Drive's MP3 here trumps a copy held
 	 * elsewhere. */
+	/* THE ACOUSTID KEY, sec 1705: the estate's media/acoustid. */
+	{
+		char key[48];
+
+		if (sscanf(line, "get schema %47s", key) == 1 && !strcmp(key, "media/acoustid"))
+			return (size_t)snprintf(reply, cap, "ok media/acoustid,text,estate,1,64,-,-,-,a%%20key\n");
+		if ((sscanf(line, "get setting here %47s", key) == 1 || sscanf(line, "get setting estate %47s", key) == 1)
+		    && !strcmp(key, "media/acoustid")) {
+			if (!acoustid[0])
+				return (size_t)snprintf(reply, cap, "ok absent\n");
+			return !strncmp(line, "get setting here", 16) ? (size_t)snprintf(reply, cap, "ok estate 2 %s\n", acoustid)
+			                                               : (size_t)snprintf(reply, cap, "ok 2 %s\n", acoustid);
+		}
+		if (!strncmp(line, "set setting estate media/acoustid ", 34)) {
+			snprintf(acoustid, sizeof acoustid, "%s", line + 34);
+			snprintf(key_said, sizeof key_said, "%s", line);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		if (!strcmp(line, "remove setting estate media/acoustid")) {
+			acoustid[0] = '\0';
+			snprintf(key_said, sizeof key_said, "%s", line);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+	}
 	if (duplicated && !strcmp(line, "list duplicates 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 sound,%s,%s\n", QByteArray(32, 0x11).toHex().constData(),
 		                        QByteArray(32, 0x17).toHex().constData());
@@ -347,6 +373,26 @@ int main(int argc, char **argv)
 	      "a copy another trumps was listed again beside the tune");
 	duplicated = 0;
 	CHECK(v.refresh() && v.rows().size() == 8, "with no duplicates said, the copy stayed hidden");
+
+	/* NAMING RECORDINGS (sec 1705): the key given, refused empty, used and
+	 * shown, forgotten -- and what is sent said before any of it. */
+	key_said[0] = '\0';
+	CHECK(!v.use_key("  ") && !key_said[0], "an empty key was sent");
+	CHECK(v.use_key(" key-123 ") && !strcmp(key_said, "set setting estate media/acoustid key-123")
+	              && v.key_shown() == "key-123" && v.status().startsWith("Recordings are named by AcoustID now"),
+	      "a key was not set as the estate's, or not shown, or its effect not said");
+	CHECK(v.forget_key() && !strcmp(key_said, "remove setting estate media/acoustid") && v.key_shown().isEmpty()
+	              && v.status() == "The key is forgotten; nothing is sent to AcoustID.",
+	      "forgetting the key did not clear it, or not say so");
+	{
+		QCheckBox *more = nullptr;
+		for (QCheckBox *c : v.findChildren<QCheckBox *>())
+			if (c->text() == "More choices")
+				more = c;
+		if (more)
+			more->setChecked(true);
+		CHECK(more && v.minimumSizeHint().width() <= 320, "the key's choices made the view wider than 320 px");
+	}
 
 	silent = 1;
 	CHECK(!v.refresh() && v.rows().size() == 8, "a node that does not answer cleared the music");
