@@ -85436,7 +85436,7 @@ what every estate does.
    (stage 5) asks for it.
 4. `library/duplicates` and its trump order as settings, and `remove`:
    built, below.
-5. The library view's duplicates.
+5. The library view's duplicates: built, below.
 
 **Tests:** `picture_print_test` (47): a grid's print, each of EXIF's
 eight orientations and their compositions, the text read back and
@@ -85570,3 +85570,19 @@ trump and every other file kept, the log saying why). `live_keep` h: two
 hosts; A holding a picture as PNG and as its JPEG, both printed, and B
 keeping photos -- A removes its JPEG, B ends holding the PNG alone, A
 keeps the PNG. Sabotage: five entries, and three re-spelled.
+
+**Stage 5, the library view.** Where the estate has duplicates, the kind
+chooser offers "Duplicates" first, which shows the copies alone; a copy
+chosen says, beside where it is held, "A copy of NAME, found by how it
+looks (sounds; by its recording); that one is kept where duplicates are
+removed", and the copy that trumps "One of N copies found ...; this one
+is kept". A copy is removed from this device by the view's own Remove,
+as any file is; the estate's three settings are the settings view's, as
+every registry entry is. Rejected: reordering the table into its groups,
+which would move every other file in the person's list; a button that
+removes trumped copies everywhere at once, which is `library/duplicates
+remove` with a second way to say it.
+
+**Tests:** `library_view_test` (47): duplicates offered first among the
+kinds, the two copies shown alone, each saying which trumps; none left,
+none offered and every file back. Sabotage: two entries, each caught.

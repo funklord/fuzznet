@@ -23239,6 +23239,20 @@ SABOTAGES = [
 		"a track is not found by the key it was heard in -- sec 1458",
 	),
 	(
+		"library-view-duplicates-unoffered",
+		"gui/library_view.cpp",
+		"\t\tif (!m_trump_of.isEmpty())\n\t\t\tm_kind->addItem(tr(\"Duplicates\"), QStringLiteral(\"duplicates:\"));\n",
+		"",
+		"a person is never offered the library's duplicates to look at -- sec 1704",
+	),
+	(
+		"library-view-duplicate-unsaid",
+		"gui/library_view.cpp",
+		"\tif (m_trump_of.contains(root)) {\n",
+		"\tif (0) {\n",
+		"a copy shown among the duplicates never says which copy trumps it -- sec 1704",
+	),
+	(
 		"duplicates-removed-unasked",
 		"node/daemon.c",
 		"\tif (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find())\n\t\treturn;\n",

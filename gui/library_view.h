@@ -25,6 +25,7 @@
 
 #include "notebook_view.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -134,6 +135,12 @@ private:
 	QLineEdit *m_find;
 	QComboBox *m_kind;
 	QString m_filter_said;
+	/* THE LIBRARY'S DUPLICATES, sec 1704: each copy's root to the root of
+	 * the copy that trumps its group -- the trump's own to itself -- and
+	 * how each group was found. */
+	QHash<QByteArray, QByteArray> m_trump_of;
+	QHash<QByteArray, QString> m_found_by;
+	void read_duplicates();
 	QTableWidget *m_table;
 	QPushButton *m_play_button;
 	QPushButton *m_share;

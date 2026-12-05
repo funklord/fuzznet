@@ -5,8 +5,9 @@
  * where it is; the one not here asked for; the one here not asked for
  * again; what a person does on a file here (sec 1156) -- played through the
  * host's player, shared with every contact, a contact and a group and
- * taken back, saved, verified with a broken piece said, removed; and a node
- * that does not answer.
+ * taken back, saved, verified with a broken piece said, removed; the
+ * library's duplicates (sec 1704) offered as a kind, each copy saying which
+ * trumps it; and a node that does not answer.
  */
 
 #include "../library_view.h"
@@ -44,7 +45,7 @@ static int checks, failures;
 #define ME "cccc000000000000000000000000000000000000000000000000000000000003"
 #define MOVIE "3030000000000000000000000000000000000000000000000000000000000004"
 
-static int silent, broken;
+static int silent, broken, duplicated;
 static char last[200];
 static int removed, puts_asked;
 /* THE MOVIE ARRIVING, sec 1493: three slices of it reached. */
@@ -115,6 +116,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        ",name,talk.webm,bbbb000000000000 " TALK
 		                        ",kind,video/webm,bbbb000000000000 " TALK
 		                        ",duration,5223000,bbbb000000000000\n");
+	/* THE DUPLICATES, sec 1704: the song trumps the talk, by their sound. */
+	if (duplicated && !strcmp(line, "list duplicates 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 sound," SONG "," TALK "\n");
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", ME, ME);
 	if (!strcmp(line, "list file 0"))
@@ -182,6 +186,24 @@ int main(int argc, char **argv)
 	v.set_kind("");
 	CHECK(v.rows().size() == 3 && v.status().isEmpty(), "every file did not come back, the count unsaid");
 	CHECK(v.minimumSizeHint().width() <= 320, "the finding row made the view wider than a 320 px screen");
+
+	/* THE LIBRARY'S DUPLICATES, sec 1704: offered as a kind where there are
+	 * any, showing the copies alone; each says which copy trumps. */
+	duplicated = 1;
+	CHECK(v.refresh() && v.kinds().value(0) == "Duplicates", "the duplicates were not offered first among the kinds");
+	v.set_kind("duplicates:");
+	CHECK(v.rows().size() == 2 && v.rows()[0].startsWith("song.ogg") && v.rows()[1].startsWith("talk.webm"),
+	      "choosing the duplicates did not show the two copies alone");
+	CHECK(v.select_root(QByteArray::fromHex(TALK))
+	              && v.detail().contains("A copy of song.ogg, found by how it sounds; that one is kept"),
+	      "a trumped copy did not say which copy trumps it");
+	CHECK(v.select_root(QByteArray::fromHex(SONG))
+	              && v.detail().contains("One of 2 copies found by how it sounds; this one is kept"),
+	      "the copy that trumps did not say so");
+	duplicated = 0;
+	CHECK(v.refresh() && !v.kinds().contains("Duplicates") && v.rows().size() == 3,
+	      "with none left, the duplicates were still offered, or the files stayed hidden");
+	v.select(-1);
 
 	/* FILES ADDED FROM THIS MACHINE, sec 1485: stored, then catalogued by
 	 * name and by the kind the system names; one refused, said so. */

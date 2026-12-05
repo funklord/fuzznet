@@ -272,6 +272,44 @@ int fzn_library_view::add_files(const QStringList &paths)
 	return added;
 }
 
+/* THE DUPLICATES, sec 1704, a page at a time; none where the node has
+ * none, or answers as one from before. */
+struct duplicates_read {
+	QHash<QByteArray, QByteArray> *trump_of;
+	QHash<QByteArray, QString> *found_by;
+};
+
+static int one_group(void *ctx, const char *how, const uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN], size_t n)
+{
+	struct duplicates_read *d = (struct duplicates_read *)ctx;
+	const QByteArray trump((const char *)roots[0], FZN_RPC_BLOB_HASH_LEN);
+
+	for (size_t i = 0; i < n; i++) {
+		const QByteArray root((const char *)roots[i], FZN_RPC_BLOB_HASH_LEN);
+
+		d->trump_of->insert(root, trump);
+		d->found_by->insert(root, QString::fromLatin1(how));
+	}
+	return 1;
+}
+
+void fzn_library_view::read_duplicates()
+{
+	struct duplicates_read d = { &m_trump_of, &m_found_by };
+	size_t from = 0, total = 0;
+
+	m_trump_of.clear();
+	m_found_by.clear();
+	do {
+		size_t next = 0;
+
+		if (fzn_rpc_library_duplicates(&m_rpc->c, from, &total, &next, one_group, &d) != FZN_RPC_OK
+		    || next <= from)
+			break;
+		from = next;
+	} while (from < total);
+}
+
 bool fzn_library_view::refresh()
 {
 	fzn_rpc_library_list_all_t all;
@@ -315,6 +353,7 @@ bool fzn_library_view::refresh()
 	m_status->setText(all.count ? QString() : tr("The library is empty."));
 	m_filter_said.clear();
 	fzn_rpc_library_list_release(&all);
+	read_duplicates();
 	/* THE KINDS THE FILES HAVE NOW, the one chosen kept while a file has it. */
 	{
 		const QString chosen = m_kind->currentData().toString();
@@ -329,6 +368,10 @@ bool fzn_library_view::refresh()
 		m_kind->blockSignals(true);
 		m_kind->clear();
 		m_kind->addItem(tr("Every kind"), QString());
+		/* THE DUPLICATES, sec 1704: the same picture, tune or video held as
+		 * other bytes, offered where there are any. */
+		if (!m_trump_of.isEmpty())
+			m_kind->addItem(tr("Duplicates"), QStringLiteral("duplicates:"));
 		/* EVERY KIND OF A FAMILY, "audio/" and a star (sec 1493): a library holds
 		 * audio/mpeg, audio/flac and audio/ogg, and a person wants music. */
 		{
@@ -367,9 +410,11 @@ void fzn_library_view::apply_filter()
 	for (r = 0; r < m_table->rowCount(); r++) {
 		const QString name = m_table->item(r, 0)->text();
 		const QString k = m_table->item(r, 1)->text();
+		const bool duplicates = kind == QLatin1String("duplicates:");
 		const bool show = (text.isEmpty() || name.contains(text, Qt::CaseInsensitive)
 		                   || k.contains(text, Qt::CaseInsensitive))
 		                  && (kind.isEmpty() || k == kind
+		                      || (duplicates && m_trump_of.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))
 		                      || (kind.endsWith(QLatin1String("/*")) && k.startsWith(kind.chopped(1))));
 
 		m_table->setRowHidden(r, !show);
@@ -734,6 +779,29 @@ void fzn_library_view::read_detail()
 			                         : tr("%1 of %2 plays here so far.")
 			                                   .arg(fzn_size_words(probe->playable), fzn_size_words(probe->size)));
 		delete probe;
+	}
+	/* A DUPLICATE, sec 1704: which copy trumps, and how they were found. */
+	if (m_trump_of.contains(root)) {
+		const QByteArray trump = m_trump_of.value(root);
+		const QString how = m_found_by.value(root) == QLatin1String("looks")   ? tr("by how it looks")
+		                    : m_found_by.value(root) == QLatin1String("sound") ? tr("by how it sounds")
+		                                                                      : tr("by its recording");
+		QString trump_name;
+		int copies = 0;
+
+		for (int r = 0; r < m_table->rowCount(); r++) {
+			const QByteArray other = m_table->item(r, 0)->data(ROLE_ROOT).toByteArray();
+
+			if (other == trump)
+				trump_name = m_table->item(r, 0)->text();
+		}
+		for (auto it = m_trump_of.cbegin(); it != m_trump_of.cend(); ++it)
+			copies += it.value() == trump && it.key() != trump;
+		said << (trump == root ? tr("One of %1 copies found %2; this one is kept where duplicates are removed.")
+		                                 .arg(copies + 1)
+		                                 .arg(how)
+		                       : tr("A copy of %1, found %2; that one is kept where duplicates are removed.")
+		                                 .arg(trump_name.isEmpty() ? tr("another file") : trump_name, how));
 	}
 	m_detail->setText(said.join(QLatin1Char(' ')));
 }
