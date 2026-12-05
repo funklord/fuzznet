@@ -41,6 +41,12 @@ contact's. Each host's own client is a caller on its socket.
     l  B lets a user ring twice, one more a day; A rings twice, held, then a third
        time: A's call ends busy within 4 s, before B's ring time, and B never holds
        it (sec 1074)
+    w  `fuzznet call-watch` on B's socket, a phone's daemon service's watcher:
+       with no host there at the start it ends with status 1; started before a,
+       it says `ring ID audio ada` for a's call and `quiet` once nothing rings,
+       outlives B stopped in i and restarted in j, and says each ring of j and l -- a
+       host that goes away is waited for, as fuzzypickles' `fzp-gui --watch`
+       relies on (sec 1703)
 
 Against a daemon that takes no call's word from a session, a never rings; against
 one whose asked session is dropped when the other host's frame comes, b is never
@@ -55,8 +61,10 @@ Exit 0 on a pass, 1 on a failure.
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -149,10 +157,37 @@ def recv_exact(s, n):
 		out += more
 	return out
 
+class watcher:
+	"""`fuzznet call-watch` on SOCK, its lines read as they come."""
+
+	def __init__(self, cli, sock):
+		self.lines = []
+		self.lock = threading.Lock()
+		self.proc = subprocess.Popen([cli, "call-watch", "--node-socket", sock],
+		                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+		threading.Thread(target=self.read, daemon=True).start()
+
+	def read(self):
+		for line in self.proc.stdout:
+			with self.lock:
+				self.lines.append(line.rstrip("\n"))
+
+	def said(self):
+		with self.lock:
+			return list(self.lines)
+
+	def stop(self):
+		if self.proc.poll() is None:
+			self.proc.kill()
+		self.proc.wait(timeout=10)
+
+
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_call.py PATH_TO_FUZZNETD", file=sys.stderr)
+	if len(argv) != 3:
+		print("usage: live_call.py PATH_TO_FUZZNETD PATH_TO_FUZZNET", file=sys.stderr)
 		return 2
+	cli = os.path.abspath(argv[2])
+	watch = None
 
 	class run:
 		pass
@@ -174,6 +209,17 @@ def main(argv):
 				command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				keys[who] = command(run, ["--fuzznet-dir=" + dirs[who], "--prekey"],
 				                    None)[PREKEY_HOST]
+			# w: NO HOST AT THE START, and call-watch ends with status 1 at once:
+			# fzp-gui --watch tells that from a host that went away.
+			try:
+				r = subprocess.run([cli, "call-watch", "--node-socket", socks["b"]],
+				                   capture_output=True, text=True, timeout=10)
+			except subprocess.TimeoutExpired:
+				raise failed("w: call-watch with no host there still ran 10 s on")
+			if r.returncode != 1:
+				raise failed("w: call-watch with no host there ended %d: %r"
+				             % (r.returncode, r.stdout + r.stderr))
+			print("livecheck: w: call-watch with no host there ended with status 1")
 			for who in port:
 				# B LOSES ITS ANSWER'S FIRST SAYING, sec 1498, in the fault
 				# build: phase b's call goes up from the repeat alone.
@@ -198,6 +244,11 @@ def main(argv):
 
 			# a: A RINGS B, and a client of B's subscribed to its events hears it.
 			heard_b = subscriber(socks["b"], "b's events")
+			watch = watcher(cli, socks["b"])
+			until("w: call-watch never asked B", lambda: watch.proc.poll() is not None
+			      or ask(socks["b"], "list call").startswith("ok"))
+			if watch.proc.poll() is not None:
+				raise failed("w: call-watch ended %d against B: %r" % (watch.proc.returncode, watch.said()))
 			if heard_b.first != "ok events":
 				raise failed("a: B's `get events` answered %r" % heard_b.first)
 			rung = ask(socks["a"], "add call bea audio").split()
@@ -214,6 +265,9 @@ def main(argv):
 			if "event call %s" % call not in heard_b.lines_within(3.0):
 				raise failed("a: B's subscriber never heard `event call %s`" % call)
 			print("livecheck: a: and B's subscriber heard `event call ID`")
+			until("w: call-watch never said a's ring",
+			      lambda: "ring %s audio ada" % call in watch.said(), 10.0)
+			print("livecheck: w: call-watch said `ring ID audio ada`")
 			# a2: THE SAME IN BINARY, sec 1251: B's calls a row each, this one
 			# ringing here, audio, its caller's user said.
 			got = binary(socks["b"], bytes([0x12, 0x82]) + bytes(8))
@@ -327,6 +381,8 @@ def main(argv):
 			if got != [bytes([0x13, 0, 0])]:
 				raise failed("f: A's hang-up in binary answered %r" % got)
 			until("f: B still held the call", lambda: call not in calls(socks["b"]))
+			until("w: call-watch never said `quiet` once nothing rang",
+			      lambda: "quiet" in watch.said(), 10.0)
 			# WHY IT ENDED, in binary as in words; and a call nobody holds
 			# refused in words, never as malformed.
 			said = ask(socks["b"], "get call %s" % call)
@@ -412,6 +468,9 @@ def main(argv):
 				until("%s: B never held A's ring" % phase,
 				      lambda: calls(socks["b"]).get(rung[1]) == "ringing-in", within)
 				took = time.monotonic() - began
+				# w: call-watch says each such ring, B restarted or not.
+				until("w: call-watch never said %s's ring" % phase,
+				      lambda: any(line.startswith("ring %s " % rung[1]) for line in watch.said()), 10.0)
 				expect(socks["a"], "a", "set call %s hangup" % rung[1], "ok")
 				until("%s: B still held the call A hung up" % phase,
 				      lambda: rung[1] not in calls(socks["b"]))
@@ -426,6 +485,12 @@ def main(argv):
 			                      extra=["--udp-port=" + port["b"]])
 			took = ring_reaches("j", 12.0)
 			print("livecheck: j: B restarted, A's next ring held after %.1f s" % took)
+			# w: B STOPPED IN i AND STARTED TWICE IN j, and call-watch waited
+			# for it each time, and says the ring the last B held.
+			if watch.proc.poll() is not None:
+				raise failed("w: call-watch ended %d when B went away: %r"
+				             % (watch.proc.returncode, watch.said()[-5:]))
+			print("livecheck: w: call-watch outlived B stopped and restarted, and said its next ring")
 
 			# k: THE RECEIVER'S RING TIME, sec 1073.
 			expect(socks["b"], "b", "set setting host call/ring 5s", "ok")
@@ -507,6 +572,8 @@ def main(argv):
 			for who in ("a", "b"):
 				if who in started:
 					started[who].stop()
+			if watch:
+				watch.stop()
 	print("livecheck: a call was rung, answered, carried both ways and hung up")
 	return 0
 

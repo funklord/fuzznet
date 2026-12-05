@@ -23197,6 +23197,20 @@ SABOTAGES = [
 		"\"10:30\" typed in a search is taken as a filter on a facet named 10 -- sec 1588",
 	),
 	(
+		"call-watch-ends-when-host-goes",
+		"cli/node_cli.c",
+		"if (fzn_rpc_calls(c, now, FZN_RPC_CALLS_MAX, &n) != FZN_RPC_OK) continue;",
+		"if (fzn_rpc_calls(c, now, FZN_RPC_CALLS_MAX, &n) != FZN_RPC_OK) break;",
+		"call-watch ends when its host restarts, and a desktop hears no more rings; live_call w -- sec 1703",
+	),
+	(
+		"call-watch-waits-at-start",
+		"cli/node_cli.c",
+		"if (fzn_rpc_calls(c, had, FZN_RPC_CALLS_MAX, &had_n) != FZN_RPC_OK) {",
+		"if (0) {",
+		"call-watch with no host there runs on rather than ending 1; live_call w -- sec 1703",
+	),
+	(
 		"node-cli-search-filter-dropped",
 		"cli/node_cli.c",
 		"fzn_rpc_search_fetch_where(&g_call, o->peer, words, where, NULL, &asked);",

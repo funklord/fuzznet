@@ -85328,3 +85328,21 @@ three surfaces read one text alike.
 
 **Test:** `live_node_cli` phase g: `Team\,s, Work ,a\\b` sets three
 labels, `Team,s`, `Work` and `a\b`, printed one a line.
+
+## 1703. call-watch's ending held by a test
+
+fuzzypickles' `fzp-gui --watch` (their 9668a332 pins fuzznet d3dc4688)
+runs `call-watch` after the window quits and shows its rings as desktop
+notifications, as a phone's daemon service does. It relies on two
+properties `call-watch` already had and no test held: it ends with
+status 1 when the host cannot be asked at the start, and afterwards it
+waits for a host that goes away rather than ending. Either changing
+would leave a desktop silently without call notifications: ended for
+good on the first restart, or retrying for ever against nothing.
+
+**Test:** `live_call` phase w, now given the command line
+(`livecheck-faults` passes `$(BUILD_DIR)/fuzznet`): `call-watch` on a
+socket with no host ends 1 within 10 s; started on B before phase a it
+says `ring ID audio ada`, then `quiet`; it is still running after B is
+stopped in phase i and started twice in phase j, and says every ring of
+j and l, the first after each restart included.

@@ -8775,7 +8775,7 @@ livecheck-embedded: embedded $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 # later member's floor with the adder's clock 900 s behind (sec 722). And
 # an estate of eleven members past a round's siblings, asked in turns (sec 964);
 # and sync-load saying a queue the rounds do not drain (sec 966).
-livecheck-faults: fuzznetd-faults
+livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 1300 python3 tool/live_faults.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1000 python3 tool/live_estate.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
@@ -8786,7 +8786,7 @@ livecheck-faults: fuzznetd-faults
 	@timeout 500 python3 tool/live_logs.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CALL WHOSE ANSWER'S FIRST SAYING IS LOST, sec 1498: FZN_TUNE_LOSE_ANSWER,
 	@# which only this build reads.
-	@timeout 560 python3 tool/live_call.py $(BUILD_DIR)/faults/fuzznetd
+	@timeout 560 python3 tool/live_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A CHANGE'S ROUND THAT MISSED A LIVE SIBLING, sec 1149: R cut off by
 	@# FZN_FAULT_MUTE_FILE, which only this build has.
 	@timeout 330 python3 tool/live_object_missed.py $(BUILD_DIR)/faults/fuzznetd
