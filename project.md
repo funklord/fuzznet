@@ -85765,8 +85765,12 @@ sibling by key (`rrpc jobs at HOST`, a member's call), through
 a call ran, not what it answered; a job registry each subsystem writes
 into, a second record of what each already keeps.
 
-**Still owed:** the work view hosted, with its summary, by the GUI hosts
-(fuzzypickles told); and jobs not yet said -- a file being sent to a
+**Hosted** (fuzzypickles cdd2309a, ebfae18d): in their window "Work" is
+a page beside Estate that never comes forward by itself -- a page, since
+a second top-level window aborts under TalkBack -- and `summary()` sits
+in the status strip only while something runs, opening the page when
+tapped; their terminal's Estate page lists the same through
+`fzn_rpc_jobs`. **Still owed:** jobs not yet said -- a file being sent to a
 peer, a log being packed -- each to join `jobs` as it is next touched.
 Not a job: the scrub (sec 492), which checks one file a period for ever;
 a job with no end would show always and bother everyone.
@@ -85792,4 +85796,24 @@ than at the foot past Refresh; under the file's acts otherwise.
 
 **Tests:** `library_view_test` (71): the keep ticks set, everything alone,
 none cleared, read again; the page's question above Refresh. Sabotage:
+two entries, each caught.
+
+**Where this device's position comes from, and what is shared by itself,
+in the location view.** The location settings (sec 678, 1231, 1240) were
+words typed in the settings view. "More choices" in the location view
+now holds: "Read positions from gpsd" (`location/enabled`) -- named for
+gpsd, since a phone gives its position by itself and a tick called "keep
+this device's position" sat unticked beside "your position is taken
+every 30 s"; how often (every 30 s, the default, 5 or 15 minutes, an
+hour; `location/every`); what a new contact sees (not shared, the
+default, or shared exactly, to about 1 km or about 10 km;
+`location/share-new` and its precision); and asking contacts' positions
+every 30 s (`location/follow`). Choosing a default clears its setting,
+so a later default reaches this device. A choice the node refuses stays
+said -- the first version said "keeps its position now" over the
+refusal.
+
+**Tests:** `location_view_test` (56): each choice written as its setting,
+the defaults cleared, what a new contact sees said, a refusal kept, 320
+px with the choices open; rendered at 320 px and looked at. Sabotage:
 two entries, each caught.

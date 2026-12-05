@@ -182,6 +182,29 @@ private:
 	void keep_show();
 	QPushButton *m_refresh;
 	QLabel *m_status;
+	/* THIS DEVICE'S POSITION AND WHAT IS SHARED BY ITSELF, sec 1705: the
+	 * location settings as controls under "More choices". */
+	class QCheckBox *m_more;
+	QWidget *m_choices;
+	class QCheckBox *m_sample;
+	QComboBox *m_every;
+	QComboBox *m_share_new;
+	class QCheckBox *m_follow;
+	bool m_choices_reading = false;
+	void read_choices();
+	bool set_choice(const char *key, const QString &value);
+
+public:
+	/* The choices, for a test: keep this device's position; how often (0 the
+	 * default 30 s, 1 five minutes, 2 fifteen, 3 an hour); what new contacts
+	 * see (0 none, 1 exactly, 2 about 1 km, 3 about 10 km); follow contacts. */
+	void choose_sample(bool on);
+	void choose_every(int i);
+	void choose_share_new(int i);
+	void choose_follow(bool on);
+	bool samples() const;
+	int every() const;
+	int share_new() const;
 };
 
 #endif /* FZN_GUI_LOCATION_VIEW_H */

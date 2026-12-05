@@ -14,6 +14,7 @@ extern "C" {
 #include "../location/geo.h"
 }
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -125,6 +126,52 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	kept->addWidget(m_keep, 1);
 	col->addLayout(kept);
 	col->addWidget(m_keep_said);
+	/* MORE CHOICES, sec 1705: this device's position and what is shared by
+	 * itself, kept from the first screen as a desktop's applet keeps them
+	 * behind its settings. */
+	m_more = new QCheckBox(tr("More choices"), this);
+	m_choices = new QWidget(this);
+	/* GPSD'S, by name: a phone's platform gives positions by itself, and a
+	 * tick saying "keep this device's position" unticked beside "your
+	 * position is taken every 30 s" read as a contradiction. */
+	m_sample = new QCheckBox(tr("Read positions from gpsd"), m_choices);
+	m_sample->setToolTip(tr("Read where this device is from gpsd, a GPS service on this computer; a phone gives "
+	                        "its position by itself"));
+	m_every = new fzn_combo_box(m_choices);
+	m_every->addItems({ tr("Every 30 s (default)"), tr("Every 5 minutes"), tr("Every 15 minutes"), tr("Every hour") });
+	m_every->setAccessibleName(tr("How often this device's position is kept"));
+	m_share_new = new fzn_combo_box(m_choices);
+	m_share_new->addItems({ tr("Not shared (default)"), tr("Shared exactly"), tr("Shared to about 1 km"),
+	                        tr("Shared to about 10 km") });
+	m_share_new->setAccessibleName(tr("What a new contact sees of your position"));
+	m_follow = new QCheckBox(tr("Ask contacts' positions every 30 s"), m_choices);
+	{
+		auto *box = new QVBoxLayout(m_choices);
+		auto *often = new QHBoxLayout;
+		auto *newc = new QHBoxLayout;
+
+		box->addWidget(m_sample);
+		often->addWidget(fzn_plain_label(tr("How often:"), m_choices));
+		often->addWidget(m_every, 1);
+		box->addLayout(often);
+		newc->addWidget(fzn_plain_label(tr("New contacts:"), m_choices));
+		newc->addWidget(m_share_new, 1);
+		box->addLayout(newc);
+		box->addWidget(m_follow);
+	}
+	m_choices->hide();
+	col->addWidget(m_more);
+	col->addWidget(m_choices);
+	connect(m_more, &QCheckBox::toggled, [this](bool on) {
+		m_choices->setVisible(on);
+		if (on)
+			read_choices();
+	});
+	/* A PERSON'S CHOICE ONLY, as the keep chooser's: never a refresh. */
+	connect(m_sample, &QCheckBox::clicked, [this](bool on) { choose_sample(on); });
+	connect(m_every, QOverload<int>::of(&QComboBox::activated), [this](int i) { choose_every(i); });
+	connect(m_share_new, QOverload<int>::of(&QComboBox::activated), [this](int i) { choose_share_new(i); });
+	connect(m_follow, &QCheckBox::clicked, [this](bool on) { choose_follow(on); });
 
 	connect(m_table, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select(r); });
@@ -182,6 +229,96 @@ static QString sure_words(const fzn_rpc_location_show_entry_t *f)
 	QString s = m ? QObject::tr("within %1 m").arg(m) : QObject::tr("unknown");
 	return f->is_coarse ? QObject::tr("%1, coarse").arg(s) : s;
 }
+
+/* THE CHOICES AS THE NODE HOLDS THEM. A default is shown as the default:
+ * choosing it clears the setting, so a later default reaches this device
+ * (a config file records choices, not values). */
+static const unsigned every_s[4] = { 0u, 300u, 900u, 3600u };
+
+void fzn_location_view::read_choices()
+{
+	fzn_rpc_config_get_resp_t got;
+	auto value = [this, &got](const char *key) {
+		memset(&got, 0, sizeof got);
+		return fzn_rpc_config_get(&m_rpc->c, key, strlen(key), &got) == FZN_RPC_OK
+		               ? QString::fromUtf8(got.value, (int)got.value_len)
+		               : QString();
+	};
+	const QString on = QStringLiteral("on");
+
+	m_choices_reading = true;
+	m_sample->setChecked(value("location.enabled") == on);
+	{
+		const unsigned s = value("location.every").toUInt();
+		int i = 0;
+
+		for (int k = 1; k < 4; k++)
+			if (s == every_s[k])
+				i = k;
+		m_every->setCurrentIndex(i);
+	}
+	m_share_new->setCurrentIndex(value("location.share-new") != on
+	                                     ? 0
+	                                     : 1 + qBound(0, value("location.share-new-precision").toInt(), 2));
+	m_follow->setChecked(value("location.follow") == on);
+	m_choices_reading = false;
+}
+
+bool fzn_location_view::set_choice(const char *key, const QString &value)
+{
+	const QByteArray v = value.toUtf8();
+	const int rc = value.isEmpty() ? fzn_rpc_config_clear(&m_rpc->c, key, strlen(key))
+	                               : fzn_rpc_config_set(&m_rpc->c, key, strlen(key), v.constData(),
+	                                                    (size_t)v.size(), nullptr, 0, nullptr);
+
+	if (rc != FZN_RPC_OK)
+		m_status->setText(tr("Not changed: %1").arg(QString::fromUtf8(m_rpc->c.error)));
+	return rc == FZN_RPC_OK;
+}
+
+void fzn_location_view::choose_sample(bool on)
+{
+	const bool done = set_choice("location.enabled", on ? QStringLiteral("on") : QString());
+
+	read_choices();
+	/* WHAT IT DID, only where it did it: a refusal stays said. */
+	if (done)
+		m_status->setText(on ? tr("This device reads its position from gpsd now.")
+		                     : tr("This device no longer reads its position from gpsd."));
+}
+
+void fzn_location_view::choose_every(int i)
+{
+	set_choice("location.every", i > 0 && i < 4 ? QString::number(every_s[i]) : QString());
+	read_choices();
+}
+
+void fzn_location_view::choose_share_new(int i)
+{
+	bool done;
+
+	if (i <= 0)
+		done = set_choice("location.share-new", QString())
+		       && set_choice("location.share-new-precision", QString());
+	else
+		done = set_choice("location.share-new-precision", i == 1 ? QString() : QString::number(i - 1))
+		       && set_choice("location.share-new", QStringLiteral("on"));
+	read_choices();
+	if (done)
+		m_status->setText(i <= 0 ? tr("A new contact is not shown your position unless you share it.")
+		                         : tr("A new contact is shown your position, %1, the first time it becomes one.")
+		                                   .arg(m_share_new->itemText(i).section(QLatin1Char(' '), 1).trimmed()));
+}
+
+void fzn_location_view::choose_follow(bool on)
+{
+	set_choice("location.follow", on ? QStringLiteral("on") : QString());
+	read_choices();
+}
+
+bool fzn_location_view::samples() const { return m_sample->isChecked(); }
+int fzn_location_view::every() const { return m_every->currentIndex(); }
+int fzn_location_view::share_new() const { return m_share_new->currentIndex(); }
 
 bool fzn_location_view::refresh()
 {

@@ -23253,6 +23253,20 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"location-view-refusal-overwritten",
+		"gui/location_view.cpp",
+		"\tif (done)\n\t\tm_status->setText(on ? tr(\"This device reads",
+		"\tm_status->setText(on ? tr(\"This device reads",
+		"a choice the node refused is said to have been made -- sec 1705",
+	),
+	(
+		"location-view-default-pinned",
+		"gui/location_view.cpp",
+		"i > 0 && i < 4 ? QString::number(every_s[i]) : QString()",
+		"QString::number(every_s[i])",
+		"choosing the default writes a value, so a later default never reaches this device -- sec 1705",
+	),
+	(
 		"library-view-keep-all-not-alone",
 		"gui/library_view.cpp",
 		"\tif (words.contains(QStringLiteral(\"all\")))\n\t\twords = QStringList({ QStringLiteral(\"all\") });\n",

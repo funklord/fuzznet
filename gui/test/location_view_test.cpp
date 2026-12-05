@@ -14,6 +14,8 @@
 #include "../compass_rose.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QHash>
 #include <QHeaderView>
 #include <QTableWidget>
 
@@ -52,11 +54,44 @@ static size_t rules_listed(const QStringList &rules, char *reply, size_t cap)
 	return (size_t)snprintf(reply, cap, "%s\n", out.constData());
 }
 
+/* THE LOCATION SETTINGS (sec 1705): each key's value, and the last write. */
+static QHash<QString, QString> loc_cells;
+static QString loc_said;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (silent)
 		return 0;
+	{
+		char key[48];
+
+		if (sscanf(line, "get schema %47s", key) == 1 && !strncmp(key, "location/", 9))
+			return (size_t)snprintf(reply, cap, "ok %s,text,%s,0,64,-,-,-,a%%20setting\n", key,
+			                        !strncmp(key, "location/share", 14) || !strcmp(key, "location/follow")
+			                                ? "estate"
+			                                : "host");
+		if ((sscanf(line, "get setting here %47s", key) == 1 || sscanf(line, "get setting estate %47s", key) == 1)
+		    && !strncmp(key, "location/", 9)) {
+			const QString v = loc_cells.value(QString::fromLatin1(key));
+			if (v.isEmpty())
+				return (size_t)snprintf(reply, cap, "ok absent\n");
+			return !strncmp(line, "get setting here", 16)
+			               ? (size_t)snprintf(reply, cap, "ok host 2 %s\n", v.toUtf8().constData())
+			               : (size_t)snprintf(reply, cap, "ok 2 %s\n", v.toUtf8().constData());
+		}
+		char scope[16], value[32];
+		if (sscanf(line, "set setting %15s %47s %31s", scope, key, value) == 3 && !strncmp(key, "location/", 9)) {
+			loc_cells.insert(QString::fromLatin1(key), QString::fromLatin1(value));
+			loc_said += QString::fromUtf8(line) + QStringLiteral("; ");
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		if (sscanf(line, "remove setting %15s %47s", scope, key) == 2 && !strncmp(key, "location/", 9)) {
+			loc_cells.remove(QString::fromLatin1(key));
+			loc_said += QString::fromUtf8(line) + QStringLiteral("; ");
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+	}
 	if (!strcmp(line, "list retention"))
 		return rules_listed(host_rules, reply, cap);
 	if (!strcmp(line, "list estate-retention"))
@@ -300,6 +335,46 @@ int main(int argc, char **argv)
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+
+	/* MORE CHOICES (sec 1705): this device's position, how often, what new
+	 * contacts see, following -- each a setting, a default cleared. The
+	 * node answering again. */
+	silent = 0;
+	loc_said.clear();
+	v.choose_sample(true);
+	CHECK(loc_said == "set setting host location/enabled on; " && v.samples(), "keeping this device's position was not set");
+	loc_said.clear();
+	v.choose_every(2);
+	CHECK(loc_said == "set setting host location/every 900; " && v.every() == 2, "every fifteen minutes was not set");
+	loc_said.clear();
+	v.choose_every(0);
+	CHECK(loc_said == "remove setting host location/every; " && v.every() == 0, "the default 30 s did not clear the setting");
+	loc_said.clear();
+	v.choose_share_new(3);
+	CHECK(loc_said.contains("set setting estate location/share-new-precision 2; ")
+	              && loc_said.contains("set setting estate location/share-new on; ") && v.share_new() == 3,
+	      "new contacts shown to about 10 km was not set");
+	CHECK(v.status().contains("to about 10 km, the first time"), "what a new contact sees was not said");
+	loc_said.clear();
+	v.choose_share_new(0);
+	CHECK(loc_said.contains("remove setting estate location/share-new; ") && v.share_new() == 0,
+	      "not shared did not clear the setting");
+	v.choose_sample(false);
+	CHECK(!v.samples() && !loc_cells.contains("location/enabled"), "no longer keeping the position did not clear it");
+	{
+		QCheckBox *more = nullptr;
+		for (QCheckBox *c : v.findChildren<QCheckBox *>())
+			if (c->text() == "More choices")
+				more = c;
+		if (more)
+			more->setChecked(true);
+		CHECK(more && v.minimumSizeHint().width() <= 320, "the choices made the view wider than a 320 px screen");
+	}
+	/* A CHOICE REFUSED IS SAID, never "keeps its position now" over it. */
+	silent = 1;
+	v.choose_sample(true);
+	CHECK(v.status().startsWith("Not changed:"), "a refused choice was said to have been made");
+	silent = 0;
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {
