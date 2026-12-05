@@ -1091,7 +1091,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_show_archived = new QCheckBox(QStringLiteral("Show archived"), this);
 	m_pin = new QPushButton(QStringLiteral("Pin"), this);
 	m_archive = new QPushButton(QStringLiteral("Archive"), this);
-	m_photo = new QLabel(this);
+	m_photo = fzn_plain_label(this);
 	m_photo->setObjectName(QStringLiteral("person_photo"));
 	m_photo->hide();
 	m_title = new QLineEdit(this);
