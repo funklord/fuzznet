@@ -85642,3 +85642,72 @@ duplicates` answers none and the host lives on. `make livecheck-san` runs
 `live_duplicates` now, its command-line phase skipped. **Control:** the
 roots' guard taken out, a sanitized host halting on UBSan's report ends
 at phase 0.
+
+## 1705. The GUI is a main part of the product, and long work is seen {#gui-rules}
+
+Status:  settled 2026-12-05
+Decides: gui-rules
+
+**The holder, 2026-12-05**, finding the duplicates of sec 1704 reported
+done with a filter entry and a detail line for all its GUI: "This
+software is used via GUI so the GUI likely needs more work and care than
+the rest of the code", and, refining it: everything a person might use is
+reachable in the GUI and nothing is built there that no person ever
+would; anything that may run long, anywhere in the estate, has a progress
+view a person can open from any GUI node without bothering one who is not
+interested; and the GUI is worked over in several passes until it looks
+as good and is as easy as the best-designed software while being more
+complete than most -- expanders, advanced views and settings keeping the
+rarely used without spending the screen on it -- looking at how other
+software solved a question where unsure, older software first, as the
+workspace's guidelines ask of UI questions.
+
+**So, for every feature:**
+
+- Its GUI is planned first, as a list of what a person must see and do,
+  and is most of the work, not its last stage.
+- A setting a person might change gets a control where the feature
+  lives -- a chooser, ticks, presets -- not only a registry row the
+  generic settings view shows as words to type.
+- Anything that deletes, or acts on every device, says what it will do
+  and does it only when the person says so, on the line under it.
+- Long work reports how far it has got where a GUI reads it, in the same
+  change; nothing modal, nothing that interrupts.
+- A view is walked as a person walks it -- rendered offscreen at 320 px
+  and at a desktop's width and looked at -- before it is called done; a
+  widget test passing is not that.
+
+**What sec 1704's GUI was, and is now** (this change): a duplicates
+page in the library view's place when "Duplicates" is the kind chosen --
+offered wherever the node looks for duplicates, found or not -- laid out
+as dupeGuru lays its results: each group a row saying how its copies were
+found, its copies under it, the kept one first in bold, each with its
+format, size, pixels or length and bytes a second, whether it loses
+nothing, and where it is held. A status line says how many of the
+library's media files have been looked at, how many wait on this device,
+and what the copies come to. "Duplicates are" chooses listed only,
+removed on every device, or not looked for; choosing to remove says how
+many copies and how many bytes would go and sets nothing until the
+person confirms. "More choices" opens which copy is kept (the best, the
+smallest, the largest file; an order set by hand shown as set) and how
+they are found (by recording, by sound, by look -- one at least). On a
+phone's width the size and where give way to a line under the tree that
+says all of the copy chosen. The node answers it with `get duplicates`
+(`ok MEDIA PRINTED WAITING GROUPS COPIES BYTES`) and `list duplicates
+copies [FROM]` (a row a copy: root, trump, how, bytes, length, width,
+height, lossless, here, holders), read by
+`fzn_rpc_library_duplicates_said` and `fzn_rpc_library_duplicate_copies`.
+
+**Still owed** (the go run's backlog): keeping another copy of one
+group by a person's word; removing one group's other copies everywhere;
+the music and photo views saying quietly how many copies they left out;
+and the estate's progress view -- what runs long on every host, printing
+and hearing, tags read, kept copies fetched, transfers, imports,
+removals, scrubs -- of which the duplicates' status line is the first
+piece.
+
+**Tests:** `library_view_test` (61): the page in the table's place, its
+group and copies as the node lists them, the status line, a copy and a
+group chosen said whole, the narrow columns, removing said and set only
+when confirmed, listing again, the presets, the ticks and one way kept,
+leaving the page; rendered and looked at, at 320 px and 900 px.

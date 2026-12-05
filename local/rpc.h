@@ -304,6 +304,33 @@ typedef int (*fzn_rpc_duplicates_fn)(void *ctx, const char *how, const uint8_t (
                                      size_t n);
 int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t *next, fzn_rpc_duplicates_fn each,
                                void *ctx);
+/* HOW FAR THE DUPLICATES HAVE GOT, sec 1704: the library's media files
+ * and how many are printed, how many wait to be printed on the node asked,
+ * and the groups, the copies another trumps and their bytes -- what
+ * `library/duplicates remove` would take. */
+typedef struct fzn_rpc_duplicates_said {
+	size_t media, printed, waiting, groups, copies;
+	uint64_t bytes;
+} fzn_rpc_duplicates_said_t;
+int fzn_rpc_library_duplicates_said(fzn_rpc_t *c, fzn_rpc_duplicates_said_t *out);
+
+/* ONE COPY IN A GROUP, as a person compares two: `lossless` 1, 0, or -1
+ * where its kind does not say; a 0 where the catalogue says nothing. */
+typedef struct fzn_rpc_duplicate_copy {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN], trump[FZN_RPC_BLOB_HASH_LEN];
+	char how[16];
+	uint64_t bytes, duration_ms;
+	uint32_t width, height;
+	int lossless, here;
+	size_t holders;
+} fzn_rpc_duplicate_copy_t;
+/* A page of the copies from the `from`th, every group's in turn, its trump
+ * first, each handed to `each` until it answers 0; *total and *next as
+ * fzn_rpc_library_duplicates says them. */
+typedef int (*fzn_rpc_duplicate_copy_fn)(void *ctx, const fzn_rpc_duplicate_copy_t *copy);
+int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, size_t *next,
+                                     fzn_rpc_duplicate_copy_fn each, void *ctx);
+
 /* THE COPIES ANOTHER TRUMPS, sec 1704: every root of every duplicate group
  * but the group's trump, into *roots -- *n of them, the caller's to free,
  * NULL for none -- for a view that shows each group once, as its trump.

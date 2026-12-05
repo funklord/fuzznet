@@ -141,6 +141,16 @@ private:
 	QHash<QByteArray, QByteArray> m_trump_of;
 	QHash<QByteArray, QString> m_found_by;
 	void read_duplicates();
+	/* THE DUPLICATES PAGE, sec 1704, shown in the table's place while
+	 * "Duplicates" is the kind chosen. */
+	class fzn_duplicates_page *m_duplicates;
+	void show_duplicates(bool shown);
+
+public:
+	/* The duplicates page, for a test and a host that drives it. */
+	class fzn_duplicates_page *duplicates_page() const { return m_duplicates; }
+
+private:
 	QTableWidget *m_table;
 	QPushButton *m_play_button;
 	QPushButton *m_share;

@@ -23253,10 +23253,31 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"duplicates-page-remove-unconfirmed",
+		"gui/duplicates_page.cpp",
+		"\t\tif (i == 1) {\n",
+		"\t\tif (0) {\n",
+		"choosing to remove duplicates everywhere acts before the person is told what would go -- sec 1705",
+	),
+	(
+		"duplicates-page-last-way-taken",
+		"gui/duplicates_page.cpp",
+		"\t\t\tif (words.isEmpty()) {\n",
+		"\t\t\tif (0) {\n",
+		"every way of finding duplicates can be unticked, which is not looking with no word said -- sec 1705",
+	),
+	(
+		"duplicates-page-kept-unmarked",
+		"gui/duplicates_page.cpp",
+		"item->setText(0, root == of ? tr(\"%1 (kept)\").arg(name) : name);",
+		"item->setText(0, name);",
+		"a group's copies are shown with nothing saying which is kept -- sec 1705",
+	),
+	(
 		"library-view-duplicates-unoffered",
 		"gui/library_view.cpp",
-		"\t\tif (!m_trump_of.isEmpty())\n\t\t\tm_kind->addItem(tr(\"Duplicates\"), QStringLiteral(\"duplicates:\"));\n",
-		"",
+		"\t\t\tif (fzn_rpc_library_duplicates_said(&m_rpc->c, &said) == FZN_RPC_OK)\n",
+		"\t\t\tif (0)\n",
 		"a person is never offered the library's duplicates to look at -- sec 1704",
 	),
 	(

@@ -5907,6 +5907,72 @@ int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t 
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_library_duplicates_said(fzn_rpc_t *c, fzn_rpc_duplicates_said_t *out) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, bytes = 0;
+	if (!out) return fail(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the answer");
+	memset(out, 0, sizeof *out);
+	const int rc = fzn_rpc_node(c, "get", "duplicates", 10, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, &out->media) || !node_number(rest, rest_len, &at, &out->printed) ||
+	    !node_number(rest, rest_len, &at, &out->waiting) || !node_number(rest, rest_len, &at, &out->groups) ||
+	    !node_number(rest, rest_len, &at, &out->copies) || !node_number(rest, rest_len, &at, &bytes))
+		return unreadable(c);
+	out->bytes = bytes;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, size_t *next,
+                                     fzn_rpc_duplicate_copy_fn each, void *ctx) {
+	char arg[48];
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, said_from = 0;
+	if (!total || !next || !each) return fail(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the copies to");
+	*total = 0;
+	*next = from;
+	const int an = snprintf(arg, sizeof arg, "duplicates copies %zu", from);
+	const int rc = fzn_rpc_node(c, "list", arg, (size_t)an, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, total) || !node_number(rest, rest_len, &at, &said_from) || said_from != from)
+		return unreadable(c);
+	const char *p = rest + at, *end = rest + rest_len, *w;
+	size_t w_len;
+	while (node_word(&p, end, &w, &w_len)) {
+		const char *q = w, *stop = w + w_len, *f;
+		size_t f_len;
+		uint64_t v[6];
+		fzn_rpc_duplicate_copy_t copy;
+		char hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
+		memset(&copy, 0, sizeof copy);
+		for (int k = 0; k < 2; k++) {
+			if (!node_field(&q, stop, &f, &f_len) || f_len != 2 * FZN_RPC_BLOB_HASH_LEN) return unreadable(c);
+			memcpy(hex, f, f_len);
+			hex[f_len] = '\0';
+			if (fzn_hex_decode(hex, k ? copy.trump : copy.root, FZN_RPC_BLOB_HASH_LEN) != 0) return unreadable(c);
+		}
+		if (!node_field(&q, stop, &f, &f_len) || !f_len || f_len >= sizeof copy.how) return unreadable(c);
+		memcpy(copy.how, f, f_len);
+		/* BYTES, DURATION, WIDTH, HEIGHT; then LOSSLESS; then HERE, HOLDERS. */
+		for (int k = 0; k < 4; k++)
+			if (!node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &v[k])) return unreadable(c);
+		if (!node_field(&q, stop, &f, &f_len) || f_len != 1 || (f[0] != '1' && f[0] != '0' && f[0] != '-'))
+			return unreadable(c);
+		copy.lossless = f[0] == '1' ? 1 : f[0] == '0' ? 0 : -1;
+		for (int k = 4; k < 6; k++)
+			if (!node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &v[k])) return unreadable(c);
+		if (v[2] > UINT32_MAX || v[3] > UINT32_MAX || v[4] > 1) return unreadable(c);
+		copy.bytes = v[0];
+		copy.duration_ms = v[1];
+		copy.width = (uint32_t)v[2];
+		copy.height = (uint32_t)v[3];
+		copy.here = (int)v[4];
+		copy.holders = (size_t)v[5];
+		(*next)++;
+		if (!each(ctx, &copy)) break;
+	}
+	return FZN_RPC_OK;
+}
+
 struct trumped_read {
 	uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN];
 	size_t n, cap;

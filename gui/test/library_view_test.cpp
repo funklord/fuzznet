@@ -7,10 +7,14 @@
  * host's player, shared with every contact, a contact and a group and
  * taken back, saved, verified with a broken piece said, removed; the
  * library's duplicates (sec 1704) offered as a kind, each copy saying which
- * trumps it; and a node that does not answer.
+ * trumps it, and their page: the groups with each copy's size, what it is
+ * and where, how far the looking has got, removing everywhere said and
+ * confirmed before it is set, which copy is kept and how they are found;
+ * and a node that does not answer.
  */
 
 #include "../library_view.h"
+#include "../duplicates_page.h"
 #include "../menu_exec.h"
 #include "../rpc_ask.h"
 
@@ -23,6 +27,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTreeWidget>
 #include <QTemporaryDir>
 
 #include <stdio.h>
@@ -46,6 +51,13 @@ static int checks, failures;
 #define MOVIE "3030000000000000000000000000000000000000000000000000000000000004"
 
 static int silent, broken, duplicated;
+/* THE ESTATE'S DUPLICATES SETTINGS, and the last line that changed one. */
+static char dup_mode[64], dup_trump[64], dup_by[64], set_said[200];
+
+static char *dup_cell(const char *key)
+{
+	return !strcmp(key, "library/duplicates") ? dup_mode : !strcmp(key, "library/trump") ? dup_trump : dup_by;
+}
 static char last[200];
 static int removed, puts_asked;
 /* THE MOVIE ARRIVING, sec 1493: three slices of it reached. */
@@ -119,6 +131,37 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* THE DUPLICATES, sec 1704: the song trumps the talk, by their sound. */
 	if (duplicated && !strcmp(line, "list duplicates 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 sound," SONG "," TALK "\n");
+	if (duplicated && !strcmp(line, "get duplicates"))
+		return (size_t)snprintf(reply, cap, "ok 9 8 1 1 1 9000000\n");
+	if (duplicated && !strcmp(line, "list duplicates copies 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 2 0 " SONG "," SONG ",sound,4194304,185000,0,0,-,1,2 " TALK "," SONG
+		                        ",sound,9000000,186000,0,0,1,0,1\n");
+	/* ITS THREE SETTINGS, the estate's. */
+	{
+		char key[40];
+
+		if (sscanf(line, "get schema %39s", key) == 1 && !strncmp(key, "library/", 8))
+			return (size_t)snprintf(reply, cap, "ok %s,text,estate,1,64,-,-,-,a%%20setting\n", key);
+		if ((sscanf(line, "get setting here %39s", key) == 1 || sscanf(line, "get setting estate %39s", key) == 1)
+		    && !strncmp(key, "library/", 8)) {
+			const char *v = dup_cell(key);
+			if (!*v)
+				return (size_t)snprintf(reply, cap, "ok absent\n");
+			return !strncmp(line, "get setting here", 16) ? (size_t)snprintf(reply, cap, "ok estate 2 %s\n", v)
+			                                               : (size_t)snprintf(reply, cap, "ok 2 %s\n", v);
+		}
+		if (!strncmp(line, "set setting estate library/", 27) && sscanf(line, "set setting estate %39s", key) == 1) {
+			snprintf(dup_cell(key), 64, "%s", line + 19 + strlen(key) + 1);
+			snprintf(set_said, sizeof set_said, "%s", line);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		if (sscanf(line, "remove setting estate %39s", key) == 1 && !strncmp(key, "library/", 8)) {
+			dup_cell(key)[0] = '\0';
+			snprintf(set_said, sizeof set_said, "%s", line);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+	}
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", ME, ME);
 	if (!strcmp(line, "list file 0"))
@@ -190,10 +233,68 @@ int main(int argc, char **argv)
 	/* THE LIBRARY'S DUPLICATES, sec 1704: offered as a kind where there are
 	 * any, showing the copies alone; each says which copy trumps. */
 	duplicated = 1;
-	CHECK(v.refresh() && v.kinds().value(0) == "Duplicates", "the duplicates were not offered first among the kinds");
+	CHECK(v.refresh() && v.kinds().value(0) == "Duplicates (1)", "the duplicates were not offered first among the kinds");
+	/* THE PAGE, sec 1704, in the table's place. */
 	v.set_kind("duplicates:");
-	CHECK(v.rows().size() == 2 && v.rows()[0].startsWith("song.ogg") && v.rows()[1].startsWith("talk.webm"),
-	      "choosing the duplicates did not show the two copies alone");
+	{
+		fzn_duplicates_page *p = v.duplicates_page();
+		CHECK(p && !p->isHidden() && p->rows() == QStringList({ "Sound alike: song.ogg, 2 files",
+		                                                         "  song.ogg (kept) | 4.0 MB | OGG, 3:05, 181 kbit/s | here, and on 1 other(s)",
+		                                                         "  talk.webm | 8.6 MB | WEBM, 3:06, 387 kbit/s, lossless | on 1 device(s)" }),
+		      "the page did not show the group, the kept copy first, each with its size, what it is and where");
+		if (p && failures)
+			for (const QString &r : p->rows())
+				fprintf(stderr, "    %s\n", r.toUtf8().constData());
+		CHECK(p && p->status() == "8 of 9 media files looked at; 1 waiting on this device. 1 group; 1 copy could go (8.6 MB).",
+		      "the page did not say how far the looking has got and what could go");
+		if (p && failures)
+			fprintf(stderr, "    status: %s\n", p->status().toUtf8().constData());
+		/* A COPY CHOSEN, said whole under the tree -- what a phone's narrow
+		 * columns leave out. */
+		p->choose(2);
+		CHECK(p->detail() == "talk.webm: 8.6 MB; WEBM, 3:06, 387 kbit/s, lossless; on 1 device(s). A copy of "
+		                     "song.ogg, which is kept.",
+		      "a copy chosen was not said whole under the tree");
+		p->choose(0);
+		CHECK(p->detail() == "These sound alike: the same recording, in other files.", "a group chosen did not say how");
+		v.set_narrow(true);
+		{
+			QTreeWidget *t = p->findChild<QTreeWidget *>();
+			CHECK(t && t->isColumnHidden(1) && t->isColumnHidden(3) && !t->isColumnHidden(2),
+			      "on a phone's width the size and where were not left to the line under the tree");
+		}
+		v.set_narrow(false);
+		/* REMOVING EVERYWHERE, said first and set only when confirmed. */
+		set_said[0] = '\0';
+		p->choose_mode(1);
+		CHECK(!set_said[0] && p->mode() == 0
+		              && p->notice().startsWith("Remove 1 copy (8.6 MB) from every device that holds it?"),
+		      "choosing to remove set it at once, or did not say what would go");
+		CHECK(p->confirm() && !strcmp(set_said, "set setting estate library/duplicates remove") && p->mode() == 1,
+		      "confirming did not set the estate's duplicates to remove");
+		p->choose_mode(0);
+		CHECK(!strcmp(set_said, "remove setting estate library/duplicates") && p->mode() == 0,
+		      "listing again did not return the setting to its default");
+		p->choose_trump(1);
+		CHECK(!strcmp(set_said, "set setting estate library/trump smaller"), "keeping the smallest was not set");
+		p->choose_trump(0);
+		CHECK(!strcmp(set_said, "remove setting estate library/trump"), "keeping the best did not clear the order");
+		p->tick_method(0, false);
+		CHECK(!strcmp(set_said, "set setting estate library/duplicates-by sound looks"),
+		      "finding them without the recording was not set");
+		p->tick_method(1, false);
+		set_said[0] = '\0';
+		p->tick_method(2, false);
+		CHECK(!set_said[0] && p->notice().startsWith("Duplicates are found one way at least"),
+		      "the last way of finding them was taken away");
+		p->tick_method(0, true);
+		p->tick_method(1, true);
+		CHECK(!strcmp(set_said, "remove setting estate library/duplicates-by"),
+		      "every way ticked again did not clear the setting");
+		CHECK(v.minimumSizeHint().width() <= 320, "the duplicates page made the view wider than a 320 px screen");
+	}
+	v.set_kind("");
+	CHECK(v.duplicates_page()->isHidden() && v.rows().size() == 3, "leaving the duplicates did not bring the files back");
 	CHECK(v.select_root(QByteArray::fromHex(TALK))
 	              && v.detail().contains("A copy of song.ogg, found by how it sounds; that one is kept"),
 	      "a trumped copy did not say which copy trumps it");
@@ -201,8 +302,8 @@ int main(int argc, char **argv)
 	              && v.detail().contains("One of 2 copies found by how it sounds; this one is kept"),
 	      "the copy that trumps did not say so");
 	duplicated = 0;
-	CHECK(v.refresh() && !v.kinds().contains("Duplicates") && v.rows().size() == 3,
-	      "with none left, the duplicates were still offered, or the files stayed hidden");
+	CHECK(v.refresh() && !v.kinds().value(0).startsWith("Duplicates") && v.rows().size() == 3,
+	      "a node that does not look for duplicates was offered their page, or the files stayed hidden");
 	v.select(-1);
 
 	/* FILES ADDED FROM THIS MACHINE, sec 1485: stored, then catalogued by

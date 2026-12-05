@@ -1,5 +1,6 @@
 /* The files the catalogue names, as a widget: gui/library_view.h, sec 1131. */
 #include "library_view.h"
+#include "duplicates_page.h"
 #include "plain_label.h"
 #include "menu_exec.h"
 #include "clock_words.h"
@@ -104,6 +105,8 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_detail->setWordWrap(true);
 	m_detail->setAccessibleName(tr("Where the chosen file is"));
 	m_confirm = new fzn_notice_line(this);
+	m_duplicates = new fzn_duplicates_page(m_rpc, this, m_confirm);
+	m_duplicates->hide();
 
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_play_button);
@@ -127,6 +130,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(find);
 	col->addWidget(m_table, 1);
+	col->addWidget(m_duplicates, 1);
 	col->addLayout(row);
 	col->addLayout(more);
 	col->addLayout(care);
@@ -369,9 +373,15 @@ bool fzn_library_view::refresh()
 		m_kind->clear();
 		m_kind->addItem(tr("Every kind"), QString());
 		/* THE DUPLICATES, sec 1704: the same picture, tune or video held as
-		 * other bytes, offered where there are any. */
-		if (!m_trump_of.isEmpty())
-			m_kind->addItem(tr("Duplicates"), QStringLiteral("duplicates:"));
+		 * other bytes -- their page, its progress and its choices -- offered
+		 * wherever the node looks for them, found or not. */
+		{
+			fzn_rpc_duplicates_said_t said;
+
+			if (fzn_rpc_library_duplicates_said(&m_rpc->c, &said) == FZN_RPC_OK)
+				m_kind->addItem(m_trump_of.isEmpty() ? tr("Duplicates") : tr("Duplicates (%1)").arg(said.groups),
+				                QStringLiteral("duplicates:"));
+		}
 		/* EVERY KIND OF A FAMILY, "audio/" and a star (sec 1493): a library holds
 		 * audio/mpeg, audio/flac and audio/ogg, and a person wants music. */
 		{
@@ -401,12 +411,43 @@ bool fzn_library_view::refresh()
 
 /* EACH FILE SHOWN OR HIDDEN by what is being found, and said: how many of
  * how many, or that none matches. */
+/* THE PAGE IN THE TABLE'S PLACE: the file's own acts and the find box
+ * give way, the kind chooser stays to go back. */
+void fzn_library_view::show_duplicates(bool shown)
+{
+	const std::initializer_list<QWidget *> acts = { m_table, m_find,   m_play_button, m_fetch, m_add,
+		                                        m_share, m_save,   m_verify,      m_remove, m_detail };
+
+	if (shown == m_duplicates->isHidden()) {
+		for (QWidget *w : acts)
+			w->setVisible(!shown);
+	}
+	m_duplicates->setVisible(shown);
+	if (shown) {
+		QHash<QByteArray, QPair<QString, QString>> names;
+
+		for (int r = 0; r < m_table->rowCount(); r++)
+			names.insert(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray(),
+			             qMakePair(m_table->item(r, 0)->text(), m_table->item(r, 1)->text()));
+		m_duplicates->set_names(names);
+		(void)m_duplicates->refresh();
+	}
+}
+
 void fzn_library_view::apply_filter()
 {
 	const QString text = m_find->text().trimmed();
 	const QString kind = m_kind->currentData().toString();
 	int shown = 0, r;
 
+	show_duplicates(kind == QLatin1String("duplicates:"));
+	/* THE PAGE SAYS ITS OWN: no count of files shown under it. */
+	if (kind == QLatin1String("duplicates:")) {
+		if (!m_filter_said.isEmpty() && m_status->text() == m_filter_said)
+			m_status->clear();
+		m_filter_said.clear();
+		return;
+	}
 	for (r = 0; r < m_table->rowCount(); r++) {
 		const QString name = m_table->item(r, 0)->text();
 		const QString k = m_table->item(r, 1)->text();
@@ -819,6 +860,7 @@ void fzn_library_view::lay_narrow(bool narrow)
 	m_narrow = narrow;
 	for (int c : { 1, 2, 3 })
 		m_table->setColumnHidden(c, narrow);
+	m_duplicates->set_narrow(narrow);
 }
 
 void fzn_library_view::resizeEvent(QResizeEvent *event)

@@ -6,7 +6,8 @@ make copies with (without either the run says SKIP). Put into its files as a
 library does:
 
     0  with nothing printed -- a store new, or its files not yet looked at --
-       `list duplicates` answers none, and the host lives on: a sanitized host once ended
+       `list duplicates`, `list duplicates copies` and `get duplicates`
+       answer none, and the host lives on: a sanitized host once ended
        there, qsort handed NULL with nothing to sort (fuzzypickles'
        20261205T1854Z), so `make livecheck-san` runs this script too
     a  a picture as PNG, the same picture saved again a quarter the size as
@@ -149,7 +150,8 @@ def main(argv):
 			with open(unprinted, "w") as fh:
 				fh.write("words, no picture\n")
 			put(unprinted, "text/plain")
-			for line, want in (("list duplicates", "ok 0 0"),):
+			for line, want in (("list duplicates", "ok 0 0"), ("list duplicates copies", "ok 0 0"),
+			                   ("get duplicates", "ok 0 0 0 0 0 0")):
 				got = ask(sock, line).strip()
 				if got != want:
 					raise failed("0: %s with nothing printed answered %r, not %r" % (line, got, want))

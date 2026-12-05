@@ -19799,17 +19799,14 @@ static int duplicates_find(int fresh)
 	return 1;
 }
 
-/* HELD SOMEWHERE: whole here, or a host of the estate claims to hold it. */
-static int duplicates_held(const uint8_t root[FZN_PUBKEY_LEN])
+/* How many hosts of the estate claim to hold `root`. */
+static size_t duplicates_holders(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	static fzn_catalog_assertion_t *set;
 	static size_t set_cap;
 	static fzn_catalog_issuer_t who[8];
-	fzn_node_file_status_t st;
 	size_t n = fzn_node_catalog_count_of(&node_catalog, root), count = 0, dropped = 0;
 
-	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole)
-		return 1;
 	if (n > set_cap) {
 		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
 
@@ -19821,7 +19818,18 @@ static int duplicates_held(const uint8_t root[FZN_PUBKEY_LEN])
 	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
 	return fzn_catalog_holders(set, n < set_cap ? n : set_cap, root, FZN_PUBKEY_LEN, who, 8u, &count, &dropped)
 	               == FZN_CATALOG_OK
-	       && count + dropped > 0;
+	               ? count + dropped
+	               : 0u;
+}
+
+/* HELD SOMEWHERE: whole here, or a host of the estate claims to hold it. */
+static int duplicates_held(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	fzn_node_file_status_t st;
+
+	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole)
+		return 1;
+	return duplicates_holders(root) > 0u;
 }
 
 /* 1 where `library/duplicates` is remove and another copy trumps `root`:
@@ -19900,21 +19908,143 @@ static void duplicates_tick(void)
 	}
 }
 
+/* HOW FAR THE PRINTING HAS GOT, for a person wondering why a file is in no
+ * group: the library's media files the catalogue knows -- an `image/`,
+ * `audio/` or `video/`, or of no kind with a length -- and how many of
+ * them some host has printed. */
+static void duplicates_printed(size_t *media, size_t *printed)
+{
+	uint8_t (*roots)[FZN_PUBKEY_LEN] = NULL;
+	size_t count = 0, cap = 0, i;
+
+	*media = *printed = 0;
+	for (i = 0; i < node_catalog.count; i++) {
+		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
+		const int kind = e->name_len == 4u && !memcmp(e->name, "kind", 4u);
+		const int length = e->name_len == 8u && !memcmp(e->name, "duration", 8u);
+
+		if (!e->live || !(length || (kind && e->value_len > 6u
+		                             && (!memcmp(e->value, "image/", 6u) || !memcmp(e->value, "audio/", 6u)
+		                                 || !memcmp(e->value, "video/", 6u)))))
+			continue;
+		if (count == cap) {
+			uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(roots, (cap ? cap * 2u : 256u) * sizeof(*more));
+
+			if (!more)
+				break;
+			roots = more;
+			cap = cap ? cap * 2u : 256u;
+		}
+		memcpy(roots[count++], e->entity, FZN_PUBKEY_LEN);
+	}
+	if (count)
+		qsort(roots, count, sizeof(*roots), root_order);
+	for (i = 0; i < count; i++) {
+		if (i && !memcmp(roots[i], roots[i - 1u], FZN_PUBKEY_LEN))
+			continue;
+		/* A LENGTH ON A FILE OF ANOTHER KIND is no tune's. */
+		if (sound_what(roots[i]) == SOUND_NONE)
+			continue;
+		++*media;
+		*printed += (size_t)catalog_says(roots[i], "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u);
+	}
+	free(roots);
+}
+
+/* `get duplicates`: ok MEDIA PRINTED WAITING GROUPS COPIES BYTES -- the
+ * media files known and how many are printed, how many wait to be printed
+ * on this host, and the groups, the copies another trumps and their bytes,
+ * what `remove` would take. */
+static size_t duplicates_said(char *reply, size_t cap)
+{
+	size_t media = 0, printed = 0, copies = 0, i, groups = 0;
+	uint64_t bytes = 0;
+
+	duplicates_printed(&media, &printed);
+	if (duplicates_mode() != DUPLICATES_OFF) {
+		if (!duplicates_find(1))
+			return (size_t)snprintf(reply, cap, "error no memory\n");
+		groups = dups.groups;
+		for (i = 0; i < dups.n; i++)
+			if (dups.group[i] != i) {
+				copies++;
+				bytes += dups.files[i].bytes;
+			}
+	}
+	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu %zu %llu\n", media, printed,
+	                        sound_waiting + (sound_pid > 0), groups, copies, (unsigned long long)bytes);
+}
+
+/* `list duplicates copies [FROM]`: ok COPIES FROM ROW..., a row a copy in
+ * the groups' order -- ROOT,TRUMP,HOW,BYTES,DURATION_MS,WIDTH,HEIGHT,
+ * LOSSLESS,HERE,HOLDERS, LOSSLESS 1, 0 or - where its kind does not say,
+ * HERE 1 where it is whole on this host -- what a person compares two
+ * copies by, beside their names and kinds the library lists. */
+static size_t duplicates_copies(size_t from, char *reply, size_t cap)
+{
+	static const char *const how[] = { "", "recording", "sound", "", "looks" };
+	size_t n, i;
+
+	if (from > dups.rows_n)
+		return (size_t)snprintf(reply, cap, "malformed past the last copy\n");
+	n = (size_t)snprintf(reply, cap, "ok %zu %zu", dups.rows_n, from);
+	for (i = from; i < dups.rows_n && i - from < DUPLICATES_PER_CALL; i++) {
+		const fzn_duplicates_file_t *f = &dups.files[dups.rows[i]];
+		const fzn_duplicates_file_t *t = &dups.files[dups.group[dups.rows[i]]];
+		fzn_node_file_status_t st;
+		char hex[2u * FZN_PUBKEY_LEN + 1u], trump[2u * FZN_PUBKEY_LEN + 1u], row[256];
+		const int here = fzn_node_files_status(&files, f->root, &st) == FZN_NODE_FILES_OK && st.whole;
+		size_t len;
+
+		hex_of(f->root, FZN_PUBKEY_LEN, hex);
+		hex_of(t->root, FZN_PUBKEY_LEN, trump);
+		len = (size_t)snprintf(row, sizeof(row), " %s,%s,%s,%llu,%llu,%u,%u,%s,%d,%zu", hex, trump,
+		                       how[dups.how[dups.rows[i]] & 7u], (unsigned long long)f->bytes,
+		                       (unsigned long long)f->duration_ms, f->width, f->height,
+		                       f->lossless > 0 ? "1" : f->lossless == 0 ? "0" : "-", here,
+		                       duplicates_holders(f->root));
+		if (n + len + 2u > cap)
+			break;
+		memcpy(reply + n, row, len);
+		n += len;
+	}
+	reply[n++] = '\n';
+	reply[n] = '\0';
+	return n;
+}
+
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static const char *const how[] = { "", "recording", "sound", "", "looks" };
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len, from = 0, n, i, group = 0, shown = 0;
+	int copies = 0;
 
 	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 10u || memcmp(w, "duplicates", 10u) != 0
-	    || request->parsed != FZN_VERB_LIST)
+	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_GET))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied the catalogue needs this node's own user\n");
 	if (!journal_on || !contact_id)
 		return (size_t)snprintf(reply, cap, "error this node keeps no catalogue of files\n");
-	if (next_word(&at, &left, &w, &w_len) && (!catalog_from(w, w_len, &from) || left))
-		return (size_t)snprintf(reply, cap, "malformed list duplicates [FROM]\n");
+	if (request->parsed == FZN_VERB_GET)
+		return left ? (size_t)snprintf(reply, cap, "malformed get duplicates\n") : duplicates_said(reply, cap);
+	if (next_word(&at, &left, &w, &w_len) && w_len == 6u && !memcmp(w, "copies", 6u)) {
+		copies = 1;
+		w_len = 0;
+		if (left && !next_word(&at, &left, &w, &w_len))
+			w_len = 0;
+	}
+	if (w_len && (!catalog_from(w, w_len, &from) || left))
+		return (size_t)snprintf(reply, cap, "malformed list duplicates [copies] [FROM]\n");
+	if (copies) {
+		if (duplicates_mode() == DUPLICATES_OFF)
+			return from ? (size_t)snprintf(reply, cap, "malformed past the last copy\n")
+			            : (size_t)snprintf(reply, cap, "ok 0 0\n");
+		if (!duplicates_find(1))
+			return (size_t)snprintf(reply, cap, "error no memory\n");
+		return duplicates_copies(from, reply, cap);
+	}
 	/* OFF: nothing found, nothing shown. */
 	if (duplicates_mode() == DUPLICATES_OFF)
 		return from ? (size_t)snprintf(reply, cap, "malformed past the last group\n")
