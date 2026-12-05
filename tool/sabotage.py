@@ -23241,7 +23241,7 @@ SABOTAGES = [
 	(
 		"music-view-trumped-shown",
 		"gui/music_view.cpp",
-		"\t\tif (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))\n\t\t\tm_music.append(all.entries[i]);\n",
+		"\t\tif (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))\n\t\t\tm_music.append(all.entries[i]);\n\t\telse\n\t\t\tm_left_out++;\n",
 		"\t\tm_music.append(all.entries[i]);\n",
 		"a tune held as MP3 and FLAC is listed twice in the music -- sec 1704",
 	),

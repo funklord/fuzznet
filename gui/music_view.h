@@ -115,6 +115,7 @@ private:
 	QPushButton *m_refresh;
 	class fzn_combo_box *m_order;
 	QList<struct fzn_rpc_music_entry> m_music; /* as last listed */
+	int m_left_out = 0;                         /* copies another trumps, not shown (sec 1704) */
 	QLabel *m_status;
 	QString m_filter_said;
 };

@@ -290,7 +290,11 @@ int main(int argc, char **argv)
 	say(other, 0x29, "height", "6");
 	CHECK(v.refresh() && v.rows().size() == 11, "fixture: the copy not listed with no duplicates said");
 	duplicated = 1;
-	CHECK(v.refresh() && v.rows().size() == 10, "a copy another trumps was listed again beside the photograph");
+	CHECK(v.refresh() && v.rows().size() == 10 && v.status().endsWith(". 1 more copy is in the library's duplicates."),
+	      "a copy another trumps was listed again beside the photograph, or not said to be elsewhere");
+	CHECK(v.status().startsWith("6 photograph(s) and 1 video(s)."), "the copy left out was counted among those shown");
+	if (failures)
+		fprintf(stderr, "    status: %s\n", v.status().toUtf8().constData());
 	duplicated = 0;
 	CHECK(v.refresh() && v.rows().size() == 11, "with no duplicates said, the copy stayed hidden");
 

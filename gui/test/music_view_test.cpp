@@ -341,7 +341,8 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.rows().size() == 8 && v.status() == "5 piece(s) of music.",
 	      "fixture: a copy of a track not listed beside it with no duplicates said");
 	duplicated = 1;
-	CHECK(v.refresh() && v.rows().size() == 7 && v.status() == "4 piece(s) of music."
+	CHECK(v.refresh() && v.rows().size() == 7
+	              && v.status() == "4 piece(s) of music. 1 more copy is in the library's duplicates."
 	              && v.rows()[6].startsWith("  2. Night Drive") && v.rows()[6].contains("| here"),
 	      "a copy another trumps was listed again beside the tune");
 	duplicated = 0;

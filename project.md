@@ -85700,7 +85700,6 @@ height, lossless, here, holders), read by
 
 **Still owed** (the go run's backlog): keeping another copy of one
 group by a person's word; removing one group's other copies everywhere;
-the music and photo views saying quietly how many copies they left out;
 and the estate's progress view -- what runs long on every host, printing
 and hearing, tags read, kept copies fetched, transfers, imports,
 removals, scrubs -- of which the duplicates' status line is the first
@@ -85711,3 +85710,8 @@ group and copies as the node lists them, the status line, a copy and a
 group chosen said whole, the narrow columns, removing said and set only
 when confirmed, listing again, the presets, the ticks and one way kept,
 leaving the page; rendered and looked at, at 320 px and 900 px.
+
+**The music and photo views say what they left out**, after their own
+count and quietly: "1 more copy is in the library's duplicates." The
+photo view had counted every photograph listed, the copies it hid among
+them; it counts those it shows now. `music_view_test`, `photo_view_test`.

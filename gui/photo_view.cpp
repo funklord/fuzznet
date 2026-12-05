@@ -260,9 +260,15 @@ bool fzn_photo_view::refresh()
 	m_tree->expandAll();
 	if (!m_thumbs_wanted.isEmpty())
 		m_thumb_timer->start();
-	m_status->setText(!all.count ? tr("No photograph is catalogued yet.")
-	                  : videos   ? tr("%1 photograph(s) and %2 video(s).").arg(all.count - videos).arg(videos)
-	                             : tr("%n photograph(s).", nullptr, (int)all.count));
+	/* THE ONES SHOWN, and the copies left out said quietly, with where they
+	 * are (sec 1704). */
+	const int shown = (int)order.size(), left_out = (int)all.count - shown;
+	m_status->setText((!shown   ? tr("No photograph is catalogued yet.")
+	                   : videos ? tr("%1 photograph(s) and %2 video(s).").arg(shown - (int)videos).arg(videos)
+	                            : tr("%n photograph(s).", nullptr, shown))
+	                  + (left_out == 1  ? tr(" 1 more copy is in the library's duplicates.")
+	                     : left_out > 1 ? tr(" %1 more copies are in the library's duplicates.").arg(left_out)
+	                                    : QString()));
 	fzn_rpc_photo_list_release(&all);
 	m_filter_said.clear();
 	if (again)

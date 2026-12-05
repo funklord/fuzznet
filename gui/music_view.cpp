@@ -293,9 +293,13 @@ bool fzn_music_view::refresh()
 		free(roots);
 	}
 	m_music.clear();
-	for (size_t i = 0; i < all.count; i++)
+	m_left_out = 0;
+	for (size_t i = 0; i < all.count; i++) {
 		if (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))
 			m_music.append(all.entries[i]);
+		else
+			m_left_out++;
+	}
 	fzn_rpc_music_list_release(&all);
 	rebuild();
 	answer.restore();
@@ -423,9 +427,13 @@ void fzn_music_view::rebuild()
 		}
 	}
 	m_tree->expandAll();
-	m_status->setText(m_music.size() ? tr("%n piece(s) of music.", nullptr, (int)m_music.size())
-	                                 : tr("No music is catalogued yet. \"Read the tags\" reads what files say of "
-	                                      "themselves."));
+	/* WHAT WAS LEFT OUT, said quietly and where to find it (sec 1704). */
+	m_status->setText((m_music.size() ? tr("%n piece(s) of music.", nullptr, (int)m_music.size())
+	                                  : tr("No music is catalogued yet. \"Read the tags\" reads what files say of "
+	                                       "themselves."))
+	                  + (m_left_out == 1   ? tr(" 1 more copy is in the library's duplicates.")
+	                     : m_left_out > 1 ? tr(" %1 more copies are in the library's duplicates.").arg(m_left_out)
+	                                      : QString()));
 	m_filter_said.clear();
 	if (again)
 		m_tree->setCurrentItem(again);
