@@ -14,6 +14,7 @@
 
 extern "C" {
 #include "../../node/notes.h"
+#include "../../node/records.h"
 #include "../../contact/contact.h"
 #include "../../node/test/group_fixture.h"
 #include "../../notes/received.h"
@@ -370,7 +371,7 @@ static int node_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply
 	return FZN_RPC_OK;
 }
 
-static int get_note_asked, items_asked, history_asked, writes_asked;
+static int get_note_asked, items_asked, history_asked, writes_asked, marks_asked;
 
 /* What a staged pick held when the node read it (sec 1532). */
 static char staged_read[64];
@@ -397,6 +398,8 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 	asked++;
 	if (!strncmp(line, "get note ", 9u))
 		get_note_asked++;
+	if (!strncmp(line, "set mail ", 9u))
+		marks_asked++;
 	if (!strncmp(line, "get ", 4u) && strstr(line, " items"))
 		items_asked++;
 	if (!strncmp(line, "list history ", 13u))
@@ -1199,7 +1202,27 @@ static void test_a_mail_is_shown_read(void)
 	              && w.list()->item(0)->text() == QStringLiteral("Lunch"),
 	      "a mail imported, listed by its subject");
 	id = w.listed_ids().value(0);
-	CHECK(w.open_note(id), "and opened");
+	/* READ AS IT IS SHOWN, sec 1697: once, a refresh asking nothing. */
+	{
+		static const fzn_buckets_t read_b = { &OPS, &HASH };
+		static fzn_node_identity_t reader;
+		static fzn_node_records_t nr = { &read_b, &SIGN, &reader, now_ms, NULL, NULL, NULL, NULL, NULL };
+		static char raw[256];
+
+		memset(&reader, 0, sizeof(reader));
+		memcpy(reader.pubkey, SELF, FZN_PUBKEY_LEN);
+		reader.sign = &SIGN;
+		notes.records = &nr;
+		marks_asked = 0;
+		CHECK(node_ask(nullptr, "get mail unread", raw, sizeof(raw)) && !strncmp(raw, "ok 1", 4u),
+		      "fixture: the mail unread");
+		CHECK(w.open_note(id) && marks_asked == 1 && node_ask(nullptr, "get mail unread", raw, sizeof(raw))
+		              && !strncmp(raw, "ok 0", 4u),
+		      "a mail shown was not marked read");
+		w.refresh();
+		CHECK(marks_asked == 1, "the mail shown marked again on a refresh");
+		notes.records = NULL;
+	}
 	shown = w.body_text();
 	CHECK(shown == QStringLiteral("From: Grå Hopper <grace@example.org>\nTo: Anna <anna@example.org>\n\n"
 	                              "Noodles at noon."),

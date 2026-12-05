@@ -97,7 +97,8 @@ listener port spans (`150e3106`).
   an item edited as lines or rows keeping what the edit did not touch
   (sec 1691), a label holding a comma too (sec 1692); mail marked read
   and unread, on every host of the user's (sec 1693), and imported read
-  where its client had read it (sec 1694), and shown alone (sec 1695).
+  where its client had read it (sec 1694), shown alone (sec 1695), and
+  read wherever it is opened (sec 1697).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -85196,3 +85197,20 @@ space, is refused before anything is sent.
 
 **Test:** `live_votes` phase c, the second admin's vote that carries,
 is now cast through the command line; the script takes the CLI's path.
+
+## 1697. A mail shown is read, wherever it was opened
+
+Sec 1693 marked a mail read when its row in the mail view was opened. A
+mail opened another way -- found by a search, or opened in its folder
+in the notebook -- stayed unread, though the person had read it there:
+two ways of opening one mail, only one of them wired.
+
+The notebook marks a mail read as it comes into view, which every way
+of opening one passes through. Once: a refresh of the mail already shown
+asks nothing, so a view refreshed on a timer does not ask the node each
+time. A contact's shared mail is not marked, its read state not being
+this user's to keep. A node that keeps none answers an error, and
+nothing shown changes.
+
+**Test:** `notebook_view_test`: a mail opened is marked read once and the
+count falls to none; a refresh asks no more.

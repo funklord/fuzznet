@@ -2368,6 +2368,7 @@ void fzn_notebook_view::refresh_note()
 			m_body->setPlainText(m_body_read);
 		keep_title = keep_labels = keep_body = false;
 	}
+	const QString read_before = m_read_note;
 	m_read_note = have ? m_open : QString();
 	/* CHANGED UNDERNEATH AN EDIT: said, neither side winning in silence. */
 	if ((keep_title && m_title_read != title_was) || (keep_labels && m_labels_read != labels_was)
@@ -2379,6 +2380,17 @@ void fzn_notebook_view::refresh_note()
 	m_labels->setReadOnly(!editing || pending || !have);
 	m_body->setReadOnly(!editing || m_is_list || m_is_mail || pending);
 	show_parts(have && m_is_mail && !pending && !shared());
+	/* A MAIL SHOWN IS READ, sec 1697, however it was opened -- the mail
+	 * view, a search, a folder -- and once, as it comes into view: a
+	 * refresh of the mail shown asks nothing. Not a contact's shared mail,
+	 * whose read state is not this user's to keep. A node keeping none
+	 * answers an error, which changes nothing shown. */
+	if (have && m_is_mail && !pending && !shared() && m_open != read_before) {
+		const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
+
+		if (idb.size() == 32)
+			(void)fzn_rpc_mail_read_set(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), 1, nullptr);
+	}
 	/* THE ROWS AS EDITABLE AS THE LINES, rebuilt to say so. */
 	if (m_item_type && !m_lines_shown && rows_stale())
 		rows_from_lines();

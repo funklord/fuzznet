@@ -14571,6 +14571,20 @@ SABOTAGES = [
 		"Unread only shows nothing, no row remembered as unread -- sec 1695",
 	),
 	(
+		'notebook-mail-shown-unread',
+		'gui/notebook_view.cpp',
+		'\t\t\t(void)fzn_rpc_mail_read_set(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), 1, nullptr);\n',
+		'\t\t\t;\n',
+		"a mail opened in the notebook stays unread -- sec 1697",
+	),
+	(
+		'notebook-mail-marked-each-refresh',
+		'gui/notebook_view.cpp',
+		'\tif (have && m_is_mail && !pending && !shared() && m_open != read_before) {\n',
+		'\tif (have && m_is_mail && !pending && !shared()) {\n',
+		"the mail shown is marked read again at every refresh -- sec 1697",
+	),
+	(
 		'lines-type-colon-bare',
 		'pim/item_lines.c',
 		"\t\t\t\tif (f.type[k] == ':' || f.type[k] == '\\\\')\n",
