@@ -1399,7 +1399,31 @@ int fzn_mail_seen(const uint8_t *msg, size_t len)
 	char status[64];
 	size_t n = 0;
 
-	if (!msg || !fzn_mail_header(msg, fzn_mail_body_at(msg, len), "status", 0, status, sizeof(status), &n))
+	size_t head, i;
+	unsigned flags = 0;
+
+	if (!msg)
 		return 0;
-	return memchr(status, 'R', n) != NULL;
+	head = fzn_mail_body_at(msg, len);
+	if (fzn_mail_header(msg, head, "status", 0, status, sizeof(status), &n) && memchr(status, 'R', n))
+		return 1;
+	/* THUNDERBIRD'S FLAGS, `%4.4x` of the low 16 bits, Read 0x0001. */
+	if (!fzn_mail_header(msg, head, "x-mozilla-status", 0, status, sizeof(status), &n))
+		return 0;
+	for (i = 0; i < n && (status[i] == ' ' || status[i] == '\t'); i++)
+		;
+	if (n - i != 4u)
+		return 0;
+	for (; i < n; i++) {
+		const char c = status[i];
+		const int d = c >= '0' && c <= '9' ? c - '0'
+		              : c >= 'a' && c <= 'f' ? c - 'a' + 10
+		              : c >= 'A' && c <= 'F' ? c - 'A' + 10
+		                                     : -1;
+
+		if (d < 0)
+			return 0;
+		flags = (flags << 4) | (unsigned)d;
+	}
+	return (flags & 0x0001u) != 0;
 }

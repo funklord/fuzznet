@@ -437,6 +437,21 @@ static void test_seen(void)
 	CHECK(fzn_mail_seen((const uint8_t *)old, sizeof(old) - 1u) == 0, "Status: O, or an R in the body, read as read");
 	CHECK(fzn_mail_seen((const uint8_t *)none, sizeof(none) - 1u) == 0, "no Status read as read");
 	CHECK(fzn_mail_seen((const uint8_t *)folded, sizeof(folded) - 1u) == 1, "a folded status, in any case, missed");
+	{
+		static const char tb_read[] = "From: a@b\nX-Mozilla-Status: 0001\nX-Mozilla-Status2: 00000000\n\nx\n";
+		static const char tb_replied[] = "From: a@b\nX-Mozilla-Status: 0003\n\nx\n";
+		static const char tb_new[] = "From: a@b\nX-Mozilla-Status: 0000\n\nx\n";
+		static const char tb_flagged[] = "From: a@b\nX-Mozilla-Status: 0004\n\nx\n";
+		static const char tb_bad[] = "From: a@b\nX-Mozilla-Status: 01\n\nx\n";
+
+		CHECK(fzn_mail_seen((const uint8_t *)tb_read, sizeof(tb_read) - 1u) == 1
+		              && fzn_mail_seen((const uint8_t *)tb_replied, sizeof(tb_replied) - 1u) == 1,
+		      "Thunderbird's Read flag missed");
+		CHECK(fzn_mail_seen((const uint8_t *)tb_new, sizeof(tb_new) - 1u) == 0
+		              && fzn_mail_seen((const uint8_t *)tb_flagged, sizeof(tb_flagged) - 1u) == 0
+		              && fzn_mail_seen((const uint8_t *)tb_bad, sizeof(tb_bad) - 1u) == 0,
+		      "Thunderbird's flags without Read, or not four hex digits, read as read");
+	}
 }
 
 int main(void)

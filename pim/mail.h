@@ -35,7 +35,8 @@ int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t in
 
 /* READ BY THE CLIENT THAT KEPT IT, sec 1694: its `Status:` header holds
  * `R`, as an mbox mail client writes one (mutt writes `RO` for a message
- * read, `O` for one only seen). 1 or 0. */
+ * read, `O` for one only seen), or Thunderbird's `X-Mozilla-Status`, four
+ * hex digits of its flags, has Read (0x0001) set. 1 or 0. */
 int fzn_mail_seen(const uint8_t *msg, size_t len);
 
 /* RFC 2047's ENCODED WORDS in a header's value -- `=?utf-8?Q?...?=`,

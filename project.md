@@ -85159,12 +85159,15 @@ the importer tells the caller each note it makes (`made` on the import
 run), and the notes mark a new MAIL note read in the list sec 1693 keeps.
 A mail held before, or updated by a later copy, keeps the mark it has.
 
-Thunderbird keeps its own flags in `X-Mozilla-Status`, and its Read flag
-is 0x0001 (`nsMsgMessageFlags.idl`). How the header writes the flags was
-not confirmed from its source, so that header is not read yet.
+Thunderbird keeps its own flags in `X-Mozilla-Status`, written `%4.4x`
+(`X_MOZILLA_STATUS_FORMAT` in its `nsMsgLocalFolderHdrs.h`), its Read
+flag 0x0001 (`nsMsgMessageFlags.idl`). A mail whose header holds four hex
+digits with that bit set is read too; anything else in it is not read.
 
 **Tests:** `mail_test` (`Status: RO` read; `Status: O`, an `R` in the
-body, and an `X-Status` alone not; a folded lowercase header read);
+body, and an `X-Status` alone not; a folded lowercase header read;
+`X-Mozilla-Status` 0001 and 0003 read, 0000, 0004 and a two-digit value
+not);
 `notes_test` (an mbox of one mail `RO` and one `O`, imported read and
 unread and counted so).
 

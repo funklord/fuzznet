@@ -14552,9 +14552,16 @@ SABOTAGES = [
 	(
 		'mail-seen-any-status',
 		'pim/mail.c',
-		"\treturn memchr(status, 'R', n) != NULL;\n",
-		'\treturn 1;\n',
+		"&& memchr(status, 'R', n))\n",
+		"&& n)\n",
 		"a mail with any Status, O alone included, read as read -- sec 1694",
+	),
+	(
+		'mail-seen-mozilla-any-flag',
+		'pim/mail.c',
+		'\treturn (flags & 0x0001u) != 0;\n',
+		'\treturn flags != 0;\n',
+		"a Thunderbird mail flagged but not read taken as read -- sec 1694",
 	),
 	(
 		'mail-view-unread-only-shows-read',
