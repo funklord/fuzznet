@@ -20,6 +20,14 @@ library does:
        changes
     e  `fuzznet library-duplicates` says the same three groups, a line
        each, how then the roots, and "3 groups of duplicates"
+    f  the estate's settings: `library/trump smaller` turns the pictures'
+       group round, the JPEG trumping; `library/duplicates-by looks` finds
+       no tunes; `library/duplicates off` finds nothing; a contradiction
+       (`larger smaller`), a method or a mode there is not, refused
+    g  `library/duplicates remove`: within a pass the host removes every
+       trumped copy it holds -- the JPEG, the FLAC, the MP3, the copy of the
+       other picture -- and keeps every trump and every file in no group;
+       `list duplicates` then finds none, and the host says why it removed
 
 BOUNDED FROM INSIDE as live_sound.py is, whose daemon handling and tune this
 reuses: one deadline, the daemon in its own process group, checked gone.
@@ -28,6 +36,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -41,7 +50,7 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 from live_sound import write_tune  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 200.0
+live_trim.DEADLINE = time.monotonic() + 260.0
 
 
 def ffmpeg(*args):
@@ -192,6 +201,57 @@ def main(argv):
 			   or sorted(l.split() for l in lines[:-1]) != sorted(got):
 				raise failed("e: library-duplicates said %r (rc %d), not %r" % (r.stdout + r.stderr, r.returncode, got))
 			print("livecheck: e: the command line says the same three groups")
+
+			# f: the settings.
+			expect(sock, "f", "set setting estate library/trump smaller", "ok")
+			_, got = groups()
+			if ["looks", jpg, png] not in got:
+				raise failed("f: with library/trump smaller, the groups are %r: the JPEG should trump" % got)
+			expect(sock, "f", "set setting estate library/trump lossless pixels rate longer said", "ok")
+			expect(sock, "f", "set setting estate library/duplicates-by looks", "ok")
+			total, got = groups()
+			if total != 2 or any(g[0] != "looks" for g in got):
+				raise failed("f: found by looks alone, the groups are %d %r" % (total, got))
+			expect(sock, "f", "set setting estate library/duplicates off", "ok")
+			if groups() != (0, []):
+				raise failed("f: with library/duplicates off, the groups are %r" % (groups(),))
+			for key, bad in (("library/trump", "larger smaller"), ("library/duplicates-by", "hash"),
+			                 ("library/duplicates", "delete")):
+				reply = ask(sock, "set setting estate %s %s" % (key, bad))
+				if reply.startswith("ok"):
+					raise failed("f: %s %s answered %r" % (key, bad, reply))
+			expect(sock, "f", "remove setting estate library/duplicates-by", "ok")
+			print("livecheck: f: the trump order turned a group round, a method chose, off found nothing, "
+			      "and three bad values were refused")
+
+			# g: remove.
+			trumped = [jpg, flac, mp3, copy]
+			kept = [png, wav, other_picture, other_tune]
+			expect(sock, "g", "set setting estate library/duplicates remove", "ok")
+			began = time.monotonic()
+
+			def held(root):
+				return ask(sock, "get file " + root + " " + made("out-" + root[:8])).startswith("ok")
+
+			while any(held(r) for r in trumped):
+				for r in trumped:
+					try:
+						os.unlink(made("out-" + r[:8]))
+					except OSError:
+						pass
+				if time.monotonic() - began > 40:
+					raise failed("g: 40 s on, the host still holds a trumped copy: %r"
+					             % [r for r in trumped if held(r)])
+				time.sleep(0.5)
+			took = time.monotonic() - began
+			if not all(held(r) for r in kept):
+				raise failed("g: a trump or a file in no group went: %r" % [r for r in kept if not held(r)])
+			if groups() != (0, []):
+				raise failed("g: after the removals, list duplicates found %r" % (groups(),))
+			started[0].wait_for(re.compile(r"removed [0-9a-f]{16}\.\.\., a duplicate [0-9a-f]{16}\.\.\. trumps"),
+			                    "the host saying why it removed a copy", within=5.0)
+			print("livecheck: g: library/duplicates remove: four trumped copies removed in %.1f s, every trump "
+			      "and every other file kept, none found after" % took)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

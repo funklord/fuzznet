@@ -21,6 +21,11 @@ pulling from A.
     g  a second tune and its lyrics A never linked (sec 1478): B keeping
        music fetches both -- the lyrics by their name -- and links them on
        their arrival
+    h  duplicates removed where the estate says (sec 1704): A holds a
+       picture as PNG and as a JPEG a quarter the size, both printed; with
+       `library/duplicates remove` set and B keeping photos too, A removes
+       its JPEG, B ends holding the PNG and not the JPEG, and A keeps the
+       PNG. Skipped without an ffmpeg program to make the pictures
 
 Needs the faults build, `make fuzznetd-faults`: phase d shortens the idle
 time a streamed copy is kept to two seconds (FZN_TEST_STREAM_IDLE_S).
@@ -190,6 +195,37 @@ def main(argv):
 			until(lambda: whole("b", song2) and whole("b", words2)
 			      and words2 in ask(socks["b"], "list catalog " + song2), "g")
 			print("livecheck: g: a tune and its lyrics put apart were fetched by B and linked on arrival")
+
+			# h: duplicates removed, sec 1704.
+			png_path, jpg_path = os.path.join(scratch, "a.png"), os.path.join(scratch, "a_small.jpg")
+			try:
+				made = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=640x480",
+				                       "-frames:v", "1", png_path], timeout=60).returncode == 0 \
+				    and subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", png_path, "-vf", "scale=320:240",
+				                        "-q:v", "20", jpg_path], timeout=60).returncode == 0
+			except (OSError, subprocess.TimeoutExpired):
+				made = False
+			if not made:
+				print("livecheck: h: SKIP -- no ffmpeg program to make the pictures")
+			else:
+				with open(png_path, "rb") as fh:
+					png = put("a.png", "image/png", fh.read())
+				with open(jpg_path, "rb") as fh:
+					jpg = put("a_small.jpg", "image/jpeg", fh.read())
+				for r in (png, jpg):
+					reply = ask(socks["a"], "add sound " + r)
+					if not reply.startswith("ok"):
+						raise failed("h: add sound answered %r" % reply)
+				for _ in range(100):
+					if all("printed" in ask(socks["a"], "list catalog " + r) for r in (png, jpg)):
+						break
+					time.sleep(0.2)
+				expect(socks["a"], "h", "set setting estate library/duplicates remove", "ok")
+				expect(socks["b"], "h", "set setting host library/keep music video photos", "ok")
+				until(lambda: whole("b", png) and not ask(socks["b"], "get file " + jpg).startswith("ok ")
+				      and not ask(socks["a"], "get file " + jpg).startswith("ok ") and whole("a", png), "h")
+				print("livecheck: h: with library/duplicates remove, A removed its JPEG; B holds the PNG "
+				      "and not its trumped copy")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

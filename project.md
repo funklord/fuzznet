@@ -85434,7 +85434,8 @@ what every estate does.
 3. The groups and the trump: `list duplicates` and `fuzznet
    library-duplicates`: built, below. In binary when the library view
    (stage 5) asks for it.
-4. `library/duplicates` and its trump order as settings, and `remove`.
+4. `library/duplicates` and its trump order as settings, and `remove`:
+   built, below.
 5. The library view's duplicates.
 
 **Tests:** `picture_print_test` (47): a grid's print, each of EXIF's
@@ -85528,3 +85529,44 @@ the MP3 last; paged; a copy put later found; the command line saying the
 same. Sabotage: seven entries, each caught. A kind check in the pair
 test has no entry: the sound index takes only tunes and the picture
 comparison only pictures, so no one change shows it.
+
+**Stage 4, the estate's say.** Three estate settings, each a word list
+the registry's tokens check (`node/schema.c`'s `words_check`, which
+`library/keep` now shares):
+
+- `library/duplicates`: `off` -- nothing found or shown; `list`, the
+  default -- found and shown, nothing removed; `remove`.
+- `library/duplicates-by`: `recording sound looks`, any of them; unset,
+  all three.
+- `library/trump`: the order's words; `larger` and `smaller` together
+  refused, as an order no copy satisfies.
+
+Estate, not host: what counts as a copy, and which copy is better, must
+be one answer, or two hosts would each remove the copy the other keeps.
+The groups are found again when a setting changes, not only when the
+catalogue does.
+
+**`remove`**: every 10 s, and at once when the catalogue changes, each
+host removes its own copy of every file another copy trumps, once that
+copy is held whole here or claimed as held by a host of the estate --
+the `remove file` a person would type, so its claims are retracted and
+the file marked let go (sec 1476). At most 64 a pass, each said in the
+log under `library`: "removed ROOT..., a duplicate ROOT... trumps, as
+library/duplicates says". The keep tick (sec 1473) fetches no trumped
+copy, which would only be removed again; a copy fetched before the
+setting reached a host is removed by that host's own pass.
+
+Not tested, and so with no sabotage entry: the holder check (every test
+holds the trump on the host removing, or on one that keeps it), and the
+keep tick's skip (a copy fetched anyway is removed by the next pass, so
+the end state cannot show it).
+
+**Tests:** `settings_registry_test`: the three settings' good and bad
+values. `live_duplicates` f (`library/trump smaller` turns the pictures'
+group round; `library/duplicates-by looks` finds no tunes; `off` finds
+nothing; three bad values refused) and g (`remove`: the JPEG, the FLAC,
+the MP3 and the copy of the other picture removed within a pass, every
+trump and every other file kept, the log saying why). `live_keep` h: two
+hosts; A holding a picture as PNG and as its JPEG, both printed, and B
+keeping photos -- A removes its JPEG, B ends holding the PNG alone, A
+keeps the PNG. Sabotage: five entries, and three re-spelled.

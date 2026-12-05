@@ -593,8 +593,13 @@ static size_t device_local(fzn_origin_t origin, const fzn_request_t *request, ch
                            size_t cap);
 static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
-/* `list duplicates [FROM]`, sec 1704. */
+/* `list duplicates [FROM]`, sec 1704; and, with `library/duplicates`
+ * remove, this host's trumped copies removed, and none fetched. */
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static void duplicates_tick(void);
+static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN]);
+static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request_t *request, char *reply,
+                               size_t reply_cap);
 static void sound_tick(void);
 static void keep_tick(void);
 static void sound_stop(void);
@@ -19440,6 +19445,7 @@ static struct {
 	unsigned *how;
 	size_t n, cap, rows_n, groups;
 	uint64_t changed;
+	unsigned methods; /* and the order below: what they were found by */
 	int found;
 } dups;
 
@@ -19552,12 +19558,61 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 	return f->kind != FZN_DUPLICATES_OTHER;
 }
 
-/* The methods and trump order, as the estate's settings say them -- each
- * the default unset (sec 1704 stage 4). */
+/* An estate setting of the library's, as text: its length, 0 unset. */
+static size_t duplicates_setting(const char *key, char *out, size_t cap)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	if (!node_apply.root
+	    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_apply.root, (const uint8_t *)key,
+	                              strlen(key), value, &len, &rank)
+	    || !len || len >= cap)
+		return 0;
+	memcpy(out, value, len);
+	out[len] = '\0';
+	return len;
+}
+
+/* `library/duplicates`: DUPLICATES_OFF, _LIST (unset) or _REMOVE. */
+enum { DUPLICATES_OFF, DUPLICATES_LIST, DUPLICATES_REMOVE };
+static int duplicates_mode(void)
+{
+	char v[16];
+
+	if (!duplicates_setting("library/duplicates", v, sizeof(v)))
+		return DUPLICATES_LIST;
+	return !strcmp(v, "off") ? DUPLICATES_OFF : !strcmp(v, "remove") ? DUPLICATES_REMOVE : DUPLICATES_LIST;
+}
+
+/* The methods, `library/duplicates-by`, and the trump order,
+ * `library/trump`, as the estate's settings say them: each the default
+ * unset, or where what is set does not read. */
 static unsigned duplicates_methods(fzn_duplicates_trump_t *order, size_t *order_n)
 {
-	*order_n = fzn_duplicates_trump_read(FZN_DUPLICATES_TRUMP_DEFAULT, strlen(FZN_DUPLICATES_TRUMP_DEFAULT), order);
-	return FZN_DUPLICATES_ALL;
+	char v[FZN_SETTING_VALUE_MAX + 1u];
+	unsigned methods = 0;
+	size_t len, at;
+
+	if (!(len = duplicates_setting("library/trump", v, sizeof(v)))
+	    || !(*order_n = fzn_duplicates_trump_read(v, len, order)))
+		*order_n = fzn_duplicates_trump_read(FZN_DUPLICATES_TRUMP_DEFAULT, strlen(FZN_DUPLICATES_TRUMP_DEFAULT),
+		                                     order);
+	if (!(len = duplicates_setting("library/duplicates-by", v, sizeof(v))))
+		return FZN_DUPLICATES_ALL;
+	for (at = 0; at < len;) {
+		size_t end = at;
+
+		while (end < len && v[end] != ' ')
+			end++;
+		methods |= end - at == 9u && !memcmp(v + at, "recording", 9u) ? FZN_DUPLICATES_RECORDING
+		           : end - at == 5u && !memcmp(v + at, "sound", 5u)   ? FZN_DUPLICATES_SOUND
+		           : end - at == 5u && !memcmp(v + at, "looks", 5u)   ? FZN_DUPLICATES_LOOKS
+		                                                              : 0u;
+		at = end + 1u;
+	}
+	return methods ? methods : FZN_DUPLICATES_ALL;
 }
 
 static const fzn_duplicates_file_t *dups_sorting;
@@ -19583,8 +19638,16 @@ static int duplicates_find(void)
 	size_t count = 0, cap = 0, i, unique = 0;
 	unsigned methods;
 
-	if (dups.found && dups.changed == node_catalog.changed)
+	fzn_duplicates_trump_t order[FZN_DUPLICATES_TRUMP_MAX];
+	size_t order_n = 0;
+
+	methods = duplicates_methods(order, &order_n);
+	/* FOUND AGAIN where the catalogue, or what the estate set, has changed. */
+	if (dups.found && dups.changed == node_catalog.changed && dups.methods == methods && dups_order_n == order_n
+	    && !memcmp(dups_order, order, order_n * sizeof(*order)))
 		return 1;
+	memcpy(dups_order, order, sizeof(order));
+	dups_order_n = order_n;
 	/* EVERY ENTITY WITH A PRINT OR A RECORDING, once. */
 	for (i = 0; i < node_catalog.count; i++) {
 		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
@@ -19630,7 +19693,6 @@ static int duplicates_find(void)
 			unique++;
 	free(roots);
 	dups.n = unique;
-	methods = duplicates_methods(dups_order, &dups_order_n);
 	if (!fzn_duplicates_find(dups.files, dups.n, methods, dups_order, dups_order_n, dups.group, dups.how))
 		return 0;
 	dups.rows_n = dups.groups = 0;
@@ -19642,8 +19704,109 @@ static int duplicates_find(void)
 	dups_sorting = dups.files;
 	qsort(dups.rows, dups.rows_n, sizeof(*dups.rows), dups_row_order);
 	dups.changed = node_catalog.changed;
+	dups.methods = methods;
 	dups.found = 1;
 	return 1;
+}
+
+/* HELD SOMEWHERE: whole here, or a host of the estate claims to hold it. */
+static int duplicates_held(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	static fzn_catalog_issuer_t who[8];
+	fzn_node_file_status_t st;
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), count = 0, dropped = 0;
+
+	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole)
+		return 1;
+	if (n > set_cap) {
+		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+		if (!more)
+			return 0;
+		set = more;
+		set_cap = n;
+	}
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	return fzn_catalog_holders(set, n < set_cap ? n : set_cap, root, FZN_PUBKEY_LEN, who, 8u, &count, &dropped)
+	               == FZN_CATALOG_OK
+	       && count + dropped > 0;
+}
+
+/* 1 where `library/duplicates` is remove and another copy trumps `root`:
+ * the keep tick (sec 1473) fetches no such file, which the next pass here
+ * would only remove. */
+static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	size_t lo = 0, hi;
+
+	if (duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find())
+		return 0;
+	/* THE FILES ARE IN ROOT ORDER, as they were read. */
+	for (hi = dups.n; lo < hi;) {
+		const size_t mid = lo + (hi - lo) / 2u;
+		const int d = memcmp(dups.files[mid].root, root, FZN_PUBKEY_LEN);
+
+		if (!d)
+			return dups.group[mid] != mid;
+		if (d < 0)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	return 0;
+}
+
+/* REMOVED WHERE THE ESTATE SAID SO, sec 1704: with `library/duplicates` set
+ * to remove, each host removes its own copy of a file another copy trumps,
+ * once the copy that trumps it is held somewhere -- the `remove file` a
+ * person would type, its claims retracted and the file marked let go, so
+ * nothing fetches it back. Every host orders a group alike from the same
+ * catalogue, so none keeps what another removes, and nothing is recorded
+ * for the removal to stay done. Every few seconds, and at once when the
+ * catalogue changes; at most DUPLICATES_PER_PASS a pass. */
+#define DUPLICATES_EVERY_S 10u
+#define DUPLICATES_PER_PASS 64u
+static struct {
+	uint64_t next, changed;
+} dups_ticking;
+
+static void duplicates_tick(void)
+{
+	const uint64_t now = wall_clock();
+	size_t i, removed = 0;
+
+	if (now < dups_ticking.next && node_catalog.changed == dups_ticking.changed)
+		return;
+	dups_ticking.next = now + DUPLICATES_EVERY_S;
+	dups_ticking.changed = node_catalog.changed;
+	if (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find())
+		return;
+	for (i = 0; i < dups.n && removed < DUPLICATES_PER_PASS; i++) {
+		fzn_node_file_status_t st;
+		fzn_request_t req;
+		char line[8u + 2u * FZN_PUBKEY_LEN + 1u], reply[256], hex[2u * FZN_PUBKEY_LEN + 1u],
+		        trump[2u * FZN_PUBKEY_LEN + 1u];
+		size_t n;
+
+		if (dups.group[i] == i || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK
+		    || !st.whole || !duplicates_held(dups.files[dups.group[i]].root))
+			continue;
+		hex_of(dups.files[i].root, FZN_PUBKEY_LEN, hex);
+		hex_of(dups.files[dups.group[i]].root, FZN_PUBKEY_LEN, trump);
+		memset(&req, 0, sizeof(req));
+		n = (size_t)snprintf(line, sizeof(line), "file %s", hex);
+		req.parsed = FZN_VERB_REMOVE;
+		req.arg = (const uint8_t *)line;
+		req.arg_len = n;
+		n = files_local_refs(&files, FZN_ORIGIN_SAME_USER, &req, reply, sizeof(reply));
+		if (n >= 2u && !memcmp(reply, "ok", 2u)) {
+			say(FZN_ENTRY_INFO, "library", "removed %.16s..., a duplicate %.16s... trumps, as library/duplicates says",
+			    hex, trump);
+			removed++;
+		}
+	}
 }
 
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
@@ -19661,6 +19824,10 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 		return (size_t)snprintf(reply, cap, "error this node keeps no catalogue of files\n");
 	if (next_word(&at, &left, &w, &w_len) && (!catalog_from(w, w_len, &from) || left))
 		return (size_t)snprintf(reply, cap, "malformed list duplicates [FROM]\n");
+	/* OFF: nothing found, nothing shown. */
+	if (duplicates_mode() == DUPLICATES_OFF)
+		return from ? (size_t)snprintf(reply, cap, "malformed past the last group\n")
+		            : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!duplicates_find())
 		return (size_t)snprintf(reply, cap, "error no memory\n");
 	if (from > dups.groups)
@@ -19720,6 +19887,16 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 	(void)request;
 	(void)reply;
 	(void)cap;
+	return 0;
+}
+
+static void duplicates_tick(void)
+{
+}
+
+static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	(void)root;
 	return 0;
 }
 #endif
@@ -19933,8 +20110,10 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 	fzn_request_t req;
 	size_t n;
 
+	/* NOR A COPY ANOTHER TRUMPS, where the estate removes them (sec 1704):
+	 * it would be fetched only to be removed. */
 	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK || keep_aside(root, now)
-	    || unkept_at(root) != SIZE_MAX)
+	    || unkept_at(root) != SIZE_MAX || duplicates_trumped(root))
 		return 0;
 	hex_of(root, FZN_PUBKEY_LEN, hex);
 	n = (size_t)snprintf(arg, sizeof(arg), "file %s", hex);
@@ -31402,6 +31581,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
 			LOOP_TIMED("keep_tick", keep_tick());
+			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
+			LOOP_TIMED("duplicates_tick", duplicates_tick());
 #ifdef FZN_LOG_FILE_ON
 			LOOP_TIMED("log_settings_tick", log_settings_tick());
 #endif

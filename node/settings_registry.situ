@@ -31,6 +31,14 @@ tokens log_level_word {
 tokens log_scope_word { host_private = "host-private", estate = "estate", default = error, }
 // WHAT A HOST KEEPS A COPY OF, sec 1473: a class of the library's files.
 tokens keep_word { music = "music", video = "video", photos = "photos", all = "all", default = error, }
+// WHAT IS DONE WITH THE LIBRARY'S DUPLICATES, HOW THEY ARE FOUND, AND WHICH
+// COPY TRUMPS, sec 1704: node/duplicates.h reads the same words.
+tokens duplicates_word { off = "off", list = "list", remove = "remove", default = error, }
+tokens duplicates_by_word { recording = "recording", sound = "sound", looks = "looks", default = error, }
+tokens trump_word {
+	lossless = "lossless", pixels = "pixels", rate = "rate", longer = "longer",
+	said = "said", larger = "larger", smaller = "smaller", default = error,
+}
 // WHERE A RULE PUTS A KIND OF WORK, sec 917: nothing that must work.
 tokens pressure_rank_word { trace = "trace", copy = "copy", user = "user", default = error, }
 
@@ -68,6 +76,15 @@ struct pressure_rank {
 }
 struct keep {
 	keep_word  word[remaining];
+}
+struct duplicates {
+	duplicates_word  word[remaining];
+}
+struct duplicates_by {
+	duplicates_by_word  word[remaining];
+}
+struct trump {
+	trump_word  word[remaining];
 }
 
 // TEXT: printable ASCII, bounded by the entry.
@@ -111,6 +128,12 @@ registry node {
 		"the AcoustID client key registered to this user; set, a host hearing a tune asks AcoustID which recording it is, sending its fingerprint and length and nothing else (sec 1459)";
 	"library/keep" : text [min_size = 3, max_size = 32, scope = host]
 		"which of the library's files this host keeps a copy of, fetching each as the estate catalogues it: music (with each tune's tracklist, lyrics and beatmap), video, photos or all, apart by spaces; unset, none -- what it does not keep it still streams (sec 1473)";
+	"library/duplicates" : text [min_size = 3, max_size = 6, scope = estate]
+		"what is done with the library's duplicates -- the same picture, tune or video held as other bytes: off; list, found and shown, nothing removed; or remove, each host removing its copy of a file another copy trumps once that one has a holder; unset, list (sec 1704)";
+	"library/duplicates-by" : text [min_size = 5, max_size = 32, scope = estate]
+		"how duplicates are found: recording (AcoustID's word), sound, looks, apart by spaces; unset, all three (sec 1704)";
+	"library/trump" : text [min_size = 4, max_size = 64, scope = estate]
+		"which copy of a duplicate is kept, the first word that tells two copies apart deciding: lossless, pixels, rate, longer, said, and larger or smaller, apart by spaces; unset, lossless pixels rate longer said (sec 1704)";
 	"host/name" : text [min_size = 1, max_size = 32, scope = host]
 		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it (sec 848)";
 	"host/unlinked" : flag [default = "off", scope = host]

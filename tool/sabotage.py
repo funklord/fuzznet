@@ -845,7 +845,7 @@ SABOTAGES = [
 	(
 		"keep-word-any",
 		"node/schema.c",
-		"\t\tif (end == at || !one_word(fzn_settings_registry_keep_validate, value + at, end - at))\n",
+		"\t\tif (end == at || !one_word(validate, value + at, end - at))\n",
 		"\t\tif (end == at)\n",
 		"library/keep names a class of files; live_keep c -- sec 1473",
 	),
@@ -887,8 +887,8 @@ SABOTAGES = [
 	(
 		"keep-fetches-let-go",
 		"node/daemon.c",
-		"\tif (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK || keep_aside(root, now)\n\t    || unkept_at(root) != SIZE_MAX)\n",
-		"\tif (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK || keep_aside(root, now))\n",
+		"\t    || unkept_at(root) != SIZE_MAX || duplicates_trumped(root))\n",
+		"\t    || duplicates_trumped(root))\n",
 		"a kept file its user let go is not fetched back; live_keep f (faults build) -- sec 1476",
 	),
 	(
@@ -23239,6 +23239,41 @@ SABOTAGES = [
 		"a track is not found by the key it was heard in -- sec 1458",
 	),
 	(
+		"duplicates-removed-unasked",
+		"node/daemon.c",
+		"\tif (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find())\n\t\treturn;\n",
+		"\tif (!files_on || !journal_on || !contact_id || !duplicates_find())\n\t\treturn;\n",
+		"a host removes its duplicates though the estate said only to list them -- live_duplicates b, sec 1704",
+	),
+	(
+		"duplicates-trump-removed",
+		"node/daemon.c",
+		"\t\tif (dups.group[i] == i || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK\n",
+		"\t\tif (dups.group[i] != i || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK\n",
+		"the copy that trumps is removed and the poorer kept -- live_duplicates g, sec 1704",
+	),
+	(
+		"duplicates-settings-unread",
+		"node/daemon.c",
+		"\tif (dups.found && dups.changed == node_catalog.changed && dups.methods == methods && dups_order_n == order_n\n\t    && !memcmp(dups_order, order, order_n * sizeof(*order)))\n",
+		"\tif (dups.found && dups.changed == node_catalog.changed)\n",
+		"a trump order the estate changes counts for nothing until the catalogue moves -- live_duplicates f, sec 1704",
+	),
+	(
+		"duplicates-off-lists",
+		"node/daemon.c",
+		"\tif (duplicates_mode() == DUPLICATES_OFF)\n\t\treturn from ?",
+		"\tif (0)\n\t\treturn from ?",
+		"library/duplicates off still finds and shows them -- live_duplicates f, sec 1704",
+	),
+	(
+		"trump-contradiction-taken",
+		"node/schema.c",
+		"\treturn larger && smaller ? why : NULL;\n",
+		"\treturn NULL;\n",
+		"library/trump larger smaller is taken, an order no copy can satisfy -- sec 1704",
+	),
+	(
 		"duplicates-neighbours-unturned",
 		"node/duplicates.c",
 		"(b < PIECE_BITS ? v ^ (1u << b) : v)",
@@ -23283,8 +23318,8 @@ SABOTAGES = [
 	(
 		"duplicates-never-found-again",
 		"node/daemon.c",
-		"\tif (dups.found && dups.changed == node_catalog.changed)\n",
-		"\tif (dups.found)\n",
+		"if (dups.found && dups.changed == node_catalog.changed && dups.methods",
+		"if (dups.found && dups.methods",
 		"a copy put later is never found -- live_duplicates d, sec 1704",
 	),
 	(

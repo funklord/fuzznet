@@ -19,6 +19,12 @@ struct address size=2.. access=Sequential mutate=Shifting address=Unstable repr=
 struct count size=0.. mutate=Shifting repr=TextConverted canonical=NonCanonical
   count.value                            offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=TextConverted atomic=AtomicWord mutate=Shifting canonical=NonCanonical
 
+struct duplicates size=0.. mutate=Shifting
+  duplicates.word                        offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct duplicates_by size=0.. mutate=Shifting
+  duplicates_by.word                     offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
 struct duration size=1.. mutate=Shifting address=Unstable repr=TextConverted atomic=NonAtomic canonical=NonCanonical
   duration.count                         offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=TextConverted atomic=AtomicWord mutate=Shifting canonical=NonCanonical
   duration.unit                          offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
@@ -42,3 +48,6 @@ struct pressure_rank size=0.. mutate=Shifting
 
 struct text size=0.. mutate=Shifting
   text.bytes                             offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct trump size=0.. mutate=Shifting
+  trump.word                             offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting

@@ -101,11 +101,12 @@ static const char *log_scope_check(const uint8_t *value, size_t len)
 	return one_word(fzn_settings_registry_log_scope_validate, value, len) ? NULL : "host-private or estate";
 }
 
-/* `library/keep`, sec 1473: words of the registry's `keep_word` apart by
- * single spaces, none twice. */
-static const char *keep_check(const uint8_t *value, size_t len)
+/* WORDS OF ONE OF THE REGISTRY'S TOKEN LISTS apart by single spaces, none
+ * twice: `why` where they are not. `library/keep` (sec 1473), and
+ * `library/duplicates-by` and `library/trump` (sec 1704). */
+static const char *words_check(situ_err_t (*validate)(situ_view_t), const char *why, const uint8_t *value,
+                               size_t len)
 {
-	static const char *const why = "music, video, photos or all, apart by single spaces, none twice";
 	size_t at = 0, end, k;
 
 	if (!value || !len)
@@ -113,7 +114,7 @@ static const char *keep_check(const uint8_t *value, size_t len)
 	while (at < len) {
 		for (end = at; end < len && value[end] != ' '; end++)
 			;
-		if (end == at || !one_word(fzn_settings_registry_keep_validate, value + at, end - at))
+		if (end == at || !one_word(validate, value + at, end - at))
 			return why;
 		/* none twice: an earlier word the same */
 		for (k = 0; k < at;) {
@@ -132,6 +133,45 @@ static const char *keep_check(const uint8_t *value, size_t len)
 	return NULL;
 }
 
+static const char *keep_check(const uint8_t *value, size_t len)
+{
+	return words_check(fzn_settings_registry_keep_validate,
+	                   "music, video, photos or all, apart by single spaces, none twice", value, len);
+}
+
+/* `library/duplicates`, sec 1704: one word. */
+static const char *duplicates_check(const uint8_t *value, size_t len)
+{
+	return one_word(fzn_settings_registry_duplicates_validate, value, len) ? NULL : "off, list or remove";
+}
+
+static const char *duplicates_by_check(const uint8_t *value, size_t len)
+{
+	return words_check(fzn_settings_registry_duplicates_by_validate,
+	                   "recording, sound or looks, apart by single spaces, none twice", value, len);
+}
+
+/* `library/trump`: and never both larger and smaller, which contradict. */
+static const char *trump_check(const uint8_t *value, size_t len)
+{
+	static const char *const why = "lossless, pixels, rate, longer, said, and larger or smaller, apart by single "
+	                               "spaces, none twice";
+	const char *bad = words_check(fzn_settings_registry_trump_validate, why, value, len);
+	size_t i;
+	int larger = 0, smaller = 0;
+
+	if (bad)
+		return bad;
+	for (i = 0; i + 6u <= len; i++) {
+		if ((!i || value[i - 1u] == ' ') && !memcmp(value + i, "larger", 6u) && (i + 6u == len || value[i + 6u] == ' '))
+			larger = 1;
+		if (i + 7u <= len && (!i || value[i - 1u] == ' ') && !memcmp(value + i, "smaller", 7u)
+		    && (i + 7u == len || value[i + 7u] == ' '))
+			smaller = 1;
+	}
+	return larger && smaller ? why : NULL;
+}
+
 /* THE HAND-ONLY CHECKS, by key: the grammars the registry types as
  * printable text of their bounds (sec 1330), attached to its rows here. */
 static const struct {
@@ -141,7 +181,8 @@ static const struct {
 	{ "archive/erasure", erasure_check },   { "local/permit/", permit_check },
 	{ "remote/permit/", remote_permit_check }, { "remote/permit", remote_permit_check },
 	{ "local/events", events_permit_check }, { "group/member", member_check },
-	{ "library/keep", keep_check },
+	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
+	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
 };
 
 /* A REGISTRY CELL'S TYPE, by situ's name for it (situ 7febf9ed): a cell

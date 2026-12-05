@@ -213,6 +213,81 @@ situ_err_t fzn_settings_registry_keep_validate(situ_view_t view)
 	return fzn_settings_registry_keep_check(view, NULL);
 }
 
+situ_err_t fzn_settings_registry_duplicates_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	/* `word` is one of `duplicates_word`'s 3 spelling(s). */
+	if (fzn_settings_registry_duplicates_word_which(fzn_settings_registry_duplicates_word_ptr(view), fzn_settings_registry_duplicates_word_len(view))
+			== FZN_SETTINGS_REGISTRY_DUPLICATES_WORD_UNKNOWN) {
+		*which = FZN_SETTINGS_REGISTRY_DUPLICATES_WORD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_settings_registry_duplicates_validate(situ_view_t view)
+{
+	return fzn_settings_registry_duplicates_check(view, NULL);
+}
+
+situ_err_t fzn_settings_registry_duplicates_by_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	/* `word` is one of `duplicates_by_word`'s 3 spelling(s). */
+	if (fzn_settings_registry_duplicates_by_word_which(fzn_settings_registry_duplicates_by_word_ptr(view), fzn_settings_registry_duplicates_by_word_len(view))
+			== FZN_SETTINGS_REGISTRY_DUPLICATES_BY_WORD_UNKNOWN) {
+		*which = FZN_SETTINGS_REGISTRY_DUPLICATES_BY_WORD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_settings_registry_duplicates_by_validate(situ_view_t view)
+{
+	return fzn_settings_registry_duplicates_by_check(view, NULL);
+}
+
+situ_err_t fzn_settings_registry_trump_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	/* `word` is one of `trump_word`'s 7 spelling(s). */
+	if (fzn_settings_registry_trump_word_which(fzn_settings_registry_trump_word_ptr(view), fzn_settings_registry_trump_word_len(view))
+			== FZN_SETTINGS_REGISTRY_TRUMP_WORD_UNKNOWN) {
+		*which = FZN_SETTINGS_REGISTRY_TRUMP_WORD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_settings_registry_trump_validate(situ_view_t view)
+{
+	return fzn_settings_registry_trump_check(view, NULL);
+}
+
 situ_err_t fzn_settings_registry_text_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -592,6 +667,63 @@ const fzn_settings_registry_node_entry_t fzn_settings_registry_node_entries[FZN_
 		.summary   = "which of the library's files this host keeps a copy of, fetching each as the estate catalogues it: music (with each tune's tracklist, lyrics and beatmap), video, photos or all, apart by spaces; unset, none -- what it does not keep it still streams (sec 1473)",
 		.window_ms = 0u,
 		.scope = FZN_SETTINGS_REGISTRY_SCOPE_HOST,
+		.display = 0u,
+		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT,
+	},
+	{
+		.key       = "library/duplicates",
+		.key_len   = 18u,
+		.family    = 0u,
+		.safe      = 0u,
+		.has_min   = 0u,
+		.has_max   = 0u,
+		.min       = INT64_C(0),
+		.max       = INT64_C(0),
+		.min_size  = 3u,
+		.max_size  = 6u,
+		.def       = NULL,
+		.unit      = NULL,
+		.summary   = "what is done with the library's duplicates -- the same picture, tune or video held as other bytes: off; list, found and shown, nothing removed; or remove, each host removing its copy of a file another copy trumps once that one has a holder; unset, list (sec 1704)",
+		.window_ms = 0u,
+		.scope = FZN_SETTINGS_REGISTRY_SCOPE_ESTATE,
+		.display = 0u,
+		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT,
+	},
+	{
+		.key       = "library/duplicates-by",
+		.key_len   = 21u,
+		.family    = 0u,
+		.safe      = 0u,
+		.has_min   = 0u,
+		.has_max   = 0u,
+		.min       = INT64_C(0),
+		.max       = INT64_C(0),
+		.min_size  = 5u,
+		.max_size  = 32u,
+		.def       = NULL,
+		.unit      = NULL,
+		.summary   = "how duplicates are found: recording (AcoustID's word), sound, looks, apart by spaces; unset, all three (sec 1704)",
+		.window_ms = 0u,
+		.scope = FZN_SETTINGS_REGISTRY_SCOPE_ESTATE,
+		.display = 0u,
+		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT,
+	},
+	{
+		.key       = "library/trump",
+		.key_len   = 13u,
+		.family    = 0u,
+		.safe      = 0u,
+		.has_min   = 0u,
+		.has_max   = 0u,
+		.min       = INT64_C(0),
+		.max       = INT64_C(0),
+		.min_size  = 4u,
+		.max_size  = 64u,
+		.def       = NULL,
+		.unit      = NULL,
+		.summary   = "which copy of a duplicate is kept, the first word that tells two copies apart deciding: lossless, pixels, rate, longer, said, and larger or smaller, apart by spaces; unset, lossless pixels rate longer said (sec 1704)",
+		.window_ms = 0u,
+		.scope = FZN_SETTINGS_REGISTRY_SCOPE_ESTATE,
 		.display = 0u,
 		.cell      = FZN_SETTINGS_REGISTRY_NODE_CELL_TEXT,
 	},

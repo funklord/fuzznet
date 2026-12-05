@@ -121,7 +121,8 @@ static void test_the_table_is_made_from_the_registry(void)
 	static const char *const checked[] = { "archive/erasure", "local/permit/", "remote/permit/",
 		                               "remote/permit", "local/events",  "pressure/rank/",
 		                               "group/member",   "log/level",     "log/scope",
-		                               "library/keep" };
+		                               "library/keep", "library/duplicates", "library/duplicates-by",
+		                               "library/trump" };
 	const fzn_schema_entry_t *own = fzn_node_schema_own();
 	size_t i, k, with_check = 0, untyped = 0;
 
@@ -131,7 +132,8 @@ static void test_the_table_is_made_from_the_registry(void)
 		with_check += own[i].check != NULL;
 	}
 	CHECK(untyped == 0, "a row of the registry has no type in the table");
-	CHECK(with_check == sizeof(checked) / sizeof(checked[0]), "%zu rows carry a check, not ten", with_check);
+	CHECK(with_check == sizeof(checked) / sizeof(checked[0]), "%zu rows carry a check, not %zu", with_check,
+	      sizeof(checked) / sizeof(checked[0]));
 	for (k = 0; k < sizeof(checked) / sizeof(checked[0]); k++) {
 		/* A FAMILY BY AN INSTANCE of it, as a setting names one. */
 		char key[64];
@@ -152,6 +154,31 @@ static void test_the_table_is_made_from_the_registry(void)
 			CHECK(!e->check((const uint8_t *)good[k], strlen(good[k])), "library/keep refused %s", good[k]);
 		for (k = 0; e && e->check && k < sizeof(bad) / sizeof(bad[0]); k++)
 			CHECK(e->check((const uint8_t *)bad[k], strlen(bad[k])) != NULL, "library/keep took '%s'", bad[k]);
+	}
+	/* THE DUPLICATES' THREE, sec 1704: a word, words, and words never
+	 * both larger and smaller. */
+	{
+		static const struct {
+			const char *key, *value;
+			int good;
+		} cases[] = {
+			{ "library/duplicates", "list", 1 },         { "library/duplicates", "remove", 1 },
+			{ "library/duplicates", "off", 1 },          { "library/duplicates", "list remove", 0 },
+			{ "library/duplicates", "delete", 0 },       { "library/duplicates-by", "sound looks", 1 },
+			{ "library/duplicates-by", "recording", 1 }, { "library/duplicates-by", "sound sound", 0 },
+			{ "library/duplicates-by", "hash", 0 },      { "library/trump", "lossless pixels rate longer said", 1 },
+			{ "library/trump", "smaller", 1 },           { "library/trump", "said larger", 1 },
+			{ "library/trump", "larger smaller", 0 },    { "library/trump", "smaller rate larger", 0 },
+			{ "library/trump", "rate  said", 0 },        { "library/trump", "best", 0 },
+		};
+
+		for (k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+			const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, (const uint8_t *)cases[k].key,
+			                                                   strlen(cases[k].key));
+
+			CHECK(e && e->check && (e->check((const uint8_t *)cases[k].value, strlen(cases[k].value)) == NULL) == cases[k].good,
+			      "%s %s %s", cases[k].key, cases[k].good ? "refused" : "took", cases[k].value);
+		}
 	}
 }
 

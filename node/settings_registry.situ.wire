@@ -26,6 +26,12 @@ struct address size=2..
 struct count size=0..
   @0x0000   0..       u64        value  sized-by=remaining radix=10
 
+struct duplicates size=0..
+  @0x0000   0..       duplicates_word word  sized-by=remaining
+
+struct duplicates_by size=0..
+  @0x0000   0..       duplicates_by_word word  sized-by=remaining
+
 struct duration size=1..
   @0x0000   0..       u32        count  sized-by=remaining radix=10 leaves=1
   ~         1         time_unit  unit
@@ -48,6 +54,9 @@ struct pressure_rank size=0..
 struct text size=0..
   @0x0000   0..       u8         bytes  sized-by=remaining chars="\x20-~"
 
+struct trump size=0..
+  @0x0000   0..       trump_word word  sized-by=remaining
+
 registry node
   key="archive/erasure" cell=text default="4+2" display=advanced max_size=5 min_size=3 scope=estate
   key="archive/gone" cell=duration default="14d" display=advanced max=315360000 min=1 scope=estate
@@ -62,7 +71,10 @@ registry node
   key="host/unlinked" cell=flag default="off" scope=host
   key="invite/confirm" cell=flag default="off" safe=higher scope=host
   key="journal/window" cell=count default="60" max=36500 min=1 scope=estate
+  key="library/duplicates" cell=text max_size=6 min_size=3 scope=estate
+  key="library/duplicates-by" cell=text max_size=32 min_size=5 scope=estate
   key="library/keep" cell=text max_size=32 min_size=3 scope=host
+  key="library/trump" cell=text max_size=64 min_size=4 scope=estate
   key="local/events" cell=text max_size=256 min_size=1 scope=host
   key="local/permit/" cell=text family max_size=256 min_size=1 scope=host
   key="location/accuracy" cell=count default="100" max=61440 min=0 scope=host
