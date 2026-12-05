@@ -23239,6 +23239,27 @@ SABOTAGES = [
 		"a track is not found by the key it was heard in -- sec 1458",
 	),
 	(
+		"sound-picture-never-printed",
+		"node/daemon.c",
+		"\tif (read && what == SOUND_PICTURE)\n\t\tsound_picture(orientation, found.print_picture);\n",
+		"",
+		"a photograph held is never printed, and no copy of it is ever found -- live_sound c, sec 1704",
+	),
+	(
+		"sound-sweep-never-runs",
+		"node/daemon.c",
+		"\t\tsound_sweep();\n",
+		"",
+		"a file nobody asked after is never printed -- live_sound g, sec 1704",
+	),
+	(
+		"sound-window-never-said",
+		"node/daemon.c",
+		"\t\t\t\tfzn_media_sound_print_text(window, found.print_sound);\n",
+		"\t\t\t\t;\n",
+		"a tune heard carries no print of its sound -- live_sound g, sec 1704",
+	),
+	(
 		"picture-print-orientation-ignored",
 		"media/picture_print.c",
 		"\tfzn_media_picture_upright(grid, orientation);\n\tfzn_media_picture_print_grid(grid, out);\n",

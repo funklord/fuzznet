@@ -85429,7 +85429,8 @@ what every estate does.
 **Stages:**
 1. The prints, in media/: built here.
 2. The daemon prints every picture, tune and video it holds, in the
-   child that hears a tune (sec 1457), and asserts the values.
+   child that hears a tune (sec 1457), and asserts the values: built,
+   below.
 3. The groups and the trump: `list duplicates`, in words and binary,
    and `fuzznet library-duplicates`.
 4. `library/duplicates` and its trump order as settings, and `remove`.
@@ -85441,3 +85442,31 @@ anything else refused; with FFmpeg and its program, the measurements
 above. `fingerprint_test` (30): the window's rate, its distances
 above, its text read back and every mangling refused, none for silence,
 a tune too short or a window past the print. Sabotage: six entries.
+
+**Stage 2, the daemon printing.** The child that hears a tune (sec 1457)
+now prints too: a picture (`image/`) is printed and not heard, turned by
+its catalogued `orientation`; a tune is heard and its sound printed from
+a raw Chromaprint print made beside the hearing, key or no key; a video
+is heard, its sound printed and its five points printed. `printed` 1 is
+asserted whether or not anything printed, as `heard` is, so a file that
+prints nothing is not tried again, and a file another host printed is
+not printed here. The values are facts, measured from the bytes, as
+`heard` is; the search's words never read them (sec 1447's list).
+
+**Every file held is printed in time, asked or not**: a file a library
+adds is queued as it comes (`add sound`, a received attachment), but one
+held before this, or come by a way that queues nothing, would never be.
+So while nothing waits, the daemon sweeps its held files a page of 64 a
+turn against a list taken once a pass; a pass that queued nothing rests
+until the catalogue changes, and passes begin at least 30 s apart, so an
+estate whose catalogue moves all day lists its files twice a minute at
+most. Rejected: a pass on every catalogue change, which a host taking its
+peers' rounds would run continuously.
+
+**Tests:** `live_sound` c (a photograph `add sound from 0` walks is
+printed and not heard, `print_picture` 36 hex digits) and g (a
+photograph nobody asked after is printed by the sweep, 27 s here; the
+tune of phase a carries a 344-character `print_sound`). live_tags,
+live_node_cli, live_events, live_trim, live_pairing, live_identify and
+live_keep pass against it. Sabotage: three entries, each caught by
+live_sound.

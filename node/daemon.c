@@ -71,6 +71,7 @@
 #include "../media/analysis.h"
 #include "../media/decode.h"
 #include "../media/fingerprint.h"
+#include "../media/picture_print.h"
 #include "../claim/claim.h"
 #include "../local/client.h"
 #include "../local/escape.h"
@@ -18419,8 +18420,10 @@ static int catalog_put_as(const uint8_t root[FZN_PUBKEY_LEN], const char *name, 
 	static uint8_t body[FZN_RECORD_MAX_LEN];
 	fzn_catalog_assertion_t a;
 	size_t len = 0;
-	static const char *const facts[] = { "duration", "width", "height", "orientation", "bpm",
-		                             "beat", "key", "loudness", "peak", "heard" };
+	static const char *const facts[] = { "duration",    "width",         "height",      "orientation",
+		                             "bpm",         "beat",          "key",         "loudness",
+		                             "peak",        "heard",         "print_sound", "print_picture",
+		                             "print_video", "printed" };
 	int fact = 0;
 	size_t i;
 
@@ -18740,6 +18743,13 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
 #define SOUND_PER_CALL 256u
 #define SOUND_SECONDS_MAX 900
 #define SOUND_ANALYSIS "1"
+/* WHAT A FILE LOOKS AND SOUNDS LIKE, sec 1704: every picture, tune and
+ * video held is printed by the same child, once for the estate, and
+ * `printed` says which printing did it. */
+#define SOUND_PRINTING "1"
+#define SOUND_SWEEP_PAGE 64u
+#define SOUND_SWEEP_EVERY_S 30u
+enum { SOUND_NONE, SOUND_TUNE, SOUND_PICTURE, SOUND_VIDEO };
 
 static uint8_t (*sound_line)[FZN_PUBKEY_LEN];
 static size_t sound_waiting, sound_cap;
@@ -18747,6 +18757,7 @@ static pid_t sound_pid = -1;
 static int sound_fd = -1;
 static time_t sound_began;
 static uint8_t sound_root[FZN_PUBKEY_LEN];
+static int sound_kind, sound_turn; /* the one in the child: SOUND_*, its EXIF orientation */
 static char sound_path[FZN_NODE_SHELF_DIR_MAX + 16u];
 /* AcoustID's key, as `media/acoustid` says it now, and where it is asked:
  * read before each child, which takes copies. */
@@ -18760,6 +18771,10 @@ struct sound_found {
 	int looked; /* 1 when AcoustID answered, found or not */
 	int lookup; /* fzn_media_lookup_result_t, or -1 where nothing was printed */
 	unsigned print_len;
+	/* sec 1704: each empty where nothing was printed. */
+	char print_sound[FZN_MEDIA_SOUND_PRINT_TEXT + 1u];
+	char print_picture[FZN_MEDIA_PICTURE_PRINT_TEXT + 1u];
+	char print_video[FZN_MEDIA_VIDEO_PRINTS * FZN_MEDIA_PICTURE_PRINT_TEXT + 1u];
 };
 
 /* `media/acoustid`, the estate's: 1 with the key in sound_key, 0 for none. */
@@ -18839,22 +18854,36 @@ static int sound_identifiable(const uint8_t root[FZN_PUBKEY_LEN])
 /* 1 when `root` is a tune held whole here that this host has not heard --
  * or, with a key set, has heard and not had named where it may be -- and is
  * not waiting or being heard. */
+/* WHAT A FILE IS TO THE CHILD: a tune -- `audio/`, or of no kind with a
+ * length -- a picture, a video, or none of them, never handed a decoder. */
+static int sound_what(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	char kind[64], length[32];
+
+	if (catalog_first(root, "kind", kind, sizeof(kind)))
+		return !strncmp(kind, "audio/", 6u)   ? SOUND_TUNE
+		       : !strncmp(kind, "video/", 6u) ? SOUND_VIDEO
+		       : !strncmp(kind, "image/", 6u) ? SOUND_PICTURE
+		                                      : SOUND_NONE;
+	return catalog_first(root, "duration", length, sizeof(length)) ? SOUND_TUNE : SOUND_NONE;
+}
+
 static int sound_wanted(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	fzn_node_file_status_t st;
-	char kind[64], length[32];
+	const int what = sound_what(root);
 	size_t i;
 
-	if (fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || !st.whole || !st.length
-	    || (catalog_says(root, "heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u)
-	        && (!sound_key_set() || !sound_identifiable(root) || catalog_says(root, "identified", "1", 1u))))
+	if (what == SOUND_NONE || fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || !st.whole
+	    || !st.length)
 		return 0;
-	if (catalog_first(root, "kind", kind, sizeof(kind))) {
-		if (strncmp(kind, "audio/", 6u) != 0 && strncmp(kind, "video/", 6u) != 0)
-			return 0;
-	} else if (!catalog_first(root, "duration", length, sizeof(length))) {
+	/* PRINTED, sec 1704, and a picture is no more; a tune or a video heard
+	 * too, and named where it may be. */
+	if (catalog_says(root, "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u)
+	    && (what == SOUND_PICTURE
+	        || (catalog_says(root, "heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u)
+	            && (!sound_key_set() || !sound_identifiable(root) || catalog_says(root, "identified", "1", 1u)))))
 		return 0;
-	}
 	if (sound_pid > 0 && memcmp(sound_root, root, FZN_PUBKEY_LEN) == 0)
 		return 0;
 	for (i = 0; i < sound_waiting; i++)
@@ -18995,6 +19024,7 @@ static int catalog_received(const uint8_t root[FZN_PUBKEY_LEN])
 struct sound_hearing {
 	fzn_media_analysis_t *a;
 	fzn_media_print_t *print; /* NULL where no key is set, or no Chromaprint */
+	fzn_media_print_t *raw;   /* sec 1704's, every tune's; NULL with no Chromaprint */
 };
 
 static int sound_heard(void *ctx, const float *stereo, size_t frames)
@@ -19005,17 +19035,43 @@ static int sound_heard(void *ctx, const float *stereo, size_t frames)
 		fzn_media_print_free(h->print);
 		h->print = NULL;
 	}
+	if (h->raw && !fzn_media_print_add(h->raw, stereo, frames)) {
+		fzn_media_print_free(h->raw);
+		h->raw = NULL;
+	}
 	return fzn_media_analysis_add(h->a, stereo, frames);
 }
 
-/* THE CHILD: the file written out, decoded, heard -- and, with a key,
- * printed and asked after -- and told down `fd`. */
-static void sound_child(int fd, const fzn_node_file_ref_t *ref)
+/* sec 1704: the picture at `sound_path`, as text into `out`. */
+static void sound_picture(int orientation, char *out)
+{
+	fzn_media_picture_print_t p;
+
+	if (fzn_media_picture_print_file(sound_path, orientation, &p) == FZN_MEDIA_PICTURE_OK)
+		fzn_media_picture_print_text(&p, out);
+}
+
+/* sec 1704: the video's five points, each print's text after the last. */
+static void sound_video(char *out)
+{
+	fzn_media_picture_print_t p[FZN_MEDIA_VIDEO_PRINTS];
+	size_t n = 0, i;
+
+	if (fzn_media_video_print_file(sound_path, p, &n) == FZN_MEDIA_PICTURE_OK)
+		for (i = 0; i < n; i++)
+			fzn_media_picture_print_text(&p[i], out + i * FZN_MEDIA_PICTURE_PRINT_TEXT);
+}
+
+/* THE CHILD: the file written out; a picture printed (sec 1704); a tune or
+ * a video decoded, heard and printed -- and, with a key, asked after -- and
+ * told down `fd`. */
+static void sound_child(int fd, const fzn_node_file_ref_t *ref, int what, int orientation)
 {
 	static uint8_t print[16u * 1024u];
+	static uint32_t raw[4096];
 	struct sound_found found;
-	struct sound_hearing h = { fzn_media_analysis_open(), sound_key[0] ? fzn_media_print_open(0) : NULL };
-	int whole = 0;
+	struct sound_hearing h = { NULL, NULL, NULL };
+	int whole = 0, read;
 	ssize_t wrote;
 
 	(void)signal(SIGTERM, SIG_DFL);
@@ -19024,10 +19080,27 @@ static void sound_child(int fd, const fzn_node_file_ref_t *ref)
 	memset(&found, 0, sizeof(found));
 	found.sound.key = -1;
 	found.lookup = -1;
-	if (h.a && fzn_node_files_read_range(&files, ref, 0, ref->length, sound_path, &whole) == FZN_NODE_FILES_OK
-	    && fzn_media_decode(sound_path, 0, sound_heard, &h, NULL) == FZN_MEDIA_DECODE_OK) {
+	read = fzn_node_files_read_range(&files, ref, 0, ref->length, sound_path, &whole) == FZN_NODE_FILES_OK;
+	if (read && what == SOUND_PICTURE)
+		sound_picture(orientation, found.print_picture);
+	if (read && what == SOUND_VIDEO)
+		sound_video(found.print_video);
+	if (read && what != SOUND_PICTURE) {
+		h.a = fzn_media_analysis_open();
+		h.print = sound_key[0] ? fzn_media_print_open(0) : NULL;
+		h.raw = fzn_media_print_open(1);
+	}
+	if (h.a && fzn_media_decode(sound_path, 0, sound_heard, &h, NULL) == FZN_MEDIA_DECODE_OK) {
 		(void)fzn_media_analysis_finish(h.a, &found.sound, NULL);
 		h.a = NULL;
+		if (h.raw) {
+			const size_t n = fzn_media_print_finish(h.raw, (uint8_t *)raw, sizeof(raw)) / 4u;
+			uint32_t window[FZN_MEDIA_SOUND_PRINT_N];
+
+			h.raw = NULL;
+			if (fzn_media_sound_print_window(raw, n, found.sound.seconds, window))
+				fzn_media_sound_print_text(window, found.print_sound);
+		}
 		if (h.print) {
 			const size_t n = fzn_media_print_finish(h.print, print, sizeof(print) - 1u);
 			fzn_media_lookup_result_t r;
@@ -19045,6 +19118,7 @@ static void sound_child(int fd, const fzn_node_file_ref_t *ref)
 	}
 	fzn_media_analysis_free(h.a);
 	fzn_media_print_free(h.print);
+	fzn_media_print_free(h.raw);
 	(void)unlink(sound_path);
 	wrote = write(fd, &found, sizeof(found));
 	_exit(wrote == (ssize_t)sizeof(found) ? 0 : 1);
@@ -19074,6 +19148,12 @@ static void sound_start(void)
 		 * a tune that may not be asked after. */
 		if (!sound_key_set() || !sound_identifiable(sound_root))
 			sound_key[0] = '\0';
+		sound_kind = sound_what(sound_root);
+		{
+			char turn[8];
+
+			sound_turn = catalog_first(sound_root, "orientation", turn, sizeof(turn)) ? atoi(turn) : 1;
+		}
 		n = snprintf(sound_path, sizeof(sound_path), "%s/.sound-XXXXXX", tags_dir);
 		if (n < 0 || (size_t)n >= sizeof(sound_path) || (fd = mkstemp(sound_path)) < 0) {
 			fzn_wipe(&ref, sizeof(ref));
@@ -19088,7 +19168,7 @@ static void sound_start(void)
 		sound_pid = fork();
 		if (sound_pid == 0) {
 			close(pipe_fds[0]);
-			sound_child(pipe_fds[1], &ref);
+			sound_child(pipe_fds[1], &ref, sound_kind, sound_turn);
 		}
 		fzn_wipe(&ref, sizeof(ref));
 		close(pipe_fds[1]);
@@ -19145,7 +19225,17 @@ static void sound_assert(const uint8_t root[FZN_PUBKEY_LEN], const struct sound_
 	}
 	if (f && f->looked)
 		SOUND_PUT("identified", "1", 1u);
-	SOUND_PUT("heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u);
+	/* WHAT IT LOOKS AND SOUNDS LIKE, sec 1704; `printed` whether or not
+	 * anything was, so a file that prints nothing is not tried again. */
+	if (f && f->print_sound[0])
+		SOUND_PUT("print_sound", f->print_sound, strlen(f->print_sound));
+	if (f && f->print_picture[0])
+		SOUND_PUT("print_picture", f->print_picture, strlen(f->print_picture));
+	if (f && f->print_video[0])
+		SOUND_PUT("print_video", f->print_video, strlen(f->print_video));
+	SOUND_PUT("printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u);
+	if (sound_kind != SOUND_PICTURE)
+		SOUND_PUT("heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u);
 #undef SOUND_PUT
 	if (put) {
 		catalog_hushed = 1;
@@ -19155,8 +19245,60 @@ static void sound_assert(const uint8_t root[FZN_PUBKEY_LEN], const struct sound_
 	}
 }
 
+/* EVERY FILE HELD, PRINTED IN TIME, sec 1704: a file added is queued as it
+ * comes, but one held before printing was built, or come by a way that
+ * queues nothing, would never be. So while nothing waits, a page of the
+ * held files is looked at a turn, from where the last page ended, against
+ * a list taken once a pass; a pass that queued nothing rests until the
+ * catalogue changes, and no pass begins within 30 s of the last. */
+static struct {
+	uint8_t (*roots)[FZN_BLOB_HASH_LEN];
+	size_t cap, held, at, queued;
+	uint64_t began, changed;
+	int resting, passing;
+} sound_sweeping;
+
+static void sound_sweep(void)
+{
+	const uint64_t now = wall_clock();
+	size_t i;
+
+	if (!sound_sweeping.passing) {
+		size_t held = 0;
+
+		if ((sound_sweeping.resting && node_catalog.changed == sound_sweeping.changed)
+		    || now < sound_sweeping.began + SOUND_SWEEP_EVERY_S || !fzn_media_decode_available()
+		    || fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK)
+			return;
+		if (held > sound_sweeping.cap) {
+			uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(sound_sweeping.roots, held * sizeof(*more));
+
+			if (!more)
+				return;
+			sound_sweeping.roots = more;
+			sound_sweeping.cap = held;
+		}
+		if (held && fzn_node_files_list(&files, sound_sweeping.roots, sound_sweeping.cap, &held)
+		                    != FZN_NODE_FILES_OK)
+			return;
+		sound_sweeping.held = held < sound_sweeping.cap ? held : sound_sweeping.cap;
+		sound_sweeping.at = sound_sweeping.queued = 0;
+		sound_sweeping.began = now;
+		sound_sweeping.changed = node_catalog.changed;
+		sound_sweeping.resting = 0;
+		sound_sweeping.passing = 1;
+	}
+	for (i = 0; i < SOUND_SWEEP_PAGE && sound_sweeping.at < sound_sweeping.held; i++)
+		sound_sweeping.queued += (size_t)sound_queue(sound_sweeping.roots[sound_sweeping.at++]);
+	if (sound_sweeping.at >= sound_sweeping.held) {
+		sound_sweeping.passing = 0;
+		sound_sweeping.resting = !sound_sweeping.queued;
+	}
+}
+
 /* Each turn of the loop: a child that has ended read and its finding
- * asserted, one past its time ended, and the next tune started. */
+ * asserted, one past its time ended, and the next tune started -- or,
+ * none waiting, the held files swept for one to print. */
 static void sound_tick(void)
 {
 	struct sound_found found;
@@ -19174,9 +19316,10 @@ static void sound_tick(void)
 			return;
 		if (done == sound_pid && WIFEXITED(status) && WEXITSTATUS(status) == 0
 		    && read(sound_fd, &found, sizeof(found)) == (ssize_t)sizeof(found)) {
-			say(FZN_ENTRY_DEBUG, "sound", "heard %02x%02x%02x%02x: %.1f s, %.2f BPM, key %d, a %u-byte print, AcoustID %d",
+			say(FZN_ENTRY_DEBUG, "sound", "heard %02x%02x%02x%02x: %.1f s, %.2f BPM, key %d, a %u-byte print, AcoustID %d; printed %zu, %zu, %zu",
 			    sound_root[0], sound_root[1], sound_root[2], sound_root[3], found.sound.seconds, found.sound.bpm,
-			    found.sound.key, found.print_len, found.lookup);
+			    found.sound.key, found.print_len, found.lookup, strlen(found.print_sound),
+			    strlen(found.print_picture), strlen(found.print_video));
 			sound_assert(sound_root, &found);
 		}
 		else
@@ -19186,6 +19329,8 @@ static void sound_tick(void)
 		sound_pid = -1;
 		(void)unlink(sound_path); /* the child's, where it ended before removing it */
 	}
+	if (!sound_waiting && sound_pid < 0 && files_on && journal_on && contact_id)
+		sound_sweep();
 	if (sound_waiting && files_on && journal_on && contact_id)
 		sound_start();
 }

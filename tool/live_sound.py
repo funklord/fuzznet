@@ -11,9 +11,10 @@ A minor chord, written as a WAV -- is put into its files as a library does:
        and `peak`, and `heard` 1 -- while the host goes on answering
     b  asked again, nothing is queued: a tune is heard once
     c  `add sound from 0` walks the held files: a photograph is no tune and
-       is not queued; a file the catalogue calls `audio/` that holds no
-       sound is heard, found to say nothing, and marked heard; and no copy of
-       any file is left in the store
+       is not heard, but printed (sec 1704) -- `print_picture`, 36 hex
+       digits, and `printed` 1; a file the catalogue calls `audio/` that
+       holds no sound is heard, found to say nothing, and marked heard and
+       printed; and no copy of any file is left in the store
     d  a root this store does not hold is refused, and so is a FROM past the
        last file
     e  the same asked in binary, as the typed client does (FZN_CMD_FILES 1,
@@ -22,6 +23,10 @@ A minor chord, written as a WAV -- is put into its files as a library does:
     f  the music listed in binary (`music` 141), as a player reads its grid
        and level (sec 1462): the tune's row carries the tempo, first beat,
        key, loudness and peak its host heard
+    g  a photograph put and never asked after is printed by itself within
+       a pass of the sweep (sec 1704: 30 s apart), as every file a host
+       holds is; and phase a's tune carries `print_sound`, 344 characters
+       of base64, and `printed` 1
 
 Against a daemon without the verb, phase a reads `malformed`; against one that
 hears in its own loop rather than a child, the `get` asked while it hears
@@ -50,7 +55,7 @@ from live_trim import ask, failed  # noqa: E402
 from live_rpc import binary  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 150.0
+live_trim.DEADLINE = time.monotonic() + 240.0
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "media", "test", "fixture")
 RATE = 48000
 
@@ -134,6 +139,15 @@ def main(argv):
 				if rows >= int(reply[1]) or len(reply) == 3:
 					return out
 
+		def printed(root, what, within=None):
+			until = time.monotonic() + within if within else live_trim.DEADLINE
+			while time.monotonic() < min(until, live_trim.DEADLINE):
+				got = listed(root)
+				if got.get("printed") == "1":
+					return got
+				time.sleep(0.2)
+			raise failed("%s: the file was never printed; it lists %r" % (what, listed(root)))
+
 		def heard(root, what):
 			while time.monotonic() < live_trim.DEADLINE:
 				got = listed(root)
@@ -185,15 +199,19 @@ def main(argv):
 				fh.write(b"plain words, and no sound in them\n" * 40)
 			mute = put(noise_path, "audio/mpeg")
 			reply = ask(sock, "add sound from 0").split()
-			if reply[:1] != ["ok"] or reply[1:4] != ["3", "3", "1"]:
+			# THE PHOTO QUEUED TO BE PRINTED, unless the sweep (phase g) took
+			# it first; the tune, heard and printed in a, not.
+			if reply[:1] != ["ok"] or reply[1:3] != ["3", "3"] or reply[3] not in ("1", "2"):
 				raise failed("c: from 0 answered %r" % reply)
 			got = heard(mute, "c")
-			if set(got) & {"bpm", "key", "loudness"} or "heard" in listed(photo):
-				raise failed("c: the mute file lists %r, the photo %r" % (got, listed(photo)))
+			pic = printed(photo, "c")
+			if set(got) & {"bpm", "key", "loudness"} or "heard" in pic or got.get("printed") != "1" \
+			   or len(pic.get("print_picture", "")) != 36 or set(pic["print_picture"]) - set("0123456789abcdef"):
+				raise failed("c: the mute file lists %r, the photo %r" % (got, pic))
 			left = [os.path.join(d, n) for d, _, ns in os.walk(store) for n in ns if n.startswith(".sound-")]
 			if left:
 				raise failed("c: the files heard were left behind: %r" % left)
-			print("livecheck: c: three held files walked: the photo passed over, a mute file "
+			print("livecheck: c: three held files walked: the photo printed and not heard, a mute file "
 			      "heard to say nothing, nothing left behind")
 
 			# d: refusals.
@@ -225,6 +243,19 @@ def main(argv):
 			if len(rows) != 1 or not all(w in rows[0] for w in want):
 				raise failed("f: the tune's music row %r lacks one of %r" % (rows, want))
 			print("livecheck: f: the music row carries %s" % ", ".join(w.decode() for w in want))
+
+			# g: THE SWEEP, sec 1704: a photograph nobody asks after, printed.
+			plain = put(os.path.join(FIXTURE, "plain.jpg"), "image/jpeg")
+			began = time.monotonic()
+			got = printed(plain, "g", within=75.0)
+			if len(got.get("print_picture", "")) != 36:
+				raise failed("g: the photograph swept lists %r" % got)
+			print("livecheck: g: a photograph nobody asked after printed by the sweep in %.0f s"
+			      % (time.monotonic() - began))
+			got = listed(tune)
+			if got.get("printed") != "1" or len(got.get("print_sound", "")) != 344:
+				raise failed("g: the tune lists %r" % got)
+			print("livecheck: g: and the tune carries a 344-character print_sound")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1
