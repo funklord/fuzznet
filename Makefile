@@ -553,7 +553,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              persist/test/persist_fuzz.c \
              wire/test/relay_fuzz.c \
              wire/test/json_fuzz.c \
-             pim/test/content_line_test.c pim/test/recur_test.c pim/test/tz_test.c pim/test/person_test.c pim/test/event_test.c pim/test/alarm_test.c pim/test/mail_test.c pim/test/mail_fuzz.c pim/test/ical_fuzz.c \
+             pim/test/content_line_test.c pim/test/recur_test.c pim/test/tz_test.c pim/test/person_test.c pim/test/event_test.c pim/test/alarm_test.c pim/test/mail_test.c pim/test/mail_fuzz.c pim/test/ical_fuzz.c pim/test/vcal_fuzz.c \
              log/test/log_fuzz.c \
              persist/test/persist_kat_test.c \
              spool/test/spool_test.c \
@@ -944,6 +944,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/pim/test/mail_test \
              $(BUILD_DIR)/pim/test/mail_fuzz \
              $(BUILD_DIR)/pim/test/ical_fuzz \
+             $(BUILD_DIR)/pim/test/vcal_fuzz \
              $(BUILD_DIR)/log/test/log_fuzz
 
 # ---------------------------------------------------------------------------
@@ -4755,6 +4756,16 @@ $(BUILD_DIR)/pim/test/event_test: $(BUILD_DIR)/pim/test/event_test.o $(BUILD_DIR
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# The iCalendar and vCard readers and writers fuzzed at the byte, sec 1690.
+$(BUILD_DIR)/pim/test/vcal_fuzz: $(BUILD_DIR)/pim/test/vcal_fuzz.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o \
+                                 $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o \
+                                 $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/item.o \
+                                 $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/pim/recur.o \
+                                 $(BUILD_DIR)/pim/tz.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o \
+                                 $(BUILD_DIR)/wire/generated/tzif.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # A mail message read, sec 1635: the reader and its fuzz harness link it
 # alone.
 $(BUILD_DIR)/pim/test/mail_test: $(BUILD_DIR)/pim/test/mail_test.o $(BUILD_DIR)/pim/mail.o
@@ -7042,6 +7053,7 @@ FUZZ_BINS := $(BUILD_DIR)/chunk/test/reassembly_fuzz \
              $(BUILD_DIR)/notes/test/note_fuzz \
              $(BUILD_DIR)/pim/test/mail_fuzz \
              $(BUILD_DIR)/pim/test/ical_fuzz \
+             $(BUILD_DIR)/pim/test/vcal_fuzz \
              $(BUILD_DIR)/notes/test/notes_sync_fuzz \
              $(BUILD_DIR)/node/test/reconcile_fuzz \
              $(BUILD_DIR)/node/test/votes_fuzz \

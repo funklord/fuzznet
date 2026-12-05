@@ -212,6 +212,10 @@ static void type_of(const fzn_content_line_t *l, uint8_t *out, size_t cap, size_
 			fzn_content_line_t word;
 			size_t i;
 
+			/* AN EMPTY WORD SAYS NOTHING (`TYPE=cell,`), and kept it read
+			 * back as none, so the entry changed (sec 1690). */
+			if (!vn)
+				continue;
 			memset(&word, 0, sizeof(word));
 			word.name = v;
 			word.name_len = vn;
@@ -219,12 +223,18 @@ static void type_of(const fzn_content_line_t *l, uint8_t *out, size_t cap, size_
 				*pref = 1;
 				continue;
 			}
-			if (*n && *n < cap)
+			if (*n && *n < cap && out[*n - 1u] != ',')
 				out[(*n)++] = ',';
+			/* A COMMA IN A QUOTED WORD separates as one outside does: the
+			 * words are kept comma-joined, so it could not be told apart
+			 * read back (sec 1690). */
 			for (i = 0; i < vn && *n < cap; i++)
-				out[(*n)++] = (uint8_t)(v[i] >= 'A' && v[i] <= 'Z' ? v[i] + 32 : v[i]);
+				if (v[i] != ',' || (*n && out[*n - 1u] != ','))
+					out[(*n)++] = (uint8_t)(v[i] >= 'A' && v[i] <= 'Z' ? v[i] + 32 : v[i]);
 		}
 	}
+	while (*n && out[*n - 1u] == ',')
+		(*n)--;
 }
 
 static uint8_t pref_of(const fzn_content_line_t *l)
@@ -464,15 +474,22 @@ static void put_line(struct out *o, const char *line_text, size_t n)
 static void write_line(struct out *o, const char *prop, const fzn_person_field_t *f, int text)
 {
 	static char buf[(FZN_PERSON_TEXT_MAX * 3u) + 4096u];
+	static uint8_t quoted[(FZN_PERSON_TEXT_MAX * 2u) + 2u];
 	fzn_content_param_t p[2];
 	char pref[4];
-	size_t n = 0, k = 0;
+	size_t n = 0, k = 0, quoted_len = 0;
 
+	/* A TYPE WORD holding `;` or `:`, read quoted, written quoted, or it
+	 * ends the parameter (sec 1690). */
 	if (f && f->type_len) {
+		if (!fzn_content_param_quote(f->type, f->type_len, 1, quoted, sizeof(quoted), &quoted_len)) {
+			o->failed = 1;
+			return;
+		}
 		p[k].name = (const uint8_t *)"TYPE";
 		p[k].name_len = 4u;
-		p[k].values = f->type;
-		p[k++].values_len = f->type_len;
+		p[k].values = quoted;
+		p[k++].values_len = quoted_len;
 	}
 	if (f && f->pref) {
 		int w = snprintf(pref, sizeof(pref), "%u", (unsigned)f->pref);

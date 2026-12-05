@@ -392,14 +392,16 @@ int fzn_ical_to(const fzn_ical_component_t *c, const uint8_t *summary_in, size_t
 			put_named(&o, c->map[m].name, (const uint8_t *)"VALUE=DATE", 10u, f.value, f.value_len, 0);
 		} else if (c->map[m].zoned && f.type_len) {
 			static uint8_t tz[300];
+			size_t q = 0;
 
-			if (f.type_len + 5u > sizeof(tz)) {
+			/* A TZID holding `;`, `:` or `,`, read quoted, written quoted
+			 * (sec 1690). */
+			memcpy(tz, "TZID=", 5u);
+			if (!fzn_content_param_quote(f.type, f.type_len, 0, tz + 5, sizeof(tz) - 5u, &q)) {
 				o.failed = 1;
 				break;
 			}
-			memcpy(tz, "TZID=", 5u);
-			memcpy(tz + 5, f.type, f.type_len);
-			put_named(&o, c->map[m].name, tz, f.type_len + 5u, f.value, f.value_len, 0);
+			put_named(&o, c->map[m].name, tz, q + 5u, f.value, f.value_len, 0);
 		} else {
 			put_named(&o, c->map[m].name, c->map[m].params ? f.type : NULL, c->map[m].params ? f.type_len : 0u,
 			          f.value, f.value_len, c->map[m].text);

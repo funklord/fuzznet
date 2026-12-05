@@ -116,6 +116,13 @@ int fzn_content_line_write(char *out, size_t cap, size_t *len, const char *name,
                            const fzn_content_param_t *params, size_t n_params, const uint8_t *value,
                            size_t value_len, int text);
 
+/* A PARAMETER's VALUE AS A LINE WRITES IT, sec 1690: quoted where it
+ * holds `;` or `:` -- and `,` where `list` is 0, a single value -- since
+ * unquoted those end it. With `list` 1 each comma-separated element is
+ * quoted alone, as a TYPE list is. 1 with `*n` bytes in `out`, or 0 for
+ * one holding `"`, which no parameter value can, or no room. */
+int fzn_content_param_quote(const uint8_t *v, size_t len, int list, uint8_t *out, size_t cap, size_t *n);
+
 /* ONE LINE WRITTEN FROM ITS HEAD AS READ: `head` the name and parameters
  * as a line held them (`X-ABC;TYPE=home`, at most 1024 bytes), checked to
  * be that, then `:` and `value` as `fzn_content_line_write` writes it --

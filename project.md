@@ -92,7 +92,8 @@ listener port spans (`150e3106`).
   given in (sec 1686); two entries for one person merged (sec 1687); an UNTIL in UTC read as
   the instant it is, found by fuzzing the edits (sec 1688); a floating
   time in the system's zone where TZ is unset, a phone's included, and
-  Android's packed zones read (sec 1689).
+  Android's packed zones read (sec 1689); the iCalendar and vCard readers
+  fuzzed at the byte, a quoted parameter written back quoted (sec 1690).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -84960,3 +84961,41 @@ in a scratch directory with no zone tree, Stockholm and New York read
 from it with their offsets, a name's beginning and a zone it does not
 hold absent; the same file found by `ANDROID_TZDATA_ROOT` with TZDIR
 naming an empty directory; the host's zone loaded by name.
+
+## 1690. The iCalendar and vCard readers fuzzed at the byte
+
+An invitation and a contact's card come from other people, and mail had
+`mail_fuzz` while these had none; `ical_fuzz` (sec 1688) builds only
+well-formed events. `pim/test/vcal_fuzz` mutates real shapes -- folded
+lines, escaped text, quoted and bare parameters, alarms, a vCard 2.1's
+quoted-printable -- at the byte: flipped, replaced, the grammar's own
+marks inserted, spans deleted, folds inserted, lines doubled, seeds
+spliced. It reads each text as events, tasks or entries and asks that
+what is taken is one item, that writing it honours its room (a canary
+after it, the text ended within it), that the exact room gives the same
+bytes and one byte less is refused, and that the first item written and
+read back is the same body, byte for byte. It runs in `make test`,
+20,000 cases; 200,000 plain and 50,000 under the sanitizers passed.
+
+It found three ways a card did not read back as itself, and one of
+them in iCalendar too:
+
+- **A parameter value holding `;` or `:` was written bare.** Read from
+  `TYPE="cell;work"`, the word `cell;work` was written `TYPE=cell;work`,
+  and read back the `;` ended it. RFC 6350 and RFC 5545 quote such a
+  value. `fzn_content_param_quote` (`pim/content_line.h`) quotes it,
+  each element of a list alone; a vCard's TYPE and an iCalendar
+  property's TZID are written through it. A value holding `"` cannot be
+  written and is refused, as no parameter can hold one.
+- **An empty TYPE word was kept** (`TYPE=cell,`), as `cell,`, and read
+  back as `cell`. An empty word says nothing and is dropped.
+- **A comma inside a quoted TYPE word** (`TYPE="home,fax"`) was kept in
+  a list the store joins with commas, so read back it was two words. It
+  separates as a comma outside quotes does.
+
+**Tests:** `vcal_fuzz`; `content_line_test` (a list's element holding
+`;` quoted alone, a single value holding `,` quoted whole, a value
+holding `"` and one without room refused); `person_test` (a quoted word
+written quoted, an empty word dropped, a comma in a word a separator,
+and the card read back the same); `event_test` (a TZID read quoted
+written quoted).

@@ -330,6 +330,31 @@ static void test_mangled(void)
 	CHECK(bad == 0u, "cut and mangled, every entry taken is a valid body, and no more than the cards");
 }
 
+/* ---- a type word read and written back the same, sec 1690 ---- */
+
+static void test_type_words(void)
+{
+	static const char cards[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ann\r\nTEL;TYPE=\"cell;work\":+46 1\r\n"
+	                            "TEL;TYPE=cell,,\"home,fax\",:+46 2\r\nEND:VCARD\r\n";
+	static uint8_t first[8192];
+	static char vcf[8192];
+	size_t first_len, vcf_len = 0;
+
+	n_got = 0;
+	CHECK(fzn_person_from_vcard((const uint8_t *)cards, sizeof(cards) - 1u, take, NULL, refused, NULL) && n_got == 1u
+	              && fzn_person_to_vcard(got[0].name, got[0].name_len, NULL, 0u, got[0].body, got[0].body_len, vcf,
+	                                     sizeof(vcf), &vcf_len),
+	      "fixture: a card with a quoted type word and an empty one");
+	CHECK(strstr(vcf, "TEL;TYPE=\"cell;work\":+46 1\r\n") && strstr(vcf, "TEL;TYPE=cell,home,fax:+46 2\r\n"),
+	      "a word holding ; written quoted; an empty word dropped and a comma in a word a separator");
+	first_len = got[0].body_len;
+	memcpy(first, got[0].body, first_len);
+	n_got = 0;
+	CHECK(fzn_person_from_vcard((const uint8_t *)vcf, vcf_len, take, NULL, refused, NULL) && n_got == 1u
+	              && got[0].body_len == first_len && !memcmp(got[0].body, first, first_len),
+	      "and read back the same entry, byte for byte (vcal_fuzz)");
+}
+
 /* ---- two entries made one, sec 1687 ---- */
 
 static void test_merge(void)
@@ -370,6 +395,7 @@ static void test_merge(void)
 int main(void)
 {
 	test_merge();
+	test_type_words();
 	test_build();
 	test_vcard_in();
 	test_vcard_21();

@@ -174,6 +174,19 @@ static void test_round_trip(void)
 	      "a start with no time is written VALUE=DATE, as RFC 5545 3.3.4 wants (sec 1628)");
 	CHECK(strstr(out, "RDATE;VALUE=DATE:20261224,20271224\r\n") != NULL,
 	      "and so is a list of dates: RDATE's own default is a date-time");
+	/* A TZID HOLDING ; WRITTEN QUOTED, sec 1690, or it ends the parameter. */
+	{
+		static const char quoted[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=\"My;Zone\":20250101T090000\r\n"
+		                             "SUMMARY:Q\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+		n_got = n_refused = 0;
+		CHECK(fzn_event_from_ical((const uint8_t *)quoted, sizeof(quoted) - 1u, take, NULL, refused, NULL)
+		              && n_got == 1u
+		              && fzn_event_to_ical(got[0].summary, got[0].summary_len, NULL, 0u, got[0].body,
+		                                   got[0].body_len, out, sizeof(out), &len)
+		              && strstr(out, "DTSTART;TZID=\"My;Zone\":20250101T090000\r\n"),
+		      "a TZID read quoted is written quoted");
+	}
 }
 
 /* THE PIECES TOGETHER: the stored start and rule walked, each occurrence

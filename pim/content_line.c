@@ -471,6 +471,40 @@ int fzn_content_line_write(char *out, size_t cap, size_t *len, const char *name,
 	return finish_value(&f, value, value_len, text, len);
 }
 
+int fzn_content_param_quote(const uint8_t *v, size_t len, int list, uint8_t *out, size_t cap, size_t *n)
+{
+	size_t at = 0, end, i, k = 0;
+
+	if (!n || (!v && len) || !out)
+		return 0;
+	while (at <= len) {
+		int quote = 0;
+
+		for (end = at; end < len && !(list && v[end] == ','); end++)
+			;
+		for (i = at; i < end; i++) {
+			if (v[i] == '"')
+				return 0;
+			if (v[i] == ';' || v[i] == ':' || (!list && v[i] == ','))
+				quote = 1;
+		}
+		if (k + (end - at) + (quote ? 2u : 0u) + (end < len ? 1u : 0u) > cap)
+			return 0;
+		if (quote)
+			out[k++] = '"';
+		memcpy(out + k, v + at, end - at);
+		k += end - at;
+		if (quote)
+			out[k++] = '"';
+		if (end >= len)
+			break;
+		out[k++] = ',';
+		at = end + 1u;
+	}
+	*n = k;
+	return 1;
+}
+
 int fzn_content_line_write_head(char *out, size_t cap, size_t *len, const uint8_t *head,
                                 size_t head_len, const uint8_t *value, size_t value_len, int text)
 {

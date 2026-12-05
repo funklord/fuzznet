@@ -240,6 +240,26 @@ static int read_all(const uint8_t *s, size_t len, size_t cap)
 	return ok;
 }
 
+/* A PARAMETER's VALUE QUOTED where it must be, sec 1690. */
+static void test_quote(void)
+{
+	uint8_t out[64];
+	size_t n = 0;
+
+	CHECK(fzn_content_param_quote((const uint8_t *)"cell,voice", 10u, 1, out, sizeof(out), &n) && n == 10u
+	              && !memcmp(out, "cell,voice", n),
+	      "a plain list as it is");
+	CHECK(fzn_content_param_quote((const uint8_t *)"cell;x,voice", 12u, 1, out, sizeof(out), &n) && n == 14u
+	              && !memcmp(out, "\"cell;x\",voice", n),
+	      "a list's element holding ; quoted alone");
+	CHECK(fzn_content_param_quote((const uint8_t *)"My,Zone", 7u, 0, out, sizeof(out), &n) && n == 9u
+	              && !memcmp(out, "\"My,Zone\"", n),
+	      "a single value holding , quoted whole");
+	CHECK(!fzn_content_param_quote((const uint8_t *)"a\"b", 3u, 0, out, sizeof(out), &n)
+	              && !fzn_content_param_quote((const uint8_t *)"a;b", 3u, 0, out, 4u, &n),
+	      "a value holding \" refused, as no room is");
+}
+
 static void test_mangled(void)
 {
 	static const char with[] = "\r\n \t:;,=\"\\.\0aZ\xc3";
@@ -274,6 +294,7 @@ static void test_mangled(void)
 
 int main(void)
 {
+	test_quote();
 	test_read();
 	test_vcard_dialect();
 	test_time();
