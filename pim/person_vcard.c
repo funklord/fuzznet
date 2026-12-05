@@ -212,10 +212,6 @@ static void type_of(const fzn_content_line_t *l, uint8_t *out, size_t cap, size_
 			fzn_content_line_t word;
 			size_t i;
 
-			/* AN EMPTY WORD SAYS NOTHING (`TYPE=cell,`), and kept it read
-			 * back as none, so the entry changed (sec 1690). */
-			if (!vn)
-				continue;
 			memset(&word, 0, sizeof(word));
 			word.name = v;
 			word.name_len = vn;
@@ -227,7 +223,8 @@ static void type_of(const fzn_content_line_t *l, uint8_t *out, size_t cap, size_
 				out[(*n)++] = ',';
 			/* A COMMA IN A QUOTED WORD separates as one outside does: the
 			 * words are kept comma-joined, so it could not be told apart
-			 * read back (sec 1690). */
+			 * read back (sec 1690). No separator follows a separator,
+			 * so an empty word (`TYPE=cell,`) adds none. */
 			for (i = 0; i < vn && *n < cap; i++)
 				if (v[i] != ',' || (*n && out[*n - 1u] != ','))
 					out[(*n)++] = (uint8_t)(v[i] >= 'A' && v[i] <= 'Z' ? v[i] + 32 : v[i]);

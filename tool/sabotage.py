@@ -14529,13 +14529,6 @@ SABOTAGES = [
 		'a TZID holding ; written cut short of its quotes -- sec 1690',
 	),
 	(
-		'vcard-empty-type-kept',
-		'pim/person_vcard.c',
-		'\t\t\tif (!vn)\n\t\t\t\tcontinue;\n\t\t\tmemset(&word, 0, sizeof(word));\n',
-		'\t\t\tmemset(&word, 0, sizeof(word));\n',
-		'an empty type word kept, so the entry reads back changed -- sec 1690',
-	),
-	(
 		'vcard-comma-in-word',
 		'pim/person_vcard.c',
 		"\t\t\t\tif (v[i] != ',' || (*n && out[*n - 1u] != ','))\n",
