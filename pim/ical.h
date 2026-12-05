@@ -45,8 +45,10 @@ typedef enum fzn_ical_refusal {
 
 /* One item read: its SUMMARY, its CATEGORIES NUL-separated, its body.
  * Return nonzero to stop. */
+/* `left_out`: how many inline attachments and images (ATTACH, IMAGE) were
+ * past what an item holds and left out, the rest kept (sec 1700). */
 typedef int (*fzn_ical_take_fn)(void *ctx, const uint8_t *summary, size_t summary_len, const uint8_t *labels,
-                                size_t labels_len, const uint8_t *body, size_t body_len);
+                                size_t labels_len, const uint8_t *body, size_t body_len, size_t left_out);
 typedef void (*fzn_ical_refused_fn)(void *ctx, fzn_ical_refusal_t why, const uint8_t *summary,
                                     size_t summary_len);
 

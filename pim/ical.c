@@ -16,6 +16,7 @@ struct ev {
 	fzn_item_builder_t b;
 	size_t summary_len, labels_len, alarm_len;
 	int in_alarm, nested, too_long, bad;
+	size_t left_out; /* attachments and images past an item's bound, sec 1700 */
 };
 
 static int param_is(const fzn_content_param_t *p, const char *name)
@@ -137,6 +138,13 @@ static void property(struct ev *e, const fzn_content_line_t *l, const uint8_t *h
 		fzn_item_add(&e->b, e->c->map[i].kind, 0, type, type_len, value, n);
 		return;
 	}
+	/* AN ATTACHMENT OR AN IMAGE carried inline past what an item holds is
+	 * left out and counted, the event kept, sec 1700, as a contact's photo
+	 * is (sec 1699). */
+	if (l->value_len > FZN_ITEM_TEXT_MAX && (fzn_content_line_is(l, "ATTACH") || fzn_content_line_is(l, "IMAGE"))) {
+		e->left_out++;
+		return;
+	}
 	if (head_len > 1024u || l->value_len > FZN_ITEM_TEXT_MAX) {
 		e->too_long = 1;
 		return;
@@ -234,7 +242,7 @@ int fzn_ical_from(const fzn_ical_component_t *c, const uint8_t *ics, size_t len,
 				refuse(refused, refused_ctx, FZN_ICAL_TOO_LONG, &e);
 			else if (c->valid ? !c->valid(body, body_len) : !fzn_item_valid(body, body_len))
 				refuse(refused, refused_ctx, FZN_ICAL_UNPARSED, &e);
-			else if (take(ctx, summary, e.summary_len, labels, e.labels_len, body, body_len))
+			else if (take(ctx, summary, e.summary_len, labels, e.labels_len, body, body_len, e.left_out))
 				return 0;
 			continue;
 		}

@@ -55,9 +55,11 @@ static uint32_t pick(uint32_t n)
 static uint8_t body[16384];
 static size_t body_len;
 
-static int take(void *ctx, const uint8_t *s, size_t sn, const uint8_t *l, size_t ln, const uint8_t *b, size_t bn)
+static int take(void *ctx, const uint8_t *s, size_t sn, const uint8_t *l, size_t ln, const uint8_t *b, size_t bn,
+                size_t left_out)
 {
 	(void)ctx;
+	(void)left_out;
 	(void)s;
 	(void)sn;
 	(void)l;

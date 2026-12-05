@@ -91,11 +91,13 @@ static struct taken {
 } got[TAKEN_MAX];
 static size_t n_got, n_refused;
 
-static int take(void *ctx, const uint8_t *s, size_t sn, const uint8_t *l, size_t ln, const uint8_t *b, size_t bn)
+static int take(void *ctx, const uint8_t *s, size_t sn, const uint8_t *l, size_t ln, const uint8_t *b, size_t bn,
+                size_t left_out)
 {
 	struct taken *t;
 
 	(void)ctx;
+	(void)left_out;
 	if (n_got == TAKEN_MAX)
 		return 1;
 	t = &got[n_got++];

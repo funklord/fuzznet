@@ -43,11 +43,15 @@ static struct taken {
 } got[8];
 static size_t n_got, n_refused;
 
-static int take(void *ctx, const uint8_t *s, size_t sn, const uint8_t *l, size_t ln, const uint8_t *b, size_t bn)
+static size_t last_left_out;
+
+static int take(void *ctx, const uint8_t *s, size_t sn, const uint8_t *l, size_t ln, const uint8_t *b, size_t bn,
+                size_t left_out)
 {
 	struct taken *t = &got[n_got % 8u];
 
 	(void)ctx;
+	last_left_out = left_out;
 	n_got++;
 	if (sn > sizeof(t->summary) || ln > sizeof(t->labels) || bn > sizeof(t->body))
 		return 0;
@@ -444,8 +448,37 @@ static void test_task_parent(void)
 	      "a task with none has no parent");
 }
 
+/* AN ATTACHMENT PAST AN ITEM's BOUND, sec 1700: left out and counted, the
+ * event kept; any other property that long still refuses it. */
+static void test_big_attachment(void)
+{
+	static char cal[90000];
+	size_t k, at;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		at = (size_t)snprintf(cal, sizeof(cal),
+		                      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:big@x\r\nDTSTART:20241204T120000Z\r\n"
+		                      "SUMMARY:Lunch\r\n%s:",
+		                      i ? "X-BIG" : "ATTACH;FMTTYPE=image/jpeg;ENCODING=BASE64;VALUE=BINARY");
+		for (k = 0; k < 70000u; k++)
+			cal[at++] = 'A';
+		at += (size_t)snprintf(cal + at, sizeof(cal) - at, "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+		n_got = 0;
+		n_refused = 0;
+		last_left_out = 99;
+		(void)fzn_event_from_ical((const uint8_t *)cal, at, take, NULL, refused, NULL);
+		if (!i)
+			CHECK(n_got == 1u && n_refused == 0u && last_left_out == 1u && got[0].body_len < 1000u,
+			      "an event with an attachment past the bound refused, or the attachment kept, or not counted");
+		else
+			CHECK(n_got == 0u && n_refused == 1u, "another property past the bound not refused");
+	}
+}
+
 int main(void)
 {
+	test_big_attachment();
 	test_read();
 	test_round_trip();
 	test_with_recurrence_and_zones();

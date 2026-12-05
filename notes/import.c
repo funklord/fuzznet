@@ -591,7 +591,7 @@ struct item_run {
 };
 
 static int event_take(void *ctx, const uint8_t *summary, size_t summary_len, const uint8_t *cats, size_t cats_len,
-                      const uint8_t *body, size_t body_len)
+                      const uint8_t *body, size_t body_len, size_t left_out)
 {
 	struct item_run *ir = ctx;
 	struct vcard_run *v = &ir->v;
@@ -603,6 +603,8 @@ static int event_take(void *ctx, const uint8_t *summary, size_t summary_len, con
 	}
 	memset(&e, 0, sizeof(e));
 	e.content_type = ir->type;
+	/* AN ATTACHMENT LEFT OUT, sec 1700: said as a note's files are. */
+	e.attachments = left_out ? 1 : 0;
 	e.title = summary;
 	e.title_len = title_cut(summary, summary_len < FZN_NOTE_TITLE_MAX ? summary_len : FZN_NOTE_TITLE_MAX);
 	e.text = body;

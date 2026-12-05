@@ -85272,3 +85272,20 @@ attachments are (sec 1640), and showing it.
 **Tests:** `person_test` (a 70,000-byte PHOTO left out, counted, the
 telephone kept; a 70,000-byte X-property still refused); `notes_test`
 (the card imported, ATTACHED 1); `notebook_view_test` (the sentence).
+
+## 1700. An event with a large inline attachment imported, the attachment left out
+
+The same shape as sec 1699, in the calendar: an event or task property
+past an item's field, 65,535 bytes, refused the whole event. iCalendar
+carries attachments inline as `ATTACH;ENCODING=BASE64;VALUE=BINARY`
+(RFC 5545 section 3.8.1.1), and RFC 7986 adds IMAGE, so an invitation
+with a document attached did not come across at all.
+
+An ATTACH or IMAGE past the bound is now left out and counted
+(`left_out` on the iCalendar take callback), the event kept, and the
+import says so through ATTACHED, as for a contact's photo. An attachment
+by URI is short and kept as before. Any other property that long still
+refuses the event.
+
+**Tests:** `event_test` (a 70,000-byte ATTACH left out and counted, the
+event kept; a 70,000-byte X-property still refused).

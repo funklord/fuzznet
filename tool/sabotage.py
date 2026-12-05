@@ -14615,9 +14615,16 @@ SABOTAGES = [
 	(
 		'vcard-photo-left-out-unsaid',
 		'notes/import.c',
-		'\te.attachments = left_out ? 1 : 0;\n',
-		'',
+		'\te.content_type = FZN_NOTE_TYPE_PERSON;\n\t/* A PHOTO LEFT OUT, sec 1699, said as a Keep note\'s files are: imported\n\t * without what it had attached, which is still in the file. */\n\te.attachments = left_out ? 1 : 0;\n',
+		'\te.content_type = FZN_NOTE_TYPE_PERSON;\n',
 		"a contact imported without its photo, and nothing said -- sec 1699",
+	),
+	(
+		'ical-big-attach-refuses',
+		'pim/ical.c',
+		'\t\te->left_out++;\n\t\treturn;\n',
+		'\t\te->too_long = 1;\n\t\treturn;\n',
+		"an event with a large inline attachment refused whole -- sec 1700",
 	),
 	(
 		'mail-view-unread-only-shows-read',
