@@ -348,6 +348,8 @@ static void usage_list(FILE *out, const char *prog) {
 	fputs("  estate-vote --key KEY                       (this host's vote to revoke KEY;\n"
 	      "                at k votes the host's grant goes)\n"
 	      "  estate-profile --value NAME                 (switch the profile in force)\n"
+	      "  estate-vote-setting --key vote/HOST/KEY --value VALUE  (this host's vote\n"
+	      "                for a host's setting too, as estate-show lists it)\n"
 	      "  host-invite-waiting         (devices waiting to join by a code)\n"
 	      "  host-invite-grant --host KEY | host-invite-refuse --host KEY\n"
 	      "  host-join --code FZI1:...   (run on the new device; one code, nothing to\n"
@@ -4628,6 +4630,24 @@ static int do_estate_act(const char *cmd, const cli_opts_t *o) {
 			return 1;
 		}
 		rc = fzn_rpc_quorum_set(&g_call, (unsigned)k);
+	} else if (strcmp(cmd, "estate-vote-setting") == 0) {
+		/* A HOST'S SETTING VOTED FOR TOO, sec 1696: the cell and value as
+		 * estate-show prints them, sent as the window's governance view
+		 * sends its row, `HOST SETTING VALUE`. */
+		static char line[2 * FZN_RPC_GOVERNANCE_WORD + 4];
+		const char *host = o->key && !strncmp(o->key, "vote/", 5) ? o->key + 5 : NULL;
+		const char *slash = host ? strchr(host, '/') : NULL;
+		if (!slash || slash == host || !slash[1] || !length_in(o->key, 1, FZN_RPC_GOVERNANCE_WORD) || !o->value
+		    || !length_in(o->value, 1, FZN_RPC_GOVERNANCE_WORD) || strchr(o->value, ' ')) {
+			say("estate-vote-setting requires --key vote/HOST/KEY and --value VALUE, as estate-show lists them\n");
+			return 1;
+		}
+		const int n = snprintf(line, sizeof line, "%.*s %s %s", (int)(slash - host), host, slash + 1, o->value);
+		if (n < 0 || (size_t)n >= sizeof line) {
+			say("estate-vote-setting: the vote is too long\n");
+			return 1;
+		}
+		rc = fzn_rpc_vote_setting(&g_call, line, (size_t)n);
 	} else { /* estate-profile */
 		if (!o->value || !length_in(o->value, 1, 63)) {
 			say("estate-profile requires --value NAME (estate-show lists the choices)\n");
@@ -5393,7 +5413,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "estate-confirm") == 0 || strcmp(cmd, "estate-succession-confirm") == 0 ||
 	    strcmp(cmd, "estate-root-add") == 0 || strcmp(cmd, "estate-root-remove") == 0 ||
 	    strcmp(cmd, "estate-vote") == 0 || strcmp(cmd, "estate-quorum") == 0 ||
-	    strcmp(cmd, "estate-profile") == 0)
+	    strcmp(cmd, "estate-profile") == 0 || strcmp(cmd, "estate-vote-setting") == 0)
 		return do_estate_act(cmd, o);
 	if (strcmp(cmd, "host-invite-waiting") == 0) return do_host_invite_waiting();
 	if (strcmp(cmd, "host-invite-grant") == 0) return do_host_invite_answer(o, 1);

@@ -7,7 +7,8 @@ its profile gives to a vote. k is 2, fuzznetd's default.
     a  T's user is refused the value, and so is A's own word
     b  one admin's vote changes nothing, and neither does a plain member's
     c  a second admin's vote carries, on T, by T's own count -- cast naming T by
-       the 16 hex its record names it by, as a listing shows it (sec 1029)
+       the 16 hex its record names it by, as a listing shows it (sec 1029),
+       through the command line's `estate-vote-setting` (sec 1696)
     d  a root alone sets it, and the votes already carried do not change it back
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses: one
@@ -35,14 +36,15 @@ KEY = "relay/enabled"
 
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_votes.py PATH_TO_FUZZNETD", file=sys.stderr)
+	if len(argv) != 3:
+		print("usage: live_votes.py PATH_TO_FUZZNETD PATH_TO_FUZZNET_CLI", file=sys.stderr)
 		return 2
 
 	class run:
 		pass
 
 	run.fuzznetd = os.path.abspath(argv[1])
+	cli = os.path.abspath(argv[2])
 	run.started = []
 	live_trim.DEADLINE = time.monotonic() + DEADLINE_S
 	base = 27900 + (os.getpid() % 300) * 4
@@ -127,9 +129,14 @@ def main(argv):
 
 			# c: k.
 			# BY THE 16 HEX A VOTE'S RECORD NAMES T BY, sec 1029: the same vote.
-			expect(socks["b"], "b", "add vote setting %s %s off" % (keys["t"][:16], KEY), "ok")
+			# THROUGH THE COMMAND LINE, sec 1696: the cell as estate-show lists it.
+			r = subprocess.run([cli, "estate-vote-setting", "--node-socket", socks["b"],
+			                    "--key", "vote/%s/%s" % (keys["t"][:16], KEY), "--value", "off"],
+			                   capture_output=True, text=True, timeout=30)
+			if r.returncode != 0 or r.stdout.strip() != "done: estate-vote-setting":
+				raise failed("c: estate-vote-setting answered %d: %r %r" % (r.returncode, r.stdout, r.stderr))
 			comes_to("ok host off", "c")
-			print("livecheck: c: a second admin's vote carried on T, by T's own count")
+			print("livecheck: c: a second admin's vote, cast by the command line, carried on T, by T's own count")
 
 			# d: A ROOT ALONE, and what was carried stays spent.
 			expect(socks["r"], "r", "set setting host=%s %s on" % (keys["t"], KEY), "ok")

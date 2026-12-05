@@ -85179,3 +85179,20 @@ answer, at their depth.
 
 **Tests:** `mail_view_test`: only the two unread shown; the one opened
 stays; with a filter typed too, one; off, all three.
+
+## 1696. A host's setting voted for from the command line
+
+fuzzypickles' requirement (inbox 20261205T0940Z): a setting vote could be
+joined only from the window's governance view, "Vote for this value too",
+though `estate-show` lists the votes. Their terminal sends people to the
+`estate-*` verbs for every act of governance, and this one had none.
+
+    fuzznet estate-vote-setting --key vote/HOST/KEY --value VALUE
+
+The cell and value are taken as `estate-show` prints them, and sent as
+the governance view sends its row, `HOST SETTING VALUE`, through
+`fzn_rpc_vote_setting`. A cell not of that shape, or a value holding a
+space, is refused before anything is sent.
+
+**Test:** `live_votes` phase c, the second admin's vote that carries,
+is now cast through the command line; the script takes the CLI's path.
