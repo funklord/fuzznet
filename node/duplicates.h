@@ -23,6 +23,9 @@
  * whose length differs by more than FZN_DUPLICATES_LENGTH_MS. Only files of
  * one kind are compared: a tune and its music video are not duplicates.
  *
+ * A PERSON'S WORD COMES FIRST: a copy they chose to keep (`kept`) trumps
+ * its group whatever the order says; between two so chosen, the order.
+ *
  * WHICH COPY TRUMPS, the person's order (FZN_DUPLICATES_TRUMP_DEFAULT):
  * each word a way one copy is better than another, compared only where
  * both copies say it, the first that differs deciding; the root last, so
@@ -68,6 +71,7 @@ typedef struct fzn_duplicates_file {
 	uint64_t duration_ms;
 	uint32_t width, height;
 	uint64_t taken;          /* as the catalogue's `taken`, 0 for none */
+	int kept;                /* a person's word (`kept`): 0 none, 1 this copy, 2 this copy only */
 	unsigned said;           /* how many things it says of itself: tags, a title */
 	char recording[FZN_DUPLICATES_ID_MAX + 1u];
 	int has_sound;

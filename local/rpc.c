@@ -5967,10 +5967,24 @@ int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, s
 		copy.height = (uint32_t)v[3];
 		copy.here = (int)v[4];
 		copy.holders = (size_t)v[5];
+		/* A PERSON'S WORD, where the node says one (sec 1705). */
+		if (node_field(&q, stop, &f, &f_len))
+			copy.kept = f_len == 4 && !memcmp(f, "only", 4) ? 2 : f_len == 4 && !memcmp(f, "this", 4) ? 1 : 0;
 		(*next)++;
 		if (!each(ctx, &copy)) break;
 	}
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept) {
+	char arg[128], hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	if (!root || kept < 0 || kept > 2) return fail(c, FZN_RPC_ERR_MALFORMED, "no copy, or no such word");
+	for (size_t i = 0; i < FZN_RPC_BLOB_HASH_LEN; i++) snprintf(hex + 2 * i, 3, "%02x", root[i]);
+	const int n = kept ? snprintf(arg, sizeof arg, "duplicates kept %s %s", hex, kept == 2 ? "only" : "this")
+	                   : snprintf(arg, sizeof arg, "duplicates kept %s", hex);
+	return fzn_rpc_node(c, kept ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
 struct trumped_read {

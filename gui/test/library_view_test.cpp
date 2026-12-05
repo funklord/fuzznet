@@ -52,7 +52,7 @@ static int checks, failures;
 
 static int silent, broken, duplicated;
 /* THE ESTATE'S DUPLICATES SETTINGS, and the last line that changed one. */
-static char dup_mode[64], dup_trump[64], dup_by[64], set_said[200];
+static char dup_mode[64], dup_trump[64], dup_by[64], set_said[200], talk_kept[8], song_kept[8];
 
 static char *dup_cell(const char *key)
 {
@@ -133,10 +133,29 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 0 sound," SONG "," TALK "\n");
 	if (duplicated && !strcmp(line, "get duplicates"))
 		return (size_t)snprintf(reply, cap, "ok 9 8 1 1 1 9000000\n");
-	if (duplicated && !strcmp(line, "list duplicates copies 0"))
+	if (duplicated && !strcmp(line, "list duplicates copies 0")) {
+		/* THE TALK KEPT BY A PERSON'S WORD trumps; else the song. */
+		if (talk_kept[0])
+			return (size_t)snprintf(reply, cap,
+			                        "ok 2 0 " TALK "," TALK ",sound,9000000,186000,0,0,1,0,1,%s " SONG "," TALK
+			                        ",sound,4194304,185000,0,0,-,1,2,-\n",
+			                        talk_kept);
 		return (size_t)snprintf(reply, cap,
-		                        "ok 2 0 " SONG "," SONG ",sound,4194304,185000,0,0,-,1,2 " TALK "," SONG
-		                        ",sound,9000000,186000,0,0,1,0,1\n");
+		                        "ok 2 0 " SONG "," SONG ",sound,4194304,185000,0,0,-,1,2,%s " TALK "," SONG
+		                        ",sound,9000000,186000,0,0,1,0,1,-\n",
+		                        song_kept[0] ? song_kept : "-");
+	}
+	/* A PERSON'S WORD, sec 1705. */
+	if (duplicated && !strncmp(line, "set duplicates kept ", 20)) {
+		snprintf(set_said, sizeof set_said, "%s", line);
+		snprintf(!strncmp(line + 20, TALK, 64) ? talk_kept : song_kept, 8, "%s", line + 20 + 65);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (duplicated && !strncmp(line, "remove duplicates kept ", 23)) {
+		snprintf(set_said, sizeof set_said, "%s", line);
+		(!strncmp(line + 23, TALK, 64) ? talk_kept : song_kept)[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	/* ITS THREE SETTINGS, the estate's. */
 	{
 		char key[40];
@@ -291,6 +310,27 @@ int main(int argc, char **argv)
 		p->tick_method(1, true);
 		CHECK(!strcmp(set_said, "remove setting estate library/duplicates-by"),
 		      "every way ticked again did not clear the setting");
+		/* A PERSON'S WORD, sec 1705: the talk kept whatever the order says,
+		 * said in its row; the word taken back; the song kept only, said
+		 * first and given when confirmed. */
+		p->choose(2);
+		CHECK(p->keep() && !strcmp(set_said, "set duplicates kept " TALK " this")
+		              && p->rows().value(1).startsWith("  talk.webm (kept, your choice) |"),
+		      "keeping the talk was not asked, or not said in its row");
+		p->choose(1);
+		CHECK(p->keep() && !strcmp(set_said, "remove duplicates kept " TALK)
+		              && p->rows().value(1).startsWith("  song.ogg (kept) |"),
+		      "taking the word back was not asked, or the order did not choose again");
+		p->choose(1);
+		set_said[0] = '\0';
+		CHECK(p->keep_only() && !set_said[0]
+		              && p->notice().startsWith("Keep only song.ogg, and remove the other copy (8.6 MB) from every device"),
+		      "keeping only one acted before it said what would go");
+		CHECK(p->confirm() && !strcmp(set_said, "set duplicates kept " SONG " only")
+		              && p->rows().value(1).startsWith("  song.ogg (kept; the others go) |"),
+		      "keeping only the song was not asked when confirmed, or not said in its row");
+		song_kept[0] = '\0';
+		(void)p->refresh();
 		CHECK(v.minimumSizeHint().width() <= 320, "the duplicates page made the view wider than a 320 px screen");
 	}
 	v.set_kind("");

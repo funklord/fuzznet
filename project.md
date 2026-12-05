@@ -85698,9 +85698,7 @@ copies [FROM]` (a row a copy: root, trump, how, bytes, length, width,
 height, lossless, here, holders), read by
 `fzn_rpc_library_duplicates_said` and `fzn_rpc_library_duplicate_copies`.
 
-**Still owed** (the go run's backlog): keeping another copy of one
-group by a person's word; removing one group's other copies everywhere;
-and the estate's progress view -- what runs long on every host, printing
+**Still owed** (the go run's backlog): the estate's progress view -- what runs long on every host, printing
 and hearing, tags read, kept copies fetched, transfers, imports,
 removals, scrubs -- of which the duplicates' status line is the first
 piece.
@@ -85715,3 +85713,34 @@ leaving the page; rendered and looked at, at 320 px and 900 px.
 count and quietly: "1 more copy is in the library's duplicates." The
 photo view had counted every photograph listed, the copies it hid among
 them; it counts those it shows now. `music_view_test`, `photo_view_test`.
+
+**A person's word on one group**, as dupeGuru's "make selected into
+reference": under the tree, "Keep this copy" keeps the chosen copy
+whatever the order says -- its row says "(kept, your choice)", and the
+button becomes "Let the order choose" to take the word back -- and "Keep
+only this..." says how many other copies and bytes would go from every
+device, and on confirming keeps the chosen one and has the rest removed
+everywhere, even where the estate only lists duplicates ("(kept; the
+others go)").
+
+    set duplicates kept ROOT this|only
+    remove duplicates kept ROOT
+
+The word is a claim of the host it was given on, `kept`, on the copy that
+stays, carrying no holder's capability -- the person may be on a device
+holding none of the copies -- so nothing is recorded of the copies that
+go, and a copy added later to a group kept only goes too, as the person
+said. Saying it of one copy takes back what this host said of the others
+in its group; a word given on another device is that device's, and
+between two copies so chosen the order decides. Each host's remove pass
+honours `only` in every mode but `off`, and logs "as its owner kept that
+copy only". The finder puts a person's word before the order
+(`node/duplicates.c`). `list duplicates copies` rows end with the word,
+`this`, `only` or `-`.
+
+**Tests:** `duplicates_test` (36): a copy kept trumps a lossless one;
+between two kept, the order. `library_view_test` (65): the talk kept,
+said in its row; the word taken back; keeping only one said first and
+given on confirming. `live_duplicates` f2: the JPEG kept trumps its PNG;
+the word taken back; the PNG kept only, and the JPEG -- held up to the
+word -- gone at once, the host saying why, with duplicates only listed.

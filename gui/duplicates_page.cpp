@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QPushButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -41,6 +42,10 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 	m_detail = fzn_plain_label(this);
 	m_detail->setWordWrap(true);
 	m_detail->setAccessibleName(tr("The chosen copy, all that is known of it"));
+	m_keep = new QPushButton(tr("Keep this copy"), this);
+	m_keep->setToolTip(tr("Keep the chosen copy of its group, whatever the order says"));
+	m_keep_only = new QPushButton(tr("Keep only this..."), this);
+	m_keep_only->setToolTip(tr("Keep the chosen copy and remove the group's others from every device"));
 	m_tree->setAccessibleName(tr("The library's duplicates, a group at a time"));
 	m_tree->setRootIsDecorated(true);
 	m_mode = new fzn_combo_box(this);
@@ -82,6 +87,11 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 	col->addWidget(m_status);
 	col->addWidget(m_tree, 1);
 	col->addWidget(m_detail);
+	auto *word_row = new QHBoxLayout;
+	word_row->addWidget(m_keep);
+	word_row->addWidget(m_keep_only);
+	word_row->addStretch(1);
+	col->addLayout(word_row);
 	col->addLayout(mode_row);
 	col->addWidget(m_more);
 	col->addWidget(m_choices);
@@ -90,9 +100,9 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 
 	connect(m_more, &QCheckBox::toggled, [this](bool on) { m_choices->setVisible(on); });
 	/* THE CHOSEN ROW, said whole under the tree. */
-	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
-		m_detail->setText(now ? now->data(0, Qt::UserRole + 1).toString() : QString());
-	});
+	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *, QTreeWidgetItem *) { chosen_changed(); });
+	connect(m_keep, &QPushButton::clicked, [this]() { (void)keep(); });
+	connect(m_keep_only, &QPushButton::clicked, [this]() { (void)keep_only(); });
 	connect(m_mode, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int i) {
 		if (m_reading)
 			return;
@@ -271,6 +281,7 @@ bool fzn_duplicates_page::refresh()
 	/* THE GROUPS, each its copies under it, the kept one first and bold. */
 	m_tree->clear();
 	m_detail->clear();
+	chosen_changed();
 	QTreeWidgetItem *group = nullptr;
 	QByteArray trump;
 	for (const fzn_rpc_duplicate_copy_t &c : got.copies) {
@@ -293,7 +304,12 @@ bool fzn_duplicates_page::refresh()
 			trump = of;
 		}
 		auto *item = new QTreeWidgetItem(group);
-		item->setText(0, root == of ? tr("%1 (kept)").arg(name) : name);
+		item->setText(0, c.kept == 2   ? tr("%1 (kept; the others go)").arg(name)
+		                 : c.kept    ? tr("%1 (kept, your choice)").arg(name)
+		                 : root == of ? tr("%1 (kept)").arg(name)
+		                              : name);
+		item->setData(0, Qt::UserRole + 2, c.kept);
+		item->setData(0, Qt::UserRole + 3, (qulonglong)c.bytes);
 		item->setText(1, c.bytes ? fzn_size_words(c.bytes) : QString());
 		item->setText(2, what_it_is(c, named.second));
 		item->setText(3, c.here ? (c.holders > 1 ? tr("here, and on %1 other(s)").arg(c.holders - 1) : tr("here"))
@@ -304,7 +320,10 @@ bool fzn_duplicates_page::refresh()
 			all.removeAll(QString());
 			item->setData(0, Qt::UserRole + 1,
 			              tr("%1: %2. %3").arg(name, all.join(QStringLiteral("; ")),
-			                                  root == of ? tr("This is the copy kept.")
+			                                  c.kept == 2 ? tr("You chose to keep only this copy; the others go "
+			                                                   "from every device.")
+			                                  : c.kept    ? tr("You chose to keep this copy.")
+			                                  : root == of ? tr("This is the copy kept.")
 			                                             : tr("A copy of %1, which is kept.")
 			                                                       .arg(m_names.value(of).first.isEmpty()
 			                                                                    ? QString::fromLatin1(of.toHex().left(16))
@@ -344,6 +363,72 @@ QStringList fzn_duplicates_page::rows() const
 
 QString fzn_duplicates_page::status() const { return m_status->text(); }
 QString fzn_duplicates_page::detail() const { return m_detail->text(); }
+
+/* THE CHOSEN ROW said whole, and the word a person can give on it. */
+void fzn_duplicates_page::chosen_changed()
+{
+	const QTreeWidgetItem *now = m_tree->currentItem();
+	const bool copy = now && now->parent();
+	const int kept = copy ? now->data(0, Qt::UserRole + 2).toInt() : 0;
+
+	m_detail->setText(now ? now->data(0, Qt::UserRole + 1).toString() : QString());
+	m_keep->setEnabled(copy);
+	m_keep_only->setEnabled(copy && kept != 2);
+	m_keep->setText(kept ? tr("Let the order choose") : tr("Keep this copy"));
+}
+
+bool fzn_duplicates_page::keep()
+{
+	const QTreeWidgetItem *now = m_tree->currentItem();
+
+	if (!now || !now->parent())
+		return false;
+	const QByteArray root = now->data(0, Qt::UserRole).toByteArray();
+	const int kept = now->data(0, Qt::UserRole + 2).toInt();
+
+	if (fzn_rpc_library_duplicate_keep(&m_rpc->c, (const uint8_t *)root.constData(), kept ? 0 : 1) != FZN_RPC_OK) {
+		m_notice->say(tr("Not changed: %1").arg(QString::fromUtf8(m_rpc->c.error)));
+		return false;
+	}
+	refresh();
+	return true;
+}
+
+/* KEEPING ONLY ONE, said first: how many copies, and how many bytes, go
+ * from every device. */
+bool fzn_duplicates_page::keep_only()
+{
+	const QTreeWidgetItem *now = m_tree->currentItem();
+
+	if (!now || !now->parent())
+		return false;
+	const QByteArray root = now->data(0, Qt::UserRole).toByteArray();
+	uint64_t bytes = 0;
+	int others = 0;
+
+	for (int k = 0; k < now->parent()->childCount(); k++) {
+		const QTreeWidgetItem *c = now->parent()->child(k);
+
+		if (c != now) {
+			others++;
+			bytes += c->data(0, Qt::UserRole + 3).toULongLong();
+		}
+	}
+	const QString name = m_names.value(root).first.isEmpty() ? tr("this copy") : m_names.value(root).first;
+	m_notice->offer((others == 1 ? tr("Keep only %1, and remove the other copy (%2) from every device that holds it?")
+	                             : tr("Keep only %1, and remove the %3 other copies (%2) from every device that holds "
+	                                  "them?")
+	                                       .arg(others))
+	                        .arg(name, fzn_size_words(bytes)),
+	                tr("Keep only this"), [this, root]() {
+		                if (fzn_rpc_library_duplicate_keep(&m_rpc->c, (const uint8_t *)root.constData(), 2)
+		                    != FZN_RPC_OK)
+			                m_notice->say(tr("Not changed: %1").arg(QString::fromUtf8(m_rpc->c.error)));
+		                else
+			                refresh();
+	                });
+	return true;
+}
 
 void fzn_duplicates_page::set_narrow(bool narrow)
 {

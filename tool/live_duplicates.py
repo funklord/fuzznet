@@ -30,6 +30,10 @@ library does:
        group round, the JPEG trumping; `library/duplicates-by looks` finds
        no tunes; `library/duplicates off` finds nothing; a contradiction
        (`larger smaller`), a method or a mode there is not, refused
+    f2 a person's word (sec 1705), duplicates listed: the JPEG kept by its
+       word trumps its PNG; the word taken back, the PNG again; the PNG kept
+       only, and within a pass the host removes the JPEG though the estate
+       only lists duplicates
     g  `library/duplicates remove`: within a pass the host removes every
        trumped copy it holds -- the JPEG, the FLAC, the MP3, the copy of the
        other picture -- and keeps every trump and every file in no group;
@@ -249,8 +253,40 @@ def main(argv):
 			print("livecheck: f: the trump order turned a group round, a method chose, off found nothing, "
 			      "and three bad values were refused")
 
+			# f2: A PERSON'S WORD, duplicates listed.
+			expect(sock, "f2", "remove setting estate library/duplicates", "ok")
+			expect(sock, "f2", "set duplicates kept %s this" % jpg, "ok")
+			_, got = groups()
+			if ["looks", jpg, png] not in got:
+				raise failed("f2: the JPEG kept by a person's word did not trump: %r" % got)
+			expect(sock, "f2", "remove duplicates kept %s" % jpg, "ok")
+			_, got = groups()
+			if ["looks", png, jpg] not in got:
+				raise failed("f2: the word taken back, the PNG did not trump again: %r" % got)
+			reply = ask(sock, "set duplicates kept %s this" % ("ab" * 32))
+			if not reply.startswith("error"):
+				raise failed("f2: a file in no group kept answered %r" % reply)
+			# HELD UP TO THE WORD, so its going is the word's doing.
+			if not ask(sock, "get file %s %s" % (jpg, made("out-f2j"))).startswith("ok"):
+				raise failed("f2: the JPEG was not held before the PNG was kept only")
+			expect(sock, "f2", "set duplicates kept %s only" % png, "ok")
+			began = time.monotonic()
+			while ask(sock, "get file %s %s" % (jpg, made("out-f2"))).startswith("ok"):
+				try:
+					os.unlink(made("out-f2"))
+				except OSError:
+					pass
+				if time.monotonic() - began > 40:
+					raise failed("f2: 40 s on, the JPEG of a group kept only by its PNG is still held")
+				time.sleep(0.5)
+			if not ask(sock, "get file %s %s" % (png, made("out-f2p"))).startswith("ok"):
+				raise failed("f2: the PNG kept only went too")
+			started[0].wait_for(re.compile(r"as its owner kept that copy only"), "the host saying why", within=5.0)
+			print("livecheck: f2: a person's word trumped the order and was taken back; kept only, the "
+			      "JPEG went in %.1f s with duplicates only listed" % (time.monotonic() - began))
+
 			# g: remove.
-			trumped = [jpg, flac, mp3, copy]
+			trumped = [flac, mp3, copy]
 			kept = [png, wav, other_picture, other_tune]
 			expect(sock, "g", "set setting estate library/duplicates remove", "ok")
 			began = time.monotonic()

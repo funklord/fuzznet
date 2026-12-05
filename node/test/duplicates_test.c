@@ -109,6 +109,13 @@ static void trumping(void)
 	flac.duration_ms = mp3.duration_ms = 200000;
 	CHECK(fzn_duplicates_compare(&flac, &mp3, o, on) < 0 && fzn_duplicates_compare(&mp3, &flac, o, on) > 0,
 	      "a lossy copy trumped a lossless one");
+	/* A PERSON'S WORD FIRST (sec 1705): the lossy copy they kept trumps,
+	 * and between two kept the order decides again. */
+	mp3.kept = 1;
+	CHECK(fzn_duplicates_compare(&mp3, &flac, o, on) < 0, "a copy a person kept did not trump a lossless one");
+	flac.kept = 2;
+	CHECK(fzn_duplicates_compare(&flac, &mp3, o, on) < 0, "between two kept copies the order did not decide");
+	mp3.kept = flac.kept = 0;
 	/* NOT KNOWN on one side: the next word decides. */
 	mp3.lossless = -1;
 	CHECK(fzn_duplicates_compare(&mp3, &flac, o, on) < 0, "a word one copy does not say decided");

@@ -23253,6 +23253,27 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"duplicates-word-unheard",
+		"node/duplicates.c",
+		"\tif (!a->kept != !b->kept)\n\t\treturn a->kept ? -1 : 1;\n",
+		"",
+		"a copy a person chose to keep is trumped by the order anyway -- sec 1705",
+	),
+	(
+		"duplicates-only-ignored",
+		"node/daemon.c",
+		"(mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)",
+		"(mode != DUPLICATES_REMOVE)",
+		"a group a person kept one copy only of keeps its others while duplicates are listed -- live_duplicates f2, sec 1705",
+	),
+	(
+		"duplicates-page-only-unconfirmed",
+		"gui/duplicates_page.cpp",
+		"\tm_notice->offer((others == 1 ?",
+		"\t(void)fzn_rpc_library_duplicate_keep(&m_rpc->c, (const uint8_t *)root.constData(), 2);\n\tm_notice->offer((others == 1 ?",
+		"keeping one copy only removes the others before the person is told what would go -- sec 1705",
+	),
+	(
 		"duplicates-page-remove-unconfirmed",
 		"gui/duplicates_page.cpp",
 		"\t\tif (i == 1) {\n",
@@ -23269,8 +23290,8 @@ SABOTAGES = [
 	(
 		"duplicates-page-kept-unmarked",
 		"gui/duplicates_page.cpp",
-		"item->setText(0, root == of ? tr(\"%1 (kept)\").arg(name) : name);",
-		"item->setText(0, name);",
+		": root == of ? tr(\"%1 (kept)\").arg(name)",
+		": root == of ? name",
 		"a group's copies are shown with nothing saying which is kept -- sec 1705",
 	),
 	(
@@ -23290,15 +23311,15 @@ SABOTAGES = [
 	(
 		"duplicates-removed-unasked",
 		"node/daemon.c",
-		"\tif (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find(0))\n\t\treturn;\n",
-		"\tif (!files_on || !journal_on || !contact_id || !duplicates_find(0))\n\t\treturn;\n",
+		"|| (mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)\n",
+		"|| 0\n",
 		"a host removes its duplicates though the estate said only to list them -- live_duplicates b, sec 1704",
 	),
 	(
 		"duplicates-trump-removed",
 		"node/daemon.c",
-		"\t\tif (dups.group[i] == i || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK\n",
-		"\t\tif (dups.group[i] != i || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK\n",
+		"\t\tif (dups.group[i] == i || (mode != DUPLICATES_REMOVE",
+		"\t\tif (dups.group[i] != i || (mode != DUPLICATES_REMOVE",
 		"the copy that trumps is removed and the poorer kept -- live_duplicates g, sec 1704",
 	),
 	(

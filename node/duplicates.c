@@ -119,6 +119,9 @@ int fzn_duplicates_compare(const fzn_duplicates_file_t *a, const fzn_duplicates_
 {
 	size_t i;
 
+	/* A PERSON'S WORD FIRST. */
+	if (!a->kept != !b->kept)
+		return a->kept ? -1 : 1;
 	for (i = 0; i < order_n; i++) {
 		int d = 0;
 

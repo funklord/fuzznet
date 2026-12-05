@@ -19595,6 +19595,14 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 			f->height = (uint32_t)whole_number(a->value, a->value_len);
 		} else if (IS("taken")) {
 			f->taken = fnv(a->value, a->value_len);
+		} else if (IS("kept")) {
+			/* A PERSON'S WORD, sec 1705: this copy, or this copy only. */
+			const int word = a->value_len == 4u && !memcmp(a->value, "only", 4u)   ? 2
+			                 : a->value_len == 4u && !memcmp(a->value, "this", 4u) ? 1
+			                                                                         : 0;
+
+			if (word > f->kept)
+				f->kept = word;
 		} else if (IS("musicbrainz_recording") && a->value_len <= FZN_DUPLICATES_ID_MAX) {
 			memcpy(f->recording, a->value, a->value_len);
 			f->recording[a->value_len] = '\0';
@@ -19839,7 +19847,9 @@ static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	size_t lo = 0, hi;
 
-	if (duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find(0))
+	const int mode = duplicates_mode();
+
+	if (mode == DUPLICATES_OFF || !duplicates_find(0))
 		return 0;
 	/* THE FILES ARE IN ROOT ORDER, as they were read. */
 	for (hi = dups.n; lo < hi;) {
@@ -19847,7 +19857,8 @@ static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 		const int d = memcmp(dups.files[mid].root, root, FZN_PUBKEY_LEN);
 
 		if (!d)
-			return dups.group[mid] != mid;
+			return dups.group[mid] != mid
+			       && (mode == DUPLICATES_REMOVE || dups.files[dups.group[mid]].kept == 2);
 		if (d < 0)
 			lo = mid + 1u;
 		else
@@ -19880,7 +19891,9 @@ static void duplicates_tick(void)
 		return;
 	dups_ticking.next = now + DUPLICATES_EVERY_S;
 	dups_ticking.changed = node_catalog.changed;
-	if (!files_on || !journal_on || !contact_id || duplicates_mode() != DUPLICATES_REMOVE || !duplicates_find(0))
+	const int mode = duplicates_mode();
+
+	if (!files_on || !journal_on || !contact_id || mode == DUPLICATES_OFF || !duplicates_find(0))
 		return;
 	for (i = 0; i < dups.n && removed < DUPLICATES_PER_PASS; i++) {
 		fzn_node_file_status_t st;
@@ -19889,7 +19902,10 @@ static void duplicates_tick(void)
 		        trump[2u * FZN_PUBKEY_LEN + 1u];
 		size_t n;
 
-		if (dups.group[i] == i || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK
+		/* EVERY TRUMPED COPY where the estate removes them; where it lists
+		 * them, those of a group a person said to keep one copy only of. */
+		if (dups.group[i] == i || (mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)
+		    || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK
 		    || !st.whole || !duplicates_held(dups.files[dups.group[i]].root))
 			continue;
 		hex_of(dups.files[i].root, FZN_PUBKEY_LEN, hex);
@@ -19901,8 +19917,8 @@ static void duplicates_tick(void)
 		req.arg_len = n;
 		n = files_local_refs(&files, FZN_ORIGIN_SAME_USER, &req, reply, sizeof(reply));
 		if (n >= 2u && !memcmp(reply, "ok", 2u)) {
-			say(FZN_ENTRY_INFO, "library", "removed %.16s..., a duplicate %.16s... trumps, as library/duplicates says",
-			    hex, trump);
+			say(FZN_ENTRY_INFO, "library", "removed %.16s..., a duplicate %.16s... trumps, as %s", hex, trump,
+			    mode == DUPLICATES_REMOVE ? "library/duplicates says" : "its owner kept that copy only");
 			removed++;
 		}
 	}
@@ -19977,9 +19993,10 @@ static size_t duplicates_said(char *reply, size_t cap)
 
 /* `list duplicates copies [FROM]`: ok COPIES FROM ROW..., a row a copy in
  * the groups' order -- ROOT,TRUMP,HOW,BYTES,DURATION_MS,WIDTH,HEIGHT,
- * LOSSLESS,HERE,HOLDERS, LOSSLESS 1, 0 or - where its kind does not say,
- * HERE 1 where it is whole on this host -- what a person compares two
- * copies by, beside their names and kinds the library lists. */
+ * LOSSLESS,HERE,HOLDERS,KEPT, LOSSLESS 1, 0 or - where its kind does not
+ * say, HERE 1 where it is whole on this host, KEPT a person's word (this,
+ * only, or -) -- what a person compares two copies by, beside their names
+ * and kinds the library lists. */
 static size_t duplicates_copies(size_t from, char *reply, size_t cap)
 {
 	static const char *const how[] = { "", "recording", "sound", "", "looks" };
@@ -19998,11 +20015,11 @@ static size_t duplicates_copies(size_t from, char *reply, size_t cap)
 
 		hex_of(f->root, FZN_PUBKEY_LEN, hex);
 		hex_of(t->root, FZN_PUBKEY_LEN, trump);
-		len = (size_t)snprintf(row, sizeof(row), " %s,%s,%s,%llu,%llu,%u,%u,%s,%d,%zu", hex, trump,
+		len = (size_t)snprintf(row, sizeof(row), " %s,%s,%s,%llu,%llu,%u,%u,%s,%d,%zu,%s", hex, trump,
 		                       how[dups.how[dups.rows[i]] & 7u], (unsigned long long)f->bytes,
 		                       (unsigned long long)f->duration_ms, f->width, f->height,
 		                       f->lossless > 0 ? "1" : f->lossless == 0 ? "0" : "-", here,
-		                       duplicates_holders(f->root));
+		                       duplicates_holders(f->root), f->kept == 2 ? "only" : f->kept ? "this" : "-");
 		if (n + len + 2u > cap)
 			break;
 		memcpy(reply + n, row, len);
@@ -20013,6 +20030,98 @@ static size_t duplicates_copies(size_t from, char *reply, size_t cap)
 	return n;
 }
 
+/* Whether this host has a live claim of `name` about `root`. */
+static int catalog_says_own(const uint8_t root[FZN_PUBKEY_LEN], const char *name)
+{
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, name_len = strlen(name);
+
+	if (!contact_id)
+		return 0;
+	if (n > set_cap) {
+		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+		if (!more)
+			return 0;
+		set = more;
+		set_cap = n;
+	}
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	for (i = 0; i < n && i < set_cap; i++)
+		if (set[i].live && set[i].issuer_len == FZN_PUBKEY_LEN
+		    && !memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) && set[i].name_len == name_len
+		    && !memcmp(set[i].name, name, name_len))
+			return 1;
+	return 0;
+}
+
+/* This host's own claim of `name` about `root` taken back, where it made
+ * one: 1 where it did. */
+static int duplicates_unsay(const uint8_t root[FZN_PUBKEY_LEN], const char *name)
+{
+	if (!catalog_says_own(root, name))
+		return 0;
+	return fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM, contact_id->sign,
+	                                  FZN_CATALOG_RETRACT_KIND, root, (const uint8_t *)name, strlen(name), wall_ms(),
+	                                  NULL)
+	       == FZN_NODE_JOURNAL_OK;
+}
+
+/* A PERSON'S WORD ON ONE GROUP, sec 1705, as dupeGuru's "make this the
+ * reference":
+ *
+ *     set duplicates kept ROOT this|only   this copy is kept, whatever the
+ *                                          order says; `only` and its
+ *                                          group's other copies are removed
+ *                                          on every device, listed or not
+ *     remove duplicates kept ROOT          the word taken back
+ *
+ * A claim of this host's on the copy kept, `kept`, carrying no holder's
+ * capability -- the person may be on a device that holds none of them --
+ * so it lives on the file that stays and nothing is recorded of those that
+ * go. Saying it of one copy takes back what this host said of the others
+ * in its group. */
+static size_t duplicates_keep(const uint8_t *at, size_t left, int set, char *reply, size_t cap)
+{
+	const uint8_t *w;
+	size_t w_len, i, k;
+	uint8_t root[FZN_PUBKEY_LEN];
+	const char *word = NULL;
+
+	if (!next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "kept", 4u) != 0
+	    || !next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root))
+		return (size_t)snprintf(reply, cap, "malformed set duplicates kept ROOT this|only, remove duplicates kept ROOT\n");
+	if (set) {
+		if (!next_word(&at, &left, &w, &w_len) || left || (w_len != 4u)
+		    || (memcmp(w, "this", 4u) != 0 && memcmp(w, "only", 4u) != 0))
+			return (size_t)snprintf(reply, cap, "malformed set duplicates kept ROOT this|only\n");
+		word = w[0] == 't' ? "this" : "only";
+	} else if (left) {
+		return (size_t)snprintf(reply, cap, "malformed remove duplicates kept ROOT\n");
+	}
+	if (!duplicates_find(1))
+		return (size_t)snprintf(reply, cap, "error no memory\n");
+	for (i = 0; i < dups.n && memcmp(dups.files[i].root, root, FZN_PUBKEY_LEN); i++)
+		;
+	if (i == dups.n)
+		return (size_t)snprintf(reply, cap, "error that file is in no group of duplicates\n");
+	catalog_hushed = 1;
+	/* ONE WORD A GROUP from this host: the others' taken back first. */
+	for (k = 0; set && k < dups.n; k++)
+		if (k != i && dups.group[k] == dups.group[i])
+			(void)duplicates_unsay(dups.files[k].root, "kept");
+	(void)duplicates_unsay(root, "kept");
+	if (set && !catalog_put_as(root, "kept", word, 4u, FZN_CATALOG_CAP_NONE)) {
+		catalog_hushed = 0;
+		return (size_t)snprintf(reply, cap, "error the word was not written\n");
+	}
+	index_catalog();
+	catalog_hushed = 0;
+	journal_pushed = 1;
+	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static const char *const how[] = { "", "recording", "sound", "", "looks" };
@@ -20021,7 +20130,8 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 	int copies = 0;
 
 	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 10u || memcmp(w, "duplicates", 10u) != 0
-	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_GET))
+	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET
+	        && request->parsed != FZN_VERB_REMOVE))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied the catalogue needs this node's own user\n");
@@ -20029,6 +20139,8 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 		return (size_t)snprintf(reply, cap, "error this node keeps no catalogue of files\n");
 	if (request->parsed == FZN_VERB_GET)
 		return left ? (size_t)snprintf(reply, cap, "malformed get duplicates\n") : duplicates_said(reply, cap);
+	if (request->parsed == FZN_VERB_SET || request->parsed == FZN_VERB_REMOVE)
+		return duplicates_keep(at, left, request->parsed == FZN_VERB_SET, reply, cap);
 	if (next_word(&at, &left, &w, &w_len) && w_len == 6u && !memcmp(w, "copies", 6u)) {
 		copies = 1;
 		w_len = 0;

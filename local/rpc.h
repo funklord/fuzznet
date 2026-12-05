@@ -323,6 +323,7 @@ typedef struct fzn_rpc_duplicate_copy {
 	uint32_t width, height;
 	int lossless, here;
 	size_t holders;
+	int kept; /* a person's word: 0 none, 1 this copy, 2 this copy only */
 } fzn_rpc_duplicate_copy_t;
 /* A page of the copies from the `from`th, every group's in turn, its trump
  * first, each handed to `each` until it answers 0; *total and *next as
@@ -330,6 +331,11 @@ typedef struct fzn_rpc_duplicate_copy {
 typedef int (*fzn_rpc_duplicate_copy_fn)(void *ctx, const fzn_rpc_duplicate_copy_t *copy);
 int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, size_t *next,
                                      fzn_rpc_duplicate_copy_fn each, void *ctx);
+
+/* A PERSON'S WORD ON ONE GROUP, sec 1705: `kept` 1 keeps the copy at
+ * `root` whatever the order says; 2 keeps it and has its group's other
+ * copies removed on every device; 0 takes the word back. */
+int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept);
 
 /* THE COPIES ANOTHER TRUMPS, sec 1704: every root of every duplicate group
  * but the group's trump, into *roots -- *n of them, the caller's to free,

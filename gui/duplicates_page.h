@@ -34,6 +34,7 @@
 #include <QWidget>
 
 class QCheckBox;
+class QPushButton;
 class QLabel;
 class QTreeWidget;
 class fzn_combo_box;
@@ -71,6 +72,11 @@ public:
 	/* ON A PHONE'S WIDTH, the size and where give way to the line under the
 	 * tree, which says all of the copy chosen; the library view says when. */
 	void set_narrow(bool narrow);
+	/* A PERSON'S WORD ON THE CHOSEN COPY, sec 1705: kept whatever the order
+	 * says, or taken back where it was; kept only, its group's other copies
+	 * removed everywhere once confirmed. false where no copy is chosen. */
+	bool keep();
+	bool keep_only();
 	/* Choose a row by its place among rows(), and what the line says of it. */
 	void choose(int row);
 	QString detail() const;
@@ -84,6 +90,9 @@ private:
 	QLabel *m_status;
 	QTreeWidget *m_tree;
 	QLabel *m_detail;
+	QPushButton *m_keep;
+	QPushButton *m_keep_only;
+	void chosen_changed();
 	fzn_combo_box *m_mode;
 	QCheckBox *m_more;
 	QWidget *m_choices;
