@@ -1,0 +1,192 @@
+/*
+ * The estate's long work, as a person looks in on it: work_view.h,
+ * project.md sec 1705.
+ */
+#include "work_view.h"
+#include "phone_layout.h"
+#include "plain_label.h"
+#include "rpc_ask.h"
+
+#include <QDateTime>
+#include <QFont>
+#include <QHeaderView>
+#include <QLabel>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+#include <string.h>
+
+fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+{
+	fzn_phone_layout_watch(this);
+	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
+	m_tree = new QTreeWidget(this);
+	m_tree->setColumnCount(3);
+	m_tree->setHeaderLabels({ tr("Work"), tr("How far"), tr("Since") });
+	m_tree->setAccessibleName(tr("What each device of the estate is doing that runs long"));
+	m_tree->header()->setStretchLastSection(false);
+	m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+	m_tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+	m_tree->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+	auto *again = new QPushButton(tr("Refresh"), this);
+	again->setAccessibleName(tr("Ask every device again"));
+	auto *col = new QVBoxLayout(this);
+	col->addWidget(m_status);
+	col->addWidget(m_tree, 1);
+	col->addWidget(again);
+	connect(again, &QPushButton::clicked, [this]() { (void)refresh(); });
+}
+
+fzn_work_view::~fzn_work_view() { delete m_rpc; }
+
+/* A KIND OF WORK in a person's words, its own words where this client does
+ * not know it. */
+static QString kind_words(const char *kind, const QString &what)
+{
+	if (!strcmp(kind, "looking"))
+		return QObject::tr("Looking at the library");
+	if (!strcmp(kind, "keeping"))
+		return QObject::tr("Keeping a copy of %1").arg(what);
+	if (!strcmp(kind, "fetching"))
+		return QObject::tr("Fetching %1").arg(what);
+	if (!strcmp(kind, "removing"))
+		return QObject::tr("Removing copies another copy trumps");
+	return what.isEmpty() ? QString::fromUtf8(kind) : what;
+}
+
+/* HOW FAR, as a person reads it: a share where the whole is known, with its
+ * count; files counted as files, pieces of a file as a share alone. */
+static QString how_far(const fzn_rpc_job_t &j)
+{
+	if (!j.total)
+		return QString();
+	const int per = (int)(j.done * 100u / j.total);
+	if (!strcmp(j.unit, "files"))
+		return j.done ? QObject::tr("%1% (%2 of %3)").arg(per).arg(j.done).arg(j.total)
+		              : QObject::tr("%n waiting", nullptr, (int)j.total);
+	return QObject::tr("%1%").arg(per);
+}
+
+/* SINCE WHEN, in minutes or hours ago. */
+static QString since_words(uint64_t since)
+{
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+
+	if (!since || (qint64)since > now)
+		return QString();
+	const qint64 ago = now - (qint64)since;
+	return ago < 60 ? QObject::tr("just now") : ago < 3600 ? QObject::tr("%1 min").arg(ago / 60)
+	                                                       : QObject::tr("%1 h").arg(ago / 3600);
+}
+
+struct device_jobs {
+	QTreeWidgetItem *device;
+	int count;
+};
+
+static int one_job(void *ctx, const fzn_rpc_job_t *j)
+{
+	struct device_jobs *d = (struct device_jobs *)ctx;
+	auto *item = new QTreeWidgetItem(d->device);
+
+	item->setText(0, kind_words(j->kind, QString::fromUtf8(j->what)));
+	item->setText(1, how_far(*j));
+	item->setText(2, since_words(j->since));
+	item->setToolTip(0, item->text(0));
+	d->count++;
+	return 1;
+}
+
+bool fzn_work_view::refresh()
+{
+	auto *siblings = new fzn_rpc_sibling_list_resp_t;
+	int running = 0, busy = 0;
+	bool answered = true;
+
+	m_tree->clear();
+	memset(siblings, 0, sizeof(*siblings));
+	/* THIS DEVICE FIRST, then each of the estate's others. */
+	const bool known = fzn_rpc_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
+	for (int k = -1; k < (known ? (int)siblings->count : 0); k++) {
+		const uint8_t *host = k < 0 ? nullptr : siblings->entries[k].host_pubkey;
+		struct device_jobs d = { new QTreeWidgetItem(m_tree), 0 };
+		QFont bold = d.device->font(0);
+
+		bold.setBold(true);
+		d.device->setFont(0, bold);
+		d.device->setText(0, k < 0 ? tr("This device")
+		                           : siblings->entries[k].name_len
+		                                     ? QString::fromUtf8(siblings->entries[k].name,
+		                                                         (int)siblings->entries[k].name_len)
+		                                     : tr("A device %1").arg(QString::fromLatin1(
+		                                               QByteArray((const char *)host, 4).toHex())));
+		d.device->setFirstColumnSpanned(true);
+		if (fzn_rpc_jobs(&m_rpc->c, host, one_job, &d) != FZN_RPC_OK) {
+			/* NOT REACHED is said, not left out. */
+			if (k < 0)
+				answered = m_rpc->c.answered;
+			auto *item = new QTreeWidgetItem(d.device);
+			item->setText(0, k < 0 ? tr("Not answering") : tr("Not reached"));
+			d.device->setExpanded(true);
+			continue;
+		}
+		if (!d.count) {
+			auto *item = new QTreeWidgetItem(d.device);
+			item->setText(0, tr("Nothing running"));
+		}
+		running += d.count;
+		busy += d.count ? 1 : 0;
+		d.device->setExpanded(true);
+	}
+	delete siblings;
+	m_summary = !running   ? QString()
+	            : busy > 1 ? tr("Working: %1 things on %2 devices").arg(running).arg(busy)
+	            : running > 1 ? tr("Working: %1 things").arg(running)
+	                          : tr("Working: 1 thing");
+	m_status->setText(running ? m_summary + QStringLiteral(".") : tr("Nothing is running anywhere."));
+	return answered;
+}
+
+QString fzn_work_view::summary() const { return m_summary; }
+QString fzn_work_view::status() const { return m_status->text(); }
+
+QStringList fzn_work_view::rows() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_tree->topLevelItemCount(); i++) {
+		const QTreeWidgetItem *d = m_tree->topLevelItem(i);
+
+		out << d->text(0);
+		for (int k = 0; k < d->childCount(); k++) {
+			const QTreeWidgetItem *j = d->child(k);
+			QStringList cells({ j->text(0) });
+
+			if (!j->text(1).isEmpty())
+				cells << j->text(1);
+			out << QStringLiteral("  ") + cells.join(QStringLiteral(" | "));
+		}
+	}
+	return out;
+}
+
+void fzn_work_view::set_narrow(bool narrow)
+{
+	m_narrow_pinned = true;
+	m_narrow = narrow;
+	m_tree->setColumnHidden(2, narrow);
+}
+
+void fzn_work_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	if (!m_narrow_pinned && fzn_phone_layout(event->size().width()) != m_narrow) {
+		m_narrow = !m_narrow;
+		m_tree->setColumnHidden(2, m_narrow);
+	}
+}

@@ -1,0 +1,82 @@
+/*
+ * work_view_test -- the estate's long work on a widget (sec 1705), against
+ * a scripted node behind the ask callback: this device looking at its
+ * library, a sibling fetching a film; each said with how far it has got;
+ * the quiet summary a host shows; a sibling not reached said so, not left
+ * out; nothing running anywhere said, the summary then empty; and the view
+ * no wider than a 320 px screen.
+ */
+
+#include "../work_view.h"
+
+#include <QApplication>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                                   \
+	do {                                                                                \
+		checks++;                                                                   \
+		if (!(cond)) {                                                              \
+			failures++;                                                         \
+			fprintf(stderr, "  FAIL work_view_test.cpp:%d: %s\n", __LINE__, what); \
+		}                                                                           \
+	} while (0)
+
+#define LAPTOP "aaaa000000000000000000000000000000000000000000000000000000000000"
+
+static int idle, laptop_gone;
+
+static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	if (!strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 " LAPTOP ",-,1,0,laptop\n");
+	if (!strcmp(line, "rrpc jobs"))
+		return (size_t)snprintf(reply, cap, idle ? "ok none%%0a\n"
+		                                         : "ok looking%%2012%%2030%%20files%%200%%20x%%0a\n");
+	if (!strcmp(line, "rrpc jobs at " LAPTOP)) {
+		if (laptop_gone)
+			return (size_t)snprintf(reply, cap, "error the host did not answer\n");
+		return (size_t)snprintf(reply, cap, idle ? "ok none%%0a\n"
+		                                         : "ok fetching%%2050%%20200%%20leaves%%200%%20film.mkv%%0a\n");
+	}
+	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	QApplication app(argc, argv);
+	fzn_work_view v(node, nullptr);
+
+	CHECK(v.refresh()
+	              && v.rows() == QStringList({ "This device", "  Looking at the library | 40% (12 of 30)",
+	                                           "laptop", "  Fetching film.mkv | 25%" }),
+	      "each device's work was not listed under it, with how far it has got");
+	if (failures)
+		for (const QString &r : v.rows())
+			fprintf(stderr, "    %s\n", r.toUtf8().constData());
+	CHECK(v.summary() == "Working: 2 things on 2 devices" && v.status() == "Working: 2 things on 2 devices.",
+	      "the quiet summary did not say how much runs where");
+	/* A SIBLING NOT REACHED, said and not left out. */
+	laptop_gone = 1;
+	CHECK(v.refresh() && v.rows().value(2) == "laptop" && v.rows().value(3) == "  Not reached"
+	              && v.summary() == "Working: 1 thing",
+	      "a device not reached was left out, or counted as working");
+	laptop_gone = 0;
+	/* NOTHING RUNNING ANYWHERE: said, and nothing for a host to show. */
+	idle = 1;
+	CHECK(v.refresh() && v.summary().isEmpty() && v.status() == "Nothing is running anywhere."
+	              && v.rows() == QStringList({ "This device", "  Nothing running", "laptop", "  Nothing running" }),
+	      "nothing running was not said, or left a summary to show");
+	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
+	if (failures) {
+		fprintf(stderr, "gui work_view_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("gui work_view_test: all %d checks passed\n", checks);
+	return 0;
+}

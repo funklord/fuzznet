@@ -23253,6 +23253,27 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"jobs-looking-unsaid",
+		"node/daemon.c",
+		"\tif (sound_waiting || sound_pid > 0)\n\t\tat = jobs_line(out, cap, at, \"looking\"",
+		"\tif (0)\n\t\tat = jobs_line(out, cap, at, \"looking\"",
+		"a host looking at a thousand files says it is doing nothing -- live_duplicates a, sec 1705",
+	),
+	(
+		"work-view-unreached-dropped",
+		"gui/work_view.cpp",
+		"\t\t\tauto *item = new QTreeWidgetItem(d.device);\n\t\t\titem->setText(0, k < 0 ? tr(\"Not answering\") : tr(\"Not reached\"));\n",
+		"",
+		"a device not reached shows as a name with nothing under it, as though idle -- sec 1705",
+	),
+	(
+		"jobs-none-unread",
+		"local/rpc.c",
+		"\t\tif (!strcmp(line, \"none\")) continue;\n",
+		"",
+		"a host with nothing running is read as a host whose answer did not parse -- sec 1705",
+	),
+	(
 		"duplicates-word-unheard",
 		"node/duplicates.c",
 		"\tif (!a->kept != !b->kept)\n\t\treturn a->kept ? -1 : 1;\n",

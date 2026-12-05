@@ -26,6 +26,9 @@ pulling from A.
        `library/duplicates remove` set and B keeping photos too, A removes
        its JPEG, B ends holding the PNG and not the JPEG, and A keeps the
        PNG. Skipped without an ffmpeg program to make the pictures
+    i  the estate's progress view's question (sec 1705): B asks A's `jobs`
+       by A's host key and is answered, a line a job or "none", each line
+       KIND DONE TOTAL UNIT SINCE WHAT; and B's own
 
 Needs the faults build, `make fuzznetd-faults`: phase d shortens the idle
 time a streamed copy is kept to two seconds (FZN_TEST_STREAM_IDLE_S).
@@ -42,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -226,6 +230,20 @@ def main(argv):
 				      and not ask(socks["a"], "get file " + jpg).startswith("ok ") and whole("a", png), "h")
 				print("livecheck: h: with library/duplicates remove, A removed its JPEG; B holds the PNG "
 				      "and not its trumped copy")
+
+			# i: ONE HOST ASKING ANOTHER FOR ITS LONG WORK, sec 1705.
+			a_key = ask(socks["a"], "get identity").split()[2]
+			for who, line in (("b", "rrpc jobs at " + a_key), ("b", "rrpc jobs")):
+				reply = ask(socks[who], line).strip()
+				if not reply.startswith("ok "):
+					raise failed("i: %s answered %r" % (line, reply))
+				text = urllib.parse.unquote(reply[3:])
+				for job in text.splitlines():
+					f = job.split(" ", 5)
+					if job != "none" and (len(f) < 6 or not (f[1] + f[2] + f[4]).isdigit()
+					                      or f[3] not in ("files", "bytes", "leaves")):
+						raise failed("i: %s answered a line %r that is no job" % (line, job))
+			print("livecheck: i: B asked A's jobs by A's key, and its own, each answered a job a line")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

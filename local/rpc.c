@@ -5987,6 +5987,42 @@ int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB
 	return fzn_rpc_node(c, kept ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
+int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void *ctx) {
+	char arg[96];
+	const char *rest = NULL;
+	size_t rest_len = 0, len = 0;
+	static uint8_t text[8192];
+	int n = snprintf(arg, sizeof arg, "jobs");
+	if (!each) return fail(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the jobs to");
+	if (host) {
+		n += snprintf(arg + n, sizeof arg - (size_t)n, " at ");
+		for (size_t i = 0; i < 32; i++) n += snprintf(arg + n, sizeof arg - (size_t)n, "%02x", host[i]);
+	}
+	const int rc = fzn_rpc_node(c, "rrpc", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	/* THE ANSWER, ESCAPED AS A WORD: a line a job. */
+	while (rest_len && (rest[rest_len - 1] == '\n' || rest[rest_len - 1] == ' ')) rest_len--;
+	if (!fzn_unescape((const uint8_t *)rest, rest_len, text, sizeof text - 1, &len)) return unreadable(c);
+	text[len] = '\0';
+	for (char *line = (char *)text, *next; line && *line; line = next) {
+		fzn_rpc_job_t job;
+		unsigned long long done = 0, total = 0, since = 0;
+		int used = 0;
+		next = strchr(line, '\n');
+		if (next) *next++ = '\0';
+		if (!strcmp(line, "none")) continue;
+		memset(&job, 0, sizeof job);
+		if (sscanf(line, "%15s %llu %llu %15s %llu %n", job.kind, &done, &total, job.unit, &since, &used) < 5 || !used)
+			return unreadable(c);
+		job.done = done;
+		job.total = total;
+		job.since = since;
+		snprintf(job.what, sizeof job.what, "%s", line + used);
+		if (!each(ctx, &job)) break;
+	}
+	return FZN_RPC_OK;
+}
+
 struct trumped_read {
 	uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN];
 	size_t n, cap;

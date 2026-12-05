@@ -59,6 +59,7 @@
 #include "../forks_view.h"
 #include "../library_view.h"
 #include "../duplicates_page.h"
+#include "../work_view.h"
 #include "../rpc_ask.h"
 #include "../music_view.h"
 #include "../photo_view.h"
@@ -383,6 +384,9 @@ static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 0 off 30 0 0 0 0\n");
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %064d %064d\n", 0, 0);
+	/* NO LONG WORK, sec 1705. */
+	if (!strcmp(line, "rrpc jobs"))
+		return (size_t)snprintf(reply, cap, "ok none%%0a\n");
 	/* NOTHING LOOKED AT, NO DUPLICATES, sec 1704. */
 	if (!strcmp(line, "get duplicates"))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0 0 0 0\n");
@@ -459,6 +463,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_gui_rpc_init(&duplicates_rpc, empty_node, nullptr);
 	fzn_duplicates_page duplicates_p(&duplicates_rpc);
 	(void)duplicates_p.refresh();
+	fzn_work_view work_v(empty_node, nullptr);
+	(void)work_v.refresh();
 	fzn_music_view music_v(empty_node, nullptr);
 	music_v.answer_binary(empty_binary, nullptr);
 	(void)music_v.refresh();
@@ -801,6 +807,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "library_view", &library_v, "The library is empty." },
 			/* NOTHING LOOKED AT YET IS SAID, and no duplicates (sec 1704). */
 			{ "duplicates_page", &duplicates_p, "No media files yet. No duplicates found." },
+			/* NOTHING RUNNING ANYWHERE IS SAID (sec 1705). */
+			{ "work_view", &work_v, "Nothing is running anywhere." },
 			/* NO MUSIC, NO PHOTOGRAPH YET IS SAID (secs 1449, 1450). */
 			{ "music_view", &music_v, "No music is catalogued yet." },
 			{ "photo_view", &photo_v, "No photograph is catalogued yet." },

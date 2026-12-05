@@ -12,7 +12,9 @@ library does:
        20261205T1854Z), so `make livecheck-san` runs this script too
     a  a picture as PNG, the same picture saved again a quarter the size as
        a poor JPEG, and another picture; a tune as WAV, the same tune as FLAC
-       and as MP3, and another tune -- each printed (`add sound from 0`)
+       and as MP3, and another tune -- each printed (`add sound from 0`); and
+       while they are, the host's `jobs` (sec 1705) says it is looking at
+       the library, so many of the seven done
     b  `list duplicates` answers two groups: `looks`, the PNG trumping its
        JPEG (lossless, and more pixels); `sound`, a lossless copy trumping,
        the MP3 last -- and neither other picture nor other tune in any
@@ -178,8 +180,15 @@ def main(argv):
 				return 0
 			if not reply.startswith("ok "):
 				raise failed("a: add sound from 0 answered %r" % reply)
+			# THE LOOKING SEEN WHILE IT RUNS: seven files take seconds.
+			jobs = urllib.parse.unquote(ask(sock, "rrpc jobs").strip()[3:])
+			looking = [j.split(" ", 5) for j in jobs.splitlines() if j.startswith("looking ")]
+			if len(looking) != 1 or looking[0][3] != "files" or int(looking[0][2]) < 2 \
+			   or int(looking[0][1]) > int(looking[0][2]):
+				raise failed("a: while seven files were looked at, jobs said %r" % jobs)
 			printed(every, "a")
-			print("livecheck: a: seven files put and printed")
+			print("livecheck: a: seven files put and printed, the looking seen as a job meanwhile (%s of %s)"
+			      % (looking[0][1], looking[0][2]))
 
 			# b: two groups.
 			total, got = groups()

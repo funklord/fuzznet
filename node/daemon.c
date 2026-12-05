@@ -18768,6 +18768,10 @@ static int sound_fd = -1;
 static time_t sound_began;
 static uint8_t sound_root[FZN_PUBKEY_LEN];
 static int sound_kind, sound_turn; /* the one in the child: SOUND_*, its EXIF orientation */
+/* THIS RUN OF THE QUEUE, for the estate's progress view (sec 1705): when it
+ * began from empty, and how many it has finished since. */
+static uint64_t sound_run_began;
+static size_t sound_run_done;
 static char sound_path[FZN_NODE_SHELF_DIR_MAX + 16u];
 /* AcoustID's key, as `media/acoustid` says it now, and where it is asked:
  * read before each child, which takes copies. */
@@ -18906,6 +18910,10 @@ static int sound_queue(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	if (!sound_wanted(root))
 		return 0;
+	if (!sound_waiting && sound_pid < 0) {
+		sound_run_began = wall_clock();
+		sound_run_done = 0;
+	}
 	if (sound_waiting == sound_cap) {
 		size_t cap = sound_cap ? sound_cap * 2u : 64u;
 		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(sound_line, cap * sizeof(*more));
@@ -19344,6 +19352,7 @@ static void sound_tick(void)
 		close(sound_fd);
 		sound_fd = -1;
 		sound_pid = -1;
+		sound_run_done++;
 		(void)unlink(sound_path); /* the child's, where it ended before removing it */
 	}
 	if (!sound_waiting && sound_pid < 0 && files_on && journal_on && contact_id)
@@ -20714,9 +20723,116 @@ static void keep_tick(void)
 			return;
 	}
 }
+
+/* ---- this host's long work, for the estate's progress view, sec 1705 ------------
+ *
+ * The `jobs` procedure: a line a piece of work that may run long --
+ *
+ *     KIND DONE TOTAL UNIT SINCE WHAT
+ *
+ * KIND `looking` (files printed and heard, sec 1704), `keeping` (a copy
+ * library/keep fetches, sec 1473), `fetching` (a file asked for, arriving),
+ * `removing` (copies another trumps, waiting to go); DONE and TOTAL in UNIT
+ * (`files`, `bytes` or `leaves`); SINCE the wall-clock second it began, 0
+ * where not known; WHAT a person's words for it. Read from what the host
+ * already counts, so asking changes nothing; a GUI node asks each host of
+ * the estate (`rrpc jobs at HOST`) and shows them together, quietly. */
+#define JOBS_FETCHING_MAX 32u
+
+static size_t jobs_line(char *out, size_t cap, size_t at, const char *kind, uint64_t done, uint64_t total,
+                        const char *unit, uint64_t since, const char *what)
+{
+	int n;
+
+	if (at >= cap)
+		return at;
+	n = snprintf(out + at, cap - at, "%s %llu %llu %s %llu %s\n", kind, (unsigned long long)done,
+	             (unsigned long long)total, unit, (unsigned long long)since, what);
+	return n > 0 && at + (size_t)n < cap ? at + (size_t)n : at;
+}
+
+/* A file's name for a person, its root's first hex where it has none. */
+static void jobs_name(const uint8_t root[FZN_PUBKEY_LEN], char *out, size_t cap)
+{
+	size_t i;
+
+	if (!catalog_first(root, "name", out, cap)) {
+		hex_of(root, 8u, out);
+		return;
+	}
+	/* ONE LINE A JOB: a name's line break would start another. */
+	for (i = 0; out[i]; i++)
+		if (out[i] == '\n' || out[i] == '\r')
+			out[i] = ' ';
+}
+
+static size_t jobs_said(char *out, size_t cap)
+{
+	static uint8_t (*roots)[FZN_BLOB_HASH_LEN];
+	static size_t roots_cap;
+	fzn_node_file_status_t st;
+	char name[FZN_NODE_CATALOG_VALUE_MAX + 1u];
+	size_t at = 0, held = 0, i, shown = 0;
+	int mode;
+
+	if (!files_on || !contact_id)
+		return 0;
+	/* LOOKING: printing and hearing, this run of the queue. */
+	if (sound_waiting || sound_pid > 0)
+		at = jobs_line(out, cap, at, "looking", sound_run_done,
+		               sound_run_done + sound_waiting + (sound_pid > 0 ? 1u : 0u), "files", sound_run_began,
+		               "looking at the library's pictures, tunes and videos");
+	/* KEEPING: the one copy library/keep is fetching. */
+	if (kept_copies.fetching && fzn_node_files_status(&files, kept_copies.root, &st) == FZN_NODE_FILES_OK
+	    && !st.whole) {
+		jobs_name(kept_copies.root, name, sizeof(name));
+		at = jobs_line(out, cap, at, "keeping", st.held, st.total, "leaves", kept_copies.since, name);
+	}
+	/* FETCHING: every other file asked for and arriving, the first few. */
+	if (fzn_node_files_list(&files, NULL, 0u, &held) == FZN_NODE_FILES_OK && held) {
+		if (held > roots_cap) {
+			uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(roots, held * sizeof(*more));
+
+			if (more) {
+				roots = more;
+				roots_cap = held;
+			}
+		}
+		if (roots_cap && fzn_node_files_list(&files, roots, roots_cap, &held) == FZN_NODE_FILES_OK)
+			for (i = 0; i < held && i < roots_cap && shown < JOBS_FETCHING_MAX; i++) {
+				if (fzn_node_files_status(&files, roots[i], &st) != FZN_NODE_FILES_OK || st.whole || !st.wanted
+				    || (kept_copies.fetching && !memcmp(roots[i], kept_copies.root, FZN_PUBKEY_LEN)))
+					continue;
+				jobs_name(roots[i], name, sizeof(name));
+				at = jobs_line(out, cap, at, "fetching", st.held, st.total, "leaves", 0u, name);
+				shown++;
+			}
+	}
+	/* REMOVING: copies another trumps, held here, waiting for the pass. */
+	mode = duplicates_mode();
+	if (mode != DUPLICATES_OFF && duplicates_find(0)) {
+		size_t waiting = 0;
+
+		for (i = 0; i < dups.n; i++)
+			waiting += dups.group[i] != i
+			           && (mode == DUPLICATES_REMOVE || dups.files[dups.group[i]].kept == 2)
+			           && fzn_node_files_status(&files, dups.files[i].root, &st) == FZN_NODE_FILES_OK && st.whole;
+		if (waiting)
+			at = jobs_line(out, cap, at, "removing", 0u, waiting, "files", 0u,
+			               "removing copies another copy trumps");
+	}
+	return at;
+}
 #else
 static void keep_tick(void)
 {
+}
+
+static size_t jobs_said(char *out, size_t cap)
+{
+	(void)out;
+	(void)cap;
+	return 0;
 }
 
 static void stream_mark(const uint8_t root[FZN_PUBKEY_LEN])
@@ -21416,9 +21532,27 @@ static size_t object_call(void *ctx, const uint8_t *caller, const fzn_peer_t *pe
 
 /* FUZZNET'S OWN PROCEDURES, sec 866: asked before an extension's, so no
  * extension's name hides one. */
+/* `jobs`, sec 1705: this host's long work, a line each, for the estate's
+ * progress view. Asking changes nothing. */
+static size_t jobs_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args,
+                        size_t args_len, uint8_t *answer, size_t cap)
+{
+	size_t n;
+
+	(void)ctx;
+	(void)caller;
+	(void)peer;
+	(void)args;
+	(void)args_len;
+	n = jobs_said((char *)answer, cap);
+	/* NOTHING RUNNING is an answer too: a line saying so, never empty. */
+	return n ? n : (size_t)snprintf((char *)answer, cap, "none\n");
+}
+
 static const fzn_daemon_procedure_t builtin_procedures[] = {
 	{ "events", events_call, NULL },
 	{ "object", object_call, NULL },
+	{ "jobs", jobs_call, NULL },
 };
 
 static const fzn_daemon_procedure_t *procedure_of(const uint8_t *name, size_t len)

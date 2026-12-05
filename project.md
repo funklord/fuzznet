@@ -85698,11 +85698,6 @@ copies [FROM]` (a row a copy: root, trump, how, bytes, length, width,
 height, lossless, here, holders), read by
 `fzn_rpc_library_duplicates_said` and `fzn_rpc_library_duplicate_copies`.
 
-**Still owed** (the go run's backlog): the estate's progress view -- what runs long on every host, printing
-and hearing, tags read, kept copies fetched, transfers, imports,
-removals, scrubs -- of which the duplicates' status line is the first
-piece.
-
 **Tests:** `library_view_test` (61): the page in the table's place, its
 group and copies as the node lists them, the status line, a copy and a
 group chosen said whole, the narrow columns, removing said and set only
@@ -85744,3 +85739,40 @@ said in its row; the word taken back; keeping only one said first and
 given on confirming. `live_duplicates` f2: the JPEG kept trumps its PNG;
 the word taken back; the PNG kept only, and the JPEG -- held up to the
 word -- gone at once, the host saying why, with duplicates only listed.
+
+**The estate's progress view** (`gui/work_view`): each device of the
+estate a row, this one first, and under it what it is doing that runs
+long -- looking at the library (printing and hearing, so many of so
+many files), keeping a copy (`library/keep`), fetching a file, removing
+copies another trumps -- each with how far it has got and since when; a
+device with nothing running says so, one not reached says that rather
+than being left out. Nothing pops up or asks: `summary()` is one quiet
+line, "Working: 3 things on 2 devices", empty when nothing runs, for a
+host to show where it keeps such things -- a status bar, a tab's title --
+and the view is opened when the person wants to look, as a file
+manager's operations panel or a mail client's activity window is.
+
+Each host answers fuzznet's own `jobs` procedure (sec 853's table of
+built-ins, beside `events` and `object`), a line a job:
+
+    KIND DONE TOTAL UNIT SINCE WHAT
+
+read from what the host already counts -- the print queue's run, the keep
+tick's fetch, each file wanted and arriving, the trumped copies held --
+so asking changes nothing. A GUI node asks itself (`rrpc jobs`) and each
+sibling by key (`rrpc jobs at HOST`, a member's call), through
+`fzn_rpc_jobs`. Rejected: `rrpc jobs at estate`, which reports only where
+a call ran, not what it answered; a job registry each subsystem writes
+into, a second record of what each already keeps.
+
+**Still owed:** the work view hosted, with its summary, by the GUI hosts
+(fuzzypickles told); and jobs not yet said -- a scrub's pass, a file being
+sent to a peer, a log being packed -- each to join `jobs` as it is next
+touched.
+
+**Tests:** `work_view_test` (5): each device's work under it with how
+far, the summary, a device not reached said, nothing running said with
+no summary, 320 px; rendered at 320 and 700 px and looked at.
+`live_duplicates` a: while seven files are looked at, `jobs` says so.
+`live_keep` i: B asks A's jobs by A's key, and its own; every line a job
+or `none`. Sabotage: three entries, each caught.

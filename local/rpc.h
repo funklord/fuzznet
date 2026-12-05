@@ -337,6 +337,22 @@ int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, s
  * copies removed on every device; 0 takes the word back. */
 int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept);
 
+/* ONE HOST'S LONG WORK, sec 1705: the `jobs` procedure asked of the node
+ * itself (`host` NULL) or of a host of its estate by its key, each job
+ * handed to `each` until it answers 0 -- what kind of work, how far, in
+ * what unit, since when (0 not known) and a person's words for it. A host
+ * with nothing running hands none. A host that does not answer, or one
+ * from before, is the caller's error to show. */
+typedef struct fzn_rpc_job {
+	char kind[16];  /* looking, keeping, fetching, removing, or one this client does not know */
+	uint64_t done, total;
+	char unit[16];  /* files, bytes, leaves */
+	uint64_t since; /* wall-clock seconds */
+	char what[256];
+} fzn_rpc_job_t;
+typedef int (*fzn_rpc_job_fn)(void *ctx, const fzn_rpc_job_t *job);
+int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void *ctx);
+
 /* THE COPIES ANOTHER TRUMPS, sec 1704: every root of every duplicate group
  * but the group's trump, into *roots -- *n of them, the caller's to free,
  * NULL for none -- for a view that shows each group once, as its trump.
