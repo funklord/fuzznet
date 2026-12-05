@@ -5,6 +5,10 @@ One store, a root serving, built with a decoder, and an `ffmpeg` program to
 make copies with (without either the run says SKIP). Put into its files as a
 library does:
 
+    0  with nothing printed -- a store new, or its files not yet looked at --
+       `list duplicates` answers none, and the host lives on: a sanitized host once ended
+       there, qsort handed NULL with nothing to sort (fuzzypickles'
+       20261205T1854Z), so `make livecheck-san` runs this script too
     a  a picture as PNG, the same picture saved again a quarter the size as
        a poor JPEG, and another picture; a tune as WAV, the same tune as FLAC
        and as MP3, and another tune -- each printed (`add sound from 0`)
@@ -19,7 +23,8 @@ library does:
        group once printed: the groups are found again when the catalogue
        changes
     e  `fuzznet library-duplicates` says the same three groups, a line
-       each, how then the roots, and "3 groups of duplicates"
+       each, how then the roots, and "3 groups of duplicates" -- given the
+       command line as a second argument; the sanitized run gives none
     f  the estate's settings: `library/trump smaller` turns the pictures'
        group round, the JPEG trumping; `library/duplicates-by looks` finds
        no tunes; `library/duplicates off` finds nothing; a contradiction
@@ -63,10 +68,10 @@ def ffmpeg(*args):
 
 
 def main(argv):
-	if len(argv) != 3:
-		print("usage: live_duplicates.py PATH_TO_FUZZNETD PATH_TO_FUZZNET", file=sys.stderr)
+	if len(argv) not in (2, 3):
+		print("usage: live_duplicates.py PATH_TO_FUZZNETD [PATH_TO_FUZZNET]", file=sys.stderr)
 		return 2
-	cli = os.path.abspath(argv[2])
+	cli = os.path.abspath(argv[2]) if len(argv) == 3 else None
 
 	class run:
 		pass
@@ -138,6 +143,20 @@ def main(argv):
 			started.append(daemon(run, "a", store, sock, extra=["--udp-port=" + port]))
 			started[0].wait_for(ROUND_DONE_RE, "A's round")
 
+			# 0: NOTHING PRINTED: none, and the host lives on. A file
+			# catalogued and not printed, as fuzzypickles' Library met it.
+			unprinted = made("unprinted.txt")
+			with open(unprinted, "w") as fh:
+				fh.write("words, no picture\n")
+			put(unprinted, "text/plain")
+			for line, want in (("list duplicates", "ok 0 0"),):
+				got = ask(sock, line).strip()
+				if got != want:
+					raise failed("0: %s with nothing printed answered %r, not %r" % (line, got, want))
+			if started[0].proc.poll() is not None:
+				raise failed("0: the host ended answering for duplicates with nothing printed")
+			print("livecheck: 0: nothing printed, none found, and the host lives on")
+
 			# a: put and printed.
 			png = put(made("a.png"), "image/png")
 			jpg = put(made("a_small.jpg"), "image/jpeg")
@@ -193,14 +212,18 @@ def main(argv):
 				raise failed("d: after a copy of the other picture, list duplicates found %d: %r" % (total, got))
 			print("livecheck: d: a copy put later joined its picture in a third group")
 
-			# e: the command line.
-			r = subprocess.run([cli, "library-duplicates", "--node-socket", sock], capture_output=True, text=True,
-			                   timeout=30)
-			lines = r.stdout.splitlines()
-			if r.returncode != 0 or lines[-1:] != ["3 groups of duplicates"] \
-			   or sorted(l.split() for l in lines[:-1]) != sorted(got):
-				raise failed("e: library-duplicates said %r (rc %d), not %r" % (r.stdout + r.stderr, r.returncode, got))
-			print("livecheck: e: the command line says the same three groups")
+			# e: the command line, where it was given.
+			if not cli:
+				print("livecheck: e: SKIP -- no command line given")
+			else:
+				r = subprocess.run([cli, "library-duplicates", "--node-socket", sock], capture_output=True,
+				                   text=True, timeout=30)
+				lines = r.stdout.splitlines()
+				if r.returncode != 0 or lines[-1:] != ["3 groups of duplicates"] \
+				   or sorted(l.split() for l in lines[:-1]) != sorted(got):
+					raise failed("e: library-duplicates said %r (rc %d), not %r"
+					             % (r.stdout + r.stderr, r.returncode, got))
+				print("livecheck: e: the command line says the same three groups")
 
 			# f: the settings.
 			expect(sock, "f", "set setting estate library/trump smaller", "ok")

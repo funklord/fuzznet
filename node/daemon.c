@@ -19749,7 +19749,11 @@ static int duplicates_find(int fresh)
 		}
 		memcpy(roots[count++], e->entity, FZN_PUBKEY_LEN);
 	}
-	qsort(roots, count, sizeof(*roots), root_order);
+	/* NOTHING PRINTED YET: no roots, and qsort is never handed NULL (C
+	 * leaves it undefined, and UBSan ends a sanitized host there --
+	 * fuzzypickles' 20261205T1854Z). */
+	if (count)
+		qsort(roots, count, sizeof(*roots), root_order);
 	if (count > dups.cap) {
 		fzn_duplicates_file_t *f = realloc(dups.files, count * sizeof(*f));
 		size_t *g = f ? realloc(dups.group, count * sizeof(*g)) : NULL;
@@ -19783,7 +19787,8 @@ static int duplicates_find(int fresh)
 			dups.groups += dups.group[i] == i;
 		}
 	dups_sorting = dups.files;
-	qsort(dups.rows, dups.rows_n, sizeof(*dups.rows), dups_row_order);
+	if (dups.rows_n)
+		qsort(dups.rows, dups.rows_n, sizeof(*dups.rows), dups_row_order);
 	dups.changed = node_catalog.changed;
 	dups.methods = methods;
 	dups.found = 1;

@@ -85626,3 +85626,19 @@ copies" in the music row, which a narrow screen has no room for.
 beside it until the node says the one here trumps it, then the album as
 before; listed again once no duplicates are said. `photo_view_test`: the
 same for a photograph saved again smaller.
+
+**Nothing printed, and a sanitized host ended** (fuzzypickles, inbox
+20261205T1854Z). With no live print in the catalogue -- a store new, or
+its files not yet looked at -- the finding handed `qsort` a NULL list
+with nothing in it. C leaves that undefined, and UBSan ended their
+sanitized host at its terminal's first Library load after a file was
+catalogued; every later call read "the node broke off". Unsanitized,
+nothing showed. Each sort the finding does now runs only with something
+to sort -- the roots, the rows, and in `node/duplicates.c` the pieces,
+sub-fingerprints and recordings, any of which may be NULL with none.
+
+**Test:** `live_duplicates` 0: a file catalogued and none printed; `list
+duplicates` answers none and the host lives on. `make livecheck-san` runs
+`live_duplicates` now, its command-line phase skipped. **Control:** the
+roots' guard taken out, a sanitized host halting on UBSan's report ends
+at phase 0.

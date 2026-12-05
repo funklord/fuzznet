@@ -275,7 +275,9 @@ static int by_looks(const fzn_duplicates_file_t *files, size_t n, size_t *parent
 			keys[count++].file = (uint32_t)i;
 		}
 	}
-	qsort(keys, count, sizeof(*keys), key_order);
+	/* NONE TO SORT: keys may be NULL, which qsort must never be given. */
+	if (count)
+		qsort(keys, count, sizeof(*keys), key_order);
 	for (i = 0; i < n; i++) {
 		const fzn_media_picture_print_t *p = looked_up_by(&files[i]);
 
@@ -317,7 +319,9 @@ static int by_sound(const fzn_duplicates_file_t *files, size_t n, size_t *parent
 			keys[count].key = files[i].sound[w] >> (32u - SOUND_KEY_BITS);
 			keys[count++].file = (uint32_t)i;
 		}
-	qsort(keys, count, sizeof(*keys), key_order);
+	/* NONE TO SORT: keys may be NULL, which qsort must never be given. */
+	if (count)
+		qsort(keys, count, sizeof(*keys), key_order);
 	for (i = 0; i < n; i++) {
 		size_t t = 0, at, end;
 		uint32_t last = 0;
@@ -382,7 +386,8 @@ static int by_recording(const fzn_duplicates_file_t *files, size_t n, size_t *pa
 		if (files[i].recording[0] && files[i].kind == FZN_DUPLICATES_TUNE)
 			at[count++] = i;
 	sort_files = files;
-	qsort(at, count, sizeof(*at), by_recording_order);
+	if (count)
+		qsort(at, count, sizeof(*at), by_recording_order);
 	for (i = 0; i < count; i++)
 		for (j = i + 1u; j < count && !strcmp(files[at[i]].recording, files[at[j]].recording); j++) {
 			const fzn_duplicates_file_t *a = &files[at[i]], *b = &files[at[j]];
