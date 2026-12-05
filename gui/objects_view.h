@@ -65,7 +65,16 @@ public:
 	QStringList offered() const;
 	QString status() const;
 
+	/* ON A PHONE'S WIDTH, sec 1705: an object and its value; who set it and
+	 * what it allows give way. A host that knows its layout pins it. */
+	void set_narrow(bool narrow);
+
+protected:
+	void resizeEvent(class QResizeEvent *event) override;
+
 private:
+	bool m_narrow = false, m_narrow_pinned = false;
+	void lay_narrow(bool narrow);
 	struct fzn_gui_rpc *m_rpc; /* the typed client on the host's callback */
 
 	QTableWidget *m_table;

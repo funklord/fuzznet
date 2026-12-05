@@ -9,6 +9,7 @@
 #include "../objects_view.h"
 
 #include <QApplication>
+#include <QTableWidget>
 
 #include <stdio.h>
 #include <string.h>
@@ -118,6 +119,16 @@ int main(int argc, char **argv)
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
 	CHECK(0, "deliberate");
 	failures--;
+	/* ON A PHONE'S WIDTH (sec 1705): an object and its value alone. */
+	{
+		QTableWidget *t = v.findChild<QTableWidget *>();
+
+		v.set_narrow(true);
+		CHECK(t && !t->isColumnHidden(0) && !t->isColumnHidden(1) && t->isColumnHidden(2) && t->isColumnHidden(3),
+		      "on a phone's width the objects kept who set them and what they allow");
+		v.set_narrow(false);
+		CHECK(t && !t->isColumnHidden(2), "back on a wide screen who set it stayed hidden");
+	}
 	if (failures) {
 		fprintf(stderr, "gui objects_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

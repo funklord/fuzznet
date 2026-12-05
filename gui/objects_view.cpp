@@ -1,5 +1,6 @@
 /* The named objects as a widget: gui/objects_view.h, sec 1102. */
 #include "objects_view.h"
+#include "phone_layout.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "combo.h"
@@ -13,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -22,6 +24,8 @@
 fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, as every view is (sec 1580). */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_table = new QTableWidget(0, 4, this);
@@ -237,3 +241,23 @@ QStringList fzn_objects_view::offered() const
 }
 
 QString fzn_objects_view::status() const { return m_status->text(); }
+
+void fzn_objects_view::set_narrow(bool narrow)
+{
+	m_narrow_pinned = true;
+	lay_narrow(narrow);
+}
+
+void fzn_objects_view::lay_narrow(bool narrow)
+{
+	m_narrow = narrow;
+	m_table->setColumnHidden(2, narrow);
+	m_table->setColumnHidden(3, narrow);
+}
+
+void fzn_objects_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	if (!m_narrow_pinned && fzn_phone_layout(event->size().width()) != m_narrow)
+		lay_narrow(!m_narrow);
+}

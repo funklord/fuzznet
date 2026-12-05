@@ -85770,8 +85770,9 @@ a page beside Estate that never comes forward by itself -- a page, since
 a second top-level window aborts under TalkBack -- and `summary()` sits
 in the status strip only while something runs, opening the page when
 tapped; their terminal's Estate page lists the same through
-`fzn_rpc_jobs`. **Still owed:** jobs not yet said -- a file being sent to a
-peer, a log being packed -- each to join `jobs` as it is next touched.
+**Not jobs, measured:** a file sent to a sibling shows as that sibling's
+fetching, since the fetching host drives it and the serving one keeps
+no per-file state; no long pass packs a log.
 Not a job: the scrub (sec 492), which checks one file a period for ever;
 a job with no end would show always and bother everyone.
 
@@ -85857,3 +85858,11 @@ screen.
 **Tests:** `music_view_test` (41), `photo_view_test` (19): the columns
 on a phone's width and back; the music rendered at 320 px and looked at.
 Sabotage: two entries, each caught.
+
+**The objects view on a phone's width, and the rest measured.** Every
+view with a table was rendered at 320 px. The objects view scrolled
+sideways while still empty; on a phone's width it now shows an object
+and its value, who set it and what it allows giving way. The search
+view's three columns fit, and the settings and forks views are one list
+each, so they keep their layout. `objects_view_test` (17): the columns
+both ways. Sabotage: one entry, caught.
