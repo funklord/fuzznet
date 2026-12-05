@@ -23253,6 +23253,20 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"music-view-phone-columns-kept",
+		"gui/music_view.cpp",
+		"\tfor (int c : { 2, 3, 4, 5, 6 })\n\t\tm_tree->setColumnHidden(c, narrow);\n",
+		"",
+		"a phone's music scrolls sideways through six columns, every title cut -- sec 1705",
+	),
+	(
+		"photo-view-phone-columns-kept",
+		"gui/photo_view.cpp",
+		"\tfor (int c : { 2, 3, 4 })\n\t\tm_tree->setColumnHidden(c, narrow);\n",
+		"",
+		"a phone's photographs scroll sideways, the camera cut -- sec 1705",
+	),
+	(
 		"reach-view-relay-tick-unread",
 		"gui/reach_view.cpp",
 		"\tm_relaying->setChecked(relay->enabled);\n",

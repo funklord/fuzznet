@@ -85844,3 +85844,16 @@ which no view is.
 shown, forgotten, 320 px with the choices open; rendered and looked at.
 `reach_view_test` (29): the tick as the node says it, off cleared, on
 written, each said. Sabotage: two entries, each caught.
+
+**The music and photo views on a phone's width.** Neither had a phone
+layout, so at 320 px the music's six columns scrolled sideways and cut
+every title to a few letters ("Waltz f...", "Night..."), seen in the
+render of ec407f6c. Now, at a phone's width or where the host pins one
+(sec 1580), the music shows a tune's title and its artist, as a phone's
+music player does, sharing the width; the photographs show when each was
+taken and by what camera. The rest give way and come back on a wide
+screen.
+
+**Tests:** `music_view_test` (41), `photo_view_test` (19): the columns
+on a phone's width and back; the music rendered at 320 px and looked at.
+Sabotage: two entries, each caught.

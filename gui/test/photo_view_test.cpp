@@ -25,6 +25,7 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QTreeWidget>
 #include <QFile>
 #include <QLocale>
 
@@ -297,6 +298,18 @@ int main(int argc, char **argv)
 		fprintf(stderr, "    status: %s\n", v.status().toUtf8().constData());
 	duplicated = 0;
 	CHECK(v.refresh() && v.rows().size() == 11, "with no duplicates said, the copy stayed hidden");
+
+	/* ON A PHONE'S WIDTH (sec 1705): when and by what camera alone. */
+	{
+		QTreeWidget *t = v.findChild<QTreeWidget *>();
+
+		v.set_narrow(true);
+		CHECK(t && !t->isColumnHidden(0) && !t->isColumnHidden(1) && t->isColumnHidden(2) && t->isColumnHidden(3)
+		              && t->isColumnHidden(4),
+		      "on a phone's width the photographs kept columns past when and the camera");
+		v.set_narrow(false);
+		CHECK(t && !t->isColumnHidden(3), "back on a wide screen the place stayed hidden");
+	}
 
 	silent = 1;
 	CHECK(!v.refresh() && v.rows().size() == 11, "a node that does not answer cleared the photographs");

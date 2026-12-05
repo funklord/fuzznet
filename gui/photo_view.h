@@ -91,7 +91,16 @@ public:
 	QImage shown_picture() const;
 	QString status() const;
 
+	/* ON A PHONE'S WIDTH, sec 1705: when it was taken and by what camera; the
+	 * size, place and where give way. A host that knows its layout pins it. */
+	void set_narrow(bool narrow);
+
+protected:
+	void resizeEvent(class QResizeEvent *event) override;
+
 private:
+	bool m_narrow = false, m_narrow_pinned = false;
+	void lay_narrow(bool narrow);
 	QTreeWidgetItem *chosen() const;
 	QList<QTreeWidgetItem *> shown() const;
 	void apply_filter();

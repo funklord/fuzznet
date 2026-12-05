@@ -1,5 +1,6 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
+#include "phone_layout.h"
 #include "plain_label.h"
 #include "clock_words.h"
 #include "choose_accessible.h"
@@ -20,6 +21,7 @@ extern "C" {
 #include <QMap>
 #include <QSet>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QRegularExpression>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -151,6 +153,8 @@ static QString length_words(uint64_t ms)
 fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, as every view is (sec 1580). */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_find = new QLineEdit(this);
@@ -692,3 +696,26 @@ QStringList fzn_music_view::rows() const
 }
 
 QString fzn_music_view::status() const { return m_status->text(); }
+
+void fzn_music_view::set_narrow(bool narrow)
+{
+	m_narrow_pinned = true;
+	lay_narrow(narrow);
+}
+
+void fzn_music_view::lay_narrow(bool narrow)
+{
+	m_narrow = narrow;
+	for (int c : { 2, 3, 4, 5, 6 })
+		m_tree->setColumnHidden(c, narrow);
+	/* THE ONE LEFT BESIDE THE FIRST shares the width, rather than its
+	 * contents' width squeezing the first. */
+	m_tree->header()->setSectionResizeMode(1, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+}
+
+void fzn_music_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	if (!m_narrow_pinned && fzn_phone_layout(event->size().width()) != m_narrow)
+		lay_narrow(!m_narrow);
+}

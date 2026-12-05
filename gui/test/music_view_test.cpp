@@ -22,6 +22,7 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QTreeWidget>
 #include <QCheckBox>
 
 #include <stdio.h>
@@ -392,6 +393,18 @@ int main(int argc, char **argv)
 		if (more)
 			more->setChecked(true);
 		CHECK(more && v.minimumSizeHint().width() <= 320, "the key's choices made the view wider than 320 px");
+	}
+
+	/* ON A PHONE'S WIDTH (sec 1705): the title and its artist alone. */
+	{
+		QTreeWidget *t = v.findChild<QTreeWidget *>();
+
+		v.set_narrow(true);
+		CHECK(t && !t->isColumnHidden(0) && !t->isColumnHidden(1) && t->isColumnHidden(2) && t->isColumnHidden(3)
+		              && t->isColumnHidden(4) && t->isColumnHidden(5) && t->isColumnHidden(6),
+		      "on a phone's width the music kept columns past its title and artist");
+		v.set_narrow(false);
+		CHECK(t && !t->isColumnHidden(4), "back on a wide screen the key stayed hidden");
 	}
 
 	silent = 1;
