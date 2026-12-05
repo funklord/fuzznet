@@ -72,7 +72,7 @@ static inline situ_err_t fzn_exchange_wire_fzn_exchange_record_edit_decode(const
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_exchange_wire_fzn_exchange_record_len_get(view);
+	out->len = (uint16_t)fzn_exchange_wire_fzn_exchange_record_len_get(view);
 	out->record_len = fzn_exchange_wire_fzn_exchange_record_record_len(view);
 	out->record     = backing + at;
 	for (uint32_t i = 0u; i < out->record_len; i++) {

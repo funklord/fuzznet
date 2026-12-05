@@ -73,8 +73,8 @@ static inline situ_err_t fzn_cause_wire_fzn_cause_envelope_edit_decode(const sit
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_cause_wire_fzn_cause_envelope_version_get(view);
-	out->inner_len = fzn_cause_wire_fzn_cause_envelope_inner_len_get(view);
+	out->version = (uint8_t)fzn_cause_wire_fzn_cause_envelope_version_get(view);
+	out->inner_len = (uint16_t)fzn_cause_wire_fzn_cause_envelope_inner_len_get(view);
 	out->inner_span = fzn_cause_wire_fzn_cause_envelope_inner_len(view);
 	out->inner     = backing + at;
 	for (uint32_t i = 0u; i < out->inner_span; i++) {

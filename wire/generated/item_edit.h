@@ -72,7 +72,7 @@ static inline situ_err_t fzn_item_text_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_item_text_len_get(view);
+	out->len = (uint16_t)fzn_item_text_len_get(view);
 	out->bytes_len = fzn_item_text_bytes_len(view);
 	out->bytes     = backing + at;
 	for (uint32_t i = 0u; i < out->bytes_len; i++) {

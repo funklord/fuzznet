@@ -89,30 +89,30 @@ static inline situ_err_t fzn_notes_local_note_fields_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->content_type = fzn_notes_local_note_fields_content_type_get(view);
-	out->flags = fzn_notes_local_note_fields_flags_get(view);
-	out->created_ms = fzn_notes_local_note_fields_created_ms_get(view);
-	out->edited_ms = fzn_notes_local_note_fields_edited_ms_get(view);
-	out->pending = fzn_notes_local_note_fields_pending_get(view);
-	out->length = fzn_notes_local_note_fields_length_get(view);
-	out->reachable = fzn_notes_local_note_fields_reachable_get(view);
-	out->contested = fzn_notes_local_note_fields_contested_get(view);
-	out->colour = fzn_notes_local_note_fields_colour_get(view);
-	out->title_len = fzn_notes_local_note_fields_title_len_get(view);
+	out->content_type = (uint16_t)fzn_notes_local_note_fields_content_type_get(view);
+	out->flags = (uint8_t)fzn_notes_local_note_fields_flags_get(view);
+	out->created_ms = (uint64_t)fzn_notes_local_note_fields_created_ms_get(view);
+	out->edited_ms = (uint64_t)fzn_notes_local_note_fields_edited_ms_get(view);
+	out->pending = (uint8_t)fzn_notes_local_note_fields_pending_get(view);
+	out->length = (uint32_t)fzn_notes_local_note_fields_length_get(view);
+	out->reachable = (uint8_t)fzn_notes_local_note_fields_reachable_get(view);
+	out->contested = (uint8_t)fzn_notes_local_note_fields_contested_get(view);
+	out->colour = (uint32_t)fzn_notes_local_note_fields_colour_get(view);
+	out->title_len = (uint8_t)fzn_notes_local_note_fields_title_len_get(view);
 	out->title_span = fzn_notes_local_note_fields_title_len(view);
 	out->title     = backing + at;
 	for (uint32_t i = 0u; i < out->title_span; i++) {
 		backing[at + i] = fzn_notes_local_note_fields_title_ptr(view)[i];
 	}
 	at += out->title_span;
-	out->labels_len = fzn_notes_local_note_fields_labels_len_get(view);
+	out->labels_len = (uint16_t)fzn_notes_local_note_fields_labels_len_get(view);
 	out->labels_span = fzn_notes_local_note_fields_labels_len(view);
 	out->labels     = backing + at;
 	for (uint32_t i = 0u; i < out->labels_span; i++) {
 		backing[at + i] = fzn_notes_local_note_fields_labels_ptr(view)[i];
 	}
 	at += out->labels_span;
-	out->ref_len = fzn_notes_local_note_fields_ref_len_get(view);
+	out->ref_len = (uint8_t)fzn_notes_local_note_fields_ref_len_get(view);
 	out->ref_span = fzn_notes_local_note_fields_ref_len(view);
 	out->ref     = backing + at;
 	for (uint32_t i = 0u; i < out->ref_span; i++) {
@@ -176,8 +176,8 @@ static inline situ_err_t fzn_notes_local_add_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->content_type = fzn_notes_local_add_content_type_get(view);
-	out->title_len = fzn_notes_local_add_title_len_get(view);
+	out->content_type = (uint16_t)fzn_notes_local_add_content_type_get(view);
+	out->title_len = (uint8_t)fzn_notes_local_add_title_len_get(view);
 	out->title_span = fzn_notes_local_add_title_len(view);
 	out->title     = backing + at;
 	for (uint32_t i = 0u; i < out->title_span; i++) {
@@ -241,8 +241,8 @@ static inline situ_err_t fzn_notes_local_change_edit_decode(const situ_msg_t *ms
 	}
 
 	uint32_t at = 0u;
-	out->field = fzn_notes_local_change_field_get(view);
-	out->value_len = fzn_notes_local_change_value_len_get(view);
+	out->field = (uint8_t)fzn_notes_local_change_field_get(view);
+	out->value_len = (uint16_t)fzn_notes_local_change_value_len_get(view);
 	out->value_span = fzn_notes_local_change_value_len(view);
 	out->value     = backing + at;
 	for (uint32_t i = 0u; i < out->value_span; i++) {
@@ -307,9 +307,9 @@ static inline situ_err_t fzn_notes_local_item_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->what = fzn_notes_local_item_what_get(view);
-	out->index = fzn_notes_local_item_index_get(view);
-	out->text_len = fzn_notes_local_item_text_len_get(view);
+	out->what = (uint8_t)fzn_notes_local_item_what_get(view);
+	out->index = (uint16_t)fzn_notes_local_item_index_get(view);
+	out->text_len = (uint16_t)fzn_notes_local_item_text_len_get(view);
 	out->text_span = fzn_notes_local_item_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {
@@ -374,9 +374,9 @@ static inline situ_err_t fzn_notes_local_text_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->total = fzn_notes_local_text_total_get(view);
-	out->offset = fzn_notes_local_text_offset_get(view);
-	out->piece_len = fzn_notes_local_text_piece_len_get(view);
+	out->total = (uint32_t)fzn_notes_local_text_total_get(view);
+	out->offset = (uint32_t)fzn_notes_local_text_offset_get(view);
+	out->piece_len = (uint16_t)fzn_notes_local_text_piece_len_get(view);
 	out->piece_span = fzn_notes_local_text_piece_len(view);
 	out->piece     = backing + at;
 	for (uint32_t i = 0u; i < out->piece_span; i++) {
@@ -441,9 +441,9 @@ static inline situ_err_t fzn_notes_local_share_edit_decode(const situ_msg_t *msg
 	}
 
 	uint32_t at = 0u;
-	out->add = fzn_notes_local_share_add_get(view);
-	out->catch_up = fzn_notes_local_share_catch_up_get(view);
-	out->name_len = fzn_notes_local_share_name_len_get(view);
+	out->add = (uint8_t)fzn_notes_local_share_add_get(view);
+	out->catch_up = (uint8_t)fzn_notes_local_share_catch_up_get(view);
+	out->name_len = (uint8_t)fzn_notes_local_share_name_len_get(view);
 	out->name_span = fzn_notes_local_share_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -506,7 +506,7 @@ static inline situ_err_t fzn_notes_local_attach_edit_decode(const situ_msg_t *ms
 	}
 
 	uint32_t at = 0u;
-	out->title_len = fzn_notes_local_attach_title_len_get(view);
+	out->title_len = (uint8_t)fzn_notes_local_attach_title_len_get(view);
 	out->title_span = fzn_notes_local_attach_title_len(view);
 	out->title     = backing + at;
 	for (uint32_t i = 0u; i < out->title_span; i++) {
@@ -570,8 +570,8 @@ static inline situ_err_t fzn_notes_local_note_text_edit_decode(const situ_msg_t 
 	}
 
 	uint32_t at = 0u;
-	out->offset = fzn_notes_local_note_text_offset_get(view);
-	out->piece_len = fzn_notes_local_note_text_piece_len_get(view);
+	out->offset = (uint32_t)fzn_notes_local_note_text_offset_get(view);
+	out->piece_len = (uint16_t)fzn_notes_local_note_text_piece_len_get(view);
 	out->piece_span = fzn_notes_local_note_text_piece_len(view);
 	out->piece     = backing + at;
 	for (uint32_t i = 0u; i < out->piece_span; i++) {
@@ -636,9 +636,9 @@ static inline situ_err_t fzn_notes_local_share_row_edit_decode(const situ_msg_t 
 	}
 
 	uint32_t at = 0u;
-	out->to = fzn_notes_local_share_row_to_get(view);
-	out->catch_up = fzn_notes_local_share_row_catch_up_get(view);
-	out->name_len = fzn_notes_local_share_row_name_len_get(view);
+	out->to = (uint8_t)fzn_notes_local_share_row_to_get(view);
+	out->catch_up = (uint8_t)fzn_notes_local_share_row_catch_up_get(view);
+	out->name_len = (uint8_t)fzn_notes_local_share_row_name_len_get(view);
 	out->name_span = fzn_notes_local_share_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -709,18 +709,18 @@ static inline situ_err_t fzn_notes_local_note_row_edit_decode(const situ_msg_t *
 	}
 
 	uint32_t at = 0u;
-	out->content_type = fzn_notes_local_note_row_content_type_get(view);
-	out->flags = fzn_notes_local_note_row_flags_get(view);
-	out->reachable = fzn_notes_local_note_row_reachable_get(view);
-	out->contested = fzn_notes_local_note_row_contested_get(view);
-	out->title_len = fzn_notes_local_note_row_title_len_get(view);
+	out->content_type = (uint16_t)fzn_notes_local_note_row_content_type_get(view);
+	out->flags = (uint8_t)fzn_notes_local_note_row_flags_get(view);
+	out->reachable = (uint8_t)fzn_notes_local_note_row_reachable_get(view);
+	out->contested = (uint8_t)fzn_notes_local_note_row_contested_get(view);
+	out->title_len = (uint8_t)fzn_notes_local_note_row_title_len_get(view);
 	out->title_span = fzn_notes_local_note_row_title_len(view);
 	out->title     = backing + at;
 	for (uint32_t i = 0u; i < out->title_span; i++) {
 		backing[at + i] = fzn_notes_local_note_row_title_ptr(view)[i];
 	}
 	at += out->title_span;
-	out->labels_len = fzn_notes_local_note_row_labels_len_get(view);
+	out->labels_len = (uint16_t)fzn_notes_local_note_row_labels_len_get(view);
 	out->labels_span = fzn_notes_local_note_row_labels_len(view);
 	out->labels     = backing + at;
 	for (uint32_t i = 0u; i < out->labels_span; i++) {

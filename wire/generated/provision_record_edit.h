@@ -78,19 +78,19 @@ static inline situ_err_t fzn_provision_record_fzn_provision_card_edit_decode(con
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_provision_record_fzn_provision_card_version_get(view);
-	out->object = fzn_provision_record_fzn_provision_card_object_get(view);
-	out->hop_count = fzn_provision_record_fzn_provision_card_hop_count_get(view);
-	out->proof_count = fzn_provision_record_fzn_provision_card_proof_count_get(view);
-	out->expires_at = fzn_provision_record_fzn_provision_card_expires_at_get(view);
-	out->host_len = fzn_provision_record_fzn_provision_card_host_len_get(view);
+	out->version = (uint8_t)fzn_provision_record_fzn_provision_card_version_get(view);
+	out->object = (uint8_t)fzn_provision_record_fzn_provision_card_object_get(view);
+	out->hop_count = (uint8_t)fzn_provision_record_fzn_provision_card_hop_count_get(view);
+	out->proof_count = (uint8_t)fzn_provision_record_fzn_provision_card_proof_count_get(view);
+	out->expires_at = (uint64_t)fzn_provision_record_fzn_provision_card_expires_at_get(view);
+	out->host_len = (uint8_t)fzn_provision_record_fzn_provision_card_host_len_get(view);
 	out->host_span = fzn_provision_record_fzn_provision_card_host_len(view);
 	out->host     = backing + at;
 	for (uint32_t i = 0u; i < out->host_span; i++) {
 		backing[at + i] = fzn_provision_record_fzn_provision_card_host_ptr(view)[i];
 	}
 	at += out->host_span;
-	out->port = fzn_provision_record_fzn_provision_card_port_get(view);
+	out->port = (uint16_t)fzn_provision_record_fzn_provision_card_port_get(view);
 	(void)at;
 	return SITU_OK;
 }

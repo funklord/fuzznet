@@ -75,16 +75,16 @@ static inline situ_err_t fzn_routing_record_fzn_routing_entry_edit_decode(const 
 	}
 
 	uint32_t at = 0u;
-	out->address_len = fzn_routing_record_fzn_routing_entry_address_len_get(view);
+	out->address_len = (uint8_t)fzn_routing_record_fzn_routing_entry_address_len_get(view);
 	out->address_span = fzn_routing_record_fzn_routing_entry_address_len(view);
 	out->address     = backing + at;
 	for (uint32_t i = 0u; i < out->address_span; i++) {
 		backing[at + i] = fzn_routing_record_fzn_routing_entry_address_ptr(view)[i];
 	}
 	at += out->address_span;
-	out->port = fzn_routing_record_fzn_routing_entry_port_get(view);
-	out->transport = fzn_routing_record_fzn_routing_entry_transport_get(view);
-	out->metric = fzn_routing_record_fzn_routing_entry_metric_get(view);
+	out->port = (uint16_t)fzn_routing_record_fzn_routing_entry_port_get(view);
+	out->transport = (uint8_t)fzn_routing_record_fzn_routing_entry_transport_get(view);
+	out->metric = (uint8_t)fzn_routing_record_fzn_routing_entry_metric_get(view);
 	(void)at;
 	return SITU_OK;
 }

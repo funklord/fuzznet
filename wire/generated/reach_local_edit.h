@@ -90,31 +90,31 @@ static inline situ_err_t fzn_reach_local_leg_row_edit_decode(const situ_msg_t *m
 	}
 
 	uint32_t at = 0u;
-	out->address_len = fzn_reach_local_leg_row_address_len_get(view);
+	out->address_len = (uint8_t)fzn_reach_local_leg_row_address_len_get(view);
 	out->address_span = fzn_reach_local_leg_row_address_len(view);
 	out->address     = backing + at;
 	for (uint32_t i = 0u; i < out->address_span; i++) {
 		backing[at + i] = fzn_reach_local_leg_row_address_ptr(view)[i];
 	}
 	at += out->address_span;
-	out->measured = fzn_reach_local_leg_row_measured_get(view);
-	out->latency_ms = fzn_reach_local_leg_row_latency_ms_get(view);
-	out->loss_permille = fzn_reach_local_leg_row_loss_permille_get(view);
-	out->observations = fzn_reach_local_leg_row_observations_get(view);
-	out->age_s = fzn_reach_local_leg_row_age_s_get(view);
-	out->asked = fzn_reach_local_leg_row_asked_get(view);
-	out->answered = fzn_reach_local_leg_row_answered_get(view);
-	out->sent = fzn_reach_local_leg_row_sent_get(view);
-	out->received = fzn_reach_local_leg_row_received_get(view);
-	out->since_asked_ms = fzn_reach_local_leg_row_since_asked_ms_get(view);
-	out->since_answer_ms = fzn_reach_local_leg_row_since_answer_ms_get(view);
-	out->lost_in_row = fzn_reach_local_leg_row_lost_in_row_get(view);
-	out->outstanding = fzn_reach_local_leg_row_outstanding_get(view);
-	out->in_use = fzn_reach_local_leg_row_in_use_get(view);
-	out->cost_ms = fzn_reach_local_leg_row_cost_ms_get(view);
-	out->budget_limit = fzn_reach_local_leg_row_budget_limit_get(view);
-	out->budget_spent = fzn_reach_local_leg_row_budget_spent_get(view);
-	out->budget_window_ms = fzn_reach_local_leg_row_budget_window_ms_get(view);
+	out->measured = (uint8_t)fzn_reach_local_leg_row_measured_get(view);
+	out->latency_ms = (uint64_t)fzn_reach_local_leg_row_latency_ms_get(view);
+	out->loss_permille = (uint64_t)fzn_reach_local_leg_row_loss_permille_get(view);
+	out->observations = (uint64_t)fzn_reach_local_leg_row_observations_get(view);
+	out->age_s = (uint64_t)fzn_reach_local_leg_row_age_s_get(view);
+	out->asked = (uint64_t)fzn_reach_local_leg_row_asked_get(view);
+	out->answered = (uint64_t)fzn_reach_local_leg_row_answered_get(view);
+	out->sent = (uint64_t)fzn_reach_local_leg_row_sent_get(view);
+	out->received = (uint64_t)fzn_reach_local_leg_row_received_get(view);
+	out->since_asked_ms = (uint64_t)fzn_reach_local_leg_row_since_asked_ms_get(view);
+	out->since_answer_ms = (uint64_t)fzn_reach_local_leg_row_since_answer_ms_get(view);
+	out->lost_in_row = (uint32_t)fzn_reach_local_leg_row_lost_in_row_get(view);
+	out->outstanding = (uint32_t)fzn_reach_local_leg_row_outstanding_get(view);
+	out->in_use = (uint8_t)fzn_reach_local_leg_row_in_use_get(view);
+	out->cost_ms = (uint64_t)fzn_reach_local_leg_row_cost_ms_get(view);
+	out->budget_limit = (uint64_t)fzn_reach_local_leg_row_budget_limit_get(view);
+	out->budget_spent = (uint64_t)fzn_reach_local_leg_row_budget_spent_get(view);
+	out->budget_window_ms = (uint64_t)fzn_reach_local_leg_row_budget_window_ms_get(view);
 	(void)at;
 	return SITU_OK;
 }

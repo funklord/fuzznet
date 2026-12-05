@@ -73,8 +73,8 @@ static inline situ_err_t fzn_contacts_local_row_edit_decode(const situ_msg_t *ms
 	}
 
 	uint32_t at = 0u;
-	out->standing = fzn_contacts_local_row_standing_get(view);
-	out->name_len = fzn_contacts_local_row_name_len_get(view);
+	out->standing = (uint8_t)fzn_contacts_local_row_standing_get(view);
+	out->name_len = (uint8_t)fzn_contacts_local_row_name_len_get(view);
 	out->name_span = fzn_contacts_local_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -137,7 +137,7 @@ static inline situ_err_t fzn_contacts_local_add_edit_decode(const situ_msg_t *ms
 	}
 
 	uint32_t at = 0u;
-	out->name_len = fzn_contacts_local_add_name_len_get(view);
+	out->name_len = (uint8_t)fzn_contacts_local_add_name_len_get(view);
 	out->name_span = fzn_contacts_local_add_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -205,15 +205,15 @@ static inline situ_err_t fzn_contacts_local_request_row_edit_decode(const situ_m
 	}
 
 	uint32_t at = 0u;
-	out->received_ms = fzn_contacts_local_request_row_received_ms_get(view);
-	out->name_len = fzn_contacts_local_request_row_name_len_get(view);
+	out->received_ms = (uint64_t)fzn_contacts_local_request_row_received_ms_get(view);
+	out->name_len = (uint8_t)fzn_contacts_local_request_row_name_len_get(view);
 	out->name_span = fzn_contacts_local_request_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
 		backing[at + i] = fzn_contacts_local_request_row_name_ptr(view)[i];
 	}
 	at += out->name_span;
-	out->where_len = fzn_contacts_local_request_row_where_len_get(view);
+	out->where_len = (uint8_t)fzn_contacts_local_request_row_where_len_get(view);
 	out->where_span = fzn_contacts_local_request_row_where_len(view);
 	out->where     = backing + at;
 	for (uint32_t i = 0u; i < out->where_span; i++) {

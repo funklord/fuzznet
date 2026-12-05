@@ -228,7 +228,7 @@ static inline situ_err_t fzn_rrpc_local_message_build_call(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)call, call_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)call, call_len);
 		if (fzn_rrpc_local_call_view(&situ_need_msg, 0u, call_len, &situ_need_view) != SITU_OK
 		    || fzn_rrpc_local_call_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;
@@ -321,7 +321,7 @@ static inline situ_err_t fzn_rrpc_local_message_build_part(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)part, part_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)part, part_len);
 		if (fzn_rrpc_local_part_view(&situ_need_msg, 0u, part_len, &situ_need_view) != SITU_OK
 		    || fzn_rrpc_local_part_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;

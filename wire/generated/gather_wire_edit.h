@@ -82,20 +82,20 @@ static inline situ_err_t fzn_gather_wire_fzn_gather_query_edit_decode(const situ
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_gather_wire_fzn_gather_query_version_get(view);
-	out->type = fzn_gather_wire_fzn_gather_query_type_get(view);
-	out->since_us = fzn_gather_wire_fzn_gather_query_since_us_get(view);
-	out->until_us = fzn_gather_wire_fzn_gather_query_until_us_get(view);
-	out->cursor_key = fzn_gather_wire_fzn_gather_query_cursor_key_get(view);
-	out->cursor_off = fzn_gather_wire_fzn_gather_query_cursor_off_get(view);
-	out->program_len = fzn_gather_wire_fzn_gather_query_program_len_get(view);
+	out->version = (uint8_t)fzn_gather_wire_fzn_gather_query_version_get(view);
+	out->type = (uint8_t)fzn_gather_wire_fzn_gather_query_type_get(view);
+	out->since_us = (uint64_t)fzn_gather_wire_fzn_gather_query_since_us_get(view);
+	out->until_us = (uint64_t)fzn_gather_wire_fzn_gather_query_until_us_get(view);
+	out->cursor_key = (uint64_t)fzn_gather_wire_fzn_gather_query_cursor_key_get(view);
+	out->cursor_off = (uint64_t)fzn_gather_wire_fzn_gather_query_cursor_off_get(view);
+	out->program_len = (uint8_t)fzn_gather_wire_fzn_gather_query_program_len_get(view);
 	out->program_span = fzn_gather_wire_fzn_gather_query_program_len(view);
 	out->program     = backing + at;
 	for (uint32_t i = 0u; i < out->program_span; i++) {
 		backing[at + i] = fzn_gather_wire_fzn_gather_query_program_ptr(view)[i];
 	}
 	at += out->program_span;
-	out->match_len = fzn_gather_wire_fzn_gather_query_match_len_get(view);
+	out->match_len = (uint8_t)fzn_gather_wire_fzn_gather_query_match_len_get(view);
 	out->match_span = fzn_gather_wire_fzn_gather_query_match_len(view);
 	out->match     = backing + at;
 	for (uint32_t i = 0u; i < out->match_span; i++) {
@@ -158,7 +158,7 @@ static inline situ_err_t fzn_gather_wire_fzn_gather_line_edit_decode(const situ_
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_gather_wire_fzn_gather_line_len_get(view);
+	out->len = (uint16_t)fzn_gather_wire_fzn_gather_line_len_get(view);
 	out->line_len = fzn_gather_wire_fzn_gather_line_line_len(view);
 	out->line     = backing + at;
 	for (uint32_t i = 0u; i < out->line_len; i++) {
@@ -221,7 +221,7 @@ static inline situ_err_t fzn_gather_wire_fzn_gather_record_edit_decode(const sit
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_gather_wire_fzn_gather_record_len_get(view);
+	out->len = (uint16_t)fzn_gather_wire_fzn_gather_record_len_get(view);
 	out->record_len = fzn_gather_wire_fzn_gather_record_record_len(view);
 	out->record     = backing + at;
 	for (uint32_t i = 0u; i < out->record_len; i++) {

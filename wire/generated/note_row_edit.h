@@ -81,10 +81,10 @@ static inline situ_err_t fzn_note_row_fzn_note_payload_edit_decode(const situ_ms
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_note_row_fzn_note_payload_version_get(view);
-	out->title_len = fzn_note_row_fzn_note_payload_title_len_get(view);
-	out->labels_len = fzn_note_row_fzn_note_payload_labels_len_get(view);
-	out->text_len = fzn_note_row_fzn_note_payload_text_len_get(view);
+	out->version = (uint8_t)fzn_note_row_fzn_note_payload_version_get(view);
+	out->title_len = (uint16_t)fzn_note_row_fzn_note_payload_title_len_get(view);
+	out->labels_len = (uint16_t)fzn_note_row_fzn_note_payload_labels_len_get(view);
+	out->text_len = (uint32_t)fzn_note_row_fzn_note_payload_text_len_get(view);
 	out->title_span = fzn_note_row_fzn_note_payload_title_len(view);
 	out->title     = backing + at;
 	for (uint32_t i = 0u; i < out->title_span; i++) {

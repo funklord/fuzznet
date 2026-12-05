@@ -75,7 +75,7 @@ static inline situ_err_t fzn_rrpc_local_call_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->name_len = fzn_rrpc_local_call_name_len_get(view);
+	out->name_len = (uint8_t)fzn_rrpc_local_call_name_len_get(view);
 	out->name_span = fzn_rrpc_local_call_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {

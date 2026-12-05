@@ -72,7 +72,7 @@ static inline situ_err_t fzn_settings_local_value_ask_edit_decode(const situ_msg
 	}
 
 	uint32_t at = 0u;
-	out->key_len = fzn_settings_local_value_ask_key_len_get(view);
+	out->key_len = (uint8_t)fzn_settings_local_value_ask_key_len_get(view);
 	out->key_span = fzn_settings_local_value_ask_key_len(view);
 	out->key     = backing + at;
 	for (uint32_t i = 0u; i < out->key_span; i++) {
@@ -137,9 +137,9 @@ static inline situ_err_t fzn_settings_local_value_row_edit_decode(const situ_msg
 	}
 
 	uint32_t at = 0u;
-	out->at = fzn_settings_local_value_row_at_get(view);
-	out->sensitive = fzn_settings_local_value_row_sensitive_get(view);
-	out->value_len = fzn_settings_local_value_row_value_len_get(view);
+	out->at = (uint8_t)fzn_settings_local_value_row_at_get(view);
+	out->sensitive = (uint8_t)fzn_settings_local_value_row_sensitive_get(view);
+	out->value_len = (uint16_t)fzn_settings_local_value_row_value_len_get(view);
 	out->value_span = fzn_settings_local_value_row_value_len(view);
 	out->value     = backing + at;
 	for (uint32_t i = 0u; i < out->value_span; i++) {
@@ -207,15 +207,15 @@ static inline situ_err_t fzn_settings_local_setting_ask_edit_decode(const situ_m
 	}
 
 	uint32_t at = 0u;
-	out->clear = fzn_settings_local_setting_ask_clear_get(view);
-	out->key_len = fzn_settings_local_setting_ask_key_len_get(view);
+	out->clear = (uint8_t)fzn_settings_local_setting_ask_clear_get(view);
+	out->key_len = (uint8_t)fzn_settings_local_setting_ask_key_len_get(view);
 	out->key_span = fzn_settings_local_setting_ask_key_len(view);
 	out->key     = backing + at;
 	for (uint32_t i = 0u; i < out->key_span; i++) {
 		backing[at + i] = fzn_settings_local_setting_ask_key_ptr(view)[i];
 	}
 	at += out->key_span;
-	out->value_len = fzn_settings_local_setting_ask_value_len_get(view);
+	out->value_len = (uint16_t)fzn_settings_local_setting_ask_value_len_get(view);
 	out->value_span = fzn_settings_local_setting_ask_value_len(view);
 	out->value     = backing + at;
 	for (uint32_t i = 0u; i < out->value_span; i++) {
@@ -287,22 +287,22 @@ static inline situ_err_t fzn_settings_local_fork_row_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->subject_len = fzn_settings_local_fork_row_subject_len_get(view);
+	out->subject_len = (uint8_t)fzn_settings_local_fork_row_subject_len_get(view);
 	out->subject_span = fzn_settings_local_fork_row_subject_len(view);
 	out->subject     = backing + at;
 	for (uint32_t i = 0u; i < out->subject_span; i++) {
 		backing[at + i] = fzn_settings_local_fork_row_subject_ptr(view)[i];
 	}
 	at += out->subject_span;
-	out->at = fzn_settings_local_fork_row_at_get(view);
-	out->grounds_len = fzn_settings_local_fork_row_grounds_len_get(view);
+	out->at = (uint64_t)fzn_settings_local_fork_row_at_get(view);
+	out->grounds_len = (uint8_t)fzn_settings_local_fork_row_grounds_len_get(view);
 	out->grounds_span = fzn_settings_local_fork_row_grounds_len(view);
 	out->grounds     = backing + at;
 	for (uint32_t i = 0u; i < out->grounds_span; i++) {
 		backing[at + i] = fzn_settings_local_fork_row_grounds_ptr(view)[i];
 	}
 	at += out->grounds_span;
-	out->value_len = fzn_settings_local_fork_row_value_len_get(view);
+	out->value_len = (uint16_t)fzn_settings_local_fork_row_value_len_get(view);
 	out->value_span = fzn_settings_local_fork_row_value_len(view);
 	out->value     = backing + at;
 	for (uint32_t i = 0u; i < out->value_span; i++) {
@@ -365,7 +365,7 @@ static inline situ_err_t fzn_settings_local_rule_row_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->rule_len = fzn_settings_local_rule_row_rule_len_get(view);
+	out->rule_len = (uint16_t)fzn_settings_local_rule_row_rule_len_get(view);
 	out->rule_span = fzn_settings_local_rule_row_rule_len(view);
 	out->rule     = backing + at;
 	for (uint32_t i = 0u; i < out->rule_span; i++) {
@@ -429,8 +429,8 @@ static inline situ_err_t fzn_settings_local_rule_change_edit_decode(const situ_m
 	}
 
 	uint32_t at = 0u;
-	out->estate = fzn_settings_local_rule_change_estate_get(view);
-	out->rule_len = fzn_settings_local_rule_change_rule_len_get(view);
+	out->estate = (uint8_t)fzn_settings_local_rule_change_estate_get(view);
+	out->rule_len = (uint16_t)fzn_settings_local_rule_change_rule_len_get(view);
 	out->rule_span = fzn_settings_local_rule_change_rule_len(view);
 	out->rule     = backing + at;
 	for (uint32_t i = 0u; i < out->rule_span; i++) {

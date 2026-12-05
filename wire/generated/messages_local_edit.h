@@ -82,26 +82,26 @@ static inline situ_err_t fzn_messages_local_newest_row_edit_decode(const situ_ms
 	}
 
 	uint32_t at = 0u;
-	out->stime_ms = fzn_messages_local_newest_row_stime_ms_get(view);
-	out->outgoing = fzn_messages_local_newest_row_outgoing_get(view);
-	out->kind = fzn_messages_local_newest_row_kind_get(view);
-	out->sender_len = fzn_messages_local_newest_row_sender_len_get(view);
+	out->stime_ms = (uint64_t)fzn_messages_local_newest_row_stime_ms_get(view);
+	out->outgoing = (uint8_t)fzn_messages_local_newest_row_outgoing_get(view);
+	out->kind = (uint8_t)fzn_messages_local_newest_row_kind_get(view);
+	out->sender_len = (uint8_t)fzn_messages_local_newest_row_sender_len_get(view);
 	out->sender_span = fzn_messages_local_newest_row_sender_len(view);
 	out->sender     = backing + at;
 	for (uint32_t i = 0u; i < out->sender_span; i++) {
 		backing[at + i] = fzn_messages_local_newest_row_sender_ptr(view)[i];
 	}
 	at += out->sender_span;
-	out->text_len = fzn_messages_local_newest_row_text_len_get(view);
+	out->text_len = (uint16_t)fzn_messages_local_newest_row_text_len_get(view);
 	out->text_span = fzn_messages_local_newest_row_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {
 		backing[at + i] = fzn_messages_local_newest_row_text_ptr(view)[i];
 	}
 	at += out->text_span;
-	out->call_outcome = fzn_messages_local_newest_row_call_outcome_get(view);
-	out->call_kinds = fzn_messages_local_newest_row_call_kinds_get(view);
-	out->call_seconds = fzn_messages_local_newest_row_call_seconds_get(view);
+	out->call_outcome = (uint8_t)fzn_messages_local_newest_row_call_outcome_get(view);
+	out->call_kinds = (uint8_t)fzn_messages_local_newest_row_call_kinds_get(view);
+	out->call_seconds = (uint32_t)fzn_messages_local_newest_row_call_seconds_get(view);
 	(void)at;
 	return SITU_OK;
 }
@@ -173,34 +173,34 @@ static inline situ_err_t fzn_messages_local_line_row_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->group = fzn_messages_local_line_row_group_get(view);
-	out->outgoing = fzn_messages_local_line_row_outgoing_get(view);
-	out->state = fzn_messages_local_line_row_state_get(view);
-	out->readable = fzn_messages_local_line_row_readable_get(view);
-	out->stime_ms = fzn_messages_local_line_row_stime_ms_get(view);
-	out->written_ms = fzn_messages_local_line_row_written_ms_get(view);
-	out->name_len = fzn_messages_local_line_row_name_len_get(view);
+	out->group = (uint8_t)fzn_messages_local_line_row_group_get(view);
+	out->outgoing = (uint8_t)fzn_messages_local_line_row_outgoing_get(view);
+	out->state = (uint8_t)fzn_messages_local_line_row_state_get(view);
+	out->readable = (uint8_t)fzn_messages_local_line_row_readable_get(view);
+	out->stime_ms = (uint64_t)fzn_messages_local_line_row_stime_ms_get(view);
+	out->written_ms = (uint64_t)fzn_messages_local_line_row_written_ms_get(view);
+	out->name_len = (uint8_t)fzn_messages_local_line_row_name_len_get(view);
 	out->name_span = fzn_messages_local_line_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
 		backing[at + i] = fzn_messages_local_line_row_name_ptr(view)[i];
 	}
 	at += out->name_span;
-	out->sender_len = fzn_messages_local_line_row_sender_len_get(view);
+	out->sender_len = (uint8_t)fzn_messages_local_line_row_sender_len_get(view);
 	out->sender_span = fzn_messages_local_line_row_sender_len(view);
 	out->sender     = backing + at;
 	for (uint32_t i = 0u; i < out->sender_span; i++) {
 		backing[at + i] = fzn_messages_local_line_row_sender_ptr(view)[i];
 	}
 	at += out->sender_span;
-	out->text_len = fzn_messages_local_line_row_text_len_get(view);
+	out->text_len = (uint16_t)fzn_messages_local_line_row_text_len_get(view);
 	out->text_span = fzn_messages_local_line_row_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {
 		backing[at + i] = fzn_messages_local_line_row_text_ptr(view)[i];
 	}
 	at += out->text_span;
-	out->read_by = fzn_messages_local_line_row_read_by_get(view);
+	out->read_by = (uint16_t)fzn_messages_local_line_row_read_by_get(view);
 	(void)at;
 	return SITU_OK;
 }
@@ -258,8 +258,8 @@ static inline situ_err_t fzn_messages_local_send_edit_decode(const situ_msg_t *m
 	}
 
 	uint32_t at = 0u;
-	out->attach = fzn_messages_local_send_attach_get(view);
-	out->text_len = fzn_messages_local_send_text_len_get(view);
+	out->attach = (uint8_t)fzn_messages_local_send_attach_get(view);
+	out->text_len = (uint16_t)fzn_messages_local_send_text_len_get(view);
 	out->text_span = fzn_messages_local_send_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {

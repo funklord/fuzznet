@@ -4228,7 +4228,7 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_blob_build_note(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)note, note_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)note, note_len);
 		if (fzn_persist_wire_fzn_persist_note_body_view(&situ_need_msg, 0u, note_len, &situ_need_view) != SITU_OK
 		    || fzn_persist_wire_fzn_persist_note_body_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;
@@ -4701,7 +4701,7 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_blob_build_shared_note(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)shared_note, shared_note_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)shared_note, shared_note_len);
 		if (fzn_persist_wire_fzn_persist_shared_note_body_view(&situ_need_msg, 0u, shared_note_len, &situ_need_view) != SITU_OK
 		    || fzn_persist_wire_fzn_persist_shared_note_body_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;

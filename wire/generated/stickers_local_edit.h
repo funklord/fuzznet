@@ -75,10 +75,10 @@ static inline situ_err_t fzn_stickers_local_pack_row_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->length = fzn_stickers_local_pack_row_length_get(view);
-	out->held = fzn_stickers_local_pack_row_held_get(view);
-	out->estate = fzn_stickers_local_pack_row_estate_get(view);
-	out->name_len = fzn_stickers_local_pack_row_name_len_get(view);
+	out->length = (uint64_t)fzn_stickers_local_pack_row_length_get(view);
+	out->held = (uint8_t)fzn_stickers_local_pack_row_held_get(view);
+	out->estate = (uint8_t)fzn_stickers_local_pack_row_estate_get(view);
+	out->name_len = (uint8_t)fzn_stickers_local_pack_row_name_len_get(view);
 	out->name_span = fzn_stickers_local_pack_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -154,20 +154,20 @@ static inline situ_err_t fzn_stickers_local_item_row_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->id = fzn_stickers_local_item_row_id_get(view);
-	out->type = fzn_stickers_local_item_row_type_get(view);
-	out->flags = fzn_stickers_local_item_row_flags_get(view);
-	out->text_limit = fzn_stickers_local_item_row_text_limit_get(view);
-	out->text_x = fzn_stickers_local_item_row_text_x_get(view);
-	out->text_y = fzn_stickers_local_item_row_text_y_get(view);
-	out->text_w = fzn_stickers_local_item_row_text_w_get(view);
-	out->text_h = fzn_stickers_local_item_row_text_h_get(view);
-	out->text_fill = fzn_stickers_local_item_row_text_fill_get(view);
-	out->text_ink = fzn_stickers_local_item_row_text_ink_get(view);
-	out->text_turn = fzn_stickers_local_item_row_text_turn_get(view);
-	out->main_w = fzn_stickers_local_item_row_main_w_get(view);
-	out->main_h = fzn_stickers_local_item_row_main_h_get(view);
-	out->desc_len = fzn_stickers_local_item_row_desc_len_get(view);
+	out->id = (uint64_t)fzn_stickers_local_item_row_id_get(view);
+	out->type = (uint8_t)fzn_stickers_local_item_row_type_get(view);
+	out->flags = (uint16_t)fzn_stickers_local_item_row_flags_get(view);
+	out->text_limit = (uint16_t)fzn_stickers_local_item_row_text_limit_get(view);
+	out->text_x = (uint16_t)fzn_stickers_local_item_row_text_x_get(view);
+	out->text_y = (uint16_t)fzn_stickers_local_item_row_text_y_get(view);
+	out->text_w = (uint16_t)fzn_stickers_local_item_row_text_w_get(view);
+	out->text_h = (uint16_t)fzn_stickers_local_item_row_text_h_get(view);
+	out->text_fill = (uint32_t)fzn_stickers_local_item_row_text_fill_get(view);
+	out->text_ink = (uint32_t)fzn_stickers_local_item_row_text_ink_get(view);
+	out->text_turn = (uint16_t)fzn_stickers_local_item_row_text_turn_get(view);
+	out->main_w = (uint16_t)fzn_stickers_local_item_row_main_w_get(view);
+	out->main_h = (uint16_t)fzn_stickers_local_item_row_main_h_get(view);
+	out->desc_len = (uint8_t)fzn_stickers_local_item_row_desc_len_get(view);
 	out->desc_span = fzn_stickers_local_item_row_desc_len(view);
 	out->desc     = backing + at;
 	for (uint32_t i = 0u; i < out->desc_span; i++) {
@@ -230,7 +230,7 @@ static inline situ_err_t fzn_stickers_local_put_ask_edit_decode(const situ_msg_t
 	}
 
 	uint32_t at = 0u;
-	out->path_len = fzn_stickers_local_put_ask_path_len_get(view);
+	out->path_len = (uint16_t)fzn_stickers_local_put_ask_path_len_get(view);
 	out->path_span = fzn_stickers_local_put_ask_path_len(view);
 	out->path     = backing + at;
 	for (uint32_t i = 0u; i < out->path_span; i++) {
@@ -293,7 +293,7 @@ static inline situ_err_t fzn_stickers_local_reference_ask_edit_decode(const situ
 	}
 
 	uint32_t at = 0u;
-	out->words_len = fzn_stickers_local_reference_ask_words_len_get(view);
+	out->words_len = (uint8_t)fzn_stickers_local_reference_ask_words_len_get(view);
 	out->words_span = fzn_stickers_local_reference_ask_words_len(view);
 	out->words     = backing + at;
 	for (uint32_t i = 0u; i < out->words_span; i++) {
@@ -356,7 +356,7 @@ static inline situ_err_t fzn_stickers_local_referenced_row_edit_decode(const sit
 	}
 
 	uint32_t at = 0u;
-	out->ref_len = fzn_stickers_local_referenced_row_ref_len_get(view);
+	out->ref_len = (uint16_t)fzn_stickers_local_referenced_row_ref_len_get(view);
 	out->ref_span = fzn_stickers_local_referenced_row_ref_len(view);
 	out->ref     = backing + at;
 	for (uint32_t i = 0u; i < out->ref_span; i++) {
@@ -420,8 +420,8 @@ static inline situ_err_t fzn_stickers_local_art_ask_edit_decode(const situ_msg_t
 	}
 
 	uint32_t at = 0u;
-	out->role = fzn_stickers_local_art_ask_role_get(view);
-	out->path_len = fzn_stickers_local_art_ask_path_len_get(view);
+	out->role = (uint8_t)fzn_stickers_local_art_ask_role_get(view);
+	out->path_len = (uint16_t)fzn_stickers_local_art_ask_path_len_get(view);
 	out->path_span = fzn_stickers_local_art_ask_path_len(view);
 	out->path     = backing + at;
 	for (uint32_t i = 0u; i < out->path_span; i++) {
@@ -488,14 +488,14 @@ static inline situ_err_t fzn_stickers_local_match_ask_edit_decode(const situ_msg
 	}
 
 	uint32_t at = 0u;
-	out->context_len = fzn_stickers_local_match_ask_context_len_get(view);
+	out->context_len = (uint16_t)fzn_stickers_local_match_ask_context_len_get(view);
 	out->context_span = fzn_stickers_local_match_ask_context_len(view);
 	out->context     = backing + at;
 	for (uint32_t i = 0u; i < out->context_span; i++) {
 		backing[at + i] = fzn_stickers_local_match_ask_context_ptr(view)[i];
 	}
 	at += out->context_span;
-	out->typed_len = fzn_stickers_local_match_ask_typed_len_get(view);
+	out->typed_len = (uint16_t)fzn_stickers_local_match_ask_typed_len_get(view);
 	out->typed_span = fzn_stickers_local_match_ask_typed_len(view);
 	out->typed     = backing + at;
 	for (uint32_t i = 0u; i < out->typed_span; i++) {
@@ -560,9 +560,9 @@ static inline situ_err_t fzn_stickers_local_match_row_edit_decode(const situ_msg
 	}
 
 	uint32_t at = 0u;
-	out->id = fzn_stickers_local_match_row_id_get(view);
-	out->score = fzn_stickers_local_match_row_score_get(view);
-	out->description_len = fzn_stickers_local_match_row_description_len_get(view);
+	out->id = (uint64_t)fzn_stickers_local_match_row_id_get(view);
+	out->score = (uint32_t)fzn_stickers_local_match_row_score_get(view);
+	out->description_len = (uint8_t)fzn_stickers_local_match_row_description_len_get(view);
 	out->description_span = fzn_stickers_local_match_row_description_len(view);
 	out->description     = backing + at;
 	for (uint32_t i = 0u; i < out->description_span; i++) {
@@ -626,8 +626,8 @@ static inline situ_err_t fzn_stickers_local_recent_row_edit_decode(const situ_ms
 	}
 
 	uint32_t at = 0u;
-	out->id = fzn_stickers_local_recent_row_id_get(view);
-	out->description_len = fzn_stickers_local_recent_row_description_len_get(view);
+	out->id = (uint64_t)fzn_stickers_local_recent_row_id_get(view);
+	out->description_len = (uint8_t)fzn_stickers_local_recent_row_description_len_get(view);
 	out->description_span = fzn_stickers_local_recent_row_description_len(view);
 	out->description     = backing + at;
 	for (uint32_t i = 0u; i < out->description_span; i++) {

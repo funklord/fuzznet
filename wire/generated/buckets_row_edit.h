@@ -76,11 +76,11 @@ static inline situ_err_t fzn_buckets_row_fzn_buckets_item_edit_decode(const situ
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_buckets_row_fzn_buckets_item_version_get(view);
-	out->kind = fzn_buckets_row_fzn_buckets_item_kind_get(view);
-	out->month = fzn_buckets_row_fzn_buckets_item_month_get(view);
-	out->indexed = fzn_buckets_row_fzn_buckets_item_indexed_get(view);
-	out->len = fzn_buckets_row_fzn_buckets_item_len_get(view);
+	out->version = (uint8_t)fzn_buckets_row_fzn_buckets_item_version_get(view);
+	out->kind = (uint8_t)fzn_buckets_row_fzn_buckets_item_kind_get(view);
+	out->month = (uint32_t)fzn_buckets_row_fzn_buckets_item_month_get(view);
+	out->indexed = (uint8_t)fzn_buckets_row_fzn_buckets_item_indexed_get(view);
+	out->len = (uint16_t)fzn_buckets_row_fzn_buckets_item_len_get(view);
 	out->item_len = fzn_buckets_row_fzn_buckets_item_item_len(view);
 	out->item     = backing + at;
 	for (uint32_t i = 0u; i < out->item_len; i++) {
@@ -148,12 +148,12 @@ static inline situ_err_t fzn_buckets_row_fzn_buckets_ref_edit_decode(const situ_
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_buckets_row_fzn_buckets_ref_version_get(view);
-	out->kind = fzn_buckets_row_fzn_buckets_ref_kind_get(view);
-	out->month = fzn_buckets_row_fzn_buckets_ref_month_get(view);
-	out->indexed = fzn_buckets_row_fzn_buckets_ref_indexed_get(view);
-	out->size = fzn_buckets_row_fzn_buckets_ref_size_get(view);
-	out->len = fzn_buckets_row_fzn_buckets_ref_len_get(view);
+	out->version = (uint8_t)fzn_buckets_row_fzn_buckets_ref_version_get(view);
+	out->kind = (uint8_t)fzn_buckets_row_fzn_buckets_ref_kind_get(view);
+	out->month = (uint32_t)fzn_buckets_row_fzn_buckets_ref_month_get(view);
+	out->indexed = (uint8_t)fzn_buckets_row_fzn_buckets_ref_indexed_get(view);
+	out->size = (uint64_t)fzn_buckets_row_fzn_buckets_ref_size_get(view);
+	out->len = (uint16_t)fzn_buckets_row_fzn_buckets_ref_len_get(view);
 	out->ref_len = fzn_buckets_row_fzn_buckets_ref_ref_len(view);
 	out->ref     = backing + at;
 	for (uint32_t i = 0u; i < out->ref_len; i++) {

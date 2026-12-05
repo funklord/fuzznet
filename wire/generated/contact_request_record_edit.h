@@ -75,16 +75,16 @@ static inline situ_err_t fzn_contact_request_record_fzn_contact_request_edit_dec
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_contact_request_record_fzn_contact_request_version_get(view);
-	out->tag = fzn_contact_request_record_fzn_contact_request_tag_get(view);
-	out->card_len = fzn_contact_request_record_fzn_contact_request_card_len_get(view);
+	out->version = (uint8_t)fzn_contact_request_record_fzn_contact_request_version_get(view);
+	out->tag = (uint8_t)fzn_contact_request_record_fzn_contact_request_tag_get(view);
+	out->card_len = (uint16_t)fzn_contact_request_record_fzn_contact_request_card_len_get(view);
 	out->card_span = fzn_contact_request_record_fzn_contact_request_card_len(view);
 	out->card     = backing + at;
 	for (uint32_t i = 0u; i < out->card_span; i++) {
 		backing[at + i] = fzn_contact_request_record_fzn_contact_request_card_ptr(view)[i];
 	}
 	at += out->card_span;
-	out->expires_at = fzn_contact_request_record_fzn_contact_request_expires_at_get(view);
+	out->expires_at = (uint64_t)fzn_contact_request_record_fzn_contact_request_expires_at_get(view);
 	(void)at;
 	return SITU_OK;
 }

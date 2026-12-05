@@ -85,20 +85,20 @@ static inline situ_err_t fzn_streams_local_location_row_edit_decode(const situ_m
 	}
 
 	uint32_t at = 0u;
-	out->seq = fzn_streams_local_location_row_seq_get(view);
-	out->at_ms = fzn_streams_local_location_row_at_ms_get(view);
-	out->lat_e7 = fzn_streams_local_location_row_lat_e7_get(view);
-	out->lon_e7 = fzn_streams_local_location_row_lon_e7_get(view);
-	out->utc_s = fzn_streams_local_location_row_utc_s_get(view);
-	out->alt_m = fzn_streams_local_location_row_alt_m_get(view);
-	out->bearing = fzn_streams_local_location_row_bearing_get(view);
-	out->acc_e_m = fzn_streams_local_location_row_acc_e_m_get(view);
-	out->acc_n_m = fzn_streams_local_location_row_acc_n_m_get(view);
-	out->acc_v_m = fzn_streams_local_location_row_acc_v_m_get(view);
-	out->has_alt = fzn_streams_local_location_row_has_alt_get(view);
-	out->has_bearing = fzn_streams_local_location_row_has_bearing_get(view);
-	out->coarse = fzn_streams_local_location_row_coarse_get(view);
-	out->whose_len = fzn_streams_local_location_row_whose_len_get(view);
+	out->seq = (uint64_t)fzn_streams_local_location_row_seq_get(view);
+	out->at_ms = (uint64_t)fzn_streams_local_location_row_at_ms_get(view);
+	out->lat_e7 = (int32_t)fzn_streams_local_location_row_lat_e7_get(view);
+	out->lon_e7 = (int32_t)fzn_streams_local_location_row_lon_e7_get(view);
+	out->utc_s = (uint32_t)fzn_streams_local_location_row_utc_s_get(view);
+	out->alt_m = (int16_t)fzn_streams_local_location_row_alt_m_get(view);
+	out->bearing = (uint16_t)fzn_streams_local_location_row_bearing_get(view);
+	out->acc_e_m = (uint32_t)fzn_streams_local_location_row_acc_e_m_get(view);
+	out->acc_n_m = (uint32_t)fzn_streams_local_location_row_acc_n_m_get(view);
+	out->acc_v_m = (uint32_t)fzn_streams_local_location_row_acc_v_m_get(view);
+	out->has_alt = (uint8_t)fzn_streams_local_location_row_has_alt_get(view);
+	out->has_bearing = (uint8_t)fzn_streams_local_location_row_has_bearing_get(view);
+	out->coarse = (uint8_t)fzn_streams_local_location_row_coarse_get(view);
+	out->whose_len = (uint8_t)fzn_streams_local_location_row_whose_len_get(view);
 	out->whose_span = fzn_streams_local_location_row_whose_len(view);
 	out->whose     = backing + at;
 	for (uint32_t i = 0u; i < out->whose_span; i++) {
@@ -170,16 +170,16 @@ static inline situ_err_t fzn_streams_local_status_row_edit_decode(const situ_msg
 	}
 
 	uint32_t at = 0u;
-	out->on = fzn_streams_local_status_row_on_get(view);
-	out->link = fzn_streams_local_status_row_link_get(view);
-	out->every = fzn_streams_local_status_row_every_get(view);
-	out->accuracy = fzn_streams_local_status_row_accuracy_get(view);
-	out->sampled = fzn_streams_local_status_row_sampled_get(view);
-	out->dropped = fzn_streams_local_status_row_dropped_get(view);
-	out->last = fzn_streams_local_status_row_last_get(view);
-	out->source = fzn_streams_local_status_row_source_get(view);
-	out->supplied = fzn_streams_local_status_row_supplied_get(view);
-	out->gpsd_len = fzn_streams_local_status_row_gpsd_len_get(view);
+	out->on = (uint8_t)fzn_streams_local_status_row_on_get(view);
+	out->link = (uint8_t)fzn_streams_local_status_row_link_get(view);
+	out->every = (uint32_t)fzn_streams_local_status_row_every_get(view);
+	out->accuracy = (uint32_t)fzn_streams_local_status_row_accuracy_get(view);
+	out->sampled = (uint64_t)fzn_streams_local_status_row_sampled_get(view);
+	out->dropped = (uint64_t)fzn_streams_local_status_row_dropped_get(view);
+	out->last = (uint64_t)fzn_streams_local_status_row_last_get(view);
+	out->source = (uint8_t)fzn_streams_local_status_row_source_get(view);
+	out->supplied = (uint64_t)fzn_streams_local_status_row_supplied_get(view);
+	out->gpsd_len = (uint8_t)fzn_streams_local_status_row_gpsd_len_get(view);
 	out->gpsd_span = fzn_streams_local_status_row_gpsd_len(view);
 	out->gpsd     = backing + at;
 	for (uint32_t i = 0u; i < out->gpsd_span; i++) {

@@ -73,8 +73,8 @@ static inline situ_err_t fzn_tree_row_fzn_tree_node_edit_decode(const situ_msg_t
 	}
 
 	uint32_t at = 0u;
-	out->order = fzn_tree_row_fzn_tree_node_order_get(view);
-	out->content_type = fzn_tree_row_fzn_tree_node_content_type_get(view);
+	out->order = (uint64_t)fzn_tree_row_fzn_tree_node_order_get(view);
+	out->content_type = (uint16_t)fzn_tree_row_fzn_tree_node_content_type_get(view);
 	out->content_len = fzn_tree_row_fzn_tree_node_content_len(view);
 	out->content     = backing + at;
 	for (uint32_t i = 0u; i < out->content_len; i++) {

@@ -77,12 +77,12 @@ static inline situ_err_t fzn_call_frame_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->stream = fzn_call_frame_stream_get(view);
-	out->from = fzn_call_frame_from_get(view);
-	out->seq = fzn_call_frame_seq_get(view);
-	out->at_ms = fzn_call_frame_at_ms_get(view);
-	out->piece = fzn_call_frame_piece_get(view);
-	out->pieces = fzn_call_frame_pieces_get(view);
+	out->stream = (uint8_t)fzn_call_frame_stream_get(view);
+	out->from = (uint16_t)fzn_call_frame_from_get(view);
+	out->seq = (uint32_t)fzn_call_frame_seq_get(view);
+	out->at_ms = (uint32_t)fzn_call_frame_at_ms_get(view);
+	out->piece = (uint16_t)fzn_call_frame_piece_get(view);
+	out->pieces = (uint16_t)fzn_call_frame_pieces_get(view);
 	out->media_len = fzn_call_frame_media_len(view);
 	out->media     = backing + at;
 	for (uint32_t i = 0u; i < out->media_len; i++) {
@@ -148,10 +148,10 @@ static inline situ_err_t fzn_call_whole_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->stream = fzn_call_whole_stream_get(view);
-	out->from = fzn_call_whole_from_get(view);
-	out->seq = fzn_call_whole_seq_get(view);
-	out->at_ms = fzn_call_whole_at_ms_get(view);
+	out->stream = (uint8_t)fzn_call_whole_stream_get(view);
+	out->from = (uint16_t)fzn_call_whole_from_get(view);
+	out->seq = (uint32_t)fzn_call_whole_seq_get(view);
+	out->at_ms = (uint32_t)fzn_call_whole_at_ms_get(view);
 	out->media_len = fzn_call_whole_media_len(view);
 	out->media     = backing + at;
 	for (uint32_t i = 0u; i < out->media_len; i++) {
@@ -214,7 +214,7 @@ static inline situ_err_t fzn_call_ended_row_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->why_len = fzn_call_ended_row_why_len_get(view);
+	out->why_len = (uint8_t)fzn_call_ended_row_why_len_get(view);
 	out->why_span = fzn_call_ended_row_why_len(view);
 	out->why     = backing + at;
 	for (uint32_t i = 0u; i < out->why_span; i++) {
@@ -277,7 +277,7 @@ static inline situ_err_t fzn_call_history_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->name_len = fzn_call_history_name_len_get(view);
+	out->name_len = (uint8_t)fzn_call_history_name_len_get(view);
 	out->name_span = fzn_call_history_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {

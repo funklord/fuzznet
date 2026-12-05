@@ -81,19 +81,19 @@ static inline situ_err_t fzn_attribute_row_fzn_catalog_attribute_edit_decode(con
 	}
 
 	uint32_t at = 0u;
-	out->object = fzn_attribute_row_fzn_catalog_attribute_object_get(view);
-	out->attr_class = fzn_attribute_row_fzn_catalog_attribute_attr_class_get(view);
-	out->scope = fzn_attribute_row_fzn_catalog_attribute_scope_get(view);
-	out->merge = fzn_attribute_row_fzn_catalog_attribute_merge_get(view);
-	out->capability = fzn_attribute_row_fzn_catalog_attribute_capability_get(view);
-	out->name_len = fzn_attribute_row_fzn_catalog_attribute_name_len_get(view);
+	out->object = (uint8_t)fzn_attribute_row_fzn_catalog_attribute_object_get(view);
+	out->attr_class = (uint8_t)fzn_attribute_row_fzn_catalog_attribute_attr_class_get(view);
+	out->scope = (uint8_t)fzn_attribute_row_fzn_catalog_attribute_scope_get(view);
+	out->merge = (uint8_t)fzn_attribute_row_fzn_catalog_attribute_merge_get(view);
+	out->capability = (uint8_t)fzn_attribute_row_fzn_catalog_attribute_capability_get(view);
+	out->name_len = (uint8_t)fzn_attribute_row_fzn_catalog_attribute_name_len_get(view);
 	out->name_span = fzn_attribute_row_fzn_catalog_attribute_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
 		backing[at + i] = fzn_attribute_row_fzn_catalog_attribute_name_ptr(view)[i];
 	}
 	at += out->name_span;
-	out->value_len = fzn_attribute_row_fzn_catalog_attribute_value_len_get(view);
+	out->value_len = (uint16_t)fzn_attribute_row_fzn_catalog_attribute_value_len_get(view);
 	out->value_span = fzn_attribute_row_fzn_catalog_attribute_value_len(view);
 	out->value     = backing + at;
 	for (uint32_t i = 0u; i < out->value_span; i++) {

@@ -134,14 +134,14 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_contact_body_edit_decode(c
 	}
 
 	uint32_t at = 0u;
-	out->name_len = fzn_persist_wire_fzn_persist_contact_body_name_len_get(view);
+	out->name_len = (uint8_t)fzn_persist_wire_fzn_persist_contact_body_name_len_get(view);
 	out->name_span = fzn_persist_wire_fzn_persist_contact_body_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
 		backing[at + i] = fzn_persist_wire_fzn_persist_contact_body_name_ptr(view)[i];
 	}
 	at += out->name_span;
-	out->added_at = fzn_persist_wire_fzn_persist_contact_body_added_at_get(view);
+	out->added_at = (uint64_t)fzn_persist_wire_fzn_persist_contact_body_added_at_get(view);
 	(void)at;
 	return SITU_OK;
 }
@@ -261,15 +261,15 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_received_share_body_edit_d
 	}
 
 	uint32_t at = 0u;
-	out->host_len = fzn_persist_wire_fzn_persist_received_share_body_host_len_get(view);
+	out->host_len = (uint8_t)fzn_persist_wire_fzn_persist_received_share_body_host_len_get(view);
 	out->host_span = fzn_persist_wire_fzn_persist_received_share_body_host_len(view);
 	out->host     = backing + at;
 	for (uint32_t i = 0u; i < out->host_span; i++) {
 		backing[at + i] = fzn_persist_wire_fzn_persist_received_share_body_host_ptr(view)[i];
 	}
 	at += out->host_span;
-	out->port = fzn_persist_wire_fzn_persist_received_share_body_port_get(view);
-	out->accepted_at = fzn_persist_wire_fzn_persist_received_share_body_accepted_at_get(view);
+	out->port = (uint16_t)fzn_persist_wire_fzn_persist_received_share_body_port_get(view);
+	out->accepted_at = (uint64_t)fzn_persist_wire_fzn_persist_received_share_body_accepted_at_get(view);
 	(void)at;
 	return SITU_OK;
 }
@@ -327,14 +327,14 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_log_rule_body_edit_decode(
 	}
 
 	uint32_t at = 0u;
-	out->text_len = fzn_persist_wire_fzn_persist_log_rule_body_text_len_get(view);
+	out->text_len = (uint8_t)fzn_persist_wire_fzn_persist_log_rule_body_text_len_get(view);
 	out->text_span = fzn_persist_wire_fzn_persist_log_rule_body_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {
 		backing[at + i] = fzn_persist_wire_fzn_persist_log_rule_body_text_ptr(view)[i];
 	}
 	at += out->text_span;
-	out->added_at = fzn_persist_wire_fzn_persist_log_rule_body_added_at_get(view);
+	out->added_at = (uint64_t)fzn_persist_wire_fzn_persist_log_rule_body_added_at_get(view);
 	(void)at;
 	return SITU_OK;
 }

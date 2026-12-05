@@ -78,13 +78,13 @@ static inline situ_err_t fzn_piece_wire_fzn_erasure_piece_edit_decode(const situ
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_piece_wire_fzn_erasure_piece_version_get(view);
-	out->kind = fzn_piece_wire_fzn_erasure_piece_kind_get(view);
-	out->item_len = fzn_piece_wire_fzn_erasure_piece_item_len_get(view);
-	out->k = fzn_piece_wire_fzn_erasure_piece_k_get(view);
-	out->m = fzn_piece_wire_fzn_erasure_piece_m_get(view);
-	out->index = fzn_piece_wire_fzn_erasure_piece_index_get(view);
-	out->piece_len = fzn_piece_wire_fzn_erasure_piece_piece_len_get(view);
+	out->version = (uint8_t)fzn_piece_wire_fzn_erasure_piece_version_get(view);
+	out->kind = (uint8_t)fzn_piece_wire_fzn_erasure_piece_kind_get(view);
+	out->item_len = (uint64_t)fzn_piece_wire_fzn_erasure_piece_item_len_get(view);
+	out->k = (uint8_t)fzn_piece_wire_fzn_erasure_piece_k_get(view);
+	out->m = (uint8_t)fzn_piece_wire_fzn_erasure_piece_m_get(view);
+	out->index = (uint8_t)fzn_piece_wire_fzn_erasure_piece_index_get(view);
+	out->piece_len = (uint32_t)fzn_piece_wire_fzn_erasure_piece_piece_len_get(view);
 	out->piece_span = fzn_piece_wire_fzn_erasure_piece_piece_len(view);
 	out->piece     = backing + at;
 	for (uint32_t i = 0u; i < out->piece_span; i++) {

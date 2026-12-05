@@ -75,16 +75,16 @@ static inline situ_err_t fzn_address_message_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->family = fzn_address_message_family_get(view);
-	out->type = fzn_address_message_type_get(view);
-	out->address_len = fzn_address_message_address_len_get(view);
+	out->family = (uint8_t)fzn_address_message_family_get(view);
+	out->type = (uint8_t)fzn_address_message_type_get(view);
+	out->address_len = (uint8_t)fzn_address_message_address_len_get(view);
 	out->address_span = fzn_address_message_address_len(view);
 	out->address     = backing + at;
 	for (uint32_t i = 0u; i < out->address_span; i++) {
 		backing[at + i] = fzn_address_message_address_ptr(view)[i];
 	}
 	at += out->address_span;
-	out->port = fzn_address_message_port_get(view);
+	out->port = (uint16_t)fzn_address_message_port_get(view);
 	(void)at;
 	return SITU_OK;
 }

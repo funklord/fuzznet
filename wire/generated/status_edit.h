@@ -74,9 +74,9 @@ static inline situ_err_t fzn_status_message_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->cmd = fzn_status_message_cmd_get(view);
-	out->code = fzn_status_message_code_get(view);
-	out->why_len = fzn_status_message_why_len_get(view);
+	out->cmd = (uint8_t)fzn_status_message_cmd_get(view);
+	out->code = (uint8_t)fzn_status_message_code_get(view);
+	out->why_len = (uint8_t)fzn_status_message_why_len_get(view);
 	out->why_span = fzn_status_message_why_len(view);
 	out->why     = backing + at;
 	for (uint32_t i = 0u; i < out->why_span; i++) {

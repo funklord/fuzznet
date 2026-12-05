@@ -76,11 +76,11 @@ static inline situ_err_t fzn_roster_record_fzn_roster_edit_decode(const situ_msg
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_roster_record_fzn_roster_version_get(view);
-	out->object = fzn_roster_record_fzn_roster_object_get(view);
-	out->seq = fzn_roster_record_fzn_roster_seq_get(view);
-	out->setting = fzn_roster_record_fzn_roster_setting_get(view);
-	out->body_len = fzn_roster_record_fzn_roster_body_len_get(view);
+	out->version = (uint8_t)fzn_roster_record_fzn_roster_version_get(view);
+	out->object = (uint8_t)fzn_roster_record_fzn_roster_object_get(view);
+	out->seq = (uint64_t)fzn_roster_record_fzn_roster_seq_get(view);
+	out->setting = (uint16_t)fzn_roster_record_fzn_roster_setting_get(view);
+	out->body_len = (uint8_t)fzn_roster_record_fzn_roster_body_len_get(view);
 	out->value_len = fzn_roster_record_fzn_roster_value_len(view);
 	out->value     = backing + at;
 	for (uint32_t i = 0u; i < out->value_len; i++) {
@@ -144,8 +144,8 @@ static inline situ_err_t fzn_roster_record_fzn_roster_bundle_edit_decode(const s
 	}
 
 	uint32_t at = 0u;
-	out->hop_count = fzn_roster_record_fzn_roster_bundle_hop_count_get(view);
-	out->record_len = fzn_roster_record_fzn_roster_bundle_record_len_get(view);
+	out->hop_count = (uint8_t)fzn_roster_record_fzn_roster_bundle_hop_count_get(view);
+	out->record_len = (uint16_t)fzn_roster_record_fzn_roster_bundle_record_len_get(view);
 	out->record_span = fzn_roster_record_fzn_roster_bundle_record_len(view);
 	out->record     = backing + at;
 	for (uint32_t i = 0u; i < out->record_span; i++) {

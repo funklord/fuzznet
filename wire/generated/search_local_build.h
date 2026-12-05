@@ -816,7 +816,7 @@ static inline situ_err_t fzn_search_local_message_build_list(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)list, list_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)list, list_len);
 		if (fzn_search_local_local_ask_view(&situ_need_msg, 0u, list_len, &situ_need_view) != SITU_OK
 		    || fzn_search_local_local_ask_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;
@@ -909,7 +909,7 @@ static inline situ_err_t fzn_search_local_message_build_fetch(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)fetch, fetch_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)fetch, fetch_len);
 		if (fzn_search_local_local_ask_view(&situ_need_msg, 0u, fetch_len, &situ_need_view) != SITU_OK
 		    || fzn_search_local_local_ask_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;

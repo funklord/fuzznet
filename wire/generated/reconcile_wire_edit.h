@@ -72,7 +72,7 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_object_edit_decode(con
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_reconcile_wire_fzn_reconcile_object_len_get(view);
+	out->len = (uint16_t)fzn_reconcile_wire_fzn_reconcile_object_len_get(view);
 	out->object_len = fzn_reconcile_wire_fzn_reconcile_object_object_len(view);
 	out->object     = backing + at;
 	for (uint32_t i = 0u; i < out->object_len; i++) {
@@ -140,12 +140,12 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_item_edit_decode(const
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_reconcile_wire_fzn_reconcile_item_version_get(view);
-	out->type = fzn_reconcile_wire_fzn_reconcile_item_type_get(view);
-	out->kind = fzn_reconcile_wire_fzn_reconcile_item_kind_get(view);
-	out->total = fzn_reconcile_wire_fzn_reconcile_item_total_get(view);
-	out->offset = fzn_reconcile_wire_fzn_reconcile_item_offset_get(view);
-	out->len = fzn_reconcile_wire_fzn_reconcile_item_len_get(view);
+	out->version = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_version_get(view);
+	out->type = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_type_get(view);
+	out->kind = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_kind_get(view);
+	out->total = (uint32_t)fzn_reconcile_wire_fzn_reconcile_item_total_get(view);
+	out->offset = (uint32_t)fzn_reconcile_wire_fzn_reconcile_item_offset_get(view);
+	out->len = (uint16_t)fzn_reconcile_wire_fzn_reconcile_item_len_get(view);
 	out->bytes_len = fzn_reconcile_wire_fzn_reconcile_item_bytes_len(view);
 	out->bytes     = backing + at;
 	for (uint32_t i = 0u; i < out->bytes_len; i++) {
@@ -214,13 +214,13 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_item_put_edit_decode(c
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_reconcile_wire_fzn_reconcile_item_put_version_get(view);
-	out->type = fzn_reconcile_wire_fzn_reconcile_item_put_type_get(view);
-	out->kind = fzn_reconcile_wire_fzn_reconcile_item_put_kind_get(view);
-	out->month = fzn_reconcile_wire_fzn_reconcile_item_put_month_get(view);
-	out->total = fzn_reconcile_wire_fzn_reconcile_item_put_total_get(view);
-	out->offset = fzn_reconcile_wire_fzn_reconcile_item_put_offset_get(view);
-	out->len = fzn_reconcile_wire_fzn_reconcile_item_put_len_get(view);
+	out->version = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_put_version_get(view);
+	out->type = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_put_type_get(view);
+	out->kind = (uint8_t)fzn_reconcile_wire_fzn_reconcile_item_put_kind_get(view);
+	out->month = (uint32_t)fzn_reconcile_wire_fzn_reconcile_item_put_month_get(view);
+	out->total = (uint32_t)fzn_reconcile_wire_fzn_reconcile_item_put_total_get(view);
+	out->offset = (uint32_t)fzn_reconcile_wire_fzn_reconcile_item_put_offset_get(view);
+	out->len = (uint16_t)fzn_reconcile_wire_fzn_reconcile_item_put_len_get(view);
 	out->bytes_len = fzn_reconcile_wire_fzn_reconcile_item_put_bytes_len(view);
 	out->bytes     = backing + at;
 	for (uint32_t i = 0u; i < out->bytes_len; i++) {

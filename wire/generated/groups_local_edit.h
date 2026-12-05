@@ -75,10 +75,10 @@ static inline situ_err_t fzn_groups_local_row_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->members = fzn_groups_local_row_members_get(view);
-	out->admin = fzn_groups_local_row_admin_get(view);
-	out->lines = fzn_groups_local_row_lines_get(view);
-	out->name_len = fzn_groups_local_row_name_len_get(view);
+	out->members = (uint32_t)fzn_groups_local_row_members_get(view);
+	out->admin = (uint8_t)fzn_groups_local_row_admin_get(view);
+	out->lines = (uint64_t)fzn_groups_local_row_lines_get(view);
+	out->name_len = (uint8_t)fzn_groups_local_row_name_len_get(view);
 	out->name_span = fzn_groups_local_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -146,15 +146,15 @@ static inline situ_err_t fzn_groups_local_change_edit_decode(const situ_msg_t *m
 	}
 
 	uint32_t at = 0u;
-	out->what = fzn_groups_local_change_what_get(view);
-	out->group_len = fzn_groups_local_change_group_len_get(view);
+	out->what = (uint8_t)fzn_groups_local_change_what_get(view);
+	out->group_len = (uint8_t)fzn_groups_local_change_group_len_get(view);
 	out->group_span = fzn_groups_local_change_group_len(view);
 	out->group     = backing + at;
 	for (uint32_t i = 0u; i < out->group_span; i++) {
 		backing[at + i] = fzn_groups_local_change_group_ptr(view)[i];
 	}
 	at += out->group_span;
-	out->who_len = fzn_groups_local_change_who_len_get(view);
+	out->who_len = (uint8_t)fzn_groups_local_change_who_len_get(view);
 	out->who_span = fzn_groups_local_change_who_len(view);
 	out->who     = backing + at;
 	for (uint32_t i = 0u; i < out->who_span; i++) {
@@ -217,7 +217,7 @@ static inline situ_err_t fzn_groups_local_backfill_ask_edit_decode(const situ_ms
 	}
 
 	uint32_t at = 0u;
-	out->group_len = fzn_groups_local_backfill_ask_group_len_get(view);
+	out->group_len = (uint8_t)fzn_groups_local_backfill_ask_group_len_get(view);
 	out->group_span = fzn_groups_local_backfill_ask_group_len(view);
 	out->group     = backing + at;
 	for (uint32_t i = 0u; i < out->group_span; i++) {
@@ -281,8 +281,8 @@ static inline situ_err_t fzn_groups_local_member_row_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->admin = fzn_groups_local_member_row_admin_get(view);
-	out->name_len = fzn_groups_local_member_row_name_len_get(view);
+	out->admin = (uint8_t)fzn_groups_local_member_row_admin_get(view);
+	out->name_len = (uint8_t)fzn_groups_local_member_row_name_len_get(view);
 	out->name_span = fzn_groups_local_member_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {

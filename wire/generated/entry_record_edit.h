@@ -79,23 +79,23 @@ static inline situ_err_t fzn_entry_record_fzn_entry_name_record_edit_decode(cons
 	}
 
 	uint32_t at = 0u;
-	out->user_len = fzn_entry_record_fzn_entry_name_record_user_len_get(view);
+	out->user_len = (uint8_t)fzn_entry_record_fzn_entry_name_record_user_len_get(view);
 	out->user_span = fzn_entry_record_fzn_entry_name_record_user_len(view);
 	out->user     = backing + at;
 	for (uint32_t i = 0u; i < out->user_span; i++) {
 		backing[at + i] = fzn_entry_record_fzn_entry_name_record_user_ptr(view)[i];
 	}
 	at += out->user_span;
-	out->program_len = fzn_entry_record_fzn_entry_name_record_program_len_get(view);
+	out->program_len = (uint8_t)fzn_entry_record_fzn_entry_name_record_program_len_get(view);
 	out->program_span = fzn_entry_record_fzn_entry_name_record_program_len(view);
 	out->program     = backing + at;
 	for (uint32_t i = 0u; i < out->program_span; i++) {
 		backing[at + i] = fzn_entry_record_fzn_entry_name_record_program_ptr(view)[i];
 	}
 	at += out->program_span;
-	out->pid = fzn_entry_record_fzn_entry_name_record_pid_get(view);
-	out->start_ms = fzn_entry_record_fzn_entry_name_record_start_ms_get(view);
-	out->position = fzn_entry_record_fzn_entry_name_record_position_get(view);
+	out->pid = (uint32_t)fzn_entry_record_fzn_entry_name_record_pid_get(view);
+	out->start_ms = (uint64_t)fzn_entry_record_fzn_entry_name_record_start_ms_get(view);
+	out->position = (uint64_t)fzn_entry_record_fzn_entry_name_record_position_get(view);
 	(void)at;
 	return SITU_OK;
 }
@@ -160,18 +160,18 @@ static inline situ_err_t fzn_entry_record_fzn_entry_record_edit_decode(const sit
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_entry_record_fzn_entry_record_version_get(view);
-	out->level = fzn_entry_record_fzn_entry_record_level_get(view);
-	out->time_us = fzn_entry_record_fzn_entry_record_time_us_get(view);
-	out->subsystem_len = fzn_entry_record_fzn_entry_record_subsystem_len_get(view);
+	out->version = (uint8_t)fzn_entry_record_fzn_entry_record_version_get(view);
+	out->level = (uint8_t)fzn_entry_record_fzn_entry_record_level_get(view);
+	out->time_us = (uint64_t)fzn_entry_record_fzn_entry_record_time_us_get(view);
+	out->subsystem_len = (uint8_t)fzn_entry_record_fzn_entry_record_subsystem_len_get(view);
 	out->subsystem_span = fzn_entry_record_fzn_entry_record_subsystem_len(view);
 	out->subsystem     = backing + at;
 	for (uint32_t i = 0u; i < out->subsystem_span; i++) {
 		backing[at + i] = fzn_entry_record_fzn_entry_record_subsystem_ptr(view)[i];
 	}
 	at += out->subsystem_span;
-	out->cause_count = fzn_entry_record_fzn_entry_record_cause_count_get(view);
-	out->text_len = fzn_entry_record_fzn_entry_record_text_len_get(view);
+	out->cause_count = (uint8_t)fzn_entry_record_fzn_entry_record_cause_count_get(view);
+	out->text_len = (uint16_t)fzn_entry_record_fzn_entry_record_text_len_get(view);
 	out->text_span = fzn_entry_record_fzn_entry_record_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {

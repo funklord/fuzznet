@@ -72,7 +72,7 @@ static inline situ_err_t fzn_search_local_store_edit_decode(const situ_msg_t *ms
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_search_local_store_len_get(view);
+	out->len = (uint8_t)fzn_search_local_store_len_get(view);
 	out->name_len = fzn_search_local_store_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_len; i++) {
@@ -162,49 +162,49 @@ static inline situ_err_t fzn_search_local_ask_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->words_len = fzn_search_local_ask_words_len_get(view);
+	out->words_len = (uint8_t)fzn_search_local_ask_words_len_get(view);
 	out->words_span = fzn_search_local_ask_words_len(view);
 	out->words     = backing + at;
 	for (uint32_t i = 0u; i < out->words_span; i++) {
 		backing[at + i] = fzn_search_local_ask_words_ptr(view)[i];
 	}
 	at += out->words_span;
-	out->store_count = fzn_search_local_ask_store_count_get(view);
-	out->since_ms = fzn_search_local_ask_since_ms_get(view);
-	out->until_ms = fzn_search_local_ask_until_ms_get(view);
-	out->k = fzn_search_local_ask_k_get(view);
-	out->has_after = fzn_search_local_ask_has_after_get(view);
-	out->after_score = fzn_search_local_ask_after_score_get(view);
-	out->after_time_ms = fzn_search_local_ask_after_time_ms_get(view);
-	out->after_store_len = fzn_search_local_ask_after_store_len_get(view);
+	out->store_count = (uint8_t)fzn_search_local_ask_store_count_get(view);
+	out->since_ms = (uint64_t)fzn_search_local_ask_since_ms_get(view);
+	out->until_ms = (uint64_t)fzn_search_local_ask_until_ms_get(view);
+	out->k = (uint8_t)fzn_search_local_ask_k_get(view);
+	out->has_after = (uint8_t)fzn_search_local_ask_has_after_get(view);
+	out->after_score = (uint32_t)fzn_search_local_ask_after_score_get(view);
+	out->after_time_ms = (uint64_t)fzn_search_local_ask_after_time_ms_get(view);
+	out->after_store_len = (uint8_t)fzn_search_local_ask_after_store_len_get(view);
 	out->after_store_span = fzn_search_local_ask_after_store_len(view);
 	out->after_store     = backing + at;
 	for (uint32_t i = 0u; i < out->after_store_span; i++) {
 		backing[at + i] = fzn_search_local_ask_after_store_ptr(view)[i];
 	}
 	at += out->after_store_span;
-	out->after_key_len = fzn_search_local_ask_after_key_len_get(view);
+	out->after_key_len = (uint8_t)fzn_search_local_ask_after_key_len_get(view);
 	out->after_key_span = fzn_search_local_ask_after_key_len(view);
 	out->after_key     = backing + at;
 	for (uint32_t i = 0u; i < out->after_key_span; i++) {
 		backing[at + i] = fzn_search_local_ask_after_key_ptr(view)[i];
 	}
 	at += out->after_key_span;
-	out->filter_len = fzn_search_local_ask_filter_len_get(view);
+	out->filter_len = (uint16_t)fzn_search_local_ask_filter_len_get(view);
 	out->filter_span = fzn_search_local_ask_filter_len(view);
 	out->filter     = backing + at;
 	for (uint32_t i = 0u; i < out->filter_span; i++) {
 		backing[at + i] = fzn_search_local_ask_filter_ptr(view)[i];
 	}
 	at += out->filter_span;
-	out->within_len = fzn_search_local_ask_within_len_get(view);
+	out->within_len = (uint8_t)fzn_search_local_ask_within_len_get(view);
 	out->within_span = fzn_search_local_ask_within_len(view);
 	out->within     = backing + at;
 	for (uint32_t i = 0u; i < out->within_span; i++) {
 		backing[at + i] = fzn_search_local_ask_within_ptr(view)[i];
 	}
 	at += out->within_span;
-	out->exclude_len = fzn_search_local_ask_exclude_len_get(view);
+	out->exclude_len = (uint16_t)fzn_search_local_ask_exclude_len_get(view);
 	out->exclude_span = fzn_search_local_ask_exclude_len(view);
 	out->exclude     = backing + at;
 	for (uint32_t i = 0u; i < out->exclude_span; i++) {
@@ -267,7 +267,7 @@ static inline situ_err_t fzn_search_local_local_ask_edit_decode(const situ_msg_t
 	}
 
 	uint32_t at = 0u;
-	out->has_with = fzn_search_local_local_ask_has_with_get(view);
+	out->has_with = (uint8_t)fzn_search_local_local_ask_has_with_get(view);
 	out->ask_len = fzn_search_local_local_ask_ask_len(view);
 	out->ask     = backing + at;
 	for (uint32_t i = 0u; i < out->ask_len; i++) {
@@ -336,16 +336,16 @@ static inline situ_err_t fzn_search_local_hit_edit_decode(const situ_msg_t *msg,
 	}
 
 	uint32_t at = 0u;
-	out->key_len = fzn_search_local_hit_key_len_get(view);
+	out->key_len = (uint8_t)fzn_search_local_hit_key_len_get(view);
 	out->key_span = fzn_search_local_hit_key_len(view);
 	out->key     = backing + at;
 	for (uint32_t i = 0u; i < out->key_span; i++) {
 		backing[at + i] = fzn_search_local_hit_key_ptr(view)[i];
 	}
 	at += out->key_span;
-	out->score = fzn_search_local_hit_score_get(view);
-	out->time_ms = fzn_search_local_hit_time_ms_get(view);
-	out->snippet_len = fzn_search_local_hit_snippet_len_get(view);
+	out->score = (uint32_t)fzn_search_local_hit_score_get(view);
+	out->time_ms = (uint64_t)fzn_search_local_hit_time_ms_get(view);
+	out->snippet_len = (uint8_t)fzn_search_local_hit_snippet_len_get(view);
 	out->snippet_span = fzn_search_local_hit_snippet_len(view);
 	out->snippet     = backing + at;
 	for (uint32_t i = 0u; i < out->snippet_span; i++) {

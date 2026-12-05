@@ -73,8 +73,8 @@ static inline situ_err_t fzn_files_local_share_edit_decode(const situ_msg_t *msg
 	}
 
 	uint32_t at = 0u;
-	out->add = fzn_files_local_share_add_get(view);
-	out->to_len = fzn_files_local_share_to_len_get(view);
+	out->add = (uint8_t)fzn_files_local_share_add_get(view);
+	out->to_len = (uint8_t)fzn_files_local_share_to_len_get(view);
 	out->to_span = fzn_files_local_share_to_len(view);
 	out->to     = backing + at;
 	for (uint32_t i = 0u; i < out->to_span; i++) {
@@ -141,14 +141,14 @@ static inline situ_err_t fzn_files_local_catalog_add_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->name_len = fzn_files_local_catalog_add_name_len_get(view);
+	out->name_len = (uint8_t)fzn_files_local_catalog_add_name_len_get(view);
 	out->name_span = fzn_files_local_catalog_add_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
 		backing[at + i] = fzn_files_local_catalog_add_name_ptr(view)[i];
 	}
 	at += out->name_span;
-	out->value_len = fzn_files_local_catalog_add_value_len_get(view);
+	out->value_len = (uint16_t)fzn_files_local_catalog_add_value_len_get(view);
 	out->value_span = fzn_files_local_catalog_add_value_len(view);
 	out->value     = backing + at;
 	for (uint32_t i = 0u; i < out->value_span; i++) {
@@ -287,134 +287,134 @@ static inline situ_err_t fzn_files_local_music_row_edit_decode(const situ_msg_t 
 	}
 
 	uint32_t at = 0u;
-	out->duration_ms = fzn_files_local_music_row_duration_ms_get(view);
-	out->holders = fzn_files_local_music_row_holders_get(view);
-	out->held_here = fzn_files_local_music_row_held_here_get(view);
-	out->track = fzn_files_local_music_row_track_get(view);
-	out->track_total = fzn_files_local_music_row_track_total_get(view);
-	out->disc = fzn_files_local_music_row_disc_get(view);
-	out->disc_total = fzn_files_local_music_row_disc_total_get(view);
-	out->year = fzn_files_local_music_row_year_get(view);
-	out->title_len = fzn_files_local_music_row_title_len_get(view);
+	out->duration_ms = (uint64_t)fzn_files_local_music_row_duration_ms_get(view);
+	out->holders = (uint16_t)fzn_files_local_music_row_holders_get(view);
+	out->held_here = (uint8_t)fzn_files_local_music_row_held_here_get(view);
+	out->track = (uint16_t)fzn_files_local_music_row_track_get(view);
+	out->track_total = (uint16_t)fzn_files_local_music_row_track_total_get(view);
+	out->disc = (uint16_t)fzn_files_local_music_row_disc_get(view);
+	out->disc_total = (uint16_t)fzn_files_local_music_row_disc_total_get(view);
+	out->year = (uint16_t)fzn_files_local_music_row_year_get(view);
+	out->title_len = (uint8_t)fzn_files_local_music_row_title_len_get(view);
 	out->title_span = fzn_files_local_music_row_title_len(view);
 	out->title     = backing + at;
 	for (uint32_t i = 0u; i < out->title_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_title_ptr(view)[i];
 	}
 	at += out->title_span;
-	out->artist_len = fzn_files_local_music_row_artist_len_get(view);
+	out->artist_len = (uint8_t)fzn_files_local_music_row_artist_len_get(view);
 	out->artist_span = fzn_files_local_music_row_artist_len(view);
 	out->artist     = backing + at;
 	for (uint32_t i = 0u; i < out->artist_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_artist_ptr(view)[i];
 	}
 	at += out->artist_span;
-	out->album_len = fzn_files_local_music_row_album_len_get(view);
+	out->album_len = (uint8_t)fzn_files_local_music_row_album_len_get(view);
 	out->album_span = fzn_files_local_music_row_album_len(view);
 	out->album     = backing + at;
 	for (uint32_t i = 0u; i < out->album_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_album_ptr(view)[i];
 	}
 	at += out->album_span;
-	out->album_artist_len = fzn_files_local_music_row_album_artist_len_get(view);
+	out->album_artist_len = (uint8_t)fzn_files_local_music_row_album_artist_len_get(view);
 	out->album_artist_span = fzn_files_local_music_row_album_artist_len(view);
 	out->album_artist     = backing + at;
 	for (uint32_t i = 0u; i < out->album_artist_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_album_artist_ptr(view)[i];
 	}
 	at += out->album_artist_span;
-	out->genre_len = fzn_files_local_music_row_genre_len_get(view);
+	out->genre_len = (uint8_t)fzn_files_local_music_row_genre_len_get(view);
 	out->genre_span = fzn_files_local_music_row_genre_len(view);
 	out->genre     = backing + at;
 	for (uint32_t i = 0u; i < out->genre_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_genre_ptr(view)[i];
 	}
 	at += out->genre_span;
-	out->composer_len = fzn_files_local_music_row_composer_len_get(view);
+	out->composer_len = (uint8_t)fzn_files_local_music_row_composer_len_get(view);
 	out->composer_span = fzn_files_local_music_row_composer_len(view);
 	out->composer     = backing + at;
 	for (uint32_t i = 0u; i < out->composer_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_composer_ptr(view)[i];
 	}
 	at += out->composer_span;
-	out->bpm_len = fzn_files_local_music_row_bpm_len_get(view);
+	out->bpm_len = (uint8_t)fzn_files_local_music_row_bpm_len_get(view);
 	out->bpm_span = fzn_files_local_music_row_bpm_len(view);
 	out->bpm     = backing + at;
 	for (uint32_t i = 0u; i < out->bpm_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_bpm_ptr(view)[i];
 	}
 	at += out->bpm_span;
-	out->key_len = fzn_files_local_music_row_key_len_get(view);
+	out->key_len = (uint8_t)fzn_files_local_music_row_key_len_get(view);
 	out->key_span = fzn_files_local_music_row_key_len(view);
 	out->key     = backing + at;
 	for (uint32_t i = 0u; i < out->key_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_key_ptr(view)[i];
 	}
 	at += out->key_span;
-	out->beat_len = fzn_files_local_music_row_beat_len_get(view);
+	out->beat_len = (uint8_t)fzn_files_local_music_row_beat_len_get(view);
 	out->beat_span = fzn_files_local_music_row_beat_len(view);
 	out->beat     = backing + at;
 	for (uint32_t i = 0u; i < out->beat_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_beat_ptr(view)[i];
 	}
 	at += out->beat_span;
-	out->loudness_len = fzn_files_local_music_row_loudness_len_get(view);
+	out->loudness_len = (uint8_t)fzn_files_local_music_row_loudness_len_get(view);
 	out->loudness_span = fzn_files_local_music_row_loudness_len(view);
 	out->loudness     = backing + at;
 	for (uint32_t i = 0u; i < out->loudness_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_loudness_ptr(view)[i];
 	}
 	at += out->loudness_span;
-	out->peak_len = fzn_files_local_music_row_peak_len_get(view);
+	out->peak_len = (uint8_t)fzn_files_local_music_row_peak_len_get(view);
 	out->peak_span = fzn_files_local_music_row_peak_len(view);
 	out->peak     = backing + at;
 	for (uint32_t i = 0u; i < out->peak_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_peak_ptr(view)[i];
 	}
 	at += out->peak_span;
-	out->acoustid_len = fzn_files_local_music_row_acoustid_len_get(view);
+	out->acoustid_len = (uint8_t)fzn_files_local_music_row_acoustid_len_get(view);
 	out->acoustid_span = fzn_files_local_music_row_acoustid_len(view);
 	out->acoustid     = backing + at;
 	for (uint32_t i = 0u; i < out->acoustid_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_acoustid_ptr(view)[i];
 	}
 	at += out->acoustid_span;
-	out->recording_len = fzn_files_local_music_row_recording_len_get(view);
+	out->recording_len = (uint8_t)fzn_files_local_music_row_recording_len_get(view);
 	out->recording_span = fzn_files_local_music_row_recording_len(view);
 	out->recording     = backing + at;
 	for (uint32_t i = 0u; i < out->recording_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_recording_ptr(view)[i];
 	}
 	at += out->recording_span;
-	out->video_len = fzn_files_local_music_row_video_len_get(view);
+	out->video_len = (uint8_t)fzn_files_local_music_row_video_len_get(view);
 	out->video_span = fzn_files_local_music_row_video_len(view);
 	out->video     = backing + at;
 	for (uint32_t i = 0u; i < out->video_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_video_ptr(view)[i];
 	}
 	at += out->video_span;
-	out->tracklist_len = fzn_files_local_music_row_tracklist_len_get(view);
+	out->tracklist_len = (uint8_t)fzn_files_local_music_row_tracklist_len_get(view);
 	out->tracklist_span = fzn_files_local_music_row_tracklist_len(view);
 	out->tracklist     = backing + at;
 	for (uint32_t i = 0u; i < out->tracklist_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_tracklist_ptr(view)[i];
 	}
 	at += out->tracklist_span;
-	out->lyrics_len = fzn_files_local_music_row_lyrics_len_get(view);
+	out->lyrics_len = (uint8_t)fzn_files_local_music_row_lyrics_len_get(view);
 	out->lyrics_span = fzn_files_local_music_row_lyrics_len(view);
 	out->lyrics     = backing + at;
 	for (uint32_t i = 0u; i < out->lyrics_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_lyrics_ptr(view)[i];
 	}
 	at += out->lyrics_span;
-	out->beatmap_len = fzn_files_local_music_row_beatmap_len_get(view);
+	out->beatmap_len = (uint8_t)fzn_files_local_music_row_beatmap_len_get(view);
 	out->beatmap_span = fzn_files_local_music_row_beatmap_len(view);
 	out->beatmap     = backing + at;
 	for (uint32_t i = 0u; i < out->beatmap_span; i++) {
 		backing[at + i] = fzn_files_local_music_row_beatmap_ptr(view)[i];
 	}
 	at += out->beatmap_span;
-	out->name_len = fzn_files_local_music_row_name_len_get(view);
+	out->name_len = (uint8_t)fzn_files_local_music_row_name_len_get(view);
 	out->name_span = fzn_files_local_music_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -496,32 +496,32 @@ static inline situ_err_t fzn_files_local_photo_row_edit_decode(const situ_msg_t 
 	}
 
 	uint32_t at = 0u;
-	out->size = fzn_files_local_photo_row_size_get(view);
-	out->holders = fzn_files_local_photo_row_holders_get(view);
-	out->held_here = fzn_files_local_photo_row_held_here_get(view);
-	out->width = fzn_files_local_photo_row_width_get(view);
-	out->height = fzn_files_local_photo_row_height_get(view);
-	out->orientation = fzn_files_local_photo_row_orientation_get(view);
-	out->video = fzn_files_local_photo_row_video_get(view);
-	out->duration_ms = fzn_files_local_photo_row_duration_ms_get(view);
-	out->place = fzn_files_local_photo_row_place_get(view);
-	out->latitude = fzn_files_local_photo_row_latitude_get(view);
-	out->longitude = fzn_files_local_photo_row_longitude_get(view);
-	out->taken_len = fzn_files_local_photo_row_taken_len_get(view);
+	out->size = (uint64_t)fzn_files_local_photo_row_size_get(view);
+	out->holders = (uint16_t)fzn_files_local_photo_row_holders_get(view);
+	out->held_here = (uint8_t)fzn_files_local_photo_row_held_here_get(view);
+	out->width = (uint32_t)fzn_files_local_photo_row_width_get(view);
+	out->height = (uint32_t)fzn_files_local_photo_row_height_get(view);
+	out->orientation = (uint8_t)fzn_files_local_photo_row_orientation_get(view);
+	out->video = (uint8_t)fzn_files_local_photo_row_video_get(view);
+	out->duration_ms = (uint64_t)fzn_files_local_photo_row_duration_ms_get(view);
+	out->place = (uint8_t)fzn_files_local_photo_row_place_get(view);
+	out->latitude = (int32_t)fzn_files_local_photo_row_latitude_get(view);
+	out->longitude = (int32_t)fzn_files_local_photo_row_longitude_get(view);
+	out->taken_len = (uint8_t)fzn_files_local_photo_row_taken_len_get(view);
 	out->taken_span = fzn_files_local_photo_row_taken_len(view);
 	out->taken     = backing + at;
 	for (uint32_t i = 0u; i < out->taken_span; i++) {
 		backing[at + i] = fzn_files_local_photo_row_taken_ptr(view)[i];
 	}
 	at += out->taken_span;
-	out->camera_len = fzn_files_local_photo_row_camera_len_get(view);
+	out->camera_len = (uint8_t)fzn_files_local_photo_row_camera_len_get(view);
 	out->camera_span = fzn_files_local_photo_row_camera_len(view);
 	out->camera     = backing + at;
 	for (uint32_t i = 0u; i < out->camera_span; i++) {
 		backing[at + i] = fzn_files_local_photo_row_camera_ptr(view)[i];
 	}
 	at += out->camera_span;
-	out->name_len = fzn_files_local_photo_row_name_len_get(view);
+	out->name_len = (uint8_t)fzn_files_local_photo_row_name_len_get(view);
 	out->name_span = fzn_files_local_photo_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -585,8 +585,8 @@ static inline situ_err_t fzn_files_local_share_row_edit_decode(const situ_msg_t 
 	}
 
 	uint32_t at = 0u;
-	out->kind = fzn_files_local_share_row_kind_get(view);
-	out->name_len = fzn_files_local_share_row_name_len_get(view);
+	out->kind = (uint8_t)fzn_files_local_share_row_kind_get(view);
+	out->name_len = (uint8_t)fzn_files_local_share_row_name_len_get(view);
 	out->name_span = fzn_files_local_share_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {
@@ -658,19 +658,19 @@ static inline situ_err_t fzn_files_local_library_row_edit_decode(const situ_msg_
 	}
 
 	uint32_t at = 0u;
-	out->size = fzn_files_local_library_row_size_get(view);
-	out->duration_ms = fzn_files_local_library_row_duration_ms_get(view);
-	out->holders = fzn_files_local_library_row_holders_get(view);
-	out->held_here = fzn_files_local_library_row_held_here_get(view);
-	out->arriving = fzn_files_local_library_row_arriving_get(view);
-	out->kind_len = fzn_files_local_library_row_kind_len_get(view);
+	out->size = (uint64_t)fzn_files_local_library_row_size_get(view);
+	out->duration_ms = (uint64_t)fzn_files_local_library_row_duration_ms_get(view);
+	out->holders = (uint16_t)fzn_files_local_library_row_holders_get(view);
+	out->held_here = (uint8_t)fzn_files_local_library_row_held_here_get(view);
+	out->arriving = (uint16_t)fzn_files_local_library_row_arriving_get(view);
+	out->kind_len = (uint8_t)fzn_files_local_library_row_kind_len_get(view);
 	out->kind_span = fzn_files_local_library_row_kind_len(view);
 	out->kind     = backing + at;
 	for (uint32_t i = 0u; i < out->kind_span; i++) {
 		backing[at + i] = fzn_files_local_library_row_kind_ptr(view)[i];
 	}
 	at += out->kind_span;
-	out->name_len = fzn_files_local_library_row_name_len_get(view);
+	out->name_len = (uint8_t)fzn_files_local_library_row_name_len_get(view);
 	out->name_span = fzn_files_local_library_row_name_len(view);
 	out->name     = backing + at;
 	for (uint32_t i = 0u; i < out->name_span; i++) {

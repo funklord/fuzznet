@@ -78,16 +78,16 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_device_edit_decode
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_contact_devices_wire_fzn_contact_device_version_get(view);
-	out->address_len = fzn_contact_devices_wire_fzn_contact_device_address_len_get(view);
+	out->version = (uint8_t)fzn_contact_devices_wire_fzn_contact_device_version_get(view);
+	out->address_len = (uint8_t)fzn_contact_devices_wire_fzn_contact_device_address_len_get(view);
 	out->address_span = fzn_contact_devices_wire_fzn_contact_device_address_len(view);
 	out->address     = backing + at;
 	for (uint32_t i = 0u; i < out->address_span; i++) {
 		backing[at + i] = fzn_contact_devices_wire_fzn_contact_device_address_ptr(view)[i];
 	}
 	at += out->address_span;
-	out->port = fzn_contact_devices_wire_fzn_contact_device_port_get(view);
-	out->hop_count = fzn_contact_devices_wire_fzn_contact_device_hop_count_get(view);
+	out->port = (uint16_t)fzn_contact_devices_wire_fzn_contact_device_port_get(view);
+	out->hop_count = (uint8_t)fzn_contact_devices_wire_fzn_contact_device_hop_count_get(view);
 	out->hops_len = fzn_contact_devices_wire_fzn_contact_device_hops_len(view);
 	out->hops     = backing + at;
 	for (uint32_t i = 0u; i < out->hops_len; i++) {
@@ -151,8 +151,8 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_devices_offer_edit
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_contact_devices_wire_fzn_contact_devices_offer_version_get(view);
-	out->type = fzn_contact_devices_wire_fzn_contact_devices_offer_type_get(view);
+	out->version = (uint8_t)fzn_contact_devices_wire_fzn_contact_devices_offer_version_get(view);
+	out->type = (uint8_t)fzn_contact_devices_wire_fzn_contact_devices_offer_type_get(view);
 	out->entry_len = fzn_contact_devices_wire_fzn_contact_devices_offer_entry_len(view);
 	out->entry     = backing + at;
 	for (uint32_t i = 0u; i < out->entry_len; i++) {
@@ -215,7 +215,7 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_devices_listed_edi
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_contact_devices_wire_fzn_contact_devices_listed_len_get(view);
+	out->len = (uint16_t)fzn_contact_devices_wire_fzn_contact_devices_listed_len_get(view);
 	out->entry_len = fzn_contact_devices_wire_fzn_contact_devices_listed_entry_len(view);
 	out->entry     = backing + at;
 	for (uint32_t i = 0u; i < out->entry_len; i++) {
@@ -282,11 +282,11 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_devices_records_ed
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_contact_devices_wire_fzn_contact_devices_records_version_get(view);
-	out->type = fzn_contact_devices_wire_fzn_contact_devices_records_type_get(view);
-	out->from = fzn_contact_devices_wire_fzn_contact_devices_records_from_get(view);
-	out->count = fzn_contact_devices_wire_fzn_contact_devices_records_count_get(view);
-	out->more = fzn_contact_devices_wire_fzn_contact_devices_records_more_get(view);
+	out->version = (uint8_t)fzn_contact_devices_wire_fzn_contact_devices_records_version_get(view);
+	out->type = (uint8_t)fzn_contact_devices_wire_fzn_contact_devices_records_type_get(view);
+	out->from = (uint32_t)fzn_contact_devices_wire_fzn_contact_devices_records_from_get(view);
+	out->count = (uint8_t)fzn_contact_devices_wire_fzn_contact_devices_records_count_get(view);
+	out->more = (uint8_t)fzn_contact_devices_wire_fzn_contact_devices_records_more_get(view);
 	out->records_len = fzn_contact_devices_wire_fzn_contact_devices_records_records_len(view);
 	out->records     = backing + at;
 	for (uint32_t i = 0u; i < out->records_len; i++) {
@@ -354,15 +354,15 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_estate_item_edit_d
 	}
 
 	uint32_t at = 0u;
-	out->kind = fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view);
-	out->record_len = fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view);
+	out->kind = (uint8_t)fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view);
+	out->record_len = (uint16_t)fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view);
 	out->record_span = fzn_contact_devices_wire_fzn_contact_estate_item_record_len(view);
 	out->record     = backing + at;
 	for (uint32_t i = 0u; i < out->record_span; i++) {
 		backing[at + i] = fzn_contact_devices_wire_fzn_contact_estate_item_record_ptr(view)[i];
 	}
 	at += out->record_span;
-	out->hop_count = fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get(view);
+	out->hop_count = (uint8_t)fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get(view);
 	out->hops_len = fzn_contact_devices_wire_fzn_contact_estate_item_hops_len(view);
 	out->hops     = backing + at;
 	for (uint32_t i = 0u; i < out->hops_len; i++) {
@@ -425,7 +425,7 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_estate_row_edit_de
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_contact_devices_wire_fzn_contact_estate_row_len_get(view);
+	out->len = (uint16_t)fzn_contact_devices_wire_fzn_contact_estate_row_len_get(view);
 	out->rest_len = fzn_contact_devices_wire_fzn_contact_estate_row_rest_len(view);
 	out->rest     = backing + at;
 	for (uint32_t i = 0u; i < out->rest_len; i++) {
@@ -489,8 +489,8 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_act_listed_edit_de
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_contact_devices_wire_fzn_contact_act_listed_len_get(view);
-	out->spine = fzn_contact_devices_wire_fzn_contact_act_listed_spine_get(view);
+	out->len = (uint16_t)fzn_contact_devices_wire_fzn_contact_act_listed_len_get(view);
+	out->spine = (uint8_t)fzn_contact_devices_wire_fzn_contact_act_listed_spine_get(view);
 	out->bytes_len = fzn_contact_devices_wire_fzn_contact_act_listed_bytes_len(view);
 	out->bytes     = backing + at;
 	for (uint32_t i = 0u; i < out->bytes_len; i++) {

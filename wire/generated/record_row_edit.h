@@ -78,13 +78,13 @@ static inline situ_err_t fzn_record_row_fzn_record_edit_decode(const situ_msg_t 
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_record_row_fzn_record_version_get(view);
-	out->object = fzn_record_row_fzn_record_object_get(view);
-	out->stream = fzn_record_row_fzn_record_stream_get(view);
-	out->kind = fzn_record_row_fzn_record_kind_get(view);
-	out->seq = fzn_record_row_fzn_record_seq_get(view);
-	out->issued_at = fzn_record_row_fzn_record_issued_at_get(view);
-	out->body_len = fzn_record_row_fzn_record_body_len_get(view);
+	out->version = (uint8_t)fzn_record_row_fzn_record_version_get(view);
+	out->object = (uint8_t)fzn_record_row_fzn_record_object_get(view);
+	out->stream = (uint32_t)fzn_record_row_fzn_record_stream_get(view);
+	out->kind = (uint32_t)fzn_record_row_fzn_record_kind_get(view);
+	out->seq = (uint64_t)fzn_record_row_fzn_record_seq_get(view);
+	out->issued_at = (uint64_t)fzn_record_row_fzn_record_issued_at_get(view);
+	out->body_len = (uint16_t)fzn_record_row_fzn_record_body_len_get(view);
 	out->content_len = fzn_record_row_fzn_record_content_len(view);
 	out->content     = backing + at;
 	for (uint32_t i = 0u; i < out->content_len; i++) {

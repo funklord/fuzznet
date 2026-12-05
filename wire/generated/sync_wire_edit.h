@@ -72,7 +72,7 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_record_edit_decode(const s
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_sync_wire_fzn_notes_sync_record_len_get(view);
+	out->len = (uint16_t)fzn_sync_wire_fzn_notes_sync_record_len_get(view);
 	out->record_len = fzn_sync_wire_fzn_notes_sync_record_record_len(view);
 	out->record     = backing + at;
 	for (uint32_t i = 0u; i < out->record_len; i++) {
@@ -137,9 +137,9 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_text_push_edit_decode(cons
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_sync_wire_fzn_notes_sync_text_push_version_get(view);
-	out->type = fzn_sync_wire_fzn_notes_sync_text_push_type_get(view);
-	out->length = fzn_sync_wire_fzn_notes_sync_text_push_length_get(view);
+	out->version = (uint8_t)fzn_sync_wire_fzn_notes_sync_text_push_version_get(view);
+	out->type = (uint8_t)fzn_sync_wire_fzn_notes_sync_text_push_type_get(view);
+	out->length = (uint64_t)fzn_sync_wire_fzn_notes_sync_text_push_length_get(view);
 	out->data_len = fzn_sync_wire_fzn_notes_sync_text_push_data_len(view);
 	out->data     = backing + at;
 	for (uint32_t i = 0u; i < out->data_len; i++) {

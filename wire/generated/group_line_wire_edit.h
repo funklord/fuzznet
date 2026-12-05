@@ -75,10 +75,10 @@ static inline situ_err_t fzn_group_line_wire_fzn_group_line_edit_decode(const si
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_group_line_wire_fzn_group_line_version_get(view);
-	out->epoch = fzn_group_line_wire_fzn_group_line_epoch_get(view);
-	out->stime = fzn_group_line_wire_fzn_group_line_stime_get(view);
-	out->text_len = fzn_group_line_wire_fzn_group_line_text_len_get(view);
+	out->version = (uint8_t)fzn_group_line_wire_fzn_group_line_version_get(view);
+	out->epoch = (uint32_t)fzn_group_line_wire_fzn_group_line_epoch_get(view);
+	out->stime = (uint64_t)fzn_group_line_wire_fzn_group_line_stime_get(view);
+	out->text_len = (uint16_t)fzn_group_line_wire_fzn_group_line_text_len_get(view);
 	out->text_span = fzn_group_line_wire_fzn_group_line_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {

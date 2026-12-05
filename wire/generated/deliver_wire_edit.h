@@ -75,10 +75,10 @@ static inline situ_err_t fzn_deliver_wire_fzn_message_deliver_edit_decode(const 
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_deliver_wire_fzn_message_deliver_version_get(view);
-	out->type = fzn_deliver_wire_fzn_message_deliver_type_get(view);
-	out->stime = fzn_deliver_wire_fzn_message_deliver_stime_get(view);
-	out->text_len = fzn_deliver_wire_fzn_message_deliver_text_len_get(view);
+	out->version = (uint8_t)fzn_deliver_wire_fzn_message_deliver_version_get(view);
+	out->type = (uint8_t)fzn_deliver_wire_fzn_message_deliver_type_get(view);
+	out->stime = (uint64_t)fzn_deliver_wire_fzn_message_deliver_stime_get(view);
+	out->text_len = (uint16_t)fzn_deliver_wire_fzn_message_deliver_text_len_get(view);
 	out->text_span = fzn_deliver_wire_fzn_message_deliver_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {

@@ -77,12 +77,12 @@ static inline situ_err_t fzn_line_record_fzn_message_line_edit_decode(const situ
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_line_record_fzn_message_line_version_get(view);
-	out->direction = fzn_line_record_fzn_message_line_direction_get(view);
-	out->part = fzn_line_record_fzn_message_line_part_get(view);
-	out->parts = fzn_line_record_fzn_message_line_parts_get(view);
-	out->stime = fzn_line_record_fzn_message_line_stime_get(view);
-	out->epoch = fzn_line_record_fzn_message_line_epoch_get(view);
+	out->version = (uint8_t)fzn_line_record_fzn_message_line_version_get(view);
+	out->direction = (uint8_t)fzn_line_record_fzn_message_line_direction_get(view);
+	out->part = (uint8_t)fzn_line_record_fzn_message_line_part_get(view);
+	out->parts = (uint8_t)fzn_line_record_fzn_message_line_parts_get(view);
+	out->stime = (uint64_t)fzn_line_record_fzn_message_line_stime_get(view);
+	out->epoch = (uint32_t)fzn_line_record_fzn_message_line_epoch_get(view);
 	out->text_len = fzn_line_record_fzn_message_line_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_len; i++) {
@@ -145,7 +145,7 @@ static inline situ_err_t fzn_line_record_fzn_message_stored_part_edit_decode(con
 	}
 
 	uint32_t at = 0u;
-	out->len = fzn_line_record_fzn_message_stored_part_len_get(view);
+	out->len = (uint16_t)fzn_line_record_fzn_message_stored_part_len_get(view);
 	out->body_len = fzn_line_record_fzn_message_stored_part_body_len(view);
 	out->body     = backing + at;
 	for (uint32_t i = 0u; i < out->body_len; i++) {
@@ -217,22 +217,22 @@ static inline situ_err_t fzn_line_record_fzn_message_stored_edit_decode(const si
 	}
 
 	uint32_t at = 0u;
-	out->version = fzn_line_record_fzn_message_stored_version_get(view);
-	out->seq = fzn_line_record_fzn_message_stored_seq_get(view);
-	out->written_at = fzn_line_record_fzn_message_stored_written_at_get(view);
-	out->stime = fzn_line_record_fzn_message_stored_stime_get(view);
-	out->direction = fzn_line_record_fzn_message_stored_direction_get(view);
-	out->epoch = fzn_line_record_fzn_message_stored_epoch_get(view);
-	out->parts = fzn_line_record_fzn_message_stored_parts_get(view);
-	out->opened = fzn_line_record_fzn_message_stored_opened_get(view);
-	out->text_len = fzn_line_record_fzn_message_stored_text_len_get(view);
+	out->version = (uint8_t)fzn_line_record_fzn_message_stored_version_get(view);
+	out->seq = (uint64_t)fzn_line_record_fzn_message_stored_seq_get(view);
+	out->written_at = (uint64_t)fzn_line_record_fzn_message_stored_written_at_get(view);
+	out->stime = (uint64_t)fzn_line_record_fzn_message_stored_stime_get(view);
+	out->direction = (uint8_t)fzn_line_record_fzn_message_stored_direction_get(view);
+	out->epoch = (uint32_t)fzn_line_record_fzn_message_stored_epoch_get(view);
+	out->parts = (uint8_t)fzn_line_record_fzn_message_stored_parts_get(view);
+	out->opened = (uint8_t)fzn_line_record_fzn_message_stored_opened_get(view);
+	out->text_len = (uint16_t)fzn_line_record_fzn_message_stored_text_len_get(view);
 	out->text_span = fzn_line_record_fzn_message_stored_text_len(view);
 	out->text     = backing + at;
 	for (uint32_t i = 0u; i < out->text_span; i++) {
 		backing[at + i] = fzn_line_record_fzn_message_stored_text_ptr(view)[i];
 	}
 	at += out->text_span;
-	out->held = fzn_line_record_fzn_message_stored_held_get(view);
+	out->held = (uint8_t)fzn_line_record_fzn_message_stored_held_get(view);
 	(void)at;
 	return SITU_OK;
 }

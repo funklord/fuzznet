@@ -1260,7 +1260,7 @@ static inline situ_err_t fzn_call_message_build_frame(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)frame, frame_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)frame, frame_len);
 		if (fzn_call_frame_view(&situ_need_msg, 0u, frame_len, &situ_need_view) != SITU_OK
 		    || fzn_call_frame_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;
@@ -2203,7 +2203,7 @@ static inline situ_err_t fzn_call_message_build_media(
 		situ_msg_t  situ_need_msg;
 		situ_view_t situ_need_view;
 
-		situ_msg_init(&situ_need_msg, (uint8_t *)media, media_len);
+		situ_msg_init(&situ_need_msg, (uint8_t *)(uintptr_t)media, media_len);
 		if (fzn_call_whole_view(&situ_need_msg, 0u, media_len, &situ_need_view) != SITU_OK
 		    || fzn_call_whole_validate(situ_need_view) != SITU_OK) {
 			return SITU_ERR_CONSTRAINT;
