@@ -85346,3 +85346,98 @@ socket with no host ends 1 within 10 s; started on B before phase a it
 says `ring ID audio ada`, then `quiet`; it is still running after B is
 stopped in phase i and started twice in phase j, and says every ring of
 j and l, the first after each restart included.
+
+## 1704. Duplicates found by what a file looks and sounds like, and the copy that trumps kept {#duplicates}
+
+Status:  settled 2026-12-05
+Decides: duplicates
+
+**The holder, 2026-12-05:** "for all media we should try to fingerprint
+them so we can have a trump system to delete duplicates, later or
+straight away. It should be configurable, and possibly use all methods
+available."
+
+Byte-identical copies were already one file: a library file is its
+content root (sec 490), so a second import of the same bytes adds
+nothing. What a person calls a duplicate is the same picture, tune or
+video as **other bytes**: a photograph exported again smaller, a tune
+as MP3 and as FLAC, a video re-encoded by a phone's share sheet. These
+are different roots, and nothing told them for one until now. The only
+print the tree had, Chromaprint's (sec 1459), was made only for asking
+AcoustID, only with a key, and never kept.
+
+**Every method there is, each a catalogue value of the host that made
+it**, so every host can compare them from its own catalogue, whoever
+holds the bytes:
+
+- **exact**: the root. Already one file.
+- **recording**: the same `musicbrainz_recording` (sec 1459, where
+  the user set an AcoustID key), with lengths within 3 s.
+- **sound**, `print_sound`: 64 of Chromaprint's raw sub-fingerprints,
+  about eight seconds, from 30 s in (or the middle of a shorter tune),
+  base64, 344 bytes (`fzn_media_sound_print_window`). The whole print is
+  some 2,600 bytes, too large for a catalogue value and with no use to
+  any reader but this one; eight seconds of a recording against
+  another's, compared shifted up to 12 sub-fingerprints either way, is
+  as decisive as the whole. A window that is too nearly one sound,
+  fewer than 24 different sub-fingerprints (silence, a tone), prints
+  nothing, so quiet openings are not each other's twins. Measured
+  (`fingerprint_test`): one tune under noise 0.001 from itself, begun
+  three quarters of a second late 0.000, another tune 0.453.
+- **picture**, `print_picture`: a difference hash both ways over a 9
+  by 9 grid of brightness, 144 bits, 36 hex digits
+  (`media/picture_print.h`), turned upright first by the file's EXIF
+  orientation, so a photograph a camera marked to be turned prints as
+  the copy an editor turned for good. Measured (`picture_print_test`,
+  pictures FFmpeg makes): saved again at a quarter of the size as a
+  poor JPEG, 1 bit of 144; stored turned and marked 6, 0; the nearest
+  two different pictures, 49.
+- **video**, `print_video`: the same print at 10, 30, 50, 70 and 90
+  per cent of its length, turned by the stream's rotation, five prints
+  in one value; its sound printed as a tune's. Measured: encoded again
+  at a quarter of the size in another codec, at most 4 bits at a
+  point; another video, at least 51.
+
+Rejected: a perceptual DCT hash (pHash), which needs a transform and
+measures no better at telling a copy from another picture; comparing
+under all eight orientations instead of reading the file's, which a
+difference hash cannot do exactly, since a mirror turns "brighter" into
+"not brighter" and a flat region's equal cells into a difference;
+carrying the whole Chromaprint print, sec 1459's reason; libswscale for
+the picture's grid, a fifth FFmpeg library where libavutil's own
+description of each pixel format reads them all, 1-bit scans included.
+
+**The trump, a person's to set**: which copy of a group is kept is
+decided by an ordered list of what makes a copy better, each compared
+only where both copies say it, the first that differs deciding, and the
+root last so every host decides alike. The default order: lossless
+over lossy, more pixels, more bits a second, longer, more said of it
+(tags), first in the library. **`library/duplicates`, an estate
+setting**: `off`; `list`, the default -- found and shown, nothing
+removed; `remove` -- every host removes its own copy of a trumped file
+once the copy that trumps it is held whole somewhere. Since every host
+runs the same comparison over the same catalogue in the same order, no
+two decide differently once their catalogues agree, and nothing has to
+be recorded for a removal to stay done: a host coming back with a
+trumped copy finds it trumped and removes it itself, and the keep tick
+(sec 1473) passes over it. Rejected: a tombstone of every file removed,
+which C19a's argument against tombstones applies to (sec 335); an
+automatic default, against sec 330's rule that no reclamation happens
+unasked -- the holder asked for "straight away" as an option, not as
+what every estate does.
+
+**Stages:**
+1. The prints, in media/: built here.
+2. The daemon prints every picture, tune and video it holds, in the
+   child that hears a tune (sec 1457), and asserts the values.
+3. The groups and the trump: `list duplicates`, in words and binary,
+   and `fuzznet library-duplicates`.
+4. `library/duplicates` and its trump order as settings, and `remove`.
+5. The library view's duplicates.
+
+**Tests:** `picture_print_test` (47): a grid's print, each of EXIF's
+eight orientations and their compositions, the text read back and
+anything else refused; with FFmpeg and its program, the measurements
+above. `fingerprint_test` (30): the window's rate, its distances
+above, its text read back and every mangling refused, none for silence,
+a tune too short or a window past the print. Sabotage: six entries.

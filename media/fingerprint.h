@@ -49,6 +49,34 @@ void fzn_media_print_free(fzn_media_print_t *p);
  * overlap enough to say. snurra's measure. */
 double fzn_media_print_distance(const uint32_t *a, size_t a_n, const uint32_t *b, size_t b_n, int shift, int least);
 
+/* WHAT A TUNE SOUNDS LIKE, IN A CATALOGUE VALUE, sec 1704: the whole print
+ * is some 2,600 bytes and a catalogue value at most a few hundred, so what
+ * is carried is FZN_MEDIA_SOUND_PRINT_N sub-fingerprints -- about eight
+ * seconds -- from a point fixed by the tune's length: 30 s in where it is a
+ * minute or longer, else its middle. Two copies of one recording are as long
+ * as each other to a second, so their windows begin within a second, which
+ * the comparison's shift covers. */
+#define FZN_MEDIA_SOUND_PRINT_N 64u
+#define FZN_MEDIA_SOUND_PRINT_TEXT 344u /* in base64, padded */
+/* Chromaprint's sub-fingerprints a second: 11025 Hz in steps of 1365 1/3. */
+#define FZN_MEDIA_PRINT_PER_SECOND (11025.0 / (4096.0 / 3.0))
+
+/* The window of `raw`, `n` sub-fingerprints of a tune `seconds` long, into
+ * `out`: 1, or 0 where the tune is too short to hold one or the window is
+ * too nearly one sound over and over -- silence, a tone -- to tell one tune
+ * from another (fewer than 24 different sub-fingerprints in it). */
+int fzn_media_sound_print_window(const uint32_t *raw, size_t n, double seconds,
+                                 uint32_t out[FZN_MEDIA_SOUND_PRINT_N]);
+/* As 344 characters of base64 and a NUL, into `out` of at least 345. */
+void fzn_media_sound_print_text(const uint32_t window[FZN_MEDIA_SOUND_PRINT_N], char *out);
+/* Read back from exactly 344 characters of base64: 0 where it is not that. */
+int fzn_media_sound_print_read(const char *text, size_t len, uint32_t out[FZN_MEDIA_SOUND_PRINT_N]);
+/* How unlike two windows are, as fzn_media_print_distance measures, the
+ * second moved up to 12 sub-fingerprints (a second and a half) either way:
+ * well under 0.2 for one recording, near 0.5 for two. */
+double fzn_media_sound_print_distance(const uint32_t a[FZN_MEDIA_SOUND_PRINT_N],
+                                      const uint32_t b[FZN_MEDIA_SOUND_PRINT_N]);
+
 typedef struct fzn_media_identity {
 	char acoustid[FZN_MEDIA_ID_MAX + 1u];  /* the AcoustID, empty for none */
 	char recording[FZN_MEDIA_ID_MAX + 1u]; /* the MusicBrainz recording, empty for none */

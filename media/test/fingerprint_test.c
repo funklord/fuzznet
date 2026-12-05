@@ -207,6 +207,51 @@ static void printing(void)
 	CHECK(an > 100u && bn > 100u && cn > 100u, "forty seconds printed %zu, %zu and %zu sub-fingerprints", an, bn, cn);
 	printf("fingerprint_test: one tune under noise %.3f from itself, another %.3f\n", near, far);
 	CHECK(near < 0.2 && far > 0.3, "one tune under noise %.3f from itself, another %.3f", near, far);
+	/* THE RATE sec 1704's window is placed by: forty seconds' worth, less
+	 * the score or so Chromaprint's frame and filters take at the ends --
+	 * the same for every copy, so a window still begins where its twin's
+	 * does. */
+	CHECK((double)an <= 40.0 * FZN_MEDIA_PRINT_PER_SECOND && (double)an > 40.0 * FZN_MEDIA_PRINT_PER_SECOND - 30.0,
+	      "forty seconds gave %zu sub-fingerprints, not about %.0f", an, 40.0 * FZN_MEDIA_PRINT_PER_SECOND);
+	{
+		static uint32_t quiet[400];
+		uint32_t wa[FZN_MEDIA_SOUND_PRINT_N], wb[FZN_MEDIA_SOUND_PRINT_N], wc[FZN_MEDIA_SOUND_PRINT_N],
+		        late[FZN_MEDIA_SOUND_PRINT_N], back[FZN_MEDIA_SOUND_PRINT_N];
+		char said[FZN_MEDIA_SOUND_PRINT_TEXT + 1u];
+
+		/* THE WINDOW, sec 1704: the same tune under noise near, another far,
+		 * and one begun three quarters of a second late -- an encoder's
+		 * delay, a copy trimmed -- near still. */
+		CHECK(fzn_media_sound_print_window(a, an, 40.0, wa) && fzn_media_sound_print_window(b, bn, 40.0, wb)
+		              && fzn_media_sound_print_window(c, cn, 40.0, wc)
+		              && fzn_media_sound_print_window(a + 6, an - 6u, 40.0, late),
+		      "a forty-second tune held no window");
+		near = fzn_media_sound_print_distance(wa, wb);
+		far = fzn_media_sound_print_distance(wa, wc);
+		printf("fingerprint_test: windows: one tune under noise %.3f, begun late %.3f, another %.3f\n", near,
+		       fzn_media_sound_print_distance(wa, late), far);
+		CHECK(near < 0.2 && far > 0.3, "windows: one tune under noise %.3f from itself, another %.3f", near, far);
+		CHECK(fzn_media_sound_print_distance(wa, late) < 0.2, "a window begun late was %.3f from its tune",
+		      fzn_media_sound_print_distance(wa, late));
+		/* ITS TEXT, read back; anything else refused. */
+		fzn_media_sound_print_text(wa, said);
+		CHECK(strlen(said) == FZN_MEDIA_SOUND_PRINT_TEXT && fzn_media_sound_print_read(said, strlen(said), back)
+		              && memcmp(back, wa, sizeof(wa)) == 0,
+		      "a window's text did not read back");
+		CHECK(!fzn_media_sound_print_read(said, FZN_MEDIA_SOUND_PRINT_TEXT - 1u, back), "343 characters read");
+		said[10] = '*';
+		CHECK(!fzn_media_sound_print_read(said, FZN_MEDIA_SOUND_PRINT_TEXT, back), "a * read as base64");
+		said[10] = '=';
+		CHECK(!fzn_media_sound_print_read(said, FZN_MEDIA_SOUND_PRINT_TEXT, back), "padding read mid-way");
+		fzn_media_sound_print_text(wa, said);
+		said[FZN_MEDIA_SOUND_PRINT_TEXT - 2u] = 'A';
+		CHECK(!fzn_media_sound_print_read(said, FZN_MEDIA_SOUND_PRINT_TEXT, back), "padding cut short read");
+		/* NONE for silence, a tune too short, or one whose window runs past
+		 * the print. */
+		CHECK(!fzn_media_sound_print_window(quiet, 400u, 40.0, back), "silence held a window");
+		CHECK(!fzn_media_sound_print_window(a, an, 5.0, back), "five seconds held a window");
+		CHECK(!fzn_media_sound_print_window(a, an, 90.0, back), "a window was read past the print's end");
+	}
 	/* THE FORM ACOUSTID TAKES: printable, URL-safe base64. */
 	p = fzn_media_print_open(0);
 	{

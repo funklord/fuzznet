@@ -338,6 +338,93 @@ double fzn_media_print_distance(const uint32_t *a, size_t a_n, const uint32_t *b
 	return best;
 }
 
+int fzn_media_sound_print_window(const uint32_t *raw, size_t n, double seconds,
+                                 uint32_t out[FZN_MEDIA_SOUND_PRINT_N])
+{
+	const double begin = seconds >= 60.0 ? 30.0 : (seconds - (double)FZN_MEDIA_SOUND_PRINT_N / FZN_MEDIA_PRINT_PER_SECOND) / 2.0;
+	size_t from, i, j, different = 0;
+
+	if (!raw || !out || !(seconds > 0.0) || begin < 0.0)
+		return 0;
+	from = (size_t)(begin * FZN_MEDIA_PRINT_PER_SECOND);
+	if (from + FZN_MEDIA_SOUND_PRINT_N > n)
+		return 0;
+	for (i = 0; i < FZN_MEDIA_SOUND_PRINT_N; i++) {
+		out[i] = raw[from + i];
+		for (j = 0; j < i && out[j] != out[i]; j++)
+			;
+		different += j == i;
+	}
+	return different >= 24u;
+}
+
+static const char base64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+void fzn_media_sound_print_text(const uint32_t window[FZN_MEDIA_SOUND_PRINT_N], char *out)
+{
+	uint8_t bytes[4u * FZN_MEDIA_SOUND_PRINT_N];
+	size_t i, o = 0;
+
+	for (i = 0; i < FZN_MEDIA_SOUND_PRINT_N; i++) {
+		bytes[4u * i] = (uint8_t)window[i];
+		bytes[4u * i + 1u] = (uint8_t)(window[i] >> 8);
+		bytes[4u * i + 2u] = (uint8_t)(window[i] >> 16);
+		bytes[4u * i + 3u] = (uint8_t)(window[i] >> 24);
+	}
+	for (i = 0; i < sizeof(bytes); i += 3u) {
+		const uint32_t v = (uint32_t)bytes[i] << 16 | (i + 1u < sizeof(bytes) ? (uint32_t)bytes[i + 1u] << 8 : 0u)
+		                   | (i + 2u < sizeof(bytes) ? bytes[i + 2u] : 0u);
+
+		out[o++] = base64[v >> 18];
+		out[o++] = base64[(v >> 12) & 63u];
+		out[o++] = i + 1u < sizeof(bytes) ? base64[(v >> 6) & 63u] : '=';
+		out[o++] = i + 2u < sizeof(bytes) ? base64[v & 63u] : '=';
+	}
+	out[o] = '\0';
+}
+
+int fzn_media_sound_print_read(const char *text, size_t len, uint32_t out[FZN_MEDIA_SOUND_PRINT_N])
+{
+	uint8_t bytes[4u * FZN_MEDIA_SOUND_PRINT_N + 2u];
+	size_t i, o = 0;
+
+	if (!text || !out || len != FZN_MEDIA_SOUND_PRINT_TEXT)
+		return 0;
+	for (i = 0; i < len; i += 4u) {
+		uint32_t v = 0;
+		size_t k, pad = 0;
+
+		for (k = 0; k < 4u; k++) {
+			const char *at = text[i + k] ? strchr(base64, text[i + k]) : NULL;
+
+			/* PADDING only at the very end, as 256 bytes leave it: two. */
+			if (text[i + k] == '=' && i + 4u == len && k >= 2u) {
+				pad++;
+				v <<= 6;
+				continue;
+			}
+			if (!at || pad)
+				return 0;
+			v = v << 6 | (uint32_t)(at - base64);
+		}
+		bytes[o++] = (uint8_t)(v >> 16);
+		bytes[o++] = (uint8_t)(v >> 8);
+		bytes[o++] = (uint8_t)v;
+		if (pad != (i + 4u == len ? 2u : 0u))
+			return 0;
+	}
+	for (i = 0; i < FZN_MEDIA_SOUND_PRINT_N; i++)
+		out[i] = (uint32_t)bytes[4u * i] | (uint32_t)bytes[4u * i + 1u] << 8 | (uint32_t)bytes[4u * i + 2u] << 16
+		         | (uint32_t)bytes[4u * i + 3u] << 24;
+	return 1;
+}
+
+double fzn_media_sound_print_distance(const uint32_t a[FZN_MEDIA_SOUND_PRINT_N],
+                                      const uint32_t b[FZN_MEDIA_SOUND_PRINT_N])
+{
+	return fzn_media_print_distance(a, FZN_MEDIA_SOUND_PRINT_N, b, FZN_MEDIA_SOUND_PRINT_N, 12, 40);
+}
+
 #ifdef FZN_MEDIA_DECODE_ON
 
 #include <libavformat/avformat.h>
