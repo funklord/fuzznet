@@ -18,6 +18,8 @@
 
 /* WHETHER A ROW IS READ, beside its id. */
 #define READ_ROLE (Qt::UserRole + 1)
+/* AND WHETHER IT WAS UNREAD WHEN ASKED, which Unread only keeps to. */
+#define ASKED_UNREAD_ROLE (Qt::UserRole + 2)
 
 fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
         : QWidget(parent), m_rpc(new fzn_gui_rpc), m_unread(0), m_shown(0), m_total(0)
@@ -42,8 +44,12 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	/* READ AND UNREAD, sec 1693: the chosen row's mark changed by hand. */
 	m_mark = new QPushButton(QStringLiteral("Mark unread"), this);
 	m_mark->setEnabled(false);
+	/* ONLY WHAT IS UNREAD, sec 1695. */
+	m_unread_only = new QCheckBox(QStringLiteral("Unread only"), this);
+	m_unread_only->setAccessibleName(QStringLiteral("Show only the mail not read"));
 	auto *bar = new QHBoxLayout;
 	bar->addWidget(m_threads);
+	bar->addWidget(m_unread_only);
 	bar->addStretch(1);
 	bar->addWidget(m_mark);
 	outer->addWidget(m_filter);
@@ -59,6 +65,7 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	});
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
 	connect(m_threads, &QCheckBox::toggled, this, [this](bool) { refresh(); });
+	connect(m_unread_only, &QCheckBox::toggled, this, [this](bool) { filter(m_filter->text()); });
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
 }
@@ -104,6 +111,7 @@ bool fzn_mail_view::refresh()
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
 		m_list->addItem(row);
 		show_row_read(m_list->count() - 1, r.read);
+		row->setData(ASKED_UNREAD_ROLE, !r.read);
 		if (!r.read)
 			m_unread++;
 	}
@@ -207,8 +215,15 @@ void fzn_mail_view::filter(const QString &text)
 	for (i = 0; i < m_list->count(); i++) {
 		QListWidgetItem *item = m_list->item(i);
 
-		item->setHidden(!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive));
+		item->setHidden((!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive))
+		                || (m_unread_only->isChecked() && !item->data(ASKED_UNREAD_ROLE).toBool()));
 	}
+}
+
+void fzn_mail_view::set_unread_only(bool on)
+{
+	if (m_unread_only->isChecked() != on)
+		m_unread_only->setChecked(on); /* its own signal filters again */
 }
 
 void fzn_mail_view::set_threads(bool on)

@@ -97,7 +97,7 @@ listener port spans (`150e3106`).
   an item edited as lines or rows keeping what the edit did not touch
   (sec 1691), a label holding a comma too (sec 1692); mail marked read
   and unread, on every host of the user's (sec 1693), and imported read
-  where its client had read it (sec 1694).
+  where its client had read it (sec 1694), and shown alone (sec 1695).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -85166,3 +85166,16 @@ not confirmed from its source, so that header is not read yet.
 body, and an `X-Status` alone not; a folded lowercase header read);
 `notes_test` (an mbox of one mail `RO` and one `O`, imported read and
 unread and counted so).
+
+## 1695. Only the unread mail
+
+With read state kept (sec 1693), the mail view gains **Unread only**,
+beside Conversations: the rows not read when the list was last asked
+for. A row read while shown, the mail just opened among them, stays
+until the next refresh, as a mail client's unread filter keeps the
+message being read. Typing in the find field keeps to the same rows. In
+conversations the rows not read are shown without the read mail they
+answer, at their depth.
+
+**Tests:** `mail_view_test`: only the two unread shown; the one opened
+stays; with a filter typed too, one; off, all three.

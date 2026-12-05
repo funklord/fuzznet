@@ -46,6 +46,10 @@ public:
 	bool refresh();
 	/* Keep only the rows holding `text`; empty keeps every row. */
 	void filter(const QString &text);
+	/* Only the rows unread when last asked, sec 1695: a row read while
+	 * shown stays until the next refresh, so the mail just opened does not
+	 * vanish. */
+	void set_unread_only(bool on);
 	/* In conversations or not, sec 1662, and asked again. */
 	void set_threads(bool on);
 	/* WHAT A PERSON DOES, public because a headless test cannot tap: open
@@ -67,6 +71,7 @@ private:
 
 	QLineEdit *m_filter;
 	QCheckBox *m_threads;
+	QCheckBox *m_unread_only;
 	QListWidget *m_list;
 	QPushButton *m_mark;
 	QLabel *m_status;

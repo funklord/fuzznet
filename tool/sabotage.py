@@ -13754,8 +13754,8 @@ SABOTAGES = [
 	(
 		"mail-view-filter-ignored",
 		'gui/mail_view.cpp',
-		"\t\titem->setHidden(!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive));",
-		"\t\titem->setHidden(false);",
+		"\t\titem->setHidden((!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive))\n",
+		"\t\titem->setHidden((0)\n",
 		"finding a sender or a subject in the mail finds nothing -- sec 1653",
 	),
 	(
@@ -14555,6 +14555,20 @@ SABOTAGES = [
 		"\treturn memchr(status, 'R', n) != NULL;\n",
 		'\treturn 1;\n',
 		"a mail with any Status, O alone included, read as read -- sec 1694",
+	),
+	(
+		'mail-view-unread-only-shows-read',
+		'gui/mail_view.cpp',
+		'\t\t                || (m_unread_only->isChecked() && !item->data(ASKED_UNREAD_ROLE).toBool()));\n',
+		'\t\t                );\n',
+		"Unread only shows the mail already read -- sec 1695",
+	),
+	(
+		'mail-view-unread-only-live',
+		'gui/mail_view.cpp',
+		'\t\trow->setData(ASKED_UNREAD_ROLE, !r.read);\n',
+		'',
+		"Unread only shows nothing, no row remembered as unread -- sec 1695",
 	),
 	(
 		'lines-type-colon-bare',

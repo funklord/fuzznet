@@ -108,6 +108,18 @@ int main(int argc, char **argv)
 		refuse_marks = 0;
 		CHECK(v.mark_row(0, false) && v.status() == QStringLiteral("2 unread."), "a mark already so was counted twice");
 	}
+	/* ONLY WHAT IS UNREAD, sec 1695: the mail just opened stays until the
+	 * next refresh. */
+	v.set_unread_only(true);
+	CHECK(v.rows() == QStringList({ "2024-12-04 12:00  Anna  Lunch", "(no date)  (no sender)  (no subject)" }),
+	      "unread only showed a read mail");
+	CHECK(v.open_row(0) && !v.row_unread(0) && v.rows().size() == 2, "the mail just opened vanished");
+	v.filter(QStringLiteral("anna"));
+	CHECK(v.rows().size() == 1, "unread only and a filter did not both hold");
+	v.filter(QString());
+	v.set_unread_only(false);
+	CHECK(v.rows().size() == 3, "every mail not shown again");
+	CHECK(v.refresh(), "fixture: asked again");
 	/* ONE TAP OPENS, sec 1651. */
 	{
 		QListWidget *list = v.findChild<QListWidget *>();
