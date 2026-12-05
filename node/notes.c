@@ -5934,23 +5934,27 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		const fzn_tree_node_t *node = &view->nodes[rows[r].at];
 		fzn_note_meta_t meta;
 		size_t from_len = 0, k, wrote = 0;
+		int flagged;
 
+		memset(&meta, 0, sizeof(meta));
 		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
 		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
 			memset(&note, 0, sizeof(note));
 		mail_sender(&note, from, sizeof(from), &from_len);
 		/* THE ROW WHOLE OR NOT AT ALL: one cut is the next page's. */
 		k = used;
-		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 28u >= limit)
+		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 30u >= limit)
 			break;
 		detail[k++] = ' ';
 		hex_of(node->id, FZN_TREE_ID_LEN, detail + k);
 		k += FZN_TREE_ID_LEN * 2u;
-		/* READ, sec 1693: 1 or 0, before the sender. */
-		m = threads ? snprintf(detail + k, limit - k, ",%llu,%u,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
-		                       (unsigned)depth[i], read_has(&seen, node->id))
-		            : snprintf(detail + k, limit - k, ",%llu,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
-		                       read_has(&seen, node->id));
+		/* READ, sec 1693, and FLAGGED, sec 1698 -- the note pinned: 1 or
+		 * 0 each, before the sender. */
+		flagged = (meta.flags & FZN_NOTE_FLAG_PINNED) ? 1 : 0;
+		m = threads ? snprintf(detail + k, limit - k, ",%llu,%u,%d,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
+		                       (unsigned)depth[i], read_has(&seen, node->id), flagged)
+		            : snprintf(detail + k, limit - k, ",%llu,%d,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
+		                       read_has(&seen, node->id), flagged);
 		if (m < 0 || (size_t)m >= limit - k)
 			break;
 		k += (size_t)m;

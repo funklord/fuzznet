@@ -1394,20 +1394,14 @@ int fzn_mail_mboxrd(const uint8_t *msg, size_t len, int64_t when, fzn_mail_write
 	return fn(ctx, (const uint8_t *)end, strlen(end));
 }
 
-int fzn_mail_seen(const uint8_t *msg, size_t len)
+/* THUNDERBIRD'S FLAGS, `X-Mozilla-Status`, written `%4.4x` of the low 16
+ * bits: 1 with `*flags_out`, or 0 where it holds no four hex digits. */
+static int mozilla_flags(const uint8_t *msg, size_t head, unsigned *flags_out)
 {
 	char status[64];
-	size_t n = 0;
-
-	size_t head, i;
+	size_t n = 0, i;
 	unsigned flags = 0;
 
-	if (!msg)
-		return 0;
-	head = fzn_mail_body_at(msg, len);
-	if (fzn_mail_header(msg, head, "status", 0, status, sizeof(status), &n) && memchr(status, 'R', n))
-		return 1;
-	/* THUNDERBIRD'S FLAGS, `%4.4x` of the low 16 bits, Read 0x0001. */
 	if (!fzn_mail_header(msg, head, "x-mozilla-status", 0, status, sizeof(status), &n))
 		return 0;
 	for (i = 0; i < n && (status[i] == ' ' || status[i] == '\t'); i++)
@@ -1425,5 +1419,39 @@ int fzn_mail_seen(const uint8_t *msg, size_t len)
 			return 0;
 		flags = (flags << 4) | (unsigned)d;
 	}
-	return (flags & 0x0001u) != 0;
+	*flags_out = flags;
+	return 1;
+}
+
+/* A HEADER `name` HOLDING THE LETTER `letter`, as mutt writes its flags. */
+static int header_holds(const uint8_t *msg, size_t head, const char *name, char letter)
+{
+	char value[64];
+	size_t n = 0;
+
+	return fzn_mail_header(msg, head, name, 0, value, sizeof(value), &n) && memchr(value, letter, n) != NULL;
+}
+
+int fzn_mail_seen(const uint8_t *msg, size_t len)
+{
+	size_t head;
+	unsigned flags = 0;
+
+	if (!msg)
+		return 0;
+	head = fzn_mail_body_at(msg, len);
+	/* mutt's Status R, or Thunderbird's Read 0x0001. */
+	return header_holds(msg, head, "status", 'R') || (mozilla_flags(msg, head, &flags) && (flags & 0x0001u));
+}
+
+int fzn_mail_flagged(const uint8_t *msg, size_t len)
+{
+	size_t head;
+	unsigned flags = 0;
+
+	if (!msg)
+		return 0;
+	head = fzn_mail_body_at(msg, len);
+	/* mutt's X-Status F, or Thunderbird's Marked 0x0004. */
+	return header_holds(msg, head, "x-status", 'F') || (mozilla_flags(msg, head, &flags) && (flags & 0x0004u));
 }

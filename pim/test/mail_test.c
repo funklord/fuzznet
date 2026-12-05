@@ -452,6 +452,22 @@ static void test_seen(void)
 		              && fzn_mail_seen((const uint8_t *)tb_bad, sizeof(tb_bad) - 1u) == 0,
 		      "Thunderbird's flags without Read, or not four hex digits, read as read");
 	}
+	/* FLAGGED, sec 1698: X-Status F, or Thunderbird's Marked. */
+	{
+		static const char mutt_f[] = "From: a@b\nStatus: RO\nX-Status: AF\n\nx\n";
+		static const char mutt_a[] = "From: a@b\nX-Status: A\n\nF\n";
+		static const char tb_marked[] = "From: a@b\nX-Mozilla-Status: 0005\n\nx\n";
+
+		CHECK(fzn_mail_flagged((const uint8_t *)mutt_f, sizeof(mutt_f) - 1u) == 1
+		              && fzn_mail_flagged((const uint8_t *)tb_marked, sizeof(tb_marked) - 1u) == 1,
+		      "a flag kept by mutt or Thunderbird missed");
+		static const char tb_read_only[] = "From: a@b\nX-Mozilla-Status: 0001\n\nx\n";
+
+		CHECK(fzn_mail_flagged((const uint8_t *)mutt_a, sizeof(mutt_a) - 1u) == 0
+		              && fzn_mail_flagged((const uint8_t *)read_, sizeof(read_) - 1u) == 0
+		              && fzn_mail_flagged((const uint8_t *)tb_read_only, sizeof(tb_read_only) - 1u) == 0,
+		      "a mail replied to, or only read, taken as flagged");
+	}
 }
 
 int main(void)

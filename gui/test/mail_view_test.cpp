@@ -45,17 +45,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (empty && !strncmp(line, "list mail ", 10u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
-	if (!strncmp(line, "set mail ", 9u))
+	if (!strncmp(line, "set mail ", 9u) || !strncmp(line, "set note ", 9u))
 		return (size_t)snprintf(reply, cap, refuse_marks ? "error no\n" : "ok\n");
 	/* IN CONVERSATIONS, sec 1662: Bo's answer under Anna's lunch. */
 	if (!strcmp(line, "list mail threads 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 3 0 " ID_A ",1733313600,0,1,Anna,Lunch " ID_B ",1733400000,1,0,Bo,Re%%3a%%20Lunch " ID_C
-		                        ",1733213700,0,1,Grace%%20Hopper,Old\n");
+		                        "ok 3 0 " ID_A ",1733313600,0,1,0,Anna,Lunch " ID_B ",1733400000,1,0,0,Bo,Re%%3a%%20Lunch " ID_C
+		                        ",1733213700,0,1,0,Grace%%20Hopper,Old\n");
 	if (!strcmp(line, "list mail 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 3 0 " ID_A ",1733313600,0,Anna,Lunch " ID_B
-		                        ",1733213700,1,Grace%%20Hopper,R%%c3%%a4kning " ID_C ",0,0,,\n");
+		                        "ok 3 0 " ID_A ",1733313600,0,0,Anna,Lunch " ID_B
+		                        ",1733213700,1,1,Grace%%20Hopper,R%%c3%%a4kning " ID_C ",0,0,0,,\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
 }
 
@@ -73,7 +73,7 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && !strcmp(asked, "list mail 0"), "the mail was not asked");
 	CHECK(v.rows()
 	              == QStringList({ "2024-12-04 12:00  Anna  Lunch",
-	                               QString::fromUtf8("2024-12-03 08:15  Grace Hopper  R\xc3\xa4kning"),
+	                               QString::fromUtf8("\xe2\x9a\x91 2024-12-03 08:15  Grace Hopper  R\xc3\xa4kning"),
 	                               "(no date)  (no sender)  (no subject)" }),
 	      "the mail was not each its date, its sender and its subject, in the order given");
 	/* READ AND UNREAD, sec 1693. */
@@ -85,7 +85,7 @@ int main(int argc, char **argv)
 		              && !list->item(1)->font().bold()
 		              && list->item(0)->data(Qt::AccessibleTextRole).toString()
 		                         == QStringLiteral("Unread: 2024-12-04 12:00  Anna  Lunch")
-		              && list->item(1)->data(Qt::AccessibleTextRole).isNull(),
+		              && !list->item(1)->data(Qt::AccessibleTextRole).toString().startsWith(QStringLiteral("Unread")),
 		      "an unread row was not bold and said so, or a read one was");
 		CHECK(v.status() == QStringLiteral("2 unread."), "what is unread was not counted");
 		asked[0] = '\0';
@@ -107,6 +107,35 @@ int main(int argc, char **argv)
 		CHECK(v.open_row(0) && opened == QStringLiteral(ID_A), "a refused mark kept the mail shut");
 		refuse_marks = 0;
 		CHECK(v.mark_row(0, false) && v.status() == QStringLiteral("2 unread."), "a mark already so was counted twice");
+	}
+	/* FLAGGED, sec 1698: the flag's mark, said, and the button. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *flag = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == QStringLiteral("Flag") || b->text() == QStringLiteral("Unflag"))
+				flag = b;
+		CHECK(list && v.row_flagged(1) && !v.row_flagged(0)
+		              && list->item(1)->data(Qt::AccessibleTextRole).toString()
+		                         == QString::fromUtf8("Flagged: 2024-12-03 08:15  Grace Hopper  R\xc3\xa4kning"),
+		      "a flagged row not marked and said so");
+		list->setCurrentRow(1);
+		CHECK(flag && flag->isEnabled() && flag->text() == QStringLiteral("Unflag"), "the button did not offer to unflag");
+		if (flag)
+			flag->click();
+		CHECK(!strcmp(asked, "set note " ID_B " unpin") && !v.row_flagged(1)
+		              && v.rows().value(1) == QString::fromUtf8("2024-12-03 08:15  Grace Hopper  R\xc3\xa4kning")
+		              && flag && flag->text() == QStringLiteral("Flag"),
+		      "the button did not unflag the row");
+		CHECK(v.flag_row(0, true) && !strcmp(asked, "set note " ID_A " pin") && v.row_flagged(0)
+		              && list->item(0)->data(Qt::AccessibleTextRole).toString()
+		                         == QStringLiteral("Unread, flagged: 2024-12-04 12:00  Anna  Lunch"),
+		      "an unread row flagged not said as both");
+		refuse_marks = 1;
+		CHECK(!v.flag_row(0, false) && v.row_flagged(0), "a flag the node refused drawn as taken");
+		refuse_marks = 0;
+		CHECK(v.refresh(), "fixture: asked again");
 	}
 	/* ONLY WHAT IS UNREAD, sec 1695: the mail just opened stays until the
 	 * next refresh. */

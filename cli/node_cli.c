@@ -299,7 +299,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 name, with its email and phone; --ids puts each one's id\n"
 	      "                 first, what notes-merge names it by)\n"
 	      "  notes-mail [--kind threads] [--ids]        (the mail in every folder, newest\n"
-	      "                 first: N where unread, date, sender, subject; threads:\n"
+	      "                 first: N unread, F flagged, date, sender, subject; threads:\n"
 	      "                 replies indented; --ids puts each one's id first)\n"
 	      "  notes-mail-read --id HEX [--kind unread]   (a mail marked read, or unread, on\n"
 	      "                 every host of yours)\n"
@@ -2796,8 +2796,8 @@ static int do_notes_people(const cli_opts_t *o) {
 }
 
 /* notes-mail, sec 1653: the mail, newest first, a line a message -- N where
- * it is unread (sec 1693), as mutt marks new mail, its date in local time,
- * its sender and its subject. */
+ * it is unread (sec 1693), as mutt marks new mail, F where it is flagged
+ * (sec 1698), its date in local time, its sender and its subject. */
 static int do_notes_mail(const cli_opts_t *o) {
 	static fzn_rpc_mail_row_t mail[4096];
 	size_t count = 0, total = 0;
@@ -2824,7 +2824,7 @@ static int do_notes_mail(const cli_opts_t *o) {
 			fzn_hex_encode(mail[i].id, 32, hex);
 			printf("%s  ", hex);
 		}
-		printf("%c %-16s  %*s%-24s  %s\n", mail[i].read ? ' ' : 'N', when, (mail[i].depth > 8 ? 8 : mail[i].depth) * 2, "",
+		printf("%c%c %-16s  %*s%-24s  %s\n", mail[i].read ? ' ' : 'N', mail[i].flagged ? 'F' : ' ', when, (mail[i].depth > 8 ? 8 : mail[i].depth) * 2, "",
 		       mail[i].from_len ? fzn_rpc_tty_escape(mail[i].from, mail[i].from_len, from, sizeof from) : "(no sender)",
 		       mail[i].subject_len ? fzn_rpc_tty_escape(mail[i].subject, mail[i].subject_len, subject, sizeof subject)
 		                           : "(no subject)");

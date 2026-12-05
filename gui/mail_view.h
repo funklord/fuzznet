@@ -13,6 +13,9 @@
  * and a button marks the chosen row read or unread again. The status line
  * counts what is unread.
  *
+ * FLAGGED, sec 1698: a row flagged opens with a flag and is said so; a
+ * button flags the chosen row or not. The flag is the note's pin.
+ *
  * Through the typed client on the host's ask callback (`rpc_ask.h`).
  * NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -59,6 +62,10 @@ public:
 	bool mark_row(int row, bool read);
 	/* Whether the row at `row` is unread, as drawn. */
 	bool row_unread(int row) const;
+	/* Flag the row at `row` or not, sec 1698 -- its note pinned; whether
+	 * the node took it. */
+	bool flag_row(int row, bool flagged);
+	bool row_flagged(int row) const;
 
 	/* WHAT IS ON SCREEN: each row shown, `DATE  FROM  SUBJECT`, and the
 	 * status line. */
@@ -73,10 +80,11 @@ private:
 	QCheckBox *m_threads;
 	QCheckBox *m_unread_only;
 	QListWidget *m_list;
-	QPushButton *m_mark;
+	QPushButton *m_mark, *m_flag;
 	QLabel *m_status;
 	size_t m_unread, m_shown, m_total;
 	void show_row_read(int row, bool read);
+	void show_row(int row);
 	void say_unread();
 	void current_changed();
 };

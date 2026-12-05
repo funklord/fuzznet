@@ -6795,9 +6795,9 @@ int fzn_rpc_people(fzn_rpc_t *c, fzn_rpc_person_row_t *rows, size_t cap, size_t 
  * title is. */
 /* ` ID,DATE,FROM,SUBJECT`, or with `threads` ` ID,DATE,DEPTH,FROM,SUBJECT`
  * (fuzznet sec 1662). */
-/* ID,DATE[,DEPTH],READ,FROM,SUBJECT */
+/* ID,DATE[,DEPTH],READ,FLAGGED,FROM,SUBJECT */
 static int mail_row(const char *w, size_t n, int threads, fzn_rpc_mail_row_t *r) {
-	const char *end = w + n, *c1 = memchr(w, ',', n), *c2, *c3, *cd = NULL, *cr;
+	const char *end = w + n, *c1 = memchr(w, ',', n), *c2, *c3, *cd = NULL, *cr, *cf;
 	uint64_t date = 0, depth = 0;
 	int cut = 0;
 	if (!c1 || !(c2 = memchr(c1 + 1, ',', (size_t)(end - c1 - 1))))
@@ -6808,7 +6808,10 @@ static int mail_row(const char *w, size_t n, int threads, fzn_rpc_mail_row_t *r)
 	}
 	/* READ, sec 1693: the field before the sender. */
 	cr = c2;
-	if (!(c2 = memchr(cr + 1, ',', (size_t)(end - cr - 1))) || c2 - cr != 2 || (cr[1] != '0' && cr[1] != '1'))
+	if (!(cf = memchr(cr + 1, ',', (size_t)(end - cr - 1))) || cf - cr != 2 || (cr[1] != '0' && cr[1] != '1'))
+		return 0;
+	/* FLAGGED, sec 1698: after READ. */
+	if (!(c2 = memchr(cf + 1, ',', (size_t)(end - cf - 1))) || c2 - cf != 2 || (cf[1] != '0' && cf[1] != '1'))
 		return 0;
 	if (!(c3 = memchr(c2 + 1, ',', (size_t)(end - c2 - 1))))
 		return 0;
@@ -6821,6 +6824,7 @@ static int mail_row(const char *w, size_t n, int threads, fzn_rpc_mail_row_t *r)
 		r->depth = (uint8_t)depth;
 	}
 	r->read = cr[1] == '1';
+	r->flagged = cf[1] == '1';
 	if (!node_unescape(c2 + 1, (size_t)(c3 - c2 - 1), r->from, sizeof r->from - 1, &r->from_len, &cut)) return 0;
 	r->from[r->from_len] = '\0';
 	if (!node_unescape(c3 + 1, (size_t)(end - c3 - 1), r->subject, sizeof r->subject - 1, &r->subject_len, &cut))

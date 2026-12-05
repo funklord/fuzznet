@@ -3011,8 +3011,8 @@ static void test_import_vcard(void)
 		{
 			const char *anna, *grace;
 
-			CHECK(ask("list mail") == FZN_REPLY_OK && (anna = strstr(reply, ",1733313600,0,Anna,Lunch"))
-			              && (grace = strstr(reply, ",1733213700,0,Grace%20Hopper,R")) && anna < grace,
+			CHECK(ask("list mail") == FZN_REPLY_OK && (anna = strstr(reply, ",1733313600,0,0,Anna,Lunch"))
+			              && (grace = strstr(reply, ",1733213700,0,0,Grace%20Hopper,R")) && anna < grace,
 			      "the two listed newest first, each its date, unread, its sender's name and its subject");
 			CHECK(ask("list mail x") == FZN_REPLY_MALFORMED && ask("list mail 99") == FZN_REPLY_MALFORMED,
 			      "an index past the last refused");
@@ -3038,18 +3038,18 @@ static void test_import_vcard(void)
 			notes.records = &nr;
 			CHECK(ask("get mail unread") == FZN_REPLY_OK && !strcmp(detail_of(), "2"), "both unread at first");
 			CHECK(ask(rline) == FZN_REPLY_OK && !strcmp(reply, "ok"), "marked read");
-			CHECK(ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,Anna,Lunch")
-			              && has(",1733213700,0,Grace%20Hopper,R"),
+			CHECK(ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,0,Anna,Lunch")
+			              && has(",1733213700,0,0,Grace%20Hopper,R"),
 			      "listed read, the other not");
 			CHECK(ask("get mail unread") == FZN_REPLY_OK && !strcmp(detail_of(), "1"), "one unread left");
 			CHECK(ask(rline) == FZN_REPLY_OK && !strcmp(reply, "ok unchanged"),
 			      "marked read again: unchanged, nothing written");
 			snprintf(rline, sizeof(rline), "set mail %s unread", anna_id);
 			CHECK(ask(rline) == FZN_REPLY_OK && !strcmp(reply, "ok") && ask("list mail") == FZN_REPLY_OK
-			              && has(",1733313600,0,Anna,Lunch"),
+			              && has(",1733313600,0,0,Anna,Lunch"),
 			      "unread again in the same millisecond");
 			snprintf(rline, sizeof(rline), "set mail %s read", anna_id);
-			CHECK(ask(rline) == FZN_REPLY_OK && ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,Anna,Lunch"),
+			CHECK(ask(rline) == FZN_REPLY_OK && ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,0,Anna,Lunch"),
 			      "and read again, in that millisecond too");
 			snprintf(rline, sizeof(rline), "set mail %s read", folder);
 			CHECK(ask(rline) == FZN_REPLY_ERROR && has("not a mail"), "a folder is not marked");
@@ -3061,12 +3061,19 @@ static void test_import_vcard(void)
 			              && ask("get mail read") == FZN_REPLY_MALFORMED,
 			      "neither read nor unread, the top, and a count of what is not unread refused");
 			CHECK(ask_as(FZN_ORIGIN_LOCAL, rline) == FZN_REPLY_DENIED, "another's mark refused");
+			/* FLAGGED, sec 1698: the note pinned. */
+			snprintf(rline, sizeof(rline), "set note %s pin", anna_id);
+			CHECK(ask(rline) == FZN_REPLY_OK && ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,1,Anna,Lunch"),
+			      "a mail pinned not listed flagged");
+			snprintf(rline, sizeof(rline), "set note %s unpin", anna_id);
+			CHECK(ask(rline) == FZN_REPLY_OK && ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,0,Anna,Lunch"),
+			      "and unpinned, not");
 			/* IMPORTED AS ITS CLIENT LEFT IT, sec 1694: `Status: RO` read,
 			 * `Status: O` not. */
 			{
 				static const char kept[] =
 				        "From k Mon Nov  4 10:00:00 2024\nFrom: k@example.org\nSubject: Kept-read\n"
-				        "Message-ID: <kr@k>\nDate: Mon, 4 Nov 2024 10:00:00 +0000\nStatus: RO\n\nseen\n\n"
+				        "Message-ID: <kr@k>\nDate: Mon, 4 Nov 2024 10:00:00 +0000\nStatus: RO\nX-Status: F\n\nseen\n\n"
 				        "From k Tue Nov  5 10:00:00 2024\nFrom: k@example.org\nSubject: Kept-old\n"
 				        "Message-ID: <ko@k>\nDate: Tue, 5 Nov 2024 10:00:00 +0000\nStatus: O\n\nnot seen\n";
 				char kpath[96], kline[256], kfolder[65];
@@ -3081,9 +3088,10 @@ static void test_import_vcard(void)
 				              && !strncmp(detail_of(), "2 0 ", 4u),
 				      "fixture: two kept mails imported");
 				CHECK(unlink(kpath) == 0, "cleanup: the kept mails");
-				CHECK(ask("list mail") == FZN_REPLY_OK && has(",1,k@example.org,Kept-read")
-				              && has(",0,k@example.org,Kept-old"),
-				      "a mail its client had read imported read, an old one unread");
+				CHECK(ask("list mail") == FZN_REPLY_OK && has(",1,1,k@example.org,Kept-read")
+				              && has(",0,0,k@example.org,Kept-old"),
+				      "a mail its client had read imported read, an old one unread; one flagged there "
+				      "imported flagged (sec 1698), the other not");
 				CHECK(ask("get mail unread") == FZN_REPLY_OK && !strcmp(detail_of(), "2"),
 				      "and counted so");
 			}
@@ -3108,10 +3116,10 @@ static void test_import_vcard(void)
 			        "Message-ID: <x@t>\nIn-Reply-To: <y@t>\nDate: Fri, 6 Dec 2024 10:00:00 +0000\n\nsix\n\n"
 			        "From a Sat Dec  7 10:00:00 2024\nFrom: t@example.org\nSubject: T-loop-y\n"
 			        "Message-ID: <y@t>\nIn-Reply-To: <x@t>\nDate: Sat, 7 Dec 2024 10:00:00 +0000\n\nseven\n";
-			static const char *const want[] = { ",0,0,t@example.org,T-loop-x", ",1,0,t@example.org,T-loop-y",
-				                            ",0,0,t@example.org,T-root", ",1,0,t@example.org,T-first-reply",
-				                            ",2,0,t@example.org,T-deeper", ",1,0,t@example.org,T-late-reply",
-				                            ",0,0,t@example.org,T-alone" };
+			static const char *const want[] = { ",0,0,0,t@example.org,T-loop-x", ",1,0,0,t@example.org,T-loop-y",
+				                            ",0,0,0,t@example.org,T-root", ",1,0,0,t@example.org,T-first-reply",
+				                            ",2,0,0,t@example.org,T-deeper", ",1,0,0,t@example.org,T-late-reply",
+				                            ",0,0,0,t@example.org,T-alone" };
 			char tfolder[65], tline[256], tpath[96];
 			const char *last = NULL, *hit;
 			size_t w_at;

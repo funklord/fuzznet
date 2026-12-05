@@ -98,7 +98,8 @@ listener port spans (`150e3106`).
   (sec 1691), a label holding a comma too (sec 1692); mail marked read
   and unread, on every host of the user's (sec 1693), and imported read
   where its client had read it (sec 1694), shown alone (sec 1695), and
-  read wherever it is opened (sec 1697).
+  read wherever it is opened (sec 1697); mail flagged, by its pin
+  (sec 1698).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -85217,3 +85218,33 @@ nothing shown changes.
 
 **Test:** `notebook_view_test`: a mail opened is marked read once and the
 count falls to none; a refresh asks no more.
+
+## 1698. Mail flagged
+
+A mail client's flag -- mutt's and Thunderbird's "flagged", a star
+elsewhere -- marks a message to come back to. The notes already have
+that mark: a note pinned (`set note ID pin`), the user's own flag in its
+meta, carried with the note and kept by an import's later copy (sec
+1659). A mail's flag is its pin; no new state is kept.
+
+- **`list mail`** gains FLAGGED after READ: `ID,DATE[,DEPTH],READ,
+  FLAGGED,FROM,SUBJECT`, 1 where the note is pinned. Read from the meta,
+  so no blob is opened for it.
+- **Imported as its client left it**, as sec 1694 does for read: mutt
+  writes `X-Status: F` for a flagged message (its `copy.c`, beside `A`
+  for replied), and Thunderbird sets Marked, 0x0004, in
+  `X-Mozilla-Status` (`nsMsgMessageFlags.idl`). `fzn_mail_flagged`
+  answers either, and the import pins the note it makes.
+- **The client** gains `flagged` on the row; flagging is
+  `fzn_rpc_note_set` with PIN or UNPIN, as for any note.
+- **The CLI's** `notes-mail` marks a flagged mail `F` beside `N`.
+- **`gui/mail_view`**: a flagged row opens with a flag (U+2691) and is
+  said "Flagged:", or "Unread, flagged:"; a button flags the chosen row
+  or not, and a flag the node refuses is not drawn as taken.
+
+**Tests:** `mail_test` (`X-Status: AF` and `X-Mozilla-Status: 0005`
+flagged; `X-Status: A`, an F in the body, Read alone not); `notes_test`
+(a mail pinned listed flagged and unpinned not; an mbox mail with
+`X-Status: F` imported flagged); `rpc_test` (the field read, a value
+neither 0 nor 1 refused); `mail_view_test` (the mark and its words, the
+button both ways, a refusal); `live_events` g1 (the row's six fields).

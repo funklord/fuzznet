@@ -366,7 +366,7 @@ def main(argv):
 				if rows[:3] != ["ok", "1", "0"] or len(rows) != 4:
 					raise failed("g1: list mail answered %r" % rows)
 				row = rows[3].split(",")
-				if len(row) != 5 or row[0] != mail[0] or row[2:] != ["0", "Grace", "harbour"] \
+				if len(row) != 6 or row[0] != mail[0] or row[2:] != ["0", "0", "Grace", "harbour"] \
 				   or not row[1].isdigit() or abs(int(row[1]) - time.time()) > 120:
 					raise failed("g1: the mail was listed as %r" % rows[3])
 				print("livecheck: g1: the mail listed by its id, its time of import, unread, its sender and its subject")

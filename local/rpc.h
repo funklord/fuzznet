@@ -492,6 +492,7 @@ typedef struct fzn_rpc_mail_row {
 	size_t subject_len;
 	uint8_t depth; /* in conversations: 0 a conversation's first mail, 1 a reply to it, ... */
 	int read;      /* 1 once this user has read it, on any of their hosts (fuzznet sec 1693) */
+	int flagged;   /* 1 where it is flagged -- its note pinned (fuzznet sec 1698) */
 } fzn_rpc_mail_row_t;
 int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total);
 /* THE SAME IN CONVERSATIONS (fuzznet sec 1662): conversations newest first

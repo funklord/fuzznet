@@ -685,6 +685,9 @@ static int mail_one(const uint8_t *msg, size_t len, fzn_notes_import_fn fn, void
 	e.title_len = title_cut(e.title, subject_n < FZN_NOTE_TITLE_MAX ? subject_n : FZN_NOTE_TITLE_MAX);
 	e.text = msg;
 	e.text_len = len;
+	/* FLAGGED WHERE IT WAS KEPT, sec 1698: pinned, the note's own mark. */
+	if (fzn_mail_flagged(msg, len))
+		e.flags |= FZN_NOTE_FLAG_PINNED;
 	if (fzn_mail_date(msg, len, &date) && date > 0)
 		e.created_at_ms = (uint64_t)date * 1000u;
 	return fn(ctx, &e) ? 1 : 0;

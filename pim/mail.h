@@ -39,6 +39,11 @@ int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t in
  * hex digits of its flags, has Read (0x0001) set. 1 or 0. */
 int fzn_mail_seen(const uint8_t *msg, size_t len);
 
+/* FLAGGED BY THE CLIENT THAT KEPT IT, sec 1698: `X-Status:` holds `F`, as
+ * mutt writes it, or Thunderbird's `X-Mozilla-Status` has Marked (0x0004)
+ * set. 1 or 0. */
+int fzn_mail_flagged(const uint8_t *msg, size_t len);
+
 /* RFC 2047's ENCODED WORDS in a header's value -- `=?utf-8?Q?...?=`,
  * `=?iso-8859-1?B?...?=` -- decoded to UTF-8, the white space between two
  * adjacent ones dropped as the RFC says. A word in a charset not read here
