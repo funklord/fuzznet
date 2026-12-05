@@ -293,6 +293,17 @@ int fzn_rpc_library_read_tags(fzn_rpc_t *c, uint32_t from, uint32_t *next, uint3
  * FZN_RPC_ERR_STORAGE_IO, saying so. */
 int fzn_rpc_library_hear(fzn_rpc_t *c, uint32_t from, uint32_t *next, uint32_t *total, uint32_t *queued,
                          uint32_t *waiting);
+/* THE LIBRARY'S DUPLICATES, sec 1704: a page of the groups from the
+ * `from`th, each handed to `each` -- how it was found ("recording",
+ * "sound" or "looks") and its copies' roots, `n` of them, the one that
+ * trumps first and the rest in the trump order -- until `each` answers 0.
+ * *total is every group there is, *next the first not handed over; ask
+ * again from *next until it is *total. A node from before answers
+ * FZN_RPC_ERR_MALFORMED. */
+typedef int (*fzn_rpc_duplicates_fn)(void *ctx, const char *how, const uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN],
+                                     size_t n);
+int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t *next, fzn_rpc_duplicates_fn each,
+                               void *ctx);
 /* THE MUSIC AND PHOTO CATALOGUES, sec 1449: every file this user's hosts
  * hold that is music, or a photograph, into `out` (released by the
  * matching _release). A node from before answers FZN_RPC_ERR_MALFORMED. */

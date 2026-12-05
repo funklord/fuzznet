@@ -60,13 +60,14 @@ FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "media"
 RATE = 48000
 
 
-def write_tune(path):
+def write_tune(path, up=0):
 	"""Thirty seconds of a kick at 128 BPM from 0.1 s, over A minor's i iv v i,
-	two seconds a chord, each note with its harmonics and a bass. The chords'
-	eight seconds and one kick are made once and laid end to end, which keeps
-	the making to a few seconds of Python."""
+	two seconds a chord, each note with its harmonics and a bass -- or `up`
+	semitones higher, another tune (live_duplicates). The chords' eight
+	seconds and one kick are made once and laid end to end, which keeps the
+	making to a few seconds of Python."""
 	period = 60.0 * RATE / 128
-	chords = [(57, 60, 64), (62, 65, 69), (64, 67, 71), (57, 60, 64)]
+	chords = [tuple(n + up for n in c) for c in [(57, 60, 64), (62, 65, 69), (64, 67, 71), (57, 60, 64)]]
 	cycle = []
 	for i in range(8 * RATE):
 		t = i / RATE

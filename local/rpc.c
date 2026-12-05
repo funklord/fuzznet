@@ -5844,6 +5844,69 @@ int fzn_rpc_library_read_tags(fzn_rpc_t *c, uint32_t from, uint32_t *next, uint3
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t *next, fzn_rpc_duplicates_fn each,
+                               void *ctx) {
+	char arg[48];
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, said_from = 0;
+	uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN] = NULL;
+	size_t cap = 0;
+	if (!total || !next || !each) return fail(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the groups to");
+	*total = 0;
+	*next = from;
+	const int an = snprintf(arg, sizeof arg, "duplicates %zu", from);
+	const int rc = fzn_rpc_node(c, "list", arg, (size_t)an, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, total) || !node_number(rest, rest_len, &at, &said_from) || said_from != from)
+		return unreadable(c);
+	const char *p = rest + at, *end = rest + rest_len, *w;
+	size_t w_len;
+	int going = 1;
+	while (going && node_word(&p, end, &w, &w_len)) {
+		const char *q = w, *stop = w + w_len, *f;
+		size_t f_len, n = 0;
+		char how[16];
+		if (!node_field(&q, stop, &f, &f_len) || !f_len || f_len >= sizeof how) {
+			free(roots);
+			return unreadable(c);
+		}
+		memcpy(how, f, f_len);
+		how[f_len] = '\0';
+		while (node_field(&q, stop, &f, &f_len)) {
+			char hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
+			if (f_len != 2 * FZN_RPC_BLOB_HASH_LEN) {
+				free(roots);
+				return unreadable(c);
+			}
+			if (n == cap) {
+				uint8_t (*more)[FZN_RPC_BLOB_HASH_LEN] = realloc(roots, (cap ? cap * 2 : 8) * sizeof *more);
+				if (!more) {
+					free(roots);
+					return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
+				}
+				roots = more;
+				cap = cap ? cap * 2 : 8;
+			}
+			memcpy(hex, f, f_len);
+			hex[f_len] = '\0';
+			if (fzn_hex_decode(hex, roots[n], FZN_RPC_BLOB_HASH_LEN) != 0) {
+				free(roots);
+				return unreadable(c);
+			}
+			n++;
+		}
+		/* A GROUP IS TWO COPIES AT LEAST. */
+		if (n < 2) {
+			free(roots);
+			return unreadable(c);
+		}
+		(*next)++;
+		going = each(ctx, how, (const uint8_t (*)[FZN_RPC_BLOB_HASH_LEN])roots, n);
+	}
+	free(roots);
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_library_hear(fzn_rpc_t *c, uint32_t from, uint32_t *next, uint32_t *total, uint32_t *queued,
                          uint32_t *waiting) {
 	uint8_t ask[2 + 4] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_SOUND_PAGE, (uint8_t)(from >> 24), (uint8_t)(from >> 16),

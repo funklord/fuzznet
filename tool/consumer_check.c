@@ -163,6 +163,7 @@
 #include <fuzznet/node/file_holds.h>
 #include <fuzznet/node/attachments.h>
 #include <fuzznet/node/records.h>
+#include <fuzznet/node/duplicates.h>
 #include <fuzznet/node/objects.h>
 #include <fuzznet/node/objects_binary.h>
 #include <fuzznet/node/rrpc_binary.h>
@@ -461,6 +462,7 @@
 #include "node/file_holds.h"
 #include "node/attachments.h"
 #include "node/records.h"
+#include "node/duplicates.h"
 #include "node/objects.h"
 #include "node/objects_binary.h"
 #include "node/rrpc_binary.h"

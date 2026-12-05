@@ -72,6 +72,7 @@
 #include "../media/decode.h"
 #include "../media/fingerprint.h"
 #include "../media/picture_print.h"
+#include "duplicates.h"
 #include "../claim/claim.h"
 #include "../local/client.h"
 #include "../local/escape.h"
@@ -592,6 +593,8 @@ static size_t device_local(fzn_origin_t origin, const fzn_request_t *request, ch
                            size_t cap);
 static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+/* `list duplicates [FROM]`, sec 1704. */
+static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static void sound_tick(void);
 static void keep_tick(void);
 static void sound_stop(void);
@@ -780,6 +783,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = tags_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = sound_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = duplicates_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = calls_local(origin, request, reply, reply_cap);
 	if (n) {
@@ -19203,6 +19208,13 @@ static void sound_assert(const uint8_t root[FZN_PUBKEY_LEN], const struct sound_
 	}
 	if (s && (n = fzn_media_key_name(s->key, value, sizeof(value))) != 0)
 		SOUND_PUT("key", value, n);
+	/* A LENGTH WHERE NOTHING SAID ONE, sec 1704: what the hearing measured,
+	 * whole milliseconds as a tag's, so a copy's bytes a second can be
+	 * weighed against another's. */
+	if (s && s->seconds > 0.0 && !catalog_first(root, "duration", value, sizeof(value))) {
+		n = (size_t)snprintf(value, sizeof(value), "%.0f", s->seconds * 1000.0);
+		SOUND_PUT("duration", value, n);
+	}
 	if (s && s->loudness_known) {
 		n = (size_t)snprintf(value, sizeof(value), "%.1f", s->loudness);
 		SOUND_PUT("loudness", value, n);
@@ -19407,6 +19419,283 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		return (size_t)snprintf(reply, cap, "ok %zu %zu\n", queued, sound_waiting + (sound_pid > 0));
 	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu\n", i, held, queued, sound_waiting + (sound_pid > 0));
 }
+
+/* ---- the library's duplicates, sec 1704 ------------------------------------------
+ *
+ *     list duplicates [FROM]   ok GROUPS FROM GROUP...: each group
+ *                              HOW,TRUMP,TRUMPED[,TRUMPED...], HOW the
+ *                              method that found it -- recording, sound or
+ *                              looks -- and the copies in the trump order
+ *
+ * FOUND FROM THE CATALOGUE, whoever holds the bytes: every file with a
+ * print or a recording, as its claims say it, by node/duplicates.h; found
+ * again only once the catalogue has changed. A file that came in a
+ * conversation (`from`, sec 1574) is the attachment rules', not the
+ * library's, and is never a duplicate here. */
+#define DUPLICATES_PER_CALL 256u
+
+static struct {
+	fzn_duplicates_file_t *files;
+	size_t *group, *rows;
+	unsigned *how;
+	size_t n, cap, rows_n, groups;
+	uint64_t changed;
+	int found;
+} dups;
+
+static int root_order(const void *a, const void *b)
+{
+	return memcmp(a, b, FZN_PUBKEY_LEN);
+}
+
+static uint64_t fnv(const uint8_t *p, size_t n)
+{
+	uint64_t h = 1469598103934665603ull;
+
+	while (n--)
+		h = (h ^ *p++) * 1099511628211ull;
+	return h ? h : 1u;
+}
+
+static uint64_t whole_number(const uint8_t *p, size_t n)
+{
+	uint64_t v = 0;
+
+	while (n && *p >= '0' && *p <= '9' && v < UINT64_MAX / 10u) {
+		v = v * 10u + (uint64_t)(*p++ - '0');
+		n--;
+	}
+	return n ? 0u : v;
+}
+
+/* One file's claims, as the finder reads them: 0 where it is no file of
+ * the library's -- no reference, or a conversation's. */
+static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_file_t *f)
+{
+	static const char *const said[] = { "title", "artist", "album", "album_artist", "genre", "composer",
+		                            "year",  "track",  "disc",  "camera",       "place" };
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	uint8_t ref_bytes[FZN_NODE_FILE_REF_LEN];
+	fzn_node_file_ref_t ref;
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, k;
+	unsigned seen = 0;
+
+	if (n > set_cap) {
+		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+		if (!more)
+			return 0;
+		set = more;
+		set_cap = n;
+	}
+	if (!node_apply.store || !fzn_node_file_ref_get(node_apply.store, root, ref_bytes)
+	    || !fzn_node_file_ref_read(ref_bytes, &ref)) {
+		fzn_wipe(ref_bytes, sizeof(ref_bytes));
+		return 0;
+	}
+	fzn_wipe(ref_bytes, sizeof(ref_bytes));
+	memset(f, 0, sizeof(*f));
+	memcpy(f->root, root, FZN_PUBKEY_LEN);
+	f->bytes = ref.length;
+	f->lossless = -1;
+	fzn_wipe(&ref, sizeof(ref));
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	for (i = 0; i < n && i < set_cap; i++) {
+		const fzn_catalog_assertion_t *a = &set[i];
+#define IS(word) (a->name_len == sizeof(word) - 1u && !memcmp(a->name, word, sizeof(word) - 1u))
+
+		if (!a->live || !a->value_len)
+			continue;
+		if (IS("from"))
+			return 0;
+		if (IS("kind")) {
+			f->kind = a->value_len > 6u && !memcmp(a->value, "audio/", 6u)   ? FZN_DUPLICATES_TUNE
+			          : a->value_len > 6u && !memcmp(a->value, "image/", 6u) ? FZN_DUPLICATES_PICTURE
+			          : a->value_len > 6u && !memcmp(a->value, "video/", 6u) ? FZN_DUPLICATES_VIDEO
+			                                                                 : FZN_DUPLICATES_OTHER;
+			f->lossless = fzn_duplicates_lossless((const char *)a->value, a->value_len);
+		} else if (IS("duration")) {
+			f->duration_ms = whole_number(a->value, a->value_len);
+		} else if (IS("width")) {
+			f->width = (uint32_t)whole_number(a->value, a->value_len);
+		} else if (IS("height")) {
+			f->height = (uint32_t)whole_number(a->value, a->value_len);
+		} else if (IS("taken")) {
+			f->taken = fnv(a->value, a->value_len);
+		} else if (IS("musicbrainz_recording") && a->value_len <= FZN_DUPLICATES_ID_MAX) {
+			memcpy(f->recording, a->value, a->value_len);
+			f->recording[a->value_len] = '\0';
+		} else if (IS("print_sound")) {
+			f->has_sound = fzn_media_sound_print_read((const char *)a->value, a->value_len, f->sound);
+		} else if (IS("print_picture")) {
+			f->has_picture = fzn_media_picture_print_read((const char *)a->value, a->value_len, &f->picture);
+		} else if (IS("print_video") && a->value_len % FZN_MEDIA_PICTURE_PRINT_TEXT == 0
+		           && a->value_len / FZN_MEDIA_PICTURE_PRINT_TEXT <= FZN_MEDIA_VIDEO_PRINTS) {
+			for (k = 0; k < a->value_len / FZN_MEDIA_PICTURE_PRINT_TEXT; k++)
+				if (!fzn_media_picture_print_read((const char *)a->value + k * FZN_MEDIA_PICTURE_PRINT_TEXT,
+				                                  FZN_MEDIA_PICTURE_PRINT_TEXT, &f->video[k]))
+					break;
+			f->video_n = k;
+		} else {
+			for (k = 0; k < sizeof(said) / sizeof(said[0]); k++)
+				if (strlen(said[k]) == a->name_len && !memcmp(a->name, said[k], a->name_len))
+					seen |= 1u << k;
+		}
+#undef IS
+	}
+	for (k = 0; k < sizeof(said) / sizeof(said[0]); k++)
+		f->said += (seen >> k) & 1u;
+	/* NO KIND, AND A LENGTH: a tune, as the hearing takes one. */
+	if (f->kind == FZN_DUPLICATES_OTHER && f->lossless < 0 && f->duration_ms && f->has_sound)
+		f->kind = FZN_DUPLICATES_TUNE;
+	return f->kind != FZN_DUPLICATES_OTHER;
+}
+
+/* The methods and trump order, as the estate's settings say them -- each
+ * the default unset (sec 1704 stage 4). */
+static unsigned duplicates_methods(fzn_duplicates_trump_t *order, size_t *order_n)
+{
+	*order_n = fzn_duplicates_trump_read(FZN_DUPLICATES_TRUMP_DEFAULT, strlen(FZN_DUPLICATES_TRUMP_DEFAULT), order);
+	return FZN_DUPLICATES_ALL;
+}
+
+static const fzn_duplicates_file_t *dups_sorting;
+
+/* GROUPS IN THEIR TRUMPS' ROOT ORDER, each group's copies in the trump
+ * order. */
+static fzn_duplicates_trump_t dups_order[FZN_DUPLICATES_TRUMP_MAX];
+static size_t dups_order_n;
+
+static int dups_row_order(const void *a, const void *b)
+{
+	const size_t x = *(const size_t *)a, y = *(const size_t *)b;
+	const int d = memcmp(dups_sorting[dups.group[x]].root, dups_sorting[dups.group[y]].root, FZN_PUBKEY_LEN);
+
+	return d ? d : fzn_duplicates_compare(&dups_sorting[x], &dups_sorting[y], dups_order, dups_order_n);
+}
+
+/* The groups, found again where the catalogue has changed since: 0 where
+ * memory ran out. */
+static int duplicates_find(void)
+{
+	uint8_t (*roots)[FZN_PUBKEY_LEN] = NULL;
+	size_t count = 0, cap = 0, i, unique = 0;
+	unsigned methods;
+
+	if (dups.found && dups.changed == node_catalog.changed)
+		return 1;
+	/* EVERY ENTITY WITH A PRINT OR A RECORDING, once. */
+	for (i = 0; i < node_catalog.count; i++) {
+		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
+
+		if (!e->live || e->name_len < 5u
+		    || !((e->name_len > 6u && !memcmp(e->name, "print_", 6u))
+		         || (e->name_len == 21u && !memcmp(e->name, "musicbrainz_recording", 21u))))
+			continue;
+		if (count == cap) {
+			uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(roots, (cap ? cap * 2u : 256u) * sizeof(*more));
+
+			if (!more) {
+				free(roots);
+				return 0;
+			}
+			roots = more;
+			cap = cap ? cap * 2u : 256u;
+		}
+		memcpy(roots[count++], e->entity, FZN_PUBKEY_LEN);
+	}
+	qsort(roots, count, sizeof(*roots), root_order);
+	if (count > dups.cap) {
+		fzn_duplicates_file_t *f = realloc(dups.files, count * sizeof(*f));
+		size_t *g = f ? realloc(dups.group, count * sizeof(*g)) : NULL;
+		size_t *r = g ? realloc(dups.rows, count * sizeof(*r)) : NULL;
+		unsigned *h = r ? realloc(dups.how, count * sizeof(*h)) : NULL;
+
+		if (f)
+			dups.files = f;
+		if (g)
+			dups.group = g;
+		if (r)
+			dups.rows = r;
+		if (!h) {
+			free(roots);
+			return 0;
+		}
+		dups.how = h;
+		dups.cap = count;
+	}
+	for (i = 0; i < count; i++)
+		if ((!i || memcmp(roots[i], roots[i - 1u], FZN_PUBKEY_LEN)) && duplicates_read(roots[i], &dups.files[unique]))
+			unique++;
+	free(roots);
+	dups.n = unique;
+	methods = duplicates_methods(dups_order, &dups_order_n);
+	if (!fzn_duplicates_find(dups.files, dups.n, methods, dups_order, dups_order_n, dups.group, dups.how))
+		return 0;
+	dups.rows_n = dups.groups = 0;
+	for (i = 0; i < dups.n; i++)
+		if (dups.how[i]) {
+			dups.rows[dups.rows_n++] = i;
+			dups.groups += dups.group[i] == i;
+		}
+	dups_sorting = dups.files;
+	qsort(dups.rows, dups.rows_n, sizeof(*dups.rows), dups_row_order);
+	dups.changed = node_catalog.changed;
+	dups.found = 1;
+	return 1;
+}
+
+static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char *const how[] = { "", "recording", "sound", "", "looks" };
+	const uint8_t *at = request->arg, *w;
+	size_t left = request->arg_len, w_len, from = 0, n, i, group = 0, shown = 0;
+
+	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 10u || memcmp(w, "duplicates", 10u) != 0
+	    || request->parsed != FZN_VERB_LIST)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied the catalogue needs this node's own user\n");
+	if (!journal_on || !contact_id)
+		return (size_t)snprintf(reply, cap, "error this node keeps no catalogue of files\n");
+	if (next_word(&at, &left, &w, &w_len) && (!catalog_from(w, w_len, &from) || left))
+		return (size_t)snprintf(reply, cap, "malformed list duplicates [FROM]\n");
+	if (!duplicates_find())
+		return (size_t)snprintf(reply, cap, "error no memory\n");
+	if (from > dups.groups)
+		return (size_t)snprintf(reply, cap, "malformed past the last group\n");
+	n = (size_t)snprintf(reply, cap, "ok %zu %zu", dups.groups, from);
+	/* AS MANY GROUPS FROM THE FROMTH AS THE REPLY HOLDS WHOLE. */
+	for (i = 0; i < dups.rows_n && n < cap; i++) {
+		const size_t f = dups.rows[i];
+		const int first = dups.group[f] == f;
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+		size_t end = i + 1u, need, k;
+
+		if (!first)
+			continue;
+		if (group++ < from)
+			continue;
+		while (end < dups.rows_n && dups.group[dups.rows[end]] == f)
+			end++;
+		need = 1u + strlen(how[dups.how[dups.rows[i + 1u < end ? i + 1u : i]] & 7u])
+		       + (end - i) * (1u + 2u * FZN_PUBKEY_LEN);
+		if (n + need + 2u > cap || shown == DUPLICATES_PER_CALL)
+			break;
+		n += (size_t)snprintf(reply + n, cap - n, " %s", how[dups.how[dups.rows[i + 1u < end ? i + 1u : i]] & 7u]);
+		for (k = i; k < end; k++) {
+			hex_of(dups.files[dups.rows[k]].root, FZN_PUBKEY_LEN, hex);
+			n += (size_t)snprintf(reply + n, cap - n, ",%s", hex);
+		}
+		shown++;
+	}
+	if (n + 2u > cap)
+		return (size_t)snprintf(reply, cap, "error the reply is too small\n");
+	reply[n++] = '\n';
+	reply[n] = '\0';
+	return n;
+}
 #else
 static void sound_tick(void)
 {
@@ -19417,6 +19706,15 @@ static void sound_stop(void)
 }
 
 static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	(void)origin;
+	(void)request;
+	(void)reply;
+	(void)cap;
+	return 0;
+}
+
+static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	(void)origin;
 	(void)request;

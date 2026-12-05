@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""The library's duplicates, found where the prints are: `make livecheck`, sec 1704.
+
+One store, a root serving, built with a decoder, and an `ffmpeg` program to
+make copies with (without either the run says SKIP). Put into its files as a
+library does:
+
+    a  a picture as PNG, the same picture saved again a quarter the size as
+       a poor JPEG, and another picture; a tune as WAV, the same tune as FLAC
+       and as MP3, and another tune -- each printed (`add sound from 0`)
+    b  `list duplicates` answers two groups: `looks`, the PNG trumping its
+       JPEG (lossless, and more pixels); `sound`, a lossless copy trumping,
+       the MP3 last -- and neither other picture nor other tune in any
+    c  `list duplicates 1` answers the second group alone, and a FROM past
+       the last group is refused; and the tunes, given no length by any tag,
+       carry the one their hearing measured, so the WAV, more bytes a second,
+       trumps the FLAC
+    d  a file put after, a copy of the other picture, joins it in a third
+       group once printed: the groups are found again when the catalogue
+       changes
+    e  `fuzznet library-duplicates` says the same three groups, a line
+       each, how then the roots, and "3 groups of duplicates"
+
+BOUNDED FROM INSIDE as live_sound.py is, whose daemon handling and tune this
+reuses: one deadline, the daemon in its own process group, checked gone.
+
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import ROUND_DONE_RE, command, daemon, expect  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+from live_sound import write_tune  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 200.0
+
+
+def ffmpeg(*args):
+	"""ffmpeg, quietly: True where it made what it was asked."""
+	try:
+		return subprocess.run(["ffmpeg", "-v", "error", "-y"] + list(args), stdout=subprocess.DEVNULL,
+		                      stderr=subprocess.DEVNULL, timeout=60).returncode == 0
+	except (OSError, subprocess.TimeoutExpired):
+		return False
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_duplicates.py PATH_TO_FUZZNETD PATH_TO_FUZZNET", file=sys.stderr)
+		return 2
+	cli = os.path.abspath(argv[2])
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	run.started = []
+	port = str(40000 + (os.getpid() % 500) * 2)
+	started = []
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		store = os.path.join(scratch, "a")
+		sock = os.path.join(sock_dir, "a")
+
+		def made(name):
+			return os.path.join(scratch, name)
+
+		def put(path, kind):
+			reply = ask(sock, "put file " + path)
+			if not reply.startswith("ok "):
+				raise failed("put file %s answered %r" % (path, reply))
+			root = reply.split()[1][:64]
+			expect(sock, "put", "add catalog %s kind %s" % (root, kind), "ok")
+			return root
+
+		def listed(root):
+			out, rows = {}, 0
+			while True:
+				reply = ask(sock, "list catalog %s %d" % (root, rows)).split()
+				if len(reply) < 3 or reply[0] != "ok":
+					raise failed("list catalog answered %r" % reply)
+				for row in reply[3:]:
+					_, name, value, _ = row.split(",")
+					out[name] = urllib.parse.unquote(value)
+				rows += len(reply) - 3
+				if rows >= int(reply[1]) or len(reply) == 3:
+					return out
+
+		def printed(roots, what):
+			while time.monotonic() < live_trim.DEADLINE:
+				if all(listed(r).get("printed") == "1" for r in roots):
+					return
+				time.sleep(0.3)
+			raise failed("%s: not every file was printed: %r" % (what, [listed(r) for r in roots]))
+
+		def groups(frm=None):
+			reply = ask(sock, "list duplicates" + ("" if frm is None else " %d" % frm)).split()
+			if len(reply) < 3 or reply[0] != "ok":
+				raise failed("list duplicates answered %r" % reply)
+			return int(reply[1]), [g.split(",") for g in reply[3:]]
+
+		try:
+			# THE FILES, made before the host starts, so a host with no
+			# decoder or a machine with no ffmpeg is told before anything runs.
+			pictures = ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=640x480", "-frames:v", "1", made("a.png")) \
+			    and ffmpeg("-i", made("a.png"), "-vf", "scale=320:240", "-q:v", "20", made("a_small.jpg")) \
+			    and ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x480", "-frames:v", "1", made("b.png")) \
+			    and ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x480", "-frames:v", "1", "-vf", "scale=480:360",
+			               "-q:v", "6", made("b_copy.jpg"))
+			write_tune(made("tune.wav"))
+			write_tune(made("other.wav"), up=5)
+			tunes = ffmpeg("-i", made("tune.wav"), "-c:a", "flac", made("tune.flac")) \
+			    and ffmpeg("-i", made("tune.wav"), "-c:a", "libmp3lame", "-b:a", "128k", made("tune.mp3"))
+			if not pictures or not tunes:
+				print("livecheck: SKIP -- no ffmpeg program to make copies with (or no libmp3lame)")
+				return 0
+			os.mkdir(store)
+			command(run, ["--fuzznet-dir=" + store, "--new-root"], None)
+			started.append(daemon(run, "a", store, sock, extra=["--udp-port=" + port]))
+			started[0].wait_for(ROUND_DONE_RE, "A's round")
+
+			# a: put and printed.
+			png = put(made("a.png"), "image/png")
+			jpg = put(made("a_small.jpg"), "image/jpeg")
+			other_picture = put(made("b.png"), "image/png")
+			wav = put(made("tune.wav"), "audio/wav")
+			flac = put(made("tune.flac"), "audio/flac")
+			mp3 = put(made("tune.mp3"), "audio/mpeg")
+			other_tune = put(made("other.wav"), "audio/wav")
+			every = [png, jpg, other_picture, wav, flac, mp3, other_tune]
+			reply = ask(sock, "add sound from 0")
+			if reply.startswith("error this host was built with no decoder"):
+				print("livecheck: SKIP -- this fuzznetd was built with no decoder (FZN_MEDIA_DECODE=0)")
+				return 0
+			if not reply.startswith("ok "):
+				raise failed("a: add sound from 0 answered %r" % reply)
+			printed(every, "a")
+			print("livecheck: a: seven files put and printed")
+
+			# b: two groups.
+			total, got = groups()
+			by_how = {g[0]: g[1:] for g in got}
+			if total != 2 or len(got) != 2 or set(by_how) != {"looks", "sound"}:
+				raise failed("b: list duplicates found %d: %r" % (total, got))
+			if by_how["looks"] != [png, jpg]:
+				raise failed("b: the pictures' group is %r, not the PNG trumping its JPEG" % by_how["looks"])
+			if sorted(by_how["sound"]) != sorted([wav, flac, mp3]) or by_how["sound"][-1] != mp3:
+				raise failed("b: the tunes' group is %r, not a lossless copy trumping, the MP3 last"
+				             % by_how["sound"])
+			if any(r in g for g in got for r in (other_picture, other_tune)):
+				raise failed("b: another picture or tune was grouped: %r" % got)
+			print("livecheck: b: the PNG trumps its JPEG, and a lossless copy the MP3")
+
+			# c: paged.
+			_, first = groups()
+			total, got = groups(1)
+			if total != 2 or got != first[1:]:
+				raise failed("c: from 1 answered %d %r, not the second of %r" % (total, got, first))
+			if by_how["sound"] != [wav, flac, mp3] or abs(int(listed(flac).get("duration", "0")) - 30000) > 100:
+				raise failed("c: the tunes' group is %r, FLAC's duration %r: the WAV, more bytes a second, "
+				             "should trump" % (by_how["sound"], listed(flac).get("duration")))
+			reply = ask(sock, "list duplicates 3")
+			if not reply.startswith("malformed"):
+				raise failed("c: a FROM past the last group answered %r" % reply)
+			print("livecheck: c: a page from the second group, one past the last refused; the WAV, "
+			      "its length heard, trumps the FLAC")
+
+			# d: found again.
+			copy = put(made("b_copy.jpg"), "image/jpeg")
+			expect(sock, "d", "add sound " + copy, "ok 1 1")
+			printed([copy], "d")
+			total, got = groups()
+			if total != 3 or ["looks", other_picture, copy] not in got:
+				raise failed("d: after a copy of the other picture, list duplicates found %d: %r" % (total, got))
+			print("livecheck: d: a copy put later joined its picture in a third group")
+
+			# e: the command line.
+			r = subprocess.run([cli, "library-duplicates", "--node-socket", sock], capture_output=True, text=True,
+			                   timeout=30)
+			lines = r.stdout.splitlines()
+			if r.returncode != 0 or lines[-1:] != ["3 groups of duplicates"] \
+			   or sorted(l.split() for l in lines[:-1]) != sorted(got):
+				raise failed("e: library-duplicates said %r (rc %d), not %r" % (r.stdout + r.stderr, r.returncode, got))
+			print("livecheck: e: the command line says the same three groups")
+		except failed as e:
+			print("livecheck: FAILED -- %s" % e)
+			return 1
+		except subprocess.TimeoutExpired as e:
+			print("livecheck: FAILED -- a command passed its deadline: %s" % e)
+			return 1
+		finally:
+			for d in started:
+				d.stop()
+			for pid in run.started:
+				if os.path.exists("/proc/%d" % pid):
+					try:
+						with open("/proc/%d/cmdline" % pid, "rb") as fh:
+							alive = run.fuzznetd.encode() in fh.read()
+						with open("/proc/%d/stat" % pid) as fh:
+							alive = alive and int(fh.read().rsplit(")", 1)[1].split()[1]) == os.getpid()
+					except OSError:
+						alive = False
+					if alive:
+						print("livecheck: FAILED -- daemon %d outlived its phase" % pid)
+						return 1
+	print("livecheck: the library's duplicates were found, each group trumped as the order says")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv))

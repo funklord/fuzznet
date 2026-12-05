@@ -229,6 +229,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 videos, by when taken: size, camera and where, if said)\n"
 	      "  library-read-tags                            (read what each held file says\n"
 	      "                 of itself, for a library catalogued before that was read)\n"
+	      "  library-duplicates                           (the same picture, tune or video\n"
+	      "                 held as other bytes: a group a line, how it was found, then\n"
+	      "                 each copy's root, the one that trumps first)\n"
 	      "  library-play --root HEX [--out PATH] [--offset N]  (play a file: write\n"
 	      "                 the part that has arrived, in order, from --offset (default\n"
 	      "                 0), stopping where the fetch has got to. Without --out,\n"
@@ -1453,6 +1456,36 @@ static int do_library_read_tags(void) {
 	} while (from < total);
 	printf("read %u file%s, %u name%s learned\n", (unsigned)from, from == 1 ? "" : "s",
 	       (unsigned)learned, learned == 1 ? "" : "s");
+	return 0;
+}
+
+/*
+ * library-duplicates, sec 1704: every group, a line each -- how it was found
+ * (recording, sound or looks), then each copy's root, the copy that trumps
+ * first -- and how many there are.
+ */
+static int say_duplicates(void *ctx, const char *how, const uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN], size_t n) {
+	(void)ctx;
+	printf("%s", how);
+	for (size_t i = 0; i < n; i++) {
+		char hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
+		for (size_t k = 0; k < FZN_RPC_BLOB_HASH_LEN; k++) snprintf(hex + 2 * k, 3, "%02x", roots[i][k]);
+		printf(" %s", hex);
+	}
+	printf("\n");
+	return 1;
+}
+
+static int do_library_duplicates(void) {
+	size_t from = 0, total = 0;
+	do {
+		size_t next = 0;
+		const int rc = fzn_rpc_library_duplicates(&g_call, from, &total, &next, say_duplicates, NULL);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (next <= from) break;
+		from = next;
+	} while (from < total);
+	printf("%zu group%s of duplicates\n", total, total == 1 ? "" : "s");
 	return 0;
 }
 
@@ -5411,6 +5444,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "music-list") == 0) return do_music_list();
 	if (strcmp(cmd, "photo-list") == 0) return do_photo_list();
 	if (strcmp(cmd, "library-read-tags") == 0) return do_library_read_tags();
+	if (strcmp(cmd, "library-duplicates") == 0) return do_library_duplicates();
 	if (strcmp(cmd, "library-show") == 0) return do_library_show(o);
 	if (strcmp(cmd, "library-play") == 0) return do_library_play(o);
 	if (strcmp(cmd, "host-list") == 0) return do_host_list();

@@ -85431,8 +85431,9 @@ what every estate does.
 2. The daemon prints every picture, tune and video it holds, in the
    child that hears a tune (sec 1457), and asserts the values: built,
    below.
-3. The groups and the trump: `list duplicates`, in words and binary,
-   and `fuzznet library-duplicates`.
+3. The groups and the trump: `list duplicates` and `fuzznet
+   library-duplicates`: built, below. In binary when the library view
+   (stage 5) asks for it.
 4. `library/duplicates` and its trump order as settings, and `remove`.
 5. The library view's duplicates.
 
@@ -85470,3 +85471,60 @@ tune of phase a carries a 344-character `print_sound`). live_tags,
 live_node_cli, live_events, live_trim, live_pairing, live_identify and
 live_keep pass against it. Sabotage: three entries, each caught by
 live_sound.
+
+**Stage 3, the groups** (`node/duplicates.h`). Comparing every pair is
+out: a library of 100,000 photographs is five billion. A picture's 144
+bits are cut into eight pieces of 18; two prints within 15 bits differ
+in at most one bit of some piece, so each piece is looked up as it is
+and with each bit turned, 19 lookups a piece, and only pictures found so
+are compared -- 20,000 pictures group in about 0.35 s. A tune's window is
+indexed by the top 20 bits of each sub-fingerprint, as AcoustID's own
+index works, and only windows sharing four are compared; a value more
+than 64 windows hold says nothing and is passed over. Recordings by
+their id. A video is looked up by its middle point and must match at
+every point, at least three. Each match joins two groups.
+
+**Kept apart where a person would**: two pictures whose `taken` differ
+are never one, so a burst's shots, alike to the eye and to the print,
+stay each other's; nor two whose shape differs by more than 2 per cent
+(the longer side over the shorter, so a copy turned for good keeps its
+shape); nor two tunes or videos more than 2 s apart in length (3 s for
+one recording's copies, by AcoustID's word); nor files of two kinds. A
+file that came in a conversation (`from`, sec 1574) is the attachment
+rules', never a duplicate.
+
+The trump is the order above, `node/duplicates.h`'s words: `lossless
+pixels rate longer said`, and `larger` or `smaller` beside them -- the
+last for a person who would keep the smaller copy. `rate` is bytes a
+second, or bytes a pixel for a picture, weighed in IEEE doubles so every
+host orders alike. **A tune whose tags give no length now carries the
+one its hearing measured** (`duration`, whole milliseconds), so its
+rate can be weighed: until then a WAV and its FLAC were ordered by their
+roots alone. Where a file's tags are read after its hearing, it can
+carry both lengths, a millisecond or two apart; the catalogue keeps
+both, and the first is read.
+
+    list duplicates [FROM]   ok GROUPS FROM GROUP...  each group
+                             HOW,TRUMP,TRUMPED[,TRUMPED...]
+
+Found from the host's catalogue, whoever holds the bytes, again only
+once the catalogue has changed; groups in their trumps' root order, a
+page as many whole groups as a reply holds. `fzn_rpc_library_duplicates`
+pages it for a client, and `fuzznet library-duplicates` says a group a
+line.
+
+**Tests:** `duplicates_test` (34): the trump order read and every
+malformed one refused; each word deciding only where both copies say it,
+the root last; a picture and a copy 10 bits off, and one turned for
+good, joined; a burst's next shot, another shape, one 16 bits off
+apart; a tune and a lossless copy begun late joined and trumped by it,
+one 5 s longer and a video's sound apart; a recording's copies joined, 5
+s apart not; a video of two points apart; 20,000 pictures with 100
+copies, exactly those found. `live_duplicates` (a-e), in `make
+livecheck`: a PNG, its JPEG a quarter the size, another picture; a WAV
+tune, its FLAC and MP3, another tune, all made by ffmpeg and printed by
+the host -- two groups, the PNG trumping its JPEG, the WAV its FLAC and
+the MP3 last; paged; a copy put later found; the command line saying the
+same. Sabotage: seven entries, each caught. A kind check in the pair
+test has no entry: the sound index takes only tunes and the picture
+comparison only pictures, so no one change shows it.

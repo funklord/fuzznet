@@ -1,0 +1,114 @@
+/*
+ * THE LIBRARY'S DUPLICATES, and which copy trumps: project.md sec 1704.
+ *
+ * A duplicate is the same picture, tune or video as other bytes -- a
+ * photograph saved again smaller, a tune as MP3 and as FLAC, a video
+ * encoded again -- told by what the host holding each printed of it
+ * (media/picture_print.h, media/fingerprint.h) or by the recording
+ * AcoustID named. Byte-identical copies are already one file, being one
+ * root.
+ *
+ * FOUND WITHOUT COMPARING EVERY PAIR: a library of 100,000 photographs is
+ * five billion pairs. A picture's 144 bits are cut into 16 pieces of 9,
+ * and two prints within FZN_DUPLICATES_PICTURE_NEAR bits share at least
+ * one piece whole, so only prints sharing a piece are compared; a tune's
+ * window is indexed by its sub-fingerprints, as AcoustID's own index is,
+ * and only windows sharing FZN_DUPLICATES_SOUND_SHARED of them are
+ * compared; recordings by their id. Each match joins two files' groups.
+ *
+ * AND KEPT APART WHERE A PERSON WOULD: a picture is no duplicate of one
+ * whose `taken` differs, or whose shape (width over height) differs by more
+ * than 2 per cent, where both say -- so the shots of a burst, alike to the
+ * eye and to the print, stay each other's; a tune or a video none of one
+ * whose length differs by more than FZN_DUPLICATES_LENGTH_MS. Only files of
+ * one kind are compared: a tune and its music video are not duplicates.
+ *
+ * WHICH COPY TRUMPS, the person's order (FZN_DUPLICATES_TRUMP_DEFAULT):
+ * each word a way one copy is better than another, compared only where
+ * both copies say it, the first that differs deciding; the root last, so
+ * every host that holds the same catalogue orders a group alike -- which
+ * is what lets each remove its own trumped copies with nothing recorded.
+ */
+#ifndef FZN_NODE_DUPLICATES_H
+#define FZN_NODE_DUPLICATES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "../media/fingerprint.h"
+#include "../media/picture_print.h"
+
+#define FZN_DUPLICATES_PICTURE_NEAR 15u      /* of 144 bits */
+#define FZN_DUPLICATES_SOUND_NEAR 0.15       /* of fzn_media_sound_print_distance */
+#define FZN_DUPLICATES_SOUND_SHARED 4u       /* sub-fingerprints two windows share to be compared */
+#define FZN_DUPLICATES_LENGTH_MS 2000u       /* a tune's or a video's, between copies */
+#define FZN_DUPLICATES_RECORDING_MS 3000u    /* the same recording's copies */
+#define FZN_DUPLICATES_ID_MAX 36u
+
+typedef enum fzn_duplicates_kind {
+	FZN_DUPLICATES_OTHER = 0,
+	FZN_DUPLICATES_TUNE = 1,
+	FZN_DUPLICATES_PICTURE = 2,
+	FZN_DUPLICATES_VIDEO = 3
+} fzn_duplicates_kind_t;
+
+/* The methods, as bits; FZN_DUPLICATES_ALL every one. */
+#define FZN_DUPLICATES_RECORDING 1u
+#define FZN_DUPLICATES_SOUND 2u
+#define FZN_DUPLICATES_LOOKS 4u /* pictures and videos */
+#define FZN_DUPLICATES_ALL 7u
+
+/* What one file's catalogue says, as the finder reads it. A value nobody
+ * gave is 0, or empty, or `has_` 0. */
+typedef struct fzn_duplicates_file {
+	uint8_t root[32];
+	fzn_duplicates_kind_t kind;
+	int lossless;            /* 1 lossless, 0 lossy, -1 not known: by its kind */
+	uint64_t bytes;          /* the file's length */
+	uint64_t duration_ms;
+	uint32_t width, height;
+	uint64_t taken;          /* as the catalogue's `taken`, 0 for none */
+	unsigned said;           /* how many things it says of itself: tags, a title */
+	char recording[FZN_DUPLICATES_ID_MAX + 1u];
+	int has_sound;
+	uint32_t sound[FZN_MEDIA_SOUND_PRINT_N];
+	int has_picture;
+	fzn_media_picture_print_t picture;
+	size_t video_n;
+	fzn_media_picture_print_t video[FZN_MEDIA_VIDEO_PRINTS];
+} fzn_duplicates_file_t;
+
+/* THE TRUMP ORDER: at most FZN_DUPLICATES_TRUMP_MAX of these, the first
+ * deciding. */
+typedef enum fzn_duplicates_trump {
+	FZN_TRUMP_LOSSLESS = 0, /* lossless over lossy */
+	FZN_TRUMP_PIXELS = 1,   /* more pixels */
+	FZN_TRUMP_RATE = 2,     /* more bytes a second of it, or bytes a pixel */
+	FZN_TRUMP_LONGER = 3,   /* longer */
+	FZN_TRUMP_SAID = 4,     /* says more of itself */
+	FZN_TRUMP_LARGER = 5,   /* more bytes */
+	FZN_TRUMP_SMALLER = 6   /* fewer bytes: for a phone keeping less */
+} fzn_duplicates_trump_t;
+#define FZN_DUPLICATES_TRUMP_MAX 7u
+#define FZN_DUPLICATES_TRUMP_DEFAULT "lossless pixels rate longer said"
+
+/* `text`, words apart by single spaces, each one of `lossless pixels rate
+ * longer said larger smaller`, none twice and not both `larger` and
+ * `smaller`, into `order`: how many, or 0 where it is not that. */
+size_t fzn_duplicates_trump_read(const char *text, size_t len, fzn_duplicates_trump_t order[FZN_DUPLICATES_TRUMP_MAX]);
+
+/* < 0 where `a` trumps `b`, > 0 where `b` trumps `a`; never 0 for two roots. */
+int fzn_duplicates_compare(const fzn_duplicates_file_t *a, const fzn_duplicates_file_t *b,
+                           const fzn_duplicates_trump_t *order, size_t order_n);
+
+/* `lossless` for a kind, as media types say it. */
+int fzn_duplicates_lossless(const char *kind, size_t len);
+
+/* THE GROUPS of `files`, by `methods`: `group[i]`, for each file, the index
+ * of the file that trumps its group -- itself where it does, or where it is
+ * in none; and `how[i]` the method that joined it (0 for none). Both of `n`
+ * entries, the caller's. 0 where memory ran out, the groups then unset. */
+int fzn_duplicates_find(const fzn_duplicates_file_t *files, size_t n, unsigned methods,
+                        const fzn_duplicates_trump_t *order, size_t order_n, size_t *group, unsigned *how);
+
+#endif
