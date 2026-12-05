@@ -6,8 +6,9 @@
  * album in order with its tracks by disc and track; a track played, an
  * album played in its order, a track not here asked for and one here not;
  * found by a word of its artist, in another case, an album with no track
- * left hidden; a library from before read a page at a time; a node that
- * does not answer; and the view no wider than a 320 px screen.
+ * left hidden; a library from before read a page at a time; a copy of a
+ * track another trumps shown once (sec 1704); a node that does not answer;
+ * and the view no wider than a 320 px screen.
  */
 
 #include "../music_view.h"
@@ -40,7 +41,7 @@ static fzn_node_catalog_t cat;
 static uint8_t me[32], other[32];
 static uint64_t seq = 1;
 static int hear_pages;
-static int silent, pages_asked;
+static int silent, pages_asked, duplicated;
 static char last[200];
 
 static void say(const uint8_t *issuer, uint8_t fill, const char *name, const char *value)
@@ -143,6 +144,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
+	/* THE DUPLICATES, sec 1704: Night Drive's MP3 here trumps a copy held
+	 * elsewhere. */
+	if (duplicated && !strcmp(line, "list duplicates 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 sound,%s,%s\n", QByteArray(32, 0x11).toHex().constData(),
+		                        QByteArray(32, 0x17).toHex().constData());
 	snprintf(last, sizeof last, "%s", line);
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
@@ -325,8 +331,24 @@ int main(int argc, char **argv)
 	      "a track naming no video played one, or said companions");
 	v.set_find("");
 
+	/* EACH TUNE ONCE, sec 1704: a copy of Night Drive held elsewhere is
+	 * listed beside it until the node says the one here trumps it. */
+	say(other, 0x17, "kind", "audio/flac");
+	say(other, 0x17, "title", "Night Drive");
+	say(other, 0x17, "artist", "Svalbard Echo");
+	say(other, 0x17, "album", "Polar Lights");
+	say(other, 0x17, "track", "2/12");
+	CHECK(v.refresh() && v.rows().size() == 8 && v.status() == "5 piece(s) of music.",
+	      "fixture: a copy of a track not listed beside it with no duplicates said");
+	duplicated = 1;
+	CHECK(v.refresh() && v.rows().size() == 7 && v.status() == "4 piece(s) of music."
+	              && v.rows()[6].startsWith("  2. Night Drive") && v.rows()[6].contains("| here"),
+	      "a copy another trumps was listed again beside the tune");
+	duplicated = 0;
+	CHECK(v.refresh() && v.rows().size() == 8, "with no duplicates said, the copy stayed hidden");
+
 	silent = 1;
-	CHECK(!v.refresh() && v.rows().size() == 7, "a node that does not answer cleared the music");
+	CHECK(!v.refresh() && v.rows().size() == 8, "a node that does not answer cleared the music");
 
 	fzn_node_catalog_free(&cat);
 	if (failures) {

@@ -11,7 +11,8 @@
  * (sec 1460), its size and length said, no thumbnail read and nothing
  * decoded, handed to the host's player; a thumbnail decoded from the
  * picture where the camera wrote none, and none from one past 16 MiB, whose
- * head alone is read (sec 1461). Run from the tree's root.
+ * head alone is read (sec 1461); and a copy of a photograph another
+ * trumps shown once (sec 1704). Run from the tree's root.
  */
 
 #include "../photo_view.h"
@@ -44,7 +45,7 @@ static int checks, failures;
 static fzn_node_catalog_t cat;
 static uint8_t me[32], other[32];
 static uint64_t seq = 1;
-static int silent, ranges_read;
+static int silent, ranges_read, duplicated;
 static QByteArray jpeg, thumbed, big;
 static size_t big_served;
 static char last[300];
@@ -159,6 +160,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		ranges_read++;
 		return (size_t)snprintf(reply, cap, "ok whole\n");
 	}
+	/* THE DUPLICATES, sec 1704: the Canon's photograph trumps a copy saved
+	 * again smaller. */
+	if (duplicated && !strcmp(line, "list duplicates 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 looks,%s,%s\n", QByteArray(32, 0x21).toHex().constData(),
+		                        QByteArray(32, 0x29).toHex().constData());
 	snprintf(last, sizeof last, "%s", line);
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
@@ -275,8 +281,21 @@ int main(int argc, char **argv)
 	CHECK(v.rows().size() == 10, "every photograph did not come back");
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
 
+	/* EACH PICTURE ONCE, sec 1704: a copy saved again smaller, held
+	 * elsewhere, listed beside the photograph until the node says the
+	 * photograph trumps it. */
+	say(other, 0x29, "kind", "image/jpeg");
+	say(other, 0x29, "taken", "2023-07-14T21:45:30");
+	say(other, 0x29, "width", "8");
+	say(other, 0x29, "height", "6");
+	CHECK(v.refresh() && v.rows().size() == 11, "fixture: the copy not listed with no duplicates said");
+	duplicated = 1;
+	CHECK(v.refresh() && v.rows().size() == 10, "a copy another trumps was listed again beside the photograph");
+	duplicated = 0;
+	CHECK(v.refresh() && v.rows().size() == 11, "with no duplicates said, the copy stayed hidden");
+
 	silent = 1;
-	CHECK(!v.refresh() && v.rows().size() == 10, "a node that does not answer cleared the photographs");
+	CHECK(!v.refresh() && v.rows().size() == 11, "a node that does not answer cleared the photographs");
 
 	fzn_node_catalog_free(&cat);
 	if (failures) {

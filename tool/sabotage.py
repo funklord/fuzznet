@@ -23239,6 +23239,20 @@ SABOTAGES = [
 		"a track is not found by the key it was heard in -- sec 1458",
 	),
 	(
+		"music-view-trumped-shown",
+		"gui/music_view.cpp",
+		"\t\tif (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))\n\t\t\tm_music.append(all.entries[i]);\n",
+		"\t\tm_music.append(all.entries[i]);\n",
+		"a tune held as MP3 and FLAC is listed twice in the music -- sec 1704",
+	),
+	(
+		"photo-view-trumped-shown",
+		"gui/photo_view.cpp",
+		"\t\tif (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))\n\t\t\torder << &all.entries[i];\n",
+		"\t\torder << &all.entries[i];\n",
+		"a photograph saved again smaller is shown twice in its month -- sec 1704",
+	),
+	(
 		"library-view-duplicates-unoffered",
 		"gui/library_view.cpp",
 		"\t\tif (!m_trump_of.isEmpty())\n\t\t\tm_kind->addItem(tr(\"Duplicates\"), QStringLiteral(\"duplicates:\"));\n",

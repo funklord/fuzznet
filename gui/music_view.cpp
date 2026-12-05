@@ -17,6 +17,7 @@ extern "C" {
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
+#include <QSet>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QTreeWidget>
@@ -278,9 +279,23 @@ bool fzn_music_view::refresh()
 		fzn_rpc_music_list_release(&all);
 		return m_rpc->c.answered;
 	}
+	/* EACH TUNE ONCE, sec 1704: a copy another trumps -- the MP3 of a
+	 * FLAC held too -- is not shown again beside it; the library view's
+	 * duplicates show every copy. None hidden where the node finds none. */
+	QSet<QByteArray> trumped;
+	{
+		uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN] = NULL;
+		size_t n = 0;
+
+		if (fzn_rpc_library_trumped(&m_rpc->c, &roots, &n) == FZN_RPC_OK)
+			for (size_t i = 0; i < n; i++)
+				trumped.insert(QByteArray((const char *)roots[i], FZN_RPC_BLOB_HASH_LEN));
+		free(roots);
+	}
 	m_music.clear();
 	for (size_t i = 0; i < all.count; i++)
-		m_music.append(all.entries[i]);
+		if (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))
+			m_music.append(all.entries[i]);
 	fzn_rpc_music_list_release(&all);
 	rebuild();
 	answer.restore();

@@ -304,6 +304,12 @@ typedef int (*fzn_rpc_duplicates_fn)(void *ctx, const char *how, const uint8_t (
                                      size_t n);
 int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t *next, fzn_rpc_duplicates_fn each,
                                void *ctx);
+/* THE COPIES ANOTHER TRUMPS, sec 1704: every root of every duplicate group
+ * but the group's trump, into *roots -- *n of them, the caller's to free,
+ * NULL for none -- for a view that shows each group once, as its trump.
+ * Every page read. A node with none, or with `library/duplicates off`,
+ * gives none; a node from before answers FZN_RPC_ERR_MALFORMED. */
+int fzn_rpc_library_trumped(fzn_rpc_t *c, uint8_t (**roots)[FZN_RPC_BLOB_HASH_LEN], size_t *n);
 /* THE MUSIC AND PHOTO CATALOGUES, sec 1449: every file this user's hosts
  * hold that is music, or a photograph, into `out` (released by the
  * matching _release). A node from before answers FZN_RPC_ERR_MALFORMED. */

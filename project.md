@@ -85610,3 +85610,19 @@ reads `kind` (sec 1473). A file catalogued with a bare `image` is printed
 by nothing and found as no duplicate (fuzzypickles met it, 2026-12-05);
 the bare word is not taken here, so that keeping and printing read one
 file alike.
+
+**Each tune and picture once, in the music and photo views.** A person
+browsing their music with an MP3 and its FLAC both held saw the tune
+twice, and a photograph saved again smaller twice in its month. Now the
+music view and the photo view leave out every copy another trumps
+(`fzn_rpc_library_trumped`: every root of a group but its trump), so a
+group shows as its trump; the library view's "Duplicates" still shows
+every copy, and with `library/duplicates off` the node finds none and
+nothing is left out. Rejected: leaving it to `remove`, which a person
+listing duplicates has chosen not to do; marking the trump "also as N
+copies" in the music row, which a narrow screen has no room for.
+
+**Tests:** `music_view_test`: a copy of a track held elsewhere listed
+beside it until the node says the one here trumps it, then the album as
+before; listed again once no duplicates are said. `photo_view_test`: the
+same for a photograph saved again smaller.

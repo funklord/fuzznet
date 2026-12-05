@@ -27,6 +27,7 @@ extern "C" {
 #include <QLineEdit>
 #include <QLocale>
 #include <QMap>
+#include <QSet>
 #include <QPixmap>
 #include <QPushButton>
 #include <QTimer>
@@ -178,10 +179,25 @@ bool fzn_photo_view::refresh()
 		fzn_rpc_photo_list_release(&all);
 		return m_rpc->c.answered;
 	}
+	/* EACH PICTURE ONCE, sec 1704: a copy another trumps -- a photograph
+	 * saved again smaller -- is not shown again beside it; the library
+	 * view's duplicates show every copy. None hidden where the node finds
+	 * none. */
+	QSet<QByteArray> trumped;
+	{
+		uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN] = NULL;
+		size_t n = 0;
+
+		if (fzn_rpc_library_trumped(&m_rpc->c, &roots, &n) == FZN_RPC_OK)
+			for (size_t i = 0; i < n; i++)
+				trumped.insert(QByteArray((const char *)roots[i], FZN_RPC_BLOB_HASH_LEN));
+		free(roots);
+	}
 	/* BY MONTH, newest first; the photographs of no time said last. */
 	QList<const fzn_rpc_photo_entry_t *> order;
 	for (size_t i = 0; i < all.count; i++)
-		order << &all.entries[i];
+		if (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))
+			order << &all.entries[i];
 	std::sort(order.begin(), order.end(), [](const fzn_rpc_photo_entry_t *a, const fzn_rpc_photo_entry_t *b) {
 		if (!a->taken[0] != !b->taken[0])
 			return a->taken[0] != 0;

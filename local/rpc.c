@@ -5907,6 +5907,52 @@ int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t 
 	return FZN_RPC_OK;
 }
 
+struct trumped_read {
+	uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN];
+	size_t n, cap;
+	int no_room;
+};
+
+static int trumped_group(void *ctx, const char *how, const uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN], size_t n) {
+	struct trumped_read *t = ctx;
+	(void)how;
+	for (size_t i = 1; i < n; i++) {
+		if (t->n == t->cap) {
+			const size_t cap = t->cap ? 2 * t->cap : 64;
+			uint8_t (*more)[FZN_RPC_BLOB_HASH_LEN] = realloc(t->roots, cap * sizeof *more);
+			if (!more) {
+				t->no_room = 1;
+				return 0;
+			}
+			t->roots = more;
+			t->cap = cap;
+		}
+		memcpy(t->roots[t->n++], roots[i], FZN_RPC_BLOB_HASH_LEN);
+	}
+	return 1;
+}
+
+int fzn_rpc_library_trumped(fzn_rpc_t *c, uint8_t (**roots)[FZN_RPC_BLOB_HASH_LEN], size_t *n) {
+	struct trumped_read t = { NULL, 0, 0, 0 };
+	size_t from = 0, total = 0;
+	if (!roots || !n) return fail(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the copies");
+	*roots = NULL;
+	*n = 0;
+	do {
+		size_t next = 0;
+		const int rc = fzn_rpc_library_duplicates(c, from, &total, &next, trumped_group, &t);
+		if (rc != FZN_RPC_OK || t.no_room) {
+			free(t.roots);
+			return rc != FZN_RPC_OK ? rc : fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
+		}
+		if (next <= from) break;
+		from = next;
+	} while (from < total);
+	*roots = t.roots;
+	*n = t.n;
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_library_hear(fzn_rpc_t *c, uint32_t from, uint32_t *next, uint32_t *total, uint32_t *queued,
                          uint32_t *waiting) {
 	uint8_t ask[2 + 4] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_SOUND_PAGE, (uint8_t)(from >> 24), (uint8_t)(from >> 16),
