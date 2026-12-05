@@ -52,11 +52,14 @@ static int checks, failures;
 
 static int silent, broken, duplicated;
 /* THE ESTATE'S DUPLICATES SETTINGS, and the last line that changed one. */
-static char dup_mode[64], dup_trump[64], dup_by[64], set_said[200], talk_kept[8], song_kept[8];
+static char dup_mode[64], dup_trump[64], dup_by[64], keep[64], set_said[200], talk_kept[8], song_kept[8];
 
 static char *dup_cell(const char *key)
 {
-	return !strcmp(key, "library/duplicates") ? dup_mode : !strcmp(key, "library/trump") ? dup_trump : dup_by;
+	return !strcmp(key, "library/duplicates") ? dup_mode
+	       : !strcmp(key, "library/trump")    ? dup_trump
+	       : !strcmp(key, "library/keep")     ? keep
+	                                          : dup_by;
 }
 static char last[200];
 static int removed, puts_asked;
@@ -161,17 +164,29 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		char key[40];
 
 		if (sscanf(line, "get schema %39s", key) == 1 && !strncmp(key, "library/", 8))
-			return (size_t)snprintf(reply, cap, "ok %s,text,estate,1,64,-,-,-,a%%20setting\n", key);
+			return (size_t)snprintf(reply, cap, "ok %s,text,%s,1,64,-,-,-,a%%20setting\n", key,
+			                        !strcmp(key, "library/keep") ? "host" : "estate");
 		if ((sscanf(line, "get setting here %39s", key) == 1 || sscanf(line, "get setting estate %39s", key) == 1)
 		    && !strncmp(key, "library/", 8)) {
 			const char *v = dup_cell(key);
 			if (!*v)
 				return (size_t)snprintf(reply, cap, "ok absent\n");
-			return !strncmp(line, "get setting here", 16) ? (size_t)snprintf(reply, cap, "ok estate 2 %s\n", v)
-			                                               : (size_t)snprintf(reply, cap, "ok 2 %s\n", v);
+			return !strncmp(line, "get setting here", 16)
+			               ? (size_t)snprintf(reply, cap, "ok %s 2 %s\n", !strcmp(key, "library/keep") ? "host" : "estate", v)
+			               : (size_t)snprintf(reply, cap, "ok 2 %s\n", v);
 		}
 		if (!strncmp(line, "set setting estate library/", 27) && sscanf(line, "set setting estate %39s", key) == 1) {
 			snprintf(dup_cell(key), 64, "%s", line + 19 + strlen(key) + 1);
+			snprintf(set_said, sizeof set_said, "%s", line);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		if (!strncmp(line, "set setting host library/", 25) && sscanf(line, "set setting host %39s", key) == 1) {
+			snprintf(dup_cell(key), 64, "%s", line + 17 + strlen(key) + 1);
+			snprintf(set_said, sizeof set_said, "%s", line);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		if (sscanf(line, "remove setting host %39s", key) == 1 && !strncmp(key, "library/", 8)) {
+			dup_cell(key)[0] = '\0';
 			snprintf(set_said, sizeof set_said, "%s", line);
 			return (size_t)snprintf(reply, cap, "ok\n");
 		}
@@ -326,6 +341,24 @@ int main(int argc, char **argv)
 		CHECK(p->keep_only() && !set_said[0]
 		              && p->notice().startsWith("Keep only song.ogg, and remove the other copy (8.6 MB) from every device"),
 		      "keeping only one acted before it said what would go");
+		/* THE NOTICE BESIDE WHAT RAISED IT (sec 1705): above Refresh, under
+		 * the page's own buttons, while the page is shown. */
+		{
+			QPushButton *act = nullptr, *again = nullptr;
+
+			v.resize(900, 600);
+			v.show();
+			QCoreApplication::processEvents();
+			for (QPushButton *b : v.findChildren<QPushButton *>()) {
+				if (b->text() == "Keep only this")
+					act = b;
+				if (b->text() == "Refresh")
+					again = b;
+			}
+			CHECK(act && again && act->mapTo(&v, QPoint()).y() < again->mapTo(&v, QPoint()).y(),
+			      "the notice was not beside the page's buttons, but past Refresh");
+			v.hide();
+		}
 		CHECK(p->confirm() && !strcmp(set_said, "set duplicates kept " SONG " only")
 		              && p->rows().value(1).startsWith("  song.ogg (kept; the others go) |"),
 		      "keeping only the song was not asked when confirmed, or not said in its row");
@@ -335,6 +368,21 @@ int main(int argc, char **argv)
 	}
 	v.set_kind("");
 	CHECK(v.duplicates_page()->isHidden() && v.rows().size() == 3, "leaving the duplicates did not bring the files back");
+	/* WHAT THIS DEVICE KEEPS, sec 1473 as ticks (sec 1705): music and video
+	 * set as the host's own words; everything stands for the rest, which
+	 * wait; none clears it. */
+	set_said[0] = '\0';
+	v.tick_keep(0, true);
+	CHECK(!strcmp(set_said, "set setting host library/keep music") && v.keeps(0), "keeping music was not set");
+	v.tick_keep(1, true);
+	CHECK(!strcmp(set_said, "set setting host library/keep music video"), "keeping music and video was not set");
+	v.tick_keep(3, true);
+	CHECK(!strcmp(set_said, "set setting host library/keep all") && v.keeps(3) && !v.keeps(0),
+	      "everything did not stand for the rest");
+	v.tick_keep(3, false);
+	CHECK(!strcmp(set_said, "remove setting host library/keep") && !v.keeps(1),
+	      "nothing kept did not clear the setting");
+	CHECK(v.refresh() && !v.keeps(0) && !v.keeps(3), "the ticks did not show the setting as read again");
 	CHECK(v.select_root(QByteArray::fromHex(TALK))
 	              && v.detail().contains("A copy of song.ogg, found by how it sounds; that one is kept"),
 	      "a trumped copy did not say which copy trumps it");

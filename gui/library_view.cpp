@@ -22,6 +22,7 @@ extern "C" {
 #include <QLineEdit>
 #include <QFileDialog>
 #include <QMenu>
+#include <QCheckBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QFile>
@@ -106,6 +107,25 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_detail->setAccessibleName(tr("Where the chosen file is"));
 	m_confirm = new fzn_notice_line(this);
 	m_duplicates = new fzn_duplicates_page(m_rpc, this, m_confirm);
+	m_keeps = new QCheckBox(tr("This device keeps copies"), this);
+	m_keeps->setToolTip(tr("Which of the library's files this device fetches and keeps a copy of by itself"));
+	m_keep_panel = new QWidget(this);
+	{
+		static const char *const words[4] = { QT_TR_NOOP("Music"), QT_TR_NOOP("Video"), QT_TR_NOOP("Photos"),
+			                              QT_TR_NOOP("Everything") };
+		auto *ticks = new QHBoxLayout(m_keep_panel);
+
+		for (int k = 0; k < 4; k++) {
+			m_keep[k] = new QCheckBox(tr(words[k]), m_keep_panel);
+			ticks->addWidget(m_keep[k]);
+			connect(m_keep[k], &QCheckBox::toggled, [this](bool) { write_keep(); });
+		}
+		m_keep[0]->setToolTip(tr("Every tune, with its lyrics, tracklist and beatmap"));
+		m_keep[3]->setToolTip(tr("Every file of the library"));
+		ticks->addStretch(1);
+	}
+	m_keep_panel->hide();
+	connect(m_keeps, &QCheckBox::toggled, [this](bool on) { m_keep_panel->setVisible(on); });
 	m_duplicates->hide();
 
 	auto *row = new QHBoxLayout;
@@ -127,13 +147,15 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	auto *find = new QHBoxLayout;
 	find->addWidget(m_find, 1);
 	find->addWidget(m_kind);
-	auto *col = new QVBoxLayout(this);
+	auto *col = m_col = new QVBoxLayout(this);
 	col->addLayout(find);
 	col->addWidget(m_table, 1);
 	col->addWidget(m_duplicates, 1);
 	col->addLayout(row);
 	col->addLayout(more);
 	col->addLayout(care);
+	col->addWidget(m_keeps);
+	col->addWidget(m_keep_panel);
 	col->addWidget(m_confirm);
 	col->addWidget(m_detail);
 	col->addWidget(m_status);
@@ -358,6 +380,7 @@ bool fzn_library_view::refresh()
 	m_filter_said.clear();
 	fzn_rpc_library_list_release(&all);
 	read_duplicates();
+	read_keep();
 	/* THE KINDS THE FILES HAVE NOW, the one chosen kept while a file has it. */
 	{
 		const QString chosen = m_kind->currentData().toString();
@@ -415,14 +438,20 @@ bool fzn_library_view::refresh()
  * give way, the kind chooser stays to go back. */
 void fzn_library_view::show_duplicates(bool shown)
 {
-	const std::initializer_list<QWidget *> acts = { m_table, m_find,   m_play_button, m_fetch, m_add,
-		                                        m_share, m_save,   m_verify,      m_remove, m_detail };
+	const std::initializer_list<QWidget *> acts = { m_table, m_find,   m_play_button, m_fetch,  m_add,
+		                                        m_share, m_save,   m_verify,      m_remove, m_detail,
+		                                        m_keeps };
 
 	if (shown == m_duplicates->isHidden()) {
 		for (QWidget *w : acts)
 			w->setVisible(!shown);
 	}
 	m_duplicates->setVisible(shown);
+	m_keep_panel->setVisible(!shown && m_keeps->isChecked());
+	/* THE NOTICE BESIDE WHAT RAISED IT, sec 1705: under the page and its
+	 * buttons while it is shown, under the file's acts otherwise. */
+	m_col->removeWidget(m_confirm);
+	m_col->insertWidget(m_col->indexOf(shown ? (QWidget *)m_duplicates : m_keep_panel) + 1, m_confirm);
 	if (shown) {
 		QHash<QByteArray, QPair<QString, QString>> names;
 
@@ -848,6 +877,53 @@ void fzn_library_view::read_detail()
 }
 
 QString fzn_library_view::detail() const { return m_detail->text(); }
+
+/* `library/keep` AS THE TICKS SHOW IT: its words, "all" as everything --
+ * which stands for the rest, so they wait while it is ticked. */
+static const char *const keep_words[4] = { "music", "video", "photos", "all" };
+
+void fzn_library_view::read_keep()
+{
+	fzn_rpc_config_get_resp_t got;
+	QStringList words;
+
+	memset(&got, 0, sizeof got);
+	if (fzn_rpc_config_get(&m_rpc->c, "library.keep", 12, &got) == FZN_RPC_OK)
+		words = QString::fromUtf8(got.value, (int)got.value_len).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+	m_keep_reading = true;
+	for (int k = 0; k < 4; k++)
+		m_keep[k]->setChecked(words.contains(QString::fromLatin1(keep_words[k])));
+	for (int k = 0; k < 3; k++)
+		m_keep[k]->setEnabled(!m_keep[3]->isChecked());
+	m_keep_reading = false;
+}
+
+void fzn_library_view::write_keep()
+{
+	QStringList words;
+	int rc;
+
+	if (m_keep_reading)
+		return;
+	for (int k = 0; k < 4; k++)
+		if (m_keep[k]->isChecked())
+			words << QString::fromLatin1(keep_words[k]);
+	/* EVERYTHING stands for the rest. */
+	if (words.contains(QStringLiteral("all")))
+		words = QStringList({ QStringLiteral("all") });
+	const QByteArray v = words.join(QLatin1Char(' ')).toUtf8();
+	rc = words.isEmpty() ? fzn_rpc_config_clear(&m_rpc->c, "library.keep", 12)
+	                     : fzn_rpc_config_set(&m_rpc->c, "library.keep", 12, v.constData(), (size_t)v.size(), nullptr,
+	                                          0, nullptr);
+	m_confirm->say(rc != FZN_RPC_OK ? tr("Not changed: %1").arg(QString::fromUtf8(m_rpc->c.error))
+	               : words.isEmpty() ? tr("This device keeps no copies by itself; it streams what it plays.")
+	                                 : tr("This device keeps a copy of every file of those kinds, fetching each "
+	                                      "as the library names it."));
+	read_keep();
+}
+
+void fzn_library_view::tick_keep(int which, bool on) { m_keep[which]->setChecked(on); }
+bool fzn_library_view::keeps(int which) const { return m_keep[which]->isChecked(); }
 
 void fzn_library_view::set_narrow(bool narrow)
 {

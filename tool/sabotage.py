@@ -23253,6 +23253,20 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"library-view-keep-all-not-alone",
+		"gui/library_view.cpp",
+		"\tif (words.contains(QStringLiteral(\"all\")))\n\t\twords = QStringList({ QStringLiteral(\"all\") });\n",
+		"",
+		"everything ticked is written beside the classes it stands for, a setting the node refuses -- sec 1705",
+	),
+	(
+		"library-view-notice-far",
+		"gui/library_view.cpp",
+		"\tm_col->removeWidget(m_confirm);\n\tm_col->insertWidget(m_col->indexOf(shown ? (QWidget *)m_duplicates : m_keep_panel) + 1, m_confirm);\n",
+		"",
+		"the duplicates page's question is asked at the foot of the view, past Refresh, far from its button -- sec 1705",
+	),
+	(
 		"jobs-looking-unsaid",
 		"node/daemon.c",
 		"\tif (sound_waiting || sound_pid > 0)\n\t\tat = jobs_line(out, cap, at, \"looking\"",

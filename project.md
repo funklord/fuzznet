@@ -85766,9 +85766,10 @@ a call ran, not what it answered; a job registry each subsystem writes
 into, a second record of what each already keeps.
 
 **Still owed:** the work view hosted, with its summary, by the GUI hosts
-(fuzzypickles told); and jobs not yet said -- a scrub's pass, a file being
-sent to a peer, a log being packed -- each to join `jobs` as it is next
-touched.
+(fuzzypickles told); and jobs not yet said -- a file being sent to a
+peer, a log being packed -- each to join `jobs` as it is next touched.
+Not a job: the scrub (sec 492), which checks one file a period for ever;
+a job with no end would show always and bother everyone.
 
 **Tests:** `work_view_test` (5): each device's work under it with how
 far, the summary, a device not reached said, nothing running said with
@@ -85776,3 +85777,19 @@ no summary, 320 px; rendered at 320 and 700 px and looked at.
 `live_duplicates` a: while seven files are looked at, `jobs` says so.
 `live_keep` i: B asks A's jobs by A's key, and its own; every line a job
 or `none`. Sabotage: three entries, each caught.
+
+**What this device keeps, as ticks** (sec 1473's `library/keep`, until
+now words typed in the settings view): in the library view, "This
+device keeps copies" opens Music, Video, Photos and Everything --
+Everything standing for the rest, which wait while it is ticked; none
+ticked clears the setting, and the view says what the choice does. Read
+again at each refresh; hidden with the file's acts on the duplicates
+page. Fits a 320 px screen (319 px with the ticks open).
+
+**The notice beside what raised it**: while the duplicates page is
+shown, the view's notice line sits under the page and its buttons rather
+than at the foot past Refresh; under the file's acts otherwise.
+
+**Tests:** `library_view_test` (71): the keep ticks set, everything alone,
+none cleared, read again; the page's question above Refresh. Sabotage:
+two entries, each caught.

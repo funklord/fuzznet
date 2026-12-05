@@ -145,6 +145,23 @@ private:
 	 * "Duplicates" is the kind chosen. */
 	class fzn_duplicates_page *m_duplicates;
 	void show_duplicates(bool shown);
+	/* WHAT THIS DEVICE KEEPS A COPY OF, sec 1473's `library/keep`, as
+	 * ticks under one that opens them (sec 1705: a setting a person might
+	 * change gets a control where its feature lives). */
+	class QVBoxLayout *m_col;
+	class QCheckBox *m_keeps;
+	QWidget *m_keep_panel;
+	class QCheckBox *m_keep[4];
+	bool m_keep_reading = false;
+	void read_keep();
+	void write_keep();
+
+public:
+	/* The keep ticks, for a test: music, video, photos, everything. */
+	void tick_keep(int which, bool on);
+	bool keeps(int which) const;
+
+private:
 
 public:
 	/* The duplicates page, for a test and a host that drives it. */
