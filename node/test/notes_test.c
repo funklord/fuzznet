@@ -3061,6 +3061,32 @@ static void test_import_vcard(void)
 			              && ask("get mail read") == FZN_REPLY_MALFORMED,
 			      "neither read nor unread, the top, and a count of what is not unread refused");
 			CHECK(ask_as(FZN_ORIGIN_LOCAL, rline) == FZN_REPLY_DENIED, "another's mark refused");
+			/* IMPORTED AS ITS CLIENT LEFT IT, sec 1694: `Status: RO` read,
+			 * `Status: O` not. */
+			{
+				static const char kept[] =
+				        "From k Mon Nov  4 10:00:00 2024\nFrom: k@example.org\nSubject: Kept-read\n"
+				        "Message-ID: <kr@k>\nDate: Mon, 4 Nov 2024 10:00:00 +0000\nStatus: RO\n\nseen\n\n"
+				        "From k Tue Nov  5 10:00:00 2024\nFrom: k@example.org\nSubject: Kept-old\n"
+				        "Message-ID: <ko@k>\nDate: Tue, 5 Nov 2024 10:00:00 +0000\nStatus: O\n\nnot seen\n";
+				char kpath[96], kline[256], kfolder[65];
+
+				CHECK(ask("get mail unread") == FZN_REPLY_OK && !strcmp(detail_of(), "1"),
+				      "fixture: one unread before");
+				CHECK(ask("add folder top Kept") == FZN_REPLY_OK, "fixture: a folder of kept mail");
+				take_id(kfolder);
+				snprintf(kpath, sizeof(kpath), "/tmp/fzn-notes-kept-%ld.mbox", (long)getpid());
+				snprintf(kline, sizeof(kline), "add import %s %s", kfolder, kpath);
+				CHECK(put_file(kpath, kept, sizeof(kept) - 1u) && ask(kline) == FZN_REPLY_OK
+				              && !strncmp(detail_of(), "2 0 ", 4u),
+				      "fixture: two kept mails imported");
+				CHECK(unlink(kpath) == 0, "cleanup: the kept mails");
+				CHECK(ask("list mail") == FZN_REPLY_OK && has(",1,k@example.org,Kept-read")
+				              && has(",0,k@example.org,Kept-old"),
+				      "a mail its client had read imported read, an old one unread");
+				CHECK(ask("get mail unread") == FZN_REPLY_OK && !strcmp(detail_of(), "2"),
+				      "and counted so");
+			}
 			notes.records = NULL;
 		}
 		/* IN CONVERSATIONS, sec 1662: a conversation of four, replies

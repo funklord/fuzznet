@@ -182,6 +182,11 @@ typedef struct fzn_notes_import_run {
 	size_t from, batch, seen;
 	int stopped;
 	int in_take; /* a refusal from inside a take is that entry's, not another */
+	/* TOLD OF EACH NOTE MADE, by its new id and the entry it was made
+	 * from, or NULL: a mail another client had read is marked read here
+	 * (sec 1694). Not for one held before or updated. */
+	void (*made)(void *ctx, const fzn_notes_import_entry_t *entry, const uint8_t id[FZN_TREE_ID_LEN]);
+	void *made_ctx;
 } fzn_notes_import_run_t;
 
 /* The parser callback: create one note under the run's folder -- its content

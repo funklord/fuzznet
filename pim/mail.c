@@ -1393,3 +1393,13 @@ int fzn_mail_mboxrd(const uint8_t *msg, size_t len, int64_t when, fzn_mail_write
 		return 0;
 	return fn(ctx, (const uint8_t *)end, strlen(end));
 }
+
+int fzn_mail_seen(const uint8_t *msg, size_t len)
+{
+	char status[64];
+	size_t n = 0;
+
+	if (!msg || !fzn_mail_header(msg, fzn_mail_body_at(msg, len), "status", 0, status, sizeof(status), &n))
+		return 0;
+	return memchr(status, 'R', n) != NULL;
+}

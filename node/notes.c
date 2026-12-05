@@ -3404,6 +3404,29 @@ static int by_name(const struct dirent **a, const struct dirent **b)
  * refused notes' titles; PENDING counts the refused that import again once
  * their content is here (sec 578), UPDATED the held items a later revision
  * of their UID was written over (sec 1659). */
+/* MAIL READ, sec 1693: the estate's list naming each mail this user has
+ * read, by the first 24 bytes of its id as hex. The whole id does not fit
+ * beside `list/mail-read/` in a key's 64 bytes, and 192 random bits tell
+ * one mail from another. Read is in; unread is out, or never named. */
+#define MAIL_READ_LIST "mail-read"
+#define MAIL_READ_ID 24u
+
+/* A MAIL IMPORTED that its client had read, read here too, sec 1694. Its id
+ * is new, so no mark of it is held and none is looked for. A mark that does
+ * not write leaves the mail unread, which loses nothing. */
+static void mail_made(void *ctx, const fzn_notes_import_entry_t *e, const uint8_t id[FZN_TREE_ID_LEN])
+{
+	const fzn_node_notes_t *n = (const fzn_node_notes_t *)ctx;
+	char member[MAIL_READ_ID * 2u];
+
+	if (e->content_type != FZN_NOTE_TYPE_MAIL || !n->records || !n->records->b || !n->records->id
+	    || !fzn_mail_seen(e->text, e->text_len))
+		return;
+	hex_of(id, MAIL_READ_ID, member);
+	(void)fzn_node_records_list_change(n->records, (const uint8_t *)MAIL_READ_LIST, strlen(MAIL_READ_LIST),
+	                                   (const uint8_t *)member, sizeof(member), 1, NULL, 0u);
+}
+
 static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
                      size_t cap)
 {
@@ -3438,6 +3461,8 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		}
 	}
 	run.batch = n->import_batch ? n->import_batch : FZN_NODE_NOTES_IMPORT_BATCH;
+	run.made = mail_made;
+	run.made_ctx = n;
 	/* AN ABSOLUTE PATH ONLY, sec 662. */
 	if (left == 0u || left >= sizeof(path) || memchr(at, '\0', left) || at[0] != '/')
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH, PATH absolute");
@@ -5643,12 +5668,6 @@ static int mail_threads(fzn_node_notes_t *n, const struct mail_row *rows, size_t
  * and SUBJECT escaped. Trashed mail is not listed. `list mail threads
  * [INDEX]`, sec 1662, lists the same in conversations, each row
  * `ID,DATE,DEPTH,FROM,SUBJECT`, DEPTH 0 for a conversation's first mail. */
-/* MAIL READ, sec 1693: the estate's list naming each mail this user has
- * read, by the first 24 bytes of its id as hex. The whole id does not fit
- * beside `list/mail-read/` in a key's 64 bytes, and 192 random bits tell
- * one mail from another. Read is in; unread is out, or never named. */
-#define MAIL_READ_LIST "mail-read"
-#define MAIL_READ_ID 24u
 
 struct read_set {
 	char (*ids)[MAIL_READ_ID * 2u]; /* in, sorted */

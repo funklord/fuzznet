@@ -425,6 +425,20 @@ static void test_mboxrd(void)
 	      "a time before 1970 written as its first second");
 }
 
+/* READ WHERE IT WAS KEPT, sec 1694: `Status:` holding R. */
+static void test_seen(void)
+{
+	static const char read_[] = "From: a@b\nStatus: RO\nSubject: x\n\nbody\n";
+	static const char old[] = "From: a@b\nStatus: O\n\nStatus: R in the body\n";
+	static const char none[] = "From: a@b\nX-Status: A\n\nbody\n";
+	static const char folded[] = "From: a@b\nstatus:\n R\n\nbody\n";
+
+	CHECK(fzn_mail_seen((const uint8_t *)read_, sizeof(read_) - 1u) == 1, "Status: RO read as unread");
+	CHECK(fzn_mail_seen((const uint8_t *)old, sizeof(old) - 1u) == 0, "Status: O, or an R in the body, read as read");
+	CHECK(fzn_mail_seen((const uint8_t *)none, sizeof(none) - 1u) == 0, "no Status read as read");
+	CHECK(fzn_mail_seen((const uint8_t *)folded, sizeof(folded) - 1u) == 1, "a folded status, in any case, missed");
+}
+
 int main(void)
 {
 	test_headers();
@@ -435,6 +449,7 @@ int main(void)
 	test_attachments();
 	test_mboxrd();
 	test_thread_ids();
+	test_seen();
 	if (failures) {
 		fprintf(stderr, "mail_test: %d of %d checks failed\n", failures, checks);
 		return 1;

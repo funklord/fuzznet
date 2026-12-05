@@ -96,7 +96,8 @@ listener port spans (`150e3106`).
   fuzzed at the byte, a quoted parameter written back quoted (sec 1690);
   an item edited as lines or rows keeping what the edit did not touch
   (sec 1691), a label holding a comma too (sec 1692); mail marked read
-  and unread, on every host of the user's (sec 1693).
+  and unread, on every host of the user's (sec 1693), and imported read
+  where its client had read it (sec 1694).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -85120,8 +85121,8 @@ unread]`. **`gui/mail_view`**:
 - the status line counts what is unread, asking the node when more
   mail is held than shown.
 
-**Not yet:** an mbox import reading a `Status: RO` header as read, so a
-mailbox brought from another client keeps what was read there.
+An mbox import keeps what was read in the client it came from (sec
+1694).
 
 **Tests:**
 
@@ -85141,3 +85142,27 @@ mailbox brought from another client keeps what was read there.
 **Sabotage:** eight entries over `node/notes.c`, `local/rpc.c` and
 `gui/mail_view.cpp`. The two daemon lines, the records handed to the
 notes and the stamp, were probed by hand against `live_events`.
+
+## 1694. Mail imported as its client left it, read or not
+
+An mbox brought from another mail client arrived all unread (sec 1693),
+so a mailbox of thousands put thousands in the unread count, though the
+person had read them where they came from.
+
+An mbox client keeps the state in the message. mutt writes `Status: RO`
+for a message read and `Status: O` for one seen in the list but not
+opened (its `copy.c`, `mutt_copy_header`). `fzn_mail_seen`
+(`pim/mail.h`) answers whether the headers' `Status:` holds `R`, in any
+case and folded. A mail it answers for is marked read as it is imported:
+the importer tells the caller each note it makes (`made` on the import
+run), and the notes mark a new MAIL note read in the list sec 1693 keeps.
+A mail held before, or updated by a later copy, keeps the mark it has.
+
+Thunderbird keeps its own flags in `X-Mozilla-Status`, and its Read flag
+is 0x0001 (`nsMsgMessageFlags.idl`). How the header writes the flags was
+not confirmed from its source, so that header is not read yet.
+
+**Tests:** `mail_test` (`Status: RO` read; `Status: O`, an `R` in the
+body, and an `X-Status` alone not; a folded lowercase header read);
+`notes_test` (an mbox of one mail `RO` and one `O`, imported read and
+unread and counted so).

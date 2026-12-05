@@ -14536,6 +14536,27 @@ SABOTAGES = [
 		"a mail opened from the list stays unread -- sec 1693",
 	),
 	(
+		'import-seen-unhooked',
+		'node/notes.c',
+		'\trun.made = mail_made;\n',
+		'',
+		"a mail its client had read imported unread -- sec 1694",
+	),
+	(
+		'import-made-untold',
+		'notes/import.c',
+		'\tif (run->made)\n\t\trun->made(run->made_ctx, e, id);\n',
+		'',
+		"the importer tells nobody of a note it made -- sec 1694",
+	),
+	(
+		'mail-seen-any-status',
+		'pim/mail.c',
+		"\treturn memchr(status, 'R', n) != NULL;\n",
+		'\treturn 1;\n',
+		"a mail with any Status, O alone included, read as read -- sec 1694",
+	),
+	(
 		'lines-type-colon-bare',
 		'pim/item_lines.c',
 		"\t\t\t\tif (f.type[k] == ':' || f.type[k] == '\\\\')\n",

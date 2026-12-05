@@ -1090,6 +1090,8 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 		return err == FZN_NOTES_ERR_FULL;
 	}
 	run->imported++;
+	if (run->made)
+		run->made(run->made_ctx, e, id);
 	if (e->attachments)
 		run->attached++;
 	/* UNDATED is a note's lack; a card has no creation time to lack. */

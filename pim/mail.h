@@ -33,6 +33,11 @@ size_t fzn_mail_body_at(const uint8_t *msg, size_t len);
 int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t index, char *out, size_t cap,
                     size_t *out_len);
 
+/* READ BY THE CLIENT THAT KEPT IT, sec 1694: its `Status:` header holds
+ * `R`, as an mbox mail client writes one (mutt writes `RO` for a message
+ * read, `O` for one only seen). 1 or 0. */
+int fzn_mail_seen(const uint8_t *msg, size_t len);
+
 /* RFC 2047's ENCODED WORDS in a header's value -- `=?utf-8?Q?...?=`,
  * `=?iso-8859-1?B?...?=` -- decoded to UTF-8, the white space between two
  * adjacent ones dropped as the RFC says. A word in a charset not read here
