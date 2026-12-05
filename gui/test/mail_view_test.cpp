@@ -4,12 +4,15 @@
  * time, its sender and its subject, a missing one said so; a filter by a
  * sender and a subject, case aside, and cleared; a row opened handing its
  * note's id to the host; no mail said so; and a node that does not answer.
+ * Read and unread, sec 1693: an unread row bold and said so, opening it
+ * marks it read, the button marks it back, and the status counts them.
  */
 
 #include "../mail_view.h"
 
 #include <QApplication>
 #include <QListWidget>
+#include <QPushButton>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +34,7 @@ static int checks, failures;
 #define ID_B "bb00000000000000000000000000000000000000000000000000000000000002"
 #define ID_C "cc00000000000000000000000000000000000000000000000000000000000003"
 
-static int silent, empty;
+static int silent, empty, refuse_marks;
 static char asked[160];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -42,15 +45,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (empty && !strncmp(line, "list mail ", 10u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (!strncmp(line, "set mail ", 9u))
+		return (size_t)snprintf(reply, cap, refuse_marks ? "error no\n" : "ok\n");
 	/* IN CONVERSATIONS, sec 1662: Bo's answer under Anna's lunch. */
 	if (!strcmp(line, "list mail threads 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 3 0 " ID_A ",1733313600,0,Anna,Lunch " ID_B ",1733400000,1,Bo,Re%%3a%%20Lunch " ID_C
-		                        ",1733213700,0,Grace%%20Hopper,Old\n");
+		                        "ok 3 0 " ID_A ",1733313600,0,1,Anna,Lunch " ID_B ",1733400000,1,0,Bo,Re%%3a%%20Lunch " ID_C
+		                        ",1733213700,0,1,Grace%%20Hopper,Old\n");
 	if (!strcmp(line, "list mail 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 3 0 " ID_A ",1733313600,Anna,Lunch " ID_B
-		                        ",1733213700,Grace%%20Hopper,R%%c3%%a4kning " ID_C ",0,,\n");
+		                        "ok 3 0 " ID_A ",1733313600,0,Anna,Lunch " ID_B
+		                        ",1733213700,1,Grace%%20Hopper,R%%c3%%a4kning " ID_C ",0,0,,\n");
 	return (size_t)snprintf(reply, cap, "error unknown\n");
 }
 
@@ -71,7 +76,38 @@ int main(int argc, char **argv)
 	                               QString::fromUtf8("2024-12-03 08:15  Grace Hopper  R\xc3\xa4kning"),
 	                               "(no date)  (no sender)  (no subject)" }),
 	      "the mail was not each its date, its sender and its subject, in the order given");
-	CHECK(v.open_row(1) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
+	/* READ AND UNREAD, sec 1693. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *mark = v.findChild<QPushButton *>();
+
+		CHECK(list && v.row_unread(0) && !v.row_unread(1) && v.row_unread(2) && list->item(0)->font().bold()
+		              && !list->item(1)->font().bold()
+		              && list->item(0)->data(Qt::AccessibleTextRole).toString()
+		                         == QStringLiteral("Unread: 2024-12-04 12:00  Anna  Lunch")
+		              && list->item(1)->data(Qt::AccessibleTextRole).isNull(),
+		      "an unread row was not bold and said so, or a read one was");
+		CHECK(v.status() == QStringLiteral("2 unread."), "what is unread was not counted");
+		asked[0] = '\0';
+		CHECK(v.open_row(1) && opened == QStringLiteral(ID_B) && asked[0] == '\0',
+		      "opening a read row did not hand its note to the host, or marked it again");
+		CHECK(v.open_row(0) && opened == QStringLiteral(ID_A) && !strcmp(asked, "set mail " ID_A " read")
+		              && !v.row_unread(0) && !list->item(0)->font().bold() && v.status() == QStringLiteral("1 unread."),
+		      "opening an unread row did not mark it read");
+		list->setCurrentRow(0);
+		CHECK(mark && mark->isEnabled() && mark->text() == QStringLiteral("Mark unread"),
+		      "the button did not offer to mark a read row unread");
+		if (mark)
+			mark->click();
+		CHECK(!strcmp(asked, "set mail " ID_A " unread") && v.row_unread(0) && list->item(0)->font().bold()
+		              && mark && mark->text() == QStringLiteral("Mark read") && v.status() == QStringLiteral("2 unread."),
+		      "the button did not mark the row unread");
+		refuse_marks = 1;
+		CHECK(!v.mark_row(0, true) && v.row_unread(0), "a mark the node refused was drawn as taken");
+		CHECK(v.open_row(0) && opened == QStringLiteral(ID_A), "a refused mark kept the mail shut");
+		refuse_marks = 0;
+		CHECK(v.mark_row(0, false) && v.status() == QStringLiteral("2 unread."), "a mark already so was counted twice");
+	}
 	/* ONE TAP OPENS, sec 1651. */
 	{
 		QListWidget *list = v.findChild<QListWidget *>();
@@ -107,7 +143,7 @@ int main(int argc, char **argv)
 	                                          "2024-12-03 08:15  Grace Hopper  Old" })
 	              && v.findChild<QListWidget *>()
 	              && v.findChild<QListWidget *>()->item(1)->data(Qt::AccessibleTextRole).toString()
-	                         == QStringLiteral("Reply, 1 down: 2024-12-05 12:00  Bo  Re: Lunch")
+	                         == QStringLiteral("Unread: Reply, 1 down: 2024-12-05 12:00  Bo  Re: Lunch")
 	              && v.findChild<QListWidget *>()->item(0)->data(Qt::AccessibleTextRole).isNull(),
 	      "in conversations a reply was not indented under what it answers, and said to be one");
 	v.set_threads(false);

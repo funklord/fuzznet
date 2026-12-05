@@ -122,6 +122,8 @@
 #include "../notes/sync.h"
 #include "../search/search.h"
 
+struct fzn_node_records;
+
 /* A partner that has not pulled for this long is not pinned by a new purge:
  * thirty days. It has not been holding the user's latest notes, and a purge
  * pinning a node that is gone would wait for ever. Whether it still holds
@@ -223,6 +225,11 @@ typedef struct fzn_node_notes {
 	 * removed by the name it was kept by. NULL, a purged mail's part files
 	 * stay. */
 	void (*drop_part)(void *ctx, const char *name, size_t name_len);
+	/* WHICH MAIL THIS USER HAS READ, sec 1693: a list among the estate's
+	 * records (`node/records.h`), so each of the user's hosts reads it
+	 * alike. NULL, none is kept: every mail lists unread and `set mail` is
+	 * refused. */
+	const struct fzn_node_records *records;
 } fzn_node_notes_t;
 
 /*

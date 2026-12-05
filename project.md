@@ -95,7 +95,8 @@ listener port spans (`150e3106`).
   Android's packed zones read (sec 1689); the iCalendar and vCard readers
   fuzzed at the byte, a quoted parameter written back quoted (sec 1690);
   an item edited as lines or rows keeping what the edit did not touch
-  (sec 1691), a label holding a comma too (sec 1692).
+  (sec 1691), a label holding a comma too (sec 1692); mail marked read
+  and unread, on every host of the user's (sec 1693).
   Mail folders as
   saved searches wait on the holder's filtered-set design with situ
   (secs 1268, 1616). The holder's: mail transport (IMAP/SMTP to a provider, a host as server,
@@ -110,15 +111,6 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
-  And where a mail's read state lives (found 2026-12-04, with sec
-  1687): mail has none, and each place costs something. A note flag is
-  refused by an older host's reader (unknown flags fail the meta
-  check), so read mail would vanish there. A `Status:` header written
-  into the stored message, as mbox does, adds a revision per read. A
-  synced set of seen ids is a new record kind beside the notes. Best
-  guess: the synced set, as a conversation's read position already is
-  (sec 1084), one record per change of state, and nothing on a read
-  that changes none.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -85041,6 +85033,11 @@ written `\s` and `\t`, a rank `*5`, all read back the same, and a bare
 `*` still 1); `notebook_view_test` (an entry's email preferred at 5 stays
 5 when its note row is edited).
 
+**Proved in fuzzypickles' terminal editor** (2026-12-05, their a154e62a
+pinning 49937f47): a contact's phone typed `TEL;TYPE="desk: lab"` saves,
+where at 9c6382d1 the save was refused. Their notes, agenda and arrivals
+end-to-end tests and their GUI suite pass there.
+
 ## 1692. A label holding a comma kept whole
 
 The notebook shows a note's labels in one field, comma-separated, and a
@@ -85058,3 +85055,89 @@ label holding a comma. Only an edit of the labels field saves them
 **Tests:** `notebook_view_test`: `Team\,s, Work` typed is saved as two
 labels, the first holding a comma; opened again it is shown escaped; a
 label added keeps `Team,s` whole.
+
+## 1693. Mail read and unread
+
+Mail had no read state: every message listed alike, and nothing said
+what had come since a person last looked. The question of where the
+state lives was parked in sec 0 on 2026-12-04 as a format choice. It is
+not the holder's to wait on: wire and format changes are weighed by what
+they buy (sec 924), and the project had already answered the shape in
+a sibling, a conversation's read position synced as its own record
+(sec 1084) rather than written into the lines.
+
+**Read is a list of the estate's records** (sec 854): `list/mail-read/`
+holds a member for each mail read, in when read and cleared when marked
+unread. A list is carried to every host of the user's as every record is
+(sec 814) and resolves alike on each, newest first, so a mail read on the
+phone is read on the desktop. No new record kind, no wire change, and no
+change to the note.
+
+**Rejected:**
+
+- **A flag in the note's meta.** An older host's reader refuses a meta
+  holding a flag it does not know (the meta check), so read mail would
+  vanish there. A read would also be a note revision, chained and
+  journalled for ever.
+- **A `Status:` header written into the stored message**, as mbox does:
+  a revision of the message per read, and the stored bytes no longer
+  the bytes that came.
+
+**The member is the first 24 bytes of the note's id, as hex.** The
+whole id, 64 hex, does not fit beside `list/mail-read/` in a key's 64
+bytes. 192 bits of a random id tell one mail from another. A mail purged
+leaves its member behind: one record, never trimmed (a list's deciding
+record is kept, sec 854), and naming nothing held.
+
+**The verbs**, this node's own user:
+
+    set mail ID read|unread   ok, or ok unchanged where it was so already
+    get mail unread           ok N, the mail not read
+    list mail [threads] [INDEX]   each row ID,DATE[,DEPTH],READ,FROM,SUBJECT
+
+- A mark where the mail is so already writes nothing and tells no
+  subscriber (`ok unchanged`, sec 1084).
+- Read, unread and read again in one millisecond each take: a record is
+  one version per key and time, so a mark is written past the newest
+  held for its mail, as a named object's change is (`node/objects.c`).
+- A folder, a trashed mail or a mail not held is refused.
+- READ sits before FROM so the escaped subject stays last. It changes
+  the row: a client reading `list mail` takes the new field.
+- `get notes` (sec 1006) moves with every record written or filed, so a
+  view that reads the notes on that number alone sees a mark made on
+  another host.
+
+**The client** gains `read` on `fzn_rpc_mail_row_t`,
+`fzn_rpc_mail_read_set` and `fzn_rpc_mail_unread`. **The CLI**:
+`notes-mail` marks an unread mail `N`, as mutt marks new mail, and
+`--ids` puts each one's id first; `notes-mail-read --id HEX [--kind
+unread]`. **`gui/mail_view`**:
+
+- an unread row is bold, and a screen reader hears "Unread:" first;
+- opening a row marks it read; a mark the node refuses does not keep
+  the mail shut;
+- a button marks the chosen row read or unread again;
+- the status line counts what is unread, asking the node when more
+  mail is held than shown.
+
+**Not yet:** an mbox import reading a `Status: RO` header as read, so a
+mailbox brought from another client keeps what was read there.
+
+**Tests:**
+
+- `notes_test`: with no records, a mark refused; with them, both unread;
+  one marked read and listed so, the count one; marked again `ok
+  unchanged`; unread and read again in one millisecond; a folder, a
+  mail not held, a word that is neither, the top, and another user
+  refused.
+- `rpc_test`: the field read; a value neither 0 nor 1 refused; a mark
+  and its `unchanged`; the count.
+- `mail_view_test`: unread rows bold and said so; opening a read row
+  marks nothing; opening an unread one marks it read; the button marks it
+  back; a refused mark leaves it unread and still opens.
+- `live_events` g1, against fuzznetd: unread at first, marked read, a
+  second mark `ok unchanged`, `get notes` moved, counted, and unread again.
+
+**Sabotage:** eight entries over `node/notes.c`, `local/rpc.c` and
+`gui/mail_view.cpp`. The two daemon lines, the records handed to the
+notes and the stamp, were probed by hand against `live_events`.

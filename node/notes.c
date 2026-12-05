@@ -7,6 +7,7 @@
 #include "../contact/contact.h"
 #include "../local/escape.h"
 #include "groups.h"
+#include "records.h"
 #include "../notes/received.h"
 #include "../search/filter.h"
 #include "../notes/share.h"
@@ -5642,6 +5643,189 @@ static int mail_threads(fzn_node_notes_t *n, const struct mail_row *rows, size_t
  * and SUBJECT escaped. Trashed mail is not listed. `list mail threads
  * [INDEX]`, sec 1662, lists the same in conversations, each row
  * `ID,DATE,DEPTH,FROM,SUBJECT`, DEPTH 0 for a conversation's first mail. */
+/* MAIL READ, sec 1693: the estate's list naming each mail this user has
+ * read, by the first 24 bytes of its id as hex. The whole id does not fit
+ * beside `list/mail-read/` in a key's 64 bytes, and 192 random bits tell
+ * one mail from another. Read is in; unread is out, or never named. */
+#define MAIL_READ_LIST "mail-read"
+#define MAIL_READ_ID 24u
+
+struct read_set {
+	char (*ids)[MAIL_READ_ID * 2u]; /* in, sorted */
+	size_t n, cap;
+	int failed;
+	/* The one asked after, in or out, and its newest record's time. */
+	char want[MAIL_READ_ID * 2u];
+	int want_named;
+	uint64_t want_at;
+};
+
+static void read_take(void *ctx, const fzn_node_list_member_t *m)
+{
+	struct read_set *s = (struct read_set *)ctx;
+
+	if (m->member_len != MAIL_READ_ID * 2u || s->failed)
+		return;
+	if (s->want_named >= 0 && !memcmp(m->member, s->want, MAIL_READ_ID * 2u)) {
+		s->want_named = 1;
+		s->want_at = m->at;
+	}
+	if (!m->in)
+		return;
+	if (s->n == s->cap) {
+		size_t more = s->cap ? s->cap * 2u : 64u;
+		char(*grown)[MAIL_READ_ID * 2u] = realloc(s->ids, more * sizeof(*grown));
+
+		if (!grown) {
+			s->failed = 1;
+			return;
+		}
+		s->ids = grown;
+		s->cap = more;
+	}
+	memcpy(s->ids[s->n++], m->member, MAIL_READ_ID * 2u);
+}
+
+static int read_order(const void *a, const void *b)
+{
+	return memcmp(a, b, MAIL_READ_ID * 2u);
+}
+
+/* The mail read, into `s` (freed by the caller): 1, or 0 when the records
+ * would not read. None kept is an empty set. `want`, where given, is looked
+ * for in or out. */
+static int read_load(const fzn_node_notes_t *n, const uint8_t *want, struct read_set *s)
+{
+	memset(s, 0, sizeof(*s));
+	s->want_named = want ? 0 : -1;
+	if (want)
+		hex_of(want, MAIL_READ_ID, s->want);
+	if (!n->records || !n->records->b)
+		return 1;
+	if (!fzn_node_records_list_each(n->records, (const uint8_t *)MAIL_READ_LIST, strlen(MAIL_READ_LIST),
+	                                read_take, s)
+	    || s->failed) {
+		free(s->ids);
+		s->ids = NULL;
+		return 0;
+	}
+	if (s->n > 1u)
+		qsort(s->ids, s->n, sizeof(*s->ids), read_order);
+	return 1;
+}
+
+static int read_has(const struct read_set *s, const uint8_t id[FZN_TREE_ID_LEN])
+{
+	char key[MAIL_READ_ID * 2u];
+
+	if (!s->n)
+		return 0;
+	hex_of(id, MAIL_READ_ID, key);
+	return bsearch(key, s->ids, s->n, sizeof(*s->ids), read_order) != NULL;
+}
+
+/* A MARK PAST THE NEWEST HELD for its mail: a record is one version a key
+ * and time, so a mark made in the millisecond of the last, or by a clock
+ * behind it, would answer ok and lose. As objects.c's `change`. */
+static uint64_t (*read_clock)(void);
+static uint64_t read_floor;
+
+static uint64_t read_now(void)
+{
+	const uint64_t now = read_clock();
+
+	return now > read_floor ? now : read_floor;
+}
+
+static int mail_live(fzn_node_notes_t *n, const fzn_tree_node_t *node, fzn_note_meta_t *meta)
+{
+	return node->content_type == FZN_NOTE_TYPE_MAIL && !fzn_notes_purge_pending(&n->store, node->id)
+	       && fzn_note_meta_open(node->content_type, node->content, node->content_len, meta) == FZN_NOTE_OK
+	       && !(meta->flags & FZN_NOTE_FLAG_TRASHED);
+}
+
+/* `set mail ID read|unread`, sec 1693: `ok`, or `ok unchanged` where it
+ * was so already -- nothing written then, nor told (sec 1084). */
+static size_t set_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static const char usage[] = "set mail ID read|unread";
+	uint8_t id[FZN_TREE_ID_LEN];
+	const uint8_t *w;
+	size_t w_len, idx = 0;
+	const fzn_tree_node_t *node;
+	fzn_note_meta_t meta;
+	struct read_set s;
+	fzn_node_records_t past;
+	int want, has, wrote;
+
+	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id)
+	    || !word(&at, &left, &w, &w_len) || left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, usage);
+	if (is_word(w, w_len, "read"))
+		want = 1;
+	else if (is_word(w, w_len, "unread"))
+		want = 0;
+	else
+		return say(reply, cap, FZN_REPLY_MALFORMED, usage);
+	if (!n->records || !n->records->b || !n->records->id || !n->records->now_ms)
+		return say(reply, cap, FZN_REPLY_ERROR, "this host keeps no read state");
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+	if (!(node = find(n, id, &idx)))
+		return refuse(reply, cap, FZN_NOTES_ERR_ABSENT);
+	if (!mail_live(n, node, &meta))
+		return say(reply, cap, FZN_REPLY_ERROR, "not a mail");
+	if (!read_load(n, id, &s))
+		return say(reply, cap, FZN_REPLY_ERROR, "the read state would not read");
+	has = read_has(&s, id);
+	free(s.ids);
+	if (has == want)
+		return say(reply, cap, FZN_REPLY_OK, "unchanged");
+	past = *n->records;
+	read_clock = n->records->now_ms;
+	read_floor = s.want_named > 0 ? s.want_at + 1u : 0u;
+	past.now_ms = read_now;
+	{
+		char member[MAIL_READ_ID * 2u];
+
+		hex_of(id, MAIL_READ_ID, member);
+		wrote = fzn_node_records_list_change(&past, (const uint8_t *)MAIL_READ_LIST, strlen(MAIL_READ_LIST),
+		                                     (const uint8_t *)member, sizeof(member), want, NULL, 0u)
+		        == FZN_NODE_RECORDS_OK;
+	}
+	return wrote ? say(reply, cap, FZN_REPLY_OK, NULL)
+	             : say(reply, cap, FZN_REPLY_ERROR, "the read state would not write");
+}
+
+/* `get mail unread`, sec 1693: how many mail are not read, `ok N`. */
+static size_t mail_unread(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	const uint8_t *w;
+	size_t w_len, i, count = 0;
+	struct read_set s;
+	char detail[24];
+
+	if (!word(&at, &left, &w, &w_len) || !is_word(w, w_len, "unread") || left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get mail unread");
+	if (!view && !(view = calloc(1u, sizeof(*view))))
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+	if (!read_load(n, NULL, &s))
+		return say(reply, cap, FZN_REPLY_ERROR, "the read state would not read");
+	for (i = 0; i < view->count; i++) {
+		fzn_note_meta_t meta;
+
+		if (view->mark[i] && mail_live(n, &view->nodes[i], &meta) && !read_has(&s, view->nodes[i].id))
+			count++;
+	}
+	free(s.ids);
+	(void)snprintf(detail, sizeof(detail), "%zu", count);
+	return say(reply, cap, FZN_REPLY_OK, detail);
+}
+
 static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	static fzn_note_t note;
@@ -5653,6 +5837,7 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 	size_t count = 0, room = 0, i, used, index = 0, w_len = 0;
 	const uint8_t *w = NULL;
 	int m, threads = 0;
+	struct read_set seen;
 
 	/* IN CONVERSATIONS, sec 1662: `list mail threads [INDEX]`. */
 	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "threads")) {
@@ -5672,6 +5857,8 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
 	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
 		return say(reply, cap, FZN_REPLY_ERROR, "the notes would not read");
+	if (!read_load(n, NULL, &seen))
+		return say(reply, cap, FZN_REPLY_ERROR, "the read state would not read");
 	for (i = 0; i < view->count; i++) {
 		const fzn_tree_node_t *node = &view->nodes[i];
 		fzn_note_meta_t meta;
@@ -5692,6 +5879,7 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 
 			if (!grown) {
 				free(rows);
+				free(seen.ids);
 				return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
 			}
 			rows = grown;
@@ -5701,6 +5889,7 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 	}
 	if (index > count) {
 		free(rows);
+		free(seen.ids);
 		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last mail");
 	}
 	if (count)
@@ -5709,6 +5898,7 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 	    && (!(order = malloc((count ? count : 1u) * sizeof(*order))) || !(depth = malloc(count ? count : 1u))
 	        || !mail_threads(n, rows, count, order, depth))) {
 		free(rows);
+		free(seen.ids);
 		free(order);
 		free(depth);
 		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the conversations");
@@ -5716,6 +5906,7 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 	m = snprintf(detail, sizeof(detail), "%zu %zu", count, index);
 	if (m < 0 || (size_t)m >= limit) {
 		free(rows);
+		free(seen.ids);
 		return 0;
 	}
 	used = (size_t)m;
@@ -5731,14 +5922,16 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		mail_sender(&note, from, sizeof(from), &from_len);
 		/* THE ROW WHOLE OR NOT AT ALL: one cut is the next page's. */
 		k = used;
-		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 26u >= limit)
+		if (k + 2u + (FZN_TREE_ID_LEN * 2u) + 28u >= limit)
 			break;
 		detail[k++] = ' ';
 		hex_of(node->id, FZN_TREE_ID_LEN, detail + k);
 		k += FZN_TREE_ID_LEN * 2u;
-		m = threads ? snprintf(detail + k, limit - k, ",%llu,%u,", (unsigned long long)(rows[r].at_ms / 1000u),
-		                       (unsigned)depth[i])
-		            : snprintf(detail + k, limit - k, ",%llu,", (unsigned long long)(rows[r].at_ms / 1000u));
+		/* READ, sec 1693: 1 or 0, before the sender. */
+		m = threads ? snprintf(detail + k, limit - k, ",%llu,%u,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
+		                       (unsigned)depth[i], read_has(&seen, node->id))
+		            : snprintf(detail + k, limit - k, ",%llu,%d,", (unsigned long long)(rows[r].at_ms / 1000u),
+		                       read_has(&seen, node->id));
 		if (m < 0 || (size_t)m >= limit - k)
 			break;
 		k += (size_t)m;
@@ -5752,6 +5945,7 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 		used = k + wrote;
 	}
 	free(rows);
+	free(seen.ids);
 	free(order);
 	free(depth);
 	return answer(reply, cap, FZN_REPLY_OK, detail, used);
@@ -5826,10 +6020,15 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		return import(n, at, left, reply, reply_cap);
 	}
 	if (is_word(subject, subject_len, "mail")) {
-		if (request->parsed != FZN_VERB_LIST)
+		if (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_SET
+		    && request->parsed != FZN_VERB_GET)
 			return 0;
 		if (origin != FZN_ORIGIN_SAME_USER)
 			return say(reply, reply_cap, FZN_REPLY_DENIED, "notes need this node's own user");
+		if (request->parsed == FZN_VERB_SET)
+			return set_mail(n, at, left, reply, reply_cap);
+		if (request->parsed == FZN_VERB_GET)
+			return mail_unread(n, at, left, reply, reply_cap);
 		return list_mail(n, at, left, reply, reply_cap);
 	}
 	if (is_word(subject, subject_len, "people")) {

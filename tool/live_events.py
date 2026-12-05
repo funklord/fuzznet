@@ -27,8 +27,10 @@ One daemon over one store, and clients of its local socket:
        by name, type and decoded size -- measured from the file it was set
        aside to -- and writes it out alone, byte for byte (sec 1643)
     g1 that mail in `list mail`: its id, its time of import (it has no
-       Date), its sender's name and its subject (sec 1653); and its folder
-       written as one mbox, the photo fetched back into it (sec 1655)
+       Date), unread, its sender's name and its subject (sec 1653); marked
+       read and unread, a mark already so `ok unchanged`, and counted by
+       `get mail unread` (sec 1693); and its folder written as one mbox,
+       the photo fetched back into it (sec 1655)
     g2 that mail purged, its photo's file goes with it (sec 1645)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
@@ -364,10 +366,26 @@ def main(argv):
 				if rows[:3] != ["ok", "1", "0"] or len(rows) != 4:
 					raise failed("g1: list mail answered %r" % rows)
 				row = rows[3].split(",")
-				if len(row) != 4 or row[0] != mail[0] or row[2:] != ["Grace", "harbour"] \
+				if len(row) != 5 or row[0] != mail[0] or row[2:] != ["0", "Grace", "harbour"] \
 				   or not row[1].isdigit() or abs(int(row[1]) - time.time()) > 120:
 					raise failed("g1: the mail was listed as %r" % rows[3])
-				print("livecheck: g1: the mail listed by its id, its time of import, its sender and its subject")
+				print("livecheck: g1: the mail listed by its id, its time of import, unread, its sender and its subject")
+
+				# g1: READ AND UNREAD, sec 1693: a list of the host's records.
+				expect(sock, "g1", "get mail unread", "ok 1")
+				stamp = ask(sock, "get notes")
+				expect(sock, "g1", "set mail %s read" % mail[0], "ok")
+				# A VIEW READS THE NOTES AGAIN on `get notes` alone: a mark moves it.
+				if ask(sock, "get notes") == stamp:
+					raise failed("g1: get notes stood at %r after a mail was marked read" % stamp)
+				expect(sock, "g1", "set mail %s read" % mail[0], "ok unchanged")
+				rows = ask(sock, "list mail").split()
+				if len(rows) != 4 or rows[3].split(",")[2] != "1":
+					raise failed("g1: the mail marked read was listed as %r" % rows)
+				expect(sock, "g1", "get mail unread", "ok 0")
+				expect(sock, "g1", "set mail %s unread" % mail[0], "ok")
+				expect(sock, "g1", "get mail unread", "ok 1")
+				print("livecheck: g1: the mail marked read and unread, a mark already so unchanged, and counted")
 
 				# g1: AND THE FOLDER AS ONE MBOX, sec 1655: the photo fetched
 				# back into the mail from the file it was set aside to.

@@ -2786,8 +2786,15 @@ $(BUILD_DIR)/notes/test/notes_sync_fuzz: $(BUILD_DIR)/notes/test/notes_sync_fuzz
 	$(CC) $(CFLAGS) $^ -o $@
 
 # node/notes: the note verbs a node answers on its local socket. sec 431.
+# WHICH MAIL IS READ, sec 1693: the notes keep it as a list of the records.
+NOTES_READ_OBJS := $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/buckets.o \
+                   $(BUILD_DIR)/wire/generated/buckets_row.o $(BUILD_DIR)/node/rate.o \
+                   $(BUILD_DIR)/log/retain.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o \
+                   $(BUILD_DIR)/log/capture.o $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o
+
 $(BUILD_DIR)/node/test/notes_test: $(BUILD_DIR)/node/test/notes_test.o \
                                    $(BUILD_DIR)/node/notes.o $(BUILD_DIR)/local/escape.o \
+                                   $(NOTES_READ_OBJS) \
                                    $(BUILD_DIR)/search/search.o $(BUILD_DIR)/search/words.o \
                                    $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o \
                                    $(BUILD_DIR)/wire/generated/notes_local.o $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/wire/generated/status.o $(BUILD_DIR)/wire/generated/situ.o \
@@ -4377,6 +4384,7 @@ $(BUILD_DIR)/gui/test/notebook_view_test: $(BUILD_DIR)/gui/test/notebook_view_te
                                      $(BUILD_DIR)/local/line.o \
                                      $(BUILD_DIR)/local/peer_linux.o \
                                      $(BUILD_DIR)/node/notes.o $(BUILD_DIR)/local/escape.o \
+                                     $(NOTES_READ_OBJS) \
                                      $(BUILD_DIR)/search/search.o $(BUILD_DIR)/search/words.o \
                                      $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o \
                                      $(BUILD_DIR)/wire/generated/notes_local.o $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/wire/generated/status.o $(BUILD_DIR)/wire/generated/situ.o \

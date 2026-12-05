@@ -298,8 +298,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  notes-people [--ids]                       (the address book: every entry by\n"
 	      "                 name, with its email and phone; --ids puts each one's id\n"
 	      "                 first, what notes-merge names it by)\n"
-	      "  notes-mail [--kind threads]                (the mail in every folder, newest\n"
-	      "                 first: date, sender, subject; threads: replies indented)\n"
+	      "  notes-mail [--kind threads] [--ids]        (the mail in every folder, newest\n"
+	      "                 first: N where unread, date, sender, subject; threads:\n"
+	      "                 replies indented; --ids puts each one's id first)\n"
+	      "  notes-mail-read --id HEX [--kind unread]   (a mail marked read, or unread, on\n"
+	      "                 every host of yours)\n"
 	      "  notes-part --id HEX --index N --out PATH   (a mail's attachment N, as notes-show\n"
 	      "                 numbers them, written out alone and decoded; PATH on the\n"
 	      "                 host's own disk, as notes-file --out)\n",
@@ -2790,8 +2793,9 @@ static int do_notes_people(const cli_opts_t *o) {
 	return 0;
 }
 
-/* notes-mail, sec 1653: the mail, newest first, a line a message -- its
- * date in local time, its sender and its subject. */
+/* notes-mail, sec 1653: the mail, newest first, a line a message -- N where
+ * it is unread (sec 1693), as mutt marks new mail, its date in local time,
+ * its sender and its subject. */
 static int do_notes_mail(const cli_opts_t *o) {
 	static fzn_rpc_mail_row_t mail[4096];
 	size_t count = 0, total = 0;
@@ -2812,13 +2816,40 @@ static int do_notes_mail(const cli_opts_t *o) {
 		struct tm dt;
 
 		if (mail[i].date > 0 && localtime_r(&d, &dt)) strftime(when, sizeof when, "%Y-%m-%d %H:%M", &dt);
-		printf("%-16s  %*s%-24s  %s\n", when, (mail[i].depth > 8 ? 8 : mail[i].depth) * 2, "",
+		if (o->ids) {
+			char hex[65];
+
+			fzn_hex_encode(mail[i].id, 32, hex);
+			printf("%s  ", hex);
+		}
+		printf("%c %-16s  %*s%-24s  %s\n", mail[i].read ? ' ' : 'N', when, (mail[i].depth > 8 ? 8 : mail[i].depth) * 2, "",
 		       mail[i].from_len ? fzn_rpc_tty_escape(mail[i].from, mail[i].from_len, from, sizeof from) : "(no sender)",
 		       mail[i].subject_len ? fzn_rpc_tty_escape(mail[i].subject, mail[i].subject_len, subject, sizeof subject)
 		                           : "(no subject)");
 	}
 	if (!total) printf("no mail\n");
 	else if (count < total) printf("... %zu more\n", total - count);
+	return 0;
+}
+
+/* notes-mail-read, sec 1693: a mail marked read, or with --kind unread
+ * unread, for every host of this user's. */
+static int do_notes_mail_read(const cli_opts_t *o) {
+	uint8_t id[32];
+	int changed = 0;
+	const int unread = o->kind && !strcmp(o->kind, "unread");
+
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0) {
+		say("notes-mail-read requires --id HEX (64 hex characters)\n");
+		return 1;
+	}
+	if (o->kind && !unread) {
+		say("notes-mail-read --kind takes unread\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_mail_read_set(&g_call, id, unread ? 0 : 1, &changed);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s%s\n", unread ? "unread" : "read", changed ? "" : ", as it was");
 	return 0;
 }
 
@@ -5336,6 +5367,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-merge") == 0) return do_notes_merge(o);
 	if (strcmp(cmd, "notes-people") == 0) return do_notes_people(o);
 	if (strcmp(cmd, "notes-mail") == 0) return do_notes_mail(o);
+	if (strcmp(cmd, "notes-mail-read") == 0) return do_notes_mail_read(o);
 	if (strcmp(cmd, "notes-part") == 0) return do_notes_part(o);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();

@@ -6,7 +6,12 @@
  * -- and its subject. A filter keeps the rows whose sender or subject
  * holds what is typed, case aside. Opening a row hands its note's id to
  * the host, which shows it in the notebook, its attachments there to
- * save; this view changes nothing.
+ * save.
+ *
+ * READ AND UNREAD, sec 1693: a row not read is bold, and said so to a
+ * screen reader; opening it marks it read, on every host of the user's,
+ * and a button marks the chosen row read or unread again. The status line
+ * counts what is unread.
  *
  * Through the typed client on the host's ask callback (`rpc_ask.h`).
  * NO Q_OBJECT AND THEREFORE NO moc.
@@ -26,6 +31,7 @@ class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 struct fzn_gui_rpc;
 
 class fzn_mail_view : public QWidget {
@@ -45,6 +51,10 @@ public:
 	/* WHAT A PERSON DOES, public because a headless test cannot tap: open
 	 * the row at `row` of `rows()`; whether it was one. */
 	bool open_row(int row);
+	/* Mark the row at `row` read or not, sec 1693; whether the node took it. */
+	bool mark_row(int row, bool read);
+	/* Whether the row at `row` is unread, as drawn. */
+	bool row_unread(int row) const;
 
 	/* WHAT IS ON SCREEN: each row shown, `DATE  FROM  SUBJECT`, and the
 	 * status line. */
@@ -58,7 +68,12 @@ private:
 	QLineEdit *m_filter;
 	QCheckBox *m_threads;
 	QListWidget *m_list;
+	QPushButton *m_mark;
 	QLabel *m_status;
+	size_t m_unread, m_shown, m_total;
+	void show_row_read(int row, bool read);
+	void say_unread();
+	void current_changed();
 };
 
 #endif /* FZN_GUI_MAIL_VIEW_H */

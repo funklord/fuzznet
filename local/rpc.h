@@ -491,12 +491,20 @@ typedef struct fzn_rpc_mail_row {
 	char subject[FZN_RPC_NOTES_TITLE_MAX + 1];
 	size_t subject_len;
 	uint8_t depth; /* in conversations: 0 a conversation's first mail, 1 a reply to it, ... */
+	int read;      /* 1 once this user has read it, on any of their hosts (fuzznet sec 1693) */
 } fzn_rpc_mail_row_t;
 int fzn_rpc_mail(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total);
 /* THE SAME IN CONVERSATIONS (fuzznet sec 1662): conversations newest first
  * by their newest mail, each mail before its replies, the replies oldest
  * first, `depth` how far down it answers. */
 int fzn_rpc_mail_threads(fzn_rpc_t *c, fzn_rpc_mail_row_t *rows, size_t cap, size_t *count, size_t *total);
+
+/* A MAIL MARKED READ (`read` 1) OR UNREAD (fuzznet sec 1693), for every
+ * host of this user's: `*changed` 0 where it was so already, when nothing
+ * is written or told. May be NULL. */
+int fzn_rpc_mail_read_set(fzn_rpc_t *c, const uint8_t id[32], int read, int *changed);
+/* How many mail are not read. */
+int fzn_rpc_mail_unread(fzn_rpc_t *c, size_t *count);
 
 /* A MAIL's ATTACHMENTS (fuzznet sec 1643): each, in the order the message
  * holds them, read page after page into `rows` as the agenda is -- the

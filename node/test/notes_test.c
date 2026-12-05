@@ -10,6 +10,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "../notes.h"
+#include "../records.h"
 #include "../../search/filter.h"
 #include "../../notes/author.h"
 #include "../journal.h"
@@ -1963,6 +1964,12 @@ static void alarm_told(void *ctx, const uint8_t id[FZN_TREE_ID_LEN], int64_t fir
  * card among them (sec 1622), a second import writing nothing, two people
  * of one name both kept, and an entry found by its mail address as a
  * person. */
+/* A CLOCK THAT STANDS STILL: marks of one mail in one millisecond, sec 1693. */
+static uint64_t frozen_ms(void)
+{
+	return 1733400000000ull;
+}
+
 static void test_import_vcard(void)
 {
 	static const char vcf[] = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Anna Svensson\r\n"
@@ -3004,11 +3011,57 @@ static void test_import_vcard(void)
 		{
 			const char *anna, *grace;
 
-			CHECK(ask("list mail") == FZN_REPLY_OK && (anna = strstr(reply, ",1733313600,Anna,Lunch"))
-			              && (grace = strstr(reply, ",1733213700,Grace%20Hopper,R")) && anna < grace,
-			      "the two listed newest first, each its date, its sender's name and its subject");
+			CHECK(ask("list mail") == FZN_REPLY_OK && (anna = strstr(reply, ",1733313600,0,Anna,Lunch"))
+			              && (grace = strstr(reply, ",1733213700,0,Grace%20Hopper,R")) && anna < grace,
+			      "the two listed newest first, each its date, unread, its sender's name and its subject");
 			CHECK(ask("list mail x") == FZN_REPLY_MALFORMED && ask("list mail 99") == FZN_REPLY_MALFORMED,
 			      "an index past the last refused");
+		}
+		/* READ, sec 1693: a list of the estate's records, so every host of
+		 * the user's reads it alike; a mark where it is so already writes
+		 * nothing; marks in one millisecond each take. */
+		{
+			static const fzn_buckets_t read_b = { &OPS, &HASH };
+			static fzn_node_identity_t reader;
+			fzn_node_records_t nr = { &read_b, &SIGN, &reader, frozen_ms, NULL, NULL, NULL, NULL, NULL };
+			char anna_id[65], rline[128];
+			const char *at = NULL;
+
+			CHECK(ask("list mail") == FZN_REPLY_OK && (at = strstr(reply, ",1733313600,")) && at - reply >= 64,
+			      "fixture: Anna's mail listed");
+			snprintf(anna_id, sizeof(anna_id), "%.64s", at ? at - 64 : "");
+			snprintf(rline, sizeof(rline), "set mail %s read", anna_id);
+			CHECK(ask(rline) == FZN_REPLY_ERROR && has("no read state"), "with no records, marking refused");
+			memset(&reader, 0, sizeof(reader));
+			memcpy(reader.pubkey, SELF, FZN_PUBKEY_LEN);
+			reader.sign = &SIGN;
+			notes.records = &nr;
+			CHECK(ask("get mail unread") == FZN_REPLY_OK && !strcmp(detail_of(), "2"), "both unread at first");
+			CHECK(ask(rline) == FZN_REPLY_OK && !strcmp(reply, "ok"), "marked read");
+			CHECK(ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,Anna,Lunch")
+			              && has(",1733213700,0,Grace%20Hopper,R"),
+			      "listed read, the other not");
+			CHECK(ask("get mail unread") == FZN_REPLY_OK && !strcmp(detail_of(), "1"), "one unread left");
+			CHECK(ask(rline) == FZN_REPLY_OK && !strcmp(reply, "ok unchanged"),
+			      "marked read again: unchanged, nothing written");
+			snprintf(rline, sizeof(rline), "set mail %s unread", anna_id);
+			CHECK(ask(rline) == FZN_REPLY_OK && !strcmp(reply, "ok") && ask("list mail") == FZN_REPLY_OK
+			              && has(",1733313600,0,Anna,Lunch"),
+			      "unread again in the same millisecond");
+			snprintf(rline, sizeof(rline), "set mail %s read", anna_id);
+			CHECK(ask(rline) == FZN_REPLY_OK && ask("list mail") == FZN_REPLY_OK && has(",1733313600,1,Anna,Lunch"),
+			      "and read again, in that millisecond too");
+			snprintf(rline, sizeof(rline), "set mail %s read", folder);
+			CHECK(ask(rline) == FZN_REPLY_ERROR && has("not a mail"), "a folder is not marked");
+			CHECK(ask("set mail 00000000000000000000000000000000000000000000000000000000000000aa read")
+			              == FZN_REPLY_ERROR,
+			      "a mail not held is not marked");
+			snprintf(rline, sizeof(rline), "set mail %s seen", anna_id);
+			CHECK(ask(rline) == FZN_REPLY_MALFORMED && ask("set mail top read") == FZN_REPLY_MALFORMED
+			              && ask("get mail read") == FZN_REPLY_MALFORMED,
+			      "neither read nor unread, the top, and a count of what is not unread refused");
+			CHECK(ask_as(FZN_ORIGIN_LOCAL, rline) == FZN_REPLY_DENIED, "another's mark refused");
+			notes.records = NULL;
 		}
 		/* IN CONVERSATIONS, sec 1662: a conversation of four, replies
 		 * under what they answer and oldest first; one alone; two answering
@@ -3029,10 +3082,10 @@ static void test_import_vcard(void)
 			        "Message-ID: <x@t>\nIn-Reply-To: <y@t>\nDate: Fri, 6 Dec 2024 10:00:00 +0000\n\nsix\n\n"
 			        "From a Sat Dec  7 10:00:00 2024\nFrom: t@example.org\nSubject: T-loop-y\n"
 			        "Message-ID: <y@t>\nIn-Reply-To: <x@t>\nDate: Sat, 7 Dec 2024 10:00:00 +0000\n\nseven\n";
-			static const char *const want[] = { ",0,t@example.org,T-loop-x", ",1,t@example.org,T-loop-y",
-				                            ",0,t@example.org,T-root", ",1,t@example.org,T-first-reply",
-				                            ",2,t@example.org,T-deeper", ",1,t@example.org,T-late-reply",
-				                            ",0,t@example.org,T-alone" };
+			static const char *const want[] = { ",0,0,t@example.org,T-loop-x", ",1,0,t@example.org,T-loop-y",
+				                            ",0,0,t@example.org,T-root", ",1,0,t@example.org,T-first-reply",
+				                            ",2,0,t@example.org,T-deeper", ",1,0,t@example.org,T-late-reply",
+				                            ",0,0,t@example.org,T-alone" };
 			char tfolder[65], tline[256], tpath[96];
 			const char *last = NULL, *hit;
 			size_t w_at;

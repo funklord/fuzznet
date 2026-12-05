@@ -16262,8 +16262,10 @@ static uint64_t contacts_stamp(void *ctx)
 static uint64_t notes_stamp(void *ctx)
 {
 	(void)ctx;
+	/* A RECORD WRITTEN OR FILED moves it too: mail marked read (sec 1693)
+	 * is one, and a view reads the notes again on this number alone. */
 	return note_cache.changes + scope_rows_moved + store_delta.writes + store_delta.flushed
-	       + store_delta.dropped;
+	       + store_delta.dropped + node_records_cache.written;
 }
 
 static int scope_slot(fzn_persist_slot_t slot)
@@ -30195,6 +30197,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						node_notes.part_ctx = &files;
 					}
 #endif
+					/* WHICH MAIL IS READ, sec 1693: a list of the records. */
+					node_notes.records = &node_records;
 #ifdef FZN_RECORD_STORE_FILE_ON
 					/* EVERY NOTE RECORD IS CHAINED, sec 517: with no
 					 * journal, no note is written, and the verbs say so. */

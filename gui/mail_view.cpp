@@ -8,14 +8,19 @@
 #include <QDateTime>
 #include <QLabel>
 #include <QLineEdit>
+#include <QHBoxLayout>
 #include <QListWidget>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 /* MAIL AT MOST: past it the rest are counted, not shown. */
 #define ROWS_MAX 5000u
 
+/* WHETHER A ROW IS READ, beside its id. */
+#define READ_ROLE (Qt::UserRole + 1)
+
 fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-        : QWidget(parent), m_rpc(new fzn_gui_rpc)
+        : QWidget(parent), m_rpc(new fzn_gui_rpc), m_unread(0), m_shown(0), m_total(0)
 {
 	auto *outer = new QVBoxLayout(this);
 
@@ -34,10 +39,24 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_list->setAccessibleName(QStringLiteral("Mail"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	/* READ AND UNREAD, sec 1693: the chosen row's mark changed by hand. */
+	m_mark = new QPushButton(QStringLiteral("Mark unread"), this);
+	m_mark->setEnabled(false);
+	auto *bar = new QHBoxLayout;
+	bar->addWidget(m_threads);
+	bar->addStretch(1);
+	bar->addWidget(m_mark);
 	outer->addWidget(m_filter);
-	outer->addWidget(m_threads);
+	outer->addLayout(bar);
 	outer->addWidget(m_list, 1);
 	outer->addWidget(m_status);
+	connect(m_list, &QListWidget::currentRowChanged, this, [this](int) { current_changed(); });
+	connect(m_mark, &QPushButton::clicked, this, [this]() {
+		const int row = m_list->currentRow();
+
+		if (row >= 0)
+			(void)mark_row(row, row_unread(row));
+	});
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
 	connect(m_threads, &QCheckBox::toggled, this, [this](bool) { refresh(); });
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
@@ -55,6 +74,7 @@ bool fzn_mail_view::refresh()
 	size_t count = 0, total = 0, i;
 
 	m_list->clear();
+	m_unread = 0;
 	const bool threads = m_threads->isChecked();
 
 	if ((threads ? fzn_rpc_mail_threads(&m_rpc->c, found, ROWS_MAX, &count, &total)
@@ -83,11 +103,98 @@ bool fzn_mail_view::refresh()
 			                                             .arg(parts.join(QStringLiteral("  "))));
 		row->setData(Qt::UserRole, QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(r.id), 32).toHex()));
 		m_list->addItem(row);
+		show_row_read(m_list->count() - 1, r.read);
+		if (!r.read)
+			m_unread++;
 	}
-	m_status->setText(total == 0       ? QStringLiteral("No mail.")
-	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
-	                                  : QString());
+	m_shown = count;
+	m_total = total;
+	/* PAST THE ROWS SHOWN the node counts what is unread. */
+	if (count < total && fzn_rpc_mail_unread(&m_rpc->c, &m_unread) != FZN_RPC_OK)
+		m_unread = 0;
+	say_unread();
+	if (total == 0)
+		m_status->setText(QStringLiteral("No mail."));
 	filter(m_filter->text());
+	current_changed();
+	return true;
+}
+
+/* BOLD AND SAID: a row not read, sec 1693. The words read aloud lead with
+ * "Unread", as a mail client's list says it; a reply keeps its depth. */
+void fzn_mail_view::show_row_read(int row, bool read)
+{
+	QListWidgetItem *item = m_list->item(row);
+
+	if (!item)
+		return;
+	QFont font = item->font();
+	font.setBold(!read);
+	item->setFont(font);
+	QString said = item->data(Qt::AccessibleTextRole).toString();
+	if (said.isEmpty())
+		said = item->text().trimmed();
+	if (said.startsWith(QStringLiteral("Unread: ")))
+		said = said.mid(8);
+	if (!read)
+		said = QStringLiteral("Unread: ") + said;
+	if (said == item->text().trimmed())
+		item->setData(Qt::AccessibleTextRole, QVariant());
+	else
+		item->setData(Qt::AccessibleTextRole, said);
+	item->setData(READ_ROLE, read);
+}
+
+void fzn_mail_view::say_unread()
+{
+	QStringList line;
+
+	if (m_shown < m_total)
+		line << QStringLiteral("%1 of %2 shown.").arg(m_shown).arg(m_total);
+	if (m_unread)
+		line << QStringLiteral("%1 unread.").arg(m_unread);
+	m_status->setText(line.join(QLatin1Char(' ')));
+}
+
+void fzn_mail_view::current_changed()
+{
+	const int row = m_list->currentRow();
+
+	m_mark->setEnabled(row >= 0);
+	m_mark->setText(row >= 0 && row_unread(row) ? QStringLiteral("Mark read") : QStringLiteral("Mark unread"));
+}
+
+bool fzn_mail_view::row_unread(int row) const
+{
+	const QListWidgetItem *item = m_list->item(row);
+
+	return item && !item->data(READ_ROLE).toBool();
+}
+
+bool fzn_mail_view::mark_row(int row, bool read)
+{
+	QListWidgetItem *item = m_list->item(row);
+	const QByteArray hex = item ? item->data(Qt::UserRole).toString().toLatin1() : QByteArray();
+	const QByteArray id = QByteArray::fromHex(hex);
+	int changed = 0;
+
+	if (id.size() != 32)
+		return false;
+	if (fzn_rpc_mail_read_set(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()), read ? 1 : 0, &changed)
+	    != FZN_RPC_OK) {
+		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		return false;
+	}
+	if (row_unread(row) == read) {
+		if (read && m_unread)
+			m_unread--;
+		else if (!read)
+			m_unread++;
+	}
+	show_row_read(row, read);
+	say_unread();
+	if (row == m_list->currentRow())
+		current_changed();
 	return true;
 }
 
@@ -119,6 +226,10 @@ bool fzn_mail_view::open_row(int row)
 
 	if (id.isEmpty())
 		return false;
+	/* OPENED IS READ, sec 1693; a mark the node would not take does not
+	 * keep the mail shut. */
+	if (row_unread(row))
+		(void)mark_row(row, true);
 	if (m_open)
 		m_open(id);
 	return true;

@@ -225,10 +225,14 @@ static void test_the_people_are_read(void)
  * empty sender read as none. */
 static void test_the_mail_is_read(void)
 {
-	struct script s = { { "ok 3 0 " ID_A ",1733313600,Anna,Lunch " ID_B ",1733213700,,R%c3%a4kning",
-		              "ok 3 2 " ID_A ",0,Grace%20Hopper,Old" },
+	struct script s = { { "ok 3 0 " ID_A ",1733313600,1,Anna,Lunch " ID_B ",1733213700,0,,R%c3%a4kning",
+		              "ok 3 2 " ID_A ",0,0,Grace%20Hopper,Old" },
 		            0, 2, 0, { { 0 } } };
-	struct script bad = { { "ok 1 0 " ID_A ",-1,x,y" }, 0, 1, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 " ID_A ",-1,0,x,y" }, 0, 1, 0, { { 0 } } };
+	struct script unread_bad = { { "ok 1 0 " ID_A ",5,2,x,y" }, 0, 1, 0, { { 0 } } };
+	struct script marks = { { "ok", "ok unchanged", "ok 7", "ok x" }, 0, 4, 0, { { 0 } } };
+	uint8_t id[32];
+	int changed = -1;
 	static fzn_rpc_mail_row_t rows[4];
 	size_t count = 0, total = 0;
 
@@ -240,19 +244,36 @@ static void test_the_mail_is_read(void)
 	              && !strcmp(rows[0].subject, "Lunch") && rows[1].from_len == 0
 	              && !strcmp(rows[1].subject, "R\xc3\xa4kning") && !strcmp(rows[2].from, "Grace Hopper"),
 	      "a mail's id, date, sender and subject were not read");
+	CHECK(rows[0].read == 1 && rows[1].read == 0 && rows[2].read == 0, "whether a mail was read was not read");
 	on(&c, &bad);
 	CHECK(fzn_rpc_mail(&c, rows, 4, &count, &total) != FZN_RPC_OK, "a date that is none was taken");
+	on(&c, &unread_bad);
+	CHECK(fzn_rpc_mail(&c, rows, 4, &count, &total) != FZN_RPC_OK, "a read that is neither 0 nor 1 was taken");
+	/* MARKED READ AND UNREAD, fuzznet sec 1693, and the count not read. */
+	memset(id, 0, sizeof(id));
+	id[0] = 0xaa;
+	id[31] = 0x01;
+	on(&c, &marks);
+	CHECK(fzn_rpc_mail_read_set(&c, id, 1, &changed) == FZN_RPC_OK && changed == 1
+	              && !strcmp(marks.asked[0], "set mail " ID_A " read"),
+	      "a mail was not marked read");
+	CHECK(fzn_rpc_mail_read_set(&c, id, 0, &changed) == FZN_RPC_OK && changed == 0
+	              && !strcmp(marks.asked[1], "set mail " ID_A " unread"),
+	      "a mark that changed nothing was not said so");
+	CHECK(fzn_rpc_mail_unread(&c, &count) == FZN_RPC_OK && count == 7 && !strcmp(marks.asked[2], "get mail unread"),
+	      "the unread count was not read");
+	CHECK(fzn_rpc_mail_unread(&c, &count) != FZN_RPC_OK, "an unread count that is no number was taken");
 	/* IN CONVERSATIONS, fuzznet sec 1662: DEPTH after DATE. */
 	{
-		struct script t = { { "ok 2 0 " ID_A ",1733313600,0,Anna,Lunch " ID_B ",1733400000,1,Bo,Re%3a%20Lunch" },
+		struct script t = { { "ok 2 0 " ID_A ",1733313600,0,0,Anna,Lunch " ID_B ",1733400000,1,1,Bo,Re%3a%20Lunch" },
 			            0, 1, 0, { { 0 } } };
-		struct script deep = { { "ok 1 0 " ID_A ",1733313600,256,Anna,Lunch" }, 0, 1, 0, { { 0 } } };
+		struct script deep = { { "ok 1 0 " ID_A ",1733313600,256,0,Anna,Lunch" }, 0, 1, 0, { { 0 } } };
 
 		on(&c, &t);
 		CHECK(fzn_rpc_mail_threads(&c, rows, 4, &count, &total) == FZN_RPC_OK && count == 2
 		              && !strcmp(t.asked[0], "list mail threads 0") && rows[0].depth == 0 && rows[1].depth == 1
 		              && !strcmp(rows[1].from, "Bo") && !strcmp(rows[1].subject, "Re: Lunch")
-		              && rows[1].date == 1733400000,
+		              && rows[1].date == 1733400000 && !rows[0].read && rows[1].read,
 		      "the mail in conversations was not asked so, or a row's depth not read beside its fields");
 		on(&c, &deep);
 		CHECK(fzn_rpc_mail_threads(&c, rows, 4, &count, &total) != FZN_RPC_OK, "a depth past 255 was taken");
