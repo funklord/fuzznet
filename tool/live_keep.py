@@ -29,10 +29,12 @@ pulling from A.
     i  the estate's progress view's question (sec 1705): B asks A's `jobs`
        by A's host key and is answered, a line a job or "none", each line
        KIND DONE TOTAL UNIT SINCE WHAT; and B's own
-    j  a file taken in a step at a time (sec 1707): A begins adding 48 MiB,
-       a second begun meanwhile is refused, `get put` says it running and
-       A's jobs list it as "adding", it ends done and held whole under its
-       root; one begun and cancelled leaves nothing running
+    j  files taken in a step at a time (sec 1707), queued (sec 1709): A
+       begins adding 48 MiB by an id, a second begun meanwhile waits first
+       in line, `get put ID` says the first running and A's jobs list it as
+       "adding" with one waiting, it ends done and held whole under its
+       root and is still answered after being read; the second, cancelled
+       by its id, is then known no more
 
 Needs the faults build, `make fuzznetd-faults`: phase d shortens the idle
 time a streamed copy is kept to two seconds (FZN_TEST_STREAM_IDLE_S).
@@ -254,39 +256,44 @@ def main(argv):
 						raise failed("i: %s answered a line %r that is no job" % (line, job))
 			print("livecheck: i: B asked A's jobs by A's key, and its own, each answered a job a line")
 
-			# j: A FILE TAKEN IN A STEP AT A TIME, sec 1707.
+			# j: FILES TAKEN IN A STEP AT A TIME, sec 1707, QUEUED, sec 1709.
 			big = os.path.join(scratch, "big.bin")
 			with open(big, "wb") as fh:
 				for _ in range(48):
 					fh.write(os.urandom(1 << 20))
-			expect(socks["a"], "j", "add put " + big, "ok")
-			reply = ask(socks["a"], "add put " + big)
-			if not reply.startswith("error busy"):
-				raise failed("j: a second put begun while one ran answered %r" % reply)
-			seen_running = seen_job = False
+			first = ask(socks["a"], "add put " + big).strip()
+			second = ask(socks["a"], "add put " + big).strip()
+			if not (first.startswith("ok ") and second.startswith("ok ")
+			        and int(second.split()[1]) > int(first.split()[1])):
+				raise failed("j: two adds answered %r and %r, not rising ids" % (first, second))
+			first, second = first.split()[1], second.split()[1]
+			expect(socks["a"], "j", "get put " + second, "ok queued 1")
+			seen_running = seen_job = seen_waiting = False
 			until_at = time.monotonic() + 120.0
 			while True:
-				reply = ask(socks["a"], "get put").strip()
+				reply = ask(socks["a"], "get put " + first).strip()
 				if reply.startswith("ok done "):
 					break
 				if not reply.startswith("ok running "):
 					raise failed("j: get put answered %r" % reply)
 				seen_running = True
-				jobs = urllib.parse.unquote(ask(socks["a"], "rrpc jobs").strip()[3:])
-				seen_job = seen_job or any(l.startswith("adding ") and l.endswith(" big.bin")
-				                           for l in jobs.splitlines())
+				jobs = urllib.parse.unquote(ask(socks["a"], "rrpc jobs").strip()[3:]).splitlines()
+				seen_job = seen_job or any(l.startswith("adding ") and l.endswith(" big.bin") for l in jobs)
+				seen_waiting = seen_waiting or any(l.startswith("adding 0 1 files ") for l in jobs)
 				if time.monotonic() > until_at:
 					raise failed("j: the put was still running after 120 s")
 				time.sleep(0.05)
 			root = reply.split()[2][:64]
-			if not (seen_running and seen_job and whole("a", root)):
-				raise failed("j: running %s, listed %s, whole %s" % (seen_running, seen_job, whole("a", root)))
-			expect(socks["a"], "j", "add put " + big, "ok")
-			expect(socks["a"], "j", "remove put", "ok")
-			expect(socks["a"], "j", "get put", "ok none")
+			if not (seen_running and seen_job and seen_waiting and whole("a", root)):
+				raise failed("j: running %s, listed %s, one waiting %s, whole %s"
+				             % (seen_running, seen_job, seen_waiting, whole("a", root)))
+			if ask(socks["a"], "get put " + first).strip() != reply:
+				raise failed("j: an add read once was not answered again")
+			expect(socks["a"], "j", "remove put " + second, "ok")
+			expect(socks["a"], "j", "get put " + second, "ok none")
 			os.remove(big)
-			print("livecheck: j: A took 48 MiB in a step at a time, said running and listed as adding, "
-			      "a second refused, and it ended whole; a cancelled one left nothing")
+			print("livecheck: j: A took 48 MiB in a step at a time by its id, a second waited first in line, "
+			      "listed as adding with one waiting; it ended whole, answered again; the second cancelled")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

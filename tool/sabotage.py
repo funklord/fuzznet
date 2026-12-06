@@ -23430,8 +23430,8 @@ SABOTAGES = [
 	(
 		"daemon-put-not-listed",
 		"node/daemon.c",
-		"\t\tat = jobs_line(out, cap, at, \"adding\", done, total, \"leaves\", put_job.since, put_job.name);\n",
-		"\t\t(void)done;\n",
+		"\t\t\tat = jobs_line(out, cap, at, \"adding\", done, total, \"leaves\", now_adding->since, now_adding->name);\n",
+		"\t\t\t(void)done;\n",
 		"a file being added is missing from the jobs a host is asked for -- sec 1707",
 	),
 	(
@@ -23489,6 +23489,27 @@ SABOTAGES = [
 		"\t\t\tset_status(QStringLiteral(\"Taking %1: %2%...\")\n",
 		"\t\t\tif (0) set_status(QStringLiteral(\"Taking %1: %2%...\")\n",
 		"a file being attached says nothing of how far it has got -- sec 1707",
+	),
+	(
+		"daemon-put-place-off-by-one",
+		"node/daemon.c",
+		"\t\t\treturn (size_t)snprintf(reply, reply_cap, \"ok queued %zu\\n\", place + 1u);\n",
+		"\t\t\treturn (size_t)snprintf(reply, reply_cap, \"ok queued %zu\\n\", place);\n",
+		"an add waiting says a place one short -- sec 1709",
+	),
+	(
+		"daemon-put-waiting-unlisted",
+		"node/daemon.c",
+		"\t\t\tat = jobs_line(out, cap, at, \"adding\", 0u, waiting, \"files\", 0u, \"files waiting to be added\");\n",
+		"\t\t\t(void)waiting;\n",
+		"adds waiting their turn are missing from the jobs -- sec 1709",
+	),
+	(
+		"rpc-put-queued-unread",
+		"local/rpc.c",
+		"\t\tout->state = FZN_RPC_BLOB_ADD_QUEUED;\n",
+		"\t\tout->state = FZN_RPC_BLOB_ADD_RUNNING;\n",
+		"an add waiting its turn read as running -- sec 1709",
 	),
 	(
 		"search-view-phone-when-kept",

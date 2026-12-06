@@ -3373,8 +3373,9 @@ bool fzn_notebook_view::attach_file(const QString &path)
 	{
 		const QByteArray at = node_path.toUtf8();
 		fzn_rpc_blob_add_progress_t p;
+		uint64_t id = 0;
 
-		if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE)
+		if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &id)
 		    != FZN_RPC_OK) {
 			if (ask(QStringLiteral("put file %1").arg(node_path), &put) != 1
 			    || (w = put.split(QLatin1Char(' '))).value(0).length() != 144) {
@@ -3384,7 +3385,7 @@ bool fzn_notebook_view::attach_file(const QString &path)
 			ref = QByteArray::fromHex(w.value(0).toLatin1());
 		}
 		while (ref.isEmpty()) {
-			if (fzn_rpc_blob_add_poll(&m_rpc->c, &p) != FZN_RPC_OK || p.state == FZN_RPC_BLOB_ADD_FAILED
+			if (fzn_rpc_blob_add_poll(&m_rpc->c, id, &p) != FZN_RPC_OK || p.state == FZN_RPC_BLOB_ADD_FAILED
 			    || p.state == FZN_RPC_BLOB_ADD_NONE) {
 				fail(QStringLiteral("The file was not taken: %1")
 				             .arg(p.state == FZN_RPC_BLOB_ADD_FAILED ? QString::fromUtf8(p.why) : refused_words(m_rpc)));
@@ -3399,9 +3400,12 @@ bool fzn_notebook_view::attach_file(const QString &path)
 				      + QByteArray(length, 8);
 				break;
 			}
-			set_status(QStringLiteral("Taking %1: %2%...")
-			                   .arg(fzn_picked_name(path))
-			                   .arg(p.total ? p.done * 100u / p.total : 0u));
+			if (p.state == FZN_RPC_BLOB_ADD_QUEUED)
+				set_status(QStringLiteral("Taking %1: waiting, %2 in line...").arg(fzn_picked_name(path)).arg(p.place));
+			else
+				set_status(QStringLiteral("Taking %1: %2%...")
+				                   .arg(fzn_picked_name(path))
+				                   .arg(p.total ? p.done * 100u / p.total : 0u));
 			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 			QThread::msleep(100);
 		}

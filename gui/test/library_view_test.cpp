@@ -21,6 +21,7 @@
 
 #include <QAccessible>
 #include <QApplication>
+#include <stdlib.h>
 #include <QTimer>
 #include <QDir>
 #include <QFile>
@@ -142,13 +143,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		put_polls = 0;
 		put_bad = strstr(line, "bad.bin") != nullptr;
 		put_begun++;
-		return (size_t)snprintf(reply, cap, "ok\n");
+		/* AN ID, sec 1709: rising, never 0. */
+		return (size_t)snprintf(reply, cap, "ok %d\n", 1764000000 + put_begun);
 	}
-	if (!strcmp(line, "get put")) {
-		if (put_polls++ < 2) {
+	if (!strncmp(line, "get put ", 8)) {
+		if (atoi(line + 8) != 1764000000 + put_begun)
+			return (size_t)snprintf(reply, cap, "ok none\n");
+		/* WAITING ITS TURN once, then running twice. */
+		if (put_polls++ < 3) {
 			if (saving_view)
 				said_adding << saving_view->status();
-			return (size_t)snprintf(reply, cap, "ok running %d 10 x.ogg\n", 3 * put_polls);
+			if (put_polls == 1)
+				return (size_t)snprintf(reply, cap, "ok queued 2\n");
+			return (size_t)snprintf(reply, cap, "ok running %d 10 x.ogg\n", 3 * (put_polls - 1));
 		}
 		if (put_bad)
 			return (size_t)snprintf(reply, cap, "ok failed the store is full\n");
@@ -471,8 +478,9 @@ int main(int argc, char **argv)
 		              && v.status() == "Added 1 file(s) to the library.",
 		      "a file was not stored and catalogued by its name and kind, or not said");
 		/* A STEP AT A TIME (sec 1707): begun, and how far said as it ran. */
-		CHECK(put_begun == 1 && said_adding.value(1) == "Adding tune.mp3: 30%...",
-		      "a file was not added a step at a time, or how far it had got not said");
+		CHECK(put_begun == 1 && said_adding.value(1) == "Adding tune.mp3: waiting, 2 in line..."
+		              && said_adding.value(2) == "Adding tune.mp3: 30%...",
+		      "a file was not added a step at a time by its id, or its place and how far not said");
 		if (failures)
 			fprintf(stderr, "    %d | %s\n", put_begun, said_adding.join(",").toUtf8().constData());
 		saving_view = nullptr;

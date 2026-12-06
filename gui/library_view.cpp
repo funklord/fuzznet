@@ -758,14 +758,15 @@ bool fzn_library_view::save_to(const QString &path)
 QString fzn_library_view::add_stepped(const QByteArray &at, const QString &name, fzn_rpc_blob_add_resp_t *stored)
 {
 	fzn_rpc_blob_add_progress_t p;
+	uint64_t id = 0;
 
-	if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE) != FZN_RPC_OK)
+	if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &id) != FZN_RPC_OK)
 		return fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, stored)
 		                       == FZN_RPC_OK
 		               ? QString()
 		               : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
 	for (;;) {
-		if (fzn_rpc_blob_add_poll(&m_rpc->c, &p) != FZN_RPC_OK)
+		if (fzn_rpc_blob_add_poll(&m_rpc->c, id, &p) != FZN_RPC_OK)
 			return QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
 		if (p.state == FZN_RPC_BLOB_ADD_DONE) {
 			*stored = p.added;
@@ -773,9 +774,13 @@ QString fzn_library_view::add_stepped(const QByteArray &at, const QString &name,
 		}
 		if (p.state == FZN_RPC_BLOB_ADD_FAILED)
 			return QString::fromUtf8(p.why);
-		if (p.state != FZN_RPC_BLOB_ADD_RUNNING)
+		if (p.state != FZN_RPC_BLOB_ADD_RUNNING && p.state != FZN_RPC_BLOB_ADD_QUEUED)
 			return tr("the node let it go before it was added");
-		m_status->setText(tr("Adding %1: %2%...").arg(name).arg(p.total ? p.done * 100u / p.total : 0u));
+		/* WAITING ITS TURN behind another add, sec 1709: its place said. */
+		if (p.state == FZN_RPC_BLOB_ADD_QUEUED)
+			m_status->setText(tr("Adding %1: waiting, %2 in line...").arg(name).arg(p.place));
+		else
+			m_status->setText(tr("Adding %1: %2%...").arg(name).arg(p.total ? p.done * 100u / p.total : 0u));
 		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 		QThread::msleep(ADD_POLL_MS);
 	}

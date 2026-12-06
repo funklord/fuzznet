@@ -86121,3 +86121,31 @@ reference it ends with, asking the old way of a node that will not.
 `notebook_view_test` (1289): taken a step at a time, said, and filed
 under the reference the fetch then asks by. Sabotage: two entries,
 caught.
+
+## 1709. Adds queued in the node, each by its id, 2026-12-06
+
+Sec 1707 took a file in a step at a time, one at a time: a second `add
+put` was refused busy, so each client serialised its own adds -- which
+fuzzypickles found moving their terminal on, and which two front-ends on
+one node (sec 1429) could not do for each other. **Built:** `add put PATH
+[public]` answers `ok ID` and joins a queue, first come first taken;
+`get put ID` answers `queued N` (its place, 1 next), `running DONE TOTAL
+NAME`, `done REF TIER`, `failed WHY` or `none`; `remove put ID` takes it
+out of the queue or cancels it. Three things fuzzypickles asked, polling
+on a clock as their terminal does: an ended add stays answerable ten
+minutes, read or not, so a client asking after DONE does not lose the
+reference; ids rise from the clock at start and are never reused, so an
+id kept from before a restart reads no one else's add; and the place is
+said. Without an id, `get put` and `remove put` mean the newest add, for
+a client from before. The jobs list the add running and how many wait.
+The client calls carry the id (`fzn_rpc_blob_add_begin` returns it;
+`_poll` and `_cancel` take it; QUEUED and its place in the progress), and
+the library and notebook views say a file's place while it waits. Each
+queued file must stay where it is until its turn.
+
+`library_view_test` (76): an add by its id, waiting second in line, then
+running, each said. `notebook_view_test` keeps the id-less form, the path
+for a node before ids. `live_keep` phase j: two adds, the second first in
+line, both in the jobs, the first whole and answered again after being
+read, the second cancelled by its id and then unknown. Sabotage: three
+entries.
