@@ -23253,6 +23253,13 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"search-view-phone-when-kept",
+		"gui/search_view.cpp",
+		"\tm_table->setColumnHidden(2, narrow);\n",
+		"",
+		"a phone's search keeps the date, squeezing what was found -- sec 1705",
+	),
+	(
 		"objects-view-phone-columns-kept",
 		"gui/objects_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n\tm_table->setColumnHidden(3, narrow);\n",

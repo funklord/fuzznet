@@ -72,7 +72,16 @@ public:
 	QStringList rows() const;
 	QString status() const;
 
+	/* ON A PHONE'S WIDTH, sec 1705: what was found and where; when gives
+	 * way. A host that knows its layout pins it. */
+	void set_narrow(bool narrow);
+
+protected:
+	void resizeEvent(class QResizeEvent *event) override;
+
 private:
+	bool m_narrow = false, m_narrow_pinned = false;
+	void lay_narrow(bool narrow);
 	void show_page();
 	bool ask_page(bool next);
 

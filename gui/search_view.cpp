@@ -2,6 +2,7 @@
 #include "search_view.h"
 
 #include "../search/filter.h"
+#include "phone_layout.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "combo.h"
@@ -20,6 +21,7 @@ extern "C" {
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QResizeEvent>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -61,6 +63,8 @@ static QString where_words(const char *store)
 fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_page(new fzn_rpc_search_page_t), m_polls(0), m_asked(false)
 {
+	/* TOLD WHEN A HOST PINS THE LAYOUT, as every view is (sec 1580). */
+	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	memset(m_page, 0, sizeof *m_page);
 
@@ -85,7 +89,13 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_go = new QPushButton(tr("Search"), this);
 	m_table = new QTableWidget(0, 3, this);
 	m_table->setHorizontalHeaderLabels({ tr("Found"), tr("In"), tr("When") });
+	/* WHAT WAS FOUND TAKES THE ROOM, where and when what they need, and no
+	 * row numbers, which say nothing (sec 1705's pass at 320 px: the found
+	 * text had the narrowest column and the date was cut). */
 	m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+	m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+	m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+	m_table->verticalHeader()->hide();
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -341,4 +351,24 @@ QStringList fzn_search_view::rows() const
 QString fzn_search_view::status() const
 {
 	return m_status->text();
+}
+
+void fzn_search_view::set_narrow(bool narrow)
+{
+	m_narrow_pinned = true;
+	lay_narrow(narrow);
+}
+
+/* ON A PHONE'S WIDTH, what was found and where; when gives way. */
+void fzn_search_view::lay_narrow(bool narrow)
+{
+	m_narrow = narrow;
+	m_table->setColumnHidden(2, narrow);
+}
+
+void fzn_search_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	if (!m_narrow_pinned && fzn_phone_layout(event->size().width()) != m_narrow)
+		lay_narrow(!m_narrow);
 }

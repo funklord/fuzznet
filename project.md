@@ -85866,3 +85866,13 @@ and its value, who set it and what it allows giving way. The search
 view's three columns fit, and the settings and forks views are one list
 each, so they keep their layout. `objects_view_test` (17): the columns
 both ways. Sabotage: one entry, caught.
+
+**The search view with results, at 320 px.** Rendered empty it had
+looked fine; rendered with hits, what was found had the narrowest column,
+the date was cut ("1970-01-01 ..."), and row numbers took room saying
+nothing. Now what was found takes the free width, where and when fit
+their contents, there are no row numbers, and on a phone's width, or
+where the host pins one, when gives way. The settings view, rendered with
+its settings, reads as it is: groups, short summaries, the chooser beside
+Apply. `search_view_test` (26): the columns both ways and no row numbers.
+Sabotage: one entry, caught.

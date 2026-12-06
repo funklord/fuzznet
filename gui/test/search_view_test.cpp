@@ -10,6 +10,8 @@
 #include "../combo.h"
 
 #include <QApplication>
+#include <QHeaderView>
+#include <QTableWidget>
 #include <QLineEdit>
 
 #include <stdio.h>
@@ -181,6 +183,17 @@ int main(int argc, char **argv)
 	      "a node that did not answer was not said");
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(view.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+	/* ON A PHONE'S WIDTH (sec 1705): what was found and where. */
+	{
+		QTableWidget *t = view.findChild<QTableWidget *>();
+
+		view.set_narrow(true);
+		CHECK(t && !t->isColumnHidden(0) && !t->isColumnHidden(1) && t->isColumnHidden(2)
+		              && t->verticalHeader()->isHidden(),
+		      "on a phone's width the search kept when, or row numbers");
+		view.set_narrow(false);
+		CHECK(t && !t->isColumnHidden(2), "back on a wide screen when stayed hidden");
+	}
 	if (failures) {
 		fprintf(stderr, "search_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;
