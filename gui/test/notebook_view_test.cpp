@@ -404,6 +404,13 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 
 	(void)ctx;
 	asked++;
+	/* A PAGE PAST THE FIRST of a folder written out (sec 1657): what the
+	 * view said between pages. */
+	if (importing_view && !strncmp(line, "get note ", 9) && strstr(line, " vcf ")) {
+		const char *after = strstr(line, " vcf ") + 5;
+		if (*after >= '1' && *after <= '9')
+			said_between = static_cast<fzn_notebook_view *>(importing_view)->status();
+	}
 	if (!strncmp(line, "get note ", 9u))
 		get_note_asked++;
 	if (!strncmp(line, "set mail ", 9u))
@@ -1532,10 +1539,20 @@ static void test_a_folder_is_exported(void)
 	              && w.import_file(QString::fromLatin1(in)) && w.list()->count() == 3,
 	      "fixture: two address-book entries beside it");
 	CHECK(w.export_kind() == FZN_RPC_FOLDER_VCF, "two entries to one mail: the address book offered first");
+	/* A PAGE AN ENTRY, so the export takes several (sec 1657), how far
+	 * said between them and not left said after (sec 1705). */
+	notes.import_batch = 1u;
+	importing_view = &w;
+	said_between.clear();
 	CHECK(w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_VCF) && file_holds(out, got, sizeof(got), &n)
 	              && strstr(got, "FN:Anna\r\n") && strstr(got, "FN:Erik\r\n") && !strstr(got, "Grace")
-	              && log.last().startsWith(QStringLiteral("Exported 2 entries, ")),
-	      "its address book written as a .vcf, the mail no part of it");
+	              && log.last().startsWith(QStringLiteral("Exported 2 entries, "))
+	              && said_between.startsWith(QStringLiteral("Exporting: ")) && !w.status().startsWith(QStringLiteral("Exporting")),
+	      "its address book written as a .vcf, the mail no part of it, in pages, how far said between and not after");
+	if (failures)
+		fprintf(stderr, "    [%s] [%s]\n", said_between.toUtf8().constData(), w.status().toUtf8().constData());
+	notes.import_batch = 0u;
+	importing_view = nullptr;
 	/* A PHONE's PICKED PLACE, sec 1532: staged, copied out over what the
 	 * picker made. */
 	(void)remove(out);

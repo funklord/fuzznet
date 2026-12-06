@@ -86149,3 +86149,13 @@ for a node before ids. `live_keep` phase j: two adds, the second first in
 line, both in the jobs, the first whole and answered again after being
 read, the second cancelled by its id and then unknown. Sabotage: three
 entries.
+
+**A folder exported, said page by page** (sec 1705). The node writes a
+folder out a page at a time (sec 1657), but the client call looped the
+pages inside itself, so the notebook stood frozen and silent through a
+folder of thousands of mails -- the import's shape. `fzn_rpc_notes_folder_write_page`
+asks for one page; `fzn_rpc_notes_folder_write` loops it for its callers
+as before. The notebook pages through it, saying how many it has written
+so far, and puts back what it said before when done, no list being
+refreshed after an export to say its own. `notebook_view_test` (1289): a
+page an entry, said between and not after. Sabotage: two entries, caught.

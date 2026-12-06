@@ -23512,6 +23512,20 @@ SABOTAGES = [
 		"an add waiting its turn read as running -- sec 1709",
 	),
 	(
+		"notebook-view-export-silent",
+		"gui/notebook_view.cpp",
+		"\t\tset_status(QStringLiteral(\"Exporting: %1 written so far...\").arg(written + left_out));\n",
+		"",
+		"a folder exported in pages says nothing between them -- sec 1705",
+	),
+	(
+		"notebook-view-export-progress-left",
+		"gui/notebook_view.cpp",
+		"\tset_status(status_before);\n\tif (!ok) {\n\t\tfail(QStringLiteral(\"The folder was not exported: %1\")\n",
+		"\tif (!ok) {\n\t\tfail(QStringLiteral(\"The folder was not exported: %1\")\n",
+		"an export's progress line left standing once it is done -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

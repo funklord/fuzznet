@@ -7343,12 +7343,14 @@ int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, co
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_notes_folder_write(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
-                               const char *path, size_t *written, size_t *left_out, uint64_t *bytes) {
+/* ONE PAGE of a folder written out, sec 1657: `WRITTEN LEFT BYTES NEXT`,
+ * NEXT 0 when done -- for a caller saying how far between pages. */
+int fzn_rpc_notes_folder_write_page(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
+                                    const char *path, size_t from, size_t *written, size_t *left_out, uint64_t *bytes,
+                                    size_t *next) {
 	static const char *const words[] = { "mbox", "vcf", "ics" };
 	char arg[128 + 512], hex[65];
 	const size_t path_len = path ? strlen(path) : 0u;
-	size_t from = 0;
 	/* THE NODE's FILE SYSTEM, sec 662: an absolute path, on one line. */
 	if (!path_len || path[0] != '/' || path_len >= 512u || memchr(path, '\n', path_len) || memchr(path, '\r', path_len)
 	    || (unsigned)format > (unsigned)FZN_RPC_FOLDER_ICS)
@@ -7357,24 +7359,42 @@ int fzn_rpc_notes_folder_write(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_
 	*written = 0;
 	*left_out = 0;
 	*bytes = 0;
-	/* A PAGE AT A TIME, fuzznet sec 1657, as an import is read: `WRITTEN
-	 * LEFT BYTES NEXT`, NEXT 0 when done. The bound is a node that never
-	 * says so. */
+	*next = 0;
+	const int arg_len = from ? snprintf(arg, sizeof arg, "note %s %s %zu %s", hex, words[format], from, path)
+	                         : snprintf(arg, sizeof arg, "note %s %s %s", hex, words[format], path);
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const char *rest = NULL, *space;
+	size_t rest_len = 0, at = 0, w = 0, l = 0, n = 0;
+	uint64_t b = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, &w) || !node_number(rest, rest_len, &at, &l) || at >= rest_len
+	    || !(space = memchr(rest + at, ' ', rest_len - at)) || !node_u64(rest + at, (size_t)(space - (rest + at)), &b))
+		return unreadable(c);
+	at = (size_t)(space - rest) + 1u;
+	if (!node_number(rest, rest_len, &at, &n) || at != rest_len || (n && n <= from))
+		return unreadable(c);
+	*written = w;
+	*left_out = l;
+	*bytes = b;
+	*next = n;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_notes_folder_write(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
+                               const char *path, size_t *written, size_t *left_out, uint64_t *bytes) {
+	size_t from = 0;
+
+	*written = 0;
+	*left_out = 0;
+	*bytes = 0;
+	/* A PAGE AT A TIME, fuzznet sec 1657, as an import is read. The bound is
+	 * a node that never says it is done. */
 	for (unsigned page = 0; page < 65536u; page++) {
-		const int arg_len = from ? snprintf(arg, sizeof arg, "note %s %s %zu %s", hex, words[format], from, path)
-		                         : snprintf(arg, sizeof arg, "note %s %s %s", hex, words[format], path);
-		if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
-		const char *rest = NULL, *space;
-		size_t rest_len = 0, at = 0, w = 0, l = 0, next = 0;
+		size_t w = 0, l = 0, next = 0;
 		uint64_t b = 0;
-		const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+		const int rc = fzn_rpc_notes_folder_write_page(c, folder, format, path, from, &w, &l, &b, &next);
 		if (rc != FZN_RPC_OK) return rc;
-		if (!node_number(rest, rest_len, &at, &w) || !node_number(rest, rest_len, &at, &l) || at >= rest_len
-		    || !(space = memchr(rest + at, ' ', rest_len - at)) || !node_u64(rest + at, (size_t)(space - (rest + at)), &b))
-			return unreadable(c);
-		at = (size_t)(space - rest) + 1u;
-		if (!node_number(rest, rest_len, &at, &next) || at != rest_len || (next && next <= from))
-			return unreadable(c);
 		*written += w;
 		*left_out += l;
 		*bytes += b;

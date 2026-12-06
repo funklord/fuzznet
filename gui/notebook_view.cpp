@@ -1765,10 +1765,31 @@ bool fzn_notebook_view::export_folder(const QString &path, int format)
 		where = QFileInfo(where).absoluteFilePath();
 	const QString node_path = fzn_stage_out(where, staged);
 	const QByteArray at = node_path.toUtf8();
-	if (node_path.isEmpty()
-	    || fzn_rpc_notes_folder_write(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
-	                                  (enum fzn_rpc_folder_format)format, at.constData(), &written, &left_out, &bytes)
-	               != FZN_RPC_OK) {
+	/* A PAGE AT A TIME (sec 1657), HOW FAR SAID between them (sec 1705):
+	 * a folder of thousands of mails stood the window frozen and silent
+	 * through every page; the person's input held until it is done. */
+	bool ok = !node_path.isEmpty();
+	const QString status_before = m_status->text();
+	for (size_t from = 0, page = 0; ok && page < 65536u; page++) {
+		size_t w = 0, l = 0, next = 0;
+		uint64_t b = 0;
+
+		ok = fzn_rpc_notes_folder_write_page(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
+		                                     (enum fzn_rpc_folder_format)format, at.constData(), from, &w, &l, &b, &next)
+		     == FZN_RPC_OK;
+		written += w;
+		left_out += l;
+		bytes += b;
+		if (!ok || !next)
+			break;
+		from = next;
+		set_status(QStringLiteral("Exporting: %1 written so far...").arg(written + left_out));
+		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+	}
+	/* WHAT IT SAID BEFORE, put back: no list refreshed after an export
+	 * says its own, and "Exporting..." would stand. */
+	set_status(status_before);
+	if (!ok) {
 		fail(QStringLiteral("The folder was not exported: %1")
 		             .arg(node_path.isEmpty()   ? QStringLiteral("no place to stage it")
 		                  : m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)

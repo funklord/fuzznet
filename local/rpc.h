@@ -642,6 +642,12 @@ enum fzn_rpc_folder_format {
 	FZN_RPC_FOLDER_VCF = 1,
 	FZN_RPC_FOLDER_ICS = 2
 };
+/* ONE PAGE of it, sec 1657, from `from` (0 first): what that page wrote,
+ * left out and took, and `*next` to ask with after, 0 when done -- for a
+ * caller that says how far between pages. */
+int fzn_rpc_notes_folder_write_page(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
+                                    const char *path, size_t from, size_t *written, size_t *left_out, uint64_t *bytes,
+                                    size_t *next);
 int fzn_rpc_notes_folder_write(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,
                                const char *path, size_t *written, size_t *left_out, uint64_t *bytes);
 /* An empty acknowledgement. `fields` is FZN_RPC_NOTES_EDIT_*; the strings are
