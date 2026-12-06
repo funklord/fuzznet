@@ -23281,6 +23281,13 @@ SABOTAGES = [
 		"photo dates, sizes and places cut to their columns' default width -- sec 1705",
 	),
 	(
+		"reach-view-addresses-cut",
+		"gui/reach_view.cpp",
+		"\t\tt->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);\n",
+		"\t\t;\n",
+		"the reach view's addresses cut to their columns' default width -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

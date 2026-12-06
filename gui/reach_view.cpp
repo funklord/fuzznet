@@ -106,6 +106,11 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_relayed->setObjectName(QStringLiteral("reach_relayed"));
 	m_activity = table(this, { tr("#"), tr("What the node did") }, tr("What this node did lately"));
 	m_activity->setObjectName(QStringLiteral("reach_activity"));
+	/* AN ADDRESS WHOLE, and a number no wider than it is: at their
+	 * default widths "203.0.113.5:40..." was cut with the row's width
+	 * free (sec 1705's pass). */
+	for (QTreeWidget *t : { m_seen_by, m_found, m_activity })
+		t->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
 	m_load = fzn_plain_label(this);
 	m_load->setWordWrap(true);
 	m_refresh = new QPushButton(tr("Refresh"), this);

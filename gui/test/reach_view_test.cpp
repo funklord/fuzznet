@@ -14,6 +14,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QHeaderView>
 #include <QPushButton>
 #include <QTreeWidget>
 
@@ -128,6 +129,8 @@ int main(int argc, char **argv)
 		v.resize(800, 600);
 		app.processEvents();
 		CHECK(seen && !seen->isColumnHidden(1), "a desktop's width hid who reported each address");
+		CHECK(seen && seen->header()->sectionResizeMode(0) == QHeaderView::ResizeToContents,
+		      "an address was cut to its column's default width");
 		v.hide();
 	}
 	CHECK(v.relay() == "This host relays for others: 1.0 MB per 3600 s each; 1 using it now.",

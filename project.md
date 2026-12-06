@@ -85915,3 +85915,6 @@ with it, on a phone and on a desktop alike. Each now takes what it
 holds, the camera or where-held the rest. `photo_view_test` (21): both
 widths. Sabotage: one entry, caught.
 
+**Reach: an address whole.** Its tables cut "203.0.113.5:40..." with the
+row's width free; the address columns, and the lately list's number,
+take what they hold. `reach_view_test` (30). Sabotage: one entry, caught.
