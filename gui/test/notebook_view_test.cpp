@@ -29,6 +29,7 @@ extern "C" {
 }
 
 #include "../notebook_view.h"
+#include "shot.h"
 #include "../staged_file.h"
 #include "../combo.h"
 
@@ -568,6 +569,7 @@ static void test_notes_are_made_saved_and_read_back(void)
 	ids = w.listed_ids();
 	CHECK(index_of(ids, folder) == 0 && index_of(ids, note) < 0,
 	      "the top lists the folder and not the note inside it");
+	fzn_test_shot(&w, "notebook_view");
 }
 
 /* AN ADDRESS-BOOK ENTRY, sec 1624: made in a folder with its name, its

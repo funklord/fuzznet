@@ -6,6 +6,7 @@
  * told where; a text sent to a group; a refusal said, the words kept.
  */
 #include "../share_view.h"
+#include "shot.h"
 #include "../staged_file.h"
 
 #include <QApplication>
@@ -165,6 +166,7 @@ int main(int argc, char **argv)
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "share_view");
 	if (failures) {
 		fprintf(stderr, "gui share_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

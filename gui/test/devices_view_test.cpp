@@ -11,6 +11,7 @@
 
 #include "../camera_feed.h"
 #include "../devices_view.h"
+#include "shot.h"
 extern "C" {
 #include "../../qr/qr.h"
 }
@@ -279,6 +280,7 @@ int main(int argc, char **argv)
 
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "devices_view");
 	if (failures) {
 		fprintf(stderr, "gui devices_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

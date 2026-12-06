@@ -11,6 +11,7 @@
 
 #include <QLabel>
 #include "../location_view.h"
+#include "shot.h"
 #include "../compass_rose.h"
 
 #include <QApplication>
@@ -377,6 +378,7 @@ int main(int argc, char **argv)
 	silent = 0;
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "location_view");
 	if (failures) {
 		fprintf(stderr, "gui location_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

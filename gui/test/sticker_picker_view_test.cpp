@@ -9,6 +9,7 @@
  */
 
 #include "../sticker_picker_view.h"
+#include "shot.h"
 #include "../staged_file.h"
 
 #include <QAccessible>
@@ -766,6 +767,7 @@ int main(int argc, char **argv)
 
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "sticker_picker_view");
 	if (failures) {
 		fprintf(stderr, "gui sticker_picker_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

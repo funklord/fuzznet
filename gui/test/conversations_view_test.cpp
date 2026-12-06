@@ -9,6 +9,7 @@
  */
 
 #include "../conversations_view.h"
+#include "shot.h"
 #include "../menu_exec.h"
 
 #include <QAccessible>
@@ -703,6 +704,7 @@ int main(int argc, char **argv)
 	}
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "conversations_view");
 	if (failures) {
 		fprintf(stderr, "gui conversations_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

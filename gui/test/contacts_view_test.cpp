@@ -8,6 +8,7 @@
  */
 
 #include "../contacts_view.h"
+#include "shot.h"
 #include "../qr_frame.h"
 extern "C" {
 #include "../../net/own_address.h"
@@ -445,6 +446,7 @@ int main(int argc, char **argv)
 
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "contacts_view");
 	if (failures) {
 		fprintf(stderr, "gui contacts_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

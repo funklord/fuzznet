@@ -11,6 +11,7 @@
  */
 
 #include "../reach_view.h"
+#include "shot.h"
 
 #include <QApplication>
 #include <QPushButton>
@@ -187,6 +188,7 @@ int main(int argc, char **argv)
 	              && v.relay().startsWith("This host relays for others"),
 	      "relaying on was not written, or not said");
 	CHECK(v.minimumSizeHint().width() <= 320, "the tick made the view wider than a 320 px screen");
+	fzn_test_shot(&v, "reach_view");
 	if (failures) {
 		fprintf(stderr, "gui reach_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

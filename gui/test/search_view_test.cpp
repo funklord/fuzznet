@@ -7,6 +7,7 @@
  */
 
 #include "../search_view.h"
+#include "shot.h"
 #include "../combo.h"
 
 #include <QApplication>
@@ -194,6 +195,7 @@ int main(int argc, char **argv)
 		view.set_narrow(false);
 		CHECK(t && !t->isColumnHidden(2), "back on a wide screen when stayed hidden");
 	}
+	fzn_test_shot(&view, "search_view");
 	if (failures) {
 		fprintf(stderr, "search_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

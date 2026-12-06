@@ -7,6 +7,7 @@
  */
 
 #include "../call_view.h"
+#include "shot.h"
 
 #include <QApplication>
 
@@ -118,6 +119,7 @@ int main(int argc, char **argv)
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+	fzn_test_shot(&v, "call_view");
 	if (failures) {
 		fprintf(stderr, "gui call_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

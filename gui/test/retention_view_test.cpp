@@ -10,6 +10,7 @@ extern "C" {
 }
 
 #include "../retention_view.h"
+#include "shot.h"
 
 #include <QApplication>
 
@@ -302,6 +303,7 @@ int main(int argc, char **argv)
 		w.set_rule(QString());
 		CHECK(!w.remove(false) && w.status() == QStringLiteral("Type or select a rule first."),
 		      "removing with nothing typed or selected asks for a rule");
+		fzn_test_shot(&w, "retention_view");
 	}
 	if (failures) {
 		fprintf(stderr, "retention_view_test: %d of %d checks failed\n", failures, checks);

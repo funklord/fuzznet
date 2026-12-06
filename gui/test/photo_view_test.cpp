@@ -16,6 +16,7 @@
  */
 
 #include "../photo_view.h"
+#include "shot.h"
 
 extern "C" {
 #include "../../node/library_binary.h"
@@ -315,6 +316,7 @@ int main(int argc, char **argv)
 	CHECK(!v.refresh() && v.rows().size() == 11, "a node that does not answer cleared the photographs");
 
 	fzn_node_catalog_free(&cat);
+	fzn_test_shot(&v, "photo_view");
 	if (failures) {
 		fprintf(stderr, "gui photo_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

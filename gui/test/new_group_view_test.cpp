@@ -7,6 +7,7 @@
  * skipping members; every line told the host; no wider than 320 px.
  */
 #include "../new_group_view.h"
+#include "shot.h"
 
 #include <QApplication>
 
@@ -68,6 +69,7 @@ int main(int argc, char **argv)
 		CHECK(v.create("gardeners") && strstr(asked, "add group gardeners") && v.step() == 2
 		              && v.title() == "gardeners",
 		      "the group was not made by its name, or the members not offered next");
+		fzn_test_shot(&v, "new_group_view");
 		/* WHO IS OFFERED: active contacts; a prekey one shown, not tickable. */
 		CHECK(v.contacts() == QStringList({ "bob", "carol", "eve" }) && v.tickable("bob") && !v.tickable("eve"),
 		      "the contacts offered were not the active ones, a prekey contact untickable");

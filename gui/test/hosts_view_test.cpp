@@ -9,6 +9,7 @@
  */
 
 #include "../hosts_view.h"
+#include "shot.h"
 
 #include <QApplication>
 #include <QLabel>
@@ -260,6 +261,7 @@ int main(int argc, char **argv)
 	}
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "hosts_view");
 	if (failures) {
 		fprintf(stderr, "gui hosts_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

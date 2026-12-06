@@ -7,6 +7,7 @@
  */
 
 #include "../objects_view.h"
+#include "shot.h"
 
 #include <QApplication>
 #include <QTableWidget>
@@ -129,6 +130,7 @@ int main(int argc, char **argv)
 		v.set_narrow(false);
 		CHECK(t && !t->isColumnHidden(2), "back on a wide screen who set it stayed hidden");
 	}
+	fzn_test_shot(&v, "objects_view");
 	if (failures) {
 		fprintf(stderr, "gui objects_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

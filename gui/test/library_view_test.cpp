@@ -14,6 +14,7 @@
  */
 
 #include "../library_view.h"
+#include "shot.h"
 #include "../duplicates_page.h"
 #include "../menu_exec.h"
 #include "../rpc_ask.h"
@@ -566,6 +567,7 @@ int main(int argc, char **argv)
 	}
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "library_view");
 	if (failures) {
 		fprintf(stderr, "gui library_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -9,6 +9,7 @@
  */
 
 #include "../calendar_view.h"
+#include "shot.h"
 
 #include <QApplication>
 #include <QHeaderView>
@@ -187,6 +188,7 @@ int main(int argc, char **argv)
 		}
 		CHECK(unnamed.isEmpty() && twice == 0, "the month left an input unnamed, or spoke two buttons alike");
 	}
+	fzn_test_shot(&v, "calendar_view");
 	if (failures) {
 		fprintf(stderr, "calendar_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

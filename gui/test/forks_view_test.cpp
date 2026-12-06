@@ -7,6 +7,7 @@
  */
 
 #include "../forks_view.h"
+#include "shot.h"
 
 #include <QApplication>
 
@@ -112,6 +113,7 @@ int main(int argc, char **argv)
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "forks_view");
 	if (failures) {
 		fprintf(stderr, "gui forks_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

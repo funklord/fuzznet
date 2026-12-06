@@ -8,6 +8,7 @@
  */
 
 #include "../work_view.h"
+#include "shot.h"
 
 #include <QApplication>
 
@@ -73,6 +74,7 @@ int main(int argc, char **argv)
 	              && v.rows() == QStringList({ "This device", "  Nothing running", "laptop", "  Nothing running" }),
 	      "nothing running was not said, or left a summary to show");
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
+	fzn_test_shot(&v, "work_view");
 	if (failures) {
 		fprintf(stderr, "gui work_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

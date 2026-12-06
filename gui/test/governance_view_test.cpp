@@ -8,6 +8,7 @@
  */
 
 #include "../governance_view.h"
+#include "shot.h"
 
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -292,6 +293,8 @@ int main(int argc, char **argv)
 	CHECK(view.choose_preset(QStringLiteral("vault"))
 	              && asked_count(QStringLiteral("set preset vault")) == 1,
 	      "choosing a profile did not ask the node");
+
+	fzn_test_shot(&view, "governance_view");
 
 	/* ---- A NODE THAT DOES NOT ANSWER SAYS SO, in each part. */
 	node.silent = 1;

@@ -85876,3 +85876,14 @@ where the host pins one, when gives way. The settings view, rendered with
 its settings, reads as it is: groups, short summaries, the chooser beside
 Apply. `search_view_test` (26): the columns both ways and no row numbers.
 Sabotage: one entry, caught.
+
+**Every view as a person sees it, with its data.** `gui/test/shot.h`:
+with `FZN_SHOT_DIR` set, a view test saves its view, holding what its
+scripted node gave it, at 320 px and at a desktop's width, laid out as a
+resize lays it out and as tall as it needs at that width. Unset, nothing
+happens, so a test run is unchanged. Thirty user-facing view tests call
+it at a point where they hold data. A pass is then: build the tests, run
+each with the variable, and look at the pictures -- rendered empty, the
+search view had looked fine. A grab shorter than the view needs draws
+widgets over each other, which read once as a fault in the notebook; the
+grab is now as tall as `heightForWidth` says.

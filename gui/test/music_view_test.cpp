@@ -12,6 +12,7 @@
  */
 
 #include "../music_view.h"
+#include "shot.h"
 
 extern "C" {
 #include "../../node/library_binary.h"
@@ -411,6 +412,7 @@ int main(int argc, char **argv)
 	CHECK(!v.refresh() && v.rows().size() == 8, "a node that does not answer cleared the music");
 
 	fzn_node_catalog_free(&cat);
+	fzn_test_shot(&v, "music_view");
 	if (failures) {
 		fprintf(stderr, "gui music_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

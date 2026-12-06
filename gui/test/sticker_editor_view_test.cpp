@@ -9,6 +9,7 @@
  * node building and keeping the pack, the host told its root.
  */
 #include "../sticker_editor_view.h"
+#include "shot.h"
 #include "../phone_layout.h"
 #include "../text_box_canvas.h"
 
@@ -242,6 +243,7 @@ static void text_box_drawn_on_the_art()
 	              && angle2->value() == 15 && canvas2->box() == QRect(10, 20, 48, 24)
 	              && canvas2->art().size() == QSize(64, 64),
 	      "the box, fill, ink, turn and art did not come back with the spec");
+	fzn_test_shot(&ed, "sticker_editor_view");
 }
 
 /* A KIND'S FIELDS GREYED where it lacks them, from the format's own table,
