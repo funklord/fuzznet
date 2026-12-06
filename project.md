@@ -85926,3 +85926,10 @@ in a one-line row at a desktop's width, its second line cut. Traffic's
 first column and location's who, where, how sure and when now take what
 they hold. `traffic_view_test` (16), `location_view_test` (57).
 Sabotage: two entries, both caught.
+
+**Keys whole.** Contacts, hosts and objects cut a 16-character short
+key to "b0b000000..." at a desktop's width with the row's room free,
+and a contact's state at 320 px with it. Every column but the last now
+takes what it holds, the last the rest. `contacts_view_test` (44),
+`hosts_view_test` (37), `objects_view_test` (18). Sabotage: one entry,
+caught.

@@ -9,6 +9,7 @@
 #include "../objects_view.h"
 #include "shot.h"
 
+#include <QHeaderView>
 #include <QApplication>
 #include <QTableWidget>
 
@@ -130,6 +131,8 @@ int main(int argc, char **argv)
 		      "on a phone's width the objects kept who set them and what they allow");
 		v.set_narrow(false);
 		CHECK(t && !t->isColumnHidden(2), "back on a wide screen who set it stayed hidden");
+		CHECK(t && t->horizontalHeader()->sectionResizeMode(2) == QHeaderView::ResizeToContents,
+		      "who set an object was cut to its column's default width");
 	}
 	if (failures) {
 		fprintf(stderr, "gui objects_view_test: %d of %d checks failed\n", failures, checks);

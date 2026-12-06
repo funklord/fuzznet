@@ -11,6 +11,7 @@
 #include "../hosts_view.h"
 #include "shot.h"
 
+#include <QHeaderView>
 #include <QApplication>
 #include <QLabel>
 #include <QPushButton>
@@ -258,6 +259,8 @@ int main(int argc, char **argv)
 		const bool folded = t && t->isColumnHidden(1);
 		v.resize(800, 600);
 		CHECK(folded && !t->isColumnHidden(1), "the key column did not fold away at a phone's width");
+		CHECK(t && t->horizontalHeader()->sectionResizeMode(1) == QHeaderView::ResizeToContents,
+		      "a short key was cut to its column's default width");
 	}
 	CHECK(0, "deliberate");
 	failures--;

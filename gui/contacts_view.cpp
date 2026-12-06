@@ -68,6 +68,11 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 	t->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	t->verticalHeader()->hide();
+	/* EVERY COLUMN BUT THE LAST WHOLE: a short key was cut to
+	 * "b0b000000..." at its default width with the row's room free
+	 * (sec 1705's pass); the last takes the rest. */
+	for (int c = 0; c + 1 < heads.size(); c++)
+		t->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
 	t->setSelectionBehavior(QAbstractItemView::SelectRows);
 	t->setSelectionMode(QAbstractItemView::SingleSelection);
 	t->setEditTriggers(QAbstractItemView::NoEditTriggers);

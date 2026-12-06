@@ -38,6 +38,11 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	m_table->verticalHeader()->hide();
+	/* EVERY COLUMN BUT THE LAST WHOLE: a short key was cut to
+	 * "b0b000000..." at its default width with the row's room free
+	 * (sec 1705's pass); the last takes the rest. */
+	for (int c = 0; c < 3; c++)
+		m_table->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);

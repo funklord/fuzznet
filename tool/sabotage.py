@@ -23302,6 +23302,13 @@ SABOTAGES = [
 		"a position wraps in its column's default width and is cut -- sec 1705",
 	),
 	(
+		"contacts-view-keys-cut",
+		"gui/contacts_view.cpp",
+		"\t\tt->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);\n",
+		"\t\t;\n",
+		"a contact's short key cut to its column's default width -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",
