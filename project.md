@@ -85933,3 +85933,9 @@ and a contact's state at 320 px with it. Every column but the last now
 takes what it holds, the last the rest. `contacts_view_test` (44),
 `hosts_view_test` (37), `objects_view_test` (18). Sabotage: one entry,
 caught.
+
+**A name too long for the library, said short.** Refusing a file whose
+name is longer than the library keeps, the view said the whole name --
+one word no line can wrap -- and on a phone it ran past the edge. It now
+says its first 24 characters and last 12. `library_view_test` (72).
+Sabotage: one entry, caught.

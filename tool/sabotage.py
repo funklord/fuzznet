@@ -23309,6 +23309,13 @@ SABOTAGES = [
 		"a contact's short key cut to its column's default width -- sec 1705",
 	),
 	(
+		"library-view-long-name-said-whole",
+		"gui/library_view.cpp",
+		"\t\t\t            .arg(said.size() > 40 ? said.left(24) + QStringLiteral(\"...\") + said.right(12) : said)",
+		"\t\t\t            .arg(said)",
+		"a name too long for the library said whole, running past a phone's edge -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

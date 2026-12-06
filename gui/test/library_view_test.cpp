@@ -549,6 +549,8 @@ int main(int argc, char **argv)
 		CHECK(v.add_files({ QStringLiteral("/nonexistent/") + QString(300, QLatin1Char('n')) + QStringLiteral(".ogg") }) == 0
 		              && v.status().contains("longer than the library keeps") && puts_asked == asked,
 		      "a name too long was cut short or stored, not refused");
+		CHECK(v.status().size() < 140 && v.status().contains("nnn...nnnnnnnn.ogg was not added"),
+		      "a name too long was said whole, one word no line can wrap");
 	}
 	/* NARROW ON A PHONE: Kind, Size and Length dropped. */
 	v.set_narrow(true);

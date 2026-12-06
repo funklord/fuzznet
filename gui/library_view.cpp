@@ -245,8 +245,12 @@ int fzn_library_view::add_files(const QStringList &paths)
 		fzn_rpc_library_add_req_t entry;
 
 		if ((size_t)name.size() >= sizeof(entry.name)) {
+			/* ITS BEGINNING AND END, not all of it: a name past what the
+			 * library keeps is one word no line can wrap, and said whole it
+			 * ran past a phone's edge (sec 1705's pass). */
+			const QString said = QString::fromUtf8(name);
 			say(tr("%1 was not added: its name is longer than the library keeps, %2 bytes.")
-			            .arg(QString::fromUtf8(name))
+			            .arg(said.size() > 40 ? said.left(24) + QStringLiteral("...") + said.right(12) : said)
 			            .arg(sizeof(entry.name) - 1));
 			break;
 		}
