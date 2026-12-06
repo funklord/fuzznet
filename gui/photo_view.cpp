@@ -565,6 +565,12 @@ void fzn_photo_view::lay_narrow(bool narrow)
 	/* THE ONE LEFT BESIDE THE FIRST shares the width, rather than its
 	 * contents' width squeezing the first. */
 	m_tree->header()->setSectionResizeMode(1, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+	/* WHEN, SIZE AND PLACE WHOLE: at their default width every date
+	 * under a month was cut to "2023-0...", and a size or place with it,
+	 * at 320 px and on a desktop alike (sec 1705's pass); each takes what
+	 * it holds, and the camera or where-held the rest. */
+	for (int c : { 0, 2, 3 })
+		m_tree->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
 }
 
 void fzn_photo_view::resizeEvent(QResizeEvent *event)

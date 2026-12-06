@@ -23274,6 +23274,13 @@ SABOTAGES = [
 		"contacts' tables number their rows, saying nothing in a phone's room -- sec 1705",
 	),
 	(
+		"photo-view-phone-dates-cut",
+		"gui/photo_view.cpp",
+		"\t\tm_tree->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);\n",
+		"\t\t;\n",
+		"photo dates, sizes and places cut to their columns' default width -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

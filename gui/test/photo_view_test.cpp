@@ -26,6 +26,7 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QHeaderView>
 #include <QTreeWidget>
 #include <QFile>
 #include <QLocale>
@@ -309,6 +310,14 @@ int main(int argc, char **argv)
 		CHECK(t && !t->isColumnHidden(0) && !t->isColumnHidden(1) && t->isColumnHidden(2) && t->isColumnHidden(3)
 		              && t->isColumnHidden(4),
 		      "on a phone's width the photographs kept columns past when and the camera");
+		CHECK(t && t->header()->sectionResizeMode(0) == QHeaderView::ResizeToContents,
+		      "on a phone's width when a photograph was taken was cut to its column's default width");
+		v.set_narrow(false);
+		CHECK(t && t->header()->sectionResizeMode(0) == QHeaderView::ResizeToContents
+		              && t->header()->sectionResizeMode(2) == QHeaderView::ResizeToContents
+		              && t->header()->sectionResizeMode(3) == QHeaderView::ResizeToContents,
+		      "on a wide screen when, size or place was cut to its column's default width");
+		v.set_narrow(true);
 		v.set_narrow(false);
 		CHECK(t && !t->isColumnHidden(3), "back on a wide screen the place stayed hidden");
 	}

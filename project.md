@@ -85908,3 +85908,10 @@ so a table added later is held too. Sabotage: one entry, caught by that
 check naming both contacts tables. The renders of eleven views were also
 taken at a point where their node had gone silent or their width was
 pinned wide; each test now grabs while it holds data, at its own layout.
+
+**Photographs: when, size and place whole.** At their columns' default
+width every date under a month read "2023-0...", and a size or place
+with it, on a phone and on a desktop alike. Each now takes what it
+holds, the camera or where-held the rest. `photo_view_test` (21): both
+widths. Sabotage: one entry, caught.
+
