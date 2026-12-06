@@ -98,6 +98,8 @@ public:
 	QStringList granted() const;
 
 private:
+	class QCheckBox *m_more = nullptr;
+	QWidget *m_choices = nullptr;
 	void resizeEvent(class QResizeEvent *event) override;
 	struct fzn_gui_rpc *m_rpc;
 

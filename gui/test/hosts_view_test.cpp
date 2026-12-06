@@ -11,6 +11,7 @@
 #include "../hosts_view.h"
 #include "shot.h"
 
+#include <QCheckBox>
 #include <QHeaderView>
 #include <QApplication>
 #include <QLabel>
@@ -207,7 +208,25 @@ int main(int argc, char **argv)
 		CHECK(said, "a failed read of the grants was shown as none");
 	}
 	granted = 1;
-	v.set_chain_text("h1 dddd eeee");
+	/* BACKUP, RESET AND A CHAIN TAKEN, under More choices (sec 1705); a
+	 * chain the host sets opens them. */
+	{
+		QPushButton *back_up = nullptr, *apply = nullptr;
+		QCheckBox *more = v.findChild<QCheckBox *>();
+
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Back up this host")
+				back_up = b;
+			if (b->text() == "Apply")
+				apply = b;
+		}
+		CHECK(back_up && apply && more && !back_up->isVisibleTo(&v) && !apply->isVisibleTo(&v)
+		              && more->isVisibleTo(&v),
+		      "backup or a chain's Apply on the first screen, or no More choices");
+		v.set_chain_text("h1 dddd eeee");
+		CHECK(more && more->isChecked() && apply && apply->isVisibleTo(&v) && back_up->isVisibleTo(&v),
+		      "a chain set by the host left its Apply hidden");
+	}
 	/* TOLD THE HOST (sec 1553): the outcome to its log, and the authority
 	 * changed. */
 	QStringList logged;

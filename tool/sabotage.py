@@ -23337,6 +23337,20 @@ SABOTAGES = [
 		"an open checklist offers no way to add an item -- sec 1705",
 	),
 	(
+		"hosts-view-chain-left-hidden",
+		"gui/hosts_view.cpp",
+		"\t\tm_more->setChecked(true);\n",
+		"\t\t;\n",
+		"a chain the host sets is left behind a closed More choices -- sec 1705",
+	),
+	(
+		"hosts-view-recovery-on-first-screen",
+		"gui/hosts_view.cpp",
+		"\tm_choices->hide();\n",
+		"",
+		"backup and reset on the hosts view's first screen -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

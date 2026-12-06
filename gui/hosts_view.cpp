@@ -8,6 +8,7 @@
 
 #include "rpc_ask.h"
 
+#include <QCheckBox>
 #include <QByteArray>
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -104,16 +105,25 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	                                  "as this host. Keep it as safe as the device."),
 	                               this);
 	backup_note->setWordWrap(true);
-	col->addWidget(backup_note);
+	/* BACKING UP, RESETTING, AND TAKING A CHAIN GIVEN, under More choices
+	 * (sec 1705's second pass): each done once in a device's life, two of
+	 * them past undoing, they stood on the first screen above the acts on
+	 * the host chosen -- as a desktop keeps recovery behind its settings
+	 * rather than beside the device list. A chain set by the host, as a
+	 * scanned code, opens them. */
+	m_more = new QCheckBox(tr("More choices"), this);
+	m_choices = new QWidget(this);
+	auto *more = new QVBoxLayout(m_choices);
+	more->addWidget(backup_note);
 	auto *backup = new QHBoxLayout;
 	backup->addWidget(m_backup_dir, 1);
 	backup->addWidget(m_back_up);
-	col->addLayout(backup);
-	col->addWidget(m_reset_note);
+	more->addLayout(backup);
+	more->addWidget(m_reset_note);
 	auto *reset = new QHBoxLayout;
 	reset->addWidget(m_reset_typed, 1);
 	reset->addWidget(m_reset);
-	col->addLayout(reset);
+	more->addLayout(reset);
 	auto *grant = new QHBoxLayout;
 	grant->addWidget(m_unlink);
 	grant->addWidget(m_make_admin);
@@ -128,7 +138,11 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *apply = new QHBoxLayout;
 	apply->addWidget(m_chain, 1);
 	apply->addWidget(m_apply);
-	col->addLayout(apply);
+	more->addLayout(apply);
+	m_choices->hide();
+	col->addWidget(m_more);
+	col->addWidget(m_choices);
+	connect(m_more, &QCheckBox::toggled, [this](bool on) { m_choices->setVisible(on); });
 	col->addWidget(m_held);
 	col->addWidget(m_granted);
 	col->addWidget(m_status);
@@ -445,7 +459,12 @@ QString fzn_hosts_view::address_text() const { return m_address->text(); }
 
 QString fzn_hosts_view::status() const { return m_status->text(); }
 
-void fzn_hosts_view::set_chain_text(const QString &chain) { m_chain->setText(chain); }
+void fzn_hosts_view::set_chain_text(const QString &chain)
+{
+	m_chain->setText(chain);
+	if (!chain.isEmpty())
+		m_more->setChecked(true);
+}
 
 QString fzn_hosts_view::granted_chain() const { return m_given->text(); }
 

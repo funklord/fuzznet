@@ -85950,3 +85950,12 @@ nothing chosen there is nothing it could warn about (its test, which had
 asked for it on an empty notebook, now asks for it once a folder is
 open). 728 px. `notebook_view_test` (1288). Sabotage: three entries, and
 the warning's re-spelled, all caught.
+
+
+**Hosts: recovery behind More choices.** Backing up a host, resetting
+it, and taking a chain another host gave stood on the first screen above
+the acts on the host chosen -- each done once in a device's life, two
+of them past undoing. They are under More choices, as a desktop keeps
+recovery behind its settings rather than beside its device list; a chain
+the host sets, as from a scanned code, opens them. `hosts_view_test`
+(39). Sabotage: two entries.
