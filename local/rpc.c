@@ -1804,7 +1804,7 @@ static int node_file_export_part(fzn_rpc_t *c, const uint8_t root[32], const uin
 
 /* `get file ROOT check`: `intact` or `dropped N`, the whole file checked
  * at rest in one answer -- so `done`, from any `from`. */
-static int node_file_check(fzn_rpc_t *c, const uint8_t root[32], fzn_rpc_blob_scrub_resp_t *out) {
+static int node_file_check(fzn_rpc_t *c, const uint8_t root[32], uint64_t from, fzn_rpc_blob_scrub_resp_t *out) {
 	memset(out, 0, sizeof(*out));
 	static fzn_rpc_blob_status_resp_t st;
 	int rc = node_file_status(c, root, &st);
@@ -1818,13 +1818,26 @@ static int node_file_check(fzn_rpc_t *c, const uint8_t root[32], fzn_rpc_blob_sc
 	rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	size_t at = 8, dropped = 0;
+	/* `checking DONE TOTAL`, sec 1708: a slice of it checked, ask again. */
+	if (rest_len > 9 && memcmp(rest, "checking ", 9) == 0) {
+		size_t done = 0, total = 0;
+		at = 9;
+		if (!node_number(rest, rest_len, &at, &done) || at >= rest_len) return unreadable(c);
+		if (!node_number(rest, rest_len, &at, &total) || at != rest_len || done > total || done <= from)
+			return unreadable(c);
+		out->leaf_count = total;
+		out->checked = done - from;
+		out->next_index = done;
+		out->done = 0;
+		return FZN_RPC_OK;
+	}
 	if (rest_len == 6 && memcmp(rest, "intact", 6) == 0)
 		dropped = 0;
 	else if (!(rest_len > 8 && memcmp(rest, "dropped ", 8) == 0 &&
 	           node_number(rest, rest_len, &at, &dropped) && at == rest_len))
 		return unreadable(c);
 	out->leaf_count = st.leaf_count;
-	out->checked = st.leaves_held;
+	out->checked = st.leaves_held > from ? st.leaves_held - from : 0u;
 	out->dropped = dropped;
 	out->next_index = st.leaf_count;
 	out->done = 1;
@@ -6323,8 +6336,9 @@ int fzn_rpc_relay_status(fzn_rpc_t *c, fzn_rpc_relay_status_resp_t *out) {
 
 int fzn_rpc_blob_scrub(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint64_t from,
                         fzn_rpc_blob_scrub_resp_t *out) {
-	(void)from; /* fuzznetd checks a whole file in one answer */
-	return node_file_check(c, root, out);
+	/* fuzznetd checks a slice a request and keeps its place; `from` is what
+	 * the slices before counted, sec 1708. */
+	return node_file_check(c, root, from, out);
 }
 
 /* ---- step 4 (sec 281) ---- */

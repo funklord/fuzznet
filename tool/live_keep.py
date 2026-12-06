@@ -113,7 +113,12 @@ def main(argv):
 			return root
 
 		def whole(who, root):
-			return ask(socks[who], "get file %s check" % root).strip() == "ok intact"
+			# A SLICE A REQUEST past 16 MiB (sec 1708): asked again until it ends.
+			for _ in range(10000):
+				said = ask(socks[who], "get file %s check" % root).strip()
+				if not said.startswith("ok checking "):
+					return said == "ok intact"
+			return False
 
 		try:
 			for who in port:

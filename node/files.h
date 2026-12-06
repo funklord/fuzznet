@@ -146,6 +146,8 @@ typedef struct fzn_node_files {
 	size_t n_playheads, playheads_room;
 	/* A PUT RUNNING A STEP AT A TIME, sec 1707, or NULL. */
 	struct fzn_node_files_put *put;
+	/* A CHECK AT REST RUNNING A STEP AT A TIME, sec 1708, or NULL. */
+	struct fzn_node_files_verifying *verifying;
 	/* THE FETCH RUNNING HERE, sec 1601: the spool its leaves are placed in,
 	 * by root. Its bitmap reaches the sidecar only when the fetch's turn
 	 * ends, so what is read and said held reads this beside the sidecar --
@@ -311,6 +313,25 @@ fzn_node_files_err_t fzn_node_files_verify(fzn_node_files_t *files,
  * `*checked` is 0 or 1. */
 fzn_node_files_err_t fzn_node_files_scrub_step(fzn_node_files_t *files, int *checked,
                                                uint64_t *dropped);
+/* THE SAME A SLICE AT A TIME, sec 1708: a check running is taken on by
+ * `budget` leaves, or the next file in turn begun and taken that far;
+ * `*checked` 1 once a file's check ends. */
+fzn_node_files_err_t fzn_node_files_scrub_slice(fzn_node_files_t *files, uint64_t budget, int *checked,
+                                                uint64_t *dropped);
+/* Leaves a person's `get file ROOT check` takes a request, sec 1708: 16
+ * MiB, some tens of milliseconds. */
+#define FZN_NODE_FILES_CHECK_SLICE 16384u
+/* A CHECK AT REST A STEP AT A TIME, sec 1708: begun on a whole file held,
+ * stepped `budget` leaves at a time until `*finished`, `*dropped` then
+ * what its repair let go, as fzn_node_files_verify says. One at a time, a
+ * second refused BUSY; a file removed, or busy, between steps ends it.
+ * Progress says whether one runs, its root and how far. */
+fzn_node_files_err_t fzn_node_files_verify_begin(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN]);
+fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_t budget, int *finished,
+                                                uint64_t *dropped);
+int fzn_node_files_verify_progress(const fzn_node_files_t *files, uint8_t root[FZN_BLOB_HASH_LEN], uint64_t *done,
+                                   uint64_t *total);
+void fzn_node_files_verify_cancel(fzn_node_files_t *files);
 
 /* ---- tiers: who besides the members may fetch a file, sec 493 -----------
  *

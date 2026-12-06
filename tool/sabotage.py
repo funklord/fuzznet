@@ -8181,7 +8181,7 @@ SABOTAGES = [
 	(
 		"files-scrub-rebuilds-a-wrong-tree",
 		"node/files.c",
-		"\t\terr = build_tree(files, &h, root);\n\t\tgoto out;\n",
+		"\t\terr = build_tree(files, &h, v->root);\n\t\tgoto out;\n",
 		"\t\tgoto out;\n",
 		"a tree changed at rest is passed over, and the next changed leaf costs the whole file -- sec 492",
 	),
@@ -23447,6 +23447,34 @@ SABOTAGES = [
 		"\tdelete mine;\n\t/* EVERY ROW ITS LINES' HEIGHT, the ones this refill made too: fitted\n\t * only on a resize, a row added since kept one line, and on a phone a\n\t * contact who shares nothing read \"Dana...\" (fuzzypickles, inbox\n\t * 20261206T1900Z). */\n\tm_table->resizeRowsToContents();\n",
 		"\tdelete mine;\n",
 		"a row a refresh adds keeps one line's height on a phone -- fuzzypickles 20261206T1900Z",
+	),
+	(
+		"files-verify-step-ignores-budget",
+		"node/files.c",
+		"\tfor (; v->i < h.leaves && spent < budget && err == FZN_NODE_FILES_OK; v->i++, spent++) {\n",
+		"\tfor (; v->i < h.leaves && err == FZN_NODE_FILES_OK; v->i++, spent++) {\n",
+		"a check a step at a time takes the whole file in one step -- sec 1708",
+	),
+	(
+		"files-scrub-slice-drops-running",
+		"node/files.c",
+		"\t/* A CHECK RUNNING, the scrub's or a person's, goes on (sec 1708). */\n\tif (files->verifying) {\n",
+		"\t/* A CHECK RUNNING, the scrub's or a person's, goes on (sec 1708). */\n\tif (0) {\n",
+		"the scrub's slice passes over the check running -- sec 1708",
+	),
+	(
+		"rpc-check-slice-read-as-done",
+		"local/rpc.c",
+		"\t\tout->next_index = done;\n\t\tout->done = 0;\n",
+		"\t\tout->next_index = done;\n\t\tout->done = 1;\n",
+		"a check's first slice read as its end -- sec 1708",
+	),
+	(
+		"library-view-check-silent",
+		"gui/library_view.cpp",
+		"\t\tm_status->setText(tr(\"Checking %1: %2 of %3 pieces...\").arg(chosen_name()).arg(from).arg(out.leaf_count));\n",
+		"",
+		"a check in slices says nothing of how far it has got -- sec 1708",
 	),
 	(
 		"search-view-phone-when-kept",

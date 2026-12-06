@@ -1036,6 +1036,9 @@ bool fzn_library_view::verify()
 			return false;
 		}
 		from = out.next_index;
+		/* HOW FAR, between slices (sec 1708), the person's input held. */
+		m_status->setText(tr("Checking %1: %2 of %3 pieces...").arg(chosen_name()).arg(from).arg(out.leaf_count));
+		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 	}
 	/* A BROKEN PIECE IS DROPPED, to be fetched again: said so. */
 	say(dropped ? tr("%1 pieces checked; %2 broken, dropped to be fetched again.")

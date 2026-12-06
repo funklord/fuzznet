@@ -77,6 +77,9 @@ static QStringList catalogued;
 /* A PUT A STEP AT A TIME (sec 1707): how often asked after, whether it
  * fails, how many begun, and what the view said as it ran. */
 static int put_polls, put_bad, put_begun;
+/* A CHECK IN SLICES (sec 1708): whether, how many asked, what was said. */
+static int check_slices, check_asks;
+static QStringList said_checking;
 static QStringList said_adding;
 /* THE SONG 68 MiB LONG, its export in parts (sec 1706): each part asked,
  * and what the view said as each came. */
@@ -264,8 +267,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "get file " SONG))
 		return (size_t)snprintf(reply, cap, "ok 4096 4096 4194304 whole private 0\n");
-	if (!strcmp(line, "get file " SONG " check"))
+	if (!strcmp(line, "get file " SONG " check")) {
+		/* A SLICE A REQUEST (sec 1708): checking twice, then the end. */
+		if (check_slices && check_asks < 2) {
+			if (saving_view)
+				said_checking << saving_view->status();
+			return (size_t)snprintf(reply, cap, "ok checking %d 4096\n", ++check_asks * 1000);
+		}
 		return (size_t)snprintf(reply, cap, broken ? "ok dropped 2\n" : "ok intact\n");
+	}
 	snprintf(last, sizeof last, "%s", line);
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
@@ -557,6 +567,17 @@ int main(int argc, char **argv)
 		song_big = 0;
 	}
 	CHECK(v.verify() && v.status() == "4096 pieces checked, every one whole.", "a whole file's check was not said");
+	/* IN SLICES (sec 1708): how far said between them, every piece counted once. */
+	check_slices = 1;
+	saving_view = &v;
+	CHECK(v.verify() && check_asks == 2 && said_checking.value(1) == "Checking song.ogg: 1000 of 4096 pieces..."
+	              && v.status() == "4096 pieces checked, every one whole.",
+	      "a check in slices was not followed to its end, or how far said between, or its pieces miscounted");
+	if (failures)
+		fprintf(stderr, "    %d | %s | %s\n", check_asks, said_checking.join(",").toUtf8().constData(),
+		        v.status().toUtf8().constData());
+	saving_view = nullptr;
+	check_slices = 0;
 	broken = 1;
 	CHECK(v.verify() && v.status().contains("2 broken, dropped to be fetched again"),
 	      "broken pieces were not said as dropped to be fetched again");

@@ -1698,6 +1698,56 @@ int main(void)
 			              && same_files(src_path, b_out),
 			      "the dropped leaf was not fetched back alone, or the file did not export");
 			(void)remove(b_out);
+			/* A STEP AT A TIME (sec 1708): 301 leaves 50 at a time, a read of
+			 * another store between steps, intact; a second refused, and the
+			 * whole check too, while it runs; a changed leaf found and
+			 * dropped alone the same way; and the scrub's slice taking on a
+			 * check already running. */
+			{
+				uint64_t done = 0, of = 0, gone = 9;
+				uint8_t running[FZN_BLOB_HASH_LEN];
+				int finished = 0, steps = 0;
+				fzn_node_files_err_t e = FZN_NODE_FILES_OK;
+
+				CHECK(fzn_node_files_verify_begin(&B, big.root) == FZN_NODE_FILES_OK
+				              && fzn_node_files_verify_begin(&B, big.root) == FZN_NODE_FILES_ERR_BUSY
+				              && fzn_node_files_verify(&B, big.root, &gone) == FZN_NODE_FILES_ERR_BUSY,
+				      "a second check was begun while one ran");
+				while (e == FZN_NODE_FILES_OK && !finished && steps < 100) {
+					fzn_node_file_status_t between;
+
+					e = fzn_node_files_verify_step(&B, 50u, &finished, &gone);
+					if (++steps == 1)
+						(void)fzn_node_files_verify_progress(&B, running, &done, &of);
+					(void)fzn_node_files_status(&F, big.root, &between);
+				}
+				CHECK(e == FZN_NODE_FILES_OK && finished && gone == 0u && steps == 7 && done == 50u && of == 301u
+				              && memcmp(running, big.root, FZN_BLOB_HASH_LEN) == 0
+				              && !fzn_node_files_verify_progress(&B, NULL, &done, &of),
+				      "an intact file checked a step at a time was not found intact, or its steps miscounted");
+				finished = 0;
+				e = FZN_NODE_FILES_OK;
+				CHECK(flip(dir_b, big.root, "", (20L * 1056L) + 40L)
+				              && fzn_node_files_verify_begin(&B, big.root) == FZN_NODE_FILES_OK,
+				      "fixture: leaf 20 changed, a check begun");
+				for (steps = 0; e == FZN_NODE_FILES_OK && !finished && steps < 100; steps++)
+					e = fzn_node_files_verify_step(&B, 64u, &finished, &gone);
+				CHECK(e == FZN_NODE_FILES_OK && gone == 1u
+				              && fzn_node_files_fetch(&B, big.root, peer_ask, &a_peer, 1000u, &placed)
+				                         == FZN_NODE_FILES_OK
+				              && placed == 1u,
+				      "a changed leaf checked a step at a time was not the one leaf dropped");
+				checked = 0;
+				e = FZN_NODE_FILES_OK;
+				CHECK(fzn_node_files_verify_begin(&B, big.root) == FZN_NODE_FILES_OK
+				              && fzn_node_files_scrub_slice(&B, 100u, &checked, &gone) == FZN_NODE_FILES_OK
+				              && !checked && fzn_node_files_verify_progress(&B, running, &done, &of) && done == 100u
+				              && memcmp(running, big.root, FZN_BLOB_HASH_LEN) == 0,
+				      "the scrub's slice did not take on the check running");
+				for (steps = 0; e == FZN_NODE_FILES_OK && !checked && steps < 100; steps++)
+					e = fzn_node_files_scrub_slice(&B, 100u, &checked, &gone);
+				CHECK(e == FZN_NODE_FILES_OK && checked && gone == 0u, "the scrub did not finish the check it took on");
+			}
 			/* ONLY THE TREE CHANGED: rebuilt, nothing dropped. */
 			CHECK(flip(dir_b, big.root, ".tree", 7L * 32L)
 			              && fzn_node_files_verify(&B, big.root, &dropped) == FZN_NODE_FILES_OK

@@ -27713,6 +27713,9 @@ static void collect_texts(void)
  * fetched again by the round, which wants every text a note names. */
 #define FZND_SCRUB_EVERY 30u
 #define FZND_SCRUB_STEPS 4u
+/* A FILE'S CHECK AT REST, sec 1708: a pass's share, and the leaves a slice. */
+#define FZND_SCRUB_SLICE_MS 20u
+#define FZND_SCRUB_SLICE_LEAVES 1024u
 
 /* THE FILES AT REST, sec 492: one file a scrub period, since a file can be
  * gigabytes. A file that fails loses the leaves that changed and stays a
@@ -27724,10 +27727,24 @@ static void scrub_files(uint64_t now)
 	uint64_t dropped = 0;
 	int checked = 0;
 
-	if (!files_on || (now < next_scrub && next_scrub <= now + FZND_SCRUB_EVERY))
+	/* A FILE A PERIOD BEGUN, and a check running taken on a slice every
+	 * pass, FZND_SCRUB_SLICE_MS at most (sec 1708): one whole file was one
+	 * call -- 2.6 s for 512 MB, the node answering nobody, every file in
+	 * its turn with nobody having asked. */
+	if (!files_on)
 		return;
-	next_scrub = now + FZND_SCRUB_EVERY;
-	err = fzn_node_files_scrub_step(&files, &checked, &dropped);
+	if (!files.verifying) {
+		if (now < next_scrub && next_scrub <= now + FZND_SCRUB_EVERY)
+			return;
+		next_scrub = now + FZND_SCRUB_EVERY;
+	}
+	{
+		const uint64_t began = mono_ms();
+
+		do
+			err = fzn_node_files_scrub_slice(&files, FZND_SCRUB_SLICE_LEAVES, &checked, &dropped);
+		while (err == FZN_NODE_FILES_OK && !checked && files.verifying && mono_ms() - began < FZND_SCRUB_SLICE_MS);
+	}
 	if (err != FZN_NODE_FILES_OK)
 		say(FZN_ENTRY_ERROR, "files/scrub", "the files' check at rest: %s",
 		    fzn_node_files_err_str(err));

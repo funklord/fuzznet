@@ -86073,3 +86073,38 @@ height, and on a phone a contact who shares nothing -- the row every
 refill appends -- read "Dana..." with her second line cut. The refill
 fits them too. `location_view_test` (58): dan's row two lines tall after
 a refresh at 300 px. Sabotage: one entry, caught.
+
+## 1708. A file's check at rest a step at a time, 2026-12-06
+
+The same shape a third time. **Measured** on `fuzznetd`: `get file ROOT
+check` of a 512 MB file was one request of 2.6 s, the node answering
+nobody for 2.55 s of it. And the scrub (sec 492) checks one whole file
+every 30 s in the same call, with nobody having asked: a host holding
+films stalled for seconds whenever one came round -- some 20 s for 4 GB.
+
+**Built.** `fzn_node_files_verify` is now `_verify_begin`, `_step` (a
+budget of leaves), `_progress` and `_cancel`; the whole check runs the
+steps without a budget, unchanged. Between steps only the folding is kept
+-- the two running roots, the next leaf, how many differ -- and each step
+opens the file afresh, so nothing holds the bitmap every read reuses, and
+a file removed or busy between steps ends its check. What is found wrong
+is repaired in the last step as before. One at a time.
+`fzn_node_files_scrub_slice` takes a running check on, or begins the
+next file in turn; `fuzznetd` begins one every 30 s as before and takes
+it on 20 ms a pass. A person's `get file ROOT check` takes 16 MiB a
+request and answers `checking DONE TOTAL` until it ends `intact` or
+`dropped N`; a check of another file running, the scrub's, gives way and
+comes round again in its turn. The client reads the slices as
+`fzn_rpc_blob_scrub` always offered them, and the library view says how
+far between.
+
+**Measured after:** the same check in 30 slices took 3.6 s (38% more), the
+longest wait for another caller **0.14 s**; through 40 s of the scrub
+over the same file, the longest wait was 0.097 s.
+
+`files_test` (158): 50 leaves a step with a read of another store
+between, intact; a second check, and the whole one, refused while it
+runs; a changed leaf found and dropped alone a step at a time; the
+scrub's slice taking a running check on. `library_view_test` (76).
+Sabotage: four entries, and one re-spelled; the first run of them found
+two test loops unbounded, which now are.
