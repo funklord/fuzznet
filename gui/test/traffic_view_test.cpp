@@ -114,6 +114,7 @@ int main(int argc, char **argv)
 	CHECK(view.refresh() && top(view.by_family(), "files") && top(view.by_family(), "files")->isExpanded()
 	              && !top(view.by_family(), "reconcile")->isExpanded(),
 	      "an open family was folded by a refresh, or a folded one opened");
+	fzn_test_shot(&view, "traffic_view");
 	silent = 1;
 	CHECK(!view.refresh() && view.summary().startsWith(QStringLiteral("Traffic could not be read"))
 	              && view.by_family()->topLevelItemCount() == 0 && view.by_host()->topLevelItemCount() == 0,
@@ -158,7 +159,6 @@ int main(int argc, char **argv)
 	}
 	fzn_phone_layout_pin(-1);
 	view.hide();
-	fzn_test_shot(&view, "traffic_view");
 	if (failures) {
 		fprintf(stderr, "gui traffic_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -37,6 +37,8 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	m_table->setHorizontalHeaderLabels(
 	        { tr("Address"), tr("Over"), tr("Latency"), tr("Answered"), tr("Cost"), tr("Budget") });
 	m_table->horizontalHeader()->setStretchLastSection(true);
+	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
+	m_table->verticalHeader()->hide();
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setAccessibleName(tr("This host's legs"));

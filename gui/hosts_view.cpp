@@ -36,6 +36,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_table = new QTableWidget(0, 4, this);
 	m_table->setHorizontalHeaderLabels({ tr("Host"), tr("Key"), tr("Reached at"), tr("Paired") });
 	m_table->horizontalHeader()->setStretchLastSection(true);
+	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
+	m_table->verticalHeader()->hide();
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);

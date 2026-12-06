@@ -112,6 +112,7 @@ int main(int argc, char **argv)
 	      "a refused remove was not said in the node's words");
 
 	/* NOTHING ANSWERING, which is not "no objects". */
+	fzn_test_shot(&v, "objects_view");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.",
 	      "a silent node was not said to be silent");
@@ -130,7 +131,6 @@ int main(int argc, char **argv)
 		v.set_narrow(false);
 		CHECK(t && !t->isColumnHidden(2), "back on a wide screen who set it stayed hidden");
 	}
-	fzn_test_shot(&v, "objects_view");
 	if (failures) {
 		fprintf(stderr, "gui objects_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

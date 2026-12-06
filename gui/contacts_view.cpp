@@ -66,6 +66,8 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 	auto *t = new QTableWidget(0, heads.size(), parent);
 	t->setHorizontalHeaderLabels(heads);
 	t->horizontalHeader()->setStretchLastSection(true);
+	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
+	t->verticalHeader()->hide();
 	t->setSelectionBehavior(QAbstractItemView::SelectRows);
 	t->setSelectionMode(QAbstractItemView::SingleSelection);
 	t->setEditTriggers(QAbstractItemView::NoEditTriggers);

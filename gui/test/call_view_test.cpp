@@ -114,12 +114,12 @@ int main(int argc, char **argv)
 	snprintf(ended_in, sizeof ended_in, "hung-up");
 	CHECK(v.refresh() && v.status() == "Missed call from someone.", "a call that rang and went was not missed");
 
+	fzn_test_shot(&v, "call_view");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
-	fzn_test_shot(&v, "call_view");
 	if (failures) {
 		fprintf(stderr, "gui call_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

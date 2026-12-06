@@ -183,12 +183,12 @@ int main(int argc, char **argv)
 		      "a tap 40 px into a row, within a finger's target for its box, did not tick it alone");
 		v.set_open([&opened](const QString &id) { opened = id; });
 	}
+	fzn_test_shot(&v, "tasks_view");
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing to do."),
 	      "an empty list was not said");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
-	fzn_test_shot(&v, "tasks_view");
 	if (failures) {
 		fprintf(stderr, "tasks_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

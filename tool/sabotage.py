@@ -23267,6 +23267,13 @@ SABOTAGES = [
 		"a phone's conversation scrolls sideways under its scrollbar -- sec 1705",
 	),
 	(
+		"contacts-view-row-numbers",
+		"gui/contacts_view.cpp",
+		"\tt->verticalHeader()->hide();\n",
+		"",
+		"contacts' tables number their rows, saying nothing in a phone's room -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

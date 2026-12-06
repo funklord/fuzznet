@@ -190,11 +190,11 @@ int main(int argc, char **argv)
 	      "in conversations a reply was not indented under what it answers, and said to be one");
 	v.set_threads(false);
 	CHECK(!strcmp(asked, "list mail 0") && v.rows().size() == 3, "out of conversations the list was not as before");
+	fzn_test_shot(&v, "mail_view");
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("No mail."), "no mail was not said");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
-	fzn_test_shot(&v, "mail_view");
 	if (failures) {
 		fprintf(stderr, "mail_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -164,6 +164,7 @@ int main(int argc, char **argv)
 		      "the Next month button did not turn to February");
 	}
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
+	fzn_test_shot(&v, "calendar_view");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
 	/* A SCREEN READER's NAMES, as qtty_render_test asks of every view: no
@@ -188,7 +189,6 @@ int main(int argc, char **argv)
 		}
 		CHECK(unnamed.isEmpty() && twice == 0, "the month left an input unnamed, or spoke two buttons alike");
 	}
-	fzn_test_shot(&v, "calendar_view");
 	if (failures) {
 		fprintf(stderr, "calendar_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -132,12 +132,12 @@ int main(int argc, char **argv)
 		      "the merged book was not asked again, or the merge not said");
 		dupes = 0;
 	}
+	fzn_test_shot(&v, "people_view");
 	empty = 1;
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("The address book is empty."),
 	      "an empty book was not said");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
-	fzn_test_shot(&v, "people_view");
 	if (failures) {
 		fprintf(stderr, "people_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

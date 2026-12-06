@@ -292,6 +292,7 @@ int main(int argc, char **argv)
 		      "a copy chosen was not said whole under the tree");
 		p->choose(0);
 		CHECK(p->detail() == "These sound alike: the same recording, in other files.", "a group chosen did not say how");
+		fzn_test_shot(&v, "library_view");
 		v.set_narrow(true);
 		{
 			QTreeWidget *t = p->findChild<QTreeWidget *>();
@@ -567,7 +568,6 @@ int main(int argc, char **argv)
 	}
 	CHECK(0, "deliberate");
 	failures--;
-	fzn_test_shot(&v, "library_view");
 	if (failures) {
 		fprintf(stderr, "gui library_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

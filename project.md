@@ -85897,3 +85897,14 @@ one's own bubbles ran under the bar: they are measured at the list's
 width as it is, the list lays out again as that changes, and a list of
 bubbles, which wrap, has no sideways bar. `conversation_view_test` (127):
 the row both ways, no sideways bar. Sabotage: two entries, both caught.
+
+**No row numbers in any table.** The pass showed the contacts, hosts,
+objects, library and legs tables numbering their rows -- "1", "2" down
+the side, saying nothing a person reads and taking a phone's room; the
+search and location views had already dropped theirs. All five are
+gone, and `qtty_render_test` now refuses a table that shows them in any
+view it builds (the desktop's diagnostic printers excepted, as for width),
+so a table added later is held too. Sabotage: one entry, caught by that
+check naming both contacts tables. The renders of eleven views were also
+taken at a point where their node had gone silent or their width was
+pinned wide; each test now grabs while it holds data, at its own layout.

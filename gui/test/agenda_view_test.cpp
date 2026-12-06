@@ -213,9 +213,9 @@ int main(int argc, char **argv)
 	              && !v.findChild<QListWidget *>()->item(0)->font().strikeOut(),
 	      "a cancelled meeting, or whole day, was not listed struck through and said so (sec 1661)");
 	CHECK(v.findChild<QListWidget *>() && v.findChild<QListWidget *>()->wordWrap(), "a long title does not wrap (sec 1650)");
+	fzn_test_shot(&v, "agenda_view");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
-	fzn_test_shot(&v, "agenda_view");
 	if (failures) {
 		fprintf(stderr, "agenda_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

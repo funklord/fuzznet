@@ -109,6 +109,7 @@ extern "C" {
 
 #include <QApplication>
 #include <QHeaderView>
+#include <QTableView>
 #include <QLineEdit>
 #include <QComboBox>
 #include <QAbstractSpinBox>
@@ -894,7 +895,7 @@ static void test_every_widget_survives_a_terminal(void)
 			 * owner. The desktop's diagnostic printers are held to names only. */
 			{
 				static const char *const desk[] = { "manifest_view", "sched_view", "persist_view" };
-				QStringList unnamed, spoken, twice;
+				QStringList unnamed, spoken, twice, numbered;
 				int wide_ok = 0;
 				size_t d;
 
@@ -911,6 +912,11 @@ static void test_every_widget_survives_a_terminal(void)
 					     || qobject_cast<QComboBox *>(c) || qobject_cast<QAbstractItemView *>(c))
 					    && c->accessibleName().isEmpty())
 						unnamed << QString::fromLatin1(c->metaObject()->className());
+					/* NO ROW NUMBERS, sec 1705: they say nothing a
+					 * person reads, and take a phone's room. */
+					if (auto *t = qobject_cast<QTableView *>(c))
+						if (!t->verticalHeader()->isHidden())
+							numbered << t->accessibleName();
 					if (auto *b = qobject_cast<QAbstractButton *>(c)) {
 						QString said = b->accessibleName().isEmpty() ? b->text() : b->accessibleName();
 						if (spoken.contains(said))
@@ -925,6 +931,9 @@ static void test_every_widget_survives_a_terminal(void)
 				snprintf(msg, sizeof(msg), "%s leaves an input unnamed: %s", cases[i].name,
 				         unnamed.join(QStringLiteral(",")).toUtf8().constData());
 				check_at(unnamed.isEmpty(), __LINE__, msg);
+				snprintf(msg, sizeof(msg), "%s numbers a table's rows: %s", cases[i].name,
+				         numbered.join(QStringLiteral(",")).toUtf8().constData());
+				check_at(wide_ok || numbered.isEmpty(), __LINE__, msg);
 				snprintf(msg, sizeof(msg), "%s speaks two buttons alike: %s", cases[i].name,
 				         twice.join(QStringLiteral(",")).toUtf8().constData());
 				check_at(twice.isEmpty(), __LINE__, msg);

@@ -400,6 +400,7 @@ int main(int argc, char **argv)
 	{
 		QTreeWidget *t = v.findChild<QTreeWidget *>();
 
+		fzn_test_shot(&v, "music_view");
 		v.set_narrow(true);
 		CHECK(t && !t->isColumnHidden(0) && !t->isColumnHidden(1) && t->isColumnHidden(2) && t->isColumnHidden(3)
 		              && t->isColumnHidden(4) && t->isColumnHidden(5) && t->isColumnHidden(6),
@@ -412,7 +413,6 @@ int main(int argc, char **argv)
 	CHECK(!v.refresh() && v.rows().size() == 8, "a node that does not answer cleared the music");
 
 	fzn_node_catalog_free(&cat);
-	fzn_test_shot(&v, "music_view");
 	if (failures) {
 		fprintf(stderr, "gui music_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;
