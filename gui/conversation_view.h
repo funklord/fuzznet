@@ -218,6 +218,9 @@ public:
 	 * where line `row`'s bubble is, in the list's own coordinates --
 	 * this user's at the right, everyone else's at the left. */
 	bool bubbles() const;
+	/* THE LINE BEING WRITTEN ON A ROW OF ITS OWN, its buttons below: a
+	 * phone's layout (sec 1705). */
+	bool write_row_alone() const;
 	QRect bubble_rect(int row) const;
 	QString text() const;
 	QString status() const;
@@ -291,6 +294,8 @@ private:
 	QElapsedTimer m_art_clock;
 	int m_art_wait_ms = 60000;
 	int m_touch_pin = -1;
+	class QGridLayout *m_write = nullptr;
+	void lay_write(bool narrow);
 	/* A PRESS HELD ON A LINE, sec 1541: its timer and where it began. */
 	QTimer *m_hold = nullptr;
 	QPoint m_hold_at;

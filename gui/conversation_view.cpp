@@ -30,6 +30,7 @@ extern "C" {
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QFileDialog>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QMenu>
@@ -97,11 +98,10 @@ class bubble_delegate : public QStyledItemDelegate {
 public:
 	explicit bubble_delegate(QObject *parent) : QStyledItemDelegate(parent) {}
 	bool narrow = false;
-	int width = 0;
 
 	QRect bubble(const QStyleOptionViewItem &option, const QModelIndex &index) const
 	{
-		const int across = width > 0 ? width : option.rect.width();
+		const int across = across_now(option);
 		const int most = across * 3 / 4 - 2 * PAD;
 		const QFontMetrics fm(option.font);
 		const QFontMetrics fs(small(option.font));
@@ -152,11 +152,21 @@ public:
 	{
 		if (!narrow)
 			return QStyledItemDelegate::sizeHint(option, index);
-		return QSize(width > 0 ? width : option.rect.width(), bubble(option, index).height() + GAP);
+		return QSize(across_now(option), bubble(option, index).height() + GAP);
 	}
 
 private:
 	static constexpr int PAD = 6, GAP = 4;
+	/* THE LIST'S WIDTH NOW, as wide as its viewport is at this moment,
+	 * else the item's own. */
+	int across_now(const QStyleOptionViewItem &option) const
+	{
+		const auto *list = qobject_cast<const QAbstractItemView *>(parent());
+
+		if (list && list->viewport()->width() > 0)
+			return list->viewport()->width();
+		return option.rect.width();
+	}
 	static QFont small(QFont f)
 	{
 		f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.85 : 8.0);
@@ -448,6 +458,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_lines->setItemDelegate(m_bubbles);
 	/* EACH ROW ITS OWN HEIGHT, a bubble's being its text's. */
 	m_lines->setUniformItemSizes(false);
+	/* LAID OUT AGAIN AS ITS WIDTH CHANGES, a scrollbar coming or going
+	 * included: bubbles measured once ran under the scrollbar that their
+	 * own height then brought, and the list scrolled sideways on a phone
+	 * (sec 1705's pass at 320 px). */
+	m_lines->setResizeMode(QListView::Adjust);
 	m_text = new QLineEdit(this);
 	m_text->setPlaceholderText(tr("Write a line"));
 	m_text->setAccessibleName(tr("A line to send"));
@@ -477,16 +492,16 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * of them disabled, beside a status line. */
 	m_notice = new fzn_notice_line(this);
 
-	auto *write = new QHBoxLayout;
-	write->addWidget(m_text, 1);
+	/* THE LINE BEING WRITTEN, beside its buttons on a wide screen and on a
+	 * row of its own above them on a phone's, where beside three buttons
+	 * it was squeezed to "Writ..." (sec 1705's pass at 320 px). */
+	m_write = new QGridLayout;
+	auto *write = m_write;
 	/* A STICKER BY SEND, not a page of its own (fuzzypickles' 1700Z item 3,
 	 * sec 1243): the picker opens below the line being written. */
 	m_stickers = new QPushButton(tr("Sticker"), this);
 	m_stickers->setCheckable(true);
 	m_stickers->setAccessibleName(tr("Choose a sticker to send"));
-	write->addWidget(m_stickers);
-	write->addWidget(m_send_file);
-	write->addWidget(m_send);
 	m_picker = new fzn_sticker_picker_view(ask, ask_ctx, this);
 	m_picker->hide();
 	m_picker->on_pick([this](const QString &ref) { (void)send_sticker(ref); });
@@ -2166,7 +2181,8 @@ void fzn_conversation_view::set_touch(int on)
 void fzn_conversation_view::apply_touch()
 {
 	m_bubbles->narrow = m_touch_pin < 0 ? fzn_phone_layout(width()) : m_touch_pin == 1;
-	m_bubbles->width = m_lines->viewport()->width();
+	/* BUBBLES WRAP, so nothing is ever beside the screen. */
+	m_lines->setHorizontalScrollBarPolicy(m_bubbles->narrow ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
 	/* A FINGER'S TARGETS ON A PHONE, sec 1253: every button and the line
 	 * being written at least FZN_NOTICE_LINE_TOUCH_PX tall. */
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_older,
@@ -2174,7 +2190,38 @@ void fzn_conversation_view::apply_touch()
 		w->setMinimumHeight(m_bubbles->narrow ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_notice->set_touch(m_bubbles->narrow);
 	m_send_file->setText(m_bubbles->narrow ? tr("File") : tr("Send a file"));
+	lay_write(m_bubbles->narrow);
 	m_lines->doItemsLayout();
+}
+
+void fzn_conversation_view::lay_write(bool narrow)
+{
+	QWidget *const buttons[] = { m_stickers, m_send_file, m_send };
+
+	m_write->removeWidget(m_text);
+	for (QWidget *b : buttons)
+		m_write->removeWidget(b);
+	m_write->addWidget(m_text, 0, 0, 1, narrow ? 3 : 1);
+	for (int i = 0; i < 3; i++)
+		m_write->addWidget(buttons[i], narrow ? 1 : 0, narrow ? i : i + 1);
+	for (int c = 0; c < 4; c++)
+		m_write->setColumnStretch(c, narrow ? (c < 3 ? 1 : 0) : (c == 0 ? 1 : 0));
+}
+
+bool fzn_conversation_view::write_row_alone() const
+{
+	int row = 0, col = 0, rows = 0, cols = 0, at = m_write->indexOf(m_text);
+
+	if (at < 0)
+		return false;
+	m_write->getItemPosition(at, &row, &col, &rows, &cols);
+	for (QWidget *b : { (QWidget *)m_stickers, (QWidget *)m_send_file, (QWidget *)m_send }) {
+		int brow = 0, bcol = 0, brows = 0, bcols = 0;
+		m_write->getItemPosition(m_write->indexOf(b), &brow, &bcol, &brows, &bcols);
+		if (brow == row)
+			return false;
+	}
+	return true;
 }
 
 bool fzn_conversation_view::bubbles() const { return m_bubbles->narrow; }

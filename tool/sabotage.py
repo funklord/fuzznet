@@ -23253,6 +23253,20 @@ SABOTAGES = [
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
+		"conversation-view-phone-write-squeezed",
+		"gui/conversation_view.cpp",
+		"\tlay_write(m_bubbles->narrow);\n",
+		"",
+		"on a phone the line being written shares its row with three buttons -- sec 1705",
+	),
+	(
+		"conversation-view-phone-sideways",
+		"gui/conversation_view.cpp",
+		"\tm_lines->setHorizontalScrollBarPolicy(m_bubbles->narrow ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);\n",
+		"",
+		"a phone's conversation scrolls sideways under its scrollbar -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

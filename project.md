@@ -85887,3 +85887,13 @@ each with the variable, and look at the pictures -- rendered empty, the
 search view had looked fine. A grab shorter than the view needs draws
 widgets over each other, which read once as a fault in the notebook; the
 grab is now as tall as `heightForWidth` says.
+
+**The conversation on a phone, from that pass.** The line being written
+shared its row with Sticker, File and Send and showed "Writ..."; on a
+phone it now has the row to itself, its buttons beneath, each a third.
+And the bubbles were measured against the list's width once, before
+their own height brought a scrollbar, so the list scrolled sideways and
+one's own bubbles ran under the bar: they are measured at the list's
+width as it is, the list lays out again as that changes, and a list of
+bubbles, which wrap, has no sideways bar. `conversation_view_test` (127):
+the row both ways, no sideways bar. Sabotage: two entries, both caught.

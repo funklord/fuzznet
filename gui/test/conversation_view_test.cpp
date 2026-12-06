@@ -9,6 +9,7 @@
  */
 
 #include "../conversation_view.h"
+#include "shot.h"
 #include "../sticker_picker_view.h"
 #include "../staged_file.h"
 #include "../menu_exec.h"
@@ -481,10 +482,20 @@ int main(int argc, char **argv)
 		app.processEvents();
 		v.set_touch(1);
 		CHECK(v.bubbles() && send && send->minimumHeight() > 0, "touch pinned on at a desktop's width was not taken");
+		CHECK(v.write_row_alone(), "on a phone the line being written shared its row with three buttons");
+		{
+			QListWidget *lines = nullptr;
+			for (QListWidget *l : v.findChildren<QListWidget *>())
+				if (l->accessibleName() == "The conversation's lines")
+					lines = l;
+			CHECK(lines && lines->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff,
+			      "on a phone the conversation could scroll sideways");
+		}
 		v.resize(320, 600);
 		app.processEvents();
 		v.set_touch(0);
 		CHECK(!v.bubbles() && send && send->minimumHeight() == 0, "touch pinned off at a phone's width was not taken");
+		CHECK(!v.write_row_alone(), "on a wide screen the line being written left its buttons' row");
 		v.set_touch(-1);
 		CHECK(v.bubbles(), "touch left to the width did not follow it");
 	}
@@ -1155,6 +1166,7 @@ int main(int argc, char **argv)
 
 	CHECK(0, "deliberate");
 	failures--;
+	fzn_test_shot(&v, "conversation_view");
 	if (failures) {
 		fprintf(stderr, "gui conversation_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;
