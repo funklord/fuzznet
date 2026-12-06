@@ -86108,3 +86108,7 @@ runs; a changed leaf found and dropped alone a step at a time; the
 scrub's slice taking a running check on. `library_view_test` (76).
 Sabotage: four entries, and one re-spelled; the first run of them found
 two test loops unbounded, which now are.
+
+**And the conversation's save** pages through `fzn_rpc_blob_export_part`
+as the library's does (sec 1706): it was the one view left exporting a
+whole file in one request.

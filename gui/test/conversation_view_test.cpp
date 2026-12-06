@@ -601,7 +601,7 @@ int main(int argc, char **argv)
 	              && d.status().contains("2.4 MB"),
 	      "the file was not asked for by its whole reference, or its size not said");
 	CHECK(d.save_to("/tmp/holiday.jpg")
-	              && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 /tmp/holiday.jpg")
+	              && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 0 2500000 /tmp/holiday.jpg")
 	              && d.status() == "Saved 2.4 MB to /tmp/holiday.jpg.",
 	      "the file was not saved where asked");
 
@@ -872,7 +872,7 @@ int main(int argc, char **argv)
 	d.on_log([&logged](const QString &line) { logged << line; });
 	CHECK(d.save_file(QByteArray::fromHex(FILE_ROOT FILE_KEY "00000000002625a0") + "holiday.jpg",
 	                  "/tmp/holiday-files.jpg")
-	              && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 /tmp/holiday-files.jpg"),
+	              && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 0 2500000 /tmp/holiday-files.jpg"),
 	      "a file the view did not draw was not saved by its whole reference");
 	CHECK(logged.size() == 1 && logged.value(0).startsWith("Saved 2.4 MB to /tmp/holiday-files.jpg"),
 	      "a saved file was not told the host's log");

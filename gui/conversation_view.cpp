@@ -1558,13 +1558,24 @@ bool fzn_conversation_view::save_ref(const QByteArray &ref, const QString &where
 		return false;
 	}
 	QByteArray at = node_path.toUtf8();
-	if (fzn_rpc_blob_export(&m_rpc->c, (const uint8_t *)ref.constData(),
-	                        (const uint8_t *)ref.constData() + 32, at.constData(), (size_t)at.size(),
-	                        &out)
-	    != FZN_RPC_OK) {
-		m_notice->say(failed_words(m_rpc));
-		return false;
-	}
+	/* A PART A REQUEST, sec 1706: a film sent in a conversation held the
+	 * node and this window for as long as one export took. How much is
+	 * out is said between parts, the person's input held until done. */
+	uint64_t from = 0, next = 0;
+	do {
+		if (fzn_rpc_blob_export_part(&m_rpc->c, (const uint8_t *)ref.constData(),
+		                             (const uint8_t *)ref.constData() + 32, at.constData(), (size_t)at.size(),
+		                             from, &next, &out)
+		    != FZN_RPC_OK) {
+			m_notice->say(failed_words(m_rpc));
+			return false;
+		}
+		from = next;
+		if (next) {
+			m_notice->say(tr("Saving: %1 of %2...").arg(fzn_size_words(next), fzn_size_words(out.byte_len)));
+			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+		}
+	} while (next);
 	if (!fzn_stage_out_done(where, staged)) {
 		m_notice->say(tr("%1 could not be written.").arg(where), true);
 		return false;
