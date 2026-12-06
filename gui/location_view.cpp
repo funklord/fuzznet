@@ -463,6 +463,11 @@ bool fzn_location_view::refresh()
 	free(peers.entries);
 	free(latest);
 	delete mine;
+	/* EVERY ROW ITS LINES' HEIGHT, the ones this refill made too: fitted
+	 * only on a resize, a row added since kept one line, and on a phone a
+	 * contact who shares nothing read "Dana..." (fuzzypickles, inbox
+	 * 20261206T1900Z). */
+	m_table->resizeRowsToContents();
 	int chosen = place.restore();
 	/* THE FIRST CONTACT CHOSEN when nobody is, sec 1233: Ask was greyed
 	 * until a person guessed to tap a row. */

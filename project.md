@@ -86065,3 +86065,11 @@ refused; cancelled half way, nothing left; let go while running, the
 directory empty. All 36 earlier sabotage entries on `node/files.c` run
 again over the split, all caught. `library_view_test` (75). `live_keep`
 phase j. Sabotage: six new entries, one re-spelled, all caught.
+
+**Location: every row fitted after a refresh** (fuzzypickles, inbox
+20261206T1900Z, on a phone with their store demo). Rows were fitted to
+their lines only on a resize, so one a refresh added kept one line's
+height, and on a phone a contact who shares nothing -- the row every
+refill appends -- read "Dana..." with her second line cut. The refill
+fits them too. `location_view_test` (58): dan's row two lines tall after
+a refresh at 300 px. Sabotage: one entry, caught.

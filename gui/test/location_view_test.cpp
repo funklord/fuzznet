@@ -277,6 +277,12 @@ int main(int argc, char **argv)
 		              && t->item(0, 5)->text().startsWith("bob\n") && t->item(0, 5)->text().contains(" ago")
 		              && !t->verticalHeader()->isVisible() && !t->horizontalHeader()->isVisible(),
 		      "a phone's width did not show one column of who, how far and how long ago");
+		/* A ROW A REFRESH MAKES FITS ITS TWO LINES on a phone, as one a
+		 * resize fitted does (fuzzypickles, inbox 20261206T1900Z): dan's,
+		 * which every refill appends. */
+		CHECK(v.refresh() && t && t->rowCount() == 3
+		              && t->rowHeight(2) >= 2 * t->fontMetrics().lineSpacing(),
+		      "a row a refresh added kept one line's height, its second line cut");
 		/* A PIXEL'S 411 dp IS A PHONE, sec 1271: below 600. */
 		v.resize(411, 600);
 		app.processEvents();

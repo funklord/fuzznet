@@ -23442,6 +23442,13 @@ SABOTAGES = [
 		"a file being added says nothing of how far it has got -- sec 1707",
 	),
 	(
+		"location-view-refill-rows-unfitted",
+		"gui/location_view.cpp",
+		"\tdelete mine;\n\t/* EVERY ROW ITS LINES' HEIGHT, the ones this refill made too: fitted\n\t * only on a resize, a row added since kept one line, and on a phone a\n\t * contact who shares nothing read \"Dana...\" (fuzzypickles, inbox\n\t * 20261206T1900Z). */\n\tm_table->resizeRowsToContents();\n",
+		"\tdelete mine;\n",
+		"a row a refresh adds keeps one line's height on a phone -- fuzzypickles 20261206T1900Z",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",
