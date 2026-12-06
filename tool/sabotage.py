@@ -23365,6 +23365,13 @@ SABOTAGES = [
 		"an empty waiting list and greyed answers with nobody waiting -- sec 1705",
 	),
 	(
+		"notebook-view-import-silent",
+		"gui/notebook_view.cpp",
+		"\t\tset_status(QStringLiteral(\"Importing: %1 read so far...\").arg(sum[0] + sum[1] + sum[3]));\n",
+		"",
+		"a long import stands silent between its pages -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

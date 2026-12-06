@@ -3313,6 +3313,14 @@ bool fzn_notebook_view::import_node_path(const QString &node_path)
 		from = f.value(7).toULongLong();
 		if (!from)
 			break;
+		/* HOW FAR IT HAS GOT, between pages (sec 1705: long work seen):
+		 * 8000 notes are 32 pages and some 25 s (sec 991), and the window
+		 * stood frozen through them, saying nothing. Painted again with the
+		 * count so far; the person's input held until it is done, so
+		 * nothing they do re-enters an import half made. The list refreshed
+		 * after it says its own status in its place. */
+		set_status(QStringLiteral("Importing: %1 read so far...").arg(sum[0] + sum[1] + sum[3]));
+		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 	}
 	say(QStringLiteral("Imported %1 note(s); %2 were here already.").arg(sum[0]).arg(sum[1]));
 	/* A LATER REVISION, sec 1659: a moved meeting or a changed card written

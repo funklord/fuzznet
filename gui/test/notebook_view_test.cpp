@@ -258,6 +258,9 @@ static const char *received; /* the `list received` reply, or NULL for none */
 static const char *imported;  /* an `add import` reply in place of the node's, or NULL */
 /* And for the page from 256, sec 991, or NULL. */
 static const char *imported_next;
+/* WHAT THE VIEW SAID WHEN ITS SECOND PAGE WAS ASKED FOR (sec 1705). */
+static QWidget *importing_view;
+static QString said_between;
 /* A reply in place of the node's to one line exactly, or NULL (sec 987). */
 static const char *canned_line, *canned_reply;
 static unsigned asked;
@@ -416,8 +419,11 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 		list_asks++;
 	if (quiet)
 		return 0;
-	if (imported_next && !strncmp(line, "add import ", 11u) && strstr(line, " 256 /"))
+	if (imported_next && !strncmp(line, "add import ", 11u) && strstr(line, " 256 /")) {
+		if (importing_view)
+			said_between = static_cast<fzn_notebook_view *>(importing_view)->status();
 		return (size_t)snprintf(reply, cap, "%s\n", imported_next);
+	}
 	if (imported && !strncmp(line, "add import ", 11u))
 		return (size_t)snprintf(reply, cap, "%s\n", imported);
 	if (canned_line && !strcmp(line, canned_line))
@@ -1858,6 +1864,14 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	                         == QStringLiteral("2 could not be imported: first (not readable), "
 	                                           "second (too long)"),
 	      "an import of two pages is said as one, its counts summed");
+	importing_view = &w;
+	said_between.clear();
+	{
+		CHECK(w.import_file(QString::fromLatin1(path)) && said_between == "Importing: 251 read so far..."
+		              && !w.status().startsWith("Importing"),
+		      "between pages the import said nothing of how far it had got, or left it said");
+	}
+	importing_view = nullptr;
 	imported_next = NULL;
 	imported = "ok 2 0 0 0 0 1 0 0";
 	CHECK(w.import_file(QString::fromLatin1(path))

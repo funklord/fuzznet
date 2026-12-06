@@ -85977,3 +85977,14 @@ device is waiting to join." The list, its heading and its two answers
 now show while a device waits; Refresh stays, the way to look again.
 The hosts found on the network already worked this way. `devices_view_test`
 (39). Sabotage: one entry, caught.
+
+**Long work in a view, seen: an import between its pages.** The progress
+rule asks for any long work, and the notebook's import ran its pages --
+8000 notes are 32 pages and some 25 s (sec 991) -- in one loop on the
+GUI's thread, the window frozen and saying nothing. Between pages it now
+says how many entries it has read so far and is painted again; the
+person's input is held until the import is done, so nothing they do
+re-enters one half made. It stays one call returning its outcome, as
+fuzzypickles and the tests use it; a dialog was not the answer (the views
+ask inline). The list refreshed after says its own status in its place.
+`notebook_view_test` (1289). Sabotage: one entry, caught.
