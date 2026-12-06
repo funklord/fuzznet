@@ -62,6 +62,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
 	CHECK(v.summary() == "Working: 2 things on 2 devices" && v.status() == "Working: 2 things on 2 devices.",
 	      "the quiet summary did not say how much runs where");
+	fzn_test_shot(&v, "work_view");
 	/* A SIBLING NOT REACHED, said and not left out. */
 	laptop_gone = 1;
 	CHECK(v.refresh() && v.rows().value(2) == "laptop" && v.rows().value(3) == "  Not reached"
@@ -74,7 +75,6 @@ int main(int argc, char **argv)
 	              && v.rows() == QStringList({ "This device", "  Nothing running", "laptop", "  Nothing running" }),
 	      "nothing running was not said, or left a summary to show");
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
-	fzn_test_shot(&v, "work_view");
 	if (failures) {
 		fprintf(stderr, "gui work_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

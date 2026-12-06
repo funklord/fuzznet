@@ -34,7 +34,11 @@ static inline void fzn_test_shot(QWidget *view, const char *name)
 	view->show();
 	QCoreApplication::processEvents();
 	(void)view->grab().save(QString::fromUtf8(dir) + QLatin1Char('/') + QString::fromUtf8(name) + "-320.png");
-	view->resize(900, height < 560 ? height : 560);
+	/* AND AS TALL AS IT NEEDS AT A DESKTOP'S WIDTH: capped, a view with
+	 * its expanders open squeezed its list to its least and read as a
+	 * fault in the location view. */
+	const int wide_needed = view->hasHeightForWidth() ? view->heightForWidth(900) : view->sizeHint().height();
+	view->resize(900, wide_needed > 480 ? wide_needed : 480);
 	QCoreApplication::processEvents();
 	(void)view->grab().save(QString::fromUtf8(dir) + QLatin1Char('/') + QString::fromUtf8(name) + "-wide.png");
 	view->resize(was);
