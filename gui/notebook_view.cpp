@@ -21,6 +21,7 @@ extern "C" {
 #include "../pim/mail.h"
 }
 
+#include <QThread>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -3363,16 +3364,50 @@ bool fzn_notebook_view::attach_file(const QString &path)
 		fail(QStringLiteral("The file could not be read: %1").arg(fzn_picked_name(path)));
 		return false;
 	}
-	/* `ok REF private|public`, then the attachment under the folder open,
+	/* TAKEN A STEP AT A TIME (sec 1707), how far said as it goes, the
+	 * person's input held: put in one request a film held the node and this
+	 * window as long as it took. A node that will not is asked the old way,
+	 * `ok REF private|public`. Then the attachment under the folder open,
 	 * titled by the file's name. */
-	if (ask(QStringLiteral("put file %1").arg(node_path), &put) != 1
-	    || (w = put.split(QLatin1Char(' '))).value(0).length() != 144) {
-		fail(QStringLiteral("The file was not taken: %1").arg(put));
-		return false;
+	QByteArray ref;
+	{
+		const QByteArray at = node_path.toUtf8();
+		fzn_rpc_blob_add_progress_t p;
+
+		if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE)
+		    != FZN_RPC_OK) {
+			if (ask(QStringLiteral("put file %1").arg(node_path), &put) != 1
+			    || (w = put.split(QLatin1Char(' '))).value(0).length() != 144) {
+				fail(QStringLiteral("The file was not taken: %1").arg(put));
+				return false;
+			}
+			ref = QByteArray::fromHex(w.value(0).toLatin1());
+		}
+		while (ref.isEmpty()) {
+			if (fzn_rpc_blob_add_poll(&m_rpc->c, &p) != FZN_RPC_OK || p.state == FZN_RPC_BLOB_ADD_FAILED
+			    || p.state == FZN_RPC_BLOB_ADD_NONE) {
+				fail(QStringLiteral("The file was not taken: %1")
+				             .arg(p.state == FZN_RPC_BLOB_ADD_FAILED ? QString::fromUtf8(p.why) : refused_words(m_rpc)));
+				return false;
+			}
+			if (p.state == FZN_RPC_BLOB_ADD_DONE) {
+				char length[8];
+
+				for (int i = 0; i < 8; i++)
+					length[i] = (char)(p.added.byte_len >> (56 - 8 * i));
+				ref = QByteArray((const char *)p.added.root, 32) + QByteArray((const char *)p.added.key, 32)
+				      + QByteArray(length, 8);
+				break;
+			}
+			set_status(QStringLiteral("Taking %1: %2%...")
+			                   .arg(fzn_picked_name(path))
+			                   .arg(p.total ? p.done * 100u / p.total : 0u));
+			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+			QThread::msleep(100);
+		}
 	}
 	/* THE ATTACHMENT THROUGH THE TYPED CLIENT, sec 1220. */
 	{
-		const QByteArray ref = QByteArray::fromHex(w.value(0).toLatin1());
 		const QByteArray parent = QByteArray::fromHex(parent_id().toLatin1());
 		const QByteArray title = fzn_picked_name(path).toUtf8();
 		uint8_t id[32];

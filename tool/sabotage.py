@@ -23477,6 +23477,20 @@ SABOTAGES = [
 		"a check in slices says nothing of how far it has got -- sec 1708",
 	),
 	(
+		"notebook-view-attach-length-reversed",
+		"gui/notebook_view.cpp",
+		"\t\t\t\t\tlength[i] = (char)(p.added.byte_len >> (56 - 8 * i));\n",
+		"\t\t\t\t\tlength[i] = (char)(p.added.byte_len >> (8 * i));\n",
+		"an attachment taken a step at a time is filed under a wrong reference -- sec 1707",
+	),
+	(
+		"notebook-view-attach-silent",
+		"gui/notebook_view.cpp",
+		"\t\t\tset_status(QStringLiteral(\"Taking %1: %2%...\")\n",
+		"\t\t\tif (0) set_status(QStringLiteral(\"Taking %1: %2%...\")\n",
+		"a file being attached says nothing of how far it has got -- sec 1707",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

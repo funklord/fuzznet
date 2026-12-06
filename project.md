@@ -86112,3 +86112,12 @@ two test loops unbounded, which now are.
 **And the conversation's save** pages through `fzn_rpc_blob_export_part`
 as the library's does (sec 1706): it was the one view left exporting a
 whole file in one request.
+
+**A note's attachment taken a step at a time too** (sec 1707). The
+notebook put a file in one `put file` before attaching it -- the one add
+left whole, as fuzzypickles found moving their terminal onto the stepped
+forms. It now begins a put, says how far as it goes, and attaches the
+reference it ends with, asking the old way of a node that will not.
+`notebook_view_test` (1289): taken a step at a time, said, and filed
+under the reference the fetch then asks by. Sabotage: two entries,
+caught.

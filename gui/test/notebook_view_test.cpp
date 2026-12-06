@@ -258,6 +258,9 @@ static const char *received; /* the `list received` reply, or NULL for none */
 static const char *imported;  /* an `add import` reply in place of the node's, or NULL */
 /* And for the page from 256, sec 991, or NULL. */
 static const char *imported_next;
+/* A PUT A STEP AT A TIME (sec 1707): its answer when done, asks, and how many. */
+static char put_done[260];
+static int put_asked_after, puts_stepped;
 /* WHAT THE VIEW SAID WHEN ITS SECOND PAGE WAS ASKED FOR (sec 1705). */
 static QWidget *importing_view;
 static QString said_between;
@@ -428,6 +431,24 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "%s\n", imported);
 	if (canned_line && !strcmp(line, canned_line))
 		return (size_t)snprintf(reply, cap, "%s\n", canned_reply);
+	/* A PUT A STEP AT A TIME (sec 1707): the canned put's answer given
+	 * once it is asked after, running first; a staged copy read as begun. */
+	if (!strncmp(line, "add put ", 8) && canned_reply
+	    && ((canned_line && !strcmp(line + 8, canned_line + 9)) || strstr(line, "/attach-"))) {
+		if (strstr(line, "/attach-"))
+			read_staged(line + 8);
+		snprintf(put_done, sizeof(put_done), "ok done %s", canned_reply + 3);
+		put_asked_after = 0;
+		puts_stepped++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "get put") && put_done[0]) {
+		if (put_asked_after++ == 0)
+			return (size_t)snprintf(reply, cap, "ok running 3 10 x\n");
+		if (importing_view)
+			said_between = static_cast<fzn_notebook_view *>(importing_view)->status();
+		return (size_t)snprintf(reply, cap, "%s\n", put_done);
+	}
 	/* A PHONE'S PICKED FILE, staged (sec 1532): the copy read, put. */
 	if (!strncmp(line, "put file ", 9) && strstr(line, "/attach-") && canned_reply) {
 		read_staged(line + 9);
@@ -2341,10 +2362,14 @@ static void test_a_file_is_attached_fetched_and_saved(void)
 	snprintf(put_reply, sizeof(put_reply), "ok %s private", REF);
 	canned_line = "put file /tmp/film.mkv";
 	canned_reply = put_reply;
-	CHECK(w.attach_file(QStringLiteral("/tmp/film.mkv"))
+	puts_stepped = 0;
+	importing_view = &w;
+	said_between.clear();
+	CHECK(w.attach_file(QStringLiteral("/tmp/film.mkv")) && said_between == "Taking film.mkv: 30%..."
 	              && w.listed_texts().contains(QStringLiteral("film.mkv"))
-	              && w.title_text() == QStringLiteral("film.mkv"),
-	      "a file put was not attached in the folder by its name");
+	              && w.title_text() == QStringLiteral("film.mkv") && puts_stepped == 1 && put_asked_after == 2,
+	      "a file was not taken a step at a time, how far said, and attached in the folder by its name");
+	importing_view = nullptr;
 	CHECK(w.status().contains(QStringLiteral("not here")),
 	      "an attachment whose file is not here did not say so");
 	/* A PHONE'S PICKED FILE (sec 1532), attached from a staged copy under
