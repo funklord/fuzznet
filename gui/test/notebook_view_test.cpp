@@ -1679,12 +1679,20 @@ static void test_sharing_is_warned_before_and_said_after(void)
 	fzn_notebook_view w(node_ask, nullptr);
 
 	w.set_log([&log](const QString &l) { log << l; });
-	CHECK(w.warning().contains(QStringLiteral("stays with them")),
-	      "the un-share warning is on screen before anybody shares");
+	/* SHARING, ITS WARNING WITH IT, where there is something to share
+	 * (sec 1705's second pass): nothing chosen, no row. */
+	CHECK(w.warning().isEmpty() && w.findChild<QWidget *>(QStringLiteral("share_bar"))->isHidden()
+	              && w.findChild<QWidget *>(QStringLiteral("history_bar"))->isHidden()
+	              && w.findChild<QWidget *>(QStringLiteral("item_bar"))->isHidden(),
+	      "sharing, history or a list's items offered with nothing chosen");
 	CHECK(w.new_folder(QStringLiteral("trip")), "fixture: a folder");
 	note = w.listed_ids().value(0);
 	CHECK(w.open_note(note) && w.shared_with() == QStringLiteral("Not shared."),
 	      "an unshared folder says so");
+	CHECK(w.warning().contains(QStringLiteral("stays with them"))
+	              && !w.findChild<QWidget *>(QStringLiteral("share_bar"))->isHidden()
+	              && w.findChild<QWidget *>(QStringLiteral("item_bar"))->isHidden(),
+	      "the un-share warning is not on screen before anybody shares, or a folder offered a list's items");
 	CHECK(w.share_with(QStringLiteral("carol"))
 	              && w.shared_with() == QStringLiteral("Shared with carol."),
 	      "shared, and the widget says with whom");
@@ -1877,6 +1885,9 @@ static void test_a_checklist_is_lines_ticked_one_at_a_time(void)
 
 	CHECK(w.new_list(QStringLiteral("shopping")) && w.title_text() == QStringLiteral("shopping"),
 	      "a checklist is made and opened");
+	CHECK(!w.findChild<QWidget *>(QStringLiteral("item_bar"))->isHidden()
+	              && !w.findChild<QWidget *>(QStringLiteral("history_bar"))->isHidden(),
+	      "an open checklist did not offer its items, or its history");
 	CHECK(w.add_item(QStringLiteral("milk, two pints")) && w.add_item(QStringLiteral("eggs")),
 	      "two items are added");
 	CHECK(w.body_text() == QStringLiteral("[ ] milk, two pints\n[ ] eggs"),

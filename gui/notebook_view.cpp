@@ -1372,12 +1372,26 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	outer->addWidget(m_fields_area, 1);
 	outer->addWidget(m_fields_bar);
 	outer->addWidget(m_parts_bar);
-	outer->addLayout(history_row);
-	outer->addLayout(item_row);
+	/* A ROW WHERE WHAT IT ACTS ON IS (sec 1705's second pass): history
+	 * and sharing while a note or folder is open, a checklist's items
+	 * while a list is -- as the fields and attachments already were.
+	 * Shown always, greyed, they made a phone's notebook 957 px tall,
+	 * most of it buttons that could do nothing. */
+	m_history_bar = new QWidget(this);
+	m_history_bar->setObjectName(QStringLiteral("history_bar"));
+	m_history_bar->setLayout(history_row);
+	m_item_bar = new QWidget(this);
+	m_item_bar->setObjectName(QStringLiteral("item_bar"));
+	m_item_bar->setLayout(item_row);
+	m_share_bar = new QWidget(this);
+	m_share_bar->setObjectName(QStringLiteral("share_bar"));
+	m_share_bar->setLayout(share_row);
+	outer->addWidget(m_history_bar);
+	outer->addWidget(m_item_bar);
 	outer->addLayout(edit_row);
 	outer->addWidget(m_folder_row);
 	outer->addWidget(m_warning);
-	outer->addLayout(share_row);
+	outer->addWidget(m_share_bar);
 	outer->addWidget(m_shared_with);
 
 	connect(m_trees, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
@@ -2489,7 +2503,10 @@ void fzn_notebook_view::refresh_note()
 	m_share->setEnabled(editing && have);
 	m_unshare->setEnabled(editing && have);
 	m_share_to->setEnabled(editing);
-	m_warning->setVisible(editing);
+	m_warning->setVisible(editing && have);
+	m_share_bar->setVisible(editing && have);
+	m_item_bar->setVisible(editing && have && m_is_list);
+	m_history_bar->setVisible(have);
 }
 
 /* ---- history, sec 603 ------------------------------------------------------ */

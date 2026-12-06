@@ -7516,7 +7516,7 @@ SABOTAGES = [
 	(
 		"notebook-view-warns-before-sharing",
 		"gui/notebook_view.cpp",
-		"\tm_warning->setVisible(editing);\n",
+		"\tm_warning->setVisible(editing && have);\n",
 		"\tm_warning->setVisible(false);\n",
 		"the un-share warning is not on screen when somebody shares -- sec 439",
 	),
@@ -23314,6 +23314,27 @@ SABOTAGES = [
 		"\t\t\t            .arg(said.size() > 40 ? said.left(24) + QStringLiteral(\"...\") + said.right(12) : said)",
 		"\t\t\t            .arg(said)",
 		"a name too long for the library said whole, running past a phone's edge -- sec 1705",
+	),
+	(
+		"notebook-view-share-row-always",
+		"gui/notebook_view.cpp",
+		"\tm_share_bar->setVisible(editing && have);\n",
+		"\tm_share_bar->setVisible(editing);\n",
+		"sharing offered greyed with nothing chosen -- sec 1705",
+	),
+	(
+		"notebook-view-item-row-always",
+		"gui/notebook_view.cpp",
+		"\tm_item_bar->setVisible(editing && have && m_is_list);\n",
+		"\tm_item_bar->setVisible(editing);\n",
+		"a list's items offered greyed in a folder -- sec 1705",
+	),
+	(
+		"notebook-view-item-row-never",
+		"gui/notebook_view.cpp",
+		"\tm_item_bar->setVisible(editing && have && m_is_list);\n",
+		"\tm_item_bar->setVisible(false);\n",
+		"an open checklist offers no way to add an item -- sec 1705",
 	),
 	(
 		"search-view-phone-when-kept",

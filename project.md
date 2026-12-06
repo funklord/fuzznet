@@ -85939,3 +85939,14 @@ name is longer than the library keeps, the view said the whole name --
 one word no line can wrap -- and on a phone it ran past the edge. It now
 says its first 24 characters and last 12. `library_view_test` (72).
 Sabotage: one entry, caught.
+
+**The second pass: a row where what it acts on is.** Rendered with data
+at 320 px, the notebook was 957 px tall, most of it buttons greyed for
+want of a note. Following the view's own fields and attachments bars,
+history and sharing now show while a note or folder is open, and a
+checklist's items while a list is; nothing is removed, and each row is
+there whenever it can act. The sharing warning comes with sharing: with
+nothing chosen there is nothing it could warn about (its test, which had
+asked for it on an empty notebook, now asks for it once a folder is
+open). 728 px. `notebook_view_test` (1288). Sabotage: three entries, and
+the warning's re-spelled, all caught.

@@ -321,6 +321,8 @@ private:
 	/* A MAIL's ATTACHMENTS, sec 1643: chosen, then saved; listed again
 	 * only when another note opens, so a refresh keeps the choice. */
 	QWidget *m_parts_bar;
+	/* Rows shown where what they act on is, sec 1705. */
+	QWidget *m_history_bar = nullptr, *m_item_bar = nullptr, *m_share_bar = nullptr;
 	QComboBox *m_parts;
 	QPushButton *m_save_part;
 	QPushButton *m_import_part;
