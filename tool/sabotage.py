@@ -23372,6 +23372,13 @@ SABOTAGES = [
 		"a long import stands silent between its pages -- sec 1705",
 	),
 	(
+		"library-view-save-silent",
+		"gui/library_view.cpp",
+		"\t\tm_status->setText(tr(\"Saving %1: %2 so far...\").arg(chosen_name(), fzn_size_words(at)));\n",
+		"",
+		"a long save stands silent between its slices -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

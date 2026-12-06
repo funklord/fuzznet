@@ -74,6 +74,10 @@ static char shares[200] = "ok 0 0";
 static QStringList catalogued;
 #define ADDED "add0000000000000000000000000000000000000000000000000000000000001"
 
+/* WHAT THE VIEW SAID AS ITS SECOND SLICE WAS ASKED FOR (sec 1705). */
+static fzn_library_view *saving_view;
+static QString said_saving;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -86,6 +90,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		unsigned long long off, n;
 		if (sscanf(line, "get file %64s %llu %llu %199s", hex, &off, &n, path) == 4) {
 			const bool movie = !strcmp(hex, MOVIE);
+			/* THE PLAY CALL ALSO READS NEAR THE END, so the first ask is
+			 * not the first slice: kept is what was said as one came. */
+			if (movie && saving_view && saving_view->status().startsWith("Saving"))
+				said_saving = saving_view->status();
 			if (movie && off + n > MOVIE_REACHED)
 				return (size_t)snprintf(reply, cap, "error the fetch has not reached that range yet\n");
 			QFile out(QString::fromUtf8(path));
@@ -536,11 +544,15 @@ int main(int argc, char **argv)
 			if (v.rows()[r].startsWith("movie.mkv"))
 				movie = r;
 		v.select(movie);
+		saving_view = &v;
 		CHECK(!v.detail().contains("Held by"), "a claimant that is not hex was read as a host");
 		CHECK(movie >= 0 && v.save_to(to) && QFileInfo(to).size() == (qint64)MOVIE_REACHED
 		              && QFileInfo(to).permissions() == (QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser)
 		              && v.status().contains("that has arrived"),
 		      "the playable part of a file arriving was not saved, private, as far as it had come");
+		CHECK(said_saving.startsWith("Saving movie.mkv: ") && said_saving.endsWith(" so far..."),
+		      "a long save said nothing of how far it had got between its slices");
+		saving_view = nullptr;
 		QFile::remove(to);
 	}
 	/* A NAME TOO LONG FOR THE LIBRARY, refused before its bytes are stored. */

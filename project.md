@@ -85988,3 +85988,12 @@ re-enters one half made. It stays one call returning its outcome, as
 fuzzypickles and the tests use it; a dialog was not the answer (the views
 ask inline). The list refreshed after says its own status in its place.
 `notebook_view_test` (1289). Sabotage: one entry, caught.
+
+
+**And a save between its slices.** The library saves a file still
+arriving, or to a phone's picked place, slice by slice -- a film is
+thousands -- in the same kind of loop. It now says how much is saved so
+far between slices, in its own status rather than the host's notice: a
+count, not an act. `library_view_test` (73). Sabotage: one entry, caught.
+Not yet looked at: a file held whole is saved by one export request, the
+node writing it all, which for a large file may hold both sides as long.

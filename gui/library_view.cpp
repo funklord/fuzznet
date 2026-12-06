@@ -17,6 +17,7 @@ extern "C" {
 #include "../local/rpc_encoding.h"
 }
 
+#include <QCoreApplication>
 #include <QByteArray>
 #include <QComboBox>
 #include <QLineEdit>
@@ -761,6 +762,12 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 			whole = !slice->underrun && slice->complete;
 			break;
 		}
+		/* HOW MUCH IS SAVED, slice by slice (sec 1705: long work seen): a
+		 * film is thousands of slices, and the window stood frozen through
+		 * them. Painted again with the count; the person's input held
+		 * until it is done. Not the host's notice: a count, not an act. */
+		m_status->setText(tr("Saving %1: %2 so far...").arg(chosen_name(), fzn_size_words(at)));
+		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 	}
 	out.close();
 	delete slice;
