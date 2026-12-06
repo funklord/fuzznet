@@ -86031,3 +86031,37 @@ request. Its root hashes every byte, so paging means carrying a
 half-built tree and store across requests, or running it as a job of the
 work view's -- to be designed; `fzn_rpc_blob_add` stays synchronous for
 its callers.
+
+## 1707. A large file taken in a step at a time, 2026-12-06
+
+Sec 1706's next. **Measured** on `fuzznetd`: `put file` of 512 MB was one
+request of 15.3 s, the node answering nobody throughout (the longest wait
+for `get version` was the whole 15.3 s), and the library view frozen as
+long. A put is two passes over every leaf -- sealed and hashed for the
+root, then placed under the root's name -- so it cannot be paged from the
+client the way an export is: the root needs every byte first.
+
+**Built.** `put_under` is now `fzn_node_files_put_begin`, `_step` (a budget
+of leaves), `_progress` and `_cancel` over a state the files store keeps
+between steps; `put file` runs the steps without a budget, unchanged. One
+at a time, the working names being fixed: a second put, either kind, is
+refused BUSY. The state has its own bitmap -- the static one is reused by
+every read of a held file, which may now run between two steps.
+`fuzznetd` answers `add put PATH [public]` (begun), `get put` (`running
+DONE TOTAL NAME`, `done REF TIER`, `failed WHY`, `none`) and `remove put`
+(cancelled), this user's alone; its loop steps the put 50 ms a pass and
+does not wait on its poll while one runs, keeps the finished reference
+as a put's is, and lists it among the jobs as `adding`. The client calls
+are `fzn_rpc_blob_add_begin`, `_poll` and `_cancel`; `fzn_rpc_blob_add`
+stays. The library view adds a file this way and says how far as it
+goes, asking the old way of a node that will not.
+
+**Measured after:** 512 MB stepped took 15.0 s, and the longest wait for
+another caller was **0.05 s**.
+
+`files_test` (152): stepped 100 leaves at a time with a read of another
+store between steps, the same blob as the put in one call; a second
+refused; cancelled half way, nothing left; let go while running, the
+directory empty. All 36 earlier sabotage entries on `node/files.c` run
+again over the split, all caught. `library_view_test` (75). `live_keep`
+phase j. Sabotage: six new entries, one re-spelled, all caught.

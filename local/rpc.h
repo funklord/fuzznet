@@ -232,6 +232,28 @@ int fzn_rpc_blob_fetch_ref(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LE
 /* `key` NULL exports a blob this host can open without being told one. */
 int fzn_rpc_blob_export(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const uint8_t *key,
                          const char *path, size_t path_len, fzn_rpc_blob_export_resp_t *out);
+/* A FILE ADDED A STEP AT A TIME, sec 1707: begun, then polled until it is
+ * DONE (`added` its reference, as fzn_rpc_blob_add answers) or FAILED
+ * (`why`); RUNNING says how far, leaves of both passes. One at a time on a
+ * node; the file at `path` must stay until it is done. NONE when nothing
+ * was begun, or it was cancelled. */
+enum {
+	FZN_RPC_BLOB_ADD_NONE = 0,
+	FZN_RPC_BLOB_ADD_RUNNING = 1,
+	FZN_RPC_BLOB_ADD_DONE = 2,
+	FZN_RPC_BLOB_ADD_FAILED = 3
+};
+typedef struct fzn_rpc_blob_add_progress {
+	int state;
+	uint64_t done, total;
+	char name[256];
+	char why[128];
+	fzn_rpc_blob_add_resp_t added;
+} fzn_rpc_blob_add_progress_t;
+int fzn_rpc_blob_add_begin(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier);
+int fzn_rpc_blob_add_poll(fzn_rpc_t *c, fzn_rpc_blob_add_progress_t *out);
+int fzn_rpc_blob_add_cancel(fzn_rpc_t *c);
+
 /* ONE PART OF AN EXPORT, sec 1706: up to FZN_RPC_BLOB_EXPORT_PART bytes
  * from `offset`, the first part a new file at `path` and each after it
  * continuing it, so a large file goes out a part a request and the node

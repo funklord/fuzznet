@@ -1458,6 +1458,78 @@ int main(void)
 		              && fzn_node_files_put(&F, src_path, &big) == FZN_NODE_FILES_OK
 		              && fzn_node_files_init(&B, dir_b, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK,
 		      "fixture: A holds a file of 301 leaves, B an empty store");
+		/* A PUT A STEP AT A TIME (sec 1707): 301 leaves 100 at a time, both
+		 * passes counted; a second begun meanwhile refused; the same blob
+		 * as the put in one call under the same key; and one cancelled half
+		 * way leaving no working file, another begun after it. */
+		{
+			static fzn_node_files_t E, G;
+			char dir_e[160], dir_g[160], e_out[160], work[200];
+			uint8_t key[FZN_BLOB_KEY_LEN];
+			fzn_node_file_ref_t by_steps, whole_put, none;
+			uint64_t done = 0, of = 0;
+			int finished = 0, steps = 0;
+			fzn_node_files_err_t e = FZN_NODE_FILES_OK;
+			struct stat st;
+
+			memset(key, 0x5a, sizeof(key));
+			(void)snprintf(dir_e, sizeof(dir_e), "%s/e", top);
+			(void)snprintf(dir_g, sizeof(dir_g), "%s/g", top);
+			(void)snprintf(e_out, sizeof(e_out), "%s/e_out", top);
+			(void)snprintf(work, sizeof(work), "%s/put", dir_e);
+			CHECK(fzn_node_files_init(&E, dir_e, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK
+			              && fzn_node_files_init(&G, dir_g, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK
+			              && fzn_node_files_put_keyed(&G, src_path, key, &whole_put) == FZN_NODE_FILES_OK,
+			      "fixture: two stores, one holding the file put in one call");
+			CHECK(fzn_node_files_put_begin(&E, src_path, key) == FZN_NODE_FILES_OK
+			              && fzn_node_files_put_begin(&E, src_path, key) == FZN_NODE_FILES_ERR_BUSY
+			              && fzn_node_files_put(&E, src_path, &none) == FZN_NODE_FILES_ERR_BUSY,
+			      "a second put was begun while one ran");
+			while (e == FZN_NODE_FILES_OK && !finished && steps < 100) {
+				e = fzn_node_files_put_step(&E, 100u, &finished, &by_steps);
+				steps++;
+				/* A READ OF A HELD FILE BETWEEN STEPS, which reuses the
+				 * static bitmap the put must not share. */
+				{
+					fzn_node_file_status_t between;
+					(void)fzn_node_files_status(&G, whole_put.root, &between);
+				}
+				if (steps == 1)
+					fzn_node_files_put_progress(&E, &done, &of);
+			}
+			CHECK(e == FZN_NODE_FILES_OK && finished && done == 100u && of == 602u && steps > 3
+			              && memcmp(by_steps.root, whole_put.root, FZN_BLOB_HASH_LEN) == 0
+			              && by_steps.length == whole_put.length
+			              && fzn_node_files_export(&E, &by_steps, e_out) == FZN_NODE_FILES_OK
+			              && same_files(src_path, e_out),
+			      "a put a step at a time was not the blob the put in one call makes, or its steps miscounted");
+			if (failures)
+				fprintf(stderr, "    e=%d finished=%d done=%llu of=%llu steps=%d same=%d\n", (int)e, finished,
+				        (unsigned long long)done, (unsigned long long)of, steps,
+				        memcmp(by_steps.root, whole_put.root, FZN_BLOB_HASH_LEN) == 0);
+			(void)remove(e_out);
+			fzn_node_files_put_progress(&E, &done, &of);
+			CHECK(done == 0u && of == 0u, "a finished put still said progress");
+			finished = 0;
+			CHECK(fzn_node_files_put_begin(&E, src_path, NULL) == FZN_NODE_FILES_OK
+			              && fzn_node_files_put_step(&E, 50u, &finished, &none) == FZN_NODE_FILES_OK
+			              && !finished && stat(work, &st) != 0,
+			      "fixture: a second put half way through its first pass");
+			fzn_node_files_put_cancel(&E);
+			{
+				char tree[210];
+				(void)snprintf(tree, sizeof(tree), "%s/put.tree", dir_e);
+				CHECK(stat(tree, &st) != 0 && fzn_node_files_put_begin(&E, src_path, NULL) == FZN_NODE_FILES_OK,
+				      "a cancelled put left its working file, or no other could begin");
+			}
+			/* LET GO WITH A PUT RUNNING: its working files go too. */
+			fzn_node_files_release(&E);
+			(void)fzn_node_files_remove(&E, by_steps.root);
+			(void)fzn_node_files_remove(&G, whole_put.root);
+			fzn_node_files_release(&G);
+			CHECK(entries(dir_e) == 0u && rmdir(dir_e) == 0 && entries(dir_g) == 0u && rmdir(dir_g) == 0,
+			      "a store let go with a put running kept its working files, or a blob was left");
+		}
 		CHECK(fzn_node_files_fetch(&B, big.root, peer_ask, &a_peer, 1000u, &placed)
 		              == FZN_NODE_FILES_ERR_ABSENT,
 		      "a file never wanted was fetched");

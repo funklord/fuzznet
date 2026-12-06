@@ -38,6 +38,7 @@ class QLineEdit;
 class QPushButton;
 class QResizeEvent;
 class QTableWidget;
+struct fzn_rpc_blob_add_resp;
 struct fzn_gui_rpc;
 
 class fzn_library_view : public QWidget {
@@ -121,6 +122,7 @@ protected:
 	void resizeEvent(QResizeEvent *event) override;
 
 private:
+	QString add_stepped(const QByteArray &at, const QString &name, struct fzn_rpc_blob_add_resp *stored);
 	void say(const QString &line);
 	bool save_slices(const QByteArray &root, const QString &path);
 	void read_detail();

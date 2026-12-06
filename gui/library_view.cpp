@@ -17,6 +17,7 @@ extern "C" {
 #include "../local/rpc_encoding.h"
 }
 
+#include <QThread>
 #include <QCoreApplication>
 #include <QByteArray>
 #include <QComboBox>
@@ -270,11 +271,12 @@ int fzn_library_view::add_files(const QStringList &paths)
 		}
 		const QByteArray at = (picked ? staged.fileName() : path).toUtf8();
 
-		if (fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &stored)
-		    != FZN_RPC_OK) {
-			say(tr("%1 was not added: %2")
-			                          .arg(QString::fromUtf8(name), QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-			break;
+		{
+			const QString why = add_stepped(at, QString::fromUtf8(name), &stored);
+			if (!why.isEmpty()) {
+				say(tr("%1 was not added: %2").arg(QString::fromUtf8(name), why));
+				break;
+			}
 		}
 		memset(&entry, 0, sizeof(entry));
 		memcpy(entry.root, stored.root, sizeof(entry.root));
@@ -742,6 +744,41 @@ bool fzn_library_view::save_to(const QString &path)
 	QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 	say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), path));
 	return true;
+}
+
+/* How often a file being added is asked after, sec 1707. */
+#define ADD_POLL_MS 100u
+
+/* A FILE ADDED A STEP AT A TIME, sec 1707: put in one request, 512 MB
+ * held the node 13 s and this window as long. The node takes it in over
+ * its rounds; how far it has got is said here as it goes, the person's
+ * input held until it is done, the staged copy kept that long. A node
+ * that cannot -- one without the verb, or adding another -- is asked the
+ * old way. Empty when added, otherwise why not. */
+QString fzn_library_view::add_stepped(const QByteArray &at, const QString &name, fzn_rpc_blob_add_resp_t *stored)
+{
+	fzn_rpc_blob_add_progress_t p;
+
+	if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE) != FZN_RPC_OK)
+		return fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, stored)
+		                       == FZN_RPC_OK
+		               ? QString()
+		               : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+	for (;;) {
+		if (fzn_rpc_blob_add_poll(&m_rpc->c, &p) != FZN_RPC_OK)
+			return QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+		if (p.state == FZN_RPC_BLOB_ADD_DONE) {
+			*stored = p.added;
+			return QString();
+		}
+		if (p.state == FZN_RPC_BLOB_ADD_FAILED)
+			return QString::fromUtf8(p.why);
+		if (p.state != FZN_RPC_BLOB_ADD_RUNNING)
+			return tr("the node let it go before it was added");
+		m_status->setText(tr("Adding %1: %2%...").arg(name).arg(p.total ? p.done * 100u / p.total : 0u));
+		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+		QThread::msleep(ADD_POLL_MS);
+	}
 }
 
 /* THE PLAYABLE PART, in order from the start, until the read catches the

@@ -1662,6 +1662,61 @@ static int node_file_put(fzn_rpc_t *c, const char *path, size_t path_len, uint8_
 	return FZN_RPC_OK;
 }
 
+/* A PUT A STEP AT A TIME, sec 1707: `add put PATH [public]` begins it,
+ * `get put` says how far or what it came to, `remove put` cancels it. */
+static int node_file_put_begin(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier) {
+	if (tier != FZN_RPC_BLOB_TIER_PUBLIC && tier != FZN_RPC_BLOB_TIER_PRIVATE) return encode_failed(c);
+	char full[FZN_REQUEST_MAX];
+	if (!node_abs_path(path, path_len, full, sizeof full) ||
+	    (path_len >= 7 && memcmp(path + path_len - 7, " public", 7) == 0))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the node cannot take that path");
+	char arg[FZN_REQUEST_MAX];
+	const int arg_len = snprintf(arg, sizeof arg, "put %s%s", full,
+	                             tier == FZN_RPC_BLOB_TIER_PUBLIC ? " public" : "");
+	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+}
+
+static int node_file_put_poll(fzn_rpc_t *c, fzn_rpc_blob_add_progress_t *out) {
+	memset(out, 0, sizeof(*out));
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", "put", 3u, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len == 4 && !memcmp(rest, "none", 4)) {
+		out->state = FZN_RPC_BLOB_ADD_NONE;
+		return FZN_RPC_OK;
+	}
+	if (rest_len > 7 && !memcmp(rest, "failed ", 7)) {
+		out->state = FZN_RPC_BLOB_ADD_FAILED;
+		snprintf(out->why, sizeof out->why, "%.*s", (int)(rest_len - 7), rest + 7);
+		return FZN_RPC_OK;
+	}
+	if (rest_len > 8 && !memcmp(rest, "running ", 8)) {
+		char line[FZN_REQUEST_MAX];
+		unsigned long long done = 0, total = 0;
+		int name_at = 0;
+		snprintf(line, sizeof line, "%.*s", (int)(rest_len - 8), rest + 8);
+		if (sscanf(line, "%llu %llu %n", &done, &total, &name_at) < 2 || done > total) return unreadable(c);
+		out->state = FZN_RPC_BLOB_ADD_RUNNING;
+		out->done = done;
+		out->total = total;
+		snprintf(out->name, sizeof out->name, "%s", line + name_at);
+		return FZN_RPC_OK;
+	}
+	/* `done REF TIER`, as `put file` answers it. */
+	if (rest_len < 5 + 145 || memcmp(rest, "done ", 5) || rest[5 + 144] != ' ' ||
+	    !node_ref(rest + 5, 144, out->added.root, out->added.key, &out->added.byte_len))
+		return unreadable(c);
+	const int public_ = rest_len == 5 + 151 && !memcmp(rest + 5 + 145, "public", 6);
+	if (!public_ && !(rest_len == 5 + 152 && !memcmp(rest + 5 + 145, "private", 7))) return unreadable(c);
+	out->state = FZN_RPC_BLOB_ADD_DONE;
+	out->added.leaf_count = (out->added.byte_len + 1023u) / 1024u; /* FZN_BLOB_LEAF_SIZE */
+	return FZN_RPC_OK;
+}
+
 /* `get file REF PATH`: written out. The reference is this node's own
  * (`get reference ROOT`) when no key is given, and otherwise the root and
  * key given with the length from the file's status. */
@@ -5096,6 +5151,20 @@ int fzn_rpc_blob_export_part(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_
                              const char *path, size_t path_len, uint64_t offset, uint64_t *next,
                              fzn_rpc_blob_export_resp_t *out) {
 	return node_file_export_part(c, root, key, path, path_len, offset, next, out);
+}
+
+int fzn_rpc_blob_add_begin(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier) {
+	return node_file_put_begin(c, path, path_len, tier);
+}
+
+int fzn_rpc_blob_add_poll(fzn_rpc_t *c, fzn_rpc_blob_add_progress_t *out) {
+	return node_file_put_poll(c, out);
+}
+
+int fzn_rpc_blob_add_cancel(fzn_rpc_t *c) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "remove", "put", 3u, &rest, &rest_len);
 }
 
 int fzn_rpc_blob_add(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier,

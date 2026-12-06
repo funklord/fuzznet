@@ -144,6 +144,8 @@ typedef struct fzn_node_files {
 		uint64_t leaf;
 	} *playheads;
 	size_t n_playheads, playheads_room;
+	/* A PUT RUNNING A STEP AT A TIME, sec 1707, or NULL. */
+	struct fzn_node_files_put *put;
 	/* THE FETCH RUNNING HERE, sec 1601: the spool its leaves are placed in,
 	 * by root. Its bitmap reaches the sidecar only when the fetch's turn
 	 * ends, so what is read and said held reads this beside the sidecar --
@@ -177,6 +179,18 @@ void fzn_node_files_release(fzn_node_files_t *files);
 /* SEAL THE FILE AT `path` under a fresh key, and say what references it. A
  * working name holds it until it is whole and named by its root, so a crash
  * leaves the working name, which the next put replaces. */
+/* A PUT A STEP AT A TIME, sec 1707: begun on the file at `path` (with a
+ * caller's key, or NULL for a fresh one), then stepped `budget` leaves at
+ * a time until `*finished`, `ref` then set; one at a time, a second begin
+ * refused BUSY. Progress is leaves done of twice the file's leaves, the
+ * two passes. Any failure ends it, its working files gone; cancel ends it
+ * by choice. The file at `path` must stay until it is finished. */
+fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const char *path,
+                                              const uint8_t *given);
+fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t budget, int *finished,
+                                             fzn_node_file_ref_t *ref);
+void fzn_node_files_put_progress(const fzn_node_files_t *files, uint64_t *done, uint64_t *total);
+void fzn_node_files_put_cancel(fzn_node_files_t *files);
 fzn_node_files_err_t fzn_node_files_put(fzn_node_files_t *files, const char *path,
                                         fzn_node_file_ref_t *ref);
 

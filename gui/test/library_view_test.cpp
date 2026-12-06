@@ -74,6 +74,10 @@ static char shares[200] = "ok 0 0";
 static QStringList catalogued;
 #define ADDED "add0000000000000000000000000000000000000000000000000000000000001"
 
+/* A PUT A STEP AT A TIME (sec 1707): how often asked after, whether it
+ * fails, how many begun, and what the view said as it ran. */
+static int put_polls, put_bad, put_begun;
+static QStringList said_adding;
 /* THE SONG 68 MiB LONG, its export in parts (sec 1706): each part asked,
  * and what the view said as each came. */
 static int song_big;
@@ -126,8 +130,27 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 400 1000 734003200 partial private 0\n");
 	if (!strcmp(line, "remove file " SONG))
 		removed++;
-	if (!strncmp(line, "put file ", 9))
+	if (!strncmp(line, "put file ", 9) || !strncmp(line, "add put ", 8))
 		puts_asked++;
+	/* A PUT A STEP AT A TIME, sec 1707: begun, asked after twice running,
+	 * then done -- or failed, for bad.bin. What the view said as it ran is
+	 * kept. */
+	if (!strncmp(line, "add put ", 8)) {
+		put_polls = 0;
+		put_bad = strstr(line, "bad.bin") != nullptr;
+		put_begun++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "get put")) {
+		if (put_polls++ < 2) {
+			if (saving_view)
+				said_adding << saving_view->status();
+			return (size_t)snprintf(reply, cap, "ok running %d 10 x.ogg\n", 3 * put_polls);
+		}
+		if (put_bad)
+			return (size_t)snprintf(reply, cap, "ok failed the store is full\n");
+		return (size_t)snprintf(reply, cap, "ok done " ADDED "%064d%016x private\n", 0, 5u);
+	}
 	if (!strncmp(line, "put file ", 9)) {
 		if (strstr(line, "bad.bin"))
 			return (size_t)snprintf(reply, cap, "error the store is full\n");
@@ -430,10 +453,19 @@ int main(int argc, char **argv)
 		      "fixture: two files");
 		f.close();
 		g.close();
+		saving_view = &v;
+		said_adding.clear();
+		put_begun = 0;
 		CHECK(v.add_files({ tune }) == 1 && catalogued.contains(QStringLiteral("name tune.mp3"))
 		              && catalogued.contains(QStringLiteral("kind audio/mpeg"))
 		              && v.status() == "Added 1 file(s) to the library.",
 		      "a file was not stored and catalogued by its name and kind, or not said");
+		/* A STEP AT A TIME (sec 1707): begun, and how far said as it ran. */
+		CHECK(put_begun == 1 && said_adding.value(1) == "Adding tune.mp3: 30%...",
+		      "a file was not added a step at a time, or how far it had got not said");
+		if (failures)
+			fprintf(stderr, "    %d | %s\n", put_begun, said_adding.join(",").toUtf8().constData());
+		saving_view = nullptr;
 		CHECK(v.add_files({ bad }) == 0 && v.status() == "bad.bin was not added: the store is full",
 		      "a file the store refused was not said so");
 	}

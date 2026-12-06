@@ -318,169 +318,269 @@ static int seal_at(const fzn_node_files_t *files, int fd, uint64_t length, const
 	return ok;
 }
 
-static fzn_node_files_err_t put_under(fzn_node_files_t *files, const char *path,
-                                      const uint8_t *given, fzn_node_file_ref_t *ref)
-{
-	static uint8_t sealed[PUT_SPAN][FZN_BLOB_SEALED_MAX];
-	const uint8_t *spans[PUT_SPAN];
-	size_t span_len[PUT_SPAN];
-	char work[FZN_SPOOL_FILE_PATH_MAX], work_bits[FZN_SPOOL_FILE_PATH_MAX];
-	char work_tree[FZN_SPOOL_FILE_PATH_MAX], name[FZN_SPOOL_FILE_PATH_MAX];
-	char bits[FZN_SPOOL_FILE_PATH_MAX], tree_name[FZN_SPOOL_FILE_PATH_MAX];
-	uint8_t key[FZN_BLOB_KEY_LEN], root[FZN_BLOB_HASH_LEN], leaf[FZN_BLOB_HASH_LEN];
-	uint8_t proof[FZN_BLOB_MAX_DEPTH * FZN_BLOB_HASH_LEN];
+/* A PUT TAKEN A STEP AT A TIME, sec 1707: two passes over every leaf --
+ * sealed and hashed for the root, then placed under the root's name -- with
+ * the state between steps here, so a daemon can take a large file in over
+ * many rounds and answer others between. One at a time, its working names
+ * being fixed. Its own bitmap: the static one is reused by every read of a
+ * held file, which may run between two steps. */
+struct fzn_node_files_put {
+	int fd, tree_fd, given, placing;
+	uint64_t length, leaves, i;
+	size_t last;
+	uint8_t key[FZN_BLOB_KEY_LEN], root[FZN_BLOB_HASH_LEN];
 	fzn_blob_levels_builder_t builder;
 	fzn_blob_levels_io_t io;
 	fzn_blob_levels_t levels;
 	fzn_blob_tree_t tree;
 	fzn_spool_file_t file;
 	fzn_spool_t spool;
-	const fzn_spool_ops_t *ops;
-	fzn_node_files_err_t err = FZN_NODE_FILES_ERR_STORE;
-	uint64_t length, leaves = 0, i, n;
-	size_t last = 0, sealed_len = 0;
-	unsigned siblings = 0;
-	struct stat st;
-	int fd, tree_fd = -1;
+	uint8_t *present;
+	char work[FZN_SPOOL_FILE_PATH_MAX], work_bits[FZN_SPOOL_FILE_PATH_MAX];
+	char work_tree[FZN_SPOOL_FILE_PATH_MAX];
+};
 
-	if (!files || !path || !ref)
+/* Let a put go, its working names with it when it did not finish. */
+static void put_end(fzn_node_files_t *files, int finished)
+{
+	struct fzn_node_files_put *p = files ? files->put : NULL;
+
+	if (!p)
+		return;
+	fzn_wipe(p->key, sizeof(p->key));
+	fzn_spool_file_close(&p->file);
+	if (p->tree_fd >= 0)
+		(void)close(p->tree_fd);
+	if (p->fd >= 0)
+		(void)close(p->fd);
+	if (!finished) {
+		(void)remove(p->work);
+		(void)remove(p->work_bits);
+		(void)remove(p->work_tree);
+	}
+	free(p->present);
+	fzn_wipe(p, sizeof(*p));
+	free(p);
+	files->put = NULL;
+}
+
+void fzn_node_files_put_cancel(fzn_node_files_t *files) { put_end(files, 0); }
+
+fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const char *path,
+                                              const uint8_t *given)
+{
+	struct fzn_node_files_put *p;
+	struct stat st;
+
+	if (!files || !path)
 		return FZN_NODE_FILES_ERR_MALFORMED;
-	if (!path_of(files, NULL, "put", work) || !path_of(files, NULL, "put.bits", work_bits)
-	    || !path_of(files, NULL, "put.tree", work_tree))
+	if (files->put)
+		return FZN_NODE_FILES_ERR_BUSY;
+	p = calloc(1u, sizeof(*p));
+	if (!p)
+		return FZN_NODE_FILES_ERR_STORE;
+	p->fd = p->tree_fd = -1;
+	p->file.fd = -1;
+	files->put = p;
+	if (!path_of(files, NULL, "put", p->work) || !path_of(files, NULL, "put.bits", p->work_bits)
+	    || !path_of(files, NULL, "put.tree", p->work_tree)) {
+		put_end(files, 0);
 		return FZN_NODE_FILES_ERR_MALFORMED;
-	fd = open(path, O_RDONLY);
-	if (fd < 0)
-		return FZN_NODE_FILES_ERR_ABSENT;
-	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
-		(void)close(fd);
+	}
+	p->fd = open(path, O_RDONLY);
+	if (p->fd < 0 || fstat(p->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		put_end(files, 0);
 		return FZN_NODE_FILES_ERR_ABSENT;
 	}
-	length = (uint64_t)st.st_size;
-	if (length == 0u || length > FZN_NODE_FILE_MAX
-	    || fzn_blob_geometry(length, &leaves, &last) != FZN_BLOB_OK || leaves == 0u
-	    || leaves > FZN_SPOOL_MAX_LEAVES) {
-		(void)close(fd);
+	p->length = (uint64_t)st.st_size;
+	if (p->length == 0u || p->length > FZN_NODE_FILE_MAX
+	    || fzn_blob_geometry(p->length, &p->leaves, &p->last) != FZN_BLOB_OK || p->leaves == 0u
+	    || p->leaves > FZN_SPOOL_MAX_LEAVES) {
+		put_end(files, 0);
 		return FZN_NODE_FILES_ERR_SIZE;
 	}
 	/* A WORKING NAME LEFT BY A CRASH is replaced, never resumed: it is a
 	 * blob under a key nobody kept. */
-	(void)remove(work);
-	(void)remove(work_bits);
-	(void)remove(work_tree);
-	file.fd = -1;
+	(void)remove(p->work);
+	(void)remove(p->work_bits);
+	(void)remove(p->work_tree);
 	/* A FRESH KEY: one key over two files breaks the AEAD (`blob.h`) --
 	 * or the caller's, one only this file's content gives (sec 1278). */
+	p->given = given != NULL;
 	if (given)
-		memcpy(key, given, sizeof(key));
-	else if (!files->rng->fill(files->rng->ctx, key, sizeof(key))) {
-		(void)close(fd);
+		memcpy(p->key, given, sizeof(p->key));
+	else if (!files->rng->fill(files->rng->ctx, p->key, sizeof(p->key))) {
+		put_end(files, 0);
 		return FZN_NODE_FILES_ERR_CRYPTO;
 	}
-	tree_fd = open(work_tree, O_RDWR | O_CREAT | O_TRUNC, 0600);
-	if (tree_fd < 0)
-		goto out;
-	io.read = fd_read;
-	io.write = fd_write;
-	io.ctx = &tree_fd;
-
-	/* THE ROOT AND THE TREE, one pass: every leaf sealed and hashed, the
-	 * root folded and the perfect subtrees written. */
-	err = FZN_NODE_FILES_ERR_CRYPTO;
-	fzn_blob_tree_init(&tree);
-	if (fzn_blob_levels_begin(&builder, leaves) != FZN_BLOB_OK)
-		goto out;
-	for (i = 0; i < leaves; i++) {
-		if (!seal_at(files, fd, length, key, i, sealed[0], &sealed_len)
-		    || fzn_blob_leaf_hash(files->hash, sealed[0], sealed_len, leaf) != FZN_BLOB_OK
-		    || fzn_blob_tree_push(files->hash, &tree, leaf) != FZN_BLOB_OK)
-			goto out;
-		if (fzn_blob_levels_push(files->hash, &builder, &io, leaf) != FZN_BLOB_OK) {
-			err = FZN_NODE_FILES_ERR_STORE;
-			goto out;
-		}
+	p->present = calloc(1u, FZN_SPOOL_BITMAP_LEN(p->leaves));
+	p->tree_fd = open(p->work_tree, O_RDWR | O_CREAT | O_TRUNC, 0600);
+	if (!p->present || p->tree_fd < 0) {
+		put_end(files, 0);
+		return FZN_NODE_FILES_ERR_STORE;
 	}
-	if (fzn_blob_tree_root(files->hash, &tree, root) != FZN_BLOB_OK)
-		goto out;
+	p->io.read = fd_read;
+	p->io.write = fd_write;
+	p->io.ctx = &p->tree_fd;
+	fzn_blob_tree_init(&p->tree);
+	if (fzn_blob_levels_begin(&p->builder, p->leaves) != FZN_BLOB_OK) {
+		put_end(files, 0);
+		return FZN_NODE_FILES_ERR_CRYPTO;
+	}
+	return FZN_NODE_FILES_OK;
+}
+
+void fzn_node_files_put_progress(const fzn_node_files_t *files, uint64_t *done, uint64_t *total)
+{
+	const struct fzn_node_files_put *p = files ? files->put : NULL;
+
+	*done = p ? (p->placing ? p->leaves : 0u) + p->i : 0u;
+	*total = p ? 2u * p->leaves : 0u;
+}
+
+/* THE ROOT KNOWN: a caller's key meeting a blob held answers it (sec 1278);
+ * otherwise the store is opened to place the leaves into. */
+static fzn_node_files_err_t put_turn(fzn_node_files_t *files, int *finished,
+                                     fzn_node_file_ref_t *ref)
+{
+	struct fzn_node_files_put *p = files->put;
+	const fzn_spool_ops_t *ops;
+
+	if (fzn_blob_tree_root(files->hash, &p->tree, p->root) != FZN_BLOB_OK)
+		return FZN_NODE_FILES_ERR_CRYPTO;
 	/* THE SAME CONTENT UNDER THE SAME KEY IS THE SAME BLOB, sec 1278: one
 	 * already held is answered, never written over -- a transfer of it may
 	 * be running. Only a caller's key can meet one. */
-	if (given) {
+	if (p->given) {
 		uint64_t held_len = 0;
 
-		if (fzn_node_files_held(files, root, &held_len) == FZN_NODE_FILES_OK
-		    && held_len == length) {
-			memcpy(ref->root, root, sizeof(root));
-			memcpy(ref->key, key, sizeof(key));
-			ref->length = length;
-			err = FZN_NODE_FILES_OK;
-			(void)remove(work_tree);
-			goto out;
+		if (fzn_node_files_held(files, p->root, &held_len) == FZN_NODE_FILES_OK
+		    && held_len == p->length) {
+			memcpy(ref->root, p->root, sizeof(p->root));
+			memcpy(ref->key, p->key, sizeof(p->key));
+			ref->length = p->length;
+			*finished = 1;
+			return FZN_NODE_FILES_OK;
 		}
 	}
+	ops = fzn_spool_file_open(&p->file, p->work);
+	if (!ops
+	    || fzn_spool_open(&p->spool, p->root, p->leaves, p->present, FZN_SPOOL_BITMAP_LEN(p->leaves), ops)
+	               != FZN_SPOOL_OK)
+		return FZN_NODE_FILES_ERR_STORE;
+	p->levels.hash = files->hash;
+	p->levels.io = &p->io;
+	p->levels.leaves = p->leaves;
+	p->placing = 1;
+	p->i = 0;
+	return FZN_NODE_FILES_OK;
+}
 
+fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t budget, int *finished,
+                                             fzn_node_file_ref_t *ref)
+{
+	static uint8_t sealed[PUT_SPAN][FZN_BLOB_SEALED_MAX];
+	const uint8_t *spans[PUT_SPAN];
+	size_t span_len[PUT_SPAN], sealed_len = 0;
+	uint8_t leaf[FZN_BLOB_HASH_LEN], proof[FZN_BLOB_MAX_DEPTH * FZN_BLOB_HASH_LEN];
+	char name[FZN_SPOOL_FILE_PATH_MAX], bits[FZN_SPOOL_FILE_PATH_MAX], tree_name[FZN_SPOOL_FILE_PATH_MAX];
+	struct fzn_node_files_put *p;
+	fzn_node_files_err_t err = FZN_NODE_FILES_OK;
+	unsigned siblings = 0;
+	uint64_t spent = 0, n, k;
+
+	if (!files || !finished || !ref || !files->put || budget == 0u)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	*finished = 0;
+	p = files->put;
+	/* THE ROOT AND THE TREE, one pass: every leaf sealed and hashed, the
+	 * root folded and the perfect subtrees written. */
+	while (!p->placing && p->i < p->leaves && spent < budget) {
+		if (!seal_at(files, p->fd, p->length, p->key, p->i, sealed[0], &sealed_len)
+		    || fzn_blob_leaf_hash(files->hash, sealed[0], sealed_len, leaf) != FZN_BLOB_OK
+		    || fzn_blob_tree_push(files->hash, &p->tree, leaf) != FZN_BLOB_OK) {
+			err = FZN_NODE_FILES_ERR_CRYPTO;
+			goto failed;
+		}
+		if (fzn_blob_levels_push(files->hash, &p->builder, &p->io, leaf) != FZN_BLOB_OK) {
+			err = FZN_NODE_FILES_ERR_STORE;
+			goto failed;
+		}
+		p->i++;
+		spent++;
+	}
+	if (!p->placing && p->i == p->leaves) {
+		err = put_turn(files, finished, ref);
+		if (err != FZN_NODE_FILES_OK)
+			goto failed;
+		if (*finished) {
+			put_end(files, 0);
+			return FZN_NODE_FILES_OK;
+		}
+	}
 	/* EVERY LEAF PLACED AS A STRANGER'S WOULD BE, a span at a time under
 	 * the proof the tree on disk gives: through the spool's verification
 	 * against the root, so neither a sealing bug nor a tree written wrong
 	 * can put down a leaf that would not prove. */
-	err = FZN_NODE_FILES_ERR_STORE;
-	ops = fzn_spool_file_open(&file, work);
-	if (!ops)
-		goto out;
-	memset(present, 0, FZN_SPOOL_BITMAP_LEN(leaves));
-	if (fzn_spool_open(&spool, root, leaves, present, FZN_SPOOL_BITMAP_LEN(leaves), ops)
-	    != FZN_SPOOL_OK)
-		goto out;
-	levels.hash = files->hash;
-	levels.io = &io;
-	levels.leaves = leaves;
-	for (i = 0; i < leaves; i += n) {
-		uint64_t k;
-
-		n = fzn_blob_span_largest_at(leaves, i, PUT_SPAN);
-		if (n == 0u)
-			goto out;
+	while (p->placing && p->i < p->leaves && spent < budget) {
+		n = fzn_blob_span_largest_at(p->leaves, p->i, PUT_SPAN);
+		if (n == 0u) {
+			err = FZN_NODE_FILES_ERR_STORE;
+			goto failed;
+		}
 		for (k = 0; k < n; k++) {
-			if (!seal_at(files, fd, length, key, i + k, sealed[k], &span_len[k])) {
+			if (!seal_at(files, p->fd, p->length, p->key, p->i + k, sealed[k], &span_len[k])) {
 				err = FZN_NODE_FILES_ERR_CRYPTO;
-				goto out;
+				goto failed;
 			}
 			spans[k] = sealed[k];
 		}
-		if (fzn_blob_levels_span_proof(&levels, i, n, proof, sizeof(proof), &siblings)
-		            != FZN_BLOB_OK
-		    || fzn_spool_place_span(&spool, files->hash, i, n, spans, span_len, proof,
-		                            siblings)
+		if (fzn_blob_levels_span_proof(&p->levels, p->i, n, proof, sizeof(proof), &siblings) != FZN_BLOB_OK
+		    || fzn_spool_place_span(&p->spool, files->hash, p->i, n, spans, span_len, proof, siblings)
 		               != FZN_SPOOL_OK) {
 			err = FZN_NODE_FILES_ERR_CRYPTO;
-			goto out;
+			goto failed;
 		}
+		p->i += n;
+		spent += n;
 	}
-	if (!fzn_spool_complete(&spool) || fzn_spool_file_checkpoint(&file, &spool) != FZN_SPOOL_OK
-	    || fsync(tree_fd) != 0)
-		goto out;
-
+	if (!p->placing || p->i < p->leaves)
+		return FZN_NODE_FILES_OK;
+	err = FZN_NODE_FILES_ERR_STORE;
+	if (!fzn_spool_complete(&p->spool) || fzn_spool_file_checkpoint(&p->file, &p->spool) != FZN_SPOOL_OK
+	    || fsync(p->tree_fd) != 0)
+		goto failed;
 	/* THE LENGTH, THE TREE AND THE LEAVES, THEN THE SIDECAR: a blob is held
 	 * from the moment its sidecar appears under its root, so that is last. */
-	if (!path_of(files, root, "", name) || !path_of(files, root, ".bits", bits)
-	    || !path_of(files, root, ".tree", tree_name) || !write_length(files, root, length)
-	    || rename(work_tree, tree_name) != 0 || rename(work, name) != 0
-	    || rename(work_bits, bits) != 0)
-		goto out;
-	memcpy(ref->root, root, sizeof(root));
-	memcpy(ref->key, key, sizeof(key));
-	ref->length = length;
-	err = FZN_NODE_FILES_OK;
-out:
-	fzn_wipe(key, sizeof(key));
-	fzn_spool_file_close(&file);
-	if (tree_fd >= 0)
-		(void)close(tree_fd);
-	(void)close(fd);
-	if (err != FZN_NODE_FILES_OK) {
-		(void)remove(work);
-		(void)remove(work_bits);
-		(void)remove(work_tree);
-	}
+	if (!path_of(files, p->root, "", name) || !path_of(files, p->root, ".bits", bits)
+	    || !path_of(files, p->root, ".tree", tree_name) || !write_length(files, p->root, p->length)
+	    || rename(p->work_tree, tree_name) != 0 || rename(p->work, name) != 0
+	    || rename(p->work_bits, bits) != 0)
+		goto failed;
+	memcpy(ref->root, p->root, sizeof(p->root));
+	memcpy(ref->key, p->key, sizeof(p->key));
+	ref->length = p->length;
+	*finished = 1;
+	put_end(files, 1);
+	return FZN_NODE_FILES_OK;
+failed:
+	put_end(files, 0);
+	return err;
+}
+
+/* THE WHOLE PUT IN ONE CALL, its steps without a budget. A put already
+ * running a step at a time is waited for by nobody: this one is refused. */
+static fzn_node_files_err_t put_under(fzn_node_files_t *files, const char *path,
+                                      const uint8_t *given, fzn_node_file_ref_t *ref)
+{
+	fzn_node_files_err_t err;
+	int finished = 0;
+
+	if (!files || !path || !ref)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	err = fzn_node_files_put_begin(files, path, given);
+	while (err == FZN_NODE_FILES_OK && !finished)
+		err = fzn_node_files_put_step(files, UINT64_MAX, &finished, ref);
 	return err;
 }
 
@@ -1771,6 +1871,7 @@ fzn_node_files_err_t fzn_node_files_play(fzn_node_files_t *files,
 
 void fzn_node_files_release(fzn_node_files_t *files)
 {
+	put_end(files, 0);
 	if (!files)
 		return;
 	free(files->playheads);

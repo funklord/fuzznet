@@ -602,6 +602,8 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
                                size_t reply_cap);
 static void sound_tick(void);
 static void keep_tick(void);
+static void put_tick(void);
+static int put_running(void);
 static void sound_stop(void);
 static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                             size_t cap);
@@ -20253,6 +20255,142 @@ static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
  * streams. A fetch that makes no progress for two minutes -- no host
  * serving it is reached -- is set aside for an hour, so one unreachable
  * file holds up none of the rest. */
+#ifdef FZN_FILES_ON
+/* A FILE TAKEN IN A STEP AT A TIME, sec 1707: `put file` of 512 MB held
+ * the node 13 s, answering nobody. `add put PATH [public]` begins one,
+ * this loop steps it PUT_TICK_MS a pass and answers others between, and
+ * `get put` says how far, or its reference once done -- kept as a put's
+ * is, and listed among the jobs as "adding". One at a time. */
+#define PUT_TICK_MS 50u
+#define PUT_STEP_LEAVES 64u
+static struct {
+	int running, finished, failed, public_;
+	uint64_t since;
+	char name[FZN_SPOOL_FILE_PATH_MAX];
+	uint8_t ref[FZN_NODE_FILE_REF_LEN];
+	char why[96];
+} put_job;
+
+static int put_running(void) { return files_on && put_job.running; }
+
+static void put_failed(const char *why)
+{
+	put_job.running = 0;
+	put_job.failed = 1;
+	snprintf(put_job.why, sizeof(put_job.why), "%s", why);
+	say(FZN_ENTRY_WARNING, "library", "adding %s failed: %s", put_job.name, why);
+}
+
+static void put_tick(void)
+{
+	const uint64_t began = mono_ms();
+	fzn_node_file_ref_t ref;
+	int finished = 0;
+
+	if (!put_running())
+		return;
+	while (!finished && mono_ms() - began < PUT_TICK_MS) {
+		const fzn_node_files_err_t err = fzn_node_files_put_step(&files, PUT_STEP_LEAVES, &finished, &ref);
+
+		if (err != FZN_NODE_FILES_OK) {
+			put_failed(fzn_node_files_err_str(err));
+			return;
+		}
+	}
+	if (!finished)
+		return;
+	if (put_job.public_
+	    && fzn_node_files_share(&files, ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1, wall_clock() * 1000u)
+	               != FZN_NODE_FILES_OK) {
+		fzn_wipe(&ref, sizeof(ref));
+		put_failed("added, but not shared with every contact");
+		return;
+	}
+	fzn_node_file_ref_write(&ref, put_job.ref);
+	fzn_wipe(&ref, sizeof(ref));
+	if (node_apply.store)
+		(void)fzn_node_file_ref_keep(node_apply.store, put_job.ref);
+	put_job.running = 0;
+	put_job.finished = 1;
+	say(FZN_ENTRY_INFO, "library", "added %s", put_job.name);
+}
+
+/* `add put PATH [public]`, `get put`, `remove put`: this user's alone. */
+static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t left, char *reply,
+                        size_t reply_cap)
+{
+	char path[FZN_SPOOL_FILE_PATH_MAX], hex[2u * FZN_NODE_FILE_REF_LEN + 1u];
+	struct stat sb;
+	uint64_t done = 0, total = 0;
+	const char *base;
+	int public_ = 0;
+
+	while (left && *at == ' ') {
+		at++;
+		left--;
+	}
+	if (request->parsed == FZN_VERB_GET) {
+		if (put_job.running) {
+			fzn_node_files_put_progress(&files, &done, &total);
+			return (size_t)snprintf(reply, reply_cap, "ok running %llu %llu %s\n", (unsigned long long)done,
+			                        (unsigned long long)total, put_job.name);
+		}
+		if (put_job.finished) {
+			hex_of(put_job.ref, sizeof(put_job.ref), hex);
+			return (size_t)snprintf(reply, reply_cap, "ok done %s %s\n", hex,
+			                        put_job.public_ ? "public" : "private");
+		}
+		if (put_job.failed)
+			return (size_t)snprintf(reply, reply_cap, "ok failed %s\n", put_job.why);
+		return (size_t)snprintf(reply, reply_cap, "ok none\n");
+	}
+	if (request->parsed == FZN_VERB_REMOVE) {
+		if (put_job.running) {
+			fzn_node_files_put_cancel(&files);
+			say(FZN_ENTRY_INFO, "library", "adding %s cancelled", put_job.name);
+		}
+		memset(&put_job, 0, sizeof(put_job));
+		return (size_t)snprintf(reply, reply_cap, "ok\n");
+	}
+	if (request->parsed != FZN_VERB_ADD)
+		return (size_t)snprintf(reply, reply_cap, "malformed add put PATH [public], get put, remove put\n");
+	/* `add put PATH public`: the word at its end, as `put file`'s. */
+	if (left > 7u && memcmp(at + left - 7u, " public", 7u) == 0) {
+		public_ = 1;
+		left -= 7u;
+	}
+	if (left == 0u || left >= sizeof(path) || at[0] != '/')
+		return (size_t)snprintf(reply, reply_cap, "malformed add put PATH [public], PATH absolute\n");
+	memcpy(path, at, left);
+	path[left] = '\0';
+	if (stat(path, &sb) != 0)
+		return (size_t)snprintf(reply, reply_cap, "error cannot open that path: no such file\n");
+	if (!S_ISREG(sb.st_mode))
+		return (size_t)snprintf(reply, reply_cap, "error cannot open that path: not a regular file\n");
+	if (put_job.running)
+		return (size_t)snprintf(reply, reply_cap, "error busy adding %s\n", put_job.name);
+	{
+		const fzn_node_files_err_t err = fzn_node_files_put_begin(&files, path, NULL);
+
+		if (err != FZN_NODE_FILES_OK)
+			return (size_t)snprintf(reply, reply_cap, "error %s\n", fzn_node_files_err_str(err));
+	}
+	memset(&put_job, 0, sizeof(put_job));
+	put_job.running = 1;
+	put_job.public_ = public_;
+	put_job.since = wall_clock();
+	base = strrchr(path, '/');
+	snprintf(put_job.name, sizeof(put_job.name), "%s", base ? base + 1 : path);
+	return (size_t)snprintf(reply, reply_cap, "ok\n");
+}
+#else
+static int put_running(void) { return 0; }
+
+static void put_tick(void)
+{
+}
+#endif
+
 #if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
 #define KEEP_MUSIC 1u
 #define KEEP_VIDEO 2u
@@ -20777,6 +20915,13 @@ static size_t jobs_said(char *out, size_t cap)
 
 	if (!files_on || !contact_id)
 		return 0;
+	/* ADDING: a file taken in a step at a time, sec 1707. */
+	if (put_job.running) {
+		uint64_t done = 0, total = 0;
+
+		fzn_node_files_put_progress(&files, &done, &total);
+		at = jobs_line(out, cap, at, "adding", done, total, "leaves", put_job.since, put_job.name);
+	}
 	/* LOOKING: printing and hearing, this run of the queue. */
 	if (sound_waiting || sound_pid > 0)
 		at = jobs_line(out, cap, at, "looking", sound_run_done,
@@ -20917,6 +21062,16 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 
 	if (!at || !next_word(&at, &left, &subject, &subject_len))
 		return fzn_node_files_local(ctx, origin, request, reply, reply_cap);
+#ifdef FZN_FILES_ON
+	/* A PUT A STEP AT A TIME, sec 1707. */
+	if (subject_len == 3u && memcmp(subject, "put", 3u) == 0 && files_on
+	    && (request->parsed == FZN_VERB_ADD || request->parsed == FZN_VERB_GET
+	        || request->parsed == FZN_VERB_REMOVE)) {
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, reply_cap, "denied adding files is this user's\n");
+		return put_local(request, at, left, reply, reply_cap);
+	}
+#endif
 	/* `get reference ROOT`. */
 	if (request->parsed == FZN_VERB_GET && subject_len == 9u
 	    && memcmp(subject, "reference", 9u) == 0) {
@@ -32048,6 +32203,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
 			LOOP_TIMED("keep_tick", keep_tick());
+			/* A FILE TAKEN IN A STEP AT A TIME, sec 1707. */
+			LOOP_TIMED("put_tick", put_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
 #ifdef FZN_LOG_FILE_ON
@@ -32071,7 +32228,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("group_tend_slice", group_tend_slice());
 			loop_before_answering();
 			(void)fzn_node_run_once(&state, (round_step && !round_pending) || logs_verifying()
-			                                                || tending.on
+			                                                || tending.on || put_running()
 			                                                || (!round_step && texts_waiting())
 			                                        ? 0
 			                                        : 1000);
