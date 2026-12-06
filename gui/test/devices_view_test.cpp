@@ -16,6 +16,8 @@ extern "C" {
 #include "../../qr/qr.h"
 }
 
+#include <QPushButton>
+#include <QListWidget>
 #include <QApplication>
 #include <QImage>
 #include <QTemporaryDir>
@@ -40,6 +42,8 @@ static int checks, failures;
 
 #define DEV1 "d1d1000000000000000000000000000000000000000000000000000000000001"
 #define DEV2 "d2d2000000000000000000000000000000000000000000000000000000000002"
+/* NOBODY WAITING TO JOIN, sec 1705. */
+static int none_waiting;
 
 static int silent, confirm_on = 1, refuse_set, joined_after, hosts_found, long_code;
 static char last[200];
@@ -80,7 +84,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return hosts_found ? (size_t)snprintf(reply, cap, "ok 1 the%%20root,aa00000000000001,FZI1:FOUNDCODE\n")
 		                   : (size_t)snprintf(reply, cap, "ok 0\n");
 	if (!strcmp(line, "list invite"))
-		return (size_t)snprintf(reply, cap, "ok 2 %s %s\n", DEV1, DEV2);
+		return none_waiting ? (size_t)snprintf(reply, cap, "ok 0\n")
+		                    : (size_t)snprintf(reply, cap, "ok 2 %s %s\n", DEV1, DEV2);
 	snprintf(last, sizeof last, "%s", line);
 	if (refuse_set && !strncmp(line, "set setting host invite/confirm", 31))
 		return (size_t)snprintf(reply, cap, "denied only an admin may change that\n");
@@ -118,6 +123,26 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.confirm()
 	              && v.waiting() == QStringList({ "d1d1000000000000", "d2d2000000000000" }),
 	      "the switch or the waiting devices were not read");
+
+	/* NOBODY WAITING: said in a line, no empty list with greyed answers
+	 * (sec 1705); someone waiting brings them back. */
+	{
+		QListWidget *list = nullptr;
+		QPushButton *let_in = nullptr;
+		for (QListWidget *l : v.findChildren<QListWidget *>())
+			if (l->accessibleName() == "Devices waiting to join")
+				list = l;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Let in")
+				let_in = b;
+		none_waiting = 1;
+		CHECK(v.refresh() && v.status() == "No device is waiting to join." && list && let_in
+		              && !list->isVisibleTo(&v) && !let_in->isVisibleTo(&v),
+		      "with nobody waiting an empty list and its answers still showed");
+		none_waiting = 0;
+		CHECK(v.refresh() && list && list->isVisibleTo(&v) && let_in && let_in->isVisibleTo(&v),
+		      "a device waiting did not bring the list and its answers back");
+	}
 
 	/* A CODE, as text and as a QR. */
 	CHECK(!v.code_drawn(), "a QR was drawn before any code was made");

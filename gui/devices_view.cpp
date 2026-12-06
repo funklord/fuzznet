@@ -147,9 +147,15 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(m_qr);
 	col->addWidget(m_confirm);
 	col->addWidget(m_confirm_note);
-	col->addWidget(fzn_plain_label(tr("Waiting to join"), this));
+	/* THE LIST AND ITS ANSWERS WHILE A DEVICE WAITS (sec 1705's second
+	 * pass): with nobody waiting the status says so in a line, and an
+	 * empty list with two greyed buttons took a phone's room. Refresh
+	 * stays, the way to look again. */
+	m_waiting_head = fzn_plain_label(tr("Waiting to join"), this);
+	col->addWidget(m_waiting_head);
 	col->addWidget(m_waiting, 1);
 	col->addLayout(answer_row);
+	show_waiting(false);
 	auto *joining = fzn_plain_label(tr("Or join this device to your other hosts with their code:"), this);
 	joining->setWordWrap(true);
 	col->addWidget(joining);
@@ -253,9 +259,17 @@ bool fzn_devices_view::refresh()
 		m_keys->waiting.append(QByteArray((const char *)keys[i], 32));
 	}
 	m_status->setText(count ? QString() : tr("No device is waiting to join."));
+	show_waiting(count > 0);
 	select_waiting(place.restore());
 	answer.restore();
 	return true;
+}
+
+void fzn_devices_view::show_waiting(bool any)
+{
+	for (QWidget *w : { (QWidget *)m_waiting_head, (QWidget *)m_waiting, (QWidget *)m_let_in,
+	                    (QWidget *)m_turn_away })
+		w->setVisible(any);
 }
 
 bool fzn_devices_view::invite()

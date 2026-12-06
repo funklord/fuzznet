@@ -85969,3 +85969,11 @@ either dropped the choice and its notice. Under load their search test
 saw it as flaky. Now a line is kept by its id and a call by its start
 and side. `conversation_view_test` (128): chosen while sending, still
 chosen once delivered. Sabotage: one entry.
+
+**Devices: the waiting list while a device waits.** With nobody waiting
+to join, the devices view showed an empty list under "Waiting to join"
+with Let in and Turn away greyed, while its status already said "No
+device is waiting to join." The list, its heading and its two answers
+now show while a device waits; Refresh stays, the way to look again.
+The hosts found on the network already worked this way. `devices_view_test`
+(39). Sabotage: one entry, caught.

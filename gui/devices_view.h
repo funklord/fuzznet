@@ -103,6 +103,8 @@ public:
 	QString status() const;
 
 private:
+	QLabel *m_waiting_head = nullptr;
+	void show_waiting(bool any);
 	struct fzn_gui_rpc *m_rpc;
 	struct keys;
 	keys *m_keys; /* each waiting device's full key */

@@ -23358,6 +23358,13 @@ SABOTAGES = [
 		"a chosen line is kept by its words and dropped when it is delivered -- fuzzypickles 20261206T1537Z",
 	),
 	(
+		"devices-view-empty-waiting-shown",
+		"gui/devices_view.cpp",
+		"\tshow_waiting(count > 0);\n",
+		"\tshow_waiting(true);\n",
+		"an empty waiting list and greyed answers with nobody waiting -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",
