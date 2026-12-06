@@ -23351,6 +23351,13 @@ SABOTAGES = [
 		"backup and reset on the hosts view's first screen -- sec 1705",
 	),
 	(
+		"conversation-view-choice-by-text",
+		"gui/conversation_view.cpp",
+		"\tconst QString key = choice_key(item);\n",
+		"\tconst QString key = item ? QStringLiteral(\"text \") + item->text() : QString();\n",
+		"a chosen line is kept by its words and dropped when it is delivered -- fuzzypickles 20261206T1537Z",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

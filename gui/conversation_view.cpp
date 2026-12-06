@@ -737,7 +737,26 @@ static bool group_lines(fzn_gui_rpc *rpc, const QString &group, QListWidget *lis
 	return true;
 }
 
-/* THE LINES AGAIN, the line chosen kept by its text -- not its scroll,
+/* WHAT KEEPS A ROW CHOSEN ACROSS A REFRESH: a line's id, a call's start
+ * and side -- never the row's words, which change as a line goes from
+ * sending to delivered to read and as its time words turn into a date at
+ * midnight (fuzzypickles, inbox 20261206T1537Z: a chosen line dropped
+ * whenever its delivery state landed between a choice and a refresh). */
+static QString choice_key(const QListWidgetItem *item)
+{
+	if (!item)
+		return QString();
+	const QByteArray id = item->data(ROLE_ID).toByteArray();
+	if (!id.isEmpty())
+		return QStringLiteral("line ") + QString::fromLatin1(id.toHex());
+	if (item->data(ROLE_CALL).toBool())
+		return QStringLiteral("call %1 %2")
+		        .arg(item->data(ROLE_AT).toULongLong())
+		        .arg(item->data(ROLE_IN).toBool() ? 1 : 0);
+	return QStringLiteral("text ") + item->text();
+}
+
+/* THE LINES AGAIN, the line chosen kept by its key -- not its scroll,
  * which follows the newest line -- and with it what the notice offers
  * (sec 1253). A line no longer there takes its offer with it. */
 bool fzn_conversation_view::refresh()
@@ -747,7 +766,7 @@ bool fzn_conversation_view::refresh()
 	m_refreshing = false;
 	int at = -1;
 	for (int i = 0; !m_chosen.isEmpty() && i < m_lines->count() && at < 0; i++)
-		if (m_lines->item(i)->text() == m_chosen)
+		if (choice_key(m_lines->item(i)) == m_chosen)
 			at = i;
 	if (at >= 0) {
 		m_lines->setCurrentRow(at);
@@ -1281,7 +1300,7 @@ void fzn_conversation_view::select_line(int row)
 		m_lines->setCurrentRow(row);
 	/* A REFRESH PUTS THE CHOICE BACK ITSELF, and the same line chosen again
 	 * offers nothing new: its notice stands, an act's answer included. */
-	const QString key = item ? item->text() : QString();
+	const QString key = choice_key(item);
 	if (!m_refreshing)
 		play(item);
 	if (m_refreshing || key == m_chosen)

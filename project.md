@@ -85959,3 +85959,13 @@ of them past undoing. They are under More choices, as a desktop keeps
 recovery behind its settings rather than beside its device list; a chain
 the host sets, as from a scanned code, opens them. `hosts_view_test`
 (39). Sabotage: two entries.
+
+
+**A chosen line kept by its id** (fuzzypickles, inbox 20261206T1537Z).
+The conversation kept the line a person chose across a refresh by the
+row's words, which change as a line goes from sending to delivered to
+read, and as its time turns into a date at midnight; a refresh after
+either dropped the choice and its notice. Under load their search test
+saw it as flaky. Now a line is kept by its id and a call by its start
+and side. `conversation_view_test` (128): chosen while sending, still
+chosen once delivered. Sabotage: one entry.

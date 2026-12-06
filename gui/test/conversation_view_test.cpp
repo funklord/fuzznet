@@ -64,6 +64,8 @@ static int art_away;
 static int dan_pack_kept;
 /* Bob has written again (sec 1522). */
 static int bob_more;
+/* THIS USER'S "ok" HAS ARRIVED: its state goes from sending to delivered. */
+static int ok_delivered;
 static char last_set[200], last_add[600], last_file[600];
 static int file_partial;
 static int file_unknown;
@@ -271,11 +273,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "1699900000000,1699900000000,1,hello\n");
 	if (!strcmp(line, "list message bob 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 0 4 0 " BOB ",bob," ID4 ",out,-,1700005960000,"
+		                        "ok 0 4 0 " BOB ",bob," ID4 ",out,%s,1700005960000,"
 		                        "1700005960000,1,ok " BOB ",bob," ID3 ",in,read,1700005900000,1700005900000,1,"
 		                        "see%%20you%%1b[2J " BOB ",bob," ID2 ",out,delivered,1700005800000,"
 		                        "1700005800000,1,on%%20my%%20way " BOB ",bob," ID1 ",in,read,"
-		                        "1699900000000,1699900000000,1,hello\n");
+		                        "1699900000000,1699900000000,1,hello\n",
+		                        ok_delivered ? "delivered" : "-");
 	/* BOB'S CALLS, newest first (sec 1255): this user's video call to him
 	 * at 23:53, 4:12 long, and one from him at 23:50 nobody answered. */
 	if (!strcmp(line, "list call history bob"))
@@ -520,6 +523,22 @@ int main(int argc, char **argv)
 	app.processEvents();
 	CHECK(!v.bubbles() && !v.bubble_rect(1).isValid() && v.lines().value(4) == "23:52 You: ok (sending)",
 	      "a desktop's width did not show the log, its lines as they were");
+	/* A CHOSEN LINE STAYS CHOSEN AS ITS STATE CHANGES (fuzzypickles, inbox
+	 * 20261206T1537Z): chosen while sending, delivered at the node, and
+	 * still the one chosen after a refresh. */
+	{
+		QListWidget *lines = nullptr;
+		for (QListWidget *l : v.findChildren<QListWidget *>())
+			if (l->accessibleName() == "The conversation's lines")
+				lines = l;
+		v.select_line(4);
+		ok_delivered = 1;
+		const bool kept = v.refresh() && lines && lines->currentRow() == 4
+		                  && v.lines().value(4) == "23:52 You: ok (delivered)";
+		ok_delivered = 0;
+		CHECK(kept, "a line chosen while sending was dropped when it was delivered");
+		(void)v.refresh();
+	}
 	v.hide();
 
 	v.set_text("hi there");
