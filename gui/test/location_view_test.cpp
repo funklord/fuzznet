@@ -221,6 +221,8 @@ int main(int argc, char **argv)
 	{
 		QTableWidget *t = v.findChild<QTableWidget *>();
 
+		CHECK(t && t->horizontalHeader()->sectionResizeMode(1) == QHeaderView::ResizeToContents,
+		      "a position was wrapped into its column's default width");
 		CHECK(v.refresh() && t && t->currentRow() >= 0 && t->item(t->currentRow(), 0)
 		              && t->item(t->currentRow(), 0)->text() == "bob" && v.rose()->said().contains("bob")
 		              && v.status() == "Asked bob where they are.",

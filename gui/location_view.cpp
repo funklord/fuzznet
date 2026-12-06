@@ -55,6 +55,12 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* NO ROW NUMBERS: they were the first thing on a phone, and say nothing. */
 	m_table->verticalHeader()->hide();
 	m_table->horizontalHeader()->setStretchLastSection(true);
+	/* ON ONE LINE AT A DESKTOP'S WIDTH: at its default width a position
+	 * wrapped to two lines, and in a short table the second was cut
+	 * (sec 1705's pass); who, where, how sure and when take what they
+	 * hold, from here the rest. */
+	for (int c = 0; c < 4; c++)
+		m_table->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);

@@ -6,6 +6,7 @@
 
 #include "rpc_ask.h"
 
+#include <QHeaderView>
 #include <QHash>
 #include <QLabel>
 #include <QResizeEvent>
@@ -76,6 +77,9 @@ fzn_traffic_view::fzn_traffic_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		tree->setColumnCount(5);
 		tree->setHeaderLabels({ first, tr("rows"), tr("down"), tr("up"), tr("rate") });
 		tree->setRootIsDecorated(true);
+		/* A HOST'S ADDRESS, OR A FAMILY, WHOLE: at its default width
+		 * "10.0.0.3..." was cut on a phone (sec 1705's pass). */
+		tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
 		split->addWidget(tree);
 		return tree;
 	};

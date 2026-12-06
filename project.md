@@ -85918,3 +85918,11 @@ widths. Sabotage: one entry, caught.
 **Reach: an address whole.** Its tables cut "203.0.113.5:40..." with the
 row's width free; the address columns, and the lately list's number,
 take what they hold. `reach_view_test` (30). Sabotage: one entry, caught.
+
+**Traffic's addresses and location's positions whole.** The same shape
+twice more: at its default width traffic cut a host's address to
+"10.0.0.3..." on a phone, and location wrapped a position onto two lines
+in a one-line row at a desktop's width, its second line cut. Traffic's
+first column and location's who, where, how sure and when now take what
+they hold. `traffic_view_test` (16), `location_view_test` (57).
+Sabotage: two entries, both caught.

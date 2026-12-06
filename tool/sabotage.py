@@ -23288,6 +23288,20 @@ SABOTAGES = [
 		"the reach view's addresses cut to their columns' default width -- sec 1705",
 	),
 	(
+		"traffic-view-names-cut",
+		"gui/traffic_view.cpp",
+		"\t\ttree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);\n",
+		"",
+		"traffic's host addresses cut to their column's default width -- sec 1705",
+	),
+	(
+		"location-view-positions-wrapped",
+		"gui/location_view.cpp",
+		"\t\tm_table->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);\n",
+		"\t\t;\n",
+		"a position wraps in its column's default width and is cut -- sec 1705",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

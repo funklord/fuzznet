@@ -6,6 +6,7 @@
 #include "../traffic_view.h"
 #include "shot.h"
 
+#include <QHeaderView>
 #include <QApplication>
 #include <QResizeEvent>
 #include <QTreeWidget>
@@ -129,6 +130,9 @@ int main(int argc, char **argv)
 	view.resize(900, 600);
 	app.processEvents();
 	CHECK(folded && !view.by_family()->isColumnHidden(2), "the traffic trees did not fold at a phone's width");
+	CHECK(view.by_host()->header()->sectionResizeMode(0) == QHeaderView::ResizeToContents
+	              && view.by_family()->header()->sectionResizeMode(0) == QHeaderView::ResizeToContents,
+	      "a host's address or a family was cut to its column's default width");
 	/* A PIN TAKEN WITH NO RESIZE (sec 1580): a host choosing the phone
 	 * layout, then the desktop, in a window that keeps its size. */
 	fzn_phone_layout_pin(1);
