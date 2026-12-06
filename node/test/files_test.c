@@ -1533,6 +1533,30 @@ int main(void)
 		              && same_files(src_path, b_out),
 		      "the fetched file did not export as the one put");
 		(void)remove(b_out);
+		/* IN RANGES, EACH CONTINUING THE FILE BEFORE IT (sec 1706): the
+		 * same file out; a range at any other length of it refused and
+		 * the file left as it was; a first range never over a file. */
+		{
+			int whole = 0;
+			struct stat st;
+			const uint64_t cut1 = 100000u, cut2 = 200000u;
+
+			CHECK(fzn_node_files_read_range(&B, &big, 0u, cut1, b_out, &whole) == FZN_NODE_FILES_OK
+			              && fzn_node_files_read_range(&B, &big, cut1, cut2 - cut1, b_out, &whole)
+			                         == FZN_NODE_FILES_OK
+			              && fzn_node_files_read_range(&B, &big, cut2, big.length - cut2, b_out, &whole)
+			                         == FZN_NODE_FILES_OK
+			              && whole && same_files(src_path, b_out),
+			      "an export in continuing ranges did not come out as the file put");
+			CHECK(fzn_node_files_read_range(&B, &big, cut1, 10u, b_out, &whole) == FZN_NODE_FILES_ERR_EXISTS
+			              && stat(b_out, &st) == 0 && (uint64_t)st.st_size == big.length
+			              && same_files(src_path, b_out),
+			      "a range at another length than the file's was written into it");
+			CHECK(fzn_node_files_read_range(&B, &big, 0u, 10u, b_out, &whole) == FZN_NODE_FILES_ERR_EXISTS
+			              && same_files(src_path, b_out),
+			      "a first range was written over a file");
+			(void)remove(b_out);
+		}
 
 		/* A PLAYHEAD, sec 998: a store fetching a little from leaf 250 holds
 		 * that range, and not the file's start, which the plan reaches only

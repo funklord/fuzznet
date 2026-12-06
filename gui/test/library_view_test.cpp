@@ -74,6 +74,10 @@ static char shares[200] = "ok 0 0";
 static QStringList catalogued;
 #define ADDED "add0000000000000000000000000000000000000000000000000000000000001"
 
+/* THE SONG 68 MiB LONG, its export in parts (sec 1706): each part asked,
+ * and what the view said as each came. */
+static int song_big;
+static QStringList parts_asked, said_parts;
 /* WHAT THE VIEW SAID AS ITS SECOND SLICE WAS ASKED FOR (sec 1705). */
 static fzn_library_view *saving_view;
 static QString said_saving;
@@ -88,7 +92,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	{
 		char hex[65], path[200];
 		unsigned long long off, n;
-		if (sscanf(line, "get file %64s %llu %llu %199s", hex, &off, &n, path) == 4) {
+		/* BY ROOT ONLY: an export's part names a whole reference, ROOT KEY
+		 * LENGTH, whose digits would read here as numbers. */
+		if (strlen(line) > 9u + 64u && line[9 + 64] == ' '
+		    && sscanf(line, "get file %64s %llu %llu %199s", hex, &off, &n, path) == 4) {
 			const bool movie = !strcmp(hex, MOVIE);
 			/* THE PLAY CALL ALSO READS NEAR THE END, so the first ask is
 			 * not the first slice: kept is what was said as one came. */
@@ -222,7 +229,16 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "revoke file " SONG " bob"))
 		snprintf(shares, sizeof shares, "ok 2 0 everyone group," FAMILY ",family");
 	if (!strcmp(line, "get reference " SONG))
-		return (size_t)snprintf(reply, cap, "ok " SONG "%064d0000000000400000\n", 7);
+		return (size_t)snprintf(reply, cap, song_big ? "ok " SONG "%064d0000000004400000\n"
+		                                             : "ok " SONG "%064d0000000000400000\n", 7);
+	if (song_big && !strncmp(line, "get file " SONG, 9 + 64) && line[9 + 64] != ' ') {
+		unsigned long long off = 0, n = 0;
+		if (sscanf(line + 9 + 144, " %llu %llu", &off, &n) == 2)
+			parts_asked << QStringLiteral("%1+%2").arg(off).arg(n);
+		if (saving_view)
+			said_parts << saving_view->status();
+		return (size_t)snprintf(reply, cap, "ok whole\n");
+	}
 	if (!strcmp(line, "get file " SONG))
 		return (size_t)snprintf(reply, cap, "ok 4096 4096 4194304 whole private 0\n");
 	if (!strcmp(line, "get file " SONG " check"))
@@ -489,6 +505,25 @@ int main(int argc, char **argv)
 	CHECK(v.save_to("/tmp/fzn-song.ogg") && strstr(last, "get file " SONG) && strstr(last, "/tmp/fzn-song.ogg")
 	              && v.status() == "Saved 4.0 MB to /tmp/fzn-song.ogg.",
 	      "a file was not saved by its reference where asked");
+	/* A LARGE FILE A PART A REQUEST (sec 1706): 68 MiB as 32, 32 and 4, how
+	 * much is out said between them, and the whole said at the end. */
+	{
+		const unsigned long long mib = 1024ull * 1024ull;
+		song_big = 1;
+		saving_view = &v;
+		CHECK(v.save_to("/tmp/fzn-song-big.ogg")
+		              && parts_asked == QStringList({ QStringLiteral("0+%1").arg(32 * mib),
+		                                              QStringLiteral("%1+%2").arg(32 * mib).arg(32 * mib),
+		                                              QStringLiteral("%1+%2").arg(64 * mib).arg(4 * mib) })
+		              && said_parts.value(1) == "Saving song.ogg: 32.0 MB of 68.0 MB..."
+		              && v.status() == "Saved 68.0 MB to /tmp/fzn-song-big.ogg.",
+		      "a large file was not saved a part a request, or how far it had got not said");
+		if (failures)
+			fprintf(stderr, "    %s | %s | %s\n", parts_asked.join(",").toUtf8().constData(),
+			        said_parts.join(",").toUtf8().constData(), v.status().toUtf8().constData());
+		saving_view = nullptr;
+		song_big = 0;
+	}
 	CHECK(v.verify() && v.status() == "4096 pieces checked, every one whole.", "a whole file's check was not said");
 	broken = 1;
 	CHECK(v.verify() && v.status().contains("2 broken, dropped to be fetched again"),

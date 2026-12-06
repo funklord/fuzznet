@@ -2214,8 +2214,9 @@ fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
 	static held_t h;
 	uint8_t sealed[FZN_BLOB_SEALED_MAX], plain[FZN_BLOB_LEAF_SIZE];
 	fzn_node_files_err_t err = FZN_NODE_FILES_OK;
-	uint64_t first, last, i, length = 0;
+	uint64_t first, last, i, length = 0, shift = 0;
 	int opened = 0, fd;
+	struct stat st;
 
 	if (!files || !ref || !path || !whole || len == 0u)
 		return FZN_NODE_FILES_ERR_MALFORMED;
@@ -2241,6 +2242,25 @@ fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
 		return FZN_NODE_FILES_ERR_ABSENT;
 	}
 	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	/* A CONTINUATION, sec 1706: a range past the start written on to the
+	 * file the ranges before it made -- regular, this user's, and exactly
+	 * OFFSET long, so nothing else is written into or over -- and a large
+	 * export goes a range a request, the node answering others between.
+	 * Any other file there is still refused. */
+	if (fd < 0 && errno == EEXIST && offset > 0u) {
+		fd = open(path, O_WRONLY | O_NOFOLLOW);
+		if (fd >= 0
+		    && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
+		        || (uint64_t)st.st_size != offset)) {
+			(void)close(fd);
+			fd = -1;
+			errno = EEXIST;
+		} else if (fd >= 0) {
+			shift = offset;
+		} else {
+			errno = EEXIST;
+		}
+	}
 	if (fd < 0) {
 		fzn_spool_file_close(&h.file);
 		return errno == EEXIST ? FZN_NODE_FILES_ERR_EXISTS : FZN_NODE_FILES_ERR_STORE;
@@ -2260,7 +2280,7 @@ fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
 			/* THIS LEAF'S PART OF THE RANGE. */
 			from = offset > base ? (size_t)(offset - base) : 0u;
 			to = offset + len < base + opened_len ? (size_t)(offset + len - base) : opened_len;
-			if (!fd_write(&fd, base + from - offset, plain + from, to - from))
+			if (!fd_write(&fd, base + from - offset + shift, plain + from, to - from))
 				err = FZN_NODE_FILES_ERR_STORE;
 		}
 	}
@@ -2268,9 +2288,13 @@ fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
 	fzn_spool_file_close(&h.file);
 	if (err == FZN_NODE_FILES_OK && fsync(fd) != 0)
 		err = FZN_NODE_FILES_ERR_STORE;
+	/* A CONTINUATION THAT FAILS leaves the file as the ranges before it
+	 * left it; a first range leaves nothing. */
+	if (err != FZN_NODE_FILES_OK && shift)
+		(void)ftruncate(fd, (off_t)shift);
 	if (close(fd) != 0 && err == FZN_NODE_FILES_OK)
 		err = FZN_NODE_FILES_ERR_STORE;
-	if (err != FZN_NODE_FILES_OK)
+	if (err != FZN_NODE_FILES_OK && !shift)
 		(void)remove(path);
 	else
 		*whole = fzn_node_files_held(files, ref->root, &length) == FZN_NODE_FILES_OK;

@@ -232,6 +232,15 @@ int fzn_rpc_blob_fetch_ref(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LE
 /* `key` NULL exports a blob this host can open without being told one. */
 int fzn_rpc_blob_export(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const uint8_t *key,
                          const char *path, size_t path_len, fzn_rpc_blob_export_resp_t *out);
+/* ONE PART OF AN EXPORT, sec 1706: up to FZN_RPC_BLOB_EXPORT_PART bytes
+ * from `offset`, the first part a new file at `path` and each after it
+ * continuing it, so a large file goes out a part a request and the node
+ * answers others between. `*next` is the offset to ask with next, 0 when
+ * the file is all out. Start at 0, with no file at `path`. */
+#define FZN_RPC_BLOB_EXPORT_PART (32u * 1024u * 1024u)
+int fzn_rpc_blob_export_part(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const uint8_t *key,
+                             const char *path, size_t path_len, uint64_t offset, uint64_t *next,
+                             fzn_rpc_blob_export_resp_t *out);
 int fzn_rpc_blob_add(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier,
                       fzn_rpc_blob_add_resp_t *out);
 /* `instance` NULL or empty for a key with no instance. */

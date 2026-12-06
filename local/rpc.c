@@ -1665,10 +1665,8 @@ static int node_file_put(fzn_rpc_t *c, const char *path, size_t path_len, uint8_
 /* `get file REF PATH`: written out. The reference is this node's own
  * (`get reference ROOT`) when no key is given, and otherwise the root and
  * key given with the length from the file's status. */
-static int node_file_export(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key,
-                            const char *path, size_t path_len, fzn_rpc_blob_export_resp_t *out) {
-	memset(out, 0, sizeof(*out));
-	char ref[145];
+static int node_file_ref(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key, char ref[145],
+                         uint64_t *length_out) {
 	uint64_t length = 0;
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -1690,8 +1688,21 @@ static int node_file_export(fzn_rpc_t *c, const uint8_t root[32], const uint8_t 
 		length = st.byte_len;
 		char key_hex[65];
 		fzn_hex_encode(key, 32, key_hex);
-		snprintf(ref, sizeof ref, "%s%s%016llx", hex, key_hex, (unsigned long long)length);
+		snprintf(ref, 145, "%s%s%016llx", hex, key_hex, (unsigned long long)length);
 	}
+	*length_out = length;
+	return FZN_RPC_OK;
+}
+
+static int node_file_export(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key,
+                            const char *path, size_t path_len, fzn_rpc_blob_export_resp_t *out) {
+	memset(out, 0, sizeof(*out));
+	char ref[145];
+	uint64_t length = 0;
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int rc0 = node_file_ref(c, root, key, ref, &length);
+	if (rc0 != FZN_RPC_OK) return rc0;
 	char arg[FZN_REQUEST_MAX], full[FZN_REQUEST_MAX];
 	if (!node_abs_path(path, path_len, full, sizeof full)) return encode_failed(c);
 	const int arg_len = snprintf(arg, sizeof arg, "file %.144s %s", ref, full);
@@ -1699,6 +1710,40 @@ static int node_file_export(fzn_rpc_t *c, const uint8_t root[32], const uint8_t 
 	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	out->byte_len = length;
+	return FZN_RPC_OK;
+}
+
+/* `get file REF OFFSET LENGTH PATH`, one part of an export (sec 1706): the
+ * first part a new file, each after it continuing the file the parts before
+ * made, so a large file goes out a part a request and the node answers its
+ * other callers between. `*next` is where to go on, 0 when it is all out. */
+static int node_file_export_part(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key,
+                                 const char *path, size_t path_len, uint64_t offset, uint64_t *next,
+                                 fzn_rpc_blob_export_resp_t *out) {
+	memset(out, 0, sizeof(*out));
+	*next = 0;
+	char ref[145];
+	uint64_t length = 0;
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int rc = node_file_ref(c, root, key, ref, &length);
+	if (rc != FZN_RPC_OK) return rc;
+	/* NOTHING TO PAGE: an empty file goes out whole. */
+	if (!length) {
+		if (offset) return encode_failed(c);
+		return node_file_export(c, root, key, path, path_len, out);
+	}
+	if (offset >= length) return encode_failed(c);
+	const uint64_t len = length - offset < FZN_RPC_BLOB_EXPORT_PART ? length - offset : FZN_RPC_BLOB_EXPORT_PART;
+	char arg[FZN_REQUEST_MAX], full[FZN_REQUEST_MAX];
+	if (!node_abs_path(path, path_len, full, sizeof full)) return encode_failed(c);
+	const int arg_len = snprintf(arg, sizeof arg, "file %.144s %llu %llu %s", ref, (unsigned long long)offset,
+	                             (unsigned long long)len, full);
+	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
+	rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	out->byte_len = length;
+	*next = offset + len < length ? offset + len : 0;
 	return FZN_RPC_OK;
 }
 
@@ -5045,6 +5090,12 @@ int fzn_rpc_blob_fetch_ref(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LE
 int fzn_rpc_blob_export(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const uint8_t *key,
                          const char *path, size_t path_len, fzn_rpc_blob_export_resp_t *out) {
 	return node_file_export(c, root, key, path, path_len, out);
+}
+
+int fzn_rpc_blob_export_part(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const uint8_t *key,
+                             const char *path, size_t path_len, uint64_t offset, uint64_t *next,
+                             fzn_rpc_blob_export_resp_t *out) {
+	return node_file_export_part(c, root, key, path, path_len, offset, next, out);
 }
 
 int fzn_rpc_blob_add(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier,

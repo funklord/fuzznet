@@ -85997,3 +85997,37 @@ far between slices, in its own status rather than the host's notice: a
 count, not an act. `library_view_test` (73). Sabotage: one entry, caught.
 Not yet looked at: a file held whole is saved by one export request, the
 node writing it all, which for a large file may hold both sides as long.
+
+## 1706. A large file out a part a request, 2026-12-06
+
+Sec 1705's progress rule, carried from the views into the node. **Measured**
+on `fuzznetd` (this server, a tmpfs store): exporting a 512 MB file was one
+`get file REF PATH` request of 4.22 s, during which the node answered
+nobody -- the longest wait for `get version`, asked every 0.1 s, was
+4.22 s -- and the library view stood frozen as long. A phone's flash is
+several times slower. Sec 991 fixed the same shape for import (23 s) by
+paging; this pages the export.
+
+**Built.** `get file REF OFFSET LENGTH PATH` wrote a range only to a new
+file. A range past the start now **continues** the file there when that
+file is regular, this user's, and exactly OFFSET long; any other file is
+still refused, and a first range is never written over one. A
+continuation that fails is cut back to OFFSET, leaving what the parts
+before wrote. `fzn_rpc_blob_export_part` writes up to
+`FZN_RPC_BLOB_EXPORT_PART` (32 MiB) from an offset and says where to go
+on; `fzn_rpc_blob_export` stays, for its callers. The library view saves
+a whole file a part a request, saying how much is out between them.
+
+**Measured after:** the same 512 MB in 16 parts took 4.56 s (8% more), and
+the longest wait for another caller fell to **0.29 s**.
+
+`files_test` (145): three continuing ranges come out as the file put; a
+range at another length, or a first range, refused and the file left as
+it was. `library_view_test` (74): 68 MiB as 32, 32 and 4, said between.
+Sabotage: four entries, all caught.
+
+**Next, the same for a put**: adding the 512 MB file was 13 s in one
+request. Its root hashes every byte, so paging means carrying a
+half-built tree and store across requests, or running it as a job of the
+work view's -- to be designed; `fzn_rpc_blob_add` stays synchronous for
+its callers.

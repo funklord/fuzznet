@@ -716,12 +716,28 @@ bool fzn_library_view::save_to(const QString &path)
 	 * by slice here. */
 	if (!here || path.startsWith(QLatin1String("content:")))
 		return (here || arriving) && save_slices(root, path);
-	if (fzn_rpc_blob_export(&m_rpc->c, (const uint8_t *)root.constData(), nullptr, where.constData(),
-	                        (size_t)where.size(), &out)
-	    != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
-		return false;
-	}
+	/* A PART A REQUEST, sec 1706: one export of a whole file held the node
+	 * and this window as long as it took (512 MB, 4.2 s on a server, more
+	 * on a phone). Each part continues the file the parts before made, how
+	 * much is out said between them, the person's input held until done. */
+	uint64_t at = 0, next = 0;
+	do {
+		if (fzn_rpc_blob_export_part(&m_rpc->c, (const uint8_t *)root.constData(), nullptr, where.constData(),
+		                             (size_t)where.size(), at, &next, &out)
+		    != FZN_RPC_OK) {
+			say(failed_words(m_rpc));
+			/* NOTHING HALF-SAVED left at the place chosen. */
+			if (at)
+				QFile::remove(path);
+			return false;
+		}
+		at = next;
+		if (next) {
+			m_status->setText(tr("Saving %1: %2 of %3...")
+			                          .arg(chosen_name(), fzn_size_words(next), fzn_size_words(out.byte_len)));
+			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+		}
+	} while (next);
 	/* PRIVATE, as everything this host keeps is (sec 1493). */
 	QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 	say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), path));
