@@ -86300,3 +86300,40 @@ the bar's leak is still reported through them.
 **Not known: when sancheck last reached this test.** `runtests` stops at
 the first failing binary, so the tests listed after `call_bar_test` did
 not run in the failing pass; the whole suite is run again with the fix.
+
+## 1713. Held notes keyed once a page, so a page of cards answers in time, 2026-12-07 {#import-held-keyed}
+
+Status:  settled 2026-12-07
+Decides: import-held-keyed
+
+**Reported by fuzzypickles** (inbox 20261207T0432Z): on a node holding
+about 880 notes, a .vcf of 601 plain cards imported its first page of
+256 and then failed with "did not answer in time"; split into files of
+200, the second was still on its first page after 60 s. An entry looked
+for by its fields -- a card, an event, a task, a mail -- has no creation
+time to pass held notes over by, so `imported_before` read and opened
+**every held note, of every type, for every entry**: a page of 256
+cards against 880 notes is some 225,000 reads, each a blob fetched and
+opened.
+
+**Now each held note of the entry's type is read once a page** and keyed
+by what can make it the same one -- its UID and occurrence where it has
+one (sec 1659), a mail its subject and Message-ID, anything else its
+title and every byte (sec 1621) -- and is read again only when its key
+is the entry's, to be compared in full as before. A note of another
+type is never read: it could not be the same one, by either rule.
+The keys are held by note id in a table in `notes/import.c` that grows
+as the book does, begun afresh for each run (`run.keyed`); an import's
+own edit of a held item keeps its id and UID, so a key stays true for
+the page. `run.read` counts the held notes read, for a test to bound.
+
+**One reading narrowed**: a held note whose content has not arrived
+(sec 577's PENDING) still makes an entry wait, but only one of the
+entry's own type -- a mail not yet here no longer holds back a card.
+
+**Tested by count, not by time**: notes_store_test imports 40 cards, 40
+more, then the first 40 again, and bounds the reads at one per held
+person and one per card; cards with no UID are still recognised by their
+fields. Two sabotage entries -- the table off, a key never matching --
+are caught there; the four older import entries still are. Two of those
+were re-spelled for the new lines.

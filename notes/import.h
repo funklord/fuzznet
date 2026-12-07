@@ -190,6 +190,11 @@ typedef struct fzn_notes_import_run {
 	uint64_t kept, budget;
 	size_t next;
 	int in_take; /* a refusal from inside a take is that entry's, not another */
+	/* HELD NOTES KEYED once a page, sec 1713: `keyed` once this run has
+	 * begun its index (0 to begin afresh); `read`, the held notes read to
+	 * be compared, for a caller or a test to see the cost. */
+	int keyed;
+	size_t read;
 	/* TOLD OF EACH NOTE MADE, by its new id and the entry it was made
 	 * from, or NULL: a mail another client had read is marked read here
 	 * (sec 1694). Not for one held before or updated. */

@@ -6893,7 +6893,7 @@ SABOTAGES = [
 	(
 		"import-run-pending-is-told",
 		"notes/import.c",
-		"\t\t\tunknown = 1;\n",
+		"\t\t\tunknown = 1; /* not keyed: asked again when it may have come */\n",
 		"",
 		"a held note whose content is not here reads as no match, and the entry is imported again as a duplicate -- sec 577",
 	),
@@ -15462,7 +15462,7 @@ SABOTAGES = [
 	(
 		"person-import-dedupe-by-creation-time",
 		'notes/import.c',
-		"\t\t    || (!by_fields(e->content_type) && meta.created_at_ms != e->created_at_ms))",
+		"\t\t    || (!fields && meta.created_at_ms != e->created_at_ms))",
 		"\t\t    || meta.created_at_ms != e->created_at_ms)",
 		"an address book imported twice is imported twice, every entry a duplicate -- sec 1621",
 	),
@@ -23573,6 +23573,20 @@ SABOTAGES = [
 		"\tif (run->stopped)\n\t\treturn -1;\n\tif (at < run->from)\n",
 		"\tif (at < run->from)\n",
 		"a stopped import page names a NEXT past mails it never took -- sec 1711",
+	),
+	(
+		"import-held-read-every-card",
+		"notes/import.c",
+		"\t\t\tif (held_room()) {\n\t\t\t\tk = held_slot(view->nodes[i].id);",
+		"\t\t\tif (0 && held_room()) {\n\t\t\t\tk = held_slot(view->nodes[i].id);",
+		"every held person read again for each card, a page outlasting its request -- sec 1713",
+	),
+	(
+		"import-held-key-never-matches",
+		"notes/import.c",
+		"\t\t\t\tif (k->key != want)\n\t\t\t\t\tbreak;",
+		"\t\t\t\tif (k->key == want)\n\t\t\t\t\tbreak;",
+		"a held card keyed and passed over though it is the same one, imported twice -- sec 1713",
 	),
 	(
 		"import-held-mail-rekept",

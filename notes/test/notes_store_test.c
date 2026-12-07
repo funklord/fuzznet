@@ -1646,6 +1646,79 @@ static void test_import_parsing(void)
 	      "character");
 }
 
+/* HELD PEOPLE READ ONCE A PAGE, sec 1713 (fuzzypickles 20261207T0432Z):
+ * cards have no creation time, so each was compared by reading every
+ * held note again -- 40 cards against 40 held cost 40 x 40 reads. Now a
+ * held note is read once a page to key it, and again only when its key is
+ * the entry's: a book of 40 more costs one read per held person; the first
+ * book again, every card recognised, one per held person and one per card;
+ * a card with no UID, held, recognised by its fields as before. */
+static size_t book(char *out, size_t cap, unsigned first, unsigned n, int with_uid)
+{
+	size_t len = 0;
+	unsigned c;
+
+	for (c = first; c < first + n; c++)
+		len += (size_t)snprintf(out + len, cap - len,
+		                        with_uid ? "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Contact %03u\r\nUID:card-%03u\r\nEND:VCARD\r\n"
+		                                 : "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Contact %03u\r\nEND:VCARD\r\n",
+		                        c, c);
+	return len;
+}
+
+static void test_import_keyed_once(void)
+{
+	fzn_sign_ops_t ops_a;
+	fzn_notes_author_t a = author_as(KEY_A, &ops_a);
+	fzn_notes_import_run_t run;
+	uint8_t root[FZN_TREE_ID_LEN];
+	static char vcf[40u * 128u];
+	fzn_note_t note;
+	size_t len;
+
+	wipe();
+	memset(root, 0, sizeof(root));
+	memset(&run, 0, sizeof(run));
+	run.author = &a;
+	memset(&note, 0, sizeof(note));
+	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_FOLDER, &note, 1u, run.folder) == FZN_NOTES_OK,
+	      "fixture: a folder for the book");
+	len = book(vcf, sizeof(vcf), 0u, 40u, 1);
+	CHECK(fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run)
+	                      == FZN_NOTES_OK
+	              && run.imported == 40u && run.read <= 40u,
+	      "a first book of 40 was not imported, or its people read more than once each");
+
+	run.imported = run.already = 0;
+	run.read = 0;
+	run.keyed = 0;
+	len = book(vcf, sizeof(vcf), 100u, 40u, 1);
+	CHECK(fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run)
+	                      == FZN_NOTES_OK
+	              && run.imported == 40u && run.read <= 80u,
+	      "40 more against 40 held read every held person again for each card");
+
+	run.imported = run.already = 0;
+	run.read = 0;
+	run.keyed = 0;
+	len = book(vcf, sizeof(vcf), 0u, 40u, 1);
+	CHECK(fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run)
+	                      == FZN_NOTES_OK
+	              && run.imported == 0u && run.already == 40u && run.read <= 80u + 40u,
+	      "the first book again was not recognised whole, or each card read every person held");
+
+	/* BY FIELDS, no UID: recognised by every byte, once held. */
+	run.imported = run.already = 0;
+	run.keyed = 0;
+	len = book(vcf, sizeof(vcf), 300u, 3u, 0);
+	(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
+	CHECK(run.imported == 3u, "three cards with no UID were not imported");
+	run.imported = run.already = 0;
+	run.keyed = 0;
+	(void)fzn_notes_import_vcard((const uint8_t *)vcf, len, fzn_notes_import_take, &run, fzn_notes_import_refuse, &run);
+	CHECK(run.imported == 0u && run.already == 3u, "a card with no UID, held, was not recognised by its fields");
+}
+
 static void test_import_run(void)
 {
 	fzn_sign_ops_t ops_a;
@@ -1941,6 +2014,7 @@ int main(void)
 	test_history_bound();
 	test_import_parsing();
 	test_import_run();
+	test_import_keyed_once();
 
 	if (failures) {
 		fprintf(stderr, "notes_store_test: %d of %d checks failed\n", failures, checks);

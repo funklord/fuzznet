@@ -12,6 +12,7 @@
 #include "../pim/task.h"
 #include "../pim/mail.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* One past a title's and labels' bounds, sec 513: these bound the scratch,
@@ -650,7 +651,7 @@ fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes
  * aside -- the node's file import's, 16 MiB. */
 #define MAIL_MAX (16u * 1024u * 1024u)
 
-static int imported_before(const fzn_notes_import_run_t *run, const fzn_notes_import_entry_t *e,
+static int imported_before(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t *e,
                            uint8_t update_id[FZN_TREE_ID_LEN]);
 static int in_page(fzn_notes_import_run_t *run);
 
@@ -1005,12 +1006,102 @@ static int later_revision(const struct revision *in, const struct revision *held
 	return c > 0;
 }
 
-static int imported_before(const fzn_notes_import_run_t *run,
+/* HELD NOTES BY THEIR KEY, each read once a page (sec 1713): an entry
+ * looked for by its fields has no creation time to pass the others over by,
+ * so every held note was read and opened again for every entry -- a page of
+ * 256 cards against a book of a few hundred people outlasted the client's
+ * request (fuzzypickles, 20261207T0432Z). A held note of the entry's type is
+ * keyed the first time a page reads it, by what can make it the same one:
+ * its UID and occurrence, a mail its subject and Message-ID, any other its
+ * title and every byte; only one whose key is the entry's is read again and
+ * compared in full. Keyed by the note's id, which an import's edit keeps
+ * along with the UID, so a key stays true for the page; begun afresh for
+ * each run. Not reentrant, as this file's buffers are not. */
+struct held_key {
+	uint8_t id[FZN_TREE_ID_LEN];
+	uint64_t key;
+	uint8_t state; /* 0 free, 1 keyed, 2 unreadable: never the same one */
+};
+static struct held_key *held_keys;
+static size_t held_cap, held_used;
+
+static uint64_t key_mix(uint64_t h, const void *p, size_t n)
+{
+	const uint8_t *b = (const uint8_t *)p;
+	size_t i;
+
+	h = (h ^ (uint64_t)n) * 1099511628211ull;
+	for (i = 0; i < n; i++)
+		h = (h ^ b[i]) * 1099511628211ull;
+	return h;
+}
+
+/* The same key for an entry and a held note exactly when imported_before's
+ * comparison below could call them the same one. */
+static uint64_t held_key_of(uint16_t type, const uint8_t *name, size_t name_len, const uint8_t *body,
+                            size_t body_len)
+{
+	uint64_t h = key_mix(14695981039346656037ull, &type, sizeof(type));
+	struct revision r;
+	char mid[1024];
+	size_t mid_n = 0;
+
+	if (uid_kind(type)) {
+		revision_of(type, body, body_len, &r);
+		if (r.uid)
+			return key_mix(key_mix(key_mix(h, "u", 1u), r.uid, r.uid_len), r.occurrence, r.occurrence_len);
+	}
+	h = key_mix(key_mix(h, "t", 1u), name, name_len);
+	if (type == FZN_NOTE_TYPE_MAIL && fzn_mail_message_id(body, body_len, mid, sizeof(mid), &mid_n))
+		return key_mix(key_mix(h, "m", 1u), mid, mid_n);
+	return key_mix(key_mix(h, "b", 1u), body, body_len);
+}
+
+static struct held_key *held_slot(const uint8_t id[FZN_TREE_ID_LEN])
+{
+	uint64_t h;
+	size_t i;
+
+	memcpy(&h, id, sizeof(h));
+	for (i = (size_t)h & (held_cap - 1u);; i = (i + 1u) & (held_cap - 1u))
+		if (!held_keys[i].state || memcmp(held_keys[i].id, id, FZN_TREE_ID_LEN) == 0)
+			return &held_keys[i];
+}
+
+/* Room for one more, the table at most half full; 0 when none could be had,
+ * and the page reads as before. */
+static int held_room(void)
+{
+	struct held_key *old = held_keys;
+	const size_t old_cap = held_cap;
+	size_t i;
+
+	if (held_cap && (held_used + 1u) * 2u <= held_cap)
+		return 1;
+	held_keys = (struct held_key *)calloc(old_cap ? old_cap * 2u : 1024u, sizeof(*held_keys));
+	if (!held_keys) {
+		held_keys = old;
+		return 0;
+	}
+	held_cap = old_cap ? old_cap * 2u : 1024u;
+	held_used = 0;
+	for (i = 0; i < old_cap; i++)
+		if (old[i].state) {
+			*held_slot(old[i].id) = old[i];
+			held_used++;
+		}
+	free(old);
+	return 1;
+}
+
+static int imported_before(fzn_notes_import_run_t *run,
                            const fzn_notes_import_entry_t *e, uint8_t update_id[FZN_TREE_ID_LEN])
 {
 	static uint8_t payload[FZN_NOTE_PAYLOAD_MAX];
 	const fzn_notes_view_t *view = run->author->view;
 	struct revision in, held;
+	const int fields = by_fields(e->content_type);
+	const uint64_t want = fields ? held_key_of(e->content_type, e->title, e->title_len, e->text, e->text_len) : 0u;
 	size_t i;
 	int unknown = 0;
 
@@ -1021,18 +1112,46 @@ static int imported_before(const fzn_notes_import_run_t *run,
 
 	if (fzn_notes_view_load(run->author->store, run->author->view) != FZN_NOTES_OK)
 		return 0;
+	if (fields && !run->keyed) {
+		if (held_keys)
+			memset(held_keys, 0, held_cap * sizeof(*held_keys));
+		held_used = 0;
+		run->keyed = 1;
+	}
 	for (i = 0; i < view->count; i++) {
+		struct held_key *k = NULL;
 		fzn_note_meta_t meta;
 		fzn_note_t note;
 
+		/* BY FIELDS, only its own type can be the same one, and of those
+		 * only one whose key is the entry's. */
+		if (fields) {
+			if (view->nodes[i].content_type != e->content_type)
+				continue;
+			if (held_room()) {
+				k = held_slot(view->nodes[i].id);
+				if (k->state == 2 || (k->state == 1 && k->key != want))
+					continue;
+			}
+		}
 		if (fzn_note_meta_open(view->nodes[i].content_type, view->nodes[i].content,
 		                       view->nodes[i].content_len, &meta)
 		            != FZN_NOTE_OK
-		    || (!by_fields(e->content_type) && meta.created_at_ms != e->created_at_ms))
+		    || (!fields && meta.created_at_ms != e->created_at_ms))
 			continue;
+		run->read++;
 		switch (fzn_notes_read(run->author->store, run->author->open, run->author->text_ctx,
 		                       &view->nodes[i], &meta, payload, sizeof(payload), &note)) {
 		case FZN_NOTES_OK:
+			if (k && !k->state) {
+				memcpy(k->id, view->nodes[i].id, FZN_TREE_ID_LEN);
+				k->key = held_key_of(view->nodes[i].content_type, note.title, note.title_len, note.text,
+				                     note.text_len);
+				k->state = 1;
+				held_used++;
+				if (k->key != want)
+					break;
+			}
 			/* ONE UID, ONE ITEM, sec 1659: a held item of the same type
 			 * and UID is this one. A later revision replaces its fields;
 			 * any other is the item as held, edits kept (fuzzypickles
@@ -1064,9 +1183,14 @@ static int imported_before(const fzn_notes_import_run_t *run,
 				return 1;
 			break;
 		case FZN_NOTES_ERR_PENDING:
-			unknown = 1;
+			unknown = 1; /* not keyed: asked again when it may have come */
 			break;
 		default:
+			if (k && !k->state) {
+				memcpy(k->id, view->nodes[i].id, FZN_TREE_ID_LEN);
+				k->state = 2;
+				held_used++;
+			}
 			break;
 		}
 	}
