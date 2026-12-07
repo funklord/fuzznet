@@ -37,14 +37,19 @@ import argparse
 import hashlib
 import io
 import os
+import re
 import signal
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Roughly ten times a healthy `make test` on this tree. The old 1800 was
-# headroom nothing needed, and it bought a single hang half an hour.
-TIMEOUT = 600
+# Roughly twice a healthy `make test` on this tree. It was 600, "ten
+# times" a run, until the suite grew past it: on 2026-12-07 a run took
+# about 30 minutes, and an entry caught by name read HUNG (sec 1724).
+# The old 1800 was headroom nothing needed then.
+TIMEOUT = 3600
+# A compiler's `FILE:LINE[:COL]: [fatal ]error:` or the linker driver's.
+BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: undefined reference to ")
 
 # id, file, exact text to remove, what replaces it, why it is a candidate.
 #
@@ -26010,11 +26015,22 @@ def main(argv):
 		for rel, text in pristine.items():
 			io.open(os.path.join(ROOT, rel), "w", encoding="utf-8").write(text)
 
+	# THE SUITE IN FLIGHT, so a signal stops it too. Restoring the files
+	# and leaving `make test` running in its own session left it reparented
+	# to init, building and testing the restored tree for nobody -- twice on
+	# 2026-12-07, found by `ps` afterwards (sec 1724).
+	in_flight = []
+
 	def on_signal(signum, frame):
 		# A restore that only runs on the happy path is not a restore. The
 		# suite is the long part of every iteration, so an interrupt almost
 		# always arrives with a file mutated.
 		del frame
+		for proc in in_flight:
+			try:
+				os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+			except (ProcessLookupError, PermissionError):
+				pass
 		restore_all()
 		sys.stderr.write("\nsabotage: signal %d -- files restored\n" % signum)
 		raise SystemExit(130)
@@ -26070,6 +26086,7 @@ def main(argv):
 			                        env=make_env(), stdout=subprocess.PIPE,
 			                        stderr=subprocess.STDOUT, text=True,
 			                        start_new_session=True)
+			in_flight[:] = [proc]
 			try:
 				out, _ = proc.communicate(timeout=args.timeout)
 				run = subprocess.CompletedProcess(proc.args, proc.returncode,
@@ -26080,6 +26097,7 @@ def main(argv):
 				except (ProcessLookupError, PermissionError):
 					proc.kill()
 				proc.wait()
+			in_flight[:] = []
 			io.open(path, "w", encoding="utf-8").write(text)
 			if digest_of(path) != digests[rel]:
 				refuse("%s: restore did not reproduce the original." % rel)
@@ -26109,8 +26127,13 @@ def main(argv):
 			out = run.stdout or ""
 			asserts = [ln for ln in out.splitlines()
 			           if "static assertion failed" in ln]
+			# A BUILD'S ERROR, as the compiler or the linker words one -- not
+			# any line with "error:" in it. libpng says `libpng error: ...`
+			# on a picture a test hands it to refuse, a passing suite prints
+			# it, and every GUI entry run past it read NOT-BUILT over a
+			# check that had failed by name (sec 1724).
 			errors = [ln for ln in out.splitlines()
-			          if "error:" in ln and "static assertion" not in ln]
+			          if BUILD_ERROR.search(ln) and "static assertion" not in ln]
 			named = [ln for ln in out.splitlines()
 			         if "FAIL" in ln and "deliberate" not in ln]
 			# A SUITE THAT NEVER RAN fails `make test` as a caught guard

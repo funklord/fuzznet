@@ -86698,3 +86698,30 @@ said by its first hex as before. `counting` reads "in effect" and
 **Tests:** `governance_view_test`: the votes say phone and tablet; the
 re-keys say phone and tablet, the new key by its hex, and each state in
 words. Rendered at 320 px and a desktop's width and looked at.
+
+## 1724. Sabotage reads a build's error as a build's, and stops its suite when stopped, 2026-12-07 {#sabotage-verdicts}
+
+Status:  settled 2026-12-07
+Decides: sabotage-verdicts
+
+**Three faults in `tool/sabotage.py`, met running secs 1720-1723's
+entries.**
+
+- **Any line holding `error:` read as a failed build.** libpng says
+  `libpng error: ... bad header` when the sticker picker's test hands
+  it a picture to refuse -- a passing suite prints it -- so every GUI
+  entry that ran past that test read NOT-BUILT, over a check that had
+  failed by name. A build's error is now what a compiler or linker
+  says: `FILE:LINE[:COL]: [fatal ]error:`, `collect2: error:`, an
+  undefined reference. Checked against those lines, libpng's and a
+  FAIL line.
+- **A signal restored the files and left the suite running.** `make
+  test` runs in a session of its own so a timeout can kill its whole
+  group; a SIGTERM to sabotage restored the mutated file and exited,
+  and the suite went on under init, building and testing for nobody --
+  twice that day, found by `ps`. The handler now kills the group in
+  flight before restoring.
+- **The ceiling was shorter than the suite.** 600 s was set as "ten
+  times a healthy make test"; a run now takes about 30 minutes, so an
+  entry the GUI tests catch by name read HUNG. It is 3600 s, about
+  twice a run.
