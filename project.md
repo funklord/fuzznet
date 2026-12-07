@@ -86625,3 +86625,30 @@ nothing on the first press and say to whom; the second Remove takes
 the member out. `objects_view_test` (20): the first Remove asks nothing
 of the node and says what goes; the second removes. Both rendered at
 320 px in the asked state and looked at. Sabotage: three entries.
+
+## 1721. A file's check, and an add, said in the estate's long work, 2026-12-07 {#jobs-checking}
+
+Status:  settled 2026-12-07
+Decides: jobs-checking
+
+**A check at rest ran unseen, and an add read as a bare name.** Sec
+1708 made a file's check at rest -- the scrub's every 30 s, or a
+person's from the library view -- a step at a time, some seconds for a
+film and a minute or so for a large archive, but the host's `jobs`
+(sec 1705) never listed it: a person looking in from another device saw
+the host idle while it read a 4 GB file. And the work view had words
+for looking, keeping, fetching and removing but none for `adding` (secs
+1707, 1709), so a file being taken in showed as its name alone, and the
+files waiting their turn as "files waiting to be added" with nothing to
+say they were the host's own adds.
+
+**Built.** `jobs` lists `checking DONE TOTAL leaves 0 NAME` while a
+check runs, whoever began it, from `fzn_node_files_verify_progress`.
+The work view says "Adding film.mkv", "Files waiting to be added" with
+how many, and "Checking photos.tar is whole", each with how far.
+
+**Tests:** `work_view_test`: an add, the adds waiting and a check, each
+in those words with its share or count. `live_keep` j: A's 48 MiB file,
+checked a slice a request, is among A's jobs as `checking` between
+them. Rendered at 320 px and a desktop's width and looked at. Sabotage:
+two entries.

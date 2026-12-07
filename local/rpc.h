@@ -386,7 +386,7 @@ int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
  * with nothing running hands none. A host that does not answer, or one
  * from before, is the caller's error to show. */
 typedef struct fzn_rpc_job {
-	char kind[16];  /* looking, keeping, fetching, removing, or one this client does not know */
+	char kind[16];  /* adding, checking, looking, keeping, fetching, removing, or one this client does not know */
 	uint64_t done, total;
 	char unit[16];  /* files, bytes, leaves */
 	uint64_t since; /* wall-clock seconds */

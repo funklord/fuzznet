@@ -45,9 +45,15 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 fzn_work_view::~fzn_work_view() { delete m_rpc; }
 
 /* A KIND OF WORK in a person's words, its own words where this client does
- * not know it. */
-static QString kind_words(const char *kind, const QString &what)
+ * not know it. ADDING AND CHECKING WORDED TOO, sec 1721: an add read as its
+ * file's bare name, saying nothing of what was done to it. */
+static QString kind_words(const char *kind, const char *unit, const QString &what)
 {
+	if (!strcmp(kind, "adding"))
+		return !strcmp(unit, "files") ? QObject::tr("Files waiting to be added")
+		                              : QObject::tr("Adding %1").arg(what);
+	if (!strcmp(kind, "checking"))
+		return QObject::tr("Checking %1 is whole").arg(what);
 	if (!strcmp(kind, "looking"))
 		return QObject::tr("Looking at the library");
 	if (!strcmp(kind, "keeping"))
@@ -94,7 +100,7 @@ static int one_job(void *ctx, const fzn_rpc_job_t *j)
 	struct device_jobs *d = (struct device_jobs *)ctx;
 	auto *item = new QTreeWidgetItem(d->device);
 
-	item->setText(0, kind_words(j->kind, QString::fromUtf8(j->what)));
+	item->setText(0, kind_words(j->kind, j->unit, QString::fromUtf8(j->what)));
 	item->setText(1, how_far(*j));
 	item->setText(2, since_words(j->since));
 	item->setToolTip(0, item->text(0));

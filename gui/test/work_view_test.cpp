@@ -28,13 +28,17 @@ static int checks, failures;
 
 #define LAPTOP "aaaa000000000000000000000000000000000000000000000000000000000000"
 
-static int idle, laptop_gone;
+static int idle, laptop_gone, adding;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 " LAPTOP ",-,1,0,laptop\n");
+	if (!strcmp(line, "rrpc jobs") && adding)
+		return (size_t)snprintf(reply, cap, "ok adding%%2030%%20120%%20leaves%%200%%20film.mkv%%0a"
+		                                    "adding%%200%%203%%20files%%200%%20files%%20waiting%%20to%%20be%%20added%%0a"
+		                                    "checking%%2010%%2040%%20leaves%%200%%20photos.tar%%0a\n");
 	if (!strcmp(line, "rrpc jobs"))
 		return (size_t)snprintf(reply, cap, idle ? "ok none%%0a\n"
 		                                         : "ok looking%%2012%%2030%%20files%%200%%20x%%0a\n");
@@ -69,6 +73,18 @@ int main(int argc, char **argv)
 	              && v.summary() == "Working: 1 thing",
 	      "a device not reached was left out, or counted as working");
 	laptop_gone = 0;
+	/* ADDING AND CHECKING IN A PERSON'S WORDS (sec 1721), not a bare
+	 * file's name: the file taken in, how many wait, the file checked. */
+	adding = 1;
+	CHECK(v.refresh() && v.rows().value(1) == "  Adding film.mkv | 25%"
+	              && v.rows().value(2) == "  Files waiting to be added | 3 waiting"
+	              && v.rows().value(3) == "  Checking photos.tar is whole | 25%",
+	      "adding or checking was not said in a person's words");
+	if (failures)
+		for (const QString &r : v.rows())
+			fprintf(stderr, "    %s\n", r.toUtf8().constData());
+	fzn_test_shot(&v, "work_view_adding");
+	adding = 0;
 	/* NOTHING RUNNING ANYWHERE: said, and nothing for a host to show. */
 	idle = 1;
 	CHECK(v.refresh() && v.summary().isEmpty() && v.status() == "Nothing is running anywhere."

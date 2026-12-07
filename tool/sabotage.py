@@ -1396,6 +1396,20 @@ SABOTAGES = [
 		"removing an object from every host is asked by pressing again -- sec 1720",
 	),
 	(
+		"jobs-checking-unsaid",
+		"node/daemon.c",
+		"\t\tif (fzn_node_files_verify_progress(&files, checking, &done, &total)) {\n",
+		"\t\tif (0 && fzn_node_files_verify_progress(&files, checking, &done, &total)) {\n",
+		"a file's check at rest is among the host's jobs; live_keep j -- sec 1721",
+	),
+	(
+		"work-view-adding-unworded",
+		"gui/work_view.cpp",
+		"\tif (!strcmp(kind, \"adding\"))\n",
+		"\tif (0)\n",
+		"an add is said as adding, not as a bare file name; work_view_test -- sec 1721",
+	),
+	(
 		"group-view-water-as-time",
 		"gui/group_view.cpp",
 		"tr(\" -- has %1 of your %2 lines\")",

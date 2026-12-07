@@ -21104,9 +21104,11 @@ static void keep_tick(void)
  *
  *     KIND DONE TOTAL UNIT SINCE WHAT
  *
- * KIND `looking` (files printed and heard, sec 1704), `keeping` (a copy
- * library/keep fetches, sec 1473), `fetching` (a file asked for, arriving),
- * `removing` (copies another trumps, waiting to go); DONE and TOTAL in UNIT
+ * KIND `adding` (a file taken in, or how many wait their turn, secs 1707,
+ * 1709), `checking` (a file's check at rest, sec 1708), `looking` (files
+ * printed and heard, sec 1704), `keeping` (a copy library/keep fetches, sec
+ * 1473), `fetching` (a file asked for, arriving), `removing` (copies
+ * another trumps, waiting to go); DONE and TOTAL in UNIT
  * (`files`, `bytes` or `leaves`); SINCE the wall-clock second it began, 0
  * where not known; WHAT a person's words for it. Read from what the host
  * already counts, so asking changes nothing; a GUI node asks each host of
@@ -21166,6 +21168,18 @@ static size_t jobs_said(char *out, size_t cap)
 			waiting += put_list[q].state == PUT_QUEUED;
 		if (waiting)
 			at = jobs_line(out, cap, at, "adding", 0u, waiting, "files", 0u, "files waiting to be added");
+	}
+	/* CHECKING: a file's check at rest a step at a time, sec 1708 -- the
+	 * scrub's in its turn or a person's -- some seconds for a film, so a
+	 * person looking in from another host sees what this one is busy at. */
+	{
+		uint8_t checking[FZN_BLOB_HASH_LEN];
+		uint64_t done = 0, total = 0;
+
+		if (fzn_node_files_verify_progress(&files, checking, &done, &total)) {
+			jobs_name(checking, name, sizeof(name));
+			at = jobs_line(out, cap, at, "checking", done, total, "leaves", 0u, name);
+		}
 	}
 	/* LOOKING: printing and hearing, this run of the queue. */
 	if (sound_waiting || sound_pid > 0)

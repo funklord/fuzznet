@@ -34,7 +34,8 @@ pulling from A.
        in line, `get put ID` says the first running and A's jobs list it as
        "adding" with one waiting, it ends done and held whole under its
        root and is still answered after being read; the second, cancelled
-       by its id, is then known no more
+       by its id, is then known no more; its check at rest, asked a slice
+       a request, is among A's jobs as "checking" between them (sec 1721)
     k  a sibling switched off is said so at once (sec 1710): with A stopped
        and B's rounds finding it silent, B's `rrpc jobs at A` answers in
        well under the 3 s a call waits, refused
@@ -294,9 +295,28 @@ def main(argv):
 				raise failed("j: an add read once was not answered again")
 			expect(socks["a"], "j", "remove put " + second, "ok")
 			expect(socks["a"], "j", "get put " + second, "ok none")
+			# ITS CHECK AT REST LISTED AS WORK, sec 1721: asked a slice a
+			# request, A's jobs say it is checking between them.
+			seen_checking = False
+			until_at = time.monotonic() + 120.0
+			while True:
+				reply = ask(socks["a"], "get file " + root + " check").strip()
+				if reply == "ok intact":
+					break
+				if not reply.startswith("ok checking "):
+					raise failed("j: the check answered %r" % reply)
+				jobs = urllib.parse.unquote(ask(socks["a"], "rrpc jobs").strip()[3:]).splitlines()
+				seen_checking = seen_checking or any(
+				        l.startswith("checking ") and len(l.split(" ", 5)) == 6 and l.split(" ", 5)[3] == "leaves"
+				        for l in jobs)
+				if time.monotonic() > until_at:
+					raise failed("j: the check was still running after 120 s")
+			if not seen_checking:
+				raise failed("j: a check running was never among A's jobs")
 			os.remove(big)
 			print("livecheck: j: A took 48 MiB in a step at a time by its id, a second waited first in line, "
-			      "listed as adding with one waiting; it ended whole, answered again; the second cancelled")
+			      "listed as adding with one waiting; it ended whole, answered again; the second cancelled; "
+			      "its check at rest listed as checking")
 
 			# k: A SIBLING SWITCHED OFF, SAID SO AT ONCE, sec 1710.
 			started.pop("a").stop()
