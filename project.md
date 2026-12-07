@@ -86405,9 +86405,12 @@ name. Found by sec 1714's walk of what no view reaches.
 
 (`fzn_rpc_library_tag`, VALUE NULL to take back.) Each is this host's
 assertion, its earlier word on NAME retracted first, and is given where
-the file is not held too, as a claim of no holding (`CAP_NONE`, as a
-conversation's file is described while on its way, sec 1574): a person
-fixes a title on a phone holding none of the album. `remove tag` asserts
+the file is not held too -- always as a claim of no holding (`CAP_NONE`,
+as a conversation's file is described while on its way, sec 1574): a
+person fixes a title on a phone holding none of the album. (Made at
+first as a holder's claim where the file was held, a word kept after its
+host let the copy go went on naming that host a holder; caught by
+`live_catalog` d once it was tested, below.) `remove tag` asserts
 an empty word rather than only retracting, so a word another device gave
 is taken back from any device; where no host has a word on NAME it says
 nothing. A name that is no label (a kind, a size) and a file the
@@ -86430,8 +86433,9 @@ names: a host removing its copy has not withdrawn what its person
 said), nor taken up by a host fetching the file (`catalog_adopt`: said
 again later it would stand as the newest). Search finds a track by its
 word as by its tags, and AcoustID's "only where nothing names the tune"
-counts a word on its title or artist as naming it. **Not tested**: these
-last four -- no live phase lets a copy go, or fetches, after a word.
+counts a word on its title or artist as naming it. `live_catalog` d
+tests the first two: A's word on the clip is not B's after B fetches
+it, and stays when A lets its copy go, A no longer among the holders.
 
 **The music view:** "Details" (beside Refresh -- a phone's 320 px holds
 three buttons a row, so the library-wide acts moved to a row of their
@@ -86451,8 +86455,9 @@ number refused; a title emptied, the file's own; every word taken back;
 320 px with the details open. `live_catalog` w, two hosts: A, holding
 none of the clip, gives a word and B lists it; B's newer word stands at
 both; A takes them back and both list the tags' title; three bad words
-refused. Rendered at 320 px and a desktop's width and looked at.
-Sabotage: seven entries, each caught.
+refused; d, a word kept when its copy goes and not taken up on a
+fetch. Rendered at 320 px and a desktop's width and looked at.
+Sabotage: ten entries, each caught.
 
 ## 1716. A device replaced, from the governance view, by a host already joined, 2026-12-07 {#device-replaced}
 

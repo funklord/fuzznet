@@ -26,7 +26,9 @@ with a grant it can pass on, pulling from A.
        budget taken away the fetch below goes ahead
     d  A names a second file and B fetches it, naming nothing; B takes up
        A's name as it holds the file whole, so when A removes its copy the
-       file keeps its name in the library, B's, and B holding it (sec 1014)
+       file keeps its name in the library, B's, and B holding it (sec 1014);
+       and a word A gave on it (sec 1715) is not taken up as B's, and
+       stays when A's copy goes
     w  a person's word on the clip's title (sec 1715), the music listing
        read with the command line where it is given: A, holding none of
        it, says one, and B lists the clip by it; B says a newer one, and A
@@ -127,6 +129,13 @@ def main(argv):
 				raise failed("%s: list catalog answered %r" % (who, reply))
 			# `ok TOTAL FROM ROW ...` since sec 652.
 			return sorted((e.split(",")[2], e.split(",")[3]) for e in reply[3:])
+
+		def named(who, root):
+			"""`who`'s claims on `root` as (NAME, VALUE, ISSUER), sorted."""
+			reply = ask(socks[who], "list catalog " + root).split()
+			if not reply or reply[0] != "ok":
+				raise failed("%s: list catalog answered %r" % (who, reply))
+			return sorted(tuple(e.split(",")[1:4]) for e in reply[3:])
 
 		def holders(who, root):
 			reply = ask(socks[who], "get catalog " + root).split()
@@ -341,7 +350,11 @@ def main(argv):
 				raise failed("d: put file answered %r" % put)
 			clip_root = put[1][:64]
 			expect(socks["a"], "a", "add catalog %s name clip" % clip_root, "ok")
-			until(lambda: listed("b", clip_root) == [("clip", key_a[:16])], "d-name")
+			# A PERSON'S WORD on it at A, the holder (sec 1715): neither taken
+			# up by B as B's when B fetches, nor let go when A's copy goes.
+			expect(socks["a"], "a", "set tag %s title Said%%20at%%20A" % clip_root, "ok")
+			word = ("said/title", "Said%20at%20A", key_a[:16])
+			until(lambda: named("b", clip_root) == sorted([("name", "clip", key_a[:16]), word]), "d-name")
 			# d0: OVER BUDGET, sec 1210: B's leg to A has carried more than
 			# one byte this window, so no file is fetched over it, said.
 			expect(socks["b"], "b", "set setting host net/budget 1", "ok")
@@ -355,11 +368,14 @@ def main(argv):
 			until(lambda: ask(socks["b"], "get file %s check" % clip_root).strip() == "ok intact",
 			      "d-fetch")
 			until(lambda: ("clip", key_b[:16]) in listed("b", clip_root), "d-adopt")
+			if any(n.startswith("said/") and i == key_b[:16] for n, _, i in named("b", clip_root)):
+				raise failed("d: B took A's word up as its own: %r" % named("b", clip_root))
 			expect(socks["a"], "a", "remove file " + clip_root, "ok")
-			until(lambda: listed("a", clip_root) == [("clip", key_b[:16])], "d-left")
+			until(lambda: named("a", clip_root) == sorted([("name", "clip", key_b[:16]), word]), "d-left")
 			if holders("a", clip_root) != [key_b[:16]]:
 				raise failed("d: A's holders are %r, not B" % holders("a", clip_root))
-			print("livecheck: d: A let go of a file B fetched; its name stays, B's, and B holds it")
+			print("livecheck: d: A let go of a file B fetched; its name stays, B's, and B holds it; A's word on "
+			      "it was not taken up by B, and stayed when A's copy went")
 
 			# w: A PERSON'S WORD, sec 1715, on the clip B holds and A does not.
 			if not cli:
@@ -372,7 +388,8 @@ def main(argv):
 
 				expect(socks["b"], "b", "add catalog %s kind audio/mpeg" % clip_root, "ok")
 				expect(socks["b"], "b", "add catalog %s title Original" % clip_root, "ok")
-				until(lambda: titled("a", "Original"), "w-tags")
+				# A's word from d stands over a title asserted after it.
+				until(lambda: titled("a", "Said at A"), "w-tags")
 				expect(socks["a"], "a", "set tag %s title Fixed%%20at%%20A" % clip_root, "ok")
 				until(lambda: titled("b", "Fixed at A"), "w-a")
 				expect(socks["b"], "b", "set tag %s title Fixed%%20at%%20B" % clip_root, "ok")

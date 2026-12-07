@@ -18666,9 +18666,10 @@ static int tags_of(const uint8_t root[FZN_PUBKEY_LEN])
  * camera writes it, YYYY-MM-DDTHH:MM:SS (sec 1718) -- and the word is this host's
  * `said/NAME`: its earlier word retracted first, so a host says one a name,
  * then asserted -- an empty one for `remove`, so a word another device gave is
- * taken back from any. Given where the file is not held too, as a claim of no
- * holding: a phone holding none of an album may fix its title. The music row
- * reads the newest (node/library_binary.c). */
+ * taken back from any. Always a claim of no holding, held here or not: a phone
+ * holding none of an album may fix its title, and a word kept after a copy
+ * goes must not say the copy is here. The music row reads the newest
+ * (node/library_binary.c). */
 static const char *const tag_words[] = { "title", "artist", "album", "album_artist", "genre",
 	                                 "composer", "year", "track", "disc", "taken" };
 
@@ -18697,7 +18698,6 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 	size_t w_len, name_len = 0, plain_len = 0, n, i;
 	uint8_t root[FZN_PUBKEY_LEN];
 	char said[48];
-	fzn_node_file_status_t st;
 	int known = 0;
 
 	if (!next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root)
@@ -18758,10 +18758,10 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 			}
 			break;
 		}
-	if (!catalog_put_as(root, said, (const char *)plain, setting ? plain_len : 0u,
-	                    files_on && fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole
-	                            ? FZN_CATALOG_CAP_HOLDER
-	                            : FZN_CATALOG_CAP_NONE)) {
+	/* NEVER A HOLDING: a word outlives the copy (catalog_retract_own
+	 * keeps it), and as a holder's claim it went on naming this host a
+	 * holder of a file it had let go (live_catalog d, sec 1715). */
+	if (!catalog_put_as(root, said, (const char *)plain, setting ? plain_len : 0u, FZN_CATALOG_CAP_NONE)) {
 		index_catalog();
 		catalog_hushed = 0;
 		return (size_t)snprintf(reply, cap, "error the journal would not take it\n");

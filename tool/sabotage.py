@@ -23795,7 +23795,7 @@ SABOTAGES = [
 		"tag-word-holder-only",
 		"node/daemon.c",
 		"\t/* A FILE THE CATALOGUE KNOWS: a word on nothing is refused. */\n",
-		"\tif (!files_on || fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || !st.whole)\n"
+		"\tfzn_node_file_status_t st;\n\tif (!files_on || fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || !st.whole)\n"
 		"\t\treturn (size_t)snprintf(reply, cap, \"error that file is not held here\\n\");\n",
 		"a word given where the file is not held is refused -- live_catalog w, sec 1715",
 	),
@@ -23896,6 +23896,27 @@ SABOTAGES = [
 		"\tif (fzn_rpc_library_tag(&m_rpc->c, (const uint8_t *)m_dating.constData(), \"taken\", nullptr, 0) != FZN_RPC_OK) {",
 		"\tif (0) {",
 		"the file's own time is never taken back to -- photo_view_test, sec 1718",
+	),
+	(
+		"tag-word-let-go-with-copy",
+		"node/daemon.c",
+		"\t\t    && !(set[i].name_len > 5u && !memcmp(set[i].name, \"said/\", 5u))\n",
+		"",
+		"a person's word is let go when its host's copy goes -- live_catalog d, sec 1715",
+	),
+	(
+		"tag-word-adopted",
+		"node/daemon.c",
+		"\t\t    || (a.name_len > 5u && !memcmp(a.name, \"said/\", 5u)))\n",
+		"\t\t    || 0)\n",
+		"a host fetching a file takes a person's word up as its own -- live_catalog d, sec 1715",
+	),
+	(
+		"tag-word-claims-holding",
+		"node/daemon.c",
+		"setting ? plain_len : 0u, FZN_CATALOG_CAP_NONE)) {",
+		"setting ? plain_len : 0u, FZN_CATALOG_CAP_HOLDER)) {",
+		"a word given on a held file names its host a holder after the copy goes -- live_catalog d, sec 1715",
 	),
 	(
 		"duplicates-removed-unasked",
