@@ -1424,6 +1424,20 @@ SABOTAGES = [
 		"what an object allows is said in words, not the node's spelling -- sec 1722",
 	),
 	(
+		"governance-device-by-key",
+		"gui/governance_view.cpp",
+		"\tif (m_names.contains(lower))\n\t\treturn m_names.value(lower);\n",
+		"",
+		"a device is said by its name in the votes and re-keys, not its key -- sec 1723",
+	),
+	(
+		"governance-rekey-state-unworded",
+		"gui/governance_view.cpp",
+		"!strcmp(got->rekey[i].state, \"waiting\")",
+		"0",
+		"a re-key's state is said in words, not the node's -- sec 1723",
+	),
+	(
 		"group-view-water-as-time",
 		"gui/group_view.cpp",
 		"tr(\" -- has %1 of your %2 lines\")",
@@ -11144,8 +11158,8 @@ SABOTAGES = [
 	(
 		"governance-view-votes-unasked",
 		"gui/governance_view.cpp",
-		"\t                                 .arg(short_key(key)));\n\tm_vote_bar->show();\n}\n\nbool fzn_governance_view::vote()",
-		"\t                                 .arg(short_key(key)));\n\tm_vote_bar->show();\n\tvote();\n}\n\nbool fzn_governance_view::vote()",
+		"\t                                 .arg(host_words(key)));\n\tm_vote_bar->show();\n}\n\nbool fzn_governance_view::vote()",
+		"\t                                 .arg(host_words(key)));\n\tm_vote_bar->show();\n\tvote();\n}\n\nbool fzn_governance_view::vote()",
 		"a vote to revoke is sent at the first click, before the question is read -- sec 1023",
 	),
 	(

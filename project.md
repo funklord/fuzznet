@@ -86675,3 +86675,26 @@ device said so, by a host not known said by its first hex, and by name
 again once known; "on, off" and "any word"; the time on the cell.
 Rendered at a desktop's width and looked at; at 320 px both columns
 give way as before.
+
+## 1723. The governance view says a device by its name, 2026-12-07 {#governance-names}
+
+Status:  settled 2026-12-07
+Decides: governance-names
+
+**Votes against a device, a setting's votes and re-keys named devices by
+the first sixteen hex of their keys**, though the same view lists this
+user's devices by name to choose a replaced one from (sec 1716), and a
+re-key's state was the node's word, `waiting` or `counting`.
+
+**Now** the hosts are read first each refresh and every row and
+question about a device says its name -- "phone  1 of 2, 1 withdrawn",
+"phone -> ee00000000000000...  waiting for confirmations", "Vote to
+revoke phone?", "desk (this device)" for this host. A setting's vote,
+which names its host by a 16-hex prefix, is matched by prefix. A key no
+device of this user's goes by -- a root, a new key not yet joined -- is
+said by its first hex as before. `counting` reads "in effect" and
+`waiting` "waiting for confirmations".
+
+**Tests:** `governance_view_test`: the votes say phone and tablet; the
+re-keys say phone and tablet, the new key by its hex, and each state in
+words. Rendered at 320 px and a desktop's width and looked at.

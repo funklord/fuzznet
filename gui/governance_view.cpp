@@ -344,7 +344,7 @@ bool fzn_governance_view::fill_votes()
 			}
 		add_row(m_votes,
 		        QStringLiteral("%1  %2 of %3%4")
-		                .arg(short_key(key))
+		                .arg(host_words(key))
 		                .arg(standing)
 		                .arg(k)
 		                .arg(withdrawn ? QStringLiteral(", %1 withdrawn").arg(withdrawn)
@@ -418,7 +418,7 @@ bool fzn_governance_view::fill_setting_votes()
 			voters += v.cell == cell && v.value == value;
 		add_row(m_setting_votes,
 		        QStringLiteral("%1 = %2  on %3  %4 of %5")
-		                .arg(setting, value, short_key(host))
+		                .arg(setting, value, host_words(host))
 		                .arg(voters)
 		                .arg(m_k_held),
 		        host + QLatin1Char(' ') + setting + QLatin1Char(' ') + value);
@@ -444,8 +444,13 @@ bool fzn_governance_view::fill_successions()
 
 		add_row(m_successions,
 		        QStringLiteral("%1 -> %2  %3")
-		                .arg(short_key(old_key), short_key(QString::fromLatin1(got->rekey[i].new_key)),
-		                     QString::fromLatin1(got->rekey[i].state)),
+		                .arg(host_words(old_key), host_words(QString::fromLatin1(got->rekey[i].new_key)),
+		                     /* ITS STATE IN WORDS, sec 1723: the node's
+		                      * `counting` and `waiting`. */
+		                     !strcmp(got->rekey[i].state, "counting") ? QStringLiteral("in effect")
+		                     : !strcmp(got->rekey[i].state, "waiting")
+		                             ? QStringLiteral("waiting for confirmations")
+		                             : QString::fromLatin1(got->rekey[i].state)),
 		        old_key);
 	}
 	delete got;
@@ -506,13 +511,28 @@ bool fzn_governance_view::fill_preset()
 
 bool fzn_governance_view::refresh()
 {
+	/* THE HOSTS FIRST, an aid: the devices to choose a replaced one from,
+	 * and their names, which the votes and re-keys say them by (sec 1723).
+	 * A node that does not list them leaves the choice empty and the keys
+	 * said as keys; the rest stands. */
+	(void)fill_hosts();
 	bool a = fill_roots(), b = fill_votes() && fill_setting_votes(), c = fill_successions(),
 	     d = fill_staged(), e = fill_preset();
 
-	/* THE HOSTS TO CHOOSE A REPLACED DEVICE FROM, an aid: a node that does
-	 * not list them leaves the choice empty and the rest stands. */
-	(void)fill_hosts();
 	return a && b && c && d && e;
+}
+
+QString fzn_governance_view::host_words(const QString &key) const
+{
+	const QString lower = key.toLower();
+
+	if (m_names.contains(lower))
+		return m_names.value(lower);
+	if (lower.size() >= 16 && lower.size() < 64)
+		for (auto it = m_names.constBegin(); it != m_names.constEnd(); ++it)
+			if (it.key().startsWith(lower))
+				return it.value();
+	return short_key(key);
 }
 
 void fzn_governance_view::set_key(const QString &key)
@@ -594,7 +614,7 @@ void fzn_governance_view::ask_vote()
 	m_vote_yes->setText(QStringLiteral("Vote"));
 	m_vote_question->setText(QStringLiteral("Vote to revoke %1? When k votes stand, its grant "
 	                                        "falls on every host.")
-	                                 .arg(short_key(key)));
+	                                 .arg(host_words(key)));
 	m_vote_bar->show();
 }
 
@@ -607,7 +627,7 @@ bool fzn_governance_view::vote()
 		return false;
 	const QByteArray k = key.toUtf8();
 	return acted(fzn_rpc_vote_against(&m_rpc->c, k.constData(), (size_t)k.size()), m_votes_status,
-	           QStringLiteral("This host voted against %1.").arg(short_key(key)));
+	           QStringLiteral("This host voted against %1.").arg(host_words(key)));
 }
 
 void fzn_governance_view::ask_withdraw()
@@ -623,7 +643,7 @@ void fzn_governance_view::ask_withdraw()
 	m_vote_yes->setText(QStringLiteral("Withdraw"));
 	m_vote_question->setText(QStringLiteral("Withdraw this host's vote against %1? Where the votes fall below "
 	                                        "k, its grant is honoured again.")
-	                                 .arg(short_key(key)));
+	                                 .arg(host_words(key)));
 	m_vote_bar->show();
 }
 
@@ -639,7 +659,7 @@ bool fzn_governance_view::withdraw()
 		return false;
 	}
 	return acted(fzn_rpc_host_unrevoke(&m_rpc->c, (const uint8_t *)raw.constData()), m_votes_status,
-	             QStringLiteral("This host's vote against %1 is withdrawn.").arg(short_key(key)));
+	             QStringLiteral("This host's vote against %1 is withdrawn.").arg(host_words(key)));
 }
 
 void fzn_governance_view::cancel_vote()
@@ -673,7 +693,7 @@ bool fzn_governance_view::confirm_succession()
 	}
 	const QByteArray k = key.toUtf8();
 	return acted(fzn_rpc_succession_confirm(&m_rpc->c, k.constData(), (size_t)k.size()), m_successions_status,
-	           QStringLiteral("This host confirmed %1's re-key.").arg(short_key(key)));
+	           QStringLiteral("This host confirmed %1's re-key.").arg(host_words(key)));
 }
 
 /* THIS USER'S HOSTS, this one first, for a device replaced (sec 1716):
@@ -687,6 +707,7 @@ bool fzn_governance_view::fill_hosts()
 
 	m_lost->clear();
 	m_successor->clear();
+	m_names.clear();
 	memset(&self, 0, sizeof self);
 	if (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK) {
 		const QString key = QString::fromLatin1(QByteArray((const char *)self.host_pubkey, 32).toHex());
@@ -694,6 +715,7 @@ bool fzn_governance_view::fill_hosts()
 		                                        : short_key(key);
 
 		m_successor->addItem(QStringLiteral("%1 (this device)").arg(name), key);
+		m_names.insert(key, QStringLiteral("%1 (this device)").arg(name));
 	} else {
 		ok = false;
 	}
@@ -705,6 +727,8 @@ bool fzn_governance_view::fill_hosts()
 
 			m_lost->addItem(name, key);
 			m_successor->addItem(name, key);
+			if (!name.isEmpty())
+				m_names.insert(key, name);
 		}
 	} else {
 		ok = false;

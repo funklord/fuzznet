@@ -47,6 +47,7 @@
 
 #include "notebook_view.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -159,6 +160,12 @@ private:
 	QWidget *m_replace_bar;
 	QLabel *m_replace_question;
 	bool fill_hosts();
+	/* A DEVICE BY ITS NAME, sec 1723: this user's devices' keys, in hex,
+	 * each to its name, filled by fill_hosts; a key not among them, or
+	 * a root's, said by its first hex as before. A 16-hex prefix, as a
+	 * setting's vote names its host, is matched too. */
+	QHash<QString, QString> m_names;
+	QString host_words(const QString &key) const;
 
 	QListWidget *m_staged;
 	QPushButton *m_confirm_staged;

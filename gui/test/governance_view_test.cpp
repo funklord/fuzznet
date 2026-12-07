@@ -233,6 +233,19 @@ int main(int argc, char **argv)
 	CHECK(view.rows(view.successions_list()).size() == 3 && asked_count(QStringLiteral(
 	                                                                 "list succession 2")) == 1,
 	      "the successions were not read across both pages");
+	/* A DEVICE BY ITS NAME, ITS STATE IN WORDS (sec 1723): the votes and
+	 * re-keys say "phone", not its key; a key no device goes by, by its
+	 * first hex; the node's `waiting` and `counting` said. */
+	CHECK(view.rows(view.votes_list()).value(0).startsWith(QLatin1String("phone  "))
+	              && view.rows(view.votes_list()).value(1).startsWith(QLatin1String("tablet  "))
+	              && view.rows(view.successions_list()).value(0)
+	                         == QLatin1String("phone -> ee00000000000000...  waiting for confirmations")
+	              && view.rows(view.successions_list()).value(2)
+	                         == QLatin1String("tablet -> ee00000000000000...  in effect"),
+	      "a device was said by its key where its name is known, or a re-key's state as the node's word");
+	if (failures)
+		for (const QString &r : view.rows(view.votes_list()) + view.rows(view.successions_list()))
+			fprintf(stderr, "    %s\n", r.toUtf8().constData());
 	CHECK(view.rows(view.staged_list()).size() == 1
 	              && view.rows(view.staged_list())[0].contains(QLatin1String("relay/enabled")),
 	      "the staged change was not listed by its key");
