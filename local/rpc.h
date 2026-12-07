@@ -941,6 +941,11 @@ int fzn_rpc_quorum_set(fzn_rpc_t *c, unsigned k);
 int fzn_rpc_vote_against(fzn_rpc_t *c, const char *key, size_t key_len);
 int fzn_rpc_vote_setting(fzn_rpc_t *c, const char *line, size_t line_len);
 int fzn_rpc_succession_confirm(fzn_rpc_t *c, const char *key, size_t key_len);
+/* A DEVICE REPLACED, sec 1716: `old_key` and `new_key` each 64 hex, the
+ * successor a host already joined to this estate. This host votes OLD
+ * revoked and says NEW is the same device from now on, so what names OLD
+ * -- contacts, shares, members -- carries to NEW. */
+int fzn_rpc_succession_name(fzn_rpc_t *c, const char *old_key, const char *new_key);
 int fzn_rpc_staged_confirm(fzn_rpc_t *c, const char *token, size_t token_len);
 int fzn_rpc_preset_choose(fzn_rpc_t *c, const char *name, size_t name_len);
 /*

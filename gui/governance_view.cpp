@@ -7,6 +7,7 @@
 #include "rpc_ask.h"
 
 #include <QComboBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -152,6 +153,50 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	m_successions_status = status_label(this);
 	col->addWidget(m_successions, 1);
 	col->addWidget(m_confirm_succession);
+	/* A DEVICE REPLACED, sec 1716: said before the choice, and asked
+	 * before it is done -- it votes the lost one revoked. */
+	col->addWidget(note_label(this, QStringLiteral("A device lost or reset, and set up again: say which "
+	                                               "of your hosts took its place, and its contacts and "
+	                                               "shares carry over.")));
+	m_lost = new fzn_combo_box(this);
+	m_successor = new fzn_combo_box(this);
+	m_lost->setAccessibleName(QStringLiteral("The device lost or reset"));
+	m_successor->setAccessibleName(QStringLiteral("The host that took its place"));
+	m_replace = new QPushButton(QStringLiteral("Replace..."), this);
+	{
+		auto *form = new QFormLayout();
+		form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+		form->addRow(QStringLiteral("Lost"), m_lost);
+		form->addRow(QStringLiteral("Now"), m_successor);
+		col->addLayout(form);
+	}
+	row = new QHBoxLayout();
+	row->addWidget(m_replace);
+	row->addStretch(1);
+	col->addLayout(row);
+	m_replace_bar = new QWidget(this);
+	{
+		/* THE QUESTION ABOVE ITS ANSWERS: beside them, a phone's width
+		 * left it a word a line. */
+		auto *bar = new QVBoxLayout(m_replace_bar);
+		auto *answers = new QHBoxLayout();
+		auto *yes = new QPushButton(QStringLiteral("Replace"), m_replace_bar);
+		auto *no = new QPushButton(QStringLiteral("Cancel"), m_replace_bar);
+		/* SAID APART FROM THE VOTE'S CANCEL, to a screen reader too. */
+		no->setAccessibleName(QStringLiteral("Cancel replacing"));
+
+		m_replace_question = fzn_plain_label(m_replace_bar);
+		m_replace_question->setWordWrap(true);
+		bar->addWidget(m_replace_question);
+		answers->addWidget(yes);
+		answers->addWidget(no);
+		answers->addStretch(1);
+		bar->addLayout(answers);
+		connect(yes, &QPushButton::clicked, this, [this]() { (void)replace(); });
+		connect(no, &QPushButton::clicked, this, [this]() { m_replace_bar->hide(); });
+	}
+	m_replace_bar->hide();
+	col->addWidget(m_replace_bar);
 	col->addWidget(m_successions_status);
 
 	/* THE STAGED CHANGES. */
@@ -201,6 +246,7 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	connect(m_vote_setting, &QPushButton::clicked, this, [this]() { vote_setting(); });
 	connect(m_confirm_succession, &QPushButton::clicked, this,
 	        [this]() { confirm_succession(); });
+	connect(m_replace, &QPushButton::clicked, this, [this]() { ask_replace(); });
 	connect(m_confirm_staged, &QPushButton::clicked, this, [this]() { confirm_staged(); });
 	connect(m_choose_preset, &QPushButton::clicked, this,
 	        [this]() { choose_preset(m_presets->currentText()); });
@@ -454,6 +500,9 @@ bool fzn_governance_view::refresh()
 	bool a = fill_roots(), b = fill_votes() && fill_setting_votes(), c = fill_successions(),
 	     d = fill_staged(), e = fill_preset();
 
+	/* THE HOSTS TO CHOOSE A REPLACED DEVICE FROM, an aid: a node that does
+	 * not list them leaves the choice empty and the rest stands. */
+	(void)fill_hosts();
 	return a && b && c && d && e;
 }
 
@@ -616,6 +665,98 @@ bool fzn_governance_view::confirm_succession()
 	const QByteArray k = key.toUtf8();
 	return acted(fzn_rpc_succession_confirm(&m_rpc->c, k.constData(), (size_t)k.size()), m_successions_status,
 	           QStringLiteral("This host confirmed %1's re-key.").arg(short_key(key)));
+}
+
+/* THIS USER'S HOSTS, this one first, for a device replaced (sec 1716):
+ * each by its name, its key as the item's data. */
+bool fzn_governance_view::fill_hosts()
+{
+	auto *hosts = new fzn_rpc_sibling_list_resp_t;
+	fzn_rpc_status_resp_t self;
+	const QString lost = m_lost->currentData().toString(), now = m_successor->currentData().toString();
+	bool ok = true;
+
+	m_lost->clear();
+	m_successor->clear();
+	memset(&self, 0, sizeof self);
+	if (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK) {
+		const QString key = QString::fromLatin1(QByteArray((const char *)self.host_pubkey, 32).toHex());
+		const QString name = self.host_name_len ? QString::fromUtf8(self.host_name, (int)self.host_name_len)
+		                                        : short_key(key);
+
+		m_successor->addItem(QStringLiteral("%1 (this device)").arg(name), key);
+	} else {
+		ok = false;
+	}
+	if (fzn_rpc_sibling_list(&m_rpc->c, hosts) == FZN_RPC_OK) {
+		for (size_t i = 0; i < hosts->count; i++) {
+			const fzn_rpc_sibling_entry_t *h = &hosts->entries[i];
+			const QString key = QString::fromLatin1(QByteArray((const char *)h->host_pubkey, 32).toHex());
+			const QString name = QString::fromUtf8(h->name, (int)h->name_len);
+
+			m_lost->addItem(name, key);
+			m_successor->addItem(name, key);
+		}
+	} else {
+		ok = false;
+	}
+	delete hosts;
+	if (m_lost->findData(lost) >= 0)
+		m_lost->setCurrentIndex(m_lost->findData(lost));
+	if (m_successor->findData(now) >= 0)
+		m_successor->setCurrentIndex(m_successor->findData(now));
+	m_replace->setEnabled(m_lost->count() > 0);
+	return ok;
+}
+
+QStringList fzn_governance_view::replace_choices() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_successor->count(); i++)
+		out << m_successor->itemText(i);
+	return out;
+}
+
+/* BY PLACE IN `replace_choices()`: this device, first, is never the lost one. */
+void fzn_governance_view::choose_replaced(int lost, int successor)
+{
+	m_lost->setCurrentIndex(lost - 1);
+	m_successor->setCurrentIndex(successor);
+}
+
+bool fzn_governance_view::replace_asked() const { return !m_replace_bar->isHidden(); }
+
+void fzn_governance_view::ask_replace()
+{
+	const QString lost = m_lost->currentData().toString(), now = m_successor->currentData().toString();
+
+	if (lost.size() != 64 || now.size() != 64) {
+		m_successions_status->setText(QStringLiteral("Choose the device lost and the host in its place first."));
+		return;
+	}
+	if (lost == now) {
+		m_successions_status->setText(QStringLiteral("A device does not take its own place."));
+		return;
+	}
+	m_replace_question->setText(QStringLiteral("Replace %1 by %2? This host votes %1 revoked, and from now "
+	                                           "on what named %1 names %2. It is not undone here.")
+	                                    .arg(m_lost->currentText(), m_successor->currentText()));
+	m_replace_bar->show();
+}
+
+bool fzn_governance_view::replace()
+{
+	const QString lost = m_lost->currentData().toString(), now = m_successor->currentData().toString();
+	const QString lost_name = m_lost->currentText(), now_name = m_successor->currentText();
+
+	if (!replace_asked())
+		return false;
+	m_replace_bar->hide();
+	if (lost.size() != 64 || now.size() != 64 || lost == now)
+		return false;
+	return acted(fzn_rpc_succession_name(&m_rpc->c, lost.toLatin1().constData(), now.toLatin1().constData()),
+	             m_successions_status, QStringLiteral("%1 is replaced by %2.").arg(lost_name, now_name));
 }
 
 bool fzn_governance_view::confirm_staged()

@@ -9403,6 +9403,13 @@ int fzn_rpc_succession_confirm(fzn_rpc_t *c, const char *key, size_t key_len) {
 	return gov_act(c, FZN_MEMBERS_LOCAL_ACT_KIND_SUCCESSION, "add", "succession", key, key_len);
 }
 
+int fzn_rpc_succession_name(fzn_rpc_t *c, const char *old_key, const char *new_key) {
+	char words[2 * 64 + 2];
+	if (!old_key || !new_key || strlen(old_key) != 64 || strlen(new_key) != 64) return encode_failed(c);
+	return gov_act(c, FZN_MEMBERS_LOCAL_ACT_KIND_SUCCESSION, "add", "succession", words,
+	               (size_t)snprintf(words, sizeof words, "%s %s", old_key, new_key));
+}
+
 int fzn_rpc_staged_confirm(fzn_rpc_t *c, const char *token, size_t token_len) {
 	return gov_act(c, FZN_MEMBERS_LOCAL_ACT_KIND_STAGED_CONFIRM, "add", "confirm", token, token_len);
 }

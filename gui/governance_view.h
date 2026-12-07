@@ -21,6 +21,10 @@
  *     (sec 1029).
  *   - THE SUCCESSIONS (`list succession`, sec 499): each re-key, counting or
  *     waiting for confirmations; confirming one is `add succession OLD`.
+ *     A DEVICE REPLACED (sec 1716): a lost or reset device of this user's
+ *     and the host that takes its place -- this one, often, a new phone
+ *     joined by an invite -- chosen from this user's hosts, asked first in
+ *     a row of its own as a vote is, then `add succession OLD NEW`.
  *   - THE STAGED CHANGES (`list staged`, sec 873): each change that reverts
  *     at its deadline unless confirmed; confirming is `add confirm TOKEN`.
  *   - THE PROFILE (`get preset`, `list preset choices`, sec 1023): the one in
@@ -83,6 +87,13 @@ public:
 	bool withdraw();
 	bool vote_setting();
 	bool confirm_succession();
+	/* A DEVICE REPLACED, sec 1716: the lost one and its successor chosen
+	 * by their place in `replace_choices()`; asked first, then done. */
+	QStringList replace_choices() const;
+	void choose_replaced(int lost, int successor);
+	void ask_replace();
+	bool replace();
+	bool replace_asked() const;
 	bool confirm_staged();
 	bool choose_preset(const QString &name);
 
@@ -142,6 +153,12 @@ private:
 	QListWidget *m_successions;
 	QPushButton *m_confirm_succession;
 	QLabel *m_successions_status;
+	QComboBox *m_lost;      /* this user's hosts, keys as data */
+	QComboBox *m_successor; /* the same, this one among them */
+	QPushButton *m_replace;
+	QWidget *m_replace_bar;
+	QLabel *m_replace_question;
+	bool fill_hosts();
 
 	QListWidget *m_staged;
 	QPushButton *m_confirm_staged;

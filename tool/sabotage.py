@@ -11375,8 +11375,8 @@ SABOTAGES = [
 	(
 		"admin-rekey-mints-the-succession",
 		"node/admin.c",
-		"\tserr = fzn_node_succession_issue(admin->successions, admin->roots, admin->store, admin->id,\n",
-		"\tserr = FZN_NODE_REVOKE_OK;\n\tif (0)\n\t\tserr = fzn_node_succession_issue(admin->successions, admin->roots, admin->store, admin->id,\n",
+		"\n\t}\n\tserr = fzn_node_succession_issue(admin->successions, admin->roots, admin->store, admin->id,\n",
+		"\n\t}\n\tserr = FZN_NODE_REVOKE_OK;\n\tif (0)\n\t\tserr = fzn_node_succession_issue(admin->successions, admin->roots, admin->store, admin->id,\n",
 		"a re-key that pairs the new key and mints no succession leaves every reference on the revoked key -- sec 499",
 	),
 	(
@@ -23812,6 +23812,41 @@ SABOTAGES = [
 		"\t\tif ((i == 4 || i == 5) && !now.isEmpty() && (now.toUInt() == 0 || now.toUInt() > 65535u)) {",
 		"\t\tif (0) {",
 		"a year that is no number is given as a word -- music_view_test, sec 1715",
+	),
+	(
+		"succession-joined-unchecked",
+		"node/admin.c",
+		"\t\tif (!fzn_node_admin_is_member(admin, successor))\n",
+		"\t\tif (0)\n",
+		"a key that never joined is made a device's successor -- admin_test, sec 1716",
+	),
+	(
+		"succession-joined-by-key-refused",
+		"node/admin.c",
+		"\tif (prekey_len == 2u * FZN_PUBKEY_LEN) {\n",
+		"\tif (0) {\n",
+		"a successor already joined cannot be named by its key -- admin_test, sec 1716",
+	),
+	(
+		"governance-replace-unasked",
+		"gui/governance_view.cpp",
+		"\tif (!replace_asked())\n\t\treturn false;\n\tm_replace_bar->hide();\n",
+		"\tm_replace_bar->hide();\n",
+		"a device is replaced without being asked first -- governance_view_test, sec 1716",
+	),
+	(
+		"governance-replace-by-itself",
+		"gui/governance_view.cpp",
+		"\tif (lost == now) {\n\t\tm_successions_status->setText(QStringLiteral(\"A device does not take its own place.\"));",
+		"\tif (0) {\n\t\tm_successions_status->setText(QStringLiteral(\"A device does not take its own place.\"));",
+		"a device is offered to take its own place -- governance_view_test, sec 1716",
+	),
+	(
+		"governance-replace-not-here",
+		"gui/governance_view.cpp",
+		"\t\tm_successor->addItem(QStringLiteral(\"%1 (this device)\").arg(name), key);\n",
+		"\t\t(void)name;\n",
+		"this device is not offered as the one that took a lost device's place -- governance_view_test, sec 1716",
 	),
 	(
 		"duplicates-removed-unasked",

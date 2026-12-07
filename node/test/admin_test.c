@@ -1657,6 +1657,54 @@ int main(void)
 			                         == FZN_REPLY_OK
 			              && detail_len == strlen(want) && memcmp(detail, want, detail_len) == 0,
 			      "confirming the held succession was not answered with both keys");
+			/* A SUCCESSOR ALREADY JOINED, sec 1716: named by its key, no
+			 * pairing made, the succession minted; a key outside the
+			 * estate refused, and a key its own successor. */
+			{
+				static struct node lost, joined, stranger;
+				char h[(FZN_PREKEY_LEN_TOTAL * 2u) + 1u], lost_key[(FZN_PUBKEY_LEN * 2u) + 1u],
+				        joined_key[(FZN_PUBKEY_LEN * 2u) + 1u], stranger_key[(FZN_PUBKEY_LEN * 2u) + 1u];
+				size_t peers_now, used;
+
+				CHECK(node_up(&lost) && node_up(&joined) && node_up(&stranger),
+				      "fixture: a lost device, its successor, and a stranger");
+				hex(lost.id.prekey_record, FZN_PREKEY_LEN_TOTAL, h);
+				snprintf(line, sizeof(line), "add peer %s", h);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+				      "fixture: the lost device paired");
+				hex(joined.id.prekey_record, FZN_PREKEY_LEN_TOTAL, h);
+				snprintf(line, sizeof(line), "add peer %s", h);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+				      "fixture: its successor joined");
+				hex(lost.id.pubkey, FZN_PUBKEY_LEN, lost_key);
+				hex(joined.id.pubkey, FZN_PUBKEY_LEN, joined_key);
+				hex(stranger.id.pubkey, FZN_PUBKEY_LEN, stranger_key);
+				peers_now = admin.state->peer_count;
+				used = ns.set.used;
+				snprintf(line, sizeof(line), "add succession %s %s", lost_key, stranger_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_DENIED
+				              && ns.set.used == used,
+				      "a key that has not joined was made a successor");
+				snprintf(line, sizeof(line), "add succession %s %s", lost_key, lost_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len)
+				                         == FZN_REPLY_MALFORMED,
+				      "a key was named its own successor");
+				snprintf(line, sizeof(line), "add succession %s %s", lost_key, joined_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+				              && ns.set.used == used + 1u && admin.state->peer_count == peers_now
+				              && fzn_succession_counts(&ns.set, used, admin.revocations, node.id.pubkey),
+				      "a successor already joined was not named by its key, or was paired again");
+				snprintf(want, sizeof(want), "%s>%s,counting", lost_key, joined_key);
+				CHECK(ask(&admin, &member, "list succession", reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+				              && says(detail, detail_len, want),
+				      "list succession did not name the re-key to a joined successor");
+			}
 			/* A SUCCESSOR JOINS AS ITS PREDECESSOR DID, sec 707: a key paired
 			 * delegable is re-keyed by a card its successor can join by, and
 			 * one paired plainly by a card it cannot. */

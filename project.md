@@ -86451,3 +86451,52 @@ none of the clip, gives a word and B lists it; B's newer word stands at
 both; A takes them back and both list the tags' title; three bad words
 refused. Rendered at 320 px and a desktop's width and looked at.
 Sabotage: seven entries, each caught.
+
+## 1716. A device replaced, from the governance view, by a host already joined, 2026-12-07 {#device-replaced}
+
+Status:  settled 2026-12-07
+Decides: device-replaced
+
+**A person who loses a phone and sets up a new one had no way to say
+so.** Sec 498 built the succession -- "OLD is succeeded by NEW", so every
+contact, share and member row naming the lost key carries to the new
+one rather than the owner re-adding each by hand on every host -- and
+sec 499 the verb, `add succession OLD PREKEY`, which pairs NEW from its
+prekey record. But a new phone joins by an invite's code (sec 896), not
+by a prekey carried to another host, and no view offered either; the
+governance view only confirmed another host's re-key. Found by sec
+1714's walk of what no view reaches.
+
+**`add succession OLD NEW [CUT|none]`, NEW a key in 64 hex**: the device
+already joined under NEW, so nothing is paired; NEW must be inside the
+estate (`fzn_node_admin_is_member`), else DENIED, "join it first, or
+give its prekey"; OLD is not its own successor. The vote against OLD and
+the succession follow exactly as for a prekey, each failure saying what
+stood. A prekey record is never 64 hex digits long, so the two forms
+cannot be confused. `fzn_rpc_succession_name(c, OLD, NEW)` sends it as
+the governance act it already was (sec 1305).
+
+**The governance view's Re-keys tab**: under the re-keys, said first --
+"A device lost or reset, and set up again: say which of your hosts took
+its place, and its contacts and shares carry over" -- the device lost
+and the host now in its place, chosen from this user's hosts by name,
+this device first among the successors ("desk (this device)": the new
+phone is where a person most often does it) and never among the lost.
+"Replace..." asks in a row of its own, as a vote does, what it does:
+"This host votes OLD revoked, and from now on what named OLD names NEW.
+It is not undone here." -- the question above its answers, which beside
+them a phone's width cut to a word a line. A device in its own place is
+refused before anything is asked.
+
+Rejected: a "Replace" act on the hosts view's rows, where the hosts
+view already sends a lost device to Governance ("nothing here ends its
+access") -- the act votes a revocation, which is Governance's.
+
+**Tests:** `admin_test` (384): a key that never joined refused and
+nothing minted; a key its own successor refused; a joined successor
+named by its key, no pairing made, the succession minted and counting,
+and listed. `governance_view_test` (32): this user's hosts offered, this
+device first; nothing sent before it is asked; asked, then sent with
+both full keys and said; a device in its own place refused; 320 px.
+Rendered at 320 px and a desktop's width and looked at. Sabotage: five
+entries, each caught.

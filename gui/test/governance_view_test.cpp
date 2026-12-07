@@ -15,6 +15,7 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QTabWidget>
 
 #include <stdio.h>
 #include <string.h>
@@ -54,6 +55,7 @@ static const char ROOT_B[] = "bb000000000000000000000000000000000000000000000000
 static const char DEV_X[] = "cc00000000000000000000000000000000000000000000000000000000000003";
 static const char DEV_Y[] = "dd00000000000000000000000000000000000000000000000000000000000004";
 static const char NEW_X[] = "ee00000000000000000000000000000000000000000000000000000000000005";
+static const char HERE[] = "ff00000000000000000000000000000000000000000000000000000000000006";
 
 /* THE TEST'S NODE: what it holds, what it was asked, and whether it answers. */
 static struct {
@@ -160,6 +162,22 @@ static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 		node.staged_left = 0;
 		return say(reply, cap, QStringLiteral("ok"));
 	}
+	/* THIS HOST AND ITS SIBLINGS, for a device replaced (sec 1716), in
+	 * the shapes the hosts view's test answers them in. */
+	if (line == QLatin1String("get identity"))
+		return say(reply, cap, QStringLiteral("ok %1 %2").arg(QLatin1String(HERE), QLatin1String(ROOT_A)));
+	if (line == QLatin1String("get setting host host/name"))
+		return say(reply, cap, QStringLiteral("ok host desk"));
+	if (line == QLatin1String("list capability"))
+		return say(reply, cap, QStringLiteral("ok 0"));
+	if (line == QLatin1String("get message owed"))
+		return say(reply, cap, QStringLiteral("ok 0 0 0"));
+	if (line == QLatin1String("get node"))
+		return say(reply, cap, QStringLiteral("ok udp 4000 started 1"));
+	if (line == QLatin1String("list sibling 0"))
+		return say(reply, cap,
+		           QStringLiteral("ok 2 0 %1,192.0.2.4:4000,%2,9,phone %3,-,unpaired,-,tablet")
+		                   .arg(QLatin1String(DEV_X), QLatin1String(ROOT_A), QLatin1String(DEV_Y)));
 	if (line.startsWith(QLatin1String("add succession ")) || line.startsWith(QLatin1String("set preset ")))
 		return say(reply, cap, QStringLiteral("ok"));
 	return say(reply, cap, QStringLiteral("malformed what was that"));
@@ -285,6 +303,40 @@ int main(int argc, char **argv)
 	CHECK(view.confirm_succession()
 	              && asked_count(QStringLiteral("add succession ") + QLatin1String(DEV_X)) == 1,
 	      "confirming a re-key did not name the old key in full");
+	/* ---- A DEVICE REPLACED (sec 1716): this device first among the
+	 * choices, never offered as the lost one; asked before it is sent, and
+	 * sent with both full keys; a device in its own place refused. */
+	CHECK(view.replace_choices()
+	              == QStringList({ QStringLiteral("desk (this device)"), QStringLiteral("phone"),
+	                               QStringLiteral("tablet") }),
+	      "this user's hosts were not offered, this device first");
+	CHECK(!view.replace(), "a replacement was sent before it was asked");
+	view.choose_replaced(1, 0);
+	view.ask_replace();
+	CHECK(view.replace_asked() && asked_count(QStringLiteral("add succession %1 %2").arg(QLatin1String(DEV_X),
+	                                                                                    QLatin1String(HERE)))
+	                                      == 0,
+	      "asking to replace a device sent it, or showed no question");
+	CHECK(view.replace()
+	              && asked_count(QStringLiteral("add succession %1 %2").arg(QLatin1String(DEV_X), QLatin1String(HERE)))
+	                         == 1
+	              && view.successions_status() == QLatin1String("phone is replaced by desk (this device)."),
+	      "replacing the phone by this device did not name both full keys, or not say so");
+	view.choose_replaced(1, 1);
+	view.ask_replace();
+	CHECK(!view.replace_asked() && view.successions_status() == QLatin1String("A device does not take its own place."),
+	      "a device was offered to take its own place");
+	CHECK(view.minimumSizeHint().width() <= 320, "the replacing made the view wider than 320 px");
+	if (QTabWidget *tabs = view.findChild<QTabWidget *>()) {
+		tabs->setCurrentIndex(2);
+		view.choose_replaced(2, 0);
+		view.ask_replace();
+		fzn_test_shot(&view, "governance_view_rekeys");
+		view.choose_replaced(1, 1);
+		view.ask_replace();
+		tabs->setCurrentIndex(0);
+	}
+
 	view.select(view.staged_list(), 0);
 	CHECK(view.confirm_staged() && view.rows(view.staged_list()).isEmpty(),
 	      "confirming a staged change did not send its token, or it stayed listed");

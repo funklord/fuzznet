@@ -798,7 +798,12 @@ static int old_delegable(const fzn_node_admin_t *admin, const uint8_t old[FZN_PU
  * mint the succession OLD -> NEW at the same line. The answer is the new
  * device's card. In that order so that nothing is said about OLD until its
  * successor holds a grant, and each step that fails says which steps stood.
- * With one word, `add succession OLD` confirms another's re-key instead. */
+ * With one word, `add succession OLD` confirms another's re-key instead.
+ *
+ * `add succession OLD NEW [CUT|none]`, NEW a key in 64 hex (sec 1716): the
+ * device already joined under NEW -- by an invite's code, as a person
+ * setting up a new phone does -- so no pairing; NEW must be inside the
+ * estate already, and the vote and the succession follow as above. */
 static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_t rest_len,
                              char *reply, size_t cap)
 {
@@ -819,6 +824,40 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a peer key");
 	if (!next_word(&rest, &rest_len, &prekey_hex, &prekey_len))
 		return confirm_succession(admin, old, old_hex, old_len, reply, cap);
+	/* A SUCCESSOR ALREADY JOINED, sec 1716: named by its key. */
+	if (prekey_len == 2u * FZN_PUBKEY_LEN) {
+		uint8_t successor[FZN_PUBKEY_LEN];
+
+		if (!unhex(prekey_hex, prekey_len, successor, sizeof(successor)))
+			return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a key, nor a prekey record");
+		if (memcmp(successor, old, FZN_PUBKEY_LEN) == 0)
+			return answer_text(reply, cap, FZN_REPLY_MALFORMED, "a key is not its own successor");
+		if (!fzn_node_admin_is_member(admin, successor))
+			return answer_text(reply, cap, FZN_REPLY_DENIED,
+			                   "that key has not joined this estate; join it first, or give its prekey");
+		if (!line_of(admin, old,
+		             next_word(&rest, &rest_len, &line, &line_len) ? line : NULL, line_len, cut,
+		             &drawn))
+			return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a log entry id, nor none");
+		why = vote_at(admin, old, drawn);
+		if (why) {
+			static char said[160];
+
+			snprintf(said, sizeof(said), "the old key is not revoked: %s", why);
+			return answer_text(reply, cap, FZN_REPLY_ERROR, said);
+		}
+		serr = fzn_node_succession_issue(admin->successions, admin->roots, admin->store, admin->id,
+		                                 admin->admin_chain, admin->revocations,
+		                                 admin->state->config.root, old, successor, drawn, NULL);
+		if (serr != FZN_NODE_REVOKE_OK) {
+			static char said[160];
+
+			snprintf(said, sizeof(said), "the old key is revoked, and the succession was not: %s",
+			         fzn_node_revoke_err_str(serr));
+			return answer_text(reply, cap, FZN_REPLY_ERROR, said);
+		}
+		return answer_text(reply, cap, FZN_REPLY_OK, NULL);
+	}
 	if (!unhex(prekey_hex, prekey_len, record_bytes, sizeof(record_bytes))
 	    || fzn_prekey_open(record_bytes, sizeof(record_bytes), &record) != FZN_PREKEY_OK)
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a prekey record");
