@@ -86170,3 +86170,13 @@ night. `fzn_tz_local_date` gives the date in a zone at an instant, and a
 new event takes today's date in the host's zone (sec 1632's, TZ or the
 system's). `tz_test`: Stockholm just after midnight, New York late in the
 evening, UTC, and the second before 1970.
+
+**A page of an import for any caller** (fuzznet sec 991; fuzzypickles,
+inbox 20261206T2340Z): `fzn_rpc_notes_import` looped the node's pages
+inside itself, so a caller could not say how far it had got -- their
+terminal stood silent through an 8000-note mbox, the notebook having
+paged the raw verb itself. `fzn_rpc_notes_import_page` asks for one page,
+its counts and refused names and where to go on, as the folder's export
+has (`fzn_rpc_notes_folder_write_page`); `fzn_rpc_notes_import` loops it
+as before. `rpc_test`: each page's own counts and where to go on, and a
+page that goes back refused.

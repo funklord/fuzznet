@@ -6854,61 +6854,88 @@ int fzn_rpc_notes_show(fzn_rpc_t *c, const uint8_t id[32], const uint8_t from[32
 	return node_notes_show(c, tree, id, out);
 }
 
-int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *path,
-                          size_t path_len, fzn_rpc_notes_import_resp_t *out) {
+/* ONE PAGE of an import (fuzznet sec 991), from `from` (0 first): its
+ * counts and refused names in `out`, and `*next` to ask with after, 0
+ * when done -- for a caller saying how far between pages. */
+int fzn_rpc_notes_import_page(fzn_rpc_t *c, const uint8_t parent[32], const char *path, size_t path_len,
+                               size_t from, fzn_rpc_notes_import_resp_t *out, size_t *next) {
 	memset(out, 0, sizeof(*out));
+	*next = 0;
 	char full[512], p[65], arg[16 + 64 + 24 + 512];
 	if (!node_abs_path(path, path_len, full, sizeof full))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that path cannot be named to the node");
 	node_parent(parent, p);
+	const int arg_len = from ? snprintf(arg, sizeof arg, "import %s %zu %s", p, from, full)
+	                         : snprintf(arg, sizeof arg, "import %s %s", p, full);
+	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that path is too long to name to the node");
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0;
+	const int rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	/* `IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED NEXT`,
+	 * then each refused note as REASON,TITLE (UPDATED since sec 1659). */
+	size_t v[8];
+	for (size_t k = 0; k < 8; k++)
+		if (!node_number(rest, rest_len, &at, &v[k])) return unreadable(c);
+	if (v[7] && v[7] <= from) return unreadable(c); /* a page that did not move on */
+	out->imported = v[0];
+	out->already = v[1];
+	out->undated = v[2];
+	out->refused = v[3];
+	out->pending = v[4];
+	out->attached = v[5];
+	out->updated = v[6];
+	const char *q = rest + at, *end = rest + rest_len, *w;
+	size_t w_len;
+	while (node_word(&q, end, &w, &w_len)) {
+		const char *comma = memchr(w, ',', w_len);
+		if (!comma) return unreadable(c);
+		const size_t why_len = (size_t)(comma - w);
+		char title[FZN_RPC_NOTES_TITLE_MAX + 1];
+		size_t len = 0;
+		int cut = 0;
+		if (!node_unescape(comma + 1, w_len - why_len - 1, title, sizeof title - 1, &len, &cut))
+			return unreadable(c);
+		if (out->refused_titles_len + why_len + 2 + len + 1 >= sizeof out->refused_titles) continue;
+		memcpy(out->refused_titles + out->refused_titles_len, w, why_len);
+		out->refused_titles_len += why_len;
+		memcpy(out->refused_titles + out->refused_titles_len, ": ", 2);
+		out->refused_titles_len += 2;
+		memcpy(out->refused_titles + out->refused_titles_len, title, len);
+		out->refused_titles_len += len;
+		out->refused_titles[out->refused_titles_len++] = '\n';
+	}
+	out->refused_titles[out->refused_titles_len] = '\0';
+	*next = v[7];
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *path,
+                          size_t path_len, fzn_rpc_notes_import_resp_t *out) {
+	static fzn_rpc_notes_import_resp_t page;
+	memset(out, 0, sizeof(*out));
 	/* A page at a time, from NEXT until it is 0 (fuzznet sec 991); bounded
 	 * as every paging here is, should a node answer without moving on. */
 	size_t from = 0;
-	for (unsigned page = 0; page < (1u << 20); page++) {
-		const int arg_len = from ? snprintf(arg, sizeof arg, "import %s %zu %s", p, from, full)
-		                         : snprintf(arg, sizeof arg, "import %s %s", p, full);
-		if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u)
-			return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that path is too long to name to the node");
-		const char *rest = NULL;
-		size_t rest_len = 0, at = 0;
-		const int rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+	for (unsigned n = 0; n < (1u << 20); n++) {
+		size_t next = 0;
+		const int rc = fzn_rpc_notes_import_page(c, parent, path, path_len, from, &page, &next);
 		if (rc != FZN_RPC_OK) return rc;
-		/* `IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED NEXT`,
-		 * then each refused note as REASON,TITLE (UPDATED since sec 1659). */
-		size_t v[8];
-		for (size_t k = 0; k < 8; k++)
-			if (!node_number(rest, rest_len, &at, &v[k])) return unreadable(c);
-		out->imported += v[0];
-		out->already += v[1];
-		out->undated += v[2];
-		out->refused += v[3];
-		out->pending += v[4];
-		out->attached += v[5];
-		out->updated += v[6];
-		const char *q = rest + at, *end = rest + rest_len, *w;
-		size_t w_len;
-		while (node_word(&q, end, &w, &w_len)) {
-			const char *comma = memchr(w, ',', w_len);
-			if (!comma) return unreadable(c);
-			const size_t why_len = (size_t)(comma - w);
-			char title[FZN_RPC_NOTES_TITLE_MAX + 1];
-			size_t len = 0;
-			int cut = 0;
-			if (!node_unescape(comma + 1, w_len - why_len - 1, title, sizeof title - 1, &len, &cut))
-				return unreadable(c);
-			if (out->refused_titles_len + why_len + 2 + len + 1 >= sizeof out->refused_titles) continue;
-			memcpy(out->refused_titles + out->refused_titles_len, w, why_len);
-			out->refused_titles_len += why_len;
-			memcpy(out->refused_titles + out->refused_titles_len, ": ", 2);
-			out->refused_titles_len += 2;
-			memcpy(out->refused_titles + out->refused_titles_len, title, len);
-			out->refused_titles_len += len;
-			out->refused_titles[out->refused_titles_len++] = '\n';
+		out->imported += page.imported;
+		out->already += page.already;
+		out->undated += page.undated;
+		out->refused += page.refused;
+		out->pending += page.pending;
+		out->attached += page.attached;
+		out->updated += page.updated;
+		if (out->refused_titles_len + page.refused_titles_len < sizeof out->refused_titles) {
+			memcpy(out->refused_titles + out->refused_titles_len, page.refused_titles, page.refused_titles_len);
+			out->refused_titles_len += page.refused_titles_len;
 		}
 		out->refused_titles[out->refused_titles_len] = '\0';
-		if (!v[7]) return FZN_RPC_OK;
-		if (v[7] <= from) return unreadable(c); /* a page that did not move on */
-		from = v[7];
+		if (!next) return FZN_RPC_OK;
+		from = next;
 	}
 	return unreadable(c);
 }

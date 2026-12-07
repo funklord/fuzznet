@@ -13851,9 +13851,9 @@ SABOTAGES = [
 	),
 	(
 		"folder-write-first-page-only",
-		'local/rpc.c',
-		"\t\tif (!next) return FZN_RPC_OK;\n\t\tfrom = next;",
-		"\t\treturn FZN_RPC_OK;\n\t\tfrom = next;",
+		"local/rpc.c",
+		"\t\t*bytes += b;\n\t\tif (!next) return FZN_RPC_OK;\n",
+		"\t\t*bytes += b;\n\t\treturn FZN_RPC_OK;\n",
 		"a client exporting a folder stops after its first page -- sec 1657",
 	),
 	(
@@ -15083,9 +15083,9 @@ SABOTAGES = [
 	),
 	(
 		"import-updated-unsummed",
-		'local/rpc.c',
-		"\t\tout->updated += v[6];",
-		"\t\tout->updated = v[6];",
+		"local/rpc.c",
+		"\t\tout->updated += page.updated;",
+		"\t\tout->updated = page.updated;",
 		"a client importing over pages says only the last page's replaced items -- sec 1659",
 	),
 	(
@@ -23531,6 +23531,13 @@ SABOTAGES = [
 		"\tif (tz)\n\t\tfzn_tz_offset_at(tz, utc, &off, NULL);\n\tlocal = utc + off;\n",
 		"\tlocal = utc + off;\n",
 		"a date is the UTC day, yesterday just after midnight east of UTC -- fuzzypickles 20261206T2321Z",
+	),
+	(
+		"rpc-import-page-never-on",
+		"local/rpc.c",
+		"\t*next = v[7];\n\treturn FZN_RPC_OK;\n",
+		"\t*next = 0;\n\treturn FZN_RPC_OK;\n",
+		"an import a page at a time ends after its first page -- fuzzypickles 20261206T2340Z",
 	),
 	(
 		"search-view-phone-when-kept",

@@ -511,6 +511,11 @@ typedef struct fzn_rpc_notes_import_resp {
 } fzn_rpc_notes_import_resp_t;
 int fzn_rpc_notes_import(fzn_rpc_t *c, const uint8_t parent[32], const char *path,
                           size_t path_len, fzn_rpc_notes_import_resp_t *out);
+/* ONE PAGE of it (fuzznet sec 991), from `from` (0 first): that page's
+ * counts and refused names in `out`, and `*next` to ask with after, 0 when
+ * done -- for a caller that says how far between pages. */
+int fzn_rpc_notes_import_page(fzn_rpc_t *c, const uint8_t parent[32], const char *path, size_t path_len,
+                               size_t from, fzn_rpc_notes_import_resp_t *out, size_t *next);
 
 /* THE AGENDA (fuzznet sec 1637): every occurrence of an event or a task
  * overlapping [`from`, `to`) -- seconds since 1970 UTC -- in order of

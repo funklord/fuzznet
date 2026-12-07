@@ -377,6 +377,24 @@ static void test_an_import_says_what_a_later_revision_replaced(void)
 	on(&c, &old);
 	CHECK(fzn_rpc_notes_import(&c, folder, "/a.ics", 6, &r) != FZN_RPC_OK,
 	      "a reply one count short was taken");
+	/* A PAGE AT A TIME for a caller saying how far (sec 1710; fuzzypickles,
+	 * inbox 20261206T2340Z): each page's own counts, and where to go on. */
+	{
+		struct script p = { { "ok 2 1 0 1 0 0 3 256 unparsed,bad", "ok 1 0 0 0 0 0 4 0" }, 0, 2, 0, { { 0 } } };
+		struct script back = { { "ok 1 0 0 0 0 0 0 5" }, 0, 1, 0, { { 0 } } };
+		size_t next = 9;
+
+		on(&c, &p);
+		CHECK(fzn_rpc_notes_import_page(&c, folder, "/a.ics", 6, 0, &r, &next) == FZN_RPC_OK && next == 256
+		              && r.imported == 2 && r.refused == 1 && !strcmp(r.refused_titles, "unparsed: bad\n")
+		              && fzn_rpc_notes_import_page(&c, folder, "/a.ics", 6, next, &r, &next) == FZN_RPC_OK
+		              && next == 0 && r.imported == 1 && r.updated == 4 && !r.refused_titles[0]
+		              && !strcmp(p.asked[1] + 76, "256 /a.ics"),
+		      "an import a page at a time did not give each page's counts and where to go on");
+		on(&c, &back);
+		CHECK(fzn_rpc_notes_import_page(&c, folder, "/a.ics", 6, 9, &r, &next) != FZN_RPC_OK,
+		      "a page that went back was taken");
+	}
 }
 
 /* `list agenda FROM TO INDEX`, fuzznet sec 1637: paged, each row
