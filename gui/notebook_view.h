@@ -201,6 +201,11 @@ public:
 	 * from this user's hosts, or the friend sharing it -- or saved to
 	 * `path` once here. The buttons reach these. */
 	bool attach_file(const QString &path);
+	/* LONG WORK RUNNING here (sec 1710) -- an import, an export, a file
+	 * taken -- and stopping it. Each is begun and said when it ends, the
+	 * person going on meanwhile. */
+	bool working() const;
+	void stop();
 	bool fetch_attachment();
 	bool save_attachment(const QString &path);
 	/* A NOTE'S HISTORY, sec 603: its earlier versions as the node keeps
@@ -352,7 +357,10 @@ private:
 	/* `add import` of a node-side path into the folder open, a page at a
 	 * time, what came and what did not said: import_file's and
 	 * import_part's one way in. */
-	bool import_node_path(const QString &node_path);
+	bool import_node_path(const QString &node_path, class QTemporaryFile *staged = nullptr);
+	/* THE LONG WORK, sec 1710: one job at a time, its Stop beside the status. */
+	class fzn_long_work *m_work = nullptr;
+	class QPushButton *m_stop = nullptr;
 	bool m_archived = false;
 	/* The open note's flags, as `get note` gave them. */
 	unsigned m_flags = 0;

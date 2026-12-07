@@ -59,7 +59,12 @@ public:
 	 * `@NAME`), and Send. Whether it went. */
 	void set_filter(const QString &words);
 	void choose(int row);
+	/* SENT WHILE THE PERSON GOES ON (sec 1710): begun, each file taken a
+	 * step at a time, what it came to said when it ends. Whether it began. */
 	bool send();
+	/* LONG WORK RUNNING here, and stopping it. */
+	bool working() const;
+	void stop();
 
 	/* WHERE IT WENT, a contact's name or `@GROUP`, once sent. */
 	void on_sent(std::function<void(const QString &to)> told);
@@ -72,6 +77,9 @@ public:
 	QString status() const;
 
 private:
+	class fzn_long_work *m_work = nullptr;
+	void sent(const QString &to, const QByteArray &name, bool group, const QStringList &went,
+	          const QStringList &failed, QString why);
 	struct fzn_gui_rpc *m_rpc;
 	QStringList m_files;
 	QStringList m_all;

@@ -1,6 +1,10 @@
 /* What another program shares, sent to a conversation: share_view.h,
  * fuzznet sec 1257. */
 #include "share_view.h"
+#include "file_steps.h"
+#include "long_work.h"
+
+#include <memory>
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "notice_line.h"
@@ -27,6 +31,7 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	m_work = new fzn_long_work(this);
 	m_what = fzn_plain_label(this);
 	m_what->setWordWrap(true);
 	m_text = new QLineEdit(this);
@@ -218,36 +223,75 @@ void fzn_share_view::choose(int row)
 bool fzn_share_view::send()
 {
 	const QString to = chosen();
-	const bool group = to.startsWith(QLatin1Char('@'));
-	const QByteArray name = (group ? to.mid(1) : to).toUtf8();
-	QStringList went, failed;
-	QString why;
 
 	if (to.isEmpty() || !holding())
 		return false;
-	/* EACH FILE STORED HERE, PRIVATE, and sent as a line, which grants it
-	 * to the conversation -- the conversation's own Send a file. */
-	for (const QString &file : m_files) {
-		QTemporaryFile staged(fzn_staged_template("share"));
-		const QByteArray at = fzn_stage_in(file, staged).toUtf8(), base = fzn_picked_name(file).toUtf8();
-		fzn_rpc_blob_add_resp_t stored;
-
-		if (at.isEmpty()) {
-			failed << file;
-			why = tr("%1 could not be read.").arg(QString::fromUtf8(base));
-			continue;
-		}
-		if (fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &stored)
-		            != FZN_RPC_OK
-		    || fzn_rpc_message_attach(&m_rpc->c, name.constData(), (size_t)name.size(), group ? 1 : 0, stored.root,
-		                              base.constData(), (size_t)base.size())
-		               != FZN_RPC_OK) {
-			failed << file;
-			why = failed_words(m_rpc);
-			continue;
-		}
-		went << QString::fromUtf8(base);
+	if (m_work->running()) {
+		m_notice->say(tr("Other work runs here; wait for it, or stop it."));
+		return false;
 	}
+	/* EACH FILE STORED HERE, PRIVATE, and sent as a line, which grants it
+	 * to the conversation -- the conversation's own Send a file -- taken a
+	 * step at a time while the person goes on (sec 1710); then the words. */
+	struct sending {
+		QString to;
+		QByteArray name;
+		bool group = false;
+		QStringList files, went, failed;
+		QString why;
+		int at = 0;
+		std::unique_ptr<fzn_file_add_steps> taking;
+	};
+	auto st = std::make_shared<sending>();
+	st->to = to;
+	st->group = to.startsWith(QLatin1Char('@'));
+	st->name = (st->group ? to.mid(1) : to).toUtf8();
+	st->files = m_files;
+	m_send->setEnabled(false);
+	m_work->start(
+	        [this, st]() {
+		        if (st->at < st->files.size()) {
+			        if (!st->taking)
+				        st->taking.reset(new fzn_file_add_steps(&m_rpc->c, st->files[st->at], "share"));
+			        const int next = st->taking->step();
+			        if (next != FZN_WORK_DONE) {
+				        if (!st->taking->said().isEmpty())
+					        m_notice->offer(st->taking->said(), tr("Stop sending"), [this]() { m_work->cancel(); });
+				        return next;
+			        }
+			        const QByteArray base = st->taking->name().toUtf8();
+			        if (!st->taking->ok()
+			            || fzn_rpc_message_attach(&m_rpc->c, st->name.constData(), (size_t)st->name.size(),
+			                                      st->group ? 1 : 0, st->taking->added().root, base.constData(),
+			                                      (size_t)base.size())
+			                       != FZN_RPC_OK) {
+				        st->failed << st->files[st->at];
+				        st->why = st->taking->ok() ? failed_words(m_rpc) : st->taking->why();
+			        } else {
+				        st->went << QString::fromUtf8(base);
+			        }
+			        st->taking.reset();
+			        st->at++;
+			        return (int)FZN_WORK_MORE;
+		        }
+		        sent(st->to, st->name, st->group, st->went, st->failed, st->why);
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this, st]() {
+		        if (st->taking)
+			        st->taking->cancel();
+		        st->taking.reset();
+		        m_send->setEnabled(!chosen().isEmpty() && holding());
+		        m_notice->say(st->went.isEmpty() ? tr("Stopped sending; nothing went.")
+		                                         : tr("Stopped sending; %1 went.").arg(st->went.join(QStringLiteral(", "))));
+	        });
+	return true;
+}
+
+/* THE FILES GONE, THE WORDS AFTER THEM, and what it came to said. */
+void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group, const QStringList &went,
+                          const QStringList &failed, QString why)
+{
 	/* THE WORDS AFTER THE FILES, as a browser's link follows its picture. */
 	bool words_went = true;
 	const QByteArray text = m_text->text().trimmed().isEmpty() ? QByteArray() : m_text->text().toUtf8();
@@ -260,6 +304,7 @@ bool fzn_share_view::send()
 		words_went = false;
 		why = failed_words(m_rpc);
 	}
+	m_send->setEnabled(!chosen().isEmpty() && holding());
 	if (!failed.isEmpty() || !words_went) {
 		/* WHAT DID NOT GO IS KEPT, to send again; what went is not. */
 		m_files = failed;
@@ -277,15 +322,18 @@ bool fzn_share_view::send()
 		                             : tr("Sent %1 to %2; %3 did not go: %4")
 		                                       .arg(went.join(QStringLiteral(", ")), to,
 		                                            kept.join(QStringLiteral(", ")), why));
-		return false;
+		return;
 	}
 	let_go();
 	m_notice->say(went.isEmpty() ? tr("Sent to %1.").arg(to)
 	                             : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), to));
 	if (m_sent)
 		m_sent(to);
-	return true;
 }
+
+bool fzn_share_view::working() const { return m_work->running(); }
+
+void fzn_share_view::stop() { m_work->cancel(); }
 
 void fzn_share_view::on_sent(std::function<void(const QString &to)> told) { m_sent = std::move(told); }
 

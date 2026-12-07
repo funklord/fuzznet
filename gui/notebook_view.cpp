@@ -1,6 +1,10 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include "file_steps.h"
+#include "long_work.h"
+
+#include <memory>
 #include "staged_file.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
@@ -1362,7 +1366,17 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	share_row->addWidget(m_share);
 	share_row->addWidget(m_unshare);
 	outer->addLayout(top);
-	outer->addWidget(m_status);
+	/* LONG WORK'S STOP, beside what it says (sec 1710): shown while it runs. */
+	m_work = new fzn_long_work(this);
+	m_stop = new QPushButton(QStringLiteral("Stop"), this);
+	m_stop->hide();
+	connect(m_stop, &QPushButton::clicked, this, [this]() { stop(); });
+	{
+		auto *said = new QHBoxLayout();
+		said->addWidget(m_status, 1);
+		said->addWidget(m_stop);
+		outer->addLayout(said);
+	}
 	outer->addWidget(m_list, 1);
 	outer->addLayout(trash_row);
 	outer->addWidget(m_empty_bar);
@@ -1655,12 +1669,15 @@ void fzn_notebook_view::show_import_part()
 bool fzn_notebook_view::import_part(int index)
 {
 	const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
-	QTemporaryFile staged(fzn_staged_template("part"));
+	auto *staged_part = new QTemporaryFile(fzn_staged_template("part"));
+	QTemporaryFile &staged = *staged_part;
 	uint64_t size = 0;
 
 	if (!m_is_mail || shared() || idb.size() != 32 || index < 0 || index >= m_part_types.size()
-	    || part_adds_to(m_part_types.value(index)).isEmpty())
+	    || part_adds_to(m_part_types.value(index)).isEmpty()) {
+		delete staged_part;
 		return false;
+	}
 	/* THE NODE WRITES IT over a fresh name reserved in the cache (sec
 	 * 1569), truncating it, which it then imports and the QTemporaryFile
 	 * removes. */
@@ -1674,13 +1691,14 @@ bool fzn_notebook_view::import_part(int index)
 	    || fzn_rpc_note_part_write(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), (size_t)index,
 	                               at.constData(), &size)
 	               != FZN_RPC_OK) {
+		delete staged_part;
 		fail(QStringLiteral("The attachment was not added: %1")
 		             .arg(node_path.isEmpty()   ? QStringLiteral("no place to stage it")
 		                  : m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
 		                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		return false;
 	}
-	return import_node_path(node_path);
+	return import_node_path(node_path, staged_part);
 }
 
 bool fzn_notebook_view::save_part(int index, const QString &path)
@@ -1749,9 +1767,6 @@ bool fzn_notebook_view::export_folder(const QString &path, int format)
 	const QString folder = parent_id();
 	QByteArray id(32, '\0');
 	QString where = path;
-	size_t written = 0, left_out = 0;
-	uint64_t bytes = 0;
-	QTemporaryFile staged(fzn_staged_template("export"));
 
 	if (shared() || path.isEmpty() || format < FZN_RPC_FOLDER_MBOX || format > FZN_RPC_FOLDER_ICS)
 		return false;
@@ -1759,58 +1774,89 @@ bool fzn_notebook_view::export_folder(const QString &path, int format)
 		id = QByteArray::fromHex(folder.toLatin1());
 	if (id.size() != 32)
 		return false;
+	if (m_work->running()) {
+		fail(QStringLiteral("Other work runs here; wait for it, or stop it."));
+		return false;
+	}
 	/* THE NODE WRITES IT, as an attachment saved (sec 1643): a plain path
 	 * made whole, a picked place staged and copied out. */
 	if (!fzn_picked_uri(where))
 		where = QFileInfo(where).absoluteFilePath();
-	const QString node_path = fzn_stage_out(where, staged);
-	const QByteArray at = node_path.toUtf8();
-	/* A PAGE AT A TIME (sec 1657), HOW FAR SAID between them (sec 1705):
-	 * a folder of thousands of mails stood the window frozen and silent
-	 * through every page; the person's input held until it is done. */
-	bool ok = !node_path.isEmpty();
-	const QString status_before = m_status->text();
-	for (size_t from = 0, page = 0; ok && page < 65536u; page++) {
-		size_t w = 0, l = 0, next = 0;
-		uint64_t b = 0;
+	/* A PAGE A STEP (sec 1657) WHILE THE PERSON GOES ON (sec 1710): how
+	 * many written said between pages, what it came to when it ends. */
+	struct out {
+		QByteArray id, at;
+		QString where, before;
+		std::unique_ptr<QTemporaryFile> staged;
+		int format = 0;
+		size_t from = 0, written = 0, left_out = 0;
+		uint64_t bytes = 0;
+	};
+	auto st = std::make_shared<out>();
+	st->id = id;
+	st->where = where;
+	st->format = format;
+	st->before = m_status->text();
+	st->staged.reset(new QTemporaryFile(fzn_staged_template("export")));
+	const QString node_path = fzn_stage_out(where, *st->staged);
+	if (node_path.isEmpty()) {
+		fail(QStringLiteral("The folder was not exported: no place to stage it"));
+		return false;
+	}
+	st->at = node_path.toUtf8();
+	m_stop->setText(QStringLiteral("Stop exporting"));
+	m_stop->show();
+	m_work->start(
+	        [this, st]() {
+		        size_t w = 0, l = 0, next = 0;
+		        uint64_t b = 0;
 
-		ok = fzn_rpc_notes_folder_write_page(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
-		                                     (enum fzn_rpc_folder_format)format, at.constData(), from, &w, &l, &b, &next)
-		     == FZN_RPC_OK;
-		written += w;
-		left_out += l;
-		bytes += b;
-		if (!ok || !next)
-			break;
-		from = next;
-		set_status(QStringLiteral("Exporting: %1 written so far...").arg(written + left_out));
-		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-	}
-	/* WHAT IT SAID BEFORE, put back: no list refreshed after an export
-	 * says its own, and "Exporting..." would stand. */
-	set_status(status_before);
-	if (!ok) {
-		fail(QStringLiteral("The folder was not exported: %1")
-		             .arg(node_path.isEmpty()   ? QStringLiteral("no place to stage it")
-		                  : m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
-		                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-		return false;
-	}
-	if (!fzn_stage_out_done(where, staged)) {
-		fail(QStringLiteral("The folder was not exported: %1 could not be written.").arg(where));
-		return false;
-	}
-	say(QStringLiteral("Exported %1 %2, %3, to %4.")
-	            .arg(written)
-	            .arg(QString::fromLatin1(kinds[format][written == 1u ? 0 : 1]), fzn_size_words(bytes),
-	                 fzn_picked_name(where)));
-	/* NAMED, NOT HIDDEN: what did not go in, and why. */
-	if (left_out)
-		fail(QStringLiteral("%1 %2 not exported: %3")
-		             .arg(left_out)
-		             .arg(QString::fromLatin1(kinds[format][left_out == 1u ? 0 : 1]),
-		                  format == FZN_RPC_FOLDER_MBOX ? QStringLiteral("attachments not on this host")
-		                                                : QStringLiteral("content not here yet")));
+		        if (fzn_rpc_notes_folder_write_page(&m_rpc->c, reinterpret_cast<const uint8_t *>(st->id.constData()),
+		                                            (enum fzn_rpc_folder_format)st->format, st->at.constData(), st->from,
+		                                            &w, &l, &b, &next)
+		            != FZN_RPC_OK) {
+			        m_stop->hide();
+			        set_status(st->before);
+			        fail(QStringLiteral("The folder was not exported: %1")
+			                     .arg(m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
+			                                            : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        st->written += w;
+		        st->left_out += l;
+		        st->bytes += b;
+		        if (next) {
+			        st->from = next;
+			        set_status(QStringLiteral("Exporting: %1 written so far...").arg(st->written + st->left_out));
+			        return (int)FZN_WORK_MORE;
+		        }
+		        m_stop->hide();
+		        /* WHAT IT SAID BEFORE, put back: no list refreshed after an
+		         * export says its own, and "Exporting..." would stand. */
+		        set_status(st->before);
+		        if (!fzn_stage_out_done(st->where, *st->staged)) {
+			        fail(QStringLiteral("The folder was not exported: %1 could not be written.").arg(st->where));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        say(QStringLiteral("Exported %1 %2, %3, to %4.")
+		                    .arg(st->written)
+		                    .arg(QString::fromLatin1(kinds[st->format][st->written == 1u ? 0 : 1]),
+		                         fzn_size_words(st->bytes), fzn_picked_name(st->where)));
+		        /* NAMED, NOT HIDDEN: what did not go in, and why. */
+		        if (st->left_out)
+			        fail(QStringLiteral("%1 %2 not exported: %3")
+			                     .arg(st->left_out)
+			                     .arg(QString::fromLatin1(kinds[st->format][st->left_out == 1u ? 0 : 1]),
+			                          st->format == FZN_RPC_FOLDER_MBOX ? QStringLiteral("attachments not on this host")
+			                                                            : QStringLiteral("content not here yet")));
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this, st]() {
+		        m_stop->hide();
+		        set_status(st->before);
+		        QFile::remove(QString::fromUtf8(st->at));
+		        say(QStringLiteral("Stopped exporting; nothing was kept."));
+	        });
 	return true;
 }
 
@@ -3269,190 +3315,208 @@ bool fzn_notebook_view::empty_trash()
 
 bool fzn_notebook_view::import_file(const QString &path)
 {
-	QTemporaryFile staged(fzn_staged_template("import"));
+	auto *staged = new QTemporaryFile(fzn_staged_template("import"));
 
-	if (shared() || path.isEmpty())
+	if (shared() || path.isEmpty()) {
+		delete staged;
 		return false;
+	}
 	/* A PHONE'S PICKED EXPORT, staged for the node, every page reading the
-	 * same copy (sec 1532). */
-	const QString node_path = fzn_stage_in(path, staged);
+	 * same copy (sec 1532) -- kept by the import until it ends. */
+	const QString node_path = fzn_stage_in(path, *staged);
 	if (node_path.isEmpty()) {
+		delete staged;
 		fail(QStringLiteral("Nothing was imported: %1 could not be read.").arg(fzn_picked_name(path)));
 		return false;
 	}
-	return import_node_path(node_path);
+	return import_node_path(node_path, staged);
 }
 
-bool fzn_notebook_view::import_node_path(const QString &node_path)
+/* AN IMPORT WHILE THE PERSON GOES ON, sec 1710: a page a step (sec 991)
+ * from the event loop, how many read said between, its sums said when it
+ * ends. `staged`, when given, is the import's to let go at its end. */
+bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFile *staged)
 {
 	/* IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED, summed over the
 	 * pages, and the refused named as they came. */
-	qulonglong sum[7] = { 0, 0, 0, 0, 0, 0, 0 };
-	QStringList refused;
-	qulonglong from = 0;
-	int page;
-
-	/* A PAGE AT A TIME, sec 991: `... ATTACHED UPDATED NEXT REASON,NAME ...`, NEXT
-	 * the FROM to ask again with, 0 when done -- so the node answers its
-	 * other callers between pages of a large export. */
-	for (page = 0; page < 4096; page++) {
-		QString detail;
-		QStringList f;
-		int i;
-
-		if (ask(from ? QStringLiteral("add import %1 %2 %3").arg(parent_id()).arg(from).arg(node_path)
-		             : QStringLiteral("add import %1 %2").arg(parent_id(), node_path),
-		        &detail)
-		    != 1) {
-			fail(QStringLiteral("Nothing %1was imported: %2")
-			             .arg(page ? QStringLiteral("more ") : QString(), detail));
-			if (!page)
-				return false;
-			break;
-		}
-		/* What did not come across is named while the user still has the
-		 * export, with why (sec 982), and PENDING of them will come across
-		 * once their content is here (sec 578); ATTACHED since sec 985. */
-		f = detail.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-		for (i = 0; i < 7; i++)
-			sum[i] += f.value(i).toULongLong();
-		for (i = 8; i < f.size(); i++) {
-			const int comma = f[i].indexOf(QLatin1Char(','));
-			const QString why = comma < 0 ? QString() : f[i].left(comma);
-			const QString name = unescape(comma < 0 ? f[i] : f[i].mid(comma + 1));
-
-			if (why == QLatin1String("unparsed"))
-				refused << QStringLiteral("%1 (not readable)").arg(name);
-			else if (why == QLatin1String("too-long"))
-				refused << QStringLiteral("%1 (too long)").arg(name);
-			else if (why == QLatin1String("pending"))
-				refused << QStringLiteral("%1 (content not here yet)").arg(name);
-			else if (why == QLatin1String("failed"))
-				refused << QStringLiteral("%1 (could not be stored)").arg(name);
-			else
-				refused << name;
-		}
-		from = f.value(7).toULongLong();
-		if (!from)
-			break;
-		/* HOW FAR IT HAS GOT, between pages (sec 1705: long work seen):
-		 * 8000 notes are 32 pages and some 25 s (sec 991), and the window
-		 * stood frozen through them, saying nothing. Painted again with the
-		 * count so far; the person's input held until it is done, so
-		 * nothing they do re-enters an import half made. The list refreshed
-		 * after it says its own status in its place. */
-		set_status(QStringLiteral("Importing: %1 read so far...").arg(sum[0] + sum[1] + sum[3]));
-		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+	struct import {
+		QString node_path, parent;
+		std::unique_ptr<QTemporaryFile> staged;
+		qulonglong sum[7] = { 0, 0, 0, 0, 0, 0, 0 };
+		QStringList refused;
+		qulonglong from = 0;
+		int page = 0;
+	};
+	if (m_work->running()) {
+		delete staged;
+		fail(QStringLiteral("Other work runs here; wait for it, or stop it."));
+		return false;
 	}
-	say(QStringLiteral("Imported %1 note(s); %2 were here already.").arg(sum[0]).arg(sum[1]));
-	/* A LATER REVISION, sec 1659: a moved meeting or a changed card written
-	 * over the one held, said so the user knows which way it went. */
-	if (sum[6] > 0)
-		say(QStringLiteral("%1 held item(s) were replaced by a later revision in the file; "
-		                   "the earlier one is kept in each item's history.")
-		            .arg(sum[6]));
-	if (sum[3] > 0) {
-		say(QStringLiteral("%1 could not be imported: %2")
-		            .arg(sum[3])
-		            .arg(refused.join(QStringLiteral(", "))));
-		if (sum[4] > 0)
-			say(QStringLiteral("%1 of them match notes whose content has not arrived "
-			                   "here yet; import the same file again once it has.")
-			            .arg(sum[4]));
-	}
-	/* WHAT CAME ACROSS WITHOUT ITS FILES, sec 985: said, so a picture or a
-	 * recording is not lost without a word -- and a contact's photo past
-	 * what an entry holds, still in the .vcf (sec 1699). */
-	if (sum[5] > 0)
-		say(QStringLiteral("%1 imported note(s) had files attached, which were not imported; "
-		                   "they are still in the export.")
-		            .arg(sum[5]));
-	refresh_list();
+	auto st = std::make_shared<import>();
+	st->node_path = node_path;
+	st->parent = parent_id();
+	st->staged.reset(staged);
+	/* THE END, said: what came across, what did not and why. */
+	auto ended = [this, st]() {
+		const qulonglong *sum = st->sum;
+
+		m_stop->hide();
+		say(QStringLiteral("Imported %1 note(s); %2 were here already.").arg(sum[0]).arg(sum[1]));
+		/* A LATER REVISION, sec 1659: a moved meeting or a changed card
+		 * written over the one held, said so the user knows which way it
+		 * went. */
+		if (sum[6] > 0)
+			say(QStringLiteral("%1 held item(s) were replaced by a later revision in the file; "
+			                   "the earlier one is kept in each item's history.")
+			            .arg(sum[6]));
+		if (sum[3] > 0) {
+			say(QStringLiteral("%1 could not be imported: %2").arg(sum[3]).arg(st->refused.join(QStringLiteral(", "))));
+			if (sum[4] > 0)
+				say(QStringLiteral("%1 of them match notes whose content has not arrived "
+				                   "here yet; import the same file again once it has.")
+				            .arg(sum[4]));
+		}
+		/* WHAT CAME ACROSS WITHOUT ITS FILES, sec 985: said, so a picture
+		 * or a recording is not lost without a word -- and a contact's
+		 * photo past what an entry holds, still in the .vcf (sec 1699). */
+		if (sum[5] > 0)
+			say(QStringLiteral("%1 imported note(s) had files attached, which were not imported; "
+			                   "they are still in the export.")
+			            .arg(sum[5]));
+		refresh_list();
+	};
+	m_stop->setText(QStringLiteral("Stop importing"));
+	m_stop->show();
+	m_work->start(
+	        [this, st, ended]() {
+		        QString detail;
+		        QStringList f;
+		        int i;
+
+		        /* A PAGE AT A TIME, sec 991: `... ATTACHED UPDATED NEXT
+		         * REASON,NAME ...`, NEXT the FROM to ask again with, 0 when
+		         * done -- so the node answers its other callers between pages. */
+		        if (ask(st->from ? QStringLiteral("add import %1 %2 %3").arg(st->parent).arg(st->from).arg(st->node_path)
+		                         : QStringLiteral("add import %1 %2").arg(st->parent, st->node_path),
+		                &detail)
+		            != 1) {
+			        fail(QStringLiteral("Nothing %1was imported: %2")
+			                     .arg(st->page ? QStringLiteral("more ") : QString(), detail));
+			        if (st->page)
+				        ended();
+			        else
+				        m_stop->hide();
+			        return (int)FZN_WORK_DONE;
+		        }
+		        st->page++;
+		        /* What did not come across is named while the user still has
+		         * the export, with why (sec 982), and PENDING of them will come
+		         * across once their content is here (sec 578); ATTACHED since
+		         * sec 985. */
+		        f = detail.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+		        for (i = 0; i < 7; i++)
+			        st->sum[i] += f.value(i).toULongLong();
+		        for (i = 8; i < f.size(); i++) {
+			        const int comma = f[i].indexOf(QLatin1Char(','));
+			        const QString why = comma < 0 ? QString() : f[i].left(comma);
+			        const QString name = unescape(comma < 0 ? f[i] : f[i].mid(comma + 1));
+
+			        if (why == QLatin1String("unparsed"))
+				        st->refused << QStringLiteral("%1 (not readable)").arg(name);
+			        else if (why == QLatin1String("too-long"))
+				        st->refused << QStringLiteral("%1 (too long)").arg(name);
+			        else if (why == QLatin1String("pending"))
+				        st->refused << QStringLiteral("%1 (content not here yet)").arg(name);
+			        else if (why == QLatin1String("failed"))
+				        st->refused << QStringLiteral("%1 (could not be stored)").arg(name);
+			        else
+				        st->refused << name;
+		        }
+		        st->from = f.value(7).toULongLong();
+		        if (!st->from || st->page >= 4096) {
+			        ended();
+			        return (int)FZN_WORK_DONE;
+		        }
+		        /* HOW FAR IT HAS GOT, between pages (sec 1705). The list
+		         * refreshed at the end says its own status in its place. */
+		        set_status(QStringLiteral("Importing: %1 read so far...").arg(st->sum[0] + st->sum[1] + st->sum[3]));
+		        return (int)FZN_WORK_MORE;
+	        },
+	        [this, st]() {
+		        m_stop->hide();
+		        say(QStringLiteral("Stopped importing; %1 note(s) imported before it.").arg(st->sum[0]));
+		        refresh_list();
+	        });
 	return true;
 }
 
 bool fzn_notebook_view::attach_file(const QString &path)
 {
-	QString put, made;
-	QStringList w;
-	QTemporaryFile staged(fzn_staged_template("attach"));
-
 	if (shared() || path.isEmpty())
 		return false;
-	/* A PHONE'S PICKED FILE, staged for the node (sec 1532). */
-	const QString node_path = fzn_stage_in(path, staged);
-	if (node_path.isEmpty()) {
-		fail(QStringLiteral("The file could not be read: %1").arg(fzn_picked_name(path)));
+	if (m_work->running()) {
+		fail(QStringLiteral("Other work runs here; wait for it, or stop it."));
 		return false;
 	}
-	/* TAKEN A STEP AT A TIME (sec 1707), how far said as it goes, the
-	 * person's input held: put in one request a film held the node and this
-	 * window as long as it took. A node that will not is asked the old way,
-	 * `ok REF private|public`. Then the attachment under the folder open,
-	 * titled by the file's name. */
-	QByteArray ref;
-	{
-		const QByteArray at = node_path.toUtf8();
-		fzn_rpc_blob_add_progress_t p;
-		uint64_t id = 0;
+	/* TAKEN A STEP AT A TIME (sec 1707) WHILE THE PERSON GOES ON (sec
+	 * 1710): a phone's picked file's copy staged a chunk a step (sec 1532),
+	 * the put begun in the node's queue and asked after -- or put the old
+	 * way on a node without it -- then the attachment under the folder
+	 * open, titled by the file's name. */
+	struct attach {
+		QString path, parent;
+		std::unique_ptr<fzn_file_add_steps> taking;
+	};
+	auto st = std::make_shared<attach>();
+	st->path = path;
+	st->parent = parent_id();
+	st->taking.reset(new fzn_file_add_steps(&m_rpc->c, path, "attach"));
+	m_stop->setText(QStringLiteral("Stop attaching"));
+	m_stop->show();
+	m_work->start(
+	        [this, st]() {
+		        const int next = st->taking->step();
+		        if (next != FZN_WORK_DONE) {
+			        if (!st->taking->said().isEmpty())
+				        set_status(st->taking->said());
+			        return next;
+		        }
+		        m_stop->hide();
+		        if (!st->taking->ok()) {
+			        fail(QStringLiteral("The file was not taken: %1").arg(st->taking->why()));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        /* THE ATTACHMENT THROUGH THE TYPED CLIENT, sec 1220. */
+		        const QByteArray ref = st->taking->ref();
+		        const QByteArray parent = QByteArray::fromHex(st->parent.toLatin1());
+		        const QByteArray title = fzn_picked_name(st->path).toUtf8();
+		        uint8_t id[32];
 
-		if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &id)
-		    != FZN_RPC_OK) {
-			if (ask(QStringLiteral("put file %1").arg(node_path), &put) != 1
-			    || (w = put.split(QLatin1Char(' '))).value(0).length() != 144) {
-				fail(QStringLiteral("The file was not taken: %1").arg(put));
-				return false;
-			}
-			ref = QByteArray::fromHex(w.value(0).toLatin1());
-		}
-		while (ref.isEmpty()) {
-			if (fzn_rpc_blob_add_poll(&m_rpc->c, id, &p) != FZN_RPC_OK || p.state == FZN_RPC_BLOB_ADD_FAILED
-			    || p.state == FZN_RPC_BLOB_ADD_NONE) {
-				fail(QStringLiteral("The file was not taken: %1")
-				             .arg(p.state == FZN_RPC_BLOB_ADD_FAILED ? QString::fromUtf8(p.why) : refused_words(m_rpc)));
-				return false;
-			}
-			if (p.state == FZN_RPC_BLOB_ADD_DONE) {
-				char length[8];
-
-				for (int i = 0; i < 8; i++)
-					length[i] = (char)(p.added.byte_len >> (56 - 8 * i));
-				ref = QByteArray((const char *)p.added.root, 32) + QByteArray((const char *)p.added.key, 32)
-				      + QByteArray(length, 8);
-				break;
-			}
-			if (p.state == FZN_RPC_BLOB_ADD_QUEUED)
-				set_status(QStringLiteral("Taking %1: waiting, %2 in line...").arg(fzn_picked_name(path)).arg(p.place));
-			else
-				set_status(QStringLiteral("Taking %1: %2%...")
-				                   .arg(fzn_picked_name(path))
-				                   .arg(p.total ? p.done * 100u / p.total : 0u));
-			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-			QThread::msleep(100);
-		}
-	}
-	/* THE ATTACHMENT THROUGH THE TYPED CLIENT, sec 1220. */
-	{
-		const QByteArray parent = QByteArray::fromHex(parent_id().toLatin1());
-		const QByteArray title = fzn_picked_name(path).toUtf8();
-		uint8_t id[32];
-
-		if (ref.size() != 72
-		    || fzn_rpc_note_attach(&m_rpc->c,
-		                           parent.size() == 32 ? reinterpret_cast<const uint8_t *>(parent.constData())
-		                                               : nullptr,
-		                           reinterpret_cast<const uint8_t *>(ref.constData()), title.constData(),
-		                           (size_t)title.size(), id)
-		               != FZN_RPC_OK) {
-			fail(QStringLiteral("The file was not attached: %1").arg(refused_words(m_rpc)));
-			return false;
-		}
-		made = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(id), 32).toHex());
-	}
-	refresh_list();
-	say(QStringLiteral("Attached %1.").arg(QFileInfo(path).fileName()));
-	return open_note(made.trimmed());
+		        if (fzn_rpc_note_attach(&m_rpc->c,
+		                                parent.size() == 32 ? reinterpret_cast<const uint8_t *>(parent.constData())
+		                                                    : nullptr,
+		                                reinterpret_cast<const uint8_t *>(ref.constData()), title.constData(),
+		                                (size_t)title.size(), id)
+		            != FZN_RPC_OK) {
+			        fail(QStringLiteral("The file was not attached: %1").arg(refused_words(m_rpc)));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        refresh_list();
+		        say(QStringLiteral("Attached %1.").arg(QFileInfo(st->path).fileName()));
+		        (void)open_note(QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(id), 32).toHex()));
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this, st]() {
+		        st->taking->cancel();
+		        m_stop->hide();
+		        say(QStringLiteral("Stopped attaching %1.").arg(fzn_picked_name(st->path)));
+	        });
+	return true;
 }
+
+bool fzn_notebook_view::working() const { return m_work->running(); }
+
+void fzn_notebook_view::stop() { m_work->cancel(); }
 
 bool fzn_notebook_view::fetch_attachment()
 {
@@ -3470,24 +3534,69 @@ bool fzn_notebook_view::fetch_attachment()
 
 bool fzn_notebook_view::save_attachment(const QString &path)
 {
-	QString why;
+	const QByteArray ref = QByteArray::fromHex(m_ref.toLatin1());
 
-	QTemporaryFile staged(fzn_staged_template("save"));
-
-	if (m_ref.isEmpty() || path.isEmpty())
+	if (m_ref.isEmpty() || path.isEmpty() || ref.size() != 72)
 		return false;
-	/* A PHONE'S PICKED PLACE: the node writes a staged file, copied out
-	 * (sec 1532). */
-	const QString node_path = fzn_stage_out(path, staged);
-	if (node_path.isEmpty() || ask(QStringLiteral("get file %1 %2").arg(m_ref, node_path), &why) != 1) {
-		fail(QStringLiteral("The file was not saved: %1").arg(why));
+	if (m_work->running()) {
+		fail(QStringLiteral("Other work runs here; wait for it, or stop it."));
 		return false;
 	}
-	if (!fzn_stage_out_done(path, staged)) {
-		fail(QStringLiteral("The file was not saved: %1 could not be written.").arg(path));
+	/* A PART A REQUEST (sec 1706) WHILE THE PERSON GOES ON (sec 1710): a
+	 * film attached to a note held the node and this window for one whole
+	 * export. A PHONE'S PICKED PLACE: the node writes a staged file, copied
+	 * out at the end (sec 1532). */
+	struct save {
+		QByteArray ref, at;
+		QString path;
+		std::unique_ptr<QTemporaryFile> staged;
+		uint64_t from = 0;
+	};
+	auto st = std::make_shared<save>();
+	st->ref = ref;
+	st->path = path;
+	st->staged.reset(new QTemporaryFile(fzn_staged_template("save")));
+	const QString node_path = fzn_stage_out(path, *st->staged);
+	if (node_path.isEmpty()) {
+		fail(QStringLiteral("The file was not saved: no place to stage it"));
 		return false;
 	}
-	say(QStringLiteral("Saved %1.").arg(path));
+	st->at = node_path.toUtf8();
+	m_stop->setText(QStringLiteral("Stop saving"));
+	m_stop->show();
+	m_work->start(
+	        [this, st]() {
+		        fzn_rpc_blob_export_resp_t out;
+		        uint64_t next = 0;
+		        if (fzn_rpc_blob_export_part(&m_rpc->c, reinterpret_cast<const uint8_t *>(st->ref.constData()),
+		                                     reinterpret_cast<const uint8_t *>(st->ref.constData()) + 32,
+		                                     st->at.constData(), (size_t)st->at.size(), st->from, &next, &out)
+		            != FZN_RPC_OK) {
+			        m_stop->hide();
+			        if (st->from)
+				        QFile::remove(QString::fromUtf8(st->at));
+			        fail(QStringLiteral("The file was not saved: %1").arg(refused_words(m_rpc)));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        st->from = next;
+		        if (next) {
+			        set_status(QStringLiteral("Saving: %1 of %2...")
+			                           .arg(fzn_size_words(next), fzn_size_words(out.byte_len)));
+			        return (int)FZN_WORK_MORE;
+		        }
+		        m_stop->hide();
+		        if (!fzn_stage_out_done(st->path, *st->staged)) {
+			        fail(QStringLiteral("The file was not saved: %1 could not be written.").arg(st->path));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        say(QStringLiteral("Saved %1.").arg(st->path));
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this, st]() {
+		        m_stop->hide();
+		        QFile::remove(QString::fromUtf8(st->at));
+		        say(QStringLiteral("Stopped saving %1; nothing was kept.").arg(fzn_picked_name(st->path)));
+	        });
 	return true;
 }
 

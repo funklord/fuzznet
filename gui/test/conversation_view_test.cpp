@@ -81,8 +81,43 @@ static int file_unknown;
 static int art_asked, boxes_asked, sounds_written, silent_asked, popups_asked;
 static char last_keep[200];
 
+/* LONG WORK'S END, waited for (sec 1710): the event loop spun until the
+ * view is idle, 30 s at most. */
+static void settle(fzn_conversation_view &v)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (v.working() && t.elapsed() < 30000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+}
+
+/* THE NODE'S QUEUE holding an add running, and whether it was cancelled. */
+static int held_put, put_cancelled;
+
+/* WAITED FOR, what began it passed through (sec 1710). */
+static bool settled(fzn_conversation_view &v, bool begun)
+{
+	settle(v);
+	return begun;
+}
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	/* A NODE BEFORE THE QUEUE (sec 1709): a file put in one request,
+	 * which these checks read. */
+	if (!strncmp(line, "add put ", 8)) {
+		if (!held_put)
+			return (size_t)snprintf(reply, cap, "error unknown verb\n");
+		return (size_t)snprintf(reply, cap, "ok 77\n");
+	}
+	/* AN ADD HELD RUNNING until stopped, its cancel kept (sec 1710). */
+	if (held_put && !strcmp(line, "get put 77"))
+		return (size_t)snprintf(reply, cap, "ok running 2 10 x\n");
+	if (held_put && !strcmp(line, "remove put 77")) {
+		put_cancelled = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	/* THE MAIN RENDITION, which the log draws at 128 px (sec 1295). */
 	static const char DRAW[] = "get sticker " DAN_PACK " 7 main ";
 	(void)ctx;
@@ -600,7 +635,7 @@ int main(int argc, char **argv)
 	CHECK(d.fetch() && !strcmp(last_file, "fetch file " FILE_ROOT FILE_KEY "00000000002625a0")
 	              && d.status().contains("2.4 MB"),
 	      "the file was not asked for by its whole reference, or its size not said");
-	CHECK(d.save_to("/tmp/holiday.jpg")
+	CHECK(d.save_to("/tmp/holiday.jpg") && (settle(d), true)
 	              && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 0 2500000 /tmp/holiday.jpg")
 	              && d.status() == "Saved 2.4 MB to /tmp/holiday.jpg.",
 	      "the file was not saved where asked");
@@ -622,10 +657,10 @@ int main(int argc, char **argv)
 	file_unknown = 0;
 	file_partial = 0;
 	last_file[0] = '\0';
-	CHECK(d.land_pending() == 1 && !strncmp(last_file, "get file " FILE_ROOT, 9 + 64)
+	CHECK(d.land_pending() == 1 && (settle(d), true) && !strncmp(last_file, "get file " FILE_ROOT, 9 + 64)
 	              && strstr(last_file, " /tmp/holiday.jpg") && d.pending_saves() == 0,
 	      "a file that landed was not written where it was asked");
-	CHECK(d.open_line(0, "/tmp/holiday.jpg") && !strncmp(last_file, "get file " FILE_ROOT, 9 + 64)
+	CHECK(d.open_line(0, "/tmp/holiday.jpg") && (settle(d), true) && !strncmp(last_file, "get file " FILE_ROOT, 9 + 64)
 	              && strstr(last_file, " /tmp/holiday.jpg"),
 	      "a file here whole was not saved when its line was opened");
 	CHECK(!d.open_line(1, "/tmp/x"), "a sticker's line was opened as a file");
@@ -845,11 +880,27 @@ int main(int argc, char **argv)
 		CHECK(standing <= 1, "more than the one offer's button stood for the chosen line");
 	}
 
+	/* A FILE BEING SENT, the view live and the send stopped (sec 1710): its
+	 * put cancelled in the node by its id, said. */
+	{
+		held_put = 1;
+		put_cancelled = 0;
+		const bool begun = d.send_file("/tmp/fzn-send-test.jpg");
+		QElapsedTimer waited;
+		waited.start();
+		while (d.offered() != "Stop sending" && waited.elapsed() < 2000)
+			QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+		const bool live = d.working() && d.offered() == "Stop sending";
+		d.stop();
+		CHECK(begun && live && !d.working() && put_cancelled && d.status() == "Stopped sending fzn-send-test.jpg.",
+		      "a file being sent did not offer its Stop, or stopping it did not cancel its put and say so");
+		held_put = 0;
+	}
 	/* OLDER LINES AND A FILE SENT, sec 1140: four lines are not a full page,
 	 * so there is nothing older to show; a file put private and attached. */
 	CHECK(!d.show_older() || d.lines().size() == 2, "asking for older lines lost the ones shown");
 	last_add[0] = '\0';
-	CHECK(d.send_file("/tmp/fzn-send-test.jpg") && !strcmp(last_file, "put file /tmp/fzn-send-test.jpg")
+	CHECK(settled(d, d.send_file("/tmp/fzn-send-test.jpg")) && !strcmp(last_file, "put file /tmp/fzn-send-test.jpg")
 	              && !strncmp(last_add, "add message dan out ", 20) && strstr(last_add, "attach " FILE_ROOT)
 	              && strstr(last_add, "fzn-send-test.jpg") && d.status().startsWith("Sent fzn-send-test.jpg"),
 	      "a file was not put here and sent to dan as a line");
@@ -862,7 +913,7 @@ int main(int argc, char **argv)
 	              && strstr(last_add, "files") && d.current_conversation() == "dan" && !d.current_is_group(),
 	      "a line was not sent to another conversation, or the open one changed");
 	last_add[0] = '\0';
-	CHECK(d.send_file_to("@family", "/tmp/fzn-send-test.jpg") && strstr(last_add, "family")
+	CHECK(settled(d, d.send_file_to("@family", "/tmp/fzn-send-test.jpg")) && strstr(last_add, "family")
 	              && strstr(last_add, "attach " FILE_ROOT) && d.current_conversation() == "dan",
 	      "a file was not sent to a group not open here");
 	file_partial = 0;
@@ -872,7 +923,7 @@ int main(int argc, char **argv)
 	d.on_log([&logged](const QString &line) { logged << line; });
 	CHECK(d.save_file(QByteArray::fromHex(FILE_ROOT FILE_KEY "00000000002625a0") + "holiday.jpg",
 	                  "/tmp/holiday-files.jpg")
-	              && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 0 2500000 /tmp/holiday-files.jpg"),
+	              && (settle(d), true) && !strcmp(last_file, "get file " FILE_ROOT FILE_KEY "00000000002625a0 0 2500000 /tmp/holiday-files.jpg"),
 	      "a file the view did not draw was not saved by its whole reference");
 	CHECK(logged.size() == 1 && logged.value(0).startsWith("Saved 2.4 MB to /tmp/holiday-files.jpg"),
 	      "a saved file was not told the host's log");
@@ -895,7 +946,7 @@ int main(int argc, char **argv)
 			(void)pick.write("picked bytes");
 		}
 		last_add[0] = '\0';
-		CHECK(d.send_file(QStringLiteral("content:pick-me.txt")) && !strcmp(staged_read, "picked bytes")
+		CHECK(settled(d, d.send_file(QStringLiteral("content:pick-me.txt"))) && !strcmp(staged_read, "picked bytes")
 		              && !strstr(last_file, "content:") && strstr(last_add, "pick-me.txt"),
 		      "a picked content:// file was not staged for the node and sent under its name");
 		put_path = QString::fromUtf8(last_file + 9);
@@ -909,7 +960,7 @@ int main(int argc, char **argv)
 		}
 		fzn_stage_force(true);
 		staged_read[0] = '\0';
-		CHECK(d.send_file(QStringLiteral("plain.txt")) && !strcmp(staged_read, "plain bytes"),
+		CHECK(settled(d, d.send_file(QStringLiteral("plain.txt"))) && !strcmp(staged_read, "plain bytes"),
 		      "a plain file was not staged with staging forced");
 		fzn_stage_force(false);
 		d.select_line(0);
@@ -919,6 +970,7 @@ int main(int argc, char **argv)
 				d.select_line(r);
 		{
 			bool saved = d.save_to(QStringLiteral("content:saved.jpg"));
+			settle(d);
 			QFile out(QStringLiteral("content:saved.jpg"));
 			const bool read = out.open(QIODevice::ReadOnly);
 			CHECK(saved && read && out.readAll() == "exported bytes" && !strstr(last_file, "content:"),
@@ -986,7 +1038,7 @@ int main(int argc, char **argv)
 		 * the reply ended, as a line in reply is. */
 		e.reply_to(QByteArray::fromHex(ID1));
 		last_add[0] = '\0';
-		CHECK(e.send_file("/tmp/fzn-send-test.jpg") && strstr(last_add, "attach " FILE_ROOT)
+		CHECK(settled(e, e.send_file("/tmp/fzn-send-test.jpg")) && strstr(last_add, "attach " FILE_ROOT)
 		              && strstr(last_add, " reply " ID1) && e.replying().isEmpty(),
 		      "a file sent while replying did not name the line it answers, or the reply did not end");
 		/* A SEARCH HIT SHOWN (sec 1528): found by its id and chosen; one

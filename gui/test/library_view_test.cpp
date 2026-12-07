@@ -21,6 +21,7 @@
 
 #include <QAccessible>
 #include <QApplication>
+#include <QElapsedTimer>
 #include <stdlib.h>
 #include <QTimer>
 #include <QDir>
@@ -78,6 +79,9 @@ static QStringList catalogued;
 /* A PUT A STEP AT A TIME (sec 1707): how often asked after, whether it
  * fails, how many begun, and what the view said as it ran. */
 static int put_polls, put_bad, put_begun;
+/* AN ADD THAT RUNS UNTIL STOPPED, and the cancel asked (sec 1710). */
+static int put_forever;
+static QString removed_put;
 /* A CHECK IN SLICES (sec 1708): whether, how many asked, what was said. */
 static int check_slices, check_asks;
 static QStringList said_checking;
@@ -89,6 +93,17 @@ static QStringList parts_asked, said_parts;
 /* WHAT THE VIEW SAID AS ITS SECOND SLICE WAS ASKED FOR (sec 1705). */
 static fzn_library_view *saving_view;
 static QString said_saving;
+
+/* LONG WORK'S END, waited for (sec 1710): the event loop spun until the
+ * view is idle, 30 s at most. */
+static void settle(fzn_library_view &v)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (v.working() && t.elapsed() < 30000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+}
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -146,9 +161,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		/* AN ID, sec 1709: rising, never 0. */
 		return (size_t)snprintf(reply, cap, "ok %d\n", 1764000000 + put_begun);
 	}
+	if (!strncmp(line, "remove put ", 11)) {
+		removed_put = QString::fromUtf8(line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strncmp(line, "get put ", 8)) {
 		if (atoi(line + 8) != 1764000000 + put_begun)
 			return (size_t)snprintf(reply, cap, "ok none\n");
+		if (put_forever)
+			return (size_t)snprintf(reply, cap, "ok running 1 10 x.ogg\n");
 		/* WAITING ITS TURN once, then running twice. */
 		if (put_polls++ < 3) {
 			if (saving_view)
@@ -473,7 +494,7 @@ int main(int argc, char **argv)
 		saving_view = &v;
 		said_adding.clear();
 		put_begun = 0;
-		CHECK(v.add_files({ tune }) == 1 && catalogued.contains(QStringLiteral("name tune.mp3"))
+		CHECK(v.add_files({ tune }) == 1 && (settle(v), true) && catalogued.contains(QStringLiteral("name tune.mp3"))
 		              && catalogued.contains(QStringLiteral("kind audio/mpeg"))
 		              && v.status() == "Added 1 file(s) to the library.",
 		      "a file was not stored and catalogued by its name and kind, or not said");
@@ -484,8 +505,32 @@ int main(int argc, char **argv)
 		if (failures)
 			fprintf(stderr, "    %d | %s\n", put_begun, said_adding.join(",").toUtf8().constData());
 		saving_view = nullptr;
-		CHECK(v.add_files({ bad }) == 0 && v.status() == "bad.bin was not added: the store is full",
+		CHECK(v.add_files({ bad }) == 1 && (settle(v), true) && v.status() == "bad.bin was not added: the store is full",
 		      "a file the store refused was not said so");
+		/* THE VIEW LIVE WHILE IT ADDS, AND STOPPED (sec 1710): the window
+		 * is not held -- the person chooses a row meanwhile -- Stop shows,
+		 * and stopping cancels the put in the node by its id and says so. */
+		{
+			QPushButton *stop_button = nullptr;
+			for (QPushButton *b : v.findChildren<QPushButton *>())
+				if (b->text() == "Stop adding")
+					stop_button = b;
+			put_forever = 1;
+			removed_put.clear();
+			CHECK(v.add_files({ tune }) == 1, "fixture: an add begun");
+			for (int i = 0; i < 6; i++)
+				QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 60);
+			v.select(0);
+			CHECK(v.working() && stop_button && stop_button->isVisibleTo(&v)
+			              && v.add_files({ tune }) == 0 && v.status().startsWith("Other work runs here"),
+			      "while a file was added the view was not live, Stop not shown, or a second add taken");
+			v.stop();
+			CHECK(!v.working() && !stop_button->isVisibleTo(&v)
+			              && removed_put == QStringLiteral("remove put %1").arg(1764000000 + put_begun)
+			              && v.status() == "Stopped adding tune.mp3; 0 file(s) added before it.",
+			      "stopping an add did not cancel its put by id, hide Stop, or say so");
+			put_forever = 0;
+		}
 	}
 
 	v.select(1);
@@ -552,7 +597,7 @@ int main(int argc, char **argv)
 	              && v.status() == "song.ogg is no longer shared with bob.",
 	      "taking a share back was not done and said");
 	last[0] = '\0';
-	CHECK(v.save_to("/tmp/fzn-song.ogg") && strstr(last, "get file " SONG) && strstr(last, "/tmp/fzn-song.ogg")
+	CHECK(v.save_to("/tmp/fzn-song.ogg") && (settle(v), true) && strstr(last, "get file " SONG) && strstr(last, "/tmp/fzn-song.ogg")
 	              && v.status() == "Saved 4.0 MB to /tmp/fzn-song.ogg.",
 	      "a file was not saved by its reference where asked");
 	/* A LARGE FILE A PART A REQUEST (sec 1706): 68 MiB as 32, 32 and 4, how
@@ -561,7 +606,7 @@ int main(int argc, char **argv)
 		const unsigned long long mib = 1024ull * 1024ull;
 		song_big = 1;
 		saving_view = &v;
-		CHECK(v.save_to("/tmp/fzn-song-big.ogg")
+		CHECK(v.save_to("/tmp/fzn-song-big.ogg") && (settle(v), true)
 		              && parts_asked == QStringList({ QStringLiteral("0+%1").arg(32 * mib),
 		                                              QStringLiteral("%1+%2").arg(32 * mib).arg(32 * mib),
 		                                              QStringLiteral("%1+%2").arg(64 * mib).arg(4 * mib) })
@@ -571,23 +616,32 @@ int main(int argc, char **argv)
 		if (failures)
 			fprintf(stderr, "    %s | %s | %s\n", parts_asked.join(",").toUtf8().constData(),
 			        said_parts.join(",").toUtf8().constData(), v.status().toUtf8().constData());
+		/* STOPPED after its first part (sec 1710): said, nothing kept. */
+		CHECK(v.save_to("/tmp/fzn-song-big.ogg") && (QCoreApplication::processEvents(), v.working())
+		              && (v.stop(), !v.working()) && v.status() == "Stopped saving song.ogg; nothing was kept.",
+		      "a save stopped part way was not said, or ran on");
 		saving_view = nullptr;
 		song_big = 0;
 	}
-	CHECK(v.verify() && v.status() == "4096 pieces checked, every one whole.", "a whole file's check was not said");
+	CHECK(v.verify() && (settle(v), true) && v.status() == "4096 pieces checked, every one whole.", "a whole file's check was not said");
 	/* IN SLICES (sec 1708): how far said between them, every piece counted once. */
 	check_slices = 1;
 	saving_view = &v;
-	CHECK(v.verify() && check_asks == 2 && said_checking.value(1) == "Checking song.ogg: 1000 of 4096 pieces..."
+	CHECK(v.verify() && (settle(v), true) && check_asks == 2 && said_checking.value(1) == "Checking song.ogg: 1000 of 4096 pieces..."
 	              && v.status() == "4096 pieces checked, every one whole.",
 	      "a check in slices was not followed to its end, or how far said between, or its pieces miscounted");
 	if (failures)
 		fprintf(stderr, "    %d | %s | %s\n", check_asks, said_checking.join(",").toUtf8().constData(),
 		        v.status().toUtf8().constData());
+	/* STOPPED after its first slice (sec 1710): how far it got, said. */
+	check_asks = 0;
+	CHECK(v.verify() && (QCoreApplication::processEvents(), v.working()) && (v.stop(), !v.working())
+	              && v.status() == "Stopped checking song.ogg after 1000 pieces.",
+	      "a check stopped part way was not said, or ran on");
 	saving_view = nullptr;
 	check_slices = 0;
 	broken = 1;
-	CHECK(v.verify() && v.status().contains("2 broken, dropped to be fetched again"),
+	CHECK(v.verify() && (settle(v), true) && v.status().contains("2 broken, dropped to be fetched again"),
 	      "broken pieces were not said as dropped to be fetched again");
 	/* THE CHOSEN FILE'S DETAIL: who holds it, and how much plays here. */
 	CHECK(v.detail() == "Held by this host, laptop. Whole here, 4.0 MB.",
@@ -642,7 +696,7 @@ int main(int argc, char **argv)
 		v.select(movie);
 		saving_view = &v;
 		CHECK(!v.detail().contains("Held by"), "a claimant that is not hex was read as a host");
-		CHECK(movie >= 0 && v.save_to(to) && QFileInfo(to).size() == (qint64)MOVIE_REACHED
+		CHECK(movie >= 0 && v.save_to(to) && (settle(v), true) && QFileInfo(to).size() == (qint64)MOVIE_REACHED
 		              && QFileInfo(to).permissions() == (QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser)
 		              && v.status().contains("that has arrived"),
 		      "the playable part of a file arriving was not saved, private, as far as it had come");

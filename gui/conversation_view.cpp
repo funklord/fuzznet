@@ -1,5 +1,7 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
+#include "file_steps.h"
+#include "long_work.h"
 #include "staged_file.h"
 #include "plain_label.h"
 #include "menu_exec.h"
@@ -411,6 +413,28 @@ static QString failed_words(const fzn_gui_rpc *r)
 	return QString::fromUtf8(fzn_gui_rpc_silent(r));
 }
 
+struct fzn_conversation_view::saving {
+	struct one {
+		QByteArray ref;
+		QString where;
+	};
+	QVector<one> queue;
+	QTemporaryFile *staged = nullptr;
+	QByteArray at;
+	uint64_t from = 0;
+	bool begun = false;
+
+	void let_go()
+	{
+		delete staged;
+		staged = nullptr;
+		at.clear();
+		from = 0;
+		begun = false;
+	}
+	~saving() { let_go(); }
+};
+
 fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                              QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0), m_max(LINES_PAGE)
@@ -418,6 +442,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	m_work = new fzn_long_work(this);
+	m_sending = new fzn_long_work(this);
 
 	m_title = fzn_plain_label(this);
 	m_title->setWordWrap(true);
@@ -624,6 +650,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 
 fzn_conversation_view::~fzn_conversation_view()
 {
+	delete m_saving;
 	delete m_art;
 	delete m_rpc;
 }
@@ -772,7 +799,8 @@ bool fzn_conversation_view::refresh()
 		m_lines->setCurrentRow(at);
 	} else if (!m_chosen.isEmpty()) {
 		m_chosen.clear();
-		if (m_notice->offering())
+		/* Not long work's offer, which is its Stop (sec 1710). */
+		if (m_notice->offering() && !working())
 			m_notice->clear();
 	}
 	return r;
@@ -1320,6 +1348,12 @@ void fzn_conversation_view::select_line(int row)
  * takes back an offer standing, and leaves a said answer be. */
 void fzn_conversation_view::offer_for(QListWidgetItem *item)
 {
+	/* THE NOTICE IS LONG WORK'S while it runs (sec 1710): how far it has
+	 * got and its Stop, not taken by a line chosen or refreshed meanwhile;
+	 * a line's offer is made when one is chosen after it ends, what the
+	 * work came to being said until then. */
+	if (m_work->running() || m_sending->running())
+		return;
 	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
 	const QByteArray sticker = item ? item->data(ROLE_STICKER).toByteArray() : QByteArray();
 
@@ -1548,40 +1582,84 @@ bool fzn_conversation_view::save_to(const QString &path)
 	return save_ref(ref, where);
 }
 
+/* SAVES WHILE THE PERSON GOES ON, sec 1710: a part a request (sec 1706),
+ * a step each from the event loop, one save after another as they are
+ * asked for or land; how much is out offered with its Stop. */
 bool fzn_conversation_view::save_ref(const QByteArray &ref, const QString &where)
 {
-	fzn_rpc_blob_export_resp_t out;
-	QTemporaryFile staged(fzn_staged_template("save"));
-	const QString node_path = fzn_stage_out(where, staged);
-	if (node_path.isEmpty()) {
-		m_notice->say(tr("%1 could not be written: %2").arg(where, staged.errorString()), true);
-		return false;
-	}
-	QByteArray at = node_path.toUtf8();
-	/* A PART A REQUEST, sec 1706: a film sent in a conversation held the
-	 * node and this window for as long as one export took. How much is
-	 * out is said between parts, the person's input held until done. */
-	uint64_t from = 0, next = 0;
-	do {
-		if (fzn_rpc_blob_export_part(&m_rpc->c, (const uint8_t *)ref.constData(),
-		                             (const uint8_t *)ref.constData() + 32, at.constData(), (size_t)at.size(),
-		                             from, &next, &out)
-		    != FZN_RPC_OK) {
-			m_notice->say(failed_words(m_rpc));
-			return false;
-		}
-		from = next;
-		if (next) {
-			m_notice->say(tr("Saving: %1 of %2...").arg(fzn_size_words(next), fzn_size_words(out.byte_len)));
-			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-		}
-	} while (next);
-	if (!fzn_stage_out_done(where, staged)) {
-		m_notice->say(tr("%1 could not be written.").arg(where), true);
-		return false;
-	}
-	m_notice->say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), where));
+	if (!m_saving)
+		m_saving = new saving;
+	m_saving->queue.append({ ref, where });
+	if (!m_work->running())
+		m_work->start([this]() { return save_step(); }, [this]() { save_stopped(); });
 	return true;
+}
+
+int fzn_conversation_view::save_step()
+{
+	saving *s = m_saving;
+	fzn_rpc_blob_export_resp_t out;
+	uint64_t next = 0;
+
+	if (s->queue.isEmpty())
+		return FZN_WORK_DONE;
+	const saving::one &one = s->queue.first();
+	auto next_save = [this, s]() {
+		s->let_go();
+		s->queue.removeFirst();
+		return s->queue.isEmpty() ? (int)FZN_WORK_DONE : (int)FZN_WORK_MORE;
+	};
+	if (!s->begun) {
+		s->staged = new QTemporaryFile(fzn_staged_template("save"));
+		const QString node_path = fzn_stage_out(one.where, *s->staged);
+		if (node_path.isEmpty()) {
+			m_notice->say(tr("%1 could not be written: %2").arg(one.where, s->staged->errorString()), true);
+			return next_save();
+		}
+		s->at = node_path.toUtf8();
+		s->begun = true;
+	}
+	if (fzn_rpc_blob_export_part(&m_rpc->c, (const uint8_t *)one.ref.constData(),
+	                             (const uint8_t *)one.ref.constData() + 32, s->at.constData(), (size_t)s->at.size(),
+	                             s->from, &next, &out)
+	    != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		if (s->from)
+			QFile::remove(QString::fromUtf8(s->at));
+		return next_save();
+	}
+	s->from = next;
+	if (next) {
+		m_notice->offer(tr("Saving: %1 of %2...").arg(fzn_size_words(next), fzn_size_words(out.byte_len)),
+		                tr("Stop saving"), [this]() { m_work->cancel(); });
+		return FZN_WORK_MORE;
+	}
+	if (!fzn_stage_out_done(one.where, *s->staged))
+		m_notice->say(tr("%1 could not be written.").arg(one.where), true);
+	else
+		m_notice->say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), one.where));
+	return next_save();
+}
+
+/* STOPPED: the save running and every one waiting let go, said. */
+void fzn_conversation_view::save_stopped()
+{
+	saving *s = m_saving;
+	const QString where = s->queue.isEmpty() ? QString() : s->queue.first().where;
+
+	if (s->begun && s->from)
+		QFile::remove(QString::fromUtf8(s->at));
+	s->let_go();
+	s->queue.clear();
+	m_notice->say(tr("Stopped saving %1; nothing was kept.").arg(where));
+}
+
+bool fzn_conversation_view::working() const { return m_work->running() || m_sending->running(); }
+
+void fzn_conversation_view::stop()
+{
+	m_work->cancel();
+	m_sending->cancel();
 }
 
 /* How far back a search hit is looked for: 256 pages of 200 lines. */
@@ -1662,43 +1740,69 @@ bool fzn_conversation_view::send_file_to(const QString &conversation, const QStr
 	QString from = path.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Send a file")) : path;
 	if (from.isEmpty() || conversation.isEmpty())
 		return false;
-	/* A PICKED content:// FILE, copied for the node first (sec 1524); the
-	 * copy goes when this returns, the node having stored it. */
-	QTemporaryFile staged(fzn_staged_template("send"));
-	const QString node_path = fzn_stage_in(from, staged);
-	if (node_path.isEmpty()) {
-		m_notice->say(tr("%1 could not be read.").arg(fzn_picked_name(from)), true);
+	if (m_sending->running()) {
+		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
 		return false;
 	}
-	QByteArray at = node_path.toUtf8();
-	/* THE NAME SENT is the file's own, which the reference refuses if it
+	/* SENT WHILE THE PERSON GOES ON, sec 1710: a picked content:// file's
+	 * copy staged a chunk a step (sec 1524), taken into the node's queue
+	 * and asked after (secs 1707, 1709), then the line that carries it.
+	 * THE NAME SENT is the file's own, which the reference refuses if it
 	 * could be taken for a path (sec 794) -- a picked one's as its
 	 * provider names it. */
-	QByteArray name = fzn_picked_name(from).toUtf8();
-	const bool group = conversation.startsWith(QLatin1Char('@'));
-	QByteArray to = (group ? conversation.mid(1) : conversation).toUtf8();
-	fzn_rpc_blob_add_resp_t stored;
+	struct send {
+		QString conversation;
+		QByteArray to, name, reply_to;
+		bool group = false;
+		std::unique_ptr<fzn_file_add_steps> taking;
+	};
+	auto st = std::make_shared<send>();
+	st->conversation = conversation;
+	st->group = conversation.startsWith(QLatin1Char('@'));
+	st->to = (st->group ? conversation.mid(1) : conversation).toUtf8();
+	st->name = fzn_picked_name(from).toUtf8();
 	/* SENT IN REPLY while a reply is under way (sec 1510), as a line is:
-	 * the node writes the reply mark before the reference (sec 1395) --
-	 * the open conversation's reply alone. */
-	const bool open_here = conversation == m_contact;
-	const bool replying = open_here && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN;
-	if (fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &stored)
-	            != FZN_RPC_OK
-	    || (replying ? fzn_rpc_message_attach_reply(&m_rpc->c, to.constData(), (size_t)to.size(), group ? 1 : 0,
-	                                                stored.root, name.constData(), (size_t)name.size(),
-	                                                (const uint8_t *)m_reply_to.constData())
-	                 : fzn_rpc_message_attach(&m_rpc->c, to.constData(), (size_t)to.size(), group ? 1 : 0,
-	                                          stored.root, name.constData(), (size_t)name.size()))
-	               != FZN_RPC_OK) {
-		m_notice->say(failed_words(m_rpc));
-		return false;
-	}
-	if (replying)
-		reply_to(QByteArray());
-	if (open_here)
-		refresh();
-	m_notice->say(tr("Sent %1, %2.").arg(QString::fromUtf8(name), fzn_size_words(stored.byte_len)));
+	 * the open conversation's reply alone, as it stood when sent. */
+	if (conversation == m_contact && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)
+		st->reply_to = m_reply_to;
+	st->taking.reset(new fzn_file_add_steps(&m_rpc->c, from, "send"));
+	m_sending->start(
+	        [this, st]() {
+		        const int next = st->taking->step();
+		        if (next != FZN_WORK_DONE) {
+			        if (!st->taking->said().isEmpty())
+				        m_notice->offer(st->taking->said(), tr("Stop sending"), [this]() { m_sending->cancel(); });
+			        return next;
+		        }
+		        if (!st->taking->ok()) {
+			        m_notice->say(st->taking->why());
+			        return (int)FZN_WORK_DONE;
+		        }
+		        const fzn_rpc_blob_add_resp_t &stored = st->taking->added();
+		        const bool replying = !st->reply_to.isEmpty();
+		        if ((replying ? fzn_rpc_message_attach_reply(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
+		                                                     st->group ? 1 : 0, stored.root, st->name.constData(),
+		                                                     (size_t)st->name.size(),
+		                                                     (const uint8_t *)st->reply_to.constData())
+		                      : fzn_rpc_message_attach(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
+		                                               st->group ? 1 : 0, stored.root, st->name.constData(),
+		                                               (size_t)st->name.size()))
+		            != FZN_RPC_OK) {
+			        m_notice->say(failed_words(m_rpc));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        const bool open_here = st->conversation == m_contact;
+		        if (replying && open_here && m_reply_to == st->reply_to)
+			        reply_to(QByteArray());
+		        if (open_here)
+			        refresh();
+		        m_notice->say(tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len)));
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this, st]() {
+		        st->taking->cancel();
+		        m_notice->say(tr("Stopped sending %1.").arg(QString::fromUtf8(st->name)));
+	        });
 	return true;
 }
 

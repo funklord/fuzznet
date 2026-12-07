@@ -35,6 +35,7 @@ extern "C" {
 
 #include <QAccessible>
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTemporaryDir>
@@ -258,6 +259,7 @@ static const char *received; /* the `list received` reply, or NULL for none */
 static const char *imported;  /* an `add import` reply in place of the node's, or NULL */
 /* And for the page from 256, sec 991, or NULL. */
 static const char *imported_next;
+static const char *canned_line2, *canned_reply2;
 /* A PUT A STEP AT A TIME (sec 1707): its answer when done, asks, and how many. */
 static char put_done[260];
 static int put_asked_after, puts_stepped;
@@ -397,6 +399,18 @@ static void read_staged(const char *path)
 	}
 }
 
+/* LONG WORK'S END, waited for (sec 1710): the event loop spun until the
+ * view is idle, 30 s at most; what began it passed through. */
+static bool settled(fzn_notebook_view &v, bool begun)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (v.working() && t.elapsed() < 30000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+	return begun;
+}
+
 static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 {
 	fzn_request_t request;
@@ -438,6 +452,10 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "%s\n", imported);
 	if (canned_line && !strcmp(line, canned_line))
 		return (size_t)snprintf(reply, cap, "%s\n", canned_reply);
+	/* A SECOND CANNED ANSWER, for a call that asks two things -- a save a
+	 * part a request asks the file's status first (sec 1706). */
+	if (canned_line2 && !strcmp(line, canned_line2))
+		return (size_t)snprintf(reply, cap, "%s\n", canned_reply2);
 	/* A PUT A STEP AT A TIME (sec 1707): the canned put's answer given
 	 * once it is asked after, running first; a staged copy read as begun. */
 	if (!strncmp(line, "add put ", 8) && canned_reply
@@ -1238,7 +1256,7 @@ static void test_a_persons_photo_is_shown(void)
 	CHECK(f && fwrite(vcf, 1u, sizeof(vcf) - 1u, f) == sizeof(vcf) - 1u, "fixture: three cards");
 	if (f)
 		(void)fclose(f);
-	CHECK(w.import_file(QString::fromLatin1(path)) && w.list()->count() == 3, "fixture: three entries");
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && w.list()->count() == 3, "fixture: three entries");
 	ids = w.listed_ids();
 	for (i = 0; i < w.list()->count(); i++) {
 		const QString name = w.list()->item(i)->text();
@@ -1276,7 +1294,7 @@ static void test_a_mail_is_shown_read(void)
 	CHECK(f && fwrite(eml, 1u, sizeof(eml) - 1u, f) == sizeof(eml) - 1u, "fixture: a message");
 	if (f)
 		(void)fclose(f);
-	CHECK(w.import_file(QString::fromLatin1(path)) && w.list()->count() == 1
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && w.list()->count() == 1
 	              && w.list()->item(0)->text() == QStringLiteral("Lunch"),
 	      "a mail imported, listed by its subject");
 	id = w.listed_ids().value(0);
@@ -1354,7 +1372,7 @@ static void test_a_mails_attachment_is_saved(void)
 	CHECK(f && fwrite(eml, 1u, sizeof(eml) - 1u, f) == sizeof(eml) - 1u, "fixture: a message");
 	if (f)
 		(void)fclose(f);
-	CHECK(w.import_file(QString::fromLatin1(path)) && w.open_note(w.listed_ids().value(0)), "a mail opened");
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && w.open_note(w.listed_ids().value(0)), "a mail opened");
 	auto *parts = w.findChild<QComboBox *>(QStringLiteral("mail_parts"));
 	CHECK(parts && parts->isVisibleTo(&w) && parts->count() == 2
 	              && parts->itemText(0) == QStringLiteral("harbour.jpg (image/jpeg, 10 bytes)")
@@ -1442,7 +1460,7 @@ static void test_an_invitation_is_added_to_the_calendar(void)
 	fzn_notebook_view w(node_ask, nullptr);
 	w.set_log([&log](const QString &l) { log << l; });
 	snprintf(path, sizeof(path), "/tmp/fzn-view-invite-%ld.eml", (long)getpid());
-	CHECK(write_eml(path, first) && w.import_file(QString::fromLatin1(path)) && w.list()->count() == 1
+	CHECK(write_eml(path, first) && settled(w, w.import_file(QString::fromLatin1(path))) && w.list()->count() == 1
 	              && w.open_note(w.listed_ids().value(0)),
 	      "fixture: an invitation opened");
 	auto *parts = w.findChild<QComboBox *>(QStringLiteral("mail_parts"));
@@ -1465,19 +1483,19 @@ static void test_an_invitation_is_added_to_the_calendar(void)
 	}
 	if (parts)
 		parts->setCurrentIndex(1);
-	CHECK(add && !add->isVisibleTo(&w) && !w.import_part(1), "a text part offers nothing, and is not imported");
+	CHECK(add && !add->isVisibleTo(&w) && !settled(w, w.import_part(1)), "a text part offers nothing, and is not imported");
 	if (parts)
 		parts->setCurrentIndex(0);
 	log.clear();
-	CHECK(w.import_part(0) && w.list()->count() == 2 && listed_with(w, QStringLiteral("Board meeting")) == 1
+	CHECK(settled(w, w.import_part(0)) && w.list()->count() == 2 && listed_with(w, QStringLiteral("Board meeting")) == 1
 	              && log.join(QLatin1Char('\n')).contains(QStringLiteral("Imported 1 note(s)")),
 	      "added: the meeting beside the mail");
-	CHECK(w.import_part(0) && w.list()->count() == 2, "added again: held already, not twice");
-	CHECK(write_eml(path, moved) && w.import_file(QString::fromLatin1(path)) && w.list()->count() == 3,
+	CHECK(settled(w, w.import_part(0)) && w.list()->count() == 2, "added again: held already, not twice");
+	CHECK(write_eml(path, moved) && settled(w, w.import_file(QString::fromLatin1(path))) && w.list()->count() == 3,
 	      "fixture: the update arrives");
 	row = listed_row(w, QStringLiteral("Updated: Board"));
 	log.clear();
-	CHECK(row >= 0 && w.open_note(w.listed_ids().value(row)) && w.import_part(0) && w.list()->count() == 3
+	CHECK(row >= 0 && w.open_note(w.listed_ids().value(row)) && settled(w, w.import_part(0)) && w.list()->count() == 3
 	              && listed_with(w, QStringLiteral("Board meeting moved")) == 1
 	              && log.join(QLatin1Char('\n')).contains(QStringLiteral("replaced by a later revision")),
 	      "the update's part replaces the meeting held, said so");
@@ -1526,17 +1544,17 @@ static void test_a_folder_is_exported(void)
 	      "fixture: a folder");
 	f = fopen(in, "wb");
 	CHECK(f && fwrite(eml, 1u, sizeof(eml) - 1u, f) == sizeof(eml) - 1u && fclose(f) == 0
-	              && w.import_file(QString::fromLatin1(in)) && w.list()->count() == 1,
+	              && settled(w, w.import_file(QString::fromLatin1(in))) && w.list()->count() == 1,
 	      "fixture: a mail in it");
 	CHECK(w.export_kind() == FZN_RPC_FOLDER_MBOX, "a folder of mail offers an mbox first");
-	CHECK(w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_MBOX) && file_holds(out, got, sizeof(got), &n)
+	CHECK(settled(w, w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_MBOX)) && file_holds(out, got, sizeof(got), &n)
 	              && !strncmp(got, "From grace@example.org Wed Dec  4 12:00:00 2024\r\nFrom: Grace", 58u)
 	              && strstr(got, "\r\n\r\n>From the harbour, the tide.\r\n\r\n")
 	              && log.last().startsWith(QStringLiteral("Exported 1 mail, ")),
 	      "its mail written as an mbox, its From line quoted, and said");
 	f = fopen(in, "wb");
 	CHECK(f && fwrite(vcf, 1u, sizeof(vcf) - 1u, f) == sizeof(vcf) - 1u && fclose(f) == 0
-	              && w.import_file(QString::fromLatin1(in)) && w.list()->count() == 3,
+	              && settled(w, w.import_file(QString::fromLatin1(in))) && w.list()->count() == 3,
 	      "fixture: two address-book entries beside it");
 	CHECK(w.export_kind() == FZN_RPC_FOLDER_VCF, "two entries to one mail: the address book offered first");
 	/* A PAGE AN ENTRY, so the export takes several (sec 1657), how far
@@ -1544,13 +1562,24 @@ static void test_a_folder_is_exported(void)
 	notes.import_batch = 1u;
 	importing_view = &w;
 	said_between.clear();
-	CHECK(w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_VCF) && file_holds(out, got, sizeof(got), &n)
+	CHECK(settled(w, w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_VCF)) && file_holds(out, got, sizeof(got), &n)
 	              && strstr(got, "FN:Anna\r\n") && strstr(got, "FN:Erik\r\n") && !strstr(got, "Grace")
 	              && log.last().startsWith(QStringLiteral("Exported 2 entries, "))
 	              && said_between.startsWith(QStringLiteral("Exporting: ")) && !w.status().startsWith(QStringLiteral("Exporting")),
 	      "its address book written as a .vcf, the mail no part of it, in pages, how far said between and not after");
 	if (failures)
 		fprintf(stderr, "    [%s] [%s]\n", said_between.toUtf8().constData(), w.status().toUtf8().constData());
+	/* STOPPED after its first page (sec 1710): the import begun, the view
+	 * refusing other long work meanwhile, and the stop said. */
+	{
+		const bool begun = w.import_file(QString::fromLatin1(in));
+		QCoreApplication::processEvents();
+		const bool busy = w.working() && !w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_VCF)
+		                  && log.last().startsWith(QStringLiteral("Other work runs here"));
+		w.stop();
+		CHECK(begun && busy && !w.working() && log.last().startsWith(QStringLiteral("Stopped importing; ")),
+		      "an import was not live, refused nothing meanwhile, or was not said stopped");
+	}
 	notes.import_batch = 0u;
 	importing_view = nullptr;
 	/* A PHONE's PICKED PLACE, sec 1532: staged, copied out over what the
@@ -1559,12 +1588,12 @@ static void test_a_folder_is_exported(void)
 	f = fopen(out, "wb");
 	CHECK(f && fclose(f) == 0, "fixture: the picker's empty document");
 	fzn_stage_force(true);
-	CHECK(w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_ICS) && file_holds(out, got, sizeof(got), &n)
+	CHECK(settled(w, w.export_folder(QString::fromLatin1(out), FZN_RPC_FOLDER_ICS)) && file_holds(out, got, sizeof(got), &n)
 	              && n == sizeof(empty_calendar) - 1u && !memcmp(got, empty_calendar, n)
 	              && log.last().startsWith(QStringLiteral("Exported 0 items, ")),
 	      "a calendar with nothing in it written to a picked place, through a staged copy");
 	fzn_stage_force(false);
-	CHECK(!w.export_folder(QString::fromLatin1(out), 3) && !w.export_folder(QString(), FZN_RPC_FOLDER_MBOX),
+	CHECK(!settled(w, w.export_folder(QString::fromLatin1(out), 3)) && !settled(w, w.export_folder(QString(), FZN_RPC_FOLDER_MBOX)),
 	      "a format past the three, or no place, refused");
 	(void)remove(in);
 	(void)remove(out);
@@ -1868,21 +1897,23 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 		(void)fclose(f);
 	CHECK(w.new_folder(QStringLiteral("old")), "fixture: a folder");
 	CHECK(w.descend(w.listed_ids().value(0), QStringLiteral("old")), "fixture: opened");
-	CHECK(w.import_file(QString::fromLatin1(path)) && w.list()->count() == 1
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && w.list()->count() == 1
 	              && w.list()->item(0)->text() == QStringLiteral("knote"),
 	      "the calendar's note lands in the open folder");
 	CHECK(log.last() == QStringLiteral("Imported 1 note(s); 0 were here already."),
 	      "and the log says how many");
-	CHECK(w.import_file(QString::fromLatin1(path))
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
 	              && log.last() == QStringLiteral("Imported 0 note(s); 1 were here already."),
 	      "a second import is recognised");
-	CHECK(!w.import_file(QStringLiteral("/nonexistent.ics")) && log.last().startsWith("Nothing"),
+	/* BEGUN, AND REFUSED BY THE NODE when its first page is read (sec
+	 * 1710): said, nothing imported. */
+	CHECK(settled(w, w.import_file(QStringLiteral("/nonexistent.ics"))) && log.last().startsWith("Nothing"),
 	      "a path that is not there is said");
 
 	/* REFUSED, AND PENDING OF THEM, sec 578: a canned reply, since a note
 	 * whose content has not arrived needs a second host. */
 	imported = "ok 1 0 0 2 1 0 0 0 unparsed,bad%20one pending,waiting";
-	CHECK(w.import_file(QString::fromLatin1(path)) && log.size() >= 3
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && log.size() >= 3
 	              && log[log.size() - 2] == QStringLiteral("2 could not be imported: bad one (not readable), "
 	                                                     "waiting (content not here yet)")
 	              && log.last() == QStringLiteral("1 of them match notes whose content has not "
@@ -1890,13 +1921,13 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	                                              "once it has."),
 	      "the refused are named, and the pending among them told to import again");
 	imported = "ok 0 0 0 1 0 0 0 0 too-long,bad";
-	CHECK(w.import_file(QString::fromLatin1(path))
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
 	              && log.last() == QStringLiteral("1 could not be imported: bad (too long)"),
 	      "with none pending, nothing more is said");
 	/* TWO PAGES, sec 991: summed, the refused of both named. */
 	imported = "ok 200 50 0 1 0 2 0 256 unparsed,first";
 	imported_next = "ok 30 0 0 1 0 0 0 0 too-long,second";
-	CHECK(w.import_file(QString::fromLatin1(path)) && log.size() >= 3
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && log.size() >= 3
 	              && log[log.size() - 3] == QStringLiteral("Imported 230 note(s); 50 were here already.")
 	              && log[log.size() - 2]
 	                         == QStringLiteral("2 could not be imported: first (not readable), "
@@ -1905,21 +1936,21 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	importing_view = &w;
 	said_between.clear();
 	{
-		CHECK(w.import_file(QString::fromLatin1(path)) && said_between == "Importing: 251 read so far..."
+		CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && said_between == "Importing: 251 read so far..."
 		              && !w.status().startsWith("Importing"),
 		      "between pages the import said nothing of how far it had got, or left it said");
 	}
 	importing_view = nullptr;
 	imported_next = NULL;
 	imported = "ok 2 0 0 0 0 1 0 0";
-	CHECK(w.import_file(QString::fromLatin1(path))
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
 	              && log.last() == QStringLiteral("1 imported note(s) had files attached, which "
 	                                              "were not imported; they are still in the export."),
 	      "notes whose files stayed in the export are said (sec 985)");
 	/* A LATER REVISION, sec 1659, over two pages, summed and said. */
 	imported = "ok 0 1 0 0 0 0 1 256";
 	imported_next = "ok 0 0 0 0 0 0 2 0";
-	CHECK(w.import_file(QString::fromLatin1(path)) && log.size() >= 2
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && log.size() >= 2
 	              && log[log.size() - 2] == QStringLiteral("Imported 0 note(s); 1 were here already.")
 	              && log.last() == QStringLiteral("3 held item(s) were replaced by a later revision in "
 	                                              "the file; the earlier one is kept in each item's "
@@ -2382,7 +2413,7 @@ static void test_a_file_is_attached_fetched_and_saved(void)
 	puts_stepped = 0;
 	importing_view = &w;
 	said_between.clear();
-	CHECK(w.attach_file(QStringLiteral("/tmp/film.mkv")) && said_between == "Taking film.mkv: 30%..."
+	CHECK(settled(w, w.attach_file(QStringLiteral("/tmp/film.mkv"))) && said_between == "Taking film.mkv: 30%..."
 	              && w.listed_texts().contains(QStringLiteral("film.mkv"))
 	              && w.title_text() == QStringLiteral("film.mkv") && puts_stepped == 1 && put_asked_after == 2,
 	      "a file was not taken a step at a time, how far said, and attached in the folder by its name");
@@ -2403,7 +2434,7 @@ static void test_a_file_is_attached_fetched_and_saved(void)
 			(void)pick.open(QIODevice::WriteOnly);
 			(void)pick.write("clip bytes");
 		}
-		CHECK(w.attach_file(QStringLiteral("content:clip.mkv")) && !strcmp(staged_read, "clip bytes")
+		CHECK(settled(w, w.attach_file(QStringLiteral("content:clip.mkv"))) && !strcmp(staged_read, "clip bytes")
 		              && w.listed_texts().contains(QStringLiteral("content:clip.mkv")),
 		      "a picked content:// file was not staged for the node and attached under its name");
 		QDir::setCurrent(was);
@@ -2435,12 +2466,22 @@ static void test_a_file_is_attached_fetched_and_saved(void)
 	canned_reply = "ok";
 	CHECK(w.fetch_attachment() && log.last().startsWith(QStringLiteral("Fetching")),
 	      "the attachment's file was not asked for by its reference");
-	snprintf(save_line, sizeof(save_line), "get file %s /tmp/out.mkv", REF);
+	/* A PART A REQUEST (sec 1706), the whole of it one part here. */
+	snprintf(save_line, sizeof(save_line), "get file %s 0 74565 /tmp/out.mkv", REF);
 	canned_line = save_line;
-	CHECK(w.save_attachment(QStringLiteral("/tmp/out.mkv")),
+	{
+		static char status_line[100];
+		snprintf(status_line, sizeof(status_line), "get file %.64s", REF);
+		canned_line2 = status_line;
+		canned_reply2 = "ok 73 73 74565 whole private 0";
+	}
+	CHECK(settled(w, w.save_attachment(QStringLiteral("/tmp/out.mkv")))
+	              && log.last() == QStringLiteral("Saved /tmp/out.mkv."),
 	      "the attachment's file was not saved by its reference");
 	canned_line = canned_reply = NULL;
-	CHECK(!w.save_attachment(QStringLiteral("/tmp/out.mkv"))
+	canned_line2 = canned_reply2 = NULL;
+	/* BEGUN, the refusal said when it comes (sec 1710). */
+	CHECK(settled(w, w.save_attachment(QStringLiteral("/tmp/out.mkv")))
 	              && w.status().startsWith(QStringLiteral("The file was not saved")),
 	      "a save the store refused was not said");
 }

@@ -943,7 +943,7 @@ SABOTAGES = [
 	(
 		"library-view-added-kindless",
 		"gui/library_view.cpp",
-		"\t\tif (kind != QStringLiteral(\"application/octet-stream\") && kind.size() < (int)sizeof(entry.kind)) {\n",
+		"\t\tif (j->kind != QStringLiteral(\"application/octet-stream\") && j->kind.size() < (int)sizeof(entry.kind)) {\n",
 		"\t\tif (0) {\n",
 		"a file added from the view is catalogued with the kind the system names, which the music and photo catalogues sort by -- sec 1485",
 	),
@@ -1041,14 +1041,14 @@ SABOTAGES = [
 	(
 		"library-view-name-cut",
 		"gui/library_view.cpp",
-		"\t\tif ((size_t)name.size() >= sizeof(entry.name)) {\n",
+		"\t\tif ((size_t)name.toUtf8().size() >= sizeof(entry.name)) {\n",
 		"\t\tif (0) {\n",
 		"a name too long for the library is refused, not stored or cut -- sec 1493",
 	),
 	(
 		"library-view-save-open",
 		"gui/library_view.cpp",
-		"\t\tout.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);\n",
+		"\t\tst->out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);\n",
 		"",
 		"a part saved is written private, 0600 -- sec 1493",
 	),
@@ -1258,8 +1258,8 @@ SABOTAGES = [
 	(
 		"conversation-view-file-reply-plain",
 		"gui/conversation_view.cpp",
-		"\tconst bool replying = open_here && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN;\n",
-		"\tconst bool replying = false;\n",
+		"\tif (conversation == m_contact && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)\n",
+		"\tif (0)\n",
 		"a file sent while replying names the line it answers -- sec 1510",
 	),
 	(
@@ -1502,16 +1502,16 @@ SABOTAGES = [
 	),
 	(
 		"conversation-view-pick-unstaged",
-		"gui/conversation_view.cpp",
-		"\tconst QString node_path = fzn_stage_in(from, staged);\n",
-		"\tconst QString node_path = from;\n",
+		"gui/file_steps.h",
+		"\t\t\tm_at = m_staged->fileName().toUtf8();\n",
+		"\t\t\tm_at = m_path.toUtf8();\n",
 		"a picked content:// file is copied for the node before it is sent -- sec 1524",
 	),
 	(
 		"conversation-view-save-unstaged",
 		"gui/conversation_view.cpp",
-		"\tconst QString node_path = fzn_stage_out(where, staged);\n",
-		"\tconst QString node_path = where;\n",
+		"\t\tconst QString node_path = fzn_stage_out(one.where, *s->staged);\n",
+		"\t\tconst QString node_path = one.where;\n",
 		"a save to a content:// target goes through a staged file -- sec 1524",
 	),
 	(
@@ -1593,9 +1593,9 @@ SABOTAGES = [
 	),
 	(
 		"notebook-attach-unstaged",
-		"gui/notebook_view.cpp",
-		"\t/* A PHONE'S PICKED FILE, staged for the node (sec 1532). */\n\tconst QString node_path = fzn_stage_in(path, staged);\n",
-		"\t/* A PHONE'S PICKED FILE, staged for the node (sec 1532). */\n\tconst QString node_path = path;\n",
+		"gui/file_steps.h",
+		"\t\t\tconst QByteArray chunk = m_from->read(FZN_FILE_STEPS_CHUNK);\n",
+		"\t\t\tconst QByteArray chunk = m_from->read(0);\n",
 		"a picked content:// file is staged before it is attached -- sec 1532",
 	),
 	(
@@ -1685,8 +1685,8 @@ SABOTAGES = [
 	(
 		"conversation-view-hold-never-starts",
 		"gui/conversation_view.cpp",
-		"\t\t\t\tm_hold->start();\n",
-		"",
+		"\t\t\t\t\tm_hold->start();\n",
+		"\t\t\t\t\t;\n",
 		"a press held on a line opens its menu -- sec 1541",
 	),
 	(
@@ -1992,9 +1992,9 @@ SABOTAGES = [
 	),
 	(
 		"share-view-picked-unstaged",
-		"gui/share_view.cpp",
-		"fzn_stage_in(file, staged).toUtf8()",
-		"file.toUtf8()",
+		"gui/file_steps.h",
+		"\t\t\tif (!fzn_picked_uri(m_path)) {\n",
+		"\t\t\tif (1) {\n",
 		"a phone's picked file goes to the node through a staged copy -- sec 1566",
 	),
 	(
@@ -2126,8 +2126,8 @@ SABOTAGES = [
 	(
 		"share-view-first-file-only",
 		"gui/share_view.cpp",
-		"\t\twent << QString::fromUtf8(base);\n\t}\n",
-		"\t\twent << QString::fromUtf8(base);\n\t\tbreak;\n\t}\n",
+		"\t\t\t        st->taking.reset();\n\t\t\t        st->at++;\n",
+		"\t\t\t        st->taking.reset();\n\t\t\t        st->at = (int)st->files.size();\n",
 		"several files shared are each sent -- sec 1573",
 	),
 	(
@@ -7579,8 +7579,8 @@ SABOTAGES = [
 	(
 		"notebook-view-imports-into-the-open-folder",
 		"gui/notebook_view.cpp",
-		"QStringLiteral(\"add import %1 %2\").arg(parent_id(), node_path)",
-		"QStringLiteral(\"add import %1 %2\").arg(QStringLiteral(\"top\"), node_path)",
+		"QStringLiteral(\"add import %1 %2\").arg(st->parent, st->node_path)",
+		"QStringLiteral(\"add import %1 %2\").arg(QStringLiteral(\"top\"), st->node_path)",
 		"an export imported while a folder is open lands at the top -- sec 440",
 	),
 	(
@@ -7593,8 +7593,8 @@ SABOTAGES = [
 	(
 		"notebook-view-import-names-after-five",
 		"gui/notebook_view.cpp",
-		"\t\tfor (i = 8; i < f.size(); i++) {\n",
-		"\t\tfor (i = 7; i < f.size(); i++) {\n",
+		"\t\t        for (i = 8; i < f.size(); i++) {\n",
+		"\t\t        for (i = 7; i < f.size(); i++) {\n",
 		"a count is named as a refused note -- sec 578",
 	),
 	(
@@ -15091,8 +15091,8 @@ SABOTAGES = [
 	(
 		"import-updated-unsaid",
 		'gui/notebook_view.cpp',
-		"\tif (sum[6] > 0)\n\t\tsay(QStringLiteral(\"%1 held item(s) were replaced",
-		"\tif (sum[6] > 99)\n\t\tsay(QStringLiteral(\"%1 held item(s) were replaced",
+		"\t\tif (sum[6] > 0)\n",
+		"\t\tif (sum[6] > 99)\n",
 		"the notebook does not say that an import replaced held items -- sec 1659",
 	),
 	(
@@ -18770,9 +18770,9 @@ SABOTAGES = [
 	),
 	(
 		"conversation-view-file-sent-public",
-		"gui/conversation_view.cpp",
-		"FZN_RPC_BLOB_TIER_PRIVATE, &stored)",
-		"FZN_RPC_BLOB_TIER_PUBLIC, &stored)",
+		"gui/file_steps.h",
+		"FZN_RPC_BLOB_TIER_PRIVATE, &m_added)",
+		"FZN_RPC_BLOB_TIER_PUBLIC, &m_added)",
 		"a file sent in a conversation is stored public, for anyone to fetch -- sec 1140",
 	),
 	(
@@ -20756,8 +20756,8 @@ SABOTAGES = [
 	(
 		"library-view-broken-unsaid",
 		"gui/library_view.cpp",
-		"\tsay(dropped ? tr(\"%1 pieces checked; %2 broken, dropped to be fetched again.\")\n",
-		"\tsay(0 ? tr(\"%1 pieces checked; %2 broken, dropped to be fetched again.\")\n",
+		"\t\t        say(st->dropped ? tr(\"%1 pieces checked; %2 broken, dropped to be fetched again.\")\n",
+		"\t\t        say(0 ? tr(\"%1 pieces checked; %2 broken, dropped to be fetched again.\")\n",
 		"a verified file's broken pieces are said as every one whole -- sec 1156",
 	),
 	(
@@ -22674,15 +22674,15 @@ SABOTAGES = [
 	(
 		"share-file-sent-as-words",
 		"gui/share_view.cpp",
-		"\tfor (const QString &file : m_files) {\n\t\tQTemporaryFile staged(fzn_staged_template(\"share\"));\n",
-		"\tfor (const QString &file : QStringList()) {\n\t\tQTemporaryFile staged(fzn_staged_template(\"share\"));\n",
+		"\t\t        if (st->at < st->files.size()) {\n",
+		"\t\t        if (0) {\n",
 		"a file shared is sent as empty words, never the file -- sec 1257",
 	),
 	(
 		"share-host-told-on-refusal",
 		"gui/share_view.cpp",
-		"\t\treturn false;\n\t}\n\tlet_go();\n",
-		"\t\tif (m_sent)\n\t\t\tm_sent(to);\n\t\treturn false;\n\t}\n\tlet_go();\n",
+		"\t\treturn;\n\t}\n\tlet_go();\n",
+		"\t\tif (m_sent)\n\t\t\tm_sent(to);\n\t\treturn;\n\t}\n\tlet_go();\n",
 		"the host is told a refused share went, and opens a conversation it never reached -- sec 1257",
 	),
 	(
@@ -23311,8 +23311,8 @@ SABOTAGES = [
 	(
 		"library-view-long-name-said-whole",
 		"gui/library_view.cpp",
-		"\t\t\t            .arg(said.size() > 40 ? said.left(24) + QStringLiteral(\"...\") + said.right(12) : said)",
-		"\t\t\t            .arg(said)",
+		".arg(name.size() > 40 ? name.left(24) + QStringLiteral(\"...\") + name.right(12) : name)",
+		".arg(name)",
 		"a name too long for the library said whole, running past a phone's edge -- sec 1705",
 	),
 	(
@@ -23367,14 +23367,14 @@ SABOTAGES = [
 	(
 		"notebook-view-import-silent",
 		"gui/notebook_view.cpp",
-		"\t\tset_status(QStringLiteral(\"Importing: %1 read so far...\").arg(sum[0] + sum[1] + sum[3]));\n",
+		"\t\t        set_status(QStringLiteral(\"Importing: %1 read so far...\").arg(st->sum[0] + st->sum[1] + st->sum[3]));\n",
 		"",
 		"a long import stands silent between its pages -- sec 1705",
 	),
 	(
 		"library-view-save-silent",
 		"gui/library_view.cpp",
-		"\t\tm_status->setText(tr(\"Saving %1: %2 so far...\").arg(chosen_name(), fzn_size_words(at)));\n",
+		"\t\t        m_status->setText(tr(\"Saving %1: %2 so far...\").arg(st->name, fzn_size_words(st->at)));\n",
 		"",
 		"a long save stands silent between its slices -- sec 1705",
 	),
@@ -23402,8 +23402,8 @@ SABOTAGES = [
 	(
 		"library-view-export-silent",
 		"gui/library_view.cpp",
-		"\t\t\tm_status->setText(tr(\"Saving %1: %2 of %3...\")\n",
-		"\t\t\tif (0) m_status->setText(tr(\"Saving %1: %2 of %3...\")\n",
+		"\t\t\t        m_status->setText(tr(\"Saving %1: %2 of %3...\")\n",
+		"\t\t\t        if (0) m_status->setText(tr(\"Saving %1: %2 of %3...\")\n",
 		"a large save says nothing between its parts -- sec 1706",
 	),
 	(
@@ -23437,8 +23437,8 @@ SABOTAGES = [
 	(
 		"library-view-add-silent",
 		"gui/library_view.cpp",
-		"\t\tm_status->setText(tr(\"Adding %1: %2%...\").arg(name).arg(p.total ? p.done * 100u / p.total : 0u));\n",
-		"",
+		"\t\t\tm_status->setText(tr(\"Adding %1: %2%...\").arg(j->name).arg(p.total ? p.done * 100u / p.total : 0u));\n",
+		"\t\t\t;\n",
 		"a file being added says nothing of how far it has got -- sec 1707",
 	),
 	(
@@ -23472,22 +23472,22 @@ SABOTAGES = [
 	(
 		"library-view-check-silent",
 		"gui/library_view.cpp",
-		"\t\tm_status->setText(tr(\"Checking %1: %2 of %3 pieces...\").arg(chosen_name()).arg(from).arg(out.leaf_count));\n",
-		"",
+		"tr(\"Checking %1: %2 of %3 pieces...\")",
+		"tr(\"%1%2%3\")",
 		"a check in slices says nothing of how far it has got -- sec 1708",
 	),
 	(
 		"notebook-view-attach-length-reversed",
-		"gui/notebook_view.cpp",
-		"\t\t\t\t\tlength[i] = (char)(p.added.byte_len >> (56 - 8 * i));\n",
-		"\t\t\t\t\tlength[i] = (char)(p.added.byte_len >> (8 * i));\n",
+		"gui/file_steps.h",
+		"\t\t\tlength[i] = (char)(m_added.byte_len >> (56 - 8 * i));\n",
+		"\t\t\tlength[i] = (char)(m_added.byte_len >> (8 * i));\n",
 		"an attachment taken a step at a time is filed under a wrong reference -- sec 1707",
 	),
 	(
 		"notebook-view-attach-silent",
 		"gui/notebook_view.cpp",
-		"\t\t\tset_status(QStringLiteral(\"Taking %1: %2%...\")\n",
-		"\t\t\tif (0) set_status(QStringLiteral(\"Taking %1: %2%...\")\n",
+		"\t\t\t\t        set_status(st->taking->said());\n",
+		"\t\t\t\t        ;\n",
 		"a file being attached says nothing of how far it has got -- sec 1707",
 	),
 	(
@@ -23514,16 +23514,23 @@ SABOTAGES = [
 	(
 		"notebook-view-export-silent",
 		"gui/notebook_view.cpp",
-		"\t\tset_status(QStringLiteral(\"Exporting: %1 written so far...\").arg(written + left_out));\n",
+		"\t\t\t        set_status(QStringLiteral(\"Exporting: %1 written so far...\").arg(st->written + st->left_out));\n",
 		"",
 		"a folder exported in pages says nothing between them -- sec 1705",
 	),
 	(
 		"notebook-view-export-progress-left",
 		"gui/notebook_view.cpp",
-		"\tset_status(status_before);\n\tif (!ok) {\n\t\tfail(QStringLiteral(\"The folder was not exported: %1\")\n",
-		"\tif (!ok) {\n\t\tfail(QStringLiteral(\"The folder was not exported: %1\")\n",
+		"export says its own, and \"Exporting...\" would stand. */\n\t\t        set_status(st->before);\n",
+		"export says its own, and \"Exporting...\" would stand. */\n",
 		"an export's progress line left standing once it is done -- sec 1705",
+	),
+	(
+		"file-steps-cancel-unasked",
+		"gui/file_steps.h",
+		"\t\t\t(void)fzn_rpc_blob_add_cancel(m_c, m_id);\n",
+		"\t\t\t;\n",
+		"a file being taken in is stopped here and left running in the node -- sec 1710",
 	),
 	(
 		"tz-local-date-utc-day",
@@ -23538,6 +23545,13 @@ SABOTAGES = [
 		"\t*next = v[7];\n\treturn FZN_RPC_OK;\n",
 		"\t*next = 0;\n\treturn FZN_RPC_OK;\n",
 		"an import a page at a time ends after its first page -- fuzzypickles 20261206T2340Z",
+	),
+	(
+		"daemon-rrpc-waits-on-silent",
+		"node/daemon.c",
+		"\tif (silent_peer(&loop_pulls[i]))\n\t\treturn (size_t)snprintf(reply, cap, \"error the host did not answer its last rounds\\n\");\n",
+		"",
+		"a call to a sibling switched off holds the asker the whole 3 s -- sec 1710",
 	),
 	(
 		"search-view-phone-when-kept",

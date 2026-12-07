@@ -10,6 +10,7 @@
 #include "../staged_file.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -40,8 +41,43 @@ static int checks, failures;
 static char last_put[512], last_add[1024];
 static int refuse_send;
 
+/* THE NODE'S QUEUE (sec 1709): on, an add held running, and whether its
+ * put was cancelled. */
+static int queued, polls, held_running, cancelled_put;
+
+/* LONG WORK'S END, waited for (sec 1710): the event loop spun until the
+ * view is idle, 30 s at most; what began it passed through. */
+static bool settled(fzn_share_view &v, bool begun)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (v.working() && t.elapsed() < 30000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+	return begun;
+}
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	/* A NODE BEFORE THE QUEUE (sec 1709): the file put in one request,
+	 * which these checks read. */
+	/* WITH THE QUEUE, when asked (sec 1709): an id, running once, then
+	 * done -- or running until stopped, its cancel kept. */
+	if (!strncmp(line, "add put ", 8)) {
+		if (!queued)
+			return (size_t)snprintf(reply, cap, "error unknown verb\n");
+		polls = 0;
+		return (size_t)snprintf(reply, cap, "ok 41\n");
+	}
+	if (queued && !strcmp(line, "get put 41")) {
+		if (polls++ < 1 || held_running)
+			return (size_t)snprintf(reply, cap, "ok running 3 10 x\n");
+		return (size_t)snprintf(reply, cap, "ok done %064d%064d%016x private\n", 7, 8, 3u);
+	}
+	if (queued && !strcmp(line, "remove put 41")) {
+		cancelled_put = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	(void)ctx;
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " dan," DAN " zed," ZED ",retired\n");
@@ -78,7 +114,7 @@ int main(int argc, char **argv)
 	CHECK(!v.listed().contains("zed"), "a retired contact was offered to share with");
 
 	/* NOT A FILE: refused, and nothing to send. */
-	CHECK(!v.set_file("/nonexistent/fzn-share") && v.status().contains("not a file") && !v.send(),
+	CHECK(!v.set_file("/nonexistent/fzn-share") && v.status().contains("not a file") && !settled(v, v.send()),
 	      "a path that is no file was taken");
 
 	/* A FILE, to bob: stored here, private, and sent as a line. */
@@ -87,9 +123,9 @@ int main(int argc, char **argv)
 	CHECK(v.set_file(f.fileName()) && v.shared().contains(QFileInfo(f.fileName()).fileName())
 	              && v.shared().contains("5 bytes"),
 	      "the file shared was not said by its name and size");
-	CHECK(!v.send(), "something was sent with no conversation chosen");
+	CHECK(!settled(v, v.send()), "something was sent with no conversation chosen");
 	v.choose(0);
-	CHECK(v.chosen() == "bob" && v.send() && !strncmp(last_put, "put file ", 9)
+	CHECK(v.chosen() == "bob" && settled(v, v.send()) && !strncmp(last_put, "put file ", 9)
 	              && strstr(last_put, QFile::encodeName(f.fileName()).constData())
 	              && !strncmp(last_add, "add message bob out ", 20) && strstr(last_add, "attach " ROOT)
 	              && told == "bob" && v.status().startsWith("Sent "),
@@ -99,7 +135,7 @@ int main(int argc, char **argv)
 	 * said by name and size, and sent through a staged copy. */
 	fzn_stage_force(true);
 	last_put[0] = '\0';
-	CHECK(v.set_file(f.fileName()) && v.shared().contains("5 bytes") && v.send()
+	CHECK(v.set_file(f.fileName()) && v.shared().contains("5 bytes") && settled(v, v.send())
 	              && !strncmp(last_put, "put file ", 9)
 	              && !strstr(last_put, QFile::encodeName(f.fileName()).constData()) && strstr(last_put, "/share-"),
 	      "a picked file was refused, or sent by its own path rather than a staged copy");
@@ -109,14 +145,14 @@ int main(int argc, char **argv)
 	last_add[0] = '\0';
 	CHECK(v.set_text("see you at eight") && v.shared() == "see you at eight", "the words shared were not shown");
 	v.choose(2);
-	CHECK(v.chosen() == "@family" && v.send() && strstr(last_add, "family") && strstr(last_add, "see")
+	CHECK(v.chosen() == "@family" && settled(v, v.send()) && strstr(last_add, "family") && strstr(last_add, "see")
 	              && told == "@family",
 	      "the words were not sent to the group chosen, the host told where");
 
 	/* SENT ONCE (sec 1573): nothing held after, so a second press or an
 	 * activation sends nothing again. */
 	last_add[0] = '\0';
-	CHECK(!v.send() && !last_add[0] && v.shared().isEmpty() && v.status().startsWith("Sent to @family"),
+	CHECK(!settled(v, v.send()) && !last_add[0] && v.shared().isEmpty() && v.status().startsWith("Sent to @family"),
 	      "what went was sent again, or the notice of it was lost");
 
 	/* REFUSED: said, and the words kept. */
@@ -124,7 +160,8 @@ int main(int argc, char **argv)
 	told.clear();
 	v.set_text("see you at eight");
 	v.choose(0);
-	CHECK(!v.send() && v.status() == "bob is not reachable" && v.shared() == "see you at eight" && told.isEmpty(),
+	/* BEGUN, the refusal said when it comes (sec 1710). */
+	CHECK(settled(v, v.send()) && v.status() == "bob is not reachable" && v.shared() == "see you at eight" && told.isEmpty(),
 	      "a refusal was not said, or the words were lost, or the host told it went");
 
 	refuse_send = 0;
@@ -145,12 +182,38 @@ int main(int argc, char **argv)
 		int puts = 0;
 		last_put[0] = last_add[0] = '\0';
 		v.choose(0);
-		const bool sent = v.send();
+		const bool sent = settled(v, v.send());
 		puts = strstr(last_put, QFile::encodeName(b.fileName()).constData()) ? 1 : 0;
 		CHECK(sent && puts && strstr(last_add, "look%20at%20these") && v.shared().isEmpty()
 		              && v.status().contains(QFileInfo(a.fileName()).fileName())
 		              && v.status().contains(QFileInfo(b.fileName()).fileName()),
 		      "two files and their words were not each sent and said");
+	}
+	/* THROUGH THE NODE'S QUEUE, A STEP AT A TIME (secs 1709, 1710): taken
+	 * by its id and sent; and one held running, stopped, its put
+	 * cancelled in the node and the stop said. */
+	{
+		QTemporaryFile a;
+		a.open();
+		a.write("three");
+		a.close();
+		queued = 1;
+		last_add[0] = '\0';
+		v.choose(0);
+		CHECK(v.set_file(a.fileName()) && settled(v, v.send()) && strstr(last_add, "attach ")
+		              && v.status().startsWith("Sent "),
+		      "a file taken through the node's queue was not sent");
+		held_running = 1;
+		cancelled_put = 0;
+		v.choose(0);
+		const bool begun = v.set_file(a.fileName()) && v.send();
+		for (int i = 0; i < 4; i++)
+			QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 60);
+		const bool live = v.working();
+		v.stop();
+		CHECK(begun && live && !v.working() && cancelled_put && v.status() == "Stopped sending; nothing went.",
+		      "a send through the queue was not live, or stopping it did not cancel its put and say so");
+		held_running = queued = 0;
 	}
 	/* DON'T SEND (sec 1573): nothing held, the host told. */
 	{
@@ -158,7 +221,7 @@ int main(int argc, char **argv)
 		v.on_declined([&declined]() { declined = true; });
 		v.set_text("never mind");
 		v.decline();
-		CHECK(declined && v.shared().isEmpty() && !v.send() && v.status() == "Not sent.",
+		CHECK(declined && v.shared().isEmpty() && !settled(v, v.send()) && v.status() == "Not sent.",
 		      "a share declined was kept, or the host not told");
 	}
 

@@ -35,6 +35,9 @@ pulling from A.
        "adding" with one waiting, it ends done and held whole under its
        root and is still answered after being read; the second, cancelled
        by its id, is then known no more
+    k  a sibling switched off is said so at once (sec 1710): with A stopped
+       and B's rounds finding it silent, B's `rrpc jobs at A` answers in
+       well under the 3 s a call waits, refused
 
 Needs the faults build, `make fuzznetd-faults`: phase d shortens the idle
 time a streamed copy is kept to two seconds (FZN_TEST_STREAM_IDLE_S).
@@ -294,6 +297,17 @@ def main(argv):
 			os.remove(big)
 			print("livecheck: j: A took 48 MiB in a step at a time by its id, a second waited first in line, "
 			      "listed as adding with one waiting; it ended whole, answered again; the second cancelled")
+
+			# k: A SIBLING SWITCHED OFF, SAID SO AT ONCE, sec 1710.
+			started.pop("a").stop()
+			for rnd in range(4):
+				turn("b", "b-k%d" % rnd)
+			took = time.monotonic()
+			reply = ask(socks["b"], "rrpc jobs at " + a_key).strip()
+			took = time.monotonic() - took
+			if not reply.startswith("error ") or took > 1.0:
+				raise failed("k: asked of A switched off, B answered %r after %.2f s" % (reply, took))
+			print("livecheck: k: A switched off, B said so in %.2f s rather than waiting the call's 3 s" % took)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

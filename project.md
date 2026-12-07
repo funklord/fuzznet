@@ -86160,6 +86160,50 @@ so far, and puts back what it said before when done, no list being
 refreshed after an export to say its own. `notebook_view_test` (1289): a
 page an entry, said between and not after. Sabotage: two entries, caught.
 
+## 1710. A view locks its window only for short work that cannot normally fail, 2026-12-06
+
+Status:  settled 2026-12-06
+Decides: window-lock
+
+**The holder's rule** (2026-12-06, the focus of /go #14): lock the window
+only on short processes that cannot normally fail. Run #13 made every
+long job -- an import, a save, an add, a check, an export -- hold the
+person's input until it ended (`processEvents(ExcludeUserInputEvents)`
+between pages, a sleep between polls), and listed that as an assumption
+to check. The holder checked it: no. Anything long, and anything that can
+normally fail on the way, runs while the person goes on.
+
+**How.** `gui/long_work.h`: a job is a step function run from the event
+loop -- one RPC page, one poll, one chunk copied -- that says what comes
+next (more at once, more after 100 ms, or done); `cancel` stops it before
+its next step and runs what the job gave to undo itself. One job at a
+time per view; a second long act is refused with "Other work runs here;
+wait for it, or stop it." The view shows a Stop beside its status while
+one runs ("Stop adding", "Stop saving", "Stop checking", "Stop
+importing", "Stop exporting", "Stop attaching"); the conversation offers
+its Stop on its notice line. A job keeps what it was begun on -- the
+file, its name, the place -- whatever the person chooses meanwhile.
+
+**What moved.** The library's add (a staged copy 4 MiB a step, the put
+begun and asked after, then catalogued), its save both ways, and its
+check; the conversation's saves, queued one after another as they are
+asked for or land; the notebook's import, export and attach. Each
+call now begins its work and returns whether it began; what it came to is
+said when it ends. Stopping says so: a put running in the node is
+cancelled by its id, a part-written file removed, an import says how many
+came across before.
+
+**Rejected:** a progress dialog, modal or not -- the views ask inline,
+sec 1253 -- and a worker thread per job, which would put two callers on one
+connection that is not thread-safe, for work that is already a sequence of
+short requests.
+
+Tests wait for a job's end by spinning the event loop on `working()`
+(`settle`, `settled`), and each view has one test of the view live during
+its work and stopped part way. Sabotage: the nineteen entries the move
+left naming old code re-spelled, and every entry on the three views run
+again.
+
 **A new event dated by the host's day, not the UTC day** (fuzzypickles,
 inbox 20261206T2321Z). `add event` began a new event on `now / 86400000`,
 the UTC date: east of UTC an event made just after midnight started
@@ -86170,6 +86214,23 @@ night. `fzn_tz_local_date` gives the date in a zone at an instant, and a
 new event takes today's date in the host's zone (sec 1632's, TZ or the
 system's). `tz_test`: Stockholm just after midnight, New York late in the
 evening, UTC, and the second before 1970.
+
+**And what else waited in the window** (sec 1710, the same pass). Read for
+the rule's other half -- work that can normally fail -- a file sent in a
+conversation, a file shared from the share view, and a note's file saved
+each did one whole request; and a phone's picked file was staged by one
+whole copy before any of them began. `gui/file_steps.h` takes a file in a
+step at a time for any view -- the copy a chunk a step, the put in the
+node's queue asked after, or the old put on a node without -- and the
+conversation's send, the share view's send and the notebook's attach use
+it; the note's file is saved a part a request. The conversation's notice
+is the work's while it runs, its Stop not taken by a line chosen or
+refreshed meanwhile. **A sibling switched off** cost the work view's
+refresh 3 s each: `rrpc NAME at HOST` waited a call's whole wait inside
+the asker's request. A host the rounds have found silent is now said so
+at once (`live_keep` phase k), the narrow fix; an `rrpc` answered later by
+an id, as the search is, was weighed and set aside, a call pending across
+ticks sharing the round's own caller.
 
 **A page of an import for any caller** (fuzznet sec 991; fuzzypickles,
 inbox 20261206T2340Z): `fzn_rpc_notes_import` looped the node's pages

@@ -1,5 +1,8 @@
 /* The files the catalogue names, as a widget: gui/library_view.h, sec 1131. */
 #include "library_view.h"
+#include "long_work.h"
+
+#include <memory>
 #include "duplicates_page.h"
 #include "plain_label.h"
 #include "menu_exec.h"
@@ -162,7 +165,15 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(m_keep_panel);
 	col->addWidget(m_confirm);
 	col->addWidget(m_detail);
-	col->addWidget(m_status);
+	/* LONG WORK'S STOP, beside what it says (sec 1710): shown while it runs. */
+	m_work = new fzn_long_work(this);
+	m_stop = new QPushButton(tr("Stop"), this);
+	m_stop->hide();
+	connect(m_stop, &QPushButton::clicked, [this]() { stop(); });
+	auto *said = new QHBoxLayout;
+	said->addWidget(m_status, 1);
+	said->addWidget(m_stop);
+	col->addLayout(said);
 
 	connect(m_table, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select(r); });
@@ -226,86 +237,203 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	select(-1);
 }
 
-fzn_library_view::~fzn_library_view() { delete m_rpc; }
+/* FILES TAKEN IN WHILE THE PERSON GOES ON, sec 1710: a file after another,
+ * each a few short steps -- its copy staged a chunk at a time where a
+ * phone's picker gave it, its put begun, asked after until done, then
+ * catalogued -- run from the event loop. */
+struct add_job {
+	QStringList paths;
+	int at = 0, added = 0, phase = 0;
+	QString name, kind;
+	QFile *from = nullptr;
+	QTemporaryFile *staged = nullptr;
+	uint64_t id = 0;
+	fzn_rpc_blob_add_resp_t stored;
+
+	void let_go()
+	{
+		delete from;
+		from = nullptr;
+		delete staged;
+		staged = nullptr;
+	}
+	~add_job() { let_go(); }
+};
+
+fzn_library_view::~fzn_library_view()
+{
+	delete m_adding;
+	delete m_rpc;
+}
+
+/* The staged copy taken a chunk a step: 4 MiB, some milliseconds. */
+#define ADD_COPY_CHUNK (4 << 20)
 
 int fzn_library_view::add_files(const QStringList &paths)
 {
-	QMimeDatabase kinds;
-	int added = 0;
+	fzn_rpc_library_add_req_t entry;
 
+	if (paths.isEmpty())
+		return 0;
+	if (m_work->running()) {
+		say(tr("Other work runs here; wait for it, or stop it."));
+		return 0;
+	}
+	/* A NAME TOO LONG FOR THE CATALOGUE is refused before anything is
+	 * stored, not cut short silently (sec 1493). ITS BEGINNING AND END, not
+	 * all of it: one word no line can wrap (sec 1705's pass). */
 	for (const QString &path : paths) {
+		const QString name = QFileInfo(path).fileName();
+		if ((size_t)name.toUtf8().size() >= sizeof(entry.name)) {
+			say(tr("%1 was not added: its name is longer than the library keeps, %2 bytes.")
+			            .arg(name.size() > 40 ? name.left(24) + QStringLiteral("...") + name.right(12) : name)
+			            .arg(sizeof(entry.name) - 1));
+			return 0;
+		}
+	}
+	delete m_adding;
+	m_adding = new add_job;
+	m_adding->paths = paths;
+	m_stop->setText(tr("Stop adding"));
+	m_stop->show();
+	m_work->start([this]() { return add_step(); }, [this]() { add_cancelled(); });
+	return (int)paths.size();
+}
+
+int fzn_library_view::add_step()
+{
+	add_job *j = m_adding;
+	fzn_rpc_blob_add_progress_t p;
+	fzn_rpc_library_add_req_t entry;
+
+	/* ENDED: a failure said where it came, or every file taken. */
+	auto end = [this, j](const QString &why) {
+		const int added = j->added, of = (int)j->paths.size();
+		m_stop->hide();
+		if (added)
+			refresh();
+		say(why.isEmpty() ? tr("Added %n file(s) to the library.", nullptr, added)
+		                  : tr("%1 was not added: %2").arg(j->name, why));
+		(void)of;
+		return (int)FZN_WORK_DONE;
+	};
+	switch (j->phase) {
+	case 0: { /* THE NEXT FILE, or the end. */
+		if (j->at >= j->paths.size())
+			return end(QString());
+		const QString path = j->paths[j->at];
 		/* A PHONE'S PICKER GIVES content://, which the node cannot open:
 		 * copied first to a private file in this app's cache, which goes
 		 * once the node has stored it (sec 1493). */
 		const bool picked = path.startsWith(QLatin1String("content:"));
-		const QByteArray name = QFileInfo(path).fileName().toUtf8();
-		const QString kind = picked ? kinds.mimeTypeForFile(QFileInfo(path).fileName(), QMimeDatabase::MatchExtension).name()
-		                            : kinds.mimeTypeForFile(path).name();
-		QTemporaryFile staged(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-		                      + QStringLiteral("/library-add-XXXXXX"));
-		fzn_rpc_blob_add_resp_t stored;
-		fzn_rpc_library_add_req_t entry;
-
-		if ((size_t)name.size() >= sizeof(entry.name)) {
-			/* ITS BEGINNING AND END, not all of it: a name past what the
-			 * library keeps is one word no line can wrap, and said whole it
-			 * ran past a phone's edge (sec 1705's pass). */
-			const QString said = QString::fromUtf8(name);
-			say(tr("%1 was not added: its name is longer than the library keeps, %2 bytes.")
-			            .arg(said.size() > 40 ? said.left(24) + QStringLiteral("...") + said.right(12) : said)
-			            .arg(sizeof(entry.name) - 1));
-			break;
+		QMimeDatabase kinds;
+		j->name = QFileInfo(path).fileName();
+		j->kind = picked ? kinds.mimeTypeForFile(j->name, QMimeDatabase::MatchExtension).name()
+		                 : kinds.mimeTypeForFile(path).name();
+		j->let_go();
+		if (!picked) {
+			j->phase = 2;
+			return FZN_WORK_MORE;
 		}
-		if (picked) {
-			QFile from(path);
-			if (!from.open(QIODevice::ReadOnly) || !staged.open()) {
-				say(tr("%1 was not added: it could not be read.").arg(QString::fromUtf8(name)));
-				break;
-			}
-			while (!from.atEnd()) {
-				const QByteArray chunk = from.read(1 << 16);
-				if (chunk.isEmpty() || staged.write(chunk) != chunk.size())
-					break;
-			}
-			staged.flush();
+		j->from = new QFile(path);
+		j->staged = new QTemporaryFile(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+		                               + QStringLiteral("/library-add-XXXXXX"));
+		if (!j->from->open(QIODevice::ReadOnly) || !j->staged->open())
+			return end(tr("it could not be read."));
+		j->phase = 1;
+		return FZN_WORK_MORE;
+	}
+	case 1: { /* THE STAGED COPY, a chunk a step. */
+		const QByteArray chunk = j->from->read(ADD_COPY_CHUNK);
+		if (!chunk.isEmpty() && j->staged->write(chunk) != chunk.size())
+			return end(tr("its copy could not be written."));
+		if (!j->from->atEnd() && !chunk.isEmpty()) {
+			m_status->setText(tr("Adding %1: copying, %2...").arg(j->name, fzn_size_words((uint64_t)j->staged->size())));
+			return FZN_WORK_MORE;
 		}
-		const QByteArray at = (picked ? staged.fileName() : path).toUtf8();
-
-		{
-			const QString why = add_stepped(at, QString::fromUtf8(name), &stored);
-			if (!why.isEmpty()) {
-				say(tr("%1 was not added: %2").arg(QString::fromUtf8(name), why));
-				break;
-			}
+		j->staged->flush();
+		j->phase = 2;
+		return FZN_WORK_MORE;
+	}
+	case 2: { /* BEGUN in the node's queue -- or, a node without one, put. */
+		const QByteArray at = (j->staged ? j->staged->fileName() : j->paths[j->at]).toUtf8();
+		if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &j->id)
+		    != FZN_RPC_OK) {
+			if (fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &j->stored)
+			    != FZN_RPC_OK)
+				return end(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+			j->phase = 4;
+			return FZN_WORK_MORE;
 		}
+		j->phase = 3;
+		return FZN_WORK_WAIT;
+	}
+	case 3: /* ASKED AFTER until done, its place or how far said. */
+		if (fzn_rpc_blob_add_poll(&m_rpc->c, j->id, &p) != FZN_RPC_OK)
+			return end(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		if (p.state == FZN_RPC_BLOB_ADD_DONE) {
+			j->stored = p.added;
+			j->phase = 4;
+			return FZN_WORK_MORE;
+		}
+		if (p.state == FZN_RPC_BLOB_ADD_FAILED)
+			return end(QString::fromUtf8(p.why));
+		if (p.state != FZN_RPC_BLOB_ADD_RUNNING && p.state != FZN_RPC_BLOB_ADD_QUEUED)
+			return end(tr("the node let it go before it was added"));
+		/* WAITING ITS TURN behind another add, sec 1709: its place said. */
+		if (p.state == FZN_RPC_BLOB_ADD_QUEUED)
+			m_status->setText(tr("Adding %1: waiting, %2 in line...").arg(j->name).arg(p.place));
+		else
+			m_status->setText(tr("Adding %1: %2%...").arg(j->name).arg(p.total ? p.done * 100u / p.total : 0u));
+		return FZN_WORK_WAIT;
+	default: { /* CATALOGUED by its name and kind, and on to the next. */
+		const QByteArray name = j->name.toUtf8();
 		memset(&entry, 0, sizeof(entry));
-		memcpy(entry.root, stored.root, sizeof(entry.root));
-		memcpy(entry.content_key, stored.key, sizeof(entry.content_key));
-		entry.size = stored.byte_len;
-		/* A NAME TOO LONG FOR THE CATALOGUE is refused, not cut short
-		 * silently (sec 1493). Checked before the bytes are stored. */
+		memcpy(entry.root, j->stored.root, sizeof(entry.root));
+		memcpy(entry.content_key, j->stored.key, sizeof(entry.content_key));
+		entry.size = j->stored.byte_len;
 		entry.name_len = (size_t)name.size();
 		memcpy(entry.name, name.constData(), entry.name_len);
 		/* THE SYSTEM'S NAME FOR ITS KIND, where it has one past "a run of
 		 * bytes": the music and photo catalogues sort by it. */
-		if (kind != QStringLiteral("application/octet-stream") && kind.size() < (int)sizeof(entry.kind)) {
-			entry.kind_len = (size_t)kind.toLatin1().size();
-			memcpy(entry.kind, kind.toLatin1().constData(), entry.kind_len);
+		if (j->kind != QStringLiteral("application/octet-stream") && j->kind.size() < (int)sizeof(entry.kind)) {
+			entry.kind_len = (size_t)j->kind.toLatin1().size();
+			memcpy(entry.kind, j->kind.toLatin1().constData(), entry.kind_len);
 		}
 		if (fzn_rpc_library_add(&m_rpc->c, &entry) != FZN_RPC_OK) {
-			say(tr("%1 was stored and not catalogued: %2")
-			                          .arg(QString::fromUtf8(name), QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-			break;
+			m_stop->hide();
+			if (j->added)
+				refresh();
+			say(tr("%1 was stored and not catalogued: %2").arg(j->name, QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+			return FZN_WORK_DONE;
 		}
-		added++;
+		j->added++;
+		j->at++;
+		j->phase = 0;
+		j->let_go();
+		return FZN_WORK_MORE;
 	}
-	if (added) {
-		const QString said = m_status->text();
-		refresh();
-		say(added == paths.size() ? tr("Added %n file(s) to the library.", nullptr, added) : said);
 	}
-	return added;
 }
+
+/* STOPPED: a put running in the node cancelled there, the staged copy let
+ * go, and what was added before said. */
+void fzn_library_view::add_cancelled()
+{
+	add_job *j = m_adding;
+
+	if (j->phase == 3)
+		(void)fzn_rpc_blob_add_cancel(&m_rpc->c, j->id);
+	j->let_go();
+	m_stop->hide();
+	if (j->added)
+		refresh();
+	say(tr("Stopped adding %1; %n file(s) added before it.", nullptr, j->added).arg(j->name));
+}
+
+bool fzn_library_view::working() const { return m_work->running(); }
+
+void fzn_library_view::stop() { m_work->cancel(); }
 
 /* THE DUPLICATES, sec 1704, a page at a time; none where the node has
  * none, or answers as one from before. */
@@ -707,136 +835,128 @@ bool fzn_library_view::unshare(const QString &to)
 
 bool fzn_library_view::save_to(const QString &path)
 {
-	const QByteArray root = chosen_root(), where = path.toUtf8();
-	fzn_rpc_blob_export_resp_t out;
+	const QByteArray root = chosen_root();
 	const int row = m_table->currentRow();
 	if (root.size() != 32 || path.isEmpty() || row < 0)
 		return false;
+	if (m_work->running()) {
+		say(tr("Other work runs here; wait for it, or stop it."));
+		return false;
+	}
 	const bool here = chosen_here(m_table), arriving = m_table->item(row, 0)->data(ROLE_ARRIVING).toBool();
 	/* A PHONE'S PICKER GIVES content://, which only the app can open, and
 	 * a file still arriving has only its playable part: both read slice
 	 * by slice here. */
 	if (!here || path.startsWith(QLatin1String("content:")))
 		return (here || arriving) && save_slices(root, path);
-	/* A PART A REQUEST, sec 1706: one export of a whole file held the node
-	 * and this window as long as it took (512 MB, 4.2 s on a server, more
-	 * on a phone). Each part continues the file the parts before made, how
-	 * much is out said between them, the person's input held until done. */
-	uint64_t at = 0, next = 0;
-	do {
-		if (fzn_rpc_blob_export_part(&m_rpc->c, (const uint8_t *)root.constData(), nullptr, where.constData(),
-		                             (size_t)where.size(), at, &next, &out)
-		    != FZN_RPC_OK) {
-			say(failed_words(m_rpc));
-			/* NOTHING HALF-SAVED left at the place chosen. */
-			if (at)
-				QFile::remove(path);
-			return false;
-		}
-		at = next;
-		if (next) {
-			m_status->setText(tr("Saving %1: %2 of %3...")
-			                          .arg(chosen_name(), fzn_size_words(next), fzn_size_words(out.byte_len)));
-			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-		}
-	} while (next);
-	/* PRIVATE, as everything this host keeps is (sec 1493). */
-	QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-	say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), path));
+	/* A PART A REQUEST, sec 1706, AND THE PERSON GOES ON, sec 1710: one
+	 * export of a whole file held the node and this window as long as it
+	 * took. Each part continues the file the parts before made, how much is
+	 * out said between them; the file, its name and the place are the ones
+	 * chosen at the start, whatever is chosen meanwhile. */
+	struct save { QByteArray root, where; QString path, name; uint64_t at = 0; };
+	auto st = std::make_shared<save>();
+	st->root = root;
+	st->where = path.toUtf8();
+	st->path = path;
+	st->name = chosen_name();
+	m_stop->setText(tr("Stop saving"));
+	m_stop->show();
+	m_work->start(
+	        [this, st]() {
+		        fzn_rpc_blob_export_resp_t out;
+		        uint64_t next = 0;
+		        if (fzn_rpc_blob_export_part(&m_rpc->c, (const uint8_t *)st->root.constData(), nullptr,
+		                                     st->where.constData(), (size_t)st->where.size(), st->at, &next, &out)
+		            != FZN_RPC_OK) {
+			        m_stop->hide();
+			        say(failed_words(m_rpc));
+			        /* NOTHING HALF-SAVED left at the place chosen. */
+			        if (st->at)
+				        QFile::remove(st->path);
+			        return (int)FZN_WORK_DONE;
+		        }
+		        st->at = next;
+		        if (next) {
+			        m_status->setText(tr("Saving %1: %2 of %3...")
+			                                  .arg(st->name, fzn_size_words(next), fzn_size_words(out.byte_len)));
+			        return (int)FZN_WORK_MORE;
+		        }
+		        m_stop->hide();
+		        /* PRIVATE, as everything this host keeps is (sec 1493). */
+		        QFile::setPermissions(st->path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+		        say(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), st->path));
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this, st]() {
+		        m_stop->hide();
+		        QFile::remove(st->path);
+		        say(tr("Stopped saving %1; nothing was kept.").arg(st->name));
+	        });
 	return true;
 }
 
-/* How often a file being added is asked after, sec 1707. */
-#define ADD_POLL_MS 100u
-
-/* A FILE ADDED A STEP AT A TIME, sec 1707: put in one request, 512 MB
- * held the node 13 s and this window as long. The node takes it in over
- * its rounds; how far it has got is said here as it goes, the person's
- * input held until it is done, the staged copy kept that long. A node
- * that cannot -- one without the verb, or adding another -- is asked the
- * old way. Empty when added, otherwise why not. */
-QString fzn_library_view::add_stepped(const QByteArray &at, const QString &name, fzn_rpc_blob_add_resp_t *stored)
-{
-	fzn_rpc_blob_add_progress_t p;
-	uint64_t id = 0;
-
-	if (fzn_rpc_blob_add_begin(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, &id) != FZN_RPC_OK)
-		return fzn_rpc_blob_add(&m_rpc->c, at.constData(), (size_t)at.size(), FZN_RPC_BLOB_TIER_PRIVATE, stored)
-		                       == FZN_RPC_OK
-		               ? QString()
-		               : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
-	for (;;) {
-		if (fzn_rpc_blob_add_poll(&m_rpc->c, id, &p) != FZN_RPC_OK)
-			return QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
-		if (p.state == FZN_RPC_BLOB_ADD_DONE) {
-			*stored = p.added;
-			return QString();
-		}
-		if (p.state == FZN_RPC_BLOB_ADD_FAILED)
-			return QString::fromUtf8(p.why);
-		if (p.state != FZN_RPC_BLOB_ADD_RUNNING && p.state != FZN_RPC_BLOB_ADD_QUEUED)
-			return tr("the node let it go before it was added");
-		/* WAITING ITS TURN behind another add, sec 1709: its place said. */
-		if (p.state == FZN_RPC_BLOB_ADD_QUEUED)
-			m_status->setText(tr("Adding %1: waiting, %2 in line...").arg(name).arg(p.place));
-		else
-			m_status->setText(tr("Adding %1: %2%...").arg(name).arg(p.total ? p.done * 100u / p.total : 0u));
-		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-		QThread::msleep(ADD_POLL_MS);
-	}
-}
-
 /* THE PLAYABLE PART, in order from the start, until the read catches the
- * fetch or the file ends. */
+ * fetch or the file ends -- a slice a step, the person going on (sec
+ * 1710). */
 bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 {
-	fzn_rpc_library_play_resp_t *slice = new fzn_rpc_library_play_resp_t;
-	QFile out(path);
-	uint64_t at = 0;
-	bool whole = false, ok = true;
-
-	if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-		say(tr("%1 could not be written: %2").arg(path, out.errorString()));
-		delete slice;
+	struct slices {
+		QByteArray root;
+		QString path, name;
+		QFile out;
+		fzn_rpc_library_play_resp_t slice;
+		uint64_t at = 0;
+	};
+	auto st = std::make_shared<slices>();
+	st->root = root;
+	st->path = path;
+	st->name = chosen_name();
+	st->out.setFileName(path);
+	if (!st->out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		say(tr("%1 could not be written: %2").arg(path, st->out.errorString()));
 		return false;
 	}
 	if (!path.startsWith(QLatin1String("content:")))
-		out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-	for (;;) {
-		if (fzn_rpc_library_play(&m_rpc->c, (const uint8_t *)root.constData(), at, FZN_RPC_LIBRARY_PLAY_MAX_SLICE,
-		                         slice)
-		    != FZN_RPC_OK) {
-			say(failed_words(m_rpc));
-			ok = false;
-			break;
-		}
-		if (slice->data_len && out.write((const char *)slice->data, (qint64)slice->data_len) != (qint64)slice->data_len) {
-			say(tr("%1 could not be written: %2").arg(path, out.errorString()));
-			ok = false;
-			break;
-		}
-		at += slice->data_len;
-		if (slice->underrun || !slice->data_len) {
-			whole = !slice->underrun && slice->complete;
-			break;
-		}
-		/* HOW MUCH IS SAVED, slice by slice (sec 1705: long work seen): a
-		 * film is thousands of slices, and the window stood frozen through
-		 * them. Painted again with the count; the person's input held
-		 * until it is done. Not the host's notice: a count, not an act. */
-		m_status->setText(tr("Saving %1: %2 so far...").arg(chosen_name(), fzn_size_words(at)));
-		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-	}
-	out.close();
-	delete slice;
-	if (!ok)
-		return false;
-	if (!at) {
-		say(tr("Nothing of %1 has arrived to save yet.").arg(chosen_name()));
-		return false;
-	}
-	say(whole ? tr("Saved %1 to %2.").arg(fzn_size_words(at), path)
-	          : tr("Saved the %1 that has arrived to %2; the rest is still coming.").arg(fzn_size_words(at), path));
+		st->out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+	m_stop->setText(tr("Stop saving"));
+	m_stop->show();
+	m_work->start(
+	        [this, st]() {
+		        fzn_rpc_library_play_resp_t *slice = &st->slice;
+		        auto ended = [this, st](const QString &said) {
+			        st->out.close();
+			        m_stop->hide();
+			        say(said);
+			        return (int)FZN_WORK_DONE;
+		        };
+		        if (fzn_rpc_library_play(&m_rpc->c, (const uint8_t *)st->root.constData(), st->at,
+		                                 FZN_RPC_LIBRARY_PLAY_MAX_SLICE, slice)
+		            != FZN_RPC_OK)
+			        return ended(failed_words(m_rpc));
+		        if (slice->data_len
+		            && st->out.write((const char *)slice->data, (qint64)slice->data_len) != (qint64)slice->data_len)
+			        return ended(tr("%1 could not be written: %2").arg(st->path, st->out.errorString()));
+		        st->at += slice->data_len;
+		        if (slice->underrun || !slice->data_len) {
+			        const bool whole = !slice->underrun && slice->complete;
+			        if (!st->at)
+				        return ended(tr("Nothing of %1 has arrived to save yet.").arg(st->name));
+			        return ended(whole ? tr("Saved %1 to %2.").arg(fzn_size_words(st->at), st->path)
+			                           : tr("Saved the %1 that has arrived to %2; the rest is still coming.")
+			                                     .arg(fzn_size_words(st->at), st->path));
+		        }
+		        /* HOW MUCH IS SAVED, slice by slice (sec 1705): in its own
+		         * status, not the host's notice -- a count, not an act. */
+		        m_status->setText(tr("Saving %1: %2 so far...").arg(st->name, fzn_size_words(st->at)));
+		        return (int)FZN_WORK_MORE;
+	        },
+	        [this, st]() {
+		        st->out.close();
+		        st->out.remove();
+		        m_stop->hide();
+		        say(tr("Stopped saving %1; nothing was kept.").arg(st->name));
+	        });
 	return true;
 }
 
@@ -1020,36 +1140,54 @@ void fzn_library_view::resizeEvent(QResizeEvent *event)
 bool fzn_library_view::verify()
 {
 	const QByteArray root = chosen_root();
-	fzn_rpc_blob_scrub_resp_t out;
-	uint64_t from = 0, checked = 0, dropped = 0;
 	if (root.size() != 32 || !chosen_here(m_table))
 		return false;
-	/* EVERY SLICE, sec 1490: the client answers a slice and where to go
-	 * on. fuzznetd checks a whole file in one, but "every one whole" is
-	 * said only once the answer says done -- never of a file's start. */
-	for (;;) {
-		if (fzn_rpc_blob_scrub(&m_rpc->c, (const uint8_t *)root.constData(), from, &out) != FZN_RPC_OK) {
-			say(failed_words(m_rpc));
-			return false;
-		}
-		checked += out.checked;
-		dropped += out.dropped;
-		if (out.done)
-			break;
-		if (out.next_index <= from) {
-			say(tr("The check stopped at piece %1 of %2.").arg(from).arg(out.leaf_count));
-			return false;
-		}
-		from = out.next_index;
-		/* HOW FAR, between slices (sec 1708), the person's input held. */
-		m_status->setText(tr("Checking %1: %2 of %3 pieces...").arg(chosen_name()).arg(from).arg(out.leaf_count));
-		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+	if (m_work->running()) {
+		say(tr("Other work runs here; wait for it, or stop it."));
+		return false;
 	}
-	/* A BROKEN PIECE IS DROPPED, to be fetched again: said so. */
-	say(dropped ? tr("%1 pieces checked; %2 broken, dropped to be fetched again.")
-	                                    .arg(checked)
-	                                    .arg(dropped)
-	                          : tr("%1 pieces checked, every one whole.").arg(checked));
+	/* EVERY SLICE, secs 1490 and 1708, THE PERSON GOING ON, sec 1710: the
+	 * node checks a slice a request and says where to go on; "every one
+	 * whole" is said only once it says done -- never of a file's start. */
+	struct check { QByteArray root; QString name; uint64_t from = 0, checked = 0, dropped = 0; };
+	auto st = std::make_shared<check>();
+	st->root = root;
+	st->name = chosen_name();
+	m_stop->setText(tr("Stop checking"));
+	m_stop->show();
+	m_work->start(
+	        [this, st]() {
+		        fzn_rpc_blob_scrub_resp_t out;
+		        if (fzn_rpc_blob_scrub(&m_rpc->c, (const uint8_t *)st->root.constData(), st->from, &out) != FZN_RPC_OK) {
+			        m_stop->hide();
+			        say(failed_words(m_rpc));
+			        return (int)FZN_WORK_DONE;
+		        }
+		        st->checked += out.checked;
+		        st->dropped += out.dropped;
+		        if (!out.done) {
+			        if (out.next_index <= st->from) {
+				        m_stop->hide();
+				        say(tr("The check stopped at piece %1 of %2.").arg(st->from).arg(out.leaf_count));
+				        return (int)FZN_WORK_DONE;
+			        }
+			        st->from = out.next_index;
+			        m_status->setText(
+			                tr("Checking %1: %2 of %3 pieces...").arg(st->name).arg(st->from).arg(out.leaf_count));
+			        return (int)FZN_WORK_MORE;
+		        }
+		        m_stop->hide();
+		        /* A BROKEN PIECE IS DROPPED, to be fetched again: said so. */
+		        say(st->dropped ? tr("%1 pieces checked; %2 broken, dropped to be fetched again.")
+		                                  .arg(st->checked)
+		                                  .arg(st->dropped)
+		                        : tr("%1 pieces checked, every one whole.").arg(st->checked));
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this, st]() {
+		        m_stop->hide();
+		        say(tr("Stopped checking %1 after %2 pieces.").arg(st->name).arg(st->from));
+	        });
 	return true;
 }
 

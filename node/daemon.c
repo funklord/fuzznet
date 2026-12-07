@@ -26157,7 +26157,9 @@ static size_t call_many(const fzn_peer_t *peer, const uint8_t *name, size_t name
 		if (j < i || (routing_self && memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0)
 		    || (group && !host_in_group(key, group)))
 			continue;
-		status = call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
+		/* SILENT IN THE ROUNDS, not waited for (sec 1710). */
+		status = silent_peer(&loop_pulls[i]) ? FZND_CALL_SILENT
+		                                     : call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
 		total++;
 		answered += status != FZND_CALL_SILENT;
 		k = snprintf(rows + used, sizeof(rows) - used, " %02x%02x%02x%02x%02x%02x%02x%02x:%s",
@@ -26267,6 +26269,12 @@ static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
 		return (size_t)snprintf(reply, cap, "error that host is not one this node reaches\n");
 	if (3u + name_len + args_len > FZN_REQUEST_MAX + 3u)
 		return (size_t)snprintf(reply, cap, "malformed the call is longer than a request\n");
+	/* A HOST THE ROUNDS FOUND SILENT is said so at once, sec 1710: asked,
+	 * it held the asker's request the whole 3 s wait -- the work view's
+	 * refresh froze its window that long for every device switched off.
+	 * One heard from again is asked again after its next round. */
+	if (silent_peer(&loop_pulls[i]))
+		return (size_t)snprintf(reply, cap, "error the host did not answer its last rounds\n");
 	if (call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n) == FZND_CALL_SILENT)
 		return (size_t)snprintf(reply, cap, "error the host did not answer\n");
 	switch (got[2]) {

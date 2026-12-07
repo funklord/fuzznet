@@ -39,6 +39,7 @@ class QPushButton;
 class QResizeEvent;
 class QTableWidget;
 struct fzn_rpc_blob_add_resp;
+struct add_job;
 struct fzn_gui_rpc;
 
 class fzn_library_view : public QWidget {
@@ -87,8 +88,14 @@ public:
 	/* FILES ADDED to the library from this machine (sec 1485): each put in
 	 * this host's store, private, and catalogued by its name and its kind
 	 * as the system names it, which has the node read its tags and hear a
-	 * tune. How many were added; the Add button asks which. */
+	 * tune. BEGUN, NOT AWAITED (sec 1710): the files are taken in while
+	 * the person goes on, how far said, the end said when it comes. How
+	 * many were taken on -- 0 when a name is too long for the library, or
+	 * other work runs; the Add button asks which. */
 	int add_files(const QStringList &paths);
+	/* LONG WORK RUNNING here (sec 1710), and stopping it. */
+	bool working() const;
+	void stop();
 	/* THE CHOSEN FILE'S DETAIL (secs 1493, 1497): which hosts hold it, by
 	 * this user's names for them, and how much of it plays here and
 	 * whether it is whole. */
@@ -122,7 +129,12 @@ protected:
 	void resizeEvent(QResizeEvent *event) override;
 
 private:
-	QString add_stepped(const QByteArray &at, const QString &name, struct fzn_rpc_blob_add_resp *stored);
+	/* THE LONG WORK, sec 1710: one job at a time, its Stop beside the status. */
+	class fzn_long_work *m_work = nullptr;
+	class QPushButton *m_stop = nullptr;
+	add_job *m_adding = nullptr;
+	int add_step();
+	void add_cancelled();
 	void say(const QString &line);
 	bool save_slices(const QByteArray &root, const QString &path);
 	void read_detail();

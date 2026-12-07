@@ -90,6 +90,10 @@ public:
 	bool send_text_to(const QString &conversation, const QString &text);
 	bool send_file_to(const QString &conversation, const QString &path);
 	bool save_file(const QByteArray &ref, const QString &where);
+	/* LONG WORK RUNNING here (sec 1710) -- a save, a part at a time -- and
+	 * stopping it. A save is begun and said when it ends. */
+	bool working() const;
+	void stop();
 	QString current_conversation() const;
 	bool current_is_group() const;
 	/* A LINE OPENED WHERE IT IS, sec 1242 -- tapped, or activated: a file
@@ -282,6 +286,14 @@ private:
 	};
 	QVector<pending_save> m_pending;
 	bool save_ref(const QByteArray &ref, const QString &where);
+	/* SAVES WHILE THE PERSON GOES ON, sec 1710. */
+	struct saving;
+	saving *m_saving = nullptr;
+	class fzn_long_work *m_work = nullptr;
+	/* A FILE BEING SENT, sec 1710: its own job, beside the saves. */
+	class fzn_long_work *m_sending = nullptr;
+	int save_step();
+	void save_stopped();
 	/* The open conversation's newest line, as last shown: its id and
 	 * state, and for a group who read it. Empty until a refresh. */
 	QByteArray m_newest_seen;
