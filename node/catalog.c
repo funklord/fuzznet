@@ -141,6 +141,14 @@ fzn_node_catalog_err_t fzn_node_catalog_take(fzn_node_catalog_t *c, const uint8_
                                              uint32_t kind, const uint8_t *body,
                                              size_t body_len)
 {
+	return fzn_node_catalog_take_at(c, issuer, entity, seq, kind, body, body_len, 0u);
+}
+
+fzn_node_catalog_err_t fzn_node_catalog_take_at(fzn_node_catalog_t *c, const uint8_t issuer[32],
+                                                const uint8_t entity[32], uint64_t seq,
+                                                uint32_t kind, const uint8_t *body,
+                                                size_t body_len, uint64_t when_ms)
+{
 	fzn_catalog_assertion_t a;
 	fzn_node_catalog_entry_t *e = NULL;
 	const uint8_t *name;
@@ -211,6 +219,7 @@ fzn_node_catalog_err_t fzn_node_catalog_take(fzn_node_catalog_t *c, const uint8_
 	}
 	c->changed++;
 	e->seq = seq;
+	e->when_ms = when_ms;
 	if (kind == FZN_CATALOG_RETRACT_KIND) {
 		c->live -= e->live != 0;
 		e->live = 0;
@@ -247,6 +256,7 @@ void fzn_node_catalog_assertion_at(const fzn_node_catalog_t *c, size_t i,
 	out->merge = e->merge;
 	out->capability = e->capability;
 	out->live = e->live;
+	out->when_ms = e->when_ms;
 }
 
 size_t fzn_node_catalog_count_of(const fzn_node_catalog_t *c, const uint8_t entity[32])

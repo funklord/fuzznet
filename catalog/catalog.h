@@ -890,6 +890,10 @@ typedef struct fzn_catalog_assertion {
 	fzn_catalog_merge_t      merge;
 	fzn_catalog_capability_t capability;
 	int            live;
+	/* WHEN IT WAS SAID, the record's issued time in ms where the caller
+	 * knows it, 0 where not -- for a reader choosing the newest of several
+	 * issuers' words (fuzznet sec 1715); no rule here reads it. */
+	uint64_t       when_ms;
 } fzn_catalog_assertion_t;
 
 /* A resolved entry: a value and WHOSE it is (C5b/C11 -- a view must name whose

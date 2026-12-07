@@ -30,6 +30,8 @@ static uint64_t seq = 1;
 
 static fzn_catalog_capability_t capability = FZN_CATALOG_CAP_HOLDER;
 
+static uint64_t when; /* the next claim's time, sec 1715; 0 untimed */
+
 static void claim(const uint8_t *issuer, const uint8_t *root, const char *name, const char *value,
                   size_t value_len)
 {
@@ -47,8 +49,8 @@ static void claim(const uint8_t *issuer, const uint8_t *root, const char *name, 
 	a.merge = FZN_CATALOG_DISTINCT;
 	a.capability = capability;
 	CHECK(fzn_catalog_attribute_encode(&a, body, sizeof(body), &len) == FZN_CATALOG_OK
-	              && fzn_node_catalog_take(&cat, issuer, root, seq++, FZN_CATALOG_ATTRIBUTE_KIND, body,
-	                                       len)
+	              && fzn_node_catalog_take_at(&cat, issuer, root, seq++, FZN_CATALOG_ATTRIBUTE_KIND, body,
+	                                          len, when)
 	                         == FZN_NODE_CATALOG_OK,
 	      "a claim was not taken");
 }
@@ -620,6 +622,57 @@ static void test_music_and_photos(void)
 	fzn_node_catalog_free(&cat);
 }
 
+/* THE SONG'S TITLE in the one music row asked for: 1 when it is `want`. */
+static int song_titled(const char *want)
+{
+	static const uint8_t ask_music[] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_MUSIC };
+	uint8_t copy[FZN_NODE_LIBRARY_BINARY_MAX];
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	n_said = 0;
+	if (!fzn_node_library_binary(&cat, host_a, NULL, NULL, ask_music, sizeof(ask_music), put, NULL) || n_said != 2u)
+		return 0;
+	memcpy(copy, said[0], said_len[0]);
+	situ_msg_init(&m, copy, (uint32_t)said_len[0]);
+	return fzn_files_local_message_view(&m, 0u, (uint32_t)said_len[0], &v) == SITU_OK
+	       && fzn_files_local_message_body_music_row_view(v, &b) == SITU_OK
+	       && fzn_files_local_music_row_title_len(b) == strlen(want)
+	       && !memcmp(fzn_files_local_music_row_title_ptr(b), want, strlen(want));
+}
+
+/* A PERSON'S WORD, sec 1715: `said/title` stands over the file's own title,
+ * the newest word of any host's; an empty word takes them back, the tags'
+ * again; a word on a name no row carries changes nothing else. */
+static void test_a_persons_word(void)
+{
+	uint8_t song[32];
+
+	memset(song, 0x61, sizeof(song));
+	fzn_node_catalog_init(&cat);
+	say(host_a, song, "kind", "audio/mpeg");
+	say(host_a, song, "title", "Nite Drive");
+	CHECK(song_titled("Nite Drive"), "fixture: the song titled by its tags");
+	when = 1000;
+	say(host_b, song, "said/title", "Night Drive");
+	CHECK(song_titled("Night Drive"), "a person's word did not stand over the tags' title");
+	when = 2000;
+	say(host_a, song, "said/title", "Night Drive (Live)");
+	CHECK(song_titled("Night Drive (Live)"), "the newest word, another host's, did not stand");
+	/* SAID AGAIN on the first host, later: its entry is the older in the
+	 * catalogue's order, its word the newer. */
+	when = 3000;
+	say(host_b, song, "said/title", "Night Drive (Studio)");
+	CHECK(song_titled("Night Drive (Studio)"), "a word said again later did not stand over a newer host's");
+	say(host_a, song, "title", "Nite Drive 2");
+	CHECK(song_titled("Night Drive (Studio)"), "a title read again later stood over a person's word");
+	when = 4000;
+	claim(host_c, song, "said/title", "", 0);
+	CHECK(song_titled("Nite Drive 2"), "a word taken back left the tags' title unshown");
+	when = 0;
+	fzn_node_catalog_free(&cat);
+}
+
 int main(void)
 {
 	memset(host_a, 0xaa, sizeof(host_a));
@@ -635,6 +688,7 @@ int main(void)
 	test_the_answer_on_the_wire();
 	test_one_file_by_its_root();
 	test_music_and_photos();
+	test_a_persons_word();
 	if (failures) {
 		fprintf(stderr, "node library_binary_test: %d of %d checks failed\n", failures, checks);
 		return 1;

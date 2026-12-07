@@ -19,8 +19,11 @@ static int named(const fzn_node_catalog_entry_t *e, const char *name, size_t len
  * filter by, not words to find. */
 static int searched(const fzn_node_catalog_entry_t *e)
 {
+	/* AND A PERSON'S WORD ON ONE (sec 1715). */
 	static const char *const words[] = { "name", "kind", "title", "artist", "album",
-		                             "album_artist", "genre", "composer", "camera", "key" };
+		                             "album_artist", "genre", "composer", "camera", "key",
+		                             "said/title", "said/artist", "said/album",
+		                             "said/album_artist", "said/genre", "said/composer" };
 	size_t i;
 
 	for (i = 0; i < sizeof(words) / sizeof(words[0]); i++)

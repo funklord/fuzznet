@@ -6140,6 +6140,22 @@ int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB
 	return fzn_rpc_node(c, kept ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
+int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const char *name, const char *value,
+                        size_t value_len) {
+	char arg[FZN_REQUEST_MAX], esc[FZN_REQUEST_MAX], hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
+	const char *rest = NULL;
+	size_t rest_len = 0, esc_len = 0;
+	int n;
+	if (!root || !name || !name[0] || strlen(name) > 16 || (value && !value_len))
+		return fail(c, FZN_RPC_ERR_MALFORMED, "no file, no name, or an empty word");
+	for (size_t i = 0; i < FZN_RPC_BLOB_HASH_LEN; i++) snprintf(hex + 2 * i, 3, "%02x", root[i]);
+	if (value && !(esc_len = node_escape(value, value_len, esc, sizeof esc))) return encode_failed(c);
+	n = value ? snprintf(arg, sizeof arg, "tag %s %s %.*s", hex, name, (int)esc_len, esc)
+	          : snprintf(arg, sizeof arg, "tag %s %s", hex, name);
+	if (n < 0 || (size_t)n > FZN_REQUEST_MAX - 8u) return encode_failed(c);
+	return fzn_rpc_node(c, value ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
+}
+
 int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void *ctx) {
 	char arg[96];
 	const char *rest = NULL;

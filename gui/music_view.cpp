@@ -14,6 +14,7 @@ extern "C" {
 }
 
 #include <QCheckBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -195,6 +196,8 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_hear = new QPushButton(tr("Hear the music"), this);
 	m_hear->setToolTip(tr("Have each host hear the tunes it holds for their tempo and key"));
 	m_refresh = new QPushButton(tr("Refresh"), this);
+	m_details = new QPushButton(tr("Details"), this);
+	m_details->setToolTip(tr("See and correct the chosen track's title, artist and album"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
@@ -203,10 +206,16 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	row->addWidget(m_fetch);
 	row->addWidget(m_video);
 	row->addStretch(1);
+	/* THE DETAILS AND REFRESH, then what reads the whole library, a row
+	 * each: a phone's 320 px holds three buttons a row, not four (sec
+	 * 1715). */
+	auto *again = new QHBoxLayout;
+	again->addWidget(m_details);
+	again->addWidget(m_refresh);
+	again->addStretch(1);
 	auto *more = new QHBoxLayout;
 	more->addWidget(m_read);
 	more->addWidget(m_hear);
-	more->addWidget(m_refresh);
 	more->addStretch(1);
 	auto *top = new QHBoxLayout;
 	top->addWidget(m_find, 1);
@@ -214,7 +223,49 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(top);
 	col->addWidget(m_tree, 1);
+	/* THE DETAILS, under the list and above its acts (sec 1715). */
+	m_edit = new QWidget(this);
+	{
+		static const char *const labels[] = { QT_TRANSLATE_NOOP("fzn_music_view", "Title"),
+			                              QT_TRANSLATE_NOOP("fzn_music_view", "Artist"),
+			                              QT_TRANSLATE_NOOP("fzn_music_view", "Album"),
+			                              QT_TRANSLATE_NOOP("fzn_music_view", "Album artist"),
+			                              QT_TRANSLATE_NOOP("fzn_music_view", "Year"),
+			                              QT_TRANSLATE_NOOP("fzn_music_view", "Track") };
+		auto *box = new QVBoxLayout(m_edit);
+		auto *form = new QFormLayout;
+		auto *acts = new QHBoxLayout;
+		auto *save = new QPushButton(tr("Save"), m_edit);
+		auto *own = new QPushButton(tr("Use the file's own"), m_edit);
+		auto *close = new QPushButton(tr("Close"), m_edit);
+
+		m_editing_said = fzn_plain_label(m_edit);
+		m_editing_said->setWordWrap(true);
+		box->addWidget(m_editing_said);
+		/* LABELS ABOVE THEIR BOXES on a phone's width, as Qt's own
+		 * wrapping rule does where a row would not fit. */
+		form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+		for (const char *l : labels) {
+			auto *f = new QLineEdit(m_edit);
+			f->setAccessibleName(tr(l));
+			m_fields << f;
+			form->addRow(tr(l), f);
+			connect(f, &QLineEdit::returnPressed, [this]() { (void)save_details(); });
+		}
+		box->addLayout(form);
+		acts->addWidget(save);
+		acts->addWidget(own);
+		acts->addWidget(close);
+		acts->addStretch(1);
+		box->addLayout(acts);
+		connect(save, &QPushButton::clicked, [this]() { (void)save_details(); });
+		connect(own, &QPushButton::clicked, [this]() { (void)use_files_own(); });
+		connect(close, &QPushButton::clicked, [this]() { m_edit->hide(); });
+	}
+	m_edit->hide();
+	col->addWidget(m_edit);
 	col->addLayout(row);
+	col->addLayout(again);
 	col->addLayout(more);
 	col->addWidget(m_status);
 	/* MORE CHOICES: naming recordings by AcoustID, with what it is sent
@@ -261,6 +312,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		m_fetch->setEnabled(track && !it->data(0, ROLE_HERE).toBool());
 		m_play_button->setEnabled(it && (track ? (bool)m_play : (bool)m_play_all));
 		m_video->setEnabled(track && m_play && !it->data(0, ROLE_VIDEO).toByteArray().isEmpty());
+		m_details->setEnabled(track);
 	});
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	fzn_choose_on_accessible_select(m_tree, nullptr);
@@ -268,6 +320,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_video, &QPushButton::clicked, [this]() { play_video(); });
+	connect(m_details, &QPushButton::clicked, [this]() { (void)open_details(); });
 	connect(m_read, &QPushButton::clicked, [this]() { read_tags(); });
 	connect(m_hear, &QPushButton::clicked, [this]() { hear(); });
 	connect(m_order, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) { rebuild(); });
@@ -276,6 +329,107 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_play_button->setEnabled(false);
 	m_fetch->setEnabled(false);
 	m_video->setEnabled(false);
+	m_details->setEnabled(false);
+}
+
+/* ---- a person's word on a track, sec 1715 ---------------------------------------- */
+
+/* The catalogue's names for the fields, in their order on screen. */
+static const char *const detail_words[] = { "title", "artist", "album", "album_artist", "year", "track" };
+
+QStringList fzn_music_view::detail_names()
+{
+	QStringList out;
+
+	for (const char *w : detail_words)
+		out << QString::fromLatin1(w);
+	return out;
+}
+
+bool fzn_music_view::details_open() const { return !m_edit->isHidden(); }
+
+QString fzn_music_view::detail(int field) const { return m_fields.value(field) ? m_fields[field]->text() : QString(); }
+
+void fzn_music_view::set_detail(int field, const QString &text)
+{
+	if (m_fields.value(field))
+		m_fields[field]->setText(text);
+}
+
+/* OPENED FOR THE CHOSEN TRACK, each field as the listing says it now --
+ * the person's word where one stands, else what the file says. */
+bool fzn_music_view::open_details()
+{
+	QTreeWidgetItem *it = chosen();
+	const fzn_rpc_music_entry_t *e = nullptr;
+
+	if (!it || !it->parent())
+		return false;
+	m_editing = it->data(0, ROLE_ROOT).toByteArray();
+	for (const fzn_rpc_music_entry_t &m : m_music)
+		if (QByteArray((const char *)m.root, 32) == m_editing)
+			e = &m;
+	if (!e)
+		return false;
+	m_shown = QStringList({ QString::fromUtf8(e->title), QString::fromUtf8(e->artist), QString::fromUtf8(e->album),
+	                        QString::fromUtf8(e->album_artist), e->year ? QString::number(e->year) : QString(),
+	                        e->track ? QString::number(e->track) : QString() });
+	for (int i = 0; i < m_fields.size(); i++)
+		m_fields[i]->setText(m_shown.value(i));
+	m_editing_said->setText(tr("What every device lists %1 by. A change is your word over what the file says "
+	                           "of itself; the file is left as it is.")
+	                                .arg(words(e->title[0] ? e->title : e->name)));
+	m_edit->show();
+	m_fields.value(0)->setFocus();
+	return true;
+}
+
+/* SAVED: each field changed, a word -- emptied, the word taken back. */
+bool fzn_music_view::save_details()
+{
+	int given = 0;
+
+	if (m_editing.size() != 32 || !details_open())
+		return false;
+	for (int i = 0; i < m_fields.size(); i++) {
+		const QString now = m_fields[i]->text().trimmed();
+		const QByteArray v = now.toUtf8();
+
+		if (now == m_shown.value(i))
+			continue;
+		if ((i == 4 || i == 5) && !now.isEmpty() && (now.toUInt() == 0 || now.toUInt() > 65535u)) {
+			m_status->setText(tr("A year or a track number is a whole number."));
+			return false;
+		}
+		if (fzn_rpc_library_tag(&m_rpc->c, (const uint8_t *)m_editing.constData(), detail_words[i],
+		                        v.isEmpty() ? nullptr : v.constData(), (size_t)v.size())
+		    != FZN_RPC_OK) {
+			m_status->setText(failed_words(m_rpc));
+			return false;
+		}
+		given++;
+	}
+	m_edit->hide();
+	refresh();
+	m_status->setText(given ? tr("Your word on %n detail(s) kept; every device lists the track so.", nullptr, given)
+	                        : tr("Nothing was changed."));
+	return true;
+}
+
+/* THE FILE'S OWN AGAIN: every word on the track taken back. */
+bool fzn_music_view::use_files_own()
+{
+	if (m_editing.size() != 32 || !details_open())
+		return false;
+	for (const char *w : detail_words)
+		if (fzn_rpc_library_tag(&m_rpc->c, (const uint8_t *)m_editing.constData(), w, nullptr, 0) != FZN_RPC_OK) {
+			m_status->setText(failed_words(m_rpc));
+			return false;
+		}
+	m_edit->hide();
+	refresh();
+	m_status->setText(tr("The track is listed by what its file says of itself again."));
+	return true;
 }
 
 fzn_music_view::~fzn_music_view() { delete m_rpc; }

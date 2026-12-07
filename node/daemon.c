@@ -17938,10 +17938,10 @@ static void index_catalog(void)
 			    != FZN_RECORD_STORE_OK)
 				break;
 			{
-				fzn_node_catalog_err_t err = fzn_node_catalog_take(
+				fzn_node_catalog_err_t err = fzn_node_catalog_take_at(
 				        &node_catalog, fzn_record_issuer(rec), fzn_record_subject(rec),
 				        fzn_record_seq(rec), fzn_record_kind(rec), fzn_record_body(rec),
-				        fzn_record_body_len(rec));
+				        fzn_record_body_len(rec), fzn_record_issued_ms(rec));
 
 				/* NOT PAST A RECORD NOT TAKEN, sec 953: the cursor moving
 				 * on lost it until the next start. */
@@ -18290,9 +18290,12 @@ static size_t catalog_retract_own(const uint8_t root[FZN_BLOB_HASH_LEN])
 	    || !(set = calloc(n, sizeof(*set))))
 		return 0;
 	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	/* A PERSON'S WORD STAYS (sec 1715): the copy going is no taking back of
+	 * what was said of the file. */
 	for (i = 0; i < n; i++)
 		if (set[i].live && set[i].issuer_len == FZN_PUBKEY_LEN
 		    && memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+		    && !(set[i].name_len > 5u && !memcmp(set[i].name, "said/", 5u))
 		    && fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM,
 		                                  contact_id->sign, FZN_CATALOG_RETRACT_KIND, root,
 		                                  set[i].name, set[i].name_len, wall_ms(), NULL)
@@ -18331,7 +18334,10 @@ static size_t catalog_adopt(const uint8_t root[FZN_BLOB_HASH_LEN])
 
 		if (!a.live || a.issuer_len != FZN_PUBKEY_LEN
 		    || memcmp(a.issuer, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
-		    || !group_owner_of(a.issuer, owner, &own) || !own)
+		    || !group_owner_of(a.issuer, owner, &own) || !own
+		    /* A PERSON'S WORD IS NOT TAKEN UP (sec 1715): it stays its
+		     * giver's, and said again later it would stand as the newest. */
+		    || (a.name_len > 5u && !memcmp(a.name, "said/", 5u)))
 			continue;
 		/* ONE A NAME: not one this host asserts, nor one an earlier entry had. */
 		for (k = 0; k < n; k++) {
@@ -18650,6 +18656,104 @@ static int tags_of(const uint8_t root[FZN_PUBKEY_LEN])
 	return put + link_companions(root);
 }
 
+/* ---- a person's word on a label, sec 1715 ----------------------------------------
+ *
+ *     set tag ROOT NAME VALUE   this person's word on the file's NAME
+ *     remove tag ROOT NAME      the file's own NAME again
+ *
+ * NAME is a label a file says of itself -- title, artist, album, album_artist,
+ * genre, composer, year, track, disc -- and the word is this host's
+ * `said/NAME`: its earlier word retracted first, so a host says one a name,
+ * then asserted -- an empty one for `remove`, so a word another device gave is
+ * taken back from any. Given where the file is not held too, as a claim of no
+ * holding: a phone holding none of an album may fix its title. The music row
+ * reads the newest (node/library_binary.c). */
+static const char *const tag_words[] = { "title", "artist", "album", "album_artist", "genre",
+	                                 "composer", "year", "track", "disc" };
+
+static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	static uint8_t plain[FZN_NODE_CATALOG_VALUE_MAX];
+	const int setting = request->parsed == FZN_VERB_SET;
+	const uint8_t *w, *name = NULL;
+	size_t w_len, name_len = 0, plain_len = 0, n, i;
+	uint8_t root[FZN_PUBKEY_LEN];
+	char said[48];
+	fzn_node_file_status_t st;
+	int known = 0;
+
+	if (!next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root)
+	    || !next_word(&at, &left, &name, &name_len))
+		return (size_t)snprintf(reply, cap, setting ? "malformed set tag ROOT NAME VALUE\n"
+		                                            : "malformed remove tag ROOT NAME\n");
+	for (i = 0; i < sizeof(tag_words) / sizeof(tag_words[0]); i++)
+		known |= strlen(tag_words[i]) == name_len && !memcmp(tag_words[i], name, name_len);
+	if (!known)
+		return (size_t)snprintf(reply, cap, "malformed a word is given on title, artist, album, album_artist, "
+		                                    "genre, composer, year, track or disc\n");
+	if (setting) {
+		/* THE REST OF THE LINE, escaped as a catalogue value is. */
+		while (left && (*at == ' ' || *at == '\t')) {
+			at++;
+			left--;
+		}
+		if (!left || !catalog_unescape(at, left, plain, sizeof(plain), &plain_len) || !plain_len)
+			return (size_t)snprintf(reply, cap, "malformed set tag ROOT NAME VALUE, the value escaped\n");
+	} else if (next_word(&at, &left, &w, &w_len)) {
+		return (size_t)snprintf(reply, cap, "malformed remove tag ROOT NAME\n");
+	}
+	/* A FILE THE CATALOGUE KNOWS: a word on nothing is refused. */
+	if (!(n = fzn_node_catalog_count_of(&node_catalog, root)))
+		return (size_t)snprintf(reply, cap, "error the catalogue knows no such file\n");
+	(void)snprintf(said, sizeof(said), "said/%.*s", (int)name_len, (const char *)name);
+	if (n > set_cap) {
+		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
+
+		if (!more)
+			return (size_t)snprintf(reply, cap, "error no memory\n");
+		set = more;
+		set_cap = n;
+	}
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	/* NOTHING TO TAKE BACK where no host gave a word on NAME: nothing said. */
+	if (!setting) {
+		for (i = 0; i < n; i++)
+			if (set[i].live && set[i].value_len && set[i].name_len == strlen(said)
+			    && !memcmp(set[i].name, said, set[i].name_len))
+				break;
+		if (i == n)
+			return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	catalog_hushed = 1;
+	for (i = 0; i < n; i++)
+		if (set[i].live && set[i].issuer_len == FZN_PUBKEY_LEN
+		    && !memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) && set[i].name_len == strlen(said)
+		    && !memcmp(set[i].name, said, set[i].name_len)) {
+			if (fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM,
+			                               contact_id->sign, FZN_CATALOG_RETRACT_KIND, root,
+			                               (const uint8_t *)said, strlen(said), wall_ms(), NULL)
+			    != FZN_NODE_JOURNAL_OK) {
+				catalog_hushed = 0;
+				return (size_t)snprintf(reply, cap, "error the journal would not take it\n");
+			}
+			break;
+		}
+	if (!catalog_put_as(root, said, (const char *)plain, setting ? plain_len : 0u,
+	                    files_on && fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole
+	                            ? FZN_CATALOG_CAP_HOLDER
+	                            : FZN_CATALOG_CAP_NONE)) {
+		index_catalog();
+		catalog_hushed = 0;
+		return (size_t)snprintf(reply, cap, "error the journal would not take it\n");
+	}
+	index_catalog();
+	catalog_hushed = 0;
+	journal_pushed = 1;
+	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
 static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static uint8_t (*roots)[FZN_BLOB_HASH_LEN];
@@ -18659,8 +18763,17 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
 	uint8_t root[FZN_PUBKEY_LEN];
 	int put = 0, r, one = 0;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len) || subject_len != 4u
-	    || memcmp(subject, "tags", 4u) != 0 || request->parsed != FZN_VERB_ADD)
+	if (!at || !next_word(&at, &left, &subject, &subject_len))
+		return 0;
+	if (subject_len == 3u && !memcmp(subject, "tag", 3u)
+	    && (request->parsed == FZN_VERB_SET || request->parsed == FZN_VERB_REMOVE)) {
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, cap, "denied a word on a file needs this node's own user\n");
+		if (!journal_on || !contact_id)
+			return (size_t)snprintf(reply, cap, "error this node keeps no catalogue\n");
+		return tag_word_local(request, at, left, reply, cap);
+	}
+	if (subject_len != 4u || memcmp(subject, "tags", 4u) != 0 || request->parsed != FZN_VERB_ADD)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied the catalogue needs this node's own user\n");
@@ -19245,9 +19358,12 @@ static void sound_assert(const uint8_t root[FZN_PUBKEY_LEN], const struct sound_
 		/* AN UNTAGGED TUNE NAMED, sec 1463: the recording's title and
 		 * artists, this host's labels, where nothing names it yet -- a
 		 * file's own tags, or a person's word, stand. */
-		if (f->id.title[0] && !catalog_first(root, "title", said, sizeof(said)))
+		/* A PERSON'S WORD NAMES IT TOO (sec 1715). */
+		if (f->id.title[0] && !catalog_first(root, "title", said, sizeof(said))
+		    && !catalog_first(root, "said/title", said, sizeof(said)))
 			SOUND_PUT("title", f->id.title, strlen(f->id.title));
-		if (f->id.artist[0] && !catalog_first(root, "artist", said, sizeof(said)))
+		if (f->id.artist[0] && !catalog_first(root, "artist", said, sizeof(said))
+		    && !catalog_first(root, "said/artist", said, sizeof(said)))
 			SOUND_PUT("artist", f->id.artist, strlen(f->id.artist));
 	}
 	if (f && f->looked)

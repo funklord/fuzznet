@@ -47,6 +47,7 @@ static int hear_pages;
 static int silent, pages_asked, duplicated;
 static char acoustid[80], key_said[160];
 static char last[200];
+static int tag_lines; /* `set tag` and `remove tag` asked, sec 1715 */
 
 static void say(const uint8_t *issuer, uint8_t fill, const char *name, const char *value)
 {
@@ -171,6 +172,23 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		if (!strcmp(line, "remove setting estate media/acoustid")) {
 			acoustid[0] = '\0';
 			snprintf(key_said, sizeof key_said, "%s", line);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+	}
+	/* A PERSON'S WORD, sec 1715, said as the node says it: this host's
+	 * `said/NAME`, an empty one taking the words back. */
+	{
+		char hex[65], name[24], value[200];
+
+		value[0] = '\0';
+		if ((sscanf(line, "set tag %64s %23s %199[^\n]", hex, name, value) == 3
+		     || sscanf(line, "remove tag %64s %23s", hex, name) == 2)
+		    && strlen(hex) == 64) {
+			const QByteArray plain = QByteArray::fromPercentEncoding(QByteArray(value));
+			const uint8_t fill = (uint8_t)QByteArray::fromHex(QByteArray(hex, 2))[0];
+
+			tag_lines++;
+			say(me, fill, (QByteArray("said/") + name).constData(), plain.constData());
 			return (size_t)snprintf(reply, cap, "ok\n");
 		}
 	}
@@ -342,6 +360,7 @@ int main(int argc, char **argv)
 
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
 
+
 	/* ITS COMPANIONS, sec 1472: Night Drive's video, the film 0x15, and its
 	 * lyrics, a file 0x16, named on it by their roots -- shown after where
 	 * it is, and its video played as a track is; Aurora names none. */
@@ -368,11 +387,49 @@ int main(int argc, char **argv)
 	say(other, 0x17, "track", "2/12");
 	CHECK(v.refresh() && v.rows().size() == 8 && v.status() == "5 piece(s) of music.",
 	      "fixture: a copy of a track not listed beside it with no duplicates said");
+
 	duplicated = 1;
 	CHECK(v.refresh() && v.rows().size() == 7
 	              && v.status() == "4 piece(s) of music. 1 more copy is in the library's duplicates."
 	              && v.rows()[6].startsWith("  2. Night Drive") && v.rows()[6].contains("| here"),
 	      "a copy another trumps was listed again beside the tune");
+	/* A PERSON'S WORD ON A TRACK, sec 1715: its details opened as listed;
+	 * a title and a year changed, each a word, listed so (the copy
+	 * elsewhere hidden, as the duplicates say); a year that is
+	 * no number refused, nothing asked; a title emptied, the file's own
+	 * again; every word taken back; an album is no track. */
+	v.select(4);
+	CHECK(!v.open_details() && !v.details_open(), "an album's details were opened as a track's");
+	v.select(6);
+	CHECK(v.open_details() && v.details_open() && v.detail(0) == "Night Drive" && v.detail(1) == "Svalbard Echo"
+	              && v.detail(2) == "Polar Lights" && v.detail(3).isEmpty() && v.detail(4) == "2019"
+	              && v.detail(5) == "2",
+	      "a track's details were not opened as the music lists it");
+	CHECK(v.minimumSizeHint().width() <= 320, "a track's details made the view wider than 320 px");
+	fzn_test_shot(&v, "music_view_details");
+	tag_lines = 0;
+	v.set_detail(0, QStringLiteral("Night Drive (Remastered)"));
+	v.set_detail(4, QStringLiteral("2020"));
+	CHECK(v.save_details() && tag_lines == 2 && !v.details_open()
+	              && v.rows().value(6).startsWith("  2. Night Drive (Remastered) |")
+	              && v.rows().value(4).startsWith("Polar Lights | Svalbard Echo | 2020")
+	              && v.status() == "Your word on 2 detail(s) kept; every device lists the track so.",
+	      "a title and a year changed were not each given as a word and listed so");
+	tag_lines = 0;
+	CHECK(v.open_details() && v.detail(0) == "Night Drive (Remastered)", "the word was not what the details showed");
+	v.set_detail(4, QStringLiteral("soon"));
+	CHECK(!v.save_details() && tag_lines == 0 && v.status() == "A year or a track number is a whole number.",
+	      "a year that is no number was sent");
+	v.set_detail(4, QStringLiteral("2020"));
+	v.set_detail(0, QString());
+	CHECK(v.save_details() && tag_lines == 1 && v.rows().value(6).startsWith("  2. Night Drive |"),
+	      "a title emptied did not take the word back to the file's own");
+	tag_lines = 0;
+	CHECK(v.open_details() && v.use_files_own() && tag_lines == 6
+	              && v.rows().value(4).startsWith("Polar Lights | Svalbard Echo | 2019")
+	              && v.status() == "The track is listed by what its file says of itself again.",
+	      "the file's own was not taken back to, every detail");
+
 	duplicated = 0;
 	CHECK(v.refresh() && v.rows().size() == 8, "with no duplicates said, the copy stayed hidden");
 

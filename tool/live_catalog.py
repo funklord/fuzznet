@@ -27,6 +27,12 @@ with a grant it can pass on, pulling from A.
     d  A names a second file and B fetches it, naming nothing; B takes up
        A's name as it holds the file whole, so when A removes its copy the
        file keeps its name in the library, B's, and B holding it (sec 1014)
+    w  a person's word on the clip's title (sec 1715), the music listing
+       read with the command line where it is given: A, holding none of
+       it, says one, and B lists the clip by it; B says a newer one, and A
+       lists that; A takes the words back, and both list the file's own
+       title again; a word on what is no label, and on a file nobody
+       names, refused
     g  A makes a group; B, holding none, learns it from its sibling at its
        next round, with the same members (sec 626)
     l  A catalogues 400 files of three names, past the 1024 entries a table
@@ -86,8 +92,11 @@ def main(argv):
 		ROUNDS *= 3
 		live_trim.DEADLINE = time.monotonic() + 1500.0
 		argv = argv[:2]
+	cli = os.path.abspath(argv[2]) if len(argv) == 3 else None
+	if cli:
+		argv = argv[:2]
 	if len(argv) != 2:
-		print("usage: live_catalog.py PATH_TO_FUZZNETD", file=sys.stderr)
+		print("usage: live_catalog.py PATH_TO_FUZZNETD [PATH_TO_FUZZNET]", file=sys.stderr)
 		return 2
 
 	class run:
@@ -351,6 +360,33 @@ def main(argv):
 			if holders("a", clip_root) != [key_b[:16]]:
 				raise failed("d: A's holders are %r, not B" % holders("a", clip_root))
 			print("livecheck: d: A let go of a file B fetched; its name stays, B's, and B holds it")
+
+			# w: A PERSON'S WORD, sec 1715, on the clip B holds and A does not.
+			if not cli:
+				print("livecheck: w: SKIP -- no command line given to read the music with")
+			else:
+				def titled(who, title):
+					r = subprocess.run([cli, "music-list", "--node-socket", socks[who]], capture_output=True,
+					                   text=True, timeout=30)
+					return any(clip_root in l and (" %s  " % title) in l for l in r.stdout.splitlines())
+
+				expect(socks["b"], "b", "add catalog %s kind audio/mpeg" % clip_root, "ok")
+				expect(socks["b"], "b", "add catalog %s title Original" % clip_root, "ok")
+				until(lambda: titled("a", "Original"), "w-tags")
+				expect(socks["a"], "a", "set tag %s title Fixed%%20at%%20A" % clip_root, "ok")
+				until(lambda: titled("b", "Fixed at A"), "w-a")
+				expect(socks["b"], "b", "set tag %s title Fixed%%20at%%20B" % clip_root, "ok")
+				until(lambda: titled("a", "Fixed at B") and titled("b", "Fixed at B"), "w-b")
+				expect(socks["a"], "a", "remove tag %s title" % clip_root, "ok")
+				until(lambda: titled("a", "Original") and titled("b", "Original"), "w-back")
+				for line in ("set tag %s kind video/mp4" % clip_root, "set tag %s title" % clip_root,
+				             "set tag %s title x" % ("ab" * 32)):
+					reply = ask(socks["a"], line)
+					if reply.startswith("ok"):
+						raise failed("w: %r answered %r" % (line, reply))
+				print("livecheck: w: a word given where the file is not held stood at both hosts, a newer "
+				      "one from the other host stood over it, taken back the tags' title again; three "
+				      "bad words refused")
 
 			# g: a group made at A, learned by its sibling B (sec 626).
 			# ITS ID ANSWERED, sec 648.

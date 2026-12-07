@@ -370,6 +370,13 @@ int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, s
  * `root` whatever the order says; 2 keeps it and has its group's other
  * copies removed on every device; 0 takes the word back. */
 int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept);
+/* A PERSON'S WORD ON A FILE'S LABEL, sec 1715: `name` one of title, artist,
+ * album, album_artist, genre, composer, year, track, disc; `value` its
+ * value_len bytes, which the music listing shows over what the file says of
+ * itself -- or `value` NULL to take the words back, the file's own again.
+ * Given on any host, holding the file or not. */
+int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const char *name, const char *value,
+                        size_t value_len);
 
 /* ONE HOST'S LONG WORK, sec 1705: the `jobs` procedure asked of the node
  * itself (`host` NULL) or of a host of its estate by its key, each job

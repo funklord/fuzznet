@@ -23129,8 +23129,8 @@ SABOTAGES = [
 	(
 		"catalog-search-key-no-word",
 		"node/catalog_search.c",
-		"\"camera\", \"key\" };",
-		"\"camera\" };",
+		"\"camera\", \"key\",\n",
+		"\"camera\",\n",
 		"the key a host heard is no word, and \"8A\" finds nothing -- sec 1458",
 	),
 	(
@@ -23762,6 +23762,56 @@ SABOTAGES = [
 		"\tif (m_trump_of.contains(root)) {\n",
 		"\tif (0) {\n",
 		"a copy shown among the duplicates never says which copy trumps it -- sec 1704",
+	),
+	(
+		"tag-word-ignored",
+		"node/library_binary.c",
+		"\tif (said_of(set, n, name, value, &said_len) && said_len)\n",
+		"\tif (0 && said_of(set, n, name, value, &said_len) && said_len)\n",
+		"a person's word on a title is passed over for the tags' -- library_binary_test, music_view_test, sec 1715",
+	),
+	(
+		"tag-word-first-wins",
+		"node/library_binary.c",
+		"&& (!found || set[k].when_ms >= newest)) {",
+		"&& !found) {",
+		"the first word given stands over a newer one -- library_binary_test, sec 1715",
+	),
+	(
+		"tag-word-empty-stands",
+		"node/library_binary.c",
+		"\tif (said_of(set, n, name, value, &said_len) && said_len)\n\t\treturn said_len < 255u ? said_len : 255u;\n",
+		"\tif (said_of(set, n, name, value, &said_len))\n\t\treturn said_len < 255u ? said_len : 255u;\n",
+		"a word taken back leaves the title empty rather than the file's own -- library_binary_test, sec 1715",
+	),
+	(
+		"tag-word-any-name",
+		"node/daemon.c",
+		"\t\tknown |= strlen(tag_words[i]) == name_len && !memcmp(tag_words[i], name, name_len);\n",
+		"\t\tknown = 1;\n",
+		"a word is taken on a file's kind, which is no label -- live_catalog w, sec 1715",
+	),
+	(
+		"tag-word-holder-only",
+		"node/daemon.c",
+		"\t/* A FILE THE CATALOGUE KNOWS: a word on nothing is refused. */\n",
+		"\tif (!files_on || fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || !st.whole)\n"
+		"\t\treturn (size_t)snprintf(reply, cap, \"error that file is not held here\\n\");\n",
+		"a word given where the file is not held is refused -- live_catalog w, sec 1715",
+	),
+	(
+		"music-view-details-every-field",
+		"gui/music_view.cpp",
+		"\t\tif (now == m_shown.value(i))\n\t\t\tcontinue;\n",
+		"",
+		"saving a track's details gives a word on every field, changed or not -- music_view_test, sec 1715",
+	),
+	(
+		"music-view-year-unchecked",
+		"gui/music_view.cpp",
+		"\t\tif ((i == 4 || i == 5) && !now.isEmpty() && (now.toUInt() == 0 || now.toUInt() > 65535u)) {",
+		"\t\tif (0) {",
+		"a year that is no number is given as a word -- music_view_test, sec 1715",
 	),
 	(
 		"duplicates-removed-unasked",

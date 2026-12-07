@@ -86381,3 +86381,73 @@ plain one; renamed, set, shown and said; typed and not saved, kept
 across a refresh; 33 bytes refused, nothing set; emptied, cleared.
 Rendered at 320 px and at a desktop's width and looked at. Sabotage:
 three entries, each caught.
+
+## 1715. A person's word on a track's title, artist and album, 2026-12-07 {#tag-word}
+
+Status:  settled 2026-12-07
+Decides: tag-word
+
+**What a file says of itself can be wrong, and nothing fixed it.** A
+track's title, artist and album are labels (sec 1447: "what somebody
+wrote, a person may assert another"), and sec 1463 promised that "a
+person's word always stands" over what AcoustID names -- but no view let
+a person give one, and the music row took the first live value of a
+name. Found by sec 1714's walk of what no view reaches.
+
+**A person's word is the label `said/NAME`**, NAME one of `title`,
+`artist`, `album`, `album_artist`, `genre`, `composer`, `year`, `track`,
+`disc`:
+
+    set tag ROOT NAME VALUE    this person's word on the file's NAME
+    remove tag ROOT NAME       the file's own NAME again
+
+(`fzn_rpc_library_tag`, VALUE NULL to take back.) Each is this host's
+assertion, its earlier word on NAME retracted first, and is given where
+the file is not held too, as a claim of no holding (`CAP_NONE`, as a
+conversation's file is described while on its way, sec 1574): a person
+fixes a title on a phone holding none of the album. `remove tag` asserts
+an empty word rather than only retracting, so a word another device gave
+is taken back from any device; where no host has a word on NAME it says
+nothing. A name that is no label (a kind, a size) and a file the
+catalogue does not know are refused.
+
+**The newest word stands, by when it was said.** The catalogue keeps one
+entry per issuer and name, updated in place, so its order is when each
+host FIRST spoke, not when it last did; the record's issued time is now
+kept on the entry (`fzn_node_catalog_take_at`, `when_ms` on
+`fzn_catalog_assertion_t`, which no catalogue rule reads), and the music
+row (`node/library_binary.c`) shows the newest live `said/NAME`, ties by
+order taken; an empty newest word, or none, leaves NAME as the file's
+tags, its host or a recording gave it. Rejected: overwriting the tag's
+own NAME (reading the tags again would bring it back, and another
+host's value would stand beside it); a word only a holder may give (C5e
+is about holding, which a word is not); first-wins among words.
+
+A word is not let go with a copy (`catalog_retract_own` keeps `said/`
+names: a host removing its copy has not withdrawn what its person
+said), nor taken up by a host fetching the file (`catalog_adopt`: said
+again later it would stand as the newest). Search finds a track by its
+word as by its tags, and AcoustID's "only where nothing names the tune"
+counts a word on its title or artist as naming it. **Not tested**: these
+last four -- no live phase lets a copy go, or fetches, after a word.
+
+**The music view:** "Details" (beside Refresh -- a phone's 320 px holds
+three buttons a row, so the library-wide acts moved to a row of their
+own) opens, under the list, the chosen track's title, artist, album,
+album artist, year and track number as listed, each editable, and says
+that a change is the person's word and the file is left as it is.
+"Save" gives each field changed (an emptied one taken back; a year or
+track that is no whole number refused before the node is asked); "Use
+the file's own" takes every word on the track back. Nothing modal.
+
+**Tests:** `library_binary_test` (128): a word over the tags' title; the
+newest of two hosts' words; a word said again later over a newer host's;
+a title read again later under the word; an empty word, the tags' again.
+`music_view_test` (49): an album is no track; details opened as listed;
+a title and a year changed, each a word, listed so; a year that is no
+number refused; a title emptied, the file's own; every word taken back;
+320 px with the details open. `live_catalog` w, two hosts: A, holding
+none of the clip, gives a word and B lists it; B's newer word stands at
+both; A takes them back and both list the tags' title; three bad words
+refused. Rendered at 320 px and a desktop's width and looked at.
+Sabotage: seven entries, each caught.

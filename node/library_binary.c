@@ -223,10 +223,38 @@ static int answer_one(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_no
 /* ---- the music and photo catalogues, sec 1449 ---------------------------- */
 
 /* The first live value of `name` among a file's claims, or none. */
+/* A PERSON'S WORD ON A LABEL, sec 1715: the newest live `said/NAME` by
+ * when it was said, of a time the later in the catalogue -- 1 with its
+ * value, empty where the word was taken back -- or 0 where none was given. */
+static int said_of(const fzn_catalog_assertion_t *set, size_t n, const char *name, const uint8_t **value,
+                   size_t *value_len)
+{
+	char said[48];
+	const int said_len = snprintf(said, sizeof(said), "said/%s", name);
+	size_t k;
+	uint64_t newest = 0;
+	int found = 0;
+
+	if (said_len <= 0 || (size_t)said_len >= sizeof(said))
+		return 0;
+	for (k = 0; k < n; k++)
+		if (set[k].live && named(&set[k], said, (size_t)said_len) && (!found || set[k].when_ms >= newest)) {
+			newest = set[k].when_ms;
+			*value = set[k].value;
+			*value_len = set[k].value_len;
+			found = 1;
+		}
+	return found;
+}
+
+/* NAME'S VALUE: a person's word on it where one stands (sec 1715), else
+ * the first live value the file's tags, its host or a recording gave. */
 static size_t word_of(const fzn_catalog_assertion_t *set, size_t n, const char *name, const uint8_t **value)
 {
-	size_t k, len = strlen(name);
+	size_t k, len = strlen(name), said_len = 0;
 
+	if (said_of(set, n, name, value, &said_len) && said_len)
+		return said_len < 255u ? said_len : 255u;
 	for (k = 0; k < n; k++)
 		if (set[k].live && named(&set[k], name, len) && set[k].value_len) {
 			*value = set[k].value;

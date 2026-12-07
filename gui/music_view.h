@@ -16,6 +16,12 @@
  * artist; found by its key or tempo as by its words; and a library heard
  * on asking ("Hear the music"), the host hearing it a tune at a time.
  *
+ * A PERSON'S WORD ON A TRACK, sec 1715: "Details" opens, under the list,
+ * the chosen track's title, artist, album, album artist, year and track
+ * number as shown; "Save" gives each one changed as the person's word,
+ * which every device lists it by over what the file says of itself, and
+ * "Use the file's own" takes the words back. Nothing modal.
+ *
  * WHAT A PERSON DOES: play a track through the host's player (`on_play`,
  * the root and its title), or a whole album in its order (`on_play_all`);
  * get a track not held here; find music by a word of its title, artist,
@@ -76,6 +82,17 @@ public:
 	/* THE CHOSEN TRACK'S MUSIC VIDEO, sec 1472, played by the host's
 	 * player as a track is: false where it names none. */
 	bool play_video();
+	/* THE CHOSEN TRACK'S DETAILS, sec 1715: opened for it (false where no
+	 * track is chosen), each field read and typed by its place in
+	 * `detail_names()`, saved -- each changed field a word, an emptied one
+	 * taken back -- or every word taken back. Whether the node took them. */
+	bool open_details();
+	bool details_open() const;
+	static QStringList detail_names();
+	QString detail(int field) const;
+	void set_detail(int field, const QString &text);
+	bool save_details();
+	bool use_files_own();
 	/* A library from before, read for its tags a page at a time; how many
 	 * names it learned. */
 	int read_tags();
@@ -121,6 +138,12 @@ private:
 	QPushButton *m_read;
 	QPushButton *m_hear;
 	QPushButton *m_refresh;
+	QPushButton *m_details;
+	QWidget *m_edit;              /* the chosen track's details, sec 1715 */
+	QList<QLineEdit *> m_fields; /* in detail_names() order */
+	QStringList m_shown;         /* what each said when opened */
+	QByteArray m_editing;        /* the track's root */
+	QLabel *m_editing_said;
 	class fzn_combo_box *m_order;
 	QList<struct fzn_rpc_music_entry> m_music; /* as last listed */
 	int m_left_out = 0;                         /* copies another trumps, not shown (sec 1704) */

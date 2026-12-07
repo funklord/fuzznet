@@ -58,6 +58,7 @@ typedef struct fzn_node_catalog_entry {
 	fzn_catalog_merge_t merge;
 	fzn_catalog_capability_t capability;
 	uint64_t seq;
+	uint64_t when_ms; /* the record's issued time, sec 1715; 0 where not given */
 	int live;
 	size_t same_entity; /* the entry before it about its entity, or SIZE_MAX */
 } fzn_node_catalog_entry_t;
@@ -88,6 +89,13 @@ fzn_node_catalog_err_t fzn_node_catalog_take(fzn_node_catalog_t *c, const uint8_
                                              const uint8_t entity[32], uint64_t seq,
                                              uint32_t kind, const uint8_t *body,
                                              size_t body_len);
+/* THE SAME, and when the record was issued, kept as the assertion's
+ * `when_ms` (sec 1715): a person's newest word on a label is the one that
+ * stands, and the entries keep the order each was FIRST taken. */
+fzn_node_catalog_err_t fzn_node_catalog_take_at(fzn_node_catalog_t *c, const uint8_t issuer[32],
+                                                const uint8_t entity[32], uint64_t seq,
+                                                uint32_t kind, const uint8_t *body,
+                                                size_t body_len, uint64_t when_ms);
 
 /* THE ASSERTIONS about `entity` -- every entity with NULL -- live and dead,
  * as `catalog/` reads them, borrowing from `c`; `cap` of them, in the

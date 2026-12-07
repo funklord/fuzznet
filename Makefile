@@ -8684,7 +8684,7 @@ else
 	@$(if $(GROUPS_ON),timeout 200 python3 tool/live_name_cells.py $(FUZZNETD),echo \
 	  "livecheck: name cells SKIPPED -- this build has no groups")
 ifdef CATALOG_ON
-	@timeout 540 python3 tool/live_catalog.py $(FUZZNETD)
+	@timeout 540 python3 tool/live_catalog.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 endif
 	@timeout 420 python3 tool/live_join.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
