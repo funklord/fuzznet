@@ -4,6 +4,8 @@
 #include "phone_layout.h"
 #include "keep_place.h"
 #include "size_words.h"
+#include "span_words.h"
+#include "combo.h"
 
 #include "rpc_ask.h"
 
@@ -21,6 +23,7 @@ extern "C" {
 #include <QResizeEvent>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QVariant>
 
 #include <string.h>
 
@@ -102,6 +105,27 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_relaying = new QCheckBox(tr("Relay for others"), this);
 	m_relaying->setToolTip(tr("Let devices of yours and your contacts' that cannot reach each other directly pass "
 	                          "their traffic through this one"));
+	/* HOW MUCH EACH DEVICE MAY PASS, sec 1727: `relay/quota` chosen
+	 * beside the tick, as a router's per-client cap is, a handful offered
+	 * rather than a number of bytes to type. */
+	m_allowance_row = new QWidget(this);
+	m_allowance_row->setObjectName(QStringLiteral("reach_allowance_row"));
+	{
+		auto *row = new QHBoxLayout(m_allowance_row);
+		/* WRAPPED, so the sentence fits a 320 px screen around its chooser. */
+		auto *pass = fzn_plain_label(tr("Each device may pass"), m_allowance_row);
+		pass->setWordWrap(true);
+		row->addWidget(pass);
+		m_allowance = new fzn_combo_box(m_allowance_row);
+		m_allowance->setObjectName(QStringLiteral("reach_allowance"));
+		m_allowance->setAccessibleName(tr("How much each device may relay through this host"));
+		row->addWidget(m_allowance);
+		m_allowance_per = fzn_plain_label(m_allowance_row);
+		m_allowance_per->setWordWrap(true);
+		row->addWidget(m_allowance_per);
+		row->addStretch(1);
+	}
+	m_allowance_row->hide();
 	m_relayed = table(this, { tr("Peer"), tr("Used"), tr("Refused") }, tr("What each peer used of the relay"));
 	m_relayed->setObjectName(QStringLiteral("reach_relayed"));
 	m_activity = table(this, { tr("#"), tr("What the node did") }, tr("What this node did lately"));
@@ -136,6 +160,8 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_relay);
 	col->addWidget(m_relaying);
 	connect(m_relaying, &QCheckBox::clicked, [this](bool on) { (void)choose_relaying(on); });
+	col->addWidget(m_allowance_row);
+	connect(m_allowance, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_allowance(i); });
 	col->addWidget(m_relayed, 1);
 	col->addWidget(m_load);
 	col->addWidget(fzn_plain_label(tr("Lately"), this));
@@ -171,6 +197,109 @@ bool fzn_reach_view::choose_relaying(bool on)
 }
 
 bool fzn_reach_view::relaying() const { return m_relaying->isChecked(); }
+
+/* ---- how much each device may relay, sec 1727 ------------------------------------- */
+
+/* The allowances offered, in bytes; 0 is no limit, as the setting has it. */
+static const uint64_t allowances[] = { 10ull << 20, 100ull << 20, 1ull << 30, 10ull << 30, 0 };
+
+/* An allowance as a person says it: "100 MB", "No limit". */
+static QString allowance_words(uint64_t bytes)
+{
+	if (!bytes)
+		return QObject::tr("No limit");
+	if (bytes % (1ull << 30) == 0)
+		return QObject::tr("%1 GB").arg(bytes >> 30);
+	if (bytes % (1ull << 20) == 0)
+		return QObject::tr("%1 MB").arg(bytes >> 20);
+	return fzn_size_words(bytes);
+}
+
+/* A window as the end of "each device may pass 100 MB ...": "a day",
+ * "an hour", "a week", or "every 3 days". */
+static QString per_words(uint64_t s)
+{
+	if (s == 86400u)
+		return QObject::tr("a day");
+	if (s == 3600u)
+		return QObject::tr("an hour");
+	if (s == 7u * 86400u)
+		return QObject::tr("a week");
+	return QObject::tr("every %1").arg(fzn_span_words((uint32_t)s));
+}
+
+/* THE CHOOSER AS THE HOST HOLDS IT: Default with what it is today, the
+ * handful, and a value set elsewhere shown as itself. */
+void fzn_reach_view::read_allowance(uint64_t window_s)
+{
+	fzn_rpc_config_get_resp_t got;
+
+	memset(&got, 0, sizeof got);
+	m_allowance_reading = true;
+	m_allowance->clear();
+	m_allowance_per->setText(tr("through it %1.").arg(per_words(window_s)));
+	if (fzn_rpc_config_get(&m_rpc->c, "relay.quota", 11, &got) != FZN_RPC_OK) {
+		m_allowance_row->hide();
+		m_allowance_reading = false;
+		return;
+	}
+	bool ok = false;
+	const uint64_t now = QString::fromUtf8(got.value, (int)got.value_len).trimmed().toULongLong(&ok);
+	/* SET NOWHERE, the value read is the default; set, it is the registry's. */
+	m_allowance->addItem(tr("Default (%1)").arg(allowance_words(got.set_at || !ok ? 100ull << 20 : now)),
+	                     QVariant());
+	for (uint64_t a : allowances)
+		m_allowance->addItem(allowance_words(a), QVariant((qulonglong)a));
+	if (got.set_at && ok) {
+		int at = m_allowance->findData(QVariant((qulonglong)now));
+		if (at < 0) {
+			m_allowance->addItem(allowance_words(now), QVariant((qulonglong)now));
+			at = m_allowance->count() - 1;
+		}
+		m_allowance->setCurrentIndex(at);
+	} else {
+		m_allowance->setCurrentIndex(0);
+	}
+	m_allowance_reading = false;
+}
+
+QStringList fzn_reach_view::allowance_choices() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_allowance->count(); i++)
+		out << m_allowance->itemText(i);
+	return out;
+}
+
+int fzn_reach_view::allowance_chosen() const { return m_allowance->currentIndex(); }
+
+/* CHOSEN: an allowance set for this host; Default cleared, so a later
+ * change of default reaches it and it is never written as 100 MB. */
+bool fzn_reach_view::choose_allowance(int choice)
+{
+	if (m_allowance_reading || choice < 0 || choice >= m_allowance->count())
+		return false;
+	const QVariant data = m_allowance->itemData(choice);
+	const QByteArray v = QByteArray::number(data.toULongLong());
+	const int rc = data.isValid()
+	                       ? fzn_rpc_config_set(&m_rpc->c, "relay.quota", 11, v.constData(), (size_t)v.size(),
+	                                            nullptr, 0, nullptr)
+	                       : fzn_rpc_config_clear(&m_rpc->c, "relay.quota", 11);
+	const QString why = failed_words(m_rpc);
+
+	(void)refresh();
+	if (rc != FZN_RPC_OK) {
+		m_status->setText(tr("Not changed: %1").arg(why));
+		return false;
+	}
+	m_status->setText(!data.isValid() ? tr("Each device may pass the default through this host now.")
+	                  : data.toULongLong() ? tr("Each device may pass %1 through this host %2 now.")
+	                                                 .arg(allowance_words(data.toULongLong()))
+	                                                 .arg(per_words(m_window_s))
+	                                       : tr("Each device may pass as much as it likes through this host now."));
+	return true;
+}
 
 bool fzn_reach_view::refresh()
 {
@@ -239,10 +368,18 @@ bool fzn_reach_view::refresh()
 	m_relaying->setChecked(relay->enabled);
 	/* THE RELAY: off, or on with its quota -- 0 is no limit, not none. */
 	m_relay->setText(!relay->enabled ? tr("This host does not relay for others.")
-	                 : tr("This host relays for others: %1 per %2 s each; %3 using it now.")
-	                           .arg(relay->quota_bytes ? fzn_size_words(relay->quota_bytes) : tr("no limit"))
-	                           .arg(relay->window_s)
-	                           .arg(relay->count));
+	                 : relay->quota_bytes ? tr("This host relays for others, up to %1 a device %2; %3 using it now.")
+	                                                .arg(fzn_size_words(relay->quota_bytes))
+	                                                .arg(per_words(relay->window_s))
+	                                                .arg(relay->count)
+	                                      : tr("This host relays for others, with no limit; %1 using it now.")
+	                                                .arg(relay->count));
+	/* THE ALLOWANCE ROW WITH THE RELAY ON ONLY (sec 1705's rule: a row
+	 * tied to something absent is hidden), read as the tick is. */
+	m_window_s = relay->window_s;
+	m_allowance_row->setVisible(relay->enabled);
+	if (relay->enabled)
+		read_allowance(relay->window_s);
 	/* AND FOR WHOM, sec 1196: each peer's bytes this window and the times
 	 * it was turned away, which the quota alone does not say. */
 	m_relayed->clear();

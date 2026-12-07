@@ -39,6 +39,8 @@ static char last_set[128];
 
 static int relay_off;
 static char relay_said[96];
+/* THE ALLOWANCE, sec 1727: as this host holds it, empty for the default. */
+static char quota[32];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -67,6 +69,21 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* RELAYING ON, before every other write (sec 1705). */
 	if (!strcmp(line, "set setting host relay/enabled on")) {
 		relay_off = 0;
+		snprintf(relay_said, sizeof relay_said, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "get schema relay/quota"))
+		return (size_t)snprintf(reply, cap, "ok relay/quota,count,host,0,1000000000000000000,104857600,-,bytes,relays\n");
+	if (!strcmp(line, "get setting here relay/quota"))
+		return quota[0] ? (size_t)snprintf(reply, cap, "ok host 0 %s\n", quota)
+		                : (size_t)snprintf(reply, cap, "ok absent\n");
+	if (!strncmp(line, "set setting host relay/quota ", 29)) {
+		snprintf(quota, sizeof quota, "%s", line + 29);
+		snprintf(relay_said, sizeof relay_said, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host relay/quota")) {
+		quota[0] = '\0';
 		snprintf(relay_said, sizeof relay_said, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -133,7 +150,7 @@ int main(int argc, char **argv)
 		      "an address was cut to its column's default width");
 		v.hide();
 	}
-	CHECK(v.relay() == "This host relays for others: 1.0 MB per 3600 s each; 1 using it now.",
+	CHECK(v.relay() == "This host relays for others, up to 1.0 MB a device an hour; 1 using it now.",
 	      "the relay's quota and users were not said");
 	CHECK(v.keeping_up() == "Keeping up: syncing takes 34% of each round.",
 	      "keeping up was not said with its share of a round");
@@ -191,7 +208,38 @@ int main(int argc, char **argv)
 	              && v.relay().startsWith("This host relays for others"),
 	      "relaying on was not written, or not said");
 	CHECK(v.minimumSizeHint().width() <= 320, "the tick made the view wider than a 320 px screen");
-	fzn_test_shot(&v, "reach_view");
+	/* HOW MUCH EACH DEVICE MAY PASS, sec 1727: a chooser beside the tick,
+	 * the default first and chosen; a choice set for this host, Default
+	 * cleared rather than written; a value set elsewhere shown as itself;
+	 * the row gone with the relay off. */
+	{
+		auto *row = v.findChild<QWidget *>(QStringLiteral("reach_allowance_row"));
+
+		CHECK(row && !row->isHidden(), "the allowance was not offered with the relay on");
+		CHECK(v.allowance_choices()
+		                      == QStringList({ "Default (100 MB)", "10 MB", "100 MB", "1 GB", "10 GB", "No limit" })
+		              && v.allowance_chosen() == 0,
+		      "the allowances offered, or the default chosen, were not as the host holds them");
+		CHECK(v.choose_allowance(3) && !strcmp(relay_said, "set setting host relay/quota 1073741824")
+		              && v.allowance_chosen() == 3
+		              && v.status() == "Each device may pass 1 GB through this host an hour now.",
+		      "1 GB was not set for this host, chosen and said");
+		CHECK(v.choose_allowance(5) && !strcmp(relay_said, "set setting host relay/quota 0")
+		              && v.allowance_chosen() == 5
+		              && v.status() == "Each device may pass as much as it likes through this host now.",
+		      "no limit was not set as 0, chosen and said");
+		CHECK(v.choose_allowance(0) && !strcmp(relay_said, "remove setting host relay/quota") && !quota[0]
+		              && v.allowance_chosen() == 0,
+		      "the default chosen again was written, not cleared");
+		snprintf(quota, sizeof quota, "5242880");
+		CHECK(v.refresh() && v.allowance_choices().last() == "5 MB" && v.allowance_chosen() == 6,
+		      "5 MB set elsewhere was not shown as itself and chosen");
+		quota[0] = '\0';
+		CHECK(v.minimumSizeHint().width() <= 320, "the allowance made the view wider than a 320 px screen");
+		fzn_test_shot(&v, "reach_view");
+		CHECK(v.choose_relaying(false) && row && row->isHidden(), "the allowance stayed with the relay off");
+		CHECK(v.choose_relaying(true), "fixture: relaying on again");
+	}
 	if (failures) {
 		fprintf(stderr, "gui reach_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

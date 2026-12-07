@@ -1,6 +1,7 @@
 /* Positions shared with this user, as a widget: gui/location_view.h, sec 1109. */
 #include "location_view.h"
 #include "plain_label.h"
+#include "span_words.h"
 #include "choose_accessible.h"
 #include "combo.h"
 #include "phone_layout.h"
@@ -483,19 +484,6 @@ bool fzn_location_view::refresh()
 	return true;
 }
 
-/* A SPAN in a person's words: a week, 3 days, 12 h. */
-static QString span_words(uint32_t s)
-{
-	if (s % (7u * 86400u) == 0)
-		return s == 7u * 86400u ? QObject::tr("a week") : QObject::tr("%1 weeks").arg(s / (7u * 86400u));
-	if (s % 86400u == 0)
-		return s == 86400u ? QObject::tr("a day") : QObject::tr("%1 days").arg(s / 86400u);
-	if (s % 3600u == 0)
-		return QObject::tr("%1 h").arg(s / 3600u);
-	if (s % 60u == 0)
-		return QObject::tr("%1 min").arg(s / 60u);
-	return QObject::tr("%1 s").arg(s);
-}
 
 /* THE CHOICE AS THE HOST HOLDS IT, and the line saying what is kept: a
  * span not offered -- typed as a rule -- shown as a fourth item, so the
@@ -514,11 +502,11 @@ void fzn_location_view::keep_show()
 		m_keep->removeItem(3);
 	int at = m_keep->findData(k->age_s);
 	if (at < 0) {
-		m_keep->addItem(tr("%1, as set").arg(span_words(k->age_s)), k->age_s);
+		m_keep->addItem(tr("%1, as set").arg(fzn_span_words(k->age_s)), k->age_s);
 		at = m_keep->count() - 1;
 	}
 	m_keep->setCurrentIndex(at);
-	QString said = k->age_s ? tr("Your positions and your contacts' are kept here for %1.").arg(span_words(k->age_s))
+	QString said = k->age_s ? tr("Your positions and your contacts' are kept here for %1.").arg(fzn_span_words(k->age_s))
 	                        : tr("Your positions and your contacts' are kept here as many as there is room for.");
 	/* WHERE ELSE A LIMIT COMES FROM: a rule of this host's own, or the
 	 * estate's, which applies here too and which this choice cannot lift. */

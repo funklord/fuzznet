@@ -86800,3 +86800,33 @@ lets its file go. `live_events` g3: an
 attachment purged, its file gone; one the library names, and one two
 attachments name, kept until the last. Sabotage: four entries, each
 caught -- the daemon's by `live_events` g3, by hand.
+
+## 1727. How much each device may relay, chosen where the relay is, 2026-12-07 {#relay-allowance-in-view}
+
+Status:  settled 2026-12-07
+Decides: relay-allowance-in-view
+
+`relay/quota` -- what one device may pass through this host in a
+window, 100 MB a day unless set (sec 622) -- was one of the settings
+sec 1705's pass left typed in the generic settings view. The reach view
+already ticks "Relay for others"; under the tick, while it is on, a row
+now reads "Each device may pass [Default (100 MB)] through it a day.",
+the chooser offering 10 MB, 100 MB, 1 GB, 10 GB and No limit, as a
+router's per-client cap offers a handful rather than a number of bytes.
+Choosing one sets it for this host; Default clears it, so a later change
+of default reaches the host and it is never written as 100 MB
+(working-practice's config rule); No limit is the setting's own 0. A
+value set elsewhere and not offered is shown as itself and chosen. With
+the relay off the row is hidden, a row tied to something absent (sec
+1719). The window stays the registry's to set; it is said in words --
+"a day", "an hour", "every 3 days" -- where the relay's line said "per
+86400 s each": "This host relays for others, up to 100.0 MB a device a
+day; 2 using it now." The span words the location view kept to itself
+are shared as `gui/span_words.h`.
+
+**Tests:** `reach_view_test` (39): the chooser offered with the relay on, the
+default first and chosen; 1 GB set for this host, chosen and said; No
+limit set as 0; Default cleared, not written; 5 MB set elsewhere shown
+as itself; hidden with the relay off; the relay's line in words; 320 px.
+Rendered at 320 px and at a desktop's width and looked at. Sabotage:
+four entries, each caught.

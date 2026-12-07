@@ -89,6 +89,20 @@ public:
 	/* As a person's tap on the tick: false where the node refused. */
 	bool choose_relaying(bool on);
 	bool relaying() const;
+	/* HOW MUCH EACH DEVICE MAY RELAY, sec 1727: the chooser's items, the
+	 * one chosen, and a person's choice of item `choice` -- Default
+	 * clears the setting. False where nothing was set. */
+	QStringList allowance_choices() const;
+	int allowance_chosen() const;
+	bool choose_allowance(int choice);
+
+private:
+	void read_allowance(uint64_t window_s);
+	QWidget *m_allowance_row;
+	class fzn_combo_box *m_allowance;
+	QLabel *m_allowance_per;
+	bool m_allowance_reading = false;
+	uint64_t m_window_s = 86400u;
 
 private:
 	QTreeWidget *m_relayed;
