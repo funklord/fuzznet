@@ -1375,6 +1375,27 @@ SABOTAGES = [
 		"leaving a group is asked by pressing again -- sec 1515",
 	),
 	(
+		"group-view-remove-unasked",
+		"gui/group_view.cpp",
+		"\t\tif (m_again.confirmed(QStringLiteral(\"remove \") + chosen))\n",
+		"\t\tif (1)\n",
+		"taking a member out is asked by pressing again -- sec 1720",
+	),
+	(
+		"group-view-admin-unasked",
+		"gui/group_view.cpp",
+		"\t\tif (m_again.confirmed(QStringLiteral(\"admin \") + chosen))\n",
+		"\t\tif (1)\n",
+		"making an admin is asked by pressing again -- sec 1720",
+	),
+	(
+		"objects-view-remove-unasked",
+		"gui/objects_view.cpp",
+		"\t\tif (m_again.confirmed(name))\n",
+		"\t\tif (1)\n",
+		"removing an object from every host is asked by pressing again -- sec 1720",
+	),
+	(
 		"group-view-water-as-time",
 		"gui/group_view.cpp",
 		"tr(\" -- has %1 of your %2 lines\")",

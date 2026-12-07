@@ -10,6 +10,7 @@
 #include "shot.h"
 
 #include <QHeaderView>
+#include <QPushButton>
 #include <QApplication>
 #include <QTableWidget>
 
@@ -105,6 +106,25 @@ int main(int argc, char **argv)
 	v.name_new("", "on off");
 	last_change[0] = '\0';
 	CHECK(!v.add() && !last_change[0], "an object with no name was asked for");
+	v.select(1);
+	/* REMOVING ASKED BY PRESSING AGAIN (sec 1720): the first press says
+	 * it goes from every host and asks nothing; the second removes. */
+	{
+		QPushButton *remove_button = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Remove")
+				remove_button = b;
+		last_change[0] = '\0';
+		if (remove_button)
+			remove_button->click();
+		CHECK(remove_button && !last_change[0]
+		              && v.status() == "Press Remove again to remove note from every host; its value goes with it.",
+		      "Remove acted on the first press, or did not say what goes");
+		fzn_test_shot(&v, "objects_view_remove_asked");
+		if (remove_button)
+			remove_button->click();
+		CHECK(!strcmp(last_change, "remove object note"), "the chosen object was not removed on the second press");
+	}
 	v.select(1);
 	CHECK(v.remove() && !strcmp(last_change, "remove object note"), "the chosen object was not removed");
 	change_reply = "denied only an estate admin may remove that";

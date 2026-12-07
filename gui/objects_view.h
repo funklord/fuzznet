@@ -28,6 +28,7 @@
 #define FZN_GUI_OBJECTS_VIEW_H
 
 #include "notebook_view.h"
+#include "press_again.h"
 
 #include <QString>
 #include <QStringList>
@@ -86,6 +87,7 @@ private:
 	QPushButton *m_add;
 	QPushButton *m_remove;
 	QLabel *m_status;
+	fzn_press_again m_again; /* Remove asked again, sec 1720 */
 	QStringList m_allowed; /* each row's allowed words, `*` for any */
 };
 

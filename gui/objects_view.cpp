@@ -85,7 +85,19 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_set, &QPushButton::clicked, [this]() { set(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_add, &QPushButton::clicked, [this]() { add(); });
-	connect(m_remove, &QPushButton::clicked, [this]() { remove(); });
+	/* REMOVING ASKED BY PRESSING AGAIN (sec 1720): it goes from every host
+	 * of the estate, its value with it, so the first press says so. */
+	connect(m_remove, &QPushButton::clicked, [this]() {
+		const int row = m_table->currentRow();
+		if (row < 0 || !m_table->item(row, 0))
+			return;
+		const QString name = m_table->item(row, 0)->text();
+		if (m_again.confirmed(name))
+			remove();
+		else
+			m_status->setText(tr("Press Remove again to remove %1 from every host; its value goes with it.")
+			                          .arg(name));
+	});
 	select(-1);
 }
 

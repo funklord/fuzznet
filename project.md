@@ -86591,3 +86591,37 @@ the person learns where it is before needing it. The KDE and Apple
 interface guidelines both say so: a control that vanishes leaves a layout
 that shifts and an action nobody finds. Walked over the views this run:
 no single action is hidden.
+
+## 1720. Taking a member out, and removing an object, asked first, 2026-12-07 {#asked-before-removing}
+
+Status:  settled 2026-12-07
+Decides: asked-before-removing
+
+**Two one-way acts happened on one press.** A walk of every act in the
+views that deletes or acts on every device, against sec 1705's rule
+that such an act says what it will do and waits for the person, found
+the rest asked -- a contact removed, a group left (sec 1515), a group's
+copy deleted and a member taken out from the conversations list (secs
+1246, 1501), a library copy removed (an ask line), a sticker pack let
+go, the duplicates removed everywhere (sec 1704) -- and two that did
+not:
+
+- **The group view's Remove, Make admin and No longer admin** acted at
+  once, though the conversations list asks the very same acts by
+  choosing them again (sec 1501). A host showing the group view -- as
+  fuzzypickles does -- took a member out on a slip of the finger.
+- **The objects view's Remove** dropped a named object from every host
+  of the estate, its value with it, on one press.
+
+Each now asks by its button pressed again within `FZN_PRESS_AGAIN_S`
+(`press_again.h`), the first press saying what the second does and to
+whom: "Press Remove again to take carol out of family; an admin can add
+them back", "Press Remove again to remove note from every host; its
+value goes with it." A press with no member chosen, or by a member who
+is no admin, arms nothing.
+
+**Tests:** `group_view_test` (28): Make admin and Remove each send
+nothing on the first press and say to whom; the second Remove takes
+the member out. `objects_view_test` (20): the first Remove asks nothing
+of the node and says what goes; the second removes. Both rendered at
+320 px in the asked state and looked at. Sabotage: three entries.

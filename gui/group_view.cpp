@@ -66,9 +66,38 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_status);
 
 	connect(m_add, &QPushButton::clicked, [this]() { add_member(m_contacts->currentText()); });
-	connect(m_remove, &QPushButton::clicked, [this]() { remove_member(m_members->currentRow()); });
-	connect(m_make_admin, &QPushButton::clicked, [this]() { set_admin(m_members->currentRow(), true); });
-	connect(m_unmake_admin, &QPushButton::clicked, [this]() { set_admin(m_members->currentRow(), false); });
+	/* TAKING SOMEBODY OUT, OR CHANGING WHO RUNS IT, ASKED BY PRESSING AGAIN
+	 * (sec 1720), as the conversations list asks the same acts (sec 1501):
+	 * the first press says what the second does, to whom. */
+	connect(m_remove, &QPushButton::clicked, [this]() {
+		const QString chosen = member_name(m_members->currentRow());
+		if (!m_admin || chosen.isEmpty())
+			return;
+		if (m_again.confirmed(QStringLiteral("remove ") + chosen))
+			remove_member(m_members->currentRow());
+		else
+			m_status->setText(tr("Press Remove again to take %1 out of %2; an admin can add them back.")
+			                          .arg(chosen, m_group));
+	});
+	connect(m_make_admin, &QPushButton::clicked, [this]() {
+		const QString chosen = member_name(m_members->currentRow());
+		if (!m_admin || chosen.isEmpty())
+			return;
+		if (m_again.confirmed(QStringLiteral("admin ") + chosen))
+			set_admin(m_members->currentRow(), true);
+		else
+			m_status->setText(tr("Press Make admin again to make %1 an admin of %2.").arg(chosen, m_group));
+	});
+	connect(m_unmake_admin, &QPushButton::clicked, [this]() {
+		const QString chosen = member_name(m_members->currentRow());
+		if (!m_admin || chosen.isEmpty())
+			return;
+		if (m_again.confirmed(QStringLiteral("unadmin ") + chosen))
+			set_admin(m_members->currentRow(), false);
+		else
+			m_status->setText(tr("Press No longer admin again to stop %1 being an admin of %2.")
+			                          .arg(chosen, m_group));
+	});
 	connect(m_earlier, &QCheckBox::clicked, [this](bool on) { set_earlier(on); });
 	/* LEAVING ASKED BY PRESSING AGAIN (sec 1515): one-way, and on one
 	 * click before. */

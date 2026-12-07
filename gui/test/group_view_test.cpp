@@ -146,8 +146,31 @@ int main(int argc, char **argv)
 	CHECK(v.add_member("dan") && v.members().contains("dan") && v.status() == "Added dan.",
 	      "a contact was not added");
 	CHECK(!v.remove_member(0) && !v.remove_member(9), "this user or a row not there was removed");
-	CHECK(v.remove_member(2) && !v.members().contains("carol") && v.status() == "Removed carol.",
-	      "a member was not removed");
+	/* TAKING SOMEBODY OUT ASKED BY PRESSING AGAIN (sec 1720): the first
+	 * press says to whom and sends nothing; the second removes. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QPushButton *remove_button = nullptr, *admin_button = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Remove")
+				remove_button = b;
+			if (b->text() == "Make admin")
+				admin_button = b;
+		}
+		CHECK(list && remove_button && admin_button, "the member buttons were not found");
+		list->setCurrentRow(2);
+		admin_button->click();
+		CHECK(!strstr(asked, "admin family") && v.status() == "Press Make admin again to make carol an admin of family.",
+		      "Make admin acted on the first press, or did not say to whom");
+		remove_button->click();
+		CHECK(v.members().contains("carol") && !strstr(asked, "remove member")
+		              && v.status() == "Press Remove again to take carol out of family; an admin can add them back.",
+		      "Remove acted on the first press, or did not say to whom");
+		fzn_test_shot(&v, "group_view_remove_asked");
+		remove_button->click();
+		CHECK(!v.members().contains("carol") && v.status() == "Removed carol.",
+		      "a member was not removed on the second press");
+	}
 	CHECK(!v.set_admin(1, true), "an admin was made an admin again");
 	CHECK(v.set_admin(2, true) && v.status() == "Asked: 1 of the 2 admins needed have asked so far.",
 	      "a proposed admin was not said with how many have asked");

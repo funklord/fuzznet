@@ -91,7 +91,7 @@ private:
 	QPushButton *m_unmake_admin;
 	QCheckBox *m_earlier;
 	QPushButton *m_leave;
-	fzn_press_again m_again; /* Leave asked again, sec 1515 */
+	fzn_press_again m_again; /* Leave, Remove and the admin acts asked again, secs 1515, 1720 */
 	QLabel *m_status;
 };
 
