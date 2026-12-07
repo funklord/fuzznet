@@ -23526,6 +23526,13 @@ SABOTAGES = [
 		"an export's progress line left standing once it is done -- sec 1705",
 	),
 	(
+		"tz-local-date-utc-day",
+		"pim/tz.c",
+		"\tif (tz)\n\t\tfzn_tz_offset_at(tz, utc, &off, NULL);\n\tlocal = utc + off;\n",
+		"\tlocal = utc + off;\n",
+		"a date is the UTC day, yesterday just after midnight east of UTC -- fuzzypickles 20261206T2321Z",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

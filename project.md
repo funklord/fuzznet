@@ -86159,3 +86159,14 @@ as before. The notebook pages through it, saying how many it has written
 so far, and puts back what it said before when done, no list being
 refreshed after an export to say its own. `notebook_view_test` (1289): a
 page an entry, said between and not after. Sabotage: two entries, caught.
+
+**A new event dated by the host's day, not the UTC day** (fuzzypickles,
+inbox 20261206T2321Z). `add event` began a new event on `now / 86400000`,
+the UTC date: east of UTC an event made just after midnight started
+yesterday -- at 00:16 CET on Monday it was Sunday's, and fell in last
+week on the agenda -- and west of UTC one made late in the evening
+started tomorrow. Their terminal's agenda cases failed for an hour every
+night. `fzn_tz_local_date` gives the date in a zone at an instant, and a
+new event takes today's date in the host's zone (sec 1632's, TZ or the
+system's). `tz_test`: Stockholm just after midnight, New York late in the
+evening, UTC, and the second before 1970.

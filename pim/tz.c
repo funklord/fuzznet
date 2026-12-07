@@ -628,6 +628,27 @@ void fzn_tz_offset_at(const fzn_tz_t *tz, int64_t utc, int32_t *utoff, int *isds
 		*isdst = dst;
 }
 
+void fzn_tz_local_date(const fzn_tz_t *tz, int64_t utc, int *year, int *month, int *day)
+{
+	int32_t off = 0;
+	int64_t local, z, era, doe, yoe, doy, mp;
+
+	if (tz)
+		fzn_tz_offset_at(tz, utc, &off, NULL);
+	local = utc + off;
+	/* THE DAY, rounded down for an instant before 1970 too, then Howard
+	 * Hinnant's civil_from_days. */
+	z = (local >= 0 ? local / 86400 : -((-local + 86399) / 86400)) + 719468;
+	era = (z >= 0 ? z : z - 146096) / 146097;
+	doe = z - era * 146097;
+	yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	mp = (5 * doy + 2) / 153;
+	*day = (int)(doy - (153 * mp + 2) / 5 + 1);
+	*month = (int)(mp < 10 ? mp + 3 : mp - 9);
+	*year = (int)(yoe + era * 400 + (*month <= 2));
+}
+
 int64_t fzn_tz_to_utc(const fzn_tz_t *tz, int64_t local)
 {
 	int32_t before, after, o;

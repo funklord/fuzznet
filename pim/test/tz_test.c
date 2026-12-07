@@ -409,10 +409,37 @@ static void test_host(void)
 		unsetenv("TZDIR");
 }
 
+/* THE DATE WHERE THE PERSON IS (fuzzypickles, inbox 20261206T2321Z): just
+ * after midnight in Stockholm the UTC day is still yesterday, late in the
+ * evening in New York it is already tomorrow; UTC by NULL; an instant
+ * before 1970 rounded down a day. */
+static void test_local_date(void)
+{
+	fzn_tz_t sto, nyc;
+	int y = 0, m = 0, d = 0;
+
+	CHECK(setenv("TZDIR", DIR, 1) == 0 && fzn_tz_load("Europe/Stockholm", &sto) == FZN_TZ_OK
+	              && fzn_tz_load("America/New_York", &nyc) == FZN_TZ_OK,
+	      "fixture: two zones");
+	/* 2026-12-06T23:16Z: 00:16 on the 7th in Stockholm. */
+	fzn_tz_local_date(&sto, 1796598960, &y, &m, &d);
+	CHECK(y == 2026 && m == 12 && d == 7, "just after midnight in Stockholm was dated by the UTC day");
+	fzn_tz_local_date(NULL, 1796598960, &y, &m, &d);
+	CHECK(y == 2026 && m == 12 && d == 6, "the UTC date read wrong");
+	/* 2026-12-07T03:30Z: 22:30 on the 6th in New York. */
+	fzn_tz_local_date(&nyc, 1796614200, &y, &m, &d);
+	CHECK(y == 2026 && m == 12 && d == 6, "late evening in New York was dated tomorrow");
+	fzn_tz_local_date(NULL, -1, &y, &m, &d);
+	CHECK(y == 1969 && m == 12 && d == 31, "the second before 1970 was not 1969-12-31");
+	fzn_tz_free(&sto);
+	fzn_tz_free(&nyc);
+}
+
 int main(void)
 {
 	test_host();
 	test_zones();
+	test_local_date();
 	test_rule_matches_file();
 	test_rules();
 	test_names();

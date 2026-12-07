@@ -37,6 +37,9 @@
 #include <time.h>
 #include <unistd.h>
 
+/* THE HOST's ZONE, sec 1632, defined with the alarm queue. */
+static const fzn_tz_t *host_zone(void);
+
 #define ID_HEX (FZN_TREE_ID_LEN * 2u)
 
 
@@ -462,13 +465,12 @@ static size_t add(fzn_node_notes_t *n, uint16_t type, const uint8_t *at, size_t 
 		uint8_t day[40];
 		size_t first_len = 0;
 		fzn_item_builder_t b;
-		int64_t z = (int64_t)(now(n) / 86400000u) + 719468;
-		int64_t era = z / 146097, doe = z - era * 146097;
-		int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-		int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
-		int d = (int)(doy - (153 * mp + 2) / 5 + 1), m = (int)(mp < 10 ? mp + 3 : mp - 9);
-		int y = (int)(yoe + era * 400 + (m <= 2));
+		int y = 0, m = 0, d = 0;
 
+		/* TODAY WHERE THIS HOST IS, sec 1632's zone, not the UTC day:
+		 * just after midnight east of UTC that was yesterday, and the
+		 * event fell in last week (fuzzypickles, inbox 20261206T2321Z). */
+		fzn_tz_local_date(host_zone(), (int64_t)(now(n) / 1000u), &y, &m, &d);
 		(void)snprintf((char *)day, sizeof(day), "%04d%02d%02d", y, m, d);
 		fzn_item_begin(&b, scratch, sizeof(scratch));
 		fzn_item_add(&b, FZN_EVENT_START, 0, NULL, 0u, day, 8u);

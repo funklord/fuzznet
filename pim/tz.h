@@ -101,6 +101,11 @@ void fzn_tz_free(fzn_tz_t *tz);
 /* The offset east of UTC, and whether it is daylight time, at the instant
  * `utc`. */
 void fzn_tz_offset_at(const fzn_tz_t *tz, int64_t utc, int32_t *utoff, int *isdst);
+/* THE DATE IT IS in `tz` (NULL for UTC) at the instant `utc`, seconds
+ * since 1970: a day as a person there names it, not the UTC day, which
+ * east of UTC is yesterday just after midnight and west of it tomorrow
+ * late in the evening (fuzzypickles, inbox 20261206T2321Z). */
+void fzn_tz_local_date(const fzn_tz_t *tz, int64_t utc, int *year, int *month, int *day);
 
 /* The instant of the wall-clock time `local`, placed as the header says. */
 int64_t fzn_tz_to_utc(const fzn_tz_t *tz, int64_t local);
