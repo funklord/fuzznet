@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  library=128 library_row=129 library_file=130 file=131 file_row=132 remove=133 share=134 shares=135 share_row=136 catalog_add=137 tags=138 tags_page=139 tags_done=140 music=141 music_row=142 photos=143 photo_row=144 sound=145 sound_page=146 sound_done=147
+  library=128 library_row=129 library_file=130 file=131 file_row=132 remove=133 share=134 shares=135 share_row=136 catalog_add=137 tags=138 tags_page=139 tags_done=140 music=141 music_row=142 photos=143 photo_row=144 sound=145 sound_page=146 sound_done=147 music_file=148
 
 struct catalog_add size=36..603
   @0x0000   32        u8         root  big
@@ -80,6 +80,7 @@ struct message size=2..2138
   body case 145: sound file
   body case 146: sound_page tags_page
   body case 147: sound_done sound_done
+  body case 148: music_file library_file
   body case default: error
 
 struct music_row size=71..2136

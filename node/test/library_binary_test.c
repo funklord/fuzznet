@@ -619,6 +619,43 @@ static void test_music_and_photos(void)
 	              && fzn_files_local_message_body_photo_row_view(v, &b) == SITU_OK
 	              && memcmp(fzn_files_local_photo_row_root_ptr(b), photo, 32u) == 0,
 	      "a tune's music video was listed among the photographs");
+
+	/* ONE TUNE BY ITS ROOT, sec 1725: its music row and ok, as the
+	 * catalogue lists it; a photograph, and a root nothing names, ok
+	 * alone. */
+	{
+		uint8_t ask_one[2 + 32] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_MUSIC_FILE };
+		uint8_t nobody[32];
+
+		memset(nobody, 0x5f, sizeof(nobody));
+		memcpy(ask_one + 2, song, 32u);
+		n_said = 0;
+		CHECK(fzn_node_library_binary(&cat, host_a, NULL, NULL, ask_one, sizeof(ask_one), put, NULL)
+		              && n_said == 2u,
+		      "one tune asked by its root was not a row and a STATUS");
+		memcpy(copy, said[0], said_len[0]);
+		situ_msg_init(&m, copy, (uint32_t)said_len[0]);
+		CHECK(fzn_files_local_message_view(&m, 0u, (uint32_t)said_len[0], &v) == SITU_OK
+		              && fzn_files_local_message_validate(v) == SITU_OK
+		              && fzn_files_local_message_body_music_row_view(v, &b) == SITU_OK
+		              && memcmp(fzn_files_local_music_row_root_ptr(b), song, 32u) == 0
+		              && fzn_files_local_music_row_bpm_len(b) == 6u
+		              && fzn_files_local_music_row_title_len(b) == 11u
+		              && fzn_status_read(said[1], said_len[1], &code, &why, &why_len) && code == FZN_STATUS_OK,
+		      "one tune's row was not the catalogue's, its tempo and title with it");
+		memcpy(ask_one + 2, photo, 32u);
+		n_said = 0;
+		CHECK(fzn_node_library_binary(&cat, host_a, NULL, NULL, ask_one, sizeof(ask_one), put, NULL)
+		              && n_said == 1u && fzn_status_read(said[0], said_len[0], &code, &why, &why_len)
+		              && code == FZN_STATUS_OK,
+		      "a photograph asked as a tune was a row, or not a STATUS ok alone");
+		memcpy(ask_one + 2, nobody, 32u);
+		n_said = 0;
+		CHECK(fzn_node_library_binary(&cat, host_a, NULL, NULL, ask_one, sizeof(ask_one), put, NULL)
+		              && n_said == 1u && fzn_status_read(said[0], said_len[0], &code, &why, &why_len)
+		              && code == FZN_STATUS_OK,
+		      "a root nothing names was a row, or not a STATUS ok alone");
+	}
 	fzn_node_catalog_free(&cat);
 }
 

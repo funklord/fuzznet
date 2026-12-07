@@ -5954,15 +5954,15 @@ static void media_each(void *ctx, const uint8_t *msg, size_t len) {
 #undef WORDS
 }
 
-static int media_list(fzn_rpc_t *c, uint8_t op, fzn_rpc_music_list_t *music, fzn_rpc_photo_list_t *photos) {
-	const uint8_t ask[2] = { FZN_CMD_FILES, op };
+static int media_ask(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, fzn_rpc_music_list_t *music,
+                     fzn_rpc_photo_list_t *photos) {
 	struct media_answer a;
 	int text = 0;
 	memset(&a, 0, sizeof a);
 	a.c = c;
 	a.music = music;
 	a.photos = photos;
-	const int rc = fzn_rpc_binary(c, ask, sizeof ask, media_each, &a, &text);
+	const int rc = fzn_rpc_binary(c, ask, ask_len, media_each, &a, &text);
 	if (text) return fail(c, FZN_RPC_ERR_MALFORMED, "this node keeps no music or photo catalogue");
 	if (rc != FZN_RPC_OK) return rc;
 	if (a.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
@@ -5975,9 +5975,22 @@ static int media_list(fzn_rpc_t *c, uint8_t op, fzn_rpc_music_list_t *music, fzn
 	return FZN_RPC_OK;
 }
 
+static int media_list(fzn_rpc_t *c, uint8_t op, fzn_rpc_music_list_t *music, fzn_rpc_photo_list_t *photos) {
+	const uint8_t ask[2] = { FZN_CMD_FILES, op };
+	return media_ask(c, ask, sizeof ask, music, photos);
+}
+
 int fzn_rpc_music_list(fzn_rpc_t *c, fzn_rpc_music_list_t *out) {
 	out->count = 0;
 	return media_list(c, FZN_FILES_LOCAL_OP_MUSIC, out, NULL);
+}
+
+int fzn_rpc_music_one(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], fzn_rpc_music_list_t *out) {
+	uint8_t ask[2 + FZN_RPC_BLOB_HASH_LEN] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_MUSIC_FILE };
+	out->count = 0;
+	if (!root) return fail(c, FZN_RPC_ERR_MALFORMED, "no file named");
+	memcpy(ask + 2, root, FZN_RPC_BLOB_HASH_LEN);
+	return media_ask(c, ask, sizeof ask, out, NULL);
 }
 
 int fzn_rpc_photo_list(fzn_rpc_t *c, fzn_rpc_photo_list_t *out) {

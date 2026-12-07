@@ -33,6 +33,7 @@ enum op : u8 {
 	sound       = 145, // a held tune queued to be heard for its tempo, key and loudness, as `add sound ROOT` (sec 1457)
 	sound_page  = 146, // the held tunes from FROM queued so, as `add sound from N`
 	sound_done  = 147, // an answer: how far the queueing got, and how many wait to be heard
+	music_file  = 148, // one file's music row, by its root, as the music catalogue lists it (sec 1725)
 	default     = error,
 }
 
@@ -41,6 +42,8 @@ struct nothing {
 
 // ROOT the file asked after: its row, as the listing gives it, then a
 // STATUS ok; a STATUS error naming nothing when no live claim names it.
+// As `music_file`, its music_row alone, then a STATUS ok; a STATUS ok
+// alone when the file is not music, or no live claim names it.
 struct library_file {
 	u8   root[32];
 }
@@ -257,6 +260,7 @@ struct message {
 		case op.sound:       file        sound;
 		case op.sound_page:  tags_page   sound_page;
 		case op.sound_done:  sound_done  sound_done;
+		case op.music_file:  library_file music_file;
 		default: error;
 	}
 }

@@ -1443,6 +1443,20 @@ SABOTAGES = [
 		"a re-key's state is said in words, not the node's -- sec 1723",
 	),
 	(
+		"library-music-one-is-the-catalogue",
+		"node/library_binary.c",
+		"\t\treturn answer_music_one(cat, host, file, file_ctx, v, &w);\n",
+		"\t\treturn answer_media(cat, host, file, file_ctx, FZN_FILES_LOCAL_OP_MUSIC, &w);\n",
+		"one tune asked by its root is its row alone, not the whole catalogue; live_catalog w -- sec 1725",
+	),
+	(
+		"library-music-one-not-music",
+		"node/library_binary.c",
+		"\t\tmade = media_row(set, n, &row, FZN_FILES_LOCAL_OP_MUSIC, w);\n",
+		"\t\tmade = media_row(set, n, &row, FZN_FILES_LOCAL_OP_PHOTOS, w);\n",
+		"one tune asked by its root is answered as music -- sec 1725",
+	),
+	(
 		"group-view-water-as-time",
 		"gui/group_view.cpp",
 		"tr(\" -- has %1 of your %2 lines\")",

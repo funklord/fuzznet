@@ -405,6 +405,13 @@ int fzn_rpc_library_trumped(fzn_rpc_t *c, uint8_t (**roots)[FZN_RPC_BLOB_HASH_LE
  * hold that is music, or a photograph, into `out` (released by the
  * matching _release). A node from before answers FZN_RPC_ERR_MALFORMED. */
 int fzn_rpc_music_list(fzn_rpc_t *c, fzn_rpc_music_list_t *out);
+/* ONE TUNE'S ROW, sec 1725: what fzn_rpc_music_list would list for
+ * `root` -- its beat grid, key, loudness, title -- into `out`, count 1, or
+ * count 0 where no live claim names the file or it is not music; released
+ * by fzn_rpc_music_list_release. For a player that wants one tune's facts
+ * without the whole catalogue. A node from before answers
+ * FZN_RPC_ERR_MALFORMED. */
+int fzn_rpc_music_one(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], fzn_rpc_music_list_t *out);
 int fzn_rpc_photo_list(fzn_rpc_t *c, fzn_rpc_photo_list_t *out);
 int fzn_rpc_transfer_list(fzn_rpc_t *c, fzn_rpc_transfer_list_resp_t *out);
 int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out);

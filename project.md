@@ -86725,3 +86725,35 @@ entries.**
   times a healthy make test"; a run now takes about 30 minutes, so an
   entry the GUI tests catch by name read HUNG. It is 3600 s, about
   twice a run.
+
+## 1725. One tune's catalogue facts asked by its root, 2026-12-07 {#music-one}
+
+Status:  settled 2026-12-07
+Decides: music-one
+
+**snurra, inbox 20261207T1815Z**: it now reads a fuzznet tune's beat
+grid, key, loudness and peak, and its title and artist, from
+`fzn_rpc_music_list` (snurra cd56a8b, pinned at 38454f28; a 120 BPM kick
+heard in about 250 ms and read back as 120.00 BPM from 0.248 s). Its one
+wish: no call gives one tune's facts, so each snurra process lists the
+whole music catalogue, 2.6 KB a row, to find one. It also says it writes
+no beat grid as a file of its own -- a fuzznet tune's grid is this
+catalogue's -- so the `.beats` and `.beatmap` endings sec 1472 assumed
+are not snurra's and there is nothing to link from there; and that
+7901c44e took the middle of a file still arriving at 20 % loss from
+9.6-11.7 s to 2.5-6.4 s (four runs).
+
+**Built.** `music_file` (148) on the files' local leg asks one root,
+answered by its `music_row` -- the very row the listing gives -- then
+ok, or ok alone where no live claim names the file or it is not music.
+`fzn_rpc_music_one(c, root, out)` fills the listing's type with one row
+or none. The command line's `music-list --root HEX` lists that tune
+alone. A node from before refuses the op, which the client says as
+FZN_RPC_ERR_MALFORMED; the contract check names it breaking for an old
+receiver, as every new op is (sec 924: wire changes are free).
+
+**Tests:** `library_binary_test` (136): the song asked by its root, its
+row and its tempo and title; a photograph and a root nothing names, ok
+alone. `live_catalog` w: `music-list --root` on the clip lists it alone,
+and says a root nothing names is no music -- the command line from
+before, which listed everything, failed it. Sabotage: two entries.

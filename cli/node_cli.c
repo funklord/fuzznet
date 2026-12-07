@@ -221,10 +221,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 holds, with how many hold each and whether this one does)\n"
 	      "  library-show --root HEX                      (one file: what it is, whether this\n"
 	      "                 host holds it, and the key of every host that claims it)\n"
-	      "  music-list                                   (the music your hosts hold, by\n"
+	      "  music-list [--root HEX]                      (the music your hosts hold, by\n"
 	      "                 album: what each file says of itself, its length, and where\n",
 	      out);
-	fputs("                 it is)\n"
+	fputs("                 it is; one tune alone with --root)\n"
 	      "  photo-list                                   (the photographs and a phone's\n"
 	      "                 videos, by when taken: size, camera and where, if said)\n"
 	      "  library-read-tags                            (read what each held file says\n"
@@ -1375,9 +1375,16 @@ static const char *said(const char *s, const char *fallback, char *out, size_t c
  * where it is not the album's, and tempo and key where heard. Play one
  * with library-play --root.
  */
-static int do_music_list(void) {
+static int do_music_list(const char *root_hex) {
 	static fzn_rpc_music_list_t list;
-	const int rc = fzn_rpc_music_list(&g_call, &list);
+	uint8_t root[32];
+	/* ONE TUNE BY --root, sec 1725: its line alone, asked of the node by
+	 * its root rather than found in the whole catalogue. */
+	if (root_hex && hex_decode(root_hex, root, sizeof(root)) != 0) {
+		say("music-list --root takes a file's root, 64 hex chars\n");
+		return 1;
+	}
+	const int rc = root_hex ? fzn_rpc_music_one(&g_call, root, &list) : fzn_rpc_music_list(&g_call, &list);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	qsort(list.entries, list.count, sizeof list.entries[0], music_order);
 	char a[2 * 256 + 1], b[2 * 256 + 1], len[24];
@@ -1404,7 +1411,7 @@ static int do_music_list(void) {
 		print_hex(e->root, sizeof e->root);
 		printf("\n");
 	}
-	if (list.count == 0) printf("no music in the library\n");
+	if (list.count == 0) printf(root_hex ? "that file is not music in the library\n" : "no music in the library\n");
 	fzn_rpc_music_list_release(&list);
 	return 0;
 }
@@ -5441,7 +5448,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);
 	if (strcmp(cmd, "library-list") == 0) return do_library_list();
-	if (strcmp(cmd, "music-list") == 0) return do_music_list();
+	if (strcmp(cmd, "music-list") == 0) return do_music_list(o->root);
 	if (strcmp(cmd, "photo-list") == 0) return do_photo_list();
 	if (strcmp(cmd, "library-read-tags") == 0) return do_library_read_tags();
 	if (strcmp(cmd, "library-duplicates") == 0) return do_library_duplicates();

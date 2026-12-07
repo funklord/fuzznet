@@ -509,6 +509,43 @@ static int answer_media(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_
 	return status(w->put, w->ctx, FZN_STATUS_OK, NULL);
 }
 
+/* ONE FILE'S MUSIC ROW, sec 1725: what the music catalogue lists for one
+ * root, asked by a player that wants one tune's beat grid, key and
+ * loudness without the whole catalogue -- snurra's wish, each process
+ * listing 2.6 KB a row to find one. A music_row then ok; ok alone when
+ * no live claim names the file, or it is not music. */
+static int answer_music_one(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_node_library_file_t file,
+                            void *file_ctx, situ_view_t v, struct rows *w)
+{
+	fzn_catalog_assertion_t *set;
+	fzn_node_library_row_t row;
+	situ_view_t body;
+	const uint8_t *root;
+	size_t n, i;
+	int live = 0, made;
+
+	if (fzn_files_local_message_body_music_file_view(v, &body) != SITU_OK)
+		return status(w->put, w->ctx, FZN_STATUS_MALFORMED, "not a library request");
+	root = fzn_files_local_library_file_root_ptr(body);
+	n = fzn_node_catalog_count_of(cat, root);
+	if (!n)
+		return status(w->put, w->ctx, FZN_STATUS_OK, NULL);
+	if (!(set = malloc(n * sizeof(*set))))
+		return status(w->put, w->ctx, FZN_STATUS_ERROR, "the catalogue did not list");
+	n = fzn_node_catalog_assertions(cat, root, set, n);
+	for (i = 0; i < n && !live; i++)
+		live = set[i].live != 0;
+	made = 0;
+	if (live) {
+		row_of(set, n, root, host, file, file_ctx, &row);
+		made = media_row(set, n, &row, FZN_FILES_LOCAL_OP_MUSIC, w);
+	}
+	free(set);
+	if (made < 0)
+		return status(w->put, w->ctx, FZN_STATUS_ERROR, "the catalogue did not list");
+	return status(w->put, w->ctx, FZN_STATUS_OK, NULL);
+}
+
 int fzn_node_library_binary(const fzn_node_catalog_t *cat, const uint8_t *host,
                             fzn_node_library_file_t file, void *file_ctx, const uint8_t *msg,
                             size_t len, fzn_node_library_put_t put, void *put_ctx)
@@ -531,6 +568,8 @@ int fzn_node_library_binary(const fzn_node_catalog_t *cat, const uint8_t *host,
 		return answer_one(cat, host, file, file_ctx, v, &w);
 	if (op == FZN_FILES_LOCAL_OP_MUSIC || op == FZN_FILES_LOCAL_OP_PHOTOS)
 		return answer_media(cat, host, file, file_ctx, op, &w);
+	if (op == FZN_FILES_LOCAL_OP_MUSIC_FILE)
+		return answer_music_one(cat, host, file, file_ctx, v, &w);
 	if (op != FZN_FILES_LOCAL_OP_LIBRARY)
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a library request");
 	/* A ROW EACH, then a STATUS ok: an ended list told from a cut one. */

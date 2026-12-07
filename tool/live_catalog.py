@@ -34,7 +34,9 @@ with a grant it can pass on, pulling from A.
        it, says one, and B lists the clip by it; B says a newer one, and A
        lists that; A takes the words back, and both list the file's own
        title again; a word on what is no label, a time taken that is no
-       time (sec 1718), and on a file nobody names, refused
+       time (sec 1718), and on a file nobody names, refused; `music-list
+       --root` lists the clip alone, and says a root nothing names is no
+       music (sec 1725)
     g  A makes a group; B, holding none, learns it from its sibling at its
        next round, with the same members (sec 626)
     l  A catalogues 400 files of three names, past the 1024 entries a table
@@ -402,9 +404,20 @@ def main(argv):
 					reply = ask(socks["a"], line)
 					if reply.startswith("ok"):
 						raise failed("w: %r answered %r" % (line, reply))
+				# ONE TUNE BY ITS ROOT, sec 1725: its line alone; a root
+				# nothing names, no line and said so.
+				one = subprocess.run([cli, "music-list", "--root", clip_root, "--node-socket", socks["a"]],
+				                     capture_output=True, text=True, timeout=30)
+				lines = [l for l in one.stdout.splitlines() if l.startswith("  ")]
+				if one.returncode or len(lines) != 1 or clip_root not in lines[0] or " Original  " not in lines[0]:
+					raise failed("w: music-list --root answered %r %r" % (one.returncode, one.stdout))
+				none = subprocess.run([cli, "music-list", "--root", "5f" * 32, "--node-socket", socks["a"]],
+				                      capture_output=True, text=True, timeout=30)
+				if none.returncode or "not music" not in none.stdout:
+					raise failed("w: music-list --root of nothing answered %r %r" % (none.returncode, none.stdout))
 				print("livecheck: w: a word given where the file is not held stood at both hosts, a newer "
 				      "one from the other host stood over it, taken back the tags' title again; four "
-				      "bad words refused")
+				      "bad words refused; the tune asked by its root alone, a root nothing names said so")
 
 			# g: a group made at A, learned by its sibling B (sec 626).
 			# ITS ID ANSWERED, sec 648.

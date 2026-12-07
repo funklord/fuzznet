@@ -44,6 +44,7 @@ typedef enum fzn_files_local_op {
 	FZN_FILES_LOCAL_OP_SOUND = 145,
 	FZN_FILES_LOCAL_OP_SOUND_PAGE = 146,
 	FZN_FILES_LOCAL_OP_SOUND_DONE = 147,
+	FZN_FILES_LOCAL_OP_MUSIC_FILE = 148,
 } fzn_files_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -71,6 +72,7 @@ static inline int fzn_files_local_op_is_known(fzn_files_local_op_t value)
 	case FZN_FILES_LOCAL_OP_SOUND:
 	case FZN_FILES_LOCAL_OP_SOUND_PAGE:
 	case FZN_FILES_LOCAL_OP_SOUND_DONE:
+	case FZN_FILES_LOCAL_OP_MUSIC_FILE:
 		return 1;
 	default:
 		return 0;
@@ -4340,7 +4342,7 @@ static inline fzn_files_local_op_t fzn_files_local_message_op_get(situ_view_t vi
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 2136) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `library`, `library_row`, `library_file`, `file`, `file_row`, `remove`, `share`, `shares`, `share_row`, `catalog_add`, `tags`, `tags_page`, `tags_done`, `music`, `music_row`, `photos`, `photo_row`, `sound`, `sound_page`, `sound_done` is
+/** `body` is a variant: exactly one of `library`, `library_row`, `library_file`, `file`, `file_row`, `remove`, `share`, `shares`, `share_row`, `catalog_add`, `tags`, `tags_page`, `tags_done`, `music`, `music_row`, `photos`, `photo_row`, `sound`, `sound_page`, `sound_done`, `music_file` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4812,6 +4814,21 @@ static inline situ_err_t fzn_files_local_message_body_sound_done_view(situ_view_
 	return situ_view_sub(view, 2u, FZN_FILES_LOCAL_SOUND_DONE_SIZE_FIXED, out);
 }
 
+/** message.body.music_file, present when the discriminant selects `op.music_file`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_files_local_message_body_music_file_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_files_local_message_op_get(view) != 148u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_FILES_LOCAL_LIBRARY_FILE_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -4989,6 +5006,13 @@ static inline situ_err_t fzn_files_local_message_required(const uint8_t *data, u
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_files_local_message_op_get(view) == 148u) {
+			e = fzn_files_local_library_file_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -5046,6 +5070,7 @@ situ_err_t fzn_files_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_FILES_LOCAL_MESSAGE_BODY_SOUND_CHECK 20u
 #define FZN_FILES_LOCAL_MESSAGE_BODY_SOUND_PAGE_CHECK 21u
 #define FZN_FILES_LOCAL_MESSAGE_BODY_SOUND_DONE_CHECK 22u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_MUSIC_FILE_CHECK 23u
 
 #ifdef __cplusplus
 }
