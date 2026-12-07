@@ -86565,3 +86565,29 @@ photograph; a scan said at no time given one, listed in its month; opened
 again at that time; the file's own taken back to. `live_catalog` w: a
 time taken that is no time refused. Rendered at 320 px and looked at.
 Sabotage: four entries, each caught.
+
+## 1719. Governance rows whole at a phone's width; hiding and disabling, 2026-12-07 {#rows-whole}
+
+Status:  settled 2026-12-07
+Decides: rows-whole
+
+**fuzzypickles' look at 320 dp** (inbox 20261207T1431Z, at their
+a0467e77): the Estate page's Roots row read "75f8b23f11612669...  (this
+host acts as" and stopped -- the governance view's lists neither wrapped
+nor elided, and the Re-keys rows ran off the same way in this tree's own
+picture of sec 1716. Every list there (roots, votes, setting votes,
+re-keys, staged changes) now wraps at its spaces and never scrolls
+sideways. `governance_view_test` (33): at 320 px every Roots and Re-keys
+row lies within its list; with the change taken out it fails.
+Sabotage: one entry, caught.
+
+**When a control goes, and when it only goes grey** -- the rule the GUI
+passes of secs 1705 and 1710 have followed, written down: **a row tied to
+something absent is hidden** (a Stop beside work that is not running, a
+contact's location-sharing row while no active contact is chosen, sec
+1557); **a single action that cannot act now is disabled, not hidden**
+(Get it for a file held here, Adjust date with no photograph chosen), so
+the person learns where it is before needing it. The KDE and Apple
+interface guidelines both say so: a control that vanishes leaves a layout
+that shifts and an action nobody finds. Walked over the views this run:
+no single action is hidden.

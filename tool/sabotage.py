@@ -23919,6 +23919,13 @@ SABOTAGES = [
 		"a word given on a held file names its host a holder after the copy goes -- live_catalog d, sec 1715",
 	),
 	(
+		"governance-rows-unwrapped",
+		"gui/governance_view.cpp",
+		"\t\tl->setWordWrap(true);\n",
+		"\t\tl->setWordWrap(false);\n",
+		"a governance row runs past its list at 320 px, its end lost -- governance_view_test, sec 1719",
+	),
+	(
 		"duplicates-removed-unasked",
 		"node/daemon.c",
 		"|| (mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)\n",

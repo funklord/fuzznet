@@ -346,6 +346,33 @@ int main(int argc, char **argv)
 	              && asked_count(QStringLiteral("set preset vault")) == 1,
 	      "choosing a profile did not ask the node");
 
+	/* ---- EVERY ROW WHOLE AT 320 px (fuzzypickles' 20261207T1431Z): the
+	 * Roots row was cut at "(this host acts as"; each row now wraps
+	 * within its list. */
+	{
+		QTabWidget *tabs = view.findChild<QTabWidget *>();
+		bool whole = tabs != nullptr;
+
+		view.resize(320, 700);
+		view.show();
+		for (int tab : { 0, 2 }) {
+			QListWidget *list = tab ? view.successions_list() : view.roots_list();
+
+			if (!tabs)
+				break;
+			tabs->setCurrentIndex(tab);
+			QCoreApplication::processEvents();
+			for (int r = 0; r < list->count(); r++)
+				whole = whole && list->visualItemRect(list->item(r)).width() <= list->viewport()->width()
+				        && list->visualItemRect(list->item(r)).height() > 0;
+			whole = whole && list->count() > 0;
+		}
+		CHECK(whole, "a governance row ran past its list's width at 320 px");
+		if (tabs)
+			tabs->setCurrentIndex(0);
+		view.hide();
+	}
+
 	fzn_test_shot(&view, "governance_view");
 
 	/* ---- A NODE THAT DOES NOT ANSWER SAYS SO, in each part. */

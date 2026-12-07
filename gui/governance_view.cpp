@@ -237,6 +237,15 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	m_successions->setAccessibleName(QStringLiteral("Re-keys"));
 	m_staged->setAccessibleName(QStringLiteral("Staged changes"));
 	m_presets->setAccessibleName(QStringLiteral("Profile"));
+	/* EVERY ROW WHOLE AT A PHONE'S WIDTH: a row that neither wraps nor
+	 * elides lost its end -- "(this host acts as" at 320 dp (fuzzypickles,
+	 * inbox 20261207T1431Z) -- so each wraps at its spaces, and no list
+	 * scrolls sideways for a row that would not. */
+	for (QListWidget *l : { m_roots, m_votes, m_setting_votes, m_successions, m_staged }) {
+		l->setWordWrap(true);
+		l->setResizeMode(QListView::Adjust);
+		l->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	}
 
 	connect(m_add_root, &QPushButton::clicked, this, [this]() { add_root(); });
 	connect(m_remove_root, &QPushButton::clicked, this, [this]() { remove_root(); });
