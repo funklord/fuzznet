@@ -19972,8 +19972,8 @@ SABOTAGES = [
 	(
 		"import-page-never-ends",
 		"notes/import.c",
-		"\tif (run->batch && at - run->from >= run->batch) {\n",
-		"\tif (run->batch && at - run->from >= run->batch + 1000u) {\n",
+		"\t    && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from))) {\n",
+		"\t    && (at - run->from >= run->batch + 1000u || (run->budget && run->kept >= run->budget && at > run->from))) {\n",
 		"an import runs past its page and holds the host to the end of the export -- sec 991",
 	),
 	(
@@ -23552,6 +23552,27 @@ SABOTAGES = [
 		"\tif (silent_peer(&loop_pulls[i]))\n\t\treturn (size_t)snprintf(reply, cap, \"error the host did not answer its last rounds\\n\");\n",
 		"",
 		"a call to a sibling switched off holds the asker the whole 3 s -- sec 1710",
+	),
+	(
+		"import-page-ignores-bytes",
+		"notes/import.c",
+		"\t    && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from))) {\n",
+		"\t    && (at - run->from >= run->batch)) {\n",
+		"an import page keeps gigabytes of attachments in one request -- sec 1711",
+	),
+	(
+		"import-keeps-outside-page",
+		"node/notes.c",
+		"\tif (!fzn_notes_import_in_page(k->run))\n\t\treturn 0;\n",
+		"",
+		"every import page puts again the attachments of every mail before it -- sec 1711",
+	),
+	(
+		"import-next-overwritten",
+		"notes/import.c",
+		"\tif (run->stopped)\n\t\treturn -1;\n\tif (at < run->from)\n",
+		"\tif (at < run->from)\n",
+		"a stopped import page names a NEXT past mails it never took -- sec 1711",
 	),
 	(
 		"search-view-phone-when-kept",

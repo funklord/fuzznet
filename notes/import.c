@@ -769,16 +769,31 @@ fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes
 
 /* ---- the run ------------------------------------------------------------- */
 
+int fzn_notes_import_in_page(const fzn_notes_import_run_t *run)
+{
+	const size_t at = run->seen;
+
+	if (run->stopped || at < run->from)
+		return 0;
+	return !(run->batch
+	         && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from)));
+}
+
 /* WHETHER THIS ENTRY IS IN THE PAGE, sec 991: 1 to take it, 0 to pass it
  * over, -1 past the page -- the run then stops. */
 static int in_page(fzn_notes_import_run_t *run)
 {
 	size_t at = run->seen++;
 
+	/* STOPPED ALREADY: NEXT stays the entry it stopped before. */
+	if (run->stopped)
+		return -1;
 	if (at < run->from)
 		return 0;
-	if (run->batch && at - run->from >= run->batch) {
+	if (run->batch
+	    && (at - run->from >= run->batch || (run->budget && run->kept >= run->budget && at > run->from))) {
 		run->stopped = 1;
+		run->next = at;
 		return -1;
 	}
 	return 1;

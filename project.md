@@ -86241,3 +86241,28 @@ its counts and refused names and where to go on, as the folder's export
 has (`fzn_rpc_notes_folder_write_page`); `fzn_rpc_notes_import` loops it
 as before. `rpc_test`: each page's own counts and where to go on, and a
 page that goes back refused.
+
+## 1711. An import page bounded by the bytes it keeps, and keeping only its own, 2026-12-07
+
+A mail's attachment is set aside as a file (sec 1640), each put whole inside
+the import page's request. A page was 256 entries, and a folder of exported
+`.eml` files with photos -- each up to 16 MiB -- could keep gigabytes in one
+request, the node answering nobody and the notebook's step (sec 1710) as
+long. **Built:** a page also ends once 32 MiB of parts have been kept in it
+(`FZN_NODE_NOTES_IMPORT_BYTES`, one entry taken at least), NEXT naming the
+entry it stopped before; the node's part keeper counts what it keeps.
+
+**And a fault found by counting:** an mbox is read whole on every page, and
+a mail's parts were kept as it was split -- before anything asked whether
+the page takes it -- so every page put again the attachments of every mail
+before it: quadratic puts, and blobs no note names. A mail's parts are now
+kept only when this page takes it (`fzn_notes_import_in_page`, asked before
+the keep). A stopped page also keeps the place it stopped, where each later
+entry had written its own over it.
+
+**Not yet:** a mail already held from an earlier import still has its parts
+put again before it is recognised as held -- the same waste on a re-import.
+
+`notes_test` (1038): three photo mails with the budget a byte, a page each,
+NEXT 1, 2, 0, three parts kept; the default, one page. Sabotage: three
+entries, and the old page bound's re-spelled, all caught.

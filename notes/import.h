@@ -181,6 +181,14 @@ typedef struct fzn_notes_import_run {
 	 * the same place again. */
 	size_t from, batch, seen;
 	int stopped;
+	/* AND BY THE BYTES IT KEPT, sec 1711: a page also ends once `budget`
+	 * bytes of mail parts have been kept in it (0 for no bound), one entry
+	 * taken at least -- a folder of mails with photos put gigabytes in one
+	 * page's request, 256 entries each up to 16 MiB. `kept` counts them;
+	 * `next` is the entry a stopped page ended before, the FROM to ask
+	 * with next. */
+	uint64_t kept, budget;
+	size_t next;
 	int in_take; /* a refusal from inside a take is that entry's, not another */
 	/* TOLD OF EACH NOTE MADE, by its new id and the entry it was made
 	 * from, or NULL: a mail another client had read is marked read here
@@ -188,6 +196,12 @@ typedef struct fzn_notes_import_run {
 	void (*made)(void *ctx, const fzn_notes_import_entry_t *entry, const uint8_t id[FZN_TREE_ID_LEN]);
 	void *made_ctx;
 } fzn_notes_import_run_t;
+
+/* WHETHER THE NEXT ENTRY IS ONE THIS PAGE TAKES, sec 1711, asked before
+ * its parts are kept: a mail before the page, or past it, keeps none --
+ * an mbox is read whole on every page, and each page put again the
+ * attachments of every mail before it. Counts nothing. */
+int fzn_notes_import_in_page(const fzn_notes_import_run_t *run);
 
 /* The parser callback: create one note under the run's folder -- its content
  * sealed by the author, as every note's is since sec 514 -- unless an earlier

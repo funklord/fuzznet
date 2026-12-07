@@ -3352,6 +3352,28 @@ static void import_ics_file(fzn_notes_import_run_t *run, const char *path, const
 	free(ics);
 }
 
+/* A PART KEPT, ITS BYTES COUNTED against the page's budget, sec 1711. */
+struct kept_counted {
+	fzn_notes_import_run_t *run;
+	fzn_mail_keep_fn keep;
+	void *ctx;
+};
+
+static int keep_counted(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len)
+{
+	struct kept_counted *k = (struct kept_counted *)ctx;
+	int r;
+
+	/* NOT FOR A MAIL OUTSIDE THE PAGE, which is passed over unmade: its
+	 * parts were put again on every page after the one that took it. */
+	if (!fzn_notes_import_in_page(k->run))
+		return 0;
+	r = k->keep(k->ctx, body, len, name, cap, name_len);
+	if (r)
+		k->run->kept += len;
+	return r;
+}
+
 /* Mail in a directory -- one `.eml` a message, or an `.mbox` of many --
  * refused by its file as a calendar is, sec 1636. */
 static void import_mail_file(fzn_node_notes_t *n, fzn_notes_import_run_t *run, const char *path, const char *name)
@@ -3365,8 +3387,12 @@ static void import_mail_file(fzn_node_notes_t *n, fzn_notes_import_run_t *run, c
 		                        (const uint8_t *)name, strlen(name));
 		return;
 	}
-	(void)fzn_notes_import_mail(mail, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run, n->keep_part,
-	                            n->part_ctx);
+	{
+		struct kept_counted counted = { run, n->keep_part, n->part_ctx };
+
+		(void)fzn_notes_import_mail(mail, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run,
+		                            n->keep_part ? keep_counted : NULL, &counted);
+	}
 	free(mail);
 }
 
@@ -3463,6 +3489,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		}
 	}
 	run.batch = n->import_batch ? n->import_batch : FZN_NODE_NOTES_IMPORT_BATCH;
+	run.budget = n->import_budget ? n->import_budget : FZN_NODE_NOTES_IMPORT_BYTES;
 	run.made = mail_made;
 	run.made_ctx = n;
 	/* AN ABSOLUTE PATH ONLY, sec 662. */
@@ -3589,7 +3616,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	}
 	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
 	             run.undated, run.refused, run.pending, run.attached, run.updated,
-	             run.stopped ? run.from + run.batch : (size_t)0);
+	             run.stopped ? run.next : (size_t)0);
 	if (k < 0 || (size_t)k >= limit)
 		return 0;
 	/* THE NAMES AS FAR AS THERE IS ROOM; the count above is all of them. */

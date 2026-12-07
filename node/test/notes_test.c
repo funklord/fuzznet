@@ -3341,6 +3341,60 @@ static void test_import_vcard(void)
 		parts_n = 0;
 		CHECK(unlink(big_path) == 0 && unlink(out_path) == 0, "cleanup: big mail");
 	}
+	/* A PAGE ENDED BY THE BYTES IT KEPT, sec 1711: three mails with a
+	 * photo each, the budget a byte -- a page a mail, NEXT 1, 2 and then 0,
+	 * all three imported, each photo kept; at the default budget, one page. */
+	{
+		static char box[1200 * 1024];
+		char box_path[96], bline[256], into[65];
+		size_t len = 0, k, m;
+		int bfd;
+
+		for (m = 0; m < 3u; m++) {
+			len += (size_t)snprintf(box + len, sizeof(box) - len,
+			                        "From grace@example.org Wed Dec  4 12:00:00 2024\r\n"
+			                        "From: Grace Hopper <grace@example.org>\r\nSubject: Photos %zu\r\n"
+			                        "Message-ID: <photos%zu@example.org>\r\n"
+			                        "Content-Type: multipart/mixed; boundary=\"cut\"\r\n\r\n"
+			                        "--cut\r\nContent-Type: text/plain\r\n\r\nPhotos, part %zu.\r\n"
+			                        "--cut\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: base64\r\n"
+			                        "Content-Disposition: attachment; filename=p%zu.jpg\r\n\r\n",
+			                        m, m, m, m);
+			for (k = 0; k < 4400u; k++) {
+				memcpy(box + len, "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAx\r\n", 74u);
+				len += 74u;
+			}
+			len += (size_t)snprintf(box + len, sizeof(box) - len, "--cut--\r\n\r\n");
+		}
+		snprintf(box_path, sizeof(box_path), "/tmp/fzn-notes-box-XXXXXX");
+		bfd = mkstemp(box_path);
+		CHECK(bfd >= 0 && close(bfd) == 0 && put_file(box_path, box, len), "fixture: an mbox of three photo mails");
+		snprintf(bline, sizeof(bline), "add folder %s photos", folder);
+		CHECK(ask(bline) == FZN_REPLY_OK, "fixture: a folder for them");
+		take_id(into);
+		notes.keep_part = part_keep;
+		notes.fetch_part = part_fetch;
+		notes.import_budget = 1u;
+		parts_n = 0;
+		snprintf(bline, sizeof(bline), "add import %s %s", into, box_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 1"), "a page past its budget did not end after one mail");
+		snprintf(bline, sizeof(bline), "add import %s 1 %s", into, box_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 2"), "the second page did not take the second mail alone");
+		snprintf(bline, sizeof(bline), "add import %s 2 %s", into, box_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 0") && parts_n == 3u,
+		      "the last page did not end the import, or a photo was not kept");
+		/* AT THE DEFAULT, the same three in one page, held already. */
+		notes.import_budget = 0u;
+		snprintf(bline, sizeof(bline), "add import %s %s", into, box_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 3 0 0 0 0 0 0"),
+		      "at the default budget three small mails were not one page");
+		for (k = 0; k < parts_n; k++)
+			free(parts_kept[k]);
+		parts_n = 0;
+		notes.keep_part = NULL;
+		notes.fetch_part = NULL;
+		CHECK(unlink(box_path) == 0, "cleanup: the mbox");
+	}
 	/* A NEW EVENT, sec 1628: `add event`, on today's date, all day; a text
 	 * that is no event refused. */
 	{

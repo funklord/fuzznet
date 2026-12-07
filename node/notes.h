@@ -139,6 +139,8 @@ struct fzn_node_records;
  * calendar, 16 MiB. A file past either is refused and named, not cut. */
 #define FZN_NODE_NOTES_IMPORT_FILE_MAX (1024u * 1024u)
 #define FZN_NODE_NOTES_IMPORT_ICS_MAX (16u * 1024u * 1024u)
+/* A page's mail parts kept, sec 1711: 32 MiB, under a second's puts. */
+#define FZN_NODE_NOTES_IMPORT_BYTES (32u * 1024u * 1024u)
 
 /* HOW MANY NOTES ONE `add import` TAKES, sec 991: an import of 8000 ran to
  * its end in one request and the host answered nobody for 23 s; a page
@@ -214,6 +216,9 @@ typedef struct fzn_node_notes {
 	/* Notes one `add import` takes, sec 991: 0 for
 	 * FZN_NODE_NOTES_IMPORT_BATCH; a suite gives fewer. */
 	size_t import_batch;
+	/* THE BYTES OF MAIL PARTS a page keeps before it ends, sec 1711; 0 for
+	 * FZN_NODE_NOTES_IMPORT_BYTES, so a suite can make it small. */
+	uint64_t import_budget;
 	/* A MAIL's PARTS AS FILES, sec 1640: set aside when a message is past
 	 * what a note holds, and fetched back by `get note ID message`. NULL,
 	 * such a message is refused as too long. Each part's name is its
