@@ -3388,6 +3388,9 @@ static void test_import_vcard(void)
 		snprintf(bline, sizeof(bline), "add import %s %s", into, box_path);
 		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "0 3 0 0 0 0 0 0"),
 		      "at the default budget three small mails were not one page");
+		/* HELD ALREADY, NOTHING SET ASIDE AGAIN (sec 1711): the re-import
+		 * kept no part -- each would be a file no note names. */
+		CHECK(parts_n == 3u, "a re-imported mail held already had its parts put again");
 		for (k = 0; k < parts_n; k++)
 			free(parts_kept[k]);
 		parts_n = 0;

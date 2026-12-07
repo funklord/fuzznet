@@ -23575,6 +23575,13 @@ SABOTAGES = [
 		"a stopped import page names a NEXT past mails it never took -- sec 1711",
 	),
 	(
+		"import-held-mail-rekept",
+		"notes/import.c",
+		"\t\t\tif (held >= 0)\n\t\t\t\treturn held;\n",
+		"\t\t\t(void)held;\n",
+		"a re-imported mail held already has its attachments put again -- sec 1711",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

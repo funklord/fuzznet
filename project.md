@@ -86260,8 +86260,12 @@ kept only when this page takes it (`fzn_notes_import_in_page`, asked before
 the keep). A stopped page also keeps the place it stopped, where each later
 entry had written its own over it.
 
-**Not yet:** a mail already held from an earlier import still has its parts
-put again before it is recognised as held -- the same waste on a re-import.
+**And a mail already held** from an earlier import had its parts put again
+before the take recognised it -- a weekly export re-imported left every
+attachment as a file nothing names. The import now asks of the raw
+message, by its Message-ID and subject as the take compares them, before
+any part is kept, and counts it held where the take would; a mail with
+no Message-ID goes on as before.
 
 `notes_test` (1038): three photo mails with the budget a byte, a page each,
 NEXT 1, 2, 0, three parts kept; the default, one page. Sabotage: three

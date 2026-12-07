@@ -650,6 +650,42 @@ fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes
  * aside -- the node's file import's, 16 MiB. */
 #define MAIL_MAX (16u * 1024u * 1024u)
 
+static int imported_before(const fzn_notes_import_run_t *run, const fzn_notes_import_entry_t *e,
+                           uint8_t update_id[FZN_TREE_ID_LEN]);
+static int in_page(fzn_notes_import_run_t *run);
+
+/* A MAIL HELD ALREADY, known before its parts are kept, sec 1711: a
+ * re-imported export put every attachment again before the take found the
+ * mail held by its Message-ID, and the files were left with nothing naming
+ * them. Asked of the raw message, as the take compares it; counted where
+ * the take would count it. -1 not held (go on as before), 0 held, 1 held
+ * and past the page (stop). */
+static int mail_held(fzn_notes_import_run_t *run, const uint8_t *msg, size_t len, const char *subject_text,
+                     size_t subject_len)
+{
+	fzn_notes_import_entry_t e;
+	uint8_t id[FZN_TREE_ID_LEN];
+	char mid[1024];
+	size_t mid_n = 0;
+	int page;
+
+	if (!run || !run->author || !fzn_mail_message_id(msg, len, mid, sizeof(mid), &mid_n))
+		return -1;
+	memset(&e, 0, sizeof(e));
+	e.content_type = FZN_NOTE_TYPE_MAIL;
+	e.text = msg;
+	e.text_len = len;
+	/* TITLED AS THE TAKE TITLES IT, by its subject. */
+	e.title = (const uint8_t *)subject_text;
+	e.title_len = title_cut(e.title, subject_len < FZN_NOTE_TITLE_MAX ? subject_len : FZN_NOTE_TITLE_MAX);
+	if (imported_before(run, &e, id) != 1)
+		return -1;
+	page = in_page(run);
+	if (page > 0)
+		run->already++;
+	return page < 0;
+}
+
 static int mail_one(const uint8_t *msg, size_t len, fzn_notes_import_fn fn, void *ctx,
                     fzn_notes_import_refused_fn refused, void *refused_ctx, fzn_mail_keep_fn keep, void *keep_ctx)
 {
@@ -675,6 +711,13 @@ static int mail_one(const uint8_t *msg, size_t len, fzn_notes_import_fn fn, void
 	}
 	if (len > FZN_NOTE_TEXT_MAX) {
 		size_t split_len = 0, parts = 0;
+
+		/* HELD ALREADY: counted, nothing set aside again (sec 1711). */
+		if (fn == fzn_notes_import_take) {
+			const int held = mail_held((fzn_notes_import_run_t *)ctx, msg, len, subject, subject_n);
+			if (held >= 0)
+				return held;
+		}
 
 		/* PAST A NOTE: the attachments set aside, the rest kept. */
 		if (!keep || !fzn_mail_split(msg, len, keep, keep_ctx, split, sizeof(split), &split_len, &parts) || !parts) {
