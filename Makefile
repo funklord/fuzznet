@@ -115,6 +115,11 @@ ifeq ($(SANITIZE),1)
 # listing them twice put every one of them on the command line twice.
 CFLAGS  := -Og -g -fsanitize=address,undefined -fno-omit-frame-pointer \
            -fno-sanitize-recover=all
+# THE SYSTEM'S OWN LEAKS passed over, by module, sec 1712: a GPU driver
+# probed by Qt Multimedia, libdrm and libdbus, none of them ours. Set only
+# where the caller has not, so a run asking for more keeps its own.
+LSAN_OPTIONS ?= suppressions=$(CURDIR)/tool/lsan.supp:print_suppressions=0
+export LSAN_OPTIONS
 endif
 # Split, because generated and vendored sources need one half and not the
 # other. CFLAGS_WARN is about OUR source; everything else in CFLAGS is about

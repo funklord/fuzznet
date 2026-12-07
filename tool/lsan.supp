@@ -1,0 +1,9 @@
+# LEAKS THAT ARE NOT OURS, sec 1712: allocations the system's drivers make
+# as Qt Multimedia's FFmpeg backend probes them (cuInit by way of libavutil,
+# drmGetVersion) and libdbus's connection state, held for the process's life
+# and never freed by their libraries. Each names a module, so a leak with
+# any of these in its stack is passed over and every other is still
+# reported; a leak of fuzznet's carries none of them.
+leak:libcuda.so
+leak:libdrm.so
+leak:libdbus-1.so

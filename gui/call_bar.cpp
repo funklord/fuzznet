@@ -110,6 +110,11 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 
 fzn_call_bar::~fzn_call_bar()
 {
+	/* THE VIDEO IS NO QObject, so `this` as its owner frees nothing: let
+	 * go here, its channel closed and its camera with it, before the
+	 * widget's children go. Unfreed, a bar closed mid-call held the
+	 * node's media channel open (found by sancheck, sec 1712). */
+	delete m_video;
 	delete m_audio;
 	delete m_rpc;
 }

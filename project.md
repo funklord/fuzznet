@@ -86270,3 +86270,33 @@ no Message-ID goes on as before.
 `notes_test` (1038): three photo mails with the budget a byte, a page each,
 NEXT 1, 2, 0, three parts kept; the default, one page. Sabotage: three
 entries, and the old page bound's re-spelled, all caught.
+
+## 1712. The call bar lets its video go, and the system's leaks are named, 2026-12-07 {#call-bar-video-freed}
+
+Status:  settled 2026-12-07
+Decides: call-bar-video-freed
+
+**Found by `make sancheck`**, run after the stepped put and check (secs
+1707-1710) to see what state kept across steps had done: those passed,
+and `call_bar_test` failed on a leak older than them. `fzn_call_video`
+is no `QObject`; the bar made it with itself as its owner, which frees
+nothing, and its destructor never ran -- so a bar closed with a video
+call up left the node's media channel open and the camera feed running
+until the process ended. The bar's destructor now deletes it first,
+before the widget's children go, the camera with it.
+
+**The same run's other leaks were not ours**: a GPU driver's `cuInit`,
+reached through libavutil as Qt Multimedia's FFmpeg backend probes the
+hardware, `drmGetVersion`, and libdbus's connection state -- each
+allocated once, held for the process's life. `tool/lsan.supp` names the
+three modules, and a `SANITIZE=1` build exports it as `LSAN_OPTIONS`
+where the caller has set none. A module rather than a function, so a
+driver's internals need no listing, and narrow for the same reason: a
+leak is passed over only with one of those libraries in its stack, and
+none of fuzznet's has. **Checked both ways**: with the fix, the test
+passes under the suppressions; with `delete m_video` taken out again,
+the bar's leak is still reported through them.
+
+**Not known: when sancheck last reached this test.** `runtests` stops at
+the first failing binary, so the tests listed after `call_bar_test` did
+not run in the failing pass; the whole suite is run again with the fix.
