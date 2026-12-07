@@ -86357,16 +86357,18 @@ Past the registry's 32 bytes it is refused with the count before the
 node is asked. A refresh keeps a name being typed. The reset phrase,
 which is the host's name, follows a rename at once.
 
-The rest of the walk, judged: alarms are reached by fuzzypickles' main
-window (Snooze, Dismiss); event streams, prekeys, frames, diagnostics
-(`list offset`, `get marks`, `get routing`) and remote procedures are
-plumbing no person drives. Still to judge: correcting a file's catalogue
-facts (no view offers `add`/`remove catalog` beyond a name and kind, and
-`word_of` takes the first live value, so a person's word needs a
-precedence over the tags read), re-keying a reinstalled device (`add
-succession OLD PREKEY`, sec 499; the governance view only confirms
-one), received share cards (sec 437), held-back history, staging a
-setting, sealed values, and recording a position by hand.
+The rest of the walk, judged: a track's details corrected (sec 1715),
+a device replaced (sec 1716) and how long a call rings (sec 1717) are
+built after this. Alarms are reached by fuzzypickles' main window
+(Snooze, Dismiss). Not a person's: event streams, prekeys, frames,
+diagnostics (`list offset`, `get marks`, `get routing`, held-back
+history), remote procedures, `add received` and `grant share` (the
+contact card replaced them, sec 608's step 3), sealed values (credential
+plumbing) and staging a setting (an admin's safety net); recording a
+position by hand is worth little without a map to point at. `log/level`
+keeps its chooser in the settings view, its cell being a level's: the
+entries view reads lines by a gather callback and holds no node to set
+it through.
 
 **Not tested from a live host, measured** (sec 1704's holder check): a
 host removes a trumped copy only when the copy that trumps it is held
@@ -86500,3 +86502,28 @@ device first; nothing sent before it is asked; asked, then sent with
 both full keys and said; a device in its own place refused; 320 px.
 Rendered at 320 px and a desktop's width and looked at. Sabotage: five
 entries, each caught.
+
+## 1717. How long a call rings, chosen where the calls are, 2026-12-07 {#call-ring-in-view}
+
+Status:  settled 2026-12-07
+Decides: call-ring-in-view
+
+`call/ring` -- how long a call to this user rings unanswered before its
+caller is told so (sec 1073) -- was one of the settings sec 1705's pass
+left typed in the generic settings view "for want of a calls page"; the
+call view is that page. Under its "More choices", read when opened as the
+music view's AcoustID key is: "How long a call to you rings on this
+device before the caller is told there was no answer", a chooser of
+"Default (45 s)" and 15, 30, 45, 60, 90 and 120 s, as a phone's "ring
+for" offers a handful rather than a number to type. Choosing a time sets
+it for this host (the setting's host scope, as the read-marks choice is
+set); choosing Default clears it, so a later change of default reaches
+this device, and is never written as 45 s (working-practice's config
+rule). A time set elsewhere and not among those offered is shown as
+itself and chosen. Rejected: an estate-wide value from here -- whether a
+call rings on a device is that device's to say.
+
+**Tests:** `call_view_test` (22): read on opening, the default first and
+chosen; 60 s set for this host, shown and said; the default chosen again
+cleared, not written; 25 s set elsewhere shown as itself; 320 px.
+Rendered at 320 px and looked at. Sabotage: three entries, each caught.

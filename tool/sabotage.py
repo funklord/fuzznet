@@ -23849,6 +23849,27 @@ SABOTAGES = [
 		"this device is not offered as the one that took a lost device's place -- governance_view_test, sec 1716",
 	),
 	(
+		"call-view-ring-default-pinned",
+		"gui/call_view.cpp",
+		"\tconst int seconds = m_ring->itemData(choice).toInt();\n",
+		"\tconst int seconds = m_ring->itemData(choice).toInt() ? m_ring->itemData(choice).toInt() : 45;\n",
+		"the default ring time chosen is written as 45 s, pinning it -- call_view_test, sec 1717",
+	),
+	(
+		"call-view-ring-unread",
+		"gui/call_view.cpp",
+		"\t\tif (on)\n\t\t\tread_ring();\n\t});\n\tconnect(m_ring,",
+		"\t\t(void)on;\n\t});\n\tconnect(m_ring,",
+		"the ring choices are never read when More choices opens -- call_view_test, sec 1717",
+	),
+	(
+		"call-view-ring-other-lost",
+		"gui/call_view.cpp",
+		"\t\tif (m_ring->findData(now) < 0)\n\t\t\tm_ring->addItem(tr(\"%1 s\").arg(now), now);\n",
+		"",
+		"a ring time set elsewhere and not offered shows as the default -- call_view_test, sec 1717",
+	),
+	(
 		"duplicates-removed-unasked",
 		"node/daemon.c",
 		"|| (mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)\n",

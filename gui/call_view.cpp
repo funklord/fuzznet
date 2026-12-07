@@ -1,5 +1,6 @@
 /* Calls, as a widget: gui/call_view.h, sec 1142. */
 #include "call_view.h"
+#include "combo.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
@@ -7,6 +8,7 @@
 #include "rpc_ask.h"
 
 #include <QByteArray>
+#include <QCheckBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -59,6 +61,30 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	col->addWidget(m_list, 1);
 	col->addLayout(row);
 	col->addWidget(m_status);
+	/* MORE CHOICES: how long a call rings here (sec 1717), read on opening. */
+	m_more = new QCheckBox(tr("More choices"), this);
+	m_choices = new QWidget(this);
+	{
+		auto *box = new QVBoxLayout(m_choices);
+		auto *what = fzn_plain_label(tr("How long a call to you rings on this device before the caller is told "
+		                                "there was no answer:"),
+		                             m_choices);
+
+		what->setWordWrap(true);
+		m_ring = new fzn_combo_box(m_choices);
+		m_ring->setAccessibleName(tr("How long a call rings"));
+		box->addWidget(what);
+		box->addWidget(m_ring);
+	}
+	m_choices->hide();
+	col->addWidget(m_more);
+	col->addWidget(m_choices);
+	connect(m_more, &QCheckBox::toggled, [this](bool on) {
+		m_choices->setVisible(on);
+		if (on)
+			read_ring();
+	});
+	connect(m_ring, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_ring(i); });
 
 	connect(m_list, &QListWidget::currentRowChanged, [this](int r) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
@@ -69,6 +95,82 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_status->setText(tr("No call."));
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer (sec 1225) */
 	select(-1);
+}
+
+/* ---- how long a call rings here, sec 1717 ---------------------------------------- */
+
+/* The times offered, in seconds, beside the default -- as a phone's
+ * "ring for" choice offers a handful rather than a number to type. */
+static const int ring_times[] = { 15, 30, 45, 60, 90, 120 };
+
+/* SECONDS FROM THE NODE'S WORDS: "45s", "2m", or bare seconds; 0 unread. */
+static int ring_seconds(const char *v, size_t n)
+{
+	const QString t = QString::fromUtf8(v, (int)n).trimmed();
+	bool ok = false;
+	int s = t.left(t.size() - (t.endsWith(QLatin1Char('s')) || t.endsWith(QLatin1Char('m')) ? 1 : 0)).toInt(&ok);
+
+	return ok ? (t.endsWith(QLatin1Char('m')) ? s * 60 : s) : 0;
+}
+
+void fzn_call_view::read_ring()
+{
+	fzn_rpc_config_get_resp_t got;
+
+	memset(&got, 0, sizeof got);
+	m_ring_reading = true;
+	m_ring->clear();
+	if (fzn_rpc_config_get(&m_rpc->c, "call.ring", 9, &got) != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		m_ring_reading = false;
+		return;
+	}
+	/* THE DEFAULT SAID WITH WHAT IT IS NOW: set nowhere, the value read is
+	 * the default; set, the default is the registry's 45 s. */
+	const int now = ring_seconds(got.value, got.value_len);
+	m_ring->addItem(got.set_at ? tr("Default (45 s)") : tr("Default (%1 s)").arg(now ? now : 45), 0);
+	for (int t : ring_times)
+		m_ring->addItem(tr("%1 s").arg(t), t);
+	if (got.set_at && now) {
+		if (m_ring->findData(now) < 0)
+			m_ring->addItem(tr("%1 s").arg(now), now);
+		m_ring->setCurrentIndex(m_ring->findData(now));
+	} else {
+		m_ring->setCurrentIndex(0);
+	}
+	m_ring_reading = false;
+}
+
+QStringList fzn_call_view::ring_choices() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_ring->count(); i++)
+		out << m_ring->itemText(i);
+	return out;
+}
+
+int fzn_call_view::ring_chosen() const { return m_ring->currentIndex(); }
+
+bool fzn_call_view::choose_ring(int choice)
+{
+	if (m_ring_reading || choice < 0 || choice >= m_ring->count())
+		return false;
+	const int seconds = m_ring->itemData(choice).toInt();
+	const QByteArray v = QByteArray::number(seconds) + 's';
+	const int rc = seconds ? fzn_rpc_config_set(&m_rpc->c, "call.ring", 9, v.constData(), (size_t)v.size(), nullptr,
+	                                            0, nullptr)
+	                       : fzn_rpc_config_clear(&m_rpc->c, "call.ring", 9);
+
+	if (rc != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		read_ring();
+		return false;
+	}
+	read_ring();
+	m_status->setText(seconds ? tr("A call to you rings here for %1 s now.").arg(seconds)
+	                          : tr("A call to you rings here for the default time now."));
+	return true;
 }
 
 fzn_call_view::~fzn_call_view()

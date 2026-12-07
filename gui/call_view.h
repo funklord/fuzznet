@@ -12,6 +12,11 @@
  * the host's, over the call's media channel (sec 1113). This is the call's
  * state and the person's say in it.
  *
+ * HOW LONG A CALL HERE RINGS, sec 1717: `call/ring` as a control where the
+ * calls are (sec 1705), under "More choices" -- the default, said with what
+ * it is now, or a time chosen, kept apart as working-practice's config rule
+ * asks.
+ *
  * The host refreshes it when the node says a call changed (`event call`),
  * or on a timer. Through the typed client on the host's ask callback
  * (`rpc_ask.h`). NO Q_OBJECT AND THEREFORE NO moc.
@@ -45,6 +50,13 @@ public:
 	bool answer();
 	bool decline();
 	bool hang_up();
+	/* HOW LONG A CALL RINGS HERE, sec 1717: the choices as shown, the
+	 * first following the default; one chosen by its place. Whether the
+	 * node took it. */
+	QStringList ring_choices() const;
+	int ring_chosen() const;
+	bool choose_ring(int choice);
+	void read_ring();
 
 	/* WHAT IS ON SCREEN: each live call as said, and the status line. */
 	QStringList calls() const;
@@ -62,6 +74,10 @@ private:
 	QPushButton *m_decline;
 	QPushButton *m_hang_up;
 	QLabel *m_status;
+	class QCheckBox *m_more;
+	QWidget *m_choices;
+	class fzn_combo_box *m_ring;
+	bool m_ring_reading = false;
 };
 
 #endif /* FZN_GUI_CALL_VIEW_H */

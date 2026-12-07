@@ -10,6 +10,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QCheckBox>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,9 @@ static char live[512];
 static char ended_in[32] = "", ended_out[32] = "";
 static char said[128];
 static int silent;
+/* HOW LONG A CALL RINGS HERE, sec 1717: "" set nowhere. */
+static char ring[16];
+static int ring_sets;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -43,6 +47,21 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (silent)
 		return 0;
 	snprintf(said, sizeof said, "%s", line);
+	if (!strcmp(line, "get schema call/ring"))
+		return (size_t)snprintf(reply, cap, "ok call/ring,duration,estate+host,5,600,45s,-,-,rings\n");
+	if (!strcmp(line, "get setting here call/ring"))
+		return ring[0] ? (size_t)snprintf(reply, cap, "ok host 0 %s\n", ring)
+		               : (size_t)snprintf(reply, cap, "ok absent\n");
+	if (!strncmp(line, "set setting host call/ring ", 27)) {
+		snprintf(ring, sizeof ring, "%s", line + 27);
+		ring_sets++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host call/ring")) {
+		ring[0] = '\0';
+		ring_sets++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list call"))
 		return (size_t)snprintf(reply, cap, "ok %s\n", live);
 	if (!strcmp(line, "list contact 0"))
@@ -113,6 +132,39 @@ int main(int argc, char **argv)
 	snprintf(live, sizeof live, "0");
 	snprintf(ended_in, sizeof ended_in, "hung-up");
 	CHECK(v.refresh() && v.status() == "Missed call from someone.", "a call that rang and went was not missed");
+
+	/* HOW LONG A CALL RINGS HERE (sec 1717): read on opening, the default
+	 * first and said; a time chosen, set for this host and shown; the
+	 * default chosen again, cleared, not written as 45 s; a time set
+	 * elsewhere that is not offered shown as itself. */
+	{
+		QCheckBox *more = nullptr;
+
+		for (QCheckBox *c : v.findChildren<QCheckBox *>())
+			if (c->text() == "More choices")
+				more = c;
+		if (more)
+			more->setChecked(true);
+		CHECK(more && v.ring_choices().value(0) == "Default (45 s)" && v.ring_chosen() == 0
+		              && v.ring_choices().size() == 7,
+		      "the ring choices were not read on opening, the default first and chosen");
+		CHECK(v.choose_ring(4) && !strcmp(ring, "60s") && v.ring_chosen() == 4
+		              && v.status() == "A call to you rings here for 60 s now.",
+		      "a ring time chosen was not set for this host, shown and said");
+		CHECK(v.ring_choices().value(0) == "Default (45 s)", "the default was said as the time chosen");
+		CHECK(v.choose_ring(0) && !ring[0] && ring_sets == 2 && v.ring_chosen() == 0,
+		      "the default chosen again was written as a value rather than cleared");
+		snprintf(ring, sizeof ring, "25s");
+		v.read_ring();
+		CHECK(v.ring_choices().size() == 8 && v.ring_choices().value(v.ring_chosen()) == "25 s",
+		      "a time set elsewhere was not shown as itself");
+		CHECK(v.minimumSizeHint().width() <= 320, "the ring choices made the view wider than 320 px");
+		fzn_test_shot(&v, "call_view_ring");
+		ring[0] = '\0';
+		v.read_ring();
+		if (more)
+			more->setChecked(false);
+	}
 
 	fzn_test_shot(&v, "call_view");
 	silent = 1;
