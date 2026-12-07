@@ -1905,7 +1905,7 @@ static int part_keep(void *ctx, const uint8_t *body, size_t len, char *name, siz
 }
 
 /* THE PARTS LET GO, sec 1645: each name, a space after it. */
-static char parts_dropped[64];
+static char parts_dropped[512];
 
 static void part_drop(void *ctx, const char *name, size_t name_len)
 {
@@ -1929,6 +1929,78 @@ static int part_fetch(void *ctx, const char *name, size_t name_len, uint8_t *out
 	memcpy(out, parts_kept[i], parts_len[i]);
 	*len = parts_len[i];
 	return 1;
+}
+
+/* A PURGED NOTE's FILES, sec 1726: an attachment's file let go with it,
+ * by its reference in hex -- but not while another note names the file,
+ * another attachment or a mail's part. */
+static void test_a_purged_note_lets_its_files_go(void)
+{
+	static char mail[300 * 1024];
+	char line[400], a[65], b[65], m[65], mail_path[96];
+	uint8_t root[FZN_BLOB_HASH_LEN], id[FZN_TREE_ID_LEN];
+	size_t k, len;
+	int mfd;
+
+	setup(0);
+	for (k = 0; k < sizeof(root); k++)
+		root[k] = (uint8_t)strtoul((char[]){ PART_REF[2u * k], PART_REF[2u * k + 1u], 0 }, NULL, 16);
+	CHECK(!fzn_node_notes_names_file(&notes, root, NULL), "no note names the file yet");
+	snprintf(line, sizeof(line), "add attachment top %s film.mkv", PART_REF);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: an attachment");
+	take_id(a);
+	snprintf(line, sizeof(line), "add attachment top %s film again", PART_REF);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: a second attachment of the same file");
+	take_id(b);
+	hex_id(a, id);
+	CHECK(fzn_node_notes_names_file(&notes, root, NULL) && fzn_node_notes_names_file(&notes, root, id),
+	      "the file named, and past the first attachment still named");
+	notes.drop_part = part_drop;
+	parts_dropped[0] = '\0';
+	snprintf(line, sizeof(line), "set note %s trash", a);
+	CHECK(ask(line) == FZN_REPLY_OK && ask("remove note trash") == FZN_REPLY_OK && !parts_dropped[0],
+	      "one attachment purged, the other naming the file: kept");
+	hex_id(b, id);
+	CHECK(!fzn_node_notes_names_file(&notes, root, id), "past the second, nothing names it now");
+	/* A MAIL's PART naming the same file keeps it past the attachment. */
+	len = (size_t)snprintf(mail, sizeof(mail),
+	                       "From: a@example.org\r\nMessage-ID: <purged-part@example.org>\r\n"
+	                       "Content-Type: multipart/mixed; boundary=b\r\n\r\n"
+	                       "--b\r\nContent-Type: text/plain\r\n\r\nsee the file\r\n"
+	                       "--b\r\nContent-Type: application/octet-stream\r\n\r\n");
+	memset(mail + len, 'z', 280u * 1024u);
+	len += 280u * 1024u;
+	len += (size_t)snprintf(mail + len, sizeof(mail) - len, "\r\n--b--\r\n");
+	snprintf(mail_path, sizeof(mail_path), "/tmp/fzn-notes-purgedpart-XXXXXX");
+	mfd = mkstemp(mail_path);
+	CHECK(mfd >= 0 && close(mfd) == 0 && put_file(mail_path, mail, len), "fixture: a mail past a note");
+	notes.keep_part = part_keep_ref;
+	snprintf(line, sizeof(line), "add import top %s", mail_path);
+	CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "1 ", 2u), "fixture: the mail imported");
+	notes.keep_part = NULL;
+	CHECK(unlink(mail_path) == 0, "cleanup: the mail");
+	CHECK(fzn_node_notes_names_file(&notes, root, id), "the mail's part names the file past the attachment");
+	snprintf(line, sizeof(line), "set note %s trash", b);
+	CHECK(ask(line) == FZN_REPLY_OK && ask("remove note trash") == FZN_REPLY_OK && !parts_dropped[0],
+	      "the second attachment purged, the mail naming the file: kept");
+	CHECK(ask("list note top") == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 ", 4u) && strlen(detail_of()) > 68u,
+	      "fixture: the mail alone listed");
+	snprintf(m, sizeof(m), "%.64s", detail_of() + 4);
+	snprintf(line, sizeof(line), "set note %s trash", m);
+	CHECK(ask(line) == FZN_REPLY_OK && ask("remove note trash") == FZN_REPLY_OK
+	              && !strcmp(parts_dropped, PART_REF " "),
+	      "the last note naming it purged: the file let go, by its reference");
+	CHECK(!fzn_node_notes_names_file(&notes, root, NULL), "and no note names it");
+	/* AN ATTACHMENT ALONE, its file let go by its reference as it is purged. */
+	parts_dropped[0] = '\0';
+	snprintf(line, sizeof(line), "add attachment top %s film.mkv", PART_REF);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: an attachment alone");
+	take_id(a);
+	snprintf(line, sizeof(line), "set note %s trash", a);
+	CHECK(ask(line) == FZN_REPLY_OK && ask("remove note trash") == FZN_REPLY_OK
+	              && !strcmp(parts_dropped, PART_REF " "),
+	      "an attachment purged alone lets its file go, by its reference");
+	notes.drop_part = NULL;
 }
 
 static int put_file(const char *path, const char *text, size_t len)
@@ -4978,6 +5050,7 @@ int main(void)
 	test_share();
 	test_group_share();
 	test_share_scope_in_order();
+	test_a_purged_note_lets_its_files_go();
 	test_shared_reads();
 	test_list_in_binary();
 	test_writes_in_binary();

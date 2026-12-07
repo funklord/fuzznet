@@ -1457,6 +1457,34 @@ SABOTAGES = [
 		"one tune asked by its root is answered as music -- sec 1725",
 	),
 	(
+		"notes-purged-attachment-keeps-file",
+		"node/notes.c",
+		"\t\t} else if (note.text_len == FZN_NOTE_BLOB_REF_LEN) {\n",
+		"\t\t} else if (0) {\n",
+		"an attachment purged lets its file go, by its reference; live_events g3 -- sec 1726",
+	),
+	(
+		"notes-purge-drops-a-named-file",
+		"node/notes.c",
+		"\t\tif (i == FZN_BLOB_HASH_LEN && fzn_node_notes_names_file(d->n, root, d->id))\n",
+		"\t\tif (0)\n",
+		"a purged note's file another note names is kept -- sec 1726",
+	),
+	(
+		"notes-names-file-counts-itself",
+		"node/notes.c",
+		"\t\t    || memcmp(node.id, except, FZN_TREE_ID_LEN) != 0)\n",
+		"\t\t    || 1)\n",
+		"the note being purged does not keep its own file -- sec 1726",
+	),
+	(
+		"daemon-purge-takes-a-library-file",
+		"node/daemon.c",
+		"!file_held_past_notes(f, ref.root)",
+		"1",
+		"a purged note's file the library names is kept; live_events g3 -- sec 1726",
+	),
+	(
 		"group-view-water-as-time",
 		"gui/group_view.cpp",
 		"tr(\" -- has %1 of your %2 lines\")",
@@ -13787,7 +13815,7 @@ SABOTAGES = [
 	(
 		"purging-mail-parts-kept",
 		'node/notes.c',
-		"\t\t(void)fzn_mail_parts_each(note.text, note.text_len, drop_one, n);\n",
+		"\t\t\t(void)fzn_mail_parts_each(note.text, note.text_len, drop_one, &d);\n",
 		"",
 		"a purged mail's parts are read and none let go -- sec 1645",
 	),

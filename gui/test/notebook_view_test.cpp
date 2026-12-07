@@ -1718,6 +1718,7 @@ static void test_erasing_and_naming_are_asked_inline(void)
 	w.show_trash(true);
 	CHECK(!bar->isHidden() && w.listed_ids() == QStringList{ b },
 	      "Empty trash opens the bar, and erases nothing yet");
+	fzn_test_shot(&w, "notebook_view-empty-trash");
 	cancel->click();
 	CHECK(bar->isHidden() && w.listed_ids() == QStringList{ b },
 	      "Cancel closes it, the note still in the trash");

@@ -32,6 +32,8 @@ One daemon over one store, and clients of its local socket:
        `get mail unread` (sec 1693); and its folder written as one mbox,
        the photo fetched back into it (sec 1655)
     g2 that mail purged, its photo's file goes with it (sec 1645)
+    g3 an attachment purged, its file goes with it; one the library names,
+       or another attachment, stays (sec 1726)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
 come; against one that blocks on a subscriber, phase b does.
@@ -416,6 +418,54 @@ def main(argv):
 				if reply.startswith("ok ") and " whole " in reply:
 					raise failed("g2: the part's file was still held after the purge: %r" % reply)
 				print("livecheck: g2: the mail purged, its photo's file went with it")
+
+				# g3: AN ATTACHMENT PURGED, ITS FILE GOES TOO, sec 1726 --
+				# unless the library names the file, or another note does.
+				def attach(name, times=1):
+					src = os.path.join(scratch, name)
+					with open(src, "wb") as f:
+						f.write(os.urandom(4096))
+					put = ask(sock, "put file " + src).split()
+					if len(put) < 2 or put[0] != "ok":
+						raise failed("g3: put file answered %r" % put)
+					ids = []
+					for _ in range(times):
+						added = ask(sock, "add attachment %s %s %s" % ("0" * 64, put[1], name)).split()
+						if len(added) != 2 or added[0] != "ok":
+							raise failed("g3: add attachment answered %r" % added)
+						ids.append(added[1])
+					return put[1][:64], ids
+
+				def whole(root):
+					reply = ask(sock, "get file " + root)
+					return reply.startswith("ok ") and " whole " in reply
+
+				def purge(note):
+					expect(sock, "g3", "set note %s trash" % note, "ok")
+					reply = ask(sock, "remove note trash")
+					if not reply.startswith("ok "):
+						raise failed("g3: emptying the trash answered %r" % reply)
+
+				alone, (note,) = attach("alone.bin")
+				kept, (filed,) = attach("filed.bin")
+				twice, (one, other) = attach("twice.bin", 2)
+				expect(sock, "g3", "add catalog %s name filed" % kept, "ok")
+				if not (whole(alone) and whole(kept) and whole(twice)):
+					raise failed("g3: the attached files were not held before any purge")
+				purge(note)
+				if whole(alone):
+					raise failed("g3: an attachment purged, its file was still held")
+				purge(filed)
+				if not whole(kept):
+					raise failed("g3: an attachment purged took a file the library names")
+				purge(one)
+				if not whole(twice):
+					raise failed("g3: one attachment purged took a file another names")
+				purge(other)
+				if whole(twice):
+					raise failed("g3: the last attachment naming a file purged, the file was still held")
+				print("livecheck: g3: an attachment purged, its file went; one the library or "
+				      "another attachment names was kept")
 			finally:
 				for sub in subs:
 					sub.close()

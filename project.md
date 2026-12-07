@@ -83080,14 +83080,10 @@ mark: emptying the trash, a purge settled with the user's other hosts,
 and one learned from them (`notes/sync.c`). So each host lets go of the
 part files it holds.
 
-**An attachment note's file is left, and that is open.** A purged
-ATTACHMENT note (sec 1000) leaves its file the same way, and once the
-note is gone nothing a person can see names the file. But unlike a mail
-part, an attachment's file may also be one the library or the catalogue
-names, for example an attachment made from a library file. Letting it go
-on a purge would need the check message attachments already make
-(`attachment_held_elsewhere` in `node/daemon.c`), and a file wrongly let
-go is a person's file lost. Not built; whether it should be is open.
+**An attachment note's file is let go too, sec 1726**, unless the
+library, a sticker pack, a conversation or a share holds it, or another
+note names it -- which this section's "no other note names its file"
+had not checked for a mail's part either.
 
 A crash between the drop and the mark leaves a mail that is being purged
 anyway. Its erase is retried, and the drop is asked again for files
@@ -86757,3 +86753,50 @@ row and its tempo and title; a photograph and a root nothing names, ok
 alone. `live_catalog` w: `music-list --root` on the clip lists it alone,
 and says a root nothing names is no music -- the command line from
 before, which listed everything, failed it. Sabotage: two entries.
+
+## 1726. A purged attachment's file let go, unless something holds it, 2026-12-07 {#attachment-purge}
+
+Status:  settled 2026-12-07
+Decides: attachment-purge
+
+**Sec 1645 left it open**: a purged ATTACHMENT note (sec 1000) left its
+file for good, nothing a person can see naming it afterwards, while a
+purged mail's parts went with it. It held back for one reason: an
+attachment's file may be one something else names -- the library, for
+an attachment made from a library file -- and a file wrongly let go is
+a person's file lost. **Decided from the aims, the holder to check**: a leak a person cannot
+see or reach is not a policy (sec 1645's own words), and the risk is
+answered by asking every holder the node already knows, the same way
+message attachments are let go (sec 856).
+
+**Built.** The purge hook (`told_purging`, `node/notes.c`) hands an
+attachment's file to `drop_part` by its reference in hex, as it hands a
+mail's parts. Neither is handed over while another note names the file:
+`fzn_node_notes_names_file(n, root, except)` asks the index of files
+notes name (sec 1000's, mail parts included), past the note being
+purged. Two attachments of one file, or a mail's part attached again by
+its reference, keep it until the last goes. fuzznetd's `drop_part` then
+keeps a file still held past the notes (`file_held_past_notes`): a
+catalogue claim that is not a conversation's `from`, a saved sticker
+pack, a conversation's attachment or a file older than the record of
+holds (`fzn_file_hold_count`), or a share of the file itself.
+
+**And the other way round:** a conversation's attachment let go by its
+rules kept a file only the catalogue or a pack named, so a received
+file attached into a notes folder by its reference went when the
+conversation's history did. `attachment_held_elsewhere` asks the notes
+too now. Not tested: no suite reaches a trim with a note naming the
+file, and the shape is the check the purge's own tests hold.
+
+**Said before it is done** (sec 1705): the notebook's Empty trash bar
+reads "Its notes, and the files attached to them that nothing else
+keeps, are erased on every node that holds them". Rendered at 320 px
+and at a desktop's width and looked at.
+
+**Tests:** `notes_test` (1056): two attachments of one file, the first
+purged keeps it; a mail's part naming it keeps it past the second; the
+mail purged lets it go by its reference; an attachment purged alone
+lets its file go. `live_events` g3: an
+attachment purged, its file gone; one the library names, and one two
+attachments name, kept until the last. Sabotage: four entries, each
+caught -- the daemon's by `live_events` g3, by hand.

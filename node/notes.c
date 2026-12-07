@@ -270,16 +270,37 @@ static void told_purged(void *ctx, const uint8_t id[FZN_SUBJECT_LEN])
 		n->purges_untold++;
 }
 
-/* A MAIL PURGED HERE, sec 1645: each part it set aside as a file (sec
- * 1640) let go, by the name it was kept by. Each part was sealed under a
- * fresh key, so no other note names its file. Read through a view of its
- * own: this is called from inside a purge, whose caller may be walking
- * the shared one. */
+/* A NOTE PURGED HERE lets its files go: a mail's parts set aside as files
+ * (sec 1645), and an attachment's file (sec 1726) -- each by the name it
+ * was kept by, a file's reference in hex. A file another note still
+ * names is kept: a part was sealed under a fresh key, but its reference
+ * can be attached anywhere, and two attachments may name one file. Read
+ * through a view of its own: this is called from inside a purge, whose
+ * caller may be walking the shared one. */
+struct dropping {
+	fzn_node_notes_t *n;
+	const uint8_t *id;
+};
+
 static void drop_one(void *ctx, const char *name, size_t name_len)
 {
-	const fzn_node_notes_t *n = ctx;
+	const struct dropping *d = ctx;
+	uint8_t root[FZN_BLOB_HASH_LEN];
+	size_t i;
 
-	n->drop_part(n->part_ctx, name, name_len);
+	if (name_len >= 2u * FZN_BLOB_HASH_LEN) {
+		for (i = 0; i < FZN_BLOB_HASH_LEN; i++) {
+			const int hi = fzn_hex_digit_lower(name[2u * i]),
+			          lo = fzn_hex_digit_lower(name[2u * i + 1u]);
+
+			if (hi < 0 || lo < 0)
+				break;
+			root[i] = (uint8_t)((hi << 4) | lo);
+		}
+		if (i == FZN_BLOB_HASH_LEN && fzn_node_notes_names_file(d->n, root, d->id))
+			return;
+	}
+	d->n->drop_part(d->n->part_ctx, name, name_len);
 }
 
 static void told_purging(void *ctx, const uint8_t id[FZN_SUBJECT_LEN])
@@ -287,6 +308,7 @@ static void told_purging(void *ctx, const uint8_t id[FZN_SUBJECT_LEN])
 	static fzn_notes_view_t *own;
 	static fzn_note_t note;
 	fzn_node_notes_t *n = (fzn_node_notes_t *)ctx;
+	struct dropping d = { n, id };
 	fzn_note_meta_t meta;
 	size_t i;
 
@@ -296,11 +318,23 @@ static void told_purging(void *ctx, const uint8_t id[FZN_SUBJECT_LEN])
 	for (i = 0; i < own->count; i++) {
 		const fzn_tree_node_t *node = &own->nodes[i];
 
-		if (memcmp(node->id, id, FZN_TREE_ID_LEN) != 0 || node->content_type != FZN_NOTE_TYPE_MAIL
+		if (memcmp(node->id, id, FZN_TREE_ID_LEN) != 0
+		    || (node->content_type != FZN_NOTE_TYPE_MAIL && node->content_type != FZN_NOTE_TYPE_ATTACHMENT)
 		    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
 		    || read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
 			continue;
-		(void)fzn_mail_parts_each(note.text, note.text_len, drop_one, n);
+		if (node->content_type == FZN_NOTE_TYPE_MAIL) {
+			(void)fzn_mail_parts_each(note.text, note.text_len, drop_one, &d);
+		} else if (note.text_len == FZN_NOTE_BLOB_REF_LEN) {
+			char name[2u * FZN_NOTE_BLOB_REF_LEN];
+			size_t k;
+
+			for (k = 0; k < FZN_NOTE_BLOB_REF_LEN; k++) {
+				name[2u * k] = "0123456789abcdef"[note.text[k] >> 4];
+				name[2u * k + 1u] = "0123456789abcdef"[note.text[k] & 15u];
+			}
+			drop_one(&d, name, sizeof(name));
+		}
 		return;
 	}
 }
@@ -6738,15 +6772,11 @@ static int attached_fresh(fzn_node_notes_t *n)
 	return 1;
 }
 
-int fzn_node_notes_shares_file(fzn_node_notes_t *n, const uint8_t *sender,
-                               const uint8_t root[FZN_BLOB_HASH_LEN])
+/* The first of the index's pairs for `root`, or n_attached. */
+static size_t attached_first(const uint8_t root[FZN_BLOB_HASH_LEN])
 {
-	fzn_notes_sync_scope_t scope;
-	size_t lo = 0, hi, i;
+	size_t lo = 0, hi = n_attached;
 
-	if (!n || !sender || !root || !attached_fresh(n))
-		return 0;
-	hi = n_attached;
 	while (lo < hi) {
 		size_t mid = lo + (hi - lo) / 2u;
 
@@ -6755,6 +6785,46 @@ int fzn_node_notes_shares_file(fzn_node_notes_t *n, const uint8_t *sender,
 		else
 			hi = mid;
 	}
+	return lo;
+}
+
+int fzn_node_notes_names_file(fzn_node_notes_t *n, const uint8_t root[FZN_BLOB_HASH_LEN],
+                              const uint8_t *except)
+{
+	size_t i;
+
+	if (!n || !root)
+		return 0;
+	/* NOT READ, KEPT: a file is never let go on a guess. */
+	if (!attached_fresh(n))
+		return 1;
+	for (i = attached_first(root); i < n_attached && !memcmp(attached[i].root, root, FZN_BLOB_HASH_LEN);
+	     i++) {
+		fzn_record_t rec;
+		fzn_tree_node_t node;
+		size_t len = 0;
+
+		if (!except)
+			return 1;
+		if (fzn_notes_get_key(&n->store, attached[i].key, claim_record, sizeof(claim_record), &len)
+		            != FZN_NOTES_OK
+		    || fzn_record_open(claim_record, len, &rec) != FZN_RECORD_OK
+		    || fzn_tree_open(rec, &node) != FZN_TREE_OK
+		    || memcmp(node.id, except, FZN_TREE_ID_LEN) != 0)
+			return 1;
+	}
+	return 0;
+}
+
+int fzn_node_notes_shares_file(fzn_node_notes_t *n, const uint8_t *sender,
+                               const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	fzn_notes_sync_scope_t scope;
+	size_t lo, i;
+
+	if (!n || !sender || !root || !attached_fresh(n))
+		return 0;
+	lo = attached_first(root);
 	if (lo == n_attached || memcmp(attached[lo].root, root, FZN_BLOB_HASH_LEN) != 0)
 		return 0;
 	shared_scope(n, sender, NULL, &scope);

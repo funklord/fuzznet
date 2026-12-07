@@ -12036,14 +12036,14 @@ static fzn_node_catalog_t node_catalog;
 
 /* WHETHER ANOTHER HOLDER NAMES `root`, asked at the moment an attachment
  * rule would let the file go: the catalogue, or a saved sticker pack --
- * each where the build has it (sec 856). */
+ * each where the build has it (sec 856) -- or a note, an attachment or a
+ * mail's part (sec 1726). */
 #ifdef FZN_CATALOG_ON
 static size_t catalog_retract_own(const uint8_t root[FZN_BLOB_HASH_LEN]);
 #endif
 
-static int attachment_held_elsewhere(void *ctx, const uint8_t root[32])
+static int held_by_catalog_or_pack(const uint8_t root[32])
 {
-	(void)ctx;
 	(void)root;
 #ifdef FZN_CATALOG_ON
 	{
@@ -12088,6 +12088,12 @@ static int attachment_held_elsewhere(void *ctx, const uint8_t root[32])
 	}
 #endif
 	return 0;
+}
+
+static int attachment_held_elsewhere(void *ctx, const uint8_t root[32])
+{
+	(void)ctx;
+	return held_by_catalog_or_pack(root) || (notes_on && fzn_node_notes_names_file(&node_notes, root, NULL));
 }
 
 #ifdef FZN_FILES_ON
@@ -12178,9 +12184,32 @@ static int mail_part_fetch(void *ctx, const char *name, size_t name_len, uint8_t
 	return 1;
 }
 
-/* AND LET GO when the mail is purged, sec 1645: the part's file removed,
- * by the root its name gives. A name that does not read, or a file not
- * here, leaves nothing to do. */
+/* WHETHER ANYTHING BUT A NOTE HOLDS `root`, sec 1726 -- the notes asked
+ * already, past the note being purged, which they still name: the
+ * catalogue or a sticker pack, a conversation's attachment or a file
+ * older than the record of holds, or a share of the file itself. Not
+ * read, held. */
+static int file_held_past_notes(fzn_node_files_t *f, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	fzn_file_holds_t h;
+	uint64_t holds = 0;
+	size_t shares = 0;
+
+	if (held_by_catalog_or_pack(root))
+		return 1;
+	h.store = node_attachments.store;
+	h.hash = node_attachments.hash;
+	if (h.store && fzn_file_hold_count(&h, root, &holds) && holds)
+		return 1;
+	if (fzn_node_files_shares_of(f, root, NULL, 0, &shares) != FZN_NODE_FILES_OK)
+		return 1;
+	return shares != 0;
+}
+
+/* AND LET GO when the mail is purged, sec 1645 -- or the attachment, sec
+ * 1726: the file removed, by the root its name gives, unless something
+ * else holds it. A name that does not read, or a file not here, leaves
+ * nothing to do. */
 static void mail_part_drop(void *ctx, const char *name, size_t name_len)
 {
 	fzn_node_files_t *f = ctx;
@@ -12197,7 +12226,7 @@ static void mail_part_drop(void *ctx, const char *name, size_t name_len)
 			return;
 		bytes[i] = (uint8_t)((hi << 4) | lo);
 	}
-	if (fzn_node_file_ref_read(bytes, &ref))
+	if (fzn_node_file_ref_read(bytes, &ref) && !file_held_past_notes(f, ref.root))
 		(void)fzn_node_files_remove(f, ref.root);
 	fzn_wipe(bytes, sizeof(bytes));
 	fzn_wipe(&ref, sizeof(ref));

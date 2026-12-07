@@ -227,8 +227,10 @@ typedef struct fzn_node_notes {
 	fzn_mail_fetch_fn fetch_part;
 	void *part_ctx;
 	/* AND LET GO when the mail is purged here, sec 1645: each part's file
-	 * removed by the name it was kept by. NULL, a purged mail's part files
-	 * stay. */
+	 * removed by the name it was kept by -- and an attachment's file, by
+	 * its reference in hex (sec 1726). Not asked for a file another note
+	 * still names; whether anything else holds it is the hook's to ask.
+	 * NULL, a purged note's files stay. */
 	void (*drop_part)(void *ctx, const char *name, size_t name_len);
 	/* WHICH MAIL THIS USER HAS READ, sec 1693: a list among the estate's
 	 * records (`node/records.h`), so each of the user's hosts reads it
@@ -431,6 +433,13 @@ uint64_t fzn_node_notes_join_floor_ms(uint64_t joined_at_s);
  * their files' roots, read again when the notes stamp moves. */
 int fzn_node_notes_shares_file(fzn_node_notes_t *n, const uint8_t *sender,
                                const uint8_t root[FZN_BLOB_HASH_LEN]);
+
+/* WHETHER A NOTE NAMES THE FILE `root`, sec 1726 -- an attachment, or a
+ * mail's part -- other than the note `except` (a tree id; NULL for any).
+ * 1 also when the notes could not be read, so a file is never let go on a
+ * guess. The same index as `fzn_node_notes_shares_file`. */
+int fzn_node_notes_names_file(fzn_node_notes_t *n, const uint8_t root[FZN_BLOB_HASH_LEN],
+                              const uint8_t *except);
 
 /* THE NOTES STORE OF THE ONE SEARCH, sec 1287 step 4: a `search/search.h`
  * store's run, `ctx` the node's notes. This user's tree and every tree

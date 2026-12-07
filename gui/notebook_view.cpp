@@ -1205,9 +1205,10 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_empty_bar->setObjectName(QStringLiteral("empty_trash_bar"));
 	{
 		auto *bar = new QHBoxLayout(m_empty_bar);
-		auto *note = fzn_plain_label(QStringLiteral("Empty the trash? Its notes are erased on "
-		                                       "every node that holds them, and this cannot "
-		                                       "be undone."),
+		auto *note = fzn_plain_label(QStringLiteral("Empty the trash? Its notes, and the files "
+		                                       "attached to them that nothing else keeps, are "
+		                                       "erased on every node that holds them, and this "
+		                                       "cannot be undone."),
 		                        m_empty_bar);
 		auto *cancel = new QPushButton(QStringLiteral("Cancel"), m_empty_bar);
 
