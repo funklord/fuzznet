@@ -27,6 +27,11 @@
  * says that, and the user's other hosts still sending to it, and a second
  * press on the same host unlinks it. The view says where revoking is.
  *
+ * AND WHAT THIS DEVICE IS CALLED, sec 1714: `host/name`, the name every
+ * device of the estate lists it by, shown first and changed in place, as
+ * KDE Connect keeps its own device's name at the top; emptied, the device
+ * goes by its plain name again.
+ *
  * Through the typed client on the host's ask callback (`rpc_ask.h`), as the
  * contacts and devices views are. NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -65,6 +70,12 @@ public:
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	void select(int row);
+	/* THIS DEVICE'S NAME, sec 1714: typed, then saved -- empty, the plain
+	 * name again. Whether the node took it. */
+	void set_name_text(const QString &name);
+	bool rename();
+	QString name_text() const;
+	QString name_hint() const;
 	void set_address_text(const QString &address);
 	bool set_address();
 	bool back_up(const QString &dir);
@@ -104,6 +115,8 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 
 	QTableWidget *m_table;
+	QLineEdit *m_name;
+	QPushButton *m_rename;
 	QLineEdit *m_address;
 	QPushButton *m_set;
 	QPushButton *m_refresh;

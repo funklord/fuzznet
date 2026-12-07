@@ -23351,6 +23351,27 @@ SABOTAGES = [
 		"backup and reset on the hosts view's first screen -- sec 1705",
 	),
 	(
+		"hosts-view-name-never-cleared",
+		"gui/hosts_view.cpp",
+		"\trc = name.isEmpty() ? fzn_rpc_config_clear(&m_rpc->c, \"host.name\", 9)\n\t                    : fzn_rpc_config_set(",
+		"\trc = 0 ? fzn_rpc_config_clear(&m_rpc->c, \"host.name\", 9)\n\t                    : fzn_rpc_config_set(",
+		"a device's name emptied is set empty rather than cleared to the plain one -- hosts_view_test, sec 1714",
+	),
+	(
+		"hosts-view-name-unbounded",
+		"gui/hosts_view.cpp",
+		"\tif (name.size() > 32) {\n",
+		"\tif (name.size() > 320) {\n",
+		"a device's name past the registry's 32 bytes goes to the node -- hosts_view_test, sec 1714",
+	),
+	(
+		"hosts-view-name-typed-wiped",
+		"gui/hosts_view.cpp",
+		"\t\tif (!m_name->isModified())\n",
+		"\t\tif (1)\n",
+		"a refresh wipes a device name being typed -- hosts_view_test, sec 1714",
+	),
+	(
 		"conversation-view-choice-by-text",
 		"gui/conversation_view.cpp",
 		"\tconst QString key = choice_key(item);\n",

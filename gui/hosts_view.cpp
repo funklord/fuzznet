@@ -48,6 +48,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	m_table->setAccessibleName(tr("Your other hosts"));
+	/* THIS DEVICE'S NAME FIRST, sec 1714: what the others list it by. */
+	m_name = new QLineEdit(this);
+	m_name->setAccessibleName(tr("What this device is called"));
+	m_rename = new QPushButton(tr("Rename"), this);
 	m_address = new QLineEdit(this);
 	m_address->setPlaceholderText(QStringLiteral("HOST:PORT"));
 	m_address->setAccessibleName(tr("Where the chosen host is reached"));
@@ -95,6 +99,11 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	again->addWidget(m_refresh);
 	again->addStretch(1);
 	auto *col = new QVBoxLayout(this);
+	auto *name = new QHBoxLayout;
+	name->addWidget(fzn_plain_label(tr("This device is called"), this));
+	name->addWidget(m_name, 1);
+	name->addWidget(m_rename);
+	col->addLayout(name);
 	col->addWidget(m_table, 1);
 	col->addLayout(where);
 	col->addLayout(again);
@@ -151,6 +160,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	        [this](int r, int, int, int) { select(r); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	fzn_choose_on_accessible_select(m_table, nullptr);
+	connect(m_rename, &QPushButton::clicked, [this]() { rename(); });
+	connect(m_name, &QLineEdit::returnPressed, [this]() { rename(); });
 	connect(m_set, &QPushButton::clicked, [this]() { set_address(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_make_admin, &QPushButton::clicked, [this]() { make_admin(); });
@@ -184,6 +195,18 @@ void fzn_hosts_view::read_self()
 	                          .arg(m_reset_phrase)
 	                : tr("Resetting this host is not offered while the node does not say who it is."));
 	m_reset->setEnabled(m_user_known && m_reset_typed->text() == m_reset_phrase);
+	/* ITS NAME AS SET, sec 1714 -- or, set nowhere, the plain one it goes
+	 * by shown faint -- unless the person is typing a new one. */
+	{
+		fzn_rpc_config_get_resp_t own;
+
+		memset(&own, 0, sizeof own);
+		m_name->setPlaceholderText(m_reset_phrase);
+		if (!m_name->isModified())
+			m_name->setText(fzn_rpc_config_get(&m_rpc->c, "host.name", 9, &own) == FZN_RPC_OK && own.set_at
+			                        ? QString::fromUtf8(own.value, (int)own.value_len)
+			                        : QString());
+	}
 	/* WHAT IT HOLDS, sec 1505: held is not authorised -- "usable" is the
 	 * word, as capability_view's -- and one that does not verify is said
 	 * apart from one that was revoked where the node tells them apart. */
@@ -209,6 +232,43 @@ void fzn_hosts_view::read_self()
 }
 
 QString fzn_hosts_view::held() const { return m_held->text(); }
+
+void fzn_hosts_view::set_name_text(const QString &name)
+{
+	m_name->setText(name);
+	m_name->setModified(true);
+}
+
+QString fzn_hosts_view::name_text() const { return m_name->text(); }
+
+QString fzn_hosts_view::name_hint() const { return m_name->placeholderText(); }
+
+/* RENAMED, sec 1714: the setting the node keeps for this host, at most 32
+ * bytes as its registry says; nothing typed clears it, so the device goes
+ * by its plain name again. */
+bool fzn_hosts_view::rename()
+{
+	const QByteArray name = m_name->text().trimmed().toUtf8();
+	int rc;
+
+	if (name.size() > 32) {
+		say(tr("A device's name is at most 32 bytes; that one is %1.").arg(name.size()));
+		return false;
+	}
+	rc = name.isEmpty() ? fzn_rpc_config_clear(&m_rpc->c, "host.name", 9)
+	                    : fzn_rpc_config_set(&m_rpc->c, "host.name", 9, name.constData(), (size_t)name.size(),
+	                                         nullptr, 0, nullptr);
+	if (rc != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	m_name->setModified(false);
+	read_self();
+	say(name.isEmpty() ? tr("This device goes by its plain name, %1, again.").arg(m_reset_phrase)
+	                   : tr("This device is called %1 now; your other devices list it so.")
+	                             .arg(QString::fromUtf8(name)));
+	return true;
+}
 
 void fzn_hosts_view::set_reset_text(const QString &typed) { m_reset_typed->setText(typed); }
 

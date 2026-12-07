@@ -86337,3 +86337,47 @@ person and one per card; cards with no UID are still recognised by their
 fields. Two sabotage entries -- the table off, a key never matching --
 are caught there; the four older import entries still are. Two of those
 were re-spelled for the new lines.
+
+## 1714. What this device is called, set where its hosts are listed, 2026-12-07 {#host-name-in-view}
+
+Status:  settled 2026-12-07
+Decides: host-name-in-view
+
+**A walk of what no view reaches** (sec 1705: everything a person might
+use is reachable in the GUI) found `host/name` -- "laptop", "phone", the
+name every device of the estate lists this one by (sec 848) -- settable
+only as words typed into the generic settings view. The hosts view now
+opens with "This device is called [name] [Rename]", as KDE Connect keeps
+its own device's name at the top of its window: the name as set for
+this host, or, set nowhere, the box empty with the plain name the node
+goes by as its hint. Rename (or Return) sets it for this host; emptied,
+it clears the setting, so the device goes by its plain name again -- the
+choice not to have one, stored as such (working-practice's config rule).
+Past the registry's 32 bytes it is refused with the count before the
+node is asked. A refresh keeps a name being typed. The reset phrase,
+which is the host's name, follows a rename at once.
+
+The rest of the walk, judged: alarms are reached by fuzzypickles' main
+window (Snooze, Dismiss); event streams, prekeys, frames, diagnostics
+(`list offset`, `get marks`, `get routing`) and remote procedures are
+plumbing no person drives. Still to judge: correcting a file's catalogue
+facts (no view offers `add`/`remove catalog` beyond a name and kind, and
+`word_of` takes the first live value, so a person's word needs a
+precedence over the tags read), re-keying a reinstalled device (`add
+succession OLD PREKEY`, sec 499; the governance view only confirms
+one), received share cards (sec 437), held-back history, staging a
+setting, sealed values, and recording a position by hand.
+
+**Not tested from a live host, measured** (sec 1704's holder check): a
+host removes a trumped copy only when the copy that trumps it is held
+somewhere. A single host cannot reach the case: `remove file` takes the
+file's catalogue rows away with its claim, so its group re-forms without
+it, and `add catalog` refuses a file not held here; claims are counted
+from every issuer. Only rows arriving before their claim reach it, a
+window between records not worth a forced race.
+
+**Tests:** `hosts_view_test` (45): the name set nowhere shown as its
+plain one; renamed, set, shown and said; typed and not saved, kept
+across a refresh; 33 bytes refused, nothing set; emptied, cleared.
+Rendered at 320 px and at a desktop's width and looked at. Sabotage:
+three entries, each caught.

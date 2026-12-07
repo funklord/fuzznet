@@ -40,6 +40,9 @@ static int checks, failures;
 static int silent, resets, phone_unlinked, unlinks, relinks, estate_unlinks, estate_relinks;
 static char last[200];
 static int granted;
+/* THIS DEVICE'S NAME AS SET, sec 1714: "" set nowhere, "desk" its plain one. */
+static char own_name[64];
+static int name_clears;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -90,7 +93,24 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", DESK, ROOT);
 	if (!strcmp(line, "get setting host host/name"))
-		return (size_t)snprintf(reply, cap, "ok host desk\n");
+		return (size_t)snprintf(reply, cap, "ok host %s\n", own_name[0] ? own_name : "desk");
+	if (!strcmp(line, "get schema host/name"))
+		return (size_t)snprintf(reply, cap, "ok host/name,text,host,1,32,-,-,safe,name\n");
+	if (!strcmp(line, "get setting here host/name"))
+		return own_name[0] ? (size_t)snprintf(reply, cap, "ok host 0 %s\n", own_name)
+		                   : (size_t)snprintf(reply, cap, "ok absent\n");
+	if (!strncmp(line, "set setting host host/name", 26)) {
+		/* AS THE NODE: a name is 1 to 32 bytes, so none is refused. */
+		if (strlen(line) <= 27)
+			return (size_t)snprintf(reply, cap, "malformed host/name takes 1 to 32 bytes\n");
+		snprintf(own_name, sizeof own_name, "%s", line + 27);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host host/name")) {
+		own_name[0] = '\0';
+		name_clears++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	/* WHAT THIS HOST HOLDS, sec 1505: member usable, admin not verifying,
 	 * to lapse on 2030-01-01. */
 	if (!strcmp(line, "list capability"))
@@ -121,6 +141,26 @@ int main(int argc, char **argv)
 	/* WHAT THIS HOST HOLDS, sec 1505, read with the host itself. */
 	CHECK(v.refresh() && v.held() == "This host holds: member (usable), admin (does not verify) until 2030-01-01.",
 	      "what this host holds, and whether each is usable, was not said");
+
+	/* THIS DEVICE'S NAME, sec 1714: set nowhere, the box empty and its
+	 * plain name the hint; renamed, set for this host, shown and said;
+	 * typed and not saved, kept across a refresh; too long, refused and
+	 * nothing set; emptied, cleared, the plain name again. */
+	CHECK(v.name_text().isEmpty() && v.name_hint() == "desk", "a device's name set nowhere was not shown as its plain one");
+	v.set_name_text(QStringLiteral(" study "));
+	CHECK(v.rename() && !strcmp(own_name, "study") && v.name_text() == "study" && v.name_hint() == "study"
+	              && v.status() == "This device is called study now; your other devices list it so.",
+	      "a name typed was not set for this host, shown, and said");
+	v.set_name_text(QStringLiteral("stud"));
+	CHECK(v.refresh() && v.name_text() == "stud", "a refresh wiped a name being typed");
+	v.set_name_text(QString(33, QLatin1Char('x')));
+	CHECK(!v.rename() && !strcmp(own_name, "study") && v.status().startsWith("A device's name is at most 32 bytes"),
+	      "a name past 32 bytes was not refused before the node");
+	v.set_name_text(QString());
+	CHECK(v.rename() && !own_name[0] && name_clears == 1 && v.name_text().isEmpty() && v.name_hint() == "desk"
+	              && v.status() == "This device goes by its plain name, desk, again.",
+	      "an emptied name did not clear the setting and go back to the plain one");
+	CHECK(v.refresh() && v.name_text().isEmpty(), "fixture: the name set nowhere again");
 
 	CHECK(v.refresh()
 	              && v.rows() == QStringList({ "phone | 0a0a000000000000 | 192.0.2.4:4000 | yes",
