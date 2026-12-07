@@ -68,7 +68,9 @@ static void say(const uint8_t *issuer, uint8_t fill, const char *name, const cha
 	a.attr_class = FZN_CATALOG_LABEL;
 	a.scope = FZN_CATALOG_ESTATE;
 	a.merge = FZN_CATALOG_DISTINCT;
-	a.capability = FZN_CATALOG_CAP_HOLDER;
+	/* A PERSON'S WORD claims no holding, as the node makes it where the
+	 * file is not held (sec 1715). */
+	a.capability = strncmp(name, "said/", 5) ? FZN_CATALOG_CAP_HOLDER : FZN_CATALOG_CAP_NONE;
 	if (fzn_catalog_attribute_encode(&a, body, sizeof(body), &len) != FZN_CATALOG_OK
 	    || fzn_node_catalog_take(&cat, issuer, root, seq++, FZN_CATALOG_ATTRIBUTE_KIND, body, len)
 	               != FZN_NODE_CATALOG_OK)
@@ -142,6 +144,8 @@ static int node_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply
 }
 
 /* `get file ROOT OFFSET LENGTH PATH`: the fixture's range written to PATH. */
+static int tag_lines; /* `set tag` and `remove tag` asked, sec 1718 */
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	char hex[65], path[200];
@@ -162,6 +166,21 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			big_served += (size_t)b.mid((int)off, (int)n).size();
 		ranges_read++;
 		return (size_t)snprintf(reply, cap, "ok whole\n");
+	}
+	/* A PERSON'S WORD ON WHEN IT WAS TAKEN, sec 1718, said as the node
+	 * says it: this host's `said/taken`, an empty one taking it back. */
+	{
+		char name[24], value[64];
+
+		value[0] = '\0';
+		if ((sscanf(line, "set tag %64s %23s %63s", hex, name, value) == 3
+		     || sscanf(line, "remove tag %64s %23s", hex, name) == 2)
+		    && strlen(hex) == 64) {
+			tag_lines++;
+			say(me, (uint8_t)QByteArray::fromHex(QByteArray(hex, 2))[0], (QByteArray("said/") + name).constData(),
+			    value);
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
 	}
 	/* THE DUPLICATES, sec 1704: the Canon's photograph trumps a copy saved
 	 * again smaller. */
@@ -300,6 +319,30 @@ int main(int argc, char **argv)
 		fprintf(stderr, "    status: %s\n", v.status().toUtf8().constData());
 	duplicated = 0;
 	CHECK(v.refresh() && v.rows().size() == 11, "with no duplicates said, the copy stayed hidden");
+
+	/* WHEN IT WAS TAKEN, ADJUSTED (sec 1718): a month is not a photograph;
+	 * a scan said at no time given one, listed in its month; opened again
+	 * at that time; the file's own taken back to, when unknown again. */
+	v.select(8);
+	CHECK(!v.open_date() && !v.date_open(), "a month's date was opened as a photograph's");
+	v.select(9);
+	CHECK(v.open_date() && v.date_open(), "a photograph's date did not open");
+	CHECK(v.minimumSizeHint().width() <= 320, "adjusting a date made the view wider than 320 px");
+	fzn_test_shot(&v, "photo_view_date");
+	v.set_date(QDateTime(QDate(2001, 5, 6), QTime(7, 8, 9)));
+	tag_lines = 0;
+	CHECK(v.save_date() && tag_lines == 1 && !v.date_open() && v.rows().value(8) == "May 2001 | 1"
+	              && v.rows().value(9) == "  2001-05-06 07:08 |  |  |  | on 1 host(s)"
+	              && v.status() == "Taken 2001-05-06 07:08, as every device lists it now.",
+	      "a time taken given was not the person's word, listed in its month");
+	if (failures)
+		for (const QString &r : v.rows())
+			fprintf(stderr, "    %s\n", r.toUtf8().constData());
+	v.select(9);
+	CHECK(v.open_date() && v.date_shown() == QDateTime(QDate(2001, 5, 6), QTime(7, 8, 9)),
+	      "the time given was not what the date opened at");
+	CHECK(v.use_files_date() && tag_lines == 2 && v.rows().value(8) == "When unknown | 2",
+	      "the file's own time was not taken back to");
 
 	/* ON A PHONE'S WIDTH (sec 1705): when and by what camera alone. */
 	{

@@ -18662,14 +18662,30 @@ static int tags_of(const uint8_t root[FZN_PUBKEY_LEN])
  *     remove tag ROOT NAME      the file's own NAME again
  *
  * NAME is a label a file says of itself -- title, artist, album, album_artist,
- * genre, composer, year, track, disc -- and the word is this host's
+ * genre, composer, year, track, disc, and a photograph's `taken`, as the
+ * camera writes it, YYYY-MM-DDTHH:MM:SS (sec 1718) -- and the word is this host's
  * `said/NAME`: its earlier word retracted first, so a host says one a name,
  * then asserted -- an empty one for `remove`, so a word another device gave is
  * taken back from any. Given where the file is not held too, as a claim of no
  * holding: a phone holding none of an album may fix its title. The music row
  * reads the newest (node/library_binary.c). */
 static const char *const tag_words[] = { "title", "artist", "album", "album_artist", "genre",
-	                                 "composer", "year", "track", "disc" };
+	                                 "composer", "year", "track", "disc", "taken" };
+
+/* A TIME TAKEN AS A CAMERA WRITES IT, sec 1718: YYYY-MM-DDTHH:MM:SS, its
+ * digits where digits go -- the photo row reads no other. */
+static int tag_taken_ok(const uint8_t *v, size_t n)
+{
+	static const char shape[] = "0000-00-00T00:00:00";
+	size_t i;
+
+	if (n != sizeof(shape) - 1u)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (shape[i] == '0' ? (v[i] < '0' || v[i] > '9') : v[i] != (uint8_t)shape[i])
+			return 0;
+	return 1;
+}
 
 static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
@@ -18692,7 +18708,7 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 		known |= strlen(tag_words[i]) == name_len && !memcmp(tag_words[i], name, name_len);
 	if (!known)
 		return (size_t)snprintf(reply, cap, "malformed a word is given on title, artist, album, album_artist, "
-		                                    "genre, composer, year, track or disc\n");
+		                                    "genre, composer, year, track, disc or taken\n");
 	if (setting) {
 		/* THE REST OF THE LINE, escaped as a catalogue value is. */
 		while (left && (*at == ' ' || *at == '\t')) {
@@ -18701,6 +18717,8 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 		}
 		if (!left || !catalog_unescape(at, left, plain, sizeof(plain), &plain_len) || !plain_len)
 			return (size_t)snprintf(reply, cap, "malformed set tag ROOT NAME VALUE, the value escaped\n");
+		if (name_len == 5u && !memcmp(name, "taken", 5u) && !tag_taken_ok(plain, plain_len))
+			return (size_t)snprintf(reply, cap, "malformed a time taken is YYYY-MM-DDTHH:MM:SS\n");
 	} else if (next_word(&at, &left, &w, &w_len)) {
 		return (size_t)snprintf(reply, cap, "malformed remove tag ROOT NAME\n");
 	}

@@ -31,8 +31,8 @@ with a grant it can pass on, pulling from A.
        read with the command line where it is given: A, holding none of
        it, says one, and B lists the clip by it; B says a newer one, and A
        lists that; A takes the words back, and both list the file's own
-       title again; a word on what is no label, and on a file nobody
-       names, refused
+       title again; a word on what is no label, a time taken that is no
+       time (sec 1718), and on a file nobody names, refused
     g  A makes a group; B, holding none, learns it from its sibling at its
        next round, with the same members (sec 626)
     l  A catalogues 400 files of three names, past the 1024 entries a table
@@ -380,12 +380,13 @@ def main(argv):
 				expect(socks["a"], "a", "remove tag %s title" % clip_root, "ok")
 				until(lambda: titled("a", "Original") and titled("b", "Original"), "w-back")
 				for line in ("set tag %s kind video/mp4" % clip_root, "set tag %s title" % clip_root,
+				             "set tag %s taken yesterday" % clip_root,
 				             "set tag %s title x" % ("ab" * 32)):
 					reply = ask(socks["a"], line)
 					if reply.startswith("ok"):
 						raise failed("w: %r answered %r" % (line, reply))
 				print("livecheck: w: a word given where the file is not held stood at both hosts, a newer "
-				      "one from the other host stood over it, taken back the tags' title again; three "
+				      "one from the other host stood over it, taken back the tags' title again; four "
 				      "bad words refused")
 
 			# g: a group made at A, learned by its sibling B (sec 626).

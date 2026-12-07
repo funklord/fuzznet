@@ -20,6 +20,7 @@ extern "C" {
 
 #include <QBuffer>
 #include <QDate>
+#include <QDateTimeEdit>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
@@ -47,6 +48,7 @@ extern "C" {
 #define ROLE_FIND (Qt::UserRole + 2)
 #define ROLE_TURN (Qt::UserRole + 3)
 #define ROLE_VIDEO (Qt::UserRole + 4)
+#define ROLE_TAKEN (Qt::UserRole + 5) /* "YYYY-MM-DDTHH:MM:SS", or empty */
 
 /* A THUMBNAIL is read from this much of a photograph's start: EXIF's APP1,
  * which holds it, is at most 64 KiB. */
@@ -116,19 +118,57 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_play_button = new QPushButton(tr("Play"), this);
 	m_play_button->setToolTip(tr("Play the video chosen"));
 	m_refresh = new QPushButton(tr("Refresh"), this);
+	m_adjust = new QPushButton(tr("Adjust date"), this);
+	m_adjust->setToolTip(tr("Correct when the photograph chosen was taken"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
+	/* THE ACTS ON THE ONE CHOSEN, then Refresh: a phone's 320 px holds
+	 * three buttons a row (sec 1718). */
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_play_button);
 	row->addWidget(m_fetch);
-	row->addWidget(m_refresh);
+	row->addWidget(m_adjust);
 	row->addStretch(1);
+	auto *again = new QHBoxLayout;
+	again->addWidget(m_refresh);
+	again->addStretch(1);
+	/* WHEN IT WAS TAKEN, adjusted under the list (sec 1718). */
+	m_date_bar = new QWidget(this);
+	{
+		auto *box = new QVBoxLayout(m_date_bar);
+		auto *acts = new QHBoxLayout;
+		auto *what = fzn_plain_label(tr("When it was taken, as every device lists it; the file is left as it is."),
+		                             m_date_bar);
+		auto *save = new QPushButton(tr("Save"), m_date_bar);
+		auto *own = new QPushButton(tr("Use the file's own"), m_date_bar);
+		auto *cancel = new QPushButton(tr("Cancel"), m_date_bar);
+
+		what->setWordWrap(true);
+		m_date = new QDateTimeEdit(m_date_bar);
+		m_date->setDisplayFormat(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+		m_date->setCalendarPopup(true);
+		m_date->setAccessibleName(tr("When the photograph was taken"));
+		cancel->setAccessibleName(tr("Cancel adjusting the date"));
+		box->addWidget(what);
+		box->addWidget(m_date);
+		acts->addWidget(save);
+		acts->addWidget(own);
+		acts->addWidget(cancel);
+		acts->addStretch(1);
+		box->addLayout(acts);
+		connect(save, &QPushButton::clicked, [this]() { (void)save_date(); });
+		connect(own, &QPushButton::clicked, [this]() { (void)use_files_date(); });
+		connect(cancel, &QPushButton::clicked, [this]() { m_date_bar->hide(); });
+	}
+	m_date_bar->hide();
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_find);
 	col->addWidget(m_tree, 2);
 	col->addWidget(m_picture, 1);
+	col->addWidget(m_date_bar);
 	col->addLayout(row);
+	col->addLayout(again);
 	col->addWidget(m_status);
 
 	connect(m_tree, &QTreeWidget::currentItemChanged,
@@ -138,9 +178,11 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_play_button, &QPushButton::clicked, [this]() { play(); });
 	connect(m_tree, &QTreeWidget::itemActivated, [this](QTreeWidgetItem *, int) { play(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
+	connect(m_adjust, &QPushButton::clicked, [this]() { (void)open_date(); });
 	connect(m_find, &QLineEdit::textChanged, [this](const QString &) { apply_filter(); });
 	m_fetch->setEnabled(false);
 	m_play_button->setEnabled(false);
+	m_adjust->setEnabled(false);
 	m_tree->setIconSize(QSize(THUMB_SIDE, THUMB_SIDE));
 	m_thumb_timer = new QTimer(this);
 	m_thumb_timer->setInterval(30);
@@ -151,6 +193,62 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 }
 
 fzn_photo_view::~fzn_photo_view() { delete m_rpc; }
+
+/* ---- when it was taken, adjusted, sec 1718 ---------------------------------------- */
+
+bool fzn_photo_view::date_open() const { return !m_date_bar->isHidden(); }
+
+QDateTime fzn_photo_view::date_shown() const { return m_date->dateTime(); }
+
+void fzn_photo_view::set_date(const QDateTime &when) { m_date->setDateTime(when); }
+
+/* OPENED FOR THE ONE CHOSEN at the time listed -- the person's word where
+ * one stands -- or, at none, today's noon to begin from. */
+bool fzn_photo_view::open_date()
+{
+	QTreeWidgetItem *it = chosen();
+
+	if (!it || !it->parent())
+		return false;
+	m_dating = it->data(0, ROLE_ROOT).toByteArray();
+	const QDateTime at = QDateTime::fromString(it->data(0, ROLE_TAKEN).toString(), QStringLiteral("yyyy-MM-ddTHH:mm:ss"));
+	m_date->setDateTime(at.isValid() ? at : QDateTime(QDate::currentDate(), QTime(12, 0)));
+	m_date_bar->show();
+	m_date->setFocus();
+	return true;
+}
+
+bool fzn_photo_view::save_date()
+{
+	if (m_dating.size() != 32 || !date_open())
+		return false;
+	const QByteArray v = m_date->dateTime().toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")).toLatin1();
+	if (fzn_rpc_library_tag(&m_rpc->c, (const uint8_t *)m_dating.constData(), "taken", v.constData(),
+	                        (size_t)v.size())
+	    != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		return false;
+	}
+	m_date_bar->hide();
+	refresh();
+	m_status->setText(tr("Taken %1, as every device lists it now.")
+	                          .arg(m_date->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"))));
+	return true;
+}
+
+bool fzn_photo_view::use_files_date()
+{
+	if (m_dating.size() != 32 || !date_open())
+		return false;
+	if (fzn_rpc_library_tag(&m_rpc->c, (const uint8_t *)m_dating.constData(), "taken", nullptr, 0) != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		return false;
+	}
+	m_date_bar->hide();
+	refresh();
+	m_status->setText(tr("The photograph is listed by the time its file says again."));
+	return true;
+}
 
 void fzn_photo_view::on_play(std::function<void(const QByteArray &, const QString &)> play)
 {
@@ -249,6 +347,7 @@ bool fzn_photo_view::refresh()
 		p->setData(0, ROLE_HERE, (bool)e->held_here);
 		p->setData(0, ROLE_TURN, (int)e->orientation);
 		p->setData(0, ROLE_VIDEO, (bool)e->video);
+		p->setData(0, ROLE_TAKEN, taken);
 		videos += e->video ? 1u : 0u;
 		/* A VIDEO HAS NO CAMERA'S THUMBNAIL: EXIF's is a photograph's. */
 		if (e->held_here && !e->video)
@@ -326,6 +425,7 @@ void fzn_photo_view::show_chosen()
 	m_picture->clear();
 	m_fetch->setEnabled(photo && !it->data(0, ROLE_HERE).toBool());
 	m_play_button->setEnabled(photo && it->data(0, ROLE_VIDEO).toBool() && (bool)m_play);
+	m_adjust->setEnabled(photo);
 	if (!photo)
 		return;
 	/* A VIDEO is played, not decoded here. */

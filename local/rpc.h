@@ -371,7 +371,8 @@ int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, s
  * copies removed on every device; 0 takes the word back. */
 int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int kept);
 /* A PERSON'S WORD ON A FILE'S LABEL, sec 1715: `name` one of title, artist,
- * album, album_artist, genre, composer, year, track, disc; `value` its
+ * album, album_artist, genre, composer, year, track, disc, or a photograph's
+ * taken as YYYY-MM-DDTHH:MM:SS (sec 1718); `value` its
  * value_len bytes, which the music listing shows over what the file says of
  * itself -- or `value` NULL to take the words back, the file's own again.
  * Given on any host, holding the file or not. */

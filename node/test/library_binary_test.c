@@ -670,6 +670,27 @@ static void test_a_persons_word(void)
 	claim(host_c, song, "said/title", "", 0);
 	CHECK(song_titled("Nite Drive 2"), "a word taken back left the tags' title unshown");
 	when = 0;
+	/* A PHOTOGRAPH'S TIME TAKEN, sec 1718: the word over the camera's. */
+	{
+		static const uint8_t ask_photos[] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_PHOTOS };
+		uint8_t photo[32], copy[FZN_NODE_LIBRARY_BINARY_MAX];
+		situ_msg_t m;
+		situ_view_t v, b;
+
+		memset(photo, 0x62, sizeof(photo));
+		say(host_a, photo, "kind", "image/jpeg");
+		say(host_a, photo, "taken", "2000-01-01T00:00:00");
+		say(host_b, photo, "said/taken", "1987-06-05T04:03:02");
+		n_said = 0;
+		(void)fzn_node_library_binary(&cat, host_a, NULL, NULL, ask_photos, sizeof(ask_photos), put, NULL);
+		memcpy(copy, said[0], said_len[0]);
+		situ_msg_init(&m, copy, (uint32_t)said_len[0]);
+		CHECK(n_said == 2u && fzn_files_local_message_view(&m, 0u, (uint32_t)said_len[0], &v) == SITU_OK
+		              && fzn_files_local_message_body_photo_row_view(v, &b) == SITU_OK
+		              && fzn_files_local_photo_row_taken_len(b) == 19u
+		              && !memcmp(fzn_files_local_photo_row_taken_ptr(b), "1987-06-05T04:03:02", 19u),
+		      "a person's word on when a photograph was taken did not stand over the camera's");
+	}
 	fzn_node_catalog_free(&cat);
 }
 

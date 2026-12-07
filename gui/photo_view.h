@@ -24,6 +24,12 @@
  * one is played through the host's player (`on_play`), as music is, and
  * never decoded here.
  *
+ * WHEN IT WAS TAKEN, ADJUSTED, sec 1718: a scan, or a camera whose clock
+ * was never set, says the wrong time, and a photograph is found by when.
+ * "Adjust date" on the one chosen opens its time under the list, as photo
+ * libraries' "adjust date and time" does; saved, it is the person's word,
+ * which every device lists it by; "Use the file's own" takes it back.
+ *
  * Words are other hosts' and other people's, shown in caret form (sec 1126).
  *
  * Through the typed client on the host's ask callback (`rpc_ask.h`).
@@ -35,6 +41,7 @@
 #include "notebook_view.h"
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QImage>
 #include <QString>
 #include <QStringList>
@@ -80,6 +87,15 @@ public:
 	 * The timer calls it; a test does. Whether row `row` shows one. */
 	int read_thumbnails(int n);
 	bool has_thumbnail(int row) const;
+	/* THE CHOSEN PHOTOGRAPH'S TIME TAKEN, sec 1718: opened for it (false
+	 * where none is chosen), set, saved as the person's word, or the
+	 * file's own taken back to. Whether the node took it. */
+	bool open_date();
+	bool date_open() const;
+	QDateTime date_shown() const;
+	void set_date(const QDateTime &when);
+	bool save_date();
+	bool use_files_date();
 
 	/* WHAT IS ON SCREEN: each row shown, a month as "MONTH YEAR | N" and its
 	 * photographs beneath as "  TIME | CAMERA | SIZE | PLACE | WHERE", a
@@ -118,6 +134,10 @@ private:
 	QPushButton *m_play_button;
 	std::function<void(const QByteArray &, const QString &)> m_play;
 	QPushButton *m_refresh;
+	QPushButton *m_adjust;
+	QWidget *m_date_bar;
+	class QDateTimeEdit *m_date;
+	QByteArray m_dating; /* the photograph's root */
 	QLabel *m_status;
 	QString m_filter_said;
 };

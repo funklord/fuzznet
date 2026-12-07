@@ -86527,3 +86527,36 @@ call rings on a device is that device's to say.
 chosen; 60 s set for this host, shown and said; the default chosen again
 cleared, not written; 25 s set elsewhere shown as itself; 320 px.
 Rendered at 320 px and looked at. Sabotage: three entries, each caught.
+
+## 1718. When a photograph was taken, adjusted by the person, 2026-12-07 {#taken-word}
+
+Status:  settled 2026-12-07
+Decides: taken-word
+
+**The lens of sec 1715 turned on the photographs**: a value a machine
+reads that a person cannot correct. A scan, or a camera whose clock was
+never set, says the wrong time -- or none -- and the photo view orders and
+finds a photograph by when it was taken. Photo libraries answer it with
+"adjust date and time".
+
+**`taken` joins the names a word may be given on** (sec 1715's `set tag`,
+`said/taken`), held to the form a camera writes and the photo row reads,
+`YYYY-MM-DDTHH:MM:SS`, else refused. The photo row already takes its time
+through `word_of`, so the word stands with nothing else changed.
+
+**The photo view:** "Adjust date" on the one chosen (Refresh moves to a
+row of its own, so three buttons a row keep 320 px) opens under the list
+a date and time chooser at the time listed -- the word where one stands
+-- or at today's noon for one taken at no time said, with "Save", "Use
+the file's own" and "Cancel", saying first that every device lists it so
+and the file is left as it is. Rejected: writing the time into the
+file's EXIF -- the file is the camera's, other hosts hold the same bytes
+under the same root, and sec 1463 holds that nothing is written into a
+file.
+
+**Tests:** `library_binary_test` (132): a word on taken stands over the
+camera's in the photo row. `photo_view_test` (27): a month is no
+photograph; a scan said at no time given one, listed in its month; opened
+again at that time; the file's own taken back to. `live_catalog` w: a
+time taken that is no time refused. Rendered at 320 px and looked at.
+Sabotage: four entries, each caught.
