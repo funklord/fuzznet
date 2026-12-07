@@ -9,10 +9,12 @@
 #include "rpc_ask.h"
 
 #include <QComboBox>
+#include <QDateTime>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QTableWidget>
@@ -108,10 +110,23 @@ bool fzn_objects_view::refresh()
 	fzn_rpc_object_list_resp_t list;
 	fzn_keep_answer answer(m_status);
 
+	/* WHO SET IT, BY NAME (sec 1722), asked before the list so the list's
+	 * own refusal is what the status line says: this device's key once,
+	 * the estate's devices each refresh. */
+	if (m_self.isEmpty()) {
+		const char *rest = nullptr;
+		size_t rest_len = 0;
+		if (fzn_rpc_node(&m_rpc->c, "get", "identity", 8, &rest, &rest_len) == FZN_RPC_OK && rest_len >= 64)
+			m_self = QByteArray(rest, 64).toLower();
+	}
+	auto *siblings = new fzn_rpc_sibling_list_resp_t;
+	memset(siblings, 0, sizeof(*siblings));
+	const bool known = fzn_rpc_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
 	memset(&list, 0, sizeof list);
 	int rc = fzn_rpc_object_list(&m_rpc->c, &list);
 	if (rc != FZN_RPC_OK) {
 		free(list.entries);
+		delete siblings;
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		fzn_keep_answer::said(m_status);
 		return m_rpc->c.answered;
@@ -123,17 +138,39 @@ bool fzn_objects_view::refresh()
 	m_allowed.clear();
 	for (size_t i = 0; i < list.count; i++) {
 		const fzn_rpc_object_t *o = &list.entries[i];
-		/* A SETTER'S KEY, shortened: the full one is the node's to show. */
-		QString by = QString::fromUtf8(o->by).left(16);
+		/* A SETTER BY NAME, sec 1722: this device, a device of the estate
+		 * by the name it goes by, else a host by its key's first bytes --
+		 * sixteen hex digits read as a fault, not as somebody. */
+		const QByteArray key = QByteArray(o->by).toLower();
+		QString by;
+		if (key.size() == 64 && key == m_self)
+			by = tr("this device");
+		for (size_t k = 0; known && by.isEmpty() && key.size() == 64 && k < siblings->count; k++)
+			if (QByteArray((const char *)siblings->entries[k].host_pubkey, 32).toHex() == key
+			    && siblings->entries[k].name_len)
+				by = QString::fromUtf8(siblings->entries[k].name, (int)siblings->entries[k].name_len);
+		if (by.isEmpty() && key.size() == 64)
+			by = tr("a host %1").arg(QString::fromLatin1(key.left(8)));
+		/* WHAT IT ALLOWS, in words: `*` or nothing is any word. */
+		const QString allowed = QString::fromUtf8(o->allowed);
+		const QString allows = allowed.isEmpty() || allowed == QStringLiteral("*")
+		                               ? tr("any word")
+		                               : allowed.split(QLatin1Char('|'), Qt::SkipEmptyParts).join(QStringLiteral(", "));
 
 		m_table->setItem((int)i, 0, new QTableWidgetItem(QString::fromUtf8(o->name)));
 		m_table->setItem((int)i, 1, new QTableWidgetItem(o->value[0] ? QString::fromUtf8(o->value)
 		                                                             : tr("(not set)")));
-		m_table->setItem((int)i, 2, new QTableWidgetItem(by));
-		m_table->setItem((int)i, 3, new QTableWidgetItem(QString::fromUtf8(o->allowed)));
+		auto *by_item = new QTableWidgetItem(by);
+		/* AND WHEN, on the setter's cell. */
+		if (o->at_ms)
+			by_item->setToolTip(tr("Set %1").arg(QLocale().toString(
+			        QDateTime::fromMSecsSinceEpoch((qint64)o->at_ms), QLocale::ShortFormat)));
+		m_table->setItem((int)i, 2, by_item);
+		m_table->setItem((int)i, 3, new QTableWidgetItem(allows));
 		m_allowed.append(QString::fromUtf8(o->allowed));
 	}
 	free(list.entries);
+	delete siblings;
 	m_status->setText(list.count ? QString() : tr("No objects."));
 	select(place.restore());
 	answer.restore();

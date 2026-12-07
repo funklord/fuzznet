@@ -1410,6 +1410,20 @@ SABOTAGES = [
 		"an add is said as adding, not as a bare file name; work_view_test -- sec 1721",
 	),
 	(
+		"objects-view-setter-by-key",
+		"gui/objects_view.cpp",
+		"\t\t\t\tby = QString::fromUtf8(siblings->entries[k].name, (int)siblings->entries[k].name_len);\n",
+		"\t\t\t\tby = QString::fromLatin1(key.left(16));\n",
+		"an object's setter is said by its device's name, not its key -- sec 1722",
+	),
+	(
+		"objects-view-allows-spelled",
+		"gui/objects_view.cpp",
+		"allowed.split(QLatin1Char('|'), Qt::SkipEmptyParts).join(QStringLiteral(\", \"))",
+		"allowed",
+		"what an object allows is said in words, not the node's spelling -- sec 1722",
+	),
+	(
 		"group-view-water-as-time",
 		"gui/group_view.cpp",
 		"tr(\" -- has %1 of your %2 lines\")",

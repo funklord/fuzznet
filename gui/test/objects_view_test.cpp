@@ -29,6 +29,11 @@ static int checks, failures;
 	} while (0)
 
 #define KEY "aa00000000000000000000000000000000000000000000000000000000000001"
+#define SELF "bb00000000000000000000000000000000000000000000000000000000000002"
+#define USER "cc00000000000000000000000000000000000000000000000000000000000003"
+/* Who set the lamp, and whether the estate's devices are known (sec 1722). */
+static const char *lamp_by = KEY;
+static int siblings_known = 1;
 
 /* THE NODE: what it holds, what it says to a set, and whether it answers. */
 static char lamp[16] = "off";
@@ -44,9 +49,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (silent)
 		return 0;
 	if (strcmp(line, "list object 0") == 0)
-		return (size_t)snprintf(reply, cap, "ok 0 2 0 lamp,%s,1700000000000," KEY
-		                                    ",on|off note,-,-,-,*\n",
-		                        lamp);
+		return (size_t)snprintf(reply, cap, "ok 0 2 0 lamp,%s,1700000000000,%s,on|off note,-,-,-,*\n", lamp,
+		                        lamp_by);
+	if (strcmp(line, "get identity") == 0)
+		return (size_t)snprintf(reply, cap, "ok " SELF " " USER "\n");
+	if (strcmp(line, "list sibling 0") == 0)
+		return (size_t)snprintf(reply, cap, siblings_known ? "ok 1 0 " KEY ",-,1,0,laptop\n" : "unsupported\n");
 	if (strncmp(line, "set object ", 11) == 0) {
 		snprintf(last_set, sizeof last_set, "%s", line + 11);
 		if (strcmp(set_reply, "ok") == 0 && strncmp(line + 11, "lamp ", 5) == 0)
@@ -68,6 +76,24 @@ int main(int argc, char **argv)
 
 	CHECK(v.refresh() && v.rows() == QStringList({ "lamp=off", "note=(not set)" }),
 	      "the objects were not listed with their values");
+	/* WHO SET IT AND WHAT IT ALLOWS, IN WORDS (sec 1722): a device of the
+	 * estate by its name, this device as such, a host not known by its
+	 * key's first bytes; on or off, any word; when, on the setter's cell. */
+	{
+		QTableWidget *table = v.findChild<QTableWidget *>();
+		CHECK(table && table->item(0, 2)->text() == "laptop" && table->item(0, 3)->text() == "on, off"
+		              && table->item(1, 3)->text() == "any word" && table->item(1, 2)->text().isEmpty()
+		              && table->item(0, 2)->toolTip().startsWith("Set "),
+		      "the setter, its time or what an object allows was not said in words");
+		lamp_by = SELF;
+		CHECK(v.refresh() && table->item(0, 2)->text() == "this device", "this device's set was not said so");
+		lamp_by = KEY;
+		siblings_known = 0;
+		CHECK(v.refresh() && table->item(0, 2)->text() == "a host aa000000",
+		      "a setter not known was not said by its key's first bytes");
+		siblings_known = 1;
+		CHECK(v.refresh() && table->item(0, 2)->text() == "laptop", "the setter's name did not come back");
+	}
 
 	/* A LAMP OFFERS ITS WORDS; a set goes as typed and reads back. */
 	v.select(0);

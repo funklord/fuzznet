@@ -86652,3 +86652,26 @@ in those words with its share or count. `live_keep` j: A's 48 MiB file,
 checked a slice a request, is among A's jobs as `checking` between
 them. Rendered at 320 px and a desktop's width and looked at. Sabotage:
 two entries.
+
+## 1722. A named object's setter by name, and what it allows in words, 2026-12-07 {#object-setter-named}
+
+Status:  settled 2026-12-07
+Decides: object-setter-named
+
+**The objects view said who set a value as sixteen hex digits**, and
+what an object allows as the node spells it -- `on|off`, `*` -- seen
+at a desktop's width while walking sec 1720's change. A person reads
+"aa00000000000000" as a fault, not as their laptop.
+
+**Now** the setter is "this device" for this host's own key (`get
+identity`, read once), a device of the estate by the name it goes by
+(`list sibling`, each refresh), else "a host" and the key's first eight
+hex; when it was set is the cell's tooltip. What it allows reads "on,
+off", or "any word". Both lookups are asked before the list, so a
+refusal the status line says is the list's own.
+
+**Tests:** `objects_view_test`: the lamp set by laptop said so, by this
+device said so, by a host not known said by its first hex, and by name
+again once known; "on, off" and "any word"; the time on the cell.
+Rendered at a desktop's width and looked at; at 320 px both columns
+give way as before.

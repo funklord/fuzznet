@@ -30,6 +30,7 @@
 #include "notebook_view.h"
 #include "press_again.h"
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -87,6 +88,7 @@ private:
 	QPushButton *m_add;
 	QPushButton *m_remove;
 	QLabel *m_status;
+	QByteArray m_self; /* this host's key in hex, read once, sec 1722 */
 	fzn_press_again m_again; /* Remove asked again, sec 1720 */
 	QStringList m_allowed; /* each row's allowed words, `*` for any */
 };
