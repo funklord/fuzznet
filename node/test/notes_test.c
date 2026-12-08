@@ -3277,10 +3277,27 @@ static void test_import_vcard(void)
 				CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 ", 4u)
 				              && strlen(detail_of()) > 6u && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 1"),
 				      "a page of one: the first written, the next page's start said");
+				/* UNDER WAY, sec 1730: the export named among the host's long
+				 * work, one of two written; gone once the last page is. */
+				{
+					uint64_t done = 0, total = 0, since = 0;
+					char what[96] = "", want[96];
+
+					snprintf(want, sizeof(want), "%s.2", strrchr(box_path, '/') + 1);
+					CHECK(fzn_node_notes_exporting(clock_ms, &done, &total, &since, what, sizeof(what))
+					              && done == 1u && total == 2u && !strcmp(what, want),
+					      "an export part way was not said with how far and what it writes");
+				}
 				snprintf(mline, sizeof(mline), "get note %s mbox 1 %s.2", folder, box_path);
 				CHECK(ask(mline) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 ", 4u)
 				              && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 0"),
 				      "the second written, and done");
+				{
+					uint64_t done = 0, total = 0, since = 0;
+
+					CHECK(!fzn_node_notes_exporting(clock_ms, &done, &total, &since, NULL, 0u),
+					      "an export ended was still said as under way");
+				}
 				snprintf(mline, sizeof(mline), "%s.2", box_path);
 				CHECK((f = fopen(mline, "rb")) != NULL
 				              && (paged_len = fread(paged, 1u, sizeof(paged), f), fclose(f) == 0)

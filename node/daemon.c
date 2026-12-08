@@ -21186,8 +21186,13 @@ static size_t jobs_said(char *out, size_t cap)
 	if (notes_on) {
 		uint64_t done = 0, since = 0;
 
+		uint64_t total = 0;
+
 		if (fzn_node_notes_importing(estate_ms(), &done, &since, name, sizeof(name)))
 			at = jobs_line(out, cap, at, "importing", done, 0u, "entries", since, name);
+		/* EXPORTING: a folder written a page at a time, sec 1730. */
+		if (fzn_node_notes_exporting(estate_ms(), &done, &total, &since, name, sizeof(name)))
+			at = jobs_line(out, cap, at, "exporting", done, total, "entries", since, name);
 	}
 	if (!files_on)
 		return at;

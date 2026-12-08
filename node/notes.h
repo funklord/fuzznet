@@ -445,6 +445,10 @@ int fzn_node_notes_names_file(fzn_node_notes_t *n, const uint8_t root[FZN_BLOB_H
  * short within the last minute, with the entries read so far, since when
  * (seconds) and the name of what is imported; 0 otherwise. */
 int fzn_node_notes_importing(uint64_t now_ms, uint64_t *done, uint64_t *since_s, char *what, size_t cap);
+/* AND AN EXPORT, sec 1730: a folder's `get note FOLDER mbox|vcf|ics`
+ * page that stopped short, with its whole (`*total` entries) beside. */
+int fzn_node_notes_exporting(uint64_t now_ms, uint64_t *done, uint64_t *total, uint64_t *since_s, char *what,
+                             size_t cap);
 
 /* THE NOTES STORE OF THE ONE SEARCH, sec 1287 step 4: a `search/search.h`
  * store's run, `ctx` the node's notes. This user's tree and every tree

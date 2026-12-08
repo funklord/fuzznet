@@ -1699,6 +1699,80 @@ static int folder_holds(enum folder_format format, uint16_t type)
  * note ID vcard` writes it; ics: one VCALENDAR of each event's VEVENT and
  * each task's VTODO, as `ical`; LEFT those whose content is not here yet,
  * or that do not write. The view is the one `get` loaded. */
+/* AN IMPORT UNDER WAY, sec 1729: what a page that stopped short said, so
+ * the host's long work names it to every GUI of the estate -- a person
+ * importing a large mbox on the laptop sees it from the phone. Pages are
+ * asked by a client, so one not followed for a minute is no longer under
+ * way. */
+struct paging {
+	int on;
+	char what[96];
+	uint64_t done, total, since_ms, last_ms;
+};
+static struct paging importing, exporting;
+
+#define IMPORTING_STALE_MS 60000u
+
+static int paging_said(const struct paging *p, uint64_t now_ms, uint64_t *done, uint64_t *since_s, char *what,
+                       size_t cap)
+{
+	if (!p->on || now_ms < p->last_ms || now_ms - p->last_ms > IMPORTING_STALE_MS)
+		return 0;
+	*done = p->done;
+	*since_s = p->since_ms / 1000u;
+	if (cap)
+		snprintf(what, cap, "%s", p->what);
+	return 1;
+}
+
+int fzn_node_notes_importing(uint64_t now_ms, uint64_t *done, uint64_t *since_s, char *what, size_t cap)
+{
+	return paging_said(&importing, now_ms, done, since_s, what, cap);
+}
+
+/* AND AN EXPORT, sec 1730: a folder written a page at a time, its whole
+ * known from the first. */
+int fzn_node_notes_exporting(uint64_t now_ms, uint64_t *done, uint64_t *total, uint64_t *since_s, char *what,
+                             size_t cap)
+{
+	*total = exporting.total;
+	return paging_said(&exporting, now_ms, done, since_s, what, cap);
+}
+
+/* A PAGE ANSWERED: `next` 0 ends the work named `shown`; otherwise it is
+ * under way, since its first page (`from` 0) or since another was. */
+static void paging_page(struct paging *p, const char *shown, size_t from, size_t next, size_t total,
+                        uint64_t now_ms)
+{
+	const int same = p->on && !strcmp(p->what, shown);
+
+	if (!next) {
+		if (same)
+			p->on = 0;
+		return;
+	}
+	if (!same || from == 0u)
+		p->since_ms = now_ms;
+	p->on = 1;
+	snprintf(p->what, sizeof(p->what), "%s", shown);
+	p->done = next;
+	p->total = total;
+	p->last_ms = now_ms;
+}
+
+/* A path's last name, one line, for the host's long work. */
+static void shown_name(const char *path, char *shown, size_t cap)
+{
+	const char *base = strrchr(path, '/');
+	size_t i;
+
+	snprintf(shown, cap, "%.95s", base && base[1] ? base + 1 : path);
+	for (i = 0; shown[i]; i++)
+		if (shown[i] == '\n' || shown[i] == '\r' || shown[i] == ' ')
+			shown[i] = '_';
+}
+
+
 static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
                            const uint8_t folder[FZN_TREE_ID_LEN], enum folder_format format, size_t from,
                            const char *path, char *reply, size_t cap)
@@ -1809,6 +1883,12 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	ok = (close(o.fd) == 0) && ok;
 	if (!ok)
 		return say(reply, cap, FZN_REPLY_ERROR, "the file did not write whole");
+	{
+		char shown[96];
+
+		shown_name(path, shown, sizeof(shown));
+		paging_page(&exporting, shown, from, end < count ? end : (size_t)0, count, now(n));
+	}
 	k = snprintf(detail, sizeof(detail), "%zu %zu %llu %zu", written, left_out, (unsigned long long)o.bytes,
 	             end < count ? end : (size_t)0);
 	return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
@@ -3489,47 +3569,6 @@ static void mail_made(void *ctx, const fzn_notes_import_entry_t *e, const uint8_
 	                                   (const uint8_t *)member, sizeof(member), 1, NULL, 0u);
 }
 
-/* AN IMPORT UNDER WAY, sec 1729: what a page that stopped short said, so
- * the host's long work names it to every GUI of the estate -- a person
- * importing a large mbox on the laptop sees it from the phone. Pages are
- * asked by a client, so one not followed for a minute is no longer under
- * way. */
-static struct {
-	int on;
-	char what[96];
-	uint64_t done, since_ms, last_ms;
-} importing;
-
-#define IMPORTING_STALE_MS 60000u
-
-int fzn_node_notes_importing(uint64_t now_ms, uint64_t *done, uint64_t *since_s, char *what, size_t cap)
-{
-	if (!importing.on || now_ms < importing.last_ms || now_ms - importing.last_ms > IMPORTING_STALE_MS)
-		return 0;
-	*done = importing.done;
-	*since_s = importing.since_ms / 1000u;
-	if (cap)
-		snprintf(what, cap, "%s", importing.what);
-	return 1;
-}
-
-static void importing_said(const char *shown, const fzn_notes_import_run_t *run, uint64_t now_ms)
-{
-	const int same = importing.on && !strcmp(importing.what, shown);
-
-	if (!run->stopped) {
-		if (same)
-			importing.on = 0;
-		return;
-	}
-	if (!same || run->from == 0u)
-		importing.since_ms = now_ms;
-	importing.on = 1;
-	snprintf(importing.what, sizeof(importing.what), "%s", shown);
-	importing.done = run->next;
-	importing.last_ms = now_ms;
-}
-
 static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
                      size_t cap)
 {
@@ -3572,17 +3611,8 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH, PATH absolute");
 	memcpy(path, at, left);
 	path[left] = '\0';
-	/* WHAT THE PERSON CHOSE, by its last name, for the host's long work;
-	 * one line, as a job is. */
-	{
-		const char *base = strrchr(path, '/');
-		size_t i;
-
-		snprintf(shown, sizeof(shown), "%.95s", base && base[1] ? base + 1 : path);
-		for (i = 0; shown[i]; i++)
-			if (shown[i] == '\n' || shown[i] == '\r' || shown[i] == ' ')
-				shown[i] = '_';
-	}
+	/* WHAT THE PERSON CHOSE, by its last name, for the host's long work. */
+	shown_name(path, shown, sizeof(shown));
 	/* INTO A FOLDER THIS NODE HOLDS, or the top: notes under an id nobody
 	 * holds would land where no listing reaches them. */
 	if (!fzn_tree_is_root(run.folder)) {
@@ -3700,7 +3730,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           "a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a Takeout directory");
 	}
-	importing_said(shown, &run, run.now_ms);
+	paging_page(&importing, shown, run.from, run.stopped ? run.next : 0u, 0u, run.now_ms);
 	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
 	             run.undated, run.refused, run.pending, run.attached, run.updated,
 	             run.stopped ? run.next : (size_t)0);

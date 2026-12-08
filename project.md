@@ -86893,3 +86893,31 @@ among the host's jobs; the last page, and it is gone. Rendered at 320 px
 and looked at. Sabotage: five entries, each caught -- the daemon's by
 `live_events` g4, by hand.
 
+## 1730. An export under way among the estate's long work, 2026-12-08 {#jobs-exporting}
+
+Status:  settled 2026-12-08
+Decides: jobs-exporting
+
+Sec 1729's shape, for the other direction: a folder written out as one
+mbox, vCard or iCalendar file goes a page at a time as its client asks
+(sec 1657), and only the notebook that asked said how far. A page of
+`get note FOLDER mbox|vcf|ics` that stops short is now remembered as an
+import's is -- the file written, by its last name, the entries written
+and the folder's whole, known from the first page -- and the host's
+`jobs` gives it as
+
+    exporting DONE TOTAL entries SINCE NAME
+
+The work view says "Exporting work.mbox | 256 of 1024": entries by
+count alone, since a share and a count side by side left a phone too
+little for the job's name. One tracker serves both directions
+(`paging_page`), each said a minute past its last page at most.
+
+**Tests:** `notes_test` (1061): one of two written and said, with its
+whole and the file's name; not said once the last page is written.
+`work_view_test`: "Exporting work.mbox | 256 of 1024". `live_events` g4:
+the 300 mails exported, the first page stopping at 256 and among the
+host's jobs, then gone. Rendered at 320 px and looked at. Sabotage: three
+entries, and sec 1729's three respelled to the shared tracker, each
+caught -- the daemon's by `live_events` g4, by hand.
+

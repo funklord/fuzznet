@@ -62,6 +62,8 @@ static QString kind_words(const char *kind, const char *unit, const QString &wha
 		return QObject::tr("Fetching %1").arg(what);
 	if (!strcmp(kind, "importing"))
 		return QObject::tr("Importing %1").arg(what);
+	if (!strcmp(kind, "exporting"))
+		return QObject::tr("Exporting %1").arg(what);
 	if (!strcmp(kind, "removing"))
 		return QObject::tr("Removing copies another copy trumps");
 	return what.isEmpty() ? QString::fromUtf8(kind) : what;
@@ -80,6 +82,9 @@ static QString how_far(const fzn_rpc_job_t &j)
 	if (!strcmp(j.unit, "files"))
 		return j.done ? QObject::tr("%1% (%2 of %3)").arg(per).arg(j.done).arg(j.total)
 		              : QObject::tr("%n waiting", nullptr, (int)j.total);
+	/* ENTRIES BY COUNT alone, short enough to leave a phone its names. */
+	if (!strcmp(j.unit, "entries"))
+		return QObject::tr("%1 of %2").arg(j.done).arg(j.total);
 	return QObject::tr("%1%").arg(per);
 }
 

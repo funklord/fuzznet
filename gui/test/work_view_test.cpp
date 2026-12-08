@@ -39,7 +39,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok adding%%2030%%20120%%20leaves%%200%%20film.mkv%%0a"
 		                                    "adding%%200%%203%%20files%%200%%20files%%20waiting%%20to%%20be%%20added%%0a"
 		                                    "checking%%2010%%2040%%20leaves%%200%%20photos.tar%%0a"
-		                                    "importing%%20350%%200%%20entries%%200%%20Takeout.mbox%%0a\n");
+		                                    "importing%%20350%%200%%20entries%%200%%20Takeout.mbox%%0a"
+		                                    "exporting%%20256%%201024%%20entries%%200%%20work.mbox%%0a\n");
 	if (!strcmp(line, "rrpc jobs"))
 		return (size_t)snprintf(reply, cap, idle ? "ok none%%0a\n"
 		                                         : "ok looking%%2012%%2030%%20files%%200%%20x%%0a\n");
@@ -80,8 +81,9 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.rows().value(1) == "  Adding film.mkv | 25%"
 	              && v.rows().value(2) == "  Files waiting to be added | 3 waiting"
 	              && v.rows().value(3) == "  Checking photos.tar is whole | 25%"
-	              && v.rows().value(4) == "  Importing Takeout.mbox | 350 read",
-	      "adding, checking or importing was not said in a person's words");
+	              && v.rows().value(4) == "  Importing Takeout.mbox | 350 read"
+	              && v.rows().value(5) == "  Exporting work.mbox | 256 of 1024",
+	      "adding, checking, importing or exporting was not said in a person's words");
 	if (failures)
 		for (const QString &r : v.rows())
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
