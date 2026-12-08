@@ -13689,3 +13689,134 @@ int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_
 	if (a.over) return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "the answer is longer than the room given; *out_len says how long");
 	return FZN_RPC_OK;
 }
+
+/* WHO MAY LOG IN, fuzznet sec 1737: `list login`, `set login`, `remove
+ * login`, `set login-password`, `grant login|auth` and `ask login`. */
+int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows, size_t cap,
+                       size_t *count) {
+	size_t from = 0;
+	*count = 0;
+	for (;;) {
+		char arg[64];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, first = 0, shown = 0, more = 0;
+		const int arg_len = snprintf(arg, sizeof arg, "login %s %zu", audience, from);
+		if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &first) || !node_number(rest, rest_len, &at, &shown) ||
+		    !node_number(rest, rest_len, &at, &more))
+			return unreadable(c);
+		for (size_t i = 0; i < shown; i++) {
+			while (at < rest_len && rest[at] == ' ') at++;
+			const char *row = rest + at, *end = memchr(row, ' ', rest_len - at);
+			const size_t row_len = end ? (size_t)(end - row) : rest_len - at;
+			const char *comma = memchr(row, ',', row_len);
+			at += row_len;
+			if (!comma) return unreadable(c);
+			if (*count >= cap) return FZN_RPC_OK;
+			fzn_rpc_login_t *r = &rows[*count];
+			size_t p_len = 0, a_len = 0;
+			const size_t a_raw = row_len - (size_t)(comma - row) - 1u;
+			if (!fzn_unescape((const uint8_t *)row, (size_t)(comma - row), (uint8_t *)r->principal,
+			                  FZN_RPC_LOGIN_PRINCIPAL_MAX, &p_len))
+				return unreadable(c);
+			r->principal[p_len] = '\0';
+			if (a_raw == 1 && comma[1] == '-') {
+				a_len = 0;
+			} else if (!fzn_unescape((const uint8_t *)comma + 1, a_raw, (uint8_t *)r->attributes,
+			                         FZN_RPC_LOGIN_ATTRIBUTES_MAX, &a_len)) {
+				return unreadable(c);
+			}
+			r->attributes[a_len] = '\0';
+			(*count)++;
+		}
+		if (!more || !shown) return FZN_RPC_OK;
+		from = first + shown;
+	}
+}
+
+int fzn_rpc_login_set(fzn_rpc_t *c, const char *audience, const char *principal,
+                      const char *attributes) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[FZN_REQUEST_MAX];
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	if (!p_len) return encode_failed(c);
+	/* THE ATTRIBUTES ARE THE REST OF THE LINE, %XX undone: escaped only
+	 * where a byte would break the grammar, so a space stays a space. */
+	char a[3 * FZN_RPC_LOGIN_ATTRIBUTES_MAX + 1];
+	size_t a_len = 0;
+	for (const char *q = attributes ? attributes : ""; *q && a_len + 4 < sizeof a; q++) {
+		const unsigned char ch = (unsigned char)*q;
+		if (ch == '%' || ch < 0x20 || ch == 0x7f)
+			a_len += (size_t)snprintf(a + a_len, sizeof a - a_len, "%%%02x", ch);
+		else
+			a[a_len++] = (char)ch;
+	}
+	a[a_len] = '\0';
+	return node_ack(c, "set", arg,
+	                snprintf(arg, sizeof arg, "login %s %.*s%s%s", audience, (int)p_len, p,
+	                         a_len ? " " : "", a));
+}
+
+int fzn_rpc_login_remove(fzn_rpc_t *c, const char *audience, const char *principal) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[FZN_REQUEST_MAX];
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	if (!p_len) return encode_failed(c);
+	return node_ack(c, "remove", arg,
+	                snprintf(arg, sizeof arg, "login %s %.*s", audience, (int)p_len, p));
+}
+
+int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *password) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], w[3 * 128 + 1], arg[FZN_REQUEST_MAX];
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	if (!p_len) return encode_failed(c);
+	if (!password)
+		return node_ack(c, "remove", arg,
+		                snprintf(arg, sizeof arg, "login-password %.*s", (int)p_len, p));
+	const size_t w_len = node_escape(password, strlen(password), w, sizeof w);
+	if (!w_len) return encode_failed(c);
+	const int rc = node_ack(c, "set", arg,
+	                        snprintf(arg, sizeof arg, "login-password %.*s %.*s", (int)p_len, p,
+	                                 (int)w_len, w));
+	memset(w, 0, sizeof w);
+	memset(arg, 0, sizeof arg);
+	return rc;
+}
+
+int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer) {
+	char hex[65], arg[160];
+	fzn_hex_encode(key, 32, hex);
+	return node_ack(c, "grant", arg,
+	                snprintf(arg, sizeof arg, "%s %s %s", may_answer ? "auth" : "login", audience, hex));
+}
+
+int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
+                      const char *password, int *admit, char *why, size_t why_cap) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], w[3 * 128 + 1], arg[FZN_REQUEST_MAX];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	*admit = 0;
+	if (why && why_cap) why[0] = '\0';
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	const size_t w_len = node_escape(password, strlen(password), w, sizeof w);
+	if (!p_len || !w_len) return encode_failed(c);
+	const int arg_len = snprintf(arg, sizeof arg, "login %s password %.*s %.*s", audience, (int)p_len,
+	                             p, (int)w_len, w);
+	memset(w, 0, sizeof w);
+	if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "ask", arg, (size_t)arg_len, &rest, &rest_len);
+	memset(arg, 0, sizeof arg);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len >= 6 && !memcmp(rest, "admit ", 6)) {
+		*admit = 1;
+		return FZN_RPC_OK;
+	}
+	if (rest_len < 7 || memcmp(rest, "refuse ", 7) != 0) return unreadable(c);
+	const char *end = memchr(rest + 7, ' ', rest_len - 7);
+	const size_t raw = end ? (size_t)(end - rest - 7) : rest_len - 7;
+	size_t got = 0;
+	if (why && why_cap > 1 && !(raw == 1 && rest[7] == '-') &&
+	    fzn_unescape((const uint8_t *)rest + 7, raw, (uint8_t *)why, why_cap - 1, &got))
+		why[got] = '\0';
+	return FZN_RPC_OK;
+}

@@ -1104,6 +1104,31 @@ typedef struct fzn_rpc_fork_side {
 } fzn_rpc_fork_side_t;
 int fzn_rpc_fork_list(fzn_rpc_t *c, fzn_rpc_fork_side_t *sides, size_t cap, size_t *count);
 int fzn_rpc_fork_settle(fzn_rpc_t *c, const char *subject, const char *value);
+
+/* WHO MAY LOG IN (fuzznet sec 1737): the logins this estate keeps for an
+ * audience -- a consumer's word, `network` -- each a principal `SOURCE:NAME`
+ * and the attributes its consumer gives meaning to. A login makes nobody a
+ * host or a member. `set` adds or changes one, `remove` withdraws it;
+ * `password` sets a principal's password (only a verifier is kept), NULL
+ * removing it. `grant` gives KEY the capability to log in to the audience
+ * (`may_answer` 0) or to answer for it (1), a root's. `ask` tries a
+ * password as a login would be tried: *admit and, when refused, *why. */
+#define FZN_RPC_LOGIN_PRINCIPAL_MAX 113
+#define FZN_RPC_LOGIN_ATTRIBUTES_MAX 160
+#define FZN_RPC_LOGIN_WHY_MAX 96
+typedef struct fzn_rpc_login {
+	char principal[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+	char attributes[FZN_RPC_LOGIN_ATTRIBUTES_MAX + 1];
+} fzn_rpc_login_t;
+int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows, size_t cap,
+                       size_t *count);
+int fzn_rpc_login_set(fzn_rpc_t *c, const char *audience, const char *principal,
+                      const char *attributes);
+int fzn_rpc_login_remove(fzn_rpc_t *c, const char *audience, const char *principal);
+int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *password);
+int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer);
+int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
+                      const char *password, int *admit, char *why, size_t why_cap);
 /* What a person is shown for a subject: a contact's name as "the name of X",
  * a contact being known here by key and the subject holding half of one. */
 void fzn_rpc_fork_subject_label(fzn_rpc_t *c, const char *subject, char *out, size_t cap);

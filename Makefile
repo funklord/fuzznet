@@ -1472,7 +1472,7 @@ endif
 GUI_SRCS := gui/trust_view.cpp gui/qr_view.cpp gui/notebook_view.cpp \
             gui/retention_view.cpp gui/governance_view.cpp gui/objects_view.cpp \
             gui/settings_view.cpp gui/contacts_view.cpp gui/location_view.cpp gui/devices_view.cpp gui/hosts_view.cpp gui/conversation_view.cpp \
-            gui/forks_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
+            gui/forks_view.cpp gui/logins_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
             gui/traffic_view.cpp gui/search_view.cpp \
             gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
             gui/call_view.cpp gui/call_bar.cpp gui/group_view.cpp \
@@ -1518,13 +1518,13 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h \
-            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/file_steps.h \
+            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/file_steps.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/notebook_view_test.cpp gui/test/retention_view_test.cpp \
             gui/test/governance_view_test.cpp gui/test/objects_view_test.cpp \
             gui/test/settings_view_test.cpp gui/test/contacts_view_test.cpp gui/test/devices_view_test.cpp gui/test/hosts_view_test.cpp \
-            gui/test/conversation_view_test.cpp gui/test/forks_view_test.cpp \
+            gui/test/conversation_view_test.cpp gui/test/forks_view_test.cpp gui/test/logins_view_test.cpp \
             gui/test/library_view_test.cpp gui/test/work_view_test.cpp gui/test/music_view_test.cpp gui/test/photo_view_test.cpp gui/test/reach_view_test.cpp gui/test/agenda_view_test.cpp gui/test/tasks_view_test.cpp gui/test/people_view_test.cpp gui/test/mail_view_test.cpp gui/test/calendar_view_test.cpp gui/test/rpc_ask_test.cpp \
             gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp \
             gui/test/conversations_view_test.cpp gui/test/sticker_picker_view_test.cpp \
@@ -1640,6 +1640,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/hosts_view_test \
               $(BUILD_DIR)/gui/test/conversation_view_test \
               $(BUILD_DIR)/gui/test/forks_view_test \
+              $(BUILD_DIR)/gui/test/logins_view_test \
               $(BUILD_DIR)/gui/test/library_view_test \
               $(BUILD_DIR)/gui/test/work_view_test \
               $(BUILD_DIR)/gui/test/music_view_test \
@@ -4241,6 +4242,11 @@ $(BUILD_DIR)/gui/test/conversation_view_test: $(BUILD_DIR)/gui/test/conversation
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -lpthread -o $@
 $(BUILD_DIR)/gui/test/forks_view_test: $(BUILD_DIR)/gui/test/forks_view_test.o \
                                     $(BUILD_DIR)/gui/forks_view.o $(RPC_LINK_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
+# WHO MAY LOG IN, sec 1737: the logins from a scripted node.
+$(BUILD_DIR)/gui/test/logins_view_test: $(BUILD_DIR)/gui/test/logins_view_test.o \
+                                     $(BUILD_DIR)/gui/logins_view.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # THE ESTATE'S LONG WORK, sec 1705: each device's jobs from a scripted node.
@@ -9180,7 +9186,7 @@ qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(TH
 	       gui/manifest_view.cpp gui/ledger_view.cpp gui/sched_view.cpp \
 	       gui/persist_view.cpp gui/notebook_view.cpp gui/retention_view.cpp \
 	       gui/governance_view.cpp gui/objects_view.cpp gui/settings_view.cpp gui/contacts_view.cpp \
-	       gui/devices_view.cpp gui/hosts_view.cpp gui/conversation_view.cpp gui/forks_view.cpp \
+	       gui/devices_view.cpp gui/hosts_view.cpp gui/conversation_view.cpp gui/forks_view.cpp gui/logins_view.cpp \
 	       gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
 	       gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
 	       gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \

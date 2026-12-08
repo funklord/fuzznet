@@ -87223,3 +87223,33 @@ to A admits erin by A's verdict and A's log accounts for it; A relaying
 to B hears nothing until it grants B `auth network`, then B answers;
 with B stopped, A decides from its own copy.
 
+### The logins view of sec 1737
+
+The GUI is the product, so the logins have a view: `gui/logins_view`,
+for fuzzypickles or any host to place. It shows an audience's logins
+(`network` by default, the wifi), each with what it carries. A login
+chosen fills the fields; Save writes one with its password; Remove
+takes one away; Try asks the node as a login would be asked and says
+why a refusal happened. A name typed without a source is saved as
+`login:NAME`. The view says at the top that a login makes nobody a
+device or a contact, since that is the first thing a person adding a
+guest wants to know. The typed calls are `fzn_rpc_login_*` in
+`local/rpc.h`. The password is kept only as a verifier, so the view
+never shows one back, and it clears the field once the password is
+saved.
+
+The host's two-second refresh keeps the row chosen and leaves the
+fields a person is typing in alone, because the row is put back while
+the list is quiet. **A fault found while writing it:** the audience
+field's `editingFinished` fires when the view is hidden on its way to
+destruction, which refreshed through the client already freed (valgrind:
+an invalid write in `fzn_rpc_node`, and the heap broken at exit). The
+destructor now quiets the field first. No other view refreshes on
+`editingFinished`, so nothing else had the shape.
+
+**Tests:** `logins_view_test` (15), shot at 320 px and wide: listed,
+saved with a bare name and a password, a save without a password asks
+for none, chosen, removed, tried both ways, the row and the typed
+fields kept across a refresh, nothing past the edge at 320 px, another
+audience with none, and a silent node.
+

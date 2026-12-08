@@ -57,6 +57,7 @@
 #include "../hosts_view.h"
 #include "../conversation_view.h"
 #include "../forks_view.h"
+#include "../logins_view.h"
 #include "../library_view.h"
 #include "../duplicates_page.h"
 #include "../work_view.h"
@@ -402,6 +403,9 @@ static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 	/* PAIRING REQUESTS ARE COUNTED ONCE, sec 1107. */
 	if (!strncmp(line, "list request ", 13u))
 		return (size_t)snprintf(reply, cap, "ok 0\n");
+	/* NOBODY MAY LOG IN YET, sec 1737. */
+	if (!strncmp(line, "list login ", 11u))
+		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	if (!strncmp(line, "list object ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	if (!strncmp(line, "list ", 5u))
@@ -458,6 +462,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_conversation_view conversation_v(empty_node, nullptr);
 	fzn_forks_view forks_v(empty_node, nullptr);
 	(void)forks_v.refresh();
+	fzn_logins_view logins_v(empty_node, nullptr);
+	(void)logins_v.refresh();
 	fzn_library_view library_v(empty_node, nullptr);
 	(void)library_v.refresh();
 	struct fzn_gui_rpc duplicates_rpc;
@@ -804,6 +810,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "conversation_view", &conversation_v, "No conversation is open." },
 			/* WHAT KEEPING A SIDE DOES, said first (sec 1127). */
 			{ "forks_view", &forks_v, "every host takes it" },
+			/* WHAT A LOGIN IS NOT, said first, and nobody yet (sec 1737). */
+			{ "logins_view", &logins_v, "Nobody may log in to network yet." },
 			/* AN EMPTY LIBRARY IS SAID, not left a blank table (sec 1131). */
 			{ "library_view", &library_v, "The library is empty." },
 			/* NOTHING LOOKED AT YET IS SAID, and no duplicates (sec 1704). */

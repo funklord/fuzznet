@@ -1695,6 +1695,27 @@ SABOTAGES = [
 		"a relay decides from its own copy only within auth/offline -- sec 1737 stage 2",
 	),
 	(
+		"logins-view-refresh-refills-fields",
+		"gui/logins_view.cpp",
+		"\t\tconst QSignalBlocker quiet(m_list);\n",
+		"",
+		"a refresh keeps the login chosen without filling again the fields being typed in -- sec 1737",
+	),
+	(
+		"logins-view-bare-name-unsourced",
+		"gui/logins_view.cpp",
+		"\treturn QStringLiteral(\"login:\") + w;\n",
+		"\treturn w;\n",
+		"a name typed without a source is saved as login:NAME -- sec 1737",
+	),
+	(
+		"logins-view-destroyed-loudly",
+		"gui/logins_view.cpp",
+		"\tm_audience->blockSignals(true);\n",
+		"",
+		"the logins view quiets its audience field before freeing its client -- sec 1737",
+	),
+	(
 		"music-view-refresh-unfolds",
 		"gui/music_view.cpp",
 		"\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n\t/* WHAT WAS LEFT OUT",

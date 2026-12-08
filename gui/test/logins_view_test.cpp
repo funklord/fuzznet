@@ -1,0 +1,155 @@
+/*
+ * logins_view_test -- who may log in, as a widget, sec 1737, against a
+ * scripted node behind the ask callback: the audience's logins listed with
+ * what each carries; a name typed without a source saved as `login:NAME`,
+ * with its attributes and its password asked of the node; a login chosen
+ * filling the fields, and removed; a try answered admitted and refused,
+ * with why; another audience asked; none said so; the row chosen and the
+ * fields being typed in kept across a host's refresh; and a node that does
+ * not answer.
+ */
+
+#include "../logins_view.h"
+#include "shot.h"
+
+#include <QApplication>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QScrollBar>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                                     \
+	do {                                                                                  \
+		checks++;                                                                     \
+		if (!(cond)) {                                                                \
+			failures++;                                                           \
+			fprintf(stderr, "  FAIL logins_view_test.cpp:%d: %s\n", __LINE__, what); \
+		}                                                                             \
+	} while (0)
+
+static int silent, carol_added;
+static char said_set[300], said_password[300], said_remove[300], said_ask[300], asked[300];
+
+static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	snprintf(asked, sizeof(asked), "%s", line);
+	if (silent)
+		return 0;
+	if (!strcmp(line, "list login network 0"))
+		return (size_t)snprintf(reply, cap, carol_added ? "ok 0 3 0 login:alice,vlan=20%%20zone=guest "
+		                                                  "login:bob,- login:carol,vlan=30\n"
+		                                                : "ok 0 2 0 login:alice,vlan=20%%20zone=guest "
+		                                                  "login:bob,-\n");
+	if (!strcmp(line, "list login printers 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+	if (!strncmp(line, "set login-password ", 19u)) {
+		snprintf(said_password, sizeof(said_password), "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "set login ", 10u)) {
+		snprintf(said_set, sizeof(said_set), "%s", line);
+		carol_added = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "remove login ", 13u)) {
+		snprintf(said_remove, sizeof(said_remove), "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "ask login network password login:alice right"))
+		return (size_t)snprintf(reply, cap, "ok admit login:alice kept %064d vlan=20\n", 0);
+	if (!strncmp(line, "ask login ", 10u)) {
+		snprintf(said_ask, sizeof(said_ask), "%s", line);
+		return (size_t)snprintf(reply, cap, "ok refuse wrong%%20password %064d\n", 0);
+	}
+	return (size_t)snprintf(reply, cap, "error unknown\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	QApplication app(argc, argv);
+	fzn_logins_view v(node, nullptr);
+	QListWidget *list = v.findChild<QListWidget *>();
+
+	CHECK(v.refresh() && !strcmp(asked, "list login network 0"), "the network's logins were not asked");
+	CHECK(v.rows() == QStringList({ "login:alice -- vlan=20 zone=guest", "login:bob" }),
+	      "the logins were not each with what it carries");
+
+	/* SAVED, a bare name as the estate's own kind. */
+	v.fill(QStringLiteral("carol"), QStringLiteral("vlan=30"), QStringLiteral("s3cret pw"));
+	CHECK(v.who() == QStringLiteral("login:carol"), "a bare name was not taken as login:NAME");
+	CHECK(v.save() && !strcmp(said_set, "set login network login:carol vlan=30")
+	              && !strcmp(said_password, "set login-password login:carol s3cret%20pw")
+	              && v.status() == QStringLiteral("login:carol may log in to network.")
+	              && v.rows().size() == 3,
+	      "a login was not saved with what it carries and its password");
+	{
+		QLineEdit *pw = nullptr;
+
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->echoMode() == QLineEdit::Password)
+				pw = e;
+		CHECK(pw && pw->text().isEmpty(), "the password was left in its field after saving");
+	}
+	said_password[0] = '\0';
+	v.fill(QStringLiteral("bob"), QString(), QString());
+	CHECK(v.save() && !strcmp(said_set, "set login network login:bob") && !said_password[0],
+	      "a login saved with no password asked for one, or carried attributes");
+
+	/* CHOSEN, its fields filled; removed. */
+	v.choose(0);
+	CHECK(v.who() == QStringLiteral("login:alice"), "choosing a login did not fill who");
+	CHECK(v.remove() && !strcmp(said_remove, "remove login network login:alice")
+	              && v.status() == QStringLiteral("login:alice may no longer log in to network."),
+	      "the chosen login was not removed");
+
+	/* TRIED. */
+	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("right"));
+	CHECK(v.try_login() && v.status() == QStringLiteral("login:alice would be let in."),
+	      "a right password was not said to let in");
+	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("wrong"));
+	CHECK(!v.try_login() && v.status() == QStringLiteral("login:alice would be refused: wrong password."),
+	      "a refusal was not said with why");
+
+	/* KEPT ACROSS A HOST'S REFRESH: the row, and what is being typed. */
+	v.choose(1);
+	v.fill(QStringLiteral("bob"), QStringLiteral("vlan=99"), QString());
+	CHECK(v.refresh() && list->currentRow() == 1 && list->currentItem()->isSelected(),
+	      "a refresh dropped the login chosen");
+	{
+		QLineEdit *attrs = nullptr;
+
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->accessibleName() == QStringLiteral("What the login carries"))
+				attrs = e;
+		CHECK(attrs && attrs->text() == QStringLiteral("vlan=99"),
+		      "a refresh filled again the fields being typed in");
+	}
+
+	/* PHONE WIDTH: nothing past the edge. */
+	v.resize(320, 600);
+	v.show();
+	QApplication::processEvents();
+	CHECK(list->horizontalScrollBar()->maximum() == 0, "a login ran past the edge at 320 px");
+	fzn_test_shot(&v, "logins_view");
+
+	/* ANOTHER AUDIENCE, with none. */
+	v.set_audience(QStringLiteral("printers"));
+	CHECK(!strcmp(asked, "list login printers 0") && v.rows().isEmpty()
+	              && v.status() == QStringLiteral("Nobody may log in to printers yet."),
+	      "another audience with no logins was not said so");
+	silent = 1;
+	CHECK(!v.refresh() && !v.status().isEmpty(), "a silent node was not said");
+
+	if (failures) {
+		fprintf(stderr, "logins_view_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("logins_view_test: all %d checks passed\n", checks);
+	return 0;
+}
