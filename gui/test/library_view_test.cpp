@@ -385,6 +385,18 @@ int main(int argc, char **argv)
 			      "on a phone's width the size and where were not left to the line under the tree");
 		}
 		v.set_narrow(false);
+		/* A GROUP FOLDED STAYS FOLDED across a refresh, sec 1736. */
+		{
+			QTreeWidget *t = p->findChild<QTreeWidget *>();
+
+			if (t && t->topLevelItemCount())
+				t->topLevelItem(0)->setExpanded(false);
+			CHECK(t && t->topLevelItemCount() && v.refresh() && t->topLevelItemCount()
+			              && !t->topLevelItem(0)->isExpanded(),
+			      "a refresh opened a duplicates group the person had folded");
+			if (t && t->topLevelItemCount())
+				t->topLevelItem(0)->setExpanded(true);
+		}
 		/* REMOVING EVERYWHERE, said first and set only when confirmed. */
 		set_said[0] = '\0';
 		p->choose_mode(1);

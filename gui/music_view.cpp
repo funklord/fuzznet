@@ -594,6 +594,13 @@ void fzn_music_view::rebuild()
 	const QString kept_group = chosen() && !chosen()->parent()
 	                                   ? chosen()->text(0) + QLatin1Char('\x1f') + chosen()->text(1)
 	                                   : QString();
+	/* THE GROUPS A PERSON FOLDED KEPT FOLDED, by the same words, sec 1736:
+	 * every group was opened again at each refresh, so an album folded to
+	 * get past it opened at the host's next poll. */
+	QSet<QString> folded;
+	for (int i = 0; i < m_tree->topLevelItemCount(); i++)
+		if (!m_tree->topLevelItem(i)->isExpanded())
+			folded.insert(m_tree->topLevelItem(i)->text(0) + QLatin1Char('\x1f') + m_tree->topLevelItem(i)->text(1));
 	m_tree->clear();
 	QTreeWidgetItem *again = nullptr;
 	for (auto a = groups.begin(); a != groups.end(); ++a) {
@@ -668,6 +675,9 @@ void fzn_music_view::rebuild()
 		}
 	}
 	m_tree->expandAll();
+	for (int i = 0; !folded.isEmpty() && i < m_tree->topLevelItemCount(); i++)
+		if (folded.contains(m_tree->topLevelItem(i)->text(0) + QLatin1Char('\x1f') + m_tree->topLevelItem(i)->text(1)))
+			m_tree->topLevelItem(i)->setExpanded(false);
 	/* WHAT WAS LEFT OUT, said quietly and where to find it (sec 1704). */
 	m_status->setText((m_music.size() ? tr("%n piece(s) of music.", nullptr, (int)m_music.size())
 	                                  : tr("No music is catalogued yet. \"Read the tags\" reads what files say of "

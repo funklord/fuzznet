@@ -87066,3 +87066,23 @@ closed, the next refresh shows the value. `leg_view_test` (18)
 unchanged. Sabotage: one entry, and secs 1727 and 1728's "set elsewhere"
 entries respelled to the new reading, each caught.
 
+## 1736. A group folded stays folded across a refresh, 2026-12-08 {#folded-kept}
+
+Status:  settled 2026-12-08
+Decides: folded-kept
+
+The music view's albums (or tempos, keys, artists), the photo view's
+months and the duplicates page's groups were each built again and
+opened whole at every refresh. A person folding an album to get past
+it, in a library long enough to want that, had it open again at the
+host's next poll -- fuzzypickles refreshes the page shown every two
+seconds. Each now notes the groups folded before the rebuild, by what
+they say (an album and its artist, a month) or, for duplicates, by the
+copy that trumps the rest, and folds them again; a group new to the
+list opens as before. The forks and work views' few groups are left
+opened, as there is nothing in them to get past.
+
+**Tests:** `music_view_test` (50), `photo_view_test` (28),
+`library_view_test` (84): a group folded, a refresh, still folded and
+the next still open. Sabotage: three entries, each caught.
+

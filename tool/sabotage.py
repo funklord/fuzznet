@@ -1639,6 +1639,27 @@ SABOTAGES = [
 		"a chooser's list open is not refilled under the person -- sec 1735",
 	),
 	(
+		"music-view-refresh-unfolds",
+		"gui/music_view.cpp",
+		"\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n\t/* WHAT WAS LEFT OUT",
+		"\t\t\t;\n\t/* WHAT WAS LEFT OUT",
+		"a refresh keeps a music group folded -- sec 1736",
+	),
+	(
+		"photo-view-refresh-unfolds",
+		"gui/photo_view.cpp",
+		"\t\tif (folded.contains(m_tree->topLevelItem(i)->text(0)))\n\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n",
+		"\t\tif (folded.contains(m_tree->topLevelItem(i)->text(0)))\n\t\t\t;\n",
+		"a refresh keeps a month of photographs folded -- sec 1736",
+	),
+	(
+		"duplicates-refresh-unfolds",
+		"gui/duplicates_page.cpp",
+		"\t\t\tgroup->setExpanded(!folded.contains(of));\n",
+		"\t\t\tgroup->setExpanded(true);\n",
+		"a refresh keeps a duplicates group folded -- sec 1736",
+	),
+	(
 		"hosts-answer-at-foot",
 		"gui/hosts_view.cpp",
 		"\tfzn_answer_near(this, m_status);\n",

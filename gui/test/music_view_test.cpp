@@ -453,6 +453,19 @@ int main(int argc, char **argv)
 		CHECK(more && v.minimumSizeHint().width() <= 320, "the key's choices made the view wider than 320 px");
 	}
 
+	/* A GROUP FOLDED STAYS FOLDED across a refresh, sec 1736; the others
+	 * open as before. */
+	{
+		QTreeWidget *t = v.findChild<QTreeWidget *>();
+
+		if (t && t->topLevelItemCount() > 1)
+			t->topLevelItem(0)->setExpanded(false);
+		CHECK(t && t->topLevelItemCount() > 1 && v.refresh() && !t->topLevelItem(0)->isExpanded()
+		              && t->topLevelItem(1)->isExpanded(),
+		      "a refresh opened a group the person had folded");
+		if (t && t->topLevelItemCount())
+			t->topLevelItem(0)->setExpanded(true);
+	}
 	/* ON A PHONE'S WIDTH (sec 1705): the title and its artist alone. */
 	{
 		QTreeWidget *t = v.findChild<QTreeWidget *>();

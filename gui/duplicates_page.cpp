@@ -10,6 +10,7 @@
 #include "size_words.h"
 
 #include <QCheckBox>
+#include <QSet>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -278,6 +279,12 @@ bool fzn_duplicates_page::refresh()
 		line += tr("No duplicates found.");
 	m_status->setText(line);
 
+	/* THE GROUPS A PERSON FOLDED KEPT FOLDED, by the copy that trumps
+	 * the rest, sec 1736. */
+	QSet<QByteArray> folded;
+	for (int i = 0; i < m_tree->topLevelItemCount(); i++)
+		if (!m_tree->topLevelItem(i)->isExpanded())
+			folded.insert(m_tree->topLevelItem(i)->data(0, Qt::UserRole + 3).toByteArray());
 	/* THE GROUPS, each its copies under it, the kept one first and bold. */
 	m_tree->clear();
 	m_detail->clear();
@@ -300,7 +307,8 @@ bool fzn_duplicates_page::refresh()
 			                                         : tr("AcoustID names these one recording."));
 			group->setText(0, tr("%1: %2").arg(how, name));
 			group->setFirstColumnSpanned(true);
-			group->setExpanded(true);
+			group->setData(0, Qt::UserRole + 3, of);
+			group->setExpanded(!folded.contains(of));
 			trump = of;
 		}
 		auto *item = new QTreeWidgetItem(group);

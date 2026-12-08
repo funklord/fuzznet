@@ -313,6 +313,11 @@ bool fzn_photo_view::refresh()
 	/* A CHOSEN MONTH KEPT by what it says, as the music view keeps an
 	 * album (sec 1487): a host's poll took the highlight away. */
 	const QString kept_month = chosen() && !chosen()->parent() ? chosen()->text(0) : QString();
+	/* THE MONTHS A PERSON FOLDED KEPT FOLDED, sec 1736. */
+	QSet<QString> folded;
+	for (int i = 0; i < m_tree->topLevelItemCount(); i++)
+		if (!m_tree->topLevelItem(i)->isExpanded())
+			folded.insert(m_tree->topLevelItem(i)->text(0));
 	m_tree->clear();
 	m_thumbs_wanted.clear();
 	QTreeWidgetItem *month = nullptr, *again = nullptr;
@@ -364,6 +369,9 @@ bool fzn_photo_view::refresh()
 	for (int m = 0; m < m_tree->topLevelItemCount(); m++)
 		m_tree->topLevelItem(m)->setText(1, QString::number(m_tree->topLevelItem(m)->childCount()));
 	m_tree->expandAll();
+	for (int i = 0; !folded.isEmpty() && i < m_tree->topLevelItemCount(); i++)
+		if (folded.contains(m_tree->topLevelItem(i)->text(0)))
+			m_tree->topLevelItem(i)->setExpanded(false);
 	if (!m_thumbs_wanted.isEmpty())
 		m_thumb_timer->start();
 	/* THE ONES SHOWN, and the copies left out said quietly, with where they
