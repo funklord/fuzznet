@@ -3452,9 +3452,29 @@ static void test_import_vcard(void)
 		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 1"), "a page past its budget did not end after one mail");
 		snprintf(bline, sizeof(bline), "add import %s 1 %s", into, box_path);
 		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 2"), "the second page did not take the second mail alone");
+		/* UNDER WAY, sec 1729: the import named among the host's long work,
+		 * the entries read so far and since its first page; gone a minute
+		 * after a page, and gone when the last page ends it. */
+		{
+			uint64_t done = 0, since = 0;
+			char what[96] = "";
+			const char *base = strrchr(box_path, '/') + 1;
+
+			CHECK(fzn_node_notes_importing(clock_ms, &done, &since, what, sizeof(what)) && done == 2u
+			              && !strcmp(what, base) && since > 0u && since <= clock_ms / 1000u,
+			      "an import part way was not said with what is read and what it is");
+			CHECK(!fzn_node_notes_importing(clock_ms + 61000u, &done, &since, what, sizeof(what)),
+			      "an import no page followed for a minute was still said");
+		}
 		snprintf(bline, sizeof(bline), "add import %s 2 %s", into, box_path);
 		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 0") && parts_n == 3u,
 		      "the last page did not end the import, or a photo was not kept");
+		{
+			uint64_t done = 0, since = 0;
+
+			CHECK(!fzn_node_notes_importing(clock_ms, &done, &since, NULL, 0u),
+			      "an import ended was still said as under way");
+		}
 		/* AT THE DEFAULT, the same three in one page, held already. */
 		notes.import_budget = 0u;
 		snprintf(bline, sizeof(bline), "add import %s %s", into, box_path);

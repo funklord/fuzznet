@@ -86860,3 +86860,36 @@ cleared, not written; 3 MB set elsewhere shown as itself. Rendered at
 320 px and at a desktop's width and looked at. Sabotage: three entries, each caught,
 and sec 1727's window entry moved with the words to `span_words.h`.
 
+## 1729. An import under way among the estate's long work, 2026-12-08 {#jobs-importing}
+
+Status:  settled 2026-12-08
+Decides: jobs-importing
+
+Sec 1705 asks that anything which may run long, anywhere in the
+estate, be seen from any GUI of it. A large import -- a Takeout, a
+mailbox of years -- runs page by page as its client asks (secs 991,
+1711), and only the notebook that started it said how far it had got
+("Importing: 3400 read so far..."); from the phone, the laptop busy
+importing looked idle.
+
+**Built.** `add import` remembers a page that stopped short: what was
+chosen, by its last name, the entries read so far (its NEXT) and since
+its first page. `fzn_node_notes_importing` says it while a page came in
+the last minute -- the pages being a client's to ask, one not followed
+for a minute is no longer under way -- and the last page, NEXT 0, ends
+it. The host's `jobs` gives it as
+
+    importing DONE 0 entries SINCE NAME
+
+TOTAL 0, an import's whole not being known until it ends; the work view
+says "Importing Takeout.mbox | 350 read". One import at a time is said,
+the latest; two at once on one host is not a case a person makes.
+
+**Tests:** `notes_test` (1059): a page part way said with what is read
+and its name, not said a minute after its page, nor once the last page
+ends it. `work_view_test`: "Importing Takeout.mbox | 350 read".
+`live_events` g4: an mbox of 300 mails, its first page stopping at 256,
+among the host's jobs; the last page, and it is gone. Rendered at 320 px
+and looked at. Sabotage: five entries, each caught -- the daemon's by
+`live_events` g4, by hand.
+

@@ -60,6 +60,8 @@ static QString kind_words(const char *kind, const char *unit, const QString &wha
 		return QObject::tr("Keeping a copy of %1").arg(what);
 	if (!strcmp(kind, "fetching"))
 		return QObject::tr("Fetching %1").arg(what);
+	if (!strcmp(kind, "importing"))
+		return QObject::tr("Importing %1").arg(what);
 	if (!strcmp(kind, "removing"))
 		return QObject::tr("Removing copies another copy trumps");
 	return what.isEmpty() ? QString::fromUtf8(kind) : what;
@@ -69,6 +71,9 @@ static QString kind_words(const char *kind, const char *unit, const QString &wha
  * count; files counted as files, pieces of a file as a share alone. */
 static QString how_far(const fzn_rpc_job_t &j)
 {
+	/* AN IMPORT's WHOLE IS NOT KNOWN until it ends: what is read so far. */
+	if (!j.total && !strcmp(j.kind, "importing"))
+		return QObject::tr("%n read", nullptr, (int)j.done);
 	if (!j.total)
 		return QString();
 	const int per = (int)(j.done * 100u / j.total);

@@ -3489,6 +3489,47 @@ static void mail_made(void *ctx, const fzn_notes_import_entry_t *e, const uint8_
 	                                   (const uint8_t *)member, sizeof(member), 1, NULL, 0u);
 }
 
+/* AN IMPORT UNDER WAY, sec 1729: what a page that stopped short said, so
+ * the host's long work names it to every GUI of the estate -- a person
+ * importing a large mbox on the laptop sees it from the phone. Pages are
+ * asked by a client, so one not followed for a minute is no longer under
+ * way. */
+static struct {
+	int on;
+	char what[96];
+	uint64_t done, since_ms, last_ms;
+} importing;
+
+#define IMPORTING_STALE_MS 60000u
+
+int fzn_node_notes_importing(uint64_t now_ms, uint64_t *done, uint64_t *since_s, char *what, size_t cap)
+{
+	if (!importing.on || now_ms < importing.last_ms || now_ms - importing.last_ms > IMPORTING_STALE_MS)
+		return 0;
+	*done = importing.done;
+	*since_s = importing.since_ms / 1000u;
+	if (cap)
+		snprintf(what, cap, "%s", importing.what);
+	return 1;
+}
+
+static void importing_said(const char *shown, const fzn_notes_import_run_t *run, uint64_t now_ms)
+{
+	const int same = importing.on && !strcmp(importing.what, shown);
+
+	if (!run->stopped) {
+		if (same)
+			importing.on = 0;
+		return;
+	}
+	if (!same || run->from == 0u)
+		importing.since_ms = now_ms;
+	importing.on = 1;
+	snprintf(importing.what, sizeof(importing.what), "%s", shown);
+	importing.done = run->next;
+	importing.last_ms = now_ms;
+}
+
 static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
                      size_t cap)
 {
@@ -3496,7 +3537,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	static char detail[FZN_REPLY_MAX];
 	size_t limit = fzn_reply_ok_room(cap);
 	fzn_notes_import_run_t run;
-	char path[512];
+	char path[512], shown[96];
 	const uint8_t *w;
 	size_t w_len, idx = 0, r = no_content_store(n, reply, cap);
 	struct stat st;
@@ -3531,6 +3572,17 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH, PATH absolute");
 	memcpy(path, at, left);
 	path[left] = '\0';
+	/* WHAT THE PERSON CHOSE, by its last name, for the host's long work;
+	 * one line, as a job is. */
+	{
+		const char *base = strrchr(path, '/');
+		size_t i;
+
+		snprintf(shown, sizeof(shown), "%.95s", base && base[1] ? base + 1 : path);
+		for (i = 0; shown[i]; i++)
+			if (shown[i] == '\n' || shown[i] == '\r' || shown[i] == ' ')
+				shown[i] = '_';
+	}
 	/* INTO A FOLDER THIS NODE HOLDS, or the top: notes under an id nobody
 	 * holds would land where no listing reaches them. */
 	if (!fzn_tree_is_root(run.folder)) {
@@ -3648,6 +3700,7 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           "a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a Takeout directory");
 	}
+	importing_said(shown, &run, run.now_ms);
 	k = snprintf(detail, sizeof(detail), "%zu %zu %zu %zu %zu %zu %zu %zu", run.imported, run.already,
 	             run.undated, run.refused, run.pending, run.attached, run.updated,
 	             run.stopped ? run.next : (size_t)0);

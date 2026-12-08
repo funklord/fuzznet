@@ -34,6 +34,8 @@ One daemon over one store, and clients of its local socket:
     g2 that mail purged, its photo's file goes with it (sec 1645)
     g3 an attachment purged, its file goes with it; one the library names,
        or another attachment, stays (sec 1726)
+    g4 an import that stops short of its end is among the host's jobs, and
+       gone when its last page ends it (sec 1729)
 
 Against a daemon that keeps no subscribers, phase a waits for nothing to
 come; against one that blocks on a subscriber, phase b does.
@@ -466,6 +468,28 @@ def main(argv):
 					raise failed("g3: the last attachment naming a file purged, the file was still held")
 				print("livecheck: g3: an attachment purged, its file went; one the library or "
 				      "another attachment names was kept")
+
+				# g4: AN IMPORT UNDER WAY AMONG THE HOST'S LONG WORK, sec 1729:
+				# a page that stops short is said by `jobs`, the last page ends it.
+				box = os.path.join(scratch, "many.mbox")
+				with open(box, "wb") as f:
+					for i in range(300):
+						f.write(b"From a@example.org Mon Jan  1 00:00:00 2024\r\n"
+						        b"From: a@example.org\r\nMessage-ID: <many%d@example.org>\r\n"
+						        b"Subject: many %d\r\n\r\nline %d\r\n\r\n" % (i, i, i))
+				first = ask(sock, "add import %s %s" % ("0" * 64, box)).split()
+				if len(first) < 9 or first[0] != "ok" or first[8] == "0":
+					raise failed("g4: a first page of 300 mails answered %r" % first[:9])
+				jobs = ask(sock, "rrpc jobs").replace("%20", " ").replace("%0a", "\n")
+				if "importing %s 0 entries" % first[8] not in jobs or "many.mbox" not in jobs:
+					raise failed("g4: the import part way was not among the jobs: %r" % jobs[:300])
+				rest = ask(sock, "add import %s %s %s" % ("0" * 64, first[8], box)).split()
+				if len(rest) < 9 or rest[0] != "ok" or rest[8] != "0":
+					raise failed("g4: the last page answered %r" % rest[:9])
+				jobs = ask(sock, "rrpc jobs").replace("%20", " ").replace("%0a", "\n")
+				if "importing" in jobs:
+					raise failed("g4: the import ended was still among the jobs: %r" % jobs[:300])
+				print("livecheck: g4: an import part way was among the host's jobs, and gone once it ended")
 			finally:
 				for sub in subs:
 					sub.close()

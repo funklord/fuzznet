@@ -21180,8 +21180,17 @@ static size_t jobs_said(char *out, size_t cap)
 	size_t at = 0, held = 0, i, shown = 0;
 	int mode;
 
-	if (!files_on || !contact_id)
+	if (!contact_id)
 		return 0;
+	/* IMPORTING: a person's import paged in by their client, sec 1729. */
+	if (notes_on) {
+		uint64_t done = 0, since = 0;
+
+		if (fzn_node_notes_importing(estate_ms(), &done, &since, name, sizeof(name)))
+			at = jobs_line(out, cap, at, "importing", done, 0u, "entries", since, name);
+	}
+	if (!files_on)
+		return at;
 	/* ADDING: a file taken in a step at a time, sec 1707. */
 	{
 		const struct put_entry *now_adding = put_now();
