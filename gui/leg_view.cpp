@@ -95,27 +95,28 @@ void fzn_leg_view::read_budget()
 {
 	fzn_rpc_config_get_resp_t got;
 
+	QVector<QPair<QString, QVariant>> items;
+	int at = 0;
+
 	memset(&got, 0, sizeof got);
-	m_budget_reading = true;
-	m_budget->clear();
 	m_budget_per->setText(tr("%1; messages still cross it.").arg(fzn_per_words(m_window_s)));
-	m_budget->addItem(tr("Default (no limit)"), QVariant());
+	items.append({ tr("Default (no limit)"), QVariant() });
 	for (uint64_t b : budgets)
-		m_budget->addItem(budget_words(b), QVariant((qulonglong)b));
-	m_budget->setCurrentIndex(0);
+		items.append({ budget_words(b), QVariant((qulonglong)b) });
 	if (fzn_rpc_config_get(&m_rpc->c, "net.budget", 10, &got) == FZN_RPC_OK && got.set_at) {
 		bool ok = false;
 		const uint64_t now = QString::fromUtf8(got.value, (int)got.value_len).trimmed().toULongLong(&ok);
 
 		if (ok) {
-			int at = m_budget->findData(QVariant((qulonglong)now));
-			if (at < 0) {
-				m_budget->addItem(budget_words(now), QVariant((qulonglong)now));
-				at = m_budget->count() - 1;
-			}
-			m_budget->setCurrentIndex(at);
+			for (at = 1; at < items.size() && items[at].second != QVariant((qulonglong)now); at++)
+				;
+			if (at == items.size())
+				items.append({ budget_words(now), QVariant((qulonglong)now) });
 		}
 	}
+	/* NOT UNDER A PERSON CHOOSING, sec 1735. */
+	m_budget_reading = true;
+	(void)fzn_combo_fill(m_budget, items, at);
 	m_budget_reading = false;
 }
 

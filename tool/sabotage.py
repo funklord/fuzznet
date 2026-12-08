@@ -1501,8 +1501,8 @@ SABOTAGES = [
 	(
 		"reach-allowance-elsewhere-unshown",
 		"gui/reach_view.cpp",
-		"\t\tif (at < 0) {\n",
-		"\t\tif (0) {\n",
+		"\t\tif (at == items.size())\n",
+		"\t\tif (0)\n",
 		"an allowance set elsewhere is shown as itself and chosen -- sec 1727",
 	),
 	(
@@ -1632,6 +1632,13 @@ SABOTAGES = [
 		"a question about the chosen file stays across a refresh that chooses it again -- sec 1734",
 	),
 	(
+		"combo-fill-under-open-list",
+		"gui/combo.h",
+		"\tif (c->view() && c->view()->isVisible())\n\t\treturn false;\n",
+		"",
+		"a chooser's list open is not refilled under the person -- sec 1735",
+	),
+	(
 		"hosts-answer-at-foot",
 		"gui/hosts_view.cpp",
 		"\tfzn_answer_near(this, m_status);\n",
@@ -1648,8 +1655,8 @@ SABOTAGES = [
 	(
 		"leg-budget-elsewhere-unshown",
 		"gui/leg_view.cpp",
-		"\t\t\tif (at < 0) {\n",
-		"\t\t\tif (0) {\n",
+		"\t\t\tif (at == items.size())\n",
+		"\t\t\tif (0)\n",
 		"a budget set elsewhere is shown as itself and chosen -- sec 1728",
 	),
 	(

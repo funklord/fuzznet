@@ -233,31 +233,29 @@ void fzn_reach_view::read_allowance(uint64_t window_s)
 	fzn_rpc_config_get_resp_t got;
 
 	memset(&got, 0, sizeof got);
-	m_allowance_reading = true;
-	m_allowance->clear();
 	m_allowance_per->setText(tr("through it %1.").arg(fzn_per_words(window_s)));
 	if (fzn_rpc_config_get(&m_rpc->c, "relay.quota", 11, &got) != FZN_RPC_OK) {
 		m_allowance_row->hide();
-		m_allowance_reading = false;
 		return;
 	}
 	bool ok = false;
 	const uint64_t now = QString::fromUtf8(got.value, (int)got.value_len).trimmed().toULongLong(&ok);
+	QVector<QPair<QString, QVariant>> items;
+	int at = 0;
+
 	/* SET NOWHERE, the value read is the default; set, it is the registry's. */
-	m_allowance->addItem(tr("Default (%1)").arg(allowance_words(got.set_at || !ok ? 100ull << 20 : now)),
-	                     QVariant());
+	items.append({ tr("Default (%1)").arg(allowance_words(got.set_at || !ok ? 100ull << 20 : now)), QVariant() });
 	for (uint64_t a : allowances)
-		m_allowance->addItem(allowance_words(a), QVariant((qulonglong)a));
+		items.append({ allowance_words(a), QVariant((qulonglong)a) });
 	if (got.set_at && ok) {
-		int at = m_allowance->findData(QVariant((qulonglong)now));
-		if (at < 0) {
-			m_allowance->addItem(allowance_words(now), QVariant((qulonglong)now));
-			at = m_allowance->count() - 1;
-		}
-		m_allowance->setCurrentIndex(at);
-	} else {
-		m_allowance->setCurrentIndex(0);
+		for (at = 1; at < items.size() && items[at].second != QVariant((qulonglong)now); at++)
+			;
+		if (at == items.size())
+			items.append({ allowance_words(now), QVariant((qulonglong)now) });
 	}
+	/* NOT UNDER A PERSON CHOOSING, sec 1735. */
+	m_allowance_reading = true;
+	(void)fzn_combo_fill(m_allowance, items, at);
 	m_allowance_reading = false;
 }
 

@@ -87045,3 +87045,24 @@ editable.
 asked, then done on confirming; the duplicates page's question the
 same. Sabotage: one entry, caught.
 
+## 1735. A chooser read again is not refilled under a person choosing, 2026-12-08 {#chooser-kept}
+
+Status:  settled 2026-12-08
+Decides: chooser-kept
+
+The relay's allowance (sec 1727) and a leg's budget (sec 1728) are read
+again at each refresh, so that a value set on another device shows; each
+was cleared and filled again to do it. Under fuzzypickles' every-poll
+refresh that rebuilt the list while a person had it open -- closing it,
+or moving what they pointed at, every two seconds. `fzn_combo_fill`
+(`gui/combo.h`) puts a chooser's items back only when they differ, its
+choice only when that differs, and nothing at all while its list is
+open; both choosers read through it. The location view's choosers set
+only their index and were left as they are.
+
+**Tests:** `reach_view_test` (42): the list open on an item, a refresh
+reading a value set elsewhere, and the list still open on that item;
+closed, the next refresh shows the value. `leg_view_test` (18)
+unchanged. Sabotage: one entry, and secs 1727 and 1728's "set elsewhere"
+entries respelled to the new reading, each caught.
+

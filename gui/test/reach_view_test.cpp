@@ -14,6 +14,8 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QComboBox>
 #include <QHeaderView>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -235,6 +237,30 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && v.allowance_choices().last() == "5 MB" && v.allowance_chosen() == 6,
 		      "5 MB set elsewhere was not shown as itself and chosen");
 		quota[0] = '\0';
+		/* NOT REFILLED UNDER A PERSON CHOOSING, sec 1735: the host's poll
+		 * refreshes while the list is open, and the list stays open on
+		 * the item pointed at. */
+		{
+			auto *combo = v.findChild<QComboBox *>(QStringLiteral("reach_allowance"));
+
+			v.resize(320, 1200);
+			v.show();
+			app.processEvents();
+			if (combo) {
+				combo->showPopup();
+				app.processEvents();
+				combo->view()->setCurrentIndex(combo->model()->index(2, 0));
+			}
+			const bool open = combo && combo->view()->isVisible();
+			snprintf(quota, sizeof quota, "1073741824");
+			CHECK(open && v.refresh() && combo->view()->isVisible() && combo->view()->currentIndex().row() == 2,
+			      "a refresh closed the open list, or moved what it pointed at");
+			if (combo)
+				combo->hidePopup();
+			quota[0] = '\0';
+			CHECK(v.refresh() && combo && combo->currentIndex() == 0, "once closed, the list was not read again");
+			v.hide();
+		}
 		CHECK(v.minimumSizeHint().width() <= 320, "the allowance made the view wider than a 320 px screen");
 		/* THE ANSWER UNDER ITS ROW, above the peers' table, not at the foot. */
 		{

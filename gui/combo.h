@@ -19,7 +19,11 @@
 #ifndef FZN_GUI_COMBO_H
 #define FZN_GUI_COMBO_H
 
+#include <QAbstractItemView>
 #include <QComboBox>
+#include <QPair>
+#include <QVariant>
+#include <QVector>
 
 #include <functional>
 
@@ -48,5 +52,30 @@ private:
 		return hook;
 	}
 };
+
+/* A CHOOSER READ AGAIN AT EACH REFRESH, sec 1735: a host refreshes the page
+ * shown every poll, and a chooser cleared and filled again under a person
+ * closed the list they had open and moved what they were pointing at. So
+ * its items are put back only when they differ, its choice only when that
+ * differs, and nothing while its list is open. Whether anything changed. */
+static inline bool fzn_combo_fill(QComboBox *c, const QVector<QPair<QString, QVariant>> &items, int chosen)
+{
+	bool same = c->count() == items.size();
+
+	if (c->view() && c->view()->isVisible())
+		return false;
+	for (int i = 0; same && i < items.size(); i++)
+		same = c->itemText(i) == items[i].first && c->itemData(i) == items[i].second;
+	if (!same) {
+		c->clear();
+		for (const auto &item : items)
+			c->addItem(item.first, item.second);
+	}
+	if (c->currentIndex() != chosen) {
+		c->setCurrentIndex(chosen);
+		return true;
+	}
+	return !same;
+}
 
 #endif
