@@ -87086,3 +87086,100 @@ opened, as there is nothing in them to get past.
 `library_view_test` (84): a group folded, a refresh, still folded and
 the next still open. Sabotage: three entries, each caught.
 
+
+## 1737. Who may log in: the estate's authentication subsystem, 2026-12-08 {#auth-subsystem}
+
+Status:  settled 2026-12-08
+Decides: auth-subsystem
+
+The holder, 2026-12-08, answering netcfgd's question (its sec 10.947,
+inbox 20261208T1017Z and 1344Z): **"auth belongs in fuzznet"**; it is
+a relay and authoritative, "k of n etc.", and "also a tunnel for other
+auth authorities like a radius server" -- of which fuzznet makes none,
+"just prepare for the possibility". And: **users and the estate
+diverge here** -- a user may be unrelated to fuzznet (a wifi user of
+netcfgd's), or fully integrated, "needing fuzznet capability graphs".
+netcfgd's ten properties are the requirement; `node/auth.h` says how
+each is met.
+
+**A principal is `SOURCE:NAME`**, namespaced by where it lives
+(property 1): `login:NAME`, a user this estate keeps a login for and
+nothing else; `fuzznet:ROOTHEX`, a person by their identity root, any
+of whose devices presents its own key; `local:NAME` (sec 904); any other
+source an outside authority's (`radius:corp/bob`). **A principal is not
+a member**: a login makes nobody a host, a contact or an admin.
+
+**An audience** is what a login is for, the consumer's word
+(`network`). Two capabilities per audience, both named under the node
+service as `fuzznet.admin` is (chain/service.h), neither granting
+anything on a host (property 5):
+
+- `fuzznet.login/AUDIENCE` -- **may log in**. A key holding it by a
+  chain that verifies is admitted from the capability graph itself,
+  delegated, expired and revoked as every grant is: the integrated user.
+- `fuzznet.auth/AUDIENCE` -- **may answer** for the audience: what a
+  relay will require of the host it forwards a question to (stage 2).
+  This is netcfgd's property 5 spelling.
+
+**Logins are estate settings at an admin's rank** --
+`auth/login/AUDIENCE/ID`, `PRINCIPAL [ATTRIBUTES]`, and
+`auth/password/ID`, an Argon2id verifier (19 MiB, two passes, its cost
+in the word). So they are written as `set setting estate` is (judged,
+checked, held to a window), carried to every host, decided on through
+a partition from what each holds, and withdrawn by a clear carried on
+contact (properties 3 and 4), with no new store, record kind or wire
+format. Attributes are the consumer's, carried and never read
+(property 2). **A verdict** is `admit PRINCIPAL SOURCE DECIDER
+ATTRIBUTES` or `refuse WHY DECIDER`, SOURCE `chain`, `kept` or
+`outside`; every one goes to the host's log under `auth`, the password
+never (property 9).
+
+**Where the TLS ends (property 7): on the access point's own host.**
+EAP-TLS and PEAP are about ten round trips; relayed message by message
+each costs a fuzznet hop inside hostapd's RADIUS timeout, and a
+partition between the access point and the decider fails the login
+outright. Ended locally, only one question and one verdict travel, the
+same pair every consumer uses (property 10), and a local decision
+survives the partition. The cost is a server certificate on every such
+host; whether fuzznet's keys root that PKI is stage 4. Rejected:
+relaying EAP per message, for the timeout and the partition.
+
+**The outside seam** (`fzn_node_auth_t.outside`) is the tunnel
+prepared: a consumer that speaks RADIUS, LDAP or Kerberos plugs its
+client in, and is asked only for a principal this estate keeps no
+login for. fuzznet speaks no outside protocol (the holder's).
+
+### The stages of sec 1737
+
+1. **Built here**: logins, passwords and verdicts on one host; the
+   chain's admission; the seam; the account in the log. `ask login` is
+   the host's own user's only.
+2. **Relay and k of n**: a host's own `auth/decide` setting names
+   `local`, or hosts to forward to with a k; a question goes to them
+   over the node's remote hop, each answering host proving
+   `fuzznet.auth/AUDIENCE`, admitted when k admit. The partition bound
+   (property 4) is stated there: how long a relay may decide from its
+   own copy once none of its deciders can be reached.
+3. **The tunnel used**: the seam's answer carried from the host that
+   has the outside authority to the one asking, as stage 2 carries
+   any verdict.
+4. **Credentials for foreign devices** (property 6): a certificate
+   bound to a fuzznet key for EAP-TLS, and whether fuzznet signs the
+   access points' server certificates. MSCHAPv2 needs an NT hash, a
+   password equivalent: not kept, so PEAP-MSCHAPv2 users go through an
+   outside authority until the holder says otherwise.
+5. **Verifiers off most hosts**: a password's verifier is an estate
+   setting, so every host holds it, open to guessing offline on any of
+   them. Sealing it to the deciding hosts (sec 874's sealed values) is
+   the fix, once stage 2 says which hosts decide.
+
+**Tests:** `node/test/auth_test` (32), under a real BLAKE2b and
+Argon2id: a kept login's attributes, a wrong or missing password and
+another audience refused with why, a chained key admitted as its
+person and refused once it holds nothing, the outside seam asked only
+for a principal kept nowhere, the list by principal, three distinct
+capabilities, a remote caller denied, a tampered or too-cheap verifier
+refused. `tool/live_auth.py` (livecheck) on a real fuzznetd: a login
+admitted and refused with the decisions in the log and no password
+anywhere, the root's own key admitted by the chain, and the logins
+kept over a restart.

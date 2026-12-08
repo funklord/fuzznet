@@ -321,7 +321,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              cli/node_cli.c term/term_gfx.c term/sticker_draw.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/tags.c \
              node/peer_persist.c \
-             node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/clocks_binary.c \
+             node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/auth.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/clocks_binary.c \
              net/udp.c net/ports.c net/bearer.c device/device.c persist/delta.c persist/cache.c node/verify_memo.c node/pressure.c record/store_held.c fault/fault.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
@@ -427,7 +427,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
              cli/node_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
-             node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/clocks_binary.h \
+             node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/auth.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
@@ -2065,9 +2065,11 @@ VENDOR_PRUNE := $(foreach d,$(VENDOR_DIRS),-not -path './$(d)/*') \
 MONO_NEEDS_SRC := src/monocypher.c src/optional/monocypher-ed25519.c
 MONO_NEEDS_INC := src src/optional
 MONO_SRCS  := chain/sign_monocypher.c session/hash_monocypher.c \
-              session/aead_monocypher.c session/agree_monocypher.c
+              session/aead_monocypher.c session/agree_monocypher.c \
+              node/password_monocypher.c
 MONO_HDRS  := chain/sign_monocypher.h session/hash_monocypher.h \
-              session/aead_monocypher.h session/agree_monocypher.h
+              session/aead_monocypher.h session/agree_monocypher.h \
+              node/password_monocypher.h
 # AND THE HEADERS SHIP OUTSIDE THE CONDITIONAL TOO, which the sources
 # deliberately do not. `HDRS += $(MONO_HDRS)` lived inside `ifdef MONO_ON`
 # until `make installcheck MONOCYPHER_DIR=` was first run and could not
@@ -2106,6 +2108,7 @@ MONO_TSRC  := chain/test/sign_monocypher_test.c \
               node/test/provision_test.c \
               node/test/pair_test.c \
               node/test/admin_test.c \
+              node/test/auth_test.c \
               device/test/device_test.c
 
 ifdef MONO_ON
@@ -2158,6 +2161,9 @@ MONO_DISC  := $(BUILD_DIR)/sim/test/disclosure_test
 # `chain/sign_monocypher.o` for every push after. project.md sec 373.
 MONO_NREM  := $(BUILD_DIR)/node/test/remote_test
 MONO_NPROV := $(BUILD_DIR)/node/test/provision_test
+# Who may log in, sec 1737: the logins, the capability graph's admission
+# and the verdicts, under a real Argon2id and BLAKE2b.
+MONO_NAUTH := $(BUILD_DIR)/node/test/auth_test
 MONO_NPAIR := $(BUILD_DIR)/node/test/pair_test
 MONO_NADM  := $(BUILD_DIR)/node/test/admin_test
 # fuzznetd serves the remote hop, and serving it needs the hash, AEAD and
@@ -2180,7 +2186,7 @@ OBJS       += $(MONO_OBJS)
 TEST_OBJS  += $(MONO_TOBJ)
 TEST_BINS  += $(MONO_BIN) $(MONO_HASH) $(MONO_AEAD) $(MONO_AGREE) $(MONO_GOLD) \
               $(MONO_KAT) $(MONO_RKAT) $(MONO_BKAT) $(MONO_HKAT) \
-              $(MONO_NREM) $(MONO_NPROV) $(MONO_NPAIR) $(MONO_NADM) \
+              $(MONO_NREM) $(MONO_NPROV) $(MONO_NPAIR) $(MONO_NADM) $(MONO_NAUTH) \
               $(BUILD_DIR)/device/test/device_test
 CPPFLAGS   += -I$(MONOCYPHER_DIR)/src -I$(MONOCYPHER_DIR)/src/optional
 # AN OLD STICKER PACK BUILT AGAIN AS THE CURRENT ONE, sec 1278: a program of
@@ -2409,6 +2415,14 @@ $(MONO_DISC): $(BUILD_DIR)/sim/test/disclosure_test.o \
               $(BUILD_DIR)/chain/sign_monocypher.o $(BUILD_DIR)/monocypher-ed25519.o \
               $(BUILD_DIR)/version/version.o \
               $(BUILD_DIR)/constant_time/constant_time.o $(BUILD_DIR)/monocypher.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+$(MONO_NAUTH): $(BUILD_DIR)/node/test/auth_test.o $(BUILD_DIR)/node/auth.o \
+               $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/chain/service.o \
+               $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/local/vocabulary.o $(BUILD_DIR)/local/peer.o \
+               $(BUILD_DIR)/session/hash_monocypher.o $(BUILD_DIR)/session/commitment.o \
+               $(BUILD_DIR)/constant_time/constant_time.o $(BUILD_DIR)/monocypher.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -6223,7 +6237,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -8686,6 +8700,7 @@ else
 ifdef CATALOG_ON
 	@timeout 540 python3 tool/live_catalog.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 endif
+	@timeout 200 python3 tool/live_auth.py $(FUZZNETD)
 	@timeout 420 python3 tool/live_join.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
 	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)

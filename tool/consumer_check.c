@@ -282,6 +282,7 @@
 #include <fuzznet/node/clocks.h>
 #include <fuzznet/node/clocks_binary.h>
 #include <fuzznet/node/schema.h>
+#include <fuzznet/node/auth.h>
 #include <fuzznet/state/schema.h>
 #include <fuzznet/node/peer_persist.h>
 #include <fuzznet/node/identity.h>
@@ -663,11 +664,13 @@
 #include <fuzznet/session/hash_monocypher.h>
 #include <fuzznet/session/aead_monocypher.h>
 #include <fuzznet/session/agree_monocypher.h>
+#include <fuzznet/node/password_monocypher.h>
 #else
 #include "chain/sign_monocypher.h"
 #include "session/hash_monocypher.h"
 #include "session/aead_monocypher.h"
 #include "session/agree_monocypher.h"
+#include "node/password_monocypher.h"
 #endif
 
 #include <stdint.h>

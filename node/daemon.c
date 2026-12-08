@@ -156,6 +156,8 @@
 #include "log_list.h"
 #include "meter.h"
 #include "schema.h"
+#include "auth.h"
+#include "password_monocypher.h"
 #include "permit.h"
 #include "../fault/fault.h"
 #endif
@@ -507,6 +509,8 @@ static fzn_node_search_t node_search;
 static fzn_meter_t traffic;
 /* THE SETTINGS DECLARED, sec 686: fuzznet's, and the extension's. */
 static fzn_node_schema_t node_schema;
+/* Who may log in, sec 1737: filled where the settings are. */
+static fzn_node_auth_t node_auth;
 /* SYNC-LOAD, sec 966: what waits to cross, sampled at each round's end,
  * and when its warning was last said. */
 static fzn_sync_load_t sync_load;
@@ -761,6 +765,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 #endif
 	if (!n)
 		n = offer_local(origin, request, reply, reply_cap);
+	if (!n && node_auth.get)
+		n = fzn_node_auth_local(&node_auth, origin, request, reply, reply_cap);
 	if (!n)
 		n = fzn_meter_local(&traffic, origin, request, reply, reply_cap);
 	if (!n)
@@ -4199,6 +4205,137 @@ static void forks_look(void)
 	told = now;
 	say(FZN_ENTRY_NOTE, "decisions", "%ld decision(s) made apart wait to be settled", now);
 	publish("fork", NULL);
+}
+
+/* WHO MAY LOG IN, sec 1737: node/auth.h over the estate's settings, the
+ * grants this node indexed, and its log; `node_auth` is declared above. */
+static uint32_t auth_service;
+static const fzn_random_ops_t *auth_rng;
+
+static int auth_get(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
+{
+	fzn_setting_rank_t rank;
+
+	(void)ctx;
+	return node_settings.estate
+	       && fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
+	                                (const uint8_t *)key, key_len, value, value_len, &rank);
+}
+
+/* WRITTEN AS `set setting estate` IS, so a login is judged at the writer's
+ * rank, checked, held to its window and carried exactly as any setting. */
+static const char *auth_put(void *ctx, const char *key, size_t key_len, int set,
+                            const uint8_t *value, size_t value_len)
+{
+	static char why[160];
+	char line[64u + FZN_SETTING_KEY_MAX + 3u * FZN_SETTING_VALUE_MAX], reply[256];
+	fzn_request_t request;
+	size_t n, w = 0;
+	int k;
+
+	(void)ctx;
+	k = snprintf(line, sizeof(line), "%s setting estate %.*s%s", set ? "set" : "remove", (int)key_len,
+	             key, set ? " " : "");
+	if (k < 0 || (size_t)k >= sizeof(line))
+		return "the login does not fit a setting";
+	if (set && fzn_escape(value, value_len, line + k, sizeof(line) - (size_t)k - 1u, &w) != value_len)
+		return "the login does not fit a setting";
+	if (!fzn_vocabulary_split((const uint8_t *)line, (size_t)k + w, &request))
+		return "the login does not fit a setting";
+	n = fzn_node_settings_local(&node_settings, FZN_ORIGIN_SAME_USER, &request, reply, sizeof(reply));
+	if (n && n < sizeof(reply) && !strncmp(reply, "ok", 2u) && (reply[2] == '\n' || reply[2] == ' '))
+		return NULL;
+	if (!n || n >= sizeof(reply))
+		return "the estate's settings did not answer";
+	while (n && reply[n - 1u] == '\n')
+		n--;
+	(void)snprintf(why, sizeof(why), "%.*s", (int)n, reply);
+	return why;
+}
+
+typedef struct auth_walk {
+	const char *prefix;
+	size_t prefix_len;
+	void (*fn)(void *, const char *, size_t, const uint8_t *, size_t);
+	void *fn_ctx;
+} auth_walk_t;
+
+static void auth_each_one(void *ctx, const fzn_setting_t *st, fzn_setting_rank_t rank)
+{
+	auth_walk_t *walk = ctx;
+
+	(void)rank;
+	if (st->scope == FZN_SCOPE_ESTATE && st->set && st->key_len >= walk->prefix_len
+	    && !memcmp(st->key, walk->prefix, walk->prefix_len))
+		walk->fn(walk->fn_ctx, (const char *)st->key, st->key_len, st->value, st->value_len);
+}
+
+static int auth_each(void *ctx, const char *prefix, size_t prefix_len,
+                     void (*fn)(void *, const char *, size_t, const uint8_t *, size_t), void *fn_ctx)
+{
+	auth_walk_t walk = { prefix, prefix_len, fn, fn_ctx };
+
+	(void)ctx;
+	return fzn_node_settings_each(&node_settings, auth_each_one, &walk) == FZN_NODE_SETTINGS_OK;
+}
+
+/* A DEVICE OF THIS ESTATE IS ITS ROOT'S: a member by a chain that
+ * verifies now, so a revoked device is nobody's. */
+static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	if (!node_apply.root || !node_apply.capability
+	    || !fzn_node_apply_holds(&node_apply, key, node_apply.capability))
+		return 0;
+	memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+static int auth_holds(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_cap_id_t *capability)
+{
+	(void)ctx;
+	return fzn_node_apply_holds(&node_apply, key, capability);
+}
+
+static int auth_login_capability(void *ctx, const char *audience, size_t len, fzn_cap_id_t *out)
+{
+	(void)ctx;
+	return auth_service && node_apply.hash
+	       && fzn_node_auth_login_capability(auth_service, FZND_NODE_PRODUCT, audience, len,
+	                                         node_apply.hash, out)
+	                  == FZN_CHAIN_OK;
+}
+
+static size_t auth_verifier_make(void *ctx, const uint8_t *password, size_t len, char *out,
+                                 size_t cap)
+{
+	uint8_t salt[FZN_PASSWORD_MONOCYPHER_SALT];
+
+	(void)ctx;
+	if (!auth_rng || !auth_rng->fill || !auth_rng->fill(auth_rng->ctx, salt, sizeof(salt)))
+		return 0;
+	return fzn_password_monocypher_make(password, len, salt, FZN_PASSWORD_MONOCYPHER_KIB,
+	                                    FZN_PASSWORD_MONOCYPHER_PASSES, out, cap);
+}
+
+static int auth_verifier_check(void *ctx, const uint8_t *verifier, size_t verifier_len,
+                               const uint8_t *password, size_t len)
+{
+	(void)ctx;
+	return fzn_password_monocypher_check(verifier, verifier_len, password, len);
+}
+
+/* THE ACCOUNT OF EVERY DECISION, property 9: in this host's log, never a
+ * password. */
+static void auth_decided(void *ctx, const fzn_node_auth_verdict_t *v)
+{
+	(void)ctx;
+	if (v->admit)
+		say(FZN_ENTRY_NOTE, "auth", "admitted %s to %s, by %s", v->principal, v->audience,
+		    v->source);
+	else
+		say(FZN_ENTRY_NOTE, "auth", "refused %s to %s: %s", v->principal[0] ? v->principal : "-",
+		    v->audience, v->why);
 }
 
 static size_t records_and_decisions_local(void *ctx, fzn_origin_t origin,
@@ -31463,6 +31600,20 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* THE ESTATE'S UNLINK, sec 1606, read by every way out. */
 				fzn_node_siblings_estate(estate_unlinked, NULL);
 				node_settings.estate = state.config.root;
+				/* WHO MAY LOG IN, sec 1737, kept in the settings. */
+				node_auth.get = auth_get;
+				node_auth.put = auth_put;
+				node_auth.each = auth_each;
+				node_auth.whose = auth_whose;
+				node_auth.holds = auth_holds;
+				node_auth.login_capability = auth_login_capability;
+				node_auth.verifier_make = auth_verifier_make;
+				node_auth.verifier_check = auth_verifier_check;
+				node_auth.decided = auth_decided;
+				node_auth.hash = &hash_ops;
+				node_auth.self = identity.pubkey;
+				auth_service = cli.service;
+				auth_rng = &rng_ops;
 				/* A VERSION IS ITS SETTER'S CLOCK, and within a rank the
 				 * higher wins: estate time, sec 719 stage 4, so a fast
 				 * device's earlier write no longer beats a later one. */

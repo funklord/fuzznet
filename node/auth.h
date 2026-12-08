@@ -1,0 +1,200 @@
+/*
+ * WHO MAY LOG IN: the estate's authentication subsystem, project.md sec
+ * 1737, on the holder's of 2026-12-08 ("auth belongs in fuzznet"), against
+ * the ten properties netcfgd collected (its sec 10.947).
+ *
+ * A PRINCIPAL is whoever logs in, spelled `SOURCE:NAME` -- the source a
+ * namespace, so `alice` of two realms is two people (property 1). A
+ * PRINCIPAL IS NOT A MEMBER: users and the estate diverge here (the holder,
+ * 2026-12-08). A wifi user of netcfgd's need have no key, no device and
+ * nothing else in fuzznet; a login admits to an audience and makes nobody
+ * a host, a contact or an admin.
+ *   login:NAME       a user this estate keeps a login for, nobody else
+ *   fuzznet:KEYHEX   a person by their identity root, any of whose devices
+ *                    presents its own key. FULLY INTEGRATED users (the
+ *                    holder, 2026-12-08): a key holding
+ *                    `fuzznet.login/AUDIENCE` by a chain that verifies is
+ *                    admitted from the capability graph itself -- granted,
+ *                    delegated, expired and revoked as every capability is
+ *                    -- with SOURCE `chain`; a kept login row for the same
+ *                    principal adds its attributes, and admits too where no
+ *                    chain does
+ *   local:NAME       a user of this machine (sec 904)
+ *   any other word   an outside authority's: `radius:corp`, `ldap:...`,
+ *                    `krb:REALM` -- answered by the outside seam below
+ * SOURCE is 1 to 16 of a-z, 0-9 and `-`; NAME 1 to 96 bytes, %XX escaped
+ * where the grammar needs it.
+ *
+ * AN AUDIENCE is what the login is for, a consumer's word of 1 to 16 of a-z,
+ * 0-9 and `-`: netcfgd's `network`, an operator's `raidcfgd`. A login
+ * admits to one audience only, and the capability that may answer for one
+ * (`fzn_node_auth_capability`) answers for no other and grants nothing on
+ * any host (property 5).
+ *
+ * KEPT AS ESTATE SETTINGS, at an admin's rank (sec 540): so a login is
+ * carried to every host of the estate as every setting is, decided on from
+ * what a host holds through a partition, withdrawn by a clear carried on
+ * contact (properties 3 and 4), and set only by those who may set the
+ * estate's configuration.
+ *   auth/login/AUDIENCE/ID   PRINCIPAL [ATTRIBUTES], both %XX escaped
+ *   auth/password/ID         a verifier the `verifier` ops made and read
+ * ID is 24 hex digits of a hash of the principal. ATTRIBUTES are the
+ * consumer's, carried and never read here (property 2): a zone, a VLAN, a
+ * session's length.
+ *
+ * THE VERBS, this node's own user only:
+ *
+ *   set login AUDIENCE PRINCIPAL [ATTRIBUTES]
+ *                         PRINCIPAL may log in to AUDIENCE, answered with
+ *                         ATTRIBUTES, the rest of the line, %XX undone
+ *   remove login AUDIENCE PRINCIPAL
+ *   set login-password PRINCIPAL PASSWORD
+ *                         PRINCIPAL's password, PASSWORD %XX undone; only a
+ *                         verifier is kept
+ *   remove login-password PRINCIPAL
+ *   list login AUDIENCE [FROM]
+ *                         ok FROM SHOWN MORE, then PRINCIPAL,ATTRIBUTES per
+ *                         login, by principal; `-` for none
+ *   ask login AUDIENCE password PRINCIPAL PASSWORD
+ *   ask login AUDIENCE key KEYHEX
+ *                         the verdict, property 2:
+ *                           ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES
+ *                           ok refuse WHY DECIDER
+ *                         SOURCE `chain` (the capability graph),
+ *                         `kept` (this estate's logins) or `outside`; DECIDER the deciding host's key; WHY
+ *                         and ATTRIBUTES escaped, `-` when empty.
+ *
+ * `ask` is a word of its own, so its verb parses to FZN_VERB_NONE (local/
+ * vocabulary.h), as a consumer's would.
+ *
+ * EVERY DECISION IS TOLD to `decided` -- which host decided, from which
+ * source, for which principal and audience, and why a refusal -- for the
+ * host's log (property 9). A password is never told.
+ *
+ * Crypto-free, as node/'s cores are: the hash and the password verifier
+ * are the caller's ops.
+ */
+
+#ifndef FZN_NODE_AUTH_H
+#define FZN_NODE_AUTH_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "../chain/authz.h"
+#include "../chain/chain.h"
+#include "../local/vocabulary.h"
+#include "../session/commitment.h"
+
+#define FZN_AUTH_SOURCE_MAX 16u
+#define FZN_AUTH_NAME_MAX 96u
+#define FZN_AUTH_PRINCIPAL_MAX (FZN_AUTH_SOURCE_MAX + 1u + FZN_AUTH_NAME_MAX)
+#define FZN_AUTH_AUDIENCE_MAX 16u
+#define FZN_AUTH_ATTRIBUTES_MAX 160u
+#define FZN_AUTH_PASSWORD_MAX 128u
+#define FZN_AUTH_WHY_MAX 96u
+/* The capability that may ANSWER for an audience, before its name:
+ * `fuzznet.auth/network`. */
+#define FZN_AUTH_CAPABILITY_PREFIX "fuzznet.auth/"
+/* The capability that may LOG IN to one: `fuzznet.login/network`. */
+#define FZN_AUTH_LOGIN_PREFIX "fuzznet.login/"
+
+/* A VERDICT, property 2. */
+typedef struct fzn_node_auth_verdict {
+	int admit;
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
+	/* As the question named it, or as the login's row spells it. */
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	/* `chain`, `kept` or `outside`; empty when nothing answered. */
+	char source[16];
+	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
+	/* Why a refusal, in words for an operator reading a failed login. */
+	char why[FZN_AUTH_WHY_MAX + 1u];
+} fzn_node_auth_verdict_t;
+
+/* THE QUESTION, as the outside seam receives it. */
+typedef struct fzn_node_auth_question {
+	const char *audience;
+	const char *principal; /* empty for a key */
+	const char *method;    /* `password` or `key` */
+	const uint8_t *credential;
+	size_t credential_len;
+} fzn_node_auth_question_t;
+
+typedef struct fzn_node_auth {
+	/* THE ESTATE CELL `key` IN FORCE: 1 with its value
+	 * (FZN_SETTING_VALUE_MAX), or 0. */
+	int (*get)(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len);
+	/* WRITE the estate cell, `set` 0 a clear: NULL when written, else the
+	 * refusal's words. */
+	const char *(*put)(void *ctx, const char *key, size_t key_len, int set, const uint8_t *value,
+	                   size_t value_len);
+	/* EVERY ESTATE CELL IN FORCE whose key opens with `prefix`, each to
+	 * `fn`: 1, or 0 when the store cannot be walked. */
+	int (*each)(void *ctx, const char *prefix, size_t prefix_len,
+	            void (*fn)(void *fn_ctx, const char *key, size_t key_len, const uint8_t *value,
+	                       size_t value_len),
+	            void *fn_ctx);
+	/* WHOSE DEVICE `key` IS: 1 with the person's identity root in `root`,
+	 * or 0 for nobody this host knows. NULL: a key is its own root only. */
+	int (*whose)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN]);
+	/* WHETHER `key` HOLDS `capability` -- fzn_node_auth_login_capability's
+	 * -- by a chain that verifies now. NULL: no chain admits. */
+	int (*holds)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_cap_id_t *capability);
+	/* The capability `holds` is asked for, per audience: the caller derives
+	 * it with fzn_node_auth_login_capability. 1 with it, or 0. */
+	int (*login_capability)(void *ctx, const char *audience, size_t len, fzn_cap_id_t *out);
+	/* A VERIFIER for `password`: its length in `out` (at most `cap`
+	 * printable bytes, no space), or 0. */
+	size_t (*verifier_make)(void *ctx, const uint8_t *password, size_t len, char *out, size_t cap);
+	/* 1 when `password` is the one `verifier` was made from. */
+	int (*verifier_check)(void *ctx, const uint8_t *verifier, size_t verifier_len,
+	                      const uint8_t *password, size_t len);
+	/* THE OUTSIDE SEAM, property 3's third way: a consumer's own authority
+	 * -- a RADIUS server, a directory, a realm -- asked for a principal
+	 * this estate keeps no login for. 1 with `*verdict` filled, or 0 when
+	 * it has no answer. NULL: none, and such a principal is refused. fuzznet
+	 * speaks no outside protocol itself; a consumer that does plugs in
+	 * here, and its answer is carried and accounted for as the estate's. */
+	int (*outside)(void *ctx, const fzn_node_auth_question_t *question,
+	               fzn_node_auth_verdict_t *verdict);
+	/* EVERY DECISION, property 9. May be NULL. */
+	void (*decided)(void *ctx, const fzn_node_auth_verdict_t *verdict);
+	const fzn_hash_ops_t *hash;
+	/* The deciding host's key, as a verdict names it. */
+	const uint8_t *self;
+	void *ctx;
+} fzn_node_auth_t;
+
+/* WHETHER `principal`, `len` bytes, is one: `SOURCE:NAME` as above. */
+int fzn_node_auth_principal_ok(const char *principal, size_t len);
+
+/* WHETHER `audience` is one. */
+int fzn_node_auth_audience_ok(const char *audience, size_t len);
+
+/* THE CAPABILITY THAT MAY ANSWER FOR `audience`, property 5: named
+ * FZN_AUTH_CAPABILITY_PREFIX and the audience, under `service` and
+ * `product` as every node capability is (chain/service.h). It is none of
+ * admin, retention or the node's own, so a host holding it commands
+ * nothing. FZN_CHAIN_OK, or as fzn_service_capability refuses; MALFORMED
+ * for an audience out of shape. */
+fzn_chain_err_t fzn_node_auth_capability(uint32_t service, uint32_t product, const char *audience,
+                                         size_t len, const fzn_hash_ops_t *hash,
+                                         fzn_cap_id_t *out);
+
+/* THE CAPABILITY THAT MAY LOG IN TO `audience`: FZN_AUTH_LOGIN_PREFIX and
+ * the audience, as fzn_node_auth_capability derives its own. */
+fzn_chain_err_t fzn_node_auth_login_capability(uint32_t service, uint32_t product,
+                                               const char *audience, size_t len,
+                                               const fzn_hash_ops_t *hash, fzn_cap_id_t *out);
+
+/* DECIDE `question` from what this host holds, telling `decided`: 1 with
+ * `*verdict` filled, admit or refuse, or 0 for a question out of shape. */
+int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
+                         fzn_node_auth_verdict_t *verdict);
+
+/* THE VERBS above: the reply's length, or 0 for a line not this module's. */
+size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
+                           char *reply, size_t cap);
+
+#endif /* FZN_NODE_AUTH_H */

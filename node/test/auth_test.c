@@ -1,0 +1,366 @@
+/*
+ * auth_test -- who may log in, sec 1737, against a store of estate cells
+ * in an array and a real BLAKE2b and Argon2id: a login kept and answered
+ * with its attributes; a wrong password, no password and no login refused,
+ * each said why; a login for one audience refused for another; a key that
+ * holds the audience's login capability admitted by the chain, and the
+ * same key refused once it does not; a device answered as its person's
+ * root; an outside authority asked only for a principal kept nowhere;
+ * removing a login withdrawing it; the list by principal; every decision
+ * told; malformed lines refused; and a remote caller denied.
+ */
+
+#include "../auth.h"
+#include "../password_monocypher.h"
+#include "../../chain/service.h"
+#include "../../session/hash_monocypher.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                         \
+	do {                                                                      \
+		checks++;                                                         \
+		if (!(cond)) {                                                    \
+			failures++;                                               \
+			fprintf(stderr, "  FAIL auth_test.c:%d: %s\n", __LINE__, what); \
+		}                                                                 \
+	} while (0)
+
+#define CELLS 32
+static struct {
+	char key[80];
+	uint8_t value[300];
+	size_t len;
+	int used;
+} cells[CELLS];
+
+static fzn_hash_ops_t hash;
+static uint8_t device[32], person[32], stranger[32], self[32];
+static int device_granted, outside_asked, told;
+static fzn_node_auth_verdict_t last;
+
+static int get(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
+{
+	int i;
+
+	(void)ctx;
+	for (i = 0; i < CELLS; i++)
+		if (cells[i].used && strlen(cells[i].key) == key_len && !memcmp(cells[i].key, key, key_len)) {
+			memcpy(value, cells[i].value, cells[i].len);
+			*value_len = cells[i].len;
+			return 1;
+		}
+	return 0;
+}
+
+static const char *put(void *ctx, const char *key, size_t key_len, int set, const uint8_t *value,
+                       size_t value_len)
+{
+	int i, free_at = -1;
+
+	(void)ctx;
+	if (value_len > 256u || key_len >= sizeof(cells[0].key))
+		return "out of shape";
+	for (i = 0; i < CELLS; i++) {
+		if (cells[i].used && strlen(cells[i].key) == key_len && !memcmp(cells[i].key, key, key_len))
+			break;
+		if (!cells[i].used && free_at < 0)
+			free_at = i;
+	}
+	if (i == CELLS) {
+		if (!set)
+			return NULL;
+		if (free_at < 0)
+			return "full";
+		i = free_at;
+	}
+	if (!set) {
+		cells[i].used = 0;
+		return NULL;
+	}
+	memcpy(cells[i].key, key, key_len);
+	cells[i].key[key_len] = '\0';
+	memcpy(cells[i].value, value, value_len);
+	cells[i].len = value_len;
+	cells[i].used = 1;
+	return NULL;
+}
+
+static int each(void *ctx, const char *prefix, size_t prefix_len,
+                void (*fn)(void *, const char *, size_t, const uint8_t *, size_t), void *fn_ctx)
+{
+	int i;
+
+	(void)ctx;
+	for (i = CELLS - 1; i >= 0; i--)
+		if (cells[i].used && !strncmp(cells[i].key, prefix, prefix_len))
+			fn(fn_ctx, cells[i].key, strlen(cells[i].key), cells[i].value, cells[i].len);
+	return 1;
+}
+
+static int whose(void *ctx, const uint8_t key[32], uint8_t root[32])
+{
+	(void)ctx;
+	if (memcmp(key, device, 32) != 0)
+		return 0;
+	memcpy(root, person, 32);
+	return 1;
+}
+
+static int login_capability(void *ctx, const char *audience, size_t len, fzn_cap_id_t *out)
+{
+	(void)ctx;
+	return fzn_node_auth_login_capability(FZN_SERVICE_NODE, FZN_PRODUCT_TEST, audience, len, &hash,
+	                                      out)
+	       == FZN_CHAIN_OK;
+}
+
+static int holds(void *ctx, const uint8_t key[32], const fzn_cap_id_t *capability)
+{
+	fzn_cap_id_t network;
+
+	(void)ctx;
+	return device_granted && memcmp(key, device, 32) == 0 && login_capability(NULL, "network", 7u, &network)
+	       && memcmp(capability->b, network.b, sizeof(network.b)) == 0;
+}
+
+static size_t make(void *ctx, const uint8_t *password, size_t len, char *out, size_t cap)
+{
+	static const uint8_t salt[FZN_PASSWORD_MONOCYPHER_SALT] = { 7, 7, 7 };
+
+	(void)ctx;
+	return fzn_password_monocypher_make(password, len, salt, FZN_PASSWORD_MONOCYPHER_KIB_MIN, 1u,
+	                                    out, cap);
+}
+
+static int check(void *ctx, const uint8_t *verifier, size_t verifier_len, const uint8_t *password,
+                 size_t len)
+{
+	(void)ctx;
+	return fzn_password_monocypher_check(verifier, verifier_len, password, len);
+}
+
+static int outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v)
+{
+	(void)ctx;
+	outside_asked++;
+	if (strcmp(q->principal, "radius:corp/bob") != 0)
+		return 0;
+	v->admit = q->credential_len == 6u && !memcmp(q->credential, "hunter", 6u);
+	(void)snprintf(v->attributes, sizeof(v->attributes), "vlan=30");
+	return 1;
+}
+
+static void decided(void *ctx, const fzn_node_auth_verdict_t *v)
+{
+	(void)ctx;
+	told++;
+	last = *v;
+}
+
+static fzn_node_auth_t auth;
+
+static size_t say(fzn_origin_t origin, const char *line, char *reply, size_t cap)
+{
+	fzn_request_t request;
+
+	if (!fzn_vocabulary_split((const uint8_t *)line, strlen(line), &request))
+		return 0;
+	return fzn_node_auth_local(&auth, origin, &request, reply, cap);
+}
+
+static int said(const char *line, const char *want)
+{
+	char reply[4096];
+	size_t n = say(FZN_ORIGIN_SAME_USER, line, reply, sizeof(reply));
+
+	if (n && n < sizeof(reply) && !strcmp(reply, want))
+		return 1;
+	fprintf(stderr, "  %s\n    -> %s", line, n ? reply : "(nothing)\n");
+	return 0;
+}
+
+static void hex(char *out, const uint8_t *in)
+{
+	int i;
+
+	for (i = 0; i < 32; i++)
+		(void)sprintf(out + 2 * i, "%02x", in[i]);
+}
+
+int main(void)
+{
+	char line[512], want[512], dev_hex[65], person_hex[65], stranger_hex[65], self_hex[65];
+	fzn_cap_id_t answer, login, admin;
+	char reply[4096];
+
+	fzn_hash_monocypher_init(&hash);
+	memset(device, 0xd1, 32);
+	memset(person, 0x9e, 32);
+	memset(stranger, 0x5a, 32);
+	memset(self, 0x11, 32);
+	hex(dev_hex, device);
+	hex(person_hex, person);
+	hex(stranger_hex, stranger);
+	hex(self_hex, self);
+	auth.get = get;
+	auth.put = put;
+	auth.each = each;
+	auth.whose = whose;
+	auth.holds = holds;
+	auth.login_capability = login_capability;
+	auth.verifier_make = make;
+	auth.verifier_check = check;
+	auth.decided = decided;
+	auth.hash = &hash;
+	auth.self = self;
+
+	/* THE CAPABILITIES ARE THREE: answering for an audience, logging in to
+	 * it, and admin -- none the same as another (property 5). */
+	CHECK(fzn_node_auth_capability(FZN_SERVICE_NODE, FZN_PRODUCT_TEST, "network", 7u, &hash, &answer)
+	              == FZN_CHAIN_OK
+	              && login_capability(NULL, "network", 7u, &login)
+	              && fzn_service_capability(FZN_SERVICE_NODE, FZN_PRODUCT_TEST,
+	                                        (const uint8_t *)"fuzznet.admin", 13u, &hash, &admin)
+	                         == FZN_CHAIN_OK
+	              && memcmp(answer.b, login.b, 32) && memcmp(answer.b, admin.b, 32)
+	              && memcmp(login.b, admin.b, 32),
+	      "the capability to answer, to log in and admin were not three");
+	CHECK(fzn_node_auth_capability(FZN_SERVICE_NODE, FZN_PRODUCT_TEST, "Net", 3u, &hash, &answer)
+	              == FZN_CHAIN_ERR_MALFORMED,
+	      "an audience out of shape was named a capability");
+
+	/* A LOGIN KEPT, unrelated to fuzznet: no key, no device. */
+	CHECK(said("set login network login:alice zone=guest vlan=20", "ok\n"), "a login was not kept");
+	CHECK(said("set login-password login:alice s3cret%20pw", "ok\n"), "a password was not kept");
+	CHECK(said("ask login network password login:alice s3cret%20pw",
+	           "ok admit login:alice kept 1111111111111111111111111111111111111111111111111111111111111111 "
+	           "zone=guest%20vlan=20\n")
+	              && told == 1 && last.admit && !strcmp(last.source, "kept"),
+	      "a kept login with its password was not admitted with its attributes, or not told");
+	{
+		int i, plain = 0;
+
+		for (i = 0; i < CELLS; i++)
+			if (cells[i].used) {
+				size_t j;
+
+				for (j = 0; j + 6u <= cells[i].len; j++)
+					if (!memcmp(cells[i].value + j, "s3cret", 6u))
+						plain = 1;
+			}
+		CHECK(!plain, "the password itself was kept");
+	}
+	CHECK(said("ask login network password login:alice wrong",
+	           "ok refuse wrong%20password 1111111111111111111111111111111111111111111111111111111111111111\n")
+	              && told == 2 && !last.admit && !strcmp(last.why, "wrong password"),
+	      "a wrong password was not refused, said why");
+	CHECK(said("ask login printers password login:alice s3cret%20pw",
+	           "ok refuse no%20login%20for%20that%20principal 1111111111111111111111111111111111111111111111111111111111111111\n"),
+	      "a login for one audience admitted to another");
+	CHECK(said("set login network login:carol", "ok\n")
+	              && said("ask login network password login:carol x",
+	                      "ok refuse no%20password%20is%20set%20for%20that%20principal "
+	                      "1111111111111111111111111111111111111111111111111111111111111111\n"),
+	      "a login with no password was not refused as such");
+
+	/* A FULLY INTEGRATED USER, by the capability graph. */
+	(void)snprintf(line, sizeof(line), "ask login network key %s", dev_hex);
+	(void)snprintf(want, sizeof(want), "ok refuse no%%20login%%20for%%20that%%20principal %s\n", self_hex);
+	CHECK(said(line, want), "a key holding nothing was admitted");
+	device_granted = 1;
+	(void)snprintf(want, sizeof(want), "ok admit fuzznet:%s chain %s -\n", person_hex, self_hex);
+	CHECK(said(line, want) && !strcmp(last.source, "chain"),
+	      "a device holding the audience's login capability was not admitted as its person, by the chain");
+	(void)snprintf(line, sizeof(line), "set login network fuzznet:%s vlan=10", person_hex);
+	CHECK(said(line, "ok\n"), "a kept row for a fuzznet person was refused");
+	(void)snprintf(line, sizeof(line), "ask login network key %s", dev_hex);
+	(void)snprintf(want, sizeof(want), "ok admit fuzznet:%s chain %s vlan=10\n", person_hex, self_hex);
+	CHECK(said(line, want), "a chained login did not take its kept row's attributes");
+	/* REVOKED, the chain no longer verifies: the kept row still admits,
+	 * said as kept; without it, nothing would. */
+	device_granted = 0;
+	(void)snprintf(want, sizeof(want), "ok admit fuzznet:%s kept %s vlan=10\n", person_hex, self_hex);
+	CHECK(said(line, want), "a kept row for a person did not admit their device without a chain");
+	(void)snprintf(line, sizeof(line), "remove login network fuzznet:%s", person_hex);
+	CHECK(said(line, "ok\n"), "a kept row was not removed");
+	(void)snprintf(line, sizeof(line), "ask login network key %s", dev_hex);
+	(void)snprintf(want, sizeof(want), "ok refuse no%%20login%%20for%%20that%%20principal %s\n", self_hex);
+	CHECK(said(line, want), "a device revoked and unkept was admitted");
+	(void)snprintf(line, sizeof(line), "ask login network key %s", stranger_hex);
+	CHECK(said(line, want), "a stranger's key was admitted");
+
+	/* THE OUTSIDE SEAM: asked only for a principal kept nowhere. */
+	auth.outside = outside;
+	outside_asked = 0;
+	CHECK(said("ask login network password radius:corp/bob hunter",
+	           "ok admit radius:corp/bob outside 1111111111111111111111111111111111111111111111111111111111111111 vlan=30\n")
+	              && outside_asked == 1,
+	      "an outside authority's principal was not answered by it");
+	CHECK(said("ask login network password radius:corp/bob nope",
+	           "ok refuse the%20outside%20authority%20refused 1111111111111111111111111111111111111111111111111111111111111111\n"),
+	      "an outside refusal was not carried");
+	CHECK(said("ask login network password login:alice wrong",
+	           "ok refuse wrong%20password 1111111111111111111111111111111111111111111111111111111111111111\n")
+	              && outside_asked == 2,
+	      "a kept login was handed to the outside authority");
+	auth.outside = NULL;
+
+	/* LISTED by principal, and withdrawn. */
+	CHECK(said("list login network", "ok 0 2 0 login:alice,zone=guest%20vlan=20 login:carol,-\n"),
+	      "the logins were not listed by principal");
+	CHECK(said("list login network 1", "ok 1 1 0 login:carol,-\n"), "a list from 1 was wrong");
+	CHECK(said("remove login network login:alice", "ok\n")
+	              && said("ask login network password login:alice s3cret%20pw",
+	                      "ok refuse no%20login%20for%20that%20principal "
+	                      "1111111111111111111111111111111111111111111111111111111111111111\n"),
+	      "a removed login still admitted");
+	CHECK(said("remove login-password login:alice", "ok\n"), "a password was not removed");
+
+	/* OUT OF SHAPE, and not this module's. */
+	CHECK(said("set login network alice", "malformed set login AUDIENCE PRINCIPAL [ATTRIBUTES]\n"),
+	      "a principal without a source was kept");
+	CHECK(said("set login Network login:x", "malformed set login AUDIENCE PRINCIPAL [ATTRIBUTES]\n"),
+	      "an audience out of shape was kept");
+	CHECK(said("ask login network token login:x y",
+	           "malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or ask login AUDIENCE key KEYHEX\n"),
+	      "an unknown method was answered");
+	CHECK(say(FZN_ORIGIN_SAME_USER, "list setting", reply, sizeof(reply)) == 0
+	              && say(FZN_ORIGIN_SAME_USER, "get login network", reply, sizeof(reply)) == 0,
+	      "a line not this module's was answered");
+	CHECK(say(FZN_ORIGIN_REMOTE, "ask login network password login:carol x", reply, sizeof(reply))
+	              && !strncmp(reply, "denied", 6u),
+	      "a remote caller was answered");
+
+	/* THE VERIFIER: its own cost read back, a tampered one refused. */
+	{
+		static const uint8_t salt[FZN_PASSWORD_MONOCYPHER_SALT] = { 1 };
+		char v[FZN_PASSWORD_MONOCYPHER_MAX];
+		size_t n = fzn_password_monocypher_make((const uint8_t *)"pw", 2u, salt, 16u, 2u, v,
+		                                        sizeof(v));
+
+		CHECK(n && !strncmp(v, "argon2id$m=16$t=2$", 18u)
+		              && fzn_password_monocypher_check((const uint8_t *)v, n, (const uint8_t *)"pw", 2u)
+		              && !fzn_password_monocypher_check((const uint8_t *)v, n, (const uint8_t *)"pW", 2u),
+		      "a verifier did not check its own password alone");
+		v[n - 1u] = v[n - 1u] == '0' ? '1' : '0';
+		CHECK(!fzn_password_monocypher_check((const uint8_t *)v, n, (const uint8_t *)"pw", 2u),
+		      "a tampered verifier still checked");
+		CHECK(!fzn_password_monocypher_check((const uint8_t *)"argon2id$m=1$t=1$00$00", 22u,
+		                                     (const uint8_t *)"pw", 2u)
+		              && fzn_password_monocypher_make((const uint8_t *)"pw", 2u, salt, 4u, 1u, v,
+		                                              sizeof(v))
+		                         == 0,
+		      "a verifier below the least cost was taken");
+	}
+
+	if (failures) {
+		fprintf(stderr, "auth_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("auth_test: all %d checks passed\n", checks);
+	return 0;
+}

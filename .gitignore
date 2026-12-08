@@ -352,6 +352,7 @@ __pycache__/
 /node/test/identity_test
 /node/test/pair_test
 /node/test/admin_test
+/node/test/auth_test
 /node/test/local_test
 /node/test/permit_test
 /node/test/stage_test
