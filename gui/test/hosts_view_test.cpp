@@ -14,6 +14,7 @@
 #include <QCheckBox>
 #include <QHeaderView>
 #include <QApplication>
+#include <QLineEdit>
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
@@ -350,6 +351,19 @@ int main(int argc, char **argv)
 		app.processEvents();
 		CHECK(refresh && said && t && said->y() > refresh->y() && said->y() > t->y(),
 		      "Refresh's answer did not follow it below the hosts");
+		/* AND RETURN IN THE NAME's BOX, the same act by the keyboard. */
+		{
+			QLineEdit *name = nullptr;
+
+			for (QLineEdit *e : v.findChildren<QLineEdit *>())
+				if (rename && e->y() == rename->y())
+					name = e;
+			if (name)
+				Q_EMIT name->returnPressed();
+			app.processEvents();
+			CHECK(name && said && t && said->y() > rename->y() && said->y() < t->y(),
+			      "Return in the name's box was not answered under its row");
+		}
 		v.hide();
 	}
 	CHECK(0, "deliberate");

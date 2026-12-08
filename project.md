@@ -86942,7 +86942,8 @@ screen, and the person sees nothing happen.
 
 **Built:** `gui/answer_near.h`, `fzn_answer_near(view, line)`, called at
 the end of each view's constructor: as any of the view's buttons is
-pressed, or a chooser chosen from, the answer line moves to just under
+pressed, a chooser chosen from, or Return pressed in one of its text
+boxes (Rename's name typed), the answer line moves to just under
 the row of the view's column that holds it. Nothing else changes; a
 view is laid out as before until an act moves the line, and it stays
 under that act for the next refresh's failure too, which is where the
@@ -86954,8 +86955,9 @@ search, settings and tasks views. Rejected: a notice at the top of each
 view -- as far from an act at the foot as the foot is from one at the
 top -- and a popup, which sec 1705 rules out.
 
-**Tests:** `hosts_view_test` (47): Rename pressed is answered under its
-row, above the hosts; Refresh, below them, answered under its own. The
-sixteen views' tests pass unchanged. Sabotage: three entries, each
+**Tests:** `hosts_view_test` (48): Rename pressed is answered under its
+row, above the hosts; Refresh, below them, answered under its own;
+Return in the name's box, under Rename's row again. The
+sixteen views' tests pass unchanged. Sabotage: four entries, each
 caught.
 

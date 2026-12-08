@@ -3,7 +3,8 @@
  * to on one line at its foot said it past every table between -- off a
  * phone's screen when the act was at the top (the hosts view's Rename, the
  * contacts view's Approve). `fzn_answer_near(view, line)` moves the line,
- * as each button or chooser of the view is pressed, to just under the row
+ * as each button or chooser of the view is pressed, or Return is pressed
+ * in one of its text boxes -- Rename's name typed -- to just under the row
  * of the view's own column that holds it; nothing else changes, so a view
  * whose acts sit above its foot keeps its line there until one is pressed.
  *
@@ -21,6 +22,7 @@
 #include <QComboBox>
 #include <QLayout>
 #include <QLayoutItem>
+#include <QLineEdit>
 #include <QWidget>
 
 /* Whether `item` of the column holds `w`: the widget itself, a widget it is
@@ -72,6 +74,8 @@ static inline void fzn_answer_near(QWidget *view, QWidget *line)
 	for (QComboBox *c : view->findChildren<QComboBox *>())
 		QObject::connect(c, QOverload<int>::of(&QComboBox::activated), line,
 		                 [view, line, c](int) { fzn_answer_move(view, line, c); });
+	for (QLineEdit *e : view->findChildren<QLineEdit *>())
+		QObject::connect(e, &QLineEdit::returnPressed, line, [view, line, e]() { fzn_answer_move(view, line, e); });
 }
 
 #endif /* FZN_GUI_ANSWER_NEAR_H */

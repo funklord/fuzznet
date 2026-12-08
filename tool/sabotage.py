@@ -1529,8 +1529,8 @@ SABOTAGES = [
 	(
 		"answer-near-unfollowed",
 		"gui/answer_near.h",
-		"\t\tQObject::connect(b, &QAbstractButton::pressed, line, [view, line, b]() { fzn_answer_move(view, line, b); });\n",
-		"",
+		"[view, line, b]() { fzn_answer_move(view, line, b); }",
+		"[view, line, b]() { (void)view; (void)line; (void)b; }",
 		"an act's answer follows the button pressed -- sec 1731",
 	),
 	(
@@ -1539,6 +1539,13 @@ SABOTAGES = [
 		"\tconst int want = at < now ? at + 1 : at;\n",
 		"\tconst int want = at;\n",
 		"an act's answer goes under the act's row, not over it -- sec 1731",
+	),
+	(
+		"answer-near-return-unfollowed",
+		"gui/answer_near.h",
+		"[view, line, e]() { fzn_answer_move(view, line, e); }",
+		"[view, line, e]() { (void)view; (void)line; (void)e; }",
+		"an act by Return in a text box is answered under its row -- sec 1731",
 	),
 	(
 		"hosts-answer-at-foot",
