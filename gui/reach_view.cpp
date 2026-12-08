@@ -157,16 +157,23 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(found_label);
 	col->addWidget(m_found, 1);
 	col->addLayout(here_row);
+	/* AN ACT's ANSWER NEAR ITS BUTTON (sec 1727's pass): the network's
+	 * acts answered under them, the relay's under its row, not past two
+	 * tables at the foot. */
+	col->addWidget(m_status);
 	col->addWidget(m_relay);
 	col->addWidget(m_relaying);
 	connect(m_relaying, &QCheckBox::clicked, [this](bool on) { (void)choose_relaying(on); });
 	col->addWidget(m_allowance_row);
+	m_relay_said = fzn_plain_label(this);
+	m_relay_said->setWordWrap(true);
+	m_relay_said->setObjectName(QStringLiteral("reach_relay_said"));
+	col->addWidget(m_relay_said);
 	connect(m_allowance, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_allowance(i); });
 	col->addWidget(m_relayed, 1);
 	col->addWidget(m_load);
 	col->addWidget(fzn_plain_label(tr("Lately"), this));
 	col->addWidget(m_activity, 1);
-	col->addWidget(m_status);
 
 	connect(m_ask_outside, &QPushButton::clicked, [this]() { ask_outside(); });
 	connect(m_advertise, &QPushButton::clicked,
@@ -190,13 +197,17 @@ bool fzn_reach_view::choose_relaying(bool on)
 
 	(void)refresh();
 	if (rc != FZN_RPC_OK) {
-		m_relay->setText(tr("Not changed: %1").arg(why));
+		m_relay_said->setText(tr("Not changed: %1").arg(why));
 		return false;
 	}
+	/* THE RELAY's OWN LINE SAYS IT NOW; an older answer would mislead. */
+	m_relay_said->clear();
 	return true;
 }
 
 bool fzn_reach_view::relaying() const { return m_relaying->isChecked(); }
+
+QString fzn_reach_view::relay_said() const { return m_relay_said->text(); }
 
 /* ---- how much each device may relay, sec 1727 ------------------------------------- */
 
@@ -277,10 +288,10 @@ bool fzn_reach_view::choose_allowance(int choice)
 
 	(void)refresh();
 	if (rc != FZN_RPC_OK) {
-		m_status->setText(tr("Not changed: %1").arg(why));
+		m_relay_said->setText(tr("Not changed: %1").arg(why));
 		return false;
 	}
-	m_status->setText(!data.isValid() ? tr("Each device may pass the default through this host now.")
+	m_relay_said->setText(!data.isValid() ? tr("Each device may pass the default through this host now.")
 	                  : data.toULongLong() ? tr("Each device may pass %1 through this host %2 now.")
 	                                                 .arg(allowance_words(data.toULongLong()))
 	                                                 .arg(fzn_per_words(m_window_s))

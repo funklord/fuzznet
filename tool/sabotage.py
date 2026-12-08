@@ -1513,6 +1513,20 @@ SABOTAGES = [
 		"the relay's window is said in words, not seconds -- sec 1727",
 	),
 	(
+		"reach-relay-answer-at-foot",
+		"gui/reach_view.cpp",
+		"\tm_relay_said->setText(!data.isValid()",
+		"\tm_status->setText(!data.isValid()",
+		"the relay's answer is said under its row, not at the view's foot -- sec 1727",
+	),
+	(
+		"reach-relay-answer-kept",
+		"gui/reach_view.cpp",
+		"\tm_relay_said->clear();\n",
+		"",
+		"the relay's answer is cleared when the tick changes -- sec 1727",
+	),
+	(
 		"leg-budget-default-written",
 		"gui/leg_view.cpp",
 		"\tconst int rc = data.isValid()\n",

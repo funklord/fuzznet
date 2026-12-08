@@ -86824,10 +86824,17 @@ the relay off the row is hidden, a row tied to something absent (sec
 day; 2 using it now." The span words the location view kept to itself
 are shared as `gui/span_words.h`.
 
-**Tests:** `reach_view_test` (39): the chooser offered with the relay on, the
+**An act's answer near it** (a later pass, 2026-12-08): the view said
+every answer on one line at its foot, past the peers' and the log's
+tables -- far below the chooser, and below Advertise and Look on this
+network as well. The relay's answers now sit under its row, cleared
+when the tick changes, and the network's under its buttons.
+
+**Tests:** `reach_view_test` (40): the chooser offered with the relay on, the
 default first and chosen; 1 GB set for this host, chosen and said; No
 limit set as 0; Default cleared, not written; 5 MB set elsewhere shown
-as itself; hidden with the relay off; the relay's line in words; 320 px.
+as itself; hidden with the relay off, its answer cleared; the answer
+under its row; the relay's line in words; 320 px.
 Rendered at 320 px and at a desktop's width and looked at. Sabotage:
 four entries, each caught.
 

@@ -95,12 +95,15 @@ public:
 	QStringList allowance_choices() const;
 	int allowance_chosen() const;
 	bool choose_allowance(int choice);
+	/* The answer to the last relay choice, under the relay's row. */
+	QString relay_said() const;
 
 private:
 	void read_allowance(uint64_t window_s);
 	QWidget *m_allowance_row;
 	class fzn_combo_box *m_allowance;
 	QLabel *m_allowance_per;
+	QLabel *m_relay_said;
 	bool m_allowance_reading = false;
 	uint64_t m_window_s = 86400u;
 

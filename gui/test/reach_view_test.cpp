@@ -222,11 +222,11 @@ int main(int argc, char **argv)
 		      "the allowances offered, or the default chosen, were not as the host holds them");
 		CHECK(v.choose_allowance(3) && !strcmp(relay_said, "set setting host relay/quota 1073741824")
 		              && v.allowance_chosen() == 3
-		              && v.status() == "Each device may pass 1 GB through this host an hour now.",
+		              && v.relay_said() == "Each device may pass 1 GB through this host an hour now.",
 		      "1 GB was not set for this host, chosen and said");
 		CHECK(v.choose_allowance(5) && !strcmp(relay_said, "set setting host relay/quota 0")
 		              && v.allowance_chosen() == 5
-		              && v.status() == "Each device may pass as much as it likes through this host now.",
+		              && v.relay_said() == "Each device may pass as much as it likes through this host now.",
 		      "no limit was not set as 0, chosen and said");
 		CHECK(v.choose_allowance(0) && !strcmp(relay_said, "remove setting host relay/quota") && !quota[0]
 		              && v.allowance_chosen() == 0,
@@ -236,8 +236,21 @@ int main(int argc, char **argv)
 		      "5 MB set elsewhere was not shown as itself and chosen");
 		quota[0] = '\0';
 		CHECK(v.minimumSizeHint().width() <= 320, "the allowance made the view wider than a 320 px screen");
+		/* THE ANSWER UNDER ITS ROW, above the peers' table, not at the foot. */
+		{
+			auto *said = v.findChild<QWidget *>(QStringLiteral("reach_relay_said"));
+			auto *peers = v.findChild<QWidget *>(QStringLiteral("reach_relayed"));
+
+			v.resize(320, 1200);
+			v.show();
+			app.processEvents();
+			CHECK(said && peers && row && said->y() > row->y() && said->y() < peers->y(),
+			      "the relay's answer was not under its row, above the peers");
+			v.hide();
+		}
 		fzn_test_shot(&v, "reach_view");
-		CHECK(v.choose_relaying(false) && row && row->isHidden(), "the allowance stayed with the relay off");
+		CHECK(v.choose_relaying(false) && row && row->isHidden() && v.relay_said().isEmpty(),
+		      "the allowance, or its answer, stayed with the relay off");
 		CHECK(v.choose_relaying(true), "fixture: relaying on again");
 	}
 	if (failures) {
