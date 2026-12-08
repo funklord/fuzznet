@@ -1674,6 +1674,27 @@ SABOTAGES = [
 		"a verifier checks only its own password -- sec 1737",
 	),
 	(
+		"auth-relay-k-ignored",
+		"node/auth.c",
+		"\tif (admits >= k) {\n\t\t*v = first_admit;",
+		"\tif (admits >= 1) {\n\t\t*v = first_admit;",
+		"a relay admits only once K of its deciders admit -- sec 1737 stage 2",
+	),
+	(
+		"auth-relay-unentitled-heard",
+		"node/auth.c",
+		"\t\t\tif (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {",
+		"\t\t\tif (0 && (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer))) {",
+		"a host is heard only while it holds the audience's answer capability -- sec 1737 stage 2",
+	),
+	(
+		"auth-offline-unbounded",
+		"node/auth.c",
+		"\t\tif (bound && now >= *auth->heard_ms && now - *auth->heard_ms <= bound) {",
+		"\t\tif (1) {",
+		"a relay decides from its own copy only within auth/offline -- sec 1737 stage 2",
+	),
+	(
 		"music-view-refresh-unfolds",
 		"gui/music_view.cpp",
 		"\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n\t/* WHAT WAS LEFT OUT",

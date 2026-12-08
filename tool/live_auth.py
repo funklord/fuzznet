@@ -11,9 +11,16 @@ One store, a root's, stopped once and started again.
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
        that principal adds its attributes
     c  started again, the logins are still kept; removed, alice is refused
+    d  two hosts, A the root and B joined: B is told to decide nothing
+       itself (`auth/decide` naming A), and erin, a login A keeps, is
+       admitted at B by A's verdict through the relay. A told to relay to B
+       hears nothing from B until A grants B `auth network`; then B answers
+       for A. With B stopped, A decides from its own copy, B having answered
+       within the offline bound
 
 Against a daemon that does not serve the verbs, a fails; against one that
-keeps the password itself, a fails.
+keeps the password itself, a fails; against one with no `auth` procedure,
+d fails.
 
 BOUNDED: one deadline; the daemon in its own process group, stopped on every
 path out.
@@ -30,11 +37,93 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, expect  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
+from live_lean import joined  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 120.0
+live_trim.DEADLINE = time.monotonic() + 420.0
 
 PASSWORD = "correct%20horse"
+
+
+def until(what, test, within):
+	end = time.monotonic() + within
+	while True:
+		got = test()
+		if got:
+			return got
+		if time.monotonic() > end:
+			raise failed(what)
+		time.sleep(1.0)
+
+
+def two_hosts(run, scratch, sock_dir):
+	port = 41500 + (os.getpid() % 40) * 2
+	dirs = {k: os.path.join(scratch, "h" + k) for k in "ab"}
+	socks = {k: os.path.join(sock_dir, "h" + k) for k in "ab"}
+	started = {}
+	try:
+		for v in dirs.values():
+			os.mkdir(v)
+		command(run, ["--fuzznet-dir=" + dirs["a"], "--new-root"], None)
+		started["a"] = daemon(run, "ha", dirs["a"], socks["a"], extra=["--udp-port=%d" % port])
+		started["b"] = daemon(run, "hb", dirs["b"], socks["b"], extra=["--udp-port=%d" % (port + 1)])
+		got = ask(socks["b"], "get prekey").split()
+		card = ask(socks["a"], "add peer %s delegable" % got[1]).split()
+		if len(card) != 2 or card[0] != "ok":
+			raise failed("d: A's add peer answered %r" % (card,))
+		path = os.path.join(scratch, "card-b")
+		with open(path, "w") as f:
+			f.write(card[1] + "\n")
+		got = ask(socks["b"], "add join %s 127.0.0.1 %d" % (path, port)).split()
+		if got[:1] != ["ok"]:
+			raise failed("d: B's add join answered %r" % (got,))
+		joined(socks["b"])
+		a_host = ask(socks["a"], "get identity").split()[1]
+		b_host = ask(socks["b"], "get identity").split()[1]
+		expect(socks["a"], "ha", "set login network login:erin vlan=7", "ok")
+		expect(socks["a"], "ha", "set login-password login:erin " + PASSWORD, "ok")
+		until("d: B never held erin's login",
+		      lambda: "login:erin" in ask(socks["b"], "list login network"), 200.0)
+		expect(socks["b"], "hb", "set setting host auth/decide " + a_host, "ok")
+
+		def b_asks():
+			w = ask(socks["b"], "ask login network password login:erin " + PASSWORD).split()
+			return w if w[:2] == ["ok", "admit"] else None
+		got = until("d: B's relay to A never admitted erin", b_asks, 60.0)
+		if got[2:6] != ["login:erin", "kept", a_host, "vlan=7"]:
+			raise failed("d: erin was not admitted at B by A's verdict: %r" % (got,))
+		if "admitted login:erin to network, by kept" not in started["a"].log():
+			raise failed("d: A's log does not account for deciding erin")
+		expect(socks["a"], "ha", "set setting host auth/decide " + b_host, "ok")
+		# A ASKS ONLY A HOST IT REACHES: a member is one once the rounds
+		# have found it.
+		until("d: A never reached B", lambda: ask(socks["a"], "rrpc jobs at " + b_host).startswith("ok"),
+		      200.0)
+		got = ask(socks["a"], "ask login network password login:erin " + PASSWORD).split()
+		if got[:2] != ["ok", "refuse"] or got[3] != b_host \
+		   or "may%20not%20answer" not in got[2]:
+			raise failed("d: B was heard before it may answer: %r" % (got,))
+		granted = ask(socks["a"], "grant auth network " + b_host)
+		if not granted.startswith("ok h"):
+			raise failed("d: A's grant auth answered %r" % granted)
+		# THE GRANT IS LOGGED, and indexed as the journal is applied.
+		got = until("d: B, granted, never answered for A",
+		            lambda: (lambda w: w if w[:2] == ["ok", "admit"] else None)(
+		                ask(socks["a"], "ask login network password login:erin " + PASSWORD).split()),
+		            60.0)
+		if got[2] != "login:erin" or got[4] != b_host:
+			raise failed("d: B, granted, did not answer for A: %r" % (got,))
+		started["b"].stop()
+		del started["b"]
+		got = until("d: A did not decide itself once B stopped",
+		            lambda: (lambda w: w if w[:2] == ["ok", "admit"] and w[4] == a_host else None)(
+		                ask(socks["a"], "ask login network password login:erin " + PASSWORD).split()),
+		            60.0)
+		print("livecheck: d: a relay admitted by its decider's verdict, a host heard only once "
+		      "granted `auth`, and its own copy deciding while the decider is away")
+	finally:
+		for v in started.values():
+			v.stop()
 
 
 def main(argv):
@@ -110,6 +199,9 @@ def main(argv):
 			if got[:3] != ["ok", "refuse", "no%20login%20for%20that%20principal"]:
 				raise failed("c: a removed login still admitted: %r" % (got,))
 			print("livecheck: c: logins kept over a restart, and a removed one refused")
+			d.stop()
+			d = None
+			two_hosts(run, scratch, sock_dir)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

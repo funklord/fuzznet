@@ -87154,12 +87154,7 @@ login for. fuzznet speaks no outside protocol (the holder's).
 1. **Built here**: logins, passwords and verdicts on one host; the
    chain's admission; the seam; the account in the log. `ask login` is
    the host's own user's only.
-2. **Relay and k of n**: a host's own `auth/decide` setting names
-   `local`, or hosts to forward to with a k; a question goes to them
-   over the node's remote hop, each answering host proving
-   `fuzznet.auth/AUDIENCE`, admitted when k admit. The partition bound
-   (property 4) is stated there: how long a relay may decide from its
-   own copy once none of its deciders can be reached.
+2. **Relay and k of n -- built, below.**
 3. **The tunnel used**: the seam's answer carried from the host that
    has the outside authority to the one asking, as stage 2 carries
    any verdict.
@@ -87183,3 +87178,48 @@ refused. `tool/live_auth.py` (livecheck) on a real fuzznetd: a login
 admitted and refused with the decisions in the log and no password
 anywhere, the root's own key admitted by the chain, and the logins
 kept over a restart.
+
+### Stage 2 of sec 1737: the relay, k of n, and the offline bound
+
+**`auth/decide`**, read as the value in force here (a host's own, its
+group's, the estate's -- sec 868): absent or `local`, this host
+decides; else up to sixteen host keys and an optional `k=K` (1 when
+unsaid). Each is asked in turn, this host's own key deciding here as
+one of them; admitted once K admit, refused once K no longer can. A
+value out of shape is a refusal, never read as `local`, so a typo does
+not quietly move where logins are decided.
+
+**The question travels as the built-in procedure `auth`** (sec 853),
+inside the node's sealed hop (property 8): its arguments are `ask
+login`'s words, its answer the verdict line. A decider decides from
+its own copy and never relays further, so no question goes round. A
+host relays only to hosts it reaches; a member becomes one once the
+rounds have found it.
+
+**Property 5, enforced by the asker**: an answer counts only while its
+host holds `fuzznet.auth/AUDIENCE` by a chain that verifies. Otherwise
+it is a refusal of its own ("the host may not answer for network").
+**`grant auth AUDIENCE KEY`** and **`grant login AUDIENCE KEY`** mint
+those capabilities, one hop by a root as `grant retention` is. They
+count once the journal applies the grant, within seconds.
+
+**Property 4's stated bound**: when fewer than K hosts answered at all,
+this host decides from its own copy, which every host holds. It does
+so only if a decider answered it within the estate's `auth/offline`
+(a count and d, h, m or s; one day when unset; `0s` means never).
+So a login removed while the deciders cannot be reached is still
+admitted here for at most that long after one last answered. When K
+hosts answered but not K admitted, the login is refused. The time of
+the last answer is kept in memory, so a host started again decides
+nothing from its own copy until a decider has answered it -- the safe
+side.
+
+**Tests:** `auth_test` (46): a relayed question and verdict through
+their line forms; K of N admitted, and refused past a host without the
+answer capability; this host among the deciders; the offline bound
+inside and past a day, and `0s`; `auth/decide` out of shape and a K past
+the hosts' count refused. `live_auth` d, on two real hosts: B relaying
+to A admits erin by A's verdict and A's log accounts for it; A relaying
+to B hears nothing until it grants B `auth network`, then B answers;
+with B stopped, A decides from its own copy.
+

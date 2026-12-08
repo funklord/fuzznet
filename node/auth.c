@@ -285,30 +285,7 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 	v->admit = 1;
 }
 
-int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
-                         fzn_node_auth_verdict_t *v)
-{
-	if (!auth || !auth->get || !q || !v || !q->audience || !q->method || !q->principal
-	    || (!q->credential && q->credential_len)
-	    || !fzn_node_auth_audience_ok(q->audience, strlen(q->audience)))
-		return 0;
-	if (strcmp(q->method, "password") == 0) {
-		if (!fzn_node_auth_principal_ok(q->principal, strlen(q->principal)))
-			return 0;
-	} else if (strcmp(q->method, "key") != 0) {
-		return 0;
-	}
-	memset(v, 0, sizeof(*v));
-	(void)snprintf(v->audience, sizeof(v->audience), "%s", q->audience);
-	decide_kept(auth, q, v);
-	if (auth->decided)
-		auth->decided(auth->ctx, v);
-	return 1;
-}
-
-/* ---- the verbs ---- */
-
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
+static int next_word_at(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
 {
 	while (*left && **at == ' ') {
 		(*at)++;
@@ -324,6 +301,217 @@ static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t
 	*n = (size_t)(*at - *w);
 	return 1;
 }
+
+static int question_ok(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q)
+{
+	if (!auth || !auth->get || !q || !q->audience || !q->method || !q->principal
+	    || (!q->credential && q->credential_len)
+	    || !fzn_node_auth_audience_ok(q->audience, strlen(q->audience)))
+		return 0;
+	if (strcmp(q->method, "password") == 0)
+		return fzn_node_auth_principal_ok(q->principal, strlen(q->principal));
+	return strcmp(q->method, "key") == 0;
+}
+
+static void decide_local(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                         fzn_node_auth_verdict_t *v)
+{
+	memset(v, 0, sizeof(*v));
+	(void)snprintf(v->audience, sizeof(v->audience), "%s", q->audience);
+	if (auth->self)
+		memcpy(v->decider, auth->self, FZN_PUBKEY_LEN);
+	decide_kept(auth, q, v);
+}
+
+int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                              fzn_node_auth_verdict_t *v)
+{
+	if (!question_ok(auth, q) || !v)
+		return 0;
+	decide_local(auth, q, v);
+	if (auth->decided)
+		auth->decided(auth->ctx, v);
+	return 1;
+}
+
+#define DECIDERS_MAX 16u
+#define OFFLINE_DEFAULT_S 86400u
+
+/* `auth/decide` read: the hosts and k, or 0 hosts for local. 1, or 0 for
+ * a value out of shape -- refused, never read as local, so a typo does
+ * not quietly move where logins are decided. */
+static int deciders_of(const fzn_node_auth_t *auth, uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN],
+                       size_t *n, size_t *k)
+{
+	static const char KEY[] = "auth/decide";
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	const uint8_t *at = value, *w;
+	size_t len = 0, left, wn;
+
+	*n = 0;
+	*k = 1;
+	if (!auth->here || !auth->here(auth->ctx, KEY, sizeof(KEY) - 1u, value, &len))
+		return 1;
+	left = len;
+	while (next_word_at(&at, &left, &w, &wn)) {
+		if (wn == 5u && !memcmp(w, "local", 5u) && !*n && !left)
+			return 1;
+		if (wn > 2u && wn <= 4u && w[0] == 'k' && w[1] == '=') {
+			size_t i, kk = 0;
+
+			for (i = 2; i < wn; i++) {
+				if (w[i] < '0' || w[i] > '9')
+					return 0;
+				kk = kk * 10u + (size_t)(w[i] - '0');
+			}
+			if (!kk || left)
+				return 0;
+			*k = kk;
+			break;
+		}
+		if (*n == DECIDERS_MAX || !hex_key(w, wn, hosts[*n]))
+			return 0;
+		(*n)++;
+	}
+	if (!*n || *k > *n)
+		return 0;
+	return 1;
+}
+
+/* `auth/offline` in seconds: a count and d, h, m or s. */
+static uint64_t offline_s(const fzn_node_auth_t *auth)
+{
+	static const char KEY[] = "auth/offline";
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0, i;
+	uint64_t count = 0, unit;
+
+	if (!auth->get(auth->ctx, KEY, sizeof(KEY) - 1u, value, &len) || len < 2u || len > 8u)
+		return OFFLINE_DEFAULT_S;
+	for (i = 0; i + 1u < len; i++) {
+		if (value[i] < '0' || value[i] > '9')
+			return OFFLINE_DEFAULT_S;
+		count = count * 10u + (uint64_t)(value[i] - '0');
+	}
+	switch (value[len - 1u]) {
+	case 'd':
+		unit = 86400u;
+		break;
+	case 'h':
+		unit = 3600u;
+		break;
+	case 'm':
+		unit = 60u;
+		break;
+	case 's':
+		unit = 1u;
+		break;
+	default:
+		return OFFLINE_DEFAULT_S;
+	}
+	return count * unit;
+}
+
+static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                           uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN], size_t n, size_t k,
+                           fzn_node_auth_verdict_t *v)
+{
+	fzn_node_auth_verdict_t got, first_admit, first_refuse;
+	size_t i, admits = 0, refusals = 0, answered = 0;
+	fzn_cap_id_t may_answer;
+	int can_check = auth->holds && auth->answer_capability
+	                && auth->answer_capability(auth->ctx, q->audience, strlen(q->audience),
+	                                           &may_answer);
+
+	memset(&first_admit, 0, sizeof(first_admit));
+	memset(&first_refuse, 0, sizeof(first_refuse));
+	for (i = 0; i < n && admits < k && refusals <= n - k; i++) {
+		int self = auth->self && !memcmp(hosts[i], auth->self, FZN_PUBKEY_LEN);
+
+		if (self) {
+			decide_local(auth, q, &got);
+		} else {
+			memset(&got, 0, sizeof(got));
+			if (!auth->relay || !auth->relay(auth->ctx, hosts[i], q, &got))
+				continue;
+			memcpy(got.decider, hosts[i], FZN_PUBKEY_LEN);
+			(void)snprintf(got.audience, sizeof(got.audience), "%s", q->audience);
+			/* PROPERTY 5: only a host that may answer is heard. */
+			if (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {
+				got.admit = 0;
+				got.source[0] = '\0';
+				got.attributes[0] = '\0';
+				(void)snprintf(got.why, sizeof(got.why), "the host may not answer for %s",
+				               q->audience);
+			}
+		}
+		answered++;
+		if (got.admit) {
+			if (!admits++)
+				first_admit = got;
+		} else if (!refusals++) {
+			first_refuse = got;
+		}
+	}
+	if (answered && auth->heard_ms && auth->now_ms)
+		*auth->heard_ms = auth->now_ms(auth->ctx);
+	if (admits >= k) {
+		*v = first_admit;
+		return;
+	}
+	if (refusals > n - k) {
+		*v = first_refuse;
+		return;
+	}
+	/* K ANSWERED, NOT K ADMITTED: refused, by the first who refused. */
+	if (answered >= k) {
+		*v = first_refuse;
+		return;
+	}
+	/* FEWER THAN K ANSWERED: this host's own copy, within the bound. */
+	if (auth->heard_ms && auth->now_ms && *auth->heard_ms) {
+		uint64_t now = auth->now_ms(auth->ctx), bound = offline_s(auth) * 1000u;
+
+		if (bound && now >= *auth->heard_ms && now - *auth->heard_ms <= bound) {
+			decide_local(auth, q, v);
+			return;
+		}
+	}
+	decide_local(auth, q, v);
+	v->admit = 0;
+	v->source[0] = '\0';
+	v->attributes[0] = '\0';
+	(void)snprintf(v->why, sizeof(v->why), "too few deciders answered (%zu of %zu, %zu needed)",
+	               answered, n, k);
+}
+
+int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                         fzn_node_auth_verdict_t *v)
+{
+	uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN];
+	size_t n = 0, k = 1;
+
+	if (!question_ok(auth, q) || !v)
+		return 0;
+	if (!deciders_of(auth, hosts, &n, &k)) {
+		decide_local(auth, q, v);
+		v->admit = 0;
+		v->source[0] = '\0';
+		v->attributes[0] = '\0';
+		(void)snprintf(v->why, sizeof(v->why), "auth/decide is out of shape");
+	} else if (n) {
+		decide_relayed(auth, q, hosts, n, k, v);
+	} else {
+		decide_local(auth, q, v);
+	}
+	if (auth->decided)
+		auth->decided(auth->ctx, v);
+	return 1;
+}
+
+/* ---- the verbs ---- */
+
+#define next_word next_word_at
 
 static void skip_spaces(const uint8_t **at, size_t *left)
 {
@@ -342,21 +530,18 @@ static int word_text(const uint8_t *w, size_t n, char *out, size_t cap, size_t *
 	return memchr(out, '\0', *len) == NULL;
 }
 
-static size_t say_verdict(const fzn_node_auth_t *auth, const fzn_node_auth_verdict_t *v,
-                          char *reply, size_t cap)
+static size_t say_verdict(const fzn_node_auth_verdict_t *v, char *reply, size_t cap)
 {
 	static const char hex[] = "0123456789abcdef";
-	char decider[2u * FZN_PUBKEY_LEN + 1u] = "-", esc[3u * FZN_AUTH_PRINCIPAL_MAX + 1u],
+	char decider[2u * FZN_PUBKEY_LEN + 1u], esc[3u * FZN_AUTH_PRINCIPAL_MAX + 1u],
 	     more[3u * FZN_AUTH_ATTRIBUTES_MAX + 1u];
 	size_t i, w = 0;
 
-	if (auth->self) {
-		for (i = 0; i < FZN_PUBKEY_LEN; i++) {
-			decider[2u * i] = hex[auth->self[i] >> 4];
-			decider[2u * i + 1u] = hex[auth->self[i] & 15u];
-		}
-		decider[2u * FZN_PUBKEY_LEN] = '\0';
+	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+		decider[2u * i] = hex[v->decider[i] >> 4];
+		decider[2u * i + 1u] = hex[v->decider[i] & 15u];
 	}
+	decider[2u * FZN_PUBKEY_LEN] = '\0';
 	if (!v->admit) {
 		(void)fzn_escape((const uint8_t *)v->why, strlen(v->why), more, sizeof(more) - 1u, &w);
 		more[w] = '\0';
@@ -372,53 +557,164 @@ static size_t say_verdict(const fzn_node_auth_t *auth, const fzn_node_auth_verdi
 	return REPLY("ok admit %s %s %s %s\n", esc, v->source, decider, w ? more : "-");
 }
 
+/* A QUESTION'S WORDS, read into `qs`'s storage: 1, or 0. */
+typedef struct question_store {
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u], method[16], principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	uint8_t password[FZN_AUTH_PASSWORD_MAX + 1u], key[FZN_PUBKEY_LEN];
+	fzn_node_auth_question_t q;
+} question_store_t;
+
+static int parse_question(const uint8_t *at, size_t left, question_store_t *qs)
+{
+	const uint8_t *w;
+	size_t n, len = 0;
+
+	memset(qs, 0, sizeof(*qs));
+	if (!next_word(&at, &left, &w, &n) || !fzn_node_auth_audience_ok((const char *)w, n))
+		return 0;
+	memcpy(qs->audience, w, n);
+	if (!next_word(&at, &left, &w, &n) || n >= sizeof(qs->method))
+		return 0;
+	memcpy(qs->method, w, n);
+	qs->q.audience = qs->audience;
+	qs->q.method = qs->method;
+	if (strcmp(qs->method, "password") == 0) {
+		if (!next_word(&at, &left, &w, &n)
+		    || !word_text(w, n, qs->principal, sizeof(qs->principal), &len)
+		    || !fzn_node_auth_principal_ok(qs->principal, len) || !next_word(&at, &left, &w, &n)
+		    || !fzn_unescape(w, n, qs->password, FZN_AUTH_PASSWORD_MAX, &len) || left)
+			return 0;
+		qs->q.principal = qs->principal;
+		qs->q.credential = qs->password;
+		qs->q.credential_len = len;
+		return 1;
+	}
+	if (strcmp(qs->method, "key") == 0) {
+		if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, qs->key) || left)
+			return 0;
+		qs->q.principal = "";
+		qs->q.credential = qs->key;
+		qs->q.credential_len = sizeof(qs->key);
+		return 1;
+	}
+	return 0;
+}
+
 static size_t ask_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t left, char *reply,
                         size_t cap)
 {
 	static const char USAGE[] = "malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or "
 	                            "ask login AUDIENCE key KEYHEX\n";
-	char audience[FZN_AUTH_AUDIENCE_MAX + 1u], method[16], principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
-	uint8_t password[FZN_AUTH_PASSWORD_MAX + 1u], key[FZN_PUBKEY_LEN];
-	fzn_node_auth_question_t q;
+	question_store_t qs;
 	fzn_node_auth_verdict_t v;
-	const uint8_t *w;
-	size_t n, len = 0;
-	int ok;
+	int ok = parse_question(at, left, &qs) && fzn_node_auth_decide(auth, &qs.q, &v);
 
-	if (!next_word(&at, &left, &w, &n) || !fzn_node_auth_audience_ok((const char *)w, n))
-		return REPLY("%s", USAGE);
-	memcpy(audience, w, n);
-	audience[n] = '\0';
-	if (!next_word(&at, &left, &w, &n) || n >= sizeof(method))
-		return REPLY("%s", USAGE);
-	memcpy(method, w, n);
-	method[n] = '\0';
-	memset(&q, 0, sizeof(q));
-	q.audience = audience;
-	q.method = method;
-	if (strcmp(method, "password") == 0) {
-		if (!next_word(&at, &left, &w, &n)
-		    || !word_text(w, n, principal, sizeof(principal), &len)
-		    || !fzn_node_auth_principal_ok(principal, len) || !next_word(&at, &left, &w, &n)
-		    || !fzn_unescape(w, n, password, FZN_AUTH_PASSWORD_MAX, &len) || left)
-			return REPLY("%s", USAGE);
-		q.principal = principal;
-		q.credential = password;
-		q.credential_len = len;
-	} else if (strcmp(method, "key") == 0) {
-		if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, key) || left)
-			return REPLY("%s", USAGE);
-		q.principal = "";
-		q.credential = key;
-		q.credential_len = sizeof(key);
-	} else {
-		return REPLY("%s", USAGE);
-	}
-	ok = fzn_node_auth_decide(auth, &q, &v);
-	fzn_wipe(password, sizeof(password));
+	fzn_wipe(&qs, sizeof(qs));
 	if (!ok)
 		return REPLY("%s", USAGE);
-	return say_verdict(auth, &v, reply, cap);
+	return say_verdict(&v, reply, cap);
+}
+
+size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t *args, size_t len, char *out,
+                            size_t cap)
+{
+	question_store_t qs;
+	fzn_node_auth_verdict_t v;
+	int ok = auth && args && out && parse_question(args, len, &qs)
+	         && fzn_node_auth_decide_here(auth, &qs.q, &v);
+	size_t n;
+
+	fzn_wipe(&qs, sizeof(qs));
+	if (!ok)
+		return 0;
+	n = say_verdict(&v, out, cap);
+	return n < cap ? n : 0u;
+}
+
+size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *q, char *out, size_t cap)
+{
+	static const char hex[] = "0123456789abcdef";
+	size_t at, w = 0, i;
+	int k;
+
+	if (!q || !out || !q->audience || !q->method || !q->principal
+	    || !fzn_node_auth_audience_ok(q->audience, strlen(q->audience)))
+		return 0;
+	if (strcmp(q->method, "key") == 0) {
+		if (q->credential_len != FZN_PUBKEY_LEN || cap < strlen(q->audience) + 6u + 65u)
+			return 0;
+		k = snprintf(out, cap, "%s key ", q->audience);
+		if (k < 0)
+			return 0;
+		at = (size_t)k;
+		for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+			out[at++] = hex[q->credential[i] >> 4];
+			out[at++] = hex[q->credential[i] & 15u];
+		}
+		out[at] = '\0';
+		return at;
+	}
+	if (strcmp(q->method, "password") != 0 || !q->credential_len)
+		return 0;
+	k = snprintf(out, cap, "%s password ", q->audience);
+	if (k < 0 || (size_t)k >= cap)
+		return 0;
+	at = (size_t)k;
+	if (fzn_escape((const uint8_t *)q->principal, strlen(q->principal), out + at, cap - at - 1u, &w)
+	    != strlen(q->principal))
+		return 0;
+	at += w;
+	if (at + 2u >= cap)
+		return 0;
+	out[at++] = ' ';
+	w = 0;
+	if (fzn_escape(q->credential, q->credential_len, out + at, cap - at - 1u, &w)
+	    != q->credential_len)
+		return 0;
+	at += w;
+	out[at] = '\0';
+	return at;
+}
+
+int fzn_node_auth_verdict_read(const char *line, size_t len, fzn_node_auth_verdict_t *v)
+{
+	const uint8_t *at = (const uint8_t *)line, *w;
+	size_t left = len, n, got = 0;
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
+
+	if (!line || !v)
+		return 0;
+	while (left && (at[left - 1u] == '\n' || at[left - 1u] == '\r'))
+		left--;
+	memcpy(audience, v->audience, sizeof(audience));
+	audience[sizeof(audience) - 1u] = '\0';
+	memset(v, 0, sizeof(*v));
+	memcpy(v->audience, audience, sizeof(audience));
+	if (!next_word(&at, &left, &w, &n) || n != 2u || memcmp(w, "ok", 2u) != 0
+	    || !next_word(&at, &left, &w, &n))
+		return 0;
+	if (n == 6u && !memcmp(w, "refuse", 6u)) {
+		if (!next_word(&at, &left, &w, &n))
+			return 0;
+		if (!(n == 1u && w[0] == '-')
+		    && !word_text(w, n, v->why, sizeof(v->why), &got))
+			return 0;
+		return next_word(&at, &left, &w, &n) && hex_key(w, n, v->decider) && !left;
+	}
+	if (n != 5u || memcmp(w, "admit", 5u) != 0 || !next_word(&at, &left, &w, &n)
+	    || !word_text(w, n, v->principal, sizeof(v->principal), &got)
+	    || !fzn_node_auth_principal_ok(v->principal, got) || !next_word(&at, &left, &w, &n)
+	    || n >= sizeof(v->source))
+		return 0;
+	memcpy(v->source, w, n);
+	v->source[n] = '\0';
+	if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, v->decider)
+	    || !next_word(&at, &left, &w, &n) || left)
+		return 0;
+	if (!(n == 1u && w[0] == '-') && !word_text(w, n, v->attributes, sizeof(v->attributes), &got))
+		return 0;
+	v->admit = 1;
+	return 1;
 }
 
 static size_t put_said(const fzn_node_auth_t *auth, const char *key, size_t key_len, int set,

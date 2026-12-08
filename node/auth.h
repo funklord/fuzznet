@@ -64,6 +64,10 @@
  *                         `kept` (this estate's logins) or `outside`; DECIDER the deciding host's key; WHY
  *                         and ATTRIBUTES escaped, `-` when empty.
  *
+ * fuzznetd adds, beside these, `grant login AUDIENCE KEY` and `grant auth
+ * AUDIENCE KEY` (a root's, one hop each) and the `auth` procedure a relay
+ * asks (stage 2, fzn_node_auth_decide).
+ *
  * `ask` is a word of its own, so its verb parses to FZN_VERB_NONE (local/
  * vocabulary.h), as a consumer's would.
  *
@@ -110,6 +114,8 @@ typedef struct fzn_node_auth_verdict {
 	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
 	/* Why a refusal, in words for an operator reading a failed login. */
 	char why[FZN_AUTH_WHY_MAX + 1u];
+	/* The host that decided, property 9. */
+	uint8_t decider[FZN_PUBKEY_LEN];
 } fzn_node_auth_verdict_t;
 
 /* THE QUESTION, as the outside seam receives it. */
@@ -158,6 +164,25 @@ typedef struct fzn_node_auth {
 	 * here, and its answer is carried and accounted for as the estate's. */
 	int (*outside)(void *ctx, const fzn_node_auth_question_t *question,
 	               fzn_node_auth_verdict_t *verdict);
+	/* THE VALUE IN FORCE HERE for `key` -- this host's cell, else its
+	 * group's, else the estate's (sec 868): 1 with it, or 0. Read for
+	 * `auth/decide`. NULL: this host decides every question itself. */
+	int (*here)(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len);
+	/* ASK HOST `host` the question, stage 2: 1 with its verdict -- read by
+	 * fzn_node_auth_verdict_read from its answer -- or 0 when it did not
+	 * answer. The question travels inside the node's sealed hop, never
+	 * outside it (property 8). */
+	int (*relay)(void *ctx, const uint8_t host[FZN_PUBKEY_LEN], const fzn_node_auth_question_t *q,
+	             fzn_node_auth_verdict_t *verdict);
+	/* The capability that may ANSWER for an audience, as
+	 * `login_capability` is the one that may log in: 1 with it, or 0. */
+	int (*answer_capability)(void *ctx, const char *audience, size_t len, fzn_cap_id_t *out);
+	/* Milliseconds, for the offline bound. NULL: no bound can be kept,
+	 * and a relay none of whose deciders answers refuses. */
+	uint64_t (*now_ms)(void *ctx);
+	/* When a decider last answered this host, kept by the caller: the
+	 * start of the offline bound (stage 2). May be NULL, as `now_ms`. */
+	uint64_t *heard_ms;
 	/* EVERY DECISION, property 9. May be NULL. */
 	void (*decided)(void *ctx, const fzn_node_auth_verdict_t *verdict);
 	const fzn_hash_ops_t *hash;
@@ -190,8 +215,51 @@ fzn_chain_err_t fzn_node_auth_login_capability(uint32_t service, uint32_t produc
 
 /* DECIDE `question` from what this host holds, telling `decided`: 1 with
  * `*verdict` filled, admit or refuse, or 0 for a question out of shape. */
+int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
+                              fzn_node_auth_verdict_t *verdict);
+
+/*
+ * DECIDE `question` WHERE THIS HOST'S CONFIGURATION SAYS, stage 2 of sec
+ * 1737 -- the relay, and k of n. `auth/decide`, read by `here`:
+ *
+ *   absent or `local`        this host decides, fzn_node_auth_decide_here
+ *   HOST... [k=K]            each HOST, 64 hex digits, asked in turn (this
+ *                            host's own key decides here, as one of them);
+ *                            admitted once K admit, refused once K can no
+ *                            longer; K 1 when unsaid, at most the hosts'
+ *                            count, at most 16 hosts
+ *
+ * A host's admission counts only while it holds the audience's ANSWER
+ * capability (`answer_capability` and `holds`), so a host that may not
+ * vouch for logins is not heard (property 5); its answer is told as a
+ * refusal of its own.
+ *
+ * THROUGH A PARTITION (property 4): when fewer than K answered at all,
+ * this host decides from its own copy of the logins, which every host of
+ * the estate holds -- if a decider answered it within the estate's
+ * `auth/offline` (a count and d, h, m or s; 1d when unset; 0s never).
+ * That is the stated bound on how late a revocation may arrive: a login
+ * removed while the deciders cannot be reached is still admitted here at
+ * most that long after one last answered. Past it, refused.
+ */
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
                          fzn_node_auth_verdict_t *verdict);
+
+/* THE QUESTION AS A LINE, what `ask login` takes after its audience-first
+ * words: `AUDIENCE password PRINCIPAL PASSWORD` or `AUDIENCE key KEYHEX`,
+ * escaped. Its length, or 0 when it does not fit. The relay's argument. */
+size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *question, char *out, size_t cap);
+
+/* ANSWER A RELAYED QUESTION, the `auth` procedure's body: `args`, a
+ * question line, decided HERE (a decider never relays further, so no
+ * question goes round), the verdict written as `ask login` says it. Its
+ * length, or 0 for a question out of shape. */
+size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t *args, size_t len, char *out,
+                            size_t cap);
+
+/* READ A VERDICT LINE back: 1 with `*verdict` filled (its audience left
+ * as it was), or 0 for a line out of shape. */
+int fzn_node_auth_verdict_read(const char *line, size_t len, fzn_node_auth_verdict_t *verdict);
 
 /* THE VERBS above: the reply's length, or 0 for a line not this module's. */
 size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,

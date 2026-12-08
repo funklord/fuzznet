@@ -7,7 +7,11 @@
  * same key refused once it does not; a device answered as its person's
  * root; an outside authority asked only for a principal kept nowhere;
  * removing a login withdrawing it; the list by principal; every decision
- * told; malformed lines refused; and a remote caller denied.
+ * told; malformed lines refused; and a remote caller denied. Stage 2: a
+ * relay asking named hosts, the question and verdict through their line
+ * forms; k of n admitted and refused; a host without the answer capability
+ * not heard; and the offline bound -- this host's own copy while a decider
+ * answered within it, a refusal past it.
  */
 
 #include "../auth.h"
@@ -40,6 +44,11 @@ static struct {
 static fzn_hash_ops_t hash;
 static uint8_t device[32], person[32], stranger[32], self[32];
 static int device_granted, outside_asked, told;
+/* THE OTHER HOSTS, stage 2: A and B decide; C may not answer. */
+static uint8_t host_a[32], host_b[32], host_c[32];
+static int silent_a, silent_b, silent_c, relayed;
+static char decide_value[400];
+static uint64_t clock_ms = 1000000u, heard;
 static fzn_node_auth_verdict_t last;
 
 static int get(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
@@ -118,11 +127,21 @@ static int login_capability(void *ctx, const char *audience, size_t len, fzn_cap
 	       == FZN_CHAIN_OK;
 }
 
+static int answer_capability(void *ctx, const char *audience, size_t len, fzn_cap_id_t *out)
+{
+	(void)ctx;
+	return fzn_node_auth_capability(FZN_SERVICE_NODE, FZN_PRODUCT_TEST, audience, len, &hash, out)
+	       == FZN_CHAIN_OK;
+}
+
 static int holds(void *ctx, const uint8_t key[32], const fzn_cap_id_t *capability)
 {
 	fzn_cap_id_t network;
 
 	(void)ctx;
+	if (answer_capability(NULL, "network", 7u, &network)
+	    && !memcmp(capability->b, network.b, sizeof(network.b)))
+		return !memcmp(key, host_a, 32) || !memcmp(key, host_b, 32);
 	return device_granted && memcmp(key, device, 32) == 0 && login_capability(NULL, "network", 7u, &network)
 	       && memcmp(capability->b, network.b, sizeof(network.b)) == 0;
 }
@@ -162,6 +181,45 @@ static void decided(void *ctx, const fzn_node_auth_verdict_t *v)
 }
 
 static fzn_node_auth_t auth;
+/* What another host decides with: the same logins, every host holds them. */
+static fzn_node_auth_t other;
+
+static int here(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
+{
+	(void)ctx;
+	if (key_len != 11u || memcmp(key, "auth/decide", 11u) != 0 || !decide_value[0])
+		return 0;
+	*value_len = strlen(decide_value);
+	memcpy(value, decide_value, *value_len);
+	return 1;
+}
+
+/* THE WIRE'S TWO FORMS: the question as a line, answered by the other
+ * host's `auth` procedure body, its verdict read back. */
+static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question_t *q,
+                 fzn_node_auth_verdict_t *v)
+{
+	char line[600], answer[900];
+	size_t n;
+
+	(void)ctx;
+	if ((!memcmp(host, host_a, 32) && silent_a) || (!memcmp(host, host_b, 32) && silent_b)
+	    || (!memcmp(host, host_c, 32) && silent_c))
+		return 0;
+	relayed++;
+	other.self = host;
+	n = fzn_node_auth_question_line(q, line, sizeof(line));
+	if (!n)
+		return 0;
+	n = fzn_node_auth_answer(&other, (const uint8_t *)line, n, answer, sizeof(answer));
+	return n && fzn_node_auth_verdict_read(answer, n, v);
+}
+
+static uint64_t now_ms(void *ctx)
+{
+	(void)ctx;
+	return clock_ms;
+}
 
 static size_t say(fzn_origin_t origin, const char *line, char *reply, size_t cap)
 {
@@ -334,6 +392,91 @@ int main(void)
 	CHECK(say(FZN_ORIGIN_REMOTE, "ask login network password login:carol x", reply, sizeof(reply))
 	              && !strncmp(reply, "denied", 6u),
 	      "a remote caller was answered");
+
+	/* STAGE 2, THE RELAY. */
+	memset(host_a, 0xaa, 32);
+	memset(host_b, 0xbb, 32);
+	memset(host_c, 0xcc, 32);
+	other = auth;
+	other.decided = NULL;
+	auth.here = here;
+	auth.relay = relay;
+	auth.answer_capability = answer_capability;
+	auth.now_ms = now_ms;
+	auth.heard_ms = &heard;
+	{
+		char ha[65], hb[65], hc[65];
+
+		hex(ha, host_a);
+		hex(hb, host_b);
+		hex(hc, host_c);
+		CHECK(said("set login network login:dave", "ok\n") && said("set login-password login:dave pw", "ok\n"),
+		      "fixture: dave");
+		(void)snprintf(decide_value, sizeof(decide_value), "%s", ha);
+		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", ha);
+		relayed = 0;
+		CHECK(said("ask login network password login:dave pw", want) && relayed == 1 && heard == clock_ms,
+		      "a relayed question was not answered by the host named, through the line forms");
+		(void)snprintf(want, sizeof(want), "ok refuse wrong%%20password %s\n", ha);
+		CHECK(said("ask login network password login:dave nope", want), "a decider's refusal was not carried");
+		/* K OF N: two of A, B and C; C may not answer, so it is not heard. */
+		(void)snprintf(decide_value, sizeof(decide_value), "%s %s %s k=2", hc, ha, hb);
+		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", ha);
+		relayed = 0;
+		CHECK(said("ask login network password login:dave pw", want) && relayed == 3,
+		      "two of three admitting, past one that may not answer, did not admit");
+		silent_b = 1;
+		(void)snprintf(want, sizeof(want), "ok refuse the%%20host%%20may%%20not%%20answer%%20for%%20network %s\n", hc);
+		CHECK(said("ask login network password login:dave pw", want),
+		      "a host without the answer capability was heard toward k");
+		silent_b = 0;
+		/* THIS HOST AMONG THEM decides itself. */
+		(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", self_hex, ha);
+		relayed = 0;
+		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", self_hex);
+		CHECK(said("ask login network password login:dave pw", want) && relayed == 1,
+		      "this host named among the deciders did not decide itself");
+		/* THE OFFLINE BOUND: none answers; heard within a day, decided here. */
+		(void)snprintf(decide_value, sizeof(decide_value), "%s %s", ha, hb);
+		silent_a = silent_b = 1;
+		clock_ms += 3600u * 1000u;
+		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", self_hex);
+		CHECK(said("ask login network password login:dave pw", want),
+		      "within the offline bound, this host's own copy did not decide");
+		clock_ms += 86400u * 1000u;
+		(void)snprintf(want, sizeof(want),
+		               "ok refuse too%%20few%%20deciders%%20answered%%20(0%%20of%%202%%2c%%201%%20needed) %s\n", self_hex);
+		CHECK(said("ask login network password login:dave pw", want), "past the offline bound, a login was admitted");
+		CHECK(said("set login-password login:x y", "ok\n") && put(NULL, "auth/offline", 12u, 1, (const uint8_t *)"0s", 2u) == NULL,
+		      "fixture: offline 0s");
+		heard = clock_ms;
+		CHECK(said("ask login network password login:dave pw", want), "an offline bound of 0s still decided here");
+		silent_a = silent_b = 0;
+		(void)snprintf(decide_value, sizeof(decide_value), "nonsense");
+		(void)snprintf(want, sizeof(want), "ok refuse auth/decide%%20is%%20out%%20of%%20shape %s\n", self_hex);
+		CHECK(said("ask login network password login:dave pw", want), "an auth/decide out of shape was read as local");
+		(void)snprintf(decide_value, sizeof(decide_value), "%s k=2", ha);
+		CHECK(said("ask login network password login:dave pw", want), "a k past the hosts' count was taken");
+		decide_value[0] = '\0';
+	}
+	/* THE LINE FORMS round-trip a key question. */
+	{
+		fzn_node_auth_question_t q;
+		char l[200];
+
+		memset(&q, 0, sizeof(q));
+		q.audience = "network";
+		q.method = "key";
+		q.principal = "";
+		q.credential = device;
+		q.credential_len = 32u;
+		(void)snprintf(want, sizeof(want), "network key %s", dev_hex);
+		CHECK(fzn_node_auth_question_line(&q, l, sizeof(l)) == strlen(want) && !strcmp(l, want),
+		      "a key question's line was not its words");
+		CHECK(fzn_node_auth_verdict_read("ok admit x 1 - -", 16u, &last) == 0
+		              && fzn_node_auth_verdict_read("ok maybe", 8u, &last) == 0,
+		      "a verdict out of shape was read");
+	}
 
 	/* THE VERIFIER: its own cost read back, a tampered one refused. */
 	{

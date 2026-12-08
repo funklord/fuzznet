@@ -443,6 +443,8 @@ static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
                          const fzn_request_t *request, char *reply, size_t cap);
 static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap);
+static size_t auth_grant_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
+                               size_t cap);
 static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap);
 static int host_in_group(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_SUBJECT_LEN]);
@@ -767,6 +769,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = offer_local(origin, request, reply, reply_cap);
 	if (!n && node_auth.get)
 		n = fzn_node_auth_local(&node_auth, origin, request, reply, reply_cap);
+	if (!n && node_auth.get)
+		n = auth_grant_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = fzn_meter_local(&traffic, origin, request, reply, reply_cap);
 	if (!n)
@@ -4290,6 +4294,42 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 	memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
 	return 1;
 }
+
+/* THE VALUE IN FORCE HERE, for `auth/decide` (sec 868). */
+static int auth_here(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
+{
+	fzn_setting_rank_t rank;
+	fzn_scope_t scope;
+	uint8_t about[FZN_SUBJECT_LEN];
+
+	(void)ctx;
+	return fzn_node_settings_here(&node_settings, (const uint8_t *)key, key_len, value, value_len,
+	                              &rank, &scope, about)
+	       == 1;
+}
+
+static int auth_answer_capability(void *ctx, const char *audience, size_t len, fzn_cap_id_t *out)
+{
+	(void)ctx;
+	return auth_service && node_apply.hash
+	       && fzn_node_auth_capability(auth_service, FZND_NODE_PRODUCT, audience, len,
+	                                   node_apply.hash, out)
+	                  == FZN_CHAIN_OK;
+}
+
+static uint64_t auth_now_ms(void *ctx)
+{
+	(void)ctx;
+	return wall_ms();
+}
+
+/* WHEN A DECIDER LAST ANSWERED, the offline bound's start: kept in memory,
+ * so a host started again decides nothing from its own copy until one has
+ * answered it -- the safe side. */
+static uint64_t auth_heard_ms;
+
+static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
+                      const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v);
 
 static int auth_holds(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_cap_id_t *capability)
 {
@@ -22143,8 +22183,24 @@ static size_t jobs_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 	return n ? n : (size_t)snprintf((char *)answer, cap, "none\n");
 }
 
+/* `auth`, sec 1737 stage 2: a question another host of the estate relays
+ * here, decided HERE from this host's own copy -- never relayed further,
+ * so no question goes round. Who may call is the members' rule (sec 853);
+ * whether this host may answer is the asker's to judge, by the chain. */
+static size_t auth_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
+                        const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
+{
+	(void)ctx;
+	(void)caller;
+	(void)peer;
+	if (!node_auth.get)
+		return 0;
+	return fzn_node_auth_answer(&node_auth, args, args_len, (char *)answer, cap);
+}
+
 static const fzn_daemon_procedure_t builtin_procedures[] = {
 	{ "events", events_call, NULL },
+	{ "auth", auth_call, NULL },
 	{ "object", object_call, NULL },
 	{ "jobs", jobs_call, NULL },
 };
@@ -26401,6 +26457,98 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	    || got[2] > FZN_RRPC_FAILED)
 		return FZND_CALL_SILENT;
 	return got[2];
+}
+
+/* A LOGIN QUESTION RELAYED TO `host`, sec 1737 stage 2: asked as the
+ * `auth` procedure inside the node's sealed hop, its verdict read back.
+ * 0 where the host is not one this node reaches, the rounds found it
+ * silent, it did not answer, or answered anything but a verdict. */
+static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
+                      const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v)
+{
+	static uint8_t got[FZND_CALL_ANSWER_MAX + 3u];
+	char line[FZN_REQUEST_MAX];
+	size_t i, len, n = 0;
+	int ok;
+
+	(void)ctx;
+	if (waiting_in_turn || !loop_pulls || !loop_npulls)
+		return 0;
+	for (i = 0; i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (i == *loop_npulls || silent_peer(&loop_pulls[i]))
+		return 0;
+	len = fzn_node_auth_question_line(q, line, sizeof(line));
+	ok = len && call_pull(i, (const uint8_t *)"auth", 4u, (const uint8_t *)line, len, got,
+	                      sizeof(got), &n) == FZN_RRPC_OK
+	     && n > 3u && fzn_node_auth_verdict_read((const char *)got + 3, n - 3u, v);
+	fzn_wipe(line, sizeof(line));
+	fzn_wipe(got, sizeof(got));
+	return ok;
+}
+
+/* `grant login AUDIENCE KEY` and `grant auth AUDIENCE KEY`, sec 1737: the
+ * capability to log in to AUDIENCE, or to answer for it, to KEY -- one hop
+ * minted and logged by this node acting as a root, carried to every member
+ * by the journal as `grant retention` is (sec 567). `ok h<HOP>`. */
+static size_t auth_grant_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
+                               size_t cap)
+{
+	static const char hexd[] = "0123456789abcdef";
+	const uint8_t *arg = request->arg;
+	size_t left = request->arg_len, word, alen, i, n = 0;
+	uint8_t grantee[FZN_PUBKEY_LEN], chain[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
+	fzn_cap_id_t capability;
+	fzn_node_revoke_err_t err;
+	int login;
+	size_t at;
+
+	if (request->parsed != FZN_VERB_GRANT || !arg)
+		return 0;
+	if (left > 6u && !memcmp(arg, "login ", 6u))
+		word = 6u, login = 1;
+	else if (left > 5u && !memcmp(arg, "auth ", 5u))
+		word = 5u, login = 0;
+	else
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied a grant is this node's own user's\n");
+	arg += word;
+	left -= word;
+	for (alen = 0; alen < left && arg[alen] != ' '; alen++)
+		;
+	if (!fzn_node_auth_audience_ok((const char *)arg, alen) || left != alen + 1u + 64u)
+		return (size_t)snprintf(reply, cap, "malformed grant %s AUDIENCE KEY\n",
+		                        login ? "login" : "auth");
+	memcpy(audience, arg, alen);
+	audience[alen] = '\0';
+	if (!unhex32(arg + alen + 1u, 64u, grantee))
+		return (size_t)snprintf(reply, cap, "malformed not a key\n");
+	if (!running_admin || !auth_service || !node_apply.hash
+	    || (login ? fzn_node_auth_login_capability(auth_service, FZND_NODE_PRODUCT, audience, alen,
+	                                               node_apply.hash, &capability)
+	              : fzn_node_auth_capability(auth_service, FZND_NODE_PRODUCT, audience, alen,
+	                                         node_apply.hash, &capability))
+	               != FZN_CHAIN_OK)
+		return (size_t)snprintf(reply, cap, "error this node grants no capability\n");
+	err = fzn_node_admin_grant(running_admin->roots, running_admin->store, running_admin->id, NULL,
+	                           &capability, grantee,
+	                           running_admin->state->clock ? running_admin->state->clock() : 0u,
+	                           chain, &n);
+	if (err != FZN_NODE_REVOKE_OK)
+		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_revoke_err_str(err));
+	if (n != 1u || cap < 6u + 2u * FZN_HOP_LEN)
+		return (size_t)snprintf(reply, cap, "error the grant is not one hop\n");
+	at = (size_t)snprintf(reply, cap, "ok h");
+	for (i = 0; i < FZN_HOP_LEN; i++) {
+		reply[at++] = hexd[chain[0][i] >> 4];
+		reply[at++] = hexd[chain[0][i] & 15u];
+	}
+	reply[at++] = '\n';
+	reply[at] = '\0';
+	return at;
 }
 
 /* WHETHER `host` IS IN GROUP `group` (an id, `fzn_scope_group_id`) by its
@@ -31610,6 +31758,11 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.verifier_make = auth_verifier_make;
 				node_auth.verifier_check = auth_verifier_check;
 				node_auth.decided = auth_decided;
+				node_auth.here = auth_here;
+				node_auth.relay = auth_relay;
+				node_auth.answer_capability = auth_answer_capability;
+				node_auth.now_ms = auth_now_ms;
+				node_auth.heard_ms = &auth_heard_ms;
 				node_auth.hash = &hash_ops;
 				node_auth.self = identity.pubkey;
 				auth_service = cli.service;
