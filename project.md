@@ -87253,3 +87253,18 @@ for none, chosen, removed, tried both ways, the row and the typed
 fields kept across a refresh, nothing past the edge at 320 px, another
 audience with none, and a silent node.
 
+
+## 1738. situ's runtime taken at d93b0d28, 2026-12-08
+
+situ told us (inbox 20261208T1710Z) that its C runtime had grown: a
+one-byte `situ_get_be8` and `situ_put_be8`, and the float accessors
+`situ_f32_from_bits` and the rest. A cast had read 1.5 as 4.6e18 and
+stored 1.5 as 1 in every C and C++ float accessor. `make schema` stopped
+at `wire/generated/situ.h has drifted`. The header's body is now situ's
+at d93b0d28, under its banner, which names that commit; `situ.c` was
+already current. Nothing here reads or writes a float, so no behaviour
+of fuzznet's changes.
+
+**Verified:** `make schema SITU_DIR=../situ` at d93b0d28: every
+generated file and the vendored runtime match. `make test`, style and
+installcheck.
