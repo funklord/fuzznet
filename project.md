@@ -87013,3 +87013,9 @@ done." kept across a refresh; showing the done tasks says "Nothing to
 do." `people_view_test` (20): the merge's answer kept; a fresh view of
 an empty book says so. Sabotage: five entries, each caught.
 
+**And the forks and settings views**, found by the same look: "Kept for
+log/level; every host takes it." and a setting's "set; it takes effect
+when the node restarts" were wiped by the next poll's refresh too. Both
+keep them now. `forks_view_test` (11), `settings_view_test` (29): each
+answer kept across a refresh. Sabotage: two entries more, each caught.
+

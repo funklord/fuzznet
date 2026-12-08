@@ -1611,6 +1611,20 @@ SABOTAGES = [
 		"another week drops the last answer -- sec 1733",
 	),
 	(
+		"forks-view-refresh-drops-answer",
+		"gui/forks_view.cpp",
+		"\tanswer.restore();\n",
+		"",
+		"the forks view keeps the answer to a keep across a refresh -- sec 1733",
+	),
+	(
+		"settings-view-refresh-drops-answer",
+		"gui/settings_view.cpp",
+		"\t\tanswer.restore();\n",
+		"",
+		"the settings view keeps the answer to a setting across a refresh -- sec 1733",
+	),
+	(
 		"hosts-answer-at-foot",
 		"gui/hosts_view.cpp",
 		"\tfzn_answer_near(this, m_status);\n",

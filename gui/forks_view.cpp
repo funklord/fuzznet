@@ -85,11 +85,14 @@ bool fzn_forks_view::refresh()
 	auto *sides = (fzn_rpc_fork_side_t *)calloc(SIDES_MAX, sizeof(fzn_rpc_fork_side_t));
 	size_t count = 0, i;
 	QTreeWidgetItem *subject = nullptr;
+	/* THE ANSWER TO THE LAST ACT KEPT across a refresh, sec 1733. */
+	fzn_keep_answer answer(m_status);
 
 	if (!sides)
 		return false;
 	if (fzn_rpc_fork_list(&m_rpc->c, sides, SIDES_MAX, &count) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
+		fzn_keep_answer::said(m_status);
 		free(sides);
 		return m_rpc->c.answered;
 	}
@@ -121,6 +124,7 @@ bool fzn_forks_view::refresh()
 	free(sides);
 	m_status->setText(count ? QString() : tr("Your hosts agree on everything."));
 	m_keep->setEnabled(false);
+	answer.restore();
 	return true;
 }
 

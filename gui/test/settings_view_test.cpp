@@ -165,6 +165,9 @@ int main(int argc, char **argv)
 	              && v.where().startsWith("Set above this host")
 	              && v.status() == "call.ring: set; it takes effect when the node restarts.",
 	      "an estate's duration was not written for the estate");
+	/* THE ANSWER KEPT across the host's refresh, sec 1733. */
+	CHECK(v.refresh() && v.status() == "call.ring: set; it takes effect when the node restarts.",
+	      "a refresh dropped the answer to the setting");
 
 	/* A HELD WRITE READ AGAIN once it lands (sec 1565): the node answers
 	 * `held`, writes it about a second later, and the view reads it then. */

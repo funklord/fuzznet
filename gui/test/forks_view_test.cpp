@@ -97,6 +97,9 @@ int main(int argc, char **argv)
 	CHECK(v.keep() && !strcmp(last, "set setting estate log/level info")
 	              && v.status() == "Kept for log/level; every host takes it.",
 	      "the desk's side was not kept as its value");
+	/* THE ANSWER KEPT across the host's refresh, sec 1733. */
+	CHECK(v.refresh() && v.status() == "Kept for log/level; every host takes it.",
+	      "a refresh dropped the answer to the keep");
 	v.select(1, 1);
 	CHECK(v.keep() && !strcmp(last, "set setting estate relay/enabled o%1bff"),
 	      "a side holding an escape was not kept with exactly its bytes");

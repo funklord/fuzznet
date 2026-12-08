@@ -113,8 +113,11 @@ bool fzn_settings_view::refresh()
 	const QString key = chosen_key();
 	const bool edited = m_edited;
 	const QString typed = m_value->currentText();
+	/* THE ANSWER TO THE LAST ACT KEPT across a refresh, sec 1733. */
+	fzn_keep_answer answer(m_status);
 	if (fzn_rpc_config_schema(&m_rpc->c, "", 0, schema) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
+		fzn_keep_answer::said(m_status);
 		delete schema;
 		return m_rpc->c.answered;
 	}
@@ -133,7 +136,10 @@ bool fzn_settings_view::refresh()
 	                  : schema->count ? QString()
 	                                  : tr("The node declares no settings."));
 	delete schema;
-	return fill(key, edited, typed);
+	const bool filled = fill(key, edited, typed);
+	if (filled)
+		answer.restore();
+	return filled;
 }
 
 /* THE LISTED ROWS: every setting, an advanced one only when asked for. */
