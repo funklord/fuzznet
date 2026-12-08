@@ -198,7 +198,11 @@ int main(int argc, char **argv)
 	}
 	fzn_test_shot(&v, "tasks_view");
 	empty = 1;
-	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing to do."),
+	/* THE ANSWER KEPT across the host's refresh, sec 1733, until the
+	 * person does something else. */
+	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Marked done."),
+	      "a refresh dropped the answer to the last act");
+	CHECK(v.show_done(false) && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing to do."),
 	      "an empty list was not said");
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");

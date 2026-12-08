@@ -1,5 +1,6 @@
 /* The tasks as a widget: gui/tasks_view.h, sec 1644. */
 #include "tasks_view.h"
+#include "keep_place.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
 #include "plain_label.h"
@@ -132,6 +133,7 @@ bool fzn_tasks_view::show_done(bool all)
 		m_all->setChecked(all);
 		return true;
 	}
+	fzn_keep_answer::drop(m_status);
 	return refresh();
 }
 
@@ -140,12 +142,16 @@ bool fzn_tasks_view::refresh()
 	static fzn_rpc_agenda_row_t found[ROWS_MAX];
 	size_t count = 0, total = 0, i;
 	const int keep = m_list->currentRow();
+	/* THE ANSWER TO THE PERSON's LAST ACT KEPT across a refresh, sec 1733,
+	 * as sec 1225 keeps it in the other views. */
+	fzn_keep_answer answer(m_status);
 
 	m_filling = true;
 	m_list->clear();
 	m_filling = false;
 	if (fzn_rpc_tasks(&m_rpc->c, m_all->isChecked() ? 1 : 0, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 		return false;
 	}
 	for (i = 0; i < count; i++) {
@@ -182,6 +188,7 @@ bool fzn_tasks_view::refresh()
 	                                                         : QStringLiteral("Nothing to do."))
 	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
 	                                  : QString());
+	answer.restore();
 	return true;
 }
 

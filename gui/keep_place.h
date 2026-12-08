@@ -131,6 +131,17 @@ public:
 			status->setProperty(SAID, status->text());
 	}
 
+	/* THE PERSON DID SOMETHING ELSE -- another week, another filter -- so
+	 * the last answer is dropped, not carried over the new list (sec
+	 * 1733). */
+	static void drop(QLabel *status)
+	{
+		if (!status)
+			return;
+		status->clear();
+		said(status);
+	}
+
 	/* After a refresh that worked: the answer back, if there was one. */
 	void restore()
 	{

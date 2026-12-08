@@ -147,6 +147,9 @@ int main(int argc, char **argv)
 		CHECK(v.skip_row(3) && !strcmp(asked, "list agenda 1893369600 1893974400 0")
 		              && v.status() == QStringLiteral("Skipped 12:15–13:15  Lunch, Anna on Tuesday 1 January."),
 		      "the lunch was not skipped by its id and start, the week asked again and the skip said");
+		/* THE ANSWER KEPT across the host's refresh, sec 1733. */
+		CHECK(v.refresh() && v.status() == QStringLiteral("Skipped 12:15–13:15  Lunch, Anna on Tuesday 1 January."),
+		      "a refresh dropped the answer to the skip");
 		CHECK(!v.skip_row(1) && v.status() == QStringLiteral("Not skipped: the event does not repeat"),
 		      "an event that does not repeat was not refused aloud");
 	}

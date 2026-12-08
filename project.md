@@ -86985,3 +86985,31 @@ view's table did not lose theirs, and are unchanged.
 row, refresh, and find it still chosen. Sabotage: four entries, each
 caught; the tasks view's is on its own keeping, by place.
 
+## 1733. The PIM views keep the answer to the last act across a refresh, 2026-12-08 {#pim-keep-answer}
+
+Status:  settled 2026-12-08
+Decides: pim-keep-answer
+
+Sec 1225's other half, `fzn_keep_answer`: a refresh keeps the answer to
+the person's last act -- "Marked done.", "Skipped Lunch on Tuesday",
+"Merged 2 duplicates" -- until they do something else, where each
+refresh had written its own words over it. The agenda, tasks, people
+and mail views came later and wrote over it, so under fuzzypickles'
+every-poll refresh the answer to a tap was gone in two seconds. Each now
+keeps it; a refresh's own failure, and the mail view's unread count, are
+marked as the view's own words, not answers, so they are not held over
+the next list.
+
+**Doing something else drops it:** another week in the agenda, showing
+the done tasks, or mail by thread, asks the list again for a new
+question, so `fzn_keep_answer::drop` clears the answer first and the
+view's own words for the new list -- "Nothing this week." -- are said.
+A host's refresh is not the person's act, so it keeps the answer even
+where the list has emptied meanwhile; the empty list shows itself.
+
+**Tests:** `agenda_view_test` (35): the skip's answer kept across a
+refresh; the next week said empty. `tasks_view_test` (22): "Marked
+done." kept across a refresh; showing the done tasks says "Nothing to
+do." `people_view_test` (20): the merge's answer kept; a fresh view of
+an empty book says so. Sabotage: five entries, each caught.
+

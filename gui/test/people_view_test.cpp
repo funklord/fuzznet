@@ -147,8 +147,17 @@ int main(int argc, char **argv)
 	}
 	fzn_test_shot(&v, "people_view");
 	empty = 1;
-	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("The address book is empty."),
-	      "an empty book was not said");
+	/* THE ANSWER KEPT across the host's refresh, sec 1733. */
+	CHECK(v.refresh() && v.rows().isEmpty()
+	              && v.status() == QStringLiteral("Merged 2 duplicates: Anna Svensson, Erik Berg."),
+	      "a refresh dropped the answer to the last act");
+	{
+		fzn_people_view fresh(node, nullptr);
+
+		CHECK(fresh.refresh() && fresh.rows().isEmpty()
+		              && fresh.status() == QStringLiteral("The address book is empty."),
+		      "an empty book was not said");
+	}
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
 	if (failures) {

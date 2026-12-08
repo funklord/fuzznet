@@ -68,6 +68,9 @@ bool fzn_people_view::refresh()
 	QHash<QString, int> seen;
 	size_t count = 0, total = 0, i;
 	int duplicates = 0;
+	/* THE ANSWER TO THE PERSON's LAST ACT KEPT across a refresh, sec 1733,
+	 * as sec 1225 keeps it in the other views. */
+	fzn_keep_answer answer(m_status);
 
 	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
 	 * host refreshes the page shown every poll. By the item's id. */
@@ -76,6 +79,7 @@ bool fzn_people_view::refresh()
 	m_merge->setEnabled(false);
 	if (fzn_rpc_people(&m_rpc->c, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 		return false;
 	}
 	for (i = 0; i < count; i++) {
@@ -101,6 +105,7 @@ bool fzn_people_view::refresh()
 	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
 	                                  : QString());
 	filter(m_filter->text());
+	answer.restore();
 	return true;
 }
 

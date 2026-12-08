@@ -108,6 +108,7 @@ bool fzn_agenda_view::show_week(const QDate &day)
 	if (!day.isValid())
 		return false;
 	m_monday = day.addDays(1 - day.dayOfWeek());
+	fzn_keep_answer::drop(m_status);
 	return refresh();
 }
 
@@ -135,6 +136,9 @@ bool fzn_agenda_view::refresh()
 	const qint64 to = QDateTime(m_monday.addDays(7), QTime(0, 0)).toSecsSinceEpoch();
 	size_t count = 0, total = 0, i;
 	QDate shown_day;
+	/* THE ANSWER TO THE PERSON's LAST ACT KEPT across a refresh, sec 1733,
+	 * as sec 1225 keeps it in the other views. */
+	fzn_keep_answer answer(m_status);
 
 	m_week->setText(QStringLiteral("Week of %1").arg(QLocale().toString(m_monday, QLocale::LongFormat)));
 	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
@@ -143,6 +147,7 @@ bool fzn_agenda_view::refresh()
 	m_list->clear();
 	if (fzn_rpc_agenda(&m_rpc->c, from, to, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 		return false;
 	}
 	for (i = 0; i < count; i++) {
@@ -187,6 +192,7 @@ bool fzn_agenda_view::refresh()
 	m_status->setText(total == 0       ? QStringLiteral("Nothing this week.")
 	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)
 	                                  : QString());
+	answer.restore();
 	return true;
 }
 

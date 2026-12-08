@@ -87,7 +87,10 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 			(void)flag_row(row, !row_flagged(row));
 	});
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });
-	connect(m_threads, &QCheckBox::toggled, this, [this](bool) { refresh(); });
+	connect(m_threads, &QCheckBox::toggled, this, [this](bool) {
+		fzn_keep_answer::drop(m_status);
+		refresh();
+	});
 	connect(m_unread_only, &QCheckBox::toggled, this, [this](bool) { filter(m_filter->text()); });
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
@@ -104,6 +107,9 @@ bool fzn_mail_view::refresh()
 {
 	static fzn_rpc_mail_row_t found[ROWS_MAX];
 	size_t count = 0, total = 0, i;
+	/* THE ANSWER TO THE PERSON's LAST ACT KEPT across a refresh, sec 1733,
+	 * as sec 1225 keeps it in the other views. */
+	fzn_keep_answer answer(m_status);
 
 	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
 	 * host refreshes the page shown every poll. By the item's id. */
@@ -116,6 +122,7 @@ bool fzn_mail_view::refresh()
 	             : fzn_rpc_mail(&m_rpc->c, found, ROWS_MAX, &count, &total))
 	    != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 		return false;
 	}
 	for (i = 0; i < count; i++) {
@@ -155,6 +162,7 @@ bool fzn_mail_view::refresh()
 		m_status->setText(QStringLiteral("No mail."));
 	filter(m_filter->text());
 	current_changed();
+	answer.restore();
 	return true;
 }
 
@@ -233,6 +241,8 @@ void fzn_mail_view::say_unread()
 	if (m_unread)
 		line << QStringLiteral("%1 unread.").arg(m_unread);
 	m_status->setText(line.join(QLatin1Char(' ')));
+	/* THE VIEW's OWN COUNT, not an answer a refresh should keep (sec 1733). */
+	fzn_keep_answer::said(m_status);
 }
 
 void fzn_mail_view::current_changed()
