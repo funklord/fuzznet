@@ -54,6 +54,14 @@ public:
 	/* The phone's layout, chosen by width; public so a test can ask. */
 	void narrow(bool yes);
 
+	/* HOW MUCH A LEG MAY CARRY, sec 1728: the chooser's items, the one
+	 * chosen, a person's choice of item `choice` -- Default clears the
+	 * setting; false where nothing was set -- and the line answering it. */
+	QStringList budget_choices() const;
+	int budget_chosen() const;
+	bool choose_budget(int choice);
+	QString status() const;
+
 protected:
 	void resizeEvent(QResizeEvent *event) override;
 
@@ -61,6 +69,12 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	QLabel *m_summary;
 	QTableWidget *m_table;
+	void read_budget();
+	class fzn_combo_box *m_budget;
+	QLabel *m_budget_per;
+	QLabel *m_status;
+	bool m_budget_reading = false;
+	uint64_t m_window_s = 86400u;
 };
 
 #endif /* FZN_GUI_LEG_VIEW_H */

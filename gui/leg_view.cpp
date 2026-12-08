@@ -3,6 +3,8 @@
 #include "plain_label.h"
 #include "phone_layout.h"
 #include "size_words.h"
+#include "span_words.h"
+#include "combo.h"
 #include "rpc_ask.h"
 
 #include <QHeaderView>
@@ -10,6 +12,10 @@
 #include <QResizeEvent>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QVariant>
+
+#include <string.h>
 
 enum { COL_ADDRESS, COL_OVER, COL_LATENCY, COL_ANSWERED, COL_COST, COL_BUDGET, COLS };
 
@@ -42,10 +48,115 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setAccessibleName(tr("This host's legs"));
+	/* A LEG's BUDGET, sec 1728: `net/budget` chosen where the budgets are
+	 * shown, as a phone's data limit is, a handful rather than bytes to
+	 * type. Wrapped, so the sentence fits a 320 px screen. */
+	auto *budget_row = new QHBoxLayout;
+	auto *fetch = fzn_plain_label(tr("Fetch files over each leg until it has carried"), this);
+	fetch->setWordWrap(true);
+	m_budget = new fzn_combo_box(this);
+	m_budget->setObjectName(QStringLiteral("leg_budget"));
+	m_budget->setAccessibleName(tr("How much a leg may carry before no file is fetched over it"));
+	m_budget_per = fzn_plain_label(this);
+	m_budget_per->setWordWrap(true);
+	budget_row->addWidget(fetch);
+	budget_row->addWidget(m_budget);
+	budget_row->addWidget(m_budget_per);
+	budget_row->addStretch(1);
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_summary);
 	col->addWidget(m_table, 1);
+	col->addLayout(budget_row);
+	col->addWidget(m_status);
+	connect(m_budget, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_budget(i); });
 }
+
+/* ---- a leg's budget, sec 1728 ---------------------------------------------------- */
+
+/* The budgets offered, in bytes. Unset is no limit, as is 0. */
+static const uint64_t budgets[] = { 50ull << 20, 200ull << 20, 1ull << 30, 5ull << 30 };
+
+static QString budget_words(uint64_t bytes)
+{
+	if (!bytes)
+		return QObject::tr("no limit");
+	if (bytes % (1ull << 30) == 0)
+		return QObject::tr("%1 GB").arg(bytes >> 30);
+	if (bytes % (1ull << 20) == 0)
+		return QObject::tr("%1 MB").arg(bytes >> 20);
+	return fzn_size_words(bytes);
+}
+
+/* THE CHOOSER AS THE HOST HOLDS IT: Default (no limit), the handful, and
+ * a value set elsewhere shown as itself. */
+void fzn_leg_view::read_budget()
+{
+	fzn_rpc_config_get_resp_t got;
+
+	memset(&got, 0, sizeof got);
+	m_budget_reading = true;
+	m_budget->clear();
+	m_budget_per->setText(tr("%1; messages still cross it.").arg(fzn_per_words(m_window_s)));
+	m_budget->addItem(tr("Default (no limit)"), QVariant());
+	for (uint64_t b : budgets)
+		m_budget->addItem(budget_words(b), QVariant((qulonglong)b));
+	m_budget->setCurrentIndex(0);
+	if (fzn_rpc_config_get(&m_rpc->c, "net.budget", 10, &got) == FZN_RPC_OK && got.set_at) {
+		bool ok = false;
+		const uint64_t now = QString::fromUtf8(got.value, (int)got.value_len).trimmed().toULongLong(&ok);
+
+		if (ok) {
+			int at = m_budget->findData(QVariant((qulonglong)now));
+			if (at < 0) {
+				m_budget->addItem(budget_words(now), QVariant((qulonglong)now));
+				at = m_budget->count() - 1;
+			}
+			m_budget->setCurrentIndex(at);
+		}
+	}
+	m_budget_reading = false;
+}
+
+QStringList fzn_leg_view::budget_choices() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_budget->count(); i++)
+		out << m_budget->itemText(i);
+	return out;
+}
+
+int fzn_leg_view::budget_chosen() const { return m_budget->currentIndex(); }
+
+/* CHOSEN: a budget set for this host; Default cleared, so it follows the
+ * default and is never written as a value. */
+bool fzn_leg_view::choose_budget(int choice)
+{
+	if (m_budget_reading || choice < 0 || choice >= m_budget->count())
+		return false;
+	const QVariant data = m_budget->itemData(choice);
+	const QByteArray v = QByteArray::number(data.toULongLong());
+	const int rc = data.isValid()
+	                       ? fzn_rpc_config_set(&m_rpc->c, "net.budget", 10, v.constData(), (size_t)v.size(), nullptr,
+	                                            0, nullptr)
+	                       : fzn_rpc_config_clear(&m_rpc->c, "net.budget", 10);
+	const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+
+	(void)refresh();
+	if (rc != FZN_RPC_OK) {
+		m_status->setText(tr("Not changed: %1").arg(why));
+		return false;
+	}
+	m_status->setText(data.isValid() ? tr("Files are fetched over each leg until it has carried %1 %2 now.")
+	                                           .arg(budget_words(data.toULongLong()))
+	                                           .arg(fzn_per_words(m_window_s))
+	                                 : tr("Files are fetched over each leg without a limit now."));
+	return true;
+}
+
+QString fzn_leg_view::status() const { return m_status->text(); }
 
 fzn_leg_view::~fzn_leg_view() { delete m_rpc; }
 
@@ -61,6 +172,9 @@ bool fzn_leg_view::refresh()
 		return m_rpc->c.answered;
 	}
 	m_table->setRowCount((int)legs->count);
+	/* THE WINDOW AS THE LEGS SAY IT, a day unless set. */
+	if (legs->count && legs->entries[0].budget_window_ms)
+		m_window_s = legs->entries[0].budget_window_ms / 1000u;
 	for (i = 0; i < legs->count; i++) {
 		const fzn_rpc_leg_entry_t *l = &legs->entries[i];
 		char over[24];
@@ -103,6 +217,7 @@ bool fzn_leg_view::refresh()
 	m_summary->setText(legs->count ? tr("%1 leg(s), %2 answering").arg(legs->count).arg(answering)
 	                               : tr("No legs yet: nothing has been asked of a peer."));
 	delete legs;
+	read_budget();
 	narrow(fzn_phone_layout(width()));
 	return true;
 }

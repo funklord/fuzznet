@@ -215,19 +215,6 @@ static QString allowance_words(uint64_t bytes)
 	return fzn_size_words(bytes);
 }
 
-/* A window as the end of "each device may pass 100 MB ...": "a day",
- * "an hour", "a week", or "every 3 days". */
-static QString per_words(uint64_t s)
-{
-	if (s == 86400u)
-		return QObject::tr("a day");
-	if (s == 3600u)
-		return QObject::tr("an hour");
-	if (s == 7u * 86400u)
-		return QObject::tr("a week");
-	return QObject::tr("every %1").arg(fzn_span_words((uint32_t)s));
-}
-
 /* THE CHOOSER AS THE HOST HOLDS IT: Default with what it is today, the
  * handful, and a value set elsewhere shown as itself. */
 void fzn_reach_view::read_allowance(uint64_t window_s)
@@ -237,7 +224,7 @@ void fzn_reach_view::read_allowance(uint64_t window_s)
 	memset(&got, 0, sizeof got);
 	m_allowance_reading = true;
 	m_allowance->clear();
-	m_allowance_per->setText(tr("through it %1.").arg(per_words(window_s)));
+	m_allowance_per->setText(tr("through it %1.").arg(fzn_per_words(window_s)));
 	if (fzn_rpc_config_get(&m_rpc->c, "relay.quota", 11, &got) != FZN_RPC_OK) {
 		m_allowance_row->hide();
 		m_allowance_reading = false;
@@ -296,7 +283,7 @@ bool fzn_reach_view::choose_allowance(int choice)
 	m_status->setText(!data.isValid() ? tr("Each device may pass the default through this host now.")
 	                  : data.toULongLong() ? tr("Each device may pass %1 through this host %2 now.")
 	                                                 .arg(allowance_words(data.toULongLong()))
-	                                                 .arg(per_words(m_window_s))
+	                                                 .arg(fzn_per_words(m_window_s))
 	                                       : tr("Each device may pass as much as it likes through this host now."));
 	return true;
 }
@@ -370,7 +357,7 @@ bool fzn_reach_view::refresh()
 	m_relay->setText(!relay->enabled ? tr("This host does not relay for others.")
 	                 : relay->quota_bytes ? tr("This host relays for others, up to %1 a device %2; %3 using it now.")
 	                                                .arg(fzn_size_words(relay->quota_bytes))
-	                                                .arg(per_words(relay->window_s))
+	                                                .arg(fzn_per_words(relay->window_s))
 	                                                .arg(relay->count)
 	                                      : tr("This host relays for others, with no limit; %1 using it now.")
 	                                                .arg(relay->count));

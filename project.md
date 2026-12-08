@@ -86830,3 +86830,33 @@ limit set as 0; Default cleared, not written; 5 MB set elsewhere shown
 as itself; hidden with the relay off; the relay's line in words; 320 px.
 Rendered at 320 px and at a desktop's width and looked at. Sabotage:
 four entries, each caught.
+
+## 1728. How much a leg may carry, chosen where its budget is shown, 2026-12-08 {#leg-budget-in-view}
+
+Status:  settled 2026-12-08
+Decides: leg-budget-in-view
+
+`net/budget` -- the bytes a leg may carry in a window before no file is
+fetched over it, messages and the journal still crossing (sec 1210) --
+was settable only as words typed in the generic settings view, though
+the leg view shows each leg's budget spent. It is the setting a person
+on a metered connection reaches for. Under the legs' table a row now
+reads "Fetch files over each leg until it has carried [Default (no
+limit)] a day; messages still cross it.", offering 50 MB, 200 MB, 1 GB
+and 5 GB, as a phone's data limit offers a handful. Default clears the
+setting, so it is never written as a value; a value set elsewhere is
+shown as itself and chosen. The window is the legs' own, said in words
+by `fzn_per_words`, which the reach view's relay line (sec 1727) now
+shares from `gui/span_words.h`.
+
+**Rejected:** a budget per kind of connection (mobile data apart from
+Wi-Fi). A leg is a host to one address, and fuzznet does not know which
+interface carried it; the setting is one figure for every leg, as it
+was.
+
+**Tests:** `leg_view_test` (18): the chooser offered, the default first
+and chosen; 200 MB set for this host and said with its window; Default
+cleared, not written; 3 MB set elsewhere shown as itself. Rendered at
+320 px and at a desktop's width and looked at. Sabotage: three entries, each caught,
+and sec 1727's window entry moved with the words to `span_words.h`.
+

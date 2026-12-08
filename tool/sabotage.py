@@ -1507,10 +1507,31 @@ SABOTAGES = [
 	),
 	(
 		"reach-relay-window-unworded",
-		"gui/reach_view.cpp",
+		"gui/span_words.h",
 		"\tif (s == 3600u)\n\t\treturn QObject::tr(\"an hour\");\n",
 		"",
 		"the relay's window is said in words, not seconds -- sec 1727",
+	),
+	(
+		"leg-budget-default-written",
+		"gui/leg_view.cpp",
+		"\tconst int rc = data.isValid()\n",
+		"\tconst int rc = true\n",
+		"the default budget chosen clears the setting, never writes it -- sec 1728",
+	),
+	(
+		"leg-budget-elsewhere-unshown",
+		"gui/leg_view.cpp",
+		"\t\t\tif (at < 0) {\n",
+		"\t\t\tif (0) {\n",
+		"a budget set elsewhere is shown as itself and chosen -- sec 1728",
+	),
+	(
+		"leg-budget-unread",
+		"gui/leg_view.cpp",
+		"\tread_budget();\n\tnarrow(fzn_phone_layout(width()));\n",
+		"\tnarrow(fzn_phone_layout(width()));\n",
+		"the budget chooser is read with the legs -- sec 1728",
 	),
 	(
 		"group-view-water-as-time",

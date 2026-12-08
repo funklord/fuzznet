@@ -7,6 +7,7 @@
  */
 
 #include "../leg_view.h"
+#include "shot.h"
 
 #include <QApplication>
 
@@ -30,6 +31,8 @@ static int checks, failures;
 static const char *legs = "ok 2 1 0 192.0.2.7:4000,42,25,1,3,10,9,9,9,1500,125000,0,1,1,43,0,1700,86400000 "
                           "198.51.100.2:4000,-,-,0,-,4,0,4,0,2000,-,4,0,0,-,1000000,1000000,86400000\n";
 static int silent;
+/* A LEG's BUDGET, sec 1728: as this host holds it, empty for the default. */
+static char budget[32], budget_said[96];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -38,6 +41,21 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (!strcmp(line, "list leg 0"))
 		return (size_t)snprintf(reply, cap, "%s", legs);
+	if (!strcmp(line, "get schema net/budget"))
+		return (size_t)snprintf(reply, cap, "ok net/budget,count,host,0,1125899906842624,-,-,bytes,budget\n");
+	if (!strcmp(line, "get setting here net/budget"))
+		return budget[0] ? (size_t)snprintf(reply, cap, "ok host 0 %s\n", budget)
+		                 : (size_t)snprintf(reply, cap, "ok absent\n");
+	if (!strncmp(line, "set setting host net/budget ", 28)) {
+		snprintf(budget, sizeof budget, "%s", line + 28);
+		snprintf(budget_said, sizeof budget_said, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host net/budget")) {
+		budget[0] = '\0';
+		snprintf(budget_said, sizeof budget_said, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
 }
 
@@ -72,6 +90,25 @@ int main(int argc, char **argv)
 	app.processEvents();
 	CHECK(v.rows().value(0).count(QStringLiteral(" | ")) > 1, "an 800 px view stayed laid out for a phone");
 	v.hide();
+
+	/* HOW MUCH A LEG MAY CARRY, sec 1728: a chooser under the table, the
+	 * default (no limit) first and chosen; a budget set for this host and
+	 * said with the legs' window; Default cleared, not written; a value set
+	 * elsewhere shown as itself. */
+	CHECK(v.budget_choices() == QStringList({ "Default (no limit)", "50 MB", "200 MB", "1 GB", "5 GB" })
+	              && v.budget_chosen() == 0,
+	      "the budgets offered, or the default chosen, were not as the host holds them");
+	CHECK(v.choose_budget(2) && !strcmp(budget_said, "set setting host net/budget 209715200") && v.budget_chosen() == 2
+	              && v.status() == "Files are fetched over each leg until it has carried 200 MB a day now.",
+	      "200 MB was not set for this host, chosen and said with its window");
+	fzn_test_shot(&v, "leg_view");
+	CHECK(v.choose_budget(0) && !strcmp(budget_said, "remove setting host net/budget") && !budget[0]
+	              && v.budget_chosen() == 0 && v.status() == "Files are fetched over each leg without a limit now.",
+	      "the default chosen again was written, not cleared");
+	snprintf(budget, sizeof budget, "3145728");
+	CHECK(v.refresh() && v.budget_choices().last() == "3 MB" && v.budget_chosen() == 5,
+	      "3 MB set elsewhere was not shown as itself and chosen");
+	budget[0] = '\0';
 
 	/* A NODE FROM BEFORE SEC 1210: nine fields, read, the rest unsaid. */
 	legs = "ok 1 0 0 192.0.2.7:4000,42,25,1,3,10,9,9,9\n";
