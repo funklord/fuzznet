@@ -683,8 +683,18 @@ void fzn_library_view::select(int row)
 	m_save->setEnabled(here || arriving);
 	m_verify->setEnabled(here);
 	m_remove->setEnabled(here);
-	/* A QUESTION ABOUT ANOTHER FILE is not left to be answered for this one. */
-	m_confirm->say(QString());
+	/* A QUESTION ABOUT ANOTHER FILE is not left to be answered for this one
+	 * -- but the same file chosen again, as a refresh's kept place chooses
+	 * it at every poll, keeps the question (sec 1734): "Remove ...?" and
+	 * the duplicates page's were gone within two seconds, before a person
+	 * could answer them. */
+	{
+		const QByteArray root = chosen ? m_table->item(row, 0)->data(ROLE_ROOT).toByteArray() : QByteArray();
+
+		if (root != m_chosen_root)
+			m_confirm->say(QString());
+		m_chosen_root = root;
+	}
 	read_shares();
 	read_detail();
 }

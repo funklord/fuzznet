@@ -87019,3 +87019,29 @@ when the node restarts" were wiped by the next poll's refresh too. Both
 keep them now. `forks_view_test` (11), `settings_view_test` (29): each
 answer kept across a refresh. Sabotage: two entries more, each caught.
 
+## 1734. A question stays until it is answered, across a refresh, 2026-12-08 {#question-kept}
+
+Status:  settled 2026-12-08
+Decides: question-kept
+
+The library view asks before a one-way act -- "Remove this device's copy
+of song.ogg?", "Share it with every contact?", and the duplicates page's
+"Remove 1 copy (8.6 MB) from every device that holds it?" -- on its
+notice line, and cleared that line whenever a file was chosen, so a
+question about one file is not left to be answered for another. But a
+refresh chooses the same file again to keep the person's place (sec
+1225), and fuzzypickles refreshes the page shown at each poll: the
+question was gone within two seconds, before a person could answer it,
+and the act could not be done at all from there. The line is cleared now
+only when another file is chosen; the same file chosen again keeps it.
+
+**Looked at alongside:** the views confirming by pressing again (sec
+1515) keep their armed act across a refresh, holding it in the view
+rather than on the screen, and keep their chosen row (sec 1225, 1732);
+the notebook's Empty trash bar goes only when the tree stops being
+editable.
+
+**Tests:** `library_view_test` (83): Remove asked, a refresh, still
+asked, then done on confirming; the duplicates page's question the
+same. Sabotage: one entry, caught.
+

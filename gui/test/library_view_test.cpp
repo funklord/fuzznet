@@ -391,6 +391,9 @@ int main(int argc, char **argv)
 		CHECK(!set_said[0] && p->mode() == 0
 		              && p->notice().startsWith("Remove 1 copy (8.6 MB) from every device that holds it?"),
 		      "choosing to remove set it at once, or did not say what would go");
+		/* STILL ASKED AFTER THE HOST's REFRESH, sec 1734. */
+		CHECK(v.refresh() && p->notice().startsWith("Remove 1 copy (8.6 MB) from every device that holds it?"),
+		      "a refresh took the duplicates' question away before it was answered");
 		CHECK(p->confirm() && !strcmp(set_said, "set setting estate library/duplicates remove") && p->mode() == 1,
 		      "confirming did not set the estate's duplicates to remove");
 		p->choose_mode(0);
@@ -678,6 +681,10 @@ int main(int argc, char **argv)
 	v.ask_remove();
 	CHECK(v.offered().startsWith("Remove this device's copy of song.ogg?") && !removed,
 	      "remove did not ask inline before acting");
+	/* STILL ASKED AFTER THE HOST's REFRESH, sec 1734: the question stays for
+	 * the same file until the person answers or chooses another. */
+	CHECK(v.refresh() && v.offered().startsWith("Remove this device's copy of song.ogg?") && !removed,
+	      "a refresh took the question away before it was answered");
 	CHECK(v.confirm() && removed == 1 && v.status() == "song.ogg is removed from this device."
 	              && notices.contains("song.ogg is removed from this device."),
 	      "removing this device's copy was not done on confirming, said, and told the host");

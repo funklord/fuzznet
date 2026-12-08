@@ -194,6 +194,9 @@ private:
 	QLabel *m_status;
 	QLabel *m_detail;
 	class fzn_notice_line *m_confirm;
+	/* THE FILE LAST CHOSEN, by its root: a question is cleared when another
+	 * is chosen, not when a refresh chooses the same again (sec 1734). */
+	QByteArray m_chosen_root;
 	std::function<void(const QString &)> m_notice_told;
 	bool m_narrow = false, m_narrow_pinned = false;
 	void lay_narrow(bool narrow);

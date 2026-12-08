@@ -1625,6 +1625,13 @@ SABOTAGES = [
 		"the settings view keeps the answer to a setting across a refresh -- sec 1733",
 	),
 	(
+		"library-question-cleared-by-refresh",
+		"gui/library_view.cpp",
+		"\t\tif (root != m_chosen_root)\n",
+		"\t\tif (true)\n",
+		"a question about the chosen file stays across a refresh that chooses it again -- sec 1734",
+	),
+	(
 		"hosts-answer-at-foot",
 		"gui/hosts_view.cpp",
 		"\tfzn_answer_near(this, m_status);\n",
