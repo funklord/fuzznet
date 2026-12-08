@@ -86961,3 +86961,27 @@ Return in the name's box, under Rename's row again. The
 sixteen views' tests pass unchanged. Sabotage: four entries, each
 caught.
 
+## 1732. The PIM views keep the row chosen across a refresh, 2026-12-08 {#pim-keep-place}
+
+Status:  settled 2026-12-08
+Decides: pim-keep-place
+
+Sec 1225 found every view dropping the row a person had chosen, and the
+scroll, at each refresh, and gave them `fzn_keep_place`. The mail,
+agenda, tasks and people views came after and cleared their lists
+without it. fuzzypickles refreshes the page shown at each poll, so a
+mail chosen to flag or mark lost its choice within two seconds -- Mark
+and Flag going grey under the person's finger -- and the list jumped
+back to the top. The mail, agenda and people views now keep the row by
+its item's id and the scroll across a refresh. The tasks view already
+kept its row by place -- a task just marked done leaves the list and
+the next takes its place, which is what a person working down it wants
+-- and keeps that; its test now holds it. In the agenda a repeating event's occurrences share
+an id, so the first of them is chosen again; the scroll is kept all the
+same. The calendar's grid, the search view's chooser and the leg
+view's table did not lose theirs, and are unchanged.
+
+**Tests:** the mail, tasks, agenda and people view tests each choose a
+row, refresh, and find it still chosen. Sabotage: four entries, each
+caught; the tasks view's is on its own keeping, by place.
+

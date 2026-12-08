@@ -1,5 +1,6 @@
 /* The agenda as a widget: gui/agenda_view.h, sec 1639. */
 #include "agenda_view.h"
+#include "keep_place.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
 #include "plain_label.h"
@@ -136,6 +137,9 @@ bool fzn_agenda_view::refresh()
 	QDate shown_day;
 
 	m_week->setText(QStringLiteral("Week of %1").arg(QLocale().toString(m_monday, QLocale::LongFormat)));
+	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
+	 * host refreshes the page shown every poll. By the item's id. */
+	fzn_keep_place kept(m_list, 0, Qt::UserRole);
 	m_list->clear();
 	if (fzn_rpc_agenda(&m_rpc->c, from, to, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));

@@ -76,6 +76,19 @@ int main(int argc, char **argv)
 
 	v.set_open([&opened](const QString &id) { opened = id; });
 	CHECK(v.refresh() && !strcmp(asked, "list people 0"), "the address book was not asked");
+	/* THE 1 CHOSEN KEPT ACROSS A REFRESH, sec 1732: a host refreshes the
+	 * page shown every poll. */
+	{
+		QListWidget *kept = v.findChild<QListWidget *>();
+
+		if (kept)
+			kept->setCurrentRow(1);
+		CHECK(kept && v.refresh() && kept->currentRow() == 1 && kept->currentItem()
+		              && kept->currentItem()->isSelected(),
+		      "a refresh dropped the row chosen");
+		if (kept)
+			kept->setCurrentRow(-1);
+	}
 	CHECK(v.rows()
 	              == QStringList({ "Anna Svensson  anna@example.org", "Erik Berg  +46 8 555 0199", "Old" }),
 	      "the entries were not each by name, with an email or a phone where it has one");

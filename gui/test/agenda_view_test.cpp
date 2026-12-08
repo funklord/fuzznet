@@ -94,6 +94,19 @@ int main(int argc, char **argv)
 	                               "12:15–13:15  Lunch, Anna", "Saturday 5 January", "All day  Rent" }),
 	      "the week was not each day under its heading, an instant, a meeting with its end, a whole day");
 	CHECK(v.week().contains(QStringLiteral("31 December 2029")), "the week was not named by its Monday");
+	/* THE 3 CHOSEN KEPT ACROSS A REFRESH, sec 1732: a host refreshes the
+	 * page shown every poll. */
+	{
+		QListWidget *kept = v.findChild<QListWidget *>();
+
+		if (kept)
+			kept->setCurrentRow(3);
+		CHECK(kept && v.refresh() && kept->currentRow() == 3 && kept->currentItem()
+		              && kept->currentItem()->isSelected(),
+		      "a refresh dropped the row chosen");
+		if (kept)
+			kept->setCurrentRow(-1);
+	}
 	CHECK(v.open_row(3) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
 	/* ONE TAP OPENS, sec 1651: a click opens the row once, and the
 	 * activation a double click brings after it opens nothing more. */

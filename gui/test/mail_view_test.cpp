@@ -77,6 +77,19 @@ int main(int argc, char **argv)
 	                               QString::fromUtf8("\xe2\x9a\x91 2024-12-03 08:15  Grace Hopper  R\xc3\xa4kning"),
 	                               "(no date)  (no sender)  (no subject)" }),
 	      "the mail was not each its date, its sender and its subject, in the order given");
+	/* THE 1 CHOSEN KEPT ACROSS A REFRESH, sec 1732: a host refreshes the
+	 * page shown every poll. */
+	{
+		QListWidget *kept = v.findChild<QListWidget *>();
+
+		if (kept)
+			kept->setCurrentRow(1);
+		CHECK(kept && v.refresh() && kept->currentRow() == 1 && kept->currentItem()
+		              && kept->currentItem()->isSelected(),
+		      "a refresh dropped the row chosen");
+		if (kept)
+			kept->setCurrentRow(-1);
+	}
 	/* READ AND UNREAD, sec 1693. */
 	{
 		QListWidget *list = v.findChild<QListWidget *>();

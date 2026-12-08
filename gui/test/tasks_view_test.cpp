@@ -73,6 +73,19 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && !strcmp(asked, "list tasks 0"), "the open tasks were not asked");
 	CHECK(v.rows() == QStringList({ "[ ] due Sat 5 Jan  Rent", "[ ] no due day  Fix the gate" }),
 	      "the tasks were not each with its due day, or none, and its title");
+	/* THE 1 CHOSEN KEPT ACROSS A REFRESH, sec 1732: a host refreshes the
+	 * page shown every poll. */
+	{
+		QListWidget *kept = v.findChild<QListWidget *>();
+
+		if (kept)
+			kept->setCurrentRow(1);
+		CHECK(kept && v.refresh() && kept->currentRow() == 1 && kept->currentItem()
+		              && kept->currentItem()->isSelected(),
+		      "a refresh dropped the row chosen");
+		if (kept)
+			kept->setCurrentRow(-1);
+	}
 	CHECK(v.open_row(1) && opened == QStringLiteral(ID_B), "opening a row did not hand its note to the host");
 	/* ONE TAP OPENS, sec 1651: a click opens the row once, and the
 	 * activation a double click brings after it opens nothing more. */
