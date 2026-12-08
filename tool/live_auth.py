@@ -17,6 +17,10 @@ One store, a root's, stopped once and started again.
        hears nothing from B until A grants B `auth network`; then B answers
        for A. With B stopped, A decides from its own copy, B having answered
        within the offline bound
+    e  B started again and named, by A, the estate's deciding group;
+       `auth/seal` names it, and erin's new password is sealed to B: A
+       holds only a box and no verifier, B admits erin for A with the new
+       password, and A asked to decide itself cannot
 
 Against a daemon that does not serve the verbs, a fails; against one that
 keeps the password itself, a fails; against one with no `auth` procedure,
@@ -121,6 +125,28 @@ def two_hosts(run, scratch, sock_dir):
 		            60.0)
 		print("livecheck: d: a relay admitted by its decider's verdict, a host heard only once "
 		      "granted `auth`, and its own copy deciding while the decider is away")
+
+		started["b"] = daemon(run, "hb", dirs["b"], socks["b"], extra=["--udp-port=%d" % (port + 1)])
+		until("e: A never reached B again", lambda: ask(socks["a"], "rrpc jobs at " + b_host).startswith("ok"),
+		      200.0)
+		expect(socks["a"], "ha", "set setting host=%s group/member deciders" % b_host, "ok")
+		expect(socks["a"], "ha", "set setting estate auth/seal deciders", "ok")
+		until("e: erin's password was never sealed to B",
+		      lambda: ask(socks["a"], "set login-password login:erin n3w%20pw") == "ok", 120.0)
+		settings = ask(socks["a"], "list setting")
+		if "a2$" in settings or "argon2id$" in settings or "box:" not in settings:
+			raise failed("e: A holds a verifier, or no box: %r" % settings[:400])
+
+		def b_admits():
+			w = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
+			return w if w[:2] == ["ok", "admit"] and w[4] == b_host else None
+		until("e: B never admitted erin by the password sealed to it", b_admits, 200.0)
+		expect(socks["a"], "ha", "set setting host auth/decide local", "ok")
+		got = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
+		if got[:3] != ["ok", "refuse", "no%20password%20is%20set%20for%20that%20principal"]:
+			raise failed("e: A decided by a password it holds only boxed: %r" % (got,))
+		print("livecheck: e: a password sealed to the deciding group: A holds a box, B admits "
+		      "by it, and A cannot")
 	finally:
 		for v in started.values():
 			v.stop()
@@ -171,7 +197,7 @@ def main(argv):
 			settings = ask(sock, "list setting")
 			if "horse" in log or "horse" in settings:
 				raise failed("a: the password was written down")
-			if "argon2id$" not in settings:
+			if "a2$" not in settings:
 				raise failed("a: no verifier is kept among the settings")
 			print("livecheck: a: a kept login admitted with its attributes, refused for a "
 			      "wrong password and another audience, each in the log, no password kept")

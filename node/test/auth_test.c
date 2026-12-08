@@ -19,7 +19,10 @@
 #include "../../chain/service.h"
 #include "../../session/hash_monocypher.h"
 
+#include <monocypher.h>
+
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int checks, failures;
@@ -184,14 +187,59 @@ static fzn_node_auth_t auth;
 /* What another host decides with: the same logins, every host holds them. */
 static fzn_node_auth_t other;
 
+/* THIS HOST'S SEALED CELLS, stage 5: what was sealed to the group while
+ * this host is in it, opened; nothing while it is not. */
+static struct {
+	char key[80];
+	uint8_t value[100];
+	size_t len;
+} sealed_cells[8];
+static int member_here = 1, sealed_n;
+static char sealed_group[40];
+
+static const char *seal(void *ctx, const char *group, const char *key, size_t key_len,
+                        const uint8_t *value, size_t len)
+{
+	int i;
+
+	(void)ctx;
+	snprintf(sealed_group, sizeof(sealed_group), "%s", group);
+	if (len > 76u)
+		return "a sealed value is at most 76 bytes";
+	if (!member_here)
+		return "no host of the group could be sealed to";
+	for (i = 0; i < sealed_n; i++)
+		if (strlen(sealed_cells[i].key) == key_len && !memcmp(sealed_cells[i].key, key, key_len))
+			break;
+	if (i == sealed_n && sealed_n < 8)
+		sealed_n++;
+	memcpy(sealed_cells[i].key, key, key_len);
+	sealed_cells[i].key[key_len] = '\0';
+	memcpy(sealed_cells[i].value, value, len);
+	sealed_cells[i].len = len;
+	return NULL;
+}
+
 static int here(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
 {
+	int i;
+
 	(void)ctx;
-	if (key_len != 11u || memcmp(key, "auth/decide", 11u) != 0 || !decide_value[0])
-		return 0;
-	*value_len = strlen(decide_value);
-	memcpy(value, decide_value, *value_len);
-	return 1;
+	if (key_len == 11u && !memcmp(key, "auth/decide", 11u)) {
+		if (!decide_value[0])
+			return 0;
+		*value_len = strlen(decide_value);
+		memcpy(value, decide_value, *value_len);
+		return 1;
+	}
+	/* THE HOST'S OWN CELL FIRST, then the estate's. */
+	for (i = 0; member_here && i < sealed_n; i++)
+		if (strlen(sealed_cells[i].key) == key_len && !memcmp(sealed_cells[i].key, key, key_len)) {
+			memcpy(value, sealed_cells[i].value, sealed_cells[i].len);
+			*value_len = sealed_cells[i].len;
+			return 1;
+		}
+	return get(NULL, key, key_len, value, value_len);
 }
 
 /* THE WIRE'S TWO FORMS: the question as a line, answered by the other
@@ -459,6 +507,40 @@ int main(void)
 		CHECK(said("ask login network password login:dave pw", want), "a k past the hosts' count was taken");
 		decide_value[0] = '\0';
 	}
+	/* STAGE 5: A VERIFIER SEALED to the deciding hosts' group. */
+	/* FIRST UNSEALED, so the sealed write must clear what the estate held. */
+	CHECK(said("set login network login:frank", "ok\n") && said("set login-password login:frank old", "ok\n"),
+	      "fixture: frank unsealed");
+	auth.seal = seal;
+	CHECK(put(NULL, "auth/seal", 9u, 1, (const uint8_t *)"deciders", 8u) == NULL
+	              && said("set login-password login:frank fr4nk", "ok\n") && sealed_n == 1
+	              && !strcmp(sealed_group, "deciders") && sealed_cells[0].len <= 76u,
+	      "a password was not sealed to the group auth/seal names, inside a sealed value");
+	{
+		char key[80];
+		uint8_t value[300];
+		size_t len = 0;
+
+		(void)snprintf(key, sizeof(key), "%s", sealed_cells[0].key);
+		CHECK(!get(NULL, key, strlen(key), value, &len), "a sealed password was left in the estate's cell");
+	}
+	(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", self_hex);
+	CHECK(said("ask login network password login:frank fr4nk", want),
+	      "a deciding host did not check a password sealed to it");
+	member_here = 0;
+	(void)snprintf(want, sizeof(want), "ok refuse no%%20password%%20is%%20set%%20for%%20that%%20principal %s\n",
+	               self_hex);
+	CHECK(said("ask login network password login:frank fr4nk", want),
+	      "a host outside the group read a password sealed to it");
+	CHECK(said("set login-password login:frank x", "error no host of the group could be sealed to\n"),
+	      "a password sealed to nobody was said to be kept");
+	member_here = 1;
+	CHECK(said("remove login-password login:frank", "ok\n")
+	              && said("ask login network password login:frank fr4nk", want),
+	      "a sealed password taken away still let in");
+	(void)put(NULL, "auth/seal", 9u, 0, NULL, 0);
+	auth.seal = NULL;
+
 	/* THE LINE FORMS round-trip a key question. */
 	{
 		fzn_node_auth_question_t q;
@@ -485,13 +567,35 @@ int main(void)
 		size_t n = fzn_password_monocypher_make((const uint8_t *)"pw", 2u, salt, 16u, 2u, v,
 		                                        sizeof(v));
 
-		CHECK(n && !strncmp(v, "argon2id$m=16$t=2$", 18u)
+		CHECK(n && n <= 76u && !strncmp(v, "a2$16$2$", 8u)
 		              && fzn_password_monocypher_check((const uint8_t *)v, n, (const uint8_t *)"pw", 2u)
 		              && !fzn_password_monocypher_check((const uint8_t *)v, n, (const uint8_t *)"pW", 2u),
 		      "a verifier did not check its own password alone");
 		v[n - 1u] = v[n - 1u] == '0' ? '1' : '0';
 		CHECK(!fzn_password_monocypher_check((const uint8_t *)v, n, (const uint8_t *)"pw", 2u),
 		      "a tampered verifier still checked");
+		/* THE FIRST FORM, still read: 32 bytes of hash, in hex. */
+		{
+			uint8_t h[32], *work = malloc(8u * 1024u);
+			crypto_argon2_config cfg = { CRYPTO_ARGON2_ID, 8u, 1u, 1u };
+			crypto_argon2_inputs in = { (const uint8_t *)"pw", salt, 2u, 16u };
+			char old[200];
+			int at, i;
+
+			if (work)
+				crypto_argon2(h, 32u, work, cfg, in, crypto_argon2_no_extras);
+			free(work);
+			at = snprintf(old, sizeof(old), "argon2id$m=8$t=1$");
+			for (i = 0; i < 16; i++)
+				at += snprintf(old + at, sizeof(old) - (size_t)at, "%02x", salt[i]);
+			at += snprintf(old + at, sizeof(old) - (size_t)at, "$");
+			for (i = 0; i < 32; i++)
+				at += snprintf(old + at, sizeof(old) - (size_t)at, "%02x", h[i]);
+			CHECK(work && fzn_password_monocypher_check((const uint8_t *)old, (size_t)at, (const uint8_t *)"pw", 2u)
+			              && !fzn_password_monocypher_check((const uint8_t *)old, (size_t)at,
+			                                                (const uint8_t *)"px", 2u),
+			      "a verifier of the first form was not read");
+		}
 		CHECK(!fzn_password_monocypher_check((const uint8_t *)"argon2id$m=1$t=1$00$00", 22u,
 		                                     (const uint8_t *)"pw", 2u)
 		              && fzn_password_monocypher_make((const uint8_t *)"pw", 2u, salt, 4u, 1u, v,

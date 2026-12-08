@@ -4295,6 +4295,37 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 	return 1;
 }
 
+/* SEALED TO A GROUP'S HOSTS, stage 5: as `set sealed group=NAME` is, so a
+ * verifier is judged, sealed and copied exactly as any sealed value. */
+static const char *auth_seal(void *ctx, const char *group, const char *key, size_t key_len,
+                             const uint8_t *value, size_t len)
+{
+	static char why[160];
+	char line[64u + FZN_SETTING_KEY_MAX + 3u * FZN_SETTING_VALUE_MAX], reply[256];
+	fzn_request_t request;
+	size_t n, w = 0;
+	unsigned long sealed = 0;
+	int k;
+
+	(void)ctx;
+	k = snprintf(line, sizeof(line), "set sealed group=%s %.*s ", group, (int)key_len, key);
+	if (k < 0 || (size_t)k >= sizeof(line)
+	    || fzn_escape(value, len, line + k, sizeof(line) - (size_t)k - 1u, &w) != len
+	    || !fzn_vocabulary_split((const uint8_t *)line, (size_t)k + w, &request))
+		return "the password does not fit a sealed value";
+	n = sealed_local(FZN_ORIGIN_SAME_USER, &request, reply, sizeof(reply));
+	fzn_wipe(line, sizeof(line));
+	if (!n || n >= sizeof(reply))
+		return "the sealed values did not answer";
+	reply[n] = '\0';
+	if (sscanf(reply, "ok %lu", &sealed) == 1)
+		return sealed ? NULL : "no host of the group could be sealed to";
+	while (n && reply[n - 1u] == '\n')
+		reply[--n] = '\0';
+	(void)snprintf(why, sizeof(why), "%.159s", reply);
+	return why;
+}
+
 /* THE VALUE IN FORCE HERE, for `auth/decide` (sec 868). */
 static int auth_here(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
 {
@@ -31763,6 +31794,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.answer_capability = auth_answer_capability;
 				node_auth.now_ms = auth_now_ms;
 				node_auth.heard_ms = &auth_heard_ms;
+				node_auth.seal = auth_seal;
 				node_auth.hash = &hash_ops;
 				node_auth.self = identity.pubkey;
 				auth_service = cli.service;

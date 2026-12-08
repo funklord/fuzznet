@@ -269,7 +269,12 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 		size_t verifier_len = 0;
 
 		key_len = password_key(auth, v->principal, p_len, key);
-		if (!key_len || !auth->get(auth->ctx, key, key_len, verifier, &verifier_len)) {
+		/* AS IT STANDS HERE, stage 5: opened where it was sealed to this
+		 * host, the estate's otherwise; `-` is a password taken away. */
+		if (!key_len
+		    || !(auth->here ? auth->here(auth->ctx, key, key_len, verifier, &verifier_len)
+		                    : auth->get(auth->ctx, key, key_len, verifier, &verifier_len))
+		    || (verifier_len == 1u && verifier[0] == '-')) {
 			v->attributes[0] = '\0';
 			refuse(v, "no password is set for that principal");
 			return;
@@ -773,10 +778,27 @@ usage:
 	                 : "malformed remove login AUDIENCE PRINCIPAL\n");
 }
 
+/* `auth/seal`, the estate's: the group whose hosts a password's verifier
+ * is sealed to (stage 5). 1 with its name, or 0 for none or no sealing. */
+static int sealed_to(const fzn_node_auth_t *auth, char *group, size_t cap)
+{
+	static const char KEY[] = "auth/seal";
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+
+	if (!auth->seal || !auth->get(auth->ctx, KEY, sizeof(KEY) - 1u, value, &len) || !len
+	    || len >= cap || memchr(value, ' ', len))
+		return 0;
+	memcpy(group, value, len);
+	group[len] = '\0';
+	return 1;
+}
+
 static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *at, size_t left,
                            char *reply, size_t cap)
 {
-	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u], key[KEY_MAX + 1u], verifier[FZN_SETTING_VALUE_MAX];
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u], key[KEY_MAX + 1u], verifier[FZN_SETTING_VALUE_MAX],
+	     seal_group[FZN_SETTING_VALUE_MAX + 1u];
 	uint8_t password[FZN_AUTH_PASSWORD_MAX];
 	const uint8_t *w;
 	size_t n, len = 0, p_len = 0, v_len, key_len;
@@ -787,9 +809,20 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 	key_len = password_key(auth, principal, len, key);
 	if (!key_len)
 		return REPLY("error the login could not be named\n");
-	if (!set)
-		return left && (skip_spaces(&at, &left), left) ? REPLY("malformed remove login-password PRINCIPAL\n")
-		                                               : put_said(auth, key, key_len, 0, NULL, 0, reply, cap);
+	if (!set) {
+		if (left && (skip_spaces(&at, &left), left))
+			return REPLY("malformed remove login-password PRINCIPAL\n");
+		/* SEALED, a password is taken away by sealing `-` over it: a
+		 * sealed cell is the host's own and no clear reaches it. */
+		if (sealed_to(auth, seal_group, sizeof(seal_group))) {
+			const char *why = auth->seal(auth->ctx, seal_group, key, key_len,
+			                             (const uint8_t *)"-", 1u);
+
+			if (why)
+				return REPLY("error %s\n", why);
+		}
+		return put_said(auth, key, key_len, 0, NULL, 0, reply, cap);
+	}
 	if (!next_word(&at, &left, &w, &n) || left
 	    || !fzn_unescape(w, n, password, sizeof(password), &p_len) || !p_len)
 		goto usage;
@@ -799,6 +832,17 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 	fzn_wipe(password, sizeof(password));
 	if (!v_len || v_len > sizeof(verifier))
 		return REPLY("error no verifier could be made\n");
+	/* STAGE 5: sealed to the deciding hosts' group the estate names, and
+	 * the estate's own cell cleared, so no host but those holds it. */
+	if (sealed_to(auth, seal_group, sizeof(seal_group))) {
+		const char *why = auth->seal(auth->ctx, seal_group, key, key_len,
+		                             (const uint8_t *)verifier, v_len);
+
+		fzn_wipe(verifier, sizeof(verifier));
+		if (why)
+			return REPLY("error %s\n", why);
+		return put_said(auth, key, key_len, 0, NULL, 0, reply, cap);
+	}
 	return put_said(auth, key, key_len, 1, (const uint8_t *)verifier, v_len, reply, cap);
 usage:
 	fzn_wipe(password, sizeof(password));

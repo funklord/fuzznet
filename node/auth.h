@@ -37,7 +37,11 @@
  * contact (properties 3 and 4), and set only by those who may set the
  * estate's configuration.
  *   auth/login/AUDIENCE/ID   PRINCIPAL [ATTRIBUTES], both %XX escaped
- *   auth/password/ID         a verifier the `verifier` ops made and read
+ *   auth/password/ID         a verifier the `verifier` ops made and read;
+ *                            where the estate's `auth/seal` names a group,
+ *                            sealed to that group's hosts instead (sec 874)
+ *                            and read as the value in force here, `-` for
+ *                            a password taken away
  * ID is 24 hex digits of a hash of the principal. ATTRIBUTES are the
  * consumer's, carried and never read here (property 2): a zone, a VLAN, a
  * session's length.
@@ -183,6 +187,13 @@ typedef struct fzn_node_auth {
 	/* When a decider last answered this host, kept by the caller: the
 	 * start of the offline bound (stage 2). May be NULL, as `now_ms`. */
 	uint64_t *heard_ms;
+	/* SEAL `value` to each host of group `group` under `key`, stage 5:
+	 * NULL when sealed to at least one, else the refusal's words. Used when
+	 * the estate's `auth/seal` names a group, so a password's verifier is
+	 * held only by the hosts that decide, open to guessing on no other.
+	 * NULL: never sealed. */
+	const char *(*seal)(void *ctx, const char *group, const char *key, size_t key_len,
+	                    const uint8_t *value, size_t len);
 	/* EVERY DECISION, property 9. May be NULL. */
 	void (*decided)(void *ctx, const fzn_node_auth_verdict_t *verdict);
 	const fzn_hash_ops_t *hash;

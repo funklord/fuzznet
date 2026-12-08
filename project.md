@@ -87163,10 +87163,7 @@ login for. fuzznet speaks no outside protocol (the holder's).
    access points' server certificates. MSCHAPv2 needs an NT hash, a
    password equivalent: not kept, so PEAP-MSCHAPv2 users go through an
    outside authority until the holder says otherwise.
-5. **Verifiers off most hosts**: a password's verifier is an estate
-   setting, so every host holds it, open to guessing offline on any of
-   them. Sealing it to the deciding hosts (sec 874's sealed values) is
-   the fix, once stage 2 says which hosts decide.
+5. **Verifiers off most hosts -- built, below.**
 
 **Tests:** `node/test/auth_test` (32), under a real BLAKE2b and
 Argon2id: a kept login's attributes, a wrong or missing password and
@@ -87268,3 +87265,37 @@ of fuzznet's changes.
 **Verified:** `make schema SITU_DIR=../situ` at d93b0d28: every
 generated file and the vendored runtime match. `make test`, style and
 installcheck.
+
+### Stage 5 of sec 1737: a password's verifier sealed to the deciders
+
+An estate-setting verifier is held by every host of the estate, and so
+can be guessed at offline on any of them, a phone left on a train
+included. **The estate's `auth/seal` names a group**, the deciding
+hosts'. With it set, `set login-password` seals the verifier to each
+host of that group, as `set sealed group=NAME` does (secs 874, 879:
+only hosts an admin or a root named, and only while they stand), and
+clears the estate's own cell. A deciding host reads the verifier as the
+value in force here, opened. Every other host holds only a box it
+cannot open, so it can neither guess at the password nor decide by it,
+and it relays instead. A password taken away is sealed as `-`, because
+a host's sealed cell is its own and no clear reaches it.
+
+**The verifier had to shrink to be sealed.** A sealed value holds at
+most 76 bytes, and the first form was 118. It is now
+`a2$KIB$PASSES$SALT$HASH`: base64url salt, and 24 bytes of hash rather
+than 32, since 192 bits leave nothing to guess at. That is 66 bytes. The
+first form is still read, so a verifier written before stays good.
+
+Unset, nothing changes: the verifier is the estate's, as in stage 1.
+Whether to seal is the estate's choice, since a household with one
+always-on host and an office with three deciders want different
+answers.
+
+**Tests:** `auth_test` (54): a password set unsealed and then sealed
+leaves nothing in the estate's cell; a host in the group checks it; one
+outside reads none; sealing to nobody is refused; a sealed `-` refuses;
+the compact form is at most 76 bytes, and the first form is still read.
+`live_auth` e, on two real hosts: B named into the deciding group by
+A, the password sealed to it, A holding only a box, B admitting erin
+for A, and A asked to decide itself unable to.
+

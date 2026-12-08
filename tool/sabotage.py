@@ -1669,7 +1669,7 @@ SABOTAGES = [
 	(
 		"auth-verifier-any-hash",
 		"node/password_monocypher.c",
-		"\tsame = fzn_ct_memeq(got, want, HASH_LEN);\n",
+		"\tsame = fzn_ct_memeq(got, want, hash_len);\n",
 		"\tsame = 1;\n",
 		"a verifier checks only its own password -- sec 1737",
 	),
@@ -1714,6 +1714,27 @@ SABOTAGES = [
 		"\tm_audience->blockSignals(true);\n",
 		"",
 		"the logins view quiets its audience field before freeing its client -- sec 1737",
+	),
+	(
+		"auth-sealed-password-unread",
+		"node/auth.c",
+		"\t\t    || !(auth->here ? auth->here(auth->ctx, key, key_len, verifier, &verifier_len)",
+		"\t\t    || !(0 ? auth->here(auth->ctx, key, key_len, verifier, &verifier_len)",
+		"a deciding host reads a password's verifier as sealed to it -- sec 1737 stage 5",
+	),
+	(
+		"auth-sealed-password-left-in-estate",
+		"node/auth.c",
+		"\t\tif (why)\n\t\t\treturn REPLY(\"error %s\\n\", why);\n\t\treturn put_said(auth, key, key_len, 0, NULL, 0, reply, cap);\n\t}\n\treturn put_said(auth, key, key_len, 1,",
+		"\t\tif (why)\n\t\t\treturn REPLY(\"error %s\\n\", why);\n\t\treturn REPLY(\"ok\\n\");\n\t}\n\treturn put_said(auth, key, key_len, 1,",
+		"a sealed password clears the estate's cell, so no other host holds it -- sec 1737 stage 5",
+	),
+	(
+		"auth-sealed-removal-read-as-verifier",
+		"node/auth.c",
+		"\t\t    || (verifier_len == 1u && verifier[0] == '-')) {",
+		"\t\t    || (0 && verifier_len == 1u && verifier[0] == '-')) {",
+		"a sealed `-` is a password taken away, not one to check -- sec 1737 stage 5",
 	),
 	(
 		"music-view-refresh-unfolds",
