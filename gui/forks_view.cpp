@@ -1,5 +1,6 @@
 /* What this user's hosts decided apart, as a widget: gui/forks_view.h, sec 1127. */
 #include "forks_view.h"
+#include "answer_near.h"
 #include "plain_label.h"
 #include "keep_place.h"
 #include "choose_accessible.h"
@@ -73,6 +74,8 @@ fzn_forks_view::fzn_forks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_keep, &QPushButton::clicked, [this]() { keep(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	m_keep->setEnabled(false);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_forks_view::~fzn_forks_view() { delete m_rpc; }

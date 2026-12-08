@@ -1,5 +1,6 @@
 /* The tasks as a widget: gui/tasks_view.h, sec 1644. */
 #include "tasks_view.h"
+#include "answer_near.h"
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
@@ -79,6 +80,8 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		m_toggle->setText(item && item->data(ROLE_DONE).toBool() ? QStringLiteral("Mark not done")
 		                                                         : QStringLiteral("Mark done"));
 	});
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 bool fzn_tasks_view::eventFilter(QObject *watched, QEvent *event)

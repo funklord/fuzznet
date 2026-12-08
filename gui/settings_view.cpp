@@ -1,5 +1,6 @@
 /* The node's settings as a widget: gui/settings_view.h, sec 1103. */
 #include "settings_view.h"
+#include "answer_near.h"
 #include "plain_label.h"
 #include "keep_place.h"
 #include "choose_accessible.h"
@@ -84,6 +85,8 @@ fzn_settings_view::fzn_settings_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_value->setEnabled(false);
 	m_apply->setEnabled(false);
 	m_reach->setEnabled(false);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_settings_view::~fzn_settings_view()

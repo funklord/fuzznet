@@ -1,5 +1,6 @@
 /* Adding a device to this user's hosts, as a widget: gui/devices_view.h, sec 1122. */
 #include "devices_view.h"
+#include "answer_near.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
@@ -213,6 +214,8 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	});
 	m_qr->hide();
 	select_waiting(-1);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_devices_view::~fzn_devices_view()

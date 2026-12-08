@@ -1,5 +1,6 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+#include "answer_near.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "combo.h"
@@ -113,6 +114,8 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_status->setText(tr("No group chosen."));
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer (sec 1225) */
 	enable();
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_group_view::~fzn_group_view() { delete m_rpc; }

@@ -321,6 +321,37 @@ int main(int argc, char **argv)
 		CHECK(t && t->horizontalHeader()->sectionResizeMode(1) == QHeaderView::ResizeToContents,
 		      "a short key was cut to its column's default width");
 	}
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731: Rename at the top answered
+	 * under its row, above the hosts' table, not at the foot; Refresh,
+	 * lower, answered under its own. */
+	{
+		auto *t = v.findChild<QTableWidget *>();
+		QPushButton *rename = nullptr, *refresh = nullptr;
+		QLabel *said = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Rename")
+				rename = b;
+			if (b->text() == "Refresh")
+				refresh = b;
+		}
+		v.resize(320, 1400);
+		v.show();
+		if (rename)
+			rename->click();
+		app.processEvents();
+		for (QLabel *l : v.findChildren<QLabel *>())
+			if (!v.status().isEmpty() && l->text() == v.status())
+				said = l;
+		CHECK(rename && t && said && said->y() > rename->y() && said->y() < t->y(),
+		      "Rename's answer was not under its row, above the hosts");
+		if (refresh)
+			refresh->click();
+		app.processEvents();
+		CHECK(refresh && said && t && said->y() > refresh->y() && said->y() > t->y(),
+		      "Refresh's answer did not follow it below the hosts");
+		v.hide();
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "hosts_view");

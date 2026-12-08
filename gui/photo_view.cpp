@@ -1,6 +1,7 @@
 /* The photographs this user's hosts hold, as a widget: gui/photo_view.h,
  * secs 1450, 1460. */
 #include "photo_view.h"
+#include "answer_near.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "clock_words.h"
@@ -190,6 +191,8 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		if (!read_thumbnails(1))
 			m_thumb_timer->stop();
 	});
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_photo_view::~fzn_photo_view() { delete m_rpc; }

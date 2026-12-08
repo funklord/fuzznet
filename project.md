@@ -86928,3 +86928,34 @@ host's jobs, then gone. Rendered at 320 px and looked at. Sabotage: three
 entries, and sec 1729's three respelled to the shared tracker, each
 caught -- the daemon's by `live_events` g4, by hand.
 
+## 1731. An act's answer under the act, in every view, 2026-12-08 {#answer-near}
+
+Status:  settled 2026-12-08
+Decides: answer-near
+
+Sec 1727's pass found the reach view answering every act on one line at
+its foot, past two tables; sixteen more views kept their answer line the
+same way. Where the acts sit at the foot that is right. Where they do
+not -- the hosts view's Rename above its table, the contacts view's
+Approve above two lists and a QR code -- the answer lands off a phone's
+screen, and the person sees nothing happen.
+
+**Built:** `gui/answer_near.h`, `fzn_answer_near(view, line)`, called at
+the end of each view's constructor: as any of the view's buttons is
+pressed, or a chooser chosen from, the answer line moves to just under
+the row of the view's column that holds it. Nothing else changes; a
+view is laid out as before until an act moves the line, and it stays
+under that act for the next refresh's failure too, which is where the
+person is looking. A line not directly in the view's column, or an act
+in no row of it, is left where it is; buttons made after the call are
+not followed. Applied to the agenda, calendar, contacts, conversations,
+devices, forks, group, hosts, mail, new group, objects, people, photo,
+search, settings and tasks views. Rejected: a notice at the top of each
+view -- as far from an act at the foot as the foot is from one at the
+top -- and a popup, which sec 1705 rules out.
+
+**Tests:** `hosts_view_test` (47): Rename pressed is answered under its
+row, above the hosts; Refresh, below them, answered under its own. The
+sixteen views' tests pass unchanged. Sabotage: three entries, each
+caught.
+

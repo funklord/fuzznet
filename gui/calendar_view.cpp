@@ -1,5 +1,6 @@
 /* The calendar as a widget: gui/calendar_view.h, sec 1654. */
 #include "calendar_view.h"
+#include "answer_near.h"
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
@@ -109,6 +110,8 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
 	m_first = QDate(QDate::currentDate().year(), QDate::currentDate().month(), 1);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_calendar_view::~fzn_calendar_view()

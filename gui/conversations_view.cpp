@@ -1,5 +1,6 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "conversations_view.h"
+#include "answer_near.h"
 #include "plain_label.h"
 #include "menu_exec.h"
 #include "choose_accessible.h"
@@ -332,6 +333,8 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 		show_menu(m_tree->itemAt(at), m_tree->viewport()->mapToGlobal(at));
 	});
 	m_status->setText(tr("No conversations yet."));
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_conversations_view::~fzn_conversations_view() { delete m_rpc; }

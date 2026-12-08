@@ -1,5 +1,6 @@
 /* The mail as a widget: gui/mail_view.h, sec 1653. */
 #include "mail_view.h"
+#include "answer_near.h"
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
@@ -89,6 +90,8 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	connect(m_unread_only, &QCheckBox::toggled, this, [this](bool) { filter(m_filter->text()); });
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_mail_view::~fzn_mail_view()

@@ -1,5 +1,6 @@
 /* The one search, as a widget: gui/search_view.h, sec 1293. */
 #include "search_view.h"
+#include "answer_near.h"
 
 #include "../search/filter.h"
 #include "phone_layout.h"
@@ -142,6 +143,8 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	});
 	m_more->setEnabled(false);
 	select(-1);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_search_view::~fzn_search_view()

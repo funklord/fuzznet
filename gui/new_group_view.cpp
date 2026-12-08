@@ -1,5 +1,6 @@
 /* A new group with its members: new_group_view.h, fuzznet sec 1508. */
 #include "new_group_view.h"
+#include "answer_near.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 
@@ -82,6 +83,8 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	m_steps->addWidget(ready);
 	col->addLayout(m_steps, 1);
 	col->addWidget(m_status);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_new_group_view::~fzn_new_group_view() { delete m_rpc; }

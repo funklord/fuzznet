@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "answer_near.h"
 #include "combo.h"
 #include "plain_label.h"
 #include "phone_layout.h"
@@ -298,6 +299,8 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		m_card->setFocus();
 	});
 	select_contact(-1);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_contacts_view::~fzn_contacts_view()

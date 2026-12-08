@@ -1,5 +1,6 @@
 /* This user's other hosts, as a widget: gui/hosts_view.h, sec 1124. */
 #include "hosts_view.h"
+#include "answer_near.h"
 #include "plain_label.h"
 #include "phone_layout.h"
 #include "choose_accessible.h"
@@ -173,6 +174,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	});
 	connect(m_reset, &QPushButton::clicked, [this]() { reset_host(); });
 	select(-1);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 /* WHO THIS HOST IS, for its reset: the user's key, and the phrase to type

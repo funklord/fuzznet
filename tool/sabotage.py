@@ -1527,6 +1527,27 @@ SABOTAGES = [
 		"the relay's answer is cleared when the tick changes -- sec 1727",
 	),
 	(
+		"answer-near-unfollowed",
+		"gui/answer_near.h",
+		"\t\tQObject::connect(b, &QAbstractButton::pressed, line, [view, line, b]() { fzn_answer_move(view, line, b); });\n",
+		"",
+		"an act's answer follows the button pressed -- sec 1731",
+	),
+	(
+		"answer-near-above-the-act",
+		"gui/answer_near.h",
+		"\tconst int want = at < now ? at + 1 : at;\n",
+		"\tconst int want = at;\n",
+		"an act's answer goes under the act's row, not over it -- sec 1731",
+	),
+	(
+		"hosts-answer-at-foot",
+		"gui/hosts_view.cpp",
+		"\tfzn_answer_near(this, m_status);\n",
+		"",
+		"the hosts view answers Rename under its row, not at the foot -- sec 1731",
+	),
+	(
 		"leg-budget-default-written",
 		"gui/leg_view.cpp",
 		"\tconst int rc = data.isValid()\n",

@@ -1,5 +1,6 @@
 /* The named objects as a widget: gui/objects_view.h, sec 1102. */
 #include "objects_view.h"
+#include "answer_near.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
@@ -101,6 +102,8 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 			                          .arg(name));
 	});
 	select(-1);
+	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
+	fzn_answer_near(this, m_status);
 }
 
 fzn_objects_view::~fzn_objects_view() { delete m_rpc; }
