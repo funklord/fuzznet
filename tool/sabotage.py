@@ -1975,6 +1975,20 @@ SABOTAGES = [
 		"a device is let check passwords at the second press -- sec 1754",
 	),
 	(
+		"conversation-own-bubble-lightened",
+		"gui/conversation_view.cpp",
+		"\t\tp->setBrush(colours.fill);\n",
+		"\t\tp->setBrush(in ? colours.fill : pal.color(QPalette::Highlight).lighter(170));\n",
+		"this user's bubble is a ground its words read on -- sec 1755",
+	),
+	(
+		"contrast-small-line-unmeasured",
+		"gui/contrast.h",
+		"\t\tsmall = fzn_readable(pal.color(QPalette::Disabled, QPalette::Text), fill);\n",
+		"\t\tsmall = pal.color(QPalette::Disabled, QPalette::Text);\n",
+		"the time and the delivery word read in any palette -- sec 1755",
+	),
+	(
 		"auth-outside-garbled-admits",
 		"node/auth.c",
 		"\tif (!admit && !(n == 6u && !memcmp(w, \"refuse\", 6u)))\n\t\treturn 0;\n",

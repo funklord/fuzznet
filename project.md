@@ -87966,3 +87966,20 @@ estate does, and its boxes go with it.
 
 **Tests:** `logins_view_test` (36), `permit_test` (45), `live_auth` g: a
 member seeing who checks before and after it is granted. Sabotage: two.
+
+## 1755. One's own messages read in the dark, 2026-12-10
+
+fuzzypickles, on a phone's dark theme (inbox 20261210T1421Z): the messages
+just sent were blank bubbles. Their ground was the palette's highlight made
+lighter, right for a light log; a dark theme's highlight is pale already,
+so it came out white, under words that were near white.
+
+**`gui/contrast.h`** measures instead: a bubble is the highlight mixed into
+what the log is drawn on, as much as leaves the words 7 to 1, and the words
+and the small line beneath are moved toward black or white where they
+would fall under 4.5, WCAG 2's AA. The small line took the palette's
+disabled text, under that in most palettes, the light one too.
+
+**Tests:** `conversation_view_test` (161): six palettes, a dark phone's and
+a grey on grey among them, either bubble, and the ground as drawn.
+Sabotage: two entries.

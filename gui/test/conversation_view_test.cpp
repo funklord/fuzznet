@@ -8,6 +8,7 @@
  * pack kept (sec 1145), and a node that does not answer.
  */
 
+#include "../contrast.h"
 #include "../conversation_view.h"
 #include "shot.h"
 #include "../sticker_picker_view.h"
@@ -548,6 +549,56 @@ int main(int argc, char **argv)
 		CHECK(v.bubbles() && his.isValid() && mine.isValid() && his.left() < 20 && mine.right() > 240
 		              && mine.width() <= 320 * 3 / 4 + 1 && his.right() < mine.right(),
 		      "on a phone the lines were not bubbles, bob's at the left and this user's at the right");
+		/* READ IN ANY PALETTE, sec 1755: the words, and the small time and
+		 * delivery word, on either bubble; this user's still told from the
+		 * log behind it. The pale highlight is a phone's own dark theme. */
+		{
+			static const struct {
+				const char *name, *base, *alternate, *text, *dim, *highlight;
+			} palettes[] = {
+				{ "light", "#ffffff", "#f5f5f5", "#000000", "#a0a0a0", "#308cc6" },
+				{ "dark", "#232629", "#31363b", "#eff0f1", "#6e7175", "#3daee9" },
+				{ "a dark phone's", "#121318", "#1b1b21", "#e2e2e9", "#5b5c63", "#dfe0ff" },
+				{ "black and yellow", "#000000", "#000000", "#ffff00", "#808000", "#ffffff" },
+				{ "grey on grey", "#808080", "#888888", "#707070", "#7a7a7a", "#909090" },
+				{ "a dark highlight", "#ffffff", "#eeeeee", "#202020", "#b0b0b0", "#000080" },
+			};
+			const QPalette was = v.palette();
+
+			for (const auto &one : palettes) {
+				QPalette pal;
+
+				pal.setColor(QPalette::Base, QColor(one.base));
+				pal.setColor(QPalette::AlternateBase, QColor(one.alternate));
+				pal.setColor(QPalette::Text, QColor(one.text));
+				pal.setColor(QPalette::Highlight, QColor(one.highlight));
+				pal.setColor(QPalette::Disabled, QPalette::Text, QColor(one.dim));
+				for (const bool in : { false, true }) {
+					const fzn_bubble_colours c(pal, in);
+
+					CHECK(fzn_contrast(c.ink, c.fill) >= FZN_CONTRAST_LEAST
+					              && fzn_contrast(c.small, c.fill) >= FZN_CONTRAST_LEAST,
+					      one.name);
+					CHECK(in || c.fill != pal.color(QPalette::Base), one.name);
+				}
+				/* AND DRAWN SO: the bubble's ground where no word is. */
+				v.setPalette(pal);
+				app.processEvents();
+				for (QListWidget *l : v.findChildren<QListWidget *>())
+					if (l->accessibleName() == "The conversation's lines") {
+						const QImage seen = l->viewport()->grab().toImage();
+						const QPoint at(mine.center().x(), mine.top() + 3);
+
+						CHECK(seen.pixelColor(at) == fzn_bubble_colours(l->palette(), false).fill, one.name);
+					}
+				if (!qstrcmp(one.name, "a dark phone's"))
+					fzn_test_shot(&v, "conversation_view_dark");
+				v.resize(320, 600);
+				app.processEvents();
+			}
+			v.setPalette(was);
+			app.processEvents();
+		}
 		/* A FINGER'S TARGETS, AND THE LINE BEING WRITTEN LAST, sec 1253:
 		 * Send at least 48 tall, at the bottom, where the keyboard's top
 		 * edge will be. */

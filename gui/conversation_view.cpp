@@ -1,5 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
+#include "contrast.h"
 #include "file_steps.h"
 #include "long_work.h"
 #include "staged_file.h"
@@ -129,12 +130,13 @@ public:
 		const QRect b = bubble(option, index);
 		const bool in = index.data(ROLE_IN).toBool();
 		const QPalette &pal = option.palette;
-		QColor fill = in ? pal.color(QPalette::AlternateBase) : pal.color(QPalette::Highlight).lighter(170);
+		/* READ IN ANY PALETTE, a dark phone's too, sec 1755. */
+		const fzn_bubble_colours colours(pal, in);
 
 		p->save();
 		p->setRenderHint(QPainter::Antialiasing, true);
 		p->setPen((option.state & QStyle::State_Selected) ? QPen(pal.color(QPalette::Highlight), 2) : Qt::NoPen);
-		p->setBrush(fill);
+		p->setBrush(colours.fill);
 		p->drawRoundedRect(b, 8, 8);
 		QRect at = b.adjusted(PAD, PAD, -PAD, -PAD);
 		const QIcon icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
@@ -142,10 +144,10 @@ public:
 			icon.paint(p, QRect(at.left(), at.top(), STICKER_PX, STICKER_PX), Qt::AlignLeft | Qt::AlignTop);
 			at.setTop(at.top() + STICKER_PX + GAP);
 		}
-		p->setPen(pal.color(QPalette::Text));
+		p->setPen(colours.ink);
 		p->drawText(at, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, index.data(ROLE_BODY).toString());
 		p->setFont(small(option.font));
-		p->setPen(pal.color(QPalette::Disabled, QPalette::Text));
+		p->setPen(colours.small);
 		p->drawText(at, Qt::AlignRight | Qt::AlignBottom, index.data(ROLE_META).toString());
 		p->restore();
 	}
