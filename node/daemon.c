@@ -26539,7 +26539,7 @@ static size_t call_said(const uint8_t *answer, size_t n, char *reply, size_t cap
  * right password was refused. One that answered a call within
  * CALL_HEARD_MS is asked, whatever the rounds say. */
 #define CALL_AWAY_MS 30000u
-#define CALL_HEARD_MS 60000u
+#define CALL_HEARD_MS 10000u
 static struct {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint64_t away, answered; /* mono_ms, 0 for never */
@@ -26582,7 +26582,7 @@ static int call_gone(size_t i)
  * in `got` past three of type and status, `*n` long; FZND_CALL_SILENT where
  * the host did not answer or answered no call. */
 #define FZND_CALL_SILENT 9u
-static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
+static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
                           size_t args_len, uint8_t *got, size_t cap, size_t *n)
 {
 	static uint8_t wire[FZN_REQUEST_MAX + 3u];
@@ -26607,8 +26607,26 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	if (*n < 3u || got[0] != FZN_CMD_RRPC || got[1] != FZN_SUBCMD_RRPC_RESULT
 	    || got[2] > FZN_RRPC_FAILED)
 		return FZND_CALL_SILENT;
-	call_memory[call_memory_of(loop_pulls[i].pairing.node)].answered = mono_ms();
 	return got[2];
+}
+
+/* THE SAME, REMEMBERED (`call_memory`): an answer makes the host one to ask
+ * whatever the rounds say, and silence ends that at once, so a host switched
+ * off costs one call its 3 s and not each for a minute (sec 1710). */
+static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
+                          size_t args_len, uint8_t *got, size_t cap, size_t *n)
+{
+	const unsigned status = call_once(i, name, name_len, args, args_len, got, cap, n);
+	const size_t m = call_memory_of(loop_pulls[i].pairing.node);
+
+	if (status == FZND_CALL_SILENT) {
+		call_memory[m].away = mono_ms();
+		call_memory[m].answered = 0;
+	} else {
+		call_memory[m].away = 0;
+		call_memory[m].answered = mono_ms();
+	}
+	return status;
 }
 
 /* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed
@@ -26650,7 +26668,10 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 	for (i = 0; i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			break;
-	if (i == *loop_npulls || call_gone(i))
+	/* ASKED WHATEVER THE ROUNDS SAY of it: a decider wrongly called silent is
+	 * a right password refused, and one truly gone costs a login its 3 s no
+	 * oftener than CALL_AWAY_MS. */
+	if (i == *loop_npulls)
 		return 0;
 	away = call_memory_of(host);
 	if (call_memory[away].away && mono_ms() - call_memory[away].away < CALL_AWAY_MS)
@@ -26660,9 +26681,6 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 		return 0;
 	status = call_pull(i, (const uint8_t *)"auth", 4u, (const uint8_t *)line, len, got,
 	                   sizeof(got), &n);
-	call_memory[away].away = status == FZND_CALL_SILENT ? mono_ms() : 0u;
-	if (status == FZND_CALL_SILENT)
-		call_memory[away].answered = 0;
 	ok = status == FZN_RRPC_OK && n > 3u && fzn_node_auth_verdict_read((const char *)got + 3, n - 3u, v);
 	fzn_wipe(line, sizeof(line));
 	fzn_wipe(got, sizeof(got));

@@ -22,7 +22,10 @@ with settings carried to every device; **contacts** in other estates, with
 conversations encrypted end to end and read state shared across your own
 devices; **logs** kept by retention rules, signed into hash chains and held
 on more than one device; **reachability** for hosts behind NAT; and the
-application data built on those -- location, notes, files, groups. The
+application data built on those -- location, notes, files, groups, an
+address book, calendar and mail; and **logins** for people who have nothing
+else here, a guest on your wifi, decided by whichever of your devices you
+say. The
 programs that use it keep their own vocabulary: they link fuzznet, or talk
 to its daemon over a local socket, and run **unprivileged**. `fuzzypickles`, `netcfgd` and `raidcfgd` are the first.
 

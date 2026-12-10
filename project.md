@@ -87685,12 +87685,18 @@ and so does `rrpc NAME at estate` or at a group. The words are still
 said where a call comes from inside a step, an extension's, which no
 connection waits on.
 
-**A host that answered a call is there.** On a loaded machine two asks
-missed in one round called B silent, the next call said "the host did not
-answer its last rounds", and a login was decided from the asker's own
-copy, all a moment after B had answered one. A host that answered a call
-within the last minute is asked now, whatever the rounds say of it. One
-that then leaves a question unanswered is still left alone for 30 s.
+**A host wrongly called silent.** On a loaded machine two asks missed in
+one round called B silent, the next call said "the host did not answer
+its last rounds", and a login was decided from the asker's own copy, all
+a moment after B had answered one. Two answers, as the two cost
+differently:
+
+- **A login asks its decider whatever the rounds say.** Skipping one that
+  is there refuses a right password. One truly gone costs a login 3 s no
+  oftener than every 30 s.
+- **Any other call** asks a host that answered one within the last 10 s,
+  and otherwise believes the rounds, so a host switched off is still said
+  so at once (sec 1710). A call left unanswered forgets that at once.
 
 **Tests:** `live_auth` f: a call of B's procedure beside each login as
 A's rounds meet a host gone.

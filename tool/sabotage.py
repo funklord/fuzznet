@@ -24191,7 +24191,7 @@ SABOTAGES = [
 	(
 		"daemon-rrpc-waits-on-silent",
 		"node/daemon.c",
-		"\tif (silent_peer(&loop_pulls[i]))\n\t\treturn (size_t)snprintf(reply, cap, \"error the host did not answer its last rounds\\n\");\n",
+		"\tif (call_gone(i))\n\t\treturn (size_t)snprintf(reply, cap, \"error the host did not answer its last rounds\\n\");\n",
 		"",
 		"a call to a sibling switched off holds the asker the whole 3 s -- sec 1710",
 	),
