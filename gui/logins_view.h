@@ -61,6 +61,9 @@ public:
 	/* OLDER DEVICES let in here, or no longer, sec 1753: the first press
 	 * says what that keeps, and the second does it. */
 	bool turn_older();
+	/* Row `row` of the devices, and letting it check passwords too. */
+	void choose_checker(int row);
+	bool let_check();
 
 	/* WHAT IS ON SCREEN: each login as "WHO -- ATTRIBUTES" (or WHO alone),
 	 * and the status line. */
@@ -68,6 +71,10 @@ public:
 	QString status() const;
 	/* The chosen login's devices as shown; empty where it has none. */
 	QStringList devices() const;
+	/* WHO CHECKS THE PASSWORDS, sec 1754: each of this user's devices as
+	 * shown, and the warning where only one does. */
+	QStringList checkers() const;
+	QString checkers_note() const;
 	/* Whether older devices are let in here, as the button says. */
 	bool older() const { return m_older_taken; }
 	/* The principal the "Who" field names, as it would be saved. */
@@ -79,6 +86,7 @@ private:
 		QByteArray sha256;
 	};
 	void show_devices();
+	void show_checkers(const QByteArray &audience);
 
 	struct fzn_gui_rpc *m_rpc;
 	QVector<certificate> m_certificates;
@@ -99,6 +107,10 @@ private:
 	QPushButton *m_try;
 	QPushButton *m_refresh;
 	QPushButton *m_older;
+	QWidget *m_checks_box;
+	QListWidget *m_checks;
+	QLabel *m_checks_note;
+	QPushButton *m_let_check;
 	bool m_older_taken = false;
 	QLabel *m_status;
 };

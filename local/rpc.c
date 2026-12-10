@@ -13926,6 +13926,38 @@ int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]) {
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "login-certificate %s", hex));
 }
 
+int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_authority_t *rows, size_t cap,
+                              size_t *count) {
+	static const char *const HOW[] = { "here", "answers", "away", "unmet" };
+	char arg[64];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	*count = 0;
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	const int n = snprintf(arg, sizeof arg, "login-authority %s", audience);
+	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "list", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	const char *at = memchr(rest, ' ', rest_len), *const end = rest + rest_len;
+	while (at && at < end && *count < cap) {
+		const char *word = at + 1, *stop = memchr(word, ' ', (size_t)(end - word));
+		if (!stop) stop = end;
+		const size_t len = (size_t)(stop - word);
+		fzn_rpc_login_authority_t *row = &rows[*count];
+		char hex[65];
+		if (len < 66 || word[64] != ',') return unreadable(c);
+		memcpy(hex, word, 64);
+		hex[64] = '\0';
+		row->how = 0;
+		for (int i = 0; i < 4; i++)
+			if (strlen(HOW[i]) == len - 65 && !memcmp(HOW[i], word + 65, len - 65)) row->how = i + 1;
+		if (!row->how || fzn_hex_decode(hex, row->host, sizeof row->host) != 0) return unreadable(c);
+		(*count)++;
+		at = stop < end ? stop : NULL;
+	}
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer) {
 	char hex[65], arg[160];
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;

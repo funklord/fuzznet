@@ -203,6 +203,10 @@ int main(void)
 
 		ok(fzn_node_permit_judged_under(FZN_VERB_REMOVE, &s, &n) && n == 5u && !memcmp(s, "login", 5u),
 		   "a login's certificate was not judged under login");
+		s = "login-authority";
+		n = strlen(s);
+		ok(fzn_node_permit_judged_under(FZN_VERB_LIST, &s, &n) && n == 5u && !memcmp(s, "login", 5u),
+		   "who checks a login's password was not judged under login");
 	}
 	printf("permit_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

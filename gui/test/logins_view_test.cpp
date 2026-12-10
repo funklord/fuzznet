@@ -35,13 +35,18 @@ static int checks, failures;
 #define LAPTOP "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"
 #define OTHER "ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56"
 static int silent, carol_added, phone_gone, paged, older;
-static char said_older[300];
+static char said_older[300], said_grant[300];
+static int checkers = 1;
+#define HOST_HERE "1111111111111111111111111111111111111111111111111111111111111111"
+#define HOST_PHONE "2222222222222222222222222222222222222222222222222222222222222222"
+#define HOST_DESK "3333333333333333333333333333333333333333333333333333333333333333"
 static char said_set[300], said_password[300], said_remove[300], said_ask[300], asked[300];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
-	if (strncmp(line, "list login-certificate", 22u) != 0 && strncmp(line, "get setting ", 12u) != 0)
+	if (strncmp(line, "list login-", 11u) != 0 && strncmp(line, "get setting ", 12u) != 0
+	    && strncmp(line, "list sibling", 12u) != 0)
 		snprintf(asked, sizeof(asked), "%s", line);
 	if (silent)
 		return 0;
@@ -67,6 +72,22 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(said_older, sizeof(said_older), "%s", line);
 		older = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "list login-authority ", 21u)) {
+		if (checkers < 0)
+			return (size_t)snprintf(reply, cap, "error unknown\n");
+		return (size_t)snprintf(reply, cap,
+		                        checkers == 3   ? "ok 1 " HOST_PHONE ",away\n"
+		                        : checkers == 2 ? "ok 2 " HOST_PHONE ",answers " HOST_HERE ",here\n"
+		                                        : "ok 1 " HOST_HERE ",here\n");
+	}
+	if (!strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 " HOST_PHONE ",192.0.2.4:4000,paired,9,phone " HOST_DESK
+		                                    ",-,unpaired,-,desk\n");
+	if (!strncmp(line, "grant auth ", 11u)) {
+		snprintf(said_grant, sizeof(said_grant), "%s", line);
+		checkers = 2;
+		return (size_t)snprintf(reply, cap, "ok h01\n");
 	}
 	if (!strcmp(line, "list login printers"))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
@@ -187,6 +208,28 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && !v.turn_older() && v.turn_older()
 	              && !strcmp(said_older, "remove setting estate auth/method/network") && !v.older(),
 	      "older devices were not kept out");
+
+	/* WHO CHECKS THEM, sec 1754: one alone is warned of, and another let. */
+	CHECK(v.checkers() == QStringList({ "This device -- checks passwords", "phone -- does not", "desk -- does not" })
+	              && v.checkers_note().startsWith(QStringLiteral("Only one does. While it is off, nobody gets into network")),
+	      "the devices that check passwords were not shown, or one alone was not warned of");
+	CHECK(!v.let_check() && !said_grant[0], "a device was let check passwords with none chosen");
+	v.choose_checker(1);
+	CHECK(v.refresh() && !v.let_check() && !said_grant[0]
+	              && v.status().startsWith(QStringLiteral("Press it again: phone will keep")),
+	      "a device was let check passwords unasked, or the one chosen was lost across a refresh");
+	v.resize(320, 900);
+	fzn_test_shot(&v, "logins_view_checks");
+	CHECK(v.let_check() && !strcmp(said_grant, "grant auth network " HOST_PHONE)
+	              && v.checkers().contains(QStringLiteral("phone -- checks passwords")) && v.checkers_note().isEmpty(),
+	      "the device asked for twice was not let check passwords");
+	checkers = 3;
+	CHECK(v.refresh() && v.checkers().contains(QStringLiteral("phone -- checks passwords, but is away"))
+	              && v.checkers_note().startsWith(QStringLiteral("None of them can be reached")),
+	      "nobody there to check passwords was not said");
+	checkers = -1;
+	CHECK(v.refresh() && !v.status().contains(QStringLiteral("unknown")), "a node that cannot say who checks made the view fail");
+	checkers = 1;
 
 	/* KEPT ACROSS A HOST'S REFRESH: the row, and what is being typed. */
 	CHECK(v.devices().isEmpty(), "a removed login's devices were left on show");

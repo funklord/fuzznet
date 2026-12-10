@@ -365,12 +365,19 @@ def no_authority(socks, c_host):
 	if not got.startswith("ok refuse no%20password%20is%20kept%20here"):
 		raise failed("g: C, told to decide itself, read a password: %r" % got)
 	expect(socks["c"], "hc", "remove setting host auth/decide", "ok")
+	got = ask(socks["c"], "list login-authority network").split()
+	if c_host in " ".join(got) or not any(w.endswith(",answers") for w in got[2:]):
+		raise failed("g: who checks passwords was not said to C: %r" % (got,))
 	# GRANTED, it is sealed what it checks, the password as it was.
 	if not ask(socks["a"], "grant auth network " + c_host).startswith("ok h"):
 		raise failed("g: A's grant to C was refused")
 	until("g: C, granted, never decided itself",
 	      lambda: (lambda w: w[:2] == ["ok", "admit"] and w[4] == c_host)(ask(socks["c"], line).split()), 200.0)
 	# TAKEN BACK where a login goes: nothing is left to check.
+	# WHO CHECKS, as C sees it (sec 1754).
+	got = ask(socks["c"], "list login-authority network").split()
+	if got[:1] != ["ok"] or c_host + ",here" not in got or len(got) - 2 != int(got[1]) or int(got[1]) < 2:
+		raise failed("g: C's list of who checks passwords said %r" % (got,))
 	print("livecheck: g: a member that is no authority asked one that is, checked nothing itself, "
 	      "and once granted was sealed the password as it stood")
 

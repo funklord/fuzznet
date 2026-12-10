@@ -1961,6 +1961,20 @@ SABOTAGES = [
 		"what letting older devices in keeps is said before it is done -- sec 1753",
 	),
 	(
+		"logins-view-one-checker-unsaid",
+		"gui/logins_view.cpp",
+		"\t                       : n == 1 ? tr(\"Only one does.",
+		"\t                       : n == 0 ? tr(\"Only one does.",
+		"one device alone checking passwords is warned of -- sec 1754",
+	),
+	(
+		"logins-view-check-at-one-press",
+		"gui/logins_view.cpp",
+		"\tif (!m_again.confirmed(QStringLiteral(\"check \")",
+		"\tif (0 && !m_again.confirmed(QStringLiteral(\"check \")",
+		"a device is let check passwords at the second press -- sec 1754",
+	),
+	(
 		"auth-outside-garbled-admits",
 		"node/auth.c",
 		"\tif (!admit && !(n == 6u && !memcmp(w, \"refuse\", 6u)))\n\t\treturn 0;\n",

@@ -455,6 +455,7 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
                            size_t cap);
 static size_t auth_grant_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                                size_t cap);
+static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap);
 static int host_in_group(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_SUBJECT_LEN]);
@@ -781,6 +782,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = fzn_node_auth_local(&node_auth, origin, request, reply, reply_cap);
 	if (!n && node_auth.get)
 		n = auth_grant_local(origin, request, reply, reply_cap);
+	if (!n && node_auth.get)
+		n = authorities_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = fzn_meter_local(&traffic, origin, request, reply, reply_cap);
 	if (!n)
@@ -11995,15 +11998,31 @@ static int seal_group(const uint8_t group[FZN_SUBJECT_LEN], const uint8_t *key, 
 	return 1;
 }
 
-/* THE AUTHORITIES FOR `audience`, this host last. */
-static size_t auth_authorities(void *ctx, const char *audience, size_t len,
-                               uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap)
+/* EVERY HOST HELD THAT MAY ANSWER by `answers`, this one last. */
+static size_t hosts_answering(const fzn_cap_id_t *answers, uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap)
 {
 	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
 	static size_t hosts_cap;
-	fzn_cap_id_t answers;
 	size_t n = 0, i, j;
 	long count;
+
+	if ((count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return 0;
+	for (i = 0; i < (size_t)count && n < cap; i++) {
+		for (j = 0; j < n; j++)
+			if (memcmp(out[j], hosts[i], FZN_PUBKEY_LEN) == 0)
+				break;
+		if (j == n && fzn_node_apply_holds(&node_apply, hosts[i], answers) && host_stands(hosts[i]))
+			memcpy(out[n++], hosts[i], FZN_PUBKEY_LEN);
+	}
+	return n;
+}
+
+/* THE AUTHORITIES FOR `audience` a question is asked of. */
+static size_t auth_authorities(void *ctx, const char *audience, size_t len,
+                               uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap)
+{
+	fzn_cap_id_t answers;
 
 	(void)ctx;
 	if (!node_apply.store || !node_settings.id || !cap
@@ -12014,16 +12033,7 @@ static size_t auth_authorities(void *ctx, const char *audience, size_t len,
 		memcpy(out[0], node_settings.id->pubkey, FZN_PUBKEY_LEN);
 		return 1;
 	}
-	if ((count = sealing_hosts(&hosts, &hosts_cap)) < 0)
-		return 0;
-	for (i = 0; i < (size_t)count && n < cap; i++) {
-		for (j = 0; j < n; j++)
-			if (memcmp(out[j], hosts[i], FZN_PUBKEY_LEN) == 0)
-				break;
-		if (j == n && fzn_node_apply_holds(&node_apply, hosts[i], &answers) && host_stands(hosts[i]))
-			memcpy(out[n++], hosts[i], FZN_PUBKEY_LEN);
-	}
-	return n;
+	return hosts_answering(&answers, out, cap);
 }
 
 static int auth_seals(void)
@@ -27103,6 +27113,56 @@ static int auth_outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_a
 		(void)snprintf(v->why, sizeof(v->why), "the outside authority did not answer");
 	}
 	return 1;
+}
+
+/* `list login-authority AUDIENCE`, sec 1754: who checks its passwords, and
+ * whether each is there to. */
+static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char WORD[] = "login-authority ";
+	static uint8_t hosts[64][FZN_PUBKEY_LEN];
+	const char *audience = (const char *)request->arg + sizeof(WORD) - 1u;
+	fzn_cap_id_t answers;
+	size_t len, n, i, j, at;
+
+	if (request->parsed != FZN_VERB_LIST || !request->arg || request->arg_len < sizeof(WORD) - 2u
+	    || memcmp(request->arg, WORD, sizeof(WORD) - 2u) != 0
+	    || (request->arg_len >= sizeof(WORD) - 1u && request->arg[sizeof(WORD) - 2u] != ' '))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied the logins are this host's user's\n");
+	len = request->arg_len >= sizeof(WORD) - 1u ? request->arg_len - (sizeof(WORD) - 1u) : 0u;
+	if (!fzn_node_auth_audience_ok(audience, len))
+		return (size_t)snprintf(reply, cap, "malformed list login-authority AUDIENCE\n");
+	if (!node_apply.store || !node_settings.id || !auth_answer_capability(NULL, audience, len, &answers))
+		return (size_t)snprintf(reply, cap, "error this node knows no capability\n");
+	n = hosts_answering(&answers, hosts, sizeof(hosts) / sizeof(hosts[0]));
+	if (cap < 16u + n * (2u * FZN_PUBKEY_LEN + 10u))
+		return (size_t)snprintf(reply, cap, "error too many to say\n");
+	at = (size_t)snprintf(reply, cap, "ok %zu", n);
+	for (i = 0; i < n; i++) {
+		const char *how = "unmet";
+
+		if (!memcmp(hosts[i], node_settings.id->pubkey, FZN_PUBKEY_LEN))
+			how = "here";
+		for (j = 0; loop_pulls && loop_npulls && j < *loop_npulls; j++)
+			if (!memcmp(loop_pulls[j].pairing.node, hosts[i], FZN_PUBKEY_LEN)) {
+				const size_t m = call_memory_of(hosts[i]);
+
+				how = call_gone(j)
+				                      || (call_memory[m].away
+				                          && mono_ms() - call_memory[m].away < CALL_AWAY_MS)
+				              ? "away"
+				              : "answers";
+				break;
+			}
+		reply[at++] = ' ';
+		for (j = 0; j < FZN_PUBKEY_LEN; j++, at += 2u)
+			fzn_hex_byte(hosts[i][j], reply + at);
+		at += (size_t)snprintf(reply + at, cap - at, ",%s", how);
+	}
+	at += (size_t)snprintf(reply + at, cap - at, "\n");
+	return at;
 }
 
 /* `grant login AUDIENCE KEY` and `grant auth AUDIENCE KEY`, sec 1737: the

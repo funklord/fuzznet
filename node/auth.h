@@ -105,7 +105,11 @@
  *                         `kept` (this estate's logins) or `outside`; DECIDER the deciding host's key; WHY
  *                         and ATTRIBUTES escaped, `-` when empty.
  *
- * fuzznetd adds, beside these, `grant login AUDIENCE KEY` and `grant auth
+ * fuzznetd adds, beside these, `list login-authority AUDIENCE`: `ok N`, then
+ * HOST,HOW per authority it knows of, HOW `here`, `answers`, `away` (it
+ * answered none of the last asks), or `unmet` (never reached from here) --
+ * so an operator sees that one laptop switched off keeps every password
+ * out. And `grant login AUDIENCE KEY` and `grant auth
  * AUDIENCE KEY` (a root's, one hop each) and the `auth` procedure a relay
  * asks (stage 2, fzn_node_auth_decide).
  *

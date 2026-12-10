@@ -42,12 +42,13 @@ int fzn_node_permit_judged_under(fzn_verb_t verb, const char **subject, size_t *
 {
 	static const char LOGIN[] = "login", PASSWORD[] = "login-password",
 	                  CERTIFICATE[] = "login-certificate", AUTH[] = "auth",
-	                  RETENTION[] = "retention";
+	                  RETENTION[] = "retention", AUTHORITY[] = "login-authority";
 
 	if (!subject || !*subject || !n)
 		return 0;
 	if ((*n == sizeof(PASSWORD) - 1u && !memcmp(*subject, PASSWORD, *n))
-	    || (*n == sizeof(CERTIFICATE) - 1u && !memcmp(*subject, CERTIFICATE, *n))) {
+	    || (*n == sizeof(CERTIFICATE) - 1u && !memcmp(*subject, CERTIFICATE, *n))
+	    || (*n == sizeof(AUTHORITY) - 1u && !memcmp(*subject, AUTHORITY, *n))) {
 		*subject = LOGIN;
 		*n = sizeof(LOGIN) - 1u;
 	}

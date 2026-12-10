@@ -26,6 +26,11 @@
 #define ROLE_ATTRIBUTES (Qt::UserRole + 1)
 /* A DEVICE'S ITEM its certificate's SHA-256, whole. */
 #define ROLE_PRINT (Qt::UserRole)
+/* A device that checks passwords, or could: its key is ROLE_PRINT, with its
+ * name and whether it does. */
+#define ROLE_DEVICE (Qt::UserRole + 1)
+#define ROLE_CHECKS (Qt::UserRole + 2)
+#define CHECKERS_MAX 64u
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -89,6 +94,28 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	dev_col->addWidget(m_device_remove);
 	m_devices_box->hide();
 
+	/* WHO CHECKS THE PASSWORDS, sec 1754. */
+	m_checks_box = new QWidget(this);
+	auto *checks_label = fzn_plain_label(tr("Your devices that check these passwords"), m_checks_box);
+	checks_label->setWordWrap(true);
+	m_checks = new QListWidget(m_checks_box);
+	m_checks->setAccessibleName(tr("Your devices, and which of them check passwords"));
+	m_checks->setWordWrap(true);
+	m_checks->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_checks->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+	m_checks->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+	m_checks_note = fzn_plain_label(m_checks_box);
+	m_checks_note->setWordWrap(true);
+	m_let_check = new QPushButton(tr("Let it check passwords too..."), m_checks_box);
+	m_let_check->setEnabled(false);
+	auto *checks_col = new QVBoxLayout(m_checks_box);
+	checks_col->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+	checks_col->addWidget(checks_label);
+	checks_col->addWidget(m_checks);
+	checks_col->addWidget(m_checks_note);
+	checks_col->addWidget(m_let_check);
+	m_checks_box->hide();
+
 	m_save = new QPushButton(tr("Save"), this);
 	m_save->setAccessibleName(tr("Save the login"));
 	m_remove = new QPushButton(tr("Remove"), this);
@@ -131,12 +158,20 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addLayout(acts);
 	col->addWidget(m_status);
 	col->addWidget(m_devices_box);
+	col->addWidget(m_checks_box);
 
 	connect(m_list, &QListWidget::currentRowChanged, [this](int row) { choose(row); });
 	fzn_choose_on_accessible_select(m_list, nullptr);
 	connect(m_devices, &QListWidget::currentRowChanged,
 	        [this](int row) { m_device_remove->setEnabled(row >= 0); });
 	fzn_choose_on_accessible_select(m_devices, nullptr);
+	connect(m_checks, &QListWidget::currentRowChanged, [this](int row) {
+		QListWidgetItem *item = row >= 0 ? m_checks->item(row) : nullptr;
+
+		m_let_check->setEnabled(item && !item->data(ROLE_CHECKS).toBool());
+	});
+	fzn_choose_on_accessible_select(m_checks, nullptr);
+	connect(m_let_check, &QPushButton::clicked, [this]() { let_check(); });
 	connect(m_device_remove, &QPushButton::clicked, [this]() { remove_device(); });
 	connect(m_audience, &QLineEdit::editingFinished, [this]() {
 		m_chosen.clear();
@@ -226,6 +261,7 @@ bool fzn_logins_view::refresh()
 		m_older_taken = known && taken;
 		m_older->setText(m_older_taken ? tr("Stop letting older devices in...") : tr("Let older devices in..."));
 	}
+	show_checkers(audience);
 	m_remove->setEnabled(m_list->currentItem() && m_list->currentItem()->isSelected());
 	m_status->setText(count ? QString() : tr("Nobody may log in to %1 yet.")
 	                                              .arg(QString::fromUtf8(audience)));
@@ -399,6 +435,106 @@ bool fzn_logins_view::remove()
 	m_status->setText(tr("%1 may no longer log in to %2.").arg(principal, QString::fromUtf8(audience)));
 	return true;
 }
+
+void fzn_logins_view::show_checkers(const QByteArray &audience)
+{
+	fzn_rpc_login_authority_t who[CHECKERS_MAX];
+	auto *hosts = new fzn_rpc_sibling_list_resp_t;
+	size_t n = 0, i, j, there = 0;
+	const bool known = fzn_rpc_login_authorities(&m_rpc->c, audience.constData(), who, CHECKERS_MAX, &n) == FZN_RPC_OK;
+	const QString name = QString::fromUtf8(audience);
+
+	m_checks_box->setVisible(known);
+	if (!known || fzn_rpc_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK)
+		hosts->count = 0;
+	{
+		const QSignalBlocker quiet(m_checks);
+		fzn_keep_place kept(m_checks, 0, ROLE_PRINT);
+		const auto add = [this](const QString &device, const uint8_t *key, int how) {
+			auto *item = new QListWidgetItem(
+			        (how == FZN_RPC_LOGIN_AWAY     ? tr("%1 -- checks passwords, but is away")
+			         : how == FZN_RPC_LOGIN_UNMET  ? tr("%1 -- checks passwords, not met yet")
+			         : how                         ? tr("%1 -- checks passwords")
+			                                       : tr("%1 -- does not"))
+			                .arg(device),
+			        m_checks);
+			item->setData(ROLE_PRINT, QByteArray((const char *)key, 32));
+			item->setData(ROLE_DEVICE, device);
+			item->setData(ROLE_CHECKS, how != 0);
+		};
+
+		m_checks->clear();
+		for (i = 0; i < n; i++) {
+			there += who[i].how == FZN_RPC_LOGIN_HERE || who[i].how == FZN_RPC_LOGIN_ANSWERS;
+			if (who[i].how == FZN_RPC_LOGIN_HERE)
+				add(tr("This device"), who[i].host, who[i].how);
+		}
+		for (j = 0; j < hosts->count; j++) {
+			const fzn_rpc_sibling_entry_t *h = &hosts->entries[j];
+			int how = 0;
+
+			if (h->unlinked)
+				continue;
+			for (i = 0; i < n; i++)
+				if (!memcmp(who[i].host, h->host_pubkey, 32))
+					how = who[i].how;
+			add(h->name_len ? QString::fromUtf8(h->name, (int)h->name_len)
+			                : QString::fromLatin1(QByteArray((const char *)h->host_pubkey, 8).toHex()),
+			    h->host_pubkey, how);
+		}
+	}
+	m_let_check->setVisible(m_checks->count() > (int)n);
+	{
+		QListWidgetItem *item = m_checks->currentItem();
+
+		m_let_check->setEnabled(item && item->isSelected() && !item->data(ROLE_CHECKS).toBool());
+	}
+	m_checks_note->setText(!there   ? tr("None of them can be reached now, so nobody gets into %1 by a password.").arg(name)
+	                       : n == 1 ? tr("Only one does. While it is off, nobody gets into %1 by a password.").arg(name)
+	                                : QString());
+	m_checks_note->setVisible(!m_checks_note->text().isEmpty());
+	delete hosts;
+}
+
+void fzn_logins_view::choose_checker(int row) { m_checks->setCurrentRow(row); }
+
+bool fzn_logins_view::let_check()
+{
+	QListWidgetItem *item = m_checks->currentItem();
+	const QByteArray audience = audience_of(m_audience).toUtf8();
+	const QString name = QString::fromUtf8(audience);
+
+	if (!item || item->data(ROLE_CHECKS).toBool()) {
+		m_status->setText(tr("Choose a device that does not check passwords yet."));
+		return false;
+	}
+	const QString device = item->data(ROLE_DEVICE).toString();
+	const QByteArray key = item->data(ROLE_PRINT).toByteArray();
+	if (!m_again.confirmed(QStringLiteral("check ") + name + QLatin1Char(' ') + QString::fromLatin1(key.toHex()))) {
+		m_status->setText(tr("Press it again: %1 will keep what it takes to check passwords for %2. Choose a "
+		                     "device that is always on and stays where it is.")
+		                          .arg(device, name));
+		return false;
+	}
+	if (fzn_rpc_login_grant(&m_rpc->c, audience.constData(), (const uint8_t *)key.constData(), 1) != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	m_status->setText(tr("%1 will check passwords for %2 in a moment.").arg(device, name));
+	return true;
+}
+
+QStringList fzn_logins_view::checkers() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_checks->count(); i++)
+		out << m_checks->item(i)->text();
+	return out;
+}
+
+QString fzn_logins_view::checkers_note() const { return m_checks_note->text(); }
 
 bool fzn_logins_view::turn_older()
 {

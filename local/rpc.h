@@ -1147,6 +1147,19 @@ int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]);
  * it, sealed to the hosts that decide, from the next time it is set. */
 int fzn_rpc_login_form(fzn_rpc_t *c, const char *audience, const char *form, int *taken);
 int fzn_rpc_login_form_set(fzn_rpc_t *c, const char *audience, const char *form, int take);
+/* WHO CHECKS AN AUDIENCE'S PASSWORDS (fuzznet sec 1754): its authorities, and
+ * whether each is there to. With one alone, nobody gets in by a password
+ * while it is off; `fzn_rpc_login_grant`'s `may_answer` makes another. */
+#define FZN_RPC_LOGIN_HERE 1	/* this host */
+#define FZN_RPC_LOGIN_ANSWERS 2
+#define FZN_RPC_LOGIN_AWAY 3	/* it answered none of the last asks */
+#define FZN_RPC_LOGIN_UNMET 4	/* never reached from this host */
+typedef struct fzn_rpc_login_authority {
+	uint8_t host[32];
+	int how;
+} fzn_rpc_login_authority_t;
+int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_authority_t *rows, size_t cap,
+                              size_t *count);
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer);
 int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
                       const char *password, int *admit, char *why, size_t why_cap);

@@ -87944,3 +87944,25 @@ over ten lengths and three scripts, each bit of the answer, what is no
 UTF-8. `auth_test` (185), `login_wire`'s vectors (8), `logins_view_test`
 (30), `live_auth` a5 and g, the second across two hosts. Sabotage: nine
 entries.
+
+## 1754. Who checks the passwords, and whether they are there, 2026-12-10
+
+netcfgd's question once passwords were always sealed (sec 1752): where the
+only authority is a root's laptop, and that is switched off, nobody gets
+in by a password, and nothing said so beforehand.
+
+**`list login-authority AUDIENCE`** answers `ok N`, then HOST,HOW each:
+`here`, `answers`, `away` (as calls and rounds found it), or `unmet`, never
+reached from this host. A permit on `login` covers it.
+
+**The logins view** lists a person's devices and which of them check
+passwords, warns where only one does or none can be reached, and lets
+another one do it: `grant auth` (sec 1737) at the second press, the first
+saying that it should be one that is always on and stays where it is. A
+grant is a root's to make, so elsewhere the node's refusal is shown.
+
+**Not built:** taking it back from one device alone. Voting it out of the
+estate does, and its boxes go with it.
+
+**Tests:** `logins_view_test` (36), `permit_test` (45), `live_auth` g: a
+member seeing who checks before and after it is granted. Sabotage: two.
