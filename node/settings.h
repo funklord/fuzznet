@@ -97,6 +97,9 @@ typedef struct fzn_node_settings {
 	 * value unopened. */
 	size_t (*unseal)(void *ctx, const uint8_t *value, size_t len, uint8_t *out, size_t cap);
 	void *unseal_ctx;
+	/* A VALUE NO VERB SHOWS, sec 1752: 1 for a key whose value `get setting
+	 * here` refuses to say, opened or not. NULL for none. */
+	int (*withheld)(const uint8_t *key, size_t key_len);
 	/* A PERSON WROTE AN ESTATE CELL by `set setting` or `remove setting`, sec
 	 * 895: `value` NULL for a clear, `seen` and `seen_by` the setting in force
 	 * before it, 0 and NULL for none. What this node's own code writes is not

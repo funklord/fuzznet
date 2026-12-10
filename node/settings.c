@@ -1220,6 +1220,8 @@ static size_t get_here(const fzn_node_settings_t *ns, const uint8_t *key, size_t
 	fzn_scope_t scope;
 	int whole = 0, k, here;
 
+	if (ns->withheld && ns->withheld(key, key_len))
+		return say(reply, cap, FZN_REPLY_DENIED, "a login's secret is never shown");
 	here = fzn_node_settings_here(ns, key, key_len, value, &value_len, &rank, &scope, about);
 	if (here < 0)
 		return say(reply, cap, FZN_REPLY_ERROR, "the value is sealed to a key this host lacks");

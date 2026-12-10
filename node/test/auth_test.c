@@ -210,39 +210,68 @@ static fzn_node_auth_t auth;
 /* What another host decides with: the same logins, every host holds them. */
 static fzn_node_auth_t other;
 
-/* THIS HOST'S SEALED CELLS, stage 5: what was sealed to the group while
- * this host is in it, opened; nothing while it is not. */
+/* THIS HOST'S SEALED CELLS, sec 1752, opened; nothing of them is here while
+ * this host is no authority. */
 static struct {
 	char key[80];
 	uint8_t value[100];
 	size_t len;
-} sealed_cells[8];
-static int member_here = 1, sealed_n;
-static char sealed_group[40];
+} sealed_cells[CELLS];
+static int authority_here = 1, sealed_n;
+static const char *seal_refuses;
+static size_t authorities_n;
+static uint8_t authority[4][32];
 
-static const char *seal(void *ctx, const char *group, const char *key, size_t key_len,
-                        const uint8_t *value, size_t len, size_t *sealed)
+static int sealed_at(const char *key, size_t key_len)
 {
 	int i;
 
-	(void)ctx;
-	*sealed = 0;
-	snprintf(sealed_group, sizeof(sealed_group), "%s", group);
-	if (len > 76u)
-		return "a sealed value is at most 76 bytes";
-	if (!member_here)
-		return NULL;
-	*sealed = 1;
 	for (i = 0; i < sealed_n; i++)
 		if (strlen(sealed_cells[i].key) == key_len && !memcmp(sealed_cells[i].key, key, key_len))
-			break;
-	if (i == sealed_n && sealed_n < 8)
-		sealed_n++;
+			return i;
+	return -1;
+}
+
+static const char *seal(void *ctx, const char *key, size_t key_len, const uint8_t *value, size_t len)
+{
+	int i = sealed_at(key, key_len);
+
+	(void)ctx;
+	if (seal_refuses)
+		return seal_refuses;
+	if (len > 76u)
+		return "a sealed value is at most 76 bytes";
+	if (i < 0 && sealed_n == CELLS)
+		return "the fixture is full";
+	if (i < 0)
+		i = sealed_n++;
 	memcpy(sealed_cells[i].key, key, key_len);
 	sealed_cells[i].key[key_len] = '\0';
 	memcpy(sealed_cells[i].value, value, len);
 	sealed_cells[i].len = len;
 	return NULL;
+}
+
+static const char *unseal(void *ctx, const char *key, size_t key_len)
+{
+	int i = sealed_at(key, key_len);
+
+	(void)ctx;
+	if (i >= 0)
+		sealed_cells[i] = sealed_cells[--sealed_n];
+	return NULL;
+}
+
+static size_t authorities(void *ctx, const char *audience, size_t len, uint8_t (*out)[32], size_t cap)
+{
+	size_t i;
+
+	(void)ctx;
+	(void)audience;
+	(void)len;
+	for (i = 0; i < authorities_n && i < cap; i++)
+		memcpy(out[i], authority[i], 32);
+	return i;
 }
 
 static int here(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
@@ -258,12 +287,11 @@ static int here(void *ctx, const char *key, size_t key_len, uint8_t *value, size
 		return 1;
 	}
 	/* THE HOST'S OWN CELL FIRST, then the estate's. */
-	for (i = 0; member_here && i < sealed_n; i++)
-		if (strlen(sealed_cells[i].key) == key_len && !memcmp(sealed_cells[i].key, key, key_len)) {
-			memcpy(value, sealed_cells[i].value, sealed_cells[i].len);
-			*value_len = sealed_cells[i].len;
-			return 1;
-		}
+	if (authority_here && (i = sealed_at(key, key_len)) >= 0) {
+		memcpy(value, sealed_cells[i].value, sealed_cells[i].len);
+		*value_len = sealed_cells[i].len;
+		return 1;
+	}
 	return get(NULL, key, key_len, value, value_len);
 }
 
@@ -367,6 +395,9 @@ int main(void)
 	auth.verifier_make = make;
 	auth.verifier_check = check;
 	auth.decided = decided;
+	auth.here = here;
+	auth.seal = seal;
+	auth.unseal = unseal;
 	auth.hash = &hash;
 	auth.self = self;
 
@@ -415,7 +446,7 @@ int main(void)
 	      "a login for one audience admitted to another");
 	CHECK(said("set login network login:carol", "ok\n")
 	              && said("ask login network password login:carol x",
-	                      "ok refuse no%20password%20is%20set%20for%20that%20principal "
+	                      "ok refuse no%20password%20is%20kept%20here%20for%20that%20principal "
 	                      "1111111111111111111111111111111111111111111111111111111111111111\n"),
 	      "a login with no password was not refused as such");
 
@@ -606,42 +637,87 @@ int main(void)
 		CHECK(said("ask login network password login:dave pw", want), "a k past the hosts' count was taken");
 		decide_value[0] = '\0';
 	}
-	/* STAGE 5: A VERIFIER SEALED to the deciding hosts' group. */
-	/* FIRST UNSEALED, so the sealed write must clear what the estate held. */
-	CHECK(said("set login network login:frank", "ok\n") && said("set login-password login:frank old", "ok\n"),
-	      "fixture: frank unsealed");
-	auth.seal = seal;
-	CHECK(put(NULL, "auth/seal", 9u, 1, (const uint8_t *)"deciders", 8u) == NULL
-	              && said("set login-password login:frank fr4nk", "ok\n") && sealed_n == 1
-	              && !strcmp(sealed_group, "deciders") && sealed_cells[0].len <= 76u,
-	      "a password was not sealed to the group auth/seal names, inside a sealed value");
+	/* ALWAYS SEALED, sec 1752: kept nowhere else, and shown by no verb. */
 	{
 		char key[80];
 		uint8_t value[300];
 		size_t len = 0;
+		int n = sealed_n;
 
-		(void)snprintf(key, sizeof(key), "%s", sealed_cells[0].key);
-		CHECK(!get(NULL, key, strlen(key), value, &len), "a sealed password was left in the estate's cell");
+		CHECK(said("set login network login:frank", "ok\n") && said("set login-password login:frank fr4nk", "ok\n")
+		              && sealed_n == n + 1 && sealed_cells[n].len <= 76u,
+		      "a password was not sealed, inside a sealed value");
+		(void)snprintf(key, sizeof(key), "%s", sealed_cells[n].key);
+		CHECK(!get(NULL, key, strlen(key), value, &len), "a password's verifier was left where every host reads it");
+		CHECK(fzn_node_auth_secret_key((const uint8_t *)key, strlen(key))
+		              && !fzn_node_auth_secret_key((const uint8_t *)"auth/login/network/0", 20u),
+		      "a verifier's key was not a secret's, or a login's was");
+		/* KEPT IN THE CLEAR FROM BEFORE, the next password clears it. */
+		CHECK(put(NULL, key, strlen(key), 1, (const uint8_t *)"a2$old", 6u) == NULL
+		              && said("set login-password login:frank fr4nk", "ok\n")
+		              && !get(NULL, key, strlen(key), value, &len),
+		      "a verifier kept in the clear outlived a new password");
+		(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", self_hex);
+		CHECK(said("ask login network password login:frank fr4nk", want),
+		      "an authority did not check a password sealed to it");
+		seal_refuses = "a login's secrets are a root's or an admin's device's to set";
+		CHECK(said("set login-password login:frank x",
+		           "error a login's secrets are a root's or an admin's device's to set\n")
+		              && said("ask login network password login:frank fr4nk", want),
+		      "a password not sealed was said to be kept, or took the old one");
+		seal_refuses = NULL;
 	}
-	(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", self_hex);
-	CHECK(said("ask login network password login:frank fr4nk", want),
-	      "a deciding host did not check a password sealed to it");
-	member_here = 0;
-	(void)snprintf(want, sizeof(want), "ok refuse no%%20password%%20is%%20set%%20for%%20that%%20principal %s\n",
-	               self_hex);
-	CHECK(said("ask login network password login:frank fr4nk", want),
-	      "a host outside the group read a password sealed to it");
-	CHECK(said("set login-password login:frank x", "error no host of deciders could be sealed to\n"),
-	      "a password sealed to nobody was said to be kept");
-	/* NOBODY TO TAKE IT FROM: the removal stands, as netcfgd relies on. */
-	CHECK(said("remove login-password login:nobody", "ok\n"),
-	      "a password removed where the group has no hosts was refused");
-	member_here = 1;
-	CHECK(said("remove login-password login:frank", "ok\n")
-	              && said("ask login network password login:frank fr4nk", want),
-	      "a sealed password taken away still let in");
-	(void)put(NULL, "auth/seal", 9u, 0, NULL, 0);
-	auth.seal = NULL;
+	/* A HOST THAT IS NO AUTHORITY, sec 1752: it asks one, and `local` has
+	 * only itself to ask. */
+	{
+		char ha[65];
+
+		hex(ha, host_a);
+		authority_here = 0;
+		memcpy(authority[0], host_a, 32);
+		authorities_n = 1;
+		auth.authorities = authorities;
+		decide_value[0] = '\0';
+		relayed = 0;
+		authority_here = 1; /* the fixture's A reads the same cells */
+		(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", ha);
+		CHECK(said("ask login network password login:frank fr4nk", want) && relayed == 1,
+		      "a host that is no authority did not ask the one there is");
+		CHECK(fzn_node_auth_relays(&auth, (const uint8_t *)"network password login:x y", 26u)
+		              && !fzn_node_auth_relays(&auth, (const uint8_t *)"network certificate ab", 22u),
+		      "a password's question was not seen to be asked elsewhere, or a certificate's was");
+		authority_here = 0;
+		(void)snprintf(decide_value, sizeof(decide_value), "local");
+		(void)snprintf(want, sizeof(want),
+		               "ok refuse no%%20password%%20is%%20kept%%20here%%20for%%20that%%20principal %s\n", self_hex);
+		CHECK(said("ask login network password login:frank fr4nk", want),
+		      "a host that is no authority read a password");
+		/* NO AUTHORITY ANSWERS: said so, for a made-up name too. */
+		decide_value[0] = '\0';
+		silent_a = 1;
+		heard = clock_ms;
+		(void)snprintf(want, sizeof(want),
+		               "ok refuse too%%20few%%20deciders%%20answered%%20(0%%20of%%201%%2c%%201%%20needed) %s\n", self_hex);
+		CHECK(said("ask login network password login:frank fr4nk", want)
+		              && said("ask login network password login:zzz fr4nk", want),
+		      "with no authority to be reached, a refusal blamed the password, or told a name");
+		silent_a = 0;
+		authority_here = 1;
+		authorities_n = 0;
+		memcpy(authority[0], self, 32);
+		authorities_n = 1;
+		relayed = 0;
+		(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", self_hex);
+		CHECK(said("ask login network password login:frank fr4nk", want) && !relayed,
+		      "an authority asked another");
+		auth.authorities = NULL;
+		CHECK(said("remove login-password login:frank", "ok\n")
+		              && said("remove login-password login:nobody", "ok\n"),
+		      "a password taken away, or one never set, was refused");
+		(void)snprintf(want, sizeof(want),
+		               "ok refuse no%%20password%%20is%%20kept%%20here%%20for%%20that%%20principal %s\n", self_hex);
+		CHECK(said("ask login network password login:frank fr4nk", want), "a password taken away still let in");
+	}
 
 	/* WRONG PASSWORDS COUNTED: ten checked, then refused unchecked. */
 	{
@@ -714,7 +790,7 @@ int main(void)
 		CHECK(said("ask login network password login:nobody x", want) && hashed == 10,
 		      "only a real name was made to wait, which tells the two apart");
 		(void)snprintf(want, sizeof(want),
-		               "ok refuse no%%20password%%20is%%20set%%20for%%20that%%20principal %s\n", self_hex);
+		               "ok refuse no%%20password%%20is%%20kept%%20here%%20for%%20that%%20principal %s\n", self_hex);
 		CHECK(said("ask login network password login:jo x", want) && hashed == 11,
 		      "a name with no password was refused sooner than one with");
 		/* GUESSED AT THROUGH ONE HOST, let in through another. */
@@ -912,7 +988,7 @@ int main(void)
 		CHECK(said("remove login network login:kim", "ok\n") && said("set login network login:kim", "ok\n")
 		              && said("ask login network certificate " PHONE, nobody),
 		      "a removed person's certificate came back with their name");
-		(void)snprintf(want, sizeof(want), "ok refuse no%%20password%%20is%%20set%%20for%%20that%%20principal %s\n",
+		(void)snprintf(want, sizeof(want), "ok refuse no%%20password%%20is%%20kept%%20here%%20for%%20that%%20principal %s\n",
 		               self_hex);
 		CHECK(said("ask login network password login:kim pw", want), "a removed person's password came back with their name");
 		(void)snprintf(want, sizeof(want), "ok admit login:ivy kept %s vlan=5\n", self_hex);

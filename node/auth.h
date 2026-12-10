@@ -38,12 +38,17 @@
  * estate's configuration.
  *   auth/login/AUDIENCE/ID   PRINCIPAL [ATTRIBUTES], both %XX escaped
  *   auth/password/ID         a verifier the `verifier` ops made and read;
- *                            where the estate's `auth/seal` names a group,
- *                            sealed to that group's hosts instead (sec 874)
- *                            and read as the value in force here, `-` for
- *                            a password taken away
+ *                            ALWAYS SEALED (the holder, 2026-12-10) to each
+ *                            of the principal's AUTHORITIES, in that host's
+ *                            own cell, and shown by no verb; `-` for a
+ *                            password taken away
  *   auth/certificate/PRINT   SHA256 PRINCIPAL [LABEL]: whose a certificate
  *                            is, PRINT the first 24 digits of its SHA-256
+ * AN AUTHORITY FOR AN AUDIENCE is a host that holds its ANSWER capability,
+ * fzn_node_auth_capability's: a root's host, and each one a root gave it
+ * by `grant auth AUDIENCE KEY`. A principal's authorities are those of every
+ * audience they have a login to. No other host can check a password, or be
+ * made to guess at one: it asks an authority.
  * ID is 24 hex digits of a hash of the principal. ATTRIBUTES are the
  * consumer's, carried and never read here (property 2): a zone, a VLAN, a
  * session's length.
@@ -162,7 +167,7 @@ typedef struct fzn_node_auth_verdict {
  * words tell them which names exist. */
 #define FZN_AUTH_WHY_WRONG "wrong password"
 #define FZN_AUTH_WHY_NOBODY "no login for that principal"
-#define FZN_AUTH_WHY_UNSET "no password is set for that principal"
+#define FZN_AUTH_WHY_UNSET "no password is kept here for that principal"
 
 /* THE QUESTION, as the outside seam receives it. */
 typedef struct fzn_node_auth_question {
@@ -306,15 +311,18 @@ typedef struct fzn_node_auth {
 	/* When K deciders last answered this host, kept by the caller: the
 	 * start of the offline bound (stage 2). May be NULL, as `now_ms`. */
 	uint64_t *heard_ms;
-	/* SEAL `value` to each host of group `group` under `key`, stage 5:
-	 * NULL with `*sealed` the hosts it was sealed to (0 when the group has
-	 * none), else the refusal's words. Used when
-	 * the estate's `auth/seal` names a group, so a password's verifier is
-	 * opened only by the hosts that decide, and by a root's or an admin's,
-	 * which keep every sealed value's copy (sec 880).
-	 * NULL: never sealed. */
-	const char *(*seal)(void *ctx, const char *group, const char *key, size_t key_len,
-	                    const uint8_t *value, size_t len, size_t *sealed);
+	/* SEAL `value` under `key` (`auth/password/ID`) to each of the
+	 * principal's authorities, and keep what a later one is sealed it from:
+	 * NULL, or the refusal's words. NULL: this host seals nothing, so it
+	 * sets no password. */
+	const char *(*seal)(void *ctx, const char *key, size_t key_len, const uint8_t *value, size_t len);
+	/* TAKE AWAY what `seal` put anywhere under `key`: NULL, also where there
+	 * was nothing, or the refusal's words. */
+	const char *(*unseal)(void *ctx, const char *key, size_t key_len);
+	/* THE AUTHORITIES FOR `audience` this host knows of, itself among them,
+	 * into `hosts`: how many, at most `cap`. NULL: this host decides. */
+	size_t (*authorities)(void *ctx, const char *audience, size_t len,
+	                      uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t cap);
 	/* The counts above, the caller's, zeroed at first. NULL or no
 	 * `now_ms`: nothing is counted. */
 	fzn_node_auth_guess_t *guesses;
@@ -369,7 +377,12 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
  * DECIDE `question` WHERE THIS HOST'S CONFIGURATION SAYS, stage 2 of sec
  * 1737 -- the relay, and k of n. `auth/decide`, read by `here`:
  *
- *   absent or `local`        this host decides, fzn_node_auth_decide_here
+ *   absent                   this host decides, fzn_node_auth_decide_here;
+ *                            but a PASSWORD where it is no authority for the
+ *                            audience is asked of those that are, the first
+ *                            to answer deciding
+ *   local                    this host decides, passwords too, which only an
+ *                            authority can
  *   HOST... [k=K]            each HOST, 64 hex digits, asked in turn, this
  *                            host deciding here where it is one; in an order
  *                            the principal's hash gives, the same wherever
@@ -382,7 +395,7 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
  *                            count. A setting's value holds three keys; the
  *                            same key twice is out of shape
  *   group=NAME [k=K]         the hosts of group NAME instead (sec 868), at
- *                            most 16 of them; fewer than K, refused
+ *                            most 64 of them; fewer than K, refused
  *
  * A HOST IS ASKED ONLY WHILE IT HOLDS the audience's ANSWER capability
  * (`answer_capability` and `holds`, property 5). The question carries the
@@ -397,6 +410,10 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
  * removed while the deciders cannot be reached is still admitted here at
  * most that long after K last answered. Past it, refused.
  *
+ * A PASSWORD CHECKED AND WRONG ENDS IT, whatever K: every authority holds
+ * the same verifier, so the next would say the same for another 0.1 s and
+ * count the guess again.
+ *
  * A BUSY DECIDER IS NOT A PARTITION: the next is asked, and where K cannot
  * be had for it the answer is `busy`, never this host's own copy -- or
  * whoever floods a decider could have a login it has withdrawn let in.
@@ -404,9 +421,12 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
                          fzn_node_auth_verdict_t *verdict);
 
-/* WHETHER `auth/decide` NAMES OTHER HOSTS, so that a question asked here is
- * relayed. */
-int fzn_node_auth_relays(const fzn_node_auth_t *auth);
+/* WHETHER THE QUESTION `line` (`ask login`'s words after those two) would be
+ * asked of other hosts. */
+int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_t len);
+
+/* WHETHER `key` NAMES A LOGIN'S SECRET, opened for a check and never shown. */
+int fzn_node_auth_secret_key(const uint8_t *key, size_t len);
 
 /* THE QUESTION AS A LINE, what `ask login` takes after its audience-first
  * words: `AUDIENCE password PRINCIPAL PASSWORD`, `AUDIENCE key KEYHEX` or

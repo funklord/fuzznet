@@ -6,14 +6,17 @@ One store, a root's, stopped once and started again.
     a  a login kept for `login:alice`, a user with nothing in fuzznet, with
        a password and attributes: admitted with them, refused for a wrong
        password and for another audience, each decision in the log and the
-       password nowhere in it nor in the settings; a misspelt `auth/seal`,
-       `auth/offline` or `auth/decide` refused as it is written; her
+       password nowhere in it nor in the settings; a misspelt
+       `auth/offline` or `auth/decide` refused as it is written; the password
+       kept only sealed, and shown by no verb (sec 1752); her
        phone's certificate, by its SHA-256, admitting her until taken away
     a1 a login changed four times, removed and given again, back to back,
        and 150 added and removed: each is so when `ok` says it (sec 1747)
     a3 a wrong password takes as long for a real name, one with no
        password and a made-up one; and 8 s of made-up logins without a pause
        are mostly told `busy`, other verbs answered between (sec 1750)
+    a4 a password's verifier kept in the clear, as a node before kept it, is
+       sealed within the minute, the password as it was (sec 1752)
     a2 the same by `fuzznet login-*`, where its path is given (sec 1745)
     b  this host's own key, the root's, holds every capability, so it is
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
@@ -28,11 +31,11 @@ One store, a root's, stopped once and started again.
     d1 B made an admin: the login it sets is removed at A, the root, and
        goes everywhere, and B is told whose word stands
     e  B started again and named, by A, the estate's deciding group, which
-       A's `auth/decide` now names instead of B's key;
-       `auth/seal` names it, and erin's new password is sealed to B: A
-       holds only a box and no verifier, B admits erin for A with the new
-       password, and A asked to decide itself cannot
-
+       A's `auth/decide` now names instead of B's key; erin's new password
+       is in no cell but in a box, and B admits erin for A with it
+    g  C, a third host and no authority, asks one for erin's password and
+       cannot check it itself; granted `auth network`, it is sealed the
+       password as it stands and decides (sec 1752)
     f  a third host, C, joined and then switched off, so A's rounds wait on
        it: for 50 s every login asked at A is still B's to decide, and none
        is refused for want of asking; a call of B's procedure is answered
@@ -61,9 +64,11 @@ from live_trim import ask as ask_once, failed  # noqa: E402
 from live_lean import joined  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 1040.0
+live_trim.DEADLINE = time.monotonic() + 1340.0
 
 PASSWORD = "correct%20horse"
+# `old pw` at 16 KiB, as `set login-password` made one before sec 1752.
+OLD_VERIFIER = "a2$16$2$AQIDAAAAAAAAAAAAAAAAAA$uIMM4V2d5TVNxLOTrbNvtSiU2G-iqZxM"
 
 
 def ask(sock, line):
@@ -91,6 +96,8 @@ def flooded(sock):
 			if not got.startswith("ok refuse"):
 				raise failed("a3: %s's wrong password was answered %r" % (who, got))
 			times.append(time.monotonic() - t)
+	# THE FASTEST is what a check costs; the rest is the machine.
+	least = min(min(times) for times in took.values())
 	took = {who: sorted(times)[3] for who, times in took.items()}
 	if min(took.values()) < 0.6 * max(took.values()):
 		raise failed("a3: the clock tells a real name from a made-up one: %r" % took)
@@ -102,9 +109,9 @@ def flooded(sock):
 		ask_once(sock, "get prekey")
 		other = max(other, time.monotonic() - t)
 	checked = asked - busy
-	if not busy or checked * took["real"] > 0.65 * 8.0 + 1.0:
+	if not busy or checked * least > 0.65 * 8.0 + 1.0:
 		raise failed("a3: %d of %d made-up logins in 8 s were checked, at %.3f s each"
-		             % (checked, asked, took["real"]))
+		             % (checked, asked, least))
 	got = ask(sock, "ask login network password login:real pw")
 	if not got.startswith("ok admit"):
 		raise failed("a3: after the flood, a right password was answered %r" % got)
@@ -196,8 +203,13 @@ def two_ranks(scratch, socks, b_host):
 def command_line(fuzznet, sock):
 	"""Phase a2, sec 1745: logins by the command line, a password by a pipe."""
 	def run(args, said=None):
-		return subprocess.run([fuzznet] + args + ["--node-socket", sock], input=said,
-		                      capture_output=True, text=True, timeout=20)
+		for _ in range(20):
+			got = subprocess.run([fuzznet] + args + ["--node-socket", sock], input=said,
+			                     capture_output=True, text=True, timeout=20)
+			if got.returncode != 3:	# 3: too busy to try, sec 1750
+				break
+			time.sleep(0.5)
+		return got
 
 	printed = "5a" * 32
 	for args, said, code, want in (
@@ -251,7 +263,59 @@ def until(what, test, within):
 			return got
 		if time.monotonic() > end:
 			raise failed(what)
-		time.sleep(1.0)
+		time.sleep(2.0)
+
+
+def sealed_only(phase, sock):
+	"""NO VERIFIER IN THE CLEAR, and none shown by the verb that opens boxes."""
+	settings = all_settings(sock)
+	if "a2$" in settings or "argon2id$" in settings or "auth/password/" not in settings:
+		raise failed("%s: a verifier in the clear, or none kept: %r" % (phase, settings[:400]))
+	keys = [k for k in settings.replace(" ", ",").split(",") if "auth/password/" in k]
+	if len(set(k.split("auth/password/")[0] for k in keys)) != 2:
+		raise failed("%s: not a box and its copy: %r" % (phase, keys))
+	for key in keys:
+		got = ask(sock, "get setting here " + key)
+		if not got.startswith("denied "):
+			raise failed("%s: %s was shown: %r" % (phase, key, got[:40]))
+
+
+def sealed_since(sock):
+	"""Phase a4, sec 1752: a verifier kept in the clear by the node before."""
+	expect(sock, "a4", "set login network login:olda", "ok")
+	key = [w for w in all_settings(sock).split() if "login:olda" in w][0].split(",")[2]
+	expect(sock, "a4", "set setting estate auth/password/%s %s" % (key.split("/")[-1], OLD_VERIFIER), "ok")
+	got = ask(sock, "ask login network password login:olda old%20pw")
+	if not got.startswith("ok admit"):
+		raise failed("a4: a password kept in the clear was not checked: %r" % got)
+	until("a4: a verifier kept in the clear was never sealed", lambda: "a2$" not in all_settings(sock), 100.0)
+	got = ask(sock, "ask login network password login:olda old%20pw")
+	if not got.startswith("ok admit"):
+		raise failed("a4: sealed, a password from before was refused: %r" % got)
+	expect(sock, "a4", "remove login network login:olda", "ok")
+	print("livecheck: a4: a password kept in the clear was sealed as it stood, and still lets in")
+
+
+def no_authority(socks, c_host):
+	"""Phase g, sec 1752: C, a member, checks no password and asks who may."""
+	line = "ask login network password login:erin n3w%20pw"
+	got = until("g: C never had erin admitted by an authority",
+	            lambda: (lambda w: w if w[:2] == ["ok", "admit"] else None)(ask(socks["c"], line).split()), 200.0)
+	if got[4] == c_host:
+		raise failed("g: C, no authority, decided itself: %r" % (got,))
+	expect(socks["c"], "hc", "set setting host auth/decide local", "ok")
+	got = ask(socks["c"], line)
+	if not got.startswith("ok refuse no%20password%20is%20kept%20here"):
+		raise failed("g: C, told to decide itself, read a password: %r" % got)
+	expect(socks["c"], "hc", "remove setting host auth/decide", "ok")
+	# GRANTED, it is sealed what it checks, the password as it was.
+	if not ask(socks["a"], "grant auth network " + c_host).startswith("ok h"):
+		raise failed("g: A's grant to C was refused")
+	until("g: C, granted, never decided itself",
+	      lambda: (lambda w: w[:2] == ["ok", "admit"] and w[4] == c_host)(ask(socks["c"], line).split()), 200.0)
+	# TAKEN BACK where a login goes: nothing is left to check.
+	print("livecheck: g: a member that is no authority asked one that is, checked nothing itself, "
+	      "and once granted was sealed the password as it stood")
 
 
 def gone_host(run, scratch, dirs, socks, started, port, b_host):
@@ -268,6 +332,7 @@ def gone_host(run, scratch, dirs, socks, started, port, b_host):
 	c_host = ask(socks["c"], "get identity").split()[1]
 	until("f: A never reached C", lambda: ask(socks["a"], "rrpc jobs at " + c_host).startswith("ok"),
 	      200.0)
+	no_authority(socks, c_host)
 	started["c"].stop()
 	del started["c"]
 	asked, longest, end = 0, 0.0, time.monotonic() + 50.0
@@ -374,12 +439,9 @@ def two_hosts(run, scratch, sock_dir):
 		      200.0)
 		expect(socks["a"], "ha", "set setting host=%s group/member deciders" % b_host, "ok")
 		expect(socks["a"], "ha", "set setting host auth/decide group=deciders", "ok")
-		expect(socks["a"], "ha", "set setting estate auth/seal deciders", "ok")
-		until("e: erin's password was never sealed to B",
+		until("e: erin's new password was refused",
 		      lambda: ask(socks["a"], "set login-password login:erin n3w%20pw") == "ok", 120.0)
-		settings = all_settings(socks["a"])
-		if "a2$" in settings or "argon2id$" in settings or "box:" not in settings:
-			raise failed("e: A holds a verifier, or no box: %r" % settings[:400])
+		sealed_only("e", socks["a"])
 
 		def b_admits():
 			w = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
@@ -389,13 +451,9 @@ def two_hosts(run, scratch, sock_dir):
 		got = ask(socks["b"], "set login-password login:erin other")
 		if not got.startswith("error a device of a higher rank"):
 			raise failed("e: an admin sealing over the root's password was told %r" % got)
+		print("livecheck: e: a password sealed to its authorities: held only in boxes, and B "
+		      "admits by its own")
 		gone_host(run, scratch, dirs, socks, started, port, b_host)
-		expect(socks["a"], "ha", "set setting host auth/decide local", "ok")
-		got = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
-		if got[:3] != ["ok", "refuse", "no%20password%20is%20set%20for%20that%20principal"]:
-			raise failed("e: A decided by a password it holds only boxed: %r" % (got,))
-		print("livecheck: e: a password sealed to the deciding group: A holds a box, B admits "
-		      "by it, and A cannot")
 	finally:
 		for v in started.values():
 			v.stop()
@@ -446,8 +504,7 @@ def main(argv):
 			settings = all_settings(sock)
 			if "horse" in log or "horse" in settings:
 				raise failed("a: the password was written down")
-			if "a2$" not in settings:
-				raise failed("a: no verifier is kept among the settings")
+			sealed_only("a", sock)
 			printed = certificate_print(scratch)
 			expect(sock, "s", "set login-certificate login:alice %s alice's phone" % printed, "ok")
 			got = ask(sock, "ask login network certificate " + printed).split()
@@ -457,7 +514,7 @@ def main(argv):
 			got = ask(sock, "ask login network certificate " + printed).split()
 			if got[:2] != ["ok", "refuse"]:
 				raise failed("a: a certificate taken away still admitted: %r" % (got,))
-			for bad in ("estate auth/seal two words", "estate auth/offline 1week",
+			for bad in ("estate auth/offline 1week",
 			            "host auth/decide nonsense", "host auth/decide %s %s" % (host, host)):
 				got = ask(sock, "set setting " + bad)
 				if not got.startswith("malformed"):
@@ -467,6 +524,7 @@ def main(argv):
 
 			said_is_so(sock)
 			flooded(sock)
+			sealed_since(sock)
 			if len(argv) == 3:
 				command_line(os.path.abspath(argv[2]), sock)
 

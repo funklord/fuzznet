@@ -192,8 +192,6 @@ static void test_the_logins(void)
 	CHECK(takes("auth/offline", "1d") && takes("auth/offline", "0s") && takes("auth/offline", "90m")
 	              && !takes("auth/offline", "00s") && !takes("auth/offline", "1week") && !takes("auth/offline", "d"),
 	      "an offline bound is not checked as its reader reads it");
-	CHECK(takes("auth/seal", "deciders") && !takes("auth/seal", "two words") && !takes("auth/seal", "a/b"),
-	      "a sealing group's name is not checked");
 	CHECK(takes("auth/password/00", "a2$1$1$x$y"), "a password's own cell is not declared");
 	/* TWO WORDS PAST ITS PREFIX, so no family's instance: undeclared. */
 	CHECK(!fzn_node_schema_find(NULL, B("auth/login/network/00")), "a login's cell was answered as another's");

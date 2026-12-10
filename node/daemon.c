@@ -4022,6 +4022,11 @@ static int object_round_due;
 #define FZND_NEWS_ROUND_GAP_S 3u
 #define FZND_NEWS_FOLLOWUPS_MAX 6u
 static int news_round_due;
+/* A LATER AUTHORITY, sec 1752, is looked for this many passes 3 s apart and
+ * not at the next minute: a login or a grant was just written here, and a
+ * grant counts some seconds after it is made. */
+#define SEALED_SOON 4
+static int sealed_due;
 static unsigned news_followups;
 /* PAIRED AT THIS ROUND'S START, sec 1353: its grants step pushes as for a
  * pairing of its own. */
@@ -4289,6 +4294,7 @@ static const char *auth_put(void *ctx, const char *key, size_t key_len, int set,
 		 * round: a login taken away is refused where it is asked about
 		 * once that host has been told. */
 		news_round_due = 1;
+		sealed_due = SEALED_SOON;
 	}
 	if (!set && (!auth_standing(key, key_len, had, &had_len) || auth_gone(had, had_len)))
 		return NULL;
@@ -4334,44 +4340,13 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 	return 1;
 }
 
-/* WHETHER WHAT THIS HOST JUST SEALED is what stands in each cell, sec 1747: a
- * higher rank's box over it is another password, or none. */
-static int auth_sealed_stands(const char *group, const char *key, size_t key_len);
-
-/* SEALED TO A GROUP'S HOSTS, stage 5: as `set sealed group=NAME` is, so a
- * verifier is judged, sealed and copied exactly as any sealed value. */
-static const char *auth_seal(void *ctx, const char *group, const char *key, size_t key_len,
-                             const uint8_t *value, size_t len, size_t *sealed_n)
-{
-	static char why[160];
-	char line[64u + FZN_SETTING_KEY_MAX + 3u * FZN_SETTING_VALUE_MAX], reply[256];
-	fzn_request_t request;
-	size_t n, w = 0;
-	unsigned long sealed = 0;
-	int k;
-
-	(void)ctx;
-	k = snprintf(line, sizeof(line), "set sealed group=%s %.*s ", group, (int)key_len, key);
-	if (k < 0 || (size_t)k >= sizeof(line)
-	    || fzn_escape(value, len, line + k, sizeof(line) - (size_t)k - 1u, &w) != len
-	    || !fzn_vocabulary_split((const uint8_t *)line, (size_t)k + w, &request))
-		return "the password does not fit a sealed value";
-	n = sealed_local(FZN_ORIGIN_SAME_USER, &request, reply, sizeof(reply));
-	fzn_wipe(line, sizeof(line));
-	if (!n || n >= sizeof(reply))
-		return "the sealed values did not answer";
-	reply[n] = '\0';
-	if (sscanf(reply, "ok %lu", &sealed) == 1) {
-		*sealed_n = (size_t)sealed;
-		return auth_sealed_stands(group, key, key_len)
-		               ? NULL
-		               : "a device of a higher rank has the last word on it: change it there";
-	}
-	while (n && reply[n - 1u] == '\n')
-		reply[--n] = '\0';
-	(void)snprintf(why, sizeof(why), "%.159s", reply);
-	return why;
-}
+/* A LOGIN'S SECRETS SEALED TO ITS AUTHORITIES, sec 1752: defined with the
+ * sealed values, below. */
+static const char *auth_seal(void *ctx, const char *key, size_t key_len, const uint8_t *value,
+                             size_t len);
+static const char *auth_unseal(void *ctx, const char *key, size_t key_len);
+static size_t auth_authorities(void *ctx, const char *audience, size_t len,
+                               uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap);
 
 /* THE HOSTS OF A GROUP THAT DECIDE, stage 2: this one first, which answers
  * without a hop; the rest as `set sealed` would choose them (`sealable`),
@@ -11101,6 +11076,8 @@ int fzn_daemon_setting_here(const uint8_t *key, size_t key_len, uint8_t *value, 
 	if (!serving_state || following_dir || !node_settings.store || !node_settings.id || !key
 	    || !value || !len || !fzn_setting_key_ok(key, key_len))
 		return 0;
+	if (node_settings.withheld && node_settings.withheld(key, key_len))
+		return -1;
 	here = fzn_node_settings_here(&node_settings, key, key_len, got, &got_len, &rank, &scope,
 	                              about);
 	if (here <= 0)
@@ -11761,44 +11738,127 @@ static long sealing_hosts(uint8_t (**hosts)[FZN_PUBKEY_LEN], size_t *cap)
 	return (long)count;
 }
 
+/* THE AUTHORITIES AS A GROUP, sec 1752: a login's secrets are sealed values
+ * of this one, so they are copied, handed on and renewed for a later member
+ * as any group's are (secs 875, 880). Nobody joins it by `group/member`: a
+ * host is in it, for one login's key, while it holds the answer capability
+ * for an audience that login is to. */
+#define AUTH_GROUP "fuzznet.auth"
+static int auth_group_is(const uint8_t group[FZN_SUBJECT_LEN])
+{
+	static const uint8_t ID[FZN_SUBJECT_LEN] = AUTH_GROUP;
+
+	return memcmp(group, ID, FZN_SUBJECT_LEN) == 0;
+}
+
+/* EVERY LOGIN KEPT, its ID and the capability that answers for its audience:
+ * read once for all the hosts and keys a seal or a tick looks at. */
+#define AUTH_ID_LEN 24u
+static struct auth_login {
+	uint8_t id[AUTH_ID_LEN];
+	fzn_cap_id_t answers;
+} *auth_logins;
+static size_t n_auth_logins, auth_logins_cap;
+static int auth_logins_short;
+
+static void auth_login_seen(void *ctx, const char *key, size_t key_len, const uint8_t *value,
+                            size_t value_len)
+{
+	const size_t head = sizeof("auth/login/") - 1u;
+	fzn_cap_id_t answers;
+
+	(void)ctx;
+	(void)value;
+	(void)value_len;
+	if (key_len <= head + 1u + AUTH_ID_LEN || key[key_len - AUTH_ID_LEN - 1u] != '/'
+	    || !auth_answer_capability(NULL, key + head, key_len - head - 1u - AUTH_ID_LEN, &answers))
+		return;
+	if (!heap_room((void **)&auth_logins, &auth_logins_cap, n_auth_logins + 1u, sizeof(*auth_logins))) {
+		auth_logins_short = 1;
+		return;
+	}
+	memcpy(auth_logins[n_auth_logins].id, key + key_len - AUTH_ID_LEN, AUTH_ID_LEN);
+	auth_logins[n_auth_logins++].answers = answers;
+}
+
+static int auth_logins_read(void)
+{
+	n_auth_logins = 0;
+	auth_logins_short = 0;
+	return auth_each(NULL, "auth/login/", sizeof("auth/login/") - 1u, auth_login_seen, NULL)
+	       && !auth_logins_short;
+}
+
+/* ITS OWN STANDING HOLDS NOW: what a grant outlives where a device is
+ * revoked. */
+static int host_stands(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	fzn_setting_rank_t rank;
+
+	return fzn_node_apply_rank(&node_apply, host, FZN_SCOPE_HOST, host, &rank) == 1;
+}
+
+/* WHETHER `host` IS AN AUTHORITY for the login `key` ends in, by
+ * `auth_logins` as last read. */
+static int auth_authority(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *key, size_t key_len)
+{
+	size_t i;
+
+	if (!key || key_len < AUTH_ID_LEN || !host_stands(host))
+		return 0;
+	for (i = 0; i < n_auth_logins; i++)
+		if (!memcmp(auth_logins[i].id, key + key_len - AUTH_ID_LEN, AUTH_ID_LEN)
+		    && fzn_node_apply_holds(&node_apply, host, &auth_logins[i].answers))
+			return 1;
+	return 0;
+}
+
+/* A LOGIN'S SECRET BY ITS KEY, its copy's `sealed/GROUP/KEY` too, which this
+ * host opens as well (`node_settings.withheld`). */
+static int auth_withheld(const uint8_t *key, size_t key_len)
+{
+	const uint8_t *slash;
+
+	if (key_len > 7u && !memcmp(key, "sealed/", 7u)
+	    && (slash = memchr(key + 7, '/', key_len - 7u)) != NULL) {
+		key_len -= (size_t)(slash + 1 - key);
+		key = slash + 1;
+	}
+	return fzn_node_auth_secret_key(key, key_len);
+}
+
+/* WHETHER ANY LOGIN IS KEPT for the ID `key` ends in. */
+static int auth_id_kept(const uint8_t *key, size_t key_len)
+{
+	size_t i;
+
+	for (i = 0; key_len >= AUTH_ID_LEN && i < n_auth_logins; i++)
+		if (!memcmp(auth_logins[i].id, key + key_len - AUTH_ID_LEN, AUTH_ID_LEN))
+			return 1;
+	return 0;
+}
+
 /* A HOST A SECRET MAY BE SEALED TO, sec 879: one in `group` by a
  * `group/member` an admin or a root stands behind, whose own standing holds
  * now. A host's own word puts it in a group for what it reads (sec 868), and
  * is no reason to hand it a secret: any device could say it. And a prekey
  * and a membership outlive a revocation -- a stolen device's are still held,
  * and what was set for it still reads -- so neither says it stands. */
-static int sealable(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_SUBJECT_LEN])
+static int sealable(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_SUBJECT_LEN],
+                    const uint8_t *key, size_t key_len)
 {
 	static const char MEMBER[] = "group/member";
 	uint8_t names[FZN_SETTING_VALUE_MAX];
 	size_t len = 0;
 	fzn_setting_rank_t rank;
 
+	if (auth_group_is(group))
+		return auth_authority(host, key, key_len);
 	return host_in_group(host, group)
 	       && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)MEMBER,
 	                                sizeof(MEMBER) - 1u, names, &len, &rank)
 	       && rank >= FZN_SETTING_RANK_ADMIN
 	       && fzn_node_apply_rank(&node_apply, host, FZN_SCOPE_HOST, host, &rank) == 1;
-}
-
-static int auth_sealed_stands(const char *group, const char *key, size_t key_len)
-{
-	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
-	static size_t hosts_cap;
-	uint8_t id[FZN_SUBJECT_LEN], setter[FZN_PUBKEY_LEN];
-	uint64_t version;
-	long count, i;
-
-	if (!fzn_scope_group_id((const uint8_t *)group, strlen(group), id)
-	    || (count = sealing_hosts(&hosts, &hosts_cap)) < 0)
-		return 0;
-	for (i = 0; i < count; i++)
-		if (sealable(hosts[i], id)
-		    && fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_HOST, hosts[i],
-		                                     (const uint8_t *)key, key_len, &version, setter)
-		    && memcmp(setter, node_settings.id->pubkey, FZN_PUBKEY_LEN) != 0)
-			return 0;
-	return 1;
 }
 
 static size_t auth_group_hosts(void *ctx, const char *name, size_t len,
@@ -11820,7 +11880,7 @@ static size_t auth_group_hosts(void *ctx, const char *name, size_t len,
 		for (j = 0; j < n; j++)
 			if (memcmp(out[j], hosts[i], FZN_PUBKEY_LEN) == 0)
 				break;
-		if (j == n && sealable(hosts[i], group))
+		if (j == n && sealable(hosts[i], group, NULL, 0))
 			memcpy(out[n++], hosts[i], FZN_PUBKEY_LEN);
 	}
 	return n;
@@ -11885,6 +11945,171 @@ static size_t copy_handed_on(const uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t coun
 	return n;
 }
 
+/* SEALED TO EACH OF `group`'s HOSTS, and the copies kept under `copy`: 1 with
+ * how many and how many had no prekey here, 0 where the hosts could not be
+ * listed, -1 where this node may not write their cells. */
+static int seal_group(const uint8_t group[FZN_SUBJECT_LEN], const uint8_t *key, size_t key_len,
+                      const uint8_t *copy, size_t copy_len, const uint8_t *value, size_t value_len,
+                      size_t *sealed, size_t *missing)
+{
+	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
+	static size_t hosts_cap;
+	fzn_setting_rank_t own_rank;
+	long count;
+	size_t i;
+
+	*sealed = *missing = 0;
+	if ((count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return 0;
+	for (i = 0; i < (size_t)count; i++) {
+		size_t j;
+		int r;
+
+		for (j = 0; j < i; j++)
+			if (memcmp(hosts[j], hosts[i], FZN_PUBKEY_LEN) == 0)
+				break;
+		if (j < i || !sealable(hosts[i], group, key, key_len))
+			continue;
+		r = seal_to(hosts[i], key, key_len, value, value_len);
+		if (r < 0)
+			return -1;
+		if (r)
+			(*sealed)++;
+		else
+			(*missing)++;
+	}
+	/* AND THE COPIES, for a member that comes later: this host's, and those
+	 * of the hosts that could serve it once this one is gone. */
+	(void)seal_to(node_settings.id->pubkey, copy, copy_len, value, value_len);
+	if (sealing_rank(node_settings.id->pubkey, &own_rank))
+		(void)copy_handed_on((const uint8_t (*)[FZN_PUBKEY_LEN])hosts, (size_t)count, copy,
+		                     copy_len, value, value_len, own_rank, 1);
+	journal_pushed = 1;
+	return 1;
+}
+
+/* THE AUTHORITIES FOR `audience`, this host last. */
+static size_t auth_authorities(void *ctx, const char *audience, size_t len,
+                               uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap)
+{
+	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
+	static size_t hosts_cap;
+	fzn_cap_id_t answers;
+	size_t n = 0, i, j;
+	long count;
+
+	(void)ctx;
+	if (!node_apply.store || !node_settings.id || !cap
+	    || !auth_answer_capability(NULL, audience, len, &answers))
+		return 0;
+	/* THIS HOST ITSELF, asked first: the commonest, and no list read. */
+	if (fzn_node_apply_holds(&node_apply, node_settings.id->pubkey, &answers)) {
+		memcpy(out[0], node_settings.id->pubkey, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	if ((count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return 0;
+	for (i = 0; i < (size_t)count && n < cap; i++) {
+		for (j = 0; j < n; j++)
+			if (memcmp(out[j], hosts[i], FZN_PUBKEY_LEN) == 0)
+				break;
+		if (j == n && fzn_node_apply_holds(&node_apply, hosts[i], &answers) && host_stands(hosts[i]))
+			memcpy(out[n++], hosts[i], FZN_PUBKEY_LEN);
+	}
+	return n;
+}
+
+static int auth_seals(void)
+{
+	fzn_setting_rank_t rank;
+
+	return contact_id && contact_id->agree_secret && contact_aead_ops && contact_rng_ops
+	       && node_apply.store && node_settings.id && sealing_rank(node_settings.id->pubkey, &rank);
+}
+
+static const char *auth_seal(void *ctx, const char *key, size_t key_len, const uint8_t *value,
+                             size_t len)
+{
+	static const uint8_t GROUP[FZN_SUBJECT_LEN] = AUTH_GROUP;
+	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
+	static size_t hosts_cap;
+	const uint8_t *k = (const uint8_t *)key;
+	uint8_t copy[FZN_SETTING_KEY_MAX], setter[FZN_PUBKEY_LEN];
+	size_t copy_len, sealed, missing;
+	uint64_t version;
+	long count, i;
+	int r;
+
+	(void)ctx;
+	if (!auth_seals())
+		return "a login's secrets are a root's or an admin's device's to set";
+	if (len > FZND_SEALED_MAX || !(copy_len = sealed_copy_key(GROUP, k, key_len, copy)))
+		return "the password does not fit a sealed value";
+	if (!auth_logins_read())
+		return "the logins could not be read";
+	r = seal_group(GROUP, k, key_len, copy, copy_len, value, len, &sealed, &missing);
+	if (r <= 0)
+		return r ? "a login's secrets are a root's or an admin's device's to set"
+		         : "the hosts could not be listed";
+	/* WHAT STANDS IN EACH CELL, sec 1747: a higher rank's box over this one
+	 * is another password, or none. */
+	if ((count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return "the hosts could not be listed";
+	for (i = 0; i < count; i++)
+		if (auth_authority(hosts[i], k, key_len)
+		    && fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_HOST, hosts[i], k, key_len,
+		                                     &version, setter)
+		    && memcmp(setter, node_settings.id->pubkey, FZN_PUBKEY_LEN) != 0)
+			return "a device of a higher rank has the last word on it: change it there";
+	news_round_due = 1;
+	return NULL;
+}
+
+/* A HOST'S CELL OF `key` EMPTIED: its clear, and where a lower rank's still
+ * stands beneath, `-` over it, as `auth_put` does. 1, also where it held
+ * nothing; 0 where a higher rank's stands. */
+static int host_cell_emptied(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *key, size_t key_len)
+{
+	uint8_t had[FZN_SETTING_VALUE_MAX];
+	size_t had_len = 0;
+	fzn_setting_rank_t rank;
+	int pass;
+
+	for (pass = 0; pass < 3; pass++) {
+		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, key, key_len, had, &had_len,
+		                           &rank)
+		    || auth_gone(had, had_len))
+			return 1;
+		if (pass < 2
+		    && fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, host, key, key_len, pass,
+		                               pass ? (const uint8_t *)"-" : NULL, pass ? 1u : 0u)
+		               != FZN_NODE_SETTINGS_OK)
+			return 0;
+		journal_pushed = 1;
+	}
+	return 0;
+}
+
+static const char *auth_unseal(void *ctx, const char *key, size_t key_len)
+{
+	static const uint8_t GROUP[FZN_SUBJECT_LEN] = AUTH_GROUP;
+	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
+	static size_t hosts_cap;
+	uint8_t copy[FZN_SETTING_KEY_MAX];
+	const size_t copy_len = sealed_copy_key(GROUP, (const uint8_t *)key, key_len, copy);
+	long count, i;
+
+	(void)ctx;
+	if (!node_apply.store || !node_settings.id || (count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return "the hosts could not be listed";
+	for (i = 0; i < count; i++)
+		if (!host_cell_emptied(hosts[i], (const uint8_t *)key, key_len)
+		    || (copy_len && !host_cell_emptied(hosts[i], copy, copy_len)))
+			return "a device of a higher rank has the last word on it: change it there";
+	news_round_due = 1;
+	return NULL;
+}
+
 /* `set sealed group=NAME KEY VALUE`, sec 874: VALUE sealed to each host of
  * the group -- by its `group/member`, this host among them -- and written
  * into that host's own cell of KEY, which only that host opens; `get
@@ -11895,14 +12120,10 @@ static size_t copy_handed_on(const uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t coun
 static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap)
 {
-	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
-	static size_t hosts_cap;
 	const uint8_t *at = request->arg, *w, *key;
-	size_t left = request->arg_len, w_len, key_len, value_len = 0, i, sealed = 0, missing = 0,
-	       copy_len;
+	size_t left = request->arg_len, w_len, key_len, value_len = 0, sealed = 0, missing = 0, copy_len;
 	uint8_t group[FZN_SUBJECT_LEN], value[FZN_SETTING_VALUE_MAX], copy[FZN_SETTING_KEY_MAX];
-	fzn_setting_rank_t own_rank;
-	long count;
+	int r;
 
 	if (request->parsed != FZN_VERB_SET || !at || !next_word(&at, &left, &w, &w_len) || w_len != 6u
 	    || memcmp(w, "sealed", 6u) != 0)
@@ -11913,8 +12134,8 @@ static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	    || !node_apply.store || !node_settings.id)
 		return (size_t)snprintf(reply, cap, "unsupported this node seals nothing\n");
 	if (!next_word(&at, &left, &w, &w_len) || w_len <= 6u || memcmp(w, "group=", 6u) != 0
-	    || !fzn_scope_group_id(w + 6, w_len - 6u, group) || !next_word(&at, &left, &key, &key_len)
-	    || !fzn_setting_key_ok(key, key_len))
+	    || !fzn_scope_group_id(w + 6, w_len - 6u, group) || auth_group_is(group)
+	    || !next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
 		return (size_t)snprintf(reply, cap, "malformed set sealed group=NAME KEY VALUE\n");
 	if (!(copy_len = sealed_copy_key(group, key, key_len, copy)))
 		return (size_t)snprintf(reply, cap, "malformed the group's name and the key together "
@@ -11928,37 +12149,62 @@ static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	if (value_len > FZND_SEALED_MAX)
 		return (size_t)snprintf(reply, cap, "malformed a sealed value is at most %u bytes\n",
 		                        (unsigned)FZND_SEALED_MAX);
-	if ((count = sealing_hosts(&hosts, &hosts_cap)) < 0)
-		return (size_t)snprintf(reply, cap, "error the hosts could not be listed\n");
-	for (i = 0; i < (size_t)count; i++) {
-		size_t j;
-		int r;
-
-		for (j = 0; j < i; j++)
-			if (memcmp(hosts[j], hosts[i], FZN_PUBKEY_LEN) == 0)
-				break;
-		if (j < i || !sealable(hosts[i], group))
-			continue;
-		r = seal_to(hosts[i], key, key_len, value, value_len);
-		if (r < 0) {
-			fzn_wipe(value, sizeof(value));
-			return (size_t)snprintf(reply, cap, "denied sealing writes other hosts' cells, a "
-			                                    "root's or an admin's\n");
-		}
-		if (r)
-			sealed++;
-		else
-			missing++;
-	}
-	/* AND THE COPIES, for a member that comes later: this host's, and those
-	 * of the hosts that could serve it once this one is gone. */
-	(void)seal_to(node_settings.id->pubkey, copy, copy_len, value, value_len);
-	if (sealing_rank(node_settings.id->pubkey, &own_rank))
-		(void)copy_handed_on((const uint8_t (*)[FZN_PUBKEY_LEN])hosts, (size_t)count, copy,
-		                     copy_len, value, value_len, own_rank, 1);
+	r = seal_group(group, key, key_len, copy, copy_len, value, value_len, &sealed, &missing);
 	fzn_wipe(value, sizeof(value));
-	journal_pushed = 1;
+	if (!r)
+		return (size_t)snprintf(reply, cap, "error the hosts could not be listed\n");
+	if (r < 0)
+		return (size_t)snprintf(reply, cap, "denied sealing writes other hosts' cells, a root's or "
+		                                    "an admin's\n");
 	return (size_t)snprintf(reply, cap, "ok %zu %zu\n", sealed, missing);
+}
+
+/* THE KEYS A TICK LOOKS AT, gathered before any is written. */
+static struct sealed_copy {
+	uint8_t key[FZN_SETTING_KEY_MAX];
+	size_t key_len;
+} *sealed_copies;
+static size_t n_sealed_copies, sealed_copies_cap;
+
+/* A VERIFIER KEPT IN THE CLEAR, from before passwords were always sealed:
+ * sealed to its authorities as it is, so nobody sets theirs again, and the
+ * estate's cell then cleared. By a host whose word stands over that cell's. */
+static void auth_unsealed_one(void *ctx, const fzn_setting_t *st, fzn_setting_rank_t rank)
+{
+	(void)ctx;
+	(void)rank;
+	if (st->scope != FZN_SCOPE_ESTATE || !st->set || auth_gone(st->value, st->value_len)
+	    || !fzn_node_auth_secret_key(st->key, st->key_len)
+	    || !heap_room((void **)&sealed_copies, &sealed_copies_cap, n_sealed_copies + 1u,
+	                  sizeof(*sealed_copies)))
+		return;
+	memcpy(sealed_copies[n_sealed_copies].key, st->key, st->key_len);
+	sealed_copies[n_sealed_copies++].key_len = st->key_len;
+}
+
+static void auth_unsealed_kept(void)
+{
+	fzn_setting_rank_t own_rank, rank;
+	size_t c, n = 0;
+
+	n_sealed_copies = 0;
+	if (!node_settings.estate || !auth_seals() || !sealing_rank(node_settings.id->pubkey, &own_rank)
+	    || fzn_node_settings_each(&node_settings, auth_unsealed_one, NULL) != FZN_NODE_SETTINGS_OK)
+		return;
+	for (c = 0; c < n_sealed_copies; c++) {
+		const struct sealed_copy *one = &sealed_copies[c];
+		uint8_t value[FZN_SETTING_VALUE_MAX];
+		size_t len = 0;
+
+		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, one->key,
+		                           one->key_len, value, &len, &rank)
+		    || rank > own_rank || auth_seal(NULL, (const char *)one->key, one->key_len, value, len))
+			continue;
+		n += !auth_put(NULL, (const char *)one->key, one->key_len, 0, NULL, 0);
+	}
+	if (n)
+		say(FZN_ENTRY_NOTE, "auth", "%zu password(s) kept in the clear are now sealed to their "
+		                            "authorities", n);
 }
 
 /* A LATER MEMBER, secs 875 and 880: each minute, every copy this host holds
@@ -11968,11 +12214,6 @@ static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, ch
  * box is left alone. A copy put here by a lower rank than this host's is
  * not renewed from: this host's box would stand above that sealer's next
  * value. */
-static struct sealed_copy {
-	uint8_t key[FZN_SETTING_KEY_MAX];
-	size_t key_len;
-} *sealed_copies;
-static size_t n_sealed_copies, sealed_copies_cap;
 static size_t sealed_later;
 
 static void sealed_copy_seen(void *ctx, const fzn_setting_t *st, fzn_setting_rank_t rank)
@@ -11991,7 +12232,7 @@ static void sealed_copy_seen(void *ctx, const fzn_setting_t *st, fzn_setting_ran
 
 static void sealed_tick(void)
 {
-	static uint64_t last;
+	static uint64_t last, began;
 	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
 	static size_t hosts_cap;
 	uint64_t now = wall_clock();
@@ -11999,10 +12240,15 @@ static void sealed_tick(void)
 	fzn_setting_rank_t own_rank;
 	long count;
 
-	if (now < last + 60u || !contact_id || !contact_id->agree_secret || !contact_aead_ops
+	if ((now < last + 60u && !(sealed_due && now >= last + 3u)) || !contact_id || !contact_id->agree_secret || !contact_aead_ops
 	    || !contact_rng_ops || !node_apply.store || !node_settings.id || !node_settings.unseal)
 		return;
 	last = now;
+	if (!began)
+		began = now;
+	sealed_due -= sealed_due > 0;
+	auth_unsealed_kept();
+	(void)auth_logins_read();
 	n_sealed_copies = 0;
 	if (fzn_node_settings_each(&node_settings, sealed_copy_seen, NULL) != FZN_NODE_SETTINGS_OK
 	    || !n_sealed_copies || !sealing_rank(node_settings.id->pubkey, &own_rank)
@@ -12030,13 +12276,23 @@ static void sealed_tick(void)
 			uint8_t held[FZN_SETTING_VALUE_MAX];
 			size_t held_len = 0, key_len = rest - (size_t)(slash - k) - 1u;
 
-			if (!sealable(hosts[i], group)
+			/* NO LONGER AN AUTHORITY for it, sec 1752: its box is taken back,
+			 * from a host that may never read it again. Not while this node's
+			 * grants are still being read in after a start, when nobody holds
+			 * any. */
+			if (auth_group_is(group) && now > began + 300u && auth_id_kept(slash + 1, key_len)
+			    && !auth_authority(hosts[i], slash + 1, key_len)) {
+				(void)host_cell_emptied(hosts[i], slash + 1, key_len);
+				continue;
+			}
+			if (!sealable(hosts[i], group, slash + 1, key_len)
 			    || fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[i], slash + 1,
 			                             key_len, held, &held_len, &rank))
 				continue;
 			if (seal_to(hosts[i], slash + 1, key_len, value, value_len) > 0) {
 				sealed_later++;
 				journal_pushed = 1;
+				news_round_due = 1;
 				say(FZN_ENTRY_NOTE, "node/sealed", "a sealed %.*s reached a later member "
 				    "%02x%02x%02x%02x", (int)key_len, (const char *)(slash + 1), hosts[i][0],
 				    hosts[i][1], hosts[i][2], hosts[i][3]);
@@ -26748,7 +27004,7 @@ static int peer_asks_defer(void *ctx, const uint8_t *line, size_t len)
 
 	(void)ctx;
 	if (len > sizeof(ASK) - 1u && !memcmp(line, ASK, sizeof(ASK) - 1u))
-		return fzn_node_auth_relays(&node_auth);
+		return fzn_node_auth_relays(&node_auth, line + sizeof(ASK) - 1u, len - (sizeof(ASK) - 1u));
 	if (len <= sizeof(CALL) - 1u || memcmp(line, CALL, sizeof(CALL) - 1u) != 0)
 		return 0;
 	name = memchr(line + sizeof(CALL) - 1u, ' ', len - (sizeof(CALL) - 1u));
@@ -26882,6 +27138,11 @@ static size_t auth_grant_local(fzn_origin_t origin, const fzn_request_t *request
 		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_revoke_err_str(err));
 	if (n != 1u || cap < 6u + 2u * FZN_HOP_LEN)
 		return (size_t)snprintf(reply, cap, "error the grant is not one hop\n");
+	/* A ROUND SOON, which is where a grant is taken in and carried, and the
+	 * passwords sealed to a new authority after it (sec 1752): a minute
+	 * otherwise, in which it would be asked and have nothing to check by. */
+	news_round_due = 1;
+	sealed_due = SEALED_SOON;
 	at = (size_t)snprintf(reply, cap, "ok h");
 	for (i = 0; i < FZN_HOP_LEN; i++) {
 		reply[at++] = hexd[chain[0][i] >> 4];
@@ -32135,6 +32396,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.now_ms = auth_now_ms;
 				node_auth.heard_ms = &auth_heard_ms;
 				node_auth.seal = auth_seal;
+				node_auth.unseal = auth_unseal;
+				node_auth.authorities = auth_authorities;
+				node_settings.withheld = auth_withheld;
 				node_auth.outside = auth_outside;
 				node_auth.guesses = auth_guesses;
 				node_auth.n_guesses = sizeof(auth_guesses) / sizeof(auth_guesses[0]);

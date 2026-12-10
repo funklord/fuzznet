@@ -120,31 +120,12 @@ listener port spans (`150e3106`).
   fuzznet"): sec 1737, all five of its stages built -- logins unrelated
   to fuzznet and by its capability graph, k of n deciders, a consumer's
   outside authority, certificates and sealed passwords. netcfgd uses it
-  for wifi. The holder's: **MSCHAPv2**, the inner method of PEAP, which
-  many phones offer first, needs an NT hash -- worth the password itself
-  to whoever reads it. Not kept; such users go through an outside
-  authority. Best guess: leave it so, since every such phone also speaks
-  TTLS/PAP or takes a certificate. **netcfgd relays, 2026-12-10, the
-  holder as saying PEAP/MSCHAPv2 has to work and a workaround is to be
-  found**; a relay is not the holder's word, so it waits on theirs here.
-  netcfgd's proposal: the hash made when the password is set, always
-  sealed to the deciding hosts, never said by any verb or log, gone with
-  the password; `ask login AUDIENCE mschap PRINCIPAL CHALLENGE RESPONSE`
-  answers with MD4 of the hash, which is all a RADIUS server needs and
-  which answers no later challenge. The risk that stays: who reads a
-  deciding host's store can log in as anybody whose hash it holds.
-  **And whether passwords are always sealed to the deciding hosts**,
-  where today every host holds the verifiers until `auth/seal` names a
-  group. netcfgd relays the holder as saying yes to both, later the same
-  day, and that fuzznet takes generic features only, nothing of wifi's:
-  so a challenge and its answer as one more method, by an op the caller
-  supplies, for the audiences a setting names. Built on the holder's own
-  word here; both keep or move password data, and neither is undone by a
-  later commit. To settle then: what is sealed to where `auth/decide`
-  names nobody, and sealing the verifiers already kept.
-  Not a question now, by the same relay: a decider cut off from the
-  others goes on deciding, and K over half of them is how an estate says
-  otherwise.
+  for wifi. **Settled by the
+  holder, 2026-12-10**: "Yes to all three: store the NT hash, sealed and
+  never shown, only for audiences that accept it. Always seal login
+  password data to the authorities. Use one generic challenge method in
+  fuzznet's own words and protocol." The sealing is sec 1752, the
+  challenge next.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -87187,9 +87168,9 @@ login for. fuzznet speaks no outside protocol (the holder's).
 3. **The seam a consumer can reach -- built, below.**
 4. **Credentials for foreign devices** (property 6) **-- certificates
    built, below.** MSCHAPv2 needs an NT hash, a password equivalent:
-   not kept, so PEAP-MSCHAPv2 users go through an outside authority
-   until the holder says otherwise (sec 0).
-5. **Verifiers off most hosts -- built, below.**
+   not kept until the holder said so, 2026-12-10 (sec 0).
+5. **Verifiers off most hosts -- built, below**, and since sec 1752 off
+   every host that is no authority, with no setting to name.
 
 **Tests:** `node/test/auth_test` (32), under a real BLAKE2b and
 Argon2id: a kept login's attributes, a wrong or missing password and
@@ -87857,3 +87838,52 @@ from the line being written, so the keyboard shut after every message. On
 a phone's layout it takes Tab's focus and no finger's; on a desk both, as
 before. The sticker button still takes it, its picker wanting the keyboard
 gone. `conversation_view_test` (131), one sabotage entry.
+
+## 1752. A login's password is sealed to its authorities, always, 2026-12-10 {#login-sealed}
+
+The holder, 2026-12-10: "Always seal login password data to the
+authorities." Until then every host of the estate, a phone included,
+held every verifier unless `auth/seal` named a group, and whoever took
+one such host could guess at all of them at leisure.
+
+**An authority** for an audience is a host holding its answer capability
+(sec 1737): a root's host, and each one given `grant auth AUDIENCE KEY`.
+No new list: it is the list the relay already required. A person's
+authorities are those of every audience they have a login to.
+
+- **The verifier is in no cell but a box**, one in each authority's own
+  cell, with the copies for a later one kept as any sealed value's are
+  (secs 875, 880): the authorities are a group, `fuzznet.auth`, which a
+  host is in by the capability and never by `group/member`. `auth/seal` is
+  gone.
+- **A host that is no authority asks one**, with `auth/decide` unset. Told
+  `local`, it checks no password, and its refusal says none is kept
+  there. Keys and certificates it still decides itself.
+- **One made an authority is sealed the passwords as they stand**, seconds
+  after the grant; one that is none any more has its box taken back,
+  which cannot make it forget what it has read.
+- **Those kept in the clear before are sealed as they are** within a
+  minute of a root's or an admin's host starting this version, and the
+  clear ones cleared, so nobody sets theirs again. The estate's journal
+  holds the old record until its window passes (60 days).
+- **No verb shows a verifier**: `get setting here` refuses its key and its
+  copy's, and a follower or an extension is refused as well.
+- **A wrong password ends the question**, whatever K, since every
+  authority holds the same verifier.
+
+**What it costs, as the holder was told**: a host that reaches no authority
+lets nobody in by a password. It says that none answered, and not that
+the password was wrong.
+
+**Found on the way:** a removal by clearing alone left `-` unwritten,
+since a clear carries no value; a just-granted host was asked before it
+had its box, and the right passwords it refused were counted as guesses
+where they were asked, keeping the person out a minute more. Counts are
+now under the verifier they were made against, and a host that holds
+none is not counted by the asker.
+
+**Tests:** `auth_test` (165). `live_auth`: a, the verifier only in boxes
+and shown by no verb; a4, one kept in the clear sealed as it stood; e, an
+authority admitting by its own box; g, a member that is none asking one,
+checking nothing itself, and once granted deciding. Sabotage: four new
+entries, three respelled, two gone with `auth/seal`.
