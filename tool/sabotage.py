@@ -1856,6 +1856,20 @@ SABOTAGES = [
 		"a password sealed to no host is refused, since nobody could check it -- sec 1737",
 	),
 	(
+		"logins-view-anothers-devices",
+		"gui/logins_view.cpp",
+		"\t\t\tif (c.principal != m_chosen)\n\t\t\t\tcontinue;\n",
+		"",
+		"only the chosen login's devices are shown to be taken away -- sec 1742",
+	),
+	(
+		"logins-view-device-taken-at-once",
+		"gui/logins_view.cpp",
+		"\tif (!m_again.confirmed(QStringLiteral(\"device \")",
+		"\tif (0 && !m_again.confirmed(QStringLiteral(\"device \")",
+		"a device is taken away at the second press -- sec 1742",
+	),
+	(
 		"music-view-refresh-unfolds",
 		"gui/music_view.cpp",
 		"\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n\t/* WHAT WAS LEFT OUT",

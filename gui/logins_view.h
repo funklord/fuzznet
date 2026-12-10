@@ -14,6 +14,11 @@
  * `login:NAME`, the estate's own kind. "Try" asks the node as a login
  * would be asked, so an operator can see why one fails.
  *
+ * SOMEBODY WITH CERTIFICATES has a device for each, shown beneath once they
+ * are chosen: a phone lost is taken away alone, and its owner's other
+ * devices go on (sec 1737 stage 4). Making one is the program's whose
+ * network it is. Removing anything is asked for twice (press_again.h).
+ *
  * Through the typed client on the host's ask callback (`rpc_ask.h`).
  * NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -21,9 +26,11 @@
 #define FZN_GUI_LOGINS_VIEW_H
 
 #include "notebook_view.h"
+#include "press_again.h"
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 class QLabel;
@@ -47,17 +54,35 @@ public:
 	void fill(const QString &who, const QString &attributes, const QString &password);
 	bool save();
 	bool remove();
+	/* Row `row` of the chosen login's devices, and taking it away. */
+	void choose_device(int row);
+	bool remove_device();
 	bool try_login();
 
 	/* WHAT IS ON SCREEN: each login as "WHO -- ATTRIBUTES" (or WHO alone),
 	 * and the status line. */
 	QStringList rows() const;
 	QString status() const;
+	/* The chosen login's devices as shown; empty where it has none. */
+	QStringList devices() const;
 	/* The principal the "Who" field names, as it would be saved. */
 	QString who() const;
 
 private:
+	struct certificate {
+		QString principal, label;
+		QByteArray sha256;
+	};
+	void show_devices();
+
 	struct fzn_gui_rpc *m_rpc;
+	QVector<certificate> m_certificates;
+	fzn_press_again m_again;
+	/* The login whose fields are filled: whose devices are shown. */
+	QString m_chosen;
+	QWidget *m_devices_box;
+	QListWidget *m_devices;
+	QPushButton *m_device_remove;
 
 	QLineEdit *m_audience;
 	QListWidget *m_list;

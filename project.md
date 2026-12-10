@@ -87584,3 +87584,22 @@ refused at the start: for a moment while the claim changes hands the
 
 **Tests:** `live_face` b4: six descriptors held, where a request never came back
 with the daemon before.
+
+## 1742. A login's devices on the logins view, 2026-12-10
+
+A certificate could be taken away only at the socket (sec 1737 stage 4),
+and the person who lost the phone is not the one who types verbs. A
+login chosen on `logins_view` shows its devices beneath, each by the
+label it was given and the head of its certificate; one is taken away
+alone, and the others go on. A login with none shows nothing more than
+before. Making one stays with the program whose network it is, as it
+must sign it. The typed calls are `fzn_rpc_login_certificates`,
+`..._certificate_set` and `..._certificate_remove`.
+
+**Remove asked nothing** where every other view asks twice (sec 1720).
+Both removals here do now.
+
+**Tests:** `logins_view_test` (23), shot at 320 px and wide: the chosen
+login's devices and no other's, the one chosen kept across a refresh,
+taken away at the second press alone, and gone from view with its login.
+Sabotage: two entries.

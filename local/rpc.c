@@ -13801,6 +13801,71 @@ int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *pass
 	return rc;
 }
 
+/* `list login-certificate`: PRINCIPAL,SHA256,LABEL a row, `-` for none. */
+int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, size_t cap,
+                               size_t *count) {
+	size_t from = 0;
+	*count = 0;
+	for (;;) {
+		char arg[48];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, first = 0, shown = 0, more = 0;
+		const int rc = fzn_rpc_node(c, "list", arg,
+		                            (size_t)snprintf(arg, sizeof arg, "login-certificate %zu", from),
+		                            &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &first) || !node_number(rest, rest_len, &at, &shown) ||
+		    !node_number(rest, rest_len, &at, &more))
+			return unreadable(c);
+		for (size_t i = 0; i < shown; i++) {
+			while (at < rest_len && rest[at] == ' ') at++;
+			const char *row = rest + at, *end = memchr(row, ' ', rest_len - at);
+			const size_t row_len = end ? (size_t)(end - row) : rest_len - at;
+			const char *one = memchr(row, ',', row_len);
+			const char *two = one ? memchr(one + 1, ',', row_len - (size_t)(one + 1 - row)) : NULL;
+			at += row_len;
+			if (!two) return unreadable(c);
+			if (*count >= cap) return FZN_RPC_OK;
+			fzn_rpc_login_certificate_t *r = &rows[*count];
+			const size_t l_raw = row_len - (size_t)(two + 1 - row);
+			size_t p_len = 0, l_len = 0;
+			if (!fzn_unescape((const uint8_t *)row, (size_t)(one - row), (uint8_t *)r->principal,
+			                  FZN_RPC_LOGIN_PRINCIPAL_MAX, &p_len) ||
+			    !node_key(one + 1, (size_t)(two - one - 1), r->sha256))
+				return unreadable(c);
+			if (!(l_raw == 1 && two[1] == '-') &&
+			    !fzn_unescape((const uint8_t *)two + 1, l_raw, (uint8_t *)r->label,
+			                  FZN_RPC_LOGIN_LABEL_MAX, &l_len))
+				return unreadable(c);
+			r->principal[p_len] = '\0';
+			r->label[l_len] = '\0';
+			(*count)++;
+		}
+		if (!more || !shown) return FZN_RPC_OK;
+		from = first + shown;
+	}
+}
+
+int fzn_rpc_login_certificate_set(fzn_rpc_t *c, const char *principal, const uint8_t sha256[32],
+                                  const char *label) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], l[3 * FZN_RPC_LOGIN_LABEL_MAX + 1] = "", hex[65],
+	     arg[FZN_REQUEST_MAX];
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	const size_t l_raw = label ? strlen(label) : 0;
+	const size_t l_len = l_raw ? node_escape(label, l_raw, l, sizeof l) : 0;
+	if (!p_len || (l_raw && !l_len)) return encode_failed(c);
+	fzn_hex_encode(sha256, 32, hex);
+	return node_ack(c, "set", arg,
+	                snprintf(arg, sizeof arg, "login-certificate %.*s %s%s%.*s", (int)p_len, p, hex,
+	                         l_len ? " " : "", (int)l_len, l));
+}
+
+int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]) {
+	char hex[65], arg[96];
+	fzn_hex_encode(sha256, 32, hex);
+	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "login-certificate %s", hex));
+}
+
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer) {
 	char hex[65], arg[160];
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;

@@ -31,13 +31,17 @@ static int checks, failures;
 		}                                                                             \
 	} while (0)
 
-static int silent, carol_added;
+#define PHONE "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+#define LAPTOP "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"
+#define OTHER "ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56"
+static int silent, carol_added, phone_gone;
 static char said_set[300], said_password[300], said_remove[300], said_ask[300], asked[300];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
-	snprintf(asked, sizeof(asked), "%s", line);
+	if (strncmp(line, "list login-certificate", 22u) != 0)
+		snprintf(asked, sizeof(asked), "%s", line);
 	if (silent)
 		return 0;
 	if (!strcmp(line, "list login network 0"))
@@ -47,6 +51,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                                                  "login:bob,-\n");
 	if (!strcmp(line, "list login printers 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+	if (!strcmp(line, "list login-certificate 0"))
+		return (size_t)snprintf(reply, cap, phone_gone
+		                        ? "ok 0 2 0 login:alice," LAPTOP ",- login:bob," OTHER ",bob\n"
+		                        : "ok 0 3 0 login:alice," PHONE ",alice's%%20phone login:alice," LAPTOP
+		                          ",- login:bob," OTHER ",bob\n");
+	if (!strncmp(line, "remove login-certificate ", 25u)) {
+		phone_gone = !strcmp(line + 25, PHONE);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strncmp(line, "set login-password ", 19u)) {
 		snprintf(said_password, sizeof(said_password), "%s", line);
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -104,6 +117,20 @@ int main(int argc, char **argv)
 	/* CHOSEN, its fields filled; removed. */
 	v.choose(0);
 	CHECK(v.who() == QStringLiteral("login:alice"), "choosing a login did not fill who");
+	/* ITS DEVICES, one taken away when asked for twice. */
+	CHECK(v.devices() == QStringList({ "alice's phone -- ab12ab12ab12ab12", "a device, certificate cd34cd34cd34cd34" }),
+	      "the chosen login's devices were not shown, or another's were");
+	v.resize(320, 760);
+	fzn_test_shot(&v, "logins_view_devices");
+	CHECK(!v.remove_device() && !phone_gone, "a device was taken away with none chosen");
+	v.choose_device(0);
+	CHECK(v.refresh() && !v.remove_device() && !phone_gone && v.status().startsWith(QStringLiteral("Press it again")),
+	      "a device was taken away unasked, or the one chosen was lost across a refresh");
+	CHECK(v.remove_device() && phone_gone && v.devices() == QStringList({ "a device, certificate cd34cd34cd34cd34" })
+	              && v.status() == QStringLiteral("alice's phone -- ab12ab12ab12ab12 can no longer log in as login:alice."),
+	      "the device asked for twice was not taken away alone");
+	CHECK(!v.remove() && !said_remove[0] && v.status().startsWith(QStringLiteral("Press Remove again")),
+	      "a login was removed at the first press");
 	CHECK(v.remove() && !strcmp(said_remove, "remove login network login:alice")
 	              && v.status() == QStringLiteral("login:alice may no longer log in to network."),
 	      "the chosen login was not removed");
@@ -117,6 +144,7 @@ int main(int argc, char **argv)
 	      "a refusal was not said with why");
 
 	/* KEPT ACROSS A HOST'S REFRESH: the row, and what is being typed. */
+	CHECK(v.devices().isEmpty(), "a removed login's devices were left on show");
 	v.choose(1);
 	v.fill(QStringLiteral("bob"), QStringLiteral("vlan=99"), QString());
 	CHECK(v.refresh() && list->currentRow() == 1 && list->currentItem()->isSelected(),

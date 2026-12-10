@@ -1126,6 +1126,20 @@ int fzn_rpc_login_set(fzn_rpc_t *c, const char *audience, const char *principal,
                       const char *attributes);
 int fzn_rpc_login_remove(fzn_rpc_t *c, const char *audience, const char *principal);
 int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *password);
+/* WHOSE EACH CERTIFICATE IS (sec 1737 stage 4), by principal: its SHA-256
+ * and the device it is on, as whoever made it said. `remove` takes one
+ * away, and that device alone is refused from then on. */
+#define FZN_RPC_LOGIN_LABEL_MAX 48
+typedef struct fzn_rpc_login_certificate {
+	char principal[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+	uint8_t sha256[32];
+	char label[FZN_RPC_LOGIN_LABEL_MAX + 1];
+} fzn_rpc_login_certificate_t;
+int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, size_t cap,
+                               size_t *count);
+int fzn_rpc_login_certificate_set(fzn_rpc_t *c, const char *principal, const uint8_t sha256[32],
+                                  const char *label);
+int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]);
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer);
 int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
                       const char *password, int *admit, char *why, size_t why_cap);

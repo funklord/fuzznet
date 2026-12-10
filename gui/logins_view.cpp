@@ -24,6 +24,8 @@
  * them, so a change writes back exactly those bytes. */
 #define ROLE_PRINCIPAL (Qt::UserRole)
 #define ROLE_ATTRIBUTES (Qt::UserRole + 1)
+/* A DEVICE'S ITEM its certificate's SHA-256, whole. */
+#define ROLE_PRINT (Qt::UserRole)
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -68,6 +70,25 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_password->setAccessibleName(tr("Password"));
 	pw_label->setBuddy(m_password);
 
+	m_devices_box = new QWidget(this);
+	auto *dev_label = fzn_plain_label(tr("Their devices, each with a certificate of its own"), m_devices_box);
+	dev_label->setWordWrap(true);
+	m_devices = new QListWidget(m_devices_box);
+	m_devices->setAccessibleName(tr("The devices of the chosen login"));
+	m_devices->setWordWrap(true);
+	m_devices->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	/* AS TALL AS ITS ROWS, so two phones do not push the rest off a phone. */
+	m_devices->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+	m_devices->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+	m_device_remove = new QPushButton(tr("Take this device away"), m_devices_box);
+	m_device_remove->setEnabled(false);
+	auto *dev_col = new QVBoxLayout(m_devices_box);
+	dev_col->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+	dev_col->addWidget(dev_label);
+	dev_col->addWidget(m_devices);
+	dev_col->addWidget(m_device_remove);
+	m_devices_box->hide();
+
 	m_save = new QPushButton(tr("Save"), this);
 	m_save->setAccessibleName(tr("Save the login"));
 	m_remove = new QPushButton(tr("Remove"), this);
@@ -103,10 +124,16 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(m_password);
 	col->addLayout(acts);
 	col->addWidget(m_status);
+	col->addWidget(m_devices_box);
 
 	connect(m_list, &QListWidget::currentRowChanged, [this](int row) { choose(row); });
 	fzn_choose_on_accessible_select(m_list, nullptr);
+	connect(m_devices, &QListWidget::currentRowChanged,
+	        [this](int row) { m_device_remove->setEnabled(row >= 0); });
+	fzn_choose_on_accessible_select(m_devices, nullptr);
+	connect(m_device_remove, &QPushButton::clicked, [this]() { remove_device(); });
 	connect(m_audience, &QLineEdit::editingFinished, [this]() {
+		m_chosen.clear();
 		fzn_keep_answer::drop(m_status);
 		refresh();
 	});
@@ -167,6 +194,22 @@ bool fzn_logins_view::refresh()
 		}
 	}
 	free(rows);
+	/* WHOSE CERTIFICATES, the chosen login's shown. A node before them has
+	 * none, and is no failure. */
+	{
+		auto *certs = (fzn_rpc_login_certificate_t *)calloc(LOGINS_MAX, sizeof(fzn_rpc_login_certificate_t));
+		size_t n = 0;
+
+		if (certs && fzn_rpc_login_certificates(&m_rpc->c, certs, LOGINS_MAX, &n) == FZN_RPC_OK) {
+			m_certificates.clear();
+			for (i = 0; i < n; i++)
+				m_certificates.append({ QString::fromUtf8(certs[i].principal),
+				                        QString::fromUtf8(certs[i].label),
+				                        QByteArray((const char *)certs[i].sha256, 32) });
+		}
+		free(certs);
+		show_devices();
+	}
 	m_remove->setEnabled(m_list->currentItem() && m_list->currentItem()->isSelected());
 	m_status->setText(count ? QString() : tr("Nobody may log in to %1 yet.")
 	                                              .arg(QString::fromUtf8(audience)));
@@ -177,6 +220,7 @@ bool fzn_logins_view::refresh()
 void fzn_logins_view::set_audience(const QString &audience)
 {
 	m_audience->setText(audience);
+	m_chosen.clear();
 	fzn_keep_answer::drop(m_status);
 	refresh();
 }
@@ -195,6 +239,69 @@ void fzn_logins_view::choose(int row)
 	m_who->setText(item->data(ROLE_PRINCIPAL).toString());
 	m_attributes->setText(item->data(ROLE_ATTRIBUTES).toString());
 	m_password->clear();
+	m_chosen = item->data(ROLE_PRINCIPAL).toString();
+	show_devices();
+}
+
+void fzn_logins_view::show_devices()
+{
+	/* THE DEVICE CHOSEN KEPT across a refresh, as the login is. */
+	{
+		const QSignalBlocker quiet(m_devices);
+		fzn_keep_place kept(m_devices, 0, ROLE_PRINT);
+
+		m_devices->clear();
+		for (const certificate &c : m_certificates) {
+			if (c.principal != m_chosen)
+				continue;
+			const QString print = QString::fromLatin1(c.sha256.left(8).toHex());
+			auto *item = new QListWidgetItem(c.label.isEmpty() ? tr("a device, certificate %1").arg(print)
+			                                                   : QStringLiteral("%1 -- %2").arg(c.label, print),
+			                                 m_devices);
+			item->setData(ROLE_PRINT, c.sha256);
+		}
+	}
+	m_device_remove->setEnabled(m_devices->currentRow() >= 0);
+	m_devices->updateGeometry();
+	m_devices_box->setVisible(m_devices->count() > 0);
+}
+
+void fzn_logins_view::choose_device(int row) { m_devices->setCurrentRow(row); }
+
+bool fzn_logins_view::remove_device()
+{
+	QListWidgetItem *item = m_devices->currentItem();
+
+	if (!item) {
+		m_status->setText(tr("Choose a device to take away."));
+		return false;
+	}
+	const QByteArray print = item->data(ROLE_PRINT).toByteArray();
+	const QString name = item->text();
+	if (!m_again.confirmed(QStringLiteral("device ") + QString::fromLatin1(print.toHex()))) {
+		m_status->setText(tr("Press it again to take %1 away from %2: it can no longer log in "
+		                     "anywhere.").arg(name, m_chosen));
+		return false;
+	}
+	if (print.size() != 32
+	    || fzn_rpc_login_certificate_remove(&m_rpc->c, (const uint8_t *)print.constData())
+	               != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		return false;
+	}
+	m_devices->setCurrentRow(-1);
+	refresh();
+	m_status->setText(tr("%1 can no longer log in as %2.").arg(name, m_chosen));
+	return true;
+}
+
+QStringList fzn_logins_view::devices() const
+{
+	QStringList out;
+
+	for (int i = 0; m_devices_box->isVisibleTo(this) && i < m_devices->count(); i++)
+		out << m_devices->item(i)->text();
+	return out;
 }
 
 void fzn_logins_view::fill(const QString &who, const QString &attributes, const QString &password)
@@ -258,11 +365,18 @@ bool fzn_logins_view::remove()
 	}
 	const QString principal = item->data(ROLE_PRINCIPAL).toString();
 	const QByteArray p = principal.toUtf8();
+	if (!m_again.confirmed(QStringLiteral("login ") + QString::fromUtf8(audience) + QLatin1Char(' ')
+	                       + principal)) {
+		m_status->setText(tr("Press Remove again: %1 will no longer log in to %2.")
+		                          .arg(principal, QString::fromUtf8(audience)));
+		return false;
+	}
 	if (fzn_rpc_login_remove(&m_rpc->c, audience.constData(), p.constData()) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		return false;
 	}
 	m_list->setCurrentRow(-1);
+	m_chosen.clear();
 	m_who->clear();
 	m_attributes->clear();
 	refresh();
