@@ -28,7 +28,8 @@ One store, a root's, stopped once and started again.
 
     f  a third host, C, joined and then switched off, so A's rounds wait on
        it: for 50 s every login asked at A is still B's to decide, and none
-       is refused for want of asking
+       is refused for want of asking; a call of B's procedure is answered
+       too, where it was told to ask again (sec 1746)
 
 Against a daemon that does not serve the verbs, a fails; against one that
 keeps the password itself, a fails; against one with no `auth` procedure,
@@ -159,6 +160,9 @@ def gone_host(run, scratch, dirs, socks, started, port, b_host):
 		longest = max(longest, time.monotonic() - t)
 		if w[:2] != ["ok", "admit"] or w[4] != b_host:
 			raise failed("f: login %d, as a round waited on C, was not B's to decide: %r" % (asked, w))
+		got = ask(socks["a"], "rrpc jobs at " + b_host)
+		if not got.startswith("ok"):
+			raise failed("f: a call of B's procedure, as a round waited on C, said %r" % got)
 		time.sleep(0.05)
 	if longest < 1.0:
 		print("livecheck: f: no round waited on C while a login was asked: nothing measured",

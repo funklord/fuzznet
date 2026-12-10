@@ -87673,3 +87673,24 @@ would be let in and 2 when refused, with why, so a script can ask.
 
 **Tests:** `live_auth` a2: each command against a running node, a wrong
 password, another audience, an empty line and one too long.
+
+## 1746. A call of another host's procedure waits its turn too, 2026-12-10
+
+`rrpc NAME at HOST`, asked while a round's step waited on a peer, was
+answered "the node is waiting on a peer; ask again". That wait is the
+node's own and up to 3 s, so the work view and a consumer's windows
+showed an error for nothing they had done, and netcfgd wrote a retry for
+those words. It waits its turn now as a relayed login does (sec 1740),
+and so does `rrpc NAME at estate` or at a group. The words are still
+said where a call comes from inside a step, an extension's, which no
+connection waits on.
+
+**A host that answered a call is there.** On a loaded machine two asks
+missed in one round called B silent, the next call said "the host did not
+answer its last rounds", and a login was decided from the asker's own
+copy, all a moment after B had answered one. A host that answered a call
+within the last minute is asked now, whatever the rounds say of it. One
+that then leaves a question unanswered is still left alone for 30 s.
+
+**Tests:** `live_auth` f: a call of B's procedure beside each login as
+A's rounds meet a host gone.

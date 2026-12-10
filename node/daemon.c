@@ -26525,6 +26525,59 @@ static size_t call_said(const uint8_t *answer, size_t n, char *reply, size_t cap
  * estate's other hosts', HOST its key in hex, asked within the round's 3 s
  * wait. ARGS are the rest of the line, as typed. `ok ANSWER`, the answer
  * escaped. This node's own user, or one granted `x` on NAME (sec 852). */
+/* WHAT CALLS HAVE FOUND OF A HOST, beside what rounds have: when it last left
+ * one unanswered, and when it last answered. As many as `auth/decide` can
+ * name; the one longest quiet makes room.
+ *
+ * AWAY: a decider that left a question unanswered is not asked again for
+ * CALL_AWAY_MS. The rounds call a host silent after two misses, minutes on,
+ * and until then every login would hold the node the whole 3 s of a call --
+ * which is when an access point asks again. One question pays for it.
+ *
+ * AND NOT GONE, sec 1746: two asks missed in one round of a busy machine
+ * called a host silent a moment after it had answered a login, and the next
+ * right password was refused. One that answered a call within
+ * CALL_HEARD_MS is asked, whatever the rounds say. */
+#define CALL_AWAY_MS 30000u
+#define CALL_HEARD_MS 60000u
+static struct {
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint64_t away, answered; /* mono_ms, 0 for never */
+} call_memory[16];
+
+static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const size_t n = sizeof(call_memory) / sizeof(call_memory[0]);
+	uint64_t oldest = UINT64_MAX;
+	size_t i, room = 0;
+
+	for (i = 0; i < n; i++) {
+		const uint64_t last = call_memory[i].away > call_memory[i].answered ? call_memory[i].away
+		                                                                   : call_memory[i].answered;
+
+		if (last && memcmp(call_memory[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return i;
+		if (last < oldest) {
+			oldest = last;
+			room = i;
+		}
+	}
+	memcpy(call_memory[room].host, host, FZN_PUBKEY_LEN);
+	call_memory[room].away = call_memory[room].answered = 0;
+	return room;
+}
+
+/* WHETHER PULL PEER `i` IS NOT WORTH A CALL'S 3 s. */
+static int call_gone(size_t i)
+{
+	uint64_t answered;
+
+	if (!silent_peer(&loop_pulls[i]))
+		return 0;
+	answered = call_memory[call_memory_of(loop_pulls[i].pairing.node)].answered;
+	return !answered || mono_ms() - answered > CALL_HEARD_MS;
+}
+
 /* A CALL ASKED OF PULL PEER `i`, sec 853: the answer's status, its bytes
  * in `got` past three of type and status, `*n` long; FZND_CALL_SILENT where
  * the host did not answer or answered no call. */
@@ -26554,47 +26607,28 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	if (*n < 3u || got[0] != FZN_CMD_RRPC || got[1] != FZN_SUBCMD_RRPC_RESULT
 	    || got[2] > FZN_RRPC_FAILED)
 		return FZND_CALL_SILENT;
+	call_memory[call_memory_of(loop_pulls[i].pairing.node)].answered = mono_ms();
 	return got[2];
-}
-
-/* A DECIDER THAT LEFT A QUESTION UNANSWERED is not asked again for
- * AUTH_AWAY_MS: the rounds call a host silent after two misses, minutes on,
- * and until then every login would hold the node the whole 3 s of a call --
- * which is when an access point asks again. One question pays for it. As
- * many as `auth/decide` can name. */
-#define AUTH_AWAY_MS 30000u
-static struct {
-	uint8_t host[FZN_PUBKEY_LEN];
-	uint64_t at; /* mono_ms, 0 for a slot unused */
-} auth_away[16];
-
-static size_t auth_away_of(const uint8_t host[FZN_PUBKEY_LEN])
-{
-	const size_t n = sizeof(auth_away) / sizeof(auth_away[0]);
-	size_t i, room = 0;
-
-	for (i = 0; i < n; i++) {
-		if (auth_away[i].at && memcmp(auth_away[i].host, host, FZN_PUBKEY_LEN) == 0)
-			return i;
-		if (auth_away[i].at < auth_away[room].at)
-			room = i;
-	}
-	memcpy(auth_away[room].host, host, FZN_PUBKEY_LEN);
-	auth_away[room].at = 0;
-	return room;
 }
 
 /* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed
  * waits its turn. Served in the wait it could ask nobody, and was decided
  * from this host's own copy -- which, with passwords sealed to the
- * deciders, refused a right one. */
-static int auth_defers(void *ctx, const uint8_t *line, size_t len)
+ * deciders, refused a right one. And a call of another host's procedure,
+ * `rrpc NAME at ...`, which was answered "ask again" (sec 1746): an error in
+ * a person's window, for a wait that is the node's own. */
+static int peer_asks_defer(void *ctx, const uint8_t *line, size_t len)
 {
-	static const char ASK[] = "ask login ";
+	static const char ASK[] = "ask login ", CALL[] = "rrpc ", AT[] = " at ";
+	const uint8_t *name;
 
 	(void)ctx;
-	return len > sizeof(ASK) - 1u && !memcmp(line, ASK, sizeof(ASK) - 1u)
-	       && fzn_node_auth_relays(&node_auth);
+	if (len > sizeof(ASK) - 1u && !memcmp(line, ASK, sizeof(ASK) - 1u))
+		return fzn_node_auth_relays(&node_auth);
+	if (len <= sizeof(CALL) - 1u || memcmp(line, CALL, sizeof(CALL) - 1u) != 0)
+		return 0;
+	name = memchr(line + sizeof(CALL) - 1u, ' ', len - (sizeof(CALL) - 1u));
+	return name && (size_t)(line + len - name) > sizeof(AT) - 1u && !memcmp(name, AT, sizeof(AT) - 1u);
 }
 
 /* A LOGIN QUESTION RELAYED TO `host`, sec 1737 stage 2: asked as the
@@ -26616,17 +26650,19 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 	for (i = 0; i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			break;
-	if (i == *loop_npulls || silent_peer(&loop_pulls[i]))
+	if (i == *loop_npulls || call_gone(i))
 		return 0;
-	away = auth_away_of(host);
-	if (auth_away[away].at && mono_ms() - auth_away[away].at < AUTH_AWAY_MS)
+	away = call_memory_of(host);
+	if (call_memory[away].away && mono_ms() - call_memory[away].away < CALL_AWAY_MS)
 		return 0;
 	len = fzn_node_auth_question_line(q, line, sizeof(line));
 	if (!len)
 		return 0;
 	status = call_pull(i, (const uint8_t *)"auth", 4u, (const uint8_t *)line, len, got,
 	                   sizeof(got), &n);
-	auth_away[away].at = status == FZND_CALL_SILENT ? mono_ms() : 0u;
+	call_memory[away].away = status == FZND_CALL_SILENT ? mono_ms() : 0u;
+	if (status == FZND_CALL_SILENT)
+		call_memory[away].answered = 0;
 	ok = status == FZN_RRPC_OK && n > 3u && fzn_node_auth_verdict_read((const char *)got + 3, n - 3u, v);
 	fzn_wipe(line, sizeof(line));
 	fzn_wipe(got, sizeof(got));
@@ -26815,8 +26851,8 @@ static size_t call_many(const fzn_peer_t *peer, const uint8_t *name, size_t name
 		    || (group && !host_in_group(key, group)))
 			continue;
 		/* SILENT IN THE ROUNDS, not waited for (sec 1710). */
-		status = silent_peer(&loop_pulls[i]) ? FZND_CALL_SILENT
-		                                     : call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
+		status = call_gone(i) ? FZND_CALL_SILENT
+		                      : call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
 		total++;
 		answered += status != FZND_CALL_SILENT;
 		k = snprintf(rows + used, sizeof(rows) - used, " %02x%02x%02x%02x%02x%02x%02x%02x:%s",
@@ -26930,7 +26966,7 @@ static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
 	 * it held the asker's request the whole 3 s wait -- the work view's
 	 * refresh froze its window that long for every device switched off.
 	 * One heard from again is asked again after its next round. */
-	if (silent_peer(&loop_pulls[i]))
+	if (call_gone(i))
 		return (size_t)snprintf(reply, cap, "error the host did not answer its last rounds\n");
 	if (call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n) == FZND_CALL_SILENT)
 		return (size_t)snprintf(reply, cap, "error the host did not answer\n");
@@ -31564,7 +31600,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	/* AN EXTENSION'S OWN DESCRIPTORS, sec 831, in whatever node this is. */
 	state.own_fds = ext_fds;
 	state.own_ready = ext_ready;
-	state.defers = auth_defers;
+	state.defers = peer_asks_defer;
 	/* A CALL'S MEDIA ON A HELD CHANNEL, sec 1113. */
 	state.on_binary = local_binary;
 	state.on_binary_ctx = NULL;
