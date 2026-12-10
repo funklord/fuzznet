@@ -87505,3 +87505,39 @@ away alone, another audience refused, a twin by its first digits, a
 device's by its chain and refused once revoked, relayed, listed, and a
 row out of shape. `live_auth` a: a real certificate's fingerprint, from
 openssl. Sabotage: two entries.
+
+## 1739. The node slept for good on a datagram already read, 2026-12-10 {#stale-ready}
+
+Found by `live_auth` d on a machine at load 35, which failed two ways
+that both looked like the load: a request unanswered within 5 s, and
+then for a minute. It was run six at once with a debugger waiting, and
+three of twelve stopped in one place: the main loop asleep in `recvmsg`
+on the node's own UDP socket.
+
+**The cause.** A pass of the loop polls every descriptor once and serves
+local connections before the UDP socket. A local request that asks a
+peer -- `ask login` relayed, `rrpc NAME at HOST`, a device's join --
+waits for the answer while serving everybody else (sec 720), and that
+wait reads the UDP socket. So the datagram the poll had announced was
+gone when the pass came to it, the socket blocks, and the node served
+**nobody, its own user included, until some host happened to send it
+something**. Beside a busy peer that is milliseconds; after the only
+peer was switched off, it is until it comes back. The fault is as old as
+waits that serve, not the logins': they ask a peer at the moment one
+disappears, which is when it shows.
+
+**The fix.** `fzn_udp_recv_ready` never waits, and is what reads a
+descriptor that a poll called ready: the serving socket, the discovery
+socket, whose datagrams the same waits serve, and the bridge's.
+`fzn_udp_recv` still waits, since a caller's own socket is read under a
+receive timeout.
+
+**Looked at for the same shape:** the listener (non-blocking since sec
+903), local connections, subscribers and media channels (read with
+`MSG_DONTWAIT`), and a caller's sockets (timed). An extension's own
+descriptors are its own, and `daemon.h` now says that they must not
+block.
+
+**Tests:** `serve_test` (67): a pass whose first handler reads the
+datagram returns, ended by an alarm where it would hang. `live_auth`,
+six at once, twice. Sabotage: one entry.

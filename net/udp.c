@@ -258,14 +258,29 @@ fzn_udp_err_t fzn_udp_read_marks(int fd)
 	return v4 == 0 || v6 == 0 ? FZN_UDP_OK : FZN_UDP_ERR_SYSTEM;
 }
 
+static fzn_udp_err_t recv_with(int flags, int fd, uint8_t *buf, size_t cap, size_t *len,
+                               fzn_udp_addr_t *from, uint8_t *dscp);
+
 fzn_udp_err_t fzn_udp_recv(int fd, uint8_t *buf, size_t cap, size_t *len,
                            fzn_udp_addr_t *from)
 {
-	return fzn_udp_recv_marked(fd, buf, cap, len, from, NULL);
+	return recv_with(0, fd, buf, cap, len, from, NULL);
 }
 
 fzn_udp_err_t fzn_udp_recv_marked(int fd, uint8_t *buf, size_t cap, size_t *len,
                                   fzn_udp_addr_t *from, uint8_t *dscp)
+{
+	return recv_with(0, fd, buf, cap, len, from, dscp);
+}
+
+fzn_udp_err_t fzn_udp_recv_ready(int fd, uint8_t *buf, size_t cap, size_t *len,
+                                 fzn_udp_addr_t *from, uint8_t *dscp)
+{
+	return recv_with(MSG_DONTWAIT, fd, buf, cap, len, from, dscp);
+}
+
+static fzn_udp_err_t recv_with(int flags, int fd, uint8_t *buf, size_t cap, size_t *len,
+                               fzn_udp_addr_t *from, uint8_t *dscp)
 {
 	struct sockaddr_storage ss;
 	socklen_t sslen;
@@ -297,7 +312,7 @@ fzn_udp_err_t fzn_udp_recv_marked(int fd, uint8_t *buf, size_t cap, size_t *len,
 		 * length rather than the copied prefix: a truncated frame is a
 		 * different frame, and one an attacker can arrange, so it is
 		 * refused below rather than parsed. */
-		n = recvmsg(fd, &msg, MSG_TRUNC);
+		n = recvmsg(fd, &msg, MSG_TRUNC | flags);
 		if (n >= 0)
 			break;
 		if (errno == EINTR)

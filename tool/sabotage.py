@@ -1828,6 +1828,13 @@ SABOTAGES = [
 		"a fuzznet key's certificate is decided as the key -- sec 1737 stage 4",
 	),
 	(
+		"serve-waits-on-a-stale-word",
+		"node/serve.c",
+		"\tif (fzn_udp_recv_ready(state->udp_fd, frame,",
+		"\tif (fzn_udp_recv_marked(state->udp_fd, frame,",
+		"the node never sleeps on a datagram a nested wait read -- sec 1739",
+	),
+	(
 		"permit-login-mints",
 		"node/permit.c",
 		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",
@@ -11071,7 +11078,7 @@ SABOTAGES = [
 	(
 		"udp-recv-needs-msg-trunc-to-see-truncation",
 		"net/udp.c",
-		"n = recvmsg(fd, &msg, MSG_TRUNC);",
+		"n = recvmsg(fd, &msg, MSG_TRUNC | flags);",
 		"n = recvmsg(fd, &msg, flags);",
 		"MSG_TRUNC is what makes an oversize datagram report its true length "
 		"rather than the copied prefix; without it a truncated frame is "

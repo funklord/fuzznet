@@ -11144,7 +11144,7 @@ static void offer_heard(void)
 	size_t len = 0, n;
 	const uint64_t now = wall_clock();
 
-	if (fzn_udp_recv(offer.fd, buf, sizeof(buf), &len, &from) != FZN_UDP_OK
+	if (fzn_udp_recv_ready(offer.fd, buf, sizeof(buf), &len, &from, NULL) != FZN_UDP_OK
 	    || !fzn_offer_probe_read(buf, len, o.nonce) || now >= offer.until_s)
 		return;
 	if (now / 60u != offer.minute_s) {

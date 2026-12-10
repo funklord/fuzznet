@@ -131,6 +131,14 @@ fzn_udp_err_t fzn_udp_recv_marked(int fd, uint8_t *buf, size_t cap, size_t *len,
 fzn_udp_err_t fzn_udp_recv(int fd, uint8_t *buf, size_t cap, size_t *len,
                            fzn_udp_addr_t *from);
 
+/* THE SAME, AND NEVER WAITS, sec 1739: FZN_UDP_ERR_AGAIN where nothing is
+ * there, whatever the socket's mode. What a loop reads a descriptor with
+ * after `poll` called it ready: that word is as old as the poll, and
+ * whatever the loop served in between may have read the datagram it was
+ * about. `from` and `dscp` may be NULL. */
+fzn_udp_err_t fzn_udp_recv_ready(int fd, uint8_t *buf, size_t cap, size_t *len,
+                                 fzn_udp_addr_t *from, uint8_t *dscp);
+
 /* LET `fd` SEND TO A BROADCAST ADDRESS, sec 624: a LAN probe goes to one. */
 fzn_udp_err_t fzn_udp_broadcast(int fd);
 

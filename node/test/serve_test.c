@@ -487,6 +487,73 @@ out:
 	fzn_node_serve_release(&state);
 }
 
+/* A DATAGRAM READ BY WHAT THE PASS SERVED FIRST, sec 1739: one poll says
+ * both a local descriptor and the node's socket are ready, and serving the
+ * first reads the second's datagram -- as a local request that asks a peer
+ * does, its wait serving the socket. The pass went on to read it on the
+ * poll's old word and slept until a peer happened to send. */
+static int drained_fd = -1, drained;
+
+static size_t one_own(void *ctx, int *out, size_t cap)
+{
+	if (!cap)
+		return 0;
+	out[0] = *(int *)ctx;
+	return 1;
+}
+
+static void drains(void *ctx, int fd)
+{
+	uint8_t got[64];
+	size_t len = 0;
+	char c;
+
+	(void)ctx;
+	if (read(fd, &c, 1) == 1)
+		drained = fzn_udp_recv_ready(drained_fd, got, sizeof(got), &len, NULL, NULL) == FZN_UDP_OK;
+}
+
+static void test_a_stale_word_is_not_waited_on(void)
+{
+	fzn_node_state_t state;
+	fzn_udp_addr_t to_node, to_sender;
+	uint8_t got[8];
+	size_t len = 0;
+	int ufd = -1, sfd = -1, p[2] = { -1, -1 };
+
+	if (!bound(&ufd, &to_node) || !bound(&sfd, &to_sender) || pipe(p) != 0) {
+		ok(0, "the stale word's descriptors would not open");
+		goto out;
+	}
+	ok(fzn_udp_recv_ready(ufd, got, sizeof(got), &len, NULL, NULL) == FZN_UDP_ERR_AGAIN,
+	   "a read of nothing on a socket that blocks was not answered at once");
+	memset(&state, 0, sizeof(state));
+	state.listen_fd = -1;
+	state.udp_fd = ufd;
+	state.own_fds = one_own;
+	state.own_ready = drains;
+	state.own_ctx = &p[0];
+	drained_fd = ufd;
+	drained = 0;
+	(void)fzn_udp_send(sfd, &to_node, (const uint8_t *)"one", 3u);
+	ok(write(p[1], "x", 1) == 1, "fixture: the pipe took nothing");
+	/* A FAILURE IS A HANG, so it is ended rather than waited out. */
+	(void)alarm(20u);
+	(void)fzn_node_run_once(&state, 1000);
+	(void)alarm(0u);
+	ok(drained, "fixture: the first handler did not read the datagram");
+	fzn_node_serve_release(&state);
+out:
+	if (ufd >= 0)
+		fzn_udp_close(ufd);
+	if (sfd >= 0)
+		fzn_udp_close(sfd);
+	if (p[0] >= 0) {
+		(void)close(p[0]);
+		(void)close(p[1]);
+	}
+}
+
 /* A WAIT THAT ANSWERS PEERS, sec 720: while a request asked in turn waits on
  * its own socket, what the node's socket receives is served -- two hosts
  * asking each other at once each waited out the other's timeout before --
@@ -733,6 +800,7 @@ int main(void)
 	test_run_once_session();
 	test_run_once_relays_a_session();
 	test_wait_answering();
+	test_a_stale_word_is_not_waited_on();
 	test_run_once_own_fds();
 	test_wait_answering_own_fds();
 	printf("serve_test: %d checks, %d failure(s)\n", checks, failures);

@@ -534,7 +534,9 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 
 	uint8_t dscp = 0;
 
-	if (fzn_udp_recv_marked(state->udp_fd, frame, sizeof(frame), &flen, &from, &dscp)
+	/* NEVER WAITED FOR, sec 1739: a local request served earlier in this
+	 * pass may have asked a peer, and its wait reads this socket too. */
+	if (fzn_udp_recv_ready(state->udp_fd, frame, sizeof(frame), &flen, &from, &dscp)
 	    != FZN_UDP_OK)
 		return;
 	state->marks_rx[dscp == FZN_UDP_DSCP_EF     ? 0

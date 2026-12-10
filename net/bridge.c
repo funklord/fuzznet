@@ -220,7 +220,8 @@ int main(int argc, char **argv)
 		if (fds[1].revents) {
 			size_t len = 0;
 
-			if (fzn_udp_recv(udp_fd, datagram, sizeof(datagram), &len, NULL) == FZN_UDP_OK
+			if (fzn_udp_recv_ready(udp_fd, datagram, sizeof(datagram), &len, NULL, NULL)
+			                    == FZN_UDP_OK
 			    && len)
 				(void)fzn_bearer_send(&bearer, link_id++, datagram, len);
 		}

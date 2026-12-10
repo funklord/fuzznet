@@ -138,7 +138,8 @@ typedef struct fzn_daemon_ext {
 	 * a peer, up to 3 s, `fds` is asked again and `ready` called for each
 	 * one readable, so a descriptor waits no longer there than on a pass.
 	 * So `ready` may run in the middle of a step, and must do no more than
-	 * take its descriptor's input into the daemon's own memory: of
+	 * take its descriptor's input into the daemon's own memory, from a
+	 * descriptor that does not block (sec 1739): of
 	 * fuzznet's calls only `fzn_daemon_stop` is allowed in it.
 	 *
 	 * AND IN A FOLLOWER, sec 838: a process that finds another holding the

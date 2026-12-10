@@ -7,7 +7,8 @@ One store, a root's, stopped once and started again.
        a password and attributes: admitted with them, refused for a wrong
        password and for another audience, each decision in the log and the
        password nowhere in it nor in the settings; a misspelt `auth/seal`,
-       `auth/offline` or `auth/decide` refused as it is written
+       `auth/offline` or `auth/decide` refused as it is written; her
+       phone's certificate, by its SHA-256, admitting her until taken away
     b  this host's own key, the root's, holds every capability, so it is
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
        that principal adds its attributes
@@ -35,13 +36,14 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import command, daemon, expect  # noqa: E402
+from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_lean import joined  # noqa: E402
 import live_trim  # noqa: E402
@@ -49,6 +51,36 @@ import live_trim  # noqa: E402
 live_trim.DEADLINE = time.monotonic() + 420.0
 
 PASSWORD = "correct%20horse"
+
+
+def all_settings(sock):
+	"""Every page of `list setting`."""
+	said, frm = "", 0
+	while True:
+		got = ask(sock, "list setting %d" % frm)
+		w = got.split()
+		if w[:1] != ["ok"]:
+			raise failed("list setting %d answered %r" % (frm, got[:200]))
+		said += got + "\n"
+		frm += int(w[2])
+		if w[3] == "0" or w[2] == "0":
+			return said
+
+
+def certificate_print(scratch):
+	"""A certificate's SHA-256 as openssl gives it, or a made-up one without."""
+	try:
+		subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+		                "ec_paramgen_curve:P-256", "-nodes", "-subj", "/CN=alice", "-days", "1",
+		                "-keyout", os.path.join(scratch, "k.pem"), "-out",
+		                os.path.join(scratch, "c.pem")],
+		               check=True, capture_output=True, timeout=20)
+		said = subprocess.run(["openssl", "x509", "-in", os.path.join(scratch, "c.pem"), "-noout",
+		                       "-fingerprint", "-sha256"],
+		                      check=True, capture_output=True, text=True, timeout=20).stdout
+		return said.strip().split("=")[1].replace(":", "")
+	except (OSError, subprocess.SubprocessError, IndexError):
+		return "5e" * 32
 
 
 def until(what, test, within):
@@ -63,7 +95,7 @@ def until(what, test, within):
 
 
 def two_hosts(run, scratch, sock_dir):
-	port = 41500 + (os.getpid() % 40) * 2
+	port = free_slot(41500, 2, 200, 2)
 	dirs = {k: os.path.join(scratch, "h" + k) for k in "ab"}
 	socks = {k: os.path.join(sock_dir, "h" + k) for k in "ab"}
 	started = {}
@@ -118,7 +150,7 @@ def two_hosts(run, scratch, sock_dir):
 		got = until("d: B, granted, never answered for A",
 		            lambda: (lambda w: w if w[:2] == ["ok", "admit"] else None)(
 		                ask(socks["a"], "ask login network password login:erin " + PASSWORD).split()),
-		            60.0)
+		            130.0)
 		if got[2] != "login:erin" or got[4] != b_host:
 			raise failed("d: B, granted, did not answer for A: %r" % (got,))
 		started["b"].stop()
@@ -147,7 +179,7 @@ def two_hosts(run, scratch, sock_dir):
 		expect(socks["a"], "ha", "set setting estate auth/seal deciders", "ok")
 		until("e: erin's password was never sealed to B",
 		      lambda: ask(socks["a"], "set login-password login:erin n3w%20pw") == "ok", 120.0)
-		settings = ask(socks["a"], "list setting")
+		settings = all_settings(socks["a"])
 		if "a2$" in settings or "argon2id$" in settings or "box:" not in settings:
 			raise failed("e: A holds a verifier, or no box: %r" % settings[:400])
 
@@ -208,11 +240,20 @@ def main(argv):
 			if "admitted login:alice to network, by kept" not in log \
 			   or "refused login:alice to network: wrong password" not in log:
 				raise failed("a: the decisions were not in the log")
-			settings = ask(sock, "list setting")
+			settings = all_settings(sock)
 			if "horse" in log or "horse" in settings:
 				raise failed("a: the password was written down")
 			if "a2$" not in settings:
 				raise failed("a: no verifier is kept among the settings")
+			printed = certificate_print(scratch)
+			expect(sock, "s", "set login-certificate login:alice %s alice's phone" % printed, "ok")
+			got = ask(sock, "ask login network certificate " + printed).split()
+			if got[:4] != ["ok", "admit", "login:alice", "kept"] or got[5] != "zone=guest":
+				raise failed("a: alice's certificate did not admit her: %r" % (got,))
+			expect(sock, "s", "remove login-certificate " + printed, "ok")
+			got = ask(sock, "ask login network certificate " + printed).split()
+			if got[:2] != ["ok", "refuse"]:
+				raise failed("a: a certificate taken away still admitted: %r" % (got,))
 			for bad in ("estate auth/seal two words", "estate auth/offline 1week",
 			            "host auth/decide nonsense", "host auth/decide %s %s" % (host, host)):
 				got = ask(sock, "set setting " + bad)
