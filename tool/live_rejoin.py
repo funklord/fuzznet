@@ -787,6 +787,13 @@ def main(argv):
 			fossils = packed(own_archive)
 			if not fossils:
 				raise failed("j: B archived none of its segments")
+			# AS MANY AS ONE PASS HANDS OVER: a receiver holds part of at most
+			# FZN_RECONCILE_STAGED_MAX pushes, 8, and one past that goes again
+			# a round on. B has nine in one run of three, and each phase from
+			# here reads its first pass.
+			for n in fossils[8:]:
+				os.remove(os.path.join(own_archive, n))
+			fossils = fossils[:8]
 			a = daemon(run, "aj", a_dir, a_sock, extra=["--udp-port=" + port] + small,
 			           log_dir=a_logs)
 			try:
