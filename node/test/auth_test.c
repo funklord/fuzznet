@@ -650,7 +650,10 @@ int main(void)
 		CHECK(said("ask login network password login:hal pw", want), "one principal's guesser kept another out");
 		clock_ms += 1000u;
 		CHECK(said("ask login network password login:gina pw", right), "the right password after the wait was refused");
-		CHECK(said("ask login network password login:gina no", wrong), "a right password did not start the count again");
+		/* TWO, since the first is let through by the wait just served. */
+		CHECK(said("ask login network password login:gina no", wrong)
+		              && said("ask login network password login:gina no", wrong),
+		      "a right password did not start the count again");
 		for (i = 0; i < 40; i++) {
 			clock_ms += 61000u;
 			(void)say(FZN_ORIGIN_SAME_USER, "ask login network password login:gina no", reply, sizeof(reply));
