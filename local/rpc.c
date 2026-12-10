@@ -13709,14 +13709,14 @@ static int login_audience_ok(fzn_rpc_t *c, const char *audience) {
 }
 int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows, size_t cap,
                        size_t *count) {
-	size_t from = 0;
+	char after[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1] = "";
 	*count = 0;
 	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
 	for (;;) {
-		char arg[64];
+		char arg[sizeof after + 64];
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, first = 0, shown = 0, more = 0;
-		const int arg_len = snprintf(arg, sizeof arg, "login %s %zu", audience, from);
+		const int arg_len = snprintf(arg, sizeof arg, "login %s%s%s", audience, after[0] ? " after " : "", after);
 		if (arg_len < 0 || (size_t)arg_len >= sizeof arg) return encode_failed(c);
 		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
 		if (rc != FZN_RPC_OK) return rc;
@@ -13746,9 +13746,12 @@ int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows
 			}
 			r->attributes[a_len] = '\0';
 			(*count)++;
+			/* THE NEXT PAGE AFTER THIS ROW'S NAME, not at a number, which
+			 * a login added or removed meanwhile would move. */
+			if ((size_t)(comma - row) >= sizeof after) return unreadable(c);
+			snprintf(after, sizeof after, "%.*s", (int)(comma - row), row);
 		}
 		if (!more || !shown) return FZN_RPC_OK;
-		from = first + shown;
 	}
 }
 
@@ -13804,14 +13807,15 @@ int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *pass
 /* `list login-certificate`: PRINCIPAL,SHA256,LABEL a row, `-` for none. */
 int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, size_t cap,
                                size_t *count) {
-	size_t from = 0;
+	char after[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 66] = "";
 	*count = 0;
 	for (;;) {
-		char arg[48];
+		char arg[sizeof after + 32];
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, first = 0, shown = 0, more = 0;
 		const int rc = fzn_rpc_node(c, "list", arg,
-		                            (size_t)snprintf(arg, sizeof arg, "login-certificate %zu", from),
+		                            (size_t)snprintf(arg, sizeof arg, "login-certificate%s%s",
+		                                             after[0] ? " after " : "", after),
 		                            &rest, &rest_len);
 		if (rc != FZN_RPC_OK) return rc;
 		if (!node_number(rest, rest_len, &at, &first) || !node_number(rest, rest_len, &at, &shown) ||
@@ -13840,9 +13844,10 @@ int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, 
 			r->principal[p_len] = '\0';
 			r->label[l_len] = '\0';
 			(*count)++;
+			if ((size_t)(two - row) >= sizeof after) return unreadable(c);
+			snprintf(after, sizeof after, "%.*s", (int)(two - row), row);
 		}
 		if (!more || !shown) return FZN_RPC_OK;
-		from = first + shown;
 	}
 }
 

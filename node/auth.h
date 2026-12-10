@@ -54,6 +54,9 @@
  *                         PRINCIPAL may log in to AUDIENCE, answered with
  *                         ATTRIBUTES, the rest of the line, %XX undone
  *   remove login AUDIENCE PRINCIPAL
+ *                         and, where that was their last login, their
+ *                         password and certificates, which would otherwise
+ *                         come back with the name
  *   set login-password PRINCIPAL PASSWORD
  *                         PRINCIPAL's password, PASSWORD %XX undone; only a
  *                         verifier is kept
@@ -64,10 +67,10 @@
  *                         person has as many as they have devices, each
  *                         taken away alone
  *   remove login-certificate SHA256
- *   list login-certificate [FROM]
+ *   list login-certificate [FROM | after PRINCIPAL,SHA256]
  *                         ok FROM SHOWN MORE, then PRINCIPAL,SHA256,LABEL
  *                         per certificate, by principal
- *   list login AUDIENCE [FROM]
+ *   list login AUDIENCE [FROM | after PRINCIPAL]
  *                         ok FROM SHOWN MORE, then PRINCIPAL,ATTRIBUTES per
  *                         login, by principal; `-` for none
  *   ask login AUDIENCE password PRINCIPAL PASSWORD
@@ -83,6 +86,10 @@
  * fuzznetd adds, beside these, `grant login AUDIENCE KEY` and `grant auth
  * AUDIENCE KEY` (a root's, one hop each) and the `auth` procedure a relay
  * asks (stage 2, fzn_node_auth_decide).
+ *
+ * A LONG LIST IS CONTINUED `after` the last row's name, as it was listed:
+ * none missed or repeated, whatever changed between pages, where a number is
+ * a place that moves.
  *
  * A KEY AND A CERTIFICATE ARE ALREADY PROVED when asked about: whoever ended
  * the TLS saw the far end sign with it. So `ask` says whose it is and

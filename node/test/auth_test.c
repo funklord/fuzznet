@@ -689,6 +689,32 @@ int main(void)
 		      "a certificate taken away still let in");
 		(void)snprintf(want, sizeof(want), "ok admit login:ivy kept %s vlan=5\n", self_hex);
 		CHECK(said("ask login network certificate " LAPTOP, want), "taking one certificate away took the other");
+		/* CONTINUED AFTER A NAME, which no change between pages moves. */
+		CHECK(said("set login paged login:b x", "ok\n") && said("set login paged login:b!c", "ok\n")
+		              && said("set login paged login:d", "ok\n")
+		              && said("list login paged after login:b", "ok 1 2 0 login:b!c,- login:d,-\n")
+		              && said("remove login paged login:b", "ok\n")
+		              && said("list login paged after login:b", "ok 0 2 0 login:b!c,- login:d,-\n")
+		              && said("list login paged after login:d", "ok 2 0 0\n")
+		              && said("list login paged after", "malformed list login AUDIENCE [FROM | after PRINCIPAL]\n"),
+		      "a list continued after a name missed or repeated a login");
+		/* THE LAST LOGIN TAKES ALL WITH IT; one of two does not. */
+		CHECK(said("set login network login:kim", "ok\n") && said("set login printers login:kim", "ok\n")
+		              && said("set login-password login:kim pw", "ok\n")
+		              && said("set login-certificate login:kim " PHONE, "ok\n")
+		              && said("remove login printers login:kim", "ok\n"),
+		      "fixture: kim in two places");
+		(void)snprintf(want, sizeof(want), "ok admit login:kim kept %s -\n", self_hex);
+		CHECK(said("ask login network certificate " PHONE, want) && said("ask login network password login:kim pw", want),
+		      "one login of two taken away took the password or the certificate");
+		CHECK(said("remove login network login:kim", "ok\n") && said("set login network login:kim", "ok\n")
+		              && said("ask login network certificate " PHONE, nobody),
+		      "a removed person's certificate came back with their name");
+		(void)snprintf(want, sizeof(want), "ok refuse no%%20password%%20is%%20set%%20for%%20that%%20principal %s\n",
+		               self_hex);
+		CHECK(said("ask login network password login:kim pw", want), "a removed person's password came back with their name");
+		(void)snprintf(want, sizeof(want), "ok admit login:ivy kept %s vlan=5\n", self_hex);
+		CHECK(said("ask login network certificate " LAPTOP, want), "another's certificate went with the one removed");
 		/* A FUZZNET KEY'S CERTIFICATE is decided as the key. */
 		(void)snprintf(line, sizeof(line), "set login-certificate fuzznet:%s " PHONE, dev_hex);
 		CHECK(said(line, "ok\n"), "a device's certificate was not kept");
@@ -711,7 +737,7 @@ int main(void)
 		CHECK(said("set login-certificate login:ivy nothex", "malformed set login-certificate PRINCIPAL SHA256 [LABEL]\n")
 		              && said("set login-certificate ivy " PHONE, "malformed set login-certificate PRINCIPAL SHA256 [LABEL]\n")
 		              && said("remove login-certificate " PHONE " x", "malformed remove login-certificate SHA256\n")
-		              && said("list login-certificate x", "malformed list login-certificate [FROM]\n"),
+		              && said("list login-certificate x", "malformed list login-certificate [FROM | after PRINCIPAL,SHA256]\n"),
 		      "a certificate's verb out of shape was taken");
 		CHECK(put(NULL, "auth/certificate/ab12ab12ab12ab12ab12ab12", 41u, 1, (const uint8_t *)"garbage", 7u) == NULL
 		              && said("ask login network certificate " PHONE, nobody),

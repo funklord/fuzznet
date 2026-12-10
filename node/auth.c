@@ -931,6 +931,84 @@ static size_t put_said(const fzn_node_auth_t *auth, const char *key, size_t key_
 	return REPLY("ok\n");
 }
 
+/* WHAT A PRINCIPAL LEFT BEHIND, gathered before any is cleared. */
+typedef struct leavings {
+	const char *principal, *id;
+	size_t logins;		/* still kept, under any audience */
+	char (*prints)[KEY_MAX + 1u];
+	size_t n, cap;
+	int failed;
+} leavings_t;
+
+static void leaving_login(void *ctx, const char *key, size_t key_len, const uint8_t *value,
+                          size_t value_len)
+{
+	leavings_t *l = ctx;
+
+	(void)value;
+	(void)value_len;
+	l->logins += key_len > ID_HEX && key[key_len - ID_HEX - 1u] == '/'
+	             && !memcmp(key + key_len - ID_HEX, l->id, ID_HEX);
+}
+
+static void leaving_certificate(void *ctx, const char *key, size_t key_len, const uint8_t *value,
+                                size_t value_len)
+{
+	leavings_t *l = ctx;
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u], label[FZN_AUTH_LABEL_MAX + 1u];
+	uint8_t print[FZN_PUBKEY_LEN];
+
+	if (l->failed || key_len > KEY_MAX
+	    || !certificate_read(value, value_len, print, principal, label)
+	    || strcmp(principal, l->principal) != 0)
+		return;
+	if (l->n == l->cap) {
+		size_t want = l->cap ? 2u * l->cap : 8u;
+		void *more = realloc(l->prints, want * sizeof(*l->prints));
+
+		if (!more) {
+			l->failed = 1;
+			return;
+		}
+		l->prints = more;
+		l->cap = want;
+	}
+	memcpy(l->prints[l->n], key, key_len);
+	l->prints[l->n++][key_len] = '\0';
+}
+
+static const char *password_cleared(const fzn_node_auth_t *auth, const char *key, size_t key_len);
+
+/* THE LAST LOGIN GONE, its password and certificates go too: they open
+ * nothing without one, and kept, they came back into force for whoever was
+ * given the name next (netcfgd). NULL, or why not. */
+static const char *leave_nothing(const fzn_node_auth_t *auth, const char *principal, size_t len)
+{
+	leavings_t l = { principal, NULL, 0, NULL, 0, 0, 0 };
+	char id[ID_HEX + 1u], key[KEY_MAX + 1u];
+	const char *why = NULL;
+	size_t i, key_len;
+
+	if (!auth->each || !principal_id(auth, principal, len, id))
+		return NULL;
+	l.id = id;
+	if (!auth->each(auth->ctx, LOGIN_PREFIX, sizeof(LOGIN_PREFIX) - 1u, leaving_login, &l))
+		return "their password and certificates could not be looked for";
+	if (l.logins)
+		return NULL;
+	key_len = password_key(auth, principal, len, key);
+	if (key_len)
+		why = password_cleared(auth, key, key_len);
+	if (!why && (!auth->each(auth->ctx, CERTIFICATE_PREFIX, sizeof(CERTIFICATE_PREFIX) - 1u,
+	                         leaving_certificate, &l)
+	             || l.failed))
+		why = "their certificates could not be looked for";
+	for (i = 0; !why && i < l.n; i++)
+		why = auth->put(auth->ctx, l.prints[i], strlen(l.prints[i]), 0, NULL, 0);
+	free(l.prints);
+	return why;
+}
+
 static size_t set_login(const fzn_node_auth_t *auth, int set, const uint8_t *at, size_t left,
                         char *reply, size_t cap)
 {
@@ -956,8 +1034,15 @@ static size_t set_login(const fzn_node_auth_t *auth, int set, const uint8_t *at,
 	key_len = login_key(auth, audience, strlen(audience), principal, len, key);
 	if (!key_len)
 		return REPLY("error the login could not be named\n");
-	if (!set)
-		return put_said(auth, key, key_len, 0, NULL, 0, reply, cap);
+	if (!set) {
+		const char *why = auth->put ? auth->put(auth->ctx, key, key_len, 0, NULL, 0)
+		                            : "this host keeps no logins";
+
+		if (why)
+			return REPLY("error %s\n", why);
+		why = leave_nothing(auth, principal, len);
+		return why ? REPLY("error the login is gone, and %s\n", why) : REPLY("ok\n");
+	}
 	if (fzn_escape((const uint8_t *)principal, len, value, sizeof(value) - 1u, &v) != len)
 		return REPLY("error the login does not fit a setting\n");
 	if (a_len) {
@@ -992,6 +1077,26 @@ static int sealed_to(const fzn_node_auth_t *auth, char *group, size_t cap)
 	return 1;
 }
 
+/* A PASSWORD TAKEN AWAY, the estate's and the sealed: NULL, or why not. */
+static const char *password_cleared(const fzn_node_auth_t *auth, const char *key, size_t key_len)
+{
+	char seal_group[FZN_SETTING_VALUE_MAX + 1u];
+
+	/* SEALED, a password is taken away by sealing `-` over it: a sealed cell
+	 * is the host's own and no clear reaches it. A GROUP WITH NO HOSTS holds
+	 * nothing to take away, so the removal stands: netcfgd removes a
+	 * login's password whether it had one. */
+	if (sealed_to(auth, seal_group, sizeof(seal_group))) {
+		size_t sealed = 0;
+		const char *why = auth->seal(auth->ctx, seal_group, key, key_len,
+		                             (const uint8_t *)"-", 1u, &sealed);
+
+		if (why)
+			return why;
+	}
+	return auth->put ? auth->put(auth->ctx, key, key_len, 0, NULL, 0) : "this host keeps no logins";
+}
+
 static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *at, size_t left,
                            char *reply, size_t cap)
 {
@@ -1018,19 +1123,11 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 	if (!set) {
 		if (left && (skip_spaces(&at, &left), left))
 			return REPLY("malformed remove login-password PRINCIPAL\n");
-		/* SEALED, a password is taken away by sealing `-` over it: a
-		 * sealed cell is the host's own and no clear reaches it. */
-		/* A GROUP WITH NO HOSTS holds nothing to take away, so the removal
-		 * stands: netcfgd removes a login's password whether it had one. */
-		if (sealed_to(auth, seal_group, sizeof(seal_group))) {
-			size_t sealed = 0;
-			const char *why = auth->seal(auth->ctx, seal_group, key, key_len,
-			                             (const uint8_t *)"-", 1u, &sealed);
+		{
+			const char *why = password_cleared(auth, key, key_len);
 
-			if (why)
-				return REPLY("error %s\n", why);
+			return why ? REPLY("error %s\n", why) : REPLY("ok\n");
 		}
-		return put_said(auth, key, key_len, 0, NULL, 0, reply, cap);
 	}
 	if (!next_word(&at, &left, &w, &n) || left
 	    || !fzn_unescape(w, n, password, sizeof(password), &p_len) || !p_len)
@@ -1148,9 +1245,27 @@ static void gather_one(void *ctx, const char *key, size_t key_len, const uint8_t
 	memcpy(g->lines[g->n++], words, len);
 }
 
+/* A ROW'S NAME, what it is sorted and continued by: its words but the last,
+ * which may be written anew -- the principal, or it and the fingerprint. */
+static size_t name_len(const char *row)
+{
+	const char *last = strrchr(row, ',');
+
+	return last ? (size_t)(last - row) : strlen(row);
+}
+
+static int by_name(const char *a, size_t a_len, const char *b, size_t b_len)
+{
+	int c = memcmp(a, b, a_len < b_len ? a_len : b_len);
+
+	return c ? c : (a_len > b_len) - (a_len < b_len);
+}
+
 static int by_words(const void *a, const void *b)
 {
-	return strcmp(*(char *const *)a, *(char *const *)b);
+	const char *x = *(char *const *)a, *y = *(char *const *)b;
+
+	return by_name(x, name_len(x), y, name_len(y));
 }
 
 static void gather_free(gather_t *g)
@@ -1162,19 +1277,24 @@ static void gather_free(gather_t *g)
 	free(g->lines);
 }
 
-/* THE CELLS UNDER `prefix` FROM THE `[FROM]`TH, as `ok FROM SHOWN MORE` and
- * their words; 0 for a FROM out of shape. */
+/* THE CELLS UNDER `prefix` FROM THE `[FROM]`TH, or those `after NAME`, as
+ * `ok FROM SHOWN MORE` and their words; 0 for either out of shape. A page
+ * continued after the last row's name misses none and repeats none, whatever
+ * was added or removed between; one continued at a number may (netcfgd). */
 static size_t list_under(const fzn_node_auth_t *auth, const char *prefix,
                          int (*words)(const uint8_t *, size_t, char *, size_t), const uint8_t *at,
                          size_t left, char *reply, size_t cap)
 {
 	gather_t g = { NULL, 0, 0, 0, words };
-	const uint8_t *w;
+	const uint8_t *w, *after = NULL;
 	char head[64];
-	size_t n, from = 0, i, out = sizeof(head), shown = 0;
+	size_t n = 0, from = 0, i, out = sizeof(head), shown = 0, after_len = 0;
 	int h;
 
-	if (next_word(&at, &left, &w, &n)) {
+	if (next_word(&at, &left, &w, &n) && n == 5u && !memcmp(w, "after", 5u)) {
+		if (!next_word(&at, &left, &after, &after_len) || left)
+			return 0;
+	} else if (n) {
 		if (left || n > 9u)
 			return 0;
 		for (i = 0; i < n; i++) {
@@ -1190,6 +1310,9 @@ static size_t list_under(const fzn_node_auth_t *auth, const char *prefix,
 	}
 	if (g.n > 1u)
 		qsort(g.lines, g.n, sizeof(*g.lines), by_words);
+	while (after && from < g.n
+	       && by_name(g.lines[from], name_len(g.lines[from]), (const char *)after, after_len) <= 0)
+		from++;
 	/* THE HEAD IS WRITTEN LAST, once SHOWN and MORE are known: room is
 	 * kept for its longest. */
 	for (i = from; i < g.n; i++) {
@@ -1220,10 +1343,10 @@ static size_t list_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t 
 	size_t n, out;
 
 	if (!next_word(&at, &left, &w, &n) || !fzn_node_auth_audience_ok((const char *)w, n))
-		return REPLY("malformed list login AUDIENCE [FROM]\n");
+		return REPLY("malformed list login AUDIENCE [FROM | after PRINCIPAL]\n");
 	(void)snprintf(prefix, sizeof(prefix), LOGIN_PREFIX "%.*s/", (int)n, (const char *)w);
 	out = list_under(auth, prefix, login_words, at, left, reply, cap);
-	return out ? out : REPLY("malformed list login AUDIENCE [FROM]\n");
+	return out ? out : REPLY("malformed list login AUDIENCE [FROM | after PRINCIPAL]\n");
 }
 
 /* `set login-certificate PRINCIPAL SHA256 [LABEL]`, `remove
@@ -1239,7 +1362,7 @@ static size_t certificate_local(const fzn_node_auth_t *auth, fzn_verb_t verb, co
 
 	if (verb == FZN_VERB_LIST) {
 		out = list_under(auth, CERTIFICATE_PREFIX, certificate_words, at, left, reply, cap);
-		return out ? out : REPLY("malformed list login-certificate [FROM]\n");
+		return out ? out : REPLY("malformed list login-certificate [FROM | after PRINCIPAL,SHA256]\n");
 	}
 	if (verb == FZN_VERB_REMOVE) {
 		if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, print) || left)

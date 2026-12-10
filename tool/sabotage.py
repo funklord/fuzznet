@@ -1842,6 +1842,27 @@ SABOTAGES = [
 		"a request that must ask a peer waits its turn -- sec 1740",
 	),
 	(
+		"auth-last-login-leaves-credentials",
+		"node/auth.c",
+		"\tif (l.logins)\n\t\treturn NULL;\n",
+		"\tif (l.logins || 1)\n\t\treturn NULL;\n",
+		"a principal's last login takes their password and certificates -- sec 1743",
+	),
+	(
+		"auth-one-login-takes-credentials",
+		"node/auth.c",
+		"\tif (l.logins)\n\t\treturn NULL;\n\tkey_len = password_key(",
+		"\tif (0 && l.logins)\n\t\treturn NULL;\n\tkey_len = password_key(",
+		"one login of several removed leaves the password and certificates -- sec 1743",
+	),
+	(
+		"auth-list-after-repeats",
+		"node/auth.c",
+		"(const char *)after, after_len) <= 0)",
+		"(const char *)after, after_len) < 0)",
+		"a list continued after a name does not repeat it -- sec 1743",
+	),
+	(
 		"permit-login-mints",
 		"node/permit.c",
 		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",

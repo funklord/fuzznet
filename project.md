@@ -87603,3 +87603,32 @@ Both removals here do now.
 login's devices and no other's, the one chosen kept across a refresh,
 taken away at the second press alone, and gone from view with its login.
 Sabotage: two entries.
+
+## 1743. A removed login takes its password and certificates, and lists continue after a name, 2026-12-10
+
+netcfgd, having pinned sec 1737's certificates and run them in a vm
+through hostapd and FreeRADIUS, found two things in the node.
+
+**Credentials outlived the person.** `remove login` took the row alone.
+The password and certificates opened nothing without it, but came back
+into force for whoever was given the name next. A principal's last login
+now takes both with it, a sealed password included; while they may still
+log in somewhere, both stay. Done in the node rather than in each view:
+`logins_view` left them too.
+
+**A page continued at a number misses a row** when one before it is
+removed between the two, and repeats one when one is added: one login in
+sixty went missing from netcfgd's reading. `list login AUDIENCE after
+PRINCIPAL` and `list login-certificate after PRINCIPAL,SHA256` continue
+after the last row's name, which nothing moves, and `fzn_rpc_login_*`
+read that way. Rows are sorted by the name alone, so one whose
+attributes change between pages is neither missed nor repeated. A number
+is still taken. Other lists here are paged by number as well. They are
+read again every few seconds by a view, where these decide who may log
+in, so the others are left until one is read once and relied on.
+
+**Tests:** `auth_test` (101): a list continued after a name that was
+removed, and past the last; one login of two removed leaves the password
+and certificate, the last takes both and nobody else's.
+`logins_view_test` (25): two pages read to the end. Sabotage: three
+entries.

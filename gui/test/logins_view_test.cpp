@@ -34,7 +34,7 @@ static int checks, failures;
 #define PHONE "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
 #define LAPTOP "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"
 #define OTHER "ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56"
-static int silent, carol_added, phone_gone;
+static int silent, carol_added, phone_gone, paged;
 static char said_set[300], said_password[300], said_remove[300], said_ask[300], asked[300];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -44,14 +44,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(asked, sizeof(asked), "%s", line);
 	if (silent)
 		return 0;
-	if (!strcmp(line, "list login network 0"))
+	/* MORE THAN A PAGE: the next asked after the last row's name. */
+	if (paged && !strcmp(line, "list login network"))
+		return (size_t)snprintf(reply, cap, "ok 0 2 1 login:a%%25b,x login:bob,-\n");
+	if (paged && !strcmp(line, "list login network after login:bob"))
+		return (size_t)snprintf(reply, cap, "ok 2 1 0 login:zed,-\n");
+	if (!strcmp(line, "list login network"))
 		return (size_t)snprintf(reply, cap, carol_added ? "ok 0 3 0 login:alice,vlan=20%%20zone=guest "
 		                                                  "login:bob,- login:carol,vlan=30\n"
 		                                                : "ok 0 2 0 login:alice,vlan=20%%20zone=guest "
 		                                                  "login:bob,-\n");
-	if (!strcmp(line, "list login printers 0"))
+	if (!strcmp(line, "list login printers"))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
-	if (!strcmp(line, "list login-certificate 0"))
+	if (!strcmp(line, "list login-certificate"))
 		return (size_t)snprintf(reply, cap, phone_gone
 		                        ? "ok 0 2 0 login:alice," LAPTOP ",- login:bob," OTHER ",bob\n"
 		                        : "ok 0 3 0 login:alice," PHONE ",alice's%%20phone login:alice," LAPTOP
@@ -89,7 +94,7 @@ int main(int argc, char **argv)
 	fzn_logins_view v(node, nullptr);
 	QListWidget *list = v.findChild<QListWidget *>();
 
-	CHECK(v.refresh() && !strcmp(asked, "list login network 0"), "the network's logins were not asked");
+	CHECK(v.refresh() && !strcmp(asked, "list login network"), "the network's logins were not asked");
 	CHECK(v.rows() == QStringList({ "login:alice -- vlan=20 zone=guest", "login:bob" }),
 	      "the logins were not each with what it carries");
 
@@ -159,6 +164,12 @@ int main(int argc, char **argv)
 		      "a refresh filled again the fields being typed in");
 	}
 
+	paged = 1;
+	CHECK(v.refresh() && v.rows() == QStringList({ "login:a%b -- x", "login:bob", "login:zed" }),
+	      "a list of two pages was not read to its end, each after the last");
+	paged = 0;
+	CHECK(v.refresh(), "fixture: one page again");
+
 	/* PHONE WIDTH: nothing past the edge. */
 	v.resize(320, 600);
 	v.show();
@@ -168,7 +179,7 @@ int main(int argc, char **argv)
 
 	/* ANOTHER AUDIENCE, with none. */
 	v.set_audience(QStringLiteral("printers"));
-	CHECK(!strcmp(asked, "list login printers 0") && v.rows().isEmpty()
+	CHECK(!strcmp(asked, "list login printers") && v.rows().isEmpty()
 	              && v.status() == QStringLiteral("Nobody may log in to printers yet."),
 	      "another audience with no logins was not said so");
 	/* AN AUDIENCE OF TWO WORDS is refused, never sent: a space would make
