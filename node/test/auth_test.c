@@ -661,6 +661,33 @@ int main(void)
 		auth.guesses = NULL;
 	}
 
+	/* AN OUTSIDE AUTHORITY'S ANSWER, stage 3: its two words, and nothing
+	 * else read as an admission. */
+	{
+		fzn_node_auth_verdict_t v;
+		char long_one[200];
+
+		memset(&v, 0, sizeof(v));
+		CHECK(fzn_node_auth_outside_read((const uint8_t *)"admit vlan=3 a=b\n", 17u, &v) && v.admit
+		              && !strcmp(v.attributes, "vlan=3 a=b"),
+		      "an outside admission was not read with its attributes");
+		memset(&v, 0, sizeof(v));
+		CHECK(fzn_node_auth_outside_read((const uint8_t *)"admit", 5u, &v) && v.admit && !v.attributes[0]
+		              && fzn_node_auth_outside_read((const uint8_t *)"refuse corp says no", 19u, &v)
+		              && !v.admit && !strcmp(v.why, "corp says no"),
+		      "a bare admission or a refusal was not read");
+		memset(&v, 0, sizeof(v));
+		memset(long_one, 'x', sizeof(long_one));
+		memcpy(long_one, "admit ", 6u);
+		CHECK(!fzn_node_auth_outside_read((const uint8_t *)"admitted", 8u, &v)
+		              && !fzn_node_auth_outside_read((const uint8_t *)"", 0u, &v)
+		              && !fzn_node_auth_outside_read((const uint8_t *)"admit a\tb", 9u, &v)
+		              && !fzn_node_auth_outside_read((const uint8_t *)long_one, sizeof(long_one), &v)
+		              && fzn_node_auth_outside_read((const uint8_t *)"unknown", 7u, &v) == -1
+		              && !v.admit,
+		      "an outside answer out of shape admitted, or `unknown` was not read");
+	}
+
 	/* THE LINE FORMS round-trip a key question. */
 	{
 		fzn_node_auth_question_t q;

@@ -1793,6 +1793,13 @@ SABOTAGES = [
 		"a right password starts the count of wrong ones again -- sec 1737",
 	),
 	(
+		"auth-outside-garbled-admits",
+		"node/auth.c",
+		"\tif (!admit && !(n == 6u && !memcmp(w, \"refuse\", 6u)))\n\t\treturn 0;\n",
+		"\tif (!admit && !(n == 6u && !memcmp(w, \"refuse\", 6u)))\n\t\tadmit = 1;\n",
+		"an outside answer out of shape admits nobody -- sec 1737 stage 3",
+	),
+	(
 		"permit-login-mints",
 		"node/permit.c",
 		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",

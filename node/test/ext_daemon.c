@@ -41,6 +41,8 @@
  *                     host and word; `ok 0` for none. One opening `noecho:`
  *                     is kept and not said back
  *
+ * And `outsidelogin`, sec 1737: an outside authority for `radius:corp/bob`.
+ *
  * And one procedure, sec 853: `echo` answers `local ARGS` to a local
  * caller and `remote ARGS` to another host's. `--echo-as=NAME` names it
  * NAME instead, so a follower can offer a procedure its face has none of
@@ -104,6 +106,7 @@ static size_t n_marks, last_mark = (size_t)-1;
 
 static char echo_name[33] = "echo";
 static char setting_name[33] = "setting";
+static char outside_name[33] = "outsidelogin";
 
 static const char *option(void *ctx, const char *name, const char *value)
 {
@@ -125,6 +128,12 @@ static const char *option(void *ctx, const char *name, const char *value)
 			if (!((value[i] >= 'a' && value[i] <= 'z') || (value[i] >= '0' && value[i] <= '9')))
 				return "a procedure's name is 1 to 32 of a-z and 0-9";
 		memcpy(echo_name, value, n + 1u);
+	}
+	if (strcmp(name, "--outside-as") == 0) {
+		if (!value || !*value || strlen(value) >= sizeof(outside_name))
+			return "a procedure's name is a-z and 0-9, at most 32";
+		memcpy(outside_name, value, strlen(value) + 1u);
+		return NULL;
 	}
 	if (strcmp(name, "--setting-as") == 0) {
 		if (!value || !*value || strlen(value) >= sizeof(setting_name))
@@ -421,7 +430,34 @@ static void said_back(void *ctx, const uint8_t host[FZN_PUBKEY_LEN], const uint8
 	(void)fzn_daemon_say(host, bytes, len);
 }
 
+/* AN OUTSIDE AUTHORITY, sec 1737 stage 3: `radius:corp/bob`, whose password
+ * is hunter; `radius:corp/down` fails; nobody else is known. It also says
+ * when asked of fuzznet's own logins, which it never must be. */
+static size_t outside(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args,
+                      size_t args_len, uint8_t *answer, size_t cap)
+{
+	static const char BOB[] = "network password radius:corp/bob ";
+	const char *said = "unknown";
+
+	(void)ctx;
+	(void)caller;
+	(void)peer;
+	if (args_len > sizeof(BOB) - 1u && !memcmp(args, BOB, sizeof(BOB) - 1u))
+		said = args_len == sizeof(BOB) + 5u && !memcmp(args + sizeof(BOB) - 1u, "hunter", 6u)
+		               ? "admit vlan=30 zone=corp"
+		               : "refuse corp says no";
+	else if (args_len > 33u && !memcmp(args, "network password radius:corp/down ", 34u))
+		said = "garbled";
+	else if (args_len > 23u && !memcmp(args, "network password login:", 23u))
+		said = "admit asked-outside";
+	if (strlen(said) > cap)
+		return 0;
+	memcpy(answer, said, strlen(said));
+	return strlen(said);
+}
+
 static const fzn_daemon_procedure_t procedures[] = {
+	{ outside_name, outside, "none" },
 	{ echo_name, echo, NULL },
 	{ "ring", ring, NULL },
 	{ "fill", fill, NULL },
@@ -471,6 +507,7 @@ static const fzn_daemon_option_t options[] = {
 	{ "--quiet", 0, "taken, and nothing else" },
 	{ "--poke", 1, "a FIFO to watch among its own descriptors" },
 	{ "--echo-as", 1, "the name its echo procedure is called by" },
+	{ "--outside-as", 1, "the name its outside authority is called by (sec 1737)" },
 	{ "--setting-as", 1, "the name its setting procedure is called by" },
 };
 

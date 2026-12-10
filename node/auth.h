@@ -306,6 +306,23 @@ size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *question, cha
 size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t *args, size_t len, char *out,
                             size_t cap);
 
+/* THE PROCEDURE A CONSUMER ANSWERS AN OUTSIDE LOGIN BY, stage 3: an
+ * extension's or a follower's (node/daemon.h, sec 853), of this name.
+ * fuzznetd's `outside` hands it fzn_node_auth_question_line's words and
+ * reads its answer, the rest of the line as it stands:
+ *   admit [ATTRIBUTES]
+ *   refuse [WHY]
+ *   unknown                  a principal it knows nothing of
+ * Anything else, or no answer, is an authority that failed, and is said as
+ * one: a refusal either way. It runs in the node's
+ * loop, so it answers within the 3 s a call has. Only this node asks it;
+ * another host asks `auth`, whose relay carries the verdict back. */
+#define FZN_AUTH_OUTSIDE_PROCEDURE "outsidelogin"
+
+/* READ THAT ANSWER: 1 with `*verdict`'s admit, and attributes or why; -1
+ * for `unknown`; 0 for one out of shape or longer than a verdict holds, which admits nobody. */
+int fzn_node_auth_outside_read(const uint8_t *answer, size_t len, fzn_node_auth_verdict_t *verdict);
+
 /* READ A VERDICT LINE back: 1 with `*verdict` filled (its audience left
  * as it was), or 0 for a line out of shape. */
 int fzn_node_auth_verdict_read(const char *line, size_t len, fzn_node_auth_verdict_t *verdict);

@@ -87155,9 +87155,7 @@ login for. fuzznet speaks no outside protocol (the holder's).
    chain's admission; the seam; the account in the log. `ask login` is
    the host's own user's only.
 2. **Relay and k of n -- built, below.**
-3. **The tunnel used**: the seam's answer carried from the host that
-   has the outside authority to the one asking, as stage 2 carries
-   any verdict.
+3. **The seam a consumer can reach -- built, below.**
 4. **Credentials for foreign devices** (property 6): a certificate
    bound to a fuzznet key for EAP-TLS, and whether fuzznet signs the
    access points' server certificates. MSCHAPv2 needs an NT hash, a
@@ -87406,3 +87404,37 @@ a person out for good.
 hash made, another principal unaffected, the right password let in after
 the wait, the wait capped at a minute, and a password set anew starting
 the count again. Sabotage: two entries.
+
+### Stage 3 of sec 1737: a consumer's outside authority
+
+The seam was a function pointer no consumer could set, so nothing was
+prepared. It is **a procedure named `outsidelogin`** now (sec 853), an
+extension's or a follower's. fuzznetd hands it the question's words,
+`network password radius:corp/bob PASSWORD`, when the estate keeps no
+login for a principal of an outside source, and reads one line:
+`admit [ATTRIBUTES]`, `refuse [WHY]` or `unknown`. fuzznet still speaks
+no RADIUS, LDAP or Kerberos (the holder's).
+
+- **Why a procedure**: a follower's are already forwarded by the face,
+  so netcfgd answers whether its own daemon holds the face or
+  fuzzypickles' does, and a consumer's build needs nothing new. A member
+  of `fzn_daemon_ext_t` would have served the extension alone.
+- **Carried between hosts by stage 2 unchanged.** A host whose
+  `auth/decide` names the one beside the RADIUS server gets its verdict,
+  with source `outside`. The password crosses inside the sealed hop.
+- **Only its own node asks it.** Another host calling it by name is
+  denied, whatever the procedure's rule: `auth` is the way in, which
+  settles first whether the principal is fuzznet's.
+- **Silence is not "no such person".** `unknown` is. No answer, or one
+  out of shape, is refused as "the outside authority did not answer", or
+  an operator would look for a missing login.
+- It runs in the node's loop, within the 3 s a call has. A slow
+  authority holds the node that long; an asynchronous form waits for a
+  consumer that measures the need.
+
+**Tests:** `auth_test` (82): its three words, and nothing else read as an
+admission. `live_ext` b1 (an extension's: admitted with attributes,
+refused with why, failing, unknown, and a `login:` principal never asked
+of it), b4 (the same of a follower's, the face having none) and c2a (the
+same asked at B of A, and B denied when it calls A's directly).
+Sabotage: one entry; the rest is the daemon's, held by `live_ext`.

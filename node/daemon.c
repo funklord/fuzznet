@@ -4373,6 +4373,8 @@ static fzn_node_auth_guess_t auth_guesses[256];
 static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
                       const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v);
 
+static int auth_outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v);
+
 static int auth_holds(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_cap_id_t *capability)
 {
 	(void)ctx;
@@ -26449,6 +26451,13 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 		reply[2] = FZN_RRPC_UNKNOWN;
 		return 3u;
 	}
+	/* THE OUTSIDE AUTHORITY is this node's alone to ask (sec 1737): a
+	 * member asks `auth`, which decides first whose login it is. */
+	if (name_len == sizeof(FZN_AUTH_OUTSIDE_PROCEDURE) - 1u
+	    && !memcmp(request + 3, FZN_AUTH_OUTSIDE_PROCEDURE, name_len)) {
+		reply[2] = FZN_RRPC_DENIED;
+		return 3u;
+	}
 	p = procedure_of(request + 3, name_len);
 	if (!call_permitted(sender, request + 3, name_len, p ? p->rule : NULL)) {
 		reply[2] = FZN_RRPC_DENIED;
@@ -26564,6 +26573,42 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 	fzn_wipe(line, sizeof(line));
 	fzn_wipe(got, sizeof(got));
 	return ok;
+}
+
+/* AN OUTSIDE AUTHORITY ASKED, sec 1737 stage 3: the extension's or a
+ * follower's procedure of that name. 0 where nobody offers one or it knows
+ * nothing of the principal; one that failed is a refusal that says so, since an operator
+ * reading "no login" would look in the wrong place. */
+static int auth_outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v)
+{
+	static const char NAME[] = FZN_AUTH_OUTSIDE_PROCEDURE;
+	static uint8_t answer[FZND_CALL_ANSWER_MAX];
+	const fzn_daemon_procedure_t *p = procedure_of((const uint8_t *)NAME, sizeof(NAME) - 1u);
+	char line[FZN_REQUEST_MAX];
+	unsigned status = FZN_RRPC_OK;
+	size_t len = fzn_node_auth_question_line(q, line, sizeof(line)), n;
+	int read;
+
+	(void)ctx;
+	if (!len)
+		return 0;
+	if (p)
+		n = p->call(daemon_ext ? daemon_ext->ctx : NULL, NULL, NULL, (const uint8_t *)line, len,
+		            answer, sizeof(answer));
+	else
+		n = call_forward((const uint8_t *)NAME, sizeof(NAME) - 1u, NULL, NULL,
+		                 (const uint8_t *)line, len, answer, sizeof(answer), &status);
+	fzn_wipe(line, sizeof(line));
+	if (status == FZN_RRPC_UNKNOWN)
+		return 0; /* nobody offers one */
+	read = n && n <= sizeof(answer) ? fzn_node_auth_outside_read(answer, n, v) : 0;
+	if (read < 0)
+		return 0;
+	if (!read) {
+		v->admit = 0;
+		(void)snprintf(v->why, sizeof(v->why), "the outside authority did not answer");
+	}
+	return 1;
 }
 
 /* `grant login AUDIENCE KEY` and `grant auth AUDIENCE KEY`, sec 1737: the
@@ -29669,9 +29714,15 @@ static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *
 		    nm, sock);
 		return 0;
 	}
-	if (follow_send(fd, line, at + w + 1u) != (ssize_t)(at + w + 1u)) {
-		fzn_client_close(fd);
-		return 0;
+	{
+		ssize_t sent = follow_send(fd, line, at + w + 1u);
+
+		/* A LOGIN'S QUESTION CARRIES A PASSWORD (sec 1737). */
+		fzn_wipe(line, at + w + 1u);
+		if (sent != (ssize_t)(at + w + 1u)) {
+			fzn_client_close(fd);
+			return 0;
+		}
 	}
 	/* THE PROCEDURE'S OWN READS, sec 882, answered until its answer comes,
 	 * all within the one 3 s: this loop is what it would otherwise wait on. */
@@ -31843,6 +31894,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.now_ms = auth_now_ms;
 				node_auth.heard_ms = &auth_heard_ms;
 				node_auth.seal = auth_seal;
+				node_auth.outside = auth_outside;
 				node_auth.guesses = auth_guesses;
 				node_auth.n_guesses = sizeof(auth_guesses) / sizeof(auth_guesses[0]);
 				node_auth.hash = &hash_ops;

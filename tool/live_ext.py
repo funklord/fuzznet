@@ -100,6 +100,22 @@ def ask(sock, line, within=20.0):
 			time.sleep(0.2)
 
 
+def outside_asked(tag, sock, decider):
+	"""A login asked of an outside authority, each way it can answer."""
+	for who, pw, want in (("radius:corp/bob", "hunter", "ok admit radius:corp/bob outside "),
+	                      ("radius:corp/bob", "nope", "ok refuse corp%20says%20no "),
+	                      ("radius:corp/down", "x",
+	                       "ok refuse the%20outside%20authority%20did%20not%20answer "),
+	                      ("radius:corp/eve", "x",
+	                       "ok refuse no%20login%20for%20that%20principal "),
+	                      ("login:gone", "x", "ok refuse no%20login%20for%20that%20principal ")):
+		got = ask(sock, "ask login network password %s %s" % (who, pw))
+		if not got.startswith(want) or (decider and decider not in got):
+			raise failed("%s: %s with %s was answered %r" % (tag, who, pw, got))
+		if who.endswith("bob") and pw == "hunter" and not got.endswith(" vlan=30%20zone=corp"):
+			raise failed("%s: the outside attributes were not carried: %r" % (tag, got))
+
+
 def c_marks(daemon_path, scratch, sock_dir):
 	"""Phase c: a mark written at A, applied by B's extension."""
 
@@ -181,6 +197,16 @@ def c_marks(daemon_path, scratch, sock_dir):
 		del started["af"]
 		print("livecheck: c2: B called a procedure A's follower offered, and A's face "
 		      "forwarded it as a remote caller's")
+		# c2a: AN OUTSIDE VERDICT CARRIED, sec 1737 stage 3: B decides by A,
+		# which asks its own outside authority; and B may not ask that one.
+		if ask(socks["b"], "set setting host auth/decide " + a_host) != "ok":
+			raise failed("c2a: B took no auth/decide")
+		outside_asked("c2a", socks["b"], a_host)
+		got = ask(socks["b"], "rrpc outsidelogin at %s network password radius:corp/bob hunter"
+		          % a_host)
+		if not got.startswith("denied"):
+			raise failed("c2a: B asked A's outside authority past A: %r" % got)
+		print("livecheck: c2a: A's outside authority answered a login at B, through A alone")
 		got = ask(socks["a"], "add stamp hello")
 		if got != "ok":
 			raise failed("c: add stamp at A answered %r" % got)
@@ -438,6 +464,13 @@ def main(argv):
 			got = ask(sock, "get nothing")
 			if not got.startswith("unsupported"):
 				raise failed("b: a verb nobody answers was answered %r" % got)
+			# b1: AN OUTSIDE AUTHORITY, sec 1737 stage 3: the extension's.
+			outside_asked("b1", sock, None)
+			got = ask(sock, "rrpc outsidelogin network password radius:corp/bob hunter")
+			if not got.startswith("ok admit"):
+				raise failed("b1: this node's own user could not ask it by name: %r" % got)
+			print("livecheck: b1: a principal kept nowhere asked of the extension's outside "
+			      "authority, a login of this estate's own kind never")
 			# A LOCAL PERMISSION, sec 852: well-formed grants taken, and a
 			# malformed one refused when written, as its reader would.
 			if ask(sock, "set setting host local/permit/status group:root=r user:#0=rw") != "ok":
@@ -593,7 +626,7 @@ def main(argv):
 			      "another, and a stop asked removed the socket and the face file")
 
 			# b4: A FOLLOWER IS STILL THE DAEMON, sec 838.
-			face_proc = subprocess.Popen(base, stdout=log, stderr=subprocess.STDOUT,
+			face_proc = subprocess.Popen(base + ["--outside-as=elsewhere"], stdout=log, stderr=subprocess.STDOUT,
 			                             start_new_session=True)
 			try:
 				if not ask(sock, "status").startswith("ok "):
@@ -624,6 +657,9 @@ def main(argv):
 					got = ask(sock, "rrpc fecho via the face")
 					if got != "ok local%20via%20the%20face":
 						raise failed("b4: the face's forward of fecho answered %r" % got)
+					# THE FOLLOWER'S OUTSIDE AUTHORITY, sec 1737 stage 3: the
+					# face has none by that name.
+					outside_asked("b4", sock, None)
 					got = ask(sock, "rrpc nosuch")
 					if got != "error no procedure nosuch here":
 						raise failed("b4: an unoffered name answered %r" % got)

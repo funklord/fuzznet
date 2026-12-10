@@ -788,6 +788,35 @@ size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *q, char *out,
 	return at;
 }
 
+int fzn_node_auth_outside_read(const uint8_t *answer, size_t len, fzn_node_auth_verdict_t *v)
+{
+	const uint8_t *w;
+	size_t n, i;
+	int admit;
+
+	if (!answer || !v)
+		return 0;
+	while (len && (answer[len - 1u] == '\n' || answer[len - 1u] == ' '))
+		len--;
+	if (!next_word(&answer, &len, &w, &n))
+		return 0;
+	if (n == 7u && !memcmp(w, "unknown", 7u) && !len)
+		return -1;
+	admit = n == 5u && !memcmp(w, "admit", 5u);
+	if (!admit && !(n == 6u && !memcmp(w, "refuse", 6u)))
+		return 0;
+	skip_spaces(&answer, &len);
+	if (len > (admit ? FZN_AUTH_ATTRIBUTES_MAX : FZN_AUTH_WHY_MAX))
+		return 0;
+	for (i = 0; i < len; i++)
+		if (answer[i] < 0x20u || answer[i] == 0x7fu)
+			return 0;
+	v->admit = admit;
+	memcpy(admit ? v->attributes : v->why, answer, len);
+	(admit ? v->attributes : v->why)[len] = '\0';
+	return 1;
+}
+
 int fzn_node_auth_verdict_read(const char *line, size_t len, fzn_node_auth_verdict_t *v)
 {
 	const uint8_t *at = (const uint8_t *)line, *w;
