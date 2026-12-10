@@ -189,7 +189,22 @@ int main(int argc, char **argv)
 	 * press unlinks, shown so; and an unlinked host is linked again. */
 	v.select(0);
 	CHECK(v.unlink_text() == "Unlink this host...", "a linked host was not offered unlinking");
+	/* THE HOST PROGRAM'S OWN NAME for the page a lost device is dealt with
+	 * on, sec 1748, in both places a person is sent there. */
+	{
+		auto lost = [&v]() {
+			for (QLabel *l : v.findChildren<QLabel *>())
+				if (l->text().startsWith(QStringLiteral("Lost a device?")))
+					return l->text();
+			return QString();
+		};
+
+		CHECK(lost().contains(QStringLiteral("under Governance;")), "no page was named for a lost device");
+		v.set_governance_page(QStringLiteral("Estate"));
+		CHECK(lost().contains(QStringLiteral("under Estate;")), "the host program's own page was not named");
+	}
 	CHECK(!v.unlink() && !unlinks && v.status().contains("does not revoke")
+	              && v.status().contains("under Estate.")
 	              && v.status().contains("all your hosts")
 	              && v.unlink_text() == "Yes, unlink it",
 	      "the first press unlinked, or did not say what unlinking does not do");

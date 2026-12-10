@@ -72,6 +72,10 @@ public:
 	void select(int row);
 	/* THIS DEVICE'S NAME, sec 1714: typed, then saved -- empty, the plain
 	 * name again. Whether the node took it. */
+	/* THE HOST PROGRAM'S NAME for the page where a device is voted out,
+	 * sec 1748: "Governance" until it says. A person who lost a device is
+	 * sent there by name. */
+	void set_governance_page(const QString &name);
 	void set_name_text(const QString &name);
 	bool rename();
 	QString name_text() const;
@@ -124,6 +128,8 @@ private:
 	QLineEdit *m_reset_typed;
 	QPushButton *m_reset;
 	QLabel *m_reset_note;
+	QLabel *m_lost;
+	QString m_governance;
 	QString m_reset_phrase;
 	unsigned char m_user[32];
 	bool m_user_known = false;

@@ -12,6 +12,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QTableView>
 #include <QHeaderView>
 #include <QAbstractSpinBox>
 #include <QAbstractItemView>
@@ -188,6 +189,30 @@ int main(int argc, char **argv)
 			}
 		}
 		CHECK(unnamed.isEmpty() && twice == 0, "the month left an input unnamed, or spoke two buttons alike");
+	}
+	/* A DAY A FINGER CAN HIT on a phone, sec 1748, and as Qt has it else. */
+	{
+		auto *grid = v.findChild<QTableView *>(QStringLiteral("qt_calendar_calendarview"));
+		auto *month = v.findChild<QCalendarWidget *>();
+		int phone = 0, rows = 0, turned = 0, desk = 0;
+
+		v.show();
+		v.resize(411, 914);
+		QApplication::processEvents();
+		phone = grid ? grid->rowHeight(3) : 0;
+		rows = v.findChild<QListWidget *>()->height();
+		fzn_test_shot(&v, "calendar_view_phone");
+		v.resize(411, 914);
+		QApplication::processEvents();
+		v.resize(411, 460);
+		QApplication::processEvents();
+		turned = v.height();
+		v.resize(900, 914);
+		QApplication::processEvents();
+		desk = month->height();
+		CHECK(phone >= 44 && rows >= 3 * 48, "a day on a phone is too short for a finger, or the day's rows have no room");
+		CHECK(turned <= 460, "the month would not shrink on a phone turned sideways");
+		CHECK(desk <= month->sizeHint().height() + 2, "the month grew on a desk");
 	}
 	if (failures) {
 		fprintf(stderr, "calendar_view_test: %d of %d checks failed\n", failures, checks);

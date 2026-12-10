@@ -1891,6 +1891,20 @@ SABOTAGES = [
 		"a device is taken away at the second press -- sec 1742",
 	),
 	(
+		"calendar-view-days-too-short",
+		"gui/calendar_view.cpp",
+		"\touter->setStretchFactor(m_month, phone ? 3 : 0);\n",
+		"\touter->setStretchFactor(m_month, 0);\n",
+		"a day of the month is a finger's height on a phone -- sec 1748",
+	),
+	(
+		"hosts-view-page-unnamed",
+		"gui/hosts_view.cpp",
+		"\tm_governance = name;\n\tm_lost->setText(",
+		"\tm_governance = tr(\"Governance\");\n\tm_lost->setText(",
+		"a person unlinking a lost device is sent to the host program's own page -- sec 1748",
+	),
+	(
 		"music-view-refresh-unfolds",
 		"gui/music_view.cpp",
 		"\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n\t/* WHAT WAS LEFT OUT",

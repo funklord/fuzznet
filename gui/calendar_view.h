@@ -74,6 +74,10 @@ public:
 	QStringList rows() const;
 	QString status() const;
 
+protected:
+	/* A DAY AS TALL AS A FINGER on a phone, sec 1748. */
+	void resizeEvent(class QResizeEvent *event) override;
+
 private:
 	struct item {
 		qint64 start, end;

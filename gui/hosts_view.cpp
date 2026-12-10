@@ -88,10 +88,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 	/* WHERE A LOST DEVICE IS DEALT WITH, said before anyone looks for it here. */
-	auto *lost = fzn_plain_label(tr("Lost a device? Vote to revoke it under Governance; "
-	                           "nothing here ends its access."),
-	                        this);
-	lost->setWordWrap(true);
+	m_lost = fzn_plain_label(this);
+	m_lost->setWordWrap(true);
+	set_governance_page(tr("Governance"));
 
 	auto *where = new QHBoxLayout;
 	where->addWidget(m_address, 1);
@@ -108,7 +107,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_table, 1);
 	col->addLayout(where);
 	col->addLayout(again);
-	col->addWidget(lost);
+	col->addWidget(m_lost);
 	/* THE WARNING BEFORE THE BUTTON: a backup is this host, to whoever
 	 * holds it. */
 	auto *backup_note = fzn_plain_label(tr("A backup holds this host's keys: whoever has it can act "
@@ -295,6 +294,12 @@ bool fzn_hosts_view::reset_host()
 	return true;
 }
 
+void fzn_hosts_view::set_governance_page(const QString &name)
+{
+	m_governance = name;
+	m_lost->setText(tr("Lost a device? Vote to revoke it under %1; nothing here ends its access.").arg(name));
+}
+
 fzn_hosts_view::~fzn_hosts_view() { delete m_rpc; }
 
 /* WHAT AN ACT CAME TO, said and told the host's log (sec 1553), as the
@@ -450,8 +455,8 @@ bool fzn_hosts_view::unlink()
 		 * offered travels the estate; the one here only is the node's. */
 		say(tr("Unlinking %1 stops all your hosts sending it anything. It does not revoke it: it "
 		       "can still ask for what its grants allow. To end its access, vote to revoke it "
-		       "under Governance. Press again to unlink.")
-		            .arg(name));
+		       "under %2. Press again to unlink.")
+		            .arg(name, m_governance));
 		return false;
 	}
 	m_unlink_armed = -1;

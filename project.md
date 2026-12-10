@@ -87732,3 +87732,23 @@ nothing is not made, which is what the window was for here.
 listed and removed at once, where the daemon before still admits; d1: an
 admin's login removed at the root, everywhere, and the admin told whose
 word stands; e: the same of a sealed password.
+
+## 1748. A day a finger can hit, and a page that exists, 2026-12-10
+
+Two things fuzzypickles saw walking its phone app (inbox
+20261210T0839Z).
+
+**`calendar_view`'s days were 21 px tall**, Qt's own size, where a finger
+wants 44 to 48. On a phone's layout the month takes up to seven rows of
+48, its days' names among them, and three quarters of what it shares
+with the chosen day's list. A share rather than a least height: that was
+tried first, and a view grown on a tall phone could not shrink again
+when the phone was turned.
+
+**`hosts_view` sent a person who had lost a device to "Governance"**, a
+page fuzzypickles calls Estate. `set_governance_page` takes the host
+program's name for it, "Governance" until it says, in both places.
+
+**Tests:** `calendar_view_test` (24): a day at 411 px, the list's room, a
+short view still short, a desk unchanged. `hosts_view_test` (50): both
+sentences by the name given. Sabotage: two entries.

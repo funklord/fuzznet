@@ -2,6 +2,8 @@
 #include "calendar_view.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
+#include "notice_line.h"
+#include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 
@@ -112,6 +114,21 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_first = QDate(QDate::currentDate().year(), QDate::currentDate().month(), 1);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_phone_layout_watch(this);
+}
+
+void fzn_calendar_view::resizeEvent(QResizeEvent *event)
+{
+	/* SEVEN ROWS, the days' names and six weeks, each a finger's height, as
+	 * far as three quarters of what the month and the day's list share: a
+	 * share and not a least height, which a phone turned sideways could not
+	 * shrink from. Qt's own size, 21 px a day, elsewhere. */
+	const bool phone = fzn_phone_layout(width());
+	auto *outer = static_cast<QVBoxLayout *>(layout());
+
+	outer->setStretchFactor(m_month, phone ? 3 : 0);
+	m_month->setMaximumHeight(phone ? 7 * FZN_NOTICE_LINE_TOUCH_PX : QWIDGETSIZE_MAX);
+	QWidget::resizeEvent(event);
 }
 
 fzn_calendar_view::~fzn_calendar_view()
