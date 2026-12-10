@@ -116,6 +116,15 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
+- **Who may log in** (the holder, 2026-12-08: "auth belongs in
+  fuzznet"): sec 1737, all five of its stages built -- logins unrelated
+  to fuzznet and by its capability graph, k of n deciders, a consumer's
+  outside authority, certificates and sealed passwords. netcfgd uses it
+  for wifi. The holder's: **MSCHAPv2**, the inner method of PEAP, which
+  many phones offer first, needs an NT hash -- worth the password itself
+  to whoever reads it. Not kept; such users go through an outside
+  authority. Best guess: leave it so, since every such phone also speaks
+  TTLS/PAP or takes a certificate.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -87156,11 +87165,10 @@ login for. fuzznet speaks no outside protocol (the holder's).
    the host's own user's only.
 2. **Relay and k of n -- built, below.**
 3. **The seam a consumer can reach -- built, below.**
-4. **Credentials for foreign devices** (property 6): a certificate
-   bound to a fuzznet key for EAP-TLS, and whether fuzznet signs the
-   access points' server certificates. MSCHAPv2 needs an NT hash, a
-   password equivalent: not kept, so PEAP-MSCHAPv2 users go through an
-   outside authority until the holder says otherwise.
+4. **Credentials for foreign devices** (property 6) **-- certificates
+   built, below.** MSCHAPv2 needs an NT hash, a password equivalent:
+   not kept, so PEAP-MSCHAPv2 users go through an outside authority
+   until the holder says otherwise (sec 0).
 5. **Verifiers off most hosts -- built, below.**
 
 **Tests:** `node/test/auth_test` (32), under a real BLAKE2b and
@@ -87467,3 +87475,33 @@ call, about when an access point asks again. A decider that leaves one
 question unanswered is not asked for 30 s now, and the login is decided
 by the others or within the offline bound. The script checks that the
 second login after B stops does not wait.
+
+### Stage 4 of sec 1737: whose a certificate is
+
+A phone with a certificate (EAP-TLS) has no password to take or guess.
+**fuzznet keeps whose each certificate is, by its SHA-256, and reads no
+X.509.** `set login-certificate PRINCIPAL SHA256 [LABEL]` binds one,
+`ask login AUDIENCE certificate SHA256` says whether its holder may log
+in, and `remove login-certificate SHA256` takes one away, at once and on
+every host, as any estate setting is. One person has one for each
+device, each taken away alone, and the label says which phone was lost.
+
+- **The TLS end proves it and fuzznet decides**, as with a key (property
+  7): whoever ended the TLS saw the far end sign, and checked who signed
+  the certificate and until when. The binding is what it has no good way
+  to do: say whose, and say no later, without a CRL.
+- **A fuzznet identity's certificate** is bound to `fuzznet:KEY` and
+  decided as that key: admitted by its chain or its kept login, refused
+  once the device is revoked.
+- **fuzznet signs no certificate**, an access point's or a phone's.
+  Phones do not take Ed25519 in EAP-TLS, and Monocypher has nothing
+  else, so signing here would bring a second crypto library for what
+  netcfgd's TLS end has already. This settles stage 4's question.
+- The cell is named by the first 24 digits of the fingerprint and holds
+  it whole, so a certificate made to share the first part is nobody's.
+
+**Tests:** `auth_test` (95): two certificates of one login, each taken
+away alone, another audience refused, a twin by its first digits, a
+device's by its chain and refused once revoked, relayed, listed, and a
+row out of shape. `live_auth` a: a real certificate's fingerprint, from
+openssl. Sabotage: two entries.

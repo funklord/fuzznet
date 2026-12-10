@@ -36,7 +36,7 @@ static int checks, failures;
 		}                                                                 \
 	} while (0)
 
-#define CELLS 32
+#define CELLS 64
 static struct {
 	char key[80];
 	uint8_t value[300];
@@ -465,7 +465,7 @@ int main(void)
 	CHECK(said("set login Network login:x", "malformed set login AUDIENCE PRINCIPAL [ATTRIBUTES]\n"),
 	      "an audience out of shape was kept");
 	CHECK(said("ask login network token login:x y",
-	           "malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or ask login AUDIENCE key KEYHEX\n"),
+	           "malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or ask login AUDIENCE key KEYHEX, or ask login AUDIENCE certificate SHA256\n"),
 	      "an unknown method was answered");
 	CHECK(say(FZN_ORIGIN_SAME_USER, "list setting", reply, sizeof(reply)) == 0
 	              && say(FZN_ORIGIN_SAME_USER, "get login network", reply, sizeof(reply)) == 0,
@@ -659,6 +659,63 @@ int main(void)
 		CHECK(said("set login-password login:gina pw", "ok\n") && said("ask login network password login:gina pw", right),
 		      "a password set anew did not start the count again");
 		auth.guesses = NULL;
+	}
+
+	/* A CERTIFICATE, stage 4: whose it is, each taken away alone. */
+#define PHONE "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+#define LAPTOP "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"
+#define TWIN "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab13"
+	{
+		char nobody[200];
+
+		(void)snprintf(nobody, sizeof(nobody), "ok refuse nobody's%%20certificate%%2c%%20sha256%%20ab12ab12ab12ab12 %s\n",
+		               self_hex);
+		CHECK(said("set login network login:ivy vlan=5", "ok\n")
+		              && said("set login-certificate login:ivy " PHONE " ivy's phone", "ok\n")
+		              && said("set login-certificate login:ivy " LAPTOP, "ok\n"),
+		      "a login's certificates were not kept");
+		(void)snprintf(want, sizeof(want), "ok admit login:ivy kept %s vlan=5\n", self_hex);
+		CHECK(said("ask login network certificate " PHONE, want) && said("ask login network certificate " LAPTOP, want),
+		      "a certificate's holder was not admitted as themselves");
+		(void)snprintf(want, sizeof(want), "ok refuse no%%20login%%20for%%20that%%20principal %s\n", self_hex);
+		CHECK(said("ask login printers certificate " PHONE, want), "a certificate let its holder in where they have no login");
+		/* THE SAME 24 DIGITS and another end is another certificate. */
+		CHECK(said("ask login network certificate " TWIN, nobody), "a certificate was taken by the part of its print that names its cell");
+		CHECK(said("list login-certificate",
+		           "ok 0 2 0 login:ivy," PHONE ",ivy's%20phone login:ivy," LAPTOP ",-\n")
+		              && said("list login-certificate 1", "ok 1 1 0 login:ivy," LAPTOP ",-\n"),
+		      "the certificates were not listed with their holder and device");
+		CHECK(said("remove login-certificate " PHONE, "ok\n") && said("ask login network certificate " PHONE, nobody),
+		      "a certificate taken away still let in");
+		(void)snprintf(want, sizeof(want), "ok admit login:ivy kept %s vlan=5\n", self_hex);
+		CHECK(said("ask login network certificate " LAPTOP, want), "taking one certificate away took the other");
+		/* A FUZZNET KEY'S CERTIFICATE is decided as the key. */
+		(void)snprintf(line, sizeof(line), "set login-certificate fuzznet:%s " PHONE, dev_hex);
+		CHECK(said(line, "ok\n"), "a device's certificate was not kept");
+		device_granted = 1;
+		(void)snprintf(want, sizeof(want), "ok admit fuzznet:%s chain %s -\n", person_hex, self_hex);
+		CHECK(said("ask login network certificate " PHONE, want), "a device's certificate was not admitted by its chain");
+		device_granted = 0;
+		(void)snprintf(want, sizeof(want), "ok refuse no%%20login%%20for%%20that%%20principal %s\n", self_hex);
+		CHECK(said("ask login network certificate " PHONE, want), "a revoked device's certificate was admitted");
+		/* RELAYED in its line form. */
+		{
+			char ha[65];
+
+			hex(ha, host_a);
+			(void)snprintf(decide_value, sizeof(decide_value), "%s", ha);
+			(void)snprintf(want, sizeof(want), "ok admit login:ivy kept %s vlan=5\n", ha);
+			CHECK(said("ask login network certificate " LAPTOP, want), "a certificate was not relayed");
+			decide_value[0] = '\0';
+		}
+		CHECK(said("set login-certificate login:ivy nothex", "malformed set login-certificate PRINCIPAL SHA256 [LABEL]\n")
+		              && said("set login-certificate ivy " PHONE, "malformed set login-certificate PRINCIPAL SHA256 [LABEL]\n")
+		              && said("remove login-certificate " PHONE " x", "malformed remove login-certificate SHA256\n")
+		              && said("list login-certificate x", "malformed list login-certificate [FROM]\n"),
+		      "a certificate's verb out of shape was taken");
+		CHECK(put(NULL, "auth/certificate/ab12ab12ab12ab12ab12ab12", 41u, 1, (const uint8_t *)"garbage", 7u) == NULL
+		              && said("ask login network certificate " PHONE, nobody),
+		      "a certificate's row out of shape was read");
 	}
 
 	/* AN OUTSIDE AUTHORITY'S ANSWER, stage 3: its two words, and nothing

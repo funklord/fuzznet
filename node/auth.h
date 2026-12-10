@@ -42,6 +42,8 @@
  *                            sealed to that group's hosts instead (sec 874)
  *                            and read as the value in force here, `-` for
  *                            a password taken away
+ *   auth/certificate/PRINT   SHA256 PRINCIPAL [LABEL]: whose a certificate
+ *                            is, PRINT the first 24 digits of its SHA-256
  * ID is 24 hex digits of a hash of the principal. ATTRIBUTES are the
  * consumer's, carried and never read here (property 2): a zone, a VLAN, a
  * session's length.
@@ -56,11 +58,21 @@
  *                         PRINCIPAL's password, PASSWORD %XX undone; only a
  *                         verifier is kept
  *   remove login-password PRINCIPAL
+ *   set login-certificate PRINCIPAL SHA256 [LABEL]
+ *                         the certificate whose DER hashes to SHA256 is
+ *                         PRINCIPAL's, LABEL the device it is on. One
+ *                         person has as many as they have devices, each
+ *                         taken away alone
+ *   remove login-certificate SHA256
+ *   list login-certificate [FROM]
+ *                         ok FROM SHOWN MORE, then PRINCIPAL,SHA256,LABEL
+ *                         per certificate, by principal
  *   list login AUDIENCE [FROM]
  *                         ok FROM SHOWN MORE, then PRINCIPAL,ATTRIBUTES per
  *                         login, by principal; `-` for none
  *   ask login AUDIENCE password PRINCIPAL PASSWORD
  *   ask login AUDIENCE key KEYHEX
+ *   ask login AUDIENCE certificate SHA256
  *                         the verdict, property 2:
  *                           ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES
  *                           ok refuse WHY DECIDER
@@ -71,6 +83,12 @@
  * fuzznetd adds, beside these, `grant login AUDIENCE KEY` and `grant auth
  * AUDIENCE KEY` (a root's, one hop each) and the `auth` procedure a relay
  * asks (stage 2, fzn_node_auth_decide).
+ *
+ * A KEY AND A CERTIFICATE ARE ALREADY PROVED when asked about: whoever ended
+ * the TLS saw the far end sign with it. So `ask` says whose it is and
+ * whether they may log in, and fuzznet reads no X.509: who signed the
+ * certificate, and until when it is good, are the TLS end's (sec 1737
+ * stage 4). Taking one away here refuses it at once, with no CRL.
  *
  * `ask` is a word of its own, so its verb parses to FZN_VERB_NONE (local/
  * vocabulary.h), as a consumer's would.
@@ -100,6 +118,7 @@
 #define FZN_AUTH_AUDIENCE_MAX 16u
 #define FZN_AUTH_ATTRIBUTES_MAX 160u
 #define FZN_AUTH_PASSWORD_MAX 128u
+#define FZN_AUTH_LABEL_MAX 48u
 #define FZN_AUTH_WHY_MAX 96u
 /* The capability that may ANSWER for an audience, before its name:
  * `fuzznet.auth/network`. */
@@ -125,8 +144,8 @@ typedef struct fzn_node_auth_verdict {
 /* THE QUESTION, as the outside seam receives it. */
 typedef struct fzn_node_auth_question {
 	const char *audience;
-	const char *principal; /* empty for a key */
-	const char *method;    /* `password` or `key` */
+	const char *principal; /* empty for a key or a certificate */
+	const char *method;    /* `password`, `key` or `certificate` */
 	const uint8_t *credential;
 	size_t credential_len;
 } fzn_node_auth_question_t;
@@ -295,8 +314,8 @@ int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_questi
                          fzn_node_auth_verdict_t *verdict);
 
 /* THE QUESTION AS A LINE, what `ask login` takes after its audience-first
- * words: `AUDIENCE password PRINCIPAL PASSWORD` or `AUDIENCE key KEYHEX`,
- * escaped. Its length, or 0 when it does not fit. The relay's argument. */
+ * words: `AUDIENCE password PRINCIPAL PASSWORD`, `AUDIENCE key KEYHEX` or
+ * `AUDIENCE certificate SHA256`, escaped. Its length, or 0 when it does not fit. The relay's argument. */
 size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *question, char *out, size_t cap);
 
 /* ANSWER A RELAYED QUESTION, the `auth` procedure's body: `args`, a

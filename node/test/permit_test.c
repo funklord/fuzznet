@@ -197,6 +197,13 @@ int main(void)
 		           && fzn_node_permit_judged_under(FZN_VERB_GRANT, &r, &rn) && rn == 6u,
 		   "another request was not judged under its own word");
 	}
+	{
+		const char *s = "login-certificate";
+		size_t n = 17u;
+
+		ok(fzn_node_permit_judged_under(FZN_VERB_REMOVE, &s, &n) && n == 5u && !memcmp(s, "login", 5u),
+		   "a login's certificate was not judged under login");
+	}
 	printf("permit_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

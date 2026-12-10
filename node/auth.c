@@ -14,9 +14,11 @@
 
 #define REPLY(...) ((size_t)snprintf(reply, cap, __VA_ARGS__))
 #define ID_HEX 24u
-/* `auth/login/` AUDIENCE `/` ID, and `auth/password/` ID. */
+/* `auth/login/` AUDIENCE `/` ID, `auth/password/` ID, and
+ * `auth/certificate/` the first ID_HEX digits of its SHA-256. */
 #define LOGIN_PREFIX "auth/login/"
 #define PASSWORD_PREFIX "auth/password/"
+#define CERTIFICATE_PREFIX "auth/certificate/"
 #define KEY_MAX 64u
 
 static int word_ok(const char *w, size_t n, size_t max)
@@ -250,24 +252,92 @@ static int ours(const char *principal)
 	       || !strncmp(principal, "local:", 6u);
 }
 
+static void put_print(char out[2u * FZN_PUBKEY_LEN + 1u], const uint8_t print[FZN_PUBKEY_LEN])
+{
+	static const char hex[] = "0123456789abcdef";
+	size_t i;
+
+	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+		out[2u * i] = hex[print[i] >> 4];
+		out[2u * i + 1u] = hex[print[i] & 15u];
+	}
+	out[2u * FZN_PUBKEY_LEN] = '\0';
+}
+
+static size_t certificate_key(const uint8_t print[FZN_PUBKEY_LEN], char key[KEY_MAX + 1u])
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	put_print(hex, print);
+	return (size_t)snprintf(key, KEY_MAX + 1u, CERTIFICATE_PREFIX "%.*s", (int)ID_HEX, hex);
+}
+
+/* A CERTIFICATE'S ROW, `SHA256 PRINCIPAL [LABEL]`: 1, or 0 for one out of
+ * shape, which is nobody's certificate. */
+static int certificate_read(const uint8_t *value, size_t len, uint8_t print[FZN_PUBKEY_LEN],
+                            char principal[FZN_AUTH_PRINCIPAL_MAX + 1u],
+                            char label[FZN_AUTH_LABEL_MAX + 1u])
+{
+	const size_t hex = 2u * FZN_PUBKEY_LEN;
+	char rest[FZN_AUTH_ATTRIBUTES_MAX + 1u];
+
+	if (len < hex + 2u || value[hex] != ' ' || !hex_key(value, hex, print)
+	    || !row_read(value + hex + 1u, len - hex - 1u, principal, rest)
+	    || strlen(rest) > FZN_AUTH_LABEL_MAX)
+		return 0;
+	memcpy(label, rest, strlen(rest) + 1u);
+	return 1;
+}
+
+/* WHOSE THE CERTIFICATE IS: its principal, or 0 with the refusal said. */
+static int certificate_holder(const fzn_node_auth_t *auth, const uint8_t print[FZN_PUBKEY_LEN],
+                              fzn_node_auth_verdict_t *v)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX], held[FZN_PUBKEY_LEN];
+	char key[KEY_MAX + 1u], label[FZN_AUTH_LABEL_MAX + 1u], hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t len = 0;
+
+	if (auth->get(auth->ctx, key, certificate_key(print, key), value, &len)
+	    && certificate_read(value, len, held, v->principal, label)
+	    && memcmp(held, print, sizeof(held)) == 0)
+		return 1;
+	v->principal[0] = '\0';
+	put_print(hex, print);
+	(void)snprintf(v->why, sizeof(v->why), "nobody's certificate, sha256 %.16s", hex);
+	return 0;
+}
+
 static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
                         fzn_node_auth_verdict_t *v)
 {
 	size_t a_len = strlen(q->audience), p_len, value_len = 0, key_len;
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	char key[KEY_MAX + 1u], principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
-	int password = strcmp(q->method, "password") == 0, chained = 0;
+	int password = strcmp(q->method, "password") == 0, chained = 0, keyed = !password;
+	uint8_t k[FZN_PUBKEY_LEN];
 
 	if (password) {
 		(void)snprintf(v->principal, sizeof(v->principal), "%s", q->principal);
 	} else {
-		uint8_t k[FZN_PUBKEY_LEN];
-
 		if (q->credential_len != FZN_PUBKEY_LEN) {
-			refuse(v, "a key is 32 bytes");
+			refuse(v, "a key is 32 bytes, and so is a certificate's SHA-256");
 			return;
 		}
 		memcpy(k, q->credential, sizeof(k));
+		/* A CERTIFICATE IS ITS HOLDER'S, stage 4: a `login:` user's,
+		 * decided by their login; or a fuzznet key's, decided as that
+		 * key -- by the chain, and so refused once it is revoked. */
+		if (strcmp(q->method, "certificate") == 0) {
+			uint8_t print[FZN_PUBKEY_LEN];
+
+			memcpy(print, k, sizeof(print));
+			if (!certificate_holder(auth, print, v))
+				return;
+			keyed = !strncmp(v->principal, "fuzznet:", 8u)
+			        && hex_key((const uint8_t *)v->principal + 8, strlen(v->principal) - 8u, k);
+		}
+	}
+	if (keyed) {
 		key_principal(auth, k, v->principal);
 		/* THE CAPABILITY GRAPH FIRST: a key granted the audience's login
 		 * capability, by a chain that verifies now, is admitted by it. */
@@ -389,7 +459,7 @@ static int question_ok(const fzn_node_auth_t *auth, const fzn_node_auth_question
 		return 0;
 	if (strcmp(q->method, "password") == 0)
 		return fzn_node_auth_principal_ok(q->principal, strlen(q->principal));
-	return strcmp(q->method, "key") == 0;
+	return strcmp(q->method, "key") == 0 || strcmp(q->method, "certificate") == 0;
 }
 
 static void decide_local(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
@@ -504,7 +574,7 @@ static void refuse_unasked(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 		memcpy(v->decider, auth->self, FZN_PUBKEY_LEN);
 	if (strcmp(q->method, "password") == 0)
 		(void)snprintf(v->principal, sizeof(v->principal), "%s", q->principal);
-	else if (q->credential_len == FZN_PUBKEY_LEN)
+	else if (strcmp(q->method, "key") == 0 && q->credential_len == FZN_PUBKEY_LEN)
 		key_principal(auth, q->credential, v->principal);
 }
 
@@ -683,7 +753,7 @@ static int parse_question(const uint8_t *at, size_t left, question_store_t *qs)
 		qs->q.credential_len = len;
 		return 1;
 	}
-	if (strcmp(qs->method, "key") == 0) {
+	if (strcmp(qs->method, "key") == 0 || strcmp(qs->method, "certificate") == 0) {
 		if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, qs->key) || left)
 			return 0;
 		qs->q.principal = "";
@@ -698,7 +768,8 @@ static size_t ask_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t l
                         size_t cap)
 {
 	static const char USAGE[] = "malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or "
-	                            "ask login AUDIENCE key KEYHEX\n";
+	                            "ask login AUDIENCE key KEYHEX, or "
+	                            "ask login AUDIENCE certificate SHA256\n";
 	question_store_t qs;
 	fzn_node_auth_verdict_t v;
 	int ok = parse_question(at, left, &qs) && fzn_node_auth_decide(auth, &qs.q, &v);
@@ -734,10 +805,11 @@ size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *q, char *out,
 	if (!q || !out || !q->audience || !q->method || !q->principal
 	    || !fzn_node_auth_audience_ok(q->audience, strlen(q->audience)))
 		return 0;
-	if (strcmp(q->method, "key") == 0) {
-		if (q->credential_len != FZN_PUBKEY_LEN || cap < strlen(q->audience) + 6u + 65u)
+	if (strcmp(q->method, "key") == 0 || strcmp(q->method, "certificate") == 0) {
+		if (q->credential_len != FZN_PUBKEY_LEN
+		    || cap < strlen(q->audience) + strlen(q->method) + 2u + 65u)
 			return 0;
-		k = snprintf(out, cap, "%s key ", q->audience);
+		k = snprintf(out, cap, "%s %s ", q->audience, q->method);
 		if (k < 0)
 			return 0;
 		at = (size_t)k;
@@ -981,108 +1053,210 @@ usage:
 	return REPLY("malformed set login-password PRINCIPAL PASSWORD\n");
 }
 
-typedef struct listed {
-	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
-	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
-} listed_t;
-
+/* THE ROWS OF A LISTING, each the words it is listed as, kept until they
+ * are sorted and paged. */
 typedef struct gather {
-	listed_t *rows;
+	char **lines;
 	size_t n, cap;
 	int failed;
+	/* One cell as its words, into `out`: 1, or 0 for one out of shape. */
+	int (*words)(const uint8_t *value, size_t len, char *out, size_t cap);
 } gather_t;
+
+/* `text` escaped onto `out` at `*at`, `-` for none: 1, or 0 for no room. */
+static int put_word(char *out, size_t cap, size_t *at, const char *text)
+{
+	size_t len = strlen(text), w = 0;
+
+	if (!len) {
+		if (*at + 2u > cap)
+			return 0;
+		out[(*at)++] = '-';
+	} else {
+		if (*at + 1u >= cap
+		    || fzn_escape((const uint8_t *)text, len, out + *at, cap - *at - 1u, &w) != len)
+			return 0;
+		*at += w;
+	}
+	out[*at] = '\0';
+	return 1;
+}
+
+static int login_words(const uint8_t *value, size_t len, char *out, size_t cap)
+{
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u], attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
+	size_t at = 0;
+
+	if (!row_read(value, len, principal, attributes) || !put_word(out, cap, &at, principal)
+	    || at + 1u >= cap)
+		return 0;
+	out[at++] = ',';
+	return put_word(out, cap, &at, attributes);
+}
+
+static int certificate_words(const uint8_t *value, size_t len, char *out, size_t cap)
+{
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u], label[FZN_AUTH_LABEL_MAX + 1u];
+	uint8_t print[FZN_PUBKEY_LEN];
+	size_t at = 0;
+
+	if (!certificate_read(value, len, print, principal, label)
+	    || !put_word(out, cap, &at, principal) || at + 2u + 2u * FZN_PUBKEY_LEN >= cap)
+		return 0;
+	out[at++] = ',';
+	memcpy(out + at, value, 2u * FZN_PUBKEY_LEN);
+	at += 2u * FZN_PUBKEY_LEN;
+	out[at++] = ',';
+	return put_word(out, cap, &at, label);
+}
 
 static void gather_one(void *ctx, const char *key, size_t key_len, const uint8_t *value,
                        size_t value_len)
 {
 	gather_t *g = ctx;
+	char words[3u * (FZN_AUTH_PRINCIPAL_MAX + FZN_AUTH_ATTRIBUTES_MAX) + 80u];
+	size_t len;
 
 	(void)key;
 	(void)key_len;
-	if (g->failed)
+	if (g->failed || !g->words(value, value_len, words, sizeof(words)))
 		return;
 	if (g->n == g->cap) {
 		size_t want = g->cap ? 2u * g->cap : 32u;
-		listed_t *more = realloc(g->rows, want * sizeof(*more));
+		char **more = realloc(g->lines, want * sizeof(*more));
 
 		if (!more) {
 			g->failed = 1;
 			return;
 		}
-		g->rows = more;
+		g->lines = more;
 		g->cap = want;
 	}
-	if (row_read(value, value_len, g->rows[g->n].principal, g->rows[g->n].attributes))
-		g->n++;
+	len = strlen(words) + 1u;
+	if (!(g->lines[g->n] = malloc(len))) {
+		g->failed = 1;
+		return;
+	}
+	memcpy(g->lines[g->n++], words, len);
 }
 
-static int by_principal(const void *a, const void *b)
+static int by_words(const void *a, const void *b)
 {
-	return strcmp(((const listed_t *)a)->principal, ((const listed_t *)b)->principal);
+	return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static void gather_free(gather_t *g)
+{
+	size_t i;
+
+	for (i = 0; i < g->n; i++)
+		free(g->lines[i]);
+	free(g->lines);
+}
+
+/* THE CELLS UNDER `prefix` FROM THE `[FROM]`TH, as `ok FROM SHOWN MORE` and
+ * their words; 0 for a FROM out of shape. */
+static size_t list_under(const fzn_node_auth_t *auth, const char *prefix,
+                         int (*words)(const uint8_t *, size_t, char *, size_t), const uint8_t *at,
+                         size_t left, char *reply, size_t cap)
+{
+	gather_t g = { NULL, 0, 0, 0, words };
+	const uint8_t *w;
+	char head[64];
+	size_t n, from = 0, i, out = sizeof(head), shown = 0;
+	int h;
+
+	if (next_word(&at, &left, &w, &n)) {
+		if (left || n > 9u)
+			return 0;
+		for (i = 0; i < n; i++) {
+			if (w[i] < '0' || w[i] > '9')
+				return 0;
+			from = from * 10u + (size_t)(w[i] - '0');
+		}
+	}
+	if (cap <= sizeof(head) || !auth->each
+	    || !auth->each(auth->ctx, prefix, strlen(prefix), gather_one, &g) || g.failed) {
+		gather_free(&g);
+		return REPLY("error the logins could not be read\n");
+	}
+	if (g.n > 1u)
+		qsort(g.lines, g.n, sizeof(*g.lines), by_words);
+	/* THE HEAD IS WRITTEN LAST, once SHOWN and MORE are known: room is
+	 * kept for its longest. */
+	for (i = from; i < g.n; i++) {
+		size_t len = strlen(g.lines[i]);
+
+		if (out + len + 3u > cap)
+			break;
+		reply[out++] = ' ';
+		memcpy(reply + out, g.lines[i], len);
+		out += len;
+		shown++;
+	}
+	h = snprintf(head, sizeof(head), "ok %zu %zu %d", from, shown, from + shown < g.n ? 1 : 0);
+	gather_free(&g);
+	memmove(reply + h, reply + sizeof(head), out - sizeof(head));
+	memcpy(reply, head, (size_t)h);
+	out = out - sizeof(head) + (size_t)h;
+	reply[out++] = '\n';
+	reply[out] = '\0';
+	return out;
 }
 
 static size_t list_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t left, char *reply,
                          size_t cap)
 {
 	char prefix[sizeof(LOGIN_PREFIX) + FZN_AUTH_AUDIENCE_MAX + 1u];
-	gather_t g = { NULL, 0, 0, 0 };
 	const uint8_t *w;
-	size_t n, from = 0, i, at_out, shown = 0;
-	int p;
+	size_t n, out;
 
 	if (!next_word(&at, &left, &w, &n) || !fzn_node_auth_audience_ok((const char *)w, n))
 		return REPLY("malformed list login AUDIENCE [FROM]\n");
-	p = snprintf(prefix, sizeof(prefix), LOGIN_PREFIX "%.*s/", (int)n, (const char *)w);
-	if (next_word(&at, &left, &w, &n)) {
-		if (left || n > 9u)
-			return REPLY("malformed list login AUDIENCE [FROM]\n");
-		for (i = 0; i < n; i++) {
-			if (w[i] < '0' || w[i] > '9')
-				return REPLY("malformed list login AUDIENCE [FROM]\n");
-			from = from * 10u + (size_t)(w[i] - '0');
-		}
-	}
-	if (!auth->each || !auth->each(auth->ctx, prefix, (size_t)p, gather_one, &g) || g.failed) {
-		free(g.rows);
-		return REPLY("error the logins could not be read\n");
-	}
-	if (g.n > 1u)
-		qsort(g.rows, g.n, sizeof(*g.rows), by_principal);
-	/* THE HEAD IS WRITTEN LAST, once SHOWN and MORE are known: room is
-	 * kept for its longest. */
-	at_out = 48u;
-	for (i = from; i < g.n && at_out < cap; i++) {
-		char e1[3u * FZN_AUTH_PRINCIPAL_MAX + 1u], e2[3u * FZN_AUTH_ATTRIBUTES_MAX + 1u];
-		size_t w1 = 0, w2 = 0;
-		int k;
+	(void)snprintf(prefix, sizeof(prefix), LOGIN_PREFIX "%.*s/", (int)n, (const char *)w);
+	out = list_under(auth, prefix, login_words, at, left, reply, cap);
+	return out ? out : REPLY("malformed list login AUDIENCE [FROM]\n");
+}
 
-		(void)fzn_escape((const uint8_t *)g.rows[i].principal, strlen(g.rows[i].principal), e1,
-		                 sizeof(e1) - 1u, &w1);
-		e1[w1] = '\0';
-		(void)fzn_escape((const uint8_t *)g.rows[i].attributes, strlen(g.rows[i].attributes),
-		                 e2, sizeof(e2) - 1u, &w2);
-		e2[w2] = '\0';
-		k = snprintf(reply + at_out, cap - at_out, " %s,%s", e1, w2 ? e2 : "-");
-		if (k < 0 || (size_t)k + 2u > cap - at_out)
-			break;
-		at_out += (size_t)k;
-		shown++;
-	}
-	{
-		char head[48];
-		int h = snprintf(head, sizeof(head), "ok %zu %zu %d", from, shown,
-		                 from + shown < g.n ? 1 : 0);
+/* `set login-certificate PRINCIPAL SHA256 [LABEL]`, `remove
+ * login-certificate SHA256` and `list login-certificate [FROM]`. */
+static size_t certificate_local(const fzn_node_auth_t *auth, fzn_verb_t verb, const uint8_t *at,
+                                size_t left, char *reply, size_t cap)
+{
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u], label[FZN_AUTH_LABEL_MAX + 1u] = "",
+	     key[KEY_MAX + 1u], value[FZN_SETTING_VALUE_MAX + 1u];
+	uint8_t print[FZN_PUBKEY_LEN];
+	const uint8_t *w;
+	size_t n, len = 0, l_len = 0, out;
 
-		free(g.rows);
-		if (h < 0 || (size_t)h > 48u || at_out + 2u > cap)
-			return REPLY("error the reply does not fit\n");
-		memmove(reply + h, reply + 48u, at_out - 48u);
-		memcpy(reply, head, (size_t)h);
-		at_out = at_out - 48u + (size_t)h;
-		reply[at_out++] = '\n';
-		reply[at_out] = '\0';
-		return at_out;
+	if (verb == FZN_VERB_LIST) {
+		out = list_under(auth, CERTIFICATE_PREFIX, certificate_words, at, left, reply, cap);
+		return out ? out : REPLY("malformed list login-certificate [FROM]\n");
 	}
+	if (verb == FZN_VERB_REMOVE) {
+		if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, print) || left)
+			return REPLY("malformed remove login-certificate SHA256\n");
+		return put_said(auth, key, certificate_key(print, key), 0, NULL, 0, reply, cap);
+	}
+	if (!next_word(&at, &left, &w, &n) || !word_text(w, n, principal, sizeof(principal), &len)
+	    || !fzn_node_auth_principal_ok(principal, len) || !next_word(&at, &left, &w, &n)
+	    || !hex_key(w, n, print))
+		return REPLY("malformed set login-certificate PRINCIPAL SHA256 [LABEL]\n");
+	skip_spaces(&at, &left);
+	if (left && !word_text(at, left, label, sizeof(label), &l_len))
+		return REPLY("malformed set login-certificate PRINCIPAL SHA256 [LABEL]\n");
+	put_print(value, print);
+	out = 2u * FZN_PUBKEY_LEN;
+	value[out++] = ' ';
+	if (!put_word(value, sizeof(value), &out, principal))
+		return REPLY("error the certificate does not fit a setting\n");
+	if (l_len) {
+		if (out + 1u < sizeof(value))
+			value[out++] = ' ';
+		if (!put_word(value, sizeof(value), &out, label))
+			return REPLY("error the certificate does not fit a setting\n");
+	}
+	return put_said(auth, key, certificate_key(print, key), 1, (const uint8_t *)value, out, reply, cap);
 }
 
 size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
@@ -1101,6 +1275,10 @@ size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *
 		if (!ask && request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_REMOVE
 		    && request->parsed != FZN_VERB_LIST)
 			return 0;
+	} else if (n == 17u && memcmp(w, "login-certificate", 17u) == 0) {
+		if (request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_REMOVE
+		    && request->parsed != FZN_VERB_LIST)
+			return 0;
 	} else if (n == 14u && memcmp(w, "login-password", 14u) == 0) {
 		if (request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_REMOVE)
 			return 0;
@@ -1111,6 +1289,8 @@ size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *
 	 * relay (sec 1737's second stage), not this verb. */
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return REPLY("denied the logins are this host's user's\n");
+	if (n == 17u)
+		return certificate_local(auth, request->parsed, at, left, reply, cap);
 	if (n == 14u)
 		return set_password(auth, request->parsed == FZN_VERB_SET, at, left, reply, cap);
 	if (ask)

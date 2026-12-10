@@ -1814,6 +1814,20 @@ SABOTAGES = [
 		"auth/seal is one group's name, so a slip never unseals -- sec 1737",
 	),
 	(
+		"auth-certificate-by-its-head",
+		"node/auth.c",
+		"\t    && memcmp(held, print, sizeof(held)) == 0)\n\t\treturn 1;",
+		"\t    && memcmp(held, print, 12u) == 0)\n\t\treturn 1;",
+		"a certificate is known by its whole fingerprint -- sec 1737 stage 4",
+	),
+	(
+		"auth-certificate-of-a-key-unchained",
+		"node/auth.c",
+		"\t\t\tkeyed = !strncmp(v->principal, \"fuzznet:\", 8u)\n",
+		"\t\t\tkeyed = 0 && !strncmp(v->principal, \"fuzznet:\", 8u)\n",
+		"a fuzznet key's certificate is decided as the key -- sec 1737 stage 4",
+	),
+	(
 		"permit-login-mints",
 		"node/permit.c",
 		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",
@@ -11058,7 +11072,7 @@ SABOTAGES = [
 		"udp-recv-needs-msg-trunc-to-see-truncation",
 		"net/udp.c",
 		"n = recvmsg(fd, &msg, MSG_TRUNC);",
-		"n = recvmsg(fd, &msg, 0);",
+		"n = recvmsg(fd, &msg, flags);",
 		"MSG_TRUNC is what makes an oversize datagram report its true length "
 		"rather than the copied prefix; without it a truncated frame is "
 		"handed back as a short one, a different frame an attacker can craft. "
