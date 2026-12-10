@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <glob.h> /* a pattern a shell did not expand; Windows has no glob */
+#include <termios.h> /* a password typed and not shown */
 #endif
 #include "../local/rpc_compat.h"
 #include <time.h>
@@ -277,6 +278,21 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 address book; an entry not here yet is named on stderr)\n"
 	      "  notes-export-ical --parent HEX             (the events in a folder as one\n"
 	      "                 iCalendar on stdout, for a calendar application)\n",
+	      out);
+	fputs("  login-list [--for AUDIENCE]                (who may log in to your wifi, or to\n"
+	      "                 what AUDIENCE names, what each login carries, and each\n"
+	      "                 device with a certificate, its fingerprint first)\n"
+	      "  login-add --name WHO [--for AUDIENCE] [--carries WORDS]\n"
+	      "                 (let WHO log in, or change what their login carries, as\n"
+	      "                 vlan=20; it makes nobody a device or a contact of yours)\n"
+	      "  login-remove --name WHO [--for AUDIENCE]   (their last login takes their\n"
+	      "                 password and certificates with it)\n"
+	      "  login-password --name WHO                  (their password, asked for here or\n"
+	      "                 read as one line from a pipe, never an argument)\n"
+	      "  login-try --name WHO [--for AUDIENCE]      (whether a password lets them in,\n"
+	      "                 and why not; 0 when it does, 2 when not)\n"
+	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
+	      "                 a phone lost; the person's others go on)\n",
 	      out);
 	fputs("  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
 	      "                 oldest first, for a mail program; written by the host,\n"
@@ -1651,6 +1667,7 @@ static int do_file_save(const char *ref_text, const char *out_path) {
 typedef struct cli_opts {
 	const char *code;
 	const char *node_socket;
+	const char *audience, *carries; /* a login's, sec 1745 */
 	const char *name, *address, *to, *to_group, *text, *title, *id, *root, *key, *value;
 	const char *if_current, *instance, *type, *duration, *parent, *labels, *from, *from_group;
 	const char *file, *out, *ref, *peer, *group, *host, *origin, *kind, *size, *offset;
@@ -2773,6 +2790,130 @@ static int do_notes_agenda(const cli_opts_t *o) {
 	}
 	if (!total) printf("nothing in the next %ld day(s)\n", days);
 	else if (count < total) printf("... %zu more\n", total - count);
+	return 0;
+}
+
+/* ---- who may log in, secs 1737 and 1745 ---- */
+
+static const char *login_audience(const cli_opts_t *o) {
+	return o->audience && *o->audience ? o->audience : "network";
+}
+
+/* WHO, a name without a source the estate's own kind, as logins_view takes
+ * it: 1, or 0 with it said. */
+static int login_who(const cli_opts_t *o, char *out, size_t cap) {
+	if (!o->name || !*o->name) {
+		say("--name says who, as alice\n");
+		return 0;
+	}
+	const int n = snprintf(out, cap, "%s%s", strchr(o->name, ':') ? "" : "login:", o->name);
+	if (n < 0 || (size_t)n >= cap) {
+		say("that name is too long\n");
+		return 0;
+	}
+	return 1;
+}
+
+/* A PASSWORD FROM THE TERMINAL, not shown, or one line of a pipe; never an
+ * argument, which every user of the machine can read. 1, or 0 for none. */
+static int login_password_read(char *out, size_t cap) {
+#ifndef _WIN32
+	struct termios was, quiet;
+	const int tty = isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &was) == 0;
+	if (tty) {
+		quiet = was;
+		quiet.c_lflag &= ~(tcflag_t)ECHO;
+		(void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
+		fputs("password: ", stderr);
+	}
+#endif
+	const char *got = fgets(out, (int)cap, stdin);
+#ifndef _WIN32
+	if (tty) {
+		(void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &was);
+		fputc('\n', stderr);
+	}
+#endif
+	const size_t n = got ? strlen(out) : 0;
+	/* CUT SHORT is another password, so a line that did not fit is none. */
+	if (!n || (out[n - 1] != '\n' && !feof(stdin))) {
+		say("no password was given, or one past %zu bytes\n", cap - 2);
+		return 0;
+	}
+	if (out[n - 1] == '\n') out[n - 1] = '\0';
+	if (!out[0]) {
+		say("no password was given\n");
+		return 0;
+	}
+	return 1;
+}
+
+#define CLI_LOGINS_MAX 4096u
+
+static int do_login_list(const cli_opts_t *o) {
+	fzn_rpc_login_t *rows = calloc(CLI_LOGINS_MAX, sizeof *rows);
+	fzn_rpc_login_certificate_t *certs = calloc(CLI_LOGINS_MAX, sizeof *certs);
+	size_t n = 0, c = 0;
+	int rc = rows && certs ? fzn_rpc_login_list(&g_call, login_audience(o), rows, CLI_LOGINS_MAX, &n)
+	                       : FZN_RPC_ERR_STORAGE_IO;
+	if (rc == FZN_RPC_OK) rc = fzn_rpc_login_certificates(&g_call, certs, CLI_LOGINS_MAX, &c);
+	for (size_t i = 0; rc == FZN_RPC_OK && i < n; i++) {
+		char who[2 * sizeof rows[0].principal + 1], what[2 * sizeof rows[0].attributes + 1];
+		printf("%-32s %s\n", fzn_rpc_tty_escape(rows[i].principal, strlen(rows[i].principal), who, sizeof who),
+		       fzn_rpc_tty_escape(rows[i].attributes, strlen(rows[i].attributes), what, sizeof what));
+		for (size_t k = 0; k < c; k++) {
+			char hex[65], label[2 * sizeof certs[0].label + 1];
+			if (strcmp(certs[k].principal, rows[i].principal) != 0) continue;
+			fzn_hex_encode(certs[k].sha256, 32, hex);
+			printf("  %s  %s\n", hex,
+			       fzn_rpc_tty_escape(certs[k].label, strlen(certs[k].label), label, sizeof label));
+		}
+	}
+	if (rc == FZN_RPC_OK && !n) printf("nobody may log in to %s yet\n", login_audience(o));
+	free(rows);
+	free(certs);
+	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+}
+
+static int do_login_change(const cli_opts_t *o, int remove) {
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who];
+	if (!login_who(o, who, sizeof who)) return 1;
+	const int rc = remove ? fzn_rpc_login_remove(&g_call, login_audience(o), who)
+	                      : fzn_rpc_login_set(&g_call, login_audience(o), who, o->carries ? o->carries : "");
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s may %slog in to %s\n", fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe),
+	       remove ? "no longer " : "", login_audience(o));
+	return 0;
+}
+
+static int do_login_password(const cli_opts_t *o, int try_it) {
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who], password[130],
+	     why[FZN_RPC_LOGIN_WHY_MAX + 1] = "";
+	int admit = 0;
+	if (!login_who(o, who, sizeof who) || !login_password_read(password, sizeof password)) return 1;
+	const int rc = try_it ? fzn_rpc_login_ask(&g_call, login_audience(o), who, password, &admit, why, sizeof why)
+	                      : fzn_rpc_login_password(&g_call, who, password);
+	memset(password, 0, sizeof password);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe);
+	if (!try_it) {
+		printf("%s has a new password\n", safe);
+		return 0;
+	}
+	printf("%s would be %s%s%s\n", safe, admit ? "let in" : "refused", admit || !why[0] ? "" : ": ",
+	       admit ? "" : why);
+	return admit ? 0 : 2;
+}
+
+static int do_login_device_remove(const cli_opts_t *o) {
+	uint8_t sha256[32];
+	if (!o->id || strlen(o->id) != 64 || fzn_hex_decode(o->id, sha256, sizeof sha256) != 0) {
+		say("--id is the device's fingerprint, 64 hex digits, as login-list prints it\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_login_certificate_remove(&g_call, sha256);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("that device can no longer log in\n");
 	return 0;
 }
 
@@ -5253,6 +5394,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 	} valued[] = {
 		{"--node-socket", &o->node_socket},
 		{"--name", &o->name},
+		{"--for", &o->audience},
+		{"--carries", &o->carries},
 		{"--address", &o->address},
 		{"--to-group", &o->to_group},
 		{"--to", &o->to},
@@ -5435,6 +5578,12 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-export-mbox") == 0) return do_notes_export_mbox(o);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
+	if (strcmp(cmd, "login-list") == 0) return do_login_list(o);
+	if (strcmp(cmd, "login-add") == 0) return do_login_change(o, 0);
+	if (strcmp(cmd, "login-remove") == 0) return do_login_change(o, 1);
+	if (strcmp(cmd, "login-password") == 0) return do_login_password(o, 0);
+	if (strcmp(cmd, "login-try") == 0) return do_login_password(o, 1);
+	if (strcmp(cmd, "login-device-remove") == 0) return do_login_device_remove(o);
 	if (strcmp(cmd, "notes-alarm-put-off") == 0) return do_notes_alarm_put_off(o);
 	if (strcmp(cmd, "notes-skip") == 0) return do_notes_skip(o);
 	if (strcmp(cmd, "notes-detach") == 0) return do_notes_detach(o);

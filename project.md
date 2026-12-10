@@ -87654,3 +87654,22 @@ hears of them, where with the daemon before it heard only the setting.
 `live_events` c also waits out a setting's 1 s window before writing it
 again: two thousand connections had taken longer than that, and no
 longer do.
+
+## 1745. Logins from the command line, 2026-12-10
+
+`fuzznet` reached everything a node keeps but who may log in, so a host
+with no screen, and no netcfgd, had only the socket's verbs. It has
+`login-list`, `login-add`, `login-remove`, `login-password`,
+`login-try` and `login-device-remove` now, over the typed calls, and
+every consumer's program built on `cli/node_cli.h` with it. `--for`
+names the audience, `network` when unsaid, and a bare name is the
+estate's own kind, as the view takes it.
+
+**A password is never an argument**, which any user of the machine can
+read: it is asked for unshown at a terminal, or read as one line of a
+pipe. A line past a password's 128 bytes is refused rather than cut,
+since a cut one is another password. `login-try` ends 0 when the login
+would be let in and 2 when refused, with why, so a script can ask.
+
+**Tests:** `live_auth` a2: each command against a running node, a wrong
+password, another audience, an empty line and one too long.

@@ -9,6 +9,7 @@ One store, a root's, stopped once and started again.
        password nowhere in it nor in the settings; a misspelt `auth/seal`,
        `auth/offline` or `auth/decide` refused as it is written; her
        phone's certificate, by its SHA-256, admitting her until taken away
+    a2 the same by `fuzznet login-*`, where its path is given (sec 1745)
     b  this host's own key, the root's, holds every capability, so it is
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
        that principal adds its attributes
@@ -69,6 +70,40 @@ def all_settings(sock):
 		frm += int(w[2])
 		if w[3] == "0" or w[2] == "0":
 			return said
+
+
+def command_line(fuzznet, sock):
+	"""Phase a2, sec 1745: logins by the command line, a password by a pipe."""
+	def run(args, said=None):
+		return subprocess.run([fuzznet] + args + ["--node-socket", sock], input=said,
+		                      capture_output=True, text=True, timeout=20)
+
+	printed = "5a" * 32
+	for args, said, code, want in (
+	        (["login-add", "--name", "hank", "--carries", "vlan=9"], None, 0,
+	         "login:hank may log in to network\n"),
+	        (["login-password", "--name", "hank"], "pass word\n", 0, "login:hank has a new password\n"),
+	        (["login-try", "--name", "hank"], "pass word\n", 0, "login:hank would be let in\n"),
+	        (["login-try", "--name", "hank"], "other\n", 2, "login:hank would be refused: wrong password\n"),
+	        (["login-try", "--name", "hank", "--for", "printers"], "pass word\n", 2,
+	         "login:hank would be refused: no login for that principal\n"),
+	        (["login-password", "--name", "hank"], "", 1, ""),
+	        (["login-password", "--name", "hank"], "x" * 200 + "\n", 1, "")):
+		r = run(args, said)
+		if r.returncode != code or r.stdout != want:
+			raise failed("a2: %s said %d %r %r" % (args, r.returncode, r.stdout, r.stderr))
+	expect(sock, "a2", "set login-certificate login:hank %s hank's phone" % printed, "ok")
+	r = run(["login-list"])
+	if "login:hank" not in r.stdout or "vlan=9" not in r.stdout \
+	   or "  %s  hank's phone\n" % printed not in r.stdout:
+		raise failed("a2: login-list said %r" % r.stdout)
+	r = run(["login-device-remove", "--id", printed])
+	if r.returncode or printed in run(["login-list"]).stdout:
+		raise failed("a2: the device was not taken away: %r" % (r,))
+	r = run(["login-remove", "--name", "hank"])
+	if r.returncode or "hank" in run(["login-list"]).stdout:
+		raise failed("a2: hank was not removed: %r" % (r,))
+	print("livecheck: a2: the same by the command line, the password by a pipe, never an argument")
 
 
 def certificate_print(scratch):
@@ -238,8 +273,8 @@ def two_hosts(run, scratch, sock_dir):
 
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_auth.py PATH_TO_FUZZNETD", file=sys.stderr)
+	if len(argv) not in (2, 3):
+		print("usage: live_auth.py PATH_TO_FUZZNETD [PATH_TO_FUZZNET]", file=sys.stderr)
 		return 2
 
 	class run:
@@ -300,6 +335,9 @@ def main(argv):
 					raise failed("a: `set setting %s` was answered %r" % (bad, got))
 			print("livecheck: a: a kept login admitted with its attributes, refused for a "
 			      "wrong password and another audience, each in the log, no password kept")
+
+			if len(argv) == 3:
+				command_line(os.path.abspath(argv[2]), sock)
 
 			got = ask(sock, "ask login network key " + host).split()
 			if got[:4] != ["ok", "admit", "fuzznet:" + root, "chain"] or got[5] != "-":
