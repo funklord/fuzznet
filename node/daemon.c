@@ -29401,6 +29401,21 @@ static int face_socket(const char *core_dir, char *out, size_t cap)
 	return n > 0u && out[0] == '/';
 }
 
+/* THIS FOLLOWER'S OWN SOCKET, or NULL. */
+static const char *follow_sock;
+
+/* WHETHER `face` IS THIS FOLLOWER'S OWN SOCKET, sec 1741: the face's was
+ * deleted under it and this process listened on the same path, so whatever
+ * it passed to the face came back to itself, a connection each time, until
+ * it had no descriptor left (netcfgd). By the file, not the spelling. */
+static int face_is_own(const char *face)
+{
+	struct stat f, own;
+
+	return follow_sock && stat(face, &f) == 0 && stat(follow_sock, &own) == 0
+	       && f.st_dev == own.st_dev && f.st_ino == own.st_ino;
+}
+
 /* A LOCAL REQUEST OF THE EXTENSION'S, asked of the face by a follower
  * (sec 838): connected, sent and answered as any client is, within 5 s.
  * The reply's length with its newline, or 0. */
@@ -29412,7 +29427,7 @@ static size_t follower_ask(const char *line, size_t len, char *reply, size_t cap
 	int fd = -1;
 	fzn_client_err_t err;
 
-	if (!following_dir || !face_socket(following_dir, face, sizeof(face))
+	if (!following_dir || !face_socket(following_dir, face, sizeof(face)) || face_is_own(face)
 	    || fzn_client_connect(face, &fd) != FZN_CLIENT_OK)
 		return 0;
 	err = fzn_client_send(fd, (const uint8_t *)line, verb_len,
@@ -29845,6 +29860,12 @@ static void follow_open(int cfd, const fzn_peer_t *peer, const char *core_dir)
 		(void)close(cfd);
 		return;
 	}
+	if (face_socket(core_dir, face, sizeof(face)) && face_is_own(face)) {
+		say_to(cfd, "error the face's socket is gone and this follower has its path: start the "
+		            "face again\n");
+		(void)close(cfd);
+		return;
+	}
 	if (!face_socket(core_dir, face, sizeof(face))
 	    || fzn_client_connect(face, &ffd) != FZN_CLIENT_OK) {
 		say_to(cfd, "error the face is not answering\n");
@@ -29939,6 +29960,7 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 		fprintf(stderr, "fuzznetd: following the face of %s, its clients the face's\n",
 		        core_dir);
 	following_dir = core_dir;
+	follow_sock = mine;
 	offers_make(core_dir);
 	for (;;) {
 		size_t k, n = follows_n, n_own, first_own, offer_at;

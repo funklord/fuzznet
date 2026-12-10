@@ -14,6 +14,8 @@ One store, two fuzznetd processes on it, each with a socket of its own.
     b2 `get events` asked on B's socket streams A's events, and B answers
        another client while it holds the stream (sec 669)
     b3 thirty clients that close before their answers leave B serving
+    b4 A's socket deleted under it and a follower started on its path: it
+       says the face's socket is gone, and does not ask itself (sec 1741)
     c  A stopped, B takes the claim within seconds and starts again as the
        face, serving its own socket
     a2 each daemon names the face beside its own socket, `<socket>.face`,
@@ -256,6 +258,28 @@ def main(argv):
 			if not ask(socks["b"], "status").startswith("ok "):
 				raise failed("b3: B did not answer after clients left early")
 			print("livecheck: b3: thirty clients left before their answers, and B served on")
+
+			# THE FACE'S SOCKET DELETED UNDER IT, sec 1741, and a follower
+			# started on the same path: what it passed to the face came back
+			# to itself until it had no descriptor left.
+			os.unlink(socks["a"])
+			socks["c"] = socks["a"]
+			c_proc = start("c")
+			until = time.monotonic() + 20.0
+			while "following the face" not in said("c"):
+				if c_proc.poll() is not None or time.monotonic() > until:
+					raise failed("b4: C did not follow; it said %r" % said("c")[-300:])
+				time.sleep(0.2)
+			for _ in range(3):
+				got = ask(socks["c"], "status")
+				if not got.startswith("error the face's socket is gone"):
+					raise failed("b4: a follower on the face's own path answered %r" % got)
+			held = len(os.listdir("/proc/%d/fd" % c_proc.pid))
+			if held > 60:
+				raise failed("b4: a follower on the face's own path holds %d descriptors" % held)
+			stop(c_proc)
+			print("livecheck: b4: a follower on the face's own path says so, holding %d "
+			      "descriptors" % held)
 
 			pid_b = b.pid
 			stop(a)

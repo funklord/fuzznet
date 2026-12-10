@@ -87567,3 +87567,20 @@ A login this host decides itself is served in the wait as before.
 **Tests:** `serve_test` (70): left by the wait, asked about once, served
 by the next pass. `live_auth` f, whose first login met by a waiting round
 is refused by the daemon before. Sabotage: one entry.
+
+## 1741. A follower on the face's own path asked itself, 2026-12-10
+
+netcfgd (inbox 20261210T0419Z), from a test rig: the face's run
+directory was deleted under it and made again, and a follower started
+there listened on the very path the store's `face` names. Each request
+it passed to the face came back to itself on a new connection, until it
+held 4096 descriptors and answered nothing.
+
+A follower compares the two socket files, by device and inode, before it
+connects, and answers "the face's socket is gone and this follower has
+its path: start the face again". Compared at each connection rather than
+refused at the start: for a moment while the claim changes hands the
+`face` file may still name a daemon's own path, and that mends itself.
+
+**Tests:** `live_face` b4: six descriptors held, where a request never came back
+with the daemon before.
