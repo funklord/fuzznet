@@ -163,6 +163,42 @@ static void test_fuzznets_declarations(void)
 	}
 }
 
+/* WHO DECIDES A LOGIN, sec 1737: refused as it is written, where its
+ * reader would refuse every login after. */
+static int takes(const char *key, const char *value)
+{
+	const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, B(key));
+
+	return e && fzn_schema_check(e, B(value)) == NULL;
+}
+
+static void test_the_logins(void)
+{
+#define K64(c) c c c c c c c c c c c c c c c c
+#define A64 K64("aaaa")
+#define B64_ K64("bbbb")
+	static const char *const good[] = { "local", A64, A64 " " B64_, A64 " k=1", A64 " " B64_ " k=2",
+		                            "group=deciders", "group=deciders k=12" };
+	static const char *const bad[] = { "locals", "local k=1", "nonsense", A64 " " A64, A64 " k=2", A64 " k=0",
+		                           A64 " k=x", A64 "  " B64_, A64 " ", " " A64, A64 " k=1 " B64_,
+		                           "group=", "group=a b", "group=a " A64, A64 " group=a", "k=1",
+		                           "group=a k=100", K64("AAAA") };
+	size_t i;
+
+	for (i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+		CHECK(takes("auth/decide", good[i]), good[i]);
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+		CHECK(!takes("auth/decide", bad[i]), bad[i]);
+	CHECK(takes("auth/offline", "1d") && takes("auth/offline", "0s") && takes("auth/offline", "90m")
+	              && !takes("auth/offline", "00s") && !takes("auth/offline", "1week") && !takes("auth/offline", "d"),
+	      "an offline bound is not checked as its reader reads it");
+	CHECK(takes("auth/seal", "deciders") && !takes("auth/seal", "two words") && !takes("auth/seal", "a/b"),
+	      "a sealing group's name is not checked");
+	CHECK(takes("auth/password/00", "a2$1$1$x$y"), "a password's own cell is not declared");
+	/* TWO WORDS PAST ITS PREFIX, so no family's instance: undeclared. */
+	CHECK(!fzn_node_schema_find(NULL, B("auth/login/network/00")), "a login's cell was answered as another's");
+}
+
 static const fzn_schema_entry_t EXTRA[] = {
 	{ "app/theme", FZN_SCHEMA_TEXT, FZN_SCHEMA_HOST, 1u, 16u, "dark", "", 0u, "a theme", NULL, 0u },
 };
@@ -325,6 +361,7 @@ int main(void)
 	test_the_parsers();
 	test_find_and_overlap();
 	test_fuzznets_declarations();
+	test_the_logins();
 	test_an_extensions();
 	test_the_verbs();
 	test_the_suite_can_tell_pass_from_fail();

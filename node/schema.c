@@ -172,6 +172,64 @@ static const char *trump_check(const uint8_t *value, size_t len)
 	return larger && smaller ? why : NULL;
 }
 
+/* `auth/decide`, sec 1737, as node/auth.c's deciders_of reads it: `local`;
+ * or host keys, none twice, or one `group=NAME`; then `k=K`, at most the
+ * keys named. Refused as it is written, where the reader would refuse every
+ * login instead. */
+static const char *decide_check(const uint8_t *value, size_t len)
+{
+	static const char *const why = "local; or hosts' keys, none twice, or group=NAME; then k=K, at most as many";
+	uint8_t id[FZN_SUBJECT_LEN];
+	size_t at = 0, end, keys = 0, k = 0, i, j;
+	int group = 0;
+
+	if (value && len == 5u && !memcmp(value, "local", 5u))
+		return NULL;
+	if (!value || !len)
+		return why;
+	for (; at < len; at = end + 1u) {
+		const uint8_t *w = value + at;
+
+		for (end = at; end < len && value[end] != ' '; end++)
+			;
+		/* A space doubled, or at either end. */
+		if (end == at || k || end + 1u == len)
+			return why;
+		if (end - at >= 3u && end - at <= 4u && !memcmp(w, "k=", 2u)) {
+			for (i = 2u; i < end - at; i++) {
+				if (w[i] < '0' || w[i] > '9')
+					return why;
+				k = k * 10u + (size_t)(w[i] - '0');
+			}
+			if (!k || (!group && k > keys))
+				return why;
+		} else if (end - at > 6u && !memcmp(w, "group=", 6u)) {
+			if (group || keys || !fzn_scope_group_id(w + 6, end - at - 6u, id))
+				return why;
+			group = 1;
+		} else {
+			if (group || end - at != 2u * FZN_PUBKEY_LEN)
+				return why;
+			for (i = 0; i < end - at; i++)
+				if (!((w[i] >= '0' && w[i] <= '9') || (w[i] >= 'a' && w[i] <= 'f')))
+					return why;
+			for (j = 0; j < at; j += 2u * FZN_PUBKEY_LEN + 1u)
+				if (!memcmp(value + j, w, 2u * FZN_PUBKEY_LEN))
+					return why;
+			keys++;
+		}
+	}
+	return group || keys ? NULL : why;
+}
+
+/* `auth/seal`, sec 1737: one group's name. */
+static const char *seal_check(const uint8_t *value, size_t len)
+{
+	uint8_t id[FZN_SUBJECT_LEN];
+
+	return value && fzn_scope_group_id(value, len, id) ? NULL : "one group's name, as `group/member` spells it";
+}
+
 /* THE HAND-ONLY CHECKS, by key: the grammars the registry types as
  * printable text of their bounds (sec 1330), attached to its rows here. */
 static const struct {
@@ -183,6 +241,7 @@ static const struct {
 	{ "local/events", events_permit_check }, { "group/member", member_check },
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
+	{ "auth/decide", decide_check },         { "auth/seal", seal_check },
 };
 
 /* A REGISTRY CELL'S TYPE, by situ's name for it (situ 7febf9ed): a cell

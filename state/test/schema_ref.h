@@ -66,6 +66,12 @@ static inline int fzn_schema_ref_duration(const uint8_t *value, size_t len, uint
 	default:
 		return 0;
 	}
+	/* NONE, where `min` lets it: sec 1737's change, stated here too. */
+	if (!min && len == 2u && value[0] == '0') {
+		if (seconds)
+			*seconds = 0;
+		return 1;
+	}
 	/* AT MOST `max` IN WHICHEVER UNIT, so the product cannot overflow. */
 	if (!fzn_schema_ref_count(value, len - 1u, 1u, max / unit, &n) || n * unit < min)
 		return 0;

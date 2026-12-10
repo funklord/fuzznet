@@ -1800,6 +1800,20 @@ SABOTAGES = [
 		"an outside answer out of shape admits nobody -- sec 1737 stage 3",
 	),
 	(
+		"auth-decide-twice-written",
+		"node/schema.c",
+		"\t\t\t\tif (!memcmp(value + j, w, 2u * FZN_PUBKEY_LEN))\n\t\t\t\t\treturn why;\n\t\t\tkeys++;",
+		"\t\t\t\tif (0 && !memcmp(value + j, w, 2u * FZN_PUBKEY_LEN))\n\t\t\t\t\treturn why;\n\t\t\tkeys++;",
+		"auth/decide naming a host twice is refused as it is written -- sec 1737",
+	),
+	(
+		"auth-seal-any-name",
+		"node/schema.c",
+		"\treturn value && fzn_scope_group_id(value, len, id) ? NULL : \"one group's name",
+		"\treturn value && (fzn_scope_group_id(value, len, id) || 1) ? NULL : \"one group's name",
+		"auth/seal is one group's name, so a slip never unseals -- sec 1737",
+	),
+	(
 		"permit-login-mints",
 		"node/permit.c",
 		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",

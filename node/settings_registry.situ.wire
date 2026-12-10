@@ -61,6 +61,10 @@ registry node
   key="archive/erasure" cell=text default="4+2" display=advanced max_size=5 min_size=3 scope=estate
   key="archive/gone" cell=duration default="14d" display=advanced max=315360000 min=1 scope=estate
   key="archive/replicas" cell=count default="2" display=advanced max=16 min=1 scope=estate
+  key="auth/decide" cell=text default="local" display=advanced max_size=256 min_size=5 scope=estate\x20|\x20host
+  key="auth/offline" cell=duration default="1d" display=advanced max=315360000 min=0 scope=estate
+  key="auth/password/" cell=text family display=verb max_size=256 min_size=1 scope=estate\x20|\x20host
+  key="auth/seal" cell=text display=advanced max_size=32 min_size=1 scope=estate
   key="call/block-max" cell=duration default="1d" max=2592000 min=60 scope=estate\x20|\x20host
   key="call/ring" cell=duration default="45s" max=600 min=5 scope=estate\x20|\x20host
   key="call/ring-burst" cell=count default="10" max=1000 min=1 scope=estate\x20|\x20host

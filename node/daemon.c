@@ -26546,6 +26546,33 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	return got[2];
 }
 
+/* A DECIDER THAT LEFT A QUESTION UNANSWERED is not asked again for
+ * AUTH_AWAY_MS: the rounds call a host silent after two misses, minutes on,
+ * and until then every login would hold the node the whole 3 s of a call --
+ * which is when an access point asks again. One question pays for it. As
+ * many as `auth/decide` can name. */
+#define AUTH_AWAY_MS 30000u
+static struct {
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint64_t at; /* mono_ms, 0 for a slot unused */
+} auth_away[16];
+
+static size_t auth_away_of(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const size_t n = sizeof(auth_away) / sizeof(auth_away[0]);
+	size_t i, room = 0;
+
+	for (i = 0; i < n; i++) {
+		if (auth_away[i].at && memcmp(auth_away[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return i;
+		if (auth_away[i].at < auth_away[room].at)
+			room = i;
+	}
+	memcpy(auth_away[room].host, host, FZN_PUBKEY_LEN);
+	auth_away[room].at = 0;
+	return room;
+}
+
 /* A LOGIN QUESTION RELAYED TO `host`, sec 1737 stage 2: asked as the
  * `auth` procedure inside the node's sealed hop, its verdict read back.
  * 0 where the host is not one this node reaches, the rounds found it
@@ -26555,7 +26582,8 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 {
 	static uint8_t got[FZND_CALL_ANSWER_MAX + 3u];
 	char line[FZN_REQUEST_MAX];
-	size_t i, len, n = 0;
+	size_t i, len, n = 0, away;
+	unsigned status;
 	int ok;
 
 	(void)ctx;
@@ -26566,10 +26594,16 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 			break;
 	if (i == *loop_npulls || silent_peer(&loop_pulls[i]))
 		return 0;
+	away = auth_away_of(host);
+	if (auth_away[away].at && mono_ms() - auth_away[away].at < AUTH_AWAY_MS)
+		return 0;
 	len = fzn_node_auth_question_line(q, line, sizeof(line));
-	ok = len && call_pull(i, (const uint8_t *)"auth", 4u, (const uint8_t *)line, len, got,
-	                      sizeof(got), &n) == FZN_RRPC_OK
-	     && n > 3u && fzn_node_auth_verdict_read((const char *)got + 3, n - 3u, v);
+	if (!len)
+		return 0;
+	status = call_pull(i, (const uint8_t *)"auth", 4u, (const uint8_t *)line, len, got,
+	                   sizeof(got), &n);
+	auth_away[away].at = status == FZND_CALL_SILENT ? mono_ms() : 0u;
+	ok = status == FZN_RRPC_OK && n > 3u && fzn_node_auth_verdict_read((const char *)got + 3, n - 3u, v);
 	fzn_wipe(line, sizeof(line));
 	fzn_wipe(got, sizeof(got));
 	return ok;

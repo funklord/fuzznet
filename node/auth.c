@@ -9,6 +9,7 @@
 #include "../constant_time/constant_time.h"
 #include "../chain/service.h"
 #include "../local/escape.h"
+#include "../state/schema.h"
 #include "../state/setting.h"
 
 #define REPLY(...) ((size_t)snprintf(reply, cap, __VA_ARGS__))
@@ -414,6 +415,7 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
 
 #define DECIDERS_MAX 16u
 #define OFFLINE_DEFAULT_S 86400u
+#define OFFLINE_MAX_S 315360000u
 
 /* `*n` where this host decides itself, apart from a group with no hosts. */
 #define LOCAL ((size_t)-1)
@@ -477,38 +479,18 @@ static int deciders_of(const fzn_node_auth_t *auth, uint8_t hosts[DECIDERS_MAX][
 	return group || (*n && *k <= *n);
 }
 
-/* `auth/offline` in seconds: a count and d, h, m or s. */
+/* `auth/offline` in seconds, read by the parser that checked it. */
 static uint64_t offline_s(const fzn_node_auth_t *auth)
 {
 	static const char KEY[] = "auth/offline";
 	uint8_t value[FZN_SETTING_VALUE_MAX];
-	size_t len = 0, i;
-	uint64_t count = 0, unit;
+	uint64_t seconds = OFFLINE_DEFAULT_S;
+	size_t len = 0;
 
-	if (!auth->get(auth->ctx, KEY, sizeof(KEY) - 1u, value, &len) || len < 2u || len > 8u)
-		return OFFLINE_DEFAULT_S;
-	for (i = 0; i + 1u < len; i++) {
-		if (value[i] < '0' || value[i] > '9')
-			return OFFLINE_DEFAULT_S;
-		count = count * 10u + (uint64_t)(value[i] - '0');
-	}
-	switch (value[len - 1u]) {
-	case 'd':
-		unit = 86400u;
-		break;
-	case 'h':
-		unit = 3600u;
-		break;
-	case 'm':
-		unit = 60u;
-		break;
-	case 's':
-		unit = 1u;
-		break;
-	default:
-		return OFFLINE_DEFAULT_S;
-	}
-	return count * unit;
+	if (auth->get(auth->ctx, KEY, sizeof(KEY) - 1u, value, &len)
+	    && !fzn_schema_duration(value, len, 0u, OFFLINE_MAX_S, &seconds))
+		seconds = OFFLINE_DEFAULT_S;
+	return seconds;
 }
 
 /* A REFUSAL THAT DECIDED NOTHING: the question's principal, this host, and

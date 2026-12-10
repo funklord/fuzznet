@@ -111,7 +111,8 @@ int fzn_schema_flag(const uint8_t *value, size_t len);
 int fzn_schema_count(const uint8_t *value, size_t len, uint64_t min, uint64_t max, uint64_t *out);
 
 /* 1 with `*seconds`, or 0: a count of the unit its last byte names, d, h,
- * m or s, `min` to `max` seconds. */
+ * m or s, `min` to `max` seconds; one `0` of any unit
+ * where `min` is 0. */
 int fzn_schema_duration(const uint8_t *value, size_t len, uint64_t min, uint64_t max,
                         uint64_t *seconds);
 

@@ -2422,6 +2422,7 @@ $(MONO_DISC): $(BUILD_DIR)/sim/test/disclosure_test.o \
 $(MONO_NAUTH): $(BUILD_DIR)/node/test/auth_test.o $(BUILD_DIR)/node/auth.o \
                $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/chain/service.o \
                $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/local/vocabulary.o $(BUILD_DIR)/local/peer.o \
+               $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o $(BUILD_DIR)/wire/generated/situ.o \
                $(BUILD_DIR)/session/hash_monocypher.o $(BUILD_DIR)/session/commitment.o \
                $(BUILD_DIR)/constant_time/constant_time.o $(BUILD_DIR)/monocypher.o
 	@mkdir -p $(dir $@)

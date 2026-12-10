@@ -134,6 +134,14 @@ registry node {
 		"how duplicates are found: recording (AcoustID's word), sound, looks, apart by spaces; unset, all three (sec 1704)";
 	"library/trump" : text [min_size = 4, max_size = 64, scope = estate]
 		"which copy of a duplicate is kept, the first word that tells two copies apart deciding: lossless, pixels, rate, longer, said, and larger or smaller, apart by spaces; unset, lossless pixels rate longer said (sec 1704)";
+	"auth/decide" : text [min_size = 5, max_size = 256, default = "local", scope = estate | host, display = advanced]
+		"who decides when somebody asks to log in here: local, this host; or the hosts that do, as their keys or group=NAME, then k=K where K of them must agree (sec 1737)";
+	"auth/offline" : duration [min = 0, max = 315360000, default = "1d", scope = estate, display = advanced]
+		"how long after its deciders last answered a host decides a login from its own copy, so how late a login taken away may still let somebody in; 0s, never (sec 1737)";
+	"auth/seal" : text [min_size = 1, max_size = 32, scope = estate, display = advanced]
+		"the group of hosts a login's password is sealed to, so that no other device can be made to guess at it; unset, every host holds its verifier (sec 1737)";
+	"auth/password/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
+		"a login's password as a verifier, by `set login-password` (sec 1737)";
 	"host/name" : text [min_size = 1, max_size = 32, scope = host]
 		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it (sec 848)";
 	"host/unlinked" : flag [default = "off", scope = host]

@@ -117,8 +117,16 @@ int fzn_schema_duration(const uint8_t *value, size_t len, uint64_t min, uint64_t
 	if (len < 2u || !wrap(&m, value, len)
 	    || fzn_settings_registry_duration_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_settings_registry_duration_validate(v) != SITU_OK
-	    || fzn_settings_registry_duration_count_get(v, &n) != SITU_OK || n == 0u)
+	    || fzn_settings_registry_duration_count_get(v, &n) != SITU_OK)
 		return 0;
+	/* NONE OF ANY UNIT, where a cell's bound lets it: `auth/offline`. */
+	if (n == 0u) {
+		if (min || len != 2u)
+			return 0;
+		if (seconds)
+			*seconds = 0;
+		return 1;
+	}
 	unit = fzn_settings_registry_duration_value_get(v) / n;
 	/* AT MOST `max` IN WHICHEVER UNIT, so the product cannot overflow. */
 	if (len - 1u > digits_of(max / unit) || n > max / unit || n * unit < min)

@@ -87438,3 +87438,32 @@ refused with why, failing, unknown, and a `login:` principal never asked
 of it), b4 (the same of a follower's, the face having none) and c2a (the
 same asked at B of A, and B denied when it calls A's directly).
 Sabotage: one entry; the rest is the daemon's, held by `live_ext`.
+
+### The login settings declared, sec 1737
+
+`auth/decide`, `auth/offline` and `auth/seal` were read and never
+declared (sec 686), so `set setting` took anything. `auth/offline 1week`
+read as the default day with nothing said. `auth/seal two words` read as
+no sealing, so the next password went to every host in a cell meant for
+the deciders. They are rows of the settings registry now, refused as
+they are written, listed by `list schema` and so in the settings view.
+`auth/password/` is declared too. `auth/login/AUDIENCE/ID` is two words
+past its prefix, where a family's instance is one, so it stays
+undeclared: a row out of shape there is no login, which admits nobody.
+
+**The readers use the checkers' parser** for the bound, where `auth.c`
+had its own. The two differed on `0s`, which the shared parser refused
+as a count of nothing. It takes 0 now where a cell's least is 0, and
+`auth/offline` is the only one.
+
+**Tests:** `schema_test`: seven spellings of `auth/decide` taken and
+eighteen refused, and the bound's and the group's. `live_auth` a: four
+misspelt settings refused by a running node. Sabotage: two entries.
+
+**A decider gone quiet is asked once.** `live_auth` d, run beside a load
+of 35, showed it: the rounds call a host silent after two misses, so for
+minutes after a decider went away every login held the node the 3 s of a
+call, about when an access point asks again. A decider that leaves one
+question unanswered is not asked for 30 s now, and the login is decided
+by the others or within the offline bound. The script checks that the
+second login after B stops does not wait.

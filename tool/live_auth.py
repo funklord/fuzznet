@@ -6,7 +6,8 @@ One store, a root's, stopped once and started again.
     a  a login kept for `login:alice`, a user with nothing in fuzznet, with
        a password and attributes: admitted with them, refused for a wrong
        password and for another audience, each decision in the log and the
-       password nowhere in it nor in the settings
+       password nowhere in it nor in the settings; a misspelt `auth/seal`,
+       `auth/offline` or `auth/decide` refused as it is written
     b  this host's own key, the root's, holds every capability, so it is
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
        that principal adds its attributes
@@ -16,7 +17,7 @@ One store, a root's, stopped once and started again.
        admitted at B by A's verdict through the relay. A told to relay to B
        hears nothing from B until A grants B `auth network`; then B answers
        for A. With B stopped, A decides from its own copy, B having answered
-       within the offline bound
+       within the offline bound, and only the first such login waits for it
     e  B started again and named, by A, the estate's deciding group, which
        A's `auth/decide` now names instead of B's key;
        `auth/seal` names it, and erin's new password is sealed to B: A
@@ -122,10 +123,19 @@ def two_hosts(run, scratch, sock_dir):
 			raise failed("d: B, granted, did not answer for A: %r" % (got,))
 		started["b"].stop()
 		del started["b"]
-		got = until("d: A did not decide itself once B stopped",
-		            lambda: (lambda w: w if w[:2] == ["ok", "admit"] and w[4] == a_host else None)(
-		                ask(socks["a"], "ask login network password login:erin " + PASSWORD).split()),
-		            60.0)
+
+		def a_alone():
+			# THE FIRST WAITS out B's 3 s, and a round's beside it on a
+			# loaded machine: past ask's own 5 s.
+			try:
+				w = ask(socks["a"], "ask login network password login:erin " + PASSWORD).split()
+			except TimeoutError:
+				return None
+			return w if w[:2] == ["ok", "admit"] and w[4] == a_host else None
+		until("d: A did not decide itself once B stopped", a_alone, 60.0)
+		t = time.monotonic()
+		if not a_alone() or time.monotonic() - t > 2.5:
+			raise failed("d: a second login waited on B again, %.1f s" % (time.monotonic() - t))
 		print("livecheck: d: a relay admitted by its decider's verdict, a host heard only once "
 		      "granted `auth`, and its own copy deciding while the decider is away")
 
@@ -203,6 +213,11 @@ def main(argv):
 				raise failed("a: the password was written down")
 			if "a2$" not in settings:
 				raise failed("a: no verifier is kept among the settings")
+			for bad in ("estate auth/seal two words", "estate auth/offline 1week",
+			            "host auth/decide nonsense", "host auth/decide %s %s" % (host, host)):
+				got = ask(sock, "set setting " + bad)
+				if not got.startswith("malformed"):
+					raise failed("a: `set setting %s` was answered %r" % (bad, got))
 			print("livecheck: a: a kept login admitted with its attributes, refused for a "
 			      "wrong password and another audience, each in the log, no password kept")
 
