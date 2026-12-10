@@ -2705,6 +2705,8 @@ struct pull_target {
 	 * most of what a contact host cost. */
 	uint8_t *slot_buf;
 	int fd;
+	/* VOTED OUT, sec 1758, by `targets_gone`: asked and pushed to no more. */
+	int gone;
 };
 
 /* A ROUND'S STEPS, in order, sec 636: the loop runs one each pass and
@@ -2827,8 +2829,9 @@ static int silent_peer(const struct pull_target *pt)
 {
 	size_t i = silent_find(pt);
 
-	return i < n_silent
-	       && silent[i].misses >= (silent[i].heard || silent[i].heard_before ? 2u : 1u);
+	return pt->gone
+	       || (i < n_silent
+	           && silent[i].misses >= (silent[i].heard || silent[i].heard_before ? 2u : 1u));
 }
 
 /* Whether the peer answered this round or the last: a miss of its is loss,
@@ -5568,7 +5571,7 @@ static void routing_round(struct pull_target *pulls, size_t npulls, uint64_t now
 		return;
 	have = fzn_routing_load(node_apply.store, node_apply.root, &held) == FZN_ROUTING_OK;
 	if (node_apply.admin_capability
-	    && fzn_node_apply_chain(&node_apply, routing_self, node_apply.admin_capability, hops,
+	    && fzn_node_apply_chain_now(&node_apply, routing_self, node_apply.admin_capability, hops,
 	                            &hop_count)
 	    && (hop_count || memcmp(routing_self, node_apply.root, FZN_PUBKEY_LEN) == 0)) {
 		routing_derive(&derived);
@@ -7344,7 +7347,7 @@ static size_t pair_siblings(const fzn_node_identity_t *id, uint64_t now)
 	/* THIS HOST'S OWN MEMBERSHIP, sec 976: what it asks every sibling by,
 	 * where it runs from the estate's root, which a sibling serves by. */
 	root = running_admin->state->config.root;
-	by_own = fzn_node_apply_chain(&node_apply, id->pubkey, node_apply.capability, own,
+	by_own = fzn_node_apply_chain_now(&node_apply, id->pubkey, node_apply.capability, own,
 	                              &own_count)
 	         && own_count
 	         && fzn_ct_memeq(own[0] + FZN_HOP_OFF_GRANTOR, root, FZN_PUBKEY_LEN);
@@ -7367,7 +7370,7 @@ static size_t pair_siblings(const fzn_node_identity_t *id, uint64_t now)
 			continue;
 		/* SERVED BY ITS MEMBERSHIP, sec 976, where its chain runs from the
 		 * estate's root: no grant a pair. Else as sec 579 did, a grant. */
-		if (fzn_node_apply_chain(&node_apply, hosts[i], node_apply.capability, chain, &hop_count)
+		if (fzn_node_apply_chain_now(&node_apply, hosts[i], node_apply.capability, chain, &hop_count)
 		    && hop_count && fzn_ct_memeq(chain[0] + FZN_HOP_OFF_GRANTOR, root, FZN_PUBKEY_LEN))
 			r = fzn_node_admin_pair_sibling_member(running_admin, prekey,
 			                                       (const uint8_t (*)[FZN_HOP_LEN])chain,
@@ -7395,7 +7398,7 @@ static size_t pair_siblings(const fzn_node_identity_t *id, uint64_t now)
 		}
 		/* ITS CHAIN, then its grant to this node: verified whole, under
 		 * the root the walk reached. */
-		if (!fzn_node_apply_chain(&node_apply, hosts[i], node_apply.capability, chain,
+		if (!fzn_node_apply_chain_now(&node_apply, hosts[i], node_apply.capability, chain,
 		                          &hop_count)
 		    || hop_count + 1u > FZN_CHAIN_MAX_HOPS
 		    || !grant_from(hosts[i], id->pubkey, node_apply.capability, chain[hop_count]))
@@ -7635,6 +7638,35 @@ static int estate_host_at(void *ctx, size_t i, uint8_t host[32])
 	return 0;
 }
 
+/* THE PEERS EVERY ROUND ASKS, less one voted out of the estate, sec 1758: the
+ * host this one joined through, or one the command line names. A sibling is
+ * judged each round below; these were built once at start and never again, so
+ * a first device stolen and voted out was still pushed whatever its estate
+ * wrote. Its socket and keys go with it, so that nothing which overlooks the
+ * mark reaches it. One that was never this estate's is no business of this. */
+static void targets_gone(struct pull_target *pulls, size_t npulls_base)
+{
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	size_t i, n;
+
+	for (i = 0; node_apply.capability && i < npulls_base; i++) {
+		struct pull_target *pt = &pulls[i];
+
+		if (pt->gone
+		    || !fzn_node_apply_chain(&node_apply, pt->pairing.node, node_apply.capability, hops, &n)
+		    || fzn_node_apply_holds(&node_apply, pt->pairing.node, node_apply.capability))
+			continue;
+		say(FZN_ENTRY_NOTE, "node/round", "%s is asked no more: it was voted out of the estate",
+		    pt->host);
+		pt->gone = 1;
+		if (pt->fd >= 0)
+			fzn_udp_close(pt->fd);
+		pt->fd = pt->caller.fd = -1;
+		fzn_wipe(pt->caller.send_key, sizeof(pt->caller.send_key));
+		fzn_wipe(pt->caller.send_ckey, sizeof(pt->caller.send_ckey));
+	}
+}
+
 /* WHERE THIS ROUND'S TURN OF SIBLINGS BEGINS, sec 964: an estate holds
  * as many machines as its user has, and a round asks
  * FZND_SIBLING_TARGETS_MAX of them, so each round asks the next ones,
@@ -7712,7 +7744,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			                      FZN_PUBKEY_LEN) != 0;
 			     t++)
 				;
-			if (t < npulls)
+			if (t < npulls && !pulls[t].gone)
 				continue;
 			memset(pt, 0, sizeof(*pt));
 			pt->fd = -1;
@@ -7851,7 +7883,7 @@ static int capability_fact(size_t i, const char **name, int *holds, size_t *hop_
 	if (!c || !routing_self)
 		return 0;
 	*holds = fzn_node_apply_holds(&node_apply, routing_self, c);
-	if (!*holds || !fzn_node_apply_chain(&node_apply, routing_self, c, hops, hop_count))
+	if (!*holds || !fzn_node_apply_chain_now(&node_apply, routing_self, c, hops, hop_count))
 		*hop_count = 0;
 	*expires = chain_expires(hops, *hop_count);
 	return 1;
@@ -8981,7 +9013,7 @@ static size_t estate_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 			continue;
 		if (memcmp(key, owner, FZN_PUBKEY_LEN) != 0
 		    && (!node_apply.capability
-		        || !fzn_node_apply_chain(&node_apply, key, node_apply.capability, d->hops,
+		        || !fzn_node_apply_chain_now(&node_apply, key, node_apply.capability, d->hops,
 		                                 &hop_count)
 		        || hop_count == 0u))
 			continue;
@@ -28171,7 +28203,8 @@ static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, 
 		return;
 	next = now + FZND_HELLO_EVERY;
 	for (i = 0; i < npulls; i++)
-		(void)fzn_caller_hello(&pulls[i].caller, serving_fd, now + 60u);
+		if (!pulls[i].gone)
+			(void)fzn_caller_hello(&pulls[i].caller, serving_fd, now + 60u);
 	/* AND TO EVERY CONTACT'S HOST, sec 697, the holder's choice of
 	 * 2026-10-22: a contact's reachable host -- its server -- then knows
 	 * where this host is and may relay to it, which is the only way a line
@@ -33216,6 +33249,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					 * carries more than the grants, and live_many_notes' copies
 					 * stalled without it (sec 1353). */
 					apply_journal();
+					targets_gone(pulls, npulls_base);
 					paired_at_start = pair_siblings(&identity, round_now);
 					npulls = npulls_base + load_siblings(pulls, npulls_base, family,
 					                                     identity.pubkey, state.config.root,
@@ -33573,6 +33607,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			    && (now >= last_fresh_round + 2u || last_fresh_round > now)) {
 				node_messages.fresh = 0;
 				last_fresh_round = now;
+				targets_gone(pulls, npulls_base);
 				plan = fresh_messages_plan;
 				plan_at = 0;
 				round_step = plan[0];

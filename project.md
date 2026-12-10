@@ -88038,3 +88038,23 @@ fields at a refresh.
 
 **Tests:** `notebook_view_test` (1304), `conversation_view_test` (163).
 Sabotage: four entries.
+
+## 1758. One person's programs on one machine, and a device voted out that still counted, 2026-12-10 {#programs-here}
+
+### A root removed was still one {#removed-root-stands}
+
+Three faults older than this section, found by testing it.
+
+- **A root removed and voted out was still held for a member.** `is_root` asks
+  whether a key ever was a root, which is right of an act it signed then and
+  was asked also of what it is now. A device let in afterwards paired the one
+  voted out and served it, and a login, a relay or `remote/admin` judged it a
+  root. `fzn_node_apply_holds` and `fzn_node_apply_rank` now ask what stands;
+  only an act being taken in is judged by what its signer was.
+- **The device the others joined through was told everything after it was
+  voted out.** A round's siblings are judged each time (sec 976), and that one
+  was built at start and never again. Measured: a first device voted out read
+  a setting written 5 s later. It is dropped at the next round, socket and keys
+  with it.
+- **A host made a root after it joined could not vote out an admin or another
+  root**: it voted with the membership it had joined by.

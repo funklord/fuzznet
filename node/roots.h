@@ -265,6 +265,9 @@ int fzn_node_roots_known(const fzn_node_roots_t *roots, const uint8_t key[FZN_PU
 
 /* The key this node acts as a root with, and its signer: its own root key if
  * it stands, else `identity` if that stands. 1 when there is one. */
+/* WHETHER `identity` ITSELF STANDS as a root: the genesis, or one added. */
+int fzn_node_roots_identity_stands(const fzn_node_roots_t *roots, const uint8_t identity[FZN_PUBKEY_LEN]);
+
 int fzn_node_roots_acting(const fzn_node_roots_t *roots, const uint8_t identity[FZN_PUBKEY_LEN],
                           const fzn_sign_ops_t *identity_sign, const uint8_t **pubkey,
                           const fzn_sign_ops_t **sign);

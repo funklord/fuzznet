@@ -137,7 +137,8 @@ static fzn_node_revoke_err_t issue(struct fzn_node_roots *roots, const fzn_node_
 	 * would refuse a record without standing anyway; asking first keeps a
 	 * refused revoke from being reported as a full store. */
 	if (!authority) {
-		if (memcmp(root, id->pubkey, FZN_PUBKEY_LEN) != 0)
+		if (memcmp(root, id->pubkey, FZN_PUBKEY_LEN) != 0
+		    && !fzn_node_roots_identity_stands(roots, id->pubkey))
 			return FZN_NODE_REVOKE_NOT_ROOT;
 	} else if (!open_authority(authority, hops)
 	           || memcmp(fzn_hop_grantee(hops[authority->hop_count - 1u]), id->pubkey,

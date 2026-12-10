@@ -1989,6 +1989,27 @@ SABOTAGES = [
 		"the time and the delivery word read in any palette -- sec 1755",
 	),
 	(
+		"removed-root-holds-still",
+		"node/apply.c",
+		"\treturn ap->roots && ap->roots->ops.member ? fzn_node_roots_identity_stands(ap->roots, key)\n\t                                          : is_root(ap, key);\n",
+		"\treturn is_root(ap, key);\n",
+		"a root removed is none of the estate's now -- sec 1758",
+	),
+	(
+		"removed-root-acts-dropped",
+		"node/apply.c",
+		"\tif (depth == 0u && w->now ? stands_now(ap, at) : is_root(ap, at)) {\n",
+		"\tif (depth == 0u ? stands_now(ap, at) : is_root(ap, at)) {\n",
+		"what a removed root signed while it stood is a root's -- sec 1758",
+	),
+	(
+		"removed-root-member-forgotten",
+		"node/apply.c",
+		"\t       || (chain_of(ap, key, capability, 1, hops, &n) && n\n",
+		"\t       || (0 && chain_of(ap, key, capability, 1, hops, &n) && n\n",
+		"a removed root is what its own grant says -- sec 1758",
+	),
+	(
 		"auth-unsealed-ends-question",
 		"node/auth.c",
 		"\t\tif (!got.admit && strcmp(got.why, FZN_AUTH_WHY_UNSEALED) == 0)\n\t\t\tcontinue;\n",
@@ -13256,7 +13277,7 @@ SABOTAGES = [
 	(
 		"apply-rank-member-refused",
 		"node/apply.c",
-		"\tif (!found && ap->capability && fzn_node_apply_chain(ap, key, ap->capability, hops, &n) && n)\n\t\tfound = 1;",
+		"\tif (!found && ap->capability && chain_of(ap, key, ap->capability, now, hops, &n) && n)\n\t\tfound = 1;",
 		"",
 		"a member's setting it may not make waits for ever, and stops its whole stream -- sec 540",
 	),
@@ -13876,8 +13897,8 @@ SABOTAGES = [
 	(
 		'apply-holds-a-chain-verified-now',
 		'node/apply.c',
-		'\t       || (fzn_node_apply_chain(ap, key, capability, hops, &n)\n\t           && chain_proves(ap, key, (const uint8_t (*)[FZN_HOP_LEN])hops, n, capability));',
-		'\t       || (fzn_node_apply_chain(ap, key, capability, hops, &n));',
+		'\t       || (chain_of(ap, key, capability, 1, hops, &n) && n\n\t           && chain_proves(ap, key, (const uint8_t (*)[FZN_HOP_LEN])hops, n, capability));',
+		'\t       || (chain_of(ap, key, capability, 1, hops, &n) && n);',
 		'an expired or revoked grant of the retention capability is still served everything -- sec 567',
 	),
 	(
@@ -17801,8 +17822,8 @@ SABOTAGES = [
 	(
 		"apply-prekey-waits-for-a-chain",
 		"node/apply.c",
-		"\tint judged = fzn_node_apply_rank(ap, signer, FZN_SCOPE_HOST, signer, &rank);\n\n\tif (judged == 0)\n\t\treturn WAIT;\n",
-		"\tint judged = fzn_node_apply_rank(ap, signer, FZN_SCOPE_HOST, signer, &rank);\n\n\tif (judged == 0)\n\t\tjudged = 1;\n",
+		"\tint judged = rank_of(ap, signer, FZN_SCOPE_HOST, signer, 0, &rank);\n\n\tif (judged == 0)\n\t\treturn WAIT;\n",
+		"\tint judged = rank_of(ap, signer, FZN_SCOPE_HOST, signer, 0, &rank);\n\n\tif (judged == 0)\n\t\tjudged = 1;\n",
 		"a stranger's prekey, carried in a stream with no chain, is kept as a sibling's and paired -- sec 579",
 	),
 	(

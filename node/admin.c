@@ -464,8 +464,10 @@ static size_t remove_peer(fzn_node_admin_t *admin, const uint8_t *hex, size_t he
 	return answer(reply, cap, FZN_REPLY_OK, (const char *)hex, hex_len);
 }
 
-/* THE CHAIN THIS NODE VOTES ON, sec 416: none when it is the estate's root,
- * whose vote needs no chain and counts alone; else its admin chain when it
+/* THE CHAIN THIS NODE VOTES ON, sec 416: none when it is a root of the
+ * estate, whose vote needs no chain and counts alone -- the genesis, or one
+ * added since, sec 1758, which voted on the membership it had joined with
+ * and could not be heard against an admin or another root; else its admin chain when it
  * holds one, since an admin's vote counts for any grantee; else the chain it
  * joined with. */
 static const fzn_node_authority_t *voting_authority(fzn_node_admin_t *admin)
@@ -474,6 +476,8 @@ static const fzn_node_authority_t *voting_authority(fzn_node_admin_t *admin)
 
 	if (memcmp(admin->state->config.root, admin->id->pubkey, FZN_PUBKEY_LEN) == 0)
 		return admin->authority;
+	if (fzn_node_roots_identity_stands(admin->roots, admin->id->pubkey))
+		return NULL;
 	chain = fzn_node_admin_chain_view(admin->admin_chain);
 	return chain ? chain : admin->authority;
 }

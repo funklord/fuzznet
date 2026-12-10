@@ -183,14 +183,22 @@ int fzn_node_apply_chain(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKE
                          const fzn_cap_id_t *capability,
                          uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count);
 
-/* WHETHER `key` HOLDS `capability`, sec 567: a root does; any other key by a
+/* THE SAME OF WHAT `key` IS NOW, sec 1758: a root removed since is none, and
+ * reaches a root by its own grants or not at all. The one above answers of an
+ * act made while its signer stood. */
+int fzn_node_apply_chain_now(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
+                             const fzn_cap_id_t *capability,
+                             uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count);
+
+/* WHETHER `key` HOLDS `capability`, sec 567: a root standing now does; any other key by a
  * chain from a root among the grants this node indexed, verified now --
  * expired or revoked, it does not. */
 int fzn_node_apply_holds(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
                          const fzn_cap_id_t *capability);
 
 /*
- * A SETTER'S RANK for a setting of `scope` about `about`, sec 540: ROOT for a
+ * A SETTER'S RANK for a setting of `scope` about `about`, sec 540, as it stands
+ * now (an act already made is judged here by what its signer was): ROOT for a
  * root; ADMIN for a key whose admin chain, from the index, the revocation
  * store admits; HOST for a key setting its own host-scoped cell whose member
  * chain verifies. 1 with `*rank` set; 0 when no chain reaches a root yet, so

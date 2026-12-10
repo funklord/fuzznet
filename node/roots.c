@@ -479,6 +479,11 @@ int fzn_node_roots_known(const fzn_node_roots_t *roots, const uint8_t key[FZN_PU
 	return 0;
 }
 
+int fzn_node_roots_identity_stands(const fzn_node_roots_t *roots, const uint8_t identity[FZN_PUBKEY_LEN])
+{
+	return roots && identity && fzn_root_view_stands(&roots->view, identity);
+}
+
 int fzn_node_roots_acting(const fzn_node_roots_t *roots, const uint8_t identity[FZN_PUBKEY_LEN],
                           const fzn_sign_ops_t *identity_sign, const uint8_t **pubkey,
                           const fzn_sign_ops_t **sign)

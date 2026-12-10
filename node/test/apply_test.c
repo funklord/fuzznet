@@ -10,6 +10,7 @@
 #define _POSIX_C_SOURCE 200809L /* mkdtemp */
 
 #include "../apply.h"
+#include "../roots.h"
 #include "../holdings.h"
 #include "../roster.h"
 #include "../schema.h"
@@ -2090,6 +2091,41 @@ static void test_a_capability_held(void)
 	      "a key whose grant expired at 500 holds it at 1000");
 	clock_at = 400u;
 	CHECK(fzn_node_apply_holds(&ap, e, &retention), "and before 500 it does not hold it");
+
+	/* A ROOT REMOVED, sec 1758, holds what its grants say and no more: S, a
+	 * root with no grant, and O, a root that is a member too. */
+	{
+		static fzn_node_roots_t roots;
+		static const uint8_t last[FZN_ROOT_ACT_ID_LEN] = { 7u };
+		uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+		fzn_setting_rank_t rank = FZN_SETTING_RANK_HOST;
+		size_t n = 9u;
+
+		CHECK(fzn_node_roots_init(&roots, r, &SIGN, &HASH) == FZN_NODE_ROOTS_OK
+		              && fzn_node_roots_change(&roots, &store, r, &SIGN, 0, s, NULL) == FZN_NODE_ROOTS_OK
+		              && fzn_node_roots_change(&roots, &store, r, &SIGN, 0, o, NULL) == FZN_NODE_ROOTS_OK,
+		      "fixture: S and O made roots");
+		ap.roots = &roots;
+		CHECK(fzn_node_apply_holds(&ap, s, &cap) && fzn_node_apply_holds(&ap, s, &retention)
+		              && fzn_node_apply_rank(&ap, s, FZN_SCOPE_ESTATE, r, &rank) == 1
+		              && rank == FZN_SETTING_RANK_ROOT,
+		      "a root added holds nothing, or ranks below one");
+		CHECK(fzn_node_roots_change(&roots, &store, r, &SIGN, 1, s, last) == FZN_NODE_ROOTS_OK
+		              && fzn_node_roots_change(&roots, &store, r, &SIGN, 1, o, last)
+		                         == FZN_NODE_ROOTS_OK,
+		      "fixture: both removed, their acts kept to the last");
+		CHECK(!fzn_node_apply_holds(&ap, s, &cap) && !fzn_node_apply_holds(&ap, s, &retention)
+		              && fzn_node_apply_rank(&ap, s, FZN_SCOPE_HOST, s, &rank) == 0
+		              && !fzn_node_apply_chain_now(&ap, s, &cap, hops, &n),
+		      "a removed root is still one of the estate's");
+		CHECK(fzn_node_apply_chain(&ap, s, &cap, hops, &n) && n == 0u,
+		      "what a removed root signed while it stood is judged as no root's");
+		CHECK(fzn_node_apply_holds(&ap, o, &cap) && !fzn_node_apply_holds(&ap, o, &retention)
+		              && fzn_node_apply_rank(&ap, o, FZN_SCOPE_HOST, o, &rank) == 1
+		              && rank == FZN_SETTING_RANK_HOST
+		              && fzn_node_apply_rank(&ap, o, FZN_SCOPE_ESTATE, r, &rank) != 1,
+		      "a removed root that is a member is not what its grant says, or is more");
+	}
 }
 
 /* THE SETTINGS AT THOUSANDS, sec 704: 3000 cells set by the root and 300
