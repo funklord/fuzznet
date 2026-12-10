@@ -484,6 +484,7 @@ static size_t preset_local(fzn_origin_t origin, const fzn_request_t *request, ch
                            size_t cap);
 static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap);
+static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* JOIN BY REQUEST'S OFFER, sec 1288. */
 static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -742,6 +743,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = preset_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = invite_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = machine_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = join_local(origin, request, reply, reply_cap);
 	if (!n)
@@ -2556,6 +2559,7 @@ static int serving_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, cons
 static int caller_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, const uint8_t *frame,
                       size_t len)
 {
+	const fzn_reach_pair_t *way = NULL;
 	uint64_t now = wall_clock();
 	size_t i;
 
@@ -2567,8 +2571,18 @@ static int caller_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, const
 		if (!p->used || p->local != FZN_REACH_SERVING || p->source != FZN_REACH_HELLO
 		    || (p->until && p->until <= now) || !same_way(&p->remote, &caller->node))
 			continue;
-		return send_serving(caller, p->host, msg, &p->remote, frame, len);
+		/* THE HOST ASKED, sec 1758, else the last heard there: one gone
+		 * whose port another took had the answer routed by its key, and so
+		 * dropped, for as long as it was remembered. */
+		if (!memcmp(p->host, caller->asks, FZN_PUBKEY_LEN)) {
+			way = p;
+			break;
+		}
+		if (!way || p->learnt > way->learnt)
+			way = p;
 	}
+	if (way)
+		return send_serving(caller, way->host, msg, &way->remote, frame, len);
 	return fzn_udp_send(caller->fd, &caller->node, frame, len) == FZN_UDP_OK;
 }
 
@@ -3400,6 +3414,12 @@ static int journal_for(const char *store_dir, fzn_node_roots_t *roots, const fzn
  * that pulls from nobody hears them only so. The loop feeds the index at
  * once rather than at the next round, as the notes' own push did. */
 static int journal_pushed;
+/* AND THE ESTATE'S ACTS IN IT, sec 1758: a setting, a vote or a grant pushed
+ * here was kept at once and acted on at this host's next round, so what a
+ * person changed on one device showed on the other up to a minute later. At
+ * most once in FZND_ARRIVED_GAP_MS, as a hub is pushed to by every member. */
+#define FZND_ARRIVED_GAP_MS 1000u
+static int journal_arrived;
 
 static size_t journal_remote(void *ctx, const uint8_t *request, size_t request_len,
                              uint8_t *reply, size_t reply_cap)
@@ -3409,7 +3429,7 @@ static size_t journal_remote(void *ctx, const uint8_t *request, size_t request_l
 
 	if (n && request_len >= 2u && request[0] == FZN_CMD_EXCHANGE
 	    && request[1] == FZN_EXCHANGE_PUSH)
-		journal_pushed = 1;
+		journal_pushed = journal_arrived = 1;
 	return n;
 }
 
@@ -3788,14 +3808,15 @@ static void own_acts_applied(const fzn_node_admin_t *admin, const char *reply, s
 			                            fzn_record_body_len(rec), &tally);
 }
 
-static void apply_journal(void)
+/* The grants indexed. */
+static size_t apply_journal(void)
 {
 	fzn_node_apply_tally_t tally, one;
 	fzn_node_pull_err_t err;
 	size_t tries;
 
 	if (!journal_on || !node_apply.journal)
-		return;
+		return 0;
 	/* A ROUND STOPPED FOR ROOM is given it and taken again, a few times at
 	 * most: each try at least doubles the table it stopped on. sec 704. */
 	memset(&tally, 0, sizeof(tally));
@@ -3820,6 +3841,7 @@ static void apply_journal(void)
 	 * 609. */
 	if (err == FZN_NODE_PULL_OK && (tally.applied || tally.grants))
 		publish("estate", NULL);
+	return tally.grants;
 }
 
 /* WHAT THIS NODE HOLDS OF THE ESTATE'S STATE, served to a member, sec 551. */
@@ -4028,6 +4050,8 @@ static int object_round_due;
  * refuses -- costs a handful of rounds a minute and no more. */
 #define FZND_NEWS_ROUND_GAP_S 3u
 #define FZND_NEWS_FOLLOWUPS_MAX 6u
+/* Longer between two passes of the loop than any wait in one. */
+#define FZND_ASLEEP_MS 10000u
 static int news_round_due;
 /* A LATER AUTHORITY, sec 1752, is looked for this many passes 3 s apart and
  * not at the next minute: a login or a grant was just written here, and a
@@ -13421,6 +13445,258 @@ static struct {
 	uint64_t next_ask, until;
 } invited;
 
+/* ---- one machine's hosts, sec 1758 --------------------------------------- */
+
+#define MACHINE_KEY "host/machine"
+#define MACHINE_LEN 16u
+/* How long a probe of this machine is given to be answered. */
+#define FZND_NEAR_ANSWERS_MS 500u
+
+/* WHICH MACHINE `host` RUNS ON, as its setting says: 1, or 0 for none. */
+static int machine_of(const uint8_t host[FZN_PUBKEY_LEN], uint8_t out[MACHINE_LEN])
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+	fzn_setting_rank_t rank;
+
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)MACHINE_KEY,
+	                           sizeof(MACHINE_KEY) - 1u, value, &len, &rank)
+	    || len != MACHINE_LEN)
+		return 0;
+	memcpy(out, value, MACHINE_LEN);
+	return 1;
+}
+
+/* SENT FROM THIS MACHINE ITSELF. */
+static int from_here(const fzn_udp_addr_t *from)
+{
+	char host[FZN_UDP_HOST_MAX];
+	uint16_t port = 0;
+
+	return fzn_udp_addr_text(from, host, &port) == FZN_UDP_OK
+	       && (!strncmp(host, "127.", 4u) || !strcmp(host, "::1") || !strncmp(host, "::ffff:127.", 11u));
+}
+
+/* A HOST VOTED OUT, its standing as a root with it: 1, or 0 with `said`. */
+static int host_voted_out(const uint8_t host[FZN_PUBKEY_LEN], char *said, size_t cap)
+{
+	char line[20u + 2u * FZN_PUBKEY_LEN], why[256] = "";
+	fzn_request_t one;
+	size_t got;
+	int root_stays = 0;
+
+	hex_of(host, FZN_PUBKEY_LEN, line + 12);
+	if (fzn_node_roots_identity_stands(running_admin->roots, host)) {
+		uint8_t head[FZN_REVOCATION_ID_LEN];
+
+		/* ITS ACTS KEPT to the last this host holds; holding none, there is
+		 * nothing of its to keep, and `none` says so. */
+		memcpy(line, "remove root ", 12u);
+		if (!fzn_node_roots_head(running_admin->roots, host, head))
+			memcpy(line + 12u + 2u * FZN_PUBKEY_LEN, " none", 6u);
+		got = fzn_vocabulary_split((const uint8_t *)line, strlen(line), &one)
+		              ? fzn_node_admin_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED,
+		                                      FZN_ORIGIN_SAME_USER, NULL, &one, said, cap)
+		              : 0u;
+		/* REFUSED, as for a host that is no root itself: the vote is still
+		 * worth casting, and the refusal is what is told. */
+		root_stays = got < 2u || memcmp(said, "ok", 2u) != 0;
+		if (root_stays)
+			(void)snprintf(why, sizeof(why), "%.*s", (int)(got < cap ? got : cap - 1u), said);
+		line[12u + 2u * FZN_PUBKEY_LEN] = '\0';
+	}
+	memcpy(line, "revoke peer ", 12u);
+	got = fzn_vocabulary_split((const uint8_t *)line, strlen(line), &one)
+	              ? fzn_node_admin_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER,
+	                                      NULL, &one, said, cap)
+	              : 0u;
+	said[got < cap ? got : cap - 1u] = '\0';
+	if (root_stays) {
+		(void)snprintf(said, cap, "%s", why);
+		return 0;
+	}
+	return got >= 2u && !memcmp(said, "ok", 2u);
+}
+
+/* PROGRAM `program` IS `host` NOW: any other of that name on this machine was
+ * removed with its key, and is voted out. */
+static void program_replaced(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t machine[MACHINE_LEN],
+                             const char *program)
+{
+	static const char KEY[] = "host/program";
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, its[MACHINE_LEN], value[FZN_SETTING_VALUE_MAX];
+	const size_t len = strlen(program);
+	size_t n = 0, i, value_len;
+	fzn_setting_rank_t rank;
+	char said[512];
+
+	if (siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		n = 0;
+	for (i = 0; i < n; i++)
+		if (memcmp(hosts[i], host, FZN_PUBKEY_LEN) != 0
+		    && memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0 && machine_of(hosts[i], its)
+		    && !memcmp(its, machine, MACHINE_LEN)
+		    && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[i], (const uint8_t *)KEY,
+		                             sizeof(KEY) - 1u, value, &value_len, &rank)
+		    && value_len == len && !memcmp(value, program, len))
+			say(FZN_ENTRY_NOTE, "node/invite", "%s was here before, and its old host is %s", program,
+			    host_voted_out(hosts[i], said, sizeof(said)) ? "voted out" : "left: the vote was refused");
+	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)KEY, sizeof(KEY) - 1u,
+	                              1, (const uint8_t *)program, len);
+}
+
+/* A HOST LET IN HERE: named as this machine's, and a root where this one is.
+ * Neither failing undoes the joining: it is a member, and the log says what
+ * it was not made. */
+static void let_in_here(const uint8_t host[FZN_PUBKEY_LEN], const char *program)
+{
+	static const char HEX[] = "0123456789abcdef";
+	uint8_t machine[MACHINE_LEN], raw[MACHINE_LEN / 2u];
+	const uint8_t *root = NULL;
+	const fzn_sign_ops_t *signs = NULL;
+	size_t i;
+
+	if (!machine_of(contact_id->pubkey, machine)) {
+		if (!contact_rng_ops->fill(contact_rng_ops->ctx, raw, sizeof(raw)))
+			return;
+		for (i = 0; i < sizeof(raw); i++) {
+			machine[2u * i] = (uint8_t)HEX[raw[i] >> 4];
+			machine[2u * i + 1u] = (uint8_t)HEX[raw[i] & 15u];
+		}
+		(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey,
+		                              (const uint8_t *)MACHINE_KEY, sizeof(MACHINE_KEY) - 1u, 1, machine,
+		                              sizeof(machine));
+	}
+	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)MACHINE_KEY,
+	                            sizeof(MACHINE_KEY) - 1u, 1, machine, sizeof(machine))
+	    != FZN_NODE_SETTINGS_OK)
+		say(FZN_ENTRY_WARNING, "node/invite", "the host let in here was not named as this machine's");
+	if (program[0])
+		program_replaced(host, machine, program);
+	if (running_admin->roots
+	    && fzn_node_roots_acting(running_admin->roots, contact_id->pubkey, running_admin->id->sign, &root,
+	                             &signs)) {
+		const fzn_node_roots_err_t err
+		        = fzn_node_roots_change(running_admin->roots, running_admin->store, contact_id->pubkey,
+		                                running_admin->id->sign, 0, host, NULL);
+
+		if (err != FZN_NODE_ROOTS_OK)
+			say(FZN_ENTRY_WARNING, "node/invite", "the host let in here was not made a root: %s",
+			    fzn_node_roots_err_str(err));
+	}
+	journal_pushed = 1;
+	news_round_due = 1;
+}
+
+/* THE HOSTS OF THIS MACHINE LOOKED FOR, each round: a probe (sec 624) to
+ * 127.0.0.1 at every port a user's host serves, answered by a hello from the
+ * port it has now, which is where the next round asks it. Programs of one
+ * person take the first port free, so which has which changes with who
+ * started first; and nothing else would say, such a host needing no address of
+ * its own. No host of this machine, no probe. */
+static uint64_t near_probed;
+
+static void near_probe(void)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	const fzn_node_state_t *st = running_admin ? running_admin->state : NULL;
+	uint8_t probe[FZN_NODE_PROBE_LEN], mine[MACHINE_LEN], its[MACHINE_LEN];
+	uint16_t ports[FZN_PORTS_ALL], own = 0;
+	size_t n = 0, i, some = 0;
+
+	if (!st || st->udp_fd < 0 || !contact_id || !node_apply.store || !contact_rng_ops
+	    || !machine_of(contact_id->pubkey, mine)
+	    || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		return;
+	for (i = 0; i < n && !some; i++)
+		some = memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0 && machine_of(hosts[i], its)
+		       && !memcmp(its, mine, MACHINE_LEN);
+	memset(probe, 0, sizeof(probe));
+	probe[0] = FZN_NODE_PROBE_MARK;
+	probe[1] = (uint8_t)FZN_NODE_PROBE_VERSION;
+	memcpy(probe + FZN_NODE_PROBE_OFF_KEY, contact_id->pubkey, FZN_PUBKEY_LEN);
+	if (!some || !contact_rng_ops->fill(contact_rng_ops->ctx, probe + FZN_NODE_PROBE_OFF_NONCE, 8u))
+		return;
+	fzn_put_be64(probe + FZN_NODE_PROBE_OFF_CLOCK, wall_ms());
+	(void)fzn_udp_local_port(st->udp_fd, &own);
+	n = fzn_ports_scan(ports);
+	for (i = 0; i < n; i++) {
+		fzn_udp_addr_t to;
+
+		if (ports[i] != own && fzn_udp_resolve(contact_family, "127.0.0.1", ports[i], &to) == FZN_UDP_OK)
+			(void)fzn_udp_send(st->udp_fd, &to, probe, sizeof(probe));
+	}
+	near_probed = mono_ms();
+}
+
+/* `list machine`: `ok N`, then MACHINE,HOST for each of this user's hosts that
+ * names one. `revoke machine HOST`: HOST and every other of its machine voted out, as
+ * `revoke peer` votes one -- a phone lost with three programs on it is one
+ * loss, and one left standing is a stolen phone let in. One that is a root is
+ * first removed as one, its acts kept to what this node holds of them. Never
+ * this host. `ok VOTED LEFT`, LEFT those the vote refused. */
+static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	uint8_t machine[MACHINE_LEN], its[MACHINE_LEN], key[FZN_PUBKEY_LEN];
+	const uint8_t *at = request->arg, *w;
+	size_t left = request->arg_len, w_len, n = 0, i, voted = 0, refused = 0, rows = 0, out;
+	static char list[FZN_REPLY_MAX];
+	int alone;
+
+	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "machine", 7u) != 0
+	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REVOKE))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied its machines are this node's own user's\n");
+	if (!contact_id || !running_admin || !node_apply.store
+	    || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		return (size_t)snprintf(reply, cap, "error the hosts could not be listed\n");
+	if (request->parsed == FZN_VERB_LIST) {
+		if (left)
+			return (size_t)snprintf(reply, cap, "malformed list machine\n");
+		for (i = 0, out = 0; i <= n; i++) {
+			const uint8_t *host = i < n ? hosts[i] : contact_id->pubkey;
+			char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+			if ((i < n && !memcmp(host, contact_id->pubkey, FZN_PUBKEY_LEN)) || !machine_of(host, its)
+			    || out + MACHINE_LEN + sizeof(hex) + 2u >= sizeof(list))
+				continue;
+			hex_of(host, FZN_PUBKEY_LEN, hex);
+			out += (size_t)snprintf(list + out, sizeof(list) - out, " %.*s,%s", (int)MACHINE_LEN,
+			                        (const char *)its, hex);
+			rows++;
+		}
+		return (size_t)snprintf(reply, cap, "ok %zu%.*s\n", rows, (int)out, list);
+	}
+	if (!next_word(&at, &left, &w, &w_len) || left || !unhex32(w, w_len, key))
+		return (size_t)snprintf(reply, cap, "malformed revoke machine HOST\n");
+	alone = !machine_of(key, machine);
+	for (i = 0; i < n; i++) {
+		char said[512];
+
+		if (!memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN)
+		    || (memcmp(hosts[i], key, FZN_PUBKEY_LEN) != 0
+		        && (alone || !machine_of(hosts[i], its) || memcmp(its, machine, MACHINE_LEN) != 0)))
+			continue;
+		if (host_voted_out(hosts[i], said, sizeof(said))) {
+			voted++;
+		} else {
+			refused++;
+			(void)snprintf(list, sizeof(list), "%s", said);
+		}
+	}
+	if (!voted && !refused)
+		return (size_t)snprintf(reply, cap, "error no other host of this user's goes by that key\n");
+	/* NONE VOTED: why, as the vote itself says it. */
+	if (!voted && refused)
+		return (size_t)snprintf(reply, cap, "%s", list);
+	return (size_t)snprintf(reply, cap, "ok %zu %zu\n", voted, refused);
+}
+
 /* THE HOST: an ask opened, the device paired once, and its card sent back
  * where the ask came from. */
 static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
@@ -13437,7 +13713,7 @@ static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
 	    || fzn_prekey_open(record, FZN_PREKEY_LEN_TOTAL, &opened) != FZN_PREKEY_OK)
 		return;
 	r = fzn_invites_find(&invites, secret, opened.host, wall_clock());
-	if (!r) {
+	if (!r || (r->here && !from_here(from))) {
 		say(FZN_ENTRY_DEBUG, "node/invite", "an invite's ask refused");
 		return;
 	}
@@ -13464,6 +13740,21 @@ static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
 		r->claimed = 1;
 		memcpy(r->device, opened.host, FZN_PUBKEY_LEN);
 		hex_of(opened.host, FZN_PUBKEY_LEN, hex);
+		/* A MEMBER THIS HOST KNOWS NOW, sec 1758: its prekey is in hand, and
+		 * waiting for it to come back by the member's own stream left this
+		 * host a round or two with nobody to tell anything to. */
+		if (r->delegable && node_apply.store) {
+			(void)fzn_node_siblings_learn(node_apply.store, contact_id->sign, record,
+			                              FZN_PREKEY_LEN_TOTAL, opened.host);
+			/* AND FOLLOWED NOW, not at the loop's next turn: it pushes its
+			 * first acts within the second, and into a round under way here
+			 * they came to a stream nobody followed, and were not taken. */
+			if (journal_on && journal_room(node_journal.journal.used + 4u))
+				(void)fzn_node_journal_follow(&node_journal, opened.host, NULL);
+			journal_arrived = 1;
+		}
+		if (r->here)
+			let_in_here(opened.host, r->program);
 		say(FZN_ENTRY_NOTE, "node/invite", "%.16s joined by an invite", hex);
 		publish("member", hex);
 	}
@@ -13553,12 +13844,23 @@ static size_t join_invited(const uint8_t *text, size_t len, char *reply, size_t 
 	return (size_t)snprintf(reply, cap, "ok asking\n");
 }
 
-/* `add invite [delegable] [open|confirm] [LIFE]`: `ok TEXT`, one use, LIFE
+/* `add invite [delegable|here [as NAME]] [open|confirm] [LIFE]`: `ok TEXT`, one use, LIFE
  * seconds, a person shows it; confirmed or not as the host setting
  * `invite/confirm` says, unless told. `remove invite`: every one ended.
  * `get invite`: `ok N` open. `list invite`: `ok N KEY ...`, the devices waiting.
  * `grant invite KEY` lets one in, and `remove invite KEY` turns it away.
  * `get join`: `ok asking` while an invite's ask is out, or `ok idle`. */
+static int program_ok(const uint8_t *w, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (!((w[i] >= 'a' && w[i] <= 'z') || (w[i] >= 'A' && w[i] <= 'Z') || (w[i] >= '0' && w[i] <= '9')
+		      || w[i] == '.' || w[i] == '_' || w[i] == '-'))
+			return 0;
+	return n && n <= FZN_INVITE_PROGRAM_MAX;
+}
+
 static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap)
 {
@@ -13568,7 +13870,8 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	uint64_t life = FZN_INVITE_LIFE_S, now = wall_clock();
 	fzn_invite_t in;
 	uint16_t port = 0;
-	int delegable = 0, confirm = host_flag("invite/confirm") == 1;
+	char program[FZN_INVITE_PROGRAM_MAX + 1u] = "";
+	int delegable = 0, here = 0, confirm = host_flag("invite/confirm") == 1;
 	uint8_t key[FZN_PUBKEY_LEN];
 
 	if (!at || !next_word(&at, &left, &subject, &subject_len))
@@ -13634,6 +13937,18 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			delegable = 1;
 			continue;
 		}
+		if (w_len == 4u && memcmp(w, "here", 4u) == 0) {
+			here = 1;
+			continue;
+		}
+		if (here && w_len == 2u && memcmp(w, "as", 2u) == 0) {
+			if (!next_word(&at, &left, &w, &w_len) || !program_ok(w, w_len))
+				return (size_t)snprintf(reply, cap, "malformed NAME is 1 to %u of a-z, A-Z, 0-9, "
+				                                    "`.`, `_` and `-`\n", (unsigned)FZN_INVITE_PROGRAM_MAX);
+			memcpy(program, w, w_len);
+			program[w_len] = '\0';
+			continue;
+		}
 		if ((w_len == 7u && memcmp(w, "confirm", 7u) == 0)
 		    || (w_len == 4u && memcmp(w, "open", 4u) == 0)) {
 			confirm = w_len == 7u;
@@ -13642,15 +13957,23 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		for (i = 0, life = 0; i < w_len && life <= FZN_INVITE_LIFE_MAX_S; i++) {
 			if (w[i] < '0' || w[i] > '9')
 				return (size_t)snprintf(reply, cap,
-				                        "malformed add invite [delegable] [open|confirm] "
-				                        "[LIFE]\n");
+				                        "malformed add invite [delegable|here [as NAME]] "
+				                        "[open|confirm] [LIFE]\n");
 			life = life * 10u + (uint64_t)(w[i] - '0');
 		}
 		if (!life || life > FZN_INVITE_LIFE_MAX_S)
 			return (size_t)snprintf(reply, cap, "malformed LIFE is 1 to %u seconds\n",
 			                        (unsigned)FZN_INVITE_LIFE_MAX_S);
 	}
-	if (!own_address((void *)contact_id->pubkey, where, &port))
+	if (here) {
+		/* THIS MACHINE'S ALONE, sec 1758: no address of its own is wanted. */
+		delegable = 1;
+		confirm = 0;
+		memcpy(where, "127.0.0.1", 10u);
+		if (!peers_state || peers_state->udp_fd < 0
+		    || fzn_udp_local_port(peers_state->udp_fd, &port) != FZN_UDP_OK || !port)
+			return (size_t)snprintf(reply, cap, "error this host serves no udp port to be joined at\n");
+	} else if (!own_address((void *)contact_id->pubkey, where, &port))
 		return (size_t)snprintf(reply, cap, "error this host has no net/address to invite to\n");
 	memset(&in, 0, sizeof(in));
 	in.where_len = strlen(where);
@@ -13668,9 +13991,15 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		return (size_t)snprintf(reply, cap, "error this host's address will not go in an "
 		                                    "invite\n");
 	}
-	if (!fzn_invites_add(&invites, in.secret, delegable, confirm, now, now + life)) {
-		fzn_wipe(&in, sizeof(in));
-		return (size_t)snprintf(reply, cap, "error no memory for another invite\n");
+	{
+		fzn_invite_open_t *row = fzn_invites_add(&invites, in.secret, delegable, confirm, now, now + life);
+
+		if (!row) {
+			fzn_wipe(&in, sizeof(in));
+			return (size_t)snprintf(reply, cap, "error no memory for another invite\n");
+		}
+		row->here = here;
+		memcpy(row->program, program, sizeof(row->program));
 	}
 	fzn_wipe(&in, sizeof(in));
 	return (size_t)snprintf(reply, cap, "ok %s\n", text);
@@ -14170,6 +14499,70 @@ static int address_due;
  * would ask. */
 static struct pull_target *loop_pulls;
 static const size_t *loop_npulls;
+
+/* THE ANSWERS, a moment after: one from a host of this machine that this
+ * round does not ask, or asks elsewhere, is a round soon, or a program just
+ * let in or come back on another port would wait a minute to be told
+ * anything. Once for each host and port, so a host whose turn it is not
+ * starts no round after round. */
+static void near_tick(void)
+{
+	static struct key_room room;
+	static struct {
+		uint8_t host[FZN_PUBKEY_LEN];
+		uint16_t port;
+	} found[FZN_PORTS_ALL];
+	static size_t found_next;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, mine[MACHINE_LEN], its[MACHINE_LEN];
+	size_t n = 0, i, j, f;
+
+	if (!near_probed || mono_ms() - near_probed < FZND_NEAR_ANSWERS_MS)
+		return;
+	near_probed = 0;
+	if (!contact_id || !loop_pulls || !loop_npulls || !node_apply.store
+	    || !machine_of(contact_id->pubkey, mine)
+	    || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		return;
+	for (i = 0; i < n; i++) {
+		fzn_node_pairing_t pairing;
+		char host[FZN_UDP_HOST_MAX];
+		fzn_udp_addr_t at;
+		uint64_t when = 0;
+		uint16_t port = 0;
+
+		if (!memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) || !machine_of(hosts[i], its)
+		    || memcmp(its, mine, MACHINE_LEN) != 0
+		    || !fzn_node_relay_where(&relay_tables, hosts[i], &at, &when) || when + 5u < wall_clock()
+		    || fzn_udp_addr_text(&at, host, &port) != FZN_UDP_OK)
+			continue;
+		for (j = 0; j < *loop_npulls; j++)
+			if (!memcmp(loop_pulls[j].pairing.node, hosts[i], FZN_PUBKEY_LEN))
+				break;
+		if (j < *loop_npulls && loop_pulls[j].port == (long)port)
+			continue;
+		/* THE HOST THIS ONE JOINED THROUGH is asked where it was then, and
+		 * now where it is. */
+		if (j < *loop_npulls) {
+			loop_pulls[j].port = (long)port;
+			loop_pulls[j].caller.node = at;
+		}
+		for (f = 0; f < FZN_PORTS_ALL; f++)
+			if (found[f].port == port && !memcmp(found[f].host, hosts[i], FZN_PUBKEY_LEN))
+				break;
+		/* ONE IT CANNOT ASK YET, its grant to this host not come, is no
+		 * reason: the grant will be. */
+		if (f < FZN_PORTS_ALL
+		    || fzn_node_pairing_load(node_apply.store, hosts[i], &pairing) != FZN_PERSIST_OK)
+			continue;
+		fzn_wipe(&pairing, sizeof(pairing));
+		memcpy(found[found_next].host, hosts[i], FZN_PUBKEY_LEN);
+		found[found_next].port = port;
+		found_next = (found_next + 1u) % FZN_PORTS_ALL;
+		say(FZN_ENTRY_DEBUG, "node/round", "a host of this machine found at %s %u", host,
+		    (unsigned)port);
+		object_round_due = 1;
+	}
+}
 
 /* EVERY CALLER TO `peer`, the round's and the contact hosts', stamped by
  * its measured offset (sec 757): what `time_answered` calls. */
@@ -16852,6 +17245,10 @@ static void setting_decided(void *ctx, const uint8_t *key, size_t key_len, const
 
 	(void)ctx;
 	forks_due = 1;
+	/* A PERSON CHANGED IT, sec 1758, and has the other device in the other
+	 * hand: a round soon, as an object's, not at the minute. Not one of
+	 * news's few a minute, which a peer gone or a joining spends. */
+	object_round_due = 1;
 	if (!node_records.b || key_len > FZN_NODE_DECIDED_SUBJECT_MAX
 	    || !fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
 	                                      key, key_len, &version, setter))
@@ -33191,6 +33588,20 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				successions_room(&node_successions);
 			if (messages_on)
 				messages_keys_room(&node_messages);
+			/* ASLEEP A WHILE, sec 1758: a phone's app frozen in the background,
+			 * a laptop shut. What the others did meanwhile is asked for now,
+			 * as a person opening it looks, and not at the minute. */
+			{
+				static uint64_t last_pass;
+				const uint64_t pass = wall_ms();
+
+				if (last_pass && pass > last_pass + FZND_ASLEEP_MS && !round_step) {
+					say(FZN_ENTRY_INFO, "node/round", "asleep %llu s; asking the others now",
+					    (unsigned long long)((pass - last_pass) / 1000u));
+					next_pull = 0;
+				}
+				last_pass = pass;
+			}
 			/* A GROUP LINE WRITTEN HERE, sealed between rounds, sec 1004. */
 			if (group_seal_due && !round_step)
 				group_seal_written();
@@ -33236,6 +33647,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					intro_note_silent(pulls, npulls_base, npulls);
 #endif
 					silent_round_start();
+					near_probe();
 #ifdef FZN_RECORD_STORE_FILE_ON
 					/* WHAT WAS PUSHED HERE SINCE, APPLIED AND PAIRED FIRST, sec
 					 * 1348: a member's grant pushed between rounds was indexed
@@ -33613,6 +34025,28 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				round_step = plan[0];
 				round_now = now;
 			}
+			/* Between rounds only: a round applies at steps of its own. A
+			 * GRANT AMONG THEM is a member this host did not know, whose own
+			 * acts it has to follow before it can be pushed them, and whom
+			 * it may ask from now. */
+			if (journal_arrived && !round_step) {
+				static uint64_t arrived_at;
+				const uint64_t ms = mono_ms();
+
+				if (!arrived_at || ms - arrived_at >= FZND_ARRIVED_GAP_MS) {
+					size_t grants = 0;
+
+					arrived_at = ms;
+					journal_arrived = 0;
+					LOOP_TIMED("apply_journal", grants = apply_journal());
+					if (grants) {
+						follow_estate(identity.pubkey, &state, running_roots);
+						object_round_due = 1;
+						/* WHERE IT IS, if it is a program of this machine's. */
+						near_probe();
+					}
+				}
+			}
 			if (journal_pushed) {
 				journal_pushed = 0;
 				LOOP_TIMED("index_notes", index_notes());
@@ -33657,6 +34091,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("stages_tick", stages_tick());
 			LOOP_TIMED("sealed_tick", sealed_tick());
 			LOOP_TIMED("invite_tick", invite_tick());
+			LOOP_TIMED("near_tick", near_tick());
 			LOOP_TIMED("preset_tick", preset_tick());
 			LOOP_TIMED("ext_tick", ext_tick());
 			LOOP_TIMED("alarm_tick", alarm_tick());

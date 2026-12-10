@@ -32,6 +32,17 @@
  *             on meanwhile, and the first after the grant is answered the card.
  *
  * `add invite` says which, or the host setting `invite/confirm` does.
+ *
+ * HERE, sec 1758: an invite for another program of the same person's on the
+ * same machine that keeps a store of its own -- on Android each app is a unix
+ * user, so two of one person's cannot share one. The estate is the person's on
+ * that machine and not a program's, so such a host is let in with the standing
+ * of the host that let it in: a root by a root. It says 127.0.0.1, an ask of it
+ * from anywhere else is refused, and the two are named as one machine
+ * (`host/machine`). Whoever hands the text over has asked the person already,
+ * so it is OPEN. `as NAME` says which program asks: one of that name already on
+ * this machine is the one it replaces -- removed, and installed again with a
+ * new key -- and is voted out, its acts kept.
  */
 
 #ifndef FZN_NODE_INVITE_H
@@ -54,6 +65,9 @@
  * may be open as a host's user makes, sec 903. */
 #define FZN_INVITE_LIFE_S 600u
 #define FZN_INVITE_LIFE_MAX_S 86400u
+
+/* A program's name, `add invite here as NAME`: an Android application id. */
+#define FZN_INVITE_PROGRAM_MAX 64u
 
 #define FZN_INVITE_MARK_LEN 4u
 #define FZN_INVITE_ASK_LEN (FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN + FZN_PREKEY_LEN_TOTAL)
@@ -110,6 +124,8 @@ typedef struct fzn_invite_open {
 	uint8_t secret[FZN_INVITE_SECRET_LEN];
 	uint64_t expires_at;
 	int delegable;
+	int here;                               /* this machine's alone, as above */
+	char program[FZN_INVITE_PROGRAM_MAX + 1u]; /* which it is for, or empty */
 	int confirm;                            /* a person says yes first */
 	int asked;                              /* `device` waits on that */
 	int approved;                           /* and has it */

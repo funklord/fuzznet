@@ -131,6 +131,11 @@ typedef struct fzn_caller {
 	int (*out)(void *ctx, const struct fzn_caller *caller, uint32_t msg, const uint8_t *frame,
 	           size_t len);
 	void *out_ctx;
+	/* THE HOST ASKED, sec 1758, where it is known (`fzn_node_pairing_caller`
+	 * sets it); zeros where not. What `out` needs to route the answer by: an
+	 * address is not a host, as programs on one machine take each other's
+	 * ports. */
+	uint8_t asks[FZN_SENDER_LEN];
 	/* WHO ANSWERS UNDER THIS SESSION, sec 708: the sender of the last frame
 	 * that opened under its keys, set by the caller as it reads. What
 	 * `fzn_caller_forget` needs to name a reply's partial in a reassembly

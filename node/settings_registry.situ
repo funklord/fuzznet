@@ -148,6 +148,10 @@ registry node {
 		"a login's password as a verifier, sealed to the hosts given `grant auth`, by `set login-password` (secs 1737, 1752)";
 	"host/name" : text [min_size = 1, max_size = 32, scope = host]
 		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it (sec 848)";
+	"host/machine" : text [min_size = 16, max_size = 16, scope = host, display = verb]
+		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here` (sec 1758)";
+	"host/program" : text [min_size = 1, max_size = 64, scope = host, display = verb]
+		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME` (sec 1758)";
 	"host/unlinked" : flag [default = "off", scope = host]
 		"on, none of the user's hosts sends this host anything until it is linked again -- an unlink the estate carries, not a revocation: it may still ask what its grants allow (sec 1606)";
 	"local/permit/" : text [min_size = 1, max_size = 256, scope = host]

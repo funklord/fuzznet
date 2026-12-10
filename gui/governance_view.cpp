@@ -17,6 +17,8 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+#define MACHINES_MAX 256u
+
 static QString short_key(const QString &key)
 {
 	return key.size() > 16 ? key.left(16) + QStringLiteral("...") : key;
@@ -601,6 +603,34 @@ bool fzn_governance_view::set_k(int k)
 	           QStringLiteral("k is %1.").arg(k));
 }
 
+/* HOW MANY OTHER HOSTS run on the machine of the one `key` names; 0 where it
+ * names none, or the node knows no machines. */
+int fzn_governance_view::others_on_machine(const QString &key)
+{
+	fzn_rpc_machine_t rows[MACHINES_MAX];
+	const QByteArray raw = QByteArray::fromHex(key.toLatin1());
+	size_t n = 0, i;
+	int others = 0;
+	QByteArray machine;
+
+	if (raw.size() != 32 || fzn_rpc_machines(&m_rpc->c, rows, MACHINES_MAX, &n) != FZN_RPC_OK)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (!memcmp(rows[i].host, raw.constData(), 32))
+			machine = rows[i].machine;
+	for (i = 0; i < n && !machine.isEmpty(); i++)
+		others += machine == rows[i].machine && memcmp(rows[i].host, raw.constData(), 32) != 0;
+	return others;
+}
+
+bool fzn_governance_view::stands_as_root(const QString &key) const
+{
+	for (int i = 0; i < m_roots->count(); i++)
+		if (m_roots->item(i)->data(Qt::UserRole).toString() == key)
+			return true;
+	return false;
+}
+
 void fzn_governance_view::ask_vote()
 {
 	QString key = key_for(m_votes);
@@ -612,9 +642,32 @@ void fzn_governance_view::ask_vote()
 	m_vote_bar->setProperty("key", key);
 	m_vote_bar->setProperty("withdraw", false);
 	m_vote_yes->setText(QStringLiteral("Vote"));
-	m_vote_question->setText(QStringLiteral("Vote to revoke %1? When k votes stand, its grant "
-	                                        "falls on every host.")
-	                                 .arg(host_words(key)));
+	/* THE DEVICE, NOT ONE PROGRAM ON IT, sec 1758: a phone lost with three of
+	 * this user's programs is three hosts, and one left standing is the thief
+	 * let in. */
+	const int others = others_on_machine(key);
+
+	/* AND ITS STANDING AS A ROOT, which a vote alone leaves: a stolen laptop
+	 * that was one could go on changing who the roots are. */
+	const bool root = stands_as_root(key);
+
+	m_vote_bar->setProperty("others", others);
+	m_vote_bar->setProperty("root", root);
+	if (root && !others)
+		m_vote_question->setText(QStringLiteral("Vote to revoke %1, and end its standing as a root? When k "
+		                                        "votes stand, its grant falls on every host. A root's vote "
+		                                        "counts at once.")
+		                                 .arg(host_words(key)));
+	else if (others)
+		m_vote_question->setText(QStringLiteral("Vote to revoke %1, and the %2 on the same device? When k "
+		                                        "votes stand, their grants fall on every host. A root's "
+		                                        "vote counts at once.")
+		                                 .arg(host_words(key), others == 1 ? QStringLiteral("other program")
+		                                                                   : QStringLiteral("%1 other programs").arg(others)));
+	else
+		m_vote_question->setText(QStringLiteral("Vote to revoke %1? When k votes stand, its grant "
+		                                        "falls on every host.")
+		                                 .arg(host_words(key)));
 	m_vote_bar->show();
 }
 
@@ -625,7 +678,24 @@ bool fzn_governance_view::vote()
 	m_vote_bar->hide();
 	if (key.isEmpty())
 		return false;
-	const QByteArray k = key.toUtf8();
+	const QByteArray k = key.toUtf8(), raw = QByteArray::fromHex(k);
+
+	if ((m_vote_bar->property("others").toInt() > 0 || m_vote_bar->property("root").toBool())
+	    && raw.size() == 32) {
+		size_t voted = 0, refused = 0;
+		const int rc = fzn_rpc_machine_revoke(&m_rpc->c, reinterpret_cast<const uint8_t *>(raw.constData()), &voted,
+		                                      &refused);
+
+		return acted(rc, m_votes_status,
+		             refused ? QStringLiteral("This host voted against %1 of the programs on that device; %2 could "
+		                                      "not be voted against, so vote again.")
+		                               .arg(voted)
+		                               .arg(refused)
+		             : voted > 1
+		                     ? QStringLiteral("This host voted against %1 and every other program on that device.")
+		                               .arg(host_words(key))
+		                     : QStringLiteral("This host voted against %1.").arg(host_words(key)));
+	}
 	return acted(fzn_rpc_vote_against(&m_rpc->c, k.constData(), (size_t)k.size()), m_votes_status,
 	           QStringLiteral("This host voted against %1.").arg(host_words(key)));
 }

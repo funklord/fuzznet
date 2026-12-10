@@ -8726,6 +8726,7 @@ endif
 	@timeout 1360 python3 tool/live_auth.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_join.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
+	@timeout 1110 python3 tool/live_here.py $(FUZZNETD)
 	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 	@timeout 310 python3 tool/live_objects.py $(FUZZNETD)
 	@timeout 170 python3 tool/live_session.py $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM)

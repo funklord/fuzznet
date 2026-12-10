@@ -88041,6 +88041,54 @@ Sabotage: four entries.
 
 ## 1758. One person's programs on one machine, and a device voted out that still counted, 2026-12-10 {#programs-here}
 
+The holder's question was Android: each app there is a unix user of its own,
+so nothing on disk is shared, and yet installing a second fuzznet app must not
+be a second login. "If we install snurra only, it works alone, if we add
+fuzzypickles we already have an estate", and either goes on when the other is
+removed. On a desktop this is settled (secs 666-669, 1429): one user's programs
+are one store. Here they cannot be.
+
+### Each is a host of the one estate {#programs-here-design}
+
+Status:  settled 2026-12-10
+Decides: programs-on-one-machine
+
+- **`add invite here [as NAME]`** is a code good on this machine alone. Its
+  address is 127.0.0.1, so it needs no `net/address` and no network, and an ask
+  from anywhere else is refused. The program that takes it is a host of the
+  same estate **with the standing of the one that let it in**, a root by a
+  root. Less would leave a person with no root when they remove the first app;
+  and it gives a thief nothing, as one root acts alone already (sec 403).
+- **`host/machine`** names the hosts of one machine alike, and `host/program`
+  says which program each is. `list machine` reads them, and **`revoke machine
+  HOST` votes every program of that device out together**, root standing and
+  all. The governance view says which others go with it before it asks.
+- **They find each other by looking**: a probe each round to 127.0.0.1 at the
+  ports programs take (`--udp-port=span`), since who started first decides who
+  has which port, and that changes with every start.
+- **One installed again by its name replaces the one removed**: its key went
+  with its storage, so the old host is voted out, its acts kept.
+
+**On Android, `android/FuzznetHere.java`**: an exported provider that gives the
+code to an app signed with the same key, `join` for a first start, and `hold`
+to keep the others awake while this one is on the screen. Measured on API 36
+with apps of different signers: an app never opened is started by being asked;
+joining took 0.5 to 0.9 s; an app left is frozen soon after, its sockets with
+it, which `hold` prevents and a loop waking after 10 s answers with a round.
+
+**Rejected:**
+
+- one node the other apps attach to over Binder (it works, 0.39 ms an echo):
+  removing that app takes the node, the store and the person's estate with it;
+- one identity and a copied store: two hosts writing one stream fork it;
+- a permission of level `signature`, the usual way: two apps of different keys
+  declaring one permission cannot both be installed, so a stranger's app could
+  keep ours off a phone. The caller's signer is compared instead.
+
+**What follows from it:** every app of one person's must be signed with one
+key, a store's own re-signing included, or they will not know each other. An
+app removed and not installed again stays listed until somebody votes it out.
+
 ### A root removed was still one {#removed-root-stands}
 
 Three faults older than this section, found by testing it.
@@ -88058,3 +88106,22 @@ Three faults older than this section, found by testing it.
   with it.
 - **A host made a root after it joined could not vote out an admin or another
   root**: it voted with the membership it had joined by.
+
+### A change is there at once {#change-at-once}
+
+A setting changed on one device was on the other after 43 to 58 s. It is 0.2 s
+now, between any two hosts that reach each other, and 2 to 4 s where a third
+that is gone is being waited for. What held it:
+
+- what was pushed was kept, and acted on at the receiver's next round; it is
+  acted on as it comes, once a second at most;
+- a member just let in was followed a round later, so its first acts came to
+  nobody;
+- the first host did not know the new one until told by it, a round or two on;
+- an answer was routed by the address asked, and an address is not a host: a
+  port taken over had its answers routed to the program before it, and lost;
+- a person's change was one of the six rounds a minute that news may start,
+  which a joining or a peer gone had spent. It is counted as a named object's
+  change is, sec 948.
+
+**Tests:** `live_here` a to g; `apply_test`; `governance_view_test`.

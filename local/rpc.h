@@ -1052,6 +1052,26 @@ int fzn_rpc_host_relink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
  * *joined 1 then, and 0 while the node is still asking, which it goes on doing
  * for five minutes. */
 int fzn_rpc_device_invite(fzn_rpc_t *c, char *code, size_t cap);
+/* ANOTHER PROGRAM OF THE SAME PERSON'S ON THE SAME MACHINE, with a store of
+ * its own -- on Android each app is one (fuzznet sec 1758). `here_invite`
+ * writes a code that joins from this machine alone, at once and with this
+ * host's own standing, so the caller asks the person first; the other program
+ * takes it as any code (`fzn_rpc_device_join`). `program` names it, as an
+ * Android application id, so that one installed again takes the place of the
+ * one removed; NULL for one that will never be.
+ *
+ * The two are one machine: `machines` names which host is on which, sixteen
+ * hex digits, a host naming none left out; and `machine_revoke` votes out a
+ * host with every other on its machine, and its standing as a root, which is
+ * what a phone lost with several programs on it needs. *voted is how many
+ * were, *refused how many the node would not. */
+int fzn_rpc_here_invite(fzn_rpc_t *c, const char *program, char *code, size_t cap);
+typedef struct fzn_rpc_machine {
+	char machine[17];
+	uint8_t host[32];
+} fzn_rpc_machine_t;
+int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *count);
+int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused);
 /* JOIN BY REQUEST (fuzznet sec 1288). On a host, `offer` opens a window of
  * `seconds` (1 to 900) in which a device on the same network that looks
  * finds this host, and `offer_end` closes it; a device that joins so waits

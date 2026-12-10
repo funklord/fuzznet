@@ -628,6 +628,7 @@ void fzn_node_pairing_caller(const fzn_node_pairing_t *pairing,
 	if (!pairing || !self || !caller)
 		return;
 	memcpy(caller->sender, self, FZN_PUBKEY_LEN);
+	memcpy(caller->asks, pairing->node, FZN_PUBKEY_LEN);
 	caller->capability = pairing->capability;
 	memcpy(caller->send_key, pairing->send_key, FZN_AEAD_KEY_LEN);
 	memcpy(caller->send_ckey, pairing->send_ckey, FZN_COMMITMENT_KEY_LEN);

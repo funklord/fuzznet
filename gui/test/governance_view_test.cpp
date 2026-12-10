@@ -10,6 +10,7 @@
 #include "../governance_view.h"
 #include "shot.h"
 
+#include <QLabel>
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QComboBox>
@@ -63,6 +64,7 @@ static struct {
 	int k;
 	int b_is_root;
 	int x_votes;
+	int shared_machine;
 	int staged_left;
 	QStringList asked;
 } node;
@@ -154,6 +156,17 @@ static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 		node.x_votes--;
 		return say(reply, cap, QStringLiteral("ok"));
 	}
+	/* A PHONE WITH TWO PROGRAMS ON IT, sec 1758. */
+	if (line == QLatin1String("list machine"))
+		return node.shared_machine
+		               ? say(reply, cap, QStringLiteral("ok 3 0123456789abcdef,%1 0123456789abcdef,%2 "
+		                                                "fedcba9876543210,%3")
+		                                         .arg(QLatin1String(DEV_X), QLatin1String(DEV_Y), QLatin1String(ROOT_B)))
+		               : say(reply, cap, QStringLiteral("ok 0"));
+	if (line.startsWith(QLatin1String("revoke machine ")))
+		return say(reply, cap, node.shared_machine == 2 ? QStringLiteral("ok 1 1")
+		                       : line.endsWith(QLatin1String(ROOT_B)) ? QStringLiteral("ok 1 0")
+		                                                              : QStringLiteral("ok 2 0"));
 	if (line == QStringLiteral("revoke peer ") + QLatin1String(DEV_X)) {
 		node.x_votes++;
 		return say(reply, cap, QStringLiteral("ok %1 keeping nothing").arg(QLatin1String(DEV_X)));
@@ -301,6 +314,46 @@ int main(int argc, char **argv)
 	CHECK(view.vote() && asked_count(QStringLiteral("revoke peer ") + QLatin1String(DEV_X)) == 1
 	              && view.rows(view.votes_list())[0].contains(QLatin1String("2 of 2")),
 	      "the vote was not sent against the row's full key, or not counted after");
+	/* ---- A LOST PHONE IS EVERY PROGRAM ON IT, sec 1758, and a root's standing
+	 * goes with its vote. */
+	{
+		const auto question = [&view]() {
+			QString all;
+			for (QLabel *l : view.findChildren<QLabel *>())
+				if (l->text().startsWith(QLatin1String("Vote to revoke")))
+					all += l->text();
+			return all;
+		};
+		const int alone = asked_count(QStringLiteral("revoke peer ") + QLatin1String(DEV_X));
+
+		node.shared_machine = 1;
+		view.select(view.votes_list(), 0);
+		view.ask_vote();
+		CHECK(question().contains(QLatin1String("and the other program on the same device")),
+		      "voting out one program of a phone's did not say the other goes too");
+		CHECK(view.vote() && asked_count(QStringLiteral("revoke machine ") + QLatin1String(DEV_X)) == 1
+		              && asked_count(QStringLiteral("revoke peer ") + QLatin1String(DEV_X)) == alone
+		              && view.votes_status().contains(QLatin1String("every other program on that device")),
+		      "a phone's programs were not voted out together");
+		node.shared_machine = 2;
+		view.select(view.votes_list(), 0);
+		view.ask_vote();
+		CHECK(view.vote() && view.votes_status().contains(QLatin1String("vote again")),
+		      "a program left standing on a lost phone was not said");
+		node.shared_machine = 0;
+		const int was_root = node.b_is_root;
+
+		node.b_is_root = 1;
+		CHECK(view.refresh(), "fixture: B a root again");
+		view.set_key(QLatin1String(ROOT_B));
+		view.ask_vote();
+		CHECK(question().contains(QLatin1String("end its standing as a root"))
+		              && asked_count(QStringLiteral("revoke machine ") + QLatin1String(ROOT_B)) == 0
+		              && view.vote() && asked_count(QStringLiteral("revoke machine ") + QLatin1String(ROOT_B)) == 1,
+		      "a root voted against kept its standing, or was not asked about first");
+		node.b_is_root = was_root;
+		view.set_key(QString());
+	}
 	/* ---- WITHDRAWN, ASKED FIRST (sec 1502): the grant honoured again. */
 	view.select(view.votes_list(), 0);
 	view.ask_withdraw();

@@ -13926,6 +13926,61 @@ int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]) {
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "login-certificate %s", hex));
 }
 
+int fzn_rpc_here_invite(fzn_rpc_t *c, const char *program, char *code, size_t cap) {
+	char arg[96];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	if (code && cap) code[0] = '\0';
+	if (program && strchr(program, ' ')) return encode_failed(c);
+	const int n = snprintf(arg, sizeof arg, "invite here%s%s", program ? " as " : "", program ? program : "");
+	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!code || rest_len < 6 || rest_len >= cap || memcmp(rest, "FZI1:", 5) != 0) return unreadable(c);
+	memcpy(code, rest, rest_len);
+	code[rest_len] = '\0';
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *count) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	*count = 0;
+	const int rc = fzn_rpc_node(c, "list", "machine", 7, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	const char *at = memchr(rest, ' ', rest_len), *const end = rest + rest_len;
+	for (; at && at < end && *count < cap; at += 1 + 16 + 1 + 64) {
+		char hex[65];
+		if ((size_t)(end - at) < 1 + 16 + 1 + 64 || at[0] != ' ' || at[17] != ',') return unreadable(c);
+		memcpy(rows[*count].machine, at + 1, 16);
+		rows[*count].machine[16] = '\0';
+		memcpy(hex, at + 18, 64);
+		hex[64] = '\0';
+		if (fzn_hex_decode(hex, rows[*count].host, 32) != 0) return unreadable(c);
+		(*count)++;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused) {
+	char arg[8 + 64 + 1], hex[65], counts[32];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	unsigned long v = 0, r = 0;
+	*voted = *refused = 0;
+	fzn_hex_encode(host, 32, hex);
+	const int rc = fzn_rpc_node(c, "revoke", arg, (size_t)snprintf(arg, sizeof arg, "machine %s", hex), &rest,
+	                            &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len >= sizeof counts) return unreadable(c);
+	memcpy(counts, rest, rest_len);
+	counts[rest_len] = '\0';
+	if (sscanf(counts, "%lu %lu", &v, &r) != 2) return unreadable(c);
+	*voted = (size_t)v;
+	*refused = (size_t)r;
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_authority_t *rows, size_t cap,
                               size_t *count) {
 	static const char *const HOW[] = { "here", "answers", "away", "unmet", "waiting" };

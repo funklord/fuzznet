@@ -118,6 +118,8 @@ public:
 	QString preset_status() const;
 
 private:
+	int others_on_machine(const QString &key);
+	bool stands_as_root(const QString &key) const;
 	bool said_failed(QLabel *status) const;
 	bool fill_roots();
 	bool fill_votes();
