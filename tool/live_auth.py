@@ -9,6 +9,8 @@ One store, a root's, stopped once and started again.
        password nowhere in it nor in the settings; a misspelt `auth/seal`,
        `auth/offline` or `auth/decide` refused as it is written; her
        phone's certificate, by its SHA-256, admitting her until taken away
+    a1 a login changed four times, removed and given again, back to back,
+       and 150 added and removed: each is so when `ok` says it (sec 1747)
     a2 the same by `fuzznet login-*`, where its path is given (sec 1745)
     b  this host's own key, the root's, holds every capability, so it is
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
@@ -20,6 +22,8 @@ One store, a root's, stopped once and started again.
        hears nothing from B until A grants B `auth network`; then B answers
        for A. With B stopped, A decides from its own copy, B having answered
        within the offline bound, and only the first such login waits for it
+    d1 B made an admin: the login it sets is removed at A, the root, and
+       goes everywhere, and B is told whose word stands
     e  B started again and named, by A, the estate's deciding group, which
        A's `auth/decide` now names instead of B's key;
        `auth/seal` names it, and erin's new password is sealed to B: A
@@ -54,7 +58,7 @@ from live_trim import ask, failed  # noqa: E402
 from live_lean import joined  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 780.0
+live_trim.DEADLINE = time.monotonic() + 980.0
 
 PASSWORD = "correct%20horse"
 
@@ -71,6 +75,70 @@ def all_settings(sock):
 		frm += int(w[2])
 		if w[3] == "0" or w[2] == "0":
 			return said
+
+
+def said_is_so(sock):
+	"""Phase a1, sec 1747: ok is said once it is so, however fast it is asked."""
+	for v in range(1, 5):
+		expect(sock, "a1", "set login network login:kim vlan=%d" % v, "ok")
+	expect(sock, "a1", "set login-password login:kim pw", "ok")
+	got = ask(sock, "ask login network password login:kim pw")
+	if not got.startswith("ok admit") or not got.endswith(" vlan=4"):
+		raise failed("a1: changed four times and asked at once, kim was answered %r" % got)
+	expect(sock, "a1", "remove login network login:kim", "ok")
+	got = ask(sock, "ask login network password login:kim pw")
+	if not got.startswith("ok refuse no%20login"):
+		raise failed("a1: removed, and still answered %r" % got)
+	expect(sock, "a1", "set login network login:kim", "ok")
+	got = ask(sock, "ask login network password login:kim pw")
+	if not got.startswith("ok refuse no%20password"):
+		raise failed("a1: the next kim had the last one's password: %r" % got)
+	expect(sock, "a1", "remove login network login:kim", "ok")
+	# PAST THE GATE'S BURST, 64 writes in a second.
+	many = ["login:p%03d" % i for i in range(150)]
+	for who in many:
+		expect(sock, "a1", "set login burst " + who, "ok")
+	listed, after = [], ""
+	while True:
+		w = ask(sock, "list login burst" + after).split()
+		listed += [x.split(",")[0] for x in w[4:]]
+		if w[3] == "0":
+			break
+		after = " after " + listed[-1]
+	if listed != many:
+		raise failed("a1: 150 logins added, %d listed" % len(listed))
+	for who in many:
+		expect(sock, "a1", "remove login burst " + who, "ok")
+	if ask(sock, "list login burst") != "ok 0 0 0":
+		raise failed("a1: 150 logins removed, and some listed")
+	print("livecheck: a1: a login changed, removed and given again at once, and 150 at once, each "
+	      "so as it was said")
+
+
+def two_ranks(scratch, socks, b_host):
+	"""Phase d1, sec 1747: a root's removal of what an admin's device set."""
+	granted = ask(socks["a"], "grant admin " + b_host).split()
+	path = os.path.join(scratch, "admin-chain")
+	with open(path, "w") as f:
+		f.write(" ".join(granted[1:]) + "\n")
+	if granted[:1] != ["ok"] or not ask(socks["b"], "set admin " + path).startswith("ok"):
+		raise failed("d1: B was made no admin: %r" % granted[:1])
+	joined(socks["b"])
+	until("d1: B never held admin", lambda: " admin,1," in ask(socks["b"], "list capability"), 30.0)
+	until("d1: B, an admin, could set no login",
+	      lambda: ask(socks["b"], "set login network login:lee") == "ok", 60.0)
+	until("d1: B's login never reached A", lambda: "login:lee" in ask(socks["a"], "list login network"), 200.0)
+	expect(socks["a"], "d1", "remove login network login:lee", "ok")
+	if "login:lee" in ask(socks["a"], "list login network"):
+		raise failed("d1: removed at the root, an admin's login still stood")
+	until("d1: the root's removal never reached B",
+	      lambda: "login:lee" not in ask(socks["b"], "list login network"), 200.0)
+	got = ask(socks["b"], "set login network login:lee")
+	if not got.startswith("error a device of a higher rank"):
+		raise failed("d1: an admin setting over the root's removal was told %r" % got)
+	expect(socks["a"], "d1", "set login network login:lee", "ok")
+	print("livecheck: d1: an admin's login removed at the root went everywhere, and the admin was "
+	      "told whose word stands")
 
 
 def command_line(fuzznet, sock):
@@ -230,6 +298,7 @@ def two_hosts(run, scratch, sock_dir):
 		            130.0)
 		if got[2] != "login:erin" or got[4] != b_host:
 			raise failed("d: B, granted, did not answer for A: %r" % (got,))
+		two_ranks(scratch, socks, b_host)
 		started["b"].stop()
 		del started["b"]
 
@@ -264,6 +333,10 @@ def two_hosts(run, scratch, sock_dir):
 			w = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
 			return w if w[:2] == ["ok", "admit"] and w[4] == b_host else None
 		until("e: B never admitted erin by the password sealed to it", b_admits, 200.0)
+		# B IS AN ADMIN, d1, and the root's box stands over what it seals.
+		got = ask(socks["b"], "set login-password login:erin other")
+		if not got.startswith("error a device of a higher rank"):
+			raise failed("e: an admin sealing over the root's password was told %r" % got)
 		gone_host(run, scratch, dirs, socks, started, port, b_host)
 		expect(socks["a"], "ha", "set setting host auth/decide local", "ok")
 		got = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
@@ -340,6 +413,7 @@ def main(argv):
 			print("livecheck: a: a kept login admitted with its attributes, refused for a "
 			      "wrong password and another audience, each in the log, no password kept")
 
+			said_is_so(sock)
 			if len(argv) == 3:
 				command_line(os.path.abspath(argv[2]), sock)
 

@@ -793,7 +793,7 @@ const fzn_settings_registry_node_entry_t fzn_settings_registry_node_entries[FZN_
 		.has_max   = 0u,
 		.min       = INT64_C(0),
 		.max       = INT64_C(0),
-		.min_size  = 68u,
+		.min_size  = 1u,
 		.max_size  = 256u,
 		.def       = NULL,
 		.unit      = NULL,

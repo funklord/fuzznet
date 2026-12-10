@@ -258,6 +258,16 @@ fzn_node_settings_err_t fzn_node_settings_write(const fzn_node_settings_t *ns,
                                                 const uint8_t *key, size_t key_len, int set,
                                                 const uint8_t *value, size_t value_len);
 
+/* THE SAME, as `set setting` writes: the change recorded for a decision made
+ * apart (sec 895) too. At once, where the verb may hold a cell written again
+ * within its window (sec 1034): for a caller whose `ok` has to be true when
+ * it is said. */
+fzn_node_settings_err_t fzn_node_settings_write_now(const fzn_node_settings_t *ns,
+                                                    fzn_scope_t scope,
+                                                    const uint8_t about[FZN_SUBJECT_LEN],
+                                                    const uint8_t *key, size_t key_len, int set,
+                                                    const uint8_t *value, size_t value_len);
+
 /* A RETENTION RULE'S KEY, sec 541: `retention/` and 32 hex digits of a hash
  * of the rule's canonical text (`log/retain.h`), so one rule is one cell
  * however it was spelt. 0 when the hash refuses. */

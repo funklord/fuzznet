@@ -4225,45 +4225,70 @@ static void forks_look(void)
 static uint32_t auth_service;
 static const fzn_random_ops_t *auth_rng;
 
-static int auth_get(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
+/* TAKEN AWAY OVER ANOTHER RANK'S WORD, `-`: what a login, a password or a
+ * certificate reads as where somebody removed it and a lower rank's still
+ * stands beneath (`auth_put`). None of the three is ever that. */
+static int auth_gone(const uint8_t *value, size_t len)
+{
+	return len == 1u && value[0] == '-';
+}
+
+static int auth_standing(const char *key, size_t key_len, uint8_t *value, size_t *value_len)
 {
 	fzn_setting_rank_t rank;
 
-	(void)ctx;
 	return node_settings.estate
 	       && fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
 	                                (const uint8_t *)key, key_len, value, value_len, &rank);
 }
 
-/* WRITTEN AS `set setting estate` IS, so a login is judged at the writer's
- * rank, checked, held to its window and carried exactly as any setting. */
+static int auth_get(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
+{
+	(void)ctx;
+	return auth_standing(key, key_len, value, value_len) && !auth_gone(value, *value_len);
+}
+
+/* WRITTEN AT ONCE, and said to be only once it is so, sec 1747. `set
+ * setting` holds a cell written again within its window (sec 1034) and says
+ * so, which answered `ok` to a removal whose person was let in for 6 s more.
+ * And a clear withdraws this host's rank alone (sec 540), so a root's
+ * removal of a login an admin's device had set left it standing: there `-`
+ * is written over it, at this rank. What would change nothing is not
+ * written, which is what the window kept out of the journal. */
 static const char *auth_put(void *ctx, const char *key, size_t key_len, int set,
                             const uint8_t *value, size_t value_len)
 {
-	static char why[160];
-	char line[64u + FZN_SETTING_KEY_MAX + 3u * FZN_SETTING_VALUE_MAX], reply[256];
-	fzn_request_t request;
-	size_t n, w = 0;
-	int k;
+	static const uint8_t GONE[] = "-";
+	const fzn_schema_entry_t *e = fzn_node_schema_find(&node_schema, (const uint8_t *)key, key_len);
+	uint8_t had[FZN_SETTING_VALUE_MAX];
+	size_t had_len = 0;
+	const char *why;
+	int pass;
 
 	(void)ctx;
-	k = snprintf(line, sizeof(line), "%s setting estate %.*s%s", set ? "set" : "remove", (int)key_len,
-	             key, set ? " " : "");
-	if (k < 0 || (size_t)k >= sizeof(line))
-		return "the login does not fit a setting";
-	if (set && fzn_escape(value, value_len, line + k, sizeof(line) - (size_t)k - 1u, &w) != value_len)
-		return "the login does not fit a setting";
-	if (!fzn_vocabulary_split((const uint8_t *)line, (size_t)k + w, &request))
-		return "the login does not fit a setting";
-	n = fzn_node_settings_local(&node_settings, FZN_ORIGIN_SAME_USER, &request, reply, sizeof(reply));
-	if (n && n < sizeof(reply) && !strncmp(reply, "ok", 2u) && (reply[2] == '\n' || reply[2] == ' '))
+	if (!node_settings.estate)
+		return "this host keeps no settings";
+	if (set && e && (why = fzn_schema_check(e, value, value_len)) != NULL)
+		return why;
+	for (pass = 0; pass < 2; pass++) {
+		const int there = auth_standing(key, key_len, had, &had_len);
+		fzn_node_settings_err_t err;
+
+		if (set ? there && had_len == value_len && !memcmp(had, value, value_len)
+		        : !there || auth_gone(had, had_len))
+			return NULL;
+		/* THE SECOND TIME, the first stood beneath another's. */
+		if (pass && set)
+			break;
+		err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
+		                                  (const uint8_t *)key, key_len, set || pass,
+		                                  pass ? GONE : value, pass ? 1u : value_len);
+		if (err != FZN_NODE_SETTINGS_OK)
+			return fzn_node_settings_err_str(err);
+	}
+	if (!set && (!auth_standing(key, key_len, had, &had_len) || auth_gone(had, had_len)))
 		return NULL;
-	if (!n || n >= sizeof(reply))
-		return "the estate's settings did not answer";
-	while (n && reply[n - 1u] == '\n')
-		n--;
-	(void)snprintf(why, sizeof(why), "%.*s", (int)n, reply);
-	return why;
+	return "a device of a higher rank has the last word on it: change it there";
 }
 
 typedef struct auth_walk {
@@ -4278,7 +4303,8 @@ static void auth_each_one(void *ctx, const fzn_setting_t *st, fzn_setting_rank_t
 	auth_walk_t *walk = ctx;
 
 	(void)rank;
-	if (st->scope == FZN_SCOPE_ESTATE && st->set && st->key_len >= walk->prefix_len
+	if (st->scope == FZN_SCOPE_ESTATE && st->set && !auth_gone(st->value, st->value_len)
+	    && st->key_len >= walk->prefix_len
 	    && !memcmp(st->key, walk->prefix, walk->prefix_len))
 		walk->fn(walk->fn_ctx, (const char *)st->key, st->key_len, st->value, st->value_len);
 }
@@ -4303,6 +4329,10 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 	memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
 	return 1;
 }
+
+/* WHETHER WHAT THIS HOST JUST SEALED is what stands in each cell, sec 1747: a
+ * higher rank's box over it is another password, or none. */
+static int auth_sealed_stands(const char *group, const char *key, size_t key_len);
 
 /* SEALED TO A GROUP'S HOSTS, stage 5: as `set sealed group=NAME` is, so a
  * verifier is judged, sealed and copied exactly as any sealed value. */
@@ -4329,7 +4359,9 @@ static const char *auth_seal(void *ctx, const char *group, const char *key, size
 	reply[n] = '\0';
 	if (sscanf(reply, "ok %lu", &sealed) == 1) {
 		*sealed_n = (size_t)sealed;
-		return NULL;
+		return auth_sealed_stands(group, key, key_len)
+		               ? NULL
+		               : "a device of a higher rank has the last word on it: change it there";
 	}
 	while (n && reply[n - 1u] == '\n')
 		reply[--n] = '\0';
@@ -11692,6 +11724,26 @@ static int sealable(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_
 	                                sizeof(MEMBER) - 1u, names, &len, &rank)
 	       && rank >= FZN_SETTING_RANK_ADMIN
 	       && fzn_node_apply_rank(&node_apply, host, FZN_SCOPE_HOST, host, &rank) == 1;
+}
+
+static int auth_sealed_stands(const char *group, const char *key, size_t key_len)
+{
+	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
+	static size_t hosts_cap;
+	uint8_t id[FZN_SUBJECT_LEN], setter[FZN_PUBKEY_LEN];
+	uint64_t version;
+	long count, i;
+
+	if (!fzn_scope_group_id((const uint8_t *)group, strlen(group), id)
+	    || (count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return 0;
+	for (i = 0; i < count; i++)
+		if (sealable(hosts[i], id)
+		    && fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_HOST, hosts[i],
+		                                     (const uint8_t *)key, key_len, &version, setter)
+		    && memcmp(setter, node_settings.id->pubkey, FZN_PUBKEY_LEN) != 0)
+			return 0;
+	return 1;
 }
 
 static size_t auth_group_hosts(void *ctx, const char *name, size_t len,

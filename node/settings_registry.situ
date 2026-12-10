@@ -140,7 +140,7 @@ registry node {
 		"how long after its deciders last answered a host decides a login from its own copy, so how late a login taken away may still let somebody in; 0s, never (sec 1737)";
 	"auth/seal" : text [min_size = 1, max_size = 32, scope = estate, display = advanced]
 		"the group of hosts a login's password is sealed to, so that no other device can be made to guess at it; unset, every host holds its verifier (sec 1737)";
-	"auth/certificate/" : text [min_size = 68, max_size = 256, scope = estate, display = verb]
+	"auth/certificate/" : text [min_size = 1, max_size = 256, scope = estate, display = verb]
 		"whose a certificate is, and the device it is on, by `set login-certificate` (sec 1737)";
 	"auth/password/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
 		"a login's password as a verifier, by `set login-password` (sec 1737)";

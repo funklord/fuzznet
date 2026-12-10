@@ -1050,6 +1050,17 @@ static fzn_node_settings_err_t write_told(const fzn_node_settings_t *ns, fzn_sco
 	return err;
 }
 
+fzn_node_settings_err_t fzn_node_settings_write_now(const fzn_node_settings_t *ns,
+                                                    fzn_scope_t scope,
+                                                    const uint8_t about[FZN_SUBJECT_LEN],
+                                                    const uint8_t *key, size_t key_len, int set,
+                                                    const uint8_t *value, size_t value_len)
+{
+	if (!ns || !about || !key || (set && !value))
+		return FZN_NODE_SETTINGS_MALFORMED;
+	return write_told(ns, scope, about, key, key_len, set, value, value_len);
+}
+
 /* A HELD WRITE'S NAME in the rate gate, sec 1034: `setting/`, the scope's digit,
  * `/`, the subject in hex, `/`, the key -- one name per cell, so two cells never
  * stand for each other. Its length, or 0. */

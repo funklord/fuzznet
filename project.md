@@ -87700,3 +87700,35 @@ differently:
 
 **Tests:** `live_auth` f: a call of B's procedure beside each login as
 A's rounds meet a host gone.
+
+## 1747. A login is so when `ok` says it, 2026-12-10 {#login-ok}
+
+netcfgd, measuring before it pinned sec 1743: `remove login` answered
+`ok` and the next `ask login` still admitted, for 6 s; and the person's
+password then stayed for good, for whoever was given the name next.
+
+**Three ways `ok` was false**, all in `auth_put`, which wrote as `set
+setting` does and took any `ok` for done:
+
+- **`ok held`.** The rate gate (sec 1034) holds a cell written again
+  within its window, or anything past 64 writes in a second, and writes
+  the newest later. That keeps a flapping value out of the journal. It is
+  wrong for who may come in.
+- **Read straight after**, in sec 1743's own code: with the removal held,
+  the login was still there, so it was not the last, and its password and
+  certificates were kept. Seen while it was written, and wrongly passed
+  over.
+- **Another rank's word.** A clear withdraws the writer's rank alone (sec
+  540). A root's removal of a login an admin's device had set left it
+  standing, and nobody had noticed.
+
+**Logins are written at once now and read back before `ok`.** Where a
+lower rank's still stands after a clear, `-` is written over it, which
+reads as none everywhere. Where a higher rank's does, the answer is an
+error that says so, for a sealed password too. A write that would change
+nothing is not made, which is what the window was for here.
+
+**Tests:** `live_auth` a1: netcfgd's sequence, and 150 logins added,
+listed and removed at once, where the daemon before still admits; d1: an
+admin's login removed at the root, everywhere, and the admin told whose
+word stands; e: the same of a sealed password.
