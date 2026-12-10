@@ -82,6 +82,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok admit login:alice kept %064d vlan=20\n", 0);
 	if (!strncmp(line, "ask login ", 10u)) {
 		snprintf(said_ask, sizeof(said_ask), "%s", line);
+		if (strstr(line, " flood"))
+			return (size_t)snprintf(reply, cap, "ok busy 3 %064d\n", 0);
 		return (size_t)snprintf(reply, cap, "ok refuse wrong%%20password %064d\n", 0);
 	}
 	return (size_t)snprintf(reply, cap, "error unknown\n");
@@ -147,6 +149,12 @@ int main(int argc, char **argv)
 	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("wrong"));
 	CHECK(!v.try_login() && v.status() == QStringLiteral("login:alice would be refused: wrong password."),
 	      "a refusal was not said with why");
+	/* NOT TRIED, sec 1750: a node busy with others has refused nobody. */
+	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("flood"));
+	CHECK(!v.try_login()
+	              && v.status()
+	                         == QStringLiteral("login:alice was not tried: too many logins at once, ask again in 3 s."),
+	      "a busy node was said to refuse");
 
 	/* KEPT ACROSS A HOST'S REFRESH: the row, and what is being typed. */
 	CHECK(v.devices().isEmpty(), "a removed login's devices were left on show");

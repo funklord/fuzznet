@@ -8707,7 +8707,7 @@ else
 ifdef CATALOG_ON
 	@timeout 540 python3 tool/live_catalog.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 endif
-	@timeout 1000 python3 tool/live_auth.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@timeout 1060 python3 tool/live_auth.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_join.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
 	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)

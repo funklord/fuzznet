@@ -403,6 +403,10 @@ bool fzn_logins_view::try_login()
 		m_status->setText(failed_words(m_rpc));
 		return false;
 	}
+	if (admit < 0) {
+		m_status->setText(tr("%1 was not tried: %2.").arg(principal, QString::fromUtf8(why)));
+		return false;
+	}
 	m_status->setText(admit ? tr("%1 would be let in.").arg(principal)
 	                        : tr("%1 would be refused: %2.").arg(principal, QString::fromUtf8(why)));
 	return admit != 0;

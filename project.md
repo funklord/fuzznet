@@ -133,6 +133,18 @@ listener port spans (`150e3106`).
   answers with MD4 of the hash, which is all a RADIUS server needs and
   which answers no later challenge. The risk that stays: who reads a
   deciding host's store can log in as anybody whose hash it holds.
+  **And whether passwords are always sealed to the deciding hosts**,
+  where today every host holds the verifiers until `auth/seal` names a
+  group. netcfgd relays the holder as saying yes to both, later the same
+  day, and that fuzznet takes generic features only, nothing of wifi's:
+  so a challenge and its answer as one more method, by an op the caller
+  supplies, for the audiences a setting names. Built on the holder's own
+  word here; both keep or move password data, and neither is undone by a
+  later commit. To settle then: what is sealed to where `auth/decide`
+  names nobody, and sealing the verifiers already kept.
+  Not a question now, by the same relay: a decider cut off from the
+  others goes on deciding, and K over half of them is how an estate says
+  otherwise.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -32707,7 +32719,7 @@ serves notes, in phase 4.
   from a zeroed note (their sec 146); this port builds from the held note,
   and now a test and the sabotage entry `notes-edit-keeps-labels` say so.
 
-**Sabotage: ten entries, nine caught at first.** `notes-edit-flag-mask`
+**Sabotage: eleven entries, nine caught at first.** `notes-edit-flag-mask`
 survived: the case that tested it, setting the blob flag on an 11-byte
 text, is also refused by the shape check, which reads a flagged text as a
 reference and finds the wrong width. The mask's own case is a plain text
@@ -35801,7 +35813,7 @@ two closed segments of 25 debug and 25 info lines three days old:
 - the second's `prev` is the first's `was`, and the chain file holds the
   second's `was`.
 
-**Sabotage: ten entries**, and three of sec 460's re-aimed at the code they
+**Sabotage: eleven entries**, and three of sec 460's re-aimed at the code they
 guard now.
 
 ## 475. Retention rules set while a node runs, 2026-10-03
@@ -46154,7 +46166,7 @@ with the manifests not taken, `live_siblings.py` phase h.
   nothing finished twice.
 - **`node/test/admin_test.c`**: the members pulled by steps, a page of two
   at a time, are the members pulled at once; no answer ends the pull.
-- **Sabotage: ten entries, all caught.** Seven new:
+- **Sabotage: eleven entries, all caught.** Seven new:
   `talk-carries-each-answer-on`, `talk-ends-when-the-step-does`,
   `members-step-pages-on`, `wraps-step-gives-for-a-member`,
   `wraps-step-wipes-a-give`, `purges-step-passes-a-finished-purge`,
@@ -78525,7 +78537,7 @@ Tests: `conversation_view_test` (React through the hook),
 `sticker_picker_view_test` (words on its row, Let go asked),
 `hosts_view_test` (an address kept), `group_view_test` (Leave asked, a
 count said), `traffic_view_test` (a row kept); the style gates, shown
-refusing a planted dialog. Sabotage: ten, each probed.
+refusing a planted dialog. Sabotage: eleven, each probed.
 
 ## 1516. A group line waiting for its epoch's secret says so
 
@@ -86470,7 +86482,7 @@ none of the clip, gives a word and B lists it; B's newer word stands at
 both; A takes them back and both list the tags' title; three bad words
 refused; d, a word kept when its copy goes and not taken up on a
 fetch. Rendered at 320 px and a desktop's width and looked at.
-Sabotage: ten entries, each caught.
+Sabotage: eleven entries, each caught.
 
 ## 1716. A device replaced, from the governance view, by a host already joined, 2026-12-07 {#device-replaced}
 
@@ -87770,3 +87782,78 @@ region's length once its fields are in. The edit copies name in a
 comment what they do not copy. An extent is never less than the fixed
 part of its message, where it was whatever the view held; nothing here
 asks for the extent of those five.
+
+## 1750. A flood of logins stops one host's, and tells no name, 2026-12-10 {#login-flood}
+
+netcfgd asked, on the holder's question, how an estate is kept from
+stopping itself when a stranger hammers an access point. Four faults in
+sec 1737, read from the code and confirmed:
+
+- A check is about 0.1 s of the one loop, and nothing bounded how many:
+  some ten logins a second stalled the decider for everything.
+- Wrong passwords were counted per person alone, so guessing at somebody
+  through one access point kept them out at every other.
+- The deciders were asked in list order, so the first took every login.
+- **A made-up name was refused in 0.14 ms and a real one in 85** (their
+  measurement), and only a real one was ever made to wait: the clock told
+  a stranger which names exist.
+
+**Built, in `node/auth.c`:**
+
+- **The loop's time is the budget**: deciding takes 400 ms of each second
+  at most, shared evenly among the hosts that asked within 10 s, each with
+  1 s saved up. Time and not questions, so a slow board gives fewer.
+  Past it the answer is `ok busy SECONDS DECIDER`, a word of its own: a
+  consumer asks again and puts nobody off. A busy decider passes the
+  question to the next, and is never read as a partition -- or flooding
+  it would get a withdrawn login in by an asker's older copy.
+- **Wrong ones are counted per person and host asking**, at the decider
+  and at the asker, which then refuses the next without a call.
+- **And a lock, by the deciding host alone**: 200 wrong ones for one
+  person within an hour, through every host together, refuse their
+  password for 15 minutes, the right one too; the log warns from 50. One
+  host's waits let about 75 an hour through, so a phone left with an old
+  password locks nobody out. The count is the password's, so a new one
+  lifts the lock wherever it is set, once the host that decides has it.
+  Keys and certificates are never kept out.
+- **Every name alike**: one with no login or no password is checked
+  against nothing at the same cost, counted and relayed the same. The
+  counts are 8192 slots found by a hash under a secret made at each
+  start, so made-up names push out no real one.
+- **The order of the deciders is the person's**, by a hash of each with
+  the name. Everyone is spread over them, whoever does not answer is
+  passed over as before, and one person's guesses, lock and logins meet
+  on one host. Where `auth/decide` names nobody, each host decides and
+  counts for itself.
+- **A login written or taken away starts a round**, within 3 s, so the
+  deciders hear of it then and not at the next timed one. `ok` still
+  says it of the host asked, not of them.
+- **Refusals are logged** 20 a minute, the rest as one count.
+
+**Rejected:** refusing a name this host knows nothing of without asking,
+which was built first: it is the same leak, and refuses a login added a
+moment ago elsewhere. This host first where it decides, built too: it
+saves a call, and keeps each host's guesses from the rest. A lock counted
+by the host asking: a stranger at one access point would lock anybody
+out. Checks on a thread of their own: the budget bounds
+the stall already, at one check, and each of those takes 19 MiB.
+
+**What it costs:** one host asking gets about four passwords a second
+here, after the first nine. A whole building reconnecting at once waits
+its turn, shorter with more deciders.
+
+**Tests:** `auth_test` (160), `logins_view_test` (26). `live_auth` a3:
+the three kinds of name within each other's reach by the clock; a flood
+of 8 s mostly told `busy`, 36 of 11056 checked in one run and another
+verb answered within 11 ms. Measured apart, 96 tries of each in turn on a
+loaded machine: medians 131 ms for a real name, 139 for one with no
+password, 133 for a made-up one, each spread by about 45. Sabotage: eleven
+entries new, six respelled.
+
+## 1751. A tap on Send leaves the line its focus, 2026-12-10
+
+fuzzypickles, on its phone app (inbox 20261210T1048Z): Send took the focus
+from the line being written, so the keyboard shut after every message. On
+a phone's layout it takes Tab's focus and no finger's; on a desk both, as
+before. The sticker button still takes it, its picker wanting the keyboard
+gone. `conversation_view_test` (131), one sabotage entry.

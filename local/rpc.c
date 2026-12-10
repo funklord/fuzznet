@@ -13901,6 +13901,15 @@ int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
 		*admit = 1;
 		return FZN_RPC_OK;
 	}
+	if (rest_len > 5 && !memcmp(rest, "busy ", 5)) {
+		unsigned long seconds = 0;
+		for (size_t i = 5; i < rest_len && i < 11 && rest[i] >= '0' && rest[i] <= '9'; i++)
+			seconds = seconds * 10 + (unsigned long)(rest[i] - '0');
+		if (!seconds) return unreadable(c);
+		*admit = -1;
+		if (why && why_cap) snprintf(why, why_cap, "too many logins at once, ask again in %lu s", seconds);
+		return FZN_RPC_OK;
+	}
 	if (rest_len < 7 || memcmp(rest, "refuse ", 7) != 0) return unreadable(c);
 	const char *end = memchr(rest + 7, ' ', rest_len - 7);
 	const size_t raw = end ? (size_t)(end - rest - 7) : rest_len - 7;

@@ -152,20 +152,39 @@ static int holds(void *ctx, const uint8_t key[32], const fzn_cap_id_t *capabilit
 
 static size_t make(void *ctx, const uint8_t *password, size_t len, char *out, size_t cap)
 {
-	static const uint8_t salt[FZN_PASSWORD_MONOCYPHER_SALT] = { 7, 7, 7 };
+	/* ANOTHER EACH TIME, as a node's: the same password twice is two verifiers. */
+	static uint8_t salt[FZN_PASSWORD_MONOCYPHER_SALT] = { 7, 7, 7 };
 
 	(void)ctx;
+	salt[3]++;
 	return fzn_password_monocypher_make(password, len, salt, FZN_PASSWORD_MONOCYPHER_KIB_MIN, 1u,
 	                                    out, cap);
 }
 
 static int hashed;
 
+/* WHAT A CHECK TAKES by the test's clock, sec 1750. */
+static uint64_t check_ms;
+static int hashed_nobody;
+static char guessed_who[128];
+static uint32_t guessed_wrong;
+static uint32_t guessed_locked;
+static void guessed(void *ctx, const char *principal, uint32_t wrong, uint32_t locked)
+{
+	(void)ctx;
+	(void)snprintf(guessed_who, sizeof(guessed_who), "%s", principal);
+	guessed_wrong = wrong;
+	guessed_locked = locked;
+}
+
 static int check(void *ctx, const uint8_t *verifier, size_t verifier_len, const uint8_t *password,
                  size_t len)
 {
 	(void)ctx;
 	hashed++;
+	clock_ms += check_ms;
+	if (!verifier)
+		hashed_nobody++;
 	return fzn_password_monocypher_check(verifier, verifier_len, password, len);
 }
 
@@ -272,7 +291,7 @@ static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question
 	n = fzn_node_auth_question_line(q, line, sizeof(line));
 	if (!n)
 		return 0;
-	n = fzn_node_auth_answer(&other, (const uint8_t *)line, n, answer, sizeof(answer));
+	n = fzn_node_auth_answer(&other, self, (const uint8_t *)line, n, answer, sizeof(answer));
 	return n && fzn_node_auth_verdict_read(answer, n, v);
 }
 
@@ -504,7 +523,8 @@ int main(void)
 		CHECK(said("ask login network password login:dave nope", want), "a decider's refusal was not carried");
 		/* K OF N: two of A, B and C; C may not answer, so it is not heard. */
 		(void)snprintf(decide_value, sizeof(decide_value), "%s %s %s k=2", hc, ha, hb);
-		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", ha);
+		/* B FIRST: the order is the principal's, not the list's (sec 1750). */
+		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", hb);
 		relayed = 0;
 		CHECK(said("ask login network password login:dave pw", want) && relayed == 2 && !c_asked,
 		      "a password was sent to a host that may not answer, or two of three admitting, past one that may not answer, did not admit");
@@ -625,7 +645,7 @@ int main(void)
 
 	/* WRONG PASSWORDS COUNTED: ten checked, then refused unchecked. */
 	{
-		static fzn_node_auth_guess_t guesses[2];
+		static fzn_node_auth_guess_t guesses[4096];
 		char wrong[200], wait1[200], wait60[200], right[200];
 		int i;
 
@@ -636,7 +656,7 @@ int main(void)
 		               "ok refuse too%%20many%%20wrong%%20passwords%%2c%%20ask%%20again%%20in%%2060%%20s %s\n", self_hex);
 		(void)snprintf(right, sizeof(right), "ok admit login:gina kept %s -\n", self_hex);
 		auth.guesses = guesses;
-		auth.n_guesses = 2u;
+		auth.n_guesses = 4096u;
 		CHECK(said("set login network login:gina", "ok\n") && said("set login-password login:gina pw", "ok\n")
 		              && said("set login network login:hal", "ok\n") && said("set login-password login:hal pw", "ok\n"),
 		      "fixture: gina and hal");
@@ -662,6 +682,185 @@ int main(void)
 		CHECK(said("set login-password login:gina pw", "ok\n") && said("ask login network password login:gina pw", right),
 		      "a password set anew did not start the count again");
 		auth.guesses = NULL;
+	}
+
+	/* A FLOOD STOPS ONE HOST's LOGINS, sec 1750, and tells no name. */
+	{
+		static fzn_node_auth_guess_t guesses[4096], theirs[4096];
+		static fzn_node_auth_asker_t askers[64], their_askers[8];
+		static const char ANSWER[] = "network password login:ivy pw";
+		static const uint8_t secret[FZN_AUTH_GUESS_KEY] = { 7 };
+		char ha[65], hb[65], got[300], by_a[200], busy[200], decider[3][65];
+		int i, admitted, spread = 0;
+		size_t n;
+
+		hex(ha, host_a);
+		hex(hb, host_b);
+		auth.guesses = guesses;
+		auth.n_guesses = 4096u;
+		auth.guess_key = secret;
+		auth.guessed = guessed;
+		CHECK(said("set login network login:ivy", "ok\n") && said("set login-password login:ivy pw", "ok\n")
+		              && said("set login network login:jo", "ok\n"),
+		      "fixture: ivy with a password and jo with none");
+		/* A MADE-UP NAME COSTS A CHECK, and waits after ten, as a real one. */
+		hashed = hashed_nobody = 0;
+		(void)snprintf(want, sizeof(want), "ok refuse no%%20login%%20for%%20that%%20principal %s\n", self_hex);
+		for (i = 0; i < 10; i++)
+			CHECK(said("ask login network password login:nobody x", want), "a made-up name was not refused as one");
+		CHECK(hashed == 10 && hashed_nobody == 10, "a made-up name was refused sooner than a real one");
+		(void)snprintf(want, sizeof(want),
+		               "ok refuse too%%20many%%20wrong%%20passwords%%2c%%20ask%%20again%%20in%%201%%20s %s\n", self_hex);
+		CHECK(said("ask login network password login:nobody x", want) && hashed == 10,
+		      "only a real name was made to wait, which tells the two apart");
+		(void)snprintf(want, sizeof(want),
+		               "ok refuse no%%20password%%20is%%20set%%20for%%20that%%20principal %s\n", self_hex);
+		CHECK(said("ask login network password login:jo x", want) && hashed == 11,
+		      "a name with no password was refused sooner than one with");
+		/* GUESSED AT THROUGH ONE HOST, let in through another. */
+		for (i = 0; i < 10; i++)
+			(void)fzn_node_auth_answer(&auth, host_a, (const uint8_t *)"network password login:ivy no", 29u, got,
+			                           sizeof(got));
+		n = fzn_node_auth_answer(&auth, host_a, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+		CHECK(n && strstr(got, "too%20many"), "a guesser's host was not made to wait");
+		n = fzn_node_auth_answer(&auth, host_b, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+		CHECK(n && !strncmp(got, "ok admit login:ivy ", 19u), "guessing through one host kept the person out at another");
+		auth.askers = askers;
+		auth.n_askers = 64u;
+		/* LOCKED HERE after two hundred in an hour through eight hosts, told
+		 * of at fifty, and a made-up name just the same. */
+		{
+			static const char *const WHO[2] = { "ivy", "nobody2" };
+			int who, host, told50 = 0;
+			char no[80];
+
+			for (who = 1; who >= 0; who--) {
+				clock_ms += 3601000u;
+				guessed_wrong = guessed_locked = 0;
+				(void)snprintf(no, sizeof(no), "network password login:%s no", WHO[who]);
+				for (i = 0; i < 200; i++) {
+					uint8_t from[32];
+
+					host = i % 8;
+					memset(from, 0x10 + host, sizeof(from));
+					if (i >= 80 && !host)
+						clock_ms += 61000u;
+					(void)fzn_node_auth_answer(&auth, from, (const uint8_t *)no, strlen(no), got, sizeof(got));
+					told50 += guessed_wrong == 50u && !guessed_locked;
+				}
+				(void)snprintf(no, sizeof(no), "network password login:%s pw", WHO[who]);
+				n = fzn_node_auth_answer(&auth, host_b, (const uint8_t *)no, strlen(no), got, sizeof(got));
+				CHECK(n && !strncmp(got, "ok refuse locked%20after%20200", 30u),
+				      "two hundred wrong passwords through eight hosts locked nobody out");
+				CHECK(who ? !guessed_wrong : told50 && guessed_wrong == 200u && guessed_locked == FZN_AUTH_LOCK_S,
+				      "a person guessed at was told of to nobody, or a made-up name was");
+			}
+			clock_ms += FZN_AUTH_LOCK_S * 1000u;
+			n = fzn_node_auth_answer(&auth, host_b, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+			CHECK(n && !strncmp(got, "ok admit", 8u), "a lock did not end");
+			/* ONE HOST ALONE locks nobody, however long it guesses. */
+			for (i = 0; i < 400; i++) {
+				clock_ms += 30000u;
+				(void)fzn_node_auth_answer(&auth, host_a, (const uint8_t *)"network password login:ivy no", 29u, got,
+				                           sizeof(got));
+			}
+			n = fzn_node_auth_answer(&auth, host_b, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+			CHECK(n && !strncmp(got, "ok admit", 8u), "a device with an old password, at one host, locked the person out");
+			/* LIFTED by a new password. */
+			for (i = 0; i < 200; i++) {
+				uint8_t from[32];
+
+				memset(from, 0x30 + i % 25, sizeof(from));
+				(void)fzn_node_auth_answer(&auth, from, (const uint8_t *)"network password login:ivy no", 29u, got,
+				                           sizeof(got));
+			}
+			n = fzn_node_auth_answer(&auth, host_b, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+			CHECK(n && !strncmp(got, "ok refuse locked", 16u), "fixture: ivy locked again");
+			/* SET ELSEWHERE AND CARRIED HERE: this host's verb never ran. */
+			auth.guesses = NULL;
+			CHECK(said("set login-password login:ivy pw", "ok\n"), "fixture: ivy's password, another host's write");
+			auth.guesses = guesses;
+			n = fzn_node_auth_answer(&auth, host_b, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+			CHECK(n && !strncmp(got, "ok admit", 8u), "a new password carried here left the person locked out");
+		}
+		CHECK(said("set login-password login:ivy pw", "ok\n"), "fixture: ivy's password again");
+		n = fzn_node_auth_answer(&auth, host_a, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+		CHECK(n && !strncmp(got, "ok admit", 8u), "a new password left another host's guesses counted, or the lock");
+		/* EACH HOST ITS SHARE: A asks without end, B once. */
+		check_ms = 100u;
+		clock_ms += 60000u;
+		for (i = admitted = 0; i < 40; i++) {
+			n = fzn_node_auth_answer(&auth, host_a, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+			admitted += n && !strncmp(got, "ok admit", 8u);
+		}
+		(void)snprintf(busy, sizeof(busy), "ok busy 1 %s\n", self_hex);
+		CHECK(admitted >= 10 && admitted <= 20 && !strcmp(got, busy),
+		      "a host asking without end was never told busy, or at once");
+		n = fzn_node_auth_answer(&auth, host_b, (const uint8_t *)ANSWER, sizeof(ANSWER) - 1u, got, sizeof(got));
+		CHECK(n && !strncmp(got, "ok admit", 8u), "one host's flood kept another's login out");
+		/* HALF A SHARE while two ask: in ten seconds two seconds' checks. */
+		for (i = admitted = 0; i < 1000; i++) {
+			const uint64_t was = clock_ms;
+
+			n = fzn_node_auth_answer(&auth, i % 2 ? host_a : host_b, (const uint8_t *)ANSWER,
+			                         sizeof(ANSWER) - 1u, got, sizeof(got));
+			admitted += n && i % 2 && !strncmp(got, "ok admit", 8u);
+			if (clock_ms == was)
+				clock_ms += 10u;
+		}
+		CHECK(admitted > 5 && admitted < 60, "two hosts did not share the loop's time");
+		CHECK(fzn_node_auth_answer(&auth, host_a, (const uint8_t *)"network key ", 12u, got, sizeof(got)) == 0,
+		      "a question out of shape was answered");
+		/* A BUSY DECIDER: the next is asked; with none, `busy` and never this
+		 * host's own copy, which would admit. */
+		auth.askers = NULL;
+		other.askers = their_askers;
+		other.n_askers = 8u;
+		other.guesses = theirs;
+		other.n_guesses = 4096u;
+		other.now_ms = now_ms;
+		(void)snprintf(decide_value, sizeof(decide_value), "%s", ha);
+		heard = clock_ms;
+		(void)snprintf(by_a, sizeof(by_a), "ok admit login:ivy kept %s -\n", ha);
+		CHECK(said("ask login network password login:ivy pw", by_a), "fixture: A decides");
+		for (i = 0; i < 40; i++)
+			(void)say(FZN_ORIGIN_SAME_USER, "ask login network password login:ivy pw", reply, sizeof(reply));
+		(void)snprintf(busy, sizeof(busy), "ok busy 1 %s\n", ha);
+		CHECK(!strcmp(reply, busy), "a busy decider's login was decided from this host's own copy, or refused");
+		/* WHO WAITS HERE costs the decider nothing. */
+		check_ms = 0;
+		clock_ms += 60000u;
+		for (i = 0; i < 10; i++)
+			(void)say(FZN_ORIGIN_SAME_USER, "ask login network password login:ivy no", reply, sizeof(reply));
+		relayed = 0;
+		(void)say(FZN_ORIGIN_SAME_USER, "ask login network password login:ivy no", reply, sizeof(reply));
+		CHECK(!relayed && strstr(reply, "too%20many"), "a guesser's eleventh question still cost the decider a call");
+		/* PEOPLE SPREAD OVER THE DECIDERS, each always at the same one,
+		 * however the list is written. */
+		other.askers = NULL;
+		other.guesses = NULL;
+		for (i = 0; i < 24; i++) {
+			char asked[120];
+			int pass;
+
+			(void)snprintf(asked, sizeof(asked), "set login network login:n%d", i);
+			(void)said(asked, "ok\n");
+			(void)snprintf(asked, sizeof(asked), "ask login network password login:n%d x", i);
+			for (pass = 0; pass < 2; pass++) {
+				(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", pass ? ha : hb, pass ? hb : ha);
+				(void)say(FZN_ORIGIN_SAME_USER, asked, reply, sizeof(reply));
+				(void)snprintf(decider[pass], sizeof(decider[pass]), "%.64s",
+				               strlen(reply) > 65u ? reply + strlen(reply) - 65u : "");
+			}
+			CHECK(!strcmp(decider[0], decider[1]), "the list's order chose who decides, not the person");
+			spread += !strcmp(decider[0], ha);
+			(void)snprintf(asked, sizeof(asked), "remove login network login:n%d", i);
+			(void)said(asked, "ok\n");
+		}
+		CHECK(spread > 4 && spread < 20, "one decider was asked about nearly everybody");
+		decide_value[0] = '\0';
+		auth.guesses = NULL;
+		auth.guessed = NULL;
 	}
 
 	/* A CERTIFICATE, stage 4: whose it is, each taken away alone. */

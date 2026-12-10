@@ -521,6 +521,10 @@ int main(int argc, char **argv)
 		v.set_touch(1);
 		CHECK(v.bubbles() && send && send->minimumHeight() > 0, "touch pinned on at a desktop's width was not taken");
 		CHECK(v.write_row_alone(), "on a phone the line being written shared its row with three buttons");
+		/* A TAP ON SEND keeps the line's focus, sec 1751, and so the phone's
+		 * keyboard; Tab still comes to it. */
+		CHECK(send && !(send->focusPolicy() & Qt::ClickFocus) && (send->focusPolicy() & Qt::TabFocus),
+		      "on a phone a tap on Send took the focus from the line being written");
 		{
 			QListWidget *lines = nullptr;
 			for (QListWidget *l : v.findChildren<QListWidget *>())
@@ -534,6 +538,7 @@ int main(int argc, char **argv)
 		v.set_touch(0);
 		CHECK(!v.bubbles() && send && send->minimumHeight() == 0, "touch pinned off at a phone's width was not taken");
 		CHECK(!v.write_row_alone(), "on a wide screen the line being written left its buttons' row");
+		CHECK(send && (send->focusPolicy() & Qt::ClickFocus), "on a wide screen Send lost its click focus");
 		v.set_touch(-1);
 		CHECK(v.bubbles(), "touch left to the width did not follow it");
 	}

@@ -2322,6 +2322,9 @@ void fzn_conversation_view::apply_touch()
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_older,
 	                    (QWidget *)m_text })
 		w->setMinimumHeight(m_bubbles->narrow ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
+	 * the phone's keyboard after every message. Tab still reaches it. */
+	m_send->setFocusPolicy(m_bubbles->narrow ? Qt::TabFocus : Qt::StrongFocus);
 	m_notice->set_touch(m_bubbles->narrow);
 	m_send_file->setText(m_bubbles->narrow ? tr("File") : tr("Send a file"));
 	lay_write(m_bubbles->narrow);

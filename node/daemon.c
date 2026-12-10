@@ -4285,6 +4285,10 @@ static const char *auth_put(void *ctx, const char *key, size_t key_len, int set,
 		                                  pass ? GONE : value, pass ? 1u : value_len);
 		if (err != FZN_NODE_SETTINGS_OK)
 			return fzn_node_settings_err_str(err);
+		/* TO WHOEVER DECIDES AT ONCE, sec 1750, not at the next timed
+		 * round: a login taken away is refused where it is asked about
+		 * once that host has been told. */
+		news_round_due = 1;
 	}
 	if (!set && (!auth_standing(key, key_len, had, &had_len) || auth_gone(had, had_len)))
 		return NULL;
@@ -4409,7 +4413,10 @@ static uint64_t auth_now_ms(void *ctx)
 static uint64_t auth_heard_ms;
 /* WRONG PASSWORDS, counted in memory: started again, a host counts afresh,
  * which hands a guesser ten. */
-static fzn_node_auth_guess_t auth_guesses[256];
+static fzn_node_auth_guess_t auth_guesses[FZN_AUTH_GUESSES];
+static uint8_t auth_guess_key[FZN_AUTH_GUESS_KEY];
+/* WHAT EACH HOST THAT ASKS HAS LEFT of this loop's time, sec 1750. */
+static fzn_node_auth_asker_t auth_askers[256];
 
 static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
                       const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v);
@@ -4446,8 +4453,46 @@ static size_t auth_verifier_make(void *ctx, const uint8_t *password, size_t len,
 static int auth_verifier_check(void *ctx, const uint8_t *verifier, size_t verifier_len,
                                const uint8_t *password, size_t len)
 {
+	static const uint8_t NOBODY[FZN_PASSWORD_MONOCYPHER_SALT];
+	char none[FZN_PASSWORD_MONOCYPHER_MAX + 1u];
+
 	(void)ctx;
-	return fzn_password_monocypher_check(verifier, verifier_len, password, len);
+	if (verifier)
+		return fzn_password_monocypher_check(verifier, verifier_len, password, len);
+	/* NOBODY'S: made and thrown away, so it takes what a check takes. */
+	(void)fzn_password_monocypher_make(password, len, NOBODY, FZN_PASSWORD_MONOCYPHER_KIB,
+	                                   FZN_PASSWORD_MONOCYPHER_PASSES, none, sizeof(none));
+	fzn_wipe(none, sizeof(none));
+	return 0;
+}
+
+/* REFUSALS LOGGED, sec 1750: the first AUTH_REFUSED_LINES in a minute each
+ * on a line, the rest of it counted on one, so whoever asks all day fills no
+ * log. Who was let in is always said. */
+#define AUTH_REFUSED_LINES 20u
+static unsigned auth_refused;
+static uint64_t auth_refused_since;
+
+static void auth_refused_tick(void)
+{
+	if (!auth_refused || mono_ms() - auth_refused_since < 60000u)
+		return;
+	if (auth_refused > AUTH_REFUSED_LINES)
+		say(FZN_ENTRY_WARNING, "auth", "refused %u more logins within a minute",
+		    auth_refused - AUTH_REFUSED_LINES);
+	auth_refused = 0;
+}
+
+/* A PRINCIPAL SOMEBODY IS GUESSING AT. */
+static void auth_guessed(void *ctx, const char *principal, uint32_t wrong, uint32_t locked)
+{
+	(void)ctx;
+	if (locked)
+		say(FZN_ENTRY_WARNING, "auth", "locked %s for %lu minutes: %lu wrong passwords within an hour",
+		    principal, (unsigned long)(locked / 60u), (unsigned long)wrong);
+	else
+		say(FZN_ENTRY_WARNING, "auth", "%lu wrong passwords for %s within an hour",
+		    (unsigned long)wrong, principal);
 }
 
 /* THE ACCOUNT OF EVERY DECISION, property 9: in this host's log, never a
@@ -4458,11 +4503,21 @@ static void auth_decided(void *ctx, const fzn_node_auth_verdict_t *v)
 	size_t i;
 
 	(void)ctx;
+	if (!v->admit) {
+		auth_refused_tick();
+		if (!auth_refused)
+			auth_refused_since = mono_ms();
+		if (auth_refused++ >= AUTH_REFUSED_LINES)
+			return;
+	}
 	for (i = 0; i < 8u; i++)
 		(void)snprintf(by + 2u * i, 3u, "%02x", v->decider[i]);
 	if (v->admit)
 		say(FZN_ENTRY_NOTE, "auth", "admitted %s to %s, by %s, decided by %s", v->principal,
 		    v->audience, v->source, by);
+	else if (v->busy)
+		say(FZN_ENTRY_NOTE, "auth", "too busy to decide %s to %s for %lu s, said by %s",
+		    v->principal[0] ? v->principal : "-", v->audience, (unsigned long)v->busy, by);
 	else
 		say(FZN_ENTRY_NOTE, "auth", "refused %s to %s: %s, decided by %s",
 		    v->principal[0] ? v->principal : "-", v->audience, v->why, by);
@@ -22334,11 +22389,10 @@ static size_t auth_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
                         const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	(void)ctx;
-	(void)caller;
 	(void)peer;
 	if (!node_auth.get)
 		return 0;
-	return fzn_node_auth_answer(&node_auth, args, args_len, (char *)answer, cap);
+	return fzn_node_auth_answer(&node_auth, caller, args, args_len, (char *)answer, cap);
 }
 
 static const fzn_daemon_procedure_t builtin_procedures[] = {
@@ -32084,6 +32138,11 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.outside = auth_outside;
 				node_auth.guesses = auth_guesses;
 				node_auth.n_guesses = sizeof(auth_guesses) / sizeof(auth_guesses[0]);
+				node_auth.askers = auth_askers;
+				node_auth.n_askers = sizeof(auth_askers) / sizeof(auth_askers[0]);
+				node_auth.guessed = auth_guessed;
+				if (rng_ops.fill && rng_ops.fill(rng_ops.ctx, auth_guess_key, sizeof(auth_guess_key)))
+					node_auth.guess_key = auth_guess_key;
 				node_auth.hash = &hash_ops;
 				node_auth.self = identity.pubkey;
 				auth_service = cli.service;
@@ -33161,6 +33220,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
 			if (catalog_untold)
 				publish("catalog", NULL);
+			auth_refused_tick();
 #ifdef FZN_LOG_FILE_ON
 			LOOP_TIMED("log_settings_tick", log_settings_tick());
 #endif

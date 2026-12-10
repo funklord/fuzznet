@@ -79,6 +79,12 @@
  *                         the verdict, property 2:
  *                           ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES
  *                           ok refuse WHY DECIDER
+ *                           ok busy SECONDS DECIDER
+ *                         `busy` is no verdict: whoever would decide has
+ *                         spent what it gives this host for now (THE LOOP'S
+ *                         TIME, below), and answers again in SECONDS.
+ *                         Nobody was refused, so a consumer asks again and
+ *                         takes nothing from who is already in.
  *                         SOURCE `chain` (the capability graph),
  *                         `kept` (this estate's logins) or `outside`; DECIDER the deciding host's key; WHY
  *                         and ATTRIBUTES escaped, `-` when empty.
@@ -144,9 +150,19 @@ typedef struct fzn_node_auth_verdict {
 	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
 	/* Why a refusal, in words for an operator reading a failed login. */
 	char why[FZN_AUTH_WHY_MAX + 1u];
+	/* NOT DECIDED: ask again in this many seconds. 0 for a verdict. */
+	uint32_t busy;
 	/* The host that decided, property 9. */
 	uint8_t decider[FZN_PUBKEY_LEN];
 } fzn_node_auth_verdict_t;
+
+/* THE REFUSALS A PASSWORD QUESTION IS COUNTED BY, word for word, so that a
+ * host that relayed one counts it too. WHY is for the operator and the log:
+ * whoever is being let in or not is told only that they are not, or the
+ * words tell them which names exist. */
+#define FZN_AUTH_WHY_WRONG "wrong password"
+#define FZN_AUTH_WHY_NOBODY "no login for that principal"
+#define FZN_AUTH_WHY_UNSET "no password is set for that principal"
 
 /* THE QUESTION, as the outside seam receives it. */
 typedef struct fzn_node_auth_question {
@@ -155,30 +171,77 @@ typedef struct fzn_node_auth_question {
 	const char *method;    /* `password`, `key` or `certificate` */
 	const uint8_t *credential;
 	size_t credential_len;
+	/* THE HOST ASKING, FZN_PUBKEY_LEN, as the caller proved it; NULL for
+	 * this one. Never read from the question's own words. */
+	const uint8_t *asker;
 } fzn_node_auth_question_t;
 
 /*
- * WRONG PASSWORDS COUNTED, per principal, on the host that checks them. A
- * check is Argon2id's 19 MiB and about 0.1 s of the caller's one loop, and
- * whoever stands by an access point may ask for as many as they like. So
- * after FZN_AUTH_WRONG_FREE in a row the next are refused unchecked, for 1 s
- * and twice as long after each further wrong one, to FZN_AUTH_WAIT_MAX_S. A
- * right password, a new one set here, or FZN_AUTH_WRONG_FORGET_S without a
- * wrong one starts again. The cost, said: while somebody guesses at a
- * principal, that principal waits too, a minute at most at a time.
+ * WRONG PASSWORDS COUNTED, per principal AND HOST ASKING (sec 1750), on the
+ * host that checks them and on the one that asked. A check is Argon2id's 19
+ * MiB and about 0.1 s of the caller's one loop, and whoever stands by an
+ * access point may ask for as many as they like. So after
+ * FZN_AUTH_WRONG_FREE in a row the next are refused unchecked, for 1 s and
+ * twice as long after each further wrong one, to FZN_AUTH_WAIT_MAX_S. A right
+ * password, a new one set here, or FZN_AUTH_WRONG_FORGET_S without a wrong
+ * one starts again. The cost, said: while somebody guesses at a
+ * principal through one host, that principal waits there too, a minute at
+ * most at a time -- and nowhere else.
  *
- * Only a principal with a login and a password here is counted -- any other
- * is refused without a check -- so the table fills with real ones; full, the
- * one longest quiet makes room.
+ * AND LOCKED BY THE HOST THAT DECIDES, alone, sec 1750: a guesser at many
+ * hosts has each one's ten, so FZN_AUTH_LOCK_WRONG wrong ones in an hour
+ * through all of them together refuse that principal's password, the right
+ * one too, for FZN_AUTH_LOCK_S; then the count starts again. One host's waits
+ * let through about 75 an hour, so a phone left with an old password locks
+ * nobody out. A new password lifts it, once the host that decides has it. A key
+ * and a certificate are not guessed at and are never kept out, and whoever
+ * is in already stays. `guessed` tells of it, and from
+ * FZN_AUTH_GUESSED_TELL on at each doubling.
+ *
+ * A NAME NOBODY HAS IS TREATED AS A REAL ONE, sec 1750: checked against
+ * nothing at the same cost, counted, made to wait and relayed the same. A
+ * refusal at once for such a name told a stranger, by the clock alone,
+ * which names are real.
+ *
+ * So the counts are a table of plain slots, a name and a host finding theirs
+ * by a hash under `guess_key`, the caller's secret: made-up names push no
+ * real one out, and nobody can choose names that share a victim's. Two that
+ * do share one wait together, which is rare in a table as large as
+ * FZN_AUTH_GUESSES: the loop's time, below, bounds how many are ever counted.
  */
 #define FZN_AUTH_WRONG_FREE 10u
 #define FZN_AUTH_WAIT_MAX_S 60u
 #define FZN_AUTH_WRONG_FORGET_S 3600u
+#define FZN_AUTH_GUESSED_TELL 50u
+#define FZN_AUTH_LOCK_WRONG 200u
+#define FZN_AUTH_LOCK_S 900u
+#define FZN_AUTH_GUESSES 8192u
+#define FZN_AUTH_GUESS_KEY 32u
 typedef struct fzn_node_auth_guess {
-	uint8_t id[12]; /* the principal's hash, as its setting's ID */
 	uint32_t wrong; /* in a row; 0 for a slot unused */
-	uint64_t at_ms; /* the last of them */
+	/* The last of them; for a principal's through every host, the first,
+	 * or when it was locked. */
+	uint64_t at_ms;
 } fzn_node_auth_guess_t;
+
+/*
+ * THE LOOP'S TIME, sec 1750: what a host may spend deciding, in the time
+ * spent rather than questions counted, so a slow board gives fewer. Checking
+ * a password, and asking an outside authority, take FZN_AUTH_SHARE_MS of
+ * each second at most, over all who ask; shared evenly among the hosts that
+ * asked within FZN_AUTH_ASKING_S, each with FZN_AUTH_BURST_MS saved up at
+ * most. So strangers hammering one access point spend that one's share, the
+ * rest of the estate logs in, and the node has the rest of its second for
+ * everything else. A host out of its share is told `busy`.
+ */
+#define FZN_AUTH_SHARE_MS 400u
+#define FZN_AUTH_BURST_MS 1000u
+#define FZN_AUTH_ASKING_S 10u
+typedef struct fzn_node_auth_asker {
+	uint8_t host[FZN_PUBKEY_LEN];
+	int64_t left_us; /* below 0 once overspent */
+	uint64_t at_ms;  /* when last asked; 0 for a slot unused */
+} fzn_node_auth_asker_t;
 
 typedef struct fzn_node_auth {
 	/* THE ESTATE CELL `key` IN FORCE: 1 with its value
@@ -206,7 +269,8 @@ typedef struct fzn_node_auth {
 	/* A VERIFIER for `password`: its length in `out` (at most `cap`
 	 * printable bytes, no space), or 0. */
 	size_t (*verifier_make)(void *ctx, const uint8_t *password, size_t len, char *out, size_t cap);
-	/* 1 when `password` is the one `verifier` was made from. */
+	/* 1 when `password` is the one `verifier` was made from. `verifier`
+	 * NULL, for a name that has none: 0, having taken as long. */
 	int (*verifier_check)(void *ctx, const uint8_t *verifier, size_t verifier_len,
 	                      const uint8_t *password, size_t len);
 	/* THE OUTSIDE SEAM, property 3's third way: a consumer's own authority
@@ -255,6 +319,17 @@ typedef struct fzn_node_auth {
 	 * `now_ms`: nothing is counted. */
 	fzn_node_auth_guess_t *guesses;
 	size_t n_guesses;
+	/* FZN_AUTH_GUESS_KEY random bytes nobody else has. NULL: the slots can
+	 * be foreseen. */
+	const uint8_t *guess_key;
+	/* WHAT EACH ASKING HOST HAS LEFT, the caller's, zeroed at first. NULL
+	 * or no `now_ms`: every question is taken. */
+	fzn_node_auth_asker_t *askers;
+	size_t n_askers;
+	/* A PRINCIPAL WITH A LOGIN HERE GUESSED AT, `wrong` times within the
+	 * hour through every host, as above; `locked` for this many seconds, or
+	 * 0. May be NULL. */
+	void (*guessed)(void *ctx, const char *principal, uint32_t wrong, uint32_t locked);
 	/* EVERY DECISION, property 9. May be NULL. */
 	void (*decided)(void *ctx, const fzn_node_auth_verdict_t *verdict);
 	const fzn_hash_ops_t *hash;
@@ -295,8 +370,13 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
  * 1737 -- the relay, and k of n. `auth/decide`, read by `here`:
  *
  *   absent or `local`        this host decides, fzn_node_auth_decide_here
- *   HOST... [k=K]            each HOST, 64 hex digits, asked in turn (this
- *                            host's own key decides here, as one of them);
+ *   HOST... [k=K]            each HOST, 64 hex digits, asked in turn, this
+ *                            host deciding here where it is one; in an order
+ *                            the principal's hash gives, the same wherever
+ *                            it is asked, so people are spread over them,
+ *                            and one person's guesses, lock and logins meet
+ *                            on one host (each host's own where it decides
+ *                            itself);
  *                            admitted once K admit, refused once K can no
  *                            longer; K 1 when unsaid, at most the hosts'
  *                            count. A setting's value holds three keys; the
@@ -316,6 +396,10 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
  * That is the stated bound on how late a revocation may arrive: a login
  * removed while the deciders cannot be reached is still admitted here at
  * most that long after K last answered. Past it, refused.
+ *
+ * A BUSY DECIDER IS NOT A PARTITION: the next is asked, and where K cannot
+ * be had for it the answer is `busy`, never this host's own copy -- or
+ * whoever floods a decider could have a login it has withdrawn let in.
  */
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
                          fzn_node_auth_verdict_t *verdict);
@@ -331,10 +415,11 @@ size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *question, cha
 
 /* ANSWER A RELAYED QUESTION, the `auth` procedure's body: `args`, a
  * question line, decided HERE (a decider never relays further, so no
- * question goes round), the verdict written as `ask login` says it. Its
- * length, or 0 for a question out of shape. */
-size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t *args, size_t len, char *out,
-                            size_t cap);
+ * question goes round) for `asker`, the host that proved itself by asking,
+ * the verdict written as `ask login` says it. Its length, or 0 for a
+ * question out of shape. */
+size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t asker[FZN_PUBKEY_LEN],
+                            const uint8_t *args, size_t len, char *out, size_t cap);
 
 /* THE PROCEDURE A CONSUMER ANSWERS AN OUTSIDE LOGIN BY, stage 3: an
  * extension's or a follower's (node/daemon.h, sec 853), of this name.

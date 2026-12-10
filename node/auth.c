@@ -199,50 +199,226 @@ static int hex_key(const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN])
 	return 1;
 }
 
-/* THE SLOT OF THE PASSWORD `key` names (`auth/password/ID`), or the one to
- * count it in: NULL where nothing is counted. */
-static fzn_node_auth_guess_t *guess_of(const fzn_node_auth_t *auth, const char *key, uint64_t now,
-                                       uint8_t id[12])
+static uint64_t clock_of(const fzn_node_auth_t *auth)
 {
-	const char *text = key + sizeof(PASSWORD_PREFIX) - 1u;
-	fzn_node_auth_guess_t *room;
-	size_t i;
-
-	if (!auth->guesses || !auth->n_guesses || !auth->now_ms)
-		return NULL;
-	for (i = 0; i < 12u; i++) {
-		unsigned hi = (unsigned)(text[2u * i] <= '9' ? text[2u * i] - '0' : text[2u * i] - 'a' + 10),
-		         lo = (unsigned)(text[2u * i + 1u] <= '9' ? text[2u * i + 1u] - '0'
-		                                                  : text[2u * i + 1u] - 'a' + 10);
-
-		id[i] = (uint8_t)(hi << 4 | lo);
-	}
-	room = &auth->guesses[0];
-	for (i = 0; i < auth->n_guesses; i++) {
-		fzn_node_auth_guess_t *g = &auth->guesses[i];
-
-		/* FORGOTTEN after an hour, or by a clock set back. */
-		if (g->wrong && (now < g->at_ms || now - g->at_ms > FZN_AUTH_WRONG_FORGET_S * 1000u))
-			g->wrong = 0;
-		if (g->wrong && memcmp(g->id, id, 12u) == 0)
-			return g;
-		if (room->wrong && (!g->wrong || g->at_ms < room->at_ms))
-			room = g;
-	}
-	return room;
+	return auth->now_ms ? auth->now_ms(auth->ctx) : 0u;
 }
 
-/* Seconds this principal still waits, 0 for none. */
-static uint64_t guess_wait(const fzn_node_auth_guess_t *g, const uint8_t id[12], uint64_t now)
+/* ---- wrong passwords, per principal and host asking ---- */
+
+/* THE SLOT OF `principal` as asked about by `asker`: NULL where nothing is
+ * counted. One longest forgotten is emptied on the way. */
+static fzn_node_auth_guess_t *guess_of(const fzn_node_auth_t *auth, const char *principal,
+                                       const uint8_t *asker)
 {
+	uint8_t said[FZN_AUTH_GUESS_KEY + FZN_PUBKEY_LEN + FZN_AUTH_PRINCIPAL_MAX], h[32];
+	const uint8_t *by = asker ? asker : auth->self;
+	const size_t len = strlen(principal), head = FZN_AUTH_GUESS_KEY + FZN_PUBKEY_LEN;
+	const uint64_t now = clock_of(auth);
+	fzn_node_auth_guess_t *g;
+	uint64_t slot = 0;
+	size_t i;
+
+	if (!auth->guesses || !auth->n_guesses || !auth->now_ms || !auth->hash || !auth->hash->hash
+	    || len > FZN_AUTH_PRINCIPAL_MAX)
+		return NULL;
+	memset(said, 0, head);
+	if (auth->guess_key)
+		memcpy(said, auth->guess_key, FZN_AUTH_GUESS_KEY);
+	if (by)
+		memcpy(said + FZN_AUTH_GUESS_KEY, by, FZN_PUBKEY_LEN);
+	memcpy(said + head, principal, len);
+	if (auth->hash->hash(auth->hash->ctx, h, sizeof(h), said, head + len) != 1)
+		return NULL;
+	for (i = 0; i < 8u; i++)
+		slot = slot << 8 | h[i];
+	g = &auth->guesses[slot % auth->n_guesses];
+	/* FORGOTTEN after an hour, or by a clock set back. */
+	if (g->wrong && (now < g->at_ms || now - g->at_ms > FZN_AUTH_WRONG_FORGET_S * 1000u))
+		g->wrong = 0;
+	return g;
+}
+
+/* `principal` still waits where it was asked: 1 with the refusal said. */
+static int guess_waits(const fzn_node_auth_t *auth, const char *principal, const uint8_t *asker,
+                       fzn_node_auth_verdict_t *v)
+{
+	const fzn_node_auth_guess_t *g = guess_of(auth, principal, asker);
 	uint64_t wait, gone;
 
-	if (!g || g->wrong < FZN_AUTH_WRONG_FREE || memcmp(g->id, id, 12u) != 0)
+	if (!g || g->wrong < FZN_AUTH_WRONG_FREE)
 		return 0;
-	wait = g->wrong - FZN_AUTH_WRONG_FREE >= 6u ? FZN_AUTH_WAIT_MAX_S
-	                                            : (uint64_t)1u << (g->wrong - FZN_AUTH_WRONG_FREE);
-	gone = now - g->at_ms;
-	return gone >= wait * 1000u ? 0u : (wait * 1000u - gone + 999u) / 1000u;
+	wait = 1000u * (g->wrong - FZN_AUTH_WRONG_FREE >= 6u
+	                        ? FZN_AUTH_WAIT_MAX_S
+	                        : (uint64_t)1u << (g->wrong - FZN_AUTH_WRONG_FREE));
+	gone = clock_of(auth) - g->at_ms;
+	if (gone >= wait)
+		return 0;
+	v->attributes[0] = '\0';
+	(void)snprintf(v->why, sizeof(v->why), "too many wrong passwords, ask again in %llu s",
+	               (unsigned long long)((wait - gone + 999u) / 1000u));
+	return 1;
+}
+
+/* WHAT STANDS FOR EVERY HOST in a principal's lock: a hash of their
+ * verifier, so a new password, set on any host, has a count of its own here
+ * as soon as it is carried here. */
+static void every_host(const fzn_node_auth_t *auth, const uint8_t *verifier, size_t len,
+                       uint8_t every[FZN_PUBKEY_LEN])
+{
+	memset(every, 0, FZN_PUBKEY_LEN);
+	if (verifier && auth->hash && auth->hash->hash
+	    && auth->hash->hash(auth->hash->ctx, every, FZN_PUBKEY_LEN, verifier, len) != 1)
+		memset(every, 0, FZN_PUBKEY_LEN);
+}
+
+/* THE SLOT OF `principal` THROUGH EVERY HOST, its hour or its lock over
+ * emptied. */
+static fzn_node_auth_guess_t *lock_of(const fzn_node_auth_t *auth, const char *principal,
+                                      const uint8_t every[FZN_PUBKEY_LEN])
+{
+	fzn_node_auth_guess_t *g = guess_of(auth, principal, every);
+
+	if (g && g->wrong >= FZN_AUTH_LOCK_WRONG
+	    && clock_of(auth) - g->at_ms >= FZN_AUTH_LOCK_S * 1000u)
+		g->wrong = 0;
+	return g;
+}
+
+/* `principal` IS LOCKED HERE: 1 with the refusal said. */
+static int locked_out(const fzn_node_auth_t *auth, const char *principal,
+                      const uint8_t every[FZN_PUBKEY_LEN], fzn_node_auth_verdict_t *v)
+{
+	const fzn_node_auth_guess_t *g = lock_of(auth, principal, every);
+
+	if (!g || g->wrong < FZN_AUTH_LOCK_WRONG)
+		return 0;
+	v->attributes[0] = '\0';
+	(void)snprintf(v->why, sizeof(v->why), "locked after %u wrong passwords, ask again in %llu s",
+	               FZN_AUTH_LOCK_WRONG,
+	               (unsigned long long)((FZN_AUTH_LOCK_S * 1000u - (clock_of(auth) - g->at_ms) + 999u)
+	                                    / 1000u));
+	return 1;
+}
+
+/* ONE MORE WRONG, asked by `asker`. */
+static void guess_wrong(const fzn_node_auth_t *auth, const char *principal, const uint8_t *asker)
+{
+	fzn_node_auth_guess_t *g = guess_of(auth, principal, asker);
+
+	if (!g)
+		return;
+	g->wrong += g->wrong < 1000000u;
+	g->at_ms = clock_of(auth);
+}
+
+/* AND THROUGH EVERY HOST, where it was checked; `real` for a principal with
+ * a login, whose guesser is told of. */
+static void lock_wrong(const fzn_node_auth_t *auth, const char *principal,
+                       const uint8_t every[FZN_PUBKEY_LEN], int real)
+{
+	fzn_node_auth_guess_t *g = lock_of(auth, principal, every);
+	uint32_t tell = FZN_AUTH_GUESSED_TELL;
+
+	if (!g)
+		return;
+	if (!g->wrong++ || g->wrong >= FZN_AUTH_LOCK_WRONG)
+		g->at_ms = clock_of(auth);
+	while (tell < g->wrong)
+		tell *= 2u;
+	if (real && auth->guessed && (g->wrong == tell || g->wrong >= FZN_AUTH_LOCK_WRONG))
+		auth->guessed(auth->ctx, principal, g->wrong,
+		              g->wrong >= FZN_AUTH_LOCK_WRONG ? FZN_AUTH_LOCK_S : 0u);
+}
+
+static void guess_forget(const fzn_node_auth_t *auth, const char *principal, const uint8_t *asker)
+{
+	fzn_node_auth_guess_t *g = guess_of(auth, principal, asker);
+
+	if (g)
+		g->wrong = 0;
+}
+
+/* WHETHER A REFUSAL CAME OF CHECKING A PASSWORD, so counts as a guess. */
+static int guess_refused(const fzn_node_auth_verdict_t *v)
+{
+	return !v->admit && !v->busy
+	       && (!strcmp(v->why, FZN_AUTH_WHY_WRONG) || !strcmp(v->why, FZN_AUTH_WHY_NOBODY)
+	           || !strcmp(v->why, FZN_AUTH_WHY_UNSET));
+}
+
+/* ---- the loop's time ---- */
+
+/* WHAT `asker` HAS LEFT, brought up to now, with how many hosts are asking
+ * in `*asking`: NULL where every question is taken. */
+static fzn_node_auth_asker_t *share_of(const fzn_node_auth_t *auth, const uint8_t *asker,
+                                       uint64_t now, uint64_t *asking)
+{
+	const uint8_t *host = asker ? asker : auth->self;
+	fzn_node_auth_asker_t *a = NULL, *room;
+	uint64_t gone;
+	size_t i;
+
+	if (!auth->askers || !auth->n_askers || !auth->now_ms || !host)
+		return NULL;
+	room = &auth->askers[0];
+	*asking = 1;
+	for (i = 0; i < auth->n_askers; i++) {
+		fzn_node_auth_asker_t *one = &auth->askers[i];
+
+		if (one->at_ms && !memcmp(one->host, host, FZN_PUBKEY_LEN))
+			a = one;
+		else if (one->at_ms && one->at_ms <= now && now - one->at_ms <= FZN_AUTH_ASKING_S * 1000u)
+			(*asking)++;
+		if (one->at_ms < room->at_ms)
+			room = one;
+	}
+	if (!a) {
+		a = room;
+		memcpy(a->host, host, FZN_PUBKEY_LEN);
+		a->left_us = (int64_t)FZN_AUTH_BURST_MS * 1000;
+		a->at_ms = now;
+	}
+	/* A CLOCK SET BACK gives nothing and takes nothing; an hour is past
+	 * any debt and keeps the sum small. */
+	gone = now > a->at_ms ? now - a->at_ms : 0u;
+	if (gone > 3600000u)
+		gone = 3600000u;
+	a->left_us += (int64_t)(gone * FZN_AUTH_SHARE_MS / *asking);
+	if (a->left_us > (int64_t)FZN_AUTH_BURST_MS * 1000)
+		a->left_us = (int64_t)FZN_AUTH_BURST_MS * 1000;
+	a->at_ms = now;
+	return a;
+}
+
+/* MAY THE QUESTION TAKE THE LOOP'S TIME: 1 with when it began, or 0 with
+ * `busy` said. */
+static int share_open(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                      fzn_node_auth_verdict_t *v, uint64_t *began)
+{
+	uint64_t asking = 1;
+	const fzn_node_auth_asker_t *a;
+
+	*began = clock_of(auth);
+	a = share_of(auth, q->asker, *began, &asking);
+	if (!a || a->left_us > 0)
+		return 1;
+	v->attributes[0] = v->why[0] = '\0';
+	v->busy = 1u + (uint32_t)((uint64_t)-a->left_us * asking / (FZN_AUTH_SHARE_MS * 1000u));
+	return 0;
+}
+
+/* WHAT IT TOOK, spent. */
+static void share_spend(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                        uint64_t began)
+{
+	const uint64_t now = clock_of(auth), took = now > began ? now - began : 0u;
+	uint64_t asking = 1;
+	fzn_node_auth_asker_t *a = share_of(auth, q->asker, now, &asking);
+
+	/* A CLOCK STEPPED FORWARD under a check is not a minute's work. */
+	if (a)
+		a->left_us -= (int64_t)(took > 5000u ? 5000u : took) * 1000;
 }
 
 /* WHETHER `principal`'s source is fuzznet's own, so no outside one's. */
@@ -307,6 +483,36 @@ static int certificate_holder(const fzn_node_auth_t *auth, const uint8_t print[F
 	return 0;
 }
 
+/* A PASSWORD CHECKED, at one cost whatever comes of it: `verifier` NULL for
+ * a name with none, `why` then the refusal. 1 when right, else `v` says
+ * why not, or `busy`. */
+static int password_right(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                          const uint8_t *verifier, size_t len, const char *why, int real,
+                          fzn_node_auth_verdict_t *v)
+{
+	uint8_t every[FZN_PUBKEY_LEN];
+	uint64_t began;
+	int right;
+
+	every_host(auth, verifier, len, every);
+	if (locked_out(auth, v->principal, every, v) || guess_waits(auth, v->principal, q->asker, v)
+	    || !share_open(auth, q, v, &began))
+		return 0;
+	right = auth->verifier_check
+	        && auth->verifier_check(auth->ctx, verifier, len, q->credential, q->credential_len)
+	        && verifier;
+	share_spend(auth, q, began);
+	if (right) {
+		guess_forget(auth, v->principal, q->asker);
+		return 1;
+	}
+	v->attributes[0] = '\0';
+	refuse(v, why);
+	guess_wrong(auth, v->principal, q->asker);
+	lock_wrong(auth, v->principal, every, real);
+	return 0;
+}
+
 static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
                         fzn_node_auth_verdict_t *v)
 {
@@ -365,9 +571,15 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 		 * `login:alice` taken away here is nobody else's to admit. */
 		if (password && auth->outside && !ours(q->principal)) {
 			fzn_node_auth_verdict_t got;
+			uint64_t began;
+			int known;
 
+			if (!share_open(auth, q, v, &began))
+				return;
 			memset(&got, 0, sizeof(got));
-			if (auth->outside(auth->ctx, q, &got)) {
+			known = auth->outside(auth->ctx, q, &got);
+			share_spend(auth, q, began);
+			if (known) {
 				v->admit = got.admit;
 				memcpy(v->attributes, got.attributes, sizeof(v->attributes));
 				v->attributes[sizeof(v->attributes) - 1u] = '\0';
@@ -379,7 +591,10 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 				return;
 			}
 		}
-		refuse(v, "no login for that principal");
+		if (password)
+			(void)password_right(auth, q, NULL, 0, FZN_AUTH_WHY_NOBODY, 0, v);
+		else
+			refuse(v, FZN_AUTH_WHY_NOBODY);
 		return;
 	}
 	(void)snprintf(v->source, sizeof(v->source), chained ? "chain" : "kept");
@@ -390,46 +605,20 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 		return;
 	}
 	{
-		uint8_t verifier[FZN_SETTING_VALUE_MAX], id[12];
+		uint8_t verifier[FZN_SETTING_VALUE_MAX];
 		size_t verifier_len = 0;
-		uint64_t now = auth->now_ms ? auth->now_ms(auth->ctx) : 0u, wait;
-		fzn_node_auth_guess_t *guess;
+		int set;
 
 		key_len = password_key(auth, v->principal, p_len, key);
 		/* AS IT STANDS HERE, stage 5: opened where it was sealed to this
 		 * host, the estate's otherwise; `-` is a password taken away. */
-		if (!key_len
-		    || !(auth->here ? auth->here(auth->ctx, key, key_len, verifier, &verifier_len)
-		                    : auth->get(auth->ctx, key, key_len, verifier, &verifier_len))
-		    || (verifier_len == 1u && verifier[0] == '-')) {
-			v->attributes[0] = '\0';
-			refuse(v, "no password is set for that principal");
+		set = key_len
+		      && (auth->here ? auth->here(auth->ctx, key, key_len, verifier, &verifier_len)
+		                     : auth->get(auth->ctx, key, key_len, verifier, &verifier_len))
+		      && !(verifier_len == 1u && verifier[0] == '-');
+		if (!password_right(auth, q, set ? verifier : NULL, set ? verifier_len : 0u,
+		                    set ? FZN_AUTH_WHY_WRONG : FZN_AUTH_WHY_UNSET, 1, v))
 			return;
-		}
-		guess = guess_of(auth, key, now, id);
-		if ((wait = guess_wait(guess, id, now)) != 0) {
-			v->attributes[0] = '\0';
-			(void)snprintf(v->why, sizeof(v->why),
-			               "too many wrong passwords, ask again in %llu s",
-			               (unsigned long long)wait);
-			return;
-		}
-		if (!auth->verifier_check
-		    || !auth->verifier_check(auth->ctx, verifier, verifier_len, q->credential,
-		                             q->credential_len)) {
-			v->attributes[0] = '\0';
-			refuse(v, "wrong password");
-			if (guess) {
-				if (memcmp(guess->id, id, 12u) != 0)
-					guess->wrong = 0;
-				memcpy(guess->id, id, 12u);
-				guess->wrong += guess->wrong < 1000u;
-				guess->at_ms = now;
-			}
-			return;
-		}
-		if (guess && memcmp(guess->id, id, 12u) == 0)
-			guess->wrong = 0;
 	}
 	v->admit = 1;
 }
@@ -578,23 +767,61 @@ static void refuse_unasked(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 		key_principal(auth, q->credential, v->principal);
 }
 
+/* THE ORDER THEY ARE ASKED IN, sec 1750: by the hash of each host with the
+ * principal, so every host asks about one person in the same order, and
+ * about all of them spread over the deciders. This host has its place as
+ * any: deciding here first would cost no call, and would keep each host's
+ * guesses from the rest. Listed order where no hash is to be had. */
+static void in_turn(const fzn_node_auth_t *auth, const char *principal,
+                    uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN], size_t n)
+{
+	uint8_t weight[DECIDERS_MAX][32], said[FZN_PUBKEY_LEN + FZN_AUTH_PRINCIPAL_MAX];
+	const size_t len = strlen(principal);
+	size_t i, j;
+
+	if (!auth->hash || !auth->hash->hash)
+		return;
+	for (i = 0; i < n; i++) {
+		uint8_t w[32], host[FZN_PUBKEY_LEN];
+
+		memcpy(host, hosts[i], sizeof(host));
+		memcpy(said, host, sizeof(host));
+		memcpy(said + sizeof(host), principal, len);
+		if (auth->hash->hash(auth->hash->ctx, w, sizeof(w), said, sizeof(host) + len) != 1)
+			return;
+		for (j = i; j && memcmp(w, weight[j - 1u], sizeof(w)) < 0; j--) {
+			memcpy(weight[j], weight[j - 1u], sizeof(w));
+			memcpy(hosts[j], hosts[j - 1u], sizeof(host));
+		}
+		memcpy(weight[j], w, sizeof(w));
+		memcpy(hosts[j], host, sizeof(host));
+	}
+}
+
 static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
                            uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN], size_t n, size_t k,
                            fzn_node_auth_verdict_t *v)
 {
-	fzn_node_auth_verdict_t got, first_admit, first_refuse;
+	fzn_node_auth_verdict_t got, first_admit, first_refuse, first_busy;
 	size_t i, admits = 0, refusals = 0, answered = 0;
+	const int password = strcmp(q->method, "password") == 0;
+	int can_check, counted = 0, wrong = 0;
 	fzn_cap_id_t may_answer;
-	int can_check = auth->holds && auth->answer_capability
-	                && auth->answer_capability(auth->ctx, q->audience, strlen(q->audience),
-	                                           &may_answer);
 
+	refuse_unasked(auth, q, v);
+	/* WHO MUST WAIT HERE costs no decider a call. */
+	if (password && guess_waits(auth, v->principal, q->asker, v))
+		return;
+	in_turn(auth, v->principal, hosts, n);
+	can_check = auth->holds && auth->answer_capability
+	            && auth->answer_capability(auth->ctx, q->audience, strlen(q->audience), &may_answer);
 	memset(&first_admit, 0, sizeof(first_admit));
 	memset(&first_refuse, 0, sizeof(first_refuse));
+	memset(&first_busy, 0, sizeof(first_busy));
 	for (i = 0; i < n && admits < k && refusals <= n - k; i++) {
 		if (auth->self && !memcmp(hosts[i], auth->self, FZN_PUBKEY_LEN)) {
 			decide_local(auth, q, &got);
-			answered++;
+			counted = guess_refused(&got);
 		} else if (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {
 			/* PROPERTY 5, BEFORE ASKING: the question carries the
 			 * password, so a host that may not answer is not sent it. */
@@ -602,6 +829,9 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 			memcpy(got.decider, hosts[i], FZN_PUBKEY_LEN);
 			(void)snprintf(got.why, sizeof(got.why), "the host may not answer for %s",
 			               q->audience);
+			if (!refusals++)
+				first_refuse = got;
+			continue;
 		} else {
 			memset(&got, 0, sizeof(got));
 			if (!auth->relay || !auth->relay(auth->ctx, hosts[i], q, &got))
@@ -610,8 +840,14 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 			(void)snprintf(got.audience, sizeof(got.audience), "%s", q->audience);
 			if (!got.principal[0])
 				(void)snprintf(got.principal, sizeof(got.principal), "%s", q->principal);
-			answered++;
+			wrong |= guess_refused(&got);
 		}
+		if (got.busy) {
+			if (!first_busy.busy || got.busy < first_busy.busy)
+				first_busy = got;
+			continue;
+		}
+		answered++;
 		if (got.admit) {
 			if (!admits++)
 				first_admit = got;
@@ -624,13 +860,24 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 	if (answered >= k && auth->heard_ms && auth->now_ms)
 		*auth->heard_ms = auth->now_ms(auth->ctx);
 	if (admits >= k) {
+		if (password)
+			guess_forget(auth, v->principal, q->asker);
 		*v = first_admit;
 		return;
 	}
+	/* COUNTED HERE TOO, once a question, so the next is refused without a
+	 * call; `decide_local` has counted its own, and the lock is the
+	 * deciders'. */
+	if (wrong && !counted && password)
+		guess_wrong(auth, v->principal, q->asker);
 	/* A REFUSAL STANDS over this host's own copy: whoever refused may hold
 	 * the withdrawal this host has not been carried yet. */
 	if (refusals) {
 		*v = first_refuse;
+		return;
+	}
+	if (first_busy.busy) {
+		*v = first_busy;
 		return;
 	}
 	/* FEWER THAN K ANSWERED: this host's own copy, within the bound. */
@@ -714,6 +961,8 @@ static size_t say_verdict(const fzn_node_auth_verdict_t *v, char *reply, size_t 
 		decider[2u * i + 1u] = hex[v->decider[i] & 15u];
 	}
 	decider[2u * FZN_PUBKEY_LEN] = '\0';
+	if (v->busy)
+		return REPLY("ok busy %lu %s\n", (unsigned long)v->busy, decider);
 	if (!v->admit) {
 		(void)fzn_escape((const uint8_t *)v->why, strlen(v->why), more, sizeof(more) - 1u, &w);
 		more[w] = '\0';
@@ -788,15 +1037,18 @@ static size_t ask_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t l
 	return say_verdict(&v, reply, cap);
 }
 
-size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t *args, size_t len, char *out,
-                            size_t cap)
+size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t asker[FZN_PUBKEY_LEN],
+                            const uint8_t *args, size_t len, char *out, size_t cap)
 {
 	question_store_t qs;
 	fzn_node_auth_verdict_t v;
-	int ok = auth && args && out && parse_question(args, len, &qs)
-	         && fzn_node_auth_decide_here(auth, &qs.q, &v);
+	int ok = auth && args && out && parse_question(args, len, &qs);
 	size_t n;
 
+	if (ok) {
+		qs.q.asker = asker;
+		ok = fzn_node_auth_decide_here(auth, &qs.q, &v);
+	}
 	fzn_wipe(&qs, sizeof(qs));
 	if (!ok)
 		return 0;
@@ -903,6 +1155,18 @@ int fzn_node_auth_verdict_read(const char *line, size_t len, fzn_node_auth_verdi
 		    && !word_text(w, n, v->why, sizeof(v->why), &got))
 			return 0;
 		return next_word(&at, &left, &w, &n) && hex_key(w, n, v->decider) && !left;
+	}
+	if (n == 4u && !memcmp(w, "busy", 4u)) {
+		size_t i;
+
+		if (!next_word(&at, &left, &w, &n) || n > 6u)
+			return 0;
+		for (i = 0; i < n; i++) {
+			if (w[i] < '0' || w[i] > '9')
+				return 0;
+			v->busy = v->busy * 10u + (uint32_t)(w[i] - '0');
+		}
+		return v->busy && next_word(&at, &left, &w, &n) && hex_key(w, n, v->decider) && !left;
 	}
 	if (n != 5u || memcmp(w, "admit", 5u) != 0 || !next_word(&at, &left, &w, &n)
 	    || !word_text(w, n, v->principal, sizeof(v->principal), &got)
@@ -1112,13 +1376,14 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 	key_len = password_key(auth, principal, len, key);
 	if (!key_len)
 		return REPLY("error the login could not be named\n");
-	/* A PASSWORD CHANGED HERE starts its count again. */
+	/* A PASSWORD CHANGED HERE starts its counts again, whoever asked. */
 	{
-		uint8_t id[12];
-		fzn_node_auth_guess_t *g = guess_of(auth, key, auth->now_ms ? auth->now_ms(auth->ctx) : 0u, id);
+		size_t i;
 
-		if (g && memcmp(g->id, id, 12u) == 0)
-			g->wrong = 0;
+		guess_forget(auth, principal, NULL);
+		for (i = 0; auth->askers && i < auth->n_askers; i++)
+			if (auth->askers[i].at_ms)
+				guess_forget(auth, principal, auth->askers[i].host);
 	}
 	if (!set) {
 		if (left && (skip_spaces(&at, &left), left))

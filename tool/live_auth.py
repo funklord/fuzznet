@@ -11,6 +11,9 @@ One store, a root's, stopped once and started again.
        phone's certificate, by its SHA-256, admitting her until taken away
     a1 a login changed four times, removed and given again, back to back,
        and 150 added and removed: each is so when `ok` says it (sec 1747)
+    a3 a wrong password takes as long for a real name, one with no
+       password and a made-up one; and 8 s of made-up logins without a pause
+       are mostly told `busy`, other verbs answered between (sec 1750)
     a2 the same by `fuzznet login-*`, where its path is given (sec 1745)
     b  this host's own key, the root's, holds every capability, so it is
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
@@ -54,13 +57,62 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
-from live_trim import ask, failed  # noqa: E402
+from live_trim import ask as ask_once, failed  # noqa: E402
 from live_lean import joined  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 980.0
+live_trim.DEADLINE = time.monotonic() + 1040.0
 
 PASSWORD = "correct%20horse"
+
+
+def ask(sock, line):
+	"""ASKED AGAIN WHERE THE NODE IS BUSY, sec 1750, as a consumer does."""
+	for _ in range(40):
+		got = ask_once(sock, line)
+		if not got.startswith("ok busy "):
+			return got
+		time.sleep(min(int(got.split()[2]), 3) * 0.5)
+	raise failed("%r was told busy forty times" % line[:60])
+
+
+def flooded(sock):
+	"""Phase a3, sec 1750: no name told by the clock, and a flood bounded."""
+	expect(sock, "a3", "set login network login:real", "ok")
+	expect(sock, "a3", "set login-password login:real pw", "ok")
+	expect(sock, "a3", "set login network login:bare", "ok")
+	took = {"real": [], "bare": [], "made-up": []}
+	# IN TURN, so a busy machine is busy for all three alike.
+	for _ in range(7):
+		for who, times in took.items():
+			time.sleep(0.35)
+			t = time.monotonic()
+			got = ask(sock, "ask login network password login:%s no" % who)
+			if not got.startswith("ok refuse"):
+				raise failed("a3: %s's wrong password was answered %r" % (who, got))
+			times.append(time.monotonic() - t)
+	took = {who: sorted(times)[3] for who, times in took.items()}
+	if min(took.values()) < 0.6 * max(took.values()):
+		raise failed("a3: the clock tells a real name from a made-up one: %r" % took)
+	asked, busy, other, end = 0, 0, 0.0, time.monotonic() + 8.0
+	while time.monotonic() < end:
+		asked += 1
+		busy += ask_once(sock, "ask login network password login:x%d no" % asked).startswith("ok busy ")
+		t = time.monotonic()
+		ask_once(sock, "get prekey")
+		other = max(other, time.monotonic() - t)
+	checked = asked - busy
+	if not busy or checked * took["real"] > 0.65 * 8.0 + 1.0:
+		raise failed("a3: %d of %d made-up logins in 8 s were checked, at %.3f s each"
+		             % (checked, asked, took["real"]))
+	got = ask(sock, "ask login network password login:real pw")
+	if not got.startswith("ok admit"):
+		raise failed("a3: after the flood, a right password was answered %r" % got)
+	for who in ("real", "bare"):
+		expect(sock, "a3", "remove login network login:" + who, "ok")
+	print("livecheck: a3: a wrong password took %s ms, and of %d logins in 8 s %d were checked, "
+	      "another verb answered within %.0f ms"
+	      % (", ".join("%.0f (%s)" % (1000 * v, k) for k, v in took.items()), asked, checked, 1000 * other))
 
 
 def all_settings(sock):
@@ -414,6 +466,7 @@ def main(argv):
 			      "wrong password and another audience, each in the log, no password kept")
 
 			said_is_so(sock)
+			flooded(sock)
 			if len(argv) == 3:
 				command_line(os.path.abspath(argv[2]), sock)
 

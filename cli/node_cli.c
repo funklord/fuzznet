@@ -290,7 +290,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-password --name WHO                  (their password, asked for here or\n"
 	      "                 read as one line from a pipe, never an argument)\n"
 	      "  login-try --name WHO [--for AUDIENCE]      (whether a password lets them in,\n"
-	      "                 and why not; 0 when it does, 2 when not)\n"
+	      "                 and why not; 0 when it does, 2 when not, 3\n"
+	      "                 when the node is too busy to try)\n"
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
 	      out);
@@ -2899,6 +2900,10 @@ static int do_login_password(const cli_opts_t *o, int try_it) {
 	if (!try_it) {
 		printf("%s has a new password\n", safe);
 		return 0;
+	}
+	if (admit < 0) {
+		printf("%s was not tried: %s\n", safe, why);
+		return 3;
 	}
 	printf("%s would be %s%s%s\n", safe, admit ? "let in" : "refused", admit || !why[0] ? "" : ": ",
 	       admit ? "" : why);

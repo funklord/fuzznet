@@ -1112,7 +1112,8 @@ int fzn_rpc_fork_settle(fzn_rpc_t *c, const char *subject, const char *value);
  * `password` sets a principal's password (only a verifier is kept), NULL
  * removing it. `grant` gives KEY the capability to log in to the audience
  * (`may_answer` 0) or to answer for it (1), a root's. `ask` tries a
- * password as a login would be tried: *admit and, when refused, *why. */
+ * password as a login would be tried: *admit and, when refused, *why; or
+ * -1, *why saying when to ask again, where whoever decides is too busy to. */
 #define FZN_RPC_LOGIN_PRINCIPAL_MAX 113
 #define FZN_RPC_LOGIN_ATTRIBUTES_MAX 160
 #define FZN_RPC_LOGIN_WHY_MAX 96
