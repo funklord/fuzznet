@@ -2235,6 +2235,71 @@ static void test_a_refresh_keeps_an_unsaved_edit(void)
 	      "with nothing unsaved, a change elsewhere is shown");
 }
 
+/* A NOTE TYPED BEFORE IT IS MADE, sec 1757: kept across the refresh a window
+ * does every two seconds, across looking at another note, and made by New
+ * note; refused, still there. */
+static void test_a_note_typed_before_it_is_made_is_kept(void)
+{
+	QString other;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	auto *title = w.findChild<QLineEdit *>(QStringLiteral("note_title"));
+	auto *body = w.findChild<QPlainTextEdit *>();
+	QPushButton *make = nullptr, *task = nullptr;
+	QTextCursor at;
+
+	for (QPushButton *b : w.findChildren<QPushButton *>()) {
+		if (b->text() == QStringLiteral("New note"))
+			make = b;
+		if (b->text() == QStringLiteral("New task"))
+			task = b;
+	}
+	CHECK(title && body && make && task, "fixture: the fields and the buttons");
+	if (!title || !body || !make || !task)
+		return;
+	CHECK(w.new_note(QStringLiteral("Other")) && !(other = w.open_id()).isEmpty() && w.trash(),
+	      "fixture: no note open");
+	w.refresh();
+	CHECK(w.open_id().isEmpty() && title->text().isEmpty() && body->toPlainText().isEmpty() && !title->isReadOnly()
+	              && !body->isReadOnly(),
+	      "fixture: empty fields that take typing");
+	title->setText(QStringLiteral("Groceries"));
+	body->setPlainText(QStringLiteral("milk\neggs"));
+	at = body->textCursor();
+	at.setPosition(6);
+	body->setTextCursor(at);
+	w.refresh();
+	w.refresh();
+	CHECK(title->text() == QStringLiteral("Groceries") && body->toPlainText() == QStringLiteral("milk\neggs"),
+	      "a refresh threw away a note being typed");
+	CHECK(body->textCursor().position() == 6, "or wrote it again under the cursor");
+	make->click();
+	CHECK(!w.open_id().isEmpty() && w.title_text() == QStringLiteral("Groceries")
+	              && w.body_text() == QStringLiteral("milk\neggs"),
+	      "New note did not take what was typed");
+	other = w.open_id();
+	w.refresh();
+	CHECK(w.body_text() == QStringLiteral("milk\neggs"), "its text was not saved");
+	CHECK(w.trash() && title->text().isEmpty() && body->toPlainText().isEmpty(),
+	      "a note made left its words for the next one");
+	/* LOOKING AT ANOTHER NOTE leaves the one being typed. */
+	CHECK(w.new_note(QStringLiteral("Read me")), "fixture: a note to look at");
+	other = w.open_id();
+	CHECK(w.trash(), "fixture: none open");
+	title->setText(QStringLiteral("Half a thought"));
+	CHECK(w.new_note(QStringLiteral("Between")) && w.title_text() == QStringLiteral("Between") && w.trash()
+	              && title->text() == QStringLiteral("Half a thought"),
+	      "another note opened threw away the one being typed");
+	/* AND A TASK TAKES THE TITLE. */
+	task->click();
+	CHECK(w.title_text() == QStringLiteral("Half a thought") && w.trash() && title->text().isEmpty(),
+	      "New task did not take the title typed, or left it");
+	/* NOTHING TYPED: as it was. */
+	make->click();
+	CHECK(w.title_text() == QStringLiteral("Untitled") && w.body_text().isEmpty(), "New note with nothing typed");
+}
+
 /* NOT HERE YET, AND LABELLED, secs 514 and 522: a note whose blob has not
  * arrived is a row saying so, not an empty one; a labelled note shows its
  * labels on hover. */
@@ -2818,6 +2883,7 @@ int main(int argc, char **argv)
 	test_pinned_first_and_the_archive_apart();
 	test_a_refresh_keeps_the_readers_place();
 	test_a_refresh_keeps_an_unsaved_edit();
+	test_a_note_typed_before_it_is_made_is_kept();
 	test_a_large_folder_is_listed_whole_and_read_once();
 	test_a_pending_note_says_so_and_labels_show();
 	test_labels_are_edited_and_shown();

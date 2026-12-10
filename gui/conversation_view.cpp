@@ -1078,6 +1078,10 @@ bool fzn_conversation_view::send()
 	if (!send_as_reply(m_text->text().toUtf8()))
 		return false;
 	m_text->clear();
+	/* THE STICKERS SUGGESTED FOR IT go with it, sec 1757: a clear is no edit,
+	 * so nothing asked for them again. */
+	m_suggest_soon->stop();
+	suggest_now();
 	refresh();
 	return true;
 }

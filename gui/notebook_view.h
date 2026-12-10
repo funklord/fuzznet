@@ -141,6 +141,10 @@ public:
 	                                 size_t reply_cap, size_t *reply_len),
 	                   void *ctx);
 	bool new_note(const QString &title);
+	/* WHAT THE New note BUTTON DOES, sec 1757: a note of what was typed in
+	 * the title and the text while none was open, "Untitled" where no title
+	 * was. */
+	bool new_note_typed();
 	bool new_folder(const QString &title);
 	/* An address-book entry, sec 1624: its fields then edited as lines,
 	 * `KIND (TYPE) *: VALUE`. */
@@ -401,6 +405,13 @@ private:
 	QString m_title_read;
 	QString m_body_read;
 	QString m_read_note;
+	/* A NOTE NOT YET MADE, sec 1757: the fields hold what is being typed for
+	 * it while no note is open, and it waits here while one is. */
+	bool m_drafting = false;
+	QString m_draft_title, m_draft_body;
+	void keep_draft();
+	/* The title typed for it, or `otherwise`; made, it is no draft's. */
+	QString draft_title_or(const QString &otherwise);
 	/* WHAT THE LISTS WERE LAST READ AT, sec 1006: `get notes`' stamp and the
 	 * place, so a timed refresh reads them again only when one moved. */
 	quint64 m_shown_stamp = 0;

@@ -664,6 +664,16 @@ int main(int argc, char **argv)
 	v.set_text("see you");
 	v.suggest_now();
 	CHECK(v.suggested() == QStringList({ "waving" }), "the kept sticker was not offered for what was typed");
+	/* SENT AS WORDS, sec 1757, the suggestions go with the line. */
+	{
+		const QString typed = v.text();
+
+		CHECK(v.send() && v.text().isEmpty() && v.suggested().isEmpty(),
+		      "stickers suggested for a line stayed after it was sent");
+		v.set_text(typed);
+		v.suggest_now();
+		CHECK(v.suggested() == QStringList({ "waving" }), "fixture: the line typed again");
+	}
 	last_add[0] = '\0';
 	CHECK(v.send_suggested(0) && strstr(last_add, "fzn:sticker/0000") && v.text().isEmpty()
 	              && v.suggested().isEmpty(),

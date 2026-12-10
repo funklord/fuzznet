@@ -88013,3 +88013,28 @@ where the hosts reach each other.
 grant until the new host decides itself, and each right password is
 admitted; 22 s in that run. Its phase d now asks four times, since one
 login may meet a round's own wait. Sabotage: two entries.
+
+## 1757. A note typed before it is made, and stickers that outlived their line, 2026-12-10
+
+Two faults fuzzypickles saw on its phone app.
+
+**What was typed for a new note was gone within two seconds** (inbox
+20261210T1742Z). With no note open the title and the text take typing, and
+every refresh cleared them: sec 1003 keeps an edit only of the note that is
+open. What is typed there is now a note not yet made. It survives a
+refresh with the cursor where it was, waits while another note or a
+contact's are looked at, and New note makes it, its text saved. New task,
+event, person and list take the title. Refused, it is still in the fields.
+It is kept in the view alone: closing the window loses it.
+
+**Stickers suggested for a line stayed after it was sent** (inbox
+20261210T1711Z). They are asked for as a person types, and clearing the
+field by code is no typing.
+
+**Left as fuzzypickles warned, and looked for here:** a phone's keyboard
+holds the word being written outside the field's text, so a view writing to
+a field that has the focus loses it. This one no longer writes to a draft's
+fields at a refresh.
+
+**Tests:** `notebook_view_test` (1304), `conversation_view_test` (163).
+Sabotage: four entries.

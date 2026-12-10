@@ -1454,14 +1454,26 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	        [this]() { archive(!(m_flags & FZN_NOTE_FLAG_ARCHIVED)); });
 	connect(m_save, &QPushButton::clicked, this, [this]() { save(); });
 	connect(m_new_note, &QPushButton::clicked, this,
-	        [this]() { new_note(QStringLiteral("Untitled")); });
+	        [this]() { new_note_typed(); });
 	connect(m_new_folder, &QPushButton::clicked, this, [this]() { ask_new_folder(); });
-	connect(m_new_person, &QPushButton::clicked, this, [this]() { new_person(QStringLiteral("Unnamed")); });
-	connect(m_new_event, &QPushButton::clicked, this, [this]() { new_event(QStringLiteral("Untitled event")); });
-	connect(m_new_task, &QPushButton::clicked, this, [this]() { new_task(QStringLiteral("Untitled task")); });
+	connect(m_new_person, &QPushButton::clicked, this, [this]() {
+		if (new_person(draft_title_or(QStringLiteral("Unnamed"))))
+			m_draft_title.clear();
+	});
+	connect(m_new_event, &QPushButton::clicked, this, [this]() {
+		if (new_event(draft_title_or(QStringLiteral("Untitled event"))))
+			m_draft_title.clear();
+	});
+	connect(m_new_task, &QPushButton::clicked, this, [this]() {
+		if (new_task(draft_title_or(QStringLiteral("Untitled task"))))
+			m_draft_title.clear();
+	});
 	connect(m_trash_button, &QPushButton::clicked, this, [this]() { trash(); });
 	connect(m_new_list, &QPushButton::clicked, this,
-	        [this]() { new_list(QStringLiteral("New list")); });
+	        [this]() {
+		        if (new_list(draft_title_or(QStringLiteral("New list"))))
+			        m_draft_title.clear();
+	        });
 	connect(m_add_item, &QPushButton::clicked, this, [this]() {
 		if (add_item(m_item_text->text()))
 			m_item_text->clear();
@@ -2276,6 +2288,12 @@ void fzn_notebook_view::refresh_note()
 	bool keep_labels = same && !m_labels->isReadOnly() && m_labels->text() != m_labels_read;
 	bool keep_body = same && !m_body->isReadOnly() && m_body->toPlainText() != m_body_read;
 	QString title_was = m_title_read, labels_was = m_labels_read, body_was = m_body_read;
+	/* AND SO DOES WHAT IS TYPED FOR A NOTE NOT YET MADE, sec 1757. */
+	const bool still_drafting = m_drafting && !have && editing;
+
+	keep_draft();
+	if (still_drafting)
+		keep_title = keep_body = true;
 
 	/* A VERSION BEING READ STAYS ON SCREEN across a refresh, as the list
 	 * keeps the reader's place. */
@@ -2501,7 +2519,9 @@ void fzn_notebook_view::refresh_note()
 	}
 	/* KEPT ONLY WHERE IT CAN STILL BE SAVED: gone, not here yet, or now a
 	 * list, the node's copy is shown after all. */
-	if (!have || pending || m_is_list) {
+	if (still_drafting) {
+		keep_title = keep_body = false;
+	} else if (!have || pending || m_is_list) {
 		if (keep_title)
 			m_title->setText(m_title_read);
 		if (keep_labels)
@@ -2510,6 +2530,13 @@ void fzn_notebook_view::refresh_note()
 			m_body->setPlainText(m_body_read);
 		keep_title = keep_labels = keep_body = false;
 	}
+	m_drafting = !have && editing;
+	if (m_drafting && !still_drafting) {
+		m_title->setText(m_draft_title);
+		m_body->setPlainText(m_draft_body);
+	}
+	if (m_drafting)
+		m_body->setEnabled(true);
 	const QString read_before = m_read_note;
 	m_read_note = have ? m_open : QString();
 	/* CHANGED UNDERNEATH AN EDIT: said, neither side winning in silence. */
@@ -2969,6 +2996,44 @@ bool fzn_notebook_view::open_here(const QString &id)
 	refresh_note();
 	refresh_shares();
 	return !m_open.isEmpty();
+}
+
+void fzn_notebook_view::keep_draft()
+{
+	if (!m_drafting)
+		return;
+	m_draft_title = m_title->text();
+	m_draft_body = m_body->toPlainText();
+}
+
+QString fzn_notebook_view::draft_title_or(const QString &otherwise)
+{
+	keep_draft();
+	return m_drafting && !m_draft_title.trimmed().isEmpty() ? m_draft_title.trimmed() : otherwise;
+}
+
+bool fzn_notebook_view::new_note_typed()
+{
+	const QString title = draft_title_or(QStringLiteral("Untitled"));
+	const QString body = m_drafting ? m_draft_body : QString();
+	const bool typed = m_drafting;
+
+	/* REFUSED, what was typed stays in the fields. */
+	if (!new_note(title))
+		return false;
+	if (!typed)
+		return true;
+	m_draft_title.clear();
+	m_draft_body.clear();
+	if (body.isEmpty())
+		return true;
+	/* ITS TEXT AS AN EDIT of the note just made: a save refused says why, and
+	 * leaves it there unsaved. */
+	m_body->setPlainText(body);
+	if (!save())
+		return false;
+	say(QStringLiteral("Made the note %1.").arg(title));
+	return true;
 }
 
 bool fzn_notebook_view::new_note(const QString &title)
