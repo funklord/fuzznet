@@ -428,8 +428,17 @@ static const fzn_entry_name_t *round_cause(void)
  * changes, here or brought from a peer, so a UI need not poll. */
 static fzn_node_events_t node_events;
 
+/* THE CATALOGUE CHANGED WITH ITS EVENT HUSHED, and no `event catalog` since,
+ * sec 1744. A hush leaves the telling to the verb that asked; but the same
+ * work is done with nobody asking -- a duplicate removed, a kept copy
+ * arrived, a tune heard -- and by verbs of another subject, and then it was
+ * never told. The end of a pass tells what is still untold. */
+static int catalog_untold;
+
 static void publish(const char *subject, const char *name)
 {
+	if (strcmp(subject, "catalog") == 0)
+		catalog_untold = 0;
 	(void)fzn_node_events_publish(&node_events, subject, name);
 }
 static void publish_change(const fzn_request_t *request, const char *reply, size_t n,
@@ -18246,6 +18255,8 @@ static void index_catalog(void)
 		 * published as `add catalog` answers, naming the file. */
 		if (!catalog_hushed)
 			publish("catalog", NULL);
+		else
+			catalog_untold = 1;
 	}
 }
 
@@ -33042,6 +33053,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("put_tick", put_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
+			if (catalog_untold)
+				publish("catalog", NULL);
 #ifdef FZN_LOG_FILE_ON
 			LOOP_TIMED("log_settings_tick", log_settings_tick());
 #endif

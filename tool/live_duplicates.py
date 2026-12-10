@@ -49,6 +49,7 @@ Exit 0 on a pass, 1 on a failure.
 
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -297,6 +298,16 @@ def main(argv):
 			# g: remove.
 			trumped = [flac, mp3, copy]
 			kept = [png, wav, other_picture, other_tune]
+			# A SUBSCRIBER ACROSS THE REMOVALS, sec 1744: nobody asks for them,
+			# so no verb's answer tells it, and fuzzypickles' Library went on
+			# listing a copy that was gone.
+			sub = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+			sub.connect(sock)
+			sub.sendall(b"get events\n")
+			sub.settimeout(10.0)
+			heard = b""
+			while b"ok events\n" not in heard:
+				heard += sub.recv(4096)
 			expect(sock, "g", "set setting estate library/duplicates remove", "ok")
 			began = time.monotonic()
 
@@ -314,6 +325,14 @@ def main(argv):
 					             % [r for r in trumped if held(r)])
 				time.sleep(0.5)
 			took = time.monotonic() - began
+			heard = heard.split(b"ok events\n", 1)[1]
+			try:
+				while b"event catalog" not in heard:
+					heard += sub.recv(4096)
+			except socket.timeout:
+				raise failed("g: the removals were told to no subscriber: it heard %r" % heard)
+			finally:
+				sub.close()
 			if not all(held(r) for r in kept):
 				raise failed("g: a trump or a file in no group went: %r" % [r for r in kept if not held(r)])
 			if groups() != (0, []):

@@ -87632,3 +87632,25 @@ removed, and past the last; one login of two removed leaves the password
 and certificate, the last takes both and nobody else's.
 `logins_view_test` (25): two pages read to the end. Sabotage: three
 entries.
+
+## 1744. A catalogue changed with nobody asking is told, 2026-12-10
+
+fuzzypickles (inbox 20261210T0531Z): its Library went on listing a copy
+that `library/duplicates remove` had removed, until the person pressed
+F5. A change to the catalogue made by a verb is indexed with its event
+hushed, since the verb's own answer publishes it, naming the file (sec
+876). The duplicates' tick uses the same code with no verb to answer, so
+**no `event catalog` went out at all**.
+
+It was not that tick alone. A kept copy arrived and linked, a tune
+heard, a file received in a conversation and filed, and a verb of
+another subject (`set duplicates kept`) all index hushed. So the hush
+now leaves a mark, an `event catalog` from anywhere clears it, and the
+end of a pass tells what is still untold. A place that hushes later is
+covered without knowing of this.
+
+**Tests:** `live_duplicates` g: a subscriber open across four removals
+hears of them, where with the daemon before it heard only the setting.
+`live_events` c also waits out a setting's 1 s window before writing it
+again: two thousand connections had taken longer than that, and no
+longer do.

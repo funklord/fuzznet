@@ -232,6 +232,8 @@ def main(argv):
 				for sub in subs[2:]:
 					sub.close()
 				del subs[2:]
+				# A WINDOW APART, sec 1034: the closing of them all was one.
+				time.sleep(1.1)
 				expect(sock, "c", "set setting host x/seen 4", "ok")
 				if any(sub.line() != "event setting -" for sub in subs):
 					raise failed("c: after %d left, the rest were not told" % MANY)
