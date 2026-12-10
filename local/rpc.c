@@ -13787,6 +13787,61 @@ int fzn_rpc_login_remove(fzn_rpc_t *c, const char *audience, const char *princip
 	                snprintf(arg, sizeof arg, "login %s %.*s", audience, (int)p_len, p));
 }
 
+/* The forms AUDIENCE takes but for `form`, apart by spaces, and whether that
+ * is among them. */
+static int login_forms(fzn_rpc_t *c, const char *audience, const char *form, char *others, size_t cap,
+                       int *taken) {
+	char arg[96];
+	const char *rest = NULL;
+	size_t rest_len = 0, used = 0;
+	*taken = 0;
+	others[0] = '\0';
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
+	const int n = snprintf(arg, sizeof arg, "setting estate auth/method/%s", audience);
+	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len == 6 && !memcmp(rest, "absent", 6)) return FZN_RPC_OK;
+	/* `RANK VALUE`, the value's spaces escaped. */
+	const char *value = memchr(rest, ' ', rest_len);
+	char forms[65];
+	size_t got = 0;
+	if (!value || !fzn_unescape((const uint8_t *)value + 1, rest_len - (size_t)(value + 1 - rest),
+	                            (uint8_t *)forms, sizeof forms - 1, &got))
+		return unreadable(c);
+	forms[got] = '\0';
+	for (char *at = forms, *end; *at; at = end) {
+		while (*at == ' ') at++;
+		for (end = at; *end && *end != ' '; end++);
+		const size_t len = (size_t)(end - at);
+		if (!len) break;
+		if (len == strlen(form) && !memcmp(at, form, len)) {
+			*taken = 1;
+			continue;
+		}
+		if (used + len + 2 > cap) return unreadable(c);
+		used += (size_t)snprintf(others + used, cap - used, "%s%.*s", used ? " " : "", (int)len, at);
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_login_form(fzn_rpc_t *c, const char *audience, const char *form, int *taken) {
+	char others[65];
+	return login_forms(c, audience, form, others, sizeof others, taken);
+}
+
+int fzn_rpc_login_form_set(fzn_rpc_t *c, const char *audience, const char *form, int take) {
+	char others[65], arg[200];
+	int taken = 0;
+	const int rc = login_forms(c, audience, form, others, sizeof others, &taken);
+	if (rc != FZN_RPC_OK || !taken == !take) return rc;
+	if (!take && !others[0])
+		return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting estate auth/method/%s", audience));
+	return node_ack(c, "set", arg,
+	                snprintf(arg, sizeof arg, "setting estate auth/method/%s %s%s%s", audience, others,
+	                         take && others[0] ? " " : "", take ? form : ""));
+}
+
 int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *password) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], w[3 * 128 + 1], arg[FZN_REQUEST_MAX];
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);

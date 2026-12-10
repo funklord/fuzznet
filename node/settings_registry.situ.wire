@@ -63,6 +63,8 @@ registry node
   key="archive/replicas" cell=count default="2" display=advanced max=16 min=1 scope=estate
   key="auth/certificate/" cell=text family display=verb max_size=256 min_size=1 scope=estate
   key="auth/decide" cell=text display=advanced max_size=256 min_size=5 scope=estate\x20|\x20host
+  key="auth/form/" cell=text family display=verb max_size=256 min_size=1 scope=host
+  key="auth/method/" cell=text family display=advanced max_size=64 min_size=1 scope=estate
   key="auth/offline" cell=duration default="1d" display=advanced max=315360000 min=0 scope=estate
   key="auth/password/" cell=text family display=verb max_size=256 min_size=1 scope=estate\x20|\x20host
   key="call/block-max" cell=duration default="1d" max=2592000 min=60 scope=estate\x20|\x20host

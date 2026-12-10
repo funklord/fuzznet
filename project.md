@@ -124,8 +124,7 @@ listener port spans (`150e3106`).
   holder, 2026-12-10**: "Yes to all three: store the NT hash, sealed and
   never shown, only for audiences that accept it. Always seal login
   password data to the authorities. Use one generic challenge method in
-  fuzznet's own words and protocol." The sealing is sec 1752, the
-  challenge next.
+  fuzznet's own words and protocol." Built: secs 1752 and 1753.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -87887,3 +87886,61 @@ and shown by no verb; a4, one kept in the clear sealed as it stood; e, an
 authority admitting by its own box; g, a member that is none asking one,
 checking nothing itself, and once granted deciding. Sabotage: four new
 entries, three respelled, two gone with `auth/seal`.
+
+## 1753. A password proved by answering a challenge, 2026-12-10 {#login-challenge}
+
+The holder, 2026-12-10: "store the NT hash, sealed and never shown, only
+for audiences that accept it", and "one generic challenge method in
+fuzznet's own words and protocol". What asks for it is PEAP with
+MSCHAPv2, which many phones try first; the same answer serves the VPNs
+that speak it, and nothing here is the network's.
+
+**`challenge` is a method beside `password`, `key` and `certificate`**,
+and `mschap` the name of a form of it:
+
+    ask login AUDIENCE challenge PRINCIPAL FORM CHALLENGE ANSWER
+    ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES PROOF
+
+PROOF is what the consumer shows the device in turn: for `mschap` the MD4
+of the hash, which makes the server's answer and the session's keys and
+answers no later challenge. So the hash never leaves the host that
+decides.
+
+- **An audience says which forms it takes**, `auth/method/AUDIENCE`; unset,
+  none. A form's secret is made when the password is set, for somebody
+  with a login to an audience that takes it, and for nobody else. It is
+  sealed to that audience's authorities alone (sec 1752), refused by every
+  verb that would show it, and goes with the password, the last login, or
+  the audience's word. A password set before is refused as "set before it
+  could be used so: set it again", since the hash cannot be made from a
+  verifier.
+- **One count however it is guessed at**: shown and answered passwords
+  share their waits, their lock and the loop's budget (sec 1750), and a
+  name nobody has is checked against nothing.
+- **A form is an op the caller supplies** (`fzn_node_auth_form_t`), so
+  `node/auth.c` knows no cipher. `node/challenge_mschap.c` is the one: MD4
+  and DES, written here for it and used for nothing else.
+
+**Between hosts the question is `node/login_wire.situ`**, every method's,
+in place of `ask login`'s words: one datagram each way, the lengths and
+the verdict stated by the schema, a byte over refused. `busy` is a
+verdict of its own there.
+
+**In the logins view**, "Let older devices in" says at the first press what
+it keeps and does it at the second.
+
+**The risk that stays, as the holder was told:** the hash is worth the
+password to whoever reads it on a deciding host, and MSCHAPv2 itself can be
+broken by whoever hears one exchange outside PEAP's TLS.
+
+**Not built: several questions out at once.** A host asks one decider at a
+time, up to 3 s where one does not answer, which is then passed over for
+30 s; others are served meanwhile. With the budget of sec 1750 a decider
+answers four a second, which is what bounds a busy evening and not the
+order of asking.
+
+**Tests:** `challenge_mschap_test` (30): RFC 2759's example, OpenSSL's MD4
+over ten lengths and three scripts, each bit of the answer, what is no
+UTF-8. `auth_test` (185), `login_wire`'s vectors (8), `logins_view_test`
+(30), `live_auth` a5 and g, the second across two hosts. Sabotage: nine
+entries.

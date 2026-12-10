@@ -1,0 +1,31 @@
+/* Passwords and their MD4 in UTF-16LE, by OpenSSL 3's legacy provider. */
+static const struct {
+	const char *password, *secret;
+} VECTORS[] = {
+	{ "gr\xc3" "\xbc" "n",
+	  "3dd65cf1d1163219ecce2a490a93a233" },
+	{ "\xe2" "\x82" "\xac" "5",
+	  "5693edc690a0fdc3f16fe56a91ab51d1" },
+	{ "\xf0" "\x9f" "\x94" "\x91" " key",
+	  "1834ad32f700caceb95c659ac0481c31" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "c7e2d1dcbe3def0782e2f03000c142fd" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "3f9798b4e3c435593074a9ef81662507" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "7d4a56633580793aa26ad0259f60280b" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "6b83795064c1a6903764bd5891d08a9e" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "6bac3c9ce57d7af5f4c284c82171bfb7" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "6321ea6ce9c54e0ddb40094207913fb6" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "0c389e8ab5b244b353a1f2863a533217" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "4371c9defb76906913f97000cdfa0edb" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "f34bbe29984053cc83e112841f1d2178" },
+	{ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	  "e6aa3dae9a4499428fc0a4da4478bd15" },
+};

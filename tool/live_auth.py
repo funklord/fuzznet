@@ -17,6 +17,10 @@ One store, a root's, stopped once and started again.
        are mostly told `busy`, other verbs answered between (sec 1750)
     a4 a password's verifier kept in the clear, as a node before kept it, is
        sealed within the minute, the password as it was (sec 1752)
+    a5 RFC 2759's answer to its challenge, refused while `network` takes no
+       `mschap` and no secret kept for it; taken, and the password set again,
+       it lets in with the proof, the secret and the proof written nowhere
+       (sec 1753)
     a2 the same by `fuzznet login-*`, where its path is given (sec 1745)
     b  this host's own key, the root's, holds every capability, so it is
        admitted to `network` by the chain as `fuzznet:ROOT`; a kept row for
@@ -35,7 +39,8 @@ One store, a root's, stopped once and started again.
        is in no cell but in a box, and B admits erin for A with it
     g  C, a third host and no authority, asks one for erin's password and
        cannot check it itself; granted `auth network`, it is sealed the
-       password as it stands and decides (sec 1752)
+       password as it stands and decides (sec 1752); and a challenge's answer
+       asked by C comes back admitted, with its proof
     f  a third host, C, joined and then switched off, so A's rounds wait on
        it: for 50 s every login asked at A is still B's to decide, and none
        is refused for want of asking; a call of B's procedure is answered
@@ -296,6 +301,49 @@ def sealed_since(sock):
 	print("livecheck: a4: a password kept in the clear was sealed as it stood, and still lets in")
 
 
+# RFC 2759 sec 9.2: what a device answers whose password is `clientPass`, and
+# what shows it in turn that this side knows it.
+ASKED = "ask login network challenge login:kai mschap d02e4386bce91226 "
+ANSWER = "82309ecd8d708b5ea08faa3981cd83544233114a3d85d6df"
+PROOF = "41c00c584bd2d91c4017a2a12fa59f3f"
+NT_HASH = "44ebba8d5312b8d611474411f56989ae"
+
+
+def challenged(sock, log):
+	"""Phase a5, sec 1753: a password proved by answering a challenge."""
+	expect(sock, "a5", "set login network login:kai vlan=4", "ok")
+	expect(sock, "a5", "set login-password login:kai clientPass", "ok")
+	if not ask(sock, ASKED + ANSWER).startswith("ok refuse network%20takes%20no%20mschap"):
+		raise failed("a5: an audience that takes no mschap answer took one")
+	if "auth/form/" in all_settings(sock):
+		raise failed("a5: a secret worth the password was kept for an audience that takes none")
+	if not ask(sock, "set setting estate auth/method/network mschap mschap").startswith("malformed "):
+		raise failed("a5: a form named twice was taken")
+	expect(sock, "a5", "set setting estate auth/method/network mschap", "ok")
+	if not ask(sock, ASKED + ANSWER).startswith("ok refuse their%20password%20was%20set%20before"):
+		raise failed("a5: a password set before was not said to need setting again")
+	expect(sock, "a5", "set login-password login:kai clientPass", "ok")
+	got = ask(sock, ASKED + ANSWER).split()
+	if got[:4] != ["ok", "admit", "login:kai", "kept"] or got[5:] != ["vlan=4", PROOF]:
+		raise failed("a5: the right answer said %r" % (got,))
+	got = ask(sock, ASKED + ANSWER[:-1] + "e")
+	if not got.startswith("ok refuse wrong%20password"):
+		raise failed("a5: a wrong answer said %r" % got)
+	settings = all_settings(sock)
+	keys = [k for k in settings.replace(" ", ",").split(",") if "auth/form/" in k]
+	if len(keys) != 2 or any(not ask(sock, "get setting here " + k).startswith("denied ") for k in keys):
+		raise failed("a5: the form's secret was shown, or not kept twice: %r" % keys)
+	for what, where in (("secret", NT_HASH), ("proof", PROOF)):
+		if where in settings or where in log():
+			raise failed("a5: the %s was written down" % what)
+	expect(sock, "a5", "remove login network login:kai", "ok")
+	if any("auth/form/" in w and ",box:" in w for w in all_settings(sock).split()):
+		raise failed("a5: the secret outlived the login")
+	expect(sock, "a5", "remove setting estate auth/method/network", "ok")
+	print("livecheck: a5: a challenge's answer let in with its proof, for an audience that takes it, "
+	      "its secret sealed, shown and logged nowhere")
+
+
 def no_authority(socks, c_host):
 	"""Phase g, sec 1752: C, a member, checks no password and asks who may."""
 	line = "ask login network password login:erin n3w%20pw"
@@ -303,6 +351,15 @@ def no_authority(socks, c_host):
 	            lambda: (lambda w: w if w[:2] == ["ok", "admit"] else None)(ask(socks["c"], line).split()), 200.0)
 	if got[4] == c_host:
 		raise failed("g: C, no authority, decided itself: %r" % (got,))
+	# AND A CHALLENGE, asked across hosts, its proof back with it (sec 1753).
+	expect(socks["a"], "ha", "set setting estate auth/method/network mschap", "ok")
+	expect(socks["a"], "ha", "set login network login:kai", "ok")
+	expect(socks["a"], "ha", "set login-password login:kai clientPass", "ok")
+	got = until("g: C never had a challenge's answer admitted by an authority",
+	            lambda: (lambda w: w if w[:2] == ["ok", "admit"] else None)(ask(socks["c"], ASKED + ANSWER).split()),
+	            200.0)
+	if got[4] == c_host or got[6:] != [PROOF]:
+		raise failed("g: a relayed answer said %r" % (got,))
 	expect(socks["c"], "hc", "set setting host auth/decide local", "ok")
 	got = ask(socks["c"], line)
 	if not got.startswith("ok refuse no%20password%20is%20kept%20here"):
@@ -525,6 +582,7 @@ def main(argv):
 			said_is_so(sock)
 			flooded(sock)
 			sealed_since(sock)
+			challenged(sock, d.log)
 			if len(argv) == 3:
 				command_line(os.path.abspath(argv[2]), sock)
 

@@ -1,0 +1,92 @@
+# situ wire signature v4
+# schema: login_wire.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum op : u8 unknown=error
+  question=1 admit=2 refuse=3 busy=4
+
+enum method : u8 unknown=error
+  password=1 key=2 certificate=3 challenge=4
+
+struct admit size=40..356
+  @0x0000   1         u8         principal_len  min=3 max=113
+  @0x0001   3..113    u8         principal  big sized-by=principal_len
+  ~         1         u8         source_len  min=1 max=15
+  ~         1..15     u8         source  sized-by=source_len
+  ~         32        u8         decider  big
+  ~         1         u8         attributes_len  max=160
+  ~         0..160    u8         attributes  sized-by=attributes_len
+  ~         1         u8         proof_len  max=32
+  ~         0..32     u8         proof  sized-by=proof_len
+
+struct busy size=34
+  @0x0000   2         u16        seconds  big min=1
+  @0x0002   32        u8         decider  big
+
+struct challenge size=10..254
+  @0x0000   1         u8         principal_len  min=3 max=113
+  @0x0001   3..113    u8         principal  big sized-by=principal_len
+  ~         1         u8         form_len  min=1 max=9
+  ~         1..9      u8         form  sized-by=form_len
+  ~         1         u8         challenge_len  min=1 max=64
+  ~         1..64     u8         challenge  sized-by=challenge_len
+  ~         1         u8         answer_len  min=1 max=64
+  ~         1..64     u8         answer  sized-by=answer_len
+
+struct message size=10..357
+  @0x0000   1         op         op
+  @0x0001   9..356    variant    body
+  body switch: op
+  body case 1: question question
+  body case 2: admit admit
+  body case 3: refuse refuse
+  body case 4: busy busy
+  body case default: error
+  body.question.by switch: method
+  body.question.by case 1: password password
+  body.question.by case 2: key proved
+  body.question.by case 3: certificate proved
+  body.question.by case 4: challenge challenge
+  body.question.by case default: error
+
+struct password size=6..243
+  @0x0000   1         u8         principal_len  min=3 max=113
+  @0x0001   3..113    u8         principal  big sized-by=principal_len
+  ~         1         u8         password_len  min=1 max=128
+  ~         1..128    u8         password  sized-by=password_len
+
+struct proved size=32
+  @0x0000   32        u8         key  big
+
+struct question size=9..272
+  @0x0000   1         u8         audience_len  min=1 max=16
+  @0x0001   1..16     u8         audience  sized-by=audience_len
+  ~         1         method     method
+  ~         6..254    variant    by
+  by switch: method
+  by case 1: password password
+  by case 2: key proved
+  by case 3: certificate proved
+  by case 4: challenge challenge
+  by case default: error
+
+struct refuse size=33..129
+  @0x0000   1         u8         why_len  max=96
+  @0x0001   0..96     u8         why  sized-by=why_len
+  ~         32        u8         decider  big

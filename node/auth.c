@@ -18,6 +18,8 @@
  * `auth/certificate/` the first ID_HEX digits of its SHA-256. */
 #define LOGIN_PREFIX "auth/login/"
 #define PASSWORD_PREFIX "auth/password/"
+#define FORM_PREFIX "auth/form/"
+#define METHOD_PREFIX "auth/method/"
 #define CERTIFICATE_PREFIX "auth/certificate/"
 #define KEY_MAX 64u
 
@@ -128,6 +130,99 @@ static size_t password_key(const fzn_node_auth_t *auth, const char *principal, s
 	return n > 0 && (size_t)n <= KEY_MAX ? (size_t)n : 0u;
 }
 
+static size_t form_key(const char *form, const char *id, char key[KEY_MAX + 1u])
+{
+	const int n = snprintf(key, KEY_MAX + 1u, FORM_PREFIX "%s/%.*s", form, (int)ID_HEX, id);
+
+	return n > 0 && (size_t)n <= KEY_MAX ? (size_t)n : 0u;
+}
+
+/* WHETHER `form` IS AMONG THE WORDS of `value`. */
+static int names_form(const uint8_t *value, size_t len, const char *form)
+{
+	const size_t n = strlen(form);
+	size_t at = 0;
+
+	while (at < len) {
+		size_t end = at;
+
+		while (end < len && value[end] != ' ')
+			end++;
+		if (end - at == n && !memcmp(value + at, form, n))
+			return 1;
+		at = end + 1u;
+	}
+	return 0;
+}
+
+/* WHETHER `audience` TAKES `form`. */
+static int takes(const fzn_node_auth_t *auth, const char *audience, size_t audience_len, const char *form)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	char key[KEY_MAX + 1u];
+	size_t len = 0;
+	const int n = snprintf(key, sizeof(key), METHOD_PREFIX "%.*s", (int)audience_len, audience);
+
+	return n > 0 && (size_t)n < sizeof(key) && auth->get(auth->ctx, key, (size_t)n, value, &len)
+	       && names_form(value, len, form);
+}
+
+/* WHETHER ANY AUDIENCE `id` HAS A LOGIN TO takes `form`. */
+typedef struct form_wanted {
+	const fzn_node_auth_t *auth;
+	const char *id, *form;
+	int wanted;
+} form_wanted_t;
+
+static void form_wanted_by(void *ctx, const char *key, size_t key_len, const uint8_t *value, size_t value_len)
+{
+	const size_t head = sizeof(LOGIN_PREFIX) - 1u;
+	form_wanted_t *f = ctx;
+
+	(void)value;
+	(void)value_len;
+	if (!f->wanted && key_len > head + 1u + ID_HEX && key[key_len - ID_HEX - 1u] == '/'
+	    && !memcmp(key + key_len - ID_HEX, f->id, ID_HEX))
+		f->wanted = takes(f->auth, key + head, key_len - head - 1u - ID_HEX, f->form);
+}
+
+static int form_wanted(const fzn_node_auth_t *auth, const char *id, const char *form)
+{
+	form_wanted_t f = { auth, id, form, 0 };
+
+	return auth->each
+	       && auth->each(auth->ctx, LOGIN_PREFIX, sizeof(LOGIN_PREFIX) - 1u, form_wanted_by, &f) && f.wanted;
+}
+
+int fzn_node_auth_secret_wanted(const fzn_node_auth_t *auth, const char *audience, size_t audience_len,
+                                const uint8_t *key, size_t len)
+{
+	const size_t p = sizeof(FORM_PREFIX) - 1u;
+	char form[FZN_AUTH_FORM_MAX + 1u];
+	size_t n;
+
+	if (!auth || !auth->get || !fzn_node_auth_secret_key(key, len))
+		return 0;
+	if (len <= p || memcmp(key, FORM_PREFIX, p) != 0)
+		return 1;
+	if (len < p + 2u + ID_HEX || (n = len - p - 1u - ID_HEX) > FZN_AUTH_FORM_MAX)
+		return 0;
+	memcpy(form, key + p, n);
+	form[n] = '\0';
+	return takes(auth, audience, audience_len, form);
+}
+
+/* THE FORM NAMED, or NULL for one this host has no check of. */
+static const fzn_node_auth_form_t *form_of(const fzn_node_auth_t *auth, const char *name)
+{
+	size_t i;
+
+	for (i = 0; name && auth->forms && i < auth->n_forms; i++)
+		if (strcmp(auth->forms[i]->name, name) == 0)
+			return auth->forms[i];
+	return NULL;
+}
+
 /* A LOGIN'S ROW, `PRINCIPAL [ATTRIBUTES]` both escaped, read back: 1 with
  * both unescaped (attributes empty for none), or 0 for a row out of shape
  * -- written past the verbs, by `set setting`, and read as no login. */
@@ -175,6 +270,11 @@ static void key_principal(const fzn_node_auth_t *auth, const uint8_t key[FZN_PUB
 		out[p + 2u * i + 1u] = hex[root[i] & 15u];
 	}
 	out[p + 2u * FZN_PUBKEY_LEN] = '\0';
+}
+
+static int nibble(uint8_t c)
+{
+	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
 static int hex_key(const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN])
@@ -360,7 +460,7 @@ static int guess_refused(const fzn_node_auth_verdict_t *v)
 {
 	return !v->admit && !v->busy
 	       && (!strcmp(v->why, FZN_AUTH_WHY_WRONG) || !strcmp(v->why, FZN_AUTH_WHY_NOBODY)
-	           || !strcmp(v->why, FZN_AUTH_WHY_UNSET));
+	           || !strcmp(v->why, FZN_AUTH_WHY_UNSET) || !strcmp(v->why, FZN_AUTH_WHY_ANEW));
 }
 
 /* ---- the loop's time ---- */
@@ -499,23 +599,32 @@ static int certificate_holder(const fzn_node_auth_t *auth, const uint8_t print[F
 	return 0;
 }
 
-/* A PASSWORD CHECKED, at one cost whatever comes of it: `verifier` NULL for
- * a name with none, `why` then the refusal. 1 when right, else `v` says
- * why not, or `busy`. */
+/* A PASSWORD CHECKED, shown or by its answer to a challenge, at one cost
+ * whatever comes of it: `verifier` NULL for a name with none, `why` then the
+ * refusal. A CHALLENGE is checked by `secret`, its form's, NULL for none; the
+ * verifier still names the counts, so one password has one count however it
+ * is guessed at. 1 when right, else `v` says why not, or `busy`. */
 static int password_right(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
-                          const uint8_t *verifier, size_t len, const char *why, int real,
-                          fzn_node_auth_verdict_t *v)
+                          const uint8_t *verifier, size_t len, const fzn_node_auth_form_t *form,
+                          const uint8_t *secret, const char *why, int real, fzn_node_auth_verdict_t *v)
 {
+	static const uint8_t NOBODYS[FZN_AUTH_FORM_SECRET_MAX];
 	const guess_name_t name = guess_named(auth, v->principal, q->asker, verifier, len);
 	uint64_t began;
 	int right;
 
-	if (locked_out(auth, &name, v) || guess_waits(auth, &name, v)
-	    || !share_open(auth, q, v, &began))
+	if (locked_out(auth, &name, v) || guess_waits(auth, &name, v) || !share_open(auth, q, v, &began))
 		return 0;
-	right = auth->verifier_check
-	        && auth->verifier_check(auth->ctx, verifier, len, q->credential, q->credential_len)
-	        && verifier;
+	if (form) {
+		right = form->check(secret ? secret : NOBODYS, q->challenge, q->credential, v->proof) && secret;
+		v->proof_len = right ? form->proof_len : 0u;
+		if (!right)
+			fzn_wipe(v->proof, sizeof(v->proof));
+	} else {
+		right = auth->verifier_check
+		        && auth->verifier_check(auth->ctx, verifier, len, q->credential, q->credential_len)
+		        && verifier;
+	}
 	share_spend(auth, q, began);
 	if (right) {
 		guess_forget(auth, &name);
@@ -528,15 +637,78 @@ static int password_right(const fzn_node_auth_t *auth, const fzn_node_auth_quest
 	return 0;
 }
 
+/* WHAT `key` HOLDS HERE, opened: 1, or 0 for nothing or one taken away. */
+static int secret_here(const fzn_node_auth_t *auth, const char *key, size_t key_len, uint8_t *value,
+                       size_t *len)
+{
+	*len = 0;
+	return key_len
+	       && (auth->here ? auth->here(auth->ctx, key, key_len, value, len)
+	                      : auth->get(auth->ctx, key, key_len, value, len))
+	       && !(*len == 1u && value[0] == '-');
+}
+
+/* A PRINCIPAL WITH A LOGIN, its password checked by what is kept here. */
+static int kept_right(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                      const fzn_node_auth_form_t *form, fzn_node_auth_verdict_t *v)
+{
+	uint8_t verifier[FZN_SETTING_VALUE_MAX], hex[FZN_SETTING_VALUE_MAX], secret[FZN_AUTH_FORM_SECRET_MAX];
+	size_t len = 0, hex_len = 0, i, key_len;
+	char key[KEY_MAX + 1u];
+	int set, has = 0, right;
+
+	key_len = password_key(auth, v->principal, strlen(v->principal), key);
+	set = secret_here(auth, key, key_len, verifier, &len);
+	if (form) {
+		char id[ID_HEX + 1u];
+
+		has = key_len != 0;
+		if (has) {
+			memcpy(id, key + sizeof(PASSWORD_PREFIX) - 1u, ID_HEX);
+			id[ID_HEX] = '\0';
+			key_len = form_key(form->name, id, key);
+		}
+		has = has && secret_here(auth, key, key_len, hex, &hex_len) && hex_len == 2u * form->secret_len
+		      && form->secret_len <= sizeof(secret);
+		for (i = 0; has && i < form->secret_len; i++) {
+			const int hi = nibble(hex[2u * i]), lo = nibble(hex[2u * i + 1u]);
+
+			has = hi >= 0 && lo >= 0;
+			secret[i] = (uint8_t)(has ? hi << 4 | lo : 0);
+		}
+	}
+	right = password_right(auth, q, set ? verifier : NULL, set ? len : 0u, form, has ? secret : NULL,
+	                       !set                ? FZN_AUTH_WHY_UNSET
+	                       : form && !has      ? FZN_AUTH_WHY_ANEW
+	                                           : FZN_AUTH_WHY_WRONG,
+	                       1, v);
+	fzn_wipe(verifier, sizeof(verifier));
+	fzn_wipe(secret, sizeof(secret));
+	fzn_wipe(hex, sizeof(hex));
+	return right;
+}
+
 static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
                         fzn_node_auth_verdict_t *v)
 {
 	size_t a_len = strlen(q->audience), p_len, value_len = 0, key_len;
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	char key[KEY_MAX + 1u], principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
-	int password = strcmp(q->method, "password") == 0, chained = 0, keyed = !password;
+	const int shown = strcmp(q->method, "password") == 0, answered = strcmp(q->method, "challenge") == 0;
+	int password = shown || answered, chained = 0, keyed = !password;
+	const fzn_node_auth_form_t *form = NULL;
 	uint8_t k[FZN_PUBKEY_LEN];
 
+	/* THE AUDIENCE'S WORD, the same for every name. */
+	if (answered) {
+		form = form_of(auth, q->form);
+		if (!form || q->challenge_len != form->challenge_len || q->credential_len != form->answer_len
+		    || !takes(auth, q->audience, a_len, form->name)) {
+			(void)snprintf(v->principal, sizeof(v->principal), "%s", q->principal);
+			(void)snprintf(v->why, sizeof(v->why), "%s takes no %s answer", q->audience, q->form);
+			return;
+		}
+	}
 	if (password) {
 		(void)snprintf(v->principal, sizeof(v->principal), "%s", q->principal);
 	} else {
@@ -584,7 +756,7 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 		/* NO LOGIN KEPT HERE: an outside authority's, where a consumer
 		 * plugged one in, and only for a principal of its own source:
 		 * `login:alice` taken away here is nobody else's to admit. */
-		if (password && auth->outside && !ours(q->principal)) {
+		if (shown && auth->outside && !ours(q->principal)) {
 			fzn_node_auth_verdict_t got;
 			uint64_t began;
 			int known;
@@ -607,7 +779,7 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 			}
 		}
 		if (password)
-			(void)password_right(auth, q, NULL, 0, FZN_AUTH_WHY_NOBODY, 0, v);
+			(void)password_right(auth, q, NULL, 0, form, NULL, FZN_AUTH_WHY_NOBODY, 0, v);
 		else
 			refuse(v, FZN_AUTH_WHY_NOBODY);
 		return;
@@ -619,22 +791,8 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 		v->admit = 1;
 		return;
 	}
-	{
-		uint8_t verifier[FZN_SETTING_VALUE_MAX];
-		size_t verifier_len = 0;
-		int set;
-
-		key_len = password_key(auth, v->principal, p_len, key);
-		/* AS IT STANDS HERE, stage 5: opened where it was sealed to this
-		 * host, the estate's otherwise; `-` is a password taken away. */
-		set = key_len
-		      && (auth->here ? auth->here(auth->ctx, key, key_len, verifier, &verifier_len)
-		                     : auth->get(auth->ctx, key, key_len, verifier, &verifier_len))
-		      && !(verifier_len == 1u && verifier[0] == '-');
-		if (!password_right(auth, q, set ? verifier : NULL, set ? verifier_len : 0u,
-		                    set ? FZN_AUTH_WHY_WRONG : FZN_AUTH_WHY_UNSET, 1, v))
-			return;
-	}
+	if (!kept_right(auth, q, form, v))
+		return;
 	v->admit = 1;
 }
 
@@ -663,7 +821,16 @@ static int question_ok(const fzn_node_auth_t *auth, const fzn_node_auth_question
 		return 0;
 	if (strcmp(q->method, "password") == 0)
 		return fzn_node_auth_principal_ok(q->principal, strlen(q->principal));
+	if (strcmp(q->method, "challenge") == 0)
+		return fzn_node_auth_principal_ok(q->principal, strlen(q->principal)) && q->form && q->challenge
+		       && word_ok(q->form, strlen(q->form), FZN_AUTH_FORM_MAX) && q->credential;
 	return strcmp(q->method, "key") == 0 || strcmp(q->method, "certificate") == 0;
+}
+
+/* WHETHER A PASSWORD PROVES IT, shown or not: its authorities' to check. */
+static int by_password(const fzn_node_auth_question_t *q)
+{
+	return strcmp(q->method, "password") == 0 || strcmp(q->method, "challenge") == 0;
 }
 
 static void decide_local(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
@@ -788,7 +955,7 @@ static void refuse_unasked(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 	(void)snprintf(v->audience, sizeof(v->audience), "%s", q->audience);
 	if (auth->self)
 		memcpy(v->decider, auth->self, FZN_PUBKEY_LEN);
-	if (strcmp(q->method, "password") == 0)
+	if (by_password(q))
 		(void)snprintf(v->principal, sizeof(v->principal), "%s", q->principal);
 	else if (strcmp(q->method, "key") == 0 && q->credential_len == FZN_PUBKEY_LEN)
 		key_principal(auth, q->credential, v->principal);
@@ -831,7 +998,7 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 {
 	fzn_node_auth_verdict_t got, first_admit, first_refuse, first_busy;
 	size_t i, admits = 0, refusals = 0, answered = 0;
-	const int password = strcmp(q->method, "password") == 0;
+	const int password = by_password(q);
 	int can_check, counted = 0, wrong = 0, ended = 0;
 	fzn_cap_id_t may_answer;
 
@@ -872,7 +1039,8 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 			/* NOT WHERE THE DECIDER HAS NO PASSWORD: one just made an
 			 * authority may not be sealed it yet, and who typed the right
 			 * one would be kept waiting here after it was. */
-			wrong |= guess_refused(&got) && strcmp(got.why, FZN_AUTH_WHY_UNSET) != 0;
+			wrong |= guess_refused(&got) && strcmp(got.why, FZN_AUTH_WHY_UNSET) != 0
+			         && strcmp(got.why, FZN_AUTH_WHY_ANEW) != 0;
 		}
 		if (got.busy) {
 			if (!first_busy.busy || got.busy < first_busy.busy)
@@ -948,15 +1116,18 @@ int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_
 		return 0;
 	memcpy(audience, w, w_len);
 	audience[w_len] = '\0';
-	return deciders_of(auth, audience, m_len == 8u && !memcmp(m, "password", 8u), hosts, &n, &k)
+	return deciders_of(auth, audience,
+	                   (m_len == 8u && !memcmp(m, "password", 8u))
+	                           || (m_len == 9u && !memcmp(m, "challenge", 9u)),
+	                   hosts, &n, &k)
 	       && n != LOCAL;
 }
 
 int fzn_node_auth_secret_key(const uint8_t *key, size_t len)
 {
-	const size_t p = sizeof(PASSWORD_PREFIX) - 1u;
+	const size_t p = sizeof(PASSWORD_PREFIX) - 1u, f = sizeof(FORM_PREFIX) - 1u;
 
-	return key && len >= p && memcmp(key, PASSWORD_PREFIX, p) == 0;
+	return key && ((len >= p && !memcmp(key, PASSWORD_PREFIX, p)) || (len >= f && !memcmp(key, FORM_PREFIX, f)));
 }
 
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
@@ -967,7 +1138,7 @@ int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_questi
 
 	if (!question_ok(auth, q) || !v)
 		return 0;
-	if (!deciders_of(auth, q->audience, strcmp(q->method, "password") == 0, hosts, &n, &k)) {
+	if (!deciders_of(auth, q->audience, by_password(q), hosts, &n, &k)) {
 		refuse_unasked(auth, q, v);
 		(void)snprintf(v->why, sizeof(v->why), "auth/decide is out of shape");
 	} else if (k > n && n != LOCAL) {
@@ -1006,7 +1177,7 @@ static int word_text(const uint8_t *w, size_t n, char *out, size_t cap, size_t *
 	return memchr(out, '\0', *len) == NULL;
 }
 
-static size_t say_verdict(const fzn_node_auth_verdict_t *v, char *reply, size_t cap)
+static size_t say_verdict(const fzn_node_auth_verdict_t *v, int challenged, char *reply, size_t cap)
 {
 	static const char hex[] = "0123456789abcdef";
 	char decider[2u * FZN_PUBKEY_LEN + 1u], esc[3u * FZN_AUTH_PRINCIPAL_MAX + 1u],
@@ -1032,85 +1203,117 @@ static size_t say_verdict(const fzn_node_auth_verdict_t *v, char *reply, size_t 
 	(void)fzn_escape((const uint8_t *)v->attributes, strlen(v->attributes), more,
 	                 sizeof(more) - 1u, &w);
 	more[w] = '\0';
+	if (challenged) {
+		char proof[2u * FZN_AUTH_PROOF_MAX + 1u] = "-";
+
+		for (i = 0; i < v->proof_len && i < FZN_AUTH_PROOF_MAX; i++)
+			(void)snprintf(proof + 2u * i, 3u, "%02x", v->proof[i]);
+		w = REPLY("ok admit %s %s %s %s %s\n", esc, v->source, decider, w ? more : "-", proof);
+		fzn_wipe(proof, sizeof(proof));
+		return w;
+	}
 	return REPLY("ok admit %s %s %s %s\n", esc, v->source, decider, w ? more : "-");
 }
 
-/* A QUESTION'S WORDS, read into `qs`'s storage: 1, or 0. */
-typedef struct question_store {
-	char audience[FZN_AUTH_AUDIENCE_MAX + 1u], method[16], principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
-	uint8_t password[FZN_AUTH_PASSWORD_MAX + 1u], key[FZN_PUBKEY_LEN];
-	fzn_node_auth_question_t q;
-} question_store_t;
-
-static int parse_question(const uint8_t *at, size_t left, question_store_t *qs)
+/* `n` hex digits, at most `max` bytes' worth, into `out`: 1, or 0. */
+static int word_hex(const uint8_t *w, size_t n, uint8_t *out, size_t max, size_t *len)
 {
-	const uint8_t *w;
-	size_t n, len = 0;
+	size_t i;
 
-	memset(qs, 0, sizeof(*qs));
+	if (!n || n % 2u || n / 2u > max)
+		return 0;
+	for (i = 0; i < n; i += 2u) {
+		const int hi = nibble(w[i]), lo = nibble(w[i + 1u]);
+
+		if (hi < 0 || lo < 0)
+			return 0;
+		out[i / 2u] = (uint8_t)(hi << 4 | lo);
+	}
+	*len = n / 2u;
+	return 1;
+}
+
+/* A QUESTION'S WORDS, as `ask login` is typed: 1, or 0. */
+static int parse_question(const uint8_t *at, size_t left, fzn_node_auth_asked_t *a)
+{
+	static const char *const METHODS[] = { "password", "challenge", "key", "certificate" };
+	const uint8_t *w;
+	size_t n, i, len = 0;
+
+	memset(a, 0, sizeof(*a));
 	if (!next_word(&at, &left, &w, &n) || !fzn_node_auth_audience_ok((const char *)w, n))
 		return 0;
-	memcpy(qs->audience, w, n);
-	if (!next_word(&at, &left, &w, &n) || n >= sizeof(qs->method))
+	memcpy(a->audience, w, n);
+	if (!next_word(&at, &left, &w, &n))
 		return 0;
-	memcpy(qs->method, w, n);
-	qs->q.audience = qs->audience;
-	qs->q.method = qs->method;
-	if (strcmp(qs->method, "password") == 0) {
-		if (!next_word(&at, &left, &w, &n)
-		    || !word_text(w, n, qs->principal, sizeof(qs->principal), &len)
-		    || !fzn_node_auth_principal_ok(qs->principal, len) || !next_word(&at, &left, &w, &n)
-		    || !fzn_unescape(w, n, qs->password, FZN_AUTH_PASSWORD_MAX, &len) || left)
-			return 0;
-		qs->q.principal = qs->principal;
-		qs->q.credential = qs->password;
-		qs->q.credential_len = len;
-		return 1;
+	for (i = 0; i < 4u; i++)
+		if (strlen(METHODS[i]) == n && !memcmp(METHODS[i], w, n))
+			a->q.method = METHODS[i];
+	if (!a->q.method)
+		return 0;
+	a->q.audience = a->audience;
+	a->q.principal = a->principal;
+	a->q.credential = a->credential;
+	if (!by_password(&a->q)) {
+		a->q.credential_len = FZN_PUBKEY_LEN;
+		return next_word(&at, &left, &w, &n) && hex_key(w, n, a->credential) && !left;
 	}
-	if (strcmp(qs->method, "key") == 0 || strcmp(qs->method, "certificate") == 0) {
-		if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, qs->key) || left)
-			return 0;
-		qs->q.principal = "";
-		qs->q.credential = qs->key;
-		qs->q.credential_len = sizeof(qs->key);
-		return 1;
-	}
-	return 0;
+	if (!next_word(&at, &left, &w, &n) || !word_text(w, n, a->principal, sizeof(a->principal), &len)
+	    || !fzn_node_auth_principal_ok(a->principal, len))
+		return 0;
+	if (strcmp(a->q.method, "password") == 0)
+		return next_word(&at, &left, &w, &n)
+		       && fzn_unescape(w, n, a->credential, FZN_AUTH_PASSWORD_MAX, &a->q.credential_len) && !left;
+	if (!next_word(&at, &left, &w, &n) || !word_ok((const char *)w, n, FZN_AUTH_FORM_MAX))
+		return 0;
+	memcpy(a->form, w, n);
+	a->q.form = a->form;
+	a->q.challenge = a->challenge;
+	return next_word(&at, &left, &w, &n)
+	       && word_hex(w, n, a->challenge, sizeof(a->challenge), &a->q.challenge_len)
+	       && next_word(&at, &left, &w, &n)
+	       && word_hex(w, n, a->credential, FZN_AUTH_ANSWER_MAX, &a->q.credential_len) && !left;
 }
 
 static size_t ask_login(const fzn_node_auth_t *auth, const uint8_t *at, size_t left, char *reply,
                         size_t cap)
 {
 	static const char USAGE[] = "malformed ask login AUDIENCE password PRINCIPAL PASSWORD, or "
+	                            "ask login AUDIENCE challenge PRINCIPAL FORM CHALLENGE ANSWER, or "
 	                            "ask login AUDIENCE key KEYHEX, or "
 	                            "ask login AUDIENCE certificate SHA256\n";
-	question_store_t qs;
+	fzn_node_auth_asked_t asked;
 	fzn_node_auth_verdict_t v;
-	int ok = parse_question(at, left, &qs) && fzn_node_auth_decide(auth, &qs.q, &v);
+	const int ok = parse_question(at, left, &asked) && fzn_node_auth_decide(auth, &asked.q, &v),
+	          challenged = ok && strcmp(asked.q.method, "challenge") == 0;
+	size_t n;
 
-	fzn_wipe(&qs, sizeof(qs));
+	fzn_wipe(&asked, sizeof(asked));
 	if (!ok)
 		return REPLY("%s", USAGE);
-	return say_verdict(&v, reply, cap);
+	n = say_verdict(&v, challenged, reply, cap);
+	fzn_wipe(v.proof, sizeof(v.proof));
+	return n;
 }
 
 size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t asker[FZN_PUBKEY_LEN],
-                            const uint8_t *args, size_t len, char *out, size_t cap)
+                            const uint8_t *args, size_t len, uint8_t *out, size_t cap)
 {
-	question_store_t qs;
+	fzn_node_auth_asked_t asked;
 	fzn_node_auth_verdict_t v;
-	int ok = auth && args && out && parse_question(args, len, &qs);
+	int ok = auth && args && out && fzn_node_auth_question_read(args, len, &asked);
 	size_t n;
 
-	if (ok) {
-		qs.q.asker = asker;
-		ok = fzn_node_auth_decide_here(auth, &qs.q, &v);
-	}
-	fzn_wipe(&qs, sizeof(qs));
 	if (!ok)
 		return 0;
-	n = say_verdict(&v, out, cap);
-	return n < cap ? n : 0u;
+	asked.q.asker = asker;
+	ok = fzn_node_auth_decide_here(auth, &asked.q, &v);
+	fzn_wipe(&asked, sizeof(asked));
+	if (!ok)
+		return 0;
+	n = fzn_node_auth_verdict_write(&v, out, cap);
+	fzn_wipe(v.proof, sizeof(v.proof));
+	return n;
 }
 
 size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *q, char *out, size_t cap)
@@ -1185,59 +1388,6 @@ int fzn_node_auth_outside_read(const uint8_t *answer, size_t len, fzn_node_auth_
 	v->admit = admit;
 	memcpy(admit ? v->attributes : v->why, answer, len);
 	(admit ? v->attributes : v->why)[len] = '\0';
-	return 1;
-}
-
-int fzn_node_auth_verdict_read(const char *line, size_t len, fzn_node_auth_verdict_t *v)
-{
-	const uint8_t *at = (const uint8_t *)line, *w;
-	size_t left = len, n, got = 0;
-	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
-
-	if (!line || !v)
-		return 0;
-	while (left && (at[left - 1u] == '\n' || at[left - 1u] == '\r'))
-		left--;
-	memcpy(audience, v->audience, sizeof(audience));
-	audience[sizeof(audience) - 1u] = '\0';
-	memset(v, 0, sizeof(*v));
-	memcpy(v->audience, audience, sizeof(audience));
-	if (!next_word(&at, &left, &w, &n) || n != 2u || memcmp(w, "ok", 2u) != 0
-	    || !next_word(&at, &left, &w, &n))
-		return 0;
-	if (n == 6u && !memcmp(w, "refuse", 6u)) {
-		if (!next_word(&at, &left, &w, &n))
-			return 0;
-		if (!(n == 1u && w[0] == '-')
-		    && !word_text(w, n, v->why, sizeof(v->why), &got))
-			return 0;
-		return next_word(&at, &left, &w, &n) && hex_key(w, n, v->decider) && !left;
-	}
-	if (n == 4u && !memcmp(w, "busy", 4u)) {
-		size_t i;
-
-		if (!next_word(&at, &left, &w, &n) || n > 6u)
-			return 0;
-		for (i = 0; i < n; i++) {
-			if (w[i] < '0' || w[i] > '9')
-				return 0;
-			v->busy = v->busy * 10u + (uint32_t)(w[i] - '0');
-		}
-		return v->busy && next_word(&at, &left, &w, &n) && hex_key(w, n, v->decider) && !left;
-	}
-	if (n != 5u || memcmp(w, "admit", 5u) != 0 || !next_word(&at, &left, &w, &n)
-	    || !word_text(w, n, v->principal, sizeof(v->principal), &got)
-	    || !fzn_node_auth_principal_ok(v->principal, got) || !next_word(&at, &left, &w, &n)
-	    || n >= sizeof(v->source))
-		return 0;
-	memcpy(v->source, w, n);
-	v->source[n] = '\0';
-	if (!next_word(&at, &left, &w, &n) || !hex_key(w, n, v->decider)
-	    || !next_word(&at, &left, &w, &n) || left)
-		return 0;
-	if (!(n == 1u && w[0] == '-') && !word_text(w, n, v->attributes, sizeof(v->attributes), &got))
-		return 0;
-	v->admit = 1;
 	return 1;
 }
 
@@ -1382,12 +1532,57 @@ usage:
 	                 : "malformed remove login AUDIENCE PRINCIPAL\n");
 }
 
+/* EVERY FORM'S SECRET of the password `key` (`auth/password/ID`) taken away:
+ * NULL, or why not. Before a new password too, so no old one answers a
+ * challenge after it. */
+static const char *forms_cleared(const fzn_node_auth_t *auth, const char *key)
+{
+	char of[KEY_MAX + 1u];
+	const char *why = NULL;
+	size_t i, n;
+
+	for (i = 0; !why && auth->unseal && i < auth->n_forms; i++)
+		if ((n = form_key(auth->forms[i]->name, key + sizeof(PASSWORD_PREFIX) - 1u, of)) != 0)
+			why = auth->unseal(auth->ctx, of, n);
+	return why;
+}
+
+/* THE SECRETS of a password just set, for each form an audience of the
+ * principal's takes: NULL, or why not. */
+static const char *forms_kept(const fzn_node_auth_t *auth, const char *key, const uint8_t *password,
+                              size_t len)
+{
+	static const char hex[] = "0123456789abcdef";
+	const char *id = key + sizeof(PASSWORD_PREFIX) - 1u, *why = NULL;
+	uint8_t secret[FZN_AUTH_FORM_SECRET_MAX];
+	char said[2u * FZN_AUTH_FORM_SECRET_MAX], of[KEY_MAX + 1u];
+	size_t i, j, n;
+
+	for (i = 0; !why && i < auth->n_forms; i++) {
+		const fzn_node_auth_form_t *f = auth->forms[i];
+
+		if (f->secret_len > sizeof(secret) || !form_wanted(auth, id, f->name)
+		    || !(n = form_key(f->name, id, of)) || !f->secret(password, len, secret))
+			continue;
+		for (j = 0; j < f->secret_len; j++) {
+			said[2u * j] = hex[secret[j] >> 4];
+			said[2u * j + 1u] = hex[secret[j] & 15u];
+		}
+		why = auth->seal(auth->ctx, of, n, (const uint8_t *)said, 2u * f->secret_len);
+	}
+	fzn_wipe(secret, sizeof(secret));
+	fzn_wipe(said, sizeof(said));
+	return why;
+}
+
 /* A PASSWORD TAKEN AWAY from every authority, and the estate's own cell
  * where one was kept in the clear: NULL, or why not. */
 static const char *password_cleared(const fzn_node_auth_t *auth, const char *key, size_t key_len)
 {
-	const char *why = auth->unseal ? auth->unseal(auth->ctx, key, key_len) : NULL;
+	const char *why = forms_cleared(auth, key);
 
+	if (!why && auth->unseal)
+		why = auth->unseal(auth->ctx, key, key_len);
 	if (why)
 		return why;
 	return auth->put ? auth->put(auth->ctx, key, key_len, 0, NULL, 0) : "this host keeps no logins";
@@ -1429,17 +1624,22 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 	v_len = auth->verifier_make ? auth->verifier_make(auth->ctx, password, p_len, verifier,
 	                                                  sizeof(verifier))
 	                            : 0u;
-	fzn_wipe(password, sizeof(password));
-	if (!v_len || v_len > sizeof(verifier))
+	if (!v_len || v_len > sizeof(verifier)) {
+		fzn_wipe(password, sizeof(password));
 		return REPLY("error no verifier could be made\n");
+	}
 	/* SEALED TO ITS AUTHORITIES, then the estate's own cell cleared, where
 	 * one was kept in the clear: no other host holds a verifier. */
 	{
-		const char *why = auth->seal ? auth->seal(auth->ctx, key, key_len, (const uint8_t *)verifier,
-		                                          v_len)
+		const char *why = auth->seal ? forms_cleared(auth, key)
 		                             : "this host seals nothing, so it keeps no password";
 
+		if (!why)
+			why = auth->seal(auth->ctx, key, key_len, (const uint8_t *)verifier, v_len);
+		if (!why)
+			why = forms_kept(auth, key, password, p_len);
 		fzn_wipe(verifier, sizeof(verifier));
+		fzn_wipe(password, sizeof(password));
 		if (why)
 			return REPLY("error %s\n", why);
 	}

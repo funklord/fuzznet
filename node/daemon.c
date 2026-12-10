@@ -157,6 +157,7 @@
 #include "meter.h"
 #include "schema.h"
 #include "auth.h"
+#include "challenge_mschap.h"
 #include "password_monocypher.h"
 #include "permit.h"
 #include "../fault/fault.h"
@@ -11757,6 +11758,7 @@ static int auth_group_is(const uint8_t group[FZN_SUBJECT_LEN])
 static struct auth_login {
 	uint8_t id[AUTH_ID_LEN];
 	fzn_cap_id_t answers;
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 } *auth_logins;
 static size_t n_auth_logins, auth_logins_cap;
 static int auth_logins_short;
@@ -11778,6 +11780,8 @@ static void auth_login_seen(void *ctx, const char *key, size_t key_len, const ui
 		return;
 	}
 	memcpy(auth_logins[n_auth_logins].id, key + key_len - AUTH_ID_LEN, AUTH_ID_LEN);
+	memcpy(auth_logins[n_auth_logins].audience, key + head, key_len - head - 1u - AUTH_ID_LEN);
+	auth_logins[n_auth_logins].audience[key_len - head - 1u - AUTH_ID_LEN] = '\0';
 	auth_logins[n_auth_logins++].answers = answers;
 }
 
@@ -11799,16 +11803,19 @@ static int host_stands(const uint8_t host[FZN_PUBKEY_LEN])
 }
 
 /* WHETHER `host` IS AN AUTHORITY for the login `key` ends in, by
- * `auth_logins` as last read. */
-static int auth_authority(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *key, size_t key_len)
+ * `auth_logins` as last read, to an audience that wants that secret. A host
+ * NULL: whether any would be. */
+static int auth_authority(const uint8_t *host, const uint8_t *key, size_t key_len)
 {
 	size_t i;
 
-	if (!key || key_len < AUTH_ID_LEN || !host_stands(host))
+	if (!key || key_len < AUTH_ID_LEN || (host && !host_stands(host)))
 		return 0;
 	for (i = 0; i < n_auth_logins; i++)
 		if (!memcmp(auth_logins[i].id, key + key_len - AUTH_ID_LEN, AUTH_ID_LEN)
-		    && fzn_node_apply_holds(&node_apply, host, &auth_logins[i].answers))
+		    && fzn_node_auth_secret_wanted(&node_auth, auth_logins[i].audience,
+		                                   strlen(auth_logins[i].audience), key, key_len)
+		    && (!host || fzn_node_apply_holds(&node_apply, host, &auth_logins[i].answers)))
 			return 1;
 	return 0;
 }
@@ -12268,6 +12275,17 @@ static void sealed_tick(void)
 		    || copy_rank < own_rank
 		    || !(value_len = unseal_here(NULL, boxed, boxed_len, value, sizeof(value))))
 			continue;
+		/* A FORM NO AUDIENCE OF THEIRS TAKES NOW, sec 1753: its secret goes
+		 * everywhere, the copies it would be sealed from again with it. */
+		if (auth_group_is(group) && now > began + 300u) {
+			const size_t k_len = rest - (size_t)(slash - k) - 1u;
+
+			if (auth_id_kept(slash + 1, k_len) && !auth_authority(NULL, slash + 1, k_len)) {
+				fzn_wipe(value, sizeof(value));
+				(void)auth_unseal(NULL, (const char *)(slash + 1), k_len);
+				continue;
+			}
+		}
 		if (copy_handed_on((const uint8_t (*)[FZN_PUBKEY_LEN])hosts, (size_t)count,
 		                   sealed_copies[c].key, sealed_copies[c].key_len, value, value_len,
 		                   own_rank, 0))
@@ -22648,8 +22666,11 @@ static size_t auth_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 	(void)peer;
 	if (!node_auth.get)
 		return 0;
-	return fzn_node_auth_answer(&node_auth, caller, args, args_len, (char *)answer, cap);
+	return fzn_node_auth_answer(&node_auth, caller, args, args_len, answer, cap);
 }
+
+/* THE WAYS A CHALLENGE MAY BE ANSWERED, sec 1753. */
+static const fzn_node_auth_form_t *const AUTH_FORMS[] = { &fzn_challenge_mschap };
 
 static const fzn_daemon_procedure_t builtin_procedures[] = {
 	{ "events", events_call, NULL },
@@ -27019,7 +27040,7 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
                       const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v)
 {
 	static uint8_t got[FZND_CALL_ANSWER_MAX + 3u];
-	char line[FZN_REQUEST_MAX];
+	uint8_t question[FZN_AUTH_WIRE_MAX];
 	size_t i, len, n = 0, away;
 	unsigned status;
 	int ok;
@@ -27038,13 +27059,12 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 	away = call_memory_of(host);
 	if (call_memory[away].away && mono_ms() - call_memory[away].away < CALL_AWAY_MS)
 		return 0;
-	len = fzn_node_auth_question_line(q, line, sizeof(line));
+	len = fzn_node_auth_question_write(q, question, sizeof(question));
 	if (!len)
 		return 0;
-	status = call_pull(i, (const uint8_t *)"auth", 4u, (const uint8_t *)line, len, got,
-	                   sizeof(got), &n);
-	ok = status == FZN_RRPC_OK && n > 3u && fzn_node_auth_verdict_read((const char *)got + 3, n - 3u, v);
-	fzn_wipe(line, sizeof(line));
+	status = call_pull(i, (const uint8_t *)"auth", 4u, question, len, got, sizeof(got), &n);
+	ok = status == FZN_RRPC_OK && n > 3u && fzn_node_auth_verdict_read(got + 3, n - 3u, v);
+	fzn_wipe(question, sizeof(question));
 	fzn_wipe(got, sizeof(got));
 	return ok;
 }
@@ -32397,6 +32417,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.heard_ms = &auth_heard_ms;
 				node_auth.seal = auth_seal;
 				node_auth.unseal = auth_unseal;
+				node_auth.forms = AUTH_FORMS;
+				node_auth.n_forms = sizeof(AUTH_FORMS) / sizeof(AUTH_FORMS[0]);
 				node_auth.authorities = auth_authorities;
 				node_settings.withheld = auth_withheld;
 				node_auth.outside = auth_outside;

@@ -1,0 +1,119 @@
+# situ capability map v1
+# schema: login_wire.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct admit size=40..356 mutate=Shifting address=Unstable atomic=NonAtomic
+  admit.principal_len                    offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  admit.principal                        offset=AbsoluteStatic(0x01) size=Bounded(3, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  admit.source_len                       offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  admit.source                           offset=Dynamic size=Bounded(1, 15) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  admit.decider                          offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  admit.attributes_len                   offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  admit.attributes                       offset=Dynamic size=Bounded(0, 160) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  admit.proof_len                        offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  admit.proof                            offset=Dynamic size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+
+struct busy size=34 repr=ValueConverted atomic=NonAtomic
+  busy.seconds                           offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  busy.decider                           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+
+struct challenge size=10..254 mutate=Shifting address=Unstable
+  challenge.principal_len                offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  challenge.principal                    offset=AbsoluteStatic(0x01) size=Bounded(3, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  challenge.form_len                     offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  challenge.form                         offset=Dynamic size=Bounded(1, 9) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  challenge.challenge_len                offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  challenge.challenge                    offset=Dynamic size=Bounded(1, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  challenge.answer_len                   offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  challenge.answer                       offset=Dynamic size=Bounded(1, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+
+struct message size=10..357 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  message.op                             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  message.body                           offset=AbsoluteStatic(0x01) size=Bounded(9, 356) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.question                  offset=AbsoluteStatic(0x01) size=Bounded(9, 272) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.question.audience_len     offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.question.audience         offset=AbsoluteStatic(0x02) size=Bounded(1, 16) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.question.method           offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.question.by               offset=Dynamic size=Bounded(6, 254) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.question.by.password      offset=Dynamic size=Bounded(6, 243) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.question.by.password.principal_len offset=FrameStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  message.body.question.by.password.principal offset=FrameStatic(0x02) size=Bounded(3, 113) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
+  message.body.question.by.password.password_len offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.question.by.password.password offset=Dynamic size=Bounded(1, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.question.by.key           offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  message.body.question.by.key.key       offset=FrameStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  message.body.question.by.certificate   offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  message.body.question.by.certificate.key offset=FrameStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  message.body.question.by.challenge     offset=Dynamic size=Bounded(10, 254) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.question.by.challenge.principal_len offset=FrameStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  message.body.question.by.challenge.principal offset=FrameStatic(0x02) size=Bounded(3, 113) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
+  message.body.question.by.challenge.form_len offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.question.by.challenge.form offset=Dynamic size=Bounded(1, 9) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.question.by.challenge.challenge_len offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.question.by.challenge.challenge offset=Dynamic size=Bounded(1, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.question.by.challenge.answer_len offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.question.by.challenge.answer offset=Dynamic size=Bounded(1, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.admit                     offset=AbsoluteStatic(0x01) size=Bounded(40, 356) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.admit.principal_len       offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.admit.principal           offset=AbsoluteStatic(0x02) size=Bounded(3, 113) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.admit.source_len          offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.admit.source              offset=Dynamic size=Bounded(1, 15) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.admit.decider             offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  message.body.admit.attributes_len      offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.admit.attributes          offset=Dynamic size=Bounded(0, 160) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.admit.proof_len           offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.admit.proof               offset=Dynamic size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.refuse                    offset=AbsoluteStatic(0x01) size=Bounded(33, 129) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.refuse.why_len            offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.refuse.why                offset=AbsoluteStatic(0x02) size=Bounded(0, 96) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.refuse.decider            offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  message.body.busy                      offset=AbsoluteStatic(0x01) size=Fixed(34) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.busy.seconds              offset=AbsoluteStatic(0x01) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.busy.decider              offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+
+struct password size=6..243 mutate=Shifting address=Unstable
+  password.principal_len                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  password.principal                     offset=AbsoluteStatic(0x01) size=Bounded(3, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  password.password_len                  offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  password.password                      offset=Dynamic size=Bounded(1, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+
+struct proved size=32 atomic=NonAtomic
+  proved.key                             offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct question size=9..272 mutate=Shifting address=Unstable atomic=NonAtomic
+  question.audience_len                  offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  question.audience                      offset=AbsoluteStatic(0x01) size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  question.method                        offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  question.by                            offset=Dynamic size=Bounded(6, 254) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  question.by.password                   offset=Dynamic size=Bounded(6, 243) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  question.by.password.principal_len     offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  question.by.password.principal         offset=FrameStatic(0x01) size=Bounded(3, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
+  question.by.password.password_len      offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  question.by.password.password          offset=Dynamic size=Bounded(1, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  question.by.key                        offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  question.by.key.key                    offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  question.by.certificate                offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  question.by.certificate.key            offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  question.by.challenge                  offset=Dynamic size=Bounded(10, 254) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  question.by.challenge.principal_len    offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  question.by.challenge.principal        offset=FrameStatic(0x01) size=Bounded(3, 113) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
+  question.by.challenge.form_len         offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  question.by.challenge.form             offset=Dynamic size=Bounded(1, 9) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  question.by.challenge.challenge_len    offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  question.by.challenge.challenge        offset=Dynamic size=Bounded(1, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  question.by.challenge.answer_len       offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  question.by.challenge.answer           offset=Dynamic size=Bounded(1, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+
+struct refuse size=33..129 mutate=Shifting address=Unstable atomic=NonAtomic
+  refuse.why_len                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  refuse.why                             offset=AbsoluteStatic(0x01) size=Bounded(0, 96) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  refuse.decider                         offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable

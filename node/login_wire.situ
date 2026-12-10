@@ -1,0 +1,104 @@
+// Somebody asks to log in, asked of the host that decides, and its answer:
+// project.md secs 1737 and 1753, the `auth` procedure's arguments and its
+// answer. One shape for every way of proving who one is: shown a password,
+// answering a challenge, or a key or a certificate whose holder proved
+// itself where its TLS ended. One datagram each way.
+//
+// What the schema cannot say and the reader checks: an audience, a
+// principal, a form and a source are spelled as node/auth.h says; and the
+// host asking is whoever the session proved, named in no field here.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	question = 1,
+	admit    = 2, // let in
+	refuse   = 3, // not
+	busy     = 4, // not decided: ask again
+	default  = error,
+}
+
+enum method : u8 {
+	password    = 1,
+	key         = 2,
+	certificate = 3,
+	challenge   = 4,
+	default     = error,
+}
+
+struct password {
+	u8 principal_len [min = 3, max = 113];
+	u8 principal[principal_len];
+	u8 password_len [min = 1, max = 128];
+	u8 password[password_len];
+}
+
+// A key, or a certificate's SHA-256.
+struct proved {
+	u8 key[32];
+}
+
+// FORM how the device answers (`mschap`), CHALLENGE what it was asked and
+// ANSWER what it said. The password is in none of them.
+struct challenge {
+	u8 principal_len [min = 3, max = 113];
+	u8 principal[principal_len];
+	u8 form_len [min = 1, max = 9];
+	u8 form[form_len];
+	u8 challenge_len [min = 1, max = 64];
+	u8 challenge[challenge_len];
+	u8 answer_len [min = 1, max = 64];
+	u8 answer[answer_len];
+}
+
+struct question {
+	u8     audience_len [min = 1, max = 16];
+	u8     audience[audience_len];
+	method method;
+
+	variant by switch (method) {
+		case method.password:    password  password;
+		case method.key:         proved    key;
+		case method.certificate: proved    certificate;
+		case method.challenge:   challenge challenge;
+		default: error;
+	}
+}
+
+// PROOF shows the device in turn that its password is known, where a
+// challenge's form has one; empty otherwise.
+struct admit {
+	u8 principal_len [min = 3, max = 113];
+	u8 principal[principal_len];
+	u8 source_len [min = 1, max = 15];
+	u8 source[source_len];
+	u8 decider[32];
+	u8 attributes_len [max = 160];
+	u8 attributes[attributes_len];
+	u8 proof_len [max = 32];
+	u8 proof[proof_len];
+}
+
+struct refuse {
+	u8 why_len [max = 96];
+	u8 why[why_len];
+	u8 decider[32];
+}
+
+struct busy {
+	u16 seconds [min = 1];
+	u8  decider[32];
+}
+
+struct message {
+	op op;
+
+	variant body switch (op) {
+		case op.question: question question;
+		case op.admit:    admit    admit;
+		case op.refuse:   refuse   refuse;
+		case op.busy:     busy     busy;
+		default: error;
+	}
+}

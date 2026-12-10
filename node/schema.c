@@ -222,6 +222,31 @@ static const char *decide_check(const uint8_t *value, size_t len)
 	return group || keys ? NULL : why;
 }
 
+/* `auth/method/AUDIENCE`, sec 1753: the challenge forms an audience takes. */
+static const char *method_check(const uint8_t *value, size_t len)
+{
+	static const char why[] = "the forms' names apart by single spaces, each once: mschap";
+	size_t at = 0, end, i, had;
+
+	if (!value || !len)
+		return why;
+	for (; at <= len; at = end + 1u) {
+		for (end = at; end < len && value[end] != ' '; end++)
+			if (!((value[end] >= 'a' && value[end] <= 'z') || (value[end] >= '0' && value[end] <= '9')
+			      || value[end] == '-'))
+				return why;
+		if (end == at || end - at > 9u)
+			return why;
+		for (i = 0; i < at; i = had + 1u) {
+			for (had = i; value[had] != ' '; had++)
+				;
+			if (had - i == end - at && !memcmp(value + i, value + at, end - at))
+				return why;
+		}
+	}
+	return NULL;
+}
+
 /* THE HAND-ONLY CHECKS, by key: the grammars the registry types as
  * printable text of their bounds (sec 1330), attached to its rows here. */
 static const struct {
@@ -233,7 +258,7 @@ static const struct {
 	{ "local/events", events_permit_check }, { "group/member", member_check },
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
-	{ "auth/decide", decide_check },
+	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 };
 
 /* A REGISTRY CELL'S TYPE, by situ's name for it (situ 7febf9ed): a cell

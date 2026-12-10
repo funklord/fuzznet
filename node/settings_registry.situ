@@ -140,6 +140,10 @@ registry node {
 		"how long after its deciders last answered a host decides a login from its own copy, so how late a login taken away may still let somebody in; 0s, never (sec 1737)";
 	"auth/certificate/" : text [min_size = 1, max_size = 256, scope = estate, display = verb]
 		"whose a certificate is, and the device it is on, by `set login-certificate` (sec 1737)";
+	"auth/method/" : text [min_size = 1, max_size = 64, scope = estate, display = advanced]
+		"which other ways of proving a password an audience takes, by its name: mschap, for older phones and VPNs, whose stored secret is worth the password itself to whoever steals it; unset, none, and none is stored (sec 1753)";
+	"auth/form/" : text [min_size = 1, max_size = 256, scope = host, display = verb]
+		"what a login's password is proved by in another way, sealed to the hosts given `grant auth`, by `set login-password` (sec 1753)";
 	"auth/password/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
 		"a login's password as a verifier, sealed to the hosts given `grant auth`, by `set login-password` (secs 1737, 1752)";
 	"host/name" : text [min_size = 1, max_size = 32, scope = host]

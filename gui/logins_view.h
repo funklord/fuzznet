@@ -58,6 +58,9 @@ public:
 	void choose_device(int row);
 	bool remove_device();
 	bool try_login();
+	/* OLDER DEVICES let in here, or no longer, sec 1753: the first press
+	 * says what that keeps, and the second does it. */
+	bool turn_older();
 
 	/* WHAT IS ON SCREEN: each login as "WHO -- ATTRIBUTES" (or WHO alone),
 	 * and the status line. */
@@ -65,6 +68,8 @@ public:
 	QString status() const;
 	/* The chosen login's devices as shown; empty where it has none. */
 	QStringList devices() const;
+	/* Whether older devices are let in here, as the button says. */
+	bool older() const { return m_older_taken; }
 	/* The principal the "Who" field names, as it would be saved. */
 	QString who() const;
 
@@ -93,6 +98,8 @@ private:
 	QPushButton *m_remove;
 	QPushButton *m_try;
 	QPushButton *m_refresh;
+	QPushButton *m_older;
+	bool m_older_taken = false;
 	QLabel *m_status;
 };
 

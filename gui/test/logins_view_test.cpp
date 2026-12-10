@@ -34,13 +34,14 @@ static int checks, failures;
 #define PHONE "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
 #define LAPTOP "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"
 #define OTHER "ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56ef56"
-static int silent, carol_added, phone_gone, paged;
+static int silent, carol_added, phone_gone, paged, older;
+static char said_older[300];
 static char said_set[300], said_password[300], said_remove[300], said_ask[300], asked[300];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
-	if (strncmp(line, "list login-certificate", 22u) != 0)
+	if (strncmp(line, "list login-certificate", 22u) != 0 && strncmp(line, "get setting ", 12u) != 0)
 		snprintf(asked, sizeof(asked), "%s", line);
 	if (silent)
 		return 0;
@@ -54,6 +55,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                                                  "login:bob,- login:carol,vlan=30\n"
 		                                                : "ok 0 2 0 login:alice,vlan=20%%20zone=guest "
 		                                                  "login:bob,-\n");
+	if (!strcmp(line, "get setting estate auth/method/network"))
+		return (size_t)(older ? snprintf(reply, cap, "ok admin %s\n", older == 2 ? "other%20mschap" : "mschap")
+		                      : snprintf(reply, cap, "ok absent\n"));
+	if (!strncmp(line, "set setting estate auth/method/", 31u)) {
+		snprintf(said_older, sizeof(said_older), "%s", line);
+		older = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "remove setting estate auth/method/", 34u)) {
+		snprintf(said_older, sizeof(said_older), "%s", line);
+		older = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list login printers"))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	if (!strcmp(line, "list login-certificate"))
@@ -155,6 +169,24 @@ int main(int argc, char **argv)
 	              && v.status()
 	                         == QStringLiteral("login:alice was not tried: too many logins at once, ask again in 3 s."),
 	      "a busy node was said to refuse");
+
+	/* OLDER DEVICES, sec 1753: what it keeps said first, then done; and one
+	 * other form the audience takes left as it was. */
+	CHECK(!v.older() && !v.turn_older() && !said_older[0]
+	              && v.status().contains(QStringLiteral("would let in whoever stole it")),
+	      "older devices were let in at one press, or its cost was not said");
+	fzn_test_shot(&v, "logins_view_older");
+	CHECK(v.turn_older() && v.older() && !strcmp(said_older, "set setting estate auth/method/network mschap")
+	              && v.status().contains(QStringLiteral("set once more")),
+	      "older devices were not let in, or the passwords to set again not said");
+	older = 2;
+	CHECK(v.refresh() && v.older() && !v.turn_older() && v.turn_older()
+	              && !strcmp(said_older, "set setting estate auth/method/network other"),
+	      "older devices kept out took another form with them");
+	older = 1;
+	CHECK(v.refresh() && !v.turn_older() && v.turn_older()
+	              && !strcmp(said_older, "remove setting estate auth/method/network") && !v.older(),
+	      "older devices were not kept out");
 
 	/* KEPT ACROSS A HOST'S REFRESH: the row, and what is being typed. */
 	CHECK(v.devices().isEmpty(), "a removed login's devices were left on show");

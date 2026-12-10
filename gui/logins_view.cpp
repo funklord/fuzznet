@@ -96,6 +96,11 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_try = new QPushButton(tr("Try"), this);
 	m_try->setAccessibleName(tr("Try the login with its password"));
 	m_refresh = new QPushButton(tr("Refresh"), this);
+	m_older = new QPushButton(tr("Let older devices in..."), this);
+	m_older->setObjectName(QStringLiteral("older_devices"));
+	m_older->setToolTip(fzn_plain_tip(tr("Phones and VPNs that prove a password only by MSCHAPv2, the "
+	                                     "older method.")));
+	m_older->hide();
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
@@ -116,6 +121,7 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(intro);
 	col->addLayout(top);
 	col->addWidget(m_list, 1);
+	col->addWidget(m_older);
 	col->addWidget(who_label);
 	col->addWidget(m_who);
 	col->addWidget(attr_label);
@@ -140,6 +146,7 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_save, &QPushButton::clicked, [this]() { save(); });
 	connect(m_remove, &QPushButton::clicked, [this]() { remove(); });
 	connect(m_try, &QPushButton::clicked, [this]() { try_login(); });
+	connect(m_older, &QPushButton::clicked, [this]() { turn_older(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	m_remove->setEnabled(false);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
@@ -209,6 +216,15 @@ bool fzn_logins_view::refresh()
 		}
 		free(certs);
 		show_devices();
+	}
+	/* OLDER DEVICES, offered where the node knows of them. */
+	{
+		int taken = 0;
+		const bool known = fzn_rpc_login_form(&m_rpc->c, audience.constData(), "mschap", &taken) == FZN_RPC_OK;
+
+		m_older->setVisible(known);
+		m_older_taken = known && taken;
+		m_older->setText(m_older_taken ? tr("Stop letting older devices in...") : tr("Let older devices in..."));
 	}
 	m_remove->setEnabled(m_list->currentItem() && m_list->currentItem()->isSelected());
 	m_status->setText(count ? QString() : tr("Nobody may log in to %1 yet.")
@@ -381,6 +397,35 @@ bool fzn_logins_view::remove()
 	m_attributes->clear();
 	refresh();
 	m_status->setText(tr("%1 may no longer log in to %2.").arg(principal, QString::fromUtf8(audience)));
+	return true;
+}
+
+bool fzn_logins_view::turn_older()
+{
+	const QByteArray audience = audience_of(m_audience).toUtf8();
+	const QString name = QString::fromUtf8(audience);
+	const bool take = !m_older_taken;
+
+	if (!m_again.confirmed(QStringLiteral("older ") + name + (take ? QStringLiteral(" in") : QStringLiteral(" out")))) {
+		m_status->setText(take ? tr("Some older phones and VPNs can prove a password only by MSCHAPv2. For "
+		                            "them, the devices of yours that check logins must keep each password "
+		                            "for %1 in a form that would let in whoever stole it. Press again to "
+		                            "let them in.")
+		                                 .arg(name)
+		                       : tr("Press again: devices that know only MSCHAPv2 will no longer get into %1, "
+		                            "and what was kept for them is thrown away.")
+		                                 .arg(name));
+		return false;
+	}
+	if (fzn_rpc_login_form_set(&m_rpc->c, audience.constData(), "mschap", take) != FZN_RPC_OK) {
+		m_status->setText(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	m_status->setText(take ? tr("Older devices may log in to %1. A password set before now has to be set once "
+	                            "more before it works on one.")
+	                                 .arg(name)
+	                       : tr("Older devices may no longer log in to %1.").arg(name));
 	return true;
 }
 

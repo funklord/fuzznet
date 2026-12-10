@@ -254,7 +254,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/groups_local.c wire/generated/streams_local.c \
              wire/generated/stickers_local.c wire/generated/files_local.c \
              wire/generated/members_local.c wire/generated/meter_local.c wire/generated/reach_local.c \
-             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c \
+             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
@@ -289,7 +289,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/groups_local_vectors.c wire/generated/streams_local_vectors.c \
                  wire/generated/stickers_local_vectors.c wire/generated/files_local_vectors.c \
                  wire/generated/members_local_vectors.c wire/generated/meter_local_vectors.c \
-                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c \
+                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/session_frame_wire_vectors.c \
@@ -321,7 +321,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              cli/node_cli.c term/term_gfx.c term/sticker_draw.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/tags.c \
              node/peer_persist.c \
-             node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/auth.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/clocks_binary.c \
+             node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/clocks_binary.c \
              net/udp.c net/ports.c net/bearer.c device/device.c persist/delta.c persist/cache.c node/verify_memo.c node/pressure.c record/store_held.c fault/fault.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
@@ -427,7 +427,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
              cli/node_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
-             node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/auth.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/clocks_binary.h \
+             node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/auth.h node/challenge_mschap.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
@@ -598,7 +598,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/state_dir_test.c node/test/relay_test.c \
              local/test/vocabulary_fuzz.c local/test/admit_test.c \
              local/test/line_test.c local/test/socket_test.c \
-             net/test/udp_test.c net/test/bearer_test.c persist/test/delta_test.c persist/test/cache_test.c node/test/verify_memo_test.c wire/test/session_frame_test.c node/test/sessions_test.c node/test/live_test.c node/test/reach_test.c node/test/rate_test.c node/test/metric_test.c node/test/guard_test.c \
+             net/test/udp_test.c net/test/bearer_test.c persist/test/delta_test.c persist/test/cache_test.c node/test/verify_memo_test.c wire/test/session_frame_test.c node/test/sessions_test.c node/test/live_test.c node/test/reach_test.c node/test/rate_test.c node/test/challenge_mschap_test.c node/test/metric_test.c node/test/guard_test.c \
              node/test/pressure_test.c record/test/held_test.c \
              node/test/node_test.c node/test/local_test.c node/test/permit_test.c node/test/stage_test.c node/test/stage_fuzz.c \
              node/test/serve_test.c node/test/replies_test.c \
@@ -795,6 +795,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/reach_local_vectors \
              $(BUILD_DIR)/wire/test/time_local_vectors \
              $(BUILD_DIR)/wire/test/want_vectors \
+             $(BUILD_DIR)/wire/test/login_wire_vectors \
              $(BUILD_DIR)/wire/test/search_wire_vectors \
              $(BUILD_DIR)/wire/test/search_local_vectors \
              $(BUILD_DIR)/wire/test/heard_row_vectors \
@@ -841,6 +842,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/notes_local_vectors \
              $(BUILD_DIR)/node/test/reach_test \
              $(BUILD_DIR)/node/test/rate_test \
+             $(BUILD_DIR)/node/test/challenge_mschap_test \
              $(BUILD_DIR)/node/test/metric_test \
              $(BUILD_DIR)/node/test/guard_test \
              $(BUILD_DIR)/node/test/pressure_test \
@@ -2420,6 +2422,8 @@ $(MONO_DISC): $(BUILD_DIR)/sim/test/disclosure_test.o \
 	$(CC) $(CFLAGS) $^ -o $@
 
 $(MONO_NAUTH): $(BUILD_DIR)/node/test/auth_test.o $(BUILD_DIR)/node/auth.o \
+               $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/node/challenge_mschap.o \
+               $(BUILD_DIR)/wire/generated/login_wire.o \
                $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/chain/service.o \
                $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/local/vocabulary.o $(BUILD_DIR)/local/peer.o \
                $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o $(BUILD_DIR)/wire/generated/situ.o \
@@ -4991,6 +4995,12 @@ $(BUILD_DIR)/wire/test/session_frame_fuzz: $(BUILD_DIR)/wire/test/session_frame_
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+$(BUILD_DIR)/node/test/challenge_mschap_test: $(BUILD_DIR)/node/test/challenge_mschap_test.o \
+                                               $(BUILD_DIR)/node/challenge_mschap.o \
+                                               $(BUILD_DIR)/constant_time/constant_time.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 $(BUILD_DIR)/node/test/rate_test: $(BUILD_DIR)/node/test/rate_test.o $(BUILD_DIR)/node/rate.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
@@ -5090,6 +5100,12 @@ $(BUILD_DIR)/wire/test/time_local_vectors: wire/generated/time_local_vectors.c \
 
 $(BUILD_DIR)/wire/test/want_vectors: wire/generated/want_vectors.c \
                                            wire/generated/want.c wire/generated/situ.c \
+                                           $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
+$(BUILD_DIR)/wire/test/login_wire_vectors: wire/generated/login_wire_vectors.c \
+                                           wire/generated/login_wire.c wire/generated/situ.c \
                                            $(wildcard wire/generated/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
@@ -6244,7 +6260,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -8550,7 +8566,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/messages_local.situ node/contacts_local.situ node/groups_local.situ \
               node/streams_local.situ node/stickers_local.situ node/files_local.situ \
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
-              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ \
+              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
 # THE WIDGETS, RENDERED BY QTTY ONTO A CHARACTER CELL GRID. sec 158.
@@ -9350,6 +9366,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/want.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_want \
 	         --out $(BUILD_DIR)/.gen.new node/want.situ node/want.vectors >/dev/null 2>&1
+	@# AND A LOGIN'S QUESTION AND VERDICT, between hosts, sec 1753.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_login_wire --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/login_wire.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_login_wire \
+	         --out $(BUILD_DIR)/.gen.new node/login_wire.situ node/login_wire.vectors >/dev/null 2>&1
 	@# AND ONE SEARCH ASKED OF ANOTHER HOST, sec 1287 step 2.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_search_wire --layer edit \
 	         --out $(BUILD_DIR)/.gen.new search/search_wire.situ >/dev/null 2>&1
@@ -9600,6 +9621,7 @@ schema:
 	          meter_local.h meter_local_edit.h meter_local_build.h meter_local_vectors.c reach_local.c \
 	          reach_local.h reach_local_edit.h reach_local_build.h reach_local_vectors.c time_local.c \
 	          time_local.h time_local_build.h time_local_vectors.c want.c want.h want_build.h want_vectors.c \
+	          login_wire.c login_wire.h login_wire_build.h login_wire_vectors.c \
 	          search_wire.c search_wire.h search_wire_edit.h search_wire_build.h search_wire_vectors.c \
 	          search_local.c search_local.h search_local_edit.h search_local_build.h search_local_vectors.c \
 	          heard_row.c heard_row.h heard_row_build.h heard_row_vectors.c \

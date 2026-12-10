@@ -42,6 +42,12 @@
  *                            of the principal's AUTHORITIES, in that host's
  *                            own cell, and shown by no verb; `-` for a
  *                            password taken away
+ *   auth/form/FORM/ID        the secret that form is checked by, sealed and
+ *                            unshown as a password is; made when the
+ *                            password is set, and only where ...
+ *   auth/method/AUDIENCE     ... an audience of the principal's takes the
+ *                            form: the forms' names, apart by spaces. Unset,
+ *                            none
  *   auth/certificate/PRINT   SHA256 PRINCIPAL [LABEL]: whose a certificate
  *                            is, PRINT the first 24 digits of its SHA-256
  * AN AUTHORITY FOR AN AUDIENCE is a host that holds its ANSWER capability,
@@ -79,10 +85,15 @@
  *                         ok FROM SHOWN MORE, then PRINCIPAL,ATTRIBUTES per
  *                         login, by principal; `-` for none
  *   ask login AUDIENCE password PRINCIPAL PASSWORD
+ *   ask login AUDIENCE challenge PRINCIPAL FORM CHALLENGE ANSWER
+ *                         a password proved and not shown, by a FORM the
+ *                         audience takes; both in hex
  *   ask login AUDIENCE key KEYHEX
  *   ask login AUDIENCE certificate SHA256
  *                         the verdict, property 2:
  *                           ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES
+ *                             and for a challenge PROOF, in hex, `-` for a
+ *                             form that has none
  *                           ok refuse WHY DECIDER
  *                           ok busy SECONDS DECIDER
  *                         `busy` is no verdict: whoever would decide has
@@ -144,6 +155,35 @@
 /* The capability that may LOG IN to one: `fuzznet.login/network`. */
 #define FZN_AUTH_LOGIN_PREFIX "fuzznet.login/"
 
+/*
+ * A CHALLENGE'S FORM, sec 1753: a way to prove a password by answering a
+ * challenge instead of showing it, for a device that can do nothing else.
+ * Its check needs a secret of its own made from the password, worth more to
+ * a thief than a verifier is, so one is made and kept ONLY for somebody with
+ * a login to an audience that takes the form (`auth/method/AUDIENCE`, the
+ * forms' names), and goes with the password, with the last such login, and
+ * with the audience's word. Sealed to the authorities as a verifier is, and
+ * shown by no verb.
+ *
+ * The caller's op, as the verifier is, so this file knows no cipher:
+ * node/challenge_mschap.h is the one there is.
+ */
+#define FZN_AUTH_FORM_MAX 9u
+#define FZN_AUTH_FORM_SECRET_MAX 32u
+#define FZN_AUTH_CHALLENGE_MAX 64u
+#define FZN_AUTH_ANSWER_MAX 64u
+#define FZN_AUTH_PROOF_MAX 32u
+typedef struct fzn_node_auth_form {
+	const char *name; /* 1 to FZN_AUTH_FORM_MAX of a-z, 0-9 and `-` */
+	size_t secret_len, challenge_len, answer_len, proof_len;
+	/* The secret of `password` into `out`: 1, or 0 for one it has none of. */
+	int (*secret)(const uint8_t *password, size_t len, uint8_t *out);
+	/* 1 when `answer` is `secret`'s to `challenge`, with `proof`: what shows
+	 * the device in turn that its password is known here. */
+	int (*check)(const uint8_t *secret, const uint8_t *challenge, const uint8_t *answer,
+	             uint8_t *proof);
+} fzn_node_auth_form_t;
+
 /* A VERDICT, property 2. */
 typedef struct fzn_node_auth_verdict {
 	int admit;
@@ -155,6 +195,9 @@ typedef struct fzn_node_auth_verdict {
 	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
 	/* Why a refusal, in words for an operator reading a failed login. */
 	char why[FZN_AUTH_WHY_MAX + 1u];
+	/* A challenge's, for the device in turn; never logged. */
+	uint8_t proof[FZN_AUTH_PROOF_MAX];
+	size_t proof_len;
 	/* NOT DECIDED: ask again in this many seconds. 0 for a verdict. */
 	uint32_t busy;
 	/* The host that decided, property 9. */
@@ -168,18 +211,33 @@ typedef struct fzn_node_auth_verdict {
 #define FZN_AUTH_WHY_WRONG "wrong password"
 #define FZN_AUTH_WHY_NOBODY "no login for that principal"
 #define FZN_AUTH_WHY_UNSET "no password is kept here for that principal"
+#define FZN_AUTH_WHY_ANEW "their password was set before it could be used so: set it again"
 
 /* THE QUESTION, as the outside seam receives it. */
 typedef struct fzn_node_auth_question {
 	const char *audience;
 	const char *principal; /* empty for a key or a certificate */
-	const char *method;    /* `password`, `key` or `certificate` */
+	const char *method;    /* `password`, `challenge`, `key` or `certificate` */
+	/* The password, the answer, the key or the certificate's SHA-256. */
 	const uint8_t *credential;
 	size_t credential_len;
+	/* A challenge's: its form's name, and what the device was asked. */
+	const char *form;
+	const uint8_t *challenge;
+	size_t challenge_len;
 	/* THE HOST ASKING, FZN_PUBKEY_LEN, as the caller proved it; NULL for
 	 * this one. Never read from the question's own words. */
 	const uint8_t *asker;
 } fzn_node_auth_question_t;
+
+/* A QUESTION READ, with the room its words are kept in: `q` points into it,
+ * so it is wiped as a whole and never copied. */
+typedef struct fzn_node_auth_asked {
+	fzn_node_auth_question_t q;
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u], principal[FZN_AUTH_PRINCIPAL_MAX + 1u],
+	     form[FZN_AUTH_FORM_MAX + 1u];
+	uint8_t credential[FZN_AUTH_PASSWORD_MAX + 1u], challenge[FZN_AUTH_CHALLENGE_MAX];
+} fzn_node_auth_asked_t;
 
 /*
  * WRONG PASSWORDS COUNTED, per principal AND HOST ASKING (sec 1750), on the
@@ -319,6 +377,10 @@ typedef struct fzn_node_auth {
 	/* TAKE AWAY what `seal` put anywhere under `key`: NULL, also where there
 	 * was nothing, or the refusal's words. */
 	const char *(*unseal)(void *ctx, const char *key, size_t key_len);
+	/* THE FORMS A CHALLENGE MAY HAVE here, sec 1753. None: no challenge is
+	 * taken. */
+	const fzn_node_auth_form_t *const *forms;
+	size_t n_forms;
 	/* THE AUTHORITIES FOR `audience` this host knows of, itself among them,
 	 * into `hosts`: how many, at most `cap`. NULL: this host decides. */
 	size_t (*authorities)(void *ctx, const char *audience, size_t len,
@@ -425,21 +487,37 @@ int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_questi
  * asked of other hosts. */
 int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_t len);
 
+/* WHETHER A LOGIN TO `audience` WANTS the secret `key` names, for the host that
+ * seals them: a password's verifier always, a form's secret where the
+ * audience takes that form. */
+int fzn_node_auth_secret_wanted(const fzn_node_auth_t *auth, const char *audience, size_t audience_len,
+                                const uint8_t *key, size_t len);
+
 /* WHETHER `key` NAMES A LOGIN'S SECRET, opened for a check and never shown. */
 int fzn_node_auth_secret_key(const uint8_t *key, size_t len);
 
 /* THE QUESTION AS A LINE, what `ask login` takes after its audience-first
- * words: `AUDIENCE password PRINCIPAL PASSWORD`, `AUDIENCE key KEYHEX` or
- * `AUDIENCE certificate SHA256`, escaped. Its length, or 0 when it does not fit. The relay's argument. */
+ * words, escaped, for the outside authority's procedure: a password's, a key's
+ * or a certificate's. Its length, or 0 when it does not fit, or a challenge,
+ * which is asked outside of nobody. */
 size_t fzn_node_auth_question_line(const fzn_node_auth_question_t *question, char *out, size_t cap);
 
-/* ANSWER A RELAYED QUESTION, the `auth` procedure's body: `args`, a
- * question line, decided HERE (a decider never relays further, so no
- * question goes round) for `asker`, the host that proved itself by asking,
- * the verdict written as `ask login` says it. Its length, or 0 for a
- * question out of shape. */
+/* BETWEEN HOSTS, node/login_wire.situ: the question a relay sends as the
+ * `auth` procedure's arguments, and the verdict that answers it. Each writer
+ * its length, or 0 for what does not fit; each reader 1, or 0 for bytes out
+ * of shape, with nothing left behind. */
+#define FZN_AUTH_WIRE_MAX 512u
+size_t fzn_node_auth_question_write(const fzn_node_auth_question_t *q, uint8_t *out, size_t cap);
+int fzn_node_auth_question_read(const uint8_t *in, size_t len, fzn_node_auth_asked_t *asked);
+size_t fzn_node_auth_verdict_write(const fzn_node_auth_verdict_t *v, uint8_t *out, size_t cap);
+int fzn_node_auth_verdict_read(const uint8_t *in, size_t len, fzn_node_auth_verdict_t *v);
+
+/* ANSWER A RELAYED QUESTION, the `auth` procedure's body: `args` decided HERE
+ * (a decider never relays further, so no question goes round) for `asker`, the
+ * host that proved itself by asking, the verdict written into `out`. Its
+ * length, or 0 for a question out of shape. */
 size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t asker[FZN_PUBKEY_LEN],
-                            const uint8_t *args, size_t len, char *out, size_t cap);
+                            const uint8_t *args, size_t len, uint8_t *out, size_t cap);
 
 /* THE PROCEDURE A CONSUMER ANSWERS AN OUTSIDE LOGIN BY, stage 3: an
  * extension's or a follower's (node/daemon.h, sec 853), of this name.
@@ -457,10 +535,6 @@ size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t asker[FZN
 /* READ THAT ANSWER: 1 with `*verdict`'s admit, and attributes or why; -1
  * for `unknown`; 0 for one out of shape or longer than a verdict holds, which admits nobody. */
 int fzn_node_auth_outside_read(const uint8_t *answer, size_t len, fzn_node_auth_verdict_t *verdict);
-
-/* READ A VERDICT LINE back: 1 with `*verdict` filled (its audience left
- * as it was), or 0 for a line out of shape. */
-int fzn_node_auth_verdict_read(const char *line, size_t len, fzn_node_auth_verdict_t *verdict);
 
 /* THE VERBS above: the reply's length, or 0 for a line not this module's. */
 size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,

@@ -435,6 +435,7 @@ __pycache__/
 /node/test/live_test
 /node/test/reach_test
 /node/test/rate_test
+/node/test/challenge_mschap_test
 /node/test/metric_test
 /node/test/guard_test
 /wire/test/call_vectors
@@ -460,6 +461,7 @@ __pycache__/
 /node/test/pressure_test
 /record/test/held_test
 /wire/test/want_vectors
+/wire/test/login_wire_vectors
 /wire/test/search_wire_vectors
 /wire/test/search_local_vectors
 /wire/test/heard_row_vectors

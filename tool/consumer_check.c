@@ -283,6 +283,7 @@
 #include <fuzznet/node/clocks_binary.h>
 #include <fuzznet/node/schema.h>
 #include <fuzznet/node/auth.h>
+#include <fuzznet/node/challenge_mschap.h>
 #include <fuzznet/state/schema.h>
 #include <fuzznet/node/peer_persist.h>
 #include <fuzznet/node/identity.h>

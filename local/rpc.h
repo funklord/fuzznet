@@ -1141,6 +1141,12 @@ int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, 
 int fzn_rpc_login_certificate_set(fzn_rpc_t *c, const char *principal, const uint8_t sha256[32],
                                   const char *label);
 int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]);
+/* WHETHER AN AUDIENCE ALSO TAKES `form`, another way of proving a password
+ * (fuzznet sec 1753): `mschap`, for older phones and VPNs. Taken, the
+ * password of each who may log in is kept so that a thief could log in by
+ * it, sealed to the hosts that decide, from the next time it is set. */
+int fzn_rpc_login_form(fzn_rpc_t *c, const char *audience, const char *form, int *taken);
+int fzn_rpc_login_form_set(fzn_rpc_t *c, const char *audience, const char *form, int take);
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer);
 int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
                       const char *password, int *admit, char *why, size_t why_cap);
