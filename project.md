@@ -87380,3 +87380,29 @@ answers, a setting out of shape) no longer hashes the password first.
 **Tests:** `auth_test` (62), one check a fault and two for the group;
 `live_auth` d reads the decider in both hosts' logs, and e decides by
 `group=deciders`. Sabotage: five entries, one respelled.
+
+### Wrong passwords are counted, sec 1737
+
+Measured: one check of a password is 114 ms on ml350g6-01, in the
+daemon's one loop. Whoever stands by an access point can ask for as many
+as hostapd forwards, so nine a second would have held the whole node,
+and nothing slowed a guesser down but that.
+
+**After ten wrong passwords in a row for one principal, the next are
+refused unchecked**, for 1 s and twice as long after each further wrong
+one, to a minute. A right password, a new one set on that host, or an
+hour without a wrong one starts again. A guesser gets about 1,400 tries
+a day at one person. The count is the checking host's, in memory, 256
+principals; only one with a login and a password there is counted, the
+rest being refused without a check.
+
+**The cost, chosen:** while somebody guesses at alice, alice waits too,
+at most a minute at a time. Rejected: counting by station, since an
+address is the guesser's to change and the question does not carry one;
+and a lockout until an operator acts, which hands anybody a way to lock
+a person out for good.
+
+**Tests:** `auth_test` (79): ten checked, the eleventh refused with no
+hash made, another principal unaffected, the right password let in after
+the wait, the wait capped at a minute, and a password set anew starting
+the count again. Sabotage: two entries.

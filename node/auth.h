@@ -131,6 +131,29 @@ typedef struct fzn_node_auth_question {
 	size_t credential_len;
 } fzn_node_auth_question_t;
 
+/*
+ * WRONG PASSWORDS COUNTED, per principal, on the host that checks them. A
+ * check is Argon2id's 19 MiB and about 0.1 s of the caller's one loop, and
+ * whoever stands by an access point may ask for as many as they like. So
+ * after FZN_AUTH_WRONG_FREE in a row the next are refused unchecked, for 1 s
+ * and twice as long after each further wrong one, to FZN_AUTH_WAIT_MAX_S. A
+ * right password, a new one set here, or FZN_AUTH_WRONG_FORGET_S without a
+ * wrong one starts again. The cost, said: while somebody guesses at a
+ * principal, that principal waits too, a minute at most at a time.
+ *
+ * Only a principal with a login and a password here is counted -- any other
+ * is refused without a check -- so the table fills with real ones; full, the
+ * one longest quiet makes room.
+ */
+#define FZN_AUTH_WRONG_FREE 10u
+#define FZN_AUTH_WAIT_MAX_S 60u
+#define FZN_AUTH_WRONG_FORGET_S 3600u
+typedef struct fzn_node_auth_guess {
+	uint8_t id[12]; /* the principal's hash, as its setting's ID */
+	uint32_t wrong; /* in a row; 0 for a slot unused */
+	uint64_t at_ms; /* the last of them */
+} fzn_node_auth_guess_t;
+
 typedef struct fzn_node_auth {
 	/* THE ESTATE CELL `key` IN FORCE: 1 with its value
 	 * (FZN_SETTING_VALUE_MAX), or 0. */
@@ -202,6 +225,10 @@ typedef struct fzn_node_auth {
 	 * NULL: never sealed. */
 	const char *(*seal)(void *ctx, const char *group, const char *key, size_t key_len,
 	                    const uint8_t *value, size_t len, size_t *sealed);
+	/* The counts above, the caller's, zeroed at first. NULL or no
+	 * `now_ms`: nothing is counted. */
+	fzn_node_auth_guess_t *guesses;
+	size_t n_guesses;
 	/* EVERY DECISION, property 9. May be NULL. */
 	void (*decided)(void *ctx, const fzn_node_auth_verdict_t *verdict);
 	const fzn_hash_ops_t *hash;

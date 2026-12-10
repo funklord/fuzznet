@@ -196,6 +196,52 @@ static int hex_key(const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN])
 	return 1;
 }
 
+/* THE SLOT OF THE PASSWORD `key` names (`auth/password/ID`), or the one to
+ * count it in: NULL where nothing is counted. */
+static fzn_node_auth_guess_t *guess_of(const fzn_node_auth_t *auth, const char *key, uint64_t now,
+                                       uint8_t id[12])
+{
+	const char *text = key + sizeof(PASSWORD_PREFIX) - 1u;
+	fzn_node_auth_guess_t *room;
+	size_t i;
+
+	if (!auth->guesses || !auth->n_guesses || !auth->now_ms)
+		return NULL;
+	for (i = 0; i < 12u; i++) {
+		unsigned hi = (unsigned)(text[2u * i] <= '9' ? text[2u * i] - '0' : text[2u * i] - 'a' + 10),
+		         lo = (unsigned)(text[2u * i + 1u] <= '9' ? text[2u * i + 1u] - '0'
+		                                                  : text[2u * i + 1u] - 'a' + 10);
+
+		id[i] = (uint8_t)(hi << 4 | lo);
+	}
+	room = &auth->guesses[0];
+	for (i = 0; i < auth->n_guesses; i++) {
+		fzn_node_auth_guess_t *g = &auth->guesses[i];
+
+		/* FORGOTTEN after an hour, or by a clock set back. */
+		if (g->wrong && (now < g->at_ms || now - g->at_ms > FZN_AUTH_WRONG_FORGET_S * 1000u))
+			g->wrong = 0;
+		if (g->wrong && memcmp(g->id, id, 12u) == 0)
+			return g;
+		if (room->wrong && (!g->wrong || g->at_ms < room->at_ms))
+			room = g;
+	}
+	return room;
+}
+
+/* Seconds this principal still waits, 0 for none. */
+static uint64_t guess_wait(const fzn_node_auth_guess_t *g, const uint8_t id[12], uint64_t now)
+{
+	uint64_t wait, gone;
+
+	if (!g || g->wrong < FZN_AUTH_WRONG_FREE || memcmp(g->id, id, 12u) != 0)
+		return 0;
+	wait = g->wrong - FZN_AUTH_WRONG_FREE >= 6u ? FZN_AUTH_WAIT_MAX_S
+	                                            : (uint64_t)1u << (g->wrong - FZN_AUTH_WRONG_FREE);
+	gone = now - g->at_ms;
+	return gone >= wait * 1000u ? 0u : (wait * 1000u - gone + 999u) / 1000u;
+}
+
 /* WHETHER `principal`'s source is fuzznet's own, so no outside one's. */
 static int ours(const char *principal)
 {
@@ -273,8 +319,10 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 		return;
 	}
 	{
-		uint8_t verifier[FZN_SETTING_VALUE_MAX];
+		uint8_t verifier[FZN_SETTING_VALUE_MAX], id[12];
 		size_t verifier_len = 0;
+		uint64_t now = auth->now_ms ? auth->now_ms(auth->ctx) : 0u, wait;
+		fzn_node_auth_guess_t *guess;
 
 		key_len = password_key(auth, v->principal, p_len, key);
 		/* AS IT STANDS HERE, stage 5: opened where it was sealed to this
@@ -287,13 +335,30 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 			refuse(v, "no password is set for that principal");
 			return;
 		}
+		guess = guess_of(auth, key, now, id);
+		if ((wait = guess_wait(guess, id, now)) != 0) {
+			v->attributes[0] = '\0';
+			(void)snprintf(v->why, sizeof(v->why),
+			               "too many wrong passwords, ask again in %llu s",
+			               (unsigned long long)wait);
+			return;
+		}
 		if (!auth->verifier_check
 		    || !auth->verifier_check(auth->ctx, verifier, verifier_len, q->credential,
 		                             q->credential_len)) {
 			v->attributes[0] = '\0';
 			refuse(v, "wrong password");
+			if (guess) {
+				if (memcmp(guess->id, id, 12u) != 0)
+					guess->wrong = 0;
+				memcpy(guess->id, id, 12u);
+				guess->wrong += guess->wrong < 1000u;
+				guess->at_ms = now;
+			}
 			return;
 		}
+		if (guess && memcmp(guess->id, id, 12u) == 0)
+			guess->wrong = 0;
 	}
 	v->admit = 1;
 }
@@ -851,6 +916,14 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 	key_len = password_key(auth, principal, len, key);
 	if (!key_len)
 		return REPLY("error the login could not be named\n");
+	/* A PASSWORD CHANGED HERE starts its count again. */
+	{
+		uint8_t id[12];
+		fzn_node_auth_guess_t *g = guess_of(auth, key, auth->now_ms ? auth->now_ms(auth->ctx) : 0u, id);
+
+		if (g && memcmp(g->id, id, 12u) == 0)
+			g->wrong = 0;
+	}
 	if (!set) {
 		if (left && (skip_spaces(&at, &left), left))
 			return REPLY("malformed remove login-password PRINCIPAL\n");

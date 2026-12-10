@@ -159,10 +159,13 @@ static size_t make(void *ctx, const uint8_t *password, size_t len, char *out, si
 	                                    out, cap);
 }
 
+static int hashed;
+
 static int check(void *ctx, const uint8_t *verifier, size_t verifier_len, const uint8_t *password,
                  size_t len)
 {
 	(void)ctx;
+	hashed++;
 	return fzn_password_monocypher_check(verifier, verifier_len, password, len);
 }
 
@@ -619,6 +622,44 @@ int main(void)
 	      "a sealed password taken away still let in");
 	(void)put(NULL, "auth/seal", 9u, 0, NULL, 0);
 	auth.seal = NULL;
+
+	/* WRONG PASSWORDS COUNTED: ten checked, then refused unchecked. */
+	{
+		static fzn_node_auth_guess_t guesses[2];
+		char wrong[200], wait1[200], wait60[200], right[200];
+		int i;
+
+		(void)snprintf(wrong, sizeof(wrong), "ok refuse wrong%%20password %s\n", self_hex);
+		(void)snprintf(wait1, sizeof(wait1),
+		               "ok refuse too%%20many%%20wrong%%20passwords%%2c%%20ask%%20again%%20in%%201%%20s %s\n", self_hex);
+		(void)snprintf(wait60, sizeof(wait60),
+		               "ok refuse too%%20many%%20wrong%%20passwords%%2c%%20ask%%20again%%20in%%2060%%20s %s\n", self_hex);
+		(void)snprintf(right, sizeof(right), "ok admit login:gina kept %s -\n", self_hex);
+		auth.guesses = guesses;
+		auth.n_guesses = 2u;
+		CHECK(said("set login network login:gina", "ok\n") && said("set login-password login:gina pw", "ok\n")
+		              && said("set login network login:hal", "ok\n") && said("set login-password login:hal pw", "ok\n"),
+		      "fixture: gina and hal");
+		for (i = 0; i < 10; i++)
+			CHECK(said("ask login network password login:gina no", wrong), "a wrong password was not checked");
+		hashed = 0;
+		CHECK(said("ask login network password login:gina no", wait1)
+		              && said("ask login network password login:gina pw", wait1) && !hashed,
+		      "an eleventh password was checked at once");
+		(void)snprintf(want, sizeof(want), "ok admit login:hal kept %s -\n", self_hex);
+		CHECK(said("ask login network password login:hal pw", want), "one principal's guesser kept another out");
+		clock_ms += 1000u;
+		CHECK(said("ask login network password login:gina pw", right), "the right password after the wait was refused");
+		CHECK(said("ask login network password login:gina no", wrong), "a right password did not start the count again");
+		for (i = 0; i < 40; i++) {
+			clock_ms += 61000u;
+			(void)say(FZN_ORIGIN_SAME_USER, "ask login network password login:gina no", reply, sizeof(reply));
+		}
+		CHECK(said("ask login network password login:gina pw", wait60), "the wait grew past a minute, or did not reach it");
+		CHECK(said("set login-password login:gina pw", "ok\n") && said("ask login network password login:gina pw", right),
+		      "a password set anew did not start the count again");
+		auth.guesses = NULL;
+	}
 
 	/* THE LINE FORMS round-trip a key question. */
 	{

@@ -4366,6 +4366,9 @@ static uint64_t auth_now_ms(void *ctx)
  * so a host started again decides nothing from its own copy until one has
  * answered it -- the safe side. */
 static uint64_t auth_heard_ms;
+/* WRONG PASSWORDS, counted in memory: started again, a host counts afresh,
+ * which hands a guesser ten. */
+static fzn_node_auth_guess_t auth_guesses[256];
 
 static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
                       const fzn_node_auth_question_t *q, fzn_node_auth_verdict_t *v);
@@ -31840,6 +31843,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.now_ms = auth_now_ms;
 				node_auth.heard_ms = &auth_heard_ms;
 				node_auth.seal = auth_seal;
+				node_auth.guesses = auth_guesses;
+				node_auth.n_guesses = sizeof(auth_guesses) / sizeof(auth_guesses[0]);
 				node_auth.hash = &hash_ops;
 				node_auth.self = identity.pubkey;
 				auth_service = cli.service;

@@ -1779,6 +1779,20 @@ SABOTAGES = [
 		"a group with fewer hosts than K refuses -- sec 1737",
 	),
 	(
+		"auth-guesses-unslowed",
+		"node/auth.c",
+		"\t\tif ((wait = guess_wait(guess, id, now)) != 0) {",
+		"\t\tif (0 && (wait = guess_wait(guess, id, now)) != 0) {",
+		"wrong passwords past ten are refused unchecked -- sec 1737",
+	),
+	(
+		"auth-right-password-still-counted",
+		"node/auth.c",
+		"\t\tif (guess && memcmp(guess->id, id, 12u) == 0)\n\t\t\tguess->wrong = 0;\n",
+		"",
+		"a right password starts the count of wrong ones again -- sec 1737",
+	),
+	(
 		"permit-login-mints",
 		"node/permit.c",
 		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",
