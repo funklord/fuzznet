@@ -3296,7 +3296,7 @@ static inline uint8_t *fzn_persist_wire_fzn_persist_shared_note_body_record_ptr(
 static inline uint32_t fzn_persist_wire_fzn_persist_shared_note_body_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (view.limit);
+	extent = extent + (view.limit < 64u ? 64u : view.limit);
 	return extent;
 }
 

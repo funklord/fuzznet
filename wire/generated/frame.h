@@ -465,9 +465,42 @@ static inline uint8_t *situ_fzn_frame_tag_ptr(situ_view_t view)
  *              its value is whatever the algorithm computes over the bytes it covers, so it is written by finalize and by nothing else
  */
 
-/* No `fzn_frame_required`: one of its members has no length this can compute.
- * Framing such a message is the layer below's job -- situ can say what
- * the bytes mean and not when they have all arrived. */
+/** How many bytes a whole `fzn_frame` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t situ_fzn_frame_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 112u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_frame.sealed: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 96u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_nonneg_u32((int64_t)32 + (int64_t)((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 94u)))));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
 /** tag covers `authenticated`, `sealed`.
  *
  * The span below is what the algorithm runs over. Write the result

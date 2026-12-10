@@ -157,6 +157,7 @@ static inline situ_err_t fzn_members_local_act_edit_decode(const situ_msg_t *msg
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `key`, a fixed array, is not copied: read it from the view. */
 	uint8_t paired;
 	uint8_t heard;
 	uint64_t heard_s;
@@ -306,6 +307,7 @@ static inline situ_err_t fzn_members_local_capability_row_edit_decode(const situ
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `grantee`, a fixed array, is not copied: read it from the view. */
 	uint8_t name_len;
 	const uint8_t *name;	/* into your backing */
 	uint32_t name_span;
@@ -436,6 +438,8 @@ static inline situ_err_t fzn_members_local_invite_row_edit_decode(const situ_msg
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `old_key`, a fixed array, is not copied: read it from the view. */
+	/* `new_key`, a fixed array, is not copied: read it from the view. */
 	uint8_t state_len;
 	const uint8_t *state;	/* into your backing */
 	uint32_t state_span;
@@ -649,6 +653,8 @@ static inline situ_err_t fzn_members_local_preset_row_edit_decode(const situ_msg
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `host`, a fixed array, is not copied: read it from the view. */
+	/* `user`, a fixed array, is not copied: read it from the view. */
 	uint8_t name_len;
 	const uint8_t *name;	/* into your backing */
 	uint32_t name_span;

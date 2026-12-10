@@ -103,6 +103,7 @@ typedef struct {
 	const uint8_t *peer;	/* into your backing */
 	uint32_t peer_span;
 	uint8_t has_key;
+	/* `key`, a fixed array, is not copied: read it from the view. */
 	uint64_t up;
 	uint64_t down;
 	uint64_t rate_up;

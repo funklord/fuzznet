@@ -31,13 +31,18 @@ extern "C" {
 typedef struct {
 	uint8_t version;
 	uint8_t object;
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint8_t hop_count;
+	/* `chain`, a fzn_chain_hop, is not copied: read it from the view. */
 	uint8_t proof_count;
+	/* `proof`, a fzn_root_add, is not copied: read it from the view. */
+	/* `prekey`, a fzn_prekey_record, is not copied: read it from the view. */
 	uint64_t expires_at;
 	uint8_t host_len;
 	const uint8_t *host;	/* into your backing */
 	uint32_t host_span;
 	uint16_t port;
+	/* `signature`, a fixed array, is not copied: read it from the view. */
 } fzn_provision_record_fzn_provision_card_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */

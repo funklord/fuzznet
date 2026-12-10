@@ -238,6 +238,7 @@ typedef struct {
 	uint8_t subject_len;
 	const uint8_t *subject;	/* into your backing */
 	uint32_t subject_span;
+	/* `host`, a fixed array, is not copied: read it from the view. */
 	uint64_t at;
 	uint8_t grounds_len;
 	const uint8_t *grounds;	/* into your backing */

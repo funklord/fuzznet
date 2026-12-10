@@ -1855,7 +1855,7 @@ static inline situ_err_t fzn_search_local_local_ask_ask_view(situ_view_t view, s
 static inline uint32_t fzn_search_local_local_ask_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (view.limit);
+	extent = extent + (view.limit < 33u ? 33u : view.limit);
 	return extent;
 }
 

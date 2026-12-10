@@ -30,11 +30,17 @@ extern "C" {
  */
 typedef struct {
 	uint8_t version;
+	/* `group`, a fixed array, is not copied: read it from the view. */
 	uint32_t epoch;
+	/* `sender`, a fixed array, is not copied: read it from the view. */
+	/* `host`, a fixed array, is not copied: read it from the view. */
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint64_t stime;
+	/* `nonce`, a fixed array, is not copied: read it from the view. */
 	uint16_t text_len;
 	const uint8_t *text;	/* into your backing */
 	uint32_t text_span;
+	/* `tag`, a fixed array, is not copied: read it from the view. */
 } fzn_group_line_wire_fzn_group_line_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */

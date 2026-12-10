@@ -31,6 +31,7 @@ extern "C" {
 typedef struct {
 	uint8_t version;
 	uint8_t kind;
+	/* `subject`, a fixed array, is not copied: read it from the view. */
 	uint32_t month;
 	uint8_t indexed;
 	uint16_t len;
@@ -102,6 +103,7 @@ static inline situ_err_t fzn_buckets_row_fzn_buckets_item_edit_decode(const situ
 typedef struct {
 	uint8_t version;
 	uint8_t kind;
+	/* `subject`, a fixed array, is not copied: read it from the view. */
 	uint32_t month;
 	uint8_t indexed;
 	uint64_t size;

@@ -31,13 +31,17 @@ extern "C" {
 typedef struct {
 	uint8_t version;
 	uint8_t object;
+	/* `issuer`, a fixed array, is not copied: read it from the view. */
+	/* `subject`, a fixed array, is not copied: read it from the view. */
 	uint32_t stream;
 	uint32_t kind;
 	uint64_t seq;
+	/* `prev`, a fixed array, is not copied: read it from the view. */
 	uint64_t issued_at;
 	uint16_t body_len;
 	const uint8_t *content;	/* into your backing */
 	uint32_t content_len;
+	/* `signature`, a fixed array, is not copied: read it from the view. */
 } fzn_record_row_fzn_record_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */

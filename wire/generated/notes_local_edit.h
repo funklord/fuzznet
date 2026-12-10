@@ -33,6 +33,7 @@ typedef struct {
 	uint8_t flags;
 	uint64_t created_ms;
 	uint64_t edited_ms;
+	/* `parent`, a fixed array, is not copied: read it from the view. */
 	uint8_t pending;
 	uint32_t length;
 	uint8_t reachable;
@@ -132,6 +133,7 @@ static inline situ_err_t fzn_notes_local_note_fields_edit_decode(const situ_msg_
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `parent`, a fixed array, is not copied: read it from the view. */
 	uint16_t content_type;
 	uint8_t title_len;
 	const uint8_t *title;	/* into your backing */
@@ -197,6 +199,7 @@ static inline situ_err_t fzn_notes_local_add_edit_decode(const situ_msg_t *msg,
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint8_t field;
 	uint16_t value_len;
 	const uint8_t *value;	/* into your backing */
@@ -262,6 +265,7 @@ static inline situ_err_t fzn_notes_local_change_edit_decode(const situ_msg_t *ms
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint8_t what;
 	uint16_t index;
 	uint16_t text_len;
@@ -329,6 +333,7 @@ static inline situ_err_t fzn_notes_local_item_edit_decode(const situ_msg_t *msg,
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint32_t total;
 	uint32_t offset;
 	uint16_t piece_len;
@@ -396,6 +401,7 @@ static inline situ_err_t fzn_notes_local_text_edit_decode(const situ_msg_t *msg,
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `subtree`, a fixed array, is not copied: read it from the view. */
 	uint8_t add;
 	uint8_t catch_up;
 	uint8_t name_len;
@@ -463,6 +469,8 @@ static inline situ_err_t fzn_notes_local_share_edit_decode(const situ_msg_t *msg
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `parent`, a fixed array, is not copied: read it from the view. */
+	/* `ref`, a fixed array, is not copied: read it from the view. */
 	uint8_t title_len;
 	const uint8_t *title;	/* into your backing */
 	uint32_t title_span;
@@ -591,6 +599,7 @@ static inline situ_err_t fzn_notes_local_note_text_edit_decode(const situ_msg_t 
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `subtree`, a fixed array, is not copied: read it from the view. */
 	uint8_t to;
 	uint8_t catch_up;
 	uint8_t name_len;
@@ -658,6 +667,7 @@ static inline situ_err_t fzn_notes_local_share_row_edit_decode(const situ_msg_t 
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint16_t content_type;
 	uint8_t flags;
 	uint8_t reachable;

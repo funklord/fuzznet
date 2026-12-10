@@ -29,6 +29,7 @@ extern "C" {
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint8_t add;
 	uint8_t to_len;
 	const uint8_t *to;	/* into your backing */
@@ -94,6 +95,7 @@ static inline situ_err_t fzn_files_local_share_edit_decode(const situ_msg_t *msg
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint8_t name_len;
 	const uint8_t *name;	/* into your backing */
 	uint32_t name_span;
@@ -168,6 +170,7 @@ static inline situ_err_t fzn_files_local_catalog_add_edit_decode(const situ_msg_
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint64_t duration_ms;
 	uint16_t holders;
 	uint8_t held_here;
@@ -434,6 +437,7 @@ static inline situ_err_t fzn_files_local_music_row_edit_decode(const situ_msg_t 
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint64_t size;
 	uint16_t holders;
 	uint8_t held_here;
@@ -542,6 +546,7 @@ static inline situ_err_t fzn_files_local_photo_row_edit_decode(const situ_msg_t 
  */
 typedef struct {
 	uint8_t kind;
+	/* `key`, a fixed array, is not copied: read it from the view. */
 	uint8_t name_len;
 	const uint8_t *name;	/* into your backing */
 	uint32_t name_span;
@@ -606,6 +611,7 @@ static inline situ_err_t fzn_files_local_share_row_edit_decode(const situ_msg_t 
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint64_t size;
 	uint64_t duration_ms;
 	uint16_t holders;

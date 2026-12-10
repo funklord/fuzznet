@@ -29,6 +29,7 @@ extern "C" {
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint32_t members;
 	uint8_t admin;
 	uint64_t lines;
@@ -237,6 +238,7 @@ static inline situ_err_t fzn_groups_local_backfill_ask_edit_decode(const situ_ms
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `key`, a fixed array, is not copied: read it from the view. */
 	uint8_t admin;
 	uint8_t name_len;
 	const uint8_t *name;	/* into your backing */

@@ -94,6 +94,7 @@ static inline situ_err_t fzn_sync_wire_fzn_notes_sync_record_edit_decode(const s
 typedef struct {
 	uint8_t version;
 	uint8_t type;
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint64_t length;
 	const uint8_t *data;	/* into your backing */
 	uint32_t data_len;

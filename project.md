@@ -124,7 +124,15 @@ listener port spans (`150e3106`).
   many phones offer first, needs an NT hash -- worth the password itself
   to whoever reads it. Not kept; such users go through an outside
   authority. Best guess: leave it so, since every such phone also speaks
-  TTLS/PAP or takes a certificate.
+  TTLS/PAP or takes a certificate. **netcfgd relays, 2026-12-10, the
+  holder as saying PEAP/MSCHAPv2 has to work and a workaround is to be
+  found**; a relay is not the holder's word, so it waits on theirs here.
+  netcfgd's proposal: the hash made when the password is set, always
+  sealed to the deciding hosts, never said by any verb or log, gone with
+  the password; `ask login AUDIENCE mschap PRINCIPAL CHALLENGE RESPONSE`
+  answers with MD4 of the hash, which is all a RADIUS server needs and
+  which answers no later challenge. The risk that stays: who reads a
+  deciding host's store can log in as anybody whose hash it holds.
 - **Search step 4**: notes are a store (sec 1290); a contact's host is
   answered what it reads (sec 1291); `fetch search with CONTACT` asks
   that contact's hosts alone (sec 1292); in binary, the client and a
@@ -87752,3 +87760,13 @@ program's name for it, "Governance" until it says, in both places.
 **Tests:** `calendar_view_test` (24): a day at 411 px, the list's room, a
 short view still short, a desk unchanged. `hosts_view_test` (50): both
 sentences by the name given. Sabotage: two entries.
+
+## 1749. situ 8aca61d2: the frame's length, as situ computes it, 2026-12-10
+
+`make schema` was stale against situ 8aca61d2 (its inbox
+20261210T0949Z). Regenerated: 36 files, no schema, map or runtime
+changed. `situ_fzn_frame_required` is new, situ now reading a sealed
+region's length once its fields are in. The edit copies name in a
+comment what they do not copy. An extent is never less than the fixed
+part of its message, where it was whatever the view held; nothing here
+asks for the extent of those five.

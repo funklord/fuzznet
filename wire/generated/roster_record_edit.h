@@ -31,11 +31,15 @@ extern "C" {
 typedef struct {
 	uint8_t version;
 	uint8_t object;
+	/* `writer`, a fixed array, is not copied: read it from the view. */
+	/* `subject`, a fixed array, is not copied: read it from the view. */
+	/* `incarnation`, a fixed array, is not copied: read it from the view. */
 	uint64_t seq;
 	uint16_t setting;
 	uint8_t body_len;
 	const uint8_t *value;	/* into your backing */
 	uint32_t value_len;
+	/* `signature`, a fixed array, is not copied: read it from the view. */
 } fzn_roster_record_fzn_roster_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -104,6 +108,7 @@ typedef struct {
 	uint16_t record_len;
 	const uint8_t *record;	/* into your backing */
 	uint32_t record_span;
+	/* `hops`, a fzn_chain_hop, is not copied: read it from the view. */
 } fzn_roster_record_fzn_roster_bundle_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */

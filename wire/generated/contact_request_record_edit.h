@@ -31,10 +31,13 @@ extern "C" {
 typedef struct {
 	uint8_t version;
 	uint8_t tag;
+	/* `target`, a fixed array, is not copied: read it from the view. */
 	uint16_t card_len;
 	const uint8_t *card;	/* into your backing */
 	uint32_t card_span;
+	/* `nonce`, a fixed array, is not copied: read it from the view. */
 	uint64_t expires_at;
+	/* `sig`, a fixed array, is not copied: read it from the view. */
 } fzn_contact_request_record_fzn_contact_request_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */

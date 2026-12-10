@@ -333,7 +333,7 @@ static inline uint8_t *fzn_call_frame_media_ptr(situ_view_t view)
 static inline uint32_t fzn_call_frame_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (view.limit);
+	extent = extent + (view.limit < 15u ? 15u : view.limit);
 	return extent;
 }
 
@@ -463,7 +463,7 @@ static inline uint8_t *fzn_call_whole_media_ptr(situ_view_t view)
 static inline uint32_t fzn_call_whole_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (view.limit);
+	extent = extent + (view.limit < 11u ? 11u : view.limit);
 	return extent;
 }
 

@@ -30,6 +30,8 @@ extern "C" {
  */
 typedef struct {
 	uint8_t version;
+	/* `owner`, a fixed array, is not copied: read it from the view. */
+	/* `record`, a fixed array, is not copied: read it from the view. */
 	uint8_t address_len;
 	const uint8_t *address;	/* into your backing */
 	uint32_t address_span;
@@ -383,6 +385,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_estate_item_edit_de
  */
 typedef struct {
 	uint16_t len;
+	/* `owner`, a fixed array, is not copied: read it from the view. */
 	const uint8_t *rest;	/* into your backing */
 	uint32_t rest_len;
 } fzn_contact_card_record_fzn_contact_estate_row_edit_t;
@@ -585,10 +588,12 @@ typedef struct {
 	const uint8_t *host;	/* into your backing */
 	uint32_t host_span;
 	uint8_t seed_count;
+	/* `seeds`, a fzn_contact_card_seed, is not copied: read it from the view. */
 	uint8_t name_len;
 	const uint8_t *name;	/* into your backing */
 	uint32_t name_span;
 	uint64_t expires_at;
+	/* `sig`, a fixed array, is not copied: read it from the view. */
 } fzn_contact_card_record_fzn_contact_card_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */

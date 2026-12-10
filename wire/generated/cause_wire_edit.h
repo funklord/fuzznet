@@ -30,6 +30,8 @@ extern "C" {
  */
 typedef struct {
 	uint8_t version;
+	/* `cause`, a fzn_entry_name_record, is not copied: read it from the view. */
+	/* `origin`, a fzn_entry_name_record, is not copied: read it from the view. */
 	uint16_t inner_len;
 	const uint8_t *inner;	/* into your backing */
 	uint32_t inner_span;

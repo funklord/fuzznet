@@ -155,6 +155,8 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_contact_body_edit_decode(c
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `sharer`, a fixed array, is not copied: read it from the view. */
+	/* `claim`, a fixed array, is not copied: read it from the view. */
 	const uint8_t *record;	/* into your backing */
 	uint32_t record_len;
 } fzn_persist_wire_fzn_persist_shared_note_body_edit_t;

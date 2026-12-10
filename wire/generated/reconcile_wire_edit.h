@@ -95,6 +95,7 @@ typedef struct {
 	uint8_t version;
 	uint8_t type;
 	uint8_t kind;
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint32_t total;
 	uint32_t offset;
 	uint16_t len;
@@ -168,7 +169,9 @@ typedef struct {
 	uint8_t version;
 	uint8_t type;
 	uint8_t kind;
+	/* `subject`, a fixed array, is not copied: read it from the view. */
 	uint32_t month;
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint32_t total;
 	uint32_t offset;
 	uint16_t len;

@@ -29,6 +29,7 @@ extern "C" {
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `parent`, a fixed array, is not copied: read it from the view. */
 	uint64_t order;
 	uint16_t content_type;
 	const uint8_t *content;	/* into your backing */

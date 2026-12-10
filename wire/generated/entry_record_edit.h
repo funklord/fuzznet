@@ -29,6 +29,7 @@ extern "C" {
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `machine`, a fixed array, is not copied: read it from the view. */
 	uint8_t user_len;
 	const uint8_t *user;	/* into your backing */
 	uint32_t user_span;
@@ -112,10 +113,12 @@ typedef struct {
 	uint8_t version;
 	uint8_t level;
 	uint64_t time_us;
+	/* `name`, a fzn_entry_name_record, is not copied: read it from the view. */
 	uint8_t subsystem_len;
 	const uint8_t *subsystem;	/* into your backing */
 	uint32_t subsystem_span;
 	uint8_t cause_count;
+	/* `causes`, a fzn_entry_name_record, is not copied: read it from the view. */
 	uint16_t text_len;
 	const uint8_t *text;	/* into your backing */
 	uint32_t text_span;

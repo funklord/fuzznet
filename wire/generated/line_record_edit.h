@@ -33,8 +33,11 @@ typedef struct {
 	uint8_t direction;
 	uint8_t part;
 	uint8_t parts;
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint64_t stime;
 	uint32_t epoch;
+	/* `nonce`, a fixed array, is not copied: read it from the view. */
+	/* `tag`, a fixed array, is not copied: read it from the view. */
 	const uint8_t *text;	/* into your backing */
 	uint32_t text_len;
 } fzn_line_record_fzn_message_line_edit_t;
@@ -166,10 +169,13 @@ static inline situ_err_t fzn_line_record_fzn_message_stored_part_edit_decode(con
  */
 typedef struct {
 	uint8_t version;
+	/* `contact`, a fixed array, is not copied: read it from the view. */
+	/* `device`, a fixed array, is not copied: read it from the view. */
 	uint64_t seq;
 	uint64_t written_at;
 	uint64_t stime;
 	uint8_t direction;
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint32_t epoch;
 	uint8_t parts;
 	uint8_t opened;
@@ -177,6 +183,7 @@ typedef struct {
 	const uint8_t *text;	/* into your backing */
 	uint32_t text_span;
 	uint8_t held;
+	/* `sealed`, a fzn_message_stored_part, is not copied: read it from the view. */
 } fzn_line_record_fzn_message_stored_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */

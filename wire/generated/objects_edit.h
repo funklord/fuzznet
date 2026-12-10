@@ -247,6 +247,7 @@ typedef struct {
 	const uint8_t *value;	/* into your backing */
 	uint32_t value_span;
 	uint64_t at_ms;
+	/* `by`, a fixed array, is not copied: read it from the view. */
 	uint8_t allowed_len;
 	const uint8_t *allowed;	/* into your backing */
 	uint32_t allowed_span;

@@ -29,6 +29,7 @@ extern "C" {
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `host`, a fixed array, is not copied: read it from the view. */
 	uint64_t seq;
 	uint64_t at_ms;
 	int32_t lat_e7;

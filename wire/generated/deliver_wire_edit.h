@@ -31,6 +31,7 @@ extern "C" {
 typedef struct {
 	uint8_t version;
 	uint8_t type;
+	/* `id`, a fixed array, is not copied: read it from the view. */
 	uint64_t stime;
 	uint16_t text_len;
 	const uint8_t *text;	/* into your backing */

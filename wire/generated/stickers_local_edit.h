@@ -29,6 +29,7 @@ extern "C" {
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint64_t length;
 	uint8_t held;
 	uint8_t estate;
@@ -250,6 +251,7 @@ static inline situ_err_t fzn_stickers_local_put_ask_edit_decode(const situ_msg_t
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `sticker`, a sticker_ask, is not copied: read it from the view. */
 	uint8_t words_len;
 	const uint8_t *words;	/* into your backing */
 	uint32_t words_span;
@@ -376,6 +378,7 @@ static inline situ_err_t fzn_stickers_local_referenced_row_edit_decode(const sit
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `sticker`, a sticker_ask, is not copied: read it from the view. */
 	uint8_t role;
 	uint16_t path_len;
 	const uint8_t *path;	/* into your backing */
@@ -515,6 +518,7 @@ static inline situ_err_t fzn_stickers_local_match_ask_edit_decode(const situ_msg
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint64_t id;
 	uint32_t score;
 	uint8_t description_len;
@@ -582,6 +586,7 @@ static inline situ_err_t fzn_stickers_local_match_row_edit_decode(const situ_msg
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `root`, a fixed array, is not copied: read it from the view. */
 	uint64_t id;
 	uint8_t description_len;
 	const uint8_t *description;	/* into your backing */

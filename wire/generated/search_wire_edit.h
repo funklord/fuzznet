@@ -96,6 +96,7 @@ typedef struct {
 	const uint8_t *words;	/* into your backing */
 	uint32_t words_span;
 	uint8_t store_count;
+	/* `stores`, a store, is not copied: read it from the view. */
 	uint64_t since_ms;
 	uint64_t until_ms;
 	uint8_t k;
@@ -224,6 +225,7 @@ static inline situ_err_t fzn_search_wire_ask_edit_decode(const situ_msg_t *msg,
  * the backing is yours and outlives it, which is the whole trade.
  */
 typedef struct {
+	/* `store`, a store, is not copied: read it from the view. */
 	uint8_t key_len;
 	const uint8_t *key;	/* into your backing */
 	uint32_t key_span;

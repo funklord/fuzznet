@@ -31,10 +31,13 @@ extern "C" {
 typedef struct {
 	uint8_t version;
 	uint8_t kind;
+	/* `item_id`, a fixed array, is not copied: read it from the view. */
+	/* `host`, a fixed array, is not copied: read it from the view. */
 	uint64_t item_len;
 	uint8_t k;
 	uint8_t m;
 	uint8_t index;
+	/* `keeper`, a fixed array, is not copied: read it from the view. */
 	uint32_t piece_len;
 	const uint8_t *piece;	/* into your backing */
 	uint32_t piece_span;
