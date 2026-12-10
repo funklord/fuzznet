@@ -652,7 +652,9 @@ def main(argv):
 			seg = both()
 			copies = os.path.join(a_logs, "copy")
 			holders = os.listdir(copies) if os.path.isdir(copies) else []
-			if int(seg.group(3)) < 1 or len(holders) != 1 \
+			# WHAT A HOLDS, as below of B: the run that packed it may have
+			# pushed it already, and then this pass has nothing to push.
+			if len(holders) != 1 \
 			   or not packed(os.path.join(copies, holders[0])):
 				raise failed("g: B pushed %s segment(s) and A holds copies of %r (%d packed "
 				             "there); B's own were to reach A. B said: %s"
