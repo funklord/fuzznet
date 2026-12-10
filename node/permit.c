@@ -38,6 +38,25 @@ int fzn_node_permit_subject_ok(const char *subject, size_t n)
 	return 1;
 }
 
+int fzn_node_permit_judged_under(fzn_verb_t verb, const char **subject, size_t *n)
+{
+	static const char LOGIN[] = "login", PASSWORD[] = "login-password", AUTH[] = "auth",
+	                  RETENTION[] = "retention";
+
+	if (!subject || !*subject || !n)
+		return 0;
+	if (*n == sizeof(PASSWORD) - 1u && !memcmp(*subject, PASSWORD, *n)) {
+		*subject = LOGIN;
+		*n = sizeof(LOGIN) - 1u;
+	}
+	if (verb == FZN_VERB_GRANT
+	    && ((*n == sizeof(LOGIN) - 1u && !memcmp(*subject, LOGIN, *n))
+	        || (*n == sizeof(AUTH) - 1u && !memcmp(*subject, AUTH, *n))
+	        || (*n == sizeof(RETENTION) - 1u && !memcmp(*subject, RETENTION, *n))))
+		return 0;
+	return fzn_node_permit_subject_ok(*subject, *n);
+}
+
 /* EVERY LOCAL USER MAY HEAR THE APPLICATION, sec 933: a word of `local/events`
  * and of nothing else, so no fuzznet verb is ever anyone's. */
 #define EVERYONE_HEARS "any=r"

@@ -13692,10 +13692,26 @@ int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_
 
 /* WHO MAY LOG IN, fuzznet sec 1737: `list login`, `set login`, `remove
  * login`, `set login-password`, `grant login|auth` and `ask login`. */
+
+/* AN AUDIENCE IS ONE WORD, 1 to 16 of a-z, 0-9 and `-`, as the node reads
+ * it: refused here rather than sent, since a space would split it and make
+ * the next word the principal -- a login for somebody nobody named
+ * (fuzzypickles, inbox 20261208T1923Z). */
+static int login_audience_ok(fzn_rpc_t *c, const char *audience) {
+	size_t n = audience ? strlen(audience) : 0;
+	for (size_t i = 0; i < n; i++)
+		if (!((audience[i] >= 'a' && audience[i] <= 'z') || (audience[i] >= '0' && audience[i] <= '9') ||
+		      audience[i] == '-'))
+			n = 0;
+	if (n && n <= 16) return 1;
+	fail(c, FZN_RPC_ERR_MALFORMED, "what a login is for is one word of a-z, 0-9 and -, at most 16");
+	return 0;
+}
 int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows, size_t cap,
                        size_t *count) {
 	size_t from = 0;
 	*count = 0;
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
 	for (;;) {
 		char arg[64];
 		const char *rest = NULL;
@@ -13739,6 +13755,7 @@ int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows
 int fzn_rpc_login_set(fzn_rpc_t *c, const char *audience, const char *principal,
                       const char *attributes) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[FZN_REQUEST_MAX];
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
 	/* THE ATTRIBUTES ARE THE REST OF THE LINE, %XX undone: escaped only
@@ -13760,6 +13777,7 @@ int fzn_rpc_login_set(fzn_rpc_t *c, const char *audience, const char *principal,
 
 int fzn_rpc_login_remove(fzn_rpc_t *c, const char *audience, const char *principal) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[FZN_REQUEST_MAX];
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	if (!p_len) return encode_failed(c);
 	return node_ack(c, "remove", arg,
@@ -13785,6 +13803,7 @@ int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *pass
 
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer) {
 	char hex[65], arg[160];
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
 	fzn_hex_encode(key, 32, hex);
 	return node_ack(c, "grant", arg,
 	                snprintf(arg, sizeof arg, "%s %s %s", may_answer ? "auth" : "login", audience, hex));
@@ -13797,6 +13816,7 @@ int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
 	size_t rest_len = 0;
 	*admit = 0;
 	if (why && why_cap) why[0] = '\0';
+	if (!login_audience_ok(c, audience)) return FZN_RPC_ERR_MALFORMED;
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
 	const size_t w_len = node_escape(password, strlen(password), w, sizeof w);
 	if (!p_len || !w_len) return encode_failed(c);

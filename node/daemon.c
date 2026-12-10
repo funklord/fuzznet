@@ -4298,7 +4298,7 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 /* SEALED TO A GROUP'S HOSTS, stage 5: as `set sealed group=NAME` is, so a
  * verifier is judged, sealed and copied exactly as any sealed value. */
 static const char *auth_seal(void *ctx, const char *group, const char *key, size_t key_len,
-                             const uint8_t *value, size_t len)
+                             const uint8_t *value, size_t len, size_t *sealed_n)
 {
 	static char why[160];
 	char line[64u + FZN_SETTING_KEY_MAX + 3u * FZN_SETTING_VALUE_MAX], reply[256];
@@ -4318,8 +4318,10 @@ static const char *auth_seal(void *ctx, const char *group, const char *key, size
 	if (!n || n >= sizeof(reply))
 		return "the sealed values did not answer";
 	reply[n] = '\0';
-	if (sscanf(reply, "ok %lu", &sealed) == 1)
-		return sealed ? NULL : "no host of the group could be sealed to";
+	if (sscanf(reply, "ok %lu", &sealed) == 1) {
+		*sealed_n = (size_t)sealed;
+		return NULL;
+	}
 	while (n && reply[n - 1u] == '\n')
 		reply[--n] = '\0';
 	(void)snprintf(why, sizeof(why), "%.159s", reply);
@@ -11909,9 +11911,15 @@ static size_t permit_judge(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!next_word(&at, &left, &subject, &subject_len)
-	    || !fzn_node_permit_subject_ok((const char *)subject, subject_len))
+	if (!next_word(&at, &left, &subject, &subject_len))
 		return 0;
+	{
+		const char *under = (const char *)subject;
+
+		if (!fzn_node_permit_judged_under(request->parsed, &under, &subject_len))
+			return 0;
+		subject = (const uint8_t *)under;
+	}
 	right = request->parsed == FZN_VERB_RRPC ? FZN_PERMIT_RRPC
 	        : request->parsed == FZN_VERB_GET || request->parsed == FZN_VERB_LIST
 	                        || request->parsed == FZN_VERB_STATUS

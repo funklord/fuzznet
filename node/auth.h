@@ -188,12 +188,13 @@ typedef struct fzn_node_auth {
 	 * start of the offline bound (stage 2). May be NULL, as `now_ms`. */
 	uint64_t *heard_ms;
 	/* SEAL `value` to each host of group `group` under `key`, stage 5:
-	 * NULL when sealed to at least one, else the refusal's words. Used when
+	 * NULL with `*sealed` the hosts it was sealed to (0 when the group has
+	 * none), else the refusal's words. Used when
 	 * the estate's `auth/seal` names a group, so a password's verifier is
 	 * held only by the hosts that decide, open to guessing on no other.
 	 * NULL: never sealed. */
 	const char *(*seal)(void *ctx, const char *group, const char *key, size_t key_len,
-	                    const uint8_t *value, size_t len);
+	                    const uint8_t *value, size_t len, size_t *sealed);
 	/* EVERY DECISION, property 9. May be NULL. */
 	void (*decided)(void *ctx, const fzn_node_auth_verdict_t *verdict);
 	const fzn_hash_ops_t *hash;

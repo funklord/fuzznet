@@ -1725,8 +1725,8 @@ SABOTAGES = [
 	(
 		"auth-sealed-password-left-in-estate",
 		"node/auth.c",
-		"\t\tif (why)\n\t\t\treturn REPLY(\"error %s\\n\", why);\n\t\treturn put_said(auth, key, key_len, 0, NULL, 0, reply, cap);\n\t}\n\treturn put_said(auth, key, key_len, 1,",
-		"\t\tif (why)\n\t\t\treturn REPLY(\"error %s\\n\", why);\n\t\treturn REPLY(\"ok\\n\");\n\t}\n\treturn put_said(auth, key, key_len, 1,",
+		"could be sealed to\\n\", seal_group);\n\t\treturn put_said(auth, key, key_len, 0, NULL, 0, reply, cap);\n",
+		"could be sealed to\\n\", seal_group);\n\t\treturn REPLY(\"ok\\n\");\n",
 		"a sealed password clears the estate's cell, so no other host holds it -- sec 1737 stage 5",
 	),
 	(
@@ -1735,6 +1735,27 @@ SABOTAGES = [
 		"\t\t    || (verifier_len == 1u && verifier[0] == '-')) {",
 		"\t\t    || (0 && verifier_len == 1u && verifier[0] == '-')) {",
 		"a sealed `-` is a password taken away, not one to check -- sec 1737 stage 5",
+	),
+	(
+		"rpc-login-audience-unchecked",
+		"local/rpc.c",
+		"\tif (n && n <= 16) return 1;\n\tfail(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
+		"\treturn 1;\n\tfail(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
+		"an audience of more than one word is refused, never sent -- sec 1737",
+	),
+	(
+		"permit-login-mints",
+		"node/permit.c",
+		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",
+		"\tif (0 && verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",
+		"no permit reaches `grant login` or `grant auth` -- sec 1737",
+	),
+	(
+		"auth-sealed-to-nobody-kept",
+		"node/auth.c",
+		"\t\tif (!sealed)\n\t\t\treturn REPLY(\"error no host of %s could be sealed to\\n\", seal_group);",
+		"\t\tif (0)\n\t\t\treturn REPLY(\"error no host of %s could be sealed to\\n\", seal_group);",
+		"a password sealed to no host is refused, since nobody could check it -- sec 1737",
 	),
 	(
 		"music-view-refresh-unfolds",

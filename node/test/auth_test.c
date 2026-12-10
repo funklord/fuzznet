@@ -198,16 +198,18 @@ static int member_here = 1, sealed_n;
 static char sealed_group[40];
 
 static const char *seal(void *ctx, const char *group, const char *key, size_t key_len,
-                        const uint8_t *value, size_t len)
+                        const uint8_t *value, size_t len, size_t *sealed)
 {
 	int i;
 
 	(void)ctx;
+	*sealed = 0;
 	snprintf(sealed_group, sizeof(sealed_group), "%s", group);
 	if (len > 76u)
 		return "a sealed value is at most 76 bytes";
 	if (!member_here)
-		return "no host of the group could be sealed to";
+		return NULL;
+	*sealed = 1;
 	for (i = 0; i < sealed_n; i++)
 		if (strlen(sealed_cells[i].key) == key_len && !memcmp(sealed_cells[i].key, key, key_len))
 			break;
@@ -532,8 +534,11 @@ int main(void)
 	               self_hex);
 	CHECK(said("ask login network password login:frank fr4nk", want),
 	      "a host outside the group read a password sealed to it");
-	CHECK(said("set login-password login:frank x", "error no host of the group could be sealed to\n"),
+	CHECK(said("set login-password login:frank x", "error no host of deciders could be sealed to\n"),
 	      "a password sealed to nobody was said to be kept");
+	/* NOBODY TO TAKE IT FROM: the removal stands, as netcfgd relies on. */
+	CHECK(said("remove login-password login:nobody", "ok\n"),
+	      "a password removed where the group has no hosts was refused");
 	member_here = 1;
 	CHECK(said("remove login-password login:frank", "ok\n")
 	              && said("ask login network password login:frank fr4nk", want),

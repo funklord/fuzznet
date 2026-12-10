@@ -178,6 +178,25 @@ int main(void)
 		   "half a malformed rule was taken");
 	}
 
+	/* THE LOGINS, sec 1737: a password is judged as its login is, and no
+	 * permit mints a capability. */
+	{
+		const char *s = "login-password", *g = "login", *a = "auth", *r = "record",
+		           *t = "retention";
+		size_t sn = 14u, gn = 5u, an = 4u, rn = 6u, tn = 9u;
+
+		ok(fzn_node_permit_judged_under(FZN_VERB_SET, &s, &sn) && sn == 5u && !memcmp(s, "login", 5u),
+		   "a login's password was not judged under login");
+		ok(!fzn_node_permit_judged_under(FZN_VERB_GRANT, &g, &gn)
+		           && !fzn_node_permit_judged_under(FZN_VERB_GRANT, &a, &an)
+		           && !fzn_node_permit_judged_under(FZN_VERB_GRANT, &t, &tn)
+		           && fzn_node_permit_judged_under(FZN_VERB_ADD, &t, &tn),
+		   "a permit reached a grant that mints a capability, or no longer reached the rules");
+		ok(fzn_node_permit_judged_under(FZN_VERB_LIST, &g, &gn)
+		           && fzn_node_permit_judged_under(FZN_VERB_NONE, &g, &gn)
+		           && fzn_node_permit_judged_under(FZN_VERB_GRANT, &r, &rn) && rn == 6u,
+		   "another request was not judged under its own word");
+	}
 	printf("permit_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

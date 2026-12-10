@@ -814,9 +814,12 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 			return REPLY("malformed remove login-password PRINCIPAL\n");
 		/* SEALED, a password is taken away by sealing `-` over it: a
 		 * sealed cell is the host's own and no clear reaches it. */
+		/* A GROUP WITH NO HOSTS holds nothing to take away, so the removal
+		 * stands: netcfgd removes a login's password whether it had one. */
 		if (sealed_to(auth, seal_group, sizeof(seal_group))) {
+			size_t sealed = 0;
 			const char *why = auth->seal(auth->ctx, seal_group, key, key_len,
-			                             (const uint8_t *)"-", 1u);
+			                             (const uint8_t *)"-", 1u, &sealed);
 
 			if (why)
 				return REPLY("error %s\n", why);
@@ -835,12 +838,15 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 	/* STAGE 5: sealed to the deciding hosts' group the estate names, and
 	 * the estate's own cell cleared, so no host but those holds it. */
 	if (sealed_to(auth, seal_group, sizeof(seal_group))) {
+		size_t sealed = 0;
 		const char *why = auth->seal(auth->ctx, seal_group, key, key_len,
-		                             (const uint8_t *)verifier, v_len);
+		                             (const uint8_t *)verifier, v_len, &sealed);
 
 		fzn_wipe(verifier, sizeof(verifier));
 		if (why)
 			return REPLY("error %s\n", why);
+		if (!sealed)
+			return REPLY("error no host of %s could be sealed to\n", seal_group);
 		return put_said(auth, key, key_len, 0, NULL, 0, reply, cap);
 	}
 	return put_said(auth, key, key_len, 1, (const uint8_t *)verifier, v_len, reply, cap);

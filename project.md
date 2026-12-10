@@ -87299,3 +87299,46 @@ the compact form is at most 76 bytes, and the first form is still read.
 A, the password sealed to it, A holding only a box, B admitting erin
 for A, and A asked to decide itself unable to.
 
+### Logins through a local permit, and two corrections
+
+**netcfgd asked (inbox 20261208T2001Z)** whether the login verbs could
+honour `local/permit` as procedures do. Its daemon runs as root, and its
+`root` tier is usually a desktop user's group. **They already do, by sec
+852's own path:** `permit_judge` serves a local caller holding the right
+on SUBJECT, the word after the verb, as this node's own user is. So
+`local/permit/login` lets a caller list logins (read) and set, remove
+and ask them (change -- `ask` is neither `get` nor `list`). A permit's
+subject is one word, so it reaches every audience on that host, not
+only `network`. On netcfgd's node that is the one there is.
+
+**Two things in that path were wrong for logins**, found reading it to
+answer. A subject holds no `-`, so nobody could be granted
+`login-password`: a permitted caller could add a login and never give
+it a password. It is judged as `login` now. And the word after the verb
+in `grant login network KEY` is `login`, so a permit meant for managing
+people also minted capabilities under the estate's root; `grant auth`
+was open to a permit on `auth` the same way, and `grant retention` (sec
+567) to one on `retention`. No permit reaches any of the three now
+(`fzn_node_permit_judged_under`).
+
+**An audience of two words was sent as two** (fuzzypickles, inbox
+20261208T1923Z). `fzn_rpc_login_*` put the audience into the line bare,
+so the view's "my wifi" became audience `my`, principal `wifi`, and
+alice's name became an attribute: a login for somebody nobody named.
+The calls now refuse an audience that is not one word of a-z, 0-9 and
+`-`, at most 16, before anything is sent, and the view says so.
+
+**A password removed where the sealing group has no hosts was
+refused.** netcfgd removes a login's password whether or not it had one
+(inbox 20261208T1920Z), and that answered `ok` until stage 5. With
+`auth/seal` naming an empty group, nothing holds a sealed verifier, so
+the removal stands. Setting one there is still refused, since nobody
+could check it.
+
+**Tests:** `logins_view_test` (17): an audience with a space is refused
+and nothing is sent, neither a list nor a save. `auth_test` (55): a
+removal where the group has no hosts answers `ok`. `permit_test`: a
+password judged under `login`, and no permit on `grant login` or `grant
+auth`. Not measured live: a permitted caller is another local user, and
+the live scripts run as one.
+

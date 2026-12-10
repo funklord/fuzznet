@@ -40,6 +40,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../local/vocabulary.h"
 #include "../local/peer.h"
 #include "../state/setting.h"
 
@@ -57,6 +58,14 @@
  * setting family's word is,
  * not one of the trust subjects above. */
 int fzn_node_permit_subject_ok(const char *subject, size_t n);
+
+/* THE SUBJECT A REQUEST IS JUDGED UNDER, `*subject` the word after its
+ * verb: 1 with it, or 0 where no permit reaches the request. It is the
+ * word itself but for the logins (sec 1737): `login-password` is judged as
+ * `login`, whose holder manages the same people, and no permit reaches
+ * `grant login`, `grant auth` or `grant retention` (sec 567), which mint
+ * a capability under the estate's root -- the verb, not the word after it, is what `grant` is. */
+int fzn_node_permit_judged_under(fzn_verb_t verb, const char **subject, size_t *n);
 
 /* `local/events`: NULL when `value` is well-formed, or why it is not. */
 const char *fzn_node_permit_events_check(const uint8_t *value, size_t len);

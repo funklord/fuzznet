@@ -5,8 +5,8 @@
  * with its attributes and its password asked of the node; a login chosen
  * filling the fields, and removed; a try answered admitted and refused,
  * with why; another audience asked; none said so; the row chosen and the
- * fields being typed in kept across a host's refresh; and a node that does
- * not answer.
+ * fields being typed in kept across a host's refresh; an audience of two
+ * words refused, never sent; and a node that does not answer.
  */
 
 #include "../logins_view.h"
@@ -143,6 +143,15 @@ int main(int argc, char **argv)
 	CHECK(!strcmp(asked, "list login printers 0") && v.rows().isEmpty()
 	              && v.status() == QStringLiteral("Nobody may log in to printers yet."),
 	      "another audience with no logins was not said so");
+	/* AN AUDIENCE OF TWO WORDS is refused, never sent: a space would make
+	 * the next word the principal (fuzzypickles, 20261208T1923Z). */
+	asked[0] = said_set[0] = '\0';
+	v.set_audience(QStringLiteral("my wifi"));
+	CHECK(!asked[0] && v.status().contains(QStringLiteral("one word")),
+	      "an audience with a space was sent, or not said to be one word");
+	v.fill(QStringLiteral("alice"), QStringLiteral("vlan=20"), QString());
+	CHECK(!v.save() && !said_set[0] && !asked[0], "a login was saved under an audience with a space");
+	v.set_audience(QStringLiteral("network"));
 	silent = 1;
 	CHECK(!v.refresh() && !v.status().isEmpty(), "a silent node was not said");
 
