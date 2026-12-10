@@ -4328,6 +4328,12 @@ static const char *auth_seal(void *ctx, const char *group, const char *key, size
 	return why;
 }
 
+/* THE HOSTS OF A GROUP THAT DECIDE, stage 2: this one first, which answers
+ * without a hop; the rest as `set sealed` would choose them (`sealable`),
+ * so a device that put itself in the group is not among them. */
+static size_t auth_group_hosts(void *ctx, const char *name, size_t len,
+                               uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap);
+
 /* THE VALUE IN FORCE HERE, for `auth/decide` (sec 868). */
 static int auth_here(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
 {
@@ -4402,13 +4408,18 @@ static int auth_verifier_check(void *ctx, const uint8_t *verifier, size_t verifi
  * password. */
 static void auth_decided(void *ctx, const fzn_node_auth_verdict_t *v)
 {
+	char by[17];
+	size_t i;
+
 	(void)ctx;
+	for (i = 0; i < 8u; i++)
+		(void)snprintf(by + 2u * i, 3u, "%02x", v->decider[i]);
 	if (v->admit)
-		say(FZN_ENTRY_NOTE, "auth", "admitted %s to %s, by %s", v->principal, v->audience,
-		    v->source);
+		say(FZN_ENTRY_NOTE, "auth", "admitted %s to %s, by %s, decided by %s", v->principal,
+		    v->audience, v->source, by);
 	else
-		say(FZN_ENTRY_NOTE, "auth", "refused %s to %s: %s", v->principal[0] ? v->principal : "-",
-		    v->audience, v->why);
+		say(FZN_ENTRY_NOTE, "auth", "refused %s to %s: %s, decided by %s",
+		    v->principal[0] ? v->principal : "-", v->audience, v->why, by);
 }
 
 static size_t records_and_decisions_local(void *ctx, fzn_origin_t origin,
@@ -11667,6 +11678,31 @@ static int sealable(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_
 	                                sizeof(MEMBER) - 1u, names, &len, &rank)
 	       && rank >= FZN_SETTING_RANK_ADMIN
 	       && fzn_node_apply_rank(&node_apply, host, FZN_SCOPE_HOST, host, &rank) == 1;
+}
+
+static size_t auth_group_hosts(void *ctx, const char *name, size_t len,
+                               uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap)
+{
+	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
+	static size_t hosts_cap;
+	uint8_t group[FZN_SUBJECT_LEN];
+	size_t n = 0, i, j;
+	long count;
+
+	(void)ctx;
+	if (!node_apply.store || !node_settings.id
+	    || !fzn_scope_group_id((const uint8_t *)name, len, group)
+	    || (count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return 0;
+	/* `sealing_hosts` lists this host last, so walked from the end. */
+	for (i = (size_t)count; i-- && n < cap;) {
+		for (j = 0; j < n; j++)
+			if (memcmp(out[j], hosts[i], FZN_PUBKEY_LEN) == 0)
+				break;
+		if (j == n && sealable(hosts[i], group))
+			memcpy(out[n++], hosts[i], FZN_PUBKEY_LEN);
+	}
+	return n;
 }
 
 /* A COPY, secs 875 and 880: `sealed/GROUP/KEY` in a host's own cell, the
@@ -31799,6 +31835,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.decided = auth_decided;
 				node_auth.here = auth_here;
 				node_auth.relay = auth_relay;
+				node_auth.group_hosts = auth_group_hosts;
 				node_auth.answer_capability = auth_answer_capability;
 				node_auth.now_ms = auth_now_ms;
 				node_auth.heard_ms = &auth_heard_ms;

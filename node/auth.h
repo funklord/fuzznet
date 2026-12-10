@@ -162,7 +162,8 @@ typedef struct fzn_node_auth {
 	                      const uint8_t *password, size_t len);
 	/* THE OUTSIDE SEAM, property 3's third way: a consumer's own authority
 	 * -- a RADIUS server, a directory, a realm -- asked for a principal
-	 * this estate keeps no login for. 1 with `*verdict` filled, or 0 when
+	 * this estate keeps no login for, and whose source is not fuzznet's
+	 * own (`login`, `fuzznet`, `local`). 1 with `*verdict` filled, or 0 when
 	 * it has no answer. NULL: none, and such a principal is refused. fuzznet
 	 * speaks no outside protocol itself; a consumer that does plugs in
 	 * here, and its answer is carried and accounted for as the estate's. */
@@ -172,6 +173,11 @@ typedef struct fzn_node_auth {
 	 * group's, else the estate's (sec 868): 1 with it, or 0. Read for
 	 * `auth/decide`. NULL: this host decides every question itself. */
 	int (*here)(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len);
+	/* THE HOSTS OF GROUP `name` that may decide, into `hosts`: how many,
+	 * at most `cap`. Only hosts an admin or a root put in the group, and
+	 * that still stand (sec 879). NULL: `auth/decide` names no group. */
+	size_t (*group_hosts)(void *ctx, const char *name, size_t len, uint8_t (*hosts)[FZN_PUBKEY_LEN],
+	                      size_t cap);
 	/* ASK HOST `host` the question, stage 2: 1 with its verdict -- read by
 	 * fzn_node_auth_verdict_read from its answer -- or 0 when it did not
 	 * answer. The question travels inside the node's sealed hop, never
@@ -184,14 +190,15 @@ typedef struct fzn_node_auth {
 	/* Milliseconds, for the offline bound. NULL: no bound can be kept,
 	 * and a relay none of whose deciders answers refuses. */
 	uint64_t (*now_ms)(void *ctx);
-	/* When a decider last answered this host, kept by the caller: the
+	/* When K deciders last answered this host, kept by the caller: the
 	 * start of the offline bound (stage 2). May be NULL, as `now_ms`. */
 	uint64_t *heard_ms;
 	/* SEAL `value` to each host of group `group` under `key`, stage 5:
 	 * NULL with `*sealed` the hosts it was sealed to (0 when the group has
 	 * none), else the refusal's words. Used when
 	 * the estate's `auth/seal` names a group, so a password's verifier is
-	 * held only by the hosts that decide, open to guessing on no other.
+	 * opened only by the hosts that decide, and by a root's or an admin's,
+	 * which keep every sealed value's copy (sec 880).
 	 * NULL: never sealed. */
 	const char *(*seal)(void *ctx, const char *group, const char *key, size_t key_len,
 	                    const uint8_t *value, size_t len, size_t *sealed);
@@ -239,20 +246,23 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
  *                            host's own key decides here, as one of them);
  *                            admitted once K admit, refused once K can no
  *                            longer; K 1 when unsaid, at most the hosts'
- *                            count, at most 16 hosts
+ *                            count. A setting's value holds three keys; the
+ *                            same key twice is out of shape
+ *   group=NAME [k=K]         the hosts of group NAME instead (sec 868), at
+ *                            most 16 of them; fewer than K, refused
  *
- * A host's admission counts only while it holds the audience's ANSWER
- * capability (`answer_capability` and `holds`), so a host that may not
- * vouch for logins is not heard (property 5); its answer is told as a
+ * A HOST IS ASKED ONLY WHILE IT HOLDS the audience's ANSWER capability
+ * (`answer_capability` and `holds`, property 5). The question carries the
+ * password, so one that may not answer is never sent it; it counts as a
  * refusal of its own.
  *
- * THROUGH A PARTITION (property 4): when fewer than K answered at all,
- * this host decides from its own copy of the logins, which every host of
- * the estate holds -- if a decider answered it within the estate's
+ * THROUGH A PARTITION (property 4): when fewer than K answered and none
+ * refused, this host decides from its own copy of the logins, which every
+ * host of the estate holds -- if K answered it within the estate's
  * `auth/offline` (a count and d, h, m or s; 1d when unset; 0s never).
  * That is the stated bound on how late a revocation may arrive: a login
  * removed while the deciders cannot be reached is still admitted here at
- * most that long after one last answered. Past it, refused.
+ * most that long after K last answered. Past it, refused.
  */
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
                          fzn_node_auth_verdict_t *verdict);

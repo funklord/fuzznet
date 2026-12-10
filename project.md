@@ -87180,11 +87180,15 @@ kept over a restart.
 
 **`auth/decide`**, read as the value in force here (a host's own, its
 group's, the estate's -- sec 868): absent or `local`, this host
-decides; else up to sixteen host keys and an optional `k=K` (1 when
-unsaid). Each is asked in turn, this host's own key deciding here as
-one of them; admitted once K admit, refused once K no longer can. A
-value out of shape is a refusal, never read as `local`, so a typo does
-not quietly move where logins are decided.
+decides; else host keys, or `group=NAME` for a group's hosts, and an
+optional `k=K` (1 when unsaid). A value holds three keys, so more
+deciders are a group: the hosts an admin or a root put in it and that
+still stand (sec 879), at most sixteen. Each is asked in turn, this
+host's own key deciding here as one of them; admitted once K admit,
+refused once K no longer can. A value out of shape is a refusal, never
+read as `local`, so a typo does not quietly move where logins are
+decided. One host named twice is out of shape, and a group short of K
+refuses.
 
 **The question travels as the built-in procedure `auth`** (sec 853),
 inside the node's sealed hop (property 8): its arguments are `ask
@@ -87193,20 +87197,22 @@ its own copy and never relays further, so no question goes round. A
 host relays only to hosts it reaches; a member becomes one once the
 rounds have found it.
 
-**Property 5, enforced by the asker**: an answer counts only while its
-host holds `fuzznet.auth/AUDIENCE` by a chain that verifies. Otherwise
-it is a refusal of its own ("the host may not answer for network").
+**Property 5, enforced by the asker**: a host is asked only while it
+holds `fuzznet.auth/AUDIENCE` by a chain that verifies. Otherwise it
+counts as a refusal ("the host may not answer for network") and is not
+sent the question, which carries the password.
 **`grant auth AUDIENCE KEY`** and **`grant login AUDIENCE KEY`** mint
 those capabilities, one hop by a root as `grant retention` is. They
 count once the journal applies the grant, within seconds.
 
-**Property 4's stated bound**: when fewer than K hosts answered at all,
-this host decides from its own copy, which every host holds. It does
-so only if a decider answered it within the estate's `auth/offline`
-(a count and d, h, m or s; one day when unset; `0s` means never).
-So a login removed while the deciders cannot be reached is still
-admitted here for at most that long after one last answered. When K
-hosts answered but not K admitted, the login is refused. The time of
+**Property 4's stated bound**: when fewer than K hosts answered and
+none refused, this host decides from its own copy, which every host
+holds. It does so only if K answered it within the estate's
+`auth/offline` (a count and d, h, m or s; one day when unset; `0s`
+means never). So a login removed while the deciders cannot be reached
+is still admitted here for at most that long after K last answered. A
+refusal stands over this host's own copy, since whoever refused may
+hold a withdrawal not carried here yet. The time of
 the last answer is kept in memory, so a host started again decides
 nothing from its own copy until a decider has answered it -- the safe
 side.
@@ -87275,9 +87281,12 @@ hosts'. With it set, `set login-password` seals the verifier to each
 host of that group, as `set sealed group=NAME` does (secs 874, 879:
 only hosts an admin or a root named, and only while they stand), and
 clears the estate's own cell. A deciding host reads the verifier as the
-value in force here, opened. Every other host holds only a box it
-cannot open, so it can neither guess at the password nor decide by it,
-and it relays instead. A password taken away is sealed as `-`, because
+value in force here, opened. A host below an admin's rank outside the
+group holds only boxes it cannot open, so it can neither guess at the
+password nor decide by it, and it relays instead. A root's and an
+admin's hosts keep a copy they can open, as of every sealed value
+(secs 875, 880), so that a decider added later is sealed it too; they
+could set the password anyway. A password taken away is sealed as `-`, because
 a host's sealed cell is its own and no clear reaches it.
 
 **The verifier had to shrink to be sealed.** A sealed value holds at
@@ -87342,3 +87351,32 @@ password judged under `login`, and no permit on `grant login` or `grant
 auth`. Not measured live: a permitted caller is another local user, and
 the live scripts run as one.
 
+### What a second reading of the relay found, 2026-12-10
+
+Stage 2 was read again as an attacker would, before any consumer set
+`auth/decide`. Six faults, each with its check:
+
+- **The password went to a host before it was asked whether it may
+  answer.** The capability was checked on the answer. It is checked
+  first now, and a host without it is not asked.
+- **One host named twice was two of K.** Refused as out of shape.
+- **This host's own answer renewed the offline bound.** With `auth/decide`
+  naming this host and another, K of 2, and the other gone, every
+  question moved the bound forward, so it never ended. Only K answers
+  move it.
+- **A decider's refusal was overruled by this host's own copy** when
+  fewer than K answered: the one host that had heard of a removal was
+  outvoted by one that had not.
+- **`login:alice`, taken away here, was then asked of the outside
+  authority.** The source is the namespace (property 1), so fuzznet's
+  own sources are never asked outside.
+- **Sixteen host keys do not fit a setting's 256 bytes**; three do.
+  `group=NAME` is the way to more.
+
+And the log now says which host decided, which property 9 asks for and
+a relay's line left out. A refusal made without deciding (too few
+answers, a setting out of shape) no longer hashes the password first.
+
+**Tests:** `auth_test` (62), one check a fault and two for the group;
+`live_auth` d reads the decider in both hosts' logs, and e decides by
+`group=deciders`. Sabotage: five entries, one respelled.

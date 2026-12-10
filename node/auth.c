@@ -196,6 +196,13 @@ static int hex_key(const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN])
 	return 1;
 }
 
+/* WHETHER `principal`'s source is fuzznet's own, so no outside one's. */
+static int ours(const char *principal)
+{
+	return !strncmp(principal, "login:", 6u) || !strncmp(principal, "fuzznet:", 8u)
+	       || !strncmp(principal, "local:", 6u);
+}
+
 static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
                         fzn_node_auth_verdict_t *v)
 {
@@ -237,8 +244,9 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 			return;
 		}
 		/* NO LOGIN KEPT HERE: an outside authority's, where a consumer
-		 * plugged one in, for a principal no fuzznet key names. */
-		if (password && auth->outside) {
+		 * plugged one in, and only for a principal of its own source:
+		 * `login:alice` taken away here is nobody else's to admit. */
+		if (password && auth->outside && !ours(q->principal)) {
 			fzn_node_auth_verdict_t got;
 
 			memset(&got, 0, sizeof(got));
@@ -342,7 +350,10 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
 #define DECIDERS_MAX 16u
 #define OFFLINE_DEFAULT_S 86400u
 
-/* `auth/decide` read: the hosts and k, or 0 hosts for local. 1, or 0 for
+/* `*n` where this host decides itself, apart from a group with no hosts. */
+#define LOCAL ((size_t)-1)
+
+/* `auth/decide` read: the hosts and k, or LOCAL. 1, or 0 for
  * a value out of shape -- refused, never read as local, so a typo does
  * not quietly move where logins are decided. */
 static int deciders_of(const fzn_node_auth_t *auth, uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN],
@@ -352,15 +363,31 @@ static int deciders_of(const fzn_node_auth_t *auth, uint8_t hosts[DECIDERS_MAX][
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	const uint8_t *at = value, *w;
 	size_t len = 0, left, wn;
+	int group = 0;
 
-	*n = 0;
+	*n = LOCAL;
 	*k = 1;
 	if (!auth->here || !auth->here(auth->ctx, KEY, sizeof(KEY) - 1u, value, &len))
 		return 1;
+	if (len == 5u && !memcmp(value, "local", 5u))
+		return 1;
+	*n = 0;
 	left = len;
 	while (next_word_at(&at, &left, &w, &wn)) {
-		if (wn == 5u && !memcmp(w, "local", 5u) && !*n && !left)
-			return 1;
+		size_t had;
+
+		/* A GROUP'S HOSTS, the one word before k: a setting's value has
+		 * room for three keys. */
+		if (wn > 6u && !memcmp(w, "group=", 6u) && !*n && !group) {
+			if (!auth->group_hosts)
+				return 0;
+			group = 1;
+			*n = auth->group_hosts(auth->ctx, (const char *)w + 6, wn - 6u, hosts,
+			                       DECIDERS_MAX);
+			if (*n > DECIDERS_MAX)
+				return 0;
+			continue;
+		}
 		if (wn > 2u && wn <= 4u && w[0] == 'k' && w[1] == '=') {
 			size_t i, kk = 0;
 
@@ -374,13 +401,15 @@ static int deciders_of(const fzn_node_auth_t *auth, uint8_t hosts[DECIDERS_MAX][
 			*k = kk;
 			break;
 		}
-		if (*n == DECIDERS_MAX || !hex_key(w, wn, hosts[*n]))
+		if (group || *n == DECIDERS_MAX || !hex_key(w, wn, hosts[*n]))
 			return 0;
+		/* ONE HOST IS ONE VOICE, however often it is named. */
+		for (had = 0; had < *n; had++)
+			if (memcmp(hosts[had], hosts[*n], FZN_PUBKEY_LEN) == 0)
+				return 0;
 		(*n)++;
 	}
-	if (!*n || *k > *n)
-		return 0;
-	return 1;
+	return group || (*n && *k <= *n);
 }
 
 /* `auth/offline` in seconds: a count and d, h, m or s. */
@@ -417,6 +446,21 @@ static uint64_t offline_s(const fzn_node_auth_t *auth)
 	return count * unit;
 }
 
+/* A REFUSAL THAT DECIDED NOTHING: the question's principal, this host, and
+ * why -- no login read, and no password hashed to answer no. */
+static void refuse_unasked(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
+                           fzn_node_auth_verdict_t *v)
+{
+	memset(v, 0, sizeof(*v));
+	(void)snprintf(v->audience, sizeof(v->audience), "%s", q->audience);
+	if (auth->self)
+		memcpy(v->decider, auth->self, FZN_PUBKEY_LEN);
+	if (strcmp(q->method, "password") == 0)
+		(void)snprintf(v->principal, sizeof(v->principal), "%s", q->principal);
+	else if (q->credential_len == FZN_PUBKEY_LEN)
+		key_principal(auth, q->credential, v->principal);
+}
+
 static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
                            uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN], size_t n, size_t k,
                            fzn_node_auth_verdict_t *v)
@@ -431,26 +475,26 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 	memset(&first_admit, 0, sizeof(first_admit));
 	memset(&first_refuse, 0, sizeof(first_refuse));
 	for (i = 0; i < n && admits < k && refusals <= n - k; i++) {
-		int self = auth->self && !memcmp(hosts[i], auth->self, FZN_PUBKEY_LEN);
-
-		if (self) {
+		if (auth->self && !memcmp(hosts[i], auth->self, FZN_PUBKEY_LEN)) {
 			decide_local(auth, q, &got);
+			answered++;
+		} else if (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {
+			/* PROPERTY 5, BEFORE ASKING: the question carries the
+			 * password, so a host that may not answer is not sent it. */
+			refuse_unasked(auth, q, &got);
+			memcpy(got.decider, hosts[i], FZN_PUBKEY_LEN);
+			(void)snprintf(got.why, sizeof(got.why), "the host may not answer for %s",
+			               q->audience);
 		} else {
 			memset(&got, 0, sizeof(got));
 			if (!auth->relay || !auth->relay(auth->ctx, hosts[i], q, &got))
 				continue;
 			memcpy(got.decider, hosts[i], FZN_PUBKEY_LEN);
 			(void)snprintf(got.audience, sizeof(got.audience), "%s", q->audience);
-			/* PROPERTY 5: only a host that may answer is heard. */
-			if (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {
-				got.admit = 0;
-				got.source[0] = '\0';
-				got.attributes[0] = '\0';
-				(void)snprintf(got.why, sizeof(got.why), "the host may not answer for %s",
-				               q->audience);
-			}
+			if (!got.principal[0])
+				(void)snprintf(got.principal, sizeof(got.principal), "%s", q->principal);
+			answered++;
 		}
-		answered++;
 		if (got.admit) {
 			if (!admits++)
 				first_admit = got;
@@ -458,18 +502,17 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 			first_refuse = got;
 		}
 	}
-	if (answered && auth->heard_ms && auth->now_ms)
+	/* HEARD ONLY WHEN K ANSWERED: one answer of a needed two, or this
+	 * host's own, says nothing of a login the rest have withdrawn. */
+	if (answered >= k && auth->heard_ms && auth->now_ms)
 		*auth->heard_ms = auth->now_ms(auth->ctx);
 	if (admits >= k) {
 		*v = first_admit;
 		return;
 	}
-	if (refusals > n - k) {
-		*v = first_refuse;
-		return;
-	}
-	/* K ANSWERED, NOT K ADMITTED: refused, by the first who refused. */
-	if (answered >= k) {
+	/* A REFUSAL STANDS over this host's own copy: whoever refused may hold
+	 * the withdrawal this host has not been carried yet. */
+	if (refusals) {
 		*v = first_refuse;
 		return;
 	}
@@ -482,10 +525,7 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 			return;
 		}
 	}
-	decide_local(auth, q, v);
-	v->admit = 0;
-	v->source[0] = '\0';
-	v->attributes[0] = '\0';
+	refuse_unasked(auth, q, v);
 	(void)snprintf(v->why, sizeof(v->why), "too few deciders answered (%zu of %zu, %zu needed)",
 	               answered, n, k);
 }
@@ -499,12 +539,14 @@ int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_questi
 	if (!question_ok(auth, q) || !v)
 		return 0;
 	if (!deciders_of(auth, hosts, &n, &k)) {
-		decide_local(auth, q, v);
-		v->admit = 0;
-		v->source[0] = '\0';
-		v->attributes[0] = '\0';
+		refuse_unasked(auth, q, v);
 		(void)snprintf(v->why, sizeof(v->why), "auth/decide is out of shape");
-	} else if (n) {
+	} else if (k > n && n != LOCAL) {
+		/* A GROUP THAT LOST HOSTS, or never had them: never read as
+		 * a smaller k. */
+		refuse_unasked(auth, q, v);
+		(void)snprintf(v->why, sizeof(v->why), "auth/decide names %zu deciders and needs %zu", n, k);
+	} else if (n != LOCAL) {
 		decide_relayed(auth, q, hosts, n, k, v);
 	} else {
 		decide_local(auth, q, v);

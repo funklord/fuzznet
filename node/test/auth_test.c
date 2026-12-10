@@ -48,8 +48,9 @@ static fzn_hash_ops_t hash;
 static uint8_t device[32], person[32], stranger[32], self[32];
 static int device_granted, outside_asked, told;
 /* THE OTHER HOSTS, stage 2: A and B decide; C may not answer. */
-static uint8_t host_a[32], host_b[32], host_c[32];
-static int silent_a, silent_b, silent_c, relayed;
+static uint8_t host_a[32], host_b[32], host_c[32], host_d[32];
+static size_t group_n;
+static int a_refuses, c_asked, silent_a, silent_b, silent_c, relayed;
 static char decide_value[400];
 static uint64_t clock_ms = 1000000u, heard;
 static fzn_node_auth_verdict_t last;
@@ -144,7 +145,7 @@ static int holds(void *ctx, const uint8_t key[32], const fzn_cap_id_t *capabilit
 	(void)ctx;
 	if (answer_capability(NULL, "network", 7u, &network)
 	    && !memcmp(capability->b, network.b, sizeof(network.b)))
-		return !memcmp(key, host_a, 32) || !memcmp(key, host_b, 32);
+		return !memcmp(key, host_a, 32) || !memcmp(key, host_b, 32) || !memcmp(key, host_d, 32);
 	return device_granted && memcmp(key, device, 32) == 0 && login_capability(NULL, "network", 7u, &network)
 	       && memcmp(capability->b, network.b, sizeof(network.b)) == 0;
 }
@@ -253,6 +254,13 @@ static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question
 	size_t n;
 
 	(void)ctx;
+	c_asked += !memcmp(host, host_c, 32);
+	if (!memcmp(host, host_d, 32))
+		return 0; /* never answers */
+	if (a_refuses && !memcmp(host, host_a, 32)) {
+		(void)snprintf(v->why, sizeof(v->why), "withdrawn");
+		return 1;
+	}
 	if ((!memcmp(host, host_a, 32) && silent_a) || (!memcmp(host, host_b, 32) && silent_b)
 	    || (!memcmp(host, host_c, 32) && silent_c))
 		return 0;
@@ -263,6 +271,20 @@ static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question
 		return 0;
 	n = fzn_node_auth_answer(&other, (const uint8_t *)line, n, answer, sizeof(answer));
 	return n && fzn_node_auth_verdict_read(answer, n, v);
+}
+
+/* THE HOSTS OF `deciders`, stage 2: this host, then A and B. */
+static size_t group_hosts(void *ctx, const char *name, size_t len, uint8_t (*out)[32], size_t cap)
+{
+	const uint8_t *all[3] = { self, host_a, host_b };
+	size_t i;
+
+	(void)ctx;
+	if (len != 8u || memcmp(name, "deciders", 8u) != 0)
+		return 0;
+	for (i = 0; i < group_n && i < cap; i++)
+		memcpy(out[i], all[i], 32);
+	return i;
 }
 
 static uint64_t now_ms(void *ctx)
@@ -415,6 +437,12 @@ int main(void)
 	           "ok refuse wrong%20password 1111111111111111111111111111111111111111111111111111111111111111\n")
 	              && outside_asked == 2,
 	      "a kept login was handed to the outside authority");
+	/* A LOGIN THIS ESTATE TOOK AWAY is nobody else's to admit. */
+	outside_asked = 0;
+	CHECK(said("ask login network password login:gone x",
+	           "ok refuse no%20login%20for%20that%20principal 1111111111111111111111111111111111111111111111111111111111111111\n")
+	              && !outside_asked,
+	      "a login of this estate's own kind was asked of the outside authority");
 	auth.outside = NULL;
 
 	/* LISTED by principal, and withdrawn. */
@@ -447,10 +475,12 @@ int main(void)
 	memset(host_a, 0xaa, 32);
 	memset(host_b, 0xbb, 32);
 	memset(host_c, 0xcc, 32);
+	memset(host_d, 0xdd, 32);
 	other = auth;
 	other.decided = NULL;
 	auth.here = here;
 	auth.relay = relay;
+	auth.group_hosts = group_hosts;
 	auth.answer_capability = answer_capability;
 	auth.now_ms = now_ms;
 	auth.heard_ms = &heard;
@@ -473,8 +503,8 @@ int main(void)
 		(void)snprintf(decide_value, sizeof(decide_value), "%s %s %s k=2", hc, ha, hb);
 		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", ha);
 		relayed = 0;
-		CHECK(said("ask login network password login:dave pw", want) && relayed == 3,
-		      "two of three admitting, past one that may not answer, did not admit");
+		CHECK(said("ask login network password login:dave pw", want) && relayed == 2 && !c_asked,
+		      "a password was sent to a host that may not answer, or two of three admitting, past one that may not answer, did not admit");
 		silent_b = 1;
 		(void)snprintf(want, sizeof(want), "ok refuse the%%20host%%20may%%20not%%20answer%%20for%%20network %s\n", hc);
 		CHECK(said("ask login network password login:dave pw", want),
@@ -486,6 +516,50 @@ int main(void)
 		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", self_hex);
 		CHECK(said("ask login network password login:dave pw", want) && relayed == 1,
 		      "this host named among the deciders did not decide itself");
+		/* ONE HOST IS ONE VOICE. */
+		(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", ha, ha);
+		(void)snprintf(want, sizeof(want), "ok refuse auth/decide%%20is%%20out%%20of%%20shape %s\n", self_hex);
+		CHECK(said("ask login network password login:dave pw", want), "one host named twice made two of two");
+		/* ITS OWN ANSWER is not its deciders': with A away, the bound runs
+		 * from when both answered, however often it is asked. */
+		(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", self_hex, ha);
+		silent_a = 1;
+		{
+			uint64_t was = heard;
+
+			clock_ms += 1000u;
+			(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", self_hex);
+			CHECK(said("ask login network password login:dave pw", want) && heard == was,
+			      "this host's own answer moved the offline bound");
+		}
+		silent_a = 0;
+		/* A REFUSAL STANDS over this host's own copy, which would admit. */
+		{
+			char hd[65];
+
+			hex(hd, host_d);
+			(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", ha, hd);
+			a_refuses = 1;
+			(void)snprintf(want, sizeof(want), "ok refuse withdrawn %s\n", ha);
+			CHECK(said("ask login network password login:dave pw", want), "a decider's refusal was not heard");
+			(void)snprintf(decide_value, sizeof(decide_value), "%s %s %s k=2", ha, hd, hb);
+			silent_b = 1;
+			CHECK(said("ask login network password login:dave pw", want),
+			      "a decider's refusal was overruled by this host's own copy");
+			a_refuses = silent_b = 0;
+		}
+		/* BY A GROUP'S HOSTS, this one first. */
+		(void)snprintf(decide_value, sizeof(decide_value), "group=deciders k=2");
+		group_n = 3u;
+		relayed = 0;
+		(void)snprintf(want, sizeof(want), "ok admit login:dave kept %s -\n", self_hex);
+		CHECK(said("ask login network password login:dave pw", want) && relayed == 1,
+		      "a group's hosts did not decide");
+		group_n = 1u;
+		(void)snprintf(want, sizeof(want),
+		               "ok refuse auth/decide%%20names%%201%%20deciders%%20and%%20needs%%202 %s\n", self_hex);
+		CHECK(said("ask login network password login:dave pw", want), "a group short of k was asked as though whole");
+		group_n = 0;
 		/* THE OFFLINE BOUND: none answers; heard within a day, decided here. */
 		(void)snprintf(decide_value, sizeof(decide_value), "%s %s", ha, hb);
 		silent_a = silent_b = 1;

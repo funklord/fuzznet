@@ -1683,8 +1683,8 @@ SABOTAGES = [
 	(
 		"auth-relay-unentitled-heard",
 		"node/auth.c",
-		"\t\t\tif (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {",
-		"\t\t\tif (0 && (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer))) {",
+		"\t\t} else if (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer)) {",
+		"\t\t} else if (0 && (!can_check || !auth->holds(auth->ctx, hosts[i], &may_answer))) {",
 		"a host is heard only while it holds the audience's answer capability -- sec 1737 stage 2",
 	),
 	(
@@ -1742,6 +1742,41 @@ SABOTAGES = [
 		"\tif (n && n <= 16) return 1;\n\tfail(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
 		"\treturn 1;\n\tfail(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
 		"an audience of more than one word is refused, never sent -- sec 1737",
+	),
+	(
+		"auth-decider-counted-twice",
+		"node/auth.c",
+		"\t\t\tif (memcmp(hosts[had], hosts[*n], FZN_PUBKEY_LEN) == 0)\n\t\t\t\treturn 0;\n",
+		"\t\t\tif (0 && memcmp(hosts[had], hosts[*n], FZN_PUBKEY_LEN) == 0)\n\t\t\t\treturn 0;\n",
+		"one host named twice is not two deciders -- sec 1737",
+	),
+	(
+		"auth-own-answer-renews-bound",
+		"node/auth.c",
+		"\tif (answered >= k && auth->heard_ms && auth->now_ms)\n",
+		"\tif (answered && auth->heard_ms && auth->now_ms)\n",
+		"only K answers move the offline bound -- sec 1737",
+	),
+	(
+		"auth-refusal-overruled",
+		"node/auth.c",
+		"\tif (refusals) {\n\t\t*v = first_refuse;",
+		"\tif (answered >= k || refusals > n - k) {\n\t\t*v = first_refuse;",
+		"a decider's refusal stands over this host's own copy -- sec 1737",
+	),
+	(
+		"auth-own-source-asked-outside",
+		"node/auth.c",
+		"\t\tif (password && auth->outside && !ours(q->principal)) {",
+		"\t\tif (password && auth->outside) {",
+		"a login of fuzznet's own source is never an outside authority's -- sec 1737",
+	),
+	(
+		"auth-group-short-of-k",
+		"node/auth.c",
+		"\t} else if (k > n && n != LOCAL) {",
+		"\t} else if (0 && k > n && n != LOCAL) {",
+		"a group with fewer hosts than K refuses -- sec 1737",
 	),
 	(
 		"permit-login-mints",

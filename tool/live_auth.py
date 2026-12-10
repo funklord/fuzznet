@@ -17,7 +17,8 @@ One store, a root's, stopped once and started again.
        hears nothing from B until A grants B `auth network`; then B answers
        for A. With B stopped, A decides from its own copy, B having answered
        within the offline bound
-    e  B started again and named, by A, the estate's deciding group;
+    e  B started again and named, by A, the estate's deciding group, which
+       A's `auth/decide` now names instead of B's key;
        `auth/seal` names it, and erin's new password is sealed to B: A
        holds only a box and no verifier, B admits erin for A with the new
        password, and A asked to decide itself cannot
@@ -96,8 +97,10 @@ def two_hosts(run, scratch, sock_dir):
 		got = until("d: B's relay to A never admitted erin", b_asks, 60.0)
 		if got[2:6] != ["login:erin", "kept", a_host, "vlan=7"]:
 			raise failed("d: erin was not admitted at B by A's verdict: %r" % (got,))
-		if "admitted login:erin to network, by kept" not in started["a"].log():
-			raise failed("d: A's log does not account for deciding erin")
+		for who in "ab":
+			if "admitted login:erin to network, by kept, decided by " + a_host[:16] \
+			   not in started[who].log():
+				raise failed("d: %s's log does not say A decided erin" % who.upper())
 		expect(socks["a"], "ha", "set setting host auth/decide " + b_host, "ok")
 		# A ASKS ONLY A HOST IT REACHES: a member is one once the rounds
 		# have found it.
@@ -130,6 +133,7 @@ def two_hosts(run, scratch, sock_dir):
 		until("e: A never reached B again", lambda: ask(socks["a"], "rrpc jobs at " + b_host).startswith("ok"),
 		      200.0)
 		expect(socks["a"], "ha", "set setting host=%s group/member deciders" % b_host, "ok")
+		expect(socks["a"], "ha", "set setting host auth/decide group=deciders", "ok")
 		expect(socks["a"], "ha", "set setting estate auth/seal deciders", "ok")
 		until("e: erin's password was never sealed to B",
 		      lambda: ask(socks["a"], "set login-password login:erin n3w%20pw") == "ok", 120.0)
