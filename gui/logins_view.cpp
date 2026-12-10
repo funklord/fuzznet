@@ -453,6 +453,7 @@ void fzn_logins_view::show_checkers(const QByteArray &audience)
 		const auto add = [this](const QString &device, const uint8_t *key, int how) {
 			auto *item = new QListWidgetItem(
 			        (how == FZN_RPC_LOGIN_AWAY     ? tr("%1 -- checks passwords, but is away")
+			         : how == FZN_RPC_LOGIN_WAITING ? tr("%1 -- is being given the passwords")
 			         : how == FZN_RPC_LOGIN_UNMET  ? tr("%1 -- checks passwords, not met yet")
 			         : how                         ? tr("%1 -- checks passwords")
 			                                       : tr("%1 -- does not"))

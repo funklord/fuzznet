@@ -4349,8 +4349,9 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 static const char *auth_seal(void *ctx, const char *key, size_t key_len, const uint8_t *value,
                              size_t len);
 static const char *auth_unseal(void *ctx, const char *key, size_t key_len);
-static size_t auth_authorities(void *ctx, const char *audience, size_t len,
+static size_t auth_authorities(void *ctx, const char *audience, size_t len, int others,
                                uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap);
+static int auth_elsewhere(void *ctx, const char *key, size_t key_len);
 
 /* THE HOSTS OF A GROUP THAT DECIDE, stage 2: this one first, which answers
  * without a hop; the rest as `set sealed` would choose them (`sealable`),
@@ -12019,21 +12020,79 @@ static size_t hosts_answering(const fzn_cap_id_t *answers, uint8_t (*out)[FZN_PU
 }
 
 /* THE AUTHORITIES FOR `audience` a question is asked of. */
-static size_t auth_authorities(void *ctx, const char *audience, size_t len,
+static size_t auth_authorities(void *ctx, const char *audience, size_t len, int others,
                                uint8_t (*out)[FZN_PUBKEY_LEN], size_t cap)
 {
 	fzn_cap_id_t answers;
+	size_t n, i;
 
 	(void)ctx;
 	if (!node_apply.store || !node_settings.id || !cap
 	    || !auth_answer_capability(NULL, audience, len, &answers))
 		return 0;
 	/* THIS HOST ITSELF, asked first: the commonest, and no list read. */
-	if (fzn_node_apply_holds(&node_apply, node_settings.id->pubkey, &answers)) {
+	if (!others && fzn_node_apply_holds(&node_apply, node_settings.id->pubkey, &answers)) {
 		memcpy(out[0], node_settings.id->pubkey, FZN_PUBKEY_LEN);
 		return 1;
 	}
-	return hosts_answering(&answers, out, cap);
+	n = hosts_answering(&answers, out, cap);
+	for (i = 0; others && i < n; i++)
+		if (!memcmp(out[i], node_settings.id->pubkey, FZN_PUBKEY_LEN)) {
+			memmove(out[i], out[n - 1u], FZN_PUBKEY_LEN);
+			n--;
+		}
+	return n;
+}
+
+/* WHETHER `host` HOLDS A BOX of `key`. */
+static int host_boxed(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *key, size_t key_len)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+	fzn_setting_rank_t rank;
+
+	return fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, key, key_len, value, &len, &rank)
+	       && !auth_gone(value, len);
+}
+
+static int auth_elsewhere(void *ctx, const char *key, size_t key_len)
+{
+	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
+	static size_t hosts_cap;
+	const uint8_t *k = (const uint8_t *)key;
+	long count, i;
+
+	(void)ctx;
+	/* AN AUTHORITY'S BOX ALONE is on its way: any other host holds none and
+	 * never will. */
+	if (!node_apply.store || !node_settings.id || host_boxed(node_settings.id->pubkey, k, key_len)
+	    || !auth_logins_read() || !auth_authority(node_settings.id->pubkey, k, key_len)
+	    || (count = sealing_hosts(&hosts, &hosts_cap)) < 0)
+		return 0;
+	for (i = 0; i < count; i++)
+		if (host_boxed(hosts[i], k, key_len))
+			return 1;
+	return 0;
+}
+
+/* WHETHER `host`, an authority by `answers`, LACKS A PASSWORD one of the `n`
+ * authorities holds. By `auth_logins` as last read. */
+static int auth_waiting(const uint8_t host[FZN_PUBKEY_LEN], const fzn_cap_id_t *answers,
+                        uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t n)
+{
+	char key[sizeof("auth/password/") + AUTH_ID_LEN];
+	size_t i, j;
+
+	for (i = 0; i < n_auth_logins; i++) {
+		if (memcmp(&auth_logins[i].answers, answers, sizeof(*answers)) != 0)
+			continue;
+		(void)snprintf(key, sizeof(key), "auth/password/%.*s", (int)AUTH_ID_LEN,
+		               (const char *)auth_logins[i].id);
+		for (j = 0; j < n && !host_boxed(host, (const uint8_t *)key, strlen(key)); j++)
+			if (host_boxed(hosts[j], (const uint8_t *)key, strlen(key)))
+				return 1;
+	}
+	return 0;
 }
 
 static int auth_seals(void)
@@ -12252,11 +12311,18 @@ static void sealed_tick(void)
 	static uint64_t last, began;
 	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
 	static size_t hosts_cap;
+	static size_t grants_seen;
 	uint64_t now = wall_clock();
 	size_t c, i;
 	fzn_setting_rank_t own_rank;
 	long count;
 
+	/* A GRANT TAKEN IN, whenever that was and whoever made it, sec 1756: it
+	 * may have made an authority, which is asked from then on. */
+	if (node_apply.grants_used != grants_seen) {
+		grants_seen = node_apply.grants_used;
+		sealed_due = SEALED_SOON;
+	}
 	if ((now < last + 60u && !(sealed_due && now >= last + 3u)) || !contact_id || !contact_id->agree_secret || !contact_aead_ops
 	    || !contact_rng_ops || !node_apply.store || !node_settings.id || !node_settings.unseal)
 		return;
@@ -27137,6 +27203,7 @@ static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *reques
 	if (!node_apply.store || !node_settings.id || !auth_answer_capability(NULL, audience, len, &answers))
 		return (size_t)snprintf(reply, cap, "error this node knows no capability\n");
 	n = hosts_answering(&answers, hosts, sizeof(hosts) / sizeof(hosts[0]));
+	(void)auth_logins_read();
 	if (cap < 16u + n * (2u * FZN_PUBKEY_LEN + 10u))
 		return (size_t)snprintf(reply, cap, "error too many to say\n");
 	at = (size_t)snprintf(reply, cap, "ok %zu", n);
@@ -27153,7 +27220,8 @@ static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *reques
 				                      || (call_memory[m].away
 				                          && mono_ms() - call_memory[m].away < CALL_AWAY_MS)
 				              ? "away"
-				              : "answers";
+				      : auth_waiting(hosts[i], &answers, hosts, n) ? "waiting"
+				                                         : "answers";
 				break;
 			}
 		reply[at++] = ' ';
@@ -32480,6 +32548,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.forms = AUTH_FORMS;
 				node_auth.n_forms = sizeof(AUTH_FORMS) / sizeof(AUTH_FORMS[0]);
 				node_auth.authorities = auth_authorities;
+				node_auth.elsewhere = auth_elsewhere;
 				node_settings.withheld = auth_withheld;
 				node_auth.outside = auth_outside;
 				node_auth.guesses = auth_guesses;

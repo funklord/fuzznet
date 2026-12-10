@@ -1154,6 +1154,7 @@ int fzn_rpc_login_form_set(fzn_rpc_t *c, const char *audience, const char *form,
 #define FZN_RPC_LOGIN_ANSWERS 2
 #define FZN_RPC_LOGIN_AWAY 3	/* it answered none of the last asks */
 #define FZN_RPC_LOGIN_UNMET 4	/* never reached from this host */
+#define FZN_RPC_LOGIN_WAITING 5	/* not given every password yet */
 typedef struct fzn_rpc_login_authority {
 	uint8_t host[32];
 	int how;

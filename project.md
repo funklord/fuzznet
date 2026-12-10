@@ -87983,3 +87983,33 @@ disabled text, under that in most palettes, the light one too.
 **Tests:** `conversation_view_test` (161): six palettes, a dark phone's and
 a grey on grey among them, either bubble, and the ground as drawn.
 Sabotage: two entries.
+
+## 1756. An authority not sealed a password yet is asked past, 2026-12-10
+
+netcfgd, with three nodes on one machine: a host just given `grant auth`
+refused right passwords for 96 s, "no password is kept here", for everybody
+whose name puts it first, while the root beside it would have admitted
+them. Sec 1752 said seconds, from one measurement on a quiet machine.
+
+**Two faults.** A host holding no box said so as a refusal, and a refusal
+ends the question (sec 1752). And the sealing followed the grant only while
+it was being looked for, 12 s: a grant taken in later, in a timed round,
+waited for the minute's pass and then the next round.
+
+- **An authority that lacks a password another host holds says so as no
+  verdict**: not checked, not counted, and the next authority is asked. One
+  asked by its own user asks another, unless `auth/decide` says where. A
+  name with a login and no password anywhere is refused at a check's cost as
+  before, so the clock still tells nothing (sec 1750).
+- **Every grant taken in starts the sealing**, whoever made it and whenever.
+- **`list login-authority` says `waiting`** for one not given every password
+  yet, and the logins view "is being given the passwords".
+
+**What is left:** a password just changed is refused by an authority still
+holding the old one, until the change is carried there, a round within 3 s
+where the hosts reach each other.
+
+**Tests:** `auth_test` (201). `live_auth` g asks twice a second from the
+grant until the new host decides itself, and each right password is
+admitted; 22 s in that run. Its phase d now asks four times, since one
+login may meet a round's own wait. Sabotage: two entries.

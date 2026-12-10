@@ -106,8 +106,9 @@
  *                         and ATTRIBUTES escaped, `-` when empty.
  *
  * fuzznetd adds, beside these, `list login-authority AUDIENCE`: `ok N`, then
- * HOST,HOW per authority it knows of, HOW `here`, `answers`, `away` (it
- * answered none of the last asks), or `unmet` (never reached from here) --
+ * HOST,HOW per authority it knows of, HOW `here`, `answers`, `waiting`
+ * (not sealed every password yet, sec 1756), `away` (it answered none of the
+ * last asks), or `unmet` (never reached from here) --
  * so an operator sees that one laptop switched off keeps every password
  * out. And `grant login AUDIENCE KEY` and `grant auth
  * AUDIENCE KEY` (a root's, one hop each) and the `auth` procedure a relay
@@ -215,6 +216,9 @@ typedef struct fzn_node_auth_verdict {
 #define FZN_AUTH_WHY_WRONG "wrong password"
 #define FZN_AUTH_WHY_NOBODY "no login for that principal"
 #define FZN_AUTH_WHY_UNSET "no password is kept here for that principal"
+/* NO VERDICT, sec 1756: this authority was not sealed the password yet, where
+ * another was. Not checked, not counted, and the next authority is asked. */
+#define FZN_AUTH_WHY_UNSEALED "the password has not reached this host yet"
 #define FZN_AUTH_WHY_ANEW "their password was set before it could be used so: set it again"
 
 /* THE QUESTION, as the outside seam receives it. */
@@ -385,9 +389,13 @@ typedef struct fzn_node_auth {
 	 * taken. */
 	const fzn_node_auth_form_t *const *forms;
 	size_t n_forms;
-	/* THE AUTHORITIES FOR `audience` this host knows of, itself among them,
-	 * into `hosts`: how many, at most `cap`. NULL: this host decides. */
-	size_t (*authorities)(void *ctx, const char *audience, size_t len,
+	/* WHETHER ANOTHER HOST HOLDS what `seal` put under `key` and this one
+	 * does not: 1 for an authority whose box is still on its way. NULL: never. */
+	int (*elsewhere)(void *ctx, const char *key, size_t key_len);
+	/* THE AUTHORITIES FOR `audience` this host knows of, into `hosts`: how
+	 * many, at most `cap`. Where this host is one, itself alone, unless
+	 * `others`: then every other. NULL: this host decides. */
+	size_t (*authorities)(void *ctx, const char *audience, size_t len, int others,
 	                      uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t cap);
 	/* The counts above, the caller's, zeroed at first. NULL or no
 	 * `now_ms`: nothing is counted. */

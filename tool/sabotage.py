@@ -1989,6 +1989,20 @@ SABOTAGES = [
 		"the time and the delivery word read in any palette -- sec 1755",
 	),
 	(
+		"auth-unsealed-ends-question",
+		"node/auth.c",
+		"\t\tif (!got.admit && strcmp(got.why, FZN_AUTH_WHY_UNSEALED) == 0)\n\t\t\tcontinue;\n",
+		"",
+		"an authority not sealed a password yet is asked past -- sec 1756",
+	),
+	(
+		"auth-unsealed-asks-nobody",
+		"node/auth.c",
+		"\t\tif (strcmp(v->why, FZN_AUTH_WHY_UNSEALED) == 0 && auth->authorities && !told_where(auth)",
+		"\t\tif (0 && strcmp(v->why, FZN_AUTH_WHY_UNSEALED) == 0 && auth->authorities && !told_where(auth)",
+		"one asked by its own user asks another authority -- sec 1756",
+	),
+	(
 		"auth-outside-garbled-admits",
 		"node/auth.c",
 		"\tif (!admit && !(n == 6u && !memcmp(w, \"refuse\", 6u)))\n\t\treturn 0;\n",

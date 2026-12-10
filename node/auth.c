@@ -677,6 +677,13 @@ static int kept_right(const fzn_node_auth_t *auth, const fzn_node_auth_question_
 			secret[i] = (uint8_t)(has ? hi << 4 | lo : 0);
 		}
 	}
+	/* ON ITS WAY HERE, sec 1756: not this host's to say, and no guess. */
+	if ((!set || (form && !has)) && auth->elsewhere && key_len && auth->elsewhere(auth->ctx, key, key_len)) {
+		fzn_wipe(verifier, sizeof(verifier));
+		v->attributes[0] = '\0';
+		refuse(v, FZN_AUTH_WHY_UNSEALED);
+		return 0;
+	}
 	right = password_right(auth, q, set ? verifier : NULL, set ? len : 0u, form, has ? secret : NULL,
 	                       !set                ? FZN_AUTH_WHY_UNSET
 	                       : form && !has      ? FZN_AUTH_WHY_ANEW
@@ -861,6 +868,16 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
 /* `*n` where this host decides itself, apart from a group with no hosts. */
 #define LOCAL ((size_t)-1)
 
+/* WHETHER `auth/decide` SAYS ANYTHING here. */
+static int told_where(const fzn_node_auth_t *auth)
+{
+	static const char KEY[] = "auth/decide";
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+
+	return auth->here && auth->here(auth->ctx, KEY, sizeof(KEY) - 1u, value, &len);
+}
+
 /* `auth/decide` read: the hosts and k, or LOCAL. 1, or 0 for
  * a value out of shape -- refused, never read as local, so a typo does
  * not quietly move where logins are decided. */
@@ -881,7 +898,7 @@ static int deciders_of(const fzn_node_auth_t *auth, const char *audience, int pa
 		/* NOTHING SAID: a password is its authorities' to check. */
 		if (!password || !auth->authorities)
 			return 1;
-		some = auth->authorities(auth->ctx, audience, strlen(audience), hosts, DECIDERS_MAX);
+		some = auth->authorities(auth->ctx, audience, strlen(audience), 0, hosts, DECIDERS_MAX);
 		for (i = 0; i < some && i < DECIDERS_MAX; i++)
 			if (auth->self && !memcmp(hosts[i], auth->self, FZN_PUBKEY_LEN))
 				return 1;
@@ -1042,6 +1059,9 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 			wrong |= guess_refused(&got) && strcmp(got.why, FZN_AUTH_WHY_UNSET) != 0
 			         && strcmp(got.why, FZN_AUTH_WHY_ANEW) != 0;
 		}
+		/* IT CANNOT SAY YET, sec 1756: as though it had not answered. */
+		if (!got.admit && strcmp(got.why, FZN_AUTH_WHY_UNSEALED) == 0)
+			continue;
 		if (got.busy) {
 			if (!first_busy.busy || got.busy < first_busy.busy)
 				first_busy = got;
@@ -1106,9 +1126,10 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_t len)
 {
 	uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN];
-	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
-	size_t n = LOCAL, k = 1, w_len, m_len;
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u], principal[FZN_AUTH_PRINCIPAL_MAX + 1u], key[KEY_MAX + 1u];
+	size_t n = LOCAL, k = 1, w_len, m_len, p_len = 0, key_len;
 	const uint8_t *w, *m;
+	int password;
 
 	if (!auth || !auth->here || !line || !next_word_at(&line, &len, &w, &w_len)
 	    || !fzn_node_auth_audience_ok((const char *)w, w_len)
@@ -1116,11 +1137,17 @@ int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_
 		return 0;
 	memcpy(audience, w, w_len);
 	audience[w_len] = '\0';
-	return deciders_of(auth, audience,
-	                   (m_len == 8u && !memcmp(m, "password", 8u))
-	                           || (m_len == 9u && !memcmp(m, "challenge", 9u)),
-	                   hosts, &n, &k)
-	       && n != LOCAL;
+	password = (m_len == 8u && !memcmp(m, "password", 8u)) || (m_len == 9u && !memcmp(m, "challenge", 9u));
+	if (!deciders_of(auth, audience, password, hosts, &n, &k))
+		return 0;
+	if (n != LOCAL)
+		return 1;
+	/* AN AUTHORITY NOT SEALED THIS PASSWORD YET asks another, sec 1756. */
+	return password && auth->elsewhere && auth->authorities && !told_where(auth)
+	       && next_word_at(&line, &len, &w, &w_len)
+	       && fzn_unescape(w, w_len, (uint8_t *)principal, FZN_AUTH_PRINCIPAL_MAX, &p_len)
+	       && (key_len = password_key(auth, principal, p_len, key)) != 0
+	       && auth->elsewhere(auth->ctx, key, key_len);
 }
 
 int fzn_node_auth_secret_key(const uint8_t *key, size_t len)
@@ -1150,6 +1177,13 @@ int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_questi
 		decide_relayed(auth, q, hosts, n, k, v);
 	} else {
 		decide_local(auth, q, v);
+		/* AN AUTHORITY NOT SEALED THE PASSWORD YET asks another, unless it
+		 * was told to decide itself. */
+		if (strcmp(v->why, FZN_AUTH_WHY_UNSEALED) == 0 && auth->authorities && !told_where(auth)
+		    && (n = auth->authorities(auth->ctx, q->audience, strlen(q->audience), 1, hosts, DECIDERS_MAX))
+		               != 0
+		    && n <= DECIDERS_MAX)
+			decide_relayed(auth, q, hosts, n, 1u, v);
 	}
 	if (auth->decided)
 		auth->decided(auth->ctx, v);

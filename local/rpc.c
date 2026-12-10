@@ -13928,7 +13928,7 @@ int fzn_rpc_login_certificate_remove(fzn_rpc_t *c, const uint8_t sha256[32]) {
 
 int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_authority_t *rows, size_t cap,
                               size_t *count) {
-	static const char *const HOW[] = { "here", "answers", "away", "unmet" };
+	static const char *const HOW[] = { "here", "answers", "away", "unmet", "waiting" };
 	char arg[64];
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -13949,7 +13949,7 @@ int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_
 		memcpy(hex, word, 64);
 		hex[64] = '\0';
 		row->how = 0;
-		for (int i = 0; i < 4; i++)
+		for (int i = 0; i < 5; i++)
 			if (strlen(HOW[i]) == len - 65 && !memcmp(HOW[i], word + 65, len - 65)) row->how = i + 1;
 		if (!row->how || fzn_hex_decode(hex, row->host, sizeof row->host) != 0) return unreadable(c);
 		(*count)++;

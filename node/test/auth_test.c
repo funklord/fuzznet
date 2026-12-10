@@ -263,9 +263,23 @@ static const char *unseal(void *ctx, const char *key, size_t key_len)
 	return NULL;
 }
 
-static size_t authorities(void *ctx, const char *audience, size_t len, uint8_t (*out)[32], size_t cap)
+static int on_its_way;
+static int elsewhere(void *ctx, const char *key, size_t key_len)
+{
+	(void)ctx;
+	return on_its_way && sealed_at(key, key_len) >= 0;
+}
+
+static size_t authorities(void *ctx, const char *audience, size_t len, int others, uint8_t (*out)[32],
+                          size_t cap)
 {
 	size_t i;
+
+	/* THIS HOST AN AUTHORITY, and A the other. */
+	if (others) {
+		memcpy(out[0], host_a, 32);
+		return 1;
+	}
 
 	(void)ctx;
 	(void)audience;
@@ -273,6 +287,17 @@ static size_t authorities(void *ctx, const char *audience, size_t len, uint8_t (
 	for (i = 0; i < authorities_n && i < cap; i++)
 		memcpy(out[i], authority[i], 32);
 	return i;
+}
+
+static int self_lacks, unsealed_at_a;
+static const char *hb_hex(void)
+{
+	static char hb[65];
+	int i;
+
+	for (i = 0; i < 32; i++)
+		(void)snprintf(hb + 2 * i, 3u, "%02x", host_b[i]);
+	return hb;
 }
 
 static int here(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len)
@@ -288,7 +313,7 @@ static int here(void *ctx, const char *key, size_t key_len, uint8_t *value, size
 		return 1;
 	}
 	/* THE HOST'S OWN CELL FIRST, then the estate's. */
-	if (authority_here && (i = sealed_at(key, key_len)) >= 0) {
+	if (authority_here && !self_lacks && (i = sealed_at(key, key_len)) >= 0) {
 		memcpy(value, sealed_cells[i].value, sealed_cells[i].len);
 		*value_len = sealed_cells[i].len;
 		return 1;
@@ -308,6 +333,10 @@ static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question
 	c_asked += !memcmp(host, host_c, 32);
 	if (!memcmp(host, host_d, 32))
 		return 0; /* never answers */
+	if (unsealed_at_a && !memcmp(host, host_a, 32)) {
+		(void)snprintf(v->why, sizeof(v->why), FZN_AUTH_WHY_UNSEALED);
+		return 1;
+	}
 	if (a_refuses && !memcmp(host, host_a, 32)) {
 		(void)snprintf(v->why, sizeof(v->why), "withdrawn");
 		return 1;
@@ -320,7 +349,13 @@ static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question
 	n = fzn_node_auth_question_write(q, asked, sizeof(asked));
 	if (!n)
 		return 0;
-	n = fzn_node_auth_answer(&other, self, asked, n, answer, sizeof(answer));
+	{
+		const int lacks = self_lacks;
+
+		self_lacks = 0; /* what A holds is not what this host does */
+		n = fzn_node_auth_answer(&other, self, asked, n, answer, sizeof(answer));
+		self_lacks = lacks;
+	}
 	return n && fzn_node_auth_verdict_read(answer, n, v);
 }
 
@@ -727,6 +762,50 @@ int main(void)
 		               "ok refuse no%%20password%%20is%%20kept%%20here%%20for%%20that%%20principal %s\n", self_hex);
 		CHECK(said("ask login network password login:frank fr4nk", want),
 		      "a host that is no authority read a password");
+		/* ITS BOX ON ITS WAY, sec 1756: this authority asks the other, and
+		 * nothing is counted; told to decide itself, it says why not. */
+		{
+			static fzn_node_auth_guess_t counts[4096];
+			int i;
+
+			auth.elsewhere = elsewhere;
+			auth.guesses = counts;
+			auth.n_guesses = 4096u;
+			on_its_way = 1;
+			memcpy(authority[0], self, 32);
+			(void)snprintf(want, sizeof(want),
+			               "ok refuse the%%20password%%20has%%20not%%20reached%%20this%%20host%%20yet %s\n", self_hex);
+			for (i = 0; i < 12; i++)
+				CHECK(said("ask login network password login:frank fr4nk", want),
+				      "an authority not sealed a password yet checked one, or counted a guess");
+			decide_value[0] = '\0';
+			self_lacks = 1;
+			authority_here = 1;
+			(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", ha);
+			CHECK(said("ask login network password login:frank fr4nk", want),
+			      "an authority not sealed a password yet did not ask the one that was");
+			/* AND ASKED ABOUT ELSEWHERE: A cannot say yet, so B is asked. */
+			self_lacks = 0;
+			(void)snprintf(decide_value, sizeof(decide_value), "%s %s", ha, hb_hex());
+			unsealed_at_a = 1;
+			(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", hb_hex());
+			CHECK(said("ask login network password login:frank fr4nk", want),
+			      "an authority not sealed a password yet ended the question");
+			/* NOR IS IT A REFUSAL where both must agree. */
+			CHECK(put(NULL, "auth/offline", 12u, 1, (const uint8_t *)"0s", 2u) == NULL, "fixture: never offline");
+			(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", ha, hb_hex());
+			(void)snprintf(want, sizeof(want),
+			               "ok refuse too%%20few%%20deciders%%20answered%%20(1%%20of%%202%%2c%%202%%20needed) %s\n",
+			               self_hex);
+			CHECK(said("ask login network password login:frank fr4nk", want),
+			      "an authority not sealed a password yet was heard as refusing it");
+			unsealed_at_a = 0;
+			on_its_way = 0;
+			auth.elsewhere = NULL;
+			auth.guesses = NULL;
+			authority_here = 0;
+			memcpy(authority[0], host_a, 32);
+		}
 		/* NO AUTHORITY ANSWERS: said so, for a made-up name too. */
 		decide_value[0] = '\0';
 		silent_a = 1;

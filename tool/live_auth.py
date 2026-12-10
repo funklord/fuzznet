@@ -371,8 +371,20 @@ def no_authority(socks, c_host):
 	# GRANTED, it is sealed what it checks, the password as it was.
 	if not ask(socks["a"], "grant auth network " + c_host).startswith("ok h"):
 		raise failed("g: A's grant to C was refused")
-	until("g: C, granted, never decided itself",
-	      lambda: (lambda w: w[:2] == ["ok", "admit"] and w[4] == c_host)(ask(socks["c"], line).split()), 200.0)
+	# AND NEVER REFUSES A RIGHT PASSWORD meanwhile, sec 1756: an authority not
+	# sealed it yet is asked past.
+	began = time.monotonic()
+	while True:
+		w = ask(socks["c"], line).split()
+		if w[:2] != ["ok", "admit"]:
+			raise failed("g: %.0f s after C was made an authority a right password was answered %r"
+			             % (time.monotonic() - began, w))
+		if w[4] == c_host:
+			break
+		if time.monotonic() - began > 200.0:
+			raise failed("g: C, granted, never decided itself")
+		time.sleep(0.5)
+	print("livecheck: g: C checked its first password %.0f s after it was granted" % (time.monotonic() - began))
 	# TAKEN BACK where a login goes: nothing is left to check.
 	# WHO CHECKS, as C sees it (sec 1754).
 	got = ask(socks["c"], "list login-authority network").split()
@@ -492,9 +504,16 @@ def two_hosts(run, scratch, sock_dir):
 				return None
 			return w if w[:2] == ["ok", "admit"] and w[4] == a_host else None
 		until("d: A did not decide itself once B stopped", a_alone, 60.0)
-		t = time.monotonic()
-		if not a_alone() or time.monotonic() - t > 2.5:
-			raise failed("d: a second login waited on B again, %.1f s" % (time.monotonic() - t))
+		# NOT EACH ONE WAITS ON B. One may still meet a round's own wait for
+		# it, up to 3 s, and waits its turn (sec 1740): so the quickest of four.
+		took = []
+		for _ in range(4):
+			t = time.monotonic()
+			if not a_alone():
+				raise failed("d: a later login was not A's to decide")
+			took.append(time.monotonic() - t)
+		if min(took) > 1.0:
+			raise failed("d: every later login waited on B again: %r" % took)
 		print("livecheck: d: a relay admitted by its decider's verdict, a host heard only once "
 		      "granted `auth`, and its own copy deciding while the decider is away")
 
