@@ -69,6 +69,9 @@ struct fzn_node_waiting {
 	int fd;
 	fzn_peer_t peer;
 	uint64_t since_ms;
+	/* Its line is whole and waits for a pass, sec 1740: not looked at again
+	 * in a wait, whose poll it would end at once every time. */
+	int deferred;
 };
 
 static uint64_t monotonic_ms(void)
@@ -102,14 +105,17 @@ static void serve_connection(fzn_node_state_t *state, int cfd, const fzn_peer_t 
 
 /* WAITING CONNECTION `i`: served once its line is whole, or a line's room is
  * full, which the request's reader refuses; closed when it hung up. */
-static void waiting_step(fzn_node_state_t *state, size_t i)
+static void waiting_step(fzn_node_state_t *state, size_t i, int in_wait)
 {
 	static uint8_t peek[2u + FZN_LOCAL_BINARY_MAX];
-	struct fzn_node_waiting w = state->waiting[i];
-	ssize_t n = recv(w.fd, peek, sizeof(peek), MSG_PEEK | MSG_DONTWAIT);
 	size_t total = 0;
 	int binary;
+	struct fzn_node_waiting w = state->waiting[i];
+	ssize_t n;
 
+	if (in_wait && w.deferred)
+		return;
+	n = recv(w.fd, peek, sizeof(peek), MSG_PEEK | MSG_DONTWAIT);
 	if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
 		return;
 	waiting_drop(state, i);
@@ -143,6 +149,11 @@ static void waiting_step(fzn_node_state_t *state, size_t i)
 		state->waiting[state->n_waiting++] = w;
 		return;
 	}
+	if (in_wait && state->defers && state->defers(state->defers_ctx, peek, (size_t)n)) {
+		w.deferred = 1;
+		state->waiting[state->n_waiting++] = w;
+		return;
+	}
 	{
 		uint64_t began = monotonic_ms(), took;
 
@@ -169,7 +180,7 @@ static void waiting_step(fzn_node_state_t *state, size_t i)
 
 /* EVERY CONNECTION THE LISTENER HOLDS, not one a pass: a pass polls everything
  * open, so one at a time is that cost for each of thousands. */
-static void serve_ready_local(fzn_node_state_t *state)
+static void serve_ready_local(fzn_node_state_t *state, int in_wait)
 {
 	int cfd, flags = fcntl(state->listen_fd, F_GETFL);
 	fzn_peer_t peer;
@@ -191,8 +202,9 @@ static void serve_ready_local(fzn_node_state_t *state)
 		state->waiting[state->n_waiting].fd = cfd;
 		state->waiting[state->n_waiting].peer = peer;
 		state->waiting[state->n_waiting].since_ms = monotonic_ms();
+		state->waiting[state->n_waiting].deferred = 0;
 		state->n_waiting++;
-		waiting_step(state, state->n_waiting - 1u);
+		waiting_step(state, state->n_waiting - 1u, in_wait);
 	}
 }
 
@@ -807,7 +819,8 @@ int fzn_node_run_once(fzn_node_state_t *state, int timeout_ms)
 	 * timeout. Backward, as dropping one moves the last into its place. */
 	now_ms = monotonic_ms();
 	for (s = state->n_waiting; s > 0u; s--)
-		if (now_ms - state->waiting[s - 1u].since_ms >= WAITING_MS) {
+		if (!state->waiting[s - 1u].deferred
+		    && now_ms - state->waiting[s - 1u].since_ms >= WAITING_MS) {
 			(void)close(state->waiting[s - 1u].fd);
 			waiting_drop(state, s - 1u);
 		}
@@ -910,11 +923,11 @@ int fzn_node_run_once(fzn_node_state_t *state, int timeout_ms)
 	/* BACKWARD, so a connection dropped moves only one already looked at. */
 	for (s = n_wait; s > 0u; s--)
 		if (fds[first_wait + s - 1u].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
-			waiting_step(state, s - 1u);
+			waiting_step(state, s - 1u, 0);
 			handled++;
 		}
 	if (li >= 0 && (fds[li].revents & POLLIN)) {
-		serve_ready_local(state);
+		serve_ready_local(state, 0);
 		handled++;
 	}
 	if (ui >= 0 && (fds[ui].revents & POLLIN)) {
@@ -1009,7 +1022,7 @@ int fzn_node_wait_answering(fzn_node_state_t *state, int fd, unsigned timeout_ms
 		 * past what a client waits. Sec 949. */
 		first_wait = nfds;
 		for (s = 0; s < n_wait; s++) {
-			fds[nfds].fd = state->waiting[s].fd;
+			fds[nfds].fd = state->waiting[s].deferred ? -1 : state->waiting[s].fd;
 			fds[nfds].events = POLLIN;
 			fds[nfds].revents = 0;
 			nfds++;
@@ -1038,11 +1051,11 @@ int fzn_node_wait_answering(fzn_node_state_t *state, int fd, unsigned timeout_ms
 		if (parked_said)
 			for (s = state->n_waiting; s > 0u; s--)
 				if (s <= state->n_waiting)
-					waiting_step(state, s - 1u);
+					waiting_step(state, s - 1u, 1);
 		if (udp_said)
 			serve_ready_datagram(state);
 		if (local_said)
-			serve_ready_local(state);
+			serve_ready_local(state, 1);
 	}
 }
 

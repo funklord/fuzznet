@@ -1835,6 +1835,13 @@ SABOTAGES = [
 		"the node never sleeps on a datagram a nested wait read -- sec 1739",
 	),
 	(
+		"serve-deferred-served-in-the-wait",
+		"node/serve.c",
+		"\tif (in_wait && state->defers && state->defers(",
+		"\tif (0 && in_wait && state->defers && state->defers(",
+		"a request that must ask a peer waits its turn -- sec 1740",
+	),
+	(
 		"permit-login-mints",
 		"node/permit.c",
 		"\tif (verb == FZN_VERB_GRANT\n\t    && ((*n == sizeof(LOGIN)",
@@ -18419,7 +18426,7 @@ SABOTAGES = [
 	(
 		"wait-answering-serves-local",
 		"node/serve.c",
-		"\t\tif (local_said)\n\t\t\tserve_ready_local(state);",
+		"\t\tif (local_said)\n\t\t\tserve_ready_local(state, 1);",
 		"\t\tif (local_said)\n\t\t\t(void)state;",
 		"a local client waits out every in-turn wait, past its own timeout -- sec 727",
 	),

@@ -313,6 +313,10 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *question,
                          fzn_node_auth_verdict_t *verdict);
 
+/* WHETHER `auth/decide` NAMES OTHER HOSTS, so that a question asked here is
+ * relayed. */
+int fzn_node_auth_relays(const fzn_node_auth_t *auth);
+
 /* THE QUESTION AS A LINE, what `ask login` takes after its audience-first
  * words: `AUDIENCE password PRINCIPAL PASSWORD`, `AUDIENCE key KEYHEX` or
  * `AUDIENCE certificate SHA256`, escaped. Its length, or 0 when it does not fit. The relay's argument. */

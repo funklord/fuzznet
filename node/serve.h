@@ -217,6 +217,12 @@ typedef struct fzn_node_state {
 	                   const fzn_request_t *request,
 	                   char *reply, size_t reply_cap);
 	void *on_local_ctx;
+	/* WHETHER THIS REQUEST WAITS ITS TURN, sec 1740: asked of a local
+	 * line about to be served inside `fzn_node_wait_answering`, 1 leaves its
+	 * connection as it is until a pass of the loop. For a request that must
+	 * ask a peer itself, which a wait does not let it. NULL defers none. */
+	int (*defers)(void *ctx, const uint8_t *line, size_t len);
+	void *defers_ctx;
 	/* A LOCAL CALLER THIS NODE DENIES, handed here alone to be judged
 	 * (`fzn_node_serve_local_judged`, sec 852), or NULL to deny it. */
 	fzn_node_local_handler_t on_local_denied;

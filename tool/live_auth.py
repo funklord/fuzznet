@@ -25,6 +25,10 @@ One store, a root's, stopped once and started again.
        holds only a box and no verifier, B admits erin for A with the new
        password, and A asked to decide itself cannot
 
+    f  a third host, C, joined and then switched off, so A's rounds wait on
+       it: for 50 s every login asked at A is still B's to decide, and none
+       is refused for want of asking
+
 Against a daemon that does not serve the verbs, a fails; against one that
 keeps the password itself, a fails; against one with no `auth` procedure,
 d fails.
@@ -48,7 +52,7 @@ from live_trim import ask, failed  # noqa: E402
 from live_lean import joined  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 420.0
+live_trim.DEADLINE = time.monotonic() + 780.0
 
 PASSWORD = "correct%20horse"
 
@@ -94,10 +98,44 @@ def until(what, test, within):
 		time.sleep(1.0)
 
 
+def gone_host(run, scratch, dirs, socks, started, port, b_host):
+	"""Phase f, sec 1740: logins at A while its rounds wait on a host gone."""
+	started["c"] = daemon(run, "hc", dirs["c"], socks["c"], extra=["--udp-port=%d" % (port + 2)])
+	got = ask(socks["c"], "get prekey").split()
+	card = ask(socks["a"], "add peer %s delegable" % got[1]).split()
+	path = os.path.join(scratch, "card-c")
+	with open(path, "w") as f:
+		f.write(card[1] + "\n")
+	if not ask(socks["c"], "add join %s 127.0.0.1 %d" % (path, port)).startswith("ok"):
+		raise failed("f: C did not join")
+	joined(socks["c"])
+	c_host = ask(socks["c"], "get identity").split()[1]
+	until("f: A never reached C", lambda: ask(socks["a"], "rrpc jobs at " + c_host).startswith("ok"),
+	      200.0)
+	started["c"].stop()
+	del started["c"]
+	asked, longest, end = 0, 0.0, time.monotonic() + 50.0
+	while time.monotonic() < end:
+		asked += 1
+		if asked % 8 == 0:
+			ask(socks["a"], "add group r%d" % asked)  # a round soon (sec 1004)
+		t = time.monotonic()
+		w = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
+		longest = max(longest, time.monotonic() - t)
+		if w[:2] != ["ok", "admit"] or w[4] != b_host:
+			raise failed("f: login %d, as a round waited on C, was not B's to decide: %r" % (asked, w))
+		time.sleep(0.05)
+	if longest < 1.0:
+		print("livecheck: f: no round waited on C while a login was asked: nothing measured",
+		      file=sys.stderr)
+	print("livecheck: f: %d logins as A's rounds met a host gone, each B's to decide, the longest "
+	      "%.1f s" % (asked, longest))
+
+
 def two_hosts(run, scratch, sock_dir):
-	port = free_slot(41500, 2, 200, 2)
-	dirs = {k: os.path.join(scratch, "h" + k) for k in "ab"}
-	socks = {k: os.path.join(sock_dir, "h" + k) for k in "ab"}
+	port = free_slot(41500, 3, 200, 3)
+	dirs = {k: os.path.join(scratch, "h" + k) for k in "abc"}
+	socks = {k: os.path.join(sock_dir, "h" + k) for k in "abc"}
 	started = {}
 	try:
 		for v in dirs.values():
@@ -187,6 +225,7 @@ def two_hosts(run, scratch, sock_dir):
 			w = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
 			return w if w[:2] == ["ok", "admit"] and w[4] == b_host else None
 		until("e: B never admitted erin by the password sealed to it", b_admits, 200.0)
+		gone_host(run, scratch, dirs, socks, started, port, b_host)
 		expect(socks["a"], "ha", "set setting host auth/decide local", "ok")
 		got = ask(socks["a"], "ask login network password login:erin n3w%20pw").split()
 		if got[:3] != ["ok", "refuse", "no%20password%20is%20set%20for%20that%20principal"]:

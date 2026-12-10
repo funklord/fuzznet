@@ -87354,8 +87354,9 @@ could check it.
 and nothing is sent, neither a list nor a save. `auth_test` (55): a
 removal where the group has no hosts answers `ok`. `permit_test`: a
 password judged under `login`, and no permit on `grant login` or `grant
-auth`. Not measured live: a permitted caller is another local user, and
-the live scripts run as one.
+auth`. Measured live by netcfgd's `node_second_user.sh`, with a
+second uid: one permitted sets a login and its password and asks, one
+not permitted is denied, and `grant login` is denied to both.
 
 ### What a second reading of the relay found, 2026-12-10
 
@@ -87541,3 +87542,28 @@ block.
 **Tests:** `serve_test` (67): a pass whose first handler reads the
 datagram returns, ended by an alarm where it would hang. `live_auth`,
 six at once, twice. Sabotage: one entry.
+
+## 1740. A login asked as a round waits is relayed in its turn, 2026-12-10 {#login-turn}
+
+A round's step waits up to 3 s on a peer and serves local clients
+meanwhile (sec 727), but a request served there may ask no peer itself:
+one wait inside another is refused. `rrpc NAME at HOST` says so and asks
+to be asked again. A relayed login said nothing: it was decided from
+this host's own copy, as though its deciders were away. With passwords
+sealed to the deciders that copy has none, so **a right password was
+refused**: 59 of 873 asked in the 100 s after a third host was switched
+off, the estate's rounds waiting on it. With every peer alive, none of
+814.
+
+**A login that will be relayed waits its turn now.** The wait leaves its
+connection parked, looks at it once and not at every turn of its poll,
+and the loop's next pass serves it: none refused of 558, the longest
+answered in 3.1 s. Refusing with "ask again", as `rrpc` does, was the
+other way. An access point's authenticator does not ask again; it turns
+the person away.
+
+A login this host decides itself is served in the wait as before.
+
+**Tests:** `serve_test` (70): left by the wait, asked about once, served
+by the next pass. `live_auth` f, whose first login met by a waiting round
+is refused by the daemon before. Sabotage: one entry.

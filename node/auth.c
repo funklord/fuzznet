@@ -647,6 +647,14 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 	               answered, n, k);
 }
 
+int fzn_node_auth_relays(const fzn_node_auth_t *auth)
+{
+	uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN];
+	size_t n = LOCAL, k = 1;
+
+	return auth && auth->here && deciders_of(auth, hosts, &n, &k) && n != LOCAL;
+}
+
 int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_question_t *q,
                          fzn_node_auth_verdict_t *v)
 {

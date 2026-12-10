@@ -77,6 +77,12 @@ static void test_find_peer(void)
 	ok(fzn_node_find_peer(NULL, 0, want) == NULL, "a null table is safe");
 }
 
+static int defers_all(void *ctx, const uint8_t *line, size_t len)
+{
+	*(int *)ctx += len == 6u && !memcmp(line, "hello\n", 6u);
+	return 1;
+}
+
 static void test_run_once_local(void)
 {
 	char dir[] = "/tmp/fzn_serve_test_XXXXXX";
@@ -167,6 +173,28 @@ static void test_run_once_local(void)
 				ok(n > 0 && strstr(resp, "served") && state.n_waiting == 0u,
 				   "a parked client's line went unread through a wait saying local");
 				cfd = (close(cfd), -1);
+				/* ONE THAT WAITS ITS TURN, sec 1740: left by the wait, looked at
+				 * once, not at every turn of its poll, and served by a pass. */
+				cfd = connect_to(path);
+				if (cfd >= 0) {
+					int asked = 0;
+
+					state.defers = defers_all;
+					state.defers_ctx = &asked;
+					(void)write(cfd, "hello\n", 6);
+					ok(fzn_node_wait_answering(&state, wfd, 150u, 1) == 0 && asked == 1
+					           && state.n_waiting == 1u
+					           && recv(cfd, resp, sizeof(resp) - 1, MSG_DONTWAIT) < 0,
+					   "a request that waits its turn was served in a wait, or asked about again");
+					ok(fzn_node_run_once(&state, 1000) == 1 && state.n_waiting == 0u,
+					   "a pass did not serve the request that waited its turn");
+					pfd.fd = cfd;
+					n = poll(&pfd, 1, 200) == 1 ? read(cfd, resp, sizeof(resp) - 1) : -1;
+					resp[n > 0 ? (size_t)n : 0] = '\0';
+					ok(n > 0 && strstr(resp, "served"), "a request that waited its turn went unanswered");
+					state.defers = NULL;
+					cfd = (close(cfd), -1);
+				}
 				/* AND NOT THROUGH ONE NOT SAYING IT, as it would run a handler
 				 * inside a handler. */
 				cfd = connect_to(path);

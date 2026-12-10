@@ -26573,6 +26573,19 @@ static size_t auth_away_of(const uint8_t host[FZN_PUBKEY_LEN])
 	return room;
 }
 
+/* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed
+ * waits its turn. Served in the wait it could ask nobody, and was decided
+ * from this host's own copy -- which, with passwords sealed to the
+ * deciders, refused a right one. */
+static int auth_defers(void *ctx, const uint8_t *line, size_t len)
+{
+	static const char ASK[] = "ask login ";
+
+	(void)ctx;
+	return len > sizeof(ASK) - 1u && !memcmp(line, ASK, sizeof(ASK) - 1u)
+	       && fzn_node_auth_relays(&node_auth);
+}
+
 /* A LOGIN QUESTION RELAYED TO `host`, sec 1737 stage 2: asked as the
  * `auth` procedure inside the node's sealed hop, its verdict read back.
  * 0 where the host is not one this node reaches, the rounds found it
@@ -31518,6 +31531,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	/* AN EXTENSION'S OWN DESCRIPTORS, sec 831, in whatever node this is. */
 	state.own_fds = ext_fds;
 	state.own_ready = ext_ready;
+	state.defers = auth_defers;
 	/* A CALL'S MEDIA ON A HELD CHANNEL, sec 1113. */
 	state.on_binary = local_binary;
 	state.on_binary_ctx = NULL;
