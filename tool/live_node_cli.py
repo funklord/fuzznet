@@ -192,6 +192,8 @@ def main(argv):
 			cli(prog, ["group-create", "--group", "family"] + at)
 			if "(nothing muted)" not in cli(prog, ["message-muted"] + at).stdout:
 				raise failed("i: a fresh host lists something muted")
+			# LET GO WHAT IS NOT MUTED: no error, as a window's Unmute twice.
+			cli(prog, ["message-unmute", "--to", "carol"] + at)
 			cli(prog, ["message-mute", "--to", "carol"] + at)
 			cli(prog, ["message-mute", "--to-group", "family"] + at)
 			listed = sorted(ln.split()[0] + " " + ln.split()[1] for ln in
