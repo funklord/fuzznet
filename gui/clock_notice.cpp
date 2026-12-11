@@ -64,6 +64,35 @@ QString fzn_clock_notice_text(const fzn_rpc_clock_estate_t &estate, const fzn_rp
 	return text;
 }
 
+QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *rows, size_t count,
+                                const QHash<QByteArray, QString> &names)
+{
+	size_t which = 0;
+
+	if (!count)
+		return QString();
+	/* THE NEWEST, then the one heard last. */
+	for (size_t i = 1; i < count; i++)
+		if (rows[i].speaks > rows[which].speaks
+		    || (rows[i].speaks == rows[which].speaks && rows[i].at > rows[which].at))
+			which = i;
+	const QByteArray key(reinterpret_cast<const char *>(rows[which].key), 32);
+	QString who = names.value(key);
+	if (who.isEmpty())
+		who = tr_("a device (%1)").arg(QString::fromLatin1(key.left(4).toHex()));
+	QString text = rows[which].speaks > speaks
+	                       ? tr_("%1 runs a newer version than this device, so nothing gets through between "
+	                             "them. Update this device.")
+	                                 .arg(who)
+	                       : tr_("%1 runs an older version than this device, so nothing gets through between "
+	                             "them until it is updated there.")
+	                                 .arg(who);
+	text[0] = text[0].toUpper();
+	if (count > 1)
+		text += QLatin1Char(' ') + tr_("The same goes for %1 more.").arg(count - 1);
+	return text;
+}
+
 QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const fzn_rpc_clock_list_t &rows)
 {
 	QStringList parts;
@@ -113,6 +142,23 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 	}
 	*text = fzn_clock_notice_text(estate, rows, names);
 	*signature = text->isEmpty() ? QString() : fzn_clock_notice_signature(estate, rows);
+	{
+		fzn_rpc_version_row_t ages[16];
+		unsigned speaks = 0;
+		size_t n = 0;
+		if (fzn_rpc_version_list(&rpc.c, &speaks, ages, 16u, &n) == FZN_RPC_OK && n) {
+			if (n > 16u)
+				n = 16u;
+			const QString said = fzn_version_notice_text(speaks, ages, n, names);
+			*text = text->isEmpty() ? said : said + QLatin1Char('\n') + *text;
+			QStringList parts;
+			for (i = 0; i < n; i++)
+				parts << QString::fromLatin1(QByteArray((const char *)ages[i].key, 32).toHex())
+				                 + QLatin1Char('v') + QString::number(ages[i].speaks);
+			parts.sort();
+			*signature += QLatin1Char('|') + parts.join(QLatin1Char(','));
+		}
+	}
 	fzn_rpc_clock_list_release(&rows);
 	return true;
 }

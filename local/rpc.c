@@ -12323,6 +12323,45 @@ int fzn_rpc_clock_get(fzn_rpc_t *c, fzn_rpc_clock_estate_t *out) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_version_list(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *rows, size_t cap,
+                         size_t *count) {
+	size_t n = 0;
+	*speaks = 0;
+	*count = 0;
+	for (unsigned page = 0; page < 1u << 16; page++) {
+		char arg[32];
+		const int arg_len = snprintf(arg, sizeof arg, "version %zu", n);
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, mine = 0, total = 0, start = 0, listed = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &mine) || !node_number(rest, rest_len, &at, &total) ||
+		    !node_number(rest, rest_len, &at, &start) || start != n)
+			return unreadable(c);
+		*speaks = (unsigned)mine;
+		while (at < rest_len) {
+			size_t end = at, f_len;
+			while (end < rest_len && rest[end] != ' ') end++;
+			const char *q = rest + at, *stop = rest + end, *f;
+			uint64_t its = 0;
+			fzn_rpc_version_row_t row;
+			at = end < rest_len ? end + 1 : end;
+			memset(&row, 0, sizeof row);
+			if (!node_field(&q, stop, &f, &f_len) || !node_key(f, f_len, row.key) ||
+			    !node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &its) || its > 255u ||
+			    !node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &row.at))
+				return unreadable(c);
+			row.speaks = (unsigned)its;
+			if (n < cap) rows[n] = row;
+			n++;
+			listed++;
+		}
+		*count = n;
+		if (!listed || n >= total) return FZN_RPC_OK;
+	}
+	return unreadable(c);
+}
+
 void fzn_rpc_clock_list_release(fzn_rpc_clock_list_t *l) {
 	free(l->rows);
 	l->rows = NULL;

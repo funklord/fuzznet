@@ -88125,3 +88125,45 @@ that is gone is being waited for. What held it:
   change is, sec 948.
 
 **Tests:** `live_here` a to g; `apply_test`; `governance_view_test`.
+
+## 1759. Two fuzznets of different ages say so, 2026-12-10 {#generations}
+
+People update on different days, and one person's phone and laptop do. Asked
+what a friend sees then, a build of 2026-11-19 was run against this one. The
+joining said `ok`; nothing came through afterwards, either way; and the log
+blamed a clock. A frame's times had gone from seconds to microseconds in
+between, and its version byte had stayed 1, so no host could tell.
+
+Status:  settled 2026-12-10
+Decides: wire-generation
+
+- **A frame's first byte is its generation, `FZN_WIRE_GENERATION`
+  (`wire/seal.h`), raised with every change that stops two builds from
+  talking**: the frame's layout, what its keys are made from, the unit of its
+  time. A command or a setting one side lacks is no such change, and is
+  answered `unsupported` as before. It is 1 still: builds since 2026-11-24 and
+  this one talk.
+- **A frame of another generation is answered with a notice**, 19 bytes of a
+  layout that never changes (`node/age_wire.situ`): which generation this host
+  speaks, and the first bytes of what it answers. It is shorter than what it
+  answers, and at most 32 go in a second, so a forged sender gains nothing.
+- **The asker knows whose answer it is by those bytes**, and so a stranger who
+  did not see the question cannot say anything. A notice is signed by nobody,
+  since the two share no format to sign in; nothing is decided by it, only
+  shown.
+- **`list version`** has the hosts that speak another, until they answer or ten
+  minutes after they were last heard. **The clock's notice line says it**, which
+  every consumer shows already: "Ada runs a newer version than this device ...
+  Update this device", or that it is the other that has to be.
+- **One from before this** answers nothing, but its times give it away when it
+  asks: seconds read as microseconds are 1970. It is listed as 0, an older one,
+  where it was said to have a wrong clock.
+
+**Rejected:** speaking two generations at once. It keeps every old fault in
+reach of whoever claims to be old, and doubles what is tested, to spare people
+an update they have to make anyway.
+
+**Tests:** `ages_test`, `serve_test`, `clock_notice_test`. Run by hand with a
+build raised to 2: two devices paired, one updated, each named the other by the
+right age within a round, and both updated, what had been written meanwhile
+arrived. Sabotage: five entries.

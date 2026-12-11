@@ -2,6 +2,7 @@
 
 #define _POSIX_C_SOURCE 200809L /* clock_gettime */
 
+#include "ages.h"
 #include "serve.h"
 #include "offer.h"
 
@@ -579,7 +580,30 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 			state->on_offer_answer(state->on_offer_answer_ctx, frame, flen, &from);
 		return;
 	}
+	if (flen && frame[0] == FZN_AGE_MARK) {
+		if (state->on_age)
+			state->on_age(state->on_age_ctx, frame, flen, &from);
+		return;
+	}
 	now = state->clock ? state->clock() : 0u;
+	/* A FUZZNET OF ANOTHER GENERATION, sec 1759, told so: nothing it says
+	 * can be read here, and it would see only silence. */
+	{
+		uint8_t notice[FZN_AGE_NOTICE_LEN];
+		const size_t n = fzn_age_notice(frame, flen, notice);
+
+		if (n) {
+			if (state->notices_at != now) {
+				state->notices_at = now;
+				state->notices = 0;
+			}
+			if (state->notices < FZN_NODE_NOTICES_A_SECOND) {
+				state->notices++;
+				(void)fzn_udp_send(state->udp_fd, &from, notice, n);
+			}
+			return;
+		}
+	}
 	/* AN ANSWER TO A FRAME THIS NODE RELAYED, sec 622: sent back, unread,
 	 * to whoever asked for the relay -- unless the frame is this node's
 	 * own, sec 871. A route keys on the sender and the message id, and a

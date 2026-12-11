@@ -491,7 +491,7 @@ fzn_seal_err_t fzn_seal_build(uint8_t *frame, size_t frame_cap, size_t *frame_le
 	if (situ_fzn_frame_head_view(fv, &hv) != SITU_OK)
 		return FZN_SEAL_ERR_SHAPE;
 
-	situ_fzn_hop_version_set(hopv, 1);
+	situ_fzn_hop_version_set(hopv, FZN_WIRE_GENERATION);
 	/* THE BUDGET, WHICH NOTHING IN THIS LIBRARY WROTE UNTIL NOW. Every
 	 * frame it could build carried zero here, so `fzn_relay_budget`
 	 * answered 0 and `fzn_relay_spend` answered EXHAUSTED for every frame

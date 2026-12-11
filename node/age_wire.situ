@@ -1,0 +1,20 @@
+// Two fuzznets of different ages, sec 1759: what a host answers a frame of a
+// generation it does not speak.
+//
+// THIS ONE NEVER CHANGES, whatever else does. It is the one thing a fuzznet
+// may say to one that understands nothing else it says, so a later form is
+// another mark and not another layout here.
+
+target buffer;
+endian big;
+
+// MARK one no frame's first byte is (wire/session_frame.h lists the others).
+// SPEAKS the generation of whoever answers, which is the first byte of every
+// frame it sends. HEAD the first bytes of the frame answered, by which the
+// asker knows its own question: nobody who did not see it can say them.
+struct notice {
+	u8 mark [must_eq = 0xF9];
+	u8 form [must_eq = 1];
+	u8 speaks [min = 1, max = 0xEF];
+	u8 head[16];
+}

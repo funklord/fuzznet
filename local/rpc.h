@@ -1265,6 +1265,23 @@ typedef struct fzn_rpc_clock_list {
 	size_t count;
 } fzn_rpc_clock_list_t;
 int fzn_rpc_clock_list(fzn_rpc_t *c, fzn_rpc_clock_list_t *out);
+/*
+ * Hosts whose fuzznet is too old or too new to talk to this node's (sec
+ * 1759's `list version`): `*speaks` the generation of frames this node
+ * speaks, and a row a host with its own, 0 for one from before they were
+ * told. Nothing gets through either way until the older is updated. A row
+ * goes when the host answers, or ten minutes after it was last heard.
+ * Into `rows`, `cap` of them; `*count` is how many there are, which may be
+ * more. A node from before sec 1759 refuses it, as it would any list it does
+ * not know.
+ */
+typedef struct fzn_rpc_version_row {
+	uint8_t key[32];
+	unsigned speaks;
+	uint64_t at;
+} fzn_rpc_version_row_t;
+int fzn_rpc_version_list(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *rows, size_t cap,
+                         size_t *count);
 void fzn_rpc_clock_list_release(fzn_rpc_clock_list_t *l);
 
 /*

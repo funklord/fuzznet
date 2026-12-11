@@ -136,6 +136,12 @@ typedef struct fzn_caller {
 	 * address is not a host, as programs on one machine take each other's
 	 * ports. */
 	uint8_t asks[FZN_SENDER_LEN];
+	/* A NOTICE OF ANOTHER GENERATION on this caller's socket, sec 1759
+	 * (`node/ages.h`), when set: whoever was asked cannot read what it was
+	 * asked, and says which frames it can. The wait goes on, as a notice is
+	 * signed by nobody. */
+	void (*noticed)(void *ctx, const uint8_t *notice, size_t len);
+	void *noticed_ctx;
 	/* WHO ANSWERS UNDER THIS SESSION, sec 708: the sender of the last frame
 	 * that opened under its keys, set by the caller as it reads. What
 	 * `fzn_caller_forget` needs to name a reply's partial in a reassembly

@@ -280,6 +280,7 @@
 #include <fuzznet/node/sync_load.h>
 #include <fuzznet/node/log_list.h>
 #include <fuzznet/node/clocks.h>
+#include <fuzznet/node/ages.h>
 #include <fuzznet/node/clocks_binary.h>
 #include <fuzznet/node/schema.h>
 #include <fuzznet/node/auth.h>

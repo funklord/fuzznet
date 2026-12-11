@@ -50,7 +50,14 @@ QString fzn_clock_notice_text(const fzn_rpc_clock_estate_t &estate, const fzn_rp
  * behind, or this device's clock turning wrong. */
 QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const fzn_rpc_clock_list_t &rows);
 
-/* ALL OF IT FROM THE NODE: the notice's text and its signature, both empty
+/* WHAT A PERSON IS TOLD OF A FUZZNET OF ANOTHER AGE, sec 1759: the same
+ * silence for another reason, and shown on the same line. Which device to
+ * update is the whole of it -- this one where any is newer, as that is the one
+ * in hand. `speaks` is this node's own generation; empty with no rows. */
+QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *rows, size_t count,
+                                const QHash<QByteArray, QString> &names);
+
+/* ALL OF IT FROM THE NODE, a fuzznet of another age said first: the notice's text and its signature, both empty
  * where there is nothing to say. Whether the node answered. */
 bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature);
 

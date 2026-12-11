@@ -9,6 +9,7 @@
 #include "serve.h"
 #include "sessions.h"
 #include "relay.h"
+#include "../ages.h"
 #include "../local/socket.h"
 #include "../session/aead_monocypher.h"
 #include "../session/hash_monocypher.h"
@@ -244,6 +245,15 @@ static void probe_heard(void *ctx, const uint8_t *probe, size_t len, const fzn_u
 		probed.host[0] = '\0';
 }
 
+static int ages_heard;
+
+static void age_heard(void *ctx, const uint8_t *notice, size_t len, const fzn_udp_addr_t *from)
+{
+	(void)ctx;
+	(void)from;
+	ages_heard += len == FZN_AGE_NOTICE_LEN && notice[0] == FZN_AGE_MARK;
+}
+
 static void test_run_once_probe(void)
 {
 	fzn_node_state_t state;
@@ -294,6 +304,42 @@ static void test_run_once_probe(void)
 	(void)fzn_udp_send(sfd, &to, datagram, sizeof(datagram));
 	(void)fzn_node_run_once(&state, 1000);
 	ok(probed.calls == 1, "a probe with no handler went somewhere");
+	/* A FRAME OF ANOTHER GENERATION, sec 1759, told what this host speaks;
+	 * one of its own, none; a notice, handed over and not answered. */
+	{
+		uint8_t back[FZN_UDP_DATAGRAM_MAX];
+		size_t back_len = 0;
+		unsigned k, told = 0;
+
+		datagram[0] = FZN_WIRE_GENERATION + 1u;
+		(void)fzn_udp_send(sfd, &to, datagram, sizeof(datagram));
+		(void)fzn_node_run_once(&state, 1000);
+		ok(fzn_udp_recv_ready(sfd, back, sizeof(back), &back_len, NULL, NULL) == FZN_UDP_OK
+		           && back_len == FZN_AGE_NOTICE_LEN && back[0] == FZN_AGE_MARK
+		           && back[2] == FZN_WIRE_GENERATION && !memcmp(back + 3, datagram, FZN_AGE_HEAD_LEN),
+		   "a newer fuzznet's frame was not answered with what this one speaks");
+		datagram[0] = FZN_WIRE_GENERATION;
+		(void)fzn_udp_send(sfd, &to, datagram, sizeof(datagram));
+		(void)fzn_node_run_once(&state, 1000);
+		ok(fzn_udp_recv_ready(sfd, back, sizeof(back), &back_len, NULL, NULL) != FZN_UDP_OK,
+		   "a frame of this generation was answered as of another");
+		state.on_age = age_heard;
+		(void)fzn_udp_send(sfd, &to, back, FZN_AGE_NOTICE_LEN);
+		(void)fzn_node_run_once(&state, 1000);
+		ok(ages_heard == 1 && fzn_udp_recv_ready(sfd, back, sizeof(back), &back_len, NULL, NULL) != FZN_UDP_OK,
+		   "a notice was not handed over, or was answered");
+		/* A FLOOD, in one second by this node's clock: so many and no more. */
+		state.notices = 0;
+		datagram[0] = FZN_WIRE_GENERATION + 1u;
+		for (k = 0; k < FZN_NODE_NOTICES_A_SECOND + 8u; k++) {
+			(void)fzn_udp_send(sfd, &to, datagram, sizeof(datagram));
+			(void)fzn_node_run_once(&state, 1000);
+			while (fzn_udp_recv_ready(sfd, back, sizeof(back), &back_len, NULL, NULL) == FZN_UDP_OK)
+				told++;
+		}
+		ok(told == FZN_NODE_NOTICES_A_SECOND, "notices without a bound, to whoever a sender claims to be");
+		datagram[0] = FZN_NODE_PROBE_MARK;
+	}
 	/* A BURST IN ONE PASS, sec 1594: what waits is read in one pass, so a
 	 * reply's pieces relayed through the serving socket are not left to
 	 * overflow it while the daemon's loop goes round; one a pass, the

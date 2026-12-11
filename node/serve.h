@@ -14,6 +14,9 @@
 #ifndef FZN_NODE_SERVE_H
 #define FZN_NODE_SERVE_H
 
+/* Notices of this host's generation sent in one second. */
+#define FZN_NODE_NOTICES_A_SECOND 32u
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -145,6 +148,15 @@ typedef struct fzn_node_state {
 	 * a LAN probe is. NULL drops it. */
 	void (*on_offer_answer)(void *ctx, const uint8_t *answer, size_t len, const fzn_udp_addr_t *from);
 	void *on_offer_answer_ctx;
+	/* A HOST OF ANOTHER GENERATION ANSWERING, sec 1759: its notice
+	 * (`node/ages.h`), handed over as the two above are. NULL drops it. A
+	 * frame of another generation that comes here is answered with one by
+	 * this node itself, FZN_NODE_NOTICES_A_SECOND at most, counted in the
+	 * two below. */
+	void (*on_age)(void *ctx, const uint8_t *notice, size_t len, const fzn_udp_addr_t *from);
+	void *on_age_ctx;
+	uint64_t notices_at;
+	unsigned notices;
 	/* A PEER'S CLOCK OFF BY MORE THAN THE WINDOW ALLOWS, sec 714: a frame
 	 * that opened under `sender`'s session -- its own, so this cannot be a
 	 * stranger's -- refused for its expiry, `expires_at` against `now`:

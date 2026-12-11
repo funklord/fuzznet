@@ -2,6 +2,7 @@
 
 #define _POSIX_C_SOURCE 200809L /* clock_gettime */
 
+#include "ages.h"
 #include "caller.h"
 
 #include "../wire/cmd.h"
@@ -468,6 +469,11 @@ static fzn_caller_err_t receive(fzn_caller_t *caller, int any, uint32_t *msg, ui
 		    FZN_UDP_OK)
 			return FZN_CALLER_ERR_TIMEOUT;
 		caller->heard++;
+		if (in_len && in[0] == FZN_AGE_MARK) {
+			if (caller->noticed)
+				caller->noticed(caller->noticed_ctx, in, in_len);
+			continue;
+		}
 		/* SKIPPED, NOT FATAL. This socket can receive a late reply to an
 		 * earlier question, a retransmission, or a stranger's datagram.
 		 * Failing on the first would let anyone able to send a packet to

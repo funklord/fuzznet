@@ -40,6 +40,13 @@
 /* Bytes a frame costs before any payload. Stated here so a sender can size a
  * buffer without reading the schema, and checked against the generated layout
  * in wire/test/constants_test.c rather than trusted. */
+/* WHICH FRAMES THIS FUZZNET SPEAKS, sec 1759: every frame's first byte, with
+ * `fzn_hop.version` in `wire/frame.situ`. RAISE BOTH with any change that stops
+ * two builds from talking -- the frame's layout, what its keys are made from,
+ * the unit of its time -- or each sees the other as a host that never answers.
+ * 1 to 0xEF; what is above marks the datagrams that are no frame. */
+#define FZN_WIRE_GENERATION 1u
+
 #define FZN_SEAL_OVERHEAD 144u
 
 typedef enum fzn_seal_err {

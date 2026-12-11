@@ -89,6 +89,7 @@
 #include "state_dir.h"
 #include "../contact/contact.h"
 #include "admin.h"
+#include "ages.h"
 #include "caller.h"
 #include "identity.h"
 #include "pair.h"
@@ -643,6 +644,8 @@ static uint64_t wall_clock(void);
 static int64_t estate_offset_ms;
 /* PEERS WHOSE CLOCKS DISAGREE, sec 717: a row a peer, grown on the heap. */
 static fzn_node_clocks_t node_clocks;
+/* PEERS OF ANOTHER GENERATION OF FUZZNET, sec 1759: `list version`. */
+static fzn_node_ages_t node_ages;
 /* PEERS' OFFSETS, sec 719, defined with the asking below. */
 static fzn_node_offsets_t node_offsets;
 
@@ -802,6 +805,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `list clock`, sec 717. */
 	if (!n)
 		n = fzn_node_clocks_local(&node_clocks, origin, request, wall_clock(), reply, reply_cap);
+	/* `list version`, sec 1759. */
+	if (!n)
+		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
 	/* `list offset` and `get clock`, sec 719. */
 	if (!n)
 		n = fzn_node_offsets_local(&node_offsets, origin, request, wall_clock(), reply,
@@ -1639,12 +1645,60 @@ static void caller_sent(void *ctx, const fzn_caller_t *caller, uint32_t msg,
 	fzn_meter_count(&traffic, a->family, peer, a->key, a->key_len, len, 0u, wall_clock());
 }
 
+/* A HOST OF ANOTHER GENERATION, sec 1759: kept for `list version`, said once
+ * when first heard of. */
+static void hex_of(const uint8_t *bytes, size_t len, char *out);
+
+static void age_noted(const uint8_t host[FZN_PUBKEY_LEN], uint8_t speaks)
+{
+	fzn_node_ages_err_t err = fzn_node_ages_note(&node_ages, host, speaks, wall_clock());
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (err == FZN_NODE_AGES_ROOM) {
+		const size_t cap = node_ages.cap ? 2u * node_ages.cap : 16u;
+		fzn_node_age_t *was = node_ages.rows, *grown = malloc(cap * sizeof(*grown));
+
+		if (!grown || !fzn_node_ages_use(&node_ages, grown, cap)) {
+			free(grown);
+			return;
+		}
+		free(was);
+		err = fzn_node_ages_note(&node_ages, host, speaks, wall_clock());
+	}
+	if (err != FZN_NODE_AGES_NEW)
+		return;
+	hex_of(host, FZN_PUBKEY_LEN, hex);
+	say(FZN_ENTRY_WARNING, "node/version",
+	    "%.8s runs %s fuzznet than this one, and neither can read the other: update %s", hex,
+	    speaks > FZN_WIRE_GENERATION ? "a newer" : "an older",
+	    speaks > FZN_WIRE_GENERATION ? "this one" : "that one");
+	publish("version", hex);
+}
+
+static void age_heard(void *ctx, const uint8_t *notice, size_t len)
+{
+	uint8_t host[FZN_PUBKEY_LEN], speaks = 0;
+
+	(void)ctx;
+	if (fzn_node_ages_read(&node_ages, notice, len, host, &speaks))
+		age_noted(host, speaks);
+}
+
+/* THE SAME ON THE SERVING SOCKET, which most of this host's asks leave by. */
+static void age_heard_serving(void *ctx, const uint8_t *notice, size_t len, const fzn_udp_addr_t *from)
+{
+	(void)from;
+	age_heard(ctx, notice, len);
+}
+
 static void caller_answered(void *ctx, const fzn_caller_t *caller, uint32_t msg, size_t len)
 {
 	char peer[FZN_METER_PEER_MAX + 1u];
 	size_t i;
 
 	(void)ctx;
+	if (node_ages.used && fzn_node_ages_answered(&node_ages, caller->asks))
+		publish("version", NULL);
 	peer_text(&caller->node, peer, sizeof(peer));
 	for (i = 0; i < FZND_ASKED_MAX; i++)
 		if (traffic_asked[i].live && traffic_asked[i].caller == caller && traffic_asked[i].msg == msg) {
@@ -2564,6 +2618,7 @@ static int caller_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, const
 	size_t i;
 
 	(void)ctx;
+	fzn_node_ages_asked(&node_ages, caller->asks, frame, len);
 	for (i = 0; reach_ready() && serving_state && serving_state->relay
 	            && serving_state->udp_fd >= 0 && i < reach_table.cap; i++) {
 		const fzn_reach_pair_t *p = &reach_table.pairs[i];
@@ -7496,6 +7551,7 @@ static int open_target_on(struct pull_target *pt, int fd, int family,
 	pt->caller.wrap = caller_wrap;
 	pt->caller.sent = caller_sent;
 	pt->caller.answered = caller_answered;
+	pt->caller.noticed = age_heard;
 	pt->caller.out = caller_out;
 	pt->caller.out_ctx = NULL;
 	stamp_offset(&pt->caller, pt->pairing.node);
@@ -28670,6 +28726,13 @@ static void clock_out(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], uint64_t 
 	fzn_node_clocks_err_t cerr;
 
 	(void)ctx;
+	/* NO CLOCK AT ALL BUT AN OLD FUZZNET, sec 1759: a frame's times were in
+	 * seconds until 2026-11-24, which read as microseconds is 1970, and the
+	 * person was sent to set a clock that was right. */
+	if (!ahead && expires_at < now / 1000u) {
+		age_noted(sender, 0u);
+		return;
+	}
 	/* THE ROW FIRST, sec 717, every time: the log line below is limited,
 	 * the row a client reads is not. Grown on ROOM, by doubling. */
 	cerr = fzn_node_clocks_note(&node_clocks, sender, ahead, by, now);
@@ -33139,6 +33202,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			state.on_offer_answer = offer_answer_heard;
 			/* A PEER'S CLOCK OUT OF THE WINDOW, sec 714. */
 			state.on_stale = clock_out;
+			/* ONE OF ANOTHER GENERATION, sec 1759. */
+			state.on_age = age_heard_serving;
 			/* EACH REPLY SENT, at debug, sec 737. */
 			state.on_replied = reply_sent;
 			/* EACH PIECE REFUSED, at debug, sec 741. */
@@ -33515,6 +33580,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			pt->caller.wrap = caller_wrap;
 			pt->caller.sent = caller_sent;
 			pt->caller.answered = caller_answered;
+			pt->caller.noticed = age_heard;
 			pt->caller.out = caller_out;
 			pt->caller.out_ctx = NULL;
 		}

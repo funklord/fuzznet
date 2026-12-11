@@ -32,6 +32,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 0 1 unsure\n");
 	if (!strcmp(line, "list clock 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 " LAPTOP ",behind,600,1000\n");
+	if (!strcmp(line, "list version 0"))
+		return ctx ? (size_t)snprintf(reply, cap, "ok 1 1 0 " LAPTOP ",%s,1000\n", (const char *)ctx)
+		           : (size_t)snprintf(reply, cap, "unsupported no such list\n");
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list sibling 0"))
@@ -108,6 +111,39 @@ int main(int argc, char **argv)
 		              && !signature.isEmpty(),
 		      "the notice read from the node did not name the sibling, or had no signature");
 	}
+	/* A FUZZNET OF ANOTHER AGE, sec 1759, over the clocks' own words. */
+	{
+		QString text, signature, was;
+		char newer[] = "2", older[] = "0";
+
+		CHECK(fzn_clock_notice_read(node, newer, &text, &signature)
+		              && text.startsWith(QStringLiteral("Laptop runs a newer version"))
+		              && text.contains(QStringLiteral("Update this device."))
+		              && text.contains(QStringLiteral("clock")),
+		      "a newer laptop did not ask for this device's update, or took the clock's notice away");
+		was = signature;
+		CHECK(fzn_clock_notice_read(node, older, &text, &signature)
+		              && text.startsWith(QStringLiteral("Laptop runs an older version"))
+		              && !text.contains(QStringLiteral("Update this device")) && signature != was,
+		      "an older laptop is not said to be the one to update");
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && !text.contains(QStringLiteral("version"))
+		              && !text.isEmpty(),
+		      "a node with no such list cost the clock's notice");
+
+		fzn_rpc_version_row_t v[2];
+		memset(v, 0, sizeof v);
+		memset(v[0].key, 0xaa, 32);
+		v[0].speaks = 1;
+		v[0].at = 9;
+		memset(v[1].key, 0xbb, 32);
+		v[1].speaks = 3;
+		const QString both = fzn_version_notice_text(2, v, 2, names);
+		CHECK(both.startsWith(QStringLiteral("A device (bbbbbbbb) runs a newer"))
+		              && both.endsWith(QStringLiteral("The same goes for 1 more.")),
+		      "of an older and a newer, the newer is not the one named, or the other not counted");
+		CHECK(fzn_version_notice_text(2, v, 0, names).isEmpty(), "with none there are words");
+	}
+
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {
