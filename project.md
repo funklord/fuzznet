@@ -88475,8 +88475,9 @@ program's come with its card, as a line of text after it, are kept over the star
 place that joining is (`.here` in the state directory), and are written at its first
 round as a member. The host letting it in writes them too where it may, as before.
 
-**Left:** one installed again is still voted out only by a host with the authority, so on a
-phone that is no root the old one stays listed until a computer votes it out.
+**One installed again** has its old host voted out from such a phone too: a member's
+vote is enough against a member, where the estate asks for one. This said the opposite
+until it was tried, hours later, and `live_here` h holds it now.
 
 **Tests:** `live_here` h, `invite_test`. Sabotage: three entries.
 

@@ -27,7 +27,8 @@ Every daemon takes the first free port of fuzznet's span, as apps do.
        in by H later, included
     h  M, a computer, makes the estate, P, a phone's program, joins it by a card
        and is no root, and P lets Q in: M, P and Q each say P and Q are one
-       machine, Q its program, and M votes both out together (sec 1771)
+       machine, Q its program; Q installed again, the old one is voted out; and
+       M votes the phone out whole (sec 1771)
 
 Against a daemon with no `here`, a fails.
 
@@ -332,7 +333,18 @@ def main(argv):
 				raise failed("h: Q goes on saying it")
 			if m in ask(socks["m"], "list machine"):
 				raise failed("h: the computer is named as of the phone")
-			expect(socks["m"], "m", "revoke machine " + p, "ok 2 0")
+			# Q REMOVED AND INSTALLED AGAIN: the old one voted out by P's word.
+			stop("q")
+			shutil.rmtree(dirs["q"])
+			os.mkdir(dirs["q"])
+			start("q")
+			let_in("p", "q", " as se.vibes.q")
+			until("h: Q, installed again, never joined", reads("q", "x/h", "1"))
+			until("h: M never heard that the Q removed is voted out", lambda: q in ask(socks["m"], "list vote"))
+			until("h: M does not see the new Q on the phone", lambda: one_machine("m", (p, key("q"))))
+			got = ask(socks["m"], "revoke machine " + p)
+			if not got.startswith("ok ") or not all(k in ask(socks["m"], "list vote") for k in (p, q, key("q"))):
+				raise failed("h: the phone voted out said %r" % got)
 			print("livecheck: h: a phone that is no root lets a program in, and is voted out with it")
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
