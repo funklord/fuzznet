@@ -92,6 +92,7 @@
 #include "ages.h"
 #include "backup_file.h"
 #include "mend.h"
+#include "fork_follow.h"
 #include "drafts.h"
 #include "caller.h"
 #include "identity.h"
@@ -6191,6 +6192,15 @@ struct journal_talk {
 	fzn_exchange_pulling_t pull;
 	fzn_exchange_pushing_t push;
 	fzn_exchange_err_t pull_err, push_err;
+	/* ANOTHER'S STREAM FOLLOWED PAST A FORK, sec 1780: after the push, each
+	 * stream the pull stopped at a fork, the next of them at `follow_at`. */
+	int following;
+	size_t follow_at;
+	fzn_fork_follow_t follow;
+	/* AND FIRST, where the talk met any fork, whether a fork of this node's own
+	 * streams teaches it anything: only one that does is mended (sec 1780). */
+	int checking, teaches;
+	size_t check_at;
 	/* THE PUSH'S MESSAGE BOUND, sec 708: by the peer's journal window, so a
 	 * push is as many datagrams as a pull's request for as many records. */
 	size_t push_cap;
@@ -6290,6 +6300,83 @@ static void journal_unanswered(const struct journal_talk *jt)
 	    c->late - jt->late);
 }
 
+/* THE NEXT STREAM HELD FORKED HERE, begun: 1 with its request, 0 with none
+ * left. Each the journal holds forked, however it was met -- a push taken
+ * marks one as a pull does, and a stream marked is asked of by no pull after
+ * -- and of this peer's line. This node's own are its mending's (sec 1764). */
+static int journal_follow_next(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len)
+{
+	const uint32_t *window = journal_window(jt->m.pt);
+	const uint32_t w = window && *window ? *window : FZN_NODE_JOURNAL_WINDOW;
+
+	jt->following = 0;
+	if (jt->pull_err != FZN_EXCHANGE_OK)
+		return 0;
+	while (jt->follow_at < node_journal.journal.used) {
+		const fzn_journal_entry_t *e = &node_journal.journal.entries[jt->follow_at++];
+
+		if (!e->forked)
+			continue;
+		if (fzn_fork_follow_begin(&jt->follow, &node_journal, e->issuer, e->stream,
+		                          (uint16_t)(w > 0xffffu ? 0xffffu : w), contact_id ? contact_id->pubkey : NULL,
+		                          request, cap, request_len)) {
+			jt->following = 1;
+			meter_asked(&jt->m, *request_len);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* THE NEXT OF THIS NODE'S OWN STREAMS asked of, where the talk met a fork: 1
+ * with its request, 0 with none left. */
+static int journal_learn_next(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len)
+{
+	const uint32_t *window = journal_window(jt->m.pt);
+	const uint32_t w = window && *window ? *window : FZN_NODE_JOURNAL_WINDOW;
+
+	jt->checking = 0;
+	if (jt->pull_err != FZN_EXCHANGE_OK || !contact_id || (!jt->pull.tally.forks && !jt->push.tally.forks))
+		return 0;
+	while (jt->check_at < node_journal.journal.used) {
+		const fzn_journal_entry_t *e = &node_journal.journal.entries[jt->check_at++];
+
+		if (memcmp(e->issuer, contact_id->pubkey, FZN_PUBKEY_LEN) != 0)
+			continue;
+		if (fzn_fork_learn_begin(&jt->follow, &node_journal, contact_id->pubkey, e->stream,
+		                         (uint16_t)(w > 0xffffu ? 0xffffu : w), request, cap, request_len)) {
+			jt->checking = 1;
+			meter_asked(&jt->m, *request_len);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* ONE FOLLOWED, said: a line followed is pulled in a round at once. */
+static void journal_followed(struct journal_talk *jt)
+{
+	char who[2u * FZN_PUBKEY_LEN + 1u];
+	const fzn_fork_follow_t *f = &jt->follow;
+	size_t i;
+
+	for (i = 0; i < 8u; i++)
+		(void)snprintf(who + 2u * i, 3u, "%02x", f->issuer[i]);
+	if (f->result == FZN_FORK_FOLLOWED) {
+		say(FZN_ENTRY_NOTE, "journal",
+		    "stream %lu of %s... followed past a fork as %s has it: every act of the line held here "
+		    "is in it, and more; taken back to %llu",
+		    (unsigned long)f->stream, who, jt->m.host, (unsigned long long)f->apart);
+		object_round_due = 1;
+	} else {
+		say(f->result == FZN_FORK_FOLLOW_KEPT ? FZN_ENTRY_INFO : FZN_ENTRY_DEBUG, "journal",
+		    "stream %lu of %s... forked, and %s's line not followed: %s", (unsigned long)f->stream, who,
+		    jt->m.host,
+		    f->result == FZN_FORK_FOLLOW_KEPT ? "it lacks an act held here, or holds no more"
+		                                      : "where the two part was not found");
+	}
+}
+
 static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
                              size_t cap, size_t *request_len)
 {
@@ -6299,6 +6386,35 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	meter_answer(&jt->m, reply, reply_len);
 	if (!reply)
 		journal_unanswered(jt);
+	if (jt->checking) {
+		if (fzn_fork_follow_step(&jt->follow, reply, reply_len, request, cap, request_len)) {
+			meter_asked(&jt->m, *request_len);
+			return 1;
+		}
+		/* NOT TOLD, it is mended as any fork was before: a mending that
+		 * teaches nothing is given up after three (sec 1776). */
+		if (jt->follow.result != FZN_FORK_FOLLOW_KEPT)
+			jt->teaches = 1;
+		else
+			say(FZN_ENTRY_DEBUG, "journal",
+			    "a fork of this device's own stream met at %s teaches it nothing: it holds only "
+			    "what this one wrote alone and wrote again since",
+			    jt->m.host);
+		fzn_fork_follow_end(&jt->follow);
+		if (!reply)
+			return jt->checking = 0;
+		return journal_learn_next(jt, request, cap, request_len)
+		       || journal_follow_next(jt, request, cap, request_len);
+	}
+	if (jt->following) {
+		if (fzn_fork_follow_step(&jt->follow, reply, reply_len, request, cap, request_len)) {
+			meter_asked(&jt->m, *request_len);
+			return 1;
+		}
+		journal_followed(jt);
+		fzn_fork_follow_end(&jt->follow);
+		return reply ? journal_follow_next(jt, request, cap, request_len) : (jt->following = 0);
+	}
 	if (!jt->pushing) {
 		jt->pull_err = fzn_exchange_pull_step(&jt->pull, reply, reply_len, request, cap,
 		                                      request_len, &done);
@@ -6321,7 +6437,10 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		    && jt->push.tally.positions == jt->push.digest.n)
 			sibling_digest_keep(jt->m.pt->is_root_at ? node_apply.root : jt->m.pt->node,
 			                    &jt->push.digest);
-		return 0;
+		return jt->push_err == FZN_EXCHANGE_ERR_NO_ANSWER
+		               ? 0
+		               : journal_learn_next(jt, request, cap, request_len)
+		                         || journal_follow_next(jt, request, cap, request_len);
 	}
 	meter_asked(&jt->m, *request_len);
 	return 1;
@@ -6499,6 +6618,11 @@ static void journal_start(struct pull_target *pulls, size_t npulls, uint64_t now
 			continue;
 		jt->t = t;
 		jt->pushing = 0;
+		/* A FOLLOWING THE LAST ROUND LEFT UNENDED lets go what it read. */
+		if (jt->following || jt->checking)
+			fzn_fork_follow_end(&jt->follow);
+		jt->following = jt->checking = jt->teaches = 0;
+		jt->follow_at = jt->check_at = 0;
 		jt->push_err = FZN_EXCHANGE_OK;
 		memset(&jt->push.tally, 0, sizeof(jt->push.tally));
 		len = 0;
@@ -34183,8 +34307,10 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 							if (journal_talks[t].pull_err == FZN_EXCHANGE_OK) {
 								answered = 1;
 								lacked += journal_talks[t].pull.tally.learned;
-								forked |= journal_talks[t].pull.tally.forks != 0u
-								          || journal_talks[t].push.tally.forks != 0u;
+								/* A FORK OF THIS NODE'S OWN THAT TEACHES
+								 * IT SOMETHING, sec 1780: not a third
+								 * device's copy of what it wrote alone. */
+								forked |= journal_talks[t].teaches;
 							}
 						catch_up_round(answered, lacked, forked);
 					}

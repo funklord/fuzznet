@@ -1769,9 +1769,10 @@ endif
 
 # node/journal's suites keep their streams on disk; the journal itself sits
 # on any record store since sec 504.
-RECORD_STORE_FILE_SRCS := record/store_file.c node/mend.c
-RECORD_STORE_FILE_HDRS := record/store_file.h node/mend.h
+RECORD_STORE_FILE_SRCS := record/store_file.c node/mend.c node/fork_follow.c
+RECORD_STORE_FILE_HDRS := record/store_file.h node/mend.h node/fork_follow.h
 RECORD_STORE_FILE_TSRC := record/test/store_file_test.c node/test/node_journal_test.c node/test/mend_test.c \
+                          node/test/fork_follow_test.c \
                           node/test/opjournal_test.c node/test/apply_test.c \
                           node/test/reconcile_test.c node/test/buckets_test.c \
                           messages/test/messages_test.c node/test/messages_test.c
@@ -1784,6 +1785,7 @@ TEST_SRCS += $(RECORD_STORE_FILE_TSRC)
 TEST_BINS += $(BUILD_DIR)/record/test/store_file_test
 TEST_BINS += $(BUILD_DIR)/node/test/node_journal_test
 TEST_BINS += $(BUILD_DIR)/node/test/mend_test
+TEST_BINS += $(BUILD_DIR)/node/test/fork_follow_test
 TEST_BINS += $(BUILD_DIR)/node/test/opjournal_test
 TEST_BINS += $(BUILD_DIR)/node/test/apply_test
 TEST_BINS += $(BUILD_DIR)/node/test/reconcile_test
@@ -5967,6 +5969,13 @@ $(BUILD_DIR)/node/test/node_journal_test: $(BUILD_DIR)/node/test/node_journal_te
 	$(CC) $(CFLAGS) $^ -o $@
 
 # A restored host's own streams mended, sec 1764.
+# ANOTHER'S STREAM FOLLOWED PAST A FORK, sec 1780.
+$(BUILD_DIR)/node/test/fork_follow_test: $(BUILD_DIR)/node/test/fork_follow_test.o $(BUILD_DIR)/node/fork_follow.o \
+                                         $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/wire/generated/situ.o \
+                                         $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
+                                         $(BUILD_DIR)/constant_time/constant_time.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
 $(BUILD_DIR)/node/test/mend_test: $(BUILD_DIR)/node/test/mend_test.o $(BUILD_DIR)/node/mend.o \
                                   $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/wire/generated/situ.o \
                                   $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
@@ -6319,7 +6328,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -6865,7 +6874,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                       $(BUILD_DIR)/node/roster.o \
                                       $(BUILD_DIR)/node/succession.o \
                                       $(BUILD_DIR)/chain/succession.o $(BUILD_DIR)/wire/generated/succession_record.o \
-                                      $(FUZZNETD_JOURNAL_OBJS) \
+                                      $(FUZZNETD_JOURNAL_OBJS) $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/fork_follow.o) \
                                       $(BUILD_DIR)/messages/messages.o $(BUILD_DIR)/messages/reply.o \
                                       $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o \
                                       $(BUILD_DIR)/session/random.o \
@@ -8797,7 +8806,7 @@ else
 	@timeout 300 python3 tool/live_deliver.py $(FUZZNETD)
 	@timeout 1080 python3 tool/live_contacts.py $(FUZZNETD)
 	@timeout 560 python3 tool/live_pairing.py $(FUZZNETD)
-	@timeout 930 python3 tool/live_identity.py $(FUZZNETD)
+	@timeout 1330 python3 tool/live_identity.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_relay.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_introduce.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_lan.py $(FUZZNETD)

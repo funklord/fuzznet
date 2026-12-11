@@ -214,6 +214,10 @@ static int take_records(fzn_journal_t *journal, fzn_record_store_t *store,
 		jerr = fzn_journal_admit_chained(journal, want->issuer, want->stream, *next,
 		                                 fzn_record_prev(rec), id);
 		if (jerr == FZN_JOURNAL_ERR_FORK) {
+			if (tally->forks < FZN_EXCHANGE_MISSED_MAX) {
+				memcpy(tally->forked[tally->forks].issuer, want->issuer, FZN_PUBKEY_LEN);
+				tally->forked[tally->forks].stream = want->stream;
+			}
 			tally->forks++;
 			return 0;
 		}

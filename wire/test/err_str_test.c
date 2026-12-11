@@ -97,6 +97,7 @@
 #include "../../record/exchange.h"
 #ifdef FZN_RECORD_STORE_FILE_ON
 #include "../../node/journal.h"
+#include "../../node/fork_follow.h"
 #include "../../messages/messages.h"
 #include "../../node/settings.h"
 #include "../../node/buckets.h"
@@ -320,6 +321,7 @@ static const char *r_njournal(int v)
 {
 	return fzn_node_journal_err_str((fzn_node_journal_err_t)v);
 }
+static const char *r_follow(int v) { return fzn_fork_follow_result_str((fzn_fork_follow_result_t)v); }
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 static const char *r_shelf(int v) { return fzn_node_shelf_err_str((fzn_node_shelf_err_t)v); }
@@ -456,6 +458,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_reconcile_err_str", r_reconcile, 6 },
 #ifdef FZN_RECORD_STORE_FILE_ON
 	{ "fzn_node_journal_err_str", r_njournal, 6 },
+	{ "fzn_fork_follow_result_str", r_follow, 5 },
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 	{ "fzn_node_shelf_err_str", r_shelf, 9 },

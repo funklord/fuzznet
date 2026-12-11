@@ -88606,7 +88606,7 @@ of them in what its own tests did not ask.
   for by itself.
 
 **Left:** a third device that took what was written alone before the mending holds that line,
-and refuses the true one from then on.
+and refuses the true one from then on. *Closed by sec 1780.*
 
 **Tests:** `voice_test` (16), `mend_test` (26), `tags_test` (57), `conversation_view_test` (244),
 `live_identity` g. Sabotage: eight entries.
@@ -88708,3 +88708,57 @@ caption, XMP naming a city, a Matroska video made by FFmpeg and one without a pl
 mangled 5000 ways with no span past its file. `live_node_cli` j: a photograph sent from the
 command line is kept by the node with only its place zeroed, and no copy is left. Sabotage:
 seven entries.
+
+## 1780. A third device follows the line a restored one was mended to, 2026-12-11 {#fork-follow}
+
+Sec 1764 mends a restored device's own streams once it meets the line it wrote over. A third
+device of the user's, awake while the restored one wrote alone and asleep while the lost one
+wrote after its backup, held the line written alone. Signed by the same key as the true line,
+the two were a fork to it, and a fork stops a stream for good: it heard nothing of the restored
+device again.
+
+Status:  settled 2026-12-11
+Decides: fork-follow
+
+- **Followed only where nothing is lost by it** (`node/fork_follow.h`): every act of the line a
+  host holds, from where the two part -- the same kind, subject and body -- is in the other
+  line, and the other holds more. A mending leaves exactly that, as it writes everything
+  written alone again after the true line.
+- **Not on anybody's word.** A fork is what a key signing in two places looks like: a device
+  copied, a key stolen. Whoever answers for the key is the one party who cannot be believed
+  about which line is its own, so neither the answering host nor a statement signed by the
+  key decides. A copied key's line does not hold the device's acts, and the fork stays as
+  it did.
+- **Not followed back**: the line followed holds acts the other lacks, so two hosts cannot
+  follow each other round, and two lines of the same acts and no more are left forked.
+- **After the push, in the same talk**, each stream the journal holds forked, however the
+  fork was met: a push taken marks one as a pull does, and no pull asks of a stream marked
+  after. The talk finds where the lines part a window at a time, reads the peer's line from
+  there, each record signed by the stream's key, numbered next and naming the one before,
+  and takes this host's back to where they part. The next pull brings the other line as any.
+  Bounded by 256 requests and 65536 records, and by the stream's base, below which records
+  have been cut and nothing can be held against them. A node's own streams are its
+  mending's. A fork that stays -- a copied key's -- is read again with every peer each round:
+  a cost only a fork that is a fault pays.
+
+- **A restored device mends only a fork that teaches it something.** Until the third follows,
+  the restored device met the third's copy of its own old line as a fork whenever it pushed
+  to it, and each was a mending and a start again: eight in 45 s in `live_identity` h, up to
+  the three that teach nothing (sec 1776). So where a talk meets any fork, each of this
+  device's own streams is held against the peer's the same way, nothing taken back for
+  asking, and only a line holding an act this one lacks is mended; a peer holding none of a
+  stream teaches nothing of it, and one that cannot be told is mended as before. Now one
+  mending, and the third follows some 44 s after it, once the restored device has learnt
+  the true line and written its acts again.
+
+**Rejected:** the restored device signing a statement that its old line is void. A copied
+key signs one as well, and it would let a thief make every host drop the device's acts. And
+the longer line winning, which hands a stream to whoever writes most.
+
+**Tests:** `fork_follow_test` (19): followed to the mended line; kept against a line lacking
+an act, lacking one, or holding no more; not followed back; where they part found two windows
+down and the other read across several; a record altered on the way ends it not known; a
+node's own stream and one not forked not begun. `live_identity` h: a third device that took
+what was written alone follows the mended line, its rounds stop at no fork after, and the
+restored device mends once; the true line teaches the line written alone, the third's copy
+teaches the mended one nothing. Sabotage: eight entries.

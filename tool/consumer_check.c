@@ -146,6 +146,7 @@
 #ifdef FZN_RECORD_STORE_FILE_ON
 #include <fuzznet/record/store_file.h>
 #include <fuzznet/node/mend.h>
+#include <fuzznet/node/fork_follow.h>
 #endif
 #include <fuzznet/node/journal.h>
 #include <fuzznet/node/opjournal.h>

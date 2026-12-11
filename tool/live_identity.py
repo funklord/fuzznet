@@ -23,6 +23,11 @@ One store, a root, with a contact added:
     g  the same with as much written alone as was written after the backup, so
        neither has more to offer and no fork is met when they speak (sec 1776):
        the next act is met as one, and each has everything then
+    h  a third device asleep while the lost one wrote after its backup, and
+       awake beside it restored, takes what is written alone; once the second
+       wakes and the restored one mends, the third follows the mended line,
+       which holds all it has of it and more, and stops at no fork; and the
+       restored one mends once, the third's copy teaching it nothing (sec 1780)
 
 Against a daemon that does not stop on a reset, phase b times out; against
 one whose backup skips a file, phase c finds another identity or no contact.
@@ -47,7 +52,7 @@ from live_rejoin import command, daemon, expect  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 900.0
+live_trim.DEADLINE = time.monotonic() + 1300.0
 
 PREKEY_HOST = slice(4, 68)
 CONTACT = "ab" * 32
@@ -377,6 +382,79 @@ def main(argv):
 				a.stop()
 				b.stop()
 			print("livecheck: g: two lines as long as each other, and one again at the next act")
+
+			# h: A THIRD DEVICE that took what was written alone (sec 1780): asleep
+			# while the lost one wrote after its backup, awake beside it once it
+			# was restored, so it holds the line written alone and not the true
+			# one. Once the second wakes and the restored device mends, the third
+			# follows the mended line: it holds all the third has of it, and more.
+			dirs = [os.path.join(scratch, n) for n in ("lost", "keeper", "third", "lost-again")]
+			socks = [os.path.join(sock_dir, n) for n in ("lost", "keeper", "third")]
+			for p in dirs:
+				os.mkdir(p)
+			command(run, ["--fuzznet-dir=" + dirs[0], "--new-root"], None)
+			a = daemon(run, "p1", dirs[0], socks[0], extra=span)
+			b = daemon(run, "q1", dirs[1], socks[1], extra=span)
+			c = daemon(run, "r1", dirs[2], socks[2], extra=span)
+			try:
+				mine = ask(socks[0], "get identity").split()[1]
+				expect_join([socks[0], socks[1]])
+				expect_join([socks[0], socks[2]])
+				write(socks[0], "x/before", "1")
+				holds(socks[1], "x/before", "1", "h: fixture: the second never heard the first")
+				holds(socks[2], "x/before", "1", "h: fixture: the third never heard the first")
+				file = os.path.join(scratch, "third.fzb")
+				if not ask(socks[0], "put backup-file %s correct%%20horse" % file).startswith("ok "):
+					raise failed("h: fixture: no backup")
+				c.stop()
+				write(socks[0], "x/after", "2")
+				holds(socks[1], "x/after", "2", "h: fixture: the second never heard what came after")
+				b.stop()
+				a.stop()
+				c = daemon(run, "r2", dirs[2], socks[2], extra=span)
+				a = daemon(run, "p2", dirs[3], socks[0], extra=span)
+				restored(socks[0], file, mine, "h")
+				end = time.monotonic() + 100.0
+				while ask(socks[0], "set setting estate x/lonely 3") != "ok":
+					if time.monotonic() > end:
+						raise failed("h: the restored device never takes a write")
+					time.sleep(1.0)
+				holds(socks[2], "x/lonely", "3", "h: fixture: the third never took what was written alone")
+				b = daemon(run, "q2", dirs[1], socks[1], extra=span)
+				# TWO LINES AS LONG AS EACH OTHER until the next act (sec 1776): it
+				# is what the restored device meets the fork at, and mends.
+				time.sleep(20.0)
+				write(socks[0], "x/next", "4")
+				# THE PROOF IS THE THIRD'S OWN WORD, the settings reaching it by a
+				# way of their own whatever its journal holds: it followed, and from
+				# then its rounds stop at no fork.
+				end = time.monotonic() + 150.0
+				while "followed past a fork" not in c.log():
+					if time.monotonic() > end:
+						raise failed("h: the third never followed the mended line")
+					time.sleep(1.0)
+				time.sleep(15.0)
+				had = len(c.log())
+				write(socks[0], "x/later", "5")
+				holds(socks[2], "x/later", "5", "h: the restored device's next act never reached the third")
+				holds(socks[2], "x/after", "2", "h: what came after the backup never reached the third")
+				time.sleep(15.0)
+				bad = [l for l in c.log()[had:].splitlines()
+				       if "fork" in l and ", 0 stream(s) stopped" not in l and ", 0 forked" not in l
+				       and "followed past a fork" not in l]
+				if bad:
+					raise failed("h: the third still forked: %s" % bad[0][-160:])
+				# ONE MENDING: the third's copy of what was written alone, met in a
+				# push before the third followed, taught the restored device
+				# nothing, and it did not start again for it (sec 1780).
+				mendings = a.log().count("starting again to take them in")
+				if mendings != 1:
+					raise failed("h: the restored device mended %d time(s), not once" % mendings)
+			finally:
+				a.stop()
+				b.stop()
+				c.stop()
+			print("livecheck: h: a third device that took what was written alone followed the mended line")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

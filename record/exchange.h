@@ -131,6 +131,13 @@ typedef struct fzn_exchange_tally {
 		uint8_t issuer[FZN_PUBKEY_LEN];
 		uint32_t stream;
 	} missed[FZN_EXCHANGE_MISSED_MAX];
+	/* AND WHICH STOPPED AT A FORK, the first FZN_EXCHANGE_MISSED_MAX of
+	 * `forks`: a caller may follow another's stream past one where the
+	 * line it holds is wholly in the other (`node/fork_follow.h`, sec 1780). */
+	struct {
+		uint8_t issuer[FZN_PUBKEY_LEN];
+		uint32_t stream;
+	} forked[FZN_EXCHANGE_MISSED_MAX];
 } fzn_exchange_tally_t;
 
 /* THE TAKER: one PUSH, admitted record by record exactly as a pull admits
