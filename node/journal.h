@@ -60,7 +60,9 @@ typedef enum fzn_node_journal_err {
 	FZN_NODE_JOURNAL_FULL = -3,
 	/* A record would not be signed or admitted -- a fork of this node's own
 	 * stream among them, which is a key used in two places. */
-	FZN_NODE_JOURNAL_REFUSED = -4
+	FZN_NODE_JOURNAL_REFUSED = -4,
+	/* Nothing of this node's own is written yet: `catching_up`. */
+	FZN_NODE_JOURNAL_WAITING = -5
 } fzn_node_journal_err_t;
 
 const char *fzn_node_journal_err_str(fzn_node_journal_err_t err);
@@ -81,6 +83,12 @@ typedef struct fzn_node_journal {
 	 * base (sec 547). NULL keeps neither: an act behind a cut record does
 	 * not stand, and every stream is read from 1. */
 	const fzn_persist_ops_t *keep;
+	/* RESTORED FROM A BACKUP, sec 1761, and not yet told by another of the
+	 * user's devices what this one wrote after it was made: numbered on from
+	 * where the backup ends, a record would be another under a number those
+	 * hold already, and this node's every later act be refused by them. While
+	 * set, a write answers WAITING. */
+	int catching_up;
 } fzn_node_journal_t;
 
 /* WHAT THE DISK WOULD NOT TAKE, WRITTEN BACK if it will now, sec 917: how many

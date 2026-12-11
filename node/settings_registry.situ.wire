@@ -73,6 +73,7 @@ registry node
   key="call/ring-refill" cell=duration default="1m" max=86400 min=1 scope=estate\x20|\x20host
   key="contact/name/" cell=text family display=verb max_size=32 min_size=1 scope=estate
   key="group/member" cell=text max_size=255 min_size=1 scope=host
+  key="host/backed-up" cell=text display=verb max_size=20 min_size=1 scope=host
   key="host/machine" cell=text display=verb max_size=16 min_size=16 scope=host
   key="host/name" cell=text max_size=32 min_size=1 scope=host
   key="host/program" cell=text display=verb max_size=64 min_size=1 scope=host

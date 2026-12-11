@@ -49,6 +49,13 @@ static int derive(const uint8_t *password, size_t len, const uint8_t *salt, uint
 	return 1;
 }
 
+int fzn_password_monocypher_key(const uint8_t *password, size_t len,
+                                const uint8_t salt[FZN_PASSWORD_MONOCYPHER_SALT], uint32_t kib,
+                                uint32_t passes, uint8_t key[32])
+{
+	return password && salt && key && derive(password, len, salt, kib, passes, key, 32u);
+}
+
 /* `n` bytes as base64url without padding into `out`: its length. */
 static size_t put_b64(char *out, const uint8_t *in, size_t n)
 {

@@ -90,6 +90,7 @@
 #include "../contact/contact.h"
 #include "admin.h"
 #include "ages.h"
+#include "backup_file.h"
 #include "drafts.h"
 #include "caller.h"
 #include "identity.h"
@@ -662,6 +663,10 @@ static const fzn_ring_t *own_ring(void)
 
 static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len);
 static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+/* RESTORED FROM A BACKUP and not caught up, as this start found it, sec 1761. */
+static int restored_fresh;
+static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
  * application, as `fzn_daemon_publish` publishes one -- the verb a follower's
@@ -729,8 +734,10 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
                            const fzn_peer_t *peer, const fzn_request_t *request, char *reply,
                            size_t reply_cap)
 {
-	size_t n = call_local(origin, peer, request, reply, reply_cap);
+	size_t n = catching_up_local(request, reply, reply_cap);
 
+	if (!n)
+		n = call_local(origin, peer, request, reply, reply_cap);
 	if (!n)
 		n = event_local(origin, request, reply, reply_cap);
 
@@ -810,6 +817,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `set draft` and its kin, sec 1760. */
 	if (!n)
 		n = drafts_local(origin, request, reply, reply_cap);
+	/* `put backup-file`, `put restore` and `get backup`, sec 1761. */
+	if (!n)
+		n = backup_file_local(origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -3446,6 +3456,7 @@ static int journal_for(const char *store_dir, fzn_node_roots_t *roots, const fzn
 			return 0;
 		node_journal.file.dir_may_lack = access(records_dir, F_OK) != 0;
 		journal_on = 1;
+		node_journal.catching_up = restored_fresh;
 	}
 	/* THE SPINE AND THE BASES IN THE NODE'S STORE, secs 546 and 547, so an
 	 * act cut from the journal is still judged and a cut stream is read
@@ -14551,6 +14562,156 @@ static size_t identity_local(fzn_origin_t origin, const fzn_request_t *request, 
 		    copied + more);
 		return (size_t)snprintf(reply, cap, "ok %zu\n", copied + more);
 	}
+}
+
+/* ---- this host's state in one sealed file, sec 1761 ----------------------- */
+
+static const char BACKED_UP[] = "host/backed-up";
+
+/* RESTORED, AND NOT CAUGHT UP (`fzn_node_journal_t.catching_up`): said in words
+ * to whoever writes meanwhile, most of whose verbs would each fail in their
+ * own. Over once another device has answered and had nothing more; with none
+ * answering, after FZND_CATCH_UP_S, as the others may be gone for good. */
+#define FZND_CATCH_UP_S 60u
+static uint64_t catching_up_since;
+
+static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap)
+{
+	if (!node_journal.catching_up || !request
+	    || (request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_PUT
+	        && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_GRANT
+	        && request->parsed != FZN_VERB_REVOKE)
+	    || (request->arg_len >= 5u && !memcmp(request->arg, "draft", 5u)))
+		return 0;
+	return (size_t)snprintf(reply, cap, "error this device was restored from a backup and is catching up with "
+	                                    "your others: try again in a moment\n");
+}
+
+static void caught_up(const char *how)
+{
+	node_journal.catching_up = 0;
+	fzn_backup_file_caught_up(state_core_dir);
+	say(FZN_ENTRY_NOTE, "node/identity", "restored from a backup, and %s", how);
+}
+
+/* AFTER A ROUND'S JOURNAL: `lacked` what this round's pulls brought, `answered`
+ * whether any was answered. */
+static void catch_up_round(int answered, size_t lacked)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	size_t n = 0, i, others = 0;
+
+	if (!node_journal.catching_up)
+		return;
+	if (!catching_up_since)
+		catching_up_since = mono_ms();
+	if (siblings_list(&room, &hosts, &n, 0u) == FZN_NODE_SIBLINGS_OK)
+		for (i = 0; i < n; i++)
+			others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
+	if (!others)
+		caught_up("this user has no other device to catch up with");
+	else if (answered && !lacked)
+		caught_up("caught up with another device");
+	else if (mono_ms() - catching_up_since > FZND_CATCH_UP_S * 1000u)
+		caught_up("no other device answered: what this one wrote after the backup is not known");
+	else
+		object_round_due = 1;
+}
+
+static int one_row(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	(void)subject;
+	*(int *)arg = 1;
+	return 0;
+}
+
+/* WHETHER ANYBODY HAS USED THIS HOST: a contact, a note or another device. What
+ * a restore would take away, so one is refused over it. */
+static int host_used(void)
+{
+	static const fzn_persist_slot_t USED[] = { FZN_PERSIST_ROSTER, FZN_PERSIST_CONTACT, FZN_PERSIST_NOTE,
+		                                   FZN_PERSIST_MESSAGE_LINE, FZN_PERSIST_PAIRED_NODE,
+		                                   FZN_PERSIST_NODE_PEER };
+	size_t i;
+	int some = 0;
+
+	for (i = 0; i < sizeof(USED) / sizeof(USED[0]) && !some; i++)
+		if (!fzn_persist_each(joining.store, USED[i], one_row, &some))
+			return 1;
+	return some;
+}
+
+static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char MAKE[] = "backup-file", RESTORE[] = "restore", WHEN[] = "backup";
+	uint8_t path[FZN_REQUEST_MAX], pass[FZN_REQUEST_MAX], value[FZN_SETTING_VALUE_MAX];
+	const uint8_t *at = request ? request->arg : NULL, *w, *w_path, *w_pass;
+	size_t left = request ? request->arg_len : 0u, n, n_path, n_pass, path_len = 0, pass_len = 0, count = 0,
+	       value_len = 0;
+	fzn_setting_rank_t rank;
+	const char *why = NULL;
+	fzn_backup_t b;
+	uint64_t bytes = 0;
+	int make, ok;
+
+	if (!at || !next_word(&at, &left, &w, &n))
+		return 0;
+	if (request->parsed == FZN_VERB_GET && n == sizeof(WHEN) - 1u && !memcmp(w, WHEN, n)) {
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, cap, "denied this node's backups are its own user's\n");
+		if (!contact_id
+		    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey,
+		                              (const uint8_t *)BACKED_UP, sizeof(BACKED_UP) - 1u, value, &value_len,
+		                              &rank)
+		    || !value_len)
+			return (size_t)snprintf(reply, cap, "ok never\n");
+		return (size_t)snprintf(reply, cap, "ok %.*s\n", (int)value_len, (const char *)value);
+	}
+	make = n == sizeof(MAKE) - 1u && !memcmp(w, MAKE, n);
+	if (request->parsed != FZN_VERB_PUT || (!make && (n != sizeof(RESTORE) - 1u || memcmp(w, RESTORE, n) != 0)))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied this node's identity is its own user's\n");
+	if (!state_core_dir || !contact_id || !contact_aead_ops || !contact_rng_ops)
+		return (size_t)snprintf(reply, cap, "error this node keeps no state directory\n");
+	if (!next_word(&at, &left, &w_path, &n_path) || !next_word(&at, &left, &w_pass, &n_pass) || left
+	    || !fzn_unescape(w_path, n_path, path, sizeof(path) - 1u, &path_len)
+	    || !fzn_unescape(w_pass, n_pass, pass, sizeof(pass), &pass_len) || memchr(path, '\0', path_len))
+		return (size_t)snprintf(reply, cap, "malformed put %s PATH PASSPHRASE\n", make ? MAKE : RESTORE);
+	path[path_len] = '\0';
+	memset(&b, 0, sizeof(b));
+	b.core = state_core_dir;
+	b.apart = state_bulk_dir;
+	b.stretch = fzn_password_monocypher_key;
+	b.aead = contact_aead_ops;
+	b.rng = contact_rng_ops;
+	if (make) {
+		/* WHAT IS HELD BACK FOR ITS WINDOW goes to the disk first. */
+		flush_held();
+		ok = fzn_backup_file_make(&b, (const char *)path, pass, pass_len, &count, &bytes, &why);
+	} else if (host_used()) {
+		fzn_wipe(pass, sizeof(pass));
+		return (size_t)snprintf(reply, cap, "error this device is in use already, and a restore would take "
+		                                    "that away: reset it first\n");
+	} else {
+		ok = fzn_backup_file_unpack(&b, (const char *)path, pass, pass_len, &count, &why);
+	}
+	fzn_wipe(pass, sizeof(pass));
+	if (!ok)
+		return (size_t)snprintf(reply, cap, "error %s\n", why ? why : "not done");
+	if (!make) {
+		say(FZN_ENTRY_NOTE, "node/identity", "a backup of %zu file(s) unpacked; starting again as its host",
+		    count);
+		restart_due();
+		return (size_t)snprintf(reply, cap, "ok %zu\n", count);
+	}
+	value_len = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)wall_clock());
+	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)BACKED_UP,
+	                              sizeof(BACKED_UP) - 1u, 1, value, value_len);
+	say(FZN_ENTRY_NOTE, "node/identity", "backed up into one file: %zu file(s), %llu byte(s)", count,
+	    (unsigned long long)bytes);
+	return (size_t)snprintf(reply, cap, "ok %zu %llu\n", count, (unsigned long long)bytes);
 }
 
 /* ---- the address this host is seen at, sec 621 ---------------------------- */
@@ -31880,6 +32041,19 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			fprintf(stderr, "fuzznetd: %s is not a directory\n", store_dir);
 			return 1;
 		}
+		/* A BACKUP UNPACKED, sec 1761, put in place before anything is opened. */
+		{
+			const char *why = NULL;
+			const int put = fzn_backup_file_settle(store_dir, bulk_dir == store_dir ? NULL : bulk_dir, &why);
+
+			if (put < 0) {
+				fprintf(stderr, "fuzznetd: %s\n", why);
+				return 1;
+			}
+			if (put)
+				fprintf(stderr, "fuzznetd: a backup was put in place\n");
+			restored_fresh = fzn_backup_file_fresh(store_dir);
+		}
 		route.core = fzn_persist_file_init(&core_file, store_dir);
 		route.store = (bulk_dir == store_dir) ? route.core
 		                                      : fzn_persist_file_init(&bulk_file, bulk_dir);
@@ -33775,6 +33949,17 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				case ROUND_JOURNAL_SETTLE:
 #ifdef FZN_RECORD_STORE_FILE_ON
 					journal_settle(pulls, npulls, round_now);
+					{
+						size_t lacked = 0;
+						int answered = 0;
+
+						for (t = 0; t < n_journal_talks; t++)
+							if (journal_talks[t].pull_err == FZN_EXCHANGE_OK) {
+								answered = 1;
+								lacked += journal_talks[t].pull.tally.learned;
+							}
+						catch_up_round(answered, lacked);
+					}
 					if (plan == round_plan)
 						apply_journal();
 #endif
@@ -33818,9 +34003,18 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					/* AND THE SIBLINGS AGAIN, sec 586: an address or a pairing
 					 * the journal brought this round is asked from now, by the
 					 * rest of the round, not from the next. */
-					npulls = npulls_base + load_siblings(pulls, npulls_base, family,
-					                                     identity.pubkey, state.config.root,
-					                                     &hash_ops, &aead_ops, &rng_ops, 0);
+					{
+						const size_t had = npulls;
+
+						npulls = npulls_base + load_siblings(pulls, npulls_base, family,
+						                                     identity.pubkey, state.config.root,
+						                                     &hash_ops, &aead_ops, &rng_ops, 0);
+						/* ONE FOUND SINCE THE ROUND BEGAN, sec 1761, its journal
+						 * step gone by: another round soon, or a host just started
+						 * waits a minute to be told what it missed. */
+						if (npulls > had)
+							object_round_due = 1;
+					}
 					/* AND THEIR CLOCKS, sec 719: a sibling found this round is
 					 * measured in it, not a round later -- three devices took
 					 * about four rounds to measure each other (sec 721). Those

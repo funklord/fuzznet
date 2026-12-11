@@ -88195,3 +88195,59 @@ could, as settings do, and nobody has asked.
 
 **Tests:** `drafts_test`, `conversation_view_test` (174), `notebook_view_test`
 (1309). Sabotage: five entries.
+
+## 1761. A device in one sealed file, 2026-12-11 {#backup-file}
+
+A friend with one phone who loses it loses who they are, whom they know and all
+they wrote. `put backup` (sec 620) wants an empty directory of mode 0700, which
+a phone's picker cannot name, and what it makes is every key in the clear, so
+the one place it may not go is anywhere else. And nothing said a word of it.
+
+Measured first: a phone's backup restored behind what it had written since. Its
+friend went on hearing from it and it from them; only the lines between the
+backup and the loss are missing, on its side alone.
+
+Status:  settled 2026-12-11
+Decides: backup-file
+
+- **`put backup-file PATH PASSPHRASE`** writes all of it into one file
+  (`node/backup_file.situ`), sealed by the passphrase through Argon2id, 64 MiB
+  and three passes, then XChaCha20-Poly1305 a piece at a time, each in its place
+  and the last marked. Changed, cut short or reordered it is refused. A new
+  host's is about 10 KB.
+- **`put restore PATH PASSPHRASE`**, on a device nobody has used: unpacked beside
+  the state and read to its end first, put in place at the start that follows,
+  before anything is opened, and gone on with where that start is cut short. 0.8
+  s. Refused over a contact, a note or another device.
+- **In the devices view**, under More choices: a passphrase of ten characters or
+  more, typed twice, and a file wherever the system's picker can put one. The
+  directory's field is gone from there; `put backup` stays for scripts.
+- **A person is told.** Somebody whose only device was never backed up, or not for
+  three months, and who knows anybody, reads it on the line the clock's notice
+  has, so every consumer shows it. Dismissed, it stays so.
+
+**Beside other devices a restore has one danger**, found by writing at once after
+one: the restored device numbered its next act as one the others held already.
+Its stream forked there, and nothing it did after was taken from its journal.
+So it takes no write until another has told it what it wrote since, 3.4 s in the
+test, or none has answered for a minute (`fzn_node_journal_t.catching_up`).
+
+**A host started again found its neighbours half way into its first round**, past
+the step that asks for their journal, and then waited a minute for the next. It
+asks again at once now; this is of every start, not only a restore's.
+
+**Rejected:** a backup kept by the friend's hosts or the estate's. An only device
+has no estate to keep it, and a friend's is not theirs to fill.
+
+**What is left:**
+
+- Where no other device answers within the minute, one that was only asleep
+  still forks from it when it wakes.
+- The old device, if it turns up, must not be started: two hosts of one key
+  write apart. The view says to restore only when it is gone; nothing enforces it.
+- The node answers nobody while it writes the file. At 64 MiB of Argon2 and tens of
+  megabytes of state that is a second or so; a host with gigabytes wants it in
+  steps.
+
+**Tests:** `backup_file_test` (28), `live_identity` d and e, `hosts_view_test`
+(59), `clock_notice_test` (31), `node_journal_test`. Sabotage: nine entries.

@@ -83,6 +83,15 @@ public:
 	void set_address_text(const QString &address);
 	bool set_address();
 	bool back_up(const QString &dir);
+	/* THIS DEVICE IN ONE FILE, sec 1761, sealed by a passphrase typed twice,
+	 * wherever the person chooses to keep it -- a phone's picker too, whose
+	 * places are no directory. And such a file opened on a device nobody has
+	 * used, which is that device from then on. Whether it was done; the status
+	 * line says what came of it. */
+	bool back_up_to(const QString &path, const QString &pass, const QString &again);
+	bool restore_from(const QString &path, const QString &pass);
+	/* When it was last backed up, as said. */
+	QString backed_up() const;
 	/* RESETTING THIS HOST, sec 1215: possible, and hard to do by accident.
 	 * Its keys and everything it holds wiped, and its node stopped -- only
 	 * once what is typed is this host's name exactly, which `reset_phrase`
@@ -124,7 +133,11 @@ private:
 	QLineEdit *m_address;
 	QPushButton *m_set;
 	QPushButton *m_refresh;
-	QLineEdit *m_backup_dir;
+	QLineEdit *m_backup_pass, *m_backup_again;
+	QPushButton *m_restore;
+	QLabel *m_backed_up;
+	void read_backed_up();
+	bool pass_ok(const QString &pass, const QString &again);
 	QLineEdit *m_reset_typed;
 	QPushButton *m_reset;
 	QLabel *m_reset_note;

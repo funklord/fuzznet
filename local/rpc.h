@@ -1193,6 +1193,17 @@ int fzn_rpc_identity_reset(fzn_rpc_t *c, const uint8_t user_pubkey[32],
                         fzn_rpc_identity_reset_resp_t *out);
 int fzn_rpc_identity_backup(fzn_rpc_t *c, const char *dir, size_t dir_len,
                          fzn_rpc_identity_backup_resp_t *out);
+/*
+ * THIS HOST IN ONE FILE (sec 1761's `put backup-file`, `put restore` and `get
+ * backup`), sealed by `pass`. `path` is absolute and the node's to open; made
+ * anew, so nothing of that name may be there. A restore is for a device nobody
+ * has used: the node starts again as the host the file is of, so the next call
+ * finds it gone for a moment. `*when` is 0 for a host never backed up.
+ */
+int fzn_rpc_backup_make(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len,
+                        size_t *files, uint64_t *bytes);
+int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len);
+int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when);
 int fzn_rpc_host_create(fzn_rpc_t *c, const char *host_name, size_t host_name_len,
                      fzn_rpc_host_create_resp_t *out);
 int fzn_rpc_host_join_request(fzn_rpc_t *c, const char *host_name, size_t host_name_len,

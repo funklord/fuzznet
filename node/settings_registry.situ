@@ -152,6 +152,8 @@ registry node {
 		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here` (sec 1758)";
 	"host/program" : text [min_size = 1, max_size = 64, scope = host, display = verb]
 		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME` (sec 1758)";
+	"host/backed-up" : text [min_size = 1, max_size = 20, scope = host, display = verb]
+		"when this host was last backed up into a file, in seconds since 1970; written by `put backup-file` (sec 1761)";
 	"host/unlinked" : flag [default = "off", scope = host]
 		"on, none of the user's hosts sends this host anything until it is linked again -- an unlink the estate carries, not a revocation: it may still ask what its grants allow (sec 1606)";
 	"local/permit/" : text [min_size = 1, max_size = 256, scope = host]

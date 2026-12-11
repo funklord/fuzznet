@@ -6,12 +6,16 @@
 #include "choose_accessible.h"
 #include "keep_place.h"
 #include "qr_view.h"
+#include "staged_file.h"
 
 #include "rpc_ask.h"
 
 #include <QCheckBox>
 #include <QByteArray>
+#include <QDate>
 #include <QDateTime>
+#include <QFile>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -58,10 +62,18 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_address->setAccessibleName(tr("Where the chosen host is reached"));
 	m_set = new QPushButton(tr("Set address"), this);
 	m_refresh = new QPushButton(tr("Refresh"), this);
-	m_backup_dir = new QLineEdit(this);
-	m_backup_dir->setPlaceholderText(tr("An empty directory"));
-	m_backup_dir->setAccessibleName(tr("Where to back this host up"));
-	m_back_up = new QPushButton(tr("Back up this host"), this);
+	m_backup_pass = new QLineEdit(this);
+	m_backup_pass->setEchoMode(QLineEdit::Password);
+	m_backup_pass->setPlaceholderText(tr("Passphrase"));
+	m_backup_pass->setAccessibleName(tr("The backup's passphrase"));
+	m_backup_again = new QLineEdit(this);
+	m_backup_again->setEchoMode(QLineEdit::Password);
+	m_backup_again->setPlaceholderText(tr("And again"));
+	m_backup_again->setAccessibleName(tr("The passphrase again"));
+	m_back_up = new QPushButton(tr("Back up to a file..."), this);
+	m_restore = new QPushButton(tr("Restore from a file..."), this);
+	m_backed_up = fzn_plain_label(this);
+	m_backed_up->setWordWrap(true);
 	/* RESET, sec 1215: the button stays off until this host's name is
 	 * typed in full, so no slip of a finger reaches it. */
 	m_reset_note = fzn_plain_label(this);
@@ -110,8 +122,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_lost);
 	/* THE WARNING BEFORE THE BUTTON: a backup is this host, to whoever
 	 * holds it. */
-	auto *backup_note = fzn_plain_label(tr("A backup holds this host's keys: whoever has it can act "
-	                                  "as this host. Keep it as safe as the device."),
+	auto *backup_note = fzn_plain_label(tr("A backup is this device in one file: who you are, whom you know and "
+	                                  "what is kept here. Keep it somewhere else, and remember its "
+	                                  "passphrase: nobody can open it without, and anybody can with. "
+	                                  "Restore it only when the device it is of is gone."),
 	                               this);
 	backup_note->setWordWrap(true);
 	/* BACKING UP, RESETTING, AND TAKING A CHAIN GIVEN, under More choices
@@ -124,10 +138,15 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_choices = new QWidget(this);
 	auto *more = new QVBoxLayout(m_choices);
 	more->addWidget(backup_note);
+	more->addWidget(m_backed_up);
 	auto *backup = new QHBoxLayout;
-	backup->addWidget(m_backup_dir, 1);
-	backup->addWidget(m_back_up);
+	backup->addWidget(m_backup_pass, 1);
+	backup->addWidget(m_backup_again, 1);
 	more->addLayout(backup);
+	auto *backup_acts = new QHBoxLayout;
+	backup_acts->addWidget(m_back_up, 1);
+	backup_acts->addWidget(m_restore, 1);
+	more->addLayout(backup_acts);
 	more->addWidget(m_reset_note);
 	auto *reset = new QHBoxLayout;
 	reset->addWidget(m_reset_typed, 1);
@@ -167,7 +186,27 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_make_admin, &QPushButton::clicked, [this]() { make_admin(); });
 	connect(m_unlink, &QPushButton::clicked, [this]() { unlink(); });
 	connect(m_apply, &QPushButton::clicked, [this]() { apply_chain(); });
-	connect(m_back_up, &QPushButton::clicked, [this]() { back_up(m_backup_dir->text()); });
+	connect(m_back_up, &QPushButton::clicked, [this]() {
+		/* THE PASSPHRASE FIRST, or a place is chosen for nothing. */
+		if (!pass_ok(m_backup_pass->text(), m_backup_again->text()))
+			return;
+		const QString to = QFileDialog::getSaveFileName(
+		        this, tr("Back up to"),
+		        tr("backup-%1.fzb").arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"))));
+		if (!to.isEmpty() && back_up_to(to, m_backup_pass->text(), m_backup_again->text())) {
+			m_backup_pass->clear();
+			m_backup_again->clear();
+		}
+	});
+	connect(m_restore, &QPushButton::clicked, [this]() {
+		if (m_backup_pass->text().isEmpty()) {
+			say(tr("Type the backup's passphrase first."));
+			return;
+		}
+		const QString from = QFileDialog::getOpenFileName(this, tr("Restore from"));
+		if (!from.isEmpty() && restore_from(from, m_backup_pass->text()))
+			m_backup_pass->clear();
+	});
 	connect(m_reset_typed, &QLineEdit::textChanged, [this](const QString &t) {
 		m_reset->setEnabled(!m_reset_phrase.isEmpty() && t == m_reset_phrase);
 	});
@@ -350,6 +389,7 @@ bool fzn_hosts_view::refresh()
 		m_row_unlinked << (h->unlinked != 0);
 	}
 	say(hosts->count ? QString() : tr("This user has no other host yet."));
+	read_backed_up();
 	/* EVERY AUTHORITY THIS HOST HAS ISSUED, sec 1542: each capability, to
 	 * whom -- named as one of this user's hosts where it is one -- until
 	 * when, and revoked as far as this host has heard. Admin alone, and a
@@ -510,6 +550,100 @@ bool fzn_hosts_view::back_up(const QString &dir)
 	                          .arg(QString::fromUtf8(at)));
 	return true;
 }
+
+/* WHAT GUARDS THE FILE WHEREVER IT GOES: whoever finds it may guess for as long
+ * as they like, so a short one is refused rather than advised against. */
+bool fzn_hosts_view::pass_ok(const QString &pass, const QString &again)
+{
+	if (pass.size() < 10)
+		say(tr("A passphrase of 10 characters or more, please: whoever finds the file can go on guessing. "
+		       "Four words do well."));
+	else if (pass != again)
+		say(tr("The two passphrases differ."));
+	else
+		return true;
+	return false;
+}
+
+bool fzn_hosts_view::back_up_to(const QString &path, const QString &pass, const QString &again)
+{
+	size_t files = 0;
+	uint64_t bytes = 0;
+
+	if (!pass_ok(pass, again) || path.isEmpty())
+		return false;
+	/* BY WAY OF A NAME OF ITS OWN, on every system: the node goes over no file,
+	 * and the person was asked already whether this one may be. */
+	QTemporaryFile room(fzn_staged_template("backup"));
+	if (!room.open()) {
+		say(tr("There is no room for the backup: %1").arg(room.errorString()));
+		return false;
+	}
+	const QString staged = room.fileName() + QStringLiteral(".fzb");
+	const QByteArray at = staged.toUtf8(), secret = pass.toUtf8();
+	if (fzn_rpc_backup_make(&m_rpc->c, at.constData(), (size_t)at.size(), secret.constData(),
+	                        (size_t)secret.size(), &files, &bytes)
+	    != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	QFile from(staged), to(path);
+	const bool kept = from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly | QIODevice::Truncate)
+	                  && fzn_copy_whole(from, to) && to.flush();
+	to.close();
+	from.remove();
+	if (!kept) {
+		say(tr("The backup was made and could not be put there: %1").arg(to.errorString()));
+		return false;
+	}
+	if (!fzn_picked_uri(path))
+		(void)to.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+	read_backed_up();
+	say(tr("Backed up. Keep the file somewhere other than this device."));
+	return true;
+}
+
+bool fzn_hosts_view::restore_from(const QString &path, const QString &pass)
+{
+	QTemporaryFile staged(fzn_staged_template("restore"));
+	QString from = path;
+
+	if (fzn_picked_uri(path)) {
+		QFile picked(path);
+		if (!picked.open(QIODevice::ReadOnly) || !staged.open() || !fzn_copy_whole(picked, staged)
+		    || !staged.flush()) {
+			say(tr("The file could not be read: %1").arg(picked.errorString()));
+			return false;
+		}
+		from = staged.fileName();
+	}
+	const QByteArray at = from.toUtf8(), secret = pass.toUtf8();
+	if (fzn_rpc_backup_restore(&m_rpc->c, at.constData(), (size_t)at.size(), secret.constData(),
+	                           (size_t)secret.size())
+	    != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	say(tr("Restored. This device is the one the backup was of from now on."));
+	return true;
+}
+
+void fzn_hosts_view::read_backed_up()
+{
+	uint64_t when = 0;
+
+	if (fzn_rpc_backup_when(&m_rpc->c, &when) != FZN_RPC_OK)
+		m_backed_up->clear();
+	else if (!when)
+		m_backed_up->setText(tr("This device has never been backed up."));
+	else
+		m_backed_up->setText(
+		        tr("Last backed up %1.")
+		                .arg(QDateTime::fromSecsSinceEpoch((qint64)when).date().toString(Qt::ISODate)));
+	m_backed_up->setVisible(!m_backed_up->text().isEmpty());
+}
+
+QString fzn_hosts_view::backed_up() const { return m_backed_up->text(); }
 
 QStringList fzn_hosts_view::rows() const
 {

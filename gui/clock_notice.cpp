@@ -2,6 +2,7 @@
 #include "clock_notice.h"
 #include "rpc_ask.h"
 
+#include <QDateTime>
 #include <QCoreApplication>
 #include <QStringList>
 
@@ -93,6 +94,14 @@ QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *ro
 	return text;
 }
 
+QString fzn_backup_notice_text(bool before)
+{
+	return before ? tr_("This is your only device, and its last backup is more than three months old. Back it up "
+	                    "into a file again, under More choices where your devices are listed.")
+	              : tr_("This is your only device: lose it, and everybody you know here and all you have written "
+	                    "is gone. Back it up into a file, under More choices where your devices are listed.");
+}
+
 QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const fzn_rpc_clock_list_t &rows)
 {
 	QStringList parts;
@@ -130,18 +139,35 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 			names.insert(QByteArray((const char *)peers.entries[i].host_pubkey, 32), name);
 			names.insert(QByteArray((const char *)peers.entries[i].root_pubkey, 32), name);
 		}
+	const bool somebody = peers.count != 0;
+	bool alone = false;
 	free(peers.entries);
 	{
 		auto *siblings = new fzn_rpc_sibling_list_resp_t;
 		memset(siblings, 0, sizeof(*siblings));
-		if (fzn_rpc_sibling_list(&rpc.c, siblings) == FZN_RPC_OK)
+		if (fzn_rpc_sibling_list(&rpc.c, siblings) == FZN_RPC_OK) {
+			alone = siblings->count == 0;
 			for (i = 0; i < siblings->count; i++)
 				names.insert(QByteArray((const char *)siblings->entries[i].host_pubkey, 32),
 				             QString::fromUtf8(siblings->entries[i].name, (int)siblings->entries[i].name_len));
+		}
 		delete siblings;
 	}
 	*text = fzn_clock_notice_text(estate, rows, names);
 	*signature = text->isEmpty() ? QString() : fzn_clock_notice_signature(estate, rows);
+	/* NO OTHER DEVICE HOLDS WHAT THIS ONE DOES, sec 1761, and no file either:
+	 * said once there is somebody known here to lose, and last, as nothing
+	 * is wrong yet. */
+	{
+		uint64_t when = 0;
+		const qint64 now = QDateTime::currentSecsSinceEpoch();
+		if (alone && somebody && fzn_rpc_backup_when(&rpc.c, &when) == FZN_RPC_OK
+		    && (!when || now - (qint64)when > 90 * 86400)) {
+			const QString said = fzn_backup_notice_text(when != 0);
+			*text = text->isEmpty() ? said : *text + QLatin1Char('\n') + said;
+			*signature += when ? QStringLiteral("|b90") : QStringLiteral("|b0");
+		}
+	}
 	{
 		fzn_rpc_version_row_t ages[16];
 		unsigned speaks = 0;

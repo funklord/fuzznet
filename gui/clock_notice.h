@@ -57,6 +57,10 @@ QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const f
 QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *rows, size_t count,
                                 const QHash<QByteArray, QString> &names);
 
+/* A PERSON'S ONLY DEVICE NOT BACKED UP, sec 1761, or not for three months
+ * (`before`): the same line says it, as nobody looks for it until too late. */
+QString fzn_backup_notice_text(bool before);
+
 /* ALL OF IT FROM THE NODE, a fuzznet of another age said first: the notice's text and its signature, both empty
  * where there is nothing to say. Whether the node answered. */
 bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature);

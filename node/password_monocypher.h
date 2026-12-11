@@ -43,4 +43,10 @@ size_t fzn_password_monocypher_make(const uint8_t *password, size_t len,
 int fzn_password_monocypher_check(const uint8_t *verifier, size_t verifier_len, const uint8_t *password,
                           size_t len);
 
+/* `password` STRETCHED INTO A KEY, sec 1761, by the same Argon2id: 1, or 0 for
+ * no memory or a cost past what this takes. A backup's passphrase. */
+int fzn_password_monocypher_key(const uint8_t *password, size_t len,
+                                const uint8_t salt[FZN_PASSWORD_MONOCYPHER_SALT], uint32_t kib,
+                                uint32_t passes, uint8_t key[32]);
+
 #endif /* FZN_NODE_PASSWORD_MONOCYPHER_H */

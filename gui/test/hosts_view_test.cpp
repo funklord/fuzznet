@@ -9,8 +9,13 @@
  */
 
 #include "../hosts_view.h"
+#include "../staged_file.h"
 #include "shot.h"
 
+#include <QTemporaryDir>
+#include <QStandardPaths>
+#include <QFile>
+#include <QDir>
 #include <QCheckBox>
 #include <QHeaderView>
 #include <QApplication>
@@ -44,6 +49,9 @@ static int granted;
 /* THIS DEVICE'S NAME AS SET, sec 1714: "" set nowhere, "desk" its plain one. */
 static char own_name[64];
 static int name_clears;
+
+static int backed_up_at, backup_refused;
+static QByteArray restored_read;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -124,7 +132,28 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		resets++;
 		return (size_t)snprintf(reply, cap, "ok 12\n");
 	}
+	if (!strcmp(line, "get backup"))
+		return backed_up_at ? (size_t)snprintf(reply, cap, "ok %d\n", backed_up_at)
+		                    : (size_t)snprintf(reply, cap, "ok never\n");
 	snprintf(last, sizeof last, "%s", line);
+	/* ONE FILE, sec 1761: made where the node is told, as the node does, or
+	 * refused; one restored is read there. */
+	if (!strncmp(line, "put backup-file ", 16)) {
+		const QByteArray path = QByteArray(line + 16).split(' ').value(0);
+		QFile f(QString::fromUtf8(path));
+		if (backup_refused)
+			return (size_t)snprintf(reply, cap, "error the file would not be written: is there room?\n");
+		if (f.exists() || !f.open(QIODevice::WriteOnly) || f.write("sealed") != 6)
+			return (size_t)snprintf(reply, cap, "error a file of that name is there already\n");
+		backed_up_at = 1796774400; /* 2026-12-09 */
+		return (size_t)snprintf(reply, cap, "ok 39 7527\n");
+	}
+	if (!strncmp(line, "put restore ", 12)) {
+		QFile f(QString::fromUtf8(QByteArray(line + 12).split(' ').value(0)));
+		restored_read = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+		return restored_read == "sealed" ? (size_t)snprintf(reply, cap, "ok 39\n")
+		                                 : (size_t)snprintf(reply, cap, "error that is not a backup\n");
+	}
 	/* A BACKUP: three files, or a directory that is not empty refused. */
 	if (!strcmp(line, "put backup /tmp/fzn-hosts-backup-test"))
 		return (size_t)snprintf(reply, cap, "ok 3\n");
@@ -238,6 +267,46 @@ int main(int argc, char **argv)
 	CHECK(!v.back_up("  ") && !last[0] && v.status().startsWith("Say which empty directory"),
 	      "a backup with no directory was asked, or not said why");
 
+	/* IN ONE FILE, sec 1761: where the person chose, for nobody else on this
+	 * machine, over what they agreed to lose; and nothing left elsewhere. */
+	{
+		QTemporaryDir dir;
+		const QString to = dir.filePath("mine.fzb");
+		const QStringList pattern("backup-*");
+		const QDir cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+		QFile kept(to);
+
+		CHECK(v.refresh() && v.backed_up() == "This device has never been backed up.", "no word of no backup");
+		last[0] = '\0';
+		CHECK(!v.back_up_to(to, "short", "short") && v.status().startsWith("A passphrase of 10")
+		              && !v.back_up_to(to, "correct horse", "correct house") && v.status() == "The two passphrases differ."
+		              && !last[0] && !kept.exists(),
+		      "a short passphrase, or one mistyped, sealed a backup");
+		CHECK(kept.open(QIODevice::WriteOnly) && kept.write("an older one, longer") > 0, "fixture: a file there");
+		kept.close();
+		CHECK(v.back_up_to(to, "correct horse", "correct horse") && strstr(last, " correct%20horse")
+		              && kept.open(QIODevice::ReadOnly) && kept.readAll() == "sealed"
+		              && !(kept.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)),
+		      "the backup is not where it was asked for, or others can read it");
+		kept.close();
+		CHECK(cache.entryList(pattern).isEmpty(), "a copy of every key was left in the cache");
+		CHECK(v.backed_up() == "Last backed up 2026-12-09.", "when it was backed up is not said");
+		backup_refused = 1;
+		CHECK(!v.back_up_to(to, "correct horse", "correct horse") && v.status().contains("is there room")
+		              && kept.open(QIODevice::ReadOnly) && kept.readAll() == "sealed",
+		      "a backup refused took the last one away, or did not say why");
+		kept.close();
+		backup_refused = 0;
+		/* A PHONE'S PICKER, its file read by way of one of the app's. */
+		fzn_stage_force(true);
+		CHECK(v.restore_from(to, "correct horse") && restored_read == "sealed"
+		              && !strstr(last, "mine.fzb") && v.status().startsWith("Restored."),
+		      "a picked file was not staged for the node, or not restored");
+		fzn_stage_force(false);
+		CHECK(!v.restore_from(dir.filePath("none"), "correct horse") && v.status() == "that is not a backup",
+		      "a refused restore lost the node's words");
+	}
+
 	/* ADMIN, sec 1157: the phone made an admin and its chain shown; whom this
 	 * host granted, named as its hosts, one no longer a host by its key and
 	 * revoked; a chain given to this host applied, and a bad one refused. */
@@ -271,7 +340,7 @@ int main(int argc, char **argv)
 		QCheckBox *more = v.findChild<QCheckBox *>();
 
 		for (QPushButton *b : v.findChildren<QPushButton *>()) {
-			if (b->text() == "Back up this host")
+			if (b->text().startsWith("Back up to"))
 				back_up = b;
 			if (b->text() == "Apply")
 				apply = b;

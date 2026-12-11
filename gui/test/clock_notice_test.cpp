@@ -6,6 +6,7 @@
  */
 #include "../clock_notice.h"
 
+#include <QDateTime>
 #include <QCoreApplication>
 
 #include <stdio.h>
@@ -24,17 +25,28 @@ static int checks, failures;
 
 #define LAPTOP "1a1a000000000000000000000000000000000000000000000000000000000001"
 
+static const char *backup_said = "never";
+static int only_device;
+
 /* A NODE whose clock is unsure, one sibling, the laptop, behind by 600 s. */
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (!strcmp(line, "get clock"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 unsure\n");
-	if (!strcmp(line, "list clock 0"))
+	if (!strcmp(line, "list clock 0") && !only_device)
 		return (size_t)snprintf(reply, cap, "ok 1 0 " LAPTOP ",behind,600,1000\n");
 	if (!strcmp(line, "list version 0"))
 		return ctx ? (size_t)snprintf(reply, cap, "ok 1 1 0 " LAPTOP ",%s,1000\n", (const char *)ctx)
 		           : (size_t)snprintf(reply, cap, "unsupported no such list\n");
+	if (!strcmp(line, "get backup"))
+		return (size_t)snprintf(reply, cap, "ok %s\n", backup_said);
+	if (!strcmp(line, "list contact 0") && only_device)
+		return (size_t)snprintf(reply, cap, "ok 1 0 ann," LAPTOP "\n");
+	if (!strcmp(line, "list sibling 0") && only_device)
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (!strcmp(line, "list clock 0") && only_device)
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list sibling 0"))
@@ -144,6 +156,28 @@ int main(int argc, char **argv)
 		CHECK(fzn_version_notice_text(2, v, 0, names).isEmpty(), "with none there are words");
 	}
 
+	/* A PERSON'S ONLY DEVICE, sec 1761, never backed up, not lately, and so. */
+	{
+		QString text, signature, was;
+		char lately[24];
+
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && !text.contains(QStringLiteral("only device")),
+		      "somebody with a laptop too was told this is their only device");
+		only_device = 1;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.startsWith(QStringLiteral("This is your only device: lose it")) && !signature.isEmpty(),
+		      "an only device never backed up says nothing");
+		was = signature;
+		backup_said = "1000";
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.contains(QStringLiteral("more than three months old")) && signature != was,
+		      "an old backup is as good as a new one, or stays dismissed with the first");
+		snprintf(lately, sizeof lately, "%lld", (long long)QDateTime::currentSecsSinceEpoch() - 86400);
+		backup_said = lately;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && text.isEmpty() && signature.isEmpty(),
+		      "a device backed up yesterday asks to be again");
+		only_device = 0;
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

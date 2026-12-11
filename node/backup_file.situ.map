@@ -1,0 +1,32 @@
+# situ capability map v1
+# schema: backup_file.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct entry size=12..4108 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  entry.kind                             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  entry.apart                            offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  entry.size                             offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  entry.place_len                        offset=AbsoluteStatic(0x0A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  entry.place                            offset=AbsoluteStatic(0x0C) size=Bounded(0, 4096) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct head size=33 repr=ValueConverted atomic=NonAtomic
+  head.magic                             offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  head.form                              offset=AbsoluteStatic(0x08) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  head.kib                               offset=AbsoluteStatic(0x09) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  head.passes                            offset=AbsoluteStatic(0x0D) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  head.salt                              offset=AbsoluteStatic(0x11) size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+
+struct piece size=21..65557 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  piece.last                             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  piece.text_len                         offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  piece.tag                              offset=AbsoluteStatic(0x05) size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  piece.text                             offset=AbsoluteStatic(0x15) size=Bounded(0, 65536) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting

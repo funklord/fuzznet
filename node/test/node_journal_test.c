@@ -245,6 +245,17 @@ static void test_an_object_carried_whole(void)
 	              && fzn_record_body_len(rec) == sizeof(object)
 	              && memcmp(fzn_record_body(rec), object, sizeof(object)) == 0,
 	      "an object was not carried whole, under its tag and its hash");
+	/* RESTORED AND NOT CAUGHT UP, sec 1761: nothing of its own meanwhile. */
+	{
+		const uint64_t next = fzn_journal_next(&a.journal, w, FZN_NODE_JOURNAL_STREAM);
+
+		a.catching_up = 1;
+		CHECK(fzn_node_journal_append_object(&a, w, &SIGN, object, sizeof(object), 7u, NULL)
+		                      == FZN_NODE_JOURNAL_WAITING
+		              && fzn_journal_next(&a.journal, w, FZN_NODE_JOURNAL_STREAM) == next,
+		      "a restored host wrote before it had caught up");
+		a.catching_up = 0;
+	}
 	object[1] = 0x36u;
 	CHECK(fzn_node_journal_append_object(&a, w, &SIGN, object, sizeof(object), 7u, NULL)
 	              == FZN_NODE_JOURNAL_MALFORMED,

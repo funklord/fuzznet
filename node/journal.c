@@ -19,6 +19,8 @@ const char *fzn_node_journal_err_str(fzn_node_journal_err_t err)
 		return "no room to follow another stream";
 	case FZN_NODE_JOURNAL_REFUSED:
 		return "the record would not be signed or admitted";
+	case FZN_NODE_JOURNAL_WAITING:
+		return "restored from a backup, and catching up with this user's other devices";
 	}
 	return "unknown";
 }
@@ -272,6 +274,8 @@ fzn_node_journal_err_t fzn_node_journal_write(fzn_node_journal_t *nj,
 	if (!nj || !issuer || !sign || !sign->sign || !subject || (body_len && !body) || !buf
 	    || !out_len || cap < FZN_RECORD_MAX_LEN)
 		return FZN_NODE_JOURNAL_MALFORMED;
+	if (nj->catching_up)
+		return FZN_NODE_JOURNAL_WAITING;
 	err = fzn_node_journal_follow_stream(nj, issuer, stream, NULL);
 	if (err != FZN_NODE_JOURNAL_OK)
 		return err;

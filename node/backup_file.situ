@@ -1,0 +1,46 @@
+// A host's whole state in one file, sealed by a passphrase: project.md sec
+// 1761. The head in the clear, then pieces sealed one at a time.
+
+target buffer;
+endian big;
+
+// MAGIC is "FZNBKUP" and a newline, so a file says what it is and one mangled as
+// text does not pass. KIB and PASSES are what the passphrase was stretched with,
+// Argon2id's, kept here so that a file made at one cost opens after the default
+// has moved. SALT is drawn for each file, so no two have one key.
+struct head {
+	u8   magic[8];
+	u8   form   [must_eq = 1];
+	u32  kib    [min = 8, max = 1048576];
+	u32  passes [min = 1, max = 64];
+	u8   salt[16];
+}
+
+// A PIECE: LAST is 1 on the file's last and 0 on every other, so one cut short at
+// a piece's end is not taken for whole. The head, LAST and the piece's place in
+// the file are what its tag covers beside the text.
+struct piece {
+	u8   last [max = 1];
+	u32  text_len [max = 65536];
+	u8   tag[16];
+	u8   text[text_len];
+}
+
+// WHAT THE PIECES HOLD, joined: entries, each followed by SIZE bytes where it is
+// a file, and one of kind `end`.
+enum kind : u8 {
+	end       = 0,
+	file      = 1,
+	directory = 2,
+	default   = error,
+}
+
+// PLACE is the path under the state directory, or under the store kept apart
+// where APART is 1. No part of it is `..`, and it does not begin with `/`.
+struct entry {
+	kind kind;
+	u8   apart [max = 1];
+	u64  size;
+	u16  place_len [max = 4096];
+	u8   place[place_len];
+}

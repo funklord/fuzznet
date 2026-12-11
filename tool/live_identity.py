@@ -10,6 +10,12 @@ One store, a root, with a contact added:
        leaving no regular file in its store
     c  the backup copied back, the node starts with the same identity and
        knows the same contact
+    d  IN ONE FILE, sec 1761: `put backup-file` makes one that a fresh node
+       restores, in place, as the same identity with the same contact; another
+       passphrase opens nothing, and a node in use is not restored over
+    e  with a second device, which holds what the first wrote after its
+       backup: restored, the first takes no write until it has caught up, and
+       then is heard -- no stream of either stops at a fork
 
 Against a daemon that does not stop on a reset, phase b times out; against
 one whose backup skips a file, phase c finds another identity or no contact.
@@ -46,6 +52,45 @@ def regular_files(top):
 			if os.path.isfile(p) and not os.path.islink(p):
 				found.append(p)
 	return found
+
+
+def restored(sock, file, key, phase):
+	"""The node at `sock` restored from `file`, and answering as `key`."""
+	got = ask(sock, "put restore %s correct%%20horse" % file)
+	if not got.startswith("ok "):
+		raise failed("%s: the restore answered %r" % (phase, got))
+	end = time.monotonic() + 30.0
+	while time.monotonic() < end:
+		try:
+			if key in ask(sock, "get identity"):
+				return
+		except OSError:
+			pass
+		time.sleep(0.1)
+	raise failed("%s: restored, the node is not %s" % (phase, key[:16]))
+
+
+def expect_join(socks):
+	code = ask(socks[0], "add invite here").split()
+	if code[:1] != ["ok"] or not ask(socks[1], "add join " + code[1]).startswith("ok"):
+		raise failed("e: fixture: the second did not join: %r" % code[:1])
+	time.sleep(3)
+
+
+def write(sock, name, value):
+	expect(sock, "first", "set setting estate %s %s" % (name, value), "ok")
+
+
+def holds(sock, name, value, what):
+	end = time.monotonic() + 90.0
+	while time.monotonic() < end:
+		try:
+			if ask(sock, "get setting estate " + name) == "ok root " + value:
+				return
+		except OSError:
+			pass
+		time.sleep(0.2)
+	raise failed(what)
 
 
 def main(argv):
@@ -120,6 +165,84 @@ def main(argv):
 			finally:
 				d.stop()
 			print("livecheck: c: restored by copying back, the same identity and contact")
+
+			# d: one file, and a fresh device.
+			file = os.path.join(scratch, "one.fzb")
+			fresh = os.path.join(scratch, "fresh")
+			os.mkdir(fresh)
+			d = daemon(run, "n3", store, sock)
+			try:
+				got = ask(sock, "put backup-file %s correct%%20horse" % file)
+				if not got.startswith("ok ") or os.stat(file).st_mode & 0o777 != 0o600:
+					raise failed("d: the backup into a file answered %r" % got)
+				if ask(sock, "get backup") == "ok never":
+					raise failed("d: a host backed up says it never was")
+				got = ask(sock, "put restore %s correct%%20horse" % file)
+				if "in use already" not in got:
+					raise failed("d: a restore over a node in use answered %r" % got)
+			finally:
+				d.stop()
+			d = daemon(run, "n4", fresh, sock)
+			try:
+				other = ask(sock, "get identity")
+				got = ask(sock, "put restore %s wrong%%20horse" % file)
+				if "wrong passphrase" not in got or ask(sock, "get identity") != other:
+					raise failed("d: another passphrase answered %r" % got)
+				restored(sock, file, key, "d")
+				if CONTACT not in ask(sock, "list contact"):
+					raise failed("d: the restored node does not know its contact")
+			finally:
+				d.stop()
+			print("livecheck: d: restored from one sealed file on a fresh device")
+
+			# e: two devices, the first restored behind what the second holds.
+			dirs = [os.path.join(scratch, n) for n in ("one", "two", "one-again")]
+			socks = [os.path.join(sock_dir, n) for n in ("one", "two")]
+			for p in dirs:
+				os.mkdir(p)
+			command(run, ["--fuzznet-dir=" + dirs[0], "--new-root"], None)
+			span = ["--udp-port=span"]
+			a = daemon(run, "a1", dirs[0], socks[0], extra=span)
+			b = daemon(run, "b1", dirs[1], socks[1], extra=span)
+			try:
+				mine = ask(socks[0], "get identity").split()[1]
+				expect_join(socks)
+				write(socks[0], "x/before", "1")
+				holds(socks[1], "x/before", "1", "e: the second never heard the first")
+				file = os.path.join(scratch, "two.fzb")
+				if not ask(socks[0], "put backup-file %s correct%%20horse" % file).startswith("ok "):
+					raise failed("e: fixture: no backup")
+				write(socks[0], "x/before", "2")
+				write(socks[0], "x/after", "2")
+				holds(socks[1], "x/after", "2", "e: the second never heard what came after")
+				a.stop()
+				a = daemon(run, "a2", dirs[2], socks[0], extra=span)
+				restored(socks[0], file, mine, "e")
+				refused, end = "", time.monotonic() + 90.0
+				while True:
+					got = ask(socks[0], "set setting estate x/early 3")
+					if got == "ok":
+						break
+					refused = got
+					if not got.startswith("error this device was restored") or time.monotonic() > end:
+						raise failed("e: a write just after a restore answered %r" % got)
+					time.sleep(0.2)
+				if not refused:
+					raise failed("e: the restored device wrote before it had caught up")
+				if ask(socks[0], "get setting estate x/before") != "ok root 2":
+					raise failed("e: caught up, and it has the backup's value still")
+				holds(socks[1], "x/early", "3", "e: the restored device is not heard")
+				write(socks[0], "x/late", "4")
+				holds(socks[1], "x/late", "4", "e: and not after either")
+				for who, d in (("first", a), ("second", b)):
+					bad = [l for l in d.log().splitlines()
+					       if "stopped at a fork" in l and ", 0 stream(s) stopped" not in l]
+					if bad:
+						raise failed("e: the %s: %s" % (who, bad[0][-160:]))
+			finally:
+				a.stop()
+				b.stop()
+			print("livecheck: e: restored beside another device, it caught up before it wrote")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

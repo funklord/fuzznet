@@ -455,7 +455,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_erasure_err_str", r_erasure, 3 },
 	{ "fzn_reconcile_err_str", r_reconcile, 6 },
 #ifdef FZN_RECORD_STORE_FILE_ON
-	{ "fzn_node_journal_err_str", r_njournal, 5 },
+	{ "fzn_node_journal_err_str", r_njournal, 6 },
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 	{ "fzn_node_shelf_err_str", r_shelf, 9 },

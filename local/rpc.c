@@ -12323,6 +12323,50 @@ int fzn_rpc_clock_get(fzn_rpc_t *c, fzn_rpc_clock_estate_t *out) {
 	return FZN_RPC_OK;
 }
 
+static int backup_ask(fzn_rpc_t *c, const char *what, const char *path, size_t path_len, const char *pass,
+                      size_t pass_len, const char **rest, size_t *rest_len) {
+	char arg[FZN_REQUEST_MAX - 8];
+	size_t at = (size_t)snprintf(arg, sizeof arg, "%s ", what), wrote = 0;
+	if (!path_len || fzn_escape((const uint8_t *)path, path_len, arg + at, sizeof arg - at - 1, &wrote) != path_len)
+		return encode_failed(c);
+	at += wrote;
+	arg[at++] = ' ';
+	if (!pass_len || fzn_escape((const uint8_t *)pass, pass_len, arg + at, sizeof arg - at, &wrote) != pass_len)
+		return encode_failed(c);
+	return fzn_rpc_node(c, "put", arg, at + wrote, rest, rest_len);
+}
+
+int fzn_rpc_backup_make(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len,
+                        size_t *files, uint64_t *bytes) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, held = 0;
+	*files = 0;
+	*bytes = 0;
+	const int rc = backup_ask(c, "backup-file", path, path_len, pass, pass_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, files) || !node_number(rest, rest_len, &at, &held)) return unreadable(c);
+	*bytes = held;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return backup_ask(c, "restore", path, path_len, pass, pass_len, &rest, &rest_len);
+}
+
+int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, s = 0;
+	*when = 0;
+	const int rc = fzn_rpc_node(c, "get", "backup", 6, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len == 5 && !memcmp(rest, "never", 5)) return FZN_RPC_OK;
+	if (!node_number(rest, rest_len, &at, &s)) return unreadable(c);
+	*when = s;
+	return FZN_RPC_OK;
+}
+
 /* `draft PLACE ` at the front of `arg`: its length, 0 for no such place. */
 static size_t draft_head(const char *place, size_t place_len, char *arg, size_t cap) {
 	size_t wrote = 0;

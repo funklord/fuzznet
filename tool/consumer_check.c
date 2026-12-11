@@ -282,6 +282,7 @@
 #include <fuzznet/node/clocks.h>
 #include <fuzznet/node/ages.h>
 #include <fuzznet/node/drafts.h>
+#include <fuzznet/node/backup_file.h>
 #include <fuzznet/node/clocks_binary.h>
 #include <fuzznet/node/schema.h>
 #include <fuzznet/node/auth.h>

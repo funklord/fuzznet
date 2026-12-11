@@ -1,0 +1,6 @@
+# Golden vectors for node/backup_file.situ, written from its layout.
+
+head made      46 5A 4E 42 4B 55 50 0A 01 00 01 00 00 00 00 00 03 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
+piece last_two 01 00 00 00 02 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 68 69
+entry a_file   01 00 00 00 00 00 00 00 00 05 00 03 61 2F 62
+entry end      00 01 00 00 00 00 00 00 00 00 00 00
