@@ -1989,6 +1989,20 @@ SABOTAGES = [
 		"the time and the delivery word read in any palette -- sec 1755",
 	),
 	(
+		"enter-key-moves-on",
+		"gui/enter_key.h",
+		"\t\tquery->setValue(Qt::ImEnterKeyType, QVariant::fromValue(m_key));\n",
+		"",
+		"a phone's Enter goes to the next button and sends nothing -- sec 1762",
+	),
+	(
+		"conversation-sideways-two-rows",
+		"gui/conversation_view.cpp",
+		"\tlay_write(m_bubbles->narrow && !m_low);\n",
+		"\tlay_write(m_bubbles->narrow);\n",
+		"a phone held sideways squeezes the line being written -- sec 1762",
+	),
+	(
 		"backup-cut-at-a-piece-taken",
 		"node/backup_file.c",
 		"\tr->last = r->aad[HEAD_LEN];\n",
@@ -24317,7 +24331,7 @@ SABOTAGES = [
 	(
 		"conversation-view-phone-write-squeezed",
 		"gui/conversation_view.cpp",
-		"\tlay_write(m_bubbles->narrow);\n",
+		"\tlay_write(m_bubbles->narrow && !m_low);\n",
 		"",
 		"on a phone the line being written shares its row with three buttons -- sec 1705",
 	),

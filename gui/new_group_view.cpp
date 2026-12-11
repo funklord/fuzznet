@@ -1,5 +1,6 @@
 /* A new group with its members: new_group_view.h, fuzznet sec 1508. */
 #include "new_group_view.h"
+#include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
@@ -39,6 +40,7 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		col->addWidget(create_button);
 		col->addStretch(1);
 		connect(create_button, &QPushButton::clicked, [this]() { create(m_name_edit->text()); });
+		fzn_enter_key(m_name_edit, Qt::EnterKeyDone);
 		connect(m_name_edit, &QLineEdit::returnPressed, [this]() { create(m_name_edit->text()); });
 	}
 	/* 2. THE MEMBERS. */

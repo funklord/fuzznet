@@ -1,5 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
+#include "enter_key.h"
 #include "contrast.h"
 #include "draft_keeper.h"
 #include "file_steps.h"
@@ -621,6 +622,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 
 	connect(m_send, &QPushButton::clicked, [this]() { send(); });
 	connect(m_stickers, &QPushButton::toggled, [this](bool on) { show_stickers(on); });
+	fzn_enter_key(m_text, Qt::EnterKeySend);
 	connect(m_text, &QLineEdit::returnPressed, [this]() { send(); });
 	connect(m_lines, &QListWidget::currentRowChanged, [this](int r) { select_line(r); });
 	fzn_choose_on_accessible_select(m_lines, nullptr);
@@ -1201,7 +1203,7 @@ void fzn_conversation_view::suggest_now()
 		item->setData(ROLE_SUGGEST_PACK, pack);
 		item->setData(ROLE_SUGGEST_ID, (qulonglong)e->id);
 	}
-	m_suggest->setVisible(m_suggest->count() > 0);
+	m_suggest->setVisible(m_suggest->count() > 0 && !m_low);
 	delete found;
 }
 
@@ -2357,7 +2359,13 @@ void fzn_conversation_view::apply_touch()
 	m_send->setFocusPolicy(m_bubbles->narrow ? Qt::TabFocus : Qt::StrongFocus);
 	m_notice->set_touch(m_bubbles->narrow);
 	m_send_file->setText(m_bubbles->narrow ? tr("File") : tr("Send a file"));
-	lay_write(m_bubbles->narrow);
+	/* BY HEIGHT TOO, sec 1762: held sideways there is width for one row, and
+	 * none to spare above it. Upright with its keyboard up a phone is low as
+	 * well, and that is when stickers are suggested. */
+	m_low = m_bubbles->narrow && width() >= 2 * height();
+	m_title->setVisible(!m_low);
+	m_suggest->setVisible(m_suggest->count() > 0 && !m_low);
+	lay_write(m_bubbles->narrow && !m_low);
 	m_lines->doItemsLayout();
 }
 

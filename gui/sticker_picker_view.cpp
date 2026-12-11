@@ -1,5 +1,6 @@
 /* Choosing a sticker, and keeping packs: gui/sticker_picker_view.h, sec 1141. */
 #include "sticker_picker_view.h"
+#include "enter_key.h"
 #include "staged_file.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
@@ -567,6 +568,7 @@ bool fzn_sticker_picker_view::ask_words(int limit, QString *words)
 		m_words_said = fzn_plain_label(m_words_row);
 		m_words_said->setWordWrap(true);
 		m_words_edit = new QLineEdit(m_words_row);
+		fzn_enter_key(m_words_edit, Qt::EnterKeySend);
 		m_words_edit->setAccessibleName(tr("What the sticker says"));
 		m_words_send = new QPushButton(tr("Send"), m_words_row);
 		m_words_cancel = new QPushButton(tr("Cancel"), m_words_row);

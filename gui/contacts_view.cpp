@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "enter_key.h"
 #include "answer_near.h"
 #include "combo.h"
 #include "plain_label.h"
@@ -182,6 +183,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			m_card_row->hide();
 		}
 	});
+	fzn_enter_key(m_card, Qt::EnterKeySend);
 	connect(m_card, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });
 	connect(cancel_card, &QPushButton::clicked, [this]() {
 		stop_camera();
@@ -257,6 +259,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		const int row = m_requests->currentRow();
 		m_approve->setEnabled(row >= 0 && row < m_keys->request.size() && !typed.trimmed().isEmpty());
 	});
+	fzn_enter_key(m_name, Qt::EnterKeyDone);
 	connect(m_name, &QLineEdit::returnPressed, [this]() {
 		const int request = m_requests->currentRow();
 		if (request >= 0 && request < m_keys->request.size())

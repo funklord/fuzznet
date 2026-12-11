@@ -1,5 +1,6 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "conversations_view.h"
+#include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
 #include "menu_exec.h"
@@ -280,6 +281,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 			m_group_row->hide();
 		}
 	});
+	fzn_enter_key(m_group_name, Qt::EnterKeyDone);
 	connect(m_group_name, &QLineEdit::returnPressed, [this]() { m_make_group->click(); });
 	connect(cancel_group, &QPushButton::clicked, [this]() {
 		m_group_name->clear();

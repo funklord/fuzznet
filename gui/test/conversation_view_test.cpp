@@ -18,6 +18,8 @@
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
+#include <QInputMethodQueryEvent>
+#include <QLineEdit>
 #include <QThread>
 #include <QApplication>
 #include <QMouseEvent>
@@ -537,6 +539,42 @@ int main(int argc, char **argv)
 					lines = l;
 			CHECK(lines && lines->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff,
 			      "on a phone the conversation could scroll sideways");
+		}
+		/* HELD SIDEWAYS, sec 1762: the line whole, beside its buttons, and
+		 * the lines above it still there. */
+		{
+			QLineEdit *line = nullptr;
+			QListWidget *lines = nullptr;
+			const QSize was = v.size();
+			const bool shown = v.isVisible();
+
+			for (QLineEdit *e : v.findChildren<QLineEdit *>())
+				if (e->accessibleName() == "A line to send")
+					line = e;
+			for (QListWidget *l : v.findChildren<QListWidget *>())
+				if (l->accessibleName() == "The conversation's lines")
+					lines = l;
+			v.show();
+			v.resize(900, 300);
+			app.processEvents();
+			CHECK(v.height() == 300, "sideways, the view asks for more height than a phone has");
+			CHECK(line && lines && !v.write_row_alone() && line->height() >= line->minimumHeight()
+			              && line->mapTo(&v, QPoint(0, line->height())).y() <= v.height()
+			              && lines->height() >= lines->minimumHeight() && !line->geometry().intersects(send->geometry()),
+			      "a phone held sideways squeezed the line being written");
+			/* WHAT THE PHONE'S ENTER IS: the key that sends, though Send is
+			 * below it. */
+			v.resize(320, 600);
+			app.processEvents();
+			QInputMethodQueryEvent asks(Qt::ImEnterKeyType | Qt::ImSurroundingText);
+			v.set_text("as typed");
+			QCoreApplication::sendEvent(line, &asks);
+			CHECK(asks.value(Qt::ImEnterKeyType).value<Qt::EnterKeyType>() == Qt::EnterKeySend
+			              && asks.value(Qt::ImSurroundingText).toString() == "as typed",
+			      "a phone's Enter moves on from the line rather than sending it");
+			v.set_text(QString());
+			v.setVisible(shown);
+			v.resize(was);
 		}
 		v.resize(320, 600);
 		app.processEvents();

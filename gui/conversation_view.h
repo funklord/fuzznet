@@ -294,6 +294,9 @@ private:
 	class fzn_long_work *m_sending = nullptr;
 	/* THE LINE TYPED AND NOT SENT, each conversation's its own, sec 1760. */
 	class fzn_draft_keeper *m_drafts = nullptr;
+	/* A PHONE HELD SIDEWAYS, sec 1762: so little height that the title and the
+	 * suggested stickers give way to the lines and the one being written. */
+	bool m_low = false;
 	int save_step();
 	void save_stopped();
 	/* The open conversation's newest line, as last shown: its id and

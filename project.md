@@ -88251,3 +88251,20 @@ has no estate to keep it, and a friend's is not theirs to fill.
 
 **Tests:** `backup_file_test` (28), `live_identity` d and e, `hosts_view_test`
 (59), `clock_notice_test` (31), `node_journal_test`. Sabotage: nine entries.
+
+## 1762. A phone's Enter sends, and a phone held sideways, 2026-12-11
+
+Two faults fuzzypickles saw on the emulator (inbox 20261210T2343Z).
+
+**The keyboard's Enter moved to the Sticker button and sent nothing.** Android's
+keyboard asks the field what its Enter is, and Qt answers "next" wherever another
+widget of the window is below it. `gui/enter_key.h` has a field say what its
+Return does, for every field here whose Return does something: Send, Search or
+Done.
+
+**Held sideways, the line being written was half under its buttons.** At twice as
+wide as it is high the title and the suggested stickers give way, and the line
+shares its row with the buttons. An upright phone with its keyboard up keeps
+both, as that is when stickers are suggested.
+
+**Tests:** `conversation_view_test` (177). Sabotage: two entries.

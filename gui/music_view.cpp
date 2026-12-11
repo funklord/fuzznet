@@ -1,5 +1,6 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
+#include "enter_key.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "clock_words.h"
@@ -250,6 +251,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			f->setAccessibleName(tr(l));
 			m_fields << f;
 			form->addRow(tr(l), f);
+			fzn_enter_key(f, Qt::EnterKeyDone);
 			connect(f, &QLineEdit::returnPressed, [this]() { (void)save_details(); });
 		}
 		box->addLayout(form);
