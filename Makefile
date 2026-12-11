@@ -319,7 +319,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c \
              cli/node_cli.c term/term_gfx.c term/sticker_draw.c \
-             hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/tags.c \
+             hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/tags.c media/placeless.c \
              node/peer_persist.c \
              node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/ages.c node/drafts.c node/backup_file.c node/clocks_binary.c \
              net/udp.c net/ports.c net/bearer.c device/device.c persist/delta.c persist/cache.c node/verify_memo.c node/pressure.c record/store_held.c fault/fault.c \
@@ -421,7 +421,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/picture_print.h \
+             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
@@ -520,7 +520,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              chain/test/chain_store_test.c chain/test/service_test.c \
              claim/test/claim_test.c claim/test/claim_walk_test.c \
              record/test/store_test.c \
-             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/voice_test.c media/test/voice_decode_test.c \
+             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/voice_test.c media/test/voice_decode_test.c media/test/placeless_test.c \
              local/test/rpc_test.c local/test/call_sound_test.c \
              blob/test/blob_test.c blob/test/levels_test.c ratchet/test/ratchet_test.c \
              ratchet/test/ratchet_fuzz.c session/test/session_fuzz.c \
@@ -670,7 +670,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/media/test/decode_test \
              $(BUILD_DIR)/media/test/fingerprint_test \
              $(BUILD_DIR)/media/test/picture_print_test \
-             $(BUILD_DIR)/media/test/voice_test $(BUILD_DIR)/media/test/voice_decode_test \
+             $(BUILD_DIR)/media/test/voice_test $(BUILD_DIR)/media/test/voice_decode_test $(BUILD_DIR)/media/test/placeless_test \
              $(BUILD_DIR)/local/test/rpc_test \
              $(BUILD_DIR)/local/test/call_sound_test \
              $(BUILD_DIR)/location/test/geo_test \
@@ -3951,6 +3951,11 @@ MEDIA_TAGS_OBJS := $(BUILD_DIR)/media/tags.o $(BUILD_DIR)/wire/generated/exif.o 
                    $(BUILD_DIR)/wire/generated/id3.o $(BUILD_DIR)/wire/generated/flac.o \
                    $(BUILD_DIR)/wire/generated/ogg.o $(BUILD_DIR)/wire/generated/mp4.o $(BUILD_DIR)/wire/generated/mpeg.o \
                    $(BUILD_DIR)/wire/generated/situ.o
+# A FILE SENT WITHOUT WHERE IT WAS TAKEN, as one call, sec 1782.
+$(BUILD_DIR)/media/test/placeless_test: $(BUILD_DIR)/media/test/placeless_test.o $(BUILD_DIR)/media/placeless.o \
+                                       $(MEDIA_TAGS_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
 $(BUILD_DIR)/media/test/tags_test: $(BUILD_DIR)/media/test/tags_test.o $(MEDIA_TAGS_OBJS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
@@ -6484,7 +6489,7 @@ MEDIA_CLIENT_OBJS := $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/media/voice_decode.
                      $(BUILD_DIR)/wire/generated/ogg.o
 # AND WHAT A FILE SAYS OF WHERE IT WAS TAKEN, sec 1779: `file-send` sends a
 # copy without it, as the window does.
-MEDIA_CLIENT_OBJS += $(MEDIA_TAGS_OBJS)
+MEDIA_CLIENT_OBJS += $(MEDIA_TAGS_OBJS) $(BUILD_DIR)/media/placeless.o
 CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/contact/contact.o \
                     $(BUILD_DIR)/wire/generated/fix_row.o $(BUILD_DIR)/chain/chain.o \

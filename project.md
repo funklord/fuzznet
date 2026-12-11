@@ -88785,3 +88785,27 @@ Decides: mend-refuses-aside
 **Tests:** `mend_test` (29): taken back, the third's copy is refused and the true line learnt
 after it, and without the hook the copy is learnt. `live_identity` h: the restored device mends
 once. Sabotage: three entries.
+
+## 1782. A file sent without where it was taken, as one call, 2026-12-11 {#placeless-call}
+
+fuzzypickles' terminal client sent a photograph as it was, and to fix it carried
+`node_cli.c`'s taking out again in its own source, with one change: the copy under
+the file's own name, so its contact saw `beach.jpg` and not a staging name. Two
+copies of the staging and the zeroing were one too many, so it is one call now.
+
+Status:  settled 2026-12-11
+Decides: placeless-call
+
+- **`fzn_media_placeless_copy(path, copy, cap, &why)`** (`media/placeless.h`): 0 for a file
+  that says nothing of where, or none this reads, to be sent as it is; 1 with a copy
+  made; -1 with why where where it was taken cannot be taken out, not to be sent.
+  `fzn_media_placeless_free` removes the copy and its directory.
+- **The copy is named as the file is, in a directory of its own** (`send-XXXXXX`,
+  0700), in the cache the window stages in, and is no more readable than the file
+  it came from.
+- **In `libfuzznet-client.a`**, and `file-send` uses it.
+
+**Tests:** `placeless_test` (8): copied under its own name into a directory this user's
+alone, only its place written over, both gone once freed; a file saying nothing of
+where and one not there sent as they are; refused with why where no copy can be made,
+nothing left. `live_node_cli` j. Sabotage: three entries.

@@ -2339,6 +2339,27 @@ SABOTAGES = [
 		"a Matroska video is sent with the place FFmpeg copied into it -- sec 1779",
 	),
 	(
+		"placeless-name-lost",
+		"media/placeless.c",
+		"\t\tw = snprintf(copy + at, cap - at, \"/%s\", base);\n",
+		"\t\tw = snprintf(copy + at, cap - at, \"/%s\", \"send\");\n",
+		"a file sent from a terminal reaches its contact named send, not as it was -- sec 1782",
+	),
+	(
+		"placeless-place-kept",
+		"media/placeless.c",
+		"&& written(out, b, len) && zeroed(out, span, n);",
+		"&& written(out, b, len);",
+		"a copy made to be sent still says where it was taken -- sec 1782",
+	),
+	(
+		"placeless-dir-left",
+		"media/placeless.c",
+		"\t\t(void)rmdir(dir);\n",
+		"\t\t;\n",
+		"every file sent leaves a directory in the cache -- sec 1782",
+	),
+	(
 		"cli-file-send-placed",
 		"cli/node_cli.c",
 		"\tconst char *from = clean[0] ? clean : path;\n",
@@ -2348,7 +2369,7 @@ SABOTAGES = [
 	(
 		"cli-file-send-copy-left",
 		"cli/node_cli.c",
-		"\tif (clean[0]) (void)unlink(clean);\n",
+		"\tfzn_media_placeless_free(clean);\n",
 		"",
 		"live_node_cli j only: every photograph sent leaves a copy in the cache -- sec 1779",
 	),
