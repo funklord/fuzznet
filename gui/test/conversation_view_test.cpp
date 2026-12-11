@@ -10,6 +10,7 @@
 
 #include "../contrast.h"
 #include "../conversation_view.h"
+#include "draft_node.h"
 #include "shot.h"
 #include "../sticker_picker_view.h"
 #include "../staged_file.h"
@@ -17,6 +18,7 @@
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
+#include <QThread>
 #include <QApplication>
 #include <QMouseEvent>
 #include <QDir>
@@ -105,6 +107,8 @@ static bool settled(fzn_conversation_view &v, bool begun)
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	if (const size_t n = draft_answer(line, reply, cap))
+		return n;
 	/* A NODE BEFORE THE QUEUE (sec 1709): a file put in one request,
 	 * which these checks read. */
 	if (!strncmp(line, "add put ", 8)) {
@@ -1299,6 +1303,66 @@ int main(int argc, char **argv)
 		              && fzn_conversation_view::state_said(true, FZN_RPC_LINE_READ, 0) == " (read)"
 		              && fzn_conversation_view::state_said(false, FZN_RPC_LINE_READ, 3).isEmpty(),
 		      "a group line's readers were not said, or said for a line that came in");
+	}
+
+	/* WHAT IS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: through another
+	 * conversation and a closed window, until it is sent. */
+	{
+		const QString many = QStringLiteral("a line, 100% typed ").repeated(120);
+
+		draft_rows.clear();
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			(void)d.open(QStringLiteral("bob"));
+			d.set_text(many);
+			(void)d.open(QStringLiteral("dan"));
+			CHECK(d.text().isEmpty(), "a line typed to one person is in the line to the next");
+			d.set_text(QStringLiteral("for dan"));
+			(void)d.open(QStringLiteral("bob"));
+			CHECK(d.text() == many, "a long line is not there when its conversation is opened again");
+			(void)d.open(QStringLiteral("bob"));
+			CHECK(d.text() == many, "or the same one opened twice loses it");
+			d.set_text(QStringLiteral("to bob"));
+		}
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			(void)d.open(QStringLiteral("dan"));
+			CHECK(d.text() == QStringLiteral("for dan"), "a closed window lost what was typed");
+			d.ask_sticker_words(QByteArray(32, 'p'), 1, 20, QString());
+			CHECK(d.text().isEmpty(), "fixture: the line asks for a sticker's words");
+			d.set_text(QStringLiteral("hey"));
+			for (QPushButton *b : d.findChildren<QPushButton *>())
+				if (b->accessibleName() == QStringLiteral("Cancel the sticker"))
+					b->click();
+			CHECK(d.text() == QStringLiteral("for dan"), "a sticker's words took the line's place for good");
+			CHECK(d.send() && d.text().isEmpty() && !draft_rows.contains("chat/dan")
+			              && draft_rows.value("chat/bob") == "to bob",
+			      "a line sent is still kept to be sent");
+			/* HALF A SECOND AFTER THE LAST KEY, with nobody leaving. */
+			d.set_text(QStringLiteral("more"));
+			for (int i = 0; i < 40 && !draft_rows.contains("chat/dan"); i++) {
+				QThread::msleep(50);
+				QCoreApplication::processEvents();
+			}
+			CHECK(draft_rows.value("chat/dan") == "more", "nothing is kept until the window closes");
+			d.set_text(QString());
+		}
+		CHECK(!draft_rows.contains("chat/dan"), "a line rubbed out came back");
+		draft_refused = 1;
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			(void)d.open(QStringLiteral("bob"));
+			d.set_text(QStringLiteral("older node"));
+			(void)d.open(QStringLiteral("dan"));
+			CHECK(d.text().isEmpty(), "a node that keeps none mixes the two again");
+			(void)d.open(QStringLiteral("bob"));
+			CHECK(d.text() == QStringLiteral("older node"), "or loses the first");
+		}
+		draft_refused = 0;
+		draft_rows.clear();
 	}
 
 	CHECK(0, "deliberate");

@@ -551,6 +551,7 @@ int fzn_persist_slot_is_core(fzn_persist_slot_t slot)
 	case FZN_PERSIST_STAGE:
 	case FZN_PERSIST_GROUP_LINE_WATER:
 	case FZN_PERSIST_GROUP_LOST:
+	case FZN_PERSIST_DRAFT:
 		return 0;
 	default:
 		return 1;	/* named or not: see persist.h */
@@ -589,6 +590,7 @@ fzn_rank_t fzn_persist_slot_rank(fzn_persist_slot_t slot)
 	case FZN_PERSIST_BUCKET_IDS:
 	case FZN_PERSIST_BUCKET_ITEM:
 	case FZN_PERSIST_GROUP_LABEL:
+	case FZN_PERSIST_DRAFT:
 		return FZN_RANK_USER;
 	case FZN_PERSIST_PEER:
 	case FZN_PERSIST_SEND_CHAIN:

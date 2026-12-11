@@ -1,0 +1,20 @@
+# situ capability map v1
+# schema: draft_row.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct draft size=16..131214 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  draft.version                          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  draft.at_us                            offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  draft.place_len                        offset=AbsoluteStatic(0x09) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  draft.place                            offset=AbsoluteStatic(0x0A) size=Bounded(1, 128) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  draft.text_len                         offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  draft.text                             offset=Dynamic size=Bounded(1, 131072) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable

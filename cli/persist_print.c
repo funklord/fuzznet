@@ -172,6 +172,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "a staged change's revert, applied at its deadline unless confirmed";
 	case FZN_PERSIST_GROUP_LOST:
 		return "an act of this host's a fork dropped, until it is made again";
+	case FZN_PERSIST_DRAFT:
+		return "what a person typed somewhere and has not sent";
 	case FZN_PERSIST_HOST_UNLINKED:
 		return "a sibling this host has unlinked, sent nothing until linked again";
 	}

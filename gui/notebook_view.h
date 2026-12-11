@@ -410,6 +410,11 @@ private:
 	bool m_drafting = false;
 	QString m_draft_title, m_draft_body;
 	void keep_draft();
+	/* KEPT BY THE NODE TOO, sec 1760, so a closed window loses neither it nor
+	 * an edit of the open note: that one is saved, as its history keeps what
+	 * was there before. */
+	class fzn_draft_keeper *m_drafts = nullptr;
+	void save_if_edited();
 	/* The title typed for it, or `otherwise`; made, it is no draft's. */
 	QString draft_title_or(const QString &otherwise);
 	/* WHAT THE LISTS WERE LAST READ AT, sec 1006: `get notes`' stamp and the

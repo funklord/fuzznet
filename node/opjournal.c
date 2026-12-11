@@ -58,6 +58,8 @@ int fzn_opjournal_keeps(fzn_persist_slot_t slot)
 	case FZN_PERSIST_OWN_PREKEY:
 	case FZN_PERSIST_PEER:
 	case FZN_PERSIST_SEND_CHAIN:
+	/* Words a person thought better of. */
+	case FZN_PERSIST_DRAFT:
 	case FZN_PERSIST_RECV_CHAIN:
 	case FZN_PERSIST_NODE_PEER:
 	case FZN_PERSIST_OWN_IDENTITY:

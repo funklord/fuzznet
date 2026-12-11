@@ -90,6 +90,7 @@
 #include "../contact/contact.h"
 #include "admin.h"
 #include "ages.h"
+#include "drafts.h"
 #include "caller.h"
 #include "identity.h"
 #include "pair.h"
@@ -660,6 +661,7 @@ static const fzn_ring_t *own_ring(void)
 }
 
 static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len);
+static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
  * application, as `fzn_daemon_publish` publishes one -- the verb a follower's
@@ -805,6 +807,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `list clock`, sec 717. */
 	if (!n)
 		n = fzn_node_clocks_local(&node_clocks, origin, request, wall_clock(), reply, reply_cap);
+	/* `set draft` and its kin, sec 1760. */
+	if (!n)
+		n = drafts_local(origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -13531,6 +13536,18 @@ static int from_here(const fzn_udp_addr_t *from)
 
 	return fzn_udp_addr_text(from, host, &port) == FZN_UDP_OK
 	       && (!strncmp(host, "127.", 4u) || !strcmp(host, "::1") || !strncmp(host, "::ffff:127.", 11u));
+}
+
+/* WHAT IS TYPED ON THIS HOST'S SCREENS AND NOT SENT, sec 1760. */
+static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	int changed = 0;
+	const size_t n = fzn_node_drafts_local(node_apply.store, contact_hash_ops, origin, request,
+	                                       wall_ms() * 1000u, reply, cap, &changed);
+
+	if (changed)
+		publish("draft", NULL);
+	return n;
 }
 
 /* A HOST VOTED OUT, its standing as a root with it: 1, or 0 with `said`. */

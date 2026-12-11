@@ -2,6 +2,7 @@
 
 #include "notebook_view.h"
 #include "file_steps.h"
+#include "draft_keeper.h"
 #include "long_work.h"
 
 #include <memory>
@@ -1147,9 +1148,33 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			}
 			show_item_form();
 		});
-		/* LINES SET WHILE THE ROWS SHOW -- a note opened, a refresh --
-		 * are the rows' to show. */
+		/* TITLE, THEN TEXT, the title being one line. */
+		m_drafts = new fzn_draft_keeper(&m_rpc->c, [this]() {
+			keep_draft();
+			return m_draft_title.isEmpty() && m_draft_body.isEmpty()
+			               ? QString()
+			               : m_draft_title + QLatin1Char('\n') + m_draft_body;
+		}, this);
+		{
+			const QString was = m_drafts->open(QStringLiteral("note"));
+			const int line = was.indexOf(QLatin1Char('\n'));
+
+			m_draft_title = line < 0 ? was : was.left(line);
+			m_draft_body = line < 0 ? QString() : was.mid(line + 1);
+		}
+		connect(m_title, &QLineEdit::textEdited, this, [this]() {
+			if (m_drafting)
+				m_drafts->edited();
+		});
+		connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
+			if (s == Qt::ApplicationSuspended || s == Qt::ApplicationHidden)
+				save_if_edited();
+		});
 		connect(m_body, &QPlainTextEdit::textChanged, this, [this]() {
+			if (m_drafting && !m_syncing)
+				m_drafts->edited();
+			/* LINES SET WHILE THE ROWS SHOW -- a note opened, a refresh --
+			 * are the rows' to show. */
 			if (m_item_type && !m_lines_shown && !m_syncing && rows_stale())
 				rows_from_lines();
 		});
@@ -1564,7 +1589,19 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 
 fzn_notebook_view::~fzn_notebook_view()
 {
+	save_if_edited();
+	m_drafts->keep();
+	delete m_drafts;
 	delete m_rpc;
+}
+
+void fzn_notebook_view::save_if_edited()
+{
+	if (m_drafting || m_open.isEmpty() || m_read_note != m_open || shared() || m_title->isReadOnly())
+		return;
+	if (m_title->text() != m_title_read || (!m_labels->isReadOnly() && m_labels->text() != m_labels_read)
+	    || (m_body->isEnabled() && !m_body->isReadOnly() && m_body->toPlainText() != m_body_read))
+		(void)save();
 }
 
 void fzn_notebook_view::answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply,
@@ -3025,6 +3062,7 @@ bool fzn_notebook_view::new_note_typed()
 		return true;
 	m_draft_title.clear();
 	m_draft_body.clear();
+	m_drafts->keep();
 	if (body.isEmpty())
 		return true;
 	/* ITS TEXT AS AN EDIT of the note just made: a save refused says why, and

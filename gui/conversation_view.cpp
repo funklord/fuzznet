@@ -1,6 +1,7 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
 #include "contrast.h"
+#include "draft_keeper.h"
 #include "file_steps.h"
 #include "long_work.h"
 #include "staged_file.h"
@@ -560,7 +561,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_suggest_soon->setSingleShot(true);
 	m_suggest_soon->setInterval(250);
 	connect(m_suggest_soon, &QTimer::timeout, [this]() { suggest_now(); });
-	connect(m_text, &QLineEdit::textEdited, [this](const QString &) { m_suggest_soon->start(); });
+	connect(m_text, &QLineEdit::textEdited, [this](const QString &) {
+		m_suggest_soon->start();
+		m_drafts->edited();
+	});
+	m_drafts = new fzn_draft_keeper(&m_rpc->c, [this]() { return m_text->text(); }, this);
 	connect(m_suggest, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) { (void)send_suggested(m_suggest->row(item)); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
@@ -652,6 +657,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 
 fzn_conversation_view::~fzn_conversation_view()
 {
+	m_drafts->keep();
+	delete m_drafts;
 	delete m_saving;
 	delete m_art;
 	delete m_rpc;
@@ -661,6 +668,16 @@ void fzn_conversation_view::set_now(uint32_t utc_s) { m_now = utc_s; }
 
 bool fzn_conversation_view::open(const QString &contact)
 {
+	/* WHAT WAS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: left in the
+	 * line, it was one Return from going to somebody else. */
+	if (contact != m_contact) {
+		if (!m_words_pack.isEmpty())
+			end_sticker_words();
+		m_text->setText(m_drafts->open(contact.isEmpty() ? QString() : QStringLiteral("chat/") + contact));
+		m_suggest_soon->stop();
+		m_suggest->clear();
+		m_suggest->hide();
+	}
 	m_contact = contact;
 	reply_to(QByteArray());
 	m_title->setText(tr("With %1").arg(contact));
@@ -1048,7 +1065,11 @@ bool fzn_conversation_view::fill_lines()
 	return true;
 }
 
-void fzn_conversation_view::set_text(const QString &text) { m_text->setText(text); }
+void fzn_conversation_view::set_text(const QString &text)
+{
+	m_text->setText(text);
+	m_drafts->edited();
+}
 
 bool fzn_conversation_view::send()
 {
@@ -1078,6 +1099,7 @@ bool fzn_conversation_view::send()
 	if (!send_as_reply(m_text->text().toUtf8()))
 		return false;
 	m_text->clear();
+	m_drafts->keep();
 	/* THE STICKERS SUGGESTED FOR IT go with it, sec 1757: a clear is no edit,
 	 * so nothing asked for them again. */
 	m_suggest_soon->stop();
@@ -1212,6 +1234,7 @@ bool fzn_conversation_view::send_suggested(int i)
 	if (!send_as_reply(QByteArray(ref, (int)ref_len)))
 		return false;
 	m_text->clear();
+	m_drafts->keep();
 	m_suggest->clear();
 	m_suggest->hide();
 	refresh();
@@ -2202,6 +2225,7 @@ void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id
 	m_words_pack = pack;
 	m_words_id = id;
 	show_stickers(false);
+	m_drafts->set_aside();
 	m_text->clear();
 	m_text->setMaxLength(limit);
 	m_text->setPlaceholderText(tr("Its words, up to %n character(s)", nullptr, limit));
@@ -2233,8 +2257,8 @@ void fzn_conversation_view::end_sticker_words()
 {
 	m_words_pack.clear();
 	m_words_id = 0;
-	m_text->clear();
 	m_text->setMaxLength(32767);
+	m_text->setText(m_drafts->take_back());
 	m_words_row->hide();
 	reply_to(m_reply_to);
 }

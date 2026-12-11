@@ -29,6 +29,7 @@ extern "C" {
 }
 
 #include "../notebook_view.h"
+#include "draft_node.h"
 #include "shot.h"
 #include "../staged_file.h"
 #include "../combo.h"
@@ -417,6 +418,8 @@ static size_t node_ask(void *ctx, const char *line, char *reply, size_t cap)
 	size_t n;
 
 	(void)ctx;
+	if ((n = draft_answer(line, reply, cap)) != 0)
+		return n;
 	asked++;
 	/* A PAGE PAST THE FIRST of a folder written out (sec 1657): what the
 	 * view said between pages. */
@@ -2235,6 +2238,51 @@ static void test_a_refresh_keeps_an_unsaved_edit(void)
 	      "with nothing unsaved, a change elsewhere is shown");
 }
 
+/* AND THROUGH A CLOSED WINDOW, sec 1760: what is typed for a note not made, and
+ * an edit of one that is. */
+static void test_a_closed_window_loses_nothing_typed(void)
+{
+	QString made;
+
+	setup();
+	draft_rows.clear();
+	{
+		fzn_notebook_view w(node_ask, nullptr);
+		auto *title = w.findChild<QLineEdit *>(QStringLiteral("note_title"));
+		auto *body = w.findChild<QPlainTextEdit *>();
+
+		w.refresh();
+		CHECK(title && body && w.open_id().isEmpty(), "fixture: no note open");
+		if (!title || !body)
+			return;
+		title->setText(QStringLiteral("Trip"));
+		body->setPlainText(QStringLiteral("tent\nmap"));
+	}
+	{
+		fzn_notebook_view w(node_ask, nullptr);
+		auto *title = w.findChild<QLineEdit *>(QStringLiteral("note_title"));
+		auto *body = w.findChild<QPlainTextEdit *>();
+
+		w.refresh();
+		CHECK(title->text() == QStringLiteral("Trip") && body->toPlainText() == QStringLiteral("tent\nmap"),
+		      "a closed window lost a note being typed");
+		for (QPushButton *b : w.findChildren<QPushButton *>())
+			if (b->text() == QStringLiteral("New note"))
+				b->click();
+		made = w.open_id();
+		CHECK(!made.isEmpty() && draft_rows.isEmpty(), "a note made is still kept as one to make");
+		body->setPlainText(QStringLiteral("tent\nmap\nrope"));
+	}
+	{
+		fzn_notebook_view w(node_ask, nullptr);
+
+		w.refresh();
+		CHECK(w.open_note(made) && w.body_text() == QStringLiteral("tent\nmap\nrope"),
+		      "a closed window lost an edit of a note");
+	}
+	draft_rows.clear();
+}
+
 /* A NOTE TYPED BEFORE IT IS MADE, sec 1757: kept across the refresh a window
  * does every two seconds, across looking at another note, and made by New
  * note; refused, still there. */
@@ -2884,6 +2932,7 @@ int main(int argc, char **argv)
 	test_a_refresh_keeps_the_readers_place();
 	test_a_refresh_keeps_an_unsaved_edit();
 	test_a_note_typed_before_it_is_made_is_kept();
+	test_a_closed_window_loses_nothing_typed();
 	test_a_large_folder_is_listed_whole_and_read_once();
 	test_a_pending_note_says_so_and_labels_show();
 	test_labels_are_edited_and_shown();

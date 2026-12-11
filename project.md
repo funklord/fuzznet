@@ -88167,3 +88167,31 @@ an update they have to make anyway.
 build raised to 2: two devices paired, one updated, each named the other by the
 right age within a round, and both updated, what had been written meanwhile
 arrived. Sabotage: five entries.
+
+## 1760. What is typed and not sent is kept, 2026-12-10 {#drafts}
+
+Sec 1757 left a note typed and not made lost when its window closed. Looked at
+from the phone it is worse: Android ends an app that is off the screen without
+asking, so a half-written message went with any other app a person opened. And
+it was worse here too: the line typed to one contact stayed in the line when
+another conversation was opened, one Return from going to the wrong person.
+
+- **The node keeps it** (`node/drafts.h`): `set`, `add`, `get`, `remove` and
+  `list draft`, by the client's own name for where it was typed, at most 128 KiB
+  each. It is this host's own, for its screens, carried to no other, and no old
+  version of it is kept (`fzn_opjournal_keeps`).
+- **`gui/draft_keeper.h` is what a view uses**: half a second after the last key,
+  at once when the app leaves the screen or the window closes. A node that keeps
+  none costs only the closed window.
+- **Each conversation has its own line.** A sticker's words, which borrow the
+  field, give it back.
+- **The notebook keeps the note not yet made**, and saves an edit of the open
+  note when its window closes or the app is put away, as that note's history
+  has what was there before.
+
+**What is left:** the conversations list does not say where a draft waits, which
+`list draft` is there for. Drafts do not follow a person to another device; they
+could, as settings do, and nobody has asked.
+
+**Tests:** `drafts_test`, `conversation_view_test` (174), `notebook_view_test`
+(1309). Sabotage: five entries.

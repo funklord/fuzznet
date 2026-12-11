@@ -12323,6 +12323,62 @@ int fzn_rpc_clock_get(fzn_rpc_t *c, fzn_rpc_clock_estate_t *out) {
 	return FZN_RPC_OK;
 }
 
+/* `draft PLACE ` at the front of `arg`: its length, 0 for no such place. */
+static size_t draft_head(const char *place, size_t place_len, char *arg, size_t cap) {
+	size_t wrote = 0;
+	if (!place_len || place_len > FZN_RPC_DRAFT_PLACE_MAX) return 0;
+	memcpy(arg, "draft ", 6);
+	if (fzn_escape((const uint8_t *)place, place_len, arg + 6, cap - 7, &wrote) != place_len) return 0;
+	return 6 + wrote;
+}
+
+int fzn_rpc_draft_set(fzn_rpc_t *c, const char *place, size_t place_len, const char *text, size_t text_len) {
+	char arg[FZN_REQUEST_MAX - 8];
+	const size_t head = draft_head(place, place_len, arg, sizeof arg);
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0;
+	if (!head || head + 64 > sizeof arg) return encode_failed(c);
+	if (!text_len) return fzn_rpc_node(c, "remove", arg, head, &rest, &rest_len);
+	do {
+		size_t wrote = 0, n = head;
+		n += (size_t)(at ? snprintf(arg + n, sizeof arg - n, " %zu ", at) : snprintf(arg + n, sizeof arg - n, " "));
+		const size_t took = fzn_escape((const uint8_t *)text + at, text_len - at, arg + n, sizeof arg - n, &wrote);
+		if (!took) return encode_failed(c);
+		const int rc = fzn_rpc_node(c, at ? "add" : "set", arg, n + wrote, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		at += took;
+	} while (at < text_len);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_draft_get(fzn_rpc_t *c, const char *place, size_t place_len, char *text, size_t cap,
+                      size_t *text_len) {
+	char arg[FZN_REQUEST_MAX - 8];
+	const size_t head = draft_head(place, place_len, arg, sizeof arg);
+	size_t got = 0;
+	*text_len = 0;
+	if (!head || head + 24 > sizeof arg) return encode_failed(c);
+	for (;;) {
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, when = 0, total = 0, from = 0, n = 0;
+		const int arg_len = snprintf(arg + head, sizeof arg - head, " %zu", got);
+		const int rc = fzn_rpc_node(c, "get", arg, head + (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (rest_len == 4 && !memcmp(rest, "none", 4)) return got ? unreadable(c) : FZN_RPC_OK;
+		if (!node_number(rest, rest_len, &at, &when) || !node_number(rest, rest_len, &at, &total) ||
+		    !node_number(rest, rest_len, &at, &from) || from != got || total < got)
+			return unreadable(c);
+		if (total > cap) return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "what was typed is longer than there is room for");
+		if (got == total) break;
+		if (!fzn_unescape((const uint8_t *)rest + at, rest_len - at, (uint8_t *)text + got, total - got, &n) || !n)
+			return unreadable(c);
+		got += n;
+		if (got == total) break;
+	}
+	*text_len = got;
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_version_list(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *rows, size_t cap,
                          size_t *count) {
 	size_t n = 0;

@@ -1,0 +1,4 @@
+# Golden vectors for node/draft_row.situ, written from its layout.
+
+draft one_word    01 00 06 45 00 00 00 00 01 04 61 6C 2F 61 00 00 00 02 68 69
+draft one_letter  01 00 00 00 00 00 00 00 00 01 61 00 00 00 01 78

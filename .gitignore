@@ -400,6 +400,7 @@ __pycache__/
 /node/test/log_list_test
 /node/test/clocks_test
 /node/test/ages_test
+/node/test/drafts_test
 /node/test/schema_test
 /location/test/location_test
 /location/test/tpv_test
@@ -464,6 +465,7 @@ __pycache__/
 /wire/test/want_vectors
 /wire/test/login_wire_vectors
 /wire/test/age_wire_vectors
+/wire/test/draft_row_vectors
 /wire/test/search_wire_vectors
 /wire/test/search_local_vectors
 /wire/test/heard_row_vectors

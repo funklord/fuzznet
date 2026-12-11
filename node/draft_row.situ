@@ -1,0 +1,15 @@
+// What a person typed somewhere and has not sent, as kept in persist slot
+// FZN_PERSIST_DRAFT: project.md sec 1760. One row a place, keyed by a hash of
+// WHERE, which the row says in full so that a list can name it.
+
+target buffer;
+endian big;
+
+struct draft {
+	u8   version [must_eq = 1];
+	u64  at_us;                               // microseconds since 1970, UTC
+	u8   place_len [min = 1, max = 128];
+	u8   place[place_len];
+	u32  text_len [min = 1, max = 131072];
+	u8   text[text_len];
+}

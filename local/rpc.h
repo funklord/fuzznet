@@ -1266,6 +1266,17 @@ typedef struct fzn_rpc_clock_list {
 } fzn_rpc_clock_list_t;
 int fzn_rpc_clock_list(fzn_rpc_t *c, fzn_rpc_clock_list_t *out);
 /*
+ * WHAT A PERSON TYPED AND HAS NOT SENT (sec 1760's `set draft` and its kin),
+ * by the client's own name for where, as `chat/ada`. Set to nothing it is
+ * removed. `get` fills `text`, at most `cap` bytes, with `*text_len` 0 where
+ * none is kept; longer than `cap` is refused, as half of what was typed is
+ * worse than none.
+ */
+#define FZN_RPC_DRAFT_PLACE_MAX 128u
+int fzn_rpc_draft_set(fzn_rpc_t *c, const char *place, size_t place_len, const char *text, size_t text_len);
+int fzn_rpc_draft_get(fzn_rpc_t *c, const char *place, size_t place_len, char *text, size_t cap,
+                      size_t *text_len);
+/*
  * Hosts whose fuzznet is too old or too new to talk to this node's (sec
  * 1759's `list version`): `*speaks` the generation of frames this node
  * speaks, and a row a host with its own, 0 for one from before they were
