@@ -18,6 +18,9 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
     h  `backup --out` and `restore --from`, the passphrase piped (sec 1761): one
        too short and none refused, the file made anew and only its user's, and
        a fresh host restored from it is the first one, its note and all
+    i  `message-mute` and `-unmute` by a contact's name and a group's, and by
+       the key `message-muted` lists them with; a name nobody has refused, and
+       one two contacts share (sec 1766)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -37,7 +40,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon  # noqa: E402
-from live_trim import failed  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 90.0
@@ -179,6 +182,38 @@ def main(argv):
 			finally:
 				d2.stop()
 			print("livecheck: h: backed up into one file and restored, by the command line")
+
+			# i: MUTED BY NAME (sec 1766, fzp's ask): a contact and a group, listed
+			# with their keys, let go by name and by the key listed; a name two
+			# contacts share refused, the key taken.
+			carol, other = "5a" * 32, "6b" * 32
+			if not ask(sock, "add contact carol " + carol).startswith("ok"):
+				raise failed("i: fixture: no contact")
+			cli(prog, ["group-create", "--group", "family"] + at)
+			if "(nothing muted)" not in cli(prog, ["message-muted"] + at).stdout:
+				raise failed("i: a fresh host lists something muted")
+			cli(prog, ["message-mute", "--to", "carol"] + at)
+			cli(prog, ["message-mute", "--to-group", "family"] + at)
+			listed = sorted(ln.split()[0] + " " + ln.split()[1] for ln in
+			                cli(prog, ["message-muted"] + at).stdout.splitlines())
+			if len(listed) != 2 or listed[0] != "@family key=" + listed[0].split("key=")[1] \
+			   or listed[1] != "carol key=" + carol[:48]:
+				raise failed("i: muted listed %r" % listed)
+			family = listed[0].split("key=")[1]
+			cli(prog, ["message-unmute", "--to", "carol"] + at)
+			cli(prog, ["message-unmute", "--to-group", family] + at)
+			if "(nothing muted)" not in cli(prog, ["message-muted"] + at).stdout:
+				raise failed("i: unmuted by name and by key, still muted")
+			if "no contact" not in cli(prog, ["message-mute", "--to", "nobody"] + at, code=1).stderr:
+				raise failed("i: a name nobody has was not refused as such")
+			if ask(sock, "add contact carol " + other).startswith("ok"):
+				r = cli(prog, ["message-mute", "--to", "carol"] + at, code=1)
+				if "2 contacts" not in r.stderr:
+					raise failed("i: a shared name was not refused: %r" % r.stderr)
+				cli(prog, ["message-mute", "--to", other] + at)
+				if cli(prog, ["message-muted"] + at).stdout.split() != ["carol", "key=" + other[:48]]:
+					raise failed("i: the one of two named by its key was not the one muted")
+			print("livecheck: i: muted and unmuted by name and by key, a shared name refused")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:

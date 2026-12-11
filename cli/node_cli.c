@@ -189,6 +189,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                (take back your own line, within the hour; message.unsend must\n",
 	      out);
 	fputs("                be on here and at their end)\n"
+	      "  message-mute (--to NAME | --to-group NAME)\n"
+	      "  message-unmute (--to NAME | --to-group NAME)\n"
+	      "                (on this device only: its lines come and are counted, and light\n"
+	      "                nothing that notifies; a name two share is refused, its key taken)\n"
+	      "  message-muted                              (what is muted here, with its key)\n"
 	      "  inbox [--peer NAME] [--offset N] [--ids]  (newest first; --peer: one\n"
 	      "                                              conversation; --offset: older;\n"
 	      "                                              --ids: each line's id first)\n"
@@ -3540,6 +3545,103 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
+/* A CONVERSATION BY ITS NAME, as the window keys its rows (sec 1766): a
+ * contact's root key for --to, a group's id for --to-group. A name two of
+ * them share is refused, and the key taken instead (sec 893) -- 64 hex, or
+ * the 48 message-muted prints, which is all of it a mute is kept by. 0 with
+ * `key` filled, or the status to exit with, said. */
+static int conversation_key(const cli_opts_t *o, const char *cmd, uint8_t key[32]) {
+	const char *name = o->to ? o->to : o->to_group;
+	if (!o->to == !o->to_group || !length_in(name, 1, CLI_WHO_MAX)) {
+		say("%s requires --to NAME or --to-group NAME\n", cmd);
+		return 1;
+	}
+	const size_t len = strlen(name);
+	size_t found = 0;
+	if (o->to_group) {
+		static fzn_rpc_group_list_resp_t groups;
+		const int rc = fzn_rpc_group_list(&g_call, &groups);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		for (size_t i = 0; i < groups.count; i++)
+			if (groups.entries[i].name_len == len && memcmp(groups.entries[i].name, name, len) == 0 &&
+			    found++ == 0)
+				memcpy(key, groups.entries[i].chat_id, 32);
+	} else {
+		static fzn_rpc_peer_list_resp_t peers;
+		const int rc = peer_list_active(&g_call, &peers);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		for (size_t i = 0; i < peers.count; i++)
+			if (peers.entries[i].name_len == len && memcmp(peers.entries[i].name, name, len) == 0 &&
+			    found++ == 0)
+				memcpy(key, peers.entries[i].root_pubkey, 32);
+	}
+	cli_safe_t n;
+	if (found > 1) {
+		say("%zu %s here are named %s: give its key instead (%s prints it)\n", found,
+		    o->to_group ? "groups" : "contacts", cli_safe(name, &n), o->to_group ? "group-list" : "peer-list");
+		return 1;
+	}
+	if (found == 1) return 0;
+	memset(key, 0, 32);
+	if ((len == 64 && hex_decode(name, key, 32) == 0) || (len == 48 && hex_decode(name, key, 24) == 0)) return 0;
+	say("no %s here is named %s\n", o->to_group ? "group" : "contact", cli_safe(name, &n));
+	return 1;
+}
+
+/* MUTED ON THIS DEVICE, or not (sec 1766): its lines come and are counted as
+ * ever, and nothing that notifies is lit by them. */
+static int do_message_mute(const char *cmd, const cli_opts_t *o) {
+	uint8_t key[32];
+	const int on = strcmp(cmd, "message-mute") == 0;
+	const int bad = conversation_key(o, cmd, key);
+	if (bad) return bad;
+	const int rc = fzn_rpc_mute(&g_call, key, on);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%s%s is %s on this device\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
+	       on ? "muted" : "not muted");
+	return 0;
+}
+
+/* WHAT IS MUTED HERE, a line each: the contact's name, or a group's as @NAME,
+ * then the key it is kept by. One nobody here is named for -- a contact since
+ * removed -- is listed by its key alone, which message-unmute takes. */
+static int do_message_muted(void) {
+	static uint8_t (*keys)[24];
+	static size_t room;
+	size_t count = 0;
+	int rc;
+	while ((rc = fzn_rpc_muted_list(&g_call, keys, room, &count)) == FZN_RPC_OK && count > room) {
+		uint8_t(*grown)[24] = realloc(keys, count * sizeof *keys);
+		if (!grown) {
+			say("no memory for %zu muted conversations\n", count);
+			return 1;
+		}
+		keys = grown;
+		room = count;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	static fzn_rpc_peer_list_resp_t peers;
+	static fzn_rpc_group_list_resp_t groups;
+	if ((rc = fzn_rpc_peer_list(&g_call, &peers)) != FZN_RPC_OK ||
+	    (rc = fzn_rpc_group_list(&g_call, &groups)) != FZN_RPC_OK)
+		return call_failed(rc);
+	if (count == 0) printf("(nothing muted)\n");
+	for (size_t k = 0; k < count; k++) {
+		const char *name = NULL;
+		int group = 0;
+		for (size_t i = 0; !name && i < groups.count; i++)
+			if (memcmp(groups.entries[i].chat_id, keys[k], 24) == 0) name = groups.entries[i].name, group = 1;
+		for (size_t i = 0; !name && i < peers.count; i++)
+			if (memcmp(peers.entries[i].root_pubkey, keys[k], 24) == 0) name = peers.entries[i].name;
+		cli_safe_t n;
+		printf("%s%-16s key=", group ? "@" : "", name ? cli_safe(name, &n) : "-");
+		print_hex(keys[k], 24);
+		printf("\n");
+	}
+	return 0;
+}
+
 /* A group's lines, each with its id first, newest last as the node lists
  * them: what message-reply, -react and -unsend --to-group name a line by.
  * group-history-show reads one member's stream by sequence and carries no
@@ -5591,6 +5693,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "search") == 0) return do_search(o);
 	if (strcmp(cmd, "inbox") == 0) return do_inbox(o);
 	if (strcmp(cmd, "group-lines") == 0) return do_group_lines(o);
+	if (strcmp(cmd, "message-mute") == 0 || strcmp(cmd, "message-unmute") == 0) return do_message_mute(cmd, o);
+	if (strcmp(cmd, "message-muted") == 0) return do_message_muted();
 	if (strcmp(cmd, "message-reply") == 0 || strcmp(cmd, "message-react") == 0 ||
 	    strcmp(cmd, "message-unsend") == 0)
 		return do_message_act(cmd, o);

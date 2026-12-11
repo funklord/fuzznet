@@ -88603,3 +88603,30 @@ and refuses the true one from then on.
 
 **Tests:** `voice_test` (16), `mend_test` (26), `tags_test` (57), `conversation_view_test` (244),
 `live_identity` g. Sabotage: eight entries.
+
+## 1777. Muted from the command line, 2026-12-11 {#muted-cli}
+
+fuzzypickles, checking sec 1766 on two emulators, found no way to mute but the window: the
+command line had no verb, and `config-set` refuses a key under `message/mute/`, which is a
+host setting by key rather than one of the registry's. A phone's window is what a test cannot
+always drive, and the command line is at parity with the window here as elsewhere.
+
+Status:  settled 2026-12-11
+Decides: muted-cli
+
+- **`message-mute` and `message-unmute`, `--to NAME` or `--to-group NAME`**, beside
+  `message-send`, the setting being `message/mute/`. A contact is named by its root key and a
+  group by its id, as the window keys its rows, so the window and the command line mute the
+  same conversation.
+- **A name two contacts or two groups share is refused, and the key taken** (sec 893): 64 hex,
+  or the 48 `message-muted` prints, which is all of a key a mute is kept by.
+- **`message-muted` lists what is muted here**, a line each: the contact's name, or `@NAME` for
+  a group, then the key. One nobody here is named for, such as a contact since removed, is
+  listed as `-` with its key, which `message-unmute --to` takes.
+
+**Rejected:** taking `message/mute/` keys in `config-set`. It would make the person find a
+contact's key to mute it, and say nothing of which conversation a muted key is.
+
+**Tests:** `live_node_cli` i: a contact and a group muted, listed with their keys, let go by
+name and by the listed key, an unknown name refused, a name two contacts share refused and
+the one meant reached by its key. Sabotage: four entries.
