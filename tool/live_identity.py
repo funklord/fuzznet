@@ -364,6 +364,15 @@ def main(argv):
 				holds(socks[1], "x/next", "4", "g: the act after two even lines never reached the other")
 				holds(socks[1], "x/lonely", "3", "g: what was written alone never reached the other")
 				holds(socks[0], "x/after", "2", "g: what came after the backup never came back")
+				# THE SETTINGS ARE NOT THE PROOF: they reach the other by a path
+				# of their own, mended or not. The restored device's own line is,
+				# and it is one again only where the fork was met and mended;
+				# before the second start it said no other device had answered.
+				end = time.monotonic() + 60.0
+				while "caught up with another device" not in a.log():
+					if time.monotonic() > end:
+						raise failed("g: the fork the next act met was never mended")
+					time.sleep(1.0)
 			finally:
 				a.stop()
 				b.stop()
