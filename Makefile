@@ -8463,8 +8463,8 @@ style: $(OBJS)
 		echo "style: a macro this could not find is not one it checked."; \
 		exit 1; \
 	fi; \
-	if [ "$$maj.$$min.$$pat" != "$$v" ]; then \
-		echo "style: $$h says $$maj.$$min.$$pat and VERSION says $$v"; \
+	if [ "`printf '%d.%02d' $$maj $$min`" != "$$v" ] || [ "$$pat" != 0 ]; then \
+		echo "style: $$h says $$maj, $$min and $$pat, and VERSION says $$v"; \
 		exit 1; \
 	fi; \
 	if [ "$$str" != "$$v" ]; then \
@@ -10110,10 +10110,9 @@ manifest:
 	@# THE VERSION COMES FROM THE HEADER, not from a Makefile variable that
 	@# would be a second place to change it. version/version.h is where
 	@# `fzn_version_string` reads it from too.
-	@printf 'version %s.%s.%s\n' \
+	@printf 'version %d.%02d\n' \
 	  `sed -n 's/^#define FZN_VERSION_MAJOR *//p' version/version.h` \
-	  `sed -n 's/^#define FZN_VERSION_MINOR *//p' version/version.h` \
-	  `sed -n 's/^#define FZN_VERSION_PATCH *//p' version/version.h`
+	  `sed -n 's/^#define FZN_VERSION_MINOR *//p' version/version.h`
 	@for c in $(CORE_SRCS); do echo "source $$c"; done
 	@for c in $(GEN_SRCS); do echo "generated $$c"; done
 	@# AND THE HEADERS, because some of them are code.

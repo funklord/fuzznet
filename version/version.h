@@ -38,10 +38,11 @@
 #define FZN_VERSION_H
 
 #define FZN_VERSION_MAJOR 0
-#define FZN_VERSION_MINOR 1
+#define FZN_VERSION_MINOR 60
 #define FZN_VERSION_PATCH 0
 
-#define FZN_VERSION_STRING "0.1.0"
+/* MAJOR.MINOR, the minor two digits: `1.02`, and no patch while it is 0. */
+#define FZN_VERSION_STRING "0.60"
 
 /*
  * WHO WROTE THIS. Attribution, which is a statement of fact and grants

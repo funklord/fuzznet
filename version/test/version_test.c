@@ -58,10 +58,10 @@ int main(void)
 	/* THE STRING AGAINST THE NUMBERS. Built from the three macros and
 	 * compared, rather than parsed out of the string, because building it
 	 * cannot silently accept a trailing suffix the parse would ignore. */
-	snprintf(spelled, sizeof(spelled), "%d.%d.%d", FZN_VERSION_MAJOR, FZN_VERSION_MINOR,
-	         FZN_VERSION_PATCH);
+	snprintf(spelled, sizeof(spelled), "%d.%02d", FZN_VERSION_MAJOR, FZN_VERSION_MINOR);
+	expect(FZN_VERSION_PATCH == 0, "a patch is in the number and in no string a person reads");
 	expect(strcmp(spelled, FZN_VERSION_STRING) == 0,
-	       "FZN_VERSION_STRING does not spell FZN_VERSION_MAJOR.MINOR.PATCH");
+	       "FZN_VERSION_STRING does not spell FZN_VERSION_MAJOR.MINOR");
 
 	/* THE LIBRARY AGAINST THE HEADER. In this build they cannot disagree,
 	 * which is exactly why the check is cheap to keep: what it pins is
