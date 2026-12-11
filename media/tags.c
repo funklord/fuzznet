@@ -273,6 +273,7 @@ static int exif_date(const uint8_t *text, size_t len, char out[20])
 #define TAG_EXIF_IFD 0x8769u
 #define TAG_GPS_IFD 0x8825u
 #define TAG_DATETIME_ORIGINAL 0x9003u
+#define TAG_MAKER_NOTE 0x927Cu
 #define TAG_PIXEL_X 0xA002u
 #define TAG_PIXEL_Y 0xA003u
 #define TAG_GPS_LAT_REF 0x0001u
@@ -1707,6 +1708,39 @@ static void gps_spans(const struct tiff *t, situ_view_t ifd, size_t origin, stru
 	}
 }
 
+/* A MAKER'S OWN BLOCK, whole: what a camera keeps of itself in the EXIF
+ * directory (TIFF tag 0x927C) -- a Panasonic's city and landmark, a Nikon's
+ * place name -- in a layout of its maker's that nothing showing a picture
+ * reads. Zeroes over all of it leave the directory naming a block of zeroes. */
+static void maker_spans(const struct tiff *t, situ_view_t ifd, size_t origin, struct spans *s)
+{
+	uint32_t i, k, count = fzn_exif_ifd_entries_count(ifd, t->order), at, n, where, many;
+	situ_view_t e, exif;
+
+	for (i = 0; i < count; i++) {
+		if (fzn_exif_ifd_entries_at(ifd, i, &e, t->order) != SITU_OK
+		    || fzn_exif_ifd_entry_tag_get(e, t->order) != TAG_EXIF_IFD || !tiff_number(t, e, &at)
+		    || !tiff_ifd(t, at, &exif))
+			continue;
+		n = fzn_exif_ifd_entries_count(exif, t->order);
+		if ((s->looked += n) > LOOKED_MAX)
+			return;
+		for (k = 0; k < n; k++) {
+			if (fzn_exif_ifd_entries_at(exif, k, &e, t->order) != SITU_OK
+			    || fzn_exif_ifd_entry_tag_get(e, t->order) != TAG_MAKER_NOTE)
+				continue;
+			/* UNDEFINED, a byte each; four or fewer stand in the entry,
+			 * too few to name a place. */
+			many = fzn_exif_ifd_entry_count_get(e, t->order);
+			where = 0;
+			if (many <= 4u || fzn_exif_ifd_entry_value_long_get(e, &where, t->order) != SITU_OK
+			    || where >= t->len)
+				continue;
+			span_add(s, origin + where, many < t->len - where ? many : t->len - where);
+		}
+	}
+}
+
 static void tiff_spans(const uint8_t *b, size_t origin, size_t len, struct spans *s)
 {
 	struct tiff t;
@@ -1724,6 +1758,7 @@ static void tiff_spans(const uint8_t *b, size_t origin, size_t len, struct spans
 	/* THE PICTURE'S DIRECTORY AND ITS THUMBNAIL'S, and no chain past them. */
 	for (i = 0; i < 2 && s->looked <= LOOKED_MAX && next && tiff_ifd(&t, next, &ifd); i++) {
 		gps_spans(&t, ifd, origin, s);
+		maker_spans(&t, ifd, origin, s);
 		next = fzn_exif_ifd_next_get(ifd, t.order);
 	}
 }
@@ -1759,17 +1794,80 @@ static void bare_spans(const uint8_t *b, size_t len, struct spans *s)
 			tiff_spans(b, at, len - at, s);
 }
 
-/* AN XMP PACKET that names a GPS value, whole: it is text an editor wrote, and
- * the rest of it is of no use to who is sent the picture. */
+/* AN XMP PACKET that names a place, whole: a GPS value, or the city, state,
+ * country or location an editor or a phone's gallery wrote in words (Adobe's
+ * photoshop: and IPTC's Core and Extension schemas). It is text an editor
+ * wrote, and the rest of it is of no use to who is sent the picture. */
 static void xmp_spans(const uint8_t *b, size_t len, struct spans *s)
 {
 	static const char OPEN[] = "<x:xmpmeta", CLOSE[] = "</x:xmpmeta>";
-	size_t at = 0, end;
+	static const char *const PLACE[] = { "GPS",
+		                             "photoshop:City",
+		                             "photoshop:State",
+		                             "photoshop:Country",
+		                             "Iptc4xmpCore:Location",
+		                             "Iptc4xmpCore:CountryCode",
+		                             "Iptc4xmpExt:LocationCreated",
+		                             "Iptc4xmpExt:LocationShown" };
+	size_t at = 0, end, i;
 
 	while ((at = find_bytes(b, len, at, OPEN, sizeof(OPEN) - 1u)) < len) {
 		end = find_bytes(b, len, at, CLOSE, sizeof(CLOSE) - 1u);
-		if (find_bytes(b, end, at, "GPS", 3u) < end)
-			span_add(s, at, end - at);
+		for (i = 0; i < sizeof(PLACE) / sizeof(PLACE[0]); i++)
+			if (find_bytes(b, end, at, PLACE[i], strlen(PLACE[i])) < end) {
+				span_add(s, at, end - at);
+				break;
+			}
+		at = end;
+	}
+}
+
+/* IPTC'S PLACE IN A JPEG (IIM 4.2, in Photoshop's APP13, resource 0x0404):
+ * the values of datasets 2:26 and 2:27, a location's code and name, and 2:90
+ * to 2:101, city, sub-location, state and country. Its caption, its
+ * photographer and the rest stay. */
+static void iptc_spans(const uint8_t *b, size_t len, struct spans *s)
+{
+	size_t at = 2u;
+
+	while (at + 4u <= len && b[at] == 0xFFu) {
+		const uint8_t marker = b[at + 1u];
+		const size_t seg = (size_t)b[at + 2u] << 8 | b[at + 3u], body = at + 4u;
+		size_t end, r;
+
+		if (marker == 0xDAu || marker == 0xD9u || seg < 2u || seg - 2u > len - body)
+			return;
+		end = body + seg - 2u;
+		if (marker == 0xEDu && end - body >= 14u && memcmp(b + body, "Photoshop 3.0\0", 14) == 0) {
+			/* 8BIM, an id of two, a name padded to even, a size of four, the
+			 * data padded to even. */
+			for (r = body + 14u; r + 12u <= end && memcmp(b + r, "8BIM", 4) == 0;) {
+				const unsigned id = (unsigned)b[r + 4u] << 8 | b[r + 5u];
+				size_t name = 1u + b[r + 6u], size, d;
+
+				name += name & 1u;
+				if (r + 6u + name + 4u > end)
+					break;
+				d = r + 6u + name;
+				size = (size_t)b[d] << 24 | (size_t)b[d + 1u] << 16 | (size_t)b[d + 2u] << 8 | b[d + 3u];
+				d += 4u;
+				if (size > end - d)
+					break;
+				for (size_t q = d; id == 0x0404u && q + 5u <= d + size && b[q] == 0x1Cu;) {
+					const unsigned set = b[q + 2u];
+					const size_t n = (size_t)b[q + 3u] << 8 | b[q + 4u];
+
+					/* AN EXTENDED LENGTH (its top bit) is for a dataset past
+					 * 32 KB, which no place is: it ends the walk. */
+					if (n & 0x8000u || n > d + size - (q + 5u))
+						break;
+					if (b[q + 1u] == 2u && (set == 26u || set == 27u || (set >= 90u && set <= 101u)) && n)
+						span_add(s, q + 5u, n);
+					q += 5u + n;
+				}
+				r = d + size + (size & 1u);
+			}
+		}
 		at = end;
 	}
 }
@@ -1824,6 +1922,89 @@ static void movie_spans(const uint8_t *b, size_t from, size_t to, struct spans *
 		n = fzn_mp4_box_size_get(v);
 		if (n > 8u + 4u && n <= 1024u && n - 4u <= to - at)
 			span_add(s, at + 4u, n - 8u);
+	}
+}
+
+/* AN EBML NUMBER at `at` (RFC 8794 4): its length in bytes, 0 where none
+ * stands there or it would run past `len`. An element's id keeps its length's
+ * mark, as the ids are written; a size does not, and one of all ones -- a size
+ * not known -- is no size here. */
+static size_t ebml_number(const uint8_t *b, size_t len, size_t at, int id, uint64_t *value)
+{
+	size_t n = 1u, i;
+	uint8_t mark = 0x80u;
+	uint64_t v;
+
+	if (at >= len || !b[at])
+		return 0;
+	while (!(b[at] & mark)) {
+		mark >>= 1;
+		n++;
+	}
+	if (n > 8u || n > len - at)
+		return 0;
+	v = id ? b[at] : (uint64_t)(b[at] & (mark - 1u));
+	for (i = 1; i < n; i++)
+		v = v << 8 | b[at + i];
+	if (!id && v == (n == 8u ? (1ull << 56) - 1u : (1ull << (7u * n)) - 1u))
+		return 0;
+	*value = v;
+	return n;
+}
+
+/* MATROSKA'S PLACE, a WebM's too: a SimpleTag (0x67C8) whose TagName (0x45A3)
+ * says where -- LOCATION, as FFmpeg writes a phone's ISO 6709 when it copies a
+ * movie into Matroska, RECORDING_LOCATION, a city, a country, GPS -- its
+ * TagString (0x4487) or TagBinary (0x4485) written over. Each found by its id
+ * wherever it stands, the tags standing after the clusters as often as
+ * before; and taken only where its children fill it exactly and it has a
+ * name, which four bytes of a picture by chance do not. */
+static void matroska_spans(const uint8_t *b, size_t len, struct spans *s)
+{
+	static const char *const PLACE[] = { "LOCATION", "GPS", "COORDINATES", "CITY", "COUNTRY" };
+	size_t at;
+
+	for (at = 0; (at = find_bytes(b, len, at, "\x67\xC8", 2u)) < len; at += 2u) {
+		uint64_t size, id, n;
+		size_t k = ebml_number(b, len, at + 2u, 0, &size), body, end, c, name = 0, name_len = 0, value = 0,
+		       value_len = 0, i, j;
+
+		if (!k || size > (1u << 16) || size > len - (at + 2u + k))
+			continue;
+		body = at + 2u + k;
+		end = body + (size_t)size;
+		for (c = body; c < end; c += (size_t)n) {
+			size_t a = ebml_number(b, end, c, 1, &id), z = a ? ebml_number(b, end, c + a, 0, &n) : 0;
+
+			if (!a || !z || n > end - (c + a + z))
+				break;
+			c += a + z;
+			if (id == 0x45A3u) {
+				name = c;
+				name_len = (size_t)n;
+			} else if (id == 0x4487u || id == 0x4485u) {
+				value = c;
+				value_len = (size_t)n;
+			}
+		}
+		if (c != end || !name_len || !value_len)
+			continue;
+		for (i = 0; i < sizeof(PLACE) / sizeof(PLACE[0]); i++) {
+			const size_t want = strlen(PLACE[i]);
+
+			for (j = 0; j + want <= name_len; j++) {
+				size_t q = 0;
+
+				while (q < want && (b[name + j + q] & 0xDFu) == (uint8_t)PLACE[i][q])
+					q++;
+				if (q == want)
+					break;
+			}
+			if (j + want <= name_len) {
+				span_add(s, value, value_len);
+				break;
+			}
+		}
 	}
 }
 
@@ -1891,9 +2072,13 @@ size_t fzn_media_place_spans(const uint8_t *b, size_t len, fzn_media_span_t *out
 			tiff_spans(b, 0, len, &s);
 		exif_spans(b, len, &s);
 		xmp_spans(b, len, &s);
+		if (b[0] == 0xFFu)
+			iptc_spans(b, len, &s);
 	} else if (memcmp(b + 4, "ftyp", 4) == 0 || memcmp(b + 4, "moov", 4) == 0 || memcmp(b + 4, "wide", 4) == 0
 	           || memcmp(b + 4, "mdat", 4) == 0) {
 		boxes_spans(b, len, &s);
+	} else if (memcmp(b, "\x1A\x45\xDF\xA3", 4) == 0) {
+		matroska_spans(b, len, &s);
 	}
 	return s.looked > LOOKED_MAX ? SIZE_MAX : s.n;
 }

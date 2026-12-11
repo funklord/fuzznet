@@ -15,7 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/mman.h> /* a file looked through for where it was taken */
 #include <sys/stat.h>
+#include <fcntl.h>
 #ifndef _WIN32
 #include <glob.h> /* a pattern a shell did not expand; Windows has no glob */
 #include <termios.h> /* a password typed and not shown */
@@ -40,6 +42,7 @@
 #include "../hex/hex.h"
 #include "../local/rpc_err.h"
 #include "../location/location.h" /* location-record builds a fix */
+#include "../media/tags.h"         /* where a picture or a video says it was taken */
 #include "../search/filter.h"     /* a search as typed, sec 1588 */
 
 /* THE PROGRAM THIS IS RUN AS, its face: whose name every message opens
@@ -1543,6 +1546,73 @@ static int do_library_duplicates(void) {
 /* To a peer by --to, or to a group by --to-group (the word notes-share and
  * blob-share use), as the window sends one to either: the node grants the
  * file to whoever the line goes to. */
+/* WHAT IS SENT SAYS NOTHING OF WHERE (sec 1773, as the window sends since sec
+ * 1779): a copy of `path` with what says where written over in zeroes, its
+ * name into `copy`; `copy` left empty where the file says nothing of where, or
+ * is not one this can read, which the node then says. Staged where the
+ * window stages, the user's cache, no more readable than the file it came
+ * from, and removed by the caller once the node has it. 0, or 1 with why said:
+ * what cannot be taken out is not sent. */
+#define CLI_PLACE_SPANS 64u
+static int placeless_copy(const char *path, char *copy, size_t cap) {
+	copy[0] = '\0';
+	struct stat st;
+	const int in = open(path, O_RDONLY | O_CLOEXEC);
+	if (in < 0) return 0;
+	if (fstat(in, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 12 || (uint64_t)st.st_size > SIZE_MAX) {
+		close(in);
+		return 0;
+	}
+	const size_t len = (size_t)st.st_size;
+	uint8_t *b = mmap(NULL, len, PROT_READ, MAP_PRIVATE, in, 0);
+	close(in);
+	if (b == MAP_FAILED) {
+		say("%s could not be read for where it was taken, so it was not sent\n", path);
+		return 1;
+	}
+	fzn_media_span_t span[CLI_PLACE_SPANS];
+	const size_t n = fzn_media_place_spans(b, len, span, CLI_PLACE_SPANS);
+	int ok = n <= CLI_PLACE_SPANS, out = -1;
+	if (n && ok) {
+		const char *cache = getenv("XDG_CACHE_HOME"), *home = getenv("HOME"), *tmp = getenv("TMPDIR");
+		char dir[PATH_MAX];
+		int w = cache && cache[0] == '/' ? snprintf(dir, sizeof dir, "%s/fuzznet", cache)
+		        : home && home[0] == '/' ? snprintf(dir, sizeof dir, "%s/.cache/fuzznet", home)
+		                                 : snprintf(dir, sizeof dir, "%s", tmp && tmp[0] == '/' ? tmp : "/tmp");
+		if (w > 0 && (size_t)w < sizeof dir && (cache || home)) {
+			char parent[PATH_MAX];
+			snprintf(parent, sizeof parent, "%s", dir);
+			char *slash = strrchr(parent, '/');
+			if (slash && slash != parent) *slash = '\0', (void)mkdir(parent, 0700);
+			(void)mkdir(dir, 0700);
+		}
+		w = w > 0 && (size_t)w < sizeof dir ? snprintf(copy, cap, "%s/send-XXXXXX", dir) : -1;
+		ok = w > 0 && (size_t)w < cap && (out = mkstemp(copy)) >= 0 && fchmod(out, st.st_mode & 0644) == 0;
+		for (size_t at = 0; ok && at < len;) {
+			const ssize_t put = write(out, b + at, len - at < (1u << 20) ? len - at : (1u << 20));
+			ok = put > 0;
+			at += ok ? (size_t)put : 0u;
+		}
+		static const uint8_t zeroes[4096];
+		for (size_t i = 0; ok && i < n; i++)
+			for (size_t at = 0; ok && at < span[i].len;) {
+				const size_t k = span[i].len - at < sizeof zeroes ? span[i].len - at : sizeof zeroes;
+				ok = pwrite(out, zeroes, k, (off_t)(span[i].at + at)) == (ssize_t)k;
+				at += k;
+			}
+		if (out >= 0 && close(out) != 0) ok = 0;
+		if (!ok && out >= 0) (void)unlink(copy);
+	}
+	munmap(b, len);
+	if (!ok) {
+		copy[0] = '\0';
+		say("where %s was taken could not be taken out of it, so it was not sent\n", path);
+		return 1;
+	}
+	if (!n) copy[0] = '\0';
+	return 0;
+}
+
 static int do_file_send(const char *to, const char *group, const char *path) {
 	if (!to == !group || !path) {
 		say("file-send requires --to NAME or --to-group NAME, and --file PATH\n");
@@ -1555,7 +1625,12 @@ static int do_file_send(const char *to, const char *group, const char *path) {
 		return 1;
 	}
 	static fzn_rpc_blob_add_resp_t added;
-	if (fzn_rpc_blob_add(&g_call, path, strlen(path), FZN_RPC_BLOB_TIER_PRIVATE, &added) != FZN_RPC_OK) {
+	char clean[PATH_MAX];
+	if (placeless_copy(path, clean, sizeof clean)) return 1;
+	const char *from = clean[0] ? clean : path;
+	const int stored = fzn_rpc_blob_add(&g_call, from, strlen(from), FZN_RPC_BLOB_TIER_PRIVATE, &added);
+	if (clean[0]) (void)unlink(clean);
+	if (stored != FZN_RPC_OK) {
 		say("could not store %s\n", path);
 		return 1;
 	}
@@ -1595,8 +1670,8 @@ static int do_file_send(const char *to, const char *group, const char *path) {
 	const int rc = fzn_rpc_message_attach(&g_call, to, strlen(to), is_group, added.root, ref.name, ref.name_len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
-	printf("sent %s (%llu bytes) to %s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
-	       is_group ? "the group " : "", to);
+	printf("sent %s (%llu bytes) to %s%s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
+	       is_group ? "the group " : "", to, clean[0] ? ", without where it was taken" : "");
 	return 0;
 }
 

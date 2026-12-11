@@ -208,6 +208,18 @@ static unsigned by_ranges(const uint8_t *b, size_t len)
 	return !well_formed(&t);
 }
 
+/* `what` in `b`, or NULL. */
+static const uint8_t *find(const uint8_t *b, size_t len, const char *what)
+{
+	const size_t n = strlen(what);
+	size_t at;
+
+	for (at = 0; at + n <= len; at++)
+		if (memcmp(b + at, what, n) == 0)
+			return b + at;
+	return NULL;
+}
+
 int main(void)
 {
 	static const char *files[] = { "media/test/fixture/v24.mp3", "media/test/fixture/v23.mp3",
@@ -533,6 +545,12 @@ int main(void)
 				memcpy(slow + 10u + k * 12u, "\x25\x88\4\0\1\0\0\0\x08\0\0\0", 12);
 			CHECK(fzn_media_place_spans(slow, all, span, 32u) > 32u && clock() - begun < CLOCKS_PER_SEC,
 			      "a photograph made to be slow was looked all through, or taken for clean");
+			/* AND EACH ENTRY ITS EXIF DIRECTORY, for a maker's block, sec 1779. */
+			for (k = 0; k < many; k++)
+				memcpy(slow + 10u + k * 12u, "\x69\x87\4\0\1\0\0\0\x08\0\0\0", 12);
+			begun = clock();
+			CHECK(fzn_media_place_spans(slow, all, span, 32u) > 32u && clock() - begun < CLOCKS_PER_SEC,
+			      "a photograph made to be slow by its EXIF directory was looked all through, or taken for clean");
 			free(slow);
 		}
 		memset(made, 0, 4096u);
@@ -570,6 +588,80 @@ int main(void)
 		CHECK(!odd, "of a mangled photograph a span lies past it");
 		free(photo);
 		free(made);
+	}
+
+	/* THE PLACE WHERE A FILE KEEPS IT IN ITS OWN WAY, sec 1779: a maker's block,
+	 * IPTC's city in a JPEG, an XMP packet naming a city in words, and a
+	 * Matroska tag as FFmpeg writes a phone's place into one; each mangled, no
+	 * span past its file. */
+	{
+		/* A TIFF: IFD0 naming the EXIF directory at 26, whose one entry is a
+		 * maker's block of 20 bytes at 44. */
+		static const uint8_t MAKER[] = "II*\0\x08\0\0\0"
+		                               "\x01\0" "\x69\x87\x04\0\x01\0\0\0\x1a\0\0\0" "\0\0\0\0"
+		                               "\x01\0" "\x7c\x92\x07\0\x14\0\0\0\x2c\0\0\0" "\0\0\0\0"
+		                               "Panasonic\0Stockholm\0";
+		static const uint8_t IPTC[] = "\xff\xd8\xff\xed\0\x34" "Photoshop 3.0\0" "8BIM\x04\x04\0\0\0\0\0\x18"
+		                              "\x1c\x02\x5a\0\x09" "Stockholm" "\x1c\x02\x78\0\x05" "hello"
+		                              "\xff\xda\0\x02\xff\xd9";
+		static const char CITY[] = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><r photoshop:City='Stockholm'/></x:xmpmeta>";
+		fzn_media_span_t span[32];
+		uint8_t jpeg[256];
+		size_t n, size = 0, k, odd = 0;
+		uint8_t *mkv = slurp("media/test/fixture/video_place.mkv", &size), *plain;
+		size_t plain_size = 0;
+
+		if (!mkv || !(plain = slurp("media/test/fixture/video_plain.mkv", &plain_size)))
+			return 2;
+		n = fzn_media_place_spans(MAKER, sizeof(MAKER) - 1u, span, 32u);
+		CHECK(n == 1u && span[0].at == 44u && span[0].len == 20u, "a maker's block was not found, whole");
+		memset(jpeg, 0, sizeof(jpeg));
+		memcpy(jpeg, "\xff\xd8\xff\xe1\0\0Exif\0\0", 12);
+		memcpy(jpeg + 12, MAKER, sizeof(MAKER) - 1u);
+		n = fzn_media_place_spans(jpeg, sizeof(jpeg), span, 32u);
+		CHECK(n == 1u && span[0].at == 12u + 44u && span[0].len == 20u, "a maker's block in a JPEG was not found");
+		n = fzn_media_place_spans(IPTC, sizeof(IPTC) - 1u, span, 32u);
+		CHECK(n == 1u && span[0].len == 9u && !memcmp(IPTC + span[0].at, "Stockholm", 9),
+		      "IPTC's city was not found, or its caption was taken with it");
+		memset(jpeg, 0, sizeof(jpeg));
+		memcpy(jpeg, "\xff\xd8\xff\xe1", 4);
+		memcpy(jpeg + 40, CITY, sizeof(CITY) - 1u);
+		CHECK(fzn_media_place_spans(jpeg, sizeof(jpeg), span, 32u) == 1u && span[0].at == 40u,
+		      "an XMP packet naming a city in words was not found");
+		n = fzn_media_place_spans(mkv, size, span, 32u);
+		for (k = 0; k < n && k < 32u; k++)
+			memset(mkv + span[k].at, 0, span[k].len);
+		CHECK(n == 1u && find(mkv, size, "+59.3293") == NULL && find(mkv, size, "ENCODER") != NULL,
+		      "a Matroska video still says where it was taken, or says less else");
+		CHECK(fzn_media_place_spans(mkv, size, NULL, 0) <= n && fzn_media_place_spans(plain, plain_size, NULL, 0) == 0,
+		      "a Matroska video that says nothing of where was found to");
+		free(mkv);
+		mkv = slurp("media/test/fixture/video_place.mkv", &size);
+		if (!mkv)
+			return 2;
+		for (k = 0; k < 15000u; k++) {
+			const uint8_t *from = k % 3u == 0 ? MAKER : k % 3u == 1 ? IPTC : mkv;
+			const size_t all = k % 3u == 0 ? sizeof(MAKER) - 1u : k % 3u == 1 ? sizeof(IPTC) - 1u : size;
+			size_t len_, m;
+			uint8_t *exact;
+
+			rng = rng * 1103515245u + 12345u;
+			len_ = 12u + (rng >> 5) % (all - 12u);
+			if (!(exact = malloc(len_)))
+				return 2;
+			memcpy(exact, from, len_);
+			for (m = 0; m < 1u + (k & 3u); m++) {
+				rng = rng * 1103515245u + 12345u;
+				exact[(rng >> 8) % len_] = (uint8_t)(rng >> 3);
+			}
+			n = fzn_media_place_spans(exact, len_, span, 32u);
+			free(exact);
+			for (m = 0; m < n && m < 32u; m++)
+				odd += span[m].at > len_ || span[m].len > len_ - span[m].at;
+		}
+		CHECK(!odd, "of a mangled maker's block, IPTC or Matroska a span lies past it");
+		free(mkv);
+		free(plain);
 	}
 
 	/* Nothing a catalogue reads. */

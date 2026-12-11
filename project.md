@@ -88532,7 +88532,8 @@ came. To tell somebody where one is, there is sharing one's location.
 **Rejected:** asking each time, which is a question about metadata put to somebody
 sending a picture; and a setting to send the place, which nobody has wanted.
 
-**Left:** a maker's own block inside EXIF, and Matroska video, are not read.
+**Left:** a maker's own block inside EXIF, and Matroska video, are not read. *Closed by
+sec 1779, with IPTC's place, XMP naming a place in words, and the command line's sending.*
 
 **Tests:** `tags_test` (55), `conversation_view_test` (223), `share_view_test` (22).
 Sabotage: seven entries.
@@ -88669,3 +88670,41 @@ empties, and does not call this.
 pages say, at its pitch, its start where the tone began; stopped by its answer and by the
 flag; cut short and with a byte changed, heard to the damage; a stereo head heard as mono;
 what is no voice message refused. Sabotage: four entries.
+
+## 1779. Where a file says it was taken, in its own ways, and from the command line, 2026-12-11 {#placeless-more}
+
+Sec 1773 took a picture's GPS and a video's ISO 6709 out of what is sent, and left two ways a
+file says where it was taken, which were then sent as they were. Looking at them found two
+more of the same shape, and a way of sending that took nothing out at all.
+
+Status:  settled 2026-12-11
+Decides: placeless-more
+
+- **A maker's own block** (EXIF's MakerNote, 0x927C in the EXIF directory) is written over
+  whole. Each maker lays it out in its own way, and some put the place in it in words: a
+  Panasonic's city and landmark, a Nikon's place name. Nothing that shows a picture reads it,
+  and one maker's layout read here would leave the next maker's.
+- **Matroska and WebM**: a SimpleTag whose name says LOCATION, RECORDING_LOCATION, a city, a
+  country, GPS or coordinates has its value written over. FFmpeg writes a phone's ISO 6709
+  there as LOCATION when it copies a movie into Matroska. A tag is taken only where its
+  children fill it exactly and it has a name, so four bytes of a picture that happen to read
+  as its id are left alone; the file still opens, its frames decode, and LOCATION reads empty.
+- **IPTC's place in a JPEG** (Photoshop's APP13, IIM 2:26, 2:27 and 2:90 to 2:101): the
+  location's code and name, city, sub-location, state and country, and not its caption or its
+  photographer.
+- **An XMP packet naming a place in words**, as well as by GPS: Adobe's city, state and
+  country, IPTC Core's location and country code, IPTC Extension's location created and shown.
+- **`file-send` from the command line sends a copy without the place** too, as the window does,
+  staged in the user's cache as the window stages, no more readable than the file it came from,
+  and removed once the node has it. It says "without where it was taken". What cannot be
+  cleaned is not sent. It does not make a photograph smaller: that needs a decoder, and the
+  command line has none.
+
+**Rejected:** reading each maker's layout to take out only its place. There are dozens, they
+change by model, and a miss sends the place.
+
+**Tests:** `tags_test` (64): a maker's block bare and in a JPEG, IPTC's city without its
+caption, XMP naming a city, a Matroska video made by FFmpeg and one without a place, each
+mangled 5000 ways with no span past its file. `live_node_cli` j: a photograph sent from the
+command line is kept by the node with only its place zeroed, and no copy is left. Sabotage:
+seven entries.

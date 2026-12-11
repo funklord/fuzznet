@@ -6471,8 +6471,11 @@ NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $
 # A VOICE MESSAGE READ AND HEARD, sec 1778: a terminal client plays one with
 # these, the reader alone needing nothing, the decoder FFmpeg, which only a
 # program that calls it links -- FZN_CLIENT_VOICE_LIBS in `client-flags`.
-VOICE_CLIENT_OBJS := $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/media/voice_decode.o \
+MEDIA_CLIENT_OBJS := $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/media/voice_decode.o \
                      $(BUILD_DIR)/wire/generated/ogg.o
+# AND WHAT A FILE SAYS OF WHERE IT WAS TAKEN, sec 1779: `file-send` sends a
+# copy without it, as the window does.
+MEDIA_CLIENT_OBJS += $(MEDIA_TAGS_OBJS)
 CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/contact/contact.o \
                     $(BUILD_DIR)/wire/generated/fix_row.o $(BUILD_DIR)/chain/chain.o \
@@ -6489,7 +6492,7 @@ CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/wire/generated/record_row.o \
                     $(BUILD_DIR)/wire/generated/revocation_record.o $(BUILD_DIR)/state/scope.o \
                     $(BUILD_DIR)/wire/generated/setting_record.o \
-                    $(NODE_CLI_OBJS) $(PNG_OBJS) $(VOICE_CLIENT_OBJS)
+                    $(NODE_CLI_OBJS) $(PNG_OBJS) $(MEDIA_CLIENT_OBJS)
 $(BUILD_DIR)/libfuzznet-client.a: $(RPC_LINK_OBJS) $(CLIENT_LIB_EXTRA) $(MONO_OBJS) $(FLOG_OBJS)
 	@mkdir -p $(dir $@)
 	@rm -f $@

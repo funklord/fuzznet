@@ -21,6 +21,9 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
     i  `message-mute` and `-unmute` by a contact's name and a group's, and by
        the key `message-muted` lists them with; a name nobody has refused, and
        one two contacts share (sec 1766)
+    j  `file-send` of a photograph that says where it was taken sends a copy
+       with only that zeroed, and leaves no copy behind; one that says nothing
+       of where goes as it is (sec 1779)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -216,6 +219,41 @@ def main(argv):
 				if cli(prog, ["message-muted"] + at).stdout.split() != ["carol", "key=" + other[:48]]:
 					raise failed("i: the one of two named by its key was not the one muted")
 			print("livecheck: i: muted and unmuted by name and by key, a shared name refused")
+
+			# j: A PHOTOGRAPH SENT FROM THE COMMAND LINE SAYS NOTHING OF WHERE (sec
+			# 1779, as the window since sec 1773): the copy the node keeps for the
+			# line is the photograph with its place written over, and nothing
+			# else changed; one that says nothing of where goes as it is.
+			here = os.path.dirname(os.path.abspath(__file__))
+			photo = os.path.join(here, "..", "media", "test", "fixture", "photo.jpg")
+			plain = os.path.join(here, "..", "media", "test", "fixture", "plain.jpg")
+			cache = os.path.join(scratch, "cache")
+			sent_env = dict(os.environ, XDG_CACHE_HOME=cache)
+			r = cli(prog, ["file-send", "--to", other, "--file", photo] + at, env=sent_env)
+			if "without where it was taken" not in r.stdout:
+				raise failed("j: a photograph that says where was sent as %r" % r.stdout)
+			if os.path.isdir(os.path.join(cache, "fuzznet")) and os.listdir(os.path.join(cache, "fuzznet")):
+				raise failed("j: the copy sent was left in the cache")
+			r = cli(prog, ["file-send", "--to", other, "--file", plain] + at, env=sent_env)
+			if "without where" in r.stdout:
+				raise failed("j: a photograph saying nothing of where was said to be cleaned")
+			refs = [ln[ln.index("fzn:file/"):] for ln in cli(prog, ["inbox", "--peer", other] + at).stdout.splitlines()
+			        if "fzn:file/" in ln and "photo.jpg" in ln]
+			if not refs:
+				raise failed("j: the photograph's line was not in the conversation")
+			root, key = refs[0][len("fzn:file/"):].split("/")[:2]
+			out = os.path.join(scratch, "as-sent.jpg")
+			cli(prog, ["blob-export", "--root", root, "--key", key, "--out", out] + at)
+			with open(photo, "rb") as f:
+				was = f.read()
+			with open(out, "rb") as f:
+				went = f.read()
+			changed = [i for i in range(len(was)) if i < len(went) and was[i] != went[i]]
+			if len(went) != len(was) or not changed or any(went[i] for i in changed) \
+			   or was.find(b"GPS") != went.find(b"GPS"):
+				raise failed("j: what went is not the photograph with only its place zeroed "
+				             "(%d of %d bytes, %d changed)" % (len(went), len(was), len(changed)))
+			print("livecheck: j: a photograph sent from the command line went without where it was taken")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:
