@@ -139,6 +139,18 @@ public:
 	 * line taken back. What row `row` offers, and one of them done. */
 	QStringList line_actions(int row);
 	bool line_act(int row, const QString &action);
+	/* A LINE COPIED, AND SENT ON, sec 1765: its words alone to the clipboard,
+	 * and the line itself -- words, a sticker, a file this host has whole -- to
+	 * another conversation, without what it answered, which those there never
+	 * saw. `forward_to` is where it may go: every contact by name, then every
+	 * group as `@NAME`, less the one shown. A LINK in its words is opened by the
+	 * host's `open`, or by the desktop; only http and https, and the menu says
+	 * whose it is, as the words around one need not. */
+	QString line_words(int row) const;
+	QStringList forward_to();
+	bool forward(int row, const QString &conversation);
+	QString line_link(int row) const;
+	void on_open_link(std::function<bool(const QString &url)> open);
 
 	/* The clock, seconds since 1970, for the times shown; 0 reads the
 	 * system's. */
@@ -297,6 +309,7 @@ private:
 	/* A PHONE HELD SIDEWAYS, sec 1762: so little height that the title and the
 	 * suggested stickers give way to the lines and the one being written. */
 	bool m_low = false;
+	std::function<bool(const QString &)> m_open_link;
 	int save_step();
 	void save_stopped();
 	/* The open conversation's newest line, as last shown: its id and

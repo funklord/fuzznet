@@ -40,6 +40,10 @@ extern "C" {
 #include <QHash>
 #include <QMenu>
 #include <QApplication>
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QRegularExpression>
+#include <QUrl>
 #include <QMouseEvent>
 #include <QMap>
 #include <QVector>
@@ -81,6 +85,9 @@ extern "C" {
 #define ROLE_UNSENT (Qt::UserRole + 8)
 /* A STICKER'S WORDS, the sender's, for a message or name sticker (sec 1295). */
 #define ROLE_STICKER_TEXT (Qt::UserRole + 9)
+/* WHAT A LINE IS, sec 1765, as it was sent but for what it answers: to copy or
+ * send on. Empty for one taken back. */
+#define ROLE_RAW (Qt::UserRole + 42)
 
 /* A STICKER IN THE LOG, sec 1295: its main rendition at this many pixels
  * across, where the 64 px thumbnail read as an icon beside a line. */
@@ -335,6 +342,18 @@ struct about_lines {
 	QHash<QByteArray, QString> words;
 	QHash<QByteArray, QHash<QByteArray, QByteArray>> reactions;
 };
+
+static QByteArray raw_of(const fzn_rpc_inbox_entry_t *l)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t at = 0;
+
+	if (l->state == FZN_RPC_LINE_UNSENT)
+		return QByteArray();
+	if (!fzn_message_reply_parse(l->text, l->text_len, id, &at))
+		at = 0;
+	return QByteArray(l->text + at, (int)(l->text_len - at));
+}
 
 static QByteArray id_of(const fzn_rpc_inbox_entry_t *l)
 {
@@ -753,6 +772,7 @@ static bool group_lines(fzn_gui_rpc *rpc, const QString &group, QListWidget *lis
 		item->setData(ROLE_AT, (qulonglong)l->stime);
 		item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
 		item->setData(ROLE_FILE, file_of(l->text, l->text_len));
+		item->setData(ROLE_RAW, raw_of(l));
 		item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
 		item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
 		item->setData(ROLE_IN, !l->outgoing);
@@ -1035,6 +1055,7 @@ bool fzn_conversation_view::fill_lines()
 		                 + state_words(l));
 		item->setData(ROLE_ID, id_of(l));
 		item->setData(ROLE_FILE, file_of(l->text, l->text_len));
+		item->setData(ROLE_RAW, raw_of(l));
 		item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
 		item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
 		item->setData(ROLE_IN, !l->outgoing);
@@ -1473,9 +1494,104 @@ QStringList fzn_conversation_view::line_actions(int row)
 			out << react_words(r);
 		out << tr("Take back your reaction");
 	}
+	if (!line_words(row).isEmpty())
+		out << tr("Copy");
+	const QString link = line_link(row);
+	if (!link.isEmpty())
+		out << tr("Open %1").arg(QUrl(link).host());
+	if (!item->data(ROLE_RAW).toByteArray().isEmpty())
+		out << tr("Forward");
 	if (may_unsend(item))
 		out << tr("Unsend");
 	return out;
+}
+
+QString fzn_conversation_view::line_words(int row) const
+{
+	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+
+	/* A FILE AND A STICKER have a reference and no words of their own. */
+	return !item || !item->data(ROLE_FILE).toByteArray().isEmpty() || !item->data(ROLE_STICKER).toByteArray().isEmpty()
+	               ? QString()
+	               : QString::fromUtf8(item->data(ROLE_RAW).toByteArray());
+}
+
+QString fzn_conversation_view::line_link(int row) const
+{
+	static const QRegularExpression LINK(QStringLiteral("\\bhttps?://[^\\s<>\"]+"),
+	                                     QRegularExpression::CaseInsensitiveOption);
+	QString at = LINK.match(line_words(row)).captured();
+
+	/* THE SENTENCE'S OWN END is no part of it. */
+	while (!at.isEmpty() && QStringLiteral(".,;:!?)'").contains(at.back()))
+		at.chop(1);
+	const QUrl url(at, QUrl::StrictMode);
+	/* NAMED IN THE MENU BY WHERE IT GOES: one with a user before its host is
+	 * written to be read as another. */
+	return url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() ? at : QString();
+}
+
+void fzn_conversation_view::on_open_link(std::function<bool(const QString &url)> open)
+{
+	m_open_link = std::move(open);
+}
+
+QStringList fzn_conversation_view::forward_to()
+{
+	fzn_rpc_peer_list_resp_t peers;
+	fzn_rpc_group_list_resp_t groups;
+	QStringList out, named;
+
+	memset(&peers, 0, sizeof peers);
+	memset(&groups, 0, sizeof groups);
+	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (size_t i = 0; i < peers.count; i++)
+			out << QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len);
+	free(peers.entries);
+	if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
+		for (size_t i = 0; i < groups.count; i++)
+			named << QLatin1Char('@') + QString::fromUtf8(groups.entries[i].name, (int)groups.entries[i].name_len);
+	fzn_rpc_group_list_release(&groups);
+	out.sort(Qt::CaseInsensitive);
+	named.sort(Qt::CaseInsensitive);
+	out += named;
+	out.removeAll(m_contact);
+	out.removeAll(QString());
+	return out;
+}
+
+bool fzn_conversation_view::forward(int row, const QString &conversation)
+{
+	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+	const QByteArray raw = item ? item->data(ROLE_RAW).toByteArray() : QByteArray();
+	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
+
+	if (raw.isEmpty() || conversation.isEmpty())
+		return false;
+	if (!ref.isEmpty()) {
+		const bool group = conversation.startsWith(QLatin1Char('@'));
+		const QByteArray to = (group ? conversation.mid(1) : conversation).toUtf8(), name = ref.mid(72);
+		fzn_rpc_blob_status_resp_t st;
+
+		/* THE FILE GOES FROM HERE: its sender gave it to this conversation and
+		 * to no other, so a reference alone would be one nobody may follow. */
+		memset(&st, 0, sizeof st);
+		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) != FZN_RPC_OK || !st.known
+		    || !st.complete) {
+			m_notice->say(tr("Get the file first: it is sent on from here."));
+			return false;
+		}
+		if (fzn_rpc_message_attach(&m_rpc->c, to.constData(), (size_t)to.size(), group ? 1 : 0,
+		                           (const uint8_t *)ref.constData(), name.constData(), (size_t)name.size())
+		    != FZN_RPC_OK) {
+			m_notice->say(failed_words(m_rpc));
+			return false;
+		}
+	} else if (!send_line_to(conversation, raw)) {
+		return false;
+	}
+	m_notice->say(tr("Sent on to %1.").arg(conversation));
+	return true;
 }
 
 bool fzn_conversation_view::line_act(int row, const QString &action)
@@ -1500,6 +1616,30 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return react(id, QString());
 	if (action == tr("Unsend"))
 		return unsend(id);
+	if (action == tr("Copy")) {
+		QApplication::clipboard()->setText(line_words(row));
+		m_notice->say(tr("Copied."));
+		return true;
+	}
+	if (action == tr("Forward")) {
+		QMenu menu(m_lines);
+		for (const QString &to : forward_to())
+			menu.addAction(QString(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
+		if (menu.isEmpty()) {
+			m_notice->say(tr("There is nobody else to send it to."));
+			return false;
+		}
+		const QAction *chosen = fzn_menu_exec(&menu, m_lines,
+		                                      m_lines->viewport()->mapToGlobal(m_lines->visualItemRect(item).topLeft()));
+		return chosen && forward(row, chosen->data().toString());
+	}
+	if (action == tr("Open %1").arg(QUrl(line_link(row)).host())) {
+		const QString link = line_link(row);
+		if (m_open_link ? m_open_link(link) : QDesktopServices::openUrl(QUrl(link, QUrl::StrictMode)))
+			return true;
+		m_notice->say(tr("Nothing here opens a link."));
+		return false;
+	}
 	for (const QString &r : reactions())
 		if (action == react_words(r))
 			return react(id, r);

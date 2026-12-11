@@ -18,6 +18,7 @@
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
+#include <QClipboard>
 #include <QInputMethodQueryEvent>
 #include <QLineEdit>
 #include <QThread>
@@ -106,6 +107,8 @@ static bool settled(fzn_conversation_view &v, bool begun)
 	settle(v);
 	return begun;
 }
+
+static int forwarding;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -337,6 +340,16 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "fzn:react/" ID2 "%%20\xf0\x9f\x91\x8d " BOB ",gil," ID2 ",out,delivered,"
 		                        "1700005800000,1700005800000,1,fzn:reply/" ID1 "%%20the%%20usual%%20place " BOB
 		                        ",gil," ID1 ",in,read,1700005700000,1700005700000,1,where%%20shall%%20we%%20eat\n");
+	/* LIA'S LINKS, sec 1765: one that says whose it is not, and one plain. */
+	if (!strcmp(line, "list message lia 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",lia," ID2 ",in,-,1700005900000,1700005900000,1,"
+		                        "https://bank.example@evil.example/ " BOB ",lia," ID1 ",in,-,1700005800000,"
+		                        "1700005800000,1,(see%%20https://example.org/a?b=1%%2cc%%26d).%%20soon\n");
+	if (!strcmp(line, "list contact 0") && forwarding)
+		return (size_t)snprintf(reply, cap, "ok 2 0 gil," BOB " bo%%26b," BOB "\n");
+	if (!strncmp(line, "list group", 10) && forwarding)
+		return (size_t)snprintf(reply, cap, "ok 1 0 family," ID1 ID1 ",1,3,9\n");
 	/* HAL TOOK A LINE BACK, AND THIS USER SENT ONE 100 s AGO (sec 1284),
 	 * with unsend on here. */
 	if (!strcmp(line, "list message hal 0"))
@@ -1401,6 +1414,56 @@ int main(int argc, char **argv)
 		}
 		draft_refused = 0;
 		draft_rows.clear();
+	}
+
+	/* COPIED, SENT ON, AND A LINK FOLLOWED, sec 1765. */
+	{
+		fzn_conversation_view f(node, nullptr);
+		QString opened;
+
+		f.on_open_link([&opened](const QString &url) {
+			opened = url;
+			return true;
+		});
+		forwarding = 1;
+		CHECK(f.open("gil") && f.line_words(1) == "the usual place"
+		              && f.line_actions(1).contains("Copy") && f.line_act(1, "Copy")
+		              && QApplication::clipboard()->text() == "the usual place",
+		      "a reply's own words were not what was copied");
+		const QStringList to = f.forward_to();
+		CHECK(!to.contains("gil") && to.size() >= 1, "where a line may go names the conversation it is in, or nobody");
+		last_add[0] = '\0';
+		CHECK(f.line_actions(1).contains("Forward") && f.forward(1, "bob")
+		              && strstr(last_add, "add message bob ") && strstr(last_add, "the%20usual%20place")
+		              && !strstr(last_add, "fzn:reply") && f.status().startsWith("Sent on to bob"),
+		      "a line sent on went with what it answered, or not at all");
+		/* BY THE MENU, the second one, through the host's hook. */
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			return menu->actions().isEmpty() ? nullptr : menu->actions().last();
+		});
+		last_add[0] = '\0';
+		CHECK(f.line_act(1, "Forward") && strstr(last_add, "the%20usual%20place"), "Forward asked nobody where");
+		fzn_menu_set_exec(nullptr);
+
+		CHECK(f.open("lia") && f.line_link(0) == "https://example.org/a?b=1,c&d"
+		              && f.line_actions(0).contains("Open example.org") && f.line_act(0, "Open example.org")
+		              && opened == "https://example.org/a?b=1,c&d",
+		      "a link in a sentence was not opened as it is");
+		opened.clear();
+		CHECK(f.line_link(1).isEmpty() && f.line_actions(1).filter("Open").isEmpty(),
+		      "a link dressed as a bank's was offered");
+		forwarding = 0;
+
+		last_add[0] = '\0';
+		CHECK(f.open("dan") && !f.line_actions(0).contains("Copy") && f.line_actions(0).contains("Forward")
+		              && f.forward(0, "bob") && strstr(last_add, "add message bob ")
+		              && strstr(last_add, "attach " FILE_ROOT " holiday.jpg"),
+		      "a file sent on was not given from here");
+		last_add[0] = '\0';
+		CHECK(f.forward(1, "bob") && strstr(last_add, "fzn:sticker/"), "a sticker was not sent on");
+		CHECK(f.open("hal") && !f.line_actions(0).contains("Copy") && !f.line_actions(0).contains("Forward")
+		              && !f.forward(0, "bob"),
+		      "a line taken back can be copied or sent on");
 	}
 
 	CHECK(0, "deliberate");

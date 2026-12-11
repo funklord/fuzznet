@@ -88318,3 +88318,22 @@ that say the same.
 changed by this; it is written again in this user's journal only.
 
 **Tests:** `mend_test` (18), `live_identity` f. Sabotage: four entries.
+
+## 1765. A line copied, sent on, and its link opened, 2026-12-11
+
+A line's menu offered a reply, a reaction, its file and taking it back. The three
+things a person does most with what somebody wrote were not there: the address
+in it could not be copied, the photograph not passed on, the link not followed.
+
+- **Copy** takes the words alone, without what they answer or who wrote them.
+- **Forward** asks to whom -- every contact, then every group -- and sends the line
+  itself: words, a sticker or a file. A file is sent from this host, which must
+  have it whole: its sender gave it to one conversation, and the reference alone
+  would be one its new reader may not follow. What it answered does not go along,
+  and nothing says it was forwarded.
+- **Open example.org** is the first `http` or `https` link in the line, named by
+  where it goes as the words around it need not be true. One with a user before
+  its host (`https://bank.example@evil.example/`) is not offered. The host may
+  take it (`on_open_link`); otherwise the desktop does.
+
+**Tests:** `conversation_view_test` (186). Sabotage: three entries.

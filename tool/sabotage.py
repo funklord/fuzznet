@@ -2108,6 +2108,27 @@ SABOTAGES = [
 		"live_identity f only: a restored device and one asleep never meet again -- sec 1764",
 	),
 	(
+		"conversation-forward-with-its-question",
+		"gui/conversation_view.cpp",
+		"\tif (!fzn_message_reply_parse(l->text, l->text_len, id, &at))\n\t\tat = 0;\n\treturn QByteArray(",
+		"\tif (fzn_message_reply_parse(l->text, l->text_len, id, &at))\n\t\tat = 0;\n\treturn QByteArray(",
+		"a line sent on points at one its reader never had -- sec 1765",
+	),
+	(
+		"conversation-forward-ungranted",
+		"gui/conversation_view.cpp",
+		"\tif (!ref.isEmpty()) {\n\t\tconst bool group = conversation",
+		"\tif (0) {\n\t\tconst bool group = conversation",
+		"a file sent on is one its reader may not fetch -- sec 1765",
+	),
+	(
+		"conversation-link-dressed",
+		"gui/conversation_view.cpp",
+		"!url.host().isEmpty() && url.userInfo().isEmpty() ? at",
+		"!url.host().isEmpty() ? at",
+		"bank.example@evil.example is opened -- sec 1765",
+	),
+	(
 		"draft-piece-put-in-twice",
 		"node/drafts.c",
 		"\t\tif (h.text_len != from) {\n",
