@@ -2283,6 +2283,27 @@ SABOTAGES = [
 		"a relay's tables hold 700 kB on a node that has met nobody -- sec 1770",
 	),
 	(
+		"live-here-not-said-of-itself",
+		"node/daemon.c",
+		"\tif (n < MACHINE_LEN) {\n\t\t(void)unlink(path);\n\t\treturn;\n\t}\n",
+		"\tif (n) {\n\t\t(void)unlink(path);\n\t\treturn;\n\t}\n",
+		"live_here h only: a lost phone whose host is no root is voted out by half -- sec 1771",
+	),
+	(
+		"invite-here-says-anything",
+		"node/invite.c",
+		"\tif (n + 1u >= *len || !here_ok((const char *)card + *len - 1u - n, n))\n",
+		"\tif (n + 1u >= *len)\n",
+		"what a card brings is written as a setting whatever it holds -- sec 1771",
+	),
+	(
+		"invite-here-longer-than-all",
+		"node/invite.c",
+		"\tif (n + 1u >= *len || !here_ok(",
+		"\tif (!here_ok(",
+		"a length past the card is read from before it -- sec 1771",
+	),
+	(
 		"draft-piece-put-in-twice",
 		"node/drafts.c",
 		"\t\tif (h.text_len != from) {\n",

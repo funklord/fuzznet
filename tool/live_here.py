@@ -25,6 +25,9 @@ Every daemon takes the first free port of fuzznet's span, as apps do.
     g  G lets H in, and H votes G out, which goes on running: G is told
        nothing written after, and what it writes is taken by nobody, I, let
        in by H later, included
+    h  M, a computer, makes the estate, P, a phone's program, joins it by a card
+       and is no root, and P lets Q in: M, P and Q each say P and Q are one
+       machine, Q its program, and M votes both out together (sec 1771)
 
 Against a daemon with no `here`, a fails.
 
@@ -94,8 +97,8 @@ def main(argv):
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
-		dirs = {k: os.path.join(scratch, k) for k in "abclghiz"}
-		socks = {k: os.path.join(sock_dir, k) for k in "abclghiz"}
+		dirs = {k: os.path.join(scratch, k) for k in "abclghizmpq"}
+		socks = {k: os.path.join(sock_dir, k) for k in "abclghizmpq"}
 		started, runs = {}, [0]
 
 		def start(who):
@@ -301,6 +304,36 @@ def main(argv):
 				raise failed("g: a device let in after the vote serves the one voted out")
 			print("livecheck: g: the first device, voted out and still running, hears nothing more "
 			      "and is heard by nobody")
+
+			# A COMPUTER FIRST AND THEN A PHONE, the usual order.
+			for who in "ghi":
+				stop(who)
+			for who in "mpq":
+				os.mkdir(dirs[who])
+			command(run, ["--fuzznet-dir=" + dirs["m"], "--new-root"], None)
+			start("m")
+			start("p")
+			card = ask(socks["m"], "add peer %s delegable" % ask(socks["p"], "get prekey").split()[1]).split()
+			with open(path, "w") as f:
+				f.write(card[1] + "\n")
+			if not ask(socks["p"], "add join %s 127.0.0.1 %s" % (path, port("m"))).startswith("ok"):
+				raise failed("h: P did not join")
+			expect(socks["m"], "m", "set setting estate x/h 1", "ok")
+			until("h: P never joined", reads("p", "x/h", "1"))
+			start("q")
+			let_in("p", "q", " as se.vibes.q")
+			until("h: Q never joined", reads("q", "x/h", "1"))
+			p, q, m = key("p"), key("q"), key("m")
+			for who in "qpm":
+				until("h: P and Q are not one machine as %s sees it" % who, lambda: one_machine(who, (p, q)))
+			until("h: which program Q is was not said to M",
+			      lambda: ask(socks["m"], "get setting host=%s host/program" % q).endswith(" se.vibes.q"))
+			if os.path.exists(os.path.join(dirs["q"], ".here")):
+				raise failed("h: Q goes on saying it")
+			if m in ask(socks["m"], "list machine"):
+				raise failed("h: the computer is named as of the phone")
+			expect(socks["m"], "m", "revoke machine " + p, "ok 2 0")
+			print("livecheck: h: a phone that is no root lets a program in, and is voted out with it")
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			if os.environ.get("FZN_LIVE_LOGS"):

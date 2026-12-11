@@ -13695,7 +13695,7 @@ static void program_replaced(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t m
 /* A HOST LET IN HERE: named as this machine's, and a root where this one is.
  * Neither failing undoes the joining: it is a member, and the log says what
  * it was not made. */
-static void let_in_here(const uint8_t host[FZN_PUBKEY_LEN], const char *program)
+static void let_in_here(const uint8_t host[FZN_PUBKEY_LEN], const char *program, char *here, size_t cap)
 {
 	static const char HEX[] = "0123456789abcdef";
 	uint8_t machine[MACHINE_LEN], raw[MACHINE_LEN / 2u];
@@ -13714,10 +13714,13 @@ static void let_in_here(const uint8_t host[FZN_PUBKEY_LEN], const char *program)
 		                              (const uint8_t *)MACHINE_KEY, sizeof(MACHINE_KEY) - 1u, 1, machine,
 		                              sizeof(machine));
 	}
-	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)MACHINE_KEY,
-	                            sizeof(MACHINE_KEY) - 1u, 1, machine, sizeof(machine))
-	    != FZN_NODE_SETTINGS_OK)
-		say(FZN_ENTRY_WARNING, "node/invite", "the host let in here was not named as this machine's");
+	/* WRITTEN OF IT HERE where this host may, and said to it either way: one
+	 * that is no root may write nothing of another, and a phone joined by a
+	 * computer is none, so its second program stayed unnamed and a phone lost
+	 * was voted out by half (sec 1771). */
+	(void)snprintf(here, cap, "%.*s%s%s", (int)MACHINE_LEN, (const char *)machine, program[0] ? " " : "", program);
+	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)MACHINE_KEY,
+	                              sizeof(MACHINE_KEY) - 1u, 1, machine, sizeof(machine));
 	if (program[0])
 		program_replaced(host, machine, program);
 	if (running_admin->roots
@@ -13854,6 +13857,7 @@ static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
 	fzn_prekey_record_t opened;
 	fzn_invite_open_t *r;
 	size_t part, n, box_len = 0;
+	char here[FZN_INVITE_HERE_MAX + 1u] = "";
 
 	if (!peers_state || peers_state->udp_fd < 0
 	    || fzn_prekey_open(record, FZN_PREKEY_LEN_TOTAL, &opened) != FZN_PREKEY_OK)
@@ -13878,7 +13882,7 @@ static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
 			return;
 		}
 		if (!fzn_node_admin_pair_invited(running_admin, record, r->delegable, r->card,
-		                                 sizeof(r->card), &r->card_len, &why)) {
+		                                 FZN_PROVISION_MAX_LEN, &r->card_len, &why)) {
 			say(FZN_ENTRY_WARNING, "node/invite", "an invited device was not paired: %s",
 			    why ? why : "refused");
 			return;
@@ -13900,7 +13904,8 @@ static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
 			journal_arrived = 1;
 		}
 		if (r->here)
-			let_in_here(opened.host, r->program);
+			let_in_here(opened.host, r->program, here, sizeof(here));
+		r->card_len = fzn_invite_here_put(r->card, r->card_len, here);
 		say(FZN_ENTRY_NOTE, "node/invite", "%.16s joined by an invite", hex);
 		publish("member", hex);
 	}
@@ -13915,23 +13920,82 @@ static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
 static size_t join_card(const uint8_t *card, size_t card_len, const uint8_t *w_host,
                         size_t n_host, unsigned long port, char *reply, size_t cap);
 
+/* WHAT IT WAS TOLD OF ITSELF, kept over the start in place that joining is: a
+ * line of text, `MACHINE` or `MACHINE PROGRAM`, or "" for none. */
+#define HERE_NOTE "/.here"
+
+static void here_note(const char *here)
+{
+	char path[4400];
+	FILE *f;
+
+	if (!state_core_dir || (size_t)snprintf(path, sizeof(path), "%s" HERE_NOTE, state_core_dir) >= sizeof(path))
+		return;
+	(void)unlink(path);
+	if (!here[0] || !(f = fopen(path, "w")))
+		return;
+	if (fprintf(f, "%s\n", here) < 0)
+		say(FZN_ENTRY_WARNING, "node/invite", "which machine this is on was not kept");
+	(void)fclose(f);
+}
+
+/* AND SAID OF ITSELF once it is a member, each round until it took. */
+static void here_named(void)
+{
+	static const char PROGRAM[] = "host/program";
+	char path[4400], line[FZN_INVITE_HERE_MAX + 2u];
+	size_t n;
+	FILE *f;
+	int ok;
+
+	if (!state_core_dir || !contact_id
+	    || (size_t)snprintf(path, sizeof(path), "%s" HERE_NOTE, state_core_dir) >= sizeof(path)
+	    || !(f = fopen(path, "r")))
+		return;
+	ok = fgets(line, sizeof(line), f) != NULL;
+	(void)fclose(f);
+	n = ok ? strcspn(line, "\n") : 0u;
+	if (n < MACHINE_LEN) {
+		(void)unlink(path);
+		return;
+	}
+	ok = fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)MACHINE_KEY,
+	                             sizeof(MACHINE_KEY) - 1u, 1, (const uint8_t *)line, MACHINE_LEN)
+	     == FZN_NODE_SETTINGS_OK;
+	if (ok && n > MACHINE_LEN + 1u)
+		ok = fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)PROGRAM,
+		                             sizeof(PROGRAM) - 1u, 1, (const uint8_t *)line + MACHINE_LEN + 1u,
+		                             n - MACHINE_LEN - 1u)
+		     == FZN_NODE_SETTINGS_OK;
+	if (!ok)
+		return;
+	(void)unlink(path);
+	journal_pushed = 1;
+	news_round_due = 1;
+}
+
 /* THE DEVICE: the card whole. Believed only as the invite's host's: it signs a
  * card, and whoever else read the code signs none of its. */
 static void invite_card_whole(void)
 {
 	static char said[FZN_REPLY_MAX];
+	char here[FZN_INVITE_HERE_MAX + 1u];
 	fzn_provision_card_t opened;
 	fzn_prekey_record_t sponsor;
 
-	if (fzn_provision_open(invited.card.bytes, invited.card.len, &opened) != FZN_PROVISION_OK
+	if (!fzn_invite_here_take(invited.card.bytes, &invited.card.len, here)
+	    || fzn_provision_open(invited.card.bytes, invited.card.len, &opened) != FZN_PROVISION_OK
 	    || fzn_prekey_open(opened.prekey, FZN_PREKEY_LEN_TOTAL, &sponsor) != FZN_PREKEY_OK
 	    || !fzn_ct_memeq(sponsor.host, invited.invite.host, FZN_PUBKEY_LEN)) {
 		say(FZN_ENTRY_WARNING, "node/invite", "a card answering the invite is not its host's");
 		memset(&invited.card, 0, sizeof(invited.card));
 		return;
 	}
+	here_note(here);
 	(void)join_card(invited.card.bytes, invited.card.len, (const uint8_t *)invited.invite.where,
 	                invited.invite.where_len, invited.invite.port, said, sizeof(said));
+	if (!rejoin_due)
+		here_note("");
 	say(rejoin_due ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "node/invite", "joining by an invite: %s",
 	    said);
 	fzn_wipe(&invited, sizeof(invited));
@@ -34059,6 +34123,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					intro_note_silent(pulls, npulls_base, npulls);
 #endif
 					silent_round_start();
+					here_named();
 					near_probe();
 #ifdef FZN_RECORD_STORE_FILE_ON
 					/* WHAT WAS PUSHED HERE SINCE, APPLIED AND PAIRED FIRST, sec
@@ -34477,6 +34542,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						follow_estate(identity.pubkey, &state, running_roots);
 						object_round_due = 1;
 						/* WHERE IT IS, if it is a program of this machine's. */
+						here_named();
 						near_probe();
 					}
 				}

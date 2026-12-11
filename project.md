@@ -88458,3 +88458,24 @@ elsewhere. Look for `memset` beside a table's size before looking at the size.
 a build without them, as netcfgd's, does not load.
 
 **Tests:** `relay_test`; netcfgd's `make rss-node` holds the figure. Sabotage: one entry.
+
+## 1771. A phone that is no root, and its second program, 2026-12-11 {#here-said-of-itself}
+
+Sec 1758 tested a phone that made its estate. The usual order is a computer first and
+then the phone, which joins by an ordinary invite and is no root; and one that is no root
+may write nothing of another host. So a second program it let in was not named as of the
+same machine, and the phone lost was voted out by half: `revoke machine` took the one
+and left the other a member (fuzzypickles, inbox 20261211T0603Z).
+
+Status:  settled 2026-12-11
+Decides: here-said-of-itself
+
+**The one let in says it of itself**, as any host may. The machine's name and its
+program's come with its card, as a line of text after it, are kept over the start in
+place that joining is (`.here` in the state directory), and are written at its first
+round as a member. The host letting it in writes them too where it may, as before.
+
+**Left:** one installed again is still voted out only by a host with the authority, so on a
+phone that is no root the old one stays listed until a computer votes it out.
+
+**Tests:** `live_here` h, `invite_test`. Sabotage: three entries.

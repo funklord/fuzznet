@@ -121,6 +121,41 @@ static void test_exchange(void)
 	      "whole, in any order");
 
 	memset(&got, 0, sizeof(got));
+	/* WHAT GOES WITH A CARD, sec 1771: put after it, and taken off as it was. */
+	{
+		static uint8_t with[FZN_INVITE_CARD_MAX];
+		char here[FZN_INVITE_HERE_MAX + 1u], longest[FZN_INVITE_HERE_MAX + 2u];
+		static const char *const good[] = { "", "0123456789abcdef", "0123456789abcdef se.vibes.fuzz-net_2" };
+		static const char *const bad[] = { "0123456789abcde", "0123456789abcdeg", "0123456789abcdef ",
+			                           "0123456789abcdefx", "0123456789abcdef a b", "0123456789abcdef a\nb" };
+		size_t k, len;
+
+		for (k = 0; k < 3u; k++) {
+			memset(with, 7, sizeof(with));
+			len = fzn_invite_here_put(with, 100u, good[k]);
+			CHECK(len == 101u + strlen(good[k]) && fzn_invite_here_take(with, &len, here) && len == 100u
+			              && !strcmp(here, good[k]),
+			      "what is said of a host comes back, and the card's own length");
+		}
+		for (k = 0; k < 6u; k++) {
+			CHECK(!fzn_invite_here_put(with, 100u, bad[k]), "and what may not be said of one is not put");
+			memset(with, 7, 100u);
+			memcpy(with + 100, bad[k], strlen(bad[k]));
+			with[100u + strlen(bad[k])] = (uint8_t)strlen(bad[k]);
+			len = 101u + strlen(bad[k]);
+			CHECK(!fzn_invite_here_take(with, &len, here), "nor taken, however it was put");
+		}
+		memset(longest, 'a', sizeof(longest) - 1u);
+		longest[16] = ' ';
+		longest[sizeof(longest) - 1u] = '\0';
+		CHECK(!fzn_invite_here_put(with, 100u, longest) && fzn_invite_here_put(with, FZN_PROVISION_MAX_LEN, longest + 1u) == 0,
+		      "one past its bound is refused");
+		/* WHAT LIES BEFORE THE CARD is none of it, however well it reads. */
+		memcpy(with, "0123456789abcdef", 16u);
+		with[16] = 16u;
+		len = 4u;
+		CHECK(!fzn_invite_here_take(with + 13, &len, here), "and one said to be longer than all there is");
+	}
 	n = fzn_invite_answer(secret, card, 100u, 0u, answer);
 	CHECK(fzn_invite_card_take(&got, secret, answer, n) && got.len == 100u,
 	      "a small card is one part");

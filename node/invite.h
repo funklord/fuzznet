@@ -39,7 +39,8 @@
  * that machine and not a program's, so such a host is let in with the standing
  * of the host that let it in: a root by a root. It says 127.0.0.1, an ask of it
  * from anywhere else is refused, and the two are named as one machine
- * (`host/machine`). Whoever hands the text over has asked the person already,
+ * (`host/machine`): with its card it is told the machine's name and its own
+ * program's, and says both of itself, as any host may (sec 1771). Whoever hands the text over has asked the person already,
  * so it is OPEN. `as NAME` says which program asks: one of that name already on
  * this machine is the one it replaces -- removed, and installed again with a
  * new key -- and is voted out, its acts kept.
@@ -68,6 +69,12 @@
 
 /* A program's name, `add invite here as NAME`: an Android application id. */
 #define FZN_INVITE_PROGRAM_MAX 64u
+
+/* WHAT GOES WITH A CARD, sec 1771: nothing, or for an invite here the machine's
+ * name, 16 hex digits, and after a space the program's -- then its length in a
+ * byte, always. */
+#define FZN_INVITE_HERE_MAX (16u + 1u + FZN_INVITE_PROGRAM_MAX)
+#define FZN_INVITE_CARD_MAX (FZN_PROVISION_MAX_LEN + FZN_INVITE_HERE_MAX + 1u)
 
 #define FZN_INVITE_MARK_LEN 4u
 #define FZN_INVITE_ASK_LEN (FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN + FZN_PREKEY_LEN_TOTAL)
@@ -104,11 +111,18 @@ void fzn_invite_ask(const uint8_t secret[FZN_INVITE_SECRET_LEN],
 size_t fzn_invite_answer(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t *card,
                          size_t card_len, size_t part, uint8_t *out);
 
+/* `here` PUT AFTER a card of `len` bytes in `card`, FZN_INVITE_CARD_MAX of it:
+ * the length with it, or 0 for one too long. "" for an invite to anywhere. */
+size_t fzn_invite_here_put(uint8_t *card, size_t len, const char *here);
+/* AND TAKEN OFF AGAIN, into `here` (FZN_INVITE_HERE_MAX + 1): 1 with `*len` the
+ * card's own, or 0 for what is not put so. */
+int fzn_invite_here_take(const uint8_t *card, size_t *len, char *here);
+
 /* ---- what a device gathers ------------------------------------------------ */
 
 typedef struct fzn_invite_card {
-	uint8_t bytes[FZN_PROVISION_MAX_LEN];
-	uint8_t have[(FZN_PROVISION_MAX_LEN / FZN_INVITE_PART_MAX) + 2u];
+	uint8_t bytes[FZN_INVITE_CARD_MAX];
+	uint8_t have[(FZN_INVITE_CARD_MAX / FZN_INVITE_PART_MAX) + 2u];
 	size_t parts, len;
 } fzn_invite_card_t;
 
@@ -131,7 +145,7 @@ typedef struct fzn_invite_open {
 	int approved;                           /* and has it */
 	int claimed;                            /* a device has it */
 	uint8_t device[FZN_PUBKEY_LEN];
-	uint8_t card[FZN_PROVISION_MAX_LEN];
+	uint8_t card[FZN_INVITE_CARD_MAX];
 	size_t card_len;
 } fzn_invite_open_t;
 

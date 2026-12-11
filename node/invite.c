@@ -140,6 +140,54 @@ size_t fzn_invite_answer(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint
 	return FZN_INVITE_ANSWER_HEAD + n;
 }
 
+/* "MACHINE" or "MACHINE PROGRAM", or nothing: what may be said of a host. */
+static int here_ok(const char *here, size_t n)
+{
+	size_t i;
+
+	if (!n)
+		return 1;
+	if (n < 16u || n == 17u || n > FZN_INVITE_HERE_MAX)
+		return 0;
+	for (i = 0; i < n; i++) {
+		const char ch = here[i];
+
+		if (i < 16u ? !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))
+		    : i == 16u ? ch != ' '
+		               : !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+		                   || ch == '.' || ch == '_' || ch == '-'))
+			return 0;
+	}
+	return 1;
+}
+
+size_t fzn_invite_here_put(uint8_t *card, size_t len, const char *here)
+{
+	const size_t n = here ? strlen(here) : 0u;
+
+	if (!card || !len || len > FZN_PROVISION_MAX_LEN || !here_ok(here, n))
+		return 0;
+	if (n)
+		memcpy(card + len, here, n);
+	card[len + n] = (uint8_t)n;
+	return len + n + 1u;
+}
+
+int fzn_invite_here_take(const uint8_t *card, size_t *len, char *here)
+{
+	size_t n;
+
+	if (!card || !len || !here || *len < 2u || *len > FZN_INVITE_CARD_MAX)
+		return 0;
+	n = card[*len - 1u];
+	if (n + 1u >= *len || !here_ok((const char *)card + *len - 1u - n, n))
+		return 0;
+	memcpy(here, card + *len - 1u - n, n);
+	here[n] = '\0';
+	*len -= n + 1u;
+	return 1;
+}
+
 int fzn_invite_card_take(fzn_invite_card_t *c, const uint8_t secret[FZN_INVITE_SECRET_LEN],
                          const uint8_t *plain, size_t len)
 {
