@@ -1631,3 +1631,245 @@ size_t fzn_media_tags_read(const uint8_t *head, size_t len, fzn_media_tags_t *ou
 		ogg_read(head, len, out);
 	return out->count;
 }
+
+/* ---- where a file says it was taken, to be taken out, sec 1773 --------------- */
+
+struct spans {
+	fzn_media_span_t *out;
+	size_t cap, n;
+};
+
+static void span_add(struct spans *s, size_t at, size_t len)
+{
+	if (s->out && s->n < s->cap) {
+		s->out[s->n].at = at;
+		s->out[s->n].len = len;
+	}
+	s->n++;
+}
+
+/* `what` in `b` from `at` on: its place, or `len` for none. */
+static size_t find_bytes(const uint8_t *b, size_t len, size_t at, const char *what, size_t n)
+{
+	while (at + n <= len) {
+		const uint8_t *p = memchr(b + at, what[0], len - at - n + 1u);
+
+		if (!p)
+			break;
+		at = (size_t)(p - b);
+		if (memcmp(p, what, n) == 0)
+			return at;
+		at++;
+	}
+	return len;
+}
+
+/* The GPS directory a TIFF's directory at `off` names, with every value it keeps
+ * elsewhere. `origin` is where the TIFF stands in the file. */
+static void gps_spans(const struct tiff *t, situ_view_t ifd, size_t origin, struct spans *s)
+{
+	uint32_t i, k, count = fzn_exif_ifd_entries_count(ifd, t->order), at, n;
+	situ_view_t e, gps;
+
+	for (i = 0; i < count; i++) {
+		if (fzn_exif_ifd_entries_at(ifd, i, &e, t->order) != SITU_OK
+		    || fzn_exif_ifd_entry_tag_get(e, t->order) != TAG_GPS_IFD || !tiff_number(t, e, &at)
+		    || !tiff_ifd(t, at, &gps))
+			continue;
+		n = fzn_exif_ifd_entries_count(gps, t->order);
+		for (k = 0; k < n; k++) {
+			/* TIFF 6.0's sizes by type, 1 to 12; another is as a byte. */
+			static const uint8_t SIZE[13] = { 1, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8 };
+			uint32_t where = 0, type, each, many;
+
+			if (fzn_exif_ifd_entries_at(gps, k, &e, t->order) != SITU_OK)
+				continue;
+			type = fzn_exif_ifd_entry_type_get(e, t->order);
+			many = fzn_exif_ifd_entry_count_get(e, t->order);
+			each = SIZE[type <= 12u ? type : 0u];
+			if (many > t->len / each || many * each <= 4u
+			    || fzn_exif_ifd_entry_value_long_get(e, &where, t->order) != SITU_OK || where >= t->len)
+				continue;
+			span_add(s, origin + where, many * each < t->len - where ? many * each : t->len - where);
+		}
+		if (fzn_exif_ifd_required(t->base + at, t->len - at, &k, t->order) == SITU_OK)
+			span_add(s, origin + at, k);
+	}
+}
+
+static void tiff_spans(const uint8_t *b, size_t origin, size_t len, struct spans *s)
+{
+	struct tiff t;
+	situ_view_t head, ifd;
+	uint32_t next;
+	int i;
+
+	t.base = b + origin;
+	t.len = len > UINT32_MAX ? UINT32_MAX : (uint32_t)len;
+	situ_msg_init(&t.msg, (uint8_t *)(uintptr_t)t.base, t.len);
+	if (fzn_exif_tiff_header_view(&t.msg, 0, &head) != SITU_OK || fzn_exif_tiff_header_validate(head) != SITU_OK)
+		return;
+	t.order = (uint16_t)fzn_exif_tiff_header_byte_order_get(head);
+	next = fzn_exif_tiff_header_ifd_offset_get(head);
+	/* THE PICTURE'S DIRECTORY AND ITS THUMBNAIL'S, and no chain past them. */
+	for (i = 0; i < 2 && next && tiff_ifd(&t, next, &ifd); i++) {
+		gps_spans(&t, ifd, origin, s);
+		next = fzn_exif_ifd_next_get(ifd, t.order);
+	}
+}
+
+/* EVERY EXIF IN A PICTURE, found by what stands before its TIFF rather than by
+ * each container's own walk: JPEG and HEIF name it `Exif` and two NULs, PNG
+ * `eXIf`, WebP `EXIF` and a length. */
+static void exif_spans(const uint8_t *b, size_t len, struct spans *s)
+{
+	static const struct {
+		const char *mark;
+		size_t len, after;
+	} IN[] = { { "Exif\0\0", 6u, 6u }, { "eXIf", 4u, 4u }, { "EXIF", 4u, 8u } };
+	size_t i, at;
+
+	for (i = 0; i < sizeof(IN) / sizeof(IN[0]); i++)
+		for (at = 0; (at = find_bytes(b, len, at, IN[i].mark, IN[i].len)) < len; at += IN[i].len)
+			if (at + IN[i].after < len)
+				tiff_spans(b, at + IN[i].after, len - at - IN[i].after, s);
+}
+
+/* AN XMP PACKET that names a GPS value, whole: it is text an editor wrote, and
+ * the rest of it is of no use to who is sent the picture. */
+static void xmp_spans(const uint8_t *b, size_t len, struct spans *s)
+{
+	static const char OPEN[] = "<x:xmpmeta", CLOSE[] = "</x:xmpmeta>";
+	size_t at = 0, end;
+
+	while ((at = find_bytes(b, len, at, OPEN, sizeof(OPEN) - 1u)) < len) {
+		end = find_bytes(b, len, at, CLOSE, sizeof(CLOSE) - 1u);
+		if (find_bytes(b, end, at, "GPS", 3u) < end)
+			span_add(s, at, end - at);
+		at = end;
+	}
+}
+
+static int digit(uint8_t c) { return c >= '0' && c <= '9'; }
+
+/* ISO 6709 as a phone writes it, "+59.3293+018.0686/" with a height or not: how
+ * long at `b`, or 0. Two signed decimals, the first of 2 whole digits or more and
+ * the second of 3. */
+static size_t iso6709_len(const uint8_t *b, size_t len)
+{
+	size_t at = 0, whole;
+	int part;
+
+	for (part = 0; part < 2; part++) {
+		if (at >= len || (b[at] != '+' && b[at] != '-'))
+			return 0;
+		for (at++, whole = 0; at < len && digit(b[at]); at++)
+			whole++;
+		if (whole < (part ? 3u : 2u) || whole > 7u || at >= len || b[at] != '.')
+			return 0;
+		for (at++, whole = 0; at < len && digit(b[at]); at++)
+			whole++;
+		if (!whole)
+			return 0;
+	}
+	while (at < len && (digit(b[at]) || b[at] == '+' || b[at] == '-' || b[at] == '.' || b[at] == '/'))
+		at++;
+	return at;
+}
+
+static void movie_spans(const uint8_t *b, size_t from, size_t to, struct spans *s)
+{
+	size_t at, n;
+
+	for (at = from; at < to; at++) {
+		if ((b[at] == '+' || b[at] == '-') && (n = iso6709_len(b + at, to - at)) != 0) {
+			span_add(s, at, n);
+			at += n - 1u;
+		}
+	}
+	/* 3GPP TS 26.244 8.10: a full box, its size before its type. */
+	for (at = from; (at = find_bytes(b, to, at, "loci", 4u)) < to; at += 4u) {
+		situ_msg_t m;
+		situ_view_t v;
+
+		if (at < from + 4u)
+			continue;
+		situ_msg_init(&m, (uint8_t *)(uintptr_t)(b + at - 4u), 8u);
+		if (fzn_mp4_box_view(&m, 0, &v) != SITU_OK)
+			continue;
+		n = fzn_mp4_box_size_get(v);
+		if (n > 8u + 4u && n <= 1024u && n - 4u <= to - at)
+			span_add(s, at + 4u, n - 8u);
+	}
+}
+
+/* A FILE OF BOXES, its top level walked: a HEIF picture's EXIF stands in its
+ * media data, a video's place in its movie box, and an XMP packet in a box of
+ * its own. */
+static void boxes_spans(const uint8_t *b, size_t len, struct spans *s)
+{
+	size_t at = 0;
+	int movie = 0;
+
+	while (at < len && len - at >= 8u) {
+		situ_msg_t m;
+		situ_view_t v;
+		uint64_t size;
+		size_t head = 8u;
+		const uint8_t *type;
+
+		situ_msg_init(&m, (uint8_t *)(uintptr_t)(b + at), len - at < 16u ? (uint32_t)(len - at) : 16u);
+		if (fzn_mp4_box_view(&m, 0, &v) != SITU_OK)
+			break;
+		size = fzn_mp4_box_size_get(v);
+		type = fzn_mp4_box_type_ptr(v);
+		if (size == 1u) {
+			if (fzn_mp4_box_large_view(&m, 8u, &v) != SITU_OK)
+				break;
+			size = fzn_mp4_box_large_size_get(v);
+			head = 16u;
+		} else if (!size) {
+			size = len - at;
+		}
+		if (size < head)
+			break;
+		if (size > len - at)
+			size = len - at;
+		if (memcmp(type, "moov", 4) == 0) {
+			movie = 1;
+			movie_spans(b, at + head, at + (size_t)size, s);
+		} else if (memcmp(type, "uuid", 4) == 0 && size <= (1u << 24)) {
+			struct spans in = { NULL, 0, 0 };
+
+			xmp_spans(b + at, (size_t)size, &in);
+			if (in.n)
+				span_add(s, at + head, (size_t)size - head);
+		}
+		at += (size_t)size;
+	}
+	if (!movie) {
+		exif_spans(b, len, s);
+		xmp_spans(b, len, s);
+	}
+}
+
+size_t fzn_media_place_spans(const uint8_t *b, size_t len, fzn_media_span_t *out, size_t cap)
+{
+	struct spans s = { out, cap, 0 };
+
+	if (!b || len < 12u)
+		return 0;
+	if ((b[0] == 0xFFu && b[1] == 0xD8u && b[2] == 0xFFu) || memcmp(b, "\x89PNG", 4) == 0
+	    || (memcmp(b, "RIFF", 4) == 0 && memcmp(b + 8, "WEBP", 4) == 0) || memcmp(b, "II*\0", 4) == 0
+	    || memcmp(b, "MM\0*", 4) == 0) {
+		/* A TIFF, a raw photograph's too, is its own EXIF. */
+		if (b[0] == 'I' || b[0] == 'M')
+			tiff_spans(b, 0, len, &s);
+		exif_spans(b, len, &s);
+		xmp_spans(b, len, &s);
+	} else if (memcmp(b + 4, "ftyp", 4) == 0 || memcmp(b + 4, "moov", 4) == 0 || memcmp(b + 4, "wide", 4) == 0
+	           || memcmp(b + 4, "mdat", 4) == 0) {
+		boxes_spans(b, len, &s);
+	}
+	return s.n;
+}

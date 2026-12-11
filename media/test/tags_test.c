@@ -431,6 +431,123 @@ int main(void)
 	CHECK(t.format == FZN_MEDIA_ID3 && well_formed(&t) && absent(&t, "year"),
 	      "a tag cut short was read past its end, or not as a tag");
 
+	/* WHERE IT WAS TAKEN, TAKEN OUT, sec 1773: of every fixture that says, the
+	 * place is gone and the rest reads as it did. */
+	{
+		static const char *const SAYS[] = { "photo.jpg", "photo_le.jpg", "video.mov", "video_apple.mov" };
+		static const char *const QUIET[] = { "plain.jpg", "song.m4a", "song.flac" };
+		char path[128];
+		size_t k, m, n;
+
+		for (k = 0; k < 4u; k++) {
+			fzn_media_span_t span[32];
+			fzn_media_tags_t was, now;
+			size_t size = 0, had;
+
+			(void)snprintf(path, sizeof(path), "media/test/fixture/%s", SAYS[k]);
+			uint8_t *b_ = slurp(path, &size);
+			struct served file = { b_, size, 0, 0, 0, 0 };
+			if (!b_)
+				return 2;
+			(void)fzn_media_tags_read_file(serve, &file, size, &was);
+			had = fzn_media_tag_find(&was, "place") != NULL;
+			n = fzn_media_place_spans(b_, size, span, 32u);
+			for (m = 0; m < n && m < 32u; m++) {
+				CHECK(span[m].at <= size && span[m].len <= size - span[m].at, "a span lies past its file");
+				memset(b_ + span[m].at, 0, span[m].len);
+			}
+			(void)fzn_media_tags_read_file(serve, &file, size, &now);
+			CHECK(had && n && n <= 32u && !fzn_media_tag_find(&now, "place") && now.count + 1u == was.count,
+			      "a file taken somewhere still says where, or says less else");
+			/* A PHOTOGRAPH'S DEGREES stand apart from the directory naming them:
+			 * three spans, and as many times three rationals. */
+			if (k < 2u)
+				CHECK(n == 3u && span[0].len == 24u && span[1].len == 24u, "the degrees were left in a photograph");
+			CHECK(fzn_media_place_spans(b_, size, span, 32u) <= n, "what is clean is not found to be");
+			free(b_);
+		}
+		for (k = 0; k < 3u; k++) {
+			size_t size = 0;
+			uint8_t *f;
+
+			(void)snprintf(path, sizeof(path), "media/test/fixture/%s", QUIET[k]);
+			if (!(f = slurp(path, &size)))
+				return 2;
+			CHECK(fzn_media_place_spans(f, size, NULL, 0) == 0, "a file that says nothing of where was found to");
+			free(f);
+		}
+	}
+
+	/* THE SAME PLACE IN OTHER FILES: photo.jpg's EXIF as a HEIF, a PNG and a WebP
+	 * carry it, and an editor's XMP; and mangled, no span past the file. */
+	{
+		size_t n, k, size = 0, at, odd = 0;
+		uint8_t *photo = slurp("media/test/fixture/photo.jpg", &size), *made = calloc(1, 4096u);
+		fzn_media_span_t span[32];
+		static const struct {
+			const char *open;
+			size_t open_len;
+			const char *mark;
+			size_t mark_len;
+		} IN[] = { { "\0\0\0\x0c" "ftypheic\0\0\x0f\xf4mdat", 20u, "Exif\0\0", 6u },
+			   { "\x89PNG\r\n\x1a\n\0\0\1\0", 12u, "eXIf", 4u },
+			   { "RIFF\0\0\0\0WEBP", 12u, "EXIF\0\1\0\0", 8u } };
+		static const char XMP[] = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><r exif:GPSLatitude='59,19.7N'/></x:xmpmeta>",
+		                  OTHER[] = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><r dc:title='home'/></x:xmpmeta>";
+
+		if (!photo || !made)
+			return 2;
+		for (at = 0; at + 6u < size && memcmp(photo + at, "Exif\0\0", 6) != 0; at++)
+			;
+		at += 6u;
+		for (k = 0; k < 3u; k++) {
+			const size_t head = IN[k].open_len + IN[k].mark_len;
+
+			memset(made, 0, 4096u);
+			memcpy(made, IN[k].open, IN[k].open_len);
+			memcpy(made + IN[k].open_len, IN[k].mark, IN[k].mark_len);
+			memcpy(made + head, photo + at, size - at);
+			n = fzn_media_place_spans(made, 4096u, span, 32u);
+			CHECK(n == fzn_media_place_spans(photo, size, NULL, 0) && n && span[0].at > head,
+			      "a HEIF, a PNG or a WebP was not found to say where it was taken");
+		}
+		memset(made, 0, 4096u);
+		memcpy(made, "\xff\xd8\xff\xe1", 4);
+		memcpy(made + 40, XMP, sizeof(XMP) - 1u);
+		n = fzn_media_place_spans(made, 4096u, span, 32u);
+		CHECK(n == 1u && span[0].at == 40u && span[0].len == sizeof(XMP) - 1u - strlen("</x:xmpmeta>"),
+		      "an editor's note of the place was not found");
+		memset(made + 40, 0, sizeof(XMP));
+		memcpy(made + 40, OTHER, sizeof(OTHER) - 1u);
+		CHECK(!fzn_media_place_spans(made, 4096u, NULL, 0), "an editor's other words were taken for a place");
+		for (k = 0; k < 20000u; k++) {
+			size_t len_, m;
+
+			memcpy(made, photo, size);
+			for (m = 0; m < 1u + (k & 3u); m++)
+			{
+				rng = rng * 1103515245u + 12345u;
+				made[(rng >> 8) % size] = (uint8_t)(rng >> 3);
+			}
+			len_ = 12u + (rng >> 5) % (size - 12u);
+			/* IN ROOM OF ITS OWN LENGTH, for a sanitizer to see past. */
+			{
+				uint8_t *exact = malloc(len_);
+
+				if (!exact)
+					return 2;
+				memcpy(exact, made, len_);
+				n = fzn_media_place_spans(exact, len_, span, 32u);
+				free(exact);
+			}
+			for (m = 0; m < n && m < 32u; m++)
+				odd += span[m].at > len_ || span[m].len > len_ - span[m].at;
+		}
+		CHECK(!odd, "of a mangled photograph a span lies past it");
+		free(photo);
+		free(made);
+	}
+
 	/* Nothing a catalogue reads. */
 	CHECK(fzn_media_tags_read((const uint8_t *)"RIFF....WAVE", 12u, &t) == 0 && t.format == FZN_MEDIA_UNKNOWN
 	              && fzn_media_tags_read(NULL, 0, &t) == 0,

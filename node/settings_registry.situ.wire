@@ -99,6 +99,7 @@ registry node
   key="media/acoustid" cell=text max_size=64 min_size=1 scope=estate
   key="message/mute/" cell=flag family scope=host
   key="message/pictures" cell=flag default="on" scope=estate\x20|\x20host
+  key="message/pictures-whole" cell=flag default="off" scope=estate\x20|\x20host
   key="message/read-marks" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="message/read/" cell=flag family safe=lower scope=estate\x20|\x20host
   key="message/unsend" cell=flag default="off" safe=lower scope=estate\x20|\x20host

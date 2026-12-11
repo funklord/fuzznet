@@ -88493,3 +88493,39 @@ one has them all, or not yet, with no figure.
 this host ever sent to answer a listing.
 
 **Tests:** `group_view_test`.
+
+## 1773. A photograph sent does not say where it was taken, 2026-12-11 {#sent-placeless}
+
+A phone writes where a photograph was taken into it, to some metres, and a person who
+sends one to a friend, or to a group with somebody in it they hardly know, sends their
+home's position with it. Nothing said so, and nothing took it out. It went at the size it
+was taken too, 4 to 12 MB, where a screen shows a tenth of that.
+
+Status:  settled 2026-12-11
+Decides: sent-placeless
+
+- **What is sent to somebody says nothing of where**: a picture or a video, from a
+  conversation or shared in from another program. A copy is made and the original is
+  left alone. The line says "Sent beach.jpg, 700 KB, made smaller, without where it
+  was taken."
+- **By writing zeroes over it** (`fzn_media_place_spans`): EXIF's GPS directory and its
+  values wherever a JPEG, a HEIF, a PNG or a WebP keeps its EXIF, an XMP packet that
+  names a GPS value, and a video's ISO 6709 text and `loci` in its movie box. The rest
+  of the file is as it was, so a video is not encoded again, and a format nobody here
+  decodes is cleaned all the same.
+- **A photograph past 2560 pixels, or a JPEG past 3 MiB, is drawn again smaller**, upright
+  and with nothing the camera wrote, on a thread of its own. `message/pictures-whole`
+  sends it at its own size, and still without the place.
+- **What cannot be cleaned is not sent**, and says why.
+
+**Not changed:** a file put in the library or attached to a note is the person's own and
+keeps what it says -- the photo view finds it by its place. A line *forwarded* goes as it
+came. To tell somebody where one is, there is sharing one's location.
+
+**Rejected:** asking each time, which is a question about metadata put to somebody
+sending a picture; and a setting to send the place, which nobody has wanted.
+
+**Left:** a maker's own block inside EXIF, and Matroska video, are not read.
+
+**Tests:** `tags_test` (55), `conversation_view_test` (223), `share_view_test` (22).
+Sabotage: seven entries.

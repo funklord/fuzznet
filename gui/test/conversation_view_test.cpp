@@ -10,6 +10,7 @@
 
 #include "../contrast.h"
 #include "../picture_load.h"
+#include "../sent_copy.h"
 #include "../voice_words.h"
 #include "../voice_message.h"
 #include "../conversation_view.h"
@@ -21,6 +22,7 @@
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
+#include <QImageReader>
 #include <QPainter>
 #include <QBuffer>
 #include <QClipboard>
@@ -115,6 +117,23 @@ static bool settled(fzn_conversation_view &v, bool begun)
 }
 
 static int forwarding;
+/* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
+static int sends_to_look_at, pictures_whole;
+static QByteArray sent_bytes;
+static QString sent_from;
+
+static QByteArray fixture(const char *name)
+{
+	QFile f(QStringLiteral("media/test/fixture/") + QString::fromUtf8(name));
+	return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+/* Whether `file` still says where it was taken. */
+static bool says_where(const QByteArray &file)
+{
+	return fzn_media_place_spans((const uint8_t *)file.constData(), (size_t)file.size(), nullptr, 0) != 0
+	       && file.count('\0') != file.size();
+}
 
 /* PICTURES, sec 1767. pia sent, oldest first: a photograph here (a..), a BMP
  * named as one (b..), one not here of 3 MB (c..) and one of 9 MB (d..). */
@@ -531,6 +550,16 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	/* A PICKED FILE STAGED (sec 1524): what the node was given to read. */
+	if (sends_to_look_at && !strncmp(line, "put file ", 9)) {
+		QFile f(QString::fromUtf8(line + 9));
+		sent_from = f.fileName();
+		sent_bytes = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+		return (size_t)snprintf(reply, cap, "ok " FILE_ROOT FILE_KEY "0000000000001000 private\n");
+	}
+	if (!strcmp(line, "get schema message/pictures-whole"))
+		return (size_t)snprintf(reply, cap, "ok message/pictures-whole,flag,estate+host,0,0,off,,lower,x\n");
+	if (!strcmp(line, "get setting here message/pictures-whole"))
+		return (size_t)snprintf(reply, cap, pictures_whole ? "ok host 0 on\n" : "ok absent\n");
 	if (!strncmp(line, "put file ", 9) && strstr(line, "/send-")) {
 		FILE *f = fopen(line + 9, "rb");
 		snprintf(last_file, sizeof last_file, "%s", line);
@@ -1135,7 +1164,10 @@ int main(int argc, char **argv)
 		const bool begun = d.send_file("/tmp/fzn-send-test.jpg");
 		QElapsedTimer waited;
 		waited.start();
-		while (d.offered() != "Stop sending" && waited.elapsed() < 2000)
+		/* UNTIL THE NODE HAS IT: made ready before that (sec 1773), and stopped
+		 * then, there is no put to cancel. */
+		last_file[0] = '\0';
+		while ((d.offered() != "Stop sending" || !strstr(last_file, "fzn-send-test")) && waited.elapsed() < 10000)
 			QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
 		const bool live = d.working() && d.offered() == "Stop sending";
 		d.stop();
@@ -1745,6 +1777,61 @@ int main(int argc, char **argv)
 		} else {
 			fprintf(stderr, "conversation_view_test: voice messages SKIPPED -- this build has no Opus\n");
 		}
+	}
+
+	/* A PHOTOGRAPH SENT, sec 1773: smaller, upright and without where it was
+	 * taken; whole where that is chosen, and still without; a video as it was but
+	 * for the place; and any other file itself, not a copy. */
+	{
+		QTemporaryDir dir;
+		fzn_conversation_view f(node, nullptr);
+		auto file = [&dir](const char *name, const QByteArray &bytes) {
+			QFile out(dir.filePath(name));
+			(void)(out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size());
+			return out.fileName();
+		};
+		/* photo.jpg's own EXIF, its place and its turn, in a larger one. */
+		const QByteArray small = fixture("photo.jpg");
+		const int at = (int)small.indexOf("\xff\xe1"), n = ((uint8_t)small.at(at + 2) << 8 | (uint8_t)small.at(at + 3)) + 2;
+		QImage scene(4000, 3000, QImage::Format_RGB32);
+		QByteArray large;
+		QBuffer buf(&large);
+		for (int y = 0; y < scene.height(); y++)
+			for (int x = 0; x < scene.width(); x++)
+				scene.setPixel(x, y, qRgb((x * 7 + y * 3) & 255, (x ^ y) & 255, (y * 5) & 255));
+		buf.open(QIODevice::WriteOnly);
+		CHECK(scene.save(&buf, "JPG", 90), "no photograph");
+		large.insert(2, small.mid(at, n));
+		CHECK(says_where(large) && large.size() > 3000000, "the photograph to send says nowhere");
+
+		sends_to_look_at = 1;
+		CHECK(f.open("bob") && settled(f, f.send_file(file("beach.jpg", large))), "a photograph was not sent");
+		const QImage got = QImage::fromData(sent_bytes);
+		CHECK(qMax(got.width(), got.height()) == 2560 && sent_bytes.size() < large.size() && !sent_bytes.contains("Exif")
+		              && !says_where(sent_bytes) && strstr(last_add, " beach.jpg")
+		              && f.status().endsWith("made smaller, without where it was taken."),
+		      "a photograph went whole, or says where it was taken");
+		QImageReader turned(dir.filePath("beach.jpg"));
+		turned.setAutoTransform(true);
+		CHECK((got.width() > got.height()) == !(turned.transformation() & QImageIOHandler::TransformationRotate90),
+		      "a photograph was not sent the way up it was taken");
+		CHECK(!QFile::exists(sent_from), "the copy made to send is still there");
+		pictures_whole = 1;
+		CHECK(settled(f, f.send_file(dir.filePath("beach.jpg"))) && sent_bytes.size() == large.size()
+		              && sent_bytes != large && QImage::fromData(sent_bytes).size().width() >= 3000
+		              && f.status().endsWith(", without where it was taken.") && !f.status().contains("smaller"),
+		      "a photograph to go whole did not, or says where");
+		pictures_whole = 0;
+		const QByteArray video = fixture("video.mov");
+		CHECK(settled(f, f.send_file(file("clip.mov", video))) && sent_bytes.size() == video.size() && sent_bytes != video
+		              && says_where(video) && !sent_bytes.contains("+018") && strstr(last_add, " clip.mov"),
+		      "a video says where it was taken, or went otherwise changed");
+		const QString plain = file("list.txt", "Exif is a word, and so is GPS: +59.3293+018.0686/");
+		CHECK(settled(f, f.send_file(plain)) && sent_from == plain && f.status() == "Sent list.txt, 4.0 KB.",
+		      "a file that is no picture was not sent itself");
+		CHECK(QFile(dir.filePath("beach.jpg")).size() == large.size() && fixture("video.mov") == video,
+		      "what was sent was changed where it lies");
+		sends_to_look_at = 0;
 	}
 
 	CHECK(0, "deliberate");

@@ -227,6 +227,10 @@ int main(int argc, char **argv)
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+	/* A PHOTOGRAPH SHARED IN goes as a copy without where it was taken, sec 1773. */
+	CHECK(v.set_file("media/test/fixture/photo.jpg") && settled(v, v.send()) && !strncmp(last_put, "put file ", 9)
+	              && !strstr(last_put, "photo.jpg") && strstr(last_add, "photo.jpg"),
+	      "a photograph shared in was sent itself, its place in it");
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "share_view");

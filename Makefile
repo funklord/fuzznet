@@ -1527,7 +1527,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h \
-            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/voice_message.h gui/voice_words.h gui/audio_device.h gui/file_steps.h \
+            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/audio_device.h gui/file_steps.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/notebook_view_test.cpp gui/test/retention_view_test.cpp \
@@ -4161,6 +4161,10 @@ OPUS_LIBS   := $(if $(OPUS_ON),$(shell pkg-config --libs libavcodec libavutil))
 $(BUILD_DIR)/gui/call_opus.o: CXXFLAGS += $(OPUS_CFLAGS)
 # A VOICE MESSAGE, sec 1768, wherever the conversation view is linked: the call's
 # codec and its own file. A `wire/generated/ogg.o` the link has is named once.
+# WHAT SENDS A FILE TO SOMEBODY, sec 1773, reads a picture for where it was
+# taken: media/tags.c and its layouts but Ogg's, which the conversation's voice
+# messages bring.
+SENT_COPY_OBJS := $(filter-out $(BUILD_DIR)/wire/generated/ogg.o $(BUILD_DIR)/wire/generated/situ.o,$(MEDIA_TAGS_OBJS))
 VOICE_OBJS := $(BUILD_DIR)/gui/voice_message.o $(BUILD_DIR)/gui/call_opus.o $(BUILD_DIR)/media/voice.o \
               $(BUILD_DIR)/wire/generated/ogg.o
 
@@ -4259,7 +4263,7 @@ $(BUILD_DIR)/gui/test/hosts_view_test: $(BUILD_DIR)/gui/test/hosts_view_test.o \
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/conversation_view_test: $(BUILD_DIR)/gui/test/conversation_view_test.o \
                                            $(BUILD_DIR)/gui/conversation_view.o \
-                                           $(BUILD_DIR)/gui/sticker_picker_view.o $(VOICE_OBJS) \
+                                           $(BUILD_DIR)/gui/sticker_picker_view.o $(VOICE_OBJS) $(SENT_COPY_OBJS) \
                                            $(STICKER_RENDER_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(CAMERA_LIBS) $(OPUS_LIBS) $(LDFLAGS_GC) -lpthread -o $@
@@ -4389,7 +4393,8 @@ $(BUILD_DIR)/gui/test/call_bar_test: $(BUILD_DIR)/gui/test/call_bar_test.o $(BUI
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(OPUS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # What another program shares, sent to a conversation (sec 1257).
 $(BUILD_DIR)/gui/test/share_view_test: $(BUILD_DIR)/gui/test/share_view_test.o \
-                                    $(BUILD_DIR)/gui/share_view.o $(RPC_LINK_OBJS)
+                                    $(BUILD_DIR)/gui/share_view.o $(SENT_COPY_OBJS) $(BUILD_DIR)/wire/generated/ogg.o \
+                                    $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/call_view_test: $(BUILD_DIR)/gui/test/call_view_test.o \
@@ -4481,7 +4486,7 @@ $(BUILD_DIR)/gui/test/notebook_view_test: $(BUILD_DIR)/gui/test/notebook_view_te
                                      $(BUILD_DIR)/session/agree.o \
                                      $(BUILD_DIR)/prekey/prekey.o $(BUILD_DIR)/wire/generated/prekey_record.o \
                                      $(BUILD_DIR)/ratchet/ratchet.o \
-                                     $(BUILD_DIR)/constant_time/constant_time.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(SENT_COPY_OBJS) $(BUILD_DIR)/wire/generated/ogg.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 

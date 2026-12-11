@@ -73,6 +73,19 @@ size_t fzn_media_tags_read_file(fzn_media_read_t read, void *ctx, uint64_t file_
  * `head`, 0 for none. A list shows it without decoding the photograph. */
 int fzn_media_exif_thumbnail(const uint8_t *head, size_t len, size_t *offset, size_t *thumb_len);
 
+/* WHERE A FILE SAYS IT WAS TAKEN, sec 1773: the bytes that say so, for whoever
+ * hands the file on to write zeroes over in a copy. `b` is the whole file. A
+ * picture's GPS directory, wherever its EXIF stands (JPEG, PNG, WebP, HEIF), and
+ * an XMP packet that names a GPS value; a video's ISO 6709 text in its movie
+ * box, a phone's `\xa9xyz` and Apple's both, and 3GPP's `loci`. What is left
+ * reads as before, the way up and the time with it. The spans found, `cap` of
+ * them in `out`: more than `cap` says not all would fit, and the file is not to
+ * be taken for clean. */
+typedef struct fzn_media_span {
+	size_t at, len;
+} fzn_media_span_t;
+size_t fzn_media_place_spans(const uint8_t *b, size_t len, fzn_media_span_t *out, size_t cap);
+
 /* The value read for `name`, or NULL. */
 const fzn_media_tag_t *fzn_media_tag_find(const fzn_media_tags_t *tags, const char *name);
 

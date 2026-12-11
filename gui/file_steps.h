@@ -13,6 +13,7 @@
 #define FZN_GUI_FILE_STEPS_H
 
 #include "long_work.h"
+#include "sent_copy.h"
 #include "size_words.h"
 #include "staged_file.h"
 
@@ -34,8 +35,10 @@ extern "C" {
 
 class fzn_file_add_steps {
 public:
-	fzn_file_add_steps(fzn_rpc_t *c, const QString &path, const char *staged_what)
-	        : m_c(c), m_path(path), m_name(fzn_picked_name(path)), m_what(staged_what)
+	/* `for_people`: to be sent to somebody, so a picture or a video goes
+	 * without where it was taken, and a photograph smaller (sec 1773). */
+	fzn_file_add_steps(fzn_rpc_t *c, const QString &path, const char *staged_what, bool for_people = false)
+	        : m_c(c), m_path(path), m_name(fzn_picked_name(path)), m_what(staged_what), m_for_people(for_people)
 	{
 		memset(&m_added, 0, sizeof(m_added));
 	}
@@ -48,7 +51,7 @@ public:
 		case 0: /* A PICKED FILE, its copy staged; any other read where it is. */
 			if (!fzn_picked_uri(m_path)) {
 				m_at = m_path.toUtf8();
-				m_phase = 2;
+				m_phase = m_for_people ? 5 : 2;
 				return FZN_WORK_MORE;
 			}
 			m_from.reset(new QFile(m_path));
@@ -69,7 +72,7 @@ public:
 				return fail(tr("%1 could not be copied.").arg(m_name));
 			m_from.reset();
 			m_at = m_staged->fileName().toUtf8();
-			m_phase = 2;
+			m_phase = m_for_people ? 5 : 2;
 			return FZN_WORK_MORE;
 		}
 		case 2: /* BEGUN in the node's queue -- or, a node without one, put. */
@@ -82,6 +85,25 @@ public:
 			    != FZN_RPC_OK)
 				return fail(QString::fromUtf8(m_c->error));
 			return finish();
+		case 5: { /* MADE READY, off this thread. */
+			fzn_rpc_config_get_resp_t whole;
+			memset(&whole, 0, sizeof whole);
+			const bool as_is = fzn_rpc_config_get(m_c, "message.pictures-whole", 22, &whole) == FZN_RPC_OK
+			                   && whole.value_len == 2 && !memcmp(whole.value, "on", 2);
+			m_ready.reset(new fzn_sent_copy_job(QString::fromUtf8(m_at), as_is));
+			m_said = tr("Making %1 ready...").arg(m_name);
+			m_phase = 6;
+			return FZN_WORK_MORE;
+		}
+		case 6:
+			if (!m_ready->done())
+				return FZN_WORK_WAIT;
+			if (!m_ready->copy().why.isEmpty())
+				return fail(m_ready->copy().why);
+			if (m_ready->copy().made)
+				m_at = m_ready->copy().made->fileName().toUtf8();
+			m_phase = 2;
+			return FZN_WORK_MORE;
 		default: /* ASKED AFTER until done, its place or how far said. */
 			if (fzn_rpc_blob_add_poll(m_c, m_id, &p) != FZN_RPC_OK)
 				return fail(QString::fromUtf8(m_c->error));
@@ -124,6 +146,17 @@ public:
 	QString why() const { return m_why; }
 	QString said() const { return m_said; }
 	QString name() const { return m_name; }
+	/* What was done to it on the way, for the line that says it went: empty, or
+	 * "made smaller, without where it was taken". */
+	QString made() const
+	{
+		if (!m_ready || !m_ready->done())
+			return QString();
+		const fzn_sent_copy &c = m_ready->copy();
+		return c.smaller ? tr("made smaller, without where it was taken")
+		       : c.placeless ? tr("without where it was taken")
+		                     : QString();
+	}
 
 private:
 	static QString tr(const char *text) { return QCoreApplication::translate("fzn_file_add_steps", text); }
@@ -148,6 +181,8 @@ private:
 	std::unique_ptr<QFile> m_from;
 	std::unique_ptr<QTemporaryFile> m_staged;
 	QByteArray m_at;
+	bool m_for_people;
+	std::unique_ptr<fzn_sent_copy_job> m_ready;
 	uint64_t m_id = 0;
 	int m_phase = 0;
 	bool m_ok = false;

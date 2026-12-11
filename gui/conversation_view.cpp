@@ -2062,7 +2062,7 @@ bool fzn_conversation_view::send_file_to(const QString &conversation, const QStr
 	 * the open conversation's reply alone, as it stood when sent. */
 	if (conversation == m_contact && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)
 		st->reply_to = m_reply_to;
-	st->taking.reset(new fzn_file_add_steps(&m_rpc->c, from, "send"));
+	st->taking.reset(new fzn_file_add_steps(&m_rpc->c, from, "send", true));
 	m_sending->start(
 	        [this, st]() {
 		        const int next = st->taking->step();
@@ -2093,7 +2093,10 @@ bool fzn_conversation_view::send_file_to(const QString &conversation, const QStr
 			        reply_to(QByteArray());
 		        if (open_here)
 			        refresh();
-		        m_notice->say(tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len)));
+		        const QString made = st->taking->made();
+		        m_notice->say(made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
+		                                     : tr("Sent %1, %2, %3.")
+		                                               .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len), made));
 		        return (int)FZN_WORK_DONE;
 	        },
 	        [this, st]() {

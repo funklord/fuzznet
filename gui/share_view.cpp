@@ -252,7 +252,7 @@ bool fzn_share_view::send()
 	        [this, st]() {
 		        if (st->at < st->files.size()) {
 			        if (!st->taking)
-				        st->taking.reset(new fzn_file_add_steps(&m_rpc->c, st->files[st->at], "share"));
+				        st->taking.reset(new fzn_file_add_steps(&m_rpc->c, st->files[st->at], "share", true));
 			        const int next = st->taking->step();
 			        if (next != FZN_WORK_DONE) {
 				        if (!st->taking->said().isEmpty())
