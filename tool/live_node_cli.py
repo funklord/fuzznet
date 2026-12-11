@@ -15,6 +15,9 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
        with its kind left out find nothing, with another kind's, it (1591)
     g  `notes-labels --labels` splits only at a comma not escaped: `Team\,s`
        is one label holding a comma, `a\\b` one holding a backslash (sec 1702)
+    h  `backup --out` and `restore --from`, the passphrase piped (sec 1761): one
+       too short and none refused, the file made anew and only its user's, and
+       a fresh host restored from it is the first one, its note and all
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -40,9 +43,9 @@ import live_trim  # noqa: E402
 live_trim.DEADLINE = time.monotonic() + 90.0
 
 
-def cli(prog, args, env=None, code=0):
+def cli(prog, args, env=None, code=0, given=None):
 	"""PROG run with ARGS; its stdout, where it ended with CODE."""
-	r = subprocess.run([prog] + args, capture_output=True, text=True, timeout=30, env=env)
+	r = subprocess.run([prog] + args, capture_output=True, text=True, timeout=30, env=env, input=given)
 	if r.returncode != code:
 		raise failed("%s answered %d, not %d:\n%s%s" % (" ".join(args), r.returncode, code, r.stdout,
 		                                                r.stderr))
@@ -145,6 +148,37 @@ def main(argv):
 			if labels != ["Team,s", "Work", "a\\b"]:
 				raise failed("g: the labels were set as %r" % labels)
 			print("livecheck: g: a label holding a comma and one holding a backslash set whole")
+
+			# h: THE HOST IN ONE FILE (sec 1761).
+			file = os.path.join(scratch, "kept")
+			me = [ln for ln in cli(prog, ["status"] + at).stdout.splitlines() if "pubkey" in ln]
+			cli(prog, ["backup", "--out", file] + at, code=1, given="too short\n")
+			cli(prog, ["backup", "--out", file] + at, code=1, given="")
+			if os.path.exists(file):
+				raise failed("h: a passphrase refused left a file")
+			cli(prog, ["backup", "--out", file] + at, given="correct horse battery\n")
+			if os.stat(file).st_mode & 0o777 != 0o600:
+				raise failed("h: the backup is anybody's to read")
+			second, sock2 = os.path.join(scratch, "s2"), os.path.join(sock_dir, "s2")
+			os.mkdir(second)
+			d2 = daemon(run, "s2", second, sock2)
+			try:
+				there = ["--node-socket", sock2]
+				cli(prog, ["restore", "--from", file] + there, code=1, given="wrong horse battery\n")
+				cli(prog, ["restore", "--from", file] + there, given="correct horse battery\n")
+				until = time.monotonic() + 20
+				while True:
+					r = subprocess.run([prog, "status"] + there, capture_output=True, text=True, timeout=30)
+					if me and [ln for ln in r.stdout.splitlines() if "pubkey" in ln] == me:
+						break
+					if time.monotonic() > until:
+						raise failed("h: restored, it says %r, not %r" % (r.stdout, me))
+					time.sleep(0.2)
+				if "Labelled" not in cli(prog, ["notes-list"] + there).stdout:
+					raise failed("h: the restored host has not its note")
+			finally:
+				d2.stop()
+			print("livecheck: h: backed up into one file and restored, by the command line")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:

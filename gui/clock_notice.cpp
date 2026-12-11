@@ -113,7 +113,8 @@ QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const f
 	return parts.join(QLatin1Char(','));
 }
 
-bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature)
+bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature,
+                           unsigned *about)
 {
 	fzn_gui_rpc rpc;
 	fzn_rpc_clock_estate_t estate;
@@ -122,6 +123,9 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 	QHash<QByteArray, QString> names;
 	size_t i;
 
+	unsigned unasked = 0, *const which = about ? about : &unasked;
+
+	*which = 0;
 	text->clear();
 	signature->clear();
 	fzn_gui_rpc_init(&rpc, ask, ask_ctx);
@@ -154,6 +158,7 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 		delete siblings;
 	}
 	*text = fzn_clock_notice_text(estate, rows, names);
+	*which |= text->isEmpty() ? 0u : (unsigned)FZN_NOTICE_CLOCK;
 	*signature = text->isEmpty() ? QString() : fzn_clock_notice_signature(estate, rows);
 	/* NO OTHER DEVICE HOLDS WHAT THIS ONE DOES, sec 1761, and no file either:
 	 * said once there is somebody known here to lose, and last, as nothing
@@ -164,6 +169,7 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 		if (alone && somebody && fzn_rpc_backup_when(&rpc.c, &when) == FZN_RPC_OK
 		    && (!when || now - (qint64)when > 90 * 86400)) {
 			const QString said = fzn_backup_notice_text(when != 0);
+			*which |= (unsigned)FZN_NOTICE_BACKUP;
 			*text = text->isEmpty() ? said : *text + QLatin1Char('\n') + said;
 			*signature += when ? QStringLiteral("|b90") : QStringLiteral("|b0");
 		}
@@ -176,6 +182,7 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 			if (n > 16u)
 				n = 16u;
 			const QString said = fzn_version_notice_text(speaks, ages, n, names);
+			*which |= (unsigned)FZN_NOTICE_VERSION;
 			*text = text->isEmpty() ? said : said + QLatin1Char('\n') + *text;
 			QStringList parts;
 			for (i = 0; i < n; i++)

@@ -128,7 +128,9 @@ int main(int argc, char **argv)
 		QString text, signature, was;
 		char newer[] = "2", older[] = "0";
 
-		CHECK(fzn_clock_notice_read(node, newer, &text, &signature)
+		unsigned about = 0;
+		CHECK(fzn_clock_notice_read(node, newer, &text, &signature, &about) && (about & FZN_NOTICE_VERSION)
+		              && !(about & FZN_NOTICE_BACKUP)
 		              && text.startsWith(QStringLiteral("Laptop runs a newer version"))
 		              && text.contains(QStringLiteral("Update this device."))
 		              && text.contains(QStringLiteral("clock")),
@@ -164,8 +166,10 @@ int main(int argc, char **argv)
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && !text.contains(QStringLiteral("only device")),
 		      "somebody with a laptop too was told this is their only device");
 		only_device = 1;
-		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
-		              && text.startsWith(QStringLiteral("This is your only device: lose it")) && !signature.isEmpty(),
+		unsigned about = 0;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about)
+		              && text.startsWith(QStringLiteral("This is your only device: lose it")) && !signature.isEmpty()
+		              && (about & FZN_NOTICE_BACKUP),
 		      "an only device never backed up says nothing");
 		was = signature;
 		backup_said = "1000";
@@ -174,7 +178,8 @@ int main(int argc, char **argv)
 		      "an old backup is as good as a new one, or stays dismissed with the first");
 		snprintf(lately, sizeof lately, "%lld", (long long)QDateTime::currentSecsSinceEpoch() - 86400);
 		backup_said = lately;
-		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && text.isEmpty() && signature.isEmpty(),
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && text.isEmpty() && signature.isEmpty()
+		              && !about,
 		      "a device backed up yesterday asks to be again");
 		only_device = 0;
 	}

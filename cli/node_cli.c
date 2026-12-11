@@ -154,6 +154,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 Refused while location is switched off)\n"
 	      "  relay-status                               (what this host is carrying for\n"
 	      "                others, and how close each peer is to its quota)\n"
+	      "  backup --out FILE                          (this host whole, in one new file\n"
+	      "                sealed by a passphrase asked for here, or one line of a pipe)\n"
+	      "  restore --from FILE                        (a backup's host, on one nobody has\n"
+	      "                used yet: it starts again as that host)\n"
 	      "  identity-backup --out DIR                  (copy this host's whole state\n"
 	      "                directory somewhere safe. The daemon copies it, so nothing\n"
 	      "                has to be stopped; DIR must be one only you can read)\n"
@@ -2817,7 +2821,7 @@ static int login_who(const cli_opts_t *o, char *out, size_t cap) {
 
 /* A PASSWORD FROM THE TERMINAL, not shown, or one line of a pipe; never an
  * argument, which every user of the machine can read. 1, or 0 for none. */
-static int login_password_read(char *out, size_t cap) {
+static int secret_read(const char *ask, char *out, size_t cap) {
 #ifndef _WIN32
 	struct termios was, quiet;
 	const int tty = isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &was) == 0;
@@ -2825,7 +2829,7 @@ static int login_password_read(char *out, size_t cap) {
 		quiet = was;
 		quiet.c_lflag &= ~(tcflag_t)ECHO;
 		(void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
-		fputs("password: ", stderr);
+		fputs(ask, stderr);
 	}
 #endif
 	const char *got = fgets(out, (int)cap, stdin);
@@ -2891,7 +2895,7 @@ static int do_login_password(const cli_opts_t *o, int try_it) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who], password[130],
 	     why[FZN_RPC_LOGIN_WHY_MAX + 1] = "";
 	int admit = 0;
-	if (!login_who(o, who, sizeof who) || !login_password_read(password, sizeof password)) return 1;
+	if (!login_who(o, who, sizeof who) || !secret_read("password: ", password, sizeof password)) return 1;
 	const int rc = try_it ? fzn_rpc_login_ask(&g_call, login_audience(o), who, password, &admit, why, sizeof why)
 	                      : fzn_rpc_login_password(&g_call, who, password);
 	memset(password, 0, sizeof password);
@@ -4296,6 +4300,60 @@ static int do_identity_backup(const cli_opts_t *o) {
 	return 0;
 }
 
+static int secret_read(const char *ask, char *out, size_t cap);
+
+/* backup and restore, sec 1761's one sealed file: the passphrase from the
+ * terminal, asked for twice as a file is made, or the one line of a pipe. */
+static int do_backup_file(const cli_opts_t *o, int make) {
+	char path[FZN_RPC_BLOB_PATH_MAX + 1u], cwd[PATH_MAX], pass[258], again[258];
+	const char *named = make ? o->out : o->from;
+	size_t files = 0;
+	uint64_t bytes = 0;
+	int rc;
+	if (!named || !named[0]) {
+		say(make ? "backup needs --out FILE\n" : "restore needs --from FILE\n");
+		return 1;
+	}
+	/* THE HOST TAKES AN ABSOLUTE PATH, as notes-part has it. */
+	const int n = named[0] == '/' ? snprintf(path, sizeof path, "%s", named)
+	              : getcwd(cwd, sizeof cwd) ? snprintf(path, sizeof path, "%s/%s", cwd, named)
+	                                        : -1;
+	if (n < 0 || (size_t)n >= sizeof path) {
+		say("cannot make %s absolute\n", named);
+		return 1;
+	}
+	if (!secret_read("passphrase: ", pass, sizeof pass)) return 1;
+	/* AS THE WINDOW ASKS OF IT: the file may lie anywhere, for as long as
+	 * somebody cares to try. */
+	if (make && strlen(pass) < 10) {
+		memset(pass, 0, sizeof pass);
+		say("a passphrase of at least ten characters: whoever has the file may try for ever\n");
+		return 1;
+	}
+#ifndef _WIN32
+	if (make && isatty(STDIN_FILENO)) {
+		const int same = secret_read("again: ", again, sizeof again) && strcmp(pass, again) == 0;
+		memset(again, 0, sizeof again);
+		if (!same) {
+			memset(pass, 0, sizeof pass);
+			say("those two are not the same\n");
+			return 1;
+		}
+	}
+#endif
+	rc = make ? fzn_rpc_backup_make(&g_call, path, strlen(path), pass, strlen(pass), &files, &bytes)
+	          : fzn_rpc_backup_restore(&g_call, path, strlen(path), pass, strlen(pass));
+	memset(pass, 0, sizeof pass);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (make)
+		printf("%llu file(s), %llu bytes, sealed in %s\nnothing opens it without the passphrase\n",
+		       (unsigned long long)files, (unsigned long long)bytes, path);
+	else
+		printf("restored: this host starts again as the one the file is of\n"
+		       "do not start that other one again beside it\n");
+	return 0;
+}
+
 static int do_identity_reset(const cli_opts_t *o) {
 	/* Named rather than fetched: a reset that looked the identity up
 	 * itself would need no confirmation at all, and this cannot be undone
@@ -5643,6 +5701,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "config-clear") == 0) return do_config_clear(o);
 	if (strcmp(cmd, "config-status") == 0) return do_config_status(o);
 	if (strcmp(cmd, "identity-backup") == 0) return do_identity_backup(o);
+	if (strcmp(cmd, "backup") == 0) return do_backup_file(o, 1);
+	if (strcmp(cmd, "restore") == 0) return do_backup_file(o, 0);
 	if (strcmp(cmd, "identity-reset") == 0) return do_identity_reset(o);
 	if (strcmp(cmd, "group-create") == 0) return do_group_create(o);
 	if (strcmp(cmd, "group-add-member") == 0 || strcmp(cmd, "group-remove-member") == 0 ||

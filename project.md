@@ -88421,3 +88421,20 @@ reader and a keyboard cannot hold one.
 yet tried on a phone's microphone.
 
 **Tests:** `voice_test` (14), `conversation_view_test` (213). Sabotage: seven entries.
+
+## 1769. A restored device counts as backed up, and the one file from a terminal, 2026-12-11
+
+fuzzypickles tried sec 1761 whole on an emulator (inbox 20261211T0401Z): backed up
+through the system's picker, the data wiped, restored, and its contact heard from it.
+Three things came of it.
+
+- **A device just restored was told it had never been backed up**, as that was noted once
+  the file was made. It is noted before, and as it was again where none is made.
+- **`fzn_clock_notice_read` says which notice it is** (`fzn_notice_about`: the clock, a
+  fuzznet of another age, a backup), where a host with a page for one had to compare
+  the words.
+- **`backup --out FILE` and `restore --from FILE`**, for a server: the passphrase typed
+  unseen, twice as a file is made, or one line of a pipe, and never an argument.
+
+**Tests:** `live_identity` d, `live_node_cli` h, `clock_notice_test` (31). Sabotage: four
+entries.

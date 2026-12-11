@@ -14765,6 +14765,13 @@ static int host_used(void)
 	return some;
 }
 
+/* WHEN IT WAS LAST BACKED UP, `set` or no longer said. */
+static void backed_up(int set, const uint8_t *value, size_t len)
+{
+	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)BACKED_UP,
+	                              sizeof(BACKED_UP) - 1u, set, value, len);
+}
+
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static const char MAKE[] = "backup-file", RESTORE[] = "restore", WHEN[] = "backup";
@@ -14810,9 +14817,23 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 	b.aead = contact_aead_ops;
 	b.rng = contact_rng_ops;
 	if (make) {
+		uint8_t was[FZN_SETTING_VALUE_MAX];
+		size_t was_len = 0;
+		const int had = fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey,
+		                                      (const uint8_t *)BACKED_UP, sizeof(BACKED_UP) - 1u, was, &was_len,
+		                                      &rank)
+		                && was_len;
+
+		/* SAID BEFORE IT IS MADE, so the file holds it: a device restored from it
+		 * was told at once that it had never been backed up (fuzzypickles'
+		 * 20261211T0401Z). As it was again where none is made. */
+		value_len = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)wall_clock());
+		backed_up(1, value, value_len);
 		/* WHAT IS HELD BACK FOR ITS WINDOW goes to the disk first. */
 		flush_held();
 		ok = fzn_backup_file_make(&b, (const char *)path, pass, pass_len, &count, &bytes, &why);
+		if (!ok)
+			backed_up(had, was, was_len);
 	} else if (host_used()) {
 		fzn_wipe(pass, sizeof(pass));
 		return (size_t)snprintf(reply, cap, "error this device is in use already, and a restore would take "
@@ -14829,9 +14850,6 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 		restart_due();
 		return (size_t)snprintf(reply, cap, "ok %zu\n", count);
 	}
-	value_len = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)wall_clock());
-	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)BACKED_UP,
-	                              sizeof(BACKED_UP) - 1u, 1, value, value_len);
 	say(FZN_ENTRY_NOTE, "node/identity", "backed up into one file: %zu file(s), %llu byte(s)", count,
 	    (unsigned long long)bytes);
 	return (size_t)snprintf(reply, cap, "ok %zu %llu\n", count, (unsigned long long)bytes);

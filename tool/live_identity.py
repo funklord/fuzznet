@@ -197,6 +197,9 @@ def main(argv):
 			os.mkdir(fresh)
 			d = daemon(run, "n3", store, sock)
 			try:
+				got = ask(sock, "put backup-file %s/none/b correct%%20horse" % run.scratch)
+				if not got.startswith("error ") or ask(sock, "get backup") != "ok never":
+					raise failed("d: a backup not made answered %r and counts as one" % got)
 				got = ask(sock, "put backup-file %s correct%%20horse" % file)
 				if not got.startswith("ok ") or os.stat(file).st_mode & 0o777 != 0o600:
 					raise failed("d: the backup into a file answered %r" % got)
@@ -216,6 +219,9 @@ def main(argv):
 				restored(sock, file, key, "d")
 				if CONTACT not in ask(sock, "list contact"):
 					raise failed("d: the restored node does not know its contact")
+				if not ask(sock, "get backup").startswith("ok 1"):
+					raise failed("d: a node restored from a backup says it was never backed up: %r"
+					             % ask(sock, "get backup"))
 			finally:
 				d.stop()
 			print("livecheck: d: restored from one sealed file on a fresh device")

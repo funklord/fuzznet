@@ -61,8 +61,14 @@ QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *ro
  * (`before`): the same line says it, as nobody looks for it until too late. */
 QString fzn_backup_notice_text(bool before);
 
+/* WHICH OF THEM A NOTICE SAYS, bits, as one may say several: for a host with a
+ * page of its own for what to do, which had only the words to go by. */
+enum fzn_notice_about { FZN_NOTICE_CLOCK = 1, FZN_NOTICE_VERSION = 2, FZN_NOTICE_BACKUP = 4 };
+
 /* ALL OF IT FROM THE NODE, a fuzznet of another age said first: the notice's text and its signature, both empty
- * where there is nothing to say. Whether the node answered. */
-bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature);
+ * where there is nothing to say; `about`, where given, which it says. Whether the
+ * node answered. */
+bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text, QString *signature,
+                           unsigned *about = nullptr);
 
 #endif /* FZN_GUI_CLOCK_NOTICE_H */
