@@ -662,6 +662,15 @@ def main(argv):
 			print("livecheck: hb: in binary, the pack's stickers listed, let go, kept again by "
 			      "its reference, and a pack nobody keeps refused in words")
 
+			# A MESSAGE OF TWO LINES, sec 1775, as it was written.
+			expect(socks["a"], "a", "add message bob out %s Storgatan%%205%%0a111%%2022" % ("2a" * 16), "ok")
+			until = time.monotonic() + 120.0
+			while "Storgatan%205%0a111%2022" not in ask(socks["b"], "list message " + keys["a"]):
+				if time.monotonic() > until:
+					raise failed("h2: a message of two lines reads %r"
+					             % ask(socks["b"], "list message " + keys["a"])[:300])
+				time.sleep(1.0)
+
 			# h2: a file sent as an attachment, sec 794. Its reference is
 			# fuzznet's, written from the file A holds; B is not made to fetch
 			# it, and fetches it by the reference once it asks.

@@ -45,7 +45,7 @@ class QListWidgetItem;
 class QTimer;
 
 class QLabel;
-class QLineEdit;
+class fzn_line_box;
 class QListWidget;
 class QPushButton;
 class QRect;
@@ -63,6 +63,8 @@ public:
 	bool refresh();
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
+	/* A LONG ONE goes as several lines (sec 1775), and Shift+Return makes a new
+	 * line in one. */
 	void set_text(const QString &text);
 	bool send();
 	/* A FILE A LINE NAMES (sec 1130): choose the line (counted from 0, oldest
@@ -323,6 +325,7 @@ private:
 	/* `text` as the reply when one is under way (sec 1527): one send for
 	 * typed words, a sticker and a suggestion alike. */
 	bool send_as_reply(const QByteArray &text);
+	bool send_words(const QString &words, bool from_box = true);
 	bool send_line_to(const QString &conversation, const QByteArray &text);
 	/* Whether `item`, this user's own, may still be taken back here. */
 	bool may_unsend(const QListWidgetItem *item);
@@ -413,7 +416,7 @@ private:
 
 	QLabel *m_title;
 	QListWidget *m_lines;
-	QLineEdit *m_text;
+	fzn_line_box *m_text;
 	QPushButton *m_send;
 	QPushButton *m_older;
 	QPushButton *m_send_file;

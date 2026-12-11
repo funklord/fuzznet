@@ -13,12 +13,12 @@
 
 #include <QEvent>
 #include <QInputMethodQueryEvent>
-#include <QLineEdit>
 #include <QObject>
+#include <QWidget>
 
 class fzn_enter_key_filter : public QObject {
       public:
-	fzn_enter_key_filter(QLineEdit *line, Qt::EnterKeyType key) : QObject(line), m_key(key)
+	fzn_enter_key_filter(QWidget *line, Qt::EnterKeyType key) : QObject(line), m_key(key)
 	{
 		line->installEventFilter(this);
 	}
@@ -44,7 +44,7 @@ class fzn_enter_key_filter : public QObject {
 	bool m_asking = false;
 };
 
-static inline void fzn_enter_key(QLineEdit *line, Qt::EnterKeyType key)
+static inline void fzn_enter_key(QWidget *line, Qt::EnterKeyType key)
 {
 	(void)new fzn_enter_key_filter(line, key);
 }

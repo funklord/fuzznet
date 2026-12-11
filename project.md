@@ -88546,3 +88546,27 @@ conversation took neither: a file dropped on the line went in as its address.
   as the library's), by a tap or from the menu. Without one it is a file as before.
 
 **Tests:** `conversation_view_test` (232). Sabotage: four entries.
+
+## 1775. A message of several lines, and a long one, 2026-12-11 {#long-messages}
+
+A message held 512 bytes, which is half that many letters of Greek, and one line. A longer one
+was refused, an address pasted lost its lines, and one that had any was shown with `^J`
+between them.
+
+Status:  settled 2026-12-11
+Decides: long-messages
+
+- **The box takes several lines** (`gui/line_box.h`), grows to five and then scrolls.
+  Return sends and Shift+Return is a new line; a phone's Enter is its Send, as before.
+- **A message past one line's 512 bytes goes as several**, up to forty, cut between two
+  paragraphs, else two sentences, else two words, and never inside a letter
+  (`gui/line_pieces.h`). Refused half way, what is left to send stays in the box and
+  what went does not. Words shared in from another program go the same way.
+- **Shown as written**, its lines after the first set in a little, so that none reads as
+  a line of the log somebody else wrote. The conversations list has it on one row.
+
+**Rejected:** a longer line. 512 bytes is in the line's record, whose body is bounded the
+same, in the delivery, which fits one datagram, in a group's sealed line and in every
+client's struct; and a messenger with a limit of 4096 sends the rest as more lines too.
+
+**Tests:** `conversation_view_test` (241), `live_pairing` h2. Sabotage: four entries.

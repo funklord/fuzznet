@@ -2,6 +2,7 @@
  * fuzznet sec 1257. */
 #include "share_view.h"
 #include "file_steps.h"
+#include "line_pieces.h"
 #include "long_work.h"
 
 #include <memory>
@@ -294,15 +295,21 @@ void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group,
 {
 	/* THE WORDS AFTER THE FILES, as a browser's link follows its picture. */
 	bool words_went = true;
-	const QByteArray text = m_text->text().trimmed().isEmpty() ? QByteArray() : m_text->text().toUtf8();
-	if (!text.isEmpty()
-	    && (group ? fzn_rpc_group_send(&m_rpc->c, name.constData(), (size_t)name.size(), text.constData(),
-	                                   (size_t)text.size())
-	              : fzn_rpc_message_send(&m_rpc->c, name.constData(), (size_t)name.size(), text.constData(),
-	                                     (size_t)text.size()))
-	               != FZN_RPC_OK) {
-		words_went = false;
-		why = failed_words(m_rpc);
+	/* A PAGE'S WORTH SHARED goes as several lines, sec 1775. */
+	const QList<QByteArray> pieces = fzn_line_pieces(m_text->text().toUtf8());
+	for (int i = 0; i < pieces.size() && words_went; i++) {
+		const QByteArray &text = pieces[i];
+		if (i)
+			QThread::msleep(2); /* in order, by the millisecond */
+		if ((group ? fzn_rpc_group_send(&m_rpc->c, name.constData(), (size_t)name.size(), text.constData(),
+		                                (size_t)text.size())
+		           : fzn_rpc_message_send(&m_rpc->c, name.constData(), (size_t)name.size(), text.constData(),
+		                                  (size_t)text.size()))
+		    != FZN_RPC_OK) {
+			words_went = false;
+			why = failed_words(m_rpc);
+			m_text->setText(QString::fromUtf8(QByteArrayList(pieces.mid(i)).join("\n")));
+		}
 	}
 	m_send->setEnabled(!chosen().isEmpty() && holding());
 	if (!failed.isEmpty() || !words_went) {

@@ -10,6 +10,7 @@
 
 #include "../contrast.h"
 #include "../picture_load.h"
+#include "../line_pieces.h"
 #include "../sent_copy.h"
 #include "../voice_words.h"
 #include "../voice_message.h"
@@ -30,7 +31,7 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QInputMethodQueryEvent>
-#include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QThread>
 #include <QApplication>
 #include <QMouseEvent>
@@ -120,6 +121,9 @@ static bool settled(fzn_conversation_view &v, bool begun)
 }
 
 static int forwarding;
+/* LINES SENT TO BOB, and how many go before one is refused; -1 for all. */
+static QStringList sent_lines;
+static int lines_before_refused = -1;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
 static QByteArray sent_bytes;
@@ -590,6 +594,24 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," GROUP_ID ",1\n");
 	if (!strncmp(line, "set ", 4))
 		snprintf(last_set, sizeof last_set, "%s", line);
+	/* UMA WROTE AN ADDRESS, and a line got up as somebody else's. */
+	if (!strcmp(line, "list message uma 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 1 0 " BOB ",uma," ID1 ",in,-,1700005600000,1700005600000,1,"
+		                        "Storgatan%%205%%0a111%%2022%%0a2023-11-14%%2023:52%%20You:%%20yes\n");
+	if (!strncmp(line, "add message bob out ", 20) && !strstr(line, " attach ")) {
+		const char *words = strchr(line + 20, ' ');
+		if (lines_before_refused == 0)
+			return (size_t)snprintf(reply, cap, "denied bob is not reachable\n");
+		if (lines_before_refused > 0)
+			lines_before_refused--;
+		/* A LONG ONE comes as a file that holds it. */
+		QFile held(words && !strncmp(words + 1, "file ", 5) ? QString::fromUtf8(words + 6) : QString());
+		if (!held.fileName().isEmpty() && held.open(QIODevice::ReadOnly))
+			sent_lines << QString::fromUtf8(held.readAll());
+		else if (words)
+			sent_lines << QString::fromUtf8(words + 1).replace("%20", " ");
+	}
 	if (!strncmp(line, "add ", 4)) {
 		snprintf(last_add, sizeof last_add, "%s", line);
 		if (refuse_send)
@@ -721,12 +743,12 @@ int main(int argc, char **argv)
 		/* HELD SIDEWAYS, sec 1762: the line whole, beside its buttons, and
 		 * the lines above it still there. */
 		{
-			QLineEdit *line = nullptr;
+			QPlainTextEdit *line = nullptr;
 			QListWidget *lines = nullptr;
 			const QSize was = v.size();
 			const bool shown = v.isVisible();
 
-			for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			for (QPlainTextEdit *e : v.findChildren<QPlainTextEdit *>())
 				if (e->accessibleName() == "A line to send")
 					line = e;
 			for (QListWidget *l : v.findChildren<QListWidget *>())
@@ -1739,7 +1761,7 @@ int main(int argc, char **argv)
 			CHECK(voice->recording() && record && record->text() == "Discard", "Voice did not begin recording");
 			for (int i = 0; i < 100; i++)
 				voice->tick();
-			CHECK(voice->seconds() >= 2 && f.findChild<QLineEdit *>()->placeholderText().startsWith("Recording, 0:0"),
+			CHECK(voice->seconds() >= 2 && f.findChild<QPlainTextEdit *>()->placeholderText().startsWith("Recording, 0:0"),
 			      "how long it has recorded is not said");
 			const QString shots = qEnvironmentVariable("FZN_SHOT_DIR");
 			if (!shots.isEmpty()) {
@@ -1851,7 +1873,7 @@ int main(int argc, char **argv)
 		fzn_conversation_view f(node, nullptr);
 		QMimeData two, words, picture, page;
 		QList<QUrl> urls;
-		QLineEdit *line = nullptr;
+		QPlainTextEdit *line = nullptr;
 
 		for (const char *name : { "one.txt", "two.txt" }) {
 			QFile out(dir.filePath(name));
@@ -1880,7 +1902,7 @@ int main(int argc, char **argv)
 			m->setImageData(copied);
 			return m;
 		}());
-		for (QLineEdit *e : f.findChildren<QLineEdit *>())
+		for (QPlainTextEdit *e : f.findChildren<QPlainTextEdit *>())
 			line = e->accessibleName() == "A line to send" ? e : line;
 		QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
 		QApplication::sendEvent(line, &paste);
@@ -1904,6 +1926,67 @@ int main(int argc, char **argv)
 		played.clear();
 		CHECK(!f.play_line(1) && f.line_actions(1).filter("Play").isEmpty() && played.isEmpty(),
 		      "a video not here was played");
+	}
+
+	/* SEVERAL LINES AND LONG ONES, sec 1775. */
+	{
+		fzn_conversation_view f(node, nullptr);
+		QPlainTextEdit *line = nullptr;
+		QString long_one;
+
+		f.resize(320, 480);
+		f.show();
+		CHECK(f.open("bob"), "bob's conversation did not open");
+		for (QPlainTextEdit *e : f.findChildren<QPlainTextEdit *>())
+			line = e->accessibleName() == "A line to send" ? e : line;
+		QCoreApplication::processEvents();
+		const int one = line->height();
+		QKeyEvent shifted(QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier), enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+		f.set_text("Storgatan 5");
+		sent_lines.clear();
+		QApplication::sendEvent(line, &shifted);
+		line->insertPlainText("111 22 Stockholm");
+		QCoreApplication::processEvents();
+		CHECK(f.text() == "Storgatan 5\n111 22 Stockholm" && sent_lines.isEmpty() && line->height() >= one,
+		      "Shift and Return did not make a new line");
+		f.set_text("1\n2\n3\n4\n5\n6\n7\n8");
+		QCoreApplication::processEvents();
+		CHECK(line->height() > one && line->height() < 8 * line->fontMetrics().lineSpacing(), "the box did not grow, or grew without end");
+		fzn_test_shot(&f, "conversation_lines");
+		f.set_text("Storgatan 5\n111 22 Stockholm");
+		QApplication::sendEvent(line, &enter);
+		CHECK(sent_lines == QStringList({ "Storgatan 5%0a111 22 Stockholm" }) && f.text().isEmpty(),
+		      "Return did not send the two lines as one message");
+
+		for (int i = 0; i < 40; i++)
+			long_one += QStringLiteral("Sentence number %1 of a letter, with \u00e5\u00e4\u00f6 in it. ").arg(i);
+		sent_lines.clear();
+		f.set_text(long_one);
+		CHECK(f.send() && sent_lines.size() >= 4 && sent_lines.size() <= 6 && f.text().isEmpty(), "a letter was not sent in several lines");
+		bool whole = true;
+		for (const QString &s : sent_lines)
+			whole = whole && s.toUtf8().size() <= 512 && s.startsWith("Sentence") && s.endsWith('.');
+		CHECK(whole && sent_lines.join(' ') == long_one.trimmed(), "a letter was cut inside a sentence, or lost something");
+
+		/* WHAT DID NOT GO is what is left to send. */
+		sent_lines.clear();
+		lines_before_refused = 2;
+		f.set_text(long_one);
+		CHECK(!f.send() && sent_lines.size() == 2 && f.text().startsWith("Sentence") && f.text().size() < long_one.size()
+		              && QString(sent_lines.join(' ') + ' ' + QString(f.text()).replace('\n', ' ')) == long_one.trimmed(),
+		      "a letter refused half way is sent again whole, or lost");
+		lines_before_refused = -1;
+		f.set_text(QString(40 * 512, 'x'));
+		CHECK(!fzn_line_pieces(QByteArray(1025, 'x')).isEmpty() && fzn_line_pieces(QByteArray(1025, 'x')).size() == 3
+		              && fzn_line_pieces(QString(300, QChar(0x00e5)).toUtf8()).first().size() == 512
+		              && fzn_line_pieces(QString(300, QChar(0x20ac)).toUtf8()).first().size() == 510
+		              && fzn_line_pieces("  \n ").isEmpty(),
+		      "words with no pause in them are cut inside a letter, or not at all");
+
+		/* SHOWN AS WRITTEN, and no line of it as another's. */
+		CHECK(f.open("uma") && f.lines().value(0).contains("Storgatan 5\n    111 22") && !f.lines().value(0).contains("^J")
+		              && !f.lines().join("\n").contains("\n2023"),
+		      "a message of two lines is not shown as two, or the second reads as another message");
 	}
 
 	CHECK(0, "deliberate");

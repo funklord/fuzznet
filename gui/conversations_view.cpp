@@ -114,7 +114,9 @@ static QString failed_words(const fzn_gui_rpc *r)
 static QString said(const char *text, size_t len)
 {
 	char shown[4u * FZN_RPC_NEWEST_TEXT_MAX + 1u];
-	fzn_rpc_tty_escape(text, len, shown, sizeof shown);
+	/* ON ONE ROW, a message of several lines too (sec 1775). */
+	const QByteArray row = QByteArray(text, (int)len).replace('\n', ' ');
+	fzn_rpc_tty_escape(row.constData(), (size_t)row.size(), shown, sizeof shown);
 	return QString::fromUtf8(shown);
 }
 

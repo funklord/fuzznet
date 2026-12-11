@@ -6,6 +6,8 @@
 #include "file_steps.h"
 #include "long_work.h"
 #include "picture_load.h"
+#include "line_box.h"
+#include "line_pieces.h"
 #include "voice_message.h"
 #include "voice_words.h"
 #include "staged_file.h"
@@ -43,6 +45,7 @@ extern "C" {
 #include <QHash>
 #include <QMenu>
 #include <QApplication>
+#include <QThread>
 #include <QDropEvent>
 #include <QDragEnterEvent>
 #include <QMimeData>
@@ -373,6 +376,7 @@ static QString content_words(const char *text, size_t len)
 	static fzn_attachment_t file;
 	static fzn_sticker_ref_t sticker;
 	char shown[4u * FZN_RPC_PEER_TEXT_MAX + 1u];
+	QString out;
 
 	if (fzn_attachment_parse(text, len, &file)) {
 		const int voice = fzn_voice_named(QString::fromUtf8(file.name, (int)file.name_len));
@@ -388,8 +392,17 @@ static QString content_words(const char *text, size_t len)
 		return said_len ? QObject::tr("a sticker: %1").arg(QString::fromUtf8(shown))
 		                : QObject::tr("a sticker");
 	}
-	fzn_rpc_tty_escape(text, len, shown, sizeof shown);
-	return QString::fromUtf8(shown);
+	/* ITS LINES KEPT, sec 1775, each in caret form -- and all but the first set
+	 * in, so that none reads as a line of the conversation's own. */
+	for (size_t at = 0; at <= len;) {
+		const char *end = (const char *)memchr(text + at, '\n', len - at);
+		const size_t n = end ? (size_t)(end - text) - at : len - at;
+
+		fzn_rpc_tty_escape(text + at, n && text[at + n - 1u] == '\r' ? n - 1u : n, shown, sizeof shown);
+		out += (at ? QStringLiteral("\n    ") : QString()) + QString::fromUtf8(shown);
+		at += n + 1u;
+	}
+	return out;
 }
 
 /* LINES ABOUT OTHER LINES, sec 1282: each line's words by its id, for a
@@ -465,7 +478,7 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 	if (l->state == FZN_RPC_LINE_UNSENT)
 		said = QObject::tr("This line was taken back.");
 	else if (fzn_message_reply_parse(l->text, l->text_len, id, &at)) {
-		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id));
+		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id)).simplified();
 		const QString body = content_words(l->text + at, l->text_len - at);
 		said = to.isEmpty() ? QObject::tr("(in reply to a line not shown) %1").arg(body)
 		                    : QObject::tr("(in reply to \"%1\") %2")
@@ -571,7 +584,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * own height then brought, and the list scrolled sideways on a phone
 	 * (sec 1705's pass at 320 px). */
 	m_lines->setResizeMode(QListView::Adjust);
-	m_text = new QLineEdit(this);
+	m_text = new fzn_line_box(this);
 	m_text->setPlaceholderText(tr("Write a line"));
 	m_text->setAccessibleName(tr("A line to send"));
 	m_send = new QPushButton(tr("Send"), this);
@@ -640,7 +653,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_suggest_soon->setSingleShot(true);
 	m_suggest_soon->setInterval(250);
 	connect(m_suggest_soon, &QTimer::timeout, [this]() { suggest_now(); });
-	connect(m_text, &QLineEdit::textEdited, [this](const QString &) {
+	m_text->on_edited([this]() {
 		m_suggest_soon->start();
 		m_drafts->edited();
 	});
@@ -701,11 +714,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	connect(m_send, &QPushButton::clicked, [this]() { send(); });
 	connect(m_stickers, &QPushButton::toggled, [this](bool on) { show_stickers(on); });
 	fzn_enter_key(m_text, Qt::EnterKeySend);
-	connect(m_text, &QLineEdit::returnPressed, [this]() { send(); });
-	/* A FILE DROPPED ANYWHERE HERE, and pasted into the line: the line would
-	 * take a file's address as words. */
+	m_text->on_send([this]() { send(); });
+	/* A FILE DROPPED ANYWHERE HERE, the line among it, which would take its
+	 * address as words, and one pasted there. */
 	setAcceptDrops(true);
-	m_text->installEventFilter(this);
+	m_text->on_other([this](const QMimeData *what) { return offer_dropped(what); });
 	connect(m_lines, &QListWidget::currentRowChanged, [this](int r) { select_line(r); });
 	fzn_choose_on_accessible_select(m_lines, nullptr);
 	connect(m_lines, &QListWidget::itemActivated,
@@ -1245,7 +1258,7 @@ bool fzn_conversation_view::send()
 		refresh();
 		return true;
 	}
-	if (!send_as_reply(m_text->text().toUtf8()))
+	if (!send_words(m_text->text()))
 		return false;
 	m_text->clear();
 	m_drafts->keep();
@@ -1254,6 +1267,38 @@ bool fzn_conversation_view::send()
 	m_suggest_soon->stop();
 	suggest_now();
 	refresh();
+	return true;
+}
+
+/* THE WORDS, in as many lines as they take (sec 1775), the first of them the
+ * reply. What did not go stays in the box, and only that. */
+bool fzn_conversation_view::send_words(const QString &words, bool from_box)
+{
+	const QByteArray text = words.toUtf8();
+	const bool reply = m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN;
+	QList<QByteArray> pieces = fzn_line_pieces(text, (int)(FZN_MESSAGE_TEXT_MAX - (reply ? FZN_MESSAGE_REPLY_HEAD_LEN : 0u)));
+
+	if (pieces.size() > FZN_LINE_PIECES_MAX) {
+		m_notice->say(tr("That is too long for a message: send it as a file."));
+		return false;
+	}
+	/* NOTHING WRITTEN is refused as it was, by what sends it. */
+	if (pieces.isEmpty())
+		return send_as_reply(text);
+	while (!pieces.isEmpty()) {
+		if (!send_as_reply(pieces.first())) {
+			if (from_box) {
+				m_text->setText(QString::fromUtf8(pieces.join("\n")));
+				m_drafts->edited();
+			}
+			return false;
+		}
+		pieces.removeFirst();
+		/* ONE AFTER ANOTHER in the conversation too: it orders lines by the
+		 * millisecond they were written. */
+		if (!pieces.isEmpty())
+			QThread::msleep(2);
+	}
 	return true;
 }
 
@@ -1440,6 +1485,7 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 			} else
 				who = m_contact;
 		}
+	quoted = quoted.simplified();
 	if (quoted.size() > 40)
 		quoted = quoted.left(39) + QChar(0x2026);
 	m_text->setPlaceholderText(m_reply_to.isEmpty() ? tr("Write a line")
@@ -2004,8 +2050,15 @@ bool fzn_conversation_view::send_file(const QString &path) { return send_file_to
 bool fzn_conversation_view::send_text_to(const QString &conversation, const QString &text)
 {
 	if (conversation == m_contact)
-		return send_as_reply(text.toUtf8()) && refresh();
-	return send_line_to(conversation, text.toUtf8());
+		return send_words(text, false) && refresh();
+	const QList<QByteArray> pieces = fzn_line_pieces(text.toUtf8());
+	for (int i = 0; i < pieces.size(); i++) {
+		if (i)
+			QThread::msleep(2); /* as send_words has it */
+		if (!send_line_to(conversation, pieces[i]))
+			return false;
+	}
+	return !pieces.isEmpty();
 }
 
 QString fzn_conversation_view::current_conversation() const { return m_contact; }
@@ -2392,22 +2445,6 @@ bool fzn_conversation_view::play_line(int row)
 
 bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 {
-	/* THE LINE BEING WRITTEN takes words, and what is none of them is the
-	 * conversation's. */
-	if (watched == m_text) {
-		const QEvent::Type t = event->type();
-
-		if (t == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->matches(QKeySequence::Paste))
-			return offer_dropped(QApplication::clipboard()->mimeData());
-		if (t == QEvent::DragEnter || t == QEvent::DragMove || t == QEvent::Drop) {
-			auto *drop = static_cast<QDropEvent *>(event);
-
-			if (files_in(drop->mimeData()).isEmpty() && !picture_in(drop->mimeData()))
-				return false;
-			drop->acceptProposedAction();
-			return t != QEvent::Drop || offer_dropped(drop->mimeData());
-		}
-	}
 	/* THE HELD PRESS: begun by a left press, let go by a release, a move
 	 * past the drag distance or the pointer leaving. */
 	if (watched == m_large && event->type() == QEvent::KeyPress
