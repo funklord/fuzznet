@@ -87,6 +87,7 @@ ROUNDS = 4
 KEPT_WAIT = 30.0
 PAYLOAD_LEN = 30000
 WHOLE_RE = re.compile(r"file [0-9a-f]{8}, (\d+) bytes, whole from (\d+) peer\(s\)")
+HELD_RE = re.compile(r"shared notes from \S+ \(\w+\): ([1-9]\d*) listed, 0 fetched, none new")
 PULLED_RE = re.compile(r"(\d+) shared note record\(s\) from 127\.0\.0\.1")
 
 
@@ -501,7 +502,10 @@ def main(argv):
 					turn(who, "%s-e%d" % (who, rnd))
 				c_runs.append(started["c"])
 				for d in c_runs:
-					found = PULLED_RE.search(d.log())
+					# OR HELD ALREADY: told at once now (sec 1758), C may have it
+					# from a round no log here covers, and then lists it and
+					# fetches nothing in every one that is.
+					found = PULLED_RE.search(d.log()) or HELD_RE.search(d.log())
 					if found and int(found.group(1)) > 0:
 						pulled = found
 						if d is not c_runs[-1]:
