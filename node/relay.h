@@ -87,8 +87,9 @@ typedef struct fzn_node_relay {
 void fzn_node_relay_init(fzn_node_relay_t *r);
 
 /* LARGER TABLES OF THE CALLER'S, sec 704: `routes` of `routes_cap` and
- * `seen` of `seen_cap`, which must outlive `r`, what is held copied over. 0
- * for room smaller than the tables' own. */
+ * `seen` of `seen_cap`, all zero, which must outlive `r`, what is held copied
+ * over. The rest is not written, so a caller's calloc costs no memory until it
+ * is used (sec 1770). 0 for room smaller than the tables' own. */
 int fzn_node_relay_use(fzn_node_relay_t *r, fzn_node_relay_route_t *routes, size_t routes_cap,
                        fzn_node_relay_seen_t *seen, size_t seen_cap);
 

@@ -88438,3 +88438,23 @@ Three things came of it.
 
 **Tests:** `live_identity` d, `live_node_cli` h, `clock_notice_test` (31). Sabotage: four
 entries.
+
+## 1770. Two megabytes an empty node held for nobody, 2026-12-11
+
+netcfgd measured its node at 500 kB more since December's pins (inbox
+20261211T0545Z). On a 32 MB router the node is most of what netcfgd costs.
+
+Bisected by what `fuzznetd` holds two seconds after its first start, over an empty
+store (`RssAnon`): `97ae9182`, whose pages of a group's heads made a line talk about 9 kB,
+in a table of a hundred. Nobody had used a row. **The table was cleared by `memset` over
+a `realloc`**, which writes every page of it; so were the ten others grown with it, and
+the relay's, which came from `calloc` and were cleared again.
+
+They come from `calloc` now and are not written, so a row costs memory when somebody is in
+it: 9340 kB to 7096. November's 900 kB (netcfgd's sec 10.893) was the same fault
+elsewhere. Look for `memset` beside a table's size before looking at the size.
+
+**Seen and left:** 4.7 MB of `fuzznetd`'s own is FFmpeg's libraries since `b749c321`, which
+a build without them, as netcfgd's, does not load.
+
+**Tests:** `relay_test`; netcfgd's `make rss-node` holds the figure. Sabotage: one entry.

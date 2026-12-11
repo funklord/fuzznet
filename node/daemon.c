@@ -29391,15 +29391,17 @@ static int heap_room(void **table, size_t *cap, size_t want, size_t size);
 
 static int grow_table(void **table, size_t old_n, size_t new_n, size_t size)
 {
-	void *grown = realloc(*table, new_n * size);
+	/* ZEROED BY THE SYSTEM AND NOT WRITTEN, sec 1770: rows nobody uses then
+	 * cost no memory, and most never are -- a memset over a realloc held two
+	 * megabytes on a node with no contact. */
+	void *grown = calloc(new_n, size);
 
 	if (!grown)
 		return 0;
-	/* A TABLE'S FIRST ROOM IS NOT ZEROED BY ANYBODY ELSE: a caller's `old_n`
-	 * counts fixed rows that a table not yet made does not have. */
-	if (!*table)
-		old_n = 0;
-	memset((uint8_t *)grown + old_n * size, 0, (new_n - old_n) * size);
+	/* A TABLE NOT YET MADE has none of the fixed rows `old_n` counts. */
+	if (*table)
+		memcpy(grown, *table, old_n * size);
+	free(*table);
 	*table = grown;
 	return 1;
 }

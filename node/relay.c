@@ -20,8 +20,6 @@ int fzn_node_relay_use(fzn_node_relay_t *r, fzn_node_relay_route_t *routes, size
 	if (!r || !r->routes || !routes || !seen || routes_cap < r->routes_cap
 	    || seen_cap < r->seen_cap)
 		return 0;
-	memset(routes, 0, routes_cap * sizeof(*routes));
-	memset(seen, 0, seen_cap * sizeof(*seen));
 	memcpy(routes, r->routes, r->routes_cap * sizeof(*routes));
 	memcpy(seen, r->seen, r->seen_cap * sizeof(*seen));
 	r->routes = routes;

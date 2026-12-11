@@ -2276,6 +2276,13 @@ SABOTAGES = [
 		"live_node_cli h only: a file for anybody's keeping is sealed by three letters -- sec 1769",
 	),
 	(
+		"relay-empty-rows-written",
+		"node/relay.c",
+		"\tmemcpy(routes, r->routes, r->routes_cap * sizeof(*routes));\n",
+		"\tmemset(seen, 0, seen_cap * sizeof(*seen));\n\tmemcpy(routes, r->routes, r->routes_cap * sizeof(*routes));\n",
+		"a relay's tables hold 700 kB on a node that has met nobody -- sec 1770",
+	),
+	(
 		"draft-piece-put-in-twice",
 		"node/drafts.c",
 		"\t\tif (h.text_len != from) {\n",

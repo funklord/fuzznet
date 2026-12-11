@@ -128,10 +128,16 @@ static void test_a_relay_given_room(void)
 	fzn_node_relay_init(&r);
 	memset(key, 0x77, sizeof(key));
 	fzn_node_relay_saw(&r, key, &a, 5u);
+	memset(&seen[4095], 0xa5, sizeof(seen[4095]));
 	CHECK(!fzn_node_relay_use(&r, routes, 16u, seen, 4096u)
 	              && fzn_node_relay_use(&r, routes, 256u, seen, 4096u)
 	              && fzn_node_relay_where(&r, key, &got, &when) && when == 5u,
 	      "room smaller than the own was taken, or the move lost a hello");
+	/* ROOM NOT USED IS NOT WRITTEN, so a calloc'd table costs no memory. */
+	memset(key, 0xa5, sizeof(key));
+	CHECK(!memcmp(&seen[4095], key, sizeof(key) < sizeof(seen[4095]) ? sizeof(key) : sizeof(seen[4095])),
+	      "rows nobody uses were written");
+	memset(&seen[4095], 0, sizeof(seen[4095]));
 	for (i = 0; i < 100u; i++) {
 		memset(key, 0x10, sizeof(key));
 		key[0] = (uint8_t)i;
