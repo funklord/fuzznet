@@ -9,6 +9,7 @@
 #include "keep_place.h"
 
 #include "rpc_ask.h"
+#include "voice_words.h"
 
 extern "C" {
 #include "../messages/reply.h"
@@ -132,7 +133,9 @@ static QString line_words(const fzn_rpc_newest_entry_t *e)
 	QString what;
 	switch ((fzn_rpc_newest_kind_t)e->kind) {
 	case FZN_RPC_NEWEST_FILE:
-		what = QObject::tr("a file: %1").arg(said(e->text, e->text_len));
+		what = fzn_voice_named(QString::fromUtf8(e->text, (int)e->text_len)) >= 0
+		               ? fzn_voice_words(fzn_voice_named(QString::fromUtf8(e->text, (int)e->text_len)))
+		               : QObject::tr("a file: %1").arg(said(e->text, e->text_len));
 		break;
 	case FZN_RPC_NEWEST_STICKER:
 		what = e->text_len ? QObject::tr("a sticker: %1").arg(said(e->text, e->text_len))

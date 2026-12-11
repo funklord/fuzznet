@@ -421,7 +421,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/picture_print.h \
+             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/picture_print.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
@@ -504,7 +504,7 @@ CORE_SRCS := $(SRCS)
 SRCS      += location/geo.c
 # AND A TUNE HEARD, sec 1457, for the same reason: the detector is
 # arithmetic, and its decoder links FFmpeg where the build has one.
-SRCS      += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c
+SRCS      += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/voice.c
 # AND THE LIBRARY'S DUPLICATES, sec 1704, which read those prints.
 SRCS      += node/duplicates.c
 
@@ -520,7 +520,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              chain/test/chain_store_test.c chain/test/service_test.c \
              claim/test/claim_test.c claim/test/claim_walk_test.c \
              record/test/store_test.c \
-             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c \
+             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/voice_test.c \
              local/test/rpc_test.c local/test/call_sound_test.c \
              blob/test/blob_test.c blob/test/levels_test.c ratchet/test/ratchet_test.c \
              ratchet/test/ratchet_fuzz.c session/test/session_fuzz.c \
@@ -670,6 +670,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/media/test/decode_test \
              $(BUILD_DIR)/media/test/fingerprint_test \
              $(BUILD_DIR)/media/test/picture_print_test \
+             $(BUILD_DIR)/media/test/voice_test \
              $(BUILD_DIR)/local/test/rpc_test \
              $(BUILD_DIR)/local/test/call_sound_test \
              $(BUILD_DIR)/location/test/geo_test \
@@ -1486,7 +1487,7 @@ GUI_SRCS := gui/trust_view.cpp gui/qr_view.cpp gui/notebook_view.cpp \
             gui/call_view.cpp gui/call_bar.cpp gui/group_view.cpp \
             gui/share_view.cpp \
             gui/sticker_render.cpp gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
-            gui/call_audio.cpp gui/call_opus.cpp gui/call_video.cpp gui/clock_notice.cpp gui/new_group_view.cpp \
+            gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/clock_notice.cpp gui/new_group_view.cpp \
             $(if $(LOG_FILE_ON),gui/entries_view.cpp)
 # SPECIFICATION HEADERS: real headers, deliberately NOT installed.
 #
@@ -1526,7 +1527,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h \
-            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/file_steps.h \
+            gui/settings_view.h gui/contacts_view.h gui/location_view.h gui/devices_view.h gui/hosts_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/contrast.h gui/draft_keeper.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/choose_accessible.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/voice_message.h gui/voice_words.h gui/audio_device.h gui/file_steps.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/notebook_view_test.cpp gui/test/retention_view_test.cpp \
@@ -3963,6 +3964,11 @@ $(BUILD_DIR)/media/fingerprint.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 $(BUILD_DIR)/media/picture_print.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 # WHAT A PICTURE LOOKS LIKE, sec 1704: grids printed and turned upright, and
 # with FFmpeg and its program, pictures and videos made and printed.
+# A VOICE MESSAGE'S FILE, sec 1768.
+$(BUILD_DIR)/media/test/voice_test: $(BUILD_DIR)/media/test/voice_test.o $(BUILD_DIR)/media/voice.o \
+                                    $(BUILD_DIR)/wire/generated/ogg.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/media/test/picture_print_test: $(BUILD_DIR)/media/test/picture_print_test.o \
                                            $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/decode.o
 	@mkdir -p $(dir $@)
@@ -4144,6 +4150,7 @@ $(BUILD_DIR)/gui/test/devices_view_test.o: CXXFLAGS += $(CAMERA_CFLAGS)
 # AND A CALL'S SOUND, sec 1236: the microphone and the speaker are Qt 6
 # Multimedia too, so the same switch, on its own object alone.
 $(BUILD_DIR)/gui/call_audio.o: CXXFLAGS += $(CAMERA_CFLAGS)
+$(BUILD_DIR)/gui/voice_message.o: CXXFLAGS += $(CAMERA_CFLAGS)
 # AND OPUS, sec 1254: through FFmpeg where pkg-config finds libavcodec and
 # libavutil -- the desktop's, or the one a consumer already links (Qt's
 # Android kit's, through snurra) -- on its own object alone; elsewhere it
@@ -4152,6 +4159,10 @@ OPUS_ON     := $(shell pkg-config --exists libavcodec libavutil 2>/dev/null && e
 OPUS_CFLAGS := $(if $(OPUS_ON),-DFZN_OPUS_ON $(shell pkg-config --cflags libavcodec libavutil))
 OPUS_LIBS   := $(if $(OPUS_ON),$(shell pkg-config --libs libavcodec libavutil))
 $(BUILD_DIR)/gui/call_opus.o: CXXFLAGS += $(OPUS_CFLAGS)
+# A VOICE MESSAGE, sec 1768, wherever the conversation view is linked: the call's
+# codec and its own file. A `wire/generated/ogg.o` the link has is named once.
+VOICE_OBJS := $(BUILD_DIR)/gui/voice_message.o $(BUILD_DIR)/gui/call_opus.o $(BUILD_DIR)/media/voice.o \
+              $(BUILD_DIR)/wire/generated/ogg.o
 
 # THE HEADING, sec 1211: gui/heading_feed through Qt 6 Sensors' compass,
 # where both are; elsewhere it gives no readings and the compass rose is
@@ -4248,10 +4259,10 @@ $(BUILD_DIR)/gui/test/hosts_view_test: $(BUILD_DIR)/gui/test/hosts_view_test.o \
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/conversation_view_test: $(BUILD_DIR)/gui/test/conversation_view_test.o \
                                            $(BUILD_DIR)/gui/conversation_view.o \
-                                           $(BUILD_DIR)/gui/sticker_picker_view.o \
+                                           $(BUILD_DIR)/gui/sticker_picker_view.o $(VOICE_OBJS) \
                                            $(STICKER_RENDER_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -lpthread -o $@
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(CAMERA_LIBS) $(OPUS_LIBS) $(LDFLAGS_GC) -lpthread -o $@
 $(BUILD_DIR)/gui/test/forks_view_test: $(BUILD_DIR)/gui/test/forks_view_test.o \
                                     $(BUILD_DIR)/gui/forks_view.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
@@ -8359,7 +8370,8 @@ style: $(OBJS)
 	@# heading and draws nothing, and gui/compass_rose is drawn inside
 	@# location_view, which is (sec 1211); gui/call_audio and gui/call_video
 	@# carry a call's sound and picture and draw nothing (secs 1236, 1237),
-	@# and gui/call_opus is the sound's codec (sec 1254); gui/clock_notice
+	@# and gui/call_opus is the sound's codec (sec 1254), and
+	@# gui/voice_message records and plays one (sec 1768); gui/clock_notice
 	@# is words for a host's notice line, and draws nothing (sec 1507).
 	@# Listed rather than inferred from
 	@# a name, so a widget named otherwise is still counted.
@@ -8368,7 +8380,7 @@ style: $(OBJS)
 	@# required the suffix. A token is matched whole, so fzn_call_bar_x
 	@# would not count as fzn_call_bar.
 	@have=`ls gui/*.cpp 2>/dev/null | sed -e 's|gui/||' -e 's|\.cpp$$||' \
-	       | grep -vxF -e sticker_render -e camera_feed -e heading_feed -e compass_rose -e call_audio -e call_opus -e call_video -e clock_notice | sort -u`; \
+	       | grep -vxF -e sticker_render -e camera_feed -e heading_feed -e compass_rose -e call_audio -e voice_message -e call_opus -e call_video -e clock_notice | sort -u`; \
 	walked=`grep -oE '#include "\.\./[a-z_]+\.h"' gui/test/qtty_render_test.cpp \
 	         | sed -e 's|.*/||' -e 's|\.h"||' | sort -u`; \
 	used=`grep -oE 'fzn_[a-z_]+' gui/test/qtty_render_test.cpp \
@@ -9135,7 +9147,7 @@ QTTY_RPC_OBJS := $(RPC_OBJS) $(BUILD_DIR)/local/escape.o $(CONTACT_CARD_OBJS) \
                  $(BUILD_DIR)/messages/attachment.o $(BUILD_DIR)/messages/reply.o \
                  $(BUILD_DIR)/sticker/pack.o $(BUILD_DIR)/search/words.o $(BUILD_DIR)/location/location.o $(BUILD_DIR)/hex/hex.o \
                  $(BUILD_DIR)/location/geo.o
-QTTY_RENDER_OBJS := $(BUILD_DIR)/cli/log_print.o $(BUILD_DIR)/qr/qr.o $(BUILD_DIR)/net/own_address.o \
+QTTY_RENDER_OBJS := $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/cli/log_print.o $(BUILD_DIR)/qr/qr.o $(BUILD_DIR)/net/own_address.o \
                     $(filter-out $(BUILD_DIR)/wire/generated/situ.o,$(MEDIA_TAGS_OBJS)) \
                     $(BUILD_DIR)/cli/manifest_print.o \
                     $(BUILD_DIR)/cli/ledger_print.o $(BUILD_DIR)/record/ledger.o \
@@ -9264,7 +9276,7 @@ qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(TH
 	       gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
 	       gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
 	       gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \
-	       gui/call_bar.cpp gui/call_audio.cpp gui/call_opus.cpp gui/call_video.cpp gui/new_group_view.cpp \
+	       gui/call_bar.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/new_group_view.cpp \
 	       gui/sticker_render.cpp $(if $(THORVG_ON),-DFZN_THORVG_ON -I$(THORVG_DIR)/inc $(THORVG_OBJS)) \
 	       gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
 	       gui/location_view.cpp \

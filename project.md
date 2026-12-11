@@ -88389,3 +88389,35 @@ among them. No more than 24 MiB is read, and 20000 pixels a side.
 a moving GIF stands still.
 
 **Tests:** `conversation_view_test` (197), `live_pairing` h2. Sabotage: six entries.
+
+## 1768. A voice message, 2026-12-11 {#voice-message}
+
+Somebody whose hands are full, or who would rather be heard, had a call or nothing.
+
+Status:  settled 2026-12-11
+Decides: voice-message
+
+- **Voice, beside Send**, where this device has a microphone and the build has Opus.
+  The line says how long it has recorded; Send sends it, Discard lets it go. Five
+  minutes at the most, and half a second at the least. It stays with the
+  conversation it was begun in: opening another lets it go, and says so.
+- **The file is Opus in Ogg** (`media/voice.h`, over `media/ogg.situ`), about 180 KB a
+  minute, made by the call's own codec: 48 kHz mono, a packet each 20 ms. `ffprobe`
+  reads it, and so will whatever it is saved for.
+- **Sent as any file is**, named `voice-12s.opus`, so it is relayed, granted, kept and
+  removed as files are and an older fuzznet shows a file. The name says its length,
+  and a list reads "a voice message, 0:12" without having it.
+- **One that comes is fetched as a small picture is** (sec 1767, the same setting),
+  and played when tapped, with Stop on the notice line.
+
+**Played by our own reader and the Opus decoder alone.** A player that opens whatever
+it is given would hand a stranger's bytes to every demuxer FFmpeg has. Every page is
+held to its CRC, its place and its bounds, and a packet to its longest.
+
+**Rejected:** recording while the button is held, as some messengers do: a screen
+reader and a keyboard cannot hold one.
+
+**Not done:** its shape drawn as a wave; playing on from where it was stopped; not
+yet tried on a phone's microphone.
+
+**Tests:** `voice_test` (14), `conversation_view_test` (213). Sabotage: seven entries.

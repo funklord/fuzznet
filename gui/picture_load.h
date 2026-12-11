@@ -75,35 +75,36 @@ static inline QImage fzn_picture_decode(QByteArray bytes, const QSize &box)
 	return reader.read(&out) ? out : QImage();
 }
 
-class fzn_picture_load {
+/* A WHOLE FILE'S BYTES, asked for a few slices at a step. */
+class fzn_file_load {
 public:
-	/* READ the file `root`, then `done` with the picture, or a null one for a
-	 * file that is none, is not whole here or is too large. False while one is
-	 * being read. */
-	bool start(fzn_gui_rpc *rpc, const QByteArray &root, const QSize &box, std::function<void(const QImage &)> done)
+	/* READ the file `root`, at most `most` bytes, then `done` with them -- none
+	 * for one not whole here, larger, or that `is` says by its first bytes is
+	 * not what was wanted, of which no more is read. False while one is read. */
+	bool start(fzn_gui_rpc *rpc, const QByteArray &root, uint64_t most, std::function<bool(const QByteArray &)> is,
+	           std::function<void(const QByteArray &)> done)
 	{
 		if (m_work.running() || root.size() != 32)
 			return false;
 		auto slice = std::make_shared<fzn_rpc_library_play_resp_t>();
 		auto bytes = std::make_shared<QByteArray>();
-		return m_work.start([rpc, root, box, done, slice, bytes]() {
+		return m_work.start([rpc, root, most, is, done, slice, bytes]() {
 			for (int i = 0; i < FZN_PICTURE_STEP; i++) {
 				if (fzn_rpc_library_play(&rpc->c, (const uint8_t *)root.constData(), (uint64_t)bytes->size(),
 				                         FZN_RPC_LIBRARY_PLAY_MAX_SLICE, slice.get())
 				            != FZN_RPC_OK
-				    || slice->underrun || !slice->complete || !slice->data_len
-				    || slice->size > FZN_PICTURE_BYTES_MAX) {
-					done(QImage());
+				    || slice->underrun || !slice->complete || !slice->data_len || slice->size > most) {
+					done(QByteArray());
 					return (int)FZN_WORK_DONE;
 				}
+				const bool first = bytes->isEmpty();
 				bytes->append((const char *)slice->data, (int)slice->data_len);
-				/* NO PICTURE BY ITS FIRST BYTES: the rest is not read. */
-				if (!fzn_picture_format(*bytes)) {
-					done(QImage());
+				if (first && !is(*bytes)) {
+					done(QByteArray());
 					return (int)FZN_WORK_DONE;
 				}
 				if ((uint64_t)bytes->size() >= slice->size) {
-					done(fzn_picture_decode(*bytes, box));
+					done(*bytes);
 					return (int)FZN_WORK_DONE;
 				}
 			}
@@ -115,6 +116,25 @@ public:
 
 private:
 	fzn_long_work m_work;
+};
+
+class fzn_picture_load {
+public:
+	/* READ the file `root`, then `done` with the picture, or a null one for a
+	 * file that is none, is not whole here or is too large. False while one is
+	 * being read. */
+	bool start(fzn_gui_rpc *rpc, const QByteArray &root, const QSize &box, std::function<void(const QImage &)> done)
+	{
+		return m_file.start(
+		        rpc, root, FZN_PICTURE_BYTES_MAX,
+		        [](const QByteArray &first) { return fzn_picture_format(first) != nullptr; },
+		        [box, done](const QByteArray &bytes) { done(fzn_picture_decode(bytes, box)); });
+	}
+	void cancel() { m_file.cancel(); }
+	bool running() const { return m_file.running(); }
+
+private:
+	fzn_file_load m_file;
 };
 
 #endif

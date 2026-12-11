@@ -203,7 +203,7 @@ registry node {
 	"message/mute/" : flag [scope = host]
 		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them (sec 1766)";
 	"message/pictures" : flag [default = "on", scope = estate | host]
-		"fetch a picture a contact sends, of at most 8 MiB, once its conversation is opened here, so it is seen without being asked for (sec 1767)";
+		"fetch a picture or a voice message a contact sends, of at most 8 MiB, once its conversation is opened here, so it is there without being asked for (sec 1767)";
 	"message/unsend" : flag [default = "off", scope = estate | host, safe = lower]
 		"let this user take back a line of its own within an hour of sending it, and let a contact take back theirs here, its text let go on this user's devices; off, as the holder chose (sec 1284)";
 	"location/share-new" : flag [default = "off", scope = estate | host, safe = lower]

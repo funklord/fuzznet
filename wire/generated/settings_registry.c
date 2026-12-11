@@ -1386,7 +1386,7 @@ const fzn_settings_registry_node_entry_t fzn_settings_registry_node_entries[FZN_
 		.max_size  = UINT32_MAX,
 		.def       = "on",
 		.unit      = NULL,
-		.summary   = "fetch a picture a contact sends, of at most 8 MiB, once its conversation is opened here, so it is seen without being asked for (sec 1767)",
+		.summary   = "fetch a picture or a voice message a contact sends, of at most 8 MiB, once its conversation is opened here, so it is there without being asked for (sec 1767)",
 		.window_ms = 0u,
 		.scope = FZN_SETTINGS_REGISTRY_SCOPE_ESTATE | FZN_SETTINGS_REGISTRY_SCOPE_HOST,
 		.display = 0u,

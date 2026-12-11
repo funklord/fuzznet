@@ -6,6 +6,8 @@
 #include "file_steps.h"
 #include "long_work.h"
 #include "picture_load.h"
+#include "voice_message.h"
+#include "voice_words.h"
 #include "staged_file.h"
 #include "plain_label.h"
 #include "menu_exec.h"
@@ -257,7 +259,9 @@ struct fzn_conversation_view::pictures {
 	QHash<QByteArray, QPixmap> drawn; /* a null one is no picture */
 	QList<QByteArray> wanted;         /* whole files' references, read one at a time */
 	QSet<QByteArray> asked;           /* fetched, and looked for until here */
+	QSet<QByteArray> here;            /* voice messages whole here, asked after no more */
 	fzn_picture_load reading, large;
+	fzn_file_load voice;
 	QImage shown;
 	QString name;
 	int looks = 0;
@@ -368,6 +372,9 @@ static QString content_words(const char *text, size_t len)
 	char shown[4u * FZN_RPC_PEER_TEXT_MAX + 1u];
 
 	if (fzn_attachment_parse(text, len, &file)) {
+		const int voice = fzn_voice_named(QString::fromUtf8(file.name, (int)file.name_len));
+		if (voice >= 0)
+			return fzn_voice_words(voice);
 		fzn_rpc_tty_escape(file.name, file.name_len, shown, sizeof shown);
 		return QObject::tr("a file: %1, %2").arg(QString::fromUtf8(shown), fzn_size_words(file.size));
 	}
@@ -696,9 +703,19 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	fzn_choose_on_accessible_select(m_lines, nullptr);
 	connect(m_lines, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) {
-		        if (!show_picture(m_lines->row(item)))
+		        if (!show_picture(m_lines->row(item)) && !play_voice(m_lines->row(item)))
 			        (void)open_line(m_lines->row(item));
 	        });
+	m_voice = new fzn_voice_message;
+	m_voice->on_change([this]() { voice_changed(); });
+	m_record = new QPushButton(tr("Voice"), this);
+	m_record->setAccessibleName(tr("Record a voice message"));
+	connect(m_record, &QPushButton::clicked, [this]() {
+		if (m_voice->recording())
+			discard_voice();
+		else
+			(void)record_voice();
+	});
 	m_pictures = new pictures;
 	m_pictures_look = new QTimer(this);
 	m_pictures_look->setInterval(PICTURE_LOOK_MS);
@@ -742,6 +759,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_send->setEnabled(false);
 	m_older->setEnabled(false);
 	m_send_file->setEnabled(false);
+	m_record->setEnabled(false);
 }
 
 fzn_conversation_view::~fzn_conversation_view()
@@ -751,6 +769,8 @@ fzn_conversation_view::~fzn_conversation_view()
 	delete m_saving;
 	delete m_art;
 	delete m_pictures;
+	delete m_voice;
+	delete m_voice_dir;
 	delete m_rpc;
 }
 
@@ -773,6 +793,13 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_pictures->reading.cancel();
 		m_pictures->wanted.clear();
 		m_pictures->asked.clear();
+		m_pictures->here.clear();
+		m_pictures->voice.cancel();
+		m_voice->stop();
+		if (m_voice->recording()) {
+			discard_voice();
+			m_notice->say(tr("What was being recorded for %1 was let go.").arg(m_contact));
+		}
 		m_pictures->drawn.clear();
 		m_pictures->looks = 0;
 		m_pictures->fetches = -1;
@@ -782,6 +809,14 @@ bool fzn_conversation_view::open(const QString &contact)
 	m_title->setText(tr("With %1").arg(contact));
 	m_send->setEnabled(!contact.isEmpty());
 	m_send_file->setEnabled(!contact.isEmpty());
+	m_record->setEnabled(!contact.isEmpty());
+	/* A MICROPHONE, ASKED FOR ONCE A CONVERSATION: the first ask loads the
+	 * system's sound, which a window that opens none need not wait for, and one
+	 * plugged in since is offered at the next. */
+	if (!contact.isEmpty() && m_voice->can_record() != m_records) {
+		m_records = !m_records;
+		apply_touch();
+	}
 	m_max = LINES_PAGE;
 	return refresh();
 }
@@ -1177,6 +1212,8 @@ void fzn_conversation_view::set_text(const QString &text)
 
 bool fzn_conversation_view::send()
 {
+	if (m_voice->recording())
+		return send_voice();
 	/* THE LINE IS A STICKER'S WORDS (sec 1536): the sticker sent with
 	 * them, as drawn when they are left empty. */
 	if (!m_words_pack.isEmpty()) {
@@ -1577,6 +1614,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 	}
 	if (pictured(row))
 		out << tr("Show the picture");
+	if (m_voice->can_play() && m_pictures->here.contains(item->data(ROLE_FILE).toByteArray().left(32)))
+		out << tr("Play");
 	if (!line_words(row).isEmpty())
 		out << tr("Copy");
 	const QString link = line_link(row);
@@ -1699,6 +1738,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return react(id, QString());
 	if (action == tr("Unsend"))
 		return unsend(id);
+	if (action == tr("Play"))
+		return play_voice(row);
 	if (action == tr("Show the picture"))
 		return show_picture(row);
 	if (action == tr("Copy")) {
@@ -2451,6 +2492,122 @@ void fzn_conversation_view::draw_stickers()
 	}
 }
 
+/* THE LINE BEING WRITTEN WHILE ONE IS RECORDED: how long it is, Send to send
+ * it, and the button that began it lets it go. */
+void fzn_conversation_view::voice_controls()
+{
+	const bool on = m_voice->recording();
+
+	if (on && m_line_hint.isEmpty())
+		m_line_hint = m_text->placeholderText();
+	m_text->setEnabled(!on);
+	m_text->setPlaceholderText(on ? tr("Recording, %1").arg(fzn_voice_clock(m_voice->seconds())) : m_line_hint);
+	if (!on)
+		m_line_hint.clear();
+	m_stickers->setEnabled(!on);
+	m_send_file->setEnabled(!on && !m_contact.isEmpty());
+	m_record->setText(on ? tr("Discard") : tr("Voice"));
+	m_record->setAccessibleName(on ? tr("Let go what is recorded") : tr("Record a voice message"));
+	m_send->setAccessibleName(on ? tr("Send the voice message") : QString());
+}
+
+void fzn_conversation_view::voice_changed()
+{
+	if (m_voice->recording()) {
+		voice_controls();
+		if (!m_voice->trouble().isEmpty())
+			m_notice->say(m_voice->trouble());
+		return;
+	}
+	if (m_voice->playing()) {
+		m_notice->offer(tr("Playing a voice message, %1 of %2")
+		                        .arg(fzn_voice_clock(m_voice->seconds()), fzn_voice_clock(m_play_seconds)),
+		                tr("Stop"), [this]() {
+			                m_voice->stop();
+			                m_notice->clear();
+		                });
+		return;
+	}
+	if (!m_voice->trouble().isEmpty())
+		m_notice->say(m_voice->trouble());
+	else
+		m_notice->clear();
+}
+
+bool fzn_conversation_view::record_voice()
+{
+	/* WORDS TYPED ARE NOT LOST to it: they are sent or rubbed out first. */
+	if (m_contact.isEmpty() || !m_text->text().isEmpty() || !m_words_pack.isEmpty()) {
+		m_notice->say(tr("Send what is written first, or rub it out."));
+		return false;
+	}
+	if (!m_voice->record()) {
+		if (!m_voice->trouble().isEmpty())
+			m_notice->say(m_voice->trouble());
+		return false;
+	}
+	show_stickers(false);
+	m_notice->clear();
+	voice_controls();
+	return true;
+}
+
+void fzn_conversation_view::discard_voice()
+{
+	m_voice->discard();
+	voice_controls();
+}
+
+bool fzn_conversation_view::send_voice()
+{
+	/* ONE SENDING ALREADY: this goes on being recorded rather than be lost. */
+	if (m_sending->running()) {
+		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
+		return false;
+	}
+	const int seconds = m_voice->seconds();
+	const QByteArray file = m_voice->finish();
+	voice_controls();
+	if (file.isEmpty()) {
+		m_notice->say(m_voice->trouble());
+		return false;
+	}
+	/* IN A DIRECTORY OF THE VIEW'S OWN until the next, as it is read from there
+	 * while it is taken in. */
+	delete m_voice_dir;
+	m_voice_dir = new QTemporaryDir;
+	const QString path = m_voice_dir->filePath(fzn_voice_name(qMax(seconds, 1)));
+	QFile f(path);
+	if (!m_voice_dir->isValid() || !f.open(QIODevice::WriteOnly) || f.write(file) != file.size() || !f.flush()) {
+		m_notice->say(tr("The recording could not be kept: %1").arg(f.errorString()));
+		return false;
+	}
+	f.close();
+	return send_file_to(m_contact, path);
+}
+
+bool fzn_conversation_view::play_voice(int row)
+{
+	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
+	const int seconds = fzn_voice_named(QString::fromUtf8(ref.mid(72)));
+
+	if (seconds < 0 || !m_voice->can_play() || m_voice->recording() || m_pictures->voice.running()
+	    || !m_pictures->here.contains(ref.left(32)))
+		return false;
+	return m_pictures->voice.start(
+	        m_rpc, ref.left(32), FZN_PICTURE_BYTES_MAX, [](const QByteArray &first) { return first.startsWith("OggS"); },
+	        [this](const QByteArray &file) {
+		        m_play_seconds = (int)((fzn_voice_samples((const uint8_t *)file.constData(), (size_t)file.size())
+		                                + FZN_VOICE_RATE / 2u)
+		                               / FZN_VOICE_RATE);
+		        if (m_voice->play(file))
+			        voice_changed();
+		        else
+			        m_notice->say(m_voice->trouble());
+	        });
+}
+
 /* EACH PICTURE ON ITS LINE, sec 1767: what is drawn already at once, so a
  * refresh does not blink; the rest read newest first, one at a time. */
 void fzn_conversation_view::draw_pictures()
@@ -2461,8 +2618,11 @@ void fzn_conversation_view::draw_pictures()
 		const QByteArray ref = item->data(ROLE_FILE).toByteArray(), root = ref.left(32);
 		fzn_rpc_blob_status_resp_t st;
 
-		if (ref.size() <= 72 || item->data(ROLE_PICTURE).isValid() || !fzn_picture_named(QString::fromUtf8(ref.mid(72)))
-		    || file_size(ref) > FZN_PICTURE_BYTES_MAX)
+		const QString name = QString::fromUtf8(ref.mid(72));
+		const bool voice = fzn_voice_named(name) >= 0;
+
+		if (ref.size() <= 72 || item->data(ROLE_PICTURE).isValid() || (!voice && !fzn_picture_named(name))
+		    || file_size(ref) > FZN_PICTURE_BYTES_MAX || m_pictures->here.contains(root))
 			continue;
 		auto held = m_pictures->drawn.constFind(root);
 		if (held != m_pictures->drawn.constEnd()) {
@@ -2478,7 +2638,10 @@ void fzn_conversation_view::draw_pictures()
 		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)root.constData(), &st) == FZN_RPC_OK && st.known
 		    && st.complete) {
 			m_pictures->asked.remove(root);
-			m_pictures->wanted << root;
+			if (voice)
+				m_pictures->here.insert(root);
+			else
+				m_pictures->wanted << root;
 			continue;
 		}
 		if (!item->data(ROLE_IN).toBool() || m_pictures->asked.contains(root) || file_size(ref) > FZN_PICTURE_FETCH_MAX)
@@ -2725,7 +2888,7 @@ void fzn_conversation_view::apply_touch()
 	m_lines->setHorizontalScrollBarPolicy(m_bubbles->narrow ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
 	/* A FINGER'S TARGETS ON A PHONE, sec 1253: every button and the line
 	 * being written at least FZN_NOTICE_LINE_TOUCH_PX tall. */
-	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_older,
+	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
 	                    (QWidget *)m_text })
 		w->setMinimumHeight(m_bubbles->narrow ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
@@ -2745,16 +2908,31 @@ void fzn_conversation_view::apply_touch()
 
 void fzn_conversation_view::lay_write(bool narrow)
 {
-	QWidget *const buttons[] = { m_stickers, m_send_file, m_send };
+	const bool records = m_records;
+	QVector<QWidget *> buttons{ m_stickers, m_send_file };
+	if (records)
+		buttons << m_record;
+	buttons << m_send;
+	m_record->setVisible(records);
+	m_write->removeWidget(m_record);
+	const int n = (int)buttons.size();
+	/* ONLY AS WIDE AS ITS WORDS on a phone: a style's least button, four
+	 * abreast, is wider than 320 px. */
+	for (QWidget *b : buttons) {
+		const QFontMetrics fm = b->fontMetrics();
+		const int words = b == m_record ? qMax(fm.horizontalAdvance(tr("Voice")), fm.horizontalAdvance(tr("Discard")))
+		                                : fm.horizontalAdvance(static_cast<QPushButton *>(b)->text());
+		b->setMinimumWidth(narrow ? words + 12 : 0);
+	}
 
 	m_write->removeWidget(m_text);
 	for (QWidget *b : buttons)
 		m_write->removeWidget(b);
-	m_write->addWidget(m_text, 0, 0, 1, narrow ? 3 : 1);
-	for (int i = 0; i < 3; i++)
+	m_write->addWidget(m_text, 0, 0, 1, narrow ? n : 1);
+	for (int i = 0; i < n; i++)
 		m_write->addWidget(buttons[i], narrow ? 1 : 0, narrow ? i : i + 1);
-	for (int c = 0; c < 4; c++)
-		m_write->setColumnStretch(c, narrow ? (c < 3 ? 1 : 0) : (c == 0 ? 1 : 0));
+	for (int c = 0; c < 5; c++)
+		m_write->setColumnStretch(c, narrow ? (c < n ? 1 : 0) : (c == 0 ? 1 : 0));
 }
 
 bool fzn_conversation_view::write_row_alone() const

@@ -10,6 +10,8 @@
 
 #include "../contrast.h"
 #include "../picture_load.h"
+#include "../voice_words.h"
+#include "../voice_message.h"
 #include "../conversation_view.h"
 #include "draft_node.h"
 #include "shot.h"
@@ -38,6 +40,7 @@
 #include <QPushButton>
 #include <QRect>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,6 +165,48 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		if (root[0] == 'd' || (root[0] == 'c' && !picture_arrived))
 			return (size_t)snprintf(reply, cap, "error not all here\n");
 		return (size_t)snprintf(reply, cap, "ok 10 10 %zu whole private 0\n", n);
+	}
+	return 0;
+}
+
+/* A VOICE MESSAGE, sec 1768: what was put as a file, and zoe's conversation in
+ * which it then came. */
+static QByteArray voice_put;
+static QString voice_path;
+static int voice_fetched;
+#define PIC_E PIC("eeeeeeee")
+
+static size_t voice_node(const char *line, char *reply, size_t cap)
+{
+	unsigned long long at, len;
+	char path[512];
+
+	if (!strncmp(line, "put file ", 9) && strstr(line, "/voice-")) {
+		QFile f(QString::fromUtf8(line + 9));
+		voice_path = f.fileName();
+		if (f.open(QIODevice::ReadOnly))
+			voice_put = f.readAll();
+		return (size_t)snprintf(reply, cap, "ok " FILE_ROOT FILE_KEY "0000000000001000 private\n");
+	}
+	if (!strcmp(line, "list message zoe 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 1 0 " BOB ",zoe," ID1 ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_E "/" PIC_E
+		                        "/%lld%%20voice-2s.opus\n",
+		                        (long long)voice_put.size());
+	if (!strncmp(line, "fetch file " PIC_E, 75)) {
+		voice_fetched++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "get file " PIC_E))
+		return voice_fetched ? (size_t)snprintf(reply, cap, "ok 10 10 %lld whole private 0\n", (long long)voice_put.size())
+		                     : (size_t)snprintf(reply, cap, "error not all here\n");
+	if (sscanf(line, "get file " PIC_E " %llu %llu %500s", &at, &len, path) == 3) {
+		FILE *f = fopen(path, "wbx");
+		if (!f)
+			return (size_t)snprintf(reply, cap, "error could not write\n");
+		(void)fwrite(voice_put.constData() + at, 1, (size_t)len, f);
+		fclose(f);
+		return (size_t)snprintf(reply, cap, "ok whole\n");
 	}
 	return 0;
 }
@@ -428,6 +473,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "list group", 10) && forwarding)
 		return (size_t)snprintf(reply, cap, "ok 1 0 family," ID1 ID1 ",1,3,9\n");
 	if (const size_t said = pictures_node(line, reply, cap))
+		return said;
+	if (const size_t said = voice_node(line, reply, cap))
 		return said;
 	/* HAL TOOK A LINE BACK, AND THIS USER SENT ONE 100 s AGO (sec 1284),
 	 * with unsend on here. */
@@ -1603,6 +1650,101 @@ int main(int argc, char **argv)
 		fzn_conversation_view off(node, nullptr);
 		CHECK(off.open("pia") && pictures_until([&off]() { return off.pictured(0); }) && pictures_fetched.isEmpty(),
 		      "with the setting off a picture was fetched, or one here not drawn");
+	}
+
+	/* A VOICE MESSAGE, sec 1768: recorded, sent, and one that came in played --
+	 * a tone of 500 Hz heard as one, for as long as it was. */
+	{
+		fzn_conversation_view f(node, nullptr);
+		fzn_voice_message *voice = f.voice();
+		int heard = 0, crossings = 0, told = 0;
+		int16_t before = 0;
+		unsigned long phase = 0;
+
+		CHECK(fzn_voice_named("voice-72s.opus") == 72 && fzn_voice_words(72) == "a voice message, 1:12"
+		              && fzn_voice_named("voice-72s.opus.exe") < 0 && fzn_voice_named("my voice-72s.opus") < 0,
+		      "a voice message is not told by its name");
+		voice->set_test_io(
+		        [&phase](int16_t *pcm, size_t cap) {
+			        const size_t n = cap < 960u ? cap : 960u;
+			        for (size_t i = 0; i < n; i++)
+				        pcm[i] = (int16_t)(12000.0 * sin(6.283185307 * 500.0 * (double)phase++ / 48000.0));
+			        return n;
+		        },
+		        [&](const int16_t *pcm, size_t n) {
+			        for (size_t i = 0; i < n; i++) {
+				        crossings += (pcm[i] >= 0) != (before >= 0);
+				        before = pcm[i];
+			        }
+			        heard += (int)n;
+		        });
+		if (voice->can_record()) {
+			QPushButton *record = nullptr, *send = nullptr;
+
+			f.resize(320, 480);
+			CHECK(f.open("bob"), "bob's conversation did not open");
+			for (QPushButton *b : f.findChildren<QPushButton *>()) {
+				record = b->text() == "Voice" ? b : record;
+				send = b->text() == "Send" ? b : send;
+			}
+			CHECK(f.minimumSizeHint().width() <= 320, "the buttons are wider than a phone");
+			CHECK(record && !record->isHidden() && record->isEnabled() && send, "Voice is not offered with a microphone");
+			f.set_text("half a line");
+			CHECK(!f.record_voice() && !voice->recording() && f.text() == "half a line", "words typed were recorded over");
+			f.set_text(QString());
+			if (record)
+				record->click();
+			CHECK(voice->recording() && record && record->text() == "Discard", "Voice did not begin recording");
+			for (int i = 0; i < 100; i++)
+				voice->tick();
+			CHECK(voice->seconds() >= 2 && f.findChild<QLineEdit *>()->placeholderText().startsWith("Recording, 0:0"),
+			      "how long it has recorded is not said");
+			const QString shots = qEnvironmentVariable("FZN_SHOT_DIR");
+			if (!shots.isEmpty()) {
+				f.show();
+				QCoreApplication::processEvents();
+				(void)f.grab().save(shots + "/voice_recording-320.png");
+			}
+			last_add[0] = '\0';
+			if (send)
+				send->click();
+			settle(f);
+			CHECK(!voice->recording() && voice_put.startsWith("OggS") && voice_put.size() < 20000
+			              && voice_path.contains("/voice-2s.opus") && strstr(last_add, "add message bob out ")
+			              && strstr(last_add, "attach " FILE_ROOT " voice-2s.opus"),
+			      "what was recorded was not sent as a voice message");
+			CHECK(fzn_voice_samples((const uint8_t *)voice_put.constData(), (size_t)voice_put.size()) >= 2u * 48000u - 312u,
+			      "the file is not as long as what was recorded");
+			voice_put.clear();
+			const QByteArray sent = [&]() {
+				QFile kept(voice_path);
+				return kept.open(QIODevice::ReadOnly) ? kept.readAll() : QByteArray();
+			}();
+			CHECK(f.record_voice(), "a second was not begun");
+			voice->tick();
+			CHECK(!f.send() && voice_put.isEmpty() && !voice->recording(), "a fiftieth of a second was sent");
+			CHECK(f.record_voice() && (voice->tick(), f.open("dan")) && !voice->recording() && f.status().contains("let go"),
+			      "what was recorded for one went on in another's conversation");
+
+			/* ONE THAT CAME IN, fetched as it is looked at, and played. */
+			voice_put = sent;
+			pictures_off = 0;
+			CHECK(f.open("zoe") && voice_fetched == 1 && f.line_actions(0).filter("Play").isEmpty() && !f.play_voice(0),
+			      "a voice message not here was offered to play, or not fetched");
+			CHECK(f.refresh() && f.line_actions(0).contains("Play") && f.line_act(0, "Play")
+			              && pictures_until([&]() { return voice->playing(); }) && f.status().contains(" of 0:02"),
+			      "a voice message that came was not played");
+			CHECK(pictures_until([&]() { return !voice->playing(); }) && heard > 90000 && heard <= 100000
+			              && crossings > 1900 && crossings < 2100,
+			      "what was heard is not what was recorded");
+			voice->on_change([&told]() { told++; });
+			CHECK(!voice->play(voice_put.left(40)) && !voice->playing() && !voice->trouble().isEmpty()
+			              && voice->play(voice_put) && !voice->play(picture_png) && !voice->playing(),
+			      "what is no voice message was played");
+			voice->stop();
+		} else {
+			fprintf(stderr, "conversation_view_test: voice messages SKIPPED -- this build has no Opus\n");
+		}
 	}
 
 	CHECK(0, "deliberate");

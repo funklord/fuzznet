@@ -254,6 +254,7 @@
 #include <fuzznet/media/decode.h>
 #include <fuzznet/media/fingerprint.h>
 #include <fuzznet/media/picture_print.h>
+#include <fuzznet/media/voice.h>
 #include <fuzznet/net/bearer.h>
 #include <fuzznet/node/verify_memo.h>
 #include <fuzznet/node/sessions.h>
@@ -556,6 +557,7 @@
 #include "media/decode.h"
 #include "media/fingerprint.h"
 #include "media/picture_print.h"
+#include "media/voice.h"
 #include "net/bearer.h"
 #include "node/verify_memo.h"
 #include "node/sessions.h"

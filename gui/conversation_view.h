@@ -152,6 +152,16 @@ public:
 	QString line_link(int row) const;
 	void on_open_link(std::function<bool(const QString &url)> open);
 
+	/* A VOICE MESSAGE, sec 1768: "Voice" records one, offered where this device
+	 * can; Send then sends it, and "Discard" lets it go. One on a line is played
+	 * when tapped, and fetched as a small picture is. `voice` is its recorder
+	 * and player, for a host to stop -- a call coming in -- and a test to feed. */
+	bool record_voice();
+	bool send_voice();
+	void discard_voice();
+	bool play_voice(int row);
+	class fzn_voice_message *voice() const { return m_voice; }
+
 	/* A PICTURE SEEN, sec 1767: a file whose name and first bytes are a
 	 * picture's is drawn on its line once it is here whole; one a contact sent,
 	 * of at most FZN_PICTURE_FETCH_MAX, is fetched as its conversation is open,
@@ -321,6 +331,14 @@ private:
 	 * suggested stickers give way to the lines and the one being written. */
 	bool m_low = false;
 	std::function<bool(const QString &)> m_open_link;
+	class fzn_voice_message *m_voice = nullptr;
+	QPushButton *m_record = nullptr;
+	class QTemporaryDir *m_voice_dir = nullptr;
+	QString m_line_hint;
+	int m_play_seconds = 0;
+	bool m_records = false; /* this device can record */
+	void voice_changed();
+	void voice_controls();
 	struct pictures;
 	pictures *m_pictures = nullptr;
 	QPushButton *m_large = nullptr;

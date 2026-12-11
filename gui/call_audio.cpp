@@ -1,5 +1,6 @@
 /* A call's sound on this device: call_audio.h, fuzznet sec 1236. */
 #include "call_audio.h"
+#include "audio_device.h"
 #include "call_opus.h"
 #include "rpc_ask.h"
 
@@ -120,24 +121,6 @@ QString fzn_call_audio::codec() const
 	return m_sound->codec ? QStringLiteral("Opus") : QStringLiteral("mu-law");
 }
 
-#ifdef FZN_CAMERA_ON
-/* THE FORMAT A DEVICE TAKES, 16-bit at `rate` or a whole multiple of it:
- * the multiple, or 0 where it takes neither. */
-static int factor_for(const QAudioDevice &dev, QAudioFormat *f, int rate)
-{
-	f->setSampleFormat(QAudioFormat::Int16);
-	f->setChannelCount(1);
-	f->setSampleRate(rate);
-	if (dev.isFormatSupported(*f))
-		return 1;
-	QAudioFormat pref = dev.preferredFormat();
-	pref.setSampleFormat(QAudioFormat::Int16);
-	if (pref.sampleRate() % rate || !dev.isFormatSupported(pref))
-		return 0;
-	*f = pref;
-	return pref.sampleRate() / rate;
-}
-#endif
 
 void fzn_call_audio::open_devices()
 {
@@ -153,15 +136,15 @@ void fzn_call_audio::open_devices()
 	QAudioFormat fin, fout;
 
 	int rate = (int)fzn_call_sound_rate(m_sound);
-	m_in_factor = in.isNull() ? 0 : factor_for(in, &fin, rate);
-	m_out_factor = out.isNull() ? 0 : factor_for(out, &fout, rate);
+	m_in_factor = in.isNull() ? 0 : fzn_audio_factor(in, &fin, rate);
+	m_out_factor = out.isNull() ? 0 : fzn_audio_factor(out, &fout, rate);
 	/* OPUS ONLY WHERE BOTH DEVICES TAKE ITS RATE, as fuzzypickles' call:
 	 * mu-law at 8 kHz otherwise. */
 	if (rate != (int)FZN_ULAW_RATE && ((!in.isNull() && !m_in_factor) || !m_out_factor)) {
 		(void)fzn_call_sound_codec(m_sound, nullptr);
 		rate = (int)FZN_ULAW_RATE;
-		m_in_factor = in.isNull() ? 0 : factor_for(in, &fin, rate);
-		m_out_factor = out.isNull() ? 0 : factor_for(out, &fout, rate);
+		m_in_factor = in.isNull() ? 0 : fzn_audio_factor(in, &fin, rate);
+		m_out_factor = out.isNull() ? 0 : fzn_audio_factor(out, &fout, rate);
 	}
 	if (!m_in_factor && may_record) {
 		m_trouble = QObject::tr("No microphone this call can use.");
@@ -213,16 +196,9 @@ void fzn_call_audio::tick(uint64_t now_ms)
 		for (size_t i = 0; i < n; i++)
 			captured.append(buf[i]);
 	} else if (m_in) {
-		const QByteArray raw = m_in->readAll();
-		const auto *s = reinterpret_cast<const int16_t *>(raw.constData());
-		const int per = m_in_factor * m_in_channels;
-		/* AVERAGED DOWN, and the channels folded to one. */
-		for (int i = 0; per > 0 && i + per <= (int)(raw.size() / 2); i += per) {
-			int sum = 0;
-			for (int k = 0; k < per; k++)
-				sum += s[i + k];
-			captured.append((int16_t)(sum / per));
-		}
+#ifdef FZN_CAMERA_ON
+		fzn_audio_down(m_in->readAll(), m_in_factor, m_in_channels, &captured);
+#endif
 	}
 	if (fzn_call_sound_send(m_sound, &m_rpc->c, captured.constData(), (size_t)captured.size(), now_ms) < 0)
 		return; /* the call went: whatever ends it stops this */
@@ -240,13 +216,8 @@ void fzn_call_audio::tick(uint64_t now_ms)
 	if (m_test_sink) {
 		m_test_sink(played, frame);
 	} else if (m_out && m_out_factor > 0) {
-		/* REPEATED UP to the device's rate and channels. */
-		const int repeat = m_out_factor * m_out_channels;
-		QVector<int16_t> wide;
-		wide.reserve((int)frame * repeat);
-		for (size_t i = 0; i < frame; i++)
-			for (int k = 0; k < repeat; k++)
-				wide.append(played[i]);
-		m_out->write(reinterpret_cast<const char *>(wide.constData()), (qint64)wide.size() * 2);
+#ifdef FZN_CAMERA_ON
+		m_out->write(fzn_audio_up(played, frame, m_out_factor, m_out_channels));
+#endif
 	}
 }
