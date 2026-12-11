@@ -37,6 +37,9 @@
        set with the client's spelling `true` (ok) and read back `on` as this
        host's own, as `get setting here` says it; cleared, the default again;
        a key nobody declared refused in words
+    m  conversations muted (sec 1766): three by `message/mute/`, one said `off`,
+       and `list muted` naming the three, from the third the third alone; not a
+       thing the estate sets; one unmuted, gone from the list
 
 rpc_test checks the client against the grammar it believes, over a scripted
 node; this checks the belief. A verb renamed or a field moved on the daemon's
@@ -321,6 +324,28 @@ def main(argv):
 			if len(got) != 1 or got[0][0] != STATUS or got[0][1] in (0, 2):
 				raise failed("l: a key nobody declared answered %r" % got)
 			print("livecheck: l: a setting read, set and cleared in binary, as the verb reads it")
+
+			# m: the conversations muted here (sec 1766).
+			muted = ["%048x" % (n + 1) for n in range(3)]
+			if ask(sock, "list muted") != "ok 0 0":
+				raise failed("m: %r muted before anything was" % ask(sock, "list muted"))
+			for name in muted:
+				said = ask(sock, "set setting host message/mute/%s on" % name)
+				if not said.startswith("ok"):
+					raise failed("m: muting one answered %r" % said)
+			if not ask(sock, "set setting host message/mute/%048x off" % 9).startswith("ok"):
+				raise failed("m: one said not muted was refused")
+			got = ask(sock, "list muted").split()
+			if got[:3] != ["ok", "3", "0"] or sorted(got[3:]) != muted:
+				raise failed("m: three muted are listed as %r" % got)
+			if len(ask(sock, "list muted 2").split()) != 4:
+				raise failed("m: from the third on is %r" % ask(sock, "list muted 2"))
+			if ask(sock, "set setting estate message/mute/%s on" % muted[0]).startswith("ok"):
+				raise failed("m: a conversation was muted for every device")
+			if not ask(sock, "remove setting host message/mute/%s" % muted[0]).startswith("ok") \
+			        or ask(sock, "list muted").split()[:2] != ["ok", "2"]:
+				raise failed("m: one unmuted is still listed: %r" % ask(sock, "list muted"))
+			print("livecheck: m: the conversations muted on this host, listed in one ask")
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

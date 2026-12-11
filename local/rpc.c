@@ -12423,6 +12423,92 @@ int fzn_rpc_draft_get(fzn_rpc_t *c, const char *place, size_t place_len, char *t
 	return FZN_RPC_OK;
 }
 
+/* `list WHAT FROM` a page at a time, `ok TOTAL FROM` and then words, each given to
+ * `word`, which answers 0 for one it cannot read. */
+static int paged_words(fzn_rpc_t *c, const char *what, int (*word)(void *ctx, size_t i, const char *w, size_t n),
+                       void *ctx, size_t *count) {
+	size_t n = 0;
+	*count = 0;
+	for (unsigned page = 0; page < 1u << 16; page++) {
+		char arg[48];
+		const int arg_len = snprintf(arg, sizeof arg, "%s %zu", what, n);
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, total = 0, start = 0, listed = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &total) || !node_number(rest, rest_len, &at, &start) || start != n)
+			return unreadable(c);
+		while (at < rest_len) {
+			size_t end = at;
+			while (end < rest_len && rest[end] != ' ') end++;
+			if (!word(ctx, n, rest + at, end - at)) return unreadable(c);
+			at = end < rest_len ? end + 1 : end;
+			n++;
+			listed++;
+		}
+		*count = n;
+		if (!listed || n >= total) return FZN_RPC_OK;
+	}
+	return unreadable(c);
+}
+
+struct draft_rows {
+	fzn_rpc_draft_row_t *rows;
+	size_t cap;
+};
+
+static int draft_word(void *ctx, size_t i, const char *w, size_t n) {
+	struct draft_rows *d = ctx;
+	const char *q = w, *f;
+	size_t f_len, len = 0;
+	fzn_rpc_draft_row_t row;
+	memset(&row, 0, sizeof row);
+	if (!node_field(&q, w + n, &f, &f_len) ||
+	    !fzn_unescape((const uint8_t *)f, f_len, (uint8_t *)row.place, FZN_RPC_DRAFT_PLACE_MAX, &len) ||
+	    !node_field(&q, w + n, &f, &f_len) || !node_u64(f, f_len, &row.at))
+		return 0;
+	row.place_len = len;
+	if (i < d->cap) d->rows[i] = row;
+	return 1;
+}
+
+int fzn_rpc_draft_list(fzn_rpc_t *c, fzn_rpc_draft_row_t *rows, size_t cap, size_t *count) {
+	struct draft_rows d = {rows, cap};
+	return paged_words(c, "draft", draft_word, &d, count);
+}
+
+struct muted_rows {
+	uint8_t (*keys)[24];
+	size_t cap;
+};
+
+static int muted_word(void *ctx, size_t i, const char *w, size_t n) {
+	struct muted_rows *m = ctx;
+	uint8_t key[24];
+	char hex[49];
+	if (n != 48) return 0;
+	memcpy(hex, w, 48);
+	hex[48] = '\0';
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return 0;
+	if (i < m->cap) memcpy(m->keys[i], key, sizeof key);
+	return 1;
+}
+
+int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count) {
+	struct muted_rows m = {keys, cap};
+	return paged_words(c, "muted", muted_word, &m, count);
+}
+
+int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on) {
+	char arg[112], hex[49];
+	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], hex + 2 * i);
+	hex[48] = '\0';
+	const int n = snprintf(arg, sizeof arg, "setting host message/mute/%s%s", hex, on ? " on" : "");
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, on ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
+}
+
 int fzn_rpc_version_list(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *rows, size_t cap,
                          size_t *count) {
 	size_t n = 0;

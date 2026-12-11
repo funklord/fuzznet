@@ -88,6 +88,11 @@ public:
 	int contacts_count() const;
 	int groups_count() const;
 	size_t unread_total() const;
+	/* MUTED ON THIS DEVICE, sec 1766, from a row's menu: its lines are listed
+	 * and counted on its row as ever, dimmed, and are none of `unread_total`,
+	 * which is what asks for a person's attention. `muted` is for a host that
+	 * notifies, to ask before it does: NAME or `@NAME`. */
+	bool muted(const QString &to) const;
 	void mark_read(const QString &to);
 	/* THE HOST'S CONTROLS (sec 1496): the Refresh and New group buttons
 	 * and the status line hidden where the host has its own; the layout
@@ -185,6 +190,8 @@ private:
 		QString waiting; /* how long its oldest line has waited undelivered, sec 1501 */
 		int kind;
 		int name_len = 0; /* how much of text is the name, sec 1517 */
+		bool muted = false;
+		bool draft = false; /* something typed there waits to be sent, sec 1766 */
 	};
 	/* READ MARKS FOR ONE CONVERSATION, sec 1274: "Read marks: ..." entries,
 	 * the one standing marked; and choosing one. */

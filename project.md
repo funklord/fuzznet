@@ -88189,9 +88189,10 @@ another conversation was opened, one Return from going to the wrong person.
   note when its window closes or the app is put away, as that note's history
   has what was there before.
 
-**What is left:** the conversations list does not say where a draft waits, which
-`list draft` is there for. Drafts do not follow a person to another device; they
-could, as settings do, and nobody has asked.
+The conversations list says where one waits (sec 1766).
+
+**What is left:** drafts do not follow a person to another device; they could, as
+settings do, and nobody has asked.
 
 **Tests:** `drafts_test`, `conversation_view_test` (174), `notebook_view_test`
 (1309). Sabotage: five entries.
@@ -88337,3 +88338,26 @@ in it could not be copied, the photograph not passed on, the link not followed.
   take it (`on_open_link`); otherwise the desktop does.
 
 **Tests:** `conversation_view_test` (186). Sabotage: three entries.
+
+## 1766. A conversation muted, and a draft seen from the list, 2026-12-11 {#muted}
+
+A family group of nine is the first thing a person wants quiet, and leaving it was
+the only way.
+
+Status:  settled 2026-12-11
+Decides: muted
+
+**`message/mute/HEX`, HEX the first 24 bytes of the contact's or group's key**, set by Mute
+in its row's menu. Its lines come, are shown and are counted on the row as ever,
+dimmed, and are none of `unread_total`, which is what lights a taskbar. `list muted`
+names every one in one ask, and `fzn_conversations_view::muted` answers for a host
+that notifies, which must ask: fuzznet shows no notification itself.
+
+**Of one device, not of them all.** A phone rings and a desktop stays quiet, or the
+other way, is an ordinary wish; and a setting of the estate is an admin's to make,
+where a person's every device should be able to be quiet.
+
+**A draft (sec 1760) stands in the list before what was last said**, `bob -- Draft: I'll
+be late`, as it is the person's own next word. A long one says only that it is there.
+
+**Tests:** `conversations_view_test` (88), `live_rpc` m. Sabotage: four entries.

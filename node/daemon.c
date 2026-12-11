@@ -664,6 +664,7 @@ static const fzn_ring_t *own_ring(void)
 
 static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len);
 static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* RESTORED FROM A BACKUP and not caught up, as this start found it, sec 1761. */
 static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -818,6 +819,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `set draft` and its kin, sec 1760. */
 	if (!n)
 		n = drafts_local(origin, request, reply, reply_cap);
+	/* `list muted`, sec 1766. */
+	if (!n)
+		n = muted_local(origin, request, reply, reply_cap);
 	/* `put backup-file`, `put restore` and `get backup`, sec 1761. */
 	if (!n)
 		n = backup_file_local(origin, request, reply, reply_cap);
@@ -13550,6 +13554,61 @@ static int from_here(const fzn_udp_addr_t *from)
 
 	return fzn_udp_addr_text(from, host, &port) == FZN_UDP_OK
 	       && (!strncmp(host, "127.", 4u) || !strcmp(host, "::1") || !strncmp(host, "::ffff:127.", 11u));
+}
+
+/* THE CONVERSATIONS MUTED, sec 1766: `list muted [FROM]`, `ok TOTAL FROM`, then
+ * HEX the setting's name ends in, one each. In one ask, as a list of
+ * conversations is drawn every few seconds and asking a setting a row is a
+ * request a row. */
+static const char MUTE[] = "message/mute/";
+
+struct muted_listing {
+	char *reply;
+	size_t cap, at, from, total;
+};
+
+static void muted_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	const size_t name = sizeof(MUTE) - 1u;
+	struct muted_listing *l = ctx;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_HOST || memcmp(s->about, contact_id->pubkey, FZN_PUBKEY_LEN) != 0
+	    || s->key_len != name + 48u || memcmp(s->key, MUTE, name) != 0
+	    || fzn_schema_flag(s->value, s->value_len) != 1)
+		return;
+	if (l->total++ >= l->from && l->at + 1u + 48u + 2u < l->cap)
+		l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, " %.48s", (const char *)s->key + name);
+}
+
+static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static char rows[FZN_REPLY_MAX - 64u];
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, i;
+	struct muted_listing l;
+
+	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n) || n != 5u
+	    || memcmp(w, "muted", 5u) != 0)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied what is muted is this node's own user's\n");
+	memset(&l, 0, sizeof(l));
+	if (next_word(&at, &left, &w, &n)) {
+		if (left || n > 9u)
+			return (size_t)snprintf(reply, cap, "malformed list muted [FROM]\n");
+		for (i = 0; i < n; i++) {
+			if (w[i] < '0' || w[i] > '9')
+				return (size_t)snprintf(reply, cap, "malformed list muted [FROM]\n");
+			l.from = l.from * 10u + (size_t)(w[i] - '0');
+		}
+	}
+	l.reply = rows;
+	l.cap = cap < 64u ? 0u : cap - 64u < sizeof(rows) ? cap - 64u : sizeof(rows);
+	rows[0] = '\0';
+	if (!contact_id || fzn_node_settings_each(&node_settings, muted_one, &l) != FZN_NODE_SETTINGS_OK)
+		return (size_t)snprintf(reply, cap, "error the settings did not read\n");
+	return (size_t)snprintf(reply, cap, "ok %zu %zu%s\n", l.total, l.from, rows);
 }
 
 /* WHAT IS TYPED ON THIS HOST'S SCREENS AND NOT SENT, sec 1760. */

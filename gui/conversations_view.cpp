@@ -457,8 +457,16 @@ size_t fzn_conversations_view::unread_total() const
 {
 	size_t n = 0;
 	for (const row &r : m_rows)
-		n += r.unread;
+		n += r.muted ? 0 : r.unread;
 	return n;
+}
+
+bool fzn_conversations_view::muted(const QString &to) const
+{
+	for (const row &r : m_rows)
+		if (r.open == to)
+			return r.muted;
+	return false;
 }
 
 void fzn_conversations_view::mark_read(const QString &to)
@@ -639,7 +647,8 @@ void fzn_conversations_view::lay_out()
 			QFont bold = item->font(3);
 			bold.setBold(true);
 			item->setFont(3, bold);
-			item->setForeground(3, palette().brush(QPalette::Highlight));
+			item->setForeground(3, r.muted ? palette().brush(QPalette::Disabled, QPalette::Text)
+			                               : palette().brush(QPalette::Highlight));
 			item->setData(3, Qt::AccessibleTextRole, tr("%n unread", nullptr, (int)r.unread));
 		}
 		/* AND THE HOST'S BADGE for a contact, dimmed when stale. */
@@ -860,6 +869,44 @@ bool fzn_conversations_view::refresh()
 		free(pending);
 	}
 
+	/* WHAT WAITS TO BE SENT, AND WHAT IS MUTED, sec 1766: one ask each, however
+	 * many rows, and a node that has no such list has none of either. */
+	QHash<QString, QString> drafts;
+	QSet<QByteArray> mutes;
+	{
+		/* ROOM FOR AS MANY AS THERE ARE: asked again, once, where the first
+		 * ask found more. */
+		QVector<fzn_rpc_draft_row_t> waits(16);
+		QVector<uint8_t> muted_keys(24 * 16);
+		size_t found = 0;
+		int rc = fzn_rpc_draft_list(&m_rpc->c, waits.data(), (size_t)waits.size(), &found);
+		if (rc == FZN_RPC_OK && found > (size_t)waits.size()) {
+			waits.resize((int)found);
+			rc = fzn_rpc_draft_list(&m_rpc->c, waits.data(), (size_t)waits.size(), &found);
+		}
+		if (rc == FZN_RPC_OK)
+			for (size_t k = 0; k < found && k < (size_t)waits.size(); k++) {
+				const QByteArray place(waits[(int)k].place, (int)waits[(int)k].place_len);
+				char text[256];
+				size_t len = 0;
+				if (!place.startsWith("chat/"))
+					continue;
+				const int got = fzn_rpc_draft_get(&m_rpc->c, place.constData(), (size_t)place.size(), text,
+				                                  sizeof text, &len);
+				/* A LONG ONE IS MARKED without its words. */
+				drafts.insert(QString::fromUtf8(place.mid(5)), got == FZN_RPC_OK ? said(text, len) : QString());
+			}
+		auto into = [&muted_keys]() { return reinterpret_cast<uint8_t(*)[24]>(muted_keys.data()); };
+		rc = fzn_rpc_muted_list(&m_rpc->c, into(), (size_t)muted_keys.size() / 24u, &found);
+		if (rc == FZN_RPC_OK && found > (size_t)muted_keys.size() / 24u) {
+			muted_keys.resize((int)found * 24);
+			rc = fzn_rpc_muted_list(&m_rpc->c, into(), (size_t)muted_keys.size() / 24u, &found);
+		}
+		if (rc == FZN_RPC_OK)
+			for (size_t k = 0; k < found && k < (size_t)muted_keys.size() / 24u; k++)
+				mutes.insert(QByteArray((const char *)muted_keys.constData() + 24 * k, 24));
+	}
+
 	/* THE ROWS AS READ, laid out for the width they are shown at (sec
 	 * 1245): under headings on a desktop, one list on a phone. */
 	m_rows.clear();
@@ -876,15 +923,25 @@ bool fzn_conversations_view::refresh()
 		const QString shown_name = said(name.toUtf8().constData(), (size_t)name.toUtf8().size());
 		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e));
 		r.name_len = shown_name.size();
+		r.muted = mutes.contains(key.left(24));
 		r.when = e->stime_ms ? when_words(now, e->stime_ms) : QString();
 		r.unread = counts.value(key, 0);
 		r.open = is_group ? QStringLiteral("@") + name : name;
+		/* WHAT IS BEING WRITTEN there stands before what was last said, as it
+		 * is the person's own next word. */
+		r.draft = drafts.contains(r.open);
+		if (r.draft)
+			r.text = QStringLiteral("%1 -- %2").arg(shown_name, drafts.value(r.open).isEmpty()
+			                                                            ? tr("Draft")
+			                                                            : tr("Draft: %1").arg(drafts.value(r.open)));
 		r.key = key;
 		r.kind = is_group ? ROW_GROUP : contact_name.contains(key) ? ROW_CONTACT : ROW_UNNAMED;
 		r.stime_ms = e->stime_ms;
 		r.standing = standing.value(key);
 		if (r.kind == ROW_CONTACT && oldest.contains(name))
 			r.waiting = tr("not delivered, %1").arg(waited_words(now > oldest.value(name) ? now - oldest.value(name) : 0u));
+		else if (r.muted)
+			r.waiting = tr("muted");
 		m_rows.append(r);
 	}
 	/* NEWEST FIRST BY THE VIEW'S OWN ORDER (sec 1496), not the node's. */
@@ -1211,6 +1268,9 @@ static QByteArray read_key(const QByteArray &key)
  * for every conversation -- saying what that is now -- or tell, or not. */
 void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList *out)
 {
+	for (const row &r : m_rows)
+		if (r.key == key && key.size() == 32)
+			*out << (r.muted ? tr("Unmute") : tr("Mute"));
 	fzn_rpc_config_get_resp_t own, all;
 	const QByteArray k = read_key(key);
 	bool everywhere = false;
@@ -1290,6 +1350,18 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 	        || action.startsWith(tr("Make an admin: ")) || action.startsWith(tr("Stop being an admin: "))
 	        || action == tr("Delete this device's copy")))
 		return member_act(to.mid(1), action);
+	if (action == tr("Mute") || action == tr("Unmute")) {
+		const QByteArray key = item->data(0, ROLE_KEY).toByteArray();
+		const bool on = action == tr("Mute");
+		if (key.size() != 32
+		    || fzn_rpc_mute(&m_rpc->c, (const uint8_t *)key.constData(), on ? 1 : 0) != FZN_RPC_OK) {
+			say(failed_words(m_rpc));
+			return false;
+		}
+		(void)refresh();
+		say(on ? tr("%1 is muted on this device.").arg(to) : tr("%1 is not muted any more.").arg(to));
+		return true;
+	}
 	if (action.startsWith(tr("Read marks: ")))
 		return read_marks_act(item->data(0, ROLE_KEY).toByteArray(), to, action);
 	if (kind == ROW_CONTACT

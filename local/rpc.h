@@ -1287,6 +1287,22 @@ int fzn_rpc_clock_list(fzn_rpc_t *c, fzn_rpc_clock_list_t *out);
 int fzn_rpc_draft_set(fzn_rpc_t *c, const char *place, size_t place_len, const char *text, size_t text_len);
 int fzn_rpc_draft_get(fzn_rpc_t *c, const char *place, size_t place_len, char *text, size_t cap,
                       size_t *text_len);
+/* WHERE SOMETHING WAITS TO BE SENT: each place and when it was last changed,
+ * into `rows`, `cap` of them; `*count` how many there are. */
+typedef struct fzn_rpc_draft_row {
+	char place[FZN_RPC_DRAFT_PLACE_MAX + 1u];
+	size_t place_len;
+	uint64_t at;
+} fzn_rpc_draft_row_t;
+int fzn_rpc_draft_list(fzn_rpc_t *c, fzn_rpc_draft_row_t *rows, size_t cap, size_t *count);
+/*
+ * A CONVERSATION MUTED on this host (sec 1766's `message/mute/`): its lines come
+ * as ever, and a program that notifies asks this first. `key` is the contact's
+ * root key or the group's id, of which the first 24 bytes name it, as
+ * `fzn_rpc_muted_list` has them: every one muted, `*count` how many there are.
+ */
+int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on);
+int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
 /*
  * Hosts whose fuzznet is too old or too new to talk to this node's (sec
  * 1759's `list version`): `*speaks` the generation of frames this node

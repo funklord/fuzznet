@@ -83,11 +83,51 @@ static size_t big_page(const char *line, char *reply, size_t cap)
 	return at;
 }
 
+/* DRAFTS AND MUTES, sec 1766: what waits to be sent to bob and how long dan's
+ * is, and whether bob and the family are muted. */
+static int drafts_wait, bob_muted, many_muted;
+
+static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
+{
+	static const char MUTE_BOB[] = "setting host message/mute/" BOB_24;
+
+	if (!strcmp(line, "list draft 0"))
+		return (size_t)snprintf(reply, cap, drafts_wait ? "ok 3 0 chat/bob,7,12 chat/dan,8,4000 note/x,9,3\n"
+		                                               : "ok 0 0\n");
+	if (!strcmp(line, "get draft chat/bob 0"))
+		return (size_t)snprintf(reply, cap, "ok 7 12 0 I'll%%20be%%20late\n");
+	if (!strcmp(line, "get draft chat/dan 0"))
+		return (size_t)snprintf(reply, cap, "ok 8 4000 0 long\n");
+	/* EIGHTEEN MUTED, bob the last, in two pages: past what is asked for first. */
+	if (many_muted && (!strcmp(line, "list muted 0") || !strcmp(line, "list muted 10"))) {
+		const int from = atoi(line + 11);
+		size_t n = (size_t)snprintf(reply, cap, "ok 18 %d", from);
+		for (int k = from; k < (from ? 18 : 10); k++)
+			n += k == 17 ? (size_t)snprintf(reply + n, cap - n, " %s", BOB_24)
+			             : (size_t)snprintf(reply + n, cap - n, " %048d", k + 1);
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (!strcmp(line, "list muted 0"))
+		return bob_muted ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (!strncmp(line, "set ", 4) && !strncmp(line + 4, MUTE_BOB, sizeof MUTE_BOB - 1)
+	    && !strcmp(line + 4 + sizeof MUTE_BOB - 1, " on")) {
+		bob_muted = 1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "remove ", 7) && !strcmp(line + 7, MUTE_BOB)) {
+		bob_muted = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	return 0;
+}
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (const size_t said = drafts_and_mutes(line, reply, cap))
+		return said;
 	if (twin && !strcmp(line, "list message newest"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 3 " DAN ",1700004600000,in,-,text,old " FAMILY
@@ -249,6 +289,37 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- a line taken back -- 23:50 (2 unread)",
 	      "a line taken back, a conversation's newest, was not said so (sec 1284)");
 	about_line = 0;
+	/* WHAT WAITS TO BE SENT, sec 1766, before what was last said: its words, or
+	 * that there is one where it is long; a note's draft is none of these. */
+	drafts_wait = 1;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- Draft: I'll be late -- 23:50 (2 unread)"
+	              && v.shown().value(2) == "  dan -- Draft",
+	      "a conversation did not say what waits there to be sent");
+	if (qEnvironmentVariableIsSet("FZN_SHOT_DIR")) {
+		fzn_conversations_view looked(node, nullptr);
+		bob_muted = 1;
+		looked.set_now(NOW);
+		(void)looked.refresh();
+		fzn_test_shot(&looked, "conversations_drafts");
+		bob_muted = 0;
+	}
+	drafts_wait = 0;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- see you at 8 -- 23:50 (2 unread)",
+	      "a draft sent or let go was still shown");
+	/* MUTED, sec 1766: from the row's menu, counted on its row and asking for
+	 * nobody's attention; and taken back. */
+	CHECK(v.unread_total() == 2 && !v.muted("bob") && v.actions(0, 0).contains("Mute")
+	              && !v.actions(0, 0).contains("Unmute") && v.actions(1, 0).contains("Mute")
+	              && v.act(0, 0, "Mute") && bob_muted && v.muted("bob") && !v.muted("@family")
+	              && v.unread_total() == 0 && v.shown().value(1).contains("(2 unread)")
+	              && v.status() == "bob is muted on this device.",
+	      "a conversation muted still asked for attention, or lost its count");
+	CHECK(v.actions(0, 0).contains("Unmute") && v.act(0, 0, "Unmute") && !bob_muted && v.unread_total() == 2,
+	      "a conversation was not unmuted");
+	many_muted = 1;
+	CHECK(v.refresh() && v.muted("bob") && !v.muted("dan"), "the eighteenth conversation muted was not muted");
+	many_muted = 0;
+	CHECK(v.refresh() && !v.muted("bob"), "the list did not come back unmuted");
 	CHECK(v.open(0, 0) && opened == "bob", "a contact's conversation was not opened by its name");
 	/* AND BY A SCREEN READER, sec 1423: its double tap only selects, and
 	 * opens the conversation as activation does. */
