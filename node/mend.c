@@ -267,6 +267,33 @@ int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n)
 	return ok;
 }
 
+int fzn_mend_refuses(const fzn_mend_t *m, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                     const uint8_t id[FZN_RECORD_ID_LEN])
+{
+	static uint8_t buf[FZN_RECORD_MAX_LEN];
+	uint8_t aside_id[FZN_RECORD_ID_LEN];
+	fzn_record_store_file_t file;
+	fzn_record_store_t aside;
+	fzn_record_t rec;
+	struct noted k;
+	size_t i;
+	int same = 0;
+
+	if (!usable(m) || !m->journal->hash || !issuer || !id || memcmp(issuer, m->self, FZN_PUBKEY_LEN) != 0
+	    || !load(m->core, &k)
+	    || k.state != FZN_MEND_TAKEN)
+		return 0;
+	for (i = 0; i < k.n && k.at[i].stream != stream; i++)
+		;
+	if (i == k.n || seq <= k.at[i].from || seq > k.at[i].last || !aside_open(m, &file, &aside, 0))
+		return 0;
+	same = fzn_record_store_get(&aside, m->self, stream, seq, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK
+	       && m->journal->hash->hash(m->journal->hash->ctx, aside_id, sizeof(aside_id), rec.base, rec.len)
+	       && memcmp(aside_id, id, FZN_RECORD_ID_LEN) == 0;
+	fzn_record_store_file_close(&file);
+	return same;
+}
+
 void fzn_mend_over(const char *core)
 {
 	char path[PATH_ROOM];

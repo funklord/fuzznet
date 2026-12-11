@@ -2080,6 +2080,27 @@ SABOTAGES = [
 		"live_identity e only: a restored device is not known for one -- sec 1761",
 	),
 	(
+		"mend-aside-learnt-back",
+		"node/mend.c",
+		"\t       && memcmp(aside_id, id, FZN_RECORD_ID_LEN) == 0;\n",
+		"\t       && 0;\n",
+		"a restored device learns back what it put aside from a device that copied it, and writes it again after itself -- sec 1781",
+	),
+	(
+		"journal-refuse-unasked",
+		"record/journal.c",
+		"\tif (journal->refuse && (!e || seq > e->received)\n",
+		"\tif (0 && journal->refuse && (!e || seq > e->received)\n",
+		"a record its caller would not learn is admitted -- sec 1781",
+	),
+	(
+		"mend-refuse-never-set",
+		"node/daemon.c",
+		"\t\tnode_journal.journal.refuse = mend_refuse;\n",
+		"",
+		"live_identity h only: a restored device learns back its own put-aside acts from a third device, without end -- sec 1781",
+	),
+	(
 		"fork-learn-copy-teaches",
 		"node/fork_follow.c",
 		"\t\t\tif (!bsearch(f->acts[j], mine, k, sizeof(*mine), act_cmp)) {\n",

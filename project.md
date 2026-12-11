@@ -88762,3 +88762,26 @@ node's own stream and one not forked not begun. `live_identity` h: a third devic
 what was written alone follows the mended line, its rounds stop at no fork after, and the
 restored device mends once; the true line teaches the line written alone, the third's copy
 teaches the mended one nothing. Sabotage: eight entries.
+
+## 1781. A restored device does not learn back what it put aside, 2026-12-11 {#mend-refuses-aside}
+
+Sec 1764 has a restored device, once it meets the true line, take its streams back, learn the
+true line from another device, and write what it had put aside again after it. A third device
+that took what was written alone (sec 1780) offered exactly that back: the restored device,
+asking any device for its own stream, learnt its own put-aside records from the third as the
+true line, wrote them again after themselves, and met the true line's fork again at its next
+push -- two acts more each time, every six seconds, for as long as `live_identity` h ran.
+
+Status:  settled 2026-12-11
+Decides: mend-refuses-aside
+
+- **While taken back, a record of this device's own that is the very one it put aside at that
+  place is refused** (`fzn_mend_refuses`, through the record journal's `refuse`, which asks
+  before a chained record is admitted). The true line differs there by definition, and is
+  learnt as before.
+- **Only in that state**: the daemon sets the journal's hook at a start that takes back, and
+  lets it go before it writes again what was put aside, so nothing else pays for it.
+
+**Tests:** `mend_test` (29): taken back, the third's copy is refused and the true line learnt
+after it, and without the hook the copy is learnt. `live_identity` h: the restored device mends
+once. Sabotage: three entries.

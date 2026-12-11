@@ -76,6 +76,10 @@ typedef enum fzn_journal_err {
 	 * stolen key looks like -- and the second is refused rather than
 	 * followed, so what a host holds is one line whichever copy came first. */
 	FZN_JOURNAL_ERR_FORK = -7,
+	/* A record its caller would not learn (`refuse` below), sec 1781: a
+	 * restored device's own, put aside, offered back by a device that took
+	 * it before the device was mended. */
+	FZN_JOURNAL_ERR_REFUSED = -8,
 } fzn_journal_err_t;
 
 /* One issuer's position. `received` is the highest CONTIGUOUS sequence held:
@@ -114,6 +118,12 @@ typedef struct fzn_journal {
 	 * twice `capacity`. NULL for none, when a stream is found by a scan. */
 	uint32_t *index;
 	size_t index_cap;
+	/* A RECORD NOT TO BE LEARNT, sec 1781: asked of each chained record before
+	 * it is admitted, nonzero refusing it with FZN_JOURNAL_ERR_REFUSED. NULL,
+	 * as `fzn_journal_init` leaves it, asks nothing. */
+	int (*refuse)(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+	              const uint8_t id[FZN_RECORD_ID_LEN]);
+	void *refuse_ctx;
 } fzn_journal_t;
 
 /*

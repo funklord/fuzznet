@@ -98,6 +98,8 @@ fzn_journal_err_t fzn_journal_init(fzn_journal_t *journal, fzn_journal_entry_t *
 	journal->log = NULL;
 	journal->index = NULL;
 	journal->index_cap = 0;
+	journal->refuse = NULL;
+	journal->refuse_ctx = NULL;
 
 	return FZN_JOURNAL_OK;
 }
@@ -252,6 +254,9 @@ fzn_journal_err_t fzn_journal_admit_chained(fzn_journal_t *journal,
 		e->forked = 1;
 		return FZN_JOURNAL_ERR_FORK;
 	}
+	if (journal->refuse && (!e || seq > e->received)
+	    && journal->refuse(journal->refuse_ctx, issuer, stream, seq, id))
+		return FZN_JOURNAL_ERR_REFUSED;
 	err = fzn_journal_admit(journal, issuer, stream, seq);
 	if (err != FZN_JOURNAL_OK)
 		return err;
@@ -440,6 +445,8 @@ const char *fzn_journal_err_str(fzn_journal_err_t err)
 		return "confirming further than was received";
 	case FZN_JOURNAL_ERR_FORK:
 		return "does not extend the chain held";
+	case FZN_JOURNAL_ERR_REFUSED:
+		return "not to be learnt here";
 	}
 
 	return "unknown";

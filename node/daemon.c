@@ -14845,6 +14845,20 @@ static fzn_mend_t mending(const fzn_node_identity_t *id)
 	return m;
 }
 
+/* WHILE TAKEN BACK, sec 1781: none of this device's own records it put aside is
+ * learnt again from a device that took them before it was mended. */
+static int mend_refuse(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                       const uint8_t id[FZN_RECORD_ID_LEN])
+{
+	fzn_mend_t m;
+
+	(void)ctx;
+	if (!contact_id)
+		return 0;
+	m = mending(contact_id);
+	return fzn_mend_refuses(&m, issuer, stream, seq, id);
+}
+
 /* AT A START, before any stream is read: one found forked is taken back, and
  * nothing is written until the true line is learnt. */
 static void mend_at_start(const fzn_node_identity_t *id)
@@ -14868,8 +14882,10 @@ static void mend_at_start(const fzn_node_identity_t *id)
 	 * or learnt, which is how it is told what has been. */
 	if (state == FZN_MEND_PUTTING && !fzn_mend_put_again(&m, wall_clock(), &n))
 		say(FZN_ENTRY_WARNING, "node/identity", "%zu act(s) put aside were written again, and not all", n);
-	if (state == FZN_MEND_FORKED || state == FZN_MEND_TAKEN)
+	if (state == FZN_MEND_FORKED || state == FZN_MEND_TAKEN) {
 		node_journal.catching_up = 1;
+		node_journal.journal.refuse = mend_refuse;
+	}
 }
 
 /* GOING ON, as `how` says: what was put aside written again, and where the own
@@ -14884,6 +14900,8 @@ static void caught_up(const char *how, size_t others)
 	if (others && !aside && !fzn_mend_note(&m))
 		say(FZN_ENTRY_WARNING, "node/identity", "where this device's history ended was not noted");
 	node_journal.catching_up = 0;
+	if (aside)
+		node_journal.journal.refuse = NULL;
 	if (aside && !fzn_mend_put_again(&m, wall_clock(), &n))
 		say(FZN_ENTRY_WARNING, "node/identity", "%zu act(s) put aside were written again, and not all", n);
 	else if (n)

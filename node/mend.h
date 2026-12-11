@@ -75,6 +75,13 @@ int fzn_mend_take_back(const fzn_mend_t *m, size_t *n);
  * next, however far it had got. */
 int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n);
 
+/* WHETHER TO REFUSE A RECORD OFFERED, sec 1781, for `fzn_journal_t.refuse` while
+ * TAKEN: 1 for one of this node's own that is the one put aside at that place --
+ * a device that took what this one wrote alone offering it back, which is not
+ * the true line and would be learnt as it and written again after itself. */
+int fzn_mend_refuses(const fzn_mend_t *m, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                     const uint8_t id[FZN_RECORD_ID_LEN]);
+
 /* The marks gone: nothing to mend. */
 void fzn_mend_over(const char *core);
 

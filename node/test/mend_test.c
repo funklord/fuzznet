@@ -88,9 +88,18 @@ static void key(uint8_t out[FZN_PUBKEY_LEN], uint8_t seed)
 	out[0] = seed;
 }
 
-static char base[200], core[256], here_dir[300], there_dir[300];
+static char base[200], core[256], here_dir[300], there_dir[300], copy_dir[300];
 static uint8_t w[FZN_PUBKEY_LEN];
-static fzn_node_journal_t here, there;
+static fzn_node_journal_t here, there, copy;
+static fzn_mend_t *mending_here;
+
+/* THE DAEMON'S HOOK while taken back, sec 1781. */
+static int refuse_aside(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                        const uint8_t id[FZN_RECORD_ID_LEN])
+{
+	(void)ctx;
+	return fzn_mend_refuses(mending_here, issuer, stream, seq, id);
+}
 
 static int ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
                size_t *reply_len)
@@ -191,6 +200,9 @@ int main(void)
 	(void)snprintf(core, sizeof(core), "%s/core", base);
 	(void)snprintf(here_dir, sizeof(here_dir), "%s/records", core);
 	(void)snprintf(there_dir, sizeof(there_dir), "%s/there", base);
+	(void)snprintf(copy_dir, sizeof(copy_dir), "%s/copy", base);
+	(void)mkdir(copy_dir, 0700);
+	mending_here = &m;
 	(void)mkdir(core, 0700);
 	(void)mkdir(here_dir, 0700);
 	(void)mkdir(there_dir, 0700);
@@ -213,6 +225,10 @@ int main(void)
 	CHECK(act(&here, 'x') && act(&here, 'y') && act(&here, 'z') && pulled(&here, &there, &forks) == 0u
 	              && pulled(&there, &here, &forks) == 0u && forks == 1u,
 	      "fixture: three written alone, and a fork");
+	/* A THIRD DEVICE, awake meanwhile, takes what was written alone. */
+	CHECK(fzn_node_journal_init(&copy, copy_dir, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_follow(&copy, w, NULL) == FZN_NODE_JOURNAL_OK && pulled(&copy, &here, &forks) == 5u,
+	      "fixture: the third took the line written alone");
 	CHECK(fzn_mend_fork(&m) && fzn_mend_state(core) == FZN_MEND_FORKED && again() && says(&here, "abxyz"),
 	      "a fork was not marked across a start");
 
@@ -236,6 +252,17 @@ int main(void)
 	CHECK(again() && fzn_mend_state(core) == FZN_MEND_FORKED && fzn_mend_take_back(&m, &n) && n == 3u
 	              && says(&here, "ab"),
 	      "a start cut short half way forgot what it had put aside");
+	/* OFFERED BACK BY THE THIRD WHILE TAKEN, sec 1781: refused, the true line
+	 * learnt after it. Without the hook the third's copy would be learnt as the
+	 * true line, and written again after itself. */
+	here.journal.refuse = refuse_aside;
+	CHECK(pulled(&here, &copy, &forks) == 0u && says(&here, "ab") && fzn_mend_state(core) == FZN_MEND_TAKEN,
+	      "a copy of what was put aside was learnt back as the true line");
+	here.journal.refuse = NULL;
+	CHECK(pulled(&here, &copy, &forks) == 3u && says(&here, "abxyz") && fzn_node_journal_take_back(&here, w,
+	              FZN_NODE_JOURNAL_STREAM, 2u) == FZN_NODE_JOURNAL_OK && says(&here, "ab"),
+	      "fixture: without the hook the copy is learnt, and taken back again");
+	here.journal.refuse = refuse_aside;
 	/* STOPPED WITH THE TRUE LINE LEARNT, and nothing put again. */
 	CHECK(pulled(&here, &there, &forks) == 2u && !forks && says(&here, "abcd") && again()
 	              && !fzn_mend_take_back(&m, &n) && says(&here, "abcd") && fzn_mend_state(core) == FZN_MEND_TAKEN,
@@ -300,9 +327,10 @@ int main(void)
 
 	fzn_node_journal_close(&here);
 	fzn_node_journal_close(&there);
-	for (n = 0; n < 2u; n++) {
+	fzn_node_journal_close(&copy);
+	for (n = 0; n < 3u; n++) {
 		size_t i;
-		int at = snprintf(path, sizeof(path), "%s/", n ? there_dir : here_dir);
+		int at = snprintf(path, sizeof(path), "%s/", n == 2u ? copy_dir : n ? there_dir : here_dir);
 
 		for (i = 0; i < FZN_PUBKEY_LEN; i++)
 			at += snprintf(path + at, sizeof(path) - (size_t)at, "%02x", w[i]);
@@ -311,6 +339,7 @@ int main(void)
 	}
 	(void)rmdir(here_dir);
 	(void)rmdir(there_dir);
+	(void)rmdir(copy_dir);
 	(void)rmdir(core);
 	CHECK(rmdir(base) == 0, "something was left in the scratch directory");
 	if (failures) {
