@@ -201,8 +201,8 @@ int main(int argc, char **argv)
 	              && v.members().filter("dan").value(0).endsWith(" -- has said nothing yet"),
 	      "the roster did not say what each member holds of this host's lines");
 	watered = 2;
-	CHECK(v.refresh() && v.members().filter("dan").value(0).endsWith(" -- has 3 of your 5 lines"),
-	      "a member holding some of this host's lines was not said as a count of them");
+	CHECK(v.refresh() && v.members().filter("dan").value(0).endsWith(" -- has not all your lines yet"),
+	      "a member holding some of this host's lines was not said to be behind");
 	/* ANOTHER GROUP CHOSEN (sec 1552): the old rows gone at once, so a
 	 * failed refresh leaves no stale names under the new title. */
 	silent = 1;

@@ -4471,13 +4471,12 @@ static int do_group_show(const cli_opts_t *o) {
 		/* What this host has written and they have said they hold: a floor,
 		 * and nothing for this user's own row. */
 		if (v.own_high_seq > 0 && m->name_len > 0) {
-			if (!m->heard)
-				printf("  no word yet on your %llu messages", (unsigned long long)v.own_high_seq);
-			else if (m->acked_seq >= v.own_high_seq)
-				printf("  has all %llu of your messages", (unsigned long long)v.own_high_seq);
-			else
-				printf("  has at least %llu of your %llu messages",
-				       (unsigned long long)m->acked_seq, (unsigned long long)v.own_high_seq);
+			/* NO FIGURE, sec 1772: these are places in this host's stream,
+			 * where a reaction, a line sealed again for a newcomer and one
+			 * trimmed since each have one, and read as messages written. */
+			printf(!m->heard                           ? "  no word yet on your messages"
+			       : m->acked_seq >= v.own_high_seq ? "  has all your messages"
+			                                          : "  has not all your messages yet");
 		}
 		printf("\n");
 	}

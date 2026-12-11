@@ -2689,11 +2689,11 @@ SABOTAGES = [
 		"an export is said in a person's words, with how far it has got -- sec 1730",
 	),
 	(
-		"group-view-water-as-time",
+		"group-view-behind-said-level",
 		"gui/group_view.cpp",
-		"tr(\" -- has %1 of your %2 lines\")",
-		"tr(\" -- has your lines to %1 %2\")",
-		"what a member holds is said as a count, not a time -- sec 1515",
+		"\t\t\t        : m->acked_seq >= show.own_high_seq ? tr(\" -- has all your lines\")\n",
+		"\t\t\t        : m->acked_seq ? tr(\" -- has all your lines\")\n",
+		"a member who holds some of this user's lines is said to have them all -- secs 1510, 1772",
 	),
 	(
 		"traffic-view-place-dropped",

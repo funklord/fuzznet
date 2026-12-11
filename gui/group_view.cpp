@@ -185,15 +185,12 @@ bool fzn_group_view::refresh()
 		if (!badge.isEmpty())
 			said += QStringLiteral(" -- ") + badge;
 		if (watered && !you && show.own_high_seq)
-			/* COUNTS, both: how many of this host's lines the member holds,
-			 * against how many it has written (node/groups.c's `have`) --
-			 * not times, as sec 1510 first read them (fuzzypickles, inbox
-			 * 20261127T0950Z). */
+			/* PLACES, both, in this host's stream (node/groups.c's `have`): whether
+			 * one is behind, and no count of messages (sec 1772), as a reaction,
+			 * a line sealed again for a newcomer and one trimmed have one too. */
 			said += !m->heard                            ? tr(" -- has said nothing yet")
 			        : m->acked_seq >= show.own_high_seq ? tr(" -- has all your lines")
-			                                            : tr(" -- has %1 of your %2 lines")
-			                                                      .arg(m->acked_seq)
-			                                                      .arg(show.own_high_seq);
+			                                            : tr(" -- has not all your lines yet");
 		auto *item = new QListWidgetItem(said, m_members);
 		item->setData(ROLE_NAME, you ? QString() : name);
 		item->setData(ROLE_ADMIN, (bool)m->admin);

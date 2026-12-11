@@ -88479,3 +88479,17 @@ round as a member. The host letting it in writes them too where it may, as befor
 phone that is no root the old one stays listed until a computer votes it out.
 
 **Tests:** `live_here` h, `invite_test`. Sabotage: three entries.
+
+## 1772. Whether somebody has your messages, and not how many, 2026-12-11
+
+"bob has all 2 of your messages", where one was written (fuzzypickles, inbox
+20261211T0555Z). `get group NAME water` gives places in this host's stream, and a
+line issued again for a newcomer has one of its own; so have a reaction and a line
+trimmed since. The figures are right for what they are asked -- whether one is behind
+-- and say nothing of how many were written. The terminal and the group view say that
+one has them all, or not yet, with no figure.
+
+**Rejected:** counting the messages among the places, which reads and opens every line
+this host ever sent to answer a listing.
+
+**Tests:** `group_view_test`.

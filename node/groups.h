@@ -28,9 +28,9 @@
  *                                      the reply fills, COUNT still all of them
  *     get group NAME member [FROM]     ok TOTAL FROM MEMBER ..., paged (sec 927)
  *     get group NAME water [FROM]      ok TOTAL FROM MINE MEMBER,HOST,HAVE,AT ...:
- *                                      MINE this host's lines in the group; for
- *                                      each other host, how many of them it
- *                                      last said it holds and when that
+ *                                      MINE the last place in this host's stream
+ *                                      there, and for each other host the place
+ *                                      it last said it holds up to, and when that
  *                                      changed, ms, `-,-` for one that has said
  *                                      nothing here (sec 911)
  *     get epoch GROUP                  ok EPOCH held|none, this host's secret
