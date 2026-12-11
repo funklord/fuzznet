@@ -421,7 +421,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/picture_print.h \
+             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/picture_print.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
@@ -504,7 +504,7 @@ CORE_SRCS := $(SRCS)
 SRCS      += location/geo.c
 # AND A TUNE HEARD, sec 1457, for the same reason: the detector is
 # arithmetic, and its decoder links FFmpeg where the build has one.
-SRCS      += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/voice.c
+SRCS      += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/voice.c media/voice_decode.c
 # AND THE LIBRARY'S DUPLICATES, sec 1704, which read those prints.
 SRCS      += node/duplicates.c
 
@@ -520,7 +520,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              chain/test/chain_store_test.c chain/test/service_test.c \
              claim/test/claim_test.c claim/test/claim_walk_test.c \
              record/test/store_test.c \
-             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/voice_test.c \
+             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/voice_test.c media/test/voice_decode_test.c \
              local/test/rpc_test.c local/test/call_sound_test.c \
              blob/test/blob_test.c blob/test/levels_test.c ratchet/test/ratchet_test.c \
              ratchet/test/ratchet_fuzz.c session/test/session_fuzz.c \
@@ -670,7 +670,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/media/test/decode_test \
              $(BUILD_DIR)/media/test/fingerprint_test \
              $(BUILD_DIR)/media/test/picture_print_test \
-             $(BUILD_DIR)/media/test/voice_test \
+             $(BUILD_DIR)/media/test/voice_test $(BUILD_DIR)/media/test/voice_decode_test \
              $(BUILD_DIR)/local/test/rpc_test \
              $(BUILD_DIR)/local/test/call_sound_test \
              $(BUILD_DIR)/location/test/geo_test \
@@ -3962,6 +3962,16 @@ MEDIA_SOUND_LIBS = $(MEDIA_DECODE_LIBS) -lm
 $(BUILD_DIR)/media/decode.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 $(BUILD_DIR)/media/fingerprint.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
 $(BUILD_DIR)/media/picture_print.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
+# A VOICE MESSAGE'S SOUND, sec 1778: its packets through FFmpeg's Opus
+# decoder, for a host without Qt; without FFmpeg it says it has no decoder.
+$(BUILD_DIR)/media/voice_decode.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
+$(BUILD_DIR)/media/test/voice_decode_test.o: CFLAGS += $(MEDIA_DECODE_CFLAGS)
+$(BUILD_DIR)/media/test/voice_decode_test: $(BUILD_DIR)/media/test/voice_decode_test.o \
+                                           $(BUILD_DIR)/media/voice_decode.o $(BUILD_DIR)/media/voice.o \
+                                           $(BUILD_DIR)/media/decode.o $(BUILD_DIR)/media/analysis.o \
+                                           $(BUILD_DIR)/wire/generated/ogg.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
 # WHAT A PICTURE LOOKS LIKE, sec 1704: grids printed and turned upright, and
 # with FFmpeg and its program, pictures and videos made and printed.
 # A VOICE MESSAGE'S FILE, sec 1768.
@@ -6458,6 +6468,11 @@ daemon-link-check: $(BUILD_DIR)/libfuzznetd.a
 # --gc-sections asks for.
 NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/state/schema.o \
                  $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/settings_registry.o
+# A VOICE MESSAGE READ AND HEARD, sec 1778: a terminal client plays one with
+# these, the reader alone needing nothing, the decoder FFmpeg, which only a
+# program that calls it links -- FZN_CLIENT_VOICE_LIBS in `client-flags`.
+VOICE_CLIENT_OBJS := $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/media/voice_decode.o \
+                     $(BUILD_DIR)/wire/generated/ogg.o
 CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/contact/contact.o \
                     $(BUILD_DIR)/wire/generated/fix_row.o $(BUILD_DIR)/chain/chain.o \
@@ -6474,7 +6489,7 @@ CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/wire/generated/record_row.o \
                     $(BUILD_DIR)/wire/generated/revocation_record.o $(BUILD_DIR)/state/scope.o \
                     $(BUILD_DIR)/wire/generated/setting_record.o \
-                    $(NODE_CLI_OBJS) $(PNG_OBJS)
+                    $(NODE_CLI_OBJS) $(PNG_OBJS) $(VOICE_CLIENT_OBJS)
 $(BUILD_DIR)/libfuzznet-client.a: $(RPC_LINK_OBJS) $(CLIENT_LIB_EXTRA) $(MONO_OBJS) $(FLOG_OBJS)
 	@mkdir -p $(dir $@)
 	@rm -f $@
@@ -6495,6 +6510,7 @@ $(BUILD_DIR)/fuzznet: $(BUILD_DIR)/tool/fuzznet_main.o $(BUILD_DIR)/libfuzznet-c
 client-flags:
 	@echo "FZN_CLIENT_CFLAGS=-I$(abspath .) -I$(abspath wire/generated)"
 	@echo "FZN_CLIENT_LIBS=$(abspath $(BUILD_DIR)/libfuzznet-client.a) $(LDFLAGS_GC) -lm"
+	@echo "FZN_CLIENT_VOICE_LIBS=$(MEDIA_DECODE_LIBS)"
 
 client-link-check: $(BUILD_DIR)/libfuzznet-client.a
 	@tool/client_link_check.sh "$(CC)" "$(MAKE)"

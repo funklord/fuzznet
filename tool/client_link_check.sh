@@ -11,6 +11,9 @@ trap 'rm -rf "$scratch"' EXIT
 flags=$("$make" -s client-flags)
 cflags=$(printf '%s\n' "$flags" | sed -n 's/^FZN_CLIENT_CFLAGS=//p')
 libs=$(printf '%s\n' "$flags" | sed -n 's/^FZN_CLIENT_LIBS=//p')
+# WHAT A VOICE MESSAGE'S DECODE LINKS (sec 1778): FFmpeg, or nothing in a
+# build without it. Only a program calling it needs these.
+voice=$(printf '%s\n' "$flags" | sed -n 's/^FZN_CLIENT_VOICE_LIBS=//p')
 [ -n "$cflags" ] && [ -n "$libs" ] || { echo "client-link-check: no flags in: $flags"; exit 1; }
 cat > "$scratch/main.c" <<'SOURCE'
 #include "local/rpc.h"
@@ -44,7 +47,7 @@ SOURCE
 archive=${libs%% *}
 printf 'int main(void) { return 0; }\n' > "$scratch/empty.c"
 # shellcheck disable=SC2086
-if ! "$cc" "$scratch/empty.c" -Wl,--whole-archive "$archive" -Wl,--no-whole-archive ${libs#* } \
+if ! "$cc" "$scratch/empty.c" -Wl,--whole-archive "$archive" -Wl,--no-whole-archive ${libs#* } $voice \
 	-o "$scratch/whole" 2> "$scratch/whole.err"; then
 	echo "client-link-check: FAILED -- the archive is not closed:"
 	grep -o "undefined reference to .*" "$scratch/whole.err" | sort -u
@@ -54,5 +57,39 @@ if said=$(timeout 10 "$scratch/client" "$scratch/no-node.sock" 2>&1); then
 	echo "client-link-check: a client of its own linked and ran: $said"
 else
 	echo "client-link-check: FAILED -- the program said: $said"
+	exit 1
+fi
+# A TERMINAL'S PLAYER, linked as fuzzypickles' is: the reader and the decode
+# from the archive, FFmpeg by the flags, and what is no voice message refused.
+cat > "$scratch/voice.c" <<'SOURCE'
+#include "media/voice_decode.h"
+
+#include <stdio.h>
+
+static int heard(void *ctx, const int16_t *mono, size_t n)
+{
+	(void)ctx;
+	(void)mono;
+	(void)n;
+	return 1;
+}
+
+int main(void)
+{
+	static const uint8_t none[32] = { 'O', 'g', 'g', 'S' };
+	const fzn_media_decode_result_t rc = fzn_voice_decode(none, sizeof(none), heard, NULL, NULL);
+
+	printf("%d\n", (int)rc);
+	return rc == FZN_MEDIA_DECODE_NO_SOUND || rc == FZN_MEDIA_DECODE_NONE ? 0 : 1;
+}
+SOURCE
+# shellcheck disable=SC2086
+"$cc" $cflags -c "$scratch/voice.c" -o "$scratch/voice.o"
+# shellcheck disable=SC2086
+"$cc" "$scratch/voice.o" $libs $voice -o "$scratch/voice"
+if said=$(timeout 10 "$scratch/voice" 2>&1); then
+	echo "client-link-check: a voice message's player linked and ran: $said"
+else
+	echo "client-link-check: FAILED -- the voice player said: $said"
 	exit 1
 fi

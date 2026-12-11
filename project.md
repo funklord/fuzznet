@@ -116,6 +116,12 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
+- **A picture line drawn in a terminal waits on a JPEG decoder** (fuzzypickles,
+  2026-12-11): `term/` decodes PNG alone (sec 1587), and a phone's photograph is
+  JPEG. Which decoder is the holder's, as miniz was: the system's libjpeg-turbo,
+  optional as FFmpeg is; stb_image, vendored; or one written here. Each carries
+  its own licence and its own exposure to somebody else's bytes. Best guess:
+  libjpeg-turbo, which is fuzzed continuously and is on every desktop.
 - **Who may log in** (the holder, 2026-12-08: "auth belongs in
   fuzznet"): sec 1737, all five of its stages built -- logins unrelated
   to fuzznet and by its capability graph, k of n deciders, a consumer's
@@ -88630,3 +88636,36 @@ contact's key to mute it, and say nothing of which conversation a muted key is.
 **Tests:** `live_node_cli` i: a contact and a group muted, listed with their keys, let go by
 name and by the listed key, an unknown name refused, a name two contacts share refused and
 the one meant reached by its key. Sabotage: four entries.
+
+## 1778. A voice message heard without Qt, 2026-12-11 {#voice-decode}
+
+fuzzypickles' terminal client plays a voice message now, the holder having said a terminal
+program has sound on its own machine. It did it the window's way, `media/voice.c`'s reader
+and the packets alone to FFmpeg's Opus decoder; but that decode lived in C++ in
+`gui/voice_message.cpp` and `gui/call_opus.cpp`, so the terminal carried a copy of its own, and
+`media/voice.c` was in no archive a consumer links.
+
+Status:  settled 2026-12-11
+Decides: voice-decode
+
+- **`fzn_voice_decode(bytes, len, heard, ctx, stop)`** (`media/voice_decode.h`), shaped as
+  `fzn_media_decode` is: the reader, each packet to FFmpeg's Opus decoder with no demuxer,
+  mono at 48 kHz handed on as it comes, `stop` read between packets. Without FFmpeg it says
+  there is no decoder.
+- **The encoder's start dropped, and the end cut where the last page says** (RFC 7845 4.2,
+  4.4). A decoder gives the whole of the last frame, so a one-second message was heard as
+  48648 samples until the granule was kept to.
+- **A stereo message is heard as mono.** The decoder is opened with the head's channels, which
+  the reader now keeps.
+- **A damaged message is heard to its damage**, as a player stops there, and answers OK.
+- **In `libfuzznet-client.a`**: the reader, the decode and the Ogg layout. A program that calls
+  the decode links FFmpeg by `client-flags`' `FZN_CLIENT_VOICE_LIBS`; one that does not needs
+  nothing more. `client-link-check` links and runs such a player.
+
+**Left:** the window still plays through its own pacing, a packet a tick as its speaker
+empties, and does not call this.
+
+**Tests:** `voice_decode_test` (12): a tone made with FFmpeg's encoder heard as long as its
+pages say, at its pitch, its start where the tone began; stopped by its answer and by the
+flag; cut short and with a byte changed, heard to the damage; a stereo head heard as mono;
+what is no voice message refused. Sabotage: four entries.

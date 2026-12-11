@@ -47,6 +47,7 @@ typedef struct fzn_voice_reader {
 	unsigned segment, segments;
 	const uint8_t *lacing;
 	uint16_t pre_skip;
+	unsigned channels; /* 1 or 2, as its head says */
 	uint64_t granule; /* the last page read says it ends here */
 	int last;
 	int bad; /* damaged, and so for good: nothing of it is read again */

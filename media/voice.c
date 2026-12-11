@@ -237,6 +237,7 @@ int fzn_voice_read_open(fzn_voice_reader_t *r, const uint8_t *b, size_t len)
 	    || fzn_ogg_opus_head_packet_channels_get(v) > 2u)
 		return 0;
 	r->pre_skip = fzn_ogg_opus_head_packet_pre_skip_get(v);
+	r->channels = fzn_ogg_opus_head_packet_channels_get(v);
 	/* WHO MADE IT is not asked; the tags need only be there. A longer one, with
 	 * a picture in it, is no voice message. */
 	if (next_packet(r, packet, sizeof(packet), &n) != 1)
