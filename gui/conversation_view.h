@@ -152,6 +152,17 @@ public:
 	QString line_link(int row) const;
 	void on_open_link(std::function<bool(const QString &url)> open);
 
+	/* A PICTURE SEEN, sec 1767: a file whose name and first bytes are a
+	 * picture's is drawn on its line once it is here whole; one a contact sent,
+	 * of at most FZN_PICTURE_FETCH_MAX, is fetched as its conversation is open,
+	 * unless `message/pictures` is off. Tapped, it is shown as large as the
+	 * view, until pressed again, Escape, or `close_picture` -- a phone's
+	 * Back, which is the host's. `pictured` is whether a row's is drawn. */
+	bool show_picture(int row);
+	bool picture_shown() const;
+	void close_picture();
+	bool pictured(int row) const;
+
 	/* The clock, seconds since 1970, for the times shown; 0 reads the
 	 * system's. */
 	void set_now(uint32_t utc_s);
@@ -310,6 +321,13 @@ private:
 	 * suggested stickers give way to the lines and the one being written. */
 	bool m_low = false;
 	std::function<bool(const QString &)> m_open_link;
+	struct pictures;
+	pictures *m_pictures = nullptr;
+	QPushButton *m_large = nullptr;
+	QTimer *m_pictures_look = nullptr;
+	void draw_pictures();
+	void next_picture();
+	void place_large();
 	int save_step();
 	void save_stopped();
 	/* The open conversation's newest line, as last shown: its id and

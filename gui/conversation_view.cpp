@@ -5,6 +5,7 @@
 #include "draft_keeper.h"
 #include "file_steps.h"
 #include "long_work.h"
+#include "picture_load.h"
 #include "staged_file.h"
 #include "plain_label.h"
 #include "menu_exec.h"
@@ -45,6 +46,8 @@ extern "C" {
 #include <QRegularExpression>
 #include <QUrl>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QSet>
 #include <QMap>
 #include <QVector>
 #include <QIcon>
@@ -89,6 +92,15 @@ extern "C" {
  * send on. Empty for one taken back. */
 #define ROLE_RAW (Qt::UserRole + 42)
 
+/* A PICTURE'S SIZE AS DRAWN, sec 1767, in the view's own pixels. */
+#define ROLE_PICTURE (Qt::UserRole + 43)
+#define PICTURE_PX 240
+/* A picture fetched without being asked for is said to be no larger. */
+#define FZN_PICTURE_FETCH_MAX (8u * 1024u * 1024u)
+/* HOW OFTEN one on its way is looked for, and for how long. */
+#define PICTURE_LOOK_MS 2000
+#define PICTURE_LOOKS 150
+
 /* A STICKER IN THE LOG, sec 1295: its main rendition at this many pixels
  * across, where the 64 px thumbnail read as an icon beside a line. */
 #define STICKER_PX 128
@@ -122,10 +134,12 @@ public:
 		const bool icon = !index.data(Qt::DecorationRole).isNull();
 		int w = text.width() > fs.horizontalAdvance(meta) ? text.width() : fs.horizontalAdvance(meta);
 
-		if (icon && w < STICKER_PX)
-			w = STICKER_PX;
+		const QSize art = icon ? drawn(index, most) : QSize();
+
+		if (icon && w < art.width())
+			w = art.width();
 		w += 2 * PAD;
-		const int h = (icon ? STICKER_PX + GAP : 0) + text.height() + GAP + fs.height() + 2 * PAD;
+		const int h = (icon ? art.height() + GAP : 0) + text.height() + GAP + fs.height() + 2 * PAD;
 		const int x = index.data(ROLE_IN).toBool() ? option.rect.left() + PAD : option.rect.left() + across - PAD - w;
 		return QRect(x, option.rect.top() + GAP / 2, w, h);
 	}
@@ -150,8 +164,12 @@ public:
 		QRect at = b.adjusted(PAD, PAD, -PAD, -PAD);
 		const QIcon icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
 		if (!icon.isNull()) {
-			icon.paint(p, QRect(at.left(), at.top(), STICKER_PX, STICKER_PX), Qt::AlignLeft | Qt::AlignTop);
-			at.setTop(at.top() + STICKER_PX + GAP);
+			const QSize art = drawn(index, across_now(option) * 3 / 4 - 2 * PAD);
+			if (index.data(ROLE_PICTURE).isValid())
+				p->drawPixmap(QRect(at.topLeft(), art), icon.pixmap(icon.actualSize(QSize(4096, 4096))));
+			else
+				icon.paint(p, QRect(at.topLeft(), art), Qt::AlignLeft | Qt::AlignTop);
+			at.setTop(at.top() + art.height() + GAP);
 		}
 		p->setPen(colours.ink);
 		p->drawText(at, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, index.data(ROLE_BODY).toString());
@@ -168,7 +186,26 @@ public:
 		return QSize(across_now(option), bubble(option, index).height() + GAP);
 	}
 
+protected:
+	/* A DESKTOP'S ROW gives a picture its own room, not a sticker's. */
+	void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
+	{
+		QStyledItemDelegate::initStyleOption(option, index);
+		if (index.data(ROLE_PICTURE).isValid())
+			option->decorationSize = index.data(ROLE_PICTURE).toSize();
+	}
+
 private:
+	/* WHAT IS DRAWN OVER THE WORDS, as large as it is drawn: a picture within
+	 * the bubble's width, a sticker at its own size. */
+	static QSize drawn(const QModelIndex &index, int most)
+	{
+		const QSize is = index.data(ROLE_PICTURE).toSize();
+
+		if (is.isEmpty())
+			return QSize(STICKER_PX, STICKER_PX);
+		return is.width() <= most ? is : is.scaled(QSize(most > 1 ? most : 1, is.height()), Qt::KeepAspectRatio);
+	}
 	static constexpr int PAD = 6, GAP = 4;
 	/* THE LIST'S WIDTH NOW, as wide as its viewport is at this moment,
 	 * else the item's own. */
@@ -213,6 +250,18 @@ struct fzn_conversation_view::art {
 	/* EACH PACK'S STICKERS, read once a pack for their boxes (sec 1295):
 	 * by the pack's word, each sticker by its id. */
 	QHash<QByteArray, QHash<qulonglong, fzn_rpc_node_sticker_item_t>> boxes;
+};
+
+/* THE PICTURES OF THE LINES SHOWN, sec 1767, by their files' roots. */
+struct fzn_conversation_view::pictures {
+	QHash<QByteArray, QPixmap> drawn; /* a null one is no picture */
+	QList<QByteArray> wanted;         /* whole files' references, read one at a time */
+	QSet<QByteArray> asked;           /* fetched, and looked for until here */
+	fzn_picture_load reading, large;
+	QImage shown;
+	QString name;
+	int looks = 0;
+	int fetches = -1; /* the setting, read once a conversation; -1 not yet */
 };
 
 /* A sticker line's words, the sender's: empty for any other line. */
@@ -646,7 +695,26 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	connect(m_lines, &QListWidget::currentRowChanged, [this](int r) { select_line(r); });
 	fzn_choose_on_accessible_select(m_lines, nullptr);
 	connect(m_lines, &QListWidget::itemActivated,
-	        [this](QListWidgetItem *item) { (void)open_line(m_lines->row(item)); });
+	        [this](QListWidgetItem *item) {
+		        if (!show_picture(m_lines->row(item)))
+			        (void)open_line(m_lines->row(item));
+	        });
+	m_pictures = new pictures;
+	m_pictures_look = new QTimer(this);
+	m_pictures_look->setInterval(PICTURE_LOOK_MS);
+	connect(m_pictures_look, &QTimer::timeout, [this]() {
+		if (m_pictures->asked.isEmpty() || ++m_pictures->looks >= PICTURE_LOOKS)
+			m_pictures_look->stop();
+		draw_pictures();
+	});
+	/* A BUTTON, so a press, Space and a screen reader's double tap close it. */
+	m_large = new QPushButton(this);
+	m_large->setFlat(true);
+	m_large->setAccessibleName(tr("The picture shown large: press to close"));
+	m_large->setAutoFillBackground(true);
+	m_large->hide();
+	m_large->installEventFilter(this);
+	connect(m_large, &QPushButton::clicked, [this]() { close_picture(); });
 	connect(m_older, &QPushButton::clicked, [this]() { show_older(); });
 	/* A LINE'S MENU, sec 1530: a right-click, or a long press where the
 	 * platform makes one a context-menu request, as the conversations
@@ -682,6 +750,7 @@ fzn_conversation_view::~fzn_conversation_view()
 	delete m_drafts;
 	delete m_saving;
 	delete m_art;
+	delete m_pictures;
 	delete m_rpc;
 }
 
@@ -698,6 +767,15 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_suggest_soon->stop();
 		m_suggest->clear();
 		m_suggest->hide();
+	}
+	if (contact != m_contact) {
+		close_picture();
+		m_pictures->reading.cancel();
+		m_pictures->wanted.clear();
+		m_pictures->asked.clear();
+		m_pictures->drawn.clear();
+		m_pictures->looks = 0;
+		m_pictures->fetches = -1;
 	}
 	m_contact = contact;
 	reply_to(QByteArray());
@@ -1019,6 +1097,7 @@ bool fzn_conversation_view::fill_lines()
 			return answered;
 		m_older->setEnabled((size_t)m_lines->count() >= m_max);
 		draw_stickers();
+		draw_pictures();
 		return true;
 	}
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
@@ -1078,6 +1157,7 @@ bool fzn_conversation_view::fill_lines()
 		m_notice->say(tr("Shown, but not marked read: %1").arg(failed_words(m_rpc)), true);
 		free(lines);
 		draw_stickers();
+		draw_pictures();
 		return true;
 	}
 	refresh_quiet(m_notice, count ? QString() : tr("No messages with %1 yet. Say hello!").arg(m_contact));
@@ -1085,6 +1165,7 @@ bool fzn_conversation_view::fill_lines()
 	m_older->setEnabled(count >= m_max);
 	free(lines);
 	draw_stickers();
+	draw_pictures();
 	return true;
 }
 
@@ -1494,6 +1575,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 			out << react_words(r);
 		out << tr("Take back your reaction");
 	}
+	if (pictured(row))
+		out << tr("Show the picture");
 	if (!line_words(row).isEmpty())
 		out << tr("Copy");
 	const QString link = line_link(row);
@@ -1616,6 +1699,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return react(id, QString());
 	if (action == tr("Unsend"))
 		return unsend(id);
+	if (action == tr("Show the picture"))
+		return show_picture(row);
 	if (action == tr("Copy")) {
 		QApplication::clipboard()->setText(line_words(row));
 		m_notice->say(tr("Copied."));
@@ -2144,6 +2229,12 @@ bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 {
 	/* THE HELD PRESS: begun by a left press, let go by a release, a move
 	 * past the drag distance or the pointer leaving. */
+	if (watched == m_large && event->type() == QEvent::KeyPress
+	    && (static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape
+	        || static_cast<QKeyEvent *>(event)->key() == Qt::Key_Back)) {
+		close_picture();
+		return true;
+	}
 	if (watched == m_lines->viewport() && m_hold) {
 		const QEvent::Type t = event->type();
 		if (t == QEvent::MouseButtonPress) {
@@ -2360,6 +2451,147 @@ void fzn_conversation_view::draw_stickers()
 	}
 }
 
+/* EACH PICTURE ON ITS LINE, sec 1767: what is drawn already at once, so a
+ * refresh does not blink; the rest read newest first, one at a time. */
+void fzn_conversation_view::draw_pictures()
+{
+	m_pictures->wanted.clear();
+	for (int i = m_lines->count() - 1; i >= 0; i--) {
+		QListWidgetItem *item = m_lines->item(i);
+		const QByteArray ref = item->data(ROLE_FILE).toByteArray(), root = ref.left(32);
+		fzn_rpc_blob_status_resp_t st;
+
+		if (ref.size() <= 72 || item->data(ROLE_PICTURE).isValid() || !fzn_picture_named(QString::fromUtf8(ref.mid(72)))
+		    || file_size(ref) > FZN_PICTURE_BYTES_MAX)
+			continue;
+		auto held = m_pictures->drawn.constFind(root);
+		if (held != m_pictures->drawn.constEnd()) {
+			if (!held.value().isNull()) {
+				item->setData(ROLE_PICTURE, (QSizeF(held.value().size()) / held.value().devicePixelRatio()).toSize());
+				item->setIcon(QIcon(held.value()));
+			}
+			continue;
+		}
+		if (m_pictures->wanted.contains(root))
+			continue;
+		memset(&st, 0, sizeof st);
+		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)root.constData(), &st) == FZN_RPC_OK && st.known
+		    && st.complete) {
+			m_pictures->asked.remove(root);
+			m_pictures->wanted << root;
+			continue;
+		}
+		if (!item->data(ROLE_IN).toBool() || m_pictures->asked.contains(root) || file_size(ref) > FZN_PICTURE_FETCH_MAX)
+			continue;
+		if (m_pictures->fetches < 0) {
+			fzn_rpc_config_get_resp_t on;
+
+			memset(&on, 0, sizeof on);
+			m_pictures->fetches = fzn_rpc_config_get(&m_rpc->c, "message.pictures", 16, &on) == FZN_RPC_OK
+			                      && on.value_len == 2 && !memcmp(on.value, "on", 2);
+		}
+		fzn_rpc_blob_fetch_resp_t out;
+		if (m_pictures->fetches == 1
+		    && fzn_rpc_blob_fetch_ref(&m_rpc->c, (const uint8_t *)ref.constData(), (const uint8_t *)ref.constData() + 32,
+		                              file_size(ref), &out)
+		               == FZN_RPC_OK) {
+			m_pictures->asked.insert(root);
+			m_pictures->looks = 0;
+			m_pictures_look->start();
+		}
+	}
+	next_picture();
+}
+
+void fzn_conversation_view::next_picture()
+{
+	if (m_pictures->wanted.isEmpty() || m_pictures->reading.running())
+		return;
+	const QByteArray root = m_pictures->wanted.takeFirst();
+	const qreal dpr = devicePixelRatioF();
+
+	(void)m_pictures->reading.start(m_rpc, root, QSize(PICTURE_PX, PICTURE_PX) * dpr, [this, root, dpr](const QImage &img) {
+		QPixmap pm = img.isNull() ? QPixmap() : QPixmap::fromImage(img);
+
+		pm.setDevicePixelRatio(dpr);
+		m_pictures->drawn.insert(root, pm);
+		const bool at_end = m_follow;
+		for (int i = 0; !pm.isNull() && i < m_lines->count(); i++) {
+			QListWidgetItem *item = m_lines->item(i);
+			if (item->data(ROLE_FILE).toByteArray().left(32) == root) {
+				item->setData(ROLE_PICTURE, (QSizeF(pm.size()) / dpr).toSize());
+				item->setIcon(QIcon(pm));
+			}
+		}
+		/* THE LINE IS TALLER NOW, and a reader at the end stays there. */
+		if (!pm.isNull()) {
+			m_lines->doItemsLayout();
+			if (at_end)
+				m_lines->scrollToBottom();
+		}
+		QTimer::singleShot(0, this, [this]() { next_picture(); });
+	});
+}
+
+bool fzn_conversation_view::pictured(int row) const
+{
+	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+
+	return item && item->data(ROLE_PICTURE).isValid();
+}
+
+bool fzn_conversation_view::show_picture(int row)
+{
+	if (!pictured(row) || m_pictures->large.running())
+		return false;
+	const QByteArray ref = m_lines->item(row)->data(ROLE_FILE).toByteArray();
+	const QSize room = size() * devicePixelRatioF();
+
+	m_pictures->name = QString::fromUtf8(ref.mid(72));
+	return m_pictures->large.start(m_rpc, ref.left(32), room, [this](const QImage &img) {
+		if (img.isNull()) {
+			m_notice->say(tr("%1 could not be shown.").arg(m_pictures->name));
+			return;
+		}
+		m_pictures->shown = img;
+		m_large->setAccessibleName(tr("%1, shown large: press to close").arg(m_pictures->name));
+		m_large->show();
+		m_large->raise();
+		m_large->setFocus();
+		place_large();
+	});
+}
+
+bool fzn_conversation_view::picture_shown() const { return !m_large->isHidden(); }
+
+void fzn_conversation_view::close_picture()
+{
+	m_pictures->large.cancel();
+	if (m_large->isHidden())
+		return;
+	m_large->hide();
+	m_large->setIcon(QIcon());
+	m_pictures->shown = QImage();
+	m_lines->setFocus();
+}
+
+/* OVER THE WHOLE VIEW, and no larger than it is. */
+void fzn_conversation_view::place_large()
+{
+	if (!m_large || m_large->isHidden() || m_pictures->shown.isNull())
+		return;
+	const qreal dpr = devicePixelRatioF();
+	const QSize room = size() * dpr;
+	QImage img = m_pictures->shown;
+
+	if (img.width() > room.width() || img.height() > room.height())
+		img = img.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	img.setDevicePixelRatio(dpr);
+	m_large->setGeometry(rect());
+	m_large->setIconSize((QSizeF(img.size()) / dpr).toSize());
+	m_large->setIcon(QIcon(QPixmap::fromImage(img)));
+}
+
 void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id, int limit, const QString &what)
 {
 	if (pack.isEmpty() || limit <= 0)
@@ -2421,6 +2653,7 @@ int fzn_conversation_view::redraw_waiting()
 	if (!waiting)
 		return 0;
 	draw_stickers();
+	draw_pictures();
 	for (int i = 0; i < m_lines->count(); i++) {
 		QListWidgetItem *item = m_lines->item(i);
 		if (item->data(ROLE_STICKER).toByteArray().size() > 145 && !item->icon().isNull())
@@ -2476,6 +2709,7 @@ void fzn_conversation_view::resizeEvent(QResizeEvent *event)
 {
 	QWidget::resizeEvent(event);
 	apply_touch();
+	place_large();
 }
 
 void fzn_conversation_view::set_touch(int on)

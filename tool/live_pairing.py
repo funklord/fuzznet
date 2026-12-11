@@ -707,6 +707,16 @@ def main(argv):
 			with open(out, "rb") as f:
 				if f.read() != sent:
 					raise failed("h2: the file B exported is not the file A attached")
+			# AS A PICTURE IS READ, sec 1767: that it is whole, and then a slice
+			# of it, by its root alone.
+			here = ask(socks["b"], "get file " + root).split()
+			if here[:1] != ["ok"] or "whole" not in here or str(len(sent)) not in here:
+				raise failed("h2: the file B has whole is said as %r" % here)
+			piece = os.path.join(run.scratch, "holiday.piece")
+			expect(socks["b"], "b", "get file %s 1000 3000 %s" % (root, piece), "ok whole")
+			with open(piece, "rb") as f:
+				if f.read() != sent[1000:4000]:
+					raise failed("h2: a slice of the attachment is not that of the file")
 			print("livecheck: h2: A attached a file, its reference written by fuzznet; B "
 			      "fetched it by that reference only when asked, and holds A's bytes")
 			# h3: RECEIVED, IN THE LIBRARY, sec 1574: the file B fetched is in

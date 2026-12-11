@@ -9,6 +9,7 @@
  */
 
 #include "../contrast.h"
+#include "../picture_load.h"
 #include "../conversation_view.h"
 #include "draft_node.h"
 #include "shot.h"
@@ -18,6 +19,8 @@
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
+#include <QPainter>
+#include <QBuffer>
 #include <QClipboard>
 #include <QInputMethodQueryEvent>
 #include <QLineEdit>
@@ -109,6 +112,80 @@ static bool settled(fzn_conversation_view &v, bool begun)
 }
 
 static int forwarding;
+
+/* PICTURES, sec 1767. pia sent, oldest first: a photograph here (a..), a BMP
+ * named as one (b..), one not here of 3 MB (c..) and one of 9 MB (d..). */
+static QByteArray picture_png, picture_bmp;
+static QString pictures_fetched;
+static int picture_arrived, pictures_off, picture_reads, bmp_reads;
+#define PIC(c) c c c c c c c c
+#define PIC_A PIC("aaaaaaaa")
+#define PIC_B PIC("bbbbbbbb")
+#define PIC_C PIC("cccccccc")
+#define PIC_D PIC("dddddddd")
+
+static size_t pictures_node(const char *line, char *reply, size_t cap)
+{
+	char root[65], path[512];
+	unsigned long long at, len;
+
+	if (!strcmp(line, "list message pia 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 4 0 " BOB ",pia," ID4 ",in,-,1700005900000,1700005900000,1,fzn:file/" PIC_D "/" PIC_D
+		                        "/9000000%%20big.jpg " BOB ",pia," ID3 ",in,-,1700005800000,1700005800000,1,fzn:file/" PIC_C
+		                        "/" PIC_C "/3000000%%20later.JPG " BOB ",pia," ID2
+		                        ",in,-,1700005700000,1700005700000,1,fzn:file/" PIC_B "/" PIC_B "/%lld%%20drawing.png " BOB
+		                        ",pia," ID1 ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_A "/" PIC_A
+		                        "/%lld%%20beach.png\n",
+		                        (long long)picture_bmp.size(), (long long)picture_png.size());
+	if (!strcmp(line, "get schema message/pictures"))
+		return (size_t)snprintf(reply, cap, "ok message/pictures,flag,estate+host,0,0,on,,lower,x\n");
+	if (!strcmp(line, "get setting here message/pictures"))
+		return (size_t)snprintf(reply, cap, pictures_off ? "ok host 0 off\n" : "ok absent\n");
+	if (!strncmp(line, "fetch file " PIC_C, 75) || !strncmp(line, "fetch file " PIC_D, 75)) {
+		pictures_fetched += QLatin1Char(line[11]);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (sscanf(line, "get file %64[a-d] %llu %llu %500s", root, &at, &len, path) == 4 && strlen(root) == 64) {
+		const QByteArray whole = root[0] == 'b' ? picture_bmp : picture_png;
+		FILE *f = fopen(path, "wbx");
+		picture_reads++;
+		bmp_reads += root[0] == 'b';
+		if (!f)
+			return (size_t)snprintf(reply, cap, "error could not write\n");
+		(void)fwrite(whole.constData() + at, 1, (size_t)len, f);
+		fclose(f);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (sscanf(line, "get file %64[a-d]", root) == 1 && strlen(root) == 64) {
+		const size_t n = (size_t)(root[0] == 'b' ? picture_bmp : picture_png).size();
+		if (root[0] == 'd' || (root[0] == 'c' && !picture_arrived))
+			return (size_t)snprintf(reply, cap, "error not all here\n");
+		return (size_t)snprintf(reply, cap, "ok 10 10 %zu whole private 0\n", n);
+	}
+	return 0;
+}
+
+static void pictures_settle(int ms)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (t.elapsed() < ms)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+}
+
+/* UNTIL IT IS SO, half a minute at the most: how long a loaded machine takes is
+ * no fault of the view's. */
+static bool pictures_until(const std::function<bool()> &so)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (!so() && t.elapsed() < 30000)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	return so();
+}
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -350,6 +427,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 2 0 gil," BOB " bo%%26b," BOB "\n");
 	if (!strncmp(line, "list group", 10) && forwarding)
 		return (size_t)snprintf(reply, cap, "ok 1 0 family," ID1 ID1 ",1,3,9\n");
+	if (const size_t said = pictures_node(line, reply, cap))
+		return said;
 	/* HAL TOOK A LINE BACK, AND THIS USER SENT ONE 100 s AGO (sec 1284),
 	 * with unsend on here. */
 	if (!strcmp(line, "list message hal 0"))
@@ -1464,6 +1543,66 @@ int main(int argc, char **argv)
 		CHECK(f.open("hal") && !f.line_actions(0).contains("Copy") && !f.line_actions(0).contains("Forward")
 		              && !f.forward(0, "bob"),
 		      "a line taken back can be copied or sent on");
+	}
+
+	/* A PICTURE SEEN, sec 1767. */
+	{
+		QImage beach(1600, 1200, QImage::Format_RGB32);
+		QBuffer buf(&picture_png);
+		QPainter p(&beach);
+
+		p.fillRect(0, 0, 1600, 700, QColor(120, 180, 230));
+		p.fillRect(0, 700, 1600, 500, QColor(230, 200, 140));
+		p.setBrush(QColor(250, 220, 60));
+		p.drawEllipse(1100, 120, 260, 260);
+		p.end();
+		buf.open(QIODevice::WriteOnly);
+		QBuffer other(&picture_bmp);
+		other.open(QIODevice::WriteOnly);
+		CHECK(beach.save(&buf, "PNG") && picture_png.size() > 8192
+		              && beach.scaled(160, 120).save(&other, "BMP") && picture_bmp.size() > 3 * 8192,
+		      "no picture to send");
+		CHECK(fzn_picture_decode(picture_png, QSize(80, 80)).size() == QSize(80, 60)
+		              && fzn_picture_decode(picture_bmp, QSize(80, 80)).isNull(),
+		      "a decoder that is none of the four was given what somebody sent");
+		fzn_conversation_view f(node, nullptr);
+		f.resize(320, 480);
+		f.show();
+		CHECK(f.open("pia") && pictures_until([&f]() { return f.pictured(0) && bmp_reads > 0; }), "a picture here was not drawn on its line");
+		CHECK(!f.pictured(1) && bmp_reads == 1, "what is no picture was drawn, or read past its start");
+		CHECK(pictures_fetched == "c" && !f.pictured(2) && !f.pictured(3),
+		      "what was fetched unasked is not the one picture small enough");
+		const int reads = picture_reads;
+		CHECK(f.refresh() && f.pictured(0) && (pictures_settle(200), true) && picture_reads == reads
+		              && pictures_fetched == "c",
+		      "a refresh read, or asked for, what it had");
+		picture_arrived = 1;
+		CHECK(pictures_until([&f]() { return f.pictured(2); }), "a picture that arrived was not drawn until something else happened");
+		QPushButton *large = nullptr;
+		for (QPushButton *b : f.findChildren<QPushButton *>())
+			if (b->isFlat())
+				large = b;
+		CHECK(!f.picture_shown() && f.line_actions(0).contains("Show the picture") && f.line_act(0, "Show the picture")
+		              && pictures_until([&f]() { return f.picture_shown(); }) && large
+		              && large->accessibleName().startsWith("beach.png") && large->iconSize().width() > 240,
+		      "a picture was not shown large");
+		const QString shots = qEnvironmentVariable("FZN_SHOT_DIR");
+		if (!shots.isEmpty())
+			(void)f.grab().save(shots + "/picture_large-320.png");
+		if (large)
+			large->click();
+		CHECK(!f.picture_shown() && !f.show_picture(1) && !f.show_picture(3), "it did not close, or one not here was shown");
+		CHECK(f.show_picture(0) && pictures_until([&f]() { return f.picture_shown(); }) && f.open("bob") && !f.picture_shown(),
+		      "a picture stayed over another conversation");
+		(void)f.open("pia");
+		(void)pictures_until([&f]() { return f.pictured(0) && f.pictured(2); });
+		fzn_test_shot(&f, "conversation_pictures");
+		pictures_fetched.clear();
+		picture_arrived = 0;
+		pictures_off = 1;
+		fzn_conversation_view off(node, nullptr);
+		CHECK(off.open("pia") && pictures_until([&off]() { return off.pictured(0); }) && pictures_fetched.isEmpty(),
+		      "with the setting off a picture was fetched, or one here not drawn");
 	}
 
 	CHECK(0, "deliberate");

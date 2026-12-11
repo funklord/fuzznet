@@ -88361,3 +88361,31 @@ where a person's every device should be able to be quiet.
 be late`, as it is the person's own next word. A long one says only that it is there.
 
 **Tests:** `conversations_view_test` (88), `live_rpc` m. Sabotage: four entries.
+
+## 1767. A photograph seen in its conversation, 2026-12-11 {#chat-pictures}
+
+A photograph a friend sent read `a file: beach.jpg, 2.4 MB`. To see it a person got
+the file, waited, saved it somewhere and opened it in another program.
+
+Status:  settled 2026-12-11
+Decides: chat-pictures
+
+- **Drawn on its line once this host has it whole**, 240 px at the most, this user's
+  own the same. Read a few slices at a time from the event loop, newest first.
+- **Fetched unasked where its conversation is open**, from a contact, at most 8 MiB,
+  and drawn as it lands. `message/pictures` off ends that, for the estate or one
+  host; what is here already is drawn still. Nothing is fetched for a conversation
+  nobody opens, and a node by itself still fetches no attachment (sec 794).
+- **Tapped, it fills the view**; a press or Escape closes it. A phone's Back is the
+  host's: `picture_shown`, `close_picture`. Saving stays, on the notice line and in
+  the menu.
+
+**The bytes are somebody else's**, so what they are is read from their first few and
+not from the name, and four decoders are ever given them: JPEG, PNG, WebP and GIF
+(`gui/picture_load.h`). Qt left to itself tries every plugin there is, SVG and PDF
+among them. No more than 24 MiB is read, and 20000 pixels a side.
+
+**Not done:** a video is still a file line; a picture is sent at the size it was taken;
+a moving GIF stands still.
+
+**Tests:** `conversation_view_test` (197), `live_pairing` h2. Sabotage: six entries.
