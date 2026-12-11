@@ -230,6 +230,7 @@
 /record/test/sync_test
 /record/test/exchange_test
 /node/test/node_journal_test
+/node/test/mend_test
 /node/test/apply_test
 /node/test/reconcile_test
 /node/test/buckets_test

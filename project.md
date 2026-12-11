@@ -88241,8 +88241,6 @@ has no estate to keep it, and a friend's is not theirs to fill.
 
 **What is left:**
 
-- Where no other device answers within the minute, one that was only asleep
-  still forks from it when it wakes.
 - The old device, if it turns up, must not be started: two hosts of one key
   write apart. The view says to restore only when it is gone; nothing enforces it.
 - The node answers nobody while it writes the file. At 64 MiB of Argon2 and tens of
@@ -88290,3 +88288,33 @@ starts one, 15 s apart at the most.
 the hosts of its own machine (sec 1758). netcfgd sets its own.
 
 **Tests:** `live_regained` a and b. Sabotage: two entries.
+
+## 1764. A restored host's own streams mended, 2026-12-11 {#restored-mended}
+
+Sec 1761 has a restored device wait a minute for another to say what it wrote
+after its backup, and go on where none does. But the other may only be asleep:
+a laptop closed while a phone is restored. Both then held records under the same
+numbers, each refused the other's as a fork, and nothing the phone did after was
+ever heard by the laptop. Neither said so.
+
+Status:  settled 2026-12-11
+Decides: restored-mended
+
+**Going on with nobody's word, it notes where each of its own streams ended**
+(`node/mend.h`). Once a fork of one is met, what was written since is put aside,
+the streams are taken back to there, the true line is learnt, and what was put
+aside is written again after it. 6 s in the test from the laptop's waking until
+both have everything.
+
+**At a start in place**, as everything that reads a stream by its numbers does so
+from its base then. Every step leaves the state directory such that a start cut
+short is gone on from, and neither the note nor what is aside is in a backup.
+
+**Rejected:** merging two lines of one stream. A record names the one before it by
+hash, so the later line cannot stand beside the true one: it is new records
+that say the same.
+
+**Left:** what was sent to a *friend* in between is theirs already and is not
+changed by this; it is written again in this user's journal only.
+
+**Tests:** `mend_test` (18), `live_identity` f. Sabotage: four entries.

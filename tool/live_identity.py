@@ -16,6 +16,10 @@ One store, a root, with a contact added:
     e  with a second device, which holds what the first wrote after its
        backup: restored, the first takes no write until it has caught up, and
        then is heard -- no stream of either stops at a fork
+    f  the second asleep past the minute it is waited for (sec 1764): the first
+       goes on, its settings and a note among what it writes; the second wakes,
+       and each has what the other did, what came after the backup included,
+       and a write of either is there at once
 
 Against a daemon that does not stop on a reset, phase b times out; against
 one whose backup skips a file, phase c finds another identity or no contact.
@@ -38,6 +42,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, expect  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 700.0
 
 PREKEY_HOST = slice(4, 68)
 CONTACT = "ab" * 32
@@ -81,8 +88,26 @@ def write(sock, name, value):
 	expect(sock, "first", "set setting estate %s %s" % (name, value), "ok")
 
 
-def holds(sock, name, value, what):
-	end = time.monotonic() + 90.0
+def note(sock, title):
+	got = ask(sock, "add note top " + title)
+	if not got.startswith("ok "):
+		raise failed("f: add note answered %r" % got)
+
+
+def noted(sock, title, what):
+	end = time.monotonic() + 150.0
+	while time.monotonic() < end:
+		try:
+			if title in ask(sock, "list note top"):
+				return
+		except OSError:
+			pass
+		time.sleep(0.5)
+	raise failed(what)
+
+
+def holds(sock, name, value, what, within=150.0):
+	end = time.monotonic() + within
 	while time.monotonic() < end:
 		try:
 			if ask(sock, "get setting estate " + name) == "ok root " + value:
@@ -243,6 +268,58 @@ def main(argv):
 				a.stop()
 				b.stop()
 			print("livecheck: e: restored beside another device, it caught up before it wrote")
+
+			# f: the other asleep meanwhile, and for longer than it is waited for.
+			dirs = [os.path.join(scratch, n) for n in ("early", "asleep", "early-again")]
+			socks = [os.path.join(sock_dir, n) for n in ("early", "asleep")]
+			for p in dirs:
+				os.mkdir(p)
+			command(run, ["--fuzznet-dir=" + dirs[0], "--new-root"], None)
+			a = daemon(run, "f1", dirs[0], socks[0], extra=span)
+			b = daemon(run, "g1", dirs[1], socks[1], extra=span)
+			try:
+				mine = ask(socks[0], "get identity").split()[1]
+				expect_join(socks)
+				write(socks[0], "x/before", "1")
+				holds(socks[1], "x/before", "1", "f: fixture: the second never heard the first")
+				file = os.path.join(scratch, "three.fzb")
+				if not ask(socks[0], "put backup-file %s correct%%20horse" % file).startswith("ok "):
+					raise failed("f: fixture: no backup")
+				for i in range(3):
+					write(socks[0], "x/after%d" % i, "2")
+				note(socks[0], "written-after")
+				holds(socks[1], "x/after2", "2", "f: fixture: the second never heard what came after")
+				noted(socks[1], "written-after", "f: fixture: the second never had the note")
+				b.stop()
+				a.stop()
+				a = daemon(run, "f2", dirs[2], socks[0], extra=span)
+				restored(socks[0], file, mine, "f")
+				end = time.monotonic() + 100.0
+				while ask(socks[0], "set setting estate x/lonely 3") != "ok":
+					if time.monotonic() > end:
+						raise failed("f: with the other asleep, the restored device never takes a write")
+					time.sleep(1.0)
+				note(socks[0], "written-alone")
+				b = daemon(run, "g2", dirs[1], socks[1], extra=span)
+				holds(socks[1], "x/lonely", "3", "f: what was written alone never reached the other")
+				noted(socks[1], "written-alone", "f: the note written alone never reached the other")
+				holds(socks[0], "x/after2", "2", "f: what came after the backup never came back")
+				noted(socks[0], "written-after", "f: the note from after the backup never came back")
+				noted(socks[0], "written-alone", "f: the note written alone was lost in the mending")
+				time.sleep(10.0)
+				had = len(a.log())
+				write(socks[0], "x/mended", "4")
+				holds(socks[1], "x/mended", "4", "f: the two never spoke again", 15.0)
+				write(socks[1], "x/back", "5")
+				holds(socks[0], "x/back", "5", "f: the second is not heard", 15.0)
+				bad = [l for l in a.log()[had:].splitlines()
+				       if "fork" in l and ", 0 stream(s) stopped" not in l and ", 0 forked" not in l]
+				if bad:
+					raise failed("f: still forked: %s" % bad[0][-160:])
+			finally:
+				a.stop()
+				b.stop()
+			print("livecheck: f: the other device asleep past the wait, and the two one again when it woke")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

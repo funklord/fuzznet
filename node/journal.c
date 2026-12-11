@@ -641,6 +641,40 @@ fzn_node_journal_err_t fzn_node_journal_cut(fzn_node_journal_t *nj,
 	return FZN_NODE_JOURNAL_OK;
 }
 
+fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
+                                                  const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
+                                                  uint64_t after)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], head[FZN_RECORD_ID_LEN];
+	fzn_journal_entry_t *e;
+	fzn_record_t rec;
+	uint64_t base;
+
+	if (!nj || !key || !(e = entry_of(nj, key, stream)))
+		return FZN_NODE_JOURNAL_MALFORMED;
+	if (e->received <= after)
+		return FZN_NODE_JOURNAL_OK;
+	/* THE HEAD IT GOES BACK TO: the record there, or what the base says lay
+	 * below it, all-zero for a stream from its beginning. */
+	base = base_get(nj, key, stream, head);
+	if (after + 1u < base)
+		return FZN_NODE_JOURNAL_MALFORMED;
+	if (after >= base
+	    && (fzn_record_store_get(&nj->store, key, stream, after, buf, sizeof(buf), &rec)
+	                != FZN_RECORD_STORE_OK
+	        || !nj->hash->hash(nj->hash->ctx, head, sizeof(head), rec.base, rec.len)))
+		return FZN_NODE_JOURNAL_STORE;
+	if (fzn_record_store_cut(&nj->store, key, stream, after + 1u, e->received + 1u) != FZN_RECORD_STORE_OK)
+		return FZN_NODE_JOURNAL_STORE;
+	e->received = after;
+	if (e->applied > after)
+		e->applied = after;
+	memcpy(e->head, head, sizeof(head));
+	e->has_head = 1;
+	e->forked = 0;
+	return FZN_NODE_JOURNAL_OK;
+}
+
 int fzn_node_journal_stands(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
                             const uint8_t cut[FZN_RECORD_ID_LEN],
                             const uint8_t act[FZN_SUBJECT_LEN])

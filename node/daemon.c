@@ -91,6 +91,7 @@
 #include "admin.h"
 #include "ages.h"
 #include "backup_file.h"
+#include "mend.h"
 #include "drafts.h"
 #include "caller.h"
 #include "identity.h"
@@ -14589,34 +14590,95 @@ static size_t catching_up_local(const fzn_request_t *request, char *reply, size_
 	                                    "your others: try again in a moment\n");
 }
 
-static void caught_up(const char *how)
+/* THE OWN STREAMS' MENDING, sec 1764 (`node/mend.h`). */
+static fzn_mend_t mending(const fzn_node_identity_t *id)
 {
+	const fzn_mend_t m = { state_core_dir, &node_journal, id->pubkey, id->sign };
+
+	return m;
+}
+
+/* AT A START, before any stream is read: one found forked is taken back, and
+ * nothing is written until the true line is learnt. */
+static void mend_at_start(const fzn_node_identity_t *id)
+{
+	const fzn_mend_t m = mending(id);
+	const fzn_mend_state_t state = journal_on ? fzn_mend_state(state_core_dir) : FZN_MEND_NONE;
+	size_t n = 0;
+
+	if (state == FZN_MEND_FORKED) {
+		if (!fzn_mend_take_back(&m, &n)) {
+			say(FZN_ENTRY_WARNING, "node/identity",
+			    "this device's own history would not be taken back to where it was restored");
+			return;
+		}
+		say(FZN_ENTRY_NOTE, "node/identity",
+		    "taken back to where it was restored: %zu act(s) aside until another device says what "
+		    "came between",
+		    n);
+	}
+	if (state == FZN_MEND_FORKED || state == FZN_MEND_TAKEN)
+		node_journal.catching_up = 1;
+}
+
+/* GOING ON, as `how` says: what was put aside written again, and where the own
+ * streams ended noted first where nobody `told` this host what it lacks. */
+static void caught_up(const char *how, int told)
+{
+	const fzn_mend_t m = mending(contact_id);
+	const int aside = fzn_mend_state(state_core_dir) == FZN_MEND_TAKEN;
+	size_t n = 0;
+
+	if (!told && !aside && !fzn_mend_note(&m))
+		say(FZN_ENTRY_WARNING, "node/identity", "where this device's history ended was not noted");
 	node_journal.catching_up = 0;
+	if (aside && !fzn_mend_put_again(&m, wall_clock(), !told, &n))
+		say(FZN_ENTRY_WARNING, "node/identity", "%zu act(s) put aside were written again, and not all", n);
+	else if (n)
+		say(FZN_ENTRY_NOTE, "node/identity", "%zu act(s) put aside written again", n);
 	fzn_backup_file_caught_up(state_core_dir);
 	say(FZN_ENTRY_NOTE, "node/identity", "restored from a backup, and %s", how);
+	if (n) {
+		journal_arrived = 1;
+		object_round_due = 1;
+	}
 }
 
 /* AFTER A ROUND'S JOURNAL: `lacked` what this round's pulls brought, `answered`
- * whether any was answered. */
-static void catch_up_round(int answered, size_t lacked)
+ * whether any was answered, `forked` whether a stream stopped at a fork. */
+static void catch_up_round(int answered, size_t lacked, int forked)
 {
 	static struct key_room room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
 	size_t n = 0, i, others = 0;
 
-	if (!node_journal.catching_up)
+	if (!node_journal.catching_up) {
+		/* WENT ON WITH NOBODY'S WORD, sec 1764, and now somebody's: the line
+		 * they hold is this one, or it is mended at a start from here. */
+		if (answered && state_core_dir && fzn_mend_state(state_core_dir) == FZN_MEND_NOTED) {
+			const fzn_mend_t m = mending(contact_id);
+
+			if (!forked) {
+				fzn_mend_over(state_core_dir);
+			} else if (fzn_mend_fork(&m)) {
+				say(FZN_ENTRY_NOTE, "node/identity", "another device holds acts of this one's from after "
+				                                     "its backup; starting again to take them in");
+				restart_due();
+			}
+		}
 		return;
+	}
 	if (!catching_up_since)
 		catching_up_since = mono_ms();
 	if (siblings_list(&room, &hosts, &n, 0u) == FZN_NODE_SIBLINGS_OK)
 		for (i = 0; i < n; i++)
 			others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
 	if (!others)
-		caught_up("this user has no other device to catch up with");
+		caught_up("this user has no other device to catch up with", 1);
 	else if (answered && !lacked)
-		caught_up("caught up with another device");
-	else if (mono_ms() - catching_up_since > FZND_CATCH_UP_S * 1000u)
-		caught_up("no other device answered: what this one wrote after the backup is not known");
+		caught_up("caught up with another device", 1);
+	else if (mono_ms() - catching_up_since > FZN_TUNE("CATCH_UP_S", FZND_CATCH_UP_S, 3600u) * 1000u)
+		caught_up("no other device answered: what this one wrote after the backup is not known", 0);
 	else
 		object_round_due = 1;
 }
@@ -32987,6 +33049,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			    "no journal kept in %s/records: this node's votes, roots and "
 			    "settings reach no peer, and no peer's reach it",
 			    store_dir);
+		mend_at_start(&identity);
 #else
 		say(FZN_ENTRY_WARNING, "journal",
 		    "built without the record file store: this node's votes, roots and settings "
@@ -33964,14 +34027,16 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					journal_settle(pulls, npulls, round_now);
 					{
 						size_t lacked = 0;
-						int answered = 0;
+						int answered = 0, forked = 0;
 
 						for (t = 0; t < n_journal_talks; t++)
 							if (journal_talks[t].pull_err == FZN_EXCHANGE_OK) {
 								answered = 1;
 								lacked += journal_talks[t].pull.tally.learned;
+								forked |= journal_talks[t].pull.tally.forks != 0u
+								          || journal_talks[t].push.tally.forks != 0u;
 							}
-						catch_up_round(answered, lacked);
+						catch_up_round(answered, lacked, forked);
 					}
 					if (plan == round_plan)
 						apply_journal();

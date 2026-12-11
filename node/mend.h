@@ -1,0 +1,69 @@
+/*
+ * A RESTORED HOST'S OWN STREAMS MENDED, sec 1764. A device restored from a
+ * backup (`node/backup_file.h`) waits for another of the user's to tell it what
+ * it wrote after the backup was made. Where none answers in time it goes on,
+ * and what it writes then takes sequence numbers that another, only asleep,
+ * holds other records under. The two lines never meet again: each refuses the
+ * other's as a fork, and what the restored device does is heard by nobody.
+ *
+ * SO WHERE EACH OWN STREAM ENDED IS NOTED before it goes on. Should a fork of
+ * one be met with another device, what was written since is put aside, the
+ * stream taken back to there, the true line learnt from the other, and what
+ * was put aside written again after it. The records are new; what they say is
+ * not, and the rows they made are there already.
+ *
+ * AT A START, as everything that follows a stream by its numbers reads it from
+ * its base then: the fork is marked, and the node starts again in place. Every
+ * step leaves the state directory such that the next start goes on from it.
+ *
+ * IN THE STATE DIRECTORY: `.mend`, lines of text -- the state, then
+ * STREAM AFTER LAST a stream, LAST 0 until something is put aside -- and the
+ * records put aside as a record store of their own in `.mend-aside`. Neither
+ * is in a backup.
+ */
+#ifndef FZN_NODE_MEND_H
+#define FZN_NODE_MEND_H
+
+#include "journal.h"
+
+#define FZN_MEND_NOTES ".mend"
+#define FZN_MEND_NOTES_NEW ".mend-new"
+#define FZN_MEND_ASIDE ".mend-aside"
+
+typedef struct fzn_mend {
+	const char *core; /* the state directory */
+	fzn_node_journal_t *journal;
+	const uint8_t *self;
+	const fzn_sign_ops_t *sign;
+} fzn_mend_t;
+
+typedef enum fzn_mend_state {
+	FZN_MEND_NONE = 0,
+	FZN_MEND_NOTED = 1,  /* going on, where each stream ended known */
+	FZN_MEND_FORKED = 2, /* a fork met: `fzn_mend_take_back` at the next start */
+	FZN_MEND_TAKEN = 3,  /* taken back, and to be put again once caught up */
+} fzn_mend_state_t;
+
+fzn_mend_state_t fzn_mend_state(const char *core);
+
+/* NOTE where this node's own streams end now: 1, or 0 when it would not keep. */
+int fzn_mend_note(const fzn_mend_t *m);
+
+/* A FORK MET: 1 marked, 0 with nothing noted or a mark that would not keep. */
+int fzn_mend_fork(const fzn_mend_t *m);
+
+/* WHAT WAS WRITTEN SINCE PUT ASIDE, and the streams taken back: 1 with `*n`
+ * records aside, 0 when it would not go, the streams as they were. Asked again
+ * after a start cut short, it goes on. TAKEN from then: what is learnt after is
+ * the true line, and is not to be put aside. */
+int fzn_mend_take_back(const fzn_mend_t *m, size_t *n);
+
+/* WHAT WAS PUT ASIDE WRITTEN AGAIN after what each stream holds now, `*n` of
+ * them, each let go as it is written: 1 when none is left, the marks gone with
+ * it; `noted` keeps the marks, for a host that still heard from nobody. */
+int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, int noted, size_t *n);
+
+/* The marks gone: nothing to mend. */
+void fzn_mend_over(const char *core);
+
+#endif /* FZN_NODE_MEND_H */

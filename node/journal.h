@@ -285,6 +285,16 @@ uint64_t fzn_node_journal_base_below(const fzn_node_journal_t *nj,
                                      const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
                                      uint8_t below[FZN_RECORD_ID_LEN]);
 
+/* A STREAM OF THIS NODE'S OWN TAKEN BACK to end at `after`, sec 1764: the
+ * records above it let go, and the next written or pulled follows the one
+ * there. The one way a journal goes backwards, for a host restored from a
+ * backup whose numbers another device holds in other records (`node/mend.h`).
+ * OK for one that ends there or before; MALFORMED below its base; STORE when
+ * they would not go. */
+fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
+                                                  const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
+                                                  uint64_t after);
+
 /*
  * TAKE A PEER'S BASE FOR A STREAM THIS JOURNAL IS BEHIND, sec 552: the peer
  * cut what lay between this journal's head and its base, so no pull brings

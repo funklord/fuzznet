@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "../constant_time/constant_time.h"
+#include "mend.h"
 #include "../wire/generated/backup_file.h"
 #include "../wire/generated/backup_file_build.h"
 
@@ -192,7 +193,8 @@ static int put_tree(struct making *m, const char *dir, int apart, const char *pl
 	while (ok && (e = readdir(d)) != NULL) {
 		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")
 		    || (!depth && (!strcmp(e->d_name, UNPACKING) || !strcmp(e->d_name, UNPACKED)
-		                   || !strcmp(e->d_name, MOVING) || !strcmp(e->d_name, FRESH))))
+		                   || !strcmp(e->d_name, MOVING) || !strcmp(e->d_name, FRESH)
+		                   || !strncmp(e->d_name, FZN_MEND_NOTES, sizeof(FZN_MEND_NOTES) - 1u))))
 			continue;
 		if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, e->d_name) >= sizeof(path)
 		    || (size_t)snprintf(under, sizeof(under), "%s%s%s", place, *place ? "/" : "", e->d_name)
