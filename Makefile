@@ -8778,7 +8778,7 @@ else
 	@timeout 300 python3 tool/live_deliver.py $(FUZZNETD)
 	@timeout 1080 python3 tool/live_contacts.py $(FUZZNETD)
 	@timeout 560 python3 tool/live_pairing.py $(FUZZNETD)
-	@timeout 720 python3 tool/live_identity.py $(FUZZNETD)
+	@timeout 930 python3 tool/live_identity.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_relay.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_introduce.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_lan.py $(FUZZNETD)

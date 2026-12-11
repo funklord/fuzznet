@@ -173,30 +173,49 @@ static int page_in(fzn_voice_reader_t *r, int first)
 	return 1;
 }
 
+/* NOTHING OF A PAGE NOT WHOLLY SOUND is kept: its lacing beside the place in the
+ * page before read past the file, where the caller asked again. */
+static int page_next(fzn_voice_reader_t *r)
+{
+	fzn_voice_reader_t next = *r;
+
+	if (!page_in(&next, 0)) {
+		r->bad = 1;
+		return 0;
+	}
+	*r = next;
+	return 1;
+}
+
 /* THE NEXT PACKET, joined over as many segments and pages as it runs: 1, 0 at
  * the end, -1 damaged or longer than `cap`. */
 static int next_packet(fzn_voice_reader_t *r, uint8_t *packet, size_t cap, size_t *len)
 {
 	*len = 0;
-	for (;;) {
+	while (!r->bad) {
 		unsigned n;
 
 		if (r->segment == r->segments) {
 			if (r->last || r->at >= r->len)
-				return *len ? -1 : 0;
-			if (!page_in(r, 0))
+				break;
+			if (!page_next(r))
 				return -1;
 			continue;
 		}
 		n = r->lacing[r->segment++];
-		if (n > cap - *len)
+		if (n > cap - *len) {
+			r->bad = 1;
 			return -1;
+		}
 		memcpy(packet + *len, r->b + r->body, n);
 		r->body += n;
 		*len += n;
 		if (n < 255u)
 			return 1;
 	}
+	/* THE END, in the middle of a packet or not. */
+	r->bad |= *len != 0;
+	return r->bad ? -1 : 0;
 }
 
 int fzn_voice_read_open(fzn_voice_reader_t *r, const uint8_t *b, size_t len)

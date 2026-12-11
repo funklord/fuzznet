@@ -20,6 +20,9 @@ One store, a root, with a contact added:
        goes on, its settings and a note among what it writes; the second wakes,
        and each has what the other did, what came after the backup included,
        and a write of either is there at once
+    g  the same with as much written alone as was written after the backup, so
+       neither has more to offer and no fork is met when they speak (sec 1776):
+       the next act is met as one, and each has everything then
 
 Against a daemon that does not stop on a reset, phase b times out; against
 one whose backup skips a file, phase c finds another identity or no contact.
@@ -44,7 +47,7 @@ from live_rejoin import command, daemon, expect  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 700.0
+live_trim.DEADLINE = time.monotonic() + 900.0
 
 PREKEY_HOST = slice(4, 68)
 CONTACT = "ab" * 32
@@ -326,6 +329,45 @@ def main(argv):
 				a.stop()
 				b.stop()
 			print("livecheck: f: the other device asleep past the wait, and the two one again when it woke")
+
+			# g: two lines as long as each other, which no round tells apart.
+			dirs = [os.path.join(scratch, n) for n in ("even", "even-too", "even-again")]
+			socks = [os.path.join(sock_dir, n) for n in ("even", "even-too")]
+			for p in dirs:
+				os.mkdir(p)
+			command(run, ["--fuzznet-dir=" + dirs[0], "--new-root"], None)
+			a = daemon(run, "h1", dirs[0], socks[0], extra=span)
+			b = daemon(run, "i1", dirs[1], socks[1], extra=span)
+			try:
+				mine = ask(socks[0], "get identity").split()[1]
+				expect_join(socks)
+				write(socks[0], "x/before", "1")
+				holds(socks[1], "x/before", "1", "g: fixture: the second never heard the first")
+				file = os.path.join(scratch, "even.fzb")
+				if not ask(socks[0], "put backup-file %s correct%%20horse" % file).startswith("ok "):
+					raise failed("g: fixture: no backup")
+				write(socks[0], "x/after", "2")
+				holds(socks[1], "x/after", "2", "g: fixture: the second never heard what came after")
+				b.stop()
+				a.stop()
+				a = daemon(run, "h2", dirs[2], socks[0], extra=span)
+				restored(socks[0], file, mine, "g")
+				end = time.monotonic() + 100.0
+				while ask(socks[0], "set setting estate x/lonely 3") != "ok":
+					if time.monotonic() > end:
+						raise failed("g: the restored device never takes a write")
+					time.sleep(1.0)
+				b = daemon(run, "i2", dirs[1], socks[1], extra=span)
+				# A ROUND OR TWO between them, in which nothing is to be seen.
+				time.sleep(20.0)
+				write(socks[0], "x/next", "4")
+				holds(socks[1], "x/next", "4", "g: the act after two even lines never reached the other")
+				holds(socks[1], "x/lonely", "3", "g: what was written alone never reached the other")
+				holds(socks[0], "x/after", "2", "g: what came after the backup never came back")
+			finally:
+				a.stop()
+				b.stop()
+			print("livecheck: g: two lines as long as each other, and one again at the next act")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

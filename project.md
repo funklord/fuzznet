@@ -88570,3 +88570,36 @@ same, in the delivery, which fits one datagram, in a group's sealed line and in 
 client's struct; and a messenger with a limit of 4096 sends the rest as more lines too.
 
 **Tests:** `conversation_view_test` (241), `live_pairing` h2. Sabotage: four entries.
+
+## 1776. What a second reading found, 2026-12-11 {#second-reading}
+
+The code of secs 1764 to 1773 read again by somebody who had not written it. Eight faults, all
+of them in what its own tests did not ask.
+
+- **A stranger's voice message read past the file in the window that played it.** A damaged page
+  left its count of segments beside the place in the page before it, and a player asks again
+  while its speaker empties. Nothing of a page is kept now until all of it is sound, and a
+  file once damaged stays so (`media/voice.c`).
+- **The note a restored device keeps was let go too soon** (sec 1764). That no fork was met was
+  taken for one line; but two lines as long as each other are offered to neither, and the device
+  that answered may lack the true line too. The note is kept now, and ends when the history
+  here begins past it, after three mendings that taught nothing, or with no other device.
+- **Going on was not noted where any one device had answered**, though the one asleep held more.
+  It is noted whenever there are others.
+- **An act of the true line could be written twice**, where the other device fell asleep in the
+  middle of telling it, or this one was stopped between writing one again and saying so. Where
+  the true line ends is written down before the first, and what the stream holds past it is
+  how many have been.
+- **Forward and a line's menu kept a row and not its line** while they were open. A line that
+  came in meanwhile moved every row of a full page, and the next message went to whom was
+  chosen.
+- **A photograph could be made that took a minute to look through**, each entry of its directory
+  naming the same one of sixty thousand. Past 262144 entries it is refused.
+- **A HEIF whose EXIF stands bare**, as `avifenc` writes it, kept its place. Its TIFF is looked
+  for by itself.
+
+**Left:** a third device that took what was written alone before the mending holds that line,
+and refuses the true one from then on.
+
+**Tests:** `voice_test` (16), `mend_test` (26), `tags_test` (57), `conversation_view_test` (244),
+`live_identity` g. Sabotage: eight entries.

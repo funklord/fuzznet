@@ -325,6 +325,9 @@ private:
 	/* `text` as the reply when one is under way (sec 1527): one send for
 	 * typed words, a sticker and a suggestion alike. */
 	bool send_as_reply(const QByteArray &text);
+	/* THE ROW A LINE IS AT NOW, after a menu was open: -1 where it, or the
+	 * conversation, is another by then. */
+	int row_still(const QString &key, const QString &conversation) const;
 	bool send_words(const QString &words, bool from_box = true);
 	bool send_line_to(const QString &conversation, const QByteArray &text);
 	/* Whether `item`, this user's own, may still be taken back here. */

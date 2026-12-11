@@ -16,8 +16,16 @@
  * its base then: the fork is marked, and the node starts again in place. Every
  * step leaves the state directory such that the next start goes on from it.
  *
- * IN THE STATE DIRECTORY: `.mend`, lines of text -- the state, then
- * STREAM AFTER LAST a stream, LAST 0 until something is put aside -- and the
+ * THE NOTE IS KEPT once made (sec 1776). That no fork was met says little: two
+ * lines as long as each other are offered to nobody, and the device that answers
+ * may be one that lacks the true line too. It ends when the streams' history here
+ * begins past it, so that nothing could be taken back; when three mendings have
+ * taught nothing, the fork being one that no taking back mends; or with no other
+ * device to meet.
+ *
+ * IN THE STATE DIRECTORY: `.mend`, lines of text -- the state and how many
+ * mendings taught nothing, then STREAM AFTER LAST FROM a stream, LAST 0 until
+ * something is put aside -- and the
  * records put aside as a record store of their own in `.mend-aside`. Neither
  * is in a backup.
  */
@@ -42,6 +50,8 @@ typedef enum fzn_mend_state {
 	FZN_MEND_NOTED = 1,  /* going on, where each stream ended known */
 	FZN_MEND_FORKED = 2, /* a fork met: `fzn_mend_take_back` at the next start */
 	FZN_MEND_TAKEN = 3,  /* taken back, and to be put again once caught up */
+	FZN_MEND_PUTTING = 4, /* being put again: `fzn_mend_put_again` goes on, before
+	                       * anything else writes or is learnt */
 } fzn_mend_state_t;
 
 fzn_mend_state_t fzn_mend_state(const char *core);
@@ -49,7 +59,8 @@ fzn_mend_state_t fzn_mend_state(const char *core);
 /* NOTE where this node's own streams end now: 1, or 0 when it would not keep. */
 int fzn_mend_note(const fzn_mend_t *m);
 
-/* A FORK MET: 1 marked, 0 with nothing noted or a mark that would not keep. */
+/* A FORK MET: 1 marked, 0 with nothing noted, or no more to be gained by it -- the
+ * note gone then -- or a mark that would not keep. */
 int fzn_mend_fork(const fzn_mend_t *m);
 
 /* WHAT WAS WRITTEN SINCE PUT ASIDE, and the streams taken back: 1 with `*n`
@@ -59,9 +70,10 @@ int fzn_mend_fork(const fzn_mend_t *m);
 int fzn_mend_take_back(const fzn_mend_t *m, size_t *n);
 
 /* WHAT WAS PUT ASIDE WRITTEN AGAIN after what each stream holds now, `*n` of
- * them, each let go as it is written: 1 when none is left, the marks gone with
- * it; `noted` keeps the marks, for a host that still heard from nobody. */
-int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, int noted, size_t *n);
+ * them this time: 1 when none is left, each stream noted from where the true line
+ * ended. 0 cut short, PUTTING from then on, and called again it goes on with the
+ * next, however far it had got. */
+int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n);
 
 /* The marks gone: nothing to mend. */
 void fzn_mend_over(const char *core);

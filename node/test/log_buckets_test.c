@@ -651,7 +651,9 @@ static void test_its_id_and_its_month(void)
 	{
 		size_t i, small = 9u;
 
-		for (i = 0; i < got; i++)
+		/* STOPPED AT IT: its reference and size are what is read by below,
+		 * and were the last one's, which read past the room. */
+		for (i = 0; i < got && small == 9u; i++)
 			if (fzn_buckets_ref(&A, FZN_BUCKETS_LOGS, ids[i], ref, &ref_len, &size)
 			            == FZN_BUCKETS_OK
 			    && size <= sizeof(item))

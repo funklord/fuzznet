@@ -14740,25 +14740,32 @@ static void mend_at_start(const fzn_node_identity_t *id)
 		    "came between",
 		    n);
 	}
+	/* CUT SHORT WHILE PUTTING IT AGAIN: finished before anything else is written
+	 * or learnt, which is how it is told what has been. */
+	if (state == FZN_MEND_PUTTING && !fzn_mend_put_again(&m, wall_clock(), &n))
+		say(FZN_ENTRY_WARNING, "node/identity", "%zu act(s) put aside were written again, and not all", n);
 	if (state == FZN_MEND_FORKED || state == FZN_MEND_TAKEN)
 		node_journal.catching_up = 1;
 }
 
 /* GOING ON, as `how` says: what was put aside written again, and where the own
- * streams ended noted first where nobody `told` this host what it lacks. */
-static void caught_up(const char *how, int told)
+ * streams end now noted, where there are `others` -- whoever answered may lack
+ * what one asleep holds (sec 1776). */
+static void caught_up(const char *how, size_t others)
 {
 	const fzn_mend_t m = mending(contact_id);
 	const int aside = fzn_mend_state(state_core_dir) == FZN_MEND_TAKEN;
 	size_t n = 0;
 
-	if (!told && !aside && !fzn_mend_note(&m))
+	if (others && !aside && !fzn_mend_note(&m))
 		say(FZN_ENTRY_WARNING, "node/identity", "where this device's history ended was not noted");
 	node_journal.catching_up = 0;
-	if (aside && !fzn_mend_put_again(&m, wall_clock(), !told, &n))
+	if (aside && !fzn_mend_put_again(&m, wall_clock(), &n))
 		say(FZN_ENTRY_WARNING, "node/identity", "%zu act(s) put aside were written again, and not all", n);
 	else if (n)
 		say(FZN_ENTRY_NOTE, "node/identity", "%zu act(s) put aside written again", n);
+	if (!others)
+		fzn_mend_over(state_core_dir);
 	fzn_backup_file_caught_up(state_core_dir);
 	say(FZN_ENTRY_NOTE, "node/identity", "restored from a backup, and %s", how);
 	if (n) {
@@ -14776,14 +14783,13 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 	size_t n = 0, i, others = 0;
 
 	if (!node_journal.catching_up) {
-		/* WENT ON WITH NOBODY'S WORD, sec 1764, and now somebody's: the line
-		 * they hold is this one, or it is mended at a start from here. */
-		if (answered && state_core_dir && fzn_mend_state(state_core_dir) == FZN_MEND_NOTED) {
+		/* A FORK, where this host was restored once: it may be its own line
+		 * against the true one, mended at a start from here. That there is
+		 * none says nothing (sec 1776). */
+		if (answered && forked && state_core_dir && fzn_mend_state(state_core_dir) == FZN_MEND_NOTED) {
 			const fzn_mend_t m = mending(contact_id);
 
-			if (!forked) {
-				fzn_mend_over(state_core_dir);
-			} else if (fzn_mend_fork(&m)) {
+			if (fzn_mend_fork(&m)) {
 				say(FZN_ENTRY_NOTE, "node/identity", "another device holds acts of this one's from after "
 				                                     "its backup; starting again to take them in");
 				restart_due();
@@ -14797,11 +14803,11 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 		for (i = 0; i < n; i++)
 			others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
 	if (!others)
-		caught_up("this user has no other device to catch up with", 1);
+		caught_up("this user has no other device to catch up with", others);
 	else if (answered && !lacked)
-		caught_up("caught up with another device", 1);
+		caught_up("caught up with another device", others);
 	else if (mono_ms() - catching_up_since > FZN_TUNE("CATCH_UP_S", FZND_CATCH_UP_S, 3600u) * 1000u)
-		caught_up("no other device answered: what this one wrote after the backup is not known", 0);
+		caught_up("no other device answered: what this one wrote after the backup is not known", others);
 	else
 		object_round_due = 1;
 }

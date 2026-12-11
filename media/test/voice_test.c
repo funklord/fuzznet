@@ -167,6 +167,29 @@ int main(void)
 		(void)given(bad, w.len + n2, &damaged);
 		CHECK(damaged && !fzn_voice_samples(bad, w.len + n2), "a page put twice was not noticed");
 
+		/* ASKED AGAIN after a damaged page of fewer segments, as a player does
+		 * while its speaker empties: damaged still, and nothing read. */
+		{
+			size_t n4, four = page_at(w.out, w.len, 4, &n4), gave = 0;
+			uint8_t *cut = malloc(four + 27u + 3u);
+
+			if (!cut)
+				return 2;
+			memcpy(cut, w.out, four);
+			memset(cut + four, 0, 30u);
+			memcpy(cut + four, "OggS", 4);
+			cut[four + 26u] = 3u;
+			memset(cut + four + 27u, 255, 3);
+			rc = fzn_voice_read_open(&r, cut, four + 30u);
+			while (rc == 1 && (rc = fzn_voice_read_packet(&r, room, &got)) == 1)
+				gave++;
+			CHECK(rc == -1 && gave > 50u, "the pages before a damaged one were not read");
+			for (i = 0; i < 200u; i++)
+				rc = fzn_voice_read_packet(&r, room, &got) == -1 && rc == -1 ? -1 : 1;
+			CHECK(rc == -1, "a damaged file, asked again, gave something");
+			free(cut);
+		}
+
 		memcpy(bad, w.out, two);
 		memcpy(bad + two, w.out + two, 27);
 		bad[two + 26u] = 8u;

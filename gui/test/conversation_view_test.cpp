@@ -1633,6 +1633,23 @@ int main(int argc, char **argv)
 		});
 		last_add[0] = '\0';
 		CHECK(f.line_act(1, "Forward") && strstr(last_add, "the%20usual%20place"), "Forward asked nobody where");
+		/* A LINE GONE FROM THE TOP while it asked: the one chosen goes, though
+		 * its row is another's now; and nothing, opened elsewhere meanwhile. */
+		static fzn_conversation_view *asked;
+		asked = &f;
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			delete asked->findChildren<QListWidget *>().first()->takeItem(0);
+			return menu->actions().last();
+		});
+		last_add[0] = '\0';
+		CHECK(f.line_act(1, "Forward") && strstr(last_add, "the%20usual%20place"), "the line after the one chosen was sent on");
+		CHECK(f.refresh(), "the lines did not come back");
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			(void)asked->open("bob");
+			return menu->actions().last();
+		});
+		last_add[0] = '\0';
+		CHECK(!f.line_act(1, "Forward") && !strstr(last_add, "message"), "a line of another conversation was sent on");
 		fzn_menu_set_exec(nullptr);
 
 		CHECK(f.open("lia") && f.line_link(0) == "https://example.org/a?b=1,c&d"

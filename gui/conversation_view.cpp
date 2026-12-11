@@ -602,10 +602,13 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		QMenu menu(m_react);
 		for (const QString &r : reactions())
 			menu.addAction(r)->setData(r);
+		/* THE LINE CHOSEN AS IT WAS PRESSED, and its conversation still. */
+		const QListWidgetItem *item = m_lines->currentItem();
+		const QByteArray id = item ? item->data(ROLE_ID).toByteArray() : QByteArray();
+		const QString in = m_contact;
 		QAction *chosen = fzn_menu_exec(&menu, m_react, m_react->mapToGlobal(QPoint(0, m_react->height())));
-		QListWidgetItem *item = m_lines->currentItem();
-		if (chosen)
-			(void)react(item ? item->data(ROLE_ID).toByteArray() : QByteArray(), chosen->data().toString());
+		if (chosen && in == m_contact)
+			(void)react(id, chosen->data().toString());
 	});
 	m_react->setEnabled(false);
 	/* ONE NOTICE, ITS ONE ACTION (sec 1253): what an act came to, or the
@@ -1770,6 +1773,14 @@ bool fzn_conversation_view::forward(int row, const QString &conversation)
 	return true;
 }
 
+int fzn_conversation_view::row_still(const QString &key, const QString &conversation) const
+{
+	for (int i = 0; conversation == m_contact && i < m_lines->count(); i++)
+		if (choice_key(m_lines->item(i)) == key)
+			return i;
+	return -1;
+}
+
 bool fzn_conversation_view::line_act(int row, const QString &action)
 {
 	QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
@@ -1809,9 +1820,12 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 			m_notice->say(tr("There is nobody else to send it to."));
 			return false;
 		}
+		/* THE LINE AND NOT ITS ROW: the list is read again while the menu is
+		 * open, and a line that comes in moves every row of a full page. */
+		const QString key = choice_key(item), in = m_contact;
 		const QAction *chosen = fzn_menu_exec(&menu, m_lines,
 		                                      m_lines->viewport()->mapToGlobal(m_lines->visualItemRect(item).topLeft()));
-		return chosen && forward(row, chosen->data().toString());
+		return chosen && forward(row_still(key, in), chosen->data().toString());
 	}
 	if (action == tr("Open %1").arg(QUrl(line_link(row)).host())) {
 		const QString link = line_link(row);
@@ -2323,9 +2337,10 @@ bool fzn_conversation_view::open_line_menu(const QPoint &at)
 	QMenu menu(m_lines);
 	for (const QString &a : actions)
 		menu.addAction(a)->setData(a);
+	const QString key = choice_key(m_lines->item(row)), in = m_contact;
 	QAction *chosen = fzn_menu_exec(&menu, m_lines, m_lines->viewport()->mapToGlobal(at));
 	if (chosen)
-		(void)line_act(row, chosen->data().toString());
+		(void)line_act(row_still(key, in), chosen->data().toString());
 	return true;
 }
 

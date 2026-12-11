@@ -49,13 +49,14 @@ typedef struct fzn_voice_reader {
 	uint16_t pre_skip;
 	uint64_t granule; /* the last page read says it ends here */
 	int last;
+	int bad; /* damaged, and so for good: nothing of it is read again */
 } fzn_voice_reader_t;
 
 /* READ `b`, which stays the caller's: 1 with its two headers passed, 0 for
  * what is no mono or stereo Ogg Opus stream. */
 int fzn_voice_read_open(fzn_voice_reader_t *r, const uint8_t *b, size_t len);
 /* The next packet into `packet`, FZN_VOICE_PACKET_MAX of it: 1, 0 at the end, or
- * -1 for a damaged file. */
+ * -1 for a damaged file, and -1 again however often it is asked. */
 int fzn_voice_read_packet(fzn_voice_reader_t *r, uint8_t *packet, size_t *len);
 /* How many samples are heard, by the last page: 0 for a file that will not read. */
 uint64_t fzn_voice_samples(const uint8_t *b, size_t len);

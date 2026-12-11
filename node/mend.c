@@ -14,13 +14,18 @@
 
 #define STREAMS_MAX 16u
 #define PATH_ROOM 4400u
+#define VAIN_MAX 3u
 
 struct noted {
 	fzn_mend_state_t state;
+	unsigned vain; /* mendings in a row that taught nothing */
 	size_t n;
 	struct {
 		uint32_t stream;
-		uint64_t after, last;
+		/* AFTER is where the stream ends as another device has it, LAST the
+		 * end of what is aside, and FROM where that began: all of it aside
+		 * as FROM + 1 to LAST. */
+		uint64_t after, last, from;
 	} at[STREAMS_MAX];
 };
 
@@ -31,23 +36,26 @@ static int named(char out[PATH_ROOM], const char *core, const char *name)
 
 static int load(const char *core, struct noted *k)
 {
-	char path[PATH_ROOM], line[128];
-	unsigned long long after, last;
+	static const char *const NAME[] = { "", "noted", "forked", "taken", "putting" };
+	char path[PATH_ROOM], line[128], word[16];
+	unsigned long long after, last, from;
 	unsigned long stream;
+	size_t i;
+	int got;
 	FILE *f;
 
 	memset(k, 0, sizeof(*k));
 	if (!named(path, core, FZN_MEND_NOTES) || !(f = fopen(path, "r")))
 		return 0;
-	if (fgets(line, sizeof(line), f))
-		k->state = !strcmp(line, "noted\n")    ? FZN_MEND_NOTED
-		           : !strcmp(line, "forked\n") ? FZN_MEND_FORKED
-		           : !strcmp(line, "taken\n")  ? FZN_MEND_TAKEN
-		                                       : FZN_MEND_NONE;
+	if (fgets(line, sizeof(line), f) && sscanf(line, "%15s %u", word, &k->vain) >= 1)
+		for (i = 1; i < sizeof(NAME) / sizeof(NAME[0]); i++)
+			if (!strcmp(word, NAME[i]))
+				k->state = (fzn_mend_state_t)i;
 	while (k->n < STREAMS_MAX && fgets(line, sizeof(line), f)
-	       && sscanf(line, "%lu %llu %llu", &stream, &after, &last) == 3) {
+	       && (got = sscanf(line, "%lu %llu %llu %llu", &stream, &after, &last, &from)) >= 3) {
 		k->at[k->n].stream = (uint32_t)stream;
 		k->at[k->n].after = after;
+		k->at[k->n].from = got == 4 ? from : after;
 		k->at[k->n++].last = last;
 	}
 	(void)fclose(f);
@@ -64,14 +72,17 @@ static int keep(const char *core, const struct noted *k)
 	if (!named(path, core, FZN_MEND_NOTES) || !named(fresh, core, FZN_MEND_NOTES_NEW)
 	    || !(f = fopen(fresh, "w")))
 		return 0;
-	ok = fprintf(f, "%s\n",
-	             k->state == FZN_MEND_FORKED  ? "forked"
-	             : k->state == FZN_MEND_TAKEN ? "taken"
-	                                          : "noted")
+	ok = fprintf(f, "%s %u\n",
+	             k->state == FZN_MEND_FORKED    ? "forked"
+	             : k->state == FZN_MEND_TAKEN   ? "taken"
+	             : k->state == FZN_MEND_PUTTING ? "putting"
+	                                            : "noted",
+	             k->vain)
 	     > 0;
 	for (i = 0; i < k->n; i++)
-		ok = fprintf(f, "%lu %llu %llu\n", (unsigned long)k->at[i].stream,
-		             (unsigned long long)k->at[i].after, (unsigned long long)k->at[i].last)
+		ok = fprintf(f, "%lu %llu %llu %llu\n", (unsigned long)k->at[i].stream,
+		             (unsigned long long)k->at[i].after, (unsigned long long)k->at[i].last,
+		             (unsigned long long)k->at[i].from)
 		             > 0
 		     && ok;
 	ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
@@ -112,7 +123,8 @@ int fzn_mend_note(const fzn_mend_t *m)
 		if (k.n == STREAMS_MAX)
 			return 0;
 		k.at[k.n].stream = e->stream;
-		k.at[k.n++].after = e->received;
+		k.at[k.n].after = k.at[k.n].from = e->received;
+		k.n++;
 	}
 	return keep(m->core, &k);
 }
@@ -120,9 +132,18 @@ int fzn_mend_note(const fzn_mend_t *m)
 int fzn_mend_fork(const fzn_mend_t *m)
 {
 	struct noted k;
+	size_t i;
+	int gone;
 
-	if (!usable(m) || !load(m->core, &k))
+	if (!usable(m) || !load(m->core, &k) || k.state == FZN_MEND_TAKEN || k.state == FZN_MEND_PUTTING)
 		return 0;
+	gone = k.vain >= VAIN_MAX;
+	for (i = 0; i < k.n; i++)
+		gone |= fzn_node_journal_base(m->journal, m->self, k.at[i].stream) > k.at[i].after + 1u;
+	if (gone) {
+		fzn_mend_over(m->core);
+		return 0;
+	}
 	k.state = FZN_MEND_FORKED;
 	return keep(m->core, &k);
 }
@@ -186,57 +207,64 @@ refused:
 	return 0;
 }
 
-int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, int noted, size_t *n)
+int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n)
 {
 	uint8_t buf[FZN_RECORD_MAX_LEN], made[FZN_RECORD_MAX_LEN];
 	fzn_record_store_file_t file;
 	fzn_record_store_t aside;
 	struct noted k;
 	size_t i, len;
-	int ok = 1;
+	int ok = 1, taught = 0;
 
 	if (n)
 		*n = 0;
-	if (!usable(m) || !n || !load(m->core, &k) || k.state != FZN_MEND_TAKEN)
+	if (!usable(m) || !n || !load(m->core, &k) || (k.state != FZN_MEND_TAKEN && k.state != FZN_MEND_PUTTING)
+	    || !aside_open(m, &file, &aside, 0))
 		return 0;
-	if (!aside_open(m, &file, &aside, 0))
-		return 0;
+	/* WHERE THE TRUE LINE ENDS, kept before one is written: what a stream holds
+	 * past it is then how many have been, whatever cut the last time short. And
+	 * a later fork takes back from there, not from where part of what was learnt
+	 * since would be put aside as this host's own. */
+	if (k.state == FZN_MEND_TAKEN) {
+		for (i = 0; i < k.n; i++)
+			k.at[i].after = fzn_node_journal_received(m->journal, m->self, k.at[i].stream);
+		k.state = FZN_MEND_PUTTING;
+		if (!keep(m->core, &k)) {
+			fzn_record_store_file_close(&file);
+			return 0;
+		}
+	}
 	for (i = 0; ok && i < k.n; i++) {
-		uint64_t seq;
+		const uint64_t have = fzn_node_journal_received(m->journal, m->self, k.at[i].stream);
+		uint64_t seq = k.at[i].from + 1u + (have > k.at[i].after ? have - k.at[i].after : 0u);
 
-		for (seq = k.at[i].after + 1u; ok && seq <= k.at[i].last; seq++) {
+		taught |= k.at[i].after > k.at[i].from;
+		for (; ok && seq <= k.at[i].last; seq++) {
 			fzn_record_t rec;
-			const fzn_record_store_err_t err
-			        = fzn_record_store_get(&aside, m->self, k.at[i].stream, seq, buf, sizeof(buf), &rec);
 
-			/* ABSENT is one written again before a start cut short. */
-			if (err == FZN_RECORD_STORE_ERR_ABSENT)
-				continue;
-			ok = err == FZN_RECORD_STORE_OK
+			ok = fzn_record_store_get(&aside, m->self, k.at[i].stream, seq, buf, sizeof(buf), &rec)
+			             == FZN_RECORD_STORE_OK
 			     && fzn_node_journal_write(m->journal, m->self, k.at[i].stream, m->sign, fzn_record_kind(rec),
 			                               fzn_record_subject(rec), fzn_record_body(rec),
 			                               fzn_record_body_len(rec), now, made, sizeof(made), &len, NULL)
-			                == FZN_NODE_JOURNAL_OK
-			     && fzn_record_store_cut(&aside, m->self, k.at[i].stream, seq, seq + 1u)
-			                == FZN_RECORD_STORE_OK;
+			                == FZN_NODE_JOURNAL_OK;
 			*n += ok ? 1u : 0u;
 		}
 	}
+	if (ok) {
+		k.state = FZN_MEND_NOTED;
+		k.vain = taught ? 0u : k.vain + 1u;
+		for (i = 0; i < k.n; i++) {
+			k.at[i].last = 0;
+			k.at[i].from = k.at[i].after;
+		}
+		ok = keep(m->core, &k);
+	}
+	/* LET GO ONLY THEN: until it is noted done, a start goes on from them. */
 	for (i = 0; ok && i < k.n; i++)
 		(void)fzn_record_store_file_forget(&file, m->self, k.at[i].stream);
 	fzn_record_store_file_close(&file);
-	if (!ok)
-		return 0;
-	if (noted) {
-		/* STILL NOBODY'S WORD of it: what is after `after` is this host's
-		 * alone, as it was. */
-		k.state = FZN_MEND_NOTED;
-		for (i = 0; i < k.n; i++)
-			k.at[i].last = 0;
-		return keep(m->core, &k);
-	}
-	fzn_mend_over(m->core);
-	return 1;
+	return ok;
 }
 
 void fzn_mend_over(const char *core)

@@ -1637,7 +1637,13 @@ size_t fzn_media_tags_read(const uint8_t *head, size_t len, fzn_media_tags_t *ou
 struct spans {
 	fzn_media_span_t *out;
 	size_t cap, n;
+	size_t looked; /* directory entries read, of the whole file */
 };
+
+/* A PHOTOGRAPH HAS A HUNDRED ENTRIES OR SO. One made so that every entry names
+ * the same directory of sixty thousand took a minute to look through; past this
+ * many it is said to be past cleaning, and is not sent. */
+#define LOOKED_MAX (1u << 18)
 
 static void span_add(struct spans *s, size_t at, size_t len)
 {
@@ -1671,12 +1677,16 @@ static void gps_spans(const struct tiff *t, situ_view_t ifd, size_t origin, stru
 	uint32_t i, k, count = fzn_exif_ifd_entries_count(ifd, t->order), at, n;
 	situ_view_t e, gps;
 
+	s->looked += count;
+
 	for (i = 0; i < count; i++) {
 		if (fzn_exif_ifd_entries_at(ifd, i, &e, t->order) != SITU_OK
 		    || fzn_exif_ifd_entry_tag_get(e, t->order) != TAG_GPS_IFD || !tiff_number(t, e, &at)
 		    || !tiff_ifd(t, at, &gps))
 			continue;
 		n = fzn_exif_ifd_entries_count(gps, t->order);
+		if ((s->looked += n) > LOOKED_MAX)
+			return;
 		for (k = 0; k < n; k++) {
 			/* TIFF 6.0's sizes by type, 1 to 12; another is as a byte. */
 			static const uint8_t SIZE[13] = { 1, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8 };
@@ -1712,7 +1722,7 @@ static void tiff_spans(const uint8_t *b, size_t origin, size_t len, struct spans
 	t.order = (uint16_t)fzn_exif_tiff_header_byte_order_get(head);
 	next = fzn_exif_tiff_header_ifd_offset_get(head);
 	/* THE PICTURE'S DIRECTORY AND ITS THUMBNAIL'S, and no chain past them. */
-	for (i = 0; i < 2 && next && tiff_ifd(&t, next, &ifd); i++) {
+	for (i = 0; i < 2 && s->looked <= LOOKED_MAX && next && tiff_ifd(&t, next, &ifd); i++) {
 		gps_spans(&t, ifd, origin, s);
 		next = fzn_exif_ifd_next_get(ifd, t.order);
 	}
@@ -1733,6 +1743,20 @@ static void exif_spans(const uint8_t *b, size_t len, struct spans *s)
 		for (at = 0; (at = find_bytes(b, len, at, IN[i].mark, IN[i].len)) < len; at += IN[i].len)
 			if (at + IN[i].after < len)
 				tiff_spans(b, at + IN[i].after, len - at - IN[i].after, s);
+}
+
+/* A HEIF'S EXIF MAY STAND BARE, its TIFF with nothing before it but how far off
+ * it is (ISO/IEC 23008-12 A.2.1), as avifenc writes it: every TIFF header in the
+ * file, then. Four bytes by chance, in a picture's own data, name no directory
+ * of a place. */
+static void bare_spans(const uint8_t *b, size_t len, struct spans *s)
+{
+	static const char *const HEAD[] = { "II*\0", "MM\0*" };
+	size_t i, at;
+
+	for (i = 0; i < 2u; i++)
+		for (at = 0; (at = find_bytes(b, len, at, HEAD[i], 4u)) < len; at += 4u)
+			tiff_spans(b, at, len - at, s);
 }
 
 /* AN XMP PACKET that names a GPS value, whole: it is text an editor wrote, and
@@ -1839,7 +1863,7 @@ static void boxes_spans(const uint8_t *b, size_t len, struct spans *s)
 			movie = 1;
 			movie_spans(b, at + head, at + (size_t)size, s);
 		} else if (memcmp(type, "uuid", 4) == 0 && size <= (1u << 24)) {
-			struct spans in = { NULL, 0, 0 };
+			struct spans in = { NULL, 0, 0, 0 };
 
 			xmp_spans(b + at, (size_t)size, &in);
 			if (in.n)
@@ -1848,14 +1872,14 @@ static void boxes_spans(const uint8_t *b, size_t len, struct spans *s)
 		at += (size_t)size;
 	}
 	if (!movie) {
-		exif_spans(b, len, s);
+		bare_spans(b, len, s);
 		xmp_spans(b, len, s);
 	}
 }
 
 size_t fzn_media_place_spans(const uint8_t *b, size_t len, fzn_media_span_t *out, size_t cap)
 {
-	struct spans s = { out, cap, 0 };
+	struct spans s = { out, cap, 0, 0 };
 
 	if (!b || len < 12u)
 		return 0;
@@ -1871,5 +1895,5 @@ size_t fzn_media_place_spans(const uint8_t *b, size_t len, fzn_media_span_t *out
 	           || memcmp(b + 4, "mdat", 4) == 0) {
 		boxes_spans(b, len, &s);
 	}
-	return s.n;
+	return s.looked > LOOKED_MAX ? SIZE_MAX : s.n;
 }

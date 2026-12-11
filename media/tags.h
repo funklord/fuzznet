@@ -79,8 +79,8 @@ int fzn_media_exif_thumbnail(const uint8_t *head, size_t len, size_t *offset, si
  * an XMP packet that names a GPS value; a video's ISO 6709 text in its movie
  * box, a phone's `\xa9xyz` and Apple's both, and 3GPP's `loci`. What is left
  * reads as before, the way up and the time with it. The spans found, `cap` of
- * them in `out`: more than `cap` says not all would fit, and the file is not to
- * be taken for clean. */
+ * them in `out`: more than `cap` says not all would fit, or that the file
+ * was made to be past looking through, and it is not to be taken for clean. */
 typedef struct fzn_media_span {
 	size_t at, len;
 } fzn_media_span_t;

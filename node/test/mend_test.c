@@ -146,6 +146,27 @@ static size_t pulled(fzn_node_journal_t *to, fzn_node_journal_t *from, size_t *f
 	return t.learned;
 }
 
+/* `from`'s record `seq` alone taken at `to`, as a device that goes to sleep in the
+ * middle of telling gives it. */
+static int given(fzn_node_journal_t *to, fzn_node_journal_t *from, uint64_t seq)
+{
+	uint8_t message[FZN_RECORD_MAX_LEN + 8u], reply[64], buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t rec;
+
+	if (fzn_record_store_get(&from->store, w, FZN_NODE_JOURNAL_STREAM, seq, buf, sizeof(buf), &rec)
+	    != FZN_RECORD_STORE_OK)
+		return 0;
+	message[0] = (uint8_t)FZN_CMD_EXCHANGE;
+	message[1] = (uint8_t)FZN_EXCHANGE_PUSH;
+	message[2] = 0;
+	message[3] = 1u;
+	message[4] = (uint8_t)(rec.len >> 8);
+	message[5] = (uint8_t)rec.len;
+	memcpy(message + 6, rec.base, rec.len);
+	return fzn_exchange_take_push(&to->journal, &to->store, &SIGN, &HASH, message, 6u + rec.len, reply, sizeof(reply))
+	       == FZN_EXCHANGE_PUSHED_LEN;
+}
+
 static int there_is(const char *name)
 {
 	char path[600];
@@ -158,7 +179,7 @@ static int there_is(const char *name)
 int main(void)
 {
 	fzn_mend_t m = { core, &here, w, &SIGN };
-	size_t forks = 0, n = 0;
+	size_t forks = 0, n = 0, vain;
 	char path[700], notes[700];
 	FILE *f;
 
@@ -185,7 +206,7 @@ int main(void)
 	CHECK(act(&there, 'c') && act(&there, 'd'), "fixture: two there from after the backup");
 
 	CHECK(fzn_mend_state(core) == FZN_MEND_NONE && !fzn_mend_fork(&m) && !fzn_mend_take_back(&m, &n)
-	              && !fzn_mend_put_again(&m, 1u, 0, &n),
+	              && !fzn_mend_put_again(&m, 1u, &n),
 	      "with nothing noted there was something to mend");
 	CHECK(fzn_mend_note(&m) && fzn_mend_state(core) == FZN_MEND_NOTED, "where the stream ends was not noted");
 	CHECK(!fzn_mend_take_back(&m, &n) && says(&here, "ab"), "a stream not forked was taken back");
@@ -206,9 +227,9 @@ int main(void)
 		got = fread(rest, 1, sizeof(rest), f);
 		(void)fclose(f);
 		if ((f = fopen(notes, "w")) != NULL) {
-			(void)fputs("forked\n", f);
-			if (got > 6u)
-				(void)fwrite(rest + 6, 1, got - 6u, f);
+			(void)fputs("forked 0\n", f);
+			if (got > 8u)
+				(void)fwrite(rest + 8, 1, got - 8u, f);
 			(void)fclose(f);
 		}
 	}
@@ -222,26 +243,60 @@ int main(void)
 
 	/* STOPPED WITH ONE OF THE THREE WRITTEN. */
 	signs_left = 1u;
-	CHECK(!fzn_mend_put_again(&m, 2000u, 0, &n) && n == 1u && says(&here, "abcdx")
-	              && fzn_mend_state(core) == FZN_MEND_TAKEN,
+	CHECK(!fzn_mend_put_again(&m, 2000u, &n) && n == 1u && says(&here, "abcdx")
+	              && fzn_mend_state(core) == FZN_MEND_PUTTING,
 	      "a write refused was taken for the end");
 	signs_left = 1000u;
-	CHECK(again() && fzn_mend_put_again(&m, 2000u, 0, &n) && n == 2u && says(&here, "abcdxyz"),
+	CHECK(again() && fzn_mend_put_again(&m, 2000u, &n) && n == 2u && says(&here, "abcdxyz"),
 	      "the rest were not written, or one twice");
+	CHECK(fzn_mend_state(core) == FZN_MEND_NOTED && there_is(FZN_MEND_NOTES), "mended, it is not noted still");
+	fzn_mend_over(core);
 	CHECK(fzn_mend_state(core) == FZN_MEND_NONE && !there_is(FZN_MEND_NOTES) && !there_is(FZN_MEND_ASIDE),
-	      "mended, and something of it is left");
+	      "over, and something of it is left");
 	CHECK(pulled(&there, &here, &forks) == 3u && !forks && says(&there, "abcdxyz"), "the two are not one line");
 	CHECK(act(&here, 'e') && pulled(&there, &here, &forks) == 1u && says(&there, "abcdxyze"), "or not after it");
 
 	/* ASLEEP A SECOND TIME: put again with nobody's word, and noted from the
 	 * same place still. */
 	CHECK(fzn_mend_note(&m) && act(&here, 'p') && act(&there, 'q') && fzn_mend_fork(&m)
-	              && fzn_mend_take_back(&m, &n) && n == 1u && fzn_mend_put_again(&m, 3000u, 1, &n) && n == 1u
+	              && fzn_mend_take_back(&m, &n) && n == 1u && fzn_mend_put_again(&m, 3000u, &n) && n == 1u
 	              && says(&here, "abcdxyzep") && fzn_mend_state(core) == FZN_MEND_NOTED,
 	      "put again with nobody answering, it is not noted still");
 	CHECK(fzn_mend_fork(&m) && fzn_mend_take_back(&m, &n) && n == 1u && pulled(&here, &there, &forks) == 1u
-	              && fzn_mend_put_again(&m, 3000u, 0, &n) && says(&here, "abcdxyzeqp"),
+	              && fzn_mend_put_again(&m, 3000u, &n) && says(&here, "abcdxyzeqp"),
 	      "and not mended the second time");
+
+	/* CUT OFF WITH PART OF THE TRUE LINE LEARNT, sec 1776: the part is the other
+	 * device's, and is not put aside the next time as this one's. */
+	CHECK(pulled(&there, &here, &forks) == 1u, "fixture: level again");
+	fzn_mend_over(core);
+	CHECK(fzn_mend_note(&m) && act(&there, 'r') && act(&there, 's') && act(&here, 'u') && fzn_mend_fork(&m)
+	              && fzn_mend_take_back(&m, &n) && n == 1u && given(&here, &there, 11u) && says(&here, "abcdxyzeqpr")
+	              && fzn_mend_put_again(&m, 4000u, &n) && n == 1u && says(&here, "abcdxyzeqpru"),
+	      "fixture: one of two learnt, and gone on");
+	CHECK(fzn_mend_fork(&m) && fzn_mend_take_back(&m, &n) && n == 1u && says(&here, "abcdxyzeqpr")
+	              && pulled(&here, &there, &forks) == 1u && fzn_mend_put_again(&m, 4000u, &n)
+	              && says(&here, "abcdxyzeqprsu"),
+	      "an act of the true line was written a second time");
+
+	/* KILLED BETWEEN THE WRITING AND ITS BEING SAID: nothing twice, wherever. */
+	CHECK(pulled(&there, &here, &forks) == 1u && act(&there, 't') && act(&here, '1') && act(&here, '2')
+	              && act(&here, '3') && fzn_mend_fork(&m) && fzn_mend_take_back(&m, &n) && n == 4u
+	              && pulled(&here, &there, &forks) == 2u,
+	      "fixture: three to put again");
+	signs_left = 2u;
+	CHECK(!fzn_mend_put_again(&m, 5000u, &n) && n == 2u && again(), "fixture: killed after the second");
+	signs_left = 1000u;
+	CHECK(fzn_mend_state(core) == FZN_MEND_PUTTING && !fzn_mend_fork(&m) && fzn_mend_put_again(&m, 5000u, &n) && n == 2u
+	              && says(&here, "abcdxyzeqprsutu123"),
+	      "what had been written was written again");
+
+	/* A FORK NO TAKING BACK MENDS: given up after three that taught nothing. */
+	for (n = 0, vain = 0; vain < 10u && act(&here, 'v') && fzn_mend_fork(&m); vain++)
+		if (!fzn_mend_take_back(&m, &n) || !fzn_mend_put_again(&m, 6000u, &n))
+			break;
+	CHECK(vain == 3u && fzn_mend_state(core) == FZN_MEND_NONE && !there_is(FZN_MEND_NOTES),
+	      "a fork that nothing mends starts the node again for ever, or was never tried");
 
 	fzn_node_journal_close(&here);
 	fzn_node_journal_close(&there);

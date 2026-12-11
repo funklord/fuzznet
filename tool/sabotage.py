@@ -2087,11 +2087,25 @@ SABOTAGES = [
 		"what another device taught is put aside again and written over -- sec 1764",
 	),
 	(
-		"mend-cut-short-refused",
+		"mend-put-again-from-the-start",
 		"node/mend.c",
-		"\t\t\tif (err == FZN_RECORD_STORE_ERR_ABSENT)\n\t\t\t\tcontinue;\n",
-		"",
-		"a start cut short leaves acts aside for ever -- sec 1764",
+		" + (have > k.at[i].after ? have - k.at[i].after : 0u);\n",
+		";\n",
+		"a device stopped while writing its acts again writes them twice -- sec 1776",
+	),
+	(
+		"mend-part-learnt-put-aside",
+		"node/mend.c",
+		"\t\t\tk.at[i].after = fzn_node_journal_received(m->journal, m->self, k.at[i].stream);\n",
+		"\t\t\t(void)0;\n",
+		"an act of the true line learnt in part is written a second time -- sec 1776",
+	),
+	(
+		"mend-for-ever",
+		"node/mend.c",
+		"\tgone = k.vain >= VAIN_MAX;\n",
+		"\tgone = 0;\n",
+		"a fork nothing mends starts the node again at every round -- sec 1776",
 	),
 	(
 		"mend-fork-forgets-where",
@@ -2103,9 +2117,16 @@ SABOTAGES = [
 	(
 		"live-restored-fork-unmended",
 		"node/daemon.c",
-		"\t\t\t} else if (fzn_mend_fork(&m)) {\n",
-		"\t\t\t} else if (0) {\n",
+		"\t\t\tif (fzn_mend_fork(&m)) {\n",
+		"\t\t\tif (0) {\n",
 		"live_identity f only: a restored device and one asleep never meet again -- sec 1764",
+	),
+	(
+		"live-restored-note-let-go",
+		"node/daemon.c",
+		"\t\tif (answered && forked && state_core_dir && fzn_mend_state(state_core_dir) == FZN_MEND_NOTED) {\n",
+		"\t\tif (answered && !forked)\n\t\t\tfzn_mend_over(state_core_dir);\n\t\tif (answered && forked && state_core_dir && fzn_mend_state(state_core_dir) == FZN_MEND_NOTED) {\n",
+		"live_identity g only: two lines as long as each other are taken for one, and never mended -- sec 1776",
 	),
 	(
 		"conversation-forward-with-its-question",
@@ -2208,8 +2229,8 @@ SABOTAGES = [
 	(
 		"voice-packet-past-its-room",
 		"media/voice.c",
-		"\t\tif (n > cap - *len)\n\t\t\treturn -1;\n",
-		"\t\tif (n > 255u)\n\t\t\treturn -1;\n",
+		"\t\tif (n > cap - *len) {\n",
+		"\t\tif (n > 255u) {\n",
 		"a packet longer than any is written past the room for it -- sec 1768",
 	),
 	(
@@ -2407,6 +2428,34 @@ SABOTAGES = [
 		"\t\t    && !(event->modifiers() & Qt::ShiftModifier)) {\n",
 		"\t\t    && (event->modifiers() & Qt::ShiftModifier)) {\n",
 		"Return writes a new line and sends nothing -- sec 1775",
+	),
+	(
+		"voice-damaged-asked-again",
+		"media/voice.c",
+		"\tif (!page_in(&next, 0)) {\n\t\tr->bad = 1;\n\t\treturn 0;\n\t}\n",
+		"\tif (!page_in(&next, 0)) {\n\t\t*r = next;\n\t\treturn 0;\n\t}\n",
+		"a stranger's voice message reads past its file in the window that plays it -- sec 1776",
+	),
+	(
+		"media-place-slow",
+		"media/tags.c",
+		"\t\tif ((s->looked += n) > LOOKED_MAX)\n\t\t\treturn;\n",
+		"",
+		"a photograph made for it holds the window for a minute -- sec 1776",
+	),
+	(
+		"media-place-left-bare",
+		"media/tags.c",
+		"\t\tbare_spans(b, len, s);\n",
+		"\t\texif_spans(b, len, s);\n",
+		"a HEIF as avifenc writes it says where it was taken -- sec 1776",
+	),
+	(
+		"conversation-forward-by-row",
+		"gui/conversation_view.cpp",
+		"forward(row_still(key, in), chosen",
+		"forward(row, chosen",
+		"a line that comes in while it is asked whom to sends the next one on -- sec 1776",
 	),
 	(
 		"draft-piece-put-in-twice",
@@ -2999,7 +3048,7 @@ SABOTAGES = [
 	(
 		"conversation-view-menu-choice-dropped",
 		"gui/conversation_view.cpp",
-		"\t\t(void)line_act(row, chosen->data().toString());\n",
+		"\t\t(void)line_act(row_still(key, in), chosen->data().toString());\n",
 		"\t\t(void)row;\n",
 		"a choice from a line's menu is done for the line under the press -- sec 1530",
 	),
@@ -3552,8 +3601,8 @@ SABOTAGES = [
 	(
 		"share-view-words-dropped-with-files",
 		"gui/share_view.cpp",
-		"\tif (!text.isEmpty()\n",
-		"\tif (false\n",
+		"i < pieces.size() && words_went; i++) {",
+		"i < 0 && words_went; i++) {",
 		"words shared with files are sent after them -- sec 1573",
 	),
 	(
@@ -20036,8 +20085,8 @@ SABOTAGES = [
 	(
 		"conversation-view-line-unescaped",
 		"gui/conversation_view.cpp",
-		"\tfzn_rpc_tty_escape(text, len, shown, sizeof shown);\n\treturn QString::fromUtf8(shown);\n",
-		"\treturn QString::fromUtf8(text, (int)len);\n",
+		"\t\tfzn_rpc_tty_escape(text + at, n && text[at + n - 1u] == '\\r' ? n - 1u : n, shown, sizeof shown);\n\t\tout += (at ? QStringLiteral(\"\\n    \") : QString()) + QString::fromUtf8(shown);\n",
+		"\t\tout += (at ? QStringLiteral(\"\\n    \") : QString()) + QString::fromUtf8(text + at, (int)n);\n",
 		"a line's escapes reach the terminal qtty draws on -- sec 1126",
 	),
 	(

@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int checks, failures;
 
@@ -510,6 +511,29 @@ int main(void)
 			n = fzn_media_place_spans(made, 4096u, span, 32u);
 			CHECK(n == fzn_media_place_spans(photo, size, NULL, 0) && n && span[0].at > head,
 			      "a HEIF, a PNG or a WebP was not found to say where it was taken");
+		}
+		/* A HEIF WITH ITS TIFF BARE, as avifenc writes one. */
+		memset(made, 0, 4096u);
+		memcpy(made, IN[0].open, IN[0].open_len);
+		memcpy(made + 24, photo + at, size - at);
+		CHECK(fzn_media_place_spans(made, 4096u, span, 32u) == 3u, "a HEIF whose EXIF stands bare keeps its place");
+		/* MADE TO TAKE A MINUTE: each entry a GPS directory, the same one, of
+		 * them all. Refused, and at once. */
+		{
+			const size_t many = 60000u, all = 8u + 2u + many * 12u + 4u;
+			uint8_t *slow = calloc(1, all);
+			clock_t begun = clock();
+
+			if (!slow)
+				return 2;
+			memcpy(slow, "II*\0\x08\0\0\0", 8);
+			slow[8] = (uint8_t)many;
+			slow[9] = (uint8_t)(many >> 8);
+			for (k = 0; k < many; k++)
+				memcpy(slow + 10u + k * 12u, "\x25\x88\4\0\1\0\0\0\x08\0\0\0", 12);
+			CHECK(fzn_media_place_spans(slow, all, span, 32u) > 32u && clock() - begun < CLOCKS_PER_SEC,
+			      "a photograph made to be slow was looked all through, or taken for clean");
+			free(slow);
 		}
 		memset(made, 0, 4096u);
 		memcpy(made, "\xff\xd8\xff\xe1", 4);
