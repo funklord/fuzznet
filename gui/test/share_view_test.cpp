@@ -206,9 +206,16 @@ int main(int argc, char **argv)
 		held_running = 1;
 		cancelled_put = 0;
 		v.choose(0);
+		polls = 0;
 		const bool begun = v.set_file(a.fileName()) && v.send();
-		for (int i = 0; i < 4; i++)
-			QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 60);
+		/* UNTIL THE NODE HOLDS THE PUT, not a count of events: since sec
+		 * 1773 a file is made ready off this thread first, and a stop
+		 * before the put began cancelled nothing in the node -- a loaded
+		 * machine failed here, four turns of the loop being too few. */
+		QElapsedTimer held;
+		held.start();
+		while (v.working() && polls < 1 && held.elapsed() < 30000)
+			QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
 		const bool live = v.working();
 		v.stop();
 		CHECK(begun && live && !v.working() && cancelled_put && v.status() == "Stopped sending; nothing went.",
