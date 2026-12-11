@@ -4121,6 +4121,8 @@ static int object_round_due;
  * refuses -- costs a handful of rounds a minute and no more. */
 #define FZND_NEWS_ROUND_GAP_S 3u
 #define FZND_NEWS_FOLLOWUPS_MAX 6u
+/* A host asked of and gone is looked for no oftener than this, sec 1763. */
+#define FZND_GONE_AGAIN_MS 15000u
 /* Longer between two passes of the loop than any wait in one. */
 #define FZND_ASLEEP_MS 10000u
 static int news_round_due;
@@ -28162,8 +28164,19 @@ static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
 	 * it held the asker's request the whole 3 s wait -- the work view's
 	 * refresh froze its window that long for every device switched off.
 	 * One heard from again is asked again after its next round. */
-	if (call_gone(i))
+	if (call_gone(i)) {
+		static uint64_t tried;
+
+		/* AND LOOKED FOR AGAIN NOW, sec 1763, not at the next timed round: one
+		 * switched on again was said to be gone for up to a minute more. The
+		 * asker is not held. FZND_GONE_AGAIN_MS apart, as a view asks this
+		 * every few seconds of a device switched off for good. */
+		if (!tried || mono_ms() - tried >= FZND_GONE_AGAIN_MS) {
+			tried = mono_ms();
+			object_round_due = 1;
+		}
 		return (size_t)snprintf(reply, cap, "error the host did not answer its last rounds\n");
+	}
 	if (call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n) == FZND_CALL_SILENT)
 		return (size_t)snprintf(reply, cap, "error the host did not answer\n");
 	switch (got[2]) {

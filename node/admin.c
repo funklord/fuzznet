@@ -217,6 +217,18 @@ static size_t add_peer(fzn_node_admin_t *admin, const uint8_t *hex, size_t hex_l
 	return answer(reply, cap, FZN_REPLY_OK, text, strlen(text));
 }
 
+/* WHETHER `peer` IS SERVED BY A ROOT OF THIS ESTATE, sec 1763, and not by one
+ * it or this host had before it joined: such a row opens every frame of the
+ * peer's and authorises none, so left as it was the two never spoke again. */
+static int peer_of_estate(const fzn_node_admin_t *admin, const fzn_node_peer_t *peer)
+{
+	const uint8_t *first = peer->hop_count ? peer->hop_bytes[0] + FZN_HOP_OFF_GRANTOR : NULL;
+
+	return first
+	       && (fzn_ct_memeq(first, admin->state->config.root, FZN_PUBKEY_LEN)
+	           || (admin->roots && fzn_node_roots_known(admin->roots, first)));
+}
+
 int fzn_node_admin_pair_sibling(fzn_node_admin_t *admin,
                                 const uint8_t prekey[FZN_PREKEY_LEN_TOTAL], const char **why)
 {
@@ -240,7 +252,8 @@ int fzn_node_admin_pair_sibling(fzn_node_admin_t *admin,
 	 * replace its grant -- a member this node admitted would lose the
 	 * delegable grant it joined with. */
 	for (i = 0; i < admin->state->peer_count; i++)
-		if (fzn_ct_memeq(admin->state->peers[i].sender, record.host, FZN_PUBKEY_LEN))
+		if (fzn_ct_memeq(admin->state->peers[i].sender, record.host, FZN_PUBKEY_LEN)
+		    && peer_of_estate(admin, &admin->state->peers[i]))
 			return 0;
 	authority = admin->authority;
 	if (admin->roots
@@ -271,7 +284,8 @@ int fzn_node_admin_pair_sibling_member(fzn_node_admin_t *admin,
 	    || !chain || fzn_prekey_open(prekey, FZN_PREKEY_LEN_TOTAL, &record) != FZN_PREKEY_OK)
 		return -1;
 	for (i = 0; i < admin->state->peer_count; i++)
-		if (fzn_ct_memeq(admin->state->peers[i].sender, record.host, FZN_PUBKEY_LEN))
+		if (fzn_ct_memeq(admin->state->peers[i].sender, record.host, FZN_PUBKEY_LEN)
+		    && peer_of_estate(admin, &admin->state->peers[i]))
 			return 0;
 	now = admin->state->clock ? admin->state->clock() : 0u;
 	perr = fzn_node_pair_member(admin->id, admin->state->config.root,

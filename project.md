@@ -88268,3 +88268,25 @@ shares its row with the buttons. An upright phone with its keyboard up keeps
 both, as that is when stickers are suggested.
 
 **Tests:** `conversation_view_test` (177). Sabotage: two entries.
+
+## 1763. Two hosts that should have spoken and did not, 2026-12-11
+
+Both met by netcfgd with three machines in VMs (inbox 20261211T0000Z).
+
+**A pairing made before a host changed estate never worked again.** P, in A's
+estate, was paired with C while C was a root of its own; C then joined A's. C
+kept P as it had it, by its old root, under which it authorises nothing now: it
+opened P's frames and answered none, while a host never met before was paired
+and answered at once. A peer served by a root that is none of this estate's is
+paired again, as a sibling never met is. What P holds needs nothing: the two
+keys it is made from are the same.
+
+**A host back after a minute away was said to be gone for up to a minute more.** A
+call to one the rounds had found silent is refused at once, rightly (sec 1710),
+and nothing looked for it before the next timed round. Being asked of it now
+starts one, 15 s apart at the most.
+
+**Seen and left:** a member with no `net/address` is reached by its root alone, and by
+the hosts of its own machine (sec 1758). netcfgd sets its own.
+
+**Tests:** `live_regained` a and b. Sabotage: two entries.

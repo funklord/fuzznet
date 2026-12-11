@@ -1989,6 +1989,20 @@ SABOTAGES = [
 		"the time and the delivery word read in any palette -- sec 1755",
 	),
 	(
+		"live-old-root-peer-kept",
+		"node/admin.c",
+		"\t\t    && peer_of_estate(admin, &admin->state->peers[i]))\n\t\t\treturn 0;\n\tnow = ",
+		"\t\t    && (peer_of_estate(admin, &admin->state->peers[i]) || 1))\n\t\t\treturn 0;\n\tnow = ",
+		"live_regained a only: a peer served by an old root is never served again -- sec 1763",
+	),
+	(
+		"live-gone-until-the-round",
+		"node/daemon.c",
+		"\t\t\ttried = mono_ms();\n\t\t\tobject_round_due = 1;\n",
+		"\t\t\ttried = mono_ms();\n",
+		"live_regained b only: a host switched on is gone for a minute more -- sec 1763",
+	),
+	(
 		"enter-key-moves-on",
 		"gui/enter_key.h",
 		"\t\tquery->setValue(Qt::ImEnterKeyType, QVariant::fromValue(m_key));\n",
@@ -18186,8 +18200,8 @@ SABOTAGES = [
 	(
 		"admin-sibling-served-already-left",
 		"node/admin.c",
-		"\t\tif (fzn_ct_memeq(admin->state->peers[i].sender, record.host, FZN_PUBKEY_LEN))\n\t\t\treturn 0;\n\tauthority = admin->authority;\n",
-		"\tauthority = admin->authority;\n",
+		"\t\t    && peer_of_estate(admin, &admin->state->peers[i]))\n\t\t\treturn 0;\n\tauthority",
+		"\t\t    && 0)\n\t\t\treturn 0;\n\tauthority",
 		"a member this node admitted is paired again as a sibling, and loses the delegable grant it joined with -- sec 579",
 	),
 	(
@@ -24646,8 +24660,8 @@ SABOTAGES = [
 	(
 		"daemon-rrpc-waits-on-silent",
 		"node/daemon.c",
-		"\tif (call_gone(i))\n\t\treturn (size_t)snprintf(reply, cap, \"error the host did not answer its last rounds\\n\");\n",
-		"",
+		"\tif (call_gone(i)) {\n",
+		"\tif (0 && call_gone(i)) {\n",
 		"a call to a sibling switched off holds the asker the whole 3 s -- sec 1710",
 	),
 	(
