@@ -43,6 +43,9 @@ extern "C" {
 #include <QHash>
 #include <QMenu>
 #include <QApplication>
+#include <QDropEvent>
+#include <QDragEnterEvent>
+#include <QMimeData>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QRegularExpression>
@@ -699,11 +702,15 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	connect(m_stickers, &QPushButton::toggled, [this](bool on) { show_stickers(on); });
 	fzn_enter_key(m_text, Qt::EnterKeySend);
 	connect(m_text, &QLineEdit::returnPressed, [this]() { send(); });
+	/* A FILE DROPPED ANYWHERE HERE, and pasted into the line: the line would
+	 * take a file's address as words. */
+	setAcceptDrops(true);
+	m_text->installEventFilter(this);
 	connect(m_lines, &QListWidget::currentRowChanged, [this](int r) { select_line(r); });
 	fzn_choose_on_accessible_select(m_lines, nullptr);
 	connect(m_lines, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) {
-		        if (!show_picture(m_lines->row(item)) && !play_voice(m_lines->row(item)))
+		        if (!show_picture(m_lines->row(item)) && !play_voice(m_lines->row(item)) && !play_line(m_lines->row(item)))
 			        (void)open_line(m_lines->row(item));
 	        });
 	m_voice = new fzn_voice_message;
@@ -771,6 +778,7 @@ fzn_conversation_view::~fzn_conversation_view()
 	delete m_pictures;
 	delete m_voice;
 	delete m_voice_dir;
+	delete m_pasted;
 	delete m_rpc;
 }
 
@@ -1614,7 +1622,7 @@ QStringList fzn_conversation_view::line_actions(int row)
 	}
 	if (pictured(row))
 		out << tr("Show the picture");
-	if (m_voice->can_play() && m_pictures->here.contains(item->data(ROLE_FILE).toByteArray().left(32)))
+	if ((m_voice->can_play() && m_pictures->here.contains(item->data(ROLE_FILE).toByteArray().left(32))) || playable(row))
 		out << tr("Play");
 	if (!line_words(row).isEmpty())
 		out << tr("Copy");
@@ -1739,7 +1747,7 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 	if (action == tr("Unsend"))
 		return unsend(id);
 	if (action == tr("Play"))
-		return play_voice(row);
+		return play_voice(row) || play_line(row);
 	if (action == tr("Show the picture"))
 		return show_picture(row);
 	if (action == tr("Copy")) {
@@ -2101,6 +2109,7 @@ bool fzn_conversation_view::send_file_to(const QString &conversation, const QStr
 	        },
 	        [this, st]() {
 		        st->taking->cancel();
+		        m_to_send.clear();
 		        m_notice->say(tr("Stopped sending %1.").arg(QString::fromUtf8(st->name)));
 	        });
 	return true;
@@ -2269,8 +2278,136 @@ bool fzn_conversation_view::open_line_menu(const QPoint &at)
 
 void fzn_conversation_view::on_add_packs(std::function<void()> add) { m_picker->on_add_packs(std::move(add)); }
 
+/* THE FILES a drop or the clipboard holds, that are files here. */
+static QStringList files_in(const QMimeData *what)
+{
+	QStringList out;
+
+	for (const QUrl &url : what ? what->urls() : QList<QUrl>())
+		if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile())
+			out << url.toLocalFile();
+	return out;
+}
+
+/* A PICTURE ITSELF, copied from another program: not one that comes with words,
+ * as a page's or a table's does, which are what was meant. */
+static bool picture_in(const QMimeData *what) { return what && what->hasImage() && !what->hasText() && !what->hasUrls(); }
+
+bool fzn_conversation_view::offer_dropped(const QMimeData *what)
+{
+	QStringList files = files_in(what);
+
+	if (m_contact.isEmpty() || (files.isEmpty() && !picture_in(what)))
+		return false;
+	if (working()) {
+		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
+		return true;
+	}
+	if (files.isEmpty()) {
+		const QImage img = qvariant_cast<QImage>(what->imageData());
+		auto *dir = new QTemporaryDir;
+		const QString path = dir->filePath(QStringLiteral("picture-%1.png")
+		                                           .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
+		if (img.isNull() || !dir->isValid() || !img.save(path, "PNG")) {
+			delete dir;
+			m_notice->say(tr("The picture pasted could not be read."));
+			return true;
+		}
+		delete m_pasted;
+		m_pasted = dir;
+		files << path;
+	}
+	const QString to = m_contact;
+	const QString what_is = files.size() == 1 ? tr("%1, %2").arg(QFileInfo(files[0]).fileName(),
+	                                                             fzn_size_words((uint64_t)QFileInfo(files[0]).size()))
+	                                          : tr("%n files", nullptr, (int)files.size());
+	m_notice->offer(tr("Send %1 to %2?").arg(what_is, to), tr("Send"), [this, files, to]() {
+		m_to_send = files;
+		m_to_send_to = to;
+		send_next_file();
+	});
+	return true;
+}
+
+/* ONE AFTER ANOTHER: the next once the one before has gone, and none after one
+ * that was stopped, as Stop is of them all. */
+void fzn_conversation_view::send_next_file()
+{
+	if (m_to_send.isEmpty())
+		return;
+	if (m_sending->running()) {
+		QTimer::singleShot(100, this, [this]() { send_next_file(); });
+		return;
+	}
+	if (!send_file_to(m_to_send_to, m_to_send.takeFirst()))
+		m_to_send.clear();
+	else if (!m_to_send.isEmpty())
+		send_next_file();
+}
+
+void fzn_conversation_view::dragEnterEvent(QDragEnterEvent *event)
+{
+	if (!m_contact.isEmpty() && (!files_in(event->mimeData()).isEmpty() || picture_in(event->mimeData())))
+		event->acceptProposedAction();
+}
+
+void fzn_conversation_view::dropEvent(QDropEvent *event)
+{
+	if (offer_dropped(event->mimeData()))
+		event->acceptProposedAction();
+}
+
+void fzn_conversation_view::on_play(std::function<void(const QByteArray &, const QString &)> play)
+{
+	m_play_file = std::move(play);
+}
+
+/* WHAT A PLAYER PLAYS, by its name, and here whole. */
+bool fzn_conversation_view::playable(int row)
+{
+	static const char *const ENDS[] = { ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".3gp", ".mp3",
+		                            ".flac", ".ogg", ".opus", ".m4a", ".wav", ".aac" };
+	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
+	const QString name = QString::fromUtf8(ref.mid(72));
+	fzn_rpc_blob_status_resp_t st;
+	bool is = false;
+
+	for (const char *end : ENDS)
+		is = is || name.endsWith(QLatin1String(end), Qt::CaseInsensitive);
+	memset(&st, 0, sizeof st);
+	return is && m_play_file
+	       && fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known
+	       && st.complete;
+}
+
+bool fzn_conversation_view::play_line(int row)
+{
+	if (!playable(row))
+		return false;
+	const QByteArray ref = m_lines->item(row)->data(ROLE_FILE).toByteArray();
+	m_play_file(ref.left(32), QString::fromUtf8(ref.mid(72)));
+	return true;
+}
+
 bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 {
+	/* THE LINE BEING WRITTEN takes words, and what is none of them is the
+	 * conversation's. */
+	if (watched == m_text) {
+		const QEvent::Type t = event->type();
+
+		if (t == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->matches(QKeySequence::Paste))
+			return offer_dropped(QApplication::clipboard()->mimeData());
+		if (t == QEvent::DragEnter || t == QEvent::DragMove || t == QEvent::Drop) {
+			auto *drop = static_cast<QDropEvent *>(event);
+
+			if (files_in(drop->mimeData()).isEmpty() && !picture_in(drop->mimeData()))
+				return false;
+			drop->acceptProposedAction();
+			return t != QEvent::Drop || offer_dropped(drop->mimeData());
+		}
+	}
 	/* THE HELD PRESS: begun by a left press, let go by a release, a move
 	 * past the drag distance or the pointer leaving. */
 	if (watched == m_large && event->type() == QEvent::KeyPress

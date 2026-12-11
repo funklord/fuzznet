@@ -152,6 +152,18 @@ public:
 	QString line_link(int row) const;
 	void on_open_link(std::function<bool(const QString &url)> open);
 
+	/* FILES OR A PICTURE DROPPED on the conversation, or pasted into its line,
+	 * sec 1774: offered to be sent, by name and to whom, and sent one after
+	 * another when the person says so. False for what holds neither, which is
+	 * the line's own -- words dropped or pasted go into it as ever. */
+	bool offer_dropped(const class QMimeData *what);
+	/* A VIDEO OR A TUNE ON A LINE, sec 1774, played by the host -- its player,
+	 * given the file's root and name, as the library's `on_play` -- where the
+	 * file is here whole: by a tap, or "Play" in the menu. Unset, such a line is
+	 * a file like any other. */
+	void on_play(std::function<void(const QByteArray &root, const QString &name)> play);
+	bool play_line(int row);
+
 	/* A VOICE MESSAGE, sec 1768: "Voice" records one, offered where this device
 	 * can; Send then sends it, and "Discard" lets it go. One on a line is played
 	 * when tapped, and fetched as a small picture is. `voice` is its recorder
@@ -270,6 +282,8 @@ public:
 protected:
 	/* UNDER 400 PIXELS, bubbles; wider, the log (sec 1241). */
 	void resizeEvent(QResizeEvent *event) override;
+	void dragEnterEvent(class QDragEnterEvent *event) override;
+	void dropEvent(class QDropEvent *event) override;
 
 private:
 	void draw_stickers();
@@ -339,6 +353,12 @@ private:
 	bool m_records = false; /* this device can record */
 	void voice_changed();
 	void voice_controls();
+	std::function<void(const QByteArray &, const QString &)> m_play_file;
+	class QTemporaryDir *m_pasted = nullptr;
+	QStringList m_to_send;
+	QString m_to_send_to;
+	void send_next_file();
+	bool playable(int row);
 	struct pictures;
 	pictures *m_pictures = nullptr;
 	QPushButton *m_large = nullptr;

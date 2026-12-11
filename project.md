@@ -88529,3 +88529,19 @@ sending a picture; and a setting to send the place, which nobody has wanted.
 
 **Tests:** `tags_test` (55), `conversation_view_test` (223), `share_view_test` (22).
 Sabotage: seven entries.
+
+## 1774. A file dropped or pasted, and a video played, 2026-12-11
+
+On a desktop a file goes where it is dragged, and a picture copied is pasted. The
+conversation took neither: a file dropped on the line went in as its address.
+
+- **Files dropped anywhere on a conversation, or pasted into its line, are offered** --
+  "Send beach.jpg, 2.4 MB, to bob?" -- and sent one after another when the person
+  presses Send. Asked, as a file let go a little too far to the left is easily sent
+  to the wrong person, and there is no taking a file back but within its hour. Words go
+  into the line as ever, and so does a picture that comes with words, as cells
+  copied from a table do.
+- **A video or a tune that is here whole is played by the host's player** (`on_play`,
+  as the library's), by a tap or from the menu. Without one it is a file as before.
+
+**Tests:** `conversation_view_test` (232). Sabotage: four entries.

@@ -22,6 +22,9 @@
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
+#include <QUrl>
+#include <QKeyEvent>
+#include <QMimeData>
 #include <QImageReader>
 #include <QPainter>
 #include <QBuffer>
@@ -120,7 +123,7 @@ static int forwarding;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
 static QByteArray sent_bytes;
-static QString sent_from;
+static QString sent_from, sent_names;
 
 static QByteArray fixture(const char *name)
 {
@@ -160,6 +163,12 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		                        ",pia," ID1 ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_A "/" PIC_A
 		                        "/%lld%%20beach.png\n",
 		                        (long long)picture_bmp.size(), (long long)picture_png.size());
+	/* VIC'S VIDEOS, the first here and the second not. */
+	if (!strcmp(line, "list message vic 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",vic," ID2 ",in,-,1700005700000,1700005700000,1,fzn:file/" PIC_D "/" PIC_D
+		                        "/9000000%%20later.mp4 " BOB ",vic," ID1
+		                        ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_A "/" PIC_A "/900%%20holiday.MP4\n");
 	if (!strcmp(line, "get schema message/pictures"))
 		return (size_t)snprintf(reply, cap, "ok message/pictures,flag,estate+host,0,0,on,,lower,x\n");
 	if (!strcmp(line, "get setting here message/pictures"))
@@ -553,6 +562,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (sends_to_look_at && !strncmp(line, "put file ", 9)) {
 		QFile f(QString::fromUtf8(line + 9));
 		sent_from = f.fileName();
+		sent_names += f.fileName().section(QLatin1Char('/'), -1) + QLatin1Char(' ');
 		sent_bytes = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 		return (size_t)snprintf(reply, cap, "ok " FILE_ROOT FILE_KEY "0000000000001000 private\n");
 	}
@@ -1832,6 +1842,68 @@ int main(int argc, char **argv)
 		CHECK(QFile(dir.filePath("beach.jpg")).size() == large.size() && fixture("video.mov") == video,
 		      "what was sent was changed where it lies");
 		sends_to_look_at = 0;
+	}
+
+	/* DROPPED AND PASTED, sec 1774: files offered, and sent one after another
+	 * when the person says so; a picture copied elsewhere; words left to the line. */
+	{
+		QTemporaryDir dir;
+		fzn_conversation_view f(node, nullptr);
+		QMimeData two, words, picture, page;
+		QList<QUrl> urls;
+		QLineEdit *line = nullptr;
+
+		for (const char *name : { "one.txt", "two.txt" }) {
+			QFile out(dir.filePath(name));
+			(void)(out.open(QIODevice::WriteOnly) && out.write("a file of some length") > 0);
+			urls << QUrl::fromLocalFile(out.fileName());
+		}
+		two.setUrls(urls);
+		words.setText("see you at eight");
+		QImage copied(30, 20, QImage::Format_RGB32);
+		copied.fill(Qt::red);
+		picture.setImageData(copied);
+		page.setImageData(copied);
+		page.setText("a table's cells");
+		sends_to_look_at = 1;
+		sent_names.clear();
+		CHECK(!f.offer_dropped(&two), "a file dropped with no conversation open was taken");
+		CHECK(f.open("bob") && f.offer_dropped(&two) && f.status() == "Send 2 files to bob?" && sent_names.isEmpty(),
+		      "files dropped were not offered, or went without being asked");
+		CHECK(f.take_offer() && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
+		              && sent_names == "one.txt two.txt " && strstr(last_add, " two.txt"),
+		      "the files dropped were not sent one after another");
+		CHECK(!f.offer_dropped(&words) && !f.offer_dropped(&page), "words, or a table copied with its picture, were taken for a file");
+		sent_names.clear();
+		QApplication::clipboard()->setMimeData([&copied]() {
+			auto *m = new QMimeData;
+			m->setImageData(copied);
+			return m;
+		}());
+		for (QLineEdit *e : f.findChildren<QLineEdit *>())
+			line = e->accessibleName() == "A line to send" ? e : line;
+		QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+		QApplication::sendEvent(line, &paste);
+		CHECK(f.status().startsWith("Send picture-") && f.status().endsWith(" to bob?") && f.take_offer()
+		              && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); })
+		              && QImage::fromData(sent_bytes).size() == copied.size(),
+		      "a picture pasted was not sent");
+		QApplication::clipboard()->setText("words");
+		QKeyEvent again(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+		QApplication::sendEvent(line, &again);
+		CHECK(f.text() == "words", "words pasted did not go into the line");
+		sends_to_look_at = 0;
+
+		/* PLAYED BY THE HOST, what is here: pia's beach is no video. */
+		QString played;
+		picture_arrived = 0;
+		CHECK(f.open("vic") && !f.play_line(0) && f.line_actions(0).filter("Play").isEmpty(), "a video was played by nobody");
+		f.on_play([&played](const QByteArray &root, const QString &name) { played = QString::fromLatin1(root.toHex().left(2)) + name; });
+		CHECK(f.line_actions(0).contains("Play") && f.line_act(0, "Play") && played == "aaholiday.MP4",
+		      "a video here was not played by the host");
+		played.clear();
+		CHECK(!f.play_line(1) && f.line_actions(1).filter("Play").isEmpty() && played.isEmpty(),
+		      "a video not here was played");
 	}
 
 	CHECK(0, "deliberate");
