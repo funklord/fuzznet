@@ -11,13 +11,8 @@
 exclude = ["qtty/test", "quirc/demo"]
 # The vendored qtty's public headers, as the Makefile's -I gives them.
 include-dirs = ["qtty/include"]
-# The Makefile's defaults on Linux, each `auto` there: on where its POSIX
-# probe passes. A static list loses the probe's "off where the platform
-# lacks it", which fmake has no way to say.
-defines = ["FZN_CLI_ON", "FZN_FLOG_ON", "FZN_LOG_FILE_ON",
-           "FZN_LOG_PACK_ON", "FZN_PERSIST_FILE_ON",
-           "FZN_SPOOL_FILE_ON", "FZN_CLAIM_FILE_ON",
-           "FZN_RECORD_STORE_FILE_ON", "FZN_CAPTURE_RUN_ON"]
+# The root `[directory]` below needs fmake 1.01-005 (fmake's sec 670).
+needs = "1.01-005"
 
 # TEST BASENAMES ARE SHARED -- messages_test, provision_test, relay_test,
 # decode_test and remote_test -- and fmake names a target after its root
@@ -39,3 +34,17 @@ root = "qr/test/decode_test.c"
 root = "node/test/remote_test.c"
 [target.search_remote_test]
 root = "search/test/remote_test.c"
+
+# THE MAKEFILE'S DEFAULTS ON LINUX, each `auto` there: on where its POSIX
+# probe passes. A static list loses the probe's "off where the platform
+# lacks it", which fmake has no way to say. Every file of the tree's,
+# as `[directory]` rather than `[project]`, so a tree that vendors this one
+# builds node/daemon.c with them too: from there this file is a
+# subdirectory's, whose `[project]` fmake does not read (fmake, inbox
+# 20261212T2231Z; raidcfgd and fuzzypickles failed on FZN_LOG_PACK_ON's
+# types).
+[directory]
+defines = ["FZN_CLI_ON", "FZN_FLOG_ON", "FZN_LOG_FILE_ON",
+           "FZN_LOG_PACK_ON", "FZN_PERSIST_FILE_ON",
+           "FZN_SPOOL_FILE_ON", "FZN_CLAIM_FILE_ON",
+           "FZN_RECORD_STORE_FILE_ON", "FZN_CAPTURE_RUN_ON"]
