@@ -89123,3 +89123,47 @@ tree's HEAD.
 - **Regenerated with 1.02**: 320 generated files, each changed in its first
   line alone (`situc 1.01` to `1.02`), checked line by line before the
   commit.
+
+## 1790. Duplicates over folders, after its first real run, 2026-12-12 {#duplicates-in-first-run}
+
+Status:  settled 2026-12-12
+Decides: duplicates-in-first-run
+
+**~/claude's session ran sec 1788's `fuzznet-duplicates`** over a laptop's
+Dropbox, downloads and work folders: 181 files in 16 s over NFS, four groups,
+**three of which would have removed a file that must stay** -- a program's
+three screenshots of one dialog, two screens of another, and a board's render
+whose attic copy of another board's trumped the live one. Nothing was removed;
+the tool removes nothing.
+
+- **A software or project tree's files are its own**: a file in a folder --
+  or any above it, up to the root it was found under -- holding a build file
+  (Makefile, configure, CMakeLists.txt, meson.build, setup.py, package.json,
+  Cargo.toml...), a repository (.git, .svn, .hg), source (.c, .h, .cpp, .py,
+  .java, .rs, .go, .js...) or a design's files (KiCad, .sch, .brd, STEP,
+  SolidWorks, OpenSCAD, Fritzing, .ino) stays, a member, as an album's
+  cover does.
+- **An attic's copy trumps nothing**: a folder named attic, old, backup or
+  backups, or ending -old, _old, .old or .bak, below the root. Where a
+  group's trump is set aside so and a copy outside is not, the best outside
+  keeps the group, said `trumps outside an attic`; the attic's copy may go.
+- **Two pictures of one size, neither with a camera's date, must be within 3
+  bits** (`FZN_DUPLICATES_IN_SAME`) to be called copies, not sec 1704's 15:
+  screenshots and renders are mostly flat colour, and two different dialogs
+  land within 15. Further off, the one not keeping stays, `alike, not shown
+  to be a copy`. A dated photograph, or a copy at another size, is judged as
+  sec 1704 judges. Measured on two drawn dialogs differing in one line of
+  text: grouped by the finder, kept apart by this.
+- **The prints kept between runs** (`--cache FILE`, by default
+  `$XDG_CACHE_HOME/fuzznet-duplicates/prints`, `--no-cache` for none): by a
+  file's path, size and modification time, so a `--keep-root` over a NAS's
+  whole music is read once. A changed file is read again; a cache of another
+  layout or cut short is read as none; it is written anew through a file
+  renamed over it, mode 0600 (it names every file looked at), keeping what it
+  held of files this run did not see.
+
+**Tests:** `live_duplicates_in` h and i (an attic copy that trumps by pixels
+keeps nothing; a picture beside a Makefile stays; two drawn dialogs alike
+stay while a re-save of one goes; a second run takes every print from the
+cache and says the same; a file touched since is read again; the cache
+private). Sabotage: six entries.

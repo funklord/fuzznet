@@ -3,7 +3,8 @@
  * nothing removed (sec 1788).
  *
  *     fuzznet-duplicates [--keep-root DIR]... [--ignore-root DIR]...
- *                        [--trump WORDS] [--jobs N] [--timeout S] DIR...
+ *                        [--trump WORDS] [--jobs N] [--timeout S]
+ *                        [--cache FILE | --no-cache] DIR...
  *
  * The node finds duplicates among its library's files (`library-duplicates`);
  * a tree of files nobody imported -- a laptop's media copied to a NAS to be
@@ -47,6 +48,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <ftw.h>
 #include <limits.h>
 #include <poll.h>
@@ -78,8 +80,10 @@ typedef struct item {
 	fzn_duplicates_kind_t kind;
 	char album[ALBUM_MAX + 1u];
 	const char *member; /* why it is a set's, or NULL */
-	int kept_root, named, read;
+	int kept_root, named, read, attic;
+	const char *root; /* the walked root it was found under */
 	uint64_t bytes;
+	int64_t mtime_s, mtime_ns;
 } item_t;
 
 /* WHAT A CHILD FOUND of one file, down its pipe. */
@@ -100,6 +104,7 @@ static item_t *items;
 static size_t n_items, items_cap;
 static char **keep_roots, **ignore_roots, **playlists;
 static size_t n_keep, n_ignore, n_playlists, playlists_cap;
+static const char *walking; /* the root nftw is walking */
 static char **named;
 static size_t n_named, named_cap;
 
@@ -217,7 +222,10 @@ static int walked(const char *path, const struct stat *st, int flag, struct FTW 
 	it->type = type;
 	it->kind = kind;
 	it->bytes = (uint64_t)st->st_size;
+	it->mtime_s = (int64_t)st->st_mtim.tv_sec;
+	it->mtime_ns = (int64_t)st->st_mtim.tv_nsec;
 	it->kept_root = under(path, keep_roots, n_keep);
+	it->root = walking;
 	return FTW_CONTINUE;
 }
 
@@ -400,7 +408,32 @@ static pid_t start(size_t at, int *fd, unsigned timeout)
 	return pid;
 }
 
-static void finish(struct running *r, fzn_duplicates_file_t *files, found_t *album_of, int killed)
+/* WHAT WAS FOUND OF FILE `at`, by its child or from the cache, into the
+ * finder's row; kept whole in `found[at]` for the cache. */
+static void take(size_t at, const found_t *f, fzn_duplicates_file_t *files, found_t *found)
+{
+	fzn_duplicates_file_t *d = &files[at];
+
+	d->duration_ms = f->duration_ms;
+	d->width = f->width;
+	d->height = f->height;
+	d->taken = f->taken;
+	d->said = f->said;
+	d->has_sound = f->has_sound;
+	memcpy(d->sound, f->sound, sizeof(d->sound));
+	if (items[at].kind == FZN_DUPLICATES_PICTURE) {
+		d->has_picture = f->has_picture;
+		d->picture = f->picture;
+	} else if (items[at].kind == FZN_DUPLICATES_VIDEO && f->has_picture) {
+		d->video_n = f->video_n < FZN_MEDIA_VIDEO_PRINTS ? f->video_n : FZN_MEDIA_VIDEO_PRINTS;
+		memcpy(d->video, f->video, sizeof(d->video));
+	}
+	found[at] = *f;
+	found[at].album[ALBUM_MAX] = '\0';
+	items[at].read = 1;
+}
+
+static void finish(struct running *r, fzn_duplicates_file_t *files, found_t *found, int killed)
 {
 	int status = 0;
 
@@ -412,31 +445,11 @@ static void finish(struct running *r, fzn_duplicates_file_t *files, found_t *alb
 		r->pid = 0;
 		return;
 	}
-	{
-		fzn_duplicates_file_t *d = &files[r->at];
-		const found_t *f = &r->f;
-
-		d->duration_ms = f->duration_ms;
-		d->width = f->width;
-		d->height = f->height;
-		d->taken = f->taken;
-		d->said = f->said;
-		d->has_sound = f->has_sound;
-		memcpy(d->sound, f->sound, sizeof(d->sound));
-		if (items[r->at].kind == FZN_DUPLICATES_PICTURE) {
-			d->has_picture = f->has_picture;
-			d->picture = f->picture;
-		} else if (items[r->at].kind == FZN_DUPLICATES_VIDEO && f->has_picture) {
-			d->video_n = f->video_n;
-			memcpy(d->video, f->video, sizeof(d->video));
-		}
-		memcpy(album_of[r->at].album, f->album, sizeof(f->album));
-		items[r->at].read = 1;
-	}
+	take(r->at, &r->f, files, found);
 	r->pid = 0;
 }
 
-static void print_all(fzn_duplicates_file_t *files, found_t *album_of, unsigned jobs, unsigned timeout)
+static void print_all(fzn_duplicates_file_t *files, found_t *found, unsigned jobs, unsigned timeout)
 {
 	struct running *run = calloc(jobs, sizeof(*run));
 	struct pollfd *pfd = calloc(jobs, sizeof(*pfd));
@@ -448,8 +461,13 @@ static void print_all(fzn_duplicates_file_t *files, found_t *album_of, unsigned 
 		exit(1);
 	}
 	while (done < n_items) {
+		/* READ FROM THE CACHE ALREADY: nothing to start. */
+		while (next < n_items && items[next].read) {
+			next++;
+			done++;
+		}
 		for (i = 0; i < jobs && next < n_items; i++)
-			if (!run[i].pid) {
+			if (!run[i].pid && !items[next].read) {
 				int fd;
 				pid_t pid = start(next, &fd, timeout);
 
@@ -483,7 +501,7 @@ static void print_all(fzn_duplicates_file_t *files, found_t *album_of, unsigned 
 				if (got > 0)
 					r->got += (size_t)got;
 				if (got <= 0 || r->got == sizeof(r->f)) {
-					finish(r, files, album_of, 0);
+					finish(r, files, found, 0);
 					live--;
 					if (++done % 200u == 0u)
 						fprintf(stderr, "fuzznet-duplicates: %zu of %zu read\n", done, n_items);
@@ -491,7 +509,7 @@ static void print_all(fzn_duplicates_file_t *files, found_t *album_of, unsigned 
 			} else if (time(NULL) - r->since > (time_t)timeout * 2) {
 				/* WALL TIME TOO: a file on a stalled share uses no CPU. */
 				(void)kill(r->pid, SIGKILL);
-				finish(r, files, album_of, 1);
+				finish(r, files, found, 1);
 				live--;
 				done++;
 			}
@@ -500,6 +518,188 @@ static void print_all(fzn_duplicates_file_t *files, found_t *album_of, unsigned 
 	(void)live;
 	free(run);
 	free(pfd);
+}
+
+/* ---- the prints kept between runs ------------------------------------------------
+ *
+ * A FILE'S PRINTS ARE KEPT, by its path, size and modification time, in
+ * --cache (default $XDG_CACHE_HOME/fuzznet-duplicates/prints, else
+ * ~/.cache/...), so a --keep-root over a NAS's whole music is read once,
+ * not every run. A changed file is read again; a cache of another layout
+ * than this build's, or not whole, is read as none. Written anew at the
+ * end, through a file beside it renamed over it, keeping what it held of
+ * files this run did not see. */
+#define CACHE_MAGIC "FZNDUPC1"
+
+static size_t dir_len(const char *path);
+
+struct cached {
+	const char *path;
+	uint32_t path_len;
+	uint64_t bytes;
+	int64_t mtime_s, mtime_ns;
+	const found_t *found;
+};
+static uint8_t *cache_bytes;
+static struct cached *cache;
+static size_t n_cache;
+
+static int cached_order(const void *a, const void *b)
+{
+	const struct cached *x = a, *y = b;
+	const uint32_t n = x->path_len < y->path_len ? x->path_len : y->path_len;
+	const int d = memcmp(x->path, y->path, n);
+
+	return d ? d : x->path_len < y->path_len ? -1 : x->path_len > y->path_len;
+}
+
+static void cache_load(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	long len;
+	size_t at, cap = 0;
+	uint32_t record;
+
+	if (!f)
+		return;
+	if (fseek(f, 0, SEEK_END) || (len = ftell(f)) < 12 || fseek(f, 0, SEEK_SET)
+	    || !(cache_bytes = malloc((size_t)len)) || fread(cache_bytes, 1, (size_t)len, f) != (size_t)len) {
+		(void)fclose(f);
+		return;
+	}
+	(void)fclose(f);
+	memcpy(&record, cache_bytes + 8, 4u);
+	if (memcmp(cache_bytes, CACHE_MAGIC, 8u) || record != (uint32_t)sizeof(found_t))
+		return;
+	for (at = 12; at + 4u <= (size_t)len;) {
+		struct cached c;
+
+		memcpy(&c.path_len, cache_bytes + at, 4u);
+		if (!c.path_len || c.path_len > PATH_MAX || (size_t)len - at - 4u < c.path_len + 24u + sizeof(found_t))
+			break;
+		c.path = (const char *)cache_bytes + at + 4u;
+		memcpy(&c.bytes, cache_bytes + at + 4u + c.path_len, 8u);
+		memcpy(&c.mtime_s, cache_bytes + at + 12u + c.path_len, 8u);
+		memcpy(&c.mtime_ns, cache_bytes + at + 20u + c.path_len, 8u);
+		c.found = (const found_t *)(const void *)(cache_bytes + at + 28u + c.path_len);
+		cache = grow(cache, &cap, n_cache, sizeof(*cache));
+		cache[n_cache++] = c;
+		at += 28u + c.path_len + sizeof(found_t);
+	}
+	if (n_cache)
+		qsort(cache, n_cache, sizeof(*cache), cached_order);
+}
+
+static const struct cached *cache_find(const char *path)
+{
+	struct cached key;
+
+	if (!n_cache)
+		return NULL;
+	key.path = path;
+	key.path_len = (uint32_t)strlen(path);
+	return bsearch(&key, cache, n_cache, sizeof(*cache), cached_order);
+}
+
+/* EACH FILE THE CACHE HOLDS AS IT IS NOW, taken from it: 1 when any was. */
+static size_t cache_take(fzn_duplicates_file_t *files, found_t *found)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < n_items; i++) {
+		const struct cached *c = cache_find(items[i].path);
+		found_t f;
+
+		if (!c || c->bytes != items[i].bytes || c->mtime_s != items[i].mtime_s || c->mtime_ns != items[i].mtime_ns)
+			continue;
+		memcpy(&f, c->found, sizeof(f)); /* the buffer's own alignment is a byte's */
+		if (!f.ok)
+			continue;
+		take(i, &f, files, found);
+		n++;
+	}
+	return n;
+}
+
+static int put(FILE *f, const char *path, uint64_t bytes, int64_t s, int64_t ns, const found_t *found)
+{
+	const uint32_t n = (uint32_t)strlen(path);
+
+	return fwrite(&n, 4u, 1u, f) == 1u && fwrite(path, 1u, n, f) == n && fwrite(&bytes, 8u, 1u, f) == 1u
+	       && fwrite(&s, 8u, 1u, f) == 1u && fwrite(&ns, 8u, 1u, f) == 1u && fwrite(found, sizeof(*found), 1u, f) == 1u;
+}
+
+/* THIS RUN'S PATHS, sorted, so what the cache held of files it did not see
+ * is told apart in a search each rather than a pass over every file. */
+static char **now_sorted;
+
+static int str_order(const void *a, const void *b)
+{
+	return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static int seen_now(const char *path, uint32_t len)
+{
+	char p[PATH_MAX + 1], *key = p;
+
+	if (!n_items || len > PATH_MAX)
+		return 0;
+	memcpy(p, path, len);
+	p[len] = '\0';
+	return bsearch(&key, now_sorted, n_items, sizeof(*now_sorted), str_order) != NULL;
+}
+
+static void cache_save(const char *path, const found_t *found)
+{
+	char tmp[PATH_MAX + 16], dir[PATH_MAX];
+	const uint32_t record = (uint32_t)sizeof(found_t);
+	size_t i, len = dir_len(path);
+	FILE *f;
+	int ok;
+
+	if (len >= sizeof(dir) || strlen(path) + 16u > sizeof(tmp))
+		return;
+	memcpy(dir, path, len);
+	dir[len] = '\0';
+	/* ITS FOLDER MADE, as `mkdir -p` does, private to this user. */
+	for (i = 1; i <= len; i++)
+		if (dir[i] == '/' || dir[i] == '\0') {
+			const char c = dir[i];
+
+			dir[i] = '\0';
+			(void)mkdir(dir, 0700);
+			dir[i] = c;
+		}
+	snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
+	if (!(f = fopen(tmp, "wb")))
+		return;
+	/* ITS USER'S ALONE: it names every file looked at. */
+	(void)fchmod(fileno(f), 0600);
+	if (n_items && (now_sorted = malloc(n_items * sizeof(*now_sorted))) != NULL) {
+		for (i = 0; i < n_items; i++)
+			now_sorted[i] = items[i].path;
+		qsort(now_sorted, n_items, sizeof(*now_sorted), str_order);
+	}
+	ok = (now_sorted || !n_items) && fwrite(CACHE_MAGIC, 8u, 1u, f) == 1u && fwrite(&record, 4u, 1u, f) == 1u;
+	for (i = 0; ok && i < n_cache; i++) {
+		found_t old;
+		char p[PATH_MAX + 1];
+
+		if (seen_now(cache[i].path, cache[i].path_len))
+			continue;
+		memcpy(&old, cache[i].found, sizeof(old));
+		memcpy(p, cache[i].path, cache[i].path_len);
+		p[cache[i].path_len] = '\0';
+		ok = put(f, p, cache[i].bytes, cache[i].mtime_s, cache[i].mtime_ns, &old);
+	}
+	for (i = 0; ok && i < n_items; i++)
+		if (items[i].read)
+			ok = put(f, items[i].path, items[i].bytes, items[i].mtime_s, items[i].mtime_ns, &found[i]);
+	ok = fclose(f) == 0 && ok;
+	if (!ok || rename(tmp, path) != 0) {
+		fprintf(stderr, "fuzznet-duplicates: %s: the cache was not written\n", path);
+		(void)unlink(tmp);
+	}
 }
 
 /* ---- what may not go ------------------------------------------------------------ */
@@ -588,6 +788,117 @@ static int same_folder(size_t a, size_t b)
 	return dir_len(items[b].path) == len && !strncmp(items[a].path, items[b].path, len);
 }
 
+/* A SOFTWARE OR PROJECT TREE'S FOLDER: one holding a build file, source, a
+ * repository or a design's files. Its pictures and sounds are its own --
+ * a program's screenshots, a board's renders -- however alike two of them
+ * look (fuzznet-duplicates' first real run, 2026-12-12: three dialogs of one
+ * program, two boards' renders, all proposed). */
+static int marks_project(const char *name)
+{
+	static const char *const marker[] = { "Makefile", "makefile", "GNUmakefile", "configure", "CMakeLists.txt",
+		                             "meson.build", "SConstruct", "setup.py", "package.json", "Cargo.toml",
+		                             "pom.xml", "build.gradle", ".git", ".svn", ".hg" };
+	static const char *const ext[] = { "c",    "h",          "cpp",       "cc",  "hpp", "py",  "pro",
+		                           "java", "rs",         "go",        "js",  "ts",  "kicad_pcb",
+		                           "kicad_pro", "kicad_sch", "sch",   "brd", "step", "stp",
+		                           "sldprt", "sldasm",   "scad",      "fzz", "ino" };
+	const char *dot = strrchr(name, '.');
+	size_t i;
+
+	for (i = 0; i < sizeof(marker) / sizeof(marker[0]); i++)
+		if (!strcmp(name, marker[i]))
+			return 1;
+	if (dot && dot != name)
+		for (i = 0; i < sizeof(ext) / sizeof(ext[0]); i++)
+			if (!strcasecmp(dot + 1, ext[i]))
+				return 1;
+	return 0;
+}
+
+/* WHETHER `dir` IS A PROJECT'S, asked once a folder: what was found kept in
+ * a list sorted as asked, every file of a folder asking the same. */
+struct dir_mark {
+	char *dir;
+	int project;
+};
+static struct dir_mark *dir_marks;
+static size_t n_dir_marks, dir_marks_cap;
+
+static int dir_is_project(const char *dir)
+{
+	DIR *d;
+	struct dirent *e;
+	size_t i;
+	int found = 0;
+
+	for (i = n_dir_marks; i > 0; i--)
+		if (!strcmp(dir_marks[i - 1u].dir, dir))
+			return dir_marks[i - 1u].project;
+	if ((d = opendir(dir)) != NULL) {
+		while (!found && (e = readdir(d)) != NULL)
+			found = marks_project(e->d_name);
+		(void)closedir(d);
+	}
+	dir_marks = grow(dir_marks, &dir_marks_cap, n_dir_marks, sizeof(*dir_marks));
+	dir_marks[n_dir_marks].dir = strdup(dir);
+	dir_marks[n_dir_marks++].project = found;
+	return found;
+}
+
+/* ITS FOLDER, OR ANY ABOVE IT up to the root it was found under, a project's. */
+static int in_project(const item_t *it)
+{
+	char dir[PATH_MAX];
+	size_t len = dir_len(it->path), root = it->root ? strlen(it->root) : 0u;
+
+	if (len >= sizeof(dir))
+		return 0;
+	memcpy(dir, it->path, len);
+	dir[len] = '\0';
+	while (len >= root && len > 0u) {
+		if (dir_is_project(dir))
+			return 1;
+		if (len == root)
+			break;
+		while (len > 0u && dir[len - 1u] != '/')
+			len--;
+		if (len > 0u)
+			len--;
+		dir[len] = '\0';
+	}
+	return 0;
+}
+
+/* SET ASIDE BY ITS FOLDER: attic, old, backup, or a name ending -old, _old,
+ * .old or .bak, below the root it was found under. A copy there never trumps
+ * one outside, though it may be the one that goes. */
+static int in_attic(const item_t *it)
+{
+	const char *p = it->path + (it->root ? strlen(it->root) : 0u);
+	const size_t end = dir_len(it->path) - (size_t)(p - it->path);
+	size_t at = 0;
+
+	while (at < end) {
+		size_t n;
+		const char *c;
+
+		while (at < end && p[at] == '/')
+			at++;
+		c = p + at;
+		for (n = 0; at + n < end && c[n] != '/'; n++)
+			;
+		at += n;
+		if (!n)
+			continue;
+		if ((n == 5u && !strncasecmp(c, "attic", 5u)) || (n == 3u && !strncasecmp(c, "old", 3u))
+		    || (n == 6u && !strncasecmp(c, "backup", 6u)) || (n == 7u && !strncasecmp(c, "backups", 7u))
+		    || (n > 4u && (!strncasecmp(c + n - 4u, "-old", 4u) || !strncasecmp(c + n - 4u, "_old", 4u)
+		                   || !strncasecmp(c + n - 4u, ".old", 4u) || !strncasecmp(c + n - 4u, ".bak", 4u))))
+			return 1;
+	}
+	return 0;
+}
+
 static void mark_members(const found_t *album_of)
 {
 	size_t first = 0, end, i, k;
@@ -601,8 +912,11 @@ static void mark_members(const found_t *album_of)
 		for (i = first; i < end; i++) {
 			item_t *it = &items[i];
 
+			it->attic = in_attic(it);
 			if (strstr(it->path, "/DCIM/"))
 				it->member = "a camera's DCIM folder";
+			else if (in_project(it))
+				it->member = "a software or project tree's";
 			else if (it->kind == FZN_DUPLICATES_PICTURE && is_cover(it->path))
 				it->member = "an album's cover";
 			else if (it->kind == FZN_DUPLICATES_VIDEO && name_has_part(it->path))
@@ -691,10 +1005,24 @@ static const char *how_said(unsigned how)
 	return how == FZN_DUPLICATES_SOUND ? "sound" : how == FZN_DUPLICATES_LOOKS ? "looks" : "recording";
 }
 
+/* TWO PICTURES OF ONE SIZE, NEITHER WITH A CAMERA'S DATE -- screenshots,
+ * renders, a program's pictures -- are mostly flat colour, and two
+ * different ones land within sec 1704's 15 bits: a dialog with another
+ * label. A copy saved again keeps its print within FZN_DUPLICATES_IN_SAME
+ * bits; one further off is not shown to be a copy, and stays. A photograph
+ * a camera dated, or a copy at another size, is judged as sec 1704 judges. */
+#define FZN_DUPLICATES_IN_SAME 3u
+static int unproven(const fzn_duplicates_file_t *a, const fzn_duplicates_file_t *b)
+{
+	return !a->taken && !b->taken && a->width && a->width == b->width && a->height == b->height
+	       && a->has_picture && b->has_picture
+	       && fzn_media_picture_distance(&a->picture, &b->picture) > FZN_DUPLICATES_IN_SAME;
+}
+
 static int usage(void)
 {
 	fprintf(stderr, "usage: fuzznet-duplicates [--keep-root DIR]... [--ignore-root DIR]... [--trump WORDS]\n"
-	                "                          [--jobs N] [--timeout SECONDS] DIR...\n"
+	                "                          [--jobs N] [--timeout SECONDS] [--cache FILE | --no-cache] DIR...\n"
 	                "  lists duplicate pictures, tunes and videos under DIR and the --keep-roots,\n"
 	                "  which copy trumps each group, and which could go; it removes nothing.\n"
 	                "  --trump: words of \"" FZN_DUPLICATES_TRUMP_DEFAULT " larger smaller\",\n"
@@ -738,7 +1066,9 @@ int main(int argc, char **argv)
 	uint64_t bytes = 0;
 	fzn_duplicates_file_t *files;
 	found_t *album_of;
-	int read_any = 0;
+	int read_any = 0, no_cache = 0;
+	const char *cache_path = NULL;
+	char cache_default[PATH_MAX];
 
 	for (i = 1; i < (size_t)argc; i++) {
 		const char *a = argv[i];
@@ -760,6 +1090,13 @@ int main(int argc, char **argv)
 				ignore_roots[n_ignore++] = dir;
 			}
 			i++;
+		} else if (!strcmp(a, "--cache")) {
+			if (!v || !*v)
+				return usage();
+			cache_path = v;
+			i++;
+		} else if (!strcmp(a, "--no-cache")) {
+			no_cache = 1;
 		} else if (!strcmp(a, "--trump")) {
 			if (!v || !(order_n = fzn_duplicates_trump_read(v, strlen(v), order)))
 				return usage();
@@ -792,6 +1129,7 @@ int main(int argc, char **argv)
 	for (i = 0; i < n_scan + n_keep; i++) {
 		const char *root = i < n_scan ? scan[i] : keep_roots[i - n_scan];
 
+		walking = root;
 		if (nftw(root, walked, 64, FTW_PHYS | FTW_ACTIONRETVAL) != 0)
 			fprintf(stderr, "fuzznet-duplicates: %s: %s\n", root, strerror(errno));
 		else
@@ -828,7 +1166,25 @@ int main(int argc, char **argv)
 		files[i].lossless = fzn_duplicates_lossless(items[i].type, strlen(items[i].type));
 		files[i].bytes = items[i].bytes;
 	}
+	if (!no_cache && !cache_path) {
+		const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+
+		if (xdg && *xdg == '/')
+			snprintf(cache_default, sizeof(cache_default), "%s/fuzznet-duplicates/prints", xdg);
+		else if (home && *home == '/')
+			snprintf(cache_default, sizeof(cache_default), "%s/.cache/fuzznet-duplicates/prints", home);
+		else
+			no_cache = 1;
+		cache_path = cache_default;
+	}
+	if (!no_cache) {
+		cache_load(cache_path);
+		fprintf(stderr, "fuzznet-duplicates: %zu of them as the cache %s holds them\n",
+		        cache_take(files, album_of), cache_path);
+	}
 	print_all(files, album_of, jobs, timeout);
+	if (!no_cache)
+		cache_save(cache_path, album_of);
 	/* A PICTURE TOO SMALL TO BE ANYBODY'S PHOTOGRAPH is not compared. */
 	for (i = 0; i < n_items; i++)
 		if (files[i].kind == FZN_DUPLICATES_PICTURE && files[i].width && files[i].height
@@ -842,7 +1198,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	for (i = 0; i < n_items; i++) {
-		size_t members = 0;
+		size_t members = 0, keep = i;
 		unsigned method = 0;
 
 		if (group[i] != i)
@@ -854,19 +1210,28 @@ int main(int argc, char **argv)
 			}
 		if (!members)
 			continue;
+		/* NO COPY SET ASIDE TRUMPS ONE THAT IS NOT: the best outside an attic
+		 * keeps the group where there is one. */
+		if (items[i].attic)
+			for (k = 0; k < n_items; k++)
+				if (group[k] == i && !items[k].attic
+				    && (keep == i || fzn_duplicates_compare(&files[k], &files[keep], order, order_n) < 0))
+					keep = k;
 		groups++;
 		printf("group\t%zu\t%zu\t%s\n", groups, members + 1u, how_said(method));
-		printf("keep\t%s\ttrumps\n", items[i].path);
+		printf("keep\t%s\t%s\n", items[keep].path, keep == i ? "trumps" : "trumps outside an attic");
 		for (k = 0; k < n_items; k++) {
-			if (group[k] != i || k == i)
+			if (group[k] != i || k == keep)
 				continue;
 			if (items[k].kept_root)
 				printf("stays\t%s\tunder a kept root%s\n", items[k].path,
-				       items[i].kept_root ? "" : "; the copy that trumps it is outside one");
+				       items[keep].kept_root ? "" : "; the copy that trumps it is outside one");
 			else if (items[k].member)
 				printf("stays\t%s\tmember: %s\n", items[k].path, items[k].member);
 			else if (items[k].named)
 				printf("stays\t%s\tnamed by a playlist\n", items[k].path);
+			else if (items[k].kind == FZN_DUPLICATES_PICTURE && unproven(&files[k], &files[keep]))
+				printf("stays\t%s\talike, not shown to be a copy: one size, no camera date\n", items[k].path);
 			else {
 				printf("remove\t%s\t%llu\n", items[k].path, (unsigned long long)items[k].bytes);
 				sidecars(items[k].path);

@@ -17,6 +17,13 @@ one, or with a build that has no decoder, the run says SKIP):
        (S01E02): a copy proposed, its subtitle said with it; the episode never
     f  under --ignore-root, a copy is not looked at at all
     g  every file made is still there: nothing was removed
+    i  a second run takes every print from its --cache and says the same; the
+       cache is its user's alone; a file changed since is read again
+    h  from the first real run: a copy in an attic, though it trumps by
+       pixels, keeps nothing -- the best outside it does; a picture in a
+       folder beside a Makefile stays, a project's; two screenshots of one
+       size and no camera date, alike within sec 1704's 15 bits, stay, while
+       a re-save of one of them goes
 
 Exit 0 on a pass, 1 on a failure, 0 with SKIP said where it cannot run.
 """
@@ -69,6 +76,22 @@ def main(argv):
 		                       p("scan", "vid", "film.mp4")) \
 		    and ffmpeg("-i", p("scan", "vid", "film.mp4"), "-c:v", "mpeg4", "-q:v", "4", p("scan", "vid", "film.avi")) \
 		    and ffmpeg("-i", p("scan", "vid", "film.mp4"), p("scan", "series", "Show.S01E02.mkv"))
+		# FROM THE FIRST REAL RUN (2026-12-12): a program's screenshots, a
+		# board's render in a project, an attic's copy, two dialogs alike.
+		box = "drawbox=x=0:y=0:w=400:h=30:c=0x3050a0:t=fill,drawbox=x=150:y=250:w=100:h=30:c=0x808080:t=fill"
+		made = made and ffmpeg("-f", "lavfi", "-i", "color=c=0xd0d0d0:s=400x300", "-vf",
+		                       box + ",drawbox=x=40:y=100:w=120:h=12:c=black:t=fill", "-frames:v", "1",
+		                       p("scan", "shots", "failed.png")) \
+		    and ffmpeg("-f", "lavfi", "-i", "color=c=0xd0d0d0:s=400x300", "-vf",
+		               box + ",drawbox=x=40:y=100:w=200:h=12:c=black:t=fill,drawbox=x=40:y=140:w=90:h=12:c=black:t=fill",
+		               "-frames:v", "1", p("scan", "shots", "success.png")) \
+		    and ffmpeg("-i", p("scan", "shots", "failed.png"), "-compression_level", "0",
+		               p("scan", "shots2", "failed_again.png")) \
+		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "scale=700:525", p("scan", "prog", "doc", "shot.png")) \
+		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "scale=1000:750", p("scan", "board", "attic", "render.png"))
+		if made:
+			with open(p("scan", "prog", "Makefile"), "w") as f:
+				f.write("all:\n")
 		if not made:
 			print("livecheck: duplicates-in SKIPPED -- no ffmpeg program to make copies with")
 			return 0
@@ -78,8 +101,10 @@ def main(argv):
 			f.write("#EXTM3U\nsong.mp3\n")
 		everything = sorted(os.path.join(r, n) for r, _, ns in os.walk(d) for n in ns)
 		try:
-			r = subprocess.run([prog, "--keep-root", p("kept"), "--ignore-root", p("scan", "old"), p("scan")],
-			                   capture_output=True, text=True, timeout=DEADLINE_S)
+			argv = [prog, "--cache", os.path.join(d, "prints"), "--keep-root", p("kept"), "--ignore-root",
+			        p("scan", "old"), p("scan")]
+			r = subprocess.run(argv, capture_output=True, text=True, timeout=DEADLINE_S)
+			again = subprocess.run(argv, capture_output=True, text=True, timeout=DEADLINE_S)
 		except subprocess.TimeoutExpired:
 			print("livecheck: FAILED -- fuzznet-duplicates ran past %d s" % DEADLINE_S, file=sys.stderr)
 			return 1
@@ -99,7 +124,9 @@ def main(argv):
 		if r.returncode != 0:
 			return fail("it ended %d" % r.returncode)
 		want = {
-			"scan/pics/a.png": "keep",
+			"scan/pics/a.png": "keep\ttrumps outside an attic",
+			"scan/board/attic/render.png": "remove",
+			"scan/prog/doc/shot.png": "stays\tmember: a software or project tree's",
 			"scan/pics/a_small.jpg": "remove",
 			"scan/album/cover.jpg": "stays\tmember: an album's cover",
 			"scan/loose/song.flac": "keep",
@@ -113,7 +140,14 @@ def main(argv):
 		for path, how in sorted(want.items()):
 			if not said.get(path, "").startswith(how):
 				return fail("%s said %r, not %r" % (path, said.get(path), how))
+		pair = sorted(said.get(k, "").split("\t")[0] for k in ("scan/shots/failed.png", "scan/shots2/failed_again.png"))
+		if said.get("scan/shots/success.png", "") != "stays\talike, not shown to be a copy: one size, no camera date" \
+		   or pair != ["keep", "remove"]:
+			return fail("two screenshots alike were not kept apart, or a re-save of one was not proposed: %r %r"
+			            % (said.get("scan/shots/success.png"), pair))
 		print("livecheck: a-d: the lossless copy trumps; kept roots, a playlist's and an album's stay")
+		print("livecheck: h: an attic's copy trumps nothing; a project's picture stays; two screenshots "
+		      "alike stay, a re-save of one goes")
 		for path in ("scan/pics/icon.png", "scan/loose/other.mp3", "scan/old/a_old.jpg"):
 			if path in said:
 				return fail("%s was in a group: %r" % (path, said[path]))
@@ -122,9 +156,26 @@ def main(argv):
 			return fail("no video's copy was proposed, or an episode was")
 		print("livecheck: e-f: a film copy proposed with its subtitle; the episode, the icon, the "
 		      "other tune and the ignored root in none")
-		after = sorted(os.path.join(r_, n) for r_, _, ns in os.walk(d) for n in ns)
+		after = sorted(x for x in (os.path.join(r_, n) for r_, _, ns in os.walk(d) for n in ns)
+		               if x != os.path.join(d, "prints"))
 		if after != everything:
 			return fail("files changed: %r" % sorted(set(everything) ^ set(after)))
+		# i: THE PRINTS KEPT: a second run reads none of the files again, and
+		# says the same; the cache is its user's alone.
+		held = [ln for ln in again.stderr.splitlines() if "as the cache" in ln]
+		if again.stdout != r.stdout or not held or not held[0].split()[1] == r.stderr.split()[1]:
+			return fail("a second run did not take every print from the cache, or said otherwise: %r" % held)
+		if os.stat(os.path.join(d, "prints")).st_mode & 0o077:
+			return fail("the cache is readable by others")
+		# A FILE CHANGED SINCE is read again, the rest taken.
+		st = os.stat(p("scan", "loose", "other.mp3"))
+		os.utime(p("scan", "loose", "other.mp3"), ns=(st.st_atime_ns, st.st_mtime_ns + 1000))
+		third = subprocess.run(argv, capture_output=True, text=True, timeout=DEADLINE_S)
+		held3 = [ln for ln in third.stderr.splitlines() if "as the cache" in ln]
+		if not held3 or int(held3[0].split()[1]) != int(r.stderr.split()[1]) - 1:
+			return fail("a file changed since was taken from the cache, or the rest were not: %r" % held3)
+		print("livecheck: i: a second run took all %s prints from the cache and said the same; a file "
+		      "changed since was read again" % held[0].split()[1])
 		total = [row for row in rows if row[0] == "total"]
 		print("livecheck: g: nothing removed; %s" % "\t".join(total[0][1:] if total else ["no total"]))
 	return 0
