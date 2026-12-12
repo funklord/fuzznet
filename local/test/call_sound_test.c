@@ -149,7 +149,8 @@ int main(void)
 	}
 	CHECK(worst <= 1024, "what bob played was not what alice said, frame for frame");
 
-	/* A FRAME LOST PLAYS AS SILENCE, and the next still plays. */
+	/* A FRAME LOST IS MADE UP from what came before it (sec 1792), counted
+	 * lost, and the next still plays. */
 	node_frames.lose_at = node_frames.adds + 2;
 	CHECK(fzn_call_sound_send(&alice, &c, said, FZN_ULAW_FRAME_SAMPLES * 4, 5100) == 4 && alice.seq == 8u,
 	      "a frame the node lost was renumbered over");
@@ -161,7 +162,8 @@ int main(void)
 		CHECK(fzn_call_sound_play(&bob, heard) == 1, "the lost frame's turn did not play");
 		for (i = 0; i < FZN_ULAW_FRAME_SAMPLES; i++)
 			quiet |= heard[i];
-		CHECK(quiet == 0 && fzn_jitter_lost(&bob.jitter) == 1u, "the lost frame was not silence, counted lost");
+		CHECK(quiet != 0 && fzn_jitter_lost(&bob.jitter) == 1u,
+		      "the lost frame was not made up from what came before it, or not counted lost");
 	}
 
 	/* MUTED: silence goes out, frames and all. */

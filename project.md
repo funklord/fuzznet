@@ -89246,8 +89246,7 @@ better, and none here does yet.
    shape) recovers an isolated loss with no added delay, for about twice
    the sound's bytes. It is a new format inside the opaque media, so a
    receiver has to be able to say it reads it -- the ring's KINDS can.
-2. **Concealment**: a gap is silence; the last frame repeated and faded is
-   what a listener hears as a call, not a click.
+2. **Concealment**: a gap was silence. Built in sec 1792.
 3. **The path's own delay**, client -> host -> host -> client, has never
    been measured apart from the network's.
 
@@ -89257,3 +89256,38 @@ windows lower the target; a late frame raises it; ten minutes at +-100 ppm
 and at 60 ms of jitter, each under a tenth of a per cent gaps and within
 its delay). call_sound_test and call_audio_test pass unchanged. Sabotage:
 four entries, and `jitter-late-taken` respelled.
+
+## 1792. A lost frame of a call's sound made up, not left silent, 2026-12-12 {#conceal}
+
+Status:  settled 2026-12-12
+Decides: conceal
+
+Sec 1791 found a lost frame played as silence, mu-law and Opus alike (our
+Opus through FFmpeg is handed nothing for a frame that did not come and
+gives nothing back), as roc-toolkit does: a click, and a hole in a vowel.
+
+- **`media/conceal.h`**, G.711 Appendix I's way in its simplest form: the
+  pitch of the last 20 ms heard found by autocorrelation over 2.5 to 15 ms
+  of lag, that one period carried on from where the sound left off, its
+  repeats crossfaded over a quarter-period; whole for 10 ms, a fifth
+  quieter each 10 ms after, silent from 60 ms. The sound coming back is
+  crossfaded from the made-up one over a quarter-period, so neither join
+  clicks. Codec-blind, 16-bit mono at 8 to 48 kHz, nothing allocated.
+- **`local/call_sound.c`** uses it for every front end: a lost mu-law
+  frame at 8 kHz, and a codec's where the codec makes nothing of the gap,
+  at its own rate. Still counted lost: the reports say what the network
+  did, not what was heard.
+- Measured on a voiced sound (eight harmonics of a pitch dividing no
+  frame), one frame in ten lost, at 8 and 48 kHz: the made-up frame's
+  error is about 1 per cent of what silence would leave. Real speech's
+  pitch moves, so less than that, and nothing here has heard it yet.
+
+**Rejected:** a frame simply repeated -- its join steps unless the pitch
+divides 20 ms, which a voice's does not; and Opus's own concealment, which
+FFmpeg's decoder does not give for an absent packet.
+
+**Tests:** media_test (a voiced sound's lost frame within a tenth of
+silence's error at 8 and 48 kHz; silence before anything is heard and past
+60 ms; a second made-up frame quieter than the first; another sound coming
+back no step from the made-up one); call_sound_test (a lost frame made up
+from what came before, still counted lost). Sabotage: four entries.

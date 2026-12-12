@@ -320,7 +320,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c \
              cli/node_cli.c term/term_gfx.c term/sticker_draw.c \
-             hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/tags.c media/placeless.c \
+             hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/conceal.c media/tags.c media/placeless.c \
              node/peer_persist.c \
              node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/ages.c node/drafts.c node/backup_file.c node/clocks_binary.c \
              net/udp.c net/ports.c net/bearer.c device/device.c persist/delta.c persist/cache.c node/verify_memo.c node/pressure.c record/store_held.c fault/fault.c \
@@ -422,7 +422,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h \
+             local/client.h local/escape.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
@@ -3898,7 +3898,7 @@ $(BUILD_DIR)/qr/test/qr_test: $(BUILD_DIR)/qr/test/qr_test.o $(BUILD_DIR)/qr/qr.
 RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o \
             $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o \
             $(BUILD_DIR)/local/call_sound.o $(BUILD_DIR)/media/ulaw.o $(BUILD_DIR)/media/jitter.o \
-            $(BUILD_DIR)/local/rpc_describe.o \
+            $(BUILD_DIR)/media/conceal.o $(BUILD_DIR)/local/rpc_describe.o \
             $(BUILD_DIR)/local/rpc_encoding.o \
             $(BUILD_DIR)/local/rpc_sticker_read.o $(BUILD_DIR)/local/rpc_media.o \
             $(BUILD_DIR)/node/live.o $(BUILD_DIR)/wire/generated/call.o \
@@ -3971,9 +3971,9 @@ $(RPC_PROBE): $(BUILD_DIR)/tool/rpc_probe.o $(RPC_OBJS) \
 # Hex, the public codec, from fuzzypickles' common/encoding: calls nothing.
 # A call's codec and jitter buffer, sec 1234: integer arithmetic, alone.
 $(BUILD_DIR)/media/test/media_test: $(BUILD_DIR)/media/test/media_test.o $(BUILD_DIR)/media/ulaw.o \
-                                    $(BUILD_DIR)/media/jitter.o
+                                    $(BUILD_DIR)/media/jitter.o $(BUILD_DIR)/media/conceal.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) $^ -lm -o $@
 
 # WHAT A FILE SAYS OF ITSELF, sec 1447: EXIF, ID3v2 and FLAC read through
 # situ's code from the fixtures tool/media_fixtures.py writes with ffmpeg,

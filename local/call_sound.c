@@ -18,6 +18,8 @@ int fzn_call_sound_start(fzn_call_sound_t *s, const char *id, uint64_t now_ms)
 	s->trip_ms = -1;
 	fzn_jitter_init(&s->jitter);
 	fzn_jitter_init(&s->coded);
+	(void)fzn_conceal_init(&s->conceal, 8000u);
+	(void)fzn_conceal_init(&s->conceal_coded, 8000u);
 	return 0;
 }
 
@@ -30,6 +32,7 @@ int fzn_call_sound_codec(fzn_call_sound_t *s, const fzn_call_codec_t *codec)
 	s->codec = codec;
 	s->pending_n = 0;
 	fzn_jitter_init(&s->coded);
+	(void)fzn_conceal_init(&s->conceal_coded, codec ? codec->rate : 8000u);
 	return 0;
 }
 
@@ -136,15 +139,25 @@ int fzn_call_sound_play(fzn_call_sound_t *s, int16_t *out)
 			return 0;
 		memset(out, 0, s->codec->frame * sizeof(out[0]));
 		got = s->codec->decode(s->codec->ctx, len ? frame : NULL, len, out, s->codec->frame);
-		if (got < 0)
-			memset(out, 0, s->codec->frame * sizeof(out[0]));
+		/* NOTHING MADE OF IT -- a frame that did not come, and a codec that
+		 * conceals none, or one that would not decode: concealed here. */
+		if (got <= 0)
+			fzn_conceal_lost(&s->conceal_coded, out, s->codec->frame);
+		else
+			fzn_conceal_heard(&s->conceal_coded, out, s->codec->frame);
 		return 1;
 	}
 	if (!fzn_jitter_pull(&s->jitter, frame, sizeof(frame), &len))
 		return 0;
-	/* SILENCE where a frame did not come, or came short. */
+	/* CONCEALED where a frame did not come (sec 1792); one short, silence
+	 * past its end. */
 	memset(low, 0, sizeof(low));
-	fzn_ulaw_decode_frame(frame, len < FZN_ULAW_FRAME_SAMPLES ? len : FZN_ULAW_FRAME_SAMPLES, low);
+	if (!len) {
+		fzn_conceal_lost(&s->conceal, low, FZN_ULAW_FRAME_SAMPLES);
+	} else {
+		fzn_ulaw_decode_frame(frame, len < FZN_ULAW_FRAME_SAMPLES ? len : FZN_ULAW_FRAME_SAMPLES, low);
+		fzn_conceal_heard(&s->conceal, low, FZN_ULAW_FRAME_SAMPLES);
+	}
 	/* AT THE CODEC'S RATE, each sample repeated: what the devices run at. */
 	times = fzn_call_sound_rate(s) / 8000u;
 	for (i = 0; i < FZN_ULAW_FRAME_SAMPLES; i++)

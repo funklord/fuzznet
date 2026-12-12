@@ -34,6 +34,7 @@
 #include "rpc.h"
 #include "rpc_err.h"
 #include "../media/jitter.h"
+#include "../media/conceal.h"
 #include "../media/ulaw.h"
 
 #ifdef __cplusplus
@@ -72,6 +73,9 @@ typedef struct fzn_call_sound {
 	const fzn_call_codec_t *codec;
 	fzn_jitter_t coded;
 	int muted;
+	/* A LOST FRAME CONCEALED, sec 1792: mu-law's at 8 kHz, the codec's at
+	 * its rate where it makes nothing of a frame that did not come. */
+	fzn_conceal_t conceal, conceal_coded;
 	/* As the other end last reported this one's sound: `have` 0 until it
 	 * has. The round trip is -1 where this end's clock cannot say. */
 	int have_quality;
@@ -105,8 +109,9 @@ int fzn_call_sound_receive(fzn_call_sound_t *s, fzn_rpc_t *c);
 
 /* THE NEXT 20 MS TO PLAY into `out`, fzn_call_sound_frame samples at
  * fzn_call_sound_rate -- `out` holds FZN_CALL_SOUND_FRAME_MAX where a codec
- * is given, FZN_ULAW_FRAME_SAMPLES otherwise: 1, silence for a frame that
- * did not come; 0 while buffering, `out` untouched. */
+ * is given, FZN_ULAW_FRAME_SAMPLES otherwise: 1, a frame that did not come
+ * concealed (sec 1792) -- its pitch carried on, fading to silence by 60 ms;
+ * 0 while buffering, `out` untouched. */
 int fzn_call_sound_play(fzn_call_sound_t *s, int16_t *out);
 
 /* HOW THIS END IS HEARD, read from the node: 1 with `have_quality` and the

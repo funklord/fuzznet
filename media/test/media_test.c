@@ -7,7 +7,9 @@
  */
 #include "../ulaw.h"
 #include "../jitter.h"
+#include "../conceal.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -135,6 +137,110 @@ static void test_held_to_a_target(void)
 	CHECK(gaps < 0.001 && delay < 110.0, "60 ms of jitter was heard with gaps, or too late");
 }
 
+/* A LOST FRAME CONCEALED, sec 1792: a voiced sound -- eight harmonics of a
+ * pitch that divides no frame -- losing one frame in ten, at 8 and 48 kHz:
+ * what is made up is within a tenth of the error silence would leave; the
+ * join back is no step; and past 60 ms, and before anything is heard, it is
+ * silence. */
+static double voiced(double t, double f0)
+{
+	double v = 0.0;
+	int h;
+
+	for (h = 1; h <= 8; h++)
+		v += sin(2.0 * 3.14159265358979323846 * f0 * h * t + h) / h;
+	return 6000.0 * v;
+}
+
+static double concealed_error(unsigned rate, double f0)
+{
+	static fzn_conceal_t c;
+	const size_t fr = rate / 50u;
+	int16_t truth[FZN_CONCEAL_FRAME_MAX], made[FZN_CONCEAL_FRAME_MAX];
+	double made_err = 0.0, silent_err = 0.0;
+	size_t f, i;
+
+	(void)fzn_conceal_init(&c, rate);
+	for (f = 0; f < 50u; f++) {
+		for (i = 0; i < fr; i++)
+			truth[i] = (int16_t)voiced((double)(f * fr + i) / rate, f0);
+		if (f % 10u != 9u) {
+			fzn_conceal_heard(&c, truth, fr);
+			continue;
+		}
+		fzn_conceal_lost(&c, made, fr);
+		for (i = 0; i < fr; i++) {
+			made_err += ((double)made[i] - truth[i]) * ((double)made[i] - truth[i]);
+			silent_err += (double)truth[i] * truth[i];
+		}
+	}
+	return made_err / silent_err;
+}
+
+static void test_a_lost_frame_concealed(void)
+{
+	static fzn_conceal_t c;
+	int16_t out[FZN_CONCEAL_FRAME_MAX], in[FZN_CONCEAL_FRAME_MAX];
+	size_t i, f;
+	int loud = 0, quiet = 1, step = 0;
+
+	CHECK(concealed_error(8000u, 137.0) < 0.1 && concealed_error(8000u, 210.5) < 0.1
+	              && concealed_error(48000u, 95.0) < 0.1,
+	      "a lost frame of a voiced sound was not made up within a tenth of silence's error");
+	CHECK(fzn_conceal_init(&c, 7999u) == -1 && fzn_conceal_init(&c, 48001u) == -1, "a rate outside was taken");
+	/* NOTHING HEARD YET: silence. */
+	(void)fzn_conceal_init(&c, 8000u);
+	memset(out, 1, sizeof(out));
+	fzn_conceal_lost(&c, out, 160u);
+	for (i = 0; i < 160u; i++)
+		loud |= out[i] != 0;
+	CHECK(!loud, "a frame lost before anything was heard was not silence");
+	/* PAST 60 MS, silence; and the join back no step larger than the sound's own. */
+	for (f = 0; f < 4u; f++) {
+		for (i = 0; i < 160u; i++)
+			in[i] = (int16_t)voiced((double)(f * 160u + i) / 8000.0, 137.0);
+		fzn_conceal_heard(&c, in, 160u);
+	}
+	{
+		double first = 0.0, second = 0.0;
+
+		fzn_conceal_lost(&c, out, 160u);
+		for (i = 0; i < 160u; i++)
+			first += (double)out[i] * out[i];
+		fzn_conceal_lost(&c, out, 160u);
+		for (i = 0; i < 160u; i++)
+			second += (double)out[i] * out[i];
+		CHECK(first > 0.0 && second < 0.8 * first, "a second frame made up was not quieter than the first");
+	}
+	for (f = 0; f < 2u; f++)
+		fzn_conceal_lost(&c, out, 160u);
+	for (i = 0; i < 160u; i++)
+		quiet &= out[i] == 0;
+	CHECK(quiet, "a fourth lost frame, past 60 ms, was not silence");
+	/* ANOTHER SOUND COMING BACK -- another pitch -- crossfaded from what was
+	 * made up: its first sample is no further from the last made up than
+	 * the made-up sound moves in a sample, give or take. */
+	(void)fzn_conceal_init(&c, 8000u);
+	for (f = 0; f < 4u; f++) {
+		for (i = 0; i < 160u; i++)
+			in[i] = (int16_t)voiced((double)(f * 160u + i) / 8000.0, 137.0);
+		fzn_conceal_heard(&c, in, 160u);
+	}
+	fzn_conceal_lost(&c, out, 160u);
+	for (i = 0; i < 160u; i++)
+		in[i] = (int16_t)voiced((double)i / 8000.0 + 0.0031, 301.0);
+	{
+		const int16_t last = out[159];
+		int moves = 0;
+
+		for (i = 1; i < 160u; i++)
+			moves = abs((int)out[i] - (int)out[i - 1u]) > moves ? abs((int)out[i] - (int)out[i - 1u]) : moves;
+		fzn_conceal_heard(&c, in, 160u);
+		step = abs((int)in[0] - (int)last) - 2 * moves;
+	}
+	CHECK(step <= 0, "another sound coming back after a made-up frame stepped from it");
+}
+
 int main(void)
 {
 	static fzn_jitter_t j;
@@ -200,6 +306,7 @@ int main(void)
 	}
 
 	test_held_to_a_target();
+	test_a_lost_frame_concealed();
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {
