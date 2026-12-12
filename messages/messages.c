@@ -2500,6 +2500,29 @@ int fzn_messages_held(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 	return 0;
 }
 
+/* NOT A LINE OF ITS OWN, to count unread: an unsend, a reaction or an edit,
+ * each of which a client folds into the line it names -- counted, a line
+ * edited once read as two unread (fuzzypickles, 2026-12-12). Listed all the
+ * same, but an unsend, for the clients to fold. Told from the index by its
+ * length first: every one is at least FOLDED_MIN bytes, a reaction's and an
+ * edit's head; a longer line's row is read to be sure. */
+#define FOLDED_MIN (FZN_MESSAGE_EDIT_HEAD_LEN < 10u + 2u * FZN_MESSAGE_ID_LEN \
+                        ? FZN_MESSAGE_EDIT_HEAD_LEN                         \
+                        : 10u + 2u * FZN_MESSAGE_ID_LEN)
+static int folded(const fzn_messages_t *m, const entry_t *e)
+{
+	static uint8_t buf[STORED_MAX];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t at = 0, n = 0;
+	stored_t s;
+
+	if (e->size < FOLDED_MIN || !stored_load(m, e->device, e->seq, buf, &s) || !s.opened)
+		return 0;
+	return fzn_message_unsend_parse((const char *)s.text, s.text_len, id)
+	       || fzn_message_reaction_parse((const char *)s.text, s.text_len, id, &at, &n)
+	       || fzn_message_edit_parse((const char *)s.text, s.text_len, id, &at);
+}
+
 fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
                                        const uint8_t contact[FZN_PUBKEY_LEN], size_t *count,
                                        int *more)
@@ -2529,7 +2552,7 @@ fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
 			return FZN_MESSAGES_OK;
 		}
 		see(&n_seen, e.direction, contact, e.id);
-		if (e.direction == FZN_MESSAGE_IN && !hidden(m, &e))
+		if (e.direction == FZN_MESSAGE_IN && !folded(m, &e))
 			(*count)++;
 	}
 	return FZN_MESSAGES_OK;

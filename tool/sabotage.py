@@ -24896,6 +24896,20 @@ SABOTAGES = [
 		"live_node_cli i only: a muted group is listed without its name -- sec 1777",
 	),
 	(
+		"unread-counts-folded",
+		"messages/messages.c",
+		"\t\tif (e.direction == FZN_MESSAGE_IN && !folded(m, &e))\n",
+		"\t\tif (e.direction == FZN_MESSAGE_IN && !hidden(m, &e))\n",
+		"a reaction or an edit that came in is counted unread as a line of its own -- sec 1787",
+	),
+	(
+		"unread-long-line-folded",
+		"messages/messages.c",
+		"\tif (e->size < FOLDED_MIN || !stored_load(m, e->device, e->seq, buf, &s) || !s.opened)\n\t\treturn 0;\n",
+		"\tif (e->size >= FOLDED_MIN)\n\t\treturn 1;\n",
+		"every line as long as an edit's head is left out of the unread count -- sec 1787",
+	),
+	(
 		"list-typing-unsaid",
 		"gui/conversations_view.cpp",
 		"\t\tif (!is_group && typing.contains(key))\n",

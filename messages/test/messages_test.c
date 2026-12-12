@@ -2011,6 +2011,26 @@ static void test_a_line_taken_back(void)
 		              && fzn_messages_unread(&A.m, X, &unread, &more) == FZN_MESSAGES_OK && unread == 0u,
 		      "an unsend that came in was listed as a line, or counted unread");
 		CHECK(list(&A, NULL, 0u, 4u) && count == 3u, "an unsend was listed among everyone's lines");
+		/* NOR A REACTION OR AN EDIT that came in (fuzzypickles, 2026-12-12):
+		 * listed, for a client to fold into the line they name, and never
+		 * counted as lines of their own. A line as long as they are is. */
+		id_of(id, 2u);
+		n = fzn_message_reaction_write(id, "ok", 2u, text, sizeof(text));
+		id_of(id, 10u);
+		CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + 1u, text, n) == FZN_MESSAGES_OK,
+		      "fixture: a reaction came in");
+		id_of(id, 2u);
+		n = fzn_message_edit_write(id, "fine, then", 10u, text, sizeof(text));
+		id_of(id, 11u);
+		CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + 2u, text, n) == FZN_MESSAGES_OK
+		              && list(&A, X, 0u, 8u) && count == 5u
+		              && fzn_messages_unread(&A.m, X, &unread, &more) == FZN_MESSAGES_OK && unread == 0u,
+		      "a reaction or an edit that came in was counted unread as a line, or not listed");
+		id_of(id, 12u);
+		CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + 3u,
+		                         "a line as long as an edit's head, and no edit at all", 52u) == FZN_MESSAGES_OK
+		              && fzn_messages_unread(&A.m, X, &unread, &more) == FZN_MESSAGES_OK && unread == 1u,
+		      "a long line that came in was not counted unread");
 	}
 }
 

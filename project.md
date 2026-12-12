@@ -89024,3 +89024,27 @@ each of the eight orientations; a PNG, a file cut in half and one cut in
 its header refused; stray bytes before the frame marker drawn; CMYK
 refused for its colours; 600 scans more refused. Sabotage: six entries.
 `client-link-check` links the whole archive with the picture flags.
+
+## 1787. An edit and a reaction are not counted unread, 2026-12-12 {#unread-folded}
+
+Status:  settled 2026-12-12
+Decides: unread-folded
+
+**Reported by fuzzypickles** (inbox 20261212T1126Z), checking edits (sec
+1783) on two phones: a line edited once showed a badge of 2. `list message
+unread` (sec 1084) counted every line that came in, and an edit and a
+reaction are lines in the store, which every client folds into the line
+they name; only an unsend was left out, by `hidden()`, which also keeps it
+from the listings.
+
+**Now the count leaves out an unsend, a reaction and an edit**
+(`folded()`, `messages/messages.c`), in a contact's conversation and a
+group's alike, both being counted by `fzn_messages_unread`. They are still
+listed -- clients read them to fold them. Told from the index by length
+first: a row is read only for a line at least as long as their shortest
+head, 42 bytes, and only among the unread, the count stopping at the read
+position. A read position at an edit's id reads, as at any line's, as
+everything before it read.
+
+**Tests:** `messages_test` (a reaction and an edit that came in listed and
+not counted; a line as long, plain, counted). Sabotage: two entries.
