@@ -333,7 +333,7 @@ static inline uint8_t *fzn_call_frame_media_ptr(situ_view_t view)
 static inline uint32_t fzn_call_frame_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (view.limit < 15u ? 15u : view.limit);
+	extent = situ_add_sat_u32(extent, (view.limit < 15u ? 15u : view.limit));
 	return extent;
 }
 
@@ -463,7 +463,7 @@ static inline uint8_t *fzn_call_whole_media_ptr(situ_view_t view)
 static inline uint32_t fzn_call_whole_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (view.limit < 11u ? 11u : view.limit);
+	extent = situ_add_sat_u32(extent, (view.limit < 11u ? 11u : view.limit));
 	return extent;
 }
 
@@ -872,7 +872,7 @@ static inline uint32_t fzn_call_ended_row_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 1u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	return extent;
 }
 
@@ -1021,7 +1021,7 @@ static inline uint32_t fzn_call_history_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 1u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	return extent;
 }
 

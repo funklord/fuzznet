@@ -400,7 +400,7 @@ static inline uint32_t fzn_json_members_extent_at(situ_view_t view, uint32_t dep
 	if (depth >= 65u) {
 		return view.limit;	/* `[depth]`/`[limit]`: the rest (26.1127) */
 	}
-	extent = extent + (fzn_json_members_entries_span_at(view, depth));
+	extent = situ_add_sat_u32(extent, (fzn_json_members_entries_span_at(view, depth)));
 	return extent;
 }
 
@@ -664,13 +664,16 @@ static inline uint8_t *fzn_json_object_next_ptr(situ_view_t view)
 {
 	return (uint8_t *)(situ_base(view) + fzn_json_object_next_offset(view));
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_json_object_next_set(situ_view_t view, uint8_t value)
 {
-	if (situ_in_bounds(view, fzn_json_object_next_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_json_object_next_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u && (((uint64_t)value >> 0) & 0xFFu) != 0x09u && (((uint64_t)value >> 0) & 0xFFu) != 0x0Du && (((uint64_t)value >> 0) & 0xFFu) != 0x0Au) {
 		((situ_base(view) + fzn_json_object_next_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -789,8 +792,8 @@ static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t dept
 	if (!situ_in_bounds(view, 0u, 1u)) {
 		return 1u;	/* the lengths below are not here to read */
 	}
-	extent = extent + (fzn_json_object_next_stride(view));
-	extent = extent + ((fzn_json_object_next_get(view) == 125u ? 1u : (fzn_json_object_body_as_members_extent_at(view, depth))));
+	extent = situ_add_sat_u32(extent, (fzn_json_object_next_stride(view)));
+	extent = situ_add_sat_u32(extent, ((fzn_json_object_next_get(view) == 125u ? 1u : (fzn_json_object_body_as_members_extent_at(view, depth)))));
 	return extent;
 }
 
@@ -1096,13 +1099,16 @@ static inline fzn_json_after_element_t fzn_json_element_sep_get_from(situ_view_t
 		? (fzn_json_after_element_t)((uint8_t)((situ_base(view) + at))[0u])
 		: (fzn_json_after_element_t)0;
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_json_element_sep_set(situ_view_t view, fzn_json_after_element_t value)
 {
-	if (situ_in_bounds(view, fzn_json_element_sep_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_json_element_sep_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u && (((uint64_t)value >> 0) & 0xFFu) != 0x09u && (((uint64_t)value >> 0) & 0xFFu) != 0x0Du && (((uint64_t)value >> 0) & 0xFFu) != 0x0Au) {
 		((situ_base(view) + fzn_json_element_sep_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -1141,11 +1147,11 @@ static inline uint32_t fzn_json_element_extent_marked_at(situ_view_t view, uint3
 		return view.limit;	/* `[depth]`/`[limit]`: the rest (26.1127) */
 	}
 	term = fzn_json_element_held_extent_from_at(view, at, depth);
-	extent = extent + term;
+	extent = situ_add_sat_u32(extent, term);
 	at = situ_advance_u32(at, term, view.limit);
 	marks[0] = situ_advance_u32(at, fzn_json_element_sep_lead_from(view, at), view.limit);
 	term = fzn_json_element_sep_stride_from(view, at);
-	extent = extent + term;
+	extent = situ_add_sat_u32(extent, term);
 	at = situ_advance_u32(at, term, view.limit);
 	return extent;
 }
@@ -1528,7 +1534,7 @@ static inline uint32_t fzn_json_elements_extent_at(situ_view_t view, uint32_t de
 	if (depth >= 65u) {
 		return view.limit;	/* `[depth]`/`[limit]`: the rest (26.1127) */
 	}
-	extent = extent + (fzn_json_elements_entries_span_at(view, depth));
+	extent = situ_add_sat_u32(extent, (fzn_json_elements_entries_span_at(view, depth)));
 	return extent;
 }
 
@@ -1792,13 +1798,16 @@ static inline uint8_t *fzn_json_array_next_ptr(situ_view_t view)
 {
 	return (uint8_t *)(situ_base(view) + fzn_json_array_next_offset(view));
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_json_array_next_set(situ_view_t view, uint8_t value)
 {
-	if (situ_in_bounds(view, fzn_json_array_next_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_json_array_next_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u && (((uint64_t)value >> 0) & 0xFFu) != 0x09u && (((uint64_t)value >> 0) & 0xFFu) != 0x0Du && (((uint64_t)value >> 0) & 0xFFu) != 0x0Au) {
 		((situ_base(view) + fzn_json_array_next_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -1911,8 +1920,8 @@ static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth
 	if (!situ_in_bounds(view, 0u, 1u)) {
 		return 1u;	/* the lengths below are not here to read */
 	}
-	extent = extent + (fzn_json_array_next_stride(view));
-	extent = extent + ((fzn_json_array_next_get(view) == 93u ? 1u : (fzn_json_array_body_as_elements_extent_at(view, depth))));
+	extent = situ_add_sat_u32(extent, (fzn_json_array_next_stride(view)));
+	extent = situ_add_sat_u32(extent, ((fzn_json_array_next_get(view) == 93u ? 1u : (fzn_json_array_body_as_elements_extent_at(view, depth)))));
 	return extent;
 }
 
@@ -2214,7 +2223,7 @@ static inline uint32_t fzn_json_text_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 1u;
-	extent = extent + (fzn_json_text_chars_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_json_text_chars_span(view)));
 	return extent;
 }
 
@@ -2640,7 +2649,7 @@ static inline int32_t fzn_json_number_value_exponent(situ_view_t view)
 static inline uint32_t fzn_json_number_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (fzn_json_number_value_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_json_number_value_span(view)));
 	return extent;
 }
 
@@ -2785,13 +2794,16 @@ static inline uint8_t *fzn_json_value_kind_ptr(situ_view_t view)
 {
 	return (uint8_t *)(situ_base(view) + fzn_json_value_kind_offset(view));
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_json_value_kind_set(situ_view_t view, uint8_t value)
 {
-	if (situ_in_bounds(view, fzn_json_value_kind_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_json_value_kind_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u && (((uint64_t)value >> 0) & 0xFFu) != 0x09u && (((uint64_t)value >> 0) & 0xFFu) != 0x0Du && (((uint64_t)value >> 0) & 0xFFu) != 0x0Au) {
 		((situ_base(view) + fzn_json_value_kind_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -3076,8 +3088,8 @@ static inline uint32_t fzn_json_value_extent_at(situ_view_t view, uint32_t depth
 	if (depth >= 65u) {
 		return view.limit;	/* `[depth]`/`[limit]`: the rest (26.1127) */
 	}
-	extent = extent + (fzn_json_value_kind_stride(view));
-	extent = extent + ((fzn_json_value_kind_get(view) == 123u ? (fzn_json_value_body_as_object_extent_at(view, depth)) : (fzn_json_value_kind_get(view) == 91u ? (fzn_json_value_body_as_array_extent_at(view, depth)) : (fzn_json_value_kind_get(view) == 34u ? (fzn_json_value_body_as_string_extent(view)) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (fzn_json_value_body_as_number_extent(view)))))))));
+	extent = situ_add_sat_u32(extent, (fzn_json_value_kind_stride(view)));
+	extent = situ_add_sat_u32(extent, ((fzn_json_value_kind_get(view) == 123u ? (fzn_json_value_body_as_object_extent_at(view, depth)) : (fzn_json_value_kind_get(view) == 91u ? (fzn_json_value_body_as_array_extent_at(view, depth)) : (fzn_json_value_kind_get(view) == 34u ? (fzn_json_value_body_as_string_extent(view)) : (fzn_json_value_kind_get(view) == 116u ? 4u : (fzn_json_value_kind_get(view) == 102u ? 5u : (fzn_json_value_kind_get(view) == 110u ? 4u : (fzn_json_value_body_as_number_extent(view))))))))));
 	return extent;
 }
 
@@ -3386,13 +3398,16 @@ static inline uint8_t *fzn_json_member_open_ptr(situ_view_t view)
 {
 	return (uint8_t *)(situ_base(view) + fzn_json_member_open_offset(view));
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_json_member_open_set(situ_view_t view, uint8_t value)
 {
-	if (situ_in_bounds(view, fzn_json_member_open_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_json_member_open_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u && (((uint64_t)value >> 0) & 0xFFu) != 0x09u && (((uint64_t)value >> 0) & 0xFFu) != 0x0Du && (((uint64_t)value >> 0) & 0xFFu) != 0x0Au) {
 		((situ_base(view) + fzn_json_member_open_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -3558,13 +3573,16 @@ static inline uint8_t *fzn_json_member_colon_ptr(situ_view_t view)
 {
 	return (uint8_t *)(situ_base(view) + fzn_json_member_colon_offset(view));
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_json_member_colon_set(situ_view_t view, uint8_t value)
 {
-	if (situ_in_bounds(view, fzn_json_member_colon_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_json_member_colon_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u && (((uint64_t)value >> 0) & 0xFFu) != 0x09u && (((uint64_t)value >> 0) & 0xFFu) != 0x0Du && (((uint64_t)value >> 0) & 0xFFu) != 0x0Au) {
 		((situ_base(view) + fzn_json_member_colon_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -3701,13 +3719,16 @@ static inline fzn_json_after_member_t fzn_json_member_sep_get_from(situ_view_t v
 		? (fzn_json_after_member_t)((uint8_t)((situ_base(view) + at))[0u])
 		: (fzn_json_after_member_t)0;
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_json_member_sep_set(situ_view_t view, fzn_json_after_member_t value)
 {
-	if (situ_in_bounds(view, fzn_json_member_sep_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_json_member_sep_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u && (((uint64_t)value >> 0) & 0xFFu) != 0x09u && (((uint64_t)value >> 0) & 0xFFu) != 0x0Du && (((uint64_t)value >> 0) & 0xFFu) != 0x0Au) {
 		((situ_base(view) + fzn_json_member_sep_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -3746,20 +3767,20 @@ static inline uint32_t fzn_json_member_extent_marked_at(situ_view_t view, uint32
 		return view.limit;	/* `[depth]`/`[limit]`: the rest (26.1127) */
 	}
 	term = fzn_json_member_open_stride_from(view, at);
-	extent = extent + term;
+	extent = situ_add_sat_u32(extent, term);
 	at = situ_advance_u32(at, term, view.limit);
 	term = fzn_json_member_key_span_from(view, at);
-	extent = extent + term;
+	extent = situ_add_sat_u32(extent, term);
 	at = situ_advance_u32(at, term, view.limit);
 	term = fzn_json_member_colon_stride_from(view, at);
-	extent = extent + term;
+	extent = situ_add_sat_u32(extent, term);
 	at = situ_advance_u32(at, term, view.limit);
 	term = fzn_json_member_held_extent_from_at(view, at, depth);
-	extent = extent + term;
+	extent = situ_add_sat_u32(extent, term);
 	at = situ_advance_u32(at, term, view.limit);
 	marks[0] = situ_advance_u32(at, fzn_json_member_sep_lead_from(view, at), view.limit);
 	term = fzn_json_member_sep_stride_from(view, at);
-	extent = extent + term;
+	extent = situ_add_sat_u32(extent, term);
 	at = situ_advance_u32(at, term, view.limit);
 	return extent;
 }

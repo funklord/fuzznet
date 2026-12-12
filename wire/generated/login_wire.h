@@ -216,8 +216,8 @@ static inline uint32_t fzn_login_wire_password_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 2u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_password_password_len_get(view))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_password_password_len_get(view)))));
 	return extent;
 }
 
@@ -689,10 +689,10 @@ static inline uint32_t fzn_login_wire_challenge_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 4u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_challenge_form_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_challenge_challenge_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_challenge_answer_len_get(view))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_challenge_form_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_challenge_challenge_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_challenge_answer_len_get(view)))));
 	return extent;
 }
 
@@ -1093,8 +1093,8 @@ static inline uint32_t fzn_login_wire_question_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 2u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
-	extent = extent + ((fzn_login_wire_question_method_get(view) == 1u ? (fzn_login_wire_question_by_password_extent(view)) : (fzn_login_wire_question_method_get(view) == 2u ? 32u : (fzn_login_wire_question_method_get(view) == 3u ? 32u : (fzn_login_wire_question_method_get(view) == 4u ? (fzn_login_wire_question_by_challenge_extent(view)) : 0u)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((fzn_login_wire_question_method_get(view) == 1u ? (fzn_login_wire_question_by_password_extent(view)) : (fzn_login_wire_question_method_get(view) == 2u ? 32u : (fzn_login_wire_question_method_get(view) == 3u ? 32u : (fzn_login_wire_question_method_get(view) == 4u ? (fzn_login_wire_question_by_challenge_extent(view)) : 0u))))));
 	return extent;
 }
 
@@ -1578,10 +1578,10 @@ static inline uint32_t fzn_login_wire_admit_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 36u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_admit_source_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_admit_attributes_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_admit_proof_len_get(view))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_admit_source_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_admit_attributes_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_login_wire_admit_proof_len_get(view)))));
 	return extent;
 }
 
@@ -1828,7 +1828,7 @@ static inline uint32_t fzn_login_wire_refuse_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 33u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	return extent;
 }
 

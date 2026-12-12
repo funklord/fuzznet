@@ -505,7 +505,7 @@ static inline uint32_t fzn_routing_record_fzn_routing_entry_extent(situ_view_t v
 	}
 
 	uint32_t extent = 5u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	return extent;
 }
 

@@ -623,7 +623,7 @@ static inline uint32_t fzn_exchange_wire_fzn_exchange_record_extent(situ_view_t 
 	}
 
 	uint32_t extent = 2u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u)))));
 	return extent;
 }
 

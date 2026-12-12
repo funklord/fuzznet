@@ -300,7 +300,7 @@ static inline uint32_t fzn_permit_numeric_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 1u;
-	extent = extent + (fzn_permit_numeric_id_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_numeric_id_span(view)));
 	return extent;
 }
 
@@ -488,7 +488,7 @@ static inline int fzn_permit_text_name_text_eq(situ_view_t view, const uint8_t *
 static inline uint32_t fzn_permit_text_name_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (fzn_permit_text_name_text_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_text_name_text_span(view)));
 	return extent;
 }
 
@@ -689,7 +689,7 @@ static inline situ_err_t fzn_permit_target_body_text_view(situ_view_t view, situ
 static inline uint32_t fzn_permit_target_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (((situ_in_bounds(view, 0u, 1u) ? fzn_permit_target_first_get(view) : 0u) == 35u ? (fzn_permit_target_body_id_extent(view)) : (fzn_permit_target_body_text_extent(view))));
+	extent = situ_add_sat_u32(extent, (((situ_in_bounds(view, 0u, 1u) ? fzn_permit_target_first_get(view) : 0u) == 35u ? (fzn_permit_target_body_id_extent(view)) : (fzn_permit_target_body_text_extent(view)))));
 	return extent;
 }
 
@@ -887,7 +887,7 @@ static inline uint32_t fzn_permit_group_target_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 1u;
-	extent = extent + (fzn_permit_group_target_who_extent(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_group_target_who_extent(view)));
 	return extent;
 }
 
@@ -1094,7 +1094,7 @@ static inline situ_err_t fzn_permit_local_target_body_user_view(situ_view_t view
 static inline uint32_t fzn_permit_local_target_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (((situ_in_bounds(view, 0u, 1u) ? fzn_permit_local_target_first_get(view) : 0u) == 64u ? (fzn_permit_local_target_body_group_extent(view)) : (fzn_permit_local_target_body_user_extent(view))));
+	extent = situ_add_sat_u32(extent, (((situ_in_bounds(view, 0u, 1u) ? fzn_permit_local_target_first_get(view) : 0u) == 64u ? (fzn_permit_local_target_body_group_extent(view)) : (fzn_permit_local_target_body_user_extent(view)))));
 	return extent;
 }
 
@@ -1380,8 +1380,8 @@ static inline uint32_t fzn_permit_local_grant_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 6u;
-	extent = extent + (fzn_permit_local_grant_who_extent(view));
-	extent = extent + (fzn_permit_local_grant_rights_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_local_grant_who_extent(view)));
+	extent = situ_add_sat_u32(extent, (fzn_permit_local_grant_rights_span(view)));
 	return extent;
 }
 
@@ -1670,8 +1670,8 @@ static inline uint32_t fzn_permit_group_grant_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 6u;
-	extent = extent + (fzn_permit_group_grant_who_extent(view));
-	extent = extent + (fzn_permit_group_grant_rights_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_group_grant_who_extent(view)));
+	extent = situ_add_sat_u32(extent, (fzn_permit_group_grant_rights_span(view)));
 	return extent;
 }
 
@@ -1960,8 +1960,8 @@ static inline uint32_t fzn_permit_user_grant_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 5u;
-	extent = extent + (fzn_permit_user_grant_who_extent(view));
-	extent = extent + (fzn_permit_user_grant_rights_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_user_grant_who_extent(view)));
+	extent = situ_add_sat_u32(extent, (fzn_permit_user_grant_rights_span(view)));
 	return extent;
 }
 
@@ -2139,13 +2139,16 @@ static inline uint8_t *fzn_permit_grant_kind_ptr(situ_view_t view)
 {
 	return (uint8_t *)(situ_base(view) + fzn_permit_grant_kind_offset(view));
 }
+/* Writes nothing for a value whose first byte its reader skips:
+ * the reader would pass over it and read the next byte as this
+ * member (26.1432). */
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
 static inline void fzn_permit_grant_kind_set(situ_view_t view, uint8_t value)
 {
-	if (situ_in_bounds(view, fzn_permit_grant_kind_offset(view), 1u)) {
+	if (situ_in_bounds(view, fzn_permit_grant_kind_offset(view), 1u) && (((uint64_t)value >> 0) & 0xFFu) != 0x20u) {
 		((situ_base(view) + fzn_permit_grant_kind_offset(view)))[0u] = (uint8_t)value;
 	}
 }
@@ -2389,8 +2392,8 @@ static inline situ_err_t fzn_permit_grant_body_user_view(situ_view_t view, situ_
 static inline uint32_t fzn_permit_grant_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (fzn_permit_grant_kind_stride(view));
-	extent = extent + ((fzn_permit_grant_kind_get(view) == 97u ? (fzn_permit_grant_body_anyone_span(view)) : (fzn_permit_grant_kind_get(view) == 108u ? (fzn_permit_grant_body_local_extent(view)) : (fzn_permit_grant_kind_get(view) == 103u ? (fzn_permit_grant_body_group_extent(view)) : (fzn_permit_grant_kind_get(view) == 117u ? (fzn_permit_grant_body_user_extent(view)) : 0u)))));
+	extent = situ_add_sat_u32(extent, (fzn_permit_grant_kind_stride(view)));
+	extent = situ_add_sat_u32(extent, ((fzn_permit_grant_kind_get(view) == 97u ? (fzn_permit_grant_body_anyone_span(view)) : (fzn_permit_grant_kind_get(view) == 108u ? (fzn_permit_grant_body_local_extent(view)) : (fzn_permit_grant_kind_get(view) == 103u ? (fzn_permit_grant_body_group_extent(view)) : (fzn_permit_grant_kind_get(view) == 117u ? (fzn_permit_grant_body_user_extent(view)) : 0u))))));
 	return extent;
 }
 
@@ -2883,7 +2886,7 @@ static inline uint32_t fzn_permit_host_rule_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 5u;
-	extent = extent + (fzn_permit_host_rule_key_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_host_rule_key_span(view)));
 	return extent;
 }
 
@@ -3114,7 +3117,7 @@ static inline situ_err_t fzn_permit_rule_body_word_ptr(situ_view_t view, const u
 static inline uint32_t fzn_permit_rule_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (((situ_in_bounds(view, 0u, 1u) ? fzn_permit_rule_kind_get(view) : 0u) == 104u ? (fzn_permit_rule_body_host_extent(view)) : (fzn_permit_rule_body_word_span(view))));
+	extent = situ_add_sat_u32(extent, (((situ_in_bounds(view, 0u, 1u) ? fzn_permit_rule_kind_get(view) : 0u) == 104u ? (fzn_permit_rule_body_host_extent(view)) : (fzn_permit_rule_body_word_span(view)))));
 	return extent;
 }
 
@@ -3571,7 +3574,7 @@ static inline int fzn_permit_group_name_name_eq(situ_view_t view, const uint8_t 
 static inline uint32_t fzn_permit_group_name_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (fzn_permit_group_name_name_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_permit_group_name_name_span(view)));
 	return extent;
 }
 

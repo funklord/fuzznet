@@ -1,4 +1,4 @@
-/* Vendored from situ's runtime/c/ at d93b0d28, unmodified below this
+/* Vendored from situ's runtime/c/ at a4968863, unmodified below this
  * comment. `make schema SITU_DIR=...` re-copies both files and refuses on
  * drift, so this cannot quietly diverge.
  *
@@ -898,6 +898,18 @@ static inline uint32_t situ_nonneg_u32(int64_t value)
 	 * rather than past the frame: the exact failure the bound was added to
 	 * prevent, one step further along. */
 	return value > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)value;
+}
+
+/* An extent's running sum, saturating rather than wrapping (26.1445).
+ *
+ * `situ_nonneg_u32` saturates a length at `UINT32_MAX` so that it reads as
+ * past any frame, and `extent + term` then wrapped it back: a nested struct
+ * of six fixed bytes and a run of `size * 4` with a huge `size` measured 5,
+ * and fitted -- where Rust and Python, which sum wider, said it did not.
+ */
+static inline uint32_t situ_add_sat_u32(uint32_t a, uint32_t b)
+{
+	return b > UINT32_MAX - a ? UINT32_MAX : a + b;
 }
 
 /* A value a parent hands a `parameter`, held to what the parameter can hold.

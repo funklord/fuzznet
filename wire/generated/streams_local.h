@@ -356,7 +356,7 @@ static inline uint32_t fzn_streams_local_location_row_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 80u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[79u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[79u]))));
 	return extent;
 }
 
@@ -632,7 +632,7 @@ static inline uint32_t fzn_streams_local_status_row_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 44u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[43u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[43u]))));
 	return extent;
 }
 

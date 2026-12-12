@@ -822,7 +822,7 @@ static inline uint32_t fzn_reach_local_leg_row_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 123u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	return extent;
 }
 

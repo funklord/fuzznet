@@ -121,7 +121,7 @@ static inline uint32_t fzn_search_wire_store_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 1u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	return extent;
 }
 
@@ -1169,13 +1169,13 @@ static inline uint32_t fzn_search_wire_ask_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 39u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
-	extent = extent + (fzn_search_wire_ask_stores_span(view));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_after_store_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_after_key_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_filter_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_within_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_exclude_len_get(view))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	extent = situ_add_sat_u32(extent, (fzn_search_wire_ask_stores_span(view)));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_after_store_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_after_key_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_filter_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_within_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_ask_exclude_len_get(view)))));
 	return extent;
 }
 
@@ -2057,9 +2057,9 @@ static inline uint32_t fzn_search_wire_hit_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 14u;
-	extent = extent + (fzn_search_wire_hit_store_extent(view));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_hit_key_len_get(view))));
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_hit_snippet_len_get(view))));
+	extent = situ_add_sat_u32(extent, (fzn_search_wire_hit_store_extent(view)));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_hit_key_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_search_wire_hit_snippet_len_get(view)))));
 	return extent;
 }
 
@@ -2448,7 +2448,7 @@ static inline uint32_t fzn_search_wire_answer_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 3u;
-	extent = extent + (fzn_search_wire_answer_hits_span(view));
+	extent = situ_add_sat_u32(extent, (fzn_search_wire_answer_hits_span(view)));
 	return extent;
 }
 

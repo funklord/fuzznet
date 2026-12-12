@@ -153,7 +153,7 @@ static inline uint32_t fzn_rrpc_local_call_extent(situ_view_t view)
 	}
 
 	uint32_t extent = 1u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	if (extent < view.limit) {
 		extent = view.limit;
 	}
@@ -243,7 +243,7 @@ static inline uint8_t *fzn_rrpc_local_part_bytes_ptr(situ_view_t view)
 static inline uint32_t fzn_rrpc_local_part_extent(situ_view_t view)
 {
 	uint32_t extent = 0u;
-	extent = extent + (view.limit);
+	extent = situ_add_sat_u32(extent, (view.limit));
 	return extent;
 }
 

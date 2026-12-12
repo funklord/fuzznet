@@ -716,7 +716,7 @@ static inline uint32_t fzn_contact_devices_wire_fzn_contact_devices_listed_exten
 	}
 
 	uint32_t extent = 2u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u)))));
 	return extent;
 }
 
@@ -1723,8 +1723,8 @@ static inline uint32_t fzn_contact_devices_wire_fzn_contact_estate_item_extent(s
 	}
 
 	uint32_t extent = 4u;
-	extent = extent + ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 1u))));
-	extent = extent + (situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get(view)) * 179));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 1u)))));
+	extent = situ_add_sat_u32(extent, (situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_estate_item_hop_count_get(view)) * 179)));
 	return extent;
 }
 
@@ -1921,7 +1921,7 @@ static inline uint32_t fzn_contact_devices_wire_fzn_contact_estate_listed_extent
 	}
 
 	uint32_t extent = 2u;
-	extent = extent + (fzn_contact_devices_wire_fzn_contact_estate_listed_item_extent(view));
+	extent = situ_add_sat_u32(extent, (fzn_contact_devices_wire_fzn_contact_estate_listed_item_extent(view)));
 	return extent;
 }
 
@@ -2577,7 +2577,7 @@ static inline uint32_t fzn_contact_devices_wire_fzn_contact_estate_row_extent(si
 	}
 
 	uint32_t extent = 34u;
-	extent = extent + (situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_estate_row_len_get(view)) - 32));
+	extent = situ_add_sat_u32(extent, (situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_estate_row_len_get(view)) - 32)));
 	return extent;
 }
 
@@ -3229,7 +3229,7 @@ static inline uint32_t fzn_contact_devices_wire_fzn_contact_act_listed_extent(si
 	}
 
 	uint32_t extent = 3u;
-	extent = extent + (situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_act_listed_len_get(view)) - 1));
+	extent = situ_add_sat_u32(extent, (situ_nonneg_u32(situ_leaf_u64(fzn_contact_devices_wire_fzn_contact_act_listed_len_get(view)) - 1)));
 	return extent;
 }
 
