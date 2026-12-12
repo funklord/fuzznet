@@ -116,12 +116,6 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
-- **Typing indicators wait on the holder's default** (2026-12-12): a
-  line now has replies, reactions, unsend and edits (secs 1282, 1284,
-  1783); "is typing" is the remaining common one. It tells others what a
-  person is doing, as unsend reaches into their store, so whether it is
-  on unless chosen is the holder's, as unsend's off was. Best guess
-  Signal's: a reciprocal setting, on.
 - **A picture line drawn in a terminal waits on a JPEG decoder** (fuzzypickles,
   2026-12-11): `term/` decodes PNG alone (sec 1587), and a phone's photograph is
   JPEG. Which decoder is the holder's, as miniz was: the system's libjpeg-turbo,
@@ -88896,3 +88890,73 @@ would have to bound the wait, and before the change it was whatever
 remained of a 60 s timed round -- 44 s once, as little as a few another
 time -- so a bound tight enough to catch the change's removal would also
 fail runs it should pass.
+
+## 1785. A contact told this user is typing, 2026-12-12 {#typing}
+
+Sec 0 held typing indicators for the holder's default, a line having
+replies, reactions, unsend and edits (secs 1282, 1284, 1783) and "is
+typing" the common one left. **The holder, 2026-12-12: on by default;
+"switching off typing indicators doesn't affect if others send typing
+indicators to you. Tit for tat in these things is silly, we simply decide
+what we send. And we can switch it off individually per user too."**
+
+Status:  settled 2026-12-12
+Decides: typing
+
+- **Said in a session, never kept**: `add typing KEY` from a client of
+  this user's (KEY a contact's root key) sends the contact's host TYPING
+  (`messages/deliver_wire.situ`, CMD MESSAGES, SUBCMD 37, one byte 1 or 0)
+  as a call's ring goes (sec 1020): `fzn_daemon_say`, no answer, nothing
+  journalled, nothing said again by the host. A word that finds no session
+  yet is lost and one is asked (`ok asked`); the client's next saying finds
+  it. `add typing KEY stopped` when the person stops short of sending.
+- **The client says it again every 10 s** (`FZN_RPC_TYPING_AGAIN_S`) while
+  the words change, and **the receiving host forgets it 15 s after the last
+  it heard** (`FZN_NODE_MESSAGES_TYPING_HEARD_S`), Signal's figures: a
+  STOPPED lost, or a sender gone, costs seconds. **A line from that contact
+  ends it** at once (`messages_contact`), so nobody is shown typing beside
+  the line they typed.
+- **Shown**: `event typing KEY` to local subscribers each time a contact
+  starts or stops, and `list typing [FROM]`, `ok TOTAL FROM KEY...`, paged as
+  `list muted` is. This user's own `add typing` tells its own clients
+  nothing, so `event typing` always means somebody else.
+- **Chosen, and only what this user sends**: `message/typing`, a flag, on
+  -- the holder's default -- for every conversation with no choice of its
+  own, and `message/typing/HEX` over it, three ways as sec 1269's read marks
+  (unset follows). Off, `add typing` answers `ok off` and nothing leaves.
+  **Nothing about what this user is shown depends on it**: a contact's
+  typing is shown here whatever this user sends -- the holder's word,
+  against Signal's reciprocal switch, which was the guess the question
+  carried.
+- **Between two, for now**: a group's conversation is not told. Its
+  members' hosts are not this host's contacts' hosts, and saying a word to
+  each in a session is the call-of-several hub's shape (sec 1022), a step
+  of its own.
+- **The window** (`conversation_view`): the box edited tells the open
+  contact, at most once in the 10 s -- asked once in that time even when
+  this user's choice is off, so the node is not asked at every key; the box
+  emptied, or another conversation opened, says stopped; a line sent says
+  nothing after it. "NAME is typing..." under the lines, from `list typing`,
+  looked at as the conversation opens, on the view's 2 s watch, and at once on `typing_event`, which a
+  host subscribed to `event typing` calls. A name two contacts share tells
+  neither (sec 893). **The command line**: `message-typing --to NAME`,
+  `message-typing-stop --to NAME`, `message-typing-list`.
+
+**Rejected:** a line (`fzn:typing/...`) through the journal, as replies
+and edits ride. Typing is gone in seconds and wrong a minute later; a line
+would be kept, synced to every device, counted unread and searched, and
+arrive after a round rather than at once. And keeping the receiver's
+choice reciprocal, as Signal does: the holder's word above.
+
+**Tests:** `messages_test` (the word both ways; a state past 1, a wrong
+length, another type refused; no room). `types_test` (37 among the
+SUBCMDs, and the read mark's 35 and 36, which it had not listed).
+`conversation_view_test` (told once as words begin and not at the next
+key; stopped when emptied and when another conversation opens; nothing
+after a line sent; asked once with the choice off; bob shown typing in
+his conversation alone -- as it opens, and not in uma's when looked at -- and not once he stops). `live_typing`, new, in
+`livecheck`: a typing seen at B 1.2 s after A first said it, B's
+subscriber told and A's not; stopped within 3 s; forgotten 15.0 s after
+the last saying; ended by the line; off sends nothing, one conversation
+pinned on over it and off under the default on holding; B's own off
+leaving A's typing shown. Sabotage: ten entries.

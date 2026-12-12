@@ -709,6 +709,32 @@ static void test_a_read_marks_text(void)
 	CHECK(!fzn_node_messages_read_mark_write(1u, text, 10u), "a read mark was written past its room");
 }
 
+/* THE TYPING WORD, sec 1785: both states written and read back; a word of
+ * another type, a state past 1, or a length not its own is none. */
+static void test_the_typing_word(void)
+{
+	uint8_t word[8];
+	int typing = -1;
+	size_t n = fzn_node_messages_typing_write(1, word, sizeof(word));
+
+	CHECK(n == FZN_NODE_MESSAGES_TYPING_LEN && word[0] == FZN_CMD_MESSAGES
+	              && word[1] == FZN_NODE_MESSAGES_TYPING && fzn_node_messages_typing_read(word, n, &typing)
+	              && typing == 1,
+	      "typing did not read back as typing");
+	n = fzn_node_messages_typing_write(0, word, sizeof(word));
+	CHECK(n == FZN_NODE_MESSAGES_TYPING_LEN && fzn_node_messages_typing_read(word, n, &typing) && typing == 0,
+	      "stopped did not read back as stopped");
+	word[2] = 2u;
+	CHECK(!fzn_node_messages_typing_read(word, n, &typing), "a typing state past 1 was taken");
+	word[2] = 1u;
+	CHECK(!fzn_node_messages_typing_read(word, n + 1u, &typing)
+	              && !fzn_node_messages_typing_read(word, n - 1u, &typing),
+	      "a typing word of the wrong length was taken");
+	word[1] = FZN_NODE_MESSAGES_READ;
+	CHECK(!fzn_node_messages_typing_read(word, n, &typing), "another word was taken for typing");
+	CHECK(!fzn_node_messages_typing_write(1, word, 2u), "a typing word was written past its room");
+}
+
 static void test_every_conversations_newest_line(void)
 {
 	static const char REF[] = "fzn:file/"
@@ -2865,6 +2891,7 @@ int main(void)
 	test_the_suite_can_tell_pass_from_fail();
 	test_the_verbs();
 	test_a_read_marks_text();
+	test_the_typing_word();
 	test_every_conversations_newest_line();
 	test_the_stickers_sent_lately();
 	test_the_verbs_need_the_user();

@@ -211,6 +211,56 @@ static void test_fzn_message_holding_holds(void **state)
 	situ_check_bytes(buf, vector_fzn_message_holding_holds, sizeof(buf));
 }
 
+/* fzn_message_typing / typing */
+static const uint8_t vector_fzn_message_typing_typing[FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED] = {
+	0x0A, 0x25, 0x01,
+};
+
+static void test_fzn_message_typing_typing(void **state)
+{
+	uint8_t     buf[FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_message_typing_typing, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED);
+	situ_check_eq(fzn_deliver_wire_fzn_message_typing_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_deliver_wire_fzn_message_typing_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_deliver_wire_fzn_message_typing_version_set(view, fzn_deliver_wire_fzn_message_typing_version_get(view));
+	fzn_deliver_wire_fzn_message_typing_type_set(view, fzn_deliver_wire_fzn_message_typing_type_get(view));
+	fzn_deliver_wire_fzn_message_typing_typing_set(view, fzn_deliver_wire_fzn_message_typing_typing_get(view));
+	situ_check_bytes(buf, vector_fzn_message_typing_typing, sizeof(buf));
+}
+
+/* fzn_message_typing / stopped */
+static const uint8_t vector_fzn_message_typing_stopped[FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED] = {
+	0x0A, 0x25, 0x00,
+};
+
+static void test_fzn_message_typing_stopped(void **state)
+{
+	uint8_t     buf[FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_message_typing_stopped, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED);
+	situ_check_eq(fzn_deliver_wire_fzn_message_typing_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_deliver_wire_fzn_message_typing_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_deliver_wire_fzn_message_typing_version_set(view, fzn_deliver_wire_fzn_message_typing_version_get(view));
+	fzn_deliver_wire_fzn_message_typing_type_set(view, fzn_deliver_wire_fzn_message_typing_type_get(view));
+	fzn_deliver_wire_fzn_message_typing_typing_set(view, fzn_deliver_wire_fzn_message_typing_typing_get(view));
+	situ_check_bytes(buf, vector_fzn_message_typing_stopped, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -218,6 +268,8 @@ int main(void)
 		situ_check_case(test_fzn_message_delivered_held),
 		situ_check_case(test_fzn_message_holds_ask),
 		situ_check_case(test_fzn_message_holding_holds),
+		situ_check_case(test_fzn_message_typing_typing),
+		situ_check_case(test_fzn_message_typing_stopped),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

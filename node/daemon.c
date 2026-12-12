@@ -666,6 +666,7 @@ static const fzn_ring_t *own_ring(void)
 static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len);
 static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* RESTORED FROM A BACKUP and not caught up, as this start found it, sec 1761. */
 static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -823,6 +824,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `list muted`, sec 1766. */
 	if (!n)
 		n = muted_local(origin, request, reply, reply_cap);
+	/* `add typing` and `list typing`, sec 1785. */
+	if (!n)
+		n = typing_local(origin, request, reply, reply_cap);
 	/* `put backup-file`, `put restore` and `get backup`, sec 1761. */
 	if (!n)
 		n = backup_file_local(origin, request, reply, reply_cap);
@@ -899,6 +903,10 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
 	 * a change of `event`, each subscriber would read a second line no
 	 * state stands behind. */
 	if (request->parsed == FZN_VERB_ADD && strcmp(subject, "event") == 0)
+		return;
+	/* NOR `add typing` (sec 1785): `event typing` is a contact typing here,
+	 * and this user's own saying is no change to what `list typing` answers. */
+	if (request->parsed == FZN_VERB_ADD && strcmp(subject, "typing") == 0)
 		return;
 	while (at < request->arg_len && request->arg[at] == ' ')
 		at++;
@@ -5807,6 +5815,8 @@ static int keeps_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
  * conversation a contact's lines are filed under -- when this host keeps
  * that conversation by the rules reaching it, and refused otherwise, so
  * the sender tries another of this user's hosts. */
+static void typing_drop(const uint8_t who[FZN_PUBKEY_LEN]);
+
 static size_t messages_contact(void *ctx, const uint8_t *sender, const uint8_t *request,
                                size_t request_len, uint8_t *reply, size_t reply_cap)
 {
@@ -5827,6 +5837,8 @@ static size_t messages_contact(void *ctx, const uint8_t *sender, const uint8_t *
 		for (i = 0; i < FZN_PUBKEY_LEN; i++)
 			(void)snprintf(hex + 2u * i, 3u, "%02x", sender[i]);
 		publish("message", hex);
+		/* ITS LINE CAME, so its typing is over (sec 1785). */
+		typing_drop(sender);
 	}
 	node_messages.fresh |= fresh;
 	return len;
@@ -23835,6 +23847,7 @@ static int call_permitted(const uint8_t *sender, const uint8_t *name, size_t nam
 /* SAID IN A SESSION, sec 935: a member's, and one `said`'s rule lets in, as a call
  * by that name would be. */
 static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
+static void typing_heard_from(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
 
 static void said_remote(void *ctx, const fzn_opened_t *said)
 {
@@ -23846,6 +23859,12 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 	 * say one, and the extension hears none. */
 	if (fzn_live_is_word(said->payload, said->payload_len)) {
 		live_heard(said->sender, said->payload, said->payload_len);
+		return;
+	}
+	/* A CONTACT TYPING, sec 1785: the node's, as a call's word is. */
+	if (said->payload_len >= 2u && said->payload[0] == FZN_CMD_MESSAGES
+	    && said->payload[1] == FZN_NODE_MESSAGES_TYPING) {
+		typing_heard_from(said->sender, said->payload, said->payload_len);
 		return;
 	}
 	if (!daemon_ext || !daemon_ext->said)
@@ -27535,6 +27554,172 @@ static int contact_host(const uint8_t who[FZN_PUBKEY_LEN], uint8_t host[FZN_PUBK
 			return 1;
 		}
 	return 0;
+}
+
+/* ---- typing, sec 1785 ----------------------------------------------------------
+ *
+ * A CLIENT SAYS ITS USER IS TYPING to a contact, `add typing KEY`, and again
+ * every FZN_NODE_MESSAGES_TYPING_AGAIN_S while the typing goes on; `add typing
+ * KEY stopped` when it stops short of sending. The word goes to the contact's
+ * host in a session, as a call's ring does (sec 1020): never kept, answered or
+ * said again here, and lost when no session stands yet -- one is asked, and
+ * the client's next saying finds it. Whether it goes at all is this user's
+ * choice, `message/typing/HEX` over `message/typing`, on unless chosen (the
+ * holder, 2026-12-12). It decides what this user sends and nothing else: a
+ * contact's typing is shown here whatever this user sends.
+ *
+ * A CONTACT TYPING HERE is kept by its user until it stops, its line comes,
+ * or FZN_NODE_MESSAGES_TYPING_HEARD_S pass with nothing more; `event typing
+ * KEY` each time that changes, and `list typing [FROM]` answers `ok TOTAL FROM
+ * KEY...`. */
+struct typing_heard {
+	uint8_t who[FZN_PUBKEY_LEN];
+	uint64_t until_ms;
+};
+
+static struct typing_heard *typing_heard;
+static size_t n_typing_heard, typing_heard_cap;
+
+static void typing_told(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	char name[2u * FZN_PUBKEY_LEN + 1u];
+
+	hex_of(who, FZN_PUBKEY_LEN, name);
+	publish("typing", name);
+}
+
+/* WHETHER THIS USER TELLS `contact` IT IS TYPING: the conversation's own
+ * choice where it has one, else `message/typing`, on unless chosen. */
+static int typing_sends(const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	char key[16u + 48u + 1u];
+	size_t i, n;
+	int v;
+
+	n = (size_t)snprintf(key, sizeof(key), "message/typing/");
+	for (i = 0; i < 24u; i++)
+		n += (size_t)snprintf(key + n, sizeof(key) - n, "%02x", contact[i]);
+	if ((v = choice_of(key)) >= 0)
+		return v;
+	return choice_of("message/typing") != 0;
+}
+
+static void typing_forget(size_t i)
+{
+	typing_told(typing_heard[i].who);
+	typing_heard[i] = typing_heard[--n_typing_heard];
+}
+
+/* `who` STOPPED, or its line came: forgotten, and told if it was typing. */
+static void typing_drop(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_typing_heard; i++)
+		if (memcmp(typing_heard[i].who, who, FZN_PUBKEY_LEN) == 0) {
+			typing_forget(i);
+			return;
+		}
+}
+
+/* A TYPING WORD from `host`: its user's, a contact's, kept or dropped. A word
+ * from this estate's own hosts is no contact's and is not shown. */
+static void typing_heard_from(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len)
+{
+	uint8_t who[FZN_PUBKEY_LEN], their_host[FZN_PUBKEY_LEN];
+	int typing = 0, own = 0;
+	size_t i;
+
+	if (!messages_on || !fzn_node_messages_typing_read(bytes, len, &typing)
+	    || !group_owner_of(host, who, &own) || own || !contact_host(who, their_host))
+		return;
+	if (!typing) {
+		typing_drop(who);
+		return;
+	}
+	for (i = 0; i < n_typing_heard; i++)
+		if (memcmp(typing_heard[i].who, who, FZN_PUBKEY_LEN) == 0) {
+			typing_heard[i].until_ms = wall_ms() + 1000u * FZN_NODE_MESSAGES_TYPING_HEARD_S;
+			return;
+		}
+	if (n_typing_heard == typing_heard_cap) {
+		size_t cap = typing_heard_cap ? 2u * typing_heard_cap : 8u;
+		struct typing_heard *more = realloc(typing_heard, cap * sizeof(*more));
+
+		if (!more)
+			return;
+		typing_heard = more;
+		typing_heard_cap = cap;
+	}
+	memcpy(typing_heard[n_typing_heard].who, who, FZN_PUBKEY_LEN);
+	typing_heard[n_typing_heard++].until_ms = wall_ms() + 1000u * FZN_NODE_MESSAGES_TYPING_HEARD_S;
+	typing_told(who);
+}
+
+/* EACH TYPING NOT HEARD AGAIN IN TIME, forgotten and told. */
+static void typing_sweep(void)
+{
+	uint64_t now = wall_ms();
+	size_t i = 0;
+
+	while (i < n_typing_heard) {
+		if (typing_heard[i].until_ms <= now)
+			typing_forget(i);
+		else
+			i++;
+	}
+}
+
+static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, i;
+	uint8_t who[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN], word[FZN_NODE_MESSAGES_TYPING_LEN];
+	int typing = 1;
+
+	if (!at || (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST)
+	    || !next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "typing", 6u) != 0)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied typing is this user's\n");
+	if (!messages_on)
+		return (size_t)snprintf(reply, cap, "unsupported this node keeps no messages\n");
+	/* `list typing [FROM]`: `ok TOTAL FROM`, then each user typing here from FROM. */
+	if (request->parsed == FZN_VERB_LIST) {
+		size_t from = 0;
+
+		if (next_word(&at, &left, &w, &n)) {
+			if (left || n > 9u)
+				return (size_t)snprintf(reply, cap, "malformed list typing [FROM]\n");
+			for (i = 0; i < n; i++) {
+				if (w[i] < '0' || w[i] > '9')
+					return (size_t)snprintf(reply, cap, "malformed list typing [FROM]\n");
+				from = from * 10u + (size_t)(w[i] - '0');
+			}
+		}
+		typing_sweep();
+		n = (size_t)snprintf(reply, cap, "ok %zu %zu", n_typing_heard, from);
+		for (i = from; i < n_typing_heard && n + 1u + 2u * FZN_PUBKEY_LEN + 2u < cap; i++) {
+			reply[n++] = ' ';
+			hex_of(typing_heard[i].who, FZN_PUBKEY_LEN, reply + n);
+			n += 2u * FZN_PUBKEY_LEN;
+		}
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (!next_word(&at, &left, &w, &n) || !unhex32(w, n, who))
+		return (size_t)snprintf(reply, cap, "malformed add typing KEY [stopped]\n");
+	if (next_word(&at, &left, &w, &n)) {
+		if (n != 7u || memcmp(w, "stopped", 7u) != 0 || next_word(&at, &left, &w, &n))
+			return (size_t)snprintf(reply, cap, "malformed add typing KEY [stopped]\n");
+		typing = 0;
+	}
+	if (!contact_host(who, host))
+		return (size_t)snprintf(reply, cap, "error no such contact\n");
+	if (!typing_sends(who))
+		return (size_t)snprintf(reply, cap, "ok off\n");
+	if (!(n = fzn_node_messages_typing_write(typing, word, sizeof(word))))
+		return (size_t)snprintf(reply, cap, "error the word was not written\n");
+	return (size_t)snprintf(reply, cap, fzn_daemon_say(host, word, n) ? "ok said\n" : "ok asked\n");
 }
 
 static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -34787,6 +34972,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			 * nothing either (sec 751). */
 			LOOP_TIMED("verify_memo_keep", verify_memo_keep(now));
 			LOOP_TIMED("live_pump", live_pump());
+			LOOP_TIMED("typing_sweep", typing_sweep());
 			session_probe_direct();
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */
 			if (node_objects.rate && node_records.now_ms)

@@ -232,6 +232,14 @@ public:
 	 * NAME, and the view looks at once. */
 	void set_watch_ms(int ms);
 	void message_event(const QString &name);
+	/* TYPING, sec 1785: a host subscribed to fuzznetd's events calls this on
+	 * `event typing NAME`, and the view looks at once; the watch looks too.
+	 * Whom the view shows typing to this user now -- the open conversation's
+	 * contact or nobody -- and whether this user's typing is being told. */
+	void typing_event(const QString &name);
+	bool look_typing();
+	QString typing_shown() const;
+	bool typing_told() const { return m_typing_on; }
 	/* Look now: whether the newest line changed, and the view was
 	 * refreshed for it. */
 	bool watch_now();
@@ -427,6 +435,18 @@ private:
 	uint32_t m_now;
 
 	QLabel *m_title;
+	/* "NAME is typing", under the lines (sec 1785). */
+	QLabel *m_typing = nullptr;
+	/* THIS USER'S TYPING TOLD TO the open contact: its key, read once a
+	 * conversation; whether "typing" stands at the other end, and when it
+	 * was last said, so it is said again only every FZN_RPC_TYPING_AGAIN_S. */
+	QByteArray m_typing_key;
+	QString m_typing_for;
+	bool m_typing_on = false, m_typing_asked = false;
+	QElapsedTimer m_typing_said;
+	QByteArray typing_key();
+	void typing_edited();
+	void typing_stop();
 	QListWidget *m_lines;
 	fzn_line_box *m_text;
 	QPushButton *m_send;

@@ -124,6 +124,11 @@ static int forwarding;
 /* LINES SENT TO BOB, and how many go before one is refused; -1 for all. */
 static QStringList sent_lines;
 static int lines_before_refused = -1;
+/* TYPING, sec 1785: the contacts listed with bob's key, what the view told the
+ * node of this user's typing, whether bob is typing, and whether this user's
+ * own message/typing is off. */
+static int typing_contacts, bob_typing, typing_off;
+static QStringList typing_said;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
 static QByteArray sent_bytes;
@@ -514,6 +519,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "ok 0 2 0 " BOB ",lia," ID2 ",in,-,1700005900000,1700005900000,1,"
 		                        "https://bank.example@evil.example/ " BOB ",lia," ID1 ",in,-,1700005800000,"
 		                        "1700005800000,1,(see%%20https://example.org/a?b=1%%2cc%%26d).%%20soon\n");
+	if (!strcmp(line, "list contact 0") && typing_contacts)
+		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " uma,a0a0000000000000000000000000000000000000000000000000000000000001\n");
+	if (!strncmp(line, "add typing ", 11)) {
+		typing_said << QString::fromUtf8(line);
+		return (size_t)snprintf(reply, cap, typing_off ? "ok off\n" : "ok said\n");
+	}
+	if (!strcmp(line, "list typing 0"))
+		return (size_t)snprintf(reply, cap, bob_typing ? "ok 2 0 " ID1 ID1 " " BOB "\n" : "ok 0 0\n");
 	if (!strcmp(line, "list contact 0") && forwarding)
 		return (size_t)snprintf(reply, cap, "ok 2 0 gil," BOB " bo%%26b," BOB "\n");
 	if (!strncmp(line, "list group", 10) && forwarding)
@@ -2047,6 +2060,57 @@ int main(int argc, char **argv)
 		CHECK(f.open("uma") && f.lines().value(0).contains("Storgatan 5\n    111 22") && !f.lines().value(0).contains("^J")
 		              && !f.lines().join("\n").contains("\n2023"),
 		      "a message of two lines is not shown as two, or the second reads as another message");
+	}
+
+	/* TYPING, sec 1785: told as the box is written in, not again at the next
+	 * key, stopped when it is emptied or another conversation opened, and
+	 * nothing after a line sent; asked once in the time when this user's own
+	 * is off; bob typing shown under the lines, and gone when he is not. */
+	{
+		fzn_conversation_view f(node, nullptr);
+		QPlainTextEdit *line = nullptr;
+		const QString to_bob = "add typing " BOB, stopped = "add typing " BOB " stopped";
+
+		typing_contacts = 1;
+		f.resize(320, 480);
+		f.show();
+		CHECK(f.open("bob"), "bob's conversation did not open");
+		for (QPlainTextEdit *e : f.findChildren<QPlainTextEdit *>())
+			line = e->accessibleName() == "A line to send" ? e : line;
+		typing_said.clear();
+		line->insertPlainText("h");
+		line->insertPlainText("i");
+		CHECK(typing_said == QStringList({ to_bob }) && f.typing_told(),
+		      "typing was not told once as the words began, or told at every key");
+		line->clear();
+		CHECK(typing_said == QStringList({ to_bob, stopped }) && !f.typing_told(),
+		      "the box emptied did not tell bob it stopped");
+		line->insertPlainText("ok");
+		typing_said.clear();
+		CHECK(f.send() && typing_said.isEmpty() && !f.typing_told(), "a line sent was followed by a stop of its own");
+		line->insertPlainText("x");
+		CHECK(f.open("uma") && typing_said == QStringList({ to_bob, stopped }),
+		      "opening another conversation did not tell bob it stopped");
+		CHECK(f.open("bob"), "bob's conversation did not open again");
+		f.set_text(QString());
+		typing_said.clear();
+		typing_off = 1;
+		line->insertPlainText("a");
+		line->insertPlainText("b");
+		CHECK(typing_said == QStringList({ to_bob }) && !f.typing_told(),
+		      "with this user's typing off, the node was asked at every key, or it was taken as told");
+		typing_off = 0;
+		bob_typing = 1;
+		f.typing_event("x");
+		CHECK(f.typing_shown() == "bob is typing...", "bob typing was not shown");
+		CHECK(f.open("uma") && f.typing_shown().isEmpty() && !f.look_typing() && f.typing_shown().isEmpty(),
+		      "bob typing was shown in uma's conversation");
+		CHECK(f.open("bob") && f.typing_shown() == "bob is typing...",
+		      "bob typing was not shown as his conversation opened");
+		bob_typing = 0;
+		f.typing_event("x");
+		CHECK(f.typing_shown().isEmpty(), "bob was shown typing once he was not");
+		typing_contacts = 0;
 	}
 
 	CHECK(0, "deliberate");

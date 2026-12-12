@@ -82,6 +82,15 @@
 #define FZN_NODE_MESSAGES_READ_TAKEN 36u
 #define FZN_NODE_MESSAGES_READ_LEN (2u + FZN_MESSAGE_ID_LEN + 8u)
 #define FZN_NODE_MESSAGES_READ_TAKEN_LEN (2u + FZN_MESSAGE_ID_LEN + 1u)
+/* TYPING, sec 1785, `messages/deliver_wire.situ`: this user is typing to the
+ * contact, 1, or stopped, 0. Said in a session and never answered or kept:
+ * a client that goes on typing says it again every FZN_NODE_MESSAGES_TYPING_AGAIN_S,
+ * and the receiving host forgets it FZN_NODE_MESSAGES_TYPING_HEARD_S after
+ * the last it heard, so a lost STOPPED or a sender gone costs seconds. */
+#define FZN_NODE_MESSAGES_TYPING 37u
+#define FZN_NODE_MESSAGES_TYPING_LEN 3u
+#define FZN_NODE_MESSAGES_TYPING_AGAIN_S 10u /* local/rpc.h's FZN_RPC_TYPING_AGAIN_S */
+#define FZN_NODE_MESSAGES_TYPING_HEARD_S 15u
 #define FZN_NODE_MESSAGES_HOLDS 33u
 #define FZN_NODE_MESSAGES_HOLDING 34u
 #define FZN_NODE_MESSAGES_HOLDS_LEN (2u + FZN_PUBKEY_LEN + FZN_BUCKETS_ID_LEN)
@@ -537,6 +546,11 @@ int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
  * written to its own conversation. `_parse` 1 with the time for exactly
  * that text; `_write` the text's length, 0 where `cap` is too small. */
 #define FZN_NODE_READ_MARK_PREFIX "fzn:read/"
+/* THE TYPING WORD, sec 1785: written into `out`, FZN_NODE_MESSAGES_TYPING_LEN
+ * bytes, or 0; read as its schema says, 1 with `*typing` set, 0 for bytes
+ * that are not one. */
+size_t fzn_node_messages_typing_write(int typing, uint8_t *out, size_t cap);
+int fzn_node_messages_typing_read(const uint8_t *bytes, size_t len, int *typing);
 int fzn_node_messages_read_mark_parse(const char *text, size_t len, uint64_t *stime);
 size_t fzn_node_messages_read_mark_write(uint64_t stime, char *out, size_t cap);
 /* WHETHER THIS USER'S READING OF `contact` -- a contact or a group -- is due

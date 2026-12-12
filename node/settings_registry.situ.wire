@@ -102,6 +102,8 @@ registry node
   key="message/pictures-whole" cell=flag default="off" scope=estate\x20|\x20host
   key="message/read-marks" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="message/read/" cell=flag family safe=lower scope=estate\x20|\x20host
+  key="message/typing" cell=flag default="on" safe=lower scope=estate\x20|\x20host
+  key="message/typing/" cell=flag family safe=lower scope=estate\x20|\x20host
   key="message/unsend" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="metric/log/" cell=count family max=86400 min=10 scope=host
   key="net/address" cell=address display=advertised max_size=253 scope=host

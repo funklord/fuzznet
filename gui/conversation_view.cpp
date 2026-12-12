@@ -30,6 +30,8 @@ extern "C" {
 #include "../sticker/pack.h"
 }
 
+#include <array>
+
 #include <QByteArray>
 #include <QDateTime>
 #include <QTemporaryFile>
@@ -714,6 +716,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		(void)land_pending();
 		if (isVisible() && !watch_now())
 			(void)redraw_waiting();
+		if (isVisible())
+			(void)look_typing();
 	});
 	m_watch->start();
 	m_suggest_soon = new QTimer(this);
@@ -723,6 +727,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_text->on_edited([this]() {
 		m_suggest_soon->start();
 		m_drafts->edited();
+		typing_edited();
 	});
 	m_drafts = new fzn_draft_keeper(&m_rpc->c, [this]() { return m_text->text(); }, this);
 	connect(m_suggest, &QListWidget::itemActivated,
@@ -744,6 +749,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
 	 * the picker above the line, never under it. */
+	/* WHO IS TYPING, under the lines they will come after (sec 1785). */
+	m_typing = fzn_plain_label(this);
+	m_typing->hide();
+	col->addWidget(m_typing);
 	col->addWidget(m_notice);
 	col->addWidget(m_picker);
 	col->addWidget(m_suggest);
@@ -869,6 +878,12 @@ bool fzn_conversation_view::open(const QString &contact)
 	/* WHAT WAS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: left in the
 	 * line, it was one Return from going to somebody else. */
 	if (contact != m_contact) {
+		/* TYPING TO SOMEBODY ELSE NOW: the one left is told it stopped. */
+		typing_stop();
+		m_typing_key.clear();
+		m_typing_for.clear();
+		m_typing->hide();
+		m_typing->clear();
 		if (!m_words_pack.isEmpty())
 			end_sticker_words();
 		m_text->setText(m_drafts->open(contact.isEmpty() ? QString() : QStringLiteral("chat/") + contact));
@@ -895,6 +910,9 @@ bool fzn_conversation_view::open(const QString &contact)
 	m_contact = contact;
 	reply_to(QByteArray());
 	m_title->setText(tr("With %1").arg(contact));
+	/* WHETHER THEY ARE TYPING, said as the conversation opens rather than at
+	 * the watch's next look (sec 1785). */
+	(void)look_typing();
 	m_send->setEnabled(!contact.isEmpty());
 	m_send_file->setEnabled(!contact.isEmpty());
 	m_record->setEnabled(!contact.isEmpty());
@@ -1119,6 +1137,114 @@ void fzn_conversation_view::message_event(const QString &name)
 	(void)watch_now();
 }
 
+/* ---- typing, sec 1785 ---------------------------------------------------------
+ *
+ * WHILE THIS USER WRITES TO A CONTACT the node is told so, once and then every
+ * FZN_RPC_TYPING_AGAIN_S while the words change, and told it stopped when the
+ * box is emptied or another conversation is opened; a line sent ends it at the
+ * other end by itself. Whether anything leaves this host is this user's
+ * `message/typing`, which the node reads: the view says it each time alike. A
+ * group's conversation is not told (sec 1785's first step is between two).
+ *
+ * THE CONTACT TYPING TO THIS USER is shown under the lines, whatever this
+ * user sends. */
+QByteArray fzn_conversation_view::typing_key()
+{
+	if (m_typing_for == m_contact)
+		return m_typing_key;
+	m_typing_for = m_contact;
+	m_typing_key.clear();
+	if (m_contact.isEmpty() || m_contact.startsWith(QLatin1Char('@')))
+		return m_typing_key;
+	fzn_rpc_peer_list_resp_t peers;
+	const QByteArray name = m_contact.toUtf8();
+	int found = 0;
+
+	memset(&peers, 0, sizeof peers);
+	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (size_t i = 0; i < peers.count; i++)
+			if (peers.entries[i].name_len == (size_t)name.size()
+			    && !memcmp(peers.entries[i].name, name.constData(), (size_t)name.size()) && found++ == 0)
+				m_typing_key = QByteArray((const char *)peers.entries[i].root_pubkey, 32);
+	fzn_rpc_peer_list_release(&peers);
+	/* A NAME TWO CONTACTS SHARE says nothing to either (sec 893). */
+	if (found != 1)
+		m_typing_key.clear();
+	return m_typing_key;
+}
+
+void fzn_conversation_view::typing_edited()
+{
+	const QByteArray key = typing_key();
+
+	if (key.size() != 32)
+		return;
+	if (m_text->text().isEmpty()) {
+		typing_stop();
+		return;
+	}
+	/* ASKED ONCE IN THE TIME, told or not: a user whose typing is off is not
+	 * asked about at every key. */
+	if (m_typing_asked && m_typing_said.isValid()
+	    && m_typing_said.elapsed() < 1000 * (qint64)FZN_RPC_TYPING_AGAIN_S)
+		return;
+	int sent = 0;
+
+	if (fzn_rpc_typing(&m_rpc->c, (const uint8_t *)key.constData(), 1, &sent) != FZN_RPC_OK)
+		return;
+	m_typing_asked = true;
+	m_typing_on = sent != 0;
+	m_typing_said.start();
+}
+
+void fzn_conversation_view::typing_stop()
+{
+	m_typing_asked = false;
+	if (!m_typing_on || m_typing_key.size() != 32)
+		return;
+	m_typing_on = false;
+	(void)fzn_rpc_typing(&m_rpc->c, (const uint8_t *)m_typing_key.constData(), 0, nullptr);
+}
+
+void fzn_conversation_view::typing_event(const QString &name)
+{
+	(void)name;
+	(void)look_typing();
+}
+
+bool fzn_conversation_view::look_typing()
+{
+	const QByteArray key = typing_key();
+	bool typing = false;
+
+	if (key.size() == 32) {
+		QVector<std::array<uint8_t, 32>> keys(8);
+		size_t count = 0;
+		int rc;
+
+		while ((rc = fzn_rpc_typing_list(&m_rpc->c, reinterpret_cast<uint8_t(*)[32]>(keys.data()),
+		                                 (size_t)keys.size(), &count))
+		               == FZN_RPC_OK
+		       && count > (size_t)keys.size())
+			keys.resize((int)count);
+		if (rc == FZN_RPC_OK)
+			for (size_t i = 0; i < count; i++)
+				typing |= !memcmp(keys[(int)i].data(), key.constData(), 32);
+	}
+	const QString said = typing ? tr("%1 is typing...").arg(m_contact) : QString();
+
+	if (said != m_typing->text()) {
+		m_typing->setText(said);
+		m_typing->setVisible(typing);
+	}
+	return typing;
+}
+
+QString fzn_conversation_view::typing_shown() const
+{
+	return m_typing->isVisible() || !m_typing->text().isEmpty() ? m_typing->text() : QString();
+}
+
 /* THE NEWEST LINE'S MARK: one line asked, newest first -- its id and
  * state, and who read it in a group. Empty when the node did not answer,
  * so a silent node refreshes nothing. */
@@ -1330,6 +1456,9 @@ bool fzn_conversation_view::send()
 	}
 	if (!send_words(m_text->text()))
 		return false;
+	/* THE LINE ENDS THE TYPING at the other end (sec 1785): its box emptied
+	 * says nothing more. */
+	m_typing_on = m_typing_asked = false;
 	m_text->clear();
 	m_drafts->keep();
 	/* THE STICKERS SUGGESTED FOR IT go with it, sec 1757: a clear is no edit,

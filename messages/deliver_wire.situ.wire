@@ -43,3 +43,8 @@ struct fzn_message_holds size=66
   @0x0001   1         u8         type  must_eq=33
   @0x0002   32        u8         contact  big
   @0x0022   32        u8         item  big
+
+struct fzn_message_typing size=3
+  @0x0000   1         u8         version  must_eq=10
+  @0x0001   1         u8         type  must_eq=37
+  @0x0002   1         u8         typing  max=1

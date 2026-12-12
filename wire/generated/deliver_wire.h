@@ -541,6 +541,111 @@ situ_err_t fzn_deliver_wire_fzn_message_holding_check(situ_view_t view, uint32_t
 #define FZN_DELIVER_WIRE_FZN_MESSAGE_HOLDING_TYPE_CHECK 1u
 #define FZN_DELIVER_WIRE_FZN_MESSAGE_HOLDING_ANSWER_CHECK 2u
 
+/* ---- struct fzn_message_typing ---- */
+
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED 3u
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_MIN   3u
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_MAX   3u
+
+/* INVALIDATION: nothing invalidates a fzn_message_typing view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_deliver_wire_fzn_message_typing_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED, out);
+}
+
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_VERSION_VALUE_MIN 10u
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_VERSION_VALUE_MAX 10u
+
+/** fzn_message_typing.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_deliver_wire_fzn_message_typing_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_deliver_wire_fzn_message_typing_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_deliver_wire_fzn_message_typing_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_TYPE_VALUE_MIN 37u
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_TYPE_VALUE_MAX 37u
+
+/** fzn_message_typing.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_deliver_wire_fzn_message_typing_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_deliver_wire_fzn_message_typing_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_deliver_wire_fzn_message_typing_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_TYPING_VALUE_MAX 1u
+
+/** fzn_message_typing.typing : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_deliver_wire_fzn_message_typing_typing_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_deliver_wire_fzn_message_typing_typing_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_deliver_wire_fzn_message_typing_typing_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `fzn_message_typing` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_deliver_wire_fzn_message_typing_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED;
+	return have >= FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_deliver_wire_fzn_message_typing_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_deliver_wire_fzn_message_typing_check(situ_view_t view, uint32_t *which);
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_VERSION_CHECK 0u
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_TYPE_CHECK 1u
+#define FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_TYPING_CHECK 2u
+
 #ifdef __cplusplus
 }
 #endif

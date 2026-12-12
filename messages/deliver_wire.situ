@@ -52,3 +52,14 @@ struct fzn_message_holding {
 	u8   item[32];
 	u8   answer [max = 2];
 }
+
+// TYPING, sec 1785: the sender's user is typing to this host's user, 1, or
+// has stopped, 0. Said in a session (sec 935), never answered, kept or said
+// again by the host: the sender's client says it again while the typing goes
+// on, and the receiver forgets it FZN_NODE_MESSAGES_TYPING_HEARD_S after the
+// last it heard. A CONTACT's, as DELIVER is.
+struct fzn_message_typing {
+	u8   version [must_eq = 10];
+	u8   type [must_eq = 37];
+	u8   typing [max = 1];
+}

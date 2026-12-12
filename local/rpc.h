@@ -1304,6 +1304,19 @@ int fzn_rpc_draft_list(fzn_rpc_t *c, fzn_rpc_draft_row_t *rows, size_t cap, size
 int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on);
 int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
 /*
+ * TYPING, sec 1785: `fzn_rpc_typing` tells the contact whose root key is `key`
+ * that this user is typing to them, `typing` 1, or stopped short of sending, 0.
+ * Said again every FZN_RPC_TYPING_AGAIN_S while the typing goes on; nothing is
+ * sent when this user's `message/typing` choice says not to (`*sent` 0), and a
+ * word that finds no session yet is lost, the next finding one. `sent` may be
+ * NULL. `fzn_rpc_typing_list` names each contact typing to this user now, their
+ * root keys into `keys`, `cap` of them; `*count` how many there are. A client
+ * reads it again on `event typing`.
+ */
+#define FZN_RPC_TYPING_AGAIN_S 10u
+int fzn_rpc_typing(fzn_rpc_t *c, const uint8_t key[32], int typing, int *sent);
+int fzn_rpc_typing_list(fzn_rpc_t *c, uint8_t (*keys)[32], size_t cap, size_t *count);
+/*
  * Hosts whose fuzznet is too old or too new to talk to this node's (sec
  * 1759's `list version`): `*speaks` the generation of frames this node
  * speaks, and a row a host with its own, 0 for one from before they were

@@ -1355,6 +1355,34 @@ static size_t answer_holds(fzn_node_messages_t *nm, const uint8_t *request, size
 	return wrote;
 }
 
+size_t fzn_node_messages_typing_write(int typing, uint8_t *out, size_t cap)
+{
+	uint32_t wrote = 0;
+
+	if (!out || cap < FZN_NODE_MESSAGES_TYPING_LEN
+	    || fzn_deliver_wire_fzn_message_typing_build(out, (uint32_t)cap, FZN_CMD_MESSAGES,
+	                                                 FZN_NODE_MESSAGES_TYPING, typing ? 1u : 0u, &wrote)
+	               != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+int fzn_node_messages_typing_read(const uint8_t *bytes, size_t len, int *typing)
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!bytes || !typing || len != FZN_NODE_MESSAGES_TYPING_LEN || bytes[0] != FZN_CMD_MESSAGES
+	    || bytes[1] != FZN_NODE_MESSAGES_TYPING)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
+	if (fzn_deliver_wire_fzn_message_typing_view(&m, 0u, &v) != SITU_OK
+	    || fzn_deliver_wire_fzn_message_typing_validate(v) != SITU_OK)
+		return 0;
+	*typing = fzn_deliver_wire_fzn_message_typing_typing_get(v);
+	return 1;
+}
+
 /* ONE MEMBER ASKED: its answer, or -1 for none that reads. */
 static int ask_holds(const fzn_node_messages_member_t *member,
                      const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_BUCKETS_ID_LEN])

@@ -200,6 +200,10 @@ registry node {
 		"tell a contact this user has read their lines, in every conversation with no choice of its own; off, as the holder chose (sec 1269)";
 	"message/read/" : flag [scope = estate | host, safe = lower]
 		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/read-marks says; unset, it follows (sec 1269)";
+	"message/typing" : flag [default = "on", scope = estate | host, safe = lower]
+		"tell a contact while this user is typing to them, in every conversation with no choice of its own; on, as the holder chose. It decides what this user sends alone: a contact's typing is shown here either way (sec 1785)";
+	"message/typing/" : flag [scope = estate | host, safe = lower]
+		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/typing says; unset, it follows (sec 1785)";
 	"message/mute/" : flag [scope = host]
 		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them (sec 1766)";
 	"message/pictures" : flag [default = "on", scope = estate | host]

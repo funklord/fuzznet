@@ -26,7 +26,8 @@
  *   7  EXCHANGE: `record/exchange.h`, the journal, since sec 1047
  *   8  NOTES: `notes/sync.h`, 1..10, 15..22 (13, 14 retired in sec 519)
  *   9  MEMBERS: `node/members.h`, 11, 12
- *  10  MESSAGES: `node/messages.h`, 23..28, 33, 34 and the holds
+ *  10  MESSAGES: `node/messages.h`, 23..28, 33, 34 the holds, 35, 36 the
+ *      read mark and 37 typing
  *  11  CONTACTS: `node/contact_devices.h`, 29..32, 53..60, 63, 64
  *  12  REACH: here, 35, 37, 38, 62, 66..69
  *  13  GROUPS: here, 39..42

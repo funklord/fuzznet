@@ -182,3 +182,46 @@ situ_err_t fzn_deliver_wire_fzn_message_holding_validate(situ_view_t view)
 	return fzn_deliver_wire_fzn_message_holding_check(view, NULL);
 }
 
+situ_err_t fzn_deliver_wire_fzn_message_typing_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_typing.version [must_eq = 10] */
+	if (fzn_deliver_wire_fzn_message_typing_version_get(view) != 10) {
+		*which = FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_typing.type [must_eq = 37] */
+	if (fzn_deliver_wire_fzn_message_typing_type_get(view) != 37) {
+		*which = FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_typing.typing [max = 1] */
+	if (fzn_deliver_wire_fzn_message_typing_typing_get(view) > 1) {
+		*which = FZN_DELIVER_WIRE_FZN_MESSAGE_TYPING_TYPING_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_deliver_wire_fzn_message_typing_validate(situ_view_t view)
+{
+	return fzn_deliver_wire_fzn_message_typing_check(view, NULL);
+}
+

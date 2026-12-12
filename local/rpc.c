@@ -12499,6 +12499,37 @@ int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *co
 	return paged_words(c, "muted", muted_word, &m, count);
 }
 
+struct typing_rows {
+	uint8_t (*keys)[32];
+	size_t cap;
+};
+
+static int typing_word(void *ctx, size_t i, const char *w, size_t n) {
+	struct typing_rows *t = ctx;
+	uint8_t key[32];
+	if (!node_key(w, n, key)) return 0;
+	if (i < t->cap) memcpy(t->keys[i], key, sizeof key);
+	return 1;
+}
+
+int fzn_rpc_typing_list(fzn_rpc_t *c, uint8_t (*keys)[32], size_t cap, size_t *count) {
+	struct typing_rows t = {keys, cap};
+	return paged_words(c, "typing", typing_word, &t, count);
+}
+
+int fzn_rpc_typing(fzn_rpc_t *c, const uint8_t key[32], int typing, int *sent) {
+	char arg[96], hex[65];
+	for (size_t i = 0; i < 32; i++) fzn_hex_byte(key[i], hex + 2 * i);
+	hex[64] = '\0';
+	const int n = snprintf(arg, sizeof arg, "typing %s%s", hex, typing ? "" : " stopped");
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
+	while (rc == FZN_RPC_OK && rest_len && *rest == ' ') rest++, rest_len--;
+	if (sent) *sent = rc == FZN_RPC_OK && !(rest_len >= 3 && memcmp(rest, "off", 3) == 0);
+	return rc;
+}
+
 int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on) {
 	char arg[112], hex[49];
 	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], hex + 2 * i);
