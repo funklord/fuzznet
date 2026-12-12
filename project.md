@@ -89241,14 +89241,15 @@ minutes is the cost of that. A front end resampling its samples could do
 better, and none here does yet.
 
 **Not yet built, in order of what it buys:**
-1. **Loss**: 2 per cent lost is 2 per cent heard. Roc's block FEC waits a
-   block; for a call, each frame carrying the one before it (RFC 2198's
-   shape) recovers an isolated loss with no added delay, for about twice
-   the sound's bytes. It is a new format inside the opaque media, so a
-   receiver has to be able to say it reads it -- the ring's KINDS can.
+1. **Loss**: 2 per cent lost was 2 per cent heard. Built in sec 1793, as
+   each frame said again beside the next -- no new format, so no receiver
+   has to say it reads one.
 2. **Concealment**: a gap was silence. Built in sec 1792.
-3. **The path's own delay**, client -> host -> host -> client, has never
-   been measured apart from the network's.
+3. **The path's own delay**, client -> host -> host -> client: measured
+   on loopback, a stamped frame every 20 ms on the held media channel, 500
+   of them, while a full test build ran: median 1.0 ms one way, 90th
+   percentile 1.4, 99th 5.7, most 10.6. The relay adds next to nothing;
+   the delay a call has is its buffer's and the network's.
 
 **Tests:** media_test (an empty buffer waits, nothing counted lost, and
 plays what comes next; a standing delay brought down by one frame; calm
@@ -89291,3 +89292,45 @@ silence's error at 8 and 48 kHz; silence before anything is heard and past
 60 ms; a second made-up frame quieter than the first; another sound coming
 back no step from the made-up one); call_sound_test (a lost frame made up
 from what came before, still counted lost). Sabotage: four entries.
+
+## 1793. A call's frame said again beside the next, once loss is reported, 2026-12-12 {#call-copies}
+
+Status:  settled 2026-12-12
+Decides: call-copies
+
+Sec 1791's first gap: a frame lost was a frame heard missing. roc-toolkit
+answers loss with Reed-Solomon blocks of 18 and 10, for a 200 ms budget; a
+block's wait is too long for a call.
+
+- **`local/call_sound.c` says each frame again after the next**, under its
+  own number and time, once the other end has reported 1 per cent lost or
+  more (`FZN_CALL_SOUND_REDUNDANT_PCT`), for the rest of the call: the
+  copies hide the very loss that turned them on, so a switch back off would
+  flap. A front end may set `redundant` itself.
+- **No new format**: a receiver's jitter buffer keeps one frame of each
+  number, so an old receiver plays each once as a new one does, and a frame
+  lost alone is had from its copy 20 ms later, inside the buffer's target --
+  no added delay. The cost is about twice the packets: for Opus at 24
+  kbit/s most of a packet is its heads.
+- **The receiving host counts a frame once** (`fzn_live_count`, a window of
+  the 64 up to the newest): a copy took one off the count lost and was
+  counted received again, so the reports would have said a loss with
+  copies on was none. The same window mends an older miscount: a picture's
+  further pieces, under its frame's number, each took one off the count
+  lost.
+- Measured in the simulator of sec 1791, loss independent, the copy 20 ms
+  behind: 2 per cent lost heard as 0.05 per cent gaps (1.98 without), 5 as
+  0.23 (5.11), 10 as 1.02 (10.11) -- the square of the loss, as two copies
+  lost together is. A burst taking two frames running is not helped.
+
+**Rejected:** RFC 2198 redundancy inside a frame -- a new format for the
+opaque media, which every receiver would have to be told it reads; roc's
+block FEC -- a block's wait; and Opus's in-band FEC, which FFmpeg's decoder
+does not give back.
+
+**Tests:** call_sound_test (10 per cent reported turns the copies on; two
+frames go out as four, each copy after the next frame under its own number;
+a receiver plays a frame and its copy as one, nothing lost); live_test (a
+copy and another piece change no count; the frame still missing, come late,
+taken back; a window passed). Sabotage: three entries, and
+`live-gap-not-lost` respelled.

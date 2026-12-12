@@ -81,6 +81,21 @@ int fzn_call_sound_send(fzn_call_sound_t *s, fzn_rpc_t *c, const int16_t *pcm, s
 		                       s->seq, (uint32_t)(now_ms - s->started_ms), frame, len, &taken);
 		if (rc != FZN_RPC_OK)
 			return rc;
+		/* THE ONE BEFORE, AGAIN (sec 1793): after this one, so the two
+		 * copies of a frame are 20 ms apart on the way. */
+		if (s->redundant && s->last_len) {
+			int again = 0;
+
+			rc = fzn_rpc_frame_add(c, s->id,
+			                       s->codec ? FZN_CALL_SOUND_CODED_STREAM : FZN_CALL_SOUND_ULAW_STREAM,
+			                       s->last_seq, s->last_at, s->last, s->last_len, &again);
+			if (rc != FZN_RPC_OK)
+				return rc;
+		}
+		memcpy(s->last, frame, len);
+		s->last_len = len;
+		s->last_seq = s->seq;
+		s->last_at = (uint32_t)(now_ms - s->started_ms);
 		/* NUMBERED WHETHER OR NOT IT WENT: a frame `ok lost` is a gap the
 		 * other end counts, not one to fill by renumbering. */
 		s->seq++;
@@ -183,6 +198,9 @@ int fzn_call_sound_quality(fzn_call_sound_t *s, fzn_rpc_t *c, uint64_t now_ms)
 		return 0;
 	heard = q.sent_received + q.sent_lost;
 	s->loss_pct = heard ? (unsigned)(100u * q.sent_lost / heard) : 0u;
+	/* LOSS REPORTED: each frame said twice from now on (sec 1793). */
+	if (s->loss_pct >= FZN_CALL_SOUND_REDUNDANT_PCT)
+		s->redundant = 1;
 	/* THE ROUND TRIP ON THIS END'S OWN CLOCK (sec 1026): now, less the AT
 	 * of the newest frame the other end had, less how long it held it. */
 	since = now_ms - s->started_ms;

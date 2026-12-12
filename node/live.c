@@ -205,17 +205,29 @@ void fzn_live_count(fzn_live_stats_t *st, uint32_t seq, uint32_t at_ms, uint64_t
 
 	if (!st)
 		return;
-	st->received++;
 	if (!st->started) {
 		st->started = 1;
 		st->highest = seq;
+		st->seen = 1u;
 	} else if (seq > st->highest) {
-		st->lost += seq - st->highest - 1u;
+		const uint32_t ahead = seq - st->highest;
+
+		st->lost += ahead - 1u;
 		st->highest = seq;
-	} else if (st->lost) {
+		st->seen = ahead >= 64u ? 1u : st->seen << ahead | 1u;
+	} else {
+		const uint32_t back = st->highest - seq;
+
+		/* COUNTED ALREADY: a copy, or another piece of it. */
+		if (back < 64u && (st->seen >> back & 1u))
+			return;
+		if (back < 64u)
+			st->seen |= (uint64_t)1u << back;
 		/* LATE, filling a gap counted lost. */
-		st->lost--;
+		if (st->lost)
+			st->lost--;
 	}
+	st->received++;
 	transit = (int64_t)(now_ms & 0xffffffffu) - (int64_t)at_ms;
 	if (st->received > 1u) {
 		d = transit - st->last_transit;

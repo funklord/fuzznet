@@ -21769,7 +21769,7 @@ SABOTAGES = [
 	(
 		"live-gap-not-lost",
 		"node/live.c",
-		"\t\tst->lost += seq - st->highest - 1u;\n",
+		"\t\tst->lost += ahead - 1u;\n",
 		"\t\t(void)0;\n",
 		"a gap past the highest piece is not counted lost -- sec 1021",
 	),
@@ -24894,6 +24894,27 @@ SABOTAGES = [
 		"name = groups.entries[i].name, group = 1;",
 		"group = 1;",
 		"live_node_cli i only: a muted group is listed without its name -- sec 1777",
+	),
+	(
+		"call-sound-no-copies",
+		"local/call_sound.c",
+		"\t\tif (s->redundant && s->last_len) {\n",
+		"\t\tif (0 && s->redundant && s->last_len) {\n",
+		"copies on, no frame is said again -- sec 1793",
+	),
+	(
+		"call-sound-loss-unheeded",
+		"local/call_sound.c",
+		"\tif (s->loss_pct >= FZN_CALL_SOUND_REDUNDANT_PCT)\n\t\ts->redundant = 1;\n",
+		"\tif (0)\n\t\ts->redundant = 1;\n",
+		"a report of loss never turns the copies on -- sec 1793",
+	),
+	(
+		"live-count-copies",
+		"node/live.c",
+		"\t\tif (back < 64u && (st->seen >> back & 1u))\n\t\t\treturn;\n",
+		"",
+		"a frame's copy or another piece of it is counted again, and taken off the loss -- sec 1793",
 	),
 	(
 		"conceal-silence",

@@ -176,6 +176,21 @@ static void test_reports(void)
 	 * HELD runs from its arrival (sec 1026). */
 	CHECK(st.last_at == 1040u && st.last_arrival_ms == 5150u,
 	      "the newest piece's AT and arrival were not kept");
+	/* COUNTED ONCE (sec 1793): a copy of frame 12, and of 14, and another
+	 * piece of 14, change nothing -- not the count lost, which a picture's
+	 * further pieces took one off each. */
+	fzn_live_count(&st, 12u, 1040u, 5160u);
+	fzn_live_count(&st, 14u, 1080u, 5170u);
+	fzn_live_count(&st, 14u, 1080u, 5171u);
+	CHECK(st.received == 4u && st.lost == 1u && st.last_arrival_ms == 5150u,
+	      "a frame that came again, or in another piece, was counted again");
+	/* AND THE ONE STILL MISSING, 13, takes the last one back. */
+	fzn_live_count(&st, 13u, 1060u, 5180u);
+	CHECK(st.received == 5u && st.lost == 0u, "the frame still missing, come late, was not taken back");
+	/* FAR AHEAD: what was seen before is gone from the window. */
+	fzn_live_count(&st, 200u, 4800u, 9000u);
+	fzn_live_count(&st, 199u, 4780u, 9001u);
+	CHECK(st.received == 7u && st.lost == 184u, "a frame far ahead, then one before it come late, was counted wrong");
 }
 
 static size_t gone_n;

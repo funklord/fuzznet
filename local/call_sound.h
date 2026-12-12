@@ -45,6 +45,7 @@ extern "C" {
 #define FZN_CALL_SOUND_FRAME_MAX 960u
 #define FZN_CALL_SOUND_ULAW_STREAM 0u
 #define FZN_CALL_SOUND_CODED_STREAM 1u
+#define FZN_CALL_SOUND_REDUNDANT_PCT 1u
 
 /* A CODEC, the front end's: RATE in Hz, a whole multiple of 8000; FRAME the
  * samples in 20 ms at it, at most FZN_CALL_SOUND_FRAME_MAX. ENCODE takes one
@@ -76,6 +77,14 @@ typedef struct fzn_call_sound {
 	/* A LOST FRAME CONCEALED, sec 1792: mu-law's at 8 kHz, the codec's at
 	 * its rate where it makes nothing of a frame that did not come. */
 	fzn_conceal_t conceal, conceal_coded;
+	/* EACH FRAME SAID AGAIN beside the next (sec 1793): `redundant` 1 once
+	 * the other end has reported FZN_CALL_SOUND_REDUNDANT_PCT lost or more,
+	 * for the rest of the call -- the copies hide the loss that turned them
+	 * on -- or set by the front end. The last frame sent, to say again. */
+	int redundant;
+	uint8_t last[FZN_JITTER_FRAME_MAX];
+	size_t last_len;
+	uint32_t last_seq, last_at;
 	/* As the other end last reported this one's sound: `have` 0 until it
 	 * has. The round trip is -1 where this end's clock cannot say. */
 	int have_quality;
@@ -97,7 +106,10 @@ unsigned fzn_call_sound_rate(const fzn_call_sound_t *s);
 size_t fzn_call_sound_frame(const fzn_call_sound_t *s);
 
 /* SAMPLES CAPTURED, at fzn_call_sound_rate, mono: every whole frame they make goes out --
- * silence in its place while muted, so the other end's reports go on. The
+ * silence in its place while muted, so the other end's reports go on --
+ * and, `redundant`, the frame before it again, under its own number: a
+ * receiver keeps one of each number, so a frame lost alone is had from its
+ * copy 20 ms later, at no added delay and about twice the bytes. The
  * frames sent, or a negative FZN_RPC_ code when the node would not take one
  * (the call gone, as a rule). */
 int fzn_call_sound_send(fzn_call_sound_t *s, fzn_rpc_t *c, const int16_t *pcm, size_t n,

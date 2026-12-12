@@ -176,6 +176,35 @@ int main(void)
 	CHECK(fzn_call_sound_quality(&alice, &c, 5000 + 1500) == 1 && alice.have_quality && alice.loss_pct == 10u
 	              && alice.trip_ms == 480,
 	      "the other end's report was not read as 10% lost and a 480 ms round trip");
+	/* 10% LOST TURNS COPIES ON (sec 1793): each frame goes out, then the one
+	 * before it again under its own number; bob, who keeps one of each,
+	 * plays each once. */
+	alice.muted = 0;
+	CHECK(alice.redundant, "a report of 10% lost did not turn the copies on");
+	{
+		static fzn_call_sound_t carol;
+		const size_t before = node_frames.n;
+		const uint32_t first = alice.seq;
+		char want[2][16];
+		int16_t heard3[FZN_ULAW_FRAME_SAMPLES];
+		int plays = 0;
+
+		CHECK(fzn_call_sound_send(&alice, &c, said, FZN_ULAW_FRAME_SAMPLES * 2, 5300) == 2
+		              && node_frames.n == before + 4u,
+		      "two frames with copies on did not go out as four");
+		snprintf(want[0], sizeof(want[0]), "0,%u,", (unsigned)first);
+		snprintf(want[1], sizeof(want[1]), "0,%u,", (unsigned)first - 1u);
+		CHECK(!strncmp(node_frames.rows[before % 64], want[0], strlen(want[0]))
+		              && !strncmp(node_frames.rows[(before + 1u) % 64], want[1], strlen(want[1]))
+		              && !strncmp(node_frames.rows[(before + 3u) % 64], want[0], strlen(want[0])),
+		      "a frame's copy did not follow the next frame under its own number");
+		fzn_call_sound_start(&carol, CALL, 5000);
+		carol.from = before;
+		(void)fzn_call_sound_receive(&carol, &c);
+		while (fzn_call_sound_play(&carol, heard3) == 1 && plays < 10 && fzn_jitter_held(&carol.jitter))
+			plays++;
+		CHECK(fzn_jitter_lost(&carol.jitter) == 0u, "a frame and its copy were played as two, or as lost");
+	}
 
 	/* A CODEC, sec 1254: refused where its rate or frame does not fit;
 	 * sent on stream 1 at its rate; played through it, a frame that did not

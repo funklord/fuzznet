@@ -150,9 +150,15 @@ typedef struct fzn_live_stats {
 	uint32_t last_at;
 	uint64_t last_arrival_ms;
 	uint8_t started;
+	/* WHICH OF THE 64 UP TO `highest` CAME, bit i frame highest - i: a frame
+	 * counted once however often it comes -- said again for its loss (sec
+	 * 1793), or a picture's further pieces, each of which took one off the
+	 * count lost. */
+	uint64_t seen;
 } fzn_live_stats_t;
 
-/* PIECE `seq` of a frame captured at `at_ms`, arrived at `now_ms`, counted. */
+/* FRAME `seq`, a piece of it captured at `at_ms` and arrived at `now_ms`,
+ * counted once: its further pieces and its copies change nothing. */
 void fzn_live_count(fzn_live_stats_t *st, uint32_t seq, uint32_t at_ms, uint64_t now_ms);
 
 /* WHETHER `bytes` IS A LIVE WORD at all: version and type. */
