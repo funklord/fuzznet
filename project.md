@@ -89508,15 +89508,21 @@ each now changed:
   keeps the old comparison) and the next word decides -- the FLAC says
   more of itself. Within one format, more is still more (24 bits over 16).
 
-**Not done:** a whole folder proposed when every file has its twin in one
-kept-root folder -- the series case ~/claude says the holder most wants.
-Each file is listed today, the set's members as `stays`.
+**A whole folder proposed** -- the series case ~/claude says the holder
+most wants: a folder outside the kept roots, two files or more, whose every
+picture, tune and video has its twin keeping its group in one kept-root
+folder, gets `folder DIR BYTES every file's twin is in KEPTDIR`, BYTES the
+files no line above proposed. Its files are a set's and stay on their own
+lines; the folder goes whole or not at all. A folder whose files are all
+proposed one by one already gets no line. The `total` line gains FOLDERS and
+their BYTES after its three fields, so a reader of three still reads three.
 
 **Tests:** `live_duplicates_in` phase j (a kept root's twin, a 720p MP4
 indexed at its end against a 240p one saying more, a numbered set's two
 neighbours, a photograph of another moment and a re-save keeping its date,
-a track-numbered folder, FLAC against AIFF); `duplicates_test` (two lossless
-formats; within one, more bytes a second). Sabotage: five entries.
+a track-numbered folder, FLAC against AIFF, a copied series proposed whole);
+`duplicates_test` (two lossless
+formats; within one, more bytes a second). Sabotage: six entries.
 
 ## 1798. A received pack's stickers listed by its whole reference, 2026-12-12 {#sticker-held-listed}
 

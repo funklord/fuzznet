@@ -46,7 +46,9 @@
  *     remove  PATH    BYTES
  *     with    PATH                      (a sidecar of the line above it)
  *     stays   PATH    WHY               (kept-root, member: ..., playlist)
- * and a last line `total GROUPS REMOVABLE BYTES`. Exit 0, or 2 on a usage
+ *     folder  DIR     BYTES   WHERE     (every file's twin in one kept folder;
+ *                                        BYTES those not proposed above)
+ * and a last line `total GROUPS REMOVABLE BYTES FOLDERS FOLDER_BYTES`. Exit 0, or 2 on a usage
  * error, 1 when no tree could be read.
  */
 #define _GNU_SOURCE
@@ -84,7 +86,7 @@ typedef struct item {
 	fzn_duplicates_kind_t kind;
 	char album[ALBUM_MAX + 1u];
 	const char *member; /* why it is a set's, or NULL */
-	int kept_root, named, read, attic;
+	int kept_root, named, read, attic, removed;
 	const char *root; /* the walked root it was found under */
 	uint64_t bytes;
 	int64_t mtime_s, mtime_ns;
@@ -1197,6 +1199,8 @@ int main(int argc, char **argv)
 	                                           order);
 	char **scan = NULL;
 	size_t n_scan = 0, scan_cap = 0, keep_cap = 0, ignore_cap = 0, i, k, *group, groups = 0, removable = 0;
+	size_t *keep_of = NULL, folders = 0;
+	uint64_t folder_bytes = 0;
 	unsigned jobs = 4u, timeout = 120u, *how;
 	uint64_t bytes = 0;
 	fzn_duplicates_file_t *files;
@@ -1286,7 +1290,8 @@ int main(int argc, char **argv)
 	album_of = calloc(n_items ? n_items : 1u, sizeof(*album_of));
 	group = calloc(n_items ? n_items : 1u, sizeof(*group));
 	how = calloc(n_items ? n_items : 1u, sizeof(*how));
-	if (!files || !album_of || !group || !how) {
+	keep_of = calloc(n_items ? n_items : 1u, sizeof(*keep_of));
+	if (!files || !album_of || !group || !how || !keep_of) {
 		fprintf(stderr, "fuzznet-duplicates: out of memory\n");
 		return 1;
 	}
@@ -1374,6 +1379,9 @@ int main(int argc, char **argv)
 					keep = kept;
 			}
 		}
+		for (k = 0; k < n_items; k++)
+			if (group[k] == i)
+				keep_of[k] = keep + 1u;
 		groups++;
 		printf("group\t%zu\t%zu\t%s\n", groups, members + 1u, how_said(method));
 		printf("keep\t%s\t%s\n", items[keep].path,
@@ -1401,13 +1409,47 @@ int main(int argc, char **argv)
 				printf("stays\t%s\talike, another shot: a numbered set's neighbour\n", items[k].path);
 			else {
 				printf("remove\t%s\t%llu\n", items[k].path, (unsigned long long)items[k].bytes);
+				items[k].removed = 1;
 				sidecars(items[k].path);
 				removable++;
 				bytes += items[k].bytes;
 			}
 		}
 	}
-	printf("total\t%zu\t%zu\t%llu\n", groups, removable, (unsigned long long)bytes);
+	/* A WHOLE FOLDER WHOSE EVERY FILE HAS ITS TWIN IN ONE KEPT FOLDER (sec
+	 * 1797): a series or an album copied before it was sorted. Its files are
+	 * a set's, so each stays on its own line; the folder goes whole or not
+	 * at all, and this line says it could. */
+	for (i = 0; i < n_items; i = k) {
+		size_t twin = n_items, j;
+		uint64_t sum = 0;
+		int whole = !items[i].kept_root, staying = 0;
+
+		for (k = i + 1u; k < n_items && same_folder(i, k); k++)
+			;
+		for (j = i; j < k && whole; j++) {
+			const size_t kp = keep_of[j] ? keep_of[j] - 1u : n_items;
+
+			if (kp == n_items || kp == j || !items[kp].kept_root || (twin != n_items && !same_folder(twin, kp)))
+				whole = 0;
+			else {
+				twin = kp;
+				/* WHAT THE LINES ABOVE DID NOT PROPOSE ALREADY. */
+				if (!items[j].removed) {
+					sum += items[j].bytes;
+					staying = 1;
+				}
+			}
+		}
+		if (whole && staying && k - i >= 2u) {
+			printf("folder\t%.*s\t%llu\tevery file's twin is in %.*s\n", (int)dir_len(items[i].path), items[i].path,
+			       (unsigned long long)sum, (int)dir_len(items[twin].path), items[twin].path);
+			folders++;
+			folder_bytes += sum;
+		}
+	}
+	printf("total\t%zu\t%zu\t%llu\t%zu\t%llu\n", groups, removable, (unsigned long long)bytes, folders,
+	       (unsigned long long)folder_bytes);
 	for (i = 0; i < n_items; i++)
 		free(items[i].path);
 	free(items);
@@ -1415,5 +1457,6 @@ int main(int argc, char **argv)
 	free(album_of);
 	free(group);
 	free(how);
+	free(keep_of);
 	return 0;
 }

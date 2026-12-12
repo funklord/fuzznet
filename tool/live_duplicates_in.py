@@ -31,7 +31,8 @@ one, or with a build that has no decoder, the run says SKIP):
        another camera date is not proposed; the same one re-saved with its
        date goes; a tune
        of a folder numbered as tracks stays though a better copy is loose;
-       a FLAC trumps an AIFF of the same audio
+       a FLAC trumps an AIFF of the same audio; a series folder whose every
+       episode has its twin in one kept folder is proposed whole
 
 Exit 0 on a pass, 1 on a failure, 0 with SKIP said where it cannot run.
 """
@@ -130,6 +131,10 @@ def main(argv):
 		    and ffmpeg("-i", p("src", "three.flac"), p("scan", "aiff", "three.aiff")) \
 		    and ffmpeg("-i", p("src", "three.flac"), "-metadata", "title=Three", "-metadata", "artist=Someone",
 		               p("scan", "flac", "three.flac"))
+		made = made and ffmpeg("-f", "lavfi", "-i", "testsrc=s=480x270:d=6", "-pix_fmt", "yuv420p",
+		                       p("scan", "copied", "Show", "Show.S01E01.mp4")) \
+		    and ffmpeg("-f", "lavfi", "-i", "smptebars=s=480x270:d=6", "-pix_fmt", "yuv420p",
+		               p("scan", "copied", "Show", "Show.S01E02.mp4"))
 		for n, name in ((1, "one"), (2, "two"), (3, "song")):
 			made = made and ffmpeg("-i", p("src", name + ".flac"), "-b:a", "96k",
 			                       p("scan", "mine", "%02d - %s.mp3" % (n, name)))
@@ -139,6 +144,10 @@ def main(argv):
 			# UNDER A KEPT ROOT WHOSE PATH SORTS AFTER the scanned tree's, as
 			# ~/nas/video after ~/nas/backup: the tie went to the path.
 			shutil.copyfile(p("scan", "vid", "film.avi"), p("zkept", "video", "film.avi"))
+			# A SERIES COPIED BEFORE IT WAS SORTED: each episode's twin in one
+			# kept folder, so the folder could go whole.
+			for ep in ("Show.S01E01.mp4", "Show.S01E02.mp4"):
+				shutil.copyfile(p("scan", "copied", "Show", ep), p("zkept", "series", "Show", ep))
 			# TWO SHOTS: the same scene, other moments; and a re-save of one,
 			# its date kept, which is a copy.
 			dated(p("src", "beach.jpg"), p("scan", "trip", "beach.jpg"), "2025:07:01 10:00:00")
@@ -227,6 +236,10 @@ def main(argv):
 			return fail("j: a numbered set's neighbours were not both kept: %r" % shoot)
 		if said.get("scan/trip2/beach_later.jpg", "").startswith("remove"):
 			return fail("j: a photograph taken at another moment was proposed")
+		folders = [row for row in rows if row[0] == "folder"]
+		if [os.path.relpath(row[1], d) for row in folders] != ["scan/copied/Show"] \
+		   or not folders[0][3].endswith(os.path.join("zkept", "series", "Show")):
+			return fail("j: the copied series was not proposed whole beside its kept twin: %r" % folders)
 		beach = sorted(said.get(k, "").split("\t")[0] for k in ("scan/trip/beach.jpg", "scan/resaved/beach_copy.jpg"))
 		if beach != ["keep", "remove"]:
 			return fail("j: a photograph re-saved with its date kept was not proposed: %r" % beach)

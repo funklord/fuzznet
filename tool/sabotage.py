@@ -25015,6 +25015,13 @@ SABOTAGES = [
 		"a received pack held and not kept lists no stickers, and its sound's flag and box are unread -- sec 1798",
 	),
 	(
+		"dupin-folder-never-whole",
+		"tool/duplicates_in.c",
+		"\t\tif (whole && staying && k - i >= 2u) {\n",
+		"\t\tif (0 && whole && staying && k - i >= 2u) {\n",
+		"live_duplicates_in j only: a copied series whose every episode has a kept twin is never proposed whole -- sec 1797",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",
