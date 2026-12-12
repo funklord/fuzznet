@@ -1681,7 +1681,21 @@ static void test_the_trash_is_its_own_view(void)
 	CHECK(w.trash() && w.open_id().isEmpty(), "the open note goes to the trash");
 	CHECK(index_of(w.listed_ids(), b) < 0 && index_of(w.listed_ids(), a) >= 0,
 	      "and leaves the notebook's list");
+	/* WHAT ANOTHER MODE DOES IS NOT SHOWN, sec 1800: Restore and Empty
+	 * trash with the trash, Trash and Move here outside it, Move here only
+	 * with something cut, a file's two only with a file. */
+	auto shown = [&w](const char *text) {
+		for (QPushButton *p : w.findChildren<QPushButton *>())
+			if (p->text() == QLatin1String(text) && p->isVisibleTo(&w))
+				return true;
+		return false;
+	};
+	CHECK(!shown("Restore") && !shown("Empty trash") && shown("Trash") && !shown("Move here")
+	              && !shown("Fetch file") && !shown("Save file as..."),
+	      "outside the trash its two buttons showed, Trash did not, or Move here or a file's showed with none");
 	w.show_trash(true);
+	CHECK(shown("Restore") && shown("Empty trash") && !shown("Trash") && !shown("Pin"),
+	      "the trash shown did not bring its two buttons, or kept those of the notebook");
 	CHECK(w.listed_ids() == QStringList{ b }, "the trash lists only what was trashed");
 	CHECK(w.open_note(b) && w.restore(), "a trashed note is restored");
 	CHECK(w.status().contains(QStringLiteral("trash is empty")), "and the trash says it is empty");

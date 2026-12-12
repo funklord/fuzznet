@@ -89618,3 +89618,58 @@ into.
 place and first time); `live_pairing` c (C's request said again by its
 round keeps its received time) and c2 (C asks again, B grants and removes
 C before C's round hears B, and C's request said again is not shown).
+
+## 1800. The views walked for use: a mode's buttons with the mode, and what is the host's, 2026-12-12 {#views-walked}
+
+The holder (2026-12-12): walk the GUI's usability, look for poor design,
+and say what belongs in qtkit. Every view test was run with
+`FZN_SHOT_DIR`, 98 pictures of 49 views at a phone's 320 px and at
+900 px, and the most used read one by one.
+
+**Changed here:**
+- **The notebook was twenty-one buttons**, most greyed, on a phone a
+  screen of them: Restore and Empty trash with no trash shown, Move here
+  with nothing cut, Fetch file and Save file as on a note with no file.
+  **A button a mode decides now comes with its mode** -- Restore and
+  Empty trash with the trash, Trash, Pin, Archive and Cut outside it,
+  Move here while something is cut, the file's two on a note with a
+  file -- as a mail client's Empty trash comes with its trash. **A
+  button the chosen note decides stays, greyed**, so the rows do not move
+  under a finger as notes are chosen. Sixteen outside the trash.
+- **React and the Cancels on a phone**: the conversation's finger height
+  (sec 1253) missed the buttons added after its list was written.
+
+**Measured and left, as not this view's:**
+- **Buttons 25 px tall at 320 px in every other view.** The host makes
+  them a finger's height: fuzzypickles' `fzp_touch_style`, a proxy style
+  raising every control to 48 in its phone layout. A view shot without
+  its host shows the platform's size. Sec 1253's per-view list is the
+  conversation's own, and older than the host's style.
+- **Emoji drawn as outlines.** Qt 6.8 here, Noto Color Emoji installed:
+  a label draws U+1F44D and U+1F61C from Noto Sans Symbols2 in black and a flag's
+  pair as two boxes, so a reaction and an emoji in a line read as
+  outlines. Setting the application's font to the family Qt resolved and
+  then "Noto Color Emoji" draws them in colour with the text unchanged;
+  naming the generic "Sans Serif" alias in that list instead sends digits
+  to the emoji face. The application font is the host's, so it is not
+  set here: signalled to qtkit, where beerssh's colour emoji (its font
+  catalog, 2026-12-12) is the first copy, and told to fuzzypickles.
+
+**For qtkit, written in two trees or more** (signalled to its inbox):
+touch sizing (fuzzypickles' proxy style, beerssh's per-widget 48 dp
+floor, the per-view lists here), a long press opening a menu (beerssh's
+`long_press.h`, the conversation's sec 1541), the colour emoji font, and
+the flow layout, whose third copy is the notebook's `flow_row` -- it
+moves onto qtkit's when this tree vendors qtkit, which every program
+hosting these views would then carry.
+
+**Seen, not changed yet, each a design choice:** the contacts view on a
+phone is one page of five jobs (requests, contacts, a card to copy and to
+scan, the QR, location sharing); a task row leads with its due date
+rather than its title; the call view with no call is an empty white box
+over three greyed buttons.
+
+**Tests:** `notebook_view_test` (outside the trash its two buttons hidden,
+Trash shown, Move here and a file's two hidden; in it, the reverse);
+`conversation_view_test` (every button of its own a finger's height on a
+phone). Sabotage: one entry.

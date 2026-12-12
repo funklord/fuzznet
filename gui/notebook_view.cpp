@@ -2635,6 +2635,22 @@ void fzn_notebook_view::refresh_note()
 	m_attach->setEnabled(editing);
 	m_fetch_file->setEnabled(!m_ref.isEmpty());
 	m_save_file->setEnabled(!m_ref.isEmpty());
+	/* WHAT BELONGS TO ANOTHER MODE IS NOT SHOWN (sec 1800): on a phone the
+	 * notebook was twenty-one buttons, most of them greyed -- Restore and
+	 * Empty trash with no trash shown, Move here with nothing cut, a file's
+	 * two with no file. A button the chosen note decides stays, greyed,
+	 * so the rows do not move under a finger as notes are chosen; one a
+	 * mode decides comes with the mode, as a mail client's Empty trash
+	 * comes with its trash. */
+	m_restore->setVisible(m_trash);
+	m_empty->setVisible(m_trash);
+	m_trash_button->setVisible(!m_trash);
+	m_pin->setVisible(!m_trash);
+	m_archive->setVisible(!m_trash);
+	m_cut_button->setVisible(!m_trash);
+	m_move_here->setVisible(!m_trash && !m_cut.isEmpty());
+	m_fetch_file->setVisible(!m_ref.isEmpty());
+	m_save_file->setVisible(!m_ref.isEmpty());
 	m_share->setEnabled(editing && have);
 	m_unshare->setEnabled(editing && have);
 	m_share_to->setEnabled(editing);

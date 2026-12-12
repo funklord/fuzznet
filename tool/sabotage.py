@@ -25043,6 +25043,13 @@ SABOTAGES = [
 		"live_duplicates c only: the library knows no file's format, and a WAV trumps a FLAC of the same audio on its size -- sec 1797",
 	),
 	(
+		"notebook-trash-buttons-always",
+		"gui/notebook_view.cpp",
+		"\tm_restore->setVisible(m_trash);\n\tm_empty->setVisible(m_trash);\n",
+		"\tm_restore->setVisible(true);\n\tm_empty->setVisible(true);\n",
+		"Restore and Empty trash show with no trash shown -- sec 1800",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",
