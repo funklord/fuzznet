@@ -133,6 +133,12 @@ public:
 	/* THIS USER'S LINE `id` TAKEN BACK, sec 1284, as "Unsend" on a chosen
 	 * line of its own does: the node holds the hour and the setting. */
 	bool unsend(const QByteArray &id);
+	/* THIS USER'S LINE `id` CHANGED, sec 1783, as "Edit" on a chosen line of
+	 * its own does: its words put in the box, and the next send is the
+	 * edit; a reply or Cancel ends it. Within a day of sending, a plain line
+	 * only. `editing` says which line, empty for none. */
+	bool edit_line(const QByteArray &id);
+	QByteArray editing() const;
 	static QStringList reactions();
 	/* ONE MENU FOR A LINE, sec 1530, opened by a right-click or a long
 	 * press through the host's hook (sec 1511): everything that line
@@ -297,6 +303,9 @@ private:
 	QString m_chosen;
 	/* THE LINE THE NEXT ONE SENT ANSWERS, by its id, sec 1282. */
 	QByteArray m_reply_to;
+	/* THE LINE OF ONE'S OWN THE NEXT SEND CHANGES, by its id, sec 1783. */
+	QByteArray m_edit_of;
+	bool may_edit(const class QListWidgetItem *item) const;
 	bool m_refreshing = false;
 	class bubble_delegate *m_bubbles;
 	class fzn_sticker_picker_view *m_picker;

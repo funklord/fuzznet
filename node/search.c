@@ -32,7 +32,10 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 	if (!p->readable || !p->text_len
 	    || fzn_message_reaction_parse(p->text, p->text_len, id, &at, &n))
 		return 0;
-	if (fzn_message_reply_parse(p->text, p->text_len, id, &at)) {
+	/* AN EDIT'S NEW WORDS too, sec 1783, so a line is found by what it was
+	 * changed to as well as what it first said. */
+	if (fzn_message_reply_parse(p->text, p->text_len, id, &at)
+	    || fzn_message_edit_parse(p->text, p->text_len, id, &at)) {
 		*text = p->text + at;
 		*len = p->text_len - at;
 		return 1;

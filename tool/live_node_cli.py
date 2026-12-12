@@ -24,6 +24,9 @@ r"""The node's command line against a running node: `make livecheck`, sec 1583.
     j  `file-send` of a photograph that says where it was taken sends a copy
        with only that zeroed, and leaves no copy behind; one that says nothing
        of where goes as it is (sec 1779)
+    k  `message-edit` of a line sent, by the id `inbox --ids` prints, sends
+       `fzn:edit/ID WORDS` after it; one with no words, or no id, refused
+       (sec 1783)
 
 fuzzypickles' end-to-end scenarios drive the same code as `fzp` in some 85
 ways (their test/e2e); this holds fuzznet's own build to it.
@@ -254,6 +257,20 @@ def main(argv):
 				raise failed("j: what went is not the photograph with only its place zeroed "
 				             "(%d of %d bytes, %d changed)" % (len(went), len(was), len(changed)))
 			print("livecheck: j: a photograph sent from the command line went without where it was taken")
+
+			# k: A LINE SAID AGAIN (sec 1783), by the id the listing prints.
+			cli(prog, ["message-send", "--to", other, "--text", "see you at 8"] + at)
+			ids = [ln.split()[0] for ln in cli(prog, ["inbox", "--peer", other, "--ids"] + at).stdout.splitlines()
+			       if ln.endswith("see you at 8")]
+			if len(ids) != 1 or len(ids[0]) != 32:
+				raise failed("k: the line sent was listed with ids %r" % ids)
+			cli(prog, ["message-edit", "--to", other, "--id", ids[0]] + at, code=1)
+			cli(prog, ["message-edit", "--to", other, "--text", "at 9 then"] + at, code=1)
+			cli(prog, ["message-edit", "--to", other, "--id", ids[0], "--text", "at 9 then"] + at)
+			if not any(ln.endswith("fzn:edit/%s at 9 then" % ids[0])
+			           for ln in cli(prog, ["inbox", "--peer", other] + at).stdout.splitlines()):
+				raise failed("k: the edit was not sent after the line it names")
+			print("livecheck: k: a line edited from the command line, by its id; no words or no id refused")
 
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:

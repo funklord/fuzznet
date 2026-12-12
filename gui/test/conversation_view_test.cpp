@@ -494,6 +494,20 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "fzn:react/" ID2 "%%20\xf0\x9f\x91\x8d " BOB ",gil," ID2 ",out,delivered,"
 		                        "1700005800000,1700005800000,1,fzn:reply/" ID1 "%%20the%%20usual%%20place " BOB
 		                        ",gil," ID1 ",in,read,1700005700000,1700005700000,1,where%%20shall%%20we%%20eat\n");
+	/* IVY'S EDITS, sec 1783, newest first: ivy changing a line a day and
+	 * more after it, this user "changing" ivy's line, ivy changing it in
+	 * time, this user changing its own; then the three lines. */
+	if (!strcmp(line, "list message ivy 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 7 0 " BOB ",ivy," ID4 ",in,-,1700090000000,1700090000000,1,fzn:edit/" ID3
+		                        "%%20new%%20old%%20words " BOB ",ivy," ID5 ",out,delivered,1700005880000,1700005880000,"
+		                        "1,fzn:edit/" ID1 "%%20hijacked " BOB ",ivy,66666666666666666666666666666666,in,-,"
+		                        "1700005870000,1700005870000,1,fzn:edit/" ID1 "%%20lunch%%20at%%201 " BOB
+		                        ",ivy,77777777777777777777777777777777,out,delivered,1700005850000,1700005850000,1,"
+		                        "fzn:edit/" ID2 "%%20at%%209%%20then " BOB ",ivy," ID2 ",out,delivered,1700005800000,"
+		                        "1700005800000,1,see%%20you%%20at%%208 " BOB ",ivy," ID1 ",in,read,1700005700000,"
+		                        "1700005700000,1,lunch%%20at%%2012 " BOB ",ivy," ID3 ",in,read,1700000000000,"
+		                        "1700000000000,1,old%%20words\n");
 	/* LIA'S LINKS, sec 1765: one that says whose it is not, and one plain. */
 	if (!strcmp(line, "list message lia 0"))
 		return (size_t)snprintf(reply, cap,
@@ -1352,6 +1366,35 @@ int main(int argc, char **argv)
 		CHECK(settled(e, e.send_file("/tmp/fzn-send-test.jpg")) && strstr(last_add, "attach " FILE_ROOT)
 		              && strstr(last_add, " reply " ID1) && e.replying().isEmpty(),
 		      "a file sent while replying did not name the line it answers, or the reply did not end");
+		/* AN EDIT, sec 1783: a line shown with its writer's newest edit made
+		 * within a day, marked edited, and no edit shown as a line; one by
+		 * anybody else, or later, not read. Edit offered on this user's own
+		 * line within the day, its words put in the box, the next send the
+		 * edit; no words refused, and Cancel ends it. */
+		CHECK(e.open("ivy") && e.lines().size() == 3 && e.lines().value(0).endsWith("ivy: old words")
+		              && e.lines().value(1).endsWith("ivy: lunch at 1 (edited)")
+		              && e.lines().value(2).endsWith("You: at 9 then (edited) (delivered)"),
+		      "an edit was not shown on its line, or was shown from somebody else or too late");
+		e.set_now(1700005900u);
+		CHECK(e.line_actions(2).contains("Edit") && !e.line_actions(1).contains("Edit"),
+		      "Edit was not offered on this user's own line, or was offered on the contact's");
+		CHECK(e.line_act(2, "Edit") && e.editing() == QByteArray::fromHex(ID2) && e.text() == "at 9 then"
+		              && e.reply_bar() == "Changing your line: at 9 then",
+		      "Edit did not put the line's words in the box and say so");
+		e.set_text("  ");
+		CHECK(!e.send() && e.editing() == QByteArray::fromHex(ID2), "a line changed to nothing was sent");
+		e.set_text("at 10 then");
+		last_add[0] = '\0';
+		CHECK(e.send() && strstr(last_add, "message ivy") && strstr(last_add, "fzn:edit/" ID2 "%20at%2010%20then")
+		              && e.editing().isEmpty() && e.reply_bar().isEmpty(),
+		      "the edit was not sent naming its line, or the edit did not end");
+		CHECK(e.line_act(2, "Edit"), "Edit was not offered again");
+		e.reply_to(QByteArray());
+		CHECK(e.editing().isEmpty() && e.text().isEmpty(), "Cancel did not end the edit and its words");
+		e.set_now(1700005800u + 86400u);
+		CHECK(!e.line_actions(2).contains("Edit"), "Edit was offered a day after the line was sent");
+		e.set_now(NOW);
+		CHECK(e.open("gil"), "gil's conversation did not open again");
 		/* A SEARCH HIT SHOWN (sec 1528): found by its id and chosen; one
 		 * not in the conversation said so. */
 		{

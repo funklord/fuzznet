@@ -14,6 +14,7 @@
  *     fzn:react/<id hex> <reaction>
  *     fzn:react/<id hex>
  *     fzn:unsend/<id hex>
+ *     fzn:edit/<id hex> <text>
  *
  * So both inherit delivery, settlement, a group's sealing and the buckets,
  * and nothing a node stores or lists changes. THE CLIENT READS THEM: a
@@ -56,8 +57,8 @@ size_t fzn_message_reply_write(const uint8_t id[FZN_MESSAGE_ID_LEN], const char 
  * text from `*at`, or 0 -- the text is then the ordinary line it is. */
 int fzn_message_reply_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], size_t *at);
 
-/* A LINE'S OWN TEXT, sec 1355: a reply's after its head, any other line's
- * whole -- what a sticker's or a file's reference is read from, so a reply
+/* A LINE'S OWN TEXT, sec 1355: a reply's or an edit's (sec 1783) after its
+ * head, any other line's whole -- what a sticker's or a file's reference is read from, so a reply
  * carrying one is granted and fetched as the plain line is. A reaction's
  * text is never a reference, and is handed back whole. */
 const char *fzn_message_own_text(const char *text, size_t len, size_t *own_len);
@@ -83,5 +84,26 @@ size_t fzn_message_unsend_write(const uint8_t id[FZN_MESSAGE_ID_LEN], char *out,
 
 /* `text` READ AS AN UNSEND, exactly: 1 with the line in `id`, or 0. */
 int fzn_message_unsend_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
+
+/* AN EDIT, sec 1783: the sender's own line `id` said again as `text`, within
+ * FZN_MESSAGE_EDIT_WINDOW_MS of it by the sender's own times. Like a reply
+ * and a reaction it is THE CLIENT'S TO READ: the line is shown with its
+ * newest edit's words, marked edited, and the edit is never shown as a line
+ * of its own. A CLIENT HONOURS AN EDIT ONLY FROM THE LINE'S OWN WRITER --
+ * this user's of this user's line, the contact's of the contact's, one
+ * member's of that member's -- since anybody can send the text. Nothing is
+ * taken from anybody's store: the first words stay where they were held. */
+#define FZN_MESSAGE_EDIT_SCHEME "fzn:edit/"
+#define FZN_MESSAGE_EDIT_HEAD_LEN (9u + 2u * FZN_MESSAGE_ID_LEN + 1u)
+#define FZN_MESSAGE_EDIT_WINDOW_MS (24u * 60u * 60u * 1000u)
+
+/* `fzn:edit/ID TEXT` into `out`, NUL ended: its length, or 0 for no text or
+ * a room too small. */
+size_t fzn_message_edit_write(const uint8_t id[FZN_MESSAGE_ID_LEN], const char *text, size_t text_len, char *out,
+                              size_t cap);
+
+/* `text` READ AS AN EDIT: 1 with the line in `id` and its new words from
+ * `*at`, or 0. */
+int fzn_message_edit_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], size_t *at);
 
 #endif /* FZN_MESSAGES_REPLY_H */

@@ -413,23 +413,70 @@ static QString content_words(const char *text, size_t len)
 struct about_lines {
 	QHash<QByteArray, QString> words;
 	QHash<QByteArray, QHash<QByteArray, QByteArray>> reactions;
+	/* EDITS, sec 1783: each writer's newest of each line, by the line's id
+	 * and the writer, with when it was sent -- an edit counts only from its
+	 * line's own writer, within FZN_MESSAGE_EDIT_WINDOW_MS, so one from
+	 * anybody else stands beside it and is never read. A group's lines name
+	 * their writer by key and name; a contact's are all the contact's. */
+	struct edit {
+		QByteArray words;
+		uint64_t at = 0;
+	};
+	QHash<QByteArray, edit> edits;
+	bool group = false;
 };
 
-static QByteArray raw_of(const fzn_rpc_inbox_entry_t *l)
+static QByteArray id_of(const fzn_rpc_inbox_entry_t *l)
+{
+	return QByteArray((const char *)l->commitment, (int)sizeof l->commitment);
+}
+
+/* WHO WROTE A LINE, as an edit is checked against it: this user; a group's
+ * member by the group's host key and the member's name; a contact. */
+static QByteArray writer_of(const fzn_rpc_inbox_entry_t *l, bool group)
+{
+	if (l->outgoing)
+		return QByteArray("\001");
+	if (!group)
+		return QByteArray("\002");
+	return QByteArray((const char *)l->sender_host_pubkey, 32) + QByteArray(l->sender_name, (int)l->sender_name_len);
+}
+
+/* THE NEWEST EDIT OF `l` BY ITS WRITER, made in time, or NULL. */
+static const about_lines::edit *edit_for(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
+{
+	const auto e = a.edits.find(id_of(l) + writer_of(l, a.group));
+
+	if (e == a.edits.end() || l->state == FZN_RPC_LINE_UNSENT || e->at < l->stime
+	    || e->at - l->stime > FZN_MESSAGE_EDIT_WINDOW_MS / 1000u)
+		return nullptr;
+	return &*e;
+}
+
+static QByteArray raw_of(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	size_t at = 0;
 
 	if (l->state == FZN_RPC_LINE_UNSENT)
 		return QByteArray();
+	if (const about_lines::edit *e = edit_for(l, a))
+		return e->words;
 	if (!fzn_message_reply_parse(l->text, l->text_len, id, &at))
 		at = 0;
 	return QByteArray(l->text + at, (int)(l->text_len - at));
 }
 
-static QByteArray id_of(const fzn_rpc_inbox_entry_t *l)
+static bool edit_of(const fzn_rpc_inbox_entry_t *l, QByteArray *to, QByteArray *words)
 {
-	return QByteArray((const char *)l->commitment, (int)sizeof l->commitment);
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t at = 0;
+
+	if (!fzn_message_edit_parse(l->text, l->text_len, id, &at))
+		return false;
+	*to = QByteArray((const char *)id, (int)sizeof id);
+	*words = QByteArray(l->text + at, (int)(l->text_len - at));
+	return true;
 }
 
 static bool reaction_of(const fzn_rpc_inbox_entry_t *l, QByteArray *to, QByteArray *reaction)
@@ -449,6 +496,11 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 	for (const fzn_rpc_inbox_entry_t *l : oldest_first) {
 		QByteArray to, reaction;
 
+		/* AN EDIT, sec 1783: the newest standing; its line is told after. */
+		if (edit_of(l, &to, &reaction)) {
+			a->edits[to + writer_of(l, a->group)] = { reaction, l->stime };
+			continue;
+		}
 		if (reaction_of(l, &to, &reaction)) {
 			/* WHO REACTED: this user, or the sender by key and name -- a
 			 * group's members share the group's host key. */
@@ -464,6 +516,10 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 		a->words.insert(id_of(l), l->state == FZN_RPC_LINE_UNSENT ? QObject::tr("This line was taken back.")
 		                                                          : content_words(l->text, l->text_len));
 	}
+	/* A LINE QUOTED BY A REPLY IS QUOTED AS IT NOW READS. */
+	for (const fzn_rpc_inbox_entry_t *l : oldest_first)
+		if (const about_lines::edit *e = edit_for(l, *a))
+			a->words.insert(id_of(l), content_words(e->words.constData(), (size_t)e->words.size()));
 }
 
 /* A LINE'S WORDS, a reply's with the start of the line it answers, and the
@@ -474,18 +530,26 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 	size_t at = 0;
 	QString said;
 
+	const about_lines::edit *edited = edit_for(l, a);
+
 	/* TAKEN BACK BY ITS SENDER, sec 1284: its text gone, said so. */
 	if (l->state == FZN_RPC_LINE_UNSENT)
 		said = QObject::tr("This line was taken back.");
 	else if (fzn_message_reply_parse(l->text, l->text_len, id, &at)) {
 		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id)).simplified();
-		const QString body = content_words(l->text + at, l->text_len - at);
+		const QString body = edited ? content_words(edited->words.constData(), (size_t)edited->words.size())
+		                            : content_words(l->text + at, l->text_len - at);
 		said = to.isEmpty() ? QObject::tr("(in reply to a line not shown) %1").arg(body)
 		                    : QObject::tr("(in reply to \"%1\") %2")
 		                              .arg(to.size() > 40 ? to.left(39) + QChar(0x2026) : to, body);
+	} else if (edited) {
+		said = content_words(edited->words.constData(), (size_t)edited->words.size());
 	} else {
 		said = content_words(l->text, l->text_len);
 	}
+	/* CHANGED BY ITS WRITER, sec 1783, and said so. */
+	if (edited)
+		said += QObject::tr(" (edited)");
 	const auto r = a.reactions.find(id_of(l));
 	if (r != a.reactions.end() && !r->isEmpty()) {
 		QMap<QByteArray, int> counts;
@@ -888,6 +952,7 @@ static bool group_lines(fzn_gui_rpc *rpc, const QString &group, QListWidget *lis
 	list->clear();
 	QVector<const fzn_rpc_inbox_entry_t *> oldest_first;
 	about_lines about;
+	about.group = true;
 	for (i = count; i-- > 0;)
 		oldest_first << &lines[i].line;
 	gather(oldest_first, &about);
@@ -896,8 +961,9 @@ static bool group_lines(fzn_gui_rpc *rpc, const QString &group, QListWidget *lis
 		char who[4u * FZN_RPC_PEER_NAME_MAX + 1u];
 		QByteArray to, reaction;
 
-		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282). */
-		if (reaction_of(l, &to, &reaction))
+		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282), and an
+		 * edit in it (sec 1783). */
+		if (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))
 			continue;
 		fzn_rpc_tty_escape(l->sender_name, l->sender_name_len, who, sizeof who);
 		const QString said = shown_words(l, about);
@@ -909,7 +975,7 @@ static bool group_lines(fzn_gui_rpc *rpc, const QString &group, QListWidget *lis
 		item->setData(ROLE_AT, (qulonglong)l->stime);
 		item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
 		item->setData(ROLE_FILE, file_of(l->text, l->text_len));
-		item->setData(ROLE_RAW, raw_of(l));
+		item->setData(ROLE_RAW, raw_of(l, about));
 		item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
 		item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
 		item->setData(ROLE_IN, !l->outgoing);
@@ -1184,8 +1250,9 @@ bool fzn_conversation_view::fill_lines()
 		const fzn_rpc_inbox_entry_t *l = &lines[i];
 		QByteArray to, reaction;
 
-		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282). */
-		if (reaction_of(l, &to, &reaction))
+		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282), and an
+		 * edit in it (sec 1783). */
+		if (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))
 			continue;
 		const QString said = shown_words(l, about);
 		auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
@@ -1193,7 +1260,7 @@ bool fzn_conversation_view::fill_lines()
 		                 + state_words(l));
 		item->setData(ROLE_ID, id_of(l));
 		item->setData(ROLE_FILE, file_of(l->text, l->text_len));
-		item->setData(ROLE_RAW, raw_of(l));
+		item->setData(ROLE_RAW, raw_of(l, about));
 		item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
 		item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
 		item->setData(ROLE_IN, !l->outgoing);
@@ -1278,6 +1345,25 @@ bool fzn_conversation_view::send()
 bool fzn_conversation_view::send_words(const QString &words, bool from_box)
 {
 	const QByteArray text = words.toUtf8();
+
+	/* A LINE OF ONE'S OWN CHANGED, sec 1783: the words as one edit of it. */
+	if (from_box && m_edit_of.size() == (int)FZN_MESSAGE_ID_LEN) {
+		char wrapped[FZN_MESSAGE_TEXT_MAX + 1u];
+		const QByteArray kept = text.trimmed();
+		const size_t n = kept.isEmpty() ? 0u
+		                                : fzn_message_edit_write((const uint8_t *)m_edit_of.constData(), kept.constData(),
+		                                                         (size_t)kept.size(), wrapped, sizeof wrapped);
+		if (!n) {
+			m_notice->say(kept.isEmpty() ? tr("A line cannot be changed to nothing: Unsend takes it back.")
+			                             : tr("That is too long to change a line to."));
+			return false;
+		}
+		if (!send_line(QByteArray(wrapped, (int)n)))
+			return false;
+		m_edit_of.clear();
+		reply_to(QByteArray());
+		return true;
+	}
 	const bool reply = m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN;
 	QList<QByteArray> pieces = fzn_line_pieces(text, (int)(FZN_MESSAGE_TEXT_MAX - (reply ? FZN_MESSAGE_REPLY_HEAD_LEN : 0u)));
 
@@ -1473,6 +1559,11 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 {
 	QString quoted, who;
 
+	/* A REPLY, OR ITS CANCEL, ENDS AN EDIT, and the words it put in the box. */
+	if (!m_edit_of.isEmpty()) {
+		m_edit_of.clear();
+		m_text->clear();
+	}
 	m_reply_to = id.size() == (int)FZN_MESSAGE_ID_LEN ? id : QByteArray();
 	for (int i = 0; !m_reply_to.isEmpty() && i < m_lines->count() && quoted.isEmpty(); i++)
 		if (m_lines->item(i)->data(ROLE_ID).toByteArray() == m_reply_to) {
@@ -1503,6 +1594,49 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 }
 
 QByteArray fzn_conversation_view::replying() const { return m_reply_to; }
+
+/* A LINE OF ONE'S OWN, SAID AGAIN, sec 1783: its words put in the box to
+ * change, the reply bar saying so, the next send the edit. */
+bool fzn_conversation_view::edit_line(const QByteArray &id)
+{
+	for (int i = 0; i < m_lines->count(); i++) {
+		const QListWidgetItem *item = m_lines->item(i);
+
+		if (item->data(ROLE_ID).toByteArray() != id || !may_edit(item))
+			continue;
+		const QString words = QString::fromUtf8(item->data(ROLE_RAW).toByteArray());
+		QString quoted = words.simplified();
+
+		reply_to(QByteArray());
+		m_edit_of = id;
+		if (quoted.size() > 40)
+			quoted = quoted.left(39) + QChar(0x2026);
+		m_text->setText(words);
+		m_text->setPlaceholderText(tr("Your line, changed"));
+		if (m_reply_row) {
+			m_reply_said->setText(tr("Changing your line: %1").arg(quoted));
+			m_reply_row->setVisible(true);
+		}
+		m_text->setFocus();
+		return true;
+	}
+	return false;
+}
+
+QByteArray fzn_conversation_view::editing() const { return m_edit_of; }
+
+/* THIS USER'S OWN PLAIN LINE, NOT TAKEN BACK, WITHIN A DAY OF SENDING IT. */
+bool fzn_conversation_view::may_edit(const QListWidgetItem *item) const
+{
+	const qulonglong now = m_now ? m_now : (qulonglong)time(NULL);
+
+	if (!item || item->data(ROLE_ID).toByteArray().size() != (int)FZN_MESSAGE_ID_LEN || item->data(ROLE_IN).toBool()
+	    || item->data(ROLE_UNSENT).toBool() || !item->data(ROLE_FILE).toByteArray().isEmpty()
+	    || !item->data(ROLE_STICKER).toByteArray().isEmpty() || item->data(ROLE_RAW).toByteArray().isEmpty())
+		return false;
+	const qulonglong sent = item->data(ROLE_AT).toULongLong();
+	return sent && now >= sent && now - sent < FZN_MESSAGE_EDIT_WINDOW_MS / 1000u;
+}
 
 QString fzn_conversation_view::reply_bar() const
 {
@@ -1680,6 +1814,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 		out << tr("Open %1").arg(QUrl(link).host());
 	if (!item->data(ROLE_RAW).toByteArray().isEmpty())
 		out << tr("Forward");
+	if (may_edit(item))
+		out << tr("Edit");
 	if (may_unsend(item))
 		out << tr("Unsend");
 	return out;
@@ -1803,6 +1939,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return react(id, QString());
 	if (action == tr("Unsend"))
 		return unsend(id);
+	if (action == tr("Edit"))
+		return edit_line(id);
 	if (action == tr("Play"))
 		return play_voice(row) || play_line(row);
 	if (action == tr("Show the picture"))

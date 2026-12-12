@@ -1,4 +1,4 @@
-/* A line about another line: a reply and a reaction, sec 1282, and an unsend, sec 1284. */
+/* A line about another line: a reply and a reaction, sec 1282, an unsend, sec 1284, and an edit, sec 1783. */
 #include "reply.h"
 
 #include <string.h>
@@ -82,7 +82,8 @@ const char *fzn_message_own_text(const char *text, size_t len, size_t *own_len)
 
 	if (!own_len)
 		return text;
-	if (text && fzn_message_reply_parse(text, len, answered, &at) && at <= len) {
+	if (text && (fzn_message_reply_parse(text, len, answered, &at) || fzn_message_edit_parse(text, len, answered, &at))
+	    && at <= len) {
 		*own_len = len - at;
 		return text + at;
 	}
@@ -162,5 +163,33 @@ int fzn_message_unsend_parse(const char *text, size_t len, uint8_t id[FZN_MESSAG
 	    || !head(text, len, FZN_MESSAGE_UNSEND_SCHEME, sizeof(FZN_MESSAGE_UNSEND_SCHEME) - 1u, got))
 		return 0;
 	memcpy(id, got, sizeof(got));
+	return 1;
+}
+
+size_t fzn_message_edit_write(const uint8_t id[FZN_MESSAGE_ID_LEN], const char *text, size_t text_len, char *out,
+                              size_t cap)
+{
+	size_t at;
+
+	if (!id || !text || !text_len || !out || cap <= FZN_MESSAGE_EDIT_HEAD_LEN
+	    || text_len >= cap - FZN_MESSAGE_EDIT_HEAD_LEN)
+		return 0;
+	at = put_head(FZN_MESSAGE_EDIT_SCHEME, sizeof(FZN_MESSAGE_EDIT_SCHEME) - 1u, id, out);
+	out[at++] = ' ';
+	memcpy(out + at, text, text_len);
+	at += text_len;
+	out[at] = '\0';
+	return at;
+}
+
+int fzn_message_edit_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], size_t *at)
+{
+	uint8_t got[FZN_MESSAGE_ID_LEN];
+
+	if (!id || !at || !head(text, len, FZN_MESSAGE_EDIT_SCHEME, sizeof(FZN_MESSAGE_EDIT_SCHEME) - 1u, got)
+	    || len <= FZN_MESSAGE_EDIT_HEAD_LEN || text[FZN_MESSAGE_EDIT_HEAD_LEN - 1u] != ' ')
+		return 0;
+	memcpy(id, got, sizeof(got));
+	*at = FZN_MESSAGE_EDIT_HEAD_LEN;
 	return 1;
 }

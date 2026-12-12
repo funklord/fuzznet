@@ -28,7 +28,7 @@
 #include <string.h>
 #include <time.h>
 
-static int about_line; /* bob's newest: 1 a reaction, 2 a reply, 3 one taken back */
+static int about_line; /* bob's newest: 1 a reaction, 2 a reply, 3 one taken back, 5 an edit */
 static int checks, failures;
 
 #define CHECK(cond, what)                                                                            \
@@ -180,6 +180,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        about_line == 4 ? ""
 		                        : about_line == 1 ? "fzn:react/00112233445566778899aabbccddeeff%20\xf0\x9f\x91\x8d"
 		                        : about_line == 2 ? "fzn:reply/00112233445566778899aabbccddeeff%20on%20my%20way"
+		                        : about_line == 5 ? "fzn:edit/00112233445566778899aabbccddeeff%20at%209%20then"
 		                                          : "fzn:react/00112233445566778899aabbccddeeff");
 	/* DAN'S MISSED CALL AT 23:30, his newest (sec 1270). */
 	if (!strcmp(line, "list message newest") && called)
@@ -288,6 +289,9 @@ int main(int argc, char **argv)
 	about_line = 4;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- a line taken back -- 23:50 (2 unread)",
 	      "a line taken back, a conversation's newest, was not said so (sec 1284)");
+	about_line = 5;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- changed a line: at 9 then -- 23:50 (2 unread)",
+	      "an edit, a conversation's newest, was shown as its reference (sec 1783)");
 	about_line = 0;
 	/* WHAT WAITS TO BE SENT, sec 1766, before what was last said: its words, or
 	 * that there is one where it is long; a note's draft is none of these. */

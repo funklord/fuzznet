@@ -157,6 +157,8 @@ static QString line_words(const fzn_rpc_newest_entry_t *e)
 
 		if (fzn_message_reply_parse(e->text, e->text_len, id, &at))
 			what = said(e->text + at, e->text_len - at);
+		else if (fzn_message_edit_parse(e->text, e->text_len, id, &at))
+			what = QObject::tr("changed a line: %1").arg(said(e->text + at, e->text_len - at));
 		else if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &n))
 			what = n ? QObject::tr("reacted %1").arg(said(e->text + at, n)) : QObject::tr("took back a reaction");
 		else

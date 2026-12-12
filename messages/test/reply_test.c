@@ -146,6 +146,35 @@ static void test_own_text(void)
 	CHECK(own_len == 15u, "a line looking like a reply's head and not one was cut");
 }
 
+/* AN EDIT, sec 1783: written and read back, its words after the head; its
+ * own text the new words; none, an upper-case id, no space, a reply's or a
+ * reaction's scheme, and a room too small refused. */
+static void test_an_edit(void)
+{
+	char out[128];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t at = 0, own_len = 0, n = fzn_message_edit_write(THE_ID, "see you at 6", 12u, out, sizeof(out));
+	const char *own;
+
+	CHECK(n == FZN_MESSAGE_EDIT_HEAD_LEN + 12u && !strcmp(out, "fzn:edit/" ID " see you at 6")
+	              && fzn_message_edit_parse(out, n, id, &at) && at == FZN_MESSAGE_EDIT_HEAD_LEN
+	              && !memcmp(id, THE_ID, sizeof(id)) && !memcmp(out + at, "see you at 6", 12u),
+	      "an edit was not written as fzn:edit/ID TEXT and read back");
+	own = fzn_message_own_text(out, n, &own_len);
+	CHECK(own == out + FZN_MESSAGE_EDIT_HEAD_LEN && own_len == 12u, "an edit's own text was not its new words");
+	CHECK(!fzn_message_edit_write(THE_ID, "", 0u, out, sizeof(out)), "an edit with no words was written");
+	CHECK(!fzn_message_edit_write(THE_ID, "see you at 6", 12u, out, FZN_MESSAGE_EDIT_HEAD_LEN + 12u),
+	      "an edit was written past its room");
+	CHECK(!fzn_message_edit_parse("fzn:edit/" ID, n - 13u, id, &at), "an edit with no words was read");
+	CHECK(!fzn_message_edit_parse("fzn:edit/" ID " ", n - 12u, id, &at), "an edit of a bare space was read");
+	CHECK(!fzn_message_edit_parse("fzn:edit/" ID "x hi", n - 9u, id, &at), "an edit with no space was read");
+	CHECK(!fzn_message_edit_parse("fzn:edit/00112233445566778899AABBCCDDEEFF hi", 44u, id, &at),
+	      "an edit in upper case was read");
+	CHECK(!fzn_message_edit_parse("fzn:reply/" ID " hi", 45u, id, &at)
+	              && !fzn_message_reply_parse(out, n, id, &at),
+	      "a reply was read as an edit, or an edit as a reply");
+}
+
 int main(void)
 {
 	test_own_text();
@@ -153,6 +182,7 @@ int main(void)
 	test_what_a_reply_is_not();
 	test_a_reaction();
 	test_an_unsend();
+	test_an_edit();
 	/* THE SUITE CAN FAIL: a check that cannot fail proves nothing. */
 	{
 		const int before = failures;

@@ -190,6 +190,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                (take back your own line, within the hour; message.unsend must\n",
 	      out);
 	fputs("                be on here and at their end)\n"
+	      "  message-edit (--to NAME | --to-group NAME) --id HEX --text TEXT\n"
+	      "                (say your own line again, within a day; shown changed, marked\n"
+	      "                edited, where its reader knows an edit)\n"
 	      "  message-mute (--to NAME | --to-group NAME)\n"
 	      "  message-unmute (--to NAME | --to-group NAME)\n"
 	      "                (on this device only: its lines come and are counted, and light\n"
@@ -3499,7 +3502,8 @@ static int do_search(const cli_opts_t *o) {
  * not show past a page of messages from anyone; --offset for an older page.
  */
 /*
- * A REPLY, A REACTION, AN UNSEND, by a line's id (fuzznet secs 1282, 1284):
+ * A REPLY, A REACTION, AN UNSEND, AN EDIT, by a line's id (fuzznet secs 1282,
+ * 1284, 1783):
  * what the window and the terminal do to a chosen line, for a script or a
  * shell. The id is the one `inbox --ids` prints. A reply and a reaction
  * are lines of their own, written by fuzznet's message code and sent as
@@ -3531,7 +3535,18 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 	}
 	char out[FZN_MESSAGE_REPLY_HEAD_LEN + FZN_RPC_PEER_TEXT_MAX + 1];
 	size_t n;
-	if (strcmp(cmd, "message-reply") == 0) {
+	if (strcmp(cmd, "message-edit") == 0) {
+		/* AN EDIT, sec 1783: one line, written by fuzznet's message code. */
+		if (!o->text || !*o->text) {
+			say("message-edit requires --text TEXT, the line's new words\n");
+			return 1;
+		}
+		n = fzn_message_edit_write(id, o->text, strlen(o->text), out, sizeof out);
+		if (!n) {
+			say("that edit is longer than a line carries\n");
+			return 1;
+		}
+	} else if (strcmp(cmd, "message-reply") == 0) {
 		if (!o->text || !*o->text) {
 			say("message-reply requires --text TEXT\n");
 			return 1;
@@ -5708,7 +5723,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-mute") == 0 || strcmp(cmd, "message-unmute") == 0) return do_message_mute(cmd, o);
 	if (strcmp(cmd, "message-muted") == 0) return do_message_muted();
 	if (strcmp(cmd, "message-reply") == 0 || strcmp(cmd, "message-react") == 0 ||
-	    strcmp(cmd, "message-unsend") == 0)
+	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0)
 		return do_message_act(cmd, o);
 	if (strcmp(cmd, "delivery") == 0) return do_delivery();
 	if (strcmp(cmd, "file-send") == 0) return do_file_send(o->to, o->to_group, o->file);

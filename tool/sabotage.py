@@ -13935,8 +13935,8 @@ SABOTAGES = [
 	(
 		"reply-own-text-after-its-head",
 		"messages/reply.c",
-		"\tif (text && fzn_message_reply_parse(text, len, answered, &at) && at <= len) {\n",
-		"\tif (0 && text && fzn_message_reply_parse(text, len, answered, &at) && at <= len) {\n",
+		"\tif (text && (fzn_message_reply_parse(text, len, answered, &at) || fzn_message_edit_parse(text, len, answered, &at))\n",
+		"\tif (0 && text && (fzn_message_reply_parse(text, len, answered, &at) || fzn_message_edit_parse(text, len, answered, &at))\n",
 		"a reply carrying a sticker or a file is read whole, and the pack goes ungranted, the file unfetched -- sec 1355",
 	),
 	(
@@ -23288,8 +23288,8 @@ SABOTAGES = [
 	(
 		"reaction-shown-as-line",
 		"gui/conversation_view.cpp",
-		"\t\t/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282). */\n\t\tif (reaction_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n\t\tauto *item = new QListWidgetItem(QStringLiteral(\"%1 %2: %3\")\n\t\t                         .arg(",
-		"\t\tconst QString said = shown_words(l, about);\n\t\tauto *item = new QListWidgetItem(QStringLiteral(\"%1 %2: %3\")\n\t\t                         .arg(",
+		"\t\tif (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n\t\tauto *item = new QListWidgetItem(QStringLiteral(\"%1 %2: %3\")\n\t\t                         .arg(",
+		"\t\tif (edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n\t\tauto *item = new QListWidgetItem(QStringLiteral(\"%1 %2: %3\")\n\t\t                         .arg(",
 		"a reaction shown as a line of its own; conversation_view_test -- sec 1282",
 	),
 	(
@@ -25391,6 +25391,41 @@ SABOTAGES = [
 		"\tif (!a->kept != !b->kept)\n\t\treturn a->kept ? -1 : 1;\n",
 		"",
 		"a copy a person chose to keep is trumped by the order anyway -- sec 1705",
+	),
+	(
+		"line-edit-from-anybody",
+		"gui/conversation_view.cpp",
+		'\tif (l->outgoing)\n\t\treturn QByteArray("\\001");\n\tif (!group)\n',
+		"\tif (!group)\n",
+		"an edit of a contact's line by this user, or of this user's by the contact, is shown -- conversation_view_test, sec 1783",
+	),
+	(
+		"line-edit-past-its-day",
+		"gui/conversation_view.cpp",
+		"e->at < l->stime\n\t    || e->at - l->stime > FZN_MESSAGE_EDIT_WINDOW_MS / 1000u)",
+		"e->at < l->stime)",
+		"an edit sent days after its line changes it -- conversation_view_test, sec 1783",
+	),
+	(
+		"line-edit-shown-as-line",
+		"gui/conversation_view.cpp",
+		"\t\tif (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n",
+		"\t\tif (reaction_of(l, &to, &reaction))\n\t\t\tcontinue;\n\t\tconst QString said = shown_words(l, about);\n",
+		"an edit is listed as a line of its own -- conversation_view_test, sec 1783",
+	),
+	(
+		"line-edit-sent-plain",
+		"gui/conversation_view.cpp",
+		"\tif (from_box && m_edit_of.size() == (int)FZN_MESSAGE_ID_LEN) {\n",
+		"\tif (0) {\n",
+		"the words typed to change a line go as a new line -- conversation_view_test, sec 1783",
+	),
+	(
+		"line-edit-without-its-space",
+		"messages/reply.c",
+		"\t    || len <= FZN_MESSAGE_EDIT_HEAD_LEN || text[FZN_MESSAGE_EDIT_HEAD_LEN - 1u] != ' ')\n",
+		"\t    || len <= FZN_MESSAGE_EDIT_HEAD_LEN)\n",
+		"a line with an edit's head and no space after the id is read as an edit -- reply_test, sec 1783",
 	),
 	(
 		"duplicates-only-ignored",

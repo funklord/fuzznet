@@ -116,6 +116,12 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
+- **Typing indicators wait on the holder's default** (2026-12-12): a
+  line now has replies, reactions, unsend and edits (secs 1282, 1284,
+  1783); "is typing" is the remaining common one. It tells others what a
+  person is doing, as unsend reaches into their store, so whether it is
+  on unless chosen is the holder's, as unsend's off was. Best guess
+  Signal's: a reciprocal setting, on.
 - **A picture line drawn in a terminal waits on a JPEG decoder** (fuzzypickles,
   2026-12-11): `term/` decodes PNG alone (sec 1587), and a phone's photograph is
   JPEG. Which decoder is the holder's, as miniz was: the system's libjpeg-turbo,
@@ -88809,3 +88815,58 @@ Decides: placeless-call
 alone, only its place written over, both gone once freed; a file saying nothing of
 where and one not there sent as they are; refused with why where no copy can be made,
 nothing left. `live_node_cli` j. Sabotage: three entries.
+
+## 1783. A line of one's own said again, 2026-12-12 {#line-edit}
+
+Status:  settled 2026-12-12
+Decides: line-edit
+
+**The goal gap**: replies, reactions and unsend were built (secs 1282,
+1284); a line sent with a mistake in it could only be taken back -- where
+both ends have unsend on -- or followed by a correction. Signal, WhatsApp
+and Telegram let a sender change a line; LINE does not.
+
+**It rides the text, as a reply and a reaction do** (`messages/reply.h`):
+`fzn:edit/<id hex> <words>`, the line's new words. So it inherits
+delivery, settlement, a group's sealing and the buckets, and nothing a
+node stores or lists changes. **The client reads it**: a line is shown
+with its writer's newest edit, marked "(edited)", a reply keeping the
+line it answers; a reply quoting an edited line quotes it as it now
+reads; an edit is never shown as a line of its own; the conversations
+list says "changed a line: WORDS" where one is a conversation's newest;
+search finds a line by its new words as well as its first.
+
+**Only from the line's own writer, within a day** of the line, by the
+sender's times for both. Anybody can send the text, so a client checks
+it: this user's edit of this user's line, the contact's of the
+contact's, a group member's (the group's key and the member's name) of
+that member's. Each writer's newest edit of a line is kept apart, so one
+from anybody else neither shows nor hides the writer's own.
+
+**Assumed rather than asked** (the holder settled unsend, sec 1284, which
+takes words out of somebody else's store; an edit takes nothing out):
+- **no setting**: the first words stay wherever they were held, and a
+  client that knows no edit shows it as the line it is, prefix and all;
+- **a day**: Signal's window, between WhatsApp's fifteen minutes and
+  Telegram's two days -- long enough to see the mistake, short enough
+  that an old line does not change under a reader;
+- **a plain line only, from the window**: a file or a sticker has no
+  words to change; the command line edits any line by its id.
+
+**The view** (`gui/conversation_view.cpp`): "Edit" in a line's menu, on
+this user's own line within the day; its words go into the box, the reply
+bar says "Changing your line: ...", and the next send is the edit. A line
+changed to nothing is refused, pointing at Unsend. Cancel, a reply, or
+another conversation ends it and empties the box. **The command line**:
+`message-edit (--to NAME | --to-group NAME) --id HEX --text TEXT`.
+
+**Tests:** `reply_test` (an edit written and read back, its own text its
+new words, none, an upper-case id, no space and a room too small refused,
+a reply never read as an edit). `conversation_view_test` (ivy's
+conversation: an in-time edit by each writer shown, one by this user of
+ivy's line and one a day late not; Edit offered on this user's own line
+alone and not past the day, the words put in the box, nothing refused,
+the edit sent naming its line, Cancel ending it). `conversations_view_test`
+(an edit as the newest). `live_node_cli` k (`message-edit` by the id
+`inbox --ids` prints; no words or no id refused). Sabotage: five entries,
+and two re-spelled (`reply-own-text-after-its-head`, `reaction-shown-as-line`).
