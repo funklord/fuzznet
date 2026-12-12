@@ -27656,6 +27656,62 @@ static void typing_heard_from(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t 
 	typing_told(who);
 }
 
+/* A WORD THAT FOUND NO SESSION, said when the one it asked for stands, if
+ * still fresh (fuzzypickles' 20261212T1357Z): a person types a few letters
+ * and reads, so the client's next saying came 10 s on, and the contact saw
+ * nothing until then. One a contact's host, the newest; given up after
+ * FZND_TYPING_OWED_MS. */
+#define FZND_TYPING_OWED_MS 3000u
+struct typing_owed {
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t word[FZN_NODE_MESSAGES_TYPING_LEN];
+	uint64_t since_ms;
+};
+static struct typing_owed *typing_owed;
+static size_t n_typing_owed, typing_owed_cap;
+
+static void typing_owe(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *word)
+{
+	size_t i;
+
+	for (i = 0; i < n_typing_owed; i++)
+		if (memcmp(typing_owed[i].host, host, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (i == n_typing_owed) {
+		if (n_typing_owed == typing_owed_cap) {
+			size_t cap = typing_owed_cap ? 2u * typing_owed_cap : 8u;
+			struct typing_owed *more = realloc(typing_owed, cap * sizeof(*more));
+
+			if (!more)
+				return;
+			typing_owed = more;
+			typing_owed_cap = cap;
+		}
+		n_typing_owed++;
+	}
+	memcpy(typing_owed[i].host, host, FZN_PUBKEY_LEN);
+	memcpy(typing_owed[i].word, word, FZN_NODE_MESSAGES_TYPING_LEN);
+	typing_owed[i].since_ms = wall_ms();
+}
+
+/* SAID NOW where the session stands -- each pass, as a ring is (sec 1039);
+ * an ask already on its way is not asked again -- given up where too old. */
+static void typing_pay(void)
+{
+	const uint64_t now = wall_ms();
+	size_t i = 0;
+
+	while (i < n_typing_owed) {
+		struct typing_owed *o = &typing_owed[i];
+
+		if (now - o->since_ms > FZND_TYPING_OWED_MS
+		    || fzn_daemon_say(o->host, o->word, FZN_NODE_MESSAGES_TYPING_LEN))
+			*o = typing_owed[--n_typing_owed];
+		else
+			i++;
+	}
+}
+
 /* EACH TYPING NOT HEARD AGAIN IN TIME, forgotten and told. */
 static void typing_sweep(void)
 {
@@ -27719,7 +27775,19 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		return (size_t)snprintf(reply, cap, "ok off\n");
 	if (!(n = fzn_node_messages_typing_write(typing, word, sizeof(word))))
 		return (size_t)snprintf(reply, cap, "error the word was not written\n");
-	return (size_t)snprintf(reply, cap, fzn_daemon_say(host, word, n) ? "ok said\n" : "ok asked\n");
+	if (fzn_daemon_say(host, word, n)) {
+		/* WHAT WAS OWED IS OLDER: a typing owed and paid after this stop
+		 * would show the contact typing for 15 s. */
+		for (i = 0; i < n_typing_owed; i++)
+			if (memcmp(typing_owed[i].host, host, FZN_PUBKEY_LEN) == 0) {
+				typing_owed[i] = typing_owed[--n_typing_owed];
+				break;
+			}
+		return (size_t)snprintf(reply, cap, "ok said\n");
+	}
+	/* NO SESSION YET: asked, and the word said once it stands. */
+	typing_owe(host, word);
+	return (size_t)snprintf(reply, cap, "ok asked\n");
 }
 
 static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -34973,6 +35041,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("verify_memo_keep", verify_memo_keep(now));
 			LOOP_TIMED("live_pump", live_pump());
 			LOOP_TIMED("typing_sweep", typing_sweep());
+			LOOP_TIMED("typing_pay", typing_pay());
 			session_probe_direct();
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */
 			if (node_objects.rate && node_records.now_ms)

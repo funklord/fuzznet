@@ -89372,3 +89372,28 @@ directory cleared whatever its checks found); term_gfx_test (pixels to
 kitty: f=32 and both sides in the first escape, several chunks, the pixels
 back whole; none refused). Sabotage: four entries, and two respelled
 (`placeless-name-lost`, `term-kitty-stacking-dropped`).
+
+## 1795. A typing word that found no session said when it stands, 2026-12-12 {#typing-owed}
+
+Status:  settled 2026-12-12
+Decides: typing-owed
+
+fuzzypickles measured (their inbox 20261212T1357Z) what sec 1785 said would
+happen: the first `add typing` to a contact whose host held no session with
+this one was lost, a session being asked; a person types a few letters in
+under a second and reads, so the client's next saying came 10 s on, and the
+contact saw nothing until then. Their terminal said it again 2 s after.
+
+**The node says it now**: a word answered `ok asked` is kept, the newest a
+contact's host, and said on every pass once the session stands, as a
+call's ring is (sec 1039) -- given up after `FZND_TYPING_OWED_MS`, 3 s,
+when it would be news no longer. A word said directly afterwards drops what
+was owed, so a typing paid late cannot follow a stop. No client says
+anything twice; `ok asked` still says the word did not go at once.
+
+**Rejected:** a `*sent` of 2 for `asked`, leaving each client to time a
+second saying -- every client, the window's too, would carry the same
+guess.
+
+**Tests:** live_typing a, now said once: B lists A typing within 3 s,
+answered `ok asked` (it was within 0.1 s here). Sabotage: one entry.

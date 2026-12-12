@@ -5,7 +5,8 @@ Two stores over loopback, two users who are contacts, each host running througho
 as live_call.py's. A's client says `add typing KEY` as a window does while its user
 types to B.
 
-    a  A types to B: B lists A typing (`list typing`) and B's subscriber is told
+    a  A types to B, said once though no session stands yet: B lists A typing
+       within 3 s (`list typing`) and B's subscriber is told
        `event typing KEY`; A's own subscriber is told nothing of A's own saying
     b  A stops short of sending: B lists nobody typing within 3 s, and is told
     c  A types and says nothing more: B forgets it 15 s after the last it heard
@@ -126,12 +127,14 @@ def main(argv):
 					raise failed("A's add typing answered %r" % got)
 				return got
 
-			# a: A TYPES TO B. The first saying may find no session yet and ask
-			# one, as a call's ring does; a client says it again, so this does.
+			# a: A TYPES TO B, SAID ONCE. The first saying finds no session yet
+			# and asks one; the node says the word once it stands, so B hears it
+			# without A's client saying it again (fuzzypickles' 20261212T1357Z).
 			began = time.monotonic()
-			until("a: B never listed A typing", lambda: say() == "ok said" and typing(socks["b"]) == [a]
-			      or time.sleep(1.0), 20.0)
-			print("livecheck: a: B lists A typing %.1f s after A first said so" % (time.monotonic() - began))
+			first = say()
+			until("a: B never listed A typing, said once (%s)" % first, lambda: typing(socks["b"]) == [a], 3.0)
+			print("livecheck: a: B lists A typing %.1f s after A said so once (%s)"
+			      % (time.monotonic() - began, first))
 			if not told(heard_b, a, 3.0):
 				raise failed("a: B's subscriber was not told `event typing %s`" % a)
 			if [ln for ln in heard_a.lines_within(1.0) if ln.startswith("event typing")]:

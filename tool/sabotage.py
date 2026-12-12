@@ -24896,6 +24896,13 @@ SABOTAGES = [
 		"live_node_cli i only: a muted group is listed without its name -- sec 1777",
 	),
 	(
+		"typing-asked-word-lost",
+		"node/daemon.c",
+		"\ttyping_owe(host, word);\n",
+		"",
+		"live_typing a only: a typing word that found no session is lost, and a contact sees nothing for 10 s -- sec 1795",
+	),
+	(
 		"sent-never-smaller",
 		"term/sent_smaller.c",
 		"\tif (!whole && path && drawn_smaller(path, copy, cap)) {\n",
