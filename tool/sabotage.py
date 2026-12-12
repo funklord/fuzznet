@@ -25050,6 +25050,20 @@ SABOTAGES = [
 		"Restore and Empty trash show with no trash shown -- sec 1800",
 	),
 	(
+		"contacts-requests-always",
+		"gui/contacts_view.cpp",
+		"\tm_requests_box->setVisible(pending->count > 0);\n",
+		"\tm_requests_box->setVisible(true);\n",
+		"the requests take a third of a phone's screen with nobody asking -- sec 1800",
+	),
+	(
+		"contacts-share-unnamed",
+		"gui/contacts_view.cpp",
+		"\t\tm_share_whom->setVisible(active);\n",
+		"\t\tm_share_whom->setVisible(false);\n",
+		"the location row names nobody it shares with -- sec 1800",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",

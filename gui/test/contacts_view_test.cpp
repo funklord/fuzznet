@@ -17,6 +17,7 @@ extern "C" {
 #include "../../qr/qr.h"
 }
 
+#include <QLabel>
 #include <QHeaderView>
 #include <QApplication>
 #include <QImage>
@@ -48,7 +49,7 @@ static int checks, failures;
 /* A REAL CARD, `get card ada` of a fuzznetd of 2026-11-26 (sec 1484): its
  * shape is what the view reads; its signature is the node's to check. */
 /* How many contacts were asked for (sec 1559). */
-static int contact_adds;
+static int contact_adds, nobody_asks;
 
 /* A CODE AS A CAMERA WOULD SEE IT, drawn by this tree's encoder, as the
  * devices test draws one (sec 1559). */
@@ -150,7 +151,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok %s\n", ZED);
 	}
 	if (!strcmp(line, "list request 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 %s,eve,1700000000,10.0.0.9:48080\n", EVE);
+		return nobody_asks ? (size_t)snprintf(reply, cap, "ok 0\n")
+		                   : (size_t)snprintf(reply, cap, "ok 1 %s,eve,1700000000,10.0.0.9:48080\n", EVE);
 	/* A READ THIS FAKE DOES NOT ANSWER is refused, and not taken for the
 	 * last act the checks look for (sec 1504's reads on choosing). */
 	if (!strncmp(line, "get ", 4) || !strncmp(line, "list ", 5))
@@ -291,6 +293,29 @@ int main(int argc, char **argv)
 	/* SHARED FROM THIS PAGE (sec 1557): the grant asked by name and level,
 	 * read back after; stopped the same way. */
 	v.select_contact(1);
+	/* THE REQUESTS ONLY WHEN SOMEBODY ASKS (sec 1800). */
+	{
+		auto shown = [&v](const char *text) {
+			for (QLabel *l : v.findChildren<QLabel *>())
+				if (l->text() == QLatin1String(text) && l->isVisibleTo(&v))
+					return true;
+			return false;
+		};
+		CHECK(shown("Waiting to become contacts"), "a request waiting was not shown");
+		nobody_asks = 1;
+		v.refresh();
+		CHECK(!shown("Waiting to become contacts"), "with nobody asking, the requests still took the screen");
+		nobody_asks = 0;
+		v.refresh();
+		v.select_contact(1);
+	}
+	/* WHOSE LOCATION ROW IT IS, named above it (sec 1800). */
+	{
+		bool named = false;
+		for (QLabel *l : v.findChildren<QLabel *>())
+			named |= l->text() == QStringLiteral("Your location, for alice:") && l->isVisibleTo(&v);
+		CHECK(named, "the location row did not say whom it shares with");
+	}
 	last[0] = '\0';
 	CHECK(v.share_location(2) && !strcmp(last, "grant stream location alice 2")
 	              && v.status() == "alice sees your location now, to about 10 km.",

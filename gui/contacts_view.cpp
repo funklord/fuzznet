@@ -191,9 +191,20 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		m_card_row->hide();
 	});
 	auto *col = new QVBoxLayout(this);
-	col->addWidget(fzn_plain_label(tr("Waiting to become contacts"), this));
-	col->addWidget(m_requests, 1);
-	col->addLayout(answer);
+	/* THE REQUESTS ONLY WHEN SOMEBODY ASKS (sec 1800): a title, an empty
+	 * table and two greyed buttons took a third of a phone's screen from
+	 * the contacts for nobody. */
+	m_requests_box = new QWidget(this);
+	{
+		auto *box = new QVBoxLayout(m_requests_box);
+
+		box->setContentsMargins(0, 0, 0, 0);
+		box->addWidget(fzn_plain_label(tr("Waiting to become contacts"), m_requests_box));
+		box->addWidget(m_requests, 1);
+		box->addLayout(answer);
+	}
+	m_requests_box->hide();
+	col->addWidget(m_requests_box, 1);
 	col->addWidget(fzn_plain_label(tr("Contacts"), this));
 	col->addWidget(m_contacts, 2);
 	col->addWidget(m_name);
@@ -231,13 +242,19 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		m_precision->setAccessibleName(tr("How exactly they see your location"));
 		m_share = new QPushButton(tr("Share my location"), this);
 		m_unshare = new QPushButton(tr("Stop sharing"), this);
+		/* WHOSE IT IS, said above it (sec 1800): the three acted on the
+		 * contact chosen far up the list, and nothing near them named it. */
+		m_share_whom = fzn_plain_label(this);
+		m_share_whom->setWordWrap(true);
 		/* TWO LINES, so a 320 px screen holds them (sec 1503). */
 		share_row->addWidget(m_share);
 		share_row->addWidget(m_unshare);
+		col->addWidget(m_share_whom);
 		col->addWidget(m_precision);
 		col->addLayout(share_row);
 		connect(m_share, &QPushButton::clicked, [this]() { (void)share_location(m_precision->currentIndex()); });
 		connect(m_unshare, &QPushButton::clicked, [this]() { (void)stop_sharing(); });
+		m_share_whom->hide();
 		m_precision->hide();
 		m_share->hide();
 		m_unshare->hide();
@@ -666,6 +683,7 @@ bool fzn_contacts_view::refresh()
 		m_keys->state.append(p->state);
 	}
 	m_requests->setRowCount((int)pending->count);
+	m_requests_box->setVisible(pending->count > 0);
 	m_keys->request.clear();
 	for (size_t i = 0; i < pending->count; i++) {
 		const fzn_rpc_pending_request_entry_t *r = &pending->entries[i];
@@ -731,6 +749,9 @@ void fzn_contacts_view::select_contact(int row)
 	 * always, it pushed the view's own status off an 80x24 terminal. */
 	{
 		const bool active = chosen && m_keys->state.at(row) == FZN_RPC_CONTACT_ACTIVE;
+		if (active)
+			m_share_whom->setText(tr("Your location, for %1:").arg(m_contacts->item(row, 0)->text()));
+		m_share_whom->setVisible(active);
 		m_precision->setVisible(active);
 		m_share->setVisible(active);
 		m_unshare->setVisible(active);

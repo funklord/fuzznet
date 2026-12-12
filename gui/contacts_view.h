@@ -145,6 +145,8 @@ private:
 	QByteArray m_scanned;
 	void stop_camera();
 	class QComboBox *m_precision = nullptr;
+	class QLabel *m_share_whom = nullptr;
+	class QWidget *m_requests_box = nullptr;
 	QPushButton *m_share = nullptr, *m_unshare = nullptr;
 	bool set_share(bool on, int precision);
 	class fzn_qr_view *m_card_qr = nullptr;
