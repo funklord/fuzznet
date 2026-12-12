@@ -846,7 +846,7 @@ static void test_every_widget_survives_a_terminal(void)
 			/* NO CALL IS SAID, not an empty list (sec 1142). */
 			{ "call_view", &call_v, "No call." },
 			/* NOTHING SHARED IS SAID, sec 1257. */
-			{ "share_view", &share_v, "Nothing has been shared." },
+			{ "share_view", &share_v, "Nothing to send." },
 			/* A CALL RINGING HERE IS SAID, with who (sec 1238). */
 			{ "call_bar", &bar_v, "bob is calling you" },
 			{ "new_group", &new_group_v, "Name the group" },

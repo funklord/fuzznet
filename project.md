@@ -89663,6 +89663,9 @@ and say what belongs in qtkit. Every view test was run with
   album's year in Length, where each read as the column's. "July 2023
   (5)" and "Polar Lights (2019)" now, the columns left to their own.
   The README's picture is made again (`make screenshots`).
+- **The share view's empty line**: "Nothing has been shared." stood
+  above "Sent photo.jpg to bob." once a share was sent; it means nothing
+  waits to be sent, and says "Nothing to send." now.
 - **A task row leads with the task**: "Rent -- due Sat 5 Jan", and "Fix
   the gate" alone, where it read "due Sat 5 Jan  Rent" and "no due day
   Fix the gate" -- a row read down a list is found by what it is, as the
@@ -89702,10 +89705,28 @@ the flow layout, whose third copy is the notebook's `flow_row` -- it
 moves onto qtkit's when this tree vendors qtkit, which every program
 hosting these views would then carry.
 
-**Seen, not changed yet, each a design choice:** the contacts view on a
-phone is still one long page of four jobs (contacts, a card to copy and
-to scan, the QR, location sharing); the call view with no call is an empty white box
-over three greyed buttons.
+**Seen, not changed yet, each a design choice** (the walk's second half
+read by a reviewing agent, its findings checked here before acting; one,
+the sticker editor losing its fields on a phone, was wrong -- a phone
+opens a sticker over the pack by design):
+- **Keys where names would do**: re-keys, reach's reporters and hosts,
+  forks and a login's certificates show 16 hex digits for a device or a
+  contact this host can name. A name, with the key in a tooltip, needs
+  each view to look the names up.
+- **Protocol words on the governance page**: a root typed as 64 hex
+  digits, "k = 2" and "Set k"; votes needed to revoke a device, chosen
+  from the devices listed, would say it.
+- **The retention view asks for its grammar** (`prune|keep PROGRAM|*
+  [copy] [level=...]`) where a form would do.
+- **The contacts view on a phone** is still one long page of four jobs
+  (contacts, a card to copy and to scan, the QR, location sharing).
+- **The call view with no call** is an empty white box over three greyed
+  buttons; its line says "No call." until another answer replaces it.
+- **Smaller**: the traffic and leg views count in "row(s)" and name hosts
+  by address; the objects view's allowed values have only a placeholder;
+  the agenda's three buttons for a chosen occurrence are shown greyed with
+  none chosen; the work view cannot cancel a job; the governance tabs are
+  cut to "Stag" at 320 px.
 
 **Tests:** `contacts_view_test` (the location row names the contact; the
 requests hidden with nobody asking, shown with somebody); `location_view_test` (the source said in words); `logins_view_test` (rows and sentences without `login:`); `photo_view_test`, `music_view_test` (group rows); `tasks_view_test` (rows title first); `notebook_view_test` (outside the trash its two buttons hidden,

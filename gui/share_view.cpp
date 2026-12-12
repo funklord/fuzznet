@@ -70,7 +70,7 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_text->hide();
 	m_send->setEnabled(false);
 	m_decline->setEnabled(false);
-	m_what->setText(tr("Nothing has been shared."));
+	m_what->setText(tr("Nothing to send."));
 }
 
 fzn_share_view::~fzn_share_view() { delete m_rpc; }
@@ -126,7 +126,7 @@ void fzn_share_view::say_shared()
 	}
 	const bool words = !m_text->text().trimmed().isEmpty();
 	if (m_files.isEmpty())
-		m_what->setText(words ? tr("Send these words to:") : tr("Nothing has been shared."));
+		m_what->setText(words ? tr("Send these words to:") : tr("Nothing to send."));
 	else if (m_files.size() == 1)
 		m_what->setText((words ? tr("Send %1, %2, and these words, to:") : tr("Send %1, %2, to:"))
 		                        .arg(fzn_picked_name(m_files.first()), fzn_size_words(bytes)));
