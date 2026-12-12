@@ -67,6 +67,7 @@ typedef struct fzn_duplicates_file {
 	uint8_t root[32];
 	fzn_duplicates_kind_t kind;
 	int lossless;            /* 1 lossless, 0 lossy, -1 not known: by its kind */
+	unsigned format;         /* its media type, any number one type alone has; 0 not known */
 	uint64_t bytes;          /* the file's length */
 	uint64_t duration_ms;
 	uint32_t width, height;

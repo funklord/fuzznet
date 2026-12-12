@@ -117,10 +117,60 @@ done:
 	return result;
 }
 
+int fzn_media_decode_shape(const char *path, uint64_t *duration_ms, uint32_t *width, uint32_t *height)
+{
+	AVFormatContext *format = NULL;
+	unsigned i;
+
+	if (duration_ms)
+		*duration_ms = 0;
+	if (width)
+		*width = 0;
+	if (height)
+		*height = 0;
+	if (!path)
+		return 0;
+	av_log_set_level(AV_LOG_QUIET);
+	if (avformat_open_input(&format, path, NULL, NULL) < 0)
+		return 0;
+	if (avformat_find_stream_info(format, NULL) < 0) {
+		avformat_close_input(&format);
+		return 0;
+	}
+	if (duration_ms && format->duration > 0)
+		*duration_ms = (uint64_t)format->duration / (AV_TIME_BASE / 1000);
+	for (i = 0; i < format->nb_streams; i++) {
+		const AVStream *s = format->streams[i];
+
+		if (s->codecpar->codec_type != AVMEDIA_TYPE_VIDEO || (s->disposition & AV_DISPOSITION_ATTACHED_PIC)
+		    || s->codecpar->width <= 0 || s->codecpar->height <= 0)
+			continue;
+		if (width)
+			*width = (uint32_t)s->codecpar->width;
+		if (height)
+			*height = (uint32_t)s->codecpar->height;
+		break;
+	}
+	avformat_close_input(&format);
+	return 1;
+}
+
 #else
 
 int fzn_media_decode_available(void)
 {
+	return 0;
+}
+
+int fzn_media_decode_shape(const char *path, uint64_t *duration_ms, uint32_t *width, uint32_t *height)
+{
+	(void)path;
+	if (duration_ms)
+		*duration_ms = 0;
+	if (width)
+		*width = 0;
+	if (height)
+		*height = 0;
 	return 0;
 }
 

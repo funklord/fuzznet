@@ -102,6 +102,11 @@ static int rate_compare(const fzn_duplicates_file_t *a, const fzn_duplicates_fil
 {
 	double x, y;
 
+	/* TWO LOSSLESS FORMATS: their bytes a second say how each compresses, not
+	 * what it holds -- an AIFF beat a FLAC of the same audio on its size
+	 * (sec 1797). Within one format, more is more (24 bits over 16). */
+	if (a->lossless == 1 && b->lossless == 1 && a->format && b->format && a->format != b->format)
+		return 0;
 	if (a->duration_ms && b->duration_ms) {
 		x = (double)a->bytes * (double)b->duration_ms;
 		y = (double)b->bytes * (double)a->duration_ms;

@@ -16,13 +16,17 @@
  *
  * WHAT IS NEVER PROPOSED FOR REMOVAL, however it compares:
  *   - a copy under a --keep-root: another person's sorted folders, scanned to
- *     be matched against. Where a copy outside beats it, the group says so,
- *     and the kept copy stays.
+ *     be matched against. It keeps its group unless a copy outside is better
+ *     by the trump order (sec 1797); where one is, the group says so, and the
+ *     kept copy stays.
  *   - a member of a set, whose removal would break the set: a tune of an
  *     album (two tunes or more of one folder sharing an album tag, or a folder
- *     with a .cue); an episode or a part (SxxEyy, CD1, part 2, disc 3 in its
- *     name); an album's cover (cover, folder, front, albumart); a phone
- *     camera's DCIM folder.
+ *     with a .cue), or of a folder put in order (three tunes or more numbered
+ *     as tracks, or a folder called a collection); an episode or a part
+ *     (SxxEyy, CD1, part 2, disc 3 in its name); an album's cover (cover,
+ *     folder, front, albumart); a phone camera's DCIM folder.
+ *   - another shot: a numbered set's neighbour (`shoot-0305.jpg`,
+ *     `shoot-0307.jpg`), or a picture taken at another moment.
  *   - a file a playlist in the trees names.
  *
  * WHAT IS NOT LOOKED AT: a --ignore-root and everything under it; a folder
@@ -325,6 +329,25 @@ static void print_one(const item_t *it, found_t *f)
 
 	memset(f, 0, sizeof(*f));
 	tags_of(it->path, f, &orientation);
+	/* WHAT THE FIRST BYTES DID NOT SAY, from the container (sec 1797): an MP4
+	 * with its index at the end said neither its sides nor its length, and a
+	 * 240p copy that said both was kept over its 720p twin on the count of
+	 * its tags; an MP3 with no length in its header was decoded to its end,
+	 * and a long audiobook ran out of --timeout. */
+	if (it->kind != FZN_DUPLICATES_PICTURE
+	    && (!f->duration_ms || (it->kind == FZN_DUPLICATES_VIDEO && (!f->width || !f->height)))) {
+		uint64_t ms = 0;
+		uint32_t w = 0, h = 0;
+
+		if (fzn_media_decode_shape(it->path, &ms, &w, &h)) {
+			if (!f->duration_ms)
+				f->duration_ms = ms;
+			if (it->kind == FZN_DUPLICATES_VIDEO && (!f->width || !f->height) && w && h) {
+				f->width = w;
+				f->height = h;
+			}
+		}
+	}
 	if (it->kind == FZN_DUPLICATES_PICTURE) {
 		f->has_picture = fzn_media_picture_print_file(it->path, orientation, &f->picture) == FZN_MEDIA_PICTURE_OK;
 	} else if (it->kind == FZN_DUPLICATES_VIDEO) {
@@ -615,6 +638,11 @@ static size_t cache_take(fzn_duplicates_file_t *files, found_t *found)
 		memcpy(&f, c->found, sizeof(f)); /* the buffer's own alignment is a byte's */
 		if (!f.ok)
 			continue;
+		/* READ AGAIN WHERE ITS SHAPE WAS NOT KNOWN: a cache from before the
+		 * container was asked (sec 1797). */
+		if (items[i].kind != FZN_DUPLICATES_PICTURE
+		    && (!f.duration_ms || (items[i].kind == FZN_DUPLICATES_VIDEO && (!f.width || !f.height))))
+			continue;
 		take(i, &f, files, found);
 		n++;
 	}
@@ -781,11 +809,56 @@ static int folder_has_cue(size_t first, size_t end)
 	return 0;
 }
 
+/* A NUMBER FOR A MEDIA TYPE, the same for the same type: FNV-1a, never 0. */
+static unsigned type_number(const char *type)
+{
+	uint32_t h = 2166136261u;
+
+	for (; type && *type; type++)
+		h = (h ^ (uint8_t)*type) * 16777619u;
+	return h ? h : 1u;
+}
+
 static int same_folder(size_t a, size_t b)
 {
 	const size_t len = dir_len(items[a].path);
 
 	return dir_len(items[b].path) == len && !strncmp(items[a].path, items[b].path, len);
+}
+
+/* A FOLDER PUT IN ORDER: three tunes or more whose names start with a track's
+ * number (`01 `, `2-`, `03.`), or a folder named a collection, compilation,
+ * mix tape or best of. */
+static int folder_numbered(size_t first, size_t end)
+{
+	static const char *const words[] = { "collection", "compilation", "mixtape", "mix tape", "best of" };
+	char low[PATH_MAX];
+	size_t i, k, tunes = 0, len = dir_len(items[first].path);
+
+	for (i = 0; i < len && i + 1u < sizeof(low); i++)
+		low[i] = (char)((items[first].path[i] >= 'A' && items[first].path[i] <= 'Z') ? items[first].path[i] + 32
+		                                                                             : items[first].path[i]);
+	low[i] = '\0';
+	{
+		const char *leaf = strrchr(low, '/');
+
+		leaf = leaf ? leaf + 1 : low;
+		for (k = 0; k < sizeof(words) / sizeof(words[0]); k++)
+			if (strstr(leaf, words[k]))
+				return 1;
+	}
+	for (i = first; i < end; i++) {
+		const char *b = strrchr(items[i].path, '/');
+		size_t d = 0;
+
+		b = b ? b + 1 : items[i].path;
+		while (b[d] >= '0' && b[d] <= '9')
+			d++;
+		if (items[i].kind == FZN_DUPLICATES_TUNE && d >= 1u && d <= 3u
+		    && (b[d] == ' ' || b[d] == '-' || b[d] == '.' || b[d] == '_'))
+			tunes++;
+	}
+	return tunes >= 3u;
 }
 
 /* A SOFTWARE OR PROJECT TREE'S FOLDER: one holding a build file, source, a
@@ -905,7 +978,7 @@ static void mark_members(const found_t *album_of)
 
 	/* A FOLDER AT A TIME: its files stand together in path order. */
 	for (first = 0; first < n_items; first = end) {
-		int cue = -1;
+		int cue = -1, numbered = -1;
 
 		for (end = first + 1u; end < n_items && same_folder(first, end); end++)
 			;
@@ -931,6 +1004,16 @@ static void mark_members(const found_t *album_of)
 						cue = folder_has_cue(first, end);
 					if (cue)
 						it->member = "a tune of an album with a cue sheet";
+				}
+				/* A FOLDER SOMEBODY PUT IN ORDER (sec 1797): its tunes numbered
+				 * as tracks, or the folder called a collection -- a person's
+				 * own compilation, its tunes each from another album, was split
+				 * for the albums' copies beside it. */
+				if (!it->member) {
+					if (numbered < 0)
+						numbered = folder_numbered(first, end);
+					if (numbered)
+						it->member = "a tune of a folder put in order";
 				}
 			}
 		}
@@ -1012,6 +1095,58 @@ static const char *how_said(unsigned how)
  * bits; one further off is not shown to be a copy, and stays. A photograph
  * a camera dated, or a copy at another size, is judged as sec 1704 judges. */
 #define FZN_DUPLICATES_IN_SAME 3u
+/* TWO SHOTS, NOT TWO COPIES (sec 1797): a camera's date differs between
+ * them -- a copy, edited or made smaller, keeps the date it was taken on --
+ * or they are neighbours in one folder's numbered set, their names the same
+ * but for the number (`shoot-0305.jpg`, `shoot-0307.jpg`). A photo set's
+ * neighbours look alike because a shoot does: 340 of the 423 removals of
+ * ~/claude's first real run were such. */
+static int name_skeleton(const char *path, char *out, size_t cap, int *digits)
+{
+	const char *b = strrchr(path, '/');
+	size_t n = 0;
+
+	b = b ? b + 1 : path;
+	*digits = 0;
+	for (; *b && n + 1u < cap; b++) {
+		if (*b >= '0' && *b <= '9') {
+			*digits = 1;
+			if (n && out[n - 1u] == '#')
+				continue;
+			out[n++] = '#';
+		} else
+			out[n++] = *b;
+	}
+	out[n] = '\0';
+	return !*b;
+}
+
+static int other_shot(size_t a, size_t b, const fzn_duplicates_file_t *fa, const fzn_duplicates_file_t *fb)
+{
+	char x[NAME_MAX + 1], y[NAME_MAX + 1];
+	int dx = 0, dy = 0;
+
+	if (fa->taken && fb->taken && fa->taken != fb->taken)
+		return 1;
+	return same_folder(a, b) && name_skeleton(items[a].path, x, sizeof(x), &dx)
+	       && name_skeleton(items[b].path, y, sizeof(y), &dy) && dx && dy && !strcmp(x, y)
+	       && strcmp(strrchr(items[a].path, '/') ? strrchr(items[a].path, '/') : items[a].path,
+	                 strrchr(items[b].path, '/') ? strrchr(items[b].path, '/') : items[b].path);
+}
+
+/* WHETHER `k` HAS A NEIGHBOUR of its numbered set in group `head`: a shoot's
+ * pictures stay together whichever copy elsewhere keeps the group. */
+static int set_neighbour_in(size_t k, size_t head, const size_t *group, const fzn_duplicates_file_t *files)
+{
+	size_t j;
+
+	for (j = 0; j < n_items; j++)
+		if (j != k && group[j] == head && items[j].kind == FZN_DUPLICATES_PICTURE
+		    && other_shot(k, j, &files[k], &files[j]))
+			return 1;
+	return 0;
+}
+
 static int unproven(const fzn_duplicates_file_t *a, const fzn_duplicates_file_t *b)
 {
 	return !a->taken && !b->taken && a->width && a->width == b->width && a->height == b->height
@@ -1164,6 +1299,7 @@ int main(int argc, char **argv)
 			files[i].root[31u - k] = (uint8_t)(place >> (8u * k));
 		files[i].kind = items[i].kind;
 		files[i].lossless = fzn_duplicates_lossless(items[i].type, strlen(items[i].type));
+		files[i].format = type_number(items[i].type);
 		files[i].bytes = items[i].bytes;
 	}
 	if (!no_cache && !cache_path) {
@@ -1217,9 +1353,33 @@ int main(int argc, char **argv)
 				if (group[k] == i && !items[k].attic
 				    && (keep == i || fzn_duplicates_compare(&files[k], &files[keep], order, order_n) < 0))
 					keep = k;
+		/* A KEPT ROOT'S COPY KEEPS THE GROUP unless one outside is better by
+		 * the trump order -- not merely first by its path (sec 1797). The
+		 * tie went to the path: 702 groups of ~/claude's second pass kept a
+		 * laptop's copy over its twin in the sorted folders, and so proposed
+		 * nothing to remove. */
+		if (!items[keep].kept_root) {
+			size_t kept = n_items;
+
+			for (k = 0; k < n_items; k++)
+				if (group[k] == i && items[k].kept_root
+				    && (kept == n_items || fzn_duplicates_compare(&files[k], &files[kept], order, order_n) < 0))
+					kept = k;
+			if (kept != n_items) {
+				fzn_duplicates_file_t a = files[keep], b = files[kept];
+
+				memset(a.root, 0, sizeof(a.root));
+				memset(b.root, 0, sizeof(b.root));
+				if (fzn_duplicates_compare(&a, &b, order, order_n) >= 0)
+					keep = kept;
+			}
+		}
 		groups++;
 		printf("group\t%zu\t%zu\t%s\n", groups, members + 1u, how_said(method));
-		printf("keep\t%s\t%s\n", items[keep].path, keep == i ? "trumps" : "trumps outside an attic");
+		printf("keep\t%s\t%s\n", items[keep].path,
+		       keep == i                ? "trumps"
+		       : items[keep].kept_root  ? "under a kept root, as good as any"
+		                                : "trumps outside an attic");
 		for (k = 0; k < n_items; k++) {
 			if (group[k] != i || k == keep)
 				continue;
@@ -1232,6 +1392,13 @@ int main(int argc, char **argv)
 				printf("stays\t%s\tnamed by a playlist\n", items[k].path);
 			else if (items[k].kind == FZN_DUPLICATES_PICTURE && unproven(&files[k], &files[keep]))
 				printf("stays\t%s\talike, not shown to be a copy: one size, no camera date\n", items[k].path);
+			else if (items[k].kind == FZN_DUPLICATES_PICTURE && other_shot(k, keep, &files[k], &files[keep]))
+				printf("stays\t%s\talike, another shot: %s\n", items[k].path,
+				       files[k].taken && files[keep].taken && files[k].taken != files[keep].taken
+				               ? "taken at another moment"
+				               : "a numbered set's neighbour");
+			else if (items[k].kind == FZN_DUPLICATES_PICTURE && set_neighbour_in(k, i, group, files))
+				printf("stays\t%s\talike, another shot: a numbered set's neighbour\n", items[k].path);
 			else {
 				printf("remove\t%s\t%llu\n", items[k].path, (unsigned long long)items[k].bytes);
 				sidecars(items[k].path);

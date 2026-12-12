@@ -16,6 +16,7 @@
 #define FZN_MEDIA_DECODE_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum fzn_media_decode_result {
 	FZN_MEDIA_DECODE_OK = 0,     /* decoded to the end, or as far as it would */
@@ -32,6 +33,14 @@ typedef int (*fzn_media_frames_t)(void *ctx, const float *stereo, size_t frames)
  * read between packets. */
 fzn_media_decode_result_t fzn_media_decode(const char *path, double max_seconds, fzn_media_frames_t frames,
                                            void *ctx, const volatile int *stop);
+
+/* WHAT THE CONTAINER SAYS of the file at `path`, without decoding it: its
+ * length, and the sides of its first video stream that is not a cover
+ * picture. Each left 0 where it does not say. 1 when it opened. For a file
+ * whose tags sit past the first bytes -- an MP4 with its index at the end, an
+ * MP3 with no length in its header -- so a length is known without decoding
+ * the whole of an audiobook (sec 1797). */
+int fzn_media_decode_shape(const char *path, uint64_t *duration_ms, uint32_t *width, uint32_t *height);
 
 /* Whether this build decodes at all. */
 int fzn_media_decode_available(void);

@@ -24,11 +24,21 @@ one, or with a build that has no decoder, the run says SKIP):
        folder beside a Makefile stays, a project's; two screenshots of one
        size and no camera date, alike within sec 1704's 15 bits, stay, while
        a re-save of one of them goes
+    j  from ~/claude's run on a laptop's media (sec 1797): a film's twin under
+       a kept root keeps the group and the laptop's copy goes; a 720p MP4
+       with its index at the end trumps a 240p one that says more of itself;
+       two neighbours of a numbered photo set stay, and a photograph with
+       another camera date is not proposed; the same one re-saved with its
+       date goes; a tune
+       of a folder numbered as tracks stays though a better copy is loose;
+       a FLAC trumps an AIFF of the same audio
 
 Exit 0 on a pass, 1 on a failure, 0 with SKIP said where it cannot run.
 """
 
 import os
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -42,6 +52,22 @@ def ffmpeg(*args):
 		                      stderr=subprocess.DEVNULL, timeout=60).returncode == 0
 	except (OSError, subprocess.TimeoutExpired):
 		return False
+
+
+def dated(src, dst, when):
+	"""`src`, a JPEG, written to `dst` with an EXIF DateTimeOriginal of `when`."""
+	text = when.encode() + b"\0"
+	# TIFF big-endian: IFD0 at 8 holding the Exif IFD's pointer; the Exif IFD
+	# at 26 holding DateTimeOriginal, its 20 bytes at 44.
+	tiff = b"MM\0*" + struct.pack(">I", 8)
+	tiff += struct.pack(">H", 1) + struct.pack(">HHII", 0x8769, 4, 1, 26) + struct.pack(">I", 0)
+	tiff += struct.pack(">H", 1) + struct.pack(">HHII", 0x9003, 2, len(text), 44) + struct.pack(">I", 0)
+	tiff += text
+	app1 = b"Exif\0\0" + tiff
+	with open(src, "rb") as f:
+		data = f.read()
+	with open(dst, "wb") as f:
+		f.write(data[:2] + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + data[2:])
 
 
 def main(argv):
@@ -89,9 +115,35 @@ def main(argv):
 		               p("scan", "shots2", "failed_again.png")) \
 		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "scale=700:525", p("scan", "prog", "doc", "shot.png")) \
 		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "scale=1000:750", p("scan", "board", "attic", "render.png"))
+		# j: FROM ~/claude's RUN ON A LAPTOP'S MEDIA, sec 1797.
+		made = made and ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:d=8", "-pix_fmt", "yuv420p",
+		                       p("scan", "clips", "720P_big.mp4")) \
+		    and ffmpeg("-i", p("scan", "clips", "720P_big.mp4"), "-vf", "scale=426:240", "-movflags", "+faststart",
+		               "-metadata", "title=small", "-metadata", "artist=somebody", "-metadata", "comment=x",
+		               p("scan", "clips", "240P_small.mp4")) \
+		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-q:v", "3", p("scan", "shoot", "shoot-0305.jpg")) \
+		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-q:v", "5", p("scan", "shoot", "shoot-0307.jpg")) \
+		    and ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=640x480:start_scale=2", "-frames:v", "1", "-q:v", "3",
+		               p("src", "beach.jpg")) \
+		    and ffmpeg("-i", p("src", "beach.jpg"), "-q:v", "6", p("src", "beach_again.jpg")) \
+		    and ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=70:c=pink:seed=17", "-ac", "2", p("src", "three.flac")) \
+		    and ffmpeg("-i", p("src", "three.flac"), p("scan", "aiff", "three.aiff")) \
+		    and ffmpeg("-i", p("src", "three.flac"), "-metadata", "title=Three", "-metadata", "artist=Someone",
+		               p("scan", "flac", "three.flac"))
+		for n, name in ((1, "one"), (2, "two"), (3, "song")):
+			made = made and ffmpeg("-i", p("src", name + ".flac"), "-b:a", "96k",
+			                       p("scan", "mine", "%02d - %s.mp3" % (n, name)))
 		if made:
 			with open(p("scan", "prog", "Makefile"), "w") as f:
 				f.write("all:\n")
+			# UNDER A KEPT ROOT WHOSE PATH SORTS AFTER the scanned tree's, as
+			# ~/nas/video after ~/nas/backup: the tie went to the path.
+			shutil.copyfile(p("scan", "vid", "film.avi"), p("zkept", "video", "film.avi"))
+			# TWO SHOTS: the same scene, other moments; and a re-save of one,
+			# its date kept, which is a copy.
+			dated(p("src", "beach.jpg"), p("scan", "trip", "beach.jpg"), "2025:07:01 10:00:00")
+			dated(p("src", "beach.jpg"), p("scan", "trip2", "beach_later.jpg"), "2025:07:01 10:00:09")
+			dated(p("src", "beach_again.jpg"), p("scan", "resaved", "beach_copy.jpg"), "2025:07:01 10:00:00")
 		if not made:
 			print("livecheck: duplicates-in SKIPPED -- no ffmpeg program to make copies with")
 			return 0
@@ -101,7 +153,8 @@ def main(argv):
 			f.write("#EXTM3U\nsong.mp3\n")
 		everything = sorted(os.path.join(r, n) for r, _, ns in os.walk(d) for n in ns)
 		try:
-			argv = [prog, "--cache", os.path.join(d, "prints"), "--keep-root", p("kept"), "--ignore-root",
+			argv = [prog, "--cache", os.path.join(d, "prints"), "--keep-root", p("kept"), "--keep-root",
+			        os.path.join(d, "zkept"), "--ignore-root",
 			        p("scan", "old"), p("scan")]
 			r = subprocess.run(argv, capture_output=True, text=True, timeout=DEADLINE_S)
 			again = subprocess.run(argv, capture_output=True, text=True, timeout=DEADLINE_S)
@@ -156,6 +209,30 @@ def main(argv):
 			return fail("no video's copy was proposed, or an episode was")
 		print("livecheck: e-f: a film copy proposed with its subtitle; the episode, the icon, the "
 		      "other tune and the ignored root in none")
+		want = {
+			"zkept/video/film.avi": "keep\tunder a kept root, as good as any",
+			"scan/vid/film.avi": "remove",
+			"scan/clips/720P_big.mp4": "keep",
+			"scan/clips/240P_small.mp4": "remove",
+			"scan/mine/01 - one.mp3": "stays\tmember: a tune of a folder put in order",
+			"scan/flac/three.flac": "keep",
+			"scan/aiff/three.aiff": "remove",
+		}
+		for path, how in sorted(want.items()):
+			if not said.get(path, "").startswith(how):
+				return fail("j: %s said %r, not %r" % (path, said.get(path), how))
+		shoot = sorted(said.get(k, "") for k in ("scan/shoot/shoot-0305.jpg", "scan/shoot/shoot-0307.jpg"))
+		neighbour = "stays\talike, another shot: a numbered set's neighbour"
+		if any(x != neighbour and not x.startswith("keep") for x in shoot) or neighbour not in shoot:
+			return fail("j: a numbered set's neighbours were not both kept: %r" % shoot)
+		if said.get("scan/trip2/beach_later.jpg", "").startswith("remove"):
+			return fail("j: a photograph taken at another moment was proposed")
+		beach = sorted(said.get(k, "").split("\t")[0] for k in ("scan/trip/beach.jpg", "scan/resaved/beach_copy.jpg"))
+		if beach != ["keep", "remove"]:
+			return fail("j: a photograph re-saved with its date kept was not proposed: %r" % beach)
+		print("livecheck: j: a kept root's twin keeps; a 720p MP4 indexed at its end trumps 240p; a numbered "
+		      "set's neighbours and other moments stay, a re-save goes; a track-numbered folder's tune "
+		      "stays; FLAC over AIFF")
 		after = sorted(x for x in (os.path.join(r_, n) for r_, _, ns in os.walk(d) for n in ns)
 		               if x != os.path.join(d, "prints"))
 		if after != everything:

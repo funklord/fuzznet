@@ -89463,3 +89463,57 @@ old; a line ends it; two hosts of one sender listed once). `types_test`
 (70 among the SUBCMDs). `conversation_view_test`, `conversations_view_test`.
 `live_group_typing` in `livecheck-faults`, its phase f by
 `FZN_TUNE_GROUP_TYPING_MEMBERS` 2.
+
+## 1797. fuzznet-duplicates on a laptop's media: kept roots, shots, collections, 2026-12-12 {#duplicates-second-run}
+
+~/claude ran `fuzznet-duplicates` over funklap6's media against the
+holder's sorted folders (inbox 20261212T1809Z, 1858Z; listings on the NAS
+beside the backup). Nothing was deleted; the listing was wrong in five ways,
+each now changed:
+
+- **A kept root's twin never made the other copy removable** (702 groups,
+  148 GB): the trump order's last word is the path, and `~/nas/backup`
+  sorts before `~/nas/video`, so the laptop's copy kept every tie and the
+  sorted one "stayed". **A copy under a kept root now keeps the group
+  unless one outside is better by the trump order itself**, compared with
+  the paths made equal; the line says `under a kept root, as good as any`,
+  and the laptop's copy is `remove`. One outside that is better still keeps
+  it, the kept one saying so, as before.
+- **Neighbours of a numbered photo set taken for copies** (340 of 423
+  removals): `-0305.jpg` and `-0307.jpg` of a shoot, one size, a few per
+  cent apart, look alike because a shoot does. **Two pictures of one folder
+  whose names differ only in their numbers are two shots**, `stays ...
+  another shot: a numbered set's neighbour`, whichever copy elsewhere keeps
+  the group; so are two whose camera dates differ (the finder already
+  never pairs those directly; a third picture can join them).
+- **A person's own collection split**: 23 tunes of a folder the holder put
+  together, each tagged with its own EP's album, lost seven to the EPs'
+  copies beside it. **A folder of three tunes or more numbered as tracks
+  (`01 `, `2-`, `03.`), or named a collection, compilation, mix tape or best
+  of, is a set**: `member: a tune of a folder put in order`. A loose dump of
+  unnumbered tunes is still compared.
+- **240p kept over 720p**: an MP4 with its index at the end said neither
+  its sides nor its length in the bytes the tags are read from, so pixels
+  and rate could not compare, and the 240p copy won on the count of what it
+  said of itself. **What the first bytes do not say is asked of the
+  container** (`fzn_media_decode_shape`, FFmpeg's format and stream
+  headers, nothing decoded) -- which also gives an MP3 with no length in
+  its header a length, so its print decodes its first seconds rather than
+  the whole file: the likeliest reason 52 audiobook discs "would not read"
+  within --timeout. A cached print that lacks its shape is read again once.
+- **An AIFF kept over a FLAC of the same audio**: both lossless, and the
+  rate trump preferred the bigger file. **Between two lossless formats
+  bytes a second say how each compresses, not what it holds**, so rate is
+  not compared across them (`fzn_duplicates_file_t.format`; 0, not known,
+  keeps the old comparison) and the next word decides -- the FLAC says
+  more of itself. Within one format, more is still more (24 bits over 16).
+
+**Not done:** a whole folder proposed when every file has its twin in one
+kept-root folder -- the series case ~/claude says the holder most wants.
+Each file is listed today, the set's members as `stays`.
+
+**Tests:** `live_duplicates_in` phase j (a kept root's twin, a 720p MP4
+indexed at its end against a 240p one saying more, a numbered set's two
+neighbours, a photograph of another moment and a re-save keeping its date,
+a track-numbered folder, FLAC against AIFF); `duplicates_test` (two lossless
+formats; within one, more bytes a second). Sabotage: five entries.
