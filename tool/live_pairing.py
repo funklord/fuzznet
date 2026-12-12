@@ -15,8 +15,11 @@ A asks, B is asked, C asks and is turned away.
        delivered, and B files it under A's root
     b3 unsend (sec 1284): with it on at both ends, A's line taken back is
        let go at A and at B, and the unsend is listed at neither
-    c  C asks too; B rejects it (`remove request ROOT`) and lists none --
-       and still none after C's next round sends it again (sec 858)
+    c  C asks too; said again, it keeps the time it was first received (sec
+       1799); B rejects it (`remove request ROOT`) and lists none -- and
+       still none after C's next round sends it again (sec 858)
+    c2 C asks again; B grants it and removes C before C's round hears B: the
+       request C says again is not shown again (sec 1799)
     d  A asks where it is seen (`fetch address`); B, its one peer, says
        127.0.0.1 (sec 621)
     e  A's `list leg` shows its leg to B measured -- a latency, requests
@@ -98,8 +101,9 @@ def a_round_more(base):
 	return within(base) + (ROUND_S + 5.0 if LOSS else 0.0)
 
 
-# AND A ROUND MORE for phase c's resend, sec 858.
-live_trim.DEADLINE = time.monotonic() + 800.0 + 40.0 * LOSS
+# AND A ROUND MORE for phase c's resend, sec 858, and two for c and c2's,
+# sec 1799.
+live_trim.DEADLINE = time.monotonic() + 960.0 + 40.0 * LOSS
 
 KEPT_RE = re.compile(r"a contact request from ([0-9a-f]{16}), waiting")
 REFUSED_AGAIN_RE = re.compile(r"a refused request from ([0-9a-f]{16}), sent again")
@@ -326,6 +330,21 @@ def main(argv):
 				time.sleep(0.2)
 			if held != [(keys["c"], "-")]:
 				raise failed("c: B's requests are %r, not C's alone" % (held,))
+			# SAID AGAIN BY C'S NEXT ROUND, its first time kept (sec 1799): a
+			# list ordered by it moved under a person choosing a row.
+			first = [w.split(",")[2] for w in ask(socks["b"], "list request").split()[2:]]
+			c_hex = keys["c"][:16]
+			kept_c = "a contact request from %s, waiting" % c_hex
+			times = started["b"].log().count(kept_c)
+			deadline = time.monotonic() + a_round_more(ROUND_S + 20.0)
+			while time.monotonic() < deadline and started["b"].log().count(kept_c) == times:
+				time.sleep(0.5)
+			if started["b"].log().count(kept_c) == times:
+				raise failed("c: C's request was not said again within a round")
+			again = [w.split(",")[2] for w in ask(socks["b"], "list request").split()[2:]]
+			if again != first:
+				raise failed("c: C's request said again moved its received time: %r, then %r" % (first, again))
+			print("livecheck: c: C's request said again keeps the time it was first received")
 			expect(socks["b"], "b", "remove request " + keys["c"], "ok")
 			if requests(socks["b"], "b"):
 				raise failed("c: a rejected request was still listed")
@@ -337,6 +356,30 @@ def main(argv):
 				raise failed("c: a refused request sent again was listed again")
 			print("livecheck: c: C asked too, B turned it away, and C's request sent again "
 			      "was not shown again")
+			# c2: C ASKS AGAIN, a new ask; B grants it and removes C before C's
+			# round hears B, and C's request said again is not shown (sec
+			# 1799): it came back, unasked, after a removal.
+			expect(socks["c"], "c", "remove contact bob", "ok")
+			got = ask(socks["c"], "add contact bob " + card)
+			if not got.startswith("ok "):
+				raise failed("c2: C's second add contact answered %r" % got)
+			deadline = time.monotonic() + a_round_more(20.0)
+			while time.monotonic() < deadline and not requests(socks["b"], "b"):
+				time.sleep(0.2)
+			if requests(socks["b"], "b") != [(keys["c"], "-")]:
+				raise failed("c2: C's new ask was not shown")
+			expect(socks["b"], "b", "grant request %s carol" % keys["c"], "ok")
+			expect(socks["b"], "b", "remove contact carol", "ok")
+			refused = len(started["b"].log().split("a refused request from " + c_hex))
+			deadline = time.monotonic() + a_round_more(ROUND_S + 20.0)
+			while time.monotonic() < deadline \
+			      and len(started["b"].log().split("a refused request from " + c_hex)) == refused:
+				time.sleep(0.5)
+			if requests(socks["b"], "b"):
+				raise failed("c2: a request granted, its contact removed, came back: %r"
+				             % (requests(socks["b"], "b"),))
+			print("livecheck: c2: a request granted and its contact removed is not shown again "
+			      "when said again")
 
 			# d: where A is seen, asked of the contact it now has (sec 621).
 			# HOW MANY IT WILL ASK, sec 653: B at least.

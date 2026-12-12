@@ -8887,7 +8887,7 @@ else
 	@timeout 120 python3 tool/live_events.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_deliver.py $(FUZZNETD)
 	@timeout 1080 python3 tool/live_contacts.py $(FUZZNETD)
-	@timeout 560 python3 tool/live_pairing.py $(FUZZNETD)
+	@timeout 1000 python3 tool/live_pairing.py $(FUZZNETD)
 	@timeout 1330 python3 tool/live_identity.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_relay.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_introduce.py $(FUZZNETD)

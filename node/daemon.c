@@ -11113,7 +11113,12 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
 		return -4;
 	}
 	(void)keep_device(root, &one.request.card.host);
-	(void)fzn_contact_request_drop(node_apply.store, root);
+	/* ANSWERED, and remembered as a refusal is (sec 1799): the asker's node
+	 * says its request each round until its next round hears this host,
+	 * and a removal before that put the same request before this user
+	 * again, unasked (fuzzypickles, 20261212T1705Z). A new ask, another
+	 * nonce, is still shown. */
+	(void)fzn_contact_request_refuse(node_apply.store, root);
 	contact_pair_due = 1;
 	return 0;
 }

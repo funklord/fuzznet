@@ -96,7 +96,8 @@ typedef struct fzn_contact_request_held {
 	uint64_t received_at; /* seconds */
 } fzn_contact_request_held_t;
 
-/* KEEP `r`, verified, received at `now`: replacing one from the same root,
+/* KEEP `r`, verified, received at `now` -- or, replacing one from the same
+ * root, at the time that one was first received (sec 1799);
  * and when FZN_CONTACT_REQUESTS_MAX are held letting the expired go, then
  * the oldest; `*evicted` (or NULL) counts those unexpired let go. */
 fzn_contact_request_err_t fzn_contact_request_keep(const fzn_persist_ops_t *store,

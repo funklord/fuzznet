@@ -19651,8 +19651,8 @@ SABOTAGES = [
 	(
 		"contact-request-replaces-its-askers",
 		"node/contact_request.c",
-		"\tif (fzn_contact_request_get(store, r->card.host.owner, &same) != FZN_CONTACT_REQUEST_OK) {\n",
-		"\tif (1) {\n\t\t(void)same;\n",
+		"\tif (fzn_contact_request_get(store, r->card.host.owner, &same) == FZN_CONTACT_REQUEST_OK) {\n",
+		"\tif (0 && fzn_contact_request_get(store, r->card.host.owner, &same) == FZN_CONTACT_REQUEST_OK) {\n",
 		"an asker asking again evicts another stranger's request rather than replacing its own -- sec 619",
 	),
 	(
@@ -25013,6 +25013,20 @@ SABOTAGES = [
 		"\t\t\tif (!text && rc != FZN_RPC_OK && pack_len == 144)\n",
 		"\t\t\tif (0 && !text && rc != FZN_RPC_OK && pack_len == 144)\n",
 		"a received pack held and not kept lists no stickers, and its sound's flag and box are unread -- sec 1798",
+	),
+	(
+		"request-resend-moves",
+		"node/contact_request.c",
+		"\t\tfzn_put_be64(bytes, same.received_at);\n",
+		"\t\tfzn_put_be64(bytes, now);\n",
+		"a request said again moves to the end of the list -- sec 1799",
+	),
+	(
+		"request-granted-forgotten",
+		"node/daemon.c",
+		"\t(void)fzn_contact_request_refuse(node_apply.store, root);\n\tcontact_pair_due = 1;\n\treturn 0;\n",
+		"\t(void)fzn_contact_request_drop(node_apply.store, root);\n\tcontact_pair_due = 1;\n\treturn 0;\n",
+		"live_pairing c2 only: a request granted comes back, unasked, once its contact is removed -- sec 1799",
 	),
 	(
 		"dupin-folder-never-whole",

@@ -236,13 +236,16 @@ static void test_the_queue_of_strangers(void)
 	CHECK(fzn_contact_request_list(&STORE, held, 10u, &n) == FZN_CONTACT_REQUEST_ERR_ROOM
 	              && n == 20u,
 	      "a listing into less room than is held did not say how many");
-	request_from(&r, 0x45, 9000u);
+	/* SAID AGAIN, sec 1799: the newer replaces the older and keeps its first
+	 * time, so the list does not move. */
+	request_from(&r, 0x45, 9500u);
 	CHECK(fzn_contact_request_keep(&STORE, &r, 500u, NULL) == FZN_CONTACT_REQUEST_OK
 	              && fzn_contact_request_list(&STORE, held, 32u, &n) == FZN_CONTACT_REQUEST_OK
 	              && n == 20u && held[0].request.card.host.owner[0] == 0x40u
-	              && held[n - 1u].request.card.host.owner[0] == 0x45u
-	              && held[n - 1u].received_at == 500u,
-	      "a newer request from one asker did not replace its older, or evicted another");
+	              && held[5].request.card.host.owner[0] == 0x45u && held[5].received_at == 105u
+	              && held[5].request.expires_at == 9500u
+	              && held[n - 1u].request.card.host.owner[0] == 0x53u,
+	      "a request said again did not replace its older, moved in the list, or evicted another");
 	memset(root, 0x45, sizeof(root));
 	CHECK(fzn_contact_request_drop(&STORE, root) == FZN_CONTACT_REQUEST_OK
 	              && fzn_contact_request_drop(&STORE, root) == FZN_CONTACT_REQUEST_ERR_ABSENT,

@@ -292,10 +292,15 @@ fzn_contact_request_err_t fzn_contact_request_keep(const fzn_persist_ops_t *stor
 	if (fzn_contact_request_encode(r, bytes + 8, sizeof(bytes) - 8u, &len)
 	    != FZN_CONTACT_REQUEST_OK)
 		return FZN_CONTACT_REQUEST_ERR_MALFORMED;
-	fzn_put_be64(bytes, now);
 	/* ROOM FOR A NEW ONE, unless it only replaces its asker's earlier
-	 * request: the expired go first, then the oldest while full. */
-	if (fzn_contact_request_get(store, r->card.host.owner, &same) != FZN_CONTACT_REQUEST_OK) {
+	 * request: the expired go first, then the oldest while full. ONE THAT
+	 * REPLACES keeps the first one's time (sec 1799): the asker's node says
+	 * its request again each round, and a list ordered by that time moved
+	 * its rows under a person choosing one (fuzzypickles, 20261212T1705Z). */
+	if (fzn_contact_request_get(store, r->card.host.owner, &same) == FZN_CONTACT_REQUEST_OK) {
+		fzn_put_be64(bytes, same.received_at);
+	} else {
+		fzn_put_be64(bytes, now);
 		for (;;) {
 			memset(&room, 0, sizeof(room));
 			room.now = now;

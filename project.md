@@ -29807,11 +29807,47 @@ default.
 ## 394. Removal and severity: the holder's decisions, 2026-09-29
 
 Sec 389's decision 3 asked for a design before anything was built. The
-proposal was
-https://claude.ai/artifact/9RTSP8vcfZ5Kb1GDs2Q71v. Its premise is that with
+proposal, "Removal and severity: design proposal" (2026-09-28), was written
+as a page hosted on claude.ai; what it reasoned is brought here whole
+(2026-12-12), so the tree needs nothing of it. Its premise is that with
 no hub and no trusted clock, no host can prove it holds every revocation:
-it can only show it has no known gap (sec 58's gate). So the rest has to
-come from agreement between devices.
+it can only show it has no known gap (sec 58's gate). A phone stolen an
+hour ago and revoked five minutes ago on the laptop looks unrevoked to a
+host that has not heard from the laptop since; no local check changes
+that. So the rest has to come from agreement between devices, and the
+proposal named two levels: **current** -- for every grantor in the
+writer's chain the host follows it, holds its manifest and misses nothing
+it names (sec 58's gate on the writer's chain; necessary, and cheap) --
+and **agreed**: current, and confirmed by a second host.
+
+The classes, by what a command costs if its writer is an attacker:
+
+| Class | Commands | Host current | Host not current |
+|---|---|---|---|
+| Ordinary | serve, send, read the roster | allowed | allowed, on the revocations known (decision 6) |
+| Restrictive, reversible | suspend a contact; restrict a setting; revoke a device | at once, everywhere | at once; void if the writer turns out revoked |
+| Expansive | add a contact; widen a setting; grant a non-admin capability | if the chain passes | held until current |
+| Irreversible | retire a contact; grant admin; re-key an identity | only when agreed | held |
+
+The restrictive row is why speed gains an attacker little: what a stolen
+phone can do at once is make its user share less, undone by itself when the
+phone is revoked. Revoking a device sat in that row by choice, as the
+response to theft; decision 3 below moved revocation to k of n.
+
+**Options for who confirms a retirement, as weighed:** A, a second entitled
+writer confirms (recommended; the root always counts as one); B, a hold
+period after which the writer, still unrevoked, retires it -- **rejected
+for not converging**: each host counts the time on its own clock, so a
+revocation landing inside the window on one host and after it on another
+leaves them disagreeing for good (the waiting survives as a suspension
+that stays in force until confirmed); C, the root alone, which must then be
+brought out for every retirement; D, k of n, of which A is k = 2. **Residual
+risk, stated:** an attacker holding two of the user's entitled devices at
+once -- a bag with a phone and a tablet -- can retire contacts; a higher k,
+or the root, trades convenience for it. Confirmations are judged at read
+time, so a retirement confirmed by two devices both later revoked falls back
+to a suspension. The one act a host cannot take back is deleting the
+contact's data.
 
 Commands are classed by how repairable they are: ordinary, restrictive and
 reversible, expansive, and irreversible. Removing a contact becomes two
@@ -89548,3 +89584,35 @@ already answers.
 
 **Tests:** `rpc_test` (by a whole reference, the binary ask refused, the
 verb asked with the reference and the flags read). Sabotage: one entry.
+
+## 1799. A request said again keeps its place, and one granted stays answered, 2026-12-12 {#request-resend}
+
+**Reported by fuzzypickles (inbox 20261212T1705Z)**, measured on fzpd and
+on fuzznetd alike, asked as theirs-to-decide questions: an asker's request
+said again moved its `received` time, so `list request`, ordered by it,
+reordered under a person choosing a row; and a request granted came back,
+unasked, minutes after its contact was removed.
+
+**Both decided here, from the aims:** the asker saying its request again
+each round until a round of its own hears the asked host (sec 619) stays;
+what changes is what the asked host makes of it.
+
+- **Said again, it keeps the time it was first received**
+  (`fzn_contact_request_keep`): one from the same root replaces the one
+  held -- its newer expiry, its card -- and keeps that one's time, so the
+  list never moves. A person's new ask, another nonce, keeps it too: it is
+  the same person still asking.
+- **Granted, it is remembered as a refusal is** (sec 858's store of
+  nonces): the asker's node says it until its next round hears this host,
+  and a removal in between met the same request again from a stranger --
+  shown, as new. Remembered, it is passed over ("a refused request ... sent
+  again"); a new ask, another nonce, is shown.
+
+**Rejected:** making the asker stop at the grant -- it learns of the grant
+only from a round that hears the asked host, the very wait the removal fell
+into.
+
+**Tests:** `contact_request_test` (said again, it replaces and keeps its
+place and first time); `live_pairing` c (C's request said again by its
+round keeps its received time) and c2 (C asks again, B grants and removes
+C before C's round hears B, and C's request said again is not shown).
