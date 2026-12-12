@@ -3498,15 +3498,36 @@ static int journal_pushed;
 #define FZND_ARRIVED_GAP_MS 1000u
 static int journal_arrived;
 
+/* A round soon, after a change (sec 1004); declared with the rounds' below. */
+static int news_round_due;
+
+/* HOW MANY STREAMS THE JOURNAL HOLDS FORKED. */
+static size_t journal_forked_count(void)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < node_journal.journal.used; i++)
+		n += node_journal.journal.entries[i].forked != 0;
+	return n;
+}
+
 static size_t journal_remote(void *ctx, const uint8_t *request, size_t request_len,
                              uint8_t *reply, size_t reply_cap)
 {
+	const int push = request_len >= 2u && request[0] == FZN_CMD_EXCHANGE && request[1] == FZN_EXCHANGE_PUSH;
+	const size_t forked = push ? journal_forked_count() : 0u;
 	size_t n = fzn_node_journal_answer((fzn_node_journal_t *)ctx, request, request_len, reply,
 	                                   reply_cap);
 
-	if (n && request_len >= 2u && request[0] == FZN_CMD_EXCHANGE
-	    && request[1] == FZN_EXCHANGE_PUSH)
+	if (n && push) {
 		journal_pushed = journal_arrived = 1;
+		/* A FORK MET IN A PUSH IS FOLLOWED SOON, sec 1784: only a round's own
+		 * talk follows another's line past one (sec 1780), and a device a
+		 * restored one pushed its mended line to waited out its timed round
+		 * for it -- some 40 s. A follow-up round asks now. */
+		if (journal_forked_count() > forked)
+			news_round_due = 1;
+	}
 	return n;
 }
 

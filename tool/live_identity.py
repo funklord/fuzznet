@@ -428,11 +428,13 @@ def main(argv):
 				# THE PROOF IS THE THIRD'S OWN WORD, the settings reaching it by a
 				# way of their own whatever its journal holds: it followed, and from
 				# then its rounds stop at no fork.
-				end = time.monotonic() + 150.0
+				written = time.monotonic()
+				end = written + 150.0
 				while "followed past a fork" not in c.log():
 					if time.monotonic() > end:
 						raise failed("h: the third never followed the mended line")
 					time.sleep(1.0)
+				followed = time.monotonic() - written
 				time.sleep(15.0)
 				had = len(c.log())
 				write(socks[0], "x/later", "5")
@@ -454,7 +456,8 @@ def main(argv):
 				a.stop()
 				b.stop()
 				c.stop()
-			print("livecheck: h: a third device that took what was written alone followed the mended line")
+			print("livecheck: h: a third device that took what was written alone followed the mended line, "
+			      "%.0f s after the act that met the fork" % followed)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

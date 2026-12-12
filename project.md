@@ -88870,3 +88870,29 @@ the edit sent naming its line, Cancel ending it). `conversations_view_test`
 (an edit as the newest). `live_node_cli` k (`message-edit` by the id
 `inbox --ids` prints; no words or no id refused). Sabotage: five entries,
 and two re-spelled (`reply-own-text-after-its-head`, `reaction-shown-as-line`).
+
+## 1784. A fork met in a push is followed at once, 2026-12-12
+
+**Left open by sec 1780**: a third device followed the line a restored
+device was mended to some 40 s after the mending. The restored device
+was not the slow one: writing its put-aside acts again sets
+`object_round_due`, so it goes round within 2 s and pushes the mended
+line. The third device took the push, marked the stream forked, and
+followed it only from its own round's talk (sec 1780's follower runs
+there), at its next timed round, up to `FZND_PULL_EVERY` (60 s) on.
+
+**Now** a push that leaves the journal holding more streams forked than
+before it sets `news_round_due` (`journal_remote`), and the follow-up
+round, at most `FZND_NEWS_ROUND_GAP_S` (3 s) on and counted among sec
+1004's follow-ups, asks the pusher and follows. Counting the forked
+entries around the answer costs a pass over the journal's streams per
+push taken, which a push already costs in taking its records.
+
+**Measured** (`live_identity` h, which now prints it): from the act that
+met the fork to the third's "followed past a fork": 44 s before, 7 s
+after, under the same load.
+`live_identity` passed whole with each. No sabotage entry: phase h
+would have to bound the wait, and before the change it was whatever
+remained of a 60 s timed round -- 44 s once, as little as a few another
+time -- so a bound tight enough to catch the change's removal would also
+fail runs it should pass.
