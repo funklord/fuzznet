@@ -886,6 +886,18 @@ int main(int argc, char **argv)
 		CHECK(send && send->minimumHeight() == FZN_NOTICE_LINE_TOUCH_PX
 		              && send->geometry().bottom() >= v.height() - FZN_NOTICE_LINE_TOUCH_PX - 16,
 		      "on a phone Send was not a finger's height, or not at the bottom above the keyboard");
+		/* EVERY BUTTON OF ITS OWN A FINGER'S HEIGHT, React and the Cancels
+		 * too: not the sticker picker's, a view of its own, nor the flat
+		 * picture shown large, which is the screen. */
+		int short_ones = 0;
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			bool picker = false;
+			for (QWidget *up = b->parentWidget(); up && up != &v; up = up->parentWidget())
+				picker |= dynamic_cast<fzn_sticker_picker_view *>(up) != nullptr;
+			if (!picker && !b->isFlat())
+				short_ones += b->minimumHeight() < FZN_NOTICE_LINE_TOUCH_PX;
+		}
+		CHECK(short_ones == 0, "on a phone a button of the conversation was less than a finger's height");
 	}
 	v.resize(800, 600);
 	app.processEvents();

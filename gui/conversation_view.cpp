@@ -776,12 +776,12 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_words_said = fzn_plain_label(m_words_row);
 	m_words_said->setWordWrap(true);
 	{
-		auto *words_cancel = new QPushButton(tr("Cancel"), m_words_row);
+		m_words_cancel = new QPushButton(tr("Cancel"), m_words_row);
 		auto *bar = new QHBoxLayout(m_words_row);
-		words_cancel->setAccessibleName(tr("Cancel the sticker"));
+		m_words_cancel->setAccessibleName(tr("Cancel the sticker"));
 		bar->addWidget(m_words_said, 1);
-		bar->addWidget(words_cancel);
-		connect(words_cancel, &QPushButton::clicked, [this]() { end_sticker_words(); });
+		bar->addWidget(m_words_cancel);
+		connect(m_words_cancel, &QPushButton::clicked, [this]() { end_sticker_words(); });
 	}
 	m_words_row->hide();
 	col->addWidget(m_words_row);
@@ -3393,8 +3393,11 @@ void fzn_conversation_view::apply_touch()
 	m_lines->setHorizontalScrollBarPolicy(m_bubbles->narrow ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
 	/* A FINGER'S TARGETS ON A PHONE, sec 1253: every button and the line
 	 * being written at least FZN_NOTICE_LINE_TOUCH_PX tall. */
+	/* EVERY BUTTON the view shows: React (sec 1282) and the reply's Cancel
+	 * (sec 1527) came after the list was written and stayed 25 px tall on a
+	 * phone beside a 48 px Older lines. */
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
-	                    (QWidget *)m_text })
+	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text })
 		w->setMinimumHeight(m_bubbles->narrow ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
 	 * the phone's keyboard after every message. Tab still reaches it. */

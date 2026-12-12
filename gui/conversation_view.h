@@ -339,6 +339,7 @@ private:
 	class QWidget *m_reply_row = nullptr;
 	QLabel *m_reply_said = nullptr;
 	class QPushButton *m_reply_cancel = nullptr;
+	class QPushButton *m_words_cancel = nullptr;
 	/* `text` as the reply when one is under way (sec 1527): one send for
 	 * typed words, a sticker and a suggestion alike. */
 	bool send_as_reply(const QByteArray &text);
