@@ -25036,6 +25036,13 @@ SABOTAGES = [
 		"live_duplicates_in j only: a copied series whose every episode has a kept twin is never proposed whole -- sec 1797",
 	),
 	(
+		"duplicates-library-format-unset",
+		"node/daemon.c",
+		"\t\t\tf->format = fzn_duplicates_format((const char *)a->value, a->value_len);\n",
+		"",
+		"live_duplicates c only: the library knows no file's format, and a WAV trumps a FLAC of the same audio on its size -- sec 1797",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",
@@ -25066,7 +25073,7 @@ SABOTAGES = [
 	(
 		"duplicates-lossless-rate",
 		"node/duplicates.c",
-		"\tif (a->lossless == 1 && b->lossless == 1 && a->format && b->format && a->format != b->format)\n\t\treturn 0;\n",
+		"\tif (fewer)\n\t\treturn x < y ? -1 : x > y;\n",
 		"",
 		"an AIFF trumps a FLAC of the same audio on its bytes a second -- sec 1797",
 	),
@@ -26201,8 +26208,8 @@ SABOTAGES = [
 	(
 		"duplicates-root-not-last",
 		"node/duplicates.c",
-		"\treturn memcmp(a->root, b->root, sizeof(a->root));\n}\n\nint fzn_duplicates_lossless",
-		"\treturn 0;\n}\n\nint fzn_duplicates_lossless",
+		"\treturn memcmp(a->root, b->root, sizeof(a->root));\n}\n\nunsigned fzn_duplicates_format",
+		"\treturn 0;\n}\n\nunsigned fzn_duplicates_format",
 		"two hosts may order a group differently, and each remove the copy the other keeps -- sec 1704",
 	),
 	(

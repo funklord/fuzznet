@@ -119,18 +119,22 @@ static void trumping(void)
 	/* NOT KNOWN on one side: the next word decides. */
 	mp3.lossless = -1;
 	CHECK(fzn_duplicates_compare(&mp3, &flac, o, on) < 0, "a word one copy does not say decided");
-	/* TWO LOSSLESS FORMATS, sec 1797: an AIFF's bytes a second do not beat a
-	 * FLAC's, and the next word -- what each says of itself -- decides;
-	 * within one format they still count. */
+	/* TWO LOSSLESS FORMATS, sec 1797: the one holding the audio in fewer
+	 * bytes trumps, whatever each says of itself; within one format more
+	 * bytes a second still count. */
 	{
 		fzn_duplicates_file_t aiff = flac, other = flac;
 
 		aiff.bytes = 2u * flac.bytes;
 		aiff.format = 7u;
 		flac.format = 9u;
-		flac.said = 5u;
-		aiff.said = 1u;
+		flac.said = 1u;
+		aiff.said = 5u;
 		CHECK(fzn_duplicates_compare(&flac, &aiff, o, on) < 0, "an AIFF trumped a FLAC of the same audio on its size");
+		CHECK(fzn_duplicates_format("audio/flac", 10u) == fzn_duplicates_format("audio/flac", 10u)
+		              && fzn_duplicates_format("audio/flac", 10u) != fzn_duplicates_format("audio/aiff", 10u)
+		              && fzn_duplicates_format("", 0u) != 0u,
+		      "a media type's number was not one a type, two types apart, and never 0");
 		other.bytes = 2u * flac.bytes;
 		other.format = flac.format;
 		other.said = 1u;

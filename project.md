@@ -89539,10 +89539,12 @@ each now changed:
   within --timeout. A cached print that lacks its shape is read again once.
 - **An AIFF kept over a FLAC of the same audio**: both lossless, and the
   rate trump preferred the bigger file. **Between two lossless formats
-  bytes a second say how each compresses, not what it holds**, so rate is
-  not compared across them (`fzn_duplicates_file_t.format`; 0, not known,
-  keeps the old comparison) and the next word decides -- the FLAC says
-  more of itself. Within one format, more is still more (24 bits over 16).
+  bytes a second say how each compresses, not what it holds**, so the one
+  holding the audio in fewer bytes trumps (`fzn_duplicates_file_t.format`,
+  `fzn_duplicates_format`; 0, not known, keeps the old comparison). Within
+  one format, more is still more (24 bits over 16). The library sets the
+  format from its kind as the folder tool does; a library WAV and FLAC
+  that said nothing of themselves had tied first, left to the root.
 
 **A whole folder proposed** -- the series case ~/claude says the holder
 most wants: a folder outside the kept roots, two files or more, whose every

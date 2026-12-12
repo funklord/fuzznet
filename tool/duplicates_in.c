@@ -811,16 +811,6 @@ static int folder_has_cue(size_t first, size_t end)
 	return 0;
 }
 
-/* A NUMBER FOR A MEDIA TYPE, the same for the same type: FNV-1a, never 0. */
-static unsigned type_number(const char *type)
-{
-	uint32_t h = 2166136261u;
-
-	for (; type && *type; type++)
-		h = (h ^ (uint8_t)*type) * 16777619u;
-	return h ? h : 1u;
-}
-
 static int same_folder(size_t a, size_t b)
 {
 	const size_t len = dir_len(items[a].path);
@@ -1304,7 +1294,7 @@ int main(int argc, char **argv)
 			files[i].root[31u - k] = (uint8_t)(place >> (8u * k));
 		files[i].kind = items[i].kind;
 		files[i].lossless = fzn_duplicates_lossless(items[i].type, strlen(items[i].type));
-		files[i].format = type_number(items[i].type);
+		files[i].format = fzn_duplicates_format(items[i].type, strlen(items[i].type));
 		files[i].bytes = items[i].bytes;
 	}
 	if (!no_cache && !cache_path) {

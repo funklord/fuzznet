@@ -21694,6 +21694,7 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 			          : a->value_len > 6u && !memcmp(a->value, "video/", 6u) ? FZN_DUPLICATES_VIDEO
 			                                                                 : FZN_DUPLICATES_OTHER;
 			f->lossless = fzn_duplicates_lossless((const char *)a->value, a->value_len);
+			f->format = fzn_duplicates_format((const char *)a->value, a->value_len);
 		} else if (IS("duration")) {
 			f->duration_ms = whole_number(a->value, a->value_len);
 		} else if (IS("width")) {

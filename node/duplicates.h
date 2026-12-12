@@ -109,6 +109,10 @@ int fzn_duplicates_compare(const fzn_duplicates_file_t *a, const fzn_duplicates_
 /* `lossless` for a kind, as media types say it. */
 int fzn_duplicates_lossless(const char *kind, size_t len);
 
+/* A NUMBER FOR media type `kind`, `len` bytes, the same for the same type
+ * and never 0: `fzn_duplicates_file_t.format` (sec 1797). */
+unsigned fzn_duplicates_format(const char *kind, size_t len);
+
 /* THE GROUPS of `files`, by `methods`: `group[i]`, for each file, the index
  * of the file that trumps its group -- itself where it does, or where it is
  * in none; and `how[i]` the method that joined it (0 for none). Both of `n`

@@ -102,11 +102,13 @@ static int rate_compare(const fzn_duplicates_file_t *a, const fzn_duplicates_fil
 {
 	double x, y;
 
+	int fewer;
+
 	/* TWO LOSSLESS FORMATS: their bytes a second say how each compresses, not
 	 * what it holds -- an AIFF beat a FLAC of the same audio on its size
-	 * (sec 1797). Within one format, more is more (24 bits over 16). */
-	if (a->lossless == 1 && b->lossless == 1 && a->format && b->format && a->format != b->format)
-		return 0;
+	 * (sec 1797) -- so the one holding it in fewer bytes trumps. Within one
+	 * format, more is more (24 bits over 16). */
+	fewer = a->lossless == 1 && b->lossless == 1 && a->format && b->format && a->format != b->format;
 	if (a->duration_ms && b->duration_ms) {
 		x = (double)a->bytes * (double)b->duration_ms;
 		y = (double)b->bytes * (double)a->duration_ms;
@@ -116,6 +118,8 @@ static int rate_compare(const fzn_duplicates_file_t *a, const fzn_duplicates_fil
 	} else {
 		return 0;
 	}
+	if (fewer)
+		return x < y ? -1 : x > y;
 	return x > y ? -1 : x < y;
 }
 
@@ -163,6 +167,16 @@ int fzn_duplicates_compare(const fzn_duplicates_file_t *a, const fzn_duplicates_
 			return d;
 	}
 	return memcmp(a->root, b->root, sizeof(a->root));
+}
+
+unsigned fzn_duplicates_format(const char *kind, size_t len)
+{
+	uint32_t h = 2166136261u;
+	size_t i;
+
+	for (i = 0; kind && i < len; i++)
+		h = (h ^ (uint8_t)kind[i]) * 16777619u;
+	return h ? h : 1u;
 }
 
 int fzn_duplicates_lossless(const char *kind, size_t len)

@@ -20,8 +20,9 @@ library does:
        the MP3 last -- and neither other picture nor other tune in any
     c  `list duplicates 1` answers the second group alone, and a FROM past
        the last group is refused; and the tunes, given no length by any tag,
-       carry the one their hearing measured, so the WAV, more bytes a second,
-       trumps the FLAC
+       carry the one their hearing measured; between two lossless formats
+       the one holding the audio in fewer bytes trumps (sec 1797), so the
+       FLAC trumps the WAV
     d  a file put after, a copy of the other picture, joins it in a third
        group once printed: the groups are found again when the catalogue
        changes
@@ -210,14 +211,17 @@ def main(argv):
 			total, got = groups(1)
 			if total != 2 or got != first[1:]:
 				raise failed("c: from 1 answered %d %r, not the second of %r" % (total, got, first))
-			if by_how["sound"] != [wav, flac, mp3] or abs(int(listed(flac).get("duration", "0")) - 30000) > 100:
-				raise failed("c: the tunes' group is %r, FLAC's duration %r: the WAV, more bytes a second, "
-				             "should trump" % (by_how["sound"], listed(flac).get("duration")))
+			# TWO LOSSLESS FORMATS, sec 1797: their bytes a second say how each
+			# compresses, so the FLAC, the same audio in fewer, trumps the WAV.
+			if by_how["sound"] != [flac, wav, mp3] or abs(int(listed(flac).get("duration", "0")) - 30000) > 100:
+				raise failed("c: the tunes' group is %r, FLAC's duration %r: the FLAC should trump "
+				             "the WAV; FLAC says %r, WAV %r" % (by_how["sound"], listed(flac).get("duration"),
+				                                               sorted(listed(flac)), sorted(listed(wav))))
 			reply = ask(sock, "list duplicates 3")
 			if not reply.startswith("malformed"):
 				raise failed("c: a FROM past the last group answered %r" % reply)
-			print("livecheck: c: a page from the second group, one past the last refused; the WAV, "
-			      "its length heard, trumps the FLAC")
+			print("livecheck: c: a page from the second group, one past the last refused; the FLAC, "
+			      "its length heard, trumps the WAV")
 
 			# d: found again.
 			copy = put(made("b_copy.jpg"), "image/jpeg")
@@ -296,8 +300,8 @@ def main(argv):
 			      "JPEG went in %.1f s with duplicates only listed" % (time.monotonic() - began))
 
 			# g: remove.
-			trumped = [flac, mp3, copy]
-			kept = [png, wav, other_picture, other_tune]
+			trumped = [wav, mp3, copy]
+			kept = [png, flac, other_picture, other_tune]
 			# A SUBSCRIBER ACROSS THE REMOVALS, sec 1744: nobody asks for them,
 			# so no verb's answer tells it, and fuzzypickles' Library went on
 			# listing a copy that was gone.
