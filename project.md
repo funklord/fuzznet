@@ -116,12 +116,6 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
-- **A picture line drawn in a terminal waits on a JPEG decoder** (fuzzypickles,
-  2026-12-11): `term/` decodes PNG alone (sec 1587), and a phone's photograph is
-  JPEG. Which decoder is the holder's, as miniz was: the system's libjpeg-turbo,
-  optional as FFmpeg is; stb_image, vendored; or one written here. Each carries
-  its own licence and its own exposure to somebody else's bytes. Best guess:
-  libjpeg-turbo, which is fuzzed continuously and is on every desktop.
 - **Who may log in** (the holder, 2026-12-08: "auth belongs in
   fuzznet"): sec 1737, all five of its stages built -- logins unrelated
   to fuzznet and by its capability graph, k of n deciders, a consumer's
@@ -88960,3 +88954,60 @@ subscriber told and A's not; stopped within 3 s; forgotten 15.0 s after
 the last saying; ended by the line; off sends nothing, one conversation
 pinned on over it and off under the default on holding; B's own off
 leaving A's typing shown. Sabotage: ten entries.
+
+## 1786. A photograph drawn in a terminal: JPEG over libjpeg-turbo, 2026-12-12 {#jpeg-decode}
+
+fuzzypickles' terminal client draws a picture line, and `term/` decoded
+PNG alone (sec 1587) while a phone's photograph is a JPEG; which decoder
+was the holder's, as miniz was. **The holder, 2026-12-12: libjpeg-turbo.**
+
+Status:  settled 2026-12-12
+Decides: jpeg-decode
+
+- **`term/jpeg_decode.h`**: `fzn_jpeg_is`, `fzn_jpeg_probe` (the header's
+  size) and `fzn_jpeg_decode(data, len, max_pixels, out, why)` into the
+  PNG decoder's `fzn_png_t` -- RGBA, freed by `fzn_png_free` -- so a client
+  draws either through one path. It joins `libfuzznet-client.a` beside the
+  PNG decoder.
+- **The system's library, optional as FFmpeg is**: `FZN_JPEG` auto, 1 or
+  0, probed by pkg-config's `libjpeg` and a link asking for
+  `JCS_EXT_RGBA`, which plain libjpeg lacks. Without it the object still
+  links and says "this build has no JPEG decoder"; `test` says it is off.
+  A consumer links it from `make client-flags`'
+  `FZN_CLIENT_PICTURE_LIBS`, as a voice message's FFmpeg comes from
+  `FZN_CLIENT_VOICE_LIBS`.
+- **Scaled as it decodes, not refused**: libjpeg decodes at 1/2, 1/4 or
+  1/8 for less work than the whole, so a 12-megapixel photograph comes out
+  at the largest of those within `max_pixels`. Only one past 64 times the
+  bound is refused, from its header and before anything is decoded --
+  libjpeg sizes a progressive picture's buffers from the whole picture,
+  so the file's word for its size is what has to be bounded. An eighth
+  rounded up can still pass the bound (a side of 17 is three eighths), and
+  is refused after.
+- **Upright**: EXIF's orientation, read by `media/tags.h`, turned or
+  mirrored into the pixels, all eight; a phone's portrait is stored on its
+  side.
+- **Refused, each with its reason**: not a JPEG; cut short (libjpeg's
+  premature end, which it would fill grey); more than
+  `FZN_JPEG_SCANS_MAX`, 500, progressive scans -- the limit libjpeg-turbo's
+  own TurboJPEG applies, since a file of thousands of repeated scans decodes
+  for minutes and libjpeg calls each only a warning; colours it cannot
+  turn into RGB, such as Adobe CMYK. Other warnings are drawn past: a
+  camera's stray bytes before a marker are common and harmless. libjpeg's
+  errors end in a `longjmp` back to the call, its messages to nowhere --
+  its default writes to stderr, where the client is drawing -- and the
+  state lives on the heap, so two threads may each draw.
+
+**Rejected:** stb_image, vendored -- one file to carry and its own
+exposure, decoding every JPEG at full size; and a decoder written here.
+The holder's choice, recorded with the options in sec 0 before it.
+
+**Tests:** `jpeg_decode_test`, its pictures made by libjpeg's own encoder
+(four coloured quarters, so a scale or a turn says where each went): the
+whole picture, baseline and progressive; halved one pixel past the
+bound, at an eighth, refused past 64 times it; a baseline header claiming
+60000 by 60000 and a progressive one 4000 by 4000 refused by their size;
+each of the eight orientations; a PNG, a file cut in half and one cut in
+its header refused; stray bytes before the frame marker drawn; CMYK
+refused for its colours; 600 scans more refused. Sabotage: six entries.
+`client-link-check` links the whole archive with the picture flags.

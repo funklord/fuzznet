@@ -418,6 +418,7 @@ __pycache__/
 /search/test/search_test
 /term/test/term_gfx_test
 /term/test/png_decode_test
+/term/test/jpeg_decode_test
 /search/test/remote_test
 /node/test/offer_test
 /net/test/ports_test

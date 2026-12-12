@@ -179,6 +179,7 @@ FZN_FILES ?= 0
 FZN_LOG_PACK ?= 0
 FZN_LOG_FILE ?= 0
 FZN_MEDIA_DECODE ?= 0
+FZN_JPEG ?= 0
 FZN_SEARCH ?= 0
 endif
 
@@ -425,7 +426,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
-             cli/node_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/miniz_export.h \
+             cli/node_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/auth.h node/challenge_mschap.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/ages.h node/drafts.h node/backup_file.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
@@ -1356,6 +1357,36 @@ $(error FZN_MEDIA_DECODE must be auto, 1 or 0 -- got "$(FZN_MEDIA_DECODE)")
 endif
 MEDIA_DECODE_CFLAGS := $(if $(MEDIA_DECODE_ON),-DFZN_MEDIA_DECODE_ON $(shell pkg-config --cflags $(MEDIA_DECODE_PKGS)))
 MEDIA_DECODE_LIBS := $(if $(MEDIA_DECODE_ON),$(shell pkg-config --libs $(MEDIA_DECODE_PKGS)))
+
+# A PHOTOGRAPH DRAWN IN A TERMINAL, sec 1786: the system's libjpeg-turbo, the
+# holder's choice of 2026-12-12, for term/jpeg_decode.c. auto, 1 or 0, as
+# FFmpeg is; the probe links and asks for libjpeg-turbo's RGBA output, which
+# plain libjpeg lacks. Without it term/jpeg_decode.o still links, and says it
+# has no decoder. A consumer reads the library from `make client-flags`.
+ifeq ($(FZN_JPEG),)
+FZN_JPEG := auto
+endif
+FZN_PROBE_JPEG := $(shell pkg-config --exists libjpeg 2>/dev/null \
+                   && printf '%s\n' '#include <stdio.h>' '#include <jpeglib.h>' \
+                      'int main(void){struct jpeg_decompress_struct c;jpeg_create_decompress(&c);c.out_color_space=JCS_EXT_RGBA;jpeg_destroy_decompress(&c);return 0;}' \
+                   | $(CC) $$(pkg-config --cflags libjpeg) -x c - -o /dev/null $$(pkg-config --libs libjpeg) 2>/dev/null \
+                   && echo yes || echo no)
+ifeq ($(FZN_JPEG),auto)
+ifeq ($(FZN_PROBE_JPEG),yes)
+JPEG_ON := 1
+endif
+else ifeq ($(FZN_JPEG),1)
+ifeq ($(FZN_PROBE_JPEG),yes)
+JPEG_ON := 1
+else
+$(error FZN_JPEG=1 was asked for and no libjpeg-turbo was found to compile and link against \
+        (libjpeg by pkg-config). Set FZN_JPEG=0 to build without it)
+endif
+else ifneq ($(FZN_JPEG),0)
+$(error FZN_JPEG must be auto, 1 or 0 -- got "$(FZN_JPEG)")
+endif
+JPEG_CFLAGS := $(if $(JPEG_ON),-DFZN_JPEG_ON $(shell pkg-config --cflags libjpeg))
+JPEG_LIBS := $(if $(JPEG_ON),$(shell pkg-config --libs libjpeg))
 
 # THE RECORD STORE'S FILE BACKEND REUSES FZN_PROBE_PWRITE rather than adding
 # a probe of its own, and that is consistent with the rule the spool states
@@ -4095,6 +4126,12 @@ MINIZ_CFLAGS   := -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_DEFLATE_APIS -DMIN
                   -I$(MINIZ_DIR) -Iterm
 MINIZ_OBJS     := $(if $(PNG_ON),$(addprefix $(BUILD_DIR)/miniz-build/,miniz.o miniz_tinfl.o))
 PNG_OBJS       := $(if $(PNG_ON),$(BUILD_DIR)/term/png_decode.o $(MINIZ_OBJS))
+# AND A JPEG, sec 1786, into the PNG's picture type -- so beside it, with
+# libjpeg-turbo where FZN_JPEG found it and saying it has no decoder where not.
+JPEG_SKIP      := $(if $(PNG_ON),$(if $(JPEG_ON),,no libjpeg-turbo was found (libjpeg by pkg-config), so a terminal client draws no photograph here.))
+JPEG_OBJS      := $(if $(PNG_ON),$(BUILD_DIR)/term/jpeg_decode.o)
+$(BUILD_DIR)/term/jpeg_decode.o: CPPFLAGS += $(JPEG_CFLAGS)
+$(BUILD_DIR)/term/test/jpeg_decode_test.o: CPPFLAGS += $(JPEG_CFLAGS)
 $(MINIZ_OBJS): $(BUILD_DIR)/miniz-build/%.o: $(MINIZ_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -w $(MINIZ_CFLAGS) -MMD -MP -c $< -o $@
@@ -4104,6 +4141,13 @@ $(BUILD_DIR)/term/png_decode.o: CPPFLAGS += $(MINIZ_CFLAGS)
 # by its rule into the client archive and its test; the census names it.
 TEST_SRCS += $(if $(PNG_ON),term/test/png_decode_test.c)
 TEST_BINS += $(if $(PNG_ON),$(BUILD_DIR)/term/test/png_decode_test)
+# ITS TEST ENCODES ITS PICTURES with libjpeg, so it is built only with it.
+TEST_SRCS += $(if $(PNG_ON),$(if $(JPEG_ON),term/test/jpeg_decode_test.c))
+TEST_BINS += $(if $(PNG_ON),$(if $(JPEG_ON),$(BUILD_DIR)/term/test/jpeg_decode_test))
+$(BUILD_DIR)/term/test/jpeg_decode_test: $(BUILD_DIR)/term/test/jpeg_decode_test.o $(PNG_OBJS) $(JPEG_OBJS) \
+                                         $(MEDIA_TAGS_OBJS) $(BUILD_DIR)/local/rpc_err.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ $(JPEG_LIBS) -o $@
 $(BUILD_DIR)/term/test/png_decode_test: $(BUILD_DIR)/term/test/png_decode_test.o $(PNG_OBJS) \
                                         $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/term/term_gfx.o \
                                         $(BUILD_DIR)/local/rpc_err.o
@@ -6506,7 +6550,7 @@ CLIENT_LIB_EXTRA := $(BUILD_DIR)/wire/generated/contact_card_record.o \
                     $(BUILD_DIR)/wire/generated/record_row.o \
                     $(BUILD_DIR)/wire/generated/revocation_record.o $(BUILD_DIR)/state/scope.o \
                     $(BUILD_DIR)/wire/generated/setting_record.o \
-                    $(NODE_CLI_OBJS) $(PNG_OBJS) $(MEDIA_CLIENT_OBJS)
+                    $(NODE_CLI_OBJS) $(PNG_OBJS) $(JPEG_OBJS) $(MEDIA_CLIENT_OBJS)
 $(BUILD_DIR)/libfuzznet-client.a: $(RPC_LINK_OBJS) $(CLIENT_LIB_EXTRA) $(MONO_OBJS) $(FLOG_OBJS)
 	@mkdir -p $(dir $@)
 	@rm -f $@
@@ -6528,6 +6572,7 @@ client-flags:
 	@echo "FZN_CLIENT_CFLAGS=-I$(abspath .) -I$(abspath wire/generated)"
 	@echo "FZN_CLIENT_LIBS=$(abspath $(BUILD_DIR)/libfuzznet-client.a) $(LDFLAGS_GC) -lm"
 	@echo "FZN_CLIENT_VOICE_LIBS=$(MEDIA_DECODE_LIBS)"
+	@echo "FZN_CLIENT_PICTURE_LIBS=$(JPEG_LIBS)"
 
 client-link-check: $(BUILD_DIR)/libfuzznet-client.a
 	@tool/client_link_check.sh "$(CC)" "$(MAKE)"
@@ -7169,6 +7214,9 @@ runtests: $(TEST_BINS)
 	fi
 	@if [ -n "$(PNG_SKIP)" ]; then \
 		echo "test: $(PNG_SKIP)"; \
+	fi
+	@if [ -n "$(JPEG_SKIP)" ]; then \
+		echo "test: $(JPEG_SKIP)"; \
 	fi
 	@if [ -n "$(PERSIST_FILE_SKIP)" ]; then \
 		echo "test: the file-backed persist backend was NOT built, so its tests"; \
@@ -7900,7 +7948,7 @@ style: $(OBJS)
 	@known=" $(SRCS) $(PROG_SRCS) $(TEST_SRCS) $(GEN_SRCS) $(GEN_TEST_SRCS) $(MONO_SRCS) $(MONO_TSRC) \
 	         $(FLOG_TSRC) tool/consumer_check.c qr/test/qr_quirc_check.c \
 	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c $(BOARD_SRCS) \
-	         term/png_decode.c term/test/png_decode_test.c "; \
+	         term/png_decode.c term/test/png_decode_test.c term/jpeg_decode.c term/test/jpeg_decode_test.c "; \
 	unlisted=; n=0; \
 	for c in `find . -name '*.c' -not -path './build/*' -not -path './san/*' \
 	                 -not -path './*-coverage/*' -not -path './.claude/*' \

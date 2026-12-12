@@ -14,6 +14,8 @@ libs=$(printf '%s\n' "$flags" | sed -n 's/^FZN_CLIENT_LIBS=//p')
 # WHAT A VOICE MESSAGE'S DECODE LINKS (sec 1778): FFmpeg, or nothing in a
 # build without it. Only a program calling it needs these.
 voice=$(printf '%s\n' "$flags" | sed -n 's/^FZN_CLIENT_VOICE_LIBS=//p')
+# AND A PHOTOGRAPH'S (sec 1786): libjpeg-turbo, or nothing without it.
+picture=$(printf '%s\n' "$flags" | sed -n 's/^FZN_CLIENT_PICTURE_LIBS=//p')
 [ -n "$cflags" ] && [ -n "$libs" ] || { echo "client-link-check: no flags in: $flags"; exit 1; }
 cat > "$scratch/main.c" <<'SOURCE'
 #include "local/rpc.h"
@@ -47,7 +49,7 @@ SOURCE
 archive=${libs%% *}
 printf 'int main(void) { return 0; }\n' > "$scratch/empty.c"
 # shellcheck disable=SC2086
-if ! "$cc" "$scratch/empty.c" -Wl,--whole-archive "$archive" -Wl,--no-whole-archive ${libs#* } $voice \
+if ! "$cc" "$scratch/empty.c" -Wl,--whole-archive "$archive" -Wl,--no-whole-archive ${libs#* } $voice $picture \
 	-o "$scratch/whole" 2> "$scratch/whole.err"; then
 	echo "client-link-check: FAILED -- the archive is not closed:"
 	grep -o "undefined reference to .*" "$scratch/whole.err" | sort -u
