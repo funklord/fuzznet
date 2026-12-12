@@ -25285,7 +25285,7 @@ SABOTAGES = [
 		"node/daemon.c",
 		"\t\t\t\telse if (news_round_due && !object_round_due && !typing_round_due\n",
 		"\t\t\t\telse if (news_round_due && !object_round_due\n",
-		"live_group_typing d only: typing's rounds spend news's follow-ups, and a line said after typing waits out the minute -- sec 1796",
+		"live_group_typing only: typing's rounds spend news's follow-ups, and words and a line said after typing wait out the minute -- sec 1796",
 	),
 	(
 		"group-typing-message-any-length",

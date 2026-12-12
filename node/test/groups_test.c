@@ -756,6 +756,9 @@ static void test_a_line_is_read_by_members_alone(void)
 	CHECK(fzn_group_line_open(bytes, len - 1u, secret, &HASH, &AEAD, &got)
 	              == FZN_GROUP_LINE_ERR_SHAPE,
 	      "a line a byte short read");
+	bytes[len] = 0u;
+	CHECK(fzn_group_line_peek(bytes, len + 1u, &got) == FZN_GROUP_LINE_ERR_SHAPE,
+	      "a line with a byte after it read: one line, two encodings");
 	/* NAMING ANOTHER MEMBER from A's host: opens, and is not admitted. */
 	memcpy(line.sender, b->device.owner, FZN_PUBKEY_LEN);
 	(void)fzn_node_groups_secret(&a->groups, id, g.epoch, secret);
