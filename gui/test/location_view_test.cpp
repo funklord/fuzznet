@@ -141,7 +141,7 @@ int main(int argc, char **argv)
 	QStringList told;
 	v.on_chosen([&told](const QString &name) { told << name; });
 	CHECK(v.refresh(), "the positions were not read");
-	CHECK(v.own().contains("every 30 s from platform") && v.own().contains("Your newest position was taken ")
+	CHECK(v.own().contains("every 30 s from this device's location service") && v.own().contains("Your newest position was taken ")
 	              && v.own().contains(" ago") && !v.own().contains("59.33000")
 	              && v.own().startsWith("Your position is taken") && !v.own().contains("host"),
 	      "this user's sampling or their own fix was not said, in their words");

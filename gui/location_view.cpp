@@ -35,6 +35,19 @@ extern "C" {
 /* THE PHONE'S COLUMN, after the five a desktop shows (sec 1233). */
 #define COL_PHONE 5
 
+/* WHERE A POSITION COMES FROM, in a person's words (sec 1800): the host
+ * names its source "gpsd" or "platform", and "taken every 30 s from
+ * platform" reached the screen as it was. A name this view does not know
+ * is said as the host gave it. */
+static QString source_words(const QString &source)
+{
+	if (source == QLatin1String("platform"))
+		return QObject::tr("this device's location service");
+	if (source == QLatin1String("gpsd"))
+		return QObject::tr("a GPS receiver, through gpsd");
+	return source;
+}
+
 fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_now(0), m_mine{ 0, 0, 0, 0 }, m_have_mine(false)
 {
@@ -138,7 +151,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * behind its settings. */
 	m_more = new QCheckBox(tr("More choices"), this);
 	m_choices = new QWidget(this);
-	/* GPSD'S, by name: a phone's platform gives positions by itself, and a
+/* GPSD'S, by name: a phone's platform gives positions by itself, and a
 	 * tick saying "keep this device's position" unticked beside "your
 	 * position is taken every 30 s" read as a contradiction. */
 	m_sample = new QCheckBox(tr("Read positions from gpsd"), m_choices);
@@ -345,7 +358,7 @@ bool fzn_location_view::refresh()
 	QString own = !st.configured ? tr("Your position is not being taken.")
 	              : st.sampling  ? tr("Your position is taken every %1 s from %2.")
 	                                      .arg(st.interval_s)
-	                                      .arg(QString::fromUtf8(st.source, (int)st.source_len))
+	                                      .arg(source_words(QString::fromUtf8(st.source, (int)st.source_len)))
 	              : st.stopped_reason == FZN_RPC_LOCATION_STOPPED_UNREACHABLE
 	                      ? tr("Your position cannot be taken: its source cannot be reached.")
 	                      : tr("Your position is not being taken: its source has stopped.");
