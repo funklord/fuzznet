@@ -623,9 +623,12 @@ void fzn_music_view::rebuild()
 		});
 		auto *head = new QTreeWidgetItem(m_tree);
 		if (o == BY_ALBUM) {
-			head->setText(0, a.key().title.isEmpty() ? tr("No album") : a.key().title);
+			/* ITS YEAR WITH ITS NAME (sec 1800): in the Length column, a
+			 * year read as a length. */
+			const QString title = a.key().title.isEmpty() ? tr("No album") : a.key().title;
+			head->setText(0, years.value(a.key()) ? QStringLiteral("%1 (%2)").arg(title).arg(years.value(a.key()))
+			                                      : title);
 			head->setText(1, a.key().by.isEmpty() ? tr("Unknown artist") : a.key().by);
-			head->setText(2, years.value(a.key()) ? QString::number(years.value(a.key())) : QString());
 		} else {
 			head->setText(0, a.key().title);
 		}

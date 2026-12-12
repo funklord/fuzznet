@@ -246,14 +246,14 @@ int main(int argc, char **argv)
 	v.answer_binary(node_binary, nullptr);
 	v.on_play([&played](const QByteArray &root, const QString &) { played = root; });
 	CHECK(v.refresh()
-	              && v.rows() == QStringList({ "December 2025 | 1",
+	              && v.rows() == QStringList({ "December 2025 (1) | ",
 	                                           "  2025-12-31 23:59 |  |  | 33.8650° S, 70.6500° W | on 1 host(s)",
-	                                           "July 2023 | 4",
+	                                           "July 2023 (4) | ",
 	                                           "  2023-07-21 09:00 |  | 1920 × 1080, 0:12 video |  | on 1 host(s)",
 	                                           "  2023-07-20 10:00 |  |  |  | here",
 	                                           "  2023-07-14 21:45 | Canon EOS 5D | 16 × 12 | 67.8560° N, 20.2250° E | here",
 	                                           "  2023-07-02 08:00 | OnePlus |  |  | on 1 host(s)",
-	                                           "When unknown | 2", "  scan.png |  |  |  | on 1 host(s)",
+	                                           "When unknown (2) | ", "  scan.png |  |  |  | on 1 host(s)",
 	                                           "  big.jpg |  |  |  | here" }),
 	      "the photographs were not listed by month newest first, with camera, size and place");
 	if (failures)
@@ -296,7 +296,7 @@ int main(int argc, char **argv)
 	      "a video was read to be shown, or not handed to the host's player");
 
 	v.set_find("oneplus");
-	CHECK(v.rows() == QStringList({ "July 2023 | 4", "  2023-07-02 08:00 | OnePlus |  |  | on 1 host(s)" })
+	CHECK(v.rows() == QStringList({ "July 2023 (4) | ", "  2023-07-02 08:00 | OnePlus |  |  | on 1 host(s)" })
 	              && v.status() == "1 of 7 shown.",
 	      "a photograph was not found by its camera, in another case");
 	v.set_find("");
@@ -331,7 +331,7 @@ int main(int argc, char **argv)
 	fzn_test_shot(&v, "photo_view_date");
 	v.set_date(QDateTime(QDate(2001, 5, 6), QTime(7, 8, 9)));
 	tag_lines = 0;
-	CHECK(v.save_date() && tag_lines == 1 && !v.date_open() && v.rows().value(8) == "May 2001 | 1"
+	CHECK(v.save_date() && tag_lines == 1 && !v.date_open() && v.rows().value(8) == "May 2001 (1) | "
 	              && v.rows().value(9) == "  2001-05-06 07:08 |  |  |  | on 1 host(s)"
 	              && v.status() == "Taken 2001-05-06 07:08, as every device lists it now.",
 	      "a time taken given was not the person's word, listed in its month");
@@ -341,7 +341,7 @@ int main(int argc, char **argv)
 	v.select(9);
 	CHECK(v.open_date() && v.date_shown() == QDateTime(QDate(2001, 5, 6), QTime(7, 8, 9)),
 	      "the time given was not what the date opened at");
-	CHECK(v.use_files_date() && tag_lines == 2 && v.rows().value(8) == "When unknown | 2",
+	CHECK(v.use_files_date() && tag_lines == 2 && v.rows().value(8) == "When unknown (2) | ",
 	      "the file's own time was not taken back to");
 
 	/* A GROUP FOLDED STAYS FOLDED across a refresh, sec 1736; the others

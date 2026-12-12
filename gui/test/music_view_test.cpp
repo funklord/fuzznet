@@ -251,11 +251,11 @@ int main(int argc, char **argv)
 	v.on_play_all([&album_played](const QList<QPair<QByteArray, QString>> &t) { album_played = t; });
 
 	CHECK(v.refresh()
-	              && v.rows() == QStringList({ "Sunday at the Village Vanguard | Bill Evans | 1961 |  |  | ",
+	              && v.rows() == QStringList({ "Sunday at the Village Vanguard (1961) | Bill Evans |  |  |  | ",
 	                                           "  Waltz for Debby |  |  |  | 7B F | on 1 host(s)",
 	                                           "No album | Svalbard Echo |  |  |  | ",
 	                                           "  demo take.ogg |  |  |  |  | on 1 host(s)",
-	                                           "Polar Lights | Svalbard Echo | 2019 |  |  | ",
+	                                           "Polar Lights (2019) | Svalbard Echo |  |  |  | ",
 	                                           "  1. Aurora | Mira feat. Svalbard Echo |  | 96.4 | 9A Em | here",
 	                                           "  2. Night Drive |  | 4:11 | 128 | 8A Am | here" }),
 	      "the music was not listed by album, its tracks in order, a guest's named, tempo and key shown");
@@ -285,7 +285,7 @@ int main(int argc, char **argv)
 	/* FINDING, by a word of the artist in another case: Bill Evans's album
 	 * alone, the others hidden. */
 	v.set_find("bill");
-	CHECK(v.rows() == QStringList({ "Sunday at the Village Vanguard | Bill Evans | 1961 |  |  | ",
+	CHECK(v.rows() == QStringList({ "Sunday at the Village Vanguard (1961) | Bill Evans |  |  |  | ",
 	                                "  Waltz for Debby |  |  |  | 7B F | on 1 host(s)" })
 	              && v.status() == "1 of 4 shown.",
 	      "music was not found by a word of its artist");
@@ -412,7 +412,7 @@ int main(int argc, char **argv)
 	v.set_detail(4, QStringLiteral("2020"));
 	CHECK(v.save_details() && tag_lines == 2 && !v.details_open()
 	              && v.rows().value(6).startsWith("  2. Night Drive (Remastered) |")
-	              && v.rows().value(4).startsWith("Polar Lights | Svalbard Echo | 2020")
+	              && v.rows().value(4).startsWith("Polar Lights (2020) | Svalbard Echo |  |")
 	              && v.status() == "Your word on 2 detail(s) kept; every device lists the track so.",
 	      "a title and a year changed were not each given as a word and listed so");
 	tag_lines = 0;
@@ -426,7 +426,7 @@ int main(int argc, char **argv)
 	      "a title emptied did not take the word back to the file's own");
 	tag_lines = 0;
 	CHECK(v.open_details() && v.use_files_own() && tag_lines == 6
-	              && v.rows().value(4).startsWith("Polar Lights | Svalbard Echo | 2019")
+	              && v.rows().value(4).startsWith("Polar Lights (2019) | Svalbard Echo |  |")
 	              && v.status() == "The track is listed by what its file says of itself again.",
 	      "the file's own was not taken back to, every detail");
 

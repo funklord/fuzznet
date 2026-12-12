@@ -89658,6 +89658,11 @@ and say what belongs in qtkit. Every view test was run with
   the estate's own kind. A person types "alice" (the view adds the prefix,
   sec 1737), and now reads "alice"; a login of another source is said
   whole, since its source tells two apart.
+- **A group's count and an album's year beside its name**: the photo
+  view put a month's count in the Camera column, and the music view an
+  album's year in Length, where each read as the column's. "July 2023
+  (5)" and "Polar Lights (2019)" now, the columns left to their own.
+  The README's picture is made again (`make screenshots`).
 - **A task row leads with the task**: "Rent -- due Sat 5 Jan", and "Fix
   the gate" alone, where it read "due Sat 5 Jan  Rent" and "no due day
   Fix the gate" -- a row read down a list is found by what it is, as the
@@ -89693,7 +89698,7 @@ to scan, the QR, location sharing); the call view with no call is an empty white
 over three greyed buttons.
 
 **Tests:** `contacts_view_test` (the location row names the contact; the
-requests hidden with nobody asking, shown with somebody); `location_view_test` (the source said in words); `logins_view_test` (rows and sentences without `login:`); `tasks_view_test` (rows title first); `notebook_view_test` (outside the trash its two buttons hidden,
+requests hidden with nobody asking, shown with somebody); `location_view_test` (the source said in words); `logins_view_test` (rows and sentences without `login:`); `photo_view_test`, `music_view_test` (group rows); `tasks_view_test` (rows title first); `notebook_view_test` (outside the trash its two buttons hidden,
 Trash shown, Move here and a file's two hidden; in it, the reverse);
 `conversation_view_test` (every button of its own a finger's height on a
 phone). Sabotage: three entries.

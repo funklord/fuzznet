@@ -50,6 +50,8 @@ extern "C" {
 #define ROLE_TURN (Qt::UserRole + 3)
 #define ROLE_VIDEO (Qt::UserRole + 4)
 #define ROLE_TAKEN (Qt::UserRole + 5) /* "YYYY-MM-DDTHH:MM:SS", or empty */
+/* A MONTH ROW'S NAME, which its words carry with a count after it. */
+#define ROLE_MONTH (Qt::UserRole + 6)
 
 /* A THUMBNAIL is read from this much of a photograph's start: EXIF's APP1,
  * which holds it, is at most 64 KiB. */
@@ -312,12 +314,12 @@ bool fzn_photo_view::refresh()
 	const QByteArray kept = chosen() && chosen()->parent() ? chosen()->data(0, ROLE_ROOT).toByteArray() : QByteArray();
 	/* A CHOSEN MONTH KEPT by what it says, as the music view keeps an
 	 * album (sec 1487): a host's poll took the highlight away. */
-	const QString kept_month = chosen() && !chosen()->parent() ? chosen()->text(0) : QString();
+	const QString kept_month = chosen() && !chosen()->parent() ? chosen()->data(0, ROLE_MONTH).toString() : QString();
 	/* THE MONTHS A PERSON FOLDED KEPT FOLDED, sec 1736. */
 	QSet<QString> folded;
 	for (int i = 0; i < m_tree->topLevelItemCount(); i++)
 		if (!m_tree->topLevelItem(i)->isExpanded())
-			folded.insert(m_tree->topLevelItem(i)->text(0));
+			folded.insert(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString());
 	m_tree->clear();
 	m_thumbs_wanted.clear();
 	QTreeWidgetItem *month = nullptr, *again = nullptr;
@@ -331,7 +333,8 @@ bool fzn_photo_view::refresh()
 			month_key = key;
 			const QDate d = QDate::fromString(key + QStringLiteral("-01"), QStringLiteral("yyyy-MM-dd"));
 			month->setText(0, d.isValid() ? QLocale().toString(d, QStringLiteral("MMMM yyyy")) : tr("When unknown"));
-			if (!kept_month.isEmpty() && !again && month->text(0) == kept_month)
+			month->setData(0, ROLE_MONTH, month->text(0));
+			if (!kept_month.isEmpty() && !again && month->data(0, ROLE_MONTH).toString() == kept_month)
 				again = month;
 		}
 		auto *p = new QTreeWidgetItem(month);
@@ -366,11 +369,16 @@ bool fzn_photo_view::refresh()
 		if (!kept.isEmpty() && p->data(0, ROLE_ROOT).toByteArray() == kept)
 			again = p;
 	}
-	for (int m = 0; m < m_tree->topLevelItemCount(); m++)
-		m_tree->topLevelItem(m)->setText(1, QString::number(m_tree->topLevelItem(m)->childCount()));
+	/* ITS COUNT WITH ITS NAME (sec 1800): in the Camera column it read as
+	 * a camera's. */
+	for (int m = 0; m < m_tree->topLevelItemCount(); m++) {
+		QTreeWidgetItem *month = m_tree->topLevelItem(m);
+
+		month->setText(0, QStringLiteral("%1 (%2)").arg(month->data(0, ROLE_MONTH).toString()).arg(month->childCount()));
+	}
 	m_tree->expandAll();
 	for (int i = 0; !folded.isEmpty() && i < m_tree->topLevelItemCount(); i++)
-		if (folded.contains(m_tree->topLevelItem(i)->text(0)))
+		if (folded.contains(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString()))
 			m_tree->topLevelItem(i)->setExpanded(false);
 	if (!m_thumbs_wanted.isEmpty())
 		m_thumb_timer->start();
