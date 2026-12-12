@@ -89167,3 +89167,93 @@ keeps nothing; a picture beside a Makefile stays; two drawn dialogs alike
 stay while a re-save of one goes; a second run takes every print from the
 cache and says the same; a file touched since is read again; the cache
 private). Sabotage: six entries.
+
+## 1791. roc-toolkit read against our calls; a jitter buffer held to a target, 2026-12-12 {#roc-toolkit}
+
+Status:  settled 2026-12-12
+Decides: jitter-target
+
+**The holder asked (2026-12-12) whether roc-toolkit had been read for a more
+efficient, lower-latency stream, and how much is built.** It had not been;
+nothing here named it. Read at its 6ef54dd (Mozilla Public License; read,
+not vendored).
+
+**What roc does** (`roc_pipeline/config.h`, `roc_audio/latency_tuner.*`,
+`roc_fec/writer.h`, its internals docs): RTP over UDP with RTCP XR for
+delay reports; **5 ms packets**; a **200 ms target latency** by default;
+**FECFRAME with Reed-Solomon (RFC 6865) or LDPC-Staircase (RFC 6816)**,
+18 source and 10 repair packets a block, through OpenFEC -- the latency
+never below a block; a **latency tuner**: every 5 ms a PI controller
+(`FreqEstimator`) reads the receive queue's length (or the end-to-end
+delay, from RTCP XR) and sets the resampler's ratio within +-0.5 %, so the
+sender's and receiver's clocks, which differ, neither drain nor fill the
+queue; a **watchdog** ending a session that is silent or stutters; on a
+lost packet, silence (or a beep); no concealment.
+
+**Against ours** (secs 1017-1027, 1234-1238, 1254):
+
+| | roc-toolkit | fuzznet's calls |
+|---|---|---|
+| framing | RTP, 5 ms | session frame (sec 932), 20 ms |
+| path | sender -> receiver | client -> host -> host -> client, sealed each hop |
+| codec | PCM by default | mu-law, or Opus at 24 kbit/s; JPEG pictures |
+| loss | FEC blocks, 18+10 | none: a frame lost is a gap |
+| concealment | silence | silence (mu-law and Opus alike) |
+| clock drift | resampled, PI-tuned | **none until now** |
+| target delay | 200 ms, tuned | started at 3 frames, capped at 10 |
+| reports | RTCP XR delay, jitter | REPORT: loss, jitter, the round trip (sec 1026) |
+
+Roc is built for a home's LAN and a 200 ms budget: 5 ms packets cost a
+header each (here 33 bytes of session frame and a call word's 25 a
+packet, 200 a second), and a block of 18 is 90 ms of waiting. A call over
+the Internet wants 20 ms frames and a delay under 150 ms mouth to ear, so
+neither is taken. **What carries over is the tuner.**
+
+**Measured first** (a simulator of ten minutes of 20 ms frames, 30 ms on
+the way plus jitter, pulled every 20 ms, the real buffer): with the
+sender's clock 100 parts in a million slow -- ordinary between two sound
+cards -- the buffer drained in some seven minutes, and from then on every
+frame came just after its turn: **21 per cent of the call heard as gaps,
+nearly all of its last minute**. 100 ppm fast, the delay crept towards the
+200 ms cap. Steady, the delay was 80 ms: the buffer held two frames after
+each pull where one did.
+
+**Built** (`media/jitter.c`, every front end's buffer):
+- **Empty, a pull waits**: the next frame missing and nothing newer held is
+  a gap played without moving on, not a loss; the frame that comes is
+  played next. A slow sender costs one 20 ms gap where the drift adds up
+  to a frame, about every 200 s at 100 ppm.
+- **A delay standing above the target a whole second loses one frame**: a
+  fast sender, or a burst after a stall, does not become lasting delay.
+- **The target follows the network**: held after a pull, 2 at the start,
+  raised by a frame arriving after its turn (the next pull waiting once to
+  make room), lowered after ten seconds with none, between 1 and 8.
+- The cap of 10 held and the start at 3 stay as they were.
+
+**Measured after**, the same ten minutes: drift either way 0.01 per cent
+gaps, mean delay 47-65 ms (it was 21 per cent, and 110 ms); steady 60 ms
+(80); 60 ms of jitter 101 ms (120), no gaps; 2 per cent loss unchanged --
+that needs redundancy, not a buffer.
+
+**Rejected:** roc's resampling here. The buffer is codec-blind and holds
+encoded frames; a frame's 20 ms waited for or let go once every few
+minutes is the cost of that. A front end resampling its samples could do
+better, and none here does yet.
+
+**Not yet built, in order of what it buys:**
+1. **Loss**: 2 per cent lost is 2 per cent heard. Roc's block FEC waits a
+   block; for a call, each frame carrying the one before it (RFC 2198's
+   shape) recovers an isolated loss with no added delay, for about twice
+   the sound's bytes. It is a new format inside the opaque media, so a
+   receiver has to be able to say it reads it -- the ring's KINDS can.
+2. **Concealment**: a gap is silence; the last frame repeated and faded is
+   what a listener hears as a call, not a click.
+3. **The path's own delay**, client -> host -> host -> client, has never
+   been measured apart from the network's.
+
+**Tests:** media_test (an empty buffer waits, nothing counted lost, and
+plays what comes next; a standing delay brought down by one frame; calm
+windows lower the target; a late frame raises it; ten minutes at +-100 ppm
+and at 60 ms of jitter, each under a tenth of a per cent gaps and within
+its delay). call_sound_test and call_audio_test pass unchanged. Sabotage:
+four entries, and `jitter-late-taken` respelled.

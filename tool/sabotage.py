@@ -24709,8 +24709,8 @@ SABOTAGES = [
 	(
 		"jitter-late-taken",
 		"media/jitter.c",
-		"\tif (j->playing && before(seq, j->next))\n\t\treturn 0;\n",
-		"",
+		"\t\treturn 0;\n\t}\n\t/* FAR AHEAD of what plays next",
+		"\t}\n\t/* FAR AHEAD of what plays next",
 		"a frame already played past is taken, and plays out of turn -- sec 1234",
 	),
 	(
@@ -24894,6 +24894,34 @@ SABOTAGES = [
 		"name = groups.entries[i].name, group = 1;",
 		"group = 1;",
 		"live_node_cli i only: a muted group is listed without its name -- sec 1777",
+	),
+	(
+		"jitter-empty-loses",
+		"media/jitter.c",
+		"\tif (j->grow || (!(s->used && s->seq == j->next) && !newer_held(j))) {\n",
+		"\tif (j->grow) {\n",
+		"an empty buffer counts each pull lost, and a slower sender's call goes to pieces -- sec 1791",
+	),
+	(
+		"jitter-never-trims",
+		"media/jitter.c",
+		"\tif (j->low != (unsigned)-1 && j->low > j->target && oldest(j, &from)) {\n",
+		"\tif (0 && oldest(j, &from)) {\n",
+		"a delay above the target stands for the whole call -- sec 1791",
+	),
+	(
+		"jitter-target-fixed",
+		"media/jitter.c",
+		"\t\tif (!j->late_now++ && j->target < FZN_JITTER_TARGET_MAX) {\n",
+		"\t\tif (!j->late_now++ && 0) {\n",
+		"a late frame does not raise the target -- sec 1791",
+	),
+	(
+		"jitter-target-never-falls",
+		"media/jitter.c",
+		"\t\tif (j->target > 1u)\n\t\t\tj->target--;\n",
+		"\t\tif (0)\n\t\t\tj->target--;\n",
+		"the target never comes back down -- sec 1791",
 	),
 	(
 		"dupin-cache-unread",

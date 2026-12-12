@@ -11,8 +11,42 @@ static int before(uint32_t a, uint32_t b)
 
 void fzn_jitter_init(fzn_jitter_t *j)
 {
-	if (j)
-		memset(j, 0, sizeof(*j));
+	if (!j)
+		return;
+	memset(j, 0, sizeof(*j));
+	j->target = FZN_JITTER_TARGET_START;
+	j->low = (unsigned)-1;
+}
+
+unsigned fzn_jitter_target(const fzn_jitter_t *j)
+{
+	return j ? j->target : 0u;
+}
+
+uint64_t fzn_jitter_late(const fzn_jitter_t *j)
+{
+	return j ? j->late : 0u;
+}
+
+uint64_t fzn_jitter_waited(const fzn_jitter_t *j)
+{
+	return j ? j->waited : 0u;
+}
+
+uint64_t fzn_jitter_trimmed(const fzn_jitter_t *j)
+{
+	return j ? j->trimmed : 0u;
+}
+
+/* WHETHER ANY FRAME NEWER THAN WHAT PLAYS NEXT IS HELD. */
+static int newer_held(const fzn_jitter_t *j)
+{
+	size_t i;
+
+	for (i = 0; i < FZN_JITTER_SLOTS; i++)
+		if (j->entries[i].used && before(j->next, j->entries[i].seq))
+			return 1;
+	return 0;
 }
 
 size_t fzn_jitter_held(const fzn_jitter_t *j)
@@ -80,9 +114,16 @@ int fzn_jitter_take(fzn_jitter_t *j, uint32_t seq, const uint8_t *frame, size_t 
 
 	if (!j || (len && !frame) || len > FZN_JITTER_FRAME_MAX)
 		return 0;
-	/* LATE IS LOST: one already played past is not taken. */
-	if (j->playing && before(seq, j->next))
+	/* LATE IS LOST: one already played past is not taken -- and the target
+	 * rises, so the next is not late too (sec 1791). */
+	if (j->playing && before(seq, j->next)) {
+		j->late++;
+		if (!j->late_now++ && j->target < FZN_JITTER_TARGET_MAX) {
+			j->target++;
+			j->grow++;
+		}
 		return 0;
+	}
 	/* FAR AHEAD of what plays next, past what the slots hold: every frame
 	 * between is gone, and play moves to this one. */
 	if (j->playing && (uint32_t)(seq - j->next) >= FZN_JITTER_SLOTS) {
@@ -107,10 +148,40 @@ int fzn_jitter_take(fzn_jitter_t *j, uint32_t seq, const uint8_t *frame, size_t 
 	return 1;
 }
 
+/* A WINDOW'S END, sec 1791: a delay that stood above the target the whole
+ * window loses one frame; a window with a late frame resets the calm, and
+ * FZN_JITTER_CALM calm ones lower the target. */
+static void window_end(fzn_jitter_t *j)
+{
+	uint32_t from;
+	size_t i;
+
+	if (j->low != (unsigned)-1 && j->low > j->target && oldest(j, &from)) {
+		/* THE NEXT TO PLAY LET GO: the oldest held, or a gap before it. */
+		if (!before(j->next, from)) {
+			for (i = 0; i < FZN_JITTER_SLOTS; i++)
+				if (j->entries[i].used && j->entries[i].seq == j->next)
+					j->entries[i].used = 0;
+		}
+		j->next++;
+		j->trimmed++;
+	}
+	if (j->late_now)
+		j->calm = 0;
+	else if (++j->calm >= FZN_JITTER_CALM) {
+		j->calm = 0;
+		if (j->target > 1u)
+			j->target--;
+	}
+	j->late_now = 0;
+	j->pulls = 0;
+	j->low = (unsigned)-1;
+}
+
 int fzn_jitter_pull(fzn_jitter_t *j, uint8_t *frame, size_t cap, size_t *len)
 {
 	fzn_jitter_slot_t *s;
-	size_t i;
+	size_t i, held;
 
 	if (!j || !len)
 		return 0;
@@ -121,6 +192,16 @@ int fzn_jitter_pull(fzn_jitter_t *j, uint8_t *frame, size_t cap, size_t *len)
 		j->playing = 1;
 	}
 	s = &j->entries[j->next % FZN_JITTER_SLOTS];
+	/* WAITING, sec 1791: to make room the target rose for, or with the next
+	 * frame not here and nothing after it -- a sender running slow, or a
+	 * pause -- a gap played without moving on, the frame played when it
+	 * comes. */
+	if (j->grow || (!(s->used && s->seq == j->next) && !newer_held(j))) {
+		if (j->grow)
+			j->grow--;
+		j->waited++;
+		return 1;
+	}
 	if (s->used && s->seq == j->next && s->len <= cap) {
 		if (s->len && frame)
 			memcpy(frame, s->frame, s->len);
@@ -134,5 +215,10 @@ int fzn_jitter_pull(fzn_jitter_t *j, uint8_t *frame, size_t cap, size_t *len)
 		if (j->entries[i].used && !before(j->next, j->entries[i].seq))
 			j->entries[i].used = 0;
 	j->next++;
+	held = fzn_jitter_held(j);
+	if (held < j->low)
+		j->low = (unsigned)held;
+	if (++j->pulls >= FZN_JITTER_WINDOW)
+		window_end(j);
 	return 1;
 }

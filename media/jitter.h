@@ -10,6 +10,24 @@
  * to the newest FZN_JITTER_START, so a stall does not become a lasting
  * delay.
  *
+ * HELD TO A TARGET, NOT ONLY CAPPED (sec 1791, from roc-toolkit's latency
+ * tuner): two ends' clocks differ by up to a hundred parts in a million, so
+ * a buffer that only plays one frame a pull drains or fills over a call. A
+ * slower sender drained it in seven minutes, and from then on every frame
+ * came just after its turn -- 21 per cent of a ten-minute call lost. So:
+ *   - EMPTY, it waits: a pull with the next frame missing and nothing newer
+ *     held is a gap played without moving on (`waited`), not a loss, and
+ *     the frame that comes next is played next;
+ *   - STANDING ABOVE ITS TARGET for a whole window of FZN_JITTER_WINDOW
+ *     pulls (a second), one frame is let go (`trimmed`): a faster sender,
+ *     or a burst after a stall, does not become lasting delay;
+ *   - THE TARGET follows the network: a frame arriving after its turn
+ *     raises it, up to FZN_JITTER_TARGET_MAX, and the next pull waits once
+ *     to make the room; FZN_JITTER_CALM windows with none lower it, down to
+ *     one. It counts the frames held after a pull.
+ * A frame dropped or waited for is 20 ms of sound; roc-toolkit resamples
+ * instead, which a codec-blind buffer cannot -- a front end that can may.
+ *
  * SEQUENCE NUMBERS COMPARED SERIALLY, so a call that runs past 2^32 frames
  * keeps its order, where fuzzypickles' ordered map put frame 0 before frame
  * 2^32 - 1. Fixed size, nothing allocated.
@@ -28,6 +46,10 @@ extern "C" {
 #define FZN_JITTER_FRAME_MAX 512u
 #define FZN_JITTER_START 3u
 #define FZN_JITTER_CATCH_UP 10u
+#define FZN_JITTER_TARGET_START 2u /* held after a pull, once playing */
+#define FZN_JITTER_TARGET_MAX 8u
+#define FZN_JITTER_WINDOW 50u      /* pulls: a second of 20 ms frames */
+#define FZN_JITTER_CALM 10u        /* windows without a late frame */
 
 typedef struct fzn_jitter_slot {
 	uint32_t seq;
@@ -43,6 +65,9 @@ typedef struct fzn_jitter {
 	uint32_t next;
 	int playing;
 	uint64_t lost;
+	/* HELD TO ITS TARGET (sec 1791). */
+	unsigned target, grow, late_now, calm, pulls, low;
+	uint64_t late, waited, trimmed;
 } fzn_jitter_t;
 
 void fzn_jitter_init(fzn_jitter_t *j);
@@ -58,6 +83,13 @@ int fzn_jitter_pull(fzn_jitter_t *j, uint8_t *frame, size_t cap, size_t *len);
 /* Frames held now, and frames counted lost since init. */
 size_t fzn_jitter_held(const fzn_jitter_t *j);
 uint64_t fzn_jitter_lost(const fzn_jitter_t *j);
+/* Frames held after a pull it aims at now; frames that came after their
+ * turn; pulls that waited, the buffer empty or making room; frames let go
+ * to bring a standing delay down. */
+unsigned fzn_jitter_target(const fzn_jitter_t *j);
+uint64_t fzn_jitter_late(const fzn_jitter_t *j);
+uint64_t fzn_jitter_waited(const fzn_jitter_t *j);
+uint64_t fzn_jitter_trimmed(const fzn_jitter_t *j);
 
 #ifdef __cplusplus
 }
