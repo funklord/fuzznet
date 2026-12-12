@@ -89733,3 +89733,22 @@ requests hidden with nobody asking, shown with somebody); `location_view_test` (
 Trash shown, Move here and a file's two hidden; in it, the reverse);
 `conversation_view_test` (every button of its own a finger's height on a
 phone). Sabotage: three entries.
+
+## 1801. A typing word let go says why, 2026-12-12 {#typing-let-go}
+
+**Reported by fuzzypickles (inbox 20261212T2242Z):** in their long window
+suite, dag says typing to desk every 2 s, ten times, each `ok said`
+(`*sent` 1), and desk's `list typing` stays empty -- four runs in eight
+at 714f003f under a load of 45 to 60; their two-node scenario passes.
+Not yet isolated: whether it predates 714f003f is their next measurement.
+
+**What the receiving host did was silent.** `typing_heard_from` let a word
+go for four reasons -- no messages kept here, a word that is no word, a
+sender that is no contact's or member's host here, an owner who is no
+contact here -- and logged none, so neither host's log could say which.
+Each but the first now says so at info under `messages`, naming the host
+and the owner, so the next failing run's desk log answers it. The sending
+side's `ok said` means a session took the word (`fzn_node_serve_say`), not
+that it arrived.
+
+**Open, with fuzzypickles:** their failing run's two logs, asked for.

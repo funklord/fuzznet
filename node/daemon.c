@@ -27790,9 +27790,30 @@ static void typing_heard_from(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t 
 	int typing = 0, own = 0;
 	size_t i;
 
-	if (!messages_on || !fzn_node_messages_typing_read(bytes, len, &typing)
-	    || !group_owner_of(host, who, &own) || own || !contact_host(who, their_host))
+	if (!messages_on)
 		return;
+	/* A WORD LET GO SAYS WHY (sec 1801): fuzzypickles' long suite saw dag
+	 * say typing "ok said" ten times and desk list nobody, and nothing on
+	 * either host said which of these it met. */
+	if (!fzn_node_messages_typing_read(bytes, len, &typing)) {
+		say(FZN_ENTRY_INFO, "messages", "a typing word from host %02x%02x%02x%02x that is no typing word, let go",
+		    host[0], host[1], host[2], host[3]);
+		return;
+	}
+	if (!group_owner_of(host, who, &own)) {
+		say(FZN_ENTRY_INFO, "messages",
+		    "a typing word from host %02x%02x%02x%02x, which is no contact's host here, let go", host[0], host[1],
+		    host[2], host[3]);
+		return;
+	}
+	if (own)
+		return;
+	if (!contact_host(who, their_host)) {
+		say(FZN_ENTRY_INFO, "messages",
+		    "a typing word from %02x%02x%02x%02x's host %02x%02x%02x%02x, who is no contact here, let go", who[0],
+		    who[1], who[2], who[3], host[0], host[1], host[2], host[3]);
+		return;
+	}
 	if (!typing) {
 		typing_drop(who);
 		return;
