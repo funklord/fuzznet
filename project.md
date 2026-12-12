@@ -116,6 +116,16 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
+- **Typing in a group needs a carriage** (2026-12-12): between two it
+  is a word in a session (sec 1785), but members of different estates
+  hold no sessions with each other's hosts (sec 1022), so a group's
+  typing cannot go that way. A hub as a call of several has (sec 1022)
+  needs a host every member reaches; riding the group's line rounds
+  (sec 1004's follow-ups, about 3 s) is slower and makes an ephemeral
+  state part of the rounds. Which, and whether large groups are told at
+  all, changes what members' hosts learn of each other's activity, so it
+  is the holder's. Best guess: ride the rounds, only for groups of up to
+  some tens of members, as WhatsApp and Signal show typing in groups.
 - **Who may log in** (the holder, 2026-12-08: "auth belongs in
   fuzznet"): sec 1737, all five of its stages built -- logins unrelated
   to fuzznet and by its capability graph, k of n deciders, a consumer's
@@ -88922,10 +88932,10 @@ Decides: typing
   typing is shown here whatever this user sends -- the holder's word,
   against Signal's reciprocal switch, which was the guess the question
   carried.
-- **Between two, for now**: a group's conversation is not told. Its
-  members' hosts are not this host's contacts' hosts, and saying a word to
-  each in a session is the call-of-several hub's shape (sec 1022), a step
-  of its own.
+- **Between two, for now**: a group's conversation is not told. Members
+  of different estates hold no sessions with each other's hosts (sec
+  1022), so a group's typing needs another carriage -- the holder's, in
+  sec 0.
 - **The window** (`conversation_view`): the box edited tells the open
   contact, at most once in the 10 s -- asked once in that time even when
   this user's choice is off, so the node is not asked at every key; the box
@@ -88933,7 +88943,9 @@ Decides: typing
   nothing after it. "NAME is typing..." under the lines, from `list typing`,
   looked at as the conversation opens, on the view's 2 s watch, and at once on `typing_event`, which a
   host subscribed to `event typing` calls. A name two contacts share tells
-  neither (sec 893). **The command line**: `message-typing --to NAME`,
+  neither (sec 893). **The conversations list** says "typing..." on a
+  contact's row, before a draft and the last line, from one `list typing` a
+  refresh; a host refreshing it on `event typing` shows it at once. **The command line**: `message-typing --to NAME`,
   `message-typing-stop --to NAME`, `message-typing-list`.
 
 **Rejected:** a line (`fzn:typing/...`) through the journal, as replies
@@ -88953,7 +88965,8 @@ his conversation alone -- as it opens, and not in uma's when looked at -- and no
 subscriber told and A's not; stopped within 3 s; forgotten 15.0 s after
 the last saying; ended by the line; off sends nothing, one conversation
 pinned on over it and off under the default on holding; B's own off
-leaving A's typing shown. Sabotage: ten entries.
+leaving A's typing shown. `conversations_view_test` (bob typing on his
+row before his draft, and on no other). Sabotage: twelve entries.
 
 ## 1786. A photograph drawn in a terminal: JPEG over libjpeg-turbo, 2026-12-12 {#jpeg-decode}
 

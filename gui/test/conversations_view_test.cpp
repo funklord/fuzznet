@@ -85,7 +85,7 @@ static size_t big_page(const char *line, char *reply, size_t cap)
 
 /* DRAFTS AND MUTES, sec 1766: what waits to be sent to bob and how long dan's
  * is, and whether bob and the family are muted. */
-static int drafts_wait, bob_muted, many_muted;
+static int drafts_wait, bob_muted, many_muted, bob_typing;
 
 static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 {
@@ -107,6 +107,9 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 			             : (size_t)snprintf(reply + n, cap - n, " %048d", k + 1);
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
+	/* BOB TYPING, sec 1785. */
+	if (!strcmp(line, "list typing 0"))
+		return bob_typing ? (size_t)snprintf(reply, cap, "ok 1 0 " BOB "\n") : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list muted 0"))
 		return bob_muted ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strncmp(line, "set ", 4) && !strncmp(line + 4, MUTE_BOB, sizeof MUTE_BOB - 1)
@@ -307,6 +310,13 @@ int main(int argc, char **argv)
 		fzn_test_shot(&looked, "conversations_drafts");
 		bob_muted = 0;
 	}
+	/* BOB TYPING, sec 1785, before the draft and the line; and not once he is
+	 * not. */
+	bob_typing = 1;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- typing... -- 23:50 (2 unread)"
+	              && v.shown().value(2) == "  dan -- Draft",
+	      "bob typing was not said on his row, or said on another");
+	bob_typing = 0;
 	drafts_wait = 0;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- see you at 8 -- 23:50 (2 unread)",
 	      "a draft sent or let go was still shown");

@@ -24896,6 +24896,20 @@ SABOTAGES = [
 		"live_node_cli i only: a muted group is listed without its name -- sec 1777",
 	),
 	(
+		"list-typing-unsaid",
+		"gui/conversations_view.cpp",
+		"\t\tif (!is_group && typing.contains(key))\n",
+		"\t\tif (0 && !is_group && typing.contains(key))\n",
+		"a contact typing is not said on its row of the conversations -- sec 1785",
+	),
+	(
+		"list-typing-every-row",
+		"gui/conversations_view.cpp",
+		"\t\tif (!is_group && typing.contains(key))\n",
+		"\t\tif (!is_group && !typing.isEmpty())\n",
+		"one contact typing is said on every contact's row -- sec 1785",
+	),
+	(
 		"jpeg-drawn-sideways",
 		"term/jpeg_decode.c",
 		"\tif (!upright(&d->rgba, &d->w, &d->h, orientation_of(data, len)))\n",

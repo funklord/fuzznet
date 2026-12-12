@@ -16,6 +16,8 @@ extern "C" {
 #include "../local/rpc_encoding.h"
 }
 
+#include <array>
+
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
@@ -913,6 +915,23 @@ bool fzn_conversations_view::refresh()
 			for (size_t k = 0; k < found && k < (size_t)muted_keys.size() / 24u; k++)
 				mutes.insert(QByteArray((const char *)muted_keys.constData() + 24 * k, 24));
 	}
+	/* WHO IS TYPING TO THIS USER NOW, sec 1785: one ask, as many as there are;
+	 * a node from before it says nothing, and nobody is. A host that refreshes
+	 * on `event typing` shows it at once. */
+	QSet<QByteArray> typing;
+	{
+		QVector<std::array<uint8_t, 32>> keys(8);
+		size_t found = 0;
+		auto into = [&keys]() { return reinterpret_cast<uint8_t(*)[32]>(keys.data()); };
+		int rc = fzn_rpc_typing_list(&m_rpc->c, into(), (size_t)keys.size(), &found);
+		if (rc == FZN_RPC_OK && found > (size_t)keys.size()) {
+			keys.resize((int)found);
+			rc = fzn_rpc_typing_list(&m_rpc->c, into(), (size_t)keys.size(), &found);
+		}
+		if (rc == FZN_RPC_OK)
+			for (size_t k = 0; k < found && k < (size_t)keys.size(); k++)
+				typing.insert(QByteArray((const char *)keys[(int)k].data(), 32));
+	}
 
 	/* THE ROWS AS READ, laid out for the width they are shown at (sec
 	 * 1245): under headings on a desktop, one list on a phone. */
@@ -941,6 +960,9 @@ bool fzn_conversations_view::refresh()
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, drafts.value(r.open).isEmpty()
 			                                                            ? tr("Draft")
 			                                                            : tr("Draft: %1").arg(drafts.value(r.open)));
+		/* AND THEY ARE TYPING, before both: what comes next is theirs. */
+		if (!is_group && typing.contains(key))
+			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("typing..."));
 		r.key = key;
 		r.kind = is_group ? ROW_GROUP : contact_name.contains(key) ? ROW_CONTACT : ROW_UNNAMED;
 		r.stime_ms = e->stime_ms;
