@@ -89517,3 +89517,28 @@ indexed at its end against a 240p one saying more, a numbered set's two
 neighbours, a photograph of another moment and a re-save keeping its date,
 a track-numbered folder, FLAC against AIFF); `duplicates_test` (two lossless
 formats; within one, more bytes a second). Sabotage: five entries.
+
+## 1798. A received pack's stickers listed by its whole reference, 2026-12-12 {#sticker-held-listed}
+
+**Reported by fuzzypickles (inbox 20261212T1558Z):** a pack received and
+held but not kept -- as every received pack is -- listed nothing through
+`fzn_rpc_sticker_items` and `fzn_rpc_sticker_manifest`, so a sticker's
+sound flag (sec 1301) and its box for the sender's words (sec 1295) were
+unread in the window, though `get sticker PACK ID sound PATH` wrote the
+sound.
+
+**Why:** the binary ask (sec 1248's ITEMS) names a pack by its root alone,
+and a root opens only a pack kept here, the key being in the cell that
+keeps it; the node answered "no such pack is saved", and the client took
+that as the answer. The verb, `list sticker REF`, opens a pack by its whole
+reference -- root, key, length -- whether it is kept or not, and lists the
+flags and the box (sec 864).
+
+**Now:** given a whole reference (144 hex), the client asks in binary as
+before and, refused, asks the verb with the reference. A kept pack is still
+read in binary at the first ask. **Rejected:** carrying the key in the
+binary ask -- a change to `node/stickers_local.situ` for a case the verb
+already answers.
+
+**Tests:** `rpc_test` (by a whole reference, the binary ask refused, the
+verb asked with the reference and the flags read). Sabotage: one entry.

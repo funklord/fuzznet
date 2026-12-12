@@ -2147,6 +2147,33 @@ static void test_stickers_in_binary(void)
 	              && items.asked[0][0] == 0x16 && items.asked[0][1] == 0x82 && items.asked[0][2] == 0x6c,
 	      "a pack's stickers were not read in binary, every field as sent, asked by its root");
 
+	/* HELD AND NOT KEPT, sec 1798: by its whole reference, the binary ask by
+	 * its root refused, the verb asked with the reference -- which opens it
+	 * by its key -- and its flags read. */
+	{
+		static char held_ref[145];
+		static char row_text[400];
+		static const char *replies[1];
+		struct script s = { { NULL }, 0, 1, 0, { { 0 } } };
+
+		memset(held_ref, 'a', 144);
+		memcpy(held_ref, "6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c", 64);
+		held_ref[144] = '\0';
+		snprintf(row_text, sizeof row_text, "ok 1 0 5,0,4,ring,0,0,0,0,0,00000000,00000000,0,64,64");
+		replies[0] = row_text;
+		s.replies[0] = replies[0];
+		memset(&refused, 0, sizeof(refused));
+		status_onto(&refused, 0, FZN_STATUS_ERROR, "no such pack is saved");
+		on(&c, &s);
+		c.binary_answer = bscripted;
+		c.binary_ctx = &refused;
+		CHECK(fzn_rpc_sticker_items(&c, held_ref, 144, &out) == FZN_RPC_OK && out.count == 1
+		              && out.entries[0].id == 5u && out.entries[0].flags == 4u
+		              && !strncmp(s.asked[0], "list sticker ", 13) && strstr(s.asked[0], held_ref),
+		      "a pack held and not kept was not listed by its whole reference, or its flags were lost");
+		memset(&refused, 0, sizeof(refused));
+	}
+
 	if (fzn_stickers_local_kept_row_build(row, sizeof(row), root, 0u, &row_len) == SITU_OK
 	    && fzn_stickers_local_message_build_kept(m, sizeof(m), (uint8_t)FZN_CMD_STICKERS, row, row_len, &n) == SITU_OK)
 		framed(&kept, 0, m, n);

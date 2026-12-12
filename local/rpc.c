@@ -11717,6 +11717,13 @@ int fzn_rpc_sticker_items(fzn_rpc_t *c, const char *pack, size_t pack_len,
 			memset(&a, 0, sizeof a);
 			a.items = out;
 			const int rc = sticker_binary(c, req, sizeof req, &a, &text);
+			/* A PACK HELD AND NOT KEPT, by its whole reference (sec 1798):
+			 * the binary ask names the root alone, which opens only a pack
+			 * kept here, so a received pack's stickers -- a sound's flag, a
+			 * box -- were refused as "no such pack is saved". The verb
+			 * opens it by its key. */
+			if (!text && rc != FZN_RPC_OK && pack_len == 144)
+				return node_sticker_items(c, pack, pack_len, out);
 			if (!text) {
 				if (rc == FZN_RPC_OK && out->overflow)
 					return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "that pack holds more stickers than this client lists");
