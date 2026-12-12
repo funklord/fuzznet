@@ -156,13 +156,17 @@ bool fzn_tasks_view::refresh()
 	}
 	for (i = 0; i < count; i++) {
 		const fzn_rpc_agenda_row_t &r = found[i];
-		/* THE DUE DAY, given as its midnight in the host's zone. */
-		const QString when = r.all_day ? QStringLiteral("due %1").arg(QLocale().toString(
-		                                         QDateTime::fromSecsSinceEpoch(r.start).toLocalTime().date(),
-		                                         QStringLiteral("ddd d MMM")))
-		                               : QStringLiteral("no due day");
-		const QString text = QStringLiteral("%1  %2").arg(
-		        when, r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)"));
+		/* THE TASK FIRST, ITS DUE DAY AFTER IT (sec 1800), as a list of
+		 * conversations names the person before the line: a row read down a
+		 * list is found by what it is. The due day given as its midnight in
+		 * the host's zone; none said where there is none. */
+		const QString title = r.title_len ? QString::fromUtf8(r.title, (int)r.title_len) : QStringLiteral("(untitled)");
+		const QString text = r.all_day ? QStringLiteral("%1 -- due %2")
+		                                         .arg(title, QLocale().toString(QDateTime::fromSecsSinceEpoch(r.start)
+		                                                                                .toLocalTime()
+		                                                                                .date(),
+		                                                                        QStringLiteral("ddd d MMM")))
+		                               : title;
 		/* A SUBTASK INDENTED under its parent, sec 1669: eight levels at
 		 * most so a deep list stays on a phone's screen, and said, an
 		 * indent not being read aloud. */

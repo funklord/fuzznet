@@ -71,7 +71,7 @@ int main(int argc, char **argv)
 
 	v.set_open([&opened](const QString &id) { opened = id; });
 	CHECK(v.refresh() && !strcmp(asked, "list tasks 0"), "the open tasks were not asked");
-	CHECK(v.rows() == QStringList({ "[ ] due Sat 5 Jan  Rent", "[ ] no due day  Fix the gate" }),
+	CHECK(v.rows() == QStringList({ "[ ] Rent -- due Sat 5 Jan", "[ ] Fix the gate" }),
 	      "the tasks were not each with its due day, or none, and its title");
 	/* THE 1 CHOSEN KEPT ACROSS A REFRESH, sec 1732: a host refreshes the
 	 * page shown every poll. */
@@ -129,15 +129,15 @@ int main(int argc, char **argv)
 	CHECK(v.toggle_row(0) && !strcmp(marked, "set note " ID_A " done") && v.status() == QStringLiteral("Marked done."),
 	      "marking a row done did not ask the node by its id");
 	CHECK(v.show_done(true) && !strcmp(asked, "list tasks all 0") && v.rows().size() == 3
-	              && v.rows().at(2) == QStringLiteral("[x] no due day  Taxes"),
+	              && v.rows().at(2) == QStringLiteral("[x] Taxes"),
 	      "the done were not shown after the open");
 	/* A SUBTASK UNDER ITS PARENT, sec 1669: indented, and said so. */
 	{
 		QListWidget *list = v.findChild<QListWidget *>();
 
-		CHECK(v.rows().at(1) == QStringLiteral("[ ]    no due day  Fix the gate") && list && list->item(1)
+		CHECK(v.rows().at(1) == QStringLiteral("[ ]    Fix the gate") && list && list->item(1)
 		              && list->item(1)->data(Qt::AccessibleTextRole).toString()
-		                         == QStringLiteral("Subtask, 1 down: no due day  Fix the gate")
+		                         == QStringLiteral("Subtask, 1 down: Fix the gate")
 		              && !list->item(0)->data(Qt::AccessibleTextRole).isValid(),
 		      "a subtask was not indented under its parent, or not said to be one");
 	}
