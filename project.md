@@ -89647,6 +89647,12 @@ and say what belongs in qtkit. Every view test was run with
   s from platform" -- the host's name for its source -- now reads "from
   this device's location service", and gpsd's "from a GPS receiver,
   through gpsd".
+- **A setting's summary is a person's text.** Settings shows each
+  setting's summary from `node/settings_registry.situ`, and 65 of its 136
+  read as notes to developers: "(sec 1269)", "off, as the holder chose".
+  The section numbers are gone from all of them, and "as the holder
+  chose" now reads "unless chosen". A summary says what the setting does;
+  why is in this file, found by the key.
 - **A task row leads with the task**: "Rent -- due Sat 5 Jan", and "Fix
   the gate" alone, where it read "due Sat 5 Jan  Rent" and "no due day
   Fix the gate" -- a row read down a list is found by what it is, as the

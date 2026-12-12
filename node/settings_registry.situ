@@ -103,139 +103,139 @@ struct address {
 
 registry node {
 	"revocation/k" : count [min = 1, max = 255, unit = "root signatures", scope = estate, safe = higher]
-		"the estate's k: root signatures a revocation needs, a root's to set (sec 542)";
+		"the estate's k: root signatures a revocation needs, a root's to set";
 	"journal/window" : count [min = 1, max = 36500, default = "60", unit = "days", scope = estate]
-		"how far back the journal reaches; a clear older than this is forgotten (sec 548)";
+		"how far back the journal reaches; a clear older than this is forgotten";
 	"archive/replicas" : count [min = 1, max = 16, default = "2", unit = "hosts", scope = estate, display = advanced]
-		"how many hosts hold an archived segment before it is pruned (sec 592)";
+		"how many hosts hold an archived segment before it is pruned";
 	"archive/erasure" : text [min_size = 3, max_size = 5, default = "4+2", unit = "data+parity pieces", scope = estate, display = advanced]
-		"how an archived segment is cut into pieces (sec 597)";
+		"how an archived segment is cut into pieces";
 	"archive/gone" : duration [min = 1, max = 315360000, default = "14d", scope = estate, display = advanced]
-		"how long a keeper may be silent before its pieces are placed elsewhere (sec 601)";
+		"how long a keeper may be silent before its pieces are placed elsewhere";
 	"routing/public" : flag [default = "off", scope = estate, safe = lower, display = advertised]
-		"the routing manifest offers this estate's hosts as public relays (sec 611)";
+		"the routing manifest offers this estate's hosts as public relays";
 	"routing/advertise" : flag [default = "off", scope = estate, safe = lower, display = advertised]
-		"contacts are told every host of the estate, not only this node (sec 614)";
+		"contacts are told every host of the estate, not only this node";
 	"stream/grant/" : count [min = 0, max = 3, unit = "level", scope = estate, display = verb]
-		"the level a grantee holds of a stream, by `grant stream` (sec 660)";
+		"the level a grantee holds of a stream, by `grant stream`";
 	"contact/name/" : text [min_size = 1, max_size = 32, scope = estate, display = verb]
-		"a contact's name, the user's on every host, by `add contact`, which checks it (sec 699)";
+		"a contact's name, the user's on every host, by `add contact`, which checks it";
 	"metric/log/" : count [min = 10, max = 86400, unit = "seconds", scope = host]
-		"a metric family logged every so many seconds, subsystem metric/NAME; unset, not logged (sec 1053)";
+		"a metric family logged every so many seconds, subsystem metric/NAME; unset, not logged";
 	"net/address" : address [max_size = 253, scope = host, display = advertised]
-		"where this host is reached, HOST PORT, an admin's to correct (sec 579)";
+		"where this host is reached, HOST PORT, an admin's to correct";
 	"media/acoustid" : text [min_size = 1, max_size = 64, scope = estate]
-		"the AcoustID client key registered to this user; set, a host hearing a tune asks AcoustID which recording it is, sending its fingerprint and length and nothing else (sec 1459)";
+		"the AcoustID client key registered to this user; set, a host hearing a tune asks AcoustID which recording it is, sending its fingerprint and length and nothing else";
 	"library/keep" : text [min_size = 3, max_size = 32, scope = host]
-		"which of the library's files this host keeps a copy of, fetching each as the estate catalogues it: music (with each tune's tracklist, lyrics and beatmap), video, photos or all, apart by spaces; unset, none -- what it does not keep it still streams (sec 1473)";
+		"which of the library's files this host keeps a copy of, fetching each as the estate catalogues it: music (with each tune's tracklist, lyrics and beatmap), video, photos or all, apart by spaces; unset, none -- what it does not keep it still streams";
 	"library/duplicates" : text [min_size = 3, max_size = 6, scope = estate]
-		"what is done with the library's duplicates -- the same picture, tune or video held as other bytes: off; list, found and shown, nothing removed; or remove, each host removing its copy of a file another copy trumps once that one has a holder; unset, list (sec 1704)";
+		"what is done with the library's duplicates -- the same picture, tune or video held as other bytes: off; list, found and shown, nothing removed; or remove, each host removing its copy of a file another copy trumps once that one has a holder; unset, list";
 	"library/duplicates-by" : text [min_size = 5, max_size = 32, scope = estate]
-		"how duplicates are found: recording (AcoustID's word), sound, looks, apart by spaces; unset, all three (sec 1704)";
+		"how duplicates are found: recording (AcoustID's word), sound, looks, apart by spaces; unset, all three";
 	"library/trump" : text [min_size = 4, max_size = 64, scope = estate]
-		"which copy of a duplicate is kept, the first word that tells two copies apart deciding: lossless, pixels, rate, longer, said, and larger or smaller, apart by spaces; unset, lossless pixels rate longer said (sec 1704)";
+		"which copy of a duplicate is kept, the first word that tells two copies apart deciding: lossless, pixels, rate, longer, said, and larger or smaller, apart by spaces; unset, lossless pixels rate longer said";
 	"auth/decide" : text [min_size = 5, max_size = 256, scope = estate | host, display = advanced]
-		"who decides when somebody asks to log in here: local, this host; or the hosts that do, as their keys or group=NAME, then k=K where K of them must agree; unset, this host, and a password by the hosts given `grant auth` (secs 1737, 1752)";
+		"who decides when somebody asks to log in here: local, this host; or the hosts that do, as their keys or group=NAME, then k=K where K of them must agree; unset, this host, and a password by the hosts given `grant auth`";
 	"auth/offline" : duration [min = 0, max = 315360000, default = "1d", scope = estate, display = advanced]
-		"how long after its deciders last answered a host decides a login from its own copy, so how late a login taken away may still let somebody in; 0s, never (sec 1737)";
+		"how long after its deciders last answered a host decides a login from its own copy, so how late a login taken away may still let somebody in; 0s, never";
 	"auth/certificate/" : text [min_size = 1, max_size = 256, scope = estate, display = verb]
-		"whose a certificate is, and the device it is on, by `set login-certificate` (sec 1737)";
+		"whose a certificate is, and the device it is on, by `set login-certificate`";
 	"auth/method/" : text [min_size = 1, max_size = 64, scope = estate, display = advanced]
-		"which other ways of proving a password an audience takes, by its name: mschap, for older phones and VPNs, whose stored secret is worth the password itself to whoever steals it; unset, none, and none is stored (sec 1753)";
+		"which other ways of proving a password an audience takes, by its name: mschap, for older phones and VPNs, whose stored secret is worth the password itself to whoever steals it; unset, none, and none is stored";
 	"auth/form/" : text [min_size = 1, max_size = 256, scope = host, display = verb]
-		"what a login's password is proved by in another way, sealed to the hosts given `grant auth`, by `set login-password` (sec 1753)";
+		"what a login's password is proved by in another way, sealed to the hosts given `grant auth`, by `set login-password`";
 	"auth/password/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
-		"a login's password as a verifier, sealed to the hosts given `grant auth`, by `set login-password` (secs 1737, 1752)";
+		"a login's password as a verifier, sealed to the hosts given `grant auth`, by `set login-password`";
 	"host/name" : text [min_size = 1, max_size = 32, scope = host]
-		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it (sec 848)";
+		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it";
 	"host/machine" : text [min_size = 16, max_size = 16, scope = host, display = verb]
-		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here` (sec 1758)";
+		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here`";
 	"host/program" : text [min_size = 1, max_size = 64, scope = host, display = verb]
-		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME` (sec 1758)";
+		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME`";
 	"host/backed-up" : text [min_size = 1, max_size = 20, scope = host, display = verb]
-		"when this host was last backed up into a file, in seconds since 1970; written by `put backup-file` (sec 1761)";
+		"when this host was last backed up into a file, in seconds since 1970; written by `put backup-file`";
 	"host/unlinked" : flag [default = "off", scope = host]
-		"on, none of the user's hosts sends this host anything until it is linked again -- an unlink the estate carries, not a revocation: it may still ask what its grants allow (sec 1606)";
+		"on, none of the user's hosts sends this host anything until it is linked again -- an unlink the estate carries, not a revocation: it may still ask what its grants allow";
 	"local/permit/" : text [min_size = 1, max_size = 256, scope = host]
-		"which local users and groups may read (r) or change (rw) a verb's subject on this host: group:NAME=r user:NAME=rw, #ID for a NAME (sec 852)";
+		"which local users and groups may read (r) or change (rw) a verb's subject on this host: group:NAME=r user:NAME=rw, #ID for a NAME";
 	"remote/permit/" : text [min_size = 1, max_size = 256, scope = host]
-		"which hosts of the estate may call this procedure here: member, admin, root, host:HEX or none, apart by spaces (sec 921)";
+		"which hosts of the estate may call this procedure here: member, admin, root, host:HEX or none, apart by spaces";
 	"remote/permit" : text [min_size = 1, max_size = 256, scope = host]
-		"the same, for every procedure with no rule of its own; member when unset (sec 921)";
+		"the same, for every procedure with no rule of its own; member when unset";
 	"preset/chosen" : text [min_size = 1, max_size = 32, scope = host, display = advanced]
-		"the profile this host's user chose, by `set preset` (sec 908)";
+		"the profile this host's user chose, by `set preset`";
 	"preset/applied" : text [min_size = 1, max_size = 64, scope = host, display = advanced]
-		"the profile last applied here, and its revisions (sec 908)";
+		"the profile last applied here, and its revisions";
 	"local/events" : text [min_size = 1, max_size = 256, scope = host]
-		"which local users and groups may hold `get events`, hearing what this application publishes and none of fuzznet's: local:NAME=r local:@GROUP=r, or any=r for every local user (secs 899, 933)";
+		"which local users and groups may hold `get events`, hearing what this application publishes and none of fuzznet's: local:NAME=r local:@GROUP=r, or any=r for every local user";
 	"pressure/rank/" : pressure_rank [min_size = 1, max_size = 16, scope = host, display = advanced]
-		"where a kind of work stands when this host is short of disk, memory or network: trace, copy or user, for streams, relay, files, group-lines, notes, messages, reconcile (sec 917)";
+		"where a kind of work stands when this host is short of disk, memory or network: trace, copy or user, for streams, relay, files, group-lines, notes, messages, reconcile";
 	"group/member" : text [min_size = 1, max_size = 255, scope = host]
-		"the groups this host is in, first first: a group's settings stand here where the host sets none of its own, and the first group listed that sets one wins (sec 868)";
+		"the groups this host is in, first first: a group's settings stand here where the host sets none of its own, and the first group listed that sets one wins";
 	"net/budget" : count [min = 0, max = 1125899906842624, unit = "bytes", scope = host]
-		"how many bytes each leg may carry in a budget window before a file is no longer fetched over it; unset is no limit (sec 1210)";
+		"how many bytes each leg may carry in a budget window before a file is no longer fetched over it; unset is no limit";
 	"net/budget-window" : count [min = 60, max = 2592000, default = "86400", unit = "seconds", scope = host]
-		"how long a leg's budget lasts before it begins again, as `relay/window` is (sec 1210)";
+		"how long a leg's budget lasts before it begins again, as `relay/window` is";
 	"net/metric" : count [min = 0, max = 255, default = "100", scope = host, display = advanced | advertised]
-		"this host's place in the routing manifest, lower first (sec 611)";
+		"this host's place in the routing manifest, lower first";
 	"net/discovery" : text [min_size = 1, max_size = 45, default = "255.255.255.255", scope = host, display = advanced]
-		"where `fetch lan` sends its probe, or `off` (sec 624)";
+		"where `fetch lan` sends its probe, or `off`";
 	"call/ring" : duration [min = 5, max = 600, default = "45s", scope = estate | host]
-		"how long a call to this user rings unanswered before its caller is told no answer (sec 1073)";
+		"how long a call to this user rings unanswered before its caller is told no answer";
 	"call/ring-burst" : count [min = 1, max = 1000, default = "10", unit = "rings", scope = estate | host]
-		"rings one user may make to this one at once before more are refused busy (sec 1074)";
+		"rings one user may make to this one at once before more are refused busy";
 	"call/ring-refill" : duration [min = 1, max = 86400, default = "1m", scope = estate | host]
-		"how long a refused caller waits for one more ring (sec 1074)";
+		"how long a refused caller waits for one more ring";
 	"call/block-max" : duration [min = 60, max = 2592000, default = "1d", scope = estate | host]
-		"the longest a caller ringing on while refused is blocked, the block doubling to it (sec 1074)";
+		"the longest a caller ringing on while refused is blocked, the block doubling to it";
 	"location/enabled" : flag [default = "off", scope = host, safe = lower]
-		"sample gpsd into the location stream; off, a position being the most sensitive thing kept (sec 678)";
+		"sample gpsd into the location stream; off, a position being the most sensitive thing kept";
 	"location/gpsd" : address [max_size = 253, default = "localhost 2947", scope = host]
-		"where gpsd is (sec 678)";
+		"where gpsd is";
 	"location/every" : count [min = 1, max = 86400, default = "30", unit = "seconds", scope = host]
-		"the least time between fixes kept (sec 678)";
+		"the least time between fixes kept";
 	"location/accuracy" : count [min = 0, max = 61440, default = "100", unit = "metres", scope = host]
-		"a fix less certain than this is dropped; 0 keeps every fix (sec 678)";
+		"a fix less certain than this is dropped; 0 keeps every fix";
 	"message/read-marks" : flag [default = "off", scope = estate | host, safe = lower]
-		"tell a contact this user has read their lines, in every conversation with no choice of its own; off, as the holder chose (sec 1269)";
+		"tell a contact this user has read their lines, in every conversation with no choice of its own; off unless chosen";
 	"message/read/" : flag [scope = estate | host, safe = lower]
-		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/read-marks says; unset, it follows (sec 1269)";
+		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/read-marks says; unset, it follows";
 	"message/typing" : flag [default = "on", scope = estate | host, safe = lower]
-		"tell a contact while this user is typing to them, in every conversation with no choice of its own; on, as the holder chose. It decides what this user sends alone: a contact's typing is shown here either way (sec 1785)";
+		"tell a contact while this user is typing to them, in every conversation with no choice of its own; on unless chosen. It decides only what this user sends: a contact's typing is shown here either way";
 	"message/typing/" : flag [scope = estate | host, safe = lower]
-		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/typing says; unset, it follows (sec 1785)";
+		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/typing says; unset, it follows";
 	"message/mute/" : flag [scope = host]
-		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them (sec 1766)";
+		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them";
 	"message/pictures" : flag [default = "on", scope = estate | host]
-		"fetch a picture or a voice message a contact sends, of at most 8 MiB, once its conversation is opened here, so it is there without being asked for (sec 1767)";
+		"fetch a picture or a voice message a contact sends, of at most 8 MiB, once its conversation is opened here, so it is there without being asked for";
 	"message/pictures-whole" : flag [default = "off", scope = estate | host]
-		"send a photograph at the size it was taken, where one past 2560 pixels or 3 MiB is made smaller; where it was taken is left out of it either way (sec 1773)";
+		"send a photograph at the size it was taken, where one past 2560 pixels or 3 MiB is made smaller; where it was taken is left out of it either way";
 	"message/unsend" : flag [default = "off", scope = estate | host, safe = lower]
-		"let this user take back a line of its own within an hour of sending it, and let a contact take back theirs here, its text let go on this user's devices; off, as the holder chose (sec 1284)";
+		"let this user take back a line of its own within an hour of sending it, and let a contact take back theirs here, its text let go on this user's devices; off unless chosen";
 	"location/share-new" : flag [default = "off", scope = estate | host, safe = lower]
-		"grant a contact this user's position the first time it becomes one, once -- a contact later turned off is never granted again (sec 1231)";
+		"grant a contact this user's position the first time it becomes one, once -- a contact later turned off is never granted again";
 	"location/share-new-precision" : count [min = 0, max = 3, default = "0", unit = "level", scope = estate | host]
-		"the precision location/share-new grants: 0 exact to 3 the coarsest (sec 1231)";
+		"the precision location/share-new grants: 0 exact to 3 the coarsest";
 	"location/follow" : flag [default = "off", scope = estate | host, safe = lower]
-		"fetch the position of each contact whose position this host holds every 30 s, not only when asked (sec 1240)";
+		"fetch the position of each contact whose position this host holds every 30 s, not only when asked";
 	"log/level" : log_level [min_size = 1, max_size = 8, scope = host]
-		"the least severe level this host's log file keeps, critical to trace; unset, `--log-level`'s, info by default (sec 735)";
+		"the least severe level this host's log file keeps, critical to trace; unset, `--log-level`'s, info by default";
 	"log/segment" : count [min = 4096, max = 1099511627776, unit = "bytes", scope = host, display = advanced]
-		"the size a log segment is rotated at; unset, `--log-segment`'s (sec 735)";
+		"the size a log segment is rotated at; unset, `--log-segment`'s";
 	"log/scope" : log_scope [min_size = 6, max_size = 12, scope = host, display = sensitive]
-		"host-private, or estate to let the estate's members gather this host's log; unset, `--log-scope`'s, host-private by default (sec 735)";
+		"host-private, or estate to let the estate's members gather this host's log; unset, `--log-scope`'s, host-private by default";
 	"invite/confirm" : flag [default = "off", scope = host, safe = higher]
-		"an invite waits for this host's user unless `add invite open` says not (sec 896)";
+		"an invite waits for this host's user unless `add invite open` says not";
 	"relay/enabled" : flag [default = "off", scope = host, safe = lower]
-		"this host relays frames for others (sec 622)";
+		"this host relays frames for others";
 	"relay/quota" : count [min = 0, max = 1000000000000000000, default = "104857600", unit = "bytes", scope = host]
-		"what one requester may relay through this host a window; 0 for no bound (sec 622)";
+		"what one requester may relay through this host a window; 0 for no bound";
 	"relay/window" : count [min = 1, max = 31536000, default = "86400", unit = "seconds", scope = host]
-		"the window a relay quota counts over (sec 622)";
+		"the window a relay quota counts over";
 	"remote/admin" : flag [default = "off", scope = host, safe = lower, display = sensitive]
-		"an admin or a root may run this node's verbs remotely (sec 543)";
+		"an admin or a root may run this node's verbs remotely";
 	"retention/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
-		"one retention rule, by `add retention` (sec 541)";
+		"one retention rule, by `add retention`";
 	"sticker/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
-		"a saved sticker pack, by `put sticker` or `add sticker` (sec 681)";
+		"a saved sticker pack, by `put sticker` or `add sticker`";
 }
