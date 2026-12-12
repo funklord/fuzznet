@@ -37,6 +37,15 @@ static QString failed_words(const fzn_gui_rpc *r)
 	return QString::fromUtf8(fzn_gui_rpc_silent(r));
 }
 
+/* A LOGIN AS A PERSON READS IT (sec 1800): the estate's own kind without
+ * the `login:` that tells the node its source -- a person types "alice",
+ * and the list, the field and the view's sentences said "login:alice".
+ * Any other source is said whole, since it is what tells two apart. */
+static QString shown_name(const QString &principal)
+{
+	return principal.startsWith(QLatin1String("login:")) ? principal.mid(6) : principal;
+}
+
 fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
@@ -229,7 +238,8 @@ bool fzn_logins_view::refresh()
 		for (i = 0; i < count; i++) {
 			const QString p = QString::fromUtf8(rows[i].principal);
 			const QString a = QString::fromUtf8(rows[i].attributes);
-			auto *item = new QListWidgetItem(a.isEmpty() ? p : QStringLiteral("%1 -- %2").arg(p, a),
+			auto *item = new QListWidgetItem(a.isEmpty() ? shown_name(p)
+			                                             : QStringLiteral("%1 -- %2").arg(shown_name(p), a),
 			                                 m_list);
 			item->setData(ROLE_PRINCIPAL, p);
 			item->setData(ROLE_ATTRIBUTES, a);
@@ -288,7 +298,7 @@ void fzn_logins_view::choose(int row)
 	m_remove->setEnabled(item != nullptr);
 	if (!item)
 		return;
-	m_who->setText(item->data(ROLE_PRINCIPAL).toString());
+	m_who->setText(shown_name(item->data(ROLE_PRINCIPAL).toString()));
 	m_attributes->setText(item->data(ROLE_ATTRIBUTES).toString());
 	m_password->clear();
 	m_chosen = item->data(ROLE_PRINCIPAL).toString();
@@ -332,7 +342,7 @@ bool fzn_logins_view::remove_device()
 	const QString name = item->text();
 	if (!m_again.confirmed(QStringLiteral("device ") + QString::fromLatin1(print.toHex()))) {
 		m_status->setText(tr("Press it again to take %1 away from %2: it can no longer log in "
-		                     "anywhere.").arg(name, m_chosen));
+		                     "anywhere.").arg(name, shown_name(m_chosen)));
 		return false;
 	}
 	if (print.size() != 32
@@ -343,7 +353,7 @@ bool fzn_logins_view::remove_device()
 	}
 	m_devices->setCurrentRow(-1);
 	refresh();
-	m_status->setText(tr("%1 can no longer log in as %2.").arg(name, m_chosen));
+	m_status->setText(tr("%1 can no longer log in as %2.").arg(name, shown_name(m_chosen)));
 	return true;
 }
 
@@ -397,12 +407,12 @@ bool fzn_logins_view::save()
 		if (rc != FZN_RPC_OK) {
 			refresh();
 			m_status->setText(tr("%1 may log in, but the password was not kept: %2")
-			                          .arg(principal, failed_words(m_rpc)));
+			                          .arg(shown_name(principal), failed_words(m_rpc)));
 			return false;
 		}
 	}
 	refresh();
-	m_status->setText(tr("%1 may log in to %2.").arg(principal, QString::fromUtf8(audience)));
+	m_status->setText(tr("%1 may log in to %2.").arg(shown_name(principal), QString::fromUtf8(audience)));
 	return true;
 }
 
@@ -420,7 +430,7 @@ bool fzn_logins_view::remove()
 	if (!m_again.confirmed(QStringLiteral("login ") + QString::fromUtf8(audience) + QLatin1Char(' ')
 	                       + principal)) {
 		m_status->setText(tr("Press Remove again: %1 will no longer log in to %2.")
-		                          .arg(principal, QString::fromUtf8(audience)));
+		                          .arg(shown_name(principal), QString::fromUtf8(audience)));
 		return false;
 	}
 	if (fzn_rpc_login_remove(&m_rpc->c, audience.constData(), p.constData()) != FZN_RPC_OK) {
@@ -432,7 +442,7 @@ bool fzn_logins_view::remove()
 	m_who->clear();
 	m_attributes->clear();
 	refresh();
-	m_status->setText(tr("%1 may no longer log in to %2.").arg(principal, QString::fromUtf8(audience)));
+	m_status->setText(tr("%1 may no longer log in to %2.").arg(shown_name(principal), QString::fromUtf8(audience)));
 	return true;
 }
 
@@ -586,11 +596,11 @@ bool fzn_logins_view::try_login()
 		return false;
 	}
 	if (admit < 0) {
-		m_status->setText(tr("%1 was not tried: %2.").arg(principal, QString::fromUtf8(why)));
+		m_status->setText(tr("%1 was not tried: %2.").arg(shown_name(principal), QString::fromUtf8(why)));
 		return false;
 	}
-	m_status->setText(admit ? tr("%1 would be let in.").arg(principal)
-	                        : tr("%1 would be refused: %2.").arg(principal, QString::fromUtf8(why)));
+	m_status->setText(admit ? tr("%1 would be let in.").arg(shown_name(principal))
+	                        : tr("%1 would be refused: %2.").arg(shown_name(principal), QString::fromUtf8(why)));
 	return admit != 0;
 }
 

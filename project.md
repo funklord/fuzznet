@@ -89653,6 +89653,11 @@ and say what belongs in qtkit. Every view test was run with
   The section numbers are gone from all of them, and "as the holder
   chose" now reads "unless chosen". A summary says what the setting does;
   why is in this file, found by the key.
+- **A login as a person typed it**: the logins view listed, filled Who
+  with, and said "login:alice", the prefix that tells the node a login is
+  the estate's own kind. A person types "alice" (the view adds the prefix,
+  sec 1737), and now reads "alice"; a login of another source is said
+  whole, since its source tells two apart.
 - **A task row leads with the task**: "Rent -- due Sat 5 Jan", and "Fix
   the gate" alone, where it read "due Sat 5 Jan  Rent" and "no due day
   Fix the gate" -- a row read down a list is found by what it is, as the
@@ -89688,7 +89693,7 @@ to scan, the QR, location sharing); the call view with no call is an empty white
 over three greyed buttons.
 
 **Tests:** `contacts_view_test` (the location row names the contact; the
-requests hidden with nobody asking, shown with somebody); `location_view_test` (the source said in words); `tasks_view_test` (rows title first); `notebook_view_test` (outside the trash its two buttons hidden,
+requests hidden with nobody asking, shown with somebody); `location_view_test` (the source said in words); `logins_view_test` (rows and sentences without `login:`); `tasks_view_test` (rows title first); `notebook_view_test` (outside the trash its two buttons hidden,
 Trash shown, Move here and a file's two hidden; in it, the reverse);
 `conversation_view_test` (every button of its own a finger's height on a
 phone). Sabotage: three entries.

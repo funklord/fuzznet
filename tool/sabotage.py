@@ -25064,6 +25064,13 @@ SABOTAGES = [
 		"the location row names nobody it shares with -- sec 1800",
 	),
 	(
+		"logins-prefix-shown",
+		"gui/logins_view.cpp",
+		"\treturn principal.startsWith(QLatin1String(\"login:\")) ? principal.mid(6) : principal;\n",
+		"\treturn principal;\n",
+		"the logins view says login:alice where the person typed alice -- sec 1800",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",

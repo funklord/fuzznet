@@ -132,7 +132,7 @@ int main(int argc, char **argv)
 	QListWidget *list = v.findChild<QListWidget *>();
 
 	CHECK(v.refresh() && !strcmp(asked, "list login network"), "the network's logins were not asked");
-	CHECK(v.rows() == QStringList({ "login:alice -- vlan=20 zone=guest", "login:bob" }),
+	CHECK(v.rows() == QStringList({ "alice -- vlan=20 zone=guest", "bob" }),
 	      "the logins were not each with what it carries");
 
 	/* SAVED, a bare name as the estate's own kind. */
@@ -140,7 +140,7 @@ int main(int argc, char **argv)
 	CHECK(v.who() == QStringLiteral("login:carol"), "a bare name was not taken as login:NAME");
 	CHECK(v.save() && !strcmp(said_set, "set login network login:carol vlan=30")
 	              && !strcmp(said_password, "set login-password login:carol s3cret%20pw")
-	              && v.status() == QStringLiteral("login:carol may log in to network.")
+	              && v.status() == QStringLiteral("carol may log in to network.")
 	              && v.rows().size() == 3,
 	      "a login was not saved with what it carries and its password");
 	{
@@ -169,26 +169,26 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && !v.remove_device() && !phone_gone && v.status().startsWith(QStringLiteral("Press it again")),
 	      "a device was taken away unasked, or the one chosen was lost across a refresh");
 	CHECK(v.remove_device() && phone_gone && v.devices() == QStringList({ "a device, certificate cd34cd34cd34cd34" })
-	              && v.status() == QStringLiteral("alice's phone -- ab12ab12ab12ab12 can no longer log in as login:alice."),
+	              && v.status() == QStringLiteral("alice's phone -- ab12ab12ab12ab12 can no longer log in as alice."),
 	      "the device asked for twice was not taken away alone");
 	CHECK(!v.remove() && !said_remove[0] && v.status().startsWith(QStringLiteral("Press Remove again")),
 	      "a login was removed at the first press");
 	CHECK(v.remove() && !strcmp(said_remove, "remove login network login:alice")
-	              && v.status() == QStringLiteral("login:alice may no longer log in to network."),
+	              && v.status() == QStringLiteral("alice may no longer log in to network."),
 	      "the chosen login was not removed");
 
 	/* TRIED. */
 	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("right"));
-	CHECK(v.try_login() && v.status() == QStringLiteral("login:alice would be let in."),
+	CHECK(v.try_login() && v.status() == QStringLiteral("alice would be let in."),
 	      "a right password was not said to let in");
 	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("wrong"));
-	CHECK(!v.try_login() && v.status() == QStringLiteral("login:alice would be refused: wrong password."),
+	CHECK(!v.try_login() && v.status() == QStringLiteral("alice would be refused: wrong password."),
 	      "a refusal was not said with why");
 	/* NOT TRIED, sec 1750: a node busy with others has refused nobody. */
 	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("flood"));
 	CHECK(!v.try_login()
 	              && v.status()
-	                         == QStringLiteral("login:alice was not tried: too many logins at once, ask again in 3 s."),
+	                         == QStringLiteral("alice was not tried: too many logins at once, ask again in 3 s."),
 	      "a busy node was said to refuse");
 
 	/* OLDER DEVICES, sec 1753: what it keeps said first, then done; and one
@@ -248,7 +248,7 @@ int main(int argc, char **argv)
 	}
 
 	paged = 1;
-	CHECK(v.refresh() && v.rows() == QStringList({ "login:a%b -- x", "login:bob", "login:zed" }),
+	CHECK(v.refresh() && v.rows() == QStringList({ "a%b -- x", "bob", "zed" }),
 	      "a list of two pages was not read to its end, each after the last");
 	paged = 0;
 	CHECK(v.refresh(), "fixture: one page again");
