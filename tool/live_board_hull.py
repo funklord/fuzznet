@@ -133,7 +133,7 @@ def main(argv):
 		      file=sys.stderr)
 		return 2
 	if not hull or not os.access(hull, os.X_OK):
-		print("livecheck: SKIPPED -- no hull: give --hull=PATH (make HULL=PATH) or put hull on PATH")
+		print("livecheck: SKIPPED -- no hull on the PATH: install the hull package (a developer's build: make HULL=PATH)")
 		return 77
 
 	class run:

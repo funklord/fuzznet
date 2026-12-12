@@ -105,7 +105,7 @@ def stop_stragglers(scratch):
 def main(argv):
 	hull = os.environ.get("HULL") or shutil.which("hull")
 	if not hull or not os.access(hull, os.X_OK):
-		print("hull_nat: no hull ($HULL, or hull on the PATH), so this was SKIPPED")
+		print("hull_nat: SKIPPED -- no hull on the PATH: install the hull package (a developer's build: HULL=PATH)")
 		return 2
 	fuzznetd = os.path.abspath(argv[1] if len(argv) > 1 else os.path.join(ROOT, "fuzznetd"))
 	run_id = "fzn%d" % os.getpid()

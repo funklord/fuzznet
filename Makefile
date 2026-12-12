@@ -8931,7 +8931,7 @@ livecheck-board: device-board $(BRIDGE) $(FUZZNETD)
 # UART1 read as `console 2`. HULL names a hull with console 2 (hull c60f6cb
 # or later); without one the script says so and exits 77, taken as a skip.
 # Not in livecheck: hull is another project's tool, there where the host
-# has built it.
+# has installed it (the hull package).
 HULL ?= hull
 livecheck-board-hull: device-board $(BRIDGE) $(FUZZNETD)
 	@timeout 330 python3 tool/live_board_hull.py --hull=$$(command -v $(HULL) || echo $(HULL)) \
