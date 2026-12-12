@@ -89751,4 +89751,15 @@ and the owner, so the next failing run's desk log answers it. The sending
 side's `ok said` means a session took the word (`fzn_node_serve_say`), not
 that it arrived.
 
-**Open, with fuzzypickles:** their failing run's two logs, asked for.
+**The cause, found by fuzzypickles reading the code (inbox
+20261212T2339Z):** `add typing KEY` said the word to one host of the
+contact, the first `contact_host` finds reachable. Their desk had a laptop
+joined to it, so the word went to whichever of the two came first in the
+targets, and the other never showed it -- a person with a phone and a
+desktop would see a contact typing on one of them only. **The word now
+goes to every host of the contact this host reaches**, `ok said` when any
+took it and owed to each with no session yet. A call's ring needed no such
+change: the host rung passes it to its siblings (sec 1071).
+
+**Tests:** `live_chat` d4 (A1 says it is typing to B; both of B's hosts
+list A typing).

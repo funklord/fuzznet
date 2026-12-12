@@ -28079,19 +28079,36 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		return (size_t)snprintf(reply, cap, "ok off\n");
 	if (!(n = fzn_node_messages_typing_write(typing, word, sizeof(word))))
 		return (size_t)snprintf(reply, cap, "error the word was not written\n");
-	if (fzn_daemon_say(host, word, n)) {
-		/* WHAT WAS OWED IS OLDER: a typing owed and paid after this stop
-		 * would show the contact typing for 15 s. */
-		for (i = 0; i < n_typing_owed; i++)
-			if (memcmp(typing_owed[i].host, host, FZN_PUBKEY_LEN) == 0) {
-				typing_owed[i] = typing_owed[--n_typing_owed];
-				break;
+	/* TO EVERY HOST OF THE CONTACT'S this host reaches (sec 1801): said to
+	 * the first alone, a contact of two hosts -- a desktop and the laptop
+	 * joined to it -- saw the word on whichever came first in the targets,
+	 * and the person at the other never did (fuzzypickles, inbox
+	 * 20261212T2339Z). `ok said` when any took it; owed to each that has
+	 * no session yet. */
+	{
+		size_t t, said = 0;
+
+		for (t = 0; t < ncontact_targets; t++) {
+			const uint8_t *to = contact_targets[t].pt.pairing.node;
+
+			if (contact_targets[t].down || memcmp(contact_targets[t].contact, who, FZN_PUBKEY_LEN) != 0)
+				continue;
+			if (fzn_daemon_say(to, word, n)) {
+				/* WHAT WAS OWED IS OLDER: a typing owed and paid after
+				 * this stop would show the contact typing for 15 s. */
+				for (i = 0; i < n_typing_owed; i++)
+					if (memcmp(typing_owed[i].host, to, FZN_PUBKEY_LEN) == 0) {
+						typing_owed[i] = typing_owed[--n_typing_owed];
+						break;
+					}
+				said++;
+			} else {
+				/* NO SESSION YET: asked, and the word said once it stands. */
+				typing_owe(to, word);
 			}
-		return (size_t)snprintf(reply, cap, "ok said\n");
+		}
+		return (size_t)snprintf(reply, cap, said ? "ok said\n" : "ok asked\n");
 	}
-	/* NO SESSION YET: asked, and the word said once it stands. */
-	typing_owe(host, word);
-	return (size_t)snprintf(reply, cap, "ok asked\n");
 }
 
 static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,

@@ -24898,8 +24898,8 @@ SABOTAGES = [
 	(
 		"typing-asked-word-lost",
 		"node/daemon.c",
-		"\ttyping_owe(host, word);\n",
-		"",
+		"\t\t\t\ttyping_owe(to, word);\n",
+		"\t\t\t\t;\n",
 		"live_typing a only: a typing word that found no session is lost, and a contact sees nothing for 10 s -- sec 1795",
 	),
 	(
@@ -25069,6 +25069,13 @@ SABOTAGES = [
 		"\treturn principal.startsWith(QLatin1String(\"login:\")) ? principal.mid(6) : principal;\n",
 		"\treturn principal;\n",
 		"the logins view says login:alice where the person typed alice -- sec 1800",
+	),
+	(
+		"typing-one-host",
+		"node/daemon.c",
+		"\t\t\t\tsaid++;\n\t\t\t} else {\n\t\t\t\t/* NO SESSION YET: asked, and the word said once it stands. */\n",
+		"\t\t\t\tsaid++;\n\t\t\t\tbreak;\n\t\t\t} else {\n\t\t\t\t/* NO SESSION YET: asked, and the word said once it stands. */\n",
+		"live_chat d4 only: a contact's typing reaches one of this user's hosts, the first -- sec 1801",
 	),
 	(
 		"dupin-kept-tie-to-path",

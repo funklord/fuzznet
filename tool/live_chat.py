@@ -32,6 +32,8 @@ root, with A2 joined to it; B1, a root, with B2 joined to it.
     d3 a call rings every host of its user: A1 rings B, B1 and B2 both ring; B2
        answers and B1 stops (sec 1071), saying answered elsewhere; declined on one,
        the other says declined elsewhere (sec 1090)
+    d4 typing reaches every host of its user: A1 says it is typing to B, and B1
+       and B2 both list A typing (sec 1801)
     e  a contact removed: A1 removes B, and A2 lists B suspended, the
        roster being the user's (sec 489); B2 then writes a line, and no
        host of A's holds it after six rounds. B, never told it was
@@ -510,6 +512,20 @@ def main(argv):
 			print("livecheck: d3: A1's call rang both of B's hosts; B2 answered, B1 stopped "
 			      "ringing, answered elsewhere; a second, declined on B1, ended declined "
 			      "elsewhere on B2")
+
+			# d4: TYPING REACHES EVERY HOST OF ITS USER, sec 1801: A1 says it is
+			# typing to B, and B1 and B2 both list A typing. Said to one host
+			# alone, the other never showed it (fuzzypickles, 20261212T2339Z).
+			for _ in range(3):
+				got = said("a1", "add typing %s" % keys["b"]).strip()
+				if got not in ("ok said", "ok asked"):
+					raise failed("d4: A1's add typing answered %r" % got)
+				time.sleep(2.0)
+			for who in ("b1", "b2"):
+				polled(who, "list typing", lambda g: keys["a"] in g.split()[3:], "never listed A typing")
+			if said("a1", "add typing %s stopped" % keys["b"]).strip() not in ("ok said", "ok asked"):
+				raise failed("d4: A1's stop was not said")
+			print("livecheck: d4: A1's typing reached both of B's hosts")
 
 			# e: B removed by A; nothing of B's after reaches A.
 			expect(socks["a1"], "a1", "remove contact " + NAME["b"], "ok")
