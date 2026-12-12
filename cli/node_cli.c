@@ -41,6 +41,7 @@
 #include "../local/rpc_err.h"
 #include "../location/location.h" /* location-record builds a fix */
 #include "../media/placeless.h"    /* a file sent without where it was taken */
+#include "../term/sent_smaller.h"   /* and a photograph past a screen drawn smaller */
 #include "../search/filter.h"     /* a search as typed, sec 1588 */
 
 /* THE PROGRAM THIS IS RUN AS, its face: whose name every message opens
@@ -447,9 +448,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  link-status                                (what each address has cost to\n"
 	      "                reach: measured latency, how many probes were answered, what\n"
 	      "                the far end declared, and the budget spent against it)\n"
-	      "  file-send (--to NAME | --to-group NAME) --file PATH\n"
+	      "  file-send (--to NAME | --to-group NAME) --file PATH [--whole]\n"
 	      "                (send a file to one peer or a group: stored private,\n"
-	      "                 named in an ordinary message, granted to whoever receives it)\n"
+	      "                 named in an ordinary message, granted to whoever receives it;\n"
+	      "                 where it was taken left out, and a photograph past 2560\n"
+	      "                 pixels drawn smaller unless --whole)\n"
 	      "  file-save --ref TEXT --out PATH             (fetch what a reference names\n"
 	      "                and write it out -- deliberately an act, not automatic)\n"
 	      "  blob-add --file PATH [--private]            (store a file as a content-addressed\n"
@@ -1552,7 +1555,7 @@ static int do_library_duplicates(void) {
 /* To a peer by --to, or to a group by --to-group (the word notes-share and
  * blob-share use), as the window sends one to either: the node grants the
  * file to whoever the line goes to. */
-static int do_file_send(const char *to, const char *group, const char *path) {
+static int do_file_send(const char *to, const char *group, const char *path, int whole) {
 	if (!to == !group || !path) {
 		say("file-send requires --to NAME or --to-group NAME, and --file PATH\n");
 		return 1;
@@ -1564,11 +1567,12 @@ static int do_file_send(const char *to, const char *group, const char *path) {
 		return 1;
 	}
 	static fzn_rpc_blob_add_resp_t added;
-	/* WHAT IS SENT SAYS NOTHING OF WHERE (secs 1773, 1779), as the window sends:
-	 * a copy without it, named as the file is, gone once the node has it. */
+	/* WHAT IS SENT SAYS NOTHING OF WHERE (secs 1773, 1779), and a photograph
+	 * past a screen is drawn smaller unless --whole (sec 1794), as the window
+	 * sends: a copy, named as the file is, gone once the node has it. */
 	char clean[PATH_MAX];
 	const char *why = NULL;
-	if (fzn_media_placeless_copy(path, clean, sizeof clean, &why) < 0) {
+	if (fzn_media_sent_copy(path, whole, clean, sizeof clean, NULL, &why) < 0) {
 		say("%s was not sent: %s\n", path, why ? why : "where it was taken could not be taken out");
 		return 1;
 	}
@@ -1704,7 +1708,7 @@ typedef struct cli_opts {
 	const char *card, *propose_name, *request_blob;
 	const char *approval_blob, *chain_blob, *identity;
 	const char *lat, *lon, *accuracy, *altitude;
-	int backfill, trash, untrash, private_tier, fetch, public_tier, ids;
+	int backfill, trash, untrash, private_tier, fetch, public_tier, ids, whole;
 	int share_enable, share_given;
 	uint8_t precision;
 	const uint8_t *items; /* notes-add --item, as fuzzypickles sec 22's item sequence */
@@ -5717,6 +5721,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			o->dismiss = 1;
 		} else if (strcmp(argv[i], "--ids") == 0) {
 			o->ids = 1;
+		} else if (strcmp(argv[i], "--whole") == 0) {
+			o->whole = 1;
 		} else if (strcmp(argv[i], "--fetch") == 0) {
 			o->fetch = 1;
 		} else if (strcmp(argv[i], "--public") == 0) {
@@ -5787,7 +5793,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0)
 		return do_message_act(cmd, o);
 	if (strcmp(cmd, "delivery") == 0) return do_delivery();
-	if (strcmp(cmd, "file-send") == 0) return do_file_send(o->to, o->to_group, o->file);
+	if (strcmp(cmd, "file-send") == 0) return do_file_send(o->to, o->to_group, o->file, o->whole);
 	if (strcmp(cmd, "file-save") == 0) return do_file_save(o->ref, o->out);
 	if (strcmp(cmd, "sticker-add") == 0) return do_sticker_add(o->file);
 	if (strcmp(cmd, "sticker-import") == 0) {

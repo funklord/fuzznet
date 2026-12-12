@@ -236,6 +236,7 @@
 #include <fuzznet/term/sticker_draw.h>
 #include <fuzznet/term/png_decode.h>
 #include <fuzznet/term/jpeg_decode.h>
+#include <fuzznet/term/sent_smaller.h>
 #include <fuzznet/term/miniz_export.h>
 #include <fuzznet/local/rpc_types.h>
 #include <fuzznet/local/rpc_err.h>
@@ -543,6 +544,7 @@
 #include "term/sticker_draw.h"
 #include "term/png_decode.h"
 #include "term/jpeg_decode.h"
+#include "term/sent_smaller.h"
 #include "term/miniz_export.h"
 #include "local/rpc_types.h"
 #include "local/rpc_err.h"

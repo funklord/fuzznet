@@ -691,6 +691,42 @@ static void test_kitty_transmit(void) {
 }
 
 
+/* FROM PIXELS (f=32), fuzzypickles' 20261212T1335Z: a decoded photograph
+ * sent at its own resolution, its sides said, chunked as a PNG is, and the
+ * pixels back whole; none refused. */
+static void test_kitty_from_pixels(void) {
+	static uint8_t rgba[50 * 40 * 4];
+	for (size_t i = 0; i < sizeof(rgba); i++) rgba[i] = (uint8_t)(i * 13 + (i >> 5));
+
+	capture_t cap;
+	capture_init(&cap);
+	CHECK(fzn_gfx_kitty_draw_rgba(rgba, 50, 40, 12, 6, 2, 5, FZN_GFX_Z_ABOVE_TEXT, capture_write, &cap) == 0);
+	CHECK(strncmp(cap.buf, "\033[2;5H", 6) == 0);
+	CHECK(strstr(cap.buf, "\033_Gf=32,s=50,v=40,a=T,q=2,c=12,r=6,z=0,m=1;") == cap.buf + 6);
+
+	uint8_t back[sizeof(rgba)];
+	size_t back_len = 0;
+	const char *p = cap.buf;
+	int chunks = 0;
+	while ((p = strstr(p, "\033_G")) != NULL) {
+		const char *semi = strchr(p, ';');
+		const char *st = strstr(p, "\033\\");
+		if (!semi || !st || semi > st) break;
+		size_t got = b64_decode(semi + 1, (size_t)(st - semi - 1), back + back_len, sizeof(back) - back_len);
+		if (got == (size_t)-1) break;
+		back_len += got;
+		chunks++;
+		p = st + 2;
+	}
+	CHECK(chunks > 1);
+	CHECK(back_len == sizeof(rgba) && memcmp(back, rgba, sizeof(rgba)) == 0);
+
+	capture_init(&cap);
+	CHECK(fzn_gfx_kitty_draw_rgba(NULL, 50, 40, 12, 6, 2, 5, 0, capture_write, &cap) == -1);
+	CHECK(fzn_gfx_kitty_draw_rgba(rgba, 0, 40, 12, 6, 2, 5, 0, capture_write, &cap) == -1);
+	CHECK(cap.len == 0);
+}
+
 static void test_the_stacking_order_reaches_the_terminal(void) {
 	/*
 	 * The z-index is the only thing that can put a sticker BEHIND the
@@ -757,6 +793,7 @@ int main(void) {
 	test_fit();
 	test_scale();
 	test_kitty_transmit();
+	test_kitty_from_pixels();
 	test_the_stacking_order_reaches_the_terminal();
 
 	if (failures) {

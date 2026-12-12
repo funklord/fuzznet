@@ -2341,8 +2341,8 @@ SABOTAGES = [
 	(
 		"placeless-name-lost",
 		"media/placeless.c",
-		"\t\tw = snprintf(copy + at, cap - at, \"/%s\", base);\n",
-		"\t\tw = snprintf(copy + at, cap - at, \"/%s\", \"send\");\n",
+		"\tw = snprintf(copy + at, cap - at, \"/%s\", base);\n",
+		"\tw = snprintf(copy + at, cap - at, \"/%s\", \"send\");\n",
 		"a file sent from a terminal reaches its contact named send, not as it was -- sec 1782",
 	),
 	(
@@ -24814,8 +24814,8 @@ SABOTAGES = [
 	(
 		"term-kitty-stacking-dropped",
 		"term/sticker_draw.c",
-		"rows, z, more);",
-		"rows, 0, more);",
+		"c=%u,r=%u,z=%d\", cols, rows, z);",
+		"c=%u,r=%u,z=%d\", cols, rows, 0);",
 		"a sticker meant behind the text is drawn over it, its z-index never sent -- sec 1584",
 	),
 	(
@@ -24894,6 +24894,34 @@ SABOTAGES = [
 		"name = groups.entries[i].name, group = 1;",
 		"group = 1;",
 		"live_node_cli i only: a muted group is listed without its name -- sec 1777",
+	),
+	(
+		"sent-never-smaller",
+		"term/sent_smaller.c",
+		"\tif (!whole && path && drawn_smaller(path, copy, cap)) {\n",
+		"\tif (0 && !whole && path && drawn_smaller(path, copy, cap)) {\n",
+		"a photograph past a screen is sent whole from a terminal -- sec 1794",
+	),
+	(
+		"sent-not-averaged-down",
+		"term/sent_smaller.c",
+		"\tif ((pic.w > pic.h ? pic.w : pic.h) > FZN_SENT_SIDE) {\n",
+		"\tif (0) {\n",
+		"a photograph drawn smaller keeps its decoded size, past the side -- sec 1794",
+	),
+	(
+		"sent-smaller-when-whole",
+		"term/sent_smaller.c",
+		"\tif (!whole && path && drawn_smaller(path, copy, cap)) {\n",
+		"\tif (path && drawn_smaller(path, copy, cap)) {\n",
+		"a photograph asked whole is drawn smaller all the same -- sec 1794",
+	),
+	(
+		"kitty-pixels-as-png",
+		"term/sticker_draw.c",
+		"\"f=32,s=%u,v=%u,a=T,q=2,c=%u,r=%u,z=%d\"",
+		"\"f=100,s=%u,v=%u,a=T,q=2,c=%u,r=%u,z=%d\"",
+		"decoded pixels go to kitty said to be a PNG, and draw nothing -- sec 1794",
 	),
 	(
 		"call-sound-no-copies",

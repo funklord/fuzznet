@@ -31,6 +31,12 @@
  *      sent. */
 int fzn_media_placeless_copy(const char *path, char *copy, size_t cap, const char **why);
 
+/* WHERE A COPY OF `path` GOES, keeping its name: a directory `send-XXXXXX`
+ * made for it, this user's alone, under the staging directory above; its path
+ * in `copy`, `cap` of room, nothing written there yet. 1, or 0 with `copy`
+ * empty. fzn_media_placeless_free removes both. */
+int fzn_media_stage_named(const char *path, char *copy, size_t cap);
+
 /* The copy `copy` names gone, and the directory made for it. Nothing for an
  * empty one. */
 void fzn_media_placeless_free(const char *copy);

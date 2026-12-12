@@ -7,9 +7,15 @@
  * and a file can be cut, padded or given an EXIF block in a form the next
  * person can read.
  */
+#define _GNU_SOURCE
 #include "../jpeg_decode.h"
+#include "../sent_smaller.h"
+#include "../../media/placeless.h"
 
 #include <stdio.h>
+#include <ftw.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -272,6 +278,116 @@ static void test_refused_and_drawn_past(void)
 	free(j);
 }
 
+/* A PHOTOGRAPH SENT SMALLER, sec 1794: a strip 3000 wide with EXIF's
+ * quarter turn comes out upright, 2560 on its longer side, with nothing the
+ * camera wrote; asked whole, or small, none is drawn; and the copy's
+ * directory goes with it. Staged in a directory of the test's own. */
+static int write_file(const char *path, const uint8_t *b, size_t n)
+{
+	FILE *f = fopen(path, "wb");
+	int ok = f && fwrite(b, 1, n, f) == n;
+
+	if (f && fclose(f) != 0)
+		ok = 0;
+	return ok;
+}
+
+static size_t make_sized(uint8_t **out, unsigned w, unsigned h, unsigned turn)
+{
+	struct jpeg_compress_struct c;
+	struct jpeg_error_mgr e;
+	unsigned char *buf = NULL;
+	unsigned long len = 0;
+	static uint8_t row[3000 * 3];
+	JSAMPROW rows[1] = { row };
+	unsigned x;
+
+	c.err = jpeg_std_error(&e);
+	jpeg_create_compress(&c);
+	jpeg_mem_dest(&c, &buf, &len);
+	c.image_width = w;
+	c.image_height = h;
+	c.input_components = 3;
+	c.in_color_space = JCS_RGB;
+	jpeg_set_defaults(&c);
+	jpeg_set_quality(&c, 98, TRUE);
+	jpeg_start_compress(&c, TRUE);
+	if (turn) {
+		const uint8_t exif[] = { 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1,
+		                         0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, (uint8_t)turn, 0, 0, 0, 0, 0, 0 };
+
+		jpeg_write_marker(&c, JPEG_APP0 + 1, exif, (unsigned)sizeof(exif));
+	}
+	while (c.next_scanline < h) {
+		for (x = 0; x < w * 3u; x++)
+			row[x] = (uint8_t)((x * 37u + c.next_scanline * 11u) ^ (x >> 4));
+		(void)jpeg_write_scanlines(&c, rows, 1);
+	}
+	jpeg_finish_compress(&c);
+	jpeg_destroy_compress(&c);
+	*out = buf;
+	return (size_t)len;
+}
+
+static int rm_one(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+	(void)st;
+	(void)ftw;
+	return flag == FTW_DP ? rmdir(path) : unlink(path);
+}
+
+static void test_a_photograph_sent_smaller(void)
+{
+	char home[] = "/tmp/fzn-sent-XXXXXX", path[512], copy[1024], dir[1024];
+	uint8_t *j = NULL, *back;
+	unsigned w = 0, h = 0;
+	int smaller = -1;
+	const char *why = "";
+	size_t n;
+	FILE *f;
+	long got;
+
+	if (!mkdtemp(home)) {
+		CHECK(0, "no directory for the test");
+		return;
+	}
+	setenv("XDG_CACHE_HOME", home, 1);
+	snprintf(path, sizeof(path), "%s/strip.jpg", home);
+	n = make_sized(&j, 3000u, 40u, 6u);
+	CHECK(write_file(path, j, n), "fixture: the strip was not written");
+	free(j);
+	CHECK(fzn_media_sent_copy(path, 0, copy, sizeof(copy), &smaller, &why) == 1 && smaller == 1,
+	      "a photograph past the side was not drawn smaller");
+	f = fopen(copy, "rb");
+	back = malloc(4u * 1024u * 1024u);
+	got = f && back ? (long)fread(back, 1, 4u * 1024u * 1024u, f) : -1;
+	if (f)
+		fclose(f);
+	CHECK(got > 0 && fzn_jpeg_probe(back, (size_t)got, &w, &h, &why) == 0 && w == 34u && h == 2560u,
+	      "the smaller copy was not upright with its longer side 2560");
+	CHECK(got > 0 && !memmem(back, (size_t)got, "Exif", 4u), "the smaller copy kept what the camera wrote");
+	free(back);
+	snprintf(dir, sizeof(dir), "%s", copy);
+	*strrchr(dir, '/') = '\0';
+	fzn_media_placeless_free(copy);
+	CHECK(access(copy, F_OK) != 0 && access(dir, F_OK) != 0, "the copy or its directory stayed");
+	/* ASKED WHOLE: none drawn, and this one says nowhere, so it goes as it is. */
+	CHECK(fzn_media_sent_copy(path, 1, copy, sizeof(copy), &smaller, &why) == 0 && smaller == 0 && !copy[0],
+	      "a photograph asked whole was drawn smaller");
+	/* SMALL ALREADY: as it is. */
+	n = make_sized(&j, 300u, 200u, 0u);
+	snprintf(path, sizeof(path), "%s/small.jpg", home);
+	CHECK(write_file(path, j, n) && fzn_media_sent_copy(path, 0, copy, sizeof(copy), &smaller, &why) == 0
+	              && !copy[0],
+	      "a small photograph was drawn again");
+	free(j);
+	CHECK(unlink(path) == 0, "fixture: the small photograph was not there to remove");
+	/* ITS OWN DIRECTORY CLEARED whatever was found: a failed check above
+	 * leaves a copy behind, and a test that fails must not also litter. */
+	(void)nftw(home, rm_one, 16, FTW_DEPTH | FTW_PHYS);
+	CHECK(access(home, F_OK) != 0, "the test's directory stayed");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	const int before = failures;
@@ -289,6 +405,7 @@ int main(void)
 	test_scaled_to_fit();
 	test_turned_upright();
 	test_refused_and_drawn_past();
+	test_a_photograph_sent_smaller();
 	test_the_suite_can_tell_pass_from_fail();
 	if (failures) {
 		fprintf(stderr, "jpeg_decode_test: %d of %d checks failed\n", failures, checks);

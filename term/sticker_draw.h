@@ -156,6 +156,18 @@ int fzn_gfx_kitty_draw(const uint8_t *png, size_t png_len, unsigned cols, unsign
                        fzn_gfx_write_fn write_fn, void *ctx);
 
 /*
+ * THE SAME FROM PIXELS (f=32): `rgba` w x h, straight alpha, as
+ * fzn_png_decode and fzn_jpeg_decode give it -- so a photograph decoded here
+ * reaches kitty at its own resolution, not as half-blocks (fuzzypickles'
+ * 20261212T1335Z). SENT UNCOMPRESSED, four bytes a pixel in base64: decode
+ * at the size the cells show (the decoders' `max_pixels`), not the camera's.
+ * 0, or -1 for no pixels or a write that failed.
+ */
+int fzn_gfx_kitty_draw_rgba(const uint8_t *rgba, unsigned w, unsigned h, unsigned cols, unsigned rows,
+                            unsigned origin_row, unsigned origin_col, int z,
+                            fzn_gfx_write_fn write_fn, void *ctx);
+
+/*
  * Removes every image this program placed. Needed because a kitty image is
  * not made of cells: repainting the screen through curses puts text back
  * where the picture was and leaves the picture on top of it.

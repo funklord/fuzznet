@@ -163,47 +163,67 @@ static size_t b64_triplet(const uint8_t *in, size_t avail, char out[4]) {
 /* The protocol's limit on one escape's payload. */
 #define KITTY_CHUNK 4096
 
-int fzn_gfx_kitty_draw(const uint8_t *png, size_t png_len, unsigned cols, unsigned rows,
-                       unsigned origin_row, unsigned origin_col, int z,
-                       fzn_gfx_write_fn write_fn, void *ctx) {
+/* THE BYTES IN CHUNKS of KITTY_CHUNK base64 characters, the first escape
+ * opening with `first_keys` and every one but the last saying m=1. */
+static int kitty_send(const uint8_t *bytes, size_t len, const char *first_keys, unsigned origin_row,
+                      unsigned origin_col, fzn_gfx_write_fn write_fn, void *ctx) {
 	char pos[32];
 	int plen = snprintf(pos, sizeof(pos), "\033[%u;%uH", origin_row, origin_col);
 	if (write_fn(ctx, pos, (size_t)plen) != 0) return -1;
 
 	char chunk[KITTY_CHUNK];
-	char hdr[96];
+	char hdr[160];
 	size_t off = 0;
 	int first = 1;
 	do {
 		size_t used = 0;
 		size_t taken = 0;
-		while (used + 4 <= sizeof(chunk) && off + taken < png_len) {
-			size_t avail = png_len - off - taken;
-			taken += b64_triplet(png + off + taken, avail, chunk + used);
+		while (used + 4 <= sizeof(chunk) && off + taken < len) {
+			size_t avail = len - off - taken;
+			taken += b64_triplet(bytes + off + taken, avail, chunk + used);
 			used += 4;
 		}
 		off += taken;
-		int more = off < png_len ? 1 : 0;
+		int more = off < len ? 1 : 0;
 		int hlen;
 		if (first) {
-			/* f=100: PNG, decoded by the terminal, so alpha survives -- the
-			 * property that puts this tier at the top of fuzzypickles sec 15's list. */
-			/* z is sent always, not only when it is non-zero: the terminal
-			 * remembers nothing between placements, but a reader of this
-			 * stream should not have to know the default to know what was
-			 * meant. */
-			hlen = snprintf(hdr, sizeof(hdr), "\033_Gf=100,a=T,q=2,c=%u,r=%u,z=%d,m=%d;", cols,
-			                 rows, z, more);
+			hlen = snprintf(hdr, sizeof(hdr), "\033_G%s,m=%d;", first_keys, more);
 			first = 0;
 		} else {
 			hlen = snprintf(hdr, sizeof(hdr), "\033_Gm=%d;", more);
 		}
+		if (hlen < 0 || (size_t)hlen >= sizeof(hdr)) return -1;
 		if (write_fn(ctx, hdr, (size_t)hlen) != 0) return -1;
 		if (used && write_fn(ctx, chunk, used) != 0) return -1;
 		if (write_fn(ctx, "\033\\", 2) != 0) return -1;
 		if (!more) break;
-	} while (off < png_len);
+	} while (off < len);
 	return 0;
+}
+
+int fzn_gfx_kitty_draw(const uint8_t *png, size_t png_len, unsigned cols, unsigned rows,
+                       unsigned origin_row, unsigned origin_col, int z,
+                       fzn_gfx_write_fn write_fn, void *ctx) {
+	char keys[96];
+	/* f=100: PNG, decoded by the terminal, so alpha survives -- the
+	 * property that puts this tier at the top of fuzzypickles sec 15's list. */
+	/* z is sent always, not only when it is non-zero: the terminal
+	 * remembers nothing between placements, but a reader of this
+	 * stream should not have to know the default to know what was
+	 * meant. */
+	snprintf(keys, sizeof(keys), "f=100,a=T,q=2,c=%u,r=%u,z=%d", cols, rows, z);
+	return kitty_send(png, png_len, keys, origin_row, origin_col, write_fn, ctx);
+}
+
+int fzn_gfx_kitty_draw_rgba(const uint8_t *rgba, unsigned w, unsigned h, unsigned cols, unsigned rows,
+                            unsigned origin_row, unsigned origin_col, int z,
+                            fzn_gfx_write_fn write_fn, void *ctx) {
+	char keys[128];
+	/* f=32: RGBA, s and v its sides -- what a JPEG decoded here is, which
+	 * has no PNG to send (fuzzypickles' 20261212T1335Z). */
+	if (!rgba || !w || !h || (uint64_t)w * h > SIZE_MAX / 4u) return -1;
+	snprintf(keys, sizeof(keys), "f=32,s=%u,v=%u,a=T,q=2,c=%u,r=%u,z=%d", w, h, cols, rows, z);
+	return kitty_send(rgba, (size_t)w * h * 4u, keys, origin_row, origin_col, write_fn, ctx);
 }
 
 int fzn_gfx_kitty_clear(fzn_gfx_write_fn write_fn, void *ctx) {

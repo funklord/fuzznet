@@ -319,7 +319,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              local/line.c local/socket.c local/client.c local/escape.c \
              local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c \
-             cli/node_cli.c term/term_gfx.c term/sticker_draw.c \
+             cli/node_cli.c term/term_gfx.c term/sticker_draw.c term/sent_smaller.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/conceal.c media/tags.c media/placeless.c \
              node/peer_persist.c \
              node/caller.c node/meter.c node/meter_binary.c node/sync_load.c node/schema.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/ages.c node/drafts.c node/backup_file.c node/clocks_binary.c \
@@ -426,7 +426,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
-             cli/node_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/miniz_export.h \
+             cli/node_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/sent_smaller.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/sync_load.h node/schema.h node/auth.h node/challenge_mschap.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/ages.h node/drafts.h node/backup_file.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
@@ -4145,6 +4145,7 @@ TEST_BINS += $(if $(PNG_ON),$(BUILD_DIR)/term/test/png_decode_test)
 TEST_SRCS += $(if $(PNG_ON),$(if $(JPEG_ON),term/test/jpeg_decode_test.c))
 TEST_BINS += $(if $(PNG_ON),$(if $(JPEG_ON),$(BUILD_DIR)/term/test/jpeg_decode_test))
 $(BUILD_DIR)/term/test/jpeg_decode_test: $(BUILD_DIR)/term/test/jpeg_decode_test.o $(PNG_OBJS) $(JPEG_OBJS) \
+                                         $(BUILD_DIR)/term/sent_smaller.o $(BUILD_DIR)/media/placeless.o \
                                          $(MEDIA_TAGS_OBJS) $(BUILD_DIR)/local/rpc_err.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ $(JPEG_LIBS) -o $@
@@ -6534,7 +6535,11 @@ daemon-link-check: $(BUILD_DIR)/libfuzznetd.a
 # the generated layouts each reads, which an archive linked without
 # --gc-sections asks for.
 NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/state/schema.o \
-                 $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/settings_registry.o
+                 $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/settings_registry.o \
+                 $(BUILD_DIR)/term/sent_smaller.o
+# A PHOTOGRAPH SENT SMALLER, sec 1794: over libjpeg-turbo where the decoder is
+# built (PNG_ON) and the library found (JPEG_ON); else its place alone taken out.
+$(BUILD_DIR)/term/sent_smaller.o: CPPFLAGS += $(if $(PNG_ON),$(JPEG_CFLAGS))
 # A VOICE MESSAGE READ AND HEARD, sec 1778: a terminal client plays one with
 # these, the reader alone needing nothing, the decoder FFmpeg, which only a
 # program that calls it links -- FZN_CLIENT_VOICE_LIBS in `client-flags`.
@@ -6575,7 +6580,7 @@ client-lib: $(BUILD_DIR)/libfuzznet-client.a
 fuzznet-cli: $(BUILD_DIR)/fuzznet
 $(BUILD_DIR)/fuzznet: $(BUILD_DIR)/tool/fuzznet_main.o $(BUILD_DIR)/libfuzznet-client.a
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ -o $@ -lm
+	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ -o $@ $(if $(PNG_ON),$(JPEG_LIBS)) -lm
 
 client-flags:
 	@echo "FZN_CLIENT_CFLAGS=-I$(abspath .) -I$(abspath wire/generated)"

@@ -89334,3 +89334,41 @@ a receiver plays a frame and its copy as one, nothing lost); live_test (a
 copy and another piece change no count; the frame still missing, come late,
 taken back; a window passed). Sabotage: three entries, and
 `live-gap-not-lost` respelled.
+
+## 1794. A photograph sent smaller from a terminal, and kitty drawn from pixels, 2026-12-12 {#sent-smaller-c}
+
+Status:  settled 2026-12-12
+Decides: sent-smaller-c
+
+fuzzypickles' terminal shows a photograph over sec 1786's decoder, and found
+two gaps (their inbox 20261212T1335Z).
+
+- **A photograph past a screen, sent smaller, in C** (`term/sent_smaller.h`,
+  `fzn_media_sent_copy`): the window's rule of sec 1773 for a JPEG, over
+  libjpeg-turbo -- past FZN_SENT_SIDE (2560) on its longer side, or past
+  FZN_SENT_BYTES, decoded at the largest of 1, 1/2, 1/4 and 1/8 still at
+  least the side, upright, averaged down to it and written anew at
+  FZN_SENT_QUALITY with nothing the camera wrote; where that is no smaller,
+  or cannot be made, the photograph goes with its place zeroed (sec 1782),
+  as the window's does. `whole` asks for none. The constants are the C
+  header's now and `gui/sent_copy.h` takes them from it, so the window and a
+  terminal cannot drift. `fuzznet file-send` sends so, `--whole` as the
+  window's choice is. A PNG past the side goes as it is: a camera makes
+  JPEGs, and a PNG writer is not worth carrying for screenshots.
+  `fzn_media_stage_named` (`media/placeless.h`) is the private named copy
+  both use.
+- **kitty from pixels** (`fzn_gfx_kitty_draw_rgba`, `term/sticker_draw.h`):
+  f=32 with its sides, chunked as a PNG is, so a decoded photograph reaches
+  kitty at its own resolution, not as half-blocks. Uncompressed -- miniz's
+  deflate is compiled out here -- so the caller decodes at the size the
+  cells show, as `fzn_jpeg_decode`'s bound already does.
+- **A consumer linking the command line** (`fzn_node_cli_main`) now links
+  `FZN_CLIENT_PICTURE_LIBS` too, as sec 1786's decoder does.
+
+**Tests:** jpeg_decode_test (a 3000 by 40 strip with EXIF's quarter turn
+sent as 34 by 2560, upright, with no Exif block; asked whole, none drawn; a
+small one sent as it is; the copy and its directory gone; the test's own
+directory cleared whatever its checks found); term_gfx_test (pixels to
+kitty: f=32 and both sides in the first escape, several chunks, the pixels
+back whole; none refused). Sabotage: four entries, and two respelled
+(`placeless-name-lost`, `term-kitty-stacking-dropped`).

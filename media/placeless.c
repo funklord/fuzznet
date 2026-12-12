@@ -67,15 +67,42 @@ static int zeroed(int fd, const fzn_media_span_t *span, size_t n)
 	return 1;
 }
 
+int fzn_media_stage_named(const char *path, char *copy, size_t cap)
+{
+	char dir[PATH_MAX];
+	const char *base;
+	size_t at;
+	int w;
+
+	if (!path || !copy || !cap)
+		return 0;
+	copy[0] = '\0';
+	base = strrchr(path, '/');
+	base = base ? base + 1 : path;
+	/* A DIRECTORY OF ITS OWN, so the copy keeps the file's name. */
+	if (!*base || !strcmp(base, ".") || !strcmp(base, "..") || !stage_dir(dir, sizeof(dir))
+	    || (w = snprintf(copy, cap, "%s/send-XXXXXX", dir)) <= 0 || (size_t)w >= cap || !mkdtemp(copy)) {
+		copy[0] = '\0';
+		return 0;
+	}
+	at = strlen(copy);
+	w = snprintf(copy + at, cap - at, "/%s", base);
+	if (w <= 0 || (size_t)w >= cap - at) {
+		copy[at] = '\0';
+		(void)rmdir(copy);
+		copy[0] = '\0';
+		return 0;
+	}
+	return 1;
+}
+
 int fzn_media_placeless_copy(const char *path, char *copy, size_t cap, const char **why)
 {
 	fzn_media_span_t span[SPANS];
-	char dir[PATH_MAX];
-	const char *base;
 	struct stat st;
 	uint8_t *b;
 	size_t len, n;
-	int in, out = -1, ok, w;
+	int in, out = -1, ok;
 
 	if (why)
 		*why = NULL;
@@ -102,21 +129,7 @@ int fzn_media_placeless_copy(const char *path, char *copy, size_t cap, const cha
 		munmap(b, len);
 		return 0;
 	}
-	base = strrchr(path, '/');
-	base = base ? base + 1 : path;
-	/* A DIRECTORY OF ITS OWN, so the copy keeps the file's name. */
-	ok = n <= SPANS && *base && strcmp(base, ".") != 0 && strcmp(base, "..") != 0 && stage_dir(dir, sizeof(dir))
-	     && (w = snprintf(copy, cap, "%s/send-XXXXXX", dir)) > 0 && (size_t)w < cap && mkdtemp(copy);
-	if (ok) {
-		const size_t at = strlen(copy);
-
-		w = snprintf(copy + at, cap - at, "/%s", base);
-		ok = w > 0 && (size_t)w < cap - at;
-		if (!ok) {
-			copy[at] = '\0';
-			(void)rmdir(copy);
-		}
-	}
+	ok = n <= SPANS && fzn_media_stage_named(path, copy, cap);
 	ok = ok && (out = open(copy, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) >= 0
 	     && fchmod(out, st.st_mode & 0644) == 0 && written(out, b, len) && zeroed(out, span, n);
 	if (out >= 0 && close(out) != 0)

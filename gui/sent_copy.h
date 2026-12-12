@@ -35,11 +35,10 @@ extern "C" {
 #include <atomic>
 #include <memory>
 
-/* The longer side of a photograph as it is sent, and the most bytes of one that
- * is sent as it is. */
-#define FZN_SENT_SIDE 2560
-#define FZN_SENT_BYTES (3 * 1024 * 1024)
-#define FZN_SENT_QUALITY 85
+/* The longer side of a photograph as it is sent, the most bytes of one that is
+ * sent as it is, and the quality it is drawn again at: the C rule's (sec 1794),
+ * so a terminal and this window send a photograph one way. */
+#include "../term/sent_smaller.h"
 #define FZN_SENT_SPANS 64u
 
 struct fzn_sent_copy {
