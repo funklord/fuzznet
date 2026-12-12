@@ -19,9 +19,10 @@ defines = ["FZN_CLI_ON", "FZN_FLOG_ON", "FZN_LOG_FILE_ON",
            "FZN_SPOOL_FILE_ON", "FZN_CLAIM_FILE_ON",
            "FZN_RECORD_STORE_FILE_ON", "FZN_CAPTURE_RUN_ON"]
 
-# THREE TEST BASENAMES ARE SHARED -- messages_test, provision_test and
-# relay_test -- and fmake names a target after its root file, so one of
-# each is named here.
+# TEST BASENAMES ARE SHARED -- messages_test, provision_test, relay_test,
+# decode_test and remote_test -- and fmake names a target after its root
+# file, so one of each is named here (decode_test and remote_test both, by
+# their modules: fmake 1.01-001 guessed those names, fmake's sec 668).
 [target.node_messages_test]
 root = "node/test/messages_test.c"
 [target.node_provision_test]
@@ -30,3 +31,11 @@ root = "node/test/provision_test.c"
 root = "sim/test/provision_test.c"
 [target.node_relay_test]
 root = "node/test/relay_test.c"
+[target.media_decode_test]
+root = "media/test/decode_test.c"
+[target.qr_decode_test]
+root = "qr/test/decode_test.c"
+[target.node_remote_test]
+root = "node/test/remote_test.c"
+[target.search_remote_test]
+root = "search/test/remote_test.c"
