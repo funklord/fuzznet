@@ -711,8 +711,10 @@ static inline uint8_t *fzn_contact_devices_wire_fzn_contact_devices_listed_entry
  */
 static inline uint32_t fzn_contact_devices_wire_fzn_contact_devices_listed_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
 	}
 
 	uint32_t extent = 2u;
@@ -1718,8 +1720,10 @@ static inline uint8_t *fzn_contact_devices_wire_fzn_contact_estate_item_hops_ptr
  */
 static inline uint32_t fzn_contact_devices_wire_fzn_contact_estate_item_extent(situ_view_t view)
 {
+	uint8_t padded[4];
+
 	if (!situ_in_bounds(view, 0u, 4u)) {
-		return 4u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 4u;
@@ -1916,8 +1920,10 @@ static inline situ_err_t fzn_contact_devices_wire_fzn_contact_estate_listed_item
  */
 static inline uint32_t fzn_contact_devices_wire_fzn_contact_estate_listed_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[7];
+
+	if (!situ_in_bounds(view, 0u, 7u)) {
+		view = situ_view_padded(view, padded, 7u);
 	}
 
 	uint32_t extent = 2u;
@@ -2572,8 +2578,10 @@ static inline uint8_t *fzn_contact_devices_wire_fzn_contact_estate_row_rest_ptr(
  */
 static inline uint32_t fzn_contact_devices_wire_fzn_contact_estate_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 34u)) {
-		return 34u;	/* the lengths below are not here to read */
+	uint8_t padded[36];
+
+	if (!situ_in_bounds(view, 0u, 36u)) {
+		view = situ_view_padded(view, padded, 36u);
 	}
 
 	uint32_t extent = 34u;
@@ -3224,8 +3232,10 @@ static inline uint8_t *fzn_contact_devices_wire_fzn_contact_act_listed_bytes_ptr
  */
 static inline uint32_t fzn_contact_devices_wire_fzn_contact_act_listed_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 3u)) {
-		return 3u;	/* the lengths below are not here to read */
+	uint8_t padded[4];
+
+	if (!situ_in_bounds(view, 0u, 4u)) {
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 3u;

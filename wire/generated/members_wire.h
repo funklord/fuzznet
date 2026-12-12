@@ -274,8 +274,10 @@ static inline situ_err_t fzn_members_wire_fzn_members_member_hops_at(situ_view_t
  */
 static inline uint32_t fzn_members_wire_fzn_members_member_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 33u)) {
-		return 33u;	/* the lengths below are not here to read */
+	uint8_t padded[212];
+
+	if (!situ_in_bounds(view, 0u, 212u)) {
+		view = situ_view_padded(view, padded, 212u);
 	}
 
 	uint32_t extent = 33u;

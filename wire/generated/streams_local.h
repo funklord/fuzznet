@@ -351,8 +351,10 @@ static inline uint8_t *fzn_streams_local_location_row_whose_ptr(situ_view_t view
  */
 static inline uint32_t fzn_streams_local_location_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 80u)) {
-		return 80u;	/* the lengths below are not here to read */
+	uint8_t padded[81];
+
+	if (!situ_in_bounds(view, 0u, 81u)) {
+		view = situ_view_padded(view, padded, 81u);
 	}
 
 	uint32_t extent = 80u;
@@ -627,8 +629,10 @@ static inline uint8_t *fzn_streams_local_status_row_gpsd_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_streams_local_status_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 44u)) {
-		return 44u;	/* the lengths below are not here to read */
+	uint8_t padded[45];
+
+	if (!situ_in_bounds(view, 0u, 45u)) {
+		view = situ_view_padded(view, padded, 45u);
 	}
 
 	uint32_t extent = 44u;

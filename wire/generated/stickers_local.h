@@ -245,8 +245,10 @@ static inline uint8_t *fzn_stickers_local_pack_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_stickers_local_pack_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 43u)) {
-		return 43u;	/* the lengths below are not here to read */
+	uint8_t padded[44];
+
+	if (!situ_in_bounds(view, 0u, 44u)) {
+		view = situ_view_padded(view, padded, 44u);
 	}
 
 	uint32_t extent = 43u;
@@ -609,8 +611,10 @@ static inline uint8_t *fzn_stickers_local_item_row_desc_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_stickers_local_item_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 36u)) {
-		return 36u;	/* the lengths below are not here to read */
+	uint8_t padded[37];
+
+	if (!situ_in_bounds(view, 0u, 37u)) {
+		view = situ_view_padded(view, padded, 37u);
 	}
 
 	uint32_t extent = 36u;
@@ -904,8 +908,10 @@ static inline uint8_t *fzn_stickers_local_put_ask_path_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_stickers_local_put_ask_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
 	}
 
 	uint32_t extent = 2u;
@@ -1169,8 +1175,10 @@ static inline uint8_t *fzn_stickers_local_reference_ask_words_ptr(situ_view_t vi
  */
 static inline uint32_t fzn_stickers_local_reference_ask_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 82u)) {
-		return 82u;	/* the lengths below are not here to read */
+	uint8_t padded[83];
+
+	if (!situ_in_bounds(view, 0u, 83u)) {
+		view = situ_view_padded(view, padded, 83u);
 	}
 
 	uint32_t extent = 82u;
@@ -1315,8 +1323,10 @@ static inline uint8_t *fzn_stickers_local_referenced_row_ref_ptr(situ_view_t vie
  */
 static inline uint32_t fzn_stickers_local_referenced_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
 	}
 
 	uint32_t extent = 2u;
@@ -1489,8 +1499,10 @@ static inline uint8_t *fzn_stickers_local_art_ask_path_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_stickers_local_art_ask_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 84u)) {
-		return 84u;	/* the lengths below are not here to read */
+	uint8_t padded[85];
+
+	if (!situ_in_bounds(view, 0u, 85u)) {
+		view = situ_view_padded(view, padded, 85u);
 	}
 
 	uint32_t extent = 84u;
@@ -1794,8 +1806,10 @@ static inline uint8_t *fzn_stickers_local_match_ask_typed_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_stickers_local_match_ask_extent(situ_view_t view)
 {
+	uint8_t padded[4];
+
 	if (!situ_in_bounds(view, 0u, 4u)) {
-		return 4u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 4u;
@@ -1999,8 +2013,10 @@ static inline uint8_t *fzn_stickers_local_match_row_description_ptr(situ_view_t 
  */
 static inline uint32_t fzn_stickers_local_match_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 45u)) {
-		return 45u;	/* the lengths below are not here to read */
+	uint8_t padded[46];
+
+	if (!situ_in_bounds(view, 0u, 46u)) {
+		view = situ_view_padded(view, padded, 46u);
 	}
 
 	uint32_t extent = 45u;
@@ -2165,8 +2181,10 @@ static inline uint8_t *fzn_stickers_local_recent_row_description_ptr(situ_view_t
  */
 static inline uint32_t fzn_stickers_local_recent_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 41u)) {
-		return 41u;	/* the lengths below are not here to read */
+	uint8_t padded[42];
+
+	if (!situ_in_bounds(view, 0u, 42u)) {
+		view = situ_view_padded(view, padded, 42u);
 	}
 
 	uint32_t extent = 41u;

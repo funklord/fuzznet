@@ -259,8 +259,10 @@ static inline uint8_t *fzn_groups_local_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_groups_local_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 46u)) {
-		return 46u;	/* the lengths below are not here to read */
+	uint8_t padded[47];
+
+	if (!situ_in_bounds(view, 0u, 47u)) {
+		view = situ_view_padded(view, padded, 47u);
 	}
 
 	uint32_t extent = 46u;
@@ -487,8 +489,10 @@ static inline uint8_t *fzn_groups_local_change_who_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_groups_local_change_extent(situ_view_t view)
 {
+	uint8_t padded[3];
+
 	if (!situ_in_bounds(view, 0u, 3u)) {
-		return 3u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 3u);
 	}
 
 	uint32_t extent = 3u;
@@ -788,8 +792,10 @@ static inline uint8_t *fzn_groups_local_backfill_ask_group_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_groups_local_backfill_ask_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 1u;
@@ -1083,8 +1089,10 @@ static inline uint8_t *fzn_groups_local_member_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_groups_local_member_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 34u)) {
-		return 34u;	/* the lengths below are not here to read */
+	uint8_t padded[35];
+
+	if (!situ_in_bounds(view, 0u, 35u)) {
+		view = situ_view_padded(view, padded, 35u);
 	}
 
 	uint32_t extent = 34u;

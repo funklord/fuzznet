@@ -850,8 +850,10 @@ static inline uint8_t *fzn_line_record_fzn_message_stored_part_body_ptr(situ_vie
  */
 static inline uint32_t fzn_line_record_fzn_message_stored_part_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[74];
+
+	if (!situ_in_bounds(view, 0u, 74u)) {
+		view = situ_view_padded(view, padded, 74u);
 	}
 
 	uint32_t extent = 2u;

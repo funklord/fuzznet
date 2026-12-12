@@ -227,8 +227,10 @@ static inline void fzn_meter_local_family_row_down_set(situ_view_t view, uint64_
  */
 static inline uint32_t fzn_meter_local_family_row_extent(situ_view_t view)
 {
+	uint8_t padded[17];
+
 	if (!situ_in_bounds(view, 0u, 17u)) {
-		return 17u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 17u);
 	}
 
 	uint32_t extent = 17u;
@@ -719,8 +721,10 @@ static inline void fzn_meter_local_transfer_row_last_s_set(situ_view_t view, uin
  */
 static inline uint32_t fzn_meter_local_transfer_row_extent(situ_view_t view)
 {
+	uint8_t padded[83];
+
 	if (!situ_in_bounds(view, 0u, 83u)) {
-		return 83u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 83u);
 	}
 
 	uint32_t extent = 83u;

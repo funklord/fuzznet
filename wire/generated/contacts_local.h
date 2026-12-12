@@ -221,8 +221,10 @@ static inline uint8_t *fzn_contacts_local_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_contacts_local_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 34u)) {
-		return 34u;	/* the lengths below are not here to read */
+	uint8_t padded[35];
+
+	if (!situ_in_bounds(view, 0u, 35u)) {
+		view = situ_view_padded(view, padded, 35u);
 	}
 
 	uint32_t extent = 34u;
@@ -379,8 +381,10 @@ static inline uint8_t *fzn_contacts_local_add_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_contacts_local_add_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 33u)) {
-		return 33u;	/* the lengths below are not here to read */
+	uint8_t padded[34];
+
+	if (!situ_in_bounds(view, 0u, 34u)) {
+		view = situ_view_padded(view, padded, 34u);
 	}
 
 	uint32_t extent = 33u;
@@ -669,8 +673,10 @@ static inline uint8_t *fzn_contacts_local_request_row_where_ptr(situ_view_t view
  */
 static inline uint32_t fzn_contacts_local_request_row_extent(situ_view_t view)
 {
+	uint8_t padded[42];
+
 	if (!situ_in_bounds(view, 0u, 42u)) {
-		return 42u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 42u);
 	}
 
 	uint32_t extent = 42u;

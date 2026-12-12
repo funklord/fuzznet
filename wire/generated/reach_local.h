@@ -817,8 +817,10 @@ static inline void fzn_reach_local_leg_row_budget_window_ms_set(situ_view_t view
  */
 static inline uint32_t fzn_reach_local_leg_row_extent(situ_view_t view)
 {
+	uint8_t padded[123];
+
 	if (!situ_in_bounds(view, 0u, 123u)) {
-		return 123u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 123u);
 	}
 
 	uint32_t extent = 123u;

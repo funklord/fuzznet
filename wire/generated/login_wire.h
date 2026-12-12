@@ -211,8 +211,10 @@ static inline uint8_t *fzn_login_wire_password_password_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_login_wire_password_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[4];
+
+	if (!situ_in_bounds(view, 0u, 4u)) {
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 2u;
@@ -684,8 +686,10 @@ static inline uint32_t fzn_login_wire_challenge_walked(situ_view_t view, uint32_
  */
 static inline uint32_t fzn_login_wire_challenge_extent(situ_view_t view)
 {
+	uint8_t padded[4];
+
 	if (!situ_in_bounds(view, 0u, 4u)) {
-		return 4u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 4u;
@@ -1088,8 +1092,10 @@ static inline situ_err_t fzn_login_wire_question_by_challenge_view(situ_view_t v
  */
 static inline uint32_t fzn_login_wire_question_extent(situ_view_t view)
 {
+	uint8_t padded[2];
+
 	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 2u;
@@ -1573,8 +1579,10 @@ static inline uint32_t fzn_login_wire_admit_walked(situ_view_t view, uint32_t in
  */
 static inline uint32_t fzn_login_wire_admit_extent(situ_view_t view)
 {
+	uint8_t padded[36];
+
 	if (!situ_in_bounds(view, 0u, 36u)) {
-		return 36u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 36u);
 	}
 
 	uint32_t extent = 36u;
@@ -1823,8 +1831,10 @@ static inline uint8_t *fzn_login_wire_refuse_decider_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_login_wire_refuse_extent(situ_view_t view)
 {
+	uint8_t padded[33];
+
 	if (!situ_in_bounds(view, 0u, 33u)) {
-		return 33u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 33u);
 	}
 
 	uint32_t extent = 33u;

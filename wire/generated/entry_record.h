@@ -306,8 +306,10 @@ static inline void fzn_entry_record_fzn_entry_name_record_position_set(situ_view
  */
 static inline uint32_t fzn_entry_record_fzn_entry_name_record_extent(situ_view_t view)
 {
+	uint8_t padded[38];
+
 	if (!situ_in_bounds(view, 0u, 38u)) {
-		return 38u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 38u);
 	}
 
 	uint32_t extent = 38u;

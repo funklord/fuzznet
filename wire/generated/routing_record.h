@@ -500,8 +500,10 @@ static inline void fzn_routing_record_fzn_routing_entry_metric_set(situ_view_t v
  */
 static inline uint32_t fzn_routing_record_fzn_routing_entry_extent(situ_view_t view)
 {
+	uint8_t padded[5];
+
 	if (!situ_in_bounds(view, 0u, 5u)) {
-		return 5u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 5u);
 	}
 
 	uint32_t extent = 5u;

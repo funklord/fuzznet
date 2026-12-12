@@ -789,8 +789,10 @@ static inline uint32_t fzn_json_object_extent_at(situ_view_t view, uint32_t dept
 	if (depth >= 65u) {
 		return view.limit;	/* `[depth]`/`[limit]`: the rest (26.1127) */
 	}
+	uint8_t padded[1];
+
 	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 1u);
 	}
 	extent = situ_add_sat_u32(extent, (fzn_json_object_next_stride(view)));
 	extent = situ_add_sat_u32(extent, ((fzn_json_object_next_get(view) == 125u ? 1u : (fzn_json_object_body_as_members_extent_at(view, depth)))));
@@ -1917,8 +1919,10 @@ static inline uint32_t fzn_json_array_extent_at(situ_view_t view, uint32_t depth
 	if (depth >= 65u) {
 		return view.limit;	/* `[depth]`/`[limit]`: the rest (26.1127) */
 	}
+	uint8_t padded[1];
+
 	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 1u);
 	}
 	extent = situ_add_sat_u32(extent, (fzn_json_array_next_stride(view)));
 	extent = situ_add_sat_u32(extent, ((fzn_json_array_next_get(view) == 93u ? 1u : (fzn_json_array_body_as_elements_extent_at(view, depth)))));
@@ -2218,8 +2222,10 @@ static inline int fzn_json_text_chars_eq(situ_view_t view, const uint8_t *other,
  */
 static inline uint32_t fzn_json_text_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 1u;

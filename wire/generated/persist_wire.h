@@ -896,8 +896,10 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_vote_body_hops_at(situ_vie
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_vote_body_extent(situ_view_t view)
 {
+	uint8_t padded[243];
+
 	if (!situ_in_bounds(view, 0u, 243u)) {
-		return 243u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 243u);
 	}
 
 	uint32_t extent = 243u;
@@ -1481,8 +1483,10 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_roster_body_hops_at(situ_v
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_roster_body_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 158u)) {
-		return 158u;	/* the lengths below are not here to read */
+	uint8_t padded[179];
+
+	if (!situ_in_bounds(view, 0u, 179u)) {
+		view = situ_view_padded(view, padded, 179u);
 	}
 
 	uint32_t extent = 158u;
@@ -1731,8 +1735,10 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_succession_body_hops_at(si
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_succession_body_extent(situ_view_t view)
 {
+	uint8_t padded[195];
+
 	if (!situ_in_bounds(view, 0u, 195u)) {
-		return 195u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 195u);
 	}
 
 	uint32_t extent = 195u;
@@ -1960,8 +1966,10 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_admin_confirm_body_hops_at
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_admin_confirm_body_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 131u)) {
-		return 131u;	/* the lengths below are not here to read */
+	uint8_t padded[179];
+
+	if (!situ_in_bounds(view, 0u, 179u)) {
+		view = situ_view_padded(view, padded, 179u);
 	}
 
 	uint32_t extent = 131u;
@@ -2118,8 +2126,10 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_own_admin_body_hops_at(sit
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_own_admin_body_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[180];
+
+	if (!situ_in_bounds(view, 0u, 180u)) {
+		view = situ_view_padded(view, padded, 180u);
 	}
 
 	uint32_t extent = 1u;
@@ -2302,8 +2312,10 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_node_peer_body_hops_at(sit
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_node_peer_body_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 97u)) {
-		return 97u;	/* the lengths below are not here to read */
+	uint8_t padded[179];
+
+	if (!situ_in_bounds(view, 0u, 179u)) {
+		view = situ_view_padded(view, padded, 179u);
 	}
 
 	uint32_t extent = 97u;
@@ -2786,8 +2798,10 @@ static inline situ_err_t fzn_persist_wire_fzn_persist_note_purge_body_asked_at(s
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_note_purge_body_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 17u)) {
-		return 17u;	/* the lengths below are not here to read */
+	uint8_t padded[33];
+
+	if (!situ_in_bounds(view, 0u, 33u)) {
+		view = situ_view_padded(view, padded, 33u);
 	}
 
 	uint32_t extent = 17u;
@@ -3041,8 +3055,10 @@ static inline void fzn_persist_wire_fzn_persist_contact_body_added_at_set(situ_v
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_contact_body_extent(situ_view_t view)
 {
+	uint8_t padded[9];
+
 	if (!situ_in_bounds(view, 0u, 9u)) {
-		return 9u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 9u);
 	}
 
 	uint32_t extent = 9u;
@@ -3467,8 +3483,10 @@ static inline void fzn_persist_wire_fzn_persist_received_share_body_accepted_at_
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_received_share_body_extent(situ_view_t view)
 {
+	uint8_t padded[11];
+
 	if (!situ_in_bounds(view, 0u, 11u)) {
-		return 11u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 11u);
 	}
 
 	uint32_t extent = 11u;
@@ -3657,8 +3675,10 @@ static inline void fzn_persist_wire_fzn_persist_log_rule_body_added_at_set(situ_
  */
 static inline uint32_t fzn_persist_wire_fzn_persist_log_rule_body_extent(situ_view_t view)
 {
+	uint8_t padded[9];
+
 	if (!situ_in_bounds(view, 0u, 9u)) {
-		return 9u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 9u);
 	}
 
 	uint32_t extent = 9u;

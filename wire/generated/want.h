@@ -201,8 +201,10 @@ static inline situ_err_t fzn_want_pieces_ranges_at(situ_view_t view, uint32_t in
  */
 static inline uint32_t fzn_want_pieces_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 5u)) {
-		return 5u;	/* the lengths below are not here to read */
+	uint8_t padded[9];
+
+	if (!situ_in_bounds(view, 0u, 9u)) {
+		view = situ_view_padded(view, padded, 9u);
 	}
 
 	uint32_t extent = 5u;

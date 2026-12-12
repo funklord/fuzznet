@@ -488,8 +488,10 @@ static inline uint8_t *fzn_files_local_share_to_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_files_local_share_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 34u)) {
-		return 34u;	/* the lengths below are not here to read */
+	uint8_t padded[35];
+
+	if (!situ_in_bounds(view, 0u, 35u)) {
+		view = situ_view_padded(view, padded, 35u);
 	}
 
 	uint32_t extent = 34u;
@@ -705,8 +707,10 @@ static inline uint8_t *fzn_files_local_catalog_add_value_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_files_local_catalog_add_extent(situ_view_t view)
 {
+	uint8_t padded[35];
+
 	if (!situ_in_bounds(view, 0u, 35u)) {
-		return 35u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 35u);
 	}
 
 	uint32_t extent = 35u;
@@ -2752,8 +2756,10 @@ static inline uint32_t fzn_files_local_music_row_walked(situ_view_t view, uint32
  */
 static inline uint32_t fzn_files_local_music_row_extent(situ_view_t view)
 {
+	uint8_t padded[71];
+
 	if (!situ_in_bounds(view, 0u, 71u)) {
-		return 71u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 71u);
 	}
 
 	uint32_t extent = 71u;
@@ -3655,8 +3661,10 @@ static inline uint32_t fzn_files_local_photo_row_walked(situ_view_t view, uint32
  */
 static inline uint32_t fzn_files_local_photo_row_extent(situ_view_t view)
 {
+	uint8_t padded[73];
+
 	if (!situ_in_bounds(view, 0u, 73u)) {
-		return 73u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 73u);
 	}
 
 	uint32_t extent = 73u;
@@ -3887,8 +3895,10 @@ static inline uint8_t *fzn_files_local_share_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_files_local_share_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 34u)) {
-		return 34u;	/* the lengths below are not here to read */
+	uint8_t padded[35];
+
+	if (!situ_in_bounds(view, 0u, 35u)) {
+		view = situ_view_padded(view, padded, 35u);
 	}
 
 	uint32_t extent = 34u;
@@ -4177,8 +4187,10 @@ static inline uint8_t *fzn_files_local_library_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_files_local_library_row_extent(situ_view_t view)
 {
+	uint8_t padded[55];
+
 	if (!situ_in_bounds(view, 0u, 55u)) {
-		return 55u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 55u);
 	}
 
 	uint32_t extent = 55u;

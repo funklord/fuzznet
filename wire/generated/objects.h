@@ -171,8 +171,10 @@ static inline uint8_t *fzn_objects_named_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_objects_named_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 1u;
@@ -387,8 +389,10 @@ static inline uint8_t *fzn_objects_add_allowed_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_objects_add_extent(situ_view_t view)
 {
+	uint8_t padded[2];
+
 	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 2u;
@@ -629,8 +633,10 @@ static inline uint8_t *fzn_objects_set_value_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_objects_set_extent(situ_view_t view)
 {
+	uint8_t padded[2];
+
 	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 2u;
@@ -1030,8 +1036,10 @@ static inline uint32_t fzn_objects_row_walked(situ_view_t view, uint32_t index)
  */
 static inline uint32_t fzn_objects_row_extent(situ_view_t view)
 {
+	uint8_t padded[43];
+
 	if (!situ_in_bounds(view, 0u, 43u)) {
-		return 43u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 43u);
 	}
 
 	uint32_t extent = 43u;

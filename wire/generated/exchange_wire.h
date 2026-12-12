@@ -618,8 +618,10 @@ static inline uint8_t *fzn_exchange_wire_fzn_exchange_record_record_ptr(situ_vie
  */
 static inline uint32_t fzn_exchange_wire_fzn_exchange_record_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[190];
+
+	if (!situ_in_bounds(view, 0u, 190u)) {
+		view = situ_view_padded(view, padded, 190u);
 	}
 
 	uint32_t extent = 2u;

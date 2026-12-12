@@ -177,8 +177,10 @@ static inline uint8_t *fzn_settings_local_value_ask_key_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_settings_local_value_ask_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 1u;
@@ -357,8 +359,10 @@ static inline uint8_t *fzn_settings_local_value_row_value_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_settings_local_value_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 4u)) {
-		return 4u;	/* the lengths below are not here to read */
+	uint8_t padded[5];
+
+	if (!situ_in_bounds(view, 0u, 5u)) {
+		view = situ_view_padded(view, padded, 5u);
 	}
 
 	uint32_t extent = 4u;
@@ -584,8 +588,10 @@ static inline uint8_t *fzn_settings_local_setting_ask_value_ptr(situ_view_t view
  */
 static inline uint32_t fzn_settings_local_setting_ask_extent(situ_view_t view)
 {
+	uint8_t padded[4];
+
 	if (!situ_in_bounds(view, 0u, 4u)) {
-		return 4u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 4u;
@@ -971,8 +977,10 @@ static inline uint32_t fzn_settings_local_fork_row_walked(situ_view_t view, uint
  */
 static inline uint32_t fzn_settings_local_fork_row_extent(situ_view_t view)
 {
+	uint8_t padded[44];
+
 	if (!situ_in_bounds(view, 0u, 44u)) {
-		return 44u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 44u);
 	}
 
 	uint32_t extent = 44u;
@@ -1234,8 +1242,10 @@ static inline uint8_t *fzn_settings_local_rule_row_rule_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_settings_local_rule_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
 	}
 
 	uint32_t extent = 2u;
@@ -1397,8 +1407,10 @@ static inline uint8_t *fzn_settings_local_rule_change_rule_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_settings_local_rule_change_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 3u)) {
-		return 3u;	/* the lengths below are not here to read */
+	uint8_t padded[4];
+
+	if (!situ_in_bounds(view, 0u, 4u)) {
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 3u;

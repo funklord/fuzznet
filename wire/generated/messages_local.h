@@ -435,8 +435,10 @@ static inline void fzn_messages_local_newest_row_call_seconds_set(situ_view_t vi
  */
 static inline uint32_t fzn_messages_local_newest_row_extent(situ_view_t view)
 {
+	uint8_t padded[51];
+
 	if (!situ_in_bounds(view, 0u, 51u)) {
-		return 51u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 51u);
 	}
 
 	uint32_t extent = 51u;
@@ -1102,8 +1104,10 @@ static inline uint32_t fzn_messages_local_line_row_walked(situ_view_t view, uint
  */
 static inline uint32_t fzn_messages_local_line_row_extent(situ_view_t view)
 {
+	uint8_t padded[74];
+
 	if (!situ_in_bounds(view, 0u, 74u)) {
-		return 74u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 74u);
 	}
 
 	uint32_t extent = 74u;
@@ -1411,8 +1415,10 @@ static inline uint8_t *fzn_messages_local_send_text_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_messages_local_send_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 83u)) {
-		return 83u;	/* the lengths below are not here to read */
+	uint8_t padded[84];
+
+	if (!situ_in_bounds(view, 0u, 84u)) {
+		view = situ_view_padded(view, padded, 84u);
 	}
 
 	uint32_t extent = 83u;

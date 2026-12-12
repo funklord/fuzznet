@@ -422,8 +422,10 @@ static inline uint8_t *fzn_gather_wire_fzn_gather_line_line_ptr(situ_view_t view
  */
 static inline uint32_t fzn_gather_wire_fzn_gather_line_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
 	}
 
 	uint32_t extent = 2u;
@@ -680,8 +682,10 @@ static inline uint8_t *fzn_gather_wire_fzn_gather_record_record_ptr(situ_view_t 
  */
 static inline uint32_t fzn_gather_wire_fzn_gather_record_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[57];
+
+	if (!situ_in_bounds(view, 0u, 57u)) {
+		view = situ_view_padded(view, padded, 57u);
 	}
 
 	uint32_t extent = 2u;

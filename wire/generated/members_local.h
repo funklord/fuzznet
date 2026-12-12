@@ -399,8 +399,10 @@ static inline uint8_t *fzn_members_local_granted_row_chain_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_members_local_granted_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[181];
+
+	if (!situ_in_bounds(view, 0u, 181u)) {
+		view = situ_view_padded(view, padded, 181u);
 	}
 
 	uint32_t extent = 2u;
@@ -556,8 +558,10 @@ static inline uint8_t *fzn_members_local_act_word_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_members_local_act_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 3u)) {
-		return 3u;	/* the lengths below are not here to read */
+	uint8_t padded[4];
+
+	if (!situ_in_bounds(view, 0u, 4u)) {
+		view = situ_view_padded(view, padded, 4u);
 	}
 
 	uint32_t extent = 3u;
@@ -824,8 +828,10 @@ static inline uint8_t *fzn_members_local_sibling_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_members_local_sibling_row_extent(situ_view_t view)
 {
+	uint8_t padded[45];
+
 	if (!situ_in_bounds(view, 0u, 45u)) {
-		return 45u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 45u);
 	}
 
 	uint32_t extent = 45u;
@@ -1113,8 +1119,10 @@ static inline void fzn_members_local_capability_row_expires_set(situ_view_t view
  */
 static inline uint32_t fzn_members_local_capability_row_extent(situ_view_t view)
 {
+	uint8_t padded[11];
+
 	if (!situ_in_bounds(view, 0u, 11u)) {
-		return 11u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 11u);
 	}
 
 	uint32_t extent = 11u;
@@ -1346,8 +1354,10 @@ static inline void fzn_members_local_grant_row_stands_set(situ_view_t view, uint
  */
 static inline uint32_t fzn_members_local_grant_row_extent(situ_view_t view)
 {
+	uint8_t padded[42];
+
 	if (!situ_in_bounds(view, 0u, 42u)) {
-		return 42u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 42u);
 	}
 
 	uint32_t extent = 42u;
@@ -1595,8 +1605,10 @@ static inline uint8_t *fzn_members_local_invite_row_code_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_members_local_invite_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 1u;
@@ -2109,8 +2121,10 @@ static inline uint8_t *fzn_members_local_rekey_row_state_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_members_local_rekey_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 65u)) {
-		return 65u;	/* the lengths below are not here to read */
+	uint8_t padded[66];
+
+	if (!situ_in_bounds(view, 0u, 66u)) {
+		view = situ_view_padded(view, padded, 66u);
 	}
 
 	uint32_t extent = 65u;
@@ -2407,8 +2421,10 @@ static inline uint32_t fzn_members_local_staged_row_walked(situ_view_t view, uin
  */
 static inline uint32_t fzn_members_local_staged_row_extent(situ_view_t view)
 {
+	uint8_t padded[5];
+
 	if (!situ_in_bounds(view, 0u, 5u)) {
-		return 5u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 5u);
 	}
 
 	uint32_t extent = 5u;
@@ -2625,8 +2641,10 @@ static inline uint8_t *fzn_members_local_preset_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_members_local_preset_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 2u)) {
-		return 2u;	/* the lengths below are not here to read */
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
 	}
 
 	uint32_t extent = 2u;
@@ -2929,8 +2947,10 @@ static inline void fzn_members_local_self_row_port_set(situ_view_t view, uint16_
  */
 static inline uint32_t fzn_members_local_self_row_extent(situ_view_t view)
 {
+	uint8_t padded[84];
+
 	if (!situ_in_bounds(view, 0u, 84u)) {
-		return 84u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 84u);
 	}
 
 	uint32_t extent = 84u;

@@ -643,8 +643,10 @@ static inline uint32_t fzn_notes_local_note_fields_walked(situ_view_t view, uint
  */
 static inline uint32_t fzn_notes_local_note_fields_extent(situ_view_t view)
 {
+	uint8_t padded[66];
+
 	if (!situ_in_bounds(view, 0u, 66u)) {
-		return 66u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 66u);
 	}
 
 	uint32_t extent = 66u;
@@ -866,8 +868,10 @@ static inline uint8_t *fzn_notes_local_add_title_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_add_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 35u)) {
-		return 35u;	/* the lengths below are not here to read */
+	uint8_t padded[36];
+
+	if (!situ_in_bounds(view, 0u, 36u)) {
+		view = situ_view_padded(view, padded, 36u);
 	}
 
 	uint32_t extent = 35u;
@@ -1086,8 +1090,10 @@ static inline uint8_t *fzn_notes_local_change_value_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_change_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 35u)) {
-		return 35u;	/* the lengths below are not here to read */
+	uint8_t padded[36];
+
+	if (!situ_in_bounds(view, 0u, 36u)) {
+		view = situ_view_padded(view, padded, 36u);
 	}
 
 	uint32_t extent = 35u;
@@ -1271,8 +1277,10 @@ static inline uint8_t *fzn_notes_local_item_text_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_item_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 37u)) {
-		return 37u;	/* the lengths below are not here to read */
+	uint8_t padded[38];
+
+	if (!situ_in_bounds(view, 0u, 38u)) {
+		view = situ_view_padded(view, padded, 38u);
 	}
 
 	uint32_t extent = 37u;
@@ -1451,8 +1459,10 @@ static inline uint8_t *fzn_notes_local_text_piece_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_text_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 42u)) {
-		return 42u;	/* the lengths below are not here to read */
+	uint8_t padded[43];
+
+	if (!situ_in_bounds(view, 0u, 43u)) {
+		view = situ_view_padded(view, padded, 43u);
 	}
 
 	uint32_t extent = 42u;
@@ -1646,8 +1656,10 @@ static inline uint8_t *fzn_notes_local_share_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_share_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 35u)) {
-		return 35u;	/* the lengths below are not here to read */
+	uint8_t padded[36];
+
+	if (!situ_in_bounds(view, 0u, 36u)) {
+		view = situ_view_padded(view, padded, 36u);
 	}
 
 	uint32_t extent = 35u;
@@ -1882,8 +1894,10 @@ static inline uint8_t *fzn_notes_local_attach_title_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_attach_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 105u)) {
-		return 105u;	/* the lengths below are not here to read */
+	uint8_t padded[106];
+
+	if (!situ_in_bounds(view, 0u, 106u)) {
+		view = situ_view_padded(view, padded, 106u);
 	}
 
 	uint32_t extent = 105u;
@@ -2037,8 +2051,10 @@ static inline uint8_t *fzn_notes_local_note_text_piece_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_note_text_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 6u)) {
-		return 6u;	/* the lengths below are not here to read */
+	uint8_t padded[7];
+
+	if (!situ_in_bounds(view, 0u, 7u)) {
+		view = situ_view_padded(view, padded, 7u);
 	}
 
 	uint32_t extent = 6u;
@@ -2230,8 +2246,10 @@ static inline uint8_t *fzn_notes_local_share_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_share_row_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 35u)) {
-		return 35u;	/* the lengths below are not here to read */
+	uint8_t padded[36];
+
+	if (!situ_in_bounds(view, 0u, 36u)) {
+		view = situ_view_padded(view, padded, 36u);
 	}
 
 	uint32_t extent = 35u;
@@ -2573,8 +2591,10 @@ static inline uint8_t *fzn_notes_local_note_row_labels_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_notes_local_note_row_extent(situ_view_t view)
 {
+	uint8_t padded[40];
+
 	if (!situ_in_bounds(view, 0u, 40u)) {
-		return 40u;	/* the lengths below are not here to read */
+		view = situ_view_padded(view, padded, 40u);
 	}
 
 	uint32_t extent = 40u;

@@ -295,8 +295,10 @@ static inline uint64_t fzn_permit_numeric_id_value(situ_view_t view)
  */
 static inline uint32_t fzn_permit_numeric_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[9];
+
+	if (!situ_in_bounds(view, 0u, 9u)) {
+		view = situ_view_padded(view, padded, 9u);
 	}
 
 	uint32_t extent = 1u;
@@ -882,8 +884,10 @@ static inline situ_err_t fzn_permit_group_target_who_view(situ_view_t view, situ
  */
 static inline uint32_t fzn_permit_group_target_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 1u)) {
-		return 1u;	/* the lengths below are not here to read */
+	uint8_t padded[2];
+
+	if (!situ_in_bounds(view, 0u, 2u)) {
+		view = situ_view_padded(view, padded, 2u);
 	}
 
 	uint32_t extent = 1u;
@@ -1375,8 +1379,10 @@ static inline int fzn_permit_local_grant_rights_eq(situ_view_t view, const uint8
  */
 static inline uint32_t fzn_permit_local_grant_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 6u)) {
-		return 6u;	/* the lengths below are not here to read */
+	uint8_t padded[7];
+
+	if (!situ_in_bounds(view, 0u, 7u)) {
+		view = situ_view_padded(view, padded, 7u);
 	}
 
 	uint32_t extent = 6u;
@@ -1665,8 +1671,10 @@ static inline int fzn_permit_group_grant_rights_eq(situ_view_t view, const uint8
  */
 static inline uint32_t fzn_permit_group_grant_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 6u)) {
-		return 6u;	/* the lengths below are not here to read */
+	uint8_t padded[7];
+
+	if (!situ_in_bounds(view, 0u, 7u)) {
+		view = situ_view_padded(view, padded, 7u);
 	}
 
 	uint32_t extent = 6u;
@@ -1955,8 +1963,10 @@ static inline int fzn_permit_user_grant_rights_eq(situ_view_t view, const uint8_
  */
 static inline uint32_t fzn_permit_user_grant_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 5u)) {
-		return 5u;	/* the lengths below are not here to read */
+	uint8_t padded[6];
+
+	if (!situ_in_bounds(view, 0u, 6u)) {
+		view = situ_view_padded(view, padded, 6u);
 	}
 
 	uint32_t extent = 5u;
@@ -2881,8 +2891,10 @@ static inline int fzn_permit_host_rule_key_eq(situ_view_t view, const uint8_t *o
  */
 static inline uint32_t fzn_permit_host_rule_extent(situ_view_t view)
 {
-	if (!situ_in_bounds(view, 0u, 5u)) {
-		return 5u;	/* the lengths below are not here to read */
+	uint8_t padded[6];
+
+	if (!situ_in_bounds(view, 0u, 6u)) {
+		view = situ_view_padded(view, padded, 6u);
 	}
 
 	uint32_t extent = 5u;
