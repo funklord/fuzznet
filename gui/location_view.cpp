@@ -151,7 +151,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * behind its settings. */
 	m_more = new QCheckBox(tr("More choices"), this);
 	m_choices = new QWidget(this);
-/* GPSD'S, by name: a phone's platform gives positions by itself, and a
+	/* GPSD'S, by name: a phone's platform gives positions by itself, and a
 	 * tick saying "keep this device's position" unticked beside "your
 	 * position is taken every 30 s" read as a contradiction. */
 	m_sample = new QCheckBox(tr("Read positions from gpsd"), m_choices);
