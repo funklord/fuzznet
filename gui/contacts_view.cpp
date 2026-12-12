@@ -198,7 +198,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	{
 		auto *box = new QVBoxLayout(m_requests_box);
 
-		box->setContentsMargins(0, 0, 0, 0);
+		box->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
 		box->addWidget(fzn_plain_label(tr("Waiting to become contacts"), m_requests_box));
 		box->addWidget(m_requests, 1);
 		box->addLayout(answer);
