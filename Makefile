@@ -2499,9 +2499,16 @@ endif
 # -- caught by AddressSanitizer as a stack-buffer-overflow in a suite that had
 # nothing to do with the change. Both gui variables expand to nothing when the
 # GUI is off, so this costs a build without it nothing.
+# EVERY OBJECT A RULE HERE COMPILES, its `.d` read back: the picture
+# decoders, the QR decoder's test and the README's screenshot were in no
+# list, so a header they include changed and they were linked as they were
+# -- the screenshot program, built 2026-11-26, crashed against the views of
+# 2026-12-12 until removed by hand (sec 1800).
 DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) \
        $(THORVG_OBJS:.o=.d) $(QR_DECODE_OBJS:.o=.d) \
-       $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d
+       $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d \
+       $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
+       $(BUILD_DIR)/gui/test/screenshot.d
 
 .PHONY: cites reasm-agree sticker-convert embedded livecheck-embedded livecheck-san check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
@@ -10447,6 +10454,7 @@ $(FLAGS_STAMP): flags-stamp-every-time
 	@mkdir -p $(@D)
 	@printf '%s\n' '$(subst ','\'',$(FLAGS_NOW))' > $@.new
 	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
-$(OBJS) $(TEST_OBJS) $(GUI_OBJS) $(GUI_TOBJ) $(THORVG_OBJS) $(QR_DECODE_OBJS) $(PROG_OBJS): $(FLAGS_STAMP)
+$(OBJS) $(TEST_OBJS) $(GUI_OBJS) $(GUI_TOBJ) $(THORVG_OBJS) $(QR_DECODE_OBJS) $(PROG_OBJS) \
+$(PNG_OBJS) $(JPEG_OBJS) $(BUILD_DIR)/qr/test/decode_test.o $(BUILD_DIR)/gui/test/screenshot.o: $(FLAGS_STAMP)
 
 -include $(DEPS)

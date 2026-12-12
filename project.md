@@ -89668,6 +89668,16 @@ and say what belongs in qtkit. Every view test was run with
   Fix the gate" -- a row read down a list is found by what it is, as the
   conversations list names the person before the line.
 
+- **Four objects whose dependencies make never read.** Retaking the
+  README's picture crashed: `gui/test/screenshot.o`, built 2026-11-26,
+  was linked against the views of today, because `gui/test/screenshot.cpp`
+  is in no source list and its `.d` was never `-include`d. Comparing the
+  `.d` files on disk with `DEPS` found three more: `term/png_decode`,
+  `term/jpeg_decode` and `qr/test/decode_test`. All four are in `DEPS` and
+  stamped on the flags now; a touched header rebuilds them (checked with
+  `make -n`). `wire/generated/call_vectors.d` is a leftover of 2026-11-13,
+  its rule compiling by a header wildcard.
+
 **Measured and left, as not this view's:**
 - **Buttons 25 px tall at 320 px in every other view.** The host makes
   them a finger's height: fuzzypickles' `fzp_touch_style`, a proxy style
