@@ -969,7 +969,7 @@ SABOTAGES = [
 	(
 		"photo-view-month-choice-dropped",
 		"gui/photo_view.cpp",
-		"\t\t\tif (!kept_month.isEmpty() && !again && month->text(0) == kept_month)\n",
+		"\t\t\tif (!kept_month.isEmpty() && !again && month->data(0, ROLE_MONTH).toString() == kept_month)\n",
 		"\t\t\tif (0)\n",
 		"a chosen month stays chosen across a refresh -- sec 1487",
 	),
@@ -2929,8 +2929,8 @@ SABOTAGES = [
 	(
 		"photo-view-refresh-unfolds",
 		"gui/photo_view.cpp",
-		"\t\tif (folded.contains(m_tree->topLevelItem(i)->text(0)))\n\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n",
-		"\t\tif (folded.contains(m_tree->topLevelItem(i)->text(0)))\n\t\t\t;\n",
+		"\t\tif (folded.contains(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString()))\n\t\t\tm_tree->topLevelItem(i)->setExpanded(false);\n",
+		"\t\tif (folded.contains(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString()))\n\t\t\t;\n",
 		"a refresh keeps a month of photographs folded -- sec 1736",
 	),
 	(
@@ -25395,8 +25395,8 @@ SABOTAGES = [
 	(
 		"typing-tit-for-tat",
 		"node/daemon.c",
-		"\t    || !group_owner_of(host, who, &own) || own || !contact_host(who, their_host))\n",
-		"\t    || !group_owner_of(host, who, &own) || own || !contact_host(who, their_host) || !typing_sends(who))\n",
+		"\tif (own)\n\t\treturn;\n\tif (!contact_host(who, their_host)) {\n",
+		"\tif (own || !typing_sends(who))\n\t\treturn;\n\tif (!contact_host(who, their_host)) {\n",
 		"live_typing f only: a user whose own typing is off is shown nobody else's -- sec 1785",
 	),
 	(
