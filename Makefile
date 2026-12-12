@@ -389,7 +389,7 @@ OBJS       = $(SRCS:%.c=$(BUILD_DIR)/%.o) $(GEN_OBJS)
 # Program sources: a main(), so neither a library object nor a test.
 # fuzznetd is the first executable this project builds (sec 300); the
 # C-source census names PROG_SRCS so a program is accounted for too.
-PROG_SRCS := node/fuzznetd.c node/test/ext_daemon.c net/bridge.c device/test/device_sim.c tool/fuzznet_main.c
+PROG_SRCS := node/fuzznetd.c node/test/ext_daemon.c net/bridge.c device/test/device_sim.c tool/fuzznet_main.c tool/duplicates_in.c
 PROG_OBJS := $(PROG_SRCS:%.c=$(BUILD_DIR)/%.o)
 
 # The objects fuzznetd and its runtime test both link: the node, the
@@ -2503,7 +2503,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) \
        $(THORVG_OBJS:.o=.d) $(QR_DECODE_OBJS:.o=.d) \
        $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d
 
-.PHONY: cites reasm-agree sticker-convert embedded livecheck-embedded livecheck-san check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install
+.PHONY: cites reasm-agree sticker-convert embedded livecheck-embedded livecheck-san check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -6235,6 +6235,15 @@ $(BUILD_DIR)/node/test/buckets_test: $(BUILD_DIR)/node/test/buckets_test.o \
 # the records kind of the buckets.
 # THE LIBRARY'S DUPLICATES, sec 1704: the trump order, and groups found from
 # made prints, 20,000 pictures among them. Pure: no decoder is called.
+# DUPLICATES OVER PLAIN FOLDERS, sec 1788: sec 1704's prints, finder and
+# trump order over trees no library holds, removing nothing. Its own program,
+# so the client archive's users do not link FFmpeg for it.
+$(BUILD_DIR)/fuzznet-duplicates: $(BUILD_DIR)/tool/duplicates_in.o $(BUILD_DIR)/node/duplicates.o \
+                                 $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/fingerprint.o \
+                                 $(BUILD_DIR)/media/decode.o $(MEDIA_TAGS_OBJS) $(JSON_WALK_OBJS) \
+                                 $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ $(MEDIA_DECODE_LIBS) -lm -o $@
 $(BUILD_DIR)/node/test/duplicates_test: $(BUILD_DIR)/node/test/duplicates_test.o $(BUILD_DIR)/node/duplicates.o \
                                        $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/fingerprint.o \
                                        $(JSON_WALK_OBJS) $(BUILD_DIR)/wire/generated/situ.o
@@ -8619,6 +8628,13 @@ install: $(HDRS)
 	done
 	@echo "installed `echo $(HDRS) $(if $(GUI_ON),$(GUI_HDRS)) | wc -w` header(s) under $(DESTDIR)$(PREFIX)/include/fuzznet"
 
+# THE PROGRAMS A PERSON RUNS, into $(PREFIX)/bin (sec 1788): `fuzznet`, the
+# node's command line, and `fuzznet-duplicates`. Not `install`, which puts the
+# headers a consumer vendoring this library compiles against.
+install-programs: $(BUILD_DIR)/fuzznet $(BUILD_DIR)/fuzznet-duplicates
+	install -d $(DESTDIR)$(PREFIX)/bin
+	install -m 0755 $(BUILD_DIR)/fuzznet $(BUILD_DIR)/fuzznet-duplicates $(DESTDIR)$(PREFIX)/bin/
+
 # What do the suites never execute? Measured rather than assumed.
 #
 # Reports lines AND branches taken both ways, because the second is the
@@ -8839,7 +8855,8 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
 # STATIC MEMORY PAST RAM AND SWAP IS REFUSED AT EXEC, sec 941, before anything can be
 # logged: a small machine, by default overcommit. What grows goes on the heap.
 FUZZNETD_BSS_MAX := 536870912
-livecheck: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet
+livecheck: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
+           $(BUILD_DIR)/fuzznet-duplicates
 ifeq ($(and $(FUZZNETD),$(RECORD_STORE_FILE_ON),$(LOG_FILE_ON),$(NOTES_ON),$(GROUPS_ON)),)
 	@echo "livecheck: SKIPPED -- it needs fuzznetd, the record store, log files, notes" \
 	      "and groups (its scripts use both to test others), and this build lacks one"
@@ -8905,6 +8922,7 @@ endif
 	@timeout 150 python3 tool/live_tags.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_sound.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_duplicates.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@timeout 300 python3 tool/live_duplicates_in.py $(BUILD_DIR)/fuzznet-duplicates
 	@timeout 150 python3 tool/live_face.py $(FUZZNETD)
 	@timeout 560 python3 tool/live_ext.py $(EXT_DAEMON)
 	@timeout 170 python3 tool/live_location.py $(FUZZNETD)
@@ -10312,7 +10330,7 @@ MONO_CLEAN := $(MONO_SRCS:%.c=$(BUILD_DIR)/%.o) $(MONO_SRCS:%.c=$(BUILD_DIR)/%.d
 # SOME build made, and the one before may have had the binding.
 PROG_CLEAN := $(PROG_OBJS) $(PROG_OBJS:.o=.d) $(BUILD_DIR)/fuzznetd \
               $(BUILD_DIR)/node/test/ext_daemon $(BUILD_DIR)/fuzznet-bridge \
-              $(BUILD_DIR)/device/test/device_sim $(BUILD_DIR)/fuzznet
+              $(BUILD_DIR)/device/test/device_sim $(BUILD_DIR)/fuzznet $(BUILD_DIR)/fuzznet-duplicates
 
 clean:
 	@# THE SANITIZER TREE, which `sancheck` keeps between runs so that an

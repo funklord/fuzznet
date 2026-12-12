@@ -89048,3 +89048,52 @@ everything before it read.
 
 **Tests:** `messages_test` (a reaction and an edit that came in listed and
 not counted; a line as long, plain, counted). Sabotage: two entries.
+
+## 1788. Duplicates over plain folders, nothing removed, 2026-12-12 {#duplicates-in}
+
+Status:  settled 2026-12-12
+Decides: duplicates-in
+
+**Asked by ~/claude's session for the holder** (2026-12-12): a laptop's
+media -- some 30,000 pictures, tunes and videos -- copied to the NAS to be
+sorted, its duplicates found by content against the holder's sorted
+folders, the best of each kept. Sec 1704 finds duplicates only among a
+node's library, which a copied tree is not, and the holder's rule there is
+that nothing belonging to something else is taken, even when it is a copy.
+
+**`fuzznet-duplicates [--keep-root DIR]... [--ignore-root DIR]... [--trump
+WORDS] [--jobs N] [--timeout S] DIR...`** (`tool/duplicates_in.c`): the
+trees walked, each file printed as the node prints its library's (a
+picture's 144 bits, a video's five, a tune's window), grouped by
+`fzn_duplicates_find` with sec 1704's trump order, and printed a group at
+a time: `keep` the copy that trumps, `remove` what could go with its bytes
+and `with` each sidecar of it (subtitles, a download's description and
+picture, an .nfo), `stays` what may not go and why; a `total` line last.
+**It removes nothing**: that is the person's, from its output.
+
+- **Never proposed**: a copy under a `--keep-root` (another's sorted
+  folders, matched against but left; where a copy outside trumps it, it
+  says so); a member of a set -- a tune of an album (two or more of a
+  folder sharing an album tag, or a folder with a .cue), an episode or a
+  part (SxxEyy, CD1, part 2, disc 3), an album's cover, a camera's DCIM;
+  and a file a playlist in the trees names.
+- **Not looked at**: an `--ignore-root` (the holder: a match only in an
+  older backup does not count, for now); a folder whose name starts with a
+  dot, `thumbnails`, `VIDEO_TS`; .ts segments; a picture under 160 by 160,
+  an icon's or a thumbnail's, its size from the tags or a PNG's, GIF's or
+  BMP's header.
+- **Each file read by a child**, as the node reads its library's: CPU and
+  wall time bounded by `--timeout`, 2 GiB of address space, no core, so a
+  file that crashes or hangs FFmpeg is passed over, said on stderr. `--jobs`
+  at a time, 4 by default. A tune's length from its tags spares decoding
+  past the print's two minutes.
+- **Its own program**, not a `fuzznet` verb: the client archive's users
+  would otherwise link FFmpeg for it. **`make install-programs`** puts it
+  and `fuzznet` in `$(PREFIX)/bin`; `install` stays the headers'.
+
+**Tests:** `live_duplicates_in` in `livecheck` (ffmpeg-made copies: a PNG
+trumping its JPEG, an icon in no group; a FLAC trumping its MP3s, the kept
+root's staying and saying so, the playlist's staying; an album's tunes
+staying under a loose copy that trumps them; a film's copy proposed with
+its subtitle, an episode never; an ignored root unseen; every file still
+there after). Sabotage: six entries.
