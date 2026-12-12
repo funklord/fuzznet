@@ -85,7 +85,7 @@ static size_t big_page(const char *line, char *reply, size_t cap)
 
 /* DRAFTS AND MUTES, sec 1766: what waits to be sent to bob and how long dan's
  * is, and whether bob and the family are muted. */
-static int drafts_wait, bob_muted, many_muted, bob_typing;
+static int drafts_wait, bob_muted, many_muted, bob_typing, family_typing;
 
 static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 {
@@ -108,6 +108,8 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
 	/* BOB TYPING, sec 1785. */
+	if (!strcmp(line, "list typing groups 0"))
+		return family_typing ? (size_t)snprintf(reply, cap, "ok 1 0 " FAMILY "\n") : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list typing 0"))
 		return bob_typing ? (size_t)snprintf(reply, cap, "ok 1 0 " BOB "\n") : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list muted 0"))
@@ -317,6 +319,12 @@ int main(int argc, char **argv)
 	              && v.shown().value(2) == "  dan -- Draft",
 	      "bob typing was not said on his row, or said on another");
 	bob_typing = 0;
+	/* SOMEBODY TYPING IN family, sec 1796: said on the group's row. */
+	family_typing = 1;
+	CHECK(v.refresh() && v.shown().value(4) == "  family -- typing... -- 23:48"
+	              && !v.shown().value(1).contains("typing"),
+	      "somebody typing in family was not said on its row, or said on another");
+	family_typing = 0;
 	drafts_wait = 0;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- see you at 8 -- 23:50 (2 unread)",
 	      "a draft sent or let go was still shown");

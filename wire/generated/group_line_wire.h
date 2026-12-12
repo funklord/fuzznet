@@ -263,6 +263,242 @@ situ_err_t fzn_group_line_wire_fzn_group_line_check(situ_view_t view, uint32_t *
 #define FZN_GROUP_LINE_WIRE_FZN_GROUP_LINE_TEXT_CHECK 2u
 #define FZN_GROUP_LINE_WIRE_FZN_GROUP_LINE_TAG_CHECK 3u
 
+/* ---- struct fzn_group_typing_word ---- */
+
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_FIXED 168u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_MIN   168u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_MAX   168u
+
+/* INVALIDATION: nothing invalidates a fzn_group_typing_word view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_group_line_wire_fzn_group_typing_word_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_FIXED, out);
+}
+
+/** fzn_group_typing_word.line : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(168) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_LINE_COUNT 168u
+static inline uint8_t *fzn_group_line_wire_fzn_group_typing_word_line_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `fzn_group_typing_word` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_group_line_wire_fzn_group_typing_word_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_FIXED;
+	return have >= FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_group_line_wire_fzn_group_typing_word_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_group_line_wire_fzn_group_typing_word_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct fzn_group_typing ---- */
+
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SIZE_MIN   35u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SIZE_MAX   10787u
+
+/* INVALIDATION: a fzn_group_typing view, and every view derived from
+ * it, is invalidated by writing `count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_group_line_wire_fzn_group_typing_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_CMD_VALUE_MIN 13u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_CMD_VALUE_MAX 13u
+
+/** fzn_group_typing.cmd : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_line_wire_fzn_group_typing_cmd_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_group_line_wire_fzn_group_typing_cmd_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_group_line_wire_fzn_group_typing_cmd_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SUBCMD_VALUE_MIN 70u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SUBCMD_VALUE_MAX 70u
+
+/** fzn_group_typing.subcmd : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_line_wire_fzn_group_typing_subcmd_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_group_line_wire_fzn_group_typing_subcmd_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_group_line_wire_fzn_group_typing_subcmd_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_group_typing.group : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_GROUP_COUNT 32u
+static inline uint8_t *fzn_group_line_wire_fzn_group_typing_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_COUNT_VALUE_MAX 64u
+
+/** fzn_group_typing.count : u8  at AbsoluteStatic(0x22)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_line_wire_fzn_group_typing_count_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[34u]);
+}
+static inline uint8_t *fzn_group_line_wire_fzn_group_typing_count_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 34u);
+}
+/* No plain setter: `count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_group_line_wire_fzn_group_typing_count_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_group_typing.words : fzn_group_typing_word  at AbsoluteStatic(0x23)
+ * size=Bounded(0, 10752) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_group_line_wire_fzn_group_typing_words_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u]));
+}
+static inline situ_err_t fzn_group_line_wire_fzn_group_typing_words_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_FIXED;
+	const uint32_t base   = 35u;
+
+	if (index >= fzn_group_line_wire_fzn_group_typing_words_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, base + index * stride, stride, out);
+}
+
+/** How many bytes a whole `fzn_group_typing` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_group_line_wire_fzn_group_typing_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 35u;
+	uint32_t pos = 35u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_group_typing.words: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[34u])), 168u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_group_line_wire_fzn_group_typing_count_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[34u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_group_line_wire_fzn_group_typing_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_group_line_wire_fzn_group_typing_check(situ_view_t view, uint32_t *which);
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_CMD_CHECK 0u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SUBCMD_CHECK 1u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_COUNT_CHECK 2u
+#define FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORDS_CHECK 3u
+
 #ifdef __cplusplus
 }
 #endif

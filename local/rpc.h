@@ -1317,6 +1317,21 @@ int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *co
 int fzn_rpc_typing(fzn_rpc_t *c, const uint8_t key[32], int typing, int *sent);
 int fzn_rpc_typing_list(fzn_rpc_t *c, uint8_t (*keys)[32], size_t cap, size_t *count);
 /*
+ * A GROUP'S TYPING, sec 1796: `fzn_rpc_typing_group` tells the members of the
+ * group whose id is `group`, as `fzn_rpc_typing` tells a contact; `*sent` 0
+ * when this user's choice says not to, or the group has more members than
+ * FZN_RPC_TYPING_GROUP_MAX, which are neither told nor shown. The word rides
+ * the group's line rounds, a few seconds a hop. `fzn_rpc_typing_group_list`
+ * names each member typing in it now, this user's own devices left out.
+ */
+#define FZN_RPC_TYPING_GROUP_MAX 50u
+int fzn_rpc_typing_group(fzn_rpc_t *c, const uint8_t group[32], int typing, int *sent);
+int fzn_rpc_typing_group_list(fzn_rpc_t *c, const uint8_t group[32], uint8_t (*keys)[32], size_t cap,
+                              size_t *count);
+/* Each group somebody is typing in now, its id into `ids`: one ask for a
+ * list of conversations, however many groups there are. */
+int fzn_rpc_typing_groups_list(fzn_rpc_t *c, uint8_t (*ids)[32], size_t cap, size_t *count);
+/*
  * Hosts whose fuzznet is too old or too new to talk to this node's (sec
  * 1759's `list version`): `*speaks` the generation of frames this node
  * speaks, and a row a host with its own, 0 for one from before they were

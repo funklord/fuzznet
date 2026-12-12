@@ -127,7 +127,7 @@ static int lines_before_refused = -1;
 /* TYPING, sec 1785: the contacts listed with bob's key, what the view told the
  * node of this user's typing, whether bob is typing, and whether this user's
  * own message/typing is off. */
-static int typing_contacts, bob_typing, typing_off;
+static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 static QStringList typing_said;
 /* WHAT IS SENT OF A PICTURE, sec 1773: the bytes a put was given, from where. */
 static int sends_to_look_at, pictures_whole;
@@ -525,6 +525,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		typing_said << QString::fromUtf8(line);
 		return (size_t)snprintf(reply, cap, typing_off ? "ok off\n" : "ok said\n");
 	}
+	/* A GROUP'S TYPING, sec 1796: bob a member of family. */
+	if (!strcmp(line, "get identity") && typing_contacts)
+		return (size_t)snprintf(reply, cap, "ok 5e1f000000000000000000000000000000000000000000000000000000000005 "
+		                                    "5e1f000000000000000000000000000000000000000000000000000000000005\n");
+	if (!strcmp(line, "get group family member 0") && typing_contacts)
+		return (size_t)snprintf(reply, cap, "ok 1 0 *bob\n");
+	if (!strcmp(line, "list typing @" GROUP_ID " 0"))
+		return (size_t)snprintf(reply, cap, group_bob_typing ? "ok 1 0 " BOB "\n" : "ok 0 0\n");
 	if (!strcmp(line, "list typing 0"))
 		return (size_t)snprintf(reply, cap, bob_typing ? "ok 2 0 " ID1 ID1 " " BOB "\n" : "ok 0 0\n");
 	if (!strcmp(line, "list contact 0") && forwarding)
@@ -2110,6 +2118,23 @@ int main(int argc, char **argv)
 		bob_typing = 0;
 		f.typing_event("x");
 		CHECK(f.typing_shown().isEmpty(), "bob was shown typing once he was not");
+		/* IN A GROUP, sec 1796: told by the group's id, and its members typing
+		 * shown by their names. */
+		const QString to_family = "add typing @" GROUP_ID, family_stopped = "add typing @" GROUP_ID " stopped";
+		CHECK(f.open("@family"), "family's conversation did not open");
+		f.set_text(QString());
+		typing_said.clear();
+		line->insertPlainText("h");
+		line->insertPlainText("i");
+		CHECK(typing_said == QStringList({ to_family }) && f.typing_told(),
+		      "the group was not told once as the words began");
+		line->clear();
+		CHECK(typing_said == QStringList({ to_family, family_stopped }), "the group was not told it stopped");
+		group_bob_typing = 1;
+		f.typing_event("x");
+		CHECK(f.typing_shown() == "bob is typing...", "bob typing in the group was not shown by his name");
+		CHECK(f.open("bob") && f.typing_shown().isEmpty(), "bob typing in the group was shown in his own conversation");
+		group_bob_typing = 0;
 		typing_contacts = 0;
 	}
 

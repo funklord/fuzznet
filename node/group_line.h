@@ -92,4 +92,99 @@ fzn_group_line_err_t fzn_group_line_open(const uint8_t *bytes, size_t len,
  * otherwise. */
 fzn_group_line_err_t fzn_group_line_admit(const fzn_group_t *g, const fzn_group_line_t *line);
 
+/* ---- A GROUP'S TYPING, sec 1796 ------------------------------------------
+ *
+ * A MEMBER TYPING is told to the group as a WORD: a group line whose text
+ * is one byte, 1 typing or 0 stopped, sealed as any line is, so it opens
+ * only to members and its host is one the log lists for its sender. It is
+ * never filed. Member hosts pass the words they hold to each other in a
+ * line round's talk, GROUPS TYPING (`node/group_line_wire.situ`), and a
+ * host hearing a word new to it starts a round, so a word goes a hop in
+ * seconds. Each host holds a word FZN_GROUP_TYPING_HEARD_MS from when it
+ * heard it, then remembers only its time until FZN_GROUP_TYPING_KEPT_MS,
+ * so a word coming round again is not taken as new; one written more than
+ * FZN_GROUP_TYPING_OLD_MS ago is not taken at all. Only a group of at most
+ * FZN_GROUP_TYPING_MEMBERS_MAX members is told -- the holder, 2026-12-12. */
+#define FZN_GROUP_TYPING_WORD_LEN                                                           \
+	(FZN_GROUP_LINE_HEAD_LEN + FZN_AEAD_NONCE_LEN + 2u + 1u + FZN_AEAD_TAG_LEN)
+#define FZN_GROUP_TYPING_WORDS_MAX 64u
+#define FZN_GROUP_TYPING_MEMBERS_MAX 50u
+#define FZN_GROUP_TYPING_HEARD_MS 15000u
+#define FZN_GROUP_TYPING_OLD_MS 60000u
+#define FZN_GROUP_TYPING_KEPT_MS 120000u
+#define FZN_GROUP_TYPING_HEAD_LEN (2u + FZN_GROUP_ID_LEN + 1u)
+#define FZN_GROUP_TYPING_MAX                                                                \
+	(FZN_GROUP_TYPING_HEAD_LEN + FZN_GROUP_TYPING_WORDS_MAX * FZN_GROUP_TYPING_WORD_LEN)
+/* How many words a table holds and remembers at most, against a flood. */
+#define FZN_GROUP_TYPING_HELD_MAX 65536u
+
+/* GROUPS TYPING for `group`: `n` words of FZN_GROUP_TYPING_WORD_LEN, one
+ * after another in `words`, at most FZN_GROUP_TYPING_WORDS_MAX. Its length,
+ * or 0 when it does not fit `cap` or a word is not a line's shape. */
+size_t fzn_group_typing_write(const uint8_t group[FZN_GROUP_ID_LEN], const uint8_t *words, size_t n,
+                              uint8_t *out, size_t cap);
+
+/* READ GROUPS TYPING, exactly its length: the group, and `*words` pointing
+ * at `*n` words in `bytes`. 1, or 0 for anything else. */
+int fzn_group_typing_read(const uint8_t *bytes, size_t len, uint8_t group[FZN_GROUP_ID_LEN],
+                          const uint8_t **words, size_t *n);
+
+/* WHETHER an opened line is a typing word: its text one byte, 0 or 1. */
+int fzn_group_typing_is_word(const fzn_group_line_t *line);
+
+typedef struct fzn_group_typing_held {
+	uint8_t group[FZN_GROUP_ID_LEN];
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t sender[FZN_PUBKEY_LEN];
+	uint64_t stime;    /* the sender's time, which only grows */
+	uint64_t heard_ms; /* this host's, when it took the word */
+	int typing;
+	int lapsed; /* its HEARD_MS ran out, and the sweep has seen it */
+	uint8_t word[FZN_GROUP_TYPING_WORD_LEN];
+} fzn_group_typing_held_t;
+
+typedef struct fzn_group_typing_table {
+	fzn_group_typing_held_t *held;
+	size_t n, cap;
+} fzn_group_typing_table_t;
+
+void fzn_group_typing_free(fzn_group_typing_table_t *t);
+
+/* TAKE the word `word`, opened into `line` and admitted by the caller, heard
+ * at `now_ms`: 1 when it is new here, for the caller to pass on; 0 when it
+ * is not a word, is older than one held from its host, is too old, or there
+ * is no room. `*changed`, when not NULL, is set when whether its sender is
+ * shown typing in the group changed. */
+int fzn_group_typing_take(fzn_group_typing_table_t *t, const fzn_group_line_t *line,
+                          const uint8_t *word, uint64_t now_ms, int *changed);
+
+/* A LINE CAME from `sender` in `group`: its typing there is over. 1 when it
+ * had been shown typing. */
+int fzn_group_typing_drop(fzn_group_typing_table_t *t, const uint8_t group[FZN_GROUP_ID_LEN],
+                          const uint8_t sender[FZN_PUBKEY_LEN], uint64_t now_ms);
+
+/* FORGET what is past FZN_GROUP_TYPING_KEPT_MS, and call `told` once for
+ * each group and sender no longer shown typing since the last sweep: a
+ * word whose FZN_GROUP_TYPING_HEARD_MS ran out. */
+void fzn_group_typing_sweep(fzn_group_typing_table_t *t, uint64_t now_ms,
+                            void (*told)(void *ctx, const uint8_t *group, const uint8_t *sender),
+                            void *ctx);
+
+/* THE WORDS HELD for `group` still to pass on, those whose host is
+ * `except_host` left out when it is not NULL, into `out` (room for `cap`
+ * words). How many. */
+size_t fzn_group_typing_words(const fzn_group_typing_table_t *t, const uint8_t group[FZN_GROUP_ID_LEN],
+                              const uint8_t *except_host, uint64_t now_ms, uint8_t *out, size_t cap);
+
+/* THE GROUPS somebody but `except_sender` is typing in now, each once, into
+ * `out`, room for `cap`. How many in all. */
+size_t fzn_group_typing_groups(const fzn_group_typing_table_t *t, const uint8_t *except_sender,
+                               uint64_t now_ms, uint8_t (*out)[FZN_GROUP_ID_LEN], size_t cap);
+
+/* WHO IS TYPING in `group` now, each sender once, `except_sender` left out
+ * when not NULL: into `out`, room for `cap`. How many in all. */
+size_t fzn_group_typing_who(const fzn_group_typing_table_t *t, const uint8_t group[FZN_GROUP_ID_LEN],
+                            const uint8_t *except_sender, uint64_t now_ms, uint8_t (*out)[FZN_PUBKEY_LEN],
+                            size_t cap);
+
 #endif /* FZN_NODE_GROUP_LINE_H */

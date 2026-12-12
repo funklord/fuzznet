@@ -577,6 +577,125 @@ static void test_acts_a_fork_dropped_come_back(void)
 	test_now = 5000u;
 }
 
+/* A GROUP'S TYPING, sec 1796: a word is a sealed one-byte line, carried in
+ * GROUPS TYPING, held HEARD_MS from when it was heard, a host's newest
+ * only, and remembered past that so it coming round again is no news. */
+static void told_count(void *ctx, const uint8_t *group, const uint8_t *sender)
+{
+	(void)group;
+	(void)sender;
+	(*(size_t *)ctx)++;
+}
+
+static void test_typing_words_ride_and_lapse(void)
+{
+	static fzn_group_typing_table_t t;
+	static fzn_group_line_t line, got;
+	static uint8_t words[3u * FZN_GROUP_TYPING_WORD_LEN], msg[FZN_GROUP_TYPING_MAX];
+	uint8_t secret[FZN_GROUP_SECRET_LEN], group[FZN_GROUP_ID_LEN], who[4][FZN_PUBKEY_LEN];
+	const uint8_t *read_words = NULL;
+	size_t len = 0, n = 0, told = 0;
+	int changed = 0;
+
+	memset(secret, 0x5e, sizeof(secret));
+	memset(&line, 0, sizeof(line));
+	memset(line.group, 0x47, FZN_GROUP_ID_LEN);
+	line.epoch = 3u;
+	memset(line.sender, 0xa1, FZN_PUBKEY_LEN);
+	memset(line.host, 0xa2, FZN_PUBKEY_LEN);
+	line.stime = 100000u;
+	line.text[0] = 1u;
+	line.text_len = 1u;
+	CHECK(fzn_group_line_seal(&line, secret, &HASH, &AEAD, &RNG, words, sizeof(words), &len)
+	              == FZN_GROUP_LINE_OK && len == FZN_GROUP_TYPING_WORD_LEN,
+	      "a typing word is not a one-byte line's fixed length");
+	CHECK(fzn_group_line_open(words, len, secret, &HASH, &AEAD, &got) == FZN_GROUP_LINE_OK
+	              && fzn_group_typing_is_word(&got),
+	      "a sealed typing word did not open as one");
+	/* THE MESSAGE, both ways, and nothing else read as it. */
+	len = fzn_group_typing_write(line.group, words, 1u, msg, sizeof(msg));
+	CHECK(len == FZN_GROUP_TYPING_HEAD_LEN + FZN_GROUP_TYPING_WORD_LEN
+	              && fzn_group_typing_read(msg, len, group, &read_words, &n) && n == 1u
+	              && memcmp(group, line.group, FZN_GROUP_ID_LEN) == 0
+	              && memcmp(read_words, words, FZN_GROUP_TYPING_WORD_LEN) == 0,
+	      "GROUPS TYPING did not read back");
+	CHECK(!fzn_group_typing_read(msg, len - 1u, group, &read_words, &n)
+	              && !fzn_group_typing_read(msg, len + 0u - FZN_GROUP_TYPING_WORD_LEN, group,
+	                                        &read_words, &n),
+	      "GROUPS TYPING a byte short, or counting a word it lacks, was read");
+	CHECK(!fzn_group_typing_read(msg, len + 1u, group, &read_words, &n), "GROUPS TYPING with a byte after it was read");
+	msg[1] = 42u; /* GROUPS LINES */
+	CHECK(!fzn_group_typing_read(msg, len, group, &read_words, &n), "another SUBCMD read as typing");
+	CHECK(fzn_group_typing_write(line.group, words, FZN_GROUP_TYPING_WORDS_MAX + 1u, msg, sizeof(msg)) == 0u,
+	      "more words than a message holds were written");
+	/* TAKEN, SHOWN, PASSED ON. */
+	CHECK(fzn_group_typing_take(&t, &got, words, 100500u, &changed) == 1 && changed,
+	      "a new word was not taken, or not shown");
+	CHECK(fzn_group_typing_who(&t, line.group, NULL, 100500u, who, 4u) == 1u
+	              && memcmp(who[0], line.sender, FZN_PUBKEY_LEN) == 0,
+	      "the typing member was not listed");
+	CHECK(fzn_group_typing_who(&t, line.group, line.sender, 100500u, who, 4u) == 0u,
+	      "this user's own typing was listed to it");
+	CHECK(fzn_group_typing_words(&t, line.group, NULL, 100500u, words + FZN_GROUP_TYPING_WORD_LEN, 2u) == 1u
+	              && fzn_group_typing_words(&t, line.group, line.host, 100500u, NULL, 2u) == 0u,
+	      "a held word was not passed on, or was passed back to its own host");
+	/* THE SAME WORD AGAIN, or one older: no news. */
+	CHECK(fzn_group_typing_take(&t, &got, words, 101000u, &changed) == 0 && !changed,
+	      "a word come round again was taken as news");
+	/* STOPPED, from the same host: news, and no longer shown. */
+	got.stime = 103000u;
+	got.text[0] = 0u;
+	CHECK(fzn_group_typing_take(&t, &got, words, 103000u, &changed) == 1 && changed
+	              && fzn_group_typing_who(&t, line.group, NULL, 103000u, NULL, 0u) == 0u
+	              && fzn_group_typing_words(&t, line.group, NULL, 103000u, NULL, 4u) == 1u,
+	      "a stop did not end the showing, or was not passed on");
+	/* TYPING AGAIN, and lapsing after HEARD_MS: told once, then forgotten
+	 * only after KEPT_MS -- a word coming round in between is no news. */
+	got.stime = 104000u;
+	got.text[0] = 1u;
+	(void)fzn_group_typing_take(&t, &got, words, 104000u, &changed);
+	fzn_group_typing_sweep(&t, 104000u + FZN_GROUP_TYPING_HEARD_MS - 1u, told_count, &told);
+	CHECK(told == 0u && fzn_group_typing_who(&t, line.group, NULL, 104000u + FZN_GROUP_TYPING_HEARD_MS - 1u,
+	                                          NULL, 0u) == 1u,
+	      "a word lapsed before its time");
+	fzn_group_typing_sweep(&t, 104000u + FZN_GROUP_TYPING_HEARD_MS, told_count, &told);
+	fzn_group_typing_sweep(&t, 104000u + FZN_GROUP_TYPING_HEARD_MS + 1u, told_count, &told);
+	CHECK(told == 1u && fzn_group_typing_who(&t, line.group, NULL, 104000u + FZN_GROUP_TYPING_HEARD_MS,
+	                                          NULL, 0u) == 0u
+	              && fzn_group_typing_words(&t, line.group, NULL, 104000u + FZN_GROUP_TYPING_HEARD_MS, NULL, 4u) == 0u,
+	      "a lapsed word was not told once, or was still shown or passed on");
+	CHECK(fzn_group_typing_take(&t, &got, words, 104000u + FZN_GROUP_TYPING_HEARD_MS + 5u, &changed) == 0,
+	      "a lapsed word coming round again was taken as news");
+	fzn_group_typing_sweep(&t, 104000u + FZN_GROUP_TYPING_KEPT_MS, NULL, NULL);
+	CHECK(t.n == 0u, "a word was remembered past KEPT_MS");
+	/* TOO OLD to take at all; and a line from its sender ends it. */
+	CHECK(fzn_group_typing_take(&t, &got, words, got.stime + FZN_GROUP_TYPING_OLD_MS + 1u, NULL) == 0,
+	      "a word written past OLD_MS ago was taken");
+	got.stime = 300000u;
+	(void)fzn_group_typing_take(&t, &got, words, 300000u, NULL);
+	CHECK(fzn_group_typing_drop(&t, line.group, line.sender, 300100u) == 1
+	              && fzn_group_typing_who(&t, line.group, NULL, 300100u, NULL, 0u) == 0u
+	              && fzn_group_typing_words(&t, line.group, NULL, 300100u, NULL, 4u) == 0u
+	              && fzn_group_typing_take(&t, &got, words, 300200u, NULL) == 0,
+	      "a line did not end its sender's typing, or the word came back");
+	told = 0;
+	fzn_group_typing_sweep(&t, 300000u + FZN_GROUP_TYPING_HEARD_MS + 1u, told_count, &told);
+	CHECK(told == 0u, "a typing a line ended was told ended again");
+	/* TWO HOSTS OF ONE SENDER: listed once; another sender beside it. */
+	got.stime = 400000u;
+	(void)fzn_group_typing_take(&t, &got, words, 400000u, NULL);
+	memset(got.host, 0xa3, FZN_PUBKEY_LEN);
+	(void)fzn_group_typing_take(&t, &got, words, 400000u, NULL);
+	memset(got.sender, 0xb1, FZN_PUBKEY_LEN);
+	memset(got.host, 0xb2, FZN_PUBKEY_LEN);
+	(void)fzn_group_typing_take(&t, &got, words, 400000u, NULL);
+	CHECK(fzn_group_typing_who(&t, line.group, NULL, 400000u, who, 4u) == 2u,
+	      "a member typing at two hosts was listed twice");
+	got.text_len = 2u;
+	CHECK(fzn_group_typing_take(&t, &got, words, 400001u, NULL) == 0, "a two-byte line was taken as a word");
+	fzn_group_typing_free(&t);
+}
+
 /* A LINE written at one member's host, read at another's, sec 628. */
 static void test_a_line_is_read_by_members_alone(void)
 {
@@ -1436,6 +1555,7 @@ int main(void)
 	test_a_secret_drawn_on_a_lost_fork_is_let_go();
 	test_acts_a_fork_dropped_come_back();
 	test_a_line_is_read_by_members_alone();
+	test_typing_words_ride_and_lapse();
 	test_lines_are_held_in_order();
 	test_backfill_steps_over_an_epoch_never_keyed();
 	test_lines_sealed_under_a_lost_secret_issued_again();

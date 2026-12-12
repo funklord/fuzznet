@@ -60,3 +60,85 @@ situ_err_t fzn_group_line_wire_fzn_group_line_validate(situ_view_t view)
 	return fzn_group_line_wire_fzn_group_line_check(view, NULL);
 }
 
+situ_err_t fzn_group_line_wire_fzn_group_typing_word_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORD_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_group_line_wire_fzn_group_typing_word_validate(situ_view_t view)
+{
+	return fzn_group_line_wire_fzn_group_typing_word_check(view, NULL);
+}
+
+situ_err_t fzn_group_line_wire_fzn_group_typing_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_typing.cmd [must_eq = 13] */
+	if (fzn_group_line_wire_fzn_group_typing_cmd_get(view) != 13) {
+		*which = FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_CMD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_typing.subcmd [must_eq = 70] */
+	if (fzn_group_line_wire_fzn_group_typing_subcmd_get(view) != 70) {
+		*which = FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_SUBCMD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_typing.count [max = 64] */
+	if (fzn_group_line_wire_fzn_group_typing_count_get(view) > 64) {
+		*which = FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_typing.words: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 35u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[34u])) * 168u)) {
+		*which = FZN_GROUP_LINE_WIRE_FZN_GROUP_TYPING_WORDS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_typing.words is a run of `fzn_group_typing_word`. Its elements are
+	 * not validated here: one has nothing to refuse, names
+	 * itself, or takes arguments (26.789). */
+	return SITU_OK;
+}
+
+situ_err_t fzn_group_line_wire_fzn_group_typing_validate(situ_view_t view)
+{
+	return fzn_group_line_wire_fzn_group_typing_check(view, NULL);
+}
+

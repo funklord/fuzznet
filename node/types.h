@@ -90,6 +90,9 @@
 #define FZN_SUBCMD_REACH_ROUTING_ASK 68u
 /* THE MANIFEST: its two head bytes, then fzn_routing_encode's bytes. */
 #define FZN_SUBCMD_REACH_ROUTING 69u
+/* A GROUP'S TYPING, sec 1796: the words its members' hosts hold, asked and
+ * answered in the same shape (`node/group_line_wire.situ`). */
+#define FZN_SUBCMD_GROUPS_TYPING 70u
 #define FZN_RELAY_SESSION_LEN (2u + 32u + 4u + 4u)
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u

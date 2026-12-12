@@ -1,9 +1,12 @@
 /* A group line in transit: project.md sec 628, and the header. */
 #include "group_line.h"
 
+#include <stdlib.h>
 #include <string.h>
 
+#include "types.h"
 #include "../wire/bytes.h"
+#include "../wire/cmd.h"
 #include "../wire/generated/group_line_wire.h"
 #include "../wire/generated/group_line_wire_build.h"
 
@@ -155,4 +158,248 @@ fzn_group_line_err_t fzn_group_line_admit(const fzn_group_t *g, const fzn_group_
 	    || memcmp(h->owner, line->sender, FZN_PUBKEY_LEN) != 0)
 		return FZN_GROUP_LINE_ERR_STRANGER;
 	return FZN_GROUP_LINE_OK;
+}
+
+/* ---- a group's typing, sec 1796 ---------------------------------------- */
+
+size_t fzn_group_typing_write(const uint8_t group[FZN_GROUP_ID_LEN], const uint8_t *words, size_t n,
+                              uint8_t *out, size_t cap)
+{
+	uint32_t wrote = 0;
+
+	if (!group || (n && !words) || !out || n > FZN_GROUP_TYPING_WORDS_MAX || cap > UINT32_MAX)
+		return 0;
+	if (fzn_group_line_wire_fzn_group_typing_build(out, (uint32_t)cap, FZN_CMD_GROUPS,
+	                                               FZN_SUBCMD_GROUPS_TYPING, group, words,
+	                                               (uint32_t)(n * FZN_GROUP_TYPING_WORD_LEN), &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+int fzn_group_typing_read(const uint8_t *bytes, size_t len, uint8_t group[FZN_GROUP_ID_LEN],
+                          const uint8_t **words, size_t *n)
+{
+	situ_msg_t m;
+	situ_view_t v;
+	uint32_t need = 0;
+
+	if (!bytes || !group || !words || !n || len > UINT32_MAX
+	    || fzn_group_line_wire_fzn_group_typing_required(bytes, (uint32_t)len, &need) != SITU_OK
+	    || need != len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
+	if (fzn_group_line_wire_fzn_group_typing_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_group_line_wire_fzn_group_typing_validate(v) != SITU_OK)
+		return 0;
+	memcpy(group, fzn_group_line_wire_fzn_group_typing_group_ptr(v), FZN_GROUP_ID_LEN);
+	*n = fzn_group_line_wire_fzn_group_typing_words_count(v);
+	*words = bytes + FZN_GROUP_TYPING_HEAD_LEN;
+	return 1;
+}
+
+int fzn_group_typing_is_word(const fzn_group_line_t *line)
+{
+	return line && line->text_len == 1u && line->text[0] <= 1u;
+}
+
+void fzn_group_typing_free(fzn_group_typing_table_t *t)
+{
+	if (!t)
+		return;
+	free(t->held);
+	memset(t, 0, sizeof(*t));
+}
+
+/* HELD AND STILL PASSED ON: inside its HEARD_MS. */
+static int typing_live(const fzn_group_typing_held_t *h, uint64_t now_ms)
+{
+	return now_ms < h->heard_ms + FZN_GROUP_TYPING_HEARD_MS;
+}
+
+/* WHETHER `sender` IS SHOWN TYPING in `group`: a live word of 1 from any of
+ * its hosts. */
+static int typing_shown(const fzn_group_typing_table_t *t, const uint8_t *group, const uint8_t *sender,
+                        uint64_t now_ms)
+{
+	size_t i;
+
+	for (i = 0; i < t->n; i++) {
+		const fzn_group_typing_held_t *h = &t->held[i];
+
+		if (h->typing && typing_live(h, now_ms) && memcmp(h->group, group, FZN_GROUP_ID_LEN) == 0
+		    && memcmp(h->sender, sender, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+int fzn_group_typing_take(fzn_group_typing_table_t *t, const fzn_group_line_t *line,
+                          const uint8_t *word, uint64_t now_ms, int *changed)
+{
+	fzn_group_typing_held_t *h = NULL;
+	size_t i;
+	int was;
+
+	if (changed)
+		*changed = 0;
+	if (!t || !word || !fzn_group_typing_is_word(line) || line->stime + FZN_GROUP_TYPING_OLD_MS < now_ms)
+		return 0;
+	for (i = 0; i < t->n; i++)
+		if (memcmp(t->held[i].group, line->group, FZN_GROUP_ID_LEN) == 0
+		    && memcmp(t->held[i].host, line->host, FZN_PUBKEY_LEN) == 0) {
+			/* ONE A HOST, its newest: a word come round again, or one
+			 * overtaken, is no news. */
+			if (t->held[i].stime >= line->stime)
+				return 0;
+			h = &t->held[i];
+			break;
+		}
+	was = typing_shown(t, line->group, line->sender, now_ms);
+	if (!h) {
+		if (t->n == t->cap) {
+			size_t cap = t->cap ? 2u * t->cap : 16u;
+			fzn_group_typing_held_t *more;
+
+			if (t->cap >= FZN_GROUP_TYPING_HELD_MAX
+			    || !(more = realloc(t->held, cap * sizeof(*more))))
+				return 0;
+			t->held = more;
+			t->cap = cap;
+		}
+		h = &t->held[t->n++];
+		memcpy(h->group, line->group, FZN_GROUP_ID_LEN);
+		memcpy(h->host, line->host, FZN_PUBKEY_LEN);
+	}
+	memcpy(h->sender, line->sender, FZN_PUBKEY_LEN);
+	h->stime = line->stime;
+	h->heard_ms = now_ms;
+	h->typing = line->text[0];
+	h->lapsed = 0;
+	memcpy(h->word, word, FZN_GROUP_TYPING_WORD_LEN);
+	if (changed)
+		*changed = was != typing_shown(t, line->group, line->sender, now_ms);
+	return 1;
+}
+
+int fzn_group_typing_drop(fzn_group_typing_table_t *t, const uint8_t group[FZN_GROUP_ID_LEN],
+                          const uint8_t sender[FZN_PUBKEY_LEN], uint64_t now_ms)
+{
+	size_t i;
+	int was;
+
+	if (!t || !group || !sender)
+		return 0;
+	was = typing_shown(t, group, sender, now_ms);
+	/* KEPT, so the word coming round again is still not news; no longer
+	 * shown, and no longer passed on -- the line says more. */
+	for (i = 0; i < t->n; i++)
+		if (memcmp(t->held[i].group, group, FZN_GROUP_ID_LEN) == 0
+		    && memcmp(t->held[i].sender, sender, FZN_PUBKEY_LEN) == 0 && typing_live(&t->held[i], now_ms)) {
+			t->held[i].heard_ms = now_ms > FZN_GROUP_TYPING_HEARD_MS ? now_ms - FZN_GROUP_TYPING_HEARD_MS : 0;
+			t->held[i].lapsed = 1;
+		}
+	return was;
+}
+
+void fzn_group_typing_sweep(fzn_group_typing_table_t *t, uint64_t now_ms,
+                            void (*told)(void *ctx, const uint8_t *group, const uint8_t *sender),
+                            void *ctx)
+{
+	size_t i = 0;
+
+	if (!t)
+		return;
+	for (i = 0; i < t->n; i++) {
+		fzn_group_typing_held_t *h = &t->held[i];
+
+		if (h->lapsed || typing_live(h, now_ms))
+			continue;
+		h->lapsed = 1;
+		if (h->typing && told && !typing_shown(t, h->group, h->sender, now_ms))
+			told(ctx, h->group, h->sender);
+	}
+	i = 0;
+	while (i < t->n) {
+		if (now_ms >= t->held[i].heard_ms + FZN_GROUP_TYPING_KEPT_MS)
+			t->held[i] = t->held[--t->n];
+		else
+			i++;
+	}
+}
+
+size_t fzn_group_typing_words(const fzn_group_typing_table_t *t, const uint8_t group[FZN_GROUP_ID_LEN],
+                              const uint8_t *except_host, uint64_t now_ms, uint8_t *out, size_t cap)
+{
+	size_t i, n = 0;
+
+	if (!t || !group)
+		return 0;
+	for (i = 0; i < t->n && n < cap; i++) {
+		const fzn_group_typing_held_t *h = &t->held[i];
+
+		if (!typing_live(h, now_ms) || memcmp(h->group, group, FZN_GROUP_ID_LEN) != 0
+		    || (except_host && memcmp(h->host, except_host, FZN_PUBKEY_LEN) == 0))
+			continue;
+		if (out)
+			memcpy(out + n * FZN_GROUP_TYPING_WORD_LEN, h->word, FZN_GROUP_TYPING_WORD_LEN);
+		n++;
+	}
+	return n;
+}
+
+size_t fzn_group_typing_who(const fzn_group_typing_table_t *t, const uint8_t group[FZN_GROUP_ID_LEN],
+                            const uint8_t *except_sender, uint64_t now_ms, uint8_t (*out)[FZN_PUBKEY_LEN],
+                            size_t cap)
+{
+	size_t i, k, n = 0;
+
+	if (!t || !group)
+		return 0;
+	for (i = 0; i < t->n; i++) {
+		const fzn_group_typing_held_t *h = &t->held[i];
+		int seen = 0;
+
+		if (!h->typing || !typing_live(h, now_ms) || memcmp(h->group, group, FZN_GROUP_ID_LEN) != 0
+		    || (except_sender && memcmp(h->sender, except_sender, FZN_PUBKEY_LEN) == 0))
+			continue;
+		/* ONCE A SENDER, however many of its hosts said it. */
+		for (k = 0; k < i && !seen; k++)
+			seen = t->held[k].typing && typing_live(&t->held[k], now_ms)
+			       && memcmp(t->held[k].group, group, FZN_GROUP_ID_LEN) == 0
+			       && memcmp(t->held[k].sender, h->sender, FZN_PUBKEY_LEN) == 0;
+		if (seen)
+			continue;
+		if (out && n < cap)
+			memcpy(out[n], h->sender, FZN_PUBKEY_LEN);
+		n++;
+	}
+	return n;
+}
+
+size_t fzn_group_typing_groups(const fzn_group_typing_table_t *t, const uint8_t *except_sender,
+                               uint64_t now_ms, uint8_t (*out)[FZN_GROUP_ID_LEN], size_t cap)
+{
+	size_t i, k, n = 0;
+
+	if (!t)
+		return 0;
+	for (i = 0; i < t->n; i++) {
+		const fzn_group_typing_held_t *h = &t->held[i];
+		int seen = 0;
+
+		if (!h->typing || !typing_live(h, now_ms)
+		    || (except_sender && memcmp(h->sender, except_sender, FZN_PUBKEY_LEN) == 0))
+			continue;
+		for (k = 0; k < i && !seen; k++)
+			seen = t->held[k].typing && typing_live(&t->held[k], now_ms)
+			       && memcmp(t->held[k].group, h->group, FZN_GROUP_ID_LEN) == 0
+			       && !(except_sender && memcmp(t->held[k].sender, except_sender, FZN_PUBKEY_LEN) == 0);
+		if (seen)
+			continue;
+		if (out && n < cap)
+			memcpy(out[n], h->group, FZN_GROUP_ID_LEN);
+		n++;
+	}
+	return n;
 }

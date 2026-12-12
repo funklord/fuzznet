@@ -932,6 +932,20 @@ bool fzn_conversations_view::refresh()
 			for (size_t k = 0; k < found && k < (size_t)keys.size(); k++)
 				typing.insert(QByteArray((const char *)keys[(int)k].data(), 32));
 	}
+	/* AND EACH GROUP somebody is typing in, sec 1796, by its id: one more ask. */
+	{
+		QVector<std::array<uint8_t, 32>> ids(8);
+		size_t found = 0;
+		auto into = [&ids]() { return reinterpret_cast<uint8_t(*)[32]>(ids.data()); };
+		int rc = fzn_rpc_typing_groups_list(&m_rpc->c, into(), (size_t)ids.size(), &found);
+		if (rc == FZN_RPC_OK && found > (size_t)ids.size()) {
+			ids.resize((int)found);
+			rc = fzn_rpc_typing_groups_list(&m_rpc->c, into(), (size_t)ids.size(), &found);
+		}
+		if (rc == FZN_RPC_OK)
+			for (size_t k = 0; k < found && k < (size_t)ids.size(); k++)
+				typing.insert(QByteArray((const char *)ids[(int)k].data(), 32));
+	}
 
 	/* THE ROWS AS READ, laid out for the width they are shown at (sec
 	 * 1245): under headings on a desktop, one list on a phone. */
@@ -961,7 +975,7 @@ bool fzn_conversations_view::refresh()
 			                                                            ? tr("Draft")
 			                                                            : tr("Draft: %1").arg(drafts.value(r.open)));
 		/* AND THEY ARE TYPING, before both: what comes next is theirs. */
-		if (!is_group && typing.contains(key))
+		if (typing.contains(key))
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("typing..."));
 		r.key = key;
 		r.kind = is_group ? ROW_GROUP : contact_name.contains(key) ? ROW_CONTACT : ROW_UNNAMED;

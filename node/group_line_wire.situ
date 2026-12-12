@@ -28,3 +28,21 @@ struct fzn_group_line {
 	u8   text[text_len];                    // sealed
 	u8   tag[16];
 }
+
+// A GROUP'S TYPING, sec 1796: the words its members' hosts hold, passed
+// between them in a line round's talk (CMD GROUPS 13, SUBCMD 70) and the
+// same shape back. Each word is a group line whose text is one byte, 1
+// typing or 0 stopped, sealed as any line is -- so fixed at 168 bytes --
+// and never filed: a host holds it FZN_GROUP_TYPING_HEARD_MS and forgets
+// it. At most 64 words, more than the 50 members a group shows typing for.
+struct fzn_group_typing {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 70];
+	u8   group[32];
+	u8   count [max = 64];
+	fzn_group_typing_word words[count];
+}
+
+struct fzn_group_typing_word {
+	u8   line[168];                         // a fzn_group_line, text 1 byte
+}

@@ -442,6 +442,10 @@ private:
 	 * was last said, so it is said again only every FZN_RPC_TYPING_AGAIN_S. */
 	QByteArray m_typing_key;
 	QString m_typing_for;
+	/* IN A GROUP, sec 1796: the key is the group's id, and its members'
+	 * names are read with it, by their root keys. */
+	bool m_typing_group = false;
+	QHash<QByteArray, QString> m_typing_names;
 	bool m_typing_on = false, m_typing_asked = false;
 	QElapsedTimer m_typing_said;
 	QByteArray typing_key();

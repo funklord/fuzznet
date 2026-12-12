@@ -23,3 +23,15 @@ struct fzn_group_line size=167..679 mutate=Shifting address=Unstable repr=ValueC
   fzn_group_line.text_len                offset=AbsoluteStatic(0x95) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   fzn_group_line.text                    offset=AbsoluteStatic(0x97) size=Bounded(0, 512) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   fzn_group_line.tag                     offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
+struct fzn_group_typing size=35..10787 mutate=Shifting atomic=NonAtomic
+  fzn_group_typing.cmd                   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_typing.subcmd                offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_typing.group                 offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_typing.count                 offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_typing.words                 offset=AbsoluteStatic(0x23) size=Bounded(0, 10752) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_group_typing.words[]               offset=FrameStatic(0x00) size=Fixed(168) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_typing.words[].line          offset=FrameStatic(0x00) size=Fixed(168) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_group_typing_word size=168 atomic=NonAtomic
+  fzn_group_typing_word.line             offset=AbsoluteStatic(0x00) size=Fixed(168) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

@@ -4161,6 +4161,11 @@ static int object_round_due;
 /* Longer between two passes of the loop than any wait in one. */
 #define FZND_ASLEEP_MS 10000u
 static int news_round_due;
+/* A GROUP'S TYPING WORD NEW HERE, sec 1796: a round soon, apart from news's
+ * six -- a member typing says a word every 10 s and its stop besides, which
+ * spent them in a minute and left the next word for the timed round. Bound
+ * by the gap alone, a round no oftener than every FZND_NEWS_ROUND_GAP_S. */
+static int typing_round_due;
 /* A LATER AUTHORITY, sec 1752, is looked for this many passes 3 s apart and
  * not at the next minute: a login or a grant was just written here, and a
  * grant counts some seconds after it is made. */
@@ -16465,6 +16470,123 @@ static uint32_t sorted_have(const fzn_group_line_head_t *heads, size_t n,
 	return 0;
 }
 
+/* ---- A GROUP'S TYPING, sec 1796 -------------------------------------------
+ *
+ * WORDS RIDE THE LINE ROUNDS: `add typing @GROUP` seals a one-byte line
+ * (`node/group_line.h`), held here and passed to each member's host this
+ * host talks to in a round, after the group's lines -- asked when either
+ * side holds words, the answerer saying so by one byte after its lines.
+ * A word new here starts a round (sec 1004's follow-ups), so it goes on a
+ * hop in seconds and reaches members this host does not talk to. Only a
+ * group of at most FZN_GROUP_TYPING_MEMBERS_MAX members is told or shown,
+ * the holder's bound (2026-12-12). */
+static fzn_group_typing_table_t group_typing;
+
+static int epoch_secret(const fzn_group_t *g, uint32_t epoch, uint8_t out[FZN_GROUP_SECRET_LEN]);
+
+/* THE BOUND, lower on a faults build (FZN_TUNE_GROUP_TYPING_MEMBERS), so a
+ * live run shows a group past it neither told nor shown with three hosts. */
+static size_t group_typing_members_max(void)
+{
+	return FZN_TUNE("GROUP_TYPING_MEMBERS", FZN_GROUP_TYPING_MEMBERS_MAX, FZN_GROUP_TYPING_MEMBERS_MAX);
+}
+
+/* `event typing ID`, the group's id as a contact's key is named: an event's
+ * name holds 64 characters, so not the member too -- a client reads `list
+ * typing @ID` again, as it reads `list typing` on a contact's. */
+static void group_typing_told(void *ctx, const uint8_t *group, const uint8_t *sender)
+{
+	char name[2u * FZN_GROUP_ID_LEN + 1u];
+
+	(void)ctx;
+	(void)sender;
+	hex_of(group, FZN_GROUP_ID_LEN, name);
+	publish("typing", name);
+}
+
+/* A WORD HEARD for group `g`, its bytes `word`: opened under the current
+ * epoch's secret, its host one the log lists for its sender, and taken.
+ * 1 when it was news here. */
+static int group_typing_hear(const fzn_group_t *g, const uint8_t *word)
+{
+	static fzn_group_line_t line;
+	uint8_t secret[FZN_GROUP_SECRET_LEN];
+	int changed = 0, taken;
+
+	if (g->n_members > group_typing_members_max()
+	    || fzn_group_line_peek(word, FZN_GROUP_TYPING_WORD_LEN, &line) != FZN_GROUP_LINE_OK
+	    || memcmp(line.group, g->id, FZN_GROUP_ID_LEN) != 0 || line.epoch != g->epoch
+	    || !epoch_secret(g, g->epoch, secret)
+	    || fzn_group_line_open(word, FZN_GROUP_TYPING_WORD_LEN, secret, contact_hash_ops, contact_aead_ops,
+	                           &line)
+	               != FZN_GROUP_LINE_OK
+	    || fzn_group_line_admit(g, &line) != FZN_GROUP_LINE_OK)
+		return 0;
+	memset(secret, 0, sizeof(secret));
+	taken = fzn_group_typing_take(&group_typing, &line, word, wall_ms(), &changed);
+	if (changed)
+		group_typing_told(NULL, line.group, line.sender);
+	if (taken)
+		typing_round_due = 1;
+	return taken;
+}
+
+/* GROUPS TYPING, the words this host holds for the group but the asker's
+ * own, into `reply`: its length, or 0. */
+static size_t group_typing_words_say(const uint8_t *group, const uint8_t *except_host, uint8_t *out,
+                                     size_t cap)
+{
+	static uint8_t words[FZN_GROUP_TYPING_WORDS_MAX * FZN_GROUP_TYPING_WORD_LEN];
+	size_t room = cap > FZN_GROUP_TYPING_HEAD_LEN ? (cap - FZN_GROUP_TYPING_HEAD_LEN) / FZN_GROUP_TYPING_WORD_LEN : 0u;
+	size_t n;
+
+	if (room > FZN_GROUP_TYPING_WORDS_MAX)
+		room = FZN_GROUP_TYPING_WORDS_MAX;
+	n = fzn_group_typing_words(&group_typing, group, except_host, wall_ms(), words, room);
+	return fzn_group_typing_write(group, words, n, out, cap);
+}
+
+/* A GROUP'S TYPING ASKED by a member's host: its words heard, and this
+ * host's answered. */
+static size_t group_typing_remote(const uint8_t *sender, const uint8_t *request, size_t request_len,
+                                  uint8_t *reply, size_t reply_cap)
+{
+	static fzn_group_t g;
+	uint8_t group[FZN_GROUP_ID_LEN], owner[FZN_PUBKEY_LEN];
+	const uint8_t *words = NULL;
+	size_t n = 0, i, len;
+	int own;
+
+	if (!fzn_group_typing_read(request, request_len, group, &words, &n))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "a group's typing");
+	if (!node_apply.store || !contact_hash_ops || !contact_aead_ops
+	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner))
+	    || fzn_group_log_get(node_apply.store, group, &g) != FZN_GROUP_LOG_OK
+	    || (!own && !fzn_group_is_member(&g, owner)))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "typing only to members");
+	if (g.n_members > group_typing_members_max())
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_UNSUPPORTED, "a group this large is not told typing");
+	for (i = 0; i < n; i++)
+		(void)group_typing_hear(&g, words + i * FZN_GROUP_TYPING_WORD_LEN);
+	len = group_typing_words_say(group, sender, reply, reply_cap < FZND_PULL_REPLY_MAX ? reply_cap : FZND_PULL_REPLY_MAX);
+	return len ? len : fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the words did not fit");
+}
+
+/* A GROUPS TYPING ANSWER taken. */
+static void group_typing_answer(const uint8_t *reply, size_t len)
+{
+	static fzn_group_t g;
+	uint8_t group[FZN_GROUP_ID_LEN];
+	const uint8_t *words = NULL;
+	size_t n = 0, i;
+
+	if (!fzn_group_typing_read(reply, len, group, &words, &n)
+	    || fzn_group_log_get(node_apply.store, group, &g) != FZN_GROUP_LOG_OK)
+		return;
+	for (i = 0; i < n; i++)
+		(void)group_typing_hear(&g, words + i * FZN_GROUP_TYPING_WORD_LEN);
+}
+
 static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
                                  size_t request_len, uint8_t *reply, size_t reply_cap)
 {
@@ -16536,6 +16658,11 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 			count++;
 		}
 	}
+	/* TYPING HELD HERE for the group, sec 1796: one byte after the lines,
+	 * so the asker asks for it. An asker before it reads the lines its
+	 * count names and nothing after. */
+	if (at < cap && fzn_group_typing_words(&group_typing, g.id, sender, wall_ms(), NULL, 1u))
+		reply[at++] = 1u;
 	reply[0] = FZN_CMD_GROUPS;
 	reply[1] = FZN_SUBCMD_GROUPS_LINES;
 	fzn_put_be16(reply + 2, (uint16_t)count);
@@ -16583,8 +16710,8 @@ static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t pag
 }
 
 /* A GROUP_LINES answer taken: how many lines were kept; 0 for anything
- * else. */
-static size_t group_lines_take(const uint8_t *reply, size_t len)
+ * else. `*typing` set when the answerer holds typing for the group. */
+static size_t group_lines_take(const uint8_t *reply, size_t len, int *typing)
 {
 	static fzn_group_line_t peeked;
 	uint8_t last_host[FZN_PUBKEY_LEN];
@@ -16614,6 +16741,8 @@ static size_t group_lines_take(const uint8_t *reply, size_t len)
 		         == FZN_GROUP_LINES_OK;
 		at += 6u + line_len;
 	}
+	/* THE ANSWERER HOLDING TYPING for the group, sec 1796. */
+	*typing = k == count && at + 1u == len && reply[at] == 1u;
 	return taken;
 }
 
@@ -16986,9 +17115,12 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				                                       filed_id, line.stime,
 				                                       (const char *)line.text, line.text_len,
 				                                       &written))
-				               == FZN_MESSAGES_OK)
+				               == FZN_MESSAGES_OK) {
 					filed += written != 0;
-				else if (admitted != FZN_GROUP_LINE_OK)
+					/* ITS LINE CAME, so its typing is over (sec 1796). */
+					if (written && fzn_group_typing_drop(&group_typing, g->id, line.sender, wall_ms()))
+						group_typing_told(NULL, g->id, line.sender);
+				} else if (admitted != FZN_GROUP_LINE_OK)
 					say(FZN_ENTRY_INFO, "node/groups",
 					    "a line of group %02x%02x%02x%02x from host %02x%02x%02x%02x passed over: "
 					    "%s (its epoch %u, the group's %u; the host %s, the sender %s)",
@@ -17304,6 +17436,7 @@ struct lines_talk {
 	size_t groups_cap, n, at;
 	size_t page; /* the page of `at`'s heads asked next, sec 1604 */
 	int end;     /* whether the page asked was the group's last */
+	int typing;  /* whether `at`'s typing was asked, sec 1796 */
 	int silences;
 	uint8_t request[FZND_LINES_REQUEST_MAX];
 };
@@ -17326,18 +17459,38 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
                            size_t cap, size_t *request_len)
 {
 	struct lines_talk *lt = ctx;
+	int typing = 0;
 
-	(void)cap;
 	meter_answer(&lt->m, reply, reply_len);
 	if (!reply)
 		return 0;
-	lines_taken += group_lines_take(reply, reply_len);
-	/* THE GROUP'S NEXT PAGE, sec 1604, or the next group. */
-	if (lt->end) {
+	if (lt->typing) {
+		/* THE GROUP'S TYPING ANSWERED, sec 1796; then the next group. */
+		group_typing_answer(reply, reply_len);
+		lt->typing = 0;
 		lt->at++;
 		lt->page = 0;
-	} else
-		lt->page++;
+	} else {
+		lines_taken += group_lines_take(reply, reply_len, &typing);
+		/* ITS TYPING ASKED after its last page, when either side holds
+		 * any: the words held here said, the answerer's taken. */
+		if (lt->end
+		    && (typing
+		        || fzn_group_typing_words(&group_typing, lines_groups[lt->groups[lt->at]], NULL, wall_ms(),
+		                                  NULL, 1u))
+		    && (*request_len = group_typing_words_say(lines_groups[lt->groups[lt->at]], NULL, request, cap))
+		               != 0) {
+			lt->typing = 1;
+			meter_asked(&lt->m, *request_len);
+			return 1;
+		}
+		/* THE GROUP'S NEXT PAGE, sec 1604, or the next group. */
+		if (lt->end) {
+			lt->at++;
+			lt->page = 0;
+		} else
+			lt->page++;
+	}
 	if (!lines_next(lt, request, request_len))
 		return 0;
 	meter_asked(&lt->m, *request_len);
@@ -17360,6 +17513,7 @@ static struct lines_talk *lines_talk_for(struct pull_target *pt, int silences)
 	lines_talks[n_lines_talks].at = 0;
 	lines_talks[n_lines_talks].page = 0;
 	lines_talks[n_lines_talks].end = 1;
+	lines_talks[n_lines_talks].typing = 0;
 	lines_talks[n_lines_talks].silences = silences;
 	return &lines_talks[n_lines_talks++];
 }
@@ -27718,12 +27872,93 @@ static void typing_sweep(void)
 	uint64_t now = wall_ms();
 	size_t i = 0;
 
+	fzn_group_typing_sweep(&group_typing, now, group_typing_told, NULL);
 	while (i < n_typing_heard) {
 		if (typing_heard[i].until_ms <= now)
 			typing_forget(i);
 		else
 			i++;
 	}
+}
+
+/* A GROUP'S TYPING, sec 1796: said by sealing a word into the table, which
+ * the line rounds carry; listed from it, this user's own left out. */
+static size_t typing_group_local(fzn_verb_t verb, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static fzn_group_t g;
+	static fzn_group_line_t line;
+	static uint8_t word[FZN_GROUP_LINE_MAX];
+	uint8_t secret[FZN_GROUP_SECRET_LEN], (*who)[FZN_PUBKEY_LEN] = NULL;
+	fzn_contact_device_t own;
+	const uint8_t *w;
+	size_t n, i, from = 0, total, len = 0;
+	int typing = 1, changed = 0;
+
+	if (!next_word(&at, &left, &w, &n) || n < 2u
+	    || fzn_node_group_find(node_apply.store, (const char *)w + 1, n - 1u, g.id) != FZN_CONTACT_OK
+	    || fzn_group_log_get(node_apply.store, g.id, &g) != FZN_GROUP_LOG_OK)
+		return (size_t)snprintf(reply, cap, "error no such group\n");
+	if (!groups_signer(NULL, &own) || !fzn_group_is_member(&g, own.owner))
+		return (size_t)snprintf(reply, cap, "error this user is not in the group\n");
+	if (verb == FZN_VERB_LIST) {
+		if (next_word(&at, &left, &w, &n)) {
+			if (left || n > 9u)
+				return (size_t)snprintf(reply, cap, "malformed list typing @GROUP [FROM]\n");
+			for (i = 0; i < n; i++) {
+				if (w[i] < '0' || w[i] > '9')
+					return (size_t)snprintf(reply, cap, "malformed list typing @GROUP [FROM]\n");
+				from = from * 10u + (size_t)(w[i] - '0');
+			}
+		}
+		typing_sweep();
+		total = fzn_group_typing_who(&group_typing, g.id, own.owner, wall_ms(), NULL, 0u);
+		if (total && !(who = malloc(total * sizeof(*who))))
+			return (size_t)snprintf(reply, cap, "error out of memory\n");
+		(void)fzn_group_typing_who(&group_typing, g.id, own.owner, wall_ms(), who, total);
+		n = (size_t)snprintf(reply, cap, "ok %zu %zu", total, from);
+		for (i = from; i < total && n + 1u + 2u * FZN_PUBKEY_LEN + 2u < cap; i++) {
+			reply[n++] = ' ';
+			hex_of(who[i], FZN_PUBKEY_LEN, reply + n);
+			n += 2u * FZN_PUBKEY_LEN;
+		}
+		free(who);
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (next_word(&at, &left, &w, &n)) {
+		if (n != 7u || memcmp(w, "stopped", 7u) != 0 || next_word(&at, &left, &w, &n))
+			return (size_t)snprintf(reply, cap, "malformed add typing @GROUP [stopped]\n");
+		typing = 0;
+	}
+	/* THE HOLDER'S BOUND: a group past it is neither told nor shown. */
+	if (g.n_members > group_typing_members_max())
+		return (size_t)snprintf(reply, cap, "ok large\n");
+	if (!typing_sends(g.id))
+		return (size_t)snprintf(reply, cap, "ok off\n");
+	if (!contact_hash_ops || !contact_aead_ops || !contact_rng_ops || !contact_id
+	    || !epoch_secret(&g, g.epoch, secret))
+		return (size_t)snprintf(reply, cap, "error the group's secret is not held here\n");
+	memset(&line, 0, sizeof(line));
+	memcpy(line.group, g.id, FZN_GROUP_ID_LEN);
+	line.epoch = g.epoch;
+	memcpy(line.sender, own.owner, FZN_PUBKEY_LEN);
+	memcpy(line.host, contact_id->pubkey, FZN_PUBKEY_LEN);
+	line.stime = wall_ms();
+	line.text[0] = (uint8_t)typing;
+	line.text_len = 1u;
+	if (!contact_rng_ops->fill(contact_rng_ops->ctx, line.id, FZN_GROUP_LINE_ID_LEN)
+	    || fzn_group_line_seal(&line, secret, contact_hash_ops, contact_aead_ops, contact_rng_ops, word,
+	                           sizeof(word), &len)
+	               != FZN_GROUP_LINE_OK
+	    || len != FZN_GROUP_TYPING_WORD_LEN) {
+		memset(secret, 0, sizeof(secret));
+		return (size_t)snprintf(reply, cap, "error the word was not sealed\n");
+	}
+	memset(secret, 0, sizeof(secret));
+	/* A SECOND SAID IN THE SAME MILLISECOND is no news to the table; the
+	 * first stands. */
+	if (fzn_group_typing_take(&group_typing, &line, word, wall_ms(), &changed))
+		typing_round_due = 1;
+	return (size_t)snprintf(reply, cap, "ok said\n");
 }
 
 static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
@@ -27740,6 +27975,48 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		return (size_t)snprintf(reply, cap, "denied typing is this user's\n");
 	if (!messages_on)
 		return (size_t)snprintf(reply, cap, "unsupported this node keeps no messages\n");
+	/* @GROUP, sec 1796: `add typing @GROUP [stopped]` and `list typing @GROUP
+	 * [FROM]`, the group by name or its id's 64 hex. */
+	{
+		const uint8_t *peek = at, *p;
+		size_t peek_left = left, p_len;
+
+		if (next_word(&peek, &peek_left, &p, &p_len) && p[0] == '@')
+			return typing_group_local(request->parsed, at, left, reply, cap);
+		/* `list typing groups [FROM]`: each group somebody is typing in, by
+		 * its id, so a list of conversations asks once for all of them. */
+		if (request->parsed == FZN_VERB_LIST && p_len == 6u && memcmp(p, "groups", 6u) == 0) {
+			uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
+			fzn_contact_device_t own;
+			const uint8_t *self = groups_signer(NULL, &own) ? own.owner : NULL;
+			size_t from = 0, total;
+
+			at = peek;
+			left = peek_left;
+			if (next_word(&at, &left, &w, &n)) {
+				if (left || n > 9u)
+					return (size_t)snprintf(reply, cap, "malformed list typing groups [FROM]\n");
+				for (i = 0; i < n; i++) {
+					if (w[i] < '0' || w[i] > '9')
+						return (size_t)snprintf(reply, cap, "malformed list typing groups [FROM]\n");
+					from = from * 10u + (size_t)(w[i] - '0');
+				}
+			}
+			typing_sweep();
+			total = fzn_group_typing_groups(&group_typing, self, wall_ms(), NULL, 0u);
+			if (total && !(ids = malloc(total * sizeof(*ids))))
+				return (size_t)snprintf(reply, cap, "error out of memory\n");
+			(void)fzn_group_typing_groups(&group_typing, self, wall_ms(), ids, total);
+			n = (size_t)snprintf(reply, cap, "ok %zu %zu", total, from);
+			for (i = from; i < total && n + 1u + 2u * FZN_GROUP_ID_LEN + 2u < cap; i++) {
+				reply[n++] = ' ';
+				hex_of(ids[i], FZN_GROUP_ID_LEN, reply + n);
+				n += 2u * FZN_GROUP_ID_LEN;
+			}
+			free(ids);
+			return n + (size_t)snprintf(reply + n, cap - n, "\n");
+		}
+	}
 	/* `list typing [FROM]`: `ok TOTAL FROM`, then each user typing here from FROM. */
 	if (request->parsed == FZN_VERB_LIST) {
 		size_t from = 0;
@@ -29123,6 +29400,9 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
 	    && request[1] == FZN_SUBCMD_GROUPS_LINES_SYNC)
 		return group_lines_remote(sender, request, request_len, reply, reply_cap);
+	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
+	    && request[1] == FZN_SUBCMD_GROUPS_TYPING)
+		return group_typing_remote(sender, request, request_len, reply, reply_cap);
 	if (request_len >= 2u && request[0] == FZN_CMD_STREAMS
 	    && request[1] == FZN_SUBCMD_STREAMS_QUERY)
 		return streams_remote(sender, request, request_len, reply, reply_cap);
@@ -34507,7 +34787,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			    && (now >= next_pull || next_pull > now + pull_every
 			        || (object_round_due && now >= round_now + FZND_OBJECT_ROUND_GAP_S)
 			        || (news_round_due && news_followups < FZND_NEWS_FOLLOWUPS_MAX
-			            && now >= round_now + FZND_NEWS_ROUND_GAP_S))) {
+			            && now >= round_now + FZND_NEWS_ROUND_GAP_S)
+			        || (typing_round_due && now >= round_now + FZND_NEWS_ROUND_GAP_S))) {
 				/* A TIMED ROUND gives the follow-ups their count back. */
 				round_by_change = !(now >= next_pull || next_pull > now + pull_every);
 				round_missed_live = 0;
@@ -34516,10 +34797,15 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					news_followups = 0;
 					change_undelivered = 0;
 				}
-				else if (news_round_due && !object_round_due)
+				/* NOT ONE TYPING STARTED (sec 1796): news a typing round
+				 * came upon rides it free, or a group's line waited out the
+				 * minute behind a member's typing. */
+				else if (news_round_due && !object_round_due && !typing_round_due
+				         && news_followups < FZND_NEWS_FOLLOWUPS_MAX)
 					news_followups++;
 				news_round_due = 0;
 				object_round_due = 0;
+				typing_round_due = 0;
 				plan = round_plan;
 				plan_at = 0;
 				round_step = plan[0];

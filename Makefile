@@ -9043,6 +9043,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A CALL WHOSE ANSWER'S FIRST SAYING IS LOST, sec 1498: FZN_TUNE_LOSE_ANSWER,
 	@# which only this build reads.
 	@timeout 560 python3 tool/live_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A GROUP'S TYPING, sec 1796: a group past the bound with three hosts by
+	@# FZN_TUNE_GROUP_TYPING_MEMBERS, which only this build reads.
+	@timeout 600 python3 tool/live_group_typing.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CHANGE'S ROUND THAT MISSED A LIVE SIBLING, sec 1149: R cut off by
 	@# FZN_FAULT_MUTE_FILE, which only this build has.
 	@timeout 330 python3 tool/live_object_missed.py $(BUILD_DIR)/faults/fuzznetd

@@ -199,11 +199,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                (on this device only: its lines come and are counted, and light\n"
 	      "                nothing that notifies; a name two share is refused, its key taken)\n"
 	      "  message-muted                              (what is muted here, with its key)\n"
-	      "  message-typing --to NAME                   (tell the contact you are typing;\n"
-	      "                say it again every 10 s while you are, unless message/typing\n"
-	      "                is off for them)\n"
-	      "  message-typing-stop --to NAME              (stopped short of sending)\n"
-	      "  message-typing-list                        (who is typing to you now)\n"
+	      "  message-typing (--to NAME | --to-group NAME) (tell the contact or the group\n"
+	      "                you are typing; say it again every 10 s while you are, unless\n"
+	      "                message/typing is off for them; a group of at most 50)\n"
+	      "  message-typing-stop (--to NAME | --to-group NAME) (stopped short of sending)\n"
+	      "  message-typing-list [--to-group NAME]      (who is typing to you now)\n"
 	      "  inbox [--peer NAME] [--offset N] [--ids]  (newest first; --peer: one\n"
 	      "                                              conversation; --offset: older;\n"
 	      "                                              --ids: each line's id first)\n"
@@ -3683,30 +3683,39 @@ static int do_message_muted(void) {
 static int do_message_typing(const char *cmd, const cli_opts_t *o) {
 	uint8_t key[32];
 	int sent = 0;
-	if (o->to_group) {
-		say("%s takes --to NAME: typing is told in a conversation of two\n", cmd);
-		return 1;
-	}
 	const int bad = conversation_key(o, cmd, key);
 	if (bad) return bad;
 	const int typing = strcmp(cmd, "message-typing") == 0;
-	const int rc = fzn_rpc_typing(&g_call, key, typing, &sent);
+	/* A GROUP'S, sec 1796: carried by its line rounds, a few seconds a hop. */
+	const int rc = (o->to_group ? fzn_rpc_typing_group : fzn_rpc_typing)(&g_call, key, typing, &sent);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
+	const char *who = cli_safe(o->to_group ? o->to_group : o->to, &n);
 	if (!sent)
-		printf("not told: message/typing is off for %s\n", cli_safe(o->to, &n));
+		printf("not told: message/typing is off for %s%s\n", who,
+		       o->to_group ? ", or the group has more members than are told" : "");
 	else
-		printf("%s told you %s\n", cli_safe(o->to, &n), typing ? "are typing" : "stopped");
+		printf("%s told you %s\n", who, typing ? "are typing" : "stopped");
 	return 0;
 }
 
-/* WHO IS TYPING TO THIS USER NOW, a line each: the contact's name, then its key. */
-static int do_message_typing_list(void) {
+/* WHO IS TYPING TO THIS USER NOW, a line each: the contact's name, then its
+ * key; with --to-group NAME, the members typing in that group (sec 1796),
+ * named as this user's contacts. */
+static int do_message_typing_list(const cli_opts_t *o) {
 	static uint8_t (*keys)[32];
 	static size_t room;
+	uint8_t group[32];
 	size_t count = 0;
 	int rc;
-	while ((rc = fzn_rpc_typing_list(&g_call, keys, room, &count)) == FZN_RPC_OK && count > room) {
+	if (o->to_group) {
+		const int bad = conversation_key(o, "message-typing-list", group);
+		if (bad) return bad;
+	}
+	while ((rc = o->to_group ? fzn_rpc_typing_group_list(&g_call, group, keys, room, &count)
+	                         : fzn_rpc_typing_list(&g_call, keys, room, &count))
+	               == FZN_RPC_OK &&
+	       count > room) {
 		uint8_t(*grown)[32] = realloc(keys, count * sizeof *keys);
 		if (!grown) {
 			say("no memory for %zu typing\n", count);
@@ -5788,7 +5797,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-muted") == 0) return do_message_muted();
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)
 		return do_message_typing(cmd, o);
-	if (strcmp(cmd, "message-typing-list") == 0) return do_message_typing_list();
+	if (strcmp(cmd, "message-typing-list") == 0) return do_message_typing_list(o);
 	if (strcmp(cmd, "message-reply") == 0 || strcmp(cmd, "message-react") == 0 ||
 	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0)
 		return do_message_act(cmd, o);

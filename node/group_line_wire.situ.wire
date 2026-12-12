@@ -30,3 +30,13 @@ struct fzn_group_line size=167..679
   @0x0095   2         u16        text_len  big max=512
   @0x0097   0..512    u8         text  sized-by=text_len
   ~         16        u8         tag  big
+
+struct fzn_group_typing size=35..10787
+  @0x0000   1         u8         cmd  must_eq=13
+  @0x0001   1         u8         subcmd  must_eq=70
+  @0x0002   32        u8         group  big
+  @0x0022   1         u8         count  max=64
+  @0x0023   0..10752  fzn_group_typing_word words  sized-by=count
+
+struct fzn_group_typing_word size=168
+  @0x0000   168       u8         line  big

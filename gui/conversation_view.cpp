@@ -1144,18 +1144,36 @@ void fzn_conversation_view::message_event(const QString &name)
  * box is emptied or another conversation is opened; a line sent ends it at the
  * other end by itself. Whether anything leaves this host is this user's
  * `message/typing`, which the node reads: the view says it each time alike. A
- * group's conversation is not told (sec 1785's first step is between two).
+ * group's conversation is told as well (sec 1796), its words riding the
+ * group's line rounds, when it has at most FZN_RPC_TYPING_GROUP_MAX members.
  *
- * THE CONTACT TYPING TO THIS USER is shown under the lines, whatever this
- * user sends. */
+ * THE CONTACT TYPING TO THIS USER, or the members typing in the group, are
+ * shown under the lines, whatever this user sends. */
 QByteArray fzn_conversation_view::typing_key()
 {
 	if (m_typing_for == m_contact)
 		return m_typing_key;
 	m_typing_for = m_contact;
 	m_typing_key.clear();
-	if (m_contact.isEmpty() || m_contact.startsWith(QLatin1Char('@')))
+	m_typing_group = false;
+	m_typing_names.clear();
+	if (m_contact.isEmpty())
 		return m_typing_key;
+	if (m_contact.startsWith(QLatin1Char('@'))) {
+		fzn_rpc_group_show_resp_t show;
+		const QByteArray name = m_contact.mid(1).toUtf8();
+
+		memset(&show, 0, sizeof show);
+		if (fzn_rpc_group_show(&m_rpc->c, name.constData(), (size_t)name.size(), &show) == FZN_RPC_OK) {
+			m_typing_key = QByteArray((const char *)show.chat_id, 32);
+			m_typing_group = true;
+			for (size_t i = 0; i < show.member_count; i++)
+				m_typing_names.insert(QByteArray((const char *)show.members[i].root_pubkey, 32),
+				                      QString::fromUtf8(show.members[i].name, (int)show.members[i].name_len));
+		}
+		free(show.members);
+		return m_typing_key;
+	}
 	fzn_rpc_peer_list_resp_t peers;
 	const QByteArray name = m_contact.toUtf8();
 	int found = 0;
@@ -1190,7 +1208,9 @@ void fzn_conversation_view::typing_edited()
 		return;
 	int sent = 0;
 
-	if (fzn_rpc_typing(&m_rpc->c, (const uint8_t *)key.constData(), 1, &sent) != FZN_RPC_OK)
+	if ((m_typing_group ? fzn_rpc_typing_group : fzn_rpc_typing)(&m_rpc->c, (const uint8_t *)key.constData(), 1,
+	                                                           &sent)
+	    != FZN_RPC_OK)
 		return;
 	m_typing_asked = true;
 	m_typing_on = sent != 0;
@@ -1203,7 +1223,9 @@ void fzn_conversation_view::typing_stop()
 	if (!m_typing_on || m_typing_key.size() != 32)
 		return;
 	m_typing_on = false;
-	(void)fzn_rpc_typing(&m_rpc->c, (const uint8_t *)m_typing_key.constData(), 0, nullptr);
+	(void)(m_typing_group ? fzn_rpc_typing_group : fzn_rpc_typing)(&m_rpc->c,
+	                                                             (const uint8_t *)m_typing_key.constData(), 0,
+	                                                             nullptr);
 }
 
 void fzn_conversation_view::typing_event(const QString &name)
@@ -1216,22 +1238,46 @@ bool fzn_conversation_view::look_typing()
 {
 	const QByteArray key = typing_key();
 	bool typing = false;
+	QStringList who;
 
 	if (key.size() == 32) {
 		QVector<std::array<uint8_t, 32>> keys(8);
 		size_t count = 0;
 		int rc;
 
-		while ((rc = fzn_rpc_typing_list(&m_rpc->c, reinterpret_cast<uint8_t(*)[32]>(keys.data()),
-		                                 (size_t)keys.size(), &count))
+		while ((rc = m_typing_group
+		                     ? fzn_rpc_typing_group_list(&m_rpc->c, (const uint8_t *)key.constData(),
+		                                                 reinterpret_cast<uint8_t(*)[32]>(keys.data()),
+		                                                 (size_t)keys.size(), &count)
+		                     : fzn_rpc_typing_list(&m_rpc->c, reinterpret_cast<uint8_t(*)[32]>(keys.data()),
+		                                           (size_t)keys.size(), &count))
 		               == FZN_RPC_OK
 		       && count > (size_t)keys.size())
 			keys.resize((int)count);
 		if (rc == FZN_RPC_OK)
-			for (size_t i = 0; i < count; i++)
-				typing |= !memcmp(keys[(int)i].data(), key.constData(), 32);
+			for (size_t i = 0; i < count; i++) {
+				const QByteArray k((const char *)keys[(int)i].data(), 32);
+
+				if (!m_typing_group) {
+					typing |= k == key;
+					continue;
+				}
+				/* A MEMBER THE ROSTER NAMES NOT, a stranger to this user. */
+				const QString name = m_typing_names.value(k);
+				who << (name.isEmpty() ? tr("Someone") : name);
+				typing = true;
+			}
 	}
-	const QString said = typing ? tr("%1 is typing...").arg(m_contact) : QString();
+	QString said;
+
+	if (typing && !m_typing_group)
+		said = tr("%1 is typing...").arg(m_contact);
+	else if (who.size() == 1)
+		said = tr("%1 is typing...").arg(who[0]);
+	else if (who.size() == 2)
+		said = tr("%1 and %2 are typing...").arg(who[0], who[1]);
+	else if (who.size() > 2)
+		said = tr("Several people are typing...");
 
 	if (said != m_typing->text()) {
 		m_typing->setText(said);

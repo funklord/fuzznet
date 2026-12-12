@@ -116,16 +116,10 @@ listener port spans (`150e3106`).
   delegates a busy block. Withholding the event, or sending a redacted
   copy, changes what other people receive, so it waits too. Best guess:
   the redacted copy, its time and "Busy".
-- **Typing in a group needs a carriage** (2026-12-12): between two it
-  is a word in a session (sec 1785), but members of different estates
-  hold no sessions with each other's hosts (sec 1022), so a group's
-  typing cannot go that way. A hub as a call of several has (sec 1022)
-  needs a host every member reaches; riding the group's line rounds
-  (sec 1004's follow-ups, about 3 s) is slower and makes an ephemeral
-  state part of the rounds. Which, and whether large groups are told at
-  all, changes what members' hosts learn of each other's activity, so it
-  is the holder's. Best guess: ride the rounds, only for groups of up to
-  some tens of members, as WhatsApp and Signal show typing in groups.
+- **A deb for fuzznet-duplicates?** Sec 1443 holds no `make deb`, since
+  nothing installs fuzznet; `fuzznet-duplicates` is now installed by a
+  person (`make install-programs`, sec 1788). Whether it gets a package is
+  the holder's; until then it installs from the tree.
 - **Who may log in** (the holder, 2026-12-08: "auth belongs in
   fuzznet"): sec 1737, all five of its stages built -- logins unrelated
   to fuzznet and by its capability graph, k of n deciders, a consumer's
@@ -88932,10 +88926,8 @@ Decides: typing
   typing is shown here whatever this user sends -- the holder's word,
   against Signal's reciprocal switch, which was the guess the question
   carried.
-- **Between two, for now**: a group's conversation is not told. Members
-  of different estates hold no sessions with each other's hosts (sec
-  1022), so a group's typing needs another carriage -- the holder's, in
-  sec 0.
+- **Between two here**; a group's conversation is told by its line
+  rounds (sec 1796), the holder's carriage.
 - **The window** (`conversation_view`): the box edited tells the open
   contact, at most once in the 10 s -- asked once in that time even when
   this user's choice is off, so the node is not asked at every key; the box
@@ -89397,3 +89389,77 @@ guess.
 
 **Tests:** live_typing a, now said once: B lists A typing within 3 s,
 answered `ok asked` (it was within 0.1 s here). Sabotage: one entry.
+
+## 1796. A member typing told the group, riding its line rounds, 2026-12-12 {#group-typing}
+
+Sec 1785 told a contact; a group could not be told the same way, since
+members of different estates hold no sessions with each other's hosts
+(sec 1022). **The holder, 2026-12-12: "ride the line rounds for group
+typing, up to 50 members"** -- the guess sec 0 carried.
+
+Status:  settled 2026-12-12
+Decides: group-typing
+
+- **A word is a sealed line**: `add typing @GROUP [stopped]` seals a group
+  line whose text is one byte, 1 or 0, under the current epoch's secret
+  (`node/group_line.h`), so it opens only to members and is admitted only
+  from a host the log lists for its sender, as a line is. It is never
+  filed, counted or kept: a host holds it 15 s from when it heard it
+  (`FZN_GROUP_TYPING_HEARD_MS`, Signal's figure as sec 1785's), then
+  remembers its time two minutes more, so the word coming round again is
+  not news; one written more than a minute ago is not taken. One word a
+  host, its newest.
+- **Carried in the line round's talk**: after a group's last page of lines,
+  GROUPS TYPING (CMD 13, SUBCMD 70, `node/group_line_wire.situ`: the group
+  and up to 64 words of 168 bytes) is asked when the asker holds words or
+  the answerer said it does -- one byte after its lines, which a host from
+  before reads past. The answer is the same shape, the asker's own words
+  left out. A host from before answers it with a status and nothing more.
+- **A word new here starts a round**, so it goes on a hop in seconds and
+  reaches members this host does not talk to: `typing_round_due`, its own
+  flag beside news's (sec 1004), **bound by the 3 s gap alone** -- a
+  member's word every 10 s and its stop spent news's six follow-ups in a
+  minute, and the next word waited for the timed round (measured: phase c
+  never listed). News a typing round comes upon rides it without spending
+  one of the six: counted, a line said after typing waited 60.1 s. So
+  while anybody in a group types, each member's host runs a round every 3
+  to 10 s -- the cost of riding the rounds, which sec 0 named.
+- **Up to 50 members** (`FZN_GROUP_TYPING_MEMBERS_MAX`, the holder's bound;
+  `FZN_RPC_TYPING_GROUP_MAX` to a client): a larger group's `add typing`
+  answers `ok large`, and its words are neither taken nor passed on.
+- **Shown**: `list typing @GROUP [FROM]`, the members typing there, this
+  user's own hosts left out; `list typing groups [FROM]`, each group
+  somebody types in, so a list of conversations asks once; `event typing
+  ID`, the group's id -- an event's name holds 64 characters, so the
+  member is read from the list. A line from a member ends its typing at
+  once, as a contact's does. `message/typing` and `message/typing/HEX`
+  (the group's id) choose what this user sends, as for a contact.
+- **Clients**: `fzn_rpc_typing_group`, `fzn_rpc_typing_group_list`,
+  `fzn_rpc_typing_groups_list`. The window tells the group as it tells a
+  contact and shows "NAME is typing...", "A and B are typing..." or
+  "Several people are typing...", names from the roster, "Someone" for a
+  member it does not name; the conversations list says "typing..." on the
+  group's row. The command line: `message-typing --to-group NAME`, `-stop`,
+  `message-typing-list --to-group NAME`.
+
+**Rejected:** a hub (sec 1022's calls of several) needs a host every member
+reaches, which a group of several estates may not have. Words through the
+journal as lines: sec 1785's reasons. A lighter plan than a whole round for
+a word alone: the line talk's peers are made by the round's own steps
+(siblings, contacts' hosts, member hosts paired in turn), so a plan without
+them would reach nobody.
+
+**Measured** (`tool/live_group_typing.py`, three hosts; B a contact of A
+and C, who are not each other's): C lists A typing 0.5 to 2.0 s after A
+said so over three runs; A's stop reaches C in 0.3 to 1.3 s; C forgets an
+unrenewed word 15.0 s after first listing it; A's line after typing is
+read at C in 3.3 s (60.1 s while typing's rounds spent news's six).
+
+**Tests:** `groups_test` (a word is a 168-byte line; the message both ways,
+a byte short, a word miscounted and another SUBCMD refused; taken, shown,
+passed on and not back to its host; a repeat, an older word and a two-byte
+line no news; a stop; lapsing told once and remembered to KEPT_MS; too
+old; a line ends it; two hosts of one sender listed once). `types_test`
+(70 among the SUBCMDs). `conversation_view_test`, `conversations_view_test`.
+`live_group_typing` in `livecheck-faults`, its phase f by
+`FZN_TUNE_GROUP_TYPING_MEMBERS` 2.
