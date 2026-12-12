@@ -8704,14 +8704,21 @@ coverage:
 # at run time. Submodule what you link, not what you run at build time.
 #
 # So the schema's artifacts are committed and consumers need nothing extra.
-# Checking them needs situc, which is why this is behind a variable and out
-# of `make test`:
+# Checking them needs situc, which is why this is out of `make test`:
 #
-#   make schema SITU_DIR=../situ
+#   make schema
 #
-# Without SITU_DIR it says what it would have checked rather than passing
-# silently -- a target that no-ops when its tool is absent is a gate over an
-# empty file list.
+# AGAINST THE INSTALLED SITUC (the holder, 2026-12-12: our own tools are used
+# installed): `situc` on PATH, SITUC naming another, its runtime from the
+# package's share/situc/runtime/c beside it. At least SITU_MIN, said by
+# `situc --version`, since generated code names the situc that wrote it.
+# Without one it fails, saying to install the situc package -- a target that
+# no-ops when its tool is absent is a gate over an empty file list.
+#
+# A DEVELOPER'S SOURCE TREE instead: `make schema SITU_DIR=../situ`, checked
+# against its HEAD (below).
+SITUC ?= situc
+SITU_MIN := 1.02
 SITU_DIR ?=
 
 # The spec schemas: hand-written layouts also described as situ schemas and
@@ -9395,12 +9402,28 @@ qtty: $(if $(and $(GUI_ON),$(CLI_ON)),$(QTTY_RENDER_OBJS) $(if $(THORVG_ON),$(TH
 	"$$scratch/render_test"
 
 schema:
+	@# THE INSTALLED SITUC, unless SITU_DIR names a source tree: its program and
+	@# runtime put where the checks below look, so each check is the same
+	@# either way.
 	@if [ -z "$(SITU_DIR)" ]; then \
-		echo "schema: SITU_DIR unset, so the committed contract was NOT checked."; \
-		echo "schema: run 'make schema SITU_DIR=../situ' to verify it."; \
-		exit 1; \
+		situc=`command -v $(SITUC)` || { \
+			echo "schema: no situc on the PATH, so the committed contract was NOT checked."; \
+			echo "schema: install the situc package, or name a source tree:"; \
+			echo "schema: make schema SITU_DIR=../situ"; exit 1; }; \
+		have=`$$situc --version 2>/dev/null | sed -n '1s/^situc //p'`; \
+		if [ -z "$$have" ] || [ "`printf '%s\n%s\n' '$(SITU_MIN)' "$$have" | sort -V | head -1`" != "$(SITU_MIN)" ]; then \
+			echo "schema: $$situc is situc '$$have', older than $(SITU_MIN), whose code is committed here:"; \
+			echo "schema: install a newer situc package, or name a source tree with SITU_DIR"; exit 1; \
+		fi; \
+		runtime=`dirname $$situc`/../share/situc/runtime/c; \
+		test -f "$$runtime/situ.h" && test -f "$$runtime/situ.c" || { \
+			echo "schema: no situ runtime at $$runtime: install the situc package whole"; exit 1; }; \
+		rm -rf $(BUILD_DIR)/.situ-head && mkdir -p $(BUILD_DIR)/.situ-head/bin $(BUILD_DIR)/.situ-head/runtime/c; \
+		ln -s "$$situc" $(BUILD_DIR)/.situ-head/bin/situc; \
+		cp "$$runtime/situ.h" "$$runtime/situ.c" $(BUILD_DIR)/.situ-head/runtime/c/; \
+		echo "schema: against the installed situc $$have ($$situc)"; \
 	fi
-	@test -x "$(SITU_DIR)/bin/situc" || { echo "schema: no situc at $(SITU_DIR)/bin"; exit 1; }
+	@test -z "$(SITU_DIR)" || test -x "$(SITU_DIR)/bin/situc" || { echo "schema: no situc at $(SITU_DIR)/bin"; exit 1; }
 	@# CHECKED AGAINST A COMMIT, NOT AGAINST A WORKING TREE.
 	@#
 	@# Everything below compares this repository's committed artifacts with
@@ -9422,8 +9445,10 @@ schema:
 	@# which would disturb a session working there. The commit is printed,
 	@# because "matches situ" is not a claim and "matches situ at cd0cb01"
 	@# is.
-	@rm -rf $(BUILD_DIR)/.situ-head && mkdir -p $(BUILD_DIR)/.situ-head
-	@if git -C "$(SITU_DIR)" rev-parse --git-dir >/dev/null 2>&1; then \
+	@if [ -z "$(SITU_DIR)" ]; then \
+		:; \
+	elif git -C "$(SITU_DIR)" rev-parse --git-dir >/dev/null 2>&1; then \
+		rm -rf $(BUILD_DIR)/.situ-head && mkdir -p $(BUILD_DIR)/.situ-head; \
 		git -C "$(SITU_DIR)" archive HEAD | tar -x -C $(BUILD_DIR)/.situ-head; \
 		echo "schema: against situ `git -C $(SITU_DIR) rev-parse --short HEAD`"; \
 	else \
@@ -9891,11 +9916,11 @@ schema:
 	@# runtime as its own repository, which is not a number at all.
 	@c=`wc -l $(BUILD_DIR)/.situ-head/runtime/c/situ.h $(BUILD_DIR)/.situ-head/runtime/c/situ.c 2>/dev/null | tail -1 | awk '{print $$1}'`; \
 	py=`find $(BUILD_DIR)/.situ-head -name '*.py' | xargs wc -l 2>/dev/null | tail -1 | awk '{print $$1}'`; \
-	if [ -n "$$c" ] && [ -n "$$py" ] && [ "$$c" -gt 0 ]; then \
+	if [ -n "$$c" ] && [ -n "$$py" ] && [ "$$py" -gt 0 ] && [ "$$c" -gt 0 ]; then \
 		echo "schema: the vendoring ratio is `expr $$py / $$c`:1 -- $$py python lines dragged per line of the $$c-line C runtime obtained"; \
 	else \
-		echo "schema: could not measure the vendoring ratio, so the banner's"; \
-		echo "schema: figure stands unchecked this run."; \
+		echo "schema: the vendoring ratio is not measured against an installed situc (SITU_DIR"; \
+		echo "schema: measures it), so the banner's figure stands unchecked this run."; \
 	fi
 	@rm -rf $(BUILD_DIR)/.situ-head
 	@echo "schema: contract, map, generated C, tamper harness and vendored runtime all match"

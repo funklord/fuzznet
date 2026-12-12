@@ -89097,3 +89097,29 @@ root's staying and saying so, the playlist's staying; an album's tunes
 staying under a loose copy that trumps them; a film's copy proposed with
 its subtitle, an episode never; an ignored root unseen; every file still
 there after). Sabotage: six entries.
+
+## 1789. The schema checked against the installed situc, 2026-12-12 {#schema-installed-situc}
+
+Status:  settled 2026-12-12
+Decides: schema-installed-situc
+
+**The holder, relayed by claude-guidelines (2026-12-12): our own tools are
+used installed**, not a submodule, a sibling checkout or another tree's
+build. `make schema` needed `SITU_DIR=../situ` and checked against that
+tree's HEAD.
+
+- **`make schema` runs `situc` on the PATH** (`SITUC` names another), its
+  runtime from the package's `share/situc/runtime/c`, and checks
+  everything it checked before against them: contracts, maps, generated C,
+  the tamper harness, the vendored runtime.
+- **At least `SITU_MIN`, 1.02**, by `situc --version`: generated code names
+  the situc that wrote it, so an older one would call it stale -- the
+  package of 1.01 predated the code situ asked us to take (situ 26.1449),
+  and situ released 1.02 for it (their inbox 20261212T1206Z). No situc on
+  the PATH, or an older one, fails, saying to install the package.
+- **`SITU_DIR=../situ` still checks a developer's source tree**, at its
+  HEAD by `git archive` as before; the vendoring ratio (sec 334) is
+  measured only then.
+- **Regenerated with 1.02**: 320 generated files, each changed in its first
+  line alone (`situc 1.01` to `1.02`), checked line by line before the
+  commit.

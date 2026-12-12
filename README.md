@@ -130,8 +130,9 @@ It earns the time it costs. §86 has the measurement: one real defect in one
 run, a view into a stack buffer whose scope had ended, in a test that had
 passed everything else a dozen times because the bytes were still there.
 
-`make schema SITU_DIR=../situ` checks the committed schema artifacts against a
-situ commit, and `make codegencheck` checks that two security-critical
+`make schema` checks the committed schema artifacts against the installed
+`situc` (the situc package, 1.02 or later; `SITU_DIR=../situ` checks against a
+source tree's commit instead), and `make codegencheck` checks that two security-critical
 functions still compile to the shape they must.
 
 The crypto is a seam rather than a dependency: signing, hashing, AEAD and
