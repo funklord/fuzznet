@@ -250,8 +250,10 @@ def conf(path, name, run_id, volume, segments, argv):
 	cmd = " ".join('"%s"' % a for a in ["/usr/bin/python3", os.path.join(TOOL, "hull_node.py")]
 	               + argv)
 	with open(path, "w") as f:
+		# 1 GiB: fuzznetd's statics are 526 MiB, and a guest with less memory
+		# cannot start it at all (sec 1826).
 		f.write('(machine (source "dir:/") (backend vm) (mutable overlay) (hostname "%s")\n'
-		        '\t(cpus 1) (memory "512M")\n'
+		        '\t(cpus 1) (memory "1G")\n'
 		        '\t(segments %s)\n'
 		        '\t(volumes (volume (host "%s") (guest "/vol")))\n'
 		        '\t(command %s))\n' % (name.replace("_", "-"), segs, volume, cmd))

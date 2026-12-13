@@ -91049,7 +91049,16 @@ running the daemon.
 shape): each of these tables allocated where first used and grown, as the
 caller-supplied tables already are, so the daemon's static memory is
 small. A large change across the daemon; until it lands, hull guests are
-given `(memory "1G")`.
+given `(memory "1G")` -- hull_nat's had the default and hull_estates' 512M,
+both under the statics; with 1 GiB both pass again (2026-12-13).
+
+**Where it is**, for the change (`nm -l --size-sort`): `node/daemon.c` 131
+MiB in 24 objects, `node/groups.c` 98 MiB in 14, `node/notes.c` 82 MiB in
+12, `notes/sync.c` 52, `node/group_log.c` 42, then notes' purge, import,
+view and author. The largest single cause is `fzn_group_t` itself, 7 MiB --
+a group with fixed tables inside -- which fourteen functions of groups.c
+each keep a static copy of; a growable group is the real fix, and touches
+the group model (sec 625), so it is a piece of work of its own.
 
 **Hostup end to end on hull** (sec 1815), with hull 0.90-010's
 `(wake lan rtc)`: `tool/hull_hostup.py`, in `livecheck-hull`, boots a holder

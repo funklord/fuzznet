@@ -52,7 +52,7 @@ def machine(conf, name, run_id, volume, segments, role, fuzznetd, opts):
 	args = " ".join('"%s"' % a for a in [os.path.join(TOOL, "hull_node.py"), role, "/vol",
 	                                     fuzznetd, "DEADLINE=%d" % ROLE_S] + opts)
 	with open(conf, "w") as f:
-		f.write('(machine (source "dir:/") (backend vm) (mutable overlay) (hostname "%s")\n'
+		f.write('(machine (source "dir:/") (backend vm) (mutable overlay) (memory "1G") (hostname "%s")\n'
 		        '\t(segments %s)\n'
 		        '\t(volumes (volume (host "%s") (guest "/vol")))\n'
 		        '\t(command "/usr/bin/python3" %s))\n' % (name, segs, volume, args))
