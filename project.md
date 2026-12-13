@@ -89893,3 +89893,16 @@ reads through `fzn_size_words`.
 
 **Tests:** every GUI test quoting a count now quotes it with its number's
 form (57 binaries pass).
+
+## 1808. A new object's values labelled, 2026-12-13 {#objects-values-label}
+
+Sec 1800's walk: the objects view's add part was a name field above a
+second field and Add, the second saying what it was for -- the values the
+object may take, "on off" -- only in its placeholder, which is gone once
+anything is typed. The two now sit in labelled rows, "New object" and
+"May be", the placeholders giving examples ("living_room_lamp", "on off
+-- empty for any value"), the values field's accessible name "The values
+a new object may take". It still fits 320 px.
+
+**Tests:** `objects_view_test` (the "May be" label beside the values
+field). Sabotage: one entry, caught.

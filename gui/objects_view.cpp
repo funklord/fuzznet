@@ -11,6 +11,7 @@
 
 #include <QComboBox>
 #include <QDateTime>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -50,9 +51,9 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 	m_new_name = new QLineEdit(this);
-	m_new_name->setPlaceholderText(tr("New object's name"));
+	m_new_name->setPlaceholderText(tr("e.g. living_room_lamp"));
 	m_new_words = new QLineEdit(this);
-	m_new_words->setPlaceholderText(tr("Its words, e.g. on off -- empty for any"));
+	m_new_words->setPlaceholderText(tr("e.g. on off -- empty for any value"));
 	m_add = new QPushButton(tr("Add"), this);
 	m_remove = new QPushButton(tr("Remove"), this);
 
@@ -62,7 +63,7 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_table->setAccessibleName(tr("Objects"));
 	m_value->setAccessibleName(tr("The chosen object's new value"));
 	m_new_name->setAccessibleName(tr("New object's name"));
-	m_new_words->setAccessibleName(tr("New object's words"));
+	m_new_words->setAccessibleName(tr("The values a new object may take"));
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_value, 1);
 	row->addWidget(m_set);
@@ -70,14 +71,19 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	more->addWidget(m_remove);
 	more->addWidget(m_refresh);
 	more->addStretch(1);
-	auto *adding = new QHBoxLayout;
-	adding->addWidget(m_new_words, 1);
-	adding->addWidget(m_add);
+	/* LABELLED ROWS, sec 1808: the words field said what it was for only
+	 * in its placeholder, gone once anything was typed -- "on off" under a
+	 * name field read as nothing in particular. */
+	auto *adding = new QFormLayout;
+	adding->addRow(tr("New object"), m_new_name);
+	auto *values = new QHBoxLayout;
+	values->addWidget(m_new_words, 1);
+	values->addWidget(m_add);
+	adding->addRow(tr("May be"), values);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_table, 1);
 	col->addLayout(row);
 	col->addLayout(more);
-	col->addWidget(m_new_name);
 	col->addLayout(adding);
 	col->addWidget(m_status);
 

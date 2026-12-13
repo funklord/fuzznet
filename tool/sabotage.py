@@ -25092,6 +25092,13 @@ SABOTAGES = [
 		"a host a view could name is shown by its key's digits -- sec 1803",
 	),
 	(
+		"objects-values-unlabelled",
+		"gui/objects_view.cpp",
+		"\tadding->addRow(tr(\"May be\"), values);\n",
+		"\tadding->addRow(values);\n",
+		"the objects view's values field is said only by its placeholder, gone once typed in -- sec 1808",
+	),
+	(
 		"retention-form-unescaped",
 		"gui/retention_view.cpp",
 		"\t\tout += (b < 0x21u || b == '%' || b == ',' || b == 0x7fu)\n",

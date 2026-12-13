@@ -9,7 +9,10 @@
 #include "../objects_view.h"
 #include "shot.h"
 
+#include <QFormLayout>
 #include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QApplication>
 #include <QTableWidget>
@@ -124,6 +127,23 @@ int main(int argc, char **argv)
 
 	/* AN OBJECT ADDED with its words, or for any word; THE CHOSEN ONE REMOVED
 	 * (sec 1104, fuzzypickles' page's other two uses). */
+	/* THE VALUES FIELD LABELLED, sec 1808: not only by a placeholder. */
+	{
+		QLineEdit *words = nullptr;
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			words = e->accessibleName() == QLatin1String("The values a new object may take") ? e : words;
+		QFormLayout *form = v.findChild<QFormLayout *>();
+		bool labelled = false;
+		for (int r = 0; form && words && r < form->rowCount(); r++) {
+			QLayoutItem *l = form->itemAt(r, QFormLayout::LabelRole);
+			QLayoutItem *f = form->itemAt(r, QFormLayout::FieldRole);
+			auto *lab = l ? qobject_cast<QLabel *>(l->widget()) : nullptr;
+			if (lab && lab->text() == QLatin1String("May be") && f && f->layout()
+			    && f->layout()->indexOf(words) >= 0)
+				labelled = true;
+		}
+		CHECK(labelled, "the new object's values were not labelled beside their field");
+	}
 	v.name_new("door", "open shut");
 	CHECK(v.add() && !strcmp(last_change, "add object door open shut") && v.status() == "door added.",
 	      "an object was not added with its words");
