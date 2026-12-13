@@ -90091,8 +90091,12 @@ distributed dance of switching a host on or off."
 being up, not whether it suspends.
 
 **A hold is a member of the reserved list `hostup`** (sec 854), keyed
-`TARGET.HOLDER.TAG` -- the first eight bytes of each host's key, in hex,
-and the holder's word for why -- and valued `FROM FOR EVERY` in ms. So it
+`TARGET.HOLDER.DIGEST` -- the first eight bytes of each host's key and of the
+SHA-256 of the holder's word for why, in hex -- and valued `FROM FOR EVERY
+TAG`, the times in ms. **No cap on a tag but the record's value** (256 bytes,
+with the times): the key is one length whatever the tag. It was keyed by the
+tag itself, which bounded a tag by the 64-byte key -- 18 bytes, an arbitrary
+cap the holder had ruled out (2026-10-23, again 2026-12-13). So it
 is carried to every host as records are, resolves newest first and the
 same on each, and a target that was off reads every hold written meanwhile
 at its first round. `node/hostup.{h,c}` is verbs and decisions over that,
@@ -90274,15 +90278,20 @@ and "For clearing the alarms we prefer the action to do so being to
 automatically detect that the problem is gone."
 
 **An alarm is a member of the reserved list `alarm`** (sec 854), keyed
-`HOST.SUBJECT` -- the raising host's first eight bytes in hex, and what is
-wrong in a-z 0-9 `.` `_` `-` -- valued `LEVEL SINCE TEXT`: c, e, w or n
-as a log line's level, when it was first raised, and a sentence for a
-person. Carried to every host as records are. `node/alarms.{h,c}`.
+`HOST.DIGEST` -- the raising host's first eight bytes and those of the
+SHA-256 of the subject, in hex -- valued `LEVEL SINCE SUBJECT TEXT`: c, e, w
+or n as a log line's level, when it was first raised, what is wrong in a-z
+0-9 `.` `_` `-`, and a sentence for a person. Carried to every host as
+records are. `node/alarms.{h,c}`. **No cap on a subject but the record's
+value**: subject and sentence together within its 256 bytes. Keyed by the
+subject itself it was bounded by the 64-byte key -- 40 promised, 36 held,
+and `seen` marks failed past 31 (raidcfgd, inbox 20261213T1730Z); the holder
+had ruled such caps out. The seen list is `seen` now, keyed the same way.
 
     list alarm [FROM]                 ok FROM SHOWN MORE, then HOST,SUBJECT,LEVEL,SINCE,SEEN,TEXT
     add alarm SUBJECT LEVEL TEXT...   a program's own, raised by its own check
     remove alarm SUBJECT              cleared by the same
-    set alarm HOST SUBJECT seen       a person has seen it
+    set alarm HOST SUBJECT seen       a person has seen it (list `seen`)
 
 - **A condition, not an event.** Each is raised while a check finds it and
   cleared the first pass the check does not; nobody clears one by hand. A
@@ -90695,6 +90704,9 @@ path, by rename".
 and on the command line `fuzznet named-add --name N --file /PATH`,
 `named-remove`, `named-list` (`fzn_rpc_named_*`).
 
+- **A name's length is the setting key's**: a person types it in
+  `named/NAME`, so it is no digest, and `list/named/NAME` must fit a key's
+  64 bytes -- 53 bytes of name, the format's limit and not this feature's.
 - **A name is a member of the reserved list `named`**, valued `REF SHA256
   LENGTH`: the file's reference (its root and key, `node/files.h`), the
   SHA-256 of its bytes, and its length. Only this pointer goes to every

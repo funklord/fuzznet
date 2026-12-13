@@ -4311,7 +4311,7 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 		static const struct {
 			const char *prefix, *subject;
 		} LISTS[] = { { "list/alarm/", "alarm" },
-			      { "list/alarm-seen/", "alarm" },
+			      { "list/seen/", "alarm" },
 			      { "list/hostup/", "hostup" },
 			      { "list/named/", "named" } };
 		size_t k;
@@ -8568,7 +8568,7 @@ static size_t named_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	for (name_len = 0; name_len < left && at[name_len] != ' '; name_len++)
 		;
 	if (!fzn_named_name_ok((const char *)at, name_len))
-		return (size_t)snprintf(reply, cap, "malformed a name is a-z 0-9 _ - . to 40 bytes\n");
+		return (size_t)snprintf(reply, cap, "malformed a name is a-z 0-9 _ - . to 53 bytes, what a setting's key holds\n");
 	memcpy(name, at, name_len);
 	name[name_len] = '\0';
 	at += name_len;

@@ -3,6 +3,7 @@
 #include "alarms.h"
 #include "../hex/hex.h"
 #include "../local/escape.h"
+#include "named.h" /* fzn_sha256 */
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -10,7 +11,7 @@
 #include <string.h>
 
 #define ID_HEX (2u * FZN_NODE_ALARM_ID_LEN)
-#define MEMBER_MAX (ID_HEX + 1u + FZN_NODE_ALARM_SUBJECT_MAX)
+#define MEMBER_MAX (ID_HEX + 1u + ID_HEX)
 #define OWN_PREFIX "fzn."
 
 static int subject_ok(const char *s, size_t n)
@@ -44,16 +45,20 @@ static int text_ok(const char *s, size_t n)
 	return 1;
 }
 
+/* `HOST.DIGEST`: the host's first bytes and the subject's SHA-256's, in hex. */
 static size_t member_of(const uint8_t host[FZN_NODE_ALARM_ID_LEN], const char *subject, size_t n,
                         char out[MEMBER_MAX])
 {
+	uint8_t d[FZN_SHA256_LEN];
 	size_t i;
 
-	for (i = 0; i < FZN_NODE_ALARM_ID_LEN; i++)
+	fzn_sha256(subject, n, d);
+	for (i = 0; i < FZN_NODE_ALARM_ID_LEN; i++) {
 		fzn_hex_byte(host[i], out + 2u * i);
+		fzn_hex_byte(d[i], out + ID_HEX + 1u + 2u * i);
+	}
 	out[ID_HEX] = '.';
-	memcpy(out + ID_HEX + 1u, subject, n);
-	return ID_HEX + 1u + n;
+	return MEMBER_MAX;
 }
 
 static int id_of_hex(const char *w, size_t n, uint8_t id[FZN_NODE_ALARM_ID_LEN])
@@ -77,23 +82,33 @@ static int alarm_of(const fzn_node_list_member_t *m, fzn_node_alarm_t *x)
 	size_t subject_len;
 	uint64_t since = 0;
 
+	char again[MEMBER_MAX];
+	const char *subject;
+
 	memset(x, 0, sizeof(*x));
-	if (!m->in || m->member_len < ID_HEX + 2u || m->member[ID_HEX] != '.'
-	    || !id_of_hex(m->member, ID_HEX, x->host))
+	if (!m->in || m->member_len != MEMBER_MAX || m->member[ID_HEX] != '.'
+	    || !id_of_hex(m->member, ID_HEX, x->host) || m->value_len < 5u || v[1] != ' ' || !level_ok(v[0]))
 		return 0;
-	subject_len = m->member_len - ID_HEX - 1u;
-	if (!subject_ok(m->member + ID_HEX + 1u, subject_len) || m->value_len < 5u || v[1] != ' '
-	    || !level_ok(v[0]))
-		return 0;
-	memcpy(x->subject, m->member + ID_HEX + 1u, subject_len);
 	x->level = (fzn_node_alarm_level_t)v[0];
 	for (v += 2; v < end && *v >= '0' && *v <= '9' && since < UINT64_MAX / 10u; v++)
 		since = since * 10u + (uint64_t)(*v - '0');
 	if (v >= end || *v != ' ' || !since)
 		return 0;
+	/* THE SUBJECT, a word, then the sentence. */
+	subject = ++v;
+	while (v < end && *v != ' ')
+		v++;
+	subject_len = (size_t)(v - subject);
+	if (v >= end || !subject_ok(subject, subject_len))
+		return 0;
 	sp = v + 1;
 	if (!text_ok(sp, (size_t)(end - sp)))
 		return 0;
+	/* THE KEY IS THIS SUBJECT'S: a value under another's key is none. */
+	(void)member_of(x->host, subject, subject_len, again);
+	if (memcmp(again, m->member, MEMBER_MAX) != 0)
+		return 0;
+	memcpy(x->subject, subject, subject_len);
 	memcpy(x->text, sp, (size_t)(end - sp));
 	x->since = since;
 	return 1;
@@ -184,7 +199,9 @@ int fzn_node_alarm_raise(const fzn_node_alarms_t *a, const char *subject,
 	}
 	if (!since)
 		since = 1u;
-	c = snprintf(value, sizeof(value), "%c %llu %s", (char)level, (unsigned long long)since, text);
+	/* THE ONE LIMIT: subject and sentence within the record's value. */
+	c = snprintf(value, sizeof(value), "%c %llu %s %s", (char)level, (unsigned long long)since, subject,
+	             text);
 	if (c <= 0 || (size_t)c >= sizeof(value))
 		return -1;
 	return change(a, FZN_NODE_ALARM_LIST, member, n, &f, 1, value, (size_t)c);
@@ -452,7 +469,7 @@ struct page {
 static void page_one(void *ctx, const fzn_node_alarm_t *x)
 {
 	struct page *p = ctx;
-	char row[FZN_NODE_ALARM_TEXT_MAX * 3u + 128u], host[ID_HEX + 1u];
+	char row[FZN_NODE_ALARM_SUBJECT_MAX + FZN_NODE_ALARM_TEXT_MAX * 3u + 128u], host[ID_HEX + 1u];
 	size_t i, written = 0;
 	int len;
 
@@ -594,6 +611,6 @@ size_t fzn_node_alarms_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		rc = fzn_node_alarm_raise(a, subject_text, level, text);
 	}
 	return rc < 0 ? say(reply, reply_cap, FZN_REPLY_MALFORMED,
-	                    "a subject is a-z 0-9 . _ - to 40 bytes, a sentence printable to 160")
+	                    "a subject is a-z 0-9 . _ -, a sentence printable, the two within a record's 256 bytes")
 	              : say(reply, reply_cap, FZN_REPLY_OK, NULL);
 }

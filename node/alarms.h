@@ -6,8 +6,10 @@
  * detect that the problem is gone", never by a person.
  *
  * AN ALARM IS A MEMBER OF THE RESERVED LIST `alarm` (sec 854), keyed
- * `HOST.SUBJECT` -- the first eight bytes of the raising host's key in hex,
- * and what is wrong in words a-z 0-9 `.` `_` `-` -- valued `LEVEL SINCE TEXT`:
+ * `HOST.DIGEST` -- the first eight bytes of the raising host's key and of the
+ * SHA-256 of the subject, in hex: a key of one length whatever the subject --
+ * valued `LEVEL SINCE SUBJECT TEXT`, the subject what is wrong in words a-z 0-9
+ * `.` `_` `-`, and then:
  * c, e, w or n (critical, error, warning, note, as a log line's), when it was
  * first raised in ms, and a sentence for a person. Carried to every host as
  * records are; out once its raiser clears it.
@@ -25,7 +27,7 @@
  * run every pass writes nothing while nothing moves.
  *
  * SEEN is a person's, and quiets an alarm without clearing it: a member of
- * `alarm-seen`, the same key, valued the SINCE it saw. Raised again later, it
+ * `seen`, the same key, valued the SINCE it saw. Raised again later, it
  * has a new SINCE and is unseen again.
  */
 #ifndef FZN_NODE_ALARMS_H
@@ -37,10 +39,17 @@
 #include "records.h"
 
 #define FZN_NODE_ALARM_LIST "alarm"
-#define FZN_NODE_ALARM_SEEN_LIST "alarm-seen"
+/* SHORT, AS THE KEY MUST HOLD IT: `list/seen/`, 16 hex digits, `.` and a
+ * subject fit a record's 64-byte key at every subject's length; `alarm-seen`
+ * did not past 31 (raidcfgd, inbox 20261213T1730Z). */
+#define FZN_NODE_ALARM_SEEN_LIST "seen"
 #define FZN_NODE_ALARM_ID_LEN 8u
-#define FZN_NODE_ALARM_SUBJECT_MAX 40u
-#define FZN_NODE_ALARM_TEXT_MAX 160u
+/* NO CAP OF ITS OWN (the holder: no arbitrary limits, 2026-12-13). The record is
+ * keyed by the subject's digest, so its key never grows; the subject and the
+ * sentence share the record's value (FZN_SETTING_VALUE_MAX, 256 bytes), the
+ * one real limit, checked at the write. These bound the buffers alone. */
+#define FZN_NODE_ALARM_SUBJECT_MAX FZN_SETTING_VALUE_MAX
+#define FZN_NODE_ALARM_TEXT_MAX FZN_SETTING_VALUE_MAX
 
 typedef enum fzn_node_alarm_level {
 	FZN_NODE_ALARM_CLEAR = 0,

@@ -111,7 +111,7 @@ int fzn_rpc_object_remove(fzn_rpc_t *c, const char *name);
  * seconds since 1970, 0 for none. */
 typedef struct fzn_rpc_hostup_hold {
 	char target[17], holder[17]; /* the first 16 hex digits of each key */
-	char tag[21];
+	char tag[257]; /* within a record's 256-byte value, with the times */
 	uint64_t from_s, for_s, every_s; /* every_s 0: once */
 	uint64_t until_s;                /* the end of the window it stands in now; 0 not standing */
 } fzn_rpc_hostup_hold_t;
@@ -135,11 +135,11 @@ int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_host
  * checks. `level` is critical, error, warning or note. */
 typedef struct fzn_rpc_alarm {
 	char host[17];    /* the raising host's first 16 hex digits */
-	char subject[41];
+	char subject[257]; /* with the text, within a record's 256-byte value */
 	char level[9];
 	uint64_t since_s;
 	int seen;
-	char text[161];
+	char text[257];
 } fzn_rpc_alarm_t;
 int fzn_rpc_alarm_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_alarm_t *a), void *ctx);
 int fzn_rpc_alarm_seen(fzn_rpc_t *c, const char *host, const char *subject);
@@ -152,7 +152,7 @@ int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject);
  * SHA-256 in hex and its length; `here` is landed, waiting, refused, or `-`
  * where this host does not want it. */
 typedef struct fzn_rpc_named {
-	char name[41];
+	char name[54];
 	char sha256[65];
 	uint64_t length;
 	char by[17];

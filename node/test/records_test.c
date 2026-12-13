@@ -1383,7 +1383,7 @@ static void test_the_hostup_holds(void)
 	fzn_node_hostup_t n;
 	fzn_node_hostup_state_t st;
 	const uint8_t target[FZN_NODE_HOSTUP_ID_LEN] = { 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33 };
-	char want[256], value[64];
+	char want[256], value[64], maint_key[80];
 	uint64_t start;
 
 	memset(&cache, 0, sizeof(cache));
@@ -1428,8 +1428,18 @@ static void test_the_hostup_holds(void)
 	      "a hold was not listed as written");
 
 	/* ANOTHER HOST'S, nightly for ten minutes, written by a clock ahead of this one. */
-	snprintf(value, sizeof(value), "%llu 600000 86400000", (unsigned long long)start);
-	CHECK(filed_from(&nr, 0x55, start + 600000u, "list/hostup/3333333333333333.5555555555555555.maint",
+	snprintf(value, sizeof(value), "%llu 600000 86400000 maint", (unsigned long long)start);
+	{
+		uint8_t d[FZN_SHA256_LEN];
+		size_t k;
+
+		/* ITS KEY, `TARGET.HOLDER.DIGEST`, the tag's digest as the store writes it. */
+		fzn_sha256("maint", 5u, d);
+		snprintf(maint_key, sizeof(maint_key), "list/hostup/3333333333333333.5555555555555555.");
+		for (k = 0; k < 8u; k++)
+			snprintf(maint_key + strlen(maint_key), 3u, "%02x", d[k]);
+	}
+	CHECK(filed_from(&nr, 0x55, start + 600000u, maint_key,
 	                 value),
 	      "another host's hold was not filed");
 	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 2u
@@ -1460,6 +1470,26 @@ static void test_the_hostup_holds(void)
 	      "a hold let go by a clock behind its writer's still stood");
 	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strcmp(reply, "ok 0 0 0\n") == 0,
 	      "holds let go were listed");
+
+	/* NO CAP ON A TAG BUT THE RECORD'S VALUE: one of 120 bytes held, listed
+	 * whole and let go; one past what the value holds with its times refused. */
+	{
+		char tag[300], line[400];
+
+		memset(tag, 'b', 120u);
+		tag[120] = '\0';
+		snprintf(line, sizeof(line), "add hostup backup03 %s 60", tag);
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+		              && hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strstr(reply, tag),
+		      "a 120-byte tag was refused, or listed cut");
+		snprintf(line, sizeof(line), "remove hostup backup03 %s", tag);
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, line) && replied("ok"), "a 120-byte tag would not be let go");
+		memset(tag, 'b', 250u);
+		tag[250] = '\0';
+		snprintf(line, sizeof(line), "add hostup backup03 %s 60", tag);
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, line) && replied("malformed"),
+		      "a tag past what the record's value holds was taken");
+	}
 
 	/* SELF, a start ahead, and a period. */
 	snprintf(want, sizeof(want), "add hostup self console 60 at=%llu every=3600",
@@ -1601,6 +1631,32 @@ static void test_the_alarms(void)
 	              && fzn_node_alarm_raise(&a, "fzn.x", FZN_NODE_ALARM_ERROR, "") < 0,
 	      "a malformed alarm was raised");
 
+	/* NO CAP ON A SUBJECT BUT THE RECORD'S VALUE (the holder: no arbitrary
+	 * limits): raidcfgd's 39 bytes, and one of 150, raised, seen and cleared;
+	 * a subject and sentence past the value's 256 bytes refused before any
+	 * write. */
+	{
+		char lng[160], line[400];
+
+		memset(lng, 'a', 150u);
+		memcpy(lng, "raidcfgd.", 9u);
+		lng[150] = '\0';
+		CHECK(fzn_node_alarm_raise(&a, "raidcfgd.slot-0-array-b-logica.82c56c21", FZN_NODE_ALARM_WARNING, "39")
+		              == 1
+		              && fzn_node_alarm_raise(&a, lng, FZN_NODE_ALARM_WARNING, "long") == 1,
+		      "a subject of 39 or 150 bytes was not raised");
+		snprintf(line, sizeof(line), "set alarm 4444444444444444 %s seen", lng);
+		CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+		              && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, lng),
+		      "a 150-byte subject could not be seen, or was listed cut");
+		snprintf(line, sizeof(line), "add alarm %s warning %s", lng, lng);
+		CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, line) && replied("malformed"),
+		      "a subject and sentence past the record's value were taken");
+		CHECK(fzn_node_alarm_clear(&a, lng) == 1
+		              && fzn_node_alarm_clear(&a, "raidcfgd.slot-0-array-b-logica.82c56c21") == 1,
+		      "the long subjects would not clear");
+	}
+
 	/* SEEN quiets it; cleared and raised again, it is unseen. */
 	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "set alarm 4444444444444444 fzn.disk seen") && replied("ok"),
 	      "an alarm could not be seen");
@@ -1651,8 +1707,8 @@ static void test_the_alarms(void)
 	{
 		fzn_retain_rule_t d[8];
 
-		CHECK(fzn_node_records_defaults(d, 8u) == 3u && d[1].data == FZN_RETAIN_RECORDS
-		              && d[2].data == FZN_RETAIN_RECORDS,
+		CHECK(fzn_node_records_defaults(d, 8u) == 4u && d[1].data == FZN_RETAIN_RECORDS
+		              && d[2].data == FZN_RETAIN_RECORDS && d[3].data == FZN_RETAIN_RECORDS,
 		      "holds and alarms are not each host's newest alone by default");
 	}
 	fzn_node_records_cache_free(&cache);

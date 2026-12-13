@@ -165,7 +165,8 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
 /* AND THE SAME FOR A HOLD RENEWED AND AN ALARM MOVING (secs 1815, 1817): each a
  * record per change, none older than the newest changing what is read. */
 #define FZN_NODE_RECORDS_DEFAULT_HOSTUP "prune records text=list/hostup/ count 1"
-#define FZN_NODE_RECORDS_DEFAULT_ALARM "prune records text=list/alarm count 1"
+#define FZN_NODE_RECORDS_DEFAULT_ALARM "prune records text=list/alarm/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_SEEN "prune records text=list/seen/ count 1"
 size_t fzn_node_records_defaults(struct fzn_retain_rule *out, size_t room);
 
 /* LISTS, sec 854. */

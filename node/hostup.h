@@ -6,8 +6,9 @@
  * hold has stood for its idle time it switches itself off.
  *
  * A HOLD IS A MEMBER OF THE RESERVED LIST `hostup` (sec 854), keyed
- * `TARGET.HOLDER.TAG` -- the first eight bytes of each host's key in hex, and
- * the holder's word for why -- valued `FROM FOR EVERY` in ms. So it is
+ * `TARGET.HOLDER.DIGEST` -- the first eight bytes of each host's key and of the
+ * SHA-256 of the holder's word for why, in hex -- valued `FROM FOR EVERY TAG`,
+ * the times in ms. So it is
  * carried to every host of the estate as records are, resolves newest first
  * and the same on each, and a target that was off reads every hold written
  * meanwhile at its first round. Nothing here is a second store.
@@ -34,7 +35,11 @@
 /* A HOST IN A HOLD'S KEY: the first bytes of its key, as sixteen hex digits. */
 #define FZN_NODE_HOSTUP_ID_LEN 8u
 /* A TAG, a-z 0-9 `_` `-`: what the hold is for -- backup, maintenance. */
-#define FZN_NODE_HOSTUP_TAG_MAX 20u
+/* NO CAP OF ITS OWN (the holder: no arbitrary limits, 2026-12-13): the hold is
+ * keyed by the tag's digest, its key one length whatever the tag, and the tag
+ * rides the value beside the times, within the record's 256 bytes -- the one
+ * real limit, checked at the write. This bounds the buffer alone. */
+#define FZN_NODE_HOSTUP_TAG_MAX FZN_SETTING_VALUE_MAX
 
 typedef struct fzn_node_hostup {
 	const fzn_node_records_t *records;

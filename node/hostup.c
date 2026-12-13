@@ -1,6 +1,7 @@
 /* See hostup.h. */
 
 #include "hostup.h"
+#include "named.h" /* fzn_sha256 */
 #include "../hex/hex.h"
 
 #include <stdio.h>
@@ -8,7 +9,7 @@
 
 /* A HOLD'S KEY: TARGET.HOLDER.TAG, hex for the hosts. */
 #define ID_HEX (2u * FZN_NODE_HOSTUP_ID_LEN)
-#define MEMBER_MAX (ID_HEX + 1u + ID_HEX + 1u + FZN_NODE_HOSTUP_TAG_MAX)
+#define MEMBER_MAX (ID_HEX + 1u + ID_HEX + 1u + ID_HEX)
 /* THE LONGEST WINDOW AND PERIOD, about ten years: past it is a typing slip. */
 #define SPAN_MAX_MS (315360000000ull)
 
@@ -53,13 +54,15 @@ static size_t member_of(const uint8_t target[FZN_NODE_HOSTUP_ID_LEN],
                         const uint8_t holder[FZN_NODE_HOSTUP_ID_LEN], const uint8_t *tag,
                         size_t tag_len, char out[MEMBER_MAX])
 {
+	uint8_t d[FZN_SHA256_LEN];
 	size_t n = id_hex(target, out);
 
 	out[n++] = '.';
 	n += id_hex(holder, out + n);
 	out[n++] = '.';
-	memcpy(out + n, tag, tag_len);
-	return n + tag_len;
+	/* THE TAG'S DIGEST: a key of one length whatever the tag. */
+	fzn_sha256(tag, tag_len, d);
+	return n + id_hex(d, out + n);
 }
 
 static int u64_of(const uint8_t *w, size_t n, uint64_t *out)
@@ -103,20 +106,26 @@ static int hold_of(const fzn_node_list_member_t *m, fzn_node_hostup_hold_t *h)
 	const uint8_t *v = m->value, *w;
 	size_t left = m->value_len, w_len;
 
+	char again[MEMBER_MAX];
+
 	memset(h, 0, sizeof(*h));
-	if (!m->in || m->member_len < 2u * ID_HEX + 3u || m->member[ID_HEX] != '.'
+	if (!m->in || m->member_len != MEMBER_MAX || m->member[ID_HEX] != '.'
 	    || m->member[2u * ID_HEX + 1u] != '.'
 	    || !id_of_hex((const uint8_t *)m->member, ID_HEX, h->target)
-	    || !id_of_hex((const uint8_t *)m->member + ID_HEX + 1u, ID_HEX, h->holder)
-	    || !tag_ok((const uint8_t *)m->member + 2u * ID_HEX + 2u, m->member_len - 2u * ID_HEX - 2u))
+	    || !id_of_hex((const uint8_t *)m->member + ID_HEX + 1u, ID_HEX, h->holder))
 		return 0;
-	h->tag_len = m->member_len - 2u * ID_HEX - 2u;
-	memcpy(h->tag, m->member + 2u * ID_HEX + 2u, h->tag_len);
-	h->tag[h->tag_len] = '\0';
 	if (!word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->from_ms)
 	    || !word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->for_ms)
-	    || !word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->every_ms) || !h->for_ms)
+	    || !word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->every_ms) || !h->for_ms
+	    || !word(&v, &left, &w, &w_len) || !tag_ok(w, w_len) || w_len > FZN_NODE_HOSTUP_TAG_MAX)
 		return 0;
+	/* THE KEY IS THIS TAG'S: a value under another's key is none. */
+	(void)member_of(h->target, h->holder, w, w_len, again);
+	if (memcmp(again, m->member, MEMBER_MAX) != 0)
+		return 0;
+	h->tag_len = w_len;
+	memcpy(h->tag, w, w_len);
+	h->tag[w_len] = '\0';
 	h->at = m->at;
 	memcpy(h->by, m->host, FZN_PUBKEY_LEN);
 	return 1;
@@ -211,7 +220,7 @@ fzn_node_hostup_err_t fzn_node_hostup_add(const fzn_node_hostup_t *n,
                                       size_t tag_len, uint64_t from_ms, uint64_t for_ms,
                                       uint64_t every_ms)
 {
-	char member[MEMBER_MAX], value[64];
+	char member[MEMBER_MAX], value[FZN_SETTING_VALUE_MAX];
 	int len;
 
 	if (!n || !n->records || !n->self || !target || !tag_ok(tag, tag_len) || !for_ms
@@ -219,8 +228,9 @@ fzn_node_hostup_err_t fzn_node_hostup_add(const fzn_node_hostup_t *n,
 		return FZN_NODE_HOSTUP_MALFORMED;
 	if (!from_ms)
 		from_ms = n->records->now_ms ? n->records->now_ms() : 0u;
-	len = snprintf(value, sizeof(value), "%llu %llu %llu", (unsigned long long)from_ms,
-	               (unsigned long long)for_ms, (unsigned long long)every_ms);
+	/* THE ONE LIMIT: the times and the tag within the record's value. */
+	len = snprintf(value, sizeof(value), "%llu %llu %llu %.*s", (unsigned long long)from_ms,
+	               (unsigned long long)for_ms, (unsigned long long)every_ms, (int)tag_len, (const char *)tag);
 	if (len <= 0 || (size_t)len >= sizeof(value))
 		return FZN_NODE_HOSTUP_MALFORMED;
 	return change(n, member, member_of(target, n->self, tag, tag_len, member), 1,
@@ -390,7 +400,7 @@ static size_t refused(char *reply, size_t cap, fzn_node_hostup_err_t err)
 	switch (err) {
 	case FZN_NODE_HOSTUP_MALFORMED:
 		return say(reply, cap, FZN_REPLY_MALFORMED,
-		           "a tag is a-z 0-9 _ - to 20 bytes; a hold lasts 1 s to ten years, "
+		           "a tag is a-z 0-9 _ -, within a record's 256 bytes with its times; a hold lasts 1 s to ten years, "
 		           "and no longer than its period");
 	case FZN_NODE_HOSTUP_ABSENT:
 		return say(reply, cap, FZN_REPLY_ERROR, "no such hold");
@@ -410,7 +420,7 @@ struct page {
 static void page_one(void *ctx, const fzn_node_hostup_hold_t *h)
 {
 	struct page *p = ctx;
-	char row[160], t[ID_HEX + 1u], o[ID_HEX + 1u];
+	char row[FZN_SETTING_VALUE_MAX + 128u], t[ID_HEX + 1u], o[ID_HEX + 1u];
 	uint64_t until = 0;
 	int len;
 

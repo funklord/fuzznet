@@ -27,9 +27,14 @@
 #include <stdint.h>
 
 #include "files.h"
+#include "../state/setting.h"
 
 #define FZN_NAMED_LIST "named"
-#define FZN_NAMED_NAME_MAX 40u
+/* THE SETTING KEY'S OWN LIMIT, not one of this file's: the name is a list member,
+ * `list/named/NAME`, and a host's setting, `named/NAME`, and a key is at most
+ * FZN_SETTING_KEY_MAX (64) bytes -- so 64 less `list/named/`'s 11. A person
+ * types it in the setting's key, which a digest would not let them. */
+#define FZN_NAMED_NAME_MAX (FZN_SETTING_KEY_MAX - 11u)
 #define FZN_NAMED_SUBSCRIBE_PREFIX "named/"
 #define FZN_NAMED_PUBLISHERS_KEY "named-publishers"
 #define FZN_SHA256_LEN 32u
