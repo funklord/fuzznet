@@ -824,7 +824,7 @@ static void test_every_widget_survives_a_terminal(void)
 			/* WHAT IS SEARCHED IS SAID, not a blank table (sec 1293). */
 			{ "search_view", &search_v, "Search your conversations" },
 			/* NOTHING MOVING IS SAID, not two empty trees (sec 1182). */
-			{ "traffic_view", &traffic_v, "nothing moving" },
+			{ "traffic_view", &traffic_v, "Nothing moving." },
 			/* NOTHING KNOWN YET IS SAID, not a blank line (sec 1134). */
 			{ "reach_view", &reach_v, "is not known yet" },
 			/* AN EMPTY WEEK IS SAID, not a blank list (sec 1639). */

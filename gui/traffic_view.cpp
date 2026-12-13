@@ -63,7 +63,7 @@ fzn_traffic_view::fzn_traffic_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	QSplitter *split = new QSplitter(Qt::Vertical, this);
 
 	fzn_gui_rpc_init(rpc_, ask, ask_ctx);
-	summary_ = fzn_plain_label(tr("nothing moving"), this);
+	summary_ = fzn_plain_label(tr("Nothing moving."), this);
 	summary_->setObjectName(QStringLiteral("traffic_summary"));
 	summary_->setWordWrap(true);
 	layout->addWidget(summary_);
@@ -75,7 +75,8 @@ fzn_traffic_view::fzn_traffic_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		 * are told apart by what they group by. */
 		tree->setAccessibleName(spoken);
 		tree->setColumnCount(5);
-		tree->setHeaderLabels({ first, tr("rows"), tr("down"), tr("up"), tr("rate") });
+		/* HEADED AS A PERSON READS THEM, sec 1806. */
+		tree->setHeaderLabels({ first, tr("Flows"), tr("Down"), tr("Up"), tr("Now") });
 		tree->setRootIsDecorated(true);
 		/* A HOST'S ADDRESS, OR A FAMILY, WHOLE: at its default width
 		 * "10.0.0.3..." was cut on a phone (sec 1705's pass). */
@@ -83,8 +84,8 @@ fzn_traffic_view::fzn_traffic_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		split->addWidget(tree);
 		return tree;
 	};
-	by_family_ = make_tree("traffic_by_family", tr("family"), tr("Traffic by family"));
-	by_host_ = make_tree("traffic_by_host", tr("host"), tr("Traffic by host"));
+	by_family_ = make_tree("traffic_by_family", tr("Kind"), tr("Traffic by kind"));
+	by_host_ = make_tree("traffic_by_host", tr("Host"), tr("Traffic by host"));
 	layout->addWidget(split, 1);
 }
 
@@ -210,17 +211,17 @@ bool fzn_traffic_view::refresh()
 		rate_up += v.subsystems[i].rate_up;
 	}
 	if (!v.rows_total) {
-		summary_->setText(tr("nothing moving"));
+		summary_->setText(tr("Nothing moving."));
 		return true;
 	}
-	QString said = tr("%1 row(s) across %2 host(s) -- %3 in, %4 out -- now %5/s in, %6/s out")
-	                       .arg(v.rows_total)
-	                       .arg(v.hosts_total)
+	QString said = tr("%1 with %2 -- %3 in, %4 out -- now %5/s in, %6/s out")
+	                       .arg(v.rows_total == 1 ? tr("1 flow") : tr("%1 flows").arg(v.rows_total))
+	                       .arg(v.hosts_total == 1 ? tr("1 host") : tr("%1 hosts").arg(v.hosts_total))
 	                       .arg(size_words(down), size_words(up), size_words(rate_down), size_words(rate_up));
 	/* SAID RATHER THAN SHOWN SILENTLY: the trees hold what fitted, and a
 	 * reader counting rows would otherwise take it for everything. */
 	if (v.rows_total > v.count)
-		said += tr(" -- listing %1 of %2 rows").arg(v.count).arg(v.rows_total);
+		said += tr(" -- listing %1 of %2").arg(v.count).arg(v.rows_total);
 	summary_->setText(said);
 	return true;
 }

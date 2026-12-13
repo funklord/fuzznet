@@ -84,9 +84,9 @@ int main(int argc, char **argv)
 		failures = before;
 		checks -= 1;
 	}
-	CHECK(view.summary() == QStringLiteral("nothing moving"), "a fresh view said something moved");
+	CHECK(view.summary() == QStringLiteral("Nothing moving."), "a fresh view said something moved");
 	CHECK(view.refresh(), "the node's traffic was not read");
-	CHECK(view.summary().startsWith(QStringLiteral("3 row(s) across 2 host(s)")),
+	CHECK(view.summary().startsWith(QStringLiteral("3 flows with 2 hosts")),
 	      "the summary did not count the daemon's rows and hosts");
 	files = top(view.by_family(), "files");
 	reconcile = top(view.by_family(), "reconcile");

@@ -89864,3 +89864,15 @@ with Qt's scroll arrows.
 
 **Tests:** `governance_view_test` (the roots line in words; the view within
 320 px).
+
+## 1806. The traffic and leg views headed and counted in words, 2026-12-13 {#traffic-words}
+
+Sec 1800's walk: the traffic view's headers read "family rows down up
+rate", its summary "3 row(s) across 2 host(s)", and the leg view's "2
+leg(s), 1 answering". A traffic row is one kind's flow with one host, so
+the view now heads them "Kind" (or "Host"), "Flows", "Down", "Up", "Now",
+says "3 flows with 2 hosts", "Nothing moving." when nothing does, and the
+leg view "2 legs, 1 answering".
+
+**Tests:** `traffic_view_test`, `leg_view_test`, `qtty_render_test` (the
+new words).

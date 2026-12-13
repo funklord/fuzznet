@@ -215,7 +215,9 @@ bool fzn_leg_view::refresh()
 		for (int k = 0; k < COLS; k++)
 			m_table->item((int)i, k)->setToolTip(fzn_plain_tip(why.join(QLatin1Char('\n'))));
 	}
-	m_summary->setText(legs->count ? tr("%1 leg(s), %2 answering").arg(legs->count).arg(answering)
+	m_summary->setText(legs->count ? tr("%1, %2 answering")
+	                                         .arg(legs->count == 1 ? tr("1 leg") : tr("%1 legs").arg(legs->count))
+	                                         .arg(answering)
 	                               : tr("No legs yet: nothing has been asked of a peer."));
 	delete legs;
 	read_budget();

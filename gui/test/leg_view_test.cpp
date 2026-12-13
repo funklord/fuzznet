@@ -66,7 +66,7 @@ int main(int argc, char **argv)
 	fzn_leg_view v(node, nullptr);
 
 	v.resize(800, 400);
-	CHECK(v.refresh() && v.summary() == "2 leg(s), 1 answering", "the summary was not two legs, one answering");
+	CHECK(v.refresh() && v.summary() == "2 legs, 1 answering", "the summary was not two legs, one answering");
 	CHECK(v.rows().value(0) == "192.0.2.7:4000 | udp | 42 ms | 9 of 10 | 43 ms | unlimited",
 	      "the answering leg's row was not its address, link, latency, answers, cost and budget");
 	CHECK(v.rows().value(1) == "198.51.100.2:4000 | udp | unmeasured | 0 of 4, 4 lost in a row | - | 976.6 KB of 976.6 KB",
