@@ -90341,6 +90341,14 @@ revocations no longer learned). Each table grows as it fills (secs
 705-706), so these fire only where growing failed, as on a machine out of
 memory: backstops. Not reached by a test either.
 
+**Wave 4:** `fzn.messages.store` (the conversations' store refusing its
+upkeep -- absorbing lines, applying the retention rules, settling them
+across this user's hosts -- cleared by the next round that succeeds) and
+`fzn.log.retention` (the log rules failing in the last whole round, so
+logs may grow past what the rules keep). The store is the node's own
+persist store, which no test can block without stopping the node: wired,
+not yet proved.
+
 **Fixed with it:** hostup judged a target silent by the heard store,
 which only some exchanges mark, so a machine up and answering could read
 as never heard. A peer is heard now at the newer of its last whole

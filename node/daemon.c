@@ -555,6 +555,9 @@ static fzn_revocation_store_t contact_revoked; /* defined with the contacts belo
 /* AND THE STORES' OWN CHECKS FAILING, each cleared by the next that succeeds:
  * a disk refusing the shelf or the files, or the shelf not collected. */
 static int shelf_scrub_refused, files_scrub_refused, shelf_collect_refused;
+/* AND WAVE 4: the conversations' store refusing its own upkeep, each cleared
+ * by the next that succeeds. */
+static int messages_absorb_failed, messages_settle_failed;
 #define FZND_SYNC_LOAD_WARN_S 3600u
 
 /* `get sync-load`, sec 966: any local caller's, as `status` is. */
@@ -1195,6 +1198,10 @@ static int has_archive_rule(const fzn_retain_rule_t *rules, size_t n)
 /* THE FOSSIL CLASS, secs 588 and 589: this node's packed segments an archive
  * rule marks moved to the archive -- before the rules over entries could
  * take them -- and then the archive's own rules applied to it. */
+/* LOG RETENTION FAILING, for its alarm (sec 1817): this round's failures,
+ * and the last whole round's, which the alarm reads. */
+static size_t log_failures_now, log_failures_last;
+
 static void archive_round(const fzn_retain_rule_t *rules, size_t n_rules,
                           const fzn_retain_rule_t *all_rules, size_t n_all,
                           char (*programs)[FZN_ENTRY_WORD_MAX + 1u], size_t n_programs)
@@ -1210,7 +1217,7 @@ static void archive_round(const fzn_retain_rule_t *rules, size_t n_rules,
 			if (fzn_log_pack_archive(dlog.logger.dir, programs[pi], rules, n_rules, where,
 			                         log_now_us(), &moved)
 			    != FZN_LOG_PACK_OK)
-				say(FZN_ENTRY_WARNING, "log", "segments of %s could not all be archived",
+				log_failures_now++, say(FZN_ENTRY_WARNING, "log", "segments of %s could not all be archived",
 				    programs[pi]);
 			else if (moved)
 				say(FZN_ENTRY_INFO, "log", "%zu segment(s) of %s archived to %s", moved,
@@ -1234,7 +1241,7 @@ static void archive_round(const fzn_retain_rule_t *rules, size_t n_rules,
 			                             log_now_us(), replicas_enough, (void *)"o/", &gone,
 			                             &repacked)
 			    != FZN_LOG_PACK_OK)
-				say(FZN_ENTRY_WARNING, "log",
+				log_failures_now++, say(FZN_ENTRY_WARNING, "log",
 				    "the archive's rules could not all be applied to %s", held[pi]);
 			else if (gone)
 				say(FZN_ENTRY_INFO, "log", "%zu archived segment(s) of %s pruned", gone,
@@ -1305,6 +1312,9 @@ static void log_round(void)
 
 	if (!dlog.on)
 		return;
+	/* THE LAST ROUND'S, now whole. */
+	log_failures_last = log_failures_now;
+	log_failures_now = 0;
 	n_programs = log_programs(programs);
 #ifdef FZN_LOG_PACK_ON
 	for (pi = 0; pi < n_programs && dlog.hash; pi++) {
@@ -1312,7 +1322,7 @@ static void log_round(void)
 		                     dlog.has_signer ? &dlog.signer : NULL, log_now_us(),
 		                     FZN_LOG_PACK_SETTLE_DEFAULT, &n)
 		    != FZN_LOG_PACK_OK)
-			say(FZN_ENTRY_WARNING, "log", "closed segments of %s would not all pack",
+			log_failures_now++, say(FZN_ENTRY_WARNING, "log", "closed segments of %s would not all pack",
 			    programs[pi]);
 		else if (n)
 			say(FZN_ENTRY_INFO, "log", "%zu segment(s) of %s packed", n, programs[pi]);
@@ -1338,7 +1348,7 @@ static void log_round(void)
 		                        dlog.has_signer ? &dlog.signer : NULL, log_now_us(), &gone,
 		                        &repacked)
 		    != FZN_LOG_PACK_OK)
-			say(FZN_ENTRY_WARNING, "log", "the log rules could not all be applied to %s",
+			log_failures_now++, say(FZN_ENTRY_WARNING, "log", "the log rules could not all be applied to %s",
 			    programs[pi]);
 		else if (gone || repacked)
 			say(FZN_ENTRY_INFO, "log",
@@ -1349,7 +1359,7 @@ static void log_round(void)
 	for (pi = 0; pi < n_programs && n_rules; pi++) {
 		if (fzn_logger_retain(dlog.logger.dir, programs[pi], rules, n_rules, log_now_us(), &n)
 		    != FZN_LOGGER_OK)
-			say(FZN_ENTRY_WARNING, "log", "the log rules could not all be applied to %s",
+			log_failures_now++, say(FZN_ENTRY_WARNING, "log", "the log rules could not all be applied to %s",
 			    programs[pi]);
 		else if (n)
 			say(FZN_ENTRY_INFO, "log", "%zu segment(s) of %s removed by the rules", n,
@@ -1410,7 +1420,7 @@ static void log_round(void)
 						    || fzn_log_pack_archive(sub, held[p], source_rules, n_source,
 						                            arch, log_now_us(), &moved)
 						               != FZN_LOG_PACK_OK)
-							say(FZN_ENTRY_WARNING, "log/copy", "copies of %s of %.8s could not "
+							log_failures_now++, say(FZN_ENTRY_WARNING, "log/copy", "copies of %s of %.8s could not "
 							    "all be archived", held[p], e->d_name);
 						else if (moved)
 							say(FZN_ENTRY_INFO, "log/copy",
@@ -1420,7 +1430,7 @@ static void log_round(void)
 					if (fzn_logger_retain(sub, held[p], source_rules, n_source, log_now_us(),
 					                      &gone)
 					    != FZN_LOGGER_OK)
-						say(FZN_ENTRY_WARNING, "log/copy", "the copy rules could not all "
+						log_failures_now++, say(FZN_ENTRY_WARNING, "log/copy", "the copy rules could not all "
 						    "be applied to %s of %.8s", held[p], e->d_name);
 					else if (gone)
 						say(FZN_ENTRY_INFO, "log/copy",
@@ -6859,6 +6869,7 @@ static int messages_absorb(void)
 	if (!messages_upgrade())
 		return 0;
 	err = fzn_node_messages_absorb(&node_messages, &t);
+	messages_absorb_failed = err != FZN_MESSAGES_OK;
 	if (err != FZN_MESSAGES_OK) {
 		say(FZN_ENTRY_WARNING, "messages", "absorbing: %s", fzn_messages_err_str(err));
 		return 0;
@@ -8734,6 +8745,17 @@ static void wave1_alarms(uint64_t now)
 		fzn_node_alarms_pass_say("fzn.journal", FZN_NODE_ALARM_ERROR,
 		                         "no journal is kept here: this machine's votes, roots and settings "
 		                         "reach no other, and theirs do not reach it");
+	if (messages_absorb_failed || messages_trim_unfinished || messages_settle_failed)
+		fzn_node_alarms_pass_say("fzn.messages.store", FZN_NODE_ALARM_ERROR,
+		                         "the conversations' store refuses its upkeep: %s",
+		                         messages_absorb_failed ? "lines arriving are not absorbed"
+		                         : messages_trim_unfinished ? "the retention rules are not applied"
+		                                                    : "lines are not settled across this user's hosts");
+	if (log_failures_last)
+		fzn_node_alarms_pass_say("fzn.log.retention", FZN_NODE_ALARM_WARNING,
+		                         "the log rules failed %zu times in the last round: logs may grow "
+		                         "past what the rules keep",
+		                         log_failures_last);
 	if (shelf_scrub_refused || shelf_collect_refused)
 		fzn_node_alarms_pass_say("fzn.shelf.disk", FZN_NODE_ALARM_ERROR,
 		                         "the shelf of texts is refused by its disk: %s",
@@ -11062,6 +11084,7 @@ static void settle_lines(struct pull_target *pulls, size_t npulls)
 		m++;
 	}
 	err = fzn_node_messages_settle(&node_messages, members, m, FZND_SETTLE_MAX, &t);
+	messages_settle_failed = err != FZN_MESSAGES_OK;
 	if (err != FZN_MESSAGES_OK)
 		say(FZN_ENTRY_WARNING, "messages/settle", "settling: %s", fzn_messages_err_str(err));
 	else if (t.weighed)
