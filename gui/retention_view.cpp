@@ -145,8 +145,19 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	});
 	connect(m_unit, QOverload<int>::of(&QComboBox::activated), this, [this]() { compose(); });
 	connect(m_amount, QOverload<int>::of(&QSpinBox::valueChanged), this, [this]() { compose(); });
+	/* ASKED FOR, as "More choices" is (sec 1717): open, the form is a
+	 * dozen rows, and on an 80x24 terminal it pushed the estate's note off
+	 * the screen (qtty_render_test). Closed, the view is as it was.
+	 * BESIDE THE LINE, not on a row of its own: one row more did the same. */
+	auto *make = new QCheckBox(QStringLiteral("From choices"), this);
+	make->setAccessibleName(QStringLiteral("Make a rule from choices"));
+	form_box->hide();
+	connect(make, &QCheckBox::toggled, form_box, &QWidget::setVisible);
+	auto *line = new QHBoxLayout;
+	line->addWidget(m_rule, 1);
+	line->addWidget(make);
 	outer->addWidget(form_box);
-	outer->addWidget(m_rule);
+	outer->addLayout(line);
 	outer->addLayout(lists, 1);
 	/* FULL WIDTH, so it is read whole at any width. */
 	outer->addWidget(m_estate_note);

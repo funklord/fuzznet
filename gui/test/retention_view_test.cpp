@@ -283,6 +283,14 @@ int main(int argc, char **argv)
 			}
 			CHECK(action && program && subsystem && match && limit && amount && unit && debug && trace,
 			      "the rule's form was not there to fill");
+			QCheckBox *make = nullptr;
+			for (QCheckBox *b : w.findChildren<QCheckBox *>())
+				make = b->accessibleName() == QLatin1String("Make a rule from choices") ? b : make;
+			CHECK(make && action && !action->isVisibleTo(&w),
+			      "the form was open before it was asked for, or nothing asks for it");
+			if (make)
+				make->setChecked(true);
+			CHECK(action && action->isVisibleTo(&w), "asking for the form did not open it");
 			if (action && program && subsystem && match && limit && amount && unit && debug && trace) {
 				action->setCurrentIndex(1);
 				program->setText(QStringLiteral("fuzznetd"));

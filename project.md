@@ -89841,7 +89841,11 @@ Sec 1800's walk: the retention view asked for a rule in its grammar,
 [text=MATCH] age|size|count N`, typed into one line with the grammar as
 its placeholder -- the one help.
 
-- **A form above the line**: keep or prune; whose logs (a program's name,
+- **A form above the line, behind "From choices"** beside the line, as
+  "More choices" is (sec 1717): open, it is a dozen rows, and on an 80x24
+  terminal it pushed the estate's note off (`qtty_render_test`) -- so did
+  the box on a row of its own. In it:
+  keep or prune; whose logs (a program's name,
   empty for every program); the copies kept of other hosts' logs; the
   levels as eight named boxes, two columns so a phone's 320 px holds them;
   a subsystem; text an entry holds; and how much -- for N days, hours or
@@ -89865,9 +89869,9 @@ and "1 root(s); k is 2.", with a line under them to say what k is; the
 vote questions said "When k votes stand". The letter is the protocol's
 (secs 397, 542), not the person's.
 
-Now "Votes to revoke: [2] Set", the line under it "A device is revoked
-when this many of your devices vote for it", the status "1 root; 2 votes
-to revoke a device.", a change answered "3 votes now revoke a device.",
+Now "Votes to revoke: [2] Set", the line under it "Changing the roots or
+the votes needs a root." (one line, so an 80x24 terminal still shows it),
+the status "1 root; 2 votes to revoke a device.", a change answered "3 votes now revoke a device.",
 and the questions "When enough votes stand". Each control keeps an
 accessible name saying the same.
 

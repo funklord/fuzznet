@@ -112,8 +112,9 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	row->addStretch(1);
 	col->addLayout(row);
 	/* SAID BEFORE THE CLICK. */
-	col->addWidget(note_label(this, QStringLiteral("A device is revoked when this many of your devices vote "
-	                                               "for it. Changing the roots or the votes needs a root.")));
+	/* ONE LINE ON AN 80x24 TERMINAL (qtty_render_test): the label beside
+	 * the number says what it is. */
+	col->addWidget(note_label(this, QStringLiteral("Changing the roots or the votes needs a root.")));
 	col->addWidget(m_roots_status);
 
 	/* THE VOTES HELD. */
