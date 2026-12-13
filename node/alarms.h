@@ -85,8 +85,11 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
         __attribute__((format(printf, 3, 4)))
 #endif
         ;
-/* How many were written. */
-size_t fzn_node_alarms_pass_end(const fzn_node_alarms_t *a);
+/* How many were written. `clear` 0 raises only: right after a start, while a
+ * check that runs on a longer timer has not yet looked, its silence is not
+ * the problem gone -- clearing then would write a clear and a raise each
+ * restart, and lose how long the alarm has stood. */
+size_t fzn_node_alarms_pass_end(const fzn_node_alarms_t *a, int clear);
 
 int fzn_node_alarms_each(const fzn_node_alarms_t *a,
                          void (*each)(void *ctx, const fzn_node_alarm_t *x), void *ctx);

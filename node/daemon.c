@@ -8887,7 +8887,11 @@ static void alarms_pass(void)
 		                         estate_offset_ms > 0 ? "behind" : "ahead of");
 	hostup_alarms(now);
 	wave1_alarms(now);
-	(void)fzn_node_alarms_pass_end(&node_alarms);
+	/* NOTHING CLEARED IN THE FIRST MINUTES after a start: every check runs at
+	 * least once before its silence means the problem is gone. */
+	(void)fzn_node_alarms_pass_end(&node_alarms,
+	                               !node_idle.started || now - node_idle.started
+	                                                             >= FZN_TUNE("ALARM_GRACE_MS", 300000u, 3600000u));
 }
 
 /* THE ESTATE'S HOSTS for `list responsible`, sec 820: this node, then

@@ -90294,6 +90294,10 @@ person. Carried to every host as records are. `node/alarms.{h,c}`.
   SINCE kept), or cleared. Checks run every pass write nothing while
   nothing moves, and the records keep each host's newest alone by default
   (`prune records text=list/alarm count 1`, beside holds' and objects').
+- **Nothing is cleared in the first five minutes after a start**: a check
+  on a longer timer (a log round, a check at rest) has not yet looked, and
+  its silence then is not the problem gone. Clearing anyway wrote a clear
+  and a raise each restart, and lost how long the alarm had stood.
 - **Seen is a person's, and clears nothing**: a member of `alarm-seen`
   valued the SINCE seen. Raised again later it has a new SINCE and is
   unseen.

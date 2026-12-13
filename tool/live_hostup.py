@@ -91,7 +91,8 @@ def main(argv):
 			expect(socks["r"], "r", "set setting host net/address 127.0.0.1 " + port["r"], "ok")
 			os.mkdir(dirs["a"])
 			tunes = {"FZN_TUNE_WAKE_SILENT_MS": "5000", "FZN_TUNE_WAKE_ALARM_MS": "10000",
-			         "FZN_TUNE_ALARMS_EVERY_MS": "2000", "FZN_TUNE_SILENT_ALARM_MS": "8000"}
+			         "FZN_TUNE_ALARMS_EVERY_MS": "2000", "FZN_TUNE_SILENT_ALARM_MS": "8000",
+			         "FZN_TUNE_ALARM_GRACE_MS": "2000"}
 			os.environ.update(tunes)
 			try:
 				up("a")
@@ -159,7 +160,8 @@ def main(argv):
 			print("livecheck: b2: R silent through its wakes raised two alarms on A")
 
 			# c: up again, idle-off at its least; held, it stays; let go, it goes once idle.
-			tunes = {"FZN_TUNE_SWITCH_OFF_ALARM_MS": "5000", "FZN_TUNE_ALARMS_EVERY_MS": "2000"}
+			tunes = {"FZN_TUNE_SWITCH_OFF_ALARM_MS": "5000", "FZN_TUNE_ALARMS_EVERY_MS": "2000",
+			         "FZN_TUNE_ALARM_GRACE_MS": "2000"}
 			os.environ.update(tunes)
 			try:
 				up("r", "r2", extra=r_extra)

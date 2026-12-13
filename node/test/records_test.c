@@ -1625,15 +1625,23 @@ static void test_the_alarms(void)
 	      "another user listed the alarms");
 	fzn_node_alarms_pass_begin();
 	fzn_node_alarms_pass_say("fzn.clock", FZN_NODE_ALARM_WARNING, "the clock is %d s ahead", 90);
-	CHECK(fzn_node_alarms_pass_end(&a) == 2u, "a pass did not raise one and clear one");
+	CHECK(fzn_node_alarms_pass_end(&a, 1) == 2u, "a pass did not raise one and clear one");
 	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, "fzn.clock,warning")
 	              && strstr(reply, "raidcfgd.array,warning") && !strstr(reply, "fzn.disk"),
 	      "a pass left the wrong alarms standing");
 	fzn_node_alarms_pass_begin();
 	fzn_node_alarms_pass_say("fzn.clock", FZN_NODE_ALARM_WARNING, "the clock is %d s ahead", 90);
-	CHECK(fzn_node_alarms_pass_end(&a) == 0u, "a pass finding the same wrote again");
+	CHECK(fzn_node_alarms_pass_end(&a, 1) == 0u, "a pass finding the same wrote again");
+	/* RIGHT AFTER A START, raising only: a check not yet run clears nothing. */
 	fzn_node_alarms_pass_begin();
-	CHECK(fzn_node_alarms_pass_end(&a) == 1u
+	CHECK(fzn_node_alarms_pass_end(&a, 0) == 0u && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm")
+	              && strstr(reply, "fzn.clock"),
+	      "a pass that may not clear cleared an alarm");
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say("fzn.clock", FZN_NODE_ALARM_WARNING, "the clock is %d s ahead", 90);
+	(void)fzn_node_alarms_pass_end(&a, 1);
+	fzn_node_alarms_pass_begin();
+	CHECK(fzn_node_alarms_pass_end(&a, 1) == 1u
 	              && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && !strstr(reply, "fzn.clock")
 	              && strstr(reply, "raidcfgd.array"),
 	      "a check finding nothing did not clear its alarm alone");

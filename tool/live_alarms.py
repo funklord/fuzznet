@@ -9,7 +9,9 @@ that succeeds, sec 1817, on a real daemon.
        the first pass that no longer finds it, and nobody cleared them by hand
 
 The stores are blocked by a file in their place, so nothing needs root or a
-fault build. BOUNDED FROM INSIDE as live_objects.py is: one deadline, the
+fault build to block them -- the faults build all the same, so the grace
+after a start in which nothing is cleared (FZN_TUNE_ALARM_GRACE_MS) can be
+cut to 2 s. BOUNDED FROM INSIDE as live_objects.py is: one deadline, the
 daemon in its own process group, and checked gone.
 
 Exit 0 on a pass, 1 on a failure.
@@ -35,13 +37,14 @@ RAISED = ("fzn.shelf.disk,error", "fzn.files.disk,error")
 
 def main(argv):
 	if len(argv) != 2:
-		print("usage: live_alarms.py PATH_TO_FUZZNETD", file=sys.stderr)
+		print("usage: live_alarms.py PATH_TO_FAULTS_FUZZNETD", file=sys.stderr)
 		return 2
 
 	class run:
 		pass
 
 	run.fuzznetd = os.path.abspath(argv[1])
+	os.environ["FZN_TUNE_ALARM_GRACE_MS"] = "2000"
 	run.started = []
 	port = str(free_slot(43000, 4, 500, 1))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \

@@ -363,7 +363,7 @@ static void stale_one(void *ctx, const fzn_node_alarm_t *x)
 	memcpy(s->subjects[s->n++], x->subject, sizeof(x->subject));
 }
 
-size_t fzn_node_alarms_pass_end(const fzn_node_alarms_t *a)
+size_t fzn_node_alarms_pass_end(const fzn_node_alarms_t *a, int clear)
 {
 	struct stale s;
 	size_t i, written = 0;
@@ -376,7 +376,7 @@ size_t fzn_node_alarms_pass_end(const fzn_node_alarms_t *a)
 	memset(&s, 0, sizeof(s));
 	s.self = a->self;
 	/* CLEARED, every one of this host's own the checks did not say. */
-	if (fzn_node_alarms_each(a, stale_one, &s))
+	if (clear && fzn_node_alarms_each(a, stale_one, &s))
 		for (i = 0; i < s.n; i++)
 			if (fzn_node_alarm_clear(a, s.subjects[i]) == 1)
 				written++;

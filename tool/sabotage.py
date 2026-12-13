@@ -22378,7 +22378,7 @@ SABOTAGES = [
 	(
 		"alarm-never-cleared",
 		"node/alarms.c",
-		"\tif (fzn_node_alarms_each(a, stale_one, &s))\n",
+		"\tif (clear && fzn_node_alarms_each(a, stale_one, &s))\n",
 		"\tif (0)\n",
 		"a check finding the problem gone leaves its alarm standing for ever -- sec 1817",
 	),
@@ -22535,6 +22535,13 @@ SABOTAGES = [
 		"\tfiles_scrub_refused = err != FZN_NODE_FILES_OK;\n",
 		"",
 		"a disk refusing every file is a log line nobody reads, not an alarm; live_alarms only -- sec 1817",
+	),
+	(
+		"alarm-cleared-before-its-check-ran",
+		"node/alarms.c",
+		"\tif (clear && fzn_node_alarms_each(a, stale_one, &s))\n",
+		"\tif (fzn_node_alarms_each(a, stale_one, &s))\n",
+		"every restart clears and raises each standing alarm, and how long it has stood is lost -- sec 1817",
 	),
 	(
 		"object-takes-any-value",
