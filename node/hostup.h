@@ -126,7 +126,7 @@ int fzn_node_wake_due(uint64_t now, uint64_t heard_ms, uint64_t sent_ms, uint64_
 /* THIS HOST'S IDLE CLOCK, zeroed at start. */
 typedef struct fzn_node_idle {
 	uint64_t started;   /* when this host started, ms */
-	uint64_t caught_up; /* when it first heard another host since, ms; 0 not yet */
+	uint64_t caught_up; /* when a pull was first answered since, ms; 0 not yet */
 	uint64_t since;     /* when a hold last stood on it, ms; 0 none since start */
 	uint64_t asked;     /* when it last asked to be switched off, ms; 0 never */
 } fzn_node_idle_t;

@@ -8304,14 +8304,6 @@ static void hostup_idle(uint64_t now)
 					idle_off_unacted_s = 0;
 		return;
 	}
-	if (!node_idle.caught_up && siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
-		for (j = 0; j < count && !node_idle.caught_up; j++) {
-			uint64_t heard_us = 0;
-
-			if (memcmp(hosts[j], node_hostup.self, FZN_PUBKEY_LEN) != 0
-			    && (heard_us = peer_heard_ms(hosts[j]) * 1000u) / 1000u >= node_idle.started)
-				node_idle.caught_up = now;
-		}
 	if (!fzn_node_hostup_of(&node_hostup, node_hostup.self, now, &st))
 		return;
 	/* A HOLD ON ANY PEER OF THIS MACHINE holds it (sec 1815): a user's peer
@@ -16236,6 +16228,14 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 	static struct key_room room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
 	size_t n = 0, i, others = 0;
+
+	/* HOSTUP'S CATCH-UP (sec 1815): a pull answered since this host started,
+	 * so holds written while it was off have reached it. Hearing another host
+	 * was taken for it, and is not: a machine woken by a hold heard its root,
+	 * had not yet pulled the hold, and switched itself off again (found on
+	 * hull, sec 1826). */
+	if (answered && !node_idle.caught_up && node_records.now_ms)
+		node_idle.caught_up = node_records.now_ms();
 
 	if (!node_journal.catching_up) {
 		/* A FORK, where this host was restored once: it may be its own line

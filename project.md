@@ -91027,3 +91027,50 @@ its first room. Measured: `live_hostup` phase i -- A started again with a
 first room of 4 and growing refused fills from R's rounds and raises the
 alarm; growing let be, it grows and the alarm goes. Sabotage
 `replay-window-fixed`.
+
+## 1826. fuzznetd's 526 MB of static memory, and hostup end to end on hull, 2026-12-13 {#static-memory}
+
+Status:  open
+Decides: static-memory
+
+**fuzznetd will not start on a machine with less memory than its statics.**
+Measured 2026-12-13: its bss is 526 MiB (`size fuzznetd`), 80 objects of a
+MiB or more making 501 MiB of it -- `titles` 21 MiB, `msg` 16 MiB, and
+dozens of 8 MiB key and id tables (`nm --size-sort`). On the host the pages
+are never touched, so it costs nothing; but the kernel's overcommit refuses
+the mapping where memory and swap are smaller, and the program dies with
+SIGSEGV before `main` -- `fuzznetd --version` included. A hull guest's
+default 464 MB does exactly that, so `livecheck-hull`'s hull_nat and
+hull_estates, which give their machines no memory, cannot have passed since
+the statics grew past it. The same holds for a small board or an old phone
+running the daemon.
+
+**Open, mine to do** (the holder's rule, no arbitrary caps, settles the
+shape): each of these tables allocated where first used and grown, as the
+caller-supplied tables already are, so the daemon's static memory is
+small. A large change across the daemon; until it lands, hull guests are
+given `(memory "1G")`.
+
+**Hostup end to end on hull** (sec 1815), with hull 0.90-010's
+`(wake lan rtc)`: `tool/hull_hostup.py`, in `livecheck-hull`, boots a holder
+and a target on one segment, the target's store in the shared volume so
+each power-on starts the same node again. Nothing holding it, the target
+switches itself off when idle (`sync; poweroff -f`); held, it is powered on
+by the holder's magic packet; with its `host/wake` taken away and a hold
+set four minutes ahead, it switches off with its clock's alarm set from
+`FZN_HOSTUP_NEXT` and is powered on by that.
+
+**What it found** (2026-12-13), before it passed:
+- **A woken machine switched itself off again before its hold reached
+  it.** It counted itself caught up once it had *heard* another host since
+  starting -- its root answered -- not once it had *pulled*. Caught up is
+  now the first pull answered since start (`catch_up_round`), so a hold
+  written while it was off has arrived. Before: off again 60 s after the
+  magic packet; after: up while held, off once the hold ended.
+- **Open: a host serving no socket is not heard by its holder after a
+  power-on** -- run without `--udp-port`, as a phone is, it asks from a
+  port of the moment, and the holder, having learnt the first, did not hear
+  it again: it went on waking a machine that was up, and its wake alarm
+  stood. A backup machine serves a port, so the test's target does
+  (`--udp-port`, `net/address`); whether hearing should count any
+  authenticated frame from the host is the question, not yet looked into.

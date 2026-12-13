@@ -333,12 +333,122 @@ def node(r):
 				raise failed("step %s: %s" % (label or step, e))
 
 
-ROLES = {"gateway": gateway, "root": root, "member": member, "node": node}
+def holder(r):
+	"""HOSTUP'S HOLDING SIDE, sec 1815, for `tool/hull_hostup.py`: the estate's
+	root, which pairs the target, sees it switch itself off when nothing holds
+	it, wakes it by Wake-on-LAN by holding it, and then holds it from a time
+	ahead, which the target's own clock must wake it for."""
+	for k, v in r.opts.items():
+		if k.startswith("FZN_TUNE_"):
+			os.environ[k] = v
+	r.address("eth1", r.opts["ADDR"])
+	store, sock, port = "/tmp/store", "/tmp/fzn.sock", r.opts["PORT"]
+	os.mkdir(store)
+	run(r.fuzznetd, "--fuzznet-dir=" + store, "--new-root", *CAPABILITY)
+	prekey = r.wait_file("prekey.target")
+	card = run(r.fuzznetd, "--fuzznet-dir=" + store, "--pair=" + prekey, "--delegable",
+	           *CAPABILITY).splitlines()[-1]
+	r.put_file("card.target", card)
+	r.daemon(store, sock, ["--udp-port=" + port])
+	if ask(sock, "set setting host net/address %s %s" % (r.opts["ADDR"].split("/")[0], port)) != "ok":
+		raise failed("the holder's address was refused")
+	target = r.wait_file("key.target")[:16]
+	began = time.monotonic()
+
+	def heard(s):
+		"""Seconds since the target's machine was heard; None never."""
+		# `ok held UNTIL COUNT HEARD` or `ok idle NEXT HEARD`: the last word,
+		# `-` for never.
+		w = ask(sock, "get hostup %s" % target).split()
+		return int(w[-1]) if len(w) >= 4 and w[0] == "ok" and w[-1].isdigit() else None
+
+	# 1: nothing holds it: it switches itself off once idle.
+	r.wait_reply(sock, "get setting host=%s host/wake" % r.wait_file("key.target"),
+	             lambda x: x.startswith("ok host lan"), "the target's host/wake")
+	while r.left() > 0 and not ((heard(0) or 0) > 30 and os.path.exists(os.path.join(r.volume, "off.1"))):
+		time.sleep(1.0)
+	r.seen["off_idle_s"] = round(time.monotonic() - began)
+	if not os.path.exists(os.path.join(r.volume, "off.1")):
+		raise failed("the target never switched itself off")
+	# 2: held, silent: woken by a magic packet.
+	t0 = time.monotonic()
+	if ask(sock, "add hostup %s job 600" % target) != "ok":
+		raise failed("the hold was refused")
+	r.wait_file("boot.2")
+	r.wait_reply(sock, "get hostup %s" % target, lambda x: heard(0) is not None and heard(0) < 15,
+	             "the target heard again after its wake")
+	r.seen["woke_lan_s"] = round(time.monotonic() - t0)
+	# 3: let go, and held from four minutes ahead; the target says no more how
+	# it is woken, so only its own clock can bring it up for the hold.
+	r.put_file("phase.3", "1")
+	r.wait_file("nowake")
+	r.wait_reply(sock, "get setting host=%s host/wake" % r.wait_file("key.target"),
+	             lambda x: x.startswith("ok absent"), "the target's host/wake gone")
+	if ask(sock, "remove hostup %s job" % target) != "ok":
+		raise failed("letting go was refused")
+	start = int(time.time()) + int(r.opts.get("AHEAD", "240"))
+	if ask(sock, "add hostup %s nightly 120 at=%d" % (target, start)) != "ok":
+		raise failed("the scheduled hold was refused")
+	r.seen["scheduled_at"] = start
+	r.wait_file("off.2")
+	r.wait_file("boot.3")
+	r.seen["woke_clock_late_s"] = int(time.time()) - start
+
+
+def target(r):
+	"""HOSTUP'S HELD SIDE: a member that names how it is woken, switches
+	itself off when idle -- `sync; poweroff -f`, after setting its clock's
+	alarm from FZN_HOSTUP_NEXT -- and starts again at each power-on: its store
+	is in the volume, and each boot counts itself there."""
+	r.address("eth1", r.opts["ADDR"])
+	store, sock = os.path.join(r.volume, "target-store"), "/tmp/fzn.sock"
+	boot = 1
+	while os.path.exists(os.path.join(r.volume, "boot.%d" % boot)):
+		boot += 1
+	if boot == 1:
+		os.mkdir(store)
+		prekey = run(r.fuzznetd, "--fuzznet-dir=" + store, "--prekey", *CAPABILITY).splitlines()[-1]
+		r.put_file("prekey.target", prekey)
+		card = r.wait_file("card.target")
+		run(r.fuzznetd, "--fuzznet-dir=" + store, "--accept=" + card, "--join", *CAPABILITY)
+	# THE SWITCH-OFF: its clock's alarm for the next hold, then off -- the
+	# boot's own mark of it left first, for the host to read.
+	off = ("echo $FZN_HOSTUP_NEXT > %s/off.%d.tmp && mv %s/off.%d.tmp %s/off.%d; sync; "
+	       "[ -n \"$FZN_HOSTUP_NEXT\" ] && rtcwake -m no -t $FZN_HOSTUP_NEXT; poweroff -f"
+	       % (r.volume, boot, r.volume, boot, r.volume, boot))
+	root_host, root_port = r.opts["ROOT_ADDR"].split(":")
+	# A SERVER, as a backup machine is: a port of its own, kept across power-ons,
+	# and its address said. One serving no socket was never heard by its
+	# holder after a power-on (sec 1826, open).
+	r.daemon(store, sock, ["--root-at", root_host, root_port, "--udp-port=" + r.opts["PORT"],
+	                       "--switch-off=" + off])
+	key = ask(sock, "get identity").split()
+	r.put_file("boot.%d" % boot, str(int(time.time())))
+	if boot == 1:
+		r.put_file("key.target", key[1])
+		mac = open("/sys/class/net/eth1/address").read().strip()
+		for line in ("set setting host host/wake lan %s %s:9" % (mac, r.opts["BROADCAST"]),
+		             "set setting host net/address %s %s" % (r.opts["ADDR"].split("/")[0], r.opts["PORT"]),
+		             "set setting host host/idle-off 60"):
+			if ask(sock, line) != "ok":
+				raise failed("%r was refused" % line)
+	if boot == 2:
+		r.wait_file("phase.3")
+		if ask(sock, "remove setting host host/wake") != "ok":
+			raise failed("taking host/wake away was refused")
+		r.put_file("nowake", "1")
+	# UNTIL SWITCHED OFF, or told to stop: off, this process ends with it.
+	while r.left() > 0 and not os.path.exists(os.path.join(r.volume, "stop")):
+		time.sleep(0.5)
+
+
+ROLES = {"gateway": gateway, "root": root, "member": member, "node": node, "holder": holder,
+         "target": target}
 
 
 def main(argv):
 	if len(argv) < 4 or argv[1] not in ROLES:
-		print("usage: hull_node.py gateway|root|member|node VOLUME FUZZNETD [NAME=VALUE ...]",
+		print("usage: hull_node.py gateway|root|member|node|holder|target VOLUME FUZZNETD [NAME=VALUE ...]",
 		      file=sys.stderr)
 		return 2
 	opts = dict(a.split("=", 1) for a in argv[4:])
