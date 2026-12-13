@@ -188,8 +188,8 @@ static void find_one(void *ctx, const fzn_node_list_member_t *m)
 	}
 }
 
-static fzn_node_hostup_err_t change(const fzn_node_hostup_t *n, const char *member, size_t member_len,
-                                  int in, const uint8_t *value, size_t value_len)
+static fzn_node_hostup_err_t change_in(const fzn_node_hostup_t *n, const char *list, const char *member,
+                                     size_t member_len, int in, const uint8_t *value, size_t value_len)
 {
 	struct one f;
 	fzn_node_records_t past = *n->records;
@@ -197,22 +197,26 @@ static fzn_node_hostup_err_t change(const fzn_node_hostup_t *n, const char *memb
 	memset(&f, 0, sizeof(f));
 	f.member = member;
 	f.member_len = member_len;
-	if (!fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_HOSTUP_LIST,
-	                                sizeof(FZN_NODE_HOSTUP_LIST) - 1u, find_one, &f))
+	if (!fzn_node_records_list_each(n->records, (const uint8_t *)list, strlen(list), find_one, &f))
 		return FZN_NODE_HOSTUP_BACKEND;
 	if (!in && !(f.found && f.in))
 		return FZN_NODE_HOSTUP_ABSENT;
 	change_clock = n->records->now_ms;
 	change_floor = f.found ? f.at + 1u : 0u;
 	past.now_ms = change_now;
-	if (fzn_node_records_list_change(&past, (const uint8_t *)FZN_NODE_HOSTUP_LIST,
-	                                 sizeof(FZN_NODE_HOSTUP_LIST) - 1u, (const uint8_t *)member,
+	if (fzn_node_records_list_change(&past, (const uint8_t *)list, strlen(list), (const uint8_t *)member,
 	                                 member_len, in, value, value_len)
 	    != FZN_NODE_RECORDS_OK)
 		return FZN_NODE_HOSTUP_BACKEND;
 	if (n->changed)
 		n->changed();
 	return FZN_NODE_HOSTUP_OK;
+}
+
+static fzn_node_hostup_err_t change(const fzn_node_hostup_t *n, const char *member, size_t member_len,
+                                  int in, const uint8_t *value, size_t value_len)
+{
+	return change_in(n, FZN_NODE_HOSTUP_LIST, member, member_len, in, value, value_len);
 }
 
 fzn_node_hostup_err_t fzn_node_hostup_add(const fzn_node_hostup_t *n,
@@ -500,7 +504,8 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
                             char *reply, size_t reply_cap)
 {
 	static const char usage[] = "add hostup TARGET TAG SECONDS [at=SECONDS] [every=SECONDS], "
-	                            "remove hostup TARGET TAG [HOLDER], get hostup TARGET, list hostup [FROM]";
+	                            "remove hostup TARGET TAG [HOLDER], set hostup TARGET on|off, "
+	                            "get hostup TARGET, list hostup [FROM]";
 	const fzn_node_hostup_t *n = ctx;
 	const uint8_t *at, *subject, *w, *tag = NULL;
 	size_t left, subject_len, w_len, tag_len = 0;
@@ -516,7 +521,8 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 	if (!word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "hostup"))
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_GET
-	    && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE)
+	    && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE
+	    && request->parsed != FZN_VERB_SET)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return say(reply, reply_cap, FZN_REPLY_DENIED, "hostup holds need this node's own user");
@@ -531,6 +537,31 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 	if (request->parsed == FZN_VERB_GET)
 		return word(&at, &left, &w, &w_len) ? say(reply, reply_cap, FZN_REPLY_MALFORMED, usage)
 		                                    : get_hostup(n, id, reply, reply_cap);
+	/* THE PLAIN SWITCH, sec 1827: on holds it with no end of its own; off lets
+	 * that go and asks it to switch off once nothing else holds it. */
+	if (request->parsed == FZN_VERB_SET) {
+		int on;
+
+		if (!word(&at, &left, &w, &w_len) || !((on = is_word(w, w_len, "on")) || is_word(w, w_len, "off"))
+		    || word(&at, &left, &w, &w_len))
+			return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
+		err = on ? fzn_node_hostup_on(n, id) : fzn_node_hostup_off(n, id);
+		if (err != FZN_NODE_HOSTUP_OK)
+			return refused(reply, reply_cap, err);
+		/* OFF ANSWERED OK EITHER WAY, saying the holds that keep it up: a
+		 * script turning its machine off goes on, whatever holds stand. */
+		if (!on && n->records->now_ms) {
+			fzn_node_hostup_state_t st;
+			char held[32];
+			const int c = fzn_node_hostup_of(n, id, n->records->now_ms(), &st) && st.holding
+			                      ? snprintf(held, sizeof(held), "held %zu", st.holding)
+			                      : 0;
+
+			if (c > 0 && (size_t)c < sizeof(held))
+				return say(reply, reply_cap, FZN_REPLY_OK, held);
+		}
+		return say(reply, reply_cap, FZN_REPLY_OK, NULL);
+	}
 	if (!word(&at, &left, &tag, &tag_len))
 		return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 	if (request->parsed == FZN_VERB_REMOVE) {
@@ -557,4 +588,73 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 	err = fzn_node_hostup_add(n, id, tag, tag_len, from * 1000u, secs * 1000u, every * 1000u);
 	return err == FZN_NODE_HOSTUP_OK ? say(reply, reply_cap, FZN_REPLY_OK, NULL)
 	                               : refused(reply, reply_cap, err);
+}
+
+/* ---- the plain switch, sec 1827 ------------------------------------------ */
+
+/* `TARGET.HOLDER`: a switch request's key, one a holder per target and list. */
+static size_t switch_member(const uint8_t target[FZN_NODE_HOSTUP_ID_LEN],
+                            const uint8_t holder[FZN_NODE_HOSTUP_ID_LEN], char out[2u * ID_HEX + 2u])
+{
+	size_t n = id_hex(target, out);
+
+	out[n++] = '.';
+	return n + id_hex(holder, out + n);
+}
+
+/* A REQUEST, ON OR OFF, as this holder's record made now. */
+static fzn_node_hostup_err_t switch_request(const fzn_node_hostup_t *n, const char *list,
+                                          const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+{
+	char member[2u * ID_HEX + 2u], value[24];
+	int len;
+
+	if (!n || !n->records || !n->self || !target || !n->records->now_ms)
+		return FZN_NODE_HOSTUP_MALFORMED;
+	len = snprintf(value, sizeof(value), "%llu", (unsigned long long)n->records->now_ms());
+	if (len <= 0 || (size_t)len >= sizeof(value))
+		return FZN_NODE_HOSTUP_MALFORMED;
+	return change_in(n, list, member, switch_member(target, n->self, member), 1, (const uint8_t *)value,
+	                 (size_t)len);
+}
+
+fzn_node_hostup_err_t fzn_node_hostup_on(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+{
+	return switch_request(n, FZN_NODE_HOSTUP_ON_LIST, target);
+}
+
+fzn_node_hostup_err_t fzn_node_hostup_off(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+{
+	return switch_request(n, FZN_NODE_HOSTUP_OFF_LIST, target);
+}
+
+struct switch_find {
+	char target[ID_HEX];
+	uint64_t newest;
+};
+
+static void switch_one(void *ctx, const fzn_node_list_member_t *m)
+{
+	struct switch_find *f = ctx;
+	uint64_t at = 0;
+
+	if (!m->in || m->member_len != 2u * ID_HEX + 1u || memcmp(m->member, f->target, ID_HEX) != 0
+	    || m->member[ID_HEX] != '.' || !u64_of(m->value, m->value_len, &at))
+		return;
+	if (at > f->newest)
+		f->newest = at;
+}
+
+uint64_t fzn_node_hostup_switched(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], int on)
+{
+	struct switch_find f;
+	const char *list = on ? FZN_NODE_HOSTUP_ON_LIST : FZN_NODE_HOSTUP_OFF_LIST;
+
+	if (!n || !n->records || !target)
+		return 0;
+	memset(&f, 0, sizeof(f));
+	(void)id_hex(target, f.target);
+	if (!fzn_node_records_list_each(n->records, (const uint8_t *)list, strlen(list), switch_one, &f))
+		return 0;
+	return f.newest;
 }

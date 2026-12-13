@@ -525,6 +525,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                again each --every; H is self, a host's name or its key)\n"
 	      "  hostup-release --host H --name TAG [--key HOLDER] | hostup-get --host H\n"
 	      "  hostup-list                                 (every hold, standing or not)\n"
+	      "  hostup-on --host H | hostup-off --host H   (turned on, H is woken if off and\n"
+	      "                stays on, as one a person switched on does; turned off, it\n"
+	      "                is off now unless held, and hostup rules it again; exits 0)\n"
 	      "  hostup-run --host H --name TAG [--seconds WAIT] -- COMMAND [ARG...]\n"
 	      "                (hold H, wait up to WAIT s (900) for it to answer, run COMMAND\n"
 	      "                while holding it, let it go; exits with COMMAND's status)\n"
@@ -4849,6 +4852,17 @@ static int do_hostup(const char *cmd, const cli_opts_t *o) {
 			printf(", heard %llu s ago\n", (unsigned long long)st.heard_s);
 		else
 			printf(", never heard\n");
+		return 0;
+	}
+	if (strcmp(cmd, "hostup-on") == 0 || strcmp(cmd, "hostup-off") == 0) {
+		size_t held = 0;
+		rc = fzn_rpc_hostup_switch(&g_call, target, strcmp(cmd, "hostup-on") == 0, &held);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		/* OFF EXITS 0 HELD OR NOT, so a shutdown script calling it goes on. */
+		if (held && strcmp(cmd, "hostup-off") == 0)
+			printf("ok, held by %zu: fuzznet does not switch it off\n", held);
+		else
+			printf("ok\n");
 		return 0;
 	}
 	if (!o->name) {

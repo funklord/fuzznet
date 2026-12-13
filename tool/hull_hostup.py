@@ -18,7 +18,9 @@ time, 60 s, the least; its `--switch-off=` sets its clock's alarm from
 FZN_HOSTUP_NEXT and runs `poweroff -f`.
 
 PASSES WHEN:
-- nothing holding it, T switches itself off once idle (hull: `off`);
+- started by hand, T stays on past its idle time, as a machine a person
+  switched on does (sec 1827); turned off by H, nothing holding it, it
+  switches itself off (hull: `off`);
 - H holds it, and T, silent, is powered on by H's magic packet;
 - T says no more how it is woken; H lets go and holds it from four minutes
   ahead; T switches off with its clock's alarm set for that hold, and is
@@ -156,7 +158,7 @@ def main(argv):
 			bad.append("%s failed: %s" % (role, s.get("why")))
 	h = seen.get("holder", {})
 	print("hull_hostup: marks in the volume: %s" % " ".join(boots))
-	for k in ("off_idle_s", "woke_lan_s", "scheduled_at", "woke_clock_late_s"):
+	for k in ("off_asked_s", "woke_lan_s", "scheduled_at", "woke_clock_late_s"):
 		if k in h:
 			print("hull_hostup: %s = %s" % (k, h[k]))
 	if not bad and not (-60 <= h.get("woke_clock_late_s", -999) <= 120):
@@ -174,8 +176,8 @@ def main(argv):
 			for l in lines:
 				print("hull_hostup: %s: %s" % (role, l))
 		return 1
-	print("hull_hostup: the target switched itself off when idle, was woken by a magic packet "
-	      "when held, and by its own clock for a hold ahead")
+	print("hull_hostup: the target, switched on by hand, stayed on until turned off; was woken by a "
+	      "magic packet when held, and by its own clock for a hold ahead")
 	return 0
 
 

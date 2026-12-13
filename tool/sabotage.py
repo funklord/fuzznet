@@ -22600,6 +22600,20 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"switched-on-switched-off",
+		"node/daemon.c",
+		"\tif (on_since)\n\t\treturn;\n\tif (off_now)\n",
+		"\tif (off_now)\n",
+		"a machine switched on by hand is switched off again by its idle time -- sec 1827",
+	),
+	(
+		"off-under-a-hold",
+		"node/daemon.c",
+		"\t\tif (st.holding)\n\t\t\tsay(FZN_ENTRY_NOTE, \"node/hostup\", \"turned off while %zu hold(s) stand: kept up for them\",\n\t\t\t    st.holding);\n\t\telse\n\t\t\toff_now = 1;\n",
+		"\t\toff_now = 1;\n",
+		"turned off, a machine is switched off under a hold that stands -- sec 1827",
+	),
+	(
 		"replay-window-fixed",
 		"node/daemon.c",
 		"\t\t\treplay_room();\n",
@@ -22708,8 +22722,8 @@ SABOTAGES = [
 	(
 		"estate-tree-holds-without-ask",
 		"gui/estate_tree.cpp",
-		"\tif (m_can_ask)\n\t\twords << tr(\"Keep it up for an hour\") << tr(\"Let it go\");\n",
-		"\twords << tr(\"Keep it up for an hour\") << tr(\"Let it go\");\n",
+		"\tif (m_can_ask)\n\t\twords << tr(\"Turn on\") << tr(\"Turn off\") << tr(\"Keep it up for an hour\") << tr(\"Let it go\");\n",
+		"\twords << tr(\"Turn on\") << tr(\"Turn off\") << tr(\"Keep it up for an hour\") << tr(\"Let it go\");\n",
 		"a tray fed rows with no ask offers holds it can only fail -- sec 1825",
 	),
 	(

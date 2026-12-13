@@ -111,6 +111,10 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		/* BUILT IN: the two a person needs of any machine (sec 1815) -- where
 		 * the tree can ask a node; one fed rows with no ask could only fail
 		 * them (raidcfgd, inbox 20261213T1800Z), and its program adds its own. */
+		/* THE PLAIN SWITCH first (sec 1827): on until turned off; off once
+		 * nothing else holds it. */
+		QAction *on = m_can_ask ? menu.addAction(tr("Turn on")) : nullptr;
+		QAction *off = m_can_ask ? menu.addAction(tr("Turn off")) : nullptr;
 		QAction *up = m_can_ask ? menu.addAction(tr("Keep it up for an hour")) : nullptr;
 		QAction *go = m_can_ask ? menu.addAction(tr("Let it go")) : nullptr;
 		QList<QAction *> theirs;
@@ -119,7 +123,11 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		for (const auto &a : m_actions)
 			theirs.append(menu.addAction(a.first));
 		QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
-		if (picked && picked == up)
+		if (picked && picked == on)
+			turn(true);
+		else if (picked && picked == off)
+			turn(false);
+		else if (picked && picked == up)
 			keep_up(3600);
 		else if (picked && picked == go)
 			let_go();
@@ -405,6 +413,25 @@ bool fzn_estate_tree::keep_up(qint64 seconds)
 	return true;
 }
 
+bool fzn_estate_tree::turn(bool on)
+{
+	const QByteArray target = chosen_target().toLatin1();
+	if (target.isEmpty())
+		return false;
+	size_t held = 0;
+	if (fzn_rpc_hostup_switch(&m_rpc->c, target.constData(), on ? 1 : 0, &held) != FZN_RPC_OK) {
+		m_status->setText((on ? tr("Not turned on: %1") : tr("Not turned off: %1"))
+		                          .arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	refresh();
+	m_status->setText(on ? tr("Turned on: woken if it is off, and kept up until turned off.")
+	                  : held ? tr("Not switched off: %1 keep it up, and are followed.")
+	                                   .arg(fzn_count_words((long long)held, "hold", "holds"))
+	                         : tr("Turned off: it switches itself off now."));
+	return true;
+}
+
 bool fzn_estate_tree::let_go()
 {
 	const QByteArray target = chosen_target().toLatin1();
@@ -442,7 +469,7 @@ QStringList fzn_estate_tree::actions() const
 	QStringList words;
 
 	if (m_can_ask)
-		words << tr("Keep it up for an hour") << tr("Let it go");
+		words << tr("Turn on") << tr("Turn off") << tr("Keep it up for an hour") << tr("Let it go");
 	for (const auto &a : m_actions)
 		words << a.first;
 	return words;

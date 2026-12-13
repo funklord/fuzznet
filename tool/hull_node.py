@@ -362,12 +362,19 @@ def holder(r):
 		w = ask(sock, "get hostup %s" % target).split()
 		return int(w[-1]) if len(w) >= 4 and w[0] == "ok" and w[-1].isdigit() else None
 
-	# 1: nothing holds it: it switches itself off once idle.
+	# 1: started by hand, as a person switches a machine on, it stays on
+	# (sec 1827); turned off, with nothing holding it, it goes at once.
 	r.wait_reply(sock, "get setting host=%s host/wake" % r.wait_file("key.target"),
 	             lambda x: x.startswith("ok host lan"), "the target's host/wake")
+	time.sleep(90.0)
+	if os.path.exists(os.path.join(r.volume, "off.1")):
+		raise failed("the target, switched on by hand, switched itself off when idle")
+	asked = time.monotonic()
+	if not ask(sock, "set hostup %s off" % target).startswith("ok"):
+		raise failed("turning the target off was refused")
 	while r.left() > 0 and not ((heard(0) or 0) > 30 and os.path.exists(os.path.join(r.volume, "off.1"))):
 		time.sleep(1.0)
-	r.seen["off_idle_s"] = round(time.monotonic() - began)
+	r.seen["off_asked_s"] = round(time.monotonic() - asked)
 	if not os.path.exists(os.path.join(r.volume, "off.1")):
 		raise failed("the target never switched itself off")
 	# 2: held, silent: woken by a magic packet.

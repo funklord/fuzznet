@@ -167,6 +167,8 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
 #define FZN_NODE_RECORDS_DEFAULT_HOSTUP "prune records text=list/hostup/ count 1"
 #define FZN_NODE_RECORDS_DEFAULT_ALARM "prune records text=list/alarm/ count 1"
 #define FZN_NODE_RECORDS_DEFAULT_SEEN "prune records text=list/seen/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_HOSTOFF "prune records text=list/hostoff/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_HOSTON "prune records text=list/hoston/ count 1"
 size_t fzn_node_records_defaults(struct fzn_retain_rule *out, size_t room);
 
 /* LISTS, sec 854. */

@@ -91059,6 +91059,14 @@ view and author. The largest single cause is `fzn_group_t` itself, 7 MiB --
 a group with fixed tables inside -- which fourteen functions of groups.c
 each keep a static copy of; a growable group is the real fix, and touches
 the group model (sec 625), so it is a piece of work of its own.
+- **The count of copies**: `grep -n 'static fzn_group_t '` finds about 35
+  -- groups.c 14, daemon.c 13 and more, group_log.c 4, notes.c 2 -- some
+  245 MiB of the 526. **The first step, short of the growable group**: each
+  a pointer allocated at its function's first call (`calloc`, the
+  function's own refusal when it cannot), so the memory is used only by
+  what runs and the program starts on a small machine; then the other
+  tables the same way, largest first. Measure with `size fuzznetd` before
+  and after, and start one in a 464 MB hull guest.
 
 **Hostup end to end on hull** (sec 1815), with hull 0.90-010's
 `(wake lan rtc)`: `tool/hull_hostup.py`, in `livecheck-hull`, boots a holder
@@ -91083,3 +91091,49 @@ set four minutes ahead, it switches off with its clock's alarm set from
   stood. A backup machine serves a port, so the test's target does
   (`--udp-port`, `net/address`); whether hearing should count any
   authenticated frame from the host is the question, not yet looked into.
+
+## 1827. Turning a machine on and off by hand, with hostup, 2026-12-13 {#hostup-switch}
+
+Status:  settled 2026-12-13
+Decides: hostup-switch
+
+**Asked by the holder** (2026-12-13): a plain turn on and turn off,
+"integrated to ensure the holds are followed" -- and then, settling it:
+"The fact that a machine was switched on outside fuzznet or via fuzznet's
+on command indicates that it should stay on. But once it is turned off it
+should be turned on/off according to hostup again", for "switching on a
+machine only to find out fuzznet keeps switching it off could be very
+annoying."
+
+**So on is a state of the machine, not a hold:**
+- **Switched on** -- by a person outside fuzznet, or by `set hostup T on`
+  (CLI `hostup-on`, the estate tree's Turn on) -- it stays on: its idle
+  time does not switch it off. A machine knows it was switched on by hand
+  when, at its first answered pull after starting, no hold stands for it
+  and no `on` was made since it last stopped (`hostup-stopped` in its
+  store, written as fuzznetd stops and as it runs `--switch-off`).
+- **`on` wakes it once**: a request in the list `hoston`, `TARGET.HOLDER`
+  valued when it was made; every member wakes the target as if held until
+  it is heard after the request, and then never again -- so a machine its
+  person then switches off is not woken back up.
+- **Turned off** -- `set hostup T off` (`hostup-off`, Turn off), a request
+  in `hostoff` -- it is on by hand no more, and hostup rules it again: off
+  now if nothing holds it; held, kept up for the holds and then off by its
+  idle time. The answer is `ok` either way, `ok held N` where holds stand,
+  so a shutdown script calling it is never stopped by it; fuzznet never
+  stands in the way of a person's own shutdown.
+
+**Rejected, in the order they were tried:**
+- `on` as a hold with no end: a machine its person switched off normally
+  would be woken again by it, and the hold blocked nothing fuzznet did not
+  already do (the holder: "it's not an actual hold").
+- `off` kept until the holds end, then acted on: an off request firing
+  later is a hold of its own in reverse, switching the machine off at a
+  moment nobody chose.
+
+**Measured:** `records_test` (on and off are requests, not holds; off
+answers the holds); `estate_tree_test` (Turn on, Turn off, the holds said);
+`live_hostup` phase j -- turned on, R stays past its idle time with nothing
+holding it; turned off under a hold it is answered `held 1` and stays;
+turned off free, it switches off in 5 s. `hull_hostup`: the target started
+by hand stays on past its idle time until the holder turns it off.

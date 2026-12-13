@@ -14446,6 +14446,24 @@ int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, con
 	return node_ack(c, "remove", arg, n);
 }
 
+int fzn_rpc_hostup_switch(fzn_rpc_t *c, const char *target, int on, size_t *held) {
+	char arg[FZN_REQUEST_MAX];
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, n_held = 0;
+	const int n = snprintf(arg, sizeof arg, "hostup %s %s", target ? target : "", on ? "on" : "off");
+	if (held) *held = 0;
+	if (!target || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "set", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	/* `held N` where holds keep it up; nothing else said. */
+	if (rest && rest_len > 5 && memcmp(rest, "held ", 5) == 0) {
+		at = 5;
+		if (!node_number(rest, rest_len, &at, &n_held)) return unreadable(c);
+		if (held) *held = n_held;
+	}
+	return FZN_RPC_OK;
+}
+
 /* `get hostup TARGET`: `held UNTIL COUNT HEARD` or `idle NEXT HEARD`. */
 int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out) {
 	char arg[FZN_REQUEST_MAX];

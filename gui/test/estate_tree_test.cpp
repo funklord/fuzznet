@@ -69,7 +69,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok idle - 5\n");
 	if (!strcmp(line, "list alarm 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 fedcba9876543210,fzn.files,error,1700000000,0,no%%20store\n");
-	if (!strncmp(line, "add hostup ", 11) || !strncmp(line, "remove hostup ", 14)) {
+	if (!strcmp(line, "set hostup fedcba9876543210 off")) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok held 2\n");
+	}
+	if (!strncmp(line, "add hostup ", 11) || !strncmp(line, "remove hostup ", 14)
+	    || !strncmp(line, "set hostup ", 11)) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -141,6 +146,10 @@ int main(int argc, char **argv)
 	      "keeping a machine up did not hold its peer");
 	CHECK(v.let_go() && !strcmp(last_hold, "remove hostup fedcba9876543210 kept-up"),
 	      "letting it go did not release that hold");
+	CHECK(v.turn(true) && !strcmp(last_hold, "set hostup fedcba9876543210 on") && v.turn(false)
+	              && !strcmp(last_hold, "set hostup fedcba9876543210 off")
+	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
+	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
 
 	/* THE ROWS IN C: short room told, then all three; each a line and back. */
 	{
@@ -200,7 +209,7 @@ int main(int argc, char **argv)
 		fzn_estate_tree fed(nullptr, nullptr);
 
 		fed.add_action("Check the array", [](const QString &, const QString &) {});
-		CHECK(v.actions().size() == 2 && fed.actions() == QStringList(QStringLiteral("Check the array")),
+		CHECK(v.actions().size() == 4 && fed.actions() == QStringList(QStringLiteral("Check the array")),
 		      "a tree with no ask offered keeping up or letting go");
 	}
 

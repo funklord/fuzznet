@@ -99,6 +99,7 @@ public:
 	void choose(const QString &machine_or_peer);
 	bool keep_up(qint64 seconds); /* hold the chosen machine */
 	bool let_go();                /* let go this peer's hold on it */
+	bool turn(bool on);           /* the plain switch, sec 1827 */
 
 	/* WHAT IS ON SCREEN: each top row, and its children indented by two
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */

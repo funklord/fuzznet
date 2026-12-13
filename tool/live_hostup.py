@@ -7,6 +7,9 @@
     b  R stops: A, finding it silent while held, sends the magic packet for
        R's MAC to that port
     e  `fuzznet hostup-run` holds R while its command runs, and lets go
+    j  the plain switch: turned on, R stays on past its idle time with
+       nothing holding it; turned off under a hold, it says so and stays;
+       turned off with nothing holding it, it switches off at once
     i  A again with its replay window's first room 4 and growing refused:
        R's rounds fill it, an alarm; growing let be, it grows and the alarm
        goes
@@ -43,7 +46,7 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 330.0
+live_trim.DEADLINE = time.monotonic() + 560.0
 
 MAC = bytes.fromhex("aabbccddeeff")
 IDLE_S = 60
@@ -268,6 +271,37 @@ def main(argv):
 			if any(",cli," in row for row in rows):
 				raise failed("e: hostup-run did not let go: %r" % rows)
 			print("livecheck: e: hostup-run held R while its command ran, gave its status, let go")
+
+			# j: the plain switch (sec 1827). Turned on, R stays on past its idle
+			# time with nothing holding it -- as a machine a person switched on
+			# does. Turned off under a hold, it is answered so and stays up for
+			# it; turned off with nothing holding it, it goes at once.
+			if os.path.exists(off):
+				os.unlink(off)
+			expect(socks["a"], "a", "set hostup backup on", "ok")
+			for row in said("a", "list hostup").split()[4:]:
+				if row.split(",")[2] in ("job", "chore", "nightly"):
+					expect(socks["a"], "a", "remove hostup backup %s" % row.split(",")[2], "ok")
+			polled("r", "get hostup self", lambda g: g.startswith("ok idle"), "R still held", 70.0)
+			time.sleep(IDLE_S + 10)
+			if os.path.exists(off):
+				raise failed("j: R turned on switched itself off when idle")
+			expect(socks["a"], "a", "add hostup backup chore 600", "ok")
+			polled("r", "get hostup self", lambda g: g.startswith("ok held "), "chore never reached R", 70.0)
+			expect(socks["a"], "a", "set hostup backup off", "ok held 1")
+			time.sleep(10.0)
+			if os.path.exists(off):
+				raise failed("j: R turned off switched itself off under a hold")
+			expect(socks["a"], "a", "remove hostup backup chore", "ok")
+			polled("r", "get hostup self", lambda g: g.startswith("ok idle"), "chore's release never reached R", 70.0)
+			expect(socks["a"], "a", "set hostup backup off", "ok")
+			asked = time.monotonic()
+			while not os.path.exists(off):
+				if time.monotonic() - asked > 40.0:
+					raise failed("j: R turned off with nothing holding it did not switch off at once")
+				time.sleep(0.5)
+			print("livecheck: j: turned on, R stayed past its idle time; off under a hold, it stayed; "
+			      "off and free, it went in %.0f s" % (time.monotonic() - asked))
 
 			# i: A started again with its replay window's first room 4 and its
 			# growing refused: R's rounds fill it, and the alarm says every frame

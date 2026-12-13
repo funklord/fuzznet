@@ -4319,6 +4319,8 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 		} LISTS[] = { { "list/alarm/", "alarm" },
 			      { "list/seen/", "alarm" },
 			      { "list/hostup/", "hostup" },
+			      { "list/hostoff/", "hostup" },
+			      { "list/hoston/", "hostup" },
 			      { "list/named/", "named" } };
 		size_t k;
 
@@ -8105,15 +8107,13 @@ struct held_targets {
 	uint64_t now;
 };
 
-static void held_target(void *ctx, const fzn_node_hostup_hold_t *h)
+static void held_add(struct held_targets *t, const uint8_t id[FZN_NODE_HOSTUP_ID_LEN], const char *tag,
+                     size_t tag_len)
 {
-	struct held_targets *t = ctx;
 	size_t i;
 
-	if (!fzn_node_hostup_hold_stands(h, t->now, NULL, NULL))
-		return;
 	for (i = 0; i < t->n; i++)
-		if (memcmp(t->ids[i], h->target, FZN_NODE_HOSTUP_ID_LEN) == 0)
+		if (memcmp(t->ids[i], id, FZN_NODE_HOSTUP_ID_LEN) == 0)
 			return;
 	if (t->n == t->cap) {
 		size_t cap = t->cap ? 2u * t->cap : 8u;
@@ -8129,9 +8129,18 @@ static void held_target(void *ctx, const fzn_node_hostup_hold_t *h)
 		t->tags = tags;
 		t->cap = cap;
 	}
-	memcpy(t->ids[t->n], h->target, FZN_NODE_HOSTUP_ID_LEN);
-	memcpy(t->tags[t->n], h->tag, h->tag_len + 1u);
+	memcpy(t->ids[t->n], id, FZN_NODE_HOSTUP_ID_LEN);
+	memcpy(t->tags[t->n], tag, tag_len);
+	t->tags[t->n][tag_len] = '\0';
 	t->n++;
+}
+
+static void held_target(void *ctx, const fzn_node_hostup_hold_t *h)
+{
+	struct held_targets *t = ctx;
+
+	if (fzn_node_hostup_hold_stands(h, t->now, NULL, NULL))
+		held_add(t, h->target, h->tag, h->tag_len);
 }
 
 /* WHEN EACH TARGET WAS LAST SENT A WAKE from here. */
@@ -8176,8 +8185,19 @@ static void hostup_wake(uint64_t now)
 
 	held.n = 0;
 	held.now = now;
-	if (!fzn_node_hostup_each(&node_hostup, held_target, &held) || !held.n
+	if (!fzn_node_hostup_each(&node_hostup, held_target, &held)
 	    || siblings_list(&room, &hosts, &count, 0u) != FZN_NODE_SIBLINGS_OK)
+		return;
+	/* TURNED ON (sec 1827): woken as if held, until heard after the request --
+	 * once served, never again, so a machine its person then switches off
+	 * is not woken back up -- and not where an off came after it. */
+	for (i = 0; i < count; i++) {
+		const uint64_t on_at = fzn_node_hostup_switched(&node_hostup, hosts[i], 1);
+
+		if (on_at && on_at > fzn_node_hostup_switched(&node_hostup, hosts[i], 0) && peer_heard_ms(hosts[i]) < on_at)
+			held_add(&held, hosts[i], FZN_NODE_HOSTUP_ON_LIST, sizeof(FZN_NODE_HOSTUP_ON_LIST) - 1u);
+	}
+	if (!held.n)
 		return;
 	for (i = 0; i < held.n; i++) {
 		struct hostup_woken *w;
@@ -8256,6 +8276,50 @@ static void hostup_wake(uint64_t now)
 	}
 }
 
+/* WHERE THIS NODE'S STATE IS: the core directory, and the bulk store's when
+ * it is another (`--fuzznet-store`). */
+static const char *state_core_dir, *state_bulk_dir;
+
+/* WHEN THIS HOST LAST STOPPED (sec 1827), ms, kept in its store: written as
+ * the daemon stops and as it runs --switch-off, read once at start. An `on`
+ * made since then woke it or came while it ran; one before it did not. */
+static uint64_t hostup_stopped_ms;
+static int hostup_stopped_read;
+
+static void hostup_stopped_path(char *out, size_t cap)
+{
+	if (!state_core_dir || snprintf(out, cap, "%s/hostup-stopped", state_core_dir) >= (int)cap)
+		out[0] = '\0';
+}
+
+static void hostup_stopped_load(void)
+{
+	char path[4200], text[32] = "";
+	FILE *f;
+
+	hostup_stopped_read = 1;
+	hostup_stopped_path(path, sizeof(path));
+	if (!path[0] || !(f = fopen(path, "r")))
+		return;
+	if (fgets(text, sizeof(text), f))
+		hostup_stopped_ms = strtoull(text, NULL, 10);
+	fclose(f);
+}
+
+static void hostup_stopped_save(uint64_t now)
+{
+	char path[4200], fresh[4300];
+	FILE *f;
+
+	hostup_stopped_path(path, sizeof(path));
+	if (!path[0] || !now || snprintf(fresh, sizeof(fresh), "%s.new", path) >= (int)sizeof(fresh)
+	    || !(f = fopen(fresh, "w")))
+		return;
+	(void)fprintf(f, "%llu\n", (unsigned long long)now);
+	if (fclose(f) == 0)
+		(void)rename(fresh, path);
+}
+
 /* THIS HOST, IDLE PAST `host/idle-off` with no hold standing or about to, runs
  * its `--switch-off=` command -- once an idle time, and only after it has
  * heard another host since it started, so holds written while it was off have
@@ -8268,8 +8332,10 @@ static void hostup_idle(uint64_t now)
 	size_t count = 0, j, value_len = 0;
 	fzn_setting_rank_t rank;
 	fzn_node_hostup_state_t st;
-	uint64_t idle_s = 0;
-	int status;
+	uint64_t idle_s = 0, off_at = 0, on_at = 0, last_off = 0;
+	static uint64_t off_done_at, off_unable_at, on_since;
+	static int on_decided;
+	int status, off_asked, off_now;
 
 	if (switch_off_pid > 0 && waitpid(switch_off_pid, &status, WNOHANG) == switch_off_pid) {
 		say(FZN_ENTRY_NOTE, "node/hostup", "--switch-off ended %s %d",
@@ -8282,33 +8348,18 @@ static void hostup_idle(uint64_t now)
 		for (j = 0; j < value_len && value[j] >= '0' && value[j] <= '9' && idle_s < 1000000000u; j++)
 			idle_s = idle_s * 10u + (uint64_t)(value[j] - '0');
 	idle_off_unacted_s = 0;
-	if (!idle_s)
-		return;
-	if (!switch_off_command) {
-		if (!told)
-			say(FZN_ENTRY_NOTE, "node/hostup",
-			    "host/idle-off is %llu s, and no --switch-off= was given: this host is not "
-			    "switched off",
-			    (unsigned long long)idle_s);
-		told = 1;
-		/* AN ALARM, unless another peer of this machine has its own idle
-		 * time and so, by its word, the command to act on it. */
-		idle_off_unacted_s = idle_s;
-		if (siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
-			for (j = 0; j < count && idle_off_unacted_s; j++)
-				if (memcmp(hosts[j], node_hostup.self, FZN_PUBKEY_LEN) != 0
-				    && same_machine(hosts[j], node_hostup.self)
-				    && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],
-				                             (const uint8_t *)"host/idle-off", 13u, value, &value_len,
-				                             &rank))
-					idle_off_unacted_s = 0;
-		return;
-	}
+	if (!hostup_stopped_read)
+		hostup_stopped_load();
+	/* THE SWITCH (sec 1827): the newest on and off requests for this host. */
+	on_at = fzn_node_hostup_switched(&node_hostup, node_hostup.self, 1);
+	off_at = fzn_node_hostup_switched(&node_hostup, node_hostup.self, 0);
+	last_off = hostup_stopped_ms > off_at ? hostup_stopped_ms : off_at;
+	off_asked = off_at > off_done_at && off_at >= node_idle.started && node_idle.started;
 	if (!fzn_node_hostup_of(&node_hostup, node_hostup.self, now, &st))
 		return;
 	/* A HOLD ON ANY PEER OF THIS MACHINE holds it (sec 1815): a user's peer
 	 * held for a session is not switched off under it by root's. */
-	if (count || siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
+	if (siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
 		for (j = 0; j < count; j++) {
 			fzn_node_hostup_state_t other;
 
@@ -8322,10 +8373,73 @@ static void hostup_idle(uint64_t now)
 			if (other.next < st.next)
 				st.next = other.next;
 		}
-	if (!fzn_node_idle_due(&node_idle, &st, now, idle_s * 1000u))
+	/* SWITCHED ON, and so kept on (the holder, 2026-12-13: a machine switched
+	 * on only to have fuzznet switch it off again would be very annoying).
+	 * Decided at the first pull, so holds and requests written while it was
+	 * off have arrived: with no hold standing and no `on` since it last
+	 * stopped, a person switched it on outside fuzznet. An `on` made since
+	 * it last stopped -- the one that woke it, or one while it ran -- the
+	 * same. An `off` after either ends it, and hostup rules again. */
+	if (node_idle.caught_up && !on_decided) {
+		on_decided = 1;
+		if (!st.holding && on_at <= last_off)
+			on_since = node_idle.started;
+	}
+	if (node_idle.caught_up && on_at > last_off && on_at > on_since)
+		on_since = on_at;
+	if (on_since && off_at > on_since)
+		on_since = 0;
+	/* TURNED OFF: once, now, when nothing holds it -- a request, never a
+	 * hold of its own, so it never switches the machine off later at a
+	 * moment nobody chose. Held, the holds and the idle time decide. */
+	off_now = 0;
+	if (off_asked && node_idle.caught_up && !on_since) {
+		off_done_at = off_at;
+		if (st.holding)
+			say(FZN_ENTRY_NOTE, "node/hostup", "turned off while %zu hold(s) stand: kept up for them",
+			    st.holding);
+		else
+			off_now = 1;
+	}
+	if (!idle_s && !off_now)
 		return;
-	say(FZN_ENTRY_NOTE, "node/hostup", "nothing has held this host for %llu s: switching it off",
-	    (unsigned long long)idle_s);
+	/* NO COMMAND TO ACT: said whether or not it is on by hand, since the
+	 * idle time it was given would never be acted on either way. */
+	if (!switch_off_command) {
+		if (off_now && off_at > off_unable_at) {
+			say(FZN_ENTRY_WARNING, "node/hostup",
+			    "turned off, and no --switch-off= was given: this host cannot switch itself off");
+			off_unable_at = off_at;
+		}
+		if (!idle_s)
+			return;
+		if (!told)
+			say(FZN_ENTRY_NOTE, "node/hostup",
+			    "host/idle-off is %llu s, and no --switch-off= was given: this host is not "
+			    "switched off",
+			    (unsigned long long)idle_s);
+		told = 1;
+		/* AN ALARM, unless another peer of this machine has its own idle
+		 * time and so, by its word, the command to act on it. */
+		idle_off_unacted_s = idle_s;
+		for (j = 0; j < count && idle_off_unacted_s; j++)
+			if (memcmp(hosts[j], node_hostup.self, FZN_PUBKEY_LEN) != 0
+			    && same_machine(hosts[j], node_hostup.self)
+			    && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],
+			                             (const uint8_t *)"host/idle-off", 13u, value, &value_len, &rank))
+				idle_off_unacted_s = 0;
+		return;
+	}
+	if (on_since)
+		return;
+	if (off_now)
+		say(FZN_ENTRY_NOTE, "node/hostup", "turned off, and nothing holds this host: switching it off");
+	else if (!fzn_node_idle_due(&node_idle, &st, now, idle_s * 1000u))
+		return;
+	else
+		say(FZN_ENTRY_NOTE, "node/hostup", "nothing has held this host for %llu s: switching it off",
+		    (unsigned long long)idle_s);
+	hostup_stopped_save(now);
 	switch_off_ran_ms = now;
 	switch_off_pid = fork();
 	if (switch_off_pid == 0) {
@@ -9047,9 +9161,6 @@ static void wave1_alarms(uint64_t now)
  * than 2 GiB are -- and an error under 1% and 256 MiB, where a write may be
  * refused any moment. Each filesystem once: the store's core, and its bulk
  * where `--fuzznet-store` puts that on another. */
-/* WHERE THIS NODE'S STATE IS: the core directory, and the bulk store's when
- * it is another (`--fuzznet-store`). */
-static const char *state_core_dir, *state_bulk_dir;
 
 #define FZND_DISK_WARN_PERCENT 5u
 #define FZND_DISK_WARN_BYTES (2ull << 30)
@@ -32964,6 +33075,9 @@ static int stop_serving(int lfd, const char *sock_path, int ufd)
 {
 	sound_stop();
 	flush_held();
+	/* WHEN IT STOPPED, for the switch (sec 1827). */
+	if (node_records.now_ms)
+		hostup_stopped_save(node_records.now_ms());
 	say(FZN_ENTRY_NOTE, "node", "stopping, as asked");
 	if (verify_memo_path[0] && verify_memo.added != verify_memo.added_saved)
 		(void)fzn_verify_memo_save(&verify_memo, verify_memo_path);

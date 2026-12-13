@@ -1491,6 +1491,33 @@ static void test_the_hostup_holds(void)
 		      "a tag past what the record's value holds was taken");
 	}
 
+	/* THE PLAIN SWITCH (sec 1827): on and off are requests, no holds -- each
+	 * the newest of its kind for the target, by when it was made; off
+	 * answers ok either way, saying the holds that keep it up. */
+	{
+		fzn_node_hostup_state_t sw;
+
+		CHECK(fzn_node_hostup_switched(&n, target, 1) == 0 && fzn_node_hostup_switched(&n, target, 0) == 0,
+		      "a switch request was found where none was made");
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "set hostup backup03 on") && replied("ok")
+		              && fzn_node_hostup_switched(&n, target, 1) == clock_ms
+		              && fzn_node_hostup_of(&n, target, clock_ms, &sw) && sw.holding == 0u,
+		      "turned on was not a request made now, or was a hold");
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "set hostup backup03 sideways") && replied("malformed"),
+		      "a switch to neither on nor off was taken");
+		clock_ms += 1000u;
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "add hostup backup03 chore 60") && replied("ok")
+		              && hostup_said(&n, FZN_ORIGIN_SAME_USER, "set hostup backup03 off")
+		              && strcmp(reply, "ok held 1\n") == 0 && fzn_node_hostup_switched(&n, target, 0) == clock_ms
+		              && hostup_said(&n, FZN_ORIGIN_SAME_USER, "remove hostup backup03 chore") && replied("ok"),
+		      "turned off under a hold did not answer ok saying it, or was not a request made now");
+		clock_ms += 1000u;
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "set hostup backup03 off") && strcmp(reply, "ok\n") == 0
+		              && fzn_node_hostup_switched(&n, target, 0) == clock_ms
+		              && fzn_node_hostup_switched(&n, target, 1) == clock_ms - 2000u,
+		      "a second off did not replace the first, or touched the on");
+	}
+
 	/* SELF, a start ahead, and a period. */
 	snprintf(want, sizeof(want), "add hostup self console 60 at=%llu every=3600",
 	         (unsigned long long)(start / 1000u + 120u));
@@ -1726,7 +1753,7 @@ static void test_the_alarms(void)
 	{
 		fzn_retain_rule_t d[8];
 
-		CHECK(fzn_node_records_defaults(d, 8u) == 4u && d[1].data == FZN_RETAIN_RECORDS
+		CHECK(fzn_node_records_defaults(d, 8u) == 6u && d[1].data == FZN_RETAIN_RECORDS
 		              && d[2].data == FZN_RETAIN_RECORDS && d[3].data == FZN_RETAIN_RECORDS,
 		      "holds and alarms are not each host's newest alone by default");
 	}

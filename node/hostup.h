@@ -32,6 +32,21 @@
 #include "records.h"
 
 #define FZN_NODE_HOSTUP_LIST "hostup"
+/* THE PLAIN SWITCH (sec 1827; the holder: "switching on a machine only to
+ * find fuzznet keeps switching it off could be very annoying"). ON is no
+ * hold: a machine switched on -- by a person, outside fuzznet, or by `on` --
+ * stays on, its idle time not switching it off, until it is turned off;
+ * then hostup's holds and idle time rule it again. Each is a request in its
+ * list, keyed `TARGET.HOLDER`, valued when it was made in ms:
+ *   `hoston`  wake it if it is off, once -- served when it is heard after;
+ *             and keep it on, if made since it last stopped
+ *   `hostoff` it is on no more: off now if nothing holds it, else when the
+ *             holds and idle time say -- never a hold of its own, and never
+ *             stopping a person's own shutdown
+ * A machine that starts with no hold standing and no `on` since it last
+ * stopped was switched on outside fuzznet, and is on in this sense too. */
+#define FZN_NODE_HOSTUP_ON_LIST "hoston"
+#define FZN_NODE_HOSTUP_OFF_LIST "hostoff"
 /* A HOST IN A HOLD'S KEY: the first bytes of its key, as sixteen hex digits. */
 #define FZN_NODE_HOSTUP_ID_LEN 8u
 /* A TAG, a-z 0-9 `_` `-`: what the hold is for -- backup, maintenance. */
@@ -110,6 +125,12 @@ typedef struct fzn_node_hostup_state {
 
 int fzn_node_hostup_of(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], uint64_t now,
                       fzn_node_hostup_state_t *out);
+
+/* THE PLAIN SWITCH: a request to turn `target` on or off, made now; and
+ * when the newest of either kind for it was made, ms, 0 for none. */
+fzn_node_hostup_err_t fzn_node_hostup_on(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
+fzn_node_hostup_err_t fzn_node_hostup_off(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
+uint64_t fzn_node_hostup_switched(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], int on);
 
 /* A TARGET IS SILENT when not heard from for this long: past a few rounds, so
  * a host up and answering is not woken for one round's delay. */
