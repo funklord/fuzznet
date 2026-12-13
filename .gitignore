@@ -106,6 +106,7 @@
 /gui/test/traffic_view_test
 /gui/test/reach_view_test
 /gui/test/alarms_view_test
+/gui/test/estate_tree_test
 /gui/test/agenda_view_test
 /gui/test/tasks_view_test
 /gui/test/people_view_test

@@ -22446,6 +22446,27 @@ SABOTAGES = [
 		"the backup machine kept off most of the time alarms every member as silent; live_hostup only -- sec 1817",
 	),
 	(
+		"estate-tree-chosen-lost-on-refill",
+		"gui/estate_tree.cpp",
+		"\t\tconst QSignalBlocker quiet(m_tree);\n",
+		"",
+		"after keeping a machine up, Let it go releases nothing: the choice went with the refill -- sec 1820",
+	),
+	(
+		"estate-tree-held-silent-not-waking",
+		"gui/estate_tree.cpp",
+		"\telse if (holds && (heard < 0 || heard >= 180))\n",
+		"\telse if (0)\n",
+		"a machine held and off reads only as silent, though it is being woken -- sec 1820",
+	),
+	(
+		"estate-tree-idle-not-said",
+		"gui/estate_tree.cpp",
+		"\tif (idle)\n\t\tsaid.append(tr(\"may switch itself off after %1 idle\").arg(fzn_span_words((uint32_t)idle)));\n",
+		"",
+		"a backup machine kept off by design reads as a fault, silent, with nothing saying why -- sec 1820",
+	),
+	(
 		"object-takes-any-value",
 		"node/objects.c",
 		"\tif (!allows(held.allowed, held.allowed_len, value, value_len))\n\t\treturn FZN_NODE_OBJECT_REFUSED;\n",

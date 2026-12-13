@@ -90536,3 +90536,46 @@ dictate which root keys are actually authorized for what action."
 
 Whose decision: **the holder's**, as it reverses a decision of theirs and
 changes the model every consumer builds on.
+
+## 1820. The estate tree: machines and their peers, alike in every program, 2026-12-13 {#estate-tree}
+
+Status:  settled 2026-12-13
+Decides: estate-tree
+
+Sec 1816's first widget, `gui/estate_tree.{h,cpp}`, built as raidcfgd
+designed it, with what this tree knows better said here.
+
+- **Machines, or peers.** Two buttons; one model. A machine row is
+  named by a peer's `host/name`, says whether it is heard in three words
+  (heard, silent with how long, never heard), "this machine" for its own,
+  "waking" when held and silent, who holds it and until when, "may switch
+  itself off after N idle" when its `host/idle-off` is set (sec 1815), and
+  its alarms counted with the worst level (sec 1817). Its peers sit under
+  it, each with its program. The peers view is flat, with machine,
+  program and where each is reached. **"Host" is never said**, as it has
+  meant both.
+- **Fed or fetched.** `fzn_estate_rows` fills `fzn_estate_row`s -- plain
+  data a daemon can write down -- from the node: `get identity`, `list
+  sibling`, `list machine`, `get setting host=KEY` for name, program,
+  idle time and wake, `get hostup` for holds and hearing, `list alarm`.
+  A program not the node's user (raidcfgd's tray) fills them itself and
+  calls `set_rows`.
+- **A program's own:** `add_column` and `set_cell` (severity said in a
+  word before the text, never by colour alone), `show_program` (machines
+  with none of its peers left out, other programs' peers greyed),
+  `set_allow_all` ("All machines" at the top, where the choice is a
+  filter), `on_chosen`, and `add_action` in the context menu.
+- **Built in, a machine's two acts** (sec 1815): "Keep it up for an hour"
+  holds it as `kept-up` -- woken if it is off -- and "Let it go" releases
+  that hold. raidcfgd asked for no buttons of the tree's own; these are
+  in the context menu beside the program's, as a machine's power is
+  fuzznet's to say.
+- **Left for later:** `fzn_connect_view` (a remote peer by login) and a
+  machine id each peer derives itself (both sec 1816).
+
+**Measured:** `estate_tree_test` (19 checks: grouping, a held silent
+machine read as waking with its idle time and alarm, the peers view, the
+filter greying another program's peer, a program's cell with its
+severity word, the All row, keep up and let go asked by the peer's key,
+the choice kept across a refill, a node that does not answer), and the
+qtty render at 80x24. Sabotage: three entries, each caught.

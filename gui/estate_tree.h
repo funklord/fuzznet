@@ -1,0 +1,125 @@
+/*
+ * The estate's machines and their peers, as one tree every fuzznet program
+ * shows alike: fuzznet sec 1820, raidcfgd's design (sec 1816) built here.
+ *
+ * WORDS: a MACHINE is the computer -- what `host/machine` groups, what a wake
+ * reaches and what is switched off; a PEER is one host key, one member. The
+ * widget's text never says "host", which has meant both.
+ *
+ * TWO WAYS, one model: MACHINES, each with its peers under it, and PEERS, a
+ * flat list. A machine says whether it is heard in three words (heard,
+ * silent, never heard), what holds it up and until when, "waking" when it is
+ * held and silent, and "may switch itself off" when its idle time is set
+ * (sec 1815); and how many alarms stand on it (sec 1817).
+ *
+ * FED OR FETCHED: `set_rows` takes plain rows a program filled itself -- a
+ * tray that is not the node's user learns the estate from its daemon's file
+ * -- and `refresh` fills them through the node's ask callback
+ * (`fzn_estate_rows`).
+ *
+ * A PROGRAM'S OWN: columns it adds and fills (`add_column`, `set_cell`, a
+ * severity said in a word as well as by colour), a filter to its own peers
+ * (`show_program`, the others greyed under their machines), an "All machines"
+ * row where the choice is a filter (`set_allow_all`), the chosen machine and
+ * peer told (`on_chosen`), and actions in the context menu (`add_action`).
+ * Built in, the two a person needs of any machine: keep it up for an hour,
+ * and let it go (sec 1815). NO Q_OBJECT AND THEREFORE NO moc.
+ */
+#ifndef FZN_GUI_ESTATE_TREE_H
+#define FZN_GUI_ESTATE_TREE_H
+
+#include "notebook_view.h"
+#include "../local/rpc.h"
+
+#include <QHash>
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+#include <functional>
+
+struct fzn_gui_rpc;
+class QLabel;
+class QPushButton;
+class QTreeWidget;
+class QTreeWidgetItem;
+
+/* ONE PEER, plain data a daemon can write down and a tray read back. */
+struct fzn_estate_row {
+	QString machine;  /* host/machine's 16 hex digits; empty for a peer naming none */
+	QString peer;     /* the peer's key, 64 hex digits */
+	QString name;     /* its host/name; empty for none */
+	QString program;  /* its host/program; empty for none */
+	QString address;  /* where it is reached, as listed */
+	qint64 heard_s;   /* seconds since its machine was heard; -1 never */
+	bool self;        /* this peer */
+	bool unlinked;
+	int holds;        /* holds standing on it now */
+	qint64 held_until; /* seconds since 1970; 0 none */
+	qint64 idle_off_s; /* its host/idle-off; 0 never switched off */
+	bool wakeable;     /* its host/wake is set */
+	int alarms;        /* alarms standing on it */
+	QString worst;     /* the worst one's level word; empty for none */
+};
+
+/* THE ROWS, through the node: this peer and each sibling. Empty, and *answered
+ * 0, for a node that did not answer. */
+QList<fzn_estate_row> fzn_estate_rows(fzn_rpc_t *c, bool *answered);
+
+class fzn_estate_tree : public QWidget {
+public:
+	fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
+	~fzn_estate_tree() override;
+
+	/* Fetch the rows through the node and show them: whether it answered. */
+	bool refresh();
+	/* Or show rows the program filled itself. */
+	void set_rows(const QList<fzn_estate_row> &rows);
+
+	void show_peers(bool peers); /* the flat peers view, or machines */
+	void show_program(const QString &program); /* empty for every peer */
+	void set_allow_all(bool allow);
+
+	/* A COLUMN OF THE PROGRAM'S, its index; and a cell of it for a machine
+	 * (16 hex digits) or a peer (64): severity 0 fine, 1 note, 2 warning,
+	 * 3 error, said in a word before the text. */
+	int add_column(const QString &title);
+	void set_cell(const QString &machine_or_peer, int column, const QString &text, int severity);
+
+	/* THE CHOSEN, told: a machine and the peer chosen in it (empty when a
+	 * machine row itself), both empty for "All machines". */
+	void on_chosen(std::function<void(const QString &machine, const QString &peer)> chosen);
+	void add_action(const QString &text, std::function<void(const QString &machine, const QString &peer)> act);
+
+	/* WHAT A PERSON DOES, public because a headless test cannot click. */
+	void choose(const QString &machine_or_peer);
+	bool keep_up(qint64 seconds); /* hold the chosen machine */
+	bool let_go();                /* let go this peer's hold on it */
+
+	/* WHAT IS ON SCREEN: each top row, and its children indented by two
+	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
+	QStringList lines() const;
+	QString status() const;
+
+private:
+	void rebuild();
+	QString machine_key(const fzn_estate_row &r) const;
+	QString machine_state(const QList<fzn_estate_row> &peers) const;
+	QString chosen_target() const;
+
+	struct fzn_gui_rpc *m_rpc;
+	QTreeWidget *m_tree;
+	QPushButton *m_machines, *m_peers;
+	QLabel *m_status;
+	QList<fzn_estate_row> m_rows;
+	QStringList m_columns;
+	QHash<QString, QHash<int, QPair<QString, int>>> m_cells;
+	QString m_program;
+	bool m_peer_view = false, m_allow_all = false;
+	QString m_chosen_machine, m_chosen_peer;
+	std::function<void(const QString &, const QString &)> m_on_chosen;
+	QList<QPair<QString, std::function<void(const QString &, const QString &)>>> m_actions;
+};
+
+#endif /* FZN_GUI_ESTATE_TREE_H */

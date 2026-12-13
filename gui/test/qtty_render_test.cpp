@@ -72,6 +72,7 @@ extern "C" {
 #include "../traffic_view.h"
 #include "../reach_view.h"
 #include "../alarms_view.h"
+#include "../estate_tree.h"
 #include "../agenda_view.h"
 #include "../tasks_view.h"
 #include "../people_view.h"
@@ -488,6 +489,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_reach_view reach_v(empty_node, nullptr);
 	fzn_alarms_view alarms_v(empty_node, nullptr);
 	(void)alarms_v.refresh();
+	fzn_estate_tree estate_v(empty_node, nullptr);
+	(void)estate_v.refresh();
 	fzn_agenda_view agenda_v(empty_node, nullptr);
 	(void)agenda_v.refresh();
 	fzn_tasks_view tasks_v(empty_node, nullptr);
@@ -835,6 +838,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "reach_view", &reach_v, "is not known yet" },
 			/* NOTHING WRONG IS SAID, not an empty table (sec 1817). */
 			{ "alarms_view", &alarms_v, "Nothing is wrong." },
+			/* THIS MACHINE ALONE, counted in words (sec 1820). */
+			{ "estate_tree", &estate_v, "1 machine with 1 peer." },
 			/* AN EMPTY WEEK IS SAID, not a blank list (sec 1639). */
 			{ "agenda_view", &agenda_v, "Nothing this week." },
 			{ "tasks_view", &tasks_v, "Nothing to do." },
