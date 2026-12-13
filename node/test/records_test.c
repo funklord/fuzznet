@@ -8,13 +8,19 @@
 #include "../records.h"
 #include "../objects.h"
 #include "../objects_binary.h"
+#include "../hostup.h"
+#include "../wake.h"
 #include "../../state/setting.h"
 #include "../../messages/line.h"
 #include "../../log/retain.h"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 static int failures;
 static int checks;
@@ -1338,6 +1344,204 @@ static void test_named_objects(void)
 	fzn_node_records_cache_free(&cache);
 }
 
+/* ---- holds, sec 1815 --------------------------------------------------- */
+
+static size_t hostup_said(const fzn_node_hostup_t *n, fzn_origin_t origin, const char *line)
+{
+	fzn_request_t req;
+
+	memset(reply, 0, sizeof(reply));
+	if (!fzn_vocabulary_split((const uint8_t *)line, strlen(line), &req))
+		return 0;
+	return fzn_node_hostup_local((void *)n, origin, &req, reply, sizeof(reply));
+}
+
+static size_t hostup_told;
+
+static void on_hostup(void)
+{
+	hostup_told++;
+}
+
+static int named_backup(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	if (n != 8u || memcmp(w, "backup03", 8u) != 0)
+		return 0;
+	memset(key, 0x33, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+static void test_the_hostup_holds(void)
+{
+	fzn_node_records_cache_t cache;
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL };
+	fzn_node_hostup_t n;
+	fzn_node_hostup_state_t st;
+	const uint8_t target[FZN_NODE_HOSTUP_ID_LEN] = { 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33 };
+	char want[256], value[64];
+	uint64_t start;
+
+	memset(&cache, 0, sizeof(cache));
+	memset(&node, 0, sizeof(node));
+	memset(&me, 0, sizeof(me));
+	memset(me.pubkey, 0x44, sizeof(me.pubkey));
+	me.sign = &SIGN;
+	clock_ms = 1793500000000ull;
+	start = clock_ms;
+	signing_as = 0x44;
+	memset(&n, 0, sizeof(n));
+	n.records = &nr;
+	n.self = me.pubkey;
+	n.named = named_backup;
+	n.changed = on_hostup;
+	hostup_told = 0;
+
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "get hostup backup03") && strcmp(reply, "ok idle - -\n") == 0,
+	      "a host nothing holds was not idle");
+	CHECK(hostup_said(&n, FZN_ORIGIN_LOCAL, "add hostup backup03 backup 3600") && replied("denied"),
+	      "another user held a host");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "add hostup nobody backup 3600") && replied("error no such host"),
+	      "a host by no name was held");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "add hostup backup03 back/up 3600") && replied("malformed"),
+	      "a tag with a slash was taken");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "add hostup backup03 backup 0") && replied("malformed"),
+	      "a hold of no time was taken");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "add hostup backup03 backup 7200 every=3600")
+	              && replied("malformed"),
+	      "a hold longer than its period was taken");
+	CHECK(hostup_told == 0u, "a refused hold was told of");
+
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "add hostup backup03 backup 3600") && replied("ok")
+	              && hostup_told == 1u,
+	      "a hold was not taken, or not told of");
+	snprintf(want, sizeof(want), "ok held %llu 1 -\n", (unsigned long long)(start / 1000u + 3600u));
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "get hostup 3333333333333333") && strcmp(reply, want) == 0,
+	      "a hold by hex digits did not stand an hour");
+	snprintf(want, sizeof(want), "ok 0 1 0 3333333333333333,4444444444444444,backup,%llu,3600,0,%llu\n",
+	         (unsigned long long)(start / 1000u), (unsigned long long)(start / 1000u + 3600u));
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strcmp(reply, want) == 0,
+	      "a hold was not listed as written");
+
+	/* ANOTHER HOST'S, nightly for ten minutes, written by a clock ahead of this one. */
+	snprintf(value, sizeof(value), "%llu 600000 86400000", (unsigned long long)start);
+	CHECK(filed_from(&nr, 0x55, start + 600000u, "list/hostup/3333333333333333.5555555555555555.maint",
+	                 value),
+	      "another host's hold was not filed");
+	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 2u
+	              && st.until == start + 3600000u,
+	      "two holds did not both stand");
+	clock_ms = start + 601000u;
+	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 1u,
+	      "a ten-minute window still held after it");
+	clock_ms = start + 3600000u;
+	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 0u
+	              && st.next == start + 86400000u,
+	      "a nightly hold's next night was not said");
+	clock_ms = start + 86400000u + 5000u;
+	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 1u
+	              && st.until == start + 86400000u + 600000u,
+	      "a nightly hold did not stand the next night");
+
+	/* LET GO: this host's, then the other's, though its clock was ahead. */
+	clock_ms = start + 1000u;
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "remove hostup backup03 backup") && replied("ok"),
+	      "a hold was not let go");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "remove hostup backup03 backup") && replied("error no such hold"),
+	      "a hold let go twice");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "remove hostup backup03 maint 5555555555555555") && replied("ok"),
+	      "another host's hold was not let go");
+	CHECK(fzn_node_hostup_of(&n, target, start + 86400000u + 5000u, &st) && st.holding == 0u
+	              && st.next == UINT64_MAX,
+	      "a hold let go by a clock behind its writer's still stood");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strcmp(reply, "ok 0 0 0\n") == 0,
+	      "holds let go were listed");
+
+	/* SELF, a start ahead, and a period. */
+	snprintf(want, sizeof(want), "add hostup self console 60 at=%llu every=3600",
+	         (unsigned long long)(start / 1000u + 120u));
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, want) && replied("ok"), "a hold of self ahead was refused");
+	snprintf(want, sizeof(want), "ok idle %llu -\n", (unsigned long long)(start / 1000u + 120u));
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "get hostup self") && strcmp(reply, want) == 0,
+	      "a hold ahead did not say when it starts");
+	fzn_node_records_cache_free(&cache);
+}
+
+static void test_waking_and_idling(void)
+{
+	fzn_node_idle_t s;
+	fzn_node_hostup_state_t held = { 1u, 0u, UINT64_MAX }, none = { 0u, 0u, UINT64_MAX };
+	fzn_node_hostup_state_t soon = { 0u, 0u, 0u };
+	const uint64_t t = 1793500000000ull, idle = 600000u;
+
+	CHECK(fzn_node_wake_due(t, 0u, 0u, FZN_NODE_WAKE_SILENT_MS), "a host never heard was not woken");
+	CHECK(!fzn_node_wake_due(t, t - 1000u, 0u, FZN_NODE_WAKE_SILENT_MS), "a host heard a second ago was woken");
+	CHECK(fzn_node_wake_due(t, t - FZN_NODE_WAKE_SILENT_MS, 0u, FZN_NODE_WAKE_SILENT_MS), "a silent host was not woken");
+	CHECK(!fzn_node_wake_due(t, 0u, t - 1000u, FZN_NODE_WAKE_SILENT_MS), "a wake was sent again within its minute");
+	CHECK(fzn_node_wake_due(t, 0u, t - FZN_NODE_WAKE_EVERY_MS, FZN_NODE_WAKE_SILENT_MS), "a wake was not sent again");
+
+	memset(&s, 0, sizeof(s));
+	s.started = t;
+	CHECK(!fzn_node_idle_due(&s, &none, t + 10u * idle, idle), "switched off before hearing anybody");
+	s.caught_up = t + 1000u;
+	CHECK(!fzn_node_idle_due(&s, &none, t + idle, idle), "switched off within its idle time");
+	CHECK(!fzn_node_idle_due(&s, &none, t + idle + 1000u, 0u), "switched off with no idle time set");
+	CHECK(!fzn_node_idle_due(&s, &held, t + idle + 1000u, idle), "switched off while held");
+	CHECK(!fzn_node_idle_due(&s, &none, t + 2u * idle, idle), "the idle time ran from before the hold");
+	soon.next = t + 2u * idle + 1000u + 60000u;
+	CHECK(!fzn_node_idle_due(&s, &soon, t + 2u * idle + 1000u, idle), "switched off with a hold about to start");
+	CHECK(fzn_node_idle_due(&s, &none, t + 2u * idle + 1000u, idle), "not switched off when idle");
+	CHECK(!fzn_node_idle_due(&s, &none, t + 2u * idle + 2000u, idle), "asked to switch off twice at once");
+	CHECK(fzn_node_idle_due(&s, &none, t + 3u * idle + 2000u, idle), "not asked again an idle time later");
+}
+
+static void test_the_wake(void)
+{
+	static const char *const BAD[] = { "", "frob", "lan", "lan aa:bb:cc", "lan aa:bb:cc:dd:ee:gg",
+		                           "lan aa:bb:cc:dd:ee:ff 1.2.3", "lan aa:bb:cc:dd:ee:ff 1.2.3.4:0",
+		                           "lan aa:bb:cc:dd:ee:ff 1.2.3.400", "lan aa:bb:cc:dd:ee:ff x y",
+		                           "object", "object Plug", "object plug extra" };
+	const uint8_t mac[6] = { 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff };
+	uint8_t packet[FZN_WAKE_PACKET_LEN], back[256];
+	fzn_wake_t w;
+	struct sockaddr_in at;
+	socklen_t at_len = sizeof(at);
+	char text[64];
+	size_t i;
+	int fd;
+
+	for (i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++)
+		CHECK(!fzn_wake_parse((const uint8_t *)BAD[i], strlen(BAD[i]), &w), BAD[i]);
+	CHECK(fzn_wake_parse((const uint8_t *)"lan AA-BB-CC-DD-EE-FF", 21u, &w) && w.kind == FZN_WAKE_LAN
+	              && memcmp(w.mac, mac, 6u) == 0 && w.port == FZN_WAKE_PORT && w.address[0] == 255u
+	              && w.address[3] == 255u,
+	      "a MAC alone did not broadcast to port 9");
+	CHECK(fzn_wake_parse((const uint8_t *)"object backup_plug", 18u, &w) && w.kind == FZN_WAKE_OBJECT
+	              && strcmp(w.object, "backup_plug") == 0,
+	      "an object wake was not read");
+	fzn_wake_packet(mac, packet);
+	CHECK(packet[0] == 0xffu && packet[5] == 0xffu && memcmp(packet + 6, mac, 6u) == 0
+	              && memcmp(packet + 96, mac, 6u) == 0,
+	      "the magic packet is not six 0xff and the MAC sixteen times");
+
+	/* SENT, to a port on this host, and read back whole. */
+	fd = socket(AF_INET, SOCK_DGRAM, 0);
+	memset(&at, 0, sizeof(at));
+	at.sin_family = AF_INET;
+	at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	CHECK(fd >= 0 && bind(fd, (struct sockaddr *)&at, sizeof(at)) == 0
+	              && getsockname(fd, (struct sockaddr *)&at, &at_len) == 0,
+	      "no port to send a wake to");
+	snprintf(text, sizeof(text), "lan aa:bb:cc:dd:ee:ff 127.0.0.1:%u", (unsigned)ntohs(at.sin_port));
+	CHECK(fzn_wake_parse((const uint8_t *)text, strlen(text), &w) && fzn_wake_send_lan(&w) == 0,
+	      "a wake was not sent");
+	CHECK(fd >= 0 && recv(fd, back, sizeof(back), 0) == (ssize_t)FZN_WAKE_PACKET_LEN
+	              && memcmp(back, packet, FZN_WAKE_PACKET_LEN) == 0,
+	      "the wake sent was not the magic packet");
+	if (fd >= 0)
+		close(fd);
+}
+
 int main(void)
 {
 	test_a_record_filed();
@@ -1352,6 +1556,9 @@ int main(void)
 	test_named_objects();
 	test_the_cache_resolves_as_the_records();
 	test_pages_resumed_are_pages_read();
+	test_the_hostup_holds();
+	test_waking_and_idling();
+	test_the_wake();
 	if (failures) {
 		fprintf(stderr, "node records_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -90072,3 +90072,170 @@ you suggested". So:
 **What follows in qtkit, not here:** the notice line, keep place and long
 press each have fuzznet as one of their two writers (sec 1800); qtkit
 gathers them, and this tree moves onto each as it lands.
+
+## 1815. Hostup: a machine held on by what needs it, woken by any member, off when idle, 2026-12-13 {#hostup}
+
+Status:  settled 2026-12-13
+Decides: hostup
+
+The holder, 2026-12-13: "a new subsystem whereby we have other host/apps
+that mark a peer as needed, so it gets switched on remotely and when all
+the 'needed' holds/locks are gone it can then be switched off after a
+timeout if no new holds come in. -03 is a backup machine that is kept off
+most of the time, but it needs to do backups and it needs regular
+maintenance. So then every fuzznet member would participate in this
+distributed dance of switching a host on or off."
+
+**Named `hostup`** (the holder, 2026-12-13: `need` too generic, and
+`hostup` could be mixed up with sleep states): what it holds is the machine
+being up, not whether it suspends.
+
+**A hold is a member of the reserved list `hostup`** (sec 854), keyed
+`TARGET.HOLDER.TAG` -- the first eight bytes of each host's key, in hex,
+and the holder's word for why -- and valued `FROM FOR EVERY` in ms. So it
+is carried to every host as records are, resolves newest first and the
+same on each, and a target that was off reads every hold written meanwhile
+at its first round. `node/hostup.{h,c}` is verbs and decisions over that,
+and no store, as objects are (sec 948).
+
+    add hostup TARGET TAG SECONDS [at=SECONDS] [every=SECONDS]
+    remove hostup TARGET TAG [HOLDER]
+    get hostup TARGET       ok held UNTIL COUNT HEARD, or ok idle NEXT HEARD
+    list hostup [FROM]      ok FROM SHOWN MORE, then TARGET,HOLDER,TAG,FROM,FOR,EVERY,UNTIL
+
+NEXT is `-` for none; HEARD is the seconds since any peer of the target's
+machine was heard, `-` for never, so a waiting script or a view tells
+"up" from "waking". TARGET is `self`, a host's name as its `host/name` says it, or sixteen
+hex digits or more of its key. This node's own user only; another host
+holds through its own node, and the hold travels.
+
+- **A hold ends by itself.** It stands from FROM for FOR, and with EVERY
+  again each period: a nightly backup is one hold written once, the
+  monthly maintenance another. A holder that dies leaves nothing holding
+  past its window, so no host has to notice that it died; one still
+  working writes its hold again (the same key takes the new window).
+  *Rejected:* a hold that stands until let go, with leases renewed by a
+  heartbeat -- a laptop closed mid-backup would keep the machine on until
+  somebody noticed, and every renewal is a record carried estate-wide.
+- **Any host may let any hold go** (`remove hostup ... HOLDER`): an estate is
+  one user's (sec 1056), and a person clears what a laptop left. A release
+  is written past the newest record of its key, as an object's set is
+  (sec 948), so a host whose clock is behind still lets go.
+- **Waking is every member's.** Each host's pass, every 5 s, finds the
+  targets held now; one not heard from for 3 minutes
+  (`FZN_NODE_WAKE_SILENT_MS`, past a few rounds) is sent a wake by every
+  member, again each minute while it stays silent, as the target's own
+  `host/wake` says -- a setting, so the estate holds it while the target
+  is off:
+  - `lan AA:BB:CC:DD:EE:FF [ADDRESS[:PORT]]`: a Wake-on-LAN packet, to the
+    broadcast address and port 9 unless named. A member on another
+    network sends a packet that reaches nothing; the one beside the
+    target wakes it, which is why every member sends rather than one
+    elected.
+  - `object NAME`: the named object set `on` -- a smart plug or a relay.
+  - *Rejected:* iLO/IPMI here. A host that drives a management board
+    can expose it as an object, as any other switch.
+- **Switching off is only ever the target's own act**, by the command its
+  own command line names: `--switch-off=COMMAND` (`systemctl poweroff`,
+  say), a fuzznet daemon option, so netcfgd and raidcfgd have it with no
+  code of their own. *Rejected:* the command as a setting -- any member
+  could then make the machine run anything -- and a member cutting a
+  smart plug, which would pull power from a machine still writing.
+- **When:** `host/idle-off` seconds (60 at the least, unset: never) with no
+  hold standing, counted from the latest of its start, its first exchange
+  with another host since, and the last hold standing on it. Not before
+  that first exchange, as holds written while it was off reach it then;
+  not while a hold starts within the idle time, rather than off and woken
+  again; and once an idle time, so a command that failed is tried again
+  later, not every pass. With `host/idle-off` set and no `--switch-off`,
+  the host says once that it is not switched off. Both default to never:
+  a host nobody configured is never switched off, and a person at its
+  console holds it like anybody: `add hostup self console 3600`.
+- **The machine wakes itself for what is scheduled** (the holder asked
+  whether a timer could wake it): the command runs with
+  `FZN_HOSTUP_NEXT`, when the next hold on any peer of the machine starts,
+  in seconds since 1970, empty for none -- for it to set the clock's wake
+  alarm before powering off:
+  `--switch-off='[ -n "$FZN_HOSTUP_NEXT" ] && rtcwake -m no -t $((FZN_HOSTUP_NEXT - 300)); systemctl poweroff'`.
+  An RTC alarm from soft-off (S5) is the firmware's to honour ("power on
+  by RTC alarm"); desktops do, servers vary, and whether -03 does is
+  measured only by switching it off, the holder's to allow. The members'
+  wake stays: a hold written while the machine is off reaches it no other
+  way. *Rejected:* fuzznet writing `/sys/class/rtc/rtc0/wakealarm` itself
+  -- the command is the machine's own choice of means (rtcwake, ipmitool),
+  and needs root where fuzznet need not. systemd's `WakeSystem=` wakes from
+  suspend only.
+
+**A hold on a peer holds its machine** (raised by raidcfgd's note of
+2026-12-13, below): a machine carries several peers of one estate --
+root's daemon, each user's program -- grouped by `host/machine`. So a
+target is heard while any peer of its machine is, is woken as any peer of
+it says in `host/wake`, and a host deciding to switch off counts the holds
+on every peer of its machine, so a user's peer held for a session is not
+switched off under it by root's daemon. Only the daemon given
+`--switch-off` acts, which on a server is root's. Peers of different users
+share a `host/machine` today only when `add invite here` passed it on;
+deriving it on each peer from the machine itself is open (sec 1816).
+
+**Outside programs and scripts** (the holder asked whether they should go
+through netcfgd's `ncfg`): **through fuzznet's own command line**
+(`cli/node_cli.h`, run as `fuzznet`, or `fzp` -- the same commands under
+another name), not ncfg. The feature is fuzznet's (sec 1070), and every
+daemon of the machine answers on the socket its face names (sec 1424),
+whichever program that is. ncfg is netcfgd's client for netcfgd's own
+lines, libc only, and taking fuzznet's verbs would make it a second
+copy of the node's command line. A script needing a host while it runs
+wants a hold renewed while it works and let go when it ends, so that is
+one command (sec 1817).
+
+**Measured:** `records_test` (the verbs, a hold by name, by hex and as
+`self`; a nightly hold standing the next night; another host's hold let
+go though its writer's clock was ahead; refusals; the wake and idle
+decisions; the magic packet read back from a port on this host).
+`tool/live_hostup.py` in livecheck (the faults build, so silence is 5 s):
+A holds R by its name and R reads the hold; R stopped, A sends the magic
+packet for R's MAC in 7.9 s; R started again with `host/idle-off` 60 stays
+on while held, and let go runs `--switch-off` after 63 s. Sabotage: eight
+entries, seven caught by `records_test`, the pass removed caught by
+`live_hostup`.
+
+## 1816. The estate's machines and peers as shared widgets: asked by raidcfgd, 2026-12-13 {#estate-widgets}
+
+Status:  open
+Decides: estate-widgets
+
+**Received through the inbox, 2026-12-13, from raidcfgd** (the holder's
+words there: "Maybe our machine chooser should be a tree widget that is in
+fuzznet, so that we get a harmonized view in all fuzznet apps ... We also
+want a pure peer view ... the GUI can ALSO connect to a remote host to
+configure it using auth ... tell fuzznet to create the widgets for this").
+raidcfgd's proposal, to be built here and changed where this tree knows
+better; netcfgd has the same note.
+
+- **Words:** a *machine* is the computer (what `host/machine` groups, what
+  a wake reaches and what is switched off); a *peer* is one host key, one
+  member. The widgets' text avoids "host". Setting names and the wire
+  stay.
+- **`fzn_connect_view`:** this machine's daemon by default; or another,
+  by address, authenticated by this device's identity or a login (sec
+  1737), naming its audience; says what it is connected to, and tells "no
+  answer" from "refused"; hands back the ask callback every view takes.
+  The window always names the peer it configures.
+- **`fzn_estate_tree`:** machines with their peers under them, or a flat
+  peers view; heard in three words; holds shown ("held: backup ... until
+  03:00", "waking", "may switch itself off after 30 min idle"); columns a
+  program adds with text and severity; filtered by `host/program`; an
+  "all machines" row where the choice is a filter; fed rows
+  (`fzn_estate_row`, plain data a daemon can serialise) or filled by a
+  helper from `list sibling`, `list machine`, `host/program` and `list
+  hostup`; a context-menu hook, no action buttons of its own; fits 80x24.
+- **A hold on a peer holds its machine** -- built in sec 1815.
+- **Open: a machine id each peer derives itself.** `host/machine` is
+  passed on by `add invite here` only, so root's daemon and a user's
+  program on one desktop never share one. raidcfgd suggests a hash of the
+  estate's root and `/etc/machine-id` (`/var/lib/dbus/machine-id` on
+  Devuan), keeping the OS's id on the machine.
+- **The hold hook raidcfgd asked for** needs nothing new: a daemon holds
+  from its extension's `tick` with `fzn_daemon_local` and `add hostup
+  TARGET backup SECONDS`, written again while the backup runs and let go
+  with `remove hostup` when it records a result.

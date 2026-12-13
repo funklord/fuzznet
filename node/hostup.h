@@ -1,0 +1,151 @@
+/*
+ * A HOST HELD ON BY WHAT NEEDS IT, project.md sec 1815: the holder's,
+ * 2026-12-13. A backup machine is kept off most of the time; a backup run,
+ * its maintenance, or a person at a phone holds it as needed, every member of
+ * the estate that sees it silent while a hold stands wakes it, and when no
+ * hold has stood for its idle time it switches itself off.
+ *
+ * A HOLD IS A MEMBER OF THE RESERVED LIST `hostup` (sec 854), keyed
+ * `TARGET.HOLDER.TAG` -- the first eight bytes of each host's key in hex, and
+ * the holder's word for why -- valued `FROM FOR EVERY` in ms. So it is
+ * carried to every host of the estate as records are, resolves newest first
+ * and the same on each, and a target that was off reads every hold written
+ * meanwhile at its first round. Nothing here is a second store.
+ *
+ * A HOLD ENDS BY ITSELF: it stands from FROM for FOR, and with EVERY again
+ * each EVERY after -- a nightly backup is one hold written once. A holder
+ * that dies leaves nothing holding past its window, so nothing has to notice
+ * it died; one still working writes its hold again before the window ends.
+ *
+ * WHO WAKES AND WHO SWITCHES OFF is the daemon's (`fzn_node_wake_due`,
+ * `fzn_node_idle_due` decide; node/wake.h sends). Switching off is only ever
+ * the target's own act, by a command its own command line gave
+ * (`--switch-off=`), never by a setting another host could write.
+ */
+#ifndef FZN_NODE_HOSTUP_H
+#define FZN_NODE_HOSTUP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "records.h"
+
+#define FZN_NODE_HOSTUP_LIST "hostup"
+/* A HOST IN A HOLD'S KEY: the first bytes of its key, as sixteen hex digits. */
+#define FZN_NODE_HOSTUP_ID_LEN 8u
+/* A TAG, a-z 0-9 `_` `-`: what the hold is for -- backup, maintenance. */
+#define FZN_NODE_HOSTUP_TAG_MAX 20u
+
+typedef struct fzn_node_hostup {
+	const fzn_node_records_t *records;
+	const uint8_t *self; /* this host's key, FZN_PUBKEY_LEN bytes */
+	/* A TARGET A PERSON NAMED -- a host's name, as `host/name` says it -- to
+	 * its key: 1 found. `self` and hex digits are read here; NULL reads only
+	 * those. */
+	int (*named)(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN]);
+	void *named_ctx;
+	/* TOLD OF A HOLD WRITTEN HERE, for a round to carry it. May be NULL. */
+	void (*changed)(void);
+	/* HOW LONG SINCE THE TARGET'S MACHINE WAS HEARD, in seconds: 1, or 0 for
+	 * never or not known. May be NULL: `get hostup` then says `-`. */
+	int (*heard)(void *ctx, const uint8_t id[FZN_NODE_HOSTUP_ID_LEN], uint64_t *ago_s);
+	void *heard_ctx;
+} fzn_node_hostup_t;
+
+typedef struct fzn_node_hostup_hold {
+	uint8_t target[FZN_NODE_HOSTUP_ID_LEN];
+	uint8_t holder[FZN_NODE_HOSTUP_ID_LEN];
+	char tag[FZN_NODE_HOSTUP_TAG_MAX + 1u];
+	size_t tag_len;
+	uint64_t from_ms, for_ms, every_ms; /* every 0: once */
+	uint64_t at;                        /* when it was written, ms */
+	uint8_t by[FZN_PUBKEY_LEN];         /* the host that wrote it */
+} fzn_node_hostup_hold_t;
+
+typedef enum fzn_node_hostup_err {
+	FZN_NODE_HOSTUP_OK = 0,
+	FZN_NODE_HOSTUP_MALFORMED = -1, /* a target, tag or time out of shape */
+	FZN_NODE_HOSTUP_ABSENT = -2,    /* no such hold, or no such host */
+	FZN_NODE_HOSTUP_BACKEND = -3    /* not read, or not kept */
+} fzn_node_hostup_err_t;
+
+/* WHETHER `h` HOLDS at `now`: 1, `*until` the end of the window it is in; 0,
+ * `*next` the start of its next window, UINT64_MAX for none. Either may be
+ * NULL. */
+int fzn_node_hostup_hold_stands(const fzn_node_hostup_hold_t *h, uint64_t now, uint64_t *until, uint64_t *next);
+
+/* HOLD `target` for this host, as `tag`: from `from_ms` (0 for now) for
+ * `for_ms`, again every `every_ms` (0 for once). Written again, the same key
+ * takes the new window -- how a holder still working keeps it. */
+fzn_node_hostup_err_t fzn_node_hostup_add(const fzn_node_hostup_t *n,
+                                      const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], const uint8_t *tag,
+                                      size_t tag_len, uint64_t from_ms, uint64_t for_ms,
+                                      uint64_t every_ms);
+
+/* LET IT GO: `holder` the first bytes of the holding host's key, NULL for
+ * this host's own. Any host may let any hold go -- an estate is one user's --
+ * as a person clears a hold left by a laptop that went away. */
+fzn_node_hostup_err_t fzn_node_hostup_remove(const fzn_node_hostup_t *n,
+                                         const uint8_t target[FZN_NODE_HOSTUP_ID_LEN],
+                                         const uint8_t holder[FZN_NODE_HOSTUP_ID_LEN],
+                                         const uint8_t *tag, size_t tag_len);
+
+/* EVERY HOLD WRITTEN AND NOT LET GO, standing now or not, to `each` in order of
+ * key. 1, or 0 when the records could not be read. */
+int fzn_node_hostup_each(const fzn_node_hostup_t *n, void (*each)(void *ctx, const fzn_node_hostup_hold_t *h),
+                        void *ctx);
+
+/* WHERE A TARGET STANDS at `now`: how many hold it, until when the last of
+ * them, and when the next not yet holding starts (UINT64_MAX for none). */
+typedef struct fzn_node_hostup_state {
+	size_t holding;
+	uint64_t until;
+	uint64_t next;
+} fzn_node_hostup_state_t;
+
+int fzn_node_hostup_of(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], uint64_t now,
+                      fzn_node_hostup_state_t *out);
+
+/* A TARGET IS SILENT when not heard from for this long: past a few rounds, so
+ * a host up and answering is not woken for one round's delay. */
+#define FZN_NODE_WAKE_SILENT_MS 180000u
+/* A WAKE IS SENT AGAIN this often while it stays silent and held: a packet may
+ * be lost, and a machine takes minutes to boot. */
+#define FZN_NODE_WAKE_EVERY_MS 60000u
+
+/* 1 WHEN A WAKE IS DUE for a held target last heard from at `heard_ms` (0
+ * never), one last sent at `sent_ms` (0 never), silent once not heard for
+ * `silent_ms` (FZN_NODE_WAKE_SILENT_MS but in a test). */
+int fzn_node_wake_due(uint64_t now, uint64_t heard_ms, uint64_t sent_ms, uint64_t silent_ms);
+
+/* THIS HOST'S IDLE CLOCK, zeroed at start. */
+typedef struct fzn_node_idle {
+	uint64_t started;   /* when this host started, ms */
+	uint64_t caught_up; /* when it first heard another host since, ms; 0 not yet */
+	uint64_t since;     /* when a hold last stood on it, ms; 0 none since start */
+	uint64_t asked;     /* when it last asked to be switched off, ms; 0 never */
+} fzn_node_idle_t;
+
+/* 1 WHEN THIS HOST SHOULD SWITCH ITSELF OFF NOW, its holds `st` at `now`, and
+ * `idle_ms` its idle time (0: never). Not before it has heard another host
+ * since it started -- holds written while it was off reach it in a round --
+ * nor while one is about to start, nor twice in one idle time. */
+int fzn_node_idle_due(fzn_node_idle_t *s, const fzn_node_hostup_state_t *st, uint64_t now,
+                      uint64_t idle_ms);
+
+/* The verbs, as a local handler, `ctx` a `fzn_node_hostup_t`; 0 for a request
+ * that is not one. TARGET is `self`, a host's name, or sixteen hex digits or
+ * more of its key; times in seconds, AT in seconds since 1970.
+ *
+ *     add hostup TARGET TAG SECONDS [at=AT] [every=SECONDS]
+ *     remove hostup TARGET TAG [HOLDER]
+ *     get hostup TARGET       ok held UNTIL COUNT HEARD, or ok idle NEXT HEARD --
+ *                           NEXT `-` for none, HEARD seconds since its machine
+ *                           was heard, `-` for never
+ *     list hostup [FROM]      ok FROM SHOWN MORE, then
+ *                           TARGET,HOLDER,TAG,FROM,FOR,EVERY,UNTIL (UNTIL 0: not holding)
+ */
+size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
+                            char *reply, size_t reply_cap);
+
+#endif /* FZN_NODE_HOSTUP_H */

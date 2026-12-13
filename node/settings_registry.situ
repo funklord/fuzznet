@@ -154,6 +154,10 @@ registry node {
 		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME`";
 	"host/backed-up" : text [min_size = 1, max_size = 20, scope = host, display = verb]
 		"when this host was last backed up into a file, in seconds since 1970; written by `put backup-file`";
+	"host/wake" : text [min_size = 5, max_size = 64, scope = host]
+		"how the estate's other hosts switch this one on while it is held as needed and silent: lan AA:BB:CC:DD:EE:FF [ADDRESS[:PORT]] for a Wake-on-LAN packet, or object NAME to set that named object on";
+	"host/idle-off" : count [min = 60, max = 604800, unit = "seconds", scope = host]
+		"how long this host stays on with nothing holding it as needed before it switches itself off, by the command its daemon was started with (--switch-off=); unset, never";
 	"host/unlinked" : flag [default = "off", scope = host]
 		"on, none of the user's hosts sends this host anything until it is linked again -- an unlink the estate carries, not a revocation: it may still ask what its grants allow";
 	"local/permit/" : text [min_size = 1, max_size = 256, scope = host]
