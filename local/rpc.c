@@ -14376,3 +14376,185 @@ int fzn_rpc_login_ask(fzn_rpc_t *c, const char *audience, const char *principal,
 		why[got] = '\0';
 	return FZN_RPC_OK;
 }
+
+/* ---- hostup and alarms, fuzznet secs 1815 and 1817 ---------------------- */
+
+int fzn_rpc_hostup_add(fzn_rpc_t *c, const char *target, const char *tag, uint64_t seconds,
+                       uint64_t at_s, uint64_t every_s) {
+	char arg[FZN_REQUEST_MAX];
+	int n;
+	if (!target || !tag || !seconds) return encode_failed(c);
+	n = snprintf(arg, sizeof arg, "hostup %s %s %llu", target, tag, (unsigned long long)seconds);
+	if (n > 0 && at_s && (size_t)n < sizeof arg)
+		n += snprintf(arg + n, sizeof arg - (size_t)n, " at=%llu", (unsigned long long)at_s);
+	if (n > 0 && every_s && (size_t)n < sizeof arg)
+		n += snprintf(arg + n, sizeof arg - (size_t)n, " every=%llu", (unsigned long long)every_s);
+	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	return node_ack(c, "add", arg, n);
+}
+
+int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, const char *holder) {
+	char arg[FZN_REQUEST_MAX];
+	const int n = snprintf(arg, sizeof arg, "hostup %s %s%s%s", target ? target : "", tag ? tag : "",
+	                       holder ? " " : "", holder ? holder : "");
+	if (!target || !tag || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	return node_ack(c, "remove", arg, n);
+}
+
+/* `get hostup TARGET`: `held UNTIL COUNT HEARD` or `idle NEXT HEARD`. */
+int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out) {
+	char arg[FZN_REQUEST_MAX];
+	const char *rest = NULL, *p, *end, *w;
+	size_t rest_len = 0, w_len;
+	uint64_t v = 0;
+	const int n = snprintf(arg, sizeof arg, "hostup %s", target ? target : "");
+	memset(out, 0, sizeof *out);
+	if (!target || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	p = rest;
+	end = rest + rest_len;
+	if (!node_word(&p, end, &w, &w_len)) return unreadable(c);
+	out->held = w_len == 4 && memcmp(w, "held", 4) == 0;
+	if (!out->held && !(w_len == 4 && memcmp(w, "idle", 4) == 0)) return unreadable(c);
+	if (!node_word(&p, end, &w, &w_len) || !node_u64_or_dash(w, w_len, &v)) return unreadable(c);
+	if (out->held) {
+		out->until_s = v;
+		if (!node_word(&p, end, &w, &w_len) || !node_u64(w, w_len, &v)) return unreadable(c);
+		out->count = (size_t)v;
+	} else {
+		out->next_s = v;
+	}
+	if (!node_word(&p, end, &w, &w_len)) return unreadable(c);
+	out->heard_known = !(w_len == 1 && *w == '-');
+	if (out->heard_known && !node_u64(w, w_len, &out->heard_s)) return unreadable(c);
+	return FZN_RPC_OK;
+}
+
+/* A ROW'S COMMA FIELDS: up to `max`, the last taking the rest. */
+static size_t comma_fields(const char *w, size_t n, const char **f, size_t *f_len, size_t max) {
+	size_t k = 0, from = 0, i;
+	for (i = 0; i <= n && k < max; i++)
+		if (i == n || (w[i] == ',' && k + 1 < max)) {
+			f[k] = w + from;
+			f_len[k++] = i - from;
+			from = i + 1;
+		}
+	return k;
+}
+
+static void copy_field(char *out, size_t cap, const char *f, size_t n) {
+	if (n >= cap) n = cap - 1;
+	memcpy(out, f, n);
+	out[n] = '\0';
+}
+
+/* `list hostup FROM` and `list alarm FROM`, a page at a time, each row to `row`. */
+static int list_paged(fzn_rpc_t *c, const char *subject, int (*row)(fzn_rpc_t *c, void *ctx, const char *w,
+                                                                     size_t n),
+                      void *ctx) {
+	uint64_t from = 0;
+	for (;;) {
+		char arg[64];
+		const char *rest = NULL, *p, *end, *w;
+		size_t rest_len = 0, w_len;
+		uint64_t at = 0, shown = 0, more = 0;
+		const int n = snprintf(arg, sizeof arg, "%s %llu", subject, (unsigned long long)from);
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)n, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		p = rest;
+		end = rest + rest_len;
+		if (!node_word(&p, end, &w, &w_len) || !node_u64(w, w_len, &at) || !node_word(&p, end, &w, &w_len)
+		    || !node_u64(w, w_len, &shown) || !node_word(&p, end, &w, &w_len) || !node_u64(w, w_len, &more))
+			return unreadable(c);
+		for (uint64_t i = 0; i < shown; i++) {
+			if (!node_word(&p, end, &w, &w_len)) return unreadable(c);
+			const int r = row(c, ctx, w, w_len);
+			if (r != FZN_RPC_OK) return r;
+		}
+		if (!more || !shown) return FZN_RPC_OK;
+		from = at + shown;
+	}
+}
+
+struct hostup_each {
+	void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h);
+	void *ctx;
+};
+
+static int hostup_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
+	struct hostup_each *e = ctx;
+	const char *f[7];
+	size_t fl[7];
+	fzn_rpc_hostup_hold_t h;
+	memset(&h, 0, sizeof h);
+	if (comma_fields(w, n, f, fl, 7) != 7 || fl[0] != 16 || fl[1] != 16 || !node_u64(f[3], fl[3], &h.from_s)
+	    || !node_u64(f[4], fl[4], &h.for_s) || !node_u64(f[5], fl[5], &h.every_s)
+	    || !node_u64(f[6], fl[6], &h.until_s))
+		return unreadable(c);
+	copy_field(h.target, sizeof h.target, f[0], fl[0]);
+	copy_field(h.holder, sizeof h.holder, f[1], fl[1]);
+	copy_field(h.tag, sizeof h.tag, f[2], fl[2]);
+	e->each(e->ctx, &h);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h), void *ctx) {
+	struct hostup_each e = { each, ctx };
+	if (!each) return encode_failed(c);
+	return list_paged(c, "hostup", hostup_row, &e);
+}
+
+struct alarm_each {
+	void (*each)(void *ctx, const fzn_rpc_alarm_t *a);
+	void *ctx;
+};
+
+static int alarm_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
+	struct alarm_each *e = ctx;
+	const char *f[6];
+	size_t fl[6], len = 0;
+	uint64_t seen = 0;
+	fzn_rpc_alarm_t a;
+	memset(&a, 0, sizeof a);
+	if (comma_fields(w, n, f, fl, 6) != 6 || fl[0] != 16 || !fl[1] || !node_u64(f[3], fl[3], &a.since_s)
+	    || !node_u64(f[4], fl[4], &seen)
+	    || !fzn_unescape((const uint8_t *)f[5], fl[5], (uint8_t *)a.text, sizeof a.text - 1, &len))
+		return unreadable(c);
+	a.text[len] = '\0';
+	a.seen = seen != 0;
+	copy_field(a.host, sizeof a.host, f[0], fl[0]);
+	copy_field(a.subject, sizeof a.subject, f[1], fl[1]);
+	copy_field(a.level, sizeof a.level, f[2], fl[2]);
+	e->each(e->ctx, &a);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_alarm_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_alarm_t *a), void *ctx) {
+	struct alarm_each e = { each, ctx };
+	if (!each) return encode_failed(c);
+	return list_paged(c, "alarm", alarm_row, &e);
+}
+
+int fzn_rpc_alarm_seen(fzn_rpc_t *c, const char *host, const char *subject) {
+	char arg[FZN_REQUEST_MAX];
+	const int n = snprintf(arg, sizeof arg, "alarm %s %s seen", host ? host : "", subject ? subject : "");
+	if (!host || !subject || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	return node_ack(c, "set", arg, n);
+}
+
+int fzn_rpc_alarm_raise(fzn_rpc_t *c, const char *subject, const char *level, const char *text) {
+	char arg[FZN_REQUEST_MAX];
+	const int n = snprintf(arg, sizeof arg, "alarm %s %s %s", subject ? subject : "", level ? level : "",
+	                       text ? text : "");
+	if (!subject || !level || !text || strchr(text, '\n') || n < 0 || (size_t)n >= sizeof arg)
+		return encode_failed(c);
+	return node_ack(c, "add", arg, n);
+}
+
+int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject) {
+	char arg[FZN_REQUEST_MAX];
+	const int n = snprintf(arg, sizeof arg, "alarm %s", subject ? subject : "");
+	if (!subject || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	return node_ack(c, "remove", arg, n);
+}

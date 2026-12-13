@@ -90186,7 +90186,7 @@ whichever program that is. ncfg is netcfgd's client for netcfgd's own
 lines, libc only, and taking fuzznet's verbs would make it a second
 copy of the node's command line. A script needing a host while it runs
 wants a hold renewed while it works and let go when it ends, so that is
-one command (sec 1817).
+one command (sec 1818).
 
 **Measured:** `records_test` (the verbs, a hold by name, by hex and as
 `self`; a nightly hold standing the next night; another host's hold let
@@ -90239,3 +90239,300 @@ better; netcfgd has the same note.
   from its extension's `tick` with `fzn_daemon_local` and `add hostup
   TARGET backup SECONDS`, written again while the backup runs and let go
   with `remove hostup` when it records a result.
+
+## 1817. Alarms: what is wrong on a machine, said to the estate until it is not, 2026-12-13 {#alarms}
+
+Status:  settled 2026-12-13
+Decides: alarms
+
+The holder, 2026-12-13, on a machine that should have switched itself off:
+"The machine should normally turn itself off as it is part of fuzznet
+anyway. If not there should be an alarm in fuzznet. do we have an alarm
+subsystem?" -- there was none, only calendar alarms (secs 1630-1674) and
+log lines -- then "there are likely hundreds if not thousands of alarms
+that should be hooked into it from other existing code and subsystems",
+and "For clearing the alarms we prefer the action to do so being to
+automatically detect that the problem is gone."
+
+**An alarm is a member of the reserved list `alarm`** (sec 854), keyed
+`HOST.SUBJECT` -- the raising host's first eight bytes in hex, and what is
+wrong in a-z 0-9 `.` `_` `-` -- valued `LEVEL SINCE TEXT`: c, e, w or n
+as a log line's level, when it was first raised, and a sentence for a
+person. Carried to every host as records are. `node/alarms.{h,c}`.
+
+    list alarm [FROM]                 ok FROM SHOWN MORE, then HOST,SUBJECT,LEVEL,SINCE,SEEN,TEXT
+    add alarm SUBJECT LEVEL TEXT...   a program's own, raised by its own check
+    remove alarm SUBJECT              cleared by the same
+    set alarm HOST SUBJECT seen       a person has seen it
+
+- **A condition, not an event.** Each is raised while a check finds it and
+  cleared the first pass the check does not; nobody clears one by hand. A
+  one-off -- a refused request, a lost packet -- stays a log line, since
+  nothing could ever tell that it ended. A fact only a restart can end --
+  a subsystem that did not start -- is a condition too: the check at the
+  next start finds it gone.
+- **fuzznet's own are `fzn.` subjects**, said by the daemon's checks in a
+  pass every 10 s (`fzn_node_alarms_pass_*`). One of this host's `fzn.`
+  alarms not said in a pass is cleared, so a check that no longer finds
+  it, or a build without that check, clears it. Any other subject is a
+  program's (`raidcfgd.array`), raised and cleared through the verbs by
+  that program's own check; a program may not raise or clear an `fzn.`
+  one.
+- **Only a change is written**: raised, its level or sentence moved (its
+  SINCE kept), or cleared. Checks run every pass write nothing while
+  nothing moves, and the records keep each host's newest alone by default
+  (`prune records text=list/alarm count 1`, beside holds' and objects').
+- **Seen is a person's, and clears nothing**: a member of `alarm-seen`
+  valued the SINCE seen. Raised again later it has a new SINCE and is
+  unseen.
+- **A change is an event**, `event alarm -`, and starts a round, so the
+  estate hears it as a lamp's change is heard.
+
+**The first checks:** `fzn.memory` (the host's pressure not calm),
+`fzn.sync.overload` (the sync-load verdict), `fzn.clock` (this machine's
+clock off its estate's), `fzn.hostup.wake.HOST` (a held machine silent
+through 15 minutes of wakes, raised by each member waking it; cleared
+when any peer of it is heard), `fzn.hostup.switch-off` (this machine ran
+`--switch-off` 10 minutes ago and is still up, held by nothing since;
+cleared by a hold, or by the start after it).
+**Wave 1 of the sweep:** `fzn.journal`, `fzn.shelf`, `fzn.files` (each did
+not open at start; a start that opens it clears it), `fzn.opjournal`
+(writes left out within the last 10 minutes), `fzn.version.HOST` (a host
+neither side can read, until it answers), `fzn.silent.HOST` (a sibling not
+heard for 6 hours, never one of this machine, an unlinked one, or one
+whose own `host/idle-off` says it may be off -- the backup machine kept
+off is not a fault).
+
+**Fixed with it:** hostup judged a target silent by the heard store,
+which only some exchanges mark, so a machine up and answering could read
+as never heard. A peer is heard now at the newer of its last whole
+exchange (each round's) and that store.
+
+**The sweep, read but not yet hooked** (five regions read by agents and
+checked here; about 120 of some 310 warning, error and critical sites are
+conditions, about 45 subjects, the rest stay log lines), by what a person
+running a machine most needs to know:
+- data at risk: storage writes failing (`persist_file.c`, `spool.c`), the
+  spool corrupt (`spool/scrub.c`), too few pieces of an archived log
+  segment, shelf collect and scrub failing, the op journal leaving writes
+  unrecorded, notes' purges unsaid;
+- service down: the journal absent at start, a subsystem off at start
+  (shelf, files, notes), a revoked device maybe still served, a table
+  that cannot grow (revocations, manifest issuers, chain store, replay
+  window, state);
+- the estate: a peer unreachable over several rounds, a sibling unpaired,
+  versions apart, a stream forked, decisions made apart, the routing
+  manifest short or unsigned, settings a host cannot use;
+- load: the catalogue full, message trims unfinished, the retention rules
+  failing, a host's prekey not carried.
+Each wave adds checks to the pass, a test that raises and clears each,
+and sabotage on each.
+
+**Measured:** `records_test` (raised once, again unwritten, a level moved
+keeping SINCE, cleared once, seen and unseen again, a pass raising one and
+clearing one, a program's kept, refusals). `live_hostup` phases b2, c0 and
+d: A raises `fzn.hostup.wake` for R silent through its wakes, cleared by
+itself once R answers; R raises `fzn.hostup.switch-off` after its command
+ran and it stayed up, A reads it, and a hold on R clears it.
+
+## 1818. Holding a machine from a script, and alarms from the command line, 2026-12-13 {#hostup-run}
+
+Status:  settled 2026-12-13
+Decides: hostup-run
+
+Sec 1815's decision: outside scripts use fuzznet's own command line, not
+netcfgd's ncfg. The commands (`cli/node_cli.c`, over `local/rpc.h`'s
+`fzn_rpc_hostup_*` and `fzn_rpc_alarm_*`):
+
+    hostup-hold --host H --name TAG --seconds S [--start EPOCH] [--every S]
+    hostup-release --host H --name TAG [--key HOLDER]
+    hostup-get --host H          held by N until T / idle, next held from T; heard S s ago
+    hostup-list
+    hostup-run --host H --name TAG [--seconds WAIT] -- COMMAND [ARG...]
+    alarm-list | alarm-seen --host HEX --subject S
+    alarm-raise --subject S --kind LEVEL --text T | alarm-clear --subject S
+
+- **`hostup-run` is the script's way**: it holds H for 600 s, waits up to
+  WAIT seconds (900) until a peer of H's machine is heard after the hold
+  began, runs COMMAND, writes the hold again each 300 s while it runs,
+  hands SIGINT and SIGTERM on to it, lets go, and exits with COMMAND's
+  status. A script that dies leaves a hold that lapses within ten
+  minutes; a machine that never answers is let go and the run fails
+  before COMMAND starts. A nightly rsync to -03 is
+  `fuzznet hostup-run --host backup03 --name backup -- rsync ...`.
+- **H is a name, `self`, or hex**: the command line turns a sibling's
+  `host/name` into its key first, as a name may hold spaces the node's
+  verbs cannot carry.
+- **`alarm-raise` and `alarm-clear` are a script's own check's** (sec
+  1817): never `fzn.` subjects, and the script that raised one clears it
+  when it finds the problem gone.
+
+**Measured:** `live_hostup` phase e runs `hostup-run` against R through
+the built `fuzznet`: its command sees R held by two, it exits with the
+command's 7, and its hold is gone after.
+
+## 1819. Proposal: users apart from estates, and where it would hurt, 2026-12-13 {#users-apart}
+
+Status:  open
+Decides: users-apart
+
+The holder, 2026-12-13, as a what-if: "What if ... users were separate
+from an estate, so a single user might have access to multiple estates?
+It would better match the classic unix style of permissions and network."
+Then: "Let's work on this more to identify possible pitfalls. And don't
+forget the mobile devices that are structurally different from well
+designed computer systems." **Not decided, and not to be built until the
+holder decides.** It would reverse "an estate is one person's machines"
+(the holder's, 2026-10-08) and bring forward "a user in several estates is
+v2" (sec 906).
+
+### The shape weighed
+
+- **An estate** is an administrative domain: its machines, its own root
+  key and admins, and what a machine has one of (network, RAID, power,
+  hostup, its alarms; sec 430's second rule stands).
+- **A user** is an identity apart: a key, its own devices and their
+  chain, its own data (messages, notes, contacts), its own k-of-n.
+- **Membership** is a grant from an estate to a user's identity, with
+  groups and permissions as unix gives a uid on a host.
+- **On a device, one node per user per estate**, which sec 430's
+  invariant ("no node in two estates") already allows.
+- **One person with one estate**, today's every case, must stay exactly
+  as simple: the split invisible until a second estate or a second
+  person appears.
+
+### Pitfalls, of the model
+
+1. **Two roots where there was one.** Today the estate's root is the
+   person's. Apart, a lost phone is revoked by its user (in every estate
+   they are in) and a user is removed by an estate's admins. A user's
+   revocation must reach every estate they belong to, which share no
+   stream: until each has heard it, the phone still acts there. The
+   revocation would travel with the membership grant, and estates would
+   follow their members' revocation logs.
+2. **Recovery is per identity and per estate.** A person who loses their
+   only device loses their identity in every estate; each estate's
+   admins re-admit the new one. The common household -- one adult, one
+   phone, a laptop -- has fewer devices than k-of-n wants (sec 403).
+3. **"Trusted alike" is written into features.** Objects take any host's
+   record, any host may let any hold go (sec 1815), any member marks an
+   alarm seen, estate settings resolve by rank alone. With several
+   people each is a permission question -- may a housemate let go my
+   backup's hold, read my machine's alarm text, set an estate setting?
+   Three sites say so outright; the 34 estate-scope settings (51 uses)
+   and the verbs gated on "this node's own user" rest on it silently.
+4. **Every setting needs an owner.** Estate scope today mixes machine
+   policy (journal window, archive replicas, revocation k) with a
+   person's preferences (typing shown, read marks). A user scope would be
+   needed, and each of the 34 keys classified -- wrongly placed, one
+   person's choice overrides another's.
+5. **Data needs an owner too.** A person's messages and notes follow the
+   person; an estate's records stay with the estate. The hard middle:
+   family photos on the estate's NAS, a shared note, a group whose
+   members sit in two estates, a library one person fetched to a machine
+   another person owns. Storage for another user's data becomes a
+   capability (sec 438), with what happens when they leave the estate.
+6. **One process, several estates.** Per unix user there is one default
+   socket (`$XDG_RUNTIME_DIR/fuzznet/fuzznetd.sock`). Several estates
+   means one daemon holding several nodes, or a socket per estate; every
+   GUI view and the command line then has to say which estate, and the
+   window must always name it (raidcfgd's sec 1816 asked the same of a
+   connection).
+7. **The unix boundary is the uid, not the estate.** Two estates' nodes
+   under one uid can read each other's stores: an estate boundary inside
+   one account is not enforced by the system. Acceptable only if said.
+8. **A co-member and a contact can be the same person** -- two relations
+   to one key, with clashing names (sec 893) and two sets of grants.
+9. **Formats change.** Invite codes, pairing, card proofs (sec 406's card
+   v3) and root records carry the estate's root as the person's. Wire
+   changes are allowed (sec 924), but every existing card and pairing
+   needs a reading in the new terms: today's estate root becomes both the
+   estate's root and its one user's identity.
+10. **Traffic multiplies.** Each estate is its own rounds and streams; a
+    member of three estates syncs three times. A person's own data must
+    sync once, through their own devices, not once per estate.
+
+### Pitfalls, of mobile devices
+
+Phones are built around the app, not the machine, and most of what a
+well-designed system gives a daemon they withhold.
+
+1. **An app is a unix user** (sec 1758): on Android each app has its own
+   uid and nothing on disk is shared. "One person" on a phone is already
+   several hosts (fuzzypickles, snurra), tied by `add invite here`. Apart
+   from estates, those must also be **one identity**, which no app can
+   share by files: the identity lives in one app and delegates per-app
+   keys by a chain, or each app holds a device key the identity signed.
+   Removing the app that holds it must not take the person with it --
+   today's answer (the first app's standing passed on) has to hold for
+   the identity too.
+2. **Keys cannot leave their app.** Android Keystore and StrongBox keys
+   are not exportable, and iOS shares only between one developer's apps
+   (an app group). An identity key moved between apps is impossible by
+   design; chains are the only way.
+3. **Profiles are users of their own.** An Android work profile is a
+   separate system user an employer can wipe; it maps naturally to a work
+   estate, but a wiped profile takes its keys, and that must remove a
+   membership, never the person's identity.
+4. **No daemon lives.** Apps are killed, Doze defers work, background
+   limits and foreground-service types restrict what runs; iOS allows no
+   background daemon, and wakes an app only through Apple's push
+   service. So a phone is a poor voter for k-of-n, a poor relay, and a
+   poor holder of a lease (a `hostup-run` from a phone lapses when the
+   app is killed -- by design here), and each extra estate is another
+   set of rounds against a battery.
+5. **The phone is often the only device.** For most people the identity
+   root would live on the phone they lose; recovery across estates has to
+   work with one device and no second witness, or k-of-n cannot be met.
+6. **No LAN to stand on.** Behind carrier NAT a phone cannot send a
+   Wake-on-LAN or be reached directly; it depends on a member on the
+   machine's segment (hostup already works that way: every member sends,
+   the one beside the target wakes it).
+7. **Store rules gate the means**: exact alarms, background location,
+   battery exemption each need a permission and a declared reason, and an
+   app's review covers what it does for every estate it is in.
+8. **One screen, many estates.** At 320 px an estate chooser competes
+   with everything; every notification and alarm must say which estate
+   and which machine, as alarms already say which machine.
+
+### The keys, under it
+
+The holder asked (2026-12-13): "Does every peer now have a root key and a
+normal key? ... every peer would need to store a root key and normal key
+for every user as well. The estate configuration (permission) would
+dictate which root keys are actually authorized for what action."
+
+- **Today:** every peer has its own host key (`node/identity.h`); the
+  estate's root set (sec 403) holds the private root keys on its root
+  hosts alone; every other peer holds a chain from a root to its host key
+  ("cross-signed") and the root set's public keys to check against. The
+  estate's root and the person's identity are one key.
+- **Under the proposal:** each user has a root of their own, its private
+  half on that user's root devices alone; each of their peers keeps its
+  host key and a chain to that user root. **Every peer stores public keys
+  only**: the estate's root set, and each member user's root, which the
+  membership grants name. The estate's roots sign grants -- member, group,
+  may hold machines, admin -- and a request is checked host key -> user
+  root -> the estate's grants for that root: `/etc/passwd` and
+  `/etc/group`, signed and carried.
+- **Revocation splits the same way:** a user's root revokes its device,
+  and every estate it belongs to follows that user's revocation log; an
+  estate's roots revoke a membership.
+- **Open, the holder's:** one host key per device across its estates, or
+  one per device and estate, each chained to the user root. The first
+  lets estates link a device across them; the second costs more keys and
+  more chains to revoke when a phone is lost.
+- A user root kept offline cannot sign at once; on a phone the root is
+  usually the phone itself (mobile pitfall 5).
+
+### What would follow if the holder takes it
+
+- Keep the key: today's estate root reads as both the estate's root and
+  its one user's identity, so nothing existing breaks on the first step.
+- Identity first: a user chain apart from the estate, with per-device
+  and per-app keys under it (phones' rule 1-2), before any second estate.
+- Then classify every estate setting and every "trusted alike" site.
+- Membership as a grant last, with revocation carried along it.
+
+Whose decision: **the holder's**, as it reverses a decision of theirs and
+changes the model every consumer builds on.

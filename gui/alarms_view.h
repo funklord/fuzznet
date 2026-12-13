@@ -1,0 +1,62 @@
+/*
+ * What is wrong on the estate's machines, as a widget: fuzznet sec 1817.
+ *
+ * A ROW AN ALARM: the machine it is on, by the name the person knows it by
+ * (gui/host_names.h), what is wrong in its own sentence, how bad -- said in a
+ * word as well as by weight, never by colour alone -- and since when. Unseen
+ * ones first and in bold; "Mark seen" quiets the chosen one.
+ *
+ * NOTHING HERE CLEARS AN ALARM. The holder's rule: an alarm goes when the
+ * machine that raised it finds the problem gone. Seen is all a person adds,
+ * and an alarm raised again later is unseen again.
+ *
+ * refresh() is one `list alarm` and the names, cheap enough for a host to call
+ * on every `alarm` event the node publishes. "Nothing is wrong." and "the node
+ * did not answer" are different words. NO Q_OBJECT AND THEREFORE NO moc.
+ */
+#ifndef FZN_GUI_ALARMS_VIEW_H
+#define FZN_GUI_ALARMS_VIEW_H
+
+#include "notebook_view.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+struct fzn_gui_rpc;
+class QLabel;
+class QPushButton;
+class QTableWidget;
+
+class fzn_alarms_view : public QWidget {
+public:
+	fzn_alarms_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
+	~fzn_alarms_view() override;
+
+	/* Ask for every alarm and show them. Whether the node answered. */
+	bool refresh();
+	/* THE CHOSEN ROW, and a person marking it seen: whether the node took it. */
+	void select(int row);
+	bool mark_seen();
+
+	/* WHAT IS ON SCREEN: each row as "MACHINE: LEVEL: TEXT", with " (seen)"
+	 * after a seen one; how many are unseen; the status line. */
+	QStringList rows() const;
+	int unseen() const;
+	QString status() const;
+
+private:
+	struct row {
+		QString key, host, subject, level, text; /* key: the raiser's 16 hex digits */
+		qint64 since_s;
+		bool seen;
+	};
+	struct fzn_gui_rpc *m_rpc;
+	QTableWidget *m_table;
+	QPushButton *m_seen, *m_refresh;
+	QLabel *m_status;
+	QList<row> m_rows;
+};
+
+#endif /* FZN_GUI_ALARMS_VIEW_H */

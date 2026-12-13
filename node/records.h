@@ -162,6 +162,10 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
  * a prune. Written into `out`, at most `room`; how many.
  */
 #define FZN_NODE_RECORDS_DEFAULT_RULE "prune records text=list/object-value/ count 1"
+/* AND THE SAME FOR A HOLD RENEWED AND AN ALARM MOVING (secs 1815, 1817): each a
+ * record per change, none older than the newest changing what is read. */
+#define FZN_NODE_RECORDS_DEFAULT_HOSTUP "prune records text=list/hostup/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_ALARM "prune records text=list/alarm count 1"
 size_t fzn_node_records_defaults(struct fzn_retain_rule *out, size_t room);
 
 /* LISTS, sec 854. */
@@ -187,7 +191,7 @@ typedef struct fzn_node_list_member {
  *
  * EVERY WRITER OF THE RECORDS GOES THROUGH THIS MODULE, so that is enough: a
  * store written some other way must not share a cache. */
-#define FZN_NODE_RECORDS_CACHED 4u
+#define FZN_NODE_RECORDS_CACHED 8u
 typedef struct fzn_node_records_cached {
 	char name[FZN_SETTING_KEY_MAX];
 	size_t name_len;

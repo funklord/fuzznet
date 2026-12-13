@@ -1,0 +1,199 @@
+/* What is wrong on the estate's machines: gui/alarms_view.h, sec 1817. */
+#include "alarms_view.h"
+#include "answer_near.h"
+#include "choose_accessible.h"
+#include "count_words.h"
+#include "host_names.h"
+#include "keep_place.h"
+#include "phone_layout.h"
+#include "plain_label.h"
+
+#include "rpc_ask.h"
+
+#include <QDateTime>
+#include <QFont>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLocale>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+fzn_alarms_view::fzn_alarms_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+{
+	fzn_phone_layout_watch(this);
+	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+
+	m_table = new QTableWidget(0, 3, this);
+	m_table->setHorizontalHeaderLabels({ tr("Machine"), tr("What is wrong"), tr("Since") });
+	m_table->verticalHeader()->hide();
+	m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+	m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+	m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+	m_table->setWordWrap(true);
+	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+	m_table->setAccessibleName(tr("What is wrong on the machines"));
+	m_seen = new QPushButton(tr("Mark seen"), this);
+	m_seen->setToolTip(tr("Quiets it here and on every machine; it still goes only when the problem does"));
+	m_refresh = new QPushButton(tr("Refresh"), this);
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
+
+	auto *buttons = new QHBoxLayout;
+	buttons->addWidget(m_seen);
+	buttons->addWidget(m_refresh);
+	buttons->addStretch(1);
+	auto *col = new QVBoxLayout(this);
+	col->addWidget(m_table, 1);
+	col->addLayout(buttons);
+	col->addWidget(m_status);
+
+	connect(m_table, &QTableWidget::currentCellChanged, [this](int r, int, int, int) { select(r); });
+	fzn_choose_on_accessible_select(m_table, nullptr);
+	connect(m_seen, &QPushButton::clicked, [this]() { mark_seen(); });
+	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
+	select(-1);
+	fzn_answer_near(this, m_status);
+}
+
+fzn_alarms_view::~fzn_alarms_view() { delete m_rpc; }
+
+static void gather(void *ctx, const fzn_rpc_alarm_t *a)
+{
+	static_cast<QList<fzn_rpc_alarm_t> *>(ctx)->append(*a);
+}
+
+/* HOW BAD, in a word: a colour alone says nothing to a screen reader or to a
+ * person who cannot tell red from green. */
+static QString level_word(const QString &level)
+{
+	if (level == QLatin1String("critical"))
+		return QObject::tr("Critical");
+	if (level == QLatin1String("error"))
+		return QObject::tr("Error");
+	if (level == QLatin1String("warning"))
+		return QObject::tr("Warning");
+	return QObject::tr("Note");
+}
+
+static int level_rank(const QString &level)
+{
+	return level == QLatin1String("critical") ? 0 : level == QLatin1String("error") ? 1
+	                                             : level == QLatin1String("warning") ? 2
+	                                                                                 : 3;
+}
+
+bool fzn_alarms_view::refresh()
+{
+	QList<fzn_rpc_alarm_t> got;
+	fzn_keep_answer answer(m_status);
+
+	if (fzn_rpc_alarm_list(&m_rpc->c, gather, &got) != FZN_RPC_OK) {
+		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		fzn_keep_answer::said(m_status);
+		return m_rpc->c.answered;
+	}
+	QStringList keys;
+	for (const fzn_rpc_alarm_t &a : got)
+		keys.append(QString::fromLatin1(a.host));
+	const QHash<QString, QString> names = fzn_host_names(&m_rpc->c, keys);
+	m_rows.clear();
+	for (const fzn_rpc_alarm_t &a : got)
+		m_rows.append({ QString::fromLatin1(a.host), fzn_host_named(names, QString::fromLatin1(a.host)),
+		                QString::fromUtf8(a.subject),
+		                QString::fromUtf8(a.level), QString::fromUtf8(a.text), (qint64)a.since_s,
+		                a.seen != 0 });
+	/* UNSEEN FIRST, then the worst, then the oldest: what needs a person on top. */
+	std::stable_sort(m_rows.begin(), m_rows.end(), [](const row &x, const row &y) {
+		if (x.seen != y.seen)
+			return !x.seen;
+		if (level_rank(x.level) != level_rank(y.level))
+			return level_rank(x.level) < level_rank(y.level);
+		return x.since_s < y.since_s;
+	});
+	fzn_keep_place place(m_table);
+	m_table->setRowCount((int)m_rows.size());
+	for (int i = 0; i < m_rows.size(); i++) {
+		const row &r = m_rows[i];
+		const QDateTime since = QDateTime::fromSecsSinceEpoch(r.since_s);
+		auto *machine = new QTableWidgetItem(r.host);
+		auto *what = new QTableWidgetItem(tr("%1: %2").arg(level_word(r.level), r.text));
+		auto *when = new QTableWidgetItem(QLocale().toString(since, QLocale::ShortFormat));
+		what->setToolTip(r.subject);
+		if (!r.seen) {
+			QFont bold = what->font();
+			bold.setBold(true);
+			machine->setFont(bold);
+			what->setFont(bold);
+			when->setFont(bold);
+		}
+		m_table->setItem(i, 0, machine);
+		m_table->setItem(i, 1, what);
+		m_table->setItem(i, 2, when);
+	}
+	m_table->resizeRowsToContents();
+	const int n_unseen = unseen();
+	if (m_rows.isEmpty())
+		m_status->setText(tr("Nothing is wrong."));
+	else if (n_unseen)
+		m_status->setText(tr("%1 not yet seen. Each goes by itself once its machine finds the problem gone.")
+		                          .arg(fzn_count_words(n_unseen, "alarm", "alarms")));
+	else
+		m_status->setText(tr("%1, all seen. Each goes by itself once its machine finds the problem gone.")
+		                          .arg(fzn_count_words(m_rows.size(), "alarm", "alarms")));
+	fzn_keep_answer::said(m_status);
+	select(m_table->currentRow());
+	return true;
+}
+
+void fzn_alarms_view::select(int row)
+{
+	if (row >= 0 && row < m_table->rowCount() && m_table->currentRow() != row)
+		m_table->setCurrentCell(row, 0);
+	/* ONE ACT, so disabled rather than hidden (sec 1811). */
+	m_seen->setEnabled(row >= 0 && row < m_rows.size() && !m_rows[row].seen);
+}
+
+bool fzn_alarms_view::mark_seen()
+{
+	const int r = m_table->currentRow();
+	if (r < 0 || r >= m_rows.size() || m_rows[r].seen)
+		return false;
+	/* THE RAISER'S KEY, not its name: the name is for the person. */
+	const QByteArray host = m_rows[r].key.toLatin1(), subject = m_rows[r].subject.toUtf8();
+	const QString what = m_rows[r].text;
+	if (fzn_rpc_alarm_seen(&m_rpc->c, host.constData(), subject.constData()) != FZN_RPC_OK) {
+		const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+		refresh();
+		m_status->setText(tr("Not marked seen: %1").arg(why));
+		return false;
+	}
+	refresh();
+	m_status->setText(tr("Marked seen: %1. It still goes only when its machine finds the problem gone.").arg(what));
+	return true;
+}
+
+QStringList fzn_alarms_view::rows() const
+{
+	QStringList out;
+	for (const row &r : m_rows)
+		out.append(QStringLiteral("%1: %2: %3%4").arg(r.host, level_word(r.level), r.text,
+		                                                r.seen ? QStringLiteral(" (seen)") : QString()));
+	return out;
+}
+
+int fzn_alarms_view::unseen() const
+{
+	int n = 0;
+	for (const row &r : m_rows)
+		n += r.seen ? 0 : 1;
+	return n;
+}
+
+QString fzn_alarms_view::status() const { return m_status->text(); }

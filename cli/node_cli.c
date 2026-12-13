@@ -19,6 +19,8 @@
 #ifndef _WIN32
 #include <glob.h> /* a pattern a shell did not expand; Windows has no glob */
 #include <termios.h> /* a password typed and not shown */
+#include <signal.h>   /* hostup-run hands a signal on to its command */
+#include <sys/wait.h>
 #endif
 #include "../local/rpc_compat.h"
 #include <time.h>
@@ -517,6 +519,19 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                protects what it covers)\n"
 	      "  object-add --name N [--value \"on off\"]    (a named object, an estate's: the\n"
 	      "                words it may hold, or any word)\n",
+	      out);
+	fputs("  hostup-hold --host H --name TAG --seconds S [--start EPOCH] [--every S]\n"
+	      "                (machine H is needed: woken by the estate, kept up for S seconds,\n"
+	      "                again each --every; H is self, a host's name or its key)\n"
+	      "  hostup-release --host H --name TAG [--key HOLDER] | hostup-get --host H\n"
+	      "  hostup-list                                 (every hold, standing or not)\n"
+	      "  hostup-run --host H --name TAG [--seconds WAIT] -- COMMAND [ARG...]\n"
+	      "                (hold H, wait up to WAIT s (900) for it to answer, run COMMAND\n"
+	      "                while holding it, let it go; exits with COMMAND's status)\n"
+	      "  alarm-list                                  (what is wrong on each machine)\n"
+	      "  alarm-seen --host HEX --subject S | alarm-clear --subject S\n"
+	      "  alarm-raise --subject S --kind critical|error|warning|note --text T\n"
+	      "                (a script's own alarm, which its own check clears)\n",
 	      out);
 	fputs("  object-set --name N --value V | object-get --name N | object-remove --name N\n"
 	      "  object-list                                 (every object, its value and when)\n"
@@ -1718,6 +1733,7 @@ typedef struct cli_opts {
 	const char *earlier, *rule, *subject;
 	const char *index; /* notes-part: which attachment, as notes-show numbers them */
 	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach, notes-split */
+	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
 } cli_opts_t;
 
@@ -4683,6 +4699,204 @@ static int do_group_show(const cli_opts_t *o) {
 	return 0;
 }
 
+
+/* ---- hostup and alarms, fuzznet secs 1815, 1817 and 1818 ---------------- */
+
+/* A HOST AS A PERSON NAMED IT: a sibling's name, which may hold spaces the
+ * node's verbs cannot carry, to its key's first sixteen hex digits; anything
+ * else as given (`self`, hex). */
+static const char *hostup_target(const char *named, char hex[17]) {
+	static fzn_rpc_sibling_list_resp_t sib;
+	if (fzn_rpc_sibling_list(&g_call, &sib) == FZN_RPC_OK)
+		for (size_t i = 0; i < sib.count; i++)
+			if (sib.entries[i].name_len == strlen(named)
+			    && memcmp(sib.entries[i].name, named, sib.entries[i].name_len) == 0) {
+				for (size_t k = 0; k < 8; k++) fzn_hex_byte(sib.entries[i].host_pubkey[k], hex + 2 * k);
+				hex[16] = '\0';
+				return hex;
+			}
+	return named;
+}
+
+static int u64_arg(const char *s, uint64_t *out) {
+	char *end = NULL;
+	if (!s || !*s) return 0;
+	errno = 0;
+	const unsigned long long v = strtoull(s, &end, 10);
+	if (errno || !end || *end) return 0;
+	*out = (uint64_t)v;
+	return 1;
+}
+
+static void hostup_print(void *ctx, const fzn_rpc_hostup_hold_t *h) {
+	(void)ctx;
+	printf("%s held by %s for %s: %llu s from %llu", h->target, h->holder, h->tag,
+	       (unsigned long long)h->for_s, (unsigned long long)h->from_s);
+	if (h->every_s) printf(", every %llu s", (unsigned long long)h->every_s);
+	if (h->until_s) printf(", standing until %llu", (unsigned long long)h->until_s);
+	printf("\n");
+}
+
+static void alarm_print(void *ctx, const fzn_rpc_alarm_t *a) {
+	cli_safe_t t;
+	(void)ctx;
+	printf("%s %s %s since %llu%s: %s\n", a->host, a->level, a->subject,
+	       (unsigned long long)a->since_s, a->seen ? " (seen)" : "", cli_safe(a->text, &t));
+}
+
+#ifndef _WIN32
+static volatile sig_atomic_t hostup_signal;
+static void hostup_on_signal(int sig) { hostup_signal = sig; }
+
+/* HOLD, WAIT FOR IT, RUN, LET GO, sec 1818: a hold of LEASE seconds written
+ * again each half of it while the command runs, so a script that dies leaves
+ * nothing holding past its lease. */
+#define HOSTUP_LEASE_S 600u
+static int do_hostup_run(const cli_opts_t *o, char **command) {
+	char hex[17];
+	uint64_t wait_s = 900;
+	if (!o->host || !o->name || !command || !command[0]) {
+		say("hostup-run requires --host H --name TAG -- COMMAND\n");
+		return 2;
+	}
+	if (o->seconds && !u64_arg(o->seconds, &wait_s)) {
+		say("--seconds is the seconds to wait for it to answer\n");
+		return 2;
+	}
+	const char *target = hostup_target(o->host, hex);
+	int rc = fzn_rpc_hostup_add(&g_call, target, o->name, HOSTUP_LEASE_S, 0, 0);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	const time_t began = time(NULL);
+	time_t held_at = began;
+	for (;;) {
+		fzn_rpc_hostup_state_t st;
+		rc = fzn_rpc_hostup_get(&g_call, target, &st);
+		if (rc == FZN_RPC_OK && st.heard_known && (uint64_t)(time(NULL) - began) >= st.heard_s) break;
+		if ((uint64_t)(time(NULL) - began) >= wait_s) {
+			(void)fzn_rpc_hostup_remove(&g_call, target, o->name, NULL);
+			say("%s did not answer in %llu s; let go\n", o->host, (unsigned long long)wait_s);
+			return 1;
+		}
+		sleep(5);
+	}
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = hostup_on_signal;
+	(void)sigaction(SIGINT, &sa, NULL);
+	(void)sigaction(SIGTERM, &sa, NULL);
+	const pid_t child = fork();
+	if (child == 0) {
+		execvp(command[0], command);
+		_exit(127);
+	}
+	int status = 0, exit_code = 1;
+	if (child < 0) {
+		say("could not start %s\n", command[0]);
+	} else {
+		for (;;) {
+			const pid_t done = waitpid(child, &status, WNOHANG);
+			if (done == child) break;
+			if (hostup_signal) {
+				(void)kill(child, hostup_signal);
+				hostup_signal = 0;
+			}
+			if (time(NULL) - held_at >= (time_t)(HOSTUP_LEASE_S / 2)
+			    && fzn_rpc_hostup_add(&g_call, target, o->name, HOSTUP_LEASE_S, 0, 0) == FZN_RPC_OK)
+				held_at = time(NULL);
+			sleep(1);
+		}
+		exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+	}
+	rc = fzn_rpc_hostup_remove(&g_call, target, o->name, NULL);
+	if (rc != FZN_RPC_OK) say("the hold on %s was not let go; it lapses in %u s\n", o->host, HOSTUP_LEASE_S);
+	return exit_code;
+}
+#endif
+
+static int do_hostup(const char *cmd, const cli_opts_t *o) {
+	char hex[17];
+	int rc;
+	if (strcmp(cmd, "hostup-list") == 0) {
+		rc = fzn_rpc_hostup_list(&g_call, hostup_print, NULL);
+		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+	}
+	if (!o->host) {
+		say("%s requires --host H\n", cmd);
+		return 2;
+	}
+	const char *target = hostup_target(o->host, hex);
+	if (strcmp(cmd, "hostup-get") == 0) {
+		fzn_rpc_hostup_state_t st;
+		rc = fzn_rpc_hostup_get(&g_call, target, &st);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (st.held)
+			printf("held by %zu until %llu", st.count, (unsigned long long)st.until_s);
+		else if (st.next_s)
+			printf("idle, next held from %llu", (unsigned long long)st.next_s);
+		else
+			printf("idle");
+		if (st.heard_known)
+			printf(", heard %llu s ago\n", (unsigned long long)st.heard_s);
+		else
+			printf(", never heard\n");
+		return 0;
+	}
+	if (!o->name) {
+		say("%s requires --name TAG\n", cmd);
+		return 2;
+	}
+	if (strcmp(cmd, "hostup-release") == 0) {
+		rc = fzn_rpc_hostup_remove(&g_call, target, o->name, o->key);
+	} else if (strcmp(cmd, "hostup-hold") == 0) {
+		uint64_t seconds = 0, at = 0, every = 0;
+		if (!u64_arg(o->seconds, &seconds) || (o->start && !u64_arg(o->start, &at))
+		    || (o->every && !u64_arg(o->every, &every))) {
+			say("hostup-hold requires --seconds S, and --start and --every as numbers\n");
+			return 2;
+		}
+		rc = fzn_rpc_hostup_add(&g_call, target, o->name, seconds, at, every);
+	} else {
+		say("no such command: %s\n", cmd);
+		return 2;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("ok\n");
+	return 0;
+}
+
+static int do_alarm(const char *cmd, const cli_opts_t *o) {
+	int rc;
+	if (strcmp(cmd, "alarm-list") == 0) {
+		rc = fzn_rpc_alarm_list(&g_call, alarm_print, NULL);
+		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+	}
+	if (!o->subject) {
+		say("%s requires --subject S\n", cmd);
+		return 2;
+	}
+	if (strcmp(cmd, "alarm-seen") == 0) {
+		if (!o->host) {
+			say("alarm-seen requires --host HEX\n");
+			return 2;
+		}
+		rc = fzn_rpc_alarm_seen(&g_call, o->host, o->subject);
+	} else if (strcmp(cmd, "alarm-clear") == 0) {
+		rc = fzn_rpc_alarm_clear(&g_call, o->subject);
+	} else if (strcmp(cmd, "alarm-raise") == 0) {
+		if (!o->kind || !o->text) {
+			say("alarm-raise requires --kind LEVEL --text T\n");
+			return 2;
+		}
+		rc = fzn_rpc_alarm_raise(&g_call, o->subject, o->kind, o->text);
+	} else {
+		say("no such command: %s\n", cmd);
+		return 2;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("ok\n");
+	return 0;
+}
+
 static int do_object_watch(const char *name);
 
 static int do_object(const char *cmd, const cli_opts_t *o) {
@@ -5689,6 +5903,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		{"--offset", &o->offset},
 		{"--index", &o->index},
 		{"--seconds", &o->seconds},
+		{"--every", &o->every},
 		{"--start", &o->start},
 		{"--card", &o->card},
 		{"--code", &o->code},
@@ -5919,6 +6134,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "group-delete") == 0) return do_group_delete(o);
 	if (strcmp(cmd, "group-earlier") == 0) return do_group_earlier(o);
 	if (strncmp(cmd, "object-", 7) == 0) return do_object(cmd, o);
+	if (strncmp(cmd, "hostup-", 7) == 0) return do_hostup(cmd, o);
+	if (strncmp(cmd, "alarm-", 6) == 0) return do_alarm(cmd, o);
 	if (strncmp(cmd, "retention-", 10) == 0) return do_retention(cmd, o);
 	if (strcmp(cmd, "group-send") == 0) return do_group_send(o);
 	if (strcmp(cmd, "group-history-show") == 0) return do_group_history_show(o);
@@ -5979,6 +6196,16 @@ int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 		const int own = g_face->command(g_face->ctx, &g_call, argc, argv);
 		if (own >= 0) return own;
 	}
+#ifndef _WIN32
+	/* THE COMMAND hostup-run runs follows `--`, its own words untouched. */
+	if (strcmp(cmd, "hostup-run") == 0) {
+		int dash = 2;
+		while (dash < argc && strcmp(argv[dash], "--") != 0) dash++;
+		const int run_parsed = parse_options(dash, argv, cmd, &o);
+		if (run_parsed != 0) return run_parsed;
+		return do_hostup_run(&o, dash < argc ? argv + dash + 1 : NULL);
+	}
+#endif
 	const int parsed = parse_options(argc, argv, cmd, &o);
 	if (parsed != 0) return parsed;
 	const int rc = run_command(cmd, &o);

@@ -6,6 +6,7 @@
        by that name, and R reads the hold as its own
     b  R stops: A, finding it silent while held, sends the magic packet for
        R's MAC to that port
+    e  `fuzznet hostup-run` holds R while its command runs, and lets go
     c  R starts again with `host/idle-off` at its least, 60 s, and its
        `--switch-off=` command a file touched: while held it stays; let go on
        A, it runs the command once the idle time has passed and not before,
@@ -40,9 +41,10 @@ IDLE_S = 60
 
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_hostup.py PATH_TO_FAULTS_FUZZNETD", file=sys.stderr)
+	if len(argv) != 3:
+		print("usage: live_hostup.py PATH_TO_FAULTS_FUZZNETD PATH_TO_FUZZNET_CLI", file=sys.stderr)
 		return 2
+	cli = os.path.abspath(argv[2])
 
 	class run:
 		pass
@@ -88,11 +90,14 @@ def main(argv):
 			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
 			expect(socks["r"], "r", "set setting host net/address 127.0.0.1 " + port["r"], "ok")
 			os.mkdir(dirs["a"])
-			os.environ["FZN_TUNE_WAKE_SILENT_MS"] = "5000"
+			tunes = {"FZN_TUNE_WAKE_SILENT_MS": "5000", "FZN_TUNE_WAKE_ALARM_MS": "10000",
+			         "FZN_TUNE_ALARMS_EVERY_MS": "2000", "FZN_TUNE_SILENT_ALARM_MS": "8000"}
+			os.environ.update(tunes)
 			try:
 				up("a")
 			finally:
-				del os.environ["FZN_TUNE_WAKE_SILENT_MS"]
+				for k in tunes:
+					del os.environ[k]
 			got = said("a", "get prekey").split()
 			card = said("r", "add peer %s delegable" % got[1]).split()
 			if len(card) != 2 or card[0] != "ok":
@@ -147,10 +152,24 @@ def main(argv):
 				raise failed("b: no magic packet for R's MAC in 30 s: %r" % packet[:24])
 			print("livecheck: b: A woke R, silent while held, in %.1f s"
 			      % (time.monotonic() - began))
+			r_key = rows[4].split(",")[0]
+			polled("a", "list alarm", lambda g: ("fzn.hostup.wake.%s,error" % r_key) in g
+			       and ("fzn.silent.%s,warning" % r_key) in g,
+			       "no alarms for R unanswering and silent", 40.0)
+			print("livecheck: b2: R silent through its wakes raised two alarms on A")
 
 			# c: up again, idle-off at its least; held, it stays; let go, it goes once idle.
-			up("r", "r2", extra=r_extra)
+			tunes = {"FZN_TUNE_SWITCH_OFF_ALARM_MS": "5000", "FZN_TUNE_ALARMS_EVERY_MS": "2000"}
+			os.environ.update(tunes)
+			try:
+				up("r", "r2", extra=r_extra)
+			finally:
+				for k in tunes:
+					del os.environ[k]
 			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			polled("a", "list alarm", lambda g: "fzn.hostup.wake." not in g and "fzn.silent." not in g,
+			       "A's alarms for R not cleared once R answered", 90.0)
+			print("livecheck: c0: R answering cleared A's alarms by themselves")
 			expect(socks["r"], "r", "set setting host host/idle-off %d" % IDLE_S, "ok")
 			# A NIGHTLY HOLD, two hours on: handed to --switch-off for the clock's alarm.
 			nightly = int(time.time()) + 7200
@@ -182,6 +201,47 @@ def main(argv):
 			                      "its switching off said", 10.0)
 			print("livecheck: c: R held stayed on; let go, it ran --switch-off after %.0f s, "
 			      "told the nightly hold's start" % waited)
+
+			# d: still up after switching itself off is an alarm, on R and carried to A;
+			# a hold standing on R again clears it.
+			polled("r", "list alarm", lambda g: "fzn.hostup.switch-off,error" in g,
+			       "no alarm for running on after --switch-off", 30.0)
+			polled("a", "list alarm", lambda g: "fzn.hostup.switch-off,error" in g,
+			       "R's alarm never reached A", 90.0)
+			expect(socks["a"], "a", "add hostup backup job 600", "ok")
+			polled("r", "list alarm", lambda g: "fzn.hostup.switch-off" not in g,
+			       "a hold standing again did not clear R's alarm", 90.0)
+			print("livecheck: d: R running on after --switch-off raised an alarm A read; "
+			      "held again, it cleared")
+
+			# e: a script's way, sec 1818: hostup-run holds R while its command runs,
+			# exits with the command's status, and lets go after.
+			mark = os.path.join(scratch, "ran")
+			script = ("%s hostup-get --node-socket %s --host backup > %s.during; exit 7"
+			          % (cli, socks["a"], mark))
+			r = __import__("subprocess").run(
+				[cli, "hostup-run", "--node-socket", socks["a"], "--host", "backup", "--name", "cli",
+				 "--seconds", "60", "--", "sh", "-c",
+				 script],
+				capture_output=True, timeout=120)
+			with open(mark + ".during") as f:
+				during = f.read().strip()
+			if r.returncode != 7 or not during.startswith("held by 2 "):
+				raise failed("e: hostup-run exited %d, its command saw %r: %r"
+				             % (r.returncode, during, r.stderr[-200:]))
+			rows = said("a", "list hostup").split()[4:]
+			if any(",cli," in row for row in rows):
+				raise failed("e: hostup-run did not let go: %r" % rows)
+			print("livecheck: e: hostup-run held R while its command ran, gave its status, let go")
+
+			# f: R, whose host/idle-off says it may be off, stopped: no silence alarm.
+			started["r"].stop()
+			until = time.monotonic() + 25.0
+			while time.monotonic() < until:
+				if ("fzn.silent.%s" % r_key) in said("a", "list alarm"):
+					raise failed("f: R, off by its own word, raised a silence alarm")
+				time.sleep(1.0)
+			print("livecheck: f: R off by its own word raised no silence alarm")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

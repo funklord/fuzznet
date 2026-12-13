@@ -10,6 +10,7 @@
 #include "../objects_binary.h"
 #include "../hostup.h"
 #include "../wake.h"
+#include "../alarms.h"
 #include "../../state/setting.h"
 #include "../../messages/line.h"
 #include "../../log/retain.h"
@@ -1542,6 +1543,110 @@ static void test_the_wake(void)
 		close(fd);
 }
 
+/* ---- alarms, sec 1818 ------------------------------------------------- */
+
+static size_t alarm_said(const fzn_node_alarms_t *a, fzn_origin_t origin, const char *line)
+{
+	fzn_request_t req;
+
+	memset(reply, 0, sizeof(reply));
+	if (!fzn_vocabulary_split((const uint8_t *)line, strlen(line), &req))
+		return 0;
+	return fzn_node_alarms_local((void *)a, origin, &req, reply, sizeof(reply));
+}
+
+static size_t alarms_told;
+
+static void on_alarm(void)
+{
+	alarms_told++;
+}
+
+static void test_the_alarms(void)
+{
+	fzn_node_records_cache_t cache;
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL };
+	fzn_node_alarms_t a = { &nr, NULL, on_alarm };
+	char want[512];
+	uint64_t start;
+
+	memset(&cache, 0, sizeof(cache));
+	memset(&node, 0, sizeof(node));
+	memset(&me, 0, sizeof(me));
+	memset(me.pubkey, 0x44, sizeof(me.pubkey));
+	me.sign = &SIGN;
+	a.self = me.pubkey;
+	clock_ms = 1793500000000ull;
+	start = clock_ms;
+	signing_as = 0x44;
+	alarms_told = 0;
+
+	CHECK(fzn_node_alarm_raise(&a, "fzn.disk", FZN_NODE_ALARM_ERROR, "the disk is full") == 1
+	              && alarms_told == 1u,
+	      "an alarm was not raised");
+	clock_ms += 10000u;
+	CHECK(fzn_node_alarm_raise(&a, "fzn.disk", FZN_NODE_ALARM_ERROR, "the disk is full") == 0
+	              && alarms_told == 1u,
+	      "an alarm raised again as it stood was written again");
+	CHECK(fzn_node_alarm_raise(&a, "fzn.disk", FZN_NODE_ALARM_CRITICAL, "the disk is full") == 1,
+	      "an alarm's level moving was not written");
+	snprintf(want, sizeof(want), "ok 0 1 0 4444444444444444,fzn.disk,critical,%llu,0,the%%20disk%%20is%%20full\n",
+	         (unsigned long long)(start / 1000u));
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strcmp(reply, want) == 0,
+	      "an alarm was not listed with its first since");
+	CHECK(fzn_node_alarm_raise(&a, "Bad", FZN_NODE_ALARM_ERROR, "x") < 0
+	              && fzn_node_alarm_raise(&a, "fzn.x", FZN_NODE_ALARM_ERROR, "") < 0,
+	      "a malformed alarm was raised");
+
+	/* SEEN quiets it; cleared and raised again, it is unseen. */
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "set alarm 4444444444444444 fzn.disk seen") && replied("ok"),
+	      "an alarm could not be seen");
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, ",critical,") && strstr(reply, ",1,the"),
+	      "an alarm seen was not listed seen");
+	CHECK(fzn_node_alarm_clear(&a, "fzn.disk") == 1 && fzn_node_alarm_clear(&a, "fzn.disk") == 0,
+	      "an alarm was not cleared once");
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strcmp(reply, "ok 0 0 0\n") == 0,
+	      "a cleared alarm was listed");
+	clock_ms += 10000u;
+	CHECK(fzn_node_alarm_raise(&a, "fzn.disk", FZN_NODE_ALARM_ERROR, "the disk is full") == 1
+	              && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, ",0,the"),
+	      "an alarm raised again kept the seen of the last time");
+
+	/* A PASS: said is raised, fzn. not said is cleared, a program's kept. */
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "add alarm raidcfgd.array warning RAID 6 degraded")
+	              && replied("ok"),
+	      "a program's alarm was refused");
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "add alarm fzn.disk warning fake") && replied("denied"),
+	      "a program raised fuzznet's own alarm");
+	CHECK(alarm_said(&a, FZN_ORIGIN_LOCAL, "list alarm") && replied("denied"),
+	      "another user listed the alarms");
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say("fzn.clock", FZN_NODE_ALARM_WARNING, "the clock is %d s ahead", 90);
+	CHECK(fzn_node_alarms_pass_end(&a) == 2u, "a pass did not raise one and clear one");
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, "fzn.clock,warning")
+	              && strstr(reply, "raidcfgd.array,warning") && !strstr(reply, "fzn.disk"),
+	      "a pass left the wrong alarms standing");
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say("fzn.clock", FZN_NODE_ALARM_WARNING, "the clock is %d s ahead", 90);
+	CHECK(fzn_node_alarms_pass_end(&a) == 0u, "a pass finding the same wrote again");
+	fzn_node_alarms_pass_begin();
+	CHECK(fzn_node_alarms_pass_end(&a) == 1u
+	              && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && !strstr(reply, "fzn.clock")
+	              && strstr(reply, "raidcfgd.array"),
+	      "a check finding nothing did not clear its alarm alone");
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "remove alarm raidcfgd.array") && replied("ok")
+	              && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strcmp(reply, "ok 0 0 0\n") == 0,
+	      "a program could not clear its own alarm");
+	{
+		fzn_retain_rule_t d[8];
+
+		CHECK(fzn_node_records_defaults(d, 8u) == 3u && d[1].data == FZN_RETAIN_RECORDS
+		              && d[2].data == FZN_RETAIN_RECORDS,
+		      "holds and alarms are not each host's newest alone by default");
+	}
+	fzn_node_records_cache_free(&cache);
+}
+
 int main(void)
 {
 	test_a_record_filed();
@@ -1559,6 +1664,7 @@ int main(void)
 	test_the_hostup_holds();
 	test_waking_and_idling();
 	test_the_wake();
+	test_the_alarms();
 	if (failures) {
 		fprintf(stderr, "node records_test: %d of %d checks failed\n", failures, checks);
 		return 1;

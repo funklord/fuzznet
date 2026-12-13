@@ -106,6 +106,47 @@ int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_
 int fzn_rpc_object_list(fzn_rpc_t *c, fzn_rpc_object_list_resp_t *out);
 int fzn_rpc_object_remove(fzn_rpc_t *c, const char *name);
 
+/* HOSTUP, fuzznet sec 1815: a machine held up while it is needed. TARGET is
+ * `self`, a host's name, or sixteen hex digits or more of its key; times in
+ * seconds since 1970, 0 for none. */
+typedef struct fzn_rpc_hostup_hold {
+	char target[17], holder[17]; /* the first 16 hex digits of each key */
+	char tag[21];
+	uint64_t from_s, for_s, every_s; /* every_s 0: once */
+	uint64_t until_s;                /* the end of the window it stands in now; 0 not standing */
+} fzn_rpc_hostup_hold_t;
+typedef struct fzn_rpc_hostup_state {
+	int held;
+	uint64_t until_s; /* held: until when the last hold stands */
+	size_t count;     /* held: how many */
+	uint64_t next_s;  /* idle: when the next starts, 0 none */
+	int heard_known;  /* 0: never heard, or not known */
+	uint64_t heard_s; /* seconds since any peer of its machine was heard */
+} fzn_rpc_hostup_state_t;
+int fzn_rpc_hostup_add(fzn_rpc_t *c, const char *target, const char *tag, uint64_t seconds,
+                       uint64_t at_s, uint64_t every_s);
+/* `holder` the 16 hex digits of another host's hold, NULL for this host's. */
+int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, const char *holder);
+int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out);
+/* EVERY HOLD, page by page, each to `each`. */
+int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h), void *ctx);
+
+/* ALARMS, fuzznet sec 1817: what is wrong on a machine, raised and cleared by
+ * checks. `level` is critical, error, warning or note. */
+typedef struct fzn_rpc_alarm {
+	char host[17];    /* the raising host's first 16 hex digits */
+	char subject[41];
+	char level[9];
+	uint64_t since_s;
+	int seen;
+	char text[161];
+} fzn_rpc_alarm_t;
+int fzn_rpc_alarm_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_alarm_t *a), void *ctx);
+int fzn_rpc_alarm_seen(fzn_rpc_t *c, const char *host, const char *subject);
+/* A PROGRAM'S OWN, raised by its own check and cleared by it: never `fzn.`. */
+int fzn_rpc_alarm_raise(fzn_rpc_t *c, const char *subject, const char *level, const char *text);
+int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject);
+
 /* What waits to cross and whether the rounds drain it (fuzznet sec 966):
  * `get sync-load`. LOAD is the last round's length as a share of its period,
  * per cent; VERDICT `ok`, `busy` (every round took its whole period) or

@@ -122,6 +122,7 @@
 #include "objects.h"
 #include "objects_binary.h"
 #include "hostup.h"
+#include "alarms.h"
 #include "wake.h"
 #include "rrpc_binary.h"
 #include "messages_binary.h"
@@ -536,6 +537,9 @@ static fzn_node_auth_t node_auth;
  * and when its warning was last said. */
 static fzn_sync_load_t sync_load;
 static uint64_t sync_load_warned;
+/* THE LAST ROUND'S VERDICT, for its alarm (sec 1817); the line above is rate-held. */
+static fzn_sync_verdict_t sync_alarm_verdict = FZN_SYNC_LOAD_OK;
+static fzn_sync_queue_t sync_alarm_why = FZN_SYNC_QUEUES;
 #define FZND_SYNC_LOAD_WARN_S 3600u
 
 /* `get sync-load`, sec 966: any local caller's, as `status` is. */
@@ -4152,6 +4156,14 @@ static fzn_node_hostup_t node_hostup;
 static const char *switch_off_command; /* --switch-off=COMMAND, this host's own */
 static fzn_node_idle_t node_idle;
 static pid_t switch_off_pid;
+static uint64_t switch_off_ran_ms; /* when --switch-off last ran, for its alarm */
+/* WHAT DID NOT START, for its alarm (sec 1817): each is a condition a start
+ * ends, found again or not by the next start's own attempt. */
+static int journal_failed, shelf_failed, files_failed;
+
+/* ALARMS, sec 1817: what is wrong here, said to the estate until it is not. */
+static fzn_node_alarms_t node_alarms;
+static void alarm_changed(void);
 static int hostup_named(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN]);
 static void hostup_changed(void);
 
@@ -4663,6 +4675,9 @@ static size_t records_and_decisions_local(void *ctx, fzn_origin_t origin,
 	if (n)
 		return n;
 	n = fzn_node_hostup_local(&node_hostup, origin, request, reply, reply_cap);
+	if (n)
+		return n;
+	n = fzn_node_alarms_local(&node_alarms, origin, request, reply, reply_cap);
 	if (n)
 		return n;
 	n = fzn_node_decisions_local(ctx, origin, request, reply, reply_cap);
@@ -7889,6 +7904,22 @@ static int sibling_listed_at(void *ctx, size_t i, const uint8_t issuer[FZN_PUBKE
 	return 1;
 }
 
+/* WHEN A PEER WAS LAST HEARD, in wall ms, 0 never: the newer of its last whole
+ * exchange this run (each round's) and the heard store, which only some
+ * exchanges mark but which outlives a restart. */
+static uint64_t peer_heard_ms(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	uint64_t at_us = 0, at = 0;
+	size_t k;
+
+	if (node_apply.store && fzn_heard_when(node_apply.store, key, &at_us) == FZN_HEARD_OK)
+		at = at_us / 1000u;
+	for (k = 0; k < n_siblings_heard; k++)
+		if (memcmp(siblings_heard[k].key, key, FZN_PUBKEY_LEN) == 0 && siblings_heard[k].at_ms > at)
+			at = siblings_heard[k].at_ms;
+	return at;
+}
+
 /* ---- holds: waking a host, and switching this one off, sec 1815 ---------- */
 
 /* A TARGET NAMED as its `host/name` says: this host, or a sibling. */
@@ -7950,8 +7981,7 @@ static int hostup_heard(void *ctx, const uint8_t id[FZN_NODE_HOSTUP_ID_LEN], uin
 	for (k = 0; k < count; k++) {
 		uint64_t at = 0;
 
-		if ((k == j || same_machine(hosts[k], hosts[j]))
-		    && fzn_heard_when(node_apply.store, hosts[k], &at) == FZN_HEARD_OK && at > newest)
+		if ((k == j || same_machine(hosts[k], hosts[j])) && (at = peer_heard_ms(hosts[k]) * 1000u) > newest)
 			newest = at;
 	}
 	if (!newest || clock_gettime(CLOCK_REALTIME, &ts) != 0)
@@ -8025,6 +8055,7 @@ static void held_target(void *ctx, const fzn_node_hostup_hold_t *h)
 static struct hostup_woken {
 	uint8_t id[FZN_NODE_HOSTUP_ID_LEN];
 	uint64_t sent_ms;
+	uint64_t first_ms; /* when this silence's first wake went, 0 while heard */
 } *hostup_sent;
 static size_t n_hostup_sent, hostup_sent_cap;
 
@@ -8076,7 +8107,7 @@ static void hostup_wake(uint64_t now)
 			;
 		if (j == count)
 			continue;
-		(void)fzn_heard_when(node_apply.store, hosts[j], &heard_us);
+		heard_us = peer_heard_ms(hosts[j]) * 1000u;
 		/* A MACHINE IS HEARD when any peer of it is, this host among them, and is
 		 * woken as any peer of it says (sec 1815): a hold names a peer, and the
 		 * packet reaches the computer. */
@@ -8087,24 +8118,30 @@ static void hostup_wake(uint64_t now)
 
 			if (k == j || !same_machine(hosts[k], hosts[j]))
 				continue;
-			if (fzn_heard_when(node_apply.store, hosts[k], &other_us) == FZN_HEARD_OK
-			    && other_us > heard_us)
+			if ((other_us = peer_heard_ms(hosts[k]) * 1000u) > heard_us)
 				heard_us = other_us;
 			if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[wake_of],
 			                           (const uint8_t *)FZN_WAKE_KEY, sizeof(FZN_WAKE_KEY) - 1u,
 			                           value, &value_len, &rank))
 				wake_of = k;
 		}
-		if (!(w = woken_of(held.ids[i]))
-		    || !fzn_node_wake_due(now, heard_us / 1000u, w->sent_ms,
-		                          FZN_TUNE("WAKE_SILENT_MS", FZN_NODE_WAKE_SILENT_MS, 3600000u)))
+		if (!(w = woken_of(held.ids[i])))
 			continue;
+		if (!fzn_node_wake_due(now, heard_us / 1000u, w->sent_ms,
+		                       FZN_TUNE("WAKE_SILENT_MS", FZN_NODE_WAKE_SILENT_MS, 3600000u))) {
+			/* HEARD AGAIN: its next silence starts its alarm's clock afresh. */
+			if (heard_us / 1000u > w->first_ms)
+				w->first_ms = 0;
+			continue;
+		}
 		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[wake_of],
 		                           (const uint8_t *)FZN_WAKE_KEY, sizeof(FZN_WAKE_KEY) - 1u, value,
 		                           &value_len, &rank)
 		    || !fzn_wake_parse(value, value_len, &how))
 			continue;
 		w->sent_ms = now;
+		if (!w->first_ms)
+			w->first_ms = now;
 		hex_of(held.ids[i], FZN_NODE_HOSTUP_ID_LEN, hex);
 		if (how.kind == FZN_WAKE_LAN) {
 			const int sent = fzn_wake_send_lan(&how);
@@ -8168,8 +8205,7 @@ static void hostup_idle(uint64_t now)
 			uint64_t heard_us = 0;
 
 			if (memcmp(hosts[j], node_hostup.self, FZN_PUBKEY_LEN) != 0
-			    && fzn_heard_when(node_apply.store, hosts[j], &heard_us) == FZN_HEARD_OK
-			    && heard_us / 1000u >= node_idle.started)
+			    && (heard_us = peer_heard_ms(hosts[j]) * 1000u) / 1000u >= node_idle.started)
 				node_idle.caught_up = now;
 		}
 	if (!fzn_node_hostup_of(&node_hostup, node_hostup.self, now, &st))
@@ -8194,6 +8230,7 @@ static void hostup_idle(uint64_t now)
 		return;
 	say(FZN_ENTRY_NOTE, "node/hostup", "nothing has held this host for %llu s: switching it off",
 	    (unsigned long long)idle_s);
+	switch_off_ran_ms = now;
 	switch_off_pid = fork();
 	if (switch_off_pid == 0) {
 		int fd;
@@ -8232,6 +8269,161 @@ static void hostup_pass(void)
 	last = now;
 	hostup_wake(now);
 	hostup_idle(now);
+}
+
+/* ---- alarms: the daemon's checks, sec 1817 --------------------------- */
+
+static void alarm_changed(void)
+{
+	(void)fzn_node_events_publish_extension(&node_events, "alarm", "-");
+	object_round_due = 1;
+}
+
+/* A WAKE UNANSWERED this long is an alarm: a machine boots in minutes. */
+#define FZND_WAKE_ALARM_MS (15u * 60000u)
+/* A --switch-off that ran this long ago with the host still up is one. */
+#define FZND_SWITCH_OFF_ALARM_MS (10u * 60000u)
+
+static void hostup_alarms(uint64_t now)
+{
+	size_t i;
+
+	for (i = 0; i < n_hostup_sent; i++) {
+		fzn_node_hostup_state_t st;
+		char hex[2u * FZN_NODE_HOSTUP_ID_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+
+		if (!hostup_sent[i].first_ms || now < hostup_sent[i].first_ms
+		    || now - hostup_sent[i].first_ms < FZN_TUNE("WAKE_ALARM_MS", FZND_WAKE_ALARM_MS, 86400000u)
+		    || !fzn_node_hostup_of(&node_hostup, hostup_sent[i].id, now, &st) || !st.holding)
+			continue;
+		hex_of(hostup_sent[i].id, FZN_NODE_HOSTUP_ID_LEN, hex);
+		(void)snprintf(subject, sizeof(subject), "fzn.hostup.wake.%s", hex);
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
+		                         "host %s is needed and has not answered %llu min of wakes", hex,
+		                         (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
+	}
+	/* STILL UP after switching itself off, and held by nothing since. */
+	if (switch_off_ran_ms && now > switch_off_ran_ms
+	    && now - switch_off_ran_ms >= FZN_TUNE("SWITCH_OFF_ALARM_MS", FZND_SWITCH_OFF_ALARM_MS, 86400000u)
+	    && node_idle.since <= switch_off_ran_ms)
+		fzn_node_alarms_pass_say("fzn.hostup.switch-off", FZN_NODE_ALARM_ERROR,
+		                         "this machine ran --switch-off %llu min ago and is still running",
+		                         (unsigned long long)((now - switch_off_ran_ms) / 60000u));
+}
+
+/* A SIBLING SILENT THIS LONG is an alarm, unless its own `host/idle-off`
+ * says it may be off by design (sec 1815): the backup machine kept off most
+ * of the time is not a fault. */
+#define FZND_SILENT_ALARM_MS (6u * 3600000u)
+/* OP JOURNAL GAPS still growing within this long are an alarm. */
+#define FZND_OPJOURNAL_ALARM_MS (10u * 60000u)
+
+static void wave1_alarms(uint64_t now)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, value[FZN_SETTING_VALUE_MAX];
+	size_t count = 0, j, value_len;
+	fzn_setting_rank_t rank;
+
+	if (journal_failed)
+		fzn_node_alarms_pass_say("fzn.journal", FZN_NODE_ALARM_ERROR,
+		                         "no journal is kept here: this machine's votes, roots and settings "
+		                         "reach no other, and theirs do not reach it");
+	if (shelf_failed)
+		fzn_node_alarms_pass_say("fzn.shelf", FZN_NODE_ALARM_ERROR,
+		                         "the shelf for texts did not open at start: notes' and messages' "
+		                         "texts are not kept here");
+	if (files_failed)
+		fzn_node_alarms_pass_say("fzn.files", FZN_NODE_ALARM_ERROR,
+		                         "the store for files did not open at start: no file is kept or served here");
+	/* THE OP JOURNAL LEAVING WRITES OUT, while its counters still grow. */
+	{
+		static size_t seen_sum;
+		static uint64_t grew_at;
+		const size_t sum = op_oj.unrecorded + op_oj.unkept + op_oj.unrotated;
+
+		if (sum != seen_sum) {
+			if (sum > seen_sum)
+				grew_at = now;
+			seen_sum = sum;
+		}
+		if (grew_at && now >= grew_at && now - grew_at < FZND_OPJOURNAL_ALARM_MS)
+			fzn_node_alarms_pass_say("fzn.opjournal", FZN_NODE_ALARM_WARNING,
+			                         "the op journal is leaving writes out: %zu not entered, %zu not kept, "
+			                         "%zu rotations put off",
+			                         op_oj.unrecorded, op_oj.unkept, op_oj.unrotated);
+	}
+	/* A HOST THAT CANNOT READ THIS ONE'S FRAMES, or this one its: a row of the
+	 * versions table stands until that host answers. */
+	for (j = 0; j < node_ages.used; j++) {
+		char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+
+		if (node_ages.rows[j].at + 86400u < now / 1000u)
+			continue;
+		hex_of(node_ages.rows[j].peer, FZN_PUBKEY_LEN, hex);
+		(void)snprintf(subject, sizeof(subject), "fzn.version.%.16s", hex);
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+		                         "host %.16s runs %s fuzznet than this one, and neither can read the "
+		                         "other: update %s",
+		                         hex, node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "a newer" : "an older",
+		                         node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "this one" : "that one");
+	}
+	/* A SIBLING SILENT for hours, not one that may be off by its own word. */
+	if (siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
+		for (j = 0; j < count; j++) {
+			const uint64_t heard = peer_heard_ms(hosts[j]);
+			char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+
+			if (memcmp(hosts[j], node_alarms.self, FZN_PUBKEY_LEN) == 0 || !heard || now < heard
+			    || now - heard < FZN_TUNE("SILENT_ALARM_MS", FZND_SILENT_ALARM_MS, 86400000u * 30u)
+			    || fzn_node_siblings_unlinked(node_apply.store, hosts[j], NULL)
+			    || same_machine(hosts[j], node_alarms.self)
+			    || fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],
+			                             (const uint8_t *)"host/idle-off", 13u, value, &value_len, &rank))
+				continue;
+			hex_of(hosts[j], FZN_PUBKEY_LEN, hex);
+			(void)snprintf(subject, sizeof(subject), "fzn.silent.%.16s", hex);
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+			                         "host %.16s has not been heard for %llu h", hex,
+			                         (unsigned long long)((now - heard) / 3600000u));
+		}
+}
+
+/* EVERY TEN SECONDS: each check says what it finds; what none says is cleared. */
+static void alarms_pass(void)
+{
+	static uint64_t last;
+	uint64_t now;
+
+	if (!node_alarms.records || !node_alarms.self || !node_records.now_ms || !node_apply.store)
+		return;
+	now = node_records.now_ms();
+	if (last && now >= last && now - last < FZN_TUNE("ALARMS_EVERY_MS", 10000u, 600000u))
+		return;
+	last = now;
+	fzn_node_alarms_pass_begin();
+	if (host_pressure.state != FZN_PRESSURE_CALM)
+		fzn_node_alarms_pass_say("fzn.memory", FZN_NODE_ALARM_WARNING,
+		                         "this machine is short of memory (%s): what it syncs waits in RAM, "
+		                         "and some is dropped",
+		                         fzn_pressure_state_str(host_pressure.state));
+	if (sync_alarm_verdict != FZN_SYNC_LOAD_OK)
+		fzn_node_alarms_pass_say("fzn.sync.overload", FZN_NODE_ALARM_WARNING,
+		                         sync_alarm_verdict == FZN_SYNC_LOAD_BUSY
+		                                 ? "this host syncs more than it can carry: every round takes "
+		                                   "its whole period; narrow it with retention rules"
+		                                 : "this host is asked to sync more than it can carry: %s "
+		                                   "keeps growing; narrow it with retention rules",
+		                         fzn_sync_queue_name(sync_alarm_why));
+	if (clock_state == FZN_NODE_CLOCK_WRONG)
+		fzn_node_alarms_pass_say("fzn.clock", FZN_NODE_ALARM_WARNING,
+		                         "this machine's clock is %lld s %s its estate's",
+		                         (long long)((estate_offset_ms < 0 ? -estate_offset_ms : estate_offset_ms)
+		                                     / 1000),
+		                         estate_offset_ms > 0 ? "behind" : "ahead of");
+	hostup_alarms(now);
+	wave1_alarms(now);
+	(void)fzn_node_alarms_pass_end(&node_alarms);
 }
 
 /* THE ESTATE'S HOSTS for `list responsible`, sec 820: this node, then
@@ -32755,6 +32947,8 @@ static void sync_load_round(uint64_t round_ms, uint64_t period_s, uint64_t now)
 	v[FZN_SYNC_QUEUE_ROUND_MS] = round_ms;
 	fzn_sync_load_sample(&sync_load, v, period_s * 1000u);
 	verdict = fzn_sync_load_verdict(&sync_load, &why);
+	sync_alarm_verdict = verdict;
+	sync_alarm_why = why;
 	if (verdict == FZN_SYNC_LOAD_OK || (sync_load_warned && now < sync_load_warned + FZND_SYNC_LOAD_WARN_S))
 		return;
 	sync_load_warned = now;
@@ -34342,7 +34536,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * cannot keep one still serves, and says it is alone. */
 		/* AND JUDGES BY IT, sec 506: a cut is a record id in the signer's
 		 * stream, and every store attached to the roots asks the journal. */
-		if (store_dir && !journal_for(store_dir, &estate_roots, &sign_ops, &hash_ops, store_ops))
+		if (store_dir && !journal_for(store_dir, &estate_roots, &sign_ops, &hash_ops, store_ops)
+		    && (journal_failed = 1))
 			say(FZN_ENTRY_WARNING, "journal",
 			    "no journal kept in %s/records: this node's votes, roots and "
 			    "settings reach no peer, and no peer's reach it",
@@ -34656,6 +34851,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_hostup.named = hostup_named;
 				node_hostup.changed = hostup_changed;
 				node_hostup.heard = hostup_heard;
+				node_alarms.records = &node_records;
+				node_alarms.self = identity.pubkey;
+				node_alarms.changed = alarm_changed;
 				{
 					fzn_rate_slot_t *slots = calloc(FZND_RATE_SLOTS, sizeof(*slots));
 
@@ -34836,6 +35034,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					admin.text_remote = blob_remote;
 					admin.text_ctx = &shelf;
 				} else {
+					shelf_failed = 1;
 					say(FZN_ENTRY_WARNING, "shelf", "no shelf for texts under %s",
 					        bulk_dir);
 				}
@@ -34869,6 +35068,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #endif
 #endif
 				} else {
+					files_failed = 1;
 					say(FZN_ENTRY_WARNING, "files", "no store for files under %s",
 					    bulk_dir);
 				}
@@ -35792,6 +35992,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				(void)fzn_node_objects_due(&node_objects, node_records.now_ms());
 			/* HOLDS: a silent target woken, this host switched off when idle, sec 1815. */
 			hostup_pass();
+			/* ALARMS: what is wrong here, raised and cleared by its checks, sec 1817. */
+			alarms_pass();
 			if (node_settings.rate && node_settings.now_ms)
 				(void)fzn_node_settings_due(&node_settings, node_settings.now_ms());
 			if (node_records.rate && node_records.now_ms)

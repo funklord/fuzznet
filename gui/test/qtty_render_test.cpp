@@ -71,6 +71,7 @@ extern "C" {
 #include "../search_view.h"
 #include "../traffic_view.h"
 #include "../reach_view.h"
+#include "../alarms_view.h"
 #include "../agenda_view.h"
 #include "../tasks_view.h"
 #include "../people_view.h"
@@ -408,6 +409,9 @@ static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	if (!strncmp(line, "list object ", 12u))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+	/* NOTHING WRONG, sec 1817: FROM SHOWN MORE, as objects say. */
+	if (!strncmp(line, "list alarm ", 11u))
+		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	if (!strncmp(line, "list ", 5u))
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	return (size_t)snprintf(reply, cap, "error no such note\n");
@@ -482,6 +486,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_traffic_view traffic_v(empty_node, nullptr);
 	(void)traffic_v.refresh();
 	fzn_reach_view reach_v(empty_node, nullptr);
+	fzn_alarms_view alarms_v(empty_node, nullptr);
+	(void)alarms_v.refresh();
 	fzn_agenda_view agenda_v(empty_node, nullptr);
 	(void)agenda_v.refresh();
 	fzn_tasks_view tasks_v(empty_node, nullptr);
@@ -827,6 +833,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "traffic_view", &traffic_v, "Nothing moving." },
 			/* NOTHING KNOWN YET IS SAID, not a blank line (sec 1134). */
 			{ "reach_view", &reach_v, "is not known yet" },
+			/* NOTHING WRONG IS SAID, not an empty table (sec 1817). */
+			{ "alarms_view", &alarms_v, "Nothing is wrong." },
 			/* AN EMPTY WEEK IS SAID, not a blank list (sec 1639). */
 			{ "agenda_view", &agenda_v, "Nothing this week." },
 			{ "tasks_view", &tasks_v, "Nothing to do." },

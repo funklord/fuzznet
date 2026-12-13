@@ -168,6 +168,9 @@
 #include <fuzznet/node/duplicates.h>
 #include <fuzznet/node/objects.h>
 #include <fuzznet/node/objects_binary.h>
+#include <fuzznet/node/hostup.h>
+#include <fuzznet/node/wake.h>
+#include <fuzznet/node/alarms.h>
 #include <fuzznet/node/rrpc_binary.h>
 #include <fuzznet/node/decisions.h>
 #include <fuzznet/node/decisions_binary.h>
@@ -478,6 +481,9 @@
 #include "node/duplicates.h"
 #include "node/objects.h"
 #include "node/objects_binary.h"
+#include "node/hostup.h"
+#include "node/wake.h"
+#include "node/alarms.h"
 #include "node/rrpc_binary.h"
 #include "node/decisions.h"
 #include "node/invite.h"

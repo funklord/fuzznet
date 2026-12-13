@@ -284,12 +284,18 @@ static int reaches(const fzn_retain_rule_t *r, const struct held *h, const struc
 
 size_t fzn_node_records_defaults(fzn_retain_rule_t *out, size_t room)
 {
-	static const char RULE[] = FZN_NODE_RECORDS_DEFAULT_RULE;
+	static const char *const RULES[] = { FZN_NODE_RECORDS_DEFAULT_RULE, FZN_NODE_RECORDS_DEFAULT_HOSTUP,
+		                             FZN_NODE_RECORDS_DEFAULT_ALARM };
+	size_t i, n = 0;
 
-	if (!out || !room)
+	if (!out)
 		return 0;
-	memset(out, 0, sizeof(*out));
-	return fzn_retain_parse(RULE, sizeof(RULE) - 1u, out) == FZN_RETAIN_OK ? 1u : 0u;
+	for (i = 0; i < sizeof(RULES) / sizeof(RULES[0]) && n < room; i++) {
+		memset(&out[n], 0, sizeof(out[n]));
+		if (fzn_retain_parse(RULES[i], strlen(RULES[i]), &out[n]) == FZN_RETAIN_OK)
+			n++;
+	}
+	return n;
 }
 
 static int within(const fzn_retain_rule_t *r, const struct held *h, uint64_t now_ms)
