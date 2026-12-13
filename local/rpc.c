@@ -9738,7 +9738,9 @@ static int node_location_hosts(fzn_rpc_t *c, const char *origin, size_t origin_l
 	if (!node_who_fits(origin_len) || memchr(origin, ' ', origin_len))
 		return node_unasked(c, FZN_RPC_ERR_NO_PEER, "no such contact");
 	size_t from = 0;
-	for (unsigned page = 0; page < 16; page++) {
+	/* EVERY PAGE, however many: each must move `from` on, or the reading
+	 * ends (sec 1825; it stopped after sixteen). */
+	for (;;) {
 		char arg[16 + NODE_WHO_MAX + 24];
 		const int arg_len = snprintf(arg, sizeof arg, "device %.*s %zu", (int)origin_len, origin, from);
 		int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
@@ -9752,18 +9754,20 @@ static int node_location_hosts(fzn_rpc_t *c, const char *origin, size_t origin_l
 			size_t end = at;
 			while (end < rest_len && rest[end] != ' ') end++;
 			if (end - at < 64) return unreadable(c);
+			/* EVERY ONE COUNTED, the first `cap` written (sec 1825). */
 			if (*n < cap) {
 				memcpy(hosts[*n], rest + at, 16);
 				hosts[*n][16] = '\0';
-				(*n)++;
 			}
+			(*n)++;
 			rows++;
 			at = end < rest_len ? end + 1 : end;
 		}
+		if (!rows || start != from) break;
 		from = start + rows;
-		if (!rows || from >= total) return FZN_RPC_OK;
+		if (from >= total) break;
 	}
-	return FZN_RPC_OK;
+	return *n > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more hosts than room for them") : FZN_RPC_OK;
 }
 
 int fzn_rpc_contact_hosts(fzn_rpc_t *c, const char *who, size_t who_len, char hosts[][17], size_t cap,

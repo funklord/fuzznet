@@ -90929,7 +90929,10 @@ it in place of their fixed 16, 64 and 64. `rpc_test` asserted the old
 behaviour -- the first kept in room for one of two, and OK -- and asserts
 the new now. Calls paged by a cursor (inbox and group lines, a call's
 frames) stop at the room by design: the caller asks again from where it
-stopped.
+stopped. And a contact's hosts (`fzn_rpc_contact_hosts`), the same, kept 16 for
+the host names every report uses and read no more than sixteen pages: it
+counts every one and reads every page now, each page bound to move the
+reading on, and the names grow to it.
 
 **Measured:** `estate_tree_test` 29: the C rows with room for one told
 three; all three as the tree's; each a line and back, a lone `-` and an

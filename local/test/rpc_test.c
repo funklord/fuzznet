@@ -859,6 +859,40 @@ static void test_login_authorities_say_how_many(void)
 	      "two authorities were not both read");
 }
 
+/* A CONTACT OF TWENTY HOSTS, a page each: `list device bob FROM`. */
+static int twenty_pages(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply,
+                        size_t reply_cap, size_t *reply_len)
+{
+	unsigned from = 0;
+	int len;
+
+	(void)ctx;
+	if (strcmp(verb, "list") || arg_len < 11 || memcmp(arg, "device bob ", 11) || sscanf(arg + 11, "%u", &from) != 1
+	    || from >= 20)
+		return FZN_RPC_ERR_SEND_FAILED;
+	len = snprintf((char *)reply, reply_cap, "ok 20 %u %016x000000000000000000000000000000000000000000000000,-,0", from,
+	               from + 1);
+	*reply_len = (size_t)len;
+	return FZN_RPC_OK;
+}
+
+/* A CONTACT'S HOSTS past sixteen pages and past the room: every page read,
+ * every host counted, the first `cap` written (sec 1825). */
+static void test_contact_hosts_every_page(void)
+{
+	char hosts[20][17];
+	size_t n = 0;
+
+	fzn_rpc_init(&c);
+	c.answer = twenty_pages;
+	CHECK(fzn_rpc_contact_hosts(&c, "bob", 3, hosts, 4, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 20
+	              && !strcmp(hosts[0], "0000000000000001"),
+	      "room for four of twenty hosts said nothing");
+	CHECK(fzn_rpc_contact_hosts(&c, "bob", 3, hosts, 20, &n) == FZN_RPC_OK && n == 20
+	              && !strcmp(hosts[19], "0000000000000014"),
+	      "a contact's hosts past sixteen pages were not all read");
+}
+
 /* DEVICES WAITING read by the verb, room for one of two: the first kept,
  * and told there are two (sec 1825). */
 static void test_waiting_by_verb_says_how_many(void)
@@ -3394,6 +3428,7 @@ int main(void)
 	test_an_offer_is_made_and_found();
 	test_login_authorities_say_how_many();
 	test_waiting_by_verb_says_how_many();
+	test_contact_hosts_every_page();
 	test_dropped_figures_are_carried();
 	test_every_newest_line_is_read();
 	test_stickers_for_a_line_typed();

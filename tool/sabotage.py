@@ -22600,6 +22600,20 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"contact-hosts-stop-at-room",
+		"local/rpc.c",
+		"\treturn *n > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more hosts than room for them\") : FZN_RPC_OK;\n",
+		"\treturn FZN_RPC_OK;\n",
+		"a contact's hosts past the caller's room are passed over in silence -- sec 1825",
+	),
+	(
+		"contact-hosts-sixteen-pages",
+		"local/rpc.c",
+		"\tfor (;;) {\n\t\tchar arg[16 + NODE_WHO_MAX + 24];\n",
+		"\tfor (unsigned page = 0; page < 16; page++) {\n\t\tchar arg[16 + NODE_WHO_MAX + 24];\n",
+		"a contact's hosts stop after sixteen pages -- sec 1825",
+	),
+	(
 		"waiting-stops-at-room",
 		"local/rpc.c",
 		"\treturn *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more devices waiting than room for them\") : FZN_RPC_OK;\n",

@@ -318,9 +318,10 @@ int fzn_rpc_blob_add_cancel(fzn_rpc_t *c, uint64_t id);
  * words when nothing is being added. */
 int fzn_rpc_blob_add_cancel_now(fzn_rpc_t *c);
 /* EACH HOST OF CONTACT `who` (a name or a key) this node knows, the first 16
- * hex digits of its key into `hosts`, room for `cap`; `*n` how many were
- * written. `who` empty, this host itself. What a view names a host by where
- * a report gives its key (sec 1803). */
+ * hex digits of its key into `hosts`, room for `cap`; `*n` how many there
+ * are, FZN_RPC_ERR_BUFFER_TOO_SMALL with the first `cap` written when that is
+ * more (sec 1825). `who` empty, this host itself. What a view names a host
+ * by where a report gives its key (sec 1803). */
 int fzn_rpc_contact_hosts(fzn_rpc_t *c, const char *who, size_t who_len, char hosts[][17], size_t cap,
                           size_t *n);
 

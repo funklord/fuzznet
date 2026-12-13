@@ -25,6 +25,9 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
+#include <vector>
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -68,16 +71,21 @@ inline QHash<QString, QString> fzn_host_names(fzn_rpc_t *c, const QStringList &w
 	memset(&peers, 0, sizeof peers);
 	if (fzn_rpc_peer_list(c, &peers) == FZN_RPC_OK)
 		for (size_t i = 0; i < peers.count && !named_all(); i++) {
-			char hosts[16][17];
+			std::vector<std::array<char, 17>> hosts(16);
 			size_t n = 0;
+			int rc = FZN_RPC_ERR_NO_PEER;
 			const QString name = QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len);
 
-			if (!peers.entries[i].name_len
-			    || fzn_rpc_contact_hosts(c, peers.entries[i].name, peers.entries[i].name_len, hosts, 16, &n)
-			               != FZN_RPC_OK)
+			/* AS MANY AS THE CONTACT HAS, told and asked again with room (sec 1825). */
+			while (peers.entries[i].name_len
+			       && (rc = fzn_rpc_contact_hosts(c, peers.entries[i].name, peers.entries[i].name_len,
+			                                      reinterpret_cast<char(*)[17]>(hosts.data()), hosts.size(), &n))
+			                  == FZN_RPC_ERR_BUFFER_TOO_SMALL)
+				hosts.resize(n);
+			if (rc != FZN_RPC_OK)
 				continue;
 			for (size_t k = 0; k < n; k++)
-				out.insert(QString::fromLatin1(hosts[k]).toLower(), QObject::tr("%1's device").arg(name));
+				out.insert(QString::fromLatin1(hosts[k].data()).toLower(), QObject::tr("%1's device").arg(name));
 		}
 	fzn_rpc_peer_list_release(&peers);
 	return out;
