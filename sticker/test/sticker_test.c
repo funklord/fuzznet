@@ -443,6 +443,28 @@ static void test_references(void)
 		old[2] = 'n';
 		CHECK(!fzn_sticker_ref_parse(old, n, &got), "an fzn reference with no length was read");
 	}
+	/* A DESCRIPTION A TERMINAL WOULD ACT ON, sec 1822 (fuzzypickles'
+	 * tui-sticker-auto-show): ESC, BEL and C1 refused, read and written. */
+	{
+		static const char *const BAD[] = { " cat\x1b]0;owned\x07here", " cat\xc2\x9b" "31m", " cat\x7f" };
+		char evil[FZN_STICKER_REF_MAX + 64u];
+		fzn_sticker_ref_t w;
+		char out[FZN_STICKER_REF_MAX + 1u];
+		size_t k, head = (size_t)(strchr(text, ' ') - text), out_len = 0;
+
+		for (k = 0; k < sizeof(BAD) / sizeof(BAD[0]); k++) {
+			memcpy(evil, text, head);
+			memcpy(evil + head, BAD[k], strlen(BAD[k]));
+			CHECK(!fzn_sticker_ref_parse(evil, head + strlen(BAD[k]), &got),
+			      "a description holding a control character was read");
+		}
+		w = got;
+		(void)fzn_sticker_ref_parse(text, len, &w);
+		memcpy(w.description, "cat\x1b]0;x\x07", 9u);
+		w.description_len = 9u;
+		CHECK(!fzn_sticker_ref_format(&w, out, sizeof(out), &out_len),
+		      "a description holding a control character was written");
+	}
 	text[2] = 'q';
 	CHECK(!fzn_sticker_ref_parse(text, len, &got), "an unknown scheme was read");
 	text[2] = 'n';

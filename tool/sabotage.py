@@ -17504,8 +17504,8 @@ SABOTAGES = [
 	(
 		"attachment-name-no-separator",
 		'messages/attachment.c',
-		"\t\tif (c < 0x20u || c == 0x7fu || c == '/' || c == '\\\\')\n",
-		"\t\tif (c < 0x20u || c == 0x7fu)\n",
+		"\t\tif (c == '/' || c == '\\\\')\n",
+		"\t\tif (0)\n",
 		"an attachment's name climbs out of the directory a client saves it to -- sec 794",
 	),
 	(
@@ -22493,6 +22493,27 @@ SABOTAGES = [
 		"\tx.allowed = named_publisher(m->host);\n",
 		"\tx.allowed = 1;\n",
 		"any member's list lands in the firewall though the estate names who may publish; live_named only -- sec 1821",
+	),
+	(
+		"attachment-name-terminal-codes",
+		"messages/attachment.c",
+		"\treturn fzn_text_drawable((const unsigned char *)name, len);\n",
+		"\treturn 1;\n",
+		"a sender names a picture with U+009D and a reader's terminal runs what follows -- sec 1822",
+	),
+	(
+		"sticker-description-terminal-codes",
+		"sticker/pack.c",
+		"\tif (!fzn_text_drawable((const unsigned char *)p, desc_len))\n\t\treturn 0;\n",
+		"",
+		"a sticker reference's description retitles a reader's terminal or sets its clipboard -- sec 1822",
+	),
+	(
+		"drawable-takes-c1",
+		"wire/drawable.h",
+		"\t\t    || (cp >= 0xd800u && cp <= 0xdfffu) || (cp >= 0x80u && cp <= 0x9fu))\n",
+		"\t\t    || (cp >= 0xd800u && cp <= 0xdfffu))\n",
+		"U+009B, the one-byte CSI, passes as a character and drives the terminal -- sec 1822",
 	),
 	(
 		"object-takes-any-value",

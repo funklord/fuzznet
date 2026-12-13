@@ -90675,3 +90675,31 @@ A says landed; a second version lands with every read of the path one
 version or the other (399 and 976 reads in two runs); with
 `named-publishers` naming A alone, R's publish is refused and A lists
 R's pointer `refused`. Sabotage: four entries, each caught.
+
+## 1822. What another party names is drawable, or it is refused, 2026-12-13 {#drawable-text}
+
+Status:  settled 2026-12-13
+Decides: drawable-text
+
+**Received through the inbox, 2026-12-13, from fuzzypickles** (fixed on
+their side in their c2049932; "the gap is for your other readers"): a
+sticker reference's description refused only newline, CR and NUL, so
+`fzn:sticker/... cat<ESC>]0;owned<BEL>here` parsed, and a client writing
+the description to a terminal outside curses handed the sender an escape
+sequence -- OSC 0 retitles the window, OSC 52 sets the clipboard. And an
+attachment's name refused C0, DEL, `/` and `\` but not C1, so a name with
+U+009D (OSC, which xterm acts on) or a raw 0x9b parsed. Both reproduced by
+their tui-sticker-auto-show and tui-picture-show runs.
+
+**One rule, `wire/drawable.h`'s `fzn_text_drawable`**: well-formed UTF-8,
+no overlong form or surrogate, no C0, DEL or C1 (U+0080..U+009F). It was
+the sticker pack's own `text_valid`, which already held a pack's words to
+it; now the reference's description (parsed and written) and an
+attachment's name are held to it too, and `text_valid` is the rule plus
+its length. Header-only, so no module gains a link dependency for it.
+
+**Measured:** `sticker_test` refuses a description with ESC ... BEL, with
+U+009B and with DEL, read and written; `attachment_test` refuses a name
+with U+009D, a raw 0x9b and one ending inside a character, and still takes
+"smörgås.jpg". Sabotage: three new entries and one respelled, each caught
+by the check written for it.

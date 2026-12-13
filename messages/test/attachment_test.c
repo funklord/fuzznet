@@ -59,6 +59,15 @@ static void test_written_and_read_back(void)
 
 static void test_what_is_refused(void)
 {
+	fzn_attachment_t x;
+
+	/* A NAME A TERMINAL WOULD ACT ON, sec 1822 (fuzzypickles' tui-picture-show):
+	 * C1 as UTF-8 (U+009D, OSC), a raw C1 byte, and malformed UTF-8. */
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/3 osc\xc2\x9d" "0;owned\xc2\x9cname.png", &x),
+	      "a name holding U+009D was read");
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/3 raw\x9b" "31mred.png", &x), "a name holding a raw 0x9b was read");
+	CHECK(!parses("fzn:file/" ROOT "/" KEY "/3 cut\xc3", &x), "a name ending inside a character was read");
+	CHECK(parses("fzn:file/" ROOT "/" KEY "/3 sm\xc3\xb6rg\xc3\xa5s.jpg", &x), "a name in UTF-8 was refused");
 	static const char *const BAD[] = {
 		"fzn:file/",
 		"fzx:file/" ROOT "/" KEY "/1 a",

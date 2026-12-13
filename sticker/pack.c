@@ -1,4 +1,5 @@
 #include "pack.h"
+#include "../wire/drawable.h"
 #include "../search/words.h"
 
 #include "../wire/bytes.h"
@@ -1290,41 +1291,7 @@ static int text_plain(unsigned char c)
  * can draw. Not empty. */
 static int text_valid(const unsigned char *t, size_t n)
 {
-	size_t i = 0;
-
-	if (n == 0u || n > FZN_STICKER_TEXT_MAX)
-		return 0;
-	while (i < n) {
-		unsigned c = t[i], cp, need, k;
-
-		if (c < 0x80u) {
-			if (c < 0x20u || c == 0x7fu)
-				return 0;
-			i++;
-			continue;
-		}
-		if (c >= 0xc2u && c <= 0xdfu)
-			need = 1u, cp = c & 0x1fu;
-		else if (c >= 0xe0u && c <= 0xefu)
-			need = 2u, cp = c & 0x0fu;
-		else if (c >= 0xf0u && c <= 0xf4u)
-			need = 3u, cp = c & 0x07u;
-		else
-			return 0;
-		/* ITS CONTINUATION BYTES, all of them inside the words. */
-		if (n - i <= need)
-			return 0;
-		for (k = 1u; k <= need; k++) {
-			if ((t[i + k] & 0xc0u) != 0x80u)
-				return 0;
-			cp = (cp << 6) | (t[i + k] & 0x3fu);
-		}
-		if ((need == 2u && cp < 0x800u) || (need == 3u && (cp < 0x10000u || cp > 0x10ffffu))
-		    || (cp >= 0xd800u && cp <= 0xdfffu) || (cp >= 0x80u && cp <= 0x9fu))
-			return 0;
-		i += 1u + need;
-	}
-	return 1;
+	return n != 0u && n <= FZN_STICKER_TEXT_MAX && fzn_text_drawable(t, n);
 }
 
 int fzn_sticker_ref_format(const fzn_sticker_ref_t *ref, char *out, size_t cap, size_t *len)
@@ -1336,10 +1303,9 @@ int fzn_sticker_ref_format(const fzn_sticker_ref_t *ref, char *out, size_t cap, 
 	if (!ref || !out || !len || !ref->length || !ref->id
 	    || ref->description_len > FZN_STICKER_DESC_MAX)
 		return 0;
-	for (i = 0; i < ref->description_len; i++)
-		if (ref->description[i] == '\n' || ref->description[i] == '\r'
-		    || ref->description[i] == '\0')
-			return 0;
+	/* DRAWABLE, sec 1822: no control character a reader's terminal acts on. */
+	if (!fzn_text_drawable((const unsigned char *)ref->description, ref->description_len))
+		return 0;
 	for (i = 0; i < FZN_STICKER_ROOT_LEN; i++) {
 		fzn_hex_byte(ref->root[i], root + 2u * i);
 		fzn_hex_byte(ref->key[i], key + 2u * i);
@@ -1433,7 +1399,7 @@ int fzn_sticker_ref_parse(const char *text, size_t len, fzn_sticker_ref_t *out)
 {
 	const char *p, *end, *first;
 	uint64_t id = 0;
-	size_t digits = 0, desc_len, i;
+	size_t digits = 0, desc_len;
 	int ours;
 
 	if (!text || !out || len <= SCHEME_LEN || len > FZN_STICKER_REF_MAX)
@@ -1528,9 +1494,8 @@ int fzn_sticker_ref_parse(const char *text, size_t len, fzn_sticker_ref_t *out)
 		return 0;
 	/* WHAT FORMAT REFUSES, PARSE REFUSES: a description no client could
 	 * have written is no reference. */
-	for (i = 0; i < desc_len; i++)
-		if (p[i] == '\n' || p[i] == '\r' || p[i] == '\0')
-			return 0;
+	if (!fzn_text_drawable((const unsigned char *)p, desc_len))
+		return 0;
 	memcpy(out->description, p, desc_len);
 	out->description[desc_len] = '\0';
 	out->description_len = desc_len;

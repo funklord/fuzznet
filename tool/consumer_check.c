@@ -172,6 +172,7 @@
 #include <fuzznet/node/wake.h>
 #include <fuzznet/node/alarms.h>
 #include <fuzznet/node/named.h>
+#include <fuzznet/wire/drawable.h>
 #include <fuzznet/node/rrpc_binary.h>
 #include <fuzznet/node/decisions.h>
 #include <fuzznet/node/decisions_binary.h>
@@ -486,6 +487,7 @@
 #include "node/wake.h"
 #include "node/alarms.h"
 #include "node/named.h"
+#include "wire/drawable.h"
 #include "node/rrpc_binary.h"
 #include "node/decisions.h"
 #include "node/invite.h"

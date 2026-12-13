@@ -1,6 +1,7 @@
 /* See attachment.h. */
 
 #include "attachment.h"
+#include "../wire/drawable.h"
 
 #include "line.h"
 
@@ -26,10 +27,11 @@ static int name_carried(const char *name, size_t len)
 	for (i = 0; i < len; i++) {
 		unsigned char c = (unsigned char)name[i];
 
-		if (c < 0x20u || c == 0x7fu || c == '/' || c == '\\')
+		if (c == '/' || c == '\\')
 			return 0;
 	}
-	return 1;
+	/* DRAWABLE, sec 1822: C1 and malformed UTF-8 too, which a terminal acts on. */
+	return fzn_text_drawable((const unsigned char *)name, len);
 }
 
 static int nibble(char c)

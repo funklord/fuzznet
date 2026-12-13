@@ -10,8 +10,8 @@
  * and a file has one spelling, save the scheme fuzzypickles wrote and the
  * case of the hex.
  *
- * Each case makes a random attachment -- its name drawn from every byte the
- * rules allow, high bytes among them -- formats it, and bends the text with
+ * Each case makes a random attachment -- its name drawn from every character
+ * the rules allow, in UTF-8 of every length (sec 1822) -- formats it, and bends the text with
  * even odds: bits flipped, cut short, grown, a slice repeated or two bytes
  * swapped. Every parse reads a copy that ends where a page no process may
  * read begins, so a read one byte past the end faults in any build, not
@@ -66,20 +66,53 @@ static uint64_t next(void)
 	return state;
 }
 
-/* A byte a name may hold anywhere: not a control byte, 0x7f, `/` or `\`. */
-static char name_byte(void)
+/* ONE CHARACTER A NAME MAY HOLD, sec 1822's rule: printable ASCII but `/`
+ * and `\`, or UTF-8 from U+00A0 on -- two, three and four bytes, never a
+ * surrogate or C1 -- its bytes into `out`; how many. */
+static size_t name_char(unsigned char out[4])
 {
 	for (;;) {
-		unsigned char c = (unsigned char)next();
+		const uint64_t r = next();
+		uint32_t cp;
 
-		if (c >= 0x20u && c != 0x7fu && c != '/' && c != '\\')
-			return (char)c;
+		switch (r % 5u) {
+		case 0:
+		case 1: {
+			const unsigned char c = (unsigned char)(0x20u + (r >> 8) % 95u);
+
+			if (c == '/' || c == '\\')
+				continue;
+			out[0] = c;
+			return 1;
+		}
+		case 2:
+			cp = 0xa0u + (uint32_t)((r >> 8) % (0x800u - 0xa0u));
+			out[0] = (unsigned char)(0xc0u | (cp >> 6));
+			out[1] = (unsigned char)(0x80u | (cp & 0x3fu));
+			return 2;
+		case 3:
+			cp = 0x800u + (uint32_t)((r >> 8) % (0x10000u - 0x800u));
+			if (cp >= 0xd800u && cp <= 0xdfffu)
+				continue;
+			out[0] = (unsigned char)(0xe0u | (cp >> 12));
+			out[1] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));
+			out[2] = (unsigned char)(0x80u | (cp & 0x3fu));
+			return 3;
+		default:
+			cp = 0x10000u + (uint32_t)((r >> 8) % (0x110000u - 0x10000u));
+			out[0] = (unsigned char)(0xf0u | (cp >> 18));
+			out[1] = (unsigned char)(0x80u | ((cp >> 12) & 0x3fu));
+			out[2] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));
+			out[3] = (unsigned char)(0x80u | (cp & 0x3fu));
+			return 4;
+		}
 	}
 }
 
 static void make(fzn_attachment_t *a)
 {
-	size_t i;
+	unsigned char c[4];
+	size_t i, n, target;
 
 	memset(a, 0, sizeof(*a));
 	for (i = 0; i < FZN_ATTACHMENT_ROOT_LEN; i++)
@@ -87,13 +120,24 @@ static void make(fzn_attachment_t *a)
 	for (i = 0; i < FZN_ATTACHMENT_KEY_LEN; i++)
 		a->key[i] = (uint8_t)next();
 	a->size = next() >> (next() % 64u);
-	a->name_len = 1u + (size_t)(next() % FZN_ATTACHMENT_NAME_MAX);
-	for (i = 0; i < a->name_len; i++)
-		a->name[i] = name_byte();
-	while (a->name[0] == '.' || a->name[0] == ' ')
-		a->name[0] = name_byte();
+	target = 1u + (size_t)(next() % FZN_ATTACHMENT_NAME_MAX);
+	/* WHOLE CHARACTERS to the length drawn: no leading dot or space, no
+	 * trailing space, and at least one. */
+	do {
+		n = name_char(c);
+	} while (c[0] == '.' || c[0] == ' ' || n > target);
+	memcpy(a->name, c, n);
+	a->name_len = n;
+	while (a->name_len < target) {
+		n = name_char(c);
+		if (a->name_len + n > target)
+			break;
+		memcpy(a->name + a->name_len, c, n);
+		a->name_len += n;
+	}
 	while (a->name[a->name_len - 1u] == ' ')
-		a->name[a->name_len - 1u] = name_byte();
+		a->name_len--;
+	a->name[a->name_len] = '\0';
 }
 
 static int same(const fzn_attachment_t *a, const fzn_attachment_t *b)
