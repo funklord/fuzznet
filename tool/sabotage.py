@@ -21692,7 +21692,7 @@ SABOTAGES = [
 	(
 		"notebook-view-trash-row-does-not-wrap",
 		"gui/notebook_view.cpp",
-		"\tauto *trash_row = new flow_row();\n",
+		"\tauto *trash_row = new qtkit_flow_layout(nullptr, -1, 6, 6);\n",
 		"\tauto *trash_row = new QHBoxLayout();\n",
 		"the row of nine note actions sets the notebook wider than a phone -- sec 989",
 	),

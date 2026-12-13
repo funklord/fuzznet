@@ -1505,6 +1505,23 @@ else
 $(error FZN_GUI must be auto, 1 or 0 -- got "$(FZN_GUI)")
 endif
 
+# QTKIT, THE Qt WIDGETS PIECES THE WORKSPACE'S GUIS SHARE, sec 1814: the views
+# build against it (the notebook's wrapping rows are its flow layout). Taken
+# from outside where a leaf vendors it already -- the leaf vendors every
+# dependency once, so fuzzypickles' .pro includes its own qtkit.pri and never
+# reads this -- and from fuzznet's own submodule for its tests. An empty one is
+# an unfinished clone: the views are not built, and the reason is said.
+QTKIT_DIR ?= qtkit
+ifdef GUI_ON
+ifeq ($(wildcard $(QTKIT_DIR)/include/qtkit/qtkit_flow_layout.h),)
+ifeq ($(FZN_GUI),1)
+$(error FZN_GUI=1 was asked for and $(QTKIT_DIR)/ is empty. Run 'git submodule update --init qtkit', or set QTKIT_DIR to a copy)
+endif
+GUI_ON :=
+GUI_SKIP := the vendored $(QTKIT_DIR)/ is empty. Run 'git submodule update --init qtkit', or set QTKIT_DIR to a copy.
+endif
+endif
+
 # THE LISTS ARE WRITTEN WHOLE, NEVER PATCHED. sec 199: deleting one entry
 # from a backslash-continued list by string replacement has broken this file
 # four times -- a dangling continuation swallows the next line, and make
@@ -1630,6 +1647,11 @@ ifdef GUI_ON
 CXX       ?= c++
 QT_CFLAGS := $(shell pkg-config --cflags $(FZN_PROBE_QT))
 QT_LIBS   := $(shell pkg-config --libs $(FZN_PROBE_QT))
+# qtkit's headers for every widget; its layout's moc, the one Q_OBJECT built
+# here -- ours have none (below), qtkit's are its own (sec 1814).
+QT_CFLAGS += -I$(QTKIT_DIR)/include
+QT_MOC    := $(shell pkg-config --variable=libexecdir $(subst Widgets,Core,$(FZN_PROBE_QT)))/moc
+QTKIT_OBJS := $(BUILD_DIR)/qtkit-build/qtkit_flow_layout.o $(BUILD_DIR)/qtkit-build/moc_qtkit_flow_layout.o
 # SPLIT THE SAME WAY CFLAGS IS, AND FOR THE REASON THE SANITIZER BUILD
 # TAUGHT. `SANITIZE=1` replaces CFLAGS and left CXXFLAGS alone, so the C
 # objects carried the instrumentation and the C++ link did not carry the
@@ -2504,7 +2526,7 @@ endif
 # list, so a header they include changed and they were linked as they were
 # -- the screenshot program, built 2026-11-26, crashed against the views of
 # 2026-12-12 until removed by hand (sec 1800).
-DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) \
+DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QTKIT_OBJS:.o=.d) \
        $(THORVG_OBJS:.o=.d) $(QR_DECODE_OBJS:.o=.d) \
        $(PROG_OBJS:.o=.d) $(BUILD_DIR)/tool/rpc_probe.d $(BUILD_DIR)/tool/sticker_convert.d \
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
@@ -4072,6 +4094,17 @@ $(BUILD_DIR)/gui/test/%.o: gui/test/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(QT_CFLAGS) -MMD -MP -c $< -o $@
 
+# qtkit's, built with its own words: no QT_NO_KEYWORDS, which is our convention
+# and not its. Objects under qtkit-build, never inside the submodule.
+$(BUILD_DIR)/qtkit-build/moc_qtkit_flow_layout.cpp: $(QTKIT_DIR)/include/qtkit/qtkit_flow_layout.h
+	@mkdir -p $(dir $@)
+	$(QT_MOC) $< -o $@
+$(BUILD_DIR)/qtkit-build/%.o: $(QTKIT_DIR)/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_BUILD) -std=c++17 $(QT_CFLAGS) -MMD -MP -c $< -o $@
+$(BUILD_DIR)/qtkit-build/moc_%.o: $(BUILD_DIR)/qtkit-build/moc_%.cpp
+	$(CXX) $(CXXFLAGS_BUILD) -std=c++17 $(QT_CFLAGS) -MMD -MP -c $< -o $@
+
 # A STICKER'S ART, sec 1151: PNG, APNG and WebP through Qt, Lottie through the
 # vendored thorvg -- the holder's word that stickers are fuzznet's and thorvg
 # comes with them (2026-11-14), at the version fuzzypickles pins. ONLY THE
@@ -4519,7 +4552,7 @@ $(BUILD_DIR)/gui/test/governance_view_test: $(BUILD_DIR)/gui/test/governance_vie
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
 $(BUILD_DIR)/gui/test/notebook_view_test: $(BUILD_DIR)/gui/test/notebook_view_test.o \
-                                     $(BUILD_DIR)/gui/notebook_view.o \
+                                     $(BUILD_DIR)/gui/notebook_view.o $(QTKIT_OBJS) \
                                      $(BUILD_DIR)/local/client.o \
                                      $(BUILD_DIR)/local/socket.o \
                                      $(BUILD_DIR)/local/line.o \
@@ -9274,7 +9307,7 @@ QTTY_RPC_OBJS := $(RPC_OBJS) $(BUILD_DIR)/local/escape.o $(CONTACT_CARD_OBJS) \
                  $(BUILD_DIR)/messages/attachment.o $(BUILD_DIR)/messages/reply.o \
                  $(BUILD_DIR)/sticker/pack.o $(BUILD_DIR)/search/words.o $(BUILD_DIR)/location/location.o $(BUILD_DIR)/hex/hex.o \
                  $(BUILD_DIR)/location/geo.o
-QTTY_RENDER_OBJS := $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/cli/log_print.o $(BUILD_DIR)/qr/qr.o $(BUILD_DIR)/net/own_address.o \
+QTTY_RENDER_OBJS := $(QTKIT_OBJS) $(BUILD_DIR)/media/voice.o $(BUILD_DIR)/cli/log_print.o $(BUILD_DIR)/qr/qr.o $(BUILD_DIR)/net/own_address.o \
                     $(filter-out $(BUILD_DIR)/wire/generated/situ.o,$(MEDIA_TAGS_OBJS)) \
                     $(BUILD_DIR)/cli/manifest_print.o \
                     $(BUILD_DIR)/cli/ledger_print.o $(BUILD_DIR)/record/ledger.o \
@@ -10393,7 +10426,8 @@ clean:
 	@# thorvg's objects too (sec 1151), kept out of the submodule, and
 	@# quirc's the devices view links (sec 1158).
 	@for d in "$(BUILD_DIR)/faults" "$(BUILD_DIR)/lean" "$(BUILD_DIR)/embedded" \
-	          "$(BUILD_DIR)/thorvg-build" "$(BUILD_DIR)/quirc-build" "$(BUILD_DIR)/miniz-build" "$(BOARD_DIR)"; do \
+	          "$(BUILD_DIR)/thorvg-build" "$(BUILD_DIR)/quirc-build" "$(BUILD_DIR)/miniz-build" \
+	          "$(BUILD_DIR)/qtkit-build" "$(BOARD_DIR)"; do \
 		if [ -d "$$d" ]; then echo "removing $$d"; rm -rf "$$d"; fi; \
 	done
 	@# AND `arrangements`' trees, one an arrangement, each named from the

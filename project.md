@@ -89705,7 +89705,8 @@ the flow layout, whose third copy is the notebook's `flow_row` -- it
 moves onto qtkit's when this tree vendors qtkit, which every program
 hosting these views would then carry.
 
-**Open: whether fuzznet vendors qtkit** (qtkit's answer, 2026-12-13,
+**Settled 2026-12-13: fuzznet vendors qtkit, in the shape guessed below**
+(sec 1814). Was open: (qtkit's answer, 2026-12-13,
 recorded in its `project.md` as "Written twice, not yet taken", c56e232).
 The notice line, keep place, long press and the flow layout each have
 fuzznet as one of their two writers, so a qtkit copy serves only
@@ -90038,3 +90039,36 @@ spec, read marks and typing its two uses.
 following "on" marked; "Don't show them" sets bob's key off, marked and
 said; "As everywhere" clears it). Sabotage: the menu without typing,
 caught; sec 1274's wrong-key entry respelled for the shared code, caught.
+
+## 1814. fuzznet vendors qtkit, 2026-12-13 {#qtkit-vendored}
+
+Status:  settled 2026-12-13
+Decides: qtkit-vendored
+
+The holder, 2026-12-13, on sec 1800's open question: "yes, vendor qtkit as
+you suggested". So:
+
+- **`qtkit/` is a submodule** at qtkit's c56e232, the pin fuzzypickles
+  carries, by https as the workspace's public submodules are.
+- **The views build against it, and a leaf brings its own copy.** A qmake
+  host (fuzzypickles' `gui.pro` and `tests.pro`) already includes its
+  `qtkit.pri`, which compiles qtkit's sources into the program, so it
+  needs nothing new: the leaf vendors every dependency once. This tree's
+  Makefile takes `QTKIT_DIR` (default `qtkit`) for its own tests and the
+  qtty render; `QT_CFLAGS` carries `-I$(QTKIT_DIR)/include`.
+- **moc runs for qtkit's layout alone.** Our widgets have no Q_OBJECT and
+  build with `QT_NO_KEYWORDS` (sec 140); qtkit's flow layout has one, so
+  its header is run through the Qt kit's moc (`pkg-config
+  --variable=libexecdir`) and its two objects built under
+  `qtkit-build/` with qtkit's own words, keywords on.
+- **An empty `qtkit/` is an unfinished clone**: the views are not built,
+  `GUI_SKIP` says to run `git submodule update --init qtkit`, and
+  `FZN_GUI=1` stops with the same words, as the other vendored trees do.
+- **The notebook's wrapping row is qtkit's flow layout** now: the third
+  copy (sec 989's `flow_row`) gone, nine rows on `qtkit_flow_layout` with
+  the same 6-pixel gaps. What changes: a hidden button leaves no gap, and
+  the rows mirror right to left. `notebook_view_test`: 1311 checks pass.
+
+**What follows in qtkit, not here:** the notice line, keep place and long
+press each have fuzznet as one of their two writers (sec 1800); qtkit
+gathers them, and this tree moves onto each as it lands.

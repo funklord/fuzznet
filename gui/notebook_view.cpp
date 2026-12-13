@@ -13,6 +13,8 @@
 #include "choose_accessible.h"
 #include "combo.h"
 #include "size_words.h"
+/* A ROW THAT WRAPS, sec 989: qtkit's, the third copy gathered there (sec 1814). */
+#include <qtkit/qtkit_flow_layout.h>
 
 #include "rpc_ask.h"
 
@@ -256,91 +258,6 @@ static int item_parse(int type, const QString &text, QByteArray *body, QString *
 	return 1;
 }
 
-/* A ROW THAT WRAPS, sec 989: its widgets left to right, and onto the next
- * line where the width runs out, so a row of buttons fits a phone held
- * upright rather than setting the whole widget's width to its sum. Each
- * widget keeps its size hint; a row is as tall as its tallest. */
-class flow_row : public QLayout {
-public:
-	explicit flow_row(int gap = 6) : m_gap(gap) {}
-	~flow_row() override
-	{
-		while (QLayoutItem *item = flow_row::takeAt(0))
-			delete item;
-	}
-	void addItem(QLayoutItem *item) override { m_items.append(item); }
-	int count() const override { return (int)m_items.size(); }
-	QLayoutItem *itemAt(int i) const override { return m_items.value(i); }
-	QLayoutItem *takeAt(int i) override
-	{
-		return i >= 0 && i < m_items.size() ? m_items.takeAt(i) : nullptr;
-	}
-	Qt::Orientations expandingDirections() const override { return {}; }
-	bool hasHeightForWidth() const override { return true; }
-	int heightForWidth(int width) const override { return place(QRect(0, 0, width, 0), false); }
-	void setGeometry(const QRect &rect) override
-	{
-		QLayout::setGeometry(rect);
-		(void)place(rect, true);
-	}
-	/* ONE LINE when there is room; at the least, the widest one alone. */
-	QSize sizeHint() const override
-	{
-		QSize all(0, 0);
-
-		for (QLayoutItem *item : m_items)
-			if (!item->isEmpty()) {
-				all.rwidth() += item->sizeHint().width() + (all.width() ? m_gap : 0);
-				all.setHeight(qMax(all.height(), item->sizeHint().height()));
-			}
-		return all + margin_size();
-	}
-	QSize minimumSize() const override
-	{
-		QSize least(0, 0);
-
-		for (QLayoutItem *item : m_items)
-			if (!item->isEmpty())
-				least = least.expandedTo(item->sizeHint());
-		return least + margin_size();
-	}
-
-private:
-	QSize margin_size() const
-	{
-		const QMargins m = contentsMargins();
-
-		return QSize(m.left() + m.right(), m.top() + m.bottom());
-	}
-	/* Laid out in `rect`, or only measured: the height it takes. */
-	int place(const QRect &rect, bool apply) const
-	{
-		const QRect area = rect.marginsRemoved(contentsMargins());
-		int x = area.x(), y = area.y(), line = 0;
-
-		for (QLayoutItem *item : m_items) {
-			QSize size;
-
-			if (item->isEmpty())
-				continue;
-			size = item->sizeHint().boundedTo(QSize(area.width(), QWIDGETSIZE_MAX));
-			if (x > area.x() && x + size.width() > area.x() + area.width()) {
-				x = area.x();
-				y += line + m_gap;
-				line = 0;
-			}
-			if (apply)
-				item->setGeometry(QRect(QPoint(x, y), size));
-			x += size.width() + m_gap;
-			line = qMax(line, size.height());
-		}
-		return y + line - rect.y() + contentsMargins().bottom();
-	}
-
-	QList<QLayoutItem *> m_items;
-	int m_gap;
-};
-
 /* ---- an item's fields as rows, sec 1634 ----------------------------------- */
 
 /* A KIND HOLDING ONE TIME, sec 1671: an event's start or end, a task's
@@ -569,7 +486,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 	int (*writes)(int);
 	size_t n, k;
 	auto *row = new QWidget(m_fields);
-	auto *line = new flow_row();
+	auto *line = new qtkit_flow_layout(nullptr, -1, 6, 6);
 	auto *chooser = new fzn_combo_box(row);
 	auto *type_edit = new QLineEdit(type, row);
 	auto *pref = new QCheckBox(QStringLiteral("Preferred"), row);
@@ -634,7 +551,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 	prose->setTabChangesFocus(true);
 	address->setObjectName(QStringLiteral("field_address"));
 	{
-		auto *parts = new flow_row();
+		auto *parts = new qtkit_flow_layout(nullptr, -1, 6, 6);
 
 		for (r = 0; r < ADDRESS_PARTS_N; r++) {
 			auto *part = new QLineEdit(address);
@@ -1082,9 +999,9 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	auto *outer = new QVBoxLayout(this);
 	auto *top = new QHBoxLayout();
-	auto *edit_row = new flow_row();
-	auto *trash_row = new flow_row();
-	auto *share_row = new flow_row();
+	auto *edit_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *trash_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *share_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
 
 	m_trees = new fzn_combo_box(this);
 	m_up = new QPushButton(QStringLiteral("Up"), this);
@@ -1114,7 +1031,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * hold many -- with Add field, and the lines a click away. */
 	{
 		auto *scroller = new QScrollArea(this);
-		auto *bar = new flow_row();
+		auto *bar = new qtkit_flow_layout(nullptr, -1, 6, 6);
 
 		m_fields = new QWidget(scroller);
 		m_fields->setObjectName(QStringLiteral("item_fields"));
@@ -1188,7 +1105,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		 * two buttons was wider than a 1080 px phone, and the whole
 		 * notebook scrolled sideways (fuzzypickles, inbox
 		 * 20261204T1300Z). The chooser's list still shows each whole. */
-		auto *row = new flow_row();
+		auto *row = new qtkit_flow_layout(nullptr, -1, 6, 6);
 
 		m_parts_bar = new QWidget(this);
 		m_parts_bar->setObjectName(QStringLiteral("mail_parts_bar"));
@@ -1310,7 +1227,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_remove_item = new QPushButton(QStringLiteral("Remove item"), this);
 	m_cut_button = new QPushButton(QStringLiteral("Cut"), this);
 	m_move_here = new QPushButton(QStringLiteral("Move here"), this);
-	auto *item_row = new flow_row();
+	auto *item_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
 	m_share_to = new fzn_combo_box(this);
 	/* FOR A GROUP, WHETHER A LATER MEMBER GETS WHAT CAME BEFORE, sec 986:
 	 * the group's own setting until somebody chooses, and that is a choice
@@ -1355,7 +1272,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_history->setAccessibleName(QStringLiteral("Earlier version"));
 	m_backfill->setAccessibleName(QStringLiteral("What a later group member gets"));
 	m_restore_version->setObjectName(QStringLiteral("restore_version"));
-	auto *history_row = new flow_row();
+	auto *history_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
 
 	history_row->addWidget(fzn_plain_label(QStringLiteral("History"), this));
 	history_row->addWidget(m_history_day);
