@@ -22600,6 +22600,13 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"permit-at-same-key",
+		"node/permit.c",
+		"\tc = snprintf(key, cap, \"%s%.*s\", at ? FZN_PERMIT_AT_KEY_PREFIX : FZN_PERMIT_KEY_PREFIX, (int)n, subject);\n",
+		"\tc = snprintf(key, cap, \"%s%.*s\", FZN_PERMIT_KEY_PREFIX, (int)n, subject);\n",
+		"a grant to call a procedure here lets the caller call it at every host of the estate -- sec 1824",
+	),
+	(
 		"object-takes-any-value",
 		"node/objects.c",
 		"\tif (!allows(held.allowed, held.allowed_len, value, value_len))\n\t\treturn FZN_NODE_OBJECT_REFUSED;\n",

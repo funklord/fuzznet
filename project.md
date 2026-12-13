@@ -90820,3 +90820,37 @@ four refusals at start raise four alarms and a start with none clears all
 four; each of five running points raises its alarm while it refuses and
 the alarm clears once it no longer does. Sabotage: seven entries, each
 removing the flag a check reads, each caught by that test.
+
+## 1824. A call at another host is judged by a grant of its own, 2026-12-13 {#permit-at}
+
+Status:  settled 2026-12-13
+Decides: permit-at
+
+**Received through the inbox, 2026-12-13, from netcfgd** (its decision 0347:
+each local user has a grant per app, and apart from it whether they reach
+the estate's other hosts; they are no estate's members, and act through the
+root daemon). **The hole:** a local user granted `local/permit/ask` to call
+`ask` here could also `rrpc ask at HOST` -- or `at estate`, `at group=` --
+which this node forwards under its own key, so a grant meant for this
+machine reached every member that opens a remote tier.
+
+**A call at another host is judged by `local/permit-at/NAME`**, beside
+`local/permit/NAME` for a call here (`fzn_node_permit_key`, node/permit.c):
+the call's next word `at` chooses the key. A grant in one reaches nothing
+of the other; both take the same grammar, checked as `local/permit/` is.
+The binary call reaches this host only, so its permit stays the one key.
+*Rejected:* a hook asking the extension each time -- a second judge of the
+same question beside the settings every other permit lives in.
+
+**Open, netcfgd's second ask:** the far host cannot tell which person
+asked, as a forwarded call arrives as this node's key. Carrying the local
+caller's user name as this node read it from the socket -- a claim by an
+estate member, which the far host may log and cap by -- changes the
+forwarded call's wire and the procedure's arguments; to be designed with
+that change.
+
+**Measured:** `permit_test` (a call here and a call at a host, a group, the
+estate or `at` alone take their two keys; an argument beginning `at...` is
+not read as elsewhere; a verb that is no call is unchanged). A second local
+user cannot be made without root here, so no live test reaches the judging
+itself; the key's choice is the change.

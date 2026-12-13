@@ -208,6 +208,34 @@ int main(void)
 		ok(fzn_node_permit_judged_under(FZN_VERB_LIST, &s, &n) && n == 5u && !memcmp(s, "login", 5u),
 		   "who checks a login's password was not judged under login");
 	}
+	/* A CALL HERE AND A CALL AT ANOTHER HOST, sec 1824: two keys, so a grant
+	 * to call `ask` here does not let a caller send it to the estate. */
+	{
+		char key[64];
+		unsigned right = 0;
+		static const char HERE[] = "ask status", AT[] = "ask at 0123 status", ESTATE[] = "ask at estate",
+		                  ATONE[] = "ask   at", NOTAT[] = "ask atlas", GET[] = "object lamp";
+
+		ok(fzn_node_permit_key(FZN_VERB_RRPC, (const uint8_t *)HERE, strlen(HERE), key, sizeof(key), &right)
+		           && !strcmp(key, "local/permit/ask") && right == FZN_PERMIT_RRPC,
+		   "a call here was not judged by local/permit/NAME");
+		ok(fzn_node_permit_key(FZN_VERB_RRPC, (const uint8_t *)AT, strlen(AT), key, sizeof(key), &right)
+		           && !strcmp(key, "local/permit-at/ask"),
+		   "a call at another host was judged by the key for here");
+		ok(fzn_node_permit_key(FZN_VERB_RRPC, (const uint8_t *)ESTATE, strlen(ESTATE), key, sizeof(key), &right)
+		           && !strcmp(key, "local/permit-at/ask")
+		           && fzn_node_permit_key(FZN_VERB_RRPC, (const uint8_t *)ATONE, strlen(ATONE), key, sizeof(key), &right)
+		           && !strcmp(key, "local/permit-at/ask"),
+		   "a call at the estate, or `at` alone, was judged by the key for here");
+		ok(fzn_node_permit_key(FZN_VERB_RRPC, (const uint8_t *)NOTAT, strlen(NOTAT), key, sizeof(key), &right)
+		           && !strcmp(key, "local/permit/ask"),
+		   "an argument beginning with at was read as a call elsewhere");
+		ok(fzn_node_permit_key(FZN_VERB_GET, (const uint8_t *)GET, strlen(GET), key, sizeof(key), &right)
+		           && !strcmp(key, "local/permit/object") && right == FZN_PERMIT_READ,
+		   "a verb that is no call took the key for calls elsewhere, or the wrong right");
+		ok(!fzn_node_permit_key(FZN_VERB_GRANT, (const uint8_t *)"login x", 7u, key, sizeof(key), &right),
+		   "a grant of logins found a permit");
+	}
 	printf("permit_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

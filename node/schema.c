@@ -254,6 +254,7 @@ static const struct {
 	const char *(*check)(const uint8_t *value, size_t len);
 } hand_checks[] = {
 	{ "archive/erasure", erasure_check },   { "local/permit/", permit_check },
+	{ "local/permit-at/", permit_check },
 	{ "remote/permit/", remote_permit_check }, { "remote/permit", remote_permit_check },
 	{ "local/events", events_permit_check }, { "group/member", member_check },
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },

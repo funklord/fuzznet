@@ -53,6 +53,16 @@
 /* The setting's family: `local/permit/` and the subject. */
 #define FZN_PERMIT_KEY_PREFIX "local/permit/"
 #define FZN_PERMIT_SUBJECT_MAX 32u
+/* A CALL AT ANOTHER HOST, a group or the estate (`rrpc NAME at ...`), judged
+ * by a key of its own (sec 1824): forwarded under this node's key, it reaches
+ * hosts a grant to call here never meant to (netcfgd, inbox 20261213T1730Z). */
+#define FZN_PERMIT_AT_KEY_PREFIX "local/permit-at/"
+
+/* THE KEY A REQUEST'S PERMIT IS READ FROM, into `key` of `cap`: 1, or 0 where
+ * no permit reaches it. `local/permit/SUBJECT`, but `local/permit-at/NAME` for
+ * a call whose next word is `at`. `*right` the right it asks for. */
+int fzn_node_permit_key(fzn_verb_t verb, const uint8_t *arg, size_t arg_len, char *key, size_t cap,
+                        unsigned *right);
 
 /* 1 when `subject`, `n` bytes, may be granted: a word of a-z and 0-9, as a
  * setting family's word is,

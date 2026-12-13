@@ -118,7 +118,7 @@ static int padded_past(const char *v, uint64_t max)
  * the nine grammars the registry types as text carry their checks. */
 static void test_the_table_is_made_from_the_registry(void)
 {
-	static const char *const checked[] = { "archive/erasure", "local/permit/", "remote/permit/",
+	static const char *const checked[] = { "archive/erasure", "local/permit/", "local/permit-at/", "remote/permit/",
 		                               "remote/permit", "local/events",  "pressure/rank/",
 		                               "group/member",   "log/level",     "log/scope",
 		                               "library/keep", "library/duplicates", "library/duplicates-by",

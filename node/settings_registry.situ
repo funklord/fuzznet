@@ -166,6 +166,8 @@ registry node {
 		"on, none of the user's hosts sends this host anything until it is linked again -- an unlink the estate carries, not a revocation: it may still ask what its grants allow";
 	"local/permit/" : text [min_size = 1, max_size = 256, scope = host]
 		"which local users and groups may read (r) or change (rw) a verb's subject on this host: group:NAME=r user:NAME=rw, #ID for a NAME";
+	"local/permit-at/" : text [min_size = 1, max_size = 256, scope = host]
+		"which local users and groups may call a procedure at another host, a group or the estate (rrpc NAME at ...), which this host forwards under its own key: group:NAME=x user:NAME=x; a grant in local/permit/ reaches calls here only";
 	"remote/permit/" : text [min_size = 1, max_size = 256, scope = host]
 		"which hosts of the estate may call this procedure here: member, admin, root, host:HEX or none, apart by spaces";
 	"remote/permit" : text [min_size = 1, max_size = 256, scope = host]

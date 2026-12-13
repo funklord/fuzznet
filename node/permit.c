@@ -60,6 +60,39 @@ int fzn_node_permit_judged_under(fzn_verb_t verb, const char **subject, size_t *
 	return fzn_node_permit_subject_ok(*subject, *n);
 }
 
+int fzn_node_permit_key(fzn_verb_t verb, const uint8_t *arg, size_t arg_len, char *key, size_t cap,
+                        unsigned *right)
+{
+	const char *subject;
+	size_t i = 0, n, j;
+	int at = 0;
+	int c;
+
+	if (!arg || !key || !right)
+		return 0;
+	while (i < arg_len && arg[i] == ' ')
+		i++;
+	for (n = 0; i + n < arg_len && arg[i + n] != ' '; n++)
+		;
+	if (!n)
+		return 0;
+	subject = (const char *)arg + i;
+	/* `at` NEXT, for a call: the call reaches past this host. */
+	if (verb == FZN_VERB_RRPC) {
+		j = i + n;
+		while (j < arg_len && arg[j] == ' ')
+			j++;
+		at = arg_len - j >= 2u && arg[j] == 'a' && arg[j + 1u] == 't' && (arg_len - j == 2u || arg[j + 2u] == ' ');
+	}
+	if (!fzn_node_permit_judged_under(verb, &subject, &n))
+		return 0;
+	*right = verb == FZN_VERB_RRPC ? FZN_PERMIT_RRPC
+	         : verb == FZN_VERB_GET || verb == FZN_VERB_LIST || verb == FZN_VERB_STATUS ? FZN_PERMIT_READ
+	                                                                                    : FZN_PERMIT_CHANGE;
+	c = snprintf(key, cap, "%s%.*s", at ? FZN_PERMIT_AT_KEY_PREFIX : FZN_PERMIT_KEY_PREFIX, (int)n, subject);
+	return c > 0 && (size_t)c < cap;
+}
+
 /* EVERY LOCAL USER MAY HEAR THE APPLICATION, sec 933: a word of `local/events`
  * and of nothing else, so no fuzznet verb is ever anyone's. */
 #define EVERYONE_HEARS "any=r"

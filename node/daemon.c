@@ -13778,42 +13778,32 @@ static size_t permit_judge(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
                            const fzn_peer_t *peer, const fzn_request_t *request, char *reply,
                            size_t cap)
 {
-	char key[sizeof(FZN_PERMIT_KEY_PREFIX) + FZN_PERMIT_SUBJECT_MAX];
+	char key[sizeof(FZN_PERMIT_AT_KEY_PREFIX) + FZN_PERMIT_SUBJECT_MAX];
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	fzn_setting_rank_t rank;
-	const uint8_t *at, *subject;
-	size_t left, subject_len, value_len = 0;
-	unsigned right;
+	size_t value_len = 0;
+	unsigned right = 0;
 
 	(void)verdict;
 	(void)origin;
 	if (!routing_self || !peer || !request || !request->arg)
 		return 0;
-	at = request->arg;
-	left = request->arg_len;
-	if (!next_word(&at, &left, &subject, &subject_len))
+	/* THE KEY, `local/permit/SUBJECT` -- or `local/permit-at/NAME` for a call
+	 * at another host, which a grant to call here does not reach (sec 1824). */
+	if (!fzn_node_permit_key(request->parsed, request->arg, request->arg_len, key, sizeof(key), &right))
 		return 0;
-	{
-		const char *under = (const char *)subject;
-
-		if (!fzn_node_permit_judged_under(request->parsed, &under, &subject_len))
-			return 0;
-		subject = (const uint8_t *)under;
-	}
-	right = request->parsed == FZN_VERB_RRPC ? FZN_PERMIT_RRPC
-	        : request->parsed == FZN_VERB_GET || request->parsed == FZN_VERB_LIST
-	                        || request->parsed == FZN_VERB_STATUS
-	                ? FZN_PERMIT_READ
-	                : FZN_PERMIT_CHANGE;
-	(void)snprintf(key, sizeof(key), "%s%.*s", FZN_PERMIT_KEY_PREFIX, (int)subject_len,
-	               (const char *)subject);
 	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, routing_self,
 	                           (const uint8_t *)key, strlen(key), value, &value_len, &rank)
 	    || !fzn_node_permit_allows(value, value_len, peer, right))
 		return 0;
-	say(FZN_ENTRY_INFO, "local/permit", "uid %lu %s %.*s, as granted",
-	    (unsigned long)peer->uid, right == FZN_PERMIT_READ ? "reads" : "changes",
-	    (int)subject_len, (const char *)subject);
+	{
+		const int at = !strncmp(key, FZN_PERMIT_AT_KEY_PREFIX, sizeof(FZN_PERMIT_AT_KEY_PREFIX) - 1u);
+
+		say(FZN_ENTRY_INFO, "local/permit", "uid %lu %s %s%s, as granted", (unsigned long)peer->uid,
+		    right == FZN_PERMIT_READ ? "reads" : right == FZN_PERMIT_RRPC ? "calls" : "changes",
+		    key + (at ? sizeof(FZN_PERMIT_AT_KEY_PREFIX) : sizeof(FZN_PERMIT_KEY_PREFIX)) - 1u,
+		    at ? " at another host" : "");
+	}
 	return local_handle(ctx, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, peer, request,
 	                    reply, cap);
 }

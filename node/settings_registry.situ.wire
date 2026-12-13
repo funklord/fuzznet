@@ -87,6 +87,7 @@ registry node
   key="library/keep" cell=text max_size=32 min_size=3 scope=host
   key="library/trump" cell=text max_size=64 min_size=4 scope=estate
   key="local/events" cell=text max_size=256 min_size=1 scope=host
+  key="local/permit-at/" cell=text family max_size=256 min_size=1 scope=host
   key="local/permit/" cell=text family max_size=256 min_size=1 scope=host
   key="location/accuracy" cell=count default="100" max=61440 min=0 scope=host
   key="location/enabled" cell=flag default="off" safe=lower scope=host
