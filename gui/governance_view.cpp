@@ -88,10 +88,11 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	m_roots = new QListWidget(this);
 	m_k = new QSpinBox(this);
 	m_k->setRange(1, 255);
-	m_k->setPrefix(QStringLiteral("k = "));
+	m_k->setAccessibleName(QStringLiteral("Votes needed to revoke a device"));
 	m_add_root = new QPushButton(QStringLiteral("Add root"), this);
 	m_remove_root = new QPushButton(QStringLiteral("Remove root"), this);
-	m_set_k = new QPushButton(QStringLiteral("Set k"), this);
+	m_set_k = new QPushButton(QStringLiteral("Set"), this);
+	m_set_k->setAccessibleName(QStringLiteral("Set the votes needed to revoke a device"));
 	m_roots_status = status_label(this);
 	col->addWidget(m_roots, 1);
 	/* TWO ROWS, sec 1041: the roots' buttons, then k -- on one, the view was 60
@@ -101,14 +102,17 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	row->addWidget(m_remove_root);
 	row->addStretch(1);
 	col->addLayout(row);
+	/* IN A PERSON'S WORDS, sec 1805: "k = 2" and "Set k" were the
+	 * protocol's letter, explained only by the line under them. */
 	row = new QHBoxLayout();
+	row->addWidget(fzn_plain_label(QStringLiteral("Votes to revoke:"), this));
 	row->addWidget(m_k);
 	row->addWidget(m_set_k);
 	row->addStretch(1);
 	col->addLayout(row);
 	/* SAID BEFORE THE CLICK. */
-	col->addWidget(note_label(this, QStringLiteral("k votes revoke a device. Changing roots or k "
-	                                               "needs a root.")));
+	col->addWidget(note_label(this, QStringLiteral("A device is revoked when this many of your devices vote "
+	                                               "for it. Changing the roots or the votes needs a root.")));
 	col->addWidget(m_roots_status);
 
 	/* THE VOTES HELD. */
@@ -299,7 +303,10 @@ bool fzn_governance_view::fill_roots()
 	titled(m_tabs, 0, "Roots", m_roots->count());
 	m_k_held = (int)got->k;
 	m_k->setValue((int)got->k);
-	m_roots_status->setText(QStringLiteral("%1 root(s); k is %2.").arg(m_roots->count()).arg(got->k));
+	m_roots_status->setText(QStringLiteral("%1; %2 to revoke a device.")
+	                                .arg(m_roots->count() == 1 ? QStringLiteral("1 root")
+	                                                           : QStringLiteral("%1 roots").arg(m_roots->count()))
+	                                .arg(got->k == 1 ? QStringLiteral("1 vote") : QStringLiteral("%1 votes").arg(got->k)));
 	delete got;
 	return true;
 }
@@ -600,7 +607,8 @@ bool fzn_governance_view::remove_root()
 bool fzn_governance_view::set_k(int k)
 {
 	return acted(fzn_rpc_quorum_set(&m_rpc->c, k < 0 ? 0u : (unsigned)k), m_roots_status,
-	           QStringLiteral("k is %1.").arg(k));
+	           k == 1 ? QStringLiteral("1 vote now revokes a device.")
+	                  : QStringLiteral("%1 votes now revoke a device.").arg(k));
 }
 
 /* HOW MANY OTHER HOSTS run on the machine of the one `key` names; 0 where it
@@ -654,18 +662,18 @@ void fzn_governance_view::ask_vote()
 	m_vote_bar->setProperty("others", others);
 	m_vote_bar->setProperty("root", root);
 	if (root && !others)
-		m_vote_question->setText(QStringLiteral("Vote to revoke %1, and end its standing as a root? When k "
+		m_vote_question->setText(QStringLiteral("Vote to revoke %1, and end its standing as a root? When enough "
 		                                        "votes stand, its grant falls on every host. A root's vote "
 		                                        "counts at once.")
 		                                 .arg(host_words(key)));
 	else if (others)
-		m_vote_question->setText(QStringLiteral("Vote to revoke %1, and the %2 on the same device? When k "
+		m_vote_question->setText(QStringLiteral("Vote to revoke %1, and the %2 on the same device? When enough "
 		                                        "votes stand, their grants fall on every host. A root's "
 		                                        "vote counts at once.")
 		                                 .arg(host_words(key), others == 1 ? QStringLiteral("other program")
 		                                                                   : QStringLiteral("%1 other programs").arg(others)));
 	else
-		m_vote_question->setText(QStringLiteral("Vote to revoke %1? When k votes stand, its grant "
+		m_vote_question->setText(QStringLiteral("Vote to revoke %1? When enough votes stand, its grant "
 		                                        "falls on every host.")
 		                                 .arg(host_words(key)));
 	m_vote_bar->show();

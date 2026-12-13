@@ -89844,3 +89844,23 @@ its placeholder -- the one help.
 `notes` holding "link up", past the newest gigabyte, written whole with
 its text escaped; a count with no unit; the view within 320 px).
 Sabotage: one entry.
+
+## 1805. The votes to revoke a device, said in words, 2026-12-13 {#governance-words}
+
+Sec 1800's walk: the governance view's roots part read "k = 2", "Set k"
+and "1 root(s); k is 2.", with a line under them to say what k is; the
+vote questions said "When k votes stand". The letter is the protocol's
+(secs 397, 542), not the person's.
+
+Now "Votes to revoke: [2] Set", the line under it "A device is revoked
+when this many of your devices vote for it", the status "1 root; 2 votes
+to revoke a device.", a change answered "3 votes now revoke a device.",
+and the questions "When enough votes stand". Each control keeps an
+accessible name saying the same.
+
+**Left:** a root is still typed as 64 hex digits -- a root may be a key
+kept offline, which no list here holds -- and the tab row is cut at 320 px
+with Qt's scroll arrows.
+
+**Tests:** `governance_view_test` (the roots line in words; the view within
+320 px).

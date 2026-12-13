@@ -236,6 +236,9 @@ int main(int argc, char **argv)
 
 	/* ---- EVERY PART READ. */
 	CHECK(view.k() == 2, "k was not read from list root");
+	/* IN A PERSON'S WORDS, sec 1805: no "k". */
+	CHECK(view.roots_status() == QLatin1String("1 root; 2 votes to revoke a device."),
+	      "the roots and the votes needed were not said in words");
 	CHECK(view.rows(view.roots_list()).size() == 1
 	              && view.rows(view.roots_list())[0].contains(QLatin1String("this host acts as it")),
 	      "the one root was not listed as the one this host acts as");
