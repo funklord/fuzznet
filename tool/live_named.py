@@ -9,6 +9,10 @@
        meanwhile was the first version or the second, never part of one
     c  the estate's `named-publishers` names A alone: R's next publish is
        refused, and A lists R's standing pointer as refused
+    d  A, now the publisher, wants `allow-list` in a directory not there yet:
+       an alarm, `fzn.named.allow-list`, until the directory is made and the
+       file lands, when its check says nothing and the alarm is cleared
+       (secs 1817, 1821). The faults build, for its tunes.
 
 BOUNDED FROM INSIDE as live_objects.py is: one deadline, each daemon in its
 own process group, and every daemon checked gone.
@@ -31,9 +35,13 @@ import live_trim  # noqa: E402
 live_trim.DEADLINE = time.monotonic() + 400.0
 
 
+TUNES = {"FZN_TUNE_ALARMS_EVERY_MS": "1000", "FZN_TUNE_ALARM_GRACE_MS": "2000",
+         "FZN_TUNE_NAMED_FAIL_ALARM_MS": "2000", "FZN_TUNE_NAMED_EVERY_MS": "1000"}
+
+
 def main(argv):
 	if len(argv) != 3:
-		print("usage: live_named.py PATH_TO_FUZZNETD PATH_TO_FUZZNET_CLI", file=sys.stderr)
+		print("usage: live_named.py PATH_TO_FAULTS_FUZZNETD PATH_TO_FUZZNET_CLI", file=sys.stderr)
 		return 2
 	cli = os.path.abspath(argv[2])
 
@@ -42,6 +50,9 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
+	# THE FAULTS BUILD'S TUNES: a pass a second, and a name not landed an
+	# alarm in two seconds where it is two minutes.
+	os.environ.update(TUNES)
 	base = free_slot(43000, 4, 500, 2)
 	port = {"r": str(base), "a": str(base + 1)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
@@ -175,6 +186,26 @@ def main(argv):
 			polled("a", "list named", lambda g: g.endswith(",refused"),
 			       "A still takes R's pointer", 90.0)
 			print("livecheck: c: with A the only publisher, R was refused and its pointer too")
+
+			# d: a name that cannot land is an alarm, cleared by its landing
+			# (secs 1817, 1821): A wants it in a directory not there yet.
+			v3, d3 = version(3)
+			if said("a", "add named allow-list " + v3).split()[:1] != ["ok"]:
+				raise failed("d: A could not publish allow-list")
+			nowhere = os.path.join(scratch, "not-yet", "allow-list")
+			expect(socks["a"], "a", "set setting host named/allow-list " + nowhere, "ok")
+			try:
+				polled("a", "list alarm 0", lambda g: ",fzn.named.allow-list,error," in g,
+				       "no alarm for a name that cannot land", 60.0)
+			except failed as e:
+				raise failed("%s; A lists %r, and %s %s" % (e, said("a", "list named"), nowhere,
+				                                            "is there" if os.path.exists(nowhere) else "is not"))
+			os.mkdir(os.path.dirname(nowhere))
+			polled("a", "list named", lambda g: "allow-list," in g and ",landed" in g.split("allow-list,")[1].split()[0],
+			       "allow-list did not land once it could", 60.0)
+			polled("a", "list alarm 0", lambda g: "fzn.named.allow-list" not in g,
+			       "the alarm stood after the file landed", 60.0)
+			print("livecheck: d: a name that could not land was an alarm, cleared when it landed")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

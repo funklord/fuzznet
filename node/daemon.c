@@ -8622,6 +8622,11 @@ static struct named_asked {
 	char name[FZN_NAMED_NAME_MAX + 1u];
 	char ref[2u * FZN_NODE_FILE_REF_LEN + 1u];
 	char landed_root[2u * FZN_BLOB_HASH_LEN + 1u]; /* the version landed last, this run */
+	/* NOT LANDED since when, as of the pass at `seen_ms`, and why: an alarm
+	 * past its time, cleared by the landing (sec 1821, 1817). */
+	uint64_t unlanded_since, seen_ms;
+	int failing; /* 1 writing failed; 0 waiting for its bytes */
+	char why[160];
 } *named_asked;
 static size_t n_named_asked, named_asked_cap;
 
@@ -8644,6 +8649,66 @@ static struct named_asked *named_asked_of(const char *name)
 	memset(&named_asked[n_named_asked], 0, sizeof(*named_asked));
 	memcpy(named_asked[n_named_asked].name, name, strlen(name) + 1u);
 	return &named_asked[n_named_asked++];
+}
+
+#ifdef FZN_SPOOL_FILE_ON
+/* A NAME NOT LANDED as of `now`: since when kept from its first such pass. */
+static void named_unlanded(struct named_asked *a, uint64_t now, int failing, const char *why)
+{
+	size_t i;
+
+	if (!a->unlanded_since)
+		a->unlanded_since = now;
+	a->seen_ms = now;
+	a->failing = failing;
+	(void)snprintf(a->why, sizeof(a->why), "%s", why);
+	/* ONE LINE of printable words, whatever an answer held. */
+	for (i = 0; a->why[i]; i++)
+		if ((unsigned char)a->why[i] < 0x20u || (unsigned char)a->why[i] > 0x7eu)
+			a->why[i] = ' ';
+}
+
+/* A NAME LANDED, or no longer wanted here: nothing to say of it. */
+static void named_unfailed(const char *name)
+{
+	size_t i;
+
+	for (i = 0; i < n_named_asked; i++)
+		if (!strcmp(named_asked[i].name, name))
+			named_asked[i].unlanded_since = 0;
+}
+#endif
+
+/* A NAMED FILE NOT LANDED this long is an alarm: a write refused at once
+ * (two minutes, so a pass or two may retry), its bytes awaited for an hour. */
+#define FZND_NAMED_FAIL_ALARM_MS (2u * 60000u)
+#define FZND_NAMED_WAIT_ALARM_MS (60u * 60000u)
+
+static void named_alarms(uint64_t now)
+{
+	const uint64_t every = FZN_TUNE("NAMED_EVERY_MS", 10000u, 600000u);
+	size_t i;
+
+	for (i = 0; i < n_named_asked; i++) {
+		const struct named_asked *a = &named_asked[i];
+		uint64_t limit;
+
+		/* STILL UNLANDED AT THE LAST PASS: a name let go is not said. */
+		if (!a->unlanded_since || !a->seen_ms || now < a->seen_ms || now - a->seen_ms > 3u * every + 1000u)
+			continue;
+		limit = a->failing ? FZN_TUNE("NAMED_FAIL_ALARM_MS", FZND_NAMED_FAIL_ALARM_MS, 86400000u)
+		                   : FZN_TUNE("NAMED_WAIT_ALARM_MS", FZND_NAMED_WAIT_ALARM_MS, 7u * 86400000u);
+		if (now < a->unlanded_since || now - a->unlanded_since < limit)
+			continue;
+		{
+			char subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+
+			(void)snprintf(subject, sizeof(subject), "fzn.named.%s", a->name);
+			fzn_node_alarms_pass_say(subject, a->failing ? FZN_NODE_ALARM_ERROR : FZN_NODE_ALARM_WARNING,
+			                         "the named file %s has not landed here for %llu min: %s", a->name,
+			                         (unsigned long long)((now - a->unlanded_since) / 60000u), a->why);
+		}
+	}
 }
 
 /* EVERY TEN SECONDS, each name this host subscribes to, not yet landed at its
@@ -8674,9 +8739,12 @@ static void named_pass(void)
 		struct named_asked *asked;
 		fzn_named_land_err_t err;
 
-		if (!r->allowed || !named_path(r->name, path, sizeof(path))
-		    || (fzn_named_landed(path, landed) && !memcmp(landed, r->n.sha256, FZN_SHA256_LEN)))
+		if (!r->allowed || !named_path(r->name, path, sizeof(path)))
 			continue;
+		if (fzn_named_landed(path, landed) && !memcmp(landed, r->n.sha256, FZN_SHA256_LEN)) {
+			named_unfailed(r->name);
+			continue;
+		}
 		/* THE ROOT IS THE REFERENCE'S FIRST BYTES (node/files.h). */
 		memcpy(root_hex, r->n.ref, 2u * FZN_BLOB_HASH_LEN);
 		root_hex[2u * FZN_BLOB_HASH_LEN] = '\0';
@@ -8684,6 +8752,7 @@ static void named_pass(void)
 		    || !(asked = named_asked_of(r->name)))
 			continue;
 		if (fzn_node_files_held(&files, root, &length) != FZN_NODE_FILES_OK) {
+			named_unlanded(asked, now, 0, "its bytes are awaited from the estate");
 			if (strcmp(asked->ref, r->n.ref) != 0) {
 				(void)snprintf(line, sizeof(line), "fetch file %s", r->n.ref);
 				(void)fzn_daemon_local(line, answer, sizeof(answer));
@@ -8699,15 +8768,23 @@ static void named_pass(void)
 		/* A PATH PAST ONE REQUEST'S LENGTH cannot be asked for: said, not cut. */
 		if (strlen(fresh) + 2u * FZN_NODE_FILE_REF_LEN + 16u >= FZN_REQUEST_MAX) {
 			say(FZN_ENTRY_WARNING, "node/named", "%s: the path %s is too long to land at", r->name, path);
+			named_unlanded(asked, now, 1, "its path is too long to land at");
 			continue;
 		}
 		(void)snprintf(line, sizeof(line), "get file %s %s", r->n.ref, fresh);
 		if (!fzn_daemon_local(line, answer, sizeof(answer)) || strncmp(answer, "ok", 2u) != 0) {
 			say(FZN_ENTRY_WARNING, "node/named", "%s held and not written to %s: %s", r->name, fresh, answer);
+			{
+				char why[160];
+
+				(void)snprintf(why, sizeof(why), "not written beside its path: %.120s", answer);
+				named_unlanded(asked, now, 1, why);
+			}
 			continue;
 		}
 		err = fzn_named_land(fresh, path, r->n.sha256);
 		if (err == FZN_NAMED_LANDED) {
+			asked->unlanded_since = 0;
 			say(FZN_ENTRY_NOTE, "node/named", "%s landed at %s, %llu bytes", r->name, path,
 			    (unsigned long long)r->n.length);
 			/* THE VERSION BEFORE LET GO here, a subscriber keeping what it uses:
@@ -8723,6 +8800,9 @@ static void named_pass(void)
 		} else {
 			say(FZN_ENTRY_WARNING, "node/named", "%s not landed at %s: %s", r->name, path,
 			    err == FZN_NAMED_MISMATCH ? "its bytes are not what its pointer says" : "not written");
+			named_unlanded(asked, now, 1,
+			               err == FZN_NAMED_MISMATCH ? "its bytes are not what its pointer says"
+			                                         : "not written in place of its path");
 		}
 	}
 	free(rows.rows);
@@ -8933,6 +9013,7 @@ static void alarms_pass(void)
 		                         estate_offset_ms > 0 ? "behind" : "ahead of");
 	hostup_alarms(now);
 	wave1_alarms(now);
+	named_alarms(now);
 	/* NOTHING CLEARED IN THE FIRST MINUTES after a start: every check runs at
 	 * least once before its silence means the problem is gone. */
 	(void)fzn_node_alarms_pass_end(&node_alarms,

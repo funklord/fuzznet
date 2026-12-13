@@ -22600,6 +22600,13 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"named-unlanded-no-alarm",
+		"node/daemon.c",
+		"\t\t\t\tnamed_unlanded(asked, now, 1, why);\n",
+		"",
+		"a named file that cannot be written beside its path is said only in the log, never an alarm -- sec 1821",
+	),
+	(
 		"contact-hosts-stop-at-room",
 		"local/rpc.c",
 		"\treturn *n > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more hosts than room for them\") : FZN_RPC_OK;\n",

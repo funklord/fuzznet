@@ -8962,8 +8962,9 @@ endif
 	@timeout 450 python3 tool/live_regained.py $(FUZZNETD)
 	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM)
 	@timeout 310 python3 tool/live_objects.py $(FUZZNETD)
-	@# NAMED FILES landed where wanted, sec 1821.
-	@timeout 440 python3 tool/live_named.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@# NAMED FILES landed where wanted, sec 1821; the faults build, so one
+	@# that cannot land is an alarm in seconds.
+	@timeout 440 python3 tool/live_named.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 170 python3 tool/live_session.py $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM)
 	@timeout 200 python3 tool/live_host_session.py $(EXT_DAEMON)
 	@timeout 580 python3 tool/live_group_call.py $(FUZZNETD)

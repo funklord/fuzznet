@@ -90751,6 +90751,18 @@ version or the other (399 and 976 reads in two runs); with
 R's pointer `refused`; and A no longer holds the first version once the
 second lands, while R keeps it. Sabotage: five entries, each caught.
 
+**A name that does not land is an alarm** (2026-12-13, sec 1817's ask for
+checks hooked in everywhere): it was a log line every ten seconds and
+nothing else. Each name keeps since when it has not landed and why, and
+the alarm pass says `fzn.named.NAME` -- an error after two minutes when
+writing beside the path or checking the bytes fails, a warning after an
+hour of waiting for the bytes. It is cleared as every alarm is, by the
+check: once the file lands, or the name is no longer wanted here, nothing
+says it. Measured: `live_named` phase d -- A wants a name in a directory
+not there yet, the alarm stands, the directory is made, the file lands and
+the alarm goes; sabotage `named-unlanded-no-alarm` caught by it. live_named
+runs on the faults build now, for its tunes.
+
 ## 1822. What another party names is drawable, or it is refused, 2026-12-13 {#drawable-text}
 
 Status:  settled 2026-12-13
