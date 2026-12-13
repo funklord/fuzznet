@@ -89709,23 +89709,23 @@ hosting these views would then carry.
 read by a reviewing agent, its findings checked here before acting; one,
 the sticker editor losing its fields on a phone, was wrong -- a phone
 opens a sticker over the pack by design):
-- **Keys where names would do**: re-keys, reach's reporters and hosts,
-  forks and a login's certificates show 16 hex digits for a device or a
-  contact this host can name. A name, with the key in a tooltip, needs
-  each view to look the names up.
+- **Keys where names would do**: done for reach and forks (sec 1803);
+  re-keys and a login's certificates still show keys.
 - **Protocol words on the governance page**: a root typed as 64 hex
   digits, "k = 2" and "Set k"; votes needed to revoke a device, chosen
   from the devices listed, would say it.
-- **The retention view asks for its grammar** (`prune|keep PROGRAM|*
-  [copy] [level=...]`) where a form would do.
-- **The contacts view on a phone** is still one long page of four jobs
-  (contacts, a card to copy and to scan, the QR, location sharing).
+- **The retention view's grammar**: a form now (sec 1804).
+- ~~The contacts view on a phone, one long page~~: the screenshot was
+  taken with a card being asked for and this user's card shown as a code,
+  both left open by the test; each is hidden until asked for, and the page
+  is the contacts, the chosen one's acts and its location row.
 - **The call view with no call** is an empty white box over three greyed
   buttons; its line says "No call." until another answer replaces it.
 - **Smaller**: the traffic and leg views count in "row(s)" and name hosts
   by address; the objects view's allowed values have only a placeholder;
   the agenda's three buttons for a chosen occurrence are shown greyed with
-  none chosen; the work view cannot cancel a job; the governance tabs are
+  none chosen; the work view could not cancel a job (adding can be now,
+  sec 1802); the governance tabs are
   cut to "Stag" at 320 px.
 
 **Tests:** `contacts_view_test` (the location row names the contact; the
