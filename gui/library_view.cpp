@@ -683,7 +683,11 @@ void fzn_library_view::select(int row)
 	m_share->setEnabled(here);
 	m_save->setEnabled(here || arriving);
 	m_verify->setEnabled(here);
-	m_remove->setEnabled(here);
+	/* A FILE ON ITS WAY, STOPPED WHERE IT WAS ASKED FOR (sec 1812): the
+	 * node ends the fetch and lets what arrived go (sec 1810), so Remove
+	 * is offered for it too, saying which it does. */
+	m_remove->setEnabled(here || arriving);
+	m_remove->setText(arriving && !here ? tr("Stop getting it") : tr("Remove"));
 	/* A QUESTION ABOUT ANOTHER FILE is not left to be answered for this one
 	 * -- but the same file chosen again, as a refresh's kept place chooses
 	 * it at every poll, keeps the question (sec 1734): "Remove ...?" and
@@ -771,6 +775,14 @@ static bool chosen_here(const QTableWidget *t)
 {
 	const int row = t->currentRow();
 	return row >= 0 && row < t->rowCount() && t->item(row, 0)->data(ROLE_HERE).toBool();
+}
+
+/* ON ITS WAY HERE, and not held yet: its fetch is what Remove stops. */
+static bool chosen_arriving(const QTableWidget *t)
+{
+	const int row = t->currentRow();
+	return row >= 0 && row < t->rowCount() && !t->item(row, 0)->data(ROLE_HERE).toBool()
+	       && t->item(row, 0)->data(ROLE_ARRIVING).toBool();
 }
 
 /* WHOM THE CHOSEN FILE IS SHARED WITH, read when it is chosen. */
@@ -980,6 +992,11 @@ void fzn_library_view::say(const QString &line)
 
 void fzn_library_view::ask_remove()
 {
+	if (chosen_arriving(m_table)) {
+		m_confirm->offer(tr("Stop getting %1? What has arrived is let go.").arg(chosen_name()),
+		                 tr("Stop"), [this]() { (void)remove(); });
+		return;
+	}
 	if (!chosen_here(m_table))
 		return;
 	m_confirm->offer(tr("Remove this device's copy of %1? Other hosts keep theirs.").arg(chosen_name()),
@@ -1206,7 +1223,8 @@ bool fzn_library_view::remove()
 {
 	const QByteArray root = chosen_root();
 	const QString name = chosen_name();
-	if (root.size() != 32 || !chosen_here(m_table))
+	const bool arriving = chosen_arriving(m_table);
+	if (root.size() != 32 || (!chosen_here(m_table) && !arriving))
 		return false;
 	if (fzn_rpc_file_remove(&m_rpc->c, (const uint8_t *)root.constData()) != FZN_RPC_OK) {
 		say(failed_words(m_rpc));
@@ -1214,7 +1232,7 @@ bool fzn_library_view::remove()
 	}
 	refresh();
 	/* OTHER DEVICES' COPIES STAY, so it can be fetched again from one. */
-	say(tr("%1 is removed from this device.").arg(name));
+	say(arriving ? tr("Stopped getting %1.").arg(name) : tr("%1 is removed from this device.").arg(name));
 	return true;
 }
 

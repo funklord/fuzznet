@@ -89990,3 +89990,19 @@ Apple's interface guidelines draw the line the same way.
 **Tests:** `agenda_view_test` (shown for an event, hidden for a task and a
 heading; its seven checks read visibility now). Sabotage: the two entries
 for secs 1670 and 1684 respelled, both caught.
+
+## 1812. A file on its way stopped from the library, 2026-12-13 {#library-stop-getting}
+
+A file is asked for from the library's "Get it"; while it arrives its row
+reads "arriving, 40%", and both "Get it" and Remove stood greyed -- the
+one place the person asked for it had no way to stop it, and the work
+view (sec 1810) is elsewhere. With the node ending a fetch before its
+removal (sec 1810), Remove is offered for an arriving file too, saying
+"Stop getting it"; it asks first ("Stop getting movie.mkv? What has
+arrived is let go."), removes the file by its root, and says "Stopped
+getting movie.mkv.". For a file here it stays Remove, as before. One
+button that says which it does, rather than a second one: the two are
+never offered for the same row.
+
+**Tests:** `library_view_test` (an arriving file offered "Stop getting
+it", asked, stopped by its root, and said). Sabotage: one entry, caught.

@@ -25092,6 +25092,13 @@ SABOTAGES = [
 		"a host a view could name is shown by its key's digits -- sec 1803",
 	),
 	(
+		"library-arriving-unstoppable",
+		"gui/library_view.cpp",
+		"\tm_remove->setEnabled(here || arriving);\n",
+		"\tm_remove->setEnabled(here);\n",
+		"a file on its way is not offered to stop where it was asked for -- sec 1812",
+	),
+	(
 		"fetch-stop-refused-busy",
 		"node/daemon.c",
 		"\tif (!fetch_active || memcmp(fetching.root, root, FZN_BLOB_HASH_LEN) != 0)\n\t\treturn;\n\tfetch_close_links();\n",

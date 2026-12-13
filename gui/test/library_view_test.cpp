@@ -65,7 +65,7 @@ static char *dup_cell(const char *key)
 	                                          : dup_by;
 }
 static char last[200];
-static int removed, puts_asked;
+static int removed, stopped, puts_asked;
 /* THE MOVIE ARRIVING, sec 1493: three slices of it reached. */
 #define MOVIE_REACHED (3u * FZN_RPC_LIBRARY_PLAY_MAX_SLICE)
 static char shares[200] = "ok 0 0";
@@ -149,6 +149,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 400 1000 734003200 partial private 0\n");
 	if (!strcmp(line, "remove file " SONG))
 		removed++;
+	if (!strcmp(line, "remove file " MOVIE))
+		stopped++;
 	if (!strncmp(line, "put file ", 9) || !strncmp(line, "add put ", 8))
 		puts_asked++;
 	/* A PUT A STEP AT A TIME, sec 1707: begun, asked after twice running,
@@ -685,6 +687,20 @@ int main(int argc, char **argv)
 		fzn_menu_set_exec(nullptr);
 		CHECK(share && hooked && v.offered().startsWith("Share song.ogg with every contact?"),
 		      "Share's menu was not opened through the host's hook, or its choice not asked");
+		v.select(1);
+	}
+	/* A FILE ON ITS WAY STOPPED WHERE IT WAS ASKED FOR, sec 1812: Remove
+	 * says "Stop getting it", asks, and removes the file by its root. */
+	{
+		QPushButton *rm = nullptr;
+		v.select(0);
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			rm = b->text() == "Stop getting it" ? b : rm;
+		CHECK(rm && rm->isEnabled(), "a file on its way was not offered to stop");
+		v.ask_remove();
+		CHECK(v.offered().startsWith("Stop getting movie.mkv?") && !stopped, "stopping did not ask first");
+		CHECK(v.confirm() && stopped == 1 && v.status() == "Stopped getting movie.mkv.",
+		      "a file on its way was not stopped by its root, or not said");
 		v.select(1);
 	}
 	/* REMOVE ASKED INLINE FIRST, sec 1493: nothing done until confirmed. */
