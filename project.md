@@ -90300,6 +90300,11 @@ person. Carried to every host as records are. `node/alarms.{h,c}`.
 - **A change is an event**, `event alarm -`, and starts a round, so the
   estate hears it as a lamp's change is heard.
 
+**Noticed:** `fzn_alarms_notice` (gui/alarms_view.h) gives a host's notice
+line its words on each `alarm` event -- empty while nothing unseen
+stands, one unseen alarm whole by its machine's name, several counted
+with the worst said -- for the host to offer with "Show alarms".
+
 **The first checks:** `fzn.memory` (the host's pressure not calm),
 `fzn.sync.overload` (the sync-load verdict), `fzn.clock` (this machine's
 clock off its estate's), `fzn.hostup.wake.HOST` (a held machine silent

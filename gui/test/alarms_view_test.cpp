@@ -91,7 +91,14 @@ int main(int argc, char **argv)
 		CHECK(!b->text().contains("Clear") && !b->text().contains("Dismiss") && !b->text().contains("Remove"),
 		      "a button offers to clear an alarm by hand");
 
+	/* THE NOTICE LINE'S WORDS: after one was seen, one unseen said whole. */
+	CHECK(fzn_alarms_notice(node, nullptr) == QStringLiteral("laptop (01234567): Warning: this machine's clock is 90 s ahead"),
+	      "one unseen alarm was not said whole for the notice line");
+	wake_seen = 0;
+	CHECK(fzn_alarms_notice(node, nullptr).startsWith("2 alarms not yet seen; the worst on laptop (01234567): Error: host"),
+	      "two unseen alarms were not counted, the worst first");
 	none = 1;
+	CHECK(fzn_alarms_notice(node, nullptr).isEmpty(), "nothing unseen still made a notice");
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing is wrong."),
 	      "no alarm did not say nothing is wrong");
 	silent = 1;

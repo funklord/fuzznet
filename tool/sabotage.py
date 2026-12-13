@@ -22523,6 +22523,13 @@ SABOTAGES = [
 		"a block list replaced hourly keeps every version on each subscriber until its disk fills; live_named only -- sec 1821",
 	),
 	(
+		"alarm-notice-counts-the-seen",
+		"gui/alarms_view.cpp",
+		"\t\tif (!a.seen)\n\t\t\tunseen.append(a);\n",
+		"\t\tunseen.append(a);\n",
+		"the notice bar keeps announcing alarms the person already looked at -- sec 1817",
+	),
+	(
 		"object-takes-any-value",
 		"node/objects.c",
 		"\tif (!allows(held.allowed, held.allowed_len, value, value_len))\n\t\treturn FZN_NODE_OBJECT_REFUSED;\n",

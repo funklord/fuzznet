@@ -29,6 +29,13 @@ class QLabel;
 class QPushButton;
 class QTableWidget;
 
+/* THE LINE FOR A HOST'S NOTICE BAR (gui/notice_line.h), asked on every `alarm`
+ * event: empty while nothing unseen stands; one unseen alarm said whole, by its
+ * machine's name ("backup03: Critical: RAID 6 degraded"); several counted, the
+ * worst first ("3 alarms not yet seen; the worst on backup03: ..."). A host
+ * offers it with the action "Show alarms". */
+QString fzn_alarms_notice(fzn_notebook_view_ask_t ask, void *ask_ctx);
+
 class fzn_alarms_view : public QWidget {
 public:
 	fzn_alarms_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
