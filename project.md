@@ -90302,6 +90302,16 @@ neither side can read, until it answers), `fzn.silent.HOST` (a sibling not
 heard for 6 hours, never one of this machine, an unlinked one, or one
 whose own `host/idle-off` says it may be off -- the backup machine kept
 off is not a fault).
+**Wave 2:** `fzn.prekey` (this machine's prekey not carried in its
+estate stream: no other machine can pair with it; the next start that
+carries it clears it), `fzn.contact.revocations` (critical when contacts'
+revocations did not load at start -- a device a contact revoked may still
+be served -- a warning when some were passed over), `fzn.routing.short`
+(reachable machines left out of the routing manifest, cleared when the
+next derivation leaves none out). **No test reaches these yet**: each
+needs a store that refuses a write or a manifest past its size, which
+the faults build can make; until a live phase does, they are wired and
+built, not proved.
 
 **Fixed with it:** hostup judged a target silent by the heard store,
 which only some exchanges mark, so a machine up and answering could read
@@ -90579,3 +90589,37 @@ filter greying another program's peer, a program's cell with its
 severity word, the All row, keep up and let go asked by the peer's key,
 the choice kept across a refill, a node that does not answer), and the
 qtty render at 80x24. Sabotage: three entries, each caught.
+
+## 1821. Named files synced to chosen machines: asked by netcfgd, 2026-12-13 {#named-files}
+
+Status:  open
+Decides: named-files
+
+**Received through the inbox, 2026-12-13, from netcfgd**, on the holder's
+word there: "We will need to have binary/hashed/text lists of rule
+components yes. and they need to be fast in those cases, they also should
+probably not propagate everywhere but instead handled through a separate
+permission and retention rule in fuzznet. Maybe simply a file sync
+subsystem of some kind?" -- and "hashed" means both content-addressed files
+and hashed entries.
+
+netcfgd's consumer: firewall address sets and DNS block lists, hundreds
+of thousands of entries, changing often, each read by netcfgd's root
+daemon from a local file, pinned by sha256 where configured, never
+fetched by it from a network. Asked of fuzznet:
+
+1. publish a file under a name (`list/block-ads`) by a member holding a
+   permission of its own, not every member;
+2. choose which machines receive a name -- they subscribe, or the
+   publisher names them -- so a list goes where it is used;
+3. on a receiving machine the current version lands at a local path by
+   rename, its sha256 beside it; older versions kept or dropped by a
+   retention rule of that name;
+4. a local consumer hears that a name's version changed: an event, or a
+   file's mtime.
+
+The contract netcfgd needs can be as small as "this name lands at this
+path, by rename". Secs 101 and 145's filestore (entries naming a blob by
+digest and length) and the file holds and retention (secs 490-494, 815)
+are the pieces to build it from; to be designed and built here, and
+netcfgd told where it lands.

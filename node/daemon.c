@@ -540,6 +540,13 @@ static uint64_t sync_load_warned;
 /* THE LAST ROUND'S VERDICT, for its alarm (sec 1817); the line above is rate-held. */
 static fzn_sync_verdict_t sync_alarm_verdict = FZN_SYNC_LOAD_OK;
 static fzn_sync_queue_t sync_alarm_why = FZN_SYNC_QUEUES;
+/* WHAT DID NOT START, for its alarm (sec 1817): each is a condition a start
+ * ends, found again or not by the next start's own attempt. */
+static int journal_failed, shelf_failed, files_failed;
+/* AND WAVE 2: this host's prekey not carried (no sibling can pair it),
+ * contacts' revocations not loaded, reachable hosts the manifest left out. */
+static int prekey_uncarried, revocations_unloaded;
+static size_t revocations_skipped, routing_left_out;
 #define FZND_SYNC_LOAD_WARN_S 3600u
 
 /* `get sync-load`, sec 966: any local caller's, as `status` is. */
@@ -3804,8 +3811,11 @@ static void carry_prekey(const fzn_node_identity_t *id)
 	if (fzn_node_siblings_prekey(node_apply.store, id->pubkey, kept) == FZN_NODE_SIBLINGS_OK
 	    && fzn_prekey_open(kept, sizeof(kept), &held) == FZN_PREKEY_OK
 	    && fzn_prekey_open(id->prekey_record, FZN_PREKEY_LEN_TOTAL, &own) == FZN_PREKEY_OK
-	    && memcmp(held.prekey, own.prekey, FZN_PREKEY_LEN) == 0)
+	    && memcmp(held.prekey, own.prekey, FZN_PREKEY_LEN) == 0) {
+		prekey_uncarried = 0;
 		return;
+	}
+	prekey_uncarried = 1;
 	if (fzn_node_journal_append_object(&node_journal, id->pubkey, id->sign, id->prekey_record,
 	                                   FZN_PREKEY_LEN_TOTAL, wall_clock() * 1000u, NULL)
 	    != FZN_NODE_JOURNAL_OK) {
@@ -3818,8 +3828,10 @@ static void carry_prekey(const fzn_node_identity_t *id)
 	if (err != FZN_NODE_SIBLINGS_OK)
 		say(FZN_ENTRY_WARNING, "node/siblings", "this host's prekey was carried and not kept: %s",
 		    fzn_node_siblings_err_str(err));
-	else
+	else {
+		prekey_uncarried = 0;
 		say(FZN_ENTRY_INFO, "node/siblings", "this host's prekey carried in its estate stream");
+	}
 }
 
 static int room_for_round(void);
@@ -4157,9 +4169,6 @@ static const char *switch_off_command; /* --switch-off=COMMAND, this host's own 
 static fzn_node_idle_t node_idle;
 static pid_t switch_off_pid;
 static uint64_t switch_off_ran_ms; /* when --switch-off last ran, for its alarm */
-/* WHAT DID NOT START, for its alarm (sec 1817): each is a condition a start
- * ends, found again or not by the next start's own attempt. */
-static int journal_failed, shelf_failed, files_failed;
 
 /* ALARMS, sec 1817: what is wrong here, said to the estate until it is not. */
 static fzn_node_alarms_t node_alarms;
@@ -5661,6 +5670,7 @@ static void routing_derive(fzn_routing_t *out)
 	{
 		static size_t said;
 
+		routing_left_out = left_out;
 		if (left_out != said) {
 			said = left_out;
 			if (left_out)
@@ -8336,6 +8346,23 @@ static void wave1_alarms(uint64_t now)
 	if (files_failed)
 		fzn_node_alarms_pass_say("fzn.files", FZN_NODE_ALARM_ERROR,
 		                         "the store for files did not open at start: no file is kept or served here");
+	if (prekey_uncarried)
+		fzn_node_alarms_pass_say("fzn.prekey", FZN_NODE_ALARM_ERROR,
+		                         "this machine's prekey is not in its estate stream: no other machine "
+		                         "of the estate can pair with it");
+	if (revocations_unloaded)
+		fzn_node_alarms_pass_say("fzn.contact.revocations", FZN_NODE_ALARM_CRITICAL,
+		                         "contacts' revocations did not load: a device a contact revoked may "
+		                         "still be served");
+	else if (revocations_skipped)
+		fzn_node_alarms_pass_say("fzn.contact.revocations", FZN_NODE_ALARM_WARNING,
+		                         "%zu saved revocations of contacts' would not admit and were passed over",
+		                         revocations_skipped);
+	if (routing_left_out)
+		fzn_node_alarms_pass_say("fzn.routing.short", FZN_NODE_ALARM_WARNING,
+		                         "%zu reachable machines are left out of the estate's routing manifest, "
+		                         "so no route reaches them",
+		                         routing_left_out);
 	/* THE OP JOURNAL LEAVING WRITES OUT, while its counters still grow. */
 	{
 		static size_t seen_sum;
@@ -9571,6 +9598,8 @@ static void load_contact_revocations(const fzn_persist_ops_t *store)
 	while (err == FZN_CONTACT_DEVICE_ERR_ROOM && contact_revoked_grow())
 		err = fzn_contact_revocations_load(&contact_revoked, store, contact_id->sign,
 		                                   contact_hash_ops, &count, &skipped);
+	revocations_unloaded = err != FZN_CONTACT_DEVICE_OK;
+	revocations_skipped = skipped;
 	if (err != FZN_CONTACT_DEVICE_OK)
 		say(FZN_ENTRY_WARNING, "contact/devices",
 		    "contacts' revocations did not load (%s): a device a contact revoked may "
