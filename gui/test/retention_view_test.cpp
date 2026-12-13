@@ -13,6 +13,10 @@ extern "C" {
 #include "shot.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QSpinBox>
 
 #include <stdio.h>
 #include <string.h>
@@ -255,6 +259,51 @@ int main(int argc, char **argv)
 		fzn_retention_view w(node_ask, nullptr);
 		/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 		CHECK(w.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+		/* A RULE MADE FROM CHOICES, sec 1804: prune fuzznetd's debug and
+		 * trace in `notes`, holding "link up", past the newest gigabyte. */
+		{
+			auto named = [&w](const char *name) -> QWidget * {
+				for (QWidget *c : w.findChildren<QWidget *>())
+					if (c->accessibleName() == QLatin1String(name))
+						return c;
+				return nullptr;
+			};
+			auto *action = qobject_cast<QComboBox *>(named("Keep or prune"));
+			auto *program = qobject_cast<QLineEdit *>(named("Whose logs, a program's name"));
+			auto *subsystem = qobject_cast<QLineEdit *>(named("Only this subsystem and those below it"));
+			auto *match = qobject_cast<QLineEdit *>(named("Only entries holding this text"));
+			auto *limit = qobject_cast<QComboBox *>(named("By age, by size or by count"));
+			auto *amount = qobject_cast<QSpinBox *>(named("How much"));
+			auto *unit = qobject_cast<QComboBox *>(named("In what unit"));
+			QCheckBox *debug = nullptr, *trace = nullptr;
+
+			for (QCheckBox *b : w.findChildren<QCheckBox *>()) {
+				debug = b->text() == QLatin1String("debug") ? b : debug;
+				trace = b->text() == QLatin1String("trace") ? b : trace;
+			}
+			CHECK(action && program && subsystem && match && limit && amount && unit && debug && trace,
+			      "the rule's form was not there to fill");
+			if (action && program && subsystem && match && limit && amount && unit && debug && trace) {
+				action->setCurrentIndex(1);
+				program->setText(QStringLiteral("fuzznetd"));
+				debug->setChecked(true);
+				trace->setChecked(true);
+				subsystem->setText(QStringLiteral("notes"));
+				match->setText(QStringLiteral("link up"));
+				limit->setCurrentIndex(1);
+				amount->setValue(1);
+				unit->clear();
+				unit->addItems({ QStringLiteral("MB"), QStringLiteral("GB") });
+				unit->setCurrentIndex(1);
+				CHECK(w.compose() == QStringLiteral("prune fuzznetd level=DT subsystem=notes text=link%20up size 1G"),
+				      "the form's choices did not make the rule, its text escaped");
+				limit->setCurrentIndex(2);
+				amount->setValue(500);
+				CHECK(w.compose() == QStringLiteral("prune fuzznetd level=DT subsystem=notes text=link%20up count 500"),
+				      "a count was written with a unit");
+			}
+			w.set_rule(QString());
+		}
 
 		CHECK(w.node_rules().isEmpty() && w.status() == QStringLiteral("No rules.")
 		              && w.estate_status() == QStringLiteral("No rules."),

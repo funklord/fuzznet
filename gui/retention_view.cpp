@@ -4,8 +4,13 @@
 #include "plain_label.h"
 #include "keep_place.h"
 #include "rpc_ask.h"
+#include "combo.h"
 
+#include <QCheckBox>
+#include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -71,6 +76,75 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	estate_col->addWidget(m_estate_status);
 	lists->addLayout(node_col, 1);
 	lists->addLayout(estate_col, 1);
+	/* A RULE MADE FROM CHOICES, sec 1804: the line took the grammar
+	 * typed (`prune|keep PROGRAM|* [copy] [level=...]`), its placeholder
+	 * the only help. The form writes the line as its choices change; the
+	 * line stays, for a rule the form does not make. */
+	auto *form_box = new QWidget(this);
+	{
+		auto *form = new QFormLayout(form_box);
+		static const char *const LEVELS[] = { "critical", "error", "warning", "note",
+			                              "info",     "verbose", "debug",  "trace" };
+
+		form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+		m_action = new fzn_combo_box(form_box);
+		m_action->addItems({ QStringLiteral("Keep"), QStringLiteral("Prune") });
+		m_action->setAccessibleName(QStringLiteral("Keep or prune"));
+		form->addRow(QStringLiteral("What to do"), m_action);
+		m_program = new QLineEdit(form_box);
+		m_program->setPlaceholderText(QStringLiteral("every program"));
+		m_program->setAccessibleName(QStringLiteral("Whose logs, a program's name"));
+		form->addRow(QStringLiteral("Whose logs"), m_program);
+		m_copy = new QCheckBox(QStringLiteral("The copies kept of other hosts' logs"), form_box);
+		form->addRow(QString(), m_copy);
+		auto *levels = new QWidget(form_box);
+		/* TWO COLUMNS, so a phone's 320 px holds them. */
+		auto *level_grid = new QGridLayout(levels);
+		level_grid->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+		for (int i = 0; i < 8; i++) {
+			m_levels[i] = new QCheckBox(QString::fromLatin1(LEVELS[i]), levels);
+			level_grid->addWidget(m_levels[i], i / 2, i % 2);
+		}
+		form->addRow(QStringLiteral("Only levels"), levels);
+		m_subsystem = new QLineEdit(form_box);
+		m_subsystem->setPlaceholderText(QStringLiteral("every subsystem"));
+		m_subsystem->setAccessibleName(QStringLiteral("Only this subsystem and those below it"));
+		form->addRow(QStringLiteral("Subsystem"), m_subsystem);
+		m_match = new QLineEdit(form_box);
+		m_match->setPlaceholderText(QStringLiteral("any text"));
+		m_match->setAccessibleName(QStringLiteral("Only entries holding this text"));
+		form->addRow(QStringLiteral("Holding"), m_match);
+		auto *limit = new QWidget(form_box);
+		auto *limit_row = new QHBoxLayout(limit);
+		limit_row->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+		m_limit = new fzn_combo_box(limit);
+		m_limit->addItems({ QStringLiteral("For"), QStringLiteral("Up to"), QStringLiteral("The newest") });
+		m_limit->setAccessibleName(QStringLiteral("By age, by size or by count"));
+		m_amount = new QSpinBox(limit);
+		m_amount->setRange(1, 1000000);
+		m_amount->setValue(7);
+		m_amount->setAccessibleName(QStringLiteral("How much"));
+		m_unit = new fzn_combo_box(limit);
+		m_unit->setAccessibleName(QStringLiteral("In what unit"));
+		limit_row->addWidget(m_limit);
+		limit_row->addWidget(m_amount, 1);
+		limit_row->addWidget(m_unit);
+		form->addRow(QStringLiteral("How much"), limit);
+		units_for_limit();
+	}
+	for (QLineEdit *e : { m_program, m_subsystem, m_match })
+		connect(e, &QLineEdit::textEdited, this, [this]() { compose(); });
+	for (QCheckBox *b : m_levels)
+		connect(b, &QCheckBox::toggled, this, [this]() { compose(); });
+	connect(m_copy, &QCheckBox::toggled, this, [this]() { compose(); });
+	connect(m_action, QOverload<int>::of(&QComboBox::activated), this, [this]() { compose(); });
+	connect(m_limit, QOverload<int>::of(&QComboBox::activated), this, [this]() {
+		units_for_limit();
+		compose();
+	});
+	connect(m_unit, QOverload<int>::of(&QComboBox::activated), this, [this]() { compose(); });
+	connect(m_amount, QOverload<int>::of(&QSpinBox::valueChanged), this, [this]() { compose(); });
+	outer->addWidget(form_box);
 	outer->addWidget(m_rule);
 	outer->addLayout(lists, 1);
 	/* FULL WIDTH, so it is read whole at any width. */
@@ -86,6 +160,60 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 }
 
 fzn_retention_view::~fzn_retention_view() { delete m_rpc; }
+
+/* THE UNITS a limit takes: an age's, a size's, none for a count. */
+void fzn_retention_view::units_for_limit()
+{
+	m_unit->clear();
+	if (m_limit->currentIndex() == 0)
+		m_unit->addItems({ QStringLiteral("days"), QStringLiteral("hours"), QStringLiteral("minutes") });
+	else if (m_limit->currentIndex() == 1)
+		m_unit->addItems({ QStringLiteral("MB"), QStringLiteral("GB"), QStringLiteral("KB") });
+	m_unit->setVisible(m_limit->currentIndex() != 2);
+}
+
+/* A WORD OF THE RULE'S, its bytes below 0x21, `%`, `,` and 0x7f as %XX, so
+ * the rule stays one line of words (log/retain.h). */
+static QString rule_word(const QString &text)
+{
+	const QByteArray bytes = text.toUtf8();
+	QString out;
+
+	for (unsigned char b : bytes)
+		out += (b < 0x21u || b == '%' || b == ',' || b == 0x7fu)
+		               ? QLatin1Char('%') + QStringLiteral("%1").arg((unsigned)b, 2, 16, QLatin1Char('0')).toUpper()
+		               : QString(QLatin1Char((char)b));
+	return out;
+}
+
+QString fzn_retention_view::compose()
+{
+	static const char LETTERS[] = "CEWNIVDT";
+	static const char *const AGE[] = { "d", "h", "m" }, *const SIZE[] = { "M", "G", "K" };
+	QString level, rule;
+
+	for (int i = 0; i < 8; i++)
+		if (m_levels[i]->isChecked())
+			level += QLatin1Char(LETTERS[i]);
+	const QString program = m_program->text().trimmed();
+	rule = QStringLiteral("%1 %2").arg(m_action->currentIndex() ? QStringLiteral("prune") : QStringLiteral("keep"),
+	                                   program.isEmpty() ? QStringLiteral("*") : rule_word(program));
+	if (m_copy->isChecked())
+		rule += QStringLiteral(" copy");
+	if (!level.isEmpty())
+		rule += QStringLiteral(" level=") + level;
+	if (!m_subsystem->text().trimmed().isEmpty())
+		rule += QStringLiteral(" subsystem=") + rule_word(m_subsystem->text().trimmed());
+	if (!m_match->text().isEmpty())
+		rule += QStringLiteral(" text=") + rule_word(m_match->text());
+	const int kind = m_limit->currentIndex(), unit = qMax(0, m_unit->currentIndex());
+	rule += QStringLiteral(" %1 %2%3")
+	                .arg(kind == 0 ? QStringLiteral("age") : kind == 1 ? QStringLiteral("size") : QStringLiteral("count"))
+	                .arg(m_amount->value())
+	                .arg(kind == 0 ? QLatin1String(AGE[unit]) : kind == 1 ? QLatin1String(SIZE[unit]) : QLatin1String(""));
+	m_rule->setText(rule);
+	return rule;
+}
 
 /* One set into its list, through the typed client (sec 1258). */
 bool fzn_retention_view::fill(bool estate)

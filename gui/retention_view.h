@@ -41,6 +41,8 @@ class QPushButton;
 
 class fzn_retention_view : public QWidget {
 public:
+	/* THE RULE THE FORM'S CHOICES MAKE, written to the line (sec 1804). */
+	QString compose();
 	fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_retention_view() override;
 
@@ -68,6 +70,12 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 
 	QLineEdit *m_rule;
+	/* THE FORM, sec 1804, which writes m_rule. */
+	class QComboBox *m_action = nullptr, *m_limit = nullptr, *m_unit = nullptr;
+	QLineEdit *m_program = nullptr, *m_subsystem = nullptr, *m_match = nullptr;
+	class QCheckBox *m_copy = nullptr, *m_levels[8] = {};
+	class QSpinBox *m_amount = nullptr;
+	void units_for_limit();
 	QListWidget *m_node;
 	QListWidget *m_estate;
 	QPushButton *m_add_node;

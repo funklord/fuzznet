@@ -89820,3 +89820,27 @@ certificate names its device by what the certificate says.
 **Tests:** `reach_view_test` (a report from the laptop and one from bob's
 host, named); `forks_view_test` (this device and the desk named). Sabotage:
 one entry.
+
+## 1804. A retention rule made from choices, 2026-12-13 {#retention-form}
+
+Sec 1800's walk: the retention view asked for a rule in its grammar,
+`prune|keep PROGRAM|* [copy] [level=CEWNIVDT] [subsystem=PATH]
+[text=MATCH] age|size|count N`, typed into one line with the grammar as
+its placeholder -- the one help.
+
+- **A form above the line**: keep or prune; whose logs (a program's name,
+  empty for every program); the copies kept of other hosts' logs; the
+  levels as eight named boxes, two columns so a phone's 320 px holds them;
+  a subsystem; text an entry holds; and how much -- for N days, hours or
+  minutes, up to N MB, GB or KB, or the newest N.
+- **It writes the line** as its choices change (`compose`), text escaped
+  as `log/retain.h` asks (a byte below 0x21, `%`, `,` and 0x7f as `%XX`),
+  so Add works as it did. **The line stays** for what the form does not
+  make -- `host=`, `machine=`, `source=` -- and for a person who would
+  rather type. The line starts empty, so Remove still takes the row chosen.
+- Every rule the form writes was read back by `fzn_retain_parse`.
+
+**Tests:** `retention_view_test` (prune fuzznetd's debug and trace in
+`notes` holding "link up", past the newest gigabyte, written whole with
+its text escaped; a count with no unit; the view within 320 px).
+Sabotage: one entry.

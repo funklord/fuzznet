@@ -25092,6 +25092,13 @@ SABOTAGES = [
 		"a host a view could name is shown by its key's digits -- sec 1803",
 	),
 	(
+		"retention-form-unescaped",
+		"gui/retention_view.cpp",
+		"\t\tout += (b < 0x21u || b == '%' || b == ',' || b == 0x7fu)\n",
+		"\t\tout += (0)\n",
+		"the retention form writes a space in an entry's text as it is, and the rule reads as two words -- sec 1804",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",
