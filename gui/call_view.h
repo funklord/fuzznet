@@ -76,6 +76,7 @@ private:
 	QLabel *m_status;
 	class QCheckBox *m_more;
 	QWidget *m_choices;
+	QWidget *m_call_row;
 	class fzn_combo_box *m_ring;
 	bool m_ring_reading = false;
 };

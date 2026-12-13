@@ -52,14 +52,19 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
-	auto *row = new QHBoxLayout;
+	/* NOTHING BUT "No call." WHEN THERE IS NONE, sec 1809: the empty list
+	 * and three greyed buttons were a white box with nothing to do in it.
+	 * The list and the buttons appear with the first call. */
+	m_call_row = new QWidget(this);
+	auto *row = new QHBoxLayout(m_call_row);
+	row->setContentsMargins(0, 0, 0, 0); /* qtty-allow: the row lines up with the list, as a layout did */
 	row->addWidget(m_answer);
 	row->addWidget(m_decline);
 	row->addWidget(m_hang_up);
 	row->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_list, 1);
-	col->addLayout(row);
+	col->addWidget(m_call_row);
 	col->addWidget(m_status);
 	/* MORE CHOICES: how long a call rings here (sec 1717), read on opening. */
 	m_more = new QCheckBox(tr("More choices"), this);
@@ -79,6 +84,9 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_choices->hide();
 	col->addWidget(m_more);
 	col->addWidget(m_choices);
+	col->addStretch(0); /* takes the room only while the list is hidden */
+	m_list->hide();
+	m_call_row->hide();
 	connect(m_more, &QCheckBox::toggled, [this](bool on) {
 		m_choices->setVisible(on);
 		if (on)
@@ -229,6 +237,8 @@ bool fzn_call_view::refresh()
 		                          .arg(m_seen->who.at(k), QString::fromUtf8(fzn_rpc_ended_words(reason)));
 	}
 	*m_seen = now;
+	m_list->setVisible(n > 0);
+	m_call_row->setVisible(n > 0);
 	m_status->setText(!ended.isEmpty() ? ended : n ? QString() : tr("No call."));
 	/* The call chosen, else the first; a call that ended is said over
 	 * any older answer. */

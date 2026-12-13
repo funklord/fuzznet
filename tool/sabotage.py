@@ -25092,6 +25092,13 @@ SABOTAGES = [
 		"a host a view could name is shown by its key's digits -- sec 1803",
 	),
 	(
+		"call-view-empty-box",
+		"gui/call_view.cpp",
+		"\tm_list->setVisible(n > 0);\n",
+		"\tm_list->setVisible(true);\n",
+		"with no call the call view shows an empty white list again -- sec 1809",
+	),
+	(
 		"objects-values-unlabelled",
 		"gui/objects_view.cpp",
 		"\tadding->addRow(tr(\"May be\"), values);\n",

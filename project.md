@@ -89906,3 +89906,14 @@ a new object may take". It still fits 320 px.
 
 **Tests:** `objects_view_test` (the "May be" label beside the values
 field). Sabotage: one entry, caught.
+
+## 1809. The call view with no call says only that, 2026-12-13 {#call-view-empty}
+
+Sec 1800's walk: with no call the call view was an empty white list over
+three greyed buttons, Answer, Decline and Hang up, with "No call." under
+them -- most of a phone's screen spent on nothing to do. Now the list and
+the buttons are hidden until there is a call, and the view is its line
+and "More choices"; the first call, ringing in or out, shows them.
+
+**Tests:** `call_view_test` (hidden with none, shown with bob calling).
+Sabotage: one entry.

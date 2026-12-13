@@ -10,6 +10,8 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QPushButton>
+#include <QListWidget>
 #include <QCheckBox>
 
 #include <stdio.h>
@@ -96,12 +98,17 @@ int main(int argc, char **argv)
 
 	snprintf(live, sizeof live, "0");
 	CHECK(v.refresh() && v.calls().isEmpty() && v.status() == "No call.", "no call was not said so");
+	/* NOTHING BUT "No call.", sec 1809: no empty list, no greyed buttons. */
+	CHECK(!v.findChild<QListWidget *>()->isVisibleTo(&v) && !v.findChild<QPushButton *>()->isVisibleTo(&v),
+	      "with no call, an empty list and its buttons were shown");
 	CHECK(!v.answer() && !v.hang_up(), "a call that is not there was answered or hung up");
 
 	/* RINGING IN: said with who and what kind; answered, not hung up. */
 	snprintf(live, sizeof live, "1 " IN ",ringing-in,3," BOB);
 	CHECK(v.refresh() && v.calls() == QStringList({ "bob is calling (audio and video)" }),
 	      "a call ringing in was not said with who and what kind");
+	CHECK(v.findChild<QListWidget *>()->isVisibleTo(&v) && v.findChild<QPushButton *>()->isVisibleTo(&v),
+	      "a call ringing did not show the list and its buttons");
 	/* A VIEW WHOSE FIRST LOOK FINDS A CALL does not keep saying there is
 	 * none: "No call." is the view's own words, not an answer (sec 1225). */
 	{
