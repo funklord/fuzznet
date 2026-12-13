@@ -548,6 +548,10 @@ static int journal_failed, shelf_failed, files_failed;
  * contacts' revocations not loaded, reachable hosts the manifest left out. */
 static int prekey_uncarried, revocations_unloaded;
 static size_t revocations_skipped, routing_left_out;
+/* AND WAVE 3: tables that refuse once full, read where they live (main's). */
+static const fzn_replay_window_t *alarm_replay;
+static const fzn_revocation_store_t *alarm_revoked;
+static fzn_revocation_store_t contact_revoked; /* defined with the contacts below */
 #define FZND_SYNC_LOAD_WARN_S 3600u
 
 /* `get sync-load`, sec 966: any local caller's, as `status` is. */
@@ -8736,6 +8740,19 @@ static void wave1_alarms(uint64_t now)
 		fzn_node_alarms_pass_say("fzn.contact.revocations", FZN_NODE_ALARM_WARNING,
 		                         "%zu saved revocations of contacts' would not admit and were passed over",
 		                         revocations_skipped);
+	/* WAVE 3: full and refusing, which growing should prevent -- so seen
+	 * only when growing failed, as on a machine out of memory. */
+	if (alarm_replay && alarm_replay->capacity && alarm_replay->used >= alarm_replay->capacity)
+		fzn_node_alarms_pass_say("fzn.replay.full", FZN_NODE_ALARM_CRITICAL,
+		                         "this machine's replay window is full: it refuses every new frame");
+	if (alarm_revoked && alarm_revoked->capacity && alarm_revoked->used >= alarm_revoked->capacity)
+		fzn_node_alarms_pass_say("fzn.revocations.full", FZN_NODE_ALARM_CRITICAL,
+		                         "this machine's revocations are full and could not grow: it can no "
+		                         "longer learn that a device was revoked");
+	if (contact_revoked.capacity && contact_revoked.used >= contact_revoked.capacity)
+		fzn_node_alarms_pass_say("fzn.contact.revocations.full", FZN_NODE_ALARM_CRITICAL,
+		                         "contacts' revocations are full and could not grow: a device a contact "
+		                         "revokes from now on may still be served");
 	if (routing_left_out)
 		fzn_node_alarms_pass_say("fzn.routing.short", FZN_NODE_ALARM_WARNING,
 		                         "%zu reachable machines are left out of the estate's routing manifest, "
@@ -33859,6 +33876,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		fprintf(stderr, "fuzznetd: the replay window would not initialise\n");
 		return 1;
 	}
+	alarm_replay = &replay;
 	state.hash = &hash_ops;
 	state.aead = &aead_ops;
 	state.sign = &sign_ops;
@@ -34856,6 +34874,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		static fzn_node_admin_t admin;
 		static fzn_revocation_store_t revoked;
 		static fzn_node_roots_t estate_roots;
+
+		alarm_revoked = &revoked;
 		/* ADMINS AND THEIR CONFIRMATIONS, sec 415: the admin table at the
 		 * store's ceiling, and a confirmation table set before anything
 		 * is loaded, since an admin admitted before it could never be

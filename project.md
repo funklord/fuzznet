@@ -90313,6 +90313,13 @@ needs a store that refuses a write or a manifest past its size, which
 the faults build can make; until a live phase does, they are wired and
 built, not proved.
 
+**Wave 3, tables that refuse once full:** `fzn.replay.full` (the replay
+window full: every new frame refused), `fzn.revocations.full` and
+`fzn.contact.revocations.full` (a revocation store full and not grown:
+revocations no longer learned). Each table grows as it fills (secs
+705-706), so these fire only where growing failed, as on a machine out of
+memory: backstops. Not reached by a test either.
+
 **Fixed with it:** hostup judged a target silent by the heard store,
 which only some exchanges mark, so a machine up and answering could read
 as never heard. A peer is heard now at the newer of its last whole
