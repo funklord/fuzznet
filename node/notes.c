@@ -396,7 +396,8 @@ static struct title {
 	size_t labels_len;
 	uint8_t title[FZN_NOTE_TITLE_MAX];
 	uint8_t labels[FZN_NOTE_LABELS_MAX];
-} titles[TITLES_MAX];
+} *titles; /* TITLES_MAX, 21 MiB, allocated at the first title kept (sec 1826):
+            * a cache, so without memory every lookup is only a miss */
 static uint64_t titles_clock;
 size_t fzn_node_notes_title_opens;
 
@@ -410,6 +411,8 @@ static struct title *title_find(const uint8_t root[FZN_BLOB_HASH_LEN])
 {
 	size_t home = title_home(root), k;
 
+	if (!titles)
+		return NULL;
 	for (k = 0; k < TITLE_WINDOW && k < TITLES_MAX; k++) {
 		struct title *t = &titles[(home + k) % TITLES_MAX];
 
@@ -433,7 +436,8 @@ static void title_keep(const uint8_t root[FZN_BLOB_HASH_LEN], const fzn_note_t *
 {
 	size_t home = title_home(root), k, i, at = home;
 
-	if (note->title_len > FZN_NOTE_TITLE_MAX || note->labels_len > FZN_NOTE_LABELS_MAX)
+	if (note->title_len > FZN_NOTE_TITLE_MAX || note->labels_len > FZN_NOTE_LABELS_MAX
+	    || (!titles && !(titles = calloc(TITLES_MAX, sizeof(*titles)))))
 		return;
 	for (k = 1; k < TITLE_WINDOW && k < TITLES_MAX && titles[at].used; k++) {
 		i = (home + k) % TITLES_MAX;
