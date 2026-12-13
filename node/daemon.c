@@ -552,6 +552,8 @@ static int prekey_uncarried, revocations_unloaded;
 static size_t revocations_skipped, routing_left_out;
 /* AND WAVE 3: tables that refuse once full, read where they live (main's). */
 static const fzn_replay_window_t *alarm_replay;
+/* THE SAME WINDOW, grown before it fills (replay_room). */
+static fzn_replay_window_t *replay_window;
 static const fzn_revocation_store_t *alarm_revoked;
 static fzn_revocation_store_t contact_revoked; /* defined with the contacts below */
 /* AND THE STORES' OWN CHECKS FAILING, each cleared by the next that succeeds:
@@ -8842,6 +8844,36 @@ static void alarm_changed(void)
 	object_round_due = 1;
 }
 
+/* THE REPLAY WINDOW GROWN BEFORE IT FILLS (sec 1825; the holder: no
+ * arbitrary caps). Its slots are held a request's lifetime, so a fixed room
+ * is a fixed rate -- 32768 slots, 109 requests a second -- and past it the
+ * node refused every frame from anybody until slots expired. Doubled once it
+ * is three quarters full, between admissions, its entries copied: a window is
+ * a plain array of `used` entries. Growing refused (out of memory, or the
+ * refusal point) leaves it to fill, which `fzn.replay.full` says. */
+static fzn_replay_entry_t *replay_heap;
+
+static void replay_room(void)
+{
+	fzn_replay_window_t *w = replay_window;
+	fzn_replay_entry_t *more;
+	size_t cap;
+
+	if (!w || !w->capacity || w->used < w->capacity - w->capacity / 4u || FZN_FAULT_REFUSE("replay.grow"))
+		return;
+	cap = w->capacity * 2u;
+	if (cap / 2u != w->capacity || !(more = malloc(cap * sizeof(*more)))) {
+		say(FZN_ENTRY_ERROR, "frame/replay", "no memory to grow the replay window past %zu", w->capacity);
+		return;
+	}
+	memcpy(more, w->entries, w->used * sizeof(*more));
+	free(replay_heap);
+	replay_heap = more;
+	w->entries = more;
+	w->capacity = cap;
+	say(FZN_ENTRY_INFO, "frame/replay", "the replay window grown to %zu slots, %zu held", cap, w->used);
+}
+
 /* A WAKE UNANSWERED this long is an alarm: a machine boots in minutes. */
 #define FZND_WAKE_ALARM_MS (15u * 60000u)
 /* A --switch-off that ran this long ago with the host still up is one. */
@@ -8947,7 +8979,8 @@ static void wave1_alarms(uint64_t now)
 		                         "%zu saved revocations of contacts' would not admit and were passed over",
 		                         revocations_skipped);
 	/* WAVE 3: full and refusing, which growing should prevent -- so seen
-	 * only when growing failed, as on a machine out of memory. */
+	 * only when growing failed, as on a machine out of memory. The replay
+	 * window grows since sec 1825 (replay_room). */
 	if (alarm_replay && alarm_replay->capacity && alarm_replay->used >= alarm_replay->capacity)
 		fzn_node_alarms_pass_say("fzn.replay.full", FZN_NODE_ALARM_CRITICAL,
 		                         "this machine's replay window is full: it refuses every new frame");
@@ -34229,12 +34262,14 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	fzn_sign_monocypher_init(&root_sign_ops, &root_signer);
 	fzn_sign_monocypher_seat_init(&root_seat, &root_signer);
 	fzn_agree_monocypher_init(&agree_ops);
-	if (fzn_replay_init(&replay, replay_entries, FZND_REPLAY_ENTRIES,
+	/* ITS FIRST ROOM; it grows from there (replay_room). */
+	if (fzn_replay_init(&replay, replay_entries, FZN_TUNE("REPLAY_ENTRIES", FZND_REPLAY_ENTRIES, FZND_REPLAY_ENTRIES),
 	                    FZND_MAX_AHEAD) != FZN_FRESH_OK) {
 		fprintf(stderr, "fuzznetd: the replay window would not initialise\n");
 		return 1;
 	}
 	alarm_replay = &replay;
+	replay_window = &replay;
 	state.hash = &hash_ops;
 	state.aead = &aead_ops;
 	state.sign = &sign_ops;
@@ -36780,6 +36815,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			hostup_pass();
 			/* ALARMS: what is wrong here, raised and cleared by its checks, sec 1817. */
 			alarms_pass();
+			replay_room();
 			/* NAMED FILES landed where this host subscribes, sec 1821. */
 			named_pass();
 			if (node_settings.rate && node_settings.now_ms)

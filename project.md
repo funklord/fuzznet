@@ -89153,6 +89153,14 @@ tree's HEAD.
   no other line changed, and `make schema` passes against the installed
   1.02-001. `SITU_MIN` rose with it, so an older situc says it is older
   rather than calling the code stale.
+- **What situ 1.x keeps is an aim, not a promise** (situ e52f5a0a, inbox
+  20261213T1940Z): a schema stays accepted and means the same, `situc wire`
+  states the same contract, generated declarations keep their names and
+  signatures -- but a minor release may break these, each break named in
+  situ's CHANGELOG.md, and a member may gain a trailing `_`. The text of
+  generated files, diagnostics, the map and the C ABI are never kept. So
+  read situ's CHANGELOG before raising `SITU_MIN`, as `make schema` will
+  then compare against the new situc.
 - **`SITU_DIR=../situ` still checks a developer's source tree**, at its
   HEAD by `git archive` as before; the vendoring ratio (sec 334) is
   measured only then.
@@ -91005,3 +91013,17 @@ the capped struct keeping 32 and saying 40. Sabotage
 `authorities-stop-at-room` by `rpc_test`, and `invites-client-overruns-room`
 (sec 1250) moved to the new line and still caught. The touched views'
 tests, `cli_test`, `rpc_test` and `client_test` pass.
+
+**The replay window grows** (2026-12-13), found by the same lens: it was
+32768 slots, fixed, each held a request's 300 s -- so a fixed rate, about
+109 requests a second, past which the node refused every frame from anybody
+until slots expired (a fetch once did it to a 256-slot window in eight
+seconds). `fzn.replay.full` named it "full, which growing should prevent",
+and nothing grew it. `replay_room` doubles it once it is three quarters
+full, between admissions, its entries copied -- a window is a plain array.
+Growing refused (out of memory, or the refusal point `replay.grow`) leaves
+it to fill, which the alarm says. The faults build's `REPLAY_ENTRIES` cuts
+its first room. Measured: `live_hostup` phase i -- A started again with a
+first room of 4 and growing refused fills from R's rounds and raises the
+alarm; growing let be, it grows and the alarm goes. Sabotage
+`replay-window-fixed`.

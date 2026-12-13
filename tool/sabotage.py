@@ -22600,6 +22600,13 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"replay-window-fixed",
+		"node/daemon.c",
+		"\t\t\treplay_room();\n",
+		"",
+		"the replay window stays at its first room, and past it the node refuses every frame -- sec 1825",
+	),
+	(
 		"idle-off-unacted-unsaid",
 		"node/daemon.c",
 		"\t\tidle_off_unacted_s = idle_s;\n",

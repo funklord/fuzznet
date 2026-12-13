@@ -7,6 +7,9 @@
     b  R stops: A, finding it silent while held, sends the magic packet for
        R's MAC to that port
     e  `fuzznet hostup-run` holds R while its command runs, and lets go
+    i  A again with its replay window's first room 4 and growing refused:
+       R's rounds fill it, an alarm; growing let be, it grows and the alarm
+       goes
     f  R, off by its own `host/idle-off`, raises no silence alarm
     g  R says no more how it is woken; held again and silent, the alarm on A
        says nothing there can wake it, where it was waited on in silence
@@ -44,6 +47,12 @@ live_trim.DEADLINE = time.monotonic() + 330.0
 
 MAC = bytes.fromhex("aabbccddeeff")
 IDLE_S = 60
+
+
+# A'S TUNES, the same at each of its starts.
+A_TUNES = {"FZN_TUNE_WAKE_SILENT_MS": "5000", "FZN_TUNE_WAKE_ALARM_MS": "10000",
+           "FZN_TUNE_ALARMS_EVERY_MS": "2000", "FZN_TUNE_SILENT_ALARM_MS": "8000",
+           "FZN_TUNE_ALARM_GRACE_MS": "2000"}
 
 
 def main(argv):
@@ -96,9 +105,7 @@ def main(argv):
 			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
 			expect(socks["r"], "r", "set setting host net/address 127.0.0.1 " + port["r"], "ok")
 			os.mkdir(dirs["a"])
-			tunes = {"FZN_TUNE_WAKE_SILENT_MS": "5000", "FZN_TUNE_WAKE_ALARM_MS": "10000",
-			         "FZN_TUNE_ALARMS_EVERY_MS": "2000", "FZN_TUNE_SILENT_ALARM_MS": "8000",
-			         "FZN_TUNE_ALARM_GRACE_MS": "2000"}
+			tunes = dict(A_TUNES)
 			os.environ.update(tunes)
 			try:
 				up("a")
@@ -261,6 +268,30 @@ def main(argv):
 			if any(",cli," in row for row in rows):
 				raise failed("e: hostup-run did not let go: %r" % rows)
 			print("livecheck: e: hostup-run held R while its command ran, gave its status, let go")
+
+			# i: A started again with its replay window's first room 4 and its
+			# growing refused: R's rounds fill it, and the alarm says every frame
+			# is refused; the refusal lifted, the window grows and the alarm goes
+			# (sec 1825) -- it was fixed, and full meant a node refusing everyone.
+			refuse = os.path.join(scratch, "refuse")
+			with open(refuse, "w") as f:
+				f.write("replay.grow\n")
+			started["a"].stop()
+			tunes = dict(A_TUNES, FZN_TUNE_REPLAY_ENTRIES="4", FZN_FAULT_REFUSE_FILE=refuse)
+			os.environ.update(tunes)
+			try:
+				up("a", "a3")
+			finally:
+				for k in tunes:
+					del os.environ[k]
+			polled("a", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			polled("a", "list alarm", lambda g: ",fzn.replay.full,critical," in g,
+			       "no alarm for a replay window full and not growing", 90.0)
+			with open(refuse, "w"):
+				pass
+			polled("a", "list alarm", lambda g: "fzn.replay.full" not in g,
+			       "the replay window's alarm stood once it could grow", 60.0)
+			print("livecheck: i: A's replay window, full and refused growth, was an alarm; grown, gone")
 
 			# f: R, whose host/idle-off says it may be off, stopped: no silence alarm.
 			# It says no more how it is woken first, for g.
