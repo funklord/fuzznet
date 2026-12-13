@@ -67,6 +67,15 @@ import tempfile
 import time
 
 DEADLINE = time.monotonic() + 300.0
+
+# THE PERSON'S OWN STORE IS NEVER A TEST'S. A daemon started without
+# --fuzznet-dir keeps its store at $XDG_DATA_HOME/fuzznet -- where live_ext's
+# bare daemon once ran beside the holder's live netcfgd node and left its
+# offers there (2026-12-13). So every script importing this one points that
+# default into a directory of this run's own, removed when the run ends; one
+# that means the default (live_face, live_help) sets its own environment.
+_OWN_DATA = tempfile.TemporaryDirectory(prefix="fzn-live-data.")
+os.environ["XDG_DATA_HOME"] = _OWN_DATA.name
 CONTACT = "5a" * 32
 OTHER_CONTACT = "6b" * 32
 OTHER_HOST = "77" * 32
