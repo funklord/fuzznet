@@ -144,7 +144,21 @@ unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long 
 	n = strtoul(v, NULL, 10);
 	if (n < 1u || n > max)
 		return def;
-	(void)fprintf(stderr, "fault: %s tuned to %lu (default %lu)\n", name, n, def);
+	/* SAID ONCE A NAME, as a fault is: a knob read every pass (the alarms',
+	 * sec 1817) printed a line each time and buried the test's own. */
+	{
+		static const char *said[64];
+		static size_t n_said;
+		size_t i;
+
+		for (i = 0; i < n_said && strcmp(said[i], name) != 0; i++)
+			;
+		if (i == n_said) {
+			if (n_said < sizeof(said) / sizeof(said[0]))
+				said[n_said++] = name;
+			(void)fprintf(stderr, "fault: %s tuned to %lu (default %lu)\n", name, n, def);
+		}
+	}
 	return n;
 }
 
