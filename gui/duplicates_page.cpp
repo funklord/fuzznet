@@ -3,6 +3,7 @@
  * project.md sec 1704.
  */
 #include "duplicates_page.h"
+#include "count_words.h"
 #include "combo.h"
 #include "notice_line.h"
 #include "plain_label.h"
@@ -320,8 +321,8 @@ bool fzn_duplicates_page::refresh()
 		item->setData(0, Qt::UserRole + 3, (qulonglong)c.bytes);
 		item->setText(1, c.bytes ? fzn_size_words(c.bytes) : QString());
 		item->setText(2, what_it_is(c, named.second));
-		item->setText(3, c.here ? (c.holders > 1 ? tr("here, and on %1 other(s)").arg(c.holders - 1) : tr("here"))
-		                        : c.holders ? tr("on %1 device(s)").arg(c.holders)
+		item->setText(3, c.here ? (c.holders > 1 ? tr("here, and on %1").arg(fzn_count_words(c.holders - 1, "other", "others")) : tr("here"))
+		                        : c.holders ? tr("on %1").arg(fzn_count_words(c.holders, "device", "devices"))
 		                                    : tr("nowhere seen"));
 		{
 			QStringList all({ item->text(1), item->text(2), item->text(3) });

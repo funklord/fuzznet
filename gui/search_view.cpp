@@ -1,5 +1,6 @@
 /* The one search, as a widget: gui/search_view.h, sec 1293. */
 #include "search_view.h"
+#include "count_words.h"
 #include "enter_key.h"
 #include "answer_near.h"
 
@@ -308,9 +309,9 @@ void fzn_search_view::show_page()
 	QString said = m_page->count ? tr("%n found", nullptr, (int)m_page->count) : tr("Nothing found");
 	if (m_page->asked) {
 		if (m_page->answered + m_page->late < m_page->asked)
-			said += tr("; %1 of %2 host(s) answered so far").arg(m_page->answered).arg(m_page->asked);
+			said += tr("; %1 of %2 answered so far").arg(m_page->answered).arg(fzn_count_words(m_page->asked, "host", "hosts"));
 		else if (m_page->late)
-			said += tr("; %1 of %2 host(s) did not answer").arg(m_page->late).arg(m_page->asked);
+			said += tr("; %1 of %2 did not answer").arg(m_page->late).arg(fzn_count_words(m_page->asked, "host", "hosts"));
 	}
 	/* NOT EVERYTHING SEARCHED, sec 1328: a page is never called whole when
 	 * a store stopped short of what it holds. */

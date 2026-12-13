@@ -314,7 +314,7 @@ int main(int argc, char **argv)
 		              && w.node_rules()
 		                         == QStringList{ QStringLiteral(
 		                                 "prune fuzznetd level=DT text=link%20up age 2d") }
-		              && w.status() == QStringLiteral("1 rule(s)."),
+		              && w.status() == QStringLiteral("1 rule."),
 		      "a rule added here is listed once, in the node's canonical spelling");
 		w.set_rule(QStringLiteral("prune fuzznetd level=DT text=link%20up age 2d"));
 		CHECK(!w.add(false) && w.status() == QStringLiteral("the rule is held already"),

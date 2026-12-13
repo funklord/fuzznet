@@ -252,9 +252,9 @@ int main(int argc, char **argv)
 
 	CHECK(v.refresh()
 	              && v.rows() == QStringList({ "Sunday at the Village Vanguard (1961) | Bill Evans |  |  |  | ",
-	                                           "  Waltz for Debby |  |  |  | 7B F | on 1 host(s)",
+	                                           "  Waltz for Debby |  |  |  | 7B F | on 1 host",
 	                                           "No album | Svalbard Echo |  |  |  | ",
-	                                           "  demo take.ogg |  |  |  |  | on 1 host(s)",
+	                                           "  demo take.ogg |  |  |  |  | on 1 host",
 	                                           "Polar Lights (2019) | Svalbard Echo |  |  |  | ",
 	                                           "  1. Aurora | Mira feat. Svalbard Echo |  | 96.4 | 9A Em | here",
 	                                           "  2. Night Drive |  | 4:11 | 128 | 8A Am | here" }),
@@ -262,7 +262,7 @@ int main(int argc, char **argv)
 	if (failures)
 		for (const QString &r : v.rows())
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
-	CHECK(v.status() == "4 piece(s) of music.", "the count was not said");
+	CHECK(v.status() == "4 pieces of music.", "the count was not said");
 
 	/* PLAYING: a track, then an album in its order. */
 	v.select(6);
@@ -286,7 +286,7 @@ int main(int argc, char **argv)
 	 * alone, the others hidden. */
 	v.set_find("bill");
 	CHECK(v.rows() == QStringList({ "Sunday at the Village Vanguard (1961) | Bill Evans |  |  |  | ",
-	                                "  Waltz for Debby |  |  |  | 7B F | on 1 host(s)" })
+	                                "  Waltz for Debby |  |  |  | 7B F | on 1 host" })
 	              && v.status() == "1 of 4 shown.",
 	      "music was not found by a word of its artist");
 	v.set_find("mira");
@@ -307,8 +307,8 @@ int main(int argc, char **argv)
 	                                "128 BPM |  |  |  |  | ",
 	                                "  Night Drive | Svalbard Echo | 4:11 | 128 | 8A Am | here",
 	                                "Tempo not heard |  |  |  |  | ",
-	                                "  demo take.ogg | Svalbard Echo |  |  |  | on 1 host(s)",
-	                                "  Waltz for Debby | Bill Evans |  |  | 7B F | on 1 host(s)" }),
+	                                "  demo take.ogg | Svalbard Echo |  |  |  | on 1 host",
+	                                "  Waltz for Debby | Bill Evans |  |  | 7B F | on 1 host" }),
 	      "the music was not ordered by tempo, slowest first, the unheard last");
 	CHECK(v.play() && played == QByteArray(32, 0x11), "the track chosen was lost to a new order");
 	v.set_order(fzn_music_view::BY_KEY);
@@ -351,11 +351,11 @@ int main(int argc, char **argv)
 
 	/* A LIBRARY HEARD, a page at a time to the end. */
 	CHECK(v.hear() == 6 && hear_pages == 2
-	              && v.status() == "6 tune(s) to be heard; their tempo and key show as each is.",
+	              && v.status() == "6 tunes to be heard; their tempo and key show as each is.",
 	      "the library was not heard a page at a time, what waits said");
 
 	/* A LIBRARY FROM BEFORE, read a page at a time to the end. */
-	CHECK(v.read_tags() == 7 && pages_asked == 2 && v.status() == "Read 40 file(s); 7 name(s) learned.",
+	CHECK(v.read_tags() == 7 && pages_asked == 2 && v.status() == "Read 40 files; 7 names learned.",
 	      "the tags were not read a page at a time, what was learned said");
 
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");
@@ -385,12 +385,12 @@ int main(int argc, char **argv)
 	say(other, 0x17, "artist", "Svalbard Echo");
 	say(other, 0x17, "album", "Polar Lights");
 	say(other, 0x17, "track", "2/12");
-	CHECK(v.refresh() && v.rows().size() == 8 && v.status() == "5 piece(s) of music.",
+	CHECK(v.refresh() && v.rows().size() == 8 && v.status() == "5 pieces of music.",
 	      "fixture: a copy of a track not listed beside it with no duplicates said");
 
 	duplicated = 1;
 	CHECK(v.refresh() && v.rows().size() == 7
-	              && v.status() == "4 piece(s) of music. 1 more copy is in the library's duplicates."
+	              && v.status() == "4 pieces of music. 1 more copy is in the library's duplicates."
 	              && v.rows()[6].startsWith("  2. Night Drive") && v.rows()[6].contains("| here"),
 	      "a copy another trumps was listed again beside the tune");
 	/* A PERSON'S WORD ON A TRACK, sec 1715: its details opened as listed;
@@ -413,7 +413,7 @@ int main(int argc, char **argv)
 	CHECK(v.save_details() && tag_lines == 2 && !v.details_open()
 	              && v.rows().value(6).startsWith("  2. Night Drive (Remastered) |")
 	              && v.rows().value(4).startsWith("Polar Lights (2020) | Svalbard Echo |  |")
-	              && v.status() == "Your word on 2 detail(s) kept; every device lists the track so.",
+	              && v.status() == "Your word on 2 details kept; every device lists the track so.",
 	      "a title and a year changed were not each given as a word and listed so");
 	tag_lines = 0;
 	CHECK(v.open_details() && v.detail(0) == "Night Drive (Remastered)", "the word was not what the details showed");

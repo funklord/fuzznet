@@ -1,5 +1,6 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "conversations_view.h"
+#include "count_words.h"
 #include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
@@ -597,7 +598,7 @@ static QString waited_words(uint32_t s)
 	return s < 60u      ? QObject::tr("under a minute")
 	       : s < 3600u  ? QObject::tr("%n min", nullptr, (int)(s / 60u))
 	       : s < 86400u ? QObject::tr("%n h", nullptr, (int)(s / 3600u))
-	                    : QObject::tr("%n day(s)", nullptr, (int)(s / 86400u));
+	                    : fzn_count_words(s / 86400u, "day", "days");
 }
 
 static QIcon group_icon(const QPalette &pal)
@@ -1289,7 +1290,8 @@ bool fzn_conversations_view::member_act(const QString &group, const QString &act
 		m_members_told(group);
 	/* THE K OF N SAID, sec 1012: a change waiting on other admins is not done. */
 	if (needed > approvals)
-		say(tr("Asked. It takes effect when %n more admin(s) ask.", nullptr, (int)(needed - approvals)));
+		say((needed - approvals == 1 ? tr("Asked. It takes effect when 1 more admin asks.")
+		                              : tr("Asked. It takes effect when %1 more admins ask.").arg(needed - approvals)));
 	else if (what == tr("Add a member"))
 		say(tr("%1 is in %2 now.").arg(who, group));
 	else if (what == tr("Remove"))

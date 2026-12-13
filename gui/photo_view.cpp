@@ -1,6 +1,7 @@
 /* The photographs this user's hosts hold, as a widget: gui/photo_view.h,
  * secs 1450, 1460. */
 #include "photo_view.h"
+#include "count_words.h"
 #include "answer_near.h"
 #include "phone_layout.h"
 #include "plain_label.h"
@@ -351,8 +352,8 @@ bool fzn_photo_view::refresh()
 			p->setText(2, size);
 		}
 		p->setText(3, e->place ? place_words(e->latitude_e7, e->longitude_e7) : QString());
-		p->setText(4, e->held_here ? (others ? tr("here, and on %1 other host(s)").arg(others) : tr("here"))
-		              : others   ? tr("on %1 host(s)").arg(others)
+		p->setText(4, e->held_here ? (others ? tr("here, and on %1").arg(fzn_count_words(others, "other host", "other hosts")) : tr("here"))
+		              : others   ? tr("on %1").arg(fzn_count_words(others, "host", "hosts"))
 		                         : tr("nowhere seen"));
 		p->setData(0, ROLE_ROOT, QByteArray((const char *)e->root, 32));
 		p->setData(0, ROLE_HERE, (bool)e->held_here);
@@ -386,8 +387,8 @@ bool fzn_photo_view::refresh()
 	 * are (sec 1704). */
 	const int shown = (int)order.size(), left_out = (int)all.count - shown;
 	m_status->setText((!shown   ? tr("No photograph is catalogued yet.")
-	                   : videos ? tr("%1 photograph(s) and %2 video(s).").arg(shown - (int)videos).arg(videos)
-	                            : tr("%n photograph(s).", nullptr, shown))
+	                   : videos ? tr("%1 and %2.").arg(fzn_count_words(shown - (int)videos, "photograph", "photographs"), fzn_count_words(videos, "video", "videos"))
+	                            : fzn_count_words(shown, "photograph", "photographs") + QLatin1Char('.'))
 	                  + (left_out == 1  ? tr(" 1 more copy is in the library's duplicates.")
 	                     : left_out > 1 ? tr(" %1 more copies are in the library's duplicates.").arg(left_out)
 	                                    : QString()));

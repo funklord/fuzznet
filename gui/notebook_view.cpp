@@ -1,6 +1,7 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include "count_words.h"
 #include "enter_key.h"
 #include "file_steps.h"
 #include "draft_keeper.h"
@@ -1942,7 +1943,7 @@ bool fzn_notebook_view::put_off_alarm(const QString &id, int seconds)
 		fail(QStringLiteral("The alarm was not put off: %1").arg(why));
 		return false;
 	}
-	const QString line = seconds ? QStringLiteral("Alarm put off %1 minute(s).").arg((seconds + 59) / 60)
+	const QString line = seconds ? QStringLiteral("Alarm put off %1.").arg(fzn_count_words((seconds + 59) / 60, "minute", "minutes"))
 	                             : QStringLiteral("Alarm dismissed.");
 	say(line);
 	set_status(line);
@@ -3424,11 +3425,11 @@ bool fzn_notebook_view::empty_trash()
 	m_answered = true;
 	/* QUEUED and PENDING: what waits is waiting on other nodes, and says so. */
 	if (out.pending > 0)
-		say(QStringLiteral("Emptying %1 note(s); %2 wait for the other nodes holding them.")
-		            .arg(out.queued)
+		say(QStringLiteral("Emptying %1; %2 wait for the other nodes holding them.")
+		            .arg(fzn_count_words(out.queued, "note", "notes"))
 		            .arg(out.pending));
 	else
-		say(QStringLiteral("Emptied %1 note(s).").arg(out.queued));
+		say(QStringLiteral("Emptied %1.").arg(fzn_count_words(out.queued, "note", "notes")));
 	m_open.clear();
 	refresh_list();
 	refresh_note();
@@ -3483,14 +3484,14 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 		const qulonglong *sum = st->sum;
 
 		m_stop->hide();
-		say(QStringLiteral("Imported %1 note(s); %2 were here already.").arg(sum[0]).arg(sum[1]));
+		say(QStringLiteral("Imported %1; %2 here already.").arg(fzn_count_words(sum[0], "note", "notes"), sum[1] == 1 ? QStringLiteral("1 was") : QStringLiteral("%1 were").arg(sum[1])));
 		/* A LATER REVISION, sec 1659: a moved meeting or a changed card
 		 * written over the one held, said so the user knows which way it
 		 * went. */
 		if (sum[6] > 0)
-			say(QStringLiteral("%1 held item(s) were replaced by a later revision in the file; "
+			say(QStringLiteral("%1 replaced by a later revision in the file; "
 			                   "the earlier one is kept in each item's history.")
-			            .arg(sum[6]));
+			            .arg(sum[6] == 1 ? QStringLiteral("1 held item was") : QStringLiteral("%1 held items were").arg(sum[6])));
 		if (sum[3] > 0) {
 			say(QStringLiteral("%1 could not be imported: %2").arg(sum[3]).arg(st->refused.join(QStringLiteral(", "))));
 			if (sum[4] > 0)
@@ -3502,9 +3503,9 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 		 * or a recording is not lost without a word -- and a contact's
 		 * photo past what an entry holds, still in the .vcf (sec 1699). */
 		if (sum[5] > 0)
-			say(QStringLiteral("%1 imported note(s) had files attached, which were not imported; "
+			say(QStringLiteral("%1 files attached, which were not imported; "
 			                   "they are still in the export.")
-			            .arg(sum[5]));
+			            .arg(sum[5] == 1 ? QStringLiteral("1 imported note had") : QStringLiteral("%1 imported notes had").arg(sum[5])));
 		refresh_list();
 	};
 	m_stop->setText(QStringLiteral("Stop importing"));
@@ -3566,7 +3567,7 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 	        },
 	        [this, st]() {
 		        m_stop->hide();
-		        say(QStringLiteral("Stopped importing; %1 note(s) imported before it.").arg(st->sum[0]));
+		        say(QStringLiteral("Stopped importing; %1 imported before it.").arg(fzn_count_words(st->sum[0], "note", "notes")));
 		        refresh_list();
 	        });
 	return true;

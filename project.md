@@ -89876,3 +89876,20 @@ leg view "2 legs, 1 answering".
 
 **Tests:** `traffic_view_test`, `leg_view_test`, `qtty_render_test` (the
 new words).
+
+## 1807. Counts said as words, not "file(s)", 2026-12-13 {#count-words}
+
+Sec 1800's walk, finished across the views: about fifty sentences counted
+with "(s)" -- "4 piece(s) of music", "on 1 host(s)", "Added 1 file(s)".
+A third of them were written with Qt's `%n`, which picks a plural only
+through a loaded translator; none is loaded, so those printed "(s)" too.
+
+`gui/count_words.h`, header-only as `size_words.h` is:
+`fzn_count_words(n, "file", "files")` says "1 file" or "3 files". The
+plural is passed rather than made, since English has "copies" and
+"others". Where the count changes the verb ("1 was here already", "1
+more admin asks") the sentence picks it. The backup's byte count now
+reads through `fzn_size_words`.
+
+**Tests:** every GUI test quoting a count now quotes it with its number's
+form (57 binaries pass).

@@ -1,5 +1,6 @@
 /* What a person is told of clocks that disagree: clock_notice.h, sec 1507. */
 #include "clock_notice.h"
+#include "count_words.h"
 #include "rpc_ask.h"
 
 #include <QDateTime>
@@ -36,7 +37,7 @@ QString fzn_clock_notice_text(const fzn_rpc_clock_estate_t &estate, const fzn_rp
 		                       .arg(span(off))
 		                       .arg(estate.devices);
 		if (rows.count > 0)
-			text += QLatin1Char(' ') + tr_("Clocks disagree with %1 device(s) because of it.").arg(rows.count);
+			text += QLatin1Char(' ') + tr_("Clocks disagree with %1 because of it.").arg(fzn_count_words(rows.count, "device", "devices"));
 		return text;
 	}
 	if (rows.count == 0)
@@ -61,7 +62,7 @@ QString fzn_clock_notice_text(const fzn_rpc_clock_estate_t &estate, const fzn_rp
 	                   "through between them (%3). %4")
 	                       .arg(who, span(r.seconds), which.arg(who), check);
 	if (rows.count > 1)
-		text += QLatin1Char(' ') + tr_("Clocks disagree with %1 other device(s) too.").arg(rows.count - 1);
+		text += QLatin1Char(' ') + tr_("Clocks disagree with %1 too.").arg(fzn_count_words(rows.count - 1, "other device", "other devices"));
 	return text;
 }
 

@@ -1,5 +1,6 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+#include "count_words.h"
 #include "answer_near.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
@@ -209,7 +210,7 @@ bool fzn_group_view::refresh()
 	}
 	/* HOW MANY, sec 1548: in the heading and to a screen reader, as
 	 * fuzzypickles' roster says "Members (n)". */
-	m_title->setText(tr("%1 -- %n member(s)", nullptr, m_members->count()).arg(m_group));
+	m_title->setText(tr("%1 -- %2").arg(m_group, fzn_count_words(m_members->count(), "member", "members")));
 	m_members->setAccessibleName(tr("Members (%1)").arg(m_members->count()));
 	m_admin = show.is_admin;
 	/* THE EARLIER-LINES SETTING ASKED APART (sec 1540): one that cannot be

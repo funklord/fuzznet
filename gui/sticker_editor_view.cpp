@@ -1,6 +1,7 @@
 /* Authoring a sticker pack: sticker_editor_view.h, sec 1568 -- fuzzypickles'
  * sticker editor, moved here on its author's word. */
 #include "sticker_editor_view.h"
+#include "count_words.h"
 #include "choose_accessible.h"
 #include "combo.h"
 #include "phone_layout.h"
@@ -1250,9 +1251,9 @@ bool fzn_sticker_editor_view::build_pack(QString *root_hex_out, QString *error_o
 	const QString root_hex = QString::fromLatin1(hex, 64);
 	if (root_hex_out)
 		*root_hex_out = root_hex;
-	set_status(host_only ? tr("Built and kept the pack of %n sticker(s), on this host alone.", nullptr,
-	                          (int)m_entries.size())
-	                     : tr("Built and kept the pack of %n sticker(s).", nullptr, (int)m_entries.size()));
+	set_status(host_only ? tr("Built and kept the pack of %1, on this host alone.")
+	                          .arg(fzn_count_words(m_entries.size(), "sticker", "stickers"))
+	                     : tr("Built and kept the pack of %1.").arg(fzn_count_words(m_entries.size(), "sticker", "stickers")));
 	if (m_kept)
 		m_kept(root_hex);
 	return true;
@@ -1311,7 +1312,7 @@ bool fzn_sticker_editor_view::open_spec(const QString &path, QString *error_out)
 	rebuild_sticker_list();
 	m_stickers->setCurrentRow(m_manifest.count > 0 ? 0 : -1);
 	load_selected_into_widgets();
-	const QString opened = tr("Opened %1 -- %n sticker(s)", nullptr, (int)m_manifest.count).arg(shown_path(path));
+	const QString opened = tr("Opened %1 -- %2").arg(shown_path(path), fzn_count_words(m_manifest.count, "sticker", "stickers"));
 	set_status(m_folder.isEmpty() ? opened + tr(". Choose its Pack folder: the art is read from it.")
 	           : path.startsWith(QLatin1String("content:"))
 	                   ? opened + tr(". Its art is read from %1; choose its Pack folder if it is elsewhere.")

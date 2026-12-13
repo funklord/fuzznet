@@ -1,5 +1,7 @@
 /* This user's other hosts, as a widget: gui/hosts_view.h, sec 1124. */
 #include "hosts_view.h"
+#include "count_words.h"
+#include "size_words.h"
 #include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
@@ -331,7 +333,7 @@ bool fzn_hosts_view::reset_host()
 		return false;
 	}
 	m_reset_typed->clear();
-	say(tr("This host was reset: %1 file(s) wiped, and its node has stopped.").arg(out.files));
+	say(tr("This host was reset: %1 wiped, and its node has stopped.").arg(fzn_count_words(out.files, "file", "files")));
 	return true;
 }
 
@@ -546,9 +548,9 @@ bool fzn_hosts_view::back_up(const QString &dir)
 		say(failed_words(m_rpc));
 		return false;
 	}
-	say(tr("Backed up: %1 file(s), %2 byte(s), in %3.")
-	                          .arg(out.files)
-	                          .arg(out.bytes)
+	say(tr("Backed up: %1, %2, in %3.")
+	                          .arg(fzn_count_words(out.files, "file", "files"))
+	                          .arg(fzn_size_words(out.bytes))
 	                          .arg(QString::fromUtf8(at)));
 	return true;
 }

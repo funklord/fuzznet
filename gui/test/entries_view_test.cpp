@@ -93,7 +93,7 @@ int main(int argc, char **argv)
 		w.set_program(QStringLiteral("netcfgd"));
 		w.set_short(false);
 		CHECK(w.refresh() && w.lines().size() == 7
-		              && w.status() == QStringLiteral("7 line(s)."),
+		              && w.status() == QStringLiteral("7 lines."),
 		      "the program's seven lines are read from its directory");
 		CHECK(w.text().count(QLatin1Char('\n')) == 7
 		              && w.text().startsWith(w.lines().value(0) + QLatin1Char('\n')),

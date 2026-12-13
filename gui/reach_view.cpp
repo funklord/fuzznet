@@ -1,5 +1,6 @@
 /* How this host is reached, as a widget: gui/reach_view.h, sec 1134. */
 #include "reach_view.h"
+#include "count_words.h"
 #include "plain_label.h"
 #include "phone_layout.h"
 #include "keep_place.h"
@@ -465,8 +466,8 @@ bool fzn_reach_view::ask_outside()
 		return false;
 	}
 	/* NOBODY ASKED is not "asked, no answer yet" (the client's own rule). */
-	m_status->setText(seen.probes_sent ? tr("Asked %1 host(s); their answers come in a round.")
-	                                           .arg(seen.probes_sent)
+	m_status->setText(seen.probes_sent ? tr("Asked %1; their answers come in a round.")
+	                                           .arg(fzn_count_words(seen.probes_sent, "host", "hosts"))
 	                                   : tr("There is no host to ask yet."));
 	return seen.probes_sent > 0;
 }

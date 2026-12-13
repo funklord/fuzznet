@@ -1,5 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
+#include "count_words.h"
 #include "enter_key.h"
 #include "contrast.h"
 #include "draft_keeper.h"
@@ -3270,7 +3271,7 @@ void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id
 	m_drafts->set_aside();
 	m_text->clear();
 	m_text->setMaxLength(limit);
-	m_text->setPlaceholderText(tr("Its words, up to %n character(s)", nullptr, limit));
+	m_text->setPlaceholderText(tr("Its words, up to %1").arg(fzn_count_words(limit, "character", "characters")));
 	m_words_said->setText(what.isEmpty() ? tr("Words for the sticker") : tr("Words for %1").arg(what));
 	m_words_row->show();
 	m_text->setFocus();

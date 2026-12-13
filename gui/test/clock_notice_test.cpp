@@ -87,7 +87,7 @@ int main(int argc, char **argv)
 	const QString b = fzn_clock_notice_text(unsure, two, names);
 	CHECK(b.contains(QStringLiteral("and a device (bbbbbbbb)'s are more than 45 seconds apart")), "the clock notice, check 5");
 	CHECK(b.contains(QStringLiteral("runs ahead of this device's, or this one's behind")), "the clock notice, check 6");
-	CHECK(b.contains(QStringLiteral("Clocks disagree with 1 other device(s) too.")), "the clock notice, check 7");
+	CHECK(b.contains(QStringLiteral("Clocks disagree with 1 other device too.")), "the clock notice, check 7");
 	CHECK(fzn_clock_notice_text(unsure, none, names).isEmpty(), "the clock notice, check 8");
 	CHECK(fzn_clock_notice_text(right, none, names).isEmpty(), "the clock notice, check 9");
 
@@ -101,7 +101,7 @@ int main(int argc, char **argv)
 	CHECK(mine.contains(QStringLiteral("Set this device's date and time.")), "the clock notice, check 13");
 	const QString fast = fzn_clock_notice_text(ahead, two, names);
 	CHECK(fast.contains(QStringLiteral("This device's clock is 2 hours ahead of your other devices' (2 measured)")), "the clock notice, check 14");
-	CHECK(fast.contains(QStringLiteral("Clocks disagree with 2 device(s) because of it.")), "the clock notice, check 15");
+	CHECK(fast.contains(QStringLiteral("Clocks disagree with 2 devices because of it.")), "the clock notice, check 15");
 	/* As measured live, a few ms short of fifteen minutes: rounded, not cut. */
 	const fzn_rpc_clock_estate_t live = {899994, 2, FZN_RPC_CLOCK_WRONG};
 	CHECK(fzn_clock_notice_text(live, none, names).contains(QStringLiteral("is 15 minutes behind")), "the clock notice, check 16");

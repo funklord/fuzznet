@@ -1,6 +1,7 @@
 /* See governance_view.h. */
 
 #include "governance_view.h"
+#include "count_words.h"
 #include "plain_label.h"
 #include "keep_place.h"
 #include "combo.h"
@@ -361,8 +362,8 @@ bool fzn_governance_view::fill_votes()
 		        key);
 	}
 	titled(m_tabs, 1, "Votes", m_votes->count());
-	m_votes_status->setText(m_votes->count() ? QStringLiteral("%1 key(s) voted against.")
-	                                                   .arg(m_votes->count())
+	m_votes_status->setText(m_votes->count() ? QStringLiteral("%1 voted against.")
+	                                                   .arg(fzn_count_words(m_votes->count(), "key", "keys"))
 	                                         : QStringLiteral("No votes held."));
 	return true;
 }
@@ -465,7 +466,7 @@ bool fzn_governance_view::fill_successions()
 	delete got;
 	titled(m_tabs, 2, "Re-keys", m_successions->count());
 	m_successions_status->setText(m_successions->count()
-	                                      ? QStringLiteral("%1 re-key(s).").arg(m_successions->count())
+	                                      ? fzn_count_words(m_successions->count(), "re-key", "re-keys") + QLatin1Char('.')
 	                                      : QStringLiteral("No devices re-keyed."));
 	return true;
 }
@@ -489,8 +490,8 @@ bool fzn_governance_view::fill_staged()
 		        QString::fromUtf8(got->change[i].token));
 	delete got;
 	titled(m_tabs, 3, "Staged", m_staged->count());
-	m_staged_status->setText(m_staged->count() ? QStringLiteral("%1 change(s) waiting.")
-	                                                     .arg(m_staged->count())
+	m_staged_status->setText(m_staged->count() ? QStringLiteral("%1 waiting.")
+	                                                     .arg(fzn_count_words(m_staged->count(), "change", "changes"))
 	                                           : QStringLiteral("No changes waiting."));
 	return true;
 }

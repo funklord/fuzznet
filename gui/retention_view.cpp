@@ -1,6 +1,7 @@
 /* See retention_view.h. */
 
 #include "retention_view.h"
+#include "count_words.h"
 #include "plain_label.h"
 #include "keep_place.h"
 #include "rpc_ask.h"
@@ -236,8 +237,8 @@ bool fzn_retention_view::fill(bool estate)
 	}
 	for (i = 0; i < rules->count; i++)
 		list->addItem(QString::fromUtf8(rules->rule[i]));
-	status->setText(rules->overflow ? QStringLiteral("%1 rule(s), and more than this lists.").arg(list->count())
-	                : list->count() ? QStringLiteral("%1 rule(s).").arg(list->count())
+	status->setText(rules->overflow ? QStringLiteral("%1, and more than this lists.").arg(fzn_count_words(list->count(), "rule", "rules"))
+	                : list->count() ? fzn_count_words(list->count(), "rule", "rules") + QLatin1Char('.')
 	                                : QStringLiteral("No rules."));
 	delete rules;
 	return true;

@@ -315,9 +315,9 @@ int main(int argc, char **argv)
 	fzn_library_view v(node, nullptr);
 
 	CHECK(v.refresh()
-	              && v.rows() == QStringList({ "movie.mkv |  | 700.0 MB |  | arriving, 40%, from 1 host(s)",
-	                                           "song.ogg | audio/ogg | 4.0 MB | 3:05 | here, and on 1 other host(s)",
-	                                           "talk.webm | video/webm |  | 1:27:03 | on 1 host(s)" }),
+	              && v.rows() == QStringList({ "movie.mkv |  | 700.0 MB |  | arriving, 40%, from 1 host",
+	                                           "song.ogg | audio/ogg | 4.0 MB | 3:05 | here, and on 1 other host",
+	                                           "talk.webm | video/webm |  | 1:27:03 | on 1 host" }),
 	      "the files were not listed with their kind, size, length and where they are");
 
 	/* FINDING A FILE, sec 1207: by a word of its name or kind, any case, and
@@ -359,8 +359,8 @@ int main(int argc, char **argv)
 	{
 		fzn_duplicates_page *p = v.duplicates_page();
 		CHECK(p && !p->isHidden() && p->rows() == QStringList({ "Sound alike: song.ogg, 2 files",
-		                                                         "  song.ogg (kept) | 4.0 MB | OGG, 3:05, 181 kbit/s | here, and on 1 other(s)",
-		                                                         "  talk.webm | 8.6 MB | WEBM, 3:06, 387 kbit/s, lossless | on 1 device(s)" }),
+		                                                         "  song.ogg (kept) | 4.0 MB | OGG, 3:05, 181 kbit/s | here, and on 1 other",
+		                                                         "  talk.webm | 8.6 MB | WEBM, 3:06, 387 kbit/s, lossless | on 1 device" }),
 		      "the page did not show the group, the kept copy first, each with its size, what it is and where");
 		if (p && failures)
 			for (const QString &r : p->rows())
@@ -372,7 +372,7 @@ int main(int argc, char **argv)
 		/* A COPY CHOSEN, said whole under the tree -- what a phone's narrow
 		 * columns leave out. */
 		p->choose(2);
-		CHECK(p->detail() == "talk.webm: 8.6 MB; WEBM, 3:06, 387 kbit/s, lossless; on 1 device(s). A copy of "
+		CHECK(p->detail() == "talk.webm: 8.6 MB; WEBM, 3:06, 387 kbit/s, lossless; on 1 device. A copy of "
 		                     "song.ogg, which is kept.",
 		      "a copy chosen was not said whole under the tree");
 		p->choose(0);
@@ -511,7 +511,7 @@ int main(int argc, char **argv)
 		put_begun = 0;
 		CHECK(v.add_files({ tune }) == 1 && (settle(v), true) && catalogued.contains(QStringLiteral("name tune.mp3"))
 		              && catalogued.contains(QStringLiteral("kind audio/mpeg"))
-		              && v.status() == "Added 1 file(s) to the library.",
+		              && v.status() == "Added 1 file to the library.",
 		      "a file was not stored and catalogued by its name and kind, or not said");
 		/* A STEP AT A TIME (sec 1707): begun, and how far said as it ran. */
 		CHECK(put_begun == 1 && said_adding.value(1) == "Adding tune.mp3: waiting, 2 in line..."
@@ -542,7 +542,7 @@ int main(int argc, char **argv)
 			v.stop();
 			CHECK(!v.working() && !stop_button->isVisibleTo(&v)
 			              && removed_put == QStringLiteral("remove put %1").arg(1764000000 + put_begun)
-			              && v.status() == "Stopped adding tune.mp3; 0 file(s) added before it.",
+			              && v.status() == "Stopped adding tune.mp3; 0 files added before it.",
 			      "stopping an add did not cancel its put by id, hide Stop, or say so");
 			put_forever = 0;
 		}

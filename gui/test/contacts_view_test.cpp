@@ -178,7 +178,7 @@ int main(int argc, char **argv)
 	CHECK(v.name() == "eve", "the proposed name was not offered as the local name");
 	/* BEFORE APPROVING (sec 1546): how long ago, from where, and the whole
 	 * key in groups of four. */
-	CHECK(v.request_detail(0).startsWith("Asked ") && v.request_detail(0).contains("day(s) ago from 10.0.0.9:48080")
+	CHECK(v.request_detail(0).startsWith("Asked ") && v.request_detail(0).contains("days ago from 10.0.0.9:48080")
 	              && v.request_detail(0).contains(". Their key: ")
 	              && v.request_detail(0).count(QLatin1Char(' ')) >= 16 && v.status() == v.request_detail(0),
 	      "a request chosen did not say its age, address and whole key");
@@ -258,7 +258,7 @@ int main(int argc, char **argv)
 	/* A CONTACT: renamed by key, removed by name. */
 	v.select_contact(0);
 	CHECK(v.name() == "bob", "a contact chosen did not offer its name");
-	CHECK(v.shared() == "bob may fetch 2 file(s) from this host: photo.jpg, 7777aaaa.",
+	CHECK(v.shared() == "bob may fetch 2 files from this host: photo.jpg, 7777aaaa.",
 	      "what a contact may fetch was not said, by name");
 	v.set_name("robert");
 	CHECK(v.rename() && !strcmp(last, "add contact robert " BOB), "a rename was not asked by key");

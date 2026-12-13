@@ -1491,7 +1491,7 @@ static void test_an_invitation_is_added_to_the_calendar(void)
 		parts->setCurrentIndex(0);
 	log.clear();
 	CHECK(settled(w, w.import_part(0)) && w.list()->count() == 2 && listed_with(w, QStringLiteral("Board meeting")) == 1
-	              && log.join(QLatin1Char('\n')).contains(QStringLiteral("Imported 1 note(s)")),
+	              && log.join(QLatin1Char('\n')).contains(QStringLiteral("Imported 1 note")),
 	      "added: the meeting beside the mail");
 	CHECK(settled(w, w.import_part(0)) && w.list()->count() == 2, "added again: held already, not twice");
 	CHECK(write_eml(path, moved) && settled(w, w.import_file(QString::fromLatin1(path))) && w.list()->count() == 3,
@@ -1634,7 +1634,7 @@ static void test_an_alarm_is_said(void)
 	w.findChild<QPlainTextEdit *>()->setPlainText(
 	        QStringLiteral("start: 20300101T120000Z\nalarm: ACTION:DISPLAY\\nTRIGGER:-PT15M"));
 	CHECK(w.save(), "fixture: given an alarm");
-	CHECK(w.put_off_alarm(id, 600) && w.status() == QStringLiteral("Alarm put off 10 minute(s)."),
+	CHECK(w.put_off_alarm(id, 600) && w.status() == QStringLiteral("Alarm put off 10 minutes."),
 	      "put off ten minutes, said");
 	CHECK(w.open_note(id) && w.body_text().contains(QStringLiteral("ACKNOWLEDGED:"))
 	              && w.body_text().contains(QStringLiteral("RELTYPE=SNOOZE")),
@@ -1918,10 +1918,10 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && w.list()->count() == 1
 	              && w.list()->item(0)->text() == QStringLiteral("knote"),
 	      "the calendar's note lands in the open folder");
-	CHECK(log.last() == QStringLiteral("Imported 1 note(s); 0 were here already."),
+	CHECK(log.last() == QStringLiteral("Imported 1 note; 0 were here already."),
 	      "and the log says how many");
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
-	              && log.last() == QStringLiteral("Imported 0 note(s); 1 were here already."),
+	              && log.last() == QStringLiteral("Imported 0 notes; 1 was here already."),
 	      "a second import is recognised");
 	/* BEGUN, AND REFUSED BY THE NODE when its first page is read (sec
 	 * 1710): said, nothing imported. */
@@ -1946,7 +1946,7 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	imported = "ok 200 50 0 1 0 2 0 256 unparsed,first";
 	imported_next = "ok 30 0 0 1 0 0 0 0 too-long,second";
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && log.size() >= 3
-	              && log[log.size() - 3] == QStringLiteral("Imported 230 note(s); 50 were here already.")
+	              && log[log.size() - 3] == QStringLiteral("Imported 230 notes; 50 were here already.")
 	              && log[log.size() - 2]
 	                         == QStringLiteral("2 could not be imported: first (not readable), "
 	                                           "second (too long)"),
@@ -1962,15 +1962,15 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	imported_next = NULL;
 	imported = "ok 2 0 0 0 0 1 0 0";
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
-	              && log.last() == QStringLiteral("1 imported note(s) had files attached, which "
+	              && log.last() == QStringLiteral("1 imported note had files attached, which "
 	                                              "were not imported; they are still in the export."),
 	      "notes whose files stayed in the export are said (sec 985)");
 	/* A LATER REVISION, sec 1659, over two pages, summed and said. */
 	imported = "ok 0 1 0 0 0 0 1 256";
 	imported_next = "ok 0 0 0 0 0 0 2 0";
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path))) && log.size() >= 2
-	              && log[log.size() - 2] == QStringLiteral("Imported 0 note(s); 1 were here already.")
-	              && log.last() == QStringLiteral("3 held item(s) were replaced by a later revision in "
+	              && log[log.size() - 2] == QStringLiteral("Imported 0 notes; 1 was here already.")
+	              && log.last() == QStringLiteral("3 held items were replaced by a later revision in "
 	                                              "the file; the earlier one is kept in each item's "
 	                                              "history."),
 	      "items replaced by a later revision are said, their count summed");

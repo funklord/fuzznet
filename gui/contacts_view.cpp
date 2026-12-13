@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "count_words.h"
 #include "enter_key.h"
 #include "answer_near.h"
 #include "combo.h"
@@ -534,11 +535,11 @@ QString fzn_contacts_view::request_detail(int row) const
 	if (waited < 0)
 		when = tr("Asked at a time not known");
 	else if (waited < 3600)
-		when = tr("Asked %n minute(s) ago", nullptr, (int)(waited / 60));
+		when = tr("Asked %1 ago").arg(fzn_count_words(waited / 60, "minute", "minutes"));
 	else if (waited < 86400)
-		when = tr("Asked %n hour(s) ago", nullptr, (int)(waited / 3600));
+		when = tr("Asked %1 ago").arg(fzn_count_words(waited / 3600, "hour", "hours"));
 	else
-		when = tr("Asked %n day(s) ago", nullptr, (int)(waited / 86400));
+		when = tr("Asked %1 ago").arg(fzn_count_words(waited / 86400, "day", "days"));
 	const QString from = m_requests->item(row, 2) ? m_requests->item(row, 2)->text() : QString();
 	return tr("%1%2. Their key: %3").arg(when, from.isEmpty() ? QString() : tr(" from %1").arg(from),
 	                                      groups.join(QLatin1Char(' ')));
@@ -932,8 +933,8 @@ void fzn_contacts_view::read_shared(const QString &name)
 	free(roots);
 	if (n > 5u)
 		files << tr("%n more", nullptr, (int)(n - 5u));
-	m_shared->setText(n ? tr("%1 may fetch %n file(s) from this host: %2.", nullptr, (int)n)
-	                              .arg(name, files.join(QStringLiteral(", ")))
+	m_shared->setText(n ? tr("%1 may fetch %2 from this host: %3.")
+	                              .arg(name, fzn_count_words(n, "file", "files"), files.join(QStringLiteral(", ")))
 	                    : tr("%1 may fetch none of this host's files.").arg(name));
 }
 

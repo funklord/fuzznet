@@ -1,5 +1,6 @@
 /* The files the catalogue names, as a widget: gui/library_view.h, sec 1131. */
 #include "library_view.h"
+#include "count_words.h"
 #include "long_work.h"
 
 #include <memory>
@@ -312,7 +313,7 @@ int fzn_library_view::add_step()
 		m_stop->hide();
 		if (added)
 			refresh();
-		say(why.isEmpty() ? tr("Added %n file(s) to the library.", nullptr, added)
+		say(why.isEmpty() ? tr("Added %1 to the library.").arg(fzn_count_words(added, "file", "files"))
 		                  : tr("%1 was not added: %2").arg(j->name, why));
 		(void)of;
 		return (int)FZN_WORK_DONE;
@@ -428,7 +429,7 @@ void fzn_library_view::add_cancelled()
 	m_stop->hide();
 	if (j->added)
 		refresh();
-	say(tr("Stopped adding %1; %n file(s) added before it.", nullptr, j->added).arg(j->name));
+	say(tr("Stopped adding %1; %2 added before it.").arg(j->name, fzn_count_words(j->added, "file", "files")));
 }
 
 bool fzn_library_view::working() const { return m_work->running(); }
@@ -496,12 +497,12 @@ bool fzn_library_view::refresh()
 		const unsigned others = e->holders - (e->held_here && e->holders ? 1u : 0u);
 		QString where = e->arriving_permille
 		                        ? tr("arriving, %1%").arg(e->arriving_permille / 10u)
-		                : e->held_here ? (others ? tr("here, and on %1 other host(s)").arg(others)
+		                : e->held_here ? (others ? tr("here, and on %1").arg(fzn_count_words(others, "other host", "other hosts"))
 		                                       : tr("here"))
-		                             : others ? tr("on %1 host(s)").arg(others)
+		                             : others ? tr("on %1").arg(fzn_count_words(others, "host", "hosts"))
 		                                      : tr("nowhere seen");
 		if (e->arriving_permille && others)
-			where += tr(", from %1 host(s)").arg(others);
+			where += tr(", from %1").arg(fzn_count_words(others, "host", "hosts"));
 		m_table->setItem((int)i, 0, new QTableWidgetItem(words(e->name, e->name_len)));
 		m_table->setItem((int)i, 1, new QTableWidgetItem(words(e->kind, e->kind_len)));
 		/* A SIZE ONLY WHERE ONE IS KNOWN: the catalogue names none, and a

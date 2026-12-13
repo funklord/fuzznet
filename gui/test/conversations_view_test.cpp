@@ -450,7 +450,7 @@ int main(int argc, char **argv)
 		              && v.status() == "Choose \"Make an admin: bob\" again to make bob an admin of family.",
 		      "making an admin was done at once, not asked");
 		CHECK(v.act(1, 0, "Make an admin: bob") && strstr(asked, "add admin family bob")
-		              && v.status() == "Asked. It takes effect when 1 more admin(s) ask.",
+		              && v.status() == "Asked. It takes effect when 1 more admin asks.",
 		      "making an admin, waiting on another admin, was not said so");
 		CHECK(v.act(1, 0, "Remove: dan") && !strstr(asked, "remove member family dan")
 		              && v.status() == "Choose \"Remove: dan\" again to take dan out of family.",

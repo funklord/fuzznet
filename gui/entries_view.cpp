@@ -1,6 +1,7 @@
 /* See entries_view.h. */
 
 #include "entries_view.h"
+#include "count_words.h"
 #include "plain_label.h"
 #include "combo.h"
 
@@ -152,7 +153,7 @@ bool fzn_entries_view::refresh()
 	else if (m_lines.isEmpty())
 		m_status->setText(QStringLiteral("No lines."));
 	else
-		m_status->setText(QStringLiteral("%1 line(s).").arg(m_lines.size()));
+		m_status->setText(fzn_count_words(m_lines.size(), "line", "lines") + QLatin1Char('.'));
 	show_lines();
 	return err == FZN_GATHER_OK;
 }

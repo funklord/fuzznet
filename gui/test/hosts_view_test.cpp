@@ -259,7 +259,7 @@ int main(int argc, char **argv)
 	/* A BACKUP, sec 1133: where said, how much said; a refusal in the node's
 	 * words; no directory, nothing asked. */
 	CHECK(v.back_up("/tmp/fzn-hosts-backup-test") && !strcmp(last, "put backup /tmp/fzn-hosts-backup-test")
-	              && v.status().startsWith("Backed up: 3 file(s)"),
+	              && v.status().startsWith("Backed up: 3 files"),
 	      "the backup was not asked into the directory given, or not said");
 	CHECK(!v.back_up("/tmp") && v.status() == "the directory is not empty",
 	      "a refused backup lost the node's words");
@@ -385,7 +385,7 @@ int main(int argc, char **argv)
 		CHECK(!reset->isEnabled() && !v.reset_host() && !resets, "a reset went ahead on the name in another case");
 		v.set_reset_text("desk");
 		CHECK(reset->isEnabled() && v.reset_host() && resets == 1
-		              && v.status() == "This host was reset: 12 file(s) wiped, and its node has stopped.",
+		              && v.status() == "This host was reset: 12 files wiped, and its node has stopped.",
 		      "the reset, its name typed in full, was not done and said");
 	}
 

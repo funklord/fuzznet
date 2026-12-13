@@ -247,19 +247,19 @@ int main(int argc, char **argv)
 	v.on_play([&played](const QByteArray &root, const QString &) { played = root; });
 	CHECK(v.refresh()
 	              && v.rows() == QStringList({ "December 2025 (1) | ",
-	                                           "  2025-12-31 23:59 |  |  | 33.8650° S, 70.6500° W | on 1 host(s)",
+	                                           "  2025-12-31 23:59 |  |  | 33.8650° S, 70.6500° W | on 1 host",
 	                                           "July 2023 (4) | ",
-	                                           "  2023-07-21 09:00 |  | 1920 × 1080, 0:12 video |  | on 1 host(s)",
+	                                           "  2023-07-21 09:00 |  | 1920 × 1080, 0:12 video |  | on 1 host",
 	                                           "  2023-07-20 10:00 |  |  |  | here",
 	                                           "  2023-07-14 21:45 | Canon EOS 5D | 16 × 12 | 67.8560° N, 20.2250° E | here",
-	                                           "  2023-07-02 08:00 | OnePlus |  |  | on 1 host(s)",
-	                                           "When unknown (2) | ", "  scan.png |  |  |  | on 1 host(s)",
+	                                           "  2023-07-02 08:00 | OnePlus |  |  | on 1 host",
+	                                           "When unknown (2) | ", "  scan.png |  |  |  | on 1 host",
 	                                           "  big.jpg |  |  |  | here" }),
 	      "the photographs were not listed by month newest first, with camera, size and place");
 	if (failures)
 		for (const QString &r : v.rows())
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
-	CHECK(v.status() == "6 photograph(s) and 1 video(s).", "the count was not said");
+	CHECK(v.status() == "6 photographs and 1 video.", "the count was not said");
 
 	/* THUMBNAILS, sec 1455: the three held here read -- jhead's showing the
 	 * camera's own thumbnail; Pillow's, which has none, its picture decoded
@@ -296,7 +296,7 @@ int main(int argc, char **argv)
 	      "a video was read to be shown, or not handed to the host's player");
 
 	v.set_find("oneplus");
-	CHECK(v.rows() == QStringList({ "July 2023 (4) | ", "  2023-07-02 08:00 | OnePlus |  |  | on 1 host(s)" })
+	CHECK(v.rows() == QStringList({ "July 2023 (4) | ", "  2023-07-02 08:00 | OnePlus |  |  | on 1 host" })
 	              && v.status() == "1 of 7 shown.",
 	      "a photograph was not found by its camera, in another case");
 	v.set_find("");
@@ -314,7 +314,7 @@ int main(int argc, char **argv)
 	duplicated = 1;
 	CHECK(v.refresh() && v.rows().size() == 10 && v.status().endsWith(". 1 more copy is in the library's duplicates."),
 	      "a copy another trumps was listed again beside the photograph, or not said to be elsewhere");
-	CHECK(v.status().startsWith("6 photograph(s) and 1 video(s)."), "the copy left out was counted among those shown");
+	CHECK(v.status().startsWith("6 photographs and 1 video."), "the copy left out was counted among those shown");
 	if (failures)
 		fprintf(stderr, "    status: %s\n", v.status().toUtf8().constData());
 	duplicated = 0;
@@ -332,7 +332,7 @@ int main(int argc, char **argv)
 	v.set_date(QDateTime(QDate(2001, 5, 6), QTime(7, 8, 9)));
 	tag_lines = 0;
 	CHECK(v.save_date() && tag_lines == 1 && !v.date_open() && v.rows().value(8) == "May 2001 (1) | "
-	              && v.rows().value(9) == "  2001-05-06 07:08 |  |  |  | on 1 host(s)"
+	              && v.rows().value(9) == "  2001-05-06 07:08 |  |  |  | on 1 host"
 	              && v.status() == "Taken 2001-05-06 07:08, as every device lists it now.",
 	      "a time taken given was not the person's word, listed in its month");
 	if (failures)

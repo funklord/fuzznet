@@ -170,7 +170,7 @@ int main(int argc, char **argv)
 	              && v.keeping_up().endsWith(" Growing: peers 40 (mean 30)."),
 	      "falling behind was not said with fuzznet's advice and the queue that grows");
 	behind = 0;
-	CHECK(v.ask_outside() && v.status().contains("Asked 3 host(s)"), "asking again outside was not said");
+	CHECK(v.ask_outside() && v.status().contains("Asked 3 hosts"), "asking again outside was not said");
 	CHECK(v.look_here() && v.status().contains("Asked on this network"), "looking here was not said");
 
 	alone = 1;

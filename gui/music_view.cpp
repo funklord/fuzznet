@@ -1,5 +1,6 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
+#include "count_words.h"
 #include "enter_key.h"
 #include "phone_layout.h"
 #include "plain_label.h"
@@ -413,7 +414,7 @@ bool fzn_music_view::save_details()
 	}
 	m_edit->hide();
 	refresh();
-	m_status->setText(given ? tr("Your word on %n detail(s) kept; every device lists the track so.", nullptr, given)
+	m_status->setText(given ? tr("Your word on %1 kept; every device lists the track so.").arg(fzn_count_words(given, "detail", "details"))
 	                        : tr("Nothing was changed."));
 	return true;
 }
@@ -649,8 +650,8 @@ void fzn_music_view::rebuild()
 			t->setText(2, length_words(e->duration_ms));
 			t->setText(3, bpm > 0 ? QString::number(bpm, 'f', bpm == (int)bpm ? 0 : 1) : QString());
 			t->setText(4, words(e->key));
-			t->setText(5, e->held_here ? (others ? tr("here, and on %1 other host(s)").arg(others) : tr("here"))
-			              : others   ? tr("on %1 host(s)").arg(others)
+			t->setText(5, e->held_here ? (others ? tr("here, and on %1").arg(fzn_count_words(others, "other host", "other hosts")) : tr("here"))
+			              : others   ? tr("on %1").arg(fzn_count_words(others, "host", "hosts"))
 			                         : tr("nowhere seen"));
 			t->setData(0, ROLE_ROOT, QByteArray((const char *)e->root, 32));
 			t->setData(0, ROLE_HERE, (bool)e->held_here);
@@ -684,7 +685,7 @@ void fzn_music_view::rebuild()
 		if (folded.contains(m_tree->topLevelItem(i)->text(0) + QLatin1Char('\x1f') + m_tree->topLevelItem(i)->text(1)))
 			m_tree->topLevelItem(i)->setExpanded(false);
 	/* WHAT WAS LEFT OUT, said quietly and where to find it (sec 1704). */
-	m_status->setText((m_music.size() ? tr("%n piece(s) of music.", nullptr, (int)m_music.size())
+	m_status->setText((m_music.size() ? tr("%1 of music.").arg(fzn_count_words(m_music.size(), "piece", "pieces"))
 	                                  : tr("No music is catalogued yet. \"Read the tags\" reads what files say of "
 	                                       "themselves."))
 	                  + (m_left_out == 1   ? tr(" 1 more copy is in the library's duplicates.")
@@ -825,8 +826,8 @@ int fzn_music_view::read_tags()
 		from = next;
 	} while (from < total && ++pages < 100000);
 	refresh();
-	m_status->setText(learned ? tr("Read %1 file(s); %2 name(s) learned.").arg(total).arg(learned)
-	                          : tr("Read %1 file(s); nothing new.").arg(total));
+	m_status->setText(learned ? tr("Read %1; %2 learned.").arg(fzn_count_words(total, "file", "files"), fzn_count_words(learned, "name", "names"))
+	                          : tr("Read %1; nothing new.").arg(fzn_count_words(total, "file", "files")));
 	return (int)learned;
 }
 
@@ -845,7 +846,7 @@ int fzn_music_view::hear()
 			break;
 		from = next;
 	} while (from < total && ++pages < 100000);
-	m_status->setText(waiting ? tr("%1 tune(s) to be heard; their tempo and key show as each is.").arg(waiting)
+	m_status->setText(waiting ? tr("%1 to be heard; their tempo and key show as each is.").arg(fzn_count_words(waiting, "tune", "tunes"))
 	                          : tr("Every tune held here has been heard."));
 	return (int)waiting;
 }

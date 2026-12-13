@@ -1,5 +1,6 @@
 /* Choosing a sticker, and keeping packs: gui/sticker_picker_view.h, sec 1141. */
 #include "sticker_picker_view.h"
+#include "count_words.h"
 #include "enter_key.h"
 #include "staged_file.h"
 #include "plain_label.h"
@@ -582,7 +583,7 @@ bool fzn_sticker_picker_view::ask_words(int limit, QString *words)
 		if (auto *box = qobject_cast<QBoxLayout *>(layout()))
 			box->addWidget(m_words_row);
 	}
-	m_words_said->setText(tr("What it says, up to %n character(s)", nullptr, limit));
+	m_words_said->setText(tr("What it says, up to %1").arg(fzn_count_words(limit, "character", "characters")));
 	m_words_edit->setMaxLength(limit);
 	m_words_edit->clear();
 	m_words_row->show();
