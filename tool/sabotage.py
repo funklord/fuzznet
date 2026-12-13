@@ -25823,14 +25823,14 @@ SABOTAGES = [
 	(
 		"group-typing-off-sends",
 		"node/daemon.c",
-		"\tif (!typing_sends(g.id))\n\t\treturn (size_t)snprintf(reply, cap, \"ok off\\n\");\n",
+		"\tif (!typing_sends(g->id))\n\t\treturn (size_t)snprintf(reply, cap, \"ok off\\n\");\n",
 		"",
 		"live_group_typing e only: message/typing off tells the group all the same -- sec 1796",
 	),
 	(
 		"group-typing-past-bound",
 		"node/daemon.c",
-		"\tif (g.n_members > group_typing_members_max())\n\t\treturn (size_t)snprintf(reply, cap, \"ok large\\n\");\n",
+		"\tif (g->n_members > group_typing_members_max())\n\t\treturn (size_t)snprintf(reply, cap, \"ok large\\n\");\n",
 		"",
 		"live_group_typing f only: a group past the holder's 50 is told typing -- sec 1796",
 	),

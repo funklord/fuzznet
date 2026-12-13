@@ -554,6 +554,17 @@ static size_t revocations_skipped, routing_left_out;
 static const fzn_replay_window_t *alarm_replay;
 /* THE SAME WINDOW, grown before it fills (replay_room). */
 static fzn_replay_window_t *replay_window;
+
+/* A GROUP'S ROOM, allocated at its function's first call and kept (sec
+ * 1826): fzn_group_t is 7 MiB, and a static one in each of fourteen
+ * functions here made the daemon's statics too large to start where memory
+ * is smaller. NULL when there is no memory, which each caller refuses. */
+static inline fzn_group_t *group_room(fzn_group_t **room)
+{
+	if (!*room)
+		*room = calloc(1, sizeof(**room));
+	return *room;
+}
 static const fzn_revocation_store_t *alarm_revoked;
 static fzn_revocation_store_t contact_revoked; /* defined with the contacts below */
 /* AND THE STORES' OWN CHECKS FAILING, each cleared by the next that succeeds:
@@ -7598,14 +7609,18 @@ static fzn_node_admin_t *running_admin;
 #ifdef FZN_RECORD_STORE_FILE_ON
 static int contact_stands(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 {
-	static fzn_group_t held;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *held_room;
+	fzn_group_t *const held = group_room(&held_room);
+	if (!held)
+		return fzn_node_admin_contact_stands((const fzn_node_admin_t *)ctx, contact);
 
 	/* A GROUP HELD STANDS, sec 629: its conversation is keyed by its id,
 	 * which no contact list holds, and its lines go by the group's own
 	 * way rather than a contact's. */
 	return fzn_node_admin_contact_stands((const fzn_node_admin_t *)ctx, contact)
 	       || (node_apply.store
-	           && fzn_group_log_get(node_apply.store, contact, &held) == FZN_GROUP_LOG_OK);
+	           && fzn_group_log_get(node_apply.store, contact, held) == FZN_GROUP_LOG_OK);
 }
 
 static int contact_removed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
@@ -17564,25 +17579,29 @@ static uint32_t group_removal_end(const uint8_t *id, const fzn_group_t *g, const
 static size_t group_acts_from(const uint8_t *id, const uint8_t *asked, uint8_t *reply,
                               size_t at, size_t cap, size_t *count, uint32_t until)
 {
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static uint8_t act[FZN_GROUP_ACT_MAX];
 	static fzn_group_act_t a;
 	uint8_t hash[32];
 	uint32_t from = 0, s;
 	size_t n = 0;
+	if (!g)
+		return at;
 
-	if (fzn_group_log_get(node_apply.store, id, &g) != FZN_GROUP_LOG_OK)
+	if (fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK)
 		return at;
 	if (asked) {
 		uint32_t seq = fzn_get_be32(asked + FZN_GROUP_ID_LEN);
 		const uint8_t *head = asked + FZN_GROUP_ID_LEN + 4u;
 
-		if (seq == g.seq && memcmp(head, g.head, 32u) == 0)
+		if (seq == g->seq && memcmp(head, g->head, 32u) == 0)
 			return at;
 		/* ON THIS LOG, the acts after it; off it, all but the create act,
 		 * so the asker meets the fork where it starts. */
 		from = 1u;
-		if (seq >= 1u && seq <= g.seq
+		if (seq >= 1u && seq <= g->seq
 		    && fzn_group_log_act(&node_groups.log, id, seq - 1u, act, sizeof(act), &n)
 		               == FZN_GROUP_LOG_OK
 		    && fzn_group_act_decode(act, n, &a) == FZN_GROUP_ACT_OK
@@ -17590,7 +17609,7 @@ static size_t group_acts_from(const uint8_t *id, const uint8_t *asked, uint8_t *
 		    && memcmp(hash, head, 32u) == 0)
 			from = seq;
 	}
-	for (s = from; s < g.seq && (!until || s < until); s++) {
+	for (s = from; s < g->seq && (!until || s < until); s++) {
 		if (fzn_group_log_act(&node_groups.log, id, s, act, sizeof(act), &n) != FZN_GROUP_LOG_OK
 		    || at + 2u + n > cap)
 			break;
@@ -17613,11 +17632,15 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 {
 	static fzn_group_held_t ids_room;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	uint8_t owner[FZN_PUBKEY_LEN];
 	size_t n = 0, i, k, entries, at = 4u, count = 0;
 	size_t cap = reply_cap < FZND_PULL_REPLY_MAX ? reply_cap : FZND_PULL_REPLY_MAX;
 	int own;
+	if (!g)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group");
 
 	if (request_len < 3u
 	    || request_len != 3u + (size_t)request[2] * FZND_GROUP_ENTRY_LEN || request[2] > FZND_GROUP_SYNC_MAX)
@@ -17643,21 +17666,21 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 		const uint8_t *asked = NULL;
 		uint32_t until = 0;
 
-		if (fzn_group_log_get(node_apply.store, ids[i], &g) != FZN_GROUP_LOG_OK)
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK)
 			continue;
 		/* A REMOVED MEMBER IS TOLD ITS REMOVAL, sec 649, and nothing after
 		 * it: the acts up to the last that removed it, so its host stops
 		 * holding itself a member. Anyone else not in the group, nothing. */
-		if (!own && !fzn_group_is_member(&g, owner)
-		    && !(until = group_removal_end(ids[i], &g, owner)))
+		if (!own && !fzn_group_is_member(g, owner)
+		    && !(until = group_removal_end(ids[i], g, owner)))
 			continue;
 		for (k = 0; k < entries && !asked; k++)
 			if (memcmp(request + 3u + k * FZND_GROUP_ENTRY_LEN, ids[i], FZN_GROUP_ID_LEN) == 0)
 				asked = request + 3u + k * FZND_GROUP_ENTRY_LEN;
 		/* THE ASKER AHEAD, or forked from here: asked back soon (sec 1004). */
-		if (asked && (fzn_get_be32(asked + FZN_GROUP_ID_LEN) > g.seq
-		              || (fzn_get_be32(asked + FZN_GROUP_ID_LEN) == g.seq
-		                  && memcmp(asked + FZN_GROUP_ID_LEN + 4u, g.head, 32u) != 0)))
+		if (asked && (fzn_get_be32(asked + FZN_GROUP_ID_LEN) > g->seq
+		              || (fzn_get_be32(asked + FZN_GROUP_ID_LEN) == g->seq
+		                  && memcmp(asked + FZN_GROUP_ID_LEN + 4u, g->head, 32u) != 0)))
 			news_round_due = 1;
 		at = group_acts_from(ids[i], asked, reply, at, cap, &count, until);
 	}
@@ -17692,18 +17715,27 @@ static void group_named(const uint8_t *id)
 static size_t group_sync_request(const uint8_t (*ids)[FZN_GROUP_ID_LEN], size_t n, size_t *i,
                                  const uint8_t *owner, int own, uint8_t *request)
 {
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	size_t entries = 0;
+	if (!g) {
+		*i = n;
+		request[0] = FZN_CMD_GROUPS;
+		request[1] = FZN_SUBCMD_GROUPS_SYNC;
+		request[2] = 0;
+		return 3u;
+	}
 
 	for (; *i < n && entries < FZND_GROUP_SYNC_MAX; (*i)++) {
 		uint8_t *e = request + 3u + entries * FZND_GROUP_ENTRY_LEN;
 
-		if (fzn_group_log_get(node_apply.store, ids[*i], &g) != FZN_GROUP_LOG_OK
-		    || (!own && !fzn_group_is_member(&g, owner)))
+		if (fzn_group_log_get(node_apply.store, ids[*i], g) != FZN_GROUP_LOG_OK
+		    || (!own && !fzn_group_is_member(g, owner)))
 			continue;
-		memcpy(e, g.id, FZN_GROUP_ID_LEN);
-		fzn_put_be32(e + FZN_GROUP_ID_LEN, g.seq);
-		memcpy(e + FZN_GROUP_ID_LEN + 4u, g.head, 32u);
+		memcpy(e, g->id, FZN_GROUP_ID_LEN);
+		fzn_put_be32(e + FZN_GROUP_ID_LEN, g->seq);
+		memcpy(e + FZN_GROUP_ID_LEN + 4u, g->head, 32u);
 		entries++;
 	}
 	request[0] = FZN_CMD_GROUPS;
@@ -17937,23 +17969,27 @@ static size_t group_typing_words_say(const uint8_t *group, const uint8_t *except
 static size_t group_typing_remote(const uint8_t *sender, const uint8_t *request, size_t request_len,
                                   uint8_t *reply, size_t reply_cap)
 {
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	uint8_t group[FZN_GROUP_ID_LEN], owner[FZN_PUBKEY_LEN];
 	const uint8_t *words = NULL;
 	size_t n = 0, i, len;
 	int own;
+	if (!g)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group");
 
 	if (!fzn_group_typing_read(request, request_len, group, &words, &n))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "a group's typing");
 	if (!node_apply.store || !contact_hash_ops || !contact_aead_ops
 	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner))
-	    || fzn_group_log_get(node_apply.store, group, &g) != FZN_GROUP_LOG_OK
-	    || (!own && !fzn_group_is_member(&g, owner)))
+	    || fzn_group_log_get(node_apply.store, group, g) != FZN_GROUP_LOG_OK
+	    || (!own && !fzn_group_is_member(g, owner)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "typing only to members");
-	if (g.n_members > group_typing_members_max())
+	if (g->n_members > group_typing_members_max())
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_UNSUPPORTED, "a group this large is not told typing");
 	for (i = 0; i < n; i++)
-		(void)group_typing_hear(&g, words + i * FZN_GROUP_TYPING_WORD_LEN);
+		(void)group_typing_hear(g, words + i * FZN_GROUP_TYPING_WORD_LEN);
 	len = group_typing_words_say(group, sender, reply, reply_cap < FZND_PULL_REPLY_MAX ? reply_cap : FZND_PULL_REPLY_MAX);
 	return len ? len : fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the words did not fit");
 }
@@ -17961,23 +17997,29 @@ static size_t group_typing_remote(const uint8_t *sender, const uint8_t *request,
 /* A GROUPS TYPING ANSWER taken. */
 static void group_typing_answer(const uint8_t *reply, size_t len)
 {
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	uint8_t group[FZN_GROUP_ID_LEN];
 	const uint8_t *words = NULL;
 	size_t n = 0, i;
+	if (!g)
+		return;
 
 	if (!fzn_group_typing_read(reply, len, group, &words, &n)
-	    || fzn_group_log_get(node_apply.store, group, &g) != FZN_GROUP_LOG_OK)
+	    || fzn_group_log_get(node_apply.store, group, g) != FZN_GROUP_LOG_OK)
 		return;
 	for (i = 0; i < n; i++)
-		(void)group_typing_hear(&g, words + i * FZN_GROUP_TYPING_WORD_LEN);
+		(void)group_typing_hear(g, words + i * FZN_GROUP_TYPING_WORD_LEN);
 }
 
 static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
                                  size_t request_len, uint8_t *reply, size_t reply_cap)
 {
 	static fzn_group_line_head_t heads[FZN_GROUP_HOSTS_MAX];
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static uint8_t line[FZN_GROUP_LINE_MAX];
 	fzn_group_lines_range_t range;
 	uint8_t owner[FZN_PUBKEY_LEN];
@@ -17985,6 +18027,8 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	size_t n = 0, i, k, at = 4u, count = 0, len = 0, entries;
 	size_t cap = reply_cap < FZND_PULL_REPLY_MAX ? reply_cap : FZND_PULL_REPLY_MAX;
 	int own;
+	if (!g)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group");
 
 	_Static_assert(FZN_GROUP_LINES_PAGE_MAX <= 255u, "a page's count is one byte");
 	if (request_len < FZND_LINES_SYNC_HEAD
@@ -18004,12 +18048,12 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	 * contact's host is answered. */
 	if (!group_lines.store
 	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner))
-	    || fzn_group_log_get(node_apply.store, request + 2, &g) != FZN_GROUP_LOG_OK
-	    || (!own && !fzn_group_is_member(&g, owner)))
+	    || fzn_group_log_get(node_apply.store, request + 2, g) != FZN_GROUP_LOG_OK
+	    || (!own && !fzn_group_is_member(g, owner)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "lines only to members");
-	group_water_note(&g, sender, named, entries, &range);
+	group_water_note(g, sender, named, entries, &range);
 	if (cap < 4u
-	    || fzn_group_lines_heads(&group_lines, g.id, heads, FZN_GROUP_HOSTS_MAX, &n)
+	    || fzn_group_lines_heads(&group_lines, g->id, heads, FZN_GROUP_HOSTS_MAX, &n)
 	               != FZN_GROUP_LINES_OK)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the lines did not read");
 	fzn_group_lines_sort(heads, n);
@@ -18033,7 +18077,7 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 		if (from < heads[i].base)
 			from = heads[i].base;
 		for (s = from + 1u; s <= heads[i].have; s++) {
-			if (fzn_group_lines_get(&group_lines, g.id, heads[i].host, s, line, sizeof(line), &len)
+			if (fzn_group_lines_get(&group_lines, g->id, heads[i].host, s, line, sizeof(line), &len)
 			            != FZN_GROUP_LINES_OK
 			    || at + 6u + len > cap)
 				break;
@@ -18047,7 +18091,7 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	/* TYPING HELD HERE for the group, sec 1796: one byte after the lines,
 	 * so the asker asks for it. An asker before it reads the lines its
 	 * count names and nothing after. */
-	if (at < cap && fzn_group_typing_words(&group_typing, g.id, sender, wall_ms(), NULL, 1u))
+	if (at < cap && fzn_group_typing_words(&group_typing, g->id, sender, wall_ms(), NULL, 1u))
 		reply[at++] = 1u;
 	reply[0] = FZN_CMD_GROUPS;
 	reply[1] = FZN_SUBCMD_GROUPS_LINES;
@@ -18666,10 +18710,14 @@ static void member_targets_build(uint64_t now)
 {
 	static fzn_group_held_t ids_room;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static fzn_contact_device_t own, d;
 	size_t n = 0, i, k, paired = 0, askable = 0, t;
 	const char *why;
+	if (!g)
+		return;
 
 	for (i = 0; i < ngroup_shares_in; i++) {
 		if (group_shares_in[i].pt.fd >= 0)
@@ -18693,18 +18741,18 @@ static void member_targets_build(uint64_t now)
 		member_from = member_next;
 	}
 	for (i = 0; i < n; i++) {
-		if (fzn_group_log_get(node_apply.store, ids[i], &g) != FZN_GROUP_LOG_OK
-		    || !fzn_group_is_member(&g, own.owner))
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK
+		    || !fzn_group_is_member(g, own.owner))
 			continue;
-		for (k = 0; k < g.n_hosts; k++) {
-			const fzn_group_host_t *h = &g.hosts[k];
+		for (k = 0; k < g->n_hosts; k++) {
+			const fzn_group_host_t *h = &g->hosts[k];
 			struct member_host *m;
 			char seen[FZN_UDP_HOST_MAX];
 			uint16_t seen_port = 0;
 			int r, heard;
 
 			if (memcmp(h->owner, own.owner, FZN_PUBKEY_LEN) == 0
-			    || !fzn_group_is_member(&g, h->owner) || !group_host_device(&g, h, &d))
+			    || !fzn_group_is_member(g, h->owner) || !group_host_device(g, h, &d))
 				continue;
 			/* A HOST ITS OWNER'S ESTATE REVOKED, as a contact's device is
 			 * judged (secs 776, 781): neither paired nor asked, and un-paired
@@ -18927,10 +18975,14 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 {
 	static fzn_group_held_t ids_room;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static fzn_contact_device_t own;
 	uint8_t (*done)[FZN_PUBKEY_LEN] = lines_done;
 	size_t n = 0, i, j, k, ndone, len;
+	if (!g)
+		return;
 
 	n_lines_groups = lines_sealed = lines_taken = n_lines_talks = 0;
 	lines_on = 0;
@@ -18952,14 +19004,14 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 		size_t gi;
 		struct lines_talk *lt;
 
-		if (fzn_group_log_get(node_apply.store, ids[i], &g) != FZN_GROUP_LOG_OK
-		    || !fzn_group_is_member(&g, own.owner))
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK
+		    || !fzn_group_is_member(g, own.owner))
 			continue;
-		lines_sealed += group_seal_own(&g, &own);
-		if (!group_carried_here(g.id))
+		lines_sealed += group_seal_own(g, &own);
+		if (!group_carried_here(g->id))
 			continue;
 		gi = n_lines_groups;
-		memcpy(lines_groups[n_lines_groups++], g.id, FZN_GROUP_ID_LEN);
+		memcpy(lines_groups[n_lines_groups++], g->id, FZN_GROUP_ID_LEN);
 		for (j = 0; j < npulls; j++)
 			if (!silent_peer(&pulls[j]) && peer_in_estate(&pulls[j])
 			    && (lt = lines_talk_for(&pulls[j], 1)) != NULL)
@@ -18969,7 +19021,7 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 
 			for (k = 0; k < ndone && memcmp(done[k], ct->contact, FZN_PUBKEY_LEN) != 0; k++)
 				;
-			if (k < ndone || ct->down || ct->pt.fd < 0 || !fzn_group_is_member(&g, ct->contact))
+			if (k < ndone || ct->down || ct->pt.fd < 0 || !fzn_group_is_member(g, ct->contact))
 				continue;
 			if ((lt = lines_talk_for(&ct->pt, 0)) != NULL)
 				(void)lines_add(lt, gi);
@@ -18981,7 +19033,7 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 		for (j = 0; j < ngroup_shares_in; j++) {
 			struct share_target *sh = &group_shares_in[j];
 
-			if (sh->pt.fd < 0 || !fzn_group_is_member(&g, sh->sharer))
+			if (sh->pt.fd < 0 || !fzn_group_is_member(g, sh->sharer))
 				continue;
 			if ((lt = lines_talk_for(&sh->pt, 0)) != NULL)
 				(void)lines_add(lt, gi);
@@ -19039,16 +19091,20 @@ static size_t group_reissue(const fzn_group_t *g, const fzn_contact_device_t *ow
 /* THE LINES PASS'S END: each group's lines filed, and said. */
 static void group_lines_settle(void)
 {
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static fzn_contact_device_t own;
 	size_t i, filed = 0;
+	if (!g)
+		return;
 
 	if (!lines_on || !groups_signer(NULL, &own))
 		return;
 	for (i = 0; i < n_lines_groups; i++)
-		if (fzn_group_log_get(node_apply.store, lines_groups[i], &g) == FZN_GROUP_LOG_OK) {
-			filed += group_file(&g, &own);
-			(void)group_reissue(&g, &own);
+		if (fzn_group_log_get(node_apply.store, lines_groups[i], g) == FZN_GROUP_LOG_OK) {
+			filed += group_file(g, &own);
+			(void)group_reissue(g, &own);
 		}
 	if (lines_sealed || lines_taken || filed)
 		say(FZN_ENTRY_INFO, "node/groups", "lines pass: %zu sealed, %zu taken, %zu filed",
@@ -19066,19 +19122,23 @@ static int group_seal_due;
 static void group_seal_written(void)
 {
 	static fzn_group_held_t ids_room;
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static fzn_contact_device_t own;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
 	size_t n = 0, i, sealed = 0;
+	if (!g)
+		return;
 
 	group_seal_due = 0;
 	if (!group_lines.store || !contact_hash_ops || !contact_aead_ops || !contact_rng_ops
 	    || !node_apply.store || !groups_signer(NULL, &own) || !groups_held(&ids_room, &ids, &n))
 		return;
 	for (i = 0; i < n; i++)
-		if (fzn_group_log_get(node_apply.store, ids[i], &g) == FZN_GROUP_LOG_OK
-		    && fzn_group_is_member(&g, own.owner))
-			sealed += group_seal_own(&g, &own);
+		if (fzn_group_log_get(node_apply.store, ids[i], g) == FZN_GROUP_LOG_OK
+		    && fzn_group_is_member(g, own.owner))
+			sealed += group_seal_own(g, &own);
 	if (sealed) {
 		say(FZN_ENTRY_DEBUG, "node/groups", "%zu line(s) of this host's sealed as written",
 		    sealed);
@@ -20121,9 +20181,13 @@ static void follow_positions(uint64_t now)
  * hosts, or this user's own -- each asked once. */
 static void streams_start(struct pull_target *pulls, size_t npulls, uint64_t now)
 {
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static const uint8_t zero[FZN_PUBKEY_LEN];
 	size_t f, i;
+	if (!g)
+		return;
 
 	n_host_talks = host_talks_begun = 0;
 	streams_asked = streams_taken = 0;
@@ -20142,9 +20206,9 @@ static void streams_start(struct pull_target *pulls, size_t npulls, uint64_t now
 			continue;
 		}
 		if (stream_fetches[f].group
-		    && fzn_group_log_get(node_apply.store, stream_fetches[f].who, &g) == FZN_GROUP_LOG_OK) {
+		    && fzn_group_log_get(node_apply.store, stream_fetches[f].who, g) == FZN_GROUP_LOG_OK) {
 			for (i = 0; i < ngroup_shares_in; i++)
-				if (fzn_group_is_member(&g, group_shares_in[i].sharer)
+				if (fzn_group_is_member(g, group_shares_in[i].sharer)
 				    && group_shares_in[i].pt.fd >= 0)
 					host_add(&group_shares_in[i].pt, HOST_STREAMS, 0, f, now);
 			continue;
@@ -29316,7 +29380,9 @@ static void typing_sweep(void)
  * the line rounds carry; listed from it, this user's own left out. */
 static size_t typing_group_local(fzn_verb_t verb, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static fzn_group_line_t line;
 	static uint8_t word[FZN_GROUP_LINE_MAX];
 	uint8_t secret[FZN_GROUP_SECRET_LEN], (*who)[FZN_PUBKEY_LEN] = NULL;
@@ -29324,12 +29390,14 @@ static size_t typing_group_local(fzn_verb_t verb, const uint8_t *at, size_t left
 	const uint8_t *w;
 	size_t n, i, from = 0, total, len = 0;
 	int typing = 1, changed = 0;
+	if (!g)
+		return (size_t)snprintf(reply, cap, "error no memory for the group\n");
 
 	if (!next_word(&at, &left, &w, &n) || n < 2u
-	    || fzn_node_group_find(node_apply.store, (const char *)w + 1, n - 1u, g.id) != FZN_CONTACT_OK
-	    || fzn_group_log_get(node_apply.store, g.id, &g) != FZN_GROUP_LOG_OK)
+	    || fzn_node_group_find(node_apply.store, (const char *)w + 1, n - 1u, g->id) != FZN_CONTACT_OK
+	    || fzn_group_log_get(node_apply.store, g->id, g) != FZN_GROUP_LOG_OK)
 		return (size_t)snprintf(reply, cap, "error no such group\n");
-	if (!groups_signer(NULL, &own) || !fzn_group_is_member(&g, own.owner))
+	if (!groups_signer(NULL, &own) || !fzn_group_is_member(g, own.owner))
 		return (size_t)snprintf(reply, cap, "error this user is not in the group\n");
 	if (verb == FZN_VERB_LIST) {
 		if (next_word(&at, &left, &w, &n)) {
@@ -29342,10 +29410,10 @@ static size_t typing_group_local(fzn_verb_t verb, const uint8_t *at, size_t left
 			}
 		}
 		typing_sweep();
-		total = fzn_group_typing_who(&group_typing, g.id, own.owner, wall_ms(), NULL, 0u);
+		total = fzn_group_typing_who(&group_typing, g->id, own.owner, wall_ms(), NULL, 0u);
 		if (total && !(who = malloc(total * sizeof(*who))))
 			return (size_t)snprintf(reply, cap, "error out of memory\n");
-		(void)fzn_group_typing_who(&group_typing, g.id, own.owner, wall_ms(), who, total);
+		(void)fzn_group_typing_who(&group_typing, g->id, own.owner, wall_ms(), who, total);
 		n = (size_t)snprintf(reply, cap, "ok %zu %zu", total, from);
 		for (i = from; i < total && n + 1u + 2u * FZN_PUBKEY_LEN + 2u < cap; i++) {
 			reply[n++] = ' ';
@@ -29361,16 +29429,16 @@ static size_t typing_group_local(fzn_verb_t verb, const uint8_t *at, size_t left
 		typing = 0;
 	}
 	/* THE HOLDER'S BOUND: a group past it is neither told nor shown. */
-	if (g.n_members > group_typing_members_max())
+	if (g->n_members > group_typing_members_max())
 		return (size_t)snprintf(reply, cap, "ok large\n");
-	if (!typing_sends(g.id))
+	if (!typing_sends(g->id))
 		return (size_t)snprintf(reply, cap, "ok off\n");
 	if (!contact_hash_ops || !contact_aead_ops || !contact_rng_ops || !contact_id
-	    || !epoch_secret(&g, g.epoch, secret))
+	    || !epoch_secret(g, g->epoch, secret))
 		return (size_t)snprintf(reply, cap, "error the group's secret is not held here\n");
 	memset(&line, 0, sizeof(line));
-	memcpy(line.group, g.id, FZN_GROUP_ID_LEN);
-	line.epoch = g.epoch;
+	memcpy(line.group, g->id, FZN_GROUP_ID_LEN);
+	line.epoch = g->epoch;
 	memcpy(line.sender, own.owner, FZN_PUBKEY_LEN);
 	memcpy(line.host, contact_id->pubkey, FZN_PUBKEY_LEN);
 	line.stime = wall_ms();
@@ -30729,26 +30797,30 @@ static size_t search_ask_member(const uint8_t *member, fzn_reasm_t *table, const
                                 unsigned generation, size_t *slot, int *full)
 {
 	static fzn_group_held_t ids_room;
-	static fzn_group_t g;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
 	static fzn_contact_device_t own, d;
 	static uint8_t asked[FZN_GROUP_HOSTS_MAX][FZN_PUBKEY_LEN];
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
 	size_t n_ids = 0, i, k, j, n = 0, n_asked = 0, nowhere = 0;
 	const uint64_t now = wall_clock();
+	if (!g)
+		return 0;
 
 	if (!running_admin || !contact_id || !running_admin->state->config.has_share || !groups_signer(NULL, &own)
 	    || memcmp(member, own.owner, FZN_PUBKEY_LEN) == 0 || !groups_held(&ids_room, &ids, &n_ids))
 		return 0;
 	for (i = 0; i < n_ids && !*full; i++) {
-		if (fzn_group_log_get(node_apply.store, ids[i], &g) != FZN_GROUP_LOG_OK
-		    || !fzn_group_is_member(&g, own.owner) || !fzn_group_is_member(&g, member))
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK
+		    || !fzn_group_is_member(g, own.owner) || !fzn_group_is_member(g, member))
 			continue;
-		for (k = 0; k < g.n_hosts && !*full && n_asked < FZN_GROUP_HOSTS_MAX; k++) {
-			const fzn_group_host_t *h = &g.hosts[k];
+		for (k = 0; k < g->n_hosts && !*full && n_asked < FZN_GROUP_HOSTS_MAX; k++) {
+			const fzn_group_host_t *h = &g->hosts[k];
 			struct pull_target pt;
 			char host[FZN_NODE_RECEIVED_HOST_MAX + 1u];
 
-			if (memcmp(h->owner, member, FZN_PUBKEY_LEN) != 0 || !group_host_device(&g, h, &d)
+			if (memcmp(h->owner, member, FZN_PUBKEY_LEN) != 0 || !group_host_device(g, h, &d)
 			    || contact_device_revoked(&d))
 				continue;
 			for (j = 0; j < n_asked && memcmp(asked[j], h->key, FZN_PUBKEY_LEN) != 0; j++)

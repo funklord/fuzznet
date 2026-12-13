@@ -12,7 +12,7 @@
  * 1826): fzn_group_t is 7 MiB, and a static one each in a dozen functions
  * here made the daemon's statics too large to start where memory is
  * smaller. NULL when there is no memory, which each caller refuses. */
-static fzn_group_t *group_room(fzn_group_t **room)
+static inline fzn_group_t *group_room(fzn_group_t **room)
 {
 	if (!*room)
 		*room = calloc(1, sizeof(**room));

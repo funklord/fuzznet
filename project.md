@@ -91071,6 +91071,13 @@ the group model (sec 625), so it is a piece of work of its own.
   file's own are each allocated at their function's first call
   (`group_room`), the function refusing as it would a store that failed
   when there is no memory. Statics 526 -> 428 MiB (`size fuzznetd`).
+- **daemon.c's fourteen done** the same way (2026-12-14): 428 -> 329 MiB.
+  Next by size: notes.c (82 MiB), notes/sync.c (52), group_log.c (42).
+- **Open, found on the way: `live_group_typing` phase d is intermittent**
+  -- "C never read A's line within 30 s". At HEAD before this change it
+  failed 1 run in 5; with it, 3 in 6. The fault is older than the change;
+  whether the change makes it likelier is not settled by so few runs, and
+  why a line sometimes does not arrive is not yet looked into.
 
 **Hostup end to end on hull** (sec 1815), with hull 0.90-010's
 `(wake lan rtc)`: `tool/hull_hostup.py`, in `livecheck-hull`, boots a holder
