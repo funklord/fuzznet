@@ -90169,7 +90169,11 @@ holds through its own node, and the hold travels.
   `eth0`), and at power-off reads the guest's CMOS wake alarm. A hull guest
   powers off with `poweroff -f` (init is hull's agent), so that is the
   `--switch-off` there. Not yet in an installed hull; the test is built when
-  it is, as our tools are used installed.
+  it is, as our tools are used installed. hull 49d7279 (inbox 20261213T1855Z) takes the
+  same on the pc class -- a whole PC from a real system's image, so a copy
+  of a backup host like -03, powering off by its own init -- and wakes a
+  guest asleep in S3 by a magic packet, on a vm and a PC. The installed
+  hull (0.90-009, 15:09) predates both.
 - **The machine wakes itself for what is scheduled** (the holder asked
   whether a timer could wake it): the command runs with
   `FZN_HOSTUP_NEXT`, when the next hold on any peer of the machine starts,
@@ -90226,6 +90230,14 @@ now, and `fzn.hostup.wake.HOST` says it is needed, silent, and that
 nothing here wakes it. Measured: `live_hostup` phase g -- R says no more
 how it is woken, is held and silent, and A's alarm says so; sabotage
 `hostup-no-way-unsaid` caught by it.
+
+**An idle time nothing acts on is an alarm** (the holder, 2026-12-13: "The
+machine should normally turn itself off ... If not there should be an
+alarm"). `host/idle-off` set on a host whose fuzznetd was given no
+`--switch-off=` was a note in the log once and the machine stayed on for
+good. `fzn.hostup.no-switch-off` says so now -- unless another peer of the
+same machine has an idle time of its own and so, by its word, the command.
+`live_hostup` phase h; sabotage `idle-off-unacted-unsaid`.
 
 ## 1816. The estate's machines and peers as shared widgets: asked by raidcfgd, 2026-12-13 {#estate-widgets}
 

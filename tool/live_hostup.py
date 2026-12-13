@@ -10,6 +10,8 @@
     f  R, off by its own `host/idle-off`, raises no silence alarm
     g  R says no more how it is woken; held again and silent, the alarm on A
        says nothing there can wake it, where it was waited on in silence
+    h  A, given no --switch-off, is given an idle time: an alarm that it is
+       never switched off, cleared when the idle time is taken away
     c  R starts again with `host/idle-off` at its least, 60 s, and its
        `--switch-off=` command a file touched: while held it stays; let go on
        A, it runs the command once the idle time has passed and not before,
@@ -280,6 +282,16 @@ def main(argv):
 			       and "nothing%20here%20wakes%20it" in g,
 			       "no alarm saying nothing wakes R", 60.0)
 			print("livecheck: g: R held with no way to wake it was said so on A")
+
+			# h: an idle time on A, whose fuzznetd has no --switch-off: never
+			# switched off, said so; the idle time taken away, the alarm goes.
+			expect(socks["a"], "a", "set setting host host/idle-off 600", "ok")
+			polled("a", "list alarm", lambda g: ",fzn.hostup.no-switch-off,warning," in g,
+			       "no alarm for an idle time nothing acts on", 40.0)
+			expect(socks["a"], "a", "remove setting host host/idle-off", "ok")
+			polled("a", "list alarm", lambda g: "fzn.hostup.no-switch-off" not in g,
+			       "the alarm stood after the idle time went", 40.0)
+			print("livecheck: h: an idle time with no --switch-off was an alarm, gone with it")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

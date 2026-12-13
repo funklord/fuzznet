@@ -4197,6 +4197,9 @@ static const char *switch_off_command; /* --switch-off=COMMAND, this host's own 
 static fzn_node_idle_t node_idle;
 static pid_t switch_off_pid;
 static uint64_t switch_off_ran_ms; /* when --switch-off last ran, for its alarm */
+/* host/idle-off SET HERE with no --switch-off to act on it, and no other peer
+ * of this machine set to: the machine is never switched off (sec 1815). */
+static uint64_t idle_off_unacted_s;
 
 /* ALARMS, sec 1817: what is wrong here, said to the estate until it is not. */
 static fzn_node_alarms_t node_alarms;
@@ -8276,6 +8279,7 @@ static void hostup_idle(uint64_t now)
 	                          (const uint8_t *)"host/idle-off", 13u, value, &value_len, &rank))
 		for (j = 0; j < value_len && value[j] >= '0' && value[j] <= '9' && idle_s < 1000000000u; j++)
 			idle_s = idle_s * 10u + (uint64_t)(value[j] - '0');
+	idle_off_unacted_s = 0;
 	if (!idle_s)
 		return;
 	if (!switch_off_command) {
@@ -8285,6 +8289,17 @@ static void hostup_idle(uint64_t now)
 			    "switched off",
 			    (unsigned long long)idle_s);
 		told = 1;
+		/* AN ALARM, unless another peer of this machine has its own idle
+		 * time and so, by its word, the command to act on it. */
+		idle_off_unacted_s = idle_s;
+		if (siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
+			for (j = 0; j < count && idle_off_unacted_s; j++)
+				if (memcmp(hosts[j], node_hostup.self, FZN_PUBKEY_LEN) != 0
+				    && same_machine(hosts[j], node_hostup.self)
+				    && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],
+				                             (const uint8_t *)"host/idle-off", 13u, value, &value_len,
+				                             &rank))
+					idle_off_unacted_s = 0;
 		return;
 	}
 	if (!node_idle.caught_up && siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
@@ -8856,6 +8871,13 @@ static void hostup_alarms(uint64_t now)
 			                         "host %s is needed and has not answered %llu min of wakes", hex,
 			                         (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
 	}
+	/* AN IDLE TIME NOTHING ACTS ON: said, so a machine meant to go off when
+	 * idle is not left on for good without a word. */
+	if (idle_off_unacted_s)
+		fzn_node_alarms_pass_say("fzn.hostup.no-switch-off", FZN_NODE_ALARM_WARNING,
+		                         "host/idle-off is %llu s here, but this fuzznetd was given no "
+		                         "--switch-off=: the machine is never switched off",
+		                         (unsigned long long)idle_off_unacted_s);
 	/* STILL UP after switching itself off, and held by nothing since. */
 	if (switch_off_ran_ms && now > switch_off_ran_ms
 	    && now - switch_off_ran_ms >= FZN_TUNE("SWITCH_OFF_ALARM_MS", FZND_SWITCH_OFF_ALARM_MS, 86400000u)

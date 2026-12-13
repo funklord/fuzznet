@@ -22600,6 +22600,13 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"idle-off-unacted-unsaid",
+		"node/daemon.c",
+		"\t\tidle_off_unacted_s = idle_s;\n",
+		"",
+		"an idle time with no --switch-off to act on it leaves the machine on for good without a word -- sec 1815",
+	),
+	(
 		"hostup-no-way-unsaid",
 		"node/daemon.c",
 		"\t\t\tif (!w->first_ms)\n\t\t\t\tw->first_ms = now;\n\t\t\tw->no_way = 1;\n",
