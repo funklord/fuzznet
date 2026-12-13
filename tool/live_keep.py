@@ -288,6 +288,7 @@ def main(argv):
 					raise failed("j: the put was still running after 120 s")
 				time.sleep(0.05)
 			root = reply.split()[2][:64]
+			big_ref = reply.split()[2]
 			if not (seen_running and seen_job and seen_waiting and whole("a", root)):
 				raise failed("j: running %s, listed %s, one waiting %s, whole %s"
 				             % (seen_running, seen_job, seen_waiting, whole("a", root)))
@@ -332,6 +333,45 @@ def main(argv):
 			print("livecheck: j: A took 48 MiB in a step at a time by its id, a second waited first in line, "
 			      "listed as adding with one waiting; it ended whole, answered again; the second cancelled; "
 			      "its check at rest listed as checking")
+
+			# j2: A FETCH STOPPED BY HAND, sec 1810: B's jobs name the fetch's
+			# root ahead of its name, and `remove file ROOT` ends the fetch
+			# running -- refused before as "a transfer of it is running" --
+			# takes what arrived, and the want: it does not come back.
+			# B started again with one span out at once, as live_stream does:
+			# over loopback a wide window takes 48 MiB before a poll sees it.
+			os.environ["FZN_TUNE_FETCH_WINDOW"] = "1"
+			os.environ["FZN_TUNE_LEAVES_A_ROUND"] = "1024"
+			turn("b", "b-j2-slow")
+			del os.environ["FZN_TUNE_FETCH_WINDOW"], os.environ["FZN_TUNE_LEAVES_A_ROUND"]
+			if whole("b", root):
+				raise failed("j2: B held the file before it asked for it")
+			expect(socks["b"], "j2", "fetch file " + big_ref, "ok")
+			seen = None
+			until_at = time.monotonic() + 60.0
+			while seen is None:
+				jobs = urllib.parse.unquote(ask(socks["b"], "rrpc jobs").strip()[3:]).splitlines()
+				# RUNNING, some leaves in: the fetch then holds the file busy.
+				seen = next((l for l in jobs if l.startswith("fetching ") and (" root=%s " % root) in l
+				             and int(l.split(" ", 5)[1]) > 0), None)
+				if seen is None and whole("b", root):
+					raise failed("j2: B had the whole file before its fetch was seen running")
+				if time.monotonic() > until_at:
+					raise failed("j2: B's fetch was never among its jobs with its root: %r" % jobs)
+				time.sleep(0.02)
+			reply = ask(socks["b"], "remove file " + root).strip()
+			if reply != "ok":
+				raise failed("j2: removing the file being fetched answered %r" % reply)
+			for rnd in range(2):
+				for who in ("a", "b"):
+					turn(who, "%s-j2-%d" % (who, rnd))
+				time.sleep(3)
+			jobs = urllib.parse.unquote(ask(socks["b"], "rrpc jobs").strip()[3:]).splitlines()
+			if any((" root=%s " % root) in l for l in jobs) or ask(socks["b"], "get file " + root).startswith("ok "):
+				raise failed("j2: the fetch stopped came back: %r, %r"
+				             % (jobs, ask(socks["b"], "get file " + root).strip()))
+			print("livecheck: j2: B's fetch listed with its root, stopped running (%s of %s leaves) by "
+			      "removing the file, and not fetched again" % tuple(seen.split(" ", 5)[1:3]))
 
 			# k: A SIBLING SWITCHED OFF, SAID SO AT ONCE, sec 1710.
 			started.pop("a").stop()

@@ -23081,7 +23081,8 @@ static void keep_tick(void)
  * 1473), `fetching` (a file asked for, arriving), `removing` (copies
  * another trumps, waiting to go); DONE and TOTAL in UNIT
  * (`files`, `bytes` or `leaves`); SINCE the wall-clock second it began, 0
- * where not known; WHAT a person's words for it. Read from what the host
+ * where not known; WHAT a person's words for it -- a fetch's begun with
+ * `root=ROOT ` so a view can stop it (sec 1810). Read from what the host
  * already counts, so asking changes nothing; a GUI node asks each host of
  * the estate (`rrpc jobs at HOST`) and shows them together, quietly. */
 #define JOBS_FETCHING_MAX 32u
@@ -23115,11 +23116,10 @@ static void jobs_name(const uint8_t root[FZN_PUBKEY_LEN], char *out, size_t cap)
 
 static size_t jobs_said(char *out, size_t cap)
 {
-	static uint8_t (*roots)[FZN_BLOB_HASH_LEN];
-	static size_t roots_cap;
 	fzn_node_file_status_t st;
 	char name[FZN_NODE_CATALOG_VALUE_MAX + 1u];
-	size_t at = 0, held = 0, i, shown = 0;
+	char what[6u + 2u * FZN_BLOB_HASH_LEN + FZN_NODE_CATALOG_VALUE_MAX + 1u];
+	size_t at = 0, i, shown = 0;
 	int mode;
 
 	if (!contact_id)
@@ -23177,25 +23177,27 @@ static size_t jobs_said(char *out, size_t cap)
 		jobs_name(kept_copies.root, name, sizeof(name));
 		at = jobs_line(out, cap, at, "keeping", st.held, st.total, "leaves", kept_copies.since, name);
 	}
-	/* FETCHING: every other file asked for and arriving, the first few. */
-	if (fzn_node_files_list(&files, NULL, 0u, &held) == FZN_NODE_FILES_OK && held) {
-		if (held > roots_cap) {
-			uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(roots, held * sizeof(*more));
+	/* FETCHING: every other file asked for and arriving, the first few --
+	 * from the files WANTED, sec 1810. This walked the files held, which
+	 * lists only the whole, and skipped the whole: no fetch was ever said. */
+	{
+		static uint8_t want[JOBS_FETCHING_MAX + 1u][FZN_BLOB_HASH_LEN];
+		static uint64_t lengths[JOBS_FETCHING_MAX + 1u];
+		const size_t n_want = fzn_node_files_wanted(&files, want, lengths, JOBS_FETCHING_MAX + 1u);
 
-			if (more) {
-				roots = more;
-				roots_cap = held;
-			}
+		for (i = 0; i < n_want && i < JOBS_FETCHING_MAX + 1u && shown < JOBS_FETCHING_MAX; i++) {
+			if (fzn_node_files_status(&files, want[i], &st) != FZN_NODE_FILES_OK || st.whole
+			    || (kept_copies.fetching && !memcmp(want[i], kept_copies.root, FZN_PUBKEY_LEN)))
+				continue;
+			/* ITS ROOT AHEAD OF ITS NAME, sec 1810: what a view needs to
+			 * stop it, `remove file ROOT`. */
+			memcpy(what, "root=", 5u);
+			hex_of(want[i], FZN_BLOB_HASH_LEN, what + 5u);
+			what[5u + 2u * FZN_BLOB_HASH_LEN] = ' ';
+			jobs_name(want[i], what + 6u + 2u * FZN_BLOB_HASH_LEN, sizeof(what) - 6u - 2u * FZN_BLOB_HASH_LEN);
+			at = jobs_line(out, cap, at, "fetching", st.held, st.total, "leaves", 0u, what);
+			shown++;
 		}
-		if (roots_cap && fzn_node_files_list(&files, roots, roots_cap, &held) == FZN_NODE_FILES_OK)
-			for (i = 0; i < held && i < roots_cap && shown < JOBS_FETCHING_MAX; i++) {
-				if (fzn_node_files_status(&files, roots[i], &st) != FZN_NODE_FILES_OK || st.whole || !st.wanted
-				    || (kept_copies.fetching && !memcmp(roots[i], kept_copies.root, FZN_PUBKEY_LEN)))
-					continue;
-				jobs_name(roots[i], name, sizeof(name));
-				at = jobs_line(out, cap, at, "fetching", st.held, st.total, "leaves", 0u, name);
-				shown++;
-			}
 	}
 	/* REMOVING: copies another trumps, held here, waiting for the pass. */
 	mode = duplicates_mode();
@@ -23293,6 +23295,10 @@ static int share_kind(const uint8_t grantee[FZN_PUBKEY_LEN], char name[FZN_CONTA
 	name[0] = '\0';
 	return 1;
 }
+
+#ifdef FZN_SPOOL_FILE_ON
+static void fetch_stop_for(const uint8_t root[FZN_BLOB_HASH_LEN]);
+#endif
 
 static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
                                char *reply, size_t reply_cap)
@@ -23489,6 +23495,12 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 		                                                         : unhex_n(w, w_len, which, sizeof(which));
 		const int fresh = named && files_on && fzn_node_files_status(&files, which, &before) != FZN_NODE_FILES_OK;
 
+#ifdef FZN_SPOOL_FILE_ON
+		/* A FETCH STOPPED BY HAND, sec 1810: the removal ends a fetch of
+		 * the file first, which holds it busy while it runs. */
+		if (named && request->parsed == FZN_VERB_REMOVE)
+			fetch_stop_for(which);
+#endif
 		n = fzn_node_files_local(ctx, origin, &req, reply, reply_cap);
 		if (named && n >= 2u && reply[0] == 'o' && reply[1] == 'k') {
 			if (request->parsed == FZN_VERB_FETCH && left >= 4u && !memcmp(at, " at ", 4u)) {
@@ -30874,6 +30886,26 @@ static void fetch_close_links(void)
 		fetch_legs[i].fd = -1;
 	}
 	fetch_n_legs = 0;
+}
+
+/* A FETCH STOPPED BY HAND, sec 1810: `remove file ROOT` of the file the
+ * fetch is on. The fetch holds its file busy for as long as it runs, so the
+ * removal was refused with "a transfer of it is running" -- at the one
+ * moment a person asks it, a fetch they want stopped. Ended here, its asks
+ * cancelled, the removal then takes the file and its want; what arrived
+ * goes with it. */
+static void fetch_stop_for(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	uint64_t placed = 0;
+	size_t holders = 0;
+
+	if (!fetch_active || memcmp(fetching.root, root, FZN_BLOB_HASH_LEN) != 0)
+		return;
+	fetch_close_links();
+	(void)fzn_node_files_fetching_end(&fetching, &placed, &holders);
+	fetch_active = 0;
+	say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x: its fetch stopped by hand", root[0], root[1], root[2],
+	    root[3]);
 }
 
 /* A LINK TO `pt`: its caller, on a socket of its own of `pt`'s family. */

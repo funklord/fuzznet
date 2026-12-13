@@ -18,6 +18,10 @@
 
 #include <string.h>
 
+/* WHAT THE BUTTON DOES FOR A ROW, kept in its UserRole; a fetch's root in
+ * the next. */
+enum { STOPS_NOTHING = 0, STOPS_ADD = 1, STOPS_FETCH = 2 };
+
 fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
@@ -38,7 +42,8 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	/* A FILE BEING ADDED HERE, CANCELLED (sec 1802): long work a person
 	 * started is work they can stop, and this view was the one place that
 	 * showed it running with no way to. Other work stops by its own verbs,
-	 * and on another device by that device. */
+	 * and on another device by that device. A FETCH HERE, STOPPED (sec
+	 * 1810): the button says which the row chosen is. */
 	m_cancel = new QPushButton(tr("Cancel adding"), this);
 	m_cancel->setAccessibleName(tr("Stop adding the file chosen"));
 	m_cancel->setEnabled(false);
@@ -52,7 +57,17 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	connect(again, &QPushButton::clicked, [this]() { (void)refresh(); });
 	connect(m_cancel, &QPushButton::clicked, [this]() { (void)cancel(); });
 	connect(m_tree, &QTreeWidget::currentItemChanged,
-	        [this](QTreeWidgetItem *now, QTreeWidgetItem *) { m_cancel->setEnabled(now && now->data(0, Qt::UserRole).toBool()); });
+	        [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
+		        const int stops = now ? now->data(0, Qt::UserRole).toInt() : 0;
+		        m_cancel->setEnabled(stops != 0);
+		        if (stops == STOPS_FETCH) {
+			        m_cancel->setText(tr("Stop fetching"));
+			        m_cancel->setAccessibleName(tr("Stop fetching the file chosen; what arrived goes"));
+		        } else if (stops == STOPS_ADD) {
+			        m_cancel->setText(tr("Cancel adding"));
+			        m_cancel->setAccessibleName(tr("Stop adding the file chosen"));
+		        }
+	        });
 }
 
 fzn_work_view::~fzn_work_view() { delete m_rpc; }
@@ -130,7 +145,11 @@ static int one_job(void *ctx, const fzn_rpc_job_t *j)
 	item->setToolTip(0, item->text(0));
 	/* THE ADD RUNNING HERE, in leaves -- not the line counting those
 	 * waiting, which is in files. */
-	item->setData(0, Qt::UserRole, d->here && !strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves"));
+	item->setData(0, Qt::UserRole, d->here && !strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves") ? STOPS_ADD
+	                               : d->here && !strcmp(j->kind, "fetching") && j->has_root        ? STOPS_FETCH
+	                                                                                               : STOPS_NOTHING);
+	if (j->has_root)
+		item->setData(0, Qt::UserRole + 1, QByteArray((const char *)j->root, sizeof j->root));
 	d->count++;
 	return 1;
 }
@@ -189,9 +208,23 @@ bool fzn_work_view::cancel()
 {
 	const QTreeWidgetItem *chosen = m_tree->currentItem();
 
-	if (!chosen || !chosen->data(0, Qt::UserRole).toBool())
+	const int stops = chosen ? chosen->data(0, Qt::UserRole).toInt() : STOPS_NOTHING;
+
+	if (stops == STOPS_NOTHING)
 		return false;
 	const QString what = chosen->text(0);
+	if (stops == STOPS_FETCH) {
+		const QByteArray root = chosen->data(0, Qt::UserRole + 1).toByteArray();
+
+		if (root.size() != FZN_RPC_BLOB_HASH_LEN
+		    || fzn_rpc_file_remove(&m_rpc->c, (const uint8_t *)root.constData()) != FZN_RPC_OK) {
+			m_status->setText(tr("Not stopped: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+			return false;
+		}
+		(void)refresh();
+		m_status->setText(tr("Stopped: %1; what had arrived is gone.").arg(what));
+		return true;
+	}
 	if (fzn_rpc_blob_add_cancel_now(&m_rpc->c) != FZN_RPC_OK) {
 		m_status->setText(tr("Not cancelled: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		return false;

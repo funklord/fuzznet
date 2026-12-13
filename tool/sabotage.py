@@ -25080,8 +25080,8 @@ SABOTAGES = [
 	(
 		"work-cancel-waiting-line",
 		"gui/work_view.cpp",
-		"d->here && !strcmp(j->kind, \"adding\") && !strcmp(j->unit, \"leaves\"));",
-		"d->here && !strcmp(j->kind, \"adding\"));",
+		"d->here && !strcmp(j->kind, \"adding\") && !strcmp(j->unit, \"leaves\") ? STOPS_ADD",
+		"d->here && !strcmp(j->kind, \"adding\") ? STOPS_ADD",
 		"the line counting files waiting offers to cancel the add running -- sec 1802",
 	),
 	(
@@ -25090,6 +25090,20 @@ SABOTAGES = [
 		"\treturn name.isEmpty() ? key : QStringLiteral(\"%1 (%2)\").arg(name, key.left(8));\n",
 		"\treturn key;\n",
 		"a host a view could name is shown by its key's digits -- sec 1803",
+	),
+	(
+		"fetch-stop-refused-busy",
+		"node/daemon.c",
+		"\tif (!fetch_active || memcmp(fetching.root, root, FZN_BLOB_HASH_LEN) != 0)\n\t\treturn;\n\tfetch_close_links();\n",
+		"\tif (1 || !fetch_active || memcmp(fetching.root, root, FZN_BLOB_HASH_LEN) != 0)\n\t\treturn;\n\tfetch_close_links();\n",
+		"live_keep j2 only: removing a file being fetched is refused as a transfer running -- sec 1810",
+	),
+	(
+		"work-view-fetch-unstoppable",
+		"gui/work_view.cpp",
+		"j->has_root        ? STOPS_FETCH\n",
+		"j->has_root        ? STOPS_NOTHING\n",
+		"a fetch running here is not offered to stop in the work view -- sec 1810",
 	),
 	(
 		"call-view-empty-box",

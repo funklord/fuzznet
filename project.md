@@ -89917,3 +89917,37 @@ and "More choices"; the first call, ringing in or out, shows them.
 
 **Tests:** `call_view_test` (hidden with none, shown with bob calling).
 Sabotage: one entry.
+
+## 1810. A fetch listed, and stopped from the work view, 2026-12-13 {#fetch-stop}
+
+Sec 1800's list left the work view able to cancel only an add (sec 1802).
+Looking at a fetch to stop found two faults under it.
+
+- **No fetch was ever listed.** `jobs` (sec 1705) walked
+  `fzn_node_files_list`, which lists the files held *whole*, and skipped
+  the whole -- so `fetching` never appeared, and a fetch ran unseen. It
+  walks `fzn_node_files_wanted` now, the files asked for and not yet here.
+- **A fetch could not be stopped.** `remove file ROOT` takes a file and its
+  want (sec 1476's let go by hand), but a fetch holds its file busy for as
+  long as it runs, so the removal was refused with "a transfer of it is
+  running" -- at the one moment a person asks it. The daemon ends a fetch
+  of that file first (its asks cancelled, the fetch closed), and the
+  removal then goes through; what had arrived goes with it, and the file is
+  not fetched again until asked for.
+
+**The jobs line names a fetch's root**, ahead of its name: `fetching DONE
+TOTAL leaves SINCE root=ROOT NAME`. `fzn_rpc_jobs` reads it off into
+`has_root`/`root`, so `what` stays the person's words; a node from before
+names none, and its fetches are not offered to stop. The work view's button
+says what it does for the row chosen -- "Cancel adding" or "Stop
+fetching" -- and a fetch is stopped by `fzn_rpc_file_remove`. A keep's
+fetch (`keeping`, library/keep) is not offered: the setting would fetch it
+again, and is where it is stopped.
+
+**Tests:** `work_view_test` (the root read off and not shown; "Stop
+fetching" offered for a fetch here; the file removed by its root, and
+said). `live_keep` j2: B, its fetch window held at one, fetches A's 48 MiB;
+its jobs list the fetch with its root while leaves arrive; `remove file`
+ends it mid-way (64 of 49152 leaves); after two rounds it is neither listed
+nor held. Sabotage: the stop disabled is caught by j2 ("a transfer of it
+is running"); the button not offered is caught by `work_view_test`.

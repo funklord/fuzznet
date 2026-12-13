@@ -11,6 +11,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QPushButton>
 
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +29,9 @@ static int checks, failures;
 
 #define LAPTOP "aaaa000000000000000000000000000000000000000000000000000000000000"
 
-static int idle, laptop_gone, adding, cancelled;
+#define SONG "bbbb000000000000000000000000000000000000000000000000000000000001"
+
+static int idle, laptop_gone, adding, cancelled, fetching_here, removed;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -39,6 +42,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 " LAPTOP ",-,1,0,laptop\n");
+	if (!strcmp(line, "remove file " SONG)) {
+		removed++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "rrpc jobs") && fetching_here)
+		return (size_t)snprintf(reply, cap, "ok fetching%%205%%2020%%20leaves%%200%%20root=" SONG "%%20song.ogg%%0a\n");
 	if (!strcmp(line, "rrpc jobs") && adding)
 		return (size_t)snprintf(reply, cap, "ok adding%%2030%%20120%%20leaves%%200%%20film.mkv%%0a"
 		                                    "adding%%200%%203%%20files%%200%%20files%%20waiting%%20to%%20be%%20added%%0a"
@@ -101,6 +110,20 @@ int main(int argc, char **argv)
 	              && v.status() == "Cancelled: Adding film.mkv.",
 	      "the add running here was not cancelled, or not said");
 	adding = 0;
+	/* A FETCH HERE STOPPED (sec 1810): its root read off the node's line,
+	 * not shown; the button says what it does; the file removed by root. */
+	fetching_here = 1;
+	CHECK(v.refresh() && v.rows().value(1) == "  Fetching song.ogg | 25%",
+	      "a fetch here was not said by its name alone");
+	bool stop_said = false;
+	CHECK(v.choose_row(0, 0) && v.can_cancel(), "a fetch here was not offered to stop");
+	for (QPushButton *b : v.findChildren<QPushButton *>())
+		stop_said = stop_said || (b->text() == "Stop fetching" && b->isEnabled());
+	CHECK(stop_said,
+	      "a fetch here was not offered to stop, in those words");
+	CHECK(v.cancel() && removed == 1 && v.status() == "Stopped: Fetching song.ogg; what had arrived is gone.",
+	      "stopping a fetch did not remove the file by its root, or was not said");
+	fetching_here = 0;
 	/* NOTHING RUNNING ANYWHERE: said, and nothing for a host to show. */
 	idle = 1;
 	CHECK(v.refresh() && v.summary().isEmpty() && v.status() == "Nothing is running anywhere."

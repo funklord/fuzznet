@@ -6205,7 +6205,19 @@ int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void
 		job.done = done;
 		job.total = total;
 		job.since = since;
-		snprintf(job.what, sizeof job.what, "%s", line + used);
+		/* A FETCH'S ROOT AHEAD OF ITS NAME, sec 1810, read off it. */
+		const char *what = line + used;
+		if (!strncmp(what, "root=", 5) && strspn(what + 5, "0123456789abcdef") == 2 * FZN_RPC_BLOB_HASH_LEN
+		    && what[5 + 2 * FZN_RPC_BLOB_HASH_LEN] == ' ') {
+			for (size_t i = 0; i < FZN_RPC_BLOB_HASH_LEN; i++) {
+				unsigned v = 0;
+				(void)sscanf(what + 5 + 2 * i, "%2x", &v);
+				job.root[i] = (uint8_t)v;
+			}
+			job.has_root = 1;
+			what += 6 + 2 * FZN_RPC_BLOB_HASH_LEN;
+		}
+		snprintf(job.what, sizeof job.what, "%s", what);
 		if (!each(ctx, &job)) break;
 	}
 	return FZN_RPC_OK;

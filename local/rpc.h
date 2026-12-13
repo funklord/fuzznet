@@ -401,6 +401,10 @@ typedef struct fzn_rpc_job {
 	char unit[16];  /* files, bytes, leaves */
 	uint64_t since; /* wall-clock seconds */
 	char what[256];
+	/* A FETCH'S FILE, sec 1810: `has_root` where the node named it, so a
+	 * view can stop it with fzn_rpc_file_remove. */
+	int has_root;
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 } fzn_rpc_job_t;
 typedef int (*fzn_rpc_job_fn)(void *ctx, const fzn_rpc_job_t *job);
 int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void *ctx);
