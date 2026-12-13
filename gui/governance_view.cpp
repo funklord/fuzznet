@@ -787,7 +787,7 @@ bool fzn_governance_view::confirm_succession()
  * each by its name, its key as the item's data. */
 bool fzn_governance_view::fill_hosts()
 {
-	auto *hosts = new fzn_rpc_sibling_list_resp_t;
+	auto *hosts = new fzn_gui_siblings;
 	fzn_rpc_status_resp_t self;
 	const QString lost = m_lost->currentData().toString(), now = m_successor->currentData().toString();
 	bool ok = true;
@@ -806,7 +806,7 @@ bool fzn_governance_view::fill_hosts()
 	} else {
 		ok = false;
 	}
-	if (fzn_rpc_sibling_list(&m_rpc->c, hosts) == FZN_RPC_OK) {
+	if (fzn_gui_sibling_list(&m_rpc->c, hosts) == FZN_RPC_OK) {
 		for (size_t i = 0; i < hosts->count; i++) {
 			const fzn_rpc_sibling_entry_t *h = &hosts->entries[i];
 			const QString key = QString::fromLatin1(QByteArray((const char *)h->host_pubkey, 32).toHex());

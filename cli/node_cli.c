@@ -4708,17 +4708,24 @@ static int do_group_show(const cli_opts_t *o) {
 /* A HOST AS A PERSON NAMED IT: a sibling's name, which may hold spaces the
  * node's verbs cannot carry, to its key's first sixteen hex digits; anything
  * else as given (`self`, hex). */
+struct named_sibling {
+	const char *named;
+	char *hex;
+	int found;
+};
+
+static void sibling_named(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct named_sibling *s = ctx;
+	if (s->found || e->name_len != strlen(s->named) || memcmp(e->name, s->named, e->name_len) != 0) return;
+	for (size_t k = 0; k < 8; k++) fzn_hex_byte(e->host_pubkey[k], s->hex + 2 * k);
+	s->hex[16] = '\0';
+	s->found = 1;
+}
+
 static const char *hostup_target(const char *named, char hex[17]) {
-	static fzn_rpc_sibling_list_resp_t sib;
-	if (fzn_rpc_sibling_list(&g_call, &sib) == FZN_RPC_OK)
-		for (size_t i = 0; i < sib.count; i++)
-			if (sib.entries[i].name_len == strlen(named)
-			    && memcmp(sib.entries[i].name, named, sib.entries[i].name_len) == 0) {
-				for (size_t k = 0; k < 8; k++) fzn_hex_byte(sib.entries[i].host_pubkey[k], hex + 2 * k);
-				hex[16] = '\0';
-				return hex;
-			}
-	return named;
+	/* EVERY SIBLING, however many (sec 1825). */
+	struct named_sibling s = { named, hex, 0 };
+	return fzn_rpc_siblings_each(&g_call, sibling_named, &s) == FZN_RPC_OK && s.found ? hex : named;
 }
 
 static int u64_arg(const char *s, uint64_t *out) {
@@ -5601,21 +5608,20 @@ static int do_cap_show(void) {
 	return 0;
 }
 
+static void host_line(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	cli_safe_t sn, sa;
+	(*(size_t *)ctx)++;
+	printf("%-16s %-8s ", cli_safe(e->name, &sn), e->unlinked ? "unlinked" : e->valid ? "valid" : "INVALID");
+	print_hex(e->host_pubkey, sizeof(e->host_pubkey));
+	printf(" %s\n", cli_safe(e->address, &sa));
+}
+
 static int do_host_list(void) {
-	static fzn_rpc_sibling_list_resp_t v;
-	const int rc = fzn_rpc_sibling_list(&g_call, &v);
+	/* EVERY SIBLING, however many (sec 1825). */
+	size_t n = 0;
+	const int rc = fzn_rpc_siblings_each(&g_call, host_line, &n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	if (v.count == 0) {
-		printf("(no siblings registered)\n");
-	}
-	for (size_t i = 0; i < v.count; i++) {
-		const fzn_rpc_sibling_entry_t *e = &v.entries[i];
-		cli_safe_t sn, sa;
-		printf("%-16s %-8s ", cli_safe(e->name, &sn),
-		       e->unlinked ? "unlinked" : e->valid ? "valid" : "INVALID");
-		print_hex(e->host_pubkey, sizeof(e->host_pubkey));
-		printf(" %s\n", cli_safe(e->address, &sa));
-	}
+	if (n == 0) printf("(no siblings registered)\n");
 	return 0;
 }
 

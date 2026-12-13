@@ -1038,11 +1038,10 @@ void fzn_library_view::read_detail()
 		if (fzn_rpc_library_holders(&m_rpc->c, (const uint8_t *)root.constData(), prefix, 16, &n, &total,
 		                            &claimed_here)
 		    == FZN_RPC_OK) {
-			fzn_rpc_sibling_list_resp_t *siblings = new fzn_rpc_sibling_list_resp_t;
+			fzn_gui_siblings *siblings = new fzn_gui_siblings;
 			QStringList names;
 
-			memset(siblings, 0, sizeof(*siblings));
-			const bool known = fzn_rpc_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
+			const bool known = fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
 			if (claimed_here || chosen_here(m_table))
 				names << tr("this host");
 			for (size_t i = 0; i < n; i++) {

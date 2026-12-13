@@ -156,14 +156,13 @@ static int one_job(void *ctx, const fzn_rpc_job_t *j)
 
 bool fzn_work_view::refresh()
 {
-	auto *siblings = new fzn_rpc_sibling_list_resp_t;
+	auto *siblings = new fzn_gui_siblings;
 	int running = 0, busy = 0;
 	bool answered = true;
 
 	m_tree->clear();
-	memset(siblings, 0, sizeof(*siblings));
 	/* THIS DEVICE FIRST, then each of the estate's others. */
-	const bool known = fzn_rpc_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
+	const bool known = fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
 	for (int k = -1; k < (known ? (int)siblings->count : 0); k++) {
 		const uint8_t *host = k < 0 ? nullptr : siblings->entries[k].host_pubkey;
 		struct device_jobs d = { new QTreeWidgetItem(m_tree), 0, k < 0 };

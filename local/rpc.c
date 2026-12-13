@@ -4003,22 +4003,31 @@ static int node_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rp
  * address on a shown row answered "no such sibling". */
 static int sibling_link(fzn_rpc_t *c, int unlink, const uint8_t host_pubkey[32]);
 
+struct sibling_named {
+	const char *name;
+	size_t name_len, found;
+	uint8_t key[32];
+};
+
+static void sibling_named_each(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct sibling_named *s = ctx;
+	char key_hex[65];
+	fzn_hex_encode(e->host_pubkey, 32, key_hex);
+	const int by_name = e->name_len == s->name_len && memcmp(e->name, s->name, s->name_len) == 0;
+	const int by_key = s->name_len >= 16 && memcmp(key_hex, s->name, s->name_len) == 0;
+	if (by_name || by_key) {
+		s->found++;
+		memcpy(s->key, e->host_pubkey, 32);
+	}
+}
+
 static int node_sibling_named(fzn_rpc_t *c, const char *name, size_t name_len, char hex[65]) {
 	if (!name_len || name_len > 64) return node_unasked(c, FZN_RPC_ERR_NO_PEER, "no such sibling");
-	fzn_rpc_sibling_list_resp_t *all = malloc(sizeof(*all));
-	if (!all) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory reading the siblings");
-	int rc = fzn_rpc_sibling_list(c, all); /* in binary where read, sec 1192 */
-	size_t found = 0, which = 0;
-	for (size_t i = 0; rc == FZN_RPC_OK && i < all->count; i++) {
-		char key_hex[65];
-		fzn_hex_encode(all->entries[i].host_pubkey, 32, key_hex);
-		const int by_name = all->entries[i].name_len == name_len &&
-		                    memcmp(all->entries[i].name, name, name_len) == 0;
-		const int by_key = name_len >= 16 && memcmp(key_hex, name, name_len) == 0;
-		if (by_name || by_key) found++, which = i;
-	}
-	if (rc == FZN_RPC_OK && found == 1) fzn_hex_encode(all->entries[which].host_pubkey, 32, hex);
-	free(all);
+	/* EVERY SIBLING, however many (sec 1825); in binary where read, sec 1192. */
+	struct sibling_named s = { name, name_len, 0, { 0 } };
+	const int rc = fzn_rpc_siblings_each(c, sibling_named_each, &s);
+	const size_t found = s.found;
+	if (rc == FZN_RPC_OK && found == 1) fzn_hex_encode(s.key, 32, hex);
 	if (rc != FZN_RPC_OK) return rc;
 	if (found != 1)
 		return fail(c, FZN_RPC_ERR_NO_PEER, found ? "that names more than one sibling" : "no such sibling");
@@ -11053,6 +11062,22 @@ int fzn_rpc_config_clear(fzn_rpc_t *c, const char *key, size_t key_len) {
  * while MORE is 1. A host setting stays on its host, and a node has no
  * families, so neither is asked.
  */
+/* EACH HOLDER BY ITS DEVICE'S NAME where the sibling has one: a row named
+ * by its key's first sixteen takes the sibling's own name. */
+static void holder_named(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	fzn_rpc_config_status_resp_t *out = ctx;
+	char hex[65];
+	fzn_hex_encode(e->host_pubkey, 32, hex);
+	/* The sibling's own fallback is this same prefix. */
+	if (e->name_len == 16 && memcmp(e->name, hex, 16) == 0) return;
+	for (size_t row = 0; row < out->count; row++) {
+		if (memcmp(hex, out->rows[row].name, 16) != 0) continue;
+		memcpy(out->rows[row].name, e->name, e->name_len);
+		out->rows[row].name[e->name_len] = '\0';
+		out->rows[row].name_len = e->name_len;
+	}
+}
+
 static int node_config_status(fzn_rpc_t *c, const char *key, size_t key_len, const char *instance,
                               size_t instance_len, fzn_rpc_config_status_resp_t *out) {
 	memset(out, 0, sizeof(*out));
@@ -11105,21 +11130,8 @@ static int node_config_status(fzn_rpc_t *c, const char *key, size_t key_len, con
 	 * as the Hosts tab shows it; the rows give the key, whose first sixteen
 	 * stay the name otherwise. */
 	if (out->count) {
-		fzn_rpc_sibling_list_resp_t *sibs = malloc(sizeof(*sibs));
-		if (sibs && fzn_rpc_sibling_list(c, sibs) == FZN_RPC_OK)
-			for (size_t row = 0; row < out->count; row++)
-				for (size_t i = 0; i < sibs->count; i++) {
-					char hex[65];
-					fzn_hex_encode(sibs->entries[i].host_pubkey, 32, hex);
-					/* The sibling's own fallback is this same prefix. */
-					if (memcmp(hex, out->rows[row].name, 16) != 0 ||
-					    (sibs->entries[i].name_len == 16 && memcmp(sibs->entries[i].name, hex, 16) == 0))
-						continue;
-					memcpy(out->rows[row].name, sibs->entries[i].name, sibs->entries[i].name_len);
-					out->rows[row].name[sibs->entries[i].name_len] = '\0';
-					out->rows[row].name_len = sibs->entries[i].name_len;
-				}
-		free(sibs);
+		/* EVERY SIBLING, however many (sec 1825). */
+		(void)fzn_rpc_siblings_each(c, holder_named, out);
 		c->error[0] = '\0';
 	}
 	return FZN_RPC_OK;

@@ -16,6 +16,7 @@
 
 #include "../local/rpc.h"
 #include "../local/rpc_err.h"
+#include "rpc_ask.h" /* fzn_gui_sibling_list */
 
 #include <QByteArray>
 #include <QHash>
@@ -52,14 +53,14 @@ inline QHash<QString, QString> fzn_host_names(fzn_rpc_t *c, const QStringList &w
 				return false;
 		return true;
 	};
-	auto *siblings = static_cast<fzn_rpc_sibling_list_resp_t *>(calloc(1, sizeof(fzn_rpc_sibling_list_resp_t)));
+	auto *siblings = new fzn_gui_siblings;
 
-	if (siblings && fzn_rpc_sibling_list(c, siblings) == FZN_RPC_OK)
+	if (fzn_gui_sibling_list(c, siblings) == FZN_RPC_OK)
 		for (size_t i = 0; i < siblings->count; i++)
 			if (siblings->entries[i].name_len)
 				out.insert(QString::fromLatin1(QByteArray((const char *)siblings->entries[i].host_pubkey, 8).toHex()),
 				           QString::fromUtf8(siblings->entries[i].name, (int)siblings->entries[i].name_len));
-	free(siblings);
+	delete siblings;
 	if (named_all())
 		return out;
 	fzn_rpc_peer_list_resp_t peers;

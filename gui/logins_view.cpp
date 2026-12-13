@@ -449,13 +449,13 @@ bool fzn_logins_view::remove()
 void fzn_logins_view::show_checkers(const QByteArray &audience)
 {
 	fzn_rpc_login_authority_t who[CHECKERS_MAX];
-	auto *hosts = new fzn_rpc_sibling_list_resp_t;
+	auto *hosts = new fzn_gui_siblings;
 	size_t n = 0, i, j, there = 0;
 	const bool known = fzn_rpc_login_authorities(&m_rpc->c, audience.constData(), who, CHECKERS_MAX, &n) == FZN_RPC_OK;
 	const QString name = QString::fromUtf8(audience);
 
 	m_checks_box->setVisible(known);
-	if (!known || fzn_rpc_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK)
+	if (!known || fzn_gui_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK)
 		hosts->count = 0;
 	{
 		const QSignalBlocker quiet(m_checks);

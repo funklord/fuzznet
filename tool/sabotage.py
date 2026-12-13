@@ -22600,6 +22600,21 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"views-read-32-siblings",
+		"gui/rpc_ask.h",
+		"\treturn fzn_rpc_siblings_each(c, fzn_gui_sibling_kept, out);\n",
+		"\tauto *k = new fzn_rpc_sibling_list_resp_t;\n\tconst int rc = fzn_rpc_sibling_list(c, k);\n"
+		"\tout->entries.assign(k->entries, k->entries + k->count);\n\tout->count = k->count;\n\tdelete k;\n\treturn rc;\n",
+		"every view stops at the sibling struct's 32, an estate's other peers never shown -- sec 1825",
+	),
+	(
+		"sibling-list-total-unsaid",
+		"local/rpc.c",
+		"\tout->total++;\n",
+		"",
+		"the capped sibling list passes over the rest and does not say so -- sec 1825",
+	),
+	(
 		"estate-rows-short-silent",
 		"local/estate.c",
 		"\treturn g.n > cap ? FZN_RPC_ERR_BUFFER_TOO_SMALL : FZN_RPC_OK;\n",

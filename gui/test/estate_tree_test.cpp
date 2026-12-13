@@ -17,6 +17,7 @@
 #include <QTreeWidget>
 
 #include <stdio.h>
+#include <vector>
 #include <string.h>
 
 static int checks, failures;
@@ -73,6 +74,23 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	return (size_t)snprintf(reply, cap, "unsupported\n");
+}
+
+/* AN ESTATE OF 41 PEERS: this one and forty siblings, past the 32 the
+ * sibling struct keeps (sec 1825). */
+static size_t many(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	if (!strcmp(line, "get identity"))
+		return (size_t)snprintf(reply, cap, "ok " SELF " " SELF "\n");
+	if (!strcmp(line, "list sibling 0")) {
+		size_t at = (size_t)snprintf(reply, cap, "ok 40 0");
+		for (int i = 0; i < 40 && at < cap; i++)
+			at += (size_t)snprintf(reply + at, cap - at, " %064x,-,paired,9,-", i + 1);
+		at += (size_t)snprintf(reply + at, cap - at, "\n");
+		return at;
+	}
+	return (size_t)snprintf(reply, cap, "ok absent\n");
 }
 
 int main(int argc, char **argv)
@@ -157,6 +175,24 @@ int main(int argc, char **argv)
 		      "the sibling list did not say how many");
 		delete sib;
 		CHECK(fzn_estate_row_of(rows[2]).name == QStringLiteral("backup03"), "a C row did not become the tree's");
+	}
+
+	/* PAST 32 SIBLINGS: every one read, the old struct saying its total. */
+	{
+		fzn_gui_rpc g;
+		fzn_gui_siblings all;
+		std::vector<fzn_rpc_estate_row_t> rows(41);
+		fzn_rpc_sibling_list_resp_t *kept = new fzn_rpc_sibling_list_resp_t;
+		size_t n = 0;
+
+		fzn_gui_rpc_init(&g, many, nullptr);
+		CHECK(fzn_gui_sibling_list(&g.c, &all) == FZN_RPC_OK && all.count == 40, "a view stopped short of forty siblings");
+		CHECK(fzn_rpc_sibling_list(&g.c, kept) == FZN_RPC_OK && kept->count == FZN_RPC_SIBLING_LIST_MAX
+		              && kept->total == 40,
+		      "the capped list did not say there were more");
+		CHECK(fzn_rpc_estate_rows(&g.c, rows.data(), rows.size(), &n) == FZN_RPC_OK && n == 41,
+		      "the estate's rows stopped short of forty-one peers");
+		delete kept;
 	}
 
 	/* WITH NO ASK, no hold it could only fail (raidcfgd, 1800Z); its own kept. */

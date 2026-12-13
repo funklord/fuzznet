@@ -90909,16 +90909,23 @@ ruled out (2026-10-23): `fzn_rpc_machines` stopped at the caller's room and
 answered OK, and `fzn_rpc_sibling_list` keeps 32 siblings and passed over
 the rest. The first counts every host and answers
 `FZN_RPC_ERR_BUFFER_TOO_SMALL` with the count; the governance view grows
-to it in place of its fixed 256. The second keeps its 32, a struct its 19
-callers share, and says `total`; `fzn_rpc_siblings_each` reads every
-sibling, which the estate rows use. **Open**: those 19 callers move to
-`_each` or read `total`, none of them yet -- a list of a user's own hosts,
-so it bites only an estate past 32 peers, and estates are to be almost
-unlimited (sec 964).
+to it in place of its fixed 256. The second keeps its 32, a struct other
+trees' programs share, and says `total`; `fzn_rpc_siblings_each` reads
+every sibling. **Every caller here reads them all now**: the estate rows,
+the CLI's `host-list` and its hostup names, the client's sibling by name
+and its holders' names, and the views -- hosts, objects, work, logins,
+governance, library, the clock notice and every host name -- through
+`fzn_gui_sibling_list` (gui/rpc_ask.h), the struct's shape with no 32.
+Estates are to be almost unlimited (sec 964); 32 was a user's own hosts
+when it was set.
 
 **Measured:** `estate_tree_test` 29: the C rows with room for one told
 three; all three as the tree's; each a line and back, a lone `-` and an
 escaped comma among them; the machine list short of room says so; the
 sibling list says its total; a tree with no ask offers only its program's
-action. Sabotage `estate-rows-short-silent`, `estate-tree-holds-without-ask`
-and `machines-stop-at-room` each caught by it.
+action; an estate of forty siblings read whole by a view and by the rows,
+the capped struct keeping 32 and saying 40. Sabotage
+`estate-rows-short-silent`, `estate-tree-holds-without-ask`,
+`machines-stop-at-room`, `views-read-32-siblings` and
+`sibling-list-total-unsaid` each caught by it. The touched views' tests,
+`cli_test`, `rpc_test` and `client_test` pass.

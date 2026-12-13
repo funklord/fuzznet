@@ -361,11 +361,11 @@ void fzn_hosts_view::on_capabilities_changed(std::function<void()> changed) { m_
 
 bool fzn_hosts_view::refresh()
 {
-	auto *hosts = new fzn_rpc_sibling_list_resp_t;
+	auto *hosts = new fzn_gui_siblings;
 	size_t i;
 	fzn_keep_answer answer(m_status);
 
-	if (fzn_rpc_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
+	if (fzn_gui_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
 		say(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
 		delete hosts;
@@ -683,13 +683,13 @@ QStringList fzn_hosts_view::granted() const { return m_granted_said; }
 bool fzn_hosts_view::make_admin()
 {
 	const int row = m_table->currentRow();
-	auto *hosts = new fzn_rpc_sibling_list_resp_t;
+	auto *hosts = new fzn_gui_siblings;
 	fzn_rpc_cap_grant_resp_t out;
 	const QString name = row >= 0 && row < m_table->rowCount() ? m_table->item(row, 0)->text() : QString();
 	size_t i;
 	const uint8_t *key = nullptr;
 
-	if (name.isEmpty() || fzn_rpc_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
+	if (name.isEmpty() || fzn_gui_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
 		if (!name.isEmpty())
 			say(failed_words(m_rpc));
 		delete hosts;

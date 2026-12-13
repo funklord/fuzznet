@@ -128,9 +128,8 @@ bool fzn_objects_view::refresh()
 		if (fzn_rpc_node(&m_rpc->c, "get", "identity", 8, &rest, &rest_len) == FZN_RPC_OK && rest_len >= 64)
 			m_self = QByteArray(rest, 64).toLower();
 	}
-	auto *siblings = new fzn_rpc_sibling_list_resp_t;
-	memset(siblings, 0, sizeof(*siblings));
-	const bool known = fzn_rpc_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
+	auto *siblings = new fzn_gui_siblings;
+	const bool known = fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
 	memset(&list, 0, sizeof list);
 	int rc = fzn_rpc_object_list(&m_rpc->c, &list);
 	if (rc != FZN_RPC_OK) {

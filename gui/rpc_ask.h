@@ -18,6 +18,8 @@ extern "C" {
 
 #include <stdio.h>
 
+#include <vector>
+
 struct fzn_gui_rpc {
 	fzn_rpc_t c;
 	fzn_notebook_view_ask_t ask;
@@ -81,6 +83,29 @@ static inline void fzn_gui_rpc_init(fzn_gui_rpc *r, fzn_notebook_view_ask_t ask,
 		return;
 	r->c.answer = fzn_gui_rpc_answer;
 	r->c.answer_ctx = r;
+}
+
+/* EVERY SIBLING (sec 1825), in the shape of fzn_rpc_sibling_list_resp_t, so a
+ * view reads `entries[i]` and `count` as before -- with no 32 to stop at,
+ * which that struct keeps for its C callers. */
+struct fzn_gui_siblings {
+	std::vector<fzn_rpc_sibling_entry_t> entries;
+	size_t count = 0;
+};
+
+static inline void fzn_gui_sibling_kept(void *ctx, const fzn_rpc_sibling_entry_t *e)
+{
+	auto *out = static_cast<fzn_gui_siblings *>(ctx);
+
+	out->entries.push_back(*e);
+	out->count = out->entries.size();
+}
+
+static inline int fzn_gui_sibling_list(fzn_rpc_t *c, fzn_gui_siblings *out)
+{
+	out->entries.clear();
+	out->count = 0;
+	return fzn_rpc_siblings_each(c, fzn_gui_sibling_kept, out);
 }
 
 #endif /* FZN_GUI_RPC_ASK_H */

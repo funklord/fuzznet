@@ -148,9 +148,8 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 	bool alone = false;
 	free(peers.entries);
 	{
-		auto *siblings = new fzn_rpc_sibling_list_resp_t;
-		memset(siblings, 0, sizeof(*siblings));
-		if (fzn_rpc_sibling_list(&rpc.c, siblings) == FZN_RPC_OK) {
+		auto *siblings = new fzn_gui_siblings;
+		if (fzn_gui_sibling_list(&rpc.c, siblings) == FZN_RPC_OK) {
 			alone = siblings->count == 0;
 			for (i = 0; i < siblings->count; i++)
 				names.insert(QByteArray((const char *)siblings->entries[i].host_pubkey, 32),
