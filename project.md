@@ -91073,6 +91073,10 @@ the group model (sec 625), so it is a piece of work of its own.
   when there is no memory. Statics 526 -> 428 MiB (`size fuzznetd`).
 - **daemon.c's fourteen done** the same way (2026-12-14): 428 -> 329 MiB.
   Next by size: notes.c (82 MiB), notes/sync.c (52), group_log.c (42).
+- **notes/sync.c's eight tables done** (FZN_NOTES_MAX rows each, a
+  pointer to rows allocated at first use so indexing reads as before):
+  329 -> 277 MiB. One declaration had used its table in its initializer,
+  before the check -- notes_sync_test crashed on it, and caught it.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;
