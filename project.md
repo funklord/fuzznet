@@ -91067,6 +91067,10 @@ the group model (sec 625), so it is a piece of work of its own.
   what runs and the program starts on a small machine; then the other
   tables the same way, largest first. Measure with `size fuzznetd` before
   and after, and start one in a 464 MB hull guest.
+- **groups.c done** (2026-12-13): its thirteen static groups and the
+  file's own are each allocated at their function's first call
+  (`group_room`), the function refusing as it would a store that failed
+  when there is no memory. Statics 526 -> 428 MiB (`size fuzznetd`).
 
 **Hostup end to end on hull** (sec 1815), with hull 0.90-010's
 `(wake lan rtc)`: `tool/hull_hostup.py`, in `livecheck-hull`, boots a holder

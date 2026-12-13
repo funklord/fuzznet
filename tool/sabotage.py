@@ -17693,14 +17693,14 @@ SABOTAGES = [
 	(
 		"groups-tend-names-again-on-rotation",
 		'node/groups.c',
-		'\t\tif (!me || rotated(g, &held, me, &own)) {',
+		'\t\tif (!me || rotated(g, held, me, &own)) {',
 		'\t\tif (!me) {',
 		"a host whose prekey rotated never names itself again -- sec 803",
 	),
 	(
 		"groups-holds-given-asked",
 		'node/groups.c',
-		'\t\t\t\tholds = holds_given(g, &held, me) ? 1u : 0u;',
+		'\t\t\t\tholds = holds_given(g, held, me) ? 1u : 0u;',
 		'\t\t\t\tholds = 1u;',
 		"a host that lost an epoch to its rotation says it holds it, and is never given it -- sec 803",
 	),
@@ -19833,21 +19833,21 @@ SABOTAGES = [
 	(
 		"group-shared-deleted-whole",
 		"node/groups.c",
-		"\talone = held.epoch <= 1u\n",
+		"\talone = held->epoch <= 1u\n",
 		"\talone = 1\n",
 		"a group once shared, deleted alone, goes whole and a member's copy gives it back -- sec 1096",
 	),
 	(
 		"group-left-named-again",
 		"node/groups.c",
-		"\t    || !fzn_group_is_member(&held, self.owner))\n\t\treturn FZN_CONTACT_ERR_ABSENT;\n",
+		"\t    || !fzn_group_is_member(held, self.owner))\n\t\treturn FZN_CONTACT_ERR_ABSENT;\n",
 		"\t    || 0)\n\t\treturn FZN_CONTACT_ERR_ABSENT;\n",
 		"a group left is named again by its next act, and takes the name back -- sec 1096",
 	),
 	(
 		"group-left-keeps-its-name",
 		"node/groups.c",
-		"\t\t\t    && !fzn_group_is_member(&held, self.owner))\n\t\t\t\t(void)g->log.store->remove",
+		"\t\t\t    && !fzn_group_is_member(held, self.owner))\n\t\t\t\t(void)g->log.store->remove",
 		"\t\t\t    && 0)\n\t\t\t\t(void)g->log.store->remove",
 		"a name left on a group left does not give way to the group made again -- sec 1096",
 	),
@@ -20694,7 +20694,7 @@ SABOTAGES = [
 	(
 		"groups-grant-reads-membership",
 		"node/groups.c",
-		"\t\t    && fzn_group_is_member(&g, root))\n",
+		"\t\t    && fzn_group_is_member(g, root))\n",
 		"\t\t    )\n",
 		"a grant to any group reaches every contact, member or not -- sec 626",
 	),
@@ -20750,7 +20750,7 @@ SABOTAGES = [
 	(
 		"groups-seal-to-hosts-lacking",
 		"node/groups.c",
-		"\t\t\tif (held.hosts[i].keyed_epoch != cur)\n",
+		"\t\t\tif (held->hosts[i].keyed_epoch != cur)\n",
 		"\t\t\tif (0)\n",
 		"a host joining after the epoch began is never sealed it -- sec 627",
 	),
@@ -20799,8 +20799,8 @@ SABOTAGES = [
 	(
 		"groups-host-owner-needs-self",
 		"node/groups.c",
-		"\t\t    && fzn_group_is_member(&g, self) && (h = fzn_group_host(&g, host)) != NULL) {\n",
-		"\t\t    && (h = fzn_group_host(&g, host)) != NULL) {\n",
+		"\t\t    && fzn_group_is_member(g, self) && (h = fzn_group_host(g, host)) != NULL) {\n",
+		"\t\t    && (h = fzn_group_host(g, host)) != NULL) {\n",
 		"a group this user has left still pairs and serves its members' hosts -- sec 630",
 	),
 	(
@@ -27329,7 +27329,7 @@ SABOTAGES = [
 	(
 		"groups-roster-admin-dropped",
 		"node/groups.c",
-		"\t\tm.admin = fzn_group_is_admin(&held, held.members[i]);\n",
+		"\t\tm.admin = fzn_group_is_admin(held, held->members[i]);\n",
 		"\t\tm.admin = 0;\n",
 		"a group's roster in binary marks no admin -- sec 1179",
 	),
@@ -28185,8 +28185,8 @@ SABOTAGES = [
 	(
 		"groups-last-admin-told-ways-out",
 		"node/groups.c",
-		"\t\t    && held.n_admins == 1u)\n",
-		"\t\t    && held.n_admins == 2u)\n",
+		"\t\t    && held->n_admins == 1u)\n",
+		"\t\t    && held->n_admins == 2u)\n",
 		"sec 688: the last admin's refused leave says what to do, where the log's bare refusal left a person with nothing to act on; groups_test's last-admin check catches it",
 	),
 	(
