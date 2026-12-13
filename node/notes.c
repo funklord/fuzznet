@@ -3228,15 +3228,18 @@ static void share_fact(const fzn_node_notes_t *n, const fzn_notes_share_t *one, 
 		*name_len = contact.name_len;
 		*to = 0;
 	} else if (fzn_node_group_name(n->store.ops, one->contact, group, &group_len) == FZN_CONTACT_OK) {
-		static fzn_group_t held;
+		/* 7 MiB, allocated at first use (sec 1826). */
+		static fzn_group_t *held;
 
 		/* A GROUP'S ROW, sec 626, as this host names it -- and, sec 655,
 		 * whether it catches up a later member as it stands: its own
 		 * flag, or the group's backfill where it has none. */
 		*catch_up = one->catch_up == FZN_NOTES_SHARE_CATCH_UP_YES;
+		if (!held)
+			held = calloc(1, sizeof(*held));
 		if (one->catch_up == FZN_NOTES_SHARE_CATCH_UP_GROUP)
-			*catch_up = fzn_group_log_get(n->store.ops, one->contact, &held) != FZN_GROUP_LOG_OK
-			            || held.backfill;
+			*catch_up = !held || fzn_group_log_get(n->store.ops, one->contact, held) != FZN_GROUP_LOG_OK
+			            || held->backfill;
 		memcpy(name, group, group_len);
 		*name_len = group_len;
 		*to = 1;
@@ -6331,10 +6334,14 @@ static int reach_order(const void *a, const void *b)
 /* `reach` IN ORDER, each note's floor staying beside it, sec 942. `room` is as large. */
 static void reach_sort(fzn_notes_sync_scope_t *scope, uint8_t (*room)[FZN_TREE_ID_LEN])
 {
-	static uint32_t order[FZN_NOTES_MAX];
-	static uint64_t floors[FZN_NOTES_MAX];
+	/* FZN_NOTES_MAX each, allocated at first use (sec 1826); none, unsorted. */
+	static uint32_t *order;
+	static uint64_t *floors;
 	size_t i;
 
+	if ((!order && !(order = calloc(FZN_NOTES_MAX, sizeof(*order))))
+	    || (!floors && !(floors = calloc(FZN_NOTES_MAX, sizeof(*floors)))))
+		return;
 	for (i = 0; i < scope->count; i++)
 		order[i] = (uint32_t)i;
 	qsort(order, scope->count, sizeof(order[0]), reach_order);
@@ -6434,8 +6441,9 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
 	static uint8_t (*seeds)[FZN_TREE_ID_LEN], (*open_seeds)[FZN_TREE_ID_LEN];
 	static uint64_t *seed_floor;
 	static fzn_group_held_t in;
-	static uint8_t one_reach[FZN_NOTES_MAX][FZN_TREE_ID_LEN];
-	static fzn_group_t held;
+	/* FZN_NOTES_MAX rows and 7 MiB, allocated at first use (sec 1826). */
+	static uint8_t (*one_reach)[FZN_TREE_ID_LEN];
+	static fzn_group_t *held;
 	size_t seed_count = 0, n_rows = 0, g, r, i, k, open = 0, more;
 	int floored = 0;
 
@@ -6443,6 +6451,9 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
 	scope->count = 0;
 	scope->floor_ms = NULL;
 	scope->sorted = 0;
+	if ((!one_reach && !(one_reach = calloc(FZN_NOTES_MAX, sizeof(*one_reach))))
+	    || (!held && !(held = calloc(1, sizeof(*held)))))
+		return;
 	if (!sender || fzn_notes_share_all(&n->store, &rows, &rows_room, &n_rows) != FZN_NOTES_OK
 	    || !n_rows)
 		return;
@@ -6485,16 +6496,16 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
 					read = 1;
 					/* A LOG THAT WILL NOT READ says neither the group's
 					 * backfill nor the joining: withheld, sec 804. */
-					if (fzn_group_log_get(n->store.ops, in.ids[g], &held) == FZN_GROUP_LOG_OK) {
-						joined = joined_ms(n, in.ids[g], &held, sender);
+					if (fzn_group_log_get(n->store.ops, in.ids[g], held) == FZN_GROUP_LOG_OK) {
+						joined = joined_ms(n, in.ids[g], held, sender);
 					} else {
-						held.backfill = 0u;
+						held->backfill = 0u;
 						joined = UINT64_MAX;
 					}
 				}
 				catch_up = rows[r].catch_up == FZN_NOTES_SHARE_CATCH_UP_YES
 				           || (rows[r].catch_up == FZN_NOTES_SHARE_CATCH_UP_GROUP
-				               && held.backfill);
+				               && held->backfill);
 				memcpy(seeds[seed_count], rows[r].subtree, FZN_TREE_ID_LEN);
 				seed_floor[seed_count] = !catch_up && joined > rows[r].shared_at_ms ? joined : 0;
 				floored |= seed_floor[seed_count] != 0;
@@ -6672,10 +6683,13 @@ static uint8_t claim_record[FZN_RECORD_MAX_LEN];
 /* The index current for `store`: 1, or 0 when it could not be read. */
 static int root_claims_fresh(const fzn_notes_store_t *store)
 {
-	static uint8_t claim_keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
+	/* FZN_NOTES_MAX rows, allocated at first use (sec 1826). */
+	static uint8_t (*claim_keys)[FZN_PUBKEY_LEN];
 	uint64_t stamp = store->stamp ? store->stamp(store->stamp_ctx) : 0u;
 	size_t i, claims = 0;
 
+	if (!claim_keys && !(claim_keys = calloc(FZN_NOTES_MAX, sizeof(*claim_keys))))
+		return 0;
 	/* NO STAMP, NO KEEPING: read again each time, as before. */
 	if (root_claims_read && root_claims_of == store && store->stamp && stamp == root_claims_stamp)
 		return 1;
@@ -6807,11 +6821,14 @@ static void attached_part(void *ctx, const char *name, size_t name_len)
 
 static int attached_fresh(fzn_node_notes_t *n)
 {
-	static uint8_t keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
+	/* FZN_NOTES_MAX rows, allocated at first use (sec 1826). */
+	static uint8_t (*keys)[FZN_PUBKEY_LEN];
 	const fzn_notes_store_t *store = &n->store;
 	uint64_t stamp = store->stamp ? store->stamp(store->stamp_ctx) : 0u;
 	size_t i, claims = 0;
 
+	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
+		return 0;
 	if (attached_read && attached_of == store && store->stamp && stamp == attached_stamp)
 		return 1;
 	attached_read = 0;

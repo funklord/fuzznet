@@ -91077,6 +91077,10 @@ the group model (sec 625), so it is a piece of work of its own.
   pointer to rows allocated at first use so indexing reads as before):
   329 -> 277 MiB. One declaration had used its table in its initializer,
   before the check -- notes_sync_test crashed on it, and caught it.
+- **node/notes.c's function tables done** -- the share rows' and the
+  shared scope's groups, the reach sort, the claim and attachment keys:
+  277 -> 236 MiB. Left there: the file-scope `titles` (21 MiB), `reach`,
+  `disputed` and `listed`.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;
