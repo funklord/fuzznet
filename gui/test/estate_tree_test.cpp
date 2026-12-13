@@ -5,9 +5,12 @@
  * itself off, its alarm counted; the flat peers view; a program's filter,
  * its column and the "All machines" row; keeping a machine up and letting
  * it go asked of the node by the peer's key; a node that does not answer.
+ * And the same rows in C (local/estate.h, sec 1825): the caller's room, told
+ * when short; each row a line and back; a tree with no ask offering no hold.
  */
 
 #include "../estate_tree.h"
+#include "../rpc_ask.h"
 #include "shot.h"
 
 #include <QApplication>
@@ -120,6 +123,50 @@ int main(int argc, char **argv)
 	      "keeping a machine up did not hold its peer");
 	CHECK(v.let_go() && !strcmp(last_hold, "remove hostup fedcba9876543210 kept-up"),
 	      "letting it go did not release that hold");
+
+	/* THE ROWS IN C: short room told, then all three; each a line and back. */
+	{
+		fzn_gui_rpc g;
+		fzn_rpc_estate_row_t rows[3], back;
+		char line[FZN_RPC_ESTATE_LINE_MAX];
+		size_t n = 0, len;
+
+		fzn_gui_rpc_init(&g, node, nullptr);
+		CHECK(fzn_rpc_estate_rows(&g.c, rows, 1, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 3
+		              && rows[0].self && !strcmp(rows[0].name, "desk"),
+		      "short room was not told how many, or the first row not written");
+		CHECK(fzn_rpc_estate_rows(&g.c, rows, 3, &n) == FZN_RPC_OK && n == 3 && !strcmp(rows[2].name, "backup03")
+		              && !strcmp(rows[2].machine, BACKUP_M) && rows[2].holds == 1 && rows[2].idle_off_s == 1800
+		              && rows[2].wakeable && rows[2].alarms == 1 && !strcmp(rows[2].worst, "error")
+		              && !strcmp(rows[2].address, "192.0.2.3:4000") && rows[1].heard_s == 5,
+		      "the C rows are not the tree's");
+		snprintf(rows[1].name, sizeof rows[1].name, "-");
+		snprintf(rows[1].program, sizeof rows[1].program, "a, b%% c");
+		for (size_t i = 0; i < 3; i++) {
+			len = fzn_rpc_estate_row_line(&rows[i], line, sizeof line);
+			CHECK(len && !memchr(line, '\n', len) && fzn_rpc_estate_row_read(line, len, &back)
+			              && !memcmp(&back, &rows[i], sizeof back),
+			      "a row did not come back from its line");
+		}
+		CHECK(!fzn_rpc_estate_row_read("zz -", 4, &back), "a line that is not a row was read");
+		fzn_rpc_machine_t m[1];
+		fzn_rpc_sibling_list_resp_t *sib = new fzn_rpc_sibling_list_resp_t;
+		CHECK(fzn_rpc_machines(&g.c, m, 1, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 3,
+		      "the machine list stopped at the room and said nothing");
+		CHECK(fzn_rpc_sibling_list(&g.c, sib) == FZN_RPC_OK && sib->count == 2 && sib->total == 2,
+		      "the sibling list did not say how many");
+		delete sib;
+		CHECK(fzn_estate_row_of(rows[2]).name == QStringLiteral("backup03"), "a C row did not become the tree's");
+	}
+
+	/* WITH NO ASK, no hold it could only fail (raidcfgd, 1800Z); its own kept. */
+	{
+		fzn_estate_tree fed(nullptr, nullptr);
+
+		fed.add_action("Check the array", [](const QString &, const QString &) {});
+		CHECK(v.actions().size() == 2 && fed.actions() == QStringList(QStringLiteral("Check the array")),
+		      "a tree with no ask offered keeping up or letting go");
+	}
 
 	silent = 1;
 	CHECK(!v.refresh() && v.status() != QStringLiteral("No machine known yet."),

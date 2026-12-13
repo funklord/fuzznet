@@ -90878,3 +90878,47 @@ estate or `at` alone take their two keys; an argument beginning `at...` is
 not read as elsewhere; a verb that is no call is unchanged). A second local
 user cannot be made without root here, so no live test reaches the judging
 itself; the key's choice is the change.
+
+## 1825. The estate's rows in C, and two lists that stopped in silence, 2026-12-13 {#estate-rows-c}
+
+Status:  settled 2026-12-13
+Decides: estate-rows-c
+
+**raidcfgd asked two things of the estate tree (sec 1820, inbox
+20261213T1800Z).** Its daemon is the node's user and links Qt Core alone;
+it fills the tree's rows in its tick and writes them down for trays that
+are not the node's user. And a tree with no ask still offered "Keep it up
+for an hour" and "Let it go", which could only fail.
+
+- **The rows are C now**, `local/estate.{h,c}`, in the client library:
+  `fzn_rpc_estate_rows(c, rows, cap, &n)` -- this peer first, then each
+  sibling, with its machine, name, program, address, heard, holds, idle
+  time, wake and alarms. The caller gives the room and is told how many:
+  `FZN_RPC_ERR_BUFFER_TOO_SMALL` with the count when short. netcfgd's C
+  daemon can use it too. The Qt tree's `fzn_estate_rows` is a wrapper, and
+  `fzn_estate_row_of` turns one C row into the tree's.
+- **One line a row, and back** (`fzn_rpc_estate_row_line`,
+  `fzn_rpc_estate_row_read`), so the file a daemon writes for its trays is
+  fuzznet's format rather than one each program invents: fourteen words,
+  the texts %XX-escaped, `-` for empty and `%2d` for a lone `-`.
+- **A tree with no ask leaves the two holds out**; its program's own
+  actions stay. `actions()` says the menu's words, for a test.
+
+**Two lists stopped in silence, found on the way**, the cap the holder had
+ruled out (2026-10-23): `fzn_rpc_machines` stopped at the caller's room and
+answered OK, and `fzn_rpc_sibling_list` keeps 32 siblings and passed over
+the rest. The first counts every host and answers
+`FZN_RPC_ERR_BUFFER_TOO_SMALL` with the count; the governance view grows
+to it in place of its fixed 256. The second keeps its 32, a struct its 19
+callers share, and says `total`; `fzn_rpc_siblings_each` reads every
+sibling, which the estate rows use. **Open**: those 19 callers move to
+`_each` or read `total`, none of them yet -- a list of a user's own hosts,
+so it bites only an estate past 32 peers, and estates are to be almost
+unlimited (sec 964).
+
+**Measured:** `estate_tree_test` 29: the C rows with room for one told
+three; all three as the tree's; each a line and back, a lone `-` and an
+escaped comma among them; the machine list short of room says so; the
+sibling list says its total; a tree with no ask offers only its program's
+action. Sabotage `estate-rows-short-silent`, `estate-tree-holds-without-ask`
+and `machines-stop-at-room` each caught by it.

@@ -23,13 +23,14 @@
  * row where the choice is a filter (`set_allow_all`), the chosen machine and
  * peer told (`on_chosen`), and actions in the context menu (`add_action`).
  * Built in, the two a person needs of any machine: keep it up for an hour,
- * and let it go (sec 1815). NO Q_OBJECT AND THEREFORE NO moc.
+ * and let it go (sec 1815) -- where the tree has an ask; a tree fed rows with
+ * none (a NULL ask) leaves them out. NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_ESTATE_TREE_H
 #define FZN_GUI_ESTATE_TREE_H
 
 #include "notebook_view.h"
-#include "../local/rpc.h"
+#include "../local/estate.h" /* the rows in C, for a program with no Qt Widgets */
 
 #include <QHash>
 #include <QList>
@@ -64,8 +65,10 @@ struct fzn_estate_row {
 };
 
 /* THE ROWS, through the node: this peer and each sibling. Empty, and *answered
- * 0, for a node that did not answer. */
+ * 0, for a node that did not answer. fzn_rpc_estate_rows (local/estate.h) is
+ * the same in C, with a line form for a tray; `_of` turns one into a row. */
 QList<fzn_estate_row> fzn_estate_rows(fzn_rpc_t *c, bool *answered);
+fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &row);
 
 class fzn_estate_tree : public QWidget {
 public:
@@ -101,6 +104,8 @@ public:
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
 	QStringList lines() const;
 	QString status() const;
+	/* THE CONTEXT MENU'S WORDS, built in and the program's, in order. */
+	QStringList actions() const;
 
 private:
 	void rebuild();
@@ -109,6 +114,7 @@ private:
 	QString chosen_target() const;
 
 	struct fzn_gui_rpc *m_rpc;
+	bool m_can_ask;
 	QTreeWidget *m_tree;
 	QPushButton *m_machines, *m_peers;
 	QLabel *m_status;

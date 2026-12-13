@@ -3932,8 +3932,8 @@ static int node_identity_exists(fzn_rpc_t *c, int code, const char *what) {
  * for nowhere. fuzznet names no sibling, so one is named here by the first
  * eight bytes of its key in hex; the clients' name fits it, and `sibling_remove`
  * resolves it back to the one key it begins. */
-static int node_siblings(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
-	memset(out, 0, sizeof(*out));
+static int node_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_sibling_entry_t *e),
+                              void *ctx) {
 	size_t from = 0;
 	for (unsigned page = 0; page <= 4096u; page++) {
 		char arg[32];
@@ -3963,8 +3963,8 @@ static int node_siblings(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
 			const char *named = NULL;
 			size_t named_len = 0;
 			if (q <= stop && !node_field(&q, stop, &named, &named_len)) return unreadable(c);
-			if (out->count >= FZN_RPC_SIBLING_LIST_MAX) continue;
-			fzn_rpc_sibling_entry_t *e = &out->entries[out->count++];
+			fzn_rpc_sibling_entry_t one, *const e = &one;
+			memset(e, 0, sizeof *e);
 			memcpy(e->host_pubkey, key, 32);
 			size_t got = 0;
 			int cut = 0;
@@ -3988,6 +3988,7 @@ static int node_siblings(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
 			e->valid = paired_len == 6 && memcmp(paired, "paired", 6) == 0;
 			/* OR `unlinked`, sec 1595: sent nothing from this node. */
 			e->unlinked = paired_len == 8 && memcmp(paired, "unlinked", 8) == 0;
+			each(ctx, e);
 		}
 		from += listed;
 		if (!listed || from >= total) break;
@@ -5322,7 +5323,8 @@ int fzn_rpc_config_get(fzn_rpc_t *c, const char *key, size_t key_len, fzn_rpc_co
 /* THIS ESTATE'S OTHER HOSTS IN BINARY, sec 1176: a row a host, read as
  * node_siblings reads the text row, then a STATUS. */
 struct siblings_answer {
-	fzn_rpc_sibling_list_resp_t *out;
+	void (*each)(void *ctx, const fzn_rpc_sibling_entry_t *e);
+	void *ctx;
 	int bad, status_seen;
 	fzn_status_t code;
 	char why[FZN_STATUS_WHY_MAX + 1];
@@ -5352,9 +5354,7 @@ static void siblings_each(void *ctx, const uint8_t *msg, size_t len) {
 		a->bad = 1;
 		return;
 	}
-	/* AS MANY AS A LISTING HOLDS, the rest read and passed over. */
-	if (a->out->count >= FZN_RPC_SIBLING_LIST_MAX) return;
-	fzn_rpc_sibling_entry_t *e = &a->out->entries[a->out->count++];
+	fzn_rpc_sibling_entry_t one, *const e = &one;
 	memset(e, 0, sizeof *e);
 	memcpy(e->host_pubkey, fzn_members_local_sibling_row_key_ptr(b), 32);
 	const size_t name_len = fzn_members_local_sibling_row_name_len(b);
@@ -5376,23 +5376,38 @@ static void siblings_each(void *ctx, const uint8_t *msg, size_t len) {
 	/* PAIRED 1, or 2 for unlinked here (sec 1595). */
 	e->valid = fzn_members_local_sibling_row_paired_get(b) == 1;
 	e->unlinked = fzn_members_local_sibling_row_paired_get(b) == 2;
+	a->each(a->ctx, e);
 }
 
-int fzn_rpc_sibling_list(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
+int fzn_rpc_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_sibling_entry_t *e), void *ctx) {
 	static const uint8_t ask[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_SIBLINGS };
 	struct siblings_answer a;
 	int text = 0;
-	memset(out, 0, sizeof(*out));
 	memset(&a, 0, sizeof a);
-	a.out = out;
+	a.each = each;
+	a.ctx = ctx;
 	const int rc = fzn_rpc_binary(c, ask, sizeof ask, siblings_each, &a, &text);
-	if (text) return node_siblings(c, out);
+	if (text) return node_siblings_each(c, each, ctx);
 	if (rc != FZN_RPC_OK) return rc;
 	if (a.bad || !a.status_seen) return unreadable(c); /* the siblings cut short */
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	return FZN_RPC_OK;
+}
+
+/* AS MANY AS THE STRUCT HOLDS, and `total` every one the node named: a
+ * listing past FZN_RPC_SIBLING_LIST_MAX says so rather than stopping
+ * silently; fzn_rpc_siblings_each reads them all. */
+static void sibling_kept(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	fzn_rpc_sibling_list_resp_t *out = ctx;
+	out->total++;
+	if (out->count < FZN_RPC_SIBLING_LIST_MAX) out->entries[out->count++] = *e;
+}
+
+int fzn_rpc_sibling_list(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out) {
+	memset(out, 0, sizeof(*out));
+	return fzn_rpc_siblings_each(c, sibling_kept, out);
 }
 
 /* THE CONTACT REQUESTS IN BINARY, sec 1169: a row each, then a STATUS. */
@@ -14264,17 +14279,22 @@ int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *
 	const int rc = fzn_rpc_node(c, "list", "machine", 7, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	const char *at = memchr(rest, ' ', rest_len), *const end = rest + rest_len;
-	for (; at && at < end && *count < cap; at += 1 + 16 + 1 + 64) {
+	for (; at && at < end; at += 1 + 16 + 1 + 64) {
 		char hex[65];
+		uint8_t host[32];
 		if ((size_t)(end - at) < 1 + 16 + 1 + 64 || at[0] != ' ' || at[17] != ',') return unreadable(c);
-		memcpy(rows[*count].machine, at + 1, 16);
-		rows[*count].machine[16] = '\0';
 		memcpy(hex, at + 18, 64);
 		hex[64] = '\0';
-		if (fzn_hex_decode(hex, rows[*count].host, 32) != 0) return unreadable(c);
+		if (fzn_hex_decode(hex, host, 32) != 0) return unreadable(c);
+		/* EVERY ONE COUNTED, the first `cap` written. */
+		if (*count < cap) {
+			memcpy(rows[*count].machine, at + 1, 16);
+			rows[*count].machine[16] = '\0';
+			memcpy(rows[*count].host, host, 32);
+		}
 		(*count)++;
 	}
-	return FZN_RPC_OK;
+	return *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more machines than room for them") : FZN_RPC_OK;
 }
 
 int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused) {

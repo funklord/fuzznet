@@ -22600,6 +22600,27 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"estate-rows-short-silent",
+		"local/estate.c",
+		"\treturn g.n > cap ? FZN_RPC_ERR_BUFFER_TOO_SMALL : FZN_RPC_OK;\n",
+		"\treturn FZN_RPC_OK;\n",
+		"an estate past the caller's room is cut short in silence, as the 32 siblings were -- sec 1825",
+	),
+	(
+		"estate-tree-holds-without-ask",
+		"gui/estate_tree.cpp",
+		"\tif (m_can_ask)\n\t\twords << tr(\"Keep it up for an hour\") << tr(\"Let it go\");\n",
+		"\twords << tr(\"Keep it up for an hour\") << tr(\"Let it go\");\n",
+		"a tray fed rows with no ask offers holds it can only fail -- sec 1825",
+	),
+	(
+		"machines-stop-at-room",
+		"local/rpc.c",
+		"\tfor (; at && at < end; at += 1 + 16 + 1 + 64) {\n\t\tchar hex[65];\n\t\tuint8_t host[32];\n",
+		"\tfor (; at && at < end && *count < cap; at += 1 + 16 + 1 + 64) {\n\t\tchar hex[65];\n\t\tuint8_t host[32];\n",
+		"the machine list stops at the caller's room and says all is well -- sec 1825",
+	),
+	(
 		"permit-at-same-key",
 		"node/permit.c",
 		"\tc = snprintf(key, cap, \"%s%.*s\", at ? FZN_PERMIT_AT_KEY_PREFIX : FZN_PERMIT_KEY_PREFIX, (int)n, subject);\n",

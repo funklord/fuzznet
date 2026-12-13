@@ -233,6 +233,7 @@
 #include <fuzznet/local/line.h>
 #include <fuzznet/local/socket.h>
 #include <fuzznet/local/escape.h>
+#include <fuzznet/local/estate.h>
 #include <fuzznet/hex/hex.h>
 #include <fuzznet/local/client.h>
 #include <fuzznet/local/rpc.h>
@@ -547,6 +548,7 @@
 #include "local/line.h"
 #include "local/socket.h"
 #include "local/escape.h"
+#include "local/estate.h"
 #include "hex/hex.h"
 #include "local/rpc.h"
 #include "cli/node_cli.h"

@@ -9,9 +9,6 @@
 #include "span_words.h"
 
 #include "rpc_ask.h"
-extern "C" {
-#include "../local/escape.h" /* a C header without its own guard */
-}
 
 #include <QBrush>
 #include <QDateTime>
@@ -28,116 +25,53 @@ extern "C" {
 
 #include <string.h>
 
+#include <vector>
+
 /* ---- the rows, through the node ----------------------------------------- */
 
-/* `get setting host=KEY KEY`: the value, or empty for none. */
-static QString setting_of(fzn_rpc_t *c, const QString &peer, const char *key)
-{
-	const QByteArray arg = QStringLiteral("setting host=%1 %2").arg(peer, QLatin1String(key)).toLatin1();
-	const char *rest = nullptr;
-	size_t rest_len = 0;
-
-	if (fzn_rpc_node(c, "get", arg.constData(), (size_t)arg.size(), &rest, &rest_len) != FZN_RPC_OK || !rest)
-		return QString();
-	const char *space = (const char *)memchr(rest, ' ', rest_len);
-	if (!space || (rest_len == 6 && !memcmp(rest, "absent", 6)))
-		return QString();
-	char out[512];
-	size_t len = 0;
-	const size_t at = (size_t)(space + 1 - rest);
-	if (!fzn_unescape((const uint8_t *)space + 1, rest_len - at, (uint8_t *)out, sizeof out, &len))
-		return QString();
-	return QString::fromUtf8(out, (int)len);
-}
-
-static void alarm_count(void *ctx, const fzn_rpc_alarm_t *a)
-{
-	auto *by = static_cast<QHash<QString, QPair<int, QString>> *>(ctx);
-	static const char *const ORDER[] = { "critical", "error", "warning", "note" };
-	QPair<int, QString> &p = (*by)[QString::fromLatin1(a->host)];
-	p.first++;
-	for (const char *w : ORDER) {
-		if (p.second == QLatin1String(w))
-			break;
-		if (!strcmp(a->level, w)) {
-			p.second = QString::fromLatin1(w);
-			break;
-		}
-	}
-}
-
+/* THE C ROWS (local/estate.h), as many as the node names, as the tree's. */
 QList<fzn_estate_row> fzn_estate_rows(fzn_rpc_t *c, bool *answered)
 {
 	QList<fzn_estate_row> rows;
-	const char *rest = nullptr;
-	size_t rest_len = 0;
-	QString self;
+	std::vector<fzn_rpc_estate_row_t> got(16);
+	size_t n = 0;
+	int rc;
 
-	*answered = false;
-	if (fzn_rpc_node(c, "get", "identity", 8, &rest, &rest_len) != FZN_RPC_OK || rest_len < 64)
+	while ((rc = fzn_rpc_estate_rows(c, got.data(), got.size(), &n)) == FZN_RPC_ERR_BUFFER_TOO_SMALL)
+		got.resize(n);
+	*answered = rc == FZN_RPC_OK;
+	if (rc != FZN_RPC_OK)
 		return rows;
-	self = QString::fromLatin1(rest, 64).toLower();
-	*answered = true;
-	auto *sib = new fzn_rpc_sibling_list_resp_t;
-	memset(sib, 0, sizeof(*sib));
-	QStringList keys{ self };
-	QHash<QString, fzn_rpc_sibling_entry_t> entry;
-	if (fzn_rpc_sibling_list(c, sib) == FZN_RPC_OK)
-		for (size_t i = 0; i < sib->count; i++) {
-			const QString k = QString::fromLatin1(QByteArray((const char *)sib->entries[i].host_pubkey, 32).toHex());
-			if (k == self)
-				continue;
-			keys.append(k);
-			entry.insert(k, sib->entries[i]);
-		}
-	delete sib;
-	QHash<QString, QString> machine_of;
-	fzn_rpc_machine_t machines[256];
-	size_t n_machines = 0;
-	if (fzn_rpc_machines(c, machines, 256, &n_machines) == FZN_RPC_OK)
-		for (size_t i = 0; i < n_machines; i++)
-			machine_of.insert(QString::fromLatin1(QByteArray((const char *)machines[i].host, 32).toHex()),
-			                  QString::fromLatin1(machines[i].machine));
-	QHash<QString, QPair<int, QString>> alarms;
-	(void)fzn_rpc_alarm_list(c, alarm_count, &alarms);
-	for (const QString &k : keys) {
-		fzn_estate_row r;
-		fzn_rpc_hostup_state_t st;
-		const QByteArray k16 = k.left(16).toLatin1();
-
-		r.peer = k;
-		r.self = k == self;
-		r.machine = machine_of.value(k);
-		r.name = setting_of(c, k, "host/name");
-		r.program = setting_of(c, k, "host/program");
-		r.idle_off_s = setting_of(c, k, "host/idle-off").toLongLong();
-		r.wakeable = !setting_of(c, k, "host/wake").isEmpty();
-		r.unlinked = entry.contains(k) && entry.value(k).unlinked;
-		if (entry.contains(k) && entry.value(k).address_len)
-			r.address = QString::fromUtf8(entry.value(k).address, (int)entry.value(k).address_len);
-		r.heard_s = r.self ? 0 : -1;
-		r.holds = 0;
-		r.held_until = 0;
-		memset(&st, 0, sizeof st);
-		if (fzn_rpc_hostup_get(c, k16.constData(), &st) == FZN_RPC_OK) {
-			if (st.heard_known)
-				r.heard_s = (qint64)st.heard_s;
-			if (st.held) {
-				r.holds = (int)st.count;
-				r.held_until = (qint64)st.until_s;
-			}
-		}
-		r.alarms = alarms.value(k.left(16)).first;
-		r.worst = alarms.value(k.left(16)).second;
-		rows.append(r);
-	}
+	for (size_t i = 0; i < n; i++)
+		rows.append(fzn_estate_row_of(got[i]));
 	return rows;
+}
+
+fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
+{
+	fzn_estate_row r;
+
+	r.machine = QString::fromLatin1(g.machine);
+	r.peer = QString::fromLatin1(g.peer);
+	r.name = QString::fromUtf8(g.name);
+	r.program = QString::fromUtf8(g.program);
+	r.address = QString::fromUtf8(g.address);
+	r.heard_s = (qint64)g.heard_s;
+	r.self = g.self != 0;
+	r.unlinked = g.unlinked != 0;
+	r.holds = (int)g.holds;
+	r.held_until = (qint64)g.held_until;
+	r.idle_off_s = (qint64)g.idle_off_s;
+	r.wakeable = g.wakeable != 0;
+	r.alarms = (int)g.alarms;
+	r.worst = QString::fromLatin1(g.worst);
+	return r;
 }
 
 /* ---- the widget -------------------------------------------------------- */
 
 fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_can_ask(ask != nullptr)
 {
 	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
@@ -174,18 +108,20 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		if (!m_tree->itemAt(at))
 			return;
 		QMenu menu(this);
-		/* BUILT IN: the two a person needs of any machine (sec 1815). */
-		QAction *up = menu.addAction(tr("Keep it up for an hour"));
-		QAction *go = menu.addAction(tr("Let it go"));
+		/* BUILT IN: the two a person needs of any machine (sec 1815) -- where
+		 * the tree can ask a node; one fed rows with no ask could only fail
+		 * them (raidcfgd, inbox 20261213T1800Z), and its program adds its own. */
+		QAction *up = m_can_ask ? menu.addAction(tr("Keep it up for an hour")) : nullptr;
+		QAction *go = m_can_ask ? menu.addAction(tr("Let it go")) : nullptr;
 		QList<QAction *> theirs;
-		if (!m_actions.isEmpty())
+		if (m_can_ask && !m_actions.isEmpty())
 			menu.addSeparator();
 		for (const auto &a : m_actions)
 			theirs.append(menu.addAction(a.first));
 		QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
-		if (picked == up)
+		if (picked && picked == up)
 			keep_up(3600);
-		else if (picked == go)
+		else if (picked && picked == go)
 			let_go();
 		for (int i = 0; i < theirs.size(); i++)
 			if (picked == theirs[i])
@@ -500,3 +436,14 @@ QStringList fzn_estate_tree::lines() const
 }
 
 QString fzn_estate_tree::status() const { return m_status->text(); }
+
+QStringList fzn_estate_tree::actions() const
+{
+	QStringList words;
+
+	if (m_can_ask)
+		words << tr("Keep it up for an hour") << tr("Let it go");
+	for (const auto &a : m_actions)
+		words << a.first;
+	return words;
+}

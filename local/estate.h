@@ -1,0 +1,69 @@
+/*
+ * THE ESTATE'S PEERS AS PLAIN ROWS, in C (fuzznet sec 1825): what
+ * gui/estate_tree shows, gathered through a node by a program that links no
+ * Qt Widgets -- raidcfgd's daemon, netcfgd's -- and written down a line a
+ * peer for a tray that is not the node's user to read back.
+ *
+ * WORDS as the tree's (sec 1820): a MACHINE is the computer, what
+ * `host/machine` groups; a PEER is one host key.
+ *
+ * NO CAP: the caller gives the room, and is told how many there are.
+ */
+#ifndef FZN_LOCAL_ESTATE_H
+#define FZN_LOCAL_ESTATE_H
+
+#include "rpc.h"
+#include "rpc_err.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A SETTING'S VALUE as stored, at most 256 bytes (state/setting.h's
+ * FZN_SETTING_VALUE_MAX), and the terminator. */
+#define FZN_RPC_ESTATE_TEXT_MAX 256u
+
+typedef struct fzn_rpc_estate_row {
+	char machine[17]; /* host/machine's 16 hex digits; empty for a peer naming none */
+	char peer[65];    /* the peer's key, 64 hex digits */
+	char name[FZN_RPC_ESTATE_TEXT_MAX + 1u];    /* its host/name; empty for none */
+	char program[FZN_RPC_ESTATE_TEXT_MAX + 1u]; /* its host/program; empty for none */
+	char address[FZN_RPC_PEER_ADDRESS_MAX + 1]; /* where it is reached, as listed */
+	int64_t heard_s;     /* seconds since its machine was heard; -1 never */
+	int self;            /* this peer */
+	int unlinked;
+	uint32_t holds;      /* holds standing on it now */
+	uint64_t held_until; /* seconds since 1970; 0 none */
+	uint64_t idle_off_s; /* its host/idle-off; 0 never switched off */
+	int wakeable;        /* its host/wake is set */
+	uint32_t alarms;     /* alarms standing on it */
+	char worst[9];       /* the worst one's level word; empty for none */
+} fzn_rpc_estate_row_t;
+
+/* THE ROWS, through the node: this peer first, then each sibling, into
+ * `rows`, room for `cap`. `*n` how many there are: FZN_RPC_OK when all were
+ * written, FZN_RPC_ERR_BUFFER_TOO_SMALL with the first `cap` when there are
+ * more -- ask again with `*n` rows' room. Else the node's failure, `*n` 0. */
+int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, size_t *n);
+
+/* ONE ROW AS ONE LINE, without its newline, for a file a tray reads back:
+ *
+ *   PEER MACHINE NAME PROGRAM ADDRESS HEARD SELF UNLINKED HOLDS HELD_UNTIL
+ *   IDLE_OFF WAKE ALARMS WORST
+ *
+ * the texts %XX-escaped (local/escape.h), `-` for empty and `%2d` for a lone
+ * `-`; HEARD `-` for never; flags 0 or 1. The length, or 0 when `cap` is
+ * short (FZN_RPC_ESTATE_LINE_MAX is always enough). */
+#define FZN_RPC_ESTATE_LINE_MAX (64u + 17u + 3u * (2u * 3u * FZN_RPC_ESTATE_TEXT_MAX) + 9u * 21u + 9u + 32u)
+size_t fzn_rpc_estate_row_line(const fzn_rpc_estate_row_t *r, char *out, size_t cap);
+/* AND BACK: 1 with `*r`, 0 for a line that is not one. */
+int fzn_rpc_estate_row_read(const char *line, size_t len, fzn_rpc_estate_row_t *r);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FZN_LOCAL_ESTATE_H */

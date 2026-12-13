@@ -18,7 +18,8 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
-#define MACHINES_MAX 256u
+#include <vector>
+
 
 static QString short_key(const QString &key)
 {
@@ -617,13 +618,19 @@ bool fzn_governance_view::set_k(int k)
  * names none, or the node knows no machines. */
 int fzn_governance_view::others_on_machine(const QString &key)
 {
-	fzn_rpc_machine_t rows[MACHINES_MAX];
+	std::vector<fzn_rpc_machine_t> rows(64);
 	const QByteArray raw = QByteArray::fromHex(key.toLatin1());
 	size_t n = 0, i;
 	int others = 0;
 	QByteArray machine;
+	int rc;
 
-	if (raw.size() != 32 || fzn_rpc_machines(&m_rpc->c, rows, MACHINES_MAX, &n) != FZN_RPC_OK)
+	if (raw.size() != 32)
+		return 0;
+	/* AS MANY AS THE NODE NAMES: told how many, and asked again with room. */
+	while ((rc = fzn_rpc_machines(&m_rpc->c, rows.data(), rows.size(), &n)) == FZN_RPC_ERR_BUFFER_TOO_SMALL)
+		rows.resize(n);
+	if (rc != FZN_RPC_OK)
 		return 0;
 	for (i = 0; i < n; i++)
 		if (!memcmp(rows[i].host, raw.constData(), 32))

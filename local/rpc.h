@@ -337,7 +337,10 @@ int fzn_rpc_blob_add(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t ti
                       fzn_rpc_blob_add_resp_t *out);
 /* `instance` NULL or empty for a key with no instance. */
 int fzn_rpc_config_get(fzn_rpc_t *c, const char *key, size_t key_len, fzn_rpc_config_get_resp_t *out);
+/* THE FIRST FZN_RPC_SIBLING_LIST_MAX, `total` saying how many there were. */
 int fzn_rpc_sibling_list(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out);
+/* EVERY SIBLING, each to `each`, however many the estate has (sec 1825). */
+int fzn_rpc_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_sibling_entry_t *e), void *ctx);
 int fzn_rpc_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t *out);
 int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                        fzn_rpc_card_show_resp_t *out);
@@ -1141,6 +1144,8 @@ typedef struct fzn_rpc_machine {
 	char machine[17];
 	uint8_t host[32];
 } fzn_rpc_machine_t;
+/* `*count` every host the node named: FZN_RPC_ERR_BUFFER_TOO_SMALL, the first
+ * `cap` written, when that is more than `cap` (sec 1825; it stopped silently). */
 int fzn_rpc_machines(fzn_rpc_t *c, fzn_rpc_machine_t *rows, size_t cap, size_t *count);
 int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, size_t *refused);
 /* JOIN BY REQUEST (fuzznet sec 1288). On a host, `offer` opens a window of

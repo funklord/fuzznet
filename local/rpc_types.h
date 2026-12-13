@@ -818,6 +818,8 @@ typedef struct fzn_rpc_sibling_entry {
 typedef struct fzn_rpc_sibling_list_resp {
 	fzn_rpc_sibling_entry_t entries[FZN_RPC_SIBLING_LIST_MAX];
 	size_t count;
+	size_t total; /* every sibling the node named: past `count`, the rest were
+	                 not kept here, and fzn_rpc_siblings_each reads them all */
 } fzn_rpc_sibling_list_resp_t;
 
 typedef struct fzn_rpc_card_show_resp {
