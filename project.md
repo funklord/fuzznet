@@ -89705,28 +89705,41 @@ the flow layout, whose third copy is the notebook's `flow_row` -- it
 moves onto qtkit's when this tree vendors qtkit, which every program
 hosting these views would then carry.
 
+**Open: whether fuzznet vendors qtkit** (qtkit's answer, 2026-12-13,
+recorded in its `project.md` as "Written twice, not yet taken", c56e232).
+The notice line, keep place, long press and the flow layout each have
+fuzznet as one of their two writers, so a qtkit copy serves only
+fuzzypickles and beerssh until fuzznet takes qtkit too. fuzzypickles, the
+leaf, already vendors both fuzznet and qtkit. Best guess, not yet
+decided: the GUI build takes `QTKIT_DIR` from outside, the leaf's copy as
+"the leaf vendors every dependency once" asks, and fuzznet's own tests
+and screenshots use a submodule of its own. That makes qtkit a dependency
+of every program that hosts these views, a build change affecting every
+consumer. It is put to the holder, not settled from inside one view pass.
+
 **Seen, not changed yet, each a design choice** (the walk's second half
 read by a reviewing agent, its findings checked here before acting; one,
 the sticker editor losing its fields on a phone, was wrong -- a phone
 opens a sticker over the pack by design):
 - **Keys where names would do**: done for reach and forks (sec 1803);
   re-keys and a login's certificates still show keys.
-- **Protocol words on the governance page**: a root typed as 64 hex
-  digits, "k = 2" and "Set k"; votes needed to revoke a device, chosen
-  from the devices listed, would say it.
+- **Protocol words on the governance page**: "k = 2" and "Set k" said
+  in words now (sec 1805); a root is still typed as 64 hex digits, since
+  a root may be a key kept offline that no list here holds.
 - **The retention view's grammar**: a form now (sec 1804).
 - ~~The contacts view on a phone, one long page~~: the screenshot was
   taken with a card being asked for and this user's card shown as a code,
   both left open by the test; each is hidden until asked for, and the page
   is the contacts, the chosen one's acts and its location row.
-- **The call view with no call** is an empty white box over three greyed
-  buttons; its line says "No call." until another answer replaces it.
-- **Smaller**: the traffic and leg views count in "row(s)" and name hosts
-  by address; the objects view's allowed values have only a placeholder;
-  the agenda's three buttons for a chosen occurrence are shown greyed with
-  none chosen; the work view could not cancel a job (adding can be now,
-  sec 1802); the governance tabs are
-  cut to "Stag" at 320 px.
+- **The call view with no call**: its list and buttons hidden until a
+  call (sec 1809).
+- **Smaller**: counts in words (secs 1806, 1807); the objects view's
+  values labelled (sec 1808); the agenda's occurrence buttons shown only
+  for an event (sec 1811); the work view cancels an add (sec 1802) and
+  stops a fetch (sec 1810). Left: the traffic view names hosts by address,
+  since its meter counts rows by address and carries no key; the
+  governance tabs are cut to "Stag" at 320 px, Qt's scroll arrows
+  reaching the rest.
 
 **Tests:** `contacts_view_test` (the location row names the contact; the
 requests hidden with nobody asking, shown with somebody); `location_view_test` (the source said in words); `logins_view_test` (rows and sentences without `login:`); `photo_view_test`, `music_view_test` (group rows); `tasks_view_test` (rows title first); `notebook_view_test` (outside the trash its two buttons hidden,
@@ -89951,3 +89964,25 @@ its jobs list the fetch with its root while leaves arrive; `remove file`
 ends it mid-way (64 of 49152 leaves); after two rounds it is neither listed
 nor held. Sabotage: the stop disabled is caught by j2 ("a transfer of it
 is running"); the button not offered is caught by `work_view_test`.
+
+## 1811. The agenda's acts on an occurrence shown only for one, 2026-12-13 {#agenda-acts-shown}
+
+Sec 1800's walk: under the agenda's list, "Skip this one", "Change this
+one" and "Change this and later" stood greyed until an event's row was
+chosen -- three rows of a phone's height for acts on nothing yet. They are
+hidden now and shown when an event's row is chosen, as the notebook's
+mode-bound buttons are (sec 1800); a task's row, a birthday and a day's
+heading show none.
+
+**The rule these follow** (settled in the second GUI pass, 2026-12-06,
+written down here): **hide a row tied to something absent** -- the acts on
+an occurrence when none is chosen, the call list and its buttons with no
+call (sec 1809), the trash's buttons outside it (sec 1800) -- and
+**disable, not hide, a single action** that waits on a choice or a state,
+so the control stays where the person learned it: the work view's Cancel
+(sec 1802), the music view's "Get it" for a file already held. KDE's and
+Apple's interface guidelines draw the line the same way.
+
+**Tests:** `agenda_view_test` (shown for an event, hidden for a task and a
+heading; its seven checks read visibility now). Sabotage: the two entries
+for secs 1670 and 1684 respelled, both caught.

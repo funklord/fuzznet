@@ -50,13 +50,13 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_next = new QPushButton(QStringLiteral("Next week"), this);
 	m_skip = new QPushButton(QStringLiteral("Skip this one"), this);
 	m_skip->setObjectName(QStringLiteral("skip_occurrence"));
-	m_skip->setEnabled(false);
+	m_skip->hide();
 	m_change = new QPushButton(QStringLiteral("Change this one"), this);
 	m_change->setObjectName(QStringLiteral("change_occurrence"));
-	m_change->setEnabled(false);
+	m_change->hide();
 	m_change_later = new QPushButton(QStringLiteral("Change this and later"), this);
 	m_change_later->setObjectName(QStringLiteral("change_later"));
-	m_change_later->setEnabled(false);
+	m_change_later->hide();
 	m_list = new QListWidget(this);
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
 	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
@@ -83,13 +83,16 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_change, &QPushButton::clicked, this, [this]() { change_row(m_list->currentRow()); });
 	connect(m_change_later, &QPushButton::clicked, this, [this]() { change_later_row(m_list->currentRow()); });
 	/* OFFERED FOR AN EVENT's ROW only: a task moves on when done (sec
-	 * 1647), and a birthday is the address book's. */
+	 * 1647), and a birthday is the address book's. SHOWN, NOT GREYED, sec
+	 * 1811: three greyed buttons under the list with nothing chosen were
+	 * a third of a phone's height for acts on a row not yet there. */
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
 		const QListWidgetItem *item = m_list->item(row);
+		const bool event = item && item->data(ROLE_TYPE).toInt() == TYPE_EVENT;
 
-		m_skip->setEnabled(item && item->data(ROLE_TYPE).toInt() == TYPE_EVENT);
-		m_change->setEnabled(m_skip->isEnabled());
-		m_change_later->setEnabled(m_skip->isEnabled());
+		m_skip->setVisible(event);
+		m_change->setVisible(event);
+		m_change_later->setVisible(event);
 	});
 	/* ONE TAP OPENS A ROW, and a screen reader's choice, sec 1651. */
 	fzn_open_on_tap(m_list, [this](int row) { open_row(row); });

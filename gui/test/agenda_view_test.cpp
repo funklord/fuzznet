@@ -136,11 +136,11 @@ int main(int argc, char **argv)
 		CHECK(list && skip, "fixture: the list and Skip this one");
 		if (list && skip) {
 			list->setCurrentRow(3);
-			CHECK(skip->isEnabled(), "an event's row did not offer Skip this one");
+			CHECK(skip->isVisibleTo(&v), "an event's row did not offer Skip this one");
 			list->setCurrentRow(5);
-			CHECK(!skip->isEnabled(), "a task's row offered Skip this one");
+			CHECK(!skip->isVisibleTo(&v), "a task's row offered Skip this one");
 			list->setCurrentRow(0);
-			CHECK(!skip->isEnabled(), "a heading offered Skip this one");
+			CHECK(!skip->isVisibleTo(&v), "a heading offered Skip this one");
 		}
 		asked[0] = '\0';
 		CHECK(!v.skip_row(5) && !v.skip_row(0) && asked[0] == '\0', "a task's row or a heading asked to skip");
@@ -162,9 +162,9 @@ int main(int argc, char **argv)
 		CHECK(list && change, "fixture: the list and Change this one");
 		if (list && change) {
 			list->setCurrentRow(3);
-			CHECK(change->isEnabled(), "an event's row did not offer Change this one");
+			CHECK(change->isVisibleTo(&v), "an event's row did not offer Change this one");
 			list->setCurrentRow(5);
-			CHECK(!change->isEnabled(), "a task's row offered Change this one");
+			CHECK(!change->isVisibleTo(&v), "a task's row offered Change this one");
 		}
 		opened.clear();
 		asked[0] = '\0';
@@ -193,9 +193,9 @@ int main(int argc, char **argv)
 		CHECK(list && later, "fixture: the list and Change this and later");
 		if (list && later) {
 			list->setCurrentRow(3);
-			CHECK(later->isEnabled(), "an event's row did not offer Change this and later");
+			CHECK(later->isVisibleTo(&v), "an event's row did not offer Change this and later");
 			list->setCurrentRow(5);
-			CHECK(!later->isEnabled(), "a task's row offered Change this and later");
+			CHECK(!later->isVisibleTo(&v), "a task's row offered Change this and later");
 		}
 		opened.clear();
 		asked[0] = '\0';

@@ -15775,8 +15775,8 @@ SABOTAGES = [
 	(
 		'agenda-skip-any-row',
 		'gui/agenda_view.cpp',
-		'\t\tm_skip->setEnabled(item && item->data(ROLE_TYPE).toInt() == TYPE_EVENT);\n',
-		'\t\tm_skip->setEnabled(item != nullptr);\n',
+		'\t\tconst bool event = item && item->data(ROLE_TYPE).toInt() == TYPE_EVENT;\n',
+		'\t\tconst bool event = item != nullptr;\n',
 		'Skip this one is offered for a task, a birthday or a heading -- sec 1670',
 	),
 	(
@@ -16580,8 +16580,8 @@ SABOTAGES = [
 	(
 		'agenda-change-offered-task',
 		'gui/agenda_view.cpp',
-		'\t\tm_change->setEnabled(m_skip->isEnabled());\n',
-		'\t\tm_change->setEnabled(item != nullptr);\n',
+		'\t\tm_change->setVisible(event);\n',
+		'\t\tm_change->setVisible(item != nullptr);\n',
 		'Change this one offered for a task or a heading -- sec 1684',
 	),
 	(
