@@ -1704,6 +1704,25 @@ static void test_the_alarms(void)
 	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "remove alarm raidcfgd.array") && replied("ok")
 	              && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strcmp(reply, "ok 0 0 0\n") == 0,
 	      "a program could not clear its own alarm");
+	/* A CHECK'S LONG SENTENCE is said cut to the record, not refused unsaid:
+	 * a named file's subject and its reason past the 256 bytes together. */
+	{
+		char subject[80], why[220];
+
+		memset(why, 'w', sizeof(why) - 1u);
+		why[sizeof(why) - 1u] = '\0';
+		snprintf(subject, sizeof(subject), "fzn.named.%s", "a-name-of-fifty-three-bytes-for-a-block-list-to-land-x");
+		fzn_node_alarms_pass_begin();
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR, "not landed: %s", why);
+		CHECK(fzn_node_alarms_pass_end(&a, 1) == 1u && alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm")
+		              && strstr(reply, subject),
+		      "a check's sentence past the record was not said at all");
+		fzn_node_alarms_pass_begin();
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR, "not landed: %s", why);
+		CHECK(fzn_node_alarms_pass_end(&a, 1) == 0u, "a cut sentence was written again each pass");
+		fzn_node_alarms_pass_begin();
+		(void)fzn_node_alarms_pass_end(&a, 1);
+	}
 	{
 		fzn_retain_rule_t d[8];
 

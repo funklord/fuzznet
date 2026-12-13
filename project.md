@@ -90853,6 +90853,23 @@ four; each of five running points raises its alarm while it refuses and
 the alarm clears once it no longer does. Sabotage: seven entries, each
 removing the flag a check reads, each caught by that test.
 
+**A disk running out is an alarm before a write is refused** (2026-12-13):
+nothing measured free space, so the first word of a full disk was a
+store refusing a write. `fzn.disk.store` (and `fzn.disk.bulk` where
+`--fuzznet-store` puts the bulk on another filesystem) is a warning under
+5% free unless more than 2 GiB are -- GNOME's housekeeping, older software
+with the complaints behind it -- and an error under 1% and 256 MiB. The
+refusal point `disk.free` reads the disk as full; `live_alarm_faults`
+turns it on and off and the alarm follows. Sabotage `disk-full-unsaid`.
+
+**A check's sentence is cut to the record, never refused unsaid**: subject
+and sentence share the record's 256 bytes, and a check whose two passed it
+was refused at the write and so never said -- a named file with a long name
+and its reason could be. The pass cuts the sentence to what is left; a
+program's own `add alarm` is still refused, since it hears the refusal.
+`records_test` says one, and does not write it again each pass; sabotage
+`check-sentence-past-record-unsaid`.
+
 ## 1824. A call at another host is judged by a grant of its own, 2026-12-13 {#permit-at}
 
 Status:  settled 2026-12-13

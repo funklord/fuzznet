@@ -343,11 +343,24 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
 		pass_said = grown;
 		pass_cap = cap;
 	}
-	memcpy(pass_said[pass_n].subject, subject, n + 1u);
-	pass_said[pass_n].level = level;
-	va_start(ap, fmt);
-	(void)vsnprintf(pass_said[pass_n].text, sizeof(pass_said[pass_n].text), fmt, ap);
-	va_end(ap);
+	/* THE RECORD'S VALUE HOLDS `L SINCE SUBJECT TEXT`: the sentence cut to
+	 * what is left after the rest at its longest, so a check is said shorter
+	 * rather than refused at the write and not said at all. */
+	{
+		const size_t fixed = 1u + 1u + 20u + 1u + n + 1u;
+		size_t room;
+
+		if (fixed >= FZN_SETTING_VALUE_MAX)
+			return;
+		room = FZN_SETTING_VALUE_MAX - fixed;
+		memcpy(pass_said[pass_n].subject, subject, n + 1u);
+		pass_said[pass_n].level = level;
+		va_start(ap, fmt);
+		(void)vsnprintf(pass_said[pass_n].text, sizeof(pass_said[pass_n].text), fmt, ap);
+		va_end(ap);
+		if (strlen(pass_said[pass_n].text) > room)
+			pass_said[pass_n].text[room] = '\0';
+	}
 	pass_n++;
 }
 

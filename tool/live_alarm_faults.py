@@ -11,8 +11,8 @@ it changes. So each check is turned on and then off, and its alarm must follow.
        all four cleared. (The journal's point has no alarm: records, alarms
        among them, are kept only with the journal on.)
     b  running: absorbing lines, the conversations' trim, settling, the notes'
-       history and the log rules, each refused in turn -- its alarm raised,
-       and cleared once the point no longer refuses
+       history, the log rules and the store's free disk, each refused in turn
+       -- its alarm raised, and cleared once the point no longer refuses
 
 Periods cut by the faults build's tunes: a round 3 s, the trim and the settle
 3 s, the alarm pass 1 s, the grace after a start 2 s.
@@ -48,6 +48,7 @@ RUNNING = [
 	("messages.settle", "fzn.messages.store,error", "settled"),
 	("notes.history", "fzn.notes.history,warning", "history"),
 	("log.rules", "fzn.log.retention,warning", "log%20rules"),
+	("disk.free", "fzn.disk.store,error", "MiB%20free"),
 ]
 TUNES = {"FZN_TUNE_PULL_EVERY": "3", "FZN_TUNE_TRIM_EVERY": "3", "FZN_TUNE_SETTLE_EVERY": "3",
          "FZN_TUNE_ALARMS_EVERY_MS": "1000", "FZN_TUNE_ALARM_GRACE_MS": "2000"}

@@ -218,6 +218,7 @@
 #endif
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <pwd.h>
 #include <time.h>
@@ -8979,6 +8980,64 @@ static void wave1_alarms(uint64_t now)
 		}
 }
 
+/* A DISK RUNNING OUT under the store, before a write is refused (sec 1817):
+ * the warning as GNOME's housekeeping gives it -- under 5% free, unless more
+ * than 2 GiB are -- and an error under 1% and 256 MiB, where a write may be
+ * refused any moment. Each filesystem once: the store's core, and its bulk
+ * where `--fuzznet-store` puts that on another. */
+/* WHERE THIS NODE'S STATE IS: the core directory, and the bulk store's when
+ * it is another (`--fuzznet-store`). */
+static const char *state_core_dir, *state_bulk_dir;
+
+#define FZND_DISK_WARN_PERCENT 5u
+#define FZND_DISK_WARN_BYTES (2ull << 30)
+#define FZND_DISK_ERROR_PERCENT 1u
+#define FZND_DISK_ERROR_BYTES (256ull << 20)
+
+static void disk_alarms(void)
+{
+	const char *dirs[2] = { state_core_dir, state_bulk_dir };
+	const char *what[2] = { "store", "bulk" };
+	unsigned long seen[2] = { 0, 0 };
+	size_t i, n_seen = 0, k;
+
+	for (i = 0; i < 2; i++) {
+		struct statvfs v;
+		unsigned long long total, free_bytes;
+		int dup = 0;
+
+		if (!dirs[i] || statvfs(dirs[i], &v) != 0 || !v.f_blocks)
+			continue;
+		for (k = 0; k < n_seen; k++)
+			dup |= seen[k] == v.f_fsid;
+		if (dup)
+			continue;
+		seen[n_seen++] = v.f_fsid;
+		total = (unsigned long long)v.f_blocks * v.f_frsize;
+		free_bytes = (unsigned long long)v.f_bavail * v.f_frsize;
+		/* A FULL DISK at will, for a test (sec 1823). */
+		if (FZN_FAULT_REFUSE("disk.free"))
+			free_bytes = 0;
+		{
+			char subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+			const unsigned long long percent = total ? free_bytes * 100u / total : 0u;
+			fzn_node_alarm_level_t level;
+
+			if (free_bytes < FZND_DISK_ERROR_BYTES && percent < FZND_DISK_ERROR_PERCENT)
+				level = FZN_NODE_ALARM_ERROR;
+			else if (free_bytes < FZND_DISK_WARN_BYTES && percent < FZND_DISK_WARN_PERCENT)
+				level = FZN_NODE_ALARM_WARNING;
+			else
+				continue;
+			(void)snprintf(subject, sizeof(subject), "fzn.disk.%s", what[i]);
+			fzn_node_alarms_pass_say(subject, level,
+			                         "the disk holding this machine's %s has %llu MiB free of %llu MiB "
+			                         "(%llu%%): free some, or writes will be refused",
+			                         i ? "bulk store" : "store", free_bytes >> 20, total >> 20, percent);
+		}
+	}
+}
+
 /* EVERY TEN SECONDS: each check says what it finds; what none says is cleared. */
 static void alarms_pass(void)
 {
@@ -9014,6 +9073,7 @@ static void alarms_pass(void)
 	hostup_alarms(now);
 	wave1_alarms(now);
 	named_alarms(now);
+	disk_alarms();
 	/* NOTHING CLEARED IN THE FIRST MINUTES after a start: every check runs at
 	 * least once before its silence means the problem is gone. */
 	(void)fzn_node_alarms_pass_end(&node_alarms,
@@ -12366,9 +12426,6 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 
 /* ---- identity backup and reset, sec 620 ------------------------------------ */
 
-/* WHERE THIS NODE'S STATE IS: the core directory, and the bulk store's when
- * it is another (`--fuzznet-store`). */
-static const char *state_core_dir, *state_bulk_dir;
 /* SET BY A RESET: the loop wipes once more and stops. */
 static int identity_reset;
 

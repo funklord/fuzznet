@@ -22600,6 +22600,20 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"disk-full-unsaid",
+		"node/daemon.c",
+		"\t\t\tif (free_bytes < FZND_DISK_ERROR_BYTES && percent < FZND_DISK_ERROR_PERCENT)\n\t\t\t\tlevel = FZN_NODE_ALARM_ERROR;\n",
+		"\t\t\tif (0)\n\t\t\t\tlevel = FZN_NODE_ALARM_ERROR;\n",
+		"a store's disk full to the last byte is no alarm -- sec 1817",
+	),
+	(
+		"check-sentence-past-record-unsaid",
+		"node/alarms.c",
+		"\t\tif (strlen(pass_said[pass_n].text) > room)\n\t\t\tpass_said[pass_n].text[room] = '\\0';\n",
+		"",
+		"a check whose subject and sentence pass the record's 256 bytes is refused at the write and never said -- sec 1817",
+	),
+	(
 		"named-unlanded-no-alarm",
 		"node/daemon.c",
 		"\t\t\t\tnamed_unlanded(asked, now, 1, why);\n",
