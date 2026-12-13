@@ -814,7 +814,10 @@ def main(argv):
 			# b6: NO CAPABILITY, sec 857: started with no --fuzznet-service and
 			# --fuzznet-product, its own verbs and procedures still answer,
 			# status stays fuzznet's, and the rest is unsupported.
-			bare = [a for a in base if not a.startswith("--fuzznet-")]
+			# ITS OWN STORE KEPT: `--fuzznet-dir` begins `--fuzznet-` too, and dropping
+			# it ran this daemon on the person's own default store -- where whatever
+			# a real node had there decided the answer, and the test wrote into it.
+			bare = [a for a in base if not a.startswith(("--fuzznet-service", "--fuzznet-product"))]
 			alone = subprocess.Popen(bare, stdout=log, stderr=subprocess.STDOUT,
 			                         start_new_session=True)
 			try:
