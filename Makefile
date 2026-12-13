@@ -9110,6 +9110,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 480 python3 tool/live_hostup.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd
+	@# EVERY ALARM CHECK ON AND OFF through its refusal point, sec 1823.
+	@timeout 320 python3 tool/live_alarm_faults.py $(BUILD_DIR)/faults/fuzznetd
 
 # FUZZYPICKLES' CLIENT OVER fuzznetd, sec 710: its `fzp --node-socket`
 # driving the subset across fault-build daemons. Not part of

@@ -543,7 +543,7 @@ static fzn_sync_verdict_t sync_alarm_verdict = FZN_SYNC_LOAD_OK;
 static fzn_sync_queue_t sync_alarm_why = FZN_SYNC_QUEUES;
 /* WHAT DID NOT START, for its alarm (sec 1817): each is a condition a start
  * ends, found again or not by the next start's own attempt. */
-static int journal_failed, shelf_failed, files_failed;
+static int shelf_failed, files_failed;
 /* AND WAVE 2: this host's prekey not carried (no sibling can pair it),
  * contacts' revocations not loaded, reachable hosts the manifest left out. */
 static int prekey_uncarried, revocations_unloaded;
@@ -1322,7 +1322,8 @@ static void log_round(void)
 	n_programs = log_programs(programs);
 #ifdef FZN_LOG_PACK_ON
 	for (pi = 0; pi < n_programs && dlog.hash; pi++) {
-		if (fzn_log_pack_dir(dlog.logger.dir, programs[pi], dlog.hash,
+		if (FZN_FAULT_REFUSE("log.rules")
+		    || fzn_log_pack_dir(dlog.logger.dir, programs[pi], dlog.hash,
 		                     dlog.has_signer ? &dlog.signer : NULL, log_now_us(),
 		                     FZN_LOG_PACK_SETTLE_DEFAULT, &n)
 		    != FZN_LOG_PACK_OK)
@@ -3499,7 +3500,9 @@ static int journal_for(const char *store_dir, fzn_node_roots_t *roots, const fzn
 		 * it. */
 		if (w > 0 && (size_t)w < sizeof(records_dir))
 			(void)mkdir(records_dir, 0700);
-		if (w <= 0 || (size_t)w >= sizeof(records_dir)
+		/* REFUSAL POINTS (fault.h, sec 1823) stand at each call an alarm
+		 * check watches, so a test raises and clears it. */
+		if (w <= 0 || (size_t)w >= sizeof(records_dir) || FZN_FAULT_REFUSE("journal.open")
 		    || fzn_node_journal_init(&node_journal, records_dir, sign, hash)
 		               != FZN_NODE_JOURNAL_OK)
 			return 0;
@@ -3838,7 +3841,8 @@ static void carry_prekey(const fzn_node_identity_t *id)
 		return;
 	}
 	prekey_uncarried = 1;
-	if (fzn_node_journal_append_object(&node_journal, id->pubkey, id->sign, id->prekey_record,
+	if (FZN_FAULT_REFUSE("prekey.carry")
+	    || fzn_node_journal_append_object(&node_journal, id->pubkey, id->sign, id->prekey_record,
 	                                   FZN_PREKEY_LEN_TOTAL, wall_clock() * 1000u, NULL)
 	    != FZN_NODE_JOURNAL_OK) {
 		say(FZN_ENTRY_WARNING, "node/siblings",
@@ -6872,7 +6876,8 @@ static int messages_absorb(void)
 
 	if (!messages_upgrade())
 		return 0;
-	err = fzn_node_messages_absorb(&node_messages, &t);
+	err = FZN_FAULT_REFUSE("messages.absorb") ? FZN_MESSAGES_ERR_BACKEND
+	                                          : fzn_node_messages_absorb(&node_messages, &t);
 	messages_absorb_failed = err != FZN_MESSAGES_OK;
 	if (err != FZN_MESSAGES_OK) {
 		say(FZN_ENTRY_WARNING, "messages", "absorbing: %s", fzn_messages_err_str(err));
@@ -7033,15 +7038,17 @@ static void messages_trim(uint64_t now)
 	fzn_messages_trim_tally_t tally;
 	fzn_messages_err_t err;
 	size_t n, gathered;
+	/* A TEST'S PERIOD, so its refusal point's alarm clears in seconds. */
+	const uint64_t every = FZN_TUNE("TRIM_EVERY", FZND_TRIM_EVERY, 86400u);
 
-	if (now < next_trim && next_trim <= now + FZND_TRIM_EVERY)
+	if (now < next_trim && next_trim <= now + every)
 		return;
 #if defined(FZN_SPOOL_FILE_ON)
 	/* NOT UNTIL THE LINES KEPT BEFORE ARE TOLD, sec 796. */
 	if (!attachments_backfill())
 		return;
 #endif
-	next_trim = now + FZND_TRIM_EVERY;
+	next_trim = now + every;
 	gathered = gather_rules(rules);
 #if defined(FZN_SPOOL_FILE_ON)
 	/* ATTACHMENTS FIRST, from the rules gathered, before the messages'
@@ -7051,7 +7058,8 @@ static void messages_trim(uint64_t now)
 	n = fzn_retain_select_messages(rules, gathered, dlog.has_host ? dlog.host : NULL,
 	                               here_machine(), rules);
 	memset(&tally, 0, sizeof(tally));
-	err = n ? fzn_messages_trim(&node_messages.m, rules, n, wall_ms(), &tally) : FZN_MESSAGES_OK;
+	err = FZN_FAULT_REFUSE("messages.trim") ? FZN_MESSAGES_ERR_BACKEND
+	      : n ? fzn_messages_trim(&node_messages.m, rules, n, wall_ms(), &tally) : FZN_MESSAGES_OK;
 	messages_trim_unfinished = err != FZN_MESSAGES_OK;
 	if (err != FZN_MESSAGES_OK) {
 		say(FZN_ENTRY_WARNING, "messages", "trimming by the rules: %s",
@@ -8745,10 +8753,6 @@ static void wave1_alarms(uint64_t now)
 	size_t count = 0, j, value_len;
 	fzn_setting_rank_t rank;
 
-	if (journal_failed)
-		fzn_node_alarms_pass_say("fzn.journal", FZN_NODE_ALARM_ERROR,
-		                         "no journal is kept here: this machine's votes, roots and settings "
-		                         "reach no other, and theirs do not reach it");
 	if (messages_absorb_failed || messages_trim_unfinished || messages_settle_failed)
 		fzn_node_alarms_pass_say("fzn.messages.store", FZN_NODE_ALARM_ERROR,
 		                         "the conversations' store refuses its upkeep: %s",
@@ -10049,8 +10053,10 @@ static void load_contact_revocations(const fzn_persist_ops_t *store)
 		return;
 	}
 	while (err == FZN_CONTACT_DEVICE_ERR_ROOM && contact_revoked_grow())
-		err = fzn_contact_revocations_load(&contact_revoked, store, contact_id->sign,
-		                                   contact_hash_ops, &count, &skipped);
+		err = FZN_FAULT_REFUSE("revocations.load")
+		              ? FZN_CONTACT_DEVICE_ERR_BACKEND
+		              : fzn_contact_revocations_load(&contact_revoked, store, contact_id->sign,
+		                                             contact_hash_ops, &count, &skipped);
 	revocations_unloaded = err != FZN_CONTACT_DEVICE_OK;
 	revocations_skipped = skipped;
 	if (err != FZN_CONTACT_DEVICE_OK)
@@ -11099,7 +11105,9 @@ static void settle_lines(struct pull_target *pulls, size_t npulls)
 			}
 		m++;
 	}
-	err = fzn_node_messages_settle(&node_messages, members, m, FZND_SETTLE_MAX, &t);
+	err = FZN_FAULT_REFUSE("messages.settle")
+	              ? FZN_MESSAGES_ERR_BACKEND
+	              : fzn_node_messages_settle(&node_messages, members, m, FZND_SETTLE_MAX, &t);
 	messages_settle_failed = err != FZN_MESSAGES_OK;
 	if (err != FZN_MESSAGES_OK)
 		say(FZN_ENTRY_WARNING, "messages/settle", "settling: %s", fzn_messages_err_str(err));
@@ -31673,8 +31681,9 @@ static void history_trim(void)
 	gathered = gather_rules(rules);
 	n = fzn_retain_select_history(rules, gathered, dlog.has_host ? dlog.host : NULL,
 	                              here_machine(), rules);
-	err = n ? fzn_notes_history_trim(&node_notes.store, rules, n, wall_ms(), &removed)
-	        : FZN_NOTES_OK;
+	err = FZN_FAULT_REFUSE("notes.history") ? FZN_NOTES_ERR_BACKEND
+	      : n ? fzn_notes_history_trim(&node_notes.store, rules, n, wall_ms(), &removed)
+	          : FZN_NOTES_OK;
 	history_trim_failed = err != FZN_NOTES_OK;
 	if (err != FZN_NOTES_OK) {
 		say(FZN_ENTRY_WARNING, "notes", "trimming the history by the rules: %s",
@@ -35029,8 +35038,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * cannot keep one still serves, and says it is alone. */
 		/* AND JUDGES BY IT, sec 506: a cut is a record id in the signer's
 		 * stream, and every store attached to the roots asks the journal. */
-		if (store_dir && !journal_for(store_dir, &estate_roots, &sign_ops, &hash_ops, store_ops)
-		    && (journal_failed = 1))
+		/* NO ALARM FOR IT (sec 1823): records, alarms among them, are kept
+		 * only with the journal on, so one saying it is off could never be. */
+		if (store_dir && !journal_for(store_dir, &estate_roots, &sign_ops, &hash_ops, store_ops))
 			say(FZN_ENTRY_WARNING, "journal",
 			    "no journal kept in %s/records: this node's votes, roots and "
 			    "settings reach no peer, and no peer's reach it",
@@ -35518,7 +35528,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				char shelf_dir[FZN_NODE_SHELF_DIR_MAX];
 				int n = snprintf(shelf_dir, sizeof(shelf_dir), "%s/text", bulk_dir);
 
-				if (n > 0 && (size_t)n < sizeof(shelf_dir)
+				if (n > 0 && (size_t)n < sizeof(shelf_dir) && !FZN_FAULT_REFUSE("shelf.open")
 				    && fzn_node_shelf_init(&shelf, shelf_dir, &hash_ops, &aead_ops,
 				                           &rng_ops)
 				               == FZN_NODE_SHELF_OK) {
@@ -35533,7 +35543,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				}
 #ifdef FZN_FILES_ON
 				n = snprintf(shelf_dir, sizeof(shelf_dir), "%s/files", bulk_dir);
-				if (n > 0 && (size_t)n < sizeof(shelf_dir)
+				if (n > 0 && (size_t)n < sizeof(shelf_dir) && !FZN_FAULT_REFUSE("files.open")
 				    && fzn_node_files_init(&files, shelf_dir, &hash_ops, &aead_ops,
 				                           &rng_ops)
 				               == FZN_NODE_FILES_OK) {

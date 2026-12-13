@@ -25,6 +25,12 @@
  *                             does: no cleanup, no core
  *   FZN_FAULT_WRITE_BUDGET=B  after B bytes written, every write fails as
  *                             a full disk does, ENOSPC
+ *   FZN_FAULT_REFUSE_FILE=PATH  refuse what each REFUSAL POINT named in PATH
+ *                             guards, one name a line: the call it stands at
+ *                             fails as its own error would say (sec 1823).
+ *                             PATH is read again whenever it changes, so a
+ *                             test turns a refusal on, sees its alarm, and
+ *                             turns it off to see the alarm cleared
  *   FZN_FAULT_NO_RAM=1        the store's delta and the journal's held
  *                             rows get no memory (sec 917): a full disk
  *                             then refuses a write, as it did before them
@@ -64,6 +70,10 @@ int fzn_fault_write(size_t n);
  * FZN_FAULT_NO_RAM set. */
 int fzn_fault_ram(void);
 
+/* 1 while the refusal point NAME is named in FZN_FAULT_REFUSE_FILE: the call
+ * there is to fail. Said once a name, the first time it refuses. */
+int fzn_fault_refuse(const char *name);
+
 /* THE KNOB `name`: FZN_TUNE_<name> when it is set to 1 to `max`, else
  * `def`. Said once on stderr when it is set. */
 unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long max);
@@ -72,6 +82,7 @@ unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long 
 #define FZN_FAULT_POINT(name) fzn_fault_point(name)
 #define FZN_FAULT_WRITE(n) fzn_fault_write(n)
 #define FZN_FAULT_RAM() fzn_fault_ram()
+#define FZN_FAULT_REFUSE(name) fzn_fault_refuse(name)
 #define FZN_TUNE(name, def, max) fzn_fault_tune(name, def, max)
 
 #else
@@ -80,6 +91,7 @@ unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long 
 #define FZN_FAULT_POINT(name) ((void)0)
 #define FZN_FAULT_WRITE(n) 1
 #define FZN_FAULT_RAM() 1
+#define FZN_FAULT_REFUSE(name) 0
 #define FZN_TUNE(name, def, max) (def)
 
 #endif

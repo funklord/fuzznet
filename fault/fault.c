@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static struct {
@@ -111,6 +112,57 @@ int fzn_fault_ram(void)
 {
 	read_once();
 	return !f.no_ram;
+}
+
+/* THE REFUSAL POINTS NAMED NOW: the file's text, read again when its
+ * size or time moves -- one stat a call, as a point is reached a few times a
+ * second at most. */
+int fzn_fault_refuse(const char *name)
+{
+	static char text[4096];
+	static struct stat seen;
+	static int have;
+	static const char *said[64];
+	static size_t n_said;
+	const char *path = getenv("FZN_FAULT_REFUSE_FILE");
+	struct stat now;
+	size_t len, at, i;
+
+	if (!name || !path || !*path)
+		return 0;
+	if (stat(path, &now) != 0) {
+		have = 0;
+		return 0;
+	}
+	if (!have || now.st_size != seen.st_size || now.st_mtime != seen.st_mtime
+	    || now.st_mtim.tv_nsec != seen.st_mtim.tv_nsec || now.st_ino != seen.st_ino) {
+		FILE *fp = fopen(path, "r");
+
+		len = fp ? fread(text, 1, sizeof(text) - 1u, fp) : 0u;
+		if (fp)
+			fclose(fp);
+		text[len] = '\0';
+		seen = now;
+		have = 1;
+	}
+	len = strlen(name);
+	for (at = 0; text[at];) {
+		size_t end = at;
+
+		while (text[end] && text[end] != '\n')
+			end++;
+		if (end - at == len && memcmp(text + at, name, len) == 0) {
+			for (i = 0; i < n_said && strcmp(said[i], name) != 0; i++)
+				;
+			if (i == n_said && n_said < sizeof(said) / sizeof(said[0])) {
+				said[n_said++] = name;
+				(void)fprintf(stderr, "fault: refusing at %s\n", name);
+			}
+			return 1;
+		}
+		at = text[end] ? end + 1u : end;
+	}
+	return 0;
 }
 
 int fzn_fault_write(size_t n)

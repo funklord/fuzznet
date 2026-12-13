@@ -90316,10 +90316,11 @@ through 15 minutes of wakes, raised by each member waking it; cleared
 when any peer of it is heard), `fzn.hostup.switch-off` (this machine ran
 `--switch-off` 10 minutes ago and is still up, held by nothing since;
 cleared by a hold, or by the start after it).
-**Wave 1 of the sweep:** `fzn.journal`, `fzn.shelf`, `fzn.files` (each did
-not open at start; a start that opens it clears it -- rare, as each opens
-lazily by sec 917's rule, a journal that cannot make its directory held in
-RAM until a write can), `fzn.shelf.disk` and `fzn.files.disk` (a store's
+**Wave 1 of the sweep:** `fzn.shelf`, `fzn.files` (each did not open at
+start; a start that opens it clears it -- rare, as each opens lazily by sec
+917's rule). `fzn.journal` was built and taken out again (sec 1823): records,
+alarms among them, are kept only with the journal on, so an alarm saying it
+is off could never be raised; a journal that cannot open stays a log line, `fzn.shelf.disk` and `fzn.files.disk` (a store's
 check at rest, or the shelf's collection, refused by its disk; cleared by
 the next that succeeds -- the form a disk refusing a store really takes), `fzn.opjournal`
 (writes left out within the last 10 minutes), `fzn.version.HOST` (a host
@@ -90755,3 +90756,57 @@ U+009B and with DEL, read and written; `attachment_test` refuses a name
 with U+009D, a raw 0x9b and one ending inside a character, and still takes
 "smörgås.jpg". Sabotage: three new entries and one respelled, each caught
 by the check written for it.
+
+## 1823. Refusal points: each alarm check turned on and off by a test, 2026-12-13 {#refusal-points}
+
+Status:  settled 2026-12-13
+Decides: refusal-points
+
+The holder's focus for this run: "design the fault points for the alarm
+checks". Sec 1817 had left most checks wired and not proved: a full disk
+(`FZN_FAULT_WRITE_BUDGET`) reaches none of them, as an idle node writes
+little and sec 917 keeps a refused write in RAM -- measured on this run at
+budgets of 40, 120 and 400 kB, with no alarm and no fault taken.
+
+**A refusal point stands at the call a check watches**, in the faults
+build only (`fault/fault.h`): `FZN_FAULT_REFUSE("NAME")` is 1 while the
+file `FZN_FAULT_REFUSE_FILE` names NAME on a line, and the call there then
+answers its own error -- `FZN_MESSAGES_ERR_BACKEND`, `FZN_NOTES_ERR_BACKEND`,
+`FZN_CONTACT_DEVICE_ERR_BACKEND`, an init that fails -- so the code after it,
+the flag and the alarm, run exactly as for a real failure. Every other
+build compiles the macro to 0.
+
+- **Switched by a file the test edits**, read again when its size, time or
+  inode moves (one stat a call): a test turns a point on, sees the alarm,
+  turns it off, and sees the alarm cleared by detection, which is the
+  holder's rule and the half a one-way fault could not test. Written by
+  rename, so the daemon never reads half a file.
+- **Said once a name**, `fault: refusing at NAME`, as a fault taken is; and
+  each tuned knob is now said once too (the alarm pass reads five each
+  pass and flooded stderr).
+- **The points:** `prekey.carry`, `revocations.load`, `shelf.open`,
+  `files.open` (at start), `messages.absorb`, `messages.trim`,
+  `messages.settle`, `notes.history`, `log.rules` (running);
+  `journal.open` for the journal's own failure path. Periods a test needs
+  shorter are tunes: `PULL_EVERY`, `TRIM_EVERY` (new), `SETTLE_EVERY`.
+
+**Found by it:** `fzn.journal` could never be raised. Records -- settings,
+holds, alarms -- are set up only with the journal on, so a node without a
+journal has nowhere to keep the alarm saying so; `list alarm` answers
+`unsupported`. The check is taken out (sec 1817) and the journal's failure
+stays a log line. Moving records off the journal is a design question of
+its own, not worth one alarm.
+
+**Not reached, and why:** `fzn.replay.full`, `fzn.revocations.full` and
+`fzn.contact.revocations.full` read a table's fill, which a refusal cannot
+honestly fake; the point would be the table's growth (refused, so the table
+really fills), and a test would then need more revocations admitted than
+the first allocation holds. `fzn.routing.short` needs more reachable hosts
+than a manifest carries. `fzn.catalog.full` needs catalogue records to
+take. These stay backstops, said so here.
+
+**Measured:** `tool/live_alarm_faults.py` in livecheck (faults build):
+four refusals at start raise four alarms and a start with none clears all
+four; each of five running points raises its alarm while it refuses and
+the alarm clears once it no longer does. Sabotage: seven entries, each
+removing the flag a check reads, each caught by that test.
