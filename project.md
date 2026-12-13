@@ -91092,6 +91092,10 @@ the group model (sec 625), so it is a piece of work of its own.
   both files already allocated, so an allocation at first use is no new
   kind of thing for the library. Three whole-group copies became copies
   of the contents. 216 -> 171 MiB.
+- **notes' author and view key tables done**: 171 -> 155 MiB. Left on
+  purpose: notes/store.c's and notes/purge.c's, the core store, which has
+  never allocated -- whether it may is a decision of its own, though the
+  embedded profile turns notes off and bounds its statics at 16 MiB.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;

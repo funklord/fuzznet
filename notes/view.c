@@ -7,11 +7,14 @@
 
 fzn_notes_err_t fzn_notes_view_load(const fzn_notes_store_t *store, fzn_notes_view_t *view)
 {
-	static uint8_t keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
+	static uint8_t (*keys)[FZN_PUBKEY_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
 	fzn_tree_walk_t walk;
 	size_t count = 0, i;
 	fzn_notes_err_t err;
 	uint64_t stamp;
+
+	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
+		return FZN_NOTES_ERR_BACKEND;
 
 	if (!store || !view)
 		return FZN_NOTES_ERR_MALFORMED;

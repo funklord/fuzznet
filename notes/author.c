@@ -166,11 +166,14 @@ static fzn_notes_err_t held_note(const fzn_notes_author_t *a, const uint8_t id[F
  * Asked before the chain, which cannot take a record back. */
 static fzn_notes_err_t index_takes(const fzn_notes_author_t *a, const uint8_t id[FZN_TREE_ID_LEN])
 {
-	static uint8_t keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
+	static uint8_t (*keys)[FZN_PUBKEY_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
 	static uint8_t record[FZN_RECORD_MAX_LEN];
 	size_t i, count = 0, len = 0;
 	int admitted = 0;
 	fzn_notes_err_t err;
+
+	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
+		return FZN_NOTES_ERR_BACKEND;
 
 	for (i = 0; a->policy.spelled && a->policy.admitted && i < a->policy.admitted_count; i++)
 		admitted |= memcmp(a->policy.admitted[i].key, a->issuer, FZN_PUBKEY_LEN) == 0;
