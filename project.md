@@ -90006,3 +90006,35 @@ never offered for the same row.
 
 **Tests:** `library_view_test` (an arriving file offered "Stop getting
 it", asked, stopped by its root, and said). Sabotage: one entry, caught.
+
+## 1813. Whether a contact sees this user typing, chosen in the conversation, 2026-12-13 {#typing-choice}
+
+The goal gap walked for sec 1705's rule -- a setting is a control where it
+lives -- over every key in `node/settings_registry.situ` that no view
+names. Most are internal (`host/backed-up`, `auth/...`, `routing/...`) or
+reached through a typed call rather than by key. Three are a person's
+choice with nowhere to make it but the settings list: whether a contact
+sees this user typing (`message/typing`, and `message/typing/HEX` for
+one conversation), a photograph sent at full size
+(`message/pictures-whole`), and an invite waiting for this user's yes
+(`invite/confirm`).
+
+Of the other two, `invite/confirm` has its control already -- "Ask me
+before a device joins" in the devices view, through
+`fzn_rpc_device_confirm_set`, which a search by key cannot see -- and
+`message/pictures-whole` is one preference for every photograph sent,
+with no form for one conversation: its place is the settings list, which
+the host names, and the line after a photograph is sent says it was made
+smaller.
+
+**Typing is a conversation's**, as read marks are (sec 1274), so it is
+offered beside them in the conversation's menu, three ways: "Typing: As
+everywhere (on)", "Show them when I type", "Don't show them" -- the one
+standing marked, the first clearing `message/typing/HEX` so the
+conversation follows. The read-marks code became one shape over a small
+spec, read marks and typing its two uses.
+
+**Tests:** `conversations_view_test` (bob's row offers typing three ways,
+following "on" marked; "Don't show them" sets bob's key off, marked and
+said; "As everywhere" clears it). Sabotage: the menu without typing,
+caught; sec 1274's wrong-key entry respelled for the shared code, caught.

@@ -1302,66 +1302,112 @@ bool fzn_conversations_view::member_act(const QString &group, const QString &act
 	return true;
 }
 
-/* THE SETTING FOR ONE CONVERSATION, sec 1269: `message.read.HEX`, HEX its
- * key's first 24 bytes, as the client names the node's `message/read/HEX`. */
-static QByteArray read_key(const QByteArray &key)
+/* A CHOICE FOR ONE CONVERSATION, sec 1269: `message.read.HEX` or (sec
+ * 1813) `message.typing.HEX`, HEX its key's first 24 bytes, as the client
+ * names the node's `message/read/HEX`; the choice for every conversation
+ * beside it. THREE WAYS, as working-practice's settings rule asks: follow
+ * the choice for every conversation -- saying what that is now -- or tell,
+ * or not. */
+struct conversation_choice {
+	const char *every;  /* the setting for every conversation */
+	const char *one;    /* its prefix for one */
+	const char *what;   /* the submenu */
+	const char *tell;   /* on */
+	const char *dont;   /* off */
+	const char *told;   /* said after on, %1 the conversation */
+	const char *untold; /* said after off */
+};
+
+static const conversation_choice READ_MARKS = { "message.read-marks", "message.read.", "Read marks",
+	                                        "Tell them when I read", "Don't tell them",
+	                                        "%1 is told when you read.", "%1 is not told when you read." };
+/* WHETHER THEY SEE THIS USER TYPING, sec 1813: `message/typing` had no
+ * control but the settings list's, though it is a conversation's. */
+static const conversation_choice TYPING = { "message.typing", "message.typing.", "Typing",
+	                                    "Show them when I type", "Don't show them",
+	                                    "%1 sees when you type.", "%1 does not see when you type." };
+
+static QByteArray choice_key(const conversation_choice &c, const QByteArray &key)
 {
-	return QByteArray("message.read.") + key.left(24).toHex();
+	return QByteArray(c.one) + key.left(24).toHex();
 }
 
-/* THREE WAYS, as working-practice's settings rule asks: follow the choice
- * for every conversation -- saying what that is now -- or tell, or not. */
+static void choice_menu(fzn_gui_rpc *rpc, const conversation_choice &c, const QByteArray &key, QStringList *out)
+{
+	fzn_rpc_config_get_resp_t own, all;
+	const QByteArray k = choice_key(c, key);
+	const QString what = QObject::tr(c.what) + QStringLiteral(": ");
+	const QString mark = QStringLiteral(" *");
+	bool everywhere = false;
+	int chosen = -1; /* -1 follows */
+
+	memset(&own, 0, sizeof own);
+	memset(&all, 0, sizeof all);
+	if (fzn_rpc_config_get(&rpc->c, c.every, strlen(c.every), &all) == FZN_RPC_OK)
+		everywhere = all.value_len == 2 && !memcmp(all.value, "on", 2);
+	if (fzn_rpc_config_get(&rpc->c, k.constData(), (size_t)k.size(), &own) == FZN_RPC_OK && own.set_at)
+		chosen = own.value_len == 2 && !memcmp(own.value, "on", 2) ? 1 : 0;
+	*out << what + QObject::tr("As everywhere (%1)").arg(everywhere ? QObject::tr("on") : QObject::tr("off"))
+	                + (chosen < 0 ? mark : QString())
+	     << what + QObject::tr(c.tell) + (chosen == 1 ? mark : QString())
+	     << what + QObject::tr(c.dont) + (chosen == 0 ? mark : QString());
+}
+
+/* 1 done, 0 failed, -1 not this choice's. */
+static int choice_act(fzn_gui_rpc *rpc, const conversation_choice &c, const QByteArray &key, const QString &name,
+                      const QString &action, QString *said)
+{
+	const QByteArray k = choice_key(c, key);
+	const QString what = QObject::tr(c.what) + QStringLiteral(": ");
+	QString a = action;
+	int rc;
+
+	if (!a.startsWith(what))
+		return -1;
+	if (key.size() != 32)
+		return 0;
+	if (a.endsWith(QStringLiteral(" *")))
+		a.chop(2);
+	a = a.mid(what.size());
+	const bool follow = a.startsWith(QObject::tr("As everywhere")), on = a == QObject::tr(c.tell);
+	if (follow)
+		rc = fzn_rpc_config_clear(&rpc->c, k.constData(), (size_t)k.size());
+	else if (on || a == QObject::tr(c.dont))
+		rc = fzn_rpc_config_set(&rpc->c, k.constData(), (size_t)k.size(), on ? "on" : "off", on ? 2u : 3u,
+		                        nullptr, 0, nullptr);
+	else
+		return 0;
+	if (rc != FZN_RPC_OK) {
+		*said = failed_words(rpc);
+		return 0;
+	}
+	*said = follow ? QObject::tr("%1 follows your choice for every conversation.").arg(name)
+	               : QObject::tr(on ? c.told : c.untold).arg(name);
+	return 1;
+}
+
 void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList *out)
 {
 	for (const row &r : m_rows)
 		if (r.key == key && key.size() == 32)
 			*out << (r.muted ? tr("Unmute") : tr("Mute"));
-	fzn_rpc_config_get_resp_t own, all;
-	const QByteArray k = read_key(key);
-	bool everywhere = false;
-	int chosen = -1; /* -1 follows */
-
 	if (key.size() != 32)
 		return;
-	memset(&own, 0, sizeof own);
-	memset(&all, 0, sizeof all);
-	if (fzn_rpc_config_get(&m_rpc->c, "message.read-marks", 18, &all) == FZN_RPC_OK)
-		everywhere = all.value_len == 2 && !memcmp(all.value, "on", 2);
-	if (fzn_rpc_config_get(&m_rpc->c, k.constData(), (size_t)k.size(), &own) == FZN_RPC_OK && own.set_at)
-		chosen = own.value_len == 2 && !memcmp(own.value, "on", 2) ? 1 : 0;
-	const QString mark = QStringLiteral(" *");
-	*out << tr("Read marks: As everywhere (%1)").arg(everywhere ? tr("on") : tr("off")) + (chosen < 0 ? mark : QString())
-	     << tr("Read marks: Tell them when I read") + (chosen == 1 ? mark : QString())
-	     << tr("Read marks: Don't tell them") + (chosen == 0 ? mark : QString());
+	choice_menu(m_rpc, READ_MARKS, key, out);
+	choice_menu(m_rpc, TYPING, key, out);
 }
 
 bool fzn_conversations_view::read_marks_act(const QByteArray &key, const QString &name, const QString &action)
 {
-	const QByteArray k = read_key(key);
-	QString what = action;
-	int rc;
+	QString said;
+	int r = choice_act(m_rpc, READ_MARKS, key, name, action, &said);
 
-	if (key.size() != 32)
+	if (r < 0)
+		r = choice_act(m_rpc, TYPING, key, name, action, &said);
+	if (r < 0)
 		return false;
-	if (what.endsWith(QStringLiteral(" *")))
-		what.chop(2);
-	if (what.startsWith(tr("Read marks: As everywhere")))
-		rc = fzn_rpc_config_clear(&m_rpc->c, k.constData(), (size_t)k.size());
-	else if (what == tr("Read marks: Tell them when I read") || what == tr("Read marks: Don't tell them"))
-		rc = fzn_rpc_config_set(&m_rpc->c, k.constData(), (size_t)k.size(),
-		                        what == tr("Read marks: Don't tell them") ? "off" : "on",
-		                        what == tr("Read marks: Don't tell them") ? 3u : 2u, nullptr, 0, nullptr);
-	else
-		return false;
-	if (rc != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
-		return false;
-	}
-	say(what.startsWith(tr("Read marks: As everywhere"))
-	                          ? tr("%1 follows your choice for every conversation.").arg(name)
-	                  : what == tr("Read marks: Don't tell them") ? tr("%1 is not told when you read.").arg(name)
-	                                                             : tr("%1 is told when you read.").arg(name));
-	return true;
+	say(said);
+	return r == 1;
 }
 
 bool fzn_conversations_view::act(int group, int row, const QString &action)
@@ -1407,7 +1453,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		say(on ? tr("%1 is muted on this device.").arg(to) : tr("%1 is not muted any more.").arg(to));
 		return true;
 	}
-	if (action.startsWith(tr("Read marks: ")))
+	if (action.startsWith(tr("Read marks: ")) || action.startsWith(tr("Typing: ")))
 		return read_marks_act(item->data(0, ROLE_KEY).toByteArray(), to, action);
 	if (kind == ROW_CONTACT
 	    && (action == tr("Share my location") || action.startsWith(tr("Share my location: "))

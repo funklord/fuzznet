@@ -23197,8 +23197,8 @@ SABOTAGES = [
 	(
 		"read-menu-wrong-key",
 		"gui/conversations_view.cpp",
-		"\treturn QByteArray(\"message.read.\") + key.left(24).toHex();\n",
-		"\treturn QByteArray(\"message.read.\") + key.left(16).toHex();\n",
+		"\treturn QByteArray(c.one) + key.left(24).toHex();\n",
+		"\treturn QByteArray(c.one) + key.left(16).toHex();\n",
 		"the menu sets a key the node never reads for that conversation; conversations_view_test -- sec 1274",
 	),
 	(
@@ -25090,6 +25090,13 @@ SABOTAGES = [
 		"\treturn name.isEmpty() ? key : QStringLiteral(\"%1 (%2)\").arg(name, key.left(8));\n",
 		"\treturn key;\n",
 		"a host a view could name is shown by its key's digits -- sec 1803",
+	),
+	(
+		"conversation-typing-choice-missing",
+		"gui/conversations_view.cpp",
+		"\tchoice_menu(m_rpc, TYPING, key, out);\n",
+		"",
+		"whether a contact sees this user typing has no choice in the conversation's menu -- sec 1813",
 	),
 	(
 		"library-arriving-unstoppable",

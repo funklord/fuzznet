@@ -50,6 +50,7 @@ static int checks, failures;
 
 static int silent, members_mode, called;
 static char read_choice[8]; /* bob's own read-marks choice, "" none (sec 1274) */
+static char typing_choice[8]; /* bob's own typing choice, "" none (sec 1813) */
 static char asked[512];
 
 /* TWENTY THOUSAND CONTACTS, each with a conversation, sec 1496: every
@@ -174,6 +175,25 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "remove setting host message/read/" BOB_24)) {
 		read_choice[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	/* TYPING, sec 1813: on everywhere, as the registry's default, and
+	 * bob's own as the menu set it. */
+	if (!strcmp(line, "get schema message/typing"))
+		return (size_t)snprintf(reply, cap, "ok message/typing,flag,estate+host,0,0,on,,safe-lower,x\n");
+	if (!strncmp(line, "get schema message/typing/", 26))
+		return (size_t)snprintf(reply, cap, "ok message/typing/,flag,estate+host,0,0,,,safe-lower,x\n");
+	if (!strcmp(line, "get setting here message/typing"))
+		return (size_t)snprintf(reply, cap, "ok absent\n");
+	if (!strncmp(line, "get setting here message/typing/" BOB_24, 32 + 48))
+		return typing_choice[0] ? (size_t)snprintf(reply, cap, "ok host 0 %s\n", typing_choice)
+		                        : (size_t)snprintf(reply, cap, "ok absent\n");
+	if (!strncmp(line, "set setting host message/typing/" BOB_24 " ", 32 + 48 + 1)) {
+		snprintf(typing_choice, sizeof typing_choice, "%s", line + 32 + 48 + 1);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host message/typing/" BOB_24)) {
+		typing_choice[0] = '\0';
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	/* BOB'S NEWEST A REACTION, OR A REPLY (sec 1282). */
@@ -366,6 +386,18 @@ int main(int argc, char **argv)
 	CHECK(v.act(0, 0, "Read marks: As everywhere (off) *") && !read_choice[0]
 	              && v.actions(0, 0).contains("Read marks: As everywhere (off) *"),
 	      "bob's choice was not cleared to follow the choice everywhere");
+	/* WHETHER BOB SEES THIS USER TYPING, sec 1813: the same three ways,
+	 * following "on" everywhere by default. */
+	CHECK(v.actions(0, 0).contains("Typing: As everywhere (on) *")
+	              && v.actions(0, 0).contains("Typing: Don't show them"),
+	      "bob's row did not offer typing three ways, following marked");
+	CHECK(v.act(0, 0, "Typing: Don't show them") && !strcmp(typing_choice, "off")
+	              && v.actions(0, 0).contains("Typing: Don't show them *")
+	              && v.status() == "bob does not see when you type.",
+	      "bob's typing choice was not set, marked and said");
+	CHECK(v.act(0, 0, "Typing: As everywhere (on) *") && !typing_choice[0]
+	              && v.status() == "bob follows your choice for every conversation.",
+	      "bob's typing choice was not cleared to follow");
 	CHECK(v.open(1, 0) && opened == "@family", "a group's conversation was not opened as @NAME");
 	CHECK(!v.open(1, 5), "a row that is not there was opened");
 	/* A REFRESH KEEPS THE ROW CHOSEN, sec 1225: family's, under Groups. */

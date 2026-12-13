@@ -194,7 +194,8 @@ private:
 		bool draft = false; /* something typed there waits to be sent, sec 1766 */
 	};
 	/* READ MARKS FOR ONE CONVERSATION, sec 1274: "Read marks: ..." entries,
-	 * the one standing marked; and choosing one. */
+	 * the one standing marked; and choosing one. And "Typing: ...", whether
+	 * they see this user typing (sec 1813). */
 	void read_marks_menu(const QByteArray &key, QStringList *out);
 	bool read_marks_act(const QByteArray &key, const QString &name, const QString &action);
 	QVector<row> m_rows;
