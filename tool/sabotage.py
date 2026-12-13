@@ -22530,6 +22530,13 @@ SABOTAGES = [
 		"the notice bar keeps announcing alarms the person already looked at -- sec 1817",
 	),
 	(
+		"files-disk-refused-unsaid",
+		"node/daemon.c",
+		"\tfiles_scrub_refused = err != FZN_NODE_FILES_OK;\n",
+		"",
+		"a disk refusing every file is a log line nobody reads, not an alarm; live_alarms only -- sec 1817",
+	),
+	(
 		"object-takes-any-value",
 		"node/objects.c",
 		"\tif (!allows(held.allowed, held.allowed_len, value, value_len))\n\t\treturn FZN_NODE_OBJECT_REFUSED;\n",

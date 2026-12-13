@@ -552,6 +552,9 @@ static size_t revocations_skipped, routing_left_out;
 static const fzn_replay_window_t *alarm_replay;
 static const fzn_revocation_store_t *alarm_revoked;
 static fzn_revocation_store_t contact_revoked; /* defined with the contacts below */
+/* AND THE STORES' OWN CHECKS FAILING, each cleared by the next that succeeds:
+ * a disk refusing the shelf or the files, or the shelf not collected. */
+static int shelf_scrub_refused, files_scrub_refused, shelf_collect_refused;
 #define FZND_SYNC_LOAD_WARN_S 3600u
 
 /* `get sync-load`, sec 966: any local caller's, as `status` is. */
@@ -8731,6 +8734,13 @@ static void wave1_alarms(uint64_t now)
 		fzn_node_alarms_pass_say("fzn.journal", FZN_NODE_ALARM_ERROR,
 		                         "no journal is kept here: this machine's votes, roots and settings "
 		                         "reach no other, and theirs do not reach it");
+	if (shelf_scrub_refused || shelf_collect_refused)
+		fzn_node_alarms_pass_say("fzn.shelf.disk", FZN_NODE_ALARM_ERROR,
+		                         "the shelf of texts is refused by its disk: %s",
+		                         shelf_scrub_refused ? "its check at rest fails" : "it would not all be collected");
+	if (files_scrub_refused)
+		fzn_node_alarms_pass_say("fzn.files.disk", FZN_NODE_ALARM_ERROR,
+		                         "the files are refused by their disk: their check at rest fails");
 	if (shelf_failed)
 		fzn_node_alarms_pass_say("fzn.shelf", FZN_NODE_ALARM_ERROR,
 		                         "the shelf for texts did not open at start: notes' and messages' "
@@ -31685,6 +31695,7 @@ static void collect_texts(void)
 	fzn_node_notes_collecting(1);
 	err = fzn_node_shelf_collect(&shelf, keep_blob, &node_notes, &kept, &removed);
 	fzn_node_notes_collecting(0);
+	shelf_collect_refused = err != FZN_NODE_SHELF_OK;
 	if (err != FZN_NODE_SHELF_OK)
 		say(FZN_ENTRY_ERROR, "shelf/collect", "the shelf would not all be collected");
 	else if (removed)
@@ -31730,6 +31741,7 @@ static void scrub_files(uint64_t now)
 			err = fzn_node_files_scrub_slice(&files, FZND_SCRUB_SLICE_LEAVES, &checked, &dropped);
 		while (err == FZN_NODE_FILES_OK && !checked && files.verifying && mono_ms() - began < FZND_SCRUB_SLICE_MS);
 	}
+	files_scrub_refused = err != FZN_NODE_FILES_OK;
 	if (err != FZN_NODE_FILES_OK)
 		say(FZN_ENTRY_ERROR, "files/scrub", "the files' check at rest: %s",
 		    fzn_node_files_err_str(err));
@@ -31756,6 +31768,7 @@ static void scrub_shelf(uint64_t now)
 		int checked = 0, dropped = 0;
 		fzn_node_shelf_err_t err = fzn_node_shelf_scrub_step(&shelf, &checked, &dropped);
 
+		shelf_scrub_refused = err != FZN_NODE_SHELF_OK;
 		if (err != FZN_NODE_SHELF_OK) {
 			say(FZN_ENTRY_ERROR, "shelf/scrub", "the shelf's check at rest: %s",
 			        fzn_node_shelf_err_str(err));

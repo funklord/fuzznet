@@ -90313,7 +90313,11 @@ when any peer of it is heard), `fzn.hostup.switch-off` (this machine ran
 `--switch-off` 10 minutes ago and is still up, held by nothing since;
 cleared by a hold, or by the start after it).
 **Wave 1 of the sweep:** `fzn.journal`, `fzn.shelf`, `fzn.files` (each did
-not open at start; a start that opens it clears it), `fzn.opjournal`
+not open at start; a start that opens it clears it -- rare, as each opens
+lazily by sec 917's rule, a journal that cannot make its directory held in
+RAM until a write can), `fzn.shelf.disk` and `fzn.files.disk` (a store's
+check at rest, or the shelf's collection, refused by its disk; cleared by
+the next that succeeds -- the form a disk refusing a store really takes), `fzn.opjournal`
 (writes left out within the last 10 minutes), `fzn.version.HOST` (a host
 neither side can read, until it answers), `fzn.silent.HOST` (a sibling not
 heard for 6 hours, never one of this machine, an unlinked one, or one
@@ -90362,7 +90366,10 @@ running a machine most needs to know:
 Each wave adds checks to the pass, a test that raises and clears each,
 and sabotage on each.
 
-**Measured:** `records_test` (raised once, again unwritten, a level moved
+**Measured:** `tool/live_alarms.py` in livecheck: a node whose `text` and
+`files` are plain files where directories belong still serves, and raises
+`fzn.shelf.disk` and `fzn.files.disk`; with the directories back, both
+clear by themselves. `records_test` (raised once, again unwritten, a level moved
 keeping SINCE, cleared once, seen and unseen again, a pass raising one and
 clearing one, a program's kept, refusals). `live_hostup` phases b2, c0 and
 d: A raises `fzn.hostup.wake` for R silent through its wakes, cleared by
