@@ -4302,6 +4302,35 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 	(void)ctx;
 	if (object_len)
 		object_changed((const uint8_t *)object, object_len);
+	/* A HOLD, AN ALARM OR A NAMED FILE FILED FROM ANOTHER HOST is an event too,
+	 * as one made here is (secs 1815, 1817, 1821): a client refreshed by the
+	 * event alone never showed a sibling's alarm (fuzzypickles, inbox
+	 * 20261213T1709Z). */
+	{
+		static const struct {
+			const char *prefix, *subject;
+		} LISTS[] = { { "list/alarm/", "alarm" },
+			      { "list/alarm-seen/", "alarm" },
+			      { "list/hostup/", "hostup" },
+			      { "list/named/", "named" } };
+		size_t k;
+
+		for (k = 0; k < sizeof(LISTS) / sizeof(LISTS[0]); k++) {
+			const size_t at = strlen(LISTS[k].prefix);
+			char name[FZN_NAMED_NAME_MAX + 1u];
+
+			if (s->key_len <= at || memcmp(s->key, LISTS[k].prefix, at) != 0)
+				continue;
+			/* A NAMED FILE'S EVENT NAMES IT, as the publisher's own does. */
+			if (!strcmp(LISTS[k].subject, "named") && s->key_len - at <= FZN_NAMED_NAME_MAX) {
+				memcpy(name, s->key + at, s->key_len - at);
+				name[s->key_len - at] = '\0';
+				(void)fzn_node_events_publish_extension(&node_events, "named", name);
+			} else {
+				(void)fzn_node_events_publish_extension(&node_events, LISTS[k].subject, "-");
+			}
+		}
+	}
 	/* A VALUE THIS HOST CANNOT USE, sec 984: written by a host of other
 	 * declarations, it is kept, as sec 686 has it, and its reader falls back
 	 * to the default -- said now, where it was silent. Of the cells this

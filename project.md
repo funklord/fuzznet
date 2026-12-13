@@ -90151,6 +90151,13 @@ holds through its own node, and the hold travels.
   the host says once that it is not switched off. Both default to never:
   a host nobody configured is never switched off, and a person at its
   console holds it like anybody: `add hostup self console 3600`.
+- **The end-to-end test waits on hull's package** (hull's note, inbox
+  20261213T1724Z): hull 93202f8 adds `(wake lan rtc)` -- its switch powers
+  a machine on at a magic packet for its NIC's MAC (`eth1`, after passt's
+  `eth0`), and at power-off reads the guest's CMOS wake alarm. A hull guest
+  powers off with `poweroff -f` (init is hull's agent), so that is the
+  `--switch-off` there. Not yet in an installed hull; the test is built when
+  it is, as our tools are used installed.
 - **The machine wakes itself for what is scheduled** (the holder asked
   whether a timer could wake it): the command runs with
   `FZN_HOSTUP_NEXT`, when the next hold on any peer of the machine starts,
@@ -90302,7 +90309,10 @@ person. Carried to every host as records are. `node/alarms.{h,c}`.
   valued the SINCE seen. Raised again later it has a new SINCE and is
   unseen.
 - **A change is an event**, `event alarm -`, and starts a round, so the
-  estate hears it as a lamp's change is heard.
+  estate hears it as a lamp's change is heard -- **one filed from another
+  host too** (fuzzypickles, inbox 20261213T1709Z: a sibling's alarm reached
+  a host and its event stream said nothing), as are a hold filed
+  (`event hostup -`) and a named file's pointer (`event named NAME`).
 
 **Noticed:** `fzn_alarms_notice` (gui/alarms_view.h) gives a host's notice
 line its words on each `alarm` event -- empty while nothing unseen

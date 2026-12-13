@@ -23,6 +23,7 @@ Exit 0 on a pass, 1 on a failure.
 
 import os
 import re
+import select
 import socket
 import sys
 import tempfile
@@ -205,11 +206,30 @@ def main(argv):
 			      "told the nightly hold's start" % waited)
 
 			# d: still up after switching itself off is an alarm, on R and carried to A;
-			# a hold standing on R again clears it.
+			# A's client hears it filed as an event (fuzzypickles, inbox 1709Z); a hold
+			# standing on R again clears it.
+			ev = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+			ev.settimeout(5.0)
+			ev.connect(socks["a"])
+			ev.sendall(b"get events\n")
+			buf = b""
+			while b"\n" not in buf:
+				buf += ev.recv(4096)
+			buf = buf.split(b"\n", 1)[1]
 			polled("r", "list alarm", lambda g: "fzn.hostup.switch-off,error" in g,
 			       "no alarm for running on after --switch-off", 30.0)
 			polled("a", "list alarm", lambda g: "fzn.hostup.switch-off,error" in g,
 			       "R's alarm never reached A", 90.0)
+			until = time.monotonic() + 5.0
+			while b"event alarm" not in buf and time.monotonic() < until:
+				if select.select([ev], [], [], 0.2)[0]:
+					got = ev.recv(4096)
+					if not got:
+						break
+					buf += got
+			ev.close()
+			if b"event alarm" not in buf:
+				raise failed("d: R's alarm filed on A said nothing to A's client: %r" % buf[-200:])
 			expect(socks["a"], "a", "add hostup backup job 600", "ok")
 			polled("r", "list alarm", lambda g: "fzn.hostup.switch-off" not in g,
 			       "a hold standing again did not clear R's alarm", 90.0)

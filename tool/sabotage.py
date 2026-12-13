@@ -22593,6 +22593,13 @@ SABOTAGES = [
 		"logs grow past their rules and the count of failures never moves; live_alarm_faults only -- sec 1823",
 	),
 	(
+		"filed-alarm-says-nothing",
+		"node/daemon.c",
+		"\t\t\t\t(void)fzn_node_events_publish_extension(&node_events, LISTS[k].subject, \"-\");\n",
+		"\t\t\t\t;\n",
+		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
+	),
+	(
 		"object-takes-any-value",
 		"node/objects.c",
 		"\tif (!allows(held.allowed, held.allowed_len, value, value_len))\n\t\treturn FZN_NODE_OBJECT_REFUSED;\n",
