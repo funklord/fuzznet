@@ -561,6 +561,11 @@ static int messages_absorb_failed, messages_settle_failed;
 /* AND WAVE 5: the notes' history not trimmed by the rules; the catalogue out
  * of memory, its records waiting untaken. */
 static int history_trim_failed, catalog_full;
+/* LOG RETENTION FAILING (sec 1817): this round's failures, and the last whole
+ * round's, which the alarm reads. Out of every #if, as the alarm pass reads
+ * it in every build -- inside one, a build without the log's packing did not
+ * compile (raidcfgd, inbox 20261213T1700Z). */
+static size_t log_failures_now, log_failures_last;
 #define FZND_SYNC_LOAD_WARN_S 3600u
 
 /* `get sync-load`, sec 966: any local caller's, as `status` is. */
@@ -1201,10 +1206,6 @@ static int has_archive_rule(const fzn_retain_rule_t *rules, size_t n)
 /* THE FOSSIL CLASS, secs 588 and 589: this node's packed segments an archive
  * rule marks moved to the archive -- before the rules over entries could
  * take them -- and then the archive's own rules applied to it. */
-/* LOG RETENTION FAILING, for its alarm (sec 1817): this round's failures,
- * and the last whole round's, which the alarm reads. */
-static size_t log_failures_now, log_failures_last;
-
 static void archive_round(const fzn_retain_rule_t *rules, size_t n_rules,
                           const fzn_retain_rule_t *all_rules, size_t n_all,
                           char (*programs)[FZN_ENTRY_WORD_MAX + 1u], size_t n_programs)
