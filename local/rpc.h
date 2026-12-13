@@ -256,6 +256,10 @@ typedef struct fzn_rpc_blob_add_progress {
 int fzn_rpc_blob_add_begin(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier, uint64_t *id);
 int fzn_rpc_blob_add_poll(fzn_rpc_t *c, uint64_t id, fzn_rpc_blob_add_progress_t *out);
 int fzn_rpc_blob_add_cancel(fzn_rpc_t *c, uint64_t id);
+/* The add being taken in now cancelled, whichever it is (sec 1802): what a
+ * progress view knows is the work, not its id. FZN_RPC_OK, or the node's
+ * words when nothing is being added. */
+int fzn_rpc_blob_add_cancel_now(fzn_rpc_t *c);
 
 /* ONE PART OF AN EXPORT, sec 1706: up to FZN_RPC_BLOB_EXPORT_PART bytes
  * from `offset`, the first part a new file at `path` and each after it

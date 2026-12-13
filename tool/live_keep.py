@@ -295,6 +295,21 @@ def main(argv):
 				raise failed("j: an add read once was not answered again")
 			expect(socks["a"], "j", "remove put " + second, "ok")
 			expect(socks["a"], "j", "get put " + second, "ok none")
+			# THE ONE RUNNING, BY `now` (sec 1802): what a progress view knows
+			# is the work, not its id. Nothing running, refused; one running,
+			# named and cancelled.
+			reply = ask(socks["a"], "remove put now").strip()
+			if reply != "error nothing is being added":
+				raise failed("j: remove put now with nothing running answered %r" % reply)
+			third = ask(socks["a"], "add put " + big).strip().split()[1]
+			until_at = time.monotonic() + 30.0
+			while not ask(socks["a"], "get put now").strip().startswith("ok running "):
+				if time.monotonic() > until_at:
+					raise failed("j: get put now never said the add running")
+				time.sleep(0.02)
+			expect(socks["a"], "j", "remove put now", "ok")
+			expect(socks["a"], "j", "get put " + third, "ok none")
+			print("livecheck: j: the add running cancelled by `now`, and refused with none running")
 			# ITS CHECK AT REST LISTED AS WORK, sec 1721: asked a slice a
 			# request, A's jobs say it is checking between them.
 			seen_checking = False

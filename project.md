@@ -89763,3 +89763,29 @@ change: the host rung passes it to its siblings (sec 1071).
 
 **Tests:** `live_chat` d4 (A1 says it is typing to B; both of B's hosts
 list A typing).
+
+## 1802. The file being added, cancelled from the work view, 2026-12-13 {#work-cancel}
+
+The walk of sec 1800 found the work view showing "Adding film.mkv 25%"
+with no way to stop it, where the holder's rule for long work is that it
+is stepped and cancellable (sec 1710). Adding was already cancellable by
+`remove put ID`; the view knows the work, not the id.
+
+- **`get put now` and `remove put now`** name the add being taken in,
+  whichever it is; `remove put now` with none running answers `error
+  nothing is being added`. `fzn_rpc_blob_add_cancel_now`.
+- **The work view's "Cancel adding"**, enabled on this device's running
+  add alone -- not on the line counting the files waiting, which are
+  cancelled each by its id, and not on another device's work, which that
+  device's own view stops. It says "Cancelled: Adding film.mkv." and
+  asks again.
+
+**Not yet:** fetching, checking, keeping, looking, importing and exporting
+have no stop from this view. Each has its own way in or none: an import is
+paged by its client and stops when the client does; a fetch is dropped by
+removing the file. Offering them here wants each a stop of its own.
+
+**Tests:** `work_view_test` (the add running here cancelled and said; the
+waiting line and another device's work not offered); `live_keep` j (`get
+put now` says the add running, `remove put now` cancels it, and is refused
+with none). Sabotage: one entry.

@@ -25078,6 +25078,13 @@ SABOTAGES = [
 		"live_chat d4 only: a contact's typing reaches one of this user's hosts, the first -- sec 1801",
 	),
 	(
+		"work-cancel-waiting-line",
+		"gui/work_view.cpp",
+		"d->here && !strcmp(j->kind, \"adding\") && !strcmp(j->unit, \"leaves\"));",
+		"d->here && !strcmp(j->kind, \"adding\"));",
+		"the line counting files waiting offers to cancel the add running -- sec 1802",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",

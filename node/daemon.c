@@ -22504,7 +22504,15 @@ static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t 
 		at++;
 		left--;
 	}
-	if (request->parsed != FZN_VERB_ADD) {
+	/* `now`, the one being taken in (sec 1802): a progress view knows the
+	 * work it shows, not its id, and offers to cancel it. */
+	if (request->parsed != FZN_VERB_ADD && left == 3u && memcmp(at, "now", 3u) == 0) {
+		e = put_now();
+		left = 0;
+		given = 1;
+		if (!e && request->parsed == FZN_VERB_REMOVE)
+			return (size_t)snprintf(reply, reply_cap, "error nothing is being added\n");
+	} else if (request->parsed != FZN_VERB_ADD) {
 		while (left && at[0] >= '0' && at[0] <= '9' && id <= (UINT64_MAX - 9u) / 10u) {
 			id = id * 10u + (uint64_t)(at[0] - '0');
 			at++;
@@ -22512,7 +22520,7 @@ static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t 
 			given = 1;
 		}
 		if (left)
-			return (size_t)snprintf(reply, reply_cap, "malformed get put [ID], remove put [ID]\n");
+			return (size_t)snprintf(reply, reply_cap, "malformed get put [ID|now], remove put [ID|now]\n");
 		e = given ? put_find(id) : put_newest();
 	}
 	if (request->parsed == FZN_VERB_GET) {
@@ -22545,7 +22553,7 @@ static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t 
 		return (size_t)snprintf(reply, reply_cap, "ok\n");
 	}
 	if (request->parsed != FZN_VERB_ADD)
-		return (size_t)snprintf(reply, reply_cap, "malformed add put PATH [public], get put [ID], remove put [ID]\n");
+		return (size_t)snprintf(reply, reply_cap, "malformed add put PATH [public], get put [ID|now], remove put [ID|now]\n");
 	/* `add put PATH public`: the word at its end, as `put file`'s. */
 	if (left > 7u && memcmp(at + left - 7u, " public", 7u) == 0) {
 		public_ = 1;

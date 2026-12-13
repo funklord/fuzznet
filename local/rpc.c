@@ -5200,6 +5200,12 @@ int fzn_rpc_blob_add_cancel(fzn_rpc_t *c, uint64_t id) {
 	return fzn_rpc_node(c, "remove", arg, (size_t)arg_len, &rest, &rest_len);
 }
 
+int fzn_rpc_blob_add_cancel_now(fzn_rpc_t *c) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "remove", "put now", 7, &rest, &rest_len);
+}
+
 int fzn_rpc_blob_add(fzn_rpc_t *c, const char *path, size_t path_len, uint8_t tier,
                       fzn_rpc_blob_add_resp_t *out) {
 	return node_file_put(c, path, path_len, tier, out);

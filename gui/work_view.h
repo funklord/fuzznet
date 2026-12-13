@@ -44,6 +44,11 @@ public:
 	/* ONE QUIET LINE for a host to show, empty when nothing runs anywhere:
 	 * "Working: 3 things on 2 devices". */
 	QString summary() const;
+	/* THE CHOSEN ROW'S ADD CANCELLED, when it is this device's running one
+	 * (sec 1802); and whether the chosen row is one, and choosing a job. */
+	bool cancel();
+	bool can_cancel() const;
+	bool choose_row(int device, int job);
 
 	/* WHAT IS ON SCREEN, for a test: each row, indented by its depth, its
 	 * cells joined by " | "; the status line. */
@@ -60,6 +65,7 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	QLabel *m_status;
 	QTreeWidget *m_tree;
+	class QPushButton *m_cancel = nullptr;
 	QString m_summary;
 	bool m_narrow = false, m_narrow_pinned = false;
 };

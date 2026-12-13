@@ -35,11 +35,24 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_tree->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 	auto *again = new QPushButton(tr("Refresh"), this);
 	again->setAccessibleName(tr("Ask every device again"));
+	/* A FILE BEING ADDED HERE, CANCELLED (sec 1802): long work a person
+	 * started is work they can stop, and this view was the one place that
+	 * showed it running with no way to. Other work stops by its own verbs,
+	 * and on another device by that device. */
+	m_cancel = new QPushButton(tr("Cancel adding"), this);
+	m_cancel->setAccessibleName(tr("Stop adding the file chosen"));
+	m_cancel->setEnabled(false);
+	auto *buttons = new QHBoxLayout;
+	buttons->addWidget(m_cancel);
+	buttons->addWidget(again);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_status);
 	col->addWidget(m_tree, 1);
-	col->addWidget(again);
+	col->addLayout(buttons);
 	connect(again, &QPushButton::clicked, [this]() { (void)refresh(); });
+	connect(m_cancel, &QPushButton::clicked, [this]() { (void)cancel(); });
+	connect(m_tree, &QTreeWidget::currentItemChanged,
+	        [this](QTreeWidgetItem *now, QTreeWidgetItem *) { m_cancel->setEnabled(now && now->data(0, Qt::UserRole).toBool()); });
 }
 
 fzn_work_view::~fzn_work_view() { delete m_rpc; }
@@ -103,6 +116,7 @@ static QString since_words(uint64_t since)
 struct device_jobs {
 	QTreeWidgetItem *device;
 	int count;
+	bool here; /* this device, whose running add can be cancelled */
 };
 
 static int one_job(void *ctx, const fzn_rpc_job_t *j)
@@ -114,6 +128,9 @@ static int one_job(void *ctx, const fzn_rpc_job_t *j)
 	item->setText(1, how_far(*j));
 	item->setText(2, since_words(j->since));
 	item->setToolTip(0, item->text(0));
+	/* THE ADD RUNNING HERE, in leaves -- not the line counting those
+	 * waiting, which is in files. */
+	item->setData(0, Qt::UserRole, d->here && !strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves"));
 	d->count++;
 	return 1;
 }
@@ -130,7 +147,7 @@ bool fzn_work_view::refresh()
 	const bool known = fzn_rpc_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
 	for (int k = -1; k < (known ? (int)siblings->count : 0); k++) {
 		const uint8_t *host = k < 0 ? nullptr : siblings->entries[k].host_pubkey;
-		struct device_jobs d = { new QTreeWidgetItem(m_tree), 0 };
+		struct device_jobs d = { new QTreeWidgetItem(m_tree), 0, k < 0 };
 		QFont bold = d.device->font(0);
 
 		bold.setBold(true);
@@ -167,6 +184,34 @@ bool fzn_work_view::refresh()
 	m_status->setText(running ? m_summary + QStringLiteral(".") : tr("Nothing is running anywhere."));
 	return answered;
 }
+
+bool fzn_work_view::cancel()
+{
+	const QTreeWidgetItem *chosen = m_tree->currentItem();
+
+	if (!chosen || !chosen->data(0, Qt::UserRole).toBool())
+		return false;
+	const QString what = chosen->text(0);
+	if (fzn_rpc_blob_add_cancel_now(&m_rpc->c) != FZN_RPC_OK) {
+		m_status->setText(tr("Not cancelled: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	(void)refresh();
+	m_status->setText(tr("Cancelled: %1.").arg(what));
+	return true;
+}
+
+bool fzn_work_view::choose_row(int device, int job)
+{
+	QTreeWidgetItem *d = m_tree->topLevelItem(device);
+
+	if (!d || !d->child(job))
+		return false;
+	m_tree->setCurrentItem(d->child(job));
+	return true;
+}
+
+bool fzn_work_view::can_cancel() const { return m_cancel->isEnabled(); }
 
 QString fzn_work_view::summary() const { return m_summary; }
 QString fzn_work_view::status() const { return m_status->text(); }

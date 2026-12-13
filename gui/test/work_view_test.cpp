@@ -28,11 +28,15 @@ static int checks, failures;
 
 #define LAPTOP "aaaa000000000000000000000000000000000000000000000000000000000000"
 
-static int idle, laptop_gone, adding;
+static int idle, laptop_gone, adding, cancelled;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	if (!strcmp(line, "remove put now")) {
+		cancelled++;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 " LAPTOP ",-,1,0,laptop\n");
 	if (!strcmp(line, "rrpc jobs") && adding)
@@ -88,6 +92,14 @@ int main(int argc, char **argv)
 		for (const QString &r : v.rows())
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
 	fzn_test_shot(&v, "work_view_adding");
+	/* THE ADD RUNNING HERE CANCELLED (sec 1802); not the line counting the
+	 * waiting, and not another device's work. */
+	CHECK(v.choose_row(0, 1) && !v.can_cancel() && !v.cancel() && cancelled == 0,
+	      "the line counting files waiting offered to cancel");
+	CHECK(v.choose_row(1, 0) && !v.can_cancel(), "another device's work offered to cancel from here");
+	CHECK(v.choose_row(0, 0) && v.can_cancel() && v.cancel() && cancelled == 1
+	              && v.status() == "Cancelled: Adding film.mkv.",
+	      "the add running here was not cancelled, or not said");
 	adding = 0;
 	/* NOTHING RUNNING ANYWHERE: said, and nothing for a host to show. */
 	idle = 1;
