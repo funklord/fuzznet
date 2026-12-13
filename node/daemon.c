@@ -8134,6 +8134,7 @@ static struct hostup_woken {
 	uint8_t id[FZN_NODE_HOSTUP_ID_LEN];
 	uint64_t sent_ms;
 	uint64_t first_ms; /* when this silence's first wake went, 0 while heard */
+	int no_way;        /* no `host/wake` this host can use: nothing here wakes it */
 } *hostup_sent;
 static size_t n_hostup_sent, hostup_sent_cap;
 
@@ -8215,8 +8216,16 @@ static void hostup_wake(uint64_t now)
 		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[wake_of],
 		                           (const uint8_t *)FZN_WAKE_KEY, sizeof(FZN_WAKE_KEY) - 1u, value,
 		                           &value_len, &rank)
-		    || !fzn_wake_parse(value, value_len, &how))
+		    || !fzn_wake_parse(value, value_len, &how)) {
+			/* NO WAY TO WAKE IT: the alarm's clock starts all the same, so a
+			 * needed machine nothing here can wake is said, not waited on in
+			 * silence (sec 1815). */
+			if (!w->first_ms)
+				w->first_ms = now;
+			w->no_way = 1;
 			continue;
+		}
+		w->no_way = 0;
 		w->sent_ms = now;
 		if (!w->first_ms)
 			w->first_ms = now;
@@ -8837,9 +8846,15 @@ static void hostup_alarms(uint64_t now)
 			continue;
 		hex_of(hostup_sent[i].id, FZN_NODE_HOSTUP_ID_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.hostup.wake.%s", hex);
-		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
-		                         "host %s is needed and has not answered %llu min of wakes", hex,
-		                         (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
+		if (hostup_sent[i].no_way)
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
+			                         "host %s is needed and silent %llu min, and has no host/wake this "
+			                         "machine can use: nothing here wakes it",
+			                         hex, (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
+		else
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
+			                         "host %s is needed and has not answered %llu min of wakes", hex,
+			                         (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
 	}
 	/* STILL UP after switching itself off, and held by nothing since. */
 	if (switch_off_ran_ms && now > switch_off_ran_ms

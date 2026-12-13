@@ -90218,6 +90218,15 @@ on while held, and let go runs `--switch-off` after 63 s. Sabotage: eight
 entries, seven caught by `records_test`, the pass removed caught by
 `live_hostup`.
 
+**A needed machine nothing can wake is an alarm** (2026-12-13): the wake
+alarm's clock started at the first wake sent, and a held, silent target
+with no `host/wake` this host could use was sent none -- so it was waited
+on in silence for as long as it was held. The clock starts all the same
+now, and `fzn.hostup.wake.HOST` says it is needed, silent, and that
+nothing here wakes it. Measured: `live_hostup` phase g -- R says no more
+how it is woken, is held and silent, and A's alarm says so; sabotage
+`hostup-no-way-unsaid` caught by it.
+
 ## 1816. The estate's machines and peers as shared widgets: asked by raidcfgd, 2026-12-13 {#estate-widgets}
 
 Status:  open

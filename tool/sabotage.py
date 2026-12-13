@@ -22600,6 +22600,13 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"hostup-no-way-unsaid",
+		"node/daemon.c",
+		"\t\t\tif (!w->first_ms)\n\t\t\t\tw->first_ms = now;\n\t\t\tw->no_way = 1;\n",
+		"\t\t\tw->no_way = 1;\n",
+		"a needed machine with no host/wake to use is waited on in silence -- sec 1815",
+	),
+	(
 		"disk-full-unsaid",
 		"node/daemon.c",
 		"\t\t\tif (free_bytes < FZND_DISK_ERROR_BYTES && percent < FZND_DISK_ERROR_PERCENT)\n\t\t\t\tlevel = FZN_NODE_ALARM_ERROR;\n",

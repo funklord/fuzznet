@@ -7,6 +7,9 @@
     b  R stops: A, finding it silent while held, sends the magic packet for
        R's MAC to that port
     e  `fuzznet hostup-run` holds R while its command runs, and lets go
+    f  R, off by its own `host/idle-off`, raises no silence alarm
+    g  R says no more how it is woken; held again and silent, the alarm on A
+       says nothing there can wake it, where it was waited on in silence
     c  R starts again with `host/idle-off` at its least, 60 s, and its
        `--switch-off=` command a file touched: while held it stays; let go on
        A, it runs the command once the idle time has passed and not before,
@@ -139,6 +142,7 @@ def main(argv):
 			if rows[:4] != ["ok", "0", "1", "0"] or ",job," not in rows[4] or ",600,0," not in rows[4]:
 				raise failed("a: R listed %r" % rows)
 			print("livecheck: a: A held R by its name, and R reads the hold")
+			r_full = said("r", "get identity").split()[1]
 
 			# b: R stops; A wakes it on the port R named.
 			started["r"].stop()
@@ -257,6 +261,10 @@ def main(argv):
 			print("livecheck: e: hostup-run held R while its command ran, gave its status, let go")
 
 			# f: R, whose host/idle-off says it may be off, stopped: no silence alarm.
+			# It says no more how it is woken first, for g.
+			expect(socks["r"], "r", "remove setting host host/wake", "ok")
+			polled("a", "get setting host=%s host/wake" % r_full, lambda g: g.startswith("ok absent"),
+			       "R's host/wake still set on A", 60.0)
 			started["r"].stop()
 			until = time.monotonic() + 25.0
 			while time.monotonic() < until:
@@ -264,6 +272,14 @@ def main(argv):
 					raise failed("f: R, off by its own word, raised a silence alarm")
 				time.sleep(1.0)
 			print("livecheck: f: R off by its own word raised no silence alarm")
+
+			# g: held now, silent, and no host/wake A can use: the alarm says
+			# nothing here wakes it -- it was waited on in silence (sec 1815).
+			expect(socks["a"], "a", "add hostup backup nowake 600", "ok")
+			polled("a", "list alarm", lambda g: ("fzn.hostup.wake.%s,error" % r_key) in g
+			       and "nothing%20here%20wakes%20it" in g,
+			       "no alarm saying nothing wakes R", 60.0)
+			print("livecheck: g: R held with no way to wake it was said so on A")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):
