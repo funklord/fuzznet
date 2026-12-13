@@ -350,6 +350,22 @@ static size_t echo(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
 	return w + args_len;
 }
 
+/* WHO ASKED, as the calling node claims it, sec 1824: `claimed NAME`, or
+ * `claimed -` where it said none. */
+static size_t whoasked(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
+                       const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
+{
+	const char *who = fzn_daemon_call_claimed_user();
+	const int n = snprintf((char *)answer, cap, "claimed %s", who ? who : "-");
+
+	(void)ctx;
+	(void)caller;
+	(void)peer;
+	(void)args;
+	(void)args_len;
+	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
+}
+
 /* `fill N [s]`, sec 863: an answer of N bytes, `a` or with `s` spaces,
  * which escape to three -- to stand on FZN_DAEMON_CALL_ESCAPED_MAX's
  * edge. */
@@ -460,6 +476,7 @@ static const fzn_daemon_procedure_t procedures[] = {
 	{ outside_name, outside, "none" },
 	{ echo_name, echo, NULL },
 	{ "ring", ring, NULL },
+	{ "whoasked", whoasked, NULL },
 	{ "fill", fill, NULL },
 	{ setting_name, setting, NULL },
 	/* SHUT UNTIL A HOST SAYS OTHERWISE, as a shell would be, sec 921. */

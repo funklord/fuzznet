@@ -93,6 +93,12 @@
 /* A GROUP'S TYPING, sec 1796: the words its members' hosts hold, asked and
  * answered in the same shape (`node/group_line_wire.situ`). */
 #define FZN_SUBCMD_GROUPS_TYPING 70u
+/* A CALL WITH WHO ASKED CLAIMED, sec 1824: as FZN_SUBCMD_RRPC_ASK, with the
+ * local user the asking node read from its socket after the name -- its
+ * length (0 to 32) and its bytes -- then the arguments. A claim by an estate
+ * member, not proof. A host that does not know it answers nothing, and the
+ * asker calls again without it. */
+#define FZN_SUBCMD_RRPC_ASK_AS 71u
 #define FZN_RELAY_SESSION_LEN (2u + 32u + 4u + 4u)
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u

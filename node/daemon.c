@@ -219,6 +219,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <pwd.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -29649,6 +29650,34 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 	return 3u + n;
 }
 
+/* WHO ASKED (sec 1824): the claim to send with a call this host makes for a
+ * local caller, and the one a call being answered came with. */
+#define FZND_CLAIM_MAX 32u
+static char call_claim[FZND_CLAIM_MAX + 1u];
+static char call_claimed[FZND_CLAIM_MAX + 1u];
+static int call_claimed_set;
+
+const char *fzn_daemon_call_claimed_user(void)
+{
+	return call_claimed_set ? call_claimed : NULL;
+}
+
+/* THE LOCAL CALLER'S NAME, as its uid's: its user name, or `#UID`. */
+static void claim_of(const fzn_peer_t *peer)
+{
+	struct passwd pw, *found = NULL;
+	char buf[1024];
+
+	call_claim[0] = '\0';
+	if (!peer)
+		return;
+	if (getpwuid_r((uid_t)peer->uid, &pw, buf, sizeof(buf), &found) == 0 && found && found->pw_name
+	    && strlen(found->pw_name) <= FZND_CLAIM_MAX && !strpbrk(found->pw_name, " \t\n"))
+		(void)snprintf(call_claim, sizeof(call_claim), "%s", found->pw_name);
+	else
+		(void)snprintf(call_claim, sizeof(call_claim), "#%lu", (unsigned long)peer->uid);
+}
+
 int fzn_daemon_call_fits(const uint8_t *answer, size_t len)
 {
 	static char room[FZN_DAEMON_CALL_ESCAPED_MAX];
@@ -29745,15 +29774,24 @@ static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const 
 	uint32_t msg = 0;
 	size_t wire_len = 3u + name_len + args_len;
 
+	const size_t claim_len = strlen(call_claim);
+
 	*n = 0;
+	/* WHO ASKED, CLAIMED (sec 1824), where a local caller is known. */
+	if (claim_len)
+		wire_len += 1u + claim_len;
 	if (wire_len > sizeof(wire))
 		return FZN_RRPC_FAILED;
 	wire[0] = FZN_CMD_RRPC;
-	wire[1] = FZN_SUBCMD_RRPC_ASK;
+	wire[1] = claim_len ? FZN_SUBCMD_RRPC_ASK_AS : FZN_SUBCMD_RRPC_ASK;
 	wire[2] = (uint8_t)name_len;
 	memcpy(wire + 3, name, name_len);
+	if (claim_len) {
+		wire[3 + name_len] = (uint8_t)claim_len;
+		memcpy(wire + 4 + name_len, call_claim, claim_len);
+	}
 	if (args_len)
-		memcpy(wire + 3 + name_len, args, args_len);
+		memcpy(wire + 3 + name_len + (claim_len ? 1u + claim_len : 0u), args, args_len);
 	if (fzn_caller_send(&via, wire, wire_len, now + 300u, &msg) != FZN_CALLER_OK
 	    || recv_answering(&via, msg, wire, wire_len, now + 300u, got, cap, n) != FZN_CALLER_OK)
 		return FZND_CALL_SILENT;
@@ -29770,8 +29808,19 @@ static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const 
 static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
                           size_t args_len, uint8_t *got, size_t cap, size_t *n)
 {
-	const unsigned status = call_once(i, name, name_len, args, args_len, got, cap, n);
+	unsigned status = call_once(i, name, name_len, args, args_len, got, cap, n);
 	const size_t m = call_memory_of(loop_pulls[i].pairing.node);
+
+	/* A HOST BEFORE THE CLAIM answers it nothing: asked again without it, as
+	 * every call was before (sec 1824). */
+	if (status == FZND_CALL_SILENT && call_claim[0]) {
+		char kept[sizeof(call_claim)];
+
+		memcpy(kept, call_claim, sizeof(kept));
+		call_claim[0] = '\0';
+		status = call_once(i, name, name_len, args, args_len, got, cap, n);
+		memcpy(call_claim, kept, sizeof(kept));
+	}
 
 	if (status == FZND_CALL_SILENT) {
 		call_memory[m].away = mono_ms();
@@ -30104,8 +30153,25 @@ static size_t call_many(const fzn_peer_t *peer, const uint8_t *name, size_t name
 	}
 }
 
+static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
+                                 const fzn_request_t *request, char *reply, size_t cap);
+
+/* A CALL, WITH ITS LOCAL CALLER CLAIMED to any host it goes to (sec 1824). */
 static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
                          const fzn_request_t *request, char *reply, size_t cap)
+{
+	size_t n;
+
+	if (!request || request->parsed != FZN_VERB_RRPC)
+		return 0;
+	claim_of(peer);
+	n = call_local_claimed(origin, peer, request, reply, cap);
+	call_claim[0] = '\0';
+	return n;
+}
+
+static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
+                                 const fzn_request_t *request, char *reply, size_t cap)
 {
 	static uint8_t answer[FZND_CALL_ANSWER_MAX], got[FZND_CALL_ANSWER_MAX + 3u];
 	const uint8_t *at = request->arg, *name, *w = NULL, *args;
@@ -30522,6 +30588,29 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	if (request_len >= 3u && request[0] == FZN_CMD_RRPC
 	    && request[1] == FZN_SUBCMD_RRPC_ASK)
 		return call_remote(sender, request, request_len, reply, reply_cap);
+	/* AND ONE WITH WHO ASKED CLAIMED, sec 1824: the claim taken out, kept for the
+	 * procedure to read while it runs, and the call answered as any. */
+	if (request_len >= 4u && request[0] == FZN_CMD_RRPC && request[1] == FZN_SUBCMD_RRPC_ASK_AS) {
+		static uint8_t plain[FZN_REQUEST_MAX + 3u];
+		const size_t name_len = request[2];
+		size_t claim_len, k, out;
+
+		if (request_len < 4u + name_len || (claim_len = request[3 + name_len]) > FZND_CLAIM_MAX
+		    || request_len < 4u + name_len + claim_len || request_len - 1u - claim_len > sizeof(plain))
+			return 0;
+		for (k = 0; k < claim_len; k++)
+			if (request[4 + name_len + k] <= 0x20u || request[4 + name_len + k] >= 0x7fu)
+				return 0;
+		memcpy(plain, request, 3u + name_len);
+		plain[1] = FZN_SUBCMD_RRPC_ASK;
+		memcpy(plain + 3 + name_len, request + 4 + name_len + claim_len, request_len - 4u - name_len - claim_len);
+		memcpy(call_claimed, request + 4 + name_len, claim_len);
+		call_claimed[claim_len] = '\0';
+		call_claimed_set = 1;
+		out = call_remote(sender, plain, request_len - 1u - claim_len, reply, reply_cap);
+		call_claimed_set = 0;
+		return out;
+	}
 	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
 	    && request[1] == FZN_SUBCMD_GROUPS_SYNC)
 		return group_sync_remote(sender, request, request_len, reply, reply_cap);

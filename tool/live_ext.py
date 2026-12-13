@@ -179,6 +179,13 @@ def c_marks(daemon_path, scratch, sock_dir):
 			time.sleep(1.0)
 		print("livecheck: c: B called A's procedure by name, and A answered it as a remote "
 		      "caller's")
+		# c1: WHO ASKED, CLAIMED (sec 1824): A's procedure is told the local user
+		# B's node read from its socket -- this script's own.
+		me = __import__("pwd").getpwuid(os.getuid()).pw_name
+		got = ask(socks["b"], "rrpc whoasked at %s" % a_host)
+		if got != "ok claimed%%20%s" % me:
+			raise failed("c1: A's procedure was told %r, not B's caller %r" % (got, me))
+		print("livecheck: c1: A's procedure was told who asked on B: %s" % me)
 		# c2: A FOLLOWER'S PROCEDURE CALLED FROM ANOTHER HOST, sec 853 step 3:
 		# A's face has no `fecho`, its follower offers it, and B's call is
 		# forwarded there with B as the caller.

@@ -90842,14 +90842,26 @@ The binary call reaches this host only, so its permit stays the one key.
 *Rejected:* a hook asking the extension each time -- a second judge of the
 same question beside the settings every other permit lives in.
 
-**Open, netcfgd's second ask:** the far host cannot tell which person
-asked, as a forwarded call arrives as this node's key. Carrying the local
-caller's user name as this node read it from the socket -- a claim by an
-estate member, which the far host may log and cap by -- changes the
-forwarded call's wire and the procedure's arguments; to be designed with
-that change.
+**netcfgd's second ask, built: who asked travels with the call.** The far
+host could not tell which person asked, as a forwarded call arrives as this
+node's key. Now a call this node makes for a local caller carries that
+caller's user name, as the node read it from its socket (`#UID` where the
+uid has no name), in a call of its own subcommand, `FZN_SUBCMD_RRPC_ASK_AS`
+(71): the name's length and bytes after the procedure's name, then the
+arguments. The far host takes the claim out and answers the call as any;
+its procedure reads it while it runs with `fzn_daemon_call_claimed_user()`
+-- NULL where none was said. It is a claim by an estate member, which a
+procedure may log and cap by; the caller's key is what is proved.
+- **An older host answers the new form nothing**, so the asker calls again
+  without the claim, as every call was before: the claim is absent there,
+  never refused.
+- **No extension's callback changed**: the claim is read beside it, so
+  netcfgd and raidcfgd build unchanged.
+- **Not carried**: through a face to its follower (`call_forward`), whose
+  procedure sees none.
 
-**Measured:** `permit_test` (a call here and a call at a host, a group, the
+**Measured:** `live_ext` phase c1: B calls A's `whoasked` and A's
+procedure is told the user that ran the call on B. `permit_test` (a call here and a call at a host, a group, the
 estate or `at` alone take their two keys; an argument beginning `at...` is
 not read as elsewhere; a verb that is no call is unchanged). A second local
 user cannot be made without root here, so no live test reaches the judging

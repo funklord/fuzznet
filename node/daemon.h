@@ -59,6 +59,13 @@ typedef struct fzn_daemon_option {
  * FZN_DAEMON_CALL_ESCAPED_MAX. */
 int fzn_daemon_call_fits(const uint8_t *answer, size_t len);
 
+/* WHO ASKED, AS THE CALLING NODE SAYS, sec 1824: during a procedure's call from
+ * another host, the local user that host read from its socket -- "funk", or
+ * "#1001" where it has no name -- and NULL where it said none (an older host,
+ * or none to say). A claim by an estate member, which a procedure may log and
+ * cap by; the caller's key is what is proved. */
+const char *fzn_daemon_call_claimed_user(void);
+
 typedef struct fzn_daemon_procedure {
 	const char *name;
 	size_t (*call)(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
