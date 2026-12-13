@@ -123,6 +123,7 @@
 #include "objects_binary.h"
 #include "hostup.h"
 #include "alarms.h"
+#include "named.h"
 #include "wake.h"
 #include "rrpc_binary.h"
 #include "messages_binary.h"
@@ -4173,6 +4174,9 @@ static uint64_t switch_off_ran_ms; /* when --switch-off last ran, for its alarm 
 /* ALARMS, sec 1817: what is wrong here, said to the estate until it is not. */
 static fzn_node_alarms_t node_alarms;
 static void alarm_changed(void);
+/* NAMED FILES, sec 1821: published under a name, landed where subscribed. */
+static size_t named_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static int unhex_n(const uint8_t *w, size_t n, uint8_t *out, size_t len);
 static int hostup_named(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN]);
 static void hostup_changed(void);
 
@@ -4687,6 +4691,9 @@ static size_t records_and_decisions_local(void *ctx, fzn_origin_t origin,
 	if (n)
 		return n;
 	n = fzn_node_alarms_local(&node_alarms, origin, request, reply, reply_cap);
+	if (n)
+		return n;
+	n = named_local(origin, request, reply, reply_cap);
 	if (n)
 		return n;
 	n = fzn_node_decisions_local(ctx, origin, request, reply, reply_cap);
@@ -8279,6 +8286,377 @@ static void hostup_pass(void)
 	last = now;
 	hostup_wake(now);
 	hostup_idle(now);
+}
+
+/* ---- named files, sec 1821 -------------------------------------------------- */
+
+struct named_find {
+	const char *name;
+	size_t len;
+	int found, in;
+	uint64_t at;
+	fzn_node_list_member_t row;
+};
+
+static void named_find_one(void *ctx, const fzn_node_list_member_t *m)
+{
+	struct named_find *f = ctx;
+
+	if (m->member_len == f->len && memcmp(m->member, f->name, f->len) == 0) {
+		f->found = 1;
+		f->in = m->in;
+		f->at = m->at;
+		f->row = *m;
+	}
+}
+
+static int named_find(const char *name, struct named_find *f)
+{
+	memset(f, 0, sizeof(*f));
+	f->name = name;
+	f->len = strlen(name);
+	return fzn_node_records_list_each(&node_records, (const uint8_t *)FZN_NAMED_LIST,
+	                                  sizeof(FZN_NAMED_LIST) - 1u, named_find_one, f);
+}
+
+/* PAST THE NEWEST RECORD OF THE NAME, as an object's set is (sec 948). */
+static uint64_t named_floor;
+static uint64_t named_now(void)
+{
+	const uint64_t now = wall_ms();
+
+	return now > named_floor ? now : named_floor;
+}
+
+static int named_write(const char *name, const char *value)
+{
+	struct named_find f;
+	fzn_node_records_t past = node_records;
+
+	if (!named_find(name, &f))
+		return 0;
+	named_floor = f.found ? f.at + 1u : 0u;
+	past.now_ms = named_now;
+	if (fzn_node_records_list_change(&past, (const uint8_t *)FZN_NAMED_LIST, sizeof(FZN_NAMED_LIST) - 1u,
+	                                 (const uint8_t *)name, strlen(name), value ? 1 : 0, (const uint8_t *)value,
+	                                 value ? strlen(value) : 0u)
+	    != FZN_NODE_RECORDS_OK)
+		return 0;
+	(void)fzn_node_events_publish_extension(&node_events, "named", name);
+	object_round_due = 1;
+	return 1;
+}
+
+/* WHETHER `by` MAY PUBLISH: `named-publishers` unset, any member; else it
+ * names the first sixteen hex digits of `by`. */
+static int named_publisher(const uint8_t by[FZN_PUBKEY_LEN])
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t len = 0, i = 0;
+	fzn_setting_rank_t rank;
+
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
+	                           (const uint8_t *)FZN_NAMED_PUBLISHERS_KEY, sizeof(FZN_NAMED_PUBLISHERS_KEY) - 1u,
+	                           value, &len, &rank)
+	    || !len)
+		return 1;
+	hex_of(by, FZN_PUBKEY_LEN, hex);
+	while (i < len) {
+		size_t j = i;
+
+		while (j < len && value[j] != ' ')
+			j++;
+		if (j - i >= 16u && j - i <= 64u && memcmp(value + i, hex, j - i) == 0)
+			return 1;
+		i = j + 1u;
+	}
+	return 0;
+}
+
+struct named_row {
+	char name[FZN_NAMED_NAME_MAX + 1u];
+	fzn_named_t n;
+	uint8_t by[FZN_PUBKEY_LEN];
+	uint64_t at;
+	int allowed;
+};
+
+struct named_rows {
+	struct named_row *rows;
+	size_t n, cap;
+};
+
+static void named_row_one(void *ctx, const fzn_node_list_member_t *m)
+{
+	struct named_rows *r = ctx;
+	struct named_row x;
+
+	memset(&x, 0, sizeof(x));
+	if (!m->in || !fzn_named_name_ok(m->member, m->member_len) || !fzn_named_parse(m->value, m->value_len, &x.n))
+		return;
+	memcpy(x.name, m->member, m->member_len);
+	memcpy(x.by, m->host, FZN_PUBKEY_LEN);
+	x.at = m->at;
+	x.allowed = named_publisher(m->host);
+	if (r->n == r->cap) {
+		size_t cap = r->cap ? 2u * r->cap : 8u;
+		struct named_row *grown = realloc(r->rows, cap * sizeof(*grown));
+
+		if (!grown)
+			return;
+		r->rows = grown;
+		r->cap = cap;
+	}
+	r->rows[r->n++] = x;
+}
+
+/* WHERE THIS HOST LANDS `name`: its own setting `named/NAME`, into `path`. */
+static int named_path(const char *name, char *path, size_t cap)
+{
+	uint8_t key[FZN_SETTING_KEY_MAX], value[FZN_SETTING_VALUE_MAX];
+	size_t key_len, len = 0;
+	fzn_setting_rank_t rank;
+	const int k = snprintf((char *)key, sizeof(key), FZN_NAMED_SUBSCRIBE_PREFIX "%s", name);
+
+	if (k <= 0 || (size_t)k >= sizeof(key) || !node_hostup.self)
+		return 0;
+	key_len = (size_t)k;
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, node_hostup.self, key, key_len, value, &len,
+	                           &rank)
+	    || !len || len >= cap || value[0] != '/')
+		return 0;
+	memcpy(path, value, len);
+	path[len] = '\0';
+	return 1;
+}
+
+/* `add named NAME PATH`, `remove named NAME`, `list named [FROM]`: this
+ * node's own user. A row: NAME,SHA256,LENGTH,BY,AT,HERE -- BY the
+ * publisher's first sixteen hex digits, AT seconds, HERE `landed`, `waiting`
+ * or `-` (not wanted here), or `refused` from a publisher not listed. */
+static size_t named_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request ? request->arg : NULL;
+	size_t left = request ? request->arg_len : 0u, n = 0;
+	char name[FZN_NAMED_NAME_MAX + 1u], path[4096], answer[400], value[400];
+	size_t name_len;
+
+	if (!request || !at || left < 5u || memcmp(at, "named", 5u) != 0 || (left > 5u && at[5] != ' ')
+	    || (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_REMOVE
+	        && request->parsed != FZN_VERB_LIST))
+		return 0;
+	at += 5;
+	left -= 5;
+	while (left && *at == ' ')
+		at++, left--;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied named files need this node's own user\n");
+	if (!node_records.b)
+		return (size_t)snprintf(reply, cap, "unsupported no store for records\n");
+	if (request->parsed == FZN_VERB_LIST) {
+		struct named_rows rows = { NULL, 0, 0 };
+		uint64_t from = 0;
+		size_t i, shown = 0;
+		int more = 0;
+
+		for (i = 0; i < left && at[i] >= '0' && at[i] <= '9' && from < 1000000000u; i++)
+			from = from * 10u + (uint64_t)(at[i] - '0');
+		if (!fzn_node_records_list_each(&node_records, (const uint8_t *)FZN_NAMED_LIST,
+		                                sizeof(FZN_NAMED_LIST) - 1u, named_row_one, &rows)) {
+			free(rows.rows);
+			return (size_t)snprintf(reply, cap, "error the named files could not be listed\n");
+		}
+		{
+			char head[48];
+			size_t room = cap > 64u ? cap - 64u : 0u, used;
+			static char body[FZN_REPLY_MAX];
+
+			used = 0;
+			for (i = (size_t)from; i < rows.n; i++) {
+				char sha[2u * FZN_SHA256_LEN + 1u], by[2u * FZN_PUBKEY_LEN + 1u];
+				uint8_t landed[FZN_SHA256_LEN];
+				const char *here = "-";
+				int c;
+
+				for (size_t k = 0; k < FZN_SHA256_LEN; k++)
+					fzn_hex_byte(rows.rows[i].n.sha256[k], sha + 2u * k);
+				sha[2u * FZN_SHA256_LEN] = '\0';
+				hex_of(rows.rows[i].by, FZN_PUBKEY_LEN, by);
+				if (!rows.rows[i].allowed)
+					here = "refused";
+				else if (named_path(rows.rows[i].name, path, sizeof(path)))
+					here = fzn_named_landed(path, landed)
+					               && !memcmp(landed, rows.rows[i].n.sha256, FZN_SHA256_LEN)
+					       ? "landed"
+					       : "waiting";
+				c = snprintf(body + used, sizeof(body) - used, " %s,%s,%llu,%.16s,%llu,%s", rows.rows[i].name,
+				             sha, (unsigned long long)rows.rows[i].n.length, by,
+				             (unsigned long long)(rows.rows[i].at / 1000u), here);
+				if (c <= 0 || used + (size_t)c >= room || used + (size_t)c >= sizeof(body)) {
+					more = 1;
+					break;
+				}
+				used += (size_t)c;
+				shown++;
+			}
+			free(rows.rows);
+			(void)snprintf(head, sizeof(head), "ok %llu %zu %d", (unsigned long long)from, shown, more);
+			return (size_t)snprintf(reply, cap, "%s%.*s\n", head, (int)used, body);
+		}
+	}
+	for (name_len = 0; name_len < left && at[name_len] != ' '; name_len++)
+		;
+	if (!fzn_named_name_ok((const char *)at, name_len))
+		return (size_t)snprintf(reply, cap, "malformed a name is a-z 0-9 _ - . to 40 bytes\n");
+	memcpy(name, at, name_len);
+	name[name_len] = '\0';
+	at += name_len;
+	left -= name_len;
+	while (left && *at == ' ')
+		at++, left--;
+	if (request->parsed == FZN_VERB_REMOVE) {
+		struct named_find f;
+
+		if (left)
+			return (size_t)snprintf(reply, cap, "malformed remove named NAME\n");
+		if (!named_find(name, &f) || !f.found || !f.in)
+			return (size_t)snprintf(reply, cap, "error no such name\n");
+		return named_write(name, NULL) ? (size_t)snprintf(reply, cap, "ok\n")
+		                               : (size_t)snprintf(reply, cap, "error not kept\n");
+	}
+	/* PUBLISHED: the file sealed as any put is, its digest taken, its pointer written. */
+	{
+		fzn_named_t x;
+		char line[FZN_REQUEST_MAX];
+		const char *ref;
+		int c;
+
+		if (!left || left >= sizeof(path) || at[0] != '/')
+			return (size_t)snprintf(reply, cap, "malformed add named NAME /ABSOLUTE/PATH\n");
+		if (!named_publisher(node_hostup.self))
+			return (size_t)snprintf(reply, cap, "denied this host is not among the estate's named-publishers\n");
+		memcpy(path, at, left);
+		path[left] = '\0';
+		memset(&x, 0, sizeof(x));
+		if (fzn_sha256_file(path, x.sha256, &x.length) != 0)
+			return (size_t)snprintf(reply, cap, "error %s could not be read\n", path);
+		c = snprintf(line, sizeof(line), "put file %s", path);
+		if (c <= 0 || (size_t)c >= sizeof(line) || !(n = fzn_daemon_local(line, answer, sizeof(answer)))
+		    || strncmp(answer, "ok ", 3u) != 0)
+			return (size_t)snprintf(reply, cap, "error the file was not sealed: %.*s", (int)n, answer);
+		ref = answer + 3;
+		if (strcspn(ref, " \n") != 2u * FZN_NODE_FILE_REF_LEN)
+			return (size_t)snprintf(reply, cap, "error the file's reference was not understood\n");
+		memcpy(x.ref, ref, 2u * FZN_NODE_FILE_REF_LEN);
+		x.ref[2u * FZN_NODE_FILE_REF_LEN] = '\0';
+		if (!fzn_named_format(&x, value, sizeof(value)) || !named_write(name, value))
+			return (size_t)snprintf(reply, cap, "error not kept\n");
+		hex_of(x.sha256, FZN_SHA256_LEN, answer);
+		return (size_t)snprintf(reply, cap, "ok %s %llu\n", answer, (unsigned long long)x.length);
+	}
+}
+
+/* THE FETCHES ASKED, by name: one ask a version. */
+static struct named_asked {
+	char name[FZN_NAMED_NAME_MAX + 1u];
+	char ref[2u * FZN_NODE_FILE_REF_LEN + 1u];
+} *named_asked;
+static size_t n_named_asked, named_asked_cap;
+
+static struct named_asked *named_asked_of(const char *name)
+{
+	size_t i;
+
+	for (i = 0; i < n_named_asked; i++)
+		if (!strcmp(named_asked[i].name, name))
+			return &named_asked[i];
+	if (n_named_asked == named_asked_cap) {
+		size_t cap = named_asked_cap ? 2u * named_asked_cap : 8u;
+		struct named_asked *grown = realloc(named_asked, cap * sizeof(*grown));
+
+		if (!grown)
+			return NULL;
+		named_asked = grown;
+		named_asked_cap = cap;
+	}
+	memset(&named_asked[n_named_asked], 0, sizeof(*named_asked));
+	memcpy(named_asked[n_named_asked].name, name, strlen(name) + 1u);
+	return &named_asked[n_named_asked++];
+}
+
+/* EVERY TEN SECONDS, each name this host subscribes to, not yet landed at its
+ * current version: fetched once, written beside its path when held, checked
+ * and renamed in, and said. */
+static void named_pass(void)
+{
+#ifdef FZN_SPOOL_FILE_ON
+	static uint64_t last;
+	struct named_rows rows = { NULL, 0, 0 };
+	uint64_t now;
+	size_t i;
+
+	if (!node_records.b || !node_records.now_ms || !node_hostup.self || !files_on)
+		return;
+	now = node_records.now_ms();
+	if (last && now >= last && now - last < FZN_TUNE("NAMED_EVERY_MS", 10000u, 600000u))
+		return;
+	last = now;
+	if (!fzn_node_records_list_each(&node_records, (const uint8_t *)FZN_NAMED_LIST, sizeof(FZN_NAMED_LIST) - 1u,
+	                                named_row_one, &rows))
+		return;
+	for (i = 0; i < rows.n; i++) {
+		const struct named_row *r = &rows.rows[i];
+		char path[4096], fresh[4200], line[4400], answer[256], root_hex[2u * FZN_BLOB_HASH_LEN + 1u];
+		uint8_t landed[FZN_SHA256_LEN], root[FZN_BLOB_HASH_LEN];
+		uint64_t length = 0;
+		struct named_asked *asked;
+		fzn_named_land_err_t err;
+
+		if (!r->allowed || !named_path(r->name, path, sizeof(path))
+		    || (fzn_named_landed(path, landed) && !memcmp(landed, r->n.sha256, FZN_SHA256_LEN)))
+			continue;
+		/* THE ROOT IS THE REFERENCE'S FIRST BYTES (node/files.h). */
+		memcpy(root_hex, r->n.ref, 2u * FZN_BLOB_HASH_LEN);
+		root_hex[2u * FZN_BLOB_HASH_LEN] = '\0';
+		if (!unhex_n((const uint8_t *)root_hex, 2u * FZN_BLOB_HASH_LEN, root, FZN_BLOB_HASH_LEN)
+		    || !(asked = named_asked_of(r->name)))
+			continue;
+		if (fzn_node_files_held(&files, root, &length) != FZN_NODE_FILES_OK) {
+			if (strcmp(asked->ref, r->n.ref) != 0) {
+				(void)snprintf(line, sizeof(line), "fetch file %s", r->n.ref);
+				(void)fzn_daemon_local(line, answer, sizeof(answer));
+				memcpy(asked->ref, r->n.ref, sizeof(asked->ref));
+				say(FZN_ENTRY_INFO, "node/named", "fetching %s, %llu bytes, for %s", r->name,
+				    (unsigned long long)r->n.length, path);
+			}
+			continue;
+		}
+		if (snprintf(fresh, sizeof(fresh), "%s.fzn-new", path) >= (int)sizeof(fresh))
+			continue;
+		(void)unlink(fresh);
+		/* A PATH PAST ONE REQUEST'S LENGTH cannot be asked for: said, not cut. */
+		if (strlen(fresh) + 2u * FZN_NODE_FILE_REF_LEN + 16u >= FZN_REQUEST_MAX) {
+			say(FZN_ENTRY_WARNING, "node/named", "%s: the path %s is too long to land at", r->name, path);
+			continue;
+		}
+		(void)snprintf(line, sizeof(line), "get file %s %s", r->n.ref, fresh);
+		if (!fzn_daemon_local(line, answer, sizeof(answer)) || strncmp(answer, "ok", 2u) != 0) {
+			say(FZN_ENTRY_WARNING, "node/named", "%s held and not written to %s: %s", r->name, fresh, answer);
+			continue;
+		}
+		err = fzn_named_land(fresh, path, r->n.sha256);
+		if (err == FZN_NAMED_LANDED) {
+			say(FZN_ENTRY_NOTE, "node/named", "%s landed at %s, %llu bytes", r->name, path,
+			    (unsigned long long)r->n.length);
+			(void)fzn_node_events_publish_extension(&node_events, "named", r->name);
+		} else {
+			say(FZN_ENTRY_WARNING, "node/named", "%s not landed at %s: %s", r->name, path,
+			    err == FZN_NAMED_MISMATCH ? "its bytes are not what its pointer says" : "not written");
+		}
+	}
+	free(rows.rows);
+#endif
 }
 
 /* ---- alarms: the daemon's checks, sec 1817 --------------------------- */
@@ -36023,6 +36401,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			hostup_pass();
 			/* ALARMS: what is wrong here, raised and cleared by its checks, sec 1817. */
 			alarms_pass();
+			/* NAMED FILES landed where this host subscribes, sec 1821. */
+			named_pass();
 			if (node_settings.rate && node_settings.now_ms)
 				(void)fzn_node_settings_due(&node_settings, node_settings.now_ms());
 			if (node_records.rate && node_records.now_ms)

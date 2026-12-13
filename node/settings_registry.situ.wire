@@ -108,6 +108,8 @@ registry node
   key="message/typing/" cell=flag family safe=lower scope=estate\x20|\x20host
   key="message/unsend" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="metric/log/" cell=count family max=86400 min=10 scope=host
+  key="named-publishers" cell=text max_size=256 min_size=16 scope=estate
+  key="named/" cell=text family max_size=256 min_size=2 scope=host
   key="net/address" cell=address display=advertised max_size=253 scope=host
   key="net/budget" cell=count max=1125899906842624 min=0 scope=host
   key="net/budget-window" cell=count default="86400" max=2592000 min=60 scope=host

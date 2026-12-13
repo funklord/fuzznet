@@ -154,6 +154,10 @@ registry node {
 		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME`";
 	"host/backed-up" : text [min_size = 1, max_size = 20, scope = host, display = verb]
 		"when this host was last backed up into a file, in seconds since 1970; written by `put backup-file`";
+	"named/" : text [min_size = 2, max_size = 256, scope = host]
+		"where a named file lands on this host, an absolute path: set named/block-ads /var/lib/netcfgd/block-ads, and each version published under the name is fetched, checked and renamed in there with its sha256 beside it";
+	"named-publishers" : text [min_size = 16, max_size = 256, scope = estate]
+		"which hosts may publish named files, the first sixteen hex digits of each key, space separated; unset, any member";
 	"host/wake" : text [min_size = 5, max_size = 64, scope = host]
 		"how the estate's other hosts switch this one on while it is held as needed and silent: lan AA:BB:CC:DD:EE:FF [ADDRESS[:PORT]] for a Wake-on-LAN packet, or object NAME to set that named object on";
 	"host/idle-off" : count [min = 60, max = 604800, unit = "seconds", scope = host]

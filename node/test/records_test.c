@@ -5,12 +5,15 @@
  * first byte, as contact_devices_test's, since which key signed is what is
  * tested. */
 
+#define _POSIX_C_SOURCE 200809L /* mkdtemp */
+
 #include "../records.h"
 #include "../objects.h"
 #include "../objects_binary.h"
 #include "../hostup.h"
 #include "../wake.h"
 #include "../alarms.h"
+#include "../named.h"
 #include "../../state/setting.h"
 #include "../../messages/line.h"
 #include "../../log/retain.h"
@@ -1647,6 +1650,82 @@ static void test_the_alarms(void)
 	fzn_node_records_cache_free(&cache);
 }
 
+/* ---- named files, sec 1821 ---------------------------------------------- */
+
+static int sha_is(const void *in, size_t n, const char *hex)
+{
+	uint8_t d[FZN_SHA256_LEN];
+	char hex_got[2u * FZN_SHA256_LEN + 1u];
+	size_t i;
+
+	fzn_sha256(in, n, d);
+	for (i = 0; i < FZN_SHA256_LEN; i++)
+		snprintf(hex_got + 2u * i, 3u, "%02x", d[i]);
+	return strcmp(hex_got, hex) == 0;
+}
+
+static void test_named_files(void)
+{
+	static char million[1000000];
+	char dir[] = "/tmp/fzn-named-XXXXXX", path[256], fresh[256], value[400];
+	uint8_t sha[FZN_SHA256_LEN], landed[FZN_SHA256_LEN];
+	fzn_named_t n, back;
+	fzn_sha256_t s;
+	FILE *f;
+	size_t i;
+
+	/* FIPS 180-4's examples, and one fed in pieces. */
+	CHECK(sha_is("", 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), "sha256 of nothing");
+	CHECK(sha_is("abc", 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "sha256 of abc");
+	CHECK(sha_is("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56,
+	             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"),
+	      "sha256 across two blocks");
+	memset(million, 'a', sizeof(million));
+	CHECK(sha_is(million, sizeof(million), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"),
+	      "sha256 of a million a");
+	fzn_sha256_init(&s);
+	for (i = 0; i < sizeof(million); i += 333)
+		fzn_sha256_update(&s, million + i, sizeof(million) - i < 333 ? sizeof(million) - i : 333);
+	fzn_sha256_final(&s, sha);
+	CHECK(sha[0] == 0xcd && sha[31] == 0xd0, "sha256 fed in pieces differs");
+
+	CHECK(fzn_named_name_ok("block-ads", 9) && fzn_named_name_ok("geo.se_v4", 9) && !fzn_named_name_ok("Ads", 3)
+	              && !fzn_named_name_ok("a/b", 3) && !fzn_named_name_ok("", 0),
+	      "a name's words");
+	memset(&n, 0, sizeof(n));
+	memset(n.ref, 'a', 2u * FZN_NODE_FILE_REF_LEN);
+	fzn_sha256("abc", 3, n.sha256);
+	n.length = 3;
+	CHECK(fzn_named_format(&n, value, sizeof(value)) && fzn_named_parse((const uint8_t *)value, strlen(value), &back)
+	              && !strcmp(back.ref, n.ref) && !memcmp(back.sha256, n.sha256, FZN_SHA256_LEN) && back.length == 3u
+	              && strlen(value) <= FZN_SETTING_VALUE_MAX,
+	      "a pointer did not come back as written, or past a record's value");
+	CHECK(!fzn_named_parse((const uint8_t *)"aa bb 3", 7, &back), "a short pointer was read");
+
+	/* LANDING: checked, renamed, its digest beside it; a mismatch never landed. */
+	CHECK(mkdtemp(dir) != NULL, "no directory to land in");
+	snprintf(path, sizeof(path), "%s/list", dir);
+	snprintf(fresh, sizeof(fresh), "%s/list.fzn-new", dir);
+	f = fopen(fresh, "w");
+	fputs("abc", f);
+	fclose(f);
+	CHECK(!fzn_named_landed(path, landed), "something landed before anything did");
+	CHECK(fzn_named_land(fresh, path, n.sha256) == FZN_NAMED_LANDED && fzn_named_landed(path, landed)
+	              && !memcmp(landed, n.sha256, FZN_SHA256_LEN) && access(fresh, F_OK) != 0,
+	      "a file was not landed by rename with its digest");
+	f = fopen(fresh, "w");
+	fputs("abd", f);
+	fclose(f);
+	CHECK(fzn_named_land(fresh, path, n.sha256) == FZN_NAMED_MISMATCH && access(fresh, F_OK) != 0
+	              && fzn_sha256_file(path, sha, NULL) == 0 && !memcmp(sha, n.sha256, FZN_SHA256_LEN),
+	      "bytes not matching their pointer replaced the landed file");
+	snprintf(fresh, sizeof(fresh), "%s/list.sha256", dir);
+	(void)unlink(fresh);
+	(void)unlink(path);
+	(void)rmdir(dir);
+	CHECK(access(dir, F_OK) != 0, "the landing directory was left behind");
+}
+
 int main(void)
 {
 	test_a_record_filed();
@@ -1665,6 +1744,7 @@ int main(void)
 	test_waking_and_idling();
 	test_the_wake();
 	test_the_alarms();
+	test_named_files();
 	if (failures) {
 		fprintf(stderr, "node records_test: %d of %d checks failed\n", failures, checks);
 		return 1;

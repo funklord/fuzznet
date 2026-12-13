@@ -90592,7 +90592,7 @@ qtty render at 80x24. Sabotage: three entries, each caught.
 
 ## 1821. Named files synced to chosen machines: asked by netcfgd, 2026-12-13 {#named-files}
 
-Status:  open
+Status:  settled 2026-12-13
 Decides: named-files
 
 **Received through the inbox, 2026-12-13, from netcfgd**, on the holder's
@@ -90619,7 +90619,59 @@ fetched by it from a network. Asked of fuzznet:
    file's mtime.
 
 The contract netcfgd needs can be as small as "this name lands at this
-path, by rename". Secs 101 and 145's filestore (entries naming a blob by
-digest and length) and the file holds and retention (secs 490-494, 815)
-are the pieces to build it from; to be designed and built here, and
-netcfgd told where it lands.
+path, by rename".
+
+### Built: a name, a pointer, and landing where wanted {#named-files-built}
+
+`node/named.{h,c}` and the daemon's `named_local` and `named_pass`.
+
+    add named NAME /PATH        publish: the file sealed (`put file`), its
+                                SHA-256 taken -> ok SHA256 LENGTH
+    remove named NAME           withdraw it
+    list named [FROM]           ok FROM SHOWN MORE, then
+                                NAME,SHA256,LENGTH,BY,AT,HERE
+    set setting host named/NAME /PATH   this host wants NAME, landed at PATH
+
+and on the command line `fuzznet named-add --name N --file /PATH`,
+`named-remove`, `named-list` (`fzn_rpc_named_*`).
+
+- **A name is a member of the reserved list `named`**, valued `REF SHA256
+  LENGTH`: the file's reference (its root and key, `node/files.h`), the
+  SHA-256 of its bytes, and its length. Only this pointer goes to every
+  host, as a record. **The file goes only where it is wanted**: a host
+  with its own `named/NAME` fetches it (`fetch file`, from the hosts that
+  hold it), and no other asks for it.
+- **Landing** (`fzn_named_land`): written to `PATH.fzn-new`, its SHA-256
+  checked against the pointer's -- a mismatch is removed, never landed --
+  synced to disk, renamed over PATH, then `PATH.sha256` (64 hex digits)
+  written and renamed the same way. A reader of PATH sees the old version
+  or the new, never part of one; netcfgd may pin the digest it reads
+  beside the file. Then the event `named NAME`, and the line `NAME landed
+  at PATH`. A pass every 10 s; a version already landed is not fetched
+  again.
+- **Who may publish**: the estate setting `named-publishers`, the first
+  sixteen hex digits of each publisher, space separated; unset, any
+  member, as an estate is one person's (sec 1819 weighs otherwise). A
+  host not listed is refused at `add named`, and a pointer it wrote is
+  listed `refused` and never landed.
+- **SHA-256 is written here** (FIPS 180-4, checked against its four
+  examples): the tree had none, the files' own roots being BLAKE2b, and
+  netcfgd pins SHA-256.
+- **Older versions** stay where the publisher holds them, as any file it
+  put; a subscriber keeps the version it landed, in its file store and at
+  PATH. A retention rule of a name's own, as netcfgd asked, is not built:
+  a version replaced is let go only by `remove file ROOT` today.
+- **Fast enough for hundreds of thousands of entries**: a list is one
+  file, moved as files are, in leaves proved against its root; nothing is
+  per entry.
+
+**Measured:** `records_test` (SHA-256 vectors, fed whole and in pieces;
+names; a pointer's round trip within a record's value; a landing renamed
+in with its digest, a mismatch removed and the landed file untouched).
+`tool/live_named.py` in livecheck: R publishes a 20000-line list and A,
+setting `named/block-ads`, lands it byte for byte with its digest beside
+it, while R, wanting it nowhere, lists `-`, and `fuzznet named-list` on
+A says landed; a second version lands with every read of the path one
+version or the other (399 and 976 reads in two runs); with
+`named-publishers` naming A alone, R's publish is refused and A lists
+R's pointer `refused`. Sabotage: four entries, each caught.

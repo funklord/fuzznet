@@ -531,7 +531,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  alarm-list                                  (what is wrong on each machine)\n"
 	      "  alarm-seen --host HEX --subject S | alarm-clear --subject S\n"
 	      "  alarm-raise --subject S --kind critical|error|warning|note --text T\n"
-	      "                (a script's own alarm, which its own check clears)\n",
+	      "                (a script's own alarm, which its own check clears)\n"
+	      "  named-add --name N --file /PATH | named-remove --name N | named-list\n"
+	      "                (a file published under a name; a host lands it where its\n"
+	      "                setting named/N says, by rename, its sha256 beside it)\n",
 	      out);
 	fputs("  object-set --name N --value V | object-get --name N | object-remove --name N\n"
 	      "  object-list                                 (every object, its value and when)\n"
@@ -4897,6 +4900,46 @@ static int do_alarm(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
+static void named_print(void *ctx, const fzn_rpc_named_t *n) {
+	cli_safe_t a;
+	(void)ctx;
+	printf("%s  %llu bytes  sha256 %s  by %s  %s\n", cli_safe(n->name, &a), (unsigned long long)n->length,
+	       n->sha256, n->by, !strcmp(n->here, "-") ? "not wanted here" : n->here);
+}
+
+static int do_named(const char *cmd, const cli_opts_t *o) {
+	int rc;
+	if (strcmp(cmd, "named-list") == 0) {
+		rc = fzn_rpc_named_list(&g_call, named_print, NULL);
+		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+	}
+	if (!o->name) {
+		say("%s requires --name N\n", cmd);
+		return 2;
+	}
+	if (strcmp(cmd, "named-remove") == 0) {
+		rc = fzn_rpc_named_remove(&g_call, o->name);
+	} else if (strcmp(cmd, "named-add") == 0) {
+		char sha[65];
+		uint64_t length = 0;
+		if (!o->file || o->file[0] != '/') {
+			say("named-add requires --file /ABSOLUTE/PATH\n");
+			return 2;
+		}
+		rc = fzn_rpc_named_add(&g_call, o->name, o->file, sha, &length);
+		if (rc == FZN_RPC_OK) {
+			printf("ok %s %llu\n", sha, (unsigned long long)length);
+			return 0;
+		}
+	} else {
+		say("no such command: %s\n", cmd);
+		return 2;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("ok\n");
+	return 0;
+}
+
 static int do_object_watch(const char *name);
 
 static int do_object(const char *cmd, const cli_opts_t *o) {
@@ -6136,6 +6179,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strncmp(cmd, "object-", 7) == 0) return do_object(cmd, o);
 	if (strncmp(cmd, "hostup-", 7) == 0) return do_hostup(cmd, o);
 	if (strncmp(cmd, "alarm-", 6) == 0) return do_alarm(cmd, o);
+	if (strncmp(cmd, "named-", 6) == 0) return do_named(cmd, o);
 	if (strncmp(cmd, "retention-", 10) == 0) return do_retention(cmd, o);
 	if (strcmp(cmd, "group-send") == 0) return do_group_send(o);
 	if (strcmp(cmd, "group-history-show") == 0) return do_group_history_show(o);

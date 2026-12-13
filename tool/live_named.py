@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Named files landed where they are wanted, sec 1821, on real daemons.
+
+    a  R publishes `block-ads`, a list of 20000 lines; A sets where it lands
+       (`named/block-ads`) and finds it there, byte for byte, its sha256
+       beside it, `landed` in its listing; R, which asked for it nowhere,
+       lists `-`
+    b  R publishes a second version: A lands it, and every read of the path
+       meanwhile was the first version or the second, never part of one
+    c  the estate's `named-publishers` names A alone: R's next publish is
+       refused, and A lists R's standing pointer as refused
+
+BOUNDED FROM INSIDE as live_objects.py is: one deadline, each daemon in its
+own process group, and every daemon checked gone.
+
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import hashlib
+import os
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 400.0
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_named.py PATH_TO_FUZZNETD PATH_TO_FUZZNET_CLI", file=sys.stderr)
+		return 2
+	cli = os.path.abspath(argv[2])
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	run.started = []
+	base = free_slot(43000, 4, 500, 2)
+	port = {"r": str(base), "a": str(base + 1)}
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in port}
+		socks = {k: os.path.join(sock_dir, k) for k in port}
+		started = {}
+
+		def up(who, name=None):
+			started[who] = daemon(run, name or who, dirs[who], socks[who],
+			                      extra=["--udp-port=" + port[who]])
+			return started[who]
+
+		def said(who, line):
+			return ask(socks[who], line).strip()
+
+		def polled(who, line, test, what, wait=15.0):
+			until = time.monotonic() + wait
+			while True:
+				got = said(who, line)
+				if test(got):
+					return got
+				if time.monotonic() > until:
+					raise failed("%s: %s answered %r, %s" % (who, line, got, what))
+				time.sleep(0.3)
+
+		def version(n):
+			path = os.path.join(scratch, "v%d.txt" % n)
+			with open(path, "w") as f:
+				for i in range(20000):
+					f.write("ads%d.example.%d.invalid\n" % (i, n))
+			with open(path, "rb") as f:
+				data = f.read()
+			return path, data
+
+		try:
+			os.mkdir(dirs["r"])
+			command(run, ["--fuzznet-dir=" + dirs["r"], "--new-root"], None)
+			up("r")
+			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			expect(socks["r"], "r", "set setting host net/address 127.0.0.1 " + port["r"], "ok")
+			os.mkdir(dirs["a"])
+			up("a")
+			got = said("a", "get prekey").split()
+			card = said("r", "add peer %s delegable" % got[1]).split()
+			if len(card) != 2 or card[0] != "ok":
+				raise failed("r: add peer answered %r" % card)
+			path = os.path.join(scratch, "card")
+			with open(path, "w") as f:
+				f.write(card[1] + "\n")
+			pid = started["a"].proc.pid
+			if not said("a", "add join " + path).startswith("ok"):
+				raise failed("a: add join did not take")
+			until = time.monotonic() + 30.0
+			while time.monotonic() < until:
+				try:
+					if said("a", "status").startswith("ok "):
+						break
+				except OSError:
+					pass
+				time.sleep(0.2)
+			if started["a"].proc.pid != pid:
+				raise failed("a: did not start again in place")
+			polled("a", "list capability", lambda g: "member,1,1,0" in g.split()[2:],
+			       "not a member", 60.0)
+			expect(socks["a"], "a", "set setting host net/address 127.0.0.1 " + port["a"], "ok")
+
+			# a: published on R, landed on A where A asked for it.
+			v1, d1 = version(1)
+			got = said("r", "add named block-ads " + v1).split()
+			if got[:1] != ["ok"] or got[1] != hashlib.sha256(d1).hexdigest() or got[2] != str(len(d1)):
+				raise failed("a: add named answered %r" % got)
+			land = os.path.join(scratch, "landed", "block-ads")
+			os.mkdir(os.path.dirname(land))
+			expect(socks["a"], "a", "set setting host named/block-ads " + land, "ok")
+			polled("a", "list named", lambda g: "block-ads," in g and g.endswith(",landed"),
+			       "not landed", 150.0)
+			with open(land, "rb") as f:
+				if f.read() != d1:
+					raise failed("a: what landed is not what R published")
+			with open(land + ".sha256") as f:
+				if f.read() != hashlib.sha256(d1).hexdigest():
+					raise failed("a: the sha256 beside it is not the file's")
+			if not said("r", "list named").endswith(",-"):
+				raise failed("a: R, wanting it nowhere, lists %r" % said("r", "list named"))
+			print("livecheck: a: R published a 20000-line list and A landed it, sha256 beside it")
+			listed = __import__("subprocess").run([cli, "named-list", "--node-socket", socks["a"]],
+			                                       capture_output=True, timeout=30).stdout.decode()
+			if "block-ads" not in listed or "landed" not in listed:
+				raise failed("a2: fuzznet named-list said %r" % listed)
+			print("livecheck: a2: fuzznet named-list says it landed")
+
+			# b: a second version, and no read ever half of one.
+			v2, d2 = version(2)
+			got = said("r", "add named block-ads " + v2).split()
+			if got[:1] != ["ok"]:
+				raise failed("b: the second publish answered %r" % got)
+			until = time.monotonic() + 150.0
+			reads = 0
+			while True:
+				with open(land, "rb") as f:
+					now = f.read()
+				reads += 1
+				if now not in (d1, d2):
+					raise failed("b: a read of the path was neither version (%d bytes)" % len(now))
+				if now == d2:
+					break
+				if time.monotonic() > until:
+					raise failed("b: the second version never landed")
+				time.sleep(0.05)
+			print("livecheck: b: the second version landed; %d reads, each whole" % reads)
+
+			# c: only A may publish: R refused, and R's pointer listed refused on A.
+			a_key = said("a", "get identity").split()[1][:16]
+			expect(socks["r"], "r", "set setting estate named-publishers " + a_key, "ok")
+			polled("r", "add named block-ads " + v1, lambda g: g.startswith("denied"),
+			       "R still publishes", 30.0)
+			polled("a", "list named", lambda g: g.endswith(",refused"),
+			       "A still takes R's pointer", 90.0)
+			print("livecheck: c: with A the only publisher, R was refused and its pointer too")
+		except failed as e:
+			print("livecheck: FAILED -- %s" % e)
+			for name in sorted(os.listdir(scratch)):
+				if name.endswith(".err"):
+					with open(os.path.join(scratch, name), errors="replace") as f:
+						tail = f.read().splitlines()[-30:]
+					print("livecheck: --- %s" % name)
+					for line in tail:
+						print("livecheck:     %s" % line)
+			return 1
+		finally:
+			for d in started.values():
+				d.stop()
+	print("livecheck: named files landed where they were wanted")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv))

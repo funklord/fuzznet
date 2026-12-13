@@ -14558,3 +14558,60 @@ int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject) {
 	if (!subject || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
 	return node_ack(c, "remove", arg, n);
 }
+
+/* ---- named files, fuzznet sec 1821 -------------------------------------- */
+
+int fzn_rpc_named_add(fzn_rpc_t *c, const char *name, const char *path, char sha256[65], uint64_t *length) {
+	char arg[FZN_REQUEST_MAX];
+	const char *rest = NULL, *p, *end, *w;
+	size_t rest_len = 0, w_len;
+	const int n = snprintf(arg, sizeof arg, "named %s %s", name ? name : "", path ? path : "");
+	if (!name || !path || path[0] != '/' || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	p = rest;
+	end = rest + rest_len;
+	if (!node_word(&p, end, &w, &w_len) || w_len != 64) return unreadable(c);
+	if (sha256) {
+		memcpy(sha256, w, 64);
+		sha256[64] = '\0';
+	}
+	if (!node_word(&p, end, &w, &w_len) || !node_u64(w, w_len, length ? length : &(uint64_t){ 0 }))
+		return unreadable(c);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_named_remove(fzn_rpc_t *c, const char *name) {
+	char arg[FZN_REQUEST_MAX];
+	const int n = snprintf(arg, sizeof arg, "named %s", name ? name : "");
+	if (!name || n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	return node_ack(c, "remove", arg, n);
+}
+
+struct named_each {
+	void (*each)(void *ctx, const fzn_rpc_named_t *n);
+	void *ctx;
+};
+
+static int named_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
+	struct named_each *e = ctx;
+	const char *f[6];
+	size_t fl[6];
+	fzn_rpc_named_t x;
+	memset(&x, 0, sizeof x);
+	if (comma_fields(w, n, f, fl, 6) != 6 || !fl[0] || fl[1] != 64 || fl[3] != 16 || !node_u64(f[2], fl[2], &x.length)
+	    || !node_u64(f[4], fl[4], &x.at_s))
+		return unreadable(c);
+	copy_field(x.name, sizeof x.name, f[0], fl[0]);
+	copy_field(x.sha256, sizeof x.sha256, f[1], fl[1]);
+	copy_field(x.by, sizeof x.by, f[3], fl[3]);
+	copy_field(x.here, sizeof x.here, f[5], fl[5]);
+	e->each(e->ctx, &x);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_named_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_named_t *n), void *ctx) {
+	struct named_each e = { each, ctx };
+	if (!each) return encode_failed(c);
+	return list_paged(c, "named", named_row, &e);
+}

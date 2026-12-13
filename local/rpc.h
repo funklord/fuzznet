@@ -147,6 +147,22 @@ int fzn_rpc_alarm_seen(fzn_rpc_t *c, const char *host, const char *subject);
 int fzn_rpc_alarm_raise(fzn_rpc_t *c, const char *subject, const char *level, const char *text);
 int fzn_rpc_alarm_clear(fzn_rpc_t *c, const char *subject);
 
+/* NAMED FILES, fuzznet sec 1821: a file published under a name, landed by
+ * rename at the path a host sets in `named/NAME`. `add` answers the file's
+ * SHA-256 in hex and its length; `here` is landed, waiting, refused, or `-`
+ * where this host does not want it. */
+typedef struct fzn_rpc_named {
+	char name[41];
+	char sha256[65];
+	uint64_t length;
+	char by[17];
+	uint64_t at_s;
+	char here[9];
+} fzn_rpc_named_t;
+int fzn_rpc_named_add(fzn_rpc_t *c, const char *name, const char *path, char sha256[65], uint64_t *length);
+int fzn_rpc_named_remove(fzn_rpc_t *c, const char *name);
+int fzn_rpc_named_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_named_t *n), void *ctx);
+
 /* What waits to cross and whether the rounds drain it (fuzznet sec 966):
  * `get sync-load`. LOAD is the last round's length as a share of its period,
  * per cent; VERDICT `ok`, `busy` (every round took its whole period) or
