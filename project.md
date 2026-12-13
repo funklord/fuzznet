@@ -90353,6 +90353,12 @@ logs may grow past what the rules keep). The store is the node's own
 persist store, which no test can block without stopping the node: wired,
 not yet proved.
 
+**Wave 5:** `fzn.notes.history` (the notes' earlier versions not let go by
+the rules, so their history grows past what the rules keep) and
+`fzn.catalog.full` (no memory for the catalogue: records wait untaken),
+each cleared by the next that succeeds. Wired, not yet proved: both need a
+store or an allocator refusing.
+
 **Fixed with it:** hostup judged a target silent by the heard store,
 which only some exchanges mark, so a machine up and answering could read
 as never heard. A peer is heard now at the newer of its last whole

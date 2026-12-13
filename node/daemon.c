@@ -558,6 +558,9 @@ static int shelf_scrub_refused, files_scrub_refused, shelf_collect_refused;
 /* AND WAVE 4: the conversations' store refusing its own upkeep, each cleared
  * by the next that succeeds. */
 static int messages_absorb_failed, messages_settle_failed;
+/* AND WAVE 5: the notes' history not trimmed by the rules; the catalogue out
+ * of memory, its records waiting untaken. */
+static int history_trim_failed, catalog_full;
 #define FZND_SYNC_LOAD_WARN_S 3600u
 
 /* `get sync-load`, sec 966: any local caller's, as `status` is. */
@@ -8751,6 +8754,14 @@ static void wave1_alarms(uint64_t now)
 		                         messages_absorb_failed ? "lines arriving are not absorbed"
 		                         : messages_trim_unfinished ? "the retention rules are not applied"
 		                                                    : "lines are not settled across this user's hosts");
+	if (history_trim_failed)
+		fzn_node_alarms_pass_say("fzn.notes.history", FZN_NODE_ALARM_WARNING,
+		                         "the notes' earlier versions are not let go by the rules: their "
+		                         "history grows past what the rules keep");
+	if (catalog_full)
+		fzn_node_alarms_pass_say("fzn.catalog.full", FZN_NODE_ALARM_ERROR,
+		                         "no memory for the catalogue: its records wait untaken, and what "
+		                         "they say is not found");
 	if (log_failures_last)
 		fzn_node_alarms_pass_say("fzn.log.retention", FZN_NODE_ALARM_WARNING,
 		                         "the log rules failed %zu times in the last round: logs may grow "
@@ -20928,10 +20939,13 @@ static void index_catalog(void)
 				/* NOT PAST A RECORD NOT TAKEN, sec 953: the cursor moving
 				 * on lost it until the next start. */
 				if (err == FZN_NODE_CATALOG_ERR_FULL) {
+					catalog_full = 1;
 					say(FZN_ENTRY_WARNING, "catalog",
 					    "no memory for the catalogue; taken again later");
 					break;
 				}
+				if (err == FZN_NODE_CATALOG_OK)
+					catalog_full = 0;
 				taken += err == FZN_NODE_CATALOG_OK;
 			}
 		}
@@ -31660,6 +31674,7 @@ static void history_trim(void)
 	                              here_machine(), rules);
 	err = n ? fzn_notes_history_trim(&node_notes.store, rules, n, wall_ms(), &removed)
 	        : FZN_NOTES_OK;
+	history_trim_failed = err != FZN_NOTES_OK;
 	if (err != FZN_NOTES_OK) {
 		say(FZN_ENTRY_WARNING, "notes", "trimming the history by the rules: %s",
 		    fzn_notes_err_str(err));
