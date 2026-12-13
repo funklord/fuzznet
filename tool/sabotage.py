@@ -22516,6 +22516,13 @@ SABOTAGES = [
 		"U+009B, the one-byte CSI, passes as a character and drives the terminal -- sec 1822",
 	),
 	(
+		"named-old-version-kept",
+		"node/daemon.c",
+		"\t\t\t\t(void)snprintf(line, sizeof(line), \"remove file %s\", asked->landed_root);\n\t\t\t\t(void)fzn_daemon_local(line, answer, sizeof(answer));\n",
+		"",
+		"a block list replaced hourly keeps every version on each subscriber until its disk fills; live_named only -- sec 1821",
+	),
+	(
 		"object-takes-any-value",
 		"node/objects.c",
 		"\tif (!allows(held.allowed, held.allowed_len, value, value_len))\n\t\treturn FZN_NODE_OBJECT_REFUSED;\n",

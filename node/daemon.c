@@ -8565,6 +8565,7 @@ static size_t named_local(fzn_origin_t origin, const fzn_request_t *request, cha
 static struct named_asked {
 	char name[FZN_NAMED_NAME_MAX + 1u];
 	char ref[2u * FZN_NODE_FILE_REF_LEN + 1u];
+	char landed_root[2u * FZN_BLOB_HASH_LEN + 1u]; /* the version landed last, this run */
 } *named_asked;
 static size_t n_named_asked, named_asked_cap;
 
@@ -8653,6 +8654,15 @@ static void named_pass(void)
 		if (err == FZN_NAMED_LANDED) {
 			say(FZN_ENTRY_NOTE, "node/named", "%s landed at %s, %llu bytes", r->name, path,
 			    (unsigned long long)r->n.length);
+			/* THE VERSION BEFORE LET GO here, a subscriber keeping what it uses:
+			 * a list replaced hourly would otherwise fill the disk. The
+			 * publisher keeps what it put. */
+			if (asked->landed_root[0] && strcmp(asked->landed_root, root_hex) != 0
+			    && memcmp(r->by, node_hostup.self, FZN_PUBKEY_LEN) != 0) {
+				(void)snprintf(line, sizeof(line), "remove file %s", asked->landed_root);
+				(void)fzn_daemon_local(line, answer, sizeof(answer));
+			}
+			memcpy(asked->landed_root, root_hex, sizeof(asked->landed_root));
 			(void)fzn_node_events_publish_extension(&node_events, "named", r->name);
 		} else {
 			say(FZN_ENTRY_WARNING, "node/named", "%s not landed at %s: %s", r->name, path,

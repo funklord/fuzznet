@@ -90235,6 +90235,18 @@ better; netcfgd has the same note.
   program on one desktop never share one. raidcfgd suggests a hash of the
   estate's root and `/etc/machine-id` (`/var/lib/dbus/machine-id` on
   Devuan), keeping the OS's id on the machine.
+- **`fzn_connect_view` waits on a transport, measured 2026-12-13.** What
+  reaches another machine today: the local daemon acting there for its
+  user -- `rrpc NAME at HOST ARGS` (sec 853) and `set setting host=KEY`
+  -- and `fuzznetd --ask LINE --to HOST PORT`, which asks as a node with
+  its own key and chain. A GUI's own verbs travel only over the local
+  socket, and a login (`login:NAME`, sec 1737) is judged per audience,
+  not as a way in for those verbs. So "this machine" is buildable now,
+  as every view's ask callback already is; "another machine, by this
+  device's identity" is the daemon acting there, verb by verb as each
+  learns `at HOST`; "another machine, by a login" needs a remote client
+  transport for the local verbs with the auth subsystem in front of it,
+  which is a design of its own before any widget.
 - **The hold hook raidcfgd asked for** needs nothing new: a daemon holds
   from its extension's `tick` with `fzn_daemon_local` and `add hostup
   TARGET backup SECONDS`, written again while the backup runs and let go
@@ -90665,9 +90677,11 @@ and on the command line `fuzznet named-add --name N --file /PATH`,
   examples): the tree had none, the files' own roots being BLAKE2b, and
   netcfgd pins SHA-256.
 - **Older versions** stay where the publisher holds them, as any file it
-  put; a subscriber keeps the version it landed, in its file store and at
-  PATH. A retention rule of a name's own, as netcfgd asked, is not built:
-  a version replaced is let go only by `remove file ROOT` today.
+  put. A subscriber keeps only what it uses: once a newer version has
+  landed, the one it landed before is let go from its file store
+  (`remove file`), so a list replaced hourly does not fill its disk; a
+  version landed before a restart is not known to be old and stays until
+  removed. A retention rule of a name's own -- keep N -- is not built.
 - **Fast enough for hundreds of thousands of entries**: a list is one
   file, moved as files are, in leaves proved against its root; nothing is
   per entry.
@@ -90681,7 +90695,8 @@ it, while R, wanting it nowhere, lists `-`, and `fuzznet named-list` on
 A says landed; a second version lands with every read of the path one
 version or the other (399 and 976 reads in two runs); with
 `named-publishers` naming A alone, R's publish is refused and A lists
-R's pointer `refused`. Sabotage: four entries, each caught.
+R's pointer `refused`; and A no longer holds the first version once the
+second lands, while R keeps it. Sabotage: five entries, each caught.
 
 ## 1822. What another party names is drawable, or it is refused, 2026-12-13 {#drawable-text}
 

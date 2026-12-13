@@ -128,6 +128,11 @@ def main(argv):
 					raise failed("a: the sha256 beside it is not the file's")
 			if not said("r", "list named").endswith(",-"):
 				raise failed("a: R, wanting it nowhere, lists %r" % said("r", "list named"))
+			# THE FIRST VERSION'S ROOT: R has put this one file alone.
+			files = said("r", "list file").split()[3:]
+			if len(files) != 1:
+				raise failed("a: R lists %r, not the one file it put" % files)
+			first_root = files[0].split(",")[0]
 			print("livecheck: a: R published a 20000-line list and A landed it, sha256 beside it")
 			listed = __import__("subprocess").run([cli, "named-list", "--node-socket", socks["a"]],
 			                                       capture_output=True, timeout=30).stdout.decode()
@@ -154,6 +159,13 @@ def main(argv):
 					raise failed("b: the second version never landed")
 				time.sleep(0.05)
 			print("livecheck: b: the second version landed; %d reads, each whole" % reads)
+			# b2: A let go the first version it had landed; R, its publisher, keeps it.
+			v1_root = first_root
+			polled("a", "get file " + v1_root, lambda g: not g.startswith("ok "),
+			       "A still holds the first version", 30.0)
+			if not said("r", "get file " + v1_root).startswith("ok "):
+				raise failed("b2: R, the publisher, let go of what it put")
+			print("livecheck: b2: A let go the version before; R keeps it")
 
 			# c: only A may publish: R refused, and R's pointer listed refused on A.
 			a_key = said("a", "get identity").split()[1][:16]
