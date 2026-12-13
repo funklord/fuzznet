@@ -91087,8 +91087,11 @@ the group model (sec 625), so it is a piece of work of its own.
   2026-12-14): `--version` and `--new-root` both, where both died before.
   The guests keep 1 GiB for now; what is left is notes' import, purge,
   view, author and store tables, the notes' file-scope reach and
-  disputes, and group_log.c's four groups -- library code, where an
-  allocation needs deciding against the embedded profile.
+  disputes, and group_log.c's four groups.
+- **group_log.c's four groups and the mbox buffer done** (2026-12-14):
+  both files already allocated, so an allocation at first use is no new
+  kind of thing for the library. Three whole-group copies became copies
+  of the contents. 216 -> 171 MiB.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;

@@ -759,15 +759,17 @@ fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes
                                       fzn_notes_import_refused_fn refused, void *refused_ctx, fzn_mail_keep_fn keep,
                                       void *keep_ctx)
 {
-	/* UNTOUCHED UNTIL USED: an mbox's message is copied here only to give
-	 * its `>From` lines back. */
-	static uint8_t msg[MAIL_MAX];
+	/* ALLOCATED WHEN AN MBOX COMES (sec 1826; 16 MiB): its message is copied
+	 * here only to give its `>From` lines back. */
+	static uint8_t *msg;
 	size_t at, start, k;
 
 	if (!data || !fn)
 		return FZN_NOTES_ERR_MALFORMED;
 	if (!from_line(data, len, 0, 0))
 		return mail_one(data, len, fn, ctx, refused, refused_ctx, keep, keep_ctx) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
+	if (!msg && !(msg = malloc(MAIL_MAX)))
+		return FZN_NOTES_ERR_BACKEND;
 	/* AN MBOX: each message from the line after its `From ` line up to
 	 * the empty line before the next. */
 	at = 0;
@@ -790,7 +792,7 @@ fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes
 				break;
 			if (from_line(data, len, at, 1))
 				at++;
-			if (k + (next - at) > sizeof(msg))
+			if (k + (next - at) > MAIL_MAX)
 				too_long = 1;
 			else
 				memcpy(msg + k, data + at, next - at);

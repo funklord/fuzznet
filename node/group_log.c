@@ -6,6 +6,17 @@
 
 #include "../wire/bytes.h"
 
+/* A GROUP'S ROOM, allocated at its function's first call and kept (sec
+ * 1826): fzn_group_t is 7 MiB, and a static one each in the daemon's
+ * functions made its statics too large to start where memory is smaller.
+ * NULL when there is no memory, which each caller refuses. */
+static inline fzn_group_t *group_room(fzn_group_t **room)
+{
+	if (!*room)
+		*room = calloc(1, sizeof(**room));
+	return *room;
+}
+
 const char *fzn_group_log_err_str(fzn_group_log_err_t err)
 {
 	switch (err) {
@@ -367,12 +378,15 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
                                     const uint8_t hash[32])
 {
-	static fzn_group_t next;
+	static fzn_group_t *next_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const next = group_room(&next_room);
 	static const uint8_t zero[32];
 	fzn_group_log_err_t err;
 
 	if (!g || !a || !hash)
 		return FZN_GROUP_LOG_ERR_MALFORMED;
+	if (!next)
+		return FZN_GROUP_LOG_ERR_BACKEND;
 	if (a->kind == FZN_GROUP_ACT_CREATE) {
 		if (a->seq != 0u || memcmp(a->group, zero, 32u) != 0 || memcmp(a->prev, zero, 32u) != 0)
 			return FZN_GROUP_LOG_ERR_NOT_NEXT;
@@ -391,13 +405,13 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 	if (g->seq == 0u || a->seq != g->seq || memcmp(a->group, g->id, FZN_GROUP_ID_LEN) != 0
 	    || memcmp(a->prev, g->head, 32u) != 0)
 		return FZN_GROUP_LOG_ERR_NOT_NEXT;
-	next = *g;
-	err = judge(&next, a, hash);
+	*next = *g;
+	err = judge(next, a, hash);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
-	memcpy(next.head, hash, 32u);
-	next.seq++;
-	*g = next;
+	memcpy(next->head, hash, 32u);
+	next->seq++;
+	*g = *next;
 	return FZN_GROUP_LOG_OK;
 }
 
@@ -732,7 +746,12 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
                                         size_t len, fzn_group_offer_t *did, size_t *dropped)
 {
 	static fzn_group_act_t a, there;
-	static fzn_group_t g, before, rolled;
+	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const g = group_room(&g_room);
+	static fzn_group_t *before_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const before = group_room(&before_room);
+	static fzn_group_t *rolled_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const rolled = group_room(&rolled_room);
 	static uint8_t held[FZN_GROUP_ACT_MAX];
 	uint8_t hash[32], held_hash[32], subject[FZN_PUBKEY_LEN];
 	size_t n = 0;
@@ -742,36 +761,38 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 	if (!ops || !ops->store || !ops->store->load || !ops->store->save || !ops->hash
 	    || !ops->sign || !ops->member || !bytes || !did || !dropped)
 		return FZN_GROUP_LOG_ERR_MALFORMED;
+	if (!g || !before || !rolled)
+		return FZN_GROUP_LOG_ERR_BACKEND;
 	*dropped = 0;
 	if (fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK
 	    || fzn_group_act_verify(&a, ops->sign, ops->member) != FZN_GROUP_ACT_OK
 	    || fzn_group_act_hash(&a, ops->hash, hash) != FZN_GROUP_ACT_OK)
 		return FZN_GROUP_LOG_ERR_REFUSED;
 	if (a.kind == FZN_GROUP_ACT_CREATE) {
-		if (fzn_group_log_get(ops->store, hash, &g) == FZN_GROUP_LOG_OK) {
+		if (fzn_group_log_get(ops->store, hash, g) == FZN_GROUP_LOG_OK) {
 			*did = FZN_GROUP_OFFER_HELD;
 			return FZN_GROUP_LOG_OK;
 		}
-		err = fzn_group_apply(&g, &a, hash);
+		err = fzn_group_apply(g, &a, hash);
 		if (err == FZN_GROUP_LOG_OK)
-			err = act_save(ops, g.id, 0u, bytes, len);
+			err = act_save(ops, g->id, 0u, bytes, len);
 		if (err == FZN_GROUP_LOG_OK)
-			err = group_save(ops->store, &g);
+			err = group_save(ops->store, g);
 		if (err == FZN_GROUP_LOG_OK)
 			*did = FZN_GROUP_OFFER_TAKEN;
 		return err;
 	}
-	err = fzn_group_log_get(ops->store, a.group, &g);
+	err = fzn_group_log_get(ops->store, a.group, g);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
-	if (a.seq > g.seq)
+	if (a.seq > g->seq)
 		return FZN_GROUP_LOG_ERR_GAP;
-	if (a.seq == g.seq) {
-		err = fzn_group_apply(&g, &a, hash);
+	if (a.seq == g->seq) {
+		err = fzn_group_apply(g, &a, hash);
 		if (err == FZN_GROUP_LOG_OK)
-			err = act_save(ops, g.id, a.seq, bytes, len);
+			err = act_save(ops, g->id, a.seq, bytes, len);
 		if (err == FZN_GROUP_LOG_OK)
-			err = group_save(ops->store, &g);
+			err = group_save(ops->store, g);
 		if (err == FZN_GROUP_LOG_OK)
 			*did = FZN_GROUP_OFFER_TAKEN;
 		return err;
@@ -786,11 +807,11 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 		*did = FZN_GROUP_OFFER_HELD;
 		return FZN_GROUP_LOG_OK;
 	}
-	err = replay(ops, a.group, a.seq, &before);
+	err = replay(ops, a.group, a.seq, before);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
-	rolled = before;
-	err = fzn_group_apply(&before, &a, hash);
+	*rolled = *before;
+	err = fzn_group_apply(before, &a, hash);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
 	/* THE LOWER HASH STANDS, wherever it arrived first. */
@@ -806,17 +827,17 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 	 * act first, a crash before the group left it stored under the group of
 	 * the act it replaced: offered again it read as held, and this host
 	 * served a chain whose tail named a head it no longer had. */
-	err = group_save(ops->store, &rolled);
+	err = group_save(ops->store, rolled);
 	if (err == FZN_GROUP_LOG_OK)
 		err = act_save(ops, a.group, a.seq, bytes, len);
 	if (err == FZN_GROUP_LOG_OK)
-		err = group_save(ops->store, &before);
+		err = group_save(ops->store, before);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
-	*dropped = g.seq - a.seq;
+	*dropped = g->seq - a.seq;
 	if (ops->dropped)
 		ops->dropped(ops->dropped_ctx, held, n);
-	for (s = a.seq + 1u; s < g.seq; s++) {
+	for (s = a.seq + 1u; s < g->seq; s++) {
 		if (ops->dropped
 		    && fzn_group_log_act(ops, a.group, s, held, sizeof(held), &n) == FZN_GROUP_LOG_OK)
 			ops->dropped(ops->dropped_ctx, held, n);
