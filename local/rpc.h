@@ -1165,6 +1165,9 @@ typedef struct fzn_rpc_offer {
 int fzn_rpc_device_offer(fzn_rpc_t *c, unsigned seconds);
 int fzn_rpc_device_offer_end(fzn_rpc_t *c);
 int fzn_rpc_device_look(fzn_rpc_t *c);
+/* FOUND, WAITING, AND A LOGIN'S AUTHORITIES BELOW: `*count` every one the node
+ * named, FZN_RPC_ERR_BUFFER_TOO_SMALL with the first `cap` written when that is
+ * more (sec 1825; each stopped at the room and said nothing). */
 int fzn_rpc_device_found(fzn_rpc_t *c, fzn_rpc_offer_t *out, size_t cap, size_t *count);
 /* Whether this host's user is asked before a device joins by a code, the host
  * setting invite/confirm (fuzznet sec 896): off lets in whoever holds the code.

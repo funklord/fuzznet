@@ -2794,7 +2794,9 @@ static void invite_each(void *ctx, const uint8_t *msg, size_t len) {
 	}
 	if (a->keys && fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_WAITING_ROW
 	    && fzn_members_local_message_body_waiting_row_view(v, &b) == SITU_OK) {
-		if (*a->count < a->keys_cap) memcpy(a->keys[(*a->count)++], fzn_members_local_waiting_row_key_ptr(b), 32);
+		/* EVERY ONE COUNTED, the first `keys_cap` written (sec 1825). */
+		if (*a->count < a->keys_cap) memcpy(a->keys[*a->count], fzn_members_local_waiting_row_key_ptr(b), 32);
+		(*a->count)++;
 		return;
 	}
 	a->bad = 1;
@@ -2866,7 +2868,8 @@ int fzn_rpc_device_found(fzn_rpc_t *c, fzn_rpc_offer_t *out, size_t cap, size_t 
 	if (rc != FZN_RPC_OK) return rc;
 	const char *at = rest, *end = rest + rest_len;
 	while (at < end && *at != ' ') at++; /* the count */
-	while (at < end && *count < cap) {
+	/* EVERY ONE COUNTED, the first `cap` written (sec 1825). */
+	while (at < end) {
 		while (at < end && *at == ' ') at++;
 		if (at == end) break;
 		const char *row = at;
@@ -2874,7 +2877,7 @@ int fzn_rpc_device_found(fzn_rpc_t *c, fzn_rpc_offer_t *out, size_t cap, size_t 
 		const char *c1 = memchr(row, ',', (size_t)(at - row));
 		const char *c2 = c1 ? memchr(c1 + 1, ',', (size_t)(at - c1 - 1)) : NULL;
 		if (!c2 || c2 - c1 - 1 != 16 || (size_t)(at - c2 - 1) > FZN_RPC_OFFER_CODE_MAX) return unreadable(c);
-		fzn_rpc_offer_t *o = &out[*count];
+		fzn_rpc_offer_t one, *const o = *count < cap ? &out[*count] : &one;
 		size_t len = 0;
 		if (!fzn_unescape((const uint8_t *)row, (size_t)(c1 - row), (uint8_t *)o->name, FZN_RPC_OFFER_NAME_MAX, &len))
 			return unreadable(c);
@@ -2885,7 +2888,7 @@ int fzn_rpc_device_found(fzn_rpc_t *c, fzn_rpc_offer_t *out, size_t cap, size_t 
 		o->code[at - c2 - 1] = '\0';
 		(*count)++;
 	}
-	return FZN_RPC_OK;
+	return *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more devices offering than room for them") : FZN_RPC_OK;
 }
 
 /* WHETHER A DEVICE ASKING TO JOIN WAITS FOR A YES, `invite/confirm` as it
@@ -2918,15 +2921,20 @@ int fzn_rpc_device_waiting(fzn_rpc_t *c, uint8_t (*keys)[32], size_t cap, size_t
 		a.keys_cap = cap;
 		a.count = count;
 		const int brc = invite_binary(c, req, sizeof req, &a, &text);
-		if (!text) return brc;
+		if (!text) return brc == FZN_RPC_OK && *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more devices waiting than room for them") : brc;
 		*count = 0;
 	}
 	const int rc = fzn_rpc_node(c, "list", "invite", 6, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!node_number(rest, rest_len, &at, &n)) return unreadable(c);
-	for (size_t i = 0; i < n && *count < cap && at + 64 <= rest_len; i++, at += 65)
-		if (!node_key(rest + at, 64, keys[(*count)++])) return unreadable(c);
-	return FZN_RPC_OK;
+	/* EVERY ONE COUNTED, the first `cap` written (sec 1825). */
+	for (size_t i = 0; i < n && at + 64 <= rest_len; i++, at += 65) {
+		uint8_t key[32];
+		if (!node_key(rest + at, 64, key)) return unreadable(c);
+		if (*count < cap) memcpy(keys[*count], key, 32);
+		(*count)++;
+	}
+	return *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more devices waiting than room for them") : FZN_RPC_OK;
 }
 
 int fzn_rpc_device_answer(fzn_rpc_t *c, const uint8_t key[32], int let_in) {
@@ -14341,11 +14349,12 @@ int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_
 	const int rc = fzn_rpc_node(c, "list", arg, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	const char *at = memchr(rest, ' ', rest_len), *const end = rest + rest_len;
-	while (at && at < end && *count < cap) {
+	/* EVERY ONE COUNTED, the first `cap` written (sec 1825). */
+	while (at && at < end) {
 		const char *word = at + 1, *stop = memchr(word, ' ', (size_t)(end - word));
 		if (!stop) stop = end;
 		const size_t len = (size_t)(stop - word);
-		fzn_rpc_login_authority_t *row = &rows[*count];
+		fzn_rpc_login_authority_t one, *const row = *count < cap ? &rows[*count] : &one;
 		char hex[65];
 		if (len < 66 || word[64] != ',') return unreadable(c);
 		memcpy(hex, word, 64);
@@ -14357,7 +14366,7 @@ int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_
 		(*count)++;
 		at = stop < end ? stop : NULL;
 	}
-	return FZN_RPC_OK;
+	return *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "more authorities than room for them") : FZN_RPC_OK;
 }
 
 int fzn_rpc_login_grant(fzn_rpc_t *c, const char *audience, const uint8_t key[32], int may_answer) {

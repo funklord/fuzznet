@@ -840,9 +840,42 @@ static void test_the_suite_can_tell_pass_from_fail(void)
 /* JOIN BY REQUEST, sec 1288: an offer opened for its seconds and closed,
  * a look asked, and what answered read -- the name unescaped, the
  * fingerprint and the code kept; a row of the wrong shape refused. */
+/* A LOGIN'S AUTHORITIES with room for one of two: the first kept, and told
+ * there are two (sec 1825); with room for both, both. */
+static void test_login_authorities_say_how_many(void)
+{
+	struct script s = { { 0 }, 0, 2, 0, { { 0 } } };
+	fzn_rpc_login_authority_t rows[2];
+	size_t n = 0;
+
+	s.replies[0] = "ok 2 " ID_A ",here " ID_B ",away";
+	s.replies[1] = s.replies[0];
+	on(&c, &s);
+	memset(rows, 0, sizeof rows);
+	CHECK(fzn_rpc_login_authorities(&c, "mail", rows, 1, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 2
+	              && rows[0].how == FZN_RPC_LOGIN_HERE && !rows[1].how,
+	      "room for one of two authorities said nothing, or wrote past it");
+	CHECK(fzn_rpc_login_authorities(&c, "mail", rows, 2, &n) == FZN_RPC_OK && n == 2 && rows[1].how == FZN_RPC_LOGIN_AWAY,
+	      "two authorities were not both read");
+}
+
+/* DEVICES WAITING read by the verb, room for one of two: the first kept,
+ * and told there are two (sec 1825). */
+static void test_waiting_by_verb_says_how_many(void)
+{
+	struct script s = { { "ok 2 " ID_A " " ID_B }, 0, 1, 0, { { 0 } } };
+	uint8_t keys[1][32];
+	size_t n = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_device_waiting(&c, keys, 1, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 2 && keys[0][0] == 0xaa
+	              && !strcmp(s.asked[0], "list invite"),
+	      "room for one of two devices waiting, read by the verb, said nothing");
+}
+
 static void test_an_offer_is_made_and_found(void)
 {
-	struct script s = { { 0 }, 0, 5, 0, { { 0 } } };
+	struct script s = { { 0 }, 0, 6, 0, { { 0 } } };
 	fzn_rpc_offer_t found[4];
 	size_t n = 0;
 
@@ -850,7 +883,8 @@ static void test_an_offer_is_made_and_found(void)
 	s.replies[1] = "ok";
 	s.replies[2] = "ok 255.255.255.255 6290";
 	s.replies[3] = "ok 2 the%20root,aa00000000000001,FZI1:AB k%2cx,bb00000000000002,FZI1:CD";
-	s.replies[4] = "ok 1 x,short,FZI1:AB";
+	s.replies[4] = s.replies[3];
+	s.replies[5] = "ok 1 x,short,FZI1:AB";
 	on(&c, &s);
 	CHECK(fzn_rpc_device_offer(&c, 300) == FZN_RPC_OK && !strcmp(s.asked[0], "add offer 300")
 	              && fzn_rpc_device_offer_end(&c) == FZN_RPC_OK && !strcmp(s.asked[1], "remove offer"),
@@ -862,6 +896,11 @@ static void test_an_offer_is_made_and_found(void)
 	              && !strcmp(found[0].fingerprint, "aa00000000000001") && !strcmp(found[0].code, "FZI1:AB")
 	              && !strcmp(found[1].name, "k,x") && !strcmp(found[1].code, "FZI1:CD"),
 	      "the hosts found were not read by name, fingerprint and code");
+	/* ROOM FOR ONE OF TWO: the first kept, and told there are two (sec 1825). */
+	memset(found, 0, sizeof found);
+	CHECK(fzn_rpc_device_found(&c, found, 1, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 2
+	              && !strcmp(found[0].name, "the root") && !found[1].name[0],
+	      "room for one of two hosts found said nothing, or wrote past it");
 	CHECK(fzn_rpc_device_found(&c, found, 4, &n) != FZN_RPC_OK, "a row with a short fingerprint was read");
 }
 
@@ -1998,9 +2037,10 @@ static void test_invites_in_binary(void)
 	}
 	status_onto(&wait, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &wait);
-	CHECK(fzn_rpc_device_waiting(&c, keys, 1u, &count) == FZN_RPC_OK && count == 1u && keys[0][0] == 0x11
-	              && wait.asked[0][1] == 0x88,
-	      "the devices waiting were not read in binary, the first kept where room was for one");
+	/* ROOM FOR ONE OF TWO: the first kept, and told there are two (sec 1825). */
+	CHECK(fzn_rpc_device_waiting(&c, keys, 1u, &count) == FZN_RPC_ERR_BUFFER_TOO_SMALL && count == 2u
+	              && keys[0][0] == 0x11 && wait.asked[0][1] == 0x88,
+	      "the devices waiting were not read in binary, or room for one of two said nothing");
 
 	status_onto(&in, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &in);
@@ -3352,6 +3392,8 @@ int main(void)
 	test_a_media_channel_carries_whole_frames();
 	test_a_join_is_asked_and_then_seen();
 	test_an_offer_is_made_and_found();
+	test_login_authorities_say_how_many();
+	test_waiting_by_verb_says_how_many();
 	test_dropped_figures_are_carried();
 	test_every_newest_line_is_read();
 	test_stickers_for_a_line_typed();

@@ -24,16 +24,15 @@
 #include <QVBoxLayout>
 #include <QVector>
 
+#include <array>
+#include <vector>
+
 #include <string.h>
 
 #include "qr_frame.h"
 extern "C" {
 #include "../node/invite.h"
 }
-
-/* The most devices listed as waiting at once: a code is good for ten
- * minutes, and each waiting device is one person's to answer. */
-#define WAITING_MAX 64u
 
 /* A LOOK A SECOND for the five minutes the node goes on asking. */
 #define JOIN_LOOK_MS 1000
@@ -42,7 +41,6 @@ extern "C" {
 #define FOUND_WAIT_MS 1500
 /* An offer's window, fuzznet's default. */
 #define OFFER_S 300u
-#define FOUND_MAX 16
 #define JOIN_LOOKS 300
 
 struct fzn_devices_view::keys {
@@ -236,7 +234,7 @@ static QString confirm_words(bool on)
 bool fzn_devices_view::refresh()
 {
 	int on = 0;
-	uint8_t keys[WAITING_MAX][32];
+	std::vector<std::array<uint8_t, 32>> keys(16);
 	size_t count = 0, i;
 	fzn_keep_answer answer(m_status);
 
@@ -247,7 +245,13 @@ bool fzn_devices_view::refresh()
 	}
 	m_confirm->setChecked(on != 0);
 	m_confirm_note->setText(confirm_words(on != 0));
-	if (fzn_rpc_device_waiting(&m_rpc->c, keys, WAITING_MAX, &count) != FZN_RPC_OK) {
+	int rc;
+
+	/* AS MANY AS WAIT, told how many and asked again with room (sec 1825). */
+	while ((rc = fzn_rpc_device_waiting(&m_rpc->c, reinterpret_cast<uint8_t(*)[32]>(keys.data()), keys.size(), &count))
+	       == FZN_RPC_ERR_BUFFER_TOO_SMALL)
+		keys.resize(count);
+	if (rc != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
 		return m_rpc->c.answered;
@@ -258,8 +262,8 @@ bool fzn_devices_view::refresh()
 	m_waiting->clear();
 	m_keys->waiting.clear();
 	for (i = 0; i < count; i++) {
-		m_waiting->addItem(QString::fromLatin1(QByteArray((const char *)keys[i], 8).toHex()));
-		m_keys->waiting.append(QByteArray((const char *)keys[i], 32));
+		m_waiting->addItem(QString::fromLatin1(QByteArray((const char *)keys[i].data(), 8).toHex()));
+		m_keys->waiting.append(QByteArray((const char *)keys[i].data(), 32));
 	}
 	m_status->setText(count ? QString() : tr("No device is waiting to join."));
 	show_waiting(count > 0);
@@ -338,10 +342,14 @@ bool fzn_devices_view::look()
 
 int fzn_devices_view::show_found()
 {
-	fzn_rpc_offer_t hosts[FOUND_MAX];
+	std::vector<fzn_rpc_offer_t> hosts(16);
 	size_t n = 0;
+	int rc;
 
-	if (fzn_rpc_device_found(&m_rpc->c, hosts, FOUND_MAX, &n) != FZN_RPC_OK) {
+	/* AS MANY AS ANSWERED, told how many and asked again with room (sec 1825). */
+	while ((rc = fzn_rpc_device_found(&m_rpc->c, hosts.data(), hosts.size(), &n)) == FZN_RPC_ERR_BUFFER_TOO_SMALL)
+		hosts.resize(n);
+	if (rc != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		return 0;
 	}

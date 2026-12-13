@@ -5395,15 +5395,30 @@ static int do_host_invite_confirm(const cli_opts_t *o) {
 }
 
 static int do_host_invite_waiting(void) {
-	uint8_t keys[16][32];
-	size_t count = 0;
-	const int rc = fzn_rpc_device_waiting(&g_call, keys, 16, &count);
-	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* AS MANY AS WAIT, told how many and asked again with room (sec 1825). */
+	size_t room = 16, count = 0;
+	uint8_t (*keys)[32] = malloc(room * 32);
+	if (!keys) {
+		say("out of memory\n");
+		return 1;
+	}
+	int rc;
+	while ((rc = fzn_rpc_device_waiting(&g_call, keys, room, &count)) == FZN_RPC_ERR_BUFFER_TOO_SMALL) {
+		uint8_t (*more)[32] = realloc(keys, count * 32);
+		if (!more) break;
+		keys = more;
+		room = count;
+	}
+	if (rc != FZN_RPC_OK) {
+		free(keys);
+		return call_failed(rc);
+	}
 	for (size_t i = 0; i < count; i++) {
 		print_hex(keys[i], 32);
 		printf("\n");
 	}
 	if (!count) printf("no device is waiting\n");
+	free(keys);
 	return 0;
 }
 

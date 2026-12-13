@@ -15,6 +15,8 @@
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
+#include <vector>
+
 #include <stdlib.h>
 
 /* The most logins shown: a household's guests, an office's people. */
@@ -30,7 +32,6 @@
  * name and whether it does. */
 #define ROLE_DEVICE (Qt::UserRole + 1)
 #define ROLE_CHECKS (Qt::UserRole + 2)
-#define CHECKERS_MAX 64u
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -448,10 +449,16 @@ bool fzn_logins_view::remove()
 
 void fzn_logins_view::show_checkers(const QByteArray &audience)
 {
-	fzn_rpc_login_authority_t who[CHECKERS_MAX];
+	std::vector<fzn_rpc_login_authority_t> who(16);
 	auto *hosts = new fzn_gui_siblings;
 	size_t n = 0, i, j, there = 0;
-	const bool known = fzn_rpc_login_authorities(&m_rpc->c, audience.constData(), who, CHECKERS_MAX, &n) == FZN_RPC_OK;
+	int rc;
+
+	/* AS MANY AS THERE ARE, told how many and asked again with room (sec 1825). */
+	while ((rc = fzn_rpc_login_authorities(&m_rpc->c, audience.constData(), who.data(), who.size(), &n))
+	       == FZN_RPC_ERR_BUFFER_TOO_SMALL)
+		who.resize(n);
+	const bool known = rc == FZN_RPC_OK;
 	const QString name = QString::fromUtf8(audience);
 
 	m_checks_box->setVisible(known);

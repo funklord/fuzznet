@@ -90919,6 +90919,18 @@ governance, library, the clock notice and every host name -- through
 Estates are to be almost unlimited (sec 964); 32 was a user's own hosts
 when it was set.
 
+**Three more stopped at the caller's room**, found by looking for the same
+shape: devices found offering (`fzn_rpc_device_found`), devices waiting to
+join (`fzn_rpc_device_waiting`, by verb and in binary) and a login's
+authorities (`fzn_rpc_login_authorities`). Each counts every row now and
+answers `FZN_RPC_ERR_BUFFER_TOO_SMALL` with the count past the room; the
+devices view, the logins view and the CLI's `host-invite-waiting` grow to
+it in place of their fixed 16, 64 and 64. `rpc_test` asserted the old
+behaviour -- the first kept in room for one of two, and OK -- and asserts
+the new now. Calls paged by a cursor (inbox and group lines, a call's
+frames) stop at the room by design: the caller asks again from where it
+stopped.
+
 **Measured:** `estate_tree_test` 29: the C rows with room for one told
 three; all three as the tree's; each a line and back, a lone `-` and an
 escaped comma among them; the machine list short of room says so; the
@@ -90927,5 +90939,8 @@ action; an estate of forty siblings read whole by a view and by the rows,
 the capped struct keeping 32 and saying 40. Sabotage
 `estate-rows-short-silent`, `estate-tree-holds-without-ask`,
 `machines-stop-at-room`, `views-read-32-siblings` and
-`sibling-list-total-unsaid` each caught by it. The touched views' tests,
-`cli_test`, `rpc_test` and `client_test` pass.
+`sibling-list-total-unsaid` each caught by it; `waiting-stops-at-room`,
+`waiting-binary-stops-at-room`, `found-stops-at-room` and
+`authorities-stop-at-room` by `rpc_test`, and `invites-client-overruns-room`
+(sec 1250) moved to the new line and still caught. The touched views'
+tests, `cli_test`, `rpc_test` and `client_test` pass.

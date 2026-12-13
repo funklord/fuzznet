@@ -22600,6 +22600,34 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"waiting-stops-at-room",
+		"local/rpc.c",
+		"\treturn *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more devices waiting than room for them\") : FZN_RPC_OK;\n",
+		"\treturn FZN_RPC_OK;\n",
+		"devices waiting past the caller's room are passed over in silence -- sec 1825",
+	),
+	(
+		"waiting-binary-stops-at-room",
+		"local/rpc.c",
+		"\t\tif (!text) return brc == FZN_RPC_OK && *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more devices waiting than room for them\") : brc;\n",
+		"\t\tif (!text) return brc;\n",
+		"devices waiting, read in binary, past the caller's room are passed over in silence -- sec 1825",
+	),
+	(
+		"found-stops-at-room",
+		"local/rpc.c",
+		"\treturn *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more devices offering than room for them\") : FZN_RPC_OK;\n",
+		"\treturn FZN_RPC_OK;\n",
+		"hosts found past the caller's room are passed over in silence -- sec 1825",
+	),
+	(
+		"authorities-stop-at-room",
+		"local/rpc.c",
+		"\treturn *count > cap ? fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, \"more authorities than room for them\") : FZN_RPC_OK;\n",
+		"\treturn FZN_RPC_OK;\n",
+		"a login's authorities past the caller's room are passed over in silence -- sec 1825",
+	),
+	(
 		"views-read-32-siblings",
 		"gui/rpc_ask.h",
 		"\treturn fzn_rpc_siblings_each(c, fzn_gui_sibling_kept, out);\n",
@@ -24857,9 +24885,9 @@ SABOTAGES = [
 	(
 		"invites-client-overruns-room",
 		"local/rpc.c",
-		"\t\tif (*a->count < a->keys_cap) memcpy(a->keys[(*a->count)++], fzn_members_local_waiting_row_key_ptr(b), 32);\n",
-		"\t\tif (*a->count < a->keys_cap + 1) (*a->count)++;\n",
-		"the devices waiting are counted past the room given, their keys unread -- sec 1250",
+		"\t\tif (*a->count < a->keys_cap) memcpy(a->keys[*a->count], fzn_members_local_waiting_row_key_ptr(b), 32);\n",
+		"",
+		"the devices waiting are counted, their keys unread -- sec 1250",
 	),
 	(
 		"invites-client-always-let-in",
