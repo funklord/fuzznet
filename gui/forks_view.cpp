@@ -2,6 +2,7 @@
 #include "forks_view.h"
 #include "answer_near.h"
 #include "plain_label.h"
+#include "host_names.h"
 #include "keep_place.h"
 #include "choose_accessible.h"
 
@@ -99,6 +100,11 @@ bool fzn_forks_view::refresh()
 	fzn_keep_place kept(m_tree);
 
 	m_tree->clear();
+	/* WHICH HOST DECIDED EACH SIDE, by its name (sec 1803). */
+	QStringList hosts;
+	for (i = 0; i < count; i++)
+		hosts << QString::fromLatin1(QByteArray((const char *)sides[i].host, 8).toHex());
+	const QHash<QString, QString> names = fzn_host_names(&m_rpc->c, hosts);
 	/* A SUBJECT'S ROWS TOGETHER, as the node lists them. */
 	for (i = 0; i < count; i++) {
 		const fzn_rpc_fork_side_t *s = &sides[i];
@@ -115,7 +121,7 @@ bool fzn_forks_view::refresh()
 		auto *side = new QTreeWidgetItem(
 		        subject, { QStringLiteral("%1 -- %2, %3")
 		                           .arg(QString::fromUtf8(shown),
-		                                QString::fromLatin1(QByteArray((const char *)s->host, 8).toHex()),
+		                                fzn_host_named(names, QString::fromLatin1(QByteArray((const char *)s->host, 8).toHex())),
 		                                QDateTime::fromMSecsSinceEpoch((qint64)s->at)
 		                                        .toString(QStringLiteral("yyyy-MM-dd HH:mm"))) });
 		side->setData(0, ROLE_SUBJECT, QByteArray(s->subject));

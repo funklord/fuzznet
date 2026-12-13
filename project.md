@@ -89789,3 +89789,34 @@ removing the file. Offering them here wants each a stop of its own.
 waiting line and another device's work not offered); `live_keep` j (`get
 put now` says the add running, `remove put now` cancels it, and is refused
 with none). Sabotage: one entry.
+
+## 1803. A host named as the person knows it, in the reach and forks views, 2026-12-13 {#host-names}
+
+Sec 1800's walk: the reach view said who reported this host's address,
+and the forks view which host decided each side, by 16 hex digits of a
+key, where the person knows the host as this device, a device of theirs or
+a contact's.
+
+- **`gui/host_names.h`**: `fzn_host_names(c, wanted)` names the keys a
+  view is about to show -- "this device", a sibling by its name, a
+  contact's host as "bob's device" -- and `fzn_host_named` writes "laptop
+  (01234567)", the first digits kept so two hosts of one contact stay
+  apart, the digits alone where nothing names it. It asks this device and
+  its siblings once each, then each contact's hosts a contact at a time,
+  **stopping once every key wanted is named**: a view refreshing every two
+  seconds asks no more of a node with nothing to name. A key belonging to
+  nobody known costs one ask a contact each refresh; a cache would end
+  that, and is not built.
+- **`fzn_rpc_contact_hosts(c, who, ...)`**, a contact's hosts' first
+  digits, `who` empty for this host: the call the location view already
+  made inside the library, made public.
+- **Used by** the reach view's reporters and the hosts found on this
+  network, and the forks view's sides.
+
+**Not yet:** the governance view's re-keys and a login's certificates
+still show keys; a re-key's new key has no name until it is used, and a
+certificate names its device by what the certificate says.
+
+**Tests:** `reach_view_test` (a report from the laptop and one from bob's
+host, named); `forks_view_test` (this device and the desk named). Sabotage:
+one entry.

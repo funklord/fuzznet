@@ -260,6 +260,12 @@ int fzn_rpc_blob_add_cancel(fzn_rpc_t *c, uint64_t id);
  * progress view knows is the work, not its id. FZN_RPC_OK, or the node's
  * words when nothing is being added. */
 int fzn_rpc_blob_add_cancel_now(fzn_rpc_t *c);
+/* EACH HOST OF CONTACT `who` (a name or a key) this node knows, the first 16
+ * hex digits of its key into `hosts`, room for `cap`; `*n` how many were
+ * written. `who` empty, this host itself. What a view names a host by where
+ * a report gives its key (sec 1803). */
+int fzn_rpc_contact_hosts(fzn_rpc_t *c, const char *who, size_t who_len, char hosts[][17], size_t cap,
+                          size_t *n);
 
 /* ONE PART OF AN EXPORT, sec 1706: up to FZN_RPC_BLOB_EXPORT_PART bytes
  * from `offset`, the first part a new file at `path` and each after it

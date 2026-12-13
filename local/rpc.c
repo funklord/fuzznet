@@ -9722,6 +9722,12 @@ static int node_location_hosts(fzn_rpc_t *c, const char *origin, size_t origin_l
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_contact_hosts(fzn_rpc_t *c, const char *who, size_t who_len, char hosts[][17], size_t cap,
+                          size_t *n) {
+	if (!cap) return node_unasked(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "no room for a host");
+	return node_location_hosts(c, who, who_len, hosts, cap, n);
+}
+
 /* One row of `list location`: twelve fields, then the contact, which a row
  * may go on past. The host's first 16 hex digits into `host`; -1 when the
  * row does not read. */

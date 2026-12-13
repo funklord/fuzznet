@@ -6,6 +6,7 @@
 #include "size_words.h"
 #include "span_words.h"
 #include "combo.h"
+#include "host_names.h"
 
 #include "rpc_ask.h"
 
@@ -342,10 +343,19 @@ bool fzn_reach_view::refresh()
 	        activity_place(m_activity);
 	/* EVERY REPORT, sec 1196, each a row a person can pick to advertise. */
 	m_seen_by->clear();
+	/* WHO REPORTED IT, by the name the person knows (sec 1803): 16 hex
+	 * digits for a device of theirs or a contact's said nothing. */
+	QStringList hosts;
+	for (i = 0; i < seen.count; i++)
+		hosts << said(seen.entries[i].reporter, seen.entries[i].reporter_len);
+	for (i = 0; i < lan->count; i++)
+		hosts << QString::fromLatin1(QByteArray((const char *)lan->entries[i].host_pubkey, 8).toHex());
+	const QHash<QString, QString> names = fzn_host_names(&m_rpc->c, hosts);
 	for (i = 0; i < seen.count; i++) {
 		const fzn_rpc_addr_observed_entry_t &e = seen.entries[i];
-		auto *row = new QTreeWidgetItem(m_seen_by, { said(e.address, e.address_len),
-		                                             said(e.reporter, e.reporter_len), when(e.observed_at) });
+		auto *row = new QTreeWidgetItem(m_seen_by,
+		                                { said(e.address, e.address_len),
+		                                  fzn_host_named(names, said(e.reporter, e.reporter_len)), when(e.observed_at) });
 
 		row->setData(0, Qt::UserRole, QString::fromUtf8(e.address, (int)e.address_len));
 		row->setData(0, Qt::UserRole + 1,
@@ -358,7 +368,8 @@ bool fzn_reach_view::refresh()
 	for (i = 0; i < lan->count; i++)
 		new QTreeWidgetItem(m_found,
 		                    { said(lan->entries[i].address, lan->entries[i].address_len),
-		                      QString::fromLatin1(QByteArray((const char *)lan->entries[i].host_pubkey, 8).toHex()),
+		                      fzn_host_named(names, QString::fromLatin1(
+		                                                    QByteArray((const char *)lan->entries[i].host_pubkey, 8).toHex())),
 		                      when(lan->entries[i].seen_at) });
 	/* THE TICK AS THE NODE SAYS IT, never a refresh writing it. */
 	m_relaying->setChecked(relay->enabled);

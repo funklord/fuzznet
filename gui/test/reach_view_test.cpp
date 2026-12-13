@@ -57,6 +57,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		             : (size_t)snprintf(reply, cap,
 		                                "ok 2 2 0123456789abcdef,203.0.113.5,4000,1700000000 "
 		                                "fedcba9876543210,203.0.113.5,4000,1700000100\n");
+	/* WHO REPORTED, NAMED (sec 1803): this user's laptop, and bob's host. */
+	if (!strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 1 0 0123456789abcdef000000000000000000000000000000000000000000000000,-,1,0,laptop\n");
+	if (!strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 bob,b0b0000000000000000000000000000000000000000000000000000000000001\n");
+	if (!strcmp(line, "list device bob 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 1 0 fedcba9876543210000000000000000000000000000000000000000000000000,198.51.100.7,4100\n");
 	if (!strcmp(line, "fetch address"))
 		return (size_t)snprintf(reply, cap, "ok 3\n");
 	if (!strcmp(line, "get lan"))
@@ -120,9 +129,9 @@ int main(int argc, char **argv)
 	CHECK(v.found() == QStringList({ "192.168.1.20:4000 -- d0d0000000000000 -- 2023-11-14 22:13" }),
 	      "the host found on this network was not named by its key, with when it was seen");
 	CHECK(v.seen_by()
-	              == QStringList({ "203.0.113.5:4000 -- 0123456789abcdef -- 2023-11-14 22:13",
-	                               "203.0.113.5:4000 -- fedcba9876543210 -- 2023-11-14 22:15" }),
-	      "each report was not a row with who said it and when");
+	              == QStringList({ "203.0.113.5:4000 -- laptop (01234567) -- 2023-11-14 22:13",
+	                               "203.0.113.5:4000 -- bob's device (fedcba98) -- 2023-11-14 22:15" }),
+	      "each report was not a row with who said it, by the name the person knows, and when");
 	CHECK(v.relayed() == QStringList({ "abcdef0123456789 -- 4.0 KB of 1.0 MB -- 0" }),
 	      "the relay was not said per peer, used against the quota, and refused");
 	CHECK(v.activity().size() == 1 && v.activity().value(0).endsWith(" -- a peer was turned away"),

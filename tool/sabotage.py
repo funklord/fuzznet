@@ -25085,6 +25085,13 @@ SABOTAGES = [
 		"the line counting files waiting offers to cancel the add running -- sec 1802",
 	),
 	(
+		"host-names-unused",
+		"gui/host_names.h",
+		"\treturn name.isEmpty() ? key : QStringLiteral(\"%1 (%2)\").arg(name, key.left(8));\n",
+		"\treturn key;\n",
+		"a host a view could name is shown by its key's digits -- sec 1803",
+	),
+	(
 		"dupin-kept-tie-to-path",
 		"tool/duplicates_in.c",
 		"\t\tif (!items[keep].kept_root) {\n",

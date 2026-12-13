@@ -49,7 +49,7 @@ static int checks, failures;
 #define PHONE "0a0a000000000000000000000000000000000000000000000000000000000001"
 #define DESK "0b0b000000000000000000000000000000000000000000000000000000000002"
 
-static int silent, refuse;
+static int silent, refuse, named;
 static char last[200];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -65,6 +65,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "log/level," DESK ",1700000060000,-,info relay/enabled," PHONE
 		                        ",1700000120000,-,on relay/enabled," DESK ",1700000180000,-,"
 		                        "o%%1bff\n");
+	/* THE HOSTS NAMED (sec 1803): this device the phone, the desk a sibling. */
+	if (named && !strcmp(line, "get identity"))
+		return (size_t)snprintf(reply, cap, "ok " PHONE " " PHONE "\n");
+	if (named && !strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 " DESK ",-,1,0,desk\n");
+	/* A READ IS NO ACT: the names of the hosts asked at each refresh (sec
+	 * 1803) are not what a keep is checked by. */
+	if (!strncmp(line, "get ", 4) || !strncmp(line, "list ", 5))
+		return (size_t)snprintf(reply, cap, "error no such thing\n");
 	snprintf(last, sizeof last, "%s", line);
 	if (refuse)
 		return (size_t)snprintf(reply, cap, "denied only an admin may change that\n");
@@ -103,6 +112,13 @@ int main(int argc, char **argv)
 	v.select(1, 1);
 	CHECK(v.keep() && !strcmp(last, "set setting estate relay/enabled o%1bff"),
 	      "a side holding an escape was not kept with exactly its bytes");
+
+	named = 1;
+	CHECK(v.refresh() && v.shown().value(1) == "  debug -- this device (0a0a0000), 2023-11-14 22:13"
+	              && v.shown().value(2) == "  info -- desk (0b0b0000), 2023-11-14 22:14",
+	      "a side's host was not named as the person knows it");
+	named = 0;
+	(void)v.refresh();
 
 	refuse = 1;
 	v.select(0, 0);
