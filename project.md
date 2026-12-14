@@ -91315,7 +91315,10 @@ read; `live_groups` and `live_group_hosts` pass with every table freed at
 nearly every pass. Then **the note claim tables**, marked inside
 `fzn_notes_claims_all`, which lists into them before every read -- one
 place for its six callers; the notes tests now link `node/scratch.o`.
-`live_many_notes` passes with every table freed at nearly every pass.
+`live_many_notes` passes with every table freed at nearly every pass. And
+**the group log's byte buffer**, encoded or loaded into before every
+read; with it gone, a lookup lists the groups first again (sec 1826's
+shortcut), one list call. `live_groups` then gives back 14 MiB.
 
 **Rejected:** a per-subsystem "close when idle" in each module -- the same
 clock written six times; and an LRU under a memory ceiling -- a ceiling is a

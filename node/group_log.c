@@ -586,9 +586,9 @@ static uint8_t *group_bytes_room;
 
 static uint8_t *group_bytes(void)
 {
-	if (!group_bytes_room)
-		group_bytes_room = malloc(GROUP_BYTES_MAX);
-	return group_bytes_room;
+	/* SCRATCH, given back idle (sec 1828): encoded into or loaded into
+	 * before every read. */
+	return fzn_scratch((void **)&group_bytes_room, GROUP_BYTES_MAX);
 }
 
 static fzn_group_log_err_t group_save(const fzn_persist_ops_t *store, const fzn_group_t *g)
