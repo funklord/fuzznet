@@ -413,13 +413,26 @@ fzn_notes_err_t fzn_notes_edit(const fzn_notes_author_t *author,
 static int above(const fzn_notes_view_t *view, const uint8_t id[FZN_TREE_ID_LEN],
                  const uint8_t at[FZN_TREE_ID_LEN])
 {
-	static uint8_t seen[FZN_NOTES_MAX];
-	static size_t stack[FZN_NOTES_MAX];
+	/* GROWN TO THE VIEW'S NOTES (sec 1826). */
+	static uint8_t *seen;
+	static size_t *stack, seen_cap;
 	size_t top = 0, i, k;
 
 	if (memcmp(id, at, FZN_TREE_ID_LEN) == 0)
 		return 1;
-	memset(seen, 0, sizeof(seen));
+	if (view->count > seen_cap) {
+		uint8_t *more_seen = realloc(seen, view->count);
+		size_t *more_stack;
+
+		if (more_seen)
+			seen = more_seen;
+		if (!more_seen || !(more_stack = realloc(stack, view->count * sizeof(*stack))))
+			return 1; /* NO MEMORY: refused as a move under itself would be */
+		stack = more_stack;
+		seen_cap = view->count;
+	}
+	if (view->count)
+		memset(seen, 0, view->count);
 	for (i = 0; i < view->count; i++)
 		if (memcmp(view->nodes[i].id, at, FZN_TREE_ID_LEN) == 0) {
 			seen[i] = 1;

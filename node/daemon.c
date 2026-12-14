@@ -30943,10 +30943,12 @@ static size_t search_ask_member(const uint8_t *member, fzn_reasm_t *table, const
 	static fzn_group_t *g_room;
 	fzn_group_t *const g = group_room(&g_room);
 	static fzn_contact_device_t own, d;
-	static uint8_t asked[FZN_GROUP_HOSTS_MAX][FZN_PUBKEY_LEN];
+	static uint8_t (*asked)[FZN_PUBKEY_LEN]; /* FZN_GROUP_HOSTS_MAX, at first use (sec 1826) */
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
 	size_t n_ids = 0, i, k, j, n = 0, n_asked = 0, nowhere = 0;
 	const uint64_t now = wall_clock();
+	if (!asked && !(asked = calloc(FZN_GROUP_HOSTS_MAX, sizeof(*asked))))
+		return 0;
 	if (!g)
 		return 0;
 

@@ -1303,7 +1303,10 @@ static struct {
 	uint8_t parent[FZN_TREE_ID_LEN];
 	uint8_t purges[FZN_NOTES_PURGE_MAX][FZN_TREE_ID_LEN];
 	size_t n_purges, count;
-	const fzn_tree_node_t *out[FZN_NOTES_MAX];
+	/* GROWN TO THE VIEW'S NOTES (sec 1826): read it after `gather`, which
+	 * may move it. */
+	const fzn_tree_node_t **out;
+	size_t out_cap;
 } listed;
 
 /* THE NOTES UNDER `parent` in `store`, into `listed.out`, `*count_out` of
@@ -1315,7 +1318,7 @@ static fzn_notes_err_t gather(const fzn_notes_store_t *store, int shared,
                               const uint8_t parent[FZN_TREE_ID_LEN], size_t *count_out)
 {
 	static uint8_t purges[FZN_NOTES_PURGE_MAX][FZN_TREE_ID_LEN];
-	const fzn_tree_node_t **out = listed.out;
+	const fzn_tree_node_t **out;
 	size_t count = 0, i, j, n_purges = 0;
 	int cut = 0, purges_read;
 	fzn_notes_err_t err;
@@ -1324,6 +1327,16 @@ static fzn_notes_err_t gather(const fzn_notes_store_t *store, int shared,
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return err;
+	if (!listed.out || view->count > listed.out_cap) {
+		size_t want = view->count ? view->count : 1u;
+		void *more = realloc((void *)listed.out, want * sizeof(*listed.out));
+
+		if (!more)
+			return FZN_NOTES_ERR_BACKEND;
+		listed.out = more;
+		listed.out_cap = want;
+	}
+	out = listed.out;
 	purges_read = fzn_notes_purge_list(store, purges, FZN_NOTES_PURGE_MAX, &n_purges)
 	              == FZN_NOTES_OK;
 	if (purges_read && listed.generation == view->generation && listed.shared == shared
@@ -1333,11 +1346,11 @@ static fzn_notes_err_t gather(const fzn_notes_store_t *store, int shared,
 	} else {
 		listed.generation = 0u;
 		if (fzn_tree_is_root(parent) && shared)
-			count = fzn_notes_received_roots(view, out, FZN_NOTES_MAX);
+			count = fzn_notes_received_roots(view, out, listed.out_cap);
 		else
 			err = fzn_tree_is_root(parent)
-			              ? fzn_notes_top_level(view, out, FZN_NOTES_MAX, &count, &cut)
-			              : fzn_notes_children(view, parent, out, FZN_NOTES_MAX, &count,
+			              ? fzn_notes_top_level(view, out, listed.out_cap, &count, &cut)
+			              : fzn_notes_children(view, parent, out, listed.out_cap, &count,
 			                                   &cut);
 		if (err != FZN_NOTES_OK)
 			return err;
@@ -1420,7 +1433,7 @@ static size_t list(const fzn_node_notes_t *n, const fzn_notes_store_t *store, in
                    char *reply, size_t cap)
 {
 	static char detail[FZN_REPLY_MAX];
-	const fzn_tree_node_t **out = listed.out;
+	const fzn_tree_node_t **out;
 	size_t limit = fzn_reply_ok_room(cap);
 	uint8_t parent[FZN_TREE_ID_LEN];
 	const uint8_t *w;
@@ -1439,6 +1452,7 @@ static size_t list(const fzn_node_notes_t *n, const fzn_notes_store_t *store, in
 	err = gather(store, shared, parent, &count);
 	if (err != FZN_NOTES_OK)
 		return refuse(reply, cap, err);
+	out = listed.out;
 	if (from > count)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last note");
 	/* The head, TOTAL FROM, then as many items as fit. */
