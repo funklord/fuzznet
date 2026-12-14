@@ -91392,8 +91392,30 @@ found in a second: two root machines, one revokes the other and writes.
 record signed by both, and the genesis no longer acting with its identity
 -- closes it at about twice the records.
 
-**Not yet:** delivery order (order-independence as an invariant), theft and
-forks (thief acts after its cut; two heads under one id), the estate named
+**Second result: a thief who moves first keeps the estate.** One root
+machine stolen; the thief and the honest roots remove each other, each act
+made having seen what came before or concurrently with the act before, and
+then every honest root answers. 3 roots, depth 3 (668 scenarios), and 4
+and 4 (27640):
+
+| variant | kept by the thief | wrecked | held |
+|---|---|---|---|
+| current | 106 (1576) | 68 (1208) | 494 (24856) |
+| mutual-removal | 0 (0) | 222 (3998) | 446 (23642) |
+| two-to-remove | 26 (80) | 32 (180) | 610 (27380) |
+
+Under today's rules as modelled, a root removed before it acts has its
+answer fall past its own cut, so "1 removes 0" alone leaves the thief the
+estate -- against sec 403's "a thief can wreck the estate but never keep
+it". **mutual-removal** (removing the root that removed you counts,
+whatever the order) brings kept to 0 at about three times the wrecks;
+**two-to-remove** (k = 2 for a root's removal) is kept only where two roots
+are all there are -- the limit no rule lifts -- and holds most often. **To
+confirm against the C library before acting on it**: whether a removed
+root's removal of its remover is refused there as modelled.
+
+**Not yet:** delivery order (order-independence as an invariant), the full
+interleavings of theft, forks (thief acts after its cut; two heads under one id), the estate named
 by an id rather than the genesis key, standing by the set log rather than
 ancestry, sampled runs at large n for cost curves, and the check that
 today's variant agrees with the C library on the same traces -- without

@@ -25,9 +25,14 @@ Invariants:
                          root standing as it was (the roots are symmetric:
                          none carries more value than another)
 
-The model is the rules alone: keys are names, signatures are assumed sound,
-and every record reaches every host at once. Delivery order, theft and
-forks are the next dimensions to add. Today's variant must agree with the C
+A second family, THEFT: one root machine stolen, the thief and the honest
+roots removing each other, each act made having seen every record before it
+or concurrently with the one just before; then every honest root answers.
+Outcomes: kept (thief stands alone), wrecked, held. Sec 403 claims a thief
+"can wreck the estate but never keep it".
+
+The model is the rules alone: keys are names, signatures are assumed sound.
+Full delivery order and forks are the next dimensions to add. Today's variant must agree with the C
 library on the same traces; that check is not built yet.
 
 BOUNDED: the scenario space is finite (machines <= 5, depth <= 6 enforced);
@@ -157,9 +162,93 @@ def evaluate(variant, machines, depth):
 	return result
 
 
+# ---- theft: who ends up holding the estate (sec 403's claim) -------------
+#
+# One root machine is stolen. The thief removes honest roots; honest roots
+# remove the thief. An act is made either having SEEN every record before it
+# or CONCURRENTLY with the one just before (made on the view before that
+# record arrived). The claim under test, sec 403: "a thief can wreck the
+# estate but never keep it". Outcomes per scenario:
+#
+#     kept     the thief's root stands and no honest root does
+#     wrecked  no root stands
+#     held     an honest root stands and the thief's does not
+#     split    both stand
+
+def removal_counts_current(by_removed_before, concurrent):
+	"""Today: any root acts alone and removals win -- but a removal by a root
+	already removed, seen before it acted, falls past that root's cut."""
+	return not by_removed_before or concurrent
+
+
+def removal_counts_mutual(by_removed_before, concurrent):
+	"""PROPOSED: a removal of the root that removed you counts whatever the
+	order -- two roots removing each other both fall, sequential or not."""
+	return True
+
+
+THEFT_VARIANTS = {
+	"current": (removal_counts_current, 1),
+	"mutual-removal": (removal_counts_mutual, 1),
+	"two-to-remove": (removal_counts_current, 2),
+}
+
+
+def theft_run(variant, n_roots, acts):
+	"""Roots 0..n_roots-1; the last is the thief. `acts`: (by, target,
+	concurrent). Returns the outcome."""
+	counts, k = THEFT_VARIANTS[variant]
+	thief = n_roots - 1
+	removed = set()
+	votes = {}
+	# AND THEN THE OWNERS ANSWER: every honest root, having seen everything,
+	# removes the thief -- an outcome read before they could is not one.
+	acts = tuple(acts) + tuple((h, thief, False) for h in range(n_roots - 1))
+	for i, (by, target, concurrent) in enumerate(acts):
+		# WHAT THE SIGNER HAD SEEN: everything, or all but the act before.
+		seen_removed = set(removed)
+		if concurrent and i > 0:
+			prev = acts[i - 1]
+			if prev[1] == by and prev[1] in removed:
+				seen_removed.discard(by)
+		# A ROOT THAT KNOWS IT IS REMOVED is refused at its own node, unless
+		# the variant counts its removal anyway.
+		if not counts(by in seen_removed or by in removed, concurrent and i > 0):
+			continue
+		votes.setdefault(target, set()).add(by)
+		if len(votes[target]) >= min(k, n_roots - 1):
+			removed.add(target)
+	thief_stands = thief not in removed
+	honest_stands = any(r not in removed for r in range(n_roots) if r != thief)
+	if thief_stands and not honest_stands:
+		return "kept"
+	if not thief_stands and not honest_stands:
+		return "wrecked"
+	return "held" if not thief_stands else "split"
+
+
+def theft_evaluate(variant, max_roots, depth):
+	out = {"scenarios": 0}
+	first_kept = None
+	for n in range(2, max_roots + 1):
+		thief = n - 1
+		alphabet = [(thief, h, c) for h in range(n - 1) for c in (False, True)]
+		alphabet += [(h, thief, c) for h in range(n - 1) for c in (False, True)]
+		for d in range(1, depth + 1):
+			for acts in itertools.product(alphabet, repeat=d):
+				o = theft_run(variant, n, acts)
+				out["scenarios"] += 1
+				out[o] = out.get(o, 0) + 1
+				if o == "kept" and (first_kept is None or len(acts) < len(first_kept[1])):
+					first_kept = (n, acts)
+	out["first_kept"] = first_kept
+	return out
+
+
 # TODAY'S NUMBERS, pinned: a change that moves them is a change to the model
 # or to the rules it reads, and must be seen. machines=3, depth=3.
 EXPECT_CURRENT = {"revocation-complete": True, "others-unchanged": False}
+EXPECT_THEFT_KEPT = {"current": True, "mutual-removal": False, "two-to-remove": True}
 
 
 def main(argv):
@@ -180,10 +269,22 @@ def main(argv):
 	for v, r in results.items():
 		for name, (n, roots, acts) in sorted(r["first"].items()):
 			print("  %s, %s: shortest -- %d machines, roots %s, acts %s" % (v, name, n, list(roots), list(acts)))
+	print("theft, %d roots at most, %d acts deep:" % (a.machines, a.depth))
+	print("%-16s %10s %8s %8s %8s %8s" % ("variant", "scenarios", "kept", "wrecked", "held", "split"))
+	theft = {v: theft_evaluate(v, a.machines, a.depth) for v in THEFT_VARIANTS}
+	for v, r in theft.items():
+		print("%-16s %10d %8d %8d %8d %8d" % (v, r["scenarios"], r.get("kept", 0), r.get("wrecked", 0),
+		                                      r.get("held", 0), r.get("split", 0)))
+	for v, r in theft.items():
+		if r["first_kept"]:
+			n, acts = r["first_kept"]
+			print("  %s: the thief KEEPS the estate -- %d roots (thief %d), acts %s"
+			      % (v, n, n - 1, [("%d removes %d" % (b, t)) + (" concurrently" if c else "") for b, t, c in acts]))
 	broken = set(results["current"]["violations"])
 	ok = all((name in broken) == want for name, want in EXPECT_CURRENT.items())
+	ok = ok and all((theft[v].get("kept", 0) > 0) == want for v, want in EXPECT_THEFT_KEPT.items())
 	if a.machines == 3 and a.depth == 3 and not ok:
-		print("auth_model: today's results moved from the pinned %r" % EXPECT_CURRENT)
+		print("auth_model: results moved from the pinned %r, %r" % (EXPECT_CURRENT, EXPECT_THEFT_KEPT))
 		return 1
 	return 0
 
