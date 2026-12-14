@@ -321,7 +321,15 @@ def main(argv):
 			time.sleep(75)
 			for name in ("x/after", "x/after-i"):
 				if ask(socks["g"], "get setting estate " + name) != "ok absent":
-					raise failed("g: a first device voted out was told %s" % name)
+					# WHO TOLD IT, AND WHAT EACH HOLDS of the vote: the
+					# failure is intermittent, so it says enough to chase.
+					told = [l[-220:] for l in started["g"].log().splitlines()
+					        if name in l or "revok" in l or "voted" in l][-12:]
+					raise failed("g: a first device voted out was told %s; G holds %r of it; "
+					             "G's roots %r, H's roots %r, H's votes %r; G said %r"
+					             % (name, ask(socks["g"], "get setting estate " + name),
+					                ask(socks["g"], "list root")[:300], ask(socks["h"], "list root")[:300],
+					                ask(socks["h"], "list vote")[:300], told))
 			for who in ("h", "i"):
 				if ask(socks[who], "get setting estate x/theirs") != "ok absent":
 					raise failed("g: %s took what a device voted out wrote" % who)

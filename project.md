@@ -90291,9 +90291,18 @@ better; netcfgd has the same note.
   joining (live_here phase e). `FZN_MACHINE_ID` stands in for the OS's id:
   a container sharing its host's, or a test of several machines on one.
   `live_here` checks phase b's id against Python's `hashlib.blake2b`.
-  **Open:** live_here phase g failed once of two runs at this change (a
-  device voted out was told `x/after`); no path from the machine id to it
-  was found, and whether it predates the change is not yet measured.
+  **Open, and older than this:** live_here phase g -- a device voted out
+  is told `x/after`, written after the vote -- fails about two runs in
+  three: 1 of 2 at 833239ad (before eviction and the machine id), 2 of 2 at
+  0b18e151, 1 of 2 at d0de1654. A revoked device still hearing the estate
+  is a revocation fault, not a test's timing. Caught with the script's new
+  report: G, made with `--new-root`, acts with a root key apart from its
+  host key, and `revoke machine` (daemon.c `host_voted_out`) casts `remove
+  root` only where the host key itself is a root -- so the peer is voted
+  out, G's root key stands, and a standing root is told the estate. The fix
+  is to remove the root key a host acts with when the host is voted out;
+  it needs that key known from the host, and why the phase passes about
+  one run in three is not yet known.
 - **`fzn_connect_view` waits on a transport, measured 2026-12-13.** What
   reaches another machine today: the local daemon acting there for its
   user -- `rrpc NAME at HOST ARGS` (sec 853) and `set setting host=KEY`
