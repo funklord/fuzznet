@@ -199,6 +199,7 @@
 #include <fuzznet/node/contact_request.h>
 #include <fuzznet/node/group_act.h>
 #include <fuzznet/node/group_log.h>
+#include <fuzznet/node/scratch.h>
 #include <fuzznet/node/group_line.h>
 #include <fuzznet/node/group_lines.h>
 #include <fuzznet/node/streams.h>
@@ -514,6 +515,7 @@
 #include "node/contact_request.h"
 #include "node/group_act.h"
 #include "node/group_log.h"
+#include "node/scratch.h"
 #include "node/group_line.h"
 #include "node/group_lines.h"
 #include "node/streams.h"

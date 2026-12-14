@@ -91277,3 +91277,50 @@ answers the holds); `estate_tree_test` (Turn on, Turn off, the holds said);
 holding it; turned off under a hold it is answered `held 1` and stays;
 turned off free, it switches off in 5 s. `hull_hostup`: the target started
 by hand stays on past its idle time until the holder turns it off.
+
+## 1828. Scratch given back when idle, 2026-12-14 {#scratch-idle}
+
+Status:  settled 2026-12-14
+Decides: scratch-idle
+
+The holder, 2026-12-14: "should we not have some sort of eviction?
+Subsystems will tend to be used and then possibly completely disused
+during the lifetime of a process." Sec 1826 moved the large tables from
+static memory to first use, and then kept them: a subsystem used once
+held its memory until the process ended -- every group function's 7 MiB
+copy, once called, stayed.
+
+**What is evicted is scratch only**: a table its function fills before it
+reads, every call, so between calls it holds nothing (`node/scratch.h`).
+Each registers the address of the pointer that holds it with
+`fzn_scratch` (fixed size) or `fzn_scratch_used` (a table its caller
+grows, with its row count), and is marked used at each call.
+`fzn_scratch_sweep(idle)` frees those unused that long and sets the
+pointer -- and the row count -- back to none, so the next use allocates
+again. fuzznetd sweeps from its loop (`scratch_tick`): tables idle 5
+minutes, looked at once a minute; `FZN_TUNE_SCRATCH_IDLE_MS` in the faults
+build shortens it.
+
+**Not evicted, on purpose**: a cache that answers the next call (the
+listing's kept order, sec 940), a reassembly slot with a reply in flight,
+a registry of state. Freeing one would lose work or data, not just memory.
+A sweep runs only between events, never inside a function holding a table,
+and the registry is the process's own, not for threads.
+
+**First registered: the group copies** in groups.c, group_log.c, files.c,
+search.c, messages.c and daemon.c (every site loads before it reads --
+checked site by site). The note claim tables, the line heads and the
+group log's bytes are the same shape and can join with one call each.
+
+**Rejected:** a per-subsystem "close when idle" in each module -- the same
+clock written six times; and an LRU under a memory ceiling -- a ceiling is a
+number nobody can choose for both a phone and a server, while idleness
+needs none. A busy host keeps what it uses: the sweep frees only the
+unused.
+
+Verified: `scratch_test` (allocated at first use, kept while used, freed
+idle with its rows, allocated again); `live_groups` on the faults build
+with `FZN_TUNE_SCRATCH_IDLE_MS=1` -- every table freed at nearly every
+pass, all phases pass, and phase i sees A give back 7 MiB and still
+answer -- in `livecheck`; sabotage `scratch-freed-kept-pointing`.
+

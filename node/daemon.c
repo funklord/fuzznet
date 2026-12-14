@@ -44,6 +44,7 @@
 #include "../device/device.h"
 #include "../persist/cache.h"
 #include "verify_memo.h"
+#include "scratch.h"
 #include "../persist/delta.h"
 #include "pressure.h"
 #include "types.h"
@@ -561,9 +562,8 @@ static fzn_replay_window_t *replay_window;
  * is smaller. NULL when there is no memory, which each caller refuses. */
 static inline fzn_group_t *group_room(fzn_group_t **room)
 {
-	if (!*room)
-		*room = calloc(1, sizeof(**room));
-	return *room;
+	/* GIVEN BACK when idle (sec 1828): each caller loads it before reading. */
+	return fzn_scratch((void **)room, sizeof(**room));
 }
 static const fzn_revocation_store_t *alarm_revoked;
 static fzn_revocation_store_t contact_revoked; /* defined with the contacts below */
@@ -13252,6 +13252,27 @@ static void alarm_tick(void)
 	 * every other turn without a walk. */
 	if (now > alarm_said && fzn_node_notes_alarms_due(&node_notes, alarm_said, now, alarm_say, NULL))
 		alarm_said = now;
+}
+
+/* SCRATCH GIVEN BACK (sec 1828): a group's copy, a table of claims, used
+ * and then not for FZND_SCRATCH_IDLE_MS, is freed, so a subsystem used once
+ * does not hold its memory for the life of the process. Looked at once a
+ * minute; FZN_TUNE_SCRATCH_IDLE_MS shortens the wait for a test. */
+#define FZND_SCRATCH_IDLE_MS (5u * 60u * 1000u)
+static void scratch_tick(void)
+{
+	static uint64_t next;
+	const uint64_t now = wall_ms();
+	const uint64_t idle = FZN_TUNE("SCRATCH_IDLE_MS", FZND_SCRATCH_IDLE_MS, FZND_SCRATCH_IDLE_MS);
+	size_t freed;
+
+	if (now < next && next <= now + 60000u)
+		return;
+	next = now + (idle < 60000u ? idle : 60000u);
+	freed = fzn_scratch_sweep(idle);
+	if (freed)
+		say(FZN_ENTRY_DEBUG, "memory", "gave back %zu KiB of idle scratch, %zu tables still held",
+		    freed / 1024u, fzn_scratch_held());
 }
 
 static void ext_tick(void)
@@ -37115,6 +37136,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("preset_tick", preset_tick());
 			LOOP_TIMED("ext_tick", ext_tick());
 			LOOP_TIMED("alarm_tick", alarm_tick());
+			LOOP_TIMED("scratch_tick", scratch_tick());
 			/* A TUNE HEARD in its child, read once that has ended, sec 1457. */
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */

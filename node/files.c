@@ -15,6 +15,7 @@
 #include "../spool/transfer.h"
 #include "../wire/bytes.h"
 #include "../hex/hex.h"
+#include "scratch.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -31,9 +32,8 @@
  * refuses. */
 static inline fzn_group_t *group_room(fzn_group_t **room)
 {
-	if (!*room)
-		*room = calloc(1, sizeof(**room));
-	return *room;
+	/* GIVEN BACK when idle (sec 1828): each caller loads it before reading. */
+	return fzn_scratch((void **)room, sizeof(**room));
 }
 
 #define ROOT_HEX (FZN_BLOB_HASH_LEN * 2u)

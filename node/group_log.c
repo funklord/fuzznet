@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../wire/bytes.h"
+#include "scratch.h"
 
 /* A GROUP'S ROOM, allocated at its function's first call and kept (sec
  * 1826): fzn_group_t is 7 MiB, and a static one each in the daemon's
@@ -12,9 +13,8 @@
  * NULL when there is no memory, which each caller refuses. */
 static inline fzn_group_t *group_room(fzn_group_t **room)
 {
-	if (!*room)
-		*room = calloc(1, sizeof(**room));
-	return *room;
+	/* GIVEN BACK when idle (sec 1828): each caller loads it before reading. */
+	return fzn_scratch((void **)room, sizeof(**room));
 }
 
 const char *fzn_group_log_err_str(fzn_group_log_err_t err)

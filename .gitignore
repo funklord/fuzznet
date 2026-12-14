@@ -344,6 +344,7 @@ __pycache__/
 /node/test/node_test
 /node/test/peer_persist_test
 /node/test/heard_test
+/node/test/scratch_test
 /node/test/events_test
 /node/test/routing_test
 /node/test/contact_devices_test

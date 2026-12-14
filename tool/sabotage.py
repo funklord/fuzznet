@@ -22607,6 +22607,13 @@ SABOTAGES = [
 		"on a phone the machine menu never opens, its four acts out of reach -- sec 1541",
 	),
 	(
+		"scratch-freed-kept-pointing",
+		"node/scratch.c",
+		"\t\t*r->slot = NULL;\n",
+		"",
+		"a swept table's pointer still names freed memory, and its next use writes into it -- sec 1828",
+	),
+	(
 		"call-video-each-in-turn",
 		"gui/call_video.cpp",
 		"\t\tif (!m_showing || f.from == m_shown\n",

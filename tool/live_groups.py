@@ -787,6 +787,22 @@ def main(argv):
 				             % (groups(socks["a"], "a"),))
 			print("livecheck: h: the admin removed the member, remade family, and its first "
 			      "line reached B; A did not get the old family back")
+			# i: SCRATCH GIVEN BACK AND TAKEN AGAIN (sec 1828), where the
+			# faults build is told a short idleness: A frees its idle group
+			# copies, and a group asked after still answers.
+			if os.environ.get("FZN_TUNE_SCRATCH_IDLE_MS"):
+				given = None
+				for _ in range(20):
+					time.sleep(1)
+					given = re.search(r"gave back (\d+) KiB of idle scratch", started["a"].log())
+					if given:
+						break
+				if not given:
+					raise failed("i: A never gave back its idle scratch")
+				if not ask(socks["a"], "get group " + new_id).startswith("ok"):
+					raise failed("i: A's group did not answer after its copy was freed")
+				print("livecheck: i: A gave back %s KiB of idle scratch and still answered"
+				      % given.group(1))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

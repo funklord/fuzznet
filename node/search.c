@@ -10,6 +10,7 @@
 #include "../local/escape.h"
 #include "../wire/bytes.h"
 #include "../hex/hex.h"
+#include "scratch.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,9 +21,8 @@
  * refuses. */
 static inline fzn_group_t *group_room(fzn_group_t **room)
 {
-	if (!*room)
-		*room = calloc(1, sizeof(**room));
-	return *room;
+	/* GIVEN BACK when idle (sec 1828): each caller loads it before reading. */
+	return fzn_scratch((void **)room, sizeof(**room));
 }
 
 /* THE MOST A PAGE OF ROWS TAKES, every hit at its longest. */

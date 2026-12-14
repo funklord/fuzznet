@@ -19,6 +19,7 @@
 #include "groups.h"
 #include "../wire/bytes.h"
 #include "../hex/hex.h"
+#include "scratch.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,9 +30,8 @@
  * refuses. */
 static inline fzn_group_t *group_room(fzn_group_t **room)
 {
-	if (!*room)
-		*room = calloc(1, sizeof(**room));
-	return *room;
+	/* GIVEN BACK when idle (sec 1828): the caller loads it before reading. */
+	return fzn_scratch((void **)room, sizeof(**room));
 }
 
 
