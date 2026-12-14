@@ -175,24 +175,25 @@ def evaluate(variant, machines, depth):
 #     held     an honest root stands and the thief's does not
 #     split    both stand
 
-def removal_counts_current(by_removed_before, concurrent):
-	"""Today: any root acts alone and removals win -- the library counts a
-	removal by a removed member (chain/root_log.h) -- but the node signs only
-	as a standing root (fzn_node_roots_acting), so a root that has seen its
-	own removal cannot answer it."""
+def removal_counts_refused(by_removed_before, concurrent):
+	"""BEFORE sec 1829's fix: the library counted a removal by a removed
+	member (chain/root_log.h), but the node signed only as a standing root
+	(fzn_node_roots_acting), so a root that had seen its own removal could
+	not answer it."""
 	return not by_removed_before or concurrent
 
 
 def removal_counts_mutual(by_removed_before, concurrent):
-	"""PROPOSED: a removal of the root that removed you counts whatever the
-	order -- two roots removing each other both fall, sequential or not."""
+	"""TODAY, since sec 1829: a removed member root still signs a removal
+	(fzn_node_roots_change), so two roots removing each other both fall,
+	sequential or not."""
 	return True
 
 
 THEFT_VARIANTS = {
-	"current": (removal_counts_current, 1),
-	"mutual-removal": (removal_counts_mutual, 1),
-	"two-to-remove": (removal_counts_current, 2),
+	"current": (removal_counts_mutual, 1),
+	"refused-before-1829": (removal_counts_refused, 1),
+	"two-to-remove": (removal_counts_mutual, 2),
 }
 
 
@@ -250,7 +251,7 @@ def theft_evaluate(variant, max_roots, depth):
 # TODAY'S NUMBERS, pinned: a change that moves them is a change to the model
 # or to the rules it reads, and must be seen. machines=3, depth=3.
 EXPECT_CURRENT = {"revocation-complete": True, "others-unchanged": False}
-EXPECT_THEFT_KEPT = {"current": True, "mutual-removal": False, "two-to-remove": True}
+EXPECT_THEFT_KEPT = {"current": False, "refused-before-1829": True, "two-to-remove": False}
 
 
 def main(argv):

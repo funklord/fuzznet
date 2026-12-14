@@ -3463,6 +3463,19 @@ static void test_a_node_acts_as_a_root(void)
 		                                       x.id.pubkey, NULL) == FZN_NODE_ROOTS_FORKED,
 		      "a root whose stream had forked extended it");
 	}
+
+	/* REMOVED, M STILL ANSWERS (sec 1829): R removed M's key, and M removes
+	 * R's -- removals win, so both fall -- where M once was refused as no
+	 * standing root and the first to remove kept the estate. An add it may
+	 * not sign. */
+	CHECK(!fzn_root_view_stands(&m_roots.view, m_roots.key)
+	              && fzn_node_roots_change(&m_roots, &m.ops, m.id.pubkey, &m.sign, 1, r.id.pubkey, NULL)
+	                         == FZN_NODE_ROOTS_OK
+	              && !fzn_root_view_stands(&m_roots.view, r.id.pubkey),
+	      "M, removed by R, could not remove R in turn");
+	CHECK(fzn_node_roots_change(&m_roots, &m.ops, m.id.pubkey, &m.sign, 0, x.id.pubkey, NULL)
+	              == FZN_NODE_ROOTS_NOT_ROOT,
+	      "a removed root added a root");
 	fzn_sign_monocypher_wipe(&m_root_signer);
 	fzn_sign_monocypher_wipe(&again_signer);
 }

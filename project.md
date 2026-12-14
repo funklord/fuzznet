@@ -91419,8 +91419,28 @@ fall") -- mutual-removal; but the node signs only as a STANDING root
 (`fzn_node_roots_acting`, `node/roots.c`), so an owner whose root the
 thief has removed is refused NOT_ROOT and cannot answer. The fix is at the
 node: let a removed member root sign the removal of the root that removed
-it. Not yet built; the model's `mutual-removal` row is its predicted
-effect.
+it.
+
+**Built 2026-12-14:** `fzn_node_roots_change` signs a removal as this
+node's root key (or identity) while it is a member, standing or not; an
+add still needs standing. It gives a thief nothing -- the set counts the
+same removal signed anywhere. `pair_test` (M, removed by R, removes R; may
+not add), `live_estate`, sabotage `removed-root-cannot-answer`. The model
+followed the code: its `current` theft row is now mutual removal, kept 0,
+with the old rule kept as `refused-before-1829`:
+
+| variant | kept | wrecked | held |
+|---|---|---|---|
+| current (since this fix) | 0 (0) | 222 (3998) | 446 (23642) |
+| refused-before-1829 | 106 (1576) | 68 (1208) | 494 (24856) |
+| two-to-remove, on today's rule | 0 (0) | 70 (310) | 598 (27330) |
+
+**The next decision the table poses, the holder's:** with a removed root
+able to answer, requiring two roots to remove a root is never kept by a
+thief either, and wrecks far less -- 70 against 222 at 3 roots, 310
+against 3998 at 4 -- but strands a lone survivor of two, which sec 403
+weighed against k of n. Its k is a root setting already (sec 418) for
+votes, not for root removal.
 
 **Not yet:** delivery order (order-independence as an invariant), the full
 interleavings of theft, forks (thief acts after its cut; two heads under one id), the estate named

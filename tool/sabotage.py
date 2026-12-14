@@ -22607,6 +22607,13 @@ SABOTAGES = [
 		"on a phone the machine menu never opens, its four acts out of reach -- sec 1541",
 	),
 	(
+		"removed-root-cannot-answer",
+		"node/roots.c",
+		"\t\tif (remove && roots->key_held && fzn_root_view_member(&roots->view, roots->key)) {\n",
+		"\t\tif (0) {\n",
+		"an owner whose root a thief removed first cannot remove the thief, who keeps the estate -- sec 1829",
+	),
+	(
 		"scratch-freed-kept-pointing",
 		"node/scratch.c",
 		"\t\t*r->slot = NULL;\n",

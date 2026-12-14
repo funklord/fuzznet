@@ -588,8 +588,25 @@ fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
 
 	if (!roots || !store || !subject)
 		return FZN_NODE_ROOTS_MALFORMED;
-	if (!fzn_node_roots_acting(roots, identity, identity_sign, &as, &sign))
-		return FZN_NODE_ROOTS_NOT_ROOT;
+	/* A REMOVED ROOT MAY STILL REMOVE (sec 1829): the set counts a removal
+	 * by any member, removed or not -- removals win, so two roots removing
+	 * each other both fall (sec 403) -- but this node signed only as a
+	 * standing root, so an owner whose root a thief had removed first could
+	 * not answer, and the thief kept the estate. A removed member signs a
+	 * removal, never an add. It gives a thief nothing: the set would count
+	 * the same removal signed anywhere. */
+	if (!fzn_node_roots_acting(roots, identity, identity_sign, &as, &sign)) {
+		if (remove && roots->key_held && fzn_root_view_member(&roots->view, roots->key)) {
+			as = roots->key;
+			sign = roots->key_sign;
+		} else if (remove && identity && identity_sign
+		           && fzn_root_view_member(&roots->view, identity)) {
+			as = identity;
+			sign = identity_sign;
+		} else {
+			return FZN_NODE_ROOTS_NOT_ROOT;
+		}
+	}
 	if ((remove ? fzn_root_remove_issue(as, subject, cut, sign, record)
 	            : fzn_root_add_issue(as, subject, sign, record)) != FZN_ROOT_LOG_OK)
 		return FZN_NODE_ROOTS_REFUSED;
