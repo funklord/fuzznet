@@ -6981,10 +6981,13 @@ static size_t group_lines_trim_gone(void)
 {
 	static fzn_group_held_t ids_room;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
-	static fzn_group_line_head_t heads[FZN_GROUP_HOSTS_MAX];
+	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, allocated at first use (sec 1826) */
 	static uint8_t bytes[FZN_GROUP_LINE_MAX];
 	static fzn_group_line_t peeked;
 	size_t n = 0, i, k, nh, len, removed, total = 0;
+
+	if (!heads && !(heads = calloc(FZN_GROUP_HOSTS_MAX, sizeof(*heads))))
+		return 0;
 	uint32_t s, upto, month, this_month = fzn_message_epoch_of(wall_ms());
 	int kept, relays = host_flag("relay/enabled") == 1;
 
@@ -18132,7 +18135,10 @@ static void group_typing_answer(const uint8_t *reply, size_t len)
 static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
                                  size_t request_len, uint8_t *reply, size_t reply_cap)
 {
-	static fzn_group_line_head_t heads[FZN_GROUP_HOSTS_MAX];
+	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, allocated at first use (sec 1826) */
+
+	if (!heads && !(heads = calloc(FZN_GROUP_HOSTS_MAX, sizeof(*heads))))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group's heads");
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
 	static fzn_group_t *g_room;
 	fzn_group_t *const g = group_room(&g_room);
@@ -18222,7 +18228,10 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t page,
                                   uint8_t *request, int *end)
 {
-	static fzn_group_line_head_t heads[FZN_GROUP_HOSTS_MAX];
+	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, allocated at first use (sec 1826) */
+
+	if (!heads && !(heads = calloc(FZN_GROUP_HOSTS_MAX, sizeof(*heads))))
+		return 0;
 	const size_t per = FZN_TUNE("GROUP_HEADS_PAGE", FZN_GROUP_LINES_PAGE_MAX,
 	                            FZN_GROUP_LINES_PAGE_MAX);
 	fzn_group_lines_range_t range;
@@ -18530,12 +18539,15 @@ static void line_wait_said(const fzn_group_t *g, const fzn_group_host_t *me, con
 
 static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 {
-	static fzn_group_line_head_t heads[FZN_GROUP_HOSTS_MAX];
+	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, allocated at first use (sec 1826) */
 	static uint8_t bytes[FZN_GROUP_LINE_MAX];
 	static fzn_group_line_t line;
 	uint8_t secret[FZN_GROUP_SECRET_LEN], filed_id[FZN_GROUP_LINE_ID_LEN];
 	size_t n = 0, i, len = 0, filed = 0;
 	uint32_t s;
+
+	if (!heads && !(heads = calloc(FZN_GROUP_HOSTS_MAX, sizeof(*heads))))
+		return 0;
 	const fzn_group_host_t *me = fzn_group_host(g, fzn_contact_device_key(own));
 
 	/* A HOST THAT KEEPS NONE OF THIS CONVERSATION opens none of it, sec 886:
