@@ -91338,7 +91338,12 @@ place for its six callers; the notes tests now link `node/scratch.o`.
 `live_many_notes` passes with every table freed at nearly every pass. And
 **the group log's byte buffer**, encoded or loaded into before every
 read; with it gone, a lookup lists the groups first again (sec 1826's
-shortcut), one list call. `live_groups` then gives back 14 MiB.
+shortcut), one list call. `live_groups` then gives back 14 MiB. And the
+**notes library's sort and id tables** -- a share's reach, a sharer's
+roots, the disputes, the wrap exchange's and the trash purge's ids, the
+move check's walk -- each grown to the view and filled before it is read,
+marked at every use; `live_many_notes` and `live_shares` pass with every
+table freed at nearly every pass.
 
 **Rejected:** a per-subsystem "close when idle" in each module -- the same
 clock written six times; and an LRU under a memory ceiling -- a ceiling is a

@@ -8,6 +8,7 @@
 
 #include "../constant_time/constant_time.h"
 #include "../wire/bytes.h"
+#include "../node/scratch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -507,6 +508,7 @@ static size_t held_ids(const fzn_notes_store_t *store, uint8_t (**ids_room)[FZN_
 	if (fzn_notes_claims_all(store, &keys, &keys_room, &count) != FZN_NOTES_OK
 	    || !room_for((void **)ids_room, ids_cap, count ? count : 1u, FZN_TREE_ID_LEN))
 		return 0;
+	fzn_scratch_used((void **)ids_room, ids_cap); /* scratch, sec 1828 */
 	ids = *ids_room;
 	for (i = 0; i < count; i++) {
 		fzn_record_t rec;

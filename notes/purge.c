@@ -5,6 +5,7 @@
 
 #include "../constant_time/constant_time.h"
 #include "../wire/bytes.h"
+#include "../node/scratch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -370,6 +371,7 @@ fzn_notes_err_t fzn_notes_purge_trash(const fzn_notes_store_t *store, fzn_notes_
 		ids = more;
 		ids_cap = view->count;
 	}
+	fzn_scratch_used((void **)&ids, &ids_cap); /* scratch, sec 1828 */
 	/* THIS HOST'S OWN TRASHED CLAIMS, the ids copied out before anything
 	 * is erased under the view. */
 	for (i = 0; i < view->count; i++) {

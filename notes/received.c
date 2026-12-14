@@ -3,6 +3,7 @@
 #include "received.h"
 #include "../wire/generated/persist_wire.h"
 #include "../wire/generated/persist_wire_build.h"
+#include "../node/scratch.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -14,12 +15,16 @@ static int rows_for(void *table, size_t *cap, size_t need, size_t size)
 {
 	void **t = (void **)table, *more;
 
-	if (need <= *cap && *t)
+	if (need <= *cap && *t) {
+		fzn_scratch_used(t, cap);
 		return 1;
+	}
 	if (!(more = realloc(*t, (need ? need : 1u) * size)))
 		return 0;
 	*t = more;
 	*cap = need ? need : 1u;
+	/* SCRATCH, given back idle (sec 1828): filled before every read. */
+	fzn_scratch_used(t, cap);
 	return 1;
 }
 

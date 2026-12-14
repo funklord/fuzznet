@@ -1,6 +1,7 @@
 /* See author.h. */
 
 #include "author.h"
+#include "../node/scratch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -431,6 +432,9 @@ static int above(const fzn_notes_view_t *view, const uint8_t id[FZN_TREE_ID_LEN]
 		stack = more_stack;
 		seen_cap = view->count;
 	}
+	/* SCRATCH, sec 1828: one count for both, so both go together. */
+	fzn_scratch_used((void **)&seen, &seen_cap);
+	fzn_scratch_used((void **)&stack, &seen_cap);
 	if (view->count)
 		memset(seen, 0, view->count);
 	for (i = 0; i < view->count; i++)
