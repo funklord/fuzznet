@@ -91461,6 +91461,41 @@ alone. Its cost is that a thief's adds made before the theft was noticed,
 with no cut able to reach them, stand until removed one by one; the model
 does not yet count that.
 
+**Fourth result: recovering from a root the estate should not keep.** The
+holder, 2026-12-15: "if there are only two root nodes, and one is to be
+removed from the estate, we can then agree on single root during removal
+of the other one?" -- a downgrade on purpose, both signing. Compared over
+theft (the thief removes every honest root at once and contests its own
+removal; the owner answers present, away less than the timed wait T, or
+away longer), loss (one device never acts again) and retirement (both
+honest and present), on 2 and 3 roots:
+
+| variant | theft, 2 roots | loss, 2 | retire, 2 | theft, 3 roots | loss, 3 |
+|---|---|---|---|---|---|
+| k = 1 (today) | wrecked | held | held | wrecked | held |
+| k = 2 | stranded | stranded | frozen | held | held |
+| k = 2 + cooperative downgrade | stranded | stranded | held | held | held |
+| k = 2 + offline third root | held | held | held | held | held |
+| k = 2 + timed removal | stranded; kept if away > T | held | held | held; wrecked if away > T | held |
+
+*stranded*: the bad root still stands and cannot be shed; *frozen*: retired,
+but the one left needs a second signature it can never get.
+
+- **The cooperative downgrade is sound and costs nothing** -- two
+  signatures, so no single device makes it -- but it serves only planned
+  retirement: a lost or stolen device does not co-sign.
+- **An offline third root holds in every situation measured**: the owner
+  plus the drawer key make k = 2, which a thief with one device cannot.
+  Its cost is outside the model: a key kept apart, and kept safe.
+- **A timed removal fixes loss and opens theft**: an owner away longer than
+  the wait loses the estate to a thief. T must exceed real absence.
+- **Three roots at k = 2 need none of these** except for retirement down to
+  two.
+
+What is chosen is the holder's (sec 1829's decisions); the model's role is
+the table. Not modelled: the drawer key itself stolen, a thief who waits
+for the owner to leave, more than one thief.
+
 **Not yet:** delivery order (order-independence as an invariant), the full
 interleavings of theft, forks (thief acts after its cut; two heads under one id), the estate named
 by an id rather than the genesis key, standing by the set log rather than

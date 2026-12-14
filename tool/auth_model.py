@@ -31,6 +31,11 @@ or concurrently with the one just before; then every honest root answers.
 Outcomes: kept (thief stands alone), wrecked, held. Sec 403 claims a thief
 "can wreck the estate but never keep it".
 
+A fourth, RECOVERY (the holder, 2026-12-15): k = 1 against k = 2 alone,
+with a cooperative downgrade, with an offline third root, and with a timed
+unilateral removal, over theft (the owner present, away less than the wait,
+away longer), loss and planned retirement, on 2 and 3 roots.
+
 A third, COLLATERAL: every add tree over the roots, each root removed in
 turn with its acts kept to its head or none kept; counted, the other roots
 that fall with it. Symmetric roots would lose none.
@@ -305,10 +310,108 @@ def collateral_evaluate(variant, max_roots):
 	return out
 
 
+# ---- recovery: how an estate gets rid of a root it should not keep --------
+#
+# The holder, 2026-12-15: with two roots, may the estate be brought down to
+# one on purpose, both agreeing? And when they cannot agree -- one device
+# lost, or stolen -- what then? Three situations, on 2 and 3 roots:
+#
+#   theft    one root stolen; the thief at once removes every honest root
+#            and contests every removal of itself. The owner answers after
+#            ABSENCE: present (0), away less than T, or away longer than T.
+#   loss     one root's device lost: it never acts. The owner removes it.
+#   retire   both sides honest and present: one root is retired, its owner
+#            co-signing; afterwards, can the one left act alone?
+#
+# A removal takes effect when it carries k signatures of roots (a removed
+# member's counts, sec 1829), or -- in the TIMED variant -- one signature
+# and no contest by its subject within T. Outcomes: held (an honest root
+# stands, the bad one does not), kept (the thief stands alone), wrecked
+# (no root stands), stranded (the bad root still stands beside the honest
+# ones: the estate cannot shed it), frozen (retired, but the root left needs
+# a second signature it can never get).
+
+RECOVERY_VARIANTS = {
+	# name: (k, cooperative downgrade?, offline third root?, timed?)
+	"k1 (today)": (1, False, False, False),
+	"k2": (2, False, False, False),
+	"k2+downgrade": (2, True, False, False),
+	"k2+offline-root": (2, True, True, False),
+	"k2+timed": (2, True, False, True),
+}
+
+ABSENCES = (("present", 0.0), ("away<T", 0.5), ("away>T", 2.0))
+
+
+def recovery_removed(variant, signers, subject_contests_at, posted_at):
+	"""Whether a removal posted at `posted_at` with `signers` (a count) takes
+	effect, the subject contesting at `subject_contests_at` (None: never)."""
+	k, _, _, timed = RECOVERY_VARIANTS[variant]
+	if signers >= k:
+		return True
+	if timed and signers >= 1:
+		return subject_contests_at is None or subject_contests_at > posted_at + 1.0
+	return False
+
+
+def recovery_outcome(variant, n_roots, situation, absence):
+	k, downgrade, offline, timed = RECOVERY_VARIANTS[variant]
+	honest = n_roots - 1
+	# THE OFFLINE ROOT is honest, kept in a drawer: it signs for the owner,
+	# never for a thief, and counts as one more root.
+	honest_signers = honest + (1 if offline else 0)
+	if situation == "retire":
+		# BOTH SIGN the retirement; with the downgrade the record also says
+		# k is now 1, so the one left acts alone after.
+		gone = recovery_removed(variant, 2, None, 0.0)
+		left = n_roots - 1 + (1 if offline else 0)
+		alone = left >= k or downgrade or timed
+		return "held" if gone and alone else ("frozen" if gone else "stuck")
+	if situation == "loss":
+		bad_gone = recovery_removed(variant, honest_signers, None, 0.0)
+		return "held" if bad_gone else "stranded"
+	# THEFT: the thief, at 0, removes each honest root by itself, and
+	# contests at once; the owner returns at `absence` and answers --
+	# contesting what it still can, and removing the thief.
+	owner_back = absence
+	honest_gone = recovery_removed(variant, 1, owner_back, 0.0)
+	thief_gone = recovery_removed(variant, honest_signers, 0.0, owner_back)
+	honest_stands = not honest_gone
+	if thief_gone and honest_stands:
+		return "held"
+	if thief_gone and not honest_stands:
+		return "wrecked"
+	if not thief_gone and not honest_stands:
+		return "kept"
+	return "stranded"
+
+
+def recovery_table():
+	rows = {}
+	for v in RECOVERY_VARIANTS:
+		row = {}
+		for n in (2, 3):
+			for name, a in ABSENCES:
+				row["theft %d %s" % (n, name)] = recovery_outcome(v, n, "theft", a)
+			row["loss %d" % n] = recovery_outcome(v, n, "loss", 0.0)
+			row["retire %d" % n] = recovery_outcome(v, n, "retire", 0.0)
+		rows[v] = row
+	return rows
+
+
 # TODAY'S NUMBERS, pinned: a change that moves them is a change to the model
 # or to the rules it reads, and must be seen. machines=3, depth=3.
 EXPECT_CURRENT = {"revocation-complete": True, "others-unchanged": False}
 EXPECT_THEFT_KEPT = {"current": False, "refused-before-1829": True, "two-to-remove": False}
+EXPECT_RECOVERY = {
+	("k1 (today)", "theft 2 present"): "wrecked",
+	("k1 (today)", "loss 2"): "held",
+	("k2", "retire 2"): "frozen",
+	("k2+downgrade", "retire 2"): "held",
+	("k2+downgrade", "loss 2"): "stranded",
+	("k2+offline-root", "theft 2 away>T"): "held",
+	("k2+timed", "theft 2 away>T"): "kept",
+}
 
 
 def main(argv):
@@ -346,9 +449,16 @@ def main(argv):
 		r = collateral_evaluate(v, a.machines)
 		print("%-16s %10d %10.2f %8d %14d" % (v, r["removals"], r["fallen"] / r["removals"], r["worst"],
 		                                      r["genesis_worst"]))
+	rec = recovery_table()
+	cols = list(next(iter(rec.values())).keys())
+	print("recovery (2 and 3 roots; T the timed variant's wait):")
+	print("%-16s %s" % ("variant", " ".join("%-15s" % c for c in cols)))
+	for v, row in rec.items():
+		print("%-16s %s" % (v, " ".join("%-15s" % row[c] for c in cols)))
 	broken = set(results["current"]["violations"])
 	ok = all((name in broken) == want for name, want in EXPECT_CURRENT.items())
 	ok = ok and all((theft[v].get("kept", 0) > 0) == want for v, want in EXPECT_THEFT_KEPT.items())
+	ok = ok and all(rec[v][c] == want for (v, c), want in EXPECT_RECOVERY.items())
 	if a.machines == 3 and a.depth == 3 and not ok:
 		print("auth_model: results moved from the pinned %r, %r" % (EXPECT_CURRENT, EXPECT_THEFT_KEPT))
 		return 1
