@@ -493,16 +493,21 @@ static int id_order(const void *a, const void *b)
 	return memcmp(a, b, FZN_TREE_ID_LEN);
 }
 
-static size_t held_ids(const fzn_notes_store_t *store, uint8_t (*ids)[FZN_TREE_ID_LEN])
+/* THE NOTE IDS HELD, each once, into the caller's table `*ids` grown to them
+ * (sec 1826): no notes, a row. */
+static size_t held_ids(const fzn_notes_store_t *store, uint8_t (**ids_room)[FZN_TREE_ID_LEN], size_t *ids_cap)
 {
 	/* GROWN TO THE NOTES THERE ARE (sec 1826). */
 	static uint8_t (*keys)[FZN_PUBKEY_LEN];
 	static size_t keys_room;
 	static uint8_t record[FZN_RECORD_MAX_LEN];
+	uint8_t (*ids)[FZN_TREE_ID_LEN];
 	size_t count = 0, i, j = 0, n = 0;
 
-	if (fzn_notes_claims_all(store, &keys, &keys_room, &count) != FZN_NOTES_OK)
+	if (fzn_notes_claims_all(store, &keys, &keys_room, &count) != FZN_NOTES_OK
+	    || !room_for((void **)ids_room, ids_cap, count ? count : 1u, FZN_TREE_ID_LEN))
 		return 0;
+	ids = *ids_room;
 	for (i = 0; i < count; i++) {
 		fzn_record_t rec;
 		size_t len = 0;
@@ -584,17 +589,17 @@ static size_t answer_wraps(const fzn_notes_store_t *store, const fzn_notes_sync_
 static size_t answer_lacks(const fzn_notes_store_t *store, size_t request_len, uint8_t *reply,
                            size_t cap)
 {
-	static uint8_t (*ids)[FZN_TREE_ID_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
+	/* GROWN TO THE NOTES THERE ARE (sec 1826). */
+	static uint8_t (*ids)[FZN_TREE_ID_LEN];
+	static size_t ids_cap;
 	uint8_t key[FZN_NOTE_WRAP_KEY_LEN], lacks[FZN_NOTES_SYNC_WRAPS_MAX][FZN_TREE_ID_LEN];
 	size_t held, i, n = 0;
 	uint32_t wrote = 0;
-	if (!ids && !(ids = calloc(FZN_NOTES_MAX, sizeof(*ids))))
-		return 0;
 
 	if (request_len != FZN_NOTES_SYNC_HEAD_LEN
 	    || cap < FZN_NOTES_SYNC_LIST_HEAD_LEN + (FZN_NOTES_SYNC_WRAPS_MAX * FZN_TREE_ID_LEN))
 		return 0;
-	held = held_ids(store, ids);
+	held = held_ids(store, &ids, &ids_cap);
 	for (i = 0; i < held && n < FZN_NOTES_SYNC_WRAPS_MAX; i++) {
 		if (fzn_notes_purged(store, ids[i])
 		    || fzn_notes_wrap_get(store, ids[i], key) != FZN_NOTES_ERR_ABSENT)
@@ -615,12 +620,12 @@ static size_t answer_lacks(const fzn_notes_store_t *store, size_t request_len, u
 static size_t take_wraps(const fzn_notes_store_t *store, const uint8_t *bytes, size_t count,
                          size_t *refused)
 {
-	static uint8_t (*ids)[FZN_TREE_ID_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
+	/* GROWN TO THE NOTES THERE ARE (sec 1826). */
+	static uint8_t (*ids)[FZN_TREE_ID_LEN];
+	static size_t ids_cap;
 	size_t held, i, taken = 0;
 
-	if (!ids && !(ids = calloc(FZN_NOTES_MAX, sizeof(*ids))))
-		return 0;
-	held = held_ids(store, ids);
+	held = held_ids(store, &ids, &ids_cap);
 
 	for (i = 0; i < count; i++) {
 		const uint8_t *e = bytes + (i * FZN_NOTES_SYNC_WRAP_ENTRY_LEN);
@@ -1351,11 +1356,11 @@ fzn_notes_sync_err_t fzn_notes_sync_wraps_begin(fzn_notes_wrapping_t *w,
                                                 uint8_t *request, size_t cap,
                                                 size_t *request_len, int *done)
 {
-	static uint8_t (*ids)[FZN_TREE_ID_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
+	/* GROWN TO THE NOTES THERE ARE (sec 1826). */
+	static uint8_t (*ids)[FZN_TREE_ID_LEN];
+	static size_t ids_cap;
 	uint8_t key[FZN_NOTE_WRAP_KEY_LEN];
 	size_t held, i;
-	if (!ids && !(ids = calloc(FZN_NOTES_MAX, sizeof(*ids))))
-		return FZN_NOTES_SYNC_STORE;
 
 	if (!w || !store || !request || cap < FZN_NOTES_SYNC_WRAPS_REPLY_MAX || !request_len
 	    || !done)
@@ -1367,7 +1372,7 @@ fzn_notes_sync_err_t fzn_notes_sync_wraps_begin(fzn_notes_wrapping_t *w,
 	w->from = 0;
 	w->phase = WRAPS_ASKING;
 	*done = 0;
-	held = held_ids(store, ids);
+	held = held_ids(store, &ids, &ids_cap);
 	for (i = 0; i < held; i++)
 		if (!fzn_notes_purged(store, ids[i])
 		    && fzn_notes_wrap_get(store, ids[i], key) == FZN_NOTES_ERR_ABSENT

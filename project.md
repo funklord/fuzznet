@@ -91117,6 +91117,9 @@ the group model (sec 625), so it is a piece of work of its own.
   group is there to read or write: a lookup -- asked of any key, whether a
   contact is a group -- first lists groups in no room, which succeeds with
   none only when there are none. 93 -> 79 MiB.
+- **The note-id tables the sync's wraps and the trash purge fill** grow to
+  the notes there are too -- they took 8 MiB each at their first round, no
+  note held: 79 -> 71 MiB.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;

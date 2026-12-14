@@ -349,7 +349,9 @@ fzn_notes_err_t fzn_notes_purge_trash(const fzn_notes_store_t *store, fzn_notes_
                                       fzn_notes_asking_t asking, uint64_t now_ms,
                                       size_t *queued)
 {
-	static uint8_t ids[FZN_NOTES_MAX][FZN_TREE_ID_LEN];
+	/* GROWN TO THE VIEW'S NOTES (sec 1826): none, nothing. */
+	static uint8_t (*ids)[FZN_TREE_ID_LEN];
+	static size_t ids_cap;
 	size_t i, n = 0, started = 0;
 	fzn_notes_err_t err;
 
@@ -360,6 +362,14 @@ fzn_notes_err_t fzn_notes_purge_trash(const fzn_notes_store_t *store, fzn_notes_
 	err = fzn_notes_view_load(store, view);
 	if (err != FZN_NOTES_OK)
 		return err;
+	if (view->count > ids_cap) {
+		void *more = realloc(ids, view->count * sizeof(*ids));
+
+		if (!more)
+			return FZN_NOTES_ERR_BACKEND;
+		ids = more;
+		ids_cap = view->count;
+	}
 	/* THIS HOST'S OWN TRASHED CLAIMS, the ids copied out before anything
 	 * is erased under the view. */
 	for (i = 0; i < view->count; i++) {
