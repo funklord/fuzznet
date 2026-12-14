@@ -12,9 +12,12 @@
 #include "../estate_tree.h"
 #include "../rpc_ask.h"
 #include "shot.h"
+#include "../menu_exec.h"
 
 #include <QApplication>
 #include <QTreeWidget>
+#include <QMouseEvent>
+#include <QElapsedTimer>
 
 #include <stdio.h>
 #include <vector>
@@ -150,6 +153,44 @@ int main(int argc, char **argv)
 	              && !strcmp(last_hold, "set hostup fedcba9876543210 off")
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
+
+	/* A PRESS HELD (sec 1541, fuzzypickles 20261214T0125Z): a phone's long
+	 * press opens the machine menu where it began, on that row; a tap does
+	 * not. */
+	if (tree && tree->topLevelItemCount() > 1) {
+		int opened = 0;
+		fzn_menu_set_exec([&opened](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			opened++;
+			for (QAction *a : menu->actions())
+				if (a->text() == "Turn on")
+					return a;
+			return nullptr;
+		});
+		v.show();
+		app.processEvents();
+		const QPoint at = tree->visualItemRect(tree->topLevelItem(1)).center();
+		QMouseEvent down(QEvent::MouseButtonPress, at, tree->viewport()->mapToGlobal(at), Qt::LeftButton,
+		                 Qt::LeftButton, Qt::NoModifier);
+		QMouseEvent up(QEvent::MouseButtonRelease, at, tree->viewport()->mapToGlobal(at), Qt::LeftButton,
+		               Qt::NoButton, Qt::NoModifier);
+		QElapsedTimer held;
+
+		last_hold[0] = '\0';
+		QApplication::sendEvent(tree->viewport(), &down);
+		QApplication::sendEvent(tree->viewport(), &up);
+		held.start();
+		while (held.elapsed() < 900)
+			app.processEvents(QEventLoop::AllEvents, 50);
+		CHECK(opened == 0, "a tap opened the machine menu");
+		QApplication::sendEvent(tree->viewport(), &down);
+		held.restart();
+		while (held.elapsed() < 1200 && !opened)
+			app.processEvents(QEventLoop::AllEvents, 50);
+		QApplication::sendEvent(tree->viewport(), &up);
+		CHECK(opened == 1 && !strcmp(last_hold, "set hostup fedcba9876543210 on"),
+		      "a held press did not open the menu on the row pressed");
+		fzn_menu_set_exec(nullptr);
+	}
 
 	/* THE ROWS IN C: short room told, then all three; each a line and back. */
 	{

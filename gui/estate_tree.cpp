@@ -11,6 +11,9 @@
 #include "rpc_ask.h"
 
 #include <QBrush>
+#include <QTimer>
+#include <QMouseEvent>
+#include <QApplication>
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -104,42 +107,81 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 			m_on_chosen(m_chosen_machine, m_chosen_peer);
 	});
 	fzn_choose_on_accessible_select(m_tree, nullptr);
-	connect(m_tree, &QTreeWidget::customContextMenuRequested, [this](const QPoint &at) {
-		if (!m_tree->itemAt(at))
-			return;
-		QMenu menu(this);
-		/* BUILT IN: the two a person needs of any machine (sec 1815) -- where
-		 * the tree can ask a node; one fed rows with no ask could only fail
-		 * them (raidcfgd, inbox 20261213T1800Z), and its program adds its own. */
-		/* THE PLAIN SWITCH first (sec 1827): on until turned off; off once
-		 * nothing else holds it. */
-		QAction *on = m_can_ask ? menu.addAction(tr("Turn on")) : nullptr;
-		QAction *off = m_can_ask ? menu.addAction(tr("Turn off")) : nullptr;
-		QAction *up = m_can_ask ? menu.addAction(tr("Keep it up for an hour")) : nullptr;
-		QAction *go = m_can_ask ? menu.addAction(tr("Let it go")) : nullptr;
-		QList<QAction *> theirs;
-		if (m_can_ask && !m_actions.isEmpty())
-			menu.addSeparator();
-		for (const auto &a : m_actions)
-			theirs.append(menu.addAction(a.first));
-		QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
-		if (picked && picked == on)
-			turn(true);
-		else if (picked && picked == off)
-			turn(false);
-		else if (picked && picked == up)
-			keep_up(3600);
-		else if (picked && picked == go)
-			let_go();
-		for (int i = 0; i < theirs.size(); i++)
-			if (picked == theirs[i])
-				m_actions[i].second(m_chosen_machine, m_chosen_peer);
-	});
+	connect(m_tree, &QTreeWidget::customContextMenuRequested, [this](const QPoint &at) { open_menu(at); });
+	/* A PRESS HELD (sec 1541): a phone's long press sends no context-menu
+	 * request (fuzzypickles, inbox 20261214T0125Z: on a phone none of the
+	 * four acts could be reached), so a press held FZN_ESTATE_HOLD_MS without
+	 * moving opens the same menu where it began. */
+	m_hold = new QTimer(this);
+	m_hold->setSingleShot(true);
+	m_hold->setInterval(FZN_ESTATE_HOLD_MS);
+	connect(m_hold, &QTimer::timeout, [this]() { open_menu(m_hold_at); });
+	m_tree->viewport()->installEventFilter(this);
 	fzn_answer_near(this, m_status);
 	rebuild();
 }
 
 fzn_estate_tree::~fzn_estate_tree() { delete m_rpc; }
+
+void fzn_estate_tree::open_menu(const QPoint &at)
+{
+	if (!m_tree->itemAt(at))
+		return;
+	/* THE ROW PRESSED is the one acted on. */
+	m_tree->setCurrentItem(m_tree->itemAt(at));
+	QMenu menu(this);
+	/* BUILT IN: the two a person needs of any machine (sec 1815) -- where
+	 * the tree can ask a node; one fed rows with no ask could only fail
+	 * them (raidcfgd, inbox 20261213T1800Z), and its program adds its own. */
+	/* THE PLAIN SWITCH first (sec 1827): on until turned off; off once
+	 * nothing else holds it. */
+	QAction *on = m_can_ask ? menu.addAction(tr("Turn on")) : nullptr;
+	QAction *off = m_can_ask ? menu.addAction(tr("Turn off")) : nullptr;
+	QAction *up = m_can_ask ? menu.addAction(tr("Keep it up for an hour")) : nullptr;
+	QAction *go = m_can_ask ? menu.addAction(tr("Let it go")) : nullptr;
+	QList<QAction *> theirs;
+	if (m_can_ask && !m_actions.isEmpty())
+		menu.addSeparator();
+	for (const auto &a : m_actions)
+		theirs.append(menu.addAction(a.first));
+	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	if (picked && picked == on)
+		turn(true);
+	else if (picked && picked == off)
+		turn(false);
+	else if (picked && picked == up)
+		keep_up(3600);
+	else if (picked && picked == go)
+		let_go();
+	for (int i = 0; i < theirs.size(); i++)
+		if (picked == theirs[i])
+			m_actions[i].second(m_chosen_machine, m_chosen_peer);
+}
+
+/* THE HELD PRESS: begun by a left press on a row, let go by a release, a move
+ * past the drag distance or the pointer leaving. */
+bool fzn_estate_tree::eventFilter(QObject *watched, QEvent *event)
+{
+	if (watched == m_tree->viewport() && m_hold) {
+		const QEvent::Type t = event->type();
+
+		if (t == QEvent::MouseButtonPress) {
+			const auto *press = static_cast<QMouseEvent *>(event);
+
+			if (press->button() == Qt::LeftButton && m_tree->itemAt(press->pos())) {
+				m_hold_at = press->pos();
+				m_hold->start();
+			}
+		} else if (t == QEvent::MouseMove) {
+			if ((static_cast<QMouseEvent *>(event)->pos() - m_hold_at).manhattanLength()
+			    > QApplication::startDragDistance())
+				m_hold->stop();
+		} else if (t == QEvent::MouseButtonRelease || t == QEvent::Leave) {
+			m_hold->stop();
+		}
+	}
+	return QWidget::eventFilter(watched, event);
+}
 
 bool fzn_estate_tree::refresh()
 {

@@ -91167,7 +91167,12 @@ an `on` undone. `live_hostup` phase k: R started free, then a hold whose
 window began before its start; let go, R switches off when idle.
 Sabotage `woken-taken-for-by-hand`. fuzzypickles (inbox 20261214T0011Z)
 found `fzn_rpc_hostup_switch`'s comment still describing on as a hold; it
-says what on is now.
+says what on is now. And the estate tree's machine menu -- Turn on, Turn
+off, Keep it up for an hour, Let it go -- opened only on a context-menu
+request, which a phone's long press never sends (fuzzypickles, inbox
+20261214T0125Z: on a phone none of the four could be reached); a press
+held 600 ms without moving opens it on the row pressed, as the
+conversation's lines do (sec 1541). Sabotage `estate-tree-no-held-press`.
 
 **Rejected, in the order they were tried:**
 - `on` as a hold with no end: a machine its person switched off normally

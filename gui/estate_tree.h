@@ -45,6 +45,10 @@ class QLabel;
 class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QTimer;
+
+/* A PRESS HELD this long opens the machine menu, as a phone's long press. */
+#define FZN_ESTATE_HOLD_MS 600
 
 /* ONE PEER, plain data a daemon can write down and a tray read back. */
 struct fzn_estate_row {
@@ -108,7 +112,11 @@ public:
 	/* THE CONTEXT MENU'S WORDS, built in and the program's, in order. */
 	QStringList actions() const;
 
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
+	void open_menu(const QPoint &at); /* at, in the tree's viewport */
 	void rebuild();
 	QString machine_key(const fzn_estate_row &r) const;
 	QString machine_state(const QList<fzn_estate_row> &peers) const;
@@ -116,6 +124,8 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	bool m_can_ask;
+	QTimer *m_hold = nullptr;
+	QPoint m_hold_at;
 	QTreeWidget *m_tree;
 	QPushButton *m_machines, *m_peers;
 	QLabel *m_status;

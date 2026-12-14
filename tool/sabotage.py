@@ -22600,6 +22600,13 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"estate-tree-no-held-press",
+		"gui/estate_tree.cpp",
+		"\tm_tree->viewport()->installEventFilter(this);\n",
+		"",
+		"on a phone the machine menu never opens, its four acts out of reach -- sec 1541",
+	),
+	(
 		"woken-taken-for-by-hand",
 		"node/daemon.c",
 		"\t\t\ton_since = by_hand = 0;\n\t\t}\n",
