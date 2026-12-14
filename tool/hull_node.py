@@ -427,16 +427,20 @@ def target(r):
 	# A SERVER, as a backup machine is: a port of its own, kept across power-ons,
 	# and its address said. One serving no socket was never heard by its
 	# holder after a power-on (sec 1826, open).
-	r.daemon(store, sock, ["--root-at", root_host, root_port, "--udp-port=" + r.opts["PORT"],
-	                       "--switch-off=" + off])
+	# A CLIENT, with no PORT: serving no socket, it only asks -- heard by its
+	# holder through its own frames (sec 1826).
+	serve = ["--udp-port=" + r.opts["PORT"]] if "PORT" in r.opts else []
+	r.daemon(store, sock, ["--root-at", root_host, root_port] + serve + ["--switch-off=" + off])
 	key = ask(sock, "get identity").split()
 	r.put_file("boot.%d" % boot, str(int(time.time())))
 	if boot == 1:
 		r.put_file("key.target", key[1])
 		mac = open("/sys/class/net/eth1/address").read().strip()
-		for line in ("set setting host host/wake lan %s %s:9" % (mac, r.opts["BROADCAST"]),
-		             "set setting host net/address %s %s" % (r.opts["ADDR"].split("/")[0], r.opts["PORT"]),
-		             "set setting host host/idle-off 60"):
+		lines = ["set setting host host/wake lan %s %s:9" % (mac, r.opts["BROADCAST"]),
+		         "set setting host host/idle-off 60"]
+		if "PORT" in r.opts:
+			lines.append("set setting host net/address %s %s" % (r.opts["ADDR"].split("/")[0], r.opts["PORT"]))
+		for line in lines:
 			if ask(sock, line) != "ok":
 				raise failed("%r was refused" % line)
 	if boot == 2:

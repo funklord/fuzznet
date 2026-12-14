@@ -9137,6 +9137,9 @@ livecheck-hull: $(FUZZNETD) fuzznetd-faults
 	@# HOSTUP END TO END, sec 1815: switched off when idle, woken by a magic
 	@# packet and by its own clock (hull 0.90-010's (wake lan rtc)).
 	@timeout 1100 python3 tool/hull_hostup.py $(BUILD_DIR)/faults/fuzznetd; rc=$$?; [ $$rc -eq 2 ] || exit $$rc
+	@# AND A TARGET SERVING NO SOCKET, heard through its own frames (sec 1826).
+	@HULL_HOSTUP_CLIENT=1 timeout 1100 python3 tool/hull_hostup.py $(BUILD_DIR)/faults/fuzznetd; rc=$$?; \
+	 [ $$rc -eq 2 ] || exit $$rc
 
 # THE LIVE SCRIPTS AGAIN AND AGAIN, sec 689 step 0a: RUNS times each of
 # SCRIPTS, named as livecheck runs them (`deliver` for live_deliver.py), a

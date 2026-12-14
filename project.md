@@ -91128,6 +91128,19 @@ keeps each participant's newest (`pictures()`, by `from`), tells every
 picture with whose it is (`on_picture_from`), and `on_picture` shows one
 participant -- the first shown, until it sends nothing for 2 s.
 `call_video_test`; sabotage `call-video-each-in-turn`.
+
+**A host serving no socket is heard by its holder** (sec 1826's open item,
+raidcfgd's "heard 485 s ago" of a machine up and answering): a host was
+heard only when it answered this host's own requests, and one with no
+`--udp-port` only asks, so after a power-on its holder took it for silent
+and went on waking it. The relay's seen table was tried first and does
+not serve: it notes only hellos, on purpose, since it records where a host
+may be reached. Now `serve.h`'s `on_heard` is told of every frame that
+opens from a sender, and fuzznetd keeps the time per sender, bounded as
+the seen table is; `peer_heard_ms` reads it. Measured on hull:
+`HULL_HOSTUP_CLIENT=1 hull_hostup.py`, the target with no socket -- the
+holder never heard it after its wake before (the run stuck at phase 2);
+now it passes, woken by LAN in 9 s. In `livecheck-hull`.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;

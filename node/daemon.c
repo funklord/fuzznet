@@ -8008,6 +8008,50 @@ static int sibling_listed_at(void *ctx, size_t i, const uint8_t issuer[FZN_PUBKE
 /* WHEN A PEER WAS LAST HEARD, in wall ms, 0 never: the newer of its last whole
  * exchange this run (each round's) and the heard store, which only some
  * exchanges mark but which outlives a restart. */
+/* WHEN EACH PEER'S OWN FRAME LAST OPENED HERE, sec 1826: in memory, a row a
+ * peer, grown; what was heard before a restart is the heard store's. */
+static struct frame_heard {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t at_ms;
+} *frames_heard;
+static size_t n_frames_heard, frames_heard_cap;
+
+static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	const uint64_t now = wall_ms();
+	size_t k;
+
+	(void)ctx;
+	for (k = 0; k < n_frames_heard; k++)
+		if (memcmp(frames_heard[k].key, sender, FZN_PUBKEY_LEN) == 0) {
+			frames_heard[k].at_ms = now;
+			return;
+		}
+	/* BOUNDED AS THE RELAY'S SEEN TABLE IS, since any sender whose frame
+	 * opens adds a row: past it, the one heard longest ago goes. */
+	if (n_frames_heard >= FZND_RELAY_SEEN) {
+		size_t old = 0;
+
+		for (k = 1; k < n_frames_heard; k++)
+			if (frames_heard[k].at_ms < frames_heard[old].at_ms)
+				old = k;
+		memcpy(frames_heard[old].key, sender, FZN_PUBKEY_LEN);
+		frames_heard[old].at_ms = now;
+		return;
+	}
+	if (n_frames_heard == frames_heard_cap) {
+		size_t cap = frames_heard_cap ? 2u * frames_heard_cap : 16u;
+		struct frame_heard *more = realloc(frames_heard, cap * sizeof(*more));
+
+		if (!more)
+			return;
+		frames_heard = more;
+		frames_heard_cap = cap;
+	}
+	memcpy(frames_heard[n_frames_heard].key, sender, FZN_PUBKEY_LEN);
+	frames_heard[n_frames_heard++].at_ms = now;
+}
+
 static uint64_t peer_heard_ms(const uint8_t key[FZN_PUBKEY_LEN])
 {
 	uint64_t at_us = 0, at = 0;
@@ -8018,6 +8062,13 @@ static uint64_t peer_heard_ms(const uint8_t key[FZN_PUBKEY_LEN])
 	for (k = 0; k < n_siblings_heard; k++)
 		if (memcmp(siblings_heard[k].key, key, FZN_PUBKEY_LEN) == 0 && siblings_heard[k].at_ms > at)
 			at = siblings_heard[k].at_ms;
+	/* AND A FRAME OF ITS OWN that opened here (`on_heard`): a host serving
+	 * no socket only asks, and was heard only when it answered -- never, so
+	 * its holder went on waking a machine that was up (raidcfgd, inbox
+	 * 20261214T0404Z; sec 1826). */
+	for (k = 0; k < n_frames_heard; k++)
+		if (memcmp(frames_heard[k].key, key, FZN_PUBKEY_LEN) == 0 && frames_heard[k].at_ms > at)
+			at = frames_heard[k].at_ms;
 	return at;
 }
 
@@ -36030,6 +36081,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			}
 			admin.relay_remote = relay_remote;
 			state.relay = &relay_tables;
+			state.on_heard = frame_heard;
 			state.relay_charge = relayed_frame_charged;
 			/* A CONTACT'S NAME, the user's, sec 699. */
 			admin.contact_named = contact_named;

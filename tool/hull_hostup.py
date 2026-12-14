@@ -87,8 +87,10 @@ def main(argv):
 		os.mkdir(volume)
 		plan = [
 			("holder", ["ADDR=10.9.0.10/24", "PORT=7000", "FZN_TUNE_WAKE_SILENT_MS=5000"], False),
-			("target", ["ADDR=10.9.0.20/24", "PORT=7001", "ROOT_ADDR=10.9.0.10:7000",
-			            "BROADCAST=10.9.0.255"],
+			# HULL_HOSTUP_CLIENT=1: the target serves no socket, as a phone,
+			# heard by its holder only through its own frames (sec 1826).
+			("target", ["ADDR=10.9.0.20/24", "ROOT_ADDR=10.9.0.10:7000", "BROADCAST=10.9.0.255"]
+			 + ([] if os.environ.get("HULL_HOSTUP_CLIENT") == "1" else ["PORT=7001"]),
 			 True),
 		]
 		try:

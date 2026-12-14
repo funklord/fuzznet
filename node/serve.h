@@ -168,6 +168,11 @@ typedef struct fzn_node_state {
 	void (*on_stale)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], uint64_t expires_at,
 	                 uint64_t now, uint64_t max_ahead);
 	void *on_stale_ctx;
+	/* A FRAME OPENED FROM `sender`, any kind, sec 1826: it is up and asking.
+	 * A host serving no socket only asks, and was heard by nothing else, so
+	 * its holder took a machine that was up for silent. NULL says nothing. */
+	void (*on_heard)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN]);
+	void *on_heard_ctx;
 	/* REQUESTS THIS NODE AWAITS, sec 636: their sockets polled beside the
 	 * serving ones, each answer handed to its callback, each past its
 	 * deadline failed. NULL awaits nothing. */
