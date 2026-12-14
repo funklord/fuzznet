@@ -176,8 +176,10 @@ def evaluate(variant, machines, depth):
 #     split    both stand
 
 def removal_counts_current(by_removed_before, concurrent):
-	"""Today: any root acts alone and removals win -- but a removal by a root
-	already removed, seen before it acted, falls past that root's cut."""
+	"""Today: any root acts alone and removals win -- the library counts a
+	removal by a removed member (chain/root_log.h) -- but the node signs only
+	as a standing root (fzn_node_roots_acting), so a root that has seen its
+	own removal cannot answer it."""
 	return not by_removed_before or concurrent
 
 

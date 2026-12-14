@@ -91410,9 +91410,17 @@ estate -- against sec 403's "a thief can wreck the estate but never keep
 it". **mutual-removal** (removing the root that removed you counts,
 whatever the order) brings kept to 0 at about three times the wrecks;
 **two-to-remove** (k = 2 for a root's removal) is kept only where two roots
-are all there are -- the limit no rule lifts -- and holds most often. **To
-confirm against the C library before acting on it**: whether a removed
-root's removal of its remover is refused there as modelled.
+are all there are -- the limit no rule lifts -- and holds most often.
+
+**Checked against the C code, the finding stands, split in two:** the
+library already counts a removal by a member removed itself
+(`chain/root_log.h`: "removals win, so two roots removing each other both
+fall") -- mutual-removal; but the node signs only as a STANDING root
+(`fzn_node_roots_acting`, `node/roots.c`), so an owner whose root the
+thief has removed is refused NOT_ROOT and cannot answer. The fix is at the
+node: let a removed member root sign the removal of the root that removed
+it. Not yet built; the model's `mutual-removal` row is its predicted
+effect.
 
 **Not yet:** delivery order (order-independence as an invariant), the full
 interleavings of theft, forks (thief acts after its cut; two heads under one id), the estate named
