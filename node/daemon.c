@@ -18755,24 +18755,34 @@ static struct share_target group_shares_in[FZND_GROUP_SHARES_MAX];
 /* THE FIXED TABLES' SLOTS, beside them, as they were inside each target;
  * and THE CONTACT HOSTS' POOL, keyed as reassembly always is by sender and
  * message: room for as many replies as may be in flight. */
-static uint8_t pull_slot_bufs[FZND_ROUND_TARGETS_MAX][FZND_PULL_REPLY_MAX];
-static uint8_t share_slot_bufs[FZN_NODE_RECEIVED_MAX][FZND_PULL_REPLY_MAX];
-static uint8_t group_share_slot_bufs[FZND_GROUP_SHARES_MAX][FZND_PULL_REPLY_MAX];
+/* EACH ALLOCATED WHEN ITS TARGET FIRST OPENS (sec 1826): a host with no
+ * shares takes no share's buffer. A slot without memory is none, and its
+ * target falls back on the contact hosts' pool. */
+static uint8_t *pull_slot_bufs[FZND_ROUND_TARGETS_MAX];
+static uint8_t *share_slot_bufs[FZN_NODE_RECEIVED_MAX];
+static uint8_t *group_share_slot_bufs[FZND_GROUP_SHARES_MAX];
 #define FZND_CONTACT_REPLY_SLOTS FZN_NODE_ASKS_MAX
 static fzn_reasm_t contact_reasm;
 static fzn_partial_t contact_slots[FZND_CONTACT_REPLY_SLOTS];
-static uint8_t contact_slot_bufs[FZND_CONTACT_REPLY_SLOTS][FZND_PULL_REPLY_MAX];
+static uint8_t (*contact_slot_bufs)[FZND_PULL_REPLY_MAX];
 static int contact_reasm_up;
+
+static uint8_t *slot_room(uint8_t **room)
+{
+	if (!*room)
+		*room = malloc(FZND_PULL_REPLY_MAX);
+	return *room;
+}
 
 static uint8_t *slot_of(const struct pull_target *pt)
 {
 	if (loop_pulls && pt >= loop_pulls && pt < loop_pulls + FZND_ROUND_TARGETS_MAX)
-		return pull_slot_bufs[pt - loop_pulls];
+		return slot_room(&pull_slot_bufs[pt - loop_pulls]);
 	if (pt >= &shares_in[0].pt && pt <= &shares_in[FZN_NODE_RECEIVED_MAX - 1u].pt)
-		return share_slot_bufs[(const struct share_target *)(const void *)pt - shares_in];
+		return slot_room(&share_slot_bufs[(const struct share_target *)(const void *)pt - shares_in]);
 	if (pt >= &group_shares_in[0].pt && pt <= &group_shares_in[FZND_GROUP_SHARES_MAX - 1u].pt)
-		return group_share_slot_bufs[(const struct share_target *)(const void *)pt
-		                             - group_shares_in];
+		return slot_room(&group_share_slot_bufs[(const struct share_target *)(const void *)pt
+		                                        - group_shares_in]);
 	return NULL;
 }
 
@@ -18782,6 +18792,10 @@ static fzn_reasm_t *contact_table(void)
 	size_t i;
 
 	if (!contact_reasm_up) {
+		/* THE POOL'S BUFFERS once a contact's host is first asked. */
+		if (!contact_slot_bufs
+		    && !(contact_slot_bufs = calloc(FZND_CONTACT_REPLY_SLOTS, sizeof(*contact_slot_bufs))))
+			return NULL;
 		for (i = 0; i < FZND_CONTACT_REPLY_SLOTS; i++)
 			if (fzn_reasm_slot_init(&contact_slots[i], contact_slot_bufs[i],
 			                        sizeof(contact_slot_bufs[i]))

@@ -91123,6 +91123,9 @@ the group model (sec 625), so it is a piece of work of its own.
 - **Four tables of a group's line heads** (FZN_GROUP_HOSTS_MAX each, 4.7
   MiB) at first use -- each function is handed a group, so none is taken
   while no group exists: 71 -> 52 MiB.
+- **The round's reply slots** (pull, share, group share, contact hosts'
+  pool, 32 KiB each) allocated when their target first opens: a host with
+  no shares or contacts takes none. 52 -> 41 MiB.
 
 **A call of several shows one picture, not each in turn** (fuzzypickles,
 inbox 20261214T0046Z): `gui/call_video` handed every participant's
