@@ -22607,6 +22607,13 @@ SABOTAGES = [
 		"on a phone the machine menu never opens, its four acts out of reach -- sec 1541",
 	),
 	(
+		"call-video-each-in-turn",
+		"gui/call_video.cpp",
+		"\t\tif (!m_showing || f.from == m_shown\n",
+		"\t\tif (1 || f.from == m_shown\n",
+		"in a call of several each participant's picture replaces the last, several times a second -- sec 1024",
+	),
+	(
 		"notes-tables-full-size",
 		"notes/store.c",
 		"\t\tcap = *keys && *room ? 2u * *room : 64u;\n",

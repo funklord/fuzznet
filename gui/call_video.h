@@ -24,6 +24,7 @@
 
 #include <QByteArray>
 #include <QtGlobal>
+#include <QHash>
 #include <QImage>
 #include <QString>
 
@@ -46,6 +47,9 @@ QByteArray fzn_video_encode(const QImage &image, size_t max);
 /* A FRAME MADE A PICTURE AGAIN; null when it is not one. */
 QImage fzn_video_decode(const uint8_t *media, size_t len);
 
+/* A PARTICIPANT SHOWN gives way to another after this long without a picture. */
+#define FZN_CALL_VIDEO_SHOWN_MS 2000
+
 class fzn_call_video {
 public:
 	/* `node_socket`: where the node answers, for `start` to open the
@@ -64,8 +68,16 @@ public:
 	bool running() const;
 	QString trouble() const { return m_trouble; }
 
-	/* Each picture from the other end, as it arrives. */
+	/* THE PICTURE TO SHOW, as it arrives: one participant's -- the one first
+	 * shown, until it sends nothing for FZN_CALL_VIDEO_SHOWN_MS -- so a call
+	 * of several does not show each in turn several times a second
+	 * (fuzzypickles, inbox 20261214T0046Z). */
 	void on_picture(std::function<void(const QImage &)> told) { m_told = told; }
+	/* EVERY PICTURE with whose it is: 0 the caller, a participant its number. */
+	void on_picture_from(std::function<void(uint16_t from, const QImage &)> told) { m_told_from = told; }
+	/* EACH PARTICIPANT'S NEWEST PICTURE, by `from`; and whose `on_picture` shows. */
+	QHash<uint16_t, QImage> pictures() const { return m_pictures; }
+	uint16_t shown() const { return m_shown; }
 	/* EACH PICTURE THIS END SENDS, as its person sees it -- mirrored for a
 	 * front camera, as a mirror is; what is sent is as the camera saw it
 	 * (sec 1491, fuzzypickles' call_video). */
@@ -99,6 +111,11 @@ private:
 	QSocketNotifier *m_notifier = nullptr;
 	fzn_camera_feed *m_camera = nullptr;
 	std::function<void(const QImage &)> m_told, m_own_told;
+	std::function<void(uint16_t, const QImage &)> m_told_from;
+	QHash<uint16_t, QImage> m_pictures;
+	QHash<uint16_t, qint64> m_pictures_at;
+	uint16_t m_shown = 0;
+	bool m_showing = false;
 	QString m_closed_id;
 	bool m_camera_wanted = false;
 	qint64 m_picture_at_ms = -1;

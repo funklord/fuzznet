@@ -154,8 +154,18 @@ void fzn_call_video::poll()
 			continue;
 		m_received++;
 		m_picture_at_ms = QDateTime::currentMSecsSinceEpoch();
-		if (m_told)
-			m_told(picture);
+		m_pictures.insert(f.from, picture);
+		m_pictures_at.insert(f.from, m_picture_at_ms);
+		if (m_told_from)
+			m_told_from(f.from, picture);
+		/* ONE PARTICIPANT SHOWN, until it falls silent. */
+		if (!m_showing || f.from == m_shown
+		    || m_picture_at_ms - m_pictures_at.value(m_shown, 0) > FZN_CALL_VIDEO_SHOWN_MS) {
+			m_showing = true;
+			m_shown = f.from;
+			if (m_told)
+				m_told(picture);
+		}
 	}
 }
 

@@ -93,12 +93,34 @@ int main(int argc, char **argv)
 	              && qGreen(seen.pixel(160, 120)) < 60,
 	      "the other end's picture did not arrive as itself");
 
+	/* A SECOND PARTICIPANT'S PICTURE (fuzzypickles 20261214T0046Z): kept as
+	 * its own and told with whose it is, while the picture shown stays the
+	 * first participant's -- no longer each in turn. */
+	{
+		QImage blue(640, 480, QImage::Format_RGB32);
+		uint16_t from_told = 99;
+		size_t m;
+
+		blue.fill(QColor(20, 20, 220));
+		v.on_picture_from([&from_told](uint16_t from, const QImage &) { from_told = from; });
+		CHECK(v.send_picture(blue), "fixture: a blue picture sent");
+		m = one_message(sv[1], wire, sizeof(wire));
+		wire[13] = 0;
+		wire[14] = 2; /* from participant 2 */
+		CHECK(write(sv[1], wire, m) == (ssize_t)m, "fixture: participant 2's frame");
+		v.poll();
+		CHECK(from_told == 2u && v.pictures().size() == 2 && qBlue(v.pictures().value(2).pixel(160, 120)) > 180
+		              && v.shown() == 0u && qRed(seen.pixel(160, 120)) > 180,
+		      "a second participant's picture replaced the first's, or was not kept as its own");
+		n = m;
+	}
+
 	/* A FRAME ON THE SOUND'S STREAM is not a picture. */
 	wire[12] = 1;
 	seen = QImage();
 	CHECK(write(sv[1], wire, n) == (ssize_t)n, "fixture: a sound frame");
 	v.poll();
-	CHECK(v.frames_received() == 1u && seen.isNull(), "a frame on stream 1 was shown as a picture");
+	CHECK(v.frames_received() == 2u && seen.isNull(), "a frame on stream 1 was shown as a picture");
 
 	/* THE NODE LETS IT GO: said, and stopped. */
 	close(sv[1]);

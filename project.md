@@ -91120,6 +91120,14 @@ the group model (sec 625), so it is a piece of work of its own.
 - **The note-id tables the sync's wraps and the trash purge fill** grow to
   the notes there are too -- they took 8 MiB each at their first round, no
   note held: 79 -> 71 MiB.
+
+**A call of several shows one picture, not each in turn** (fuzzypickles,
+inbox 20261214T0046Z): `gui/call_video` handed every participant's
+picture to the one shown, so it alternated several times a second. It
+keeps each participant's newest (`pictures()`, by `from`), tells every
+picture with whose it is (`on_picture_from`), and `on_picture` shows one
+participant -- the first shown, until it sends nothing for 2 s.
+`call_video_test`; sabotage `call-video-each-in-turn`.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;
