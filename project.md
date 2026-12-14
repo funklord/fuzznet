@@ -91131,6 +91131,14 @@ the group model (sec 625), so it is a piece of work of its own.
 - **A listing's kept order and the move check's walk** grow to the view's
   notes too, and **a group search's asked hosts** are allocated at its
   first ask: 32 -> 26 MiB. What remains is tables under 1 MiB each.
+  Measured at b00b3b69: an idle fuzznetd holds 29 MiB resident.
+
+**Generated code at situc 1.02-002** (situ, inbox 20261214T1329Z): the
+schema gate went stale when 1.02-002 was installed, and all 320 generated
+files were rewritten from it -- the banner, and nested views held to their
+minimum: 119 new bounds refusals where a sub-view was smaller than its
+fixed part. raidcfgd (inbox 20261214T1302Z) confirmed 72f24f40 against
+its hostup-hull-check: a woken machine goes off once let go.
 
 **A call of several shows one picture, not each in turn** (fuzzypickles,
 inbox 20261214T0046Z): `gui/call_video` handed every participant's
