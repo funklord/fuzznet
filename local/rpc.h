@@ -127,10 +127,13 @@ int fzn_rpc_hostup_add(fzn_rpc_t *c, const char *target, const char *tag, uint64
                        uint64_t at_s, uint64_t every_s);
 /* `holder` the 16 hex digits of another host's hold, NULL for this host's. */
 int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, const char *holder);
-/* THE PLAIN SWITCH (sec 1827): `on` holds TARGET with no end of its own;
- * off lets that go and switches it off now if nothing else holds it -- once,
- * never later. FZN_RPC_OK either way; `*held` (NULL for none wanted) how many
- * holds keep it up, 0 for none. */
+/* THE PLAIN SWITCH (sec 1827). `on` is no hold: a request that wakes TARGET
+ * if it is off, once, and keeps it on until it is turned off -- as a machine
+ * a person switched on stays on -- writing nothing `hostup-list` shows.
+ * `off` ends that: off now if nothing holds it, else kept up for the holds,
+ * and hostup's idle time rules it again; never an off kept to fire later.
+ * FZN_RPC_OK either way; `*held` (NULL for none wanted) how many holds keep
+ * it up, 0 for none. */
 int fzn_rpc_hostup_switch(fzn_rpc_t *c, const char *target, int on, size_t *held);
 int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out);
 /* EVERY HOLD, page by page, each to `each`. */

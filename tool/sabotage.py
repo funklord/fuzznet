@@ -22600,6 +22600,13 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"woken-taken-for-by-hand",
+		"node/daemon.c",
+		"\t\t\ton_since = by_hand = 0;\n\t\t}\n",
+		"\t\t}\n",
+		"a machine woken for a hold whose record came after its first pull stays on for good -- sec 1827",
+	),
+	(
 		"switched-on-switched-off",
 		"node/daemon.c",
 		"\tif (on_since)\n\t\treturn;\n\tif (off_now)\n",

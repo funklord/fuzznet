@@ -18,6 +18,9 @@
        says nothing there can wake it, where it was waited on in silence
     h  A, given no --switch-off, is given an idle time: an alarm that it is
        never switched off, cleared when the idle time is taken away
+    k  R started with nothing holding it, then a hold appears whose window
+       began before R started -- its record late: R was woken for it, and
+       once let go switches off when idle
     c  R starts again with `host/idle-off` at its least, 60 s, and its
        `--switch-off=` command a file touched: while held it stays; let go on
        A, it runs the command once the idle time has passed and not before,
@@ -46,7 +49,7 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 760.0
 
 MAC = bytes.fromhex("aabbccddeeff")
 IDLE_S = 60
@@ -357,6 +360,32 @@ def main(argv):
 			polled("a", "list alarm", lambda g: "fzn.hostup.no-switch-off" not in g,
 			       "the alarm stood after the idle time went", 40.0)
 			print("livecheck: h: an idle time with no --switch-off was an alarm, gone with it")
+
+			# k: woken for a hold whose record came late (raidcfgd, inbox
+			# 20261214T0100Z). R starts with nothing holding it -- by hand, so
+			# on -- then a hold appears whose window began before R started:
+			# R was woken for it, and follows its holds; let go, it goes when
+			# idle.
+			if os.path.exists(off):
+				os.unlink(off)
+			# EVERY HOLD OF A'S let go first: g's still stands.
+			for row in said("a", "list hostup").split()[4:]:
+				said("a", "remove hostup backup %s" % row.split(",")[2])
+			began = int(time.time())
+			up("r", "r3", extra=r_extra)
+			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			time.sleep(15.0)
+			expect(socks["a"], "a", "add hostup backup late 3600 at=%d" % (began - 5), "ok")
+			polled("r", "get hostup self", lambda g: g.startswith("ok held "), "the late hold never reached R", 70.0)
+			expect(socks["a"], "a", "remove hostup backup late", "ok")
+			polled("r", "get hostup self", lambda g: g.startswith("ok idle"), "its release never reached R", 70.0)
+			freed = time.monotonic()
+			while not os.path.exists(off):
+				if time.monotonic() - freed > IDLE_S + 60.0:
+					raise failed("k: R woken for a hold that came late stayed on when let go")
+				time.sleep(0.5)
+			print("livecheck: k: woken for a hold that came late, R followed it and went %.0f s after "
+			      "it was let go" % (time.monotonic() - freed))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

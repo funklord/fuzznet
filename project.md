@@ -91157,6 +91157,18 @@ annoying."
   so a shutdown script calling it is never stopped by it; fuzznet never
   stands in the way of a person's own shutdown.
 
+**A machine woken for a hold is not one switched on by hand** (raidcfgd,
+inbox 20261214T0100Z, on hull): its hold's record can come after the
+first pull, which then found no hold and judged it switched on by a
+person -- and it stayed on when the hold was let go. The verdict now
+yields to a hold that began before this start, whenever its record
+arrives; a hold made since does not undo a person's switching on, nor is
+an `on` undone. `live_hostup` phase k: R started free, then a hold whose
+window began before its start; let go, R switches off when idle.
+Sabotage `woken-taken-for-by-hand`. fuzzypickles (inbox 20261214T0011Z)
+found `fzn_rpc_hostup_switch`'s comment still describing on as a hold; it
+says what on is now.
+
 **Rejected, in the order they were tried:**
 - `on` as a hold with no end: a machine its person switched off normally
   would be woken again by it, and the hold blocked nothing fuzznet did not

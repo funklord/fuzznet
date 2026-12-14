@@ -8295,6 +8295,25 @@ static void hostup_wake(uint64_t now)
  * it is another (`--fuzznet-store`). */
 static const char *state_core_dir, *state_bulk_dir;
 
+/* A HOLD THAT BEGAN BEFORE THIS START stands on this machine: it was woken
+ * for it, not switched on by a person (sec 1827). */
+struct woken_for {
+	uint64_t started, now;
+	int found;
+};
+
+static void woken_for_one(void *ctx, const fzn_node_hostup_hold_t *h)
+{
+	struct woken_for *w = ctx;
+	uint64_t until = 0;
+
+	if (w->found || !node_hostup.self || memcmp(h->target, node_hostup.self, FZN_NODE_HOSTUP_ID_LEN) != 0
+	    || !fzn_node_hostup_hold_stands(h, w->now, &until, NULL))
+		return;
+	/* THIS WINDOW'S START, before this host started. */
+	w->found = until >= h->for_ms && until - h->for_ms <= w->started;
+}
+
 /* WHEN THIS HOST LAST STOPPED (sec 1827), ms, kept in its store: written as
  * the daemon stops and as it runs --switch-off, read once at start. An `on`
  * made since then woke it or came while it ran; one before it did not. */
@@ -8348,7 +8367,7 @@ static void hostup_idle(uint64_t now)
 	fzn_setting_rank_t rank;
 	fzn_node_hostup_state_t st;
 	uint64_t idle_s = 0, off_at = 0, on_at = 0, last_off = 0;
-	static uint64_t off_done_at, off_unable_at, on_since;
+	static uint64_t off_done_at, off_unable_at, on_since, by_hand;
 	static int on_decided;
 	int status, off_asked, off_now;
 
@@ -8398,7 +8417,20 @@ static void hostup_idle(uint64_t now)
 	if (node_idle.caught_up && !on_decided) {
 		on_decided = 1;
 		if (!st.holding && on_at <= last_off)
-			on_since = node_idle.started;
+			on_since = by_hand = node_idle.started;
+	}
+	/* WOKEN FOR A HOLD after all: the hold's record came after the first
+	 * pull, and a machine woken for it was taken for one a person switched
+	 * on, and stayed on when let go (raidcfgd, inbox 20261214T0100Z). A
+	 * hold that began before this start says it was woken; one made since
+	 * does not undo a person's switching on, nor is an `on` undone. */
+	if (by_hand && on_since == by_hand && st.holding) {
+		struct woken_for w = { node_idle.started, now, 0 };
+
+		if (fzn_node_hostup_each(&node_hostup, woken_for_one, &w) && w.found) {
+			say(FZN_ENTRY_NOTE, "node/hostup", "woken for a hold, not switched on by hand: its holds rule it");
+			on_since = by_hand = 0;
+		}
 	}
 	if (node_idle.caught_up && on_at > last_off && on_at > on_since)
 		on_since = on_at;
