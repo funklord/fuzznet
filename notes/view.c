@@ -5,6 +5,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ROOM FOR `need` ROWS of `size` in `*table`, grown to it (sec 1826): a view of
+ * no notes takes none. 0 without memory. */
+static int rows_for(void *table, size_t *cap, size_t need, size_t size)
+{
+	void **t = (void **)table, *more;
+
+	if (need <= *cap && *t)
+		return 1;
+	if (!(more = realloc(*t, (need ? need : 1u) * size)))
+		return 0;
+	*t = more;
+	*cap = need ? need : 1u;
+	return 1;
+}
+
 fzn_notes_err_t fzn_notes_view_load(const fzn_notes_store_t *store, fzn_notes_view_t *view)
 {
 	/* GROWN TO THE NOTES THERE ARE (sec 1826): none held, a few hundred bytes. */
@@ -174,10 +189,12 @@ static int claim_cmp(const void *a, const void *b)
 size_t fzn_notes_contested(const fzn_notes_view_t *view, uint8_t (*out)[FZN_TREE_ID_LEN],
                            size_t cap)
 {
-	static const fzn_tree_node_t *claims[FZN_NOTES_MAX];
+	/* GROWN TO THE VIEW'S NOTES (sec 1826). */
+	static const fzn_tree_node_t **claims;
+	static size_t claims_cap;
 	size_t found = 0, i, end;
 
-	if (!view)
+	if (!view || !rows_for(&claims, &claims_cap, view->count, sizeof(*claims)))
 		return 0;
 	for (i = 0; i < view->count; i++)
 		claims[i] = &view->nodes[i];

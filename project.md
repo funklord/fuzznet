@@ -91126,6 +91126,8 @@ the group model (sec 625), so it is a piece of work of its own.
 - **The round's reply slots** (pull, share, group share, contact hosts'
   pool, 32 KiB each) allocated when their target first opens: a host with
   no shares or contacts takes none. 52 -> 41 MiB.
+- **The views' sorting tables** -- a share's reach, a sharer's roots, the
+  disputes -- grow to the view's notes rather than FZN_NOTES_MAX.
 
 **A call of several shows one picture, not each in turn** (fuzzypickles,
 inbox 20261214T0046Z): `gui/call_video` handed every participant's

@@ -10,6 +10,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ROOM FOR `need` ROWS of `size` in `*table`, grown to it (sec 1826): a view of
+ * no notes takes none. 0 without memory. */
+static int rows_for(void *table, size_t *cap, size_t need, size_t size)
+{
+	void **t = (void **)table, *more;
+
+	if (need <= *cap && *t)
+		return 1;
+	if (!(more = realloc(*t, (need ? need : 1u) * size)))
+		return 0;
+	*t = more;
+	*cap = need ? need : 1u;
+	return 1;
+}
+
 /* Sixteen bytes, as this tree's other derivation labels are. */
 static const char SHARE_LABEL[16] = "fuzznet-share-v1";
 
@@ -348,13 +363,18 @@ size_t fzn_notes_share_reach(const fzn_notes_view_t *view,
                              const uint8_t (*seeds)[FZN_TREE_ID_LEN], size_t seed_count,
                              uint8_t (*out)[FZN_TREE_ID_LEN], size_t cap)
 {
-	static const fzn_tree_node_t *under[FZN_NOTES_MAX], *named[FZN_NOTES_MAX];
-	static uint8_t seen[FZN_NOTES_MAX];
+	/* GROWN TO THE VIEW'S NOTES (sec 1826). */
+	static const fzn_tree_node_t **under, **named;
+	static uint8_t *seen;
+	static size_t under_cap, named_cap, seen_cap;
 	size_t n = 0, i, j, k, at, held;
 
 	if (!view || !seeds || !out)
 		return 0;
 	held = view->count;
+	if (!rows_for(&under, &under_cap, held, sizeof(*under)) || !rows_for(&named, &named_cap, held, sizeof(*named))
+	    || !rows_for(&seen, &seen_cap, held, sizeof(*seen)))
+		return 0;
 	for (i = 0; i < seed_count && n < cap; i++) {
 		int have = 0;
 
