@@ -22607,6 +22607,13 @@ SABOTAGES = [
 		"on a phone the machine menu never opens, its four acts out of reach -- sec 1541",
 	),
 	(
+		"root-members-one-pass",
+		"chain/root_log.c",
+		"\tmemset(st->add_ok, 0, set->used);\n\twhile (changed) {\n",
+		"\tmemset(st->add_ok, 0, set->used);\n\tif (changed) {\n",
+		"a root added by a root added later in the record order is no member: the set depends on arrival order -- sec 1829",
+	),
+	(
 		"removed-root-cannot-answer",
 		"node/roots.c",
 		"\t\tif (remove && roots->key_held && fzn_root_view_member(&roots->view, roots->key)) {\n",

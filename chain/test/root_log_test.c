@@ -176,6 +176,83 @@ static int counts_act(const fzn_root_set_t *set, acts_stub_t *log, uint8_t root,
 	return fzn_root_set_counts(set, log ? ACTS_OF(log) : NULL, k, act);
 }
 
+/* EVERY ORDER OF EVERY SMALL SET OF CHANGES judges alike (sec 1829's
+ * order-independence): the rule is "judged from the records held, never from
+ * arrival order", and the trust model takes it as given. Four keys, every
+ * sequence of up to three distinct adds and removals (no cut: none of a
+ * removed root's acts stands), and each sequence admitted in all its orders;
+ * which keys stand and which are members must not move with the order. */
+static void test_every_order(void)
+{
+	enum { RECS = 3, KEYS = 4 };
+	static acts_stub_t log;
+	static fzn_root_change_t changes[RECS];
+	static const uint8_t perms[6][3] = {
+		{ 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 }
+	};
+	struct op { uint8_t remove, signer, subject; } alphabet[32];
+	uint8_t recs[RECS][FZN_ROOT_REMOVE_LEN], rid[FZN_ROOT_ACT_ID_LEN], genesis[FZN_PUBKEY_LEN];
+	size_t lens[RECS], n_alpha = 0, a0, a1, a2, sets = 0, moved = 0, added = 0, fell = 0;
+	uint8_t s, u, r;
+
+	key(genesis, 1);
+	memset(&log, 0, sizeof(log));
+	for (r = 0; r < 2u; r++)
+		for (s = 1; s <= KEYS; s++)
+			for (u = r ? 1 : 2; u <= KEYS; u++) /* a removal may name the genesis */
+				if (s != u) {
+					alphabet[n_alpha].remove = r;
+					alphabet[n_alpha].signer = s;
+					alphabet[n_alpha++].subject = u;
+				}
+	for (a0 = 0; a0 < n_alpha; a0++)
+		for (a1 = a0 + 1u; a1 < n_alpha; a1++)
+			for (a2 = a1 + 1u; a2 < n_alpha; a2++) {
+				const size_t pick[RECS] = { a0, a1, a2 };
+				int first[KEYS + 1][2], same = 1;
+				size_t o, i;
+
+				for (i = 0; i < RECS; i++)
+					lens[i] = change(recs[i], rid, alphabet[pick[i]].remove,
+					                 alphabet[pick[i]].signer, alphabet[pick[i]].subject, NULL);
+				for (o = 0; o < 6u; o++) {
+					fzn_root_set_t set;
+					uint8_t k[FZN_PUBKEY_LEN];
+
+					if (fzn_root_set_init(&set, genesis, changes, RECS) != FZN_ROOT_LOG_OK) {
+						same = 0;
+						break;
+					}
+					for (i = 0; i < RECS; i++)
+						(void)fzn_root_set_admit(&set, recs[perms[o][i]], lens[perms[o][i]], &SIGN,
+						                         &HASH);
+					for (u = 1; u <= KEYS; u++) {
+						int st, mem;
+
+						key(k, u);
+						st = stands_key(&set, &log, u);
+						mem = fzn_root_set_member(&set, ACTS_OF(&log), k);
+						if (!o) {
+							first[u][0] = st;
+							first[u][1] = mem;
+						} else if (first[u][0] != st || first[u][1] != mem) {
+							same = 0;
+						}
+					}
+				}
+				sets++;
+				moved += !same;
+				/* AND THE SETS SAY SOMETHING: some add a standing root, some
+				 * remove the genesis -- or a zero above would be silence. */
+				added += first[2][0] || first[3][0] || first[4][0];
+				fell += !first[1][0];
+			}
+	CHECK(sets == 1330u && moved == 0u, "%zu of %zu sets of changes judged differently by order", moved,
+	      sets);
+	CHECK(added > 100u && fell > 10u, "the sets were not varied: %zu added a root, %zu removed the genesis",
+	      added, fell);
+}
+
 /* THE THEFT, told in the order it happens and judged from the records.
  *
  * Genesis root 1 adds root 2 and grants act 10. A thief holding root 1's key
@@ -564,6 +641,7 @@ static void test_the_estates_retention(void)
 int main(void)
 {
 	test_the_theft();
+	test_every_order();
 	test_mutual_removal();
 	test_the_set_refuses();
 	test_the_estates_k();

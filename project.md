@@ -91496,7 +91496,16 @@ What is chosen is the holder's (sec 1829's decisions); the model's role is
 the table. Not modelled: the drawer key itself stolen, a thief who waits
 for the owner to leave, more than one thief.
 
-**Not yet:** delivery order (order-independence as an invariant), the full
+**Order-independence, checked in the C library, not the model.** The model
+takes "judged from the records held, never from arrival order" (sec 405)
+as given; `root_log_test`'s `test_every_order` now holds the real root set
+to it: four keys, every set of three distinct adds and removals (a removal
+may name the genesis; no cut), each admitted in all six orders -- 1330 sets,
+none judged differently, 397 of them adding a root and 63 removing the
+genesis. Sabotage `root-members-one-pass` (membership grown one pass, not
+to its fixed point) moves 93 of them.
+
+**Not yet:** delivery order of more than the root set's records, the full
 interleavings of theft, forks (thief acts after its cut; two heads under one id), the estate named
 by an id rather than the genesis key, standing by the set log rather than
 ancestry, sampled runs at large n for cost curves, and the check that
