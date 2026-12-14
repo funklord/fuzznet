@@ -4,6 +4,7 @@
 
 #include "../constant_time/constant_time.h"
 #include "../wire/bytes.h"
+#include "../node/scratch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -174,8 +175,12 @@ fzn_notes_err_t fzn_notes_claims_all(const fzn_notes_store_t *store, uint8_t (**
 		size_t cap;
 		void *more;
 
-		if (*keys && store->ops->list(store->ops->ctx, FZN_PERSIST_NOTE, (uint8_t *)*keys, *room, count))
+		if (*keys && store->ops->list(store->ops->ctx, FZN_PERSIST_NOTE, (uint8_t *)*keys, *room, count)) {
+			/* SCRATCH, given back idle (sec 1828): each caller lists
+			 * into it before it reads. */
+			fzn_scratch_used((void **)keys, room);
 			return FZN_NOTES_OK;
+		}
 		*count = 0;
 		if (*keys && *room >= FZN_NOTES_MAX)
 			return FZN_NOTES_ERR_BACKEND;

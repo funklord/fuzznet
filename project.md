@@ -91312,9 +91312,10 @@ search.c, messages.c and daemon.c (every site loads before it reads --
 checked site by site). Then **the line heads** (four tables of 4.7 MiB)
 and **a group search's asked hosts** in daemon.c, each filled before it is
 read; `live_groups` and `live_group_hosts` pass with every table freed at
-nearly every pass. The note claim tables and the group log's bytes are the
-same shape; the notes library's test links do not yet take
-`node/scratch.o`.
+nearly every pass. Then **the note claim tables**, marked inside
+`fzn_notes_claims_all`, which lists into them before every read -- one
+place for its six callers; the notes tests now link `node/scratch.o`.
+`live_many_notes` passes with every table freed at nearly every pass.
 
 **Rejected:** a per-subsystem "close when idle" in each module -- the same
 clock written six times; and an LRU under a memory ceiling -- a ceiling is a

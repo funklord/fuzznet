@@ -2815,7 +2815,7 @@ $(BUILD_DIR)/node/test/shelf_test: $(BUILD_DIR)/node/test/shelf_test.o \
 # notes/store keeps note claims in persist/ and notes/view reads them as a
 # tree. sec 425.
 $(BUILD_DIR)/notes/test/notes_store_test: $(BUILD_DIR)/notes/test/notes_store_test.o \
-                                          $(BUILD_DIR)/notes/store.o \
+                                          $(BUILD_DIR)/notes/store.o $(BUILD_DIR)/node/scratch.o \
                                           $(BUILD_DIR)/notes/view.o \
                                           $(BUILD_DIR)/notes/author.o \
                                           $(BUILD_DIR)/notes/purge.o \
@@ -2850,7 +2850,7 @@ $(BUILD_DIR)/notes/test/notes_sync_test: $(BUILD_DIR)/notes/test/notes_sync_test
                                          $(BUILD_DIR)/notes/share.o \
                                          $(BUILD_DIR)/notes/received.o \
                                          $(BUILD_DIR)/chain/service.o \
-                                         $(BUILD_DIR)/notes/store.o \
+                                         $(BUILD_DIR)/notes/store.o $(BUILD_DIR)/node/scratch.o \
                                          $(BUILD_DIR)/notes/view.o \
                                          $(BUILD_DIR)/notes/author.o \
                                          $(BUILD_DIR)/notes/purge.o \
@@ -2872,7 +2872,7 @@ $(BUILD_DIR)/notes/test/notes_sync_fuzz: $(BUILD_DIR)/notes/test/notes_sync_fuzz
                                    $(BUILD_DIR)/notes/share.o \
                                    $(BUILD_DIR)/notes/received.o \
                                    $(BUILD_DIR)/chain/service.o \
-                                   $(BUILD_DIR)/notes/store.o \
+                                   $(BUILD_DIR)/notes/store.o $(BUILD_DIR)/node/scratch.o \
                                    $(BUILD_DIR)/notes/view.o \
                                    $(BUILD_DIR)/notes/author.o \
                                    $(BUILD_DIR)/notes/purge.o \
