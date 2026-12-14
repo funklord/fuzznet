@@ -22607,6 +22607,13 @@ SABOTAGES = [
 		"on a phone the machine menu never opens, its four acts out of reach -- sec 1541",
 	),
 	(
+		"estate-wake-not-filed",
+		"node/hostup.c",
+		"\treturn switch_request(n, FZN_NODE_HOSTUP_WOKE_LIST, target);\n",
+		"\treturn n && target ? FZN_NODE_HOSTUP_OK : FZN_NODE_HOSTUP_MALFORMED;\n",
+		"a machine the estate woke, its hold let go before it read it, is taken as switched on by hand and stays on -- sec 1827",
+	),
+	(
 		"woken-taken-for-by-hand",
 		"node/daemon.c",
 		"\t\t\ton_since = by_hand = 0;\n\t\t}\n",

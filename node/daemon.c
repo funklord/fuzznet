@@ -4332,6 +4332,7 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 			      { "list/hostup/", "hostup" },
 			      { "list/hostoff/", "hostup" },
 			      { "list/hoston/", "hostup" },
+			      { "list/hostwoke/", "hostup" },
 			      { "list/named/", "named" } };
 		size_t k;
 
@@ -8164,6 +8165,7 @@ static struct hostup_woken {
 	uint64_t sent_ms;
 	uint64_t first_ms; /* when this silence's first wake went, 0 while heard */
 	int no_way;        /* no `host/wake` this host can use: nothing here wakes it */
+	uint64_t filed_ms; /* when a wake to it was last filed, sec 1827 */
 } *hostup_sent;
 static size_t n_hostup_sent, hostup_sent_cap;
 
@@ -8269,6 +8271,13 @@ static void hostup_wake(uint64_t now)
 		w->sent_ms = now;
 		if (!w->first_ms)
 			w->first_ms = now;
+		/* THE FIRST WAKE SINCE IT WAS LAST HEARD, filed (sec 1827): the
+		 * target learns it was woken by the estate, though the hold that
+		 * asked it be let go before it could read it. */
+		if (heard_us / 1000u >= w->filed_ms) {
+			w->filed_ms = now;
+			(void)fzn_node_hostup_woke(&node_hostup, held.ids[i]);
+		}
 		hex_of(held.ids[i], FZN_NODE_HOSTUP_ID_LEN, hex);
 		if (how.kind == FZN_WAKE_LAN) {
 			const int sent = fzn_wake_send_lan(&how);
@@ -8317,7 +8326,7 @@ static void woken_for_one(void *ctx, const fzn_node_hostup_hold_t *h)
 /* WHEN THIS HOST LAST STOPPED (sec 1827), ms, kept in its store: written as
  * the daemon stops and as it runs --switch-off, read once at start. An `on`
  * made since then woke it or came while it ran; one before it did not. */
-static uint64_t hostup_stopped_ms;
+static uint64_t hostup_stopped_ms, hostup_stopped_next_ms;
 static int hostup_stopped_read;
 
 static void hostup_stopped_path(char *out, size_t cap)
@@ -8335,12 +8344,18 @@ static void hostup_stopped_load(void)
 	hostup_stopped_path(path, sizeof(path));
 	if (!path[0] || !(f = fopen(path, "r")))
 		return;
-	if (fgets(text, sizeof(text), f))
-		hostup_stopped_ms = strtoull(text, NULL, 10);
+	if (fgets(text, sizeof(text), f)) {
+		char *rest = NULL;
+
+		hostup_stopped_ms = strtoull(text, &rest, 10);
+		/* AND WHEN ITS CLOCK WAS SET TO WAKE IT, where it was. */
+		if (rest && *rest == ' ')
+			hostup_stopped_next_ms = strtoull(rest + 1, NULL, 10);
+	}
 	fclose(f);
 }
 
-static void hostup_stopped_save(uint64_t now)
+static void hostup_stopped_save(uint64_t now, uint64_t next)
 {
 	char path[4200], fresh[4300];
 	FILE *f;
@@ -8349,7 +8364,7 @@ static void hostup_stopped_save(uint64_t now)
 	if (!path[0] || !now || snprintf(fresh, sizeof(fresh), "%s.new", path) >= (int)sizeof(fresh)
 	    || !(f = fopen(fresh, "w")))
 		return;
-	(void)fprintf(f, "%llu\n", (unsigned long long)now);
+	(void)fprintf(f, "%llu %llu\n", (unsigned long long)now, (unsigned long long)next);
 	if (fclose(f) == 0)
 		(void)rename(fresh, path);
 }
@@ -8369,7 +8384,8 @@ static void hostup_idle(uint64_t now)
 	uint64_t idle_s = 0, off_at = 0, on_at = 0, last_off = 0;
 	static uint64_t off_done_at, off_unable_at, on_since, by_hand;
 	static int on_decided;
-	int status, off_asked, off_now;
+	int status, off_asked, off_now, woken;
+	uint64_t woke_at;
 
 	if (switch_off_pid > 0 && waitpid(switch_off_pid, &status, WNOHANG) == switch_off_pid) {
 		say(FZN_ENTRY_NOTE, "node/hostup", "--switch-off ended %s %d",
@@ -8414,10 +8430,27 @@ static void hostup_idle(uint64_t now)
 	 * stopped, a person switched it on outside fuzznet. An `on` made since
 	 * it last stopped -- the one that woke it, or one while it ran -- the
 	 * same. An `off` after either ends it, and hostup rules again. */
+	/* WOKEN, not switched on by hand: the estate filed a wake since it last
+	 * stopped, or it started near the time its own clock was set for. */
+	woke_at = fzn_node_hostup_woken(&node_hostup, node_hostup.self);
+	woken = woke_at > last_off
+	        || (hostup_stopped_next_ms && node_idle.started + 600000u >= hostup_stopped_next_ms
+	            && node_idle.started <= hostup_stopped_next_ms + 900000u);
+	if (by_hand && on_since == by_hand && woken) {
+		say(FZN_ENTRY_NOTE, "node/hostup", "woken by the estate, not switched on by hand: its holds rule it");
+		on_since = by_hand = 0;
+	}
 	if (node_idle.caught_up && !on_decided) {
 		on_decided = 1;
-		if (!st.holding && on_at <= last_off)
+		if (!st.holding && on_at <= last_off && !woken)
 			on_since = by_hand = node_idle.started;
+		/* WHAT IT DECIDED FROM, for a machine that stays on unexpectedly
+		 * (raidcfgd, inbox 20261214T0404Z, not reproduced here). */
+		say(FZN_ENTRY_DEBUG, "node/hostup",
+		    "caught up: %s; %zu hold(s), on %llu, woken %llu, last off %llu, started %llu",
+		    on_since ? "switched on by hand" : "held, woken or turned on", st.holding,
+		    (unsigned long long)on_at, (unsigned long long)woke_at, (unsigned long long)last_off,
+		    (unsigned long long)node_idle.started);
 	}
 	/* WOKEN FOR A HOLD after all: the hold's record came after the first
 	 * pull, and a machine woken for it was taken for one a person switched
@@ -8486,7 +8519,7 @@ static void hostup_idle(uint64_t now)
 	else
 		say(FZN_ENTRY_NOTE, "node/hostup", "nothing has held this host for %llu s: switching it off",
 		    (unsigned long long)idle_s);
-	hostup_stopped_save(now);
+	hostup_stopped_save(now, st.next != UINT64_MAX ? st.next : 0u);
 	switch_off_ran_ms = now;
 	switch_off_pid = fork();
 	if (switch_off_pid == 0) {
@@ -33181,7 +33214,7 @@ static int stop_serving(int lfd, const char *sock_path, int ufd)
 	flush_held();
 	/* WHEN IT STOPPED, for the switch (sec 1827). */
 	if (node_records.now_ms)
-		hostup_stopped_save(node_records.now_ms());
+		hostup_stopped_save(node_records.now_ms(), 0u);
 	say(FZN_ENTRY_NOTE, "node", "stopping, as asked");
 	if (verify_memo_path[0] && verify_memo.added != verify_memo.added_saved)
 		(void)fzn_verify_memo_save(&verify_memo, verify_memo_path);

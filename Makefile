@@ -9108,7 +9108,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_identify.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 600 python3 tool/live_keep.py $(BUILD_DIR)/faults/fuzznetd
 	@# HOLDS, sec 1815: the faults build, so a silent target is found in 5 s.
-	@timeout 900 python3 tool/live_hostup.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 1100 python3 tool/live_hostup.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY ALARM CHECK ON AND OFF through its refusal point, sec 1823.

@@ -91178,6 +91178,29 @@ request, which a phone's long press never sends (fuzzypickles, inbox
 held 600 ms without moving opens it on the row pressed, as the
 conversation's lines do (sec 1541). Sabotage `estate-tree-no-held-press`.
 
+**Woken by the estate, though it never saw the hold** (raidcfgd, inbox
+20261214T0404Z, on hull at 6ab5c230): the held machine's daemon starts
+minutes after the power-on and the hold is let go meanwhile, so the
+machine never sees it, takes itself for one switched on by hand, and
+stays on. A wake is filed now -- `hostwoke`, `TARGET.HOLDER` valued when
+-- each time one goes to a target heard since the last filed, and never
+taken back with the hold. A machine whose newest filed wake is newer than
+its last stop was woken by the estate; so is one that starts near the
+time its own clock was set for (written beside `hostup-stopped` at
+switch-off). Either way its holds and idle time rule it. A debug line
+says what a machine decided at its catch-up and from what.
+- **Measured both ways**: `live_hostup` phase l -- A wakes R for a hold
+  and files the wake, the hold goes before R starts -- passes with it, R
+  off 61 s after starting, and fails without it (the code before, and
+  sabotage `estate-wake-not-filed`, which cuts the filing).
+- **On the way, two wrong turns, recorded so they are not taken again**:
+  the phase's first failures were the test's own, a wake packet left from
+  phase b read as this phase's (it drains the socket now); and sabotage
+  that removed one of two reads of the record survived, the other read
+  covering for it -- which looked like proof the record was not needed
+  until the code without it failed. Counting a records reconcile as a
+  root's catch-up was written and withdrawn: no run needed it.
+
 **Rejected, in the order they were tried:**
 - `on` as a hold with no end: a machine its person switched off normally
   would be woken again by it, and the hold blocked nothing fuzznet did not

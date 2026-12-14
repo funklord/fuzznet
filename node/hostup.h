@@ -47,6 +47,11 @@
  * stopped was switched on outside fuzznet, and is on in this sense too. */
 #define FZN_NODE_HOSTUP_ON_LIST "hoston"
 #define FZN_NODE_HOSTUP_OFF_LIST "hostoff"
+/* WOKEN BY THE ESTATE: a host that sends a wake files it here, `TARGET.HOLDER`
+ * valued when; never taken back with the hold that asked it, so a machine
+ * whose hold was let go before it could read it still knows it was woken,
+ * not switched on by a person (raidcfgd, inbox 20261214T0404Z). */
+#define FZN_NODE_HOSTUP_WOKE_LIST "hostwoke"
 /* A HOST IN A HOLD'S KEY: the first bytes of its key, as sixteen hex digits. */
 #define FZN_NODE_HOSTUP_ID_LEN 8u
 /* A TAG, a-z 0-9 `_` `-`: what the hold is for -- backup, maintenance. */
@@ -131,6 +136,9 @@ int fzn_node_hostup_of(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE
 fzn_node_hostup_err_t fzn_node_hostup_on(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
 fzn_node_hostup_err_t fzn_node_hostup_off(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
 uint64_t fzn_node_hostup_switched(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], int on);
+/* A WAKE SENT to `target`, filed now; and the newest filed for it, ms, 0 none. */
+fzn_node_hostup_err_t fzn_node_hostup_woke(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
+uint64_t fzn_node_hostup_woken(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
 
 /* A TARGET IS SILENT when not heard from for this long: past a few rounds, so
  * a host up and answering is not woken for one round's delay. */

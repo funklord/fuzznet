@@ -645,10 +645,26 @@ static void switch_one(void *ctx, const fzn_node_list_member_t *m)
 		f->newest = at;
 }
 
+static uint64_t newest_in(const fzn_node_hostup_t *n, const char *list, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
+
+fzn_node_hostup_err_t fzn_node_hostup_woke(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+{
+	return switch_request(n, FZN_NODE_HOSTUP_WOKE_LIST, target);
+}
+
+uint64_t fzn_node_hostup_woken(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+{
+	return newest_in(n, FZN_NODE_HOSTUP_WOKE_LIST, target);
+}
+
 uint64_t fzn_node_hostup_switched(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], int on)
 {
+	return newest_in(n, on ? FZN_NODE_HOSTUP_ON_LIST : FZN_NODE_HOSTUP_OFF_LIST, target);
+}
+
+static uint64_t newest_in(const fzn_node_hostup_t *n, const char *list, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+{
 	struct switch_find f;
-	const char *list = on ? FZN_NODE_HOSTUP_ON_LIST : FZN_NODE_HOSTUP_OFF_LIST;
 
 	if (!n || !n->records || !target)
 		return 0;

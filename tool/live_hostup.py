@@ -21,6 +21,9 @@
     k  R started with nothing holding it, then a hold appears whose window
        began before R started -- its record late: R was woken for it, and
        once let go switches off when idle
+    l  A wakes R for a hold and files the wake; the hold goes before R
+       starts: R, woken by the estate though it never saw the hold,
+       switches off when idle
     c  R starts again with `host/idle-off` at its least, 60 s, and its
        `--switch-off=` command a file touched: while held it stays; let go on
        A, it runs the command once the idle time has passed and not before,
@@ -49,7 +52,7 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 760.0
+live_trim.DEADLINE = time.monotonic() + 1020.0
 
 MAC = bytes.fromhex("aabbccddeeff")
 IDLE_S = 60
@@ -386,6 +389,56 @@ def main(argv):
 				time.sleep(0.5)
 			print("livecheck: k: woken for a hold that came late, R followed it and went %.0f s after "
 			      "it was let go" % (time.monotonic() - freed))
+
+			# l: woken for a hold let go before R could read it (raidcfgd, inbox
+			# 20261214T0404Z): A wakes R and files the wake; the hold goes before
+			# R starts. R never sees a hold, yet was woken by the estate, not by
+			# hand: once idle, it switches off.
+			expect(socks["r"], "r", "set setting host host/wake lan aa:bb:cc:dd:ee:ff 127.0.0.1:%d"
+			       % catch.getsockname()[1], "ok")
+			polled("a", "get setting host=%s host/wake" % r_full, lambda g: g.startswith("ok ") and " lan%20" in g,
+			       "R's host/wake never reached A", 60.0)
+			if os.path.exists(off):
+				os.unlink(off)
+			started["r"].stop()
+			# PACKETS LEFT FROM EARLIER PHASES drained first: one queued since
+			# b was read here as this phase's wake, the hold let go before any.
+			catch.setblocking(False)
+			try:
+				while True:
+					catch.recv(256)
+			except (BlockingIOError, OSError):
+				pass
+			catch.settimeout(1.0)
+			expect(socks["a"], "a", "add hostup backup lone 600", "ok")
+			packet = b""
+			until = time.monotonic() + 40.0
+			while time.monotonic() < until and packet != b"\xff" * 6 + MAC * 16:
+				try:
+					packet = catch.recv(256)
+				except socket.timeout:
+					pass
+			if packet != b"\xff" * 6 + MAC * 16:
+				raise failed("l: A sent R no wake")
+			time.sleep(3.0)
+			expect(socks["a"], "a", "remove hostup backup lone", "ok")
+			up("r", "r4", extra=r_extra)
+			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			freed = time.monotonic()
+			while not os.path.exists(off):
+				if time.monotonic() - freed > IDLE_S + 150.0:
+					# WHAT R SAID OF ITS HOLDS AND ROUNDS, for why.
+					lines = []
+					for root, _, files in os.walk(os.path.join(scratch, "log-r4")):
+						for name in files:
+							with open(os.path.join(root, name), errors="replace") as f:
+								lines += [l.strip()[-160:] for l in f
+								          if re.search(r"hostup|caught|woken|round|pull", l)]
+					raise failed("l: R woken by the estate, its hold gone before it read it, stayed on; "
+					             "R said: %s" % " | ".join(lines[-12:]))
+				time.sleep(0.5)
+			print("livecheck: l: woken by the estate for a hold let go before it read it, R went %.0f s "
+			      "after it started" % (time.monotonic() - freed))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

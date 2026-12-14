@@ -286,7 +286,8 @@ size_t fzn_node_records_defaults(fzn_retain_rule_t *out, size_t room)
 {
 	static const char *const RULES[] = { FZN_NODE_RECORDS_DEFAULT_RULE, FZN_NODE_RECORDS_DEFAULT_HOSTUP,
 		                             FZN_NODE_RECORDS_DEFAULT_ALARM, FZN_NODE_RECORDS_DEFAULT_SEEN,
-		                             FZN_NODE_RECORDS_DEFAULT_HOSTOFF, FZN_NODE_RECORDS_DEFAULT_HOSTON };
+		                             FZN_NODE_RECORDS_DEFAULT_HOSTOFF, FZN_NODE_RECORDS_DEFAULT_HOSTON,
+		                             FZN_NODE_RECORDS_DEFAULT_HOSTWOKE };
 	size_t i, n = 0;
 
 	if (!out)
