@@ -24038,14 +24038,14 @@ SABOTAGES = [
 	(
 		"search-with-group-asks-contacts-alone",
 		"node/search.c",
-		"\t\tif (!self || memcmp(g.members[i], self, FZN_PUBKEY_LEN) != 0)\n\t\t\tn += s->ask_hosts(",
-		"\t\tif ((!self || memcmp(g.members[i], self, FZN_PUBKEY_LEN) != 0)\n\t\t    && fzn_node_search_is_contact(s, g.members[i]))\n\t\t\tn += s->ask_hosts(",
+		"\t\tif (!self || memcmp(g->members[i], self, FZN_PUBKEY_LEN) != 0)\n\t\t\tn += s->ask_hosts(",
+		"\t\tif ((!self || memcmp(g->members[i], self, FZN_PUBKEY_LEN) != 0)\n\t\t    && fzn_node_search_is_contact(s, g->members[i]))\n\t\t\tn += s->ask_hosts(",
 		"a search with a group asks only its members who are contacts, as before sec 1406",
 	),
 	(
 		"search-with-group-asks-this-user",
 		"node/search.c",
-		"\t\tif (!self || memcmp(g.members[i], self, FZN_PUBKEY_LEN) != 0)\n\t\t\tn += s->ask_hosts(",
+		"\t\tif (!self || memcmp(g->members[i], self, FZN_PUBKEY_LEN) != 0)\n\t\t\tn += s->ask_hosts(",
 		"\t\tif (1)\n\t\t\tn += s->ask_hosts(",
 		"a search with a group asks this user, a member, as one of its members -- sec 1406",
 	),

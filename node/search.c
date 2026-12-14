@@ -12,7 +12,18 @@
 #include "../hex/hex.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+/* A GROUP'S ROOM, allocated at its function's first call and kept (sec
+ * 1826): fzn_group_t is 7 MiB. NULL when there is no memory, which the caller
+ * refuses. */
+static inline fzn_group_t *group_room(fzn_group_t **room)
+{
+	if (!*room)
+		*room = calloc(1, sizeof(**room));
+	return *room;
+}
 
 /* THE MOST A PAGE OF ROWS TAKES, every hit at its longest. */
 #define FZND_SEARCH_ROWS_MAX (FZN_SEARCH_K_MAX * (FZN_SEARCH_STORE_NAME_MAX + 2u * FZN_SEARCH_KEY_MAX + 48u + 3u * FZN_SEARCH_SNIPPET_MAX))
@@ -70,7 +81,10 @@ struct reach {
 static void reach_of(fzn_node_messages_t *nm, const uint8_t *asker, const uint8_t *conversation, int is_group,
                      struct reach *r)
 {
-	static fzn_group_t g;
+	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const g = group_room(&g_room);
+	if (!g)
+		return;
 
 	if (r->known && memcmp(r->key, conversation, FZN_PUBKEY_LEN) == 0)
 		return;
@@ -84,10 +98,10 @@ static void reach_of(fzn_node_messages_t *nm, const uint8_t *asker, const uint8_
 	}
 	/* A LOG THAT WILL NOT READ, or a joining this host cannot see, answers
 	 * nothing: withheld, as sec 804 withholds a share. */
-	if (!nm->m.hash || fzn_group_log_get(nm->m.store, conversation, &g) != FZN_GROUP_LOG_OK
-	    || !fzn_group_is_member(&g, asker))
+	if (!nm->m.hash || fzn_group_log_get(nm->m.store, conversation, g) != FZN_GROUP_LOG_OK
+	    || !fzn_group_is_member(g, asker))
 		return;
-	r->floor_ms = g.backfill ? 0u : fzn_node_group_joined_ms(nm->m.store, nm->m.hash, conversation, &g, asker);
+	r->floor_ms = g->backfill ? 0u : fzn_node_group_joined_ms(nm->m.store, nm->m.hash, conversation, g, asker);
 	r->open = r->floor_ms != UINT64_MAX;
 }
 
@@ -520,15 +534,18 @@ int fzn_node_search_is_contact(const fzn_node_search_t *s, const uint8_t key[FZN
 static size_t members_asked(fzn_node_search_t *s, const uint8_t *ask, size_t len, const uint8_t *group,
                             unsigned generation)
 {
-	static fzn_group_t g;
+	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const g = group_room(&g_room);
 	const uint8_t *self = s->user ? *s->user : NULL;
 	size_t i, n = 0;
-
-	if (!s->messages || fzn_group_log_get(s->messages->m.store, group, &g) != FZN_GROUP_LOG_OK)
+	if (!g)
 		return 0;
-	for (i = 0; i < g.n_members; i++)
-		if (!self || memcmp(g.members[i], self, FZN_PUBKEY_LEN) != 0)
-			n += s->ask_hosts(s->ask_hosts_ctx, ask, len, g.members[i], generation);
+
+	if (!s->messages || fzn_group_log_get(s->messages->m.store, group, g) != FZN_GROUP_LOG_OK)
+		return 0;
+	for (i = 0; i < g->n_members; i++)
+		if (!self || memcmp(g->members[i], self, FZN_PUBKEY_LEN) != 0)
+			n += s->ask_hosts(s->ask_hosts_ctx, ask, len, g->members[i], generation);
 	return n;
 }
 

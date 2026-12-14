@@ -91111,6 +91111,8 @@ the group model (sec 625), so it is a piece of work of its own.
   the notes library already allocated in its import, and the embedded
   profile turns notes off. 137 -> 121 MiB of statics. `notes_store_test`;
   sabotage `notes-tables-full-size`.
+- **files.c, search.c and messages.c's four static groups** at first use:
+  121 -> 93 MiB.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;

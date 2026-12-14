@@ -26,6 +26,16 @@
 #include <time.h>
 #include <unistd.h>
 
+/* A GROUP'S ROOM, allocated at its function's first call and kept (sec
+ * 1826): fzn_group_t is 7 MiB. NULL when there is no memory, which the caller
+ * refuses. */
+static inline fzn_group_t *group_room(fzn_group_t **room)
+{
+	if (!*room)
+		*room = calloc(1, sizeof(**room));
+	return *room;
+}
+
 #define ROOT_HEX (FZN_BLOB_HASH_LEN * 2u)
 #define REF_HEX (FZN_NODE_FILE_REF_LEN * 2u)
 /* Leaves placed under one proof when a file is put: a span is proved as a
@@ -2212,13 +2222,16 @@ fzn_node_files_err_t fzn_node_files_shares_of(const fzn_node_files_t *files,
 static int group_reaches(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN],
                          const uint8_t id[FZN_PUBKEY_LEN], const uint8_t sender[FZN_PUBKEY_LEN])
 {
-	static fzn_group_t held;
+	static fzn_group_t *held_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const held = group_room(&held_room);
 	uint8_t key[FZN_PUBKEY_LEN], blob[SHARE_BLOB];
 	size_t len = 0;
-
-	if (fzn_group_log_get(files->store, id, &held) != FZN_GROUP_LOG_OK)
+	if (!held)
 		return 0;
-	if (held.backfill)
+
+	if (fzn_group_log_get(files->store, id, held) != FZN_GROUP_LOG_OK)
+		return 0;
+	if (held->backfill)
 		return 1;
 	if (!share_key(files, root, id, key)
 	    || !files->store->load(files->store->ctx, FZN_PERSIST_FILE_SHARE, key, blob, sizeof(blob),
@@ -2234,7 +2247,7 @@ static int group_reaches(const fzn_node_files_t *files, const uint8_t root[FZN_B
 		if (fzn_persist_wire_fzn_persist_file_share_body_view(&m, FZN_PERSIST_HEAD_LEN, &b) != SITU_OK)
 			return 0;
 		return fzn_persist_wire_fzn_persist_file_share_body_shared_at_ms_get(b)
-		       >= fzn_node_group_joined_ms(files->store, files->hash, id, &held, sender);
+		       >= fzn_node_group_joined_ms(files->store, files->hash, id, held, sender);
 	}
 }
 

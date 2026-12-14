@@ -24,6 +24,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A GROUP'S ROOM, allocated at its function's first call and kept (sec
+ * 1826): fzn_group_t is 7 MiB. NULL when there is no memory, which the caller
+ * refuses. */
+static inline fzn_group_t *group_room(fzn_group_t **room)
+{
+	if (!*room)
+		*room = calloc(1, sizeof(**room));
+	return *room;
+}
+
 
 /* ---- replies and words -------------------------------------------------- */
 
@@ -1770,12 +1780,15 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 static size_t get_owed(fzn_node_messages_t *nm, char *reply, size_t cap)
 {
 	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
-	static fzn_group_t g;
+	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const g = group_room(&g_room);
 	size_t n = 0, b, count, i, held = 0, delivered = 0;
 	uint64_t at;
 	char detail[64];
 	fzn_messages_err_t err;
 	int more, k;
+	if (!g)
+		return say(reply, cap, FZN_REPLY_ERROR, "no memory for a group");
 
 	if (!conversations_listed(nm, &n))
 		return say(reply, cap, FZN_REPLY_ERROR, "the conversations did not list");
@@ -1783,7 +1796,7 @@ static size_t get_owed(fzn_node_messages_t *nm, char *reply, size_t cap)
 		const uint8_t *contact = buckets[b].subject;
 
 		if ((b > 0 && memcmp(buckets[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0)
-		    || fzn_group_log_get(nm->m.store, contact, &g) == FZN_GROUP_LOG_OK)
+		    || fzn_group_log_get(nm->m.store, contact, g) == FZN_GROUP_LOG_OK)
 			continue;
 		for (at = 0, more = 1; more;) {
 			count = 0;
