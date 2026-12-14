@@ -1272,7 +1272,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 static struct {
 	uint64_t generation;
 	size_t n;
-	uint8_t ids[FZN_NOTES_MAX][FZN_TREE_ID_LEN];
+	uint8_t (*ids)[FZN_TREE_ID_LEN]; /* FZN_NOTES_MAX rows, allocated at the first check (sec 1826) */
 } disputed;
 
 static int id_cmp(const void *a, const void *b)
@@ -1282,6 +1282,9 @@ static int id_cmp(const void *a, const void *b)
 
 static int is_disputed(const uint8_t id[FZN_TREE_ID_LEN])
 {
+	/* NO MEMORY, NO DISPUTE SHOWN: a note is listed as it would be. */
+	if (!disputed.ids && !(disputed.ids = calloc(FZN_NOTES_MAX, sizeof(*disputed.ids))))
+		return 0;
 	if (disputed.generation != view->generation) {
 		disputed.n = fzn_notes_contested(view, disputed.ids, FZN_NOTES_MAX);
 		if (disputed.n > FZN_NOTES_MAX)

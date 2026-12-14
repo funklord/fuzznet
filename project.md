@@ -91098,6 +91098,8 @@ the group model (sec 625), so it is a piece of work of its own.
   embedded profile turns notes off and bounds its statics at 16 MiB.
 - **The shared scope's `reach` and its floors** allocated at the first
   scope, before the scope names them: 155 -> 145 MiB.
+- **The disputes a view holds** (`disputed`, 8 MiB) allocated at the
+  first check, nothing shown disputed without memory: 145 -> 137 MiB.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;
