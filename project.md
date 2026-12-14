@@ -91096,11 +91096,15 @@ the group model (sec 625), so it is a piece of work of its own.
   purpose: notes/store.c's and notes/purge.c's, the core store, which has
   never allocated -- whether it may is a decision of its own, though the
   embedded profile turns notes off and bounds its statics at 16 MiB.
+- **The shared scope's `reach` and its floors** allocated at the first
+  scope, before the scope names them: 155 -> 145 MiB.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;
   whether the change makes it likelier is not settled by so few runs, and
   why a line sometimes does not arrive is not yet looked into.
+  fuzzypickles' own two-node typing test passed 5 of 5 at 3b391cc1, load
+  about 30 (their inbox 20261214T0221Z): one more data point, no verdict.
 
 **Hostup end to end on hull** (sec 1815), with hull 0.90-010's
 `(wake lan rtc)`: `tool/hull_hostup.py`, in `livecheck-hull`, boots a holder

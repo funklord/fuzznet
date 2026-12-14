@@ -6326,9 +6326,9 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 /* A contact's request, sec 436: answered over the subtrees shared with it
  * and what they reach in this node's view now -- so a note moved out of a
  * shared subtree stops being served, and one moved in starts. */
-static uint8_t reach[FZN_NOTES_MAX][FZN_TREE_ID_LEN];
+static uint8_t (*reach)[FZN_TREE_ID_LEN]; /* FZN_NOTES_MAX rows, allocated at the first scope (sec 1826) */
 
-static uint64_t reach_floor[FZN_NOTES_MAX];
+static uint64_t *reach_floor; /* FZN_NOTES_MAX, allocated with `reach` */
 
 static int reach_order(const void *a, const void *b)
 {
@@ -6451,13 +6451,17 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
 	size_t seed_count = 0, n_rows = 0, g, r, i, k, open = 0, more;
 	int floored = 0;
 
-	scope->ids = (const uint8_t (*)[FZN_TREE_ID_LEN])reach;
 	scope->count = 0;
 	scope->floor_ms = NULL;
 	scope->sorted = 0;
+	scope->ids = NULL;
+	/* ALLOCATED BEFORE `reach` IS NAMED, so the scope never names nothing. */
 	if ((!one_reach && !(one_reach = calloc(FZN_NOTES_MAX, sizeof(*one_reach))))
-	    || (!held && !(held = calloc(1, sizeof(*held)))))
+	    || (!held && !(held = calloc(1, sizeof(*held))))
+	    || (!reach && !(reach = calloc(FZN_NOTES_MAX, sizeof(*reach))))
+	    || (!reach_floor && !(reach_floor = calloc(FZN_NOTES_MAX, sizeof(*reach_floor)))))
 		return;
+	scope->ids = (const uint8_t (*)[FZN_TREE_ID_LEN])reach;
 	if (!sender || fzn_notes_share_all(&n->store, &rows, &rows_room, &n_rows) != FZN_NOTES_OK
 	    || !n_rows)
 		return;
