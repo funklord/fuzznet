@@ -579,10 +579,26 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g)
 	return at == len;
 }
 
+/* A GROUP'S BYTES, read or written, 7 MiB at most: allocated once a group is
+ * there to read or write (sec 1826), and shared -- neither use runs inside
+ * the other. */
+static uint8_t *group_bytes_room;
+
+static uint8_t *group_bytes(void)
+{
+	if (!group_bytes_room)
+		group_bytes_room = malloc(GROUP_BYTES_MAX);
+	return group_bytes_room;
+}
+
 static fzn_group_log_err_t group_save(const fzn_persist_ops_t *store, const fzn_group_t *g)
 {
-	static uint8_t bytes[GROUP_BYTES_MAX];
-	size_t n = group_encode(g, bytes);
+	uint8_t *const bytes = group_bytes();
+	size_t n;
+
+	if (!bytes)
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	n = group_encode(g, bytes);
 
 	return store->save(store->ctx, FZN_PERSIST_GROUP, g->id, bytes, n) ? FZN_GROUP_LOG_OK
 	                                                                    : FZN_GROUP_LOG_ERR_BACKEND;
@@ -600,12 +616,20 @@ fzn_group_log_err_t fzn_group_log_put(const fzn_persist_ops_t *store, const fzn_
 fzn_group_log_err_t fzn_group_log_get(const fzn_persist_ops_t *store,
                                       const uint8_t id[FZN_GROUP_ID_LEN], fzn_group_t *out)
 {
-	static uint8_t bytes[GROUP_BYTES_MAX];
-	size_t n = 0;
+	uint8_t *bytes, none[FZN_GROUP_ID_LEN];
+	size_t n = 0, held = 0;
 
 	if (!store || !store->load || !id || !out)
 		return FZN_GROUP_LOG_ERR_MALFORMED;
-	if (!store->load(store->ctx, FZN_PERSIST_GROUP, id, bytes, sizeof(bytes), &n))
+	/* NO GROUP HELD, NO BUFFER (sec 1826): a lookup asks this for any key --
+	 * whether a contact is a group -- and a store with no group lists none
+	 * in no room at all. */
+	if (!group_bytes_room && store->list
+	    && store->list(store->ctx, FZN_PERSIST_GROUP, none, 0u, &held) && !held)
+		return FZN_GROUP_LOG_ERR_ABSENT;
+	if (!(bytes = group_bytes()))
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	if (!store->load(store->ctx, FZN_PERSIST_GROUP, id, bytes, GROUP_BYTES_MAX, &n))
 		return FZN_GROUP_LOG_ERR_ABSENT;
 	return group_decode(bytes, n, out) ? FZN_GROUP_LOG_OK : FZN_GROUP_LOG_ERR_BACKEND;
 }
