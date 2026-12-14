@@ -91309,8 +91309,12 @@ and the registry is the process's own, not for threads.
 
 **First registered: the group copies** in groups.c, group_log.c, files.c,
 search.c, messages.c and daemon.c (every site loads before it reads --
-checked site by site). The note claim tables, the line heads and the
-group log's bytes are the same shape and can join with one call each.
+checked site by site). Then **the line heads** (four tables of 4.7 MiB)
+and **a group search's asked hosts** in daemon.c, each filled before it is
+read; `live_groups` and `live_group_hosts` pass with every table freed at
+nearly every pass. The note claim tables and the group log's bytes are the
+same shape; the notes library's test links do not yet take
+`node/scratch.o`.
 
 **Rejected:** a per-subsystem "close when idle" in each module -- the same
 clock written six times; and an LRU under a memory ceiling -- a ceiling is a
