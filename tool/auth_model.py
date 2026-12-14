@@ -31,6 +31,10 @@ or concurrently with the one just before; then every honest root answers.
 Outcomes: kept (thief stands alone), wrecked, held. Sec 403 claims a thief
 "can wreck the estate but never keep it".
 
+A third, COLLATERAL: every add tree over the roots, each root removed in
+turn with its acts kept to its head or none kept; counted, the other roots
+that fall with it. Symmetric roots would lose none.
+
 The model is the rules alone: keys are names, signatures are assumed sound.
 Full delivery order and forks are the next dimensions to add. Today's variant must agree with the C
 library on the same traces; that check is not built yet.
@@ -248,6 +252,59 @@ def theft_evaluate(variant, max_roots, depth):
 	return out
 
 
+# ---- collateral: what else falls when one root machine is removed --------
+#
+# The roots are added one by one, each by an earlier root (every add tree
+# over n roots). One root is removed, with its cut at its head as held (the
+# verb's default since sec 707) or with none of its acts kept (`none`, as a
+# lost or stolen root's removal may be). Counted: the OTHER roots that fall.
+# Symmetric roots -- none worth more than another -- would lose none.
+
+def collateral_ancestry(parent, removed, keep_acts):
+	"""Today (sec 405): membership is the least fixed point from the genesis
+	-- an add counts only while its adder is a member whose act still
+	stands -- so a removal keeping none of its acts takes every root it added,
+	and theirs."""
+	fallen = set()
+	if keep_acts:
+		return fallen
+	stack = [removed]
+	while stack:
+		x = stack.pop()
+		for child, p in parent.items():
+			if p == x and child not in fallen:
+				fallen.add(child)
+				stack.append(child)
+	return fallen
+
+
+def collateral_set_log(parent, removed, keep_acts):
+	"""PROPOSED: an add, once made by a root standing at the time, stands in
+	the set's log for itself; a removal takes its subject and nothing else."""
+	return set()
+
+
+COLLATERAL_VARIANTS = {"current": collateral_ancestry, "set-log": collateral_set_log}
+
+
+def collateral_evaluate(variant, max_roots):
+	rule = COLLATERAL_VARIANTS[variant]
+	out = {"removals": 0, "fallen": 0, "worst": 0, "genesis_worst": 0}
+	for n in range(2, max_roots + 1):
+		# EVERY ADD TREE: root i (i >= 1) added by some root before it.
+		for parents in itertools.product(*[range(i) for i in range(1, n)]):
+			parent = {i: parents[i - 1] for i in range(1, n)}
+			for removed in range(n):
+				for keep in (True, False):
+					f = len(rule(parent, removed, keep))
+					out["removals"] += 1
+					out["fallen"] += f
+					out["worst"] = max(out["worst"], f)
+					if removed == 0:
+						out["genesis_worst"] = max(out["genesis_worst"], f)
+	return out
+
+
 # TODAY'S NUMBERS, pinned: a change that moves them is a change to the model
 # or to the rules it reads, and must be seen. machines=3, depth=3.
 EXPECT_CURRENT = {"revocation-complete": True, "others-unchanged": False}
@@ -283,6 +340,12 @@ def main(argv):
 			n, acts = r["first_kept"]
 			print("  %s: the thief KEEPS the estate -- %d roots (thief %d), acts %s"
 			      % (v, n, n - 1, [("%d removes %d" % (b, t)) + (" concurrently" if c else "") for b, t, c in acts]))
+	print("collateral, %d roots at most (other roots lost per removal):" % a.machines)
+	print("%-16s %10s %10s %8s %14s" % ("variant", "removals", "mean lost", "worst", "genesis worst"))
+	for v in COLLATERAL_VARIANTS:
+		r = collateral_evaluate(v, a.machines)
+		print("%-16s %10d %10.2f %8d %14d" % (v, r["removals"], r["fallen"] / r["removals"], r["worst"],
+		                                      r["genesis_worst"]))
 	broken = set(results["current"]["violations"])
 	ok = all((name in broken) == want for name, want in EXPECT_CURRENT.items())
 	ok = ok and all((theft[v].get("kept", 0) > 0) == want for v, want in EXPECT_THEFT_KEPT.items())

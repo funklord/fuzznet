@@ -91442,6 +91442,25 @@ against 3998 at 4 -- but strands a lone survivor of two, which sec 403
 weighed against k of n. Its k is a root setting already (sec 418) for
 votes, not for root removal.
 
+**Third result: one root's removal can take the others.** Every add tree
+over the roots, each removed in turn, its acts kept to its head or none
+kept; counted, the other roots that fall:
+
+| variant | removals | mean lost | worst | genesis worst |
+|---|---|---|---|---|
+| current (ancestry, sec 405) | 304 | 0.61 | 4 | 4 |
+| set-log | 304 | 0.00 | 0 | 0 |
+
+(up to 5 roots). Membership is a fixed point from the genesis, so a removal
+keeping none of its acts -- as a lost or stolen root's may -- takes every
+root it added and theirs; the genesis, removed so, takes all. That is the
+holder's asymmetry measured: roots are not of equal value while standing
+rests on ancestry. Under **set-log** standing -- an add made by a root
+standing at the time stands for itself -- a removal takes its subject
+alone. Its cost is that a thief's adds made before the theft was noticed,
+with no cut able to reach them, stand until removed one by one; the model
+does not yet count that.
+
 **Not yet:** delivery order (order-independence as an invariant), the full
 interleavings of theft, forks (thief acts after its cut; two heads under one id), the estate named
 by an id rather than the genesis key, standing by the set log rather than
