@@ -91357,3 +91357,45 @@ with `FZN_TUNE_SCRATCH_IDLE_MS=1` -- every table freed at nearly every
 pass, all phases pass, and phase i sees A give back 7 MiB and still
 answer -- in `livecheck`; sabotage `scratch-freed-kept-pointing`.
 
+## 1829. A model of the trust rules, to decide by results, 2026-12-14 {#auth-model}
+
+Status:  open
+Decides: auth-model
+
+The holder, 2026-12-14, on roots that should be symmetric -- any machine
+holding a root may need revoking whole at any time, and none should carry
+more value than another -- asked for "a platform for evaluating the
+theoretical performance and fallout of small to large changesets in how
+our solution fundamentally works. So future work is more bound to
+results." Before it, an idea for the root design was argued; with it, a
+rule change goes in as a variant and its table sits beside today's.
+
+**`tool/auth_model.py`** models the rules alone (keys are names,
+signatures assumed sound): an estate of 2 to N machines, some of them
+roots, and every sequence of acts by standing roots up to a depth --
+exhaustive at that size. Per variant it reports invariants broken with the
+shortest counterexample, how often the estate is wrecked (no standing
+root), and records written per scenario. `make model` (in `check`) pins
+today's results, so a change that moves them is seen.
+
+**First result**, 3 machines, depth 3 (1472 scenarios), and 4 and 4
+(163122):
+
+| variant | revocation-complete | others-unchanged | records/scenario |
+|---|---|---|---|
+| current | broken (221; 47607 at 4/4) | holds | 2.75 (3.53) |
+| bound-root-key | holds | holds | 5.87 (7.84) |
+
+The shortest counterexample for today's rules is live_here phase g's,
+found in a second: two root machines, one revokes the other and writes.
+`bound-root-key` -- each machine's root key bound to its host key by a
+record signed by both, and the genesis no longer acting with its identity
+-- closes it at about twice the records.
+
+**Not yet:** delivery order (order-independence as an invariant), theft and
+forks (thief acts after its cut; two heads under one id), the estate named
+by an id rather than the genesis key, standing by the set log rather than
+ancestry, sampled runs at large n for cost curves, and the check that
+today's variant agrees with the C library on the same traces -- without
+which the model could evaluate a design we do not have.
+

@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Evaluate how the estate's trust rules behave, variant against variant.
+
+An instrument for design decisions, not only a test (sec 1829): a change to
+how roots, revocation or standing work is written here as a VARIANT -- a few
+rule functions -- and run over the same scenario space as today's rules, so
+the decision cites a table of outcomes rather than an argument.
+
+    python3 tool/auth_model.py [--depth N] [--machines N]
+
+Each scenario is an estate of N machines, some of them roots, and a sequence
+of acts by standing roots up to DEPTH long: `revoke machine` of another
+machine, or a setting written. Every sequence is tried (exhaustive at this
+size). For each variant the run reports:
+
+    safety    invariants broken, each with its shortest counterexample
+    outcome   how often the estate is left with no standing root (wrecked)
+    cost      records written per scenario, on average
+
+Invariants:
+
+    revocation-complete  a machine revoked is told nothing written after the
+                         revocation (live_here phase g, sec 1816)
+    others-unchanged     revoking one machine leaves every other machine's
+                         root standing as it was (the roots are symmetric:
+                         none carries more value than another)
+
+The model is the rules alone: keys are names, signatures are assumed sound,
+and every record reaches every host at once. Delivery order, theft and
+forks are the next dimensions to add. Today's variant must agree with the C
+library on the same traces; that check is not built yet.
+
+BOUNDED: the scenario space is finite (machines <= 5, depth <= 6 enforced);
+no files, no processes. Exit 0 when the CURRENT variant's results match
+the expectations pinned below, 1 otherwise -- so a change to the model that
+moves today's numbers is seen.
+"""
+
+import argparse
+import itertools
+import sys
+
+
+class Estate:
+	"""One estate's machines and the records written so far."""
+
+	def __init__(self, n, roots, genesis_is_identity):
+		self.n = n
+		# A MACHINE'S KEYS: host key `h<i>`; a root machine also holds a
+		# root key -- the genesis machine's own host key when the variant
+		# keeps sec 409's genesis shape, otherwise `r<i>` beside it.
+		self.root_key = {}
+		for i in roots:
+			self.root_key[i] = "h%d" % i if (genesis_is_identity and i == 0) else "r%d" % i
+		self.standing = set(self.root_key.values())
+		self.revoked_hosts = set()
+		self.records = 0
+		self.writes = []  # (seq, writer machine, set of revoked hosts at the time)
+
+	def holds_standing_root(self, m):
+		return self.root_key.get(m) in self.standing
+
+	def told(self, m, write_index):
+		"""Today's serving rule: a host is told a setting while its host key
+		is not revoked, or while it holds a standing root (a standing root is
+		entitled to the estate)."""
+		return ("h%d" % m) not in self.revoked_hosts or self.holds_standing_root(m)
+
+
+def revoke_current(est, by, target):
+	"""`revoke machine` as daemon.c host_voted_out does it: the host key is
+	voted out, and `remove root` is cast only where the host key itself is a
+	root key."""
+	est.revoked_hosts.add("h%d" % target)
+	est.records += 1
+	if ("h%d" % target) in est.standing:
+		est.standing.discard("h%d" % target)
+		est.records += 1
+
+
+def revoke_bound(est, by, target):
+	"""PROPOSED: each machine's root key is bound to its host key by a record
+	signed by both, so `revoke machine` removes the root it holds too."""
+	est.revoked_hosts.add("h%d" % target)
+	est.records += 1
+	key = est.root_key.get(target)
+	if key in est.standing:
+		est.standing.discard(key)
+		est.records += 1
+
+
+VARIANTS = {
+	# name: (genesis acts with its identity?, revoke rule, binding records per root)
+	"current": (True, revoke_current, 0),
+	"bound-root-key": (False, revoke_bound, 1),
+}
+
+
+def run(variant, n, roots, acts):
+	"""Play `acts` -- ("revoke", by, target) or ("write", by) -- on a fresh
+	estate. An act by a machine that no longer holds a standing root is
+	skipped, as it would be refused. Returns (estate, violations)."""
+	genesis_is_identity, revoke, binding = VARIANTS[variant]
+	est = Estate(n, roots, genesis_is_identity)
+	est.records += binding * len(roots)
+	violations = []
+	for act in acts:
+		by = act[1]
+		if not est.holds_standing_root(by) or ("h%d" % by) in est.revoked_hosts:
+			continue
+		if act[0] == "revoke":
+			target = act[2]
+			before = {m: est.holds_standing_root(m) for m in range(n) if m != target}
+			revoke(est, by, target)
+			after = {m: est.holds_standing_root(m) for m in range(n) if m != target}
+			if before != after:
+				violations.append(("others-unchanged", act))
+		else:
+			est.writes.append((len(est.writes), by, set(est.revoked_hosts)))
+			est.records += 1
+			for m in range(n):
+				if ("h%d" % m) in est.writes[-1][2] and est.told(m, len(est.writes) - 1):
+					violations.append(("revocation-complete", act, m))
+	return est, violations
+
+
+def scenarios(machines, depth):
+	"""Every estate shape and act sequence in bound: 2..machines machines,
+	every non-empty set of roots containing the genesis (machine 0), every
+	sequence of acts up to `depth`."""
+	for n in range(2, machines + 1):
+		others = list(range(1, n))
+		for k in range(0, len(others) + 1):
+			for extra in itertools.combinations(others, k):
+				roots = (0,) + extra
+				alphabet = [("write", b) for b in roots]
+				alphabet += [("revoke", b, t) for b in roots for t in range(n) if t != b]
+				for d in range(1, depth + 1):
+					for acts in itertools.product(alphabet, repeat=d):
+						yield n, roots, acts
+
+
+def evaluate(variant, machines, depth):
+	result = {"scenarios": 0, "violations": {}, "first": {}, "wrecked": 0, "records": 0}
+	for n, roots, acts in scenarios(machines, depth):
+		est, violations = run(variant, n, roots, acts)
+		result["scenarios"] += 1
+		result["records"] += est.records
+		if not est.standing:
+			result["wrecked"] += 1
+		for v in violations:
+			name = v[0]
+			result["violations"][name] = result["violations"].get(name, 0) + 1
+			shortest = result["first"].get(name)
+			if shortest is None or len(acts) < len(shortest[2]):
+				result["first"][name] = (n, roots, acts)
+	return result
+
+
+# TODAY'S NUMBERS, pinned: a change that moves them is a change to the model
+# or to the rules it reads, and must be seen. machines=3, depth=3.
+EXPECT_CURRENT = {"revocation-complete": True, "others-unchanged": False}
+
+
+def main(argv):
+	p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+	p.add_argument("--machines", type=int, default=3)
+	p.add_argument("--depth", type=int, default=3)
+	a = p.parse_args(argv)
+	if not 2 <= a.machines <= 5 or not 1 <= a.depth <= 6:
+		print("auth_model: --machines 2..5 and --depth 1..6, so the space stays finite and small")
+		return 2
+	results = {v: evaluate(v, a.machines, a.depth) for v in VARIANTS}
+	print("auth_model: %d machines at most, %d acts deep" % (a.machines, a.depth))
+	print("%-16s %10s %10s %10s  %s" % ("variant", "scenarios", "wrecked", "rec/scen", "violations"))
+	for v, r in results.items():
+		viol = ", ".join("%s %d" % kv for kv in sorted(r["violations"].items())) or "none"
+		print("%-16s %10d %10d %10.2f  %s" % (v, r["scenarios"], r["wrecked"],
+		                                       r["records"] / r["scenarios"], viol))
+	for v, r in results.items():
+		for name, (n, roots, acts) in sorted(r["first"].items()):
+			print("  %s, %s: shortest -- %d machines, roots %s, acts %s" % (v, name, n, list(roots), list(acts)))
+	broken = set(results["current"]["violations"])
+	ok = all((name in broken) == want for name, want in EXPECT_CURRENT.items())
+	if a.machines == 3 and a.depth == 3 and not ok:
+		print("auth_model: today's results moved from the pinned %r" % EXPECT_CURRENT)
+		return 1
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv[1:]))

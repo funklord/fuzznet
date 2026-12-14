@@ -2535,7 +2535,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
-.PHONY: cites reasm-agree sticker-convert embedded livecheck-embedded livecheck-san check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -7808,8 +7808,13 @@ reach:
 # project.md sec 53 has the eight-cell matrix.
 #
 # It costs 1.8s here.
-check: style cites test installcheck device-check ctcheck sancheck arrangements qrcheck qttycheck livecheck \
+check: style cites model test installcheck device-check ctcheck sancheck arrangements qrcheck qttycheck livecheck \
        livecheck-lean
+
+# THE TRUST RULES' MODEL, variant against variant (sec 1829): today's
+# results pinned, so a change that moves them is seen. About a second.
+model:
+	timeout 120 python3 tool/auth_model.py
 
 # EVERY `sec N` THE TREE CITES NAMES A SECTION, in project.md or
 # doc/journal.md (sec 1403): the checker's own cases first, so a checker
