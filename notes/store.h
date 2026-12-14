@@ -316,6 +316,13 @@ fzn_notes_err_t fzn_notes_get(const fzn_notes_store_t *store, const uint8_t id[F
  * since a short list read as a whole one is notes that silently vanish. */
 fzn_notes_err_t fzn_notes_claims(const fzn_notes_store_t *store,
                                  uint8_t (*keys)[FZN_PUBKEY_LEN], size_t cap, size_t *count);
+/* EVERY CLAIM KEY HELD, into the caller's table `*keys` of `*room` rows,
+ * grown to fit (sec 1826): a store of no notes takes a few hundred bytes,
+ * not FZN_NOTES_MAX rows. The table is the caller's to keep and reuse;
+ * BACKEND when the store will not list, or past FZN_NOTES_MAX, or without
+ * memory. */
+fzn_notes_err_t fzn_notes_claims_all(const fzn_notes_store_t *store, uint8_t (**keys)[FZN_PUBKEY_LEN],
+                                     size_t *room, size_t *count);
 
 /* Read the record filed under one claim key, as `fzn_notes_get` does for an
  * (id, writer) -- for a caller walking `fzn_notes_claims`. */

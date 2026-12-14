@@ -91100,6 +91100,17 @@ the group model (sec 625), so it is a piece of work of its own.
   scope, before the scope names them: 155 -> 145 MiB.
 - **The disputes a view holds** (`disputed`, 8 MiB) allocated at the
   first check, nothing shown disputed without memory: 145 -> 137 MiB.
+- **No notes, no note tables** (the holder, 2026-12-14: "why are we
+  allocating memory for notes if no note exists or has been opened?").
+  Allocated at first use was not enough: a sync round runs those
+  functions with no note held, and each took a full FZN_NOTES_MAX table,
+  8 MiB. Every table filled from the claims listing now grows to what
+  there is -- `fzn_notes_claims_all`, from 64 rows doubling, the store's
+  list saying only that the room was short -- so a store of no notes
+  takes 2 KiB. The core store and purge, which had never allocated, do now:
+  the notes library already allocated in its import, and the embedded
+  profile turns notes off. 137 -> 121 MiB of statics. `notes_store_test`;
+  sabotage `notes-tables-full-size`.
 - **Open, found on the way: `live_group_typing` phase d is intermittent**
   -- "C never read A's line within 30 s". At HEAD before this change it
   failed 1 run in 5; with it, 3 in 6. The fault is older than the change;

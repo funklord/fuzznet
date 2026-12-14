@@ -396,6 +396,16 @@ static void test_capacity_and_erase(void)
 	int ok = 1, wrote = 0;
 
 	wipe();
+	/* NO NOTES, NO TABLE TO SPEAK OF (sec 1826): the listing grows the
+	 * caller's room to what there is, 64 rows at first, not FZN_NOTES_MAX. */
+	{
+		uint8_t (*keys)[FZN_PUBKEY_LEN] = NULL;
+		size_t room = 0, count = 99;
+
+		CHECK(fzn_notes_claims_all(&store, &keys, &room, &count) == FZN_NOTES_OK && count == 0 && room == 64u,
+		      "an empty store's claims took more than a first room");
+		free(keys);
+	}
 	store.bound = 1000u;
 	for (i = 0; i < store.bound && ok; i++) {
 		uint8_t key[FZN_PUBKEY_LEN];
@@ -412,6 +422,15 @@ static void test_capacity_and_erase(void)
 		     == FZN_NOTES_OK;
 	}
 	CHECK(ok, "fixture: the store fills to its bound");
+	{
+		uint8_t (*keys)[FZN_PUBKEY_LEN] = NULL;
+		size_t room = 0, count = 0;
+
+		CHECK(fzn_notes_claims_all(&store, &keys, &room, &count) == FZN_NOTES_OK && count == 1000u
+		              && room >= 1000u && room < 2048u,
+		      "the claims' room did not grow to the thousand held, and no further");
+		free(keys);
+	}
 	note_of(1, KEY_A, 10, 0, 1, "one too many");
 	CHECK(put(1, NULL) == FZN_NOTES_ERR_FULL, "one claim past the bound is refused");
 	store.bound = 0;

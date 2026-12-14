@@ -166,14 +166,14 @@ static fzn_notes_err_t held_note(const fzn_notes_author_t *a, const uint8_t id[F
  * Asked before the chain, which cannot take a record back. */
 static fzn_notes_err_t index_takes(const fzn_notes_author_t *a, const uint8_t id[FZN_TREE_ID_LEN])
 {
-	static uint8_t (*keys)[FZN_PUBKEY_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
+	/* GROWN TO THE NOTES THERE ARE (sec 1826): none held, a few hundred bytes. */
+	static uint8_t (*keys)[FZN_PUBKEY_LEN];
+	static size_t keys_room;
 	static uint8_t record[FZN_RECORD_MAX_LEN];
 	size_t i, count = 0, len = 0;
 	int admitted = 0;
 	fzn_notes_err_t err;
 
-	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
-		return FZN_NOTES_ERR_BACKEND;
 
 	for (i = 0; a->policy.spelled && a->policy.admitted && i < a->policy.admitted_count; i++)
 		admitted |= memcmp(a->policy.admitted[i].key, a->issuer, FZN_PUBKEY_LEN) == 0;
@@ -181,7 +181,7 @@ static fzn_notes_err_t index_takes(const fzn_notes_author_t *a, const uint8_t id
 		return FZN_NOTES_ERR_DENIED;
 	if (fzn_notes_get(a->store, id, a->issuer, record, sizeof(record), &len) == FZN_NOTES_OK)
 		return FZN_NOTES_OK;
-	err = fzn_notes_claims(a->store, keys, FZN_NOTES_MAX, &count);
+	err = fzn_notes_claims_all(a->store, &keys, &keys_room, &count);
 	if (err != FZN_NOTES_OK)
 		return err;
 	return count < FZN_NOTES_MAX ? FZN_NOTES_OK : FZN_NOTES_ERR_FULL;

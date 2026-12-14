@@ -6,6 +6,7 @@
 #include "../constant_time/constant_time.h"
 #include "../wire/bytes.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define OFF_QUEUED 0u
@@ -182,7 +183,9 @@ fzn_notes_err_t fzn_notes_purge_answer(const fzn_notes_store_t *store,
 fzn_notes_err_t fzn_notes_erase_note(const fzn_notes_store_t *store,
                                      const uint8_t id[FZN_TREE_ID_LEN], size_t *erased)
 {
-	static uint8_t keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
+	/* GROWN TO THE NOTES THERE ARE (sec 1826): none held, a few hundred bytes. */
+	static uint8_t (*keys)[FZN_PUBKEY_LEN];
+	static size_t keys_room;
 	static uint8_t record[FZN_RECORD_MAX_LEN];
 	size_t count = 0, i, gone = 0;
 	fzn_notes_err_t err;
@@ -206,7 +209,7 @@ fzn_notes_err_t fzn_notes_erase_note(const fzn_notes_store_t *store,
 	err = fzn_notes_wrap_erase(store, id);
 	if (err != FZN_NOTES_OK)
 		return err;
-	err = fzn_notes_claims(store, keys, FZN_NOTES_MAX, &count);
+	err = fzn_notes_claims_all(store, &keys, &keys_room, &count);
 	if (err != FZN_NOTES_OK)
 		return err;
 	/* EVERY CLAIM ON THE NOTE: a node carries one per writer. */

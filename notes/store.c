@@ -5,6 +5,7 @@
 #include "../constant_time/constant_time.h"
 #include "../wire/bytes.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* Sixteen bytes, as this tree's other derivation labels are, so a claim key's
@@ -161,6 +162,33 @@ fzn_notes_err_t fzn_notes_claims(const fzn_notes_store_t *store,
 	return FZN_NOTES_OK;
 }
 
+fzn_notes_err_t fzn_notes_claims_all(const fzn_notes_store_t *store, uint8_t (**keys)[FZN_PUBKEY_LEN],
+                                     size_t *room, size_t *count)
+{
+	if (!store || !store->ops || !keys || !room || !count)
+		return FZN_NOTES_ERR_MALFORMED;
+	*count = 0;
+	/* THE STORE'S LIST SAYS ONLY THAT THE ROOM WAS SHORT, so the room doubles
+	 * until the listing fits: from 64 rows, to FZN_NOTES_MAX at most. */
+	for (;;) {
+		size_t cap;
+		void *more;
+
+		if (*keys && store->ops->list(store->ops->ctx, FZN_PERSIST_NOTE, (uint8_t *)*keys, *room, count))
+			return FZN_NOTES_OK;
+		*count = 0;
+		if (*keys && *room >= FZN_NOTES_MAX)
+			return FZN_NOTES_ERR_BACKEND;
+		cap = *keys && *room ? 2u * *room : 64u;
+		if (cap > FZN_NOTES_MAX)
+			cap = FZN_NOTES_MAX;
+		if (!(more = realloc(*keys, cap * sizeof(**keys))))
+			return FZN_NOTES_ERR_BACKEND;
+		*keys = more;
+		*room = cap;
+	}
+}
+
 /* ---- history, sec 581 ---------------------------------------------- */
 
 static uint8_t history_rows[FZN_NOTES_HISTORY_MAX][FZN_PUBKEY_LEN];
@@ -305,7 +333,9 @@ fzn_notes_err_t fzn_notes_put(const fzn_notes_store_t *store, const uint8_t *rec
                               const fzn_sign_ops_t *sign, int *wrote, fzn_notes_denial_t *why)
 {
 	static uint8_t held[NOTE_BLOB_MAX], blob[NOTE_BLOB_MAX];
-	static uint8_t keys[FZN_NOTES_MAX][FZN_PUBKEY_LEN];
+	/* GROWN TO THE NOTES THERE ARE (sec 1826): none held, a few hundred bytes. */
+	static uint8_t (*keys)[FZN_PUBKEY_LEN];
+	static size_t keys_room;
 	uint8_t key[FZN_PUBKEY_LEN];
 	fzn_record_t rec, held_rec;
 	size_t held_len = 0, count = 0;
@@ -349,7 +379,7 @@ fzn_notes_err_t fzn_notes_put(const fzn_notes_store_t *store, const uint8_t *rec
 		/* WELL UNDER IT, a backend can say so without reading every claim, which
 		 * was the square of a first pull, sec 945. At the bound, the list decides. */
 		if (!store->at_most || !store->at_most(store->at_most_ctx, &count) || count >= bound) {
-			if (fzn_notes_claims(store, keys, FZN_NOTES_MAX, &count) != FZN_NOTES_OK)
+			if (fzn_notes_claims_all(store, &keys, &keys_room, &count) != FZN_NOTES_OK)
 				return FZN_NOTES_ERR_FULL;
 			if (count >= bound)
 				return FZN_NOTES_ERR_FULL;

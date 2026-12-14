@@ -6694,19 +6694,18 @@ static uint8_t claim_record[FZN_RECORD_MAX_LEN];
 /* The index current for `store`: 1, or 0 when it could not be read. */
 static int root_claims_fresh(const fzn_notes_store_t *store)
 {
-	/* FZN_NOTES_MAX rows, allocated at first use (sec 1826). */
+	/* GROWN TO THE NOTES THERE ARE (sec 1826): none held, a few hundred bytes. */
 	static uint8_t (*claim_keys)[FZN_PUBKEY_LEN];
+	static size_t claim_keys_room;
 	uint64_t stamp = store->stamp ? store->stamp(store->stamp_ctx) : 0u;
 	size_t i, claims = 0;
 
-	if (!claim_keys && !(claim_keys = calloc(FZN_NOTES_MAX, sizeof(*claim_keys))))
-		return 0;
 	/* NO STAMP, NO KEEPING: read again each time, as before. */
 	if (root_claims_read && root_claims_of == store && store->stamp && stamp == root_claims_stamp)
 		return 1;
 	root_claims_read = 0;
 	n_root_claims = 0;
-	if (fzn_notes_claims(store, claim_keys, FZN_NOTES_MAX, &claims) != FZN_NOTES_OK)
+	if (fzn_notes_claims_all(store, &claim_keys, &claim_keys_room, &claims) != FZN_NOTES_OK)
 		return 0;
 	for (i = 0; i < claims; i++) {
 		fzn_note_blob_ref_t ref;
@@ -6832,19 +6831,18 @@ static void attached_part(void *ctx, const char *name, size_t name_len)
 
 static int attached_fresh(fzn_node_notes_t *n)
 {
-	/* FZN_NOTES_MAX rows, allocated at first use (sec 1826). */
+	/* GROWN TO THE NOTES THERE ARE (sec 1826): none held, a few hundred bytes. */
 	static uint8_t (*keys)[FZN_PUBKEY_LEN];
+	static size_t keys_room;
 	const fzn_notes_store_t *store = &n->store;
 	uint64_t stamp = store->stamp ? store->stamp(store->stamp_ctx) : 0u;
 	size_t i, claims = 0;
 
-	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
-		return 0;
 	if (attached_read && attached_of == store && store->stamp && stamp == attached_stamp)
 		return 1;
 	attached_read = 0;
 	n_attached = 0;
-	if (fzn_notes_claims(store, keys, FZN_NOTES_MAX, &claims) != FZN_NOTES_OK)
+	if (fzn_notes_claims_all(store, &keys, &keys_room, &claims) != FZN_NOTES_OK)
 		return 0;
 	for (i = 0; i < claims; i++) {
 		fzn_tree_node_t node;

@@ -21327,7 +21327,7 @@ SABOTAGES = [
 	(
 		"put-ceiling-refuses",
 		"notes/store.c",
-		"\t\t\tif (fzn_notes_claims(store, keys, FZN_NOTES_MAX, &count) != FZN_NOTES_OK)\n\t\t\t\treturn FZN_NOTES_ERR_FULL;\n\t\t\tif (count >= bound)\n",
+		"\t\t\tif (fzn_notes_claims_all(store, &keys, &keys_room, &count) != FZN_NOTES_OK)\n\t\t\t\treturn FZN_NOTES_ERR_FULL;\n\t\t\tif (count >= bound)\n",
 		"\t\t\tif (count >= bound)\n",
 		"a ceiling raised by another sharer's rows refuses a note this tree has room for -- sec 945",
 	),
@@ -22605,6 +22605,13 @@ SABOTAGES = [
 		"\tm_tree->viewport()->installEventFilter(this);\n",
 		"",
 		"on a phone the machine menu never opens, its four acts out of reach -- sec 1541",
+	),
+	(
+		"notes-tables-full-size",
+		"notes/store.c",
+		"\t\tcap = *keys && *room ? 2u * *room : 64u;\n",
+		"\t\tcap = *keys && *room ? 2u * *room : FZN_NOTES_MAX;\n",
+		"every note table takes FZN_NOTES_MAX rows, 8 MiB, with no note held -- sec 1826",
 	),
 	(
 		"estate-wake-not-filed",

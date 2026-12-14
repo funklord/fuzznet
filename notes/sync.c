@@ -87,14 +87,27 @@ int fzn_notes_sync_scope_admits(const fzn_notes_sync_scope_t *scope, fzn_record_
 
 /* What this store offers: its claims, IN KEY ORDER so a page means the same
  * thing on every call, without a note pending purge, and within `scope`. */
-static size_t offered(const fzn_notes_store_t *store, const fzn_notes_sync_scope_t *scope,
-                      uint8_t (*keys)[FZN_PUBKEY_LEN], uint64_t *seqs)
+/* A CALLER'S TABLES, grown to the notes there are (sec 1826). */
+struct offer_room {
+	uint8_t (*keys)[FZN_PUBKEY_LEN];
+	uint64_t *seqs;
+	size_t keys_cap, seqs_cap;
+};
+
+static int room_for(void **table, size_t *cap, size_t need, size_t size);
+
+static size_t offered(const fzn_notes_store_t *store, const fzn_notes_sync_scope_t *scope, struct offer_room *r)
 {
 	static uint8_t record[FZN_RECORD_MAX_LEN];
+	uint8_t (*keys)[FZN_PUBKEY_LEN];
+	uint64_t *seqs;
 	size_t count = 0, i, n = 0;
 
-	if (fzn_notes_claims(store, keys, FZN_NOTES_MAX, &count) != FZN_NOTES_OK)
+	if (fzn_notes_claims_all(store, &r->keys, &r->keys_cap, &count) != FZN_NOTES_OK
+	    || !room_for((void **)&r->seqs, &r->seqs_cap, count ? count : 1u, sizeof(*r->seqs)))
 		return 0;
+	keys = r->keys;
+	seqs = r->seqs;
 	qsort(keys, count, FZN_PUBKEY_LEN, key_order);
 	for (i = 0; i < count; i++) {
 		fzn_record_t rec;
@@ -135,15 +148,10 @@ static size_t answer_index(const fzn_notes_store_t *store, const fzn_notes_sync_
                            const uint8_t *request, size_t request_len, uint8_t *reply,
                            size_t cap)
 {
-	static uint8_t (*keys)[FZN_PUBKEY_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
-	static uint64_t *seqs; /* FZN_NOTES_MAX, allocated at first use (sec 1826) */
+	static struct offer_room room; /* grown to the notes there are (sec 1826) */
 	size_t total, from, n = 0, i, len;
 	situ_msg_t m, out;
 	situ_view_t q, v, e;
-	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
-		return 0;
-	if (!seqs && !(seqs = calloc(FZN_NOTES_MAX, sizeof(*seqs))))
-		return 0;
 
 	/* THE QUERY READ AS THE SCHEMA SAYS, sec 1392. */
 	if (request_len != FZN_NOTES_SYNC_INDEX_QUERY_LEN || cap < FZN_NOTES_SYNC_INDEX_HEAD_LEN)
@@ -153,7 +161,7 @@ static size_t answer_index(const fzn_notes_store_t *store, const fzn_notes_sync_
 	    || fzn_sync_wire_fzn_notes_sync_index_query_validate(q) != SITU_OK)
 		return 0;
 	from = fzn_sync_wire_fzn_notes_sync_index_query_from_get(q);
-	total = offered(store, scope, keys, seqs);
+	total = offered(store, scope, &room);
 	if (from > total)
 		from = total;
 	/* THE PAGE WRITTEN THROUGH ITS VIEW, sec 1392: as many claims as
@@ -176,8 +184,8 @@ static size_t answer_index(const fzn_notes_store_t *store, const fzn_notes_sync_
 	for (i = 0; i < n; i++) {
 		if (fzn_sync_wire_fzn_notes_sync_index_claims_at(v, (uint32_t)i, &e) != SITU_OK)
 			return 0;
-		memcpy(fzn_sync_wire_fzn_notes_sync_claim_key_ptr(e), keys[from + i], FZN_PUBKEY_LEN);
-		fzn_sync_wire_fzn_notes_sync_claim_seq_set(e, seqs[from + i]);
+		memcpy(fzn_sync_wire_fzn_notes_sync_claim_key_ptr(e), room.keys[from + i], FZN_PUBKEY_LEN);
+		fzn_sync_wire_fzn_notes_sync_claim_seq_set(e, room.seqs[from + i]);
 	}
 	return len;
 }
@@ -487,13 +495,13 @@ static int id_order(const void *a, const void *b)
 
 static size_t held_ids(const fzn_notes_store_t *store, uint8_t (*ids)[FZN_TREE_ID_LEN])
 {
-	static uint8_t (*keys)[FZN_PUBKEY_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
+	/* GROWN TO THE NOTES THERE ARE (sec 1826). */
+	static uint8_t (*keys)[FZN_PUBKEY_LEN];
+	static size_t keys_room;
 	static uint8_t record[FZN_RECORD_MAX_LEN];
 	size_t count = 0, i, j = 0, n = 0;
-	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
-		return 0;
 
-	if (fzn_notes_claims(store, keys, FZN_NOTES_MAX, &count) != FZN_NOTES_OK)
+	if (fzn_notes_claims_all(store, &keys, &keys_room, &count) != FZN_NOTES_OK)
 		return 0;
 	for (i = 0; i < count; i++) {
 		fzn_record_t rec;
@@ -707,25 +715,20 @@ size_t fzn_notes_sync_answer(const fzn_notes_store_t *store, fzn_notes_policy_t 
 static size_t answer_writers(const fzn_notes_store_t *store, const fzn_notes_sync_scope_t *scope,
                              size_t request_len, uint8_t *reply, size_t cap)
 {
-	static uint8_t (*keys)[FZN_PUBKEY_LEN]; /* FZN_NOTES_MAX rows, allocated at first use (sec 1826) */
-	static uint64_t *seqs; /* FZN_NOTES_MAX, allocated at first use (sec 1826) */
+	static struct offer_room room; /* grown to the notes there are (sec 1826) */
 	static uint8_t writers[FZN_NOTES_SYNC_WRITERS_MAX][FZN_PUBKEY_LEN];
 	static uint8_t record[FZN_RECORD_MAX_LEN];
 	size_t total, i, j, n = 0;
-	if (!keys && !(keys = calloc(FZN_NOTES_MAX, sizeof(*keys))))
-		return 0;
-	if (!seqs && !(seqs = calloc(FZN_NOTES_MAX, sizeof(*seqs))))
-		return 0;
 
 	if (request_len != FZN_NOTES_SYNC_WRITERS_QUERY_LEN)
 		return 0;
-	total = offered(store, scope, keys, seqs);
+	total = offered(store, scope, &room);
 	for (i = 0; i < total; i++) {
 		fzn_record_t rec;
 		size_t len = 0;
 		int seen = 0;
 
-		if (fzn_notes_get_key(store, keys[i], record, sizeof(record), &len) != FZN_NOTES_OK
+		if (fzn_notes_get_key(store, room.keys[i], record, sizeof(record), &len) != FZN_NOTES_OK
 		    || fzn_record_open(record, len, &rec) != FZN_RECORD_OK)
 			continue;
 		for (j = 0; j < n && !seen; j++)
