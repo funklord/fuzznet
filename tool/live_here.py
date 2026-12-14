@@ -39,6 +39,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import base64
+import hashlib
 import os
 import shutil
 import socket
@@ -102,8 +103,15 @@ def main(argv):
 		socks = {k: os.path.join(sock_dir, k) for k in "abclghizmpq"}
 		started, runs = {}, [0]
 
+		# WHICH MACHINE EACH IS (sec 1816): the programs of one phone share
+		# an OS id, every other letter is a machine of its own -- all run
+		# here, where one /etc/machine-id would make them one machine.
+		machine_of = {"a": "phone1", "b": "phone1", "c": "phone1", "p": "phone2", "q": "phone2"}
+
 		def start(who):
 			runs[0] += 1
+			os.environ["FZN_MACHINE_ID"] = hashlib.sha256(
+				machine_of.get(who, "machine-" + who).encode()).hexdigest()
 			started[who] = daemon(run, "%s%d" % (who, runs[0]), dirs[who], socks[who], extra=SPAN)
 
 		def stop(who):
@@ -175,6 +183,19 @@ def main(argv):
 				return w[0] == "ok" and all(k in at for k in keys) and len(set(at[k] for k in keys)) == 1
 			until("b: A and B are not one machine as A sees it", lambda: one_machine("a", (a, b)))
 			until("b: A and B are not one machine as B sees it", lambda: one_machine("b", (a, b)))
+			# DERIVED, NOT DRAWN (sec 1816): the id is BLAKE2b-8 of "fuzznet
+			# machine", the estate's genesis root (A, which made it) and the
+			# OS's machine id, so a program joined another way works it out
+			# alike.
+			os_id = hashlib.sha256(b"phone1").hexdigest().encode()
+			if os_id and len(os_id) >= 32:
+				w = ask(socks["a"], "list machine").split()
+				at = dict(reversed(r.split(",")) for r in w[2:])
+				want = hashlib.blake2b(b"fuzznet machine" + bytes.fromhex(a) + os_id,
+				                       digest_size=8).hexdigest()
+				if at.get(a) != want:
+					raise failed("b: A's machine is %r, not the id derived from the estate and "
+					             "this machine's, %s" % (at.get(a), want))
 			# THE SAME STANDING: B's word is a root's.
 			until("b: B never wrote as a root",
 			      lambda: ask(socks["b"], "set setting estate x/by-b 2") == "ok"
@@ -253,7 +274,10 @@ def main(argv):
 				raise failed("f: L did not join")
 			until("f: L never saw the phone's programs as one machine", lambda: one_machine("l", (b, c)))
 			l = key("l")
-			if l in ask(socks["l"], "list machine"):
+			# NAMED AS ITS OWN MACHINE, derived (sec 1816), never the phone's.
+			w = ask(socks["l"], "list machine").split()
+			at = dict(reversed(r.split(",")) for r in w[2:])
+			if l in at and at[l] == at.get(b):
 				raise failed("f: L, joined by a card, was named as of the phone's machine")
 			got = ask(socks["l"], "revoke machine " + b)
 			# A MEMBER'S VOTE may be cast on a member, which the C removed is, a

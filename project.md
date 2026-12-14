@@ -90278,11 +90278,22 @@ better; netcfgd has the same note.
   helper from `list sibling`, `list machine`, `host/program` and `list
   hostup`; a context-menu hook, no action buttons of its own; fits 80x24.
 - **A hold on a peer holds its machine** -- built in sec 1815.
-- **Open: a machine id each peer derives itself.** `host/machine` is
-  passed on by `add invite here` only, so root's daemon and a user's
-  program on one desktop never share one. raidcfgd suggests a hash of the
-  estate's root and `/etc/machine-id` (`/var/lib/dbus/machine-id` on
-  Devuan), keeping the OS's id on the machine.
+- **Built 2026-12-14: a machine id each peer derives itself.** Was open:
+  `host/machine` was passed on by `add invite here` only, so root's daemon
+  and a user's program on one desktop never shared one. Now it is the
+  first 8 bytes of BLAKE2b over "fuzznet machine", the estate's genesis
+  root and the OS's id (`/etc/machine-id`, else `/var/lib/dbus/machine-id`
+  -- raidcfgd's suggestion), in hex: the OS's id stays on the machine.
+  `add invite here` uses it where the inviter has none (drawn only where
+  there is no OS id), and a program named by nobody names its own once its
+  estate holds another host -- not while alone, since a fresh program is
+  its own estate until it joins, and a name derived from that outlived the
+  joining (live_here phase e). `FZN_MACHINE_ID` stands in for the OS's id:
+  a container sharing its host's, or a test of several machines on one.
+  `live_here` checks phase b's id against Python's `hashlib.blake2b`.
+  **Open:** live_here phase g failed once of two runs at this change (a
+  device voted out was told `x/after`); no path from the machine id to it
+  was found, and whether it predates the change is not yet measured.
 - **`fzn_connect_view` waits on a transport, measured 2026-12-13.** What
   reaches another machine today: the local daemon acting there for its
   user -- `rrpc NAME at HOST ARGS` (sec 853) and `set setting host=KEY`

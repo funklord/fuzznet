@@ -15226,6 +15226,52 @@ static struct {
 /* How long a probe of this machine is given to be answered. */
 #define FZND_NEAR_ANSWERS_MS 500u
 
+/* THIS MACHINE'S ID, DERIVED (sec 1816): the first 8 bytes of BLAKE2b over
+ * "fuzznet machine", the estate's genesis root and the OS's machine id
+ * (`/etc/machine-id`, or `/var/lib/dbus/machine-id` where systemd is not --
+ * Devuan), in hex. Every program of one person on one machine works out the
+ * same one with nothing passed between them, and it says nothing of the OS's
+ * id outside the estate. FZN_MACHINE_ID, where set, stands in for the OS's:
+ * a container that shares its host's id, or a test of several machines on
+ * one. 0 where there is no estate yet or no OS id. */
+static int machine_derived(uint8_t out[MACHINE_LEN])
+{
+	static const char *const paths[] = {"/etc/machine-id", "/var/lib/dbus/machine-id"};
+	static const char HEX[] = "0123456789abcdef";
+	uint8_t in[15u + FZN_PUBKEY_LEN + 64u], digest[MACHINE_LEN / 2u];
+	size_t i, n = 0;
+
+	const char *given = getenv("FZN_MACHINE_ID");
+
+	if (!running_admin || !running_admin->roots || !contact_hash_ops)
+		return 0;
+	if (given)
+		for (n = 0; n < 64u && given[n]; n++)
+			in[15u + FZN_PUBKEY_LEN + n] = (uint8_t)given[n];
+	for (i = 0; i < sizeof(paths) / sizeof(paths[0]) && n < 32u; i++) {
+		FILE *f = fopen(paths[i], "r");
+		int c;
+
+		if (!f)
+			continue;
+		n = 0;
+		while (n < 64u && (c = fgetc(f)) != EOF && c != '\n')
+			in[15u + FZN_PUBKEY_LEN + n++] = (uint8_t)c;
+		(void)fclose(f);
+	}
+	if (n < 32u)
+		return 0;
+	memcpy(in, "fuzznet machine", 15u);
+	memcpy(in + 15u, running_admin->roots->set.genesis, FZN_PUBKEY_LEN);
+	if (!contact_hash_ops->hash(contact_hash_ops->ctx, digest, sizeof(digest), in, 15u + FZN_PUBKEY_LEN + n))
+		return 0;
+	for (i = 0; i < sizeof(digest); i++) {
+		out[2u * i] = (uint8_t)HEX[digest[i] >> 4];
+		out[2u * i + 1u] = (uint8_t)HEX[digest[i] & 15u];
+	}
+	return 1;
+}
+
 /* WHICH MACHINE `host` RUNS ON, as its setting says: 1, or 0 for none. */
 static int machine_of(const uint8_t host[FZN_PUBKEY_LEN], uint8_t out[MACHINE_LEN])
 {
@@ -15387,6 +15433,37 @@ static void program_replaced(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t m
 	                              1, (const uint8_t *)program, len);
 }
 
+/* A PROGRAM NAMED BY NOBODY NAMES ITS OWN MACHINE (sec 1816): one joined by
+ * a card or a pairing, not by `add invite here`, had no `host/machine`, so a
+ * root's daemon and a user's program on one desktop were never one machine.
+ * Once its estate stands it writes the derived id, which every program of
+ * this machine in this estate works out alike; a name already given stays,
+ * and a program alone in its own estate names nothing.
+ * Tried once a minute until it holds one. */
+static void machine_tick(void)
+{
+	static uint64_t next;
+	const uint64_t now = wall_ms();
+	uint8_t machine[MACHINE_LEN];
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	size_t n_hosts = 0;
+
+	if (now < next && next <= now + 60000u)
+		return;
+	next = now + 60000u;
+	/* NOT WHILE ALONE: a fresh program is its own estate until it joins
+	 * one, and a name derived from that would outlive the joining (live_here
+	 * phase e found it). Named once another host is a sibling. */
+	if (!contact_id || machine_of(contact_id->pubkey, machine) || !siblings_gather(&hosts, &n_hosts)
+	    || n_hosts < 2u || !machine_derived(machine))
+		return;
+	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)MACHINE_KEY,
+	                            sizeof(MACHINE_KEY) - 1u, 1, machine, sizeof(machine))
+	    == FZN_NODE_SETTINGS_OK)
+		say(FZN_ENTRY_INFO, "machine", "named this program's machine %.*s, derived", (int)MACHINE_LEN,
+		    (const char *)machine);
+}
+
 /* A HOST LET IN HERE: named as this machine's, and a root where this one is.
  * Neither failing undoes the joining: it is a member, and the log says what
  * it was not made. */
@@ -15399,11 +15476,15 @@ static void let_in_here(const uint8_t host[FZN_PUBKEY_LEN], const char *program,
 	size_t i;
 
 	if (!machine_of(contact_id->pubkey, machine)) {
-		if (!contact_rng_ops->fill(contact_rng_ops->ctx, raw, sizeof(raw)))
-			return;
-		for (i = 0; i < sizeof(raw); i++) {
-			machine[2u * i] = (uint8_t)HEX[raw[i] >> 4];
-			machine[2u * i + 1u] = (uint8_t)HEX[raw[i] & 15u];
+		/* DERIVED where it can be (sec 1816), so a program of this machine
+		 * that joins another way works out the same; drawn where not. */
+		if (!machine_derived(machine)) {
+			if (!contact_rng_ops->fill(contact_rng_ops->ctx, raw, sizeof(raw)))
+				return;
+			for (i = 0; i < sizeof(raw); i++) {
+				machine[2u * i] = (uint8_t)HEX[raw[i] >> 4];
+				machine[2u * i + 1u] = (uint8_t)HEX[raw[i] & 15u];
+			}
 		}
 		(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey,
 		                              (const uint8_t *)MACHINE_KEY, sizeof(MACHINE_KEY) - 1u, 1, machine,
@@ -37137,6 +37218,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("ext_tick", ext_tick());
 			LOOP_TIMED("alarm_tick", alarm_tick());
 			LOOP_TIMED("scratch_tick", scratch_tick());
+			LOOP_TIMED("machine_tick", machine_tick());
 			/* A TUNE HEARD in its child, read once that has ended, sec 1457. */
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
