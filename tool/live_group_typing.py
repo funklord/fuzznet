@@ -220,7 +220,7 @@ def main(argv):
 			for who in sorted(started):
 				lines = [l.rstrip()[:230] for l in started[who].log().splitlines()
 				         if re.search(r"node/groups|node/round|did not answer|a round|contact pass", l)]
-				print("livecheck: --- %s\n%s" % (who, "\n".join(lines[-45:])), file=sys.stderr)
+				print("livecheck: --- %s\n%s" % (who, "\n".join(lines[-160:])), file=sys.stderr)
 			return 1
 		finally:
 			for d in started.values():

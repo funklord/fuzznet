@@ -18495,6 +18495,8 @@ static size_t group_typing_remote(const uint8_t *sender, const uint8_t *request,
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "typing only to members");
 	if (g->n_members > group_typing_members_max())
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_UNSUPPORTED, "a group this large is not told typing");
+	say(FZN_ENTRY_DEBUG, "node/groups", "host %02x%02x%02x%02x says %zu typing word(s)", sender[0], sender[1],
+	    sender[2], sender[3], n);
 	for (i = 0; i < n; i++)
 		(void)group_typing_hear(g, words + i * FZN_GROUP_TYPING_WORD_LEN);
 	len = group_typing_words_say(group, sender, reply, reply_cap < FZND_PULL_REPLY_MAX ? reply_cap : FZND_PULL_REPLY_MAX);
@@ -19427,8 +19429,11 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 	int typing = 0;
 
 	meter_answer(&lt->m, reply, reply_len);
-	if (!reply)
+	if (!reply) {
+		say(FZN_ENTRY_DEBUG, "node/groups", "%s port %ld did not answer for a group's %s", lt->pt->host,
+		    lt->pt->port, lt->typing ? "typing" : "lines");
 		return 0;
+	}
 	if (lt->typing) {
 		/* THE GROUP'S TYPING ANSWERED, sec 1796; then the next group. */
 		group_typing_answer(reply, reply_len);
@@ -19572,8 +19577,11 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 	}
 	for (i = 0; i < n_lines_talks; i++) {
 		struct lines_talk *lt = &lines_talks[i];
+		const uint8_t *const node = lt->pt->pairing.node;
 
 		len = 0;
+		say(FZN_ENTRY_DEBUG, "node/groups", "asking host %02x%02x%02x%02x at %s port %ld for %zu group(s)' lines",
+		    node[0], node[1], node[2], node[3], lt->pt->host, lt->pt->port, lt->n);
 		if (lines_next(lt, lt->request, &len))
 			(void)talk_start_over(&lt->talk, &lt->m, lt->pt, now, lines_talk_step,
 			                      round_talk_over, lt->silences, lt, lt->request,

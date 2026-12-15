@@ -91698,8 +91698,10 @@ answered. A word let go was let go in silence, so which check refused it is
 not known; it says why at debug now, and the test prints the hosts' rounds
 where it fails. Caught once since, in 13 runs: B refused no word, and ran a
 round within a second of A's, so the word was never given to it -- neither
-by A's round nor in answer to B's own. Next: say at trace which hosts a
-lines pass asks. A window says the word again every 10 s, so what a person
+by A's round nor in answer to B's own. A lines pass says at debug now which
+hosts it asks, which did not answer, and how many words each brought. 46 runs
+with that, 24 of them eight at a time, failed none, so the next failure is to
+be read from those lines. A window says the word again every 10 s, so what a person
 loses is a few seconds of "is typing".
 
 ## 1833. A device voted out mid-conversation was told what came after, 2026-12-15 {#cut-at-once}
