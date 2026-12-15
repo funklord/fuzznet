@@ -157,6 +157,20 @@ int main(void)
 		char h2[FZN_ENTRY_WORD_MAX + 1u];
 		size_t k;
 
+		/* TOLD, where no file says: Android's. */
+		CHECK(setenv("FZN_MACHINE_ID", "00112233445566778899aabbccddeeff", 1) == 0
+		              && fzn_logger_identify(&dflt, h2, "fuzznetd", NULL) == FZN_LOGGER_OK
+		              && dflt.machine[0] == 0x00u && dflt.machine[15] == 0xffu,
+		      "FZN_MACHINE_ID's own digits are not the machine");
+		CHECK(setenv("FZN_MACHINE_ID", "a phone", 1) == 0
+		              && fzn_logger_identify(&dflt, h2, "fuzznetd", NULL) == FZN_LOGGER_OK
+		              && fzn_logger_identify(&want, h2, "window", NULL) == FZN_LOGGER_OK
+		              && memcmp(dflt.machine, want.machine, sizeof(want.machine)) == 0
+		              && setenv("FZN_MACHINE_ID", "another phone", 1) == 0
+		              && fzn_logger_identify(&want, h2, "window", NULL) == FZN_LOGGER_OK
+		              && memcmp(dflt.machine, want.machine, sizeof(want.machine)) != 0,
+		      "words for an id do not make one machine of two programs, or make one of two machines");
+		(void)unsetenv("FZN_MACHINE_ID");
 		for (k = 0; k < 2u; k++)
 			if (access(PATHS[k], R_OK) == 0)
 				break;

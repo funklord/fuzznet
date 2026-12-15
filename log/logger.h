@@ -81,7 +81,11 @@ typedef struct fzn_logger {
 	void *rotated_ctx;
 } fzn_logger_t;
 
-/* Who this process is: `machine_id_path` is `/etc/machine-id` when NULL.
+/* Who this process is: `machine_id_path` is `/etc/machine-id` when NULL, else
+ * D-Bus's; and before either FZN_MACHINE_ID where it is set, as `host/machine`
+ * takes it (sec 1816). Android has neither file, so there a program sets it, to
+ * one id for all of its processes. 32 lower-case hex digits are taken as they
+ * are, and any other words are made an id of, the same each time.
  * `self->position` starts at 0. */
 fzn_logger_err_t fzn_logger_identify(fzn_entry_name_t *self, char host[FZN_ENTRY_WORD_MAX + 1u],
                                      const char *program, const char *machine_id_path);

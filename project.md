@@ -91967,13 +91967,28 @@ that is where the entry is.
 - A refusal made before asking -- a filter out of shape, an audience of two
   words -- said `answered` from the call before; it says nothing was asked now.
 
+**The first build of it reached no consumer** (fuzzypickles, inbox
+20261215T1136Z, the same day): the entries were under FZN_FLOG_ON, which `make
+manifest` does not state, so a program built from it set a log and heard nothing.
+They need nothing of flog, so they are in unless FZN_RPC_LOG_OFF says otherwise,
+which this tree's own build without flog defines. `consumer_check` fails a call
+on purpose and counts what was told, in the arm built from the manifest alone.
+Whether a consumer also gets the library's flog entries, at their size, is open
+and fuzzypickles is content without.
+
+**No log opened on Android at all** (their 20261215T1130Z): the logger reads the
+machine's id from /etc/machine-id or D-Bus's, and Android has neither.
+`fzn_logger_identify` takes FZN_MACHINE_ID first, as `host/machine` does (sec
+1816): 32 hex digits as they are, any other words made an id of. The app sets one
+for its node and its window.
+
 **A flight recorder went on for ever**: one `PROGRAM.PID.ring` for each process
 that logged an error, 65 after two weeks, as the retention pass took only
 segments. `fzn_logger_retain_rings` applies the program's rules to them by when
 they were written, and keeps sixteen at most whatever the rules; a running
 process's is let be.
 
-**Tests:** `rpc_test`, `logger_test` (48). Sabotage: four entries.
+**Tests:** `rpc_test`, `logger_test` (50), `consumer_check`. Sabotage: six entries.
 
 ## 1837. A follower answers the face while it asks it, 2026-12-15 {#follower-answers-while-asking}
 

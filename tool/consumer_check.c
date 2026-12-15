@@ -879,6 +879,14 @@ static int always_sign(void *ctx, uint8_t sig[FZN_SIG_LEN], const uint8_t *msg, 
 		return 1;                                                      \
 	} while (0)
 
+static void count_told(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text)
+{
+	(void)level;
+	(void)subsystem;
+	(void)text;
+	(*(unsigned *)ctx)++;
+}
+
 int main(void)
 {
 	uint8_t hop_bytes[FZN_HOP_LEN];
@@ -900,6 +908,24 @@ int main(void)
 
 	if (!fzn_ct_memeq(equal_a, equal_b, sizeof(equal_a)))
 		FAIL(1);
+
+	/* A LOG GIVEN TO THE CLIENTS IS TOLD of a call that fails, in a build that
+	 * defines nothing the manifest does not name: compiled out, a consumer set
+	 * one and heard nothing (sec 1836). */
+#ifndef FZN_RPC_LOG_OFF
+	{
+		static fzn_rpc_t client;
+		const char *rest;
+		size_t rest_len;
+		unsigned told = 0;
+
+		fzn_rpc_log_to(count_told, &told);
+		fzn_rpc_init(&client);
+		fzn_rpc_log_to(NULL, NULL);
+		if (fzn_rpc_node(&client, "get", "identity", 8u, &rest, &rest_len) == FZN_RPC_OK || told != 1u)
+			FAIL(574);
+	}
+#endif
 
 	/* The version a consumer compiled against must be the one it linked.
 	 * This is the comparison version.h asks every consumer to make at

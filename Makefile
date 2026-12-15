@@ -2048,6 +2048,11 @@ FLOG_CLEAN := $(BUILD_DIR)/flog.o $(BUILD_DIR)/flog.d \
               $(FLOG_TSRC:%.c=$(BUILD_DIR)/%.d) \
               $(FLOG_TSRC:%.c=$(BUILD_DIR)/%)
 
+# A BUILD WITHOUT FLOG CARRIES NO ENTRY AT ALL, the client's own included, so one
+# switch is what a build is profiled against.
+ifndef FLOG_ON
+CPPFLAGS  += -DFZN_RPC_LOG_OFF
+endif
 ifdef FLOG_ON
 CPPFLAGS  += -DFZN_FLOG_ON -I$(FLOG_DIR)
 # VENDORED CODE IS EXEMPT FROM OUR WARNING SET, and per-target rather than by

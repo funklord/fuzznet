@@ -3351,6 +3351,7 @@ static void test_procedure_in_binary(void)
 	}
 }
 
+#ifndef FZN_RPC_LOG_OFF
 /* EVERY FAILED CALL IS AN ENTRY, for whoever gave the client a log: what was
  * asked and of whom, at a level that says which kind of no it was. */
 struct told {
@@ -3422,10 +3423,13 @@ static void test_failures_are_logged(void)
 	fzn_rpc_init(&told_c);
 	CHECK(!told_c.log, "a client tells a log nobody gave it");
 }
+#endif
 
 int main(void)
 {
+#ifndef FZN_RPC_LOG_OFF
 	test_failures_are_logged();
+#endif
 	test_capabilities_in_binary();
 	test_forks_in_binary();
 	test_clocks_in_binary();

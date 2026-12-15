@@ -69,10 +69,25 @@ static int word_ok(const char *w)
 	return 1;
 }
 
+/* AN ID OF ANY WORDS, for a log's naming and nothing that must not be guessed:
+ * FNV-1a twice, from two starts. */
+static void machine_of(const char *words, uint8_t out[FZN_ENTRY_MACHINE_LEN])
+{
+	uint64_t h[2] = { 0xcbf29ce484222325ull, 0x84222325cbf29ce4ull };
+	size_t i;
+
+	for (; *words; words++)
+		for (i = 0; i < 2u; i++)
+			h[i] = (h[i] ^ (uint8_t)*words) * 0x100000001b3ull;
+	for (i = 0; i < FZN_ENTRY_MACHINE_LEN; i++)
+		out[i] = (uint8_t)(h[i / 8u] >> (56u - 8u * (i % 8u)));
+}
+
 fzn_logger_err_t fzn_logger_identify(fzn_entry_name_t *self, char host[FZN_ENTRY_WORD_MAX + 1u],
                                      const char *program, const char *machine_id_path)
 {
 	char text[64], hostname[256];
+	const char *given = getenv("FZN_MACHINE_ID");
 	struct passwd *pw;
 	FILE *f;
 	size_t got;
@@ -81,6 +96,13 @@ fzn_logger_err_t fzn_logger_identify(fzn_entry_name_t *self, char host[FZN_ENTRY
 		return FZN_LOGGER_ERR_MALFORMED;
 	memset(self, 0, sizeof(*self));
 	host[0] = '\0';
+	/* TOLD, as the node's own machine is (sec 1816): on Android there is no
+	 * file to read, and no log opened (fuzzypickles, inbox 20261215T1130Z). */
+	if (!machine_id_path && given && given[0]) {
+		if (fzn_entry_machine_parse(given, strlen(given), self->machine) != FZN_ENTRY_OK)
+			machine_of(given, self->machine);
+		goto named;
+	}
 	/* /etc/machine-id, else D-Bus's, which it was adopted from and which a
 	 * machine without systemd still has -- this tree's own did. sec 461. */
 	f = fopen(machine_id_path ? machine_id_path : "/etc/machine-id", "r");
@@ -92,6 +114,7 @@ fzn_logger_err_t fzn_logger_identify(fzn_entry_name_t *self, char host[FZN_ENTRY
 	(void)fclose(f);
 	if (fzn_entry_machine_parse(text, got, self->machine) != FZN_ENTRY_OK)
 		return FZN_LOGGER_ERR_IDENTITY;
+named:
 	if (gethostname(hostname, sizeof(hostname)) != 0)
 		return FZN_LOGGER_ERR_IDENTITY;
 	hostname[sizeof(hostname) - 1u] = '\0';

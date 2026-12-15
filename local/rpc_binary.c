@@ -29,7 +29,7 @@ void fzn_rpc_connect_words(const fzn_rpc_t *c, fzn_client_err_t err, char *out, 
 	(void)snprintf(out, cap, "the node at %s %s", c ? c->node_socket : "", what);
 }
 
-#ifdef FZN_FLOG_ON
+#ifndef FZN_RPC_LOG_OFF
 void fzn_rpc_log(const fzn_rpc_t *c, fzn_entry_level_t level, const char *fmt, ...)
 {
 	char text[sizeof(c->error) + 256u];

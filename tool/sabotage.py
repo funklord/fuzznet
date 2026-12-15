@@ -8948,6 +8948,20 @@ SABOTAGES = [
 		"a password changed because it was stolen, and the thief stays in; live_visit only -- sec 1838",
 	),
 	(
+		"logger-machine-told",
+		"log/logger.c",
+		"\tif (!machine_id_path && given && given[0]) {",
+		"\tif (0) {",
+		"a phone has no /etc/machine-id, so neither its node nor its window ever opens a log -- sec 1836",
+	),
+	(
+		"logger-machine-words",
+		"log/logger.c",
+		"\t\t\tmachine_of(given, self->machine);\n",
+		"\t\t\t;\n",
+		"two phones named by words are one machine in every log -- sec 1836",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",
