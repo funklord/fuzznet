@@ -23,6 +23,7 @@
 #define FZN_GUI_VISITORS_VIEW_H
 
 #include "notebook_view.h"
+#include "press_again.h"
 
 #include <QHash>
 #include <QString>
@@ -64,6 +65,9 @@ public:
 	 * contacts offered, those without a login here yet. */
 	bool let_contact(int row);
 	QStringList contacts() const;
+	/* ANOTHER CODE, every one given before good for nothing: the first press says
+	 * so, the second does it. */
+	bool another_code();
 	/* Row `row` of who is in. */
 	bool put_out(int row);
 
@@ -82,7 +86,8 @@ private:
 	QWidget *m_box;
 	QLineEdit *m_audience;
 	QLineEdit *m_code;
-	QPushButton *m_copy;
+	QPushButton *m_copy, *m_another;
+	fzn_press_again m_again;
 	fzn_qr_view *m_qr;
 	QLabel *m_who_label;
 	QListWidget *m_logins;

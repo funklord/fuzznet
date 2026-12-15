@@ -9124,6 +9124,27 @@ SABOTAGES = [
 		"at a phone's width a machine's state is cut to `this mach` -- sec 1843",
 	),
 	(
+		"invite-proved",
+		"node/daemon.c",
+		"\tif (n)\n\t\t(void)fzn_udp_send(fd, to, proved, n);\n",
+		"\t(void)n;\n",
+		"any stranger's junk keeps every invite and contact request out; live_invite only -- sec 1844",
+	),
+	(
+		"door-code-withdrawn",
+		"node/daemon.c",
+		"\t\t\tfzn_visit_host_rekey(&visit_here, fzn_agree_secret_public(&door_box));\n",
+		"",
+		"a code withdrawn goes on opening the door, and the new one does not; live_visit only -- sec 1844",
+	),
+	(
+		"visitors-code-asked-twice",
+		"gui/visitors_view.cpp",
+		"\tif (!m_again.confirmed(QStringLiteral(\"code\"))) {\n",
+		"\tif (0) {\n",
+		"one press and every code given out is nothing -- sec 1844",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

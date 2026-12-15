@@ -47,6 +47,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -168,6 +169,21 @@ def main(argv):
 				if not heard.startswith(b"ok events"):
 					raise failed("b: get events answered %r" % heard)
 				pid = started["d"].proc.pid
+				# UNDER JUNK, sec 1844: 5000 pieces a second with a box's first bytes,
+				# which any stranger can send. The ask's proof costs one hash to tell.
+				stop = threading.Event()
+
+				def flood():
+					with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+						while not stop.is_set():
+							for _ in range(250):
+								s.sendto(b"\xfb\x01" + os.urandom(200), ("127.0.0.1", int(port["r"])))
+							time.sleep(0.05)
+
+				flooding = threading.Thread(target=flood, daemon=True)
+				flooding.start()
+				time.sleep(1.5)
+				asked_at = time.monotonic()
 				expect(socks["d"], "d", "add join " + first, "ok asking")
 				want = b"event member " + key_d.encode()
 				while want not in heard:
@@ -175,6 +191,12 @@ def main(argv):
 					if not more:
 						raise failed("b: R's subscriber heard %r" % heard[-200:])
 					heard += more
+				stop.set()
+				flooding.join(timeout=5)
+				took = time.monotonic() - asked_at
+				if took > 8.0:
+					raise failed("b: under junk, an invite's ask was heard after %.1f s" % took)
+				print("livecheck: b: with 5000 pieces of junk a second at R, D was heard in %.1f s" % took)
 			joined("d", key_d, "b")
 			if started["d"].proc.poll() is not None or started["d"].proc.pid != pid:
 				raise failed("b: D did not start again in place")

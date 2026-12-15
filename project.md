@@ -92129,7 +92129,7 @@ this tree is yet.
 | found | now |
 |---|---|
 | A grant on `login`, meant for the wifi's guests, let its holder set the password of whoever `visit/admin` names, and be them | a login that opens any host's door, and its password, are changed by the node's own user or an admin of the door, through a local permit too |
-| Ten pieces of junk a second, from any address at all, shut the door to everybody; 32 a minute shut out contact requests and invites | what is said at a door opens with a hash only somebody with its code can make, so junk costs one hash and no key agreement: 1500 pieces a second, and people come in. Contact requests and invites are opened for 50 ms of each second rather than 32 a minute; enough junk still holds those up |
+| Ten pieces of junk a second, from any address at all, shut the door to everybody; 32 a minute shut out contact requests and invites | what is said at a door opens with a hash only somebody with its code can make, so junk costs one hash and no key agreement: 1500 pieces a second, and people come in. Contact requests and invites the same since sec 1844 |
 | One guess a minute at a name kept its owner out, with the right password | each address waits for its own wrong ones, at a host that decides for the door too; the limit for a name over all, 200 and then a quarter of an hour's rest, still stands: some 650 an hour |
 | An attempt could be sent in another address's name | a cookie: whoever is judged was answered where they say they are. 10 attempts and one each 3 s from one address; one a second from all. A key costs no check and waits for none of it |
 | A password of any length | fifteen characters at the least, what NIST SP 800-63B-4 asks of a password that is all there is, refused elsewhere than at the wifi; and one made by a button, or `login-password --value new`, of a hundred bits |
@@ -92220,3 +92220,29 @@ h"; a peer with no name says that it has none. **`show_machines_only`** leaves t
 switch and the peers out, for a program that only chooses a machine.
 
 **Tests:** `estate_tree_test` (47). Sabotage: one entry more.
+
+## 1844. A code an owner can withdraw, and no junk before an invite, 2026-12-15 {#door-key}
+
+Status:  settled 2026-12-15
+Decides: door-key
+
+What sec 1841 left: whoever has a machine's code can be a nuisance at its door for
+ever, as the code named the box key a host's identity has for life; and junk
+still held up contact requests and invites.
+
+- **The door has a box key of its own**, kept in the store (`FZN_PERSIST_DOOR`, a
+  secret, so in no operation journal) and drawn when the door first opens. `set
+  visit-code new` draws another: codes given before open nothing, whoever is in
+  stays in, and a press in `visitors_view` or `visit-code --value new` does it.
+  *Rejected:* changing the host's own box key, which every contact and device
+  holds.
+- **An invite's ask and a contact's request go with sec 1841's proof too**, made
+  with the key on the card or in the invite, and are opened on a time no junk can
+  spend. Beside the bare box, not in its place: a host from before this reads
+  that one, and a request or an ask heard twice was always one.
+
+**Measured:** an invite's ask with 5000 pieces of junk a second at the host: heard in
+0.1 s, three of three; without the proof never, three of three.
+
+**Tests:** `tool/live_visit.py` k, `tool/live_invite.py` b, `visitors_view_test` (22).
+Sabotage: three entries.

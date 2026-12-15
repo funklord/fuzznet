@@ -100,6 +100,8 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_code->setAccessibleName(tr("This machine's code"));
 	code_label->setBuddy(m_code);
 	m_copy = new QPushButton(tr("Copy"), m_box);
+	m_another = new QPushButton(tr("Make another code..."), m_box);
+	m_another->setToolTip(fzn_plain_tip(tr("Where the code has gone to people it was not meant for.")));
 	m_qr = new fzn_qr_view(m_box);
 	m_qr->setAccessibleName(tr("This machine's code to scan"));
 	m_in_label = fzn_plain_label(m_box);
@@ -128,6 +130,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	box->addWidget(m_out, 0, Qt::AlignLeft);
 	box->addWidget(code_label);
 	box->addLayout(line);
+	box->addWidget(m_another, 0, Qt::AlignLeft);
 	box->addWidget(m_qr);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_open);
@@ -159,6 +162,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_in, &QListWidget::currentRowChanged, [this](int row) { m_out->setEnabled(row >= 0); });
 	fzn_choose_on_accessible_select(m_in, nullptr);
 	connect(m_out, &QPushButton::clicked, [this]() { put_out(m_in->currentRow()); });
+	connect(m_another, &QPushButton::clicked, [this]() { another_code(); });
 	connect(m_copy, &QPushButton::clicked, [this]() {
 		QGuiApplication::clipboard()->setText(code());
 		m_status->setText(tr("The code is copied."));
@@ -424,6 +428,20 @@ QStringList fzn_visitors_view::contacts() const
 	for (int i = 1; i < m_contacts->count(); i++)
 		out.append(m_contacts->itemText(i));
 	return out;
+}
+
+bool fzn_visitors_view::another_code()
+{
+	char text[FZN_RPC_VISIT_CODE_MAX + 1];
+
+	if (!m_again.confirmed(QStringLiteral("code"))) {
+		m_status->setText(tr("Every code given before will open nothing, and people need the new one. Press again to make it."));
+		return false;
+	}
+	if (fzn_rpc_visit_code_new(&m_rpc->c, text, sizeof text) != FZN_RPC_OK)
+		return fail();
+	m_status->setText(tr("This is the code now. Whoever is logged in stays in."));
+	return refresh();
 }
 
 bool fzn_visitors_view::put_out(int row)

@@ -320,7 +320,8 @@ static void usage_list(FILE *out, const char *prog) {
 	fputs("  visit-code                                 (what somebody needs, with a login\n"
 	      "                 of yours, to configure this machine from one that is not\n"
 	      "                 yours; no secret. The setting visit/audience opens the door,\n"
-	      "                 visit/admin and visit/permit/SUBJECT say what they may do)\n"
+	      "                 visit/admin and visit/permit/SUBJECT say what they may do;\n"
+	      "                 --value new makes another, and those given before are nothing)\n"
 	      "  visitor-list                               (who is logged in here so)\n"
 	      "  visitor-out --name WHO                     (put them out)\n"
 	      "  visit --code CODE [--name WHO]             (log in at a machine that gave you a\n"
@@ -6192,9 +6193,15 @@ static void at_one(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 }
 
 /* ---- visits (sec 1835) ---- */
-static int do_visit_code(void) {
+static int do_visit_code(const cli_opts_t *o) {
 	char code[FZN_RPC_VISIT_CODE_MAX + 1];
-	const int rc = fzn_rpc_visit_code(&g_call, code, sizeof code);
+	const int fresh = o->value && strcmp(o->value, "new") == 0;
+	if (o->value && !fresh) {
+		say("visit-code takes --value new, or nothing\n");
+		return 1;
+	}
+	const int rc = fresh ? fzn_rpc_visit_code_new(&g_call, code, sizeof code)
+	                     : fzn_rpc_visit_code(&g_call, code, sizeof code);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("%s\n", code);
 	return 0;
@@ -6410,7 +6417,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-export-mbox") == 0) return do_notes_export_mbox(o);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
-	if (strcmp(cmd, "visit-code") == 0) return do_visit_code();
+	if (strcmp(cmd, "visit-code") == 0) return do_visit_code(o);
 	if (strcmp(cmd, "visitor-list") == 0) return do_visitor_list();
 	if (strcmp(cmd, "visitor-out") == 0) return do_visitor_out(o);
 	if (strcmp(cmd, "visit") == 0) return do_visit(o);

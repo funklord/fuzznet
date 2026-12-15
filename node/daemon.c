@@ -12658,6 +12658,18 @@ struct sending_asked {
 	int failed;
 };
 
+/* A BOX TO `to`, for the key `host_box`: with its proof first, where it fits, for a
+ * host junk holds up, and alone, for one from before (sec 1844). */
+static int send_box(int fd, const fzn_udp_addr_t *to, const uint8_t *host_box, const uint8_t *box, size_t len)
+{
+	uint8_t proved[FZN_UDP_DATAGRAM_MAX];
+	const size_t n = fzn_visit_proved(contact_id->hash, host_box, box, len, proved, sizeof(proved));
+
+	if (n)
+		(void)fzn_udp_send(fd, to, proved, n);
+	return fzn_udp_send(fd, to, box, len) == FZN_UDP_OK;
+}
+
 static int send_one_asked(void *ctx, const fzn_contact_asked_t *asked)
 {
 	static uint8_t bytes[FZN_CONTACT_REQUEST_MAX], box[FZN_UDP_DATAGRAM_MAX];
@@ -12684,7 +12696,7 @@ static int send_one_asked(void *ctx, const fzn_contact_asked_t *asked)
 		fzn_udp_addr_t to;
 
 		if (port && fzn_udp_resolve(contact_family, host, port, &to) == FZN_UDP_OK
-		    && fzn_udp_send(*sa->fd, &to, box, box_len) == FZN_UDP_OK)
+		    && send_box(*sa->fd, &to, c->host.record + FZN_PREKEY_OFF_PREKEY, box, box_len))
 			sa->sent++;
 	}
 	return 1;
@@ -16244,7 +16256,7 @@ static void invite_tick(void)
 	            == FZN_BOX_OK
 	    && fzn_udp_resolve(contact_family, invited.invite.where, invited.invite.port, &to)
 	               == FZN_UDP_OK)
-		(void)fzn_udp_send(peers_state->udp_fd, &to, box, box_len);
+		(void)send_box(peers_state->udp_fd, &to, invited.invite.agree, box, box_len);
 }
 
 /* `add join FZI1:...`: the asking begun. Its end is a start again in place. */
@@ -31360,6 +31372,49 @@ static int visit_setting(const char *key, uint8_t value[FZN_SETTING_VALUE_MAX], 
 	                                value, len, &rank);
 }
 
+/* THE DOOR'S OWN BOX KEY, sec 1844, which its code names: kept in the store, and
+ * apart from the one contacts and invites use, so it can be changed and every
+ * code given out before is nothing. 1 when there is one. */
+static fzn_agree_secret_t door_box;
+
+static int door_drawn(void)
+{
+	uint8_t secret[FZN_AGREE_SECRET_LEN];
+	fzn_agree_secret_t fresh;
+	int ok;
+
+	memset(&fresh, 0, sizeof(fresh));
+	ok = contact_rng_ops->fill(contact_rng_ops->ctx, secret, sizeof(secret))
+	     && fzn_agree_secret_install(&fresh, contact_id->agree, secret) == FZN_AGREE_OK
+	     && node_apply.store->save(node_apply.store->ctx, FZN_PERSIST_DOOR, NULL, secret, sizeof(secret));
+	fzn_wipe(secret, sizeof(secret));
+	if (ok) {
+		fzn_agree_secret_wipe(&door_box);
+		door_box = fresh;
+	} else {
+		say(FZN_ENTRY_ERROR, "node/visit", "the door's key could not be drawn and kept");
+	}
+	fzn_wipe(&fresh, sizeof(fresh));
+	return ok;
+}
+
+static int door_ready(void)
+{
+	uint8_t secret[FZN_AGREE_SECRET_LEN];
+	size_t len = 0;
+	int ok;
+
+	if (door_box.live)
+		return 1;
+	if (!node_apply.store || !contact_rng_ops)
+		return 0;
+	ok = node_apply.store->load(node_apply.store->ctx, FZN_PERSIST_DOOR, NULL, secret, sizeof(secret), &len)
+	     && len == sizeof(secret)
+	     && fzn_agree_secret_install(&door_box, contact_id->agree, secret) == FZN_AGREE_OK;
+	fzn_wipe(secret, sizeof(secret));
+	return ok || door_drawn();
+}
+
 /* WHOSE LOGINS MAY VISIT HERE: 1 with the audience, or 0 and "" where no door
  * is open -- and then nobody who was in stays. */
 static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u])
@@ -31372,9 +31427,10 @@ static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u])
 	if (!node_auth.get || !visit_setting("visit/audience", value, &len)
 	    || !fzn_node_auth_audience_ok((const char *)value, len) || !visit_ops(&ops))
 		return 0;
+	if (!door_ready())
+		return 0;
 	if (!visit_here_on) {
-		fzn_visit_host_init(&visit_here, &ops, contact_id->pubkey,
-		                    contact_id->prekey_record + FZN_PREKEY_OFF_PREKEY);
+		fzn_visit_host_init(&visit_here, &ops, contact_id->pubkey, fzn_agree_secret_public(&door_box));
 		visit_here_on = 1;
 	}
 	memcpy(audience, value, len);
@@ -31411,28 +31467,29 @@ static size_t visit_source(const fzn_udp_addr_t *from, uint8_t out[16])
 	return 8u;
 }
 
-/* TWO ALLOWANCES: a stranger's boxes, which any junk can spend, and those said at
- * the door with a proof of having its code (sec 1841), which junk cannot. */
-static uint64_t box_seconds[2], box_used[2];
-static int box_door;
+/* THREE ALLOWANCES: a stranger's bare boxes, which any junk can spend; those said
+ * at the door with a proof of having its code (sec 1841); and a contact's and an
+ * invite's with the proof of having this host's card (sec 1844). */
+static uint64_t box_seconds[3], box_used[3];
+static int box_for;
 
 static int box_time_left(void)
 {
 	const uint64_t second = mono_ms() / 1000u;
 
-	if (second != box_seconds[box_door]) {
+	if (second != box_seconds[box_for]) {
 		/* ONE THAT TOOK MORE THAN ITS SECOND is paid for out of the next. */
-		box_used[box_door] = box_used[box_door] > FZND_BOX_US_A_SECOND ? box_used[box_door] - FZND_BOX_US_A_SECOND : 0u;
-		if (second != box_seconds[box_door] + 1u)
-			box_used[box_door] = 0;
-		box_seconds[box_door] = second;
+		box_used[box_for] = box_used[box_for] > FZND_BOX_US_A_SECOND ? box_used[box_for] - FZND_BOX_US_A_SECOND : 0u;
+		if (second != box_seconds[box_for] + 1u)
+			box_used[box_for] = 0;
+		box_seconds[box_for] = second;
 	}
-	return box_used[box_door] < FZND_BOX_US_A_SECOND;
+	return box_used[box_for] < FZND_BOX_US_A_SECOND;
 }
 
 static void box_time_spent(uint64_t us)
 {
-	box_used[box_door] += us;
+	box_used[box_for] += us;
 }
 
 static void visit_hello(const uint8_t *plain, size_t len, const char *audience, const fzn_udp_addr_t *from)
@@ -31523,12 +31580,22 @@ static void visit_outside(const uint8_t *datagram, size_t len, const fzn_udp_add
 	uint64_t began;
 	int hello;
 
+	/* NOT FOR THE DOOR: a contact's request or an invite's ask, sent so beside its
+	 * box alone, on a time no junk can spend (sec 1844). */
+	if (contact_id && contact_id->hash
+	    && fzn_visit_proof_ok(contact_id->hash, contact_id->prekey_record + FZN_PREKEY_OFF_PREKEY, datagram, len, &box,
+	                          &box_len)) {
+		box_for = 2;
+		contact_box(NULL, box, box_len, from);
+		box_for = 0;
+		return;
+	}
 	if (!visit_audience(audience) || !fzn_visit_host_box(&visit_here, datagram, len, &box, &box_len))
 		return;
-	box_door = 1;
+	box_for = 1;
 	if (box_time_left()) {
 		began = mono_us();
-		hello = fzn_box_open(contact_id->agree_secret, contact_id->agree, contact_id->hash, contact_aead_ops, box,
+		hello = fzn_box_open(&door_box, contact_id->agree, contact_id->hash, contact_aead_ops, box,
 		                     box_len, plain, sizeof(plain), &n)
 		                == FZN_BOX_OK
 		        && fzn_visit_is_hello(plain, n);
@@ -31538,7 +31605,7 @@ static void visit_outside(const uint8_t *datagram, size_t len, const fzn_udp_add
 		else
 			visit_enter(box, box_len, audience, from);
 	}
-	box_door = 0;
+	box_for = 0;
 }
 
 /* HOW MANY CHARACTERS, not bytes, a password in UTF-8 has. */
@@ -32398,6 +32465,8 @@ static void visit_tick(void)
 /* THE VERBS, this node's own user's:
  *
  *   get visit-code              what somebody types to find this machine's door
+ *   set visit-code new          another, and every one given before is nothing;
+ *                               whoever is in stays in
  *   list visitor [FROM]         ok FROM SHOWN MORE, then PRINCIPAL,SOURCE,IN_S,QUIET_S
  *   remove visitor PRINCIPAL|all   out, every visit of theirs: ok N
  *   add visit CODE PRINCIPAL PASSWORD | CODE key
@@ -32432,20 +32501,29 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 		char text[FZN_VISIT_TEXT_MAX], where[FZN_PROVISION_HOST_MAX + 1u], audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 		fzn_visit_code_t code;
 
-		if (request->parsed != FZN_VERB_GET)
-			return 0;
+		const int fresh = request->parsed == FZN_VERB_SET && next_word(&at, &left, &w, &w_len) && w_len == 3u
+		                  && !memcmp(w, "new", 3u);
+
+		if (request->parsed != FZN_VERB_GET && !fresh)
+			return request->parsed == FZN_VERB_SET ? (size_t)snprintf(reply, cap, "malformed set visit-code new\n") : 0u;
 		if (origin != FZN_ORIGIN_SAME_USER)
 			return (size_t)snprintf(reply, cap, "denied a visit's code is this node's own user's to give\n");
 		if (!visit_audience(audience))
 			return (size_t)snprintf(reply, cap, "error nobody may visit here: set setting host visit/audience NAME, an "
 			                                    "audience of `set login`\n");
+		if (fresh) {
+			if (!door_drawn())
+				return (size_t)snprintf(reply, cap, "error no other code could be made\n");
+			fzn_visit_host_rekey(&visit_here, fzn_agree_secret_public(&door_box));
+			say(FZN_ENTRY_NOTE, "node/visit", "another code for this machine's door: those given before open nothing");
+		}
 		memset(&code, 0, sizeof(code));
 		if (!own_address((void *)(uintptr_t)contact_id->pubkey, where, &code.port) || strlen(where) > FZN_VISIT_WHERE_MAX)
 			return (size_t)snprintf(reply, cap, "error this host has no net/address to be found at\n");
 		code.where_len = strlen(where);
 		memcpy(code.where, where, code.where_len);
 		memcpy(code.host, contact_id->pubkey, FZN_PUBKEY_LEN);
-		memcpy(code.box, contact_id->prekey_record + FZN_PREKEY_OFF_PREKEY, FZN_AGREE_PUBLIC_LEN);
+		memcpy(code.box, fzn_agree_secret_public(&door_box), FZN_AGREE_PUBLIC_LEN);
 		if (!fzn_visit_code_text(&code, text, sizeof(text)))
 			return (size_t)snprintf(reply, cap, "error this host's address will not go in a code\n");
 		return (size_t)snprintf(reply, cap, "ok %s\n", text);

@@ -149,6 +149,18 @@ typedef struct fzn_visit_host {
 
 void fzn_visit_host_init(fzn_visit_host_t *h, const fzn_visit_ops_t *ops, const uint8_t self[FZN_PUBKEY_LEN],
                          const uint8_t box[FZN_AGREE_PUBLIC_LEN]);
+/* `box` BEHIND A PROOF of having `host_box`, the key it is for, into `out`: its
+ * length, or 0 where the two do not fit a datagram. And back: 1 with the box in a
+ * datagram made so. For any box to a host that junk must not hold up (sec 1844):
+ * a contact's request and an invite's ask go so beside the box alone, which is
+ * what a host from before this reads. */
+size_t fzn_visit_proved(const fzn_hash_ops_t *hash, const uint8_t host_box[FZN_AGREE_PUBLIC_LEN], const uint8_t *box,
+                        size_t len, uint8_t *out, size_t cap);
+int fzn_visit_proof_ok(const fzn_hash_ops_t *hash, const uint8_t host_box[FZN_AGREE_PUBLIC_LEN],
+                       const uint8_t *datagram, size_t len, const uint8_t **box, size_t *box_len);
+/* A DOOR'S OTHER BOX KEY, from now on: what was said to the one before is
+ * nothing, and whoever is in stays in. */
+void fzn_visit_host_rekey(fzn_visit_host_t *h, const uint8_t box[FZN_AGREE_PUBLIC_LEN]);
 /* THE BOX in a datagram said at this door, by somebody who has its code: 1, or 0
  * for anything else, at the cost of one hash (sec 1841). */
 int fzn_visit_host_box(const fzn_visit_host_t *h, const uint8_t *datagram, size_t len, const uint8_t **box,

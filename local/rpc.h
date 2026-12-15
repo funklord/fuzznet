@@ -206,6 +206,9 @@ typedef struct fzn_rpc_visitor {
 	uint64_t in_s, quiet_s;
 } fzn_rpc_visitor_t;
 int fzn_rpc_visit_code(fzn_rpc_t *c, char *out, size_t cap);
+/* ANOTHER CODE, sec 1844, into `out`: every one given before opens nothing from
+ * now on, and whoever is in stays in. */
+int fzn_rpc_visit_code_new(fzn_rpc_t *c, char *out, size_t cap);
 int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const char *password, char host[65]);
 int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *count);
 int fzn_rpc_visit_leave(fzn_rpc_t *c, const char *host);

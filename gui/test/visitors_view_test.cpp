@@ -26,7 +26,7 @@ static int checks, failures;
 static char audience[32], admins[128], last[300], grants[128] = "login:bob=rx";
 #define CARA "4444444444444444444444444444444444444444444444444444444444444444"
 
-static bool bob_in = true, off, no_address, cara_in;
+static bool bob_in = true, off, no_address, cara_in, another;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -82,7 +82,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "get visit-code"))
 		return (size_t)(no_address ? snprintf(reply, cap, "error this host has no net/address to be found at\n")
-		                           : snprintf(reply, cap, "ok " CODE "\n"));
+		                           : snprintf(reply, cap, another ? "ok " CODE "BBBB\n" : "ok " CODE "\n"));
+	if (!strcmp(line, "set visit-code new")) {
+		another = true;
+		return (size_t)snprintf(reply, cap, "ok " CODE "BBBB\n");
+	}
 	return (size_t)snprintf(reply, cap, "unsupported\n");
 }
 
@@ -113,6 +117,8 @@ int main(int argc, char **argv)
 	CHECK(v.allow_all(1, false) && !strcmp(last, "remove setting host visit/admin"), "nobody left is a setting of nothing");
 	CHECK(v.put_out(0) && v.visitors().isEmpty() && v.status() == QStringLiteral("bob is out."), "bob was not put out");
 
+	CHECK(!v.another_code() && !another && v.another_code() && v.code() == QStringLiteral(CODE "BBBB"),
+	      "another code was made at one press, or is not the one shown");
 	CHECK(v.contacts() == QStringList{ "cara" }, "the contact without a login is not offered");
 	CHECK(v.let_contact(0) && !strcmp(last, "set login config fuzznet:" CARA) && v.contacts().isEmpty()
 	              && v.logins()[0] == "[ ] cara" && v.status().startsWith("cara may log in from any device of theirs"),

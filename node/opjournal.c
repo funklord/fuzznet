@@ -56,6 +56,7 @@ int fzn_opjournal_keeps(fzn_persist_slot_t slot)
 	/* SECRETS AND SESSIONS: an old state kept is a key that should be
 	 * gone -- a ratchet's forward secrecy is its old keys erased. */
 	case FZN_PERSIST_OWN_PREKEY:
+	case FZN_PERSIST_DOOR:
 	case FZN_PERSIST_PEER:
 	case FZN_PERSIST_SEND_CHAIN:
 	/* Words a person thought better of. */

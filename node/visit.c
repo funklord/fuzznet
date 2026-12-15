@@ -121,7 +121,7 @@ static size_t boxed(const fzn_visit_ops_t *o, const uint8_t *to, const uint8_t *
 }
 
 /* THE PROOF of having `host_box`, the code's, for one box. */
-static int proof_of(const fzn_visit_ops_t *o, const uint8_t host_box[FZN_AGREE_PUBLIC_LEN], const uint8_t *box,
+static int proof_of(const fzn_hash_ops_t *hash, const uint8_t host_box[FZN_AGREE_PUBLIC_LEN], const uint8_t *box,
                     size_t len, uint8_t proof[16])
 {
 	uint8_t in[sizeof(OUTSIDE_LABEL) + FZN_AGREE_PUBLIC_LEN + FZN_UDP_DATAGRAM_MAX], whole[32];
@@ -131,9 +131,46 @@ static int proof_of(const fzn_visit_ops_t *o, const uint8_t host_box[FZN_AGREE_P
 	memcpy(in, OUTSIDE_LABEL, sizeof(OUTSIDE_LABEL));
 	memcpy(in + sizeof(OUTSIDE_LABEL), host_box, FZN_AGREE_PUBLIC_LEN);
 	memcpy(in + sizeof(OUTSIDE_LABEL) + FZN_AGREE_PUBLIC_LEN, box, len);
-	if (o->hash->hash(o->hash->ctx, whole, sizeof(whole), in, sizeof(OUTSIDE_LABEL) + FZN_AGREE_PUBLIC_LEN + len) != 1)
+	if (hash->hash(hash->ctx, whole, sizeof(whole), in, sizeof(OUTSIDE_LABEL) + FZN_AGREE_PUBLIC_LEN + len) != 1)
 		return 0;
 	memcpy(proof, whole, 16u);
+	return 1;
+}
+
+size_t fzn_visit_proved(const fzn_hash_ops_t *hash, const uint8_t host_box[FZN_AGREE_PUBLIC_LEN], const uint8_t *box,
+                        size_t len, uint8_t *out, size_t cap)
+{
+	uint8_t proof[16];
+	uint32_t wrote = 0;
+
+	if (!hash || !hash->hash || !host_box || !box || !len || !out || cap < FZN_VISIT_OUTSIDE_LEN
+	    || cap - FZN_VISIT_OUTSIDE_LEN < len || len > FZN_UDP_DATAGRAM_MAX - FZN_VISIT_OUTSIDE_LEN
+	    || !proof_of(hash, host_box, box, len, proof))
+		return 0;
+	memmove(out + FZN_VISIT_OUTSIDE_LEN, box, len);
+	if (fzn_visit_wire_outside_build(out, FZN_VISIT_OUTSIDE_LEN, FZN_VISIT_OUTSIDE_MARK, 1u, proof, &wrote) != SITU_OK
+	    || wrote != FZN_VISIT_OUTSIDE_LEN)
+		return 0;
+	return FZN_VISIT_OUTSIDE_LEN + len;
+}
+
+int fzn_visit_proof_ok(const fzn_hash_ops_t *hash, const uint8_t host_box[FZN_AGREE_PUBLIC_LEN],
+                       const uint8_t *datagram, size_t len, const uint8_t **box, size_t *box_len)
+{
+	uint8_t proof[16];
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!hash || !hash->hash || !host_box || !datagram || !box || !box_len || len <= FZN_VISIT_OUTSIDE_LEN
+	    || len > FZN_UDP_DATAGRAM_MAX)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)datagram, (uint32_t)len);
+	if (fzn_visit_wire_outside_view(&m, 0u, &v) != SITU_OK || fzn_visit_wire_outside_validate(v) != SITU_OK
+	    || !proof_of(hash, host_box, datagram + FZN_VISIT_OUTSIDE_LEN, len - FZN_VISIT_OUTSIDE_LEN, proof)
+	    || !fzn_ct_memeq(proof, fzn_visit_wire_outside_proof_ptr(v), sizeof(proof)))
+		return 0;
+	*box = datagram + FZN_VISIT_OUTSIDE_LEN;
+	*box_len = len - FZN_VISIT_OUTSIDE_LEN;
 	return 1;
 }
 
@@ -141,17 +178,11 @@ static int proof_of(const fzn_visit_ops_t *o, const uint8_t host_box[FZN_AGREE_P
 static size_t knocked(const fzn_visit_ops_t *o, const uint8_t *host_box, const uint8_t *to, const uint8_t *plain,
                       size_t len, uint8_t *out, size_t cap)
 {
-	uint8_t proof[16];
-	uint32_t wrote = 0;
-	size_t n;
+	const size_t n = cap > FZN_VISIT_OUTSIDE_LEN
+	                         ? boxed(o, to, plain, len, out + FZN_VISIT_OUTSIDE_LEN, cap - FZN_VISIT_OUTSIDE_LEN)
+	                         : 0u;
 
-	if (cap <= FZN_VISIT_OUTSIDE_LEN
-	    || !(n = boxed(o, to, plain, len, out + FZN_VISIT_OUTSIDE_LEN, cap - FZN_VISIT_OUTSIDE_LEN))
-	    || !proof_of(o, host_box, out + FZN_VISIT_OUTSIDE_LEN, n, proof)
-	    || fzn_visit_wire_outside_build(out, FZN_VISIT_OUTSIDE_LEN, FZN_VISIT_OUTSIDE_MARK, 1u, proof, &wrote) != SITU_OK
-	    || wrote != FZN_VISIT_OUTSIDE_LEN)
-		return 0;
-	return FZN_VISIT_OUTSIDE_LEN + n;
+	return n ? fzn_visit_proved(o->hash, host_box, out + FZN_VISIT_OUTSIDE_LEN, n, out, cap) : 0u;
 }
 
 static int unboxed(const fzn_visit_ops_t *o, const fzn_agree_secret_t *secret, const uint8_t *box, size_t len,
@@ -275,21 +306,13 @@ void fzn_visit_host_init(fzn_visit_host_t *h, const fzn_visit_ops_t *ops, const 
 int fzn_visit_host_box(const fzn_visit_host_t *h, const uint8_t *datagram, size_t len, const uint8_t **box,
                        size_t *box_len)
 {
-	uint8_t proof[16];
-	situ_msg_t m;
-	situ_view_t v;
+	return h && ops_ok(&h->ops) && fzn_visit_proof_ok(h->ops.hash, h->box, datagram, len, box, box_len);
+}
 
-	if (!h || !ops_ok(&h->ops) || !datagram || !box || !box_len || len <= FZN_VISIT_OUTSIDE_LEN
-	    || len > FZN_UDP_DATAGRAM_MAX)
-		return 0;
-	situ_msg_init(&m, (uint8_t *)(uintptr_t)datagram, (uint32_t)len);
-	if (fzn_visit_wire_outside_view(&m, 0u, &v) != SITU_OK || fzn_visit_wire_outside_validate(v) != SITU_OK
-	    || !proof_of(&h->ops, h->box, datagram + FZN_VISIT_OUTSIDE_LEN, len - FZN_VISIT_OUTSIDE_LEN, proof)
-	    || !fzn_ct_memeq(proof, fzn_visit_wire_outside_proof_ptr(v), sizeof(proof)))
-		return 0;
-	*box = datagram + FZN_VISIT_OUTSIDE_LEN;
-	*box_len = len - FZN_VISIT_OUTSIDE_LEN;
-	return 1;
+void fzn_visit_host_rekey(fzn_visit_host_t *h, const uint8_t box[FZN_AGREE_PUBLIC_LEN])
+{
+	if (h && box)
+		memcpy(h->box, box, FZN_AGREE_PUBLIC_LEN);
 }
 
 void fzn_visit_host_release(fzn_visit_host_t *h)

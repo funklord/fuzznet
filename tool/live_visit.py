@@ -19,6 +19,8 @@ holds a login at H and no key H knows.
        wait
     i  V's person as themselves, by their key: refused, then let in once H
        keeps a login for that key, and out when it is gone
+    k  H makes another code: the old one opens nothing, whoever is in stays in,
+       and H started again still has the new one
     j  1500 pieces of junk a second sent to H's door, and V still comes in
     h  the door shut, whoever was in is out
 
@@ -234,10 +236,10 @@ def main(argv):
 				raise failed("d: visit-leave gave %d %r" % (rc, got))
 			if cli("h", "visit-code") != (0, code + "\n"):
 				raise failed("d: visit-code gave %r" % (cli("h", "visit-code"),))
-			def visited(pipe):
+			def visited(pipe, by=None):
 				end = time.monotonic() + 60.0
 				while True:
-					rc, got = cli("v", "visit", "--code", code, "--name", "al", pipe=pipe)
+					rc, got = cli("v", "visit", "--code", by or code, "--name", "al", pipe=pipe)
 					if rc != 3 or "try again" not in got or time.monotonic() > end:
 						return rc, got
 					time.sleep(1.0)
@@ -342,6 +344,27 @@ def main(argv):
 				if time.monotonic() > end:
 					raise failed("h: V never came in after waiting: %r" % enter())
 				time.sleep(2.0)
+			# k: THE CODE WITHDRAWN: the old one opens nothing, whoever is in stays in.
+			old = code
+			rc, got = cli("h", "visit-code", "--value", "new")
+			code = got.strip()
+			if rc or not code.startswith("FZL1:") or code == old or h("get visit-code").split()[1] != code:
+				raise failed("k: another code was %d %r" % (rc, got))
+			if not at("list hostup").startswith("ok ok"):
+				raise failed("k: another code put V out")
+			if visited("correct horse battery\n", old)[0] != 3:
+				raise failed("k: the code withdrawn still opens the door")
+			if enter() != "in":
+				raise failed("k: the new code does not let V in")
+			second = started["h"].log()
+			started["h"].stop()
+			up("h", "h3")
+			if h("get visit-code").split()[1] != code:
+				raise failed("k: H started again has another code than it gave")
+			if enter() != "in":
+				raise failed("k: the new code is nothing once H has started again")
+			print("livecheck: k: a code withdrawn opens nothing, whoever was in stayed, and the new one is kept")
+
 			# j: JUNK AT THE DOOR, what any stranger can send: 1500 a second, each
 			# with a box's first bytes, for as long as somebody takes to come in.
 			stop = threading.Event()
@@ -381,7 +404,7 @@ def main(argv):
 				raise failed("h: the door shut and opened, somebody is still in: %r" % h("list visitor"))
 			print("livecheck: h: the door shut, whoever was in is out")
 
-			logs = first + started["h"].log() + started["v"].log()
+			logs = first + second + started["h"].log() + started["v"].log()
 			for word in ("login:al is in", "login:al ran set setting", "login:al was refused"):
 				if word not in logs:
 					raise failed("no log says %r" % word)

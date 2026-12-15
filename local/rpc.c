@@ -14242,16 +14242,20 @@ int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *pass
 
 /* ---- visits (sec 1835) ---- */
 
-int fzn_rpc_visit_code(fzn_rpc_t *c, char *out, size_t cap) {
+static int visit_code(fzn_rpc_t *c, int fresh, char *out, size_t cap) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	const int rc = fzn_rpc_node(c, "get", "visit-code", 10, &rest, &rest_len);
+	const int rc = fresh ? fzn_rpc_node(c, "set", "visit-code new", 14, &rest, &rest_len)
+	                     : fzn_rpc_node(c, "get", "visit-code", 10, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len >= cap || rest_len < 5 || memcmp(rest, "FZL1:", 5) != 0) return unreadable(c);
 	memcpy(out, rest, rest_len);
 	out[rest_len] = '\0';
 	return FZN_RPC_OK;
 }
+
+int fzn_rpc_visit_code(fzn_rpc_t *c, char *out, size_t cap) { return visit_code(c, 0, out, cap); }
+int fzn_rpc_visit_code_new(fzn_rpc_t *c, char *out, size_t cap) { return visit_code(c, 1, out, cap); }
 
 int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const char *password, char host[65]) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], w[3 * 128 + 1], arg[FZN_REQUEST_MAX];
