@@ -9075,10 +9075,11 @@ SABOTAGES = [
 	(
 		"visit-shut-puts-out",
 		"node/daemon.c",
-		"\t\tvisits_settle();\n\t\treturn;\n",
-		"\t\treturn;\n",
+		"\tif ((now / 1000u) % 5u == 0u)\n\t\tvisits_settle();\n",
+		"",
 		"the door shut and opened again, whoever was quiet is still in; live_visit only -- sec 1841",
 	),
+
 	(
 		"auth-each-address-waits",
 		"node/auth.c",

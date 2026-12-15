@@ -364,6 +364,14 @@ def main(argv):
 				raise failed("j: with 1500 pieces of junk a second at the door, V got %r and %r" % (got, ran))
 			print("livecheck: j: 1500 pieces of junk a second at the door, and V comes in")
 
+			# QUIET WHILE IT IS SHUT: nobody asks anything, and nobody is in after.
+			h("remove setting host visit/audience")
+			time.sleep(7.0)
+			h("set setting host visit/audience config")
+			if "login:" in h("list visitor"):
+				raise failed("h: shut for seven seconds and opened, somebody quiet is still in: %r" % h("list visitor"))
+			if enter() != "in":
+				raise failed("h: the door opened again, V did not come in")
 			h("remove setting host visit/audience")
 			got = at("list hostup")
 			if not got.startswith("error"):
