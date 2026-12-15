@@ -35521,6 +35521,22 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	daemon_argv = argv;
 	daemon_ext = ext;
 	node_started = wall_clock();
+	/* ITS OWN NAME AGAIN where it was run as /proc/self/exe: the kernel names
+	 * a process by the file it was told to run, so `ps` and `pgrep` had every
+	 * daemon started again in place as `exe` (diskcfgd, inbox
+	 * 20261215T1430Z). A name the program gave itself is left. */
+#if defined(__linux__)
+	{
+		const char *as = ext && ext->restart_argv && ext->restart_argv[0] ? ext->restart_argv[0]
+		                 : argv                                           ? argv[0]
+		                                                                  : NULL;
+		const char *slash = as ? strrchr(as, '/') : NULL;
+		char comm[16] = "";
+
+		if (as && prctl(PR_GET_NAME, comm, 0, 0, 0) == 0 && !strcmp(comm, "exe"))
+			(void)prctl(PR_SET_NAME, slash && slash[1] ? slash + 1 : as, 0, 0, 0);
+	}
+#endif
 	if (ext && ext->n_settings) {
 		const char *refused = ext->settings ? fzn_node_schema_refused(ext->settings,
 		                                                              ext->n_settings)

@@ -8962,6 +8962,13 @@ SABOTAGES = [
 		"two phones named by words are one machine in every log -- sec 1836",
 	),
 	(
+		"daemon-own-name-again",
+		"node/daemon.c",
+		"!strcmp(comm, \"exe\"))\n",
+		"0)\n",
+		"a daemon started again in place is `exe` to ps and pgrep; live_face only -- sec 1839",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

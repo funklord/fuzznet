@@ -17,7 +17,7 @@ One store, two fuzznetd processes on it, each with a socket of its own.
     b4 A's socket deleted under it and a follower started on its path: it
        says the face's socket is gone, and does not ask itself (sec 1741)
     c  A stopped, B takes the claim within seconds and starts again as the
-       face, serving its own socket
+       face, serving its own socket and called by its own name
     a2 each daemon names the face beside its own socket, `<socket>.face`,
        readable by others; the face's goes with it (sec 1424)
     d  a node with no service, product or extension answers `rrpc` as a
@@ -294,6 +294,11 @@ def main(argv):
 				raise failed("c: the store's face names %r, not B's socket" % face_of(store))
 			if b.pid != pid_b or b.poll() is not None:
 				raise failed("c: B did not start again in place")
+			# ITS OWN NAME, though it was run anew as /proc/self/exe.
+			with open("/proc/%d/comm" % b.pid) as f:
+				name = f.read().strip()
+			if name != os.path.basename(b.args[0])[:15]:
+				raise failed("c: B, started again in place, is called %r" % name)
 			# A'S COPY GONE WITH A, and B's naming B now, sec 1424.
 			if os.path.exists(socks["a"] + ".face"):
 				raise failed("c: A stopped and left its face copy")

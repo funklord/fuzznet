@@ -92043,3 +92043,16 @@ put everybody out; and a time, which says the same and needs a clock.
 is out though the owner's login stands.
 
 **Tests:** `auth_test` (213); `tool/live_visit.py` e. Sabotage: three entries.
+
+## 1839. A daemon started again in place keeps its name, 2026-12-15 {#own-name-again}
+
+Status:  settled 2026-12-15
+Decides: own-name-again
+
+diskcfgd, inbox 20261215T1430Z: a follower that becomes the face runs itself
+anew as `/proc/self/exe`, as a join does, and the kernel names a process by the
+file it was told to run, so `ps`, `top` and `pgrep netcfgd` showed `exe`.
+`fzn_daemon_main` names it by its own argv again, for every program built on it,
+and only where the name is `exe`: one the program gave itself is left.
+*Rejected:* running the file by its path, which after an upgrade is another
+program than the one running, or none. `tool/live_face.py` c; one sabotage entry.
