@@ -91520,12 +91520,19 @@ none judged differently, 397 of them adding a root and 63 removing the
 genesis. Sabotage `root-members-one-pass` (membership grown one pass, not
 to its fixed point) moves 93 of them.
 
+**Today's variant agrees with the C library on the third result's cases**
+(2026-12-15): `root_log_test`'s `test_as_the_model_has_it` adds up to five
+roots every way, removes each with its acts kept or none kept, signed by
+every other root, and reads who stands off the real set: the model's 304
+removals and 186 fallen, none apart, whoever signed. Both totals are pinned
+on both sides.
+
 **Not yet:** delivery order of more than the root set's records, the full
 interleavings of theft, forks (thief acts after its cut; two heads under one id), the estate named
 by an id rather than the genesis key, standing by the set log rather than
-ancestry, sampled runs at large n for cost curves, and the check that
-today's variant agrees with the C library on the same traces -- without
-which the model could evaluate a design we do not have.
+ancestry, sampled runs at large n for cost curves, and the same agreement
+checked for the revocation and theft families, which the model still takes
+on its own word.
 
 ## 1830. A machine is not switched off under a script that blocks it, 2026-12-15 {#login1-blocks}
 
@@ -91689,7 +91696,10 @@ in each of 34 runs since.
 listing A typing though C did within a second, and every round of all three
 answered. A word let go was let go in silence, so which check refused it is
 not known; it says why at debug now, and the test prints the hosts' rounds
-where it fails. A window says the word again every 10 s, so what a person
+where it fails. Caught once since, in 13 runs: B refused no word, and ran a
+round within a second of A's, so the word was never given to it -- neither
+by A's round nor in answer to B's own. Next: say at trace which hosts a
+lines pass asks. A window says the word again every 10 s, so what a person
 loses is a few seconds of "is typing".
 
 ## 1833. A device voted out mid-conversation was told what came after, 2026-12-15 {#cut-at-once}

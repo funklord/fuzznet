@@ -433,6 +433,9 @@ def manual_row(variant, devices=4, n_roots=2):
 # or to the rules it reads, and must be seen. machines=3, depth=3.
 EXPECT_CURRENT = {"revocation-complete": True, "others-unchanged": False}
 EXPECT_THEFT_KEPT = {"current": False, "refused-before-1829": True, "two-to-remove": False}
+# WHAT ONE ROOT'S REMOVAL TAKES WITH IT, up to 5 roots: the C root set gives
+# the same two totals (root_log_test's test_as_the_model_has_it).
+EXPECT_COLLATERAL = {"removals": 304, "fallen": 186}
 EXPECT_MANUAL = {
 	("k1 (today)", "none"): 0.0,
 	("k1 (today)", "all"): 1.0,
@@ -503,6 +506,8 @@ def main(argv):
 	ok = ok and all((theft[v].get("kept", 0) > 0) == want for v, want in EXPECT_THEFT_KEPT.items())
 	ok = ok and all(rec[v][c] == want for (v, c), want in EXPECT_RECOVERY.items())
 	ok = ok and all(manual[v][c][0] == want for (v, c), want in EXPECT_MANUAL.items())
+	today = collateral_evaluate("current", 5)
+	ok = ok and all(today[name] == want for name, want in EXPECT_COLLATERAL.items())
 	if a.machines == 3 and a.depth == 3 and not ok:
 		print("auth_model: results moved from the pinned %r, %r" % (EXPECT_CURRENT, EXPECT_THEFT_KEPT))
 		return 1

@@ -253,6 +253,77 @@ static void test_every_order(void)
 	      added, fell);
 }
 
+/* THE TRUST MODEL AND THIS LIBRARY SAY THE SAME of one root's removal (sec
+ * 1829): `tool/auth_model.py` counts what else falls under today's rule, and
+ * decisions are read off its tables. The same cases here, on the real set:
+ * every way up to five roots added one another, each removed in turn with its
+ * acts kept to its head or none kept, by every other root that could sign it.
+ * Kept, nothing else falls; not kept, all it added and theirs do, whoever
+ * removed it. The two totals are the model's own, pinned there too. */
+static void test_as_the_model_has_it(void)
+{
+	enum { ROOTS = 5 };
+	static acts_stub_t log;
+	static fzn_root_change_t changes[ROOTS];
+	size_t cases = 0, fallen = 0, apart = 0;
+	uint8_t genesis[FZN_PUBKEY_LEN];
+	unsigned n, i;
+
+	key(genesis, 1);
+	for (n = 2; n <= ROOTS; n++) {
+		unsigned trees = 1, t;
+
+		for (i = 2; i <= n; i++)
+			trees *= i - 1u;
+		for (t = 0; t < trees; t++) {
+			uint8_t adds[ROOTS + 1][FZN_ROOT_REMOVE_LEN], heads[ROOTS + 1][FZN_ROOT_ACT_ID_LEN];
+			unsigned parent[ROOTS + 1] = { 0 }, acted[ROOTS + 1] = { 0 }, rest = t, gone, keep, by;
+
+			/* ROOT i WAS ADDED BY ONE BEFORE IT: `t` read digit by digit. */
+			memset(&log, 0, sizeof(log));
+			for (i = 2; i <= n; i++) {
+				uint8_t id[FZN_ROOT_ACT_ID_LEN], at[FZN_ROOT_ACT_ID_LEN];
+
+				parent[i] = 1u + (rest % (i - 1u));
+				rest /= i - 1u;
+				change(adds[i], id, 0, (uint8_t)parent[i], (uint8_t)i, NULL);
+				logged(&log, at, (uint8_t)parent[i], acted[parent[i]] ? heads[parent[i]] : NULL, id);
+				memcpy(heads[parent[i]], at, sizeof(at));
+				acted[parent[i]] = 1;
+			}
+			for (gone = 1; gone <= n; gone++)
+				for (keep = 0; keep < 2u; keep++) {
+					unsigned falls[ROOTS + 1] = { 0 }, count = 0;
+
+					/* WHAT THE MODEL SAYS: those below it, none if kept. */
+					for (i = 2; i <= n && !keep; i++) {
+						falls[i] = i != gone && (parent[i] == gone || falls[parent[i]]);
+						count += falls[i];
+					}
+					cases++;
+					fallen += count;
+					for (by = 1; by <= n; by++) {
+						uint8_t rem[FZN_ROOT_REMOVE_LEN], id[FZN_ROOT_ACT_ID_LEN];
+						fzn_root_set_t set;
+
+						if (by == gone)
+							continue;
+						change(rem, id, 1, (uint8_t)by, (uint8_t)gone,
+						       keep && acted[gone] ? heads[gone] : NULL);
+						(void)fzn_root_set_init(&set, genesis, changes, ROOTS);
+						for (i = 2; i <= n; i++)
+							(void)fzn_root_set_admit(&set, adds[i], FZN_ROOT_ADD_LEN, &SIGN, &HASH);
+						(void)fzn_root_set_admit(&set, rem, sizeof(rem), &SIGN, &HASH);
+						for (i = 1; i <= n; i++)
+							apart += stands_key(&set, &log, (uint8_t)i) != (i != gone && !falls[i]);
+					}
+				}
+		}
+	}
+	CHECK(apart == 0u, "%zu root(s) stand otherwise than the trust model has it", apart);
+	CHECK(cases == 304u && fallen == 186u, "%zu removals and %zu fallen, not the model's 304 and 186", cases, fallen);
+}
+
 /* THE THEFT, told in the order it happens and judged from the records.
  *
  * Genesis root 1 adds root 2 and grants act 10. A thief holding root 1's key
@@ -711,6 +782,7 @@ int main(void)
 {
 	test_the_theft();
 	test_every_order();
+	test_as_the_model_has_it();
 	test_mutual_removal();
 	test_removed_by_hand();
 	test_the_set_refuses();
