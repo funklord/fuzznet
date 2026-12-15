@@ -95,7 +95,7 @@ def main(argv):
 		def at(line):
 			return said("v", "rrpc line at %s %s" % (key, line))
 
-		def enter(principal="login:al", password=PASSWORD):
+		def attempt(principal="login:al", password=PASSWORD):
 			"""How an attempt ended, as `list visit` has it: `in`, `refused`, ...; the
 			list answers at once while it is under way, and `asking` is no end."""
 			got = once("v", "add visit %s %s %s" % (code, principal, password))
@@ -111,6 +111,16 @@ def main(argv):
 				if time.monotonic() > end:
 					raise failed("an attempt was never answered: %r" % row)
 				time.sleep(0.05)
+
+		def enter(principal="login:al", password=PASSWORD):
+			"""AGAIN WHERE H IS BUSY, as a person does: a slow H, or a sanitized
+			one, spends its share of the loop on one password."""
+			end = time.monotonic() + 60.0
+			while True:
+				got = attempt(principal, password)
+				if not got.startswith("busy:") or time.monotonic() > end:
+					return got
+				time.sleep(min(int(got.split(":")[1]), 5) + 0.1)
 
 		try:
 			for who in "hv":
@@ -182,10 +192,18 @@ def main(argv):
 				raise failed("d: visit-leave gave %d %r" % (rc, got))
 			if cli("h", "visit-code") != (0, code + "\n"):
 				raise failed("d: visit-code gave %r" % (cli("h", "visit-code"),))
-			rc, got = cli("v", "visit", "--code", code, "--name", "al", pipe="wrong\n")
+			def visited(pipe):
+				end = time.monotonic() + 60.0
+				while True:
+					rc, got = cli("v", "visit", "--code", code, "--name", "al", pipe=pipe)
+					if rc != 3 or "try again" not in got or time.monotonic() > end:
+						return rc, got
+					time.sleep(1.0)
+
+			rc, got = visited("wrong\n")
 			if rc != 2 or "not let in" not in got:
 				raise failed("d: a wrong password at the command line gave %d %r" % (rc, got))
-			rc, got = cli("v", "visit", "--code", code, "--name", "al", pipe="correct horse\n")
+			rc, got = visited("correct horse\n")
 			if rc or got != "in at %s\n" % key:
 				raise failed("d: visit gave %d %r" % (rc, got))
 			for by in (key, "127.0.0.1", "127.0.0.1:" + port["h"]):
@@ -236,7 +254,7 @@ def main(argv):
 			time.sleep(0.5)
 			if "login:al" in h("list visitor"):
 				raise failed("g: V left and H still has %r" % h("list visitor"))
-			got = [enter(password="wrong") for _ in range(12)]
+			got = [attempt(password="wrong") for _ in range(12)]
 			if not any(g.startswith("busy:") for g in got) or got[0] != "refused":
 				raise failed("g: twelve tries in a row gave %r" % got)
 			print("livecheck: g: left, V is forgotten at once; tries without a pause are told to wait")
