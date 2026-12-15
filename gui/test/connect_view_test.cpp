@@ -26,7 +26,10 @@ static int checks, failures;
 #define BACKUP "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 #define PHONE "2222222222222222222222222222222222222222222222222222222222222222"
 
-static bool off, allowed;
+#define SHOP "3333333333333333333333333333333333333333333333333333333333333333"
+
+static bool off, allowed, shop_all;
+static const char *visit = "";
 static char last[600];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -50,6 +53,21 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		allowed = true;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* A MACHINE THAT IS NONE OF THIS USER'S, sec 1835. */
+	if (!strncmp(line, "add visit ", 10)) {
+		if (strncmp(line, "add visit FZL1:AAAA ", 20) != 0)
+			return (size_t)snprintf(reply, cap, "malformed that is no visit code\n");
+		return (size_t)snprintf(reply, cap, "ok " SHOP "\n");
+	}
+	if (!strcmp(line, "list visit 0"))
+		return !visit[0] ? (size_t)snprintf(reply, cap, "ok 0 0 0\n")
+		                 : (size_t)snprintf(reply, cap, "ok 0 1 0 " SHOP ",login:al,192.0.2.9:29300,%s,config,0,0\n", visit);
+	if (!strcmp(line, "rrpc line at " SHOP " get visit"))
+		return (size_t)snprintf(reply, cap, "ok ok%%20login:al%%20config%%20%s%%0a\n", shop_all ? "admin" : "granted");
+	if (!strcmp(line, "remove visit " SHOP)) {
+		visit = "";
+		return (size_t)snprintf(reply, cap, "ok 1\n");
+	}
 	return (size_t)snprintf(reply, cap, "unsupported\n");
 }
 
@@ -65,7 +83,7 @@ int main(int argc, char **argv)
 	v.on_changed([&]() { changes++; });
 	CHECK(v.answering() && v.chosen().isEmpty() && v.status() == QStringLiteral("Configuring this machine."),
 	      "it did not begin at this machine, answering");
-	CHECK(box && box->count() == 3 && box->itemText(1) == "backup03" && box->itemText(2) == "a device 22222222",
+	CHECK(box && box->count() == 4 && box->itemText(3) == "Another machine..." && box->itemText(1) == "backup03" && box->itemText(2) == "a device 22222222",
 	      "this user's machines are not listed, by name where they have one");
 	CHECK(fzn_connect_view::ask(v.ask_ctx(), "list sibling 0", reply, sizeof reply) && !strcmp(last, "list sibling 0"),
 	      "a page's line was not asked of this machine as it stands");
@@ -108,6 +126,45 @@ int main(int argc, char **argv)
 	CHECK(!v.answering() && v.status() == QStringLiteral("This machine's node did not answer."),
 	      "this machine's own node silent was not said");
 	off = false;
+	v.refresh();
+
+	/* LOGGING IN where none of this user's machines is. */
+	CHECK(!v.log_in("FZL1:AAAA", "al", "") && !v.logging_in(), "a login without a password was begun");
+	CHECK(!v.log_in("nonsense", "al", "horse") && v.status().startsWith("Not logged in: "),
+	      "a code that is none was not said to be");
+	visit = "asking";
+	CHECK(v.log_in(" FZL1:AAAA ", "al", "a horse") && v.logging_in()
+	              && !strcmp(last, "add visit FZL1:AAAA login:al a%20horse"),
+	      "a login was not asked for as the node takes it");
+	v.look_in();
+	CHECK(v.logging_in() && v.status() == QStringLiteral("Logging in..."), "one under way was given up");
+	visit = "refused";
+	v.look_in();
+	CHECK(!v.logging_in() && v.status() == QStringLiteral("That name and password are not let in there.")
+	              && v.chosen().isEmpty(),
+	      "a refusal was not said");
+	visit = "silent";
+	CHECK(v.log_in("FZL1:AAAA", "al", "a horse"), "a login could not be tried again");
+	v.look_in();
+	CHECK(v.status().startsWith("That machine did not answer: "), "a machine that is off was not said to be");
+	visit = "in";
+	changes = 0;
+	CHECK(v.log_in("FZL1:AAAA", "al", "a horse"), "a third try was refused");
+	v.look_in();
+	CHECK(v.chosen() == SHOP && changes == 1 && v.answering() && v.offers_to_leave() && !v.offers_to_let()
+	              && !v.asks_for_login() && box->currentText() == "192.0.2.9:29300, as al"
+	              && v.status() == QStringLiteral("Configuring 192.0.2.9:29300, as al: what its owner lets you."),
+	      "let in, the machine is not the one configured, or not said how far");
+	shop_all = true;
+	v.refresh();
+	CHECK(v.chosen() == SHOP && v.status() == QStringLiteral("Configuring 192.0.2.9:29300, as al."),
+	      "one who may do everything is told less");
+	fzn_test_shot(&v, "connect_view_visiting");
+	CHECK(v.leave() && v.chosen().isEmpty() && !v.offers_to_leave() && box->findData(SHOP) < 0,
+	      "a machine left is still the one configured, or still listed");
+	Q_EMIT box->activated(box->count() - 1);
+	CHECK(v.asks_for_login(), "Another machine did not ask for what it needs");
+	fzn_test_shot(&v, "connect_view_login");
 	v.choose(BACKUP);
 	fzn_test_shot(&v, "connect_view");
 	if (failures) {

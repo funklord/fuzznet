@@ -1,0 +1,311 @@
+/* See visitors_view.h. */
+#include "visitors_view.h"
+#include "answer_near.h"
+#include "choose_accessible.h"
+#include "keep_place.h"
+#include "phone_layout.h"
+#include "plain_label.h"
+#include "qr_view.h"
+#include "rpc_ask.h"
+
+#include <QCheckBox>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+
+#include <vector>
+
+#define LOGINS_MAX 1024
+#define VISITORS_MAX 256
+#define ROLE_PRINCIPAL (Qt::UserRole)
+
+/* `login:alice` is shown as alice (logins_view.cpp). */
+static QString shown_name(const QString &principal)
+{
+	return principal.startsWith(QLatin1String("login:")) ? principal.mid(6) : principal;
+}
+
+static QString for_how_long(quint64 seconds)
+{
+	if (seconds < 60)
+		return QObject::tr("a moment");
+	if (seconds < 3600)
+		return QObject::tr("%n minute(s)", nullptr, (int)(seconds / 60));
+	return QObject::tr("%n hour(s)", nullptr, (int)(seconds / 3600));
+}
+
+static QListWidget *rows_of(QWidget *parent, const QString &name)
+{
+	auto *list = new QListWidget(parent);
+
+	list->setAccessibleName(name);
+	list->setWordWrap(true);
+	list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	/* AS TALL AS ITS ROWS, so two names do not push the code off a phone. */
+	list->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+	list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+	return list;
+}
+
+fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+{
+	fzn_phone_layout_watch(this);
+	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	m_open = new QCheckBox(tr("People with a login may configure this machine"), this);
+	auto *intro = fzn_plain_label(tr("From a machine that is not one of yours, with a name and a password you gave "
+	                                 "them. It makes nobody a device or a contact of yours."), this);
+	intro->setWordWrap(true);
+	m_box = new QWidget(this);
+	auto *for_label = fzn_plain_label(tr("Logins for"), m_box);
+	m_audience = new QLineEdit(QStringLiteral("config"), m_box);
+	m_audience->setAccessibleName(tr("Which logins may configure this machine"));
+	m_audience->setToolTip(fzn_plain_tip(tr("The word their logins are kept for, as the list of logins has it. A word "
+	                                        "of its own keeps the wifi's guests out.")));
+	for_label->setBuddy(m_audience);
+	m_who_label = fzn_plain_label(m_box);
+	m_who_label->setWordWrap(true);
+	m_logins = rows_of(m_box, tr("Who may do everything on this machine"));
+	auto *code_label = fzn_plain_label(tr("Give them this code, which says where this machine is"), m_box);
+	code_label->setWordWrap(true);
+	m_code = new QLineEdit(m_box);
+	m_code->setReadOnly(true);
+	m_code->setAccessibleName(tr("This machine's code"));
+	code_label->setBuddy(m_code);
+	m_copy = new QPushButton(tr("Copy"), m_box);
+	m_qr = new fzn_qr_view(m_box);
+	m_qr->setAccessibleName(tr("This machine's code to scan"));
+	m_in_label = fzn_plain_label(m_box);
+	m_in_label->setWordWrap(true);
+	m_in = rows_of(m_box, tr("Who is logged in here"));
+	m_out = new QPushButton(tr("Put out"), m_box);
+	m_out->setToolTip(fzn_plain_tip(tr("End what they are doing. While their login stands they can come in again.")));
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
+
+	auto *top = new QHBoxLayout;
+	top->addWidget(for_label);
+	top->addWidget(m_audience, 1);
+	auto *line = new QHBoxLayout;
+	line->addWidget(m_code, 1);
+	line->addWidget(m_copy);
+	auto *box = new QVBoxLayout(m_box);
+	box->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+	box->addLayout(top);
+	box->addWidget(m_who_label);
+	box->addWidget(m_logins);
+	box->addWidget(m_in_label);
+	box->addWidget(m_in);
+	box->addWidget(m_out, 0, Qt::AlignLeft);
+	box->addWidget(code_label);
+	box->addLayout(line);
+	box->addWidget(m_qr);
+	auto *col = new QVBoxLayout(this);
+	col->addWidget(m_open);
+	col->addWidget(intro);
+	col->addWidget(m_status);
+	col->addWidget(m_box);
+	col->addStretch(1);
+	m_box->hide();
+
+	connect(m_open, &QCheckBox::clicked, [this](bool on) { on ? open(m_audience->text()) : shut(); });
+	connect(m_audience, &QLineEdit::editingFinished, [this]() {
+		if (is_open() && m_audience->isModified())
+			open(m_audience->text());
+	});
+	connect(m_logins, &QListWidget::itemChanged, [this](QListWidgetItem *item) {
+		allow_all(m_logins->row(item), item->checkState() == Qt::Checked);
+	});
+	connect(m_in, &QListWidget::currentRowChanged, [this](int row) { m_out->setEnabled(row >= 0); });
+	fzn_choose_on_accessible_select(m_in, nullptr);
+	connect(m_out, &QPushButton::clicked, [this]() { put_out(m_in->currentRow()); });
+	connect(m_copy, &QPushButton::clicked, [this]() {
+		QGuiApplication::clipboard()->setText(code());
+		m_status->setText(tr("The code is copied."));
+	});
+	fzn_answer_near(this, m_status);
+}
+
+fzn_visitors_view::~fzn_visitors_view()
+{
+	m_audience->blockSignals(true);
+	delete m_rpc;
+}
+
+bool fzn_visitors_view::fail()
+{
+	m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+	return false;
+}
+
+bool fzn_visitors_view::refresh()
+{
+	fzn_keep_answer answer(m_status);
+	std::vector<fzn_rpc_login_t> logins(LOGINS_MAX);
+	std::vector<fzn_rpc_visitor_t> in(VISITORS_MAX);
+	std::vector<fzn_rpc_door_admin_t> admins(FZN_RPC_DOOR_ADMINS_MAX);
+	size_t n_logins = 0, n_in = 0, n_admins = 0;
+	char audience[17], text[FZN_RPC_VISIT_CODE_MAX + 1];
+
+	if (fzn_rpc_door(&m_rpc->c, audience) != FZN_RPC_OK) {
+		(void)fail();
+		fzn_keep_answer::said(m_status);
+		return m_rpc->c.answered;
+	}
+	m_open->setChecked(audience[0] != '\0');
+	m_box->setVisible(audience[0] != '\0');
+	m_status->clear();
+	if (!audience[0]) {
+		answer.restore();
+		return true;
+	}
+	if (!m_audience->hasFocus() || !m_audience->isModified())
+		m_audience->setText(QString::fromLatin1(audience));
+	if (fzn_rpc_login_list(&m_rpc->c, audience, logins.data(), logins.size(), &n_logins) != FZN_RPC_OK
+	    || fzn_rpc_door_admins(&m_rpc->c, admins.data(), admins.size(), &n_admins) != FZN_RPC_OK
+	    || fzn_rpc_visitors(&m_rpc->c, in.data(), in.size(), &n_in) != FZN_RPC_OK) {
+		(void)fail();
+		fzn_keep_answer::said(m_status);
+		return m_rpc->c.answered;
+	}
+	{
+		const QSignalBlocker quiet(m_logins);
+		fzn_keep_place kept(m_logins, 0, ROLE_PRINCIPAL);
+
+		m_logins->clear();
+		for (size_t i = 0; i < n_logins; i++) {
+			const QString p = QString::fromUtf8(logins[i].principal);
+			auto *item = new QListWidgetItem(shown_name(p), m_logins);
+			bool all = false;
+
+			for (size_t k = 0; k < n_admins; k++)
+				all = all || !strcmp(admins[k], logins[i].principal);
+			item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+			item->setCheckState(all ? Qt::Checked : Qt::Unchecked);
+			item->setData(ROLE_PRINCIPAL, p);
+		}
+	}
+	m_logins->updateGeometry();
+	m_logins->setVisible(n_logins != 0);
+	m_who_label->setText(n_logins ? tr("Ticked may do everything on this machine; the others only what its settings let them.")
+	                              : tr("Nobody has a login for %1 yet. Add one to the logins, for that word.")
+	                                        .arg(QString::fromLatin1(audience)));
+	{
+		const QSignalBlocker quiet(m_in);
+		fzn_keep_place kept(m_in, 0, ROLE_PRINCIPAL);
+
+		m_in->clear();
+		for (size_t i = 0; i < n_in; i++) {
+			const QString p = QString::fromUtf8(in[i].principal);
+			auto *item = new QListWidgetItem(tr("%1, in for %2").arg(shown_name(p), for_how_long(in[i].in_s)), m_in);
+
+			item->setData(ROLE_PRINCIPAL, p);
+		}
+	}
+	m_in->updateGeometry();
+	m_in->setVisible(n_in != 0);
+	m_out->setVisible(n_in != 0);
+	m_out->setEnabled(m_in->currentRow() >= 0);
+	m_in_label->setText(n_in ? tr("Logged in here now") : tr("Nobody is logged in here now."));
+	if (fzn_rpc_visit_code(&m_rpc->c, text, sizeof text) == FZN_RPC_OK) {
+		m_code->setText(QString::fromLatin1(text));
+		m_code->setCursorPosition(0);
+		m_qr->show_text(QString::fromLatin1(text), FZN_QR_LEVEL_M);
+	} else {
+		/* NO ADDRESS OF ITS OWN, commonly: the node says what to set. */
+		m_code->clear();
+		m_qr->show_text(QString(), FZN_QR_LEVEL_M);
+		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+	}
+	m_copy->setEnabled(!m_code->text().isEmpty());
+	m_qr->setVisible(m_qr->has_code());
+	answer.restore();
+	return true;
+}
+
+bool fzn_visitors_view::open(const QString &audience)
+{
+	const QByteArray word = audience.trimmed().toUtf8();
+
+	if (word.isEmpty() || fzn_rpc_door_set(&m_rpc->c, word.constData()) != FZN_RPC_OK) {
+		m_open->setChecked(!m_box->isHidden());
+		if (!word.isEmpty())
+			return fail();
+		m_status->setText(tr("Say which logins: a word, such as config."));
+		return false;
+	}
+	m_audience->setModified(false);
+	fzn_keep_answer::drop(m_status);
+	return refresh();
+}
+
+bool fzn_visitors_view::shut()
+{
+	if (fzn_rpc_door_set(&m_rpc->c, nullptr) != FZN_RPC_OK) {
+		m_open->setChecked(true);
+		return fail();
+	}
+	m_status->setText(tr("Nobody may log in to configure this machine, and whoever was in is out."));
+	return refresh();
+}
+
+bool fzn_visitors_view::allow_all(int row, bool all)
+{
+	QListWidgetItem *item = row >= 0 ? m_logins->item(row) : nullptr;
+
+	if (!item)
+		return false;
+	const QString principal = item->data(ROLE_PRINCIPAL).toString();
+
+	if (fzn_rpc_door_admin_set(&m_rpc->c, principal.toUtf8().constData(), all) != FZN_RPC_OK) {
+		(void)fail();
+		(void)refresh();
+		return false;
+	}
+	m_status->setText(all ? tr("%1 may do everything on this machine.").arg(shown_name(principal))
+	                      : tr("%1 may do only what this machine's settings let them.").arg(shown_name(principal)));
+	return refresh();
+}
+
+bool fzn_visitors_view::put_out(int row)
+{
+	QListWidgetItem *item = row >= 0 ? m_in->item(row) : nullptr;
+
+	if (!item)
+		return false;
+	const QString principal = item->data(ROLE_PRINCIPAL).toString();
+
+	if (fzn_rpc_visitor_out(&m_rpc->c, principal.toUtf8().constData()) != FZN_RPC_OK)
+		return fail();
+	m_status->setText(tr("%1 is out.").arg(shown_name(principal)));
+	return refresh();
+}
+
+bool fzn_visitors_view::is_open() const { return !m_box->isHidden(); }
+QString fzn_visitors_view::code() const { return m_code->text(); }
+QString fzn_visitors_view::status() const { return m_status->text(); }
+
+QStringList fzn_visitors_view::logins() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_logins->count(); i++)
+		out.append((m_logins->item(i)->checkState() == Qt::Checked ? QStringLiteral("[x] ") : QStringLiteral("[ ] "))
+		           + m_logins->item(i)->text());
+	return out;
+}
+
+QStringList fzn_visitors_view::visitors() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_in->count(); i++)
+		out.append(m_in->item(i)->text());
+	return out;
+}

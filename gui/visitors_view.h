@@ -1,0 +1,77 @@
+/*
+ * WHO MAY LOG IN TO CONFIGURE THIS MACHINE, as a widget: fuzznet sec 1835. The
+ * owner's side of `connect_view.h`'s "Another machine...".
+ *
+ * One switch, off as it comes: people with a login may configure this machine.
+ * On, it shows what to give them -- the machine's code, as text and as a QR
+ * code -- and who they are: each login kept for this, ticked where that person
+ * may do everything and unticked where only what the settings
+ * `visit/permit/SUBJECT` grant. And who is in now, each put out by a button.
+ *
+ * THE LOGINS THEMSELVES are the logins view's (`logins_view.h`), for the word
+ * this view names: kept apart from the wifi's, so that a guest's password for
+ * the one is none for the other.
+ *
+ * Through the typed client on the host's ask callback (`rpc_ask.h`).
+ * NO Q_OBJECT AND THEREFORE NO moc.
+ */
+#ifndef FZN_GUI_VISITORS_VIEW_H
+#define FZN_GUI_VISITORS_VIEW_H
+
+#include "notebook_view.h"
+
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+class QCheckBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class fzn_qr_view;
+struct fzn_gui_rpc;
+
+class fzn_visitors_view : public QWidget {
+public:
+	fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
+	~fzn_visitors_view() override;
+
+	/* Read everything afresh. Whether the node answered. */
+	bool refresh();
+
+	/* WHAT A PERSON DOES, public because a headless test cannot click. The
+	 * door opened for the logins of `audience`, or shut, which puts out
+	 * whoever is in. */
+	bool open(const QString &audience);
+	bool shut();
+	/* Row `row` of the logins given everything, or only what is granted. */
+	bool allow_all(int row, bool all);
+	/* Row `row` of who is in. */
+	bool put_out(int row);
+
+	bool is_open() const;
+	QString code() const;
+	QStringList logins() const;   /* "[x] alice", "[ ] bob" */
+	QStringList visitors() const; /* as shown */
+	QString status() const;
+
+private:
+	bool fail();
+
+	struct fzn_gui_rpc *m_rpc;
+	QCheckBox *m_open;
+	QWidget *m_box;
+	QLineEdit *m_audience;
+	QLineEdit *m_code;
+	QPushButton *m_copy;
+	fzn_qr_view *m_qr;
+	QLabel *m_who_label;
+	QListWidget *m_logins;
+	QLabel *m_in_label;
+	QListWidget *m_in;
+	QPushButton *m_out;
+	QLabel *m_status;
+};
+
+#endif /* FZN_GUI_VISITORS_VIEW_H */

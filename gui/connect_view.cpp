@@ -13,11 +13,20 @@ extern "C" {
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <string.h>
+
+/* THE ROW THAT IS NO MACHINE YET, and as many turns of the timer as the node
+ * takes to give up, and then some. */
+static const char ANOTHER[] = "another";
+#define LOOK_EVERY_MS 250
+#define LOOKS_MAX 60
+#define VISITS_MAX 64
 
 /* THIS MACHINE'S NODE, and the one chosen through it. */
 struct fzn_connect_target {
@@ -27,6 +36,14 @@ struct fzn_connect_target {
 	fzn_rpc_at_t at;
 	bool remote;
 };
+
+/* `login:alice` is shown, and typed, as alice: the estate's own kind. */
+static QString shown_name(const char *principal)
+{
+	const QString p = QString::fromUtf8(principal);
+
+	return p.startsWith(QStringLiteral("login:")) ? p.mid(6) : p;
+}
 
 fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_target(new fzn_connect_target)
@@ -42,14 +59,69 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_status->setWordWrap(true);
 	m_let = new QPushButton(tr("Let my other devices configure it"), this);
 	m_let->hide();
+	m_leave = new QPushButton(tr("Leave it"), this);
+	m_leave->setToolTip(fzn_plain_tip(tr("Log out of that machine. Its settings stay as they are.")));
+	m_leave->hide();
+
+	/* WHAT THE OTHER MACHINE'S OWNER GAVE. */
+	m_form = new QWidget(this);
+	auto *intro = fzn_plain_label(tr("Log in at a machine that is not one of yours. Whoever looks after it gives you "
+	                                 "its code, a name and a password."), m_form);
+	intro->setWordWrap(true);
+	auto *code_label = fzn_plain_label(tr("Its code"), m_form);
+	m_code = new QLineEdit(m_form);
+	m_code->setPlaceholderText(QStringLiteral("FZL1:..."));
+	m_code->setAccessibleName(tr("The machine's code"));
+	code_label->setBuddy(m_code);
+	auto *who_label = fzn_plain_label(tr("Your name there"), m_form);
+	m_who = new QLineEdit(m_form);
+	m_who->setAccessibleName(tr("Your name there"));
+	who_label->setBuddy(m_who);
+	auto *password_label = fzn_plain_label(tr("Password"), m_form);
+	m_password = new QLineEdit(m_form);
+	m_password->setEchoMode(QLineEdit::Password);
+	m_password->setAccessibleName(tr("Password"));
+	password_label->setBuddy(m_password);
+	m_enter = new QPushButton(tr("Log in"), m_form);
+	m_not = new QPushButton(tr("Cancel"), m_form);
+	auto *acts = new QHBoxLayout;
+	acts->addWidget(m_enter);
+	acts->addWidget(m_not);
+	acts->addStretch(1);
+	auto *form = new QVBoxLayout(m_form);
+	form->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+	for (QWidget *w : std::initializer_list<QWidget *>{ intro, code_label, m_code, who_label, m_who, password_label,
+	                                                    m_password })
+		form->addWidget(w);
+	form->addLayout(acts);
+	/* WHAT CAME OF IT UNDER THE BUTTON, sec 1731. */
+	m_answer = fzn_plain_label(m_form);
+	m_answer->setWordWrap(true);
+	form->addWidget(m_answer);
+	m_form->hide();
+	m_waits = new QTimer(this);
+	m_waits->setInterval(LOOK_EVERY_MS);
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_machines);
 	row->addWidget(m_status, 1);
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(row);
 	col->addWidget(m_let);
-	connect(m_machines, qOverload<int>(&QComboBox::activated),
-	        [this](int i) { choose(m_machines->itemData(i).toString()); });
+	col->addWidget(m_leave, 0, Qt::AlignLeft);
+	col->addWidget(m_form);
+	connect(m_machines, qOverload<int>(&QComboBox::activated), [this](int i) {
+		const QString peer = m_machines->itemData(i).toString();
+
+		if (peer == QLatin1String(ANOTHER))
+			show_form(true);
+		else
+			choose(peer);
+	});
+	connect(m_enter, &QPushButton::clicked, [this]() { log_in(m_code->text(), m_who->text(), m_password->text()); });
+	connect(m_password, &QLineEdit::returnPressed, m_enter, &QPushButton::click);
+	connect(m_not, &QPushButton::clicked, [this]() { show_form(false); });
+	connect(m_leave, &QPushButton::clicked, [this]() { leave(); });
+	connect(m_waits, &QTimer::timeout, [this]() { look_in(); });
 	connect(m_let, &QPushButton::clicked, [this]() { let_it(); });
 	refresh();
 }
@@ -97,6 +169,24 @@ void fzn_connect_view::refresh()
 				m_machines->addItem(name.isEmpty() || key.startsWith(name) ? tr("a device %1").arg(key.left(8)) : name,
 				                    key);
 			}
+		/* AND EACH LOGGED IN AT, sec 1835, by where it is: its owner's name for
+		 * it is not this user's to know. A node before visits lists none. */
+		{
+			std::vector<fzn_rpc_visit_t> visits(VISITS_MAX);
+			size_t n = 0;
+
+			if (fzn_rpc_visits(&m_target->here.c, visits.data(), visits.size(), &n) != FZN_RPC_OK)
+				n = 0;
+			m_visited.clear();
+			for (size_t i = 0; i < n; i++) {
+				if (visits[i].state != FZN_RPC_VISIT_IN)
+					continue;
+				m_visited.append(QString::fromLatin1(visits[i].host));
+				m_machines->addItem(tr("%1, as %2").arg(QString::fromUtf8(visits[i].where), shown_name(visits[i].principal)),
+				                    QString::fromLatin1(visits[i].host));
+			}
+		}
+		m_machines->addItem(tr("Another machine..."), QString::fromLatin1(ANOTHER));
 		/* ONE NO LONGER LISTED is still the one chosen, and named. */
 		if (!was.isEmpty() && m_machines->findData(was) < 0)
 			m_machines->addItem(tr("a device %1").arg(was.left(8)), was);
@@ -109,6 +199,7 @@ bool fzn_connect_view::choose(const QString &peer)
 {
 	const bool moved = peer != chosen();
 
+	m_form->hide();
 	if (peer.isEmpty())
 		m_target->remote = false;
 	else if (fzn_rpc_init_at(&m_target->there.c, &m_target->at, &m_target->here.c, peer.toLatin1().constData())
@@ -143,6 +234,25 @@ void fzn_connect_view::look()
 	const QString name = m_machines->currentText();
 
 	m_answering = rc == FZN_RPC_OK;
+	m_visiting = false;
+	/* A MACHINE LOGGED IN AT answers everybody in who they are there, where it
+	 * answers for its identity only who may do everything. */
+	if (m_visited.contains(chosen())) {
+		char principal[114];
+		int all = 0;
+
+		if (fzn_rpc_visit_who(c, principal, &all) == FZN_RPC_OK) {
+			m_answering = m_visiting = true;
+			m_refused = false;
+			m_status->setText(all ? tr("Configuring %1.").arg(name)
+			                      : tr("Configuring %1: what its owner lets you.").arg(name));
+		}
+	}
+	m_leave->setVisible(m_visiting);
+	if (m_visiting) {
+		m_let->hide();
+		return;
+	}
 	m_refused = !m_answering && m_target->remote && rc == FZN_RPC_ERR_NOT_AUTHORIZED;
 	if (m_answering)
 		m_status->setText(m_target->remote ? tr("Configuring %1.").arg(name) : tr("Configuring this machine."));
@@ -175,5 +285,111 @@ bool fzn_connect_view::let_it()
 
 bool fzn_connect_view::answering() const { return m_answering; }
 void fzn_connect_view::on_changed(std::function<void()> changed) { m_changed = std::move(changed); }
-QString fzn_connect_view::status() const { return m_status->text(); }
+QString fzn_connect_view::status() const { return (m_form->isHidden() ? m_status : m_answer)->text(); }
 bool fzn_connect_view::offers_to_let() const { return !m_let->isHidden(); }
+
+void fzn_connect_view::show_form(bool shown)
+{
+	const QSignalBlocker quiet(m_machines);
+
+	m_form->setVisible(shown);
+	m_password->clear();
+	m_answer->clear();
+	m_machines->setCurrentIndex(qMax(0, m_machines->findData(shown ? QString::fromLatin1(ANOTHER) : chosen())));
+	if (shown) {
+		m_let->hide();
+		m_leave->hide();
+		m_status->clear();
+		m_code->setFocus();
+	} else {
+		m_waits->stop();
+		m_entering.clear();
+		look();
+	}
+}
+
+bool fzn_connect_view::log_in(const QString &code, const QString &who, const QString &password)
+{
+	m_form->show();
+	const QString name = who.trimmed();
+	const QByteArray principal = (name.contains(QLatin1Char(':')) ? name : QStringLiteral("login:") + name).toUtf8();
+	QByteArray secret = password.toUtf8();
+	char host[65];
+
+	if (code.trimmed().isEmpty() || name.isEmpty() || password.isEmpty()) {
+		m_answer->setText(tr("The code, the name and the password are all needed."));
+		return false;
+	}
+	const int rc = fzn_rpc_visit(&m_target->here.c, code.trimmed().toLatin1().constData(), principal.constData(),
+	                             secret.constData(), host);
+	secret.fill('\0');
+	if (rc != FZN_RPC_OK) {
+		m_answer->setText(m_target->here.c.answered ? tr("Not logged in: %1").arg(QString::fromUtf8(m_target->here.c.error))
+		                                            : tr("This machine's node did not answer."));
+		return false;
+	}
+	m_entering = QString::fromLatin1(host);
+	m_turns = 0;
+	m_enter->setEnabled(false);
+	m_answer->setText(tr("Logging in..."));
+	m_waits->start();
+	return true;
+}
+
+bool fzn_connect_view::logging_in() const { return !m_entering.isEmpty(); }
+
+void fzn_connect_view::look_in()
+{
+	std::vector<fzn_rpc_visit_t> visits(VISITS_MAX);
+	const fzn_rpc_visit_t *mine = nullptr;
+	size_t n = 0;
+	bool asking = false;
+
+	if (!logging_in())
+		return;
+	if (fzn_rpc_visits(&m_target->here.c, visits.data(), visits.size(), &n) != FZN_RPC_OK)
+		n = 0;
+	for (size_t i = 0; i < n; i++)
+		if (m_entering == QLatin1String(visits[i].host)) {
+			asking = asking || visits[i].state == FZN_RPC_VISIT_ASKING;
+			/* THE NEWEST: one may be in there already by another name. */
+			if (!mine || visits[i].in_s <= mine->in_s)
+				mine = &visits[i];
+		}
+	if ((asking || !mine) && ++m_turns < LOOKS_MAX)
+		return;
+	const QString host = m_entering;
+
+	m_waits->stop();
+	m_entering.clear();
+	m_enter->setEnabled(true);
+	if (!asking && mine && mine->state == FZN_RPC_VISIT_IN) {
+		m_form->hide();
+		m_password->clear();
+		refresh();
+		choose(host);
+		return;
+	}
+	if (!asking && mine && mine->state == FZN_RPC_VISIT_REFUSED)
+		m_answer->setText(tr("That name and password are not let in there."));
+	else if (!asking && mine && mine->state == FZN_RPC_VISIT_BUSY)
+		m_answer->setText(tr("Too many are logging in there. Try again in a moment."));
+	else
+		m_answer->setText(tr("That machine did not answer: it is off or out of reach, or lets nobody log in."));
+}
+
+bool fzn_connect_view::leave()
+{
+	if (!m_target->remote || !m_visiting)
+		return false;
+	if (fzn_rpc_visit_leave(&m_target->here.c, m_target->at.host) != FZN_RPC_OK) {
+		m_status->setText(tr("Not left: %1").arg(QString::fromUtf8(m_target->here.c.error)));
+		return false;
+	}
+	choose(QString());
+	refresh();
+	return true;
+}
+
+bool fzn_connect_view::asks_for_login() const { return !m_form->isHidden(); }
+bool fzn_connect_view::offers_to_leave() const { return !m_leave->isHidden(); }

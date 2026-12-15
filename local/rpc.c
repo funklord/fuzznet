@@ -14213,6 +14213,235 @@ int fzn_rpc_login_password(fzn_rpc_t *c, const char *principal, const char *pass
 	return rc;
 }
 
+/* ---- visits (sec 1835) ---- */
+
+int fzn_rpc_visit_code(fzn_rpc_t *c, char *out, size_t cap) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", "visit-code", 10, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len >= cap || rest_len < 5 || memcmp(rest, "FZL1:", 5) != 0) return unreadable(c);
+	memcpy(out, rest, rest_len);
+	out[rest_len] = '\0';
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const char *password, char host[65]) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], w[3 * 128 + 1], arg[FZN_REQUEST_MAX];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	uint8_t key[32];
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	const size_t w_len = node_escape(password, strlen(password), w, sizeof w);
+	if (!code || !*code || strpbrk(code, " \t\r\n") || !p_len || !w_len) return encode_failed(c);
+	const int n = snprintf(arg, sizeof arg, "visit %s %.*s %.*s", code, (int)p_len, p, (int)w_len, w);
+	memset(w, 0, sizeof w);
+	const int rc = n < 0 || (size_t)n >= sizeof arg ? encode_failed(c)
+	                                                : fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);
+	memset(arg, 0, sizeof arg);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_key(rest, rest_len, key)) return unreadable(c);
+	memcpy(host, rest, 64);
+	host[64] = '\0';
+	return FZN_RPC_OK;
+}
+
+/* ONE FIELD of a row, to its comma or its end. */
+static const char *visit_field(const char **at, const char *end, size_t *len) {
+	const char *f = *at, *comma = f < end ? memchr(f, ',', (size_t)(end - f)) : NULL;
+	*len = (size_t)((comma ? comma : end) - f);
+	*at = comma ? comma + 1 : end;
+	return f;
+}
+
+static int visit_number(const char *f, size_t len, uint64_t *out) {
+	size_t at = 0, v = 0;
+	if (!node_number(f, len, &at, &v) || at != len) return 0;
+	*out = v;
+	return 1;
+}
+
+static int visit_word(const char *f, size_t len, char *out, size_t cap) {
+	size_t n = 0;
+	if (!fzn_unescape((const uint8_t *)f, len, (uint8_t *)out, cap - 1, &n)) return 0;
+	out[n] = '\0';
+	return n != 0;
+}
+
+static int visit_row(const char *row, const char *end, fzn_rpc_visit_t *v) {
+	uint8_t key[32];
+	uint64_t again = 0;
+	size_t n;
+	const char *f = visit_field(&row, end, &n);
+	if (!node_key(f, n, key)) return 0;
+	memcpy(v->host, f, 64);
+	f = visit_field(&row, end, &n);
+	if (!visit_word(f, n, v->principal, sizeof v->principal)) return 0;
+	f = visit_field(&row, end, &n);
+	if (!visit_word(f, n, v->where, sizeof v->where)) return 0;
+	f = visit_field(&row, end, &n);
+	if (n == 6 && !memcmp(f, "asking", 6)) v->state = FZN_RPC_VISIT_ASKING;
+	else if (n == 2 && !memcmp(f, "in", 2)) v->state = FZN_RPC_VISIT_IN;
+	else if (n == 7 && !memcmp(f, "refused", 7)) v->state = FZN_RPC_VISIT_REFUSED;
+	else if (n == 6 && !memcmp(f, "silent", 6)) v->state = FZN_RPC_VISIT_SILENT;
+	else if (n > 5 && !memcmp(f, "busy:", 5) && visit_number(f + 5, n - 5, &again)) v->state = FZN_RPC_VISIT_BUSY;
+	else return 0;
+	v->again_s = (uint32_t)again;
+	f = visit_field(&row, end, &n);
+	if (!(n == 1 && *f == '-') && !visit_word(f, n, v->audience, sizeof v->audience)) return 0;
+	f = visit_field(&row, end, &n);
+	if (!visit_number(f, n, &v->in_s)) return 0;
+	f = visit_field(&row, end, &n);
+	return visit_number(f, n, &v->quiet_s);
+}
+
+static int visitor_row(const char *row, const char *end, fzn_rpc_visitor_t *v) {
+	size_t n;
+	const char *f = visit_field(&row, end, &n);
+	if (!visit_word(f, n, v->principal, sizeof v->principal)) return 0;
+	f = visit_field(&row, end, &n);
+	if (!visit_word(f, n, v->source, sizeof v->source)) return 0;
+	f = visit_field(&row, end, &n);
+	if (!visit_number(f, n, &v->in_s)) return 0;
+	f = visit_field(&row, end, &n);
+	return visit_number(f, n, &v->quiet_s);
+}
+
+/* EITHER LIST, paged: `ok FROM SHOWN MORE` and the rows. */
+static int visit_list(fzn_rpc_t *c, const char *what, fzn_rpc_visit_t *visits, fzn_rpc_visitor_t *visitors,
+                      size_t cap, size_t *count) {
+	*count = 0;
+	for (;;) {
+		char arg[64];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, from = 0, shown = 0, more = 0;
+		const int n = snprintf(arg, sizeof arg, "%s %zu", what, *count);
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)n, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &from) || !node_number(rest, rest_len, &at, &shown)
+		    || !node_number(rest, rest_len, &at, &more))
+			return unreadable(c);
+		for (size_t i = 0; i < shown; i++) {
+			while (at < rest_len && rest[at] == ' ') at++;
+			const char *row = rest + at, *space = memchr(row, ' ', rest_len - at);
+			const char *end = space ? space : rest + rest_len;
+			at = (size_t)(end - rest);
+			if (*count >= cap) return FZN_RPC_OK;
+			if (visits) memset(&visits[*count], 0, sizeof *visits);
+			else memset(&visitors[*count], 0, sizeof *visitors);
+			if (!(visits ? visit_row(row, end, &visits[*count]) : visitor_row(row, end, &visitors[*count])))
+				return unreadable(c);
+			(*count)++;
+		}
+		if (!more || !shown) return FZN_RPC_OK;
+	}
+}
+
+int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *count) {
+	return visit_list(c, "visit", rows, NULL, cap, count);
+}
+
+int fzn_rpc_visitors(fzn_rpc_t *c, fzn_rpc_visitor_t *rows, size_t cap, size_t *count) {
+	return visit_list(c, "visitor", NULL, rows, cap, count);
+}
+
+int fzn_rpc_visit_leave(fzn_rpc_t *c, const char *host) {
+	char arg[80];
+	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "visit %s", host ? host : "all"));
+}
+
+int fzn_rpc_visitor_out(fzn_rpc_t *c, const char *principal) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[sizeof p + 16];
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	if (!p_len) return encode_failed(c);
+	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "visitor %.*s", (int)p_len, p));
+}
+
+int fzn_rpc_visit_who(fzn_rpc_t *c, char principal[114], int *all) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", "visit", 5, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	const char *space = memchr(rest, ' ', rest_len), *last = space;
+	if (!space || !visit_word(rest, (size_t)(space - rest), principal, 114)) return unreadable(c);
+	for (const char *p = space; p < rest + rest_len; p++)
+		if (*p == ' ') last = p;
+	*all = rest + rest_len - last == 6 && !memcmp(last, " admin", 6);
+	return FZN_RPC_OK;
+}
+
+/* THIS HOST'S `key` as it stands, undone: "" where nobody set it. */
+static int door_value(fzn_rpc_t *c, const char *key, char *out, size_t cap) {
+	const char *rest = NULL;
+	size_t rest_len = 0, got = 0;
+	int cut = 0;
+	char arg[64];
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "setting host %s", key), &rest,
+	                            &rest_len);
+	out[0] = '\0';
+	if (rc != FZN_RPC_OK) return rc;
+	const char *sp = memchr(rest, ' ', rest_len);
+	if (!sp) return FZN_RPC_OK;
+	if (!node_unescape(sp + 1, (size_t)(rest + rest_len - sp - 1), out, cap - 1, &got, &cut) || cut)
+		return unreadable(c);
+	out[got] = '\0';
+	return FZN_RPC_OK;
+}
+
+static int door_value_set(fzn_rpc_t *c, const char *key, const char *value) {
+	char w[3 * 256 + 1], arg[FZN_REQUEST_MAX];
+	if (!value || !*value) return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting host %s", key));
+	const size_t len = node_escape(value, strlen(value), w, sizeof w);
+	const int n = len ? snprintf(arg, sizeof arg, "setting host %s %.*s", key, (int)len, w) : -1;
+	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	return node_ack(c, "set", arg, n);
+}
+
+int fzn_rpc_door(fzn_rpc_t *c, char audience[17]) {
+	return door_value(c, "visit/audience", audience, 17);
+}
+
+int fzn_rpc_door_set(fzn_rpc_t *c, const char *audience) {
+	return door_value_set(c, "visit/audience", audience);
+}
+
+int fzn_rpc_door_admins(fzn_rpc_t *c, fzn_rpc_door_admin_t *rows, size_t cap, size_t *count) {
+	char value[257];
+	*count = 0;
+	const int rc = door_value(c, "visit/admin", value, sizeof value);
+	if (rc != FZN_RPC_OK) return rc;
+	for (const char *p = value; *p && *count < cap;) {
+		const size_t len = strcspn(p, " ");
+		if (!visit_word(p, len, rows[*count], sizeof rows[0])) return unreadable(c);
+		(*count)++;
+		p += len;
+		while (*p == ' ') p++;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_door_admin_set(fzn_rpc_t *c, const char *principal, int on) {
+	char value[257], next[sizeof value + 3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 2], p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	size_t n = 0;
+	if (!p_len) return encode_failed(c);
+	const int rc = door_value(c, "visit/admin", value, sizeof value);
+	if (rc != FZN_RPC_OK) return rc;
+	/* THE OTHERS AS THEY STAND, and this one last where they are to be there. */
+	for (const char *at = value; *at;) {
+		const size_t len = strcspn(at, " ");
+		char name[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+		if (!visit_word(at, len, name, sizeof name) || strcmp(name, principal) != 0)
+			n += (size_t)snprintf(next + n, sizeof next - n, "%s%.*s", n ? " " : "", (int)len, at);
+		at += len;
+		while (*at == ' ') at++;
+	}
+	if (on) n += (size_t)snprintf(next + n, sizeof next - n, "%s%.*s", n ? " " : "", (int)p_len, p);
+	next[n] = '\0';
+	if (n > 256) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "too many may do everything here already");
+	return door_value_set(c, "visit/admin", next);
+}
+
 /* `list login-certificate`: PRINCIPAL,SHA256,LABEL a row, `-` for none. */
 int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, size_t cap,
                                size_t *count) {

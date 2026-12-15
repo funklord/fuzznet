@@ -11,7 +11,14 @@
  *
  * A MACHINE THAT TAKES NO CHANGES from the others (`remote/admin`, off as it
  * comes) is offered to be let, by a button: an admin or a root sets it there as
- * any setting of it. NO Q_OBJECT AND THEREFORE NO moc.
+ * any setting of it.
+ *
+ * AND ONE THAT IS NONE OF THEIRS, sec 1835: "Another machine..." takes what that
+ * machine's owner gave -- its code, a name, a password -- and logs in there. A
+ * machine logged in at is listed with the others, says whose name it goes by
+ * and whether everything or only what was granted may be done, and is left by a
+ * button. NOTHING WAITS IN THE WINDOW for a machine that is off: the node goes
+ * on and the view asks it how it went. NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_CONNECT_VIEW_H
 #define FZN_GUI_CONNECT_VIEW_H
@@ -19,13 +26,16 @@
 #include "notebook_view.h"
 
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <functional>
 
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
+class QTimer;
 struct fzn_connect_target;
 
 class fzn_connect_view : public QWidget {
@@ -50,16 +60,37 @@ public:
 
 	void on_changed(std::function<void()> changed);
 
+	/* LOGGING IN at a machine that is none of this user's: begun, and the
+	 * answer is `status()`'s once `logging_in()` is over, the machine chosen if
+	 * it let them in. `look_in()` is the timer's step, for a test that has no
+	 * time. A name with no source is `login:NAME`. */
+	bool log_in(const QString &code, const QString &who, const QString &password);
+	bool logging_in() const;
+	void look_in();
+	/* Leave the chosen machine, one logged in at. */
+	bool leave();
+	bool asks_for_login() const;
+	bool offers_to_leave() const;
+
 	QString status() const;
 	bool offers_to_let() const;
 
 private:
 	void look();
+	void show_form(bool shown);
 
 	fzn_connect_target *m_target;
 	QComboBox *m_machines;
 	QLabel *m_status;
-	QPushButton *m_let;
+	QPushButton *m_let, *m_leave, *m_enter, *m_not;
+	QWidget *m_form;
+	QLineEdit *m_code, *m_who, *m_password;
+	QLabel *m_answer;
+	QTimer *m_waits;
+	QString m_entering; /* the machine being logged in at, by its key */
+	int m_turns = 0;
+	bool m_visiting = false;
+	QStringList m_visited; /* the machines logged in at, as last listed */
 	bool m_answering = false, m_refused = false;
 	std::function<void()> m_changed;
 };

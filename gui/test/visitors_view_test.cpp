@@ -1,0 +1,119 @@
+/* Who may log in to configure this machine, sec 1835, from a scripted node: the
+ * door shut and opened, the code to give, who may do everything, who is in. */
+#include "../visitors_view.h"
+#include "shot.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QListWidget>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(ok, why) \
+	do { \
+		checks++; \
+		if (!(ok)) { \
+			failures++; \
+			fprintf(stderr, "  FAIL visitors_view_test.cpp:%d: %s\n", __LINE__, why); \
+		} \
+	} while (0)
+
+#define CODE "FZL1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+static char audience[32], admins[128], last[300];
+static bool bob_in = true, off, no_address;
+
+static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	if (off)
+		return 0;
+	if (strncmp(line, "list ", 5) != 0 && strncmp(line, "get ", 4) != 0)
+		snprintf(last, sizeof last, "%s", line);
+	if (!strcmp(line, "get setting host visit/audience"))
+		return (size_t)(audience[0] ? snprintf(reply, cap, "ok host %s\n", audience) : snprintf(reply, cap, "ok absent\n"));
+	if (!strcmp(line, "get setting host visit/admin"))
+		return (size_t)(admins[0] ? snprintf(reply, cap, "ok host %s\n", admins) : snprintf(reply, cap, "ok absent\n"));
+	if (!strncmp(line, "set setting host visit/audience ", 32)) {
+		if (strchr(line + 32, '%'))
+			return (size_t)snprintf(reply, cap, "malformed an audience is 1 to 16 of a-z, 0-9 and -\n");
+		snprintf(audience, sizeof audience, "%s", line + 32);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "set setting host visit/admin ", 29)) {
+		snprintf(admins, sizeof admins, "%s", line + 29);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host visit/audience")) {
+		audience[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host visit/admin")) {
+		admins[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "list login config"))
+		return (size_t)snprintf(reply, cap, "ok 0 2 0 login:alice,- login:bob,-\n");
+	if (!strncmp(line, "list login ", 11))
+		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+	if (!strcmp(line, "list visitor 0"))
+		return (size_t)(bob_in ? snprintf(reply, cap, "ok 0 1 0 login:bob,kept,310,4\n") : snprintf(reply, cap, "ok 0 0 0\n"));
+	if (!strcmp(line, "remove visitor login:bob")) {
+		bob_in = false;
+		return (size_t)snprintf(reply, cap, "ok 1\n");
+	}
+	if (!strcmp(line, "get visit-code"))
+		return (size_t)(no_address ? snprintf(reply, cap, "error this host has no net/address to be found at\n")
+		                           : snprintf(reply, cap, "ok " CODE "\n"));
+	return (size_t)snprintf(reply, cap, "unsupported\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	QApplication app(argc, argv);
+	fzn_visitors_view v(node, nullptr);
+	auto *open = v.findChild<QCheckBox *>();
+
+	CHECK(v.refresh() && !v.is_open() && open && !open->isChecked() && v.status().isEmpty(),
+	      "a machine nobody may log in to is not shown so");
+	open->click();
+	CHECK(!strcmp(last, "set setting host visit/audience config") && v.is_open() && open->isChecked(),
+	      "the switch did not open the door for config's logins");
+	CHECK(v.code() == QStringLiteral(CODE), "the code to give is not shown");
+	CHECK(v.logins() == (QStringList{ "[ ] alice", "[ ] bob" }), "those with a login are not listed, or one is ticked");
+	CHECK(v.visitors() == QStringList{ "bob, in for 5 minute(s)" }, "who is in is not said");
+	v.findChildren<QListWidget *>()[0]->item(0)->setCheckState(Qt::Checked);
+	CHECK(!strcmp(last, "set setting host visit/admin login:alice") && v.logins()[0] == "[x] alice"
+	              && v.status() == QStringLiteral("alice may do everything on this machine."),
+	      "ticking alice did not let her do everything");
+	CHECK(v.allow_all(1, true) && !strcmp(last, "set setting host visit/admin login:alice%20login:bob"),
+	      "bob's tick lost alice's");
+	snprintf(admins, sizeof admins, "login:alice%%20login:bob");
+	fzn_test_shot(&v, "visitors_view");
+	CHECK(v.allow_all(0, false) && !strcmp(last, "set setting host visit/admin login:bob"), "alice's was not taken alone");
+	CHECK(v.allow_all(1, false) && !strcmp(last, "remove setting host visit/admin"), "nobody left is a setting of nothing");
+	CHECK(v.put_out(0) && v.visitors().isEmpty() && v.status() == QStringLiteral("bob is out."), "bob was not put out");
+
+	CHECK(!v.open("two words") && v.is_open() && v.status().startsWith("an audience is"), "a word refused was not said to be");
+	CHECK(v.open("shop") && v.logins().isEmpty(), "another word's logins are config's");
+	fzn_test_shot(&v, "visitors_view_nobody");
+	no_address = true;
+	CHECK(v.refresh() && v.code().isEmpty() && v.status().contains("net/address"),
+	      "a machine with no address shows a code, or not why not");
+	open->click();
+	CHECK(!strcmp(last, "remove setting host visit/audience") && !v.is_open()
+	              && v.status().startsWith("Nobody may log in to configure this machine"),
+	      "the switch did not shut the door");
+	off = true;
+	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
+	if (failures) {
+		fprintf(stderr, "visitors_view_test: %d of %d checks failed\n", failures, checks);
+		return 1;
+	}
+	printf("visitors_view_test: all %d checks passed\n", checks);
+	return 0;
+}

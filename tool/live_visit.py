@@ -8,7 +8,8 @@ holds a login at H and no key H knows.
        same words; the right one is in. The password is in no log
     c  in, V may do nothing; granted `hostup` to read it lists and does not
        change; an admin by name, it changes H's settings, and H says who did
-    d  the command line, `--at` by H's key, works by the visit
+    d  the command line at both ends: the code, logging in with a password from
+       a pipe, `--at` by H's key and address, who is in, and putting them out
     e  put out by H, V's next line says the visit is over, and V forgets it;
        the login taken away, the same
     f  H stopped, V says it did not answer and keeps the visit; started again,
@@ -161,13 +162,42 @@ def main(argv):
 				raise failed("c: granted to read, V changed")
 			if "denied" not in at("set setting host host/idle-off 600"):
 				raise failed("c: V wrote a setting")
-			h("set setting host visit/admin login:al")
+			h("set setting host visit/admin login:zed%20login:al")
 			got = at("set setting host host/idle-off 600")
 			if not got.startswith("ok ok") or not h("get setting host host/idle-off").endswith(" 600"):
 				raise failed("c: an admin's setting was answered %r, and H reads %r" % (got, h("get setting host host/idle-off", "")))
 			if "malformed" not in at("rrpc line here"):
 				raise failed("c: a call in a visit's line was run")
 			print("livecheck: c: nothing, then what is granted, then everything, as H's settings say")
+
+			def cli(who, *args, pipe=""):
+				r = subprocess.run([fuzznet, args[0], "--node-socket", socks[who]] + list(args[1:]), input=pipe,
+				                   capture_output=True, text=True, timeout=60)
+				return r.returncode, r.stdout + r.stderr
+
+			rc, got = cli("v", "visit-leave", "--host", key)
+			if rc or key in once("v", "list visit"):
+				raise failed("d: visit-leave gave %d %r" % (rc, got))
+			if cli("h", "visit-code") != (0, code + "\n"):
+				raise failed("d: visit-code gave %r" % (cli("h", "visit-code"),))
+			rc, got = cli("v", "visit", "--code", code, "--name", "al", pipe="wrong\n")
+			if rc != 2 or "not let in" not in got:
+				raise failed("d: a wrong password at the command line gave %d %r" % (rc, got))
+			rc, got = cli("v", "visit", "--code", code, "--name", "al", pipe="correct horse\n")
+			if rc or got != "in at %s\n" % key:
+				raise failed("d: visit gave %d %r" % (rc, got))
+			for by in (key, "127.0.0.1", "127.0.0.1:" + port["h"]):
+				rc, got = cli("v", "hostup-hold", "--at", by, "--host", "self", "--name", "by" + str(len(by)), "--seconds", "60")
+				if rc or "by" + str(len(by)) not in h("list hostup"):
+					raise failed("d: hostup-hold --at %s gave %d %r" % (by, rc, got))
+			if "login:al" not in cli("h", "visitor-list")[1] or "\tin\n" not in cli("v", "visit-list")[1]:
+				raise failed("d: the lists read %r and %r" % (cli("h", "visitor-list"), cli("v", "visit-list")))
+			rc, got = cli("h", "visitor-out", "--name", "al")
+			if rc or "nobody" not in cli("h", "visitor-list")[1]:
+				raise failed("d: visitor-out gave %d %r" % (rc, got))
+			if "visit is over" not in at("list hostup") or enter() != "in":
+				raise failed("d: put out at the command line, V did not have to come in again")
+			print("livecheck: d: the command line gives the code, logs in by it, and asks H by key and by address")
 
 			if h("remove visitor login:al") != "ok 1":
 				raise failed("e: H did not put V out")

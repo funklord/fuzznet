@@ -73,6 +73,7 @@ extern "C" {
 #include "../reach_view.h"
 #include "../alarms_view.h"
 #include "../connect_view.h"
+#include "../visitors_view.h"
 #include "../estate_tree.h"
 #include "../agenda_view.h"
 #include "../tasks_view.h"
@@ -490,6 +491,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_reach_view reach_v(empty_node, nullptr);
 	fzn_alarms_view alarms_v(empty_node, nullptr);
 	fzn_connect_view connect_v(empty_node, nullptr);
+	fzn_visitors_view visitors_v(empty_node, nullptr);
+	(void)visitors_v.refresh();
 	(void)alarms_v.refresh();
 	fzn_estate_tree estate_v(empty_node, nullptr);
 	(void)estate_v.refresh();
@@ -841,6 +844,8 @@ static void test_every_widget_survives_a_terminal(void)
 			/* NOTHING WRONG IS SAID, not an empty table (sec 1817). */
 			{ "alarms_view", &alarms_v, "Nothing is wrong." },
 			{ "connect_view", &connect_v, "Configuring this machine." },
+			/* WHAT SOMEBODY LET IN IS NOT, said first (sec 1835). */
+			{ "visitors_view", &visitors_v, "not one of yours" },
 			/* THIS MACHINE ALONE, counted in words (sec 1820). */
 			{ "estate_tree", &estate_v, "1 machine with 1 peer." },
 			/* AN EMPTY WEEK IS SAID, not a blank list (sec 1639). */

@@ -316,6 +316,17 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
 	      out);
+	fputs("  visit-code                                 (what somebody needs, with a login\n"
+	      "                 of yours, to configure this machine from one that is not\n"
+	      "                 yours; no secret. The setting visit/audience opens the door,\n"
+	      "                 visit/admin and visit/permit/SUBJECT say what they may do)\n"
+	      "  visitor-list                               (who is logged in here so)\n"
+	      "  visitor-out --name WHO                     (put them out)\n"
+	      "  visit --code CODE --name WHO               (log in at a machine that gave you a\n"
+	      "                 login, its password asked for or one line of a pipe; then\n"
+	      "                 --at its key or address asks any command of it)\n"
+	      "  visit-list | visit-leave --host KEY        (where you are logged in; and leave)\n",
+	      out);
 	fputs("  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
 	      "                 oldest first, for a mail program; written by the host,\n"
 	      "                 PATH on its own disk, as notes-part)\n"
@@ -6152,6 +6163,135 @@ static void at_one(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 	s->found++;
 }
 
+/* ---- visits (sec 1835) ---- */
+static int do_visit_code(void) {
+	char code[FZN_RPC_VISIT_CODE_MAX + 1];
+	const int rc = fzn_rpc_visit_code(&g_call, code, sizeof code);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s\n", code);
+	return 0;
+}
+
+static int do_visitor_list(void) {
+	static fzn_rpc_visitor_t rows[256];
+	size_t n = 0;
+	const int rc = fzn_rpc_visitors(&g_call, rows, sizeof rows / sizeof rows[0], &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < n; i++) {
+		char safe[2 * sizeof rows[i].principal];
+		fzn_rpc_tty_escape(rows[i].principal, strlen(rows[i].principal), safe, sizeof safe);
+		printf("%s\tin %llu s, quiet %llu s\n", safe, (unsigned long long)rows[i].in_s,
+		       (unsigned long long)rows[i].quiet_s);
+	}
+	if (!n) printf("nobody is visiting\n");
+	return 0;
+}
+
+static int do_visitor_out(const cli_opts_t *o) {
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+	if (!login_who(o, who, sizeof who)) return 1;
+	const int rc = fzn_rpc_visitor_out(&g_call, who);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("out\n");
+	return 0;
+}
+
+static fzn_rpc_visit_t g_visits[64];
+
+static const char *visit_state(const fzn_rpc_visit_t *v) {
+	return v->state == FZN_RPC_VISIT_ASKING    ? "asking"
+	       : v->state == FZN_RPC_VISIT_IN      ? "in"
+	       : v->state == FZN_RPC_VISIT_REFUSED ? "refused"
+	       : v->state == FZN_RPC_VISIT_BUSY    ? "busy"
+	                                           : "did not answer";
+}
+
+static int do_visit_list(void) {
+	size_t n = 0;
+	const int rc = fzn_rpc_visits(&g_call, g_visits, sizeof g_visits / sizeof g_visits[0], &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < n; i++) {
+		char safe[2 * sizeof g_visits[i].principal];
+		fzn_rpc_tty_escape(g_visits[i].principal, strlen(g_visits[i].principal), safe, sizeof safe);
+		printf("%s\t%s\t%s\t%s\n", g_visits[i].host, g_visits[i].where, safe, visit_state(&g_visits[i]));
+	}
+	if (!n) printf("logged in nowhere\n");
+	return 0;
+}
+
+static int do_visit_leave(const cli_opts_t *o) {
+	if (!o->host || strlen(o->host) != 64) {
+		say("visit-leave requires --host KEY (64 hex), as visit-list prints it\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_visit_leave(&g_call, o->host);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("left\n");
+	return 0;
+}
+
+static int do_visit(const cli_opts_t *o) {
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], password[130], host[65];
+	if (!o->code) {
+		say("visit requires --code, as the other machine's visit-code prints it\n");
+		return 1;
+	}
+	if (!login_who(o, who, sizeof who) || !secret_read("password: ", password, sizeof password)) return 1;
+	int rc = fzn_rpc_visit(&g_call, o->code, who, password, host);
+	memset(password, 0, sizeof password);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* THE NODE GIVES UP at each step within seconds; this waits longer than
+	 * both. */
+	for (int turn = 0; turn < 100; turn++) {
+		const struct timespec little = {0, 150000000};
+		size_t n = 0;
+		const fzn_rpc_visit_t *v = NULL;
+		rc = fzn_rpc_visits(&g_call, g_visits, sizeof g_visits / sizeof g_visits[0], &n);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		/* TWO AT ONE MACHINE, this one coming in and an older: this one's end
+		 * is when neither is asking. */
+		int asking = 0;
+		for (size_t i = 0; i < n; i++)
+			if (strcmp(g_visits[i].host, host) == 0) {
+				asking |= g_visits[i].state == FZN_RPC_VISIT_ASKING;
+				if (!v || g_visits[i].in_s <= v->in_s) v = &g_visits[i];
+			}
+		if (!asking) {
+			if (!v) break;
+			if (v->state == FZN_RPC_VISIT_IN) {
+				printf("in at %s\n", host);
+				return 0;
+			}
+			if (v->state == FZN_RPC_VISIT_REFUSED) say("that name and password are not let in there\n");
+			else if (v->state == FZN_RPC_VISIT_BUSY)
+				say("too many are at that door: try again in %lu s\n", (unsigned long)v->again_s);
+			else say("the machine did not answer: it is off or out of reach, or lets nobody visit\n");
+			return v->state == FZN_RPC_VISIT_REFUSED ? 2 : 3;
+		}
+		(void)nanosleep(&little, NULL);
+	}
+	say("the machine did not answer\n");
+	return 3;
+}
+
+/* A MACHINE VISITED by its key or where it is: 1 with its key in `out`. */
+static int at_visited(const char *want, char out[65]) {
+	size_t n = 0;
+	if (fzn_rpc_visits(&g_call, g_visits, sizeof g_visits / sizeof g_visits[0], &n) != FZN_RPC_OK) return 0;
+	for (size_t i = 0; i < n; i++) {
+		const fzn_rpc_visit_t *v = &g_visits[i];
+		const char *port = strrchr(v->where, ':');
+		const size_t at = port ? (size_t)(port - v->where) : 0;
+		if (v->state != FZN_RPC_VISIT_IN
+		    || (strcmp(v->host, want) != 0 && strcmp(v->where, want) != 0
+		        && (strlen(want) != at || memcmp(want, v->where, at) != 0)))
+			continue;
+		memcpy(out, v->host, 65);
+		return 1;
+	}
+	return 0;
+}
+
 static int at_machine(const char *want) {
 	struct at_seek s = {want, "", 0};
 	const int rc = fzn_rpc_siblings_each(&g_call, at_one, &s);
@@ -6159,8 +6299,10 @@ static int at_machine(const char *want) {
 		(void)call_failed(rc);
 		return 0;
 	}
+	if (!s.found && at_visited(want, s.key)) s.found = 1;
 	if (s.found != 1) {
-		say(s.found ? "%zu machines go by %s: name it by its key\n" : "no machine of yours (%zu) goes by %s\n", s.found,
+		say(s.found ? "%zu machines go by %s: name it by its key\n"
+		            : "no machine of yours (%zu) goes by %s, and you are logged in at none that does\n", s.found,
 		    want);
 		return 0;
 	}
@@ -6239,6 +6381,12 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-export-mbox") == 0) return do_notes_export_mbox(o);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);
+	if (strcmp(cmd, "visit-code") == 0) return do_visit_code();
+	if (strcmp(cmd, "visitor-list") == 0) return do_visitor_list();
+	if (strcmp(cmd, "visitor-out") == 0) return do_visitor_out(o);
+	if (strcmp(cmd, "visit") == 0) return do_visit(o);
+	if (strcmp(cmd, "visit-list") == 0) return do_visit_list();
+	if (strcmp(cmd, "visit-leave") == 0) return do_visit_leave(o);
 	if (strcmp(cmd, "login-list") == 0) return do_login_list(o);
 	if (strcmp(cmd, "login-add") == 0) return do_login_change(o, 0);
 	if (strcmp(cmd, "login-remove") == 0) return do_login_change(o, 1);

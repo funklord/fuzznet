@@ -91908,6 +91908,12 @@ was let in makes one, so there is no bound on how many stand but the idle time.
    end `add visit`, `list visit`, `remove visit`, and `rrpc line at` by the
    visit. A program built on the daemon learns who is asking by
    `fzn_daemon_visitor`. Held by `tool/live_visit.py`.
-3. The client, the command line, and the connect view's *Another machine...*.
+3. The client (`fzn_rpc_visit` and those after it, `fzn_rpc_door` for the
+   owner), the command line (`visit-code`, `visit`, `visit-list`,
+   `visit-leave`, `visitor-list`, `visitor-out`, and `--at` by a visited
+   machine's key or address), and the window: the connect view's *Another
+   machine...*, and `gui/visitors_view` for the machine's owner -- one switch,
+   the code to give, who may do everything, who is in. A subject granted by
+   itself stays a setting: which subjects a program has is the program's.
 4. Entering by a key.
 

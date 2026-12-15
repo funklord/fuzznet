@@ -27,6 +27,7 @@ void fzn_qr_view::show_text(const QString &text, fzn_qr_level_t level)
 		/* NOBODY ASKED, which is not the same as a refusal and must not
 		 * read like one. */
 		update();
+		updateGeometry();
 		return;
 	}
 
@@ -39,11 +40,15 @@ void fzn_qr_view::show_text(const QString &text, fzn_qr_level_t level)
 		 * would be comparing two spellings of one fact. */
 		message_ = QString::fromUtf8(fzn_qr_err_str(err));
 		update();
+		updateGeometry();
 		return;
 	}
 
 	size_ = (int)produced;
 	update();
+	/* ITS SIZE IS THE CODE'S: a view already on screen kept the room of no
+	 * code, and drew a corner of one. */
+	updateGeometry();
 }
 
 bool fzn_qr_view::has_code() const

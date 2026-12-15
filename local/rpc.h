@@ -151,6 +151,58 @@ typedef struct fzn_rpc_at {
 } fzn_rpc_at_t;
 int fzn_rpc_init_at(fzn_rpc_t *c, fzn_rpc_at_t *at, fzn_rpc_t *through, const char *host);
 
+/* A MACHINE REACHED BY A LOGIN (fuzznet sec 1835): one that is none of this
+ * user's, where somebody gave them a name and a password. `visit_code` is what
+ * this machine gives out to be found by, `FZL1:...`, no secret; on the other,
+ * `visit` takes it with the name (`login:alice`) and the password, and says
+ * only that it has begun -- the host's key into `host` -- so a machine that is
+ * off holds nobody's window. `visits` says how each goes; once one is
+ * FZN_RPC_VISIT_IN, `fzn_rpc_init_at` by its host speaks to that machine.
+ * What may be done there is that machine's to say: its settings `visit/admin`
+ * and `visit/permit/SUBJECT`. `visit_who`, asked OF a machine visited, says
+ * which: `*all` 1 for everything, 0 for what was granted; refused or
+ * unsupported where the machine is spoken to in any other way.
+ *
+ * `visitors` is who is in at this machine, and `visitor_out` puts one out,
+ * every visit of theirs; `visit_leave` is the visitor's own end, NULL every one. */
+#define FZN_RPC_VISIT_CODE_MAX 219
+#define FZN_RPC_VISIT_ASKING 1
+#define FZN_RPC_VISIT_IN 2
+#define FZN_RPC_VISIT_REFUSED 3	/* that name and password, and no more is told */
+#define FZN_RPC_VISIT_BUSY 4	/* too many at that door: again in `again_s` */
+#define FZN_RPC_VISIT_SILENT 5	/* off, out of reach, or it lets nobody visit */
+typedef struct fzn_rpc_visit {
+	char host[65];
+	char principal[114];
+	char where[80]; /* HOST:PORT */
+	char audience[17];
+	int state;
+	uint32_t again_s;
+	uint64_t in_s, quiet_s;
+} fzn_rpc_visit_t;
+typedef struct fzn_rpc_visitor {
+	char principal[114];
+	char source[17]; /* what let them in: `kept`, `outside` */
+	uint64_t in_s, quiet_s;
+} fzn_rpc_visitor_t;
+int fzn_rpc_visit_code(fzn_rpc_t *c, char *out, size_t cap);
+int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const char *password, char host[65]);
+int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *count);
+int fzn_rpc_visit_leave(fzn_rpc_t *c, const char *host);
+int fzn_rpc_visit_who(fzn_rpc_t *c, char principal[114], int *all);
+int fzn_rpc_visitors(fzn_rpc_t *c, fzn_rpc_visitor_t *rows, size_t cap, size_t *count);
+int fzn_rpc_visitor_out(fzn_rpc_t *c, const char *principal);
+/* THE DOOR ITSELF, this machine's: whose logins may visit -- an audience of
+ * `fzn_rpc_login_list` -- or "" while nobody's may, as it comes; NULL shuts it,
+ * and whoever is in is out. `door_admins` are the principals who may then do
+ * everything this machine's own user may; `door_admin_set` adds or takes one. */
+#define FZN_RPC_DOOR_ADMINS_MAX 64
+typedef char fzn_rpc_door_admin_t[114];
+int fzn_rpc_door(fzn_rpc_t *c, char audience[17]);
+int fzn_rpc_door_set(fzn_rpc_t *c, const char *audience);
+int fzn_rpc_door_admins(fzn_rpc_t *c, fzn_rpc_door_admin_t *rows, size_t cap, size_t *count);
+int fzn_rpc_door_admin_set(fzn_rpc_t *c, const char *principal, int on);
+
 /* A DEVICE LOST OR STOLEN, marked by hand on this one (fuzznet sec 1831):
  * `key` (64 hex digits) and every other host of its machine refused here, and
  * what it did since it was last its owner's undone here -- the roots it
