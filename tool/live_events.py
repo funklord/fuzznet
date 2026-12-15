@@ -235,8 +235,13 @@ def main(argv):
 				# A WINDOW APART, sec 1034: the closing of them all was one.
 				time.sleep(1.1)
 				expect(sock, "c", "set setting host x/seen 4", "ok")
-				if any(sub.line() != "event setting -" for sub in subs):
-					raise failed("c: after %d left, the rest were not told" % MANY)
+				# WHATEVER ELSE CAME FIRST: a round that ended meanwhile says `estate`.
+				for sub in subs:
+					heard = [sub.line()]
+					while heard[-1] not in ("event setting -", None):
+						heard.append(sub.line())
+					if heard[-1] is None:
+						raise failed("c: after %d left, the rest were not told, but %r" % (MANY, heard))
 				print("livecheck: c: %d subscribers told, and %d silent connections held "
 				      "nothing back: status in %.3f s" % (MANY, MANY, took))
 

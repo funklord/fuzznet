@@ -55,6 +55,7 @@ Exit 0 on a pass, 1 on a failure, 0 with SKIPPED when faketime is absent
 -- said, not silent.
 """
 
+import ctypes
 import datetime
 import os
 import re
@@ -160,6 +161,15 @@ def port_holder(said):
 	return "\nheld then by:\n" + ("\n".join(held) if held else "(nothing ss could see)")
 
 
+def goes_with_us():
+	"""In a child about to be a daemon: TERMINATED WHEN THIS SCRIPT ENDS, however it
+	ends (sec 1852). Each daemon has a process group of its own, so a script that a
+	`timeout` killed left its daemons: ten were found, one set sixteen hours old,
+	holding the ports of the span that the next script needed. One started under
+	`faketime` is its wrapper's child, and outlives both still."""
+	ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0)
+
+
 def stop_process(proc, wrapped):
 	"""Stop one daemon and reap it, its process group KILLed if it lingers.
 
@@ -221,7 +231,8 @@ def start_daemon(d, run, argv, env, sock, tag):
 	"""`argv` started as `d.proc`, and waited for until it listens on `sock`."""
 	for attempt in range(FAKETIME_TRIES):
 		d.proc = subprocess.Popen(argv, stdout=d.err, stderr=subprocess.STDOUT,
-		                          env=env, start_new_session=True)
+		                          env=env, start_new_session=True,
+		                          preexec_fn=goes_with_us)
 		run.started.append(d.proc.pid)
 		while not os.path.exists(sock):
 			if d.proc.poll() is not None:

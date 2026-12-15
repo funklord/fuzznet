@@ -380,7 +380,11 @@ def main(argv):
 			      lambda: ask(socks["m"], "get setting host=%s host/program" % q).endswith(" se.vibes.q"))
 			if os.path.exists(os.path.join(dirs["q"], ".here")):
 				raise failed("h: Q goes on saying it")
-			if m in ask(socks["m"], "list machine"):
+			# NAMED AS ITS OWN MACHINE, as L is above: listed at all, once it has
+			# derived that, is no fault.
+			w = ask(socks["m"], "list machine").split()
+			at = dict(reversed(r.split(",")) for r in w[2:])
+			if m in at and at[m] == at.get(p):
 				raise failed("h: the computer is named as of the phone")
 			# Q REMOVED AND INSTALLED AGAIN: the old one voted out by P's word.
 			stop("q")

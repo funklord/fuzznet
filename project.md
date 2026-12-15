@@ -90518,6 +90518,16 @@ holder decides.** It would reverse "an estate is one person's machines"
 (the holder's, 2026-10-08) and bring forward "a user in several estates is
 v2" (sec 906).
 
+**Reported by netcfgd's session, 2026-12-15, and not yet heard here from the
+holder:** that he said "user/host/machine/estate it is", as a work in progress --
+first a minimal skeleton to test the model, a full implementation decided only
+after it. A peer's report is no decision, so this stays open until he says so
+here. With it, the case that raised it: netcfgd's `remote` tiers open a machine to
+every member of its estate alike, so a person's own host, once a member, is
+admin on every machine by its key alone, whatever grant that person has; and
+which user asks is a claim. What it would need of a skeleton: **of any caller's
+key, whether it is a machine's host or a person's, and if a person's, whose.**
+
 ### The shape weighed
 
 - **An estate** is an administrative domain: its machines, its own root
@@ -92447,3 +92457,20 @@ a look and no more, though they could change things. They keep what they may.
 
 **Tests:** `visitors_view_test` (36), `connect_view_test` (43), `tool/live_visit_ext.py` e.
 Sabotage: four entries.
+
+## 1852. The live scripts leave nothing running, 2026-12-15 {#live-no-orphans}
+
+Status:  settled 2026-12-15
+Decides: live-no-orphans
+
+Ten daemons of earlier live runs were alive, four of them for sixteen hours, with
+the ports of the user span that `tool/live_here.py` then could not have. Each
+daemon has a process group of its own, so a script killed by the `timeout`
+around it stops none of them. **A daemon a script starts ends when the script
+does, however that is** (`goes_with_us` in `tool/live_trim.py`, the kernel's
+parent-death signal). One under `faketime` is its wrapper's child and still may not.
+
+`make livecheck-all` (sec 1849) then failed two scripts that had passed an hour
+before, both the test's: `live_events` took a round's `estate` event for the
+missing `setting` one, and `live_here` h failed whenever the computer had already
+derived its own machine's id, which since sec 1816 it should.
