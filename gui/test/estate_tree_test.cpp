@@ -140,6 +140,13 @@ int main(int argc, char **argv)
 	      "a program's cell lost its severity's word");
 	v.set_allow_all(true);
 	CHECK(v.lines().value(0) == QStringLiteral("All machines |  | "), "no All machines row");
+	/* AND BACK TO IT by name of nothing (diskcfgd, inbox 20261215T0530Z),
+	 * as when a chosen machine leaves the estate. */
+	v.choose(BACKUP_M);
+	CHECK(told_machine == QStringLiteral(BACKUP_M), "a machine was not chosen beside the All row");
+	v.choose(QString());
+	CHECK(told_machine.isEmpty() && tree && tree->currentItem() == tree->topLevelItem(0),
+	      "choosing nothing did not choose All machines");
 	v.set_allow_all(false);
 
 	/* KEPT UP AND LET GO, by the peer's key. */

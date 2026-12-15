@@ -423,7 +423,9 @@ void fzn_estate_tree::choose(const QString &machine_or_peer)
 	QTreeWidgetItemIterator it(m_tree);
 	for (; *it; ++it) {
 		const QString m = (*it)->data(0, Qt::UserRole).toString(), p = (*it)->data(0, Qt::UserRole + 1).toString();
-		if ((!p.isEmpty() && p == want) || (p.isEmpty() && !m.isEmpty() && m == want)) {
+		/* NOTHING NAMED IS "All machines" (sec 1820), its row empty in both
+		 * roles; a peer naming no machine still has its own key in one. */
+		if ((!p.isEmpty() && p == want) || (p.isEmpty() && m == want)) {
 			m_tree->setCurrentItem(*it);
 			return;
 		}

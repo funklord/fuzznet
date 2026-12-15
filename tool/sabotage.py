@@ -22600,6 +22600,12 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
+		"estate-tree-all-not-chosen",
+		"gui/estate_tree.cpp",
+		"(p.isEmpty() && m == want)",
+		"(p.isEmpty() && !m.isEmpty() && m == want)",
+		"a program whose chosen machine left the estate cannot go back to All machines -- sec 1820",
+	),	(
 		"estate-tree-no-held-press",
 		"gui/estate_tree.cpp",
 		"\tm_tree->viewport()->installEventFilter(this);\n",

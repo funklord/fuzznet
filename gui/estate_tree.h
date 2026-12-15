@@ -100,7 +100,7 @@ public:
 	void add_action(const QString &text, std::function<void(const QString &machine, const QString &peer)> act);
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
-	void choose(const QString &machine_or_peer);
+	void choose(const QString &machine_or_peer); /* empty for "All machines", where that row is shown */
 	bool keep_up(qint64 seconds); /* hold the chosen machine */
 	bool let_go();                /* let go this peer's hold on it */
 	bool turn(bool on);           /* the plain switch, sec 1827 */
