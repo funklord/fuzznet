@@ -61,7 +61,7 @@
 #define FZN_VISIT_OUTSIDE_LIFE_S 3600u
 /* A LINE LATER THAN THIS is not run: held back on the way while its visitor gave
  * it up, it would make its change when nobody expects it. */
-#define FZN_VISIT_LATE_MS 15000u
+#define FZN_VISIT_LATE_MS 8000u
 /* The same reply to the same line again, this often and no more. */
 #define FZN_VISIT_RESENDS 8u
 /* Steps a line's and a reply's text are padded to. */
@@ -113,6 +113,7 @@ typedef struct fzn_visitor {
 	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 	char source[16];                    /* as the verdict said: who let them in */
 	char mark[FZN_AUTH_MARK_LEN + 1u];  /* the caller's: of the password that let them in */
+	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u]; /* the caller's: an outside authority's words */
 	int by_key;                         /* in by a key, and which */
 	uint8_t pubkey[FZN_PUBKEY_LEN];
 	uint64_t entered_ms, heard_ms;
@@ -175,6 +176,7 @@ typedef struct fzn_visit_attempt {
 	/* BY A KEY INSTEAD, which signed this door: `credential` is the key, 32
 	 * bytes, and `principal` only who it says it is. */
 	int by_key;
+	int unremembered; /* the caller's: refused at no cost, so not kept as over */
 } fzn_visit_attempt_t;
 
 /* `box` TAKEN AS AN ATTEMPT from where its hello was: 1 with `*a`, to be judged and answered by one of
@@ -245,17 +247,18 @@ typedef struct fzn_visit {
 size_t fzn_visit_begin(fzn_visit_t *v, const fzn_visit_ops_t *ops, const fzn_visit_code_t *code,
                        uint8_t *out, size_t cap);
 /* A DATAGRAM TAKEN while asking or entering: 1 when `state` moved. */
-int fzn_visit_take(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t *datagram, size_t len, uint64_t now_ms);
-/* AT THE DOOR, what to send to be let in; and once refused or told busy, to
+int fzn_visit_take(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t *datagram, size_t len);
+/* AT THE DOOR, what to send to be let in, the visit's time counted from `now_ms`,
+ * before the host's can begin, so no line of it seems late for an answer that was; and once refused or told busy, to
  * try again, while its key stands. */
 size_t fzn_visit_enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *principal,
-                       const uint8_t *password, size_t password_len, uint8_t *out, size_t cap);
+                       const uint8_t *password, size_t password_len, uint64_t now_ms, uint8_t *out, size_t cap);
 /* THE SAME WITHOUT A PASSWORD, sec 1835's stage 4: by `self`, the key
  * `ops->sign` signs with, whose owner the host may know -- `principal` who that
  * is here. What is signed names the host, its door's key and this attempt, so
  * it opens no other door and not this one twice. */
 size_t fzn_visit_enter_key(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t self[FZN_PUBKEY_LEN],
-                           const char *principal, uint8_t *out, size_t cap);
+                           const char *principal, uint64_t now_ms, uint8_t *out, size_t cap);
 /* IN, and `now_ms` by a clock that runs while a machine sleeps: the next line's datagram, the same one to be sent until it is answered. */
 size_t fzn_visit_line(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *line, size_t len, uint64_t now_ms,
                       uint8_t *out, size_t cap);

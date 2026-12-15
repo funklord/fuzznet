@@ -323,6 +323,9 @@ typedef struct fzn_node_auth_asker {
 } fzn_node_auth_asker_t;
 
 typedef struct fzn_node_auth {
+	/* SET while somebody only let manage logins asks, sec 1842: the password they
+	 * set is marked as theirs (`p`), and a machine's door takes none such. */
+	int by_grant;
 	/* THE ESTATE CELL `key` IN FORCE: 1 with its value
 	 * (FZN_SETTING_VALUE_MAX), or 0. */
 	int (*get)(void *ctx, const char *key, size_t key_len, uint8_t *value, size_t *value_len);
@@ -520,6 +523,7 @@ void fzn_node_auth_attributes(const fzn_node_auth_t *auth, const char *audience,
  * `principal`. */
 int fzn_node_auth_key_stands(const fzn_node_auth_t *auth, const char *audience, const uint8_t key[FZN_PUBKEY_LEN],
                              const char *principal);
+/* ITS FIRST LETTER `p` where somebody only granted `login` set it. */
 /* A MARK OF `principal`'S PASSWORD as last set or removed, carried to every host
  * (`auth/password-mark/ID`): equal while it is the same one, "" where none was
  * ever made. Whoever came in under another is out, sec 1838. It is of the

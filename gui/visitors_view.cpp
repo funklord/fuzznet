@@ -183,7 +183,12 @@ bool fzn_visitors_view::refresh()
 	fzn_keep_answer answer(m_status);
 	std::vector<fzn_rpc_login_t> logins(LOGINS_MAX);
 	std::vector<fzn_rpc_visitor_t> in(VISITORS_MAX);
-	std::vector<fzn_rpc_door_admin_t> admins(FZN_RPC_DOOR_ADMINS_MAX);
+	/* AN ARRAY IS NO ELEMENT for a vector, and the NDK's refuses one
+	 * (fuzzypickles, inbox 20261215T1436Z). */
+	struct door_admin {
+		fzn_rpc_door_admin_t name;
+	};
+	std::vector<door_admin> admins(FZN_RPC_DOOR_ADMINS_MAX);
 	std::vector<fzn_rpc_door_grant_t> grants(FZN_RPC_DOOR_ADMINS_MAX);
 	size_t n_logins = 0, n_in = 0, n_admins = 0, n_grants = 0;
 	char audience[17], text[FZN_RPC_VISIT_CODE_MAX + 1];
@@ -203,7 +208,7 @@ bool fzn_visitors_view::refresh()
 	if (!m_audience->hasFocus() || !m_audience->isModified())
 		m_audience->setText(QString::fromLatin1(audience));
 	if (fzn_rpc_login_list(&m_rpc->c, audience, logins.data(), logins.size(), &n_logins) != FZN_RPC_OK
-	    || fzn_rpc_door_admins(&m_rpc->c, admins.data(), admins.size(), &n_admins) != FZN_RPC_OK
+	    || fzn_rpc_door_admins(&m_rpc->c, &admins.data()->name, admins.size(), &n_admins) != FZN_RPC_OK
 	    || (!m_subject.isEmpty()
 	        && fzn_rpc_door_grants(&m_rpc->c, m_subject.toUtf8().constData(), grants.data(), grants.size(), &n_grants)
 	                   != FZN_RPC_OK)
@@ -235,7 +240,7 @@ bool fzn_visitors_view::refresh()
 			bool all = false;
 
 			for (size_t k = 0; k < n_admins; k++)
-				all = all || !strcmp(admins[k], logins[i].principal);
+				all = all || !strcmp(admins[k].name, logins[i].principal);
 			item->setData(ROLE_PRINCIPAL, p);
 			if (m_subject.isEmpty()) {
 				item->setFlags(item->flags() | Qt::ItemIsUserCheckable);

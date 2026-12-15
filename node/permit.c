@@ -19,6 +19,9 @@ static const char *const RESERVED[] = {
 	/* AND EVERY SETTING, these grants among them: a grant on `setting`
 	 * would let its holder write its own. */
 	"setting",  "schema",
+	/* AND EVERY OTHER WAY TO WRITE ONE (sec 1842): a staged change, its
+	 * confirming, a sealed value, a vote and a profile. */
+	"staged",   "confirm", "sealed", "vote", "preset",
 };
 
 int fzn_node_permit_subject_ok(const char *subject, size_t n)
@@ -623,6 +626,18 @@ static int visit_walk(const uint8_t *value, size_t len, int admins, const char *
 			*given |= admins ? 1u : rights;
 	}
 	return 1;
+}
+
+int fzn_node_visit_subject_ok(const char *subject, size_t n)
+{
+	static const char *const THESE[] = { "hostup", "object", "alarm", "sibling", "leg", "traffic",
+		                             "login",  "visitor", "version" };
+	size_t i;
+
+	for (i = 0; i < sizeof(THESE) / sizeof(THESE[0]); i++)
+		if (strlen(THESE[i]) == n && !memcmp(THESE[i], subject, n))
+			return 1;
+	return 0;
 }
 
 const char *fzn_node_visit_permit_check(const uint8_t *value, size_t len)

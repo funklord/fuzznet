@@ -1218,6 +1218,8 @@ static const char *password_marked(const fzn_node_auth_t *auth, const char *prin
 			mark[2u * i + 1u] = hex[h[i] & 15u];
 		}
 		mark[FZN_AUTH_MARK_LEN] = '\0';
+		if (auth->by_grant)
+			mark[0] = 'p';
 	}
 	return auth->put(auth->ctx, key, key_len, 1, (const uint8_t *)mark, strlen(mark));
 }

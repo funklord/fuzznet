@@ -104,13 +104,13 @@ static int come_in(fzn_visit_host_t *h, fzn_visit_t *v, uint64_t now, uint32_t i
 	fzn_visit_attempt_t at;
 	size_t n = knock(h, v, now, a), m = 0;
 
-	if (!n || !fzn_visit_take(v, &ops, a, n, now))
+	if (!n || !fzn_visit_take(v, &ops, a, n))
 		return 0;
-	n = bare(d, fzn_visit_enter(v, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d)));
+	n = bare(d, fzn_visit_enter(v, &ops, "login:al", (const uint8_t *)"horse", 5u, now, d, sizeof(d)));
 	if (!n || fzn_visit_host_enter(h, d, n, HERE, sizeof(HERE), now, &at, a, sizeof(a), &m) != 1)
 		return 0;
 	n = fzn_visit_host_in(h, &at, at.principal, "config", "kept", idle_s, FZN_VISIT_LIFE_S, now, a, sizeof(a));
-	return n && fzn_visit_take(v, &ops, a, n, now) && v->state == FZN_VISIT_IN;
+	return n && fzn_visit_take(v, &ops, a, n) && v->state == FZN_VISIT_IN;
 }
 
 static void test_code(void)
@@ -153,23 +153,23 @@ static void test_door(void)
 	memset(&v, 0, sizeof(v));
 	memset(&w, 0, sizeof(w));
 	n = knock(&h, &v, 1000u, a);
-	CHECK(n && !fzn_visit_take(&w, &ops, a, n, 0u), "an answer is nobody's who did not ask");
-	CHECK(fzn_visit_take(&v, &ops, a, n, 0u) && v.state == FZN_VISIT_AT_DOOR && !strcmp(v.audience, "config"),
+	CHECK(n && !fzn_visit_take(&w, &ops, a, n), "an answer is nobody's who did not ask");
+	CHECK(fzn_visit_take(&v, &ops, a, n) && v.state == FZN_VISIT_AT_DOOR && !strcmp(v.audience, "config"),
 	      "the host tells its door and what a login must be for");
-	CHECK(!fzn_visit_take(&v, &ops, a, n, 0u), "once");
+	CHECK(!fzn_visit_take(&v, &ops, a, n), "once");
 	memcpy(keep, v.door_key, sizeof(keep));
 	n = knock(&h, &w, 1000u + 599000u, a);
-	CHECK(fzn_visit_take(&w, &ops, a, n, 0u) && !memcmp(keep, w.door_key, sizeof(keep)), "one key for ten minutes");
+	CHECK(fzn_visit_take(&w, &ops, a, n) && !memcmp(keep, w.door_key, sizeof(keep)), "one key for ten minutes");
 	n = knock(&h, &w, 1000u + 600000u, a);
-	CHECK(fzn_visit_take(&w, &ops, a, n, 0u) && memcmp(keep, w.door_key, sizeof(keep)) != 0, "and then another");
+	CHECK(fzn_visit_take(&w, &ops, a, n) && memcmp(keep, w.door_key, sizeof(keep)) != 0, "and then another");
 	/* SOMEBODY BETWEEN, whose door it would be. */
 	fzn_visit_host_init(&between, &other_ops, self, code.box);
 	n = knock(&between, &w, 1000u, a);
-	CHECK(n && !fzn_visit_take(&w, &ops, a, n, 0u), "a door the code's host did not sign is none");
+	CHECK(n && !fzn_visit_take(&w, &ops, a, n), "a door the code's host did not sign is none");
 	fzn_visit_host_release(&between);
 	fzn_visit_host_init(&between, &other_ops, stranger, code.box);
 	n = knock(&between, &w, 1000u, a);
-	CHECK(n && !fzn_visit_take(&w, &ops, a, n, 0u), "nor another host's, signed as its own");
+	CHECK(n && !fzn_visit_take(&w, &ops, a, n), "nor another host's, signed as its own");
 	fzn_visit_host_release(&between);
 	fzn_visit_host_release(&h);
 }
@@ -186,38 +186,38 @@ static void test_enter(void)
 	memset(&v, 0, sizeof(v));
 	memset(&late, 0, sizeof(late));
 	n = knock(&h, &v, 1000u, a);
-	CHECK(fzn_visit_take(&v, &ops, a, n, 0u), "at the door");
-	CHECK(!fzn_visit_enter(&v, &ops, "al", (const uint8_t *)"horse", 5u, d, sizeof(d)),
+	CHECK(fzn_visit_take(&v, &ops, a, n), "at the door");
+	CHECK(!fzn_visit_enter(&v, &ops, "al", (const uint8_t *)"horse", 5u, 1000u, d, sizeof(d)),
 	      "a name that says no source is no principal");
-	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d)));
+	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, 1000u, d, sizeof(d)));
 	CHECK(dn && fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 2000u, &at, a, sizeof(a), &m) == 1 && !strcmp(at.principal, "login:al")
 	              && at.credential_len == 5u && !memcmp(at.credential, "horse", 5u),
 	      "the host reads who and the password");
 	n = fzn_visit_host_not(&h, &at, 7u, a, sizeof(a));
-	CHECK(n && fzn_visit_take(&v, &ops, a, n, 0u) && v.state == FZN_VISIT_BUSY && v.again_s == 7u, "busy says when");
+	CHECK(n && fzn_visit_take(&v, &ops, a, n) && v.state == FZN_VISIT_BUSY && v.again_s == 7u, "busy says when");
 	CHECK(fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 2000u, &at, a, sizeof(a), &m) == 1, "and may be judged yet");
-	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"wrong", 5u, d, sizeof(d)));
+	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"wrong", 5u, 1000u, d, sizeof(d)));
 	CHECK(dn && fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 3000u, &at, a, sizeof(a), &m) == 1, "tried again");
 	n = fzn_visit_host_not(&h, &at, 0u, a, sizeof(a));
 	CHECK(fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 3000u, &at, again, sizeof(again), &m) == 2 && m,
 	      "a refusal sent for again is sent, and no password checked twice");
-	CHECK(fzn_visit_take(&v, &ops, again, m, 0u) && v.state == FZN_VISIT_REFUSED, "refused");
+	CHECK(fzn_visit_take(&v, &ops, again, m) && v.state == FZN_VISIT_REFUSED, "refused");
 	CHECK(!h.n_rows, "nobody is in");
 	/* IN, and its answer lost. */
-	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d)));
+	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, 1000u, d, sizeof(d)));
 	CHECK(fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 4000u, &at, a, sizeof(a), &m) == 1
 	              && fzn_visit_host_in(&h, &at, at.principal, "config", "kept", 60u, FZN_VISIT_LIFE_S, 4000u, a, sizeof(a)),
 	      "let in");
 	CHECK(fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 5000u, &at, a, sizeof(a), &m) == 2 && h.n_rows == 1u
-	              && fzn_visit_take(&v, &ops, a, m, 0u) && v.state == FZN_VISIT_IN && v.idle_s == 60u,
+	              && fzn_visit_take(&v, &ops, a, m) && v.state == FZN_VISIT_IN && v.idle_s == 60u,
 	      "the answer sent for again is the same visit, not another");
 	fzn_visit_host_out(&h, h.rows[0]);
 	CHECK(!h.n_rows && fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 6000u, &at, a, sizeof(a), &m) == 2 && !h.n_rows,
 	      "and once out, the same attempt lets nobody in");
 	/* A PASSWORD RECORDED, and the machine taken later. */
 	n = knock(&h, &late, 10000u, a);
-	CHECK(fzn_visit_take(&late, &ops, a, n, 0u), "another at the door");
-	dn = bare(d, fzn_visit_enter(&late, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d)));
+	CHECK(fzn_visit_take(&late, &ops, a, n), "another at the door");
+	dn = bare(d, fzn_visit_enter(&late, &ops, "login:al", (const uint8_t *)"horse", 5u, 1000u, d, sizeof(d)));
 	CHECK(fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 1199000u, &at, a, sizeof(a), &m) == 1, "the door's key stands twenty minutes");
 	CHECK(!fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 1202000u, &at, a, sizeof(a), &m), "and no longer");
 	fzn_visit_host_sweep(&h, 1202000u, NULL, NULL);
@@ -239,8 +239,8 @@ static void test_bent(void)
 	fzn_visit_host_init(&h, &ops, self, code.box);
 	memset(&v, 0, sizeof(v));
 	n = knock(&h, &v, 1000u, a);
-	CHECK(fzn_visit_take(&v, &ops, a, n, 0u), "at the door");
-	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d)));
+	CHECK(fzn_visit_take(&v, &ops, a, n), "at the door");
+	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, 1000u, d, sizeof(d)));
 	CHECK(fzn_box_open(&h.door[0].secret, &agree, &hash, &aead, d, dn, plain, sizeof(plain), &whole) == FZN_BOX_OK,
 	      "an attempt opened by the test");
 	for (i = 0; i < whole; i++) {
@@ -286,29 +286,29 @@ static void test_key(void)
 	memset(&v, 0, sizeof(v));
 	memset(&w, 0, sizeof(w));
 	n = knock(&h, &v, 1000u, a);
-	CHECK(fzn_visit_take(&v, &ops, a, n, 0u), "at the door");
-	dn = bare(d, fzn_visit_enter_key(&v, &other_ops, stranger, "fuzznet:22", d, sizeof(d)));
+	CHECK(fzn_visit_take(&v, &ops, a, n), "at the door");
+	dn = bare(d, fzn_visit_enter_key(&v, &other_ops, stranger, "fuzznet:22", 1000u, d, sizeof(d)));
 	CHECK(dn && fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 1000u, &at, a, sizeof(a), &m) == 1 && at.by_key
 	              && at.credential_len == FZN_PUBKEY_LEN && !memcmp(at.credential, stranger, FZN_PUBKEY_LEN),
 	      "a key that signed the door is told by its key");
 	n = fzn_visit_host_in(&h, &at, "fuzznet:23", "config", "kept", 60u, FZN_VISIT_LIFE_S, 1000u, a, sizeof(a));
-	CHECK(n && fzn_visit_take(&v, &ops, a, n, 0u) && v.state == FZN_VISIT_IN && h.rows[0]->by_key
+	CHECK(n && fzn_visit_take(&v, &ops, a, n) && v.state == FZN_VISIT_IN && h.rows[0]->by_key
 	              && !memcmp(h.rows[0]->pubkey, stranger, FZN_PUBKEY_LEN) && !strcmp(h.rows[0]->principal, "fuzznet:23"),
 	      "and who is in is kept with it");
 	/* SOMEBODY ELSE'S KEY, named without holding it. */
 	n = knock(&h, &w, 1000u, a);
-	CHECK(fzn_visit_take(&w, &ops, a, n, 0u), "another at the door");
-	dn = bare(d, fzn_visit_enter_key(&w, &ops, stranger, "fuzznet:22", d, sizeof(d)));
+	CHECK(fzn_visit_take(&w, &ops, a, n), "another at the door");
+	dn = bare(d, fzn_visit_enter_key(&w, &ops, stranger, "fuzznet:22", 1000u, d, sizeof(d)));
 	CHECK(dn && !fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 1000u, &at, a, sizeof(a), &m), "a key nobody signed with is none");
 	/* SIGNED FOR THIS DOOR and carried to another by the host it was said to. */
 	n = knock(&h, &w, 1000u, a);
-	CHECK(fzn_visit_take(&w, &ops, a, n, 0u), "and a third");
-	dn = bare(d, fzn_visit_enter_key(&w, &other_ops, stranger, "fuzznet:22", d, sizeof(d)));
+	CHECK(fzn_visit_take(&w, &ops, a, n), "and a third");
+	dn = bare(d, fzn_visit_enter_key(&w, &other_ops, stranger, "fuzznet:22", 1000u, d, sizeof(d)));
 	CHECK(fzn_box_open(&h.door[0].secret, &agree, &hash, &aead, d, dn, plain, sizeof(plain), &whole) == FZN_BOX_OK,
 	      "the host reads it");
 	n = knock(&elsewhere, &v, 1000u, a);
 	/* WITH THAT DOOR'S COOKIE, so it is the signature that stands between. */
-	CHECK(fzn_visit_take(&v, &ops, a, n, 1000u), "at the other door");
+	CHECK(fzn_visit_take(&v, &ops, a, n), "at the other door");
 	memcpy(plain + 50, v.cookie, sizeof(v.cookie));
 	CHECK(n && fzn_box_seal(&agree, &hash, &aead, &rng, fzn_agree_secret_public(&elsewhere.door[0].secret), plain, whole,
 	                        d, sizeof(d), &dn) == FZN_BOX_OK
@@ -367,15 +367,15 @@ static void test_outsider(void)
 	}
 	/* IN ANOTHER'S NAME: the door's answer went to HERE. */
 	n = knock(&h, &v, 1000u, a);
-	CHECK(fzn_visit_take(&v, &ops, a, n, 1000u), "at the door");
-	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d)));
+	CHECK(fzn_visit_take(&v, &ops, a, n), "at the door");
+	dn = bare(d, fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, 1000u, d, sizeof(d)));
 	CHECK(!fzn_visit_host_enter(&h, d, dn, THERE, sizeof(THERE), 1000u, &at, a, sizeof(a), &m)
 	              && fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 1000u, &at, a, sizeof(a), &m) == 1,
 	      "an attempt is judged from where its door was never told");
 	/* ITS LENGTH SAYS NOTHING of the name or the password. */
 	n = knock(&h, &w, 1000u, a);
-	CHECK(fzn_visit_take(&w, &ops, a, n, 1000u)
-	              && fzn_visit_enter(&w, &ops, "login:somebody-else", (const uint8_t *)"a much longer password", 22u, a,
+	CHECK(fzn_visit_take(&w, &ops, a, n)
+	              && fzn_visit_enter(&w, &ops, "login:somebody-else", (const uint8_t *)"a much longer password", 22u, 1000u, a,
 	                                 sizeof(a))
 	                         == dn + FZN_VISIT_OUTSIDE_LEN,
 	      "the password's length is seen on the way");

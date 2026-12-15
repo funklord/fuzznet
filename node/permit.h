@@ -31,7 +31,8 @@
  * NOT GRANTABLE: the subjects that are the estate's trust -- identity,
  * backup, join, root, admin, peer, grant, capability, revocation, events,
  * and setting and schema, since a grant on settings would let its holder
- * write its own --
+ * write its own, with staged, confirm, sealed, vote and preset, which write them
+ * too --
  * which a person outside fuzznet must never reach by a line in a setting.
  */
 #ifndef FZN_NODE_PERMIT_H
@@ -112,6 +113,10 @@ int fzn_node_permit_allows(const uint8_t *value, size_t len, const fzn_peer_t *p
  */
 #define FZN_VISIT_PERMIT_KEY_PREFIX "visit/permit/"
 #define FZN_VISIT_ADMIN_KEY "visit/admin"
+/* FUZZNET'S OWN SUBJECTS a visitor may be granted (sec 1842), a short list: every
+ * other of its verbs was written for the node's own user, and some write a file
+ * where they are told. 1 for one of them. */
+int fzn_node_visit_subject_ok(const char *subject, size_t n);
 const char *fzn_node_visit_permit_check(const uint8_t *value, size_t len);
 const char *fzn_node_visit_admin_check(const uint8_t *value, size_t len);
 /* EVERY RIGHT `value` gives `principal`, FZN_PERMIT_ bits; 1 WHEN `right` is one

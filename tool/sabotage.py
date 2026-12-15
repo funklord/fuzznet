@@ -8997,7 +8997,7 @@ SABOTAGES = [
 	(
 		"visit-refusal-kept",
 		"node/visit.c",
-		"\tif (!busy_s && !a->by_key)\n\t\tspent(h, a->nonce);\n",
+		"\tif (!busy_s && !a->by_key && !a->unremembered)\n\t\tspent(h, a->nonce);\n",
 		"",
 		"an answer lost has the password checked again, and one recorded is judged again and again -- sec 1835",
 	),
@@ -9085,6 +9085,27 @@ SABOTAGES = [
 		"\tconst guess_name_t name = guess_named(auth, v->principal, q->guesser ? q->guesser : q->asker, verifier, len);\n",
 		"\tconst guess_name_t name = guess_named(auth, v->principal, q->asker, verifier, len);\n",
 		"one wrong guess a minute keeps a person out of their own machine -- sec 1841",
+	),
+	(
+		"visit-fuzznets-own-few",
+		"node/permit.c",
+		"\t\tif (strlen(THESE[i]) == n && !memcmp(THESE[i], subject, n))\n\t\t\treturn 1;\n\treturn 0;\n}\n\nconst char *fzn_node_visit_permit_check",
+		"\t\tif (strlen(THESE[i]) == n && !memcmp(THESE[i], subject, n))\n\t\t\treturn 1;\n\treturn 1;\n}\n\nconst char *fzn_node_visit_permit_check",
+		"somebody let read the notes writes any file as root -- sec 1842",
+	),
+	(
+		"permit-no-other-setting",
+		"node/permit.c",
+		"\t\"staged\",   \"confirm\", \"sealed\", \"vote\", \"preset\",\n",
+		"",
+		"a grant on `staged` is a grant on every setting, visit/admin among them -- sec 1842",
+	),
+	(
+		"visit-keepers-password",
+		"node/daemon.c",
+		"\tif (!a.by_key && mark[0] == 'p') {\n",
+		"\tif (0) {\n",
+		"whoever keeps the wifi's guests knows the password of one later let in here; live_visit only -- sec 1842",
 	),
 	(
 		"visit-key-signs",

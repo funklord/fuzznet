@@ -92130,10 +92130,10 @@ this tree is yet.
 |---|---|
 | A grant on `login`, meant for the wifi's guests, let its holder set the password of whoever `visit/admin` names, and be them | a login that opens any host's door, and its password, are changed by the node's own user or an admin of the door, through a local permit too |
 | Ten pieces of junk a second, from any address at all, shut the door to everybody; 32 a minute shut out contact requests and invites | what is said at a door opens with a hash only somebody with its code can make, so junk costs one hash and no key agreement: 1500 pieces a second, and people come in. Contact requests and invites are opened for 50 ms of each second rather than 32 a minute; enough junk still holds those up |
-| One guess a minute at a name kept its owner out, with the right password | each address waits for its own wrong ones, at a host that decides for the door too; the limit of 200 an hour for a name over all still stands |
+| One guess a minute at a name kept its owner out, with the right password | each address waits for its own wrong ones, at a host that decides for the door too; the limit for a name over all, 200 and then a quarter of an hour's rest, still stands: some 650 an hour |
 | An attempt could be sent in another address's name | a cookie: whoever is judged was answered where they say they are. 10 attempts and one each 3 s from one address; one a second from all. A key costs no check and waits for none of it |
 | A password of any length | fifteen characters at the least, what NIST SP 800-63B-4 asks of a password that is all there is, refused elsewhere than at the wifi; and one made by a button, or `login-password --value new`, of a hundred bits |
-| A line held back on the way, and given up by its visitor, could be let go a quarter of an hour later and run | a line says when it was said, and is not run 15 s after; nor once a later one was. What went unanswered is told as "may have been done" |
+| A line held back on the way, and given up by its visitor, could be let go a quarter of an hour later and run | a line says when it was said, and is not run 8 s after; nor once a later one was. What went unanswered is told as "may have been done" |
 | One answer lost, or a host busy for 2.5 s, ended the visit | the host takes the next line whatever number was lost between; asked and silent, it is asked the same line again before the visit is given up |
 | How long the password is, seen on the way | an attempt is one length; lines and replies go in steps |
 | Somebody an outside authority let in stayed twelve hours whatever it said since | an hour, used or not |
@@ -92155,11 +92155,50 @@ has no key with them.
 
 **What is left to somebody who has the code** -- it is no secret -- is to be a
 nuisance: a few hundred proper knocks a second use the door's time up and others
-wait. They read and change nothing by it, and whoever is
-in stays in.
+wait; three addresses take every attempt a second there is; and twenty, or one
+with an IPv6 block, can keep a name's password locked. They read and change
+nothing by it, whoever is in stays in, and somebody let in by their key is
+kept out by none but the first.
 
 **Not held by a test of its own:** the allowance of one address beside that of
 all, which needs two addresses; `live_visit` g sees the first refuse.
 
 **Tests:** `visit_test` (2179), `auth_test` (217), `tool/live_visit.py` c, d, h, j.
 Sabotage: thirteen entries, five of them rewritten.
+
+## 1842. What a visitor and a local grant may never reach, 2026-12-15 {#visitor-reach}
+
+Status:  settled 2026-12-15
+Decides: visitor-reach
+
+The same reader went over sec 1841's fixes and sec 1840. The fixes held; what
+did not was fuzznet's own verbs, every one of them written for the node's own
+user and reached by `visit/permit/SUBJECT` as by `local/permit/SUBJECT`.
+
+- **A visitor's subjects are a short list**: hostup, object, alarm, sibling, leg,
+  traffic, version, login and visitor. A right to *read* notes wrote any file on
+  the machine (`get note ID file PATH`), as root where the daemon is; `visit` let
+  a visitor go on elsewhere by this node's key. Forbidding what was thought of
+  left those, so now what is meant is named and the rest is nobody's but an
+  admin's. Any other word goes to the program's own verbs and to nothing of
+  fuzznet's, where the program takes visitors there.
+- **`staged`, `confirm`, `sealed`, `vote` and `preset` are granted to nobody**, nor
+  by a local permit: each writes settings, `visit/admin` and the permits among
+  them, and `setting` was refused for that alone.
+- **No path from another local user**: what opens a file where it is told opens it
+  as the node's own user, so only they name one. That hole was older than
+  visits, and any user of a machine granted `note` by a root daemon had it.
+- **A password set by whoever only keeps the logins lets nobody in at a door**,
+  though the login be given the door later: they know it. Its mark says so (sec
+  1838), and the node's own user sets another.
+- **While a visitor's line waits on a peer nobody is visiting**: the wait answers
+  other hosts, and a device's call was judged as the visitor's.
+- **A visit's time is counted from when its visitor asked to be let in**, so a
+  line may be held to 8 s without refusing one whose answer came late.
+- An attempt refused for being short is neither remembered, which pushed real ones
+  out of the memory, nor logged more than ten times a minute.
+
+**Not held by a test:** a local user's path, which wants two users on one machine,
+and a device's call in a visitor's wait, which wants the two at once.
+
+**Tests:** `permit_test` (74), `tool/live_visit.py` c. Sabotage: three entries.

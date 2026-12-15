@@ -572,6 +572,21 @@ void fzn_daemon_welcome_visitors(const char *const *names, int local)
 	visit_welcome_local = local;
 }
 
+static fzn_node_state_t *answering;
+static int answering_local;
+/* A WAIT IN A VISITOR'S LINE serves others meanwhile, sec 1842, and what they call
+ * is theirs: nobody is visiting while it lasts. */
+static int wait_answering(int fd, unsigned ms)
+{
+	const fzn_daemon_visiting_t *const visiting = visit_running;
+	int heard;
+
+	visit_running = NULL;
+	heard = fzn_node_wait_answering(answering, fd, ms, answering_local);
+	visit_running = visiting;
+	return heard;
+}
+
 static int visitor_welcome(const uint8_t *name, size_t len)
 {
 	size_t i;
@@ -2916,8 +2931,7 @@ static fzn_caller_err_t recv_answering(fzn_caller_t *caller, uint32_t msg,
 			 * known to be mid-step, sec 835. */
 			waiting_in_turn = 1;
 			heard = !answering
-			        || fzn_node_wait_answering(answering, caller->fd, (unsigned)(slice_end - at),
-			                                   answering_local);
+			        || wait_answering(caller->fd, (unsigned)(slice_end - at));
 			waiting_in_turn = 0;
 			if (!heard)
 				break;
@@ -14533,6 +14547,12 @@ static size_t permit_judge(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	                           (const uint8_t *)key, strlen(key), value, &value_len, &rank)
 	    || !fzn_node_permit_allows(value, value_len, peer, right))
 		return 0;
+	/* A FILE BY ITS PATH is opened as this node's own user, which may be root: so
+	 * naming one is that user's alone (sec 1842). `get note ID file /ETC/X`
+	 * needed no more than the right to read notes. */
+	for (value_len = 0; value_len < request->arg_len; value_len++)
+		if (request->arg[value_len] == '/' && (!value_len || request->arg[value_len - 1u] == ' '))
+			return (size_t)snprintf(reply, cap, "denied a path here is this node's own user's to name\n");
 	if (login_opens_door(request))
 		return (size_t)snprintf(reply, cap, "denied that login opens a machine's door: its own user changes it\n");
 	{
@@ -14543,8 +14563,14 @@ static size_t permit_judge(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		    key + (at ? sizeof(FZN_PERMIT_AT_KEY_PREFIX) : sizeof(FZN_PERMIT_KEY_PREFIX)) - 1u,
 		    at ? " at another host" : "");
 	}
-	return local_handle(ctx, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, peer, request,
-	                    reply, cap);
+	{
+		size_t n;
+
+		node_auth.by_grant = 1;
+		n = local_handle(ctx, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, peer, request, reply, cap);
+		node_auth.by_grant = 0;
+		return n;
+	}
 }
 
 /* WHO BEYOND THIS NODE'S OWN USER MAY HOLD `get events`, sec 899: one the host
@@ -31023,6 +31049,8 @@ static int auth_outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_a
 	static const char NAME[] = FZN_AUTH_OUTSIDE_PROCEDURE;
 	static uint8_t answer[FZND_CALL_ANSWER_MAX];
 	const fzn_daemon_procedure_t *p = procedure_of((const uint8_t *)NAME, sizeof(NAME) - 1u);
+	/* THE NODE'S OWN QUESTION, whoever's login it is about. */
+	const fzn_daemon_visiting_t *const visiting = visit_running;
 	char line[FZN_REQUEST_MAX];
 	unsigned status = FZN_RRPC_OK;
 	size_t len = fzn_node_auth_question_line(q, line, sizeof(line)), n;
@@ -31031,12 +31059,14 @@ static int auth_outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_a
 	(void)ctx;
 	if (!len)
 		return 0;
+	visit_running = NULL;
 	if (p)
 		n = p->call(daemon_ext ? daemon_ext->ctx : NULL, NULL, NULL, (const uint8_t *)line, len,
 		            answer, sizeof(answer));
 	else
 		n = call_forward((const uint8_t *)NAME, sizeof(NAME) - 1u, NULL, NULL,
 		                 (const uint8_t *)line, len, answer, sizeof(answer), &status);
+	visit_running = visiting;
 	fzn_wipe(line, sizeof(line));
 	if (status == FZN_RRPC_UNKNOWN)
 		return 0; /* nobody offers one */
@@ -31299,6 +31329,8 @@ static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
 
 static fzn_visit_host_t visit_here;
 static int visit_here_on;
+/* ONE VISITOR'S LINE AT A TIME, its waits included, which clear `visit_running`. */
+static int visit_line_on;
 static int visit_ops(fzn_visit_ops_t *ops)
 {
 	if (!contact_id || !contact_id->agree || !contact_id->hash || !contact_id->sign || !contact_aead_ops
@@ -31512,6 +31544,22 @@ static size_t characters(const uint8_t *text, size_t len)
 	return n;
 }
 
+/* NOT LET IN, AT NO COST: said a few times a minute, so whoever sends a thousand
+ * fills no log with names of their choosing. */
+static void visit_not_let(const fzn_visit_attempt_t *a, const char *where, const char *why)
+{
+	static uint64_t minute;
+	static unsigned told;
+	const uint64_t now = boot_ms() / 60000u;
+
+	if (now != minute) {
+		minute = now;
+		told = 0;
+	}
+	if (told++ < 10u)
+		say(FZN_ENTRY_NOTE, "node/visit", "%s from %s was not let in: %s", a->principal, where, why);
+}
+
 /* SOMEBODY AT THE DOOR: their password judged as any login to the audience is
  * (sec 1737), and they are told in, no, or not yet -- never why not, which the
  * log says (`auth_decided`). */
@@ -31554,8 +31602,8 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	/* TOO SHORT TO BE ONE THIS DOOR TAKES, whoever's it is: said to the log alone,
 	 * as every reason is, and whoever typed it knows how long it was. */
 	if (!a.by_key && characters(a.credential, a.credential_len) < FZND_VISIT_PASSWORD_MIN) {
-		say(FZN_ENTRY_NOTE, "node/visit", "%s from %s was not let in: a door takes no password under %u characters",
-		    a.principal, where, FZND_VISIT_PASSWORD_MIN);
+		visit_not_let(&a, where, "a door takes no password under 15 characters");
+		a.unremembered = 1;
 		visit_send(from, out, fzn_visit_host_not(&visit_here, &a, 0u, out, sizeof(out)));
 		fzn_wipe(&a, sizeof(a));
 		return;
@@ -31593,6 +31641,15 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	q.asker = asker;
 	q.guesser = guesser;
 	fzn_node_auth_password_mark(&node_auth, a.principal, mark);
+	/* ONE SET BY SOMEBODY LET KEEP THE GUESTS, who knows it, sec 1842: it lets
+	 * nobody in here until this node's own user sets another. */
+	if (!a.by_key && mark[0] == 'p') {
+		visit_not_let(&a, where, "their password was set by somebody only let manage logins: set it again here");
+		a.unremembered = 1;
+		visit_send(from, out, fzn_visit_host_not(&visit_here, &a, 0u, out, sizeof(out)));
+		fzn_wipe(&a, sizeof(a));
+		return;
+	}
 	if (!fzn_node_auth_decide(&node_auth, &q, &v)) {
 		fzn_wipe(&a, sizeof(a));
 		return;
@@ -31603,8 +31660,12 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 		                      boot_ms(), out, sizeof(out));
 		/* THE PASSWORD AS IT WAS BEFORE IT WAS CHECKED: changed meanwhile, they
 		 * are out at their first line. */
-		if (n)
+		if (n) {
 			memcpy(visit_here.rows[visit_here.n_rows - 1u]->mark, mark, sizeof(mark));
+			/* WHAT AN OUTSIDE AUTHORITY SAID of them, kept, as no row here has it. */
+			if (strcmp(v.source, "outside") == 0)
+				memcpy(visit_here.rows[visit_here.n_rows - 1u]->attributes, v.attributes, sizeof(v.attributes));
+		}
 		say(n ? FZN_ENTRY_NOTE : FZN_ENTRY_ERROR, "node/visit", n ? "%s is in, from %s port %u, let in as %s"
 		                                                          : "%s, from %s port %u, let in as %s, could not be: no memory",
 		    v.principal, where, (unsigned)port, v.source);
@@ -31668,6 +31729,17 @@ static int login_opens_door(const fzn_request_t *request)
 	return 0;
 }
 
+/* WHETHER `request` IS ONE OF FUZZNET'S OWN a visitor may be granted, sec 1842. */
+static int visit_subject_ok(const fzn_request_t *request)
+{
+	const uint8_t *at = request->arg, *w;
+	size_t left = request->arg_len, w_len;
+
+	return at && next_word(&at, &left, &w, &w_len)
+	       && (fzn_node_visit_subject_ok((const char *)w, w_len)
+	           || (w_len > 6u && !memcmp(w, "login-", 6u) && fzn_node_visit_subject_ok("login", 5u)));
+}
+
 /* WHETHER `about->principal` MAY `request`, and what else of its subject they
  * may into `about`: an admin everything; else what `visit/permit/SUBJECT` gives
  * them, and no more than the right the verb asks. */
@@ -31692,6 +31764,9 @@ static int visit_may(fzn_daemon_visiting_t *about, const fzn_request_t *request)
 	if (!request->arg
 	    || !fzn_node_permit_key(request->parsed, request->arg, request->arg_len, key, sizeof(key), &right)
 	    || strncmp(key, FZN_PERMIT_KEY_PREFIX, sizeof(FZN_PERMIT_KEY_PREFIX) - 1u) != 0)
+		return 0;
+	/* FUZZNET'S VERBS on the short list, or what the program takes itself. */
+	if (request->parsed != FZN_VERB_RRPC && !visit_subject_ok(request) && !visit_welcome_local)
 		return 0;
 	(void)snprintf(mine, sizeof(mine), FZN_VISIT_PERMIT_KEY_PREFIX "%s", key + sizeof(FZN_PERMIT_KEY_PREFIX) - 1u);
 	if (!visit_setting(mine, value, &len))
@@ -31727,7 +31802,7 @@ static void visits_settle(void)
 	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 	size_t i;
 
-	if (!visit_here_on || visit_running)
+	if (!visit_here_on || visit_line_on)
 		return;
 	(void)visit_audience(audience);
 	for (i = 0; i < visit_here.n_rows;) {
@@ -31753,7 +31828,7 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 	fzn_request_t request;
 	size_t n = 0, i, words = 0;
 	fzn_daemon_visiting_t about;
-	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u] = "";
+	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u] = "", said_attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
 	uint64_t handle;
 	int k;
 
@@ -31764,7 +31839,7 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 	}
 	/* NOT IN A STEP THAT HOLDS WHAT A LINE MAY CHANGE (sec 727), nor inside
 	 * another's: unanswered, it is sent again. */
-	if (!visit_here_on || visit_running || (waiting_in_turn && !answering_local))
+	if (!visit_here_on || visit_line_on || (waiting_in_turn && !answering_local))
 		return;
 	k = fzn_visit_host_line(&visit_here, datagram, len, boot_ms(), &who, line, sizeof(line), &n);
 	if (k == 2)
@@ -31796,6 +31871,7 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 	}
 	handle = who->handle;
 	memcpy(name, who->principal, sizeof(name));
+	memcpy(said_attributes, who->attributes, sizeof(said_attributes));
 	/* WHO THEY ARE HERE, which any of them may ask: what a window shows where
 	 * one granted a single subject may ask for no identity. */
 	if (n == sizeof(WHO) - 1u && !memcmp(line, WHO, n)) {
@@ -31826,14 +31902,26 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 		n = (size_t)snprintf(answer, sizeof(answer), "denied %s may not do that here\n", name);
 	} else {
 		say(FZN_ENTRY_NOTE, "node/visit", "%s ran %.*s", name, (int)i, line);
-		fzn_node_auth_attributes(&node_auth, audience, name, attributes);
+		if (said_attributes[0])
+			memcpy(attributes, said_attributes, sizeof(attributes));
+		else
+			fzn_node_auth_attributes(&node_auth, audience, name, attributes);
 		visit_running = &about;
-		/* A PROCEDURE'S ANSWER COMES ESCAPED, and goes back as it is. */
-		n = request.parsed == FZN_VERB_RRPC
-		            ? local_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, NULL, &request,
-		                           answer, FZN_REPLY_MAX)
-		            : line_run(&request, about.admin ? FZN_AUTHZ_GRANTED_BY_CHAIN : FZN_AUTHZ_GRANTED_UNGUARDED, answer,
-		                       sizeof(answer));
+		visit_line_on = 1;
+		node_auth.by_grant = !about.admin;
+		/* A PROCEDURE'S ANSWER COMES ESCAPED, and goes back as it is. What is
+		 * neither fuzznet's to grant nor a call is the program's own verb, and
+		 * asked of nobody else. */
+		if (request.parsed == FZN_VERB_RRPC)
+			n = local_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, NULL, &request,
+			                 answer, FZN_REPLY_MAX);
+		else if (about.admin || visit_subject_ok(&request))
+			n = line_run(&request, about.admin ? FZN_AUTHZ_GRANTED_BY_CHAIN : FZN_AUTHZ_GRANTED_UNGUARDED, answer,
+			             sizeof(answer));
+		else
+			n = ext_local_from(NULL, FZN_ORIGIN_SAME_USER, NULL, &request, answer, FZN_REPLY_MAX);
+		node_auth.by_grant = 0;
+		visit_line_on = 0;
 		visit_running = NULL;
 		if (!n)
 			n = (size_t)snprintf(answer, sizeof(answer), "unsupported\n");
@@ -31939,7 +32027,7 @@ static int visit_await(visiting_t *v, const uint8_t *datagram, size_t len, unsig
 		left = (unsigned)((again < until ? again : until) - now);
 		if (answering) {
 			waiting_in_turn = 1;
-			heard = fzn_node_wait_answering(answering, v->fd, left, answering_local);
+			heard = wait_answering(v->fd, left);
 			waiting_in_turn = 0;
 		} else {
 			struct pollfd p = { .fd = v->fd, .events = POLLIN, .revents = 0 };
@@ -31964,7 +32052,7 @@ static int visit_take_step(void *ctx, const uint8_t *got, size_t n)
 {
 	const struct visit_taking *t = ctx;
 
-	return fzn_visit_take(&t->v->visit, t->ops, got, n, boot_ms());
+	return fzn_visit_take(&t->v->visit, t->ops, got, n);
 }
 
 static int visit_take_reply(void *ctx, const uint8_t *got, size_t n)
@@ -32120,12 +32208,12 @@ static void visit_step(visiting_t *v)
 		return;
 	hex_of(v->visit.code.host, FZN_PUBKEY_LEN, host);
 	while (visit_asking(v) && fzn_udp_recv_ready(v->fd, got, sizeof(got), &n, &from, &dscp) == FZN_UDP_OK) {
-		if (!fzn_visit_take(&v->visit, &ops, got, n, boot_ms()))
+		if (!fzn_visit_take(&v->visit, &ops, got, n))
 			continue;
 		if (v->visit.state == FZN_VISIT_AT_DOOR) {
-			n = v->password_len ? fzn_visit_enter(&v->visit, &ops, v->principal, v->password, v->password_len, v->said,
+			n = v->password_len ? fzn_visit_enter(&v->visit, &ops, v->principal, v->password, v->password_len, now, v->said,
 			                                      sizeof(v->said))
-			                    : fzn_visit_enter_key(&v->visit, &ops, contact_id->pubkey, v->principal, v->said,
+			                    : fzn_visit_enter_key(&v->visit, &ops, contact_id->pubkey, v->principal, now, v->said,
 			                                          sizeof(v->said));
 			fzn_wipe(v->password, sizeof(v->password));
 			if (n)
@@ -32278,7 +32366,7 @@ static void visit_tick(void)
 	if (now - last < 1000u)
 		return;
 	last = now;
-	if (visit_here_on && !visit_running)
+	if (visit_here_on && !visit_line_on)
 		(void)fzn_visit_host_sweep(&visit_here, now, visit_out_told, NULL);
 	/* Each five seconds, as a key's whole verdict is asked for it. */
 	if ((now / 1000u) % 5u == 0u)

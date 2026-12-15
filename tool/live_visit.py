@@ -199,6 +199,28 @@ def main(argv):
 			if not at("set login network login:guest").startswith("ok ok") \
 			   or not at("set login-password login:guest " + PASSWORD).startswith("ok ok"):
 				raise failed("c: V, granted login, could not keep a guest of the wifi's")
+			# NOR ARE THE OTHER WAYS TO WRITE A SETTING, nor a verb that opens a file
+			# where it is told, sec 1842: granted or not, none is a visitor's.
+			for subject in ("note", "file", "text", "visit", "relay"):
+				h("set setting host visit/permit/%s login:al=rw" % subject)
+			mine = os.path.join(scratch, "written-by-a-visitor")
+			for line in ("set staged 60 host visit/admin login:al", "add confirm 00", "get note 00 file " + mine,
+			             "get file 00 " + mine, "put file /etc/hostname", "add visit %s key" % code, "remove visit all",
+			             "list relay"):
+				if "denied" not in at(line):
+					raise failed("c: V was let %r: %r" % (line, at(line)))
+			if os.path.exists(mine):
+				raise failed("c: a visitor wrote a file as H")
+			# A PASSWORD SET BY WHOEVER KEEPS THE GUESTS opens no door later.
+			h("set login config login:guest")
+			if enter("login:guest") != "refused":
+				raise failed("c: a guest was let in by the password their keeper knows")
+			h("set login-password login:guest " + PASSWORD)
+			if enter("login:guest") != "in":
+				raise failed("c: a guest whose password H's user set was not let in")
+			h("remove login config login:guest")
+			if enter() != "in":
+				raise failed("c: V did not come in again")
 			h("set setting host visit/admin login:zed%20login:al")
 			print("livecheck: c: nothing, then what is granted, then everything, as H's settings say")
 

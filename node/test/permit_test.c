@@ -269,6 +269,14 @@ int main(void)
 		                      == (FZN_PERMIT_READ | FZN_PERMIT_RRPC)
 		           && fzn_node_visit_permit_rights((const uint8_t *)CALLS, strlen(CALLS), "login:who") == FZN_PERMIT_READ,
 		   "a visitor's rights to a procedure are not what their grant and everybody's say");
+		ok(!fzn_node_permit_subject_ok("staged", 6u) && !fzn_node_permit_subject_ok("confirm", 7u)
+		           && !fzn_node_permit_subject_ok("sealed", 6u) && !fzn_node_permit_subject_ok("vote", 4u)
+		           && !fzn_node_permit_subject_ok("preset", 6u),
+		   "a grant on another way to write a setting was taken");
+		ok(fzn_node_visit_subject_ok("hostup", 6u) && !fzn_node_visit_subject_ok("note", 4u)
+		           && !fzn_node_visit_subject_ok("file", 4u) && !fzn_node_visit_subject_ok("visit", 5u)
+		           && !fzn_node_visit_subject_ok("hostu", 5u),
+		   "a visitor reaches a verb of fuzznet's that was never meant for one");
 		ok(!fzn_node_visit_admin_check((const uint8_t *)ADMINS, strlen(ADMINS))
 		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "login:alice")
 		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "radius:x=y")
