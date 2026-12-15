@@ -10,7 +10,9 @@
 #include "../wire/generated/visit_wire_build.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define ENTERED_LEN ((size_t)FZN_VISIT_WIRE_ENTERED_SIZE_FIXED)
 #define DOOR_MS ((uint64_t)FZN_VISIT_DOOR_S * 1000u)
@@ -55,6 +57,36 @@ static int where_ok(const char *w, size_t len)
 		      || w[i] == '.' || w[i] == '-' || w[i] == ':'))
 			return 0;
 	return 1;
+}
+
+int fzn_visit_where_inside(const char *where)
+{
+	static const char *const LOCAL[] = { ".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain" };
+	unsigned b[4];
+	char c;
+	size_t i, n = where ? strlen(where) : 0u;
+
+	if (!n)
+		return 1;
+	if (strchr(where, ':')) {
+		/* fc00::/7, fe80::/10, ::1 and a mapped address, which nobody types. */
+		const char a = (char)(where[0] | 0x20), d = (char)(where[1] | 0x20);
+
+		if (!strcmp(where, "::1") || !strcmp(where, "::"))
+			return 1;
+		return n > 4u && where[4] == ':' && a == 'f'
+		       && (d == 'c' || d == 'd' || (d == 'e' && strchr("89abAB", where[2]) != NULL));
+	}
+	if (sscanf(where, "%3u.%3u.%3u.%3u%c", &b[0], &b[1], &b[2], &b[3], &c) == 4)
+		return b[0] == 10u || b[0] == 127u || b[0] == 0u || (b[0] == 192u && b[1] == 168u)
+		       || (b[0] == 172u && b[1] >= 16u && b[1] < 32u) || (b[0] == 169u && b[1] == 254u)
+		       || (b[0] == 100u && b[1] >= 64u && b[1] < 128u);
+	if (!strchr(where, '.'))
+		return 1;
+	for (i = 0; i < sizeof(LOCAL) / sizeof(LOCAL[0]); i++)
+		if (n > strlen(LOCAL[i]) && !strcasecmp(where + n - strlen(LOCAL[i]), LOCAL[i]))
+			return 1;
+	return 0;
 }
 
 size_t fzn_visit_code_text(const fzn_visit_code_t *c, char *out, size_t cap)

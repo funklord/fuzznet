@@ -95,6 +95,11 @@ typedef struct fzn_visit_code {
 	uint16_t port;
 } fzn_visit_code_t;
 
+/* WHETHER `where` IS AN ADDRESS OF SOME NETWORK'S OWN, sec 1850, which nobody
+ * beyond that network reaches: a private, link-local or loopback one, or a name
+ * only a local resolver knows. A public name may still lead to one. */
+int fzn_visit_where_inside(const char *where);
+
 /* AS TEXT into `out`, FZN_VISIT_TEXT_MAX: its length, or 0 for an address out
  * of shape. And FROM TEXT: 1, or 0 for what is no such code. */
 size_t fzn_visit_code_text(const fzn_visit_code_t *c, char *out, size_t cap);

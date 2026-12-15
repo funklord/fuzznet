@@ -9250,6 +9250,27 @@ SABOTAGES = [
 		"a call of a device switched off takes longer than its caller waits; live_regained only -- sec 1848",
 	),
 	(
+		"where-shared-is-outside",
+		"node/visit.c",
+		"\t\t       || (b[0] == 100u && b[1] >= 64u && b[1] < 128u);\n",
+		"\t\t       ;\n",
+		"a code naming an address behind a provider's own NAT is said to work from outside -- sec 1850",
+	),
+	(
+		"visit-address-unused",
+		"node/daemon.c",
+		"\tif (visit_setting(\"visit/address\", value, &len)\n",
+		"\tif (0 && visit_setting(\"visit/address\", value, &len)\n",
+		"the code goes on saying the machine's own address to people outside; live_visit only -- sec 1850",
+	),
+	(
+		"visitors-inside-unsaid",
+		"gui/visitors_view.cpp",
+		"\t\t\tm_where->setText(inside ?",
+		"\t\t\tm_where->setText(0 ?",
+		"a code of no use outside is given to somebody outside -- sec 1850",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

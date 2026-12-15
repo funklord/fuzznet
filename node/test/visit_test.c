@@ -476,9 +476,27 @@ static void test_lines(void)
 	fzn_visit_host_release(&h);
 }
 
+/* sec 1850: an address that is some network's own, and one that is not. */
+static void test_where_inside(void)
+{
+	static const char *const IN[] = { "10.0.0.3", "192.168.1.1", "172.16.0.1", "172.31.255.1", "169.254.1.1", "127.0.0.1",
+		                          "100.64.0.1", "fd00:1:2::3", "fe80::1", "FEBF::1", "::1", "nas", "nas.local", "NAS.Lan",
+		                          "router.home.arpa", "" },
+	                         *const OUT[] = { "192.0.2.9", "172.15.0.1", "172.32.0.1", "100.63.0.1", "100.128.0.1", "11.0.0.1",
+		                          "2001:db8::1", "fec0:1::1", "my.example.net", "local.example.net", "fe80.example.net",
+		                          "10.example.net" };
+	size_t i;
+
+	for (i = 0; i < sizeof(IN) / sizeof(IN[0]); i++)
+		CHECK(fzn_visit_where_inside(IN[i]), IN[i]);
+	for (i = 0; i < sizeof(OUT) / sizeof(OUT[0]); i++)
+		CHECK(!fzn_visit_where_inside(OUT[i]), OUT[i]);
+}
+
 int main(void)
 {
 	setup();
+	test_where_inside();
 	test_code();
 	test_door();
 	test_enter();

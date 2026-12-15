@@ -77,6 +77,10 @@ public:
 	/* ANOTHER CODE, every one given before good for nothing: the first press says
 	 * so, the second does it. */
 	bool another_code();
+	/* WHERE SOMEBODY OUTSIDE FINDS THIS MACHINE, "HOST PORT", sec 1850, empty for its
+	 * own address: the code says it. `where` is what is shown of that. */
+	bool reached_at(const QString &where);
+	QString where() const;
 	/* Row `row` of who is in. */
 	bool put_out(int row);
 
@@ -97,6 +101,8 @@ private:
 	QLineEdit *m_audience;
 	QLineEdit *m_code;
 	QPushButton *m_copy, *m_another;
+	QLabel *m_where;
+	QLineEdit *m_outside;
 	fzn_press_again m_again;
 	fzn_qr_view *m_qr;
 	QLabel *m_who_label;

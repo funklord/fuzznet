@@ -28,6 +28,7 @@ static char audience[32], admins[128], last[300], grants[128] = "login:bob=rx";
 
 static char longs[128], dan_given[80], dan_password[16] = "none";
 static bool dan_in;
+static char outside[80];
 static bool bob_in = true, off, no_address, cara_in, another;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -67,6 +68,22 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "remove setting host visit/admin")) {
 		admins[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	/* WHERE THE CODE SAYS IT IS, sec 1850. */
+	if (!strcmp(line, "get visit-where"))
+		return (size_t)(outside[0] ? snprintf(reply, cap, "ok my.example.net 6280 outside\n")
+		                           : snprintf(reply, cap, "ok 192.168.1.7 930 inside\n"));
+	if (!strcmp(line, "get setting host visit/address"))
+		return (size_t)(outside[0] ? snprintf(reply, cap, "ok host %s\n", outside) : snprintf(reply, cap, "ok absent\n"));
+	if (!strncmp(line, "set setting host visit/address ", 31)) {
+		if (!strstr(line, "%20"))
+			return (size_t)snprintf(reply, cap, "malformed an address is HOST PORT\n");
+		snprintf(outside, sizeof outside, "%s", line + 31);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host visit/address")) {
+		outside[0] = '\0';
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	/* DAN, let in by name, sec 1847. */
@@ -148,6 +165,13 @@ int main(int argc, char **argv)
 
 	CHECK(!v.another_code() && !another && v.another_code() && v.code() == QStringLiteral(CODE "BBBB"),
 	      "another code was made at one press, or is not the one shown");
+	CHECK(v.where().startsWith("It says 192.168.1.7 930, which only your own network reaches."),
+	      "a code of no use outside is not said to be");
+	CHECK(!v.reached_at("my.example.net") && v.status().startsWith("an address is"), "an address with no port was taken");
+	CHECK(v.reached_at(" my.example.net  6280 ") && !strcmp(outside, "my.example.net%206280")
+	              && v.where().startsWith("It says my.example.net 6280. ") && v.status().contains("another now"),
+	      "where people outside find this machine was not kept");
+	CHECK(v.reached_at("") && !outside[0] && v.where().startsWith("It says 192.168.1.7"), "nor taken away again");
 	CHECK(v.contacts() == QStringList{ "cara" }, "the contact without a login is not offered");
 	CHECK(v.let_contact(0) && !strcmp(last, "set login config fuzznet:" CARA) && v.contacts().isEmpty()
 	              && v.logins()[0] == "[ ] cara" && v.status().startsWith("cara may log in from any device of theirs"),

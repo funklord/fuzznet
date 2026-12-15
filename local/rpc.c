@@ -14464,6 +14464,26 @@ static int door_value_set(fzn_rpc_t *c, const char *key, const char *value) {
 	return node_ack(c, "set", arg, n);
 }
 
+int fzn_rpc_visit_where(fzn_rpc_t *c, char where[FZN_RPC_VISIT_WHERE_MAX + 1], int *inside) {
+	const char *rest = NULL, *last = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", "visit-where", 11, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	for (size_t i = 0; i < rest_len; i++)
+		if (rest[i] == ' ') last = rest + i;
+	if (!last || (size_t)(last - rest) > FZN_RPC_VISIT_WHERE_MAX) return unreadable(c);
+	memcpy(where, rest, (size_t)(last - rest));
+	where[last - rest] = '\0';
+	*inside = rest + rest_len - last == 7 && !memcmp(last, " inside", 7);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_visit_outside(fzn_rpc_t *c, char where[FZN_RPC_VISIT_WHERE_MAX + 1]) {
+	return door_value(c, "visit/address", where, FZN_RPC_VISIT_WHERE_MAX + 1);
+}
+
+int fzn_rpc_visit_outside_set(fzn_rpc_t *c, const char *where) { return door_value_set(c, "visit/address", where); }
+
 int fzn_rpc_door(fzn_rpc_t *c, char audience[17]) {
 	return door_value(c, "visit/audience", audience, 17);
 }

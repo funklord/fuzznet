@@ -328,6 +328,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 yours; no secret. The setting visit/audience opens the door,\n"
 	      "                 visit/admin and visit/permit/SUBJECT say what they may do;\n"
 	      "                 --value new makes another, and those given before are nothing)\n"
+	      "  visit-address [--value \"HOST PORT\"|none]   (where that code says this machine\n"
+	      "                 is; for one behind a router, the router's address and the UDP\n"
+	      "                 port it passes on)\n"
 	      "  visitor-list                               (who is logged in here so)\n"
 	      "  visitor-out --name WHO                     (put them out)\n"
 	      "  visit --code CODE [--name WHO]             (log in at a machine that gave you a\n"
@@ -6187,6 +6190,16 @@ static void at_one(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 }
 
 /* ---- visits (sec 1835) ---- */
+/* A CODE THAT WORKS NOWHERE BUT HERE is said to be, sec 1850. */
+static void where_said(void) {
+	char where[FZN_RPC_VISIT_WHERE_MAX + 1];
+	int inside = 0;
+	if (fzn_rpc_visit_where(&g_call, where, &inside) == FZN_RPC_OK && inside)
+		say("that code says %s, which this machine's own network alone reaches. For somebody\n"
+		    "outside: have the router pass a UDP port on to it, then visit-address --value\n"
+		    "\"ROUTER PORT\", and give them the code made after\n", where);
+}
+
 static int do_visit_code(const cli_opts_t *o) {
 	char code[FZN_RPC_VISIT_CODE_MAX + 1];
 	const int fresh = o->value && strcmp(o->value, "new") == 0;
@@ -6198,6 +6211,17 @@ static int do_visit_code(const cli_opts_t *o) {
 	                     : fzn_rpc_visit_code(&g_call, code, sizeof code);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("%s\n", code);
+	where_said();
+	return 0;
+}
+
+static int do_visit_address(const cli_opts_t *o) {
+	char where[FZN_RPC_VISIT_WHERE_MAX + 1];
+	int inside = 0;
+	int rc = o->value ? fzn_rpc_visit_outside_set(&g_call, strcmp(o->value, "none") == 0 ? NULL : o->value) : FZN_RPC_OK;
+	if (rc == FZN_RPC_OK) rc = fzn_rpc_visit_where(&g_call, where, &inside);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s\t%s\n", where, inside ? "its own network alone" : "from outside");
 	return 0;
 }
 
@@ -6249,7 +6273,10 @@ static int do_visitor_let(const cli_opts_t *o) {
 	fzn_rpc_tty_escape(who + (strncmp(who, "login:", 6) == 0 ? 6 : 0), strlen(who + (strncmp(who, "login:", 6) == 0 ? 6 : 0)),
 	                   safe, sizeof safe);
 	rc = fzn_rpc_visit_code(&g_call, code, sizeof code);
-	if (rc == FZN_RPC_OK) printf("code\t%s\n", code);
+	if (rc == FZN_RPC_OK) {
+		printf("code\t%s\n", code);
+		where_said();
+	}
 	printf("name\t%s\n", safe);
 	if (told.password[0]) printf("password\t%s\n", told.password);
 	memset(told.password, 0, sizeof told.password);
@@ -6518,6 +6545,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "visit") == 0) return do_visit(o);
 	if (strcmp(cmd, "visit-list") == 0) return do_visit_list();
 	if (strcmp(cmd, "visit-leave") == 0) return do_visit_leave(o);
+	if (strcmp(cmd, "visit-address") == 0) return do_visit_address(o);
 	if (strcmp(cmd, "visitor-let") == 0) return do_visitor_let(o);
 	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
 	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();

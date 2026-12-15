@@ -21,6 +21,8 @@ holds a login at H and no key H knows.
        keeps a login for that key, and out when it is gone
     l  where V was let in is kept over a start: again by H's key and the password
        alone, and by what V calls it
+    m  a code says the address set for people outside, where one is, and the
+       command says where a code works on this machine's own network alone
     k  H makes another code: the old one opens nothing, whoever is in stays in,
        and H started again still has the new one
     j  1500 pieces of junk a second sent to H's door, and V still comes in
@@ -236,7 +238,8 @@ def main(argv):
 			rc, got = cli("v", "visit-leave", "--host", key)
 			if rc or key in once("v", "list visit"):
 				raise failed("d: visit-leave gave %d %r" % (rc, got))
-			if cli("h", "visit-code") != (0, code + "\n"):
+			got = cli("h", "visit-code")
+			if got[0] or not got[1].startswith(code + "\n") or "own network alone" not in got[1]:
 				raise failed("d: visit-code gave %r" % (cli("h", "visit-code"),))
 			def visited(pipe, by=None):
 				end = time.monotonic() + 60.0
@@ -364,10 +367,22 @@ def main(argv):
 				raise failed("l: again without the code was %d %r" % (rc, got))
 			print("livecheck: l: started again, V goes back with the password alone, and knows H by its name")
 
+			# m: A CODE FOR SOMEBODY OUTSIDE, sec 1850: another address, as a router's.
+			inner = code
+			rc, got = cli("h", "visit-address", "--value", "localhost.example 2900")
+			if rc or "from outside" not in got or h("get visit-code").split()[1] == inner:
+				raise failed("m: an address for outside is %d %r" % (rc, got))
+			rc, got = cli("h", "visit-address", "--value", "127.0.0.1 " + port["h"])
+			if rc or "own network alone" not in got or h("get visit-code").split()[1] != inner:
+				raise failed("m: an inside address is %d %r" % (rc, got))
+			if cli("h", "visit-address", "--value", "none")[0] or not h("get visit-where").endswith(" inside"):
+				raise failed("m: the address for outside was not taken away")
+			print("livecheck: m: a code says the address given for outside, and one that works inside alone is said to")
+
 			# k: THE CODE WITHDRAWN: the old one opens nothing, whoever is in stays in.
 			old = code
 			rc, got = cli("h", "visit-code", "--value", "new")
-			code = got.strip()
+			code = got.split("\n")[0]
 			if rc or not code.startswith("FZL1:") or code == old or h("get visit-code").split()[1] != code:
 				raise failed("k: another code was %d %r" % (rc, got))
 			if not at("list hostup").startswith("ok ok"):

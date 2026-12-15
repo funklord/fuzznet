@@ -209,6 +209,15 @@ int fzn_rpc_visit_code(fzn_rpc_t *c, char *out, size_t cap);
 /* ANOTHER CODE, sec 1844, into `out`: every one given before opens nothing from
  * now on, and whoever is in stays in. */
 int fzn_rpc_visit_code_new(fzn_rpc_t *c, char *out, size_t cap);
+/* WHERE THE CODE SAYS THIS MACHINE IS, sec 1850, HOST PORT into `where`; `*inside`
+ * where that is an address only its own network reaches, so that the code is of
+ * no use beyond it. `visit_outside_set` says another for people outside: the
+ * address of the router before it and the port that passes on, "HOST PORT"; NULL
+ * takes it away. `visit_outside` is the one set, or "". */
+#define FZN_RPC_VISIT_WHERE_MAX 260
+int fzn_rpc_visit_where(fzn_rpc_t *c, char where[FZN_RPC_VISIT_WHERE_MAX + 1], int *inside);
+int fzn_rpc_visit_outside(fzn_rpc_t *c, char where[FZN_RPC_VISIT_WHERE_MAX + 1]);
+int fzn_rpc_visit_outside_set(fzn_rpc_t *c, const char *where);
 int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const char *password, char host[65]);
 int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *count);
 /* WHERE THIS USER WAS LET IN BEFORE, sec 1845, the password never among it:

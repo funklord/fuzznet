@@ -92394,3 +92394,31 @@ the six others: it is as long as all of them.
 
 **When:** before a release, and after a change to the round, the calls, or the
 store that many scripts reach. 87 took 75 minutes, three at a time.
+
+## 1850. A visit code somebody outside can use, 2026-12-15 {#visit-address}
+
+Status:  settled 2026-12-15
+Decides: visit-address
+
+A code says where the machine is, and it said `net/address`, which is where its
+owner's own devices find it: for a machine at home, `192.168.1.7`. The people
+sec 1840 opened the door to are outside that network, and their code led nowhere,
+with no word of it at either end.
+
+- **`visit/address`, HOST PORT, is where people outside find it**, where that is
+  another: the router before it and the port it passes on. The code says that one
+  if it is set. Apart from `net/address`, which would send the owner's own devices
+  round by the router too, or nowhere.
+- **A code that works inside alone is said to be.** `get visit-where` adds `inside` for
+  a private, shared, link-local or loopback address and a name only a local
+  resolver knows (`fzn_visit_where_inside`); `visitor-let` and `visit-code` say what to
+  do about it, and the view has a line for the address beside the code. A public
+  name that leads to a private address is not found out.
+- *Rejected, for now:* asking a router for a port by UPnP or NAT-PMP. It opens a way
+  in from the world at a program's word, which is the owner's to do; netcfgd
+  hosts are often that router, and have port forwards of their own. And a visit
+  through another machine of the owner's (secs 622, 623): a stranger would have to
+  be let in at two doors.
+
+**Tests:** `visit_test` (2211), `visitors_view_test` (33), `tool/live_visit.py` m. Sabotage:
+three entries.

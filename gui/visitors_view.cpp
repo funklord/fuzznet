@@ -113,6 +113,14 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_code->setAccessibleName(tr("This machine's code"));
 	code_label->setBuddy(m_code);
 	m_copy = new QPushButton(tr("Copy"), m_box);
+	/* A CODE OF NO USE OUTSIDE, sec 1850, said beside it, and what mends that. */
+	m_where = fzn_plain_label(m_box);
+	m_where->setWordWrap(true);
+	m_outside = new QLineEdit(m_box);
+	m_outside->setPlaceholderText(tr("my.example.net 6280"));
+	m_outside->setAccessibleName(tr("Where people outside find this machine, an address and a port"));
+	m_outside->setToolTip(fzn_plain_tip(tr("The address of the router before this machine, and the UDP port it passes on to "
+	                                       "it. Left empty, the code says this machine's own address.")));
 	m_another = new QPushButton(tr("Make another code..."), m_box);
 	m_another->setToolTip(fzn_plain_tip(tr("Where the code has gone to people it was not meant for.")));
 	m_qr = new fzn_qr_view(m_box);
@@ -149,6 +157,8 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	box->addWidget(m_out, 0, Qt::AlignLeft);
 	box->addWidget(code_label);
 	box->addLayout(line);
+	box->addWidget(m_where);
+	box->addWidget(m_outside);
 	box->addWidget(m_another, 0, Qt::AlignLeft);
 	box->addWidget(m_qr);
 	auto *col = new QVBoxLayout(this);
@@ -181,6 +191,10 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_in, &QListWidget::currentRowChanged, [this](int row) { m_out->setEnabled(row >= 0); });
 	fzn_choose_on_accessible_select(m_in, nullptr);
 	connect(m_out, &QPushButton::clicked, [this]() { put_out(m_in->currentRow()); });
+	connect(m_outside, &QLineEdit::editingFinished, [this]() {
+		if (m_outside->isModified())
+			reached_at(m_outside->text());
+	});
 	connect(m_let, &QPushButton::clicked, [this]() { let_in(m_new->text()); });
 	connect(m_new, &QLineEdit::returnPressed, [this]() { let_in(m_new->text()); });
 	connect(m_give, &QPushButton::clicked, [this]() {
@@ -198,6 +212,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 fzn_visitors_view::~fzn_visitors_view()
 {
 	m_audience->blockSignals(true);
+	m_outside->blockSignals(true);
 	delete m_rpc;
 }
 
@@ -354,6 +369,23 @@ bool fzn_visitors_view::refresh()
 		m_code->clear();
 		m_qr->show_text(QString(), FZN_QR_LEVEL_M);
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+	}
+	{
+		char at[FZN_RPC_VISIT_WHERE_MAX + 1], outside[FZN_RPC_VISIT_WHERE_MAX + 1] = "";
+		int inside = 0;
+		const bool known = !m_code->text().isEmpty() && fzn_rpc_visit_where(&m_rpc->c, at, &inside) == FZN_RPC_OK;
+
+		if (known && fzn_rpc_visit_outside(&m_rpc->c, outside) == FZN_RPC_OK
+		    && (!m_outside->hasFocus() || !m_outside->isModified()))
+			m_outside->setText(QString::fromUtf8(outside));
+		if (known)
+			m_where->setText(inside ? tr("It says %1, which only your own network reaches. For somebody outside, have your "
+			                             "router pass a port on to this machine, and say here where that is:")
+			                                  .arg(QString::fromUtf8(at))
+			                        : tr("It says %1. Where people outside find this machine, if somewhere else:")
+			                                  .arg(QString::fromUtf8(at)));
+		m_where->setVisible(known);
+		m_outside->setVisible(known);
 	}
 	m_copy->setEnabled(!m_code->text().isEmpty());
 	m_qr->setVisible(m_qr->has_code());
@@ -534,6 +566,19 @@ bool fzn_visitors_view::another_code()
 	m_status->setText(tr("This is the code now. Whoever is logged in stays in."));
 	return refresh();
 }
+
+bool fzn_visitors_view::reached_at(const QString &where)
+{
+	const QString at = where.simplified();
+
+	if (fzn_rpc_visit_outside_set(&m_rpc->c, at.isEmpty() ? nullptr : at.toUtf8().constData()) != FZN_RPC_OK)
+		return fail();
+	m_outside->setModified(false);
+	m_status->setText(tr("The code is another now. Give people this one."));
+	return refresh();
+}
+
+QString fzn_visitors_view::where() const { return m_where->isHidden() ? QString() : m_where->text(); }
 
 bool fzn_visitors_view::put_out(int row)
 {

@@ -32472,11 +32472,27 @@ static void visit_tick(void)
 	}
 }
 
+/* WHERE SOMEBODY OUTSIDE FINDS THIS MACHINE, sec 1850: `visit/address`, what a
+ * router passes on to it, or else its own address, which its devices use. */
+static int visit_address(char where[FZN_PROVISION_HOST_MAX + 1u], uint16_t *port)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+
+	if (visit_setting("visit/address", value, &len)
+	    && fzn_schema_address(value, len, where, FZN_PROVISION_HOST_MAX + 1u, port))
+		return 1;
+	return own_address((void *)(uintptr_t)contact_id->pubkey, where, port);
+}
+
 /* THE VERBS, this node's own user's:
  *
  *   get visit-code              what somebody types to find this machine's door
  *   set visit-code new          another, and every one given before is nothing;
  *                               whoever is in stays in
+ *   get visit-where             ok HOST PORT inside|outside: where the code says
+ *                               it is, `visit/address` or else `net/address`;
+ *                               inside, only this machine's own network finds it
  *   get visit-subjects          ok NAME ...: the procedures here that take one
  *   list visitor [FROM]         ok FROM SHOWN MORE, then PRINCIPAL,SOURCE,IN_S,QUIET_S
  *   remove visitor PRINCIPAL|all   out, every visit of theirs: ok N
@@ -32532,7 +32548,7 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 			say(FZN_ENTRY_NOTE, "node/visit", "another code for this machine's door: those given before open nothing");
 		}
 		memset(&code, 0, sizeof(code));
-		if (!own_address((void *)(uintptr_t)contact_id->pubkey, where, &code.port) || strlen(where) > FZN_VISIT_WHERE_MAX)
+		if (!visit_address(where, &code.port) || strlen(where) > FZN_VISIT_WHERE_MAX)
 			return (size_t)snprintf(reply, cap, "error this host has no net/address to be found at\n");
 		code.where_len = strlen(where);
 		memcpy(code.where, where, code.where_len);
@@ -32543,6 +32559,19 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 		return (size_t)snprintf(reply, cap, "ok %s\n", text);
 	}
 	mine = w_len == 5u && !memcmp(w, "visit", 5u);
+	/* WHERE THE CODE SAYS THIS MACHINE IS, and whether that can be reached from
+	 * beyond its own network, sec 1850. */
+	if (w_len == 11u && !memcmp(w, "visit-where", 11u) && request->parsed == FZN_VERB_GET) {
+		char where[FZN_PROVISION_HOST_MAX + 1u];
+		uint16_t port = 0;
+
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, cap, "denied visits are this node's own user's\n");
+		if (!visit_address(where, &port))
+			return (size_t)snprintf(reply, cap, "error this host has no net/address to be found at\n");
+		return (size_t)snprintf(reply, cap, "ok %s %u %s\n", where, (unsigned)port,
+		                        fzn_visit_where_inside(where) ? "inside" : "outside");
+	}
 	/* WHAT HERE TAKES A VISITOR, sec 1847, so that nobody need know which of a
 	 * program's procedures a grant must name. */
 	if (w_len == 14u && !memcmp(w, "visit-subjects", 14u) && request->parsed == FZN_VERB_GET) {
