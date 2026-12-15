@@ -9089,10 +9089,18 @@ SABOTAGES = [
 	(
 		"visit-fuzznets-own-few",
 		"node/permit.c",
-		"\t\tif (strlen(THESE[i]) == n && !memcmp(THESE[i], subject, n))\n\t\t\treturn 1;\n\treturn 0;\n}\n\nconst char *fzn_node_visit_permit_check",
-		"\t\tif (strlen(THESE[i]) == n && !memcmp(THESE[i], subject, n))\n\t\t\treturn 1;\n\treturn 1;\n}\n\nconst char *fzn_node_visit_permit_check",
+		"\t\t\treturn !change || THESE[i].change;\n\treturn 0;\n",
+		"\t\t\treturn !change || THESE[i].change;\n\treturn 1;\n",
 		"somebody let read the notes writes any file as root -- sec 1842",
 	),
+	(
+		"visit-change-stays-here",
+		"node/permit.c",
+		"\t\t\treturn !change || THESE[i].change;\n",
+		"\t\t\treturn 1;\n",
+		"a visitor switches off another of the owner's machines -- sec 1842",
+	),
+
 	(
 		"permit-no-other-setting",
 		"node/permit.c",

@@ -273,9 +273,10 @@ int main(void)
 		           && !fzn_node_permit_subject_ok("sealed", 6u) && !fzn_node_permit_subject_ok("vote", 4u)
 		           && !fzn_node_permit_subject_ok("preset", 6u),
 		   "a grant on another way to write a setting was taken");
-		ok(fzn_node_visit_subject_ok("hostup", 6u) && !fzn_node_visit_subject_ok("note", 4u)
-		           && !fzn_node_visit_subject_ok("file", 4u) && !fzn_node_visit_subject_ok("visit", 5u)
-		           && !fzn_node_visit_subject_ok("hostu", 5u),
+		ok(fzn_node_visit_subject_ok("hostup", 6u, 0) && !fzn_node_visit_subject_ok("hostup", 6u, 1)
+		           && fzn_node_visit_subject_ok("object", 6u, 1) && !fzn_node_visit_subject_ok("note", 4u, 0)
+		           && !fzn_node_visit_subject_ok("file", 4u, 0) && !fzn_node_visit_subject_ok("visit", 5u, 1)
+		           && !fzn_node_visit_subject_ok("hostu", 5u, 0),
 		   "a visitor reaches a verb of fuzznet's that was never meant for one");
 		ok(!fzn_node_visit_admin_check((const uint8_t *)ADMINS, strlen(ADMINS))
 		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "login:alice")

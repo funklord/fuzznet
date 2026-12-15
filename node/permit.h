@@ -115,8 +115,10 @@ int fzn_node_permit_allows(const uint8_t *value, size_t len, const fzn_peer_t *p
 #define FZN_VISIT_ADMIN_KEY "visit/admin"
 /* FUZZNET'S OWN SUBJECTS a visitor may be granted (sec 1842), a short list: every
  * other of its verbs was written for the node's own user, and some write a file
- * where they are told. 1 for one of them. */
-int fzn_node_visit_subject_ok(const char *subject, size_t n);
+ * where they are told. CHANGED only where the change stays here: a hold wakes
+ * another machine and an off switches it off, under this node's key. 1 for one of
+ * them. */
+int fzn_node_visit_subject_ok(const char *subject, size_t n, int change);
 const char *fzn_node_visit_permit_check(const uint8_t *value, size_t len);
 const char *fzn_node_visit_admin_check(const uint8_t *value, size_t len);
 /* EVERY RIGHT `value` gives `principal`, FZN_PERMIT_ bits; 1 WHEN `right` is one

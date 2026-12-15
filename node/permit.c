@@ -628,15 +628,18 @@ static int visit_walk(const uint8_t *value, size_t len, int admins, const char *
 	return 1;
 }
 
-int fzn_node_visit_subject_ok(const char *subject, size_t n)
+int fzn_node_visit_subject_ok(const char *subject, size_t n, int change)
 {
-	static const char *const THESE[] = { "hostup", "object", "alarm", "sibling", "leg", "traffic",
-		                             "login",  "visitor", "version" };
+	static const struct {
+		const char *word;
+		int change;
+	} THESE[] = { { "object", 1 }, { "login", 1 },	  { "visitor", 1 }, { "hostup", 0 },  { "alarm", 0 },
+		      { "sibling", 0 }, { "leg", 0 }, { "transfer", 0 }, { "version", 0 } };
 	size_t i;
 
 	for (i = 0; i < sizeof(THESE) / sizeof(THESE[0]); i++)
-		if (strlen(THESE[i]) == n && !memcmp(THESE[i], subject, n))
-			return 1;
+		if (strlen(THESE[i].word) == n && !memcmp(THESE[i].word, subject, n))
+			return !change || THESE[i].change;
 	return 0;
 }
 

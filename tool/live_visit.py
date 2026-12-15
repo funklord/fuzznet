@@ -201,12 +201,12 @@ def main(argv):
 				raise failed("c: V, granted login, could not keep a guest of the wifi's")
 			# NOR ARE THE OTHER WAYS TO WRITE A SETTING, nor a verb that opens a file
 			# where it is told, sec 1842: granted or not, none is a visitor's.
-			for subject in ("note", "file", "text", "visit", "relay"):
+			for subject in ("note", "file", "text", "visit", "relay", "hostup"):
 				h("set setting host visit/permit/%s login:al=rw" % subject)
 			mine = os.path.join(scratch, "written-by-a-visitor")
 			for line in ("set staged 60 host visit/admin login:al", "add confirm 00", "get note 00 file " + mine,
 			             "get file 00 " + mine, "put file /etc/hostname", "add visit %s key" % code, "remove visit all",
-			             "list relay"):
+			             "list relay", "set hostup self on"):
 				if "denied" not in at(line):
 					raise failed("c: V was let %r: %r" % (line, at(line)))
 			if os.path.exists(mine):

@@ -574,16 +574,20 @@ void fzn_daemon_welcome_visitors(const char *const *names, int local)
 
 static fzn_node_state_t *answering;
 static int answering_local;
+static fzn_node_auth_t node_auth;
 /* A WAIT IN A VISITOR'S LINE serves others meanwhile, sec 1842, and what they call
  * is theirs: nobody is visiting while it lasts. */
 static int wait_answering(int fd, unsigned ms)
 {
 	const fzn_daemon_visiting_t *const visiting = visit_running;
+	const int by_grant = node_auth.by_grant;
 	int heard;
 
 	visit_running = NULL;
+	node_auth.by_grant = 0;
 	heard = fzn_node_wait_answering(answering, fd, ms, answering_local);
 	visit_running = visiting;
+	node_auth.by_grant = by_grant;
 	return heard;
 }
 
@@ -14550,6 +14554,8 @@ static size_t permit_judge(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* A FILE BY ITS PATH is opened as this node's own user, which may be root: so
 	 * naming one is that user's alone (sec 1842). `get note ID file /ETC/X`
 	 * needed no more than the right to read notes. */
+	if (request->parsed == FZN_VERB_PUT)
+		return (size_t)snprintf(reply, cap, "denied a path here is this node's own user's to name\n");
 	for (value_len = 0; value_len < request->arg_len; value_len++)
 		if (request->arg[value_len] == '/' && (!value_len || request->arg[value_len - 1u] == ' '))
 			return (size_t)snprintf(reply, cap, "denied a path here is this node's own user's to name\n");
@@ -14564,11 +14570,12 @@ static size_t permit_judge(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		    at ? " at another host" : "");
 	}
 	{
+		const int by_grant = node_auth.by_grant;
 		size_t n;
 
 		node_auth.by_grant = 1;
 		n = local_handle(ctx, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, peer, request, reply, cap);
-		node_auth.by_grant = 0;
+		node_auth.by_grant = by_grant;
 		return n;
 	}
 }
@@ -31736,8 +31743,10 @@ static int visit_subject_ok(const fzn_request_t *request)
 	size_t left = request->arg_len, w_len;
 
 	return at && next_word(&at, &left, &w, &w_len)
-	       && (fzn_node_visit_subject_ok((const char *)w, w_len)
-	           || (w_len > 6u && !memcmp(w, "login-", 6u) && fzn_node_visit_subject_ok("login", 5u)));
+	       && (fzn_node_visit_subject_ok((const char *)w, w_len,
+	                                     request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_LIST
+	                                             && request->parsed != FZN_VERB_STATUS)
+	           || (w_len > 6u && !memcmp(w, "login-", 6u)));
 }
 
 /* WHETHER `about->principal` MAY `request`, and what else of its subject they

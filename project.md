@@ -92175,8 +92175,9 @@ The same reader went over sec 1841's fixes and sec 1840. The fixes held; what
 did not was fuzznet's own verbs, every one of them written for the node's own
 user and reached by `visit/permit/SUBJECT` as by `local/permit/SUBJECT`.
 
-- **A visitor's subjects are a short list**: hostup, object, alarm, sibling, leg,
-  traffic, version, login and visitor. A right to *read* notes wrote any file on
+- **A visitor's subjects are a short list**: object, login and visitor, and to
+  look at only, hostup, alarm, sibling, leg, transfer and version, as a change to
+  a hold wakes or switches off another machine under this node's key. A right to *read* notes wrote any file on
   the machine (`get note ID file PATH`), as root where the daemon is; `visit` let
   a visitor go on elsewhere by this node's key. Forbidding what was thought of
   left those, so now what is meant is named and the rest is nobody's but an
@@ -92194,11 +92195,12 @@ user and reached by `visit/permit/SUBJECT` as by `local/permit/SUBJECT`.
 - **While a visitor's line waits on a peer nobody is visiting**: the wait answers
   other hosts, and a device's call was judged as the visitor's.
 - **A visit's time is counted from when its visitor asked to be let in**, so a
-  line may be held to 8 s without refusing one whose answer came late.
+  line may be held to 8 s without refusing one whose answer came late. Somebody who
+  could also hold back the asking has those seconds more, 14 at the most.
 - An attempt refused for being short is neither remembered, which pushed real ones
   out of the memory, nor logged more than ten times a minute.
 
 **Not held by a test:** a local user's path, which wants two users on one machine,
 and a device's call in a visitor's wait, which wants the two at once.
 
-**Tests:** `permit_test` (74), `tool/live_visit.py` c. Sabotage: three entries.
+**Tests:** `permit_test` (74), `tool/live_visit.py` c. Sabotage: four entries.
