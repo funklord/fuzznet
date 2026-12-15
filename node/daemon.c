@@ -15874,6 +15874,9 @@ static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *reque
 		} else {
 			refused++;
 			(void)snprintf(why, sizeof(why), "%s", said);
+			/* ONE LEFT IN is a thief's way back, whatever the rest were. */
+			say(FZN_ENTRY_WARNING, "node/lost", "key %.8s of a machine %s was not: %.*s", hex,
+			    found ? "found" : "marked lost", (int)strcspn(said, "\n"), said);
 		}
 		/* FOUND, IT SAYS ITS MACHINE AGAIN: the rest are of that one. */
 		if (!i && found && alone)
