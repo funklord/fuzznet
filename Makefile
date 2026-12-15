@@ -2561,7 +2561,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d
 
-.PHONY: cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -7946,6 +7946,13 @@ sancheck:
 	@case "$(BUILD_DIR)" in /*) echo "BUILD_DIR must be relative; refusing"; exit 1 ;; esac
 	@echo "sancheck: the suite under AddressSanitizer and UBSan"
 	@$(MAKE) --no-print-directory runtests BUILD_DIR=$(BUILD_DIR)-san SANITIZE=1
+
+# EVERY LIVE SCRIPT, whatever fails, several at a time, sec 1849: an hour or so,
+# where `livecheck` is many and ends at the first failure. LIVE_JOBS=N at once.
+LIVE_JOBS ?=
+livecheck-all: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
+               $(BUILD_DIR)/fuzznet-duplicates fuzznetd-faults
+	@MAKE="$(MAKE_UNMARKED)" python3 tool/live_all.py $(BUILD_DIR) $(LIVE_JOBS)
 
 # THE LIVE SCRIPTS OVER A SANITIZED DAEMON, sec 889: `sancheck` reaches what
 # the suite does, and two faults only a running node reached were found from

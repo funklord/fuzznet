@@ -92375,3 +92375,22 @@ had taken by somebody's outgoing socket (sec 1581). It is the test's.
 **Tests:** `live_regained`, whole; `messages_test`'s sweep of a cut at every save
 says where a line is recorded and unlisted that the store is behind, and not
 once it is taken in. Sabotage: two entries.
+
+## 1849. Every live script, past the first that fails, 2026-12-15 {#livecheck-all}
+
+Status:  settled 2026-12-15
+Decides: livecheck-all
+
+`make livecheck` runs its scripts one after another and stops at the first that
+fails: many hours at their bounds, and one answer. So it was run in parts, by
+whoever had touched one, and sec 1848's three failed for up to two weeks.
+
+`make livecheck-all` runs every command of `livecheck` and `livecheck-faults`, several
+at a time (`LIVE_JOBS=`, a sixth of the processors up to four), past failures,
+and names each at the end with what it said. The recipes stay the one list: it
+reads them by `make -n`. One that fails beside others and passes alone is said
+to have, and passes: several are about time. *Rejected:* making it a gate with
+the six others: it is as long as all of them.
+
+**When:** before a release, and after a change to the round, the calls, or the
+store that many scripts reach. 87 took 75 minutes, three at a time.
