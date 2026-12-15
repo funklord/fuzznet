@@ -91496,6 +91496,32 @@ What is chosen is the holder's (sec 1829's decisions); the model's role is
 the table. Not modelled: the drawer key itself stolen, a thief who waits
 for the owner to leave, more than one thief.
 
+**Fifth: removal by hand, on the devices the owner reaches.** The holder,
+2026-12-15: "What about a manual removal of a root on each host? Should be
+made easy. If a thief gets his hands on an important device we go to all
+the other ones to remove it manually" -- and, of the model: "add it as one
+dimension, but it is not always possible." A removal by hand is local (no
+signature; the person at the device is the authority), binds that device
+only, and may cut the thief's acts after the theft, its removals of the
+owner's roots included -- what a signed removal cannot, as removals win.
+Theft on 2 roots, 4 devices, the owner reaching none, half or all:
+
+| variant | signed alone | none | some | all |
+|---|---|---|---|---|
+| k = 1 (today) | wrecked | 0.00 | 0.50, disagree | 1.00 |
+| k = 2 (and + downgrade, + timed) | stranded | 0.00 | 0.50, disagree | 1.00 |
+| k = 2 + offline third root | held | 1.00 | 1.00 | 1.00 |
+
+Share of devices left held. By hand saves exactly the devices reached; with
+some reached the estate disagrees with itself until signed records settle
+it; only the offline root holds with no visit at all. The model is coarse
+here (a device reached is held by construction); what it adds is the
+disagreement, and the reach the other variants depend on. **To build, on
+the holder's word:** a local removal verb and its cut in `node/roots.c`, a
+"lost or stolen" action on the estate tree, undoable on the device; with no
+root left, naming a new one in the same visit (sec 403's deferred
+re-founding, made an in-person act).
+
 **Order-independence, checked in the C library, not the model.** The model
 takes "judged from the records held, never from arrival order" (sec 405)
 as given; `root_log_test`'s `test_every_order` now holds the real root set

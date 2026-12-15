@@ -36,6 +36,11 @@ with a cooperative downgrade, with an offline third root, and with a timed
 unilateral removal, over theft (the owner present, away less than the wait,
 away longer), loss and planned retirement, on 2 and 3 roots.
 
+A fifth, MANUAL (the holder, 2026-12-15): the owner removes a stolen root
+by hand on each device reached -- all, some or none, as it is not always
+possible -- a local override stronger than a signed removal; the share of
+devices left held, and whether they disagree meanwhile.
+
 A third, COLLATERAL: every add tree over the roots, each root removed in
 turn with its acts kept to its head or none kept; counted, the other roots
 that fall with it. Symmetric roots would lose none.
@@ -399,10 +404,40 @@ def recovery_table():
 	return rows
 
 
+# ---- manual removal: the owner goes to the devices (the holder, 2026-12-15)
+#
+# A root stolen; the owner removes it BY HAND on each device reached -- a
+# local decision, no signature, binding only that device, and stronger than
+# a signed removal: its cut covers the thief's acts after the theft, its
+# removals of the owner's roots included. Not always possible: the owner
+# reaches ALL, SOME (half) or NONE of the devices. A device not reached
+# judges by the signed rules alone (the recovery family's theft outcome,
+# owner present). Per variant: the share of devices left HELD, and whether
+# the devices disagree -- some held by hand, others not -- which lasts until
+# the signed records settle it.
+
+MANUAL_REACH = (("none", 0.0), ("some", 0.5), ("all", 1.0))
+
+
+def manual_row(variant, devices=4, n_roots=2):
+	signed = recovery_outcome(variant, n_roots, "theft", 0.0)
+	row = {}
+	for name, reach in MANUAL_REACH:
+		visited = int(round(devices * reach))
+		held = visited + (devices - visited if signed == "held" else 0)
+		row[name] = (held / devices, 0 < visited < devices and signed != "held")
+	return signed, row
+
+
 # TODAY'S NUMBERS, pinned: a change that moves them is a change to the model
 # or to the rules it reads, and must be seen. machines=3, depth=3.
 EXPECT_CURRENT = {"revocation-complete": True, "others-unchanged": False}
 EXPECT_THEFT_KEPT = {"current": False, "refused-before-1829": True, "two-to-remove": False}
+EXPECT_MANUAL = {
+	("k1 (today)", "none"): 0.0,
+	("k1 (today)", "all"): 1.0,
+	("k2+offline-root", "none"): 1.0,
+}
 EXPECT_RECOVERY = {
 	("k1 (today)", "theft 2 present"): "wrecked",
 	("k1 (today)", "loss 2"): "held",
@@ -455,10 +490,19 @@ def main(argv):
 	print("%-16s %s" % ("variant", " ".join("%-15s" % c for c in cols)))
 	for v, row in rec.items():
 		print("%-16s %s" % (v, " ".join("%-15s" % row[c] for c in cols)))
+	print("manual removal by hand, theft on 2 roots, 4 devices (share held; ! devices disagree):")
+	print("%-16s %-10s %8s %8s %8s" % ("variant", "signed", "none", "some", "all"))
+	manual = {}
+	for v in RECOVERY_VARIANTS:
+		signed, row = manual_row(v)
+		manual[v] = row
+		print("%-16s %-10s %s" % (v, signed, " ".join("%7.2f%s" % (row[c][0], "!" if row[c][1] else " ")
+		                                               for c, _ in MANUAL_REACH)))
 	broken = set(results["current"]["violations"])
 	ok = all((name in broken) == want for name, want in EXPECT_CURRENT.items())
 	ok = ok and all((theft[v].get("kept", 0) > 0) == want for v, want in EXPECT_THEFT_KEPT.items())
 	ok = ok and all(rec[v][c] == want for (v, c), want in EXPECT_RECOVERY.items())
+	ok = ok and all(manual[v][c][0] == want for (v, c), want in EXPECT_MANUAL.items())
 	if a.machines == 3 and a.depth == 3 and not ok:
 		print("auth_model: results moved from the pinned %r, %r" % (EXPECT_CURRENT, EXPECT_THEFT_KEPT))
 		return 1
