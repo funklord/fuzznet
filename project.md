@@ -90291,18 +90291,10 @@ better; netcfgd has the same note.
   joining (live_here phase e). `FZN_MACHINE_ID` stands in for the OS's id:
   a container sharing its host's, or a test of several machines on one.
   `live_here` checks phase b's id against Python's `hashlib.blake2b`.
-  **Open, and older than this:** live_here phase g -- a device voted out
-  is told `x/after`, written after the vote -- fails about two runs in
-  three: 1 of 2 at 833239ad (before eviction and the machine id), 2 of 2 at
-  0b18e151, 1 of 2 at d0de1654. A revoked device still hearing the estate
-  is a revocation fault, not a test's timing. Caught with the script's new
-  report: G, made with `--new-root`, acts with a root key apart from its
-  host key, and `revoke machine` (daemon.c `host_voted_out`) casts `remove
-  root` only where the host key itself is a root -- so the peer is voted
-  out, G's root key stands, and a standing root is told the estate. The fix
-  is to remove the root key a host acts with when the host is voted out;
-  it needs that key known from the host, and why the phase passes about
-  one run in three is not yet known.
+  **Closed 2026-12-15 (sec 1833):** live_here phase g, a device voted out
+  told `x/after`, written after the vote. The cause first written here -- its
+  separate root key left standing -- was wrong: a failing run's report shows
+  that key among nobody's roots.
 - **`fzn_connect_view` waits on a transport, measured 2026-12-13.** What
   reaches another machine today: the local daemon acting there for its
   user -- `rrpc NAME at HOST ARGS` (sec 853) and `set setting host=KEY`
@@ -91699,3 +91691,29 @@ answered. A word let go was let go in silence, so which check refused it is
 not known; it says why at debug now, and the test prints the hosts' rounds
 where it fails. A window says the word again every 10 s, so what a person
 loses is a few seconds of "is typing".
+
+## 1833. A device voted out mid-conversation was told what came after, 2026-12-15 {#cut-at-once}
+
+Status:  settled 2026-12-15
+Decides: cut-at-once
+
+`live_here` phase g failed in some runs since at least 2026-12-14: a device
+voted out read a setting written after the vote. Sec 1816 laid it to the
+device's separate root key; a failing run showed nobody counting that key.
+
+**The cause**: a round chooses whom it talks to as it begins, and what a
+conversation pushes is taken from the store when the push is written. A vote
+cast while a round was asking the device, and a setting written a moment
+after, went out together in that conversation's push. **Forced, it fails
+every time**: the device stopped while it is asked, the vote and the setting
+made, the device let go on -- 3 of 3 on the code before. A revocation that
+holds from the next round is one a thief's device can outrun by answering.
+
+**Now the moment the judgement changes** (`targets_cut`): after every local
+verb and every application of the journal, where the revocations or the
+roots have moved, each of the round's targets out of the estate loses its
+socket for sending. A caller without one sends nothing and its conversation
+ends; the round's start lets it go as before, or gives the socket back where
+it was let back in meanwhile. 3 of 3 since, the same way forced, and
+`live_here` phase g forces it in livecheck; sabotage
+`voted-out-told-mid-round`.

@@ -754,6 +754,10 @@ static size_t lan_probe(const char **why, char *address, size_t address_cap);
 static uint64_t lan_probed_at;
 
 static void own_acts_applied(const fzn_node_admin_t *admin, const char *reply, size_t n);
+static void targets_cut(void);
+/* The round's targets and how many, the loop's own; set as it starts. */
+static struct pull_target *loop_pulls;
+static const size_t *loop_npulls;
 
 static uint64_t wall_clock(void);
 /* THIS NODE'S OFFSET TO ITS ESTATE, sec 719 stage 4: what `estate_ms` adds
@@ -967,11 +971,13 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	if (!n)
 		n = calls_local(origin, request, reply, reply_cap);
 	if (n) {
+		targets_cut();
 		publish_change(request, reply, n, reply_cap);
 		return n;
 	}
 	n = fzn_node_admin_handle(ctx, verdict, origin, peer, request, reply, reply_cap);
 	own_acts_applied((const fzn_node_admin_t *)ctx, reply, n);
+	targets_cut();
 	publish_change(request, reply, n, reply_cap);
 	return n;
 }
@@ -4074,6 +4080,7 @@ static size_t apply_journal(void)
 	 * 609. */
 	if (err == FZN_NODE_PULL_OK && (tally.applied || tally.grants))
 		publish("estate", NULL);
+	targets_cut();
 	return tally.grants;
 }
 
@@ -9515,6 +9522,42 @@ static int estate_host_at(void *ctx, size_t i, uint8_t host[32])
 	return 0;
 }
 
+/* WHETHER `pt` WAS THIS ESTATE'S, by its chain, and is no more. */
+static int target_left(const struct pull_target *pt)
+{
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	size_t n;
+
+	return node_apply.capability
+	       && fzn_node_apply_chain(&node_apply, pt->pairing.node, node_apply.capability, hops, &n)
+	       && !fzn_node_apply_holds(&node_apply, pt->pairing.node, node_apply.capability);
+}
+
+/* ONE OUT OF THE ESTATE IS TOLD NOTHING MORE FROM THAT MOMENT, sec 1833,
+ * not from the next round: a conversation under way takes what it pushes
+ * from the store as it stands, so a device voted out while a round was
+ * asking it was handed what was written after the vote (live_here's phase g,
+ * one run in some). With no socket a caller sends nothing and its
+ * conversation ends. Asked where a verb has run and where the journal has
+ * been applied; nothing to do while no judgement has changed. */
+static void targets_cut(void)
+{
+	static uint64_t judged;
+	const fzn_node_roots_t *rs = running_admin ? running_admin->roots : NULL;
+	const uint64_t now = fzn_revocation_generation(node_apply.revocations) + (rs ? rs->set.used : 0u);
+	size_t i;
+
+	if (now == judged || !loop_pulls || !loop_npulls)
+		return;
+	judged = now;
+	for (i = 0; i < *loop_npulls; i++)
+		if (!loop_pulls[i].gone && loop_pulls[i].caller.fd >= 0 && target_left(&loop_pulls[i])) {
+			say(FZN_ENTRY_NOTE, "node/round", "%s is told nothing more: it is out of the estate",
+			    loop_pulls[i].host);
+			loop_pulls[i].caller.fd = -1;
+		}
+}
+
 /* THE PEERS EVERY ROUND ASKS, less one voted out of the estate, sec 1758: the
  * host this one joined through, or one the command line names. A sibling is
  * judged each round below; these were built once at start and never again, so
@@ -9523,16 +9566,19 @@ static int estate_host_at(void *ctx, size_t i, uint8_t host[32])
  * mark reaches it. One that was never this estate's is no business of this. */
 static void targets_gone(struct pull_target *pulls, size_t npulls_base)
 {
-	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
-	size_t i, n;
+	size_t i;
 
 	for (i = 0; node_apply.capability && i < npulls_base; i++) {
 		struct pull_target *pt = &pulls[i];
 
-		if (pt->gone
-		    || !fzn_node_apply_chain(&node_apply, pt->pairing.node, node_apply.capability, hops, &n)
-		    || fzn_node_apply_holds(&node_apply, pt->pairing.node, node_apply.capability))
+		if (pt->gone)
 			continue;
+		if (!target_left(pt)) {
+			/* LET BACK IN before a round had let it go. */
+			if (pt->fd >= 0)
+				pt->caller.fd = pt->fd;
+			continue;
+		}
 		say(FZN_ENTRY_NOTE, "node/round", "%s is asked no more: it was voted out of the estate",
 		    pt->host);
 		pt->gone = 1;

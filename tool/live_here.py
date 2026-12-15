@@ -22,8 +22,8 @@ Every daemon takes the first free port of fuzznet's span, as apps do.
     f  L, a laptop joined by an ordinary card and made a root, sees the phone's programs as
        one machine; `revoke machine` votes every one of them out, the one
        gone too, and not L; with no authority, L is refused for each that is a root
-    g  G lets H in, and H votes G out, which goes on running: G is told
-       nothing written after, and what it writes is taken by nobody, I, let
+    g  G lets H in, and H votes G out in the middle of asking it, which goes
+       on running: G is told nothing written after, and what it writes is taken by nobody, I, let
        in by H later, included
     h  M, a computer, makes the estate, P, a phone's program, joins it by a card
        and is no root, and P lets Q in: M, P and Q each say P and Q are one
@@ -42,6 +42,7 @@ import base64
 import hashlib
 import os
 import shutil
+import signal
 import socket
 import sys
 import tempfile
@@ -310,8 +311,24 @@ def main(argv):
 			let_in("g", "h")
 			until("g: H never joined", lambda: one_machine("h", (g, key("h"))))
 			said("g", "x/ours", "1", "h")
-			expect(socks["h"], "h", "revoke machine " + g, "ok 1 0")
-			said("h", "x/after", "1", "")
+			# CAUGHT MID-CONVERSATION (sec 1833): G stopped while H's round
+			# asks it, the vote cast and a setting written meanwhile, and G
+			# let go on. A round took what it pushed from the store as it
+			# stood by then, so G was told, the once in some runs the vote
+			# happened to fall there.
+			rounds = started["h"].log().count("a round with")
+			os.kill(started["g"].proc.pid, signal.SIGSTOP)
+			try:
+				expect(socks["h"], "h", "set setting estate x/kick 1", "ok")
+				until("g: H began no round", lambda: started["h"].log().count("a round with") > rounds, 20.0)
+				time.sleep(0.3)
+				expect(socks["h"], "h", "revoke machine " + g, "ok 1 0")
+				said("h", "x/after", "1", "")
+			finally:
+				os.kill(started["g"].proc.pid, signal.SIGCONT)
+			time.sleep(6.0)
+			if ask(socks["g"], "get setting estate x/after") != "ok absent":
+				raise failed("g: voted out while H was asking it, G was told what H wrote after")
 			start("i")
 			let_in("h", "i")
 			until("g: I never joined", reads("i", "x/after", "1"))

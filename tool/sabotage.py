@@ -2775,8 +2775,8 @@ SABOTAGES = [
 	(
 		"live-voted-out-told-still",
 		"node/daemon.c",
-		"\t\t    || fzn_node_apply_holds(&node_apply, pt->pairing.node, node_apply.capability))\n\t\t\tcontinue;\n\t\tsay(",
-		"\t\t    || 1)\n\t\t\tcontinue;\n\t\tsay(",
+		"\t\tif (!target_left(pt)) {\n",
+		"\t\tif (1) {\n",
 		"live_here g only: the host joined through, voted out, is told no more -- sec 1758",
 	),
 
@@ -22649,7 +22649,13 @@ SABOTAGES = [
 		"\t\telse if (row)\n\t\t\tmark_lost(0);\n",
 		"one press marks a machine lost, its owner never asked since when -- sec 1831",
 	),
-
+	(
+		"voted-out-told-mid-round",
+		"node/daemon.c",
+		"\t\t\tloop_pulls[i].caller.fd = -1;\n",
+		"",
+		"a device voted out while a round was asking it is told what is written after the vote; live_here g only -- sec 1833",
+	),
 	(
 		"login1-delay-taken-for-block",
 		"node/login1.c",
