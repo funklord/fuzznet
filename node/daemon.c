@@ -25962,6 +25962,62 @@ static size_t auth_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 	return fzn_node_auth_answer(&node_auth, caller, args, args_len, answer, cap);
 }
 
+/* `line`, sec 1834: one of this host's verbs, run for another of this user's
+ * machines -- `rrpc line at HOST VERB ARGS` -- so a window on one configures
+ * the rest. The same leave as the remote hop's verbs (sec 543): `remote/admin`
+ * on here, and an admin or a root asking; what it runs is told the same way.
+ * The whole daemon's verbs, which that hop's are not: logins, machines and
+ * hostup are answered beside the admin's. */
+static size_t line_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args,
+                        size_t args_len, uint8_t *answer, size_t cap)
+{
+	fzn_request_t request;
+	size_t n, room = FZN_REPLY_MAX < cap ? FZN_REPLY_MAX : cap, i = 0, words = 0;
+
+	(void)ctx;
+	(void)peer;
+	if (!caller)
+		return (size_t)snprintf((char *)answer, cap, "denied a line is run for another of your devices: ask it "
+		                                             "here as it is\n");
+	if (!fzn_node_admin_remote_allowed(running_admin, caller)) {
+		say(FZN_ENTRY_INFO, "node/remote-admin", "%02x%02x%02x%02x was refused a line: remote/admin is not on "
+		    "here, or it is no admin", caller[0], caller[1], caller[2], caller[3]);
+		return (size_t)snprintf((char *)answer, cap, "denied that device takes no changes from your others: set "
+		                                             "remote/admin on there\n");
+	}
+	while (args_len && args[0] == ' ') {
+		args++;
+		args_len--;
+	}
+	/* NOT ONE CALL IN ANOTHER: it would wait on a third host in this one's
+	 * turn. */
+	if (!args_len || !fzn_vocabulary_split(args, args_len, &request) || request.parsed == FZN_VERB_RRPC)
+		return (size_t)snprintf((char *)answer, cap, "malformed line VERB ARGS, VERB any but rrpc\n");
+	/* THE VERB AND ITS SUBJECT, as the remote hop tells: the rest of a line
+	 * may carry a secret. */
+	for (; i < args_len && words < 2u; i++)
+		words += args[i] == ' ' && i && args[i - 1u] != ' ';
+	remote_ran(NULL, caller, args, words == 2u ? i - 1u : args_len);
+	for (;;) {
+		n = local_handle(running_admin, FZN_AUTHZ_GRANTED_BY_CHAIN, FZN_ORIGIN_SAME_USER, NULL, &request,
+		                 (char *)answer, room);
+		if (!n && request.parsed == FZN_VERB_STATUS)
+			n = fzn_node_status_line(FZN_AUTHZ_GRANTED_BY_CHAIN, FZN_ORIGIN_SAME_USER, (char *)answer, room);
+		if (n && fzn_daemon_call_fits(answer, n))
+			return n;
+		/* A LISTING PAGES TO THE ROOM IT IS GIVEN, so one whose answer
+		 * would not come back whole is asked for less. A change is never
+		 * run twice: it is done, and its answer is what is lost. */
+		if (!n || fzn_verb_mutates(request.parsed) || room < 340u)
+			break;
+		room = room * 2u / 3u;
+	}
+	/* DONE, with an answer too long to send; a refusal is said as one. */
+	if (n >= 2u && memcmp(answer, "ok", 2u) == 0 && fzn_verb_mutates(request.parsed))
+		return (size_t)snprintf((char *)answer, cap, "ok\n");
+	return (size_t)snprintf((char *)answer, cap, "error that answer is longer than one line carries\n");
+}
+
 /* THE WAYS A CHALLENGE MAY BE ANSWERED, sec 1753. */
 static const fzn_node_auth_form_t *const AUTH_FORMS[] = { &fzn_challenge_mschap };
 
@@ -25970,6 +26026,7 @@ static const fzn_daemon_procedure_t builtin_procedures[] = {
 	{ "auth", auth_call, NULL },
 	{ "object", object_call, NULL },
 	{ "jobs", jobs_call, NULL },
+	{ "line", line_call, NULL },
 };
 
 static const fzn_daemon_procedure_t *procedure_of(const uint8_t *name, size_t len)

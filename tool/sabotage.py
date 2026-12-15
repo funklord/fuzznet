@@ -22650,6 +22650,27 @@ SABOTAGES = [
 		"one press marks a machine lost, its owner never asked since when -- sec 1831",
 	),
 	(
+		"line-run-for-any-member",
+		"node/daemon.c",
+		"\tif (!fzn_node_admin_remote_allowed(running_admin, caller)) {\n",
+		"\tif (0) {\n",
+		"any member runs any verb on every machine, remote/admin or not; live_at only -- sec 1834",
+	),
+	(
+		"connect-refusal-read-as-silence",
+		"gui/connect_view.cpp",
+		"rc == FZN_RPC_ERR_NOT_AUTHORIZED;",
+		"0;",
+		"a machine that takes no changes is never offered to be let -- sec 1834",
+	),
+	(
+		"connect-line-to-this-machine",
+		"gui/connect_view.cpp",
+		"\tif (!t->remote)\n\t\treturn t->ask(",
+		"\tif (1)\n\t\treturn t->ask(",
+		"a window naming another machine changes this one -- sec 1834",
+	),
+	(
 		"voted-out-told-mid-round",
 		"node/daemon.c",
 		"\t\t\tloop_pulls[i].caller.fd = -1;\n",

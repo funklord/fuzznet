@@ -14568,6 +14568,45 @@ int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_host
 	return list_paged(c, "hostup", hostup_row, &e);
 }
 
+/* ---- another of this user's machines, fuzznet sec 1834 -------------------- */
+
+static int at_answer(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply,
+                     size_t reply_cap, size_t *reply_len) {
+	fzn_rpc_at_t *at = ctx;
+	char line[FZN_REQUEST_MAX];
+	const char *rest = NULL;
+	size_t rest_len = 0, len = 0;
+	const int n = snprintf(line, sizeof line, "line at %s %s%s%.*s", at->host, verb, arg_len ? " " : "",
+	                       (int)arg_len, arg ? arg : "");
+	if (n < 0 || (size_t)n >= sizeof line) return FZN_RPC_ERR_MALFORMED;
+	const int rc = fzn_rpc_node(at->through, "rrpc", line, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) {
+		/* THIS MACHINE'S NODE ANSWERED and could not reach the other, or was
+		 * refused: its words, as a reply, so the caller reads why. */
+		if (!at->through->answered) return rc;
+		const int w = snprintf((char *)reply, reply_cap, "%s %s",
+		                       rc == FZN_RPC_ERR_NOT_AUTHORIZED ? "denied" : "error", at->through->error);
+		*reply_len = w < 0 ? 0 : (size_t)w < reply_cap ? (size_t)w : reply_cap - 1u;
+		return FZN_RPC_OK;
+	}
+	if (!rest || !fzn_unescape((const uint8_t *)rest, rest_len, reply, reply_cap, &len)) return FZN_RPC_ERR_MALFORMED;
+	while (len && (reply[len - 1u] == '\n' || reply[len - 1u] == '\r')) len--;
+	*reply_len = len;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_init_at(fzn_rpc_t *c, fzn_rpc_at_t *at, fzn_rpc_t *through, const char *host) {
+	if (!c || !at || !through || c == through || !host || strlen(host) != 64
+	    || strspn(host, "0123456789abcdef") != 64)
+		return FZN_RPC_ERR_MALFORMED;
+	fzn_rpc_init(c);
+	at->through = through;
+	memcpy(at->host, host, sizeof at->host);
+	c->answer = at_answer;
+	c->answer_ctx = at;
+	return FZN_RPC_OK;
+}
+
 /* ---- a device lost or stolen, fuzznet sec 1831 --------------------------- */
 
 /* `MARKED LEFT REMOVALS ROOTS acting|-`. */

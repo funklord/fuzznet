@@ -137,6 +137,20 @@ int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, con
 int fzn_rpc_hostup_switch(fzn_rpc_t *c, const char *target, int on, size_t *held);
 int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out);
 
+/* ANOTHER OF THIS USER'S MACHINES, spoken to through this one's node (fuzznet
+ * sec 1834): `c` asks every call of `host`, 64 hex digits, by `through` -- a
+ * client already pointed at this machine's node. There `remote/admin` must be
+ * on and this machine an admin or a root of the estate; refused, the call
+ * fails in that machine's words, and FZN_RPC_ERR_SEND_FAILED is only this
+ * machine's own node not answering. Text, one request and answer of a line's
+ * length each, so what streams -- events, a file's bytes -- is not for it.
+ * `at` and `through` must outlive `c`. FZN_RPC_OK, or malformed. */
+typedef struct fzn_rpc_at {
+	fzn_rpc_t *through;
+	char host[65];
+} fzn_rpc_at_t;
+int fzn_rpc_init_at(fzn_rpc_t *c, fzn_rpc_at_t *at, fzn_rpc_t *through, const char *host);
+
 /* A DEVICE LOST OR STOLEN, marked by hand on this one (fuzznet sec 1831):
  * `key` (64 hex digits) and every other host of its machine refused here, and
  * what it did since it was last its owner's undone here -- the roots it

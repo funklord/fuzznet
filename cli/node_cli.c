@@ -376,6 +376,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  host-revoke --host KEY      (end a host of this estate, whole; the vote reaches\n"
 	      "                              your other hosts by itself)\n"
 	      "  host-unrevoke --host KEY    (withdraw it)\n"
+	      "  ANY COMMAND --at MACHINE    (asked of another of your machines, by its name or\n"
+	      "                              key, through this one; it must have remote/admin on)\n"
 	      "  host-lost --host KEY [--seconds N | --value none]\n"
 	      "                              (lost or stolen: refused on THIS device with every\n"
 	      "                              program of its machine, whoever holds the estate; do\n"
@@ -1729,6 +1731,7 @@ static int do_file_save(const char *ref_text, const char *out_path) {
 typedef struct cli_opts {
 	const char *code;
 	const char *node_socket;
+	const char *at; /* another machine of this user's, sec 1834 */
 	const char *audience, *carries; /* a login's, sec 1745 */
 	const char *name, *address, *to, *to_group, *text, *title, *id, *root, *key, *value;
 	const char *if_current, *instance, *type, *duration, *parent, *labels, *from, *from_group;
@@ -6004,6 +6007,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		const char **value;
 	} valued[] = {
 		{"--node-socket", &o->node_socket},
+		{"--at", &o->at},
 		{"--name", &o->name},
 		{"--for", &o->audience},
 		{"--carries", &o->carries},
@@ -6126,6 +6130,44 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 }
 
 /* The command named, or -1 for one that is not. */
+/* ANOTHER OF THIS USER'S MACHINES, sec 1834, by its name or key: every
+ * command after is asked of it, through this machine's node. */
+static fzn_rpc_t g_through;
+static fzn_rpc_at_t g_at;
+
+struct at_seek {
+	const char *want;
+	char key[65];
+	size_t found;
+};
+
+static void at_one(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct at_seek *s = ctx;
+	char hex[65];
+	fzn_hex_encode(e->host_pubkey, 32, hex);
+	if (strcmp(hex, s->want) != 0
+	    && (strlen(s->want) != e->name_len || memcmp(s->want, e->name, e->name_len) != 0))
+		return;
+	memcpy(s->key, hex, sizeof s->key);
+	s->found++;
+}
+
+static int at_machine(const char *want) {
+	struct at_seek s = {want, "", 0};
+	const int rc = fzn_rpc_siblings_each(&g_call, at_one, &s);
+	if (rc != FZN_RPC_OK) {
+		(void)call_failed(rc);
+		return 0;
+	}
+	if (s.found != 1) {
+		say(s.found ? "%zu machines go by %s: name it by its key\n" : "no machine of yours (%zu) goes by %s\n", s.found,
+		    want);
+		return 0;
+	}
+	g_through = g_call;
+	return fzn_rpc_init_at(&g_call, &g_at, &g_through, s.key) == FZN_RPC_OK;
+}
+
 static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "status") == 0) return do_status();
 	if (strcmp(cmd, "sync-load") == 0) return do_sync_load();
@@ -6347,6 +6389,7 @@ int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 #endif
 	const int parsed = parse_options(argc, argv, cmd, &o);
 	if (parsed != 0) return parsed;
+	if (o.at && !at_machine(o.at)) return 1;
 	const int rc = run_command(cmd, &o);
 	if (rc < 0) {
 		usage(argv[0]);

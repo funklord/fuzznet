@@ -2663,6 +2663,11 @@ static int remote_admin(const fzn_node_admin_t *admin, const uint8_t *sender)
 	       && rank >= FZN_SETTING_RANK_ADMIN;
 }
 
+int fzn_node_admin_remote_allowed(const fzn_node_admin_t *admin, const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	return admin && sender && remote_admin(admin, sender);
+}
+
 /* THIS USER'S ROOT, as its groups know it: the root its host acts for. */
 static int self_root(const fzn_node_admin_t *admin, uint8_t root[FZN_PUBKEY_LEN])
 {

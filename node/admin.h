@@ -335,6 +335,12 @@ typedef struct fzn_node_admin {
  * inherits nothing (sec 478). `ctx` is the admin. 1 when every row went. */
 int fzn_node_admin_group_forget(void *ctx, const uint8_t *id);
 
+/* WHETHER `sender` MAY RUN THIS HOST'S VERBS FROM ANOTHER, sec 543:
+ * `remote/admin` in force here as on, and `sender` standing as an admin or a
+ * root. What the remote hop asks, for a caller that brings a line some other
+ * way (sec 1834). */
+int fzn_node_admin_remote_allowed(const fzn_node_admin_t *admin, const uint8_t sender[FZN_PUBKEY_LEN]);
+
 /* Whether `key` is inside this node's estate as `admin` sees it -- itself,
  * a root that stands, a node paired to it -- so never a contact. sec 489
  * names arrivals with it. */

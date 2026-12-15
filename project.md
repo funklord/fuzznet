@@ -90295,7 +90295,9 @@ better; netcfgd has the same note.
   told `x/after`, written after the vote. The cause first written here -- its
   separate root key left standing -- was wrong: a failing run's report shows
   that key among nobody's roots.
-- **`fzn_connect_view` waits on a transport, measured 2026-12-13.** What
+- **`fzn_connect_view` is built for this user's own machines** (2026-12-15,
+  sec 1834), over what was here already. Another machine by address and a
+  login still waits, as this said on 2026-12-13: what
   reaches another machine today: the local daemon acting there for its
   user -- `rrpc NAME at HOST ARGS` (sec 853) and `set setting host=KEY`
   -- and `fuzznetd --ask LINE --to HOST PORT`, which asks as a node with
@@ -91729,3 +91731,47 @@ ends; the round's start lets it go as before, or gives the socket back where
 it was let back in meanwhile. 3 of 3 since, the same way forced, and
 `live_here` phase g forces it in livecheck; sabotage
 `voted-out-told-mid-round`.
+
+## 1834. One of this user's machines configured from another, 2026-12-15 {#connect}
+
+Status:  settled 2026-12-15
+Decides: connect
+
+The holder, 2026-12-13, through raidcfgd: "the GUI can ALSO connect to a
+remote host to configure it". Sec 1816 left `fzn_connect_view` waiting on a
+transport. For this user's own machines both halves existed, unjoined: a
+host with `remote/admin` on runs an admin's or a root's verbs (sec 543), and
+`rrpc NAME at HOST` carries a request and its answer between two hosts of an
+estate (sec 853).
+
+- **`rrpc line at HOST VERB ARGS`**: a built-in procedure, `line`, runs the
+  line there as that host's own user's and answers what it answers. The leave
+  is sec 543's, asked by the same function: `remote/admin`, off as it comes,
+  and an admin or a root asking. Refused, it says what to turn on. Every verb
+  of the daemon's, where the remote hop's own reach the admin's alone. The
+  log there names who ran which verb and subject, never the arguments, and a
+  refusal. A call inside a call is refused: it would wait on a third host in
+  this one's turn.
+- **A long answer**: one line carries 1020 bytes escaped. A listing is asked
+  again for less room until it fits, as every listing pages to its room. A
+  change is never run twice: it answers `ok` without its detail.
+- **`fzn_rpc_init_at`**: the typed client, every call of it, on another
+  machine through this one's. `--at MACHINE` on any command, by name or key.
+- **`fzn_connect_view`**: the machines, the one chosen named, and how it
+  answers -- answering, not reached, or taking no changes, the last with a
+  button that sets `remote/admin` there as any setting of that host. It hands
+  back the ask callback every view takes, so a program's pages follow it.
+
+**Not for:** what streams (events, a file's bytes), as a line is one answer;
+and a machine of somebody else's, or this user's reached by a login: that
+needs a client transport with the auth subsystem before it (sec 1737).
+*Rejected:* each verb learning `at HOST`, one by one.
+
+**What it costs**: a line waits up to 3 s on a machine that does not answer,
+this host's loop with it, as any `rrpc at` does; one the rounds found gone is
+said so at once.
+
+**Measured:** `connect_view_test`; `tool/live_at.py` in livecheck, two
+daemons: refused, let, a setting and a long listing, the command line by name
+and by key, a member that is no admin refused, a call in a call refused, the
+log's words, and a machine stopped. Sabotage: three entries.
