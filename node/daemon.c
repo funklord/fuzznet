@@ -12007,7 +12007,7 @@ static size_t card_local(fzn_origin_t origin, const fzn_request_t *request, char
 #define FZND_VISIT_ALL_BURST 20u
 #define FZND_VISIT_ALL_MS 1000u
 #define FZND_VISIT_SOURCES 256u
-#define FZND_VISIT_PASSWORD_MIN 15u
+#define FZND_VISIT_PASSWORD_MIN FZN_AUTH_DOOR_PASSWORD_MIN
 #define FZND_VISIT_RESEND_MS 700u
 #define FZND_VISIT_HELLO_MS 2500u
 #define FZND_VISIT_ENTER_MS 6000u
@@ -31609,16 +31609,6 @@ static void visit_outside(const uint8_t *datagram, size_t len, const fzn_udp_add
 	box_for = 0;
 }
 
-/* HOW MANY CHARACTERS, not bytes, a password in UTF-8 has. */
-static size_t characters(const uint8_t *text, size_t len)
-{
-	size_t i, n = 0;
-
-	for (i = 0; i < len; i++)
-		n += (text[i] & 0xc0u) != 0x80u;
-	return n;
-}
-
 /* NOT LET IN, AT NO COST: said a few times a minute, so whoever sends a thousand
  * fills no log with names of their choosing. */
 static void visit_not_let(const fzn_visit_attempt_t *a, const char *where, const char *why)
@@ -31676,7 +31666,7 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 		(void)snprintf(where, sizeof(where), "?");
 	/* TOO SHORT TO BE ONE THIS DOOR TAKES, whoever's it is: said to the log alone,
 	 * as every reason is, and whoever typed it knows how long it was. */
-	if (!a.by_key && characters(a.credential, a.credential_len) < FZND_VISIT_PASSWORD_MIN) {
+	if (!a.by_key && fzn_node_auth_characters(a.credential, a.credential_len) < FZND_VISIT_PASSWORD_MIN) {
 		visit_not_let(&a, where, "a door takes no password under 15 characters");
 		a.unremembered = 1;
 		visit_send(from, out, fzn_visit_host_not(&visit_here, &a, 0u, out, sizeof(out)));
@@ -32414,7 +32404,7 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 		visits_drop(v);
 		return (size_t)snprintf(reply, cap, "malformed add visit CODE|HOST PRINCIPAL PASSWORD, the last two %%XX escaped, or "
 		                                    "add visit CODE|HOST key\n");
-	} else if (characters(v->password, v->password_len) < FZND_VISIT_PASSWORD_MIN) {
+	} else if (fzn_node_auth_characters(v->password, v->password_len) < FZND_VISIT_PASSWORD_MIN) {
 		/* NOT SENT, where it can only be refused. */
 		visits_drop(v);
 		return (size_t)snprintf(reply, cap, "malformed a machine's door takes no password under %u characters\n",
@@ -32481,6 +32471,7 @@ static void visit_tick(void)
  *   get visit-code              what somebody types to find this machine's door
  *   set visit-code new          another, and every one given before is nothing;
  *                               whoever is in stays in
+ *   get visit-subjects          ok NAME ...: the procedures here that take one
  *   list visitor [FROM]         ok FROM SHOWN MORE, then PRINCIPAL,SOURCE,IN_S,QUIET_S
  *   remove visitor PRINCIPAL|all   out, every visit of theirs: ok N
  *   add visit CODE PRINCIPAL PASSWORD | CODE key
@@ -32546,6 +32537,17 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 		return (size_t)snprintf(reply, cap, "ok %s\n", text);
 	}
 	mine = w_len == 5u && !memcmp(w, "visit", 5u);
+	/* WHAT HERE TAKES A VISITOR, sec 1847, so that nobody need know which of a
+	 * program's procedures a grant must name. */
+	if (w_len == 14u && !memcmp(w, "visit-subjects", 14u) && request->parsed == FZN_VERB_GET) {
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, cap, "denied visits are this node's own user's\n");
+		n = (size_t)snprintf(rows, sizeof(rows), "ok");
+		for (i = 0; visit_welcome && visit_welcome[i]; i++)
+			if (n + strlen(visit_welcome[i]) + 3u < sizeof(rows) && n + strlen(visit_welcome[i]) + 3u < cap)
+				n += (size_t)snprintf(rows + n, sizeof(rows) - n, " %s", visit_welcome[i]);
+		return (size_t)snprintf(reply, cap, "%s\n", rows);
+	}
 	known = w_len == 7u && !memcmp(w, "visited", 7u);
 	if (!mine && !known && !(w_len == 7u && !memcmp(w, "visitor", 7u)))
 		return 0;

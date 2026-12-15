@@ -75,6 +75,10 @@
  *                         PRINCIPAL's password, PASSWORD %XX undone; only a
  *                         verifier is kept
  *   remove login-password PRINCIPAL
+ *   get login-password PRINCIPAL   ->  ok none|kept|short|managed
+ *                         how it stands, never what it is: `short` and
+ *                         `managed` open no machine's door (sec 1847). One set
+ *                         before that says `kept` whatever its length
  *   set login-certificate PRINCIPAL SHA256 [LABEL]
  *                         the certificate whose DER hashes to SHA256 is
  *                         PRINCIPAL's, LABEL the device it is on. One
@@ -523,7 +527,12 @@ void fzn_node_auth_attributes(const fzn_node_auth_t *auth, const char *audience,
  * `principal`. */
 int fzn_node_auth_key_stands(const fzn_node_auth_t *auth, const char *audience, const uint8_t key[FZN_PUBKEY_LEN],
                              const char *principal);
-/* ITS FIRST LETTER `p` where somebody only granted `login` set it. */
+/* WHAT A MACHINE'S DOOR TAKES (sec 1841): a password of this many characters, and
+ * none set by somebody only granted `login`. */
+#define FZN_AUTH_DOOR_PASSWORD_MIN 15u
+size_t fzn_node_auth_characters(const uint8_t *text, size_t len);
+/* ITS FIRST LETTER `p` where somebody only granted `login` set it, and else `s`
+ * for one under FZN_AUTH_DOOR_PASSWORD_MIN. */
 /* A MARK OF `principal`'S PASSWORD as last set or removed, carried to every host
  * (`auth/password-mark/ID`): equal while it is the same one, "" where none was
  * ever made. Whoever came in under another is out, sec 1838. It is of the

@@ -8899,7 +8899,7 @@ SABOTAGES = [
 	(
 		"password-marked-anew",
 		"node/auth.c",
-		"\t\tif (!why)\n\t\t\twhy = password_marked(auth, principal, len, verifier, v_len);\n",
+		"\t\tif (!why)\n\t\t\twhy = password_marked(auth, principal, len, verifier, v_len,\n\t\t\t                      fzn_node_auth_characters(password, p_len) < FZN_AUTH_DOOR_PASSWORD_MIN);\n",
 		"",
 		"a password changed because it was stolen, and the thief stays in for twelve hours -- sec 1838",
 	),
@@ -8989,9 +8989,9 @@ SABOTAGES = [
 	),
 	(
 		"visitors-everything-taken-first",
-		"gui/visitors_view.cpp",
-		"p.constData(), level == 3) != FZN_RPC_OK",
-		"p.constData(), 1) != FZN_RPC_OK",
+		"local/rpc.c",
+		"fzn_rpc_door_admin_set(c, principal, level == FZN_RPC_LET_ALL);",
+		"fzn_rpc_door_admin_set(c, principal, 1);",
 		"told to do nothing, a person keeps everything -- sec 1840",
 	),
 	(
@@ -9061,7 +9061,7 @@ SABOTAGES = [
 	(
 		"visit-short-password",
 		"node/daemon.c",
-		"\t} else if (characters(v->password, v->password_len) < FZND_VISIT_PASSWORD_MIN) {\n",
+		"\t} else if (fzn_node_auth_characters(v->password, v->password_len) < FZND_VISIT_PASSWORD_MIN) {\n",
 		"\t} else if (0) {\n",
 		"a password short enough to guess is tried, and refused without a word of why; live_visit only -- sec 1841",
 	),
@@ -9206,6 +9206,34 @@ SABOTAGES = [
 		"\tif (w_len == 3u && !memcmp(w, \"key\", 3u) && uid != (uint32_t)getuid()) {\n",
 		"\tif (0) {\n",
 		"any local user goes in elsewhere as the node's own; live_other_user only -- sec 1846",
+	),
+	(
+		"visitor-let-by-half",
+		"local/rpc.c",
+		"rc == FZN_RPC_OK && i < n; i++) rc = fzn_rpc_door_grant_set(c, subjects[i].name",
+		"rc == FZN_RPC_OK && i < 1; i++) rc = fzn_rpc_door_grant_set(c, subjects[i].name",
+		"somebody let in reaches one of a program's procedures and is refused the rest -- sec 1847",
+	),
+	(
+		"visitor-let-new-password",
+		"local/rpc.c",
+		"\t\tif (told->password_state == FZN_RPC_PASSWORD_NONE) {\n",
+		"\t\tif (1) {\n",
+		"letting somebody in changes the password their wifi asks for -- sec 1847",
+	),
+	(
+		"password-short-unsaid",
+		"node/auth.c",
+		"mark[0] == 's' ? \"short\" : \"kept\"",
+		"\"kept\"",
+		"a password no door takes is said to be good, and its owner is refused with no reason -- sec 1847",
+	),
+	(
+		"password-managed-unsaid",
+		"node/auth.c",
+		"mark[0] == 'p' ? \"managed\" : ",
+		"",
+		"one set by somebody let manage logins is said to open a door -- sec 1847",
 	),
 	(
 		"visit-key-signs",

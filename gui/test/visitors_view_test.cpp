@@ -26,6 +26,8 @@ static int checks, failures;
 static char audience[32], admins[128], last[300], grants[128] = "login:bob=rx";
 #define CARA "4444444444444444444444444444444444444444444444444444444444444444"
 
+static char longs[128], dan_given[80], dan_password[16] = "none";
+static bool dan_in;
 static bool bob_in = true, off, no_address, cara_in, another;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -59,10 +61,37 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		audience[0] = '\0';
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	if (!strcmp(line, "remove setting host visit/permit/raid")) {
+		grants[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "remove setting host visit/admin")) {
 		admins[0] = '\0';
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* DAN, let in by name, sec 1847. */
+	if (!strcmp(line, "get login-password login:dan"))
+		return (size_t)snprintf(reply, cap, "ok %s\n", dan_password);
+	if (!strncmp(line, "set login-password login:dan ", 29)) {
+		snprintf(dan_given, sizeof dan_given, "%s", line + 29);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "set login config login:dan")) {
+		dan_in = true;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "get setting host visit/permit/raidlong"))
+		return (size_t)(longs[0] ? snprintf(reply, cap, "ok host %s\n", longs) : snprintf(reply, cap, "ok absent\n"));
+	if (!strncmp(line, "set setting host visit/permit/raidlong ", 39)) {
+		snprintf(longs, sizeof longs, "%s", line + 39);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host visit/permit/raidlong")) {
+		longs[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (dan_in && !strcmp(line, "list login config"))
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 login:dan,-\n");
 	if (!strcmp(line, "list login config"))
 		return (size_t)(cara_in ? snprintf(reply, cap, "ok 0 3 0 fuzznet:" CARA ",- login:alice,- login:bob,-\n")
 		                        : snprintf(reply, cap, "ok 0 2 0 login:alice,- login:bob,-\n"));
@@ -139,6 +168,30 @@ int main(int argc, char **argv)
 		fzn_test_shot(&arrays, "visitors_view_program");
 		CHECK(arrays.allow(1, 0) && !admins[0] && !strcmp(grants, "login:bob=rx") && arrays.logins().contains("alice -- nothing"),
 		      "told to do nothing, alice keeps something");
+	}
+	/* SOMEBODY LET IN BY NAME, where the program answers by two procedures. */
+	{
+		fzn_visitors_view arrays(node, nullptr);
+
+		admins[0] = grants[0] = '\0';
+		arrays.offer(QStringList{ "raid", "raidlong" }, "the arrays");
+		CHECK(arrays.refresh() && !arrays.let_in("  ") && arrays.status().startsWith("Say who"), "nobody was let in");
+		CHECK(arrays.let_in(" dan ") && dan_in && !strcmp(grants, "login:dan=rx") && !strcmp(longs, "login:dan=rx")
+		              && arrays.logins() == QStringList{ "dan -- look at the arrays" },
+		      "dan was not let look by every procedure of the program");
+		CHECK(strlen(dan_given) == 23 && arrays.given().contains(QString::fromLatin1(dan_given)) && arrays.given().contains("Name: dan")
+		              && arrays.given().contains(QStringLiteral(CODE)),
+		      "what to give dan is not shown, or is not the password set");
+		fzn_test_shot(&arrays, "visitors_view_let_in");
+		CHECK(arrays.allow(0, 2) && !strcmp(grants, "login:dan=rwx") && !strcmp(longs, "login:dan=rwx"), "dan may change by half");
+		CHECK(arrays.allow(0, 0) && !strcmp(last, "remove setting host visit/permit/raidlong"), "dan keeps half of it");
+		dan_given[0] = '\0';
+		snprintf(dan_password, sizeof dan_password, "short");
+		CHECK(arrays.let_in("dan") && !dan_given[0] && arrays.status().contains("15 characters"),
+		      "a password no door takes was changed, or not said");
+		snprintf(dan_password, sizeof dan_password, "kept");
+		CHECK(arrays.let_in("dan") && !dan_given[0] && arrays.given().contains("the one you have"), "a good password was changed");
+		dan_in = false;
 	}
 	CHECK(!v.open("two words") && v.is_open() && v.status().startsWith("an audience is"), "a word refused was not said to be");
 	CHECK(v.open("shop") && v.logins().isEmpty(), "another word's logins are config's");

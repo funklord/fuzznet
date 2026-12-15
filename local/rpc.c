@@ -14566,6 +14566,127 @@ int fzn_rpc_door_grant_set(fzn_rpc_t *c, const char *subject, const char *princi
 	return door_value_set(c, key, next);
 }
 
+int fzn_rpc_door_subjects(fzn_rpc_t *c, fzn_rpc_door_subject_t *rows, size_t cap, size_t *count) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0;
+	*count = 0;
+	const int rc = fzn_rpc_node(c, "get", "visit-subjects", 14, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	while (at < rest_len && *count < cap) {
+		size_t n = 0;
+		while (at < rest_len && rest[at] == ' ') at++;
+		while (at + n < rest_len && rest[at + n] != ' ') n++;
+		if (!n) break;
+		if (n >= sizeof rows[0].name) return unreadable(c);
+		memcpy(rows[*count].name, rest + at, n);
+		rows[(*count)++].name[n] = '\0';
+		at += n;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_visitor_allow(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects,
+                          size_t n) {
+	static const char *const RIGHTS[] = {"", "rx", "rwx", "rwx"};
+	if (level < FZN_RPC_LET_NOTHING || level > FZN_RPC_LET_ALL) return encode_failed(c);
+	if ((level == FZN_RPC_LET_LOOK || level == FZN_RPC_LET_CHANGE) && !n)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED,
+		                    "no program here takes visitors in anything of its own: let them do everything, or nothing");
+	/* EVERYTHING TAKEN AWAY FIRST, so nobody keeps more than was chosen where a
+	 * later one is refused. */
+	int rc = fzn_rpc_door_admin_set(c, principal, level == FZN_RPC_LET_ALL);
+	for (size_t i = 0; rc == FZN_RPC_OK && i < n; i++) rc = fzn_rpc_door_grant_set(c, subjects[i].name, principal, RIGHTS[level]);
+	return rc;
+}
+
+int fzn_rpc_login_password_state(fzn_rpc_t *c, const char *principal, int *state) {
+	static const char *const WORDS[] = {"none", "kept", "short", "managed"};
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[sizeof p + 20];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	if (!p_len) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "login-password %.*s", (int)p_len, p),
+	                            &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	for (int i = 0; i < 4; i++)
+		if (strlen(WORDS[i]) == rest_len && !memcmp(WORDS[i], rest, rest_len)) {
+			*state = i;
+			return FZN_RPC_OK;
+		}
+	return unreadable(c);
+}
+
+int fzn_rpc_password_make(char out[24]) {
+	static const char LETTERS[] = "abcdefghijkmnpqrstuvwxyz23456789";
+	unsigned char drawn[20];
+	size_t n = 0;
+	FILE *f = fopen("/dev/urandom", "rb");
+	const int ok = f && fread(drawn, 1, sizeof drawn, f) == sizeof drawn;
+	if (f) fclose(f);
+	out[0] = '\0';
+	if (!ok) return 0;
+	for (size_t i = 0; i < sizeof drawn; i++) {
+		if (i && i % 5 == 0) out[n++] = '-';
+		out[n++] = LETTERS[drawn[i] & 31];
+	}
+	out[n] = '\0';
+	memset(drawn, 0, sizeof drawn);
+	return 1;
+}
+
+/* WHETHER `principal` HAS A LOGIN for `audience`: its attributes are a person's
+ * and not to be written over. */
+static int login_there(fzn_rpc_t *c, const char *audience, const char *principal, int *there) {
+	const size_t cap = 1024;
+	size_t count = 0;
+	fzn_rpc_login_t *rows = malloc(cap * sizeof *rows);
+	if (!rows) return encode_failed(c);
+	const int rc = fzn_rpc_login_list(c, audience, rows, cap, &count);
+	*there = 0;
+	for (size_t i = 0; rc == FZN_RPC_OK && i < count; i++) *there |= !strcmp(rows[i].principal, principal);
+	free(rows);
+	return rc;
+}
+
+int fzn_rpc_visitor_let(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects, size_t n,
+                        fzn_rpc_let_t *told) {
+	int there = 0, rc;
+	if (!principal || !told) return encode_failed(c);
+	memset(told, 0, sizeof *told);
+	told->password_state = FZN_RPC_PASSWORD_KEPT;
+	if ((rc = fzn_rpc_door(c, told->audience)) != FZN_RPC_OK) return rc;
+	told->opened = !told->audience[0];
+	if (told->opened) snprintf(told->audience, sizeof told->audience, "config");
+	if ((rc = login_there(c, told->audience, principal, &there)) != FZN_RPC_OK
+	    || (rc = fzn_rpc_visitor_allow(c, principal, level, subjects, n)) != FZN_RPC_OK
+	    || (!there && (rc = fzn_rpc_login_set(c, told->audience, principal, "")) != FZN_RPC_OK))
+		return rc;
+	if (strncmp(principal, "fuzznet:", 8) != 0) {
+		if ((rc = fzn_rpc_login_password_state(c, principal, &told->password_state)) != FZN_RPC_OK) return rc;
+		if (told->password_state == FZN_RPC_PASSWORD_NONE) {
+			if (!fzn_rpc_password_make(told->password))
+				return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no randomness to make a password of");
+			if ((rc = fzn_rpc_login_password(c, principal, told->password)) != FZN_RPC_OK) {
+				memset(told->password, 0, sizeof told->password);
+				return rc;
+			}
+			told->password_state = FZN_RPC_PASSWORD_KEPT;
+		}
+	}
+	/* THE DOOR LAST, so nothing half done is behind an open one. */
+	return told->opened ? fzn_rpc_door_set(c, told->audience) : FZN_RPC_OK;
+}
+
+int fzn_rpc_visitor_forbid(fzn_rpc_t *c, const char *principal, const fzn_rpc_door_subject_t *subjects, size_t n) {
+	char audience[17];
+	int there = 0, rc = fzn_rpc_door(c, audience);
+	if (rc != FZN_RPC_OK || (rc = fzn_rpc_visitor_allow(c, principal, FZN_RPC_LET_NOTHING, subjects, n)) != FZN_RPC_OK
+	    || !audience[0] || (rc = login_there(c, audience, principal, &there)) != FZN_RPC_OK || !there)
+		return rc;
+	return fzn_rpc_login_remove(c, audience, principal);
+}
+
 /* `list login-certificate`: PRINCIPAL,SHA256,LABEL a row, `-` for none. */
 int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, size_t cap,
                                size_t *count) {

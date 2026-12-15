@@ -92311,3 +92311,34 @@ at another machine is neither listed to them nor used by them, nor theirs to
 the node's user; granted `login`, they change no password that opens the door.
 
 Sabotage: four entries, each caught by it and by nothing else.
+
+## 1847. Somebody let in by one act, 2026-12-15 {#visitor-let}
+
+Status:  settled 2026-12-15
+Decides: visitor-let
+
+To let one person log in here their owner opened the door, made a login, set a
+password of 15 characters, granted each procedure of each program by its name,
+and fetched the code: seven commands, two of them needing words found only in
+a program's source. netcfgd answers visitors by three procedures (its 10.1047),
+and `visitors_view` could grant one, so whoever was let in there could use half.
+
+- **The node says what takes a visitor**: `get visit-subjects`, the names its
+  program gave `fzn_daemon_welcome_visitors`. A follower's are not among them, as
+  the face learns of one only by asking it; a window names those itself.
+- **One level, of everything named at once**: `fzn_rpc_visitor_allow`, nothing, look,
+  change or all; and `fzn_visitors_view::offer` takes a list.
+- **`fzn_rpc_visitor_let` does the rest**: the login, the level, a password where
+  there is none, and the door last, so nothing half done is behind an open one. On
+  the command line `visitor-let --name WHO [--value look|change|all]` prints the
+  code, name and password, and `visitor-forbid` takes it back; in the view, a name
+  and a button. The password is shown once and kept nowhere but as its verifier.
+- **How a password stands is told, never what it is**: `get login-password`, `none`,
+  `kept`, `short` or `managed`, the last two being refused at a door (secs 1841,
+  1842) exactly as a wrong one is, so that their owner had no way to learn why.
+  `short` is the mark's first letter, as `managed` is, and so known for passwords
+  set from now on. Such a one is **not** replaced by letting its owner in: the
+  wifi would ask for the new one too, and that is said instead.
+
+**Tests:** `auth_test` (221), `visitors_view_test` (29), `tool/live_visit_ext.py` e: in
+by what the command printed and nothing else. Sabotage: four entries.

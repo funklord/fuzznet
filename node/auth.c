@@ -1200,7 +1200,7 @@ void fzn_node_auth_password_mark(const fzn_node_auth_t *auth, const char *princi
 /* MARKED ANEW for `verifier`, or as none kept: NULL, or why not. Said before the
  * password itself changes, so one that could not be told of changes nothing. */
 static const char *password_marked(const fzn_node_auth_t *auth, const char *principal, size_t len,
-                                   const char *verifier, size_t v_len)
+                                   const char *verifier, size_t v_len, int brief)
 {
 	static const char hex[] = "0123456789abcdef";
 	char key[KEY_MAX + 1u], mark[FZN_AUTH_MARK_LEN + 1u] = "none";
@@ -1218,8 +1218,8 @@ static const char *password_marked(const fzn_node_auth_t *auth, const char *prin
 			mark[2u * i + 1u] = hex[h[i] & 15u];
 		}
 		mark[FZN_AUTH_MARK_LEN] = '\0';
-		if (auth->by_grant)
-			mark[0] = 'p';
+		if (auth->by_grant || brief)
+			mark[0] = auth->by_grant ? 'p' : 's';
 	}
 	return auth->put(auth->ctx, key, key_len, 1, (const uint8_t *)mark, strlen(mark));
 }
@@ -1740,6 +1740,39 @@ static const char *password_cleared(const fzn_node_auth_t *auth, const char *key
 	return auth->put ? auth->put(auth->ctx, key, key_len, 0, NULL, 0) : "this host keeps no logins";
 }
 
+size_t fzn_node_auth_characters(const uint8_t *text, size_t len)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < len; i++)
+		n += (text[i] & 0xc0u) != 0x80u;
+	return n;
+}
+
+/* HOW ONE STANDS, sec 1847, so that whoever lets somebody in learns it here and
+ * not from them: a login with no password, or one no door takes, was refused as
+ * a wrong password is. */
+static size_t get_password(const fzn_node_auth_t *auth, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u], key[KEY_MAX + 1u], mark[FZN_AUTH_MARK_LEN + 1u];
+	uint8_t verifier[FZN_SETTING_VALUE_MAX];
+	const uint8_t *w;
+	size_t n, len = 0, v_len = 0, key_len;
+	int set;
+
+	if (!next_word(&at, &left, &w, &n) || left || !word_text(w, n, principal, sizeof(principal), &len)
+	    || !fzn_node_auth_principal_ok(principal, len))
+		return REPLY("malformed get login-password PRINCIPAL\n");
+	key_len = password_key(auth, principal, len, key);
+	set = key_len && secret_here(auth, key, key_len, verifier, &v_len);
+	fzn_wipe(verifier, sizeof(verifier));
+	fzn_node_auth_password_mark(auth, principal, mark);
+	/* KEPT ELSEWHERE, sealed to the authorities alone, is known by its mark. */
+	if (!set && (!mark[0] || !strcmp(mark, "none")))
+		return REPLY("ok none\n");
+	return REPLY("ok %s\n", mark[0] == 'p' ? "managed" : mark[0] == 's' ? "short" : "kept");
+}
+
 static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *at, size_t left,
                            char *reply, size_t cap)
 {
@@ -1765,7 +1798,7 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 		if (left && (skip_spaces(&at, &left), left))
 			return REPLY("malformed remove login-password PRINCIPAL\n");
 		{
-			const char *why = password_marked(auth, principal, len, NULL, 0);
+			const char *why = password_marked(auth, principal, len, NULL, 0, 0);
 
 			if (!why)
 				why = password_cleared(auth, key, key_len);
@@ -1789,7 +1822,8 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 		                             : "this host seals nothing, so it keeps no password";
 
 		if (!why)
-			why = password_marked(auth, principal, len, verifier, v_len);
+			why = password_marked(auth, principal, len, verifier, v_len,
+			                      fzn_node_auth_characters(password, p_len) < FZN_AUTH_DOOR_PASSWORD_MIN);
 		if (!why)
 			why = auth->seal(auth->ctx, key, key_len, (const uint8_t *)verifier, v_len);
 		if (!why)
@@ -2058,7 +2092,7 @@ size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *
 		    && request->parsed != FZN_VERB_LIST)
 			return 0;
 	} else if (n == 14u && memcmp(w, "login-password", 14u) == 0) {
-		if (request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_REMOVE)
+		if (request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_GET)
 			return 0;
 	} else {
 		return 0;
@@ -2069,6 +2103,8 @@ size_t fzn_node_auth_local(void *ctx, fzn_origin_t origin, const fzn_request_t *
 		return REPLY("denied the logins are this host's user's\n");
 	if (n == 17u)
 		return certificate_local(auth, request->parsed, at, left, reply, cap);
+	if (n == 14u && request->parsed == FZN_VERB_GET)
+		return get_password(auth, at, left, reply, cap);
 	if (n == 14u)
 		return set_password(auth, request->parsed == FZN_VERB_SET, at, left, reply, cap);
 	if (ask)

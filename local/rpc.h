@@ -247,6 +247,47 @@ typedef struct fzn_rpc_door_grant {
 } fzn_rpc_door_grant_t;
 int fzn_rpc_door_grants(fzn_rpc_t *c, const char *subject, fzn_rpc_door_grant_t *rows, size_t cap, size_t *count);
 int fzn_rpc_door_grant_set(fzn_rpc_t *c, const char *subject, const char *principal, const char *rights);
+/* WHICH PROCEDURES HERE TAKE A VISITOR, sec 1847, as the programs at this node
+ * said: each a subject a grant may name. None where none does. */
+typedef struct fzn_rpc_door_subject {
+	char name[33];
+} fzn_rpc_door_subject_t;
+int fzn_rpc_door_subjects(fzn_rpc_t *c, fzn_rpc_door_subject_t *rows, size_t cap, size_t *count);
+/* ONE LEVEL of every subject in `subjects` at once, as a program that answers by
+ * several procedures is of no use by one of them. What is taken away goes first. */
+#define FZN_RPC_LET_NOTHING 0
+#define FZN_RPC_LET_LOOK 1
+#define FZN_RPC_LET_CHANGE 2
+#define FZN_RPC_LET_ALL 3 /* everything on this machine */
+int fzn_rpc_visitor_allow(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects,
+                          size_t n);
+/* SOMEBODY LET IN, all that takes: a login for the door, `level` of `subjects`, a
+ * password where they have none, and then the door opened if it was shut. What
+ * they then need is `fzn_rpc_visit_code`'s code, their name and the password,
+ * which `told` holds once and nothing keeps.
+ * One whose password the door will not take is told by `password_state` and keeps
+ * it: another made here would be the wifi's new one too. */
+typedef struct fzn_rpc_let {
+	char audience[17];  /* whose logins the door is for */
+	int opened;	    /* it was shut until now */
+	int password_state; /* FZN_RPC_PASSWORD_*, as it stands after; KEPT for a key's */
+	char password[24];  /* made now, or "" */
+} fzn_rpc_let_t;
+int fzn_rpc_visitor_let(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects, size_t n,
+                        fzn_rpc_let_t *told);
+/* AND NO LONGER: no login for the door, and nothing granted. They are out. */
+int fzn_rpc_visitor_forbid(fzn_rpc_t *c, const char *principal, const fzn_rpc_door_subject_t *subjects, size_t n);
+/* HOW A LOGIN'S PASSWORD STANDS, never what it is: none, good at a machine's door,
+ * or good for the wifi alone, being under 15 characters or set by somebody let
+ * manage the logins and no more. */
+#define FZN_RPC_PASSWORD_NONE 0
+#define FZN_RPC_PASSWORD_KEPT 1
+#define FZN_RPC_PASSWORD_SHORT 2
+#define FZN_RPC_PASSWORD_MANAGED 3
+int fzn_rpc_login_password_state(fzn_rpc_t *c, const char *principal, int *state);
+/* A PASSWORD NOBODY GUESSES, a hundred bits of it, none of its letters one that
+ * reads as another: 0 where the system gives no randomness. */
+int fzn_rpc_password_make(char out[24]);
 
 /* A DEVICE LOST OR STOLEN, marked by hand on this one (fuzznet sec 1831):
  * `key` (64 hex digits) and every other host of its machine refused here, and

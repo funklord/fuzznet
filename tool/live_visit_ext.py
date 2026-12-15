@@ -13,12 +13,15 @@
        same of the visitor where it takes them, and refusing where it does not
     d  a program that says nothing of visitors refuses one everywhere, an
        admin of the door's included
+    e  somebody let in by `visitor-let` alone: in by what it printed, with what it
+       gave; its password kept the second time; out by `visitor-forbid`
 
 BOUNDED FROM INSIDE: one deadline, each daemon in its own process group.
 Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -35,8 +38,9 @@ PASSWORD = "a-long-horse-battery"
 
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_visit_ext.py PATH_TO_EXT_DAEMON", file=sys.stderr)
+	fuzznet = os.path.abspath(argv[2]) if len(argv) == 3 else None
+	if len(argv) not in (2, 3):
+		print("usage: live_visit_ext.py PATH_TO_EXT_DAEMON [PATH_TO_FUZZNET]", file=sys.stderr)
 		return 2
 
 	class run:
@@ -151,6 +155,46 @@ def main(argv):
 			enter()
 			refused("d", "rrpc whovisits at %s x" % key)
 			print("livecheck: d: a program that says nothing of visitors is never reached by one")
+
+			# e: IN ONE ACT, sec 1847, by what the command prints and nothing else.
+			if fuzznet:
+				started["h"].stop()
+				up("h", "h3", "1", ["--udp-port=" + port["h"]])
+				if h("get visit-subjects") != "ok whovisits":
+					raise failed("e: what takes a visitor here is %r" % h("get visit-subjects"))
+				h("remove setting host visit/audience")
+
+				def cli(who, *args, pipe=""):
+					r = subprocess.run([fuzznet, args[0], "--node-socket", socks[who]] + list(args[1:]), input=pipe,
+					                   capture_output=True, text=True, timeout=60)
+					return r.returncode, r.stdout, r.stderr
+
+				rc, out, err = cli("h", "visitor-let", "--name", "eve", "--value", "change")
+				got = dict(l.split("\t", 1) for l in out.splitlines() if "\t" in l)
+				if rc or sorted(got) != ["code", "name", "password"] or got["name"] != "eve" or "the door is open" not in err:
+					raise failed("e: visitor-let gave %d %r %r" % (rc, out, err))
+
+				def eve():
+					end = time.monotonic() + 40.0
+					while True:
+						r = cli("v", "visit", "--code", got["code"], "--name", got["name"], pipe=got["password"] + "\n")
+						if r[0] != 3 or "try again" not in r[2] or time.monotonic() > end:
+							return r
+						time.sleep(1.0)
+
+				if eve()[0] != 0:
+					raise failed("e: eve was not let in by what she was given: %r" % (eve(),))
+				wants("e", "rrpc whovisits at %s x" % key, "ok login:eve|config||011")
+				again = cli("h", "visitor-let", "--name", "eve")
+				if again[0] or "password\t" in again[1]:
+					raise failed("e: let in again, eve's password was changed: %r" % (again,))
+				wants("e: less", "rrpc whovisits at %s x" % key, "ok login:eve|config||010")
+				if cli("h", "visitor-forbid", "--name", "eve")[0]:
+					raise failed("e: eve could not be forbidden")
+				until("e: eve is in still", lambda: not v("rrpc whovisits at %s x" % key).startswith("ok login:eve"), 10.0)
+				if eve()[0] != 2 or "login:eve" in h("get setting host visit/permit/whovisits"):
+					raise failed("e: eve, forbidden, gets in or keeps a grant")
+				print("livecheck: e: let in by one command and what it prints, and out by another")
 		finally:
 			for d in started.values():
 				d.stop()

@@ -615,7 +615,17 @@ int main(void)
 		CHECK(said("set login-password login:mark horse", "ok\n"), "a password was not set");
 		fzn_node_auth_password_mark(&auth, "login:mark", b);
 		CHECK(!a[0] && strlen(b) == FZN_AUTH_MARK_LEN, "a password set leaves no mark, or one was there before any");
-		CHECK(said("remove login-password login:mark", "ok\n"), "a password was not removed");
+		CHECK(said("get login-password login:mark", "ok short\n") && b[0] == 's', "a short password is not said to be");
+		CHECK(said("set login-password login:mark a-long-horse-battery", "ok\n") && said("get login-password login:mark", "ok kept\n"),
+		      "a password a door takes is not said to be");
+		auth.by_grant = 1;
+		CHECK(said("set login-password login:mark a-long-horse-battery", "ok\n") && said("get login-password login:mark", "ok managed\n"),
+		      "one set by somebody let manage logins is not said to be");
+		auth.by_grant = 0;
+		CHECK(said("get login-password login:nobody", "ok none\n") && said("get login-password", "malformed get login-password PRINCIPAL\n"),
+		      "one who has none is said to have one");
+		CHECK(said("remove login-password login:mark", "ok\n") && said("get login-password login:mark", "ok none\n"),
+		      "a password was not removed");
 		fzn_node_auth_password_mark(&auth, "login:mark", c);
 		CHECK(strcmp(b, c) != 0 && c[0], "a password removed leaves its mark");
 		CHECK(said("remove login network login:mark", "ok\n"), "a login was not removed");

@@ -317,6 +317,12 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
 	      out);
+	fputs("  visitor-let --name WHO [--value look|change|all]  (somebody who is not one of\n"
+	      "                 yours may log in here, to look at what the programs here\n"
+	      "                 configure, change it, or do everything; prints the code,\n"
+	      "                 name and new password to give them, and opens the door)\n"
+	      "  visitor-forbid --name WHO                  (and no longer)\n",
+	      out);
 	fputs("  visit-code                                 (what somebody needs, with a login\n"
 	      "                 of yours, to configure this machine from one that is not\n"
 	      "                 yours; no secret. The setting visit/audience opens the door,\n"
@@ -2972,35 +2978,17 @@ static int do_login_change(const cli_opts_t *o, int remove) {
 	return 0;
 }
 
-/* A PASSWORD NOBODY GUESSES (sec 1841), as the logins view makes one: a hundred
- * bits from the system in letters none of which reads as another. */
-static int secret_make(char *out, size_t cap) {
-	static const char LETTERS[] = "abcdefghijkmnpqrstuvwxyz23456789";
-	unsigned char drawn[20];
-	size_t n = 0;
-	FILE *f = fopen("/dev/urandom", "rb");
-	const int ok = f && fread(drawn, 1, sizeof drawn, f) == sizeof drawn;
-	if (f) fclose(f);
-	if (!ok || cap < 24) {
-		say("no randomness to make a password of\n");
-		return 0;
-	}
-	for (size_t i = 0; i < sizeof drawn; i++) {
-		if (i && i % 5 == 0) out[n++] = '-';
-		out[n++] = LETTERS[drawn[i] & 31];
-	}
-	out[n] = '\0';
-	memset(drawn, 0, sizeof drawn);
-	return 1;
-}
-
 static int do_login_password(const cli_opts_t *o, int try_it) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who], password[130],
 	     why[FZN_RPC_LOGIN_WHY_MAX + 1] = "";
 	int admit = 0;
 	if (!login_who(o, who, sizeof who)) return 1;
 	const int make = !try_it && o->value && strcmp(o->value, "new") == 0;
-	if (make ? !secret_make(password, sizeof password) : !secret_read("password: ", password, sizeof password)) return 1;
+	if (make && !fzn_rpc_password_make(password)) {
+		say("no randomness to make a password of\n");
+		return 1;
+	}
+	if (!make && !secret_read("password: ", password, sizeof password)) return 1;
 	const int rc = try_it ? fzn_rpc_login_ask(&g_call, login_audience(o), who, password, &admit, why, sizeof why)
 	                      : fzn_rpc_login_password(&g_call, who, password);
 	if (make && rc == FZN_RPC_OK) printf("%s\n", password);
@@ -6237,6 +6225,55 @@ static int do_visitor_out(const cli_opts_t *o) {
 	return 0;
 }
 
+#define SUBJECTS_MAX 64
+
+/* SOMEBODY LET IN, in one act (sec 1847): what to give them is what it prints. */
+static int do_visitor_let(const cli_opts_t *o) {
+	static const char *const LEVELS[] = {"nothing", "look", "change", "all"};
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who], code[FZN_RPC_VISIT_CODE_MAX + 1];
+	fzn_rpc_door_subject_t subjects[SUBJECTS_MAX];
+	fzn_rpc_let_t told;
+	size_t n = 0;
+	int level = o->value ? -1 : FZN_RPC_LET_LOOK;
+	if (!login_who(o, who, sizeof who)) return 1;
+	for (int i = 0; o->value && i < 4; i++)
+		if (!strcmp(o->value, LEVELS[i])) level = i;
+	if (level < 0) {
+		say("--value is look, change, all or nothing: what they may do with the programs here\n");
+		return 1;
+	}
+	int rc = fzn_rpc_door_subjects(&g_call, subjects, SUBJECTS_MAX, &n);
+	if (rc == FZN_RPC_OK) rc = fzn_rpc_visitor_let(&g_call, who, level, subjects, n, &told);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (told.opened) say("the door is open: people with a login for %s may now configure this machine\n", told.audience);
+	fzn_rpc_tty_escape(who + (strncmp(who, "login:", 6) == 0 ? 6 : 0), strlen(who + (strncmp(who, "login:", 6) == 0 ? 6 : 0)),
+	                   safe, sizeof safe);
+	rc = fzn_rpc_visit_code(&g_call, code, sizeof code);
+	if (rc == FZN_RPC_OK) printf("code\t%s\n", code);
+	printf("name\t%s\n", safe);
+	if (told.password[0]) printf("password\t%s\n", told.password);
+	memset(told.password, 0, sizeof told.password);
+	if (told.password_state == FZN_RPC_PASSWORD_SHORT || told.password_state == FZN_RPC_PASSWORD_MANAGED)
+		say("%s's password lets nobody in here, being %s: login-password --name %s --value new\n"
+		    "makes another, which everything else they log in to then asks for too\n",
+		    safe, told.password_state == FZN_RPC_PASSWORD_SHORT ? "under 15 characters" : "set by somebody only let manage logins",
+		    safe);
+	else if (!strncmp(who, "login:", 6) && !told.password[0]) say("the password is the one they have\n");
+	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+}
+
+static int do_visitor_forbid(const cli_opts_t *o) {
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+	fzn_rpc_door_subject_t subjects[SUBJECTS_MAX];
+	size_t n = 0;
+	if (!login_who(o, who, sizeof who)) return 1;
+	int rc = fzn_rpc_door_subjects(&g_call, subjects, SUBJECTS_MAX, &n);
+	if (rc == FZN_RPC_OK) rc = fzn_rpc_visitor_forbid(&g_call, who, subjects, n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("no longer let in\n");
+	return 0;
+}
+
 static fzn_rpc_visit_t g_visits[64];
 
 static const char *visit_state(const fzn_rpc_visit_t *v) {
@@ -6481,6 +6518,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "visit") == 0) return do_visit(o);
 	if (strcmp(cmd, "visit-list") == 0) return do_visit_list();
 	if (strcmp(cmd, "visit-leave") == 0) return do_visit_leave(o);
+	if (strcmp(cmd, "visitor-let") == 0) return do_visitor_let(o);
+	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
 	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();
 	if (strcmp(cmd, "visited-name") == 0) return do_visited_name(o);
 	if (strcmp(cmd, "visited-forget") == 0) return do_visited_forget(o);

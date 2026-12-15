@@ -45,8 +45,11 @@ public:
 	~fzn_visitors_view() override;
 
 	/* GRANT `subject`, a program's procedure, as `label` names it to a person:
-	 * "your arrays", "its network". Said once, before the first refresh. */
+	 * "your arrays", "its network". Said once, before the first refresh. A program
+	 * that answers by several names them all, as one of them alone is of no use:
+	 * a level is given of every one (sec 1847). */
 	void offer(const QString &subject, const QString &label);
+	void offer(const QStringList &subjects, const QString &label);
 
 	/* Read everything afresh. Whether the node answered. */
 	bool refresh();
@@ -61,6 +64,12 @@ public:
 	/* With a program offered: row `row` of the logins given `level`, 0 nothing, 1
 	 * a look at it, 2 changes to it, 3 everything on the machine. */
 	bool allow(int row, int level);
+	/* SOMEBODY LET IN BY NAME, sec 1847: their login made, a look at the program
+	 * offered given, and a password if they have none. What to give them is
+	 * `given`, which its button copies: shown until the next is let in, and kept
+	 * nowhere. */
+	bool let_in(const QString &name);
+	QString given() const;
 	/* A CONTACT LET IN, by their own key and with no password: row `row` of the
 	 * contacts offered, those without a login here yet. */
 	bool let_contact(int row);
@@ -80,6 +89,7 @@ public:
 private:
 	bool fail();
 	QString named(const QString &principal) const;
+	bool level_set(const QString &principal, int level);
 
 	struct fzn_gui_rpc *m_rpc;
 	QCheckBox *m_open;
@@ -92,7 +102,12 @@ private:
 	QLabel *m_who_label;
 	QListWidget *m_logins;
 	QComboBox *m_level;
-	QString m_subject, m_label;
+	QStringList m_subjects;
+	QString m_label;
+	QLineEdit *m_new;
+	QPushButton *m_let, *m_give;
+	QLabel *m_given;
+	QString m_for_them;
 	QComboBox *m_contacts;
 	QHash<QString, QString> m_names; /* contacts', by their principal */
 	QLabel *m_in_label;
