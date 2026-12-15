@@ -61,9 +61,15 @@ size_t fzn_node_auth_question_write(const fzn_node_auth_question_t *q, uint8_t *
 			err = fzn_login_wire_question_build_certificate(body, sizeof(body), audience, a_len, proof, n,
 			                                                &b);
 	}
-	if (err == SITU_OK)
+	if (err == SITU_OK && q->guesser) {
+		err = fzn_login_wire_asked_by_build(proof, sizeof(proof), q->guesser, body, b, &n);
+		if (err == SITU_OK)
+			err = fzn_login_wire_message_build_asked_by(out, cap > UINT32_MAX ? UINT32_MAX : (uint32_t)cap,
+			                                            proof, n, &wrote);
+	} else if (err == SITU_OK) {
 		err = fzn_login_wire_message_build_question(out, cap > UINT32_MAX ? UINT32_MAX : (uint32_t)cap, body,
 		                                            b, &wrote);
+	}
 	fzn_wipe(proof, sizeof(proof));
 	fzn_wipe(body, sizeof(body));
 	return err == SITU_OK ? wrote : 0u;
@@ -89,7 +95,7 @@ int fzn_node_auth_question_read(const uint8_t *in, size_t len, fzn_node_auth_ask
 {
 	uint8_t copy[QUESTION_MAX];
 	situ_msg_t m;
-	situ_view_t v, q, p;
+	situ_view_t v, q, p, by;
 	const uint8_t *credential = NULL;
 	size_t n = 0;
 	int ok = 0;
@@ -97,9 +103,19 @@ int fzn_node_auth_question_read(const uint8_t *in, size_t len, fzn_node_auth_ask
 	if (!a)
 		return 0;
 	memset(a, 0, sizeof(*a));
-	if (!message(in, len, copy, &m, &v) || fzn_login_wire_message_op_get(v) != FZN_LOGIN_WIRE_OP_QUESTION
-	    || fzn_login_wire_message_body_question_view(v, &q) != SITU_OK
-	    || !word_kept(a->audience, FZN_AUTH_AUDIENCE_MAX, fzn_login_wire_question_audience_ptr(q),
+	if (!message(in, len, copy, &m, &v))
+		goto done;
+	if (fzn_login_wire_message_op_get(v) == FZN_LOGIN_WIRE_OP_ASKED_BY) {
+		if (fzn_login_wire_message_body_asked_by_view(v, &by) != SITU_OK
+		    || fzn_login_wire_asked_by_question_view(by, &q) != SITU_OK)
+			goto done;
+		memcpy(a->guesser, fzn_login_wire_asked_by_guesser_ptr(by), sizeof(a->guesser));
+		a->q.guesser = a->guesser;
+	} else if (fzn_login_wire_message_op_get(v) != FZN_LOGIN_WIRE_OP_QUESTION
+	           || fzn_login_wire_message_body_question_view(v, &q) != SITU_OK) {
+		goto done;
+	}
+	if ( !word_kept(a->audience, FZN_AUTH_AUDIENCE_MAX, fzn_login_wire_question_audience_ptr(q),
 	                  fzn_login_wire_question_audience_len_get(q)))
 		goto done;
 	a->q.audience = a->audience;

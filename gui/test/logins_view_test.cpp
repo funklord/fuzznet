@@ -277,6 +277,20 @@ int main(int argc, char **argv)
 	silent = 1;
 	CHECK(!v.refresh() && !v.status().isEmpty(), "a silent node was not said");
 
+	/* A PASSWORD MADE, sec 1841: shown, another each time, and long enough for a
+	 * machine's door. */
+	{
+		auto *field = v.findChildren<QLineEdit *>().isEmpty() ? nullptr : [&v]() -> QLineEdit * {
+			for (QLineEdit *e : v.findChildren<QLineEdit *>())
+				if (e->accessibleName() == QStringLiteral("Password"))
+					return e;
+			return nullptr;
+		}();
+		const QString one = v.make_password(), two = v.make_password();
+
+		CHECK(one.size() == 23 && one != two && field && field->text() == two && field->echoMode() == QLineEdit::Normal,
+		      "a password made is not shown, or is the last one again");
+	}
 	if (failures) {
 		fprintf(stderr, "logins_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

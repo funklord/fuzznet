@@ -28,6 +28,7 @@ typedef enum fzn_login_wire_op {
 	FZN_LOGIN_WIRE_OP_ADMIT = 2,
 	FZN_LOGIN_WIRE_OP_REFUSE = 3,
 	FZN_LOGIN_WIRE_OP_BUSY = 4,
+	FZN_LOGIN_WIRE_OP_ASKED_BY = 5,
 } fzn_login_wire_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -39,6 +40,7 @@ static inline int fzn_login_wire_op_is_known(fzn_login_wire_op_t value)
 	case FZN_LOGIN_WIRE_OP_ADMIT:
 	case FZN_LOGIN_WIRE_OP_REFUSE:
 	case FZN_LOGIN_WIRE_OP_BUSY:
+	case FZN_LOGIN_WIRE_OP_ASKED_BY:
 		return 1;
 	default:
 		return 0;
@@ -1984,6 +1986,191 @@ situ_err_t fzn_login_wire_busy_validate(situ_view_t view);
 situ_err_t fzn_login_wire_busy_check(situ_view_t view, uint32_t *which);
 #define FZN_LOGIN_WIRE_BUSY_SECONDS_CHECK 0u
 
+/* ---- struct asked_by ---- */
+
+#define FZN_LOGIN_WIRE_ASKED_BY_SIZE_MIN   41u
+#define FZN_LOGIN_WIRE_ASKED_BY_SIZE_MAX   304u
+
+/* INVALIDATION: nothing invalidates a asked_by view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_login_wire_asked_by_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LOGIN_WIRE_ASKED_BY_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** asked_by.guesser : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LOGIN_WIRE_ASKED_BY_GUESSER_COUNT 32u
+static inline uint8_t *fzn_login_wire_asked_by_guesser_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/* asked_by.question : question  at AbsoluteStatic(0x20)
+ * size=Bounded(9, 272) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+/** How many bytes `question` occupies, measured at an
+ * offset the caller already knows. Summing these forward is
+ * what keeps an offset chain linear.
+ */
+static inline uint32_t fzn_login_wire_asked_by_question_extent_from(situ_view_t view, uint32_t base)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, base, situ_remaining_u32(view.limit, base), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_login_wire_question_extent(whole);
+}
+
+/** How many bytes `question` occupies here. The
+ * member after it starts at the end of this, and that was a
+ * constant zero until `question` stopped having one size --
+ * so the next member was placed on top of this one.
+ */
+static inline uint32_t fzn_login_wire_asked_by_question_extent(situ_view_t view)
+{
+	return fzn_login_wire_asked_by_question_extent_from(view, 32u);
+}
+
+/** `question` has no one size, so its extent is read
+ * from the bytes. The sub-view is taken twice: once over what
+ * is left, to give the extent function something to measure,
+ * and once at the size it reports.
+ */
+static inline situ_err_t fzn_login_wire_asked_by_question_view(situ_view_t view, situ_view_t *out)
+{
+	const uint32_t base = 32u;
+	situ_view_t whole;
+	situ_err_t  e;
+
+	e = situ_view_sub(view, base, situ_remaining_u32(view.limit, base), &whole);
+	if (e != SITU_OK) {
+		return e;
+	}
+	const uint32_t size = fzn_login_wire_question_extent(whole);
+	if (size < 9u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, base, size, out);
+}
+
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_AUDIENCE_LEN_VALUE_MAX 16u
+
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_PASSWORD_PRINCIPAL_LEN_VALUE_MIN 3u
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_PASSWORD_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_PASSWORD_PASSWORD_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_PASSWORD_PASSWORD_LEN_VALUE_MAX 128u
+
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_PRINCIPAL_LEN_VALUE_MIN 3u
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_FORM_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_FORM_LEN_VALUE_MAX 9u
+
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_CHALLENGE_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_CHALLENGE_LEN_VALUE_MAX 64u
+
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_ANSWER_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_BY_CHALLENGE_ANSWER_LEN_VALUE_MAX 64u
+
+/** How many bytes one `asked_by` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_login_wire_asked_by_extent(situ_view_t view)
+{
+	uint8_t padded[41];
+
+	if (!situ_in_bounds(view, 0u, 41u)) {
+		view = situ_view_padded(view, padded, 41u);
+	}
+
+	uint32_t extent = 32u;
+	extent = situ_add_sat_u32(extent, (fzn_login_wire_asked_by_question_extent(view)));
+	return extent;
+}
+
+/** How many bytes a whole `asked_by` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_login_wire_asked_by_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 34u;
+	uint32_t pos = 32u;
+
+	(void)data;
+
+	/* asked_by.question: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	if (at < UINT32_MAX) {
+		at -= 2u; /* its own length goes in below */
+	}
+
+	/* asked_by.question: a nested `question` frames itself.
+	 * Its EXTENT shrinks when the bytes run out, so adding that
+	 * reported a complete message; this asks the same question
+	 * one level down, as `validate` does (26.684). */
+	{
+		uint32_t   part = 0u;
+		situ_err_t e;
+
+		e = fzn_login_wire_question_required(data + pos,
+		                situ_remaining_u32(have, pos), &part);
+		if (e != SITU_OK) {
+			*need = situ_need_u32(at, part);
+			return SITU_ERR_TRUNCATED;
+		}
+		at = situ_need_u32(at, part);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_login_wire_asked_by_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_login_wire_asked_by_check(situ_view_t view, uint32_t *which);
+#define FZN_LOGIN_WIRE_ASKED_BY_QUESTION_CHECK 0u
+
 /* ---- struct message ---- */
 
 #define FZN_LOGIN_WIRE_MESSAGE_SIZE_MIN   10u
@@ -2028,7 +2215,7 @@ static inline fzn_login_wire_op_t fzn_login_wire_message_op_get(situ_view_t view
 /* message.body : variant  at AbsoluteStatic(0x01)
  * size=Bounded(9, 356) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/* `body` is a variant: exactly one of `question`, `admit`, `refuse`, `busy` is
+/* `body` is a variant: exactly one of `question`, `admit`, `refuse`, `busy`, `asked_by` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded. */
@@ -2188,6 +2375,62 @@ static inline situ_err_t fzn_login_wire_message_body_busy_view(situ_view_t view,
 
 #define FZN_LOGIN_WIRE_MESSAGE_BODY_BUSY_SECONDS_VALUE_MIN 1u
 
+/* message.body.asked_by, present when the discriminant selects `op.asked_by`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `asked_by` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_login_wire_message_body_asked_by_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(1u, view.limit), situ_remaining_u32(view.limit, 1u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_login_wire_asked_by_extent(whole);
+}
+static inline situ_err_t fzn_login_wire_message_body_asked_by_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_login_wire_message_op_get(view) != 5u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 1u, situ_remaining_u32(view.limit, 1u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_login_wire_asked_by_extent(whole);
+	if (size < 41u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 1u, size, out);
+}
+
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_AUDIENCE_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_AUDIENCE_LEN_VALUE_MAX 16u
+
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_PASSWORD_PRINCIPAL_LEN_VALUE_MIN 3u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_PASSWORD_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_PASSWORD_PASSWORD_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_PASSWORD_PASSWORD_LEN_VALUE_MAX 128u
+
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_PRINCIPAL_LEN_VALUE_MIN 3u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_PRINCIPAL_LEN_VALUE_MAX 113u
+
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_FORM_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_FORM_LEN_VALUE_MAX 9u
+
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_CHALLENGE_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_CHALLENGE_LEN_VALUE_MAX 64u
+
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_ANSWER_LEN_VALUE_MIN 1u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_QUESTION_BY_CHALLENGE_ANSWER_LEN_VALUE_MAX 64u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -2253,6 +2496,13 @@ static inline situ_err_t fzn_login_wire_message_required(const uint8_t *data, ui
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_login_wire_message_op_get(view) == 5u) {
+			e = fzn_login_wire_asked_by_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -2293,6 +2543,7 @@ situ_err_t fzn_login_wire_message_check(situ_view_t view, uint32_t *which);
 #define FZN_LOGIN_WIRE_MESSAGE_BODY_ADMIT_CHECK 3u
 #define FZN_LOGIN_WIRE_MESSAGE_BODY_REFUSE_CHECK 4u
 #define FZN_LOGIN_WIRE_MESSAGE_BODY_BUSY_CHECK 5u
+#define FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_CHECK 6u
 
 #ifdef __cplusplus
 }

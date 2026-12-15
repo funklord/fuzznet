@@ -27,28 +27,31 @@ enum answer : u8 unknown=error
 enum way : u8 unknown=error
   line=1 reply=2
 
-struct door size=152..167
+struct door size=168..183
   @0x0000   1         u8         kind  must_eq=2
   @0x0001   1         u8         version  must_eq=1
   @0x0002   16        u8         nonce  big
   @0x0012   32        u8         host  big
   @0x0032   32        u8         door_key  big
-  @0x0052   4         u32        for_s  big min=1
-  @0x0056   1         u8         audience_len  min=1 max=16
-  @0x0057   1..16     u8         audience  sized-by=audience_len
+  @0x0052   16        u8         cookie  big
+  @0x0062   4         u32        for_s  big min=1
+  @0x0066   1         u8         audience_len  min=1 max=16
+  @0x0067   1..16     u8         audience  sized-by=audience_len
   ~         64        u8         signature  big
 
-struct enter size=89..326
+struct enter size=74..548
   @0x0000   1         u8         kind  must_eq=3
   @0x0001   1         u8         version  must_eq=1
   @0x0002   16        u8         nonce  big
   @0x0012   32        u8         reply_key  big
-  @0x0032   1         method     method
-  @0x0033   1         u8         principal_len  min=3 max=113
-  @0x0034   3..113    u8         principal  big sized-by=principal_len
+  @0x0032   16        u8         cookie  big
+  @0x0042   1         method     method
+  @0x0043   1         u8         principal_len  min=3 max=113
+  @0x0044   3..113    u8         principal  big sized-by=principal_len
   ~         1         u8         credential_len  min=1 max=128
   ~         1..128    u8         credential  sized-by=credential_len
-  ~         32        u8         pad  big
+  ~         1         u8         pad_len  max=237
+  ~         0..237    u8         pad  sized-by=pad_len
 
 struct entered size=71
   @0x0000   1         u8         kind  must_eq=4
@@ -61,16 +64,22 @@ struct entered size=71
   @0x003f   4         u32        idle_s  big
   @0x0043   4         u32        life_s  big
 
-struct hello size=178
+struct hello size=194
   @0x0000   1         u8         kind  must_eq=1
   @0x0001   1         u8         version  must_eq=1
   @0x0002   16        u8         nonce  big
   @0x0012   32        u8         reply_key  big
-  @0x0032   128       u8         pad  big
+  @0x0032   144       u8         pad  big
 
-struct said size=15
+struct outside size=18
+  @0x0000   1         u8         mark  must_eq=246
+  @0x0001   1         u8         version  must_eq=1
+  @0x0002   16        u8         proof  big
+
+struct said size=19
   @0x0000   1         u8         mark  must_eq=247
   @0x0001   1         u8         version  must_eq=1
   @0x0002   1         way        way
   @0x0003   8         u64        handle  big
   @0x000b   4         u32        number  big min=1
+  @0x000f   4         u32        at_ms  big

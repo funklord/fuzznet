@@ -580,6 +580,49 @@ situ_err_t fzn_login_wire_busy_validate(situ_view_t view)
 	return fzn_login_wire_busy_check(view, NULL);
 }
 
+situ_err_t fzn_login_wire_asked_by_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LOGIN_WIRE_ASKED_BY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* asked_by.question : question -- its own constraints */
+	{
+		situ_view_t nested;
+		situ_err_t err = fzn_login_wire_asked_by_question_view(view, &nested);
+
+		if (err != SITU_OK) {
+			*which = FZN_LOGIN_WIRE_ASKED_BY_QUESTION_CHECK;
+			return err;
+		}
+		err = fzn_login_wire_question_validate(nested);
+		if (err != SITU_OK) {
+			*which = FZN_LOGIN_WIRE_ASKED_BY_QUESTION_CHECK;
+			return err;
+		}
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_login_wire_asked_by_validate(situ_view_t view)
+{
+	return fzn_login_wire_asked_by_check(view, NULL);
+}
+
 situ_err_t fzn_login_wire_message_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -607,12 +650,12 @@ situ_err_t fzn_login_wire_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 1u) < ((fzn_login_wire_message_op_get(view) == 1u ? (fzn_login_wire_message_body_question_extent(view)) : (fzn_login_wire_message_op_get(view) == 2u ? (fzn_login_wire_message_body_admit_extent(view)) : (fzn_login_wire_message_op_get(view) == 3u ? (fzn_login_wire_message_body_refuse_extent(view)) : (fzn_login_wire_message_op_get(view) == 4u ? 34u : 0u)))))) {
+	if (situ_remaining_u32(view.limit, 1u) < ((fzn_login_wire_message_op_get(view) == 1u ? (fzn_login_wire_message_body_question_extent(view)) : (fzn_login_wire_message_op_get(view) == 2u ? (fzn_login_wire_message_body_admit_extent(view)) : (fzn_login_wire_message_op_get(view) == 3u ? (fzn_login_wire_message_body_refuse_extent(view)) : (fzn_login_wire_message_op_get(view) == 4u ? 34u : (fzn_login_wire_message_op_get(view) == 5u ? (fzn_login_wire_message_body_asked_by_extent(view)) : 0u))))))) {
 		*which = FZN_LOGIN_WIRE_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.question, op.admit, op.refuse, op.busy, and `default: error` for the rest. */
-	if (fzn_login_wire_message_op_get(view) != 1u && fzn_login_wire_message_op_get(view) != 2u && fzn_login_wire_message_op_get(view) != 3u && fzn_login_wire_message_op_get(view) != 4u) {
+	/* message.body: an arm for op.question, op.admit, op.refuse, op.busy, op.asked_by, and `default: error` for the rest. */
+	if (fzn_login_wire_message_op_get(view) != 1u && fzn_login_wire_message_op_get(view) != 2u && fzn_login_wire_message_op_get(view) != 3u && fzn_login_wire_message_op_get(view) != 4u && fzn_login_wire_message_op_get(view) != 5u) {
 		*which = FZN_LOGIN_WIRE_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -686,6 +729,25 @@ situ_err_t fzn_login_wire_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_LOGIN_WIRE_MESSAGE_BODY_BUSY_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.asked_by: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_login_wire_message_op_get(view) != 5u) ? fzn_login_wire_message_body_asked_by_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_login_wire_asked_by_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_LOGIN_WIRE_MESSAGE_BODY_ASKED_BY_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

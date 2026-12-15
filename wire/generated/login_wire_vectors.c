@@ -295,6 +295,29 @@ static void test_message_busy_three(void **state)
 	situ_check_bytes(buf, vector_message_busy_three, sizeof(buf));
 }
 
+/* message / question_asked_by */
+static const uint8_t vector_message_question_asked_by[55u] = {
+	0x05, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x07, 0x6E, 0x65, 0x74, 0x77, 0x6F, 0x72, 0x6B, 0x01, 0x08, 0x6C, 0x6F, 0x67, 0x69, 0x6E, 0x3A, 0x61, 0x6C, 0x03, 0x70, 0x20, 0x77,
+};
+
+static void test_message_question_asked_by(void **state)
+{
+	uint8_t     buf[55u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_question_asked_by, sizeof(buf));
+	situ_msg_init(&msg, buf, 55u);
+	situ_check_eq(fzn_login_wire_message_view(&msg, 0, 55u, &view), SITU_OK);
+	situ_check_eq(fzn_login_wire_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_login_wire_message_op_set(&msg, view, fzn_login_wire_message_op_get(view));
+	situ_check_bytes(buf, vector_message_question_asked_by, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -306,6 +329,7 @@ int main(void)
 		situ_check_case(test_message_admit_proof),
 		situ_check_case(test_message_refuse_wrong),
 		situ_check_case(test_message_busy_three),
+		situ_check_case(test_message_question_asked_by),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

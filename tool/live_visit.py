@@ -7,7 +7,8 @@ holds a login at H and no key H knows.
     b  a door, and a wrong password and a name nobody has are refused in the
        same words; the right one is in. The password is in no log
     c  in, V may do nothing; granted `hostup` to read it lists and does not
-       change; an admin by name, it changes H's settings, and H says who did
+       change; an admin by name, it changes H's settings, and H says who did.
+       Granted `login`, it keeps the wifi's guests and nobody who may come in here
     d  the command line at both ends: the code, logging in with a password from
        a pipe, `--at` by H's key and address, who is in, and putting them out
     e  put out by H, V's next line says the visit is over, and V forgets it;
@@ -18,6 +19,7 @@ holds a login at H and no key H knows.
        wait
     i  V's person as themselves, by their key: refused, then let in once H
        keeps a login for that key, and out when it is gone
+    j  1500 pieces of junk a second sent to H's door, and V still comes in
     h  the door shut, whoever was in is out
 
 BOUNDED FROM INSIDE: one deadline, each daemon in its own process group.
@@ -25,10 +27,12 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import random
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -39,7 +43,8 @@ import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 280.0
 
-PASSWORD = "correct%20horse"
+PASSWORD = "correct%20horse%20battery"
+WRONG = "wrong%20horse%20battery"
 
 
 def main(argv):
@@ -152,7 +157,10 @@ def main(argv):
 					raise failed("b: a stranger was answered %r" % stranger.recv(2000)[:16])
 				except socket.timeout:
 					pass
-			words = {enter(password="wrong"), enter("login:nobody"), enter("login:bo")}
+			got = once("v", "add visit %s login:al short%%20horse" % code)
+			if not got.startswith("malformed a machine's door takes no password under 15"):
+				raise failed("b: a short password was answered %r" % got)
+			words = {enter(password=WRONG), enter("login:nobody"), enter("login:bo")}
 			if words != {"refused"}:
 				raise failed("b: refusals tell one from another: %r" % words)
 			got = enter()
@@ -178,8 +186,20 @@ def main(argv):
 			got = at("set setting host host/idle-off 600")
 			if not got.startswith("ok ok") or not h("get setting host host/idle-off").endswith(" 600"):
 				raise failed("c: an admin's setting was answered %r, and H reads %r" % (got, h("get setting host host/idle-off", "")))
-			if "malformed" not in at("rrpc line here"):
-				raise failed("c: a call in a visit's line was run")
+			if "denied" not in at("rrpc line here"):
+				raise failed("c: a call of fuzznet's own in a visit's line was run")
+			# A GRANT ON `login` IS THE WIFI'S GUESTS, and no way to an admin's password.
+			h("set setting host visit/admin login:zed")
+			h("set setting host visit/permit/login login:al=rw")
+			h("set login config login:zed")
+			for line in ("set login-password login:zed " + PASSWORD, "set login config login:new",
+			             "remove login config login:zed", "remove login-password login:zed"):
+				if "denied" not in at(line):
+					raise failed("c: V, granted login, was let %r" % line)
+			if not at("set login network login:guest").startswith("ok ok") \
+			   or not at("set login-password login:guest " + PASSWORD).startswith("ok ok"):
+				raise failed("c: V, granted login, could not keep a guest of the wifi's")
+			h("set setting host visit/admin login:zed%20login:al")
 			print("livecheck: c: nothing, then what is granted, then everything, as H's settings say")
 
 			def cli(who, *args, pipe=""):
@@ -200,12 +220,18 @@ def main(argv):
 						return rc, got
 					time.sleep(1.0)
 
-			rc, got = visited("wrong\n")
+			rc, got = visited("wrong horse battery\n")
 			if rc != 2 or "not let in" not in got:
 				raise failed("d: a wrong password at the command line gave %d %r" % (rc, got))
-			rc, got = visited("correct horse\n")
+			rc, got = visited("correct horse battery\n")
 			if rc or got != "in at %s\n" % key:
 				raise failed("d: visit gave %d %r" % (rc, got))
+			rc, made = cli("h", "login-password", "--name", "al", "--value", "new")
+			if rc or len(made.strip()) != 23 or visited(made)[0] != 0:
+				raise failed("d: a password made was %d %r, and did not let V in" % (rc, made))
+			h("set login-password login:al " + PASSWORD)
+			if visited("correct horse battery\n")[0] != 0:
+				raise failed("d: the old password set again did not let V in")
 			for by in (key, "127.0.0.1", "127.0.0.1:" + port["h"]):
 				rc, got = cli("v", "hostup-hold", "--at", by, "--host", "self", "--name", "by" + str(len(by)), "--seconds", "60")
 				if rc or "by" + str(len(by)) not in h("list hostup"):
@@ -261,7 +287,7 @@ def main(argv):
 			time.sleep(0.5)
 			if "login:al" in h("list visitor"):
 				raise failed("g: V left and H still has %r" % h("list visitor"))
-			got = [attempt(password="wrong") for _ in range(12)]
+			got = [attempt(password=WRONG) for _ in range(12)]
 			if not any(g.startswith("busy:") for g in got) or got[0] != "refused":
 				raise failed("g: twelve tries in a row gave %r" % got)
 			print("livecheck: g: left, V is forgotten at once; tries without a pause are told to wait")
@@ -294,13 +320,35 @@ def main(argv):
 				if time.monotonic() > end:
 					raise failed("h: V never came in after waiting: %r" % enter())
 				time.sleep(2.0)
+			# j: JUNK AT THE DOOR, what any stranger can send: 1500 a second, each
+			# with a box's first bytes, for as long as somebody takes to come in.
+			stop = threading.Event()
+
+			def flood():
+				with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+					while not stop.is_set():
+						for _ in range(150):
+							s.sendto(bytes([random.choice((0xFB, 0xF6)), 1]) + os.urandom(200), ("127.0.0.1", int(port["h"])))
+						time.sleep(0.1)
+
+			flooding = threading.Thread(target=flood, daemon=True)
+			flooding.start()
+			time.sleep(4.0)
+			got = enter()
+			ran = at("list hostup")
+			stop.set()
+			flooding.join(timeout=5)
+			if got != "in" or not ran.startswith("ok ok"):
+				raise failed("j: with 1500 pieces of junk a second at the door, V got %r and %r" % (got, ran))
+			print("livecheck: j: 1500 pieces of junk a second at the door, and V comes in")
+
 			h("remove setting host visit/audience")
 			got = at("list hostup")
 			if not got.startswith("error"):
 				raise failed("h: the door shut, V was answered %r" % got)
 			h("set setting host visit/audience config")
-			if "login:al" in h("list visitor"):
-				raise failed("h: the door shut and opened, V is still in")
+			if "login:" in h("list visitor"):
+				raise failed("h: the door shut and opened, somebody is still in: %r" % h("list visitor"))
 			print("livecheck: h: the door shut, whoever was in is out")
 
 			logs = first + started["h"].log() + started["v"].log()

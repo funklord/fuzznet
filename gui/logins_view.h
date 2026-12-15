@@ -53,6 +53,9 @@ public:
 	void choose(int row);
 	void fill(const QString &who, const QString &attributes, const QString &password);
 	bool save();
+	/* A PASSWORD MADE, sec 1841, into its field and shown, to be written down or
+	 * told: twenty letters and digits drawn by the system, which nobody guesses. */
+	QString make_password();
 	bool remove();
 	/* Row `row` of the chosen login's devices, and taking it away. */
 	void choose_device(int row);
@@ -102,6 +105,7 @@ private:
 	QLineEdit *m_who;
 	QLineEdit *m_attributes;
 	QLineEdit *m_password;
+	QPushButton *m_make;
 	QPushButton *m_save;
 	QPushButton *m_remove;
 	QPushButton *m_try;

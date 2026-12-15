@@ -85,9 +85,9 @@ static inline int fzn_visit_wire_way_is_known(fzn_visit_wire_way_t value)
 
 /* ---- struct hello ---- */
 
-#define FZN_VISIT_WIRE_HELLO_SIZE_FIXED 178u
-#define FZN_VISIT_WIRE_HELLO_SIZE_MIN   178u
-#define FZN_VISIT_WIRE_HELLO_SIZE_MAX   178u
+#define FZN_VISIT_WIRE_HELLO_SIZE_FIXED 194u
+#define FZN_VISIT_WIRE_HELLO_SIZE_MIN   194u
+#define FZN_VISIT_WIRE_HELLO_SIZE_MAX   194u
 
 /* INVALIDATION: nothing invalidates a hello view.
  * Every member has a fixed size, so no write can move another.
@@ -157,9 +157,9 @@ static inline uint8_t *fzn_visit_wire_hello_reply_key_ptr(situ_view_t view)
 }
 
 /** hello.pad : u8  at AbsoluteStatic(0x32)
- * size=Fixed(128) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ * size=Fixed(144) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
  */
-#define FZN_VISIT_WIRE_HELLO_PAD_COUNT 128u
+#define FZN_VISIT_WIRE_HELLO_PAD_COUNT 144u
 static inline uint8_t *fzn_visit_wire_hello_pad_ptr(situ_view_t view)
 {
 	return situ_base(view) + 50u;
@@ -198,8 +198,8 @@ situ_err_t fzn_visit_wire_hello_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct door ---- */
 
-#define FZN_VISIT_WIRE_DOOR_SIZE_MIN   152u
-#define FZN_VISIT_WIRE_DOOR_SIZE_MAX   167u
+#define FZN_VISIT_WIRE_DOOR_SIZE_MIN   168u
+#define FZN_VISIT_WIRE_DOOR_SIZE_MAX   183u
 
 /* INVALIDATION: a door view, and every view derived from
  * it, is invalidated by writing `audience_len` -- those decide where the
@@ -290,50 +290,59 @@ static inline uint8_t *fzn_visit_wire_door_door_key_ptr(situ_view_t view)
 	return situ_base(view) + 50u;
 }
 
+/** door.cookie : u8  at AbsoluteStatic(0x52)
+ * size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_VISIT_WIRE_DOOR_COOKIE_COUNT 16u
+static inline uint8_t *fzn_visit_wire_door_cookie_ptr(situ_view_t view)
+{
+	return situ_base(view) + 82u;
+}
+
 #define FZN_VISIT_WIRE_DOOR_FOR_S_VALUE_MIN 1u
 
-/** door.for_s : u32  at AbsoluteStatic(0x52)
+/** door.for_s : u32  at AbsoluteStatic(0x62)
  * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
 static inline uint32_t fzn_visit_wire_door_for_s_get(situ_view_t view)
 {
-	return (uint32_t)(situ_get_be32(situ_base(view) + 82u));
+	return (uint32_t)(situ_get_be32(situ_base(view) + 98u));
 }
 static inline void fzn_visit_wire_door_for_s_set(situ_view_t view, uint32_t value)
 {
-	situ_put_be32(situ_base(view) + 82u, (uint32_t)value);
+	situ_put_be32(situ_base(view) + 98u, (uint32_t)value);
 }
 
 #define FZN_VISIT_WIRE_DOOR_AUDIENCE_LEN_VALUE_MIN 1u
 #define FZN_VISIT_WIRE_DOOR_AUDIENCE_LEN_VALUE_MAX 16u
 
-/** door.audience_len : u8  at AbsoluteStatic(0x56)
+/** door.audience_len : u8  at AbsoluteStatic(0x66)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint8_t fzn_visit_wire_door_audience_len_get(situ_view_t view)
 {
-	return (uint8_t)((uint8_t)(situ_base(view))[86u]);
+	return (uint8_t)((uint8_t)(situ_base(view))[102u]);
 }
 static inline uint8_t *fzn_visit_wire_door_audience_len_ptr(situ_view_t view)
 {
-	return (uint8_t *)(situ_base(view) + 86u);
+	return (uint8_t *)(situ_base(view) + 102u);
 }
 /* No plain setter: `audience_len` decides where later members
  * start, so writing it must invalidate outstanding views. Use
  * fzn_visit_wire_door_audience_len_set(),
  * which takes the message and bumps its generation. */
 
-/** door.audience : u8  at AbsoluteStatic(0x57)
+/** door.audience : u8  at AbsoluteStatic(0x67)
  * size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
  */
 static inline uint32_t fzn_visit_wire_door_audience_len(situ_view_t view)
 {
-	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[86u])),
-		situ_remaining_u32(view.limit, 87u));
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[102u])),
+		situ_remaining_u32(view.limit, 103u));
 }
 static inline uint8_t *fzn_visit_wire_door_audience_ptr(situ_view_t view)
 {
-	return situ_base(view) + 87u;
+	return situ_base(view) + 103u;
 }
 
 /* No setter: mutate is Shifting.
@@ -347,8 +356,8 @@ static inline uint8_t *fzn_visit_wire_door_audience_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_visit_wire_door_signature_offset(situ_view_t view)
 {
-	uint32_t offset = 87u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[86u]))), view.limit);
+	uint32_t offset = 103u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[102u]))), view.limit);
 
 	return offset;
 }
@@ -378,7 +387,7 @@ static inline uint8_t *fzn_visit_wire_door_signature_ptr(situ_view_t view)
  */
 static inline situ_err_t fzn_visit_wire_door_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 151u;
+	uint32_t at = 167u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -390,12 +399,12 @@ static inline situ_err_t fzn_visit_wire_door_required(const uint8_t *data, uint3
 
 	/* door.audience: reading its length means reading bytes that
 	 * have to be here first. */
-	if (have < 87u) {
+	if (have < 103u) {
 		*need = at;
 		return SITU_ERR_TRUNCATED;
 	}
 	{
-		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[86u]));
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[102u]));
 
 		at = situ_need_u32(at, len);
 	}
@@ -411,7 +420,7 @@ static inline situ_err_t fzn_visit_wire_door_required(const uint8_t *data, uint3
  */
 static inline void fzn_visit_wire_door_audience_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
 {
-	(situ_base(view))[86u] = (uint8_t)value;
+	(situ_base(view))[102u] = (uint8_t)value;
 	situ_msg_touch(msg);
 }
 
@@ -438,11 +447,11 @@ situ_err_t fzn_visit_wire_door_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct enter ---- */
 
-#define FZN_VISIT_WIRE_ENTER_SIZE_MIN   89u
-#define FZN_VISIT_WIRE_ENTER_SIZE_MAX   326u
+#define FZN_VISIT_WIRE_ENTER_SIZE_MIN   74u
+#define FZN_VISIT_WIRE_ENTER_SIZE_MAX   548u
 
 /* INVALIDATION: a enter view, and every view derived from
- * it, is invalidated by writing `credential_len`, `principal_len` -- those decide where the
+ * it, is invalidated by writing `credential_len`, `pad_len`, `principal_len` -- those decide where the
  * members after them start. Use the setters at the end of this
  * struct's section, which bump the message generation; a stale view
  * is then caught on use in a SITU_CHECKED build.
@@ -464,6 +473,8 @@ static inline situ_err_t fzn_visit_wire_enter_view(const situ_msg_t *msg, uint32
 
 	return situ_view_at(msg, offset, length, out);
 }
+static inline uint32_t fzn_visit_wire_enter_walked(situ_view_t view, uint32_t index);
+
 
 #define FZN_VISIT_WIRE_ENTER_KIND_VALUE_MIN 3u
 #define FZN_VISIT_WIRE_ENTER_KIND_VALUE_MAX 3u
@@ -521,48 +532,57 @@ static inline uint8_t *fzn_visit_wire_enter_reply_key_ptr(situ_view_t view)
 	return situ_base(view) + 18u;
 }
 
-/** enter.method : method  at AbsoluteStatic(0x32)
+/** enter.cookie : u8  at AbsoluteStatic(0x32)
+ * size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_VISIT_WIRE_ENTER_COOKIE_COUNT 16u
+static inline uint8_t *fzn_visit_wire_enter_cookie_ptr(situ_view_t view)
+{
+	return situ_base(view) + 50u;
+}
+
+/** enter.method : method  at AbsoluteStatic(0x42)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline fzn_visit_wire_method_t fzn_visit_wire_enter_method_get(situ_view_t view)
 {
-	return (fzn_visit_wire_method_t)((uint8_t)(situ_base(view))[50u]);
+	return (fzn_visit_wire_method_t)((uint8_t)(situ_base(view))[66u]);
 }
 static inline void fzn_visit_wire_enter_method_set(situ_view_t view, fzn_visit_wire_method_t value)
 {
-	(situ_base(view))[50u] = (uint8_t)value;
+	(situ_base(view))[66u] = (uint8_t)value;
 }
 
 #define FZN_VISIT_WIRE_ENTER_PRINCIPAL_LEN_VALUE_MIN 3u
 #define FZN_VISIT_WIRE_ENTER_PRINCIPAL_LEN_VALUE_MAX 113u
 
-/** enter.principal_len : u8  at AbsoluteStatic(0x33)
+/** enter.principal_len : u8  at AbsoluteStatic(0x43)
  * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint8_t fzn_visit_wire_enter_principal_len_get(situ_view_t view)
 {
-	return (uint8_t)((uint8_t)(situ_base(view))[51u]);
+	return (uint8_t)((uint8_t)(situ_base(view))[67u]);
 }
 static inline uint8_t *fzn_visit_wire_enter_principal_len_ptr(situ_view_t view)
 {
-	return (uint8_t *)(situ_base(view) + 51u);
+	return (uint8_t *)(situ_base(view) + 67u);
 }
 /* No plain setter: `principal_len` decides where later members
  * start, so writing it must invalidate outstanding views. Use
  * fzn_visit_wire_enter_principal_len_set(),
  * which takes the message and bumps its generation. */
 
-/** enter.principal : u8  at AbsoluteStatic(0x34)
+/** enter.principal : u8  at AbsoluteStatic(0x44)
  * size=Bounded(3, 113) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
  */
 static inline uint32_t fzn_visit_wire_enter_principal_len(situ_view_t view)
 {
-	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[51u])),
-		situ_remaining_u32(view.limit, 52u));
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[67u])),
+		situ_remaining_u32(view.limit, 68u));
 }
 static inline uint8_t *fzn_visit_wire_enter_principal_ptr(situ_view_t view)
 {
-	return situ_base(view) + 52u;
+	return situ_base(view) + 68u;
 }
 
 /* No setter: mutate is Shifting.
@@ -579,10 +599,7 @@ static inline uint8_t *fzn_visit_wire_enter_principal_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_visit_wire_enter_credential_len_offset(situ_view_t view)
 {
-	uint32_t offset = 52u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[51u]))), view.limit);
-
-	return offset;
+	return fzn_visit_wire_enter_walked(view, 0u);
 }
 /** Zero where the member does not fit the view: its offset is a sum of
  * lengths the message chose, so the frame is not known to hold it, and
@@ -592,6 +609,13 @@ static inline uint8_t fzn_visit_wire_enter_credential_len_get(situ_view_t view)
 {
 	return situ_in_bounds(view, fzn_visit_wire_enter_credential_len_offset(view), 1u)
 		? (uint8_t)((uint8_t)((situ_base(view) + fzn_visit_wire_enter_credential_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_visit_wire_enter_credential_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
 		: (uint8_t)0;
 }
 /** The returned pointer is invalidated by any write that changes
@@ -612,8 +636,8 @@ static inline uint8_t *fzn_visit_wire_enter_credential_len_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_visit_wire_enter_credential_offset(situ_view_t view)
 {
-	uint32_t offset = 52u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[51u]))), view.limit);
+	uint32_t offset = 68u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[67u]))), view.limit);
 	offset = situ_advance_u32(offset, (1u), view.limit);
 
 	return offset;
@@ -638,33 +662,95 @@ static inline uint8_t *fzn_visit_wire_enter_credential_ptr(situ_view_t view)
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+#define FZN_VISIT_WIRE_ENTER_PAD_LEN_VALUE_MAX 237u
+
+/** enter.pad_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_visit_wire_enter_pad_len_offset(situ_view_t view)
+{
+	return fzn_visit_wire_enter_walked(view, 1u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_visit_wire_enter_pad_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_visit_wire_enter_pad_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_visit_wire_enter_pad_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_visit_wire_enter_pad_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_visit_wire_enter_pad_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_visit_wire_enter_pad_len_offset(view));
+}
+/* No plain setter: `pad_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_visit_wire_enter_pad_len_set(),
+ * which takes the message and bumps its generation. */
+
 /** enter.pad : u8  at Dynamic
- * size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ * size=Bounded(0, 237) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
  */
 static inline uint32_t fzn_visit_wire_enter_pad_offset(situ_view_t view)
 {
-	uint32_t offset = 52u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[51u]))), view.limit);
+	uint32_t offset = 68u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[67u]))), view.limit);
 	offset = situ_advance_u32(offset, (1u), view.limit);
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_visit_wire_enter_credential_len_get(view)))), view.limit);
-	offset = situ_advance_u32(offset, (0u), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
 
 	return offset;
 }
-#define FZN_VISIT_WIRE_ENTER_PAD_COUNT 32u
-/* The returned pointer is invalidated by any write that changes
+static inline uint32_t fzn_visit_wire_enter_pad_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_visit_wire_enter_pad_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_visit_wire_enter_pad_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
  * the length of what precedes this field; see the INVALIDATION
- * note on this struct's view accessor. */
-/** NULL where the member does not fit the view: its offset is a sum
- * of lengths the message chose, so the frame is not known to hold
- * it. `validate` reports such a message as malformed (26.27).
+ * note on this struct's view accessor.
  */
 static inline uint8_t *fzn_visit_wire_enter_pad_ptr(situ_view_t view)
 {
-	return situ_in_bounds(view, fzn_visit_wire_enter_pad_offset(view), 32u)
-		? situ_base(view) + fzn_visit_wire_enter_pad_offset(view)
-		: NULL;
+	return situ_base(view) + fzn_visit_wire_enter_pad_offset(view);
 }
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+/** Where the fields `enter`'s lengths read are, in one pass.
+ */
+static inline uint32_t fzn_visit_wire_enter_walked(situ_view_t view, uint32_t index)
+{
+	uint32_t marks[2];
+	uint32_t at = 0u;
+
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	at = situ_advance_u32(at, 68u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[67u]))), view.limit);
+	marks[0] = at;
+	at = situ_advance_u32(at, 1u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_visit_wire_enter_credential_len_get_from(view, marks[0])))), view.limit);
+	marks[1] = at;
+	return marks[index];
+}
+
 
 /** How many bytes a whole `enter` needs, given `have` of them.
  *
@@ -677,8 +763,8 @@ static inline uint8_t *fzn_visit_wire_enter_pad_ptr(situ_view_t view)
  */
 static inline situ_err_t fzn_visit_wire_enter_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 85u;
-	uint32_t pos = 52u;
+	uint32_t at = 70u;
+	uint32_t pos = 68u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -690,12 +776,12 @@ static inline situ_err_t fzn_visit_wire_enter_required(const uint8_t *data, uint
 
 	/* enter.principal: reading its length means reading bytes that
 	 * have to be here first. */
-	if (have < 52u) {
+	if (have < 68u) {
 		*need = at;
 		return SITU_ERR_TRUNCATED;
 	}
 	{
-		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[51u]));
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[67u]));
 
 		at = situ_need_u32(at, len);
 		pos = situ_need_u32(pos, len);
@@ -710,6 +796,20 @@ static inline situ_err_t fzn_visit_wire_enter_required(const uint8_t *data, uint
 	}
 	{
 		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_visit_wire_enter_credential_len_get(view)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* enter.pad: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_visit_wire_enter_pad_len_get(view)));
 
 		at = situ_need_u32(at, len);
 	}
@@ -731,9 +831,17 @@ static inline void fzn_visit_wire_enter_credential_len_set(situ_msg_t *msg, situ
 	((situ_base(view) + fzn_visit_wire_enter_credential_len_offset(view)))[0u] = (uint8_t)value;
 	situ_msg_touch(msg);
 }
+static inline void fzn_visit_wire_enter_pad_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_visit_wire_enter_pad_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_visit_wire_enter_pad_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
 static inline void fzn_visit_wire_enter_principal_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
 {
-	(situ_base(view))[51u] = (uint8_t)value;
+	(situ_base(view))[67u] = (uint8_t)value;
 	situ_msg_touch(msg);
 }
 
@@ -758,7 +866,8 @@ situ_err_t fzn_visit_wire_enter_check(situ_view_t view, uint32_t *which);
 #define FZN_VISIT_WIRE_ENTER_PRINCIPAL_CHECK 4u
 #define FZN_VISIT_WIRE_ENTER_CREDENTIAL_LEN_CHECK 5u
 #define FZN_VISIT_WIRE_ENTER_CREDENTIAL_CHECK 6u
-#define FZN_VISIT_WIRE_ENTER_PAD_CHECK 7u
+#define FZN_VISIT_WIRE_ENTER_PAD_LEN_CHECK 7u
+#define FZN_VISIT_WIRE_ENTER_PAD_CHECK 8u
 
 /* ---- struct entered ---- */
 
@@ -925,11 +1034,106 @@ situ_err_t fzn_visit_wire_entered_check(situ_view_t view, uint32_t *which);
 #define FZN_VISIT_WIRE_ENTERED_VERSION_CHECK 1u
 #define FZN_VISIT_WIRE_ENTERED_ANSWER_CHECK 2u
 
+/* ---- struct outside ---- */
+
+#define FZN_VISIT_WIRE_OUTSIDE_SIZE_FIXED 18u
+#define FZN_VISIT_WIRE_OUTSIDE_SIZE_MIN   18u
+#define FZN_VISIT_WIRE_OUTSIDE_SIZE_MAX   18u
+
+/* INVALIDATION: nothing invalidates a outside view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_visit_wire_outside_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_VISIT_WIRE_OUTSIDE_SIZE_FIXED, out);
+}
+
+#define FZN_VISIT_WIRE_OUTSIDE_MARK_VALUE_MIN 246u
+#define FZN_VISIT_WIRE_OUTSIDE_MARK_VALUE_MAX 246u
+
+/** outside.mark : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_visit_wire_outside_mark_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_visit_wire_outside_mark_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_visit_wire_outside_mark_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_VISIT_WIRE_OUTSIDE_VERSION_VALUE_MIN 1u
+#define FZN_VISIT_WIRE_OUTSIDE_VERSION_VALUE_MAX 1u
+
+/** outside.version : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_visit_wire_outside_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_visit_wire_outside_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_visit_wire_outside_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** outside.proof : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_VISIT_WIRE_OUTSIDE_PROOF_COUNT 16u
+static inline uint8_t *fzn_visit_wire_outside_proof_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+/** How many bytes a whole `outside` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_visit_wire_outside_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_VISIT_WIRE_OUTSIDE_SIZE_FIXED;
+	return have >= FZN_VISIT_WIRE_OUTSIDE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_visit_wire_outside_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_visit_wire_outside_check(situ_view_t view, uint32_t *which);
+#define FZN_VISIT_WIRE_OUTSIDE_MARK_CHECK 0u
+#define FZN_VISIT_WIRE_OUTSIDE_VERSION_CHECK 1u
+
 /* ---- struct said ---- */
 
-#define FZN_VISIT_WIRE_SAID_SIZE_FIXED 15u
-#define FZN_VISIT_WIRE_SAID_SIZE_MIN   15u
-#define FZN_VISIT_WIRE_SAID_SIZE_MAX   15u
+#define FZN_VISIT_WIRE_SAID_SIZE_FIXED 19u
+#define FZN_VISIT_WIRE_SAID_SIZE_MIN   19u
+#define FZN_VISIT_WIRE_SAID_SIZE_MAX   19u
 
 /* INVALIDATION: nothing invalidates a said view.
  * Every member has a fixed size, so no write can move another.
@@ -1016,6 +1220,18 @@ static inline uint32_t fzn_visit_wire_said_number_get(situ_view_t view)
 static inline void fzn_visit_wire_said_number_set(situ_view_t view, uint32_t value)
 {
 	situ_put_be32(situ_base(view) + 11u, (uint32_t)value);
+}
+
+/** said.at_ms : u32  at AbsoluteStatic(0x0F)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_visit_wire_said_at_ms_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 15u));
+}
+static inline void fzn_visit_wire_said_at_ms_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 15u, (uint32_t)value);
 }
 
 /** How many bytes a whole `said` needs, given `have` of them.

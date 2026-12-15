@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -84,6 +85,9 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_password->setPlaceholderText(tr("left empty, kept as it is"));
 	m_password->setAccessibleName(tr("Password"));
 	pw_label->setBuddy(m_password);
+	m_make = new QPushButton(tr("Make one"), this);
+	m_make->setToolTip(fzn_plain_tip(tr("A password nobody guesses, shown to be written down. One that lets "
+	                                    "somebody in to configure a machine has 15 characters or more.")));
 
 	m_devices_box = new QWidget(this);
 	auto *dev_label = fzn_plain_label(tr("Their devices, each with a certificate of its own"), m_devices_box);
@@ -164,7 +168,10 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(attr_label);
 	col->addWidget(m_attributes);
 	col->addWidget(pw_label);
-	col->addWidget(m_password);
+	auto *pw_row = new QHBoxLayout;
+	pw_row->addWidget(m_password, 1);
+	pw_row->addWidget(m_make);
+	col->addLayout(pw_row);
 	col->addLayout(acts);
 	col->addWidget(m_status);
 	col->addWidget(m_devices_box);
@@ -189,6 +196,9 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		refresh();
 	});
 	connect(m_save, &QPushButton::clicked, [this]() { save(); });
+	connect(m_make, &QPushButton::clicked, [this]() { make_password(); });
+	/* TYPED OVER, or emptied, it is hidden as any password is. */
+	connect(m_password, &QLineEdit::textEdited, [this]() { m_password->setEchoMode(QLineEdit::Password); });
 	connect(m_remove, &QPushButton::clicked, [this]() { remove(); });
 	connect(m_try, &QPushButton::clicked, [this]() { try_login(); });
 	connect(m_older, &QPushButton::clicked, [this]() { turn_older(); });
@@ -384,6 +394,23 @@ QString fzn_logins_view::who() const
 	return QStringLiteral("login:") + w;
 }
 
+QString fzn_logins_view::make_password()
+{
+	/* NONE THAT READS AS ANOTHER: no 0, 1, l or o, so 32 of them, five bits each. */
+	static const char LETTERS[] = "abcdefghijkmnpqrstuvwxyz23456789";
+	QString out;
+
+	for (int i = 0; i < 20; i++) {
+		if (i && i % 5 == 0)
+			out += QLatin1Char('-');
+		out += QLatin1Char(LETTERS[QRandomGenerator::system()->bounded(32)]);
+	}
+	m_password->setEchoMode(QLineEdit::Normal);
+	m_password->setText(out);
+	m_status->setText(tr("Write it down or tell them, then Save: it is not shown again."));
+	return out;
+}
+
 bool fzn_logins_view::save()
 {
 	const QString principal = who();
@@ -405,6 +432,7 @@ bool fzn_logins_view::save()
 
 		pw.fill('\0');
 		m_password->clear();
+		m_password->setEchoMode(QLineEdit::Password);
 		if (rc != FZN_RPC_OK) {
 			refresh();
 			m_status->setText(tr("%1 may log in, but the password was not kept: %2")

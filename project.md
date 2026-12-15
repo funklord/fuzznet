@@ -91848,10 +91848,11 @@ how. Whoever lacks it cannot even find the door.
 5. **line** and **reply**, each one datagram under a key made from that secret,
    numbered.
 
-- **The door key is drawn in memory, kept ten minutes and forgotten.** The box
+- **The door key is drawn in memory, given out for ten minutes and forgotten
+  after twenty.** The box
   key lives as long as the machine's identity, so a password sealed to it
   could be read by whoever recorded the visit and later took the machine. With
-  a door key they read nothing ten minutes on.
+  a door key they read nothing twenty minutes on.
 - **Signed, where a box says nothing of who sealed it**: without it, whoever
   stands between could answer the hello with a key of their own and read the
   password.
@@ -91881,13 +91882,9 @@ means it is over, and it says *log in again* rather than *did not answer*.
 
 ### What it costs a stranger to be a nuisance
 
-A hello is an agreement and a signature, an enter a password check. Both are
-counted over everybody: 32 hellos a minute, as contact boxes are, and enters
-at one in three seconds past a burst of ten. With a door open 600 boxes a
-minute are opened rather than 32, or a stranger's 32 would keep every visitor
-out; a contact request or an invite is still one of 32. So a flood at the door spends
-the door's share: other visitors wait, while the wifi's logins and the rest
-of the node do not. A visit costs its host about 1.5 KiB and only a login that
+As first built this counted boxes, hellos and attempts over everybody, and each
+could be spent by a stranger; sec 1841 has what took its place. The wifi's
+logins and the rest of the node do not. A visit costs its host about 1.5 KiB and only a login that
 was let in makes one, so there is no bound on how many stand but the idle time.
 
 ### Not in it
@@ -92099,3 +92096,70 @@ not opened.
 **Tests:** `tool/live_visit_ext.py`, `permit_test` (72), `rpc_test`,
 `visitors_view_test` (21). Sabotage: eight entries. That one local user cannot
 use another's visit has no test: it wants two users on one machine.
+
+## 1841. Is it good enough for strangers: the visit reviewed, 2026-12-15 {#visit-review}
+
+Status:  settled 2026-12-15
+Decides: visit-review
+
+The holder, 2026-12-15: netcfgd's and diskcfgd's hosts are to take external users,
+off by default -- "is the crypto good enough?"
+
+**The cryptography, yes; what stood round it, not until today.** It was read to be
+broken by somebody who had not written it or heard the reasons for it, with the
+code run where that said more. Nothing found reads a password, poses as the
+host, or forges or repeats a line:
+
+- The password is sealed to a key the host signs, checked against the code, and
+  forgets after twenty minutes: neither listening, nor standing between, nor the
+  machine taken later reads it. X25519, XChaCha20-Poly1305, Ed25519, BLAKE2b
+  and Argon2id, all Monocypher's; no design of this tree's is under them.
+- The answer is sealed to a key only that host was told; the lines have keys of
+  their own, forgotten with the visit. A key or a nonce is used once on every
+  path: lost, sent again, put back or given up.
+- A name nobody has costs and says what a real one does.
+
+**What rests on people:** the code has to come from the machine's owner by a way
+they trust, as it is what says which machine reads the password. And none of it
+is proof against a quantum computer that reads today's recordings, as nothing in
+this tree is yet.
+
+**What was wrong, and is not now:**
+
+| found | now |
+|---|---|
+| A grant on `login`, meant for the wifi's guests, let its holder set the password of whoever `visit/admin` names, and be them | a login that opens any host's door, and its password, are changed by the node's own user or an admin of the door, through a local permit too |
+| Ten pieces of junk a second, from any address at all, shut the door to everybody; 32 a minute shut out contact requests and invites | what is said at a door opens with a hash only somebody with its code can make, so junk costs one hash and no key agreement: 1500 pieces a second, and people come in. Contact requests and invites are opened for 50 ms of each second rather than 32 a minute; enough junk still holds those up |
+| One guess a minute at a name kept its owner out, with the right password | each address waits for its own wrong ones, at a host that decides for the door too; the limit of 200 an hour for a name over all still stands |
+| An attempt could be sent in another address's name | a cookie: whoever is judged was answered where they say they are. 10 attempts and one each 3 s from one address; one a second from all. A key costs no check and waits for none of it |
+| A password of any length | fifteen characters at the least, what NIST SP 800-63B-4 asks of a password that is all there is, refused elsewhere than at the wifi; and one made by a button, or `login-password --value new`, of a hundred bits |
+| A line held back on the way, and given up by its visitor, could be let go a quarter of an hour later and run | a line says when it was said, and is not run 15 s after; nor once a later one was. What went unanswered is told as "may have been done" |
+| One answer lost, or a host busy for 2.5 s, ended the visit | the host takes the next line whatever number was lost between; asked and silent, it is asked the same line again before the visit is given up |
+| How long the password is, seen on the way | an attempt is one length; lines and replies go in steps |
+| Somebody an outside authority let in stayed twelve hours whatever it said since | an hour, used or not |
+| The door shut, only whoever asked next was out | everybody, then; and within five seconds whoever's login has gone |
+| A refusal forgotten after 32 others, and judged again; a recorded line answered without end; a newline in a line forging the next in the terminal's log | 1280, all there can be in a key's twenty minutes; eight times; shown as `?` |
+
+**What to tell somebody who opens a door to the internet.** Give people you know a
+login by their key, which has no password to guess or lose. Give others one
+made by the button. `visit/admin` is everything this daemon's own user may do,
+and where that is root, root. Grant a program's procedure instead.
+
+*Rejected:* a password-authenticated exchange (CPace, OPAQUE) in place of sealing
+the password. It would keep it from a machine whose code was swapped, and from
+the visited machine itself; but the passwords are checked by other devices and by
+outside authorities, which need the word itself, and whoever can swap the code
+can ask for the password in words. *Rejected:* keys alone for `visit/admin`: a
+made password is not guessed at one a second, and a person at a borrowed machine
+has no key with them.
+
+**What is left to somebody who has the code** -- it is no secret -- is to be a
+nuisance: a few hundred proper knocks a second use the door's time up and others
+wait. They read and change nothing by it, and whoever is
+in stays in.
+
+**Not held by a test of its own:** the allowance of one address beside that of
+all, which needs two addresses; `live_visit` g sees the first refuse.
+
+**Tests:** `visit_test` (2179), `auth_test` (217), `tool/live_visit.py` c, d, h, j.
+Sabotage: thirteen entries, five of them rewritten.

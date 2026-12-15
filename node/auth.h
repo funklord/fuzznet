@@ -239,6 +239,11 @@ typedef struct fzn_node_auth_question {
 	/* THE HOST ASKING, FZN_PUBKEY_LEN, as the caller proved it; NULL for
 	 * this one. Never read from the question's own words. */
 	const uint8_t *asker;
+	/* WHO WAITS FOR ITS WRONG ONES, where that is narrower than the host asking:
+	 * one address at a door, so a stranger guessing at a name from theirs does not
+	 * keep its owner out from another (sec 1841). 32 bytes; NULL for `asker`. The
+	 * host that decides counts every one of them together all the same. */
+	const uint8_t *guesser;
 } fzn_node_auth_question_t;
 
 /* A QUESTION READ, with the room its words are kept in: `q` points into it,
@@ -247,7 +252,7 @@ typedef struct fzn_node_auth_asked {
 	fzn_node_auth_question_t q;
 	char audience[FZN_AUTH_AUDIENCE_MAX + 1u], principal[FZN_AUTH_PRINCIPAL_MAX + 1u],
 	     form[FZN_AUTH_FORM_MAX + 1u];
-	uint8_t credential[FZN_AUTH_PASSWORD_MAX + 1u], challenge[FZN_AUTH_CHALLENGE_MAX];
+	uint8_t credential[FZN_AUTH_PASSWORD_MAX + 1u], challenge[FZN_AUTH_CHALLENGE_MAX], guesser[FZN_PUBKEY_LEN];
 } fzn_node_auth_asked_t;
 
 /*

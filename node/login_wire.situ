@@ -16,6 +16,7 @@ enum op : u8 {
 	admit    = 2, // let in
 	refuse   = 3, // not
 	busy     = 4, // not decided: ask again
+	asked_by = 5, // a question, and who waits for its wrong ones
 	default  = error,
 }
 
@@ -91,6 +92,14 @@ struct busy {
 	u8  decider[32];
 }
 
+// A QUESTION ASKED AT A DOOR, sec 1841: GUESSER is the asking host's own word for
+// the address it came from, so that one stranger's guesses keep nobody waiting
+// but that stranger. A decider from before this answers it nothing.
+struct asked_by {
+	u8       guesser[32];
+	question question;
+}
+
 struct message {
 	op op;
 
@@ -99,6 +108,7 @@ struct message {
 		case op.admit:    admit    admit;
 		case op.refuse:   refuse   refuse;
 		case op.busy:     busy     busy;
+		case op.asked_by: asked_by asked_by;
 		default: error;
 	}
 }

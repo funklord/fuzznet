@@ -94,7 +94,7 @@ situ_err_t fzn_visit_wire_door_check(situ_view_t view, uint32_t *which)
 	/* door.audience: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
 	 * message that does not fit is called malformed. */
-	if (situ_remaining_u32(view.limit, 87u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[86u])))) {
+	if (situ_remaining_u32(view.limit, 103u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[102u])))) {
 		*which = FZN_VISIT_WIRE_DOOR_AUDIENCE_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
@@ -161,7 +161,7 @@ situ_err_t fzn_visit_wire_enter_check(situ_view_t view, uint32_t *which)
 	/* enter.principal: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
 	 * message that does not fit is called malformed. */
-	if (situ_remaining_u32(view.limit, 52u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[51u])))) {
+	if (situ_remaining_u32(view.limit, 68u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[67u])))) {
 		*which = FZN_VISIT_WIRE_ENTER_PRINCIPAL_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
@@ -189,10 +189,22 @@ situ_err_t fzn_visit_wire_enter_check(situ_view_t view, uint32_t *which)
 		*which = FZN_VISIT_WIRE_ENTER_CREDENTIAL_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* enter.pad: its offset is a sum of lengths the message
+	/* enter.pad_len: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
-	if (!situ_in_bounds(view, fzn_visit_wire_enter_pad_offset(view), 32u)) {
+	if (!situ_in_bounds(view, fzn_visit_wire_enter_pad_len_offset(view), 1u)) {
+		*which = FZN_VISIT_WIRE_ENTER_PAD_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* enter.pad_len [max = 237] */
+	if (fzn_visit_wire_enter_pad_len_get(view) > 237) {
+		*which = FZN_VISIT_WIRE_ENTER_PAD_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* enter.pad: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_visit_wire_enter_pad_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_visit_wire_enter_pad_len_get(view))))) {
 		*which = FZN_VISIT_WIRE_ENTER_PAD_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
@@ -245,6 +257,44 @@ situ_err_t fzn_visit_wire_entered_check(situ_view_t view, uint32_t *which)
 situ_err_t fzn_visit_wire_entered_validate(situ_view_t view)
 {
 	return fzn_visit_wire_entered_check(view, NULL);
+}
+
+situ_err_t fzn_visit_wire_outside_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_VISIT_WIRE_OUTSIDE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* outside.mark [must_eq = 246] */
+	if (fzn_visit_wire_outside_mark_get(view) != 246) {
+		*which = FZN_VISIT_WIRE_OUTSIDE_MARK_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* outside.version [must_eq = 1] */
+	if (fzn_visit_wire_outside_version_get(view) != 1) {
+		*which = FZN_VISIT_WIRE_OUTSIDE_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_visit_wire_outside_validate(situ_view_t view)
+{
+	return fzn_visit_wire_outside_check(view, NULL);
 }
 
 situ_err_t fzn_visit_wire_said_check(situ_view_t view, uint32_t *which)

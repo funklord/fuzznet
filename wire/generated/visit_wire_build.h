@@ -98,11 +98,11 @@ static inline situ_err_t fzn_visit_wire_hello_build(
 	if (pad == NULL) {
 		return SITU_ERR_BOUNDS;
 	}
-	if (situ_cap - situ_at < 128u) {
+	if (situ_cap - situ_at < 144u) {
 		return SITU_ERR_BOUNDS;
 	}
-	situ_put(situ_out + situ_at, pad, 128u);
-	situ_at += 128u;
+	situ_put(situ_out + situ_at, pad, 144u);
+	situ_at += 144u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
@@ -141,6 +141,7 @@ static inline situ_err_t fzn_visit_wire_door_build(
 		const uint8_t *nonce,
 		const uint8_t *host,
 		const uint8_t *door_key,
+		const uint8_t *cookie,
 		uint32_t for_s,
 		const uint8_t *audience_,
 		uint32_t audience__len,
@@ -194,6 +195,15 @@ static inline situ_err_t fzn_visit_wire_door_build(
 	}
 	situ_put(situ_out + situ_at, door_key, 32u);
 	situ_at += 32u;
+
+	if (cookie == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, cookie, 16u);
+	situ_at += 16u;
 
 	if (situ_cap - situ_at < 4u) {
 		return SITU_ERR_BOUNDS;
@@ -268,12 +278,14 @@ static inline situ_err_t fzn_visit_wire_enter_build(
 		uint8_t version,
 		const uint8_t *nonce,
 		const uint8_t *reply_key,
+		const uint8_t *cookie,
 		fzn_visit_wire_method_t method,
 		const uint8_t *principal_,
 		uint32_t principal__len,
 		const uint8_t *credential_,
 		uint32_t credential__len,
-		const uint8_t *pad,
+		const uint8_t *pad_,
+		uint32_t pad__len,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -314,6 +326,15 @@ static inline situ_err_t fzn_visit_wire_enter_build(
 	}
 	situ_put(situ_out + situ_at, reply_key, 32u);
 	situ_at += 32u;
+
+	if (cookie == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, cookie, 16u);
+	situ_at += 16u;
 
 	if (situ_cap - situ_at < 1u) {
 		return SITU_ERR_BOUNDS;
@@ -363,14 +384,26 @@ static inline situ_err_t fzn_visit_wire_enter_build(
 	}
 	situ_at += credential__len;
 
-	if (pad == NULL) {
+	/* pad_len: the length of `pad_`, which the schema states. */
+	if (pad__len > 255u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 1u) {
 		return SITU_ERR_BOUNDS;
 	}
-	if (situ_cap - situ_at < 32u) {
+	situ_out[situ_at] = (uint8_t)pad__len;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < pad__len) {
 		return SITU_ERR_BOUNDS;
 	}
-	situ_put(situ_out + situ_at, pad, 32u);
-	situ_at += 32u;
+	if (pad__len != 0u) {
+		if (pad_ == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, pad_, pad__len);
+	}
+	situ_at += pad__len;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how
@@ -504,6 +537,73 @@ static inline situ_err_t fzn_visit_wire_entered_build(
 	return SITU_OK;
 }
 
+/** Build a outside into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete outside
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_visit_wire_outside_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t mark,
+		uint8_t version,
+		const uint8_t *proof,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)mark;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (proof == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, proof, 16u);
+	situ_at += 16u;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_visit_wire_outside_view(&situ_msg, 0, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_visit_wire_outside_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
 /** Build a said into `situ_out`, one member at a time in
  *  schema order, and validate the result before reporting it.
  *
@@ -525,6 +625,7 @@ static inline situ_err_t fzn_visit_wire_said_build(
 		fzn_visit_wire_way_t way,
 		uint64_t handle,
 		uint32_t number,
+		uint32_t at_ms,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -566,6 +667,13 @@ static inline situ_err_t fzn_visit_wire_said_build(
 	}
 	situ_put_be32(situ_out + situ_at,
 	              (uint32_t)number);
+	situ_at += 4u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)at_ms);
 	situ_at += 4u;
 
 	/* Constraints are the view's to state and this reuses them

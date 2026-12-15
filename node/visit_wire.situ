@@ -13,7 +13,7 @@ struct hello {
 	u8   version [must_eq = 1];
 	u8   nonce[16];                           // the visitor's, said back
 	u8   reply_key[32];                       // what the answer is sealed to
-	u8   pad[128];
+	u8   pad[144];
 }
 
 // Here it is, signed by the host over everything before the signature.
@@ -23,6 +23,8 @@ struct door {
 	u8   nonce[16];
 	u8   host[32];                            // whose door: the code's host
 	u8   door_key[32];                        // what `enter` is sealed to
+	u8   cookie[16];                          // said back by `enter`, from the
+	                                          // same address or not at all
 	u32  for_s [min = 1];                     // for how long from now
 	u8   audience_len [min = 1, max = 16];
 	u8   audience[audience_len];              // what a login must be for
@@ -43,12 +45,14 @@ struct enter {
 	u8     version [must_eq = 1];
 	u8     nonce[16];                         // new: one attempt's
 	u8     reply_key[32];
+	u8     cookie[16];                        // the door's
 	method method;
 	u8     principal_len [min = 3, max = 113];
 	u8     principal[principal_len];
 	u8     credential_len [min = 1, max = 128];
 	u8     credential[credential_len];
-	u8     pad[32];
+	u8     pad_len [max = 237];               // to one length for every name and
+	u8     pad[pad_len];                      // password, 241 bytes the three
 }
 
 enum answer : u8 {
@@ -70,6 +74,15 @@ struct entered {
 	u32    life_s;                            // in: ended then whatever is said
 }
 
+// What goes before a visitor's box, `hello`'s and `enter`'s: PROOF is a hash of
+// the host's box key and the box, so whoever has not got the code is told from
+// somebody who has by one hash, and no key agreement is spent on junk.
+struct outside {
+	u8   mark [must_eq = 246];                // 0xF6, no frame's and no box's
+	u8   version [must_eq = 1];
+	u8   proof[16];
+}
+
 enum way : u8 {
 	line    = 1,                              // the visitor's
 	reply   = 2,                              // the host's, to the same number
@@ -82,5 +95,6 @@ struct said {
 	u8   version [must_eq = 1];
 	way  way;
 	u64  handle;
-	u32  number [min = 1];                    // one more each line
+	u32  number [min = 1];                    // more than the line before it
+	u32  at_ms;                               // when said, since they came in
 }

@@ -565,7 +565,7 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 		return;
 	}
 	/* A VISITOR'S LINE, sec 1835, the same way. */
-	if (flen && frame[0] == FZN_VISIT_MARK) {
+	if (flen && (frame[0] == FZN_VISIT_MARK || frame[0] == FZN_VISIT_OUTSIDE_MARK)) {
 		if (state->on_visit)
 			state->on_visit(state->on_visit_ctx, frame, flen, &from);
 		return;

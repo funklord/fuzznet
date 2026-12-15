@@ -309,7 +309,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-remove --name WHO [--for AUDIENCE]   (their last login takes their\n"
 	      "                 password and certificates with it)\n"
 	      "  login-password --name WHO                  (their password, asked for here or\n"
-	      "                 read as one line from a pipe, never an argument)\n"
+	      "                 read as one line from a pipe, never an argument; --value new\n"
+	      "                 makes one nobody guesses, and prints it once)\n"
 	      "  login-try --name WHO [--for AUDIENCE]      (whether a password lets them in,\n"
 	      "                 and why not; 0 when it does, 2 when not, 3\n"
 	      "                 when the node is too busy to try)\n"
@@ -2964,16 +2965,42 @@ static int do_login_change(const cli_opts_t *o, int remove) {
 	return 0;
 }
 
+/* A PASSWORD NOBODY GUESSES (sec 1841), as the logins view makes one: a hundred
+ * bits from the system in letters none of which reads as another. */
+static int secret_make(char *out, size_t cap) {
+	static const char LETTERS[] = "abcdefghijkmnpqrstuvwxyz23456789";
+	unsigned char drawn[20];
+	size_t n = 0;
+	FILE *f = fopen("/dev/urandom", "rb");
+	const int ok = f && fread(drawn, 1, sizeof drawn, f) == sizeof drawn;
+	if (f) fclose(f);
+	if (!ok || cap < 24) {
+		say("no randomness to make a password of\n");
+		return 0;
+	}
+	for (size_t i = 0; i < sizeof drawn; i++) {
+		if (i && i % 5 == 0) out[n++] = '-';
+		out[n++] = LETTERS[drawn[i] & 31];
+	}
+	out[n] = '\0';
+	memset(drawn, 0, sizeof drawn);
+	return 1;
+}
+
 static int do_login_password(const cli_opts_t *o, int try_it) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who], password[130],
 	     why[FZN_RPC_LOGIN_WHY_MAX + 1] = "";
 	int admit = 0;
-	if (!login_who(o, who, sizeof who) || !secret_read("password: ", password, sizeof password)) return 1;
+	if (!login_who(o, who, sizeof who)) return 1;
+	const int make = !try_it && o->value && strcmp(o->value, "new") == 0;
+	if (make ? !secret_make(password, sizeof password) : !secret_read("password: ", password, sizeof password)) return 1;
 	const int rc = try_it ? fzn_rpc_login_ask(&g_call, login_audience(o), who, password, &admit, why, sizeof why)
 	                      : fzn_rpc_login_password(&g_call, who, password);
+	if (make && rc == FZN_RPC_OK) printf("%s\n", password);
 	memset(password, 0, sizeof password);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe);
+	if (make) return 0;
 	if (!try_it) {
 		printf("%s has a new password\n", safe);
 		return 0;

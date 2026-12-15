@@ -19,6 +19,13 @@
  * that, so a password recorded on the way is nothing to whoever takes the
  * machine later. The host signs it, as a box says nothing of who sealed it.
  *
+ * THE COOKIE, sec 1841: a door's answer carries one made of the asker's address,
+ * and `enter` says it back, so whoever is judged has been heard from where they
+ * say they are, and a limit on one address cannot be spent in another's name.
+ *
+ * WHAT IS SEEN ON THE WAY says little: `enter` is one length whatever is in it,
+ * and a line and its reply are padded to steps.
+ *
  * Neither end tells a datagram it cannot use apart from silence: what is not
  * for it, is altered, or comes again out of turn is 0 and answered by nothing.
  */
@@ -50,10 +57,24 @@
 #define FZN_VISIT_DOOR_S 600u
 #define FZN_VISIT_IDLE_S 900u
 #define FZN_VISIT_LIFE_S 43200u
+/* And of one an outside authority let in, whose word cannot be asked again. */
+#define FZN_VISIT_OUTSIDE_LIFE_S 3600u
+/* A LINE LATER THAN THIS is not run: held back on the way while its visitor gave
+ * it up, it would make its change when nobody expects it. */
+#define FZN_VISIT_LATE_MS 15000u
+/* The same reply to the same line again, this often and no more. */
+#define FZN_VISIT_RESENDS 8u
+/* Steps a line's and a reply's text are padded to. */
+#define FZN_VISIT_LINE_STEP 64u
+#define FZN_VISIT_REPLY_STEP 256u
+#define FZN_VISIT_COOKIE_LEN 16u
 /* A line's and a reply's datagram: its mark, the head's length and a text's
  * most. */
 #define FZN_VISIT_MARK 0xF7u
-#define FZN_VISIT_HEAD_LEN 15u
+/* And of what is said at a door: this, a proof of having the code, a box. */
+#define FZN_VISIT_OUTSIDE_MARK 0xF6u
+#define FZN_VISIT_OUTSIDE_LEN 18u
+#define FZN_VISIT_HEAD_LEN 19u
 #define FZN_VISIT_TEXT_ROOM (FZN_UDP_DATAGRAM_MAX - FZN_VISIT_HEAD_LEN - FZN_AEAD_TAG_LEN)
 /* THE LINE THAT LEAVES, which no verb is: the visit ends as it is answered. */
 #define FZN_VISIT_LEAVE "leave"
@@ -86,6 +107,7 @@ typedef struct fzn_visitor {
 	uint64_t handle;  /* 0 for a row unused */
 	uint8_t key[FZN_AEAD_KEY_LEN];
 	uint8_t nonce[FZN_VISIT_NONCE_LEN]; /* the attempt that let them in */
+	uint8_t reply_key[FZN_AGREE_PUBLIC_LEN]; /* and what its answer is sealed to */
 	uint8_t secret[FZN_VISIT_SECRET_LEN];
 	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
@@ -96,6 +118,8 @@ typedef struct fzn_visitor {
 	uint64_t entered_ms, heard_ms;
 	uint32_t idle_s, life_s;
 	uint32_t number;                    /* the last line taken, 0 for none */
+	uint32_t before;                    /* and the one before it (`_later`) */
+	unsigned resent;                    /* its reply, again */
 	uint8_t reply[FZN_UDP_DATAGRAM_MAX]; /* and its reply, as sent */
 	size_t reply_len;
 } fzn_visitor_t;
@@ -106,29 +130,39 @@ typedef struct fzn_visit_door {
 } fzn_visit_door_t;
 
 /* ATTEMPTS OVER LATELY, refused or their visit ended: the same one sent again
- * is refused and not checked again. */
-#define FZN_VISIT_REFUSALS 32u
+ * is refused and not checked again. As many as a host that judges one a second
+ * can have while a door's key stands, so none recorded is ever judged twice. */
+#define FZN_VISIT_REFUSALS 1280u
 
 typedef struct fzn_visit_host {
 	fzn_visit_ops_t ops;
-	uint8_t self[FZN_PUBKEY_LEN];
+	uint8_t self[FZN_PUBKEY_LEN], box[FZN_AGREE_PUBLIC_LEN];
 	fzn_visit_door_t door[2]; /* now's, and the one before */
 	fzn_visitor_t **rows;     /* on the heap, as many as were let in */
 	size_t n_rows;
-	uint8_t refused[FZN_VISIT_REFUSALS][FZN_VISIT_NONCE_LEN];
+	uint8_t (*refused)[FZN_VISIT_NONCE_LEN]; /* on the heap, once there is one */
 	size_t refused_at;
+	uint8_t cookie_key[FZN_AEAD_KEY_LEN];
+	int cookie_drawn;
 } fzn_visit_host_t;
 
-void fzn_visit_host_init(fzn_visit_host_t *h, const fzn_visit_ops_t *ops, const uint8_t self[FZN_PUBKEY_LEN]);
+void fzn_visit_host_init(fzn_visit_host_t *h, const fzn_visit_ops_t *ops, const uint8_t self[FZN_PUBKEY_LEN],
+                         const uint8_t box[FZN_AGREE_PUBLIC_LEN]);
+/* THE BOX in a datagram said at this door, by somebody who has its code: 1, or 0
+ * for anything else, at the cost of one hash (sec 1841). */
+int fzn_visit_host_box(const fzn_visit_host_t *h, const uint8_t *datagram, size_t len, const uint8_t **box,
+                       size_t *box_len);
 /* EVERYBODY OUT, and the keys wiped. */
 void fzn_visit_host_release(fzn_visit_host_t *h);
 
 /* WHAT A BOX HELD, opened by the box key: whether it is a hello. */
 int fzn_visit_is_hello(const uint8_t *plain, size_t len);
 
-/* THE ANSWER TO A HELLO, for logins to `audience`: a datagram into `out`
+/* THE ANSWER TO A HELLO from `from`, its address in any bytes that are the same
+ * each time, for logins to `audience`: a datagram into `out`
  * (FZN_UDP_DATAGRAM_MAX), its length or 0. */
-size_t fzn_visit_host_hello(fzn_visit_host_t *h, const uint8_t *plain, size_t len, const char *audience,
+size_t fzn_visit_host_hello(fzn_visit_host_t *h, const uint8_t *plain, size_t len, const uint8_t *from,
+                            size_t from_len, const char *audience,
                             uint64_t now_ms, uint8_t *out, size_t cap);
 
 /* AN ATTEMPT, read. `credential` is wiped by the caller once judged. */
@@ -143,16 +177,18 @@ typedef struct fzn_visit_attempt {
 	int by_key;
 } fzn_visit_attempt_t;
 
-/* `box` TAKEN AS AN ATTEMPT: 1 with `*a`, to be judged and answered by one of
+/* `box` TAKEN AS AN ATTEMPT from where its hello was: 1 with `*a`, to be judged and answered by one of
  * the two below; 2 for one answered before, `out` and `*out_len` the same
  * answer to send again; 0 for anything else. */
-int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, uint64_t now_ms,
+int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, const uint8_t *from, size_t from_len,
+                         uint64_t now_ms,
                          fzn_visit_attempt_t *a, uint8_t *out, size_t cap, size_t *out_len);
 /* LET IN as `principal`, the verdict's word -- what an attempt by a key says of
  * itself is nobody's word -- with the answer to send into `out`: its length, or
  * 0 with nobody in. */
 size_t fzn_visit_host_in(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, const char *principal,
-                         const char *audience, const char *source, uint32_t idle_s, uint64_t now_ms, uint8_t *out, size_t cap);
+                         const char *audience, const char *source, uint32_t idle_s, uint32_t life_s,
+                         uint64_t now_ms, uint8_t *out, size_t cap);
 /* NOT: refused, or `busy_s` above 0 for not decided. */
 size_t fzn_visit_host_not(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, uint32_t busy_s,
                           uint8_t *out, size_t cap);
@@ -200,6 +236,8 @@ typedef struct fzn_visit {
 	uint64_t handle;
 	uint8_t key[FZN_AEAD_KEY_LEN];
 	uint32_t number; /* the line last asked */
+	uint8_t cookie[FZN_VISIT_COOKIE_LEN];
+	uint64_t entered_ms;
 	uint32_t idle_s, life_s, again_s;
 } fzn_visit_t;
 
@@ -207,7 +245,7 @@ typedef struct fzn_visit {
 size_t fzn_visit_begin(fzn_visit_t *v, const fzn_visit_ops_t *ops, const fzn_visit_code_t *code,
                        uint8_t *out, size_t cap);
 /* A DATAGRAM TAKEN while asking or entering: 1 when `state` moved. */
-int fzn_visit_take(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t *datagram, size_t len);
+int fzn_visit_take(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t *datagram, size_t len, uint64_t now_ms);
 /* AT THE DOOR, what to send to be let in; and once refused or told busy, to
  * try again, while its key stands. */
 size_t fzn_visit_enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *principal,
@@ -218,8 +256,8 @@ size_t fzn_visit_enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *p
  * it opens no other door and not this one twice. */
 size_t fzn_visit_enter_key(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t self[FZN_PUBKEY_LEN],
                            const char *principal, uint8_t *out, size_t cap);
-/* IN: the next line's datagram, the same one to be sent until it is answered. */
-size_t fzn_visit_line(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *line, size_t len,
+/* IN, and `now_ms` by a clock that runs while a machine sleeps: the next line's datagram, the same one to be sent until it is answered. */
+size_t fzn_visit_line(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *line, size_t len, uint64_t now_ms,
                       uint8_t *out, size_t cap);
 /* ITS REPLY, NUL-ended into `out`: 1, or 0 for anything else. */
 int fzn_visit_reply(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t *datagram, size_t len,

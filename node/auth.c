@@ -610,7 +610,7 @@ static int password_right(const fzn_node_auth_t *auth, const fzn_node_auth_quest
                           const uint8_t *secret, const char *why, int real, fzn_node_auth_verdict_t *v)
 {
 	static const uint8_t NOBODYS[FZN_AUTH_FORM_SECRET_MAX];
-	const guess_name_t name = guess_named(auth, v->principal, q->asker, verifier, len);
+	const guess_name_t name = guess_named(auth, v->principal, q->guesser ? q->guesser : q->asker, verifier, len);
 	uint64_t began;
 	int right;
 
@@ -1022,7 +1022,7 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 
 	refuse_unasked(auth, q, v);
 	/* WHO MUST WAIT HERE costs no decider a call. */
-	const guess_name_t name = guess_named(auth, v->principal, q->asker, NULL, 0);
+	const guess_name_t name = guess_named(auth, v->principal, q->guesser ? q->guesser : q->asker, NULL, 0);
 
 	if (password && guess_waits(auth, &name, v))
 		return;
@@ -1440,6 +1440,20 @@ size_t fzn_node_auth_answer(const fzn_node_auth_t *auth, const uint8_t asker[FZN
 	if (!ok)
 		return 0;
 	asked.q.asker = asker;
+	/* WHOSE WORD THE GUESSER IS: the asking host's, so bound to it. Otherwise a
+	 * member could make another's door wait. */
+	if (asked.q.guesser) {
+		uint8_t in[2u * FZN_PUBKEY_LEN];
+
+		if (!asker || !auth->hash || !auth->hash->hash)
+			return 0;
+		memcpy(in, asker, FZN_PUBKEY_LEN);
+		memcpy(in + FZN_PUBKEY_LEN, asked.guesser, FZN_PUBKEY_LEN);
+		if (auth->hash->hash(auth->hash->ctx, asked.guesser, sizeof(asked.guesser), in, sizeof(in)) != 1) {
+			fzn_wipe(&asked, sizeof(asked));
+			return 0;
+		}
+	}
 	ok = fzn_node_auth_decide_here(auth, &asked.q, &v);
 	fzn_wipe(&asked, sizeof(asked));
 	if (!ok)

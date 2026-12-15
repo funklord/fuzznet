@@ -932,6 +932,41 @@ int main(void)
 			(void)say(FZN_ORIGIN_SAME_USER, "ask login network password login:gina no", reply, sizeof(reply));
 		}
 		CHECK(said("ask login network password login:gina pw", wait60), "the wait grew past a minute, or did not reach it");
+		/* EACH ADDRESS ITS OWN WAIT, sec 1841: one guesses until it waits a minute,
+		 * and the person comes in from another, here and asked through a host. */
+		{
+			static const uint8_t ONE[32] = { 1 }, TWO[32] = { 2 }, DOOR[32] = { 3 };
+			fzn_node_auth_question_t q;
+			fzn_node_auth_verdict_t v;
+			uint8_t wire[FZN_AUTH_WIRE_MAX], back[FZN_AUTH_WIRE_MAX];
+			size_t n, through;
+
+			memset(&q, 0, sizeof(q));
+			q.audience = "network";
+			q.principal = "login:hal";
+			q.method = "password";
+			q.credential_len = 2u;
+			q.asker = DOOR;
+			for (through = 0; through < 2u; through++) {
+				for (i = 0; i < 30; i++) {
+					q.credential = (const uint8_t *)"no";
+					q.guesser = ONE;
+					n = fzn_node_auth_question_write(&q, wire, sizeof(wire));
+					if (through)
+						(void)fzn_node_auth_answer(&auth, DOOR, wire, n, back, sizeof(back));
+					else
+						(void)fzn_node_auth_decide_here(&auth, &q, &v);
+				}
+				q.credential = (const uint8_t *)"pw";
+				CHECK(fzn_node_auth_decide_here(&auth, &q, &v) && (through || !v.admit), "a guesser was not made to wait");
+				q.guesser = TWO;
+				n = fzn_node_auth_question_write(&q, wire, sizeof(wire));
+				CHECK(through ? (n = fzn_node_auth_answer(&auth, DOOR, wire, n, back, sizeof(back))) != 0
+				                        && fzn_node_auth_verdict_read(back, n, &v) && v.admit
+				              : fzn_node_auth_decide_here(&auth, &q, &v) && v.admit,
+				      "a stranger's guesses kept the person out at another address");
+			}
+		}
 		CHECK(said("set login-password login:gina pw", "ok\n") && said("ask login network password login:gina pw", right),
 		      "a password set anew did not start the count again");
 		auth.guesses = NULL;

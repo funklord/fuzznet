@@ -8730,27 +8730,9 @@ SABOTAGES = [
 		"",
 		"an attempt recorded and sent again lets in a visit nobody holds -- sec 1835",
 	),
-	(
-		"visit-refusal-kept",
-		"node/visit.c",
-		"\tif (!busy_s)\n\t\tspent(h, a->nonce);\n",
-		"",
-		"an answer lost has the password checked again, a guess counted twice for one -- sec 1835",
-	),
-	(
-		"visit-line-once",
-		"node/visit.c",
-		"\tif (number == (*who)->number)\n\t\treturn (*who)->reply_len ? 2 : 0;\n\tif (number != (*who)->number + 1u)\n\t\treturn 0;\n",
-		"",
-		"a datagram sent again makes its change again -- sec 1835",
-	),
-	(
-		"visit-no-line-skipped",
-		"node/visit.c",
-		"\tif (number != (*who)->number + 1u)\n",
-		"\tif (number <= (*who)->number)\n",
-		"a line past the next is run with the one before it unheard -- sec 1835",
-	),
+
+
+
 	(
 		"visit-idle-ends",
 		"node/visit.c",
@@ -8821,20 +8803,8 @@ SABOTAGES = [
 		"\t} else if (!visit_may(&about, &request) && 0) {\n",
 		"a login alone, and everything may be read and changed -- sec 1835",
 	),
-	(
-		"visit-attempts-bounded",
-		"node/daemon.c",
-		"\tleft--;\n\treturn 0;\n}\n\nstatic uint32_t visit_idle",
-		"\treturn 0;\n}\n\nstatic uint32_t visit_idle",
-		"whoever has the code tries passwords as fast as they are checked -- sec 1835",
-	),
-	(
-		"visit-silence-or-over",
-		"node/daemon.c",
-		"\tif (there)\n\t\tvisits_drop(v);\n",
-		"\tif (0)\n\t\tvisits_drop(v);\n",
-		"a visit ended there reads as a machine that is off, for good -- sec 1835",
-	),
+
+
 	(
 		"door-tick-keeps-the-others",
 		"local/rpc.c",
@@ -9023,6 +8993,98 @@ SABOTAGES = [
 		"p.constData(), level == 3) != FZN_RPC_OK",
 		"p.constData(), 1) != FZN_RPC_OK",
 		"told to do nothing, a person keeps everything -- sec 1840",
+	),
+	(
+		"visit-refusal-kept",
+		"node/visit.c",
+		"\tif (!busy_s && !a->by_key)\n\t\tspent(h, a->nonce);\n",
+		"",
+		"an answer lost has the password checked again, and one recorded is judged again and again -- sec 1835",
+	),
+	(
+		"visit-line-once",
+		"node/visit.c",
+		"\tif (number == of->number) {\n",
+		"\tif (0) {\n",
+		"a datagram sent again is answered nothing, or its change is made again -- sec 1835",
+	),
+	(
+		"visit-older-line-refused",
+		"node/visit.c",
+		"\tif (number < of->number)\n\t\treturn 0;\n",
+		"",
+		"a line given up is run after the one that took it back -- sec 1841",
+	),
+	(
+		"visit-silence-or-over",
+		"node/daemon.c",
+		"\tif (there) {\n\t\tvisits_drop(v);\n",
+		"\tif (there) {\n",
+		"a visit ended there reads as one still in, for good -- sec 1835",
+	),
+	(
+		"visit-late-line-refused",
+		"node/visit.c",
+		"\tif (since > (uint64_t)at_ms + FZN_VISIT_LATE_MS || at_ms > since + FZN_VISIT_LATE_MS)\n\t\treturn 0;\n",
+		"",
+		"whoever holds a line back chooses when it runs -- sec 1841",
+	),
+	(
+		"visit-cookie-from-there",
+		"node/visit.c",
+		"\t    || !fzn_ct_memeq(cookie, fzn_visit_wire_enter_cookie_ptr(v), sizeof(cookie))) {\n",
+		"\t    ) {\n",
+		"one stranger spends another address's attempts, and any number of them -- sec 1841",
+	),
+	(
+		"visit-length-hidden",
+		"node/visit.c",
+		"\t                               (uint32_t)(sizeof(PAD) - strlen(principal) - credential_len), &wrote)\n",
+		"\t                               4u, &wrote)\n",
+		"whoever watches the line reads how long the password is -- sec 1841",
+	),
+	(
+		"visit-reply-a-few-times",
+		"node/visit.c",
+		"\t\tif (!of->reply_len || of->resent >= FZN_VISIT_RESENDS)\n",
+		"\t\tif (!of->reply_len)\n",
+		"a recorded line draws its long reply to any address, for ever -- sec 1841",
+	),
+	(
+		"visit-junk-by-one-hash",
+		"node/visit.c",
+		"\t    || !fzn_ct_memeq(proof, fzn_visit_wire_outside_proof_ptr(v), sizeof(proof)))\n",
+		"\t    )\n",
+		"any stranger's junk costs three key agreements, and a few hundred a second shut the door -- sec 1841",
+	),
+
+	(
+		"visit-short-password",
+		"node/daemon.c",
+		"\t} else if (characters(v->password, v->password_len) < FZND_VISIT_PASSWORD_MIN) {\n",
+		"\t} else if (0) {\n",
+		"a password short enough to guess is tried, and refused without a word of why; live_visit only -- sec 1841",
+	),
+	(
+		"visit-login-grant-no-door",
+		"node/daemon.c",
+		"\tif (login_opens_door(request))\n\t\treturn 0;\n",
+		"",
+		"somebody let keep the wifi's guests sets an admin's password and is them; live_visit only -- sec 1841",
+	),
+	(
+		"visit-shut-puts-out",
+		"node/daemon.c",
+		"\t\tvisits_settle();\n\t\treturn;\n",
+		"\t\treturn;\n",
+		"the door shut and opened again, whoever was quiet is still in; live_visit only -- sec 1841",
+	),
+	(
+		"auth-each-address-waits",
+		"node/auth.c",
+		"\tconst guess_name_t name = guess_named(auth, v->principal, q->guesser ? q->guesser : q->asker, verifier, len);\n",
+		"\tconst guess_name_t name = guess_named(auth, v->principal, q->asker, verifier, len);\n",
+		"one wrong guess a minute keeps a person out of their own machine -- sec 1841",
 	),
 	(
 		"visit-key-signs",
