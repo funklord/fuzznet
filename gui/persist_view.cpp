@@ -163,6 +163,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("marked lost");
 	case FZN_PERSIST_DOOR:
 		return QStringLiteral("visitors' code");
+	case FZN_PERSIST_VISITED:
+		return QStringLiteral("machine logged in at");
 	case FZN_PERSIST_DRAFT:
 		return QStringLiteral("typed and not sent");
 	}

@@ -328,7 +328,13 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 login, its password asked for or one line of a pipe; then\n"
 	      "                 --at its key or address asks any command of it. Without\n"
 	      "                 --name, as yourself, where its owner let in a contact)\n"
-	      "  visit-list | visit-leave --host KEY        (where you are logged in; and leave)\n",
+	      "  visit --host KEY [--name WHO]              (again where you were let in before,\n"
+	      "                 with no code: the name is the one you had there)\n"
+	      "  visit-list | visit-leave --host KEY        (where you are logged in; and leave)\n"
+	      "  visited-list                               (where you were let in before; the\n"
+	      "                 password is never kept)\n"
+	      "  visited-name --host KEY [--name TEXT]      (what you call it)\n"
+	      "  visited-forget --host KEY                  (no longer remembered)\n",
 	      out);
 	fputs("  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
 	      "                 oldest first, for a mail program; written by the host,\n"
@@ -6265,14 +6271,66 @@ static int do_visit_leave(const cli_opts_t *o) {
 	return 0;
 }
 
+static fzn_rpc_visited_t g_visited[256];
+
+static int do_visited_list(void) {
+	size_t n = 0;
+	const int rc = fzn_rpc_visited(&g_call, g_visited, sizeof g_visited / sizeof g_visited[0], &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < n; i++) {
+		char who[2 * sizeof g_visited[i].principal], name[2 * sizeof g_visited[i].name];
+		fzn_rpc_tty_escape(g_visited[i].principal, strlen(g_visited[i].principal), who, sizeof who);
+		fzn_rpc_tty_escape(g_visited[i].name, strlen(g_visited[i].name), name, sizeof name);
+		printf("%s\t%s\t%s\t%s\n", g_visited[i].host, g_visited[i].where, who, name);
+	}
+	if (!n) printf("let in nowhere yet\n");
+	return 0;
+}
+
+static int visited_host(const cli_opts_t *o, const char *cmd) {
+	if (o->host && strlen(o->host) == 64) return 1;
+	say("%s requires --host KEY (64 hex), as visited-list prints it\n", cmd);
+	return 0;
+}
+
+static int do_visited_name(const cli_opts_t *o) {
+	if (!visited_host(o, "visited-name")) return 1;
+	const int rc = fzn_rpc_visited_name(&g_call, o->host, o->name);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("named\n");
+	return 0;
+}
+
+static int do_visited_forget(const cli_opts_t *o) {
+	if (!visited_host(o, "visited-forget")) return 1;
+	const int rc = fzn_rpc_visited_forget(&g_call, o->host);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("forgotten\n");
+	return 0;
+}
+
 static int do_visit(const cli_opts_t *o) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], password[130], host[65];
-	if (!o->code) {
-		say("visit requires --code, as the other machine's visit-code prints it\n");
+	int named = o->name != NULL;
+	if (!o->code == !o->host) {
+		say("visit requires --code, as the other machine's visit-code prints it, or --host KEY of one\n"
+		    "that let you in before, as visited-list prints it\n");
 		return 1;
 	}
-	if (o->name && (!login_who(o, who, sizeof who) || !secret_read("password: ", password, sizeof password))) return 1;
-	int rc = fzn_rpc_visit(&g_call, o->code, o->name ? who : NULL, o->name ? password : NULL, host);
+	if (named && !login_who(o, who, sizeof who)) return 1;
+	if (o->host && !named) {
+		/* AS WHOEVER THEY WERE THERE, and one who went in by a key does again. */
+		size_t n = 0;
+		const int lrc = fzn_rpc_visited(&g_call, g_visited, sizeof g_visited / sizeof g_visited[0], &n);
+		if (lrc != FZN_RPC_OK) return call_failed(lrc);
+		for (size_t i = 0; i < n; i++)
+			if (!strcmp(g_visited[i].host, o->host) && strncmp(g_visited[i].principal, "fuzznet:", 8) != 0) {
+				snprintf(who, sizeof who, "%s", g_visited[i].principal);
+				named = 1;
+			}
+	}
+	if (named && !secret_read("password: ", password, sizeof password)) return 1;
+	int rc = fzn_rpc_visit(&g_call, o->code ? o->code : o->host, named ? who : NULL, named ? password : NULL, host);
 	memset(password, 0, sizeof password);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* THE NODE GIVES UP at each step within seconds; this waits longer than
@@ -6298,7 +6356,7 @@ static int do_visit(const cli_opts_t *o) {
 				return 0;
 			}
 			if (v->state == FZN_RPC_VISIT_REFUSED)
-				say(o->name ? "that name and password are not let in there\n" : "you are not let in there without a password\n");
+				say(named ? "that name and password are not let in there\n" : "you are not let in there without a password\n");
 			else if (v->state == FZN_RPC_VISIT_BUSY)
 				say("too many are at that door: try again in %lu s\n", (unsigned long)v->again_s);
 			else say("the machine did not answer: it is off or out of reach, or lets nobody visit\n");
@@ -6423,6 +6481,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "visit") == 0) return do_visit(o);
 	if (strcmp(cmd, "visit-list") == 0) return do_visit_list();
 	if (strcmp(cmd, "visit-leave") == 0) return do_visit_leave(o);
+	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();
+	if (strcmp(cmd, "visited-name") == 0) return do_visited_name(o);
+	if (strcmp(cmd, "visited-forget") == 0) return do_visited_forget(o);
 	if (strcmp(cmd, "login-list") == 0) return do_login_list(o);
 	if (strcmp(cmd, "login-add") == 0) return do_login_change(o, 0);
 	if (strcmp(cmd, "login-remove") == 0) return do_login_change(o, 1);

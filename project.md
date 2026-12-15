@@ -92246,3 +92246,40 @@ still held up contact requests and invites.
 
 **Tests:** `tool/live_visit.py` k, `tool/live_invite.py` b, `visitors_view_test` (22).
 Sabotage: three entries.
+
+## 1845. Where somebody logged in before, 2026-12-15 {#visited}
+
+Status:  settled 2026-12-15
+Decides: visited-machines
+
+Whoever looks after somebody else's machine goes there again, and once they had
+left it, or their own machine had started again, its 130-letter code had to be
+found once more: nothing here remembered it.
+
+- **The node keeps each machine that let somebody in** (`node/visited.h`, persist
+  slot `FZN_PERSIST_VISITED`, `node/visited_row.situ`): its code, who they are
+  there, when, and what they call it. One list a local user, as visits are; in
+  no operation journal, so one forgotten is gone.
+- **The password is never kept.** *Rejected:* keeping it, or a token in its place:
+  a login to a machine that is not one's own would go with a stolen phone,
+  which nobody at that machine can mark lost. Going in by one's own key
+  (sec 1835) already asks for none.
+- **`add visit HOST ...` takes the machine's key for its code**, where this user was
+  let in before. In `connect_view` such a machine is in the list as "NAME, log in
+  again...", asks for the password alone, and can be forgotten; on the command
+  line `visit --host KEY`, `visited-list`, `visited-name` and `visited-forget`.
+- **Its name is the visitor's own**, not asked of the machine: several are
+  `192.168.1.1` to whoever configures routers, and the owner's name for one is
+  not the visitor's.
+- **A code withdrawn (sec 1844) leaves the one kept good for nothing**, which looks
+  the same as a machine that is off; the view says both, and who has the new one.
+
+**Tests:** `node/test/visited_test.c` (18), `connect_view_test` (39),
+`tool/live_visit.py` l. Sabotage: four entries.
+
+**Also run:** a netcfgd with `visitors` written (its 10.1047), logged in to from
+outside its estate by `ncfg --at`: reads, changes and refusals as its grants say.
+`ncfg status --at` and a key shortened do not work for a visitor; netcfgd is told.
+
+**And `tool/live_trim.py` had failed since hostup brought record rules of its own**:
+it wanted exactly one default. The live scripts are no gate, so nothing said so.

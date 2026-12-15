@@ -61,6 +61,8 @@ int fzn_opjournal_keeps(fzn_persist_slot_t slot)
 	case FZN_PERSIST_SEND_CHAIN:
 	/* Words a person thought better of. */
 	case FZN_PERSIST_DRAFT:
+	/* Where a person logged in, gone when they say so. */
+	case FZN_PERSIST_VISITED:
 	case FZN_PERSIST_RECV_CHAIN:
 	case FZN_PERSIST_NODE_PEER:
 	case FZN_PERSIST_OWN_IDENTITY:

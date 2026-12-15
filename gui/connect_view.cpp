@@ -20,14 +20,21 @@ extern "C" {
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <utility>
 #include <string.h>
 
 /* THE ROW THAT IS NO MACHINE YET, and as many turns of the timer as the node
  * takes to give up, and then some. */
 static const char ANOTHER[] = "another";
+/* And one logged in at before, its key after this. */
+static const char AGAIN[] = "again:";
 #define LOOK_EVERY_MS 250
 #define LOOKS_MAX 60
 #define VISITS_MAX 64
+#define BEFORE_MAX 256
+/* What the node keeps of a name, in bytes. */
+#define NAME_BYTES 64
 
 /* THIS MACHINE'S NODE, and the one chosen through it. */
 struct fzn_connect_target {
@@ -69,14 +76,13 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 
 	/* WHAT THE OTHER MACHINE'S OWNER GAVE. */
 	m_form = new QWidget(this);
-	auto *intro = fzn_plain_label(tr("Log in at a machine that is not one of yours. Whoever looks after it gives you "
-	                                 "its code, a name and a password."), m_form);
-	intro->setWordWrap(true);
-	auto *code_label = fzn_plain_label(tr("Its code"), m_form);
+	m_intro = fzn_plain_label(m_form);
+	m_intro->setWordWrap(true);
+	m_code_label = fzn_plain_label(tr("Its code"), m_form);
 	m_code = new QLineEdit(m_form);
 	m_code->setPlaceholderText(QStringLiteral("FZL1:..."));
 	m_code->setAccessibleName(tr("The machine's code"));
-	code_label->setBuddy(m_code);
+	m_code_label->setBuddy(m_code);
 	m_myself = new QCheckBox(tr("As myself, with no password"), m_form);
 	m_myself->setToolTip(fzn_plain_tip(tr("Where whoever looks after it has you among their contacts and let you in.")));
 	auto *who_label = fzn_plain_label(tr("Your name there"), m_form);
@@ -88,16 +94,26 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_password->setEchoMode(QLineEdit::Password);
 	m_password->setAccessibleName(tr("Password"));
 	password_label->setBuddy(m_password);
+	auto *name_label = fzn_plain_label(tr("What you call it (optional)"), m_form);
+	m_name = new QLineEdit(m_form);
+	m_name->setMaxLength(NAME_BYTES);
+	m_name->setPlaceholderText(tr("The office router"));
+	m_name->setAccessibleName(tr("What you call it"));
+	name_label->setBuddy(m_name);
 	m_enter = new QPushButton(tr("Log in"), m_form);
 	m_not = new QPushButton(tr("Cancel"), m_form);
 	auto *acts = new QHBoxLayout;
 	acts->addWidget(m_enter);
 	acts->addWidget(m_not);
+	m_forget = new QPushButton(tr("Forget it"), m_form);
+	m_forget->setToolTip(fzn_plain_tip(tr("Take that machine out of this list. Its code is needed to log in there again.")));
+	m_forget->hide();
+	acts->addWidget(m_forget);
 	acts->addStretch(1);
 	auto *form = new QVBoxLayout(m_form);
 	form->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
-	for (QWidget *w : std::initializer_list<QWidget *>{ intro, code_label, m_code, m_myself, who_label, m_who,
-	                                                    password_label, m_password })
+	for (QWidget *w : std::initializer_list<QWidget *>{ m_intro, m_code_label, m_code, m_myself, who_label, m_who,
+	                                                    password_label, m_password, name_label, m_name })
 		form->addWidget(w);
 	form->addLayout(acts);
 	/* WHAT CAME OF IT UNDER THE BUTTON, sec 1731. */
@@ -120,6 +136,8 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 
 		if (peer == QLatin1String(ANOTHER))
 			show_form(true);
+		else if (peer.startsWith(QLatin1String(AGAIN)))
+			again(peer.mid((int)sizeof AGAIN - 1));
 		else
 			choose(peer);
 	});
@@ -130,7 +148,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 			m_answer->setText(tr("The code, the name and the password are all needed."));
 			return;
 		}
-		log_in(m_code->text(), myself ? QString() : m_who->text(), myself ? QString() : m_password->text());
+		log_in(m_again.isEmpty() ? m_code->text() : m_again, myself ? QString() : m_who->text(), myself ? QString() : m_password->text());
 	});
 	connect(m_myself, &QCheckBox::toggled, [this, who_label, password_label](bool myself) {
 		for (QWidget *w : std::initializer_list<QWidget *>{ who_label, m_who, password_label, m_password })
@@ -139,6 +157,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_password, &QLineEdit::returnPressed, m_enter, &QPushButton::click);
 	connect(m_not, &QPushButton::clicked, [this]() { show_form(false); });
 	connect(m_leave, &QPushButton::clicked, [this]() { leave(); });
+	connect(m_forget, &QPushButton::clicked, [this]() { forget(); });
 	connect(m_waits, &QTimer::timeout, [this]() { look_in(); });
 	connect(m_let, &QPushButton::clicked, [this]() { let_it(); });
 	refresh();
@@ -196,13 +215,20 @@ void fzn_connect_view::refresh()
 			if (fzn_rpc_visits(&m_target->here.c, visits.data(), visits.size(), &n) != FZN_RPC_OK)
 				n = 0;
 			m_visited.clear();
+			list_before();
 			for (size_t i = 0; i < n; i++) {
 				if (visits[i].state != FZN_RPC_VISIT_IN)
 					continue;
 				m_visited.append(QString::fromLatin1(visits[i].host));
-				m_machines->addItem(tr("%1, as %2").arg(QString::fromUtf8(visits[i].where), shown_name(visits[i].principal)),
-				                    QString::fromLatin1(visits[i].host));
+				m_machines->addItem(tr("%1, as %2").arg(called(m_visited.last(), QString::fromUtf8(visits[i].where)),
+				                                        shown_name(visits[i].principal)),
+				                    m_visited.last());
 			}
+			/* AND WHERE THEY WERE BEFORE and are not now. */
+			for (const before &b : std::as_const(m_before))
+				if (!m_visited.contains(b.host))
+					m_machines->addItem(tr("%1, log in again...").arg(b.name.isEmpty() ? b.where : b.name),
+					                    QLatin1String(AGAIN) + b.host);
 		}
 		m_machines->addItem(tr("Another machine..."), QString::fromLatin1(ANOTHER));
 		/* ONE NO LONGER LISTED is still the one chosen, and named. */
@@ -253,6 +279,7 @@ void fzn_connect_view::look()
 
 	m_answering = rc == FZN_RPC_OK;
 	m_visiting = false;
+	m_status->setVisible(m_form->isHidden());
 	/* A MACHINE LOGGED IN AT answers everybody in who they are there, where it
 	 * answers for its identity only who may do everything. */
 	if (m_visited.contains(chosen())) {
@@ -306,19 +333,29 @@ void fzn_connect_view::on_changed(std::function<void()> changed) { m_changed = s
 QString fzn_connect_view::status() const { return (m_form->isHidden() ? m_status : m_answer)->text(); }
 bool fzn_connect_view::offers_to_let() const { return !m_let->isHidden(); }
 
-void fzn_connect_view::show_form(bool shown)
+void fzn_connect_view::show_form(bool shown, const QString &host)
 {
 	const QSignalBlocker quiet(m_machines);
+	const QString row = host.isEmpty() ? QString::fromLatin1(ANOTHER) : QLatin1String(AGAIN) + host;
+
+	m_again = shown ? host : QString();
+	m_code_label->setVisible(host.isEmpty());
+	m_code->setVisible(host.isEmpty());
+	m_forget->setVisible(!host.isEmpty());
+	if (host.isEmpty())
+		m_intro->setText(tr("Log in at a machine that is not one of yours. Whoever looks after it gives you "
+		                    "its code, a name and a password."));
 
 	m_form->setVisible(shown);
 	m_password->clear();
 	m_answer->clear();
-	m_machines->setCurrentIndex(qMax(0, m_machines->findData(shown ? QString::fromLatin1(ANOTHER) : chosen())));
+	m_machines->setCurrentIndex(qMax(0, m_machines->findData(shown ? row : chosen())));
 	if (shown) {
 		m_let->hide();
 		m_leave->hide();
 		m_status->clear();
-		m_code->setFocus();
+		m_status->hide(); /* its room to the machine's name */
+		(host.isEmpty() ? m_code : m_password)->setFocus();
 	} else {
 		m_waits->stop();
 		m_entering.clear();
@@ -384,8 +421,19 @@ void fzn_connect_view::look_in()
 	m_entering.clear();
 	m_enter->setEnabled(true);
 	if (!asking && mine && mine->state == FZN_RPC_VISIT_IN) {
+		QString name = m_name->text().trimmed();
+
+		while (name.toUtf8().size() > NAME_BYTES)
+			name.chop(1);
+
 		m_form->hide();
 		m_password->clear();
+		/* WHAT THEY CALL IT, where they said: left empty for one known before,
+		 * its name goes. */
+		if (!name.isEmpty() || !m_again.isEmpty())
+			(void)fzn_rpc_visited_name(&m_target->here.c, host.toLatin1().constData(), name.toUtf8().constData());
+		m_again.clear();
+		m_name->clear();
 		refresh();
 		choose(host);
 		return;
@@ -397,8 +445,70 @@ void fzn_connect_view::look_in()
 	else if (!asking && mine && mine->state == FZN_RPC_VISIT_BUSY)
 		m_answer->setText(tr("Too many are logging in there. Try again in a moment."));
 	else
-		m_answer->setText(tr("That machine did not answer: it is off or out of reach, or lets nobody log in."));
+		m_answer->setText(m_again.isEmpty()
+		                          ? tr("That machine did not answer: it is off or out of reach, or lets nobody log in.")
+		                          : tr("That machine did not answer: it is off or out of reach, or its code was changed. "
+		                               "Whoever looks after it has the new one, for \"Another machine...\"."));
 }
+
+/* WHERE THEY WERE LET IN BEFORE, the latest first. A node from before sec 1845
+ * lists none. */
+void fzn_connect_view::list_before()
+{
+	std::vector<fzn_rpc_visited_t> rows(BEFORE_MAX);
+	size_t n = 0;
+
+	m_before.clear();
+	if (fzn_rpc_visited(&m_target->here.c, rows.data(), rows.size(), &n) != FZN_RPC_OK)
+		return;
+	rows.resize(n);
+	std::stable_sort(rows.begin(), rows.end(),
+	                 [](const fzn_rpc_visited_t &a, const fzn_rpc_visited_t &b) { return a.at_s > b.at_s; });
+	for (const fzn_rpc_visited_t &r : rows)
+		m_before.append({ QString::fromLatin1(r.host), QString::fromUtf8(r.principal), QString::fromUtf8(r.where),
+		                  QString::fromUtf8(r.name) });
+}
+
+/* What they call the machine `host`, or `otherwise`. */
+QString fzn_connect_view::called(const QString &host, const QString &otherwise) const
+{
+	for (const before &b : m_before)
+		if (b.host == host && !b.name.isEmpty())
+			return b.name;
+	return otherwise;
+}
+
+bool fzn_connect_view::again(const QString &host)
+{
+	for (const before &b : std::as_const(m_before)) {
+		if (b.host != host)
+			continue;
+		const bool myself = b.principal.startsWith(QStringLiteral("fuzznet:"));
+
+		show_form(true, host);
+		m_intro->setText(tr("Log in again at %1.").arg(b.name.isEmpty() ? b.where : tr("%1, %2").arg(b.name, b.where)));
+		m_myself->setChecked(myself);
+		m_who->setText(myself ? QString() : shown_name(b.principal.toUtf8().constData()));
+		m_name->setText(b.name);
+		return true;
+	}
+	return false;
+}
+
+bool fzn_connect_view::forget()
+{
+	if (m_again.isEmpty())
+		return false;
+	if (fzn_rpc_visited_forget(&m_target->here.c, m_again.toLatin1().constData()) != FZN_RPC_OK) {
+		m_answer->setText(tr("Not forgotten: %1").arg(QString::fromUtf8(m_target->here.c.error)));
+		return false;
+	}
+	show_form(false);
+	refresh();
+	return true;
+}
+
+void fzn_connect_view::call_it(const QString &name) { m_name->setText(name); }
 
 bool fzn_connect_view::leave()
 {

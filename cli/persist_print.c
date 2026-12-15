@@ -180,6 +180,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "a key marked lost or stolen here, refused until it is found";
 	case FZN_PERSIST_DOOR:
 		return "the secret behind the code this host gives to visitors";
+	case FZN_PERSIST_VISITED:
+		return "a machine somebody here logged in at, its code and no password";
 	}
 	*known = 0;
 	return "an unknown slot";

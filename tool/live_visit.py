@@ -19,6 +19,8 @@ holds a login at H and no key H knows.
        wait
     i  V's person as themselves, by their key: refused, then let in once H
        keeps a login for that key, and out when it is gone
+    l  where V was let in is kept over a start: again by H's key and the password
+       alone, and by what V calls it
     k  H makes another code: the old one opens nothing, whoever is in stays in,
        and H started again still has the new one
     j  1500 pieces of junk a second sent to H's door, and V still comes in
@@ -344,6 +346,24 @@ def main(argv):
 				if time.monotonic() > end:
 					raise failed("h: V never came in after waiting: %r" % enter())
 				time.sleep(2.0)
+			# l: WHERE V WAS LET IN, kept: again by H's key and the password alone.
+			if not at("list visited").startswith("ok ") or (key + "\t") not in cli("v", "visited-list")[1]:
+				raise failed("l: V's visits before are %r" % (cli("v", "visited-list"),))
+			if cli("v", "visited-name", "--host", key, "--name", "the office")[0]:
+				raise failed("l: H could not be named")
+			if cli("v", "visit-leave", "--host", key)[0]:
+				raise failed("l: V could not leave")
+			started["v"].stop()
+			up("v", "v2")
+			for _ in range(8): # busy so soon after the last, and a person tries again
+				rc, got = cli("v", "visit", "--host", key, pipe="correct horse battery\n")
+				if rc != 3:
+					break
+				time.sleep(1.0)
+			if rc or "in at " + key not in got or "\tthe office\n" not in cli("v", "visited-list")[1]:
+				raise failed("l: again without the code was %d %r" % (rc, got))
+			print("livecheck: l: started again, V goes back with the password alone, and knows H by its name")
+
 			# k: THE CODE WITHDRAWN: the old one opens nothing, whoever is in stays in.
 			old = code
 			rc, got = cli("h", "visit-code", "--value", "new")

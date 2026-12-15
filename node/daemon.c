@@ -63,6 +63,7 @@
 #include "contact_request.h"
 #include "invite.h"
 #include "visit.h"
+#include "visited.h"
 #include "votes.h"
 #include "groups.h"
 #include "group_lines.h"
@@ -32304,6 +32305,11 @@ static void visit_step(visiting_t *v)
 		                                                                     : "%.16s did not let %s in",
 		    host, v->principal);
 		publish("visit", host);
+		if (v->visit.state == FZN_VISIT_IN
+		    && !fzn_node_visited_keep(node_apply.store, contact_id->hash, v->uid, &v->visit.code, v->principal,
+		                              wall_clock()))
+			say(FZN_ENTRY_WARNING, "node/visit", "%.16s was not kept among the machines logged in at: its code is "
+			                                      "needed again next time", host);
 		/* THE ONE BEFORE IT, of the same user there, is left: put out of this
 		 * one, they would be shown as in by that. */
 		if (v->visit.state == FZN_VISIT_IN && !visits_busy) {
@@ -32369,7 +32375,15 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 	size_t w_len, n = 0, p_len = 0, i;
 	int family;
 
-	if (!next_word(&at, &left, &w, &w_len) || !fzn_visit_code_parse((const char *)w, w_len, &code))
+	uint8_t key[FZN_PUBKEY_LEN];
+
+	/* A MACHINE BY ITS KEY is one they were let in at before (sec 1845). */
+	if (!next_word(&at, &left, &w, &w_len))
+		return (size_t)snprintf(reply, cap, "malformed add visit CODE|HOST PRINCIPAL PASSWORD\n");
+	if (unhex32(w, w_len, key)) {
+		if (!fzn_node_visited_find(node_apply.store, contact_id->hash, uid, key, &code))
+			return (size_t)snprintf(reply, cap, "error nobody logged in there from here: its code is needed\n");
+	} else if (!fzn_visit_code_parse((const char *)w, w_len, &code))
 		return (size_t)snprintf(reply, cap, "malformed that is no visit code: it opens with FZL1: and the other "
 		                                    "machine's `get visit-code` gives it\n");
 	v = calloc(1, sizeof(*v));
@@ -32398,8 +32412,8 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 	           || !fzn_unescape(w, w_len, v->password, sizeof(v->password), &v->password_len) || !v->password_len
 	           || next_word(&at, &left, &w, &w_len)) {
 		visits_drop(v);
-		return (size_t)snprintf(reply, cap, "malformed add visit CODE PRINCIPAL PASSWORD, the last two %%XX escaped, or "
-		                                    "add visit CODE key\n");
+		return (size_t)snprintf(reply, cap, "malformed add visit CODE|HOST PRINCIPAL PASSWORD, the last two %%XX escaped, or "
+		                                    "add visit CODE|HOST key\n");
 	} else if (characters(v->password, v->password_len) < FZND_VISIT_PASSWORD_MIN) {
 		/* NOT SENT, where it can only be refused. */
 		visits_drop(v);
@@ -32481,6 +32495,9 @@ static void visit_tick(void)
  *                               the first two is listed a minute. AUDIENCE `-`
  *                               until told
  *   remove visit HOST|all       leave: ok N
+ *   add visit HOST PRINCIPAL PASSWORD | HOST key
+ *                               again, where they were let in before: HOST its key
+ *   list|set|remove visited     where that is, `node/visited.h`
  *
  * AND OF A VISITOR'S LINES two are nobody's to grant: `get visit`, answered
  * `ok PRINCIPAL AUDIENCE admin|granted`, and `leave`. */
@@ -32493,7 +32510,7 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 	const uint64_t now = boot_ms();
 	char rows[FZN_REPLY_MAX], row[640], name[3u * FZN_AUTH_PRINCIPAL_MAX + 1u];
 	long long number;
-	int mine;
+	int mine, known;
 
 	if (!at || !next_word(&at, &left, &w, &w_len))
 		return 0;
@@ -32529,10 +32546,13 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 		return (size_t)snprintf(reply, cap, "ok %s\n", text);
 	}
 	mine = w_len == 5u && !memcmp(w, "visit", 5u);
-	if (!mine && !(w_len == 7u && !memcmp(w, "visitor", 7u)))
+	known = w_len == 7u && !memcmp(w, "visited", 7u);
+	if (!mine && !known && !(w_len == 7u && !memcmp(w, "visitor", 7u)))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied visits are this node's own user's\n");
+	if (known)
+		return fzn_node_visited_local(node_apply.store, contact_id->hash, uid, request, reply, cap);
 	if (request->parsed == FZN_VERB_LIST) {
 		if (next_word(&at, &left, &w, &w_len)) {
 			if (!word_number(w, w_len, 0, 1000000000, &number))

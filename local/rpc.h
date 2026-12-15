@@ -211,6 +211,19 @@ int fzn_rpc_visit_code(fzn_rpc_t *c, char *out, size_t cap);
 int fzn_rpc_visit_code_new(fzn_rpc_t *c, char *out, size_t cap);
 int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const char *password, char host[65]);
 int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *count);
+/* WHERE THIS USER WAS LET IN BEFORE, sec 1845, the password never among it:
+ * `fzn_rpc_visit` takes a row's `host` in place of the code. `visited_name` is what
+ * they call it, "" for nothing; `visited_forget` a machine's key, NULL every one. */
+typedef struct fzn_rpc_visited {
+	char host[65];
+	char principal[114];
+	char where[80]; /* HOST:PORT */
+	char name[65];	/* "" for none */
+	uint64_t at_s;	/* last let in, since 1970 */
+} fzn_rpc_visited_t;
+int fzn_rpc_visited(fzn_rpc_t *c, fzn_rpc_visited_t *rows, size_t cap, size_t *count);
+int fzn_rpc_visited_name(fzn_rpc_t *c, const char *host, const char *name);
+int fzn_rpc_visited_forget(fzn_rpc_t *c, const char *host);
 int fzn_rpc_visit_leave(fzn_rpc_t *c, const char *host);
 int fzn_rpc_visit_who(fzn_rpc_t *c, char principal[114], int *all);
 int fzn_rpc_visitors(fzn_rpc_t *c, fzn_rpc_visitor_t *rows, size_t cap, size_t *count);

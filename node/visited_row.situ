@@ -1,0 +1,21 @@
+// A machine somebody here logged in at, as kept in persist slot
+// FZN_PERSIST_VISITED: project.md sec 1845. One row a machine and local user,
+// keyed by a hash of the two. The password is in no row.
+
+target buffer;
+endian big;
+
+struct visited {
+	u8   version [must_eq = 1];
+	u32  uid;                                 // whose login it was, here
+	u64  at_s;                                // last let in, seconds since 1970, UTC
+	u8   host[32];                            // what its code named: its key,
+	u8   box[32];                             // what its door opens,
+	u16  port [min = 1];                      // and where it was
+	u8   where_len [min = 1, max = 64];
+	u8   where[where_len];
+	u8   principal_len [min = 3, max = 113];
+	u8   principal[principal_len];            // who they are there
+	u8   name_len [max = 64];
+	u8   name[name_len];                      // what they call it, or nothing
+}

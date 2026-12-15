@@ -14339,9 +14339,25 @@ static int visitor_row(const char *row, const char *end, fzn_rpc_visitor_t *v) {
 	return visit_number(f, n, &v->quiet_s);
 }
 
-/* EITHER LIST, paged: `ok FROM SHOWN MORE` and the rows. */
+static int visited_row(const char *row, const char *end, fzn_rpc_visited_t *v) {
+	uint8_t key[32];
+	size_t n;
+	const char *f = visit_field(&row, end, &n);
+	if (!node_key(f, n, key)) return 0;
+	memcpy(v->host, f, 64);
+	f = visit_field(&row, end, &n);
+	if (!visit_word(f, n, v->principal, sizeof v->principal)) return 0;
+	f = visit_field(&row, end, &n);
+	if (!visit_word(f, n, v->where, sizeof v->where)) return 0;
+	f = visit_field(&row, end, &n);
+	if (!visit_number(f, n, &v->at_s)) return 0;
+	f = visit_field(&row, end, &n);
+	return (n == 1 && *f == '-') || visit_word(f, n, v->name, sizeof v->name);
+}
+
+/* ANY OF THE THREE LISTS, paged: `ok FROM SHOWN MORE` and the rows. */
 static int visit_list(fzn_rpc_t *c, const char *what, fzn_rpc_visit_t *visits, fzn_rpc_visitor_t *visitors,
-                      size_t cap, size_t *count) {
+                      fzn_rpc_visited_t *visited, size_t cap, size_t *count) {
 	*count = 0;
 	for (;;) {
 		char arg[64];
@@ -14360,8 +14376,11 @@ static int visit_list(fzn_rpc_t *c, const char *what, fzn_rpc_visit_t *visits, f
 			at = (size_t)(end - rest);
 			if (*count >= cap) return FZN_RPC_OK;
 			if (visits) memset(&visits[*count], 0, sizeof *visits);
+			else if (visited) memset(&visited[*count], 0, sizeof *visited);
 			else memset(&visitors[*count], 0, sizeof *visitors);
-			if (!(visits ? visit_row(row, end, &visits[*count]) : visitor_row(row, end, &visitors[*count])))
+			if (!(visits    ? visit_row(row, end, &visits[*count])
+			      : visited ? visited_row(row, end, &visited[*count])
+			                : visitor_row(row, end, &visitors[*count])))
 				return unreadable(c);
 			(*count)++;
 		}
@@ -14370,11 +14389,27 @@ static int visit_list(fzn_rpc_t *c, const char *what, fzn_rpc_visit_t *visits, f
 }
 
 int fzn_rpc_visits(fzn_rpc_t *c, fzn_rpc_visit_t *rows, size_t cap, size_t *count) {
-	return visit_list(c, "visit", rows, NULL, cap, count);
+	return visit_list(c, "visit", rows, NULL, NULL, cap, count);
 }
 
 int fzn_rpc_visitors(fzn_rpc_t *c, fzn_rpc_visitor_t *rows, size_t cap, size_t *count) {
-	return visit_list(c, "visitor", NULL, rows, cap, count);
+	return visit_list(c, "visitor", NULL, rows, NULL, cap, count);
+}
+
+int fzn_rpc_visited(fzn_rpc_t *c, fzn_rpc_visited_t *rows, size_t cap, size_t *count) {
+	return visit_list(c, "visited", NULL, NULL, rows, cap, count);
+}
+
+int fzn_rpc_visited_name(fzn_rpc_t *c, const char *host, const char *name) {
+	char w[3 * 64 + 1], arg[sizeof w + 80];
+	const size_t w_len = name && *name ? node_escape(name, strlen(name), w, sizeof w) : 0;
+	if (name && *name && !w_len) return encode_failed(c);
+	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "visited %s%s%.*s", host, w_len ? " " : "", (int)w_len, w));
+}
+
+int fzn_rpc_visited_forget(fzn_rpc_t *c, const char *host) {
+	char arg[80];
+	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "visited %s", host ? host : "all"));
 }
 
 int fzn_rpc_visit_leave(fzn_rpc_t *c, const char *host) {

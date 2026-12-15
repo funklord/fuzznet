@@ -7,6 +7,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QLineEdit>
 
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +29,8 @@ static int checks, failures;
 
 #define SHOP "3333333333333333333333333333333333333333333333333333333333333333"
 
-static bool off, allowed, shop_all, by_key;
+static bool off, allowed, shop_all, by_key, known;
+static char named[80] = "-";
 static const char *visit = "";
 static char last[600];
 
@@ -56,9 +58,22 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* A MACHINE THAT IS NONE OF THIS USER'S, sec 1835. */
 	if (!strncmp(line, "add visit ", 10)) {
 		by_key = !strcmp(line, "add visit FZL1:AAAA key");
+		if (known && !strncmp(line, "add visit " SHOP " ", 75))
+			return (size_t)snprintf(reply, cap, "ok " SHOP "\n");
 		if (strncmp(line, "add visit FZL1:AAAA ", 20) != 0)
 			return (size_t)snprintf(reply, cap, "malformed that is no visit code\n");
 		return (size_t)snprintf(reply, cap, "ok " SHOP "\n");
+	}
+	if (!strcmp(line, "list visited 0"))
+		return !known ? (size_t)snprintf(reply, cap, "ok 0 0 0\n")
+		              : (size_t)snprintf(reply, cap, "ok 0 1 0 " SHOP ",login:al,192.0.2.9:29300,1765756800,%s\n", named);
+	if (!strncmp(line, "set visited " SHOP, 76)) {
+		snprintf(named, sizeof named, "%s", line[76] ? line + 77 : "-");
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove visited " SHOP)) {
+		known = false;
+		return (size_t)snprintf(reply, cap, "ok 1\n");
 	}
 	if (!strcmp(line, "list visit 0"))
 		return !visit[0] ? (size_t)snprintf(reply, cap, "ok 0 0 0\n")
@@ -178,6 +193,39 @@ int main(int argc, char **argv)
 	Q_EMIT box->activated(box->count() - 1);
 	CHECK(v.asks_for_login(), "Another machine did not ask for what it needs");
 	fzn_test_shot(&v, "connect_view_login");
+
+	/* WHERE THEY WERE LET IN BEFORE, sec 1845: listed, asked for the password
+	 * alone, and called what they call it. */
+	known = true;
+	visit = "";
+	v.refresh();
+	CHECK(box->findText("192.0.2.9:29300, log in again...") == 3, "a machine logged in at before is not listed");
+	Q_EMIT box->activated(3);
+	{
+		const auto fields = v.findChildren<QLineEdit *>();
+		CHECK(v.asks_for_login() && fields.size() == 4 && fields[0]->isHidden() && fields[1]->text() == "al"
+		              && fields[2]->text().isEmpty(),
+		      "logging in again asks for the code, or not as who they were");
+		v.call_it(QStringLiteral("the office"));
+		fzn_test_shot(&v, "connect_view_again");
+		visit = "in";
+		shop_all = false;
+		fields[2]->setText("a horse");
+		Q_EMIT fields[2]->returnPressed();
+	}
+	CHECK(v.logging_in() && !strcmp(last, "add visit " SHOP " login:al a%20horse"), "logging in again did not go by its key");
+	v.look_in();
+	CHECK(v.chosen() == SHOP && box->currentText() == "the office, as al" && !strcmp(named, "the%20office"),
+	      "what they call it was not kept, or not shown");
+	CHECK(v.leave() && box->findText("the office, log in again...") == 3, "left, it is no longer offered");
+	visit = "silent";
+	CHECK(v.again(SHOP) && v.log_in(SHOP, "al", "a horse"), "it could not be tried again");
+	v.look_in();
+	CHECK(v.status().contains("its code was changed"), "a machine whose code was changed is only said to be off");
+	CHECK(v.forget() && !v.asks_for_login() && box->count() == 4 && !v.again(SHOP), "a machine forgotten is still listed");
+	visit = "";
+	Q_EMIT box->activated(box->count() - 1);
+	CHECK(!v.findChildren<QLineEdit *>()[0]->isHidden(), "another machine is not asked its code");
 	v.choose(BACKUP);
 	fzn_test_shot(&v, "connect_view");
 	if (failures) {

@@ -17,7 +17,8 @@
  * machine's owner gave -- its code, a name, a password -- and logs in there. A
  * machine logged in at is listed with the others, says whose name it goes by
  * and whether everything or only what was granted may be done, and is left by a
- * button. NOTHING WAITS IN THE WINDOW for a machine that is off: the node goes
+ * button. One they were let in at BEFORE is listed too, sec 1845: chosen, it asks
+ * for the password alone, or may be forgotten. NOTHING WAITS IN THE WINDOW for a machine that is off: the node goes
  * on and the view asks it how it went. NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_CONNECT_VIEW_H
@@ -25,6 +26,7 @@
 
 #include "notebook_view.h"
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -69,6 +71,12 @@ public:
 	bool log_in(const QString &code, const QString &who, const QString &password);
 	bool logging_in() const;
 	void look_in();
+	/* AGAIN at one that let them in before, by its key: the form, with who they
+	 * are there filled in and no code asked for. And that machine forgotten. */
+	bool again(const QString &host);
+	bool forget();
+	/* What they call the machine the form is for; kept as it lets them in. */
+	void call_it(const QString &name);
 	/* Leave the chosen machine, one logged in at. */
 	bool leave();
 	bool asks_for_login() const;
@@ -79,14 +87,23 @@ public:
 
 private:
 	void look();
-	void show_form(bool shown);
+	void list_before();
+	QString called(const QString &host, const QString &otherwise) const;
+	void show_form(bool shown, const QString &host = QString());
 
 	fzn_connect_target *m_target;
 	QComboBox *m_machines;
 	QLabel *m_status;
 	QPushButton *m_let, *m_leave, *m_enter, *m_not;
 	QWidget *m_form;
-	QLineEdit *m_code, *m_who, *m_password;
+	QLineEdit *m_code, *m_who, *m_password, *m_name;
+	QLabel *m_intro, *m_code_label;
+	QPushButton *m_forget;
+	struct before {
+		QString host, principal, where, name;
+	};
+	QList<before> m_before; /* where they were let in, as last listed */
+	QString m_again;	/* the one the form is for, by its key; empty for a new one */
 	QCheckBox *m_myself;
 	QLabel *m_answer;
 	QTimer *m_waits;
