@@ -8,7 +8,9 @@ stranger's, holds no key.
     a  THE STRANGER HEARS NOTHING. Random datagrams, every first byte, a box
        that opens to nothing, a frame cut short, and a LAN probe naming a key
        A has never met: not one byte comes back, so A reflects nothing to
-       a spoofed source. And a probe naming B, from the same socket, IS
+       a spoofed source -- but the notice of sec 1759, that a frame is of
+       another generation: 19 bytes to frames longer than that, 32 a second at
+       most, each opening with what it answers. And a probe naming B, from the same socket, IS
        answered, no larger than it was: A was listening, and the socket
        would have heard (sec 624)
     b  A COPIED HELLO MOVES NOTHING. A frame of B's, delivered and then sent
@@ -170,9 +172,13 @@ def main(argv):
 
 			# a: THE STRANGER HEARS NOTHING.
 			sent = 0
+			asked = set()
+			flood = time.monotonic()
 			for first in range(256):
 				for size in (1, 2, 40, PROBE_LEN, 1200):
-					stranger.sendto(bytes([first]) + os.urandom(size - 1), a_at)
+					frame = bytes([first]) + os.urandom(size - 1)
+					asked.add(frame[:16])
+					stranger.sendto(frame, a_at)
 					sent += 1
 			for _ in range(200):
 				stranger.sendto(os.urandom(1 + (os.urandom(1)[0] * 5)), a_at)
@@ -186,7 +192,12 @@ def main(argv):
 			if via.passed:
 				stranger.sendto(via.passed[0][:len(via.passed[0]) // 2], a_at)
 				sent += 1
+			seconds = int(time.monotonic() - flood) + 2
 			back = heard(stranger, LISTEN_S)
+			notices = [d for d in back if len(d) == 19 and d[0] == 0xF9 and d[3:] in asked]
+			if len(notices) > 32 * (seconds + int(LISTEN_S)):
+				raise failed("a: A told a stranger its generation %d times in %d s" % (len(notices), seconds))
+			back = [d for d in back if d not in notices]
 			if back:
 				raise failed("a: A answered a stranger: %d datagram(s), %d byte(s), the first "
 				             "%r" % (len(back), sum(map(len, back)), back[0][:16]))
@@ -203,7 +214,7 @@ def main(argv):
 				raise failed("a: a probe of %d bytes drew %d" % (PROBE_LEN, max(map(len, answer))))
 			if not ask(socks["a"], "status").startswith("ok "):
 				raise failed("a: A stopped serving after a stranger's %d datagrams" % sent)
-			print("livecheck: a: %d datagrams from a stranger drew nothing, and a probe naming B "
+			print("livecheck: a: %d datagrams from a stranger drew nothing but notices of an age, and a probe naming B "
 			      "drew %d byte(s) on the same socket" % (sent, len(answer[0])))
 
 			# b: A COPIED HELLO MOVES NOTHING.
