@@ -9077,6 +9077,7 @@ endif
 	@timeout 150 python3 tool/live_face.py $(FUZZNETD)
 	@timeout 560 python3 tool/live_ext.py $(EXT_DAEMON)
 	@timeout 300 python3 tool/live_visit_ext.py $(EXT_DAEMON)
+	@timeout 220 python3 tool/live_other_user.py $(FUZZNETD)
 	@timeout 170 python3 tool/live_location.py $(FUZZNETD)
 ifdef STICKERS_ON
 	@timeout 150 python3 tool/live_stickers.py $(FUZZNETD)

@@ -92289,3 +92289,25 @@ outside its estate by `ncfg --at`: reads, changes and refusals as its grants say
 
 **And `tool/live_trim.py` had failed since hostup brought record rules of its own**:
 it wanted exactly one default. The live scripts are no gate, so nothing said so.
+
+## 1846. What another local user reaches, tested as one, 2026-12-15 {#other-user-live}
+
+Status:  settled 2026-12-15
+Decides: other-user-tested
+
+Grants to another local user (sec 852), the paths they may not name (sec 1842)
+and each user's own logins elsewhere (sec 1841) were judged by the uid the kernel
+gives, and no test had a second one: every suite runs as one user. So the
+refusals that matter most where a daemon runs as root had been read and
+never seen.
+
+**`tool/live_other_user.py` has one, and needs no root**: it runs the daemons as
+root of a user namespace with the person's own `/etc/subuid` range, and asks as
+uid 7 of it. It says SKIPPED where the machine gives none.
+
+**Found nothing wrong.** Granted nothing, they are refused; granted `note`, they
+read notes, name no path and reach no subject beside it; the node's user's login
+at another machine is neither listed to them nor used by them, nor theirs to
+the node's user; granted `login`, they change no password that opens the door.
+
+Sabotage: four entries, each caught by it and by nothing else.
