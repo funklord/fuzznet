@@ -169,6 +169,7 @@
 #include <fuzznet/node/objects.h>
 #include <fuzznet/node/objects_binary.h>
 #include <fuzznet/node/hostup.h>
+#include <fuzznet/node/login1.h>
 #include <fuzznet/node/wake.h>
 #include <fuzznet/node/alarms.h>
 #include <fuzznet/node/named.h>

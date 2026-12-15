@@ -10,6 +10,8 @@
     j  the plain switch: turned on, R stays on past its idle time with
        nothing holding it; turned off under a hold, it says so and stays;
        turned off with nothing holding it, it switches off at once
+    m  a script's block on login1 (sec 1830, a bus of this script's own):
+       turned off, R says who keeps it up and stays; the block gone, it goes
     i  A again with its replay window's first room 4 and growing refused:
        R's rounds fill it, an alarm; growing let be, it grows and the alarm
        goes
@@ -43,7 +45,9 @@ import re
 import select
 import socket
 import sys
+import struct
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -62,6 +66,47 @@ IDLE_S = 60
 A_TUNES = {"FZN_TUNE_WAKE_SILENT_MS": "5000", "FZN_TUNE_WAKE_ALARM_MS": "10000",
            "FZN_TUNE_ALARMS_EVERY_MS": "2000", "FZN_TUNE_SILENT_ALARM_MS": "8000",
            "FZN_TUNE_ALARM_GRACE_MS": "2000"}
+
+
+class system_bus:
+	"""login1 on a bus of this script's own, so neither the machine's real
+	inhibitors nor its lack of them decide a phase. `blocks` is who holds the
+	machine up now, read at each asking."""
+
+	def __init__(self, path):
+		self.blocks = []
+		self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+		self.listener.bind(path)
+		self.listener.listen(4)
+		threading.Thread(target=self.run, daemon=True).start()
+
+	def run(self):
+		while True:
+			try:
+				c, _ = self.listener.accept()
+			except OSError:
+				return
+			c.settimeout(5.0)
+			try:
+				with c, c.makefile("rb") as f:
+					f.readline()
+					c.sendall(b"OK 1234\r\n")
+					f.readline()
+					for _ in range(2):
+						head = f.read(16)
+						f.read((struct.unpack("<I", head[12:])[0] + 7) & ~7)
+					rows = b""
+					for who in self.blocks:
+						rows += bytes(-len(rows) % 8)
+						for word in ("shutdown", who, "at work", "block"):
+							rows += struct.pack("<I", len(word)) + word.encode() + b"\0"
+							rows += bytes(-len(rows) % 4)
+						rows += struct.pack("<II", 0, 1)
+					for body in (b"", struct.pack("<II", len(rows), 0) + rows):
+						c.sendall(b"l\2\1\1" + struct.pack("<III", len(body), 9, 8)
+						          + b"\5\1u\0\1\0\0\0" + body)
+			except (OSError, struct.error):
+				pass
 
 
 def main(argv):
@@ -87,8 +132,13 @@ def main(argv):
 		socks = {k: os.path.join(sock_dir, k) for k in port}
 		off = os.path.join(scratch, "switched-off")
 		started = {}
+		bus = system_bus(os.path.join(sock_dir, "bus"))
+		os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = "unix:path=" + os.path.join(sock_dir, "bus")
 
 		def up(who, name=None, extra=()):
+			# A MACHINE EACH: the id derived from this OS's (sec 1816) made the
+			# two one computer, which never wakes itself, so g and l failed.
+			os.environ["FZN_MACHINE_ID"] = "live-hostup-" + who
 			started[who] = daemon(run, name or who, dirs[who], socks[who],
 			                      extra=["--udp-port=" + port[who]] + list(extra))
 			return started[who]
@@ -300,6 +350,22 @@ def main(argv):
 				raise failed("j: R turned off switched itself off under a hold")
 			expect(socks["a"], "a", "remove hostup backup chore", "ok")
 			polled("r", "get hostup self", lambda g: g.startswith("ok idle"), "chore's release never reached R", 70.0)
+
+			# m: a block on login1 keeps it as a hold does, and is said by name.
+			bus.blocks = ["rsync"]
+			expect(socks["a"], "a", "set hostup backup off", "ok")
+			until = time.monotonic() + 40.0
+			while "1 block(s) on login1 keep it up: rsync: at work" not in started["r"].log():
+				if time.monotonic() > until:
+					raise failed("m: R did not say login1's block keeps it up: %r"
+					             % started["r"].log()[-400:])
+				time.sleep(0.5)
+			time.sleep(6.0)
+			if os.path.exists(off):
+				raise failed("m: R switched itself off under a script's block on login1")
+			bus.blocks = []
+			print("livecheck: m: turned off while a script blocks it on login1, R said who and stayed")
+
 			expect(socks["a"], "a", "set hostup backup off", "ok")
 			asked = time.monotonic()
 			while not os.path.exists(off):

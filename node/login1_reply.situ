@@ -1,0 +1,50 @@
+// What login1's ListInhibitors answers over the system bus, as D-Bus lays it
+// out: project.md sec 1830. D-Bus is little-endian where the sender says so,
+// and the sender here is this machine's own logind; a big-endian machine's
+// answer is refused by its first byte.
+//
+// Every string is a length, its bytes and a NUL, and every value starts on
+// its own alignment from the message's start -- so an inhibitor, aligned to 8
+// there, is read here on its own with the same padding inside.
+
+target buffer;
+endian little;
+
+// The fixed head. The header fields follow it, padded to 8, then the body.
+struct head {
+	u8   order [must_eq = 108];               // 'l', little-endian
+	u8   type [min = 1, max = 4];             // 2 an answer, 3 an error, 4 a signal
+	u8   flags;
+	u8   version [must_eq = 1];
+	u32  body_len [max = 1048576];
+	u32  serial;
+	u32  fields_len [max = 65536];
+}
+
+// The body's array of inhibitors: its length, then padding to 8.
+struct list {
+	u32  rows_len [max = 1048576];
+	u32  pad [must_eq = 0];
+}
+
+// One inhibitor, (ssssuu), with the padding the next one starts after.
+struct inhibitor {
+	u32  what_len [max = 65536];
+	u8   what[what_len];
+	u8   what_end [must_eq = 0];
+	pad_to(4);
+	u32  who_len [max = 65536];
+	u8   who[who_len];
+	u8   who_end [must_eq = 0];
+	pad_to(4);
+	u32  why_len [max = 65536];
+	u8   why[why_len];
+	u8   why_end [must_eq = 0];
+	pad_to(4);
+	u32  mode_len [max = 65536];
+	u8   mode[mode_len];
+	u8   mode_end [must_eq = 0];
+	pad_to(4);
+	u32  uid;
+	u32  pid;
+}

@@ -1,0 +1,52 @@
+# situ wire signature v4
+# schema: login1_reply.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian little
+target buffer
+
+struct head size=16
+  @0x0000   1         u8         order  must_eq=108
+  @0x0001   1         u8         type  min=1 max=4
+  @0x0002   1         u8         flags
+  @0x0003   1         u8         version  must_eq=1
+  @0x0004   4         u32        body_len  little max=1048576
+  @0x0008   4         u32        serial  little
+  @0x000c   4         u32        fields_len  little max=65536
+
+struct inhibitor size=28..262184
+  @0x0000   4         u32        what_len  little max=65536
+  @0x0004   0..65536  u8         what  sized-by=what_len
+  ~         1         u8         what_end  must_eq=0
+  ~         0..3      u8         <pad>  pad-to=4 must_be_zero
+  ~         4         u32        who_len  little max=65536
+  ~         0..65536  u8         who  sized-by=who_len
+  ~         1         u8         who_end  must_eq=0
+  ~         0..3      u8         <pad2>  pad-to=4 must_be_zero
+  ~         4         u32        why_len  little max=65536
+  ~         0..65536  u8         why  sized-by=why_len
+  ~         1         u8         why_end  must_eq=0
+  ~         0..3      u8         <pad3>  pad-to=4 must_be_zero
+  ~         4         u32        mode_len  little max=65536
+  ~         0..65536  u8         mode  sized-by=mode_len
+  ~         1         u8         mode_end  must_eq=0
+  ~         0..3      u8         <pad4>  pad-to=4 must_be_zero
+  ~         4         u32        uid  little
+  ~         4         u32        pid  little
+
+struct list size=8
+  @0x0000   4         u32        rows_len  little max=1048576
+  @0x0004   4         u32        pad  little must_eq=0

@@ -22606,6 +22606,24 @@ SABOTAGES = [
 		"(p.isEmpty() && !m.isEmpty() && m == want)",
 		"a program whose chosen machine left the estate cannot go back to All machines -- sec 1820",
 	),	(
+		"login1-delay-taken-for-block",
+		"node/login1.c",
+		"fzn_login1_reply_inhibitor_mode_len(v) == sizeof(BLOCK) - 1u\n\t\t    && memcmp(fzn_login1_reply_inhibitor_mode_ptr(v), BLOCK, sizeof(BLOCK) - 1u) == 0\n\t\t    && ",
+		"",
+		"any browser open keeps a backup machine on for good: it asks for a moment at a shutdown, not for none -- sec 1830",
+	),	(
+		"login1-silent-taken-for-none",
+		"node/login1.c",
+		"sizeof(head), 0, until))\n\t\t\treturn unknown(said, cap, \"login1 did not answer in time\");\n",
+		"sizeof(head), 0, until))\n\t\t\treturn 0;\n",
+		"a bus that answers half holds nothing, and a script's work is cut off -- sec 1830",
+	),	(
+		"login1-not-asked",
+		"node/daemon.c",
+		"\theld = fzn_login1_blocks(LOGIN1_WAIT_MS, by, sizeof(by));\n",
+		"\theld = 0;\n\tby[0] = '\\0';\n",
+		"a machine is switched off under a script that blocks it; live_hostup only -- sec 1830",
+	),	(
 		"estate-tree-no-held-press",
 		"gui/estate_tree.cpp",
 		"\tm_tree->viewport()->installEventFilter(this);\n",
@@ -22664,8 +22682,8 @@ SABOTAGES = [
 	(
 		"switched-on-switched-off",
 		"node/daemon.c",
-		"\tif (on_since)\n\t\treturn;\n\tif (off_now)\n",
-		"\tif (off_now)\n",
+		"\tif (on_since)\n\t\treturn;\n\tif (!off_now && ",
+		"\tif (!off_now && ",
 		"a machine switched on by hand is switched off again by its idle time -- sec 1827",
 	),
 	(

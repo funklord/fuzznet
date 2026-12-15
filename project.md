@@ -91538,3 +91538,48 @@ ancestry, sampled runs at large n for cost curves, and the check that
 today's variant agrees with the C library on the same traces -- without
 which the model could evaluate a design we do not have.
 
+## 1830. A machine is not switched off under a script that blocks it, 2026-12-15 {#login1-blocks}
+
+Status:  settled 2026-12-15
+Decides: login1-blocks
+
+**Asked by netcfgd on the holder's word** (inbox 20261215T0405Z): hostup's
+switch-off (sec 1815) counted only hostup's own holds. It asks login1 now,
+at the moment of switching off: one blocking `shutdown` inhibitor stands
+like a hold, so any script holds its machine for as long as it runs and lets
+go however it ends --
+
+    elogind-inhibit --what=shutdown --why="the nightly copy" COMMAND
+
+(`systemd-inhibit` where that is logind). It has to be asked here because
+root's own `systemctl poweroff` does not wait for a block.
+
+- **Asked then and kept nowhere**: no state, so nothing to set or forget.
+  Held, it says who and why and is tried again an idle time later, as a
+  command that failed is. A person's `hostup-off` meets it as it meets a
+  hold: kept up, the idle time deciding after.
+- **`node/login1.c` speaks D-Bus itself**, two calls on the system bus's
+  socket: fuzznet links no D-Bus library, and the ask is 300 lines. The
+  answer's layout is a schema (`node/login1_reply.situ`). *Rejected:*
+  `/run/systemd/inhibit/`, whose files say "This is private data. Do not
+  parse"; and running `elogind-inhibit --list`, whose columns are for a
+  person.
+- **No bus, or no login1 on it, holds nothing.** A bus that does not answer
+  in 2 s, or not as login1 does, is *not known*, and the machine stays on
+  with a warning: waiting costs power, not waiting costs somebody's work.
+- A *delay* inhibitor is not a block: Chromium holds one all day.
+- **Not asked for, on the holder's word there:** a login or an ssh session
+  does not stop a switch-off, nor do open connections. NFS is netcfgd's, from
+  the client's side: NFSv3 keeps no client list to read.
+
+**Measured:** `login1_test` (an answer's body, every prefix of it refused;
+five kinds of bus played by a child that checks the calls' bytes), tried by
+hand against this machine's elogind with a block held and let go, and
+`live_hostup` phase m: turned off while `rsync` blocks it, R says so and
+stays; the block gone, it goes. Sabotage: three entries.
+
+**Two faults found on the way.** `live_hostup` had failed its phase g since
+sec 1816's derived machine id (`d0de1654`): its two daemons run on one OS,
+so they became one machine, which never wakes itself. And giving each a
+`FZN_MACHINE_ID` did not help, as one under 32 characters was passed over
+for the OS's without a word. A given id is taken as it is now.

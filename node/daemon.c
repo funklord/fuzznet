@@ -123,6 +123,7 @@
 #include "objects.h"
 #include "objects_binary.h"
 #include "hostup.h"
+#include "login1.h"
 #include "alarms.h"
 #include "named.h"
 #include "wake.h"
@@ -8423,6 +8424,10 @@ static void hostup_stopped_save(uint64_t now, uint64_t next)
 		(void)rename(fresh, path);
 }
 
+/* HOW LONG LOGIN1 IS WAITED FOR, once, as the host is about to be switched
+ * off: a local daemon that answers in a millisecond. */
+#define LOGIN1_WAIT_MS 2000
+
 /* THIS HOST, IDLE PAST `host/idle-off` with no hold standing or about to, runs
  * its `--switch-off=` command -- once an idle time, and only after it has
  * heard another host since it started, so holds written while it was off have
@@ -8438,8 +8443,9 @@ static void hostup_idle(uint64_t now)
 	uint64_t idle_s = 0, off_at = 0, on_at = 0, last_off = 0;
 	static uint64_t off_done_at, off_unable_at, on_since, by_hand;
 	static int on_decided;
-	int status, off_asked, off_now, woken;
+	int status, off_asked, off_now, woken, held;
 	uint64_t woke_at;
+	char by[256];
 
 	if (switch_off_pid > 0 && waitpid(switch_off_pid, &status, WNOHANG) == switch_off_pid) {
 		say(FZN_ENTRY_NOTE, "node/hostup", "--switch-off ended %s %d",
@@ -8566,10 +8572,25 @@ static void hostup_idle(uint64_t now)
 	}
 	if (on_since)
 		return;
+	if (!off_now && !fzn_node_idle_due(&node_idle, &st, now, idle_s * 1000u))
+		return;
+	/* ANYTHING LOGIN1 IS TOLD TO KEEP IT UP FOR (sec 1830): a script's block
+	 * ends with the script and is kept nowhere here, so it is asked now and
+	 * again an idle time later, as a command that failed is. A bus that does
+	 * not answer is not taken for one holding nothing: the cost of waiting
+	 * is power, that of not waiting somebody's work. */
+	held = fzn_login1_blocks(LOGIN1_WAIT_MS, by, sizeof(by));
+	if (held > 0) {
+		say(FZN_ENTRY_NOTE, "node/hostup", "not switched off: %d block(s) on login1 keep it up: %s", held, by);
+		return;
+	}
+	if (held < 0) {
+		say(FZN_ENTRY_WARNING, "node/hostup",
+		    "not switched off: whether login1 is told to keep it up is not known: %s", by);
+		return;
+	}
 	if (off_now)
 		say(FZN_ENTRY_NOTE, "node/hostup", "turned off, and nothing holds this host: switching it off");
-	else if (!fzn_node_idle_due(&node_idle, &st, now, idle_s * 1000u))
-		return;
 	else
 		say(FZN_ENTRY_NOTE, "node/hostup", "nothing has held this host for %llu s: switching it off",
 		    (unsigned long long)idle_s);
@@ -15239,16 +15260,21 @@ static int machine_derived(uint8_t out[MACHINE_LEN])
 	static const char *const paths[] = {"/etc/machine-id", "/var/lib/dbus/machine-id"};
 	static const char HEX[] = "0123456789abcdef";
 	uint8_t in[15u + FZN_PUBKEY_LEN + 64u], digest[MACHINE_LEN / 2u];
-	size_t i, n = 0;
-
 	const char *given = getenv("FZN_MACHINE_ID");
+	size_t i, n = 0;
+	int own;
 
 	if (!running_admin || !running_admin->roots || !contact_hash_ops)
 		return 0;
+	/* GIVEN, IT IS TAKEN AS IT IS, whatever its length: one under 32
+	 * characters was passed over for the OS's without a word, and two
+	 * daemons told they were two machines were one. Only an OS's own id is
+	 * held to its length, as a file cut short is none. */
 	if (given)
 		for (n = 0; n < 64u && given[n]; n++)
 			in[15u + FZN_PUBKEY_LEN + n] = (uint8_t)given[n];
-	for (i = 0; i < sizeof(paths) / sizeof(paths[0]) && n < 32u; i++) {
+	own = n > 0u;
+	for (i = 0; i < sizeof(paths) / sizeof(paths[0]) && !own && n < 32u; i++) {
 		FILE *f = fopen(paths[i], "r");
 		int c;
 
@@ -15259,7 +15285,7 @@ static int machine_derived(uint8_t out[MACHINE_LEN])
 			in[15u + FZN_PUBKEY_LEN + n++] = (uint8_t)c;
 		(void)fclose(f);
 	}
-	if (n < 32u)
+	if (n < 32u && !own)
 		return 0;
 	memcpy(in, "fuzznet machine", 15u);
 	memcpy(in + 15u, running_admin->roots->set.genesis, FZN_PUBKEY_LEN);
