@@ -9112,7 +9112,7 @@ SABOTAGES = [
 	(
 		"visit-keepers-password",
 		"node/daemon.c",
-		"\tif (!a.by_key && mark[0] == 'p') {\n",
+		"\tif (v.admit && !a.by_key && mark[0] == 'p') {\n",
 		"\tif (0) {\n",
 		"whoever keeps the wifi's guests knows the password of one later let in here; live_visit only -- sec 1842",
 	),
@@ -9269,6 +9269,34 @@ SABOTAGES = [
 		"\t\t\tm_where->setText(inside ?",
 		"\t\t\tm_where->setText(0 ?",
 		"a code of no use outside is given to somebody outside -- sec 1850",
+	),
+	(
+		"let-in-password-lost",
+		"gui/visitors_view.cpp",
+		"\t\tif (password.isEmpty())\n\t\t\treturn ok;\n",
+		"\t\treturn ok;\n",
+		"a password made with no address for a code is shown to nobody, and not made again -- sec 1851",
+	),
+	(
+		"let-in-again-less",
+		"gui/visitors_view.cpp",
+		"\t\t\tlevel = qMax(level, item->data(ROLE_LEVEL).toInt());\n",
+		"\t\t\t;\n",
+		"a name typed again takes away what that person could change -- sec 1851",
+	),
+	(
+		"connect-name-of-another",
+		"gui/connect_view.cpp",
+		"\t\tm_name->clear();\n\t\tm_who->clear();\n",
+		"",
+		"another machine is kept under the name of the last one, and the wrong one configured -- sec 1851",
+	),
+	(
+		"forbid-door-shut",
+		"local/rpc.c",
+		"\tif (rc == FZN_RPC_OK && !audience[0]) snprintf(audience, sizeof audience, \"config\");\n",
+		"\tif (rc == FZN_RPC_OK && !audience[0]) return fzn_rpc_visitor_allow(c, principal, FZN_RPC_LET_NOTHING, subjects, n);\n",
+		"somebody forbidden while the door is shut is let in once it opens; live_visit_ext only -- sec 1851",
 	),
 	(
 		"visit-key-signs",

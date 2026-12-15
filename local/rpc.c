@@ -14586,11 +14586,12 @@ int fzn_rpc_door_grant_set(fzn_rpc_t *c, const char *subject, const char *princi
 	return door_value_set(c, key, next);
 }
 
-int fzn_rpc_door_subjects(fzn_rpc_t *c, fzn_rpc_door_subject_t *rows, size_t cap, size_t *count) {
+static int door_subjects(fzn_rpc_t *c, const char *arg, size_t arg_len, fzn_rpc_door_subject_t *rows, size_t cap,
+                         size_t *count) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0;
 	*count = 0;
-	const int rc = fzn_rpc_node(c, "get", "visit-subjects", 14, &rest, &rest_len);
+	const int rc = fzn_rpc_node(c, "get", arg, arg_len, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	while (at < rest_len && *count < cap) {
 		size_t n = 0;
@@ -14603,6 +14604,10 @@ int fzn_rpc_door_subjects(fzn_rpc_t *c, fzn_rpc_door_subject_t *rows, size_t cap
 		at += n;
 	}
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_door_subjects(fzn_rpc_t *c, fzn_rpc_door_subject_t *rows, size_t cap, size_t *count) {
+	return door_subjects(c, "visit-subjects", 14, rows, cap, count);
 }
 
 int fzn_rpc_visitor_allow(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects,
@@ -14698,11 +14703,37 @@ int fzn_rpc_visitor_let(fzn_rpc_t *c, const char *principal, int level, const fz
 	return told->opened ? fzn_rpc_door_set(c, told->audience) : FZN_RPC_OK;
 }
 
+int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level) {
+	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[sizeof p + 20];
+	fzn_rpc_door_subject_t of[64];
+	size_t n = 0;
+	if (level != FZN_RPC_LET_NOTHING && level != FZN_RPC_LET_LOOK) return encode_failed(c);
+	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
+	if (!p_len) return encode_failed(c);
+	int rc = door_subjects(c, arg, (size_t)snprintf(arg, sizeof arg, "visit-subjects %.*s", (int)p_len, p), of, 64, &n);
+	for (size_t i = 0; rc == FZN_RPC_OK && i < n; i++) {
+		fzn_rpc_door_grant_t rows[FZN_RPC_DOOR_ADMINS_MAX];
+		size_t count = 0, k = 0;
+		char less[4];
+		rc = fzn_rpc_door_grants(c, of[i].name, rows, FZN_RPC_DOOR_ADMINS_MAX, &count);
+		while (rc == FZN_RPC_OK && k < count && strcmp(rows[k].principal, principal) != 0) k++;
+		if (rc != FZN_RPC_OK || k == count) continue; /* by `any` alone, which is everybody's */
+		size_t w = 0;
+		for (const char *r = rows[k].rights; level == FZN_RPC_LET_LOOK && *r; r++)
+			if (*r != 'w') less[w++] = *r;
+		less[w] = '\0';
+		if (strcmp(less, rows[k].rights) != 0) rc = fzn_rpc_door_grant_set(c, of[i].name, principal, less);
+	}
+	return rc;
+}
+
 int fzn_rpc_visitor_forbid(fzn_rpc_t *c, const char *principal, const fzn_rpc_door_subject_t *subjects, size_t n) {
 	char audience[17];
 	int there = 0, rc = fzn_rpc_door(c, audience);
+	/* SHUT, the door's logins are still there for when it opens again. */
+	if (rc == FZN_RPC_OK && !audience[0]) snprintf(audience, sizeof audience, "config");
 	if (rc != FZN_RPC_OK || (rc = fzn_rpc_visitor_allow(c, principal, FZN_RPC_LET_NOTHING, subjects, n)) != FZN_RPC_OK
-	    || !audience[0] || (rc = login_there(c, audience, principal, &there)) != FZN_RPC_OK || !there)
+	    || (rc = fzn_rpc_visitor_narrow(c, principal, FZN_RPC_LET_NOTHING)) != FZN_RPC_OK || (rc = login_there(c, audience, principal, &there)) != FZN_RPC_OK || !there)
 		return rc;
 	return fzn_rpc_login_remove(c, audience, principal);
 }

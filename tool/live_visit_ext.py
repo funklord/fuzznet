@@ -189,6 +189,16 @@ def main(argv):
 				if again[0] or "password\t" in again[1]:
 					raise failed("e: let in again, eve's password was changed: %r" % (again,))
 				wants("e: less", "rrpc whovisits at %s x" % key, "ok login:eve|config||010")
+				# A FOLLOWER'S SUBJECT, which the node does not list, is lessened too, and
+				# a door shut meanwhile keeps no login.
+				h("set setting host visit/permit/fwho login:eve=rwx any=x")
+				if cli("h", "visitor-let", "--name", "eve")[0] or "login:eve=rx" not in h("get setting host visit/permit/fwho").replace("%20", " ").replace("%3d", "="):
+					raise failed("e: told to look, eve may change a follower's: %r" % h("get setting host visit/permit/fwho"))
+				h("remove setting host visit/audience")
+				if cli("h", "visitor-forbid", "--name", "eve")[0] or "login:eve" in h("list login config") \
+				   or "login:eve" in h("get setting host visit/permit/fwho"):
+					raise failed("e: forbidden with the door shut, eve keeps a login or a grant")
+				h("set setting host visit/audience config")
 				if cli("h", "visitor-forbid", "--name", "eve")[0]:
 					raise failed("e: eve could not be forbidden")
 				until("e: eve is in still", lambda: not v("rrpc whovisits at %s x" % key).startswith("ok login:eve"), 10.0)

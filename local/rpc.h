@@ -273,7 +273,8 @@ int fzn_rpc_visitor_allow(fzn_rpc_t *c, const char *principal, int level, const 
 /* SOMEBODY LET IN, all that takes: a login for the door, `level` of `subjects`, a
  * password where they have none, and then the door opened if it was shut. What
  * they then need is `fzn_rpc_visit_code`'s code, their name and the password,
- * which `told` holds once and nothing keeps.
+ * which `told` holds once and nothing keeps: SO IT IS SHOWN WHATEVER IS ANSWERED, as
+ * a failure after it was set leaves it theirs.
  * One whose password the door will not take is told by `password_state` and keeps
  * it: another made here would be the wifi's new one too. */
 typedef struct fzn_rpc_let {
@@ -284,7 +285,11 @@ typedef struct fzn_rpc_let {
 } fzn_rpc_let_t;
 int fzn_rpc_visitor_let(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects, size_t n,
                         fzn_rpc_let_t *told);
-/* AND NO LONGER: no login for the door, and nothing granted. They are out. */
+/* NO MORE THAN `level`, NOTHING or LOOK, of any subject granted to them here by name,
+ * a follower's among them, which `door_subjects` does not list. */
+int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level);
+/* AND NO LONGER: no login for the door, or for `config` where it is shut, and
+ * nothing granted by their name. They are out. */
 int fzn_rpc_visitor_forbid(fzn_rpc_t *c, const char *principal, const fzn_rpc_door_subject_t *subjects, size_t n);
 /* HOW A LOGIN'S PASSWORD STANDS, never what it is: none, good at a machine's door,
  * or good for the wifi alone, being under 15 characters or set by somebody let

@@ -363,9 +363,14 @@ void fzn_connect_view::show_form(bool shown, const QString &host)
 	m_code_label->setVisible(host.isEmpty());
 	m_code->setVisible(host.isEmpty());
 	m_forget->setVisible(!host.isEmpty());
-	if (host.isEmpty())
+	if (host.isEmpty()) {
+		/* NOTHING OF ONE BEFORE, whose name would be this one's. */
+		m_name->clear();
+		m_who->clear();
+		m_myself->setChecked(false);
 		m_intro->setText(tr("Log in at a machine that is not one of yours. Whoever looks after it gives you "
 		                    "its code, a name and a password."));
+	}
 
 	m_form->setVisible(shown);
 	m_password->clear();

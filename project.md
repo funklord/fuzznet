@@ -92422,3 +92422,28 @@ with no word of it at either end.
 
 **Tests:** `visit_test` (2211), `visitors_view_test` (33), `tool/live_visit.py` m. Sabotage:
 three entries.
+
+## 1851. Letting people in, reviewed, 2026-12-15 {#let-in-review}
+
+Status:  settled 2026-12-15
+Decides: let-in-review
+
+Secs 1844 to 1850 read by somebody who had not written them. No way past the door,
+no line forged or replayed, no fault of memory. Eight of correctness, all mended:
+
+| Found | Now |
+|---|---|
+| a password made where the machine had no address for a code, or where the last step failed, was shown to nobody, and the next try said "the one they have" | shown whatever else is answered |
+| somebody forbidden while the door was shut kept their login for when it opened | taken from `config` then |
+| an invite's ask comes bare and proved (sec 1844) and counted twice, so one device waiting used up the 32 a minute | each allowance has its own count |
+| a local user's text beginning with `/` was refused as a path, with no word of why | the refusal says to write it `%2F` |
+| a password set by somebody who only manages logins was refused a tenth of a second sooner than a wrong name | refused after it is tried |
+| a lower level, or none, left a follower's grants, which `visit-subjects` does not list | `get visit-subjects PRINCIPAL` lists all they hold; `fzn_rpc_visitor_narrow` lessens them |
+| the form for another machine kept the name of the one before | cleared |
+| a call too long to send counted as an answered claim (sec 1848) | not |
+
+And one seen while mending them: a name typed again in the view gave that person
+a look and no more, though they could change things. They keep what they may.
+
+**Tests:** `visitors_view_test` (36), `connect_view_test` (43), `tool/live_visit_ext.py` e.
+Sabotage: four entries.

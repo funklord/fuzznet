@@ -199,7 +199,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_new, &QLineEdit::returnPressed, [this]() { let_in(m_new->text()); });
 	connect(m_give, &QPushButton::clicked, [this]() {
 		QGuiApplication::clipboard()->setText(given());
-		m_status->setText(tr("Copied: the code, the name and the password."));
+		m_status->setText(tr("Copied, the password with it."));
 	});
 	connect(m_another, &QPushButton::clicked, [this]() { another_code(); });
 	connect(m_copy, &QPushButton::clicked, [this]() {
@@ -474,29 +474,58 @@ bool fzn_visitors_view::let_in(const QString &name)
 	}
 	for (size_t i = 0; i < subjects.size(); i++)
 		snprintf(subjects[i].name, sizeof subjects[i].name, "%s", m_subjects.at((int)i).toUtf8().constData());
-	if (fzn_rpc_visitor_let(&m_rpc->c, principal.toUtf8().constData(),
-	                        subjects.empty() ? FZN_RPC_LET_NOTHING : FZN_RPC_LET_LOOK, subjects.data(), subjects.size(),
-	                        &told)
-	    != FZN_RPC_OK) {
+	/* ONE WHO HAS A LOGIN HERE keeps what they may: a name typed again is no
+	 * word that they should have less. */
+	int level = subjects.empty() ? FZN_RPC_LET_NOTHING : FZN_RPC_LET_LOOK;
+	for (int i = 0; i < m_logins->count(); i++) {
+		const QListWidgetItem *item = m_logins->item(i);
+
+		if (item->data(ROLE_PRINCIPAL).toString() != principal)
+			continue;
+		if (subjects.empty())
+			level = item->checkState() == Qt::Checked ? FZN_RPC_LET_ALL : FZN_RPC_LET_NOTHING;
+		else
+			level = qMax(level, item->data(ROLE_LEVEL).toInt());
+	}
+	memset(&told, 0, sizeof told);
+	const bool done = fzn_rpc_visitor_let(&m_rpc->c, principal.toUtf8().constData(), level, subjects.data(),
+	                                      subjects.size(), &told)
+	                  == FZN_RPC_OK;
+	if (!done) {
 		(void)fail();
-		(void)refresh();
-		return false;
+		if (!told.password[0]) {
+			(void)refresh();
+			return false;
+		}
 	}
 	m_new->clear();
 	const QString password = QString::fromLatin1(told.password);
 
 	memset(told.password, 0, sizeof told.password);
-	if (told.password_state == FZN_RPC_PASSWORD_SHORT || told.password_state == FZN_RPC_PASSWORD_MANAGED)
+	if (!done)
+		; /* what went wrong stands, and the password set is shown all the same */
+	else if (told.password_state == FZN_RPC_PASSWORD_SHORT || told.password_state == FZN_RPC_PASSWORD_MANAGED)
 		m_status->setText(tr("%1 has a password this machine takes from nobody: give them one of 15 characters or more, "
 		                     "among the logins. What else they log in to then asks for it too.").arg(who));
 	else if (m_subjects.isEmpty())
 		m_status->setText(tr("%1 may log in. Tick them to let them do everything.").arg(who));
 	else
-		m_status->setText(tr("%1 may log in and look at %2. Choose them to change that.").arg(who, m_label));
-	const bool ok = refresh();
+		m_status->setText(tr("%1 may log in: %2. Choose them to change that.").arg(who, m_level->itemText(level)));
+	const bool ok = refresh() && done;
 
-	if (code().isEmpty())
-		return ok; /* said already: this machine has no address to give */
+	/* WITH NO CODE, this machine having no address to give, a password just made
+	 * is shown still: nobody can be told it again. */
+	if (code().isEmpty()) {
+		m_status->setText(tr("%1 has a login, and there is no code to give them yet: %2")
+		                          .arg(who, QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		if (password.isEmpty())
+			return ok;
+		m_for_them = tr("Name: %1\nPassword: %2").arg(who, password);
+		m_given->setText(tr("Their name is %1, and the password, shown only now,\n%2").arg(who, password));
+		m_given->show();
+		m_give->show();
+		return ok;
+	}
 	m_for_them = password.isEmpty() ? tr("Code: %1\nName: %2\nPassword: the one you have").arg(code(), who)
 	                                : tr("Code: %1\nName: %2\nPassword: %3").arg(code(), who, password);
 	/* THE CODE IS BELOW, and in what is copied: it breaks nowhere, and as a

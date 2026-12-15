@@ -6267,8 +6267,16 @@ static int do_visitor_let(const cli_opts_t *o) {
 		return 1;
 	}
 	int rc = fzn_rpc_door_subjects(&g_call, subjects, SUBJECTS_MAX, &n);
+	/* NO MORE THAN WAS SAID, of a follower's either (sec 1850). */
+	if (rc == FZN_RPC_OK && level <= FZN_RPC_LET_LOOK) rc = fzn_rpc_visitor_narrow(&g_call, who, level);
+	memset(&told, 0, sizeof told);
 	if (rc == FZN_RPC_OK) rc = fzn_rpc_visitor_let(&g_call, who, level, subjects, n, &told);
-	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (rc != FZN_RPC_OK) {
+		rc = call_failed(rc);
+		if (told.password[0]) printf("password\t%s\n", told.password);
+		memset(told.password, 0, sizeof told.password);
+		return rc;
+	}
 	if (told.opened) say("the door is open: people with a login for %s may now configure this machine\n", told.audience);
 	fzn_rpc_tty_escape(who + (strncmp(who, "login:", 6) == 0 ? 6 : 0), strlen(who + (strncmp(who, "login:", 6) == 0 ? 6 : 0)),
 	                   safe, sizeof safe);

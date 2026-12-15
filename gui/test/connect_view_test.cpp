@@ -243,7 +243,9 @@ int main(int argc, char **argv)
 	CHECK(v.forget() && !v.asks_for_login() && box->count() == 4 && !v.again(SHOP), "a machine forgotten is still listed");
 	visit = "";
 	Q_EMIT box->activated(box->count() - 1);
-	CHECK(!v.findChildren<QLineEdit *>()[0]->isHidden(), "another machine is not asked its code");
+	CHECK(!v.findChildren<QLineEdit *>()[0]->isHidden() && v.findChildren<QLineEdit *>()[1]->text().isEmpty()
+	              && v.findChildren<QLineEdit *>()[3]->text().isEmpty(),
+	      "another machine is not asked its code, or is called what the last one is");
 	v.choose(BACKUP);
 	fzn_test_shot(&v, "connect_view");
 	if (failures) {

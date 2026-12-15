@@ -207,6 +207,15 @@ int main(int argc, char **argv)
 		              && arrays.given().contains(QStringLiteral(CODE)),
 		      "what to give dan is not shown, or is not the password set");
 		fzn_test_shot(&arrays, "visitors_view_let_in");
+		CHECK(arrays.status() == QStringLiteral("dan may log in: look at the arrays. Choose them to change that."), "what dan may is not said");
+		CHECK(arrays.allow(0, 2) && arrays.let_in("dan") && !strcmp(grants, "login:dan=rwx"), "let in again, dan may less");
+		/* NO CODE TO GIVE, and the password made is not lost with it. */
+		no_address = true;
+		dan_given[0] = '\0';
+		CHECK(arrays.let_in("dan") && strlen(dan_given) == 23 && arrays.given().contains(QString::fromLatin1(dan_given))
+		              && arrays.status().contains("net/address"),
+		      "with no address for a code, the password made is told to nobody");
+		no_address = false;
 		CHECK(arrays.allow(0, 2) && !strcmp(grants, "login:dan=rwx") && !strcmp(longs, "login:dan=rwx"), "dan may change by half");
 		CHECK(arrays.allow(0, 0) && !strcmp(last, "remove setting host visit/permit/raidlong"), "dan keeps half of it");
 		dan_given[0] = '\0';

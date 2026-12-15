@@ -12558,6 +12558,9 @@ static int ours(const uint8_t key[FZN_PUBKEY_LEN])
 static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from);
 static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u]);
 static int login_opens_door(const fzn_request_t *request);
+/* WHICH ALLOWANCE THE BOX IN HAND IS OF: a stranger's bare one, the door's, or one
+ * sent with its proof. */
+static int box_for;
 static int box_time_left(void);
 static void box_time_spent(uint64_t us);
 static size_t visit_fds(int *fds, size_t cap);
@@ -12569,7 +12572,9 @@ static int visit_ready(int fd);
  * device. Anything else is dropped without a word. */
 static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp_addr_t *from)
 {
-	static uint64_t window, asked;
+	/* AS MANY BARE AS PROVED, sec 1850: one ask comes as both (sec 1844), and
+	 * counted together one device waiting for its invite used the minute up. */
+	static uint64_t window, asked[3];
 	uint64_t began_us;
 	static uint8_t plain[FZN_UDP_DATAGRAM_MAX];
 	static fzn_contact_request_t r;
@@ -12583,7 +12588,7 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 		return;
 	if (now >= window + 60u || window > now) {
 		window = now;
-		asked = 0;
+		memset(asked, 0, sizeof(asked));
 	}
 	/* OPENED FOR SO MUCH OF EACH SECOND, sec 1841, and not so many a minute: a
 	 * box costs its sender nothing, and 32 of junk, or 600, shut the door and
@@ -12599,9 +12604,9 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 		return;
 	}
 	box_time_spent(mono_us() - began_us);
-	if (asked >= FZND_BOXES_A_MINUTE)
+	if (asked[box_for] >= FZND_BOXES_A_MINUTE)
 		return;
-	asked++;
+	asked[box_for]++;
 	/* AN INVITE'S, sec 896, which is no contact request. */
 	if (fzn_invite_kind(plain, n)) {
 		invite_box(plain, n, from);
@@ -14568,10 +14573,10 @@ static size_t permit_judge(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	 * naming one is that user's alone (sec 1842). `get note ID file /ETC/X`
 	 * needed no more than the right to read notes. */
 	if (request->parsed == FZN_VERB_PUT)
-		return (size_t)snprintf(reply, cap, "denied a path here is this node's own user's to name\n");
+		return (size_t)snprintf(reply, cap, "denied a path here is this node's own user's to name; text that begins with / is written %%2F\n");
 	for (value_len = 0; value_len < request->arg_len; value_len++)
 		if (request->arg[value_len] == '/' && (!value_len || request->arg[value_len - 1u] == ' '))
-			return (size_t)snprintf(reply, cap, "denied a path here is this node's own user's to name\n");
+			return (size_t)snprintf(reply, cap, "denied a path here is this node's own user's to name; text that begins with / is written %%2F\n");
 	if (login_opens_door(request))
 		return (size_t)snprintf(reply, cap, "denied that login opens a machine's door: its own user changes it\n");
 	{
@@ -30984,7 +30989,8 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	const size_t m = call_memory_of(loop_pulls[i].pairing.node);
 	unsigned status = call_once(i, name, name_len, args, args_len, got, cap, n);
 
-	if (status != FZND_CALL_SILENT && call_claim[0])
+	/* ANSWERED, and not refused here as too long to send. */
+	if (status != FZND_CALL_SILENT && call_claim[0] && *n >= 3u)
 		call_memory[m].claims = 1;
 	/* A HOST BEFORE THE CLAIM answers it nothing: asked again without it, as
 	 * every call was before (sec 1824). Not one that has answered a claim: it
@@ -31478,7 +31484,6 @@ static size_t visit_source(const fzn_udp_addr_t *from, uint8_t out[16])
  * at the door with a proof of having its code (sec 1841); and a contact's and an
  * invite's with the proof of having this host's card (sec 1844). */
 static uint64_t box_seconds[3], box_used[3];
-static int box_for;
 
 static int box_time_left(void)
 {
@@ -31712,16 +31717,17 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	q.asker = asker;
 	q.guesser = guesser;
 	fzn_node_auth_password_mark(&node_auth, a.principal, mark);
-	/* ONE SET BY SOMEBODY LET KEEP THE GUESTS, who knows it, sec 1842: it lets
-	 * nobody in here until this node's own user sets another. */
-	if (!a.by_key && mark[0] == 'p') {
-		visit_not_let(&a, where, "their password was set by somebody only let manage logins: set it again here");
-		a.unremembered = 1;
-		visit_send(from, out, fzn_visit_host_not(&visit_here, &a, 0u, out, sizeof(out)));
+	if (!fzn_node_auth_decide(&node_auth, &q, &v)) {
 		fzn_wipe(&a, sizeof(a));
 		return;
 	}
-	if (!fzn_node_auth_decide(&node_auth, &q, &v)) {
+	/* ONE SET BY SOMEBODY LET KEEP THE GUESTS, who knows it, sec 1842: it lets
+	 * nobody in here until this node's own user sets another. AFTER IT IS TRIED: refused
+	 * before, it answered a tenth of a second sooner than a name nobody has. */
+	if (v.admit && !a.by_key && mark[0] == 'p') {
+		visit_not_let(&a, where, "their password was set by somebody only let manage logins: set it again here");
+		a.unremembered = 1;
+		visit_send(from, out, fzn_visit_host_not(&visit_here, &a, 0u, out, sizeof(out)));
 		fzn_wipe(&a, sizeof(a));
 		return;
 	}
@@ -32472,6 +32478,27 @@ static void visit_tick(void)
 	}
 }
 
+/* EACH SUBJECT GRANTED to `principal` at this host, its name written on. */
+struct visit_named {
+	char *out;
+	size_t cap, n;
+	const char *principal;
+};
+
+static void visit_named_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	static const char PREFIX[] = "visit/permit/";
+	const size_t p = sizeof(PREFIX) - 1u;
+	struct visit_named *v = ctx;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_HOST || !routing_self || memcmp(s->about, routing_self, FZN_PUBKEY_LEN) != 0
+	    || s->key_len <= p || memcmp(s->key, PREFIX, p) != 0
+	    || !fzn_node_visit_permit_rights(s->value, s->value_len, v->principal) || v->n + s->key_len - p + 4u > v->cap)
+		return;
+	v->n += (size_t)snprintf(v->out + v->n, v->cap - v->n, " %.*s", (int)(s->key_len - p), (const char *)s->key + p);
+}
+
 /* WHERE SOMEBODY OUTSIDE FINDS THIS MACHINE, sec 1850: `visit/address`, what a
  * router passes on to it, or else its own address, which its devices use. */
 static int visit_address(char where[FZN_PROVISION_HOST_MAX + 1u], uint16_t *port)
@@ -32493,7 +32520,8 @@ static int visit_address(char where[FZN_PROVISION_HOST_MAX + 1u], uint16_t *port
  *   get visit-where             ok HOST PORT inside|outside: where the code says
  *                               it is, `visit/address` or else `net/address`;
  *                               inside, only this machine's own network finds it
- *   get visit-subjects          ok NAME ...: the procedures here that take one
+ *   get visit-subjects [PRINCIPAL]   ok NAME ...: the procedures here that take
+ *                               one; or every subject PRINCIPAL is granted here
  *   list visitor [FROM]         ok FROM SHOWN MORE, then PRINCIPAL,SOURCE,IN_S,QUIET_S
  *   remove visitor PRINCIPAL|all   out, every visit of theirs: ok N
  *   add visit CODE PRINCIPAL PASSWORD | CODE key
@@ -32577,6 +32605,19 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 	if (w_len == 14u && !memcmp(w, "visit-subjects", 14u) && request->parsed == FZN_VERB_GET) {
 		if (origin != FZN_ORIGIN_SAME_USER)
 			return (size_t)snprintf(reply, cap, "denied visits are this node's own user's\n");
+		/* OF ONE PERSON: every subject granted to them here, a follower's
+		 * among them, so that taking away misses none. */
+		if (next_word(&at, &left, &w, &w_len)) {
+			struct visit_named v = { rows, sizeof(rows), 0, name };
+			size_t e = 0;
+
+			if (left || !fzn_unescape(w, w_len, (uint8_t *)name, FZN_AUTH_PRINCIPAL_MAX, &e) || !e)
+				return (size_t)snprintf(reply, cap, "malformed get visit-subjects [PRINCIPAL]\n");
+			name[e] = '\0';
+			v.n = (size_t)snprintf(rows, sizeof(rows), "ok");
+			(void)fzn_node_settings_each(&node_settings, visit_named_one, &v);
+			return (size_t)snprintf(reply, cap, "%s\n", rows);
+		}
 		n = (size_t)snprintf(rows, sizeof(rows), "ok");
 		for (i = 0; visit_welcome && visit_welcome[i]; i++)
 			if (n + strlen(visit_welcome[i]) + 3u < sizeof(rows) && n + strlen(visit_welcome[i]) + 3u < cap)
