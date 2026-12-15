@@ -11,7 +11,7 @@ holds a login at H and no key H knows.
     d  the command line at both ends: the code, logging in with a password from
        a pipe, `--at` by H's key and address, who is in, and putting them out
     e  put out by H, V's next line says the visit is over, and V forgets it;
-       the login taken away, the same
+       the login taken away, or its password set anew, the same
     f  H stopped, V says it did not answer and keeps the visit; started again,
        H has forgotten everybody and V is told so
     g  leaving, H forgets at once; eleven tries one after another are told to
@@ -234,7 +234,14 @@ def main(argv):
 				raise failed("e: the login gone, V came in")
 			h("set login config login:al")
 			h("set login-password login:al " + PASSWORD)
-			print("livecheck: e: put out, or the login gone, the next line says the visit is over")
+			# A PASSWORD CHANGED because somebody else has it: they are out.
+			if enter() != "in" or not at("list hostup").startswith("ok ok"):
+				raise failed("e: V did not come in before its password was changed")
+			h("set login-password login:al " + PASSWORD)
+			got = at("list hostup")
+			if "visit is over" not in got:
+				raise failed("e: the password set anew, V was answered %r" % got)
+			print("livecheck: e: put out, the login gone or the password changed, the next line says the visit is over")
 
 			if enter() != "in":
 				raise failed("f: V did not come in")

@@ -90,6 +90,7 @@ typedef struct fzn_visitor {
 	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 	char source[16];                    /* as the verdict said: who let them in */
+	char mark[FZN_AUTH_MARK_LEN + 1u];  /* the caller's: of the password that let them in */
 	int by_key;                         /* in by a key, and which */
 	uint8_t pubkey[FZN_PUBKEY_LEN];
 	uint64_t entered_ms, heard_ms;

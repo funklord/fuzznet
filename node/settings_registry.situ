@@ -144,6 +144,8 @@ registry node {
 		"which other ways of proving a password an audience takes, by its name: mschap, for older phones and VPNs, whose stored secret is worth the password itself to whoever steals it; unset, none, and none is stored";
 	"auth/form/" : text [min_size = 1, max_size = 256, scope = host, display = verb]
 		"what a login's password is proved by in another way, sealed to the hosts given `grant auth`, by `set login-password`";
+	"auth/password-mark/" : text [min_size = 1, max_size = 16, scope = estate, display = verb]
+		"a mark of the password a login has, another each time it is set or removed, so whoever was let in by the one before is let go; written by `set login-password`";
 	"auth/password/" : text [min_size = 1, max_size = 256, scope = estate | host, display = verb]
 		"a login's password as a verifier, sealed to the hosts given `grant auth`, by `set login-password`";
 	"host/name" : text [min_size = 1, max_size = 32, scope = host]

@@ -18,6 +18,7 @@
  * `auth/certificate/` the first ID_HEX digits of its SHA-256. */
 #define LOGIN_PREFIX "auth/login/"
 #define PASSWORD_PREFIX "auth/password/"
+#define MARK_PREFIX "auth/password-mark/"
 #define FORM_PREFIX "auth/form/"
 #define METHOD_PREFIX "auth/method/"
 #define CERTIFICATE_PREFIX "auth/certificate/"
@@ -1135,6 +1136,76 @@ int fzn_node_auth_stands(const fzn_node_auth_t *auth, const char *audience, cons
 	       && !strcmp(kept, principal);
 }
 
+int fzn_node_auth_key_stands(const fzn_node_auth_t *auth, const char *audience, const uint8_t key[FZN_PUBKEY_LEN],
+                             const char *principal)
+{
+	fzn_node_auth_question_t q;
+	fzn_node_auth_verdict_t v;
+
+	if (!auth || !audience || !key || !principal)
+		return 0;
+	memset(&q, 0, sizeof(q));
+	q.audience = audience;
+	q.principal = "";
+	q.method = "key";
+	q.credential = key;
+	q.credential_len = FZN_PUBKEY_LEN;
+	if (!question_ok(auth, &q))
+		return 0;
+	decide_local(auth, &q, &v);
+	return v.admit && !strcmp(v.principal, principal);
+}
+
+static size_t mark_key(const fzn_node_auth_t *auth, const char *principal, size_t len, char key[KEY_MAX + 1u])
+{
+	char id[ID_HEX + 1u];
+	int n;
+
+	if (!principal_id(auth, principal, len, id))
+		return 0;
+	n = snprintf(key, KEY_MAX + 1u, MARK_PREFIX "%s", id);
+	return n > 0 && (size_t)n <= KEY_MAX ? (size_t)n : 0u;
+}
+
+void fzn_node_auth_password_mark(const fzn_node_auth_t *auth, const char *principal, char out[FZN_AUTH_MARK_LEN + 1u])
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	char key[KEY_MAX + 1u];
+	size_t key_len, len = 0;
+
+	out[0] = '\0';
+	if (!auth || !auth->get || !principal || !(key_len = mark_key(auth, principal, strlen(principal), key))
+	    || !auth->get(auth->ctx, key, key_len, value, &len) || len > FZN_AUTH_MARK_LEN)
+		return;
+	memcpy(out, value, len);
+	out[len] = '\0';
+}
+
+/* MARKED ANEW for `verifier`, or as none kept: NULL, or why not. Said before the
+ * password itself changes, so one that could not be told of changes nothing. */
+static const char *password_marked(const fzn_node_auth_t *auth, const char *principal, size_t len,
+                                   const char *verifier, size_t v_len)
+{
+	static const char hex[] = "0123456789abcdef";
+	char key[KEY_MAX + 1u], mark[FZN_AUTH_MARK_LEN + 1u] = "none";
+	const size_t key_len = mark_key(auth, principal, len, key);
+	uint8_t h[32];
+	size_t i;
+
+	if (!key_len || !auth->put)
+		return "this host keeps no logins";
+	if (verifier) {
+		if (auth->hash->hash(auth->hash->ctx, h, sizeof(h), (const uint8_t *)verifier, v_len) != 1)
+			return "the password could not be marked";
+		for (i = 0; i < FZN_AUTH_MARK_LEN / 2u; i++) {
+			mark[2u * i] = hex[h[i] >> 4];
+			mark[2u * i + 1u] = hex[h[i] & 15u];
+		}
+		mark[FZN_AUTH_MARK_LEN] = '\0';
+	}
+	return auth->put(auth->ctx, key, key_len, 1, (const uint8_t *)mark, strlen(mark));
+}
+
 int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_t len)
 {
 	uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN];
@@ -1516,6 +1587,9 @@ static const char *leave_nothing(const fzn_node_auth_t *auth, const char *princi
 	key_len = password_key(auth, principal, len, key);
 	if (key_len)
 		why = password_cleared(auth, key, key_len);
+	/* AND ITS MARK, with nobody left it could let in. */
+	if (!why && (key_len = mark_key(auth, principal, len, key)) != 0u)
+		why = auth->put(auth->ctx, key, key_len, 0, NULL, 0);
 	if (!why && (!auth->each(auth->ctx, CERTIFICATE_PREFIX, sizeof(CERTIFICATE_PREFIX) - 1u,
 	                         leaving_certificate, &l)
 	             || l.failed))
@@ -1659,8 +1733,10 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 		if (left && (skip_spaces(&at, &left), left))
 			return REPLY("malformed remove login-password PRINCIPAL\n");
 		{
-			const char *why = password_cleared(auth, key, key_len);
+			const char *why = password_marked(auth, principal, len, NULL, 0);
 
+			if (!why)
+				why = password_cleared(auth, key, key_len);
 			return why ? REPLY("error %s\n", why) : REPLY("ok\n");
 		}
 	}
@@ -1680,6 +1756,8 @@ static size_t set_password(const fzn_node_auth_t *auth, int set, const uint8_t *
 		const char *why = auth->seal ? forms_cleared(auth, key)
 		                             : "this host seals nothing, so it keeps no password";
 
+		if (!why)
+			why = password_marked(auth, principal, len, verifier, v_len);
 		if (!why)
 			why = auth->seal(auth->ctx, key, key_len, (const uint8_t *)verifier, v_len);
 		if (!why)

@@ -42,6 +42,9 @@
  *                            of the principal's AUTHORITIES, in that host's
  *                            own cell, and shown by no verb; `-` for a
  *                            password taken away
+ *   auth/password-mark/ID  a mark of the password now kept, another each time
+ *                            it is set or removed, for whoever was let in by
+ *                            one to be known by (sec 1838)
  *   auth/form/FORM/ID        the secret that form is checked by, sealed and
  *                            unshown as a password is; made when the
  *                            password is set, and only where ...
@@ -503,6 +506,19 @@ int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_
  * for somebody let in before and asking again, sec 1835: 1 where its row is
  * there. For an outside authority's principal there is none to ask. */
 int fzn_node_auth_stands(const fzn_node_auth_t *auth, const char *audience, const char *principal);
+/* THE SAME OF SOMEBODY LET IN BY `key`: the whole verdict asked again here and
+ * told to no log, as a key costs nothing to judge -- so a device its owner
+ * revoked is out though the owner's login stands. 1 while `key` is admitted as
+ * `principal`. */
+int fzn_node_auth_key_stands(const fzn_node_auth_t *auth, const char *audience, const uint8_t key[FZN_PUBKEY_LEN],
+                             const char *principal);
+/* A MARK OF `principal`'S PASSWORD as last set or removed, carried to every host
+ * (`auth/password-mark/ID`): equal while it is the same one, "" where none was
+ * ever made. Whoever came in under another is out, sec 1838. It is of the
+ * verifier's hash, whose salt no host but an authority has, so it helps nobody
+ * guess. */
+#define FZN_AUTH_MARK_LEN 16u
+void fzn_node_auth_password_mark(const fzn_node_auth_t *auth, const char *principal, char out[FZN_AUTH_MARK_LEN + 1u]);
 
 /* WHETHER A LOGIN TO `audience` WANTS the secret `key` names, for the host that
  * seals them: a password's verifier always, a form's secret where the

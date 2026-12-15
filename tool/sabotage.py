@@ -8927,6 +8927,27 @@ SABOTAGES = [
 		"a caller whose id cannot be read is served as root; live_ext only -- sec 1837",
 	),
 	(
+		"password-marked-anew",
+		"node/auth.c",
+		"\t\tif (!why)\n\t\t\twhy = password_marked(auth, principal, len, verifier, v_len);\n",
+		"",
+		"a password changed because it was stolen, and the thief stays in for twelve hours -- sec 1838",
+	),
+	(
+		"key-stands-whole",
+		"node/auth.c",
+		"\treturn v.admit && !strcmp(v.principal, principal);\n}\n\nstatic size_t mark_key",
+		"\treturn fzn_node_auth_stands(auth, audience, principal);\n}\n\nstatic size_t mark_key",
+		"a stolen device its owner revoked goes on by the owner's login -- sec 1838",
+	),
+	(
+		"visit-ends-with-its-password",
+		"node/daemon.c",
+		"\treturn strcmp(mark, who->mark) == 0 && fzn_node",
+		"\treturn fzn_node",
+		"a password changed because it was stolen, and the thief stays in; live_visit only -- sec 1838",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

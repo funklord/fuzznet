@@ -31334,6 +31334,7 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	uint8_t out[FZN_UDP_DATAGRAM_MAX], asker[FZN_PUBKEY_LEN], line[FZN_AUTH_AUDIENCE_MAX + 16u + 3u * FZN_AUTH_PRINCIPAL_MAX],
 	        in[sizeof(LABEL) + FZN_PUBKEY_LEN];
 	char where[FZN_UDP_HOST_MAX];
+	char mark[FZN_AUTH_MARK_LEN + 1u];
 	fzn_visit_attempt_t a;
 	fzn_node_auth_question_t q;
 	fzn_node_auth_verdict_t v;
@@ -31383,12 +31384,17 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	q.credential = a.credential;
 	q.credential_len = a.credential_len;
 	q.asker = asker;
+	fzn_node_auth_password_mark(&node_auth, a.principal, mark);
 	if (!fzn_node_auth_decide(&node_auth, &q, &v)) {
 		fzn_wipe(&a, sizeof(a));
 		return;
 	}
 	if (v.admit) {
 		n = fzn_visit_host_in(&visit_here, &a, v.principal, audience, v.source, visit_idle(), mono_ms(), out, sizeof(out));
+		/* THE PASSWORD AS IT WAS BEFORE IT WAS CHECKED: changed meanwhile, they
+		 * are out at their first line. */
+		if (n)
+			memcpy(visit_here.rows[visit_here.n_rows - 1u]->mark, mark, sizeof(mark));
 		say(n ? FZN_ENTRY_NOTE : FZN_ENTRY_ERROR, "node/visit", n ? "%s is in, from %s port %u, let in as %s"
 		                                                          : "%s, from %s port %u, let in as %s, could not be: no memory",
 		    v.principal, where, (unsigned)port, v.source);
@@ -31421,33 +31427,18 @@ static int visit_may(const char *who, const fzn_request_t *request)
 }
 
 /* WHETHER WHO CAME IN WOULD BE LET IN NOW, as far as can be told without their
- * password: the login's row; for a key its whole verdict, which costs nothing,
+ * password: the login's row, and the password the same one (sec 1838); for a key its whole verdict, which costs nothing,
  * so a device its owner revoked is out at once. */
 static int visit_stands(const fzn_visitor_t *who, const char *audience)
 {
-	fzn_node_auth_question_t q;
-	fzn_node_auth_verdict_t v;
-	int admitted;
+	char mark[FZN_AUTH_MARK_LEN + 1u];
 
 	if (strcmp(who->source, "outside") == 0)
 		return 1;
-	if (!who->by_key)
-		return fzn_node_auth_stands(&node_auth, audience, who->principal);
-	memset(&q, 0, sizeof(q));
-	q.audience = audience;
-	q.principal = "";
-	q.method = "key";
-	q.credential = who->pubkey;
-	q.credential_len = sizeof(who->pubkey);
-	/* NOT TOLD TO THE LOG as a login decided: it is the same one, asked each
-	 * line. */
-	{
-		fzn_node_auth_t quiet = node_auth;
-
-		quiet.decided = NULL;
-		admitted = fzn_node_auth_decide_here(&quiet, &q, &v) && v.admit && !strcmp(v.principal, who->principal);
-	}
-	return admitted;
+	if (who->by_key)
+		return fzn_node_auth_key_stands(&node_auth, audience, who->pubkey, who->principal);
+	fzn_node_auth_password_mark(&node_auth, who->principal, mark);
+	return strcmp(mark, who->mark) == 0 && fzn_node_auth_stands(&node_auth, audience, who->principal);
 }
 
 /* A VISITOR'S LINE: theirs still, theirs to ask, and run as sec 1834's is. */

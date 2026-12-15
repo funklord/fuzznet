@@ -90249,7 +90249,7 @@ same machine has an idle time of its own and so, by its word, the command.
 
 ## 1816. The estate's machines and peers as shared widgets: asked by raidcfgd, 2026-12-13 {#estate-widgets}
 
-Status:  open
+Status:  settled 2026-12-15
 Decides: estate-widgets
 
 **Received through the inbox, 2026-12-13, from raidcfgd** (the holder's
@@ -90308,7 +90308,9 @@ better; netcfgd has the same note.
   device's identity" is the daemon acting there, verb by verb as each
   learns `at HOST`; "another machine, by a login" needs a remote client
   transport for the local verbs with the auth subsystem in front of it,
-  which is a design of its own before any widget.
+  which is a design of its own before any widget. **That is built since**
+  (2026-12-15, sec 1835): "Another machine..." in the same view, and nothing
+  asked here is left.
 - **The hold hook raidcfgd asked for** needs nothing new: a daemon holds
   from its extension's `tick` with `fzn_daemon_local` and `add hostup
   TARGET backup SECONDS`, written again while the backup runs and let go
@@ -91044,7 +91046,7 @@ alarm; growing let be, it grows and the alarm goes. Sabotage
 
 ## 1826. fuzznetd's 526 MB of static memory, and hostup end to end on hull, 2026-12-13 {#static-memory}
 
-Status:  open
+Status:  settled 2026-12-15
 Decides: static-memory
 
 **fuzznetd will not start on a machine with less memory than its statics.**
@@ -91146,6 +91148,8 @@ the group model (sec 625), so it is a piece of work of its own.
   notes too, and **a group search's asked hosts** are allocated at its
   first ask: 32 -> 26 MiB. What remains is tables under 1 MiB each.
   Measured at b00b3b69: an idle fuzznetd holds 29 MiB resident.
+- **Done**: 27 MiB of statics at 2995b95e, 526 when this was opened, and it
+  starts in a 464 MB guest.
 
 **Generated code at situc 1.02-002** (situ, inbox 20261214T1329Z): the
 schema gate went stale when 1.02-002 was installed, and all 320 generated
@@ -91862,7 +91866,8 @@ how. Whoever lacks it cannot even find the door.
 Leaving; the idle time; twelve hours; the host starting again. And **the login
 taken away**: each line asks again whether the principal's login to the
 audience still stands, and the rules are read per line, so a person let go is
-out at their next request and not at the end of a session. An outside
+out at their next request and not at the end of a session. A password set anew
+ends the visits the old one let in (sec 1838). An outside
 authority's word cannot be asked again without the password, so there the
 idle time is the bound, and this says so.
 
@@ -91936,8 +91941,7 @@ listed among those who may come in, and is taken away there.
 **Tests:** `visit_test` (736), `permit_test`, `auth_test`, `connect_view_test`
 (30), `visitors_view_test` (17), `visit_wire`'s vectors; `tool/live_visit.py`;
 `tool/live_contacts.py` a and e, a contact's second device let in and, revoked,
-refused. Sabotage: 29 entries; that a key is judged again whole at each line, and not by
-its row, has none, since no test holds a visit across a revocation.
+refused. Sabotage: 29 entries.
 
 
 ## 1836. A client's failed calls are in its log, 2026-12-15 {#client-failures-logged}
@@ -92000,3 +92004,27 @@ but the failure opened.
 while four clients call its procedure through the face. Before, calls failed and
 one took 9.3 s; now none waits. And four forwarded callers, three of them
 malformed. Sabotage: two entries, by that script alone.
+
+## 1838. A password set anew ends the visits the old one let in, 2026-12-15 {#password-mark}
+
+Status:  settled 2026-12-15
+Decides: password-mark
+
+A password is changed because somebody else has it, and that somebody, already
+in on a visit (sec 1835), stayed for up to twelve hours: each line asked whether
+the login still stood, and it did.
+
+**`auth/password-mark/ID`, an estate setting written with the password**: sixteen
+hex digits of a hash of its verifier, `none` once it is removed, gone with the
+last login. Every host has it, where only the authorities have the verifier; the
+verifier's salt is in what is hashed and in no other host's hands, so the mark
+helps nobody guess. A visit keeps the mark its password had before it was
+checked, and ends at the first line that finds another. *Rejected:* comparing the
+sealed verifiers, which are sealed anew for other reasons, each of which would
+put everybody out; and a time, which says the same and needs a clock.
+
+**Whoever is in by a key** is judged by the whole verdict at each line, in
+`fzn_node_auth_key_stands` since it can be held there: a device its owner revoked
+is out though the owner's login stands.
+
+**Tests:** `auth_test` (213); `tool/live_visit.py` e. Sabotage: three entries.

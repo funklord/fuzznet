@@ -47,7 +47,7 @@ static struct {
 
 static fzn_hash_ops_t hash;
 static uint8_t device[32], person[32], stranger[32], self[32];
-static int device_granted, outside_asked, told;
+static int device_granted, device_lost, outside_asked, told;
 /* THE OTHER HOSTS, stage 2: A and B decide; C may not answer. */
 static uint8_t host_a[32], host_b[32], host_c[32], host_d[32];
 static size_t group_n;
@@ -117,6 +117,8 @@ static int each(void *ctx, const char *prefix, size_t prefix_len,
 
 static int whose(void *ctx, const uint8_t key[32], uint8_t root[32])
 {
+	if (device_lost)
+		return 0;
 	(void)ctx;
 	if (memcmp(key, device, 32) != 0)
 		return 0;
@@ -533,6 +535,25 @@ int main(void)
 	(void)snprintf(line, sizeof(line), "ask login network key %s", dev_hex);
 	(void)snprintf(want, sizeof(want), "ok admit fuzznet:%s chain %s vlan=10\n", person_hex, self_hex);
 	CHECK(said(line, want), "a chained login did not take its kept row's attributes");
+	/* IN BY THE KEY AND ASKING AGAIN, sec 1838: as that person and no other,
+	 * and told to no log. */
+	{
+		const int said_so = told;
+		char person_is[96];
+
+		(void)snprintf(person_is, sizeof(person_is), "fuzznet:%s", person_hex);
+		CHECK(fzn_node_auth_key_stands(&auth, "network", device, person_is)
+		              && !fzn_node_auth_key_stands(&auth, "network", device, "login:alice")
+		              && !fzn_node_auth_key_stands(&auth, "printers", device, person_is) && told == said_so,
+		      "a key let in stands as somebody else, elsewhere, or is told again");
+		/* ITS OWNER REVOKED IT: their login stands, and it is theirs no more. */
+		device_lost = 1;
+		device_granted = 0;
+		CHECK(fzn_node_auth_stands(&auth, "network", person_is)
+		              && !fzn_node_auth_key_stands(&auth, "network", device, person_is),
+		      "a device its owner revoked stands by the owner's login");
+		device_lost = 0;
+	}
 	/* REVOKED, the chain no longer verifies: the kept row still admits,
 	 * said as kept; without it, nothing would. */
 	device_granted = 0;
@@ -585,6 +606,22 @@ int main(void)
 	                      "ok refuse no%20login%20for%20that%20principal "
 	                      "1111111111111111111111111111111111111111111111111111111111111111\n"),
 	      "a removed login still admitted");
+	/* A MARK FOR EACH PASSWORD, sec 1838, the same word set again included. */
+	{
+		char a[FZN_AUTH_MARK_LEN + 1u], b[FZN_AUTH_MARK_LEN + 1u], c[FZN_AUTH_MARK_LEN + 1u];
+
+		CHECK(said("set login network login:mark", "ok\n"), "a login was not kept");
+		fzn_node_auth_password_mark(&auth, "login:mark", a);
+		CHECK(said("set login-password login:mark horse", "ok\n"), "a password was not set");
+		fzn_node_auth_password_mark(&auth, "login:mark", b);
+		CHECK(!a[0] && strlen(b) == FZN_AUTH_MARK_LEN, "a password set leaves no mark, or one was there before any");
+		CHECK(said("remove login-password login:mark", "ok\n"), "a password was not removed");
+		fzn_node_auth_password_mark(&auth, "login:mark", c);
+		CHECK(strcmp(b, c) != 0 && c[0], "a password removed leaves its mark");
+		CHECK(said("remove login network login:mark", "ok\n"), "a login was not removed");
+		fzn_node_auth_password_mark(&auth, "login:mark", c);
+		CHECK(!c[0], "the mark outlives the last login");
+	}
 	CHECK(said("remove login-password login:alice", "ok\n"), "a password was not removed");
 
 	/* OUT OF SHAPE, and not this module's. */
