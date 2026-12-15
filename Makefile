@@ -255,7 +255,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/groups_local.c wire/generated/streams_local.c \
              wire/generated/stickers_local.c wire/generated/files_local.c \
              wire/generated/members_local.c wire/generated/meter_local.c wire/generated/reach_local.c \
-             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/age_wire.c wire/generated/draft_row.c wire/generated/login1_reply.c wire/generated/backup_file.c \
+             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/age_wire.c wire/generated/draft_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/backup_file.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
@@ -290,7 +290,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/groups_local_vectors.c wire/generated/streams_local_vectors.c \
                  wire/generated/stickers_local_vectors.c wire/generated/files_local_vectors.c \
                  wire/generated/members_local_vectors.c wire/generated/meter_local_vectors.c \
-                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/backup_file_vectors.c wire/generated/login_wire_vectors.c \
+                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/backup_file_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/session_frame_wire_vectors.c \
@@ -806,6 +806,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/age_wire_vectors \
              $(BUILD_DIR)/wire/test/draft_row_vectors \
              $(BUILD_DIR)/wire/test/login1_reply_vectors \
+             $(BUILD_DIR)/wire/test/lost_row_vectors \
              $(BUILD_DIR)/wire/test/backup_file_vectors \
              $(BUILD_DIR)/wire/test/search_wire_vectors \
              $(BUILD_DIR)/wire/test/search_local_vectors \
@@ -5260,6 +5261,12 @@ $(BUILD_DIR)/wire/test/login1_reply_vectors: wire/generated/login1_reply_vectors
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+$(BUILD_DIR)/wire/test/lost_row_vectors: wire/generated/lost_row_vectors.c \
+                                          wire/generated/lost_row.c wire/generated/situ.c \
+                                          $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 $(BUILD_DIR)/wire/test/age_wire_vectors: wire/generated/age_wire_vectors.c \
                                          wire/generated/age_wire.c wire/generated/situ.c \
                                          $(wildcard wire/generated/*.h)
@@ -5973,7 +5980,7 @@ $(BUILD_DIR)/node/test/pair_test: $(BUILD_DIR)/node/test/pair_test.o \
               $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/node/apply.o \
               $(BUILD_DIR)/node/settings.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/node/schema.o $(BUILD_DIR)/node/permit.o $(BUILD_DIR)/wire/generated/permit.o $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o $(BUILD_DIR)/node/siblings.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o \
               $(BUILD_DIR)/node/pair.o $(BUILD_DIR)/node/identity.o \
-              $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+              $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/wire/generated/lost_row.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
               $(BUILD_DIR)/node/revoke.o $(BUILD_DIR)/node/admin.o $(BUILD_DIR)/wire/status_message.o \
               $(BUILD_DIR)/node/roster.o $(BUILD_DIR)/roster/roster.o $(BUILD_DIR)/wire/generated/roster_record.o \
               $(BUILD_DIR)/node/succession.o $(BUILD_DIR)/chain/succession.o $(BUILD_DIR)/wire/generated/succession_record.o \
@@ -6044,7 +6051,7 @@ $(BUILD_DIR)/node/test/admin_test: $(BUILD_DIR)/node/test/admin_test.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
               $(BUILD_DIR)/node/members.o $(BUILD_DIR)/wire/generated/members_wire.o \
-              $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+              $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/wire/generated/lost_row.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
               $(BUILD_DIR)/node/revoke.o $(BUILD_DIR)/node/caller.o \
               $(BUILD_DIR)/node/roster.o $(BUILD_DIR)/roster/roster.o $(BUILD_DIR)/wire/generated/roster_record.o \
               $(BUILD_DIR)/node/succession.o $(BUILD_DIR)/chain/succession.o $(BUILD_DIR)/wire/generated/succession_record.o \
@@ -6159,7 +6166,7 @@ NODE_APPLY_LINK := $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/node/apply.o $(BUILD_DI
                    $(BUILD_DIR)/node/buckets.o $(BUILD_DIR)/wire/generated/buckets_row.o \
                    $(BUILD_DIR)/node/settings.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/node/schema.o $(BUILD_DIR)/node/permit.o $(BUILD_DIR)/wire/generated/permit.o $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o $(BUILD_DIR)/node/siblings.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o \
                    $(BUILD_DIR)/node/pair.o $(BUILD_DIR)/node/identity.o \
-                   $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+                   $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/wire/generated/lost_row.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
                    $(BUILD_DIR)/node/revoke.o $(BUILD_DIR)/node/admin.o $(BUILD_DIR)/wire/status_message.o \
                    $(BUILD_DIR)/node/roster.o $(BUILD_DIR)/roster/roster.o $(BUILD_DIR)/wire/generated/roster_record.o \
                    $(BUILD_DIR)/node/succession.o $(BUILD_DIR)/chain/succession.o $(BUILD_DIR)/wire/generated/succession_record.o \
@@ -6456,7 +6463,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
               $(LINK_OBJ) $(BUILD_DIR)/sched/sched.o \
               $(BUILD_DIR)/node/identity.o $(BUILD_DIR)/node/pair.o \
-              $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+              $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/wire/generated/lost_row.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
               $(BUILD_DIR)/node/admin.o $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/node/revoke.o \
               $(BUILD_DIR)/node/roster.o $(BUILD_DIR)/roster/roster.o $(BUILD_DIR)/wire/generated/roster_record.o \
               $(BUILD_DIR)/node/succession.o $(BUILD_DIR)/chain/succession.o $(BUILD_DIR)/wire/generated/succession_record.o \
@@ -6998,7 +7005,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                       $(BUILD_DIR)/node/apply.o \
                                       $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                       $(BUILD_DIR)/local/client.o \
-                                      $(BUILD_DIR)/node/roots.o \
+                                      $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/wire/generated/lost_row.o \
                                       $(BUILD_DIR)/roster/roster.o $(BUILD_DIR)/wire/generated/roster_record.o \
                                       $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
                                       $(BUILD_DIR)/node/identity.o \
@@ -8821,7 +8828,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/messages_local.situ node/contacts_local.situ node/groups_local.situ \
               node/streams_local.situ node/stickers_local.situ node/files_local.situ \
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
-              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/age_wire.situ node/draft_row.situ node/login1_reply.situ node/backup_file.situ \
+              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/age_wire.situ node/draft_row.situ node/login1_reply.situ node/lost_row.situ node/backup_file.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
 # THE WIDGETS, RENDERED BY QTTY ONTO A CHARACTER CELL GRID. sec 158.
@@ -9136,6 +9143,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 600 python3 tool/live_keep.py $(BUILD_DIR)/faults/fuzznetd
 	@# HOLDS, sec 1815: the faults build, so a silent target is found in 5 s.
 	@timeout 1100 python3 tool/live_hostup.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# THE ESTATE'S FIRST DEVICE STOLEN, the owner going to the others, sec 1831.
+	@timeout 580 python3 tool/live_lost.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY ALARM CHECK ON AND OFF through its refusal point, sec 1823.
@@ -9685,6 +9694,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/login1_reply.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_login1_reply \
 	         --out $(BUILD_DIR)/.gen.new node/login1_reply.situ node/login1_reply.vectors >/dev/null 2>&1
+	@# AND A KEY MARKED LOST BY HAND, sec 1831.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_lost_row --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/lost_row.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_lost_row \
+	         --out $(BUILD_DIR)/.gen.new node/lost_row.situ node/lost_row.vectors >/dev/null 2>&1
 	@# AND A HOST'S STATE IN ONE FILE, sec 1761.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_backup_file --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/backup_file.situ >/dev/null 2>&1
@@ -9944,6 +9958,7 @@ schema:
 	          age_wire.c age_wire.h age_wire_build.h age_wire_vectors.c \
 	          draft_row.c draft_row.h draft_row_edit.h draft_row_build.h draft_row_vectors.c \
 	          login1_reply.c login1_reply.h login1_reply_edit.h login1_reply_build.h login1_reply_vectors.c \
+	          lost_row.c lost_row.h lost_row_build.h lost_row_vectors.c \
 	          backup_file.c backup_file.h backup_file_edit.h backup_file_build.h backup_file_vectors.c \
 	          search_wire.c search_wire.h search_wire_edit.h search_wire_build.h search_wire_vectors.c \
 	          search_local.c search_local.h search_local_edit.h search_local_build.h search_local_vectors.c \

@@ -376,6 +376,13 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  host-revoke --host KEY      (end a host of this estate, whole; the vote reaches\n"
 	      "                              your other hosts by itself)\n"
 	      "  host-unrevoke --host KEY    (withdraw it)\n"
+	      "  host-lost --host KEY [--seconds N | --value none]\n"
+	      "                              (lost or stolen: refused on THIS device with every\n"
+	      "                              program of its machine, whoever holds the estate; do\n"
+	      "                              the same on each of your others. What it did in the\n"
+	      "                              last N seconds is undone here, or all it did)\n"
+	      "  host-found --host KEY       (it was found: the mark taken back on this device)\n"
+	      "  host-lost-list              (what is marked lost on this device)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
 	      "                              this node needs its address set)\n"
 	      "  host-invite-confirm --value on|off  (whether a device waits for a word here)\n"
@@ -5853,6 +5860,56 @@ static int do_host_revoke(const cli_opts_t *o, int undo) {
 	return 0;
 }
 
+/* A DEVICE LOST OR STOLEN, sec 1831: marked on this one, or found. What it
+ * answers names what is left to do, as the mark goes nowhere else. */
+static int do_host_lost(const cli_opts_t *o, int found) {
+	uint8_t key[32];
+	char hex[65];
+	uint64_t ago = 0;
+	fzn_rpc_lost_told_t told;
+	const int nothing = o->value && strcmp(o->value, "none") == 0;
+	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
+		say("%s requires --host KEY (64 hex)\n", found ? "host-found" : "host-lost");
+		return 1;
+	}
+	if ((o->value && !nothing) || (o->value && o->seconds) || (found && (o->value || o->seconds))
+	    || (o->seconds && (!u64_arg(o->seconds, &ago) || !ago || ago >= (uint64_t)time(NULL)))) {
+		say("%s\n", found ? "host-found takes --host KEY alone"
+		                  : "host-lost takes --seconds N, how long it has been out of your hands, or --value none");
+		return 1;
+	}
+	fzn_hex_encode(key, sizeof key, hex);
+	const int rc = found ? fzn_rpc_lost_found(&g_call, hex, &told)
+	                     : fzn_rpc_lost_mark(&g_call, hex, ago ? (uint64_t)time(NULL) - ago : 0, nothing, &told);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (found) {
+		printf("found: %zu key(s) no longer marked lost on this device\n", told.marked);
+		return 0;
+	}
+	printf("marked lost on this device: %zu key(s)\n", told.marked);
+	if (told.left) printf("%zu key(s) of that machine were not marked\n", told.left);
+	if (told.removals)
+		printf("%zu root(s) it removed before that time stay removed: --seconds with more undoes it\n", told.removals);
+	if (!told.roots) printf("no root stands on this device now\n");
+	else printf("%zu root(s) stand here%s\n", told.roots, told.acting ? ", this device one of them" : "");
+	printf("do the same on each of your other devices\n");
+	return 0;
+}
+
+static void lost_line(void *ctx, const fzn_rpc_lost_t *l) {
+	size_t *n = ctx;
+	(*n)++;
+	printf("%s marked %llu%s\n", l->key, (unsigned long long)l->at_s, l->keeps_nothing ? ", nothing it did kept" : "");
+}
+
+static int do_host_lost_list(void) {
+	size_t n = 0;
+	const int rc = fzn_rpc_lost_list(&g_call, lost_line, &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!n) printf("nothing is marked lost on this device\n");
+	return 0;
+}
+
 static int do_peer_rename(const cli_opts_t *o) {
 	uint8_t key[32];
 	if (!o->host || !o->name || hex_decode(o->host, key, sizeof key) != 0) {
@@ -6188,6 +6245,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "fork-list") == 0) return do_fork_list();
 	if (strcmp(cmd, "fork-settle") == 0) return do_fork_settle(o);
 	if (strcmp(cmd, "host-revoke") == 0) return do_host_revoke(o, 0);
+	if (strcmp(cmd, "host-lost") == 0) return do_host_lost(o, 0);
+	if (strcmp(cmd, "host-found") == 0) return do_host_lost(o, 1);
+	if (strcmp(cmd, "host-lost-list") == 0) return do_host_lost_list();
 	if (strcmp(cmd, "host-unrevoke") == 0) return do_host_revoke(o, 1);
 	if (strcmp(cmd, "host-join") == 0) return do_host_join(o);
 	if (strcmp(cmd, "cap-grant") == 0) return do_cap_grant(o);

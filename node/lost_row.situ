@@ -1,0 +1,11 @@
+// A key marked lost or stolen by hand on this device, as kept in persist slot
+// FZN_PERSIST_LOST, keyed by the key: project.md sec 1831.
+
+target buffer;
+endian big;
+
+struct lost {
+	u8   version [must_eq = 1];
+	u64  at_us;                               // when it was marked, microseconds since 1970, UTC
+	u8   cut[32];                             // the last record of its stream kept; zero for none
+}

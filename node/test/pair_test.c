@@ -51,6 +51,10 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -225,6 +229,15 @@ static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	memcpy(x->bytes, bytes, len);
 	x->len = len;
 	m->saves++;
+	return 1;
+}
+
+static int mem_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject)
+{
+	struct mem_entry *x = find((struct mem_store *)ctx, slot, subject, 0);
+
+	if (x)
+		x->used = 0;
 	return 1;
 }
 
@@ -3352,6 +3365,8 @@ static int roots_sync(struct node *from, fzn_node_roots_t *into, struct node *in
  * it. R then removes M's key at the cut after M's act, which keeps it, and
  * with no cut, which drops it. M's key reloads as the same key, a second key
  * is refused, and a root whose log has forked will not extend it. */
+static size_t rows_in(struct node *n, fzn_persist_slot_t slot);
+
 static void test_a_node_acts_as_a_root(void)
 {
 	static struct node r, m, x;
@@ -3478,6 +3493,141 @@ static void test_a_node_acts_as_a_root(void)
 	      "a removed root added a root");
 	fzn_sign_monocypher_wipe(&m_root_signer);
 	fzn_sign_monocypher_wipe(&again_signer);
+}
+
+/* ---- a device lost or stolen, marked by hand, sec 1831 ----------------- */
+
+#ifdef FZN_FLOG_ON
+static struct {
+	int notes, infos, errors, criticals;
+	char last[512];
+} roots_said;
+
+static int roots_capture(flog_t *p, const flog_msg_t *m)
+{
+	(void)p;
+	if (!m->subsystem || strcmp(m->subsystem, "node/roots") != 0)
+		return 0;
+	roots_said.notes += m->type == FLOG_NOTE;
+	roots_said.infos += m->type == FLOG_INFO;
+	roots_said.errors += m->type == FLOG_ERR;
+	roots_said.criticals += m->type == FLOG_CRIT;
+	(void)snprintf(roots_said.last, sizeof(roots_said.last), "%s", m->text ? m->text : "");
+	return 0;
+}
+#define SAID(what) (roots_said.what)
+#else
+#define SAID(what) 1
+#endif
+
+/* R, the estate's genesis, adds M's root key and X, then is stolen: the thief
+ * removes X and M. On M's host nothing signed brings M back. Marked by hand,
+ * R falls here at the line before it removed M; M stands and acts again, and
+ * the removal of X, made before it, is told as one still counted. With a time
+ * from before everything none of R is kept. The mark outlives a restart, and
+ * a mark that will not read stops the load. Found, all is as the records
+ * say. */
+static void test_a_stolen_root_marked_by_hand(void)
+{
+	static struct node r, m, x;
+	static fzn_node_roots_t r_roots, m_roots, again;
+	static fzn_sign_monocypher_t signer;
+	fzn_sign_ops_t sign;
+	fzn_sign_seat_t seat;
+	const uint8_t *as = NULL;
+	const fzn_sign_ops_t *as_sign = NULL;
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN], before[FZN_ROOT_ACT_ID_LEN], none[FZN_ROOT_ACT_ID_LEN] = { 0 };
+	size_t learned = 0, dropped = 9, removals = 9, count = 0;
+#ifdef FZN_FLOG_ON
+	flog_t log;
+
+	init_flog_t(&log);
+	log.accepted_msg_type = FLOG_ACCEPT_ALL;
+	log.output_func = roots_capture;
+	memset(&roots_said, 0, sizeof(roots_said));
+#endif
+	CHECK(node_up(&r) && node_up(&m) && node_up(&x), "fixture: the nodes");
+	fzn_sign_monocypher_init(&sign, &signer);
+	fzn_sign_monocypher_seat_init(&seat, &signer);
+	CHECK(roots_of(&r_roots, r.id.pubkey, &r) == FZN_NODE_ROOTS_OK
+	              && roots_of(&m_roots, r.id.pubkey, &m) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_key_create(&m_roots, &m.ops, &rng_ops, &seat, &sign) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 0, m_roots.key, NULL)
+	                         == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 0, x.id.pubkey, NULL)
+	                         == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 1, x.id.pubkey, NULL)
+	                         == FZN_NODE_ROOTS_OK
+	              && fzn_node_journal_head(&r.journal, r.id.pubkey, before)
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 1, m_roots.key, NULL)
+	                         == FZN_NODE_ROOTS_OK
+	              && roots_sync(&r, &m_roots, &m, &learned) == FZN_NODE_PULL_OK && learned == 4u,
+	      "fixture: the estate, and the thief's removals");
+#ifdef FZN_FLOG_ON
+	m_roots.log = &log;
+#endif
+	CHECK(!fzn_node_roots_acting(&m_roots, m.id.pubkey, &m.sign, &as, &as_sign)
+	              && fzn_node_roots_change(&m_roots, &m.ops, m.id.pubkey, &m.sign, 0, x.id.pubkey, NULL)
+	                         == FZN_NODE_ROOTS_NOT_ROOT
+	              && SAID(infos) == 1,
+	      "the control: M, removed by the thief, still acts, or its refusal was not said");
+
+	CHECK(fzn_node_roots_lost_cut(&m_roots, r.id.pubkey, m.id.pubkey, 1u, cut, &dropped, &removals)
+	              && memcmp(cut, none, sizeof(cut)) == 0 && dropped == 4u && removals == 0u,
+	      "a time from before everything kept something of R's");
+	CHECK(fzn_node_roots_lost_cut(&m_roots, r.id.pubkey, m.id.pubkey, 0u, cut, &dropped, &removals)
+	              && memcmp(cut, before, sizeof(cut)) == 0 && dropped == 1u && removals == 1u,
+	      "the line is not just before R removed this host, or the removal kept is not told");
+	CHECK(fzn_node_roots_lost_cut(&m_roots, x.id.pubkey, m.id.pubkey, 0u, cut, &dropped, &removals)
+	              && memcmp(cut, none, sizeof(cut)) == 0 && dropped == 0u,
+	      "a key that signed nothing has a line");
+
+	m.store.refuse_saves = 1;
+	CHECK(fzn_node_roots_lost(&m_roots, &m.ops, r.id.pubkey, before, 1u) == FZN_NODE_ROOTS_NOT_SAVED
+	              && fzn_root_view_stands(&m_roots.view, r.id.pubkey) && SAID(errors) == 1,
+	      "a mark that could not be saved bound until a restart, or was not said");
+	m.store.refuse_saves = 0;
+	CHECK(fzn_node_roots_lost(&m_roots, &m.ops, m_roots.key, before, 1u) == FZN_NODE_ROOTS_REFUSED,
+	      "a host marked its own root key lost");
+	CHECK(fzn_node_roots_lost(&m_roots, &m.ops, r.id.pubkey, before, 7u) == FZN_NODE_ROOTS_OK
+	              && !fzn_root_view_stands(&m_roots.view, r.id.pubkey)
+	              && !fzn_root_view_stands(&m_roots.view, x.id.pubkey)
+	              && fzn_node_roots_acting(&m_roots, m.id.pubkey, &m.sign, &as, &as_sign)
+	              && memcmp(as, m_roots.key, FZN_PUBKEY_LEN) == 0 && SAID(notes) == 1,
+	      "R marked lost at the line before it removed M, M does not act again");
+	/* AND IS A ROOT IN EARNEST: it brings X back by its own word. */
+	CHECK(fzn_node_roots_change(&m_roots, &m.ops, m.id.pubkey, &m.sign, 0, x.id.pubkey, NULL)
+	              == FZN_NODE_ROOTS_OK,
+	      "M, standing again, could not sign");
+
+	/* A RESTART. */
+	CHECK(roots_of(&again, r.id.pubkey, &m) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_load(&again, &m.ops, &count) == FZN_NODE_ROOTS_OK && again.hands_used == 1u
+	              && again.hands_at_us[0] == 7u && fzn_root_view_stands(&again.view, m_roots.key)
+	              && !fzn_root_view_stands(&again.view, r.id.pubkey),
+	      "the mark did not outlive a restart");
+	fzn_node_roots_drop(&again);
+	CHECK(roots_of(&again, r.id.pubkey, &m) == FZN_NODE_ROOTS_OK
+	              && m.ops.save(m.ops.ctx, FZN_PERSIST_LOST, x.id.pubkey, none, 3u),
+	      "fixture: a mark cut short");
+#ifdef FZN_FLOG_ON
+	again.log = &log;
+#endif
+	CHECK(fzn_node_roots_load(&again, &m.ops, &count) == FZN_NODE_ROOTS_STORE && SAID(criticals) == 1,
+	      "a mark that does not read was passed over, or not said");
+	fzn_node_roots_drop(&again);
+
+	/* FOUND, at its owner's friend. */
+	m.ops.remove = mem_remove;
+	CHECK(fzn_node_roots_found(&m_roots, &m.ops, r.id.pubkey) == FZN_NODE_ROOTS_OK
+	              && fzn_root_view_stands(&m_roots.view, r.id.pubkey)
+	              && !fzn_node_roots_acting(&m_roots, m.id.pubkey, &m.sign, &as, &as_sign)
+	              && rows_in(&m, FZN_PERSIST_LOST) == 1u,
+	      "found, R is not judged by the records again");
+	CHECK(fzn_node_roots_found(&m_roots, &m.ops, r.id.pubkey) == FZN_NODE_ROOTS_REFUSED,
+	      "a key not marked was found twice");
+	fzn_node_roots_drop(&m_roots);
+	fzn_sign_monocypher_wipe(&signer);
 }
 
 /* ---- a card that proves its root, sec 410 ----------------------------- */
@@ -5143,6 +5293,7 @@ int main(void)
 	test_votes_travel(&cap);
 	test_several_roots_at_a_node(&cap);
 	test_a_node_acts_as_a_root();
+	test_a_stolen_root_marked_by_hand();
 	test_a_card_proves_its_root(&cap);
 	test_a_node_pairs_through_its_root_key(&cap);
 	test_confirmations_travel();

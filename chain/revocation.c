@@ -825,7 +825,7 @@ static int root_pass(const fzn_revocation_store_t *store, struct hop_question *h
  * holding it. `h->i` names the hop. */
 enum hop_verdict { HOP_FREE = 0, HOP_ROOT, HOP_LIVE, HOP_LATCHED };
 
-static enum hop_verdict judge_hop(const fzn_revocation_store_t *store, struct hop_question *h,
+static enum hop_verdict judge_votes(const fzn_revocation_store_t *store, struct hop_question *h,
                                   const uint8_t *root_key, size_t q, uint64_t *current)
 {
 	size_t e, live = 0, total = 0, cast = 0, left = 0;
@@ -864,6 +864,21 @@ static enum hop_verdict judge_hop(const fzn_revocation_store_t *store, struct ho
 		return HOP_LATCHED;
 	}
 	return HOP_FREE;
+}
+
+/* THE CUT `key` WAS REMOVED BY HAND AT on this host, sec 1831, or NULL. */
+static const uint8_t *hand_cut(const fzn_revocation_store_t *store, const uint8_t *key)
+{
+	return store->roots && store->roots->hand_cut
+	               ? store->roots->hand_cut(store->roots->ctx, key)
+	               : NULL;
+}
+
+/* A HAND FIRST: the person at this host outranks every vote. */
+static enum hop_verdict judge_hop(const fzn_revocation_store_t *store, struct hop_question *h,
+                                  const uint8_t *root_key, size_t q, uint64_t *current)
+{
+	return hand_cut(store, h->grantees[h->i]) ? HOP_ROOT : judge_votes(store, h, root_key, q, current);
 }
 
 static void judge_links(const fzn_revocation_store_t *store,
@@ -1206,6 +1221,7 @@ int fzn_revocation_act_stands(const fzn_revocation_store_t *store,
 	uint8_t admin_ok[REVOCATION_ADMINS_MAX];
 	struct hop_question h;
 	enum hop_verdict verdict;
+	const uint8_t *by_hand;
 	uint64_t current = 0;
 	size_t e, q, binding = 0;
 
@@ -1227,7 +1243,12 @@ int fzn_revocation_act_stands(const fzn_revocation_store_t *store,
 	h.has_floor = 0;
 	h.floor = 0;
 	h.i = i;
-	verdict = judge_hop(store, &h, grantors[0], q, &current);
+	/* UNDER THE HAND'S CUT, where there is one, and then under the votes'. */
+	by_hand = hand_cut(store, grantees[i]);
+	if (by_hand && (!store->acts || all_zero(by_hand, FZN_REVOCATION_ID_LEN)
+	                || !store->acts->stands(store->acts->ctx, grantees[i], by_hand, act)))
+		return 0;
+	verdict = judge_votes(store, &h, grantors[0], q, &current);
 	if (verdict == HOP_FREE)
 		return 1;
 	/* THE ROOT'S UNDO IN FULL: `root_pass` stops at the first live root

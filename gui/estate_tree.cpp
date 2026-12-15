@@ -68,6 +68,7 @@ fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
 	r.wakeable = g.wakeable != 0;
 	r.alarms = (int)g.alarms;
 	r.worst = QString::fromLatin1(g.worst);
+	r.lost = g.lost != 0;
 	return r;
 }
 
@@ -139,6 +140,10 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	QAction *off = m_can_ask ? menu.addAction(tr("Turn off")) : nullptr;
 	QAction *up = m_can_ask ? menu.addAction(tr("Keep it up for an hour")) : nullptr;
 	QAction *go = m_can_ask ? menu.addAction(tr("Let it go")) : nullptr;
+	/* GONE, OR BACK (sec 1831): never this machine, which is in hand. */
+	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
+	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
+	                                  : nullptr;
 	QList<QAction *> theirs;
 	if (m_can_ask && !m_actions.isEmpty())
 		menu.addSeparator();
@@ -153,9 +158,51 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		keep_up(3600);
 	else if (picked && picked == go)
 		let_go();
+	else if (picked && picked == lost) {
+		/* READ AGAIN: the menu ran the event loop, and a refresh in it
+		 * made the rows anew. */
+		row = chosen_row();
+		if (row && row->lost)
+			mark_found();
+		else if (row)
+			ask_lost(at);
+	}
 	for (int i = 0; i < theirs.size(); i++)
 		if (picked == theirs[i])
 			m_actions[i].second(m_chosen_machine, m_chosen_peer);
+}
+
+/* WHEN IT WAS LAST IN HAND, as a second menu: the answer is the line between
+ * what its owner did and what may be a thief's, and picking one is the going
+ * ahead -- nothing is marked by the first press. A menu, so a phone's host
+ * shows it as it shows every other (menu_exec.h). */
+void fzn_estate_tree::ask_lost(const QPoint &at)
+{
+	QMenu menu(this);
+	const struct {
+		QString words;
+		qint64 ago_s;
+		bool nothing;
+	} choices[] = {
+		{ tr("Lost just now: keep what it did"), 0, false },
+		{ tr("Out of my hands for an hour"), 3600, false },
+		{ tr("Out of my hands for a day"), 86400, false },
+		{ tr("Out of my hands for a week"), 7 * 86400, false },
+		{ tr("Out of my hands for a month"), 30 * 86400, false },
+		{ tr("I do not know: keep nothing it did"), 0, true },
+	};
+	QList<QAction *> offered;
+
+	m_status->setText(tr("Since when was it out of your hands? What it did since then is undone on this device."));
+	for (const auto &c : choices)
+		offered.append(menu.addAction(c.words));
+	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	for (int i = 0; i < offered.size(); i++)
+		if (picked && picked == offered[i]) {
+			mark_lost(choices[i].ago_s, choices[i].nothing);
+			return;
+		}
+	m_status->setText(tr("Not marked: nothing changed."));
 }
 
 /* THE HELD PRESS: begun by a left press on a row, let go by a release, a move
@@ -264,8 +311,9 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 {
 	qint64 heard = -1, idle = 0, until = 0;
 	int holds = 0;
-	bool self = false;
+	bool self = false, lost = false;
 	for (const fzn_estate_row &r : peers) {
+		lost = lost || r.lost;
 		if (r.heard_s >= 0 && (heard < 0 || r.heard_s < heard))
 			heard = r.heard_s;
 		if (r.idle_off_s > idle)
@@ -286,6 +334,8 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 		said.append(tr("held by %1 until %2")
 		                    .arg(QString::number(holds), QLocale().toString(QDateTime::fromSecsSinceEpoch(until),
 		                                                                    QLocale::ShortFormat)));
+	if (lost)
+		said.prepend(tr("marked as lost"));
 	if (idle)
 		said.append(tr("may switch itself off after %1 idle").arg(fzn_span_words((uint32_t)idle)));
 	return said.join(QStringLiteral(", "));
@@ -336,6 +386,8 @@ void fzn_estate_tree::rebuild()
 			n += QObject::tr(", this one");
 		if (r.unlinked)
 			n += QObject::tr(", unlinked");
+		if (r.lost)
+			n += QObject::tr(", marked as lost");
 		return n;
 	};
 	if (m_allow_all) {
@@ -443,6 +495,67 @@ QString fzn_estate_tree::chosen_target() const
 	return QString();
 }
 
+const fzn_estate_row *fzn_estate_tree::chosen_row() const
+{
+	const fzn_estate_row *first = nullptr;
+
+	for (const fzn_estate_row &r : m_rows) {
+		if (m_chosen_peer.isEmpty() ? machine_key(r) != m_chosen_machine : r.peer != m_chosen_peer)
+			continue;
+		/* A MACHINE IS THIS ONE where any peer of it is, and lost where one is. */
+		if (r.self || r.lost)
+			return &r;
+		if (!first)
+			first = &r;
+	}
+	return first;
+}
+
+/* WHAT IS STILL TO DO, said with what was done: the mark binds this device
+ * alone, and a thief's removals from before the line are not undone by it. */
+bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
+{
+	const fzn_estate_row *row = chosen_row();
+	fzn_rpc_lost_told_t told;
+
+	if (!row || row->self)
+		return false;
+	const QByteArray key = row->peer.toLatin1();
+	const quint64 since = ago_s > 0 ? (quint64)(QDateTime::currentSecsSinceEpoch() - ago_s) : 0;
+	if (fzn_rpc_lost_mark(&m_rpc->c, key.constData(), since, keep_nothing ? 1 : 0, &told) != FZN_RPC_OK) {
+		m_status->setText(tr("Not marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	refresh();
+	QStringList said{ tr("Marked as lost on this device, which lets it in no more. Do the same on each of your other "
+	                     "devices.") };
+	if (told.removals)
+		said.append(tr("It took the estate from %1 of yours before that time, which still counts: choose an earlier "
+		               "time to undo it.")
+		                    .arg(fzn_count_words((long long)told.removals, "device", "devices")));
+	if (!told.roots)
+		said.append(tr("No device is left here that may let others in."));
+	m_status->setText(said.join(QLatin1Char(' ')));
+	return true;
+}
+
+bool fzn_estate_tree::mark_found()
+{
+	const fzn_estate_row *row = chosen_row();
+	fzn_rpc_lost_told_t told;
+
+	if (!row || row->self)
+		return false;
+	const QByteArray key = row->peer.toLatin1();
+	if (fzn_rpc_lost_found(&m_rpc->c, key.constData(), &told) != FZN_RPC_OK) {
+		m_status->setText(tr("Still marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	refresh();
+	m_status->setText(tr("No longer marked as lost on this device. Do the same on each device you marked it on."));
+	return true;
+}
+
 bool fzn_estate_tree::keep_up(qint64 seconds)
 {
 	const QByteArray target = chosen_target().toLatin1();
@@ -514,6 +627,9 @@ QStringList fzn_estate_tree::actions() const
 
 	if (m_can_ask)
 		words << tr("Turn on") << tr("Turn off") << tr("Keep it up for an hour") << tr("Let it go");
+	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
+	if (row && !row->self)
+		words << (row->lost ? tr("It was found") : tr("Lost or stolen..."));
 	for (const auto &a : m_actions)
 		words << a.first;
 	return words;

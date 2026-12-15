@@ -1,6 +1,7 @@
 /* See admin.h. */
 
 #include "admin.h"
+#include "../constant_time/constant_time.h"
 #include "../state/schema.h"
 #include "types.h"
 
@@ -1156,6 +1157,157 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 	return answer(reply, cap, FZN_REPLY_OK, (const char *)key, key_len);
 }
 
+/* `list lost [FROM]`: `ok FROM SHOWN MORE KEY,AT,KEPT|none ...`, every key
+ * marked lost here, AT in seconds since 1970. sec 1831. */
+static size_t list_lost(fzn_node_admin_t *admin, const uint8_t *from_text, size_t from_len,
+                        char *reply, size_t cap)
+{
+	static char detail[FZN_REPLY_MAX];
+	static const uint8_t NONE[FZN_ROOT_ACT_ID_LEN];
+	const fzn_node_roots_t *roots = admin->roots;
+	const size_t limit = fzn_reply_ok_room(cap);
+	size_t from = 0, at = 0, i;
+	char head[72];
+	int head_len;
+
+	for (i = 0; i < from_len; i++) {
+		if (from_text[i] < '0' || from_text[i] > '9' || from > (1u << 30))
+			return answer_text(reply, cap, FZN_REPLY_MALFORMED, "list lost [FROM]");
+		from = (from * 10u) + (size_t)(from_text[i] - '0');
+	}
+	for (i = from; i < roots->hands_used; i++) {
+		char when[32];
+		const int none = memcmp(roots->hands[i].cut, NONE, sizeof(NONE)) == 0;
+		const int w = snprintf(when, sizeof(when), ",%llu,",
+		                       (unsigned long long)(roots->hands_at_us[i] / 1000000u));
+
+		if (sizeof(head) + at + 1u + (4u * FZN_PUBKEY_LEN) + (size_t)w > limit)
+			break;
+		detail[at++] = ' ';
+		put_hex(detail + at, roots->hands[i].key, FZN_PUBKEY_LEN);
+		at += 2u * FZN_PUBKEY_LEN;
+		memcpy(detail + at, when, (size_t)w);
+		at += (size_t)w;
+		if (none) {
+			memcpy(detail + at, "none", 4u);
+			at += 4u;
+		} else {
+			put_hex(detail + at, roots->hands[i].cut, FZN_ROOT_ACT_ID_LEN);
+			at += 2u * FZN_ROOT_ACT_ID_LEN;
+		}
+	}
+	/* HOW MANY WERE SHOWN is known only now: the head goes in before them. */
+	if (from > roots->hands_used)
+		i = from;
+	head_len = snprintf(head, sizeof(head), "%zu %zu %d", from, i - from, i < roots->hands_used);
+	memmove(detail + head_len, detail, at);
+	memcpy(detail, head, (size_t)head_len);
+	return answer(reply, cap, FZN_REPLY_OK, detail, at + (size_t)head_len);
+}
+
+/* `add lost KEY [none|since=SECONDS|CUT]`: KEY's device is lost or stolen, by
+ * the word of the person at this host (sec 1831). Its acts are kept to
+ * `fzn_node_roots_lost_cut`'s line, to what SECONDS since 1970 says of it, to
+ * CUT, or not at all. `ok KEY KEPT|none DROPPED REMOVALS ROOTS HERE`: the acts
+ * let go of, the removals of other roots kept, how many roots stand here now,
+ * and `acting` or `-` for whether this host is one. `remove lost KEY`: found,
+ * `ok KEY ROOTS HERE`. */
+static size_t change_lost(fzn_node_admin_t *admin, int found, const uint8_t *text, size_t text_len,
+                          char *reply, size_t cap)
+{
+	static const uint8_t NONE[FZN_ROOT_ACT_ID_LEN];
+	static const char SINCE[] = "since=";
+	fzn_node_roots_t *roots = admin->roots;
+	uint8_t key[FZN_PUBKEY_LEN], cut[FZN_ROOT_ACT_ID_LEN];
+	const uint8_t *rest = text, *hex = NULL, *word = NULL, *acting = NULL;
+	const fzn_sign_ops_t *sign = NULL;
+	size_t rest_len = text_len, hex_len = 0, word_len = 0, dropped = 0, removals = 0, n = 0, i, j, at;
+	char detail[(4u * FZN_PUBKEY_LEN) + 96u];
+	fzn_node_roots_err_t err;
+	uint64_t since_ms = 0;
+	int named = 0;
+
+	if (!next_word(&rest, &rest_len, &hex, &hex_len) || !unhex(hex, hex_len, key, sizeof(key))
+	    || (rest_len && (found || !next_word(&rest, &rest_len, &word, &word_len) || rest_len)))
+		return answer_text(reply, cap, FZN_REPLY_MALFORMED,
+		                   found ? "remove lost KEY" : "add lost KEY [none|since=SECONDS|CUT]");
+	if (found) {
+		err = fzn_node_roots_found(roots, admin->store, key);
+		if (err != FZN_NODE_ROOTS_OK)
+			return answer_text(reply, cap, FZN_REPLY_ERROR,
+			                   err == FZN_NODE_ROOTS_REFUSED ? "that key is not marked lost here"
+			                                                 : fzn_node_roots_err_str(err));
+	} else {
+		if (fzn_ct_memeq(key, admin->id->pubkey, FZN_PUBKEY_LEN)
+		    || (roots->key_held && fzn_ct_memeq(key, roots->key, FZN_PUBKEY_LEN)))
+			return answer_text(reply, cap, FZN_REPLY_ERROR,
+			                   "that key is this host's own: mark it on your other devices");
+		memset(cut, 0, sizeof(cut));
+		if (word && word_len == 4u && memcmp(word, "none", 4u) == 0) {
+			named = 1;
+		} else if (word && word_len > sizeof(SINCE) - 1u && word_len < sizeof(SINCE) + 12u
+		           && memcmp(word, SINCE, sizeof(SINCE) - 1u) == 0) {
+			for (i = sizeof(SINCE) - 1u; i < word_len; i++) {
+				if (word[i] < '0' || word[i] > '9')
+					return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a time");
+				since_ms = (since_ms * 10u) + (uint64_t)(word[i] - '0');
+			}
+			if (!since_ms)
+				return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a time");
+			since_ms *= 1000u;
+		} else if (word) {
+			if (!unhex(word, word_len, cut, sizeof(cut)))
+				return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a cut");
+			named = 1;
+		}
+		if (!named
+		    && !fzn_node_roots_lost_cut(roots, key, admin->id->pubkey, since_ms, cut, &dropped, &removals))
+			return answer_text(reply, cap, FZN_REPLY_ERROR,
+			                   "that key has been used in two places, so none of its acts is known "
+			                   "to be its owner's: say none, or name a cut");
+		/* A ROOT'S ACT COUNTED HERE BEFORE ITS RECORD ARRIVED (sec 721) would
+		 * fall with the line at the last one held: asked again after a
+		 * round, as `remove root` is. `none` says so when it is meant. */
+		if (!named && !dropped && !fzn_node_roots_cut_keeps(roots, key, cut))
+			return answer_text(reply, cap, FZN_REPLY_ERROR,
+			                   "this host does not hold that root's own record of acts it counts: "
+			                   "ask again after a round, or say none");
+		err = fzn_node_roots_lost(roots, admin->store, key, cut, (admin->state->clock ? admin->state->clock() * 1000000u : 0u));
+		if (err != FZN_NODE_ROOTS_OK)
+			return answer_text(reply, cap, FZN_REPLY_ERROR, fzn_node_roots_err_str(err));
+	}
+	/* WHAT STANDS NOW, each root once. */
+	for (i = 0; i <= roots->set.used; i++) {
+		const uint8_t *r = i ? roots->set.changes[i - 1u].subject : roots->set.genesis;
+
+		if (!fzn_root_view_stands(&roots->view, r))
+			continue;
+		for (j = 0; j < i; j++)
+			if (fzn_ct_memeq(j ? roots->set.changes[j - 1u].subject : roots->set.genesis, r,
+			                 FZN_PUBKEY_LEN))
+				break;
+		n += j == i;
+	}
+	put_hex(detail, key, FZN_PUBKEY_LEN);
+	at = 2u * FZN_PUBKEY_LEN;
+	if (!found) {
+		detail[at++] = ' ';
+		if (memcmp(cut, NONE, sizeof(NONE)) == 0) {
+			memcpy(detail + at, "none", 4u);
+			at += 4u;
+		} else {
+			put_hex(detail + at, cut, sizeof(cut));
+			at += 2u * sizeof(cut);
+		}
+		at += (size_t)snprintf(detail + at, sizeof(detail) - at, " %zu %zu", dropped, removals);
+	}
+	at += (size_t)snprintf(detail + at, sizeof(detail) - at, " %zu %s", n,
+	                       fzn_node_roots_acting(roots, admin->id->pubkey, admin->id->sign, &acting, &sign)
+	                               ? "acting"
+	                               : "-");
+	return answer(reply, cap, FZN_REPLY_OK, detail, at);
+}
+
 /* `remove revocation KEY`: undo this node's revocation of KEY (sec 386). The
  * grantee's grant is honoured again from the next frame; a device whose peer
  * record was also removed still has to be paired again to be served. */
@@ -2285,6 +2437,14 @@ size_t fzn_node_admin_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_
 	    && subject_word(request, "root", &rest, &rest_len) && rest && admin->roots)
 		return change_root(admin, request->parsed == FZN_VERB_REMOVE, rest, rest_len, reply,
 		                   reply_cap);
+	/* A KEY LOST OR STOLEN, sec 1831: marked by hand here, and found. */
+	if (admin->roots && subject_word(request, "lost", &rest, &rest_len)) {
+		if (request->parsed == FZN_VERB_LIST)
+			return list_lost(admin, rest, rest_len, reply, reply_cap);
+		if ((request->parsed == FZN_VERB_ADD || request->parsed == FZN_VERB_REMOVE) && rest)
+			return change_lost(admin, request->parsed == FZN_VERB_REMOVE, rest, rest_len, reply,
+			                   reply_cap);
+	}
 	if (request->parsed == FZN_VERB_REMOVE && subject_revocation(request, &rest, &rest_len)
 	    && rest && admin->revocations)
 		return unrevoke_peer(admin, rest, rest_len, reply, reply_cap);

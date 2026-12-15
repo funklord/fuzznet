@@ -91,6 +91,16 @@ static void alarm_count(void *ctx, const fzn_rpc_alarm_t *a)
 	}
 }
 
+static void lost_mark(void *ctx, const fzn_rpc_lost_t *l)
+{
+	struct gather *g = ctx;
+	size_t i, kept = g->n < g->cap ? g->n : g->cap;
+
+	for (i = 0; i < kept; i++)
+		if (!strcmp(g->rows[i].peer, l->key))
+			g->rows[i].lost = 1;
+}
+
 int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, size_t *n)
 {
 	struct gather g;
@@ -154,6 +164,7 @@ int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, si
 		}
 	}
 	(void)fzn_rpc_alarm_list(c, alarm_count, &g);
+	(void)fzn_rpc_lost_list(c, lost_mark, &g);
 	*n = g.n;
 	return g.n > cap ? FZN_RPC_ERR_BUFFER_TOO_SMALL : FZN_RPC_OK;
 }
@@ -204,9 +215,9 @@ size_t fzn_rpc_estate_row_line(const fzn_rpc_estate_row_t *r, char *out, size_t 
 	if (c <= 0 || (size_t)c >= cap - at)
 		return 0;
 	at += (size_t)c;
-	c = snprintf(out + at, cap - at, " %d %d %lu %llu %llu %d %lu %s", r->self ? 1 : 0, r->unlinked ? 1 : 0,
+	c = snprintf(out + at, cap - at, " %d %d %lu %llu %llu %d %lu %s %d", r->self ? 1 : 0, r->unlinked ? 1 : 0,
 	             (unsigned long)r->holds, (unsigned long long)r->held_until, (unsigned long long)r->idle_off_s,
-	             r->wakeable ? 1 : 0, (unsigned long)r->alarms, r->worst[0] ? r->worst : "-");
+	             r->wakeable ? 1 : 0, (unsigned long)r->alarms, r->worst[0] ? r->worst : "-", r->lost ? 1 : 0);
 	if (c <= 0 || (size_t)c >= cap - at)
 		return 0;
 	return at + (size_t)c;
@@ -304,11 +315,16 @@ int fzn_rpc_estate_row_read(const char *line, size_t len, fzn_rpc_estate_row_t *
 	r->idle_off_s = v[4];
 	r->wakeable = (int)v[5];
 	r->alarms = (uint32_t)v[6];
-	if (!word(&at, end, &w, &w_len) || w_len >= sizeof r->worst || at != end)
+	if (!word(&at, end, &w, &w_len) || w_len >= sizeof r->worst)
 		return 0;
 	if (!(w_len == 1 && w[0] == '-')) {
 		memcpy(r->worst, w, w_len);
 		r->worst[w_len] = '\0';
+	}
+	if (at != end) {
+		if (!word(&at, end, &w, &w_len) || !number_in(w, w_len, &v[0]) || v[0] > 1 || at != end)
+			return 0;
+		r->lost = (int)v[0];
 	}
 	return 1;
 }

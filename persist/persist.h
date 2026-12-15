@@ -434,13 +434,18 @@ typedef enum fzn_persist_slot {
 	 * sent. Not core: lost, it is typed again. `node/drafts.h` keeps it.
 	 * sec 1760. */
 	FZN_PERSIST_DRAFT = 73u,
+	/* Per key, keyed by it: one the person at this host marked lost or
+	 * stolen, when, and the last of its acts still counted. CORE: lost, a
+	 * thief's device is let back in and its acts count again.
+	 * `node/roots.h` keeps it. sec 1831. */
+	FZN_PERSIST_LOST = 74u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 74u
+#define FZN_PERSIST_SLOT_END 75u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

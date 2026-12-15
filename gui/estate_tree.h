@@ -24,7 +24,8 @@
  * peer told (`on_chosen`), and actions in the context menu (`add_action`).
  * Built in, the two a person needs of any machine: keep it up for an hour,
  * and let it go (sec 1815) -- where the tree has an ask; a tree fed rows with
- * none (a NULL ask) leaves them out. NO Q_OBJECT AND THEREFORE NO moc.
+ * none (a NULL ask) leaves them out. And what a person does when one is gone:
+ * mark it lost or stolen, on this device, and take that back (sec 1831). NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_ESTATE_TREE_H
 #define FZN_GUI_ESTATE_TREE_H
@@ -66,6 +67,7 @@ struct fzn_estate_row {
 	bool wakeable;     /* its host/wake is set */
 	int alarms;        /* alarms standing on it */
 	QString worst;     /* the worst one's level word; empty for none */
+	bool lost = false; /* marked lost or stolen on this device (sec 1831) */
 };
 
 /* THE ROWS, through the node: this peer and each sibling. Empty, and *answered
@@ -104,6 +106,11 @@ public:
 	bool keep_up(qint64 seconds); /* hold the chosen machine */
 	bool let_go();                /* let go this peer's hold on it */
 	bool turn(bool on);           /* the plain switch, sec 1827 */
+	/* THE CHOSEN MACHINE LOST OR STOLEN, on this device (sec 1831): since
+	 * `ago_s` seconds ago, 0 for keeping all it did but what removed this
+	 * device, or with none of it kept. And found again. */
+	bool mark_lost(qint64 ago_s, bool keep_nothing = false);
+	bool mark_found();
 
 	/* WHAT IS ON SCREEN: each top row, and its children indented by two
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
@@ -121,6 +128,8 @@ private:
 	QString machine_key(const fzn_estate_row &r) const;
 	QString machine_state(const QList<fzn_estate_row> &peers) const;
 	QString chosen_target() const;
+	const fzn_estate_row *chosen_row() const;
+	void ask_lost(const QPoint &at);
 
 	struct fzn_gui_rpc *m_rpc;
 	bool m_can_ask;

@@ -479,6 +479,11 @@ typedef struct fzn_root_ops {
 	int (*counts)(void *ctx, const uint8_t root[FZN_PUBKEY_LEN],
 	              const uint8_t act[FZN_REVOCATION_ID_LEN]);
 	void *ctx;
+	/* A KEY REMOVED BY HAND ON THIS HOST, sec 1831, root or not: the cut its
+	 * acts are kept to, all-zero for none of them, or NULL for a key that
+	 * was not. Such a key is revoked of every capability here. NULL where
+	 * nothing is removed by hand. */
+	const uint8_t *(*hand_cut)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]);
 } fzn_root_ops_t;
 
 struct fzn_revocation_store {

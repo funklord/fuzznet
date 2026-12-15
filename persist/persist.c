@@ -620,6 +620,7 @@ fzn_rank_t fzn_persist_slot_rank(fzn_persist_slot_t slot)
 	case FZN_PERSIST_STAGE:
 	case FZN_PERSIST_GROUP_LOST:
 	case FZN_PERSIST_HOST_UNLINKED:
+	case FZN_PERSIST_LOST:
 		return FZN_RANK_CONTROL;
 	default:
 		return FZN_RANK_IDENTITY;

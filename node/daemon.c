@@ -124,6 +124,9 @@
 #include "objects_binary.h"
 #include "hostup.h"
 #include "login1.h"
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#endif
 #include "alarms.h"
 #include "named.h"
 #include "wake.h"
@@ -427,6 +430,67 @@ static int say_caused(fzn_entry_level_t level, const char *subsystem,
 	return r;
 }
 
+/* WHERE THE NODE LIBRARY SAYS WHAT IT DECIDED, sec 1831: a flog log whose
+ * output is this daemon's own log, its subsystems kept as they are and each
+ * level the one of the same name. The library is handed it and never chooses.
+ * NULL, and it is silent, in a build without flog. */
+#ifdef FZN_FLOG_ON
+static int library_said(flog_t *log, const flog_msg_t *m)
+{
+	fzn_entry_level_t level = FZN_ENTRY_TRACE;
+
+	(void)log;
+	if (!m || !m->text)
+		return 0;
+	switch ((int)m->type) {
+	case FLOG_CRIT:
+		level = FZN_ENTRY_CRITICAL;
+		break;
+	case FLOG_ERR:
+		level = FZN_ENTRY_ERROR;
+		break;
+	case FLOG_WARN:
+		level = FZN_ENTRY_WARNING;
+		break;
+	case FLOG_NOTE:
+		level = FZN_ENTRY_NOTE;
+		break;
+	case FLOG_INFO:
+		level = FZN_ENTRY_INFO;
+		break;
+	case FLOG_VINFO:
+		level = FZN_ENTRY_VERBOSE;
+		break;
+	case FLOG_DEBUG:
+		level = FZN_ENTRY_DEBUG;
+		break;
+	default:
+		break;
+	}
+	say(level, m->subsystem ? m->subsystem : "node", "%s", m->text);
+	return 0;
+}
+
+static struct flog_t *library_log(void)
+{
+	static flog_t log;
+	static int on;
+
+	if (!on) {
+		init_flog_t(&log);
+		log.accepted_msg_type = FLOG_ACCEPT_ALL;
+		log.output_func = library_said;
+		on = 1;
+	}
+	return &log;
+}
+#else
+static struct flog_t *library_log(void)
+{
+	return NULL;
+}
+#endif
+
 /* THE ROUND'S OWN ENTRY, sec 462: every request a round makes through
  * `peer_ask` carries it as cause and origin, so the hosts answering log
  * their work under it. NULL when nothing was logged to name it. */
@@ -498,6 +562,7 @@ static size_t preset_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap);
 static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* JOIN BY REQUEST'S OFFER, sec 1288. */
 static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -809,6 +874,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = invite_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = machine_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = lost_machine_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = join_local(origin, request, reply, reply_cap);
 	if (!n)
@@ -15646,6 +15713,122 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 	if (!voted && refused)
 		return (size_t)snprintf(reply, cap, "%s", list);
 	return (size_t)snprintf(reply, cap, "ok %zu %zu\n", voted, refused);
+}
+
+/* `add lost machine HOST [none|since=SECONDS]`: HOST and every other of its
+ * machine marked lost here, as `add lost` marks one key (sec 1831) -- a phone
+ * stolen with three programs on it is one theft. `remove lost machine HOST`
+ * takes the marks back. `ok MARKED LEFT REMOVALS ROOTS HERE`: how many were
+ * marked or found, how many refused, the removals of other roots still
+ * counted, the roots standing here now, and `acting` or `-` for this host. */
+static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, (*marks)[FZN_PUBKEY_LEN] = NULL;
+	uint8_t machine[MACHINE_LEN], its[MACHINE_LEN], key[FZN_PUBKEY_LEN];
+	const uint8_t *at = request->arg, *w, *word = NULL;
+	size_t left = request->arg_len, w_len, word_len = 0, n = 0, i, marked = 0, refused = 0, removals = 0, roots = 0;
+	const int found = request->parsed == FZN_VERB_REMOVE;
+	char why[700] = "", here[8] = "-";
+	int alone, seen = 0;
+
+	if ((request->parsed != FZN_VERB_ADD && !found) || !at || !next_word(&at, &left, &w, &w_len) || w_len != 4u
+	    || memcmp(w, "lost", 4u) != 0 || !next_word(&at, &left, &w, &w_len) || w_len != 7u
+	    || memcmp(w, "machine", 7u) != 0)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied changing this node needs its own user\n");
+	if (!next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, key)
+	    || (left && (found || !next_word(&at, &left, &word, &word_len) || left || word_len > 64u)))
+		return (size_t)snprintf(reply, cap, found ? "malformed remove lost machine HOST\n"
+		                                          : "malformed add lost machine HOST [none|since=SECONDS]\n");
+	if (!contact_id || !running_admin || !running_admin->roots || !node_apply.store
+	    || siblings_gather(&hosts, &n) == 0)
+		return (size_t)snprintf(reply, cap, "error the hosts could not be listed\n");
+	if (!memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN))
+		return (size_t)snprintf(reply, cap, "error that is this device: mark it on your other ones\n");
+	alone = !machine_of(key, machine);
+	/* FOUND IS ASKED OF THE MARKS: a marked key is no member, so no listing
+	 * need name it, and with none of its acts kept what it said of its own
+	 * machine does not count either -- until it is found, so one that does
+	 * not say is found, asked, and marked again as it was where it is of
+	 * another machine. */
+	{
+		const fzn_node_roots_t *rs = running_admin->roots;
+		const size_t all = found ? rs->hands_used : n;
+
+		marks = malloc((all ? all : 1u) * sizeof(*marks));
+		if (!marks)
+			return (size_t)snprintf(reply, cap, "error out of memory\n");
+		/* AND A MACHINE'S HOSTS BEFORE ONE IS MARKED: which machine a
+		 * program is of may be the word of the one that let it in, which
+		 * counts no more once that is marked with nothing kept. */
+		for (i = 0, n = 0; i < all; i++) {
+			if (found)
+				memcpy(marks[n++], rs->hands[i].key, FZN_PUBKEY_LEN);
+			else if (!alone && machine_of(hosts[i], its) && memcmp(its, machine, MACHINE_LEN) == 0)
+				memcpy(marks[n++], hosts[i], FZN_PUBKEY_LEN);
+		}
+		hosts = marks;
+	}
+	/* THE ONE NAMED FIRST, listed or not. */
+	for (i = 0; i <= n; i++) {
+		const uint8_t *host = i ? hosts[i - 1u] : key;
+		char line[24u + 2u * FZN_PUBKEY_LEN + 72u], said[700];
+		fzn_request_t one;
+		size_t got, a = 0, b = 0;
+		char hex[2u * FZN_PUBKEY_LEN + 1u], kept[2u * FZN_PUBKEY_LEN + 1u], acts[8] = "";
+
+		if (i && (!memcmp(host, key, FZN_PUBKEY_LEN) || !memcmp(host, contact_id->pubkey, FZN_PUBKEY_LEN) || alone))
+			continue;
+		if (i && found && !machine_of(host, its)) {
+			fzn_node_roots_t *rs = running_admin->roots;
+			uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+			uint64_t when;
+			size_t k;
+
+			for (k = 0; k < rs->hands_used && memcmp(rs->hands[k].key, host, FZN_PUBKEY_LEN) != 0; k++)
+				;
+			if (k == rs->hands_used)
+				continue;
+			memcpy(cut, rs->hands[k].cut, sizeof(cut));
+			when = rs->hands_at_us[k];
+			if (fzn_node_roots_found(rs, running_admin->store, host) != FZN_NODE_ROOTS_OK)
+				continue;
+			got = (size_t)(machine_of(host, its) && memcmp(its, machine, MACHINE_LEN) == 0);
+			if (fzn_node_roots_lost(rs, running_admin->store, host, cut, when) != FZN_NODE_ROOTS_OK || !got)
+				continue;
+		} else if (i && found && memcmp(its, machine, MACHINE_LEN) != 0) {
+			continue;
+		}
+		hex_of(host, FZN_PUBKEY_LEN, hex);
+		(void)snprintf(line, sizeof(line), "%s lost %s%s%.*s", found ? "remove" : "add", hex, word ? " " : "",
+		               (int)word_len, word ? (const char *)word : "");
+		got = fzn_vocabulary_split((const uint8_t *)line, strlen(line), &one)
+		              ? fzn_node_admin_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, NULL,
+		                                      &one, said, sizeof(said) - 1u)
+		              : 0u;
+		said[got < sizeof(said) ? got : sizeof(said) - 1u] = '\0';
+		seen = found ? sscanf(said, "ok %64[0-9a-f] %zu %7s", hex, &roots, acts) == 3
+		             : sscanf(said, "ok %64[0-9a-f] %64s %zu %zu %zu %7s", hex, kept, &a, &b, &roots, acts) == 6;
+		if (seen) {
+			marked++;
+			removals += b;
+			(void)snprintf(here, sizeof(here), "%s", acts);
+		} else {
+			refused++;
+			(void)snprintf(why, sizeof(why), "%s", said);
+		}
+		/* FOUND, IT SAYS ITS MACHINE AGAIN: the rest are of that one. */
+		if (!i && found && alone)
+			alone = !machine_of(key, machine);
+	}
+	free(marks);
+	/* NONE: why, as the mark itself says it. */
+	if (!marked)
+		return (size_t)snprintf(reply, cap, "%s", why[0] ? why : "error the mark was not taken\n");
+	journal_pushed = 1;
+	news_round_due = 1;
+	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu %s\n", marked, refused, removals, roots, here);
 }
 
 /* THE HOST: an ask opened, the device paired once, and its card sent back
@@ -35762,6 +35945,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		                   != FZN_CHAIN_OK)
 		    || fzn_node_roots_init(&estate_roots, state.config.root, &sign_ops, &hash_ops)
 		               != FZN_NODE_ROOTS_OK
+		    || ((estate_roots.log = library_log()), 0)
 		    || roots_load(&estate_roots, store_ops, &nroots) != FZN_NODE_ROOTS_OK
 		    || fzn_node_roots_key_load(&estate_roots, store_ops, &root_seat, &root_sign_ops)
 		               != FZN_NODE_ROOTS_OK

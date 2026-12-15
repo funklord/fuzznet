@@ -159,6 +159,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("group act lost to a fork");
 	case FZN_PERSIST_HOST_UNLINKED:
 		return QStringLiteral("unlinked host");
+	case FZN_PERSIST_LOST:
+		return QStringLiteral("marked lost");
 	case FZN_PERSIST_DRAFT:
 		return QStringLiteral("typed and not sent");
 	}

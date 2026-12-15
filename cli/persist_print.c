@@ -176,6 +176,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "what a person typed somewhere and has not sent";
 	case FZN_PERSIST_HOST_UNLINKED:
 		return "a sibling this host has unlinked, sent nothing until linked again";
+	case FZN_PERSIST_LOST:
+		return "a key marked lost or stolen here, refused until it is found";
 	}
 	*known = 0;
 	return "an unknown slot";

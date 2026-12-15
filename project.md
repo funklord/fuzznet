@@ -91516,11 +91516,11 @@ Share of devices left held. By hand saves exactly the devices reached; with
 some reached the estate disagrees with itself until signed records settle
 it; only the offline root holds with no visit at all. The model is coarse
 here (a device reached is held by construction); what it adds is the
-disagreement, and the reach the other variants depend on. **To build, on
-the holder's word:** a local removal verb and its cut in `node/roots.c`, a
-"lost or stolen" action on the estate tree, undoable on the device; with no
-root left, naming a new one in the same visit (sec 403's deferred
-re-founding, made an in-person act).
+disagreement, and the reach the other variants depend on. **Built** (sec
+1831): a local mark and its cut, a "Lost or stolen" action on the estate
+tree, undoable on the device. Still open there: with no root left, naming a
+new one in the same visit (sec 403's deferred re-founding, made an
+in-person act).
 
 **Order-independence, checked in the C library, not the model.** The model
 takes "judged from the records held, never from arrival order" (sec 405)
@@ -91583,3 +91583,89 @@ sec 1816's derived machine id (`d0de1654`): its two daemons run on one OS,
 so they became one machine, which never wakes itself. And giving each a
 `FZN_MACHINE_ID` did not help, as one under 32 characters was passed over
 for the OS's without a word. A given id is taken as it is now.
+
+## 1831. A device lost or stolen, marked by hand on the others, 2026-12-15 {#lost-by-hand}
+
+Status:  settled 2026-12-15
+Decides: lost-by-hand
+
+The holder, 2026-12-15: "What about a manual removal of a root on each host?
+Should be made easy. If a thief gets his hands on an important device we go
+to all the other ones to remove it manually." Sec 1829's fifth result says
+what it buys: by the signed rules a thief who moves first takes every root
+the owner has, and nothing the owner signs afterwards brings one back, as
+removals win (sec 403). A person standing at a device needs no signature.
+
+**What the mark does, on the device it is made on and nowhere else:**
+
+- The key is refused every capability, a root's or a device's alike, and
+  what it let in falls with it.
+- **What it did past a cut counts for nothing, its removals of roots
+  included.** That last is what no signed cut reaches, and what makes the
+  owner's own roots stand again: the device can then sign, revoke and let in
+  as before. Its acts up to the cut stand.
+- It is never sent, is kept in the core store (slot 74, `FZN_PERSIST_LOST`),
+  is nobody's record, and is taken back by one command, which leaves what
+  the records say -- for a device that was behind the sofa.
+
+**Where the cut falls.** With nothing said: just before the key removed this
+very device as a root, which a person standing at it cannot have meant; else
+its last act, keeping all. With `since=`, at the first act signed then or
+later. With `none`, nothing kept. The default is each device's own -- one
+removed first keeps less than one removed second, which then still counts
+the first's removal -- so the answer says how many removals it keeps, and
+the same time given on each device makes them agree. *Rejected:* taking any
+removal of a root for hostile by default: an owner who once retired an old
+laptop would find it standing again. The times are the key's own word: a
+thief that sets its clock back is cut too late, and then `none` or a named
+cut is the way.
+
+    add lost KEY [none|since=SECONDS|CUT]        one key
+    add lost machine HOST [none|since=SECONDS]   every program of its machine
+    remove lost KEY      remove lost machine HOST      list lost [FROM]
+
+`fuzznet host-lost --host KEY [--seconds N | --value none]`, `host-found`,
+`host-lost-list`; `fzn_rpc_lost_mark`, `_found`, `_list`; and on the estate
+tree *Lost or stolen...*, which asks since when it was out of your hands and
+marks nothing until that is answered, says that the other devices need the
+same, and offers *It was found* on a machine marked. A row and its line
+carry `lost`.
+
+**Where it is judged:** `fzn_root_hand_t` in the root set
+(`chain/root_log.h`), asked by every reading of it, and through
+`fzn_root_ops_t.hand_cut` by the revocation store, so every verify and every
+act's standing answers by it with no caller changed.
+
+**The device is let go of by every way it was reached**: judged by the same
+answer, a round asks and pushes to it no more, the host this one joined
+through included (`targets_gone`, sec 1758), with nothing added for it.
+
+**The library says what it decided.** `fzn_node_roots_t` takes a flog log
+from its caller, the first module of `node/` but `identity` to, and fuzznetd
+hands it one whose output is its own (`library_log`): a removal signed by a
+member no longer standing, a change refused, a mark made, found, unsaved or
+unreadable. The entry record itself (sec 457) is flog's to keep since
+2026-12-15 (flog, inbox 20261215T0621Z): the holder made it the standard
+for flog in every language, and flog's `record/entry_record.situ` is its
+version 2 -- ours with a flags byte after the version and optional fields
+behind it. Version 1 goes on working here; taking version 2 means generating
+from flog's copy rather than keeping a second.
+
+**Measured:** `root_log_test` and `revocation_test` (the theft, undone by the
+mark and back without it; a device's chain and what hangs under it),
+`pair_test` (the line, a restart, a mark unsaved and one unreadable),
+`estate_tree_test`, and `tool/live_lost.py` in livecheck: four daemons on
+three machines, the first device removing two owners' roots and writing on;
+marked on both, they run the estate between them and the thief is neither
+heard nor told. Sabotage: seven entries.
+**A fault the command line's part of it found**: a machine marked with
+nothing kept left its second program in. Which machine that was on was the
+word of the first, which let it in, and no longer counted once the first was
+marked; a machine's programs are gathered before one is marked.
+
+**Open:**
+- **No root left**: where the stolen device was the estate's only root,
+  marking it leaves none, which the answer says. Naming a new one by hand,
+  the same on each device, is sec 403's deferred re-founding.
+- **A root key apart from its device's** (`--new-root`) is marked by its own
+  key; nothing says which machine held it (sec 1829's bound root key).

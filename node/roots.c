@@ -3,6 +3,8 @@
 #include "roots.h"
 #include "../wire/generated/persist_wire.h"
 #include "../wire/generated/persist_wire_build.h"
+#include "../wire/generated/lost_row.h"
+#include "../wire/generated/lost_row_build.h"
 #include "journal.h"
 
 #include "../wire/bytes.h"
@@ -11,8 +13,23 @@
 #include "../constant_time/constant_time.h"
 
 #include <stdio.h>
-
+#include <stdlib.h>
 #include <string.h>
+
+/* Diagnostics through flog, vendored and possibly absent. sec 209. */
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#define ROOTS_LOG(roots, sub, sev, ...)                                              \
+	do {                                                                         \
+		if ((roots) && (roots)->log)                                         \
+			flog_printf((roots)->log, sub, sev, FLOG_MSG_NONE, __VA_ARGS__); \
+	} while (0)
+#else
+#define ROOTS_LOG(roots, sub, sev, ...) ((void)0)
+#endif
+/* A key in an entry: its first four bytes, as everywhere it is shown. */
+#define KEY_FMT "%02x%02x%02x%02x"
+#define KEY_ARG(k) (k)[0], (k)[1], (k)[2], (k)[3]
 
 /* The longest change: a retention record, sec 476. */
 #define CHANGE_BLOB_MAX ((size_t)FZN_PERSIST_HEAD_LEN + FZN_RETENTION_SET_LEN)
@@ -339,6 +356,250 @@ static fzn_node_roots_err_t load_slot(fzn_node_roots_t *roots, const fzn_persist
 	return FZN_NODE_ROOTS_OK;
 }
 
+/* ---- a key marked lost by hand, sec 1831 ----------------------------- */
+
+#define LOST_ROW_LEN ((size_t)FZN_LOST_ROW_LOST_SIZE_FIXED)
+
+/* THE STORE ATTACHED ANSWERS ANEW, and so does whatever keeps what it made
+ * of it: the marks are no record either would see arrive. */
+static void hands_changed(fzn_node_roots_t *roots)
+{
+	roots->set.hands = roots->hands;
+	roots->set.hands_used = roots->hands_used;
+	settle(roots);
+	if (roots->revocations)
+		(void)fzn_revocation_store_set_roots(roots->revocations, &roots->ops, roots->hash);
+}
+
+static size_t hand_at(const fzn_node_roots_t *roots, const uint8_t *key)
+{
+	size_t i;
+
+	for (i = 0; i < roots->hands_used; i++)
+		if (fzn_ct_memeq(roots->hands[i].key, key, FZN_PUBKEY_LEN))
+			break;
+	return i;
+}
+
+/* ROOM FOR ONE MORE. The set reads the array, so it is told of a move. */
+static int hands_room(fzn_node_roots_t *roots)
+{
+	const size_t want = roots->hands_capacity ? 2u * roots->hands_capacity : 8u;
+	fzn_root_hand_t *hands;
+	uint64_t *at;
+
+	if (roots->hands_used < roots->hands_capacity)
+		return 1;
+	hands = realloc(roots->hands, want * sizeof(*hands));
+	if (!hands)
+		return 0;
+	roots->set.hands = roots->hands = hands;
+	at = realloc(roots->hands_at_us, want * sizeof(*at));
+	if (!at)
+		return 0;
+	roots->hands_at_us = at;
+	roots->hands_capacity = want;
+	return 1;
+}
+
+static void hand_put(fzn_node_roots_t *roots, const uint8_t *key, const uint8_t *cut, uint64_t at_us)
+{
+	const size_t i = hand_at(roots, key);
+
+	memcpy(roots->hands[i].key, key, FZN_PUBKEY_LEN);
+	memcpy(roots->hands[i].cut, cut, FZN_ROOT_ACT_ID_LEN);
+	roots->hands_at_us[i] = at_us;
+	if (i == roots->hands_used)
+		roots->hands_used++;
+}
+
+struct lost_loading {
+	fzn_node_roots_t *roots;
+	const fzn_persist_ops_t *store;
+	int ok;
+};
+
+static int lost_load_one(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	struct lost_loading *l = arg;
+	uint8_t row[LOST_ROW_LEN + 1u];
+	size_t len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	l->ok = 0;
+	if (!l->store->load(l->store->ctx, FZN_PERSIST_LOST, key, row, sizeof(row), &len) || len != LOST_ROW_LEN)
+		return 0;
+	situ_msg_init(&m, row, (uint32_t)len);
+	if (fzn_lost_row_lost_view(&m, 0u, &v) != SITU_OK || fzn_lost_row_lost_validate(v) != SITU_OK
+	    || !hands_room(l->roots))
+		return 0;
+	hand_put(l->roots, key, fzn_lost_row_lost_cut_ptr(v), fzn_lost_row_lost_at_us_get(v));
+	l->ok = 1;
+	return 1;
+}
+
+/* A MARK THAT WILL NOT READ FAILS THE LOAD, as a root record does: passed
+ * over, a thief's device would be let back in without a word. */
+static fzn_node_roots_err_t lost_load(fzn_node_roots_t *roots, const fzn_persist_ops_t *store)
+{
+	struct lost_loading l = { roots, store, 1 };
+
+	if (!fzn_persist_each(store, FZN_PERSIST_LOST, lost_load_one, &l) || !l.ok) {
+		ROOTS_LOG(roots, "node/roots", FLOG_CRIT,
+		          "the keys marked lost here would not read back after %zu: a device marked could be let "
+		          "in, so the roots are not loaded", roots->hands_used);
+		return FZN_NODE_ROOTS_STORE;
+	}
+	roots->set.hands = roots->hands;
+	roots->set.hands_used = roots->hands_used;
+	return FZN_NODE_ROOTS_OK;
+}
+
+fzn_node_roots_err_t fzn_node_roots_lost(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                         const uint8_t key[FZN_PUBKEY_LEN],
+                                         const uint8_t cut[FZN_ROOT_ACT_ID_LEN], uint64_t at_us)
+{
+	uint8_t row[LOST_ROW_LEN];
+	uint32_t wrote = 0;
+
+	if (!roots || !store || !store->save || !key || !cut)
+		return FZN_NODE_ROOTS_MALFORMED;
+	if (roots->key_held && fzn_ct_memeq(roots->key, key, FZN_PUBKEY_LEN))
+		return FZN_NODE_ROOTS_REFUSED;
+	/* SAVED FIRST: one that binds until a restart would let the device back
+	 * in at a moment nobody is watching. */
+	if (!hands_room(roots)
+	    || fzn_lost_row_lost_build(row, sizeof(row), 1u, at_us, cut, &wrote) != SITU_OK
+	    || wrote != LOST_ROW_LEN || !store->save(store->ctx, FZN_PERSIST_LOST, key, row, sizeof(row))) {
+		ROOTS_LOG(roots, "node/roots", FLOG_ERR,
+		          "key " KEY_FMT " not marked lost: the mark could not be saved, and it is let in as "
+		          "before", KEY_ARG(key));
+		return FZN_NODE_ROOTS_NOT_SAVED;
+	}
+	hand_put(roots, key, cut, at_us);
+	hands_changed(roots);
+	ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+	          "key " KEY_FMT " marked lost on this host: refused here, its acts counted to record "
+	          KEY_FMT " (zeros for none), %zu key(s) marked", KEY_ARG(key), KEY_ARG(cut), roots->hands_used);
+	return FZN_NODE_ROOTS_OK;
+}
+
+fzn_node_roots_err_t fzn_node_roots_found(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                          const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	if (!roots || !store || !store->remove || !key)
+		return FZN_NODE_ROOTS_MALFORMED;
+	i = hand_at(roots, key);
+	if (i == roots->hands_used)
+		return FZN_NODE_ROOTS_REFUSED;
+	if (!store->remove(store->ctx, FZN_PERSIST_LOST, key))
+		return FZN_NODE_ROOTS_NOT_SAVED;
+	roots->hands_used--;
+	roots->hands[i] = roots->hands[roots->hands_used];
+	roots->hands_at_us[i] = roots->hands_at_us[roots->hands_used];
+	hands_changed(roots);
+	ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+	          "key " KEY_FMT " found: judged by the estate's records again, %zu key(s) still marked",
+	          KEY_ARG(key), roots->hands_used);
+	return FZN_NODE_ROOTS_OK;
+}
+
+void fzn_node_roots_drop(fzn_node_roots_t *roots)
+{
+	if (!roots)
+		return;
+	free(roots->hands);
+	free(roots->hands_at_us);
+	roots->hands = NULL;
+	roots->hands_at_us = NULL;
+	roots->hands_used = roots->hands_capacity = 0;
+	roots->set.hands = NULL;
+	roots->set.hands_used = 0;
+}
+
+/* ITS ACTS WALKED, newest first: `cut` moves down to each act's predecessor
+ * as that act is found to be past the line. */
+struct lost_walk {
+	const fzn_node_roots_t *roots;
+	const uint8_t *identity;
+	uint64_t since_ms;
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+	size_t seen, dropped, removals;
+};
+
+static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
+{
+	struct lost_walk *w = ctx;
+	const uint8_t *subject, *prev;
+	uint64_t at = 0;
+	size_t i;
+	int past;
+
+	if (spine) {
+		/* A CUT RECORD'S ENTRY: its id, its predecessor's, its subject, and
+		 * no time. One signed later than a whole one above it is none. */
+		prev = bytes + FZN_RECORD_ID_LEN;
+		subject = bytes + (2u * FZN_RECORD_ID_LEN);
+	} else {
+		fzn_record_t rec;
+
+		if (fzn_record_open(bytes, len, &rec) != FZN_RECORD_OK)
+			return 0;
+		prev = fzn_record_prev(rec);
+		subject = fzn_record_subject(rec);
+		at = fzn_record_issued_ms(rec);
+	}
+	w->seen++;
+	past = w->since_ms && at >= w->since_ms;
+	for (i = 0; i < w->roots->set.used; i++) {
+		const fzn_root_change_t *c = &w->roots->set.changes[i];
+
+		if (c->object != (uint8_t)FZN_OBJECT_ROOT_REMOVE
+		    || !fzn_ct_memeq(c->id, subject, FZN_ROOT_ACT_ID_LEN))
+			continue;
+		if ((w->identity && fzn_ct_memeq(c->subject, w->identity, FZN_PUBKEY_LEN))
+		    || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN)))
+			past = 1;
+		else
+			w->removals++;
+	}
+	if (past) {
+		memcpy(w->cut, prev, FZN_ROOT_ACT_ID_LEN);
+		w->dropped = w->seen;
+		w->removals = 0;
+	}
+	return 1;
+}
+
+int fzn_node_roots_lost_cut(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
+                            const uint8_t identity[FZN_PUBKEY_LEN], uint64_t since_ms,
+                            uint8_t cut[FZN_ROOT_ACT_ID_LEN], size_t *dropped, size_t *removals)
+{
+	struct lost_walk w;
+
+	if (!roots || !key || !cut || !dropped || !removals)
+		return 0;
+	memset(cut, 0, FZN_ROOT_ACT_ID_LEN);
+	*dropped = *removals = 0;
+	if (!roots->journal)
+		return 1;
+	if (fzn_node_journal_forked(roots->journal, key))
+		return 0;
+	memset(&w, 0, sizeof(w));
+	w.roots = roots;
+	w.identity = identity;
+	w.since_ms = since_ms;
+	if (fzn_node_journal_head(roots->journal, key, w.cut))
+		(void)fzn_node_journal_act_log(roots->journal, key, lost_walk_one, &w);
+	memcpy(cut, w.cut, FZN_ROOT_ACT_ID_LEN);
+	*dropped = w.dropped;
+	*removals = w.removals;
+	return 1;
+}
+
 fzn_node_roots_err_t fzn_node_roots_load(fzn_node_roots_t *roots,
                                          const fzn_persist_ops_t *store, size_t *count)
 {
@@ -348,6 +609,8 @@ fzn_node_roots_err_t fzn_node_roots_load(fzn_node_roots_t *roots,
 		return FZN_NODE_ROOTS_MALFORMED;
 	*count = 0;
 	err = load_slot(roots, store, FZN_PERSIST_ROOT_CHANGE, count);
+	if (err == FZN_NODE_ROOTS_OK)
+		err = lost_load(roots, store);
 	settle(roots);
 	return err;
 }
@@ -599,11 +862,20 @@ fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
 		if (remove && roots->key_held && fzn_root_view_member(&roots->view, roots->key)) {
 			as = roots->key;
 			sign = roots->key_sign;
+			ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+			          "this host's root key " KEY_FMT " no longer stands; as a member it still "
+			          "signs the removal of root " KEY_FMT, KEY_ARG(as), KEY_ARG(subject));
 		} else if (remove && identity && identity_sign
 		           && fzn_root_view_member(&roots->view, identity)) {
 			as = identity;
 			sign = identity_sign;
+			ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+			          "this host's identity " KEY_FMT " no longer stands as a root; as a member it "
+			          "still signs the removal of root " KEY_FMT, KEY_ARG(as), KEY_ARG(subject));
 		} else {
+			ROOTS_LOG(roots, "node/roots", FLOG_INFO,
+			          "root " KEY_FMT " not %s: neither key of this host stands as a root, nor may "
+			          "sign a removal", KEY_ARG(subject), remove ? "removed" : "added");
 			return FZN_NODE_ROOTS_NOT_ROOT;
 		}
 	}

@@ -136,6 +136,34 @@ int fzn_rpc_hostup_remove(fzn_rpc_t *c, const char *target, const char *tag, con
  * it up, 0 for none. */
 int fzn_rpc_hostup_switch(fzn_rpc_t *c, const char *target, int on, size_t *held);
 int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t *out);
+
+/* A DEVICE LOST OR STOLEN, marked by hand on this one (fuzznet sec 1831):
+ * `key` (64 hex digits) and every other host of its machine refused here, and
+ * what it did since it was last its owner's undone here -- the roots it
+ * removed stand again. It binds this device alone, so a person does the same
+ * on each of the others, and is taken back by `fzn_rpc_lost_found`.
+ *
+ * `since_s`, seconds since 1970, is when it was last in its owner's hands, by
+ * the times it signed itself; 0 for no such time: then all it did is kept up
+ * to where it removed this device as a root, if it did. `keep_nothing` keeps
+ * none of it. */
+typedef struct fzn_rpc_lost_told {
+	size_t marked;   /* hosts of the machine marked, or found */
+	size_t left;     /* those the node would not */
+	size_t removals; /* roots it removed, whose removal still counts here */
+	size_t roots;    /* roots that stand on this device now */
+	int acting;      /* this device is one of them */
+} fzn_rpc_lost_told_t;
+int fzn_rpc_lost_mark(fzn_rpc_t *c, const char *key, uint64_t since_s, int keep_nothing,
+                      fzn_rpc_lost_told_t *told);
+int fzn_rpc_lost_found(fzn_rpc_t *c, const char *key, fzn_rpc_lost_told_t *told);
+/* EVERY KEY MARKED HERE, page by page, each to `each`. */
+typedef struct fzn_rpc_lost {
+	char key[65];
+	uint64_t at_s;     /* when it was marked, seconds since 1970 */
+	int keeps_nothing; /* none of what it did counts here */
+} fzn_rpc_lost_t;
+int fzn_rpc_lost_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_lost_t *l), void *ctx);
 /* EVERY HOLD, page by page, each to `each`. */
 int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h), void *ctx);
 

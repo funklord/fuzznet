@@ -2779,6 +2779,7 @@ SABOTAGES = [
 		"\t\t    || 1)\n\t\t\tcontinue;\n\t\tsay(",
 		"live_here g only: the host joined through, voted out, is told no more -- sec 1758",
 	),
+
 	(
 		"auth-unsealed-ends-question",
 		"node/auth.c",
@@ -7514,8 +7515,8 @@ SABOTAGES = [
 	(
 		"root-set-removal-needs-a-member",
 		"chain/root_log.c",
-		"\t\t\tif (!is_add(&set->changes[i])\n\t\t\t    && member_in(set, st, set->changes[i].signer))\n",
-		"\t\t\tif (!is_add(&set->changes[i]))\n",
+		"\t\t\tif (!is_add(&set->changes[i])\n\t\t\t    && member_in(set, st, set->changes[i].signer)\n",
+		"\t\t\tif (!is_add(&set->changes[i])\n",
 		"a removal counted from any signer lets a root the thief added after the cut remove the honest root -- sec 405",
 	),
 	(
@@ -22600,30 +22601,84 @@ SABOTAGES = [
 		"a sibling's alarm reaches this host and no client hears of it until it polls; live_hostup only -- sec 1817",
 	),
 	(
-		"estate-tree-all-not-chosen",
+		"hand-cut-spares-removals",
+		"chain/root_log.c",
+		"\n\t\t\t    && hand_allows(set, st->acts, set->changes[i].signer, set->changes[i].id))",
+		")",
+		"a stolen root marked lost still keeps the owner's roots removed, so no visit by hand brings them back -- sec 1831",
+	),
+	(
+		"hand-root-still-stands",
+		"chain/root_log.c",
+		"\tif (hand_cut(set, key))\n\t\treturn 1;\n",
+		"",
+		"a root marked lost goes on standing on the device it was marked on -- sec 1831",
+	),
+	(
+		"hand-device-not-revoked",
+		"chain/revocation.c",
+		"\treturn hand_cut(store, h->grantees[h->i]) ? HOP_ROOT : judge_votes(store, h, root_key, q, current);",
+		"\treturn judge_votes(store, h, root_key, q, current);",
+		"a device marked lost keeps every capability it was granted -- sec 1831",
+	),
+	(
+		"lost-bound-unsaved",
+		"node/roots.c",
+		"\t    || wrote != LOST_ROW_LEN || !store->save(store->ctx, FZN_PERSIST_LOST, key, row, sizeof(row))) {",
+		"\t    || wrote != LOST_ROW_LEN || (store->save(store->ctx, FZN_PERSIST_LOST, key, row, sizeof(row)), 0)) {",
+		"a mark the store refused binds until a restart lets the thief's device back in -- sec 1831",
+	),
+	(
+		"lost-mark-unread-passed-over",
+		"node/roots.c",
+		"\tif (!fzn_persist_each(store, FZN_PERSIST_LOST, lost_load_one, &l) || !l.ok) {",
+		"\tif (!fzn_persist_each(store, FZN_PERSIST_LOST, lost_load_one, &l)) {",
+		"a mark that does not read is passed over and the device let in without a word -- sec 1831",
+	),
+	(
+		"lost-line-past-own-removal",
+		"node/roots.c",
+		"\t\t    || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN)))\n\t\t\tpast = 1;",
+		"\t\t    || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN)))\n\t\t\t;",
+		"marked lost with no time given, the thief's removal of this very device still counts -- sec 1831",
+	),
+	(
+		"estate-tree-lost-unasked",
 		"gui/estate_tree.cpp",
-		"(p.isEmpty() && m == want)",
-		"(p.isEmpty() && !m.isEmpty() && m == want)",
-		"a program whose chosen machine left the estate cannot go back to All machines -- sec 1820",
-	),	(
+		"\t\telse if (row)\n\t\t\task_lost(at);\n",
+		"\t\telse if (row)\n\t\t\tmark_lost(0);\n",
+		"one press marks a machine lost, its owner never asked since when -- sec 1831",
+	),
+
+	(
 		"login1-delay-taken-for-block",
 		"node/login1.c",
 		"fzn_login1_reply_inhibitor_mode_len(v) == sizeof(BLOCK) - 1u\n\t\t    && memcmp(fzn_login1_reply_inhibitor_mode_ptr(v), BLOCK, sizeof(BLOCK) - 1u) == 0\n\t\t    && ",
 		"",
 		"any browser open keeps a backup machine on for good: it asks for a moment at a shutdown, not for none -- sec 1830",
-	),	(
+	),
+	(
 		"login1-silent-taken-for-none",
 		"node/login1.c",
 		"sizeof(head), 0, until))\n\t\t\treturn unknown(said, cap, \"login1 did not answer in time\");\n",
 		"sizeof(head), 0, until))\n\t\t\treturn 0;\n",
 		"a bus that answers half holds nothing, and a script's work is cut off -- sec 1830",
-	),	(
+	),
+	(
 		"login1-not-asked",
 		"node/daemon.c",
 		"\theld = fzn_login1_blocks(LOGIN1_WAIT_MS, by, sizeof(by));\n",
 		"\theld = 0;\n\tby[0] = '\\0';\n",
 		"a machine is switched off under a script that blocks it; live_hostup only -- sec 1830",
-	),	(
+	),
+	(
+		"estate-tree-all-not-chosen",
+		"gui/estate_tree.cpp",
+		"(p.isEmpty() && m == want)",
+		"(p.isEmpty() && !m.isEmpty() && m == want)",
+		"a program whose chosen machine left the estate cannot go back to All machines -- sec 1820",
+	),
+	(
 		"estate-tree-no-held-press",
 		"gui/estate_tree.cpp",
 		"\tm_tree->viewport()->installEventFilter(this);\n",

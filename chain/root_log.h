@@ -84,6 +84,8 @@ const char *fzn_root_log_err_str(fzn_root_log_err_t err);
  *   - An act by a root COUNTS when the root is a member and is not removed,
  *     or when the act stands, in the log, under the cut of every counting
  *     removal of it.
+ *   - A root removed by hand here (`fzn_root_hand_t`) is removed, and none of
+ *     its acts past that cut counts, a removal no more than any other.
  *
  * Membership and removal refer to each other, so they are settled in rounds:
  * with the removals fixed, membership is the least fixed point from the
@@ -131,11 +133,30 @@ typedef struct fzn_root_change {
  * since none is ever let go. */
 #define FZN_ROOT_SET_MAX 64u
 
+/* A KEY REMOVED BY HAND ON THIS HOST, project.md sec 1831: the person at it
+ * said the device holding `key` is lost or stolen. Not a record and signed by
+ * nobody -- whoever holds this host is its authority -- so it binds this host
+ * alone, is never sent, and is taken back by dropping it.
+ *
+ * IT REACHES WHAT A SIGNED REMOVAL CANNOT. Removals win (sec 403), so a thief
+ * that removed the owner's roots first leaves them fallen whatever they sign
+ * after. Here nothing `key` did past `cut` counts, ITS REMOVALS INCLUDED, so
+ * the roots it removed stand again. `cut` is a record of its stream as a
+ * removal's is, all-zero for none of its acts kept. */
+typedef struct fzn_root_hand {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+} fzn_root_hand_t;
+
 typedef struct fzn_root_set {
 	uint8_t genesis[FZN_PUBKEY_LEN];
 	fzn_root_change_t *changes;
 	size_t capacity;
 	size_t used;
+	/* THE KEYS REMOVED BY HAND HERE, the caller's, NULL for none. A view
+	 * is taken again when they change, as for any record. */
+	const fzn_root_hand_t *hands;
+	size_t hands_used;
 } fzn_root_set_t;
 
 /* MALFORMED for a capacity of 0. */
@@ -187,6 +208,9 @@ int fzn_root_view_counts(const fzn_root_view_t *view, const uint8_t root[FZN_PUB
                          const uint8_t act[FZN_ROOT_ACT_ID_LEN]);
 int fzn_root_view_stands(const fzn_root_view_t *view, const uint8_t key[FZN_PUBKEY_LEN]);
 int fzn_root_view_member(const fzn_root_view_t *view, const uint8_t key[FZN_PUBKEY_LEN]);
+
+/* The cut `key` was removed by hand at, or NULL for a key that was not. */
+const uint8_t *fzn_root_view_hand_cut(const fzn_root_view_t *view, const uint8_t key[FZN_PUBKEY_LEN]);
 
 /* Fill `ops` so that a revocation store asks `view`, which must outlive
  * them. See `fzn_revocation_store_set_roots`. */

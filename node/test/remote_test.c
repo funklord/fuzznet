@@ -496,7 +496,7 @@ int main(void)
 		{
 			static fzn_revocation_t entries[4];
 			fzn_revocation_store_t store;
-			fzn_root_ops_t roots = { only_estate_root, estate_root_counts, NULL };
+			fzn_root_ops_t roots = { only_estate_root, estate_root_counts, NULL, NULL };
 
 			ok(fzn_revocation_store_init(&store, entries, 4) == FZN_CHAIN_OK
 			           && fzn_revocation_store_set_roots(&store, &roots, &hash_ops)

@@ -353,6 +353,75 @@ static void test_mutual_removal(void)
 	      "a set that never settles did not fall toward removal");
 }
 
+/* A STOLEN ROOT REMOVED BY HAND, sec 1831. The genesis 1 adds 2, does an act,
+ * and is stolen: the thief removes 2 and adds 3, and 3 removes 2 as well. On
+ * 2's device, by the signed rule, 2 has fallen and whatever it signs the
+ * thief's removals stand with it. Removed by hand at the last act before the
+ * theft, 1 falls, its removal of 2 and its add of 3 count no more, and 2
+ * stands; 1's acts before the cut still count. With nothing of 1 kept its add
+ * of 2 goes too. Dropped, the hand leaves what the records say. */
+static void test_removed_by_hand(void)
+{
+	static acts_stub_t log;
+	static fzn_root_change_t changes[4];
+	uint8_t add2[FZN_ROOT_ADD_LEN], add3[FZN_ROOT_ADD_LEN], r12[FZN_ROOT_REMOVE_LEN], r32[FZN_ROOT_REMOVE_LEN];
+	uint8_t id2[FZN_ROOT_ACT_ID_LEN], id3[FZN_ROOT_ACT_ID_LEN], id12[FZN_ROOT_ACT_ID_LEN];
+	uint8_t id32[FZN_ROOT_ACT_ID_LEN], e0[FZN_ROOT_ACT_ID_LEN], e1[FZN_ROOT_ACT_ID_LEN];
+	uint8_t e2[FZN_ROOT_ACT_ID_LEN], e3[FZN_ROOT_ACT_ID_LEN], t0[FZN_ROOT_ACT_ID_LEN];
+	uint8_t own[FZN_ROOT_ACT_ID_LEN], genesis[FZN_PUBKEY_LEN], two[FZN_PUBKEY_LEN];
+	fzn_root_hand_t hand;
+	fzn_root_view_t view;
+	fzn_root_set_t set;
+
+	key(genesis, 1);
+	key(two, 2);
+	act_of(own, 10);
+	memset(&log, 0, sizeof(log));
+	change(add2, id2, 0, 1, 2, NULL);
+	change(r12, id12, 1, 1, 2, NULL);
+	change(add3, id3, 0, 1, 3, NULL);
+	change(r32, id32, 1, 3, 2, NULL);
+	logged(&log, e0, 1, NULL, id2);
+	logged(&log, e1, 1, e0, own);
+	logged(&log, e2, 1, e1, id12);
+	logged(&log, e3, 1, e2, id3);
+	logged(&log, t0, 3, NULL, id32);
+	CHECK(fzn_root_set_init(&set, genesis, changes, 4) == FZN_ROOT_LOG_OK
+	              && fzn_root_set_admit(&set, add2, sizeof(add2), &SIGN, &HASH) == FZN_ROOT_LOG_OK
+	              && fzn_root_set_admit(&set, r12, sizeof(r12), &SIGN, &HASH) == FZN_ROOT_LOG_OK
+	              && fzn_root_set_admit(&set, add3, sizeof(add3), &SIGN, &HASH) == FZN_ROOT_LOG_OK
+	              && fzn_root_set_admit(&set, r32, sizeof(r32), &SIGN, &HASH) == FZN_ROOT_LOG_OK,
+	      "fixture: the theft");
+	CHECK(stands_key(&set, &log, 1) && !stands_key(&set, &log, 2) && stands_key(&set, &log, 3),
+	      "the control: the thief does not hold the estate by the signed rule");
+
+	memcpy(hand.key, genesis, FZN_PUBKEY_LEN);
+	memcpy(hand.cut, e1, FZN_ROOT_ACT_ID_LEN);
+	set.hands = &hand;
+	set.hands_used = 1;
+	CHECK(!stands_key(&set, &log, 1) && stands_key(&set, &log, 2) && !stands_key(&set, &log, 3),
+	      "removed by hand before the theft, the thief's root or its add stands, or the owner's does not");
+	CHECK(counts_act(&set, &log, 1, own) && counts_act(&set, &log, 1, id2) && !counts_act(&set, &log, 1, id12),
+	      "the stolen root's acts are not split at the hand's cut");
+	CHECK(fzn_root_view_init(&view, &set, ACTS_OF(&log)) == FZN_ROOT_LOG_OK
+	              && fzn_root_view_hand_cut(&view, genesis)
+	              && memcmp(fzn_root_view_hand_cut(&view, genesis), e1, FZN_ROOT_ACT_ID_LEN) == 0
+	              && !fzn_root_view_hand_cut(&view, two),
+	      "the view does not say who was removed by hand, and where");
+
+	memset(hand.cut, 0, sizeof(hand.cut));
+	CHECK(!stands_key(&set, &log, 1) && !stands_key(&set, &log, 2) && !stands_key(&set, &log, 3)
+	              && !counts_act(&set, &log, 1, own),
+	      "removed by hand with nothing kept, something of the stolen root's counts");
+
+	set.hands = NULL;
+	CHECK(fzn_root_view_init(&view, &set, NULL) == FZN_ROOT_LOG_ERR_MALFORMED,
+	      "a set claiming a hand it does not hold was read");
+	set.hands_used = 0;
+	CHECK(stands_key(&set, &log, 1) && !stands_key(&set, &log, 2) && stands_key(&set, &log, 3),
+	      "the hand dropped, the set is not as its records say");
+}
+
 /* A REMOVED ROOT WITH NO LOG, OR NO CUT, KEEPS NOTHING, and the set refuses
  * what it should: a bad signature, a stranger's object, a capacity past its
  * bound; and one record admitted twice is kept once. */
@@ -479,7 +548,7 @@ static int member_any(void *ctx, const uint8_t key_bytes[FZN_PUBKEY_LEN])
 static void test_the_estates_k(void)
 {
 	static uint8_t held[5][FZN_QUORUM_SET_LEN], swapped[2][FZN_QUORUM_SET_LEN];
-	static const fzn_root_ops_t SET = { member_any, counts_but_nine, NULL };
+	static const fzn_root_ops_t SET = { member_any, counts_but_nine, NULL, NULL };
 	uint8_t bad[FZN_QUORUM_SET_LEN], who[FZN_PUBKEY_LEN], winner[FZN_ROOT_ACT_ID_LEN];
 	uint8_t a_id[FZN_ROOT_ACT_ID_LEN], k = 0;
 
@@ -585,7 +654,7 @@ static const char *rules_of(const uint8_t *records, size_t count, const fzn_root
 static void test_the_estates_retention(void)
 {
 	static uint8_t held[5][FZN_RETENTION_SET_LEN], swapped[2][FZN_RETENTION_SET_LEN];
-	static const fzn_root_ops_t SET = { member_any, counts_but_nine, NULL };
+	static const fzn_root_ops_t SET = { member_any, counts_but_nine, NULL, NULL };
 	uint8_t bad[FZN_RETENTION_SET_LEN], who[FZN_PUBKEY_LEN];
 	const char *both;
 
@@ -643,6 +712,7 @@ int main(void)
 	test_the_theft();
 	test_every_order();
 	test_mutual_removal();
+	test_removed_by_hand();
 	test_the_set_refuses();
 	test_the_estates_k();
 	test_the_estates_retention();

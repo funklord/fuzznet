@@ -113,7 +113,7 @@ fzn_root_log_err_t fzn_root_remove_issue(const uint8_t remover[FZN_PUBKEY_LEN],
 
 static int set_sound(const fzn_root_set_t *set)
 {
-	return set && set->changes && set->used <= set->capacity;
+	return set && set->changes && set->used <= set->capacity && (set->hands || !set->hands_used);
 }
 
 fzn_root_log_err_t fzn_root_set_init(fzn_root_set_t *set, const uint8_t genesis[FZN_PUBKEY_LEN],
@@ -125,6 +125,8 @@ fzn_root_log_err_t fzn_root_set_init(fzn_root_set_t *set, const uint8_t genesis[
 	set->changes = changes;
 	set->capacity = capacity;
 	set->used = 0;
+	set->hands = NULL;
+	set->hands_used = 0;
 	return FZN_ROOT_LOG_OK;
 }
 
@@ -197,10 +199,35 @@ static int member_in(const fzn_root_set_t *set, const struct settled *st, const 
 	return 0;
 }
 
+/* THE CUT `key` WAS REMOVED BY HAND AT, sec 1831, or NULL. */
+static const uint8_t *hand_cut(const fzn_root_set_t *set, const uint8_t *key)
+{
+	size_t i;
+
+	for (i = 0; i < set->hands_used; i++)
+		if (fzn_ct_memeq(set->hands[i].key, key, FZN_PUBKEY_LEN))
+			return set->hands[i].cut;
+	return NULL;
+}
+
+/* WHETHER A HAND LETS `root`'s `act` COUNT: always for a key no hand removed,
+ * and for one it did only at or below its cut. Asked of removals too, which
+ * no signed cut is. */
+static int hand_allows(const fzn_root_set_t *set, const struct fzn_act_log_ops *acts,
+                       const uint8_t *root, const uint8_t *act)
+{
+	const uint8_t *cut = hand_cut(set, root);
+
+	return !cut
+	       || (acts && !all_zero(cut, FZN_ROOT_ACT_ID_LEN) && acts->stands(acts->ctx, root, cut, act));
+}
+
 static int removed_in(const fzn_root_set_t *set, const struct settled *st, const uint8_t *key)
 {
 	size_t i;
 
+	if (hand_cut(set, key))
+		return 1;
 	for (i = 0; i < set->used; i++)
 		if (!is_add(&set->changes[i]) && st->rem_ok[i]
 		    && fzn_ct_memeq(set->changes[i].subject, key, FZN_PUBKEY_LEN))
@@ -217,7 +244,7 @@ static int counts_in(const fzn_root_set_t *set, const struct fzn_act_log_ops *ac
 {
 	size_t i;
 
-	if (!member_in(set, st, root))
+	if (!member_in(set, st, root) || !hand_allows(set, acts, root, act))
 		return 0;
 	for (i = 0; i < set->used; i++) {
 		const fzn_root_change_t *c = &set->changes[i];
@@ -292,7 +319,8 @@ static void settle(const fzn_root_set_t *set, const struct fzn_act_log_ops *acts
 		memset(st->next, 0, n);
 		for (i = 0; i < n; i++)
 			if (!is_add(&set->changes[i])
-			    && member_in(set, st, set->changes[i].signer))
+			    && member_in(set, st, set->changes[i].signer)
+			    && hand_allows(set, st->acts, set->changes[i].signer, set->changes[i].id))
 				st->next[i] = 1;
 		for (i = 0; i < n; i++)
 			st->seen[i] = (uint8_t)(st->seen[i] | st->next[i]);
@@ -378,6 +406,18 @@ int fzn_root_view_member(const fzn_root_view_t *view, const uint8_t key[FZN_PUBK
 	return member_in(view->set, view, key);
 }
 
+const uint8_t *fzn_root_view_hand_cut(const fzn_root_view_t *view, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	if (!view || !set_sound(view->set) || !key)
+		return NULL;
+	return hand_cut(view->set, key);
+}
+
+static const uint8_t *ops_hand_cut(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return fzn_root_view_hand_cut((const fzn_root_view_t *)ctx, key);
+}
+
 static int ops_member(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 {
 	return fzn_root_view_member((const fzn_root_view_t *)ctx, key);
@@ -395,6 +435,7 @@ void fzn_root_view_ops(const fzn_root_view_t *view, struct fzn_root_ops *ops)
 		return;
 	ops->member = ops_member;
 	ops->counts = ops_counts;
+	ops->hand_cut = ops_hand_cut;
 	ops->ctx = (void *)(uintptr_t)view;
 }
 

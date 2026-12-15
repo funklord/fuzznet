@@ -72,6 +72,9 @@
 #define FZN_NODE_ROOT_SETTINGS_MAX 64u
 #define FZN_NODE_ROOT_RETENTION_MAX 64u
 
+/* Forward-declared, so a consumer without flog never sees it. */
+struct flog_t;
+
 typedef enum fzn_node_roots_err {
 	FZN_NODE_ROOTS_OK = 0,
 	FZN_NODE_ROOTS_MALFORMED = -1,
@@ -160,6 +163,14 @@ typedef struct fzn_node_roots {
 	/* THE JOURNAL THAT JUDGES, sec 506, or NULL for none:
 	 * `fzn_node_roots_set_journal`. */
 	struct fzn_node_journal *journal;
+	/* THE KEYS MARKED LOST HERE, sec 1831, with when: on the heap, grown as
+	 * one is added. `fzn_node_roots_drop` lets them go. */
+	fzn_root_hand_t *hands;
+	uint64_t *hands_at_us;
+	size_t hands_used, hands_capacity;
+	/* WHERE THIS SAYS WHAT IT DECIDED, the caller's, or NULL for silence:
+	 * which key signed a change and why that one, a mark taken or found. */
+	struct flog_t *log;
 } fzn_node_roots_t;
 
 /* JUDGE BY `journal` from here on, sec 506: every cut -- a vote's, a
@@ -330,6 +341,51 @@ fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
                                            const fzn_sign_ops_t *identity_sign, int remove,
                                            const uint8_t subject[FZN_PUBKEY_LEN],
                                            const uint8_t cut[FZN_ROOT_ACT_ID_LEN]);
+
+/*
+ * A KEY LOST OR STOLEN, MARKED BY HAND ON THIS HOST, sec 1831. The holder,
+ * 2026-12-15: "What about a manual removal of a root on each host? Should be
+ * made easy. If a thief gets his hands on an important device we go to all
+ * the other ones to remove it manually."
+ *
+ * No root signs it and none needs to stand: the person at the host is its
+ * authority. So it works when a thief has removed every root the owner had,
+ * and it undoes that here, since nothing the key did past the cut counts --
+ * what a signed removal cannot do, as removals win (sec 403). Any key of the
+ * estate's, a root's or a device's; it is refused every capability, and what
+ * it let in falls with it. It binds THIS host and travels nowhere; kept in
+ * the core store (slot 74) and taken back by `fzn_node_roots_found`, which
+ * leaves what the records say.
+ */
+
+/* WHERE `key` WOULD BE CUT: the last of its acts here from before the first
+ * that shows it in other hands -- one removing `identity` or this host's own
+ * root key, or one signed at `since_ms` (since 1970; 0 for no such time) or
+ * later -- and with neither, its last act held. Into `cut`, all-zero where
+ * none is kept; `*dropped` the acts past it and `*removals` the removals of
+ * other roots it keeps, which the person may know better than. 1; 0 for a
+ * key whose acts have forked here, where no line is drawn: its last act is
+ * not known to be its owner's.
+ *
+ * `since_ms` IS THE KEY'S OWN WORD for when it signed. A thief that sets a
+ * clock back is cut too late by it, and `cut` can be named instead. */
+int fzn_node_roots_lost_cut(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
+                            const uint8_t identity[FZN_PUBKEY_LEN], uint64_t since_ms,
+                            uint8_t cut[FZN_ROOT_ACT_ID_LEN], size_t *dropped, size_t *removals);
+
+/* MARK `key` LOST at `cut` (all-zero: none of its acts kept), saved before it
+ * binds; marked already, the new cut and time replace the old. REFUSED for
+ * this host's own root key. */
+fzn_node_roots_err_t fzn_node_roots_lost(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                         const uint8_t key[FZN_PUBKEY_LEN],
+                                         const uint8_t cut[FZN_ROOT_ACT_ID_LEN], uint64_t at_us);
+
+/* FOUND: the mark taken back. REFUSED for a key not marked. */
+fzn_node_roots_err_t fzn_node_roots_found(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                          const uint8_t key[FZN_PUBKEY_LEN]);
+
+/* The marks' memory, for a caller whose roots go before the process does. */
+void fzn_node_roots_drop(fzn_node_roots_t *roots);
 
 /* PAIRING THROUGH THIS NODE'S ROOT KEY, sec 411. `hop` receives the root
  * key's grant of `cap` to `identity`, delegable and never expiring, and

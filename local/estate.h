@@ -41,6 +41,7 @@ typedef struct fzn_rpc_estate_row {
 	int wakeable;        /* its host/wake is set */
 	uint32_t alarms;     /* alarms standing on it */
 	char worst[9];       /* the worst one's level word; empty for none */
+	int lost;            /* marked lost or stolen on this device (sec 1831) */
 } fzn_rpc_estate_row_t;
 
 /* THE ROWS, through the node: this peer first, then each sibling, into
@@ -52,10 +53,11 @@ int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, si
 /* ONE ROW AS ONE LINE, without its newline, for a file a tray reads back:
  *
  *   PEER MACHINE NAME PROGRAM ADDRESS HEARD SELF UNLINKED HOLDS HELD_UNTIL
- *   IDLE_OFF WAKE ALARMS WORST
+ *   IDLE_OFF WAKE ALARMS WORST LOST
  *
  * the texts %XX-escaped (local/escape.h), `-` for empty and `%2d` for a lone
- * `-`; HEARD `-` for never; flags 0 or 1. The length, or 0 when `cap` is
+ * `-`; HEARD `-` for never; flags 0 or 1; LOST left out of a line written
+ * before it was known, and read as 0. The length, or 0 when `cap` is
  * short (FZN_RPC_ESTATE_LINE_MAX is always enough). */
 #define FZN_RPC_ESTATE_LINE_MAX (64u + 17u + 3u * (2u * 3u * FZN_RPC_ESTATE_TEXT_MAX) + 9u * 21u + 9u + 32u)
 size_t fzn_rpc_estate_row_line(const fzn_rpc_estate_row_t *r, char *out, size_t cap);

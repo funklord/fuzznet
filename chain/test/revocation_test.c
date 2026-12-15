@@ -4054,6 +4054,72 @@ static void test_several_roots(void)
 	      "a root set with no hash was accepted");
 }
 
+/* A DEVICE REMOVED BY HAND, sec 1831: no vote names it, and here it is revoked
+ * of any capability, with what hangs under it, while what it did up to the
+ * hand's cut stands and the rest does not. Another device is untouched, and
+ * the hand dropped, all of it counts again. */
+static void test_a_device_removed_by_hand(void)
+{
+	static acts_stub_t log;
+	static fzn_root_change_t changes[1];
+	fzn_act_log_ops_t acts;
+	struct fixture f;
+	fzn_root_set_t set;
+	fzn_root_view_t view;
+	fzn_root_ops_t ops;
+	fzn_root_hand_t hand;
+	uint8_t one[FZN_HOP_LEN], under[FZN_HOP_LEN], other[FZN_HOP_LEN], kept[40] = { 1 }, late[40] = { 2 };
+	uint8_t e_kept[FZN_ROOT_ACT_ID_LEN], e_late[FZN_ROOT_ACT_ID_LEN], id[2][FZN_ROOT_ACT_ID_LEN];
+	uint8_t from[1][FZN_PUBKEY_LEN], to[1][FZN_PUBKEY_LEN];
+	fzn_chain_hop_t hops[2], apart;
+	fzn_chain_t verdict;
+	fzn_cap_id_t cap;
+
+	fixture_init(&f);
+	capability_id(&cap, 0xc0);
+	memset(&log, 0, sizeof(log));
+	acts_stub_ops(&log, &acts);
+	log_act(&log, 5, NULL, kept, sizeof(kept), e_kept);
+	log_act(&log, 5, e_kept, late, sizeof(late), e_late);
+	mint_hop(&f, one, &hops[0], 0, 5, &cap, 1000, FZN_NO_EXPIRY, 1);
+	mint_hop(&f, under, &hops[1], 5, 6, &cap, 1000, FZN_NO_EXPIRY, 0);
+	mint_hop(&f, other, &apart, 0, 7, &cap, 1000, FZN_NO_EXPIRY, 0);
+	memcpy(from[0], f.root, FZN_PUBKEY_LEN);
+	key(to[0], 5);
+	memcpy(hand.key, to[0], FZN_PUBKEY_LEN);
+	memcpy(hand.cut, e_kept, FZN_ROOT_ACT_ID_LEN);
+	CHECK(fzn_root_set_init(&set, f.root, changes, 1) == FZN_ROOT_LOG_OK
+	              && fzn_root_view_init(&view, &set, &acts) == FZN_ROOT_LOG_OK
+	              && HASH_OPS.hash(HASH_OPS.ctx, id[0], sizeof(id[0]), kept, sizeof(kept))
+	              && HASH_OPS.hash(HASH_OPS.ctx, id[1], sizeof(id[1]), late, sizeof(late)),
+	      "fixture: one root, its view");
+	fzn_root_view_ops(&view, &ops);
+	CHECK(fzn_revocation_store_set_roots(&f.store, &ops, &HASH_OPS) == FZN_CHAIN_OK
+	              && fzn_revocation_store_set_acts(&f.store, &acts) == FZN_CHAIN_OK
+	              && fzn_chain_verify(hops, 2, f.root, &cap, 2000, &f.sign, &f.store, NULL, &verdict)
+	                         == FZN_CHAIN_OK,
+	      "the control: a chain through the device did not verify");
+
+	set.hands = &hand;
+	set.hands_used = 1;
+	CHECK(fzn_chain_verify(hops, 1, f.root, &cap, 2000, &f.sign, &f.store, NULL, &verdict)
+	                      == FZN_CHAIN_ERR_REVOKED
+	              && fzn_chain_verify(hops, 2, f.root, &cap, 2000, &f.sign, &f.store, NULL, &verdict)
+	                         == FZN_CHAIN_ERR_REVOKED,
+	      "a device removed by hand, or one it let in, still verifies");
+	CHECK(fzn_chain_verify(&apart, 1, f.root, &cap, 2000, &f.sign, &f.store, NULL, &verdict) == FZN_CHAIN_OK,
+	      "another device fell with the one removed by hand");
+	CHECK(fzn_revocation_act_stands(&f.store, (const uint8_t (*)[FZN_PUBKEY_LEN])from,
+	                                (const uint8_t (*)[FZN_PUBKEY_LEN])to, 1, &cap, 0, id[0])
+	              && !fzn_revocation_act_stands(&f.store, (const uint8_t (*)[FZN_PUBKEY_LEN])from,
+	                                            (const uint8_t (*)[FZN_PUBKEY_LEN])to, 1, &cap, 0, id[1]),
+	      "what the device did is not split at the hand's cut");
+
+	set.hands_used = 0;
+	CHECK(fzn_chain_verify(hops, 2, f.root, &cap, 2000, &f.sign, &f.store, NULL, &verdict) == FZN_CHAIN_OK,
+	      "found again, the device is still refused");
+}
+
 /* A quorum of zero is refused rather than read as one: the struct reads 0 as
  * 1 so that a zeroed store behaves, but a caller ASKING for zero has made a
  * mistake. An admin table past the stack-flag bound is refused likewise. */
@@ -4592,7 +4658,7 @@ static void test_an_admin_chain_from_a_member_root(void)
 {
 	static fzn_revocation_admin_t admins[4];
 	static struct fixture f;
-	static const fzn_root_ops_t SET = { member_nine, counts_nine, NULL };
+	static const fzn_root_ops_t SET = { member_nine, counts_nine, NULL, NULL };
 	uint8_t hop_bytes[FZN_HOP_LEN];
 	fzn_chain_hop_t hop;
 	fzn_cap_id_t cap, adm;
@@ -4643,7 +4709,7 @@ static void test_member_root_chains_are_judged_by_the_set(void)
 	static fzn_revocation_admin_t admins[4];
 	static struct fixture f;
 	static int nine_counts = 1;
-	static const fzn_root_ops_t SET = { member_nine_while, counts_nine_while, &nine_counts };
+	static const fzn_root_ops_t SET = { member_nine_while, counts_nine_while, &nine_counts, NULL };
 	uint8_t b5[FZN_HOP_LEN], b6[FZN_HOP_LEN], revoked[FZN_CHAIN_MAX_HOPS];
 	fzn_chain_hop_t h5, h6;
 	fzn_cap_id_t cap, adm;
@@ -4735,6 +4801,7 @@ int main(void)
 	test_a_vote_retracted_before_quorum_still_counts();
 	test_a_root_acts_alone();
 	test_several_roots();
+	test_a_device_removed_by_hand();
 	test_the_cut_is_a_signed_field();
 	test_a_revoked_keys_acts_stand_to_the_cut();
 	test_a_roots_undo_overrides_a_member_at_k_1();

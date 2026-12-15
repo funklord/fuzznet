@@ -14568,6 +14568,72 @@ int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_host
 	return list_paged(c, "hostup", hostup_row, &e);
 }
 
+/* ---- a device lost or stolen, fuzznet sec 1831 --------------------------- */
+
+/* `MARKED LEFT REMOVALS ROOTS acting|-`. */
+static int lost_told(fzn_rpc_t *c, const char *verb, const char *arg, int n, fzn_rpc_lost_told_t *told) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0;
+	fzn_rpc_lost_told_t t;
+	memset(&t, 0, sizeof t);
+	const int rc = fzn_rpc_node(c, verb, arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!rest || !node_number(rest, rest_len, &at, &t.marked) || !node_number(rest, rest_len, &at, &t.left)
+	    || !node_number(rest, rest_len, &at, &t.removals) || !node_number(rest, rest_len, &at, &t.roots))
+		return unreadable(c);
+	while (at < rest_len && rest[at] == ' ') at++;
+	t.acting = rest_len - at == 6 && memcmp(rest + at, "acting", 6) == 0;
+	if (told) *told = t;
+	return FZN_RPC_OK;
+}
+
+static int lost_key(const char *key) {
+	return key && strlen(key) == 64 && strspn(key, "0123456789abcdef") == 64;
+}
+
+int fzn_rpc_lost_mark(fzn_rpc_t *c, const char *key, uint64_t since_s, int keep_nothing,
+                      fzn_rpc_lost_told_t *told) {
+	char arg[160];
+	int n;
+	if (!lost_key(key)) return encode_failed(c);
+	if (keep_nothing) n = snprintf(arg, sizeof arg, "lost machine %s none", key);
+	else if (since_s) n = snprintf(arg, sizeof arg, "lost machine %s since=%llu", key, (unsigned long long)since_s);
+	else n = snprintf(arg, sizeof arg, "lost machine %s", key);
+	return lost_told(c, "add", arg, n, told);
+}
+
+int fzn_rpc_lost_found(fzn_rpc_t *c, const char *key, fzn_rpc_lost_told_t *told) {
+	char arg[160];
+	if (!lost_key(key)) return encode_failed(c);
+	return lost_told(c, "remove", arg, snprintf(arg, sizeof arg, "lost machine %s", key), told);
+}
+
+struct lost_each {
+	void (*each)(void *ctx, const fzn_rpc_lost_t *l);
+	void *ctx;
+};
+
+static int lost_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
+	struct lost_each *e = ctx;
+	const char *f[3];
+	size_t fl[3];
+	fzn_rpc_lost_t l;
+	memset(&l, 0, sizeof l);
+	if (comma_fields(w, n, f, fl, 3) != 3 || fl[0] != 64 || !node_u64(f[1], fl[1], &l.at_s)
+	    || (fl[2] != 4 && fl[2] != 64))
+		return unreadable(c);
+	copy_field(l.key, sizeof l.key, f[0], fl[0]);
+	l.keeps_nothing = fl[2] == 4;
+	e->each(e->ctx, &l);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_lost_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_lost_t *l), void *ctx) {
+	struct lost_each e = { each, ctx };
+	if (!each) return encode_failed(c);
+	return list_paged(c, "lost", lost_row, &e);
+}
+
 struct alarm_each {
 	void (*each)(void *ctx, const fzn_rpc_alarm_t *a);
 	void *ctx;

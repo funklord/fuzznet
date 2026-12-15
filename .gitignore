@@ -480,6 +480,7 @@ __pycache__/
 /wire/test/age_wire_vectors
 /wire/test/draft_row_vectors
 /wire/test/login1_reply_vectors
+/wire/test/lost_row_vectors
 /wire/test/backup_file_vectors
 /wire/test/search_wire_vectors
 /wire/test/search_local_vectors

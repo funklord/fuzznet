@@ -15,6 +15,7 @@
 #include "../menu_exec.h"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QTreeWidget>
 #include <QMouseEvent>
 #include <QElapsedTimer>
@@ -40,7 +41,7 @@ static int checks, failures;
 #define DESK_M "1111111111111111"
 #define BACKUP_M "2222222222222222"
 
-static int silent;
+static int silent, marked_lost;
 static char last_hold[128];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -72,6 +73,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok idle - 5\n");
 	if (!strcmp(line, "list alarm 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 fedcba9876543210,fzn.files,error,1700000000,0,no%%20store\n");
+	if (!strcmp(line, "list lost 0"))
+		return (size_t)snprintf(reply, cap, marked_lost ? "ok 0 1 0 " BACKUP ",1700000000,none\n" : "ok 0 0 0\n");
+	if (!strncmp(line, "add lost machine ", 17) || !strncmp(line, "remove lost machine ", 20)) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		marked_lost = line[0] == 'a';
+		return (size_t)snprintf(reply, cap, marked_lost ? "ok 1 0 2 3 acting\n" : "ok 1 0 0 4 -\n");
+	}
 	if (!strcmp(line, "set hostup fedcba9876543210 off")) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok held 2\n");
@@ -161,6 +169,48 @@ int main(int argc, char **argv)
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
 
+	/* LOST OR STOLEN (sec 1831): asked since when, and nothing marked until
+	 * that is answered; marked, the row says so, what is left to do is said,
+	 * and the same place takes it back. Never offered for this machine. */
+	{
+		QString want;
+		QStringList shown;
+		fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions()) {
+				shown.append(a->text());
+				if (a->text().startsWith(QStringLiteral("Lost or stolen")) || a->text() == want)
+					return a;
+			}
+			return nullptr;
+		});
+		last_hold[0] = '\0';
+		v.show();
+		app.processEvents();
+		const QPoint at = tree->visualItemRect(tree->topLevelItem(1)).center();
+		tree->customContextMenuRequested(at);
+		CHECK(!last_hold[0] && v.status().startsWith("Not marked"), "a machine was marked lost before it was said since when");
+		want = QStringLiteral("I do not know: keep nothing it did");
+		tree->customContextMenuRequested(at);
+		CHECK(!strcmp(last_hold, "add lost machine " BACKUP " none") && v.lines().value(3).contains("marked as lost")
+		              && v.status().contains("each of your other devices") && v.status().contains("from 2 devices"),
+		      "a machine was not marked lost, or what is left to do is not said");
+		CHECK(v.actions().contains("It was found") && !v.actions().contains("Lost or stolen..."),
+		      "a machine marked lost is not offered to be found");
+		want = QStringLiteral("It was found");
+		tree->customContextMenuRequested(at);
+		CHECK(!strcmp(last_hold, "remove lost machine " BACKUP) && !v.lines().value(3).contains("lost"),
+		      "a machine found is still marked");
+		shown.clear();
+		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(0)).center());
+		CHECK(shown.contains("Turn on") && !shown.contains("Lost or stolen..."), "this machine is offered to be marked lost");
+		v.choose(BACKUP_M);
+		const qint64 now = QDateTime::currentSecsSinceEpoch();
+		CHECK(v.mark_lost(3600) && qAbs(QString(last_hold).section("since=", 1).toLongLong() - (now - 3600)) < 5
+		              && v.mark_found(),
+		      "an hour out of hand is not a time an hour ago");
+		fzn_menu_set_exec(nullptr);
+	}
+
 	/* A PRESS HELD (sec 1541, fuzzypickles 20261214T0125Z): a phone's long
 	 * press opens the machine menu where it began, on that row; a tap does
 	 * not. */
@@ -216,6 +266,7 @@ int main(int argc, char **argv)
 		              && !strcmp(rows[2].address, "192.0.2.3:4000") && rows[1].heard_s == 5,
 		      "the C rows are not the tree's");
 		snprintf(rows[1].name, sizeof rows[1].name, "-");
+		rows[1].lost = 1;
 		snprintf(rows[1].program, sizeof rows[1].program, "a, b%% c");
 		for (size_t i = 0; i < 3; i++) {
 			len = fzn_rpc_estate_row_line(&rows[i], line, sizeof line);
@@ -224,6 +275,9 @@ int main(int argc, char **argv)
 			      "a row did not come back from its line");
 		}
 		CHECK(!fzn_rpc_estate_row_read("zz -", 4, &back), "a line that is not a row was read");
+		/* ONE WRITTEN BEFORE `lost` WAS KNOWN, a word shorter. */
+		len = fzn_rpc_estate_row_line(&rows[0], line, sizeof line);
+		CHECK(fzn_rpc_estate_row_read(line, len - 2, &back) && !back.lost, "an older line was not read");
 		fzn_rpc_machine_t m[1];
 		fzn_rpc_sibling_list_resp_t *sib = new fzn_rpc_sibling_list_resp_t;
 		CHECK(fzn_rpc_machines(&g.c, m, 1, &n) == FZN_RPC_ERR_BUFFER_TOO_SMALL && n == 3,
@@ -257,7 +311,7 @@ int main(int argc, char **argv)
 		fzn_estate_tree fed(nullptr, nullptr);
 
 		fed.add_action("Check the array", [](const QString &, const QString &) {});
-		CHECK(v.actions().size() == 4 && fed.actions() == QStringList(QStringLiteral("Check the array")),
+		CHECK(v.actions().size() == 5 && fed.actions() == QStringList(QStringLiteral("Check the array")),
 		      "a tree with no ask offered keeping up or letting go");
 	}
 

@@ -36,6 +36,15 @@
  *     remove root KEY [CUT]
  *                       remove root KEY at CUT, the id of the last entry of
  *                       its log to keep, or none of it standing without one
+ *     add lost KEY [none|since=SECONDS|CUT]
+ *                       KEY's device is lost or stolen, by the word of the
+ *                       person at this host: refused here, what it did past
+ *                       the cut undone here, its removals of your roots
+ *                       included. No root signs it and it goes nowhere else.
+ *                       `ok KEY KEPT|none DROPPED REMOVALS ROOTS acting|-`
+ *                       (sec 1831)
+ *     remove lost KEY   found: `ok KEY ROOTS acting|-`
+ *     list lost [FROM]  `ok FROM SHOWN MORE KEY,AT,KEPT|none ...`
  *     grant admin KEY   grant KEY the estate's admin capability, as this
  *                       node's acting root or through its own admin chain:
  *                       `ok h<HOP> ...`, KEY's whole chain, which KEY installs
