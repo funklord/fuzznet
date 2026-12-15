@@ -255,7 +255,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/groups_local.c wire/generated/streams_local.c \
              wire/generated/stickers_local.c wire/generated/files_local.c \
              wire/generated/members_local.c wire/generated/meter_local.c wire/generated/reach_local.c \
-             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/age_wire.c wire/generated/draft_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/backup_file.c \
+             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/draft_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/backup_file.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
@@ -290,7 +290,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/groups_local_vectors.c wire/generated/streams_local_vectors.c \
                  wire/generated/stickers_local_vectors.c wire/generated/files_local_vectors.c \
                  wire/generated/members_local_vectors.c wire/generated/meter_local_vectors.c \
-                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/backup_file_vectors.c wire/generated/login_wire_vectors.c \
+                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/backup_file_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/session_frame_wire_vectors.c \
@@ -329,7 +329,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/revoke.c node/roots.c node/roster.c node/succession.c node/notes.c \
              node/journal.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c \
              messages/line.c messages/attachment.c messages/reply.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
-             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/hostup.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
+             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/hostup.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
              log/rules.c \
              node/received.c node/members.c \
@@ -422,7 +422,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h local/estate.h hex/hex.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h \
+             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h \
@@ -435,7 +435,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/revoke.h node/roots.h node/roster.h node/succession.h node/notes.h \
              node/journal.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h \
              messages/line.h messages/attachment.h messages/reply.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h \
-             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/wake.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
+             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/wake.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
              contact/contact.h \
              log/rules.h \
              node/received.h node/members.h \
@@ -803,6 +803,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/time_local_vectors \
              $(BUILD_DIR)/wire/test/want_vectors \
              $(BUILD_DIR)/wire/test/login_wire_vectors \
+             $(BUILD_DIR)/wire/test/visit_wire_vectors \
              $(BUILD_DIR)/wire/test/age_wire_vectors \
              $(BUILD_DIR)/wire/test/draft_row_vectors \
              $(BUILD_DIR)/wire/test/login1_reply_vectors \
@@ -2182,6 +2183,7 @@ MONO_TSRC  := chain/test/sign_monocypher_test.c \
               node/test/pair_test.c \
               node/test/admin_test.c \
               node/test/auth_test.c \
+              node/test/visit_test.c \
               device/test/device_test.c
 
 ifdef MONO_ON
@@ -2237,6 +2239,7 @@ MONO_NPROV := $(BUILD_DIR)/node/test/provision_test
 # Who may log in, sec 1737: the logins, the capability graph's admission
 # and the verdicts, under a real Argon2id and BLAKE2b.
 MONO_NAUTH := $(BUILD_DIR)/node/test/auth_test
+MONO_NVIS  := $(BUILD_DIR)/node/test/visit_test
 MONO_NPAIR := $(BUILD_DIR)/node/test/pair_test
 MONO_NADM  := $(BUILD_DIR)/node/test/admin_test
 # fuzznetd serves the remote hop, and serving it needs the hash, AEAD and
@@ -2259,7 +2262,7 @@ OBJS       += $(MONO_OBJS)
 TEST_OBJS  += $(MONO_TOBJ)
 TEST_BINS  += $(MONO_BIN) $(MONO_HASH) $(MONO_AEAD) $(MONO_AGREE) $(MONO_GOLD) \
               $(MONO_KAT) $(MONO_RKAT) $(MONO_BKAT) $(MONO_HKAT) \
-              $(MONO_NREM) $(MONO_NPROV) $(MONO_NPAIR) $(MONO_NADM) $(MONO_NAUTH) \
+              $(MONO_NREM) $(MONO_NPROV) $(MONO_NPAIR) $(MONO_NADM) $(MONO_NAUTH) $(MONO_NVIS) \
               $(BUILD_DIR)/device/test/device_test
 CPPFLAGS   += -I$(MONOCYPHER_DIR)/src -I$(MONOCYPHER_DIR)/src/optional
 # AN OLD STICKER PACK BUILT AGAIN AS THE CURRENT ONE, sec 1278: a program of
@@ -2488,6 +2491,17 @@ $(MONO_DISC): $(BUILD_DIR)/sim/test/disclosure_test.o \
               $(BUILD_DIR)/chain/sign_monocypher.o $(BUILD_DIR)/monocypher-ed25519.o \
               $(BUILD_DIR)/version/version.o \
               $(BUILD_DIR)/constant_time/constant_time.o $(BUILD_DIR)/monocypher.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# A person logged in at a machine not of their estate, sec 1835.
+$(MONO_NVIS): $(BUILD_DIR)/node/test/visit_test.o $(BUILD_DIR)/node/visit.o \
+              $(BUILD_DIR)/wire/generated/visit_wire.o $(BUILD_DIR)/wire/generated/situ.o \
+              $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o \
+              $(BUILD_DIR)/chain/service.o $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o \
+              $(BUILD_DIR)/session/box.o $(BUILD_DIR)/session/agree.o \
+              $(BUILD_DIR)/session/agree_monocypher.o $(BUILD_DIR)/session/random_linux.o \
+              $(MONO_OBJS) $(BUILD_DIR)/constant_time/constant_time.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -5275,6 +5289,12 @@ $(BUILD_DIR)/wire/test/lost_row_vectors: wire/generated/lost_row_vectors.c \
 $(BUILD_DIR)/wire/test/age_wire_vectors: wire/generated/age_wire_vectors.c \
                                          wire/generated/age_wire.c wire/generated/situ.c \
                                          $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
+$(BUILD_DIR)/wire/test/visit_wire_vectors: wire/generated/visit_wire_vectors.c \
+                                           wire/generated/visit_wire.c wire/generated/situ.c \
+                                           $(wildcard wire/generated/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
@@ -8833,7 +8853,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/messages_local.situ node/contacts_local.situ node/groups_local.situ \
               node/streams_local.situ node/stickers_local.situ node/files_local.situ \
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
-              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/age_wire.situ node/draft_row.situ node/login1_reply.situ node/lost_row.situ node/backup_file.situ \
+              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/draft_row.situ node/login1_reply.situ node/lost_row.situ node/backup_file.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
 # THE WIDGETS, RENDERED BY QTTY ONTO A CHARACTER CELL GRID. sec 158.
@@ -9686,6 +9706,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/login_wire.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_login_wire \
 	         --out $(BUILD_DIR)/.gen.new node/login_wire.situ node/login_wire.vectors >/dev/null 2>&1
+	@# AND WHAT A VISITOR AND ITS HOST SAY, sec 1835.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_visit_wire --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/visit_wire.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_visit_wire \
+	         --out $(BUILD_DIR)/.gen.new node/visit_wire.situ node/visit_wire.vectors >/dev/null 2>&1
 	@# AND WHICH FRAMES A HOST SPEAKS, sec 1759.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_age_wire --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/age_wire.situ >/dev/null 2>&1
@@ -9962,6 +9987,7 @@ schema:
 	          reach_local.h reach_local_edit.h reach_local_build.h reach_local_vectors.c time_local.c \
 	          time_local.h time_local_build.h time_local_vectors.c want.c want.h want_build.h want_vectors.c \
 	          login_wire.c login_wire.h login_wire_build.h login_wire_vectors.c \
+	          visit_wire.c visit_wire.h visit_wire_build.h visit_wire_vectors.c \
 	          age_wire.c age_wire.h age_wire_build.h age_wire_vectors.c \
 	          draft_row.c draft_row.h draft_row_edit.h draft_row_build.h draft_row_vectors.c \
 	          login1_reply.c login1_reply.h login1_reply_edit.h login1_reply_build.h login1_reply_vectors.c \

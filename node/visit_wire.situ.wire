@@ -1,0 +1,76 @@
+# situ wire signature v4
+# schema: visit_wire.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum method : u8 unknown=error
+  password=1
+
+enum answer : u8 unknown=error
+  in=0 refused=1 busy=2
+
+enum way : u8 unknown=error
+  line=1 reply=2
+
+struct door size=152..167
+  @0x0000   1         u8         kind  must_eq=2
+  @0x0001   1         u8         version  must_eq=1
+  @0x0002   16        u8         nonce  big
+  @0x0012   32        u8         host  big
+  @0x0032   32        u8         door_key  big
+  @0x0052   4         u32        for_s  big min=1
+  @0x0056   1         u8         audience_len  min=1 max=16
+  @0x0057   1..16     u8         audience  sized-by=audience_len
+  ~         64        u8         signature  big
+
+struct enter size=89..326
+  @0x0000   1         u8         kind  must_eq=3
+  @0x0001   1         u8         version  must_eq=1
+  @0x0002   16        u8         nonce  big
+  @0x0012   32        u8         reply_key  big
+  @0x0032   1         method     method
+  @0x0033   1         u8         principal_len  min=3 max=113
+  @0x0034   3..113    u8         principal  big sized-by=principal_len
+  ~         1         u8         credential_len  min=1 max=128
+  ~         1..128    u8         credential  sized-by=credential_len
+  ~         32        u8         pad  big
+
+struct entered size=71
+  @0x0000   1         u8         kind  must_eq=4
+  @0x0001   1         u8         version  must_eq=1
+  @0x0002   16        u8         nonce  big
+  @0x0012   1         answer     answer
+  @0x0013   4         u32        again_s  big
+  @0x0017   8         u64        handle  big
+  @0x001f   32        u8         secret  big
+  @0x003f   4         u32        idle_s  big
+  @0x0043   4         u32        life_s  big
+
+struct hello size=178
+  @0x0000   1         u8         kind  must_eq=1
+  @0x0001   1         u8         version  must_eq=1
+  @0x0002   16        u8         nonce  big
+  @0x0012   32        u8         reply_key  big
+  @0x0032   128       u8         pad  big
+
+struct said size=15
+  @0x0000   1         u8         mark  must_eq=247
+  @0x0001   1         u8         version  must_eq=1
+  @0x0002   1         way        way
+  @0x0003   8         u64        handle  big
+  @0x000b   4         u32        number  big min=1

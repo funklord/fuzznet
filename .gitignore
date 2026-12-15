@@ -245,6 +245,7 @@
 /node/test/duplicates_test
 /node/test/decisions_test
 /node/test/invite_test
+/node/test/visit_test
 /node/test/presets_test
 /node/test/votes_test
 /local/test/client_config_test
@@ -478,6 +479,7 @@ __pycache__/
 /record/test/held_test
 /wire/test/want_vectors
 /wire/test/login_wire_vectors
+/wire/test/visit_wire_vectors
 /wire/test/age_wire_vectors
 /wire/test/draft_row_vectors
 /wire/test/login1_reply_vectors

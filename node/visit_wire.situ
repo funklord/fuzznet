@@ -1,0 +1,83 @@
+// What a visitor and the host it logs in to say to each other: project.md
+// sec 1835. The first four travel in sealed boxes (session/box.h), the first
+// to the host's box key and the third to its door key; the last is the head
+// of a datagram of its own, its text sealed behind it.
+
+target buffer;
+endian big;
+
+// Where is your door: sealed to the box key the code gives. PAD so that the
+// answer is never the larger.
+struct hello {
+	u8   kind [must_eq = 1];
+	u8   version [must_eq = 1];
+	u8   nonce[16];                           // the visitor's, said back
+	u8   reply_key[32];                       // what the answer is sealed to
+	u8   pad[128];
+}
+
+// Here it is, signed by the host over everything before the signature.
+struct door {
+	u8   kind [must_eq = 2];
+	u8   version [must_eq = 1];
+	u8   nonce[16];
+	u8   host[32];                            // whose door: the code's host
+	u8   door_key[32];                        // what `enter` is sealed to
+	u32  for_s [min = 1];                     // for how long from now
+	u8   audience_len [min = 1, max = 16];
+	u8   audience[audience_len];              // what a login must be for
+	u8   signature[64];
+}
+
+enum method : u8 {
+	password = 1,
+	default  = error,
+}
+
+// Let me in.
+struct enter {
+	u8     kind [must_eq = 3];
+	u8     version [must_eq = 1];
+	u8     nonce[16];                         // new: one attempt's
+	u8     reply_key[32];
+	method method;
+	u8     principal_len [min = 3, max = 113];
+	u8     principal[principal_len];
+	u8     credential_len [min = 1, max = 128];
+	u8     credential[credential_len];
+	u8     pad[32];
+}
+
+enum answer : u8 {
+	in      = 0,
+	refused = 1,                              // and nothing of why
+	busy    = 2,                              // not decided: ask again
+	default = error,
+}
+
+struct entered {
+	u8     kind [must_eq = 4];
+	u8     version [must_eq = 1];
+	u8     nonce[16];
+	answer answer;
+	u32    again_s;                           // busy: in this many seconds
+	u64    handle;                            // in: what the host finds it by
+	u8     secret[32];                        // in: what the lines' key is made of
+	u32    idle_s;                            // in: ended when quiet this long
+	u32    life_s;                            // in: ended then whatever is said
+}
+
+enum way : u8 {
+	line    = 1,                              // the visitor's
+	reply   = 2,                              // the host's, to the same number
+	default = error,
+}
+
+// A line or its reply: this, the text sealed, its tag.
+struct said {
+	u8   mark [must_eq = 247];                // 0xF7, no frame's and no box's
+	u8   version [must_eq = 1];
+	way  way;
+	u64  handle;
+	u32  number [min = 1];                    // one more each line
+}

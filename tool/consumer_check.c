@@ -178,6 +178,7 @@
 #include <fuzznet/node/decisions.h>
 #include <fuzznet/node/decisions_binary.h>
 #include <fuzznet/node/invite.h>
+#include <fuzznet/node/visit.h>
 #include <fuzznet/node/presets.h>
 #include <fuzznet/node/votes.h>
 #include <fuzznet/local/client_config.h>
@@ -237,6 +238,7 @@
 #include <fuzznet/local/escape.h>
 #include <fuzznet/local/estate.h>
 #include <fuzznet/hex/hex.h>
+#include <fuzznet/hex/base32.h>
 #include <fuzznet/local/client.h>
 #include <fuzznet/local/rpc.h>
 #include <fuzznet/cli/node_cli.h>
@@ -494,6 +496,7 @@
 #include "node/rrpc_binary.h"
 #include "node/decisions.h"
 #include "node/invite.h"
+#include "node/visit.h"
 #include "node/presets.h"
 #include "node/votes.h"
 #include "local/client_config.h"
@@ -553,6 +556,7 @@
 #include "local/escape.h"
 #include "local/estate.h"
 #include "hex/hex.h"
+#include "hex/base32.h"
 #include "local/rpc.h"
 #include "cli/node_cli.h"
 #include "term/term_gfx.h"

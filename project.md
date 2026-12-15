@@ -91775,3 +91775,126 @@ said so at once.
 daemons: refused, let, a setting and a long listing, the command line by name
 and by key, a member that is no admin refused, a call in a call refused, the
 log's words, and a machine stopped. Sabotage: three entries.
+
+## 1835. A machine reached by a login: visits, 2026-12-15 {#visit}
+
+Status:  settled 2026-12-15
+Decides: visit
+
+The holder, 2026-12-13, through raidcfgd: "the GUI can ALSO connect to a
+remote host to configure it using auth"; and asked for as a design on
+2026-12-15. Sec 1834 serves this user's own machines, where both ends are one
+estate. This is the rest of hop 3: a person at a machine that is **not** of
+the estate -- an operator's laptop, a borrowed desktop -- who holds a login
+(sec 1737) and no key the estate knows.
+
+**A VISIT** is being logged in so, from entering to leaving. One word, as
+`login` is already the row that says who may and `session` the frame's. The
+machine visited is the **host**, the machine one sits at the **visitor's**.
+
+### What is settled elsewhere, and kept
+
+- Who may log in, how a password is checked and where, guessing, locking and
+  the loop's time are sec 1737's and 1750's, whole. A visit asks the same
+  question hostapd's does and reads the same verdict; nothing here sees a
+  verifier.
+- **A login makes nobody a member** (sec 1737). So a visit is no pairing, no
+  grant, no row in the estate: it is in the host's memory, and ends with it.
+- A stranger hears nothing (sec 884). A host with no door open answers none of
+  this, and one with a door answers only what was sealed to its own key.
+- The client is `rrpc line at HOST` (sec 1834). A visit gives this machine's
+  node a way to a host it otherwise has none to, and that is all it gives: the
+  connect view, `--at` and the typed client work on a visited machine as they
+  stand.
+
+### The door and the rules: four settings of the host's
+
+| setting | says | unset |
+|---|---|---|
+| `visit/audience` | the audience whose logins may visit here | no door: every visit box is dropped unread |
+| `visit/admin` | principals who may do all this host's own user may | nobody |
+| `visit/permit/SUBJECT` | principals who may read (`r`) or change (`rw`) one subject, `any` for everybody in | nobody |
+| `visit/idle` | how long a visit lasts with nothing asked | 15 min; 12 h at most in all |
+
+**Two settings to let anybody do anything**, on purpose: an audience alone
+lets a person in to be told they may do nothing. A login for the wifi is an
+audience of its own and opens no door here unless somebody names it.
+`visit/permit` takes the subjects `local/permit` takes and refuses the ones it
+refuses -- identity, root, setting and the rest of the estate's trust -- as a
+grant on those is a grant of all; `visit/admin` is the way to them, said by
+that name. `rrpc` is nobody's on a visit, as on sec 1834's line: it would wait
+on a third host in this one's turn. Both are an admin's to set, shown as sensitive. *Rejected:* one
+family with `local/permit`, whose `any` means every local user and would have
+meant every login too; and reading a role out of a
+login's attributes, which are the consumer's and never read (property 2).
+
+### What a visitor and a host say to each other
+
+**The code**, `FZL1:`, says where: the host's key, its box key, its address. It
+is no secret and no permission -- it can be printed on the machine -- but a
+person who types a password must know which machine reads it, and the key is
+how. Whoever lacks it cannot even find the door.
+
+1. **hello**, sealed to the box key: a nonce and a key drawn for this visit.
+   Padded, so the answer is never the larger (sec 624's rule).
+2. **key**: the host's **door key**, until when, and the audience, signed by the
+   host's identity over the nonce. The visitor checks it against the code.
+3. **enter**, sealed to the door key: the method, the principal, the password.
+4. **entered**: in, refused, or busy; with in, a handle, a secret and how long.
+5. **line** and **reply**, each one datagram under a key made from that secret,
+   numbered.
+
+- **The door key is drawn in memory, kept ten minutes and forgotten.** The box
+  key lives as long as the machine's identity, so a password sealed to it
+  could be read by whoever recorded the visit and later took the machine. With
+  a door key they read nothing ten minutes on.
+- **Signed, where a box says nothing of who sealed it**: without it, whoever
+  stands between could answer the hello with a key of their own and read the
+  password.
+- **Numbered, so a line runs once.** The visitor sends again until answered
+  (sec 737); the same number gets the same reply from memory, and an older one
+  nothing. A change is never made twice by a lost datagram.
+- **Refused is all a refused person is told**, never why: the words would say
+  which names exist (sec 1750). The host's log says why.
+
+### What ends a visit
+
+Leaving; the idle time; twelve hours; the host starting again. And **the login
+taken away**: each line asks again whether the principal's login to the
+audience still stands, and the rules are read per line, so a person let go is
+out at their next request and not at the end of a session. An outside
+authority's word cannot be asked again without the password, so there the
+idle time is the bound, and this says so.
+
+### What it costs a stranger to be a nuisance
+
+A hello is an agreement and a signature, an enter a password check. Both are
+counted over everybody: 32 hellos a minute, as contact boxes are, and enters
+at one in three seconds past a burst of ten. So a flood at the door spends
+the door's share: other visitors wait, while the wifi's logins and the rest
+of the node do not. A visit costs its host about 1.5 KiB and only a login that
+was let in makes one, so there is no bound on how many stand but the idle time.
+
+### Not in it
+
+- **A person with a key of their own** (`fuzznet:ROOT`, sec 1737's integrated
+  user) entering without a password: `enter` has a method for it, built after
+  the password's.
+- **What streams**, as sec 1834 says.
+- **A visitor's machine with no node of its own**: the typed client speaks to a
+  local node, which holds the visit. A phone or a desktop that runs any
+  consumer has one.
+- **Finding a host without its code.** The LAN probe answers only keys it
+  knows, and a door that announced itself would be the stranger's hearing
+  something.
+
+### Built in four stages
+
+1. `node/visit.{h,c}`: the code, the five messages (`node/visit_wire.situ`), the
+   door key, the host's table and the visitor's, with no socket and no clock
+   of its own.
+2. fuzznetd as host and as visitor: the settings, the verdict, the judging of a
+   line, `add visit`, `list visit`, `remove visit`, `rrpc line at`.
+3. The client, the command line, and the connect view's *Another machine...*.
+4. Entering by a key.
+

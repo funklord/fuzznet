@@ -3,12 +3,12 @@
 #include "invite.h"
 
 #include "../constant_time/constant_time.h"
+#include "../hex/base32.h"
 #include "../wire/bytes.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-static const char BASE32[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 static const uint8_t MARK_ASK[FZN_INVITE_MARK_LEN] = { 'F', 'Z', 'I', 1u };
 static const uint8_t MARK_ANSWER[FZN_INVITE_MARK_LEN] = { 'F', 'Z', 'I', 2u };
 
@@ -31,9 +31,7 @@ static int where_ok(const char *w, size_t len)
 size_t fzn_invite_text(const fzn_invite_t *in, char *out, size_t cap)
 {
 	uint8_t raw[FZN_INVITE_FIXED_LEN + FZN_INVITE_WHERE_MAX];
-	size_t n = 0, at, i;
-	uint32_t bits = 0;
-	unsigned held = 0;
+	size_t n = 0, at;
 
 	if (!in || !out || cap < FZN_INVITE_TEXT_MAX || !in->port || !where_ok(in->where, in->where_len))
 		return 0;
@@ -49,17 +47,7 @@ size_t fzn_invite_text(const fzn_invite_t *in, char *out, size_t cap)
 	n += in->where_len;
 	memcpy(out, FZN_INVITE_TEXT_PREFIX, FZN_INVITE_TEXT_PREFIX_LEN);
 	at = FZN_INVITE_TEXT_PREFIX_LEN;
-	for (i = 0; i < n; i++) {
-		bits = (bits << 8) | raw[i];
-		held += 8u;
-		while (held >= 5u) {
-			held -= 5u;
-			out[at++] = BASE32[(bits >> held) & 31u];
-		}
-	}
-	if (held)
-		out[at++] = BASE32[(bits << (5u - held)) & 31u];
-	out[at] = '\0';
+	at += fzn_base32_encode(raw, n, out + at);
 	fzn_wipe(raw, sizeof(raw));
 	return at;
 }
@@ -67,29 +55,12 @@ size_t fzn_invite_text(const fzn_invite_t *in, char *out, size_t cap)
 int fzn_invite_parse(const char *text, size_t len, fzn_invite_t *out)
 {
 	uint8_t raw[FZN_INVITE_FIXED_LEN + FZN_INVITE_WHERE_MAX + 1u];
-	size_t n = 0, i;
-	uint32_t bits = 0;
-	unsigned held = 0;
+	size_t n = 0;
 
 	if (!text || !out || len <= FZN_INVITE_TEXT_PREFIX_LEN
 	    || memcmp(text, FZN_INVITE_TEXT_PREFIX, FZN_INVITE_TEXT_PREFIX_LEN) != 0)
 		return 0;
-	for (i = FZN_INVITE_TEXT_PREFIX_LEN; i < len; i++) {
-		const char *c = text[i] ? strchr(BASE32, text[i]) : NULL;
-
-		if (!c)
-			return 0;
-		bits = (bits << 5) | (uint32_t)(c - BASE32);
-		held += 5u;
-		if (held >= 8u) {
-			held -= 8u;
-			if (n == sizeof(raw))
-				return 0;
-			raw[n++] = (uint8_t)(bits >> held);
-		}
-	}
-	/* ONE ENCODING: what is left over is padding, under a byte and nought. */
-	if (held >= 5u || (bits & ((1u << held) - 1u)) != 0u)
+	if (!fzn_base32_decode(text + FZN_INVITE_TEXT_PREFIX_LEN, len - FZN_INVITE_TEXT_PREFIX_LEN, raw, sizeof(raw), &n))
 		return 0;
 	if (n <= FZN_INVITE_FIXED_LEN || n > FZN_INVITE_FIXED_LEN + FZN_INVITE_WHERE_MAX)
 		return 0;
