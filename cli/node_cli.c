@@ -222,7 +222,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                which go with this message only)\n"
 	      "  notes-import --file PATH [--title NAME]     (one-shot import of a Google Keep\n"
 	      "                 note (JSON), a KNotes calendar (VJOURNAL), or a DIRECTORY of\n"
-	      "                 either -- a Keep Takeout is one file per note. They land flat\n"
+	      "                 either -- a Keep Takeout is one file per note, and its pictures\n"
+	      "                 and recordings come with them, under each. They land flat\n"
 	      "                 under one node -- neither export has a hierarchy and this will\n"
 	      "                 not invent one. A note too long to store is reported, never cut)\n"
 	      "  notes-share --id HEX (--to NAME | --to-group NAME) [--backfill]\n"
@@ -932,6 +933,17 @@ static int do_notes_import(const char *path, const char *label) {
 			say("could not read the directory %s\n", path);
 			return 1;
 		}
+		/* A TAKEOUT FROM ITS TOP, sec 985: the node finds the notes in it, and
+		 * this looked for them in the folder itself and called it empty. */
+		static const char *const DEEPER[] = {"Keep", "Takeout/Keep"};
+		static char deeper[1024];
+		for (size_t i = 0; !saw_keep && !saw_knotes && !saw_vcard && !saw_mail && i < 2; i++) {
+			const int n = snprintf(deeper, sizeof deeper, "%s/%s", path, DEEPER[i]);
+			if (n > 0 && (size_t)n < sizeof deeper && stat(deeper, &st) == 0 && S_ISDIR(st.st_mode)
+			    && import_directory(deeper, &saw_keep, &saw_knotes, &saw_vcard, &saw_mail, &skipped) == 0
+			    && saw_keep)
+				path = deeper;
+		}
 	} else {
 		switch (sniff_one_file(path)) {
 			case IMPORT_KEEP: saw_keep = 1; break;
@@ -1024,10 +1036,11 @@ static int do_notes_import(const char *path, const char *label) {
 		printf("%zu note(s) carry no creation time in the export, so they cannot be "
 		       "recognised on a later import and will arrive again\n",
 		       r.undated);
-	/* What stayed behind, said while the export is still at hand: a Keep
-	 * note's attachments are not imported (sec 985). */
+	/* What stayed behind, said while the export is still at hand: a file a
+	 * Keep note names that is not there (sec 1853), or a contact's photo past
+	 * what an entry holds. */
 	if (r.attached > 0)
-		printf("%zu note(s) had attachments, which stay in the export: they were not imported\n",
+		printf("%zu note(s) had attachments that could not be brought: they are still in the export\n",
 		       r.attached);
 	printf("id: ");
 	print_hex(parent.id, sizeof(parent.id));

@@ -61482,8 +61482,8 @@ because it is free (sec 924); fuzzypickles is told. `import-attachments-unsaid` 
 `node-notes-import-answers-pending` and `notebook-view-import-names-after-five` were moved to the
 new shape.
 
-**Still open:** the files themselves imported, and the bounds -- a calendar past 16 MiB and a Keep
-note past 1 MiB are refused whole.
+**Still open:** ~~the files themselves imported, and~~ (sec 1853) the bounds -- a calendar past
+16 MiB and a Keep note past 1 MiB are refused whole.
 
 ## 983. notebook_view: labels edited and shown, every field named, 2026-11-09
 
@@ -92474,3 +92474,33 @@ parent-death signal). One under `faketime` is its wrapper's child and still may 
 before, both the test's: `live_events` took a round's `estate` event for the
 missing `setting` one, and `live_here` h failed whenever the computer had already
 derived its own machine's id, which since sec 1816 it should.
+
+## 1853. A Keep note brings its pictures, 2026-12-16 {#keep-files}
+
+Status:  settled 2026-12-16
+Decides: keep-files
+
+Sec 985 left a Keep note's pictures and recordings in the export, and said so: a
+note held no files then. Since secs 1000 and 1640 it can, and nobody had gone
+back. Whoever moved from Google Keep lost their pictures, and a note that was
+only a picture was refused as empty.
+
+- **Each file beside a note is kept as a file and put under it as an attachment**,
+  by the export's name for it, and dated as the note. They count against a page's
+  32 MiB (sec 1711). `.jpeg` in the note and `.jpg` on disk, which Google writes,
+  are one.
+- **Imported again, a note already here gets the files an earlier import left**,
+  and none twice: told by its name under that note.
+- **A name in an export leads nowhere but the note's own folder**: no separator, no
+  leading dot, and a link is not followed, as the daemon could read what it points
+  at and an export comes from elsewhere.
+- **What could not be brought is still counted and said.**
+- **The window says what is under a note**, "2 file(s) with this note...", a button that
+  goes in: only a folder was entered, so the pictures would have been there and
+  out of sight.
+
+And `notes-import` looked for notes in the folder named and called a Takeout's top
+empty, though the node has looked in `Takeout/Keep` since sec 985.
+
+**Tests:** `notes_test` (1073), `notebook_view_test` (1314), `tool/live_node_cli.py` l.
+Sabotage: four entries.

@@ -225,6 +225,10 @@ typedef struct fzn_node_notes {
 	 * file's reference, 144 hex digits. */
 	fzn_mail_keep_fn keep_part;
 	fzn_mail_fetch_fn fetch_part;
+	/* A FILE ON THIS HOST'S DISK KEPT AS ONE, sec 1853: its reference into
+	 * `ref`. Nonzero when it is. NULL, the files beside an imported note stay
+	 * where they are, and are said to. `part_ctx` is handed it. */
+	int (*keep_file)(void *ctx, const char *path, uint8_t ref[FZN_NOTE_BLOB_REF_LEN]);
 	void *part_ctx;
 	/* AND LET GO when the mail is purged here, sec 1645: each part's file
 	 * removed by the name it was kept by -- and an attachment's file, by

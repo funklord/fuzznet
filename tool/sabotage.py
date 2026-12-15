@@ -8460,7 +8460,7 @@ SABOTAGES = [
 	(
 		"import-empty-refused",
 		"notes/import.c",
-		"\tif (e.title_len == 0u && e.text_len == 0u) {\n\t\trefuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, title, 0u);\n\t\treturn FZN_NOTES_OK;\n",
+		"\tif (e.title_len == 0u && e.text_len == 0u && !e.attachments) {\n\t\trefuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, title, 0u);\n\t\treturn FZN_NOTES_OK;\n",
 		"\tif (0) {\n\t\trefuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, title, 0u);\n\t\treturn FZN_NOTES_OK;\n",
 		"an empty Keep object imports as an empty note -- sec 429",
 	),
@@ -9297,6 +9297,34 @@ SABOTAGES = [
 		"\tif (rc == FZN_RPC_OK && !audience[0]) snprintf(audience, sizeof audience, \"config\");\n",
 		"\tif (rc == FZN_RPC_OK && !audience[0]) return fzn_rpc_visitor_allow(c, principal, FZN_RPC_LET_NOTHING, subjects, n);\n",
 		"somebody forbidden while the door is shut is let in once it opens; live_visit_ext only -- sec 1851",
+	),
+	(
+		"keep-file-leads-out",
+		"notes/import.c",
+		"name[i] == '/' || name[i] == '\\\\')\n",
+		"0)\n",
+		"an export names any file this host can read, and it is imported -- sec 1853",
+	),
+	(
+		"keep-file-by-link",
+		"node/notes.c",
+		"\tif (k > 0 && (size_t)k < cap && lstat(path, st) == 0)\n",
+		"\tif (k > 0 && (size_t)k < cap && stat(path, st) == 0)\n",
+		"a link in an export brings in what it points at -- sec 1853",
+	),
+	(
+		"keep-files-twice",
+		"node/notes.c",
+		"\t\tif (held && beside_held(b->n, id, name)) {\n",
+		"\t\tif (0) {\n",
+		"each import puts every picture under its note once more -- sec 1853",
+	),
+	(
+		"note-under-unsaid",
+		"gui/notebook_view.cpp",
+		"\tm_under->setVisible(files + others != 0);\n",
+		"\tm_under->setVisible(false);\n",
+		"pictures brought with a note are there and out of sight -- sec 1853",
 	),
 	(
 		"visit-key-signs",
@@ -22235,7 +22263,7 @@ SABOTAGES = [
 	(
 		"import-attachments-unsaid",
 		"notes/import.c",
-		"\tif (e->attachments)\n\t\trun->attached++;\n",
+		"\tif (e->attachments && (run->files ? run->files(run->files_ctx, e, id, 0) : e->attachments))\n\t\trun->attached++;\n",
 		"\tif (!e->attachments)\n\t\trun->attached++;\n",
 		"a note whose files stay in the export is not said to have them -- sec 985",
 	),

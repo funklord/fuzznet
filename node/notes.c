@@ -3563,6 +3563,94 @@ static int by_name(const struct dirent **a, const struct dirent **b)
 	return strcmp((*a)->d_name, (*b)->d_name);
 }
 
+/* THE FILES BESIDE AN IMPORTED NOTE, sec 1853: each kept as a file and put under
+ * its note as an attachment, named as the export names it. */
+struct beside {
+	fzn_node_notes_t *n;
+	fzn_notes_import_run_t *run;
+	const char *dir;
+};
+
+/* `dir/name`, a plain file there, into `path`; a Keep export often says `.jpeg`
+ * of a file it wrote as `.jpg`, so the other is tried. Never through a link: it
+ * could name any file this host can read. */
+static int beside_path(const char *dir, const char *name, char *path, size_t cap, struct stat *st)
+{
+	static const char *const ENDS[][2] = { { ".jpeg", ".jpg" }, { ".jpg", ".jpeg" } };
+	size_t i;
+	int k = snprintf(path, cap, "%s/%s", dir, name);
+
+	if (k > 0 && (size_t)k < cap && lstat(path, st) == 0)
+		return S_ISREG(st->st_mode);
+	for (i = 0; i < 2u; i++)
+		if (ends_with(name, ENDS[i][0])) {
+			k = snprintf(path, cap, "%s/%.*s%s", dir, (int)(strlen(name) - strlen(ENDS[i][0])), name, ENDS[i][1]);
+			return k > 0 && (size_t)k < cap && lstat(path, st) == 0 && S_ISREG(st->st_mode);
+		}
+	return 0;
+}
+
+/* WHETHER `parent` HAS ONE CALLED `name`, in the view the import just loaded. */
+static int beside_held(fzn_node_notes_t *n, const uint8_t parent[FZN_TREE_ID_LEN], const char *name)
+{
+	const fzn_notes_view_t *v = author_of(n)->view;
+	size_t i;
+
+	for (i = 0; i < v->count; i++) {
+		fzn_note_meta_t meta;
+		fzn_note_t note;
+
+		if (v->nodes[i].content_type == FZN_NOTE_TYPE_ATTACHMENT
+		    && memcmp(v->nodes[i].parent, parent, FZN_TREE_ID_LEN) == 0
+		    && fzn_note_meta_open(v->nodes[i].content_type, v->nodes[i].content, v->nodes[i].content_len, &meta) == FZN_NOTE_OK
+		    && read_note(n, &n->store, &v->nodes[i], &meta, &note) == FZN_NOTES_OK && note.title_len == strlen(name)
+		    && memcmp(note.title, name, note.title_len) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+static size_t beside_bring(void *ctx, const fzn_notes_import_entry_t *e, const uint8_t id[FZN_TREE_ID_LEN], int held)
+{
+	const struct beside *b = ctx;
+	size_t at = 0, left = e->attachments;
+
+	while (at < e->files_len) {
+		const uint8_t *end = memchr(e->files + at, 0, e->files_len - at);
+		const size_t len = end ? (size_t)(end - (e->files + at)) : e->files_len - at;
+		uint8_t ref[FZN_NOTE_BLOB_REF_LEN], child[FZN_TREE_ID_LEN];
+		char name[256], path[1024];
+		struct stat st;
+		fzn_note_t note;
+		fzn_notes_err_t err;
+
+		if (len >= sizeof(name))
+			return left;
+		memcpy(name, e->files + at, len);
+		name[len] = '\0';
+		at += len + 1u;
+		if (held && beside_held(b->n, id, name)) {
+			left -= left != 0u; /* one entry may name two */
+			continue;
+		}
+		if (!b->n->keep_file || !beside_path(b->dir, name, path, sizeof(path), &st)
+		    || !b->n->keep_file(b->n->part_ctx, path, ref))
+			continue;
+		b->run->kept += (uint64_t)st.st_size;
+		memset(&note, 0, sizeof(note));
+		note.title = (const uint8_t *)name;
+		note.title_len = len;
+		note.text = ref;
+		note.text_len = sizeof(ref);
+		err = fzn_notes_create_dated(b->run->author, id, FZN_NOTE_TYPE_ATTACHMENT, &note, e->created_at_ms,
+		                             b->run->now_ms, child);
+		fzn_wipe(ref, sizeof(ref));
+		if (err == FZN_NOTES_OK)
+			left -= left != 0u;
+	}
+	return left;
+}
+
 /* `add import PARENT PATH`: a KNotes `.ics`, a Keep note's `.json`, or a
  * Takeout directory of them, into the folder PARENT. sec 440. The node reads
  * PATH as itself, which is why the verb needs its own user. Answers
@@ -3600,7 +3688,8 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	static char detail[FZN_REPLY_MAX];
 	size_t limit = fzn_reply_ok_room(cap);
 	fzn_notes_import_run_t run;
-	char path[512], shown[96];
+	struct beside beside;
+	char path[512], shown[96], within[512];
 	const uint8_t *w;
 	size_t w_len, idx = 0, r = no_content_store(n, reply, cap);
 	struct stat st;
@@ -3630,6 +3719,11 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	run.budget = n->import_budget ? n->import_budget : FZN_NODE_NOTES_IMPORT_BYTES;
 	run.made = mail_made;
 	run.made_ctx = n;
+	beside.n = n;
+	beside.run = &run;
+	beside.dir = path;
+	run.files = beside_bring;
+	run.files_ctx = &beside;
 	/* AN ABSOLUTE PATH ONLY, sec 662. */
 	if (left == 0u || left >= sizeof(path) || memchr(at, '\0', left) || at[0] != '/')
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH, PATH absolute");
@@ -3749,6 +3843,9 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	} else if (sniffed == 'j' || (!sniffed && ends_with(path, ".json"))) {
 		const char *base = strrchr(path, '/');
 
+		/* ITS FILES are beside it. */
+		(void)snprintf(within, sizeof(within), "%.*s", base ? (int)(base - path) : 0, path);
+		beside.dir = within;
 		import_keep_file(&run, path, base ? base + 1 : path);
 	} else {
 		return say(reply, cap, FZN_REPLY_MALFORMED,

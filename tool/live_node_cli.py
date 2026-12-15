@@ -272,6 +272,36 @@ def main(argv):
 				raise failed("k: the edit was not sent after the line it names")
 			print("livecheck: k: a line edited from the command line, by its id; no words or no id refused")
 
+			# l: A KEEP TAKEOUT FROM ITS TOP, sec 1853, pictures and all.
+			keep = os.path.join(scratch, "Takeout", "Keep")
+			os.makedirs(keep)
+			picture = os.urandom(300000)
+			with open(os.path.join(keep, "p.jpg"), "wb") as f:
+				f.write(picture)
+			with open(os.path.join(keep, "Sea.json"), "w") as f:
+				f.write('{"title":"Sea","textContent":"salt","createdTimestampUsec":1700000000888000,'
+				        '"attachments":[{"filePath":"p.jpeg","mimetype":"image/jpeg"}]}')
+			out = cli(prog, ["notes-import", "--file", os.path.dirname(keep)] + at).stdout
+			if "imported 1 note(s)" not in out or "attachments" in out:
+				raise failed("l: a Takeout's import said %r" % out)
+
+			def under(parent):
+				return [r.split(",") for r in ask(sock, "list note " + parent).split()[3:]]
+			folder = out.split("id: ")[1].split()[0]
+			note = under(folder)
+			files = under(note[0][0]) if len(note) == 1 else []
+			if len(files) != 1 or files[0][5] != "p.jpeg":
+				raise failed("l: under the note is %r" % files)
+			back = os.path.join(scratch, "back")
+			cli(prog, ["notes-file", "--id", files[0][0], "--out", back] + at)
+			with open(back, "rb") as f:
+				if f.read() != picture:
+					raise failed("l: the picture came back another")
+			cli(prog, ["notes-import", "--file", os.path.dirname(keep)] + at)
+			if len(under(note[0][0])) != 1:
+				raise failed("l: imported again, the picture is there twice")
+			print("livecheck: l: a Keep Takeout imported from its top, its picture under its note, whole, and once")
+
 			r = cli(prog, ["nosuchcommand"] + at, code=1)
 			if "usage:" not in r.stderr:
 				raise failed("e: an unknown command said %r" % r.stderr[:200])

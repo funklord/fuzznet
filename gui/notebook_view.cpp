@@ -1126,6 +1126,9 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		row->addWidget(m_save_part);
 		m_parts_bar->setLayout(row);
 		m_parts_bar->hide();
+		m_under = new QPushButton(this);
+		m_under->setObjectName(QStringLiteral("under_note"));
+		m_under->hide();
 		connect(m_save_part, &QPushButton::clicked, this, [this]() { save_part(m_parts->currentIndex(), QString()); });
 		connect(m_import_part, &QPushButton::clicked, this, [this]() { import_part(m_parts->currentIndex()); });
 		connect(m_parts, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -1333,6 +1336,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	outer->addWidget(m_fields_area, 1);
 	outer->addWidget(m_fields_bar);
 	outer->addWidget(m_parts_bar);
+	outer->addWidget(m_under, 0, Qt::AlignLeft);
 	/* A ROW WHERE WHAT IT ACTS ON IS (sec 1705's second pass): history
 	 * and sharing while a note or folder is open, a checklist's items
 	 * while a list is -- as the fields and attachments already were.
@@ -1360,6 +1364,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			open_tree(m_trees->currentData().toString());
 	});
 	connect(m_up, &QPushButton::clicked, this, [this]() { ascend(); });
+	connect(m_under, &QPushButton::clicked, this, [this]() { go_under(); });
 	/* ONE TAP ENTERS A FOLDER (sec 1651, sec 1496's rule), and Enter;
 	 * activation alone wanted a double tap on a phone. The activation a
 	 * double click brings after its first click entered it is swallowed:
@@ -1615,6 +1620,40 @@ void fzn_notebook_view::show_parts(bool mail)
 	m_parts_bar->show();
 	show_import_part();
 }
+
+void fzn_notebook_view::show_under(bool note)
+{
+	const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
+	const QByteArray key = QByteArray::fromHex(m_sharer_keys.value(m_tree, m_tree).toLatin1());
+
+	if (!note || idb.size() != 32 || (shared() && key.size() != 32)) {
+		m_under->hide();
+		m_under_note.clear();
+		return;
+	}
+	if (m_under_note == m_open)
+		return;
+	m_under_note = m_open;
+
+	static fzn_rpc_notes_list_resp_t held;
+	int files = 0, others = 0;
+
+	held.count = 0;
+	if (fzn_rpc_notes_list(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()),
+	                       shared() ? reinterpret_cast<const uint8_t *>(key.constData()) : nullptr, 0, &held)
+	    == FZN_RPC_OK)
+		for (size_t i = 0; i < held.count; i++)
+			if (!(held.entries[i].flags & FZN_NOTE_FLAG_TRASHED))
+				(held.entries[i].content_type == FZN_NOTE_TYPE_ATTACHMENT ? files : others)++;
+	fzn_rpc_notes_list_release(&held);
+	m_under->setText(others ? tr("%n more under this note...", nullptr, files + others)
+	                        : tr("%n file(s) with this note...", nullptr, files));
+	m_under->setVisible(files + others != 0);
+}
+
+QString fzn_notebook_view::under() const { return m_under->isHidden() ? QString() : m_under->text(); }
+
+bool fzn_notebook_view::go_under() { return !m_under->isHidden() && descend(m_open, m_title_read); }
 
 /* WHAT A PART ADDS TO, by its type: a calendar, an address book, or
  * nothing an import reads. */
@@ -2409,6 +2448,7 @@ void fzn_notebook_view::refresh_note()
 			m_title_read = r.title;
 			if (!keep_title)
 				m_title->setText(m_title_read);
+			m_open_type = type;
 			m_is_list = type == FZN_NOTE_TYPE_LIST;
 			m_is_mail = type == FZN_NOTE_TYPE_MAIL;
 			m_item_type = type == FZN_NOTE_TYPE_PERSON || type == FZN_NOTE_TYPE_EVENT || type == FZN_NOTE_TYPE_TASK
@@ -2506,6 +2546,7 @@ void fzn_notebook_view::refresh_note()
 	m_labels->setReadOnly(!editing || pending || !have);
 	m_body->setReadOnly(!editing || m_is_list || m_is_mail || pending);
 	show_parts(have && m_is_mail && !pending && !shared());
+	show_under(have && m_open_type != FZN_NOTE_TYPE_FOLDER && m_open_type != FZN_NOTE_TYPE_ATTACHMENT);
 	/* A MAIL SHOWN IS READ, sec 1697, however it was opened -- the mail
 	 * view, a search, a folder -- and once, as it comes into view: a
 	 * refresh of the mail shown asks nothing. Not a contact's shared mail,
@@ -3420,7 +3461,7 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 		 * or a recording is not lost without a word -- and a contact's
 		 * photo past what an entry holds, still in the .vcf (sec 1699). */
 		if (sum[5] > 0)
-			say(QStringLiteral("%1 files attached, which were not imported; "
+			say(QStringLiteral("%1 files that could not be brought across; "
 			                   "they are still in the export.")
 			            .arg(sum[5] == 1 ? QStringLiteral("1 imported note had") : QStringLiteral("%1 imported notes had").arg(sum[5])));
 		refresh_list();

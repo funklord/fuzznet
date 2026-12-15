@@ -66,9 +66,13 @@ typedef struct fzn_notes_import_entry {
 	uint8_t flags;           /* PINNED, ARCHIVED, TRASHED */
 	uint64_t created_at_ms;  /* 0 when the source did not say */
 	uint32_t colour;         /* 0xRRGGBBAA, 0 unset (sec 985) */
-	/* Files the source keeps beside the note, not imported: said, so
-	 * nothing is lost without a word (sec 985). */
+	/* Files the source keeps beside the note, however many, and the names
+	 * of those that have one fit to open: NUL-separated, each a name in
+	 * the note's own directory and never a path (sec 1853). What is not
+	 * brought is said, so nothing is lost without a word (sec 985). */
 	size_t attachments;
+	const uint8_t *files;
+	size_t files_len;
 } fzn_notes_import_entry_t;
 
 /* Called once per note parsed. Nonzero stops the parse. */
@@ -97,8 +101,9 @@ typedef void (*fzn_notes_import_refused_fn)(void *ctx, fzn_notes_import_refusal_
  * fuzzypickles' was not, and it says so: it reads `title`, `textContent`,
  * `listContent`, `labels`, `isPinned`, `isArchived`, `isTrashed` and
  * `createdTimestampUsec` at the top level only -- depth is tracked, so a key
- * inside `attachments` cannot be taken for the note's own -- and leaves
- * everything else alone. One note per call; `refused` (may be NULL) hears a
+ * inside `attachments` cannot be taken for the note's own -- and the
+ * `filePath` of each attachment, and leaves everything else alone. A note that
+ * is nothing but a picture has neither title nor text and is one still. One note per call; `refused` (may be NULL) hears a
  * note that could not be taken.
  */
 fzn_notes_err_t fzn_notes_import_keep(const uint8_t *json, size_t len, fzn_notes_import_fn fn,
@@ -169,7 +174,7 @@ typedef struct fzn_notes_import_run {
 	size_t undated;  /* imported with no creation time to recognise them by */
 	size_t refused;  /* every refusal, whichever stage it came from */
 	size_t pending;  /* of those, PENDING: import again once content arrives */
-	size_t attached; /* imported with files beside them left in the export */
+	size_t attached; /* with files beside them left in the export */
 	size_t updated;  /* a later revision of a held item's UID, written over it (sec 1659) */
 	/* Where refusals are named, or NULL. */
 	fzn_notes_import_refused_fn on_refused;
@@ -200,6 +205,13 @@ typedef struct fzn_notes_import_run {
 	 * (sec 1694). Not for one held before or updated. */
 	void (*made)(void *ctx, const fzn_notes_import_entry_t *entry, const uint8_t id[FZN_TREE_ID_LEN]);
 	void *made_ctx;
+	/* TOLD OF EACH NOTE WITH FILES BESIDE IT, sec 1853, by its id, just made
+	 * or `held` since an earlier import: the files brought under it, and how
+	 * many of them stay behind answered. NULL, all of a new note's do, and a
+	 * held one's are not looked for. */
+	size_t (*files)(void *ctx, const fzn_notes_import_entry_t *entry, const uint8_t id[FZN_TREE_ID_LEN],
+	                int held);
+	void *files_ctx;
 } fzn_notes_import_run_t;
 
 /* WHETHER THE NEXT ENTRY IS ONE THIS PAGE TAKES, sec 1711, asked before

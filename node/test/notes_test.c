@@ -266,6 +266,19 @@ static int part_keep_ref(void *ctx, const uint8_t *body, size_t len, char *name,
 }
 
 static int put_file(const char *path, const char *text, size_t len);
+
+/* A file beside a note kept, sec 1853: which were, each with a space after; its
+ * reference a made one. */
+static char beside_kept[512];
+static int keep_beside(void *ctx, const char *path, uint8_t ref[FZN_NOTE_BLOB_REF_LEN])
+{
+	const size_t n = strlen(beside_kept);
+
+	(void)ctx;
+	(void)snprintf(beside_kept + n, sizeof(beside_kept) - n, "%s ", path);
+	memset(ref, 0x5a, FZN_NOTE_BLOB_REF_LEN);
+	return 1;
+}
 static char reply[FZN_REPLY_MAX + 1u];
 static size_t reply_len;
 
@@ -3664,6 +3677,64 @@ static void test_import(void)
 			}
 		}
 		CHECK(unlink(f_beach) == 0, "cleanup: the attached note");
+
+		/* AND BROUGHT, sec 1853, where this host keeps files: a picture under
+		 * its note by its name, `.jpeg` found as `.jpg`; one missing, one that
+		 * leads out of the folder and a link left and said to be. */
+		{
+			static const char sea[] = "{\"title\":\"sea\",\"textContent\":\"salt\",\"createdTimestampUsec\":1700000000888000,"
+			                          "\"attachments\":[{\"filePath\":\"a.jpeg\",\"mimetype\":\"image/jpeg\"},"
+			                          "{\"filePath\":\"b.3gp\"},{\"filePath\":\"../secret\"},{\"filePath\":\"sub/in.png\"},{\"filePath\":\"link.png\"},"
+			                          "{\"filePath\":\"gone.png\"}]}",
+			                  only[] = "{\"title\":\"\",\"createdTimestampUsec\":1700000000999000,"
+			                           "\"attachments\":[{\"filePath\":\"b.3gp\"}]}";
+			char d[112], f[5][136], sub[136], in[160], secret[112], id[65] = "";
+			const char *row;
+			size_t i;
+
+			snprintf(d, sizeof(d), "%s.keepfiles", dir);
+			snprintf(secret, sizeof(secret), "%s.secret", dir);
+			snprintf(f[0], sizeof(f[0]), "%s/sea.json", d);
+			snprintf(f[1], sizeof(f[1]), "%s/a.jpg", d);
+			snprintf(f[2], sizeof(f[2]), "%s/b.3gp", d);
+			snprintf(f[3], sizeof(f[3]), "%s/only.json", d);
+			snprintf(f[4], sizeof(f[4]), "%s/link.png", d);
+			snprintf(sub, sizeof(sub), "%s/sub", d);
+			snprintf(in, sizeof(in), "%s/in.png", sub);
+			CHECK(mkdir(d, 0700) == 0 && mkdir(sub, 0700) == 0 && put_file(in, "deeper", 6u) && put_file(f[0], sea, sizeof(sea) - 1u) && put_file(f[1], "jpeg", 4u)
+			              && put_file(f[2], "sound", 5u) && put_file(secret, "secret", 6u) && symlink(secret, f[4]) == 0,
+			      "fixture: a Keep note and its files");
+			snprintf(line, sizeof(line), "add import %s %s", folder, d);
+			CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 1 0 0"),
+			      "a host that keeps no files imports the note, and says they stayed");
+			notes.keep_file = keep_beside;
+			beside_kept[0] = '\0';
+			CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 1 0 0 0 1 0 0") && strstr(beside_kept, "/a.jpg ")
+			              && strstr(beside_kept, "/b.3gp ") && !strstr(beside_kept, "secret") && !strstr(beside_kept, "link")
+			              && !strstr(beside_kept, "in.png"),
+			      "imported again by one that does, the note's files are not brought, or one it must not read is");
+			snprintf(line, sizeof(line), "list note %s", folder);
+			row = ask(line) == FZN_REPLY_OK ? strstr(detail_of(), ",sea,") : NULL;
+			while (row && row > detail_of() && row[-1] != ' ')
+				row--;
+			if (row) {
+				memcpy(id, row, 64u);
+				id[64] = '\0';
+			}
+			snprintf(line, sizeof(line), "list note %s", id);
+			CHECK(row && ask(line) == FZN_REPLY_OK && strstr(detail_of(), ",a.jpeg,") && strstr(detail_of(), ",b.3gp,"),
+			      "and they are not under it by the names the export gives");
+			beside_kept[0] = '\0';
+			CHECK(put_file(f[3], only, sizeof(only) - 1u), "fixture: a note that is a recording and nothing else");
+			snprintf(line, sizeof(line), "add import %s %s", folder, d);
+			CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 1 0 0 0 1 0 0") && !strstr(beside_kept, "a.jpg")
+			              && strstr(beside_kept, "/b.3gp "),
+			      "a note that is only a recording is refused, or files brought before are brought twice");
+			notes.keep_file = NULL;
+			for (i = 0; i < 5u; i++)
+				CHECK(unlink(f[i]) == 0, "cleanup: a Keep note's file");
+			CHECK(unlink(in) == 0 && rmdir(sub) == 0 && unlink(secret) == 0 && rmdir(d) == 0, "cleanup: the Keep notes' folder");
+		}
 	}
 
 	/* A PAGE AT A TIME, sec 991: ten notes in pages of four are three pages,

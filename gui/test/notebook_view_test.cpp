@@ -1962,8 +1962,8 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	imported_next = NULL;
 	imported = "ok 2 0 0 0 0 1 0 0";
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
-	              && log.last() == QStringLiteral("1 imported note had files attached, which "
-	                                              "were not imported; they are still in the export."),
+	              && log.last() == QStringLiteral("1 imported note had files that could not be brought "
+	                                              "across; they are still in the export."),
 	      "notes whose files stayed in the export are said (sec 985)");
 	/* A LATER REVISION, sec 1659, over two pages, summed and said. */
 	imported = "ok 0 1 0 0 0 0 1 256";
@@ -2460,6 +2460,35 @@ static void test_labels_are_edited_and_shown(void)
 /* WHERE A NOTE STANDS, SAID, sec 987: one under two folders and one whose
  * folder is not here, from a listing and a `get note` canned as a node with
  * a second device's move would answer. */
+
+/* PICTURES UNDER A NOTE, as a Keep import puts them (sec 1853): said by a button,
+ * which goes in, as only a folder is entered by a tap. */
+static void test_files_under_a_note()
+{
+	static char note[256], below[512], ask[96];
+	const QString c = QStringLiteral("cc").repeated(32), e = QStringLiteral("ee").repeated(32);
+
+	setup();
+	snprintf(note, sizeof(note), "ok %d 0 1 1 %s blob 0 1 0 sea", FZN_NOTE_TYPE_LIST,
+	         QStringLiteral("00").repeated(32).toLatin1().constData());
+	snprintf(ask, sizeof(ask), "get note %s", c.toLatin1().constData());
+	canned_line = ask;
+	canned_reply = note;
+	canned_line2 = "list note cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc 0";
+	snprintf(below, sizeof(below), "ok 2 0 %s,%d,0,1,0,a.jpeg, %s,%d,%u,1,0,old.png,", e.toLatin1().constData(),
+	         FZN_NOTE_TYPE_ATTACHMENT, QStringLiteral("dd").repeated(32).toLatin1().constData(), FZN_NOTE_TYPE_ATTACHMENT,
+	         (unsigned)FZN_NOTE_FLAG_TRASHED);
+	canned_reply2 = below;
+	fzn_notebook_view w(node_ask, nullptr);
+
+	CHECK(!w.go_under() && w.open_note(c) && w.under() == QStringLiteral("1 file(s) with this note..."),
+	      "a note with a picture under it does not say so, or counts one thrown away");
+	CHECK(w.go_under() && w.listed_texts() == QStringList{ QStringLiteral("a.jpeg") } && w.under().isEmpty(),
+	      "the button does not go to what is under the note");
+	canned_line2 = nullptr;
+	canned_line = nullptr;
+}
+
 static void test_contested_and_elsewhere_are_said(void)
 {
 	static char listing[512], got[256];
@@ -2911,6 +2940,7 @@ int main(int argc, char **argv)
 	QApplication app(argc, argv);
 
 	memset(SELF, 0x51, sizeof(SELF));
+	test_files_under_a_note();
 	test_an_empty_notebook_and_a_silent_node_read_differently();
 	test_notes_are_made_saved_and_read_back();
 	test_an_address_book_entry_is_edited_as_lines();

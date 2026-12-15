@@ -15009,6 +15009,19 @@ static int mail_part_keep(void *ctx, const uint8_t *body, size_t len, char *name
 	return 1;
 }
 
+/* A file on this host's disk kept, sec 1853, as `put file` keeps one. */
+static int note_file_keep(void *ctx, const char *path, uint8_t ref[FZN_NOTE_BLOB_REF_LEN])
+{
+	fzn_node_file_ref_t r;
+
+	_Static_assert(FZN_NOTE_BLOB_REF_LEN == FZN_NODE_FILE_REF_LEN, "an attachment note holds a file's reference");
+	if (!ctx || fzn_node_files_put((fzn_node_files_t *)ctx, path, &r) != FZN_NODE_FILES_OK)
+		return 0;
+	fzn_node_file_ref_write(&r, ref);
+	fzn_wipe(&r, sizeof(r));
+	return 1;
+}
+
 /* And fetched back: opened into a working file, read, and the file gone. */
 static int mail_part_fetch(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap, size_t *len)
 {
@@ -38455,6 +38468,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						node_notes.keep_part = mail_part_keep;
 						node_notes.fetch_part = mail_part_fetch;
 						node_notes.drop_part = mail_part_drop;
+						node_notes.keep_file = note_file_keep;
 						node_notes.part_ctx = &files;
 					}
 #endif

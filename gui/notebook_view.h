@@ -131,6 +131,9 @@ public:
 	bool open_tree(const QString &contact); /* empty for this user's own */
 	bool descend(const QString &id, const QString &title);
 	bool ascend();
+	/* Into the note open, where something lies under it. */
+	bool go_under();
+	QString under() const; /* the button's words, or empty */
 	/* A NOTE OPENED BY ID, sec 1663: the list shows its folder, its row
 	 * chosen, and the editor is scrolled into view. */
 	bool open_note(const QString &id);
@@ -313,6 +316,7 @@ private:
 	/* Whether the open note is a checklist, and its items' ticks. */
 	bool m_is_list = false;
 	/* Whether it is a mail, shown read and never saved (sec 1636). */
+	int m_open_type = 0;
 	bool m_is_mail = false;
 	/* AN ITEM's TYPE, PERSON, EVENT or TASK, its text edited as lines; 0 for none. */
 	int m_item_type = 0;
@@ -334,6 +338,8 @@ private:
 	QWidget *m_history_bar = nullptr, *m_item_bar = nullptr, *m_share_bar = nullptr;
 	QComboBox *m_parts;
 	QPushButton *m_save_part;
+	QPushButton *m_under;
+	QString m_under_note; /* the note last looked under */
 	QPushButton *m_import_part;
 	QString m_parts_note;
 	/* WHEN A CLICK LAST ENTERED A FOLDER, sec 1651: the double click's
@@ -356,6 +362,9 @@ private:
 	void show_item_form();
 	/* The attachments row for the open note: a mail's listed, else hidden. */
 	void show_parts(bool mail);
+	/* WHAT LIES UNDER THE NOTE OPEN, sec 1853: pictures an import brought with
+	 * it, say. A button, as only a folder is entered by a tap. */
+	void show_under(bool note);
 	/* The import button named for the chosen part's type, or hidden. */
 	void show_import_part();
 	/* `add import` of a node-side path into the folder open, a page at a

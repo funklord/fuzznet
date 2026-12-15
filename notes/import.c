@@ -324,10 +324,49 @@ static int label(const situ_view_t *held, void *ctx)
 	return 1;
 }
 
+/* THE NAMES of the files beside the note being read. */
+static uint8_t files[8192];
+
+/* A NAME TO OPEN IN THE NOTE'S OWN DIRECTORY, and nothing that leads out of it:
+ * the export is a file from elsewhere, and says what it likes. */
+static int file_name_ok(const uint8_t *name, size_t n)
+{
+	size_t i;
+
+	if (!n || name[0] == '.')
+		return 0;
+	for (i = 0; i < n; i++)
+		if (name[i] < 0x20u || name[i] == 0x7fu || name[i] == '/' || name[i] == '\\')
+			return 0;
+	return 1;
+}
+
+static int attachment_member(const char *key, size_t len, const situ_view_t *held, void *ctx)
+{
+	struct keep_read *k = ctx;
+	fzn_notes_import_entry_t *e = k->e;
+	uint8_t name[256];
+	size_t n = 0;
+	int taken = 0, over = 0;
+	const uint8_t nul = 0;
+
+	/* ONE THAT IS NO NAME is left, and counted as left: no fault of the note. */
+	if (!fzn_json_walk_key_is(key, len, "filePath")
+	    || value_string(held, name, sizeof(name), &n, &taken) != STR_OK || !taken || !file_name_ok(name, n)
+	    || e->files_len + n + 1u > sizeof(files))
+		return 1;
+	if (e->files_len)
+		put(files, sizeof(files), &e->files_len, &nul, 1u, &over);
+	put(files, sizeof(files), &e->files_len, name, n, &over);
+	return 1;
+}
+
 static int attachment(const situ_view_t *held, void *ctx)
 {
-	if (fzn_json_value_kind_get(*held) == '{')
-		((struct keep_read *)ctx)->e->attachments++;
+	if (fzn_json_value_kind_get(*held) != '{')
+		return 1;
+	((struct keep_read *)ctx)->e->attachments++;
+	(void)fzn_json_walk_members(held, attachment_member, ctx);
 	return 1;
 }
 
@@ -396,6 +435,7 @@ fzn_notes_err_t fzn_notes_import_keep(const uint8_t *json, size_t len, fzn_notes
 	e.title = title;
 	e.text = text;
 	e.labels = labels;
+	e.files = files;
 	k.e = &e;
 	/* ONE JSON OBJECT, whole: a file cut short or not JSON imports
 	 * nothing of itself, where a scan would have kept what it had read. */
@@ -410,7 +450,8 @@ fzn_notes_err_t fzn_notes_import_keep(const uint8_t *json, size_t len, fzn_notes
 		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, title, e.title_len);
 		return FZN_NOTES_OK;
 	}
-	if (e.title_len == 0u && e.text_len == 0u) {
+	/* NOTHING BUT A PICTURE is a note (sec 1853). */
+	if (e.title_len == 0u && e.text_len == 0u && !e.attachments) {
 		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, title, 0u);
 		return FZN_NOTES_OK;
 	}
@@ -1168,8 +1209,10 @@ static int imported_before(fzn_notes_import_run_t *run,
 					     && memcmp(note.title, e->title, e->title_len) == 0
 					     && note.text_len == e->text_len
 					     && memcmp(note.text, e->text, e->text_len) == 0)
-					    || !later_revision(&in, &held))
+					    || !later_revision(&in, &held)) {
+						memcpy(update_id, view->nodes[i].id, FZN_TREE_ID_LEN);
 						return 1;
+					}
 					memcpy(update_id, view->nodes[i].id, FZN_TREE_ID_LEN);
 					return 2;
 				}
@@ -1181,8 +1224,10 @@ static int imported_before(fzn_notes_import_run_t *run,
 			    && memcmp(note.title, e->title, e->title_len) == 0
 			    && (!by_fields(e->content_type)
 			        || (view->nodes[i].content_type == e->content_type
-			            && same_held(e->content_type, note.text, note.text_len, e->text, e->text_len))))
+			            && same_held(e->content_type, note.text, note.text_len, e->text, e->text_len)))) {
+				memcpy(update_id, view->nodes[i].id, FZN_TREE_ID_LEN);
 				return 1;
+			}
 			break;
 		case FZN_NOTES_ERR_PENDING:
 			unknown = 1; /* not keyed: asked again when it may have come */
@@ -1251,6 +1296,9 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 		}
 		if (before > 0) {
 			run->already++;
+			/* THE FILES AN EARLIER IMPORT LEFT, sec 1853, brought now. */
+			if (run->files && e->files_len && run->files(run->files_ctx, e, held_id, 1))
+				run->attached++;
 			return 0;
 		}
 		/* NOT TOLD APART IS NOT NEW: a copy written now would sync to every
@@ -1284,7 +1332,7 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	run->imported++;
 	if (run->made)
 		run->made(run->made_ctx, e, id);
-	if (e->attachments)
+	if (e->attachments && (run->files ? run->files(run->files_ctx, e, id, 0) : e->attachments))
 		run->attached++;
 	/* UNDATED is a note's lack; a card has no creation time to lack. */
 	if (!e->created_at_ms && !by_fields(e->content_type))
