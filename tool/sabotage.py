@@ -8913,6 +8913,20 @@ SABOTAGES = [
 		"a daemon that is down reads in the log as one that said no -- sec 1836",
 	),
 	(
+		"follower-answers-while-asking",
+		"node/daemon.c",
+		"\t\tfollower_answer_until(fd, until);\n",
+		"",
+		"a follower and its face wait on each other, 3 s at a time, every client of the face with them; live_ext only -- sec 1837",
+	),
+	(
+		"forwarded-uid-not-root",
+		"node/daemon.c",
+		"\t\tif (!word_number(uid_w, uid_len, 0, 4294967294LL, &uid) || !word_number(gid_w, gid_len, 0, 4294967294LL, &gid)) {\n",
+		"\t\tuid = gid = 0;\n\t\t(void)word_number(uid_w, uid_len, 0, 4294967294LL, &uid);\n\t\tif (0) {\n",
+		"a caller whose id cannot be read is served as root; live_ext only -- sec 1837",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

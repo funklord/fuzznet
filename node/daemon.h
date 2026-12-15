@@ -240,7 +240,9 @@ int fzn_daemon_journal_append(const uint8_t *object, size_t len);
  * at most `cap`, ending in a newline; 0 when it cannot be asked: before
  * the node serves, inside a wait in turn (from `ready`), inside another
  * such request, or with a line that is too long or no request. In a
- * follower it is asked of the face, over its socket, within 5 s (sec 838). */
+ * follower it is asked of the face, over its socket, within 5 s (sec 838), and
+ * the face's calls of this daemon's procedures are answered meanwhile (sec
+ * 1837): a procedure may run while `tick` waits here, as in a face it may. */
 size_t fzn_daemon_local(const char *line, char *reply, size_t cap);
 
 /* TELL THE NODE'S SUBSCRIBERS, sec 843: `event SUBJECT NAME` to every

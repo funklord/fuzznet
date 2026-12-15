@@ -28,7 +28,8 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        answered by the face, and asked to stop it returns 0 with its own
        socket removed, the face serving on (sec 838); and it reads the value
        in force, a sealed one included, from its tick and from a procedure
-       the face forwards to it (sec 882)
+       the face forwards to it (sec 882); and asking the face while the face
+       calls it, neither waits the other out (sec 1837)
     b5 started on the face's own socket path, as two daemons told no
        `--socket` both are, it follows with no socket of its own, still
        ticks, and stops leaving the face's socket and the face serving
@@ -63,6 +64,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 DEADLINE_S = 480.0
@@ -712,6 +714,53 @@ def main(argv):
 					if time.monotonic() - began > 2.0:
 						raise failed("b4: three forwarded reads took %.1f s: one waited out a "
 						             "timeout" % (time.monotonic() - began))
+					# A CALLER WHOSE ID DOES NOT PARSE is refused, not read as root.
+					offers = [os.path.join(d, "fecho") for d, _, names in os.walk(scratch)
+					          if os.path.basename(d) == "procedure" and "fecho" in names]
+					if len(offers) != 1:
+						raise failed("b4: the follower's offer of fecho is at %r" % offers)
+					with open(offers[0]) as f:
+						offered = f.read().strip()
+					for who, want in (("0 0", "ok local%20x"), ("x0 0", "failed"), ("0 4294967296", "failed"),
+					                  ("4294967295 0", "failed")):
+						got = ask(offered, "rrpc fecho - %s x" % who)
+						if got != want:
+							raise failed("b4: a forwarded call by %r answered %r, not %r" % (who, got, want))
+					# EACH ASKING THE OTHER AT ONCE, sec 1837: the face forwards a
+					# client's call while the follower's tick asks the face. Each
+					# waited out the other, 3 s a time.
+					calls, stop = [], threading.Event()
+
+					def calling():
+						while not stop.is_set():
+							start = time.monotonic()
+							try:
+								said = ask(sock, "rrpc fecho again")
+							except (OSError, failed) as why:
+								said = repr(why)
+							calls.append((time.monotonic() - start, said))
+
+					callers = [threading.Thread(target=calling, daemon=True) for _ in range(4)]
+					for c in callers:
+						c.start()
+					time.sleep(0.3)
+					poke(b"B")
+					until = time.monotonic() + 60.0
+					while "ext_daemon: burst" not in open(ferr_path).read() and time.monotonic() < until:
+						time.sleep(0.1)
+					stop.set()
+					for c in callers:
+						c.join(timeout=10)
+					said = [l for l in open(ferr_path).read().splitlines() if l.startswith("ext_daemon: burst")]
+					wrong = [c for c in calls if c[1] != "ok local%20again"]
+					slow = max(c[0] for c in calls)
+					longest = int(said[0].split()[-2]) if said else -1
+					if not said or not said[0].startswith("ext_daemon: burst 100 answered") or longest > 1500 \
+					   or wrong or slow > 1.5:
+						raise failed("b4: the follower's asks: %r; %d call(s) of it, %d wrong (%r), the slowest %.1f s"
+						             % (said, len(calls), len(wrong), wrong[:1], slow))
+					print("livecheck: b4: a follower asked the face 100 times while it answered %d of the face's "
+					      "calls, neither waiting the other out" % len(calls))
 					print("livecheck: b4: a follower read the value in force from its tick and "
 					      "from a forwarded procedure, a sealed one opened by the face")
 					# A FOLLOWER'S EVENT, sec 1419: published through the face, whose

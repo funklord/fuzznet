@@ -83,7 +83,7 @@ static unsigned long pokes, ticks;
 static char poke_line[32];
 static size_t poke_line_len;
 static unsigned long late_ms;
-static int want_inproc, want_event, want_here;
+static int want_inproc, want_event, want_here, want_burst;
 static char inproc[256] = "ok none\n";
 
 static unsigned long mono_ms(void)
@@ -190,11 +190,21 @@ static void own_ready(void *ctx, int fd)
 			want_inproc = 1;
 		else if (c == 'H')
 			want_here = 1;
+		else if (c == 'B')
+			want_burst = 1;
 		else if (c == 'E')
 			want_event = 1;
 		else if (c == 'S')
 			fzn_daemon_stop();
 	}
+}
+
+static uint64_t now_ms(void)
+{
+	struct timespec t;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
 static void own_tick(void *ctx, uint64_t now)
@@ -224,6 +234,24 @@ static void own_tick(void *ctx, uint64_t now)
 			fprintf(stderr, "ext_daemon: here %s %d %.*s\n", KEYS[i], here, (int)len,
 			        (const char *)value);
 		}
+		fflush(stderr);
+	}
+	/* A HUNDRED ASKS IN ONE TICK, sec 1837, as a follower raising its alarms
+	 * makes: how many were answered and how long the longest held it. */
+	if (want_burst) {
+		uint64_t longest = 0;
+		unsigned i, answered = 0;
+
+		want_burst = 0;
+		for (i = 0; i < 100u; i++) {
+			const uint64_t began = now_ms();
+
+			answered += fzn_daemon_local("status", inproc, sizeof(inproc) - 1u) != 0u;
+			if (now_ms() - began > longest)
+				longest = now_ms() - began;
+		}
+		fprintf(stderr, "ext_daemon: burst %u answered, the longest %llu ms\n", answered,
+		        (unsigned long long)longest);
 		fflush(stderr);
 	}
 	if (want_inproc) {

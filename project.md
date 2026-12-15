@@ -91970,3 +91970,33 @@ they were written, and keeps sixteen at most whatever the rules; a running
 process's is let be.
 
 **Tests:** `rpc_test`, `logger_test` (48). Sabotage: four entries.
+
+## 1837. A follower answers the face while it asks it, 2026-12-15 {#follower-answers-while-asking}
+
+Status:  settled 2026-12-15
+Decides: follower-answers-while-asking
+
+diskcfgd, inbox 20261215T1115Z: its follower raised seven alarms from its tick,
+each `fzn_daemon_local`, which in a follower asks the face and waited up to 5 s
+for it; the face was forwarding a client's `rrpc raid` to that same follower and
+waited up to 3 s for that. Half a minute, with every client of the face waiting
+as long, and likeliest when it matters, as the event a follower publishes is
+what makes its clients call.
+
+**The follower answers the face's calls while it waits for its answer**, as
+diskcfgd proposed. *Rejected:* the face serving local requests while a call is
+forwarded. Its local verbs keep static room and a forwarded call is one of them,
+so each would have to be proved safe inside another; the follower runs one
+procedure at a time, its own, and nothing else. A procedure may so run while
+`tick` waits in `fzn_daemon_local`: it already may in a face, whose wait on a
+peer answers other hosts' calls, and `node/daemon.h` says it now. Not from inside
+a call being answered, where the face is the one waiting.
+
+**A forwarded caller's uid or gid that does not parse refuses the call.** It was
+read as 0. Only this node's own user can write that line, so it was no way in;
+but the failure opened.
+
+**Tests:** `tool/live_ext.py` b4: a follower's tick asks the face a hundred times
+while four clients call its procedure through the face. Before, calls failed and
+one took 9.3 s; now none waits. And four forwarded callers, three of them
+malformed. Sabotage: two entries, by that script alone.

@@ -34730,6 +34730,8 @@ static int face_is_own(const char *face)
 /* A LOCAL REQUEST OF THE EXTENSION'S, asked of the face by a follower
  * (sec 838): connected, sent and answered as any client is, within 5 s.
  * The reply's length with its newline, or 0. */
+static void follower_answer_until(int fd, uint64_t until);
+
 static size_t follower_ask(const char *line, size_t len, char *reply, size_t cap)
 {
 	char face[1100];
@@ -34744,8 +34746,13 @@ static size_t follower_ask(const char *line, size_t len, char *reply, size_t cap
 	err = fzn_client_send(fd, (const uint8_t *)line, verb_len,
 	                      space ? (const uint8_t *)space + 1 : NULL,
 	                      space ? len - verb_len - 1u : 0u);
-	if (err == FZN_CLIENT_OK)
-		err = fzn_client_recv(fd, (uint8_t *)reply, cap - 1u, &got, 5000u);
+	if (err == FZN_CLIENT_OK) {
+		const uint64_t until = mono_ms() + 5000u;
+
+		follower_answer_until(fd, until);
+		err = fzn_client_recv(fd, (uint8_t *)reply, cap - 1u, &got,
+		                      mono_ms() < until ? (unsigned)(until - mono_ms()) : 1u);
+	}
 	fzn_client_close(fd);
 	if (err != FZN_CLIENT_OK || !got)
 		return 0;
@@ -34980,12 +34987,18 @@ static void offer_serve(void)
 		return;
 	}
 	if (uid_len > 1u || uid_w[0] != '-') {
-		long long v;
+		long long uid, gid;
 
+		/* AN ID THAT DOES NOT PARSE is nobody's, and was read as root's
+		 * (diskcfgd, inbox 20261215T1115Z). */
+		if (!word_number(uid_w, uid_len, 0, 4294967294LL, &uid) || !word_number(gid_w, gid_len, 0, 4294967294LL, &gid)) {
+			say_to(fd, "failed\n");
+			(void)close(fd);
+			return;
+		}
 		local_caller = 1;
-		peer.uid = word_number(uid_w, uid_len, 0, 4294967295LL, &v) ? (uint32_t)v : 0u;
-		peer.primary_gid = word_number(gid_w, gid_len, 0, 4294967295LL, &v) ? (uint32_t)v
-		                                                                     : 0u;
+		peer.uid = (uint32_t)uid;
+		peer.primary_gid = (uint32_t)gid;
 		/* THE GROUP LIST IS NOT CARRIED: the face judged the caller by it. */
 		peer.groups_known = 0;
 	}
@@ -35012,6 +35025,30 @@ static void offer_serve(void)
 		(void)follow_send(fd, said, 4u + w);
 	}
 	(void)close(fd);
+}
+
+/* WHILE THE FACE IS ASKED on `fd`, its calls of this follower are answered, sec
+ * 1837: it may be waiting for one of those before it looks at the ask, and each
+ * then waited the other out, 3 s a time (diskcfgd, inbox 20261215T1115Z).
+ * Returns once `fd` has something or `until` is past. Not from inside a call
+ * being answered: the face waits on that one, and its room is in use. */
+static void follower_answer_until(int fd, uint64_t until)
+{
+	for (;;) {
+		struct pollfd p[2] = { { fd, POLLIN, 0 }, { offer_fd, POLLIN, 0 } };
+		const uint64_t now = mono_ms();
+
+		if (forward_fd >= 0 || offer_fd < 0 || now >= until)
+			return;
+		if (poll(p, 2u, (int)(until - now)) < 0 && errno != EINTR)
+			return;
+		if (p[0].revents)
+			return;
+		if (p[1].revents & POLLIN)
+			offer_serve();
+		else if (p[1].revents)
+			return;
+	}
 }
 
 /* A READ A FORWARDED PROCEDURE ASKED, sec 882: the value in force, as `get
