@@ -1732,8 +1732,8 @@ SABOTAGES = [
 	(
 		"rpc-login-audience-unchecked",
 		"local/rpc.c",
-		"\tif (n && n <= 16) return 1;\n\tfail(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
-		"\treturn 1;\n\tfail(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
+		"\tif (n && n <= 16) return 1;\n\tnode_unasked(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
+		"\treturn 1;\n\tnode_unasked(c, FZN_RPC_ERR_MALFORMED, \"what a login is for",
 		"an audience of more than one word is refused, never sent -- sec 1737",
 	),
 	(
@@ -8884,10 +8884,34 @@ SABOTAGES = [
 		"\tmemcpy(who->principal, a->principal, sizeof(who->principal));\n",
 		"whoever comes by a key has the rights of whichever name they say -- sec 1835",
 	),
-
-
-
-
+	(
+		"rings-running-left",
+		"log/logger.c",
+		"\t\tif (rings && (kill(pid, 0) == 0 || errno != ESRCH))\n\t\t\tcontinue;\n",
+		"",
+		"a running daemon's crash dump is taken from under it -- sec 1836",
+	),
+	(
+		"rings-newest-kept",
+		"log/logger.c",
+		"\t\tif (newer >= most)\n\t\t\tr.gone[i] = 1u;\n",
+		"",
+		"a dump a process, for ever: 65 in one directory after two weeks -- sec 1836",
+	),
+	(
+		"rpc-log-no-arguments",
+		"local/rpc.c",
+		"\twhile (n < arg_len && arg[n] != ' ') n++;\n\tsnprintf(c->asked",
+		"\tn = arg_len;\n\tsnprintf(c->asked",
+		"a person's password is in the log of whoever mistyped it -- sec 1836",
+	),
+	(
+		"rpc-log-says-silence",
+		"local/rpc_binary.c",
+		"\telse if (silent)\n",
+		"\telse if (0)\n",
+		"a daemon that is down reads in the log as one that said no -- sec 1836",
+	),
 	(
 		"visit-key-signs",
 		"node/visit.c",
@@ -19446,8 +19470,8 @@ SABOTAGES = [
 	(
 		"logger-retain-reads-every-segment",
 		"log/logger.c",
-		"\twhile ((e = readdir(d)) != NULL) {\n\t\tuint64_t at = segment_closed(e->d_name, program);\n",
-		"\twhile ((e = readdir(d)) != NULL && n < 1024u) {\n\t\tuint64_t at = segment_closed(e->d_name, program);\n",
+		"\twhile ((e = readdir(d)) != NULL) {\n\t\tconst pid_t pid = rings ? ring_of(e->d_name, program) : 0;\n",
+		"\twhile ((e = readdir(d)) != NULL && n < 1024u) {\n\t\tconst pid_t pid = rings ? ring_of(e->d_name, program) : 0;\n",
 		"a retention pass ranks the first 1024 segments listed, in no order, and the oldest escape it -- sec 704",
 	),
 	(

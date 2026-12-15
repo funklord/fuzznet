@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -28,10 +29,43 @@ void fzn_rpc_connect_words(const fzn_rpc_t *c, fzn_client_err_t err, char *out, 
 	(void)snprintf(out, cap, "the node at %s %s", c ? c->node_socket : "", what);
 }
 
+#ifdef FZN_FLOG_ON
+void fzn_rpc_log(const fzn_rpc_t *c, fzn_entry_level_t level, const char *fmt, ...)
+{
+	char text[sizeof(c->error) + 256u];
+	va_list ap;
+
+	if (!c || !c->log)
+		return;
+	va_start(ap, fmt);
+	(void)vsnprintf(text, sizeof(text), fmt, ap);
+	va_end(ap);
+	c->log(c->log_ctx, level, "local/rpc", text);
+}
+
+void fzn_rpc_log_failure(const fzn_rpc_t *c)
+{
+	const char *where = c->node_socket[0] ? c->node_socket : "a node reached by this program";
+	const int silent = !c->answered
+	                   && (c->error_code == FZN_RPC_ERR_SEND_FAILED || c->error_code == FZN_RPC_ERR_NO_PEER_TRANSPORT);
+
+	if (!c->asked[0])
+		fzn_rpc_log(c, FZN_ENTRY_WARNING, "a request to %s was not sent: %s (%d)", where, c->error, c->error_code);
+	else if (silent)
+		fzn_rpc_log(c, FZN_ENTRY_ERROR, "`%s` got no answer from %s: %s (%d)", c->asked, where, c->error, c->error_code);
+	else if (c->unreadable || c->error_code == FZN_RPC_ERR_MALFORMED)
+		fzn_rpc_log(c, FZN_ENTRY_WARNING, "`%s` went wrong at %s: %s (%d, %s)", c->asked, where, c->error,
+		            c->error_code, c->answered ? "answered" : "not answered");
+	else
+		fzn_rpc_log(c, FZN_ENTRY_NOTE, "`%s` was refused by %s: %s (%d)", c->asked, where, c->error, c->error_code);
+}
+#endif
+
 static int binary_fail(fzn_rpc_t *c, int code, const char *text)
 {
 	c->error_code = code;
 	snprintf(c->error, sizeof(c->error), "%s", text);
+	FZN_RPC_LOG_FAILURE(c);
 	return code;
 }
 
@@ -58,6 +92,7 @@ static int hand_on(fzn_rpc_t *c, const uint8_t *buf, size_t len, fzn_rpc_binary_
 		}
 		*first = 0;
 		c->answered = 1;
+		FZN_RPC_LOG(c, FZN_ENTRY_TRACE, "`%s` is answered a message of %zu bytes", c->asked, n);
 		each(ctx, buf + at + 2u, n);
 		at += 2u + n;
 	}
@@ -81,6 +116,11 @@ int fzn_rpc_binary(fzn_rpc_t *c, const uint8_t *msg, size_t len, fzn_rpc_binary_
 	c->error[0] = '\0';
 	c->error_code = 0;
 	c->answered = 0;
+	c->unreadable = 0;
+	c->asked[0] = '\0';
+	/* WHAT IT IS ABOUT, by its category and act: two bytes, no argument. */
+	if (msg && len)
+		(void)snprintf(c->asked, sizeof(c->asked), "binary %02x %02x", msg[0], len > 1u ? msg[1] : 0u);
 	if (!msg || !len || len > FZN_LOCAL_BINARY_MAX)
 		return binary_fail(c, FZN_RPC_ERR_MALFORMED, "a binary request out of size");
 	/* A SCRIPTED NODE: binary where it speaks binary, text where it does not. */
@@ -111,6 +151,7 @@ int fzn_rpc_binary(fzn_rpc_t *c, const uint8_t *msg, size_t len, fzn_rpc_binary_
 			return binary_fail(c, FZN_RPC_ERR_SEND_FAILED, words);
 		}
 	}
+	FZN_RPC_LOG(c, FZN_ENTRY_DEBUG, "`%s` asked of %s in %zu bytes", c->asked, c->node_socket, len);
 	head[0] = (uint8_t)(len >> 8);
 	head[1] = (uint8_t)len;
 	io[0].iov_base = head;

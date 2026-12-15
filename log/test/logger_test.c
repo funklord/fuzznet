@@ -10,6 +10,7 @@
 #include "../logger.h"
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -340,6 +341,43 @@ int main(void)
 			}
 		}
 		CHECK(left == 10u, "the ten kept of 1100 are not the newest ten");
+	}
+
+	/* ---- the flight recorders processes left: the newest sixteen at most,
+	 * fewer where a rule says so, and never a running process's */
+	{
+		fzn_retain_rule_t rules[1];
+		size_t k, removed = 0, left = 0, newest = 0;
+		int made = 1;
+		char mine[sizeof(path)];
+		const struct timespec old[2] = { { 1000, 0 }, { 1000, 0 } };
+
+		for (k = 0; k < 20u && made; k++) {
+			const struct timespec at[2] = { { (time_t)(2000u + k), 0 }, { (time_t)(2000u + k), 0 } };
+
+			/* PIDS NO KERNEL GIVES, past its highest limit. */
+			(void)snprintf(path, sizeof(path), "%s/rec.%zu.ring", dir, 900000000u + k);
+			made = write_file(path, "x\n") && utimensat(AT_FDCWD, path, at, 0) == 0;
+		}
+		(void)snprintf(mine, sizeof(mine), "%s/rec.%ld.ring", dir, (long)getpid());
+		made = made && write_file(mine, "x\n") && utimensat(AT_FDCWD, mine, old, 0) == 0;
+		CHECK(made && fzn_logger_retain_rings(dir, "rec", NULL, 0u, 3000000000u, &removed) == FZN_LOGGER_OK
+		              && removed == 4u && access(mine, F_OK) == 0,
+		      "with no rule, all but the newest sixteen and a running process's own were not removed");
+		CHECK(fzn_retain_parse("prune rec count 3", 17u, &rules[0]) == FZN_RETAIN_OK
+		              && fzn_logger_retain_rings(dir, "rec", rules, 1u, 3000000000u, &removed) == FZN_LOGGER_OK
+		              && removed == 13u,
+		      "a rule over the program's log does not reach its flight recorders");
+		for (k = 0; k < 20u; k++) {
+			(void)snprintf(path, sizeof(path), "%s/rec.%zu.ring", dir, 900000000u + k);
+			if (access(path, F_OK) == 0) {
+				left++;
+				newest += k >= 17u;
+				(void)remove(path);
+			}
+		}
+		CHECK(left == 3u && newest == 3u, "the three kept are not the newest");
+		(void)remove(mine);
 	}
 
 	/* ---- the programs logging into a directory, sec 486 */

@@ -1433,6 +1433,13 @@ static void log_round(void)
 	memcpy(all_rules, rules, n_all * sizeof(rules[0]));
 	n_rules = fzn_retain_select_here(rules, n_rules, dlog.has_host ? dlog.host : NULL,
 	                                 dlog.logger.self.machine, rules);
+	/* THE FLIGHT RECORDERS left behind, one a process: 65 stood in one
+	 * account's directory after two weeks, and nothing took them away
+	 * (fuzzypickles, inbox 20261215T0910Z). */
+	if (fzn_logger_retain_rings(dlog.logger.dir, "fuzznetd", rules, n_rules, log_now_us(), &n) != FZN_LOGGER_OK)
+		log_failures_now++, say(FZN_ENTRY_WARNING, "log", "the flight recorders left behind could not all be pruned");
+	else if (n)
+		say(FZN_ENTRY_INFO, "log", "%zu flight recorder(s) of processes gone were removed", n);
 #ifdef FZN_LOG_PACK_ON
 	/* THE FOSSIL CLASS FIRST, sec 588: a packed segment an archive rule
 	 * marks is moved before the rules over entries could take it. */

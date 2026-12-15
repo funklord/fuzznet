@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../log/entry.h"
 #include "rpc_types.h"
 #include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
 #include "../sticker/pack.h" /* fuzznet's sticker reference and manifest, which a node's stickers fill */
@@ -79,9 +80,25 @@ typedef struct fzn_rpc_call {
 	 * set and this not, a call speaks text, as its scripted node does. */
 	fzn_rpc_binary_answer_t binary_answer;
 	void *binary_ctx;
+	/* WHERE FAILURES ARE TOLD, the caller's and NULL until set: every call that
+	 * fails is an entry under `local/rpc`, with what was asked -- its verb and
+	 * subject, never what follows, which may be a password -- of which node, the
+	 * code and its words. At error where nothing answered, warning where an
+	 * answer did not parse or the request could not be made, and note where the
+	 * node said no, which is often a person asking for what is not there. Each
+	 * request is one at debug, and each binary answer at trace. A client made
+	 * by fzn_rpc_init_at tells where `through` does. */
+	void (*log)(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text);
+	void *log_ctx;
+	char asked[48]; /* its own: the request under way, for those entries */
 } fzn_rpc_t;
 
 void fzn_rpc_init(fzn_rpc_t *c);
+/* THE PROGRAM'S LOG for every client made from here on, the widgets' own among
+ * them, which no caller reaches to set one by one; NULL for none, as it is until
+ * told. A client's own `log` may be set to another after. */
+void fzn_rpc_log_to(void (*log)(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text),
+                    void *ctx);
 
 int fzn_rpc_status(fzn_rpc_t *c, fzn_rpc_status_resp_t *out);
 /* Named objects (fuzznet sec 948). `values` is the allowed words, space

@@ -3351,8 +3351,81 @@ static void test_procedure_in_binary(void)
 	}
 }
 
+/* EVERY FAILED CALL IS AN ENTRY, for whoever gave the client a log: what was
+ * asked and of whom, at a level that says which kind of no it was. */
+struct told {
+	fzn_entry_level_t level;
+	char subsystem[32], text[600];
+	unsigned n, failures;
+};
+
+static void tell(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text)
+{
+	struct told *t = ctx;
+
+	t->n++;
+	if (level > FZN_ENTRY_NOTE)
+		return;
+	t->failures++;
+	t->level = level;
+	snprintf(t->subsystem, sizeof t->subsystem, "%s", subsystem);
+	snprintf(t->text, sizeof t->text, "%s", text);
+}
+
+static int said_to_line(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply, size_t reply_cap,
+                        size_t *reply_len)
+{
+	(void)verb;
+	(void)arg;
+	(void)arg_len;
+	*reply_len = (size_t)snprintf((char *)reply, reply_cap, "%s", (const char *)ctx);
+	return FZN_RPC_OK;
+}
+
+static void test_failures_are_logged(void)
+{
+	static fzn_rpc_t told_c, there;
+	static char denied[] = "denied that is not yours", ok[] = "ok", junk[] = "perhaps";
+	struct told t;
+	fzn_rpc_at_t at;
+	const char *rest;
+	size_t rest_len;
+
+	memset(&t, 0, sizeof t);
+	fzn_rpc_log_to(tell, &t);
+	fzn_rpc_init(&told_c);
+	fzn_rpc_log_to(NULL, NULL);
+	told_c.answer = said_to_line;
+	told_c.answer_ctx = denied;
+	(void)fzn_rpc_login_password(&told_c, "login:al", "horse");
+	CHECK(t.failures == 1 && t.level == FZN_ENTRY_NOTE && !strcmp(t.subsystem, "local/rpc")
+	              && strstr(t.text, "`set login-password`") && strstr(t.text, "that is not yours"),
+	      "a refusal is not told, or not what of");
+	CHECK(!strstr(t.text, "horse") && !strstr(t.text, "login:al"), "what followed the subject is in the log");
+	told_c.answer_ctx = ok;
+	t.failures = 0;
+	CHECK(fzn_rpc_login_password(&told_c, "login:al", "horse") == FZN_RPC_OK && t.failures == 0 && t.n == 3,
+	      "a call that worked is told as a failure, or not at debug");
+	told_c.answer_ctx = junk;
+	(void)fzn_rpc_node(&told_c, "get", "identity", 8, &rest, &rest_len);
+	CHECK(t.failures == 1 && t.level == FZN_ENTRY_WARNING, "an answer that does not parse is told as a refusal");
+	told_c.answer = NULL;
+	(void)fzn_rpc_node(&told_c, "get", "identity", 8, &rest, &rest_len);
+	CHECK(t.failures == 2 && t.level == FZN_ENTRY_ERROR && strstr(t.text, "got no answer"),
+	      "nothing answering is not told as an error");
+	(void)fzn_rpc_login_list(&told_c, "two words", NULL, 0, &rest_len);
+	CHECK(t.failures == 3 && t.level == FZN_ENTRY_WARNING && strstr(t.text, "was not sent"),
+	      "a request never made is told as one that failed there");
+	CHECK(fzn_rpc_init_at(&there, &at, &told_c, "1111111111111111111111111111111111111111111111111111111111111111")
+	              == FZN_RPC_OK && there.log == tell && there.log_ctx == &t,
+	      "a client of another machine tells nobody");
+	fzn_rpc_init(&told_c);
+	CHECK(!told_c.log, "a client tells a log nobody gave it");
+}
+
 int main(void)
 {
+	test_failures_are_logged();
 	test_capabilities_in_binary();
 	test_forks_in_binary();
 	test_clocks_in_binary();

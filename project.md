@@ -91939,3 +91939,34 @@ listed among those who may come in, and is taken away there.
 refused. Sabotage: 29 entries; that a key is judged again whole at each line, and not by
 its row, has none, since no test holds a visit across a revocation.
 
+
+## 1836. A client's failed calls are in its log, 2026-12-15 {#client-failures-logged}
+
+Status:  settled 2026-12-15
+Decides: client-failures-logged
+
+fuzzypickles, inbox 20261215T0910Z: its terminal alone reports a failed call in
+189 places, and none of it reached a log. All of them end in one place here, so
+that is where the entry is.
+
+- **The log is the caller's** (`fzn_rpc_t.log`), NULL until given, as a library
+  never chooses where its log goes. `fzn_rpc_log_to` gives every client made
+  afterwards the program's, the widgets' own among them, which nobody reaches to
+  set one by one.
+- **What was asked, of whom, the code and the words**, under `local/rpc`: the
+  verb and its subject and nothing after them, since the next word may be a
+  password. The level says which kind of no: error where nothing answered, note
+  where the node refused, since that is often a person asking for what is not
+  there, and warning where an answer did not parse or the request never went.
+- **Debug for each request and its answer's length, trace for each binary
+  message**, so turning on debug does not bury the failures.
+- A refusal made before asking -- a filter out of shape, an audience of two
+  words -- said `answered` from the call before; it says nothing was asked now.
+
+**A flight recorder went on for ever**: one `PROGRAM.PID.ring` for each process
+that logged an error, 65 after two weeks, as the retention pass took only
+segments. `fzn_logger_retain_rings` applies the program's rules to them by when
+they were written, and keeps sixteen at most whatever the rules; a running
+process's is let be.
+
+**Tests:** `rpc_test`, `logger_test` (48). Sabotage: four entries.

@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pwd.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -436,9 +437,27 @@ fzn_logger_err_t fzn_logger_programs(const char *dir, char (*out)[FZN_ENTRY_WORD
 	return FZN_LOGGER_OK;
 }
 
-fzn_logger_err_t fzn_logger_retain(const char *dir, const char *program,
-                                   const fzn_retain_rule_t *rules, size_t n_rules,
-                                   uint64_t now_us, size_t *removed)
+/* `PROGRAM.PID.ring`: the pid, or 0. */
+static pid_t ring_of(const char *name, const char *program)
+{
+	const size_t plen = strlen(program);
+	const char *t = name + plen + 1u;
+	char *end;
+	long pid;
+
+	if (strncmp(name, program, plen) != 0 || name[plen] != '.' || *t < '1' || *t > '9')
+		return 0;
+	errno = 0;
+	pid = strtol(t, &end, 10);
+	return errno || strcmp(end, ".ring") != 0 || (long)(pid_t)pid != pid ? 0 : (pid_t)pid;
+}
+
+/* THE RULES OVER ONE KIND of a program's files: its closed segments, or the
+ * flight recorders its processes left, of which the newest `most` at most are
+ * kept whatever the rules say. */
+static fzn_logger_err_t retain_files(const char *dir, const char *program, int rings, size_t most,
+                                     const fzn_retain_rule_t *rules, size_t n_rules, uint64_t now_us,
+                                     size_t *removed)
 {
 	struct retaining r = { NULL, NULL, NULL, 0 };
 	char path[FZN_LOGGER_PATH_MAX];
@@ -454,15 +473,21 @@ fzn_logger_err_t fzn_logger_retain(const char *dir, const char *program,
 	if (!d)
 		return FZN_LOGGER_ERR_FILE;
 	while ((e = readdir(d)) != NULL) {
-		uint64_t at = segment_closed(e->d_name, program);
+		const pid_t pid = rings ? ring_of(e->d_name, program) : 0;
+		uint64_t at = rings ? (uint64_t)(pid > 0) : segment_closed(e->d_name, program);
 		struct stat st;
 		int k;
 
 		if (at == 0u || strlen(e->d_name) >= sizeof(r.names[0]))
 			continue;
+		/* A PROCESS STILL THERE writes its own again. */
+		if (rings && (kill(pid, 0) == 0 || errno != ESRCH))
+			continue;
 		k = snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
 		if (k <= 0 || (size_t)k >= sizeof(path) || stat(path, &st) != 0)
 			continue;
+		if (rings)
+			at = st.st_mtime > 0 ? (uint64_t)st.st_mtime * 1000000u : 1u;
 		if (!retaining_room(&r, n + 1u)) {
 			err = FZN_LOGGER_ERR_FILE;
 			break;
@@ -473,9 +498,20 @@ fzn_logger_err_t fzn_logger_retain(const char *dir, const char *program,
 		n++;
 	}
 	(void)closedir(d);
-	if (err == FZN_LOGGER_OK && n && fzn_retain_plan(program, r.segs, n, rules, n_rules, now_us,
-	                                                 r.gone) != FZN_RETAIN_OK)
+	if (n)
+		memset(r.gone, 0, n * sizeof(*r.gone));
+	if (err == FZN_LOGGER_OK && n && (n_rules || !rings)
+	    && fzn_retain_plan(program, r.segs, n, rules, n_rules, now_us, r.gone) != FZN_RETAIN_OK)
 		err = FZN_LOGGER_ERR_MALFORMED;
+	for (i = 0; rings && err == FZN_LOGGER_OK && i < n; i++) {
+		size_t k, newer = 0;
+
+		for (k = 0; k < n; k++)
+			newer += r.segs[k].closed_us > r.segs[i].closed_us
+			         || (r.segs[k].closed_us == r.segs[i].closed_us && k < i);
+		if (newer >= most)
+			r.gone[i] = 1u;
+	}
 	for (i = 0; err == FZN_LOGGER_OK && i < n; i++) {
 		if (!r.gone[i])
 			continue;
@@ -491,4 +527,18 @@ fzn_logger_err_t fzn_logger_retain(const char *dir, const char *program,
 	free(r.segs);
 	free(r.gone);
 	return err;
+}
+
+fzn_logger_err_t fzn_logger_retain(const char *dir, const char *program,
+                                   const fzn_retain_rule_t *rules, size_t n_rules,
+                                   uint64_t now_us, size_t *removed)
+{
+	return retain_files(dir, program, 0, 0u, rules, n_rules, now_us, removed);
+}
+
+fzn_logger_err_t fzn_logger_retain_rings(const char *dir, const char *program,
+                                         const fzn_retain_rule_t *rules, size_t n_rules,
+                                         uint64_t now_us, size_t *removed)
+{
+	return retain_files(dir, program, 1, FZN_LOGGER_RINGS_KEPT, rules, n_rules, now_us, removed);
 }

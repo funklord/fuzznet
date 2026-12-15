@@ -116,6 +116,15 @@ fzn_logger_err_t fzn_logger_retain(const char *dir, const char *program,
                                    const fzn_retain_rule_t *rules, size_t n_rules,
                                    uint64_t now_us, size_t *removed);
 
+/* AND THE FLIGHT RECORDERS its processes left, `PROGRAM.PID.ring`, one a
+ * process that crashed or logged an error: the same rules, each aged by when it
+ * was last written, and never more than the newest FZN_LOGGER_RINGS_KEPT,
+ * rules or none. One of a process still running is let be. */
+#define FZN_LOGGER_RINGS_KEPT 16u
+fzn_logger_err_t fzn_logger_retain_rings(const char *dir, const char *program,
+                                         const fzn_retain_rule_t *rules, size_t n_rules,
+                                         uint64_t now_us, size_t *removed);
+
 /* THE PROGRAMS LOGGING INTO A DIRECTORY, sec 486: each program with a file
  * in `dir` -- a current `PROGRAM.log`, or a closed `PROGRAM.TIME.PID.log`,
  * packed or not -- once, in byte order, at most `max` of them. Other files

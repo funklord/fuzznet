@@ -65,11 +65,25 @@
 _Static_assert(sizeof(((fzn_rpc_t *)0)->resp) >= FZN_REPLY_MAX + 1u,
                "a call's buffer must hold fuzznetd's longest reply");
 
-void fzn_rpc_init(fzn_rpc_t *c) { memset(c, 0, sizeof(*c)); }
+static void (*program_log)(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text);
+static void *program_log_ctx;
+
+void fzn_rpc_log_to(void (*log)(void *ctx, fzn_entry_level_t level, const char *subsystem, const char *text),
+                    void *ctx) {
+	program_log = log;
+	program_log_ctx = ctx;
+}
+
+void fzn_rpc_init(fzn_rpc_t *c) {
+	memset(c, 0, sizeof(*c));
+	c->log = program_log;
+	c->log_ctx = program_log_ctx;
+}
 
 static int fail(fzn_rpc_t *c, int code, const char *text) {
 	c->error_code = code ? code : FZN_RPC_ERR_MALFORMED;
 	snprintf(c->error, sizeof(c->error), "%s", text);
+	FZN_RPC_LOG_FAILURE(c);
 	return c->error_code;
 }
 
@@ -128,11 +142,13 @@ static int unreadable(fzn_rpc_t *c) {
 static int node_unasked(fzn_rpc_t *c, int code, const char *text) {
 	c->answered = 0;
 	c->unreadable = 0;
+	c->asked[0] = '\0';
 	return fail(c, code, text);
 }
 
 static int encode_failed(fzn_rpc_t *c) {
 	c->answered = 0;
+	c->asked[0] = '\0';
 	return fail(c, FZN_RPC_ERR_MALFORMED, "the request could not be built -- a name too long?");
 }
 
@@ -6026,7 +6042,7 @@ int fzn_rpc_music_list(fzn_rpc_t *c, fzn_rpc_music_list_t *out) {
 int fzn_rpc_music_one(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], fzn_rpc_music_list_t *out) {
 	uint8_t ask[2 + FZN_RPC_BLOB_HASH_LEN] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_MUSIC_FILE };
 	out->count = 0;
-	if (!root) return fail(c, FZN_RPC_ERR_MALFORMED, "no file named");
+	if (!root) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no file named");
 	memcpy(ask + 2, root, FZN_RPC_BLOB_HASH_LEN);
 	return media_ask(c, ask, sizeof ask, out, NULL);
 }
@@ -6055,7 +6071,7 @@ int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t 
 	size_t rest_len = 0, at = 0, said_from = 0;
 	uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN] = NULL;
 	size_t cap = 0;
-	if (!total || !next || !each) return fail(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the groups to");
+	if (!total || !next || !each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the groups to");
 	*total = 0;
 	*next = from;
 	const int an = snprintf(arg, sizeof arg, "duplicates %zu", from);
@@ -6114,7 +6130,7 @@ int fzn_rpc_library_duplicates(fzn_rpc_t *c, size_t from, size_t *total, size_t 
 int fzn_rpc_library_duplicates_said(fzn_rpc_t *c, fzn_rpc_duplicates_said_t *out) {
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, bytes = 0;
-	if (!out) return fail(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the answer");
+	if (!out) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the answer");
 	memset(out, 0, sizeof *out);
 	const int rc = fzn_rpc_node(c, "get", "duplicates", 10, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
@@ -6131,7 +6147,7 @@ int fzn_rpc_library_duplicate_copies(fzn_rpc_t *c, size_t from, size_t *total, s
 	char arg[48];
 	const char *rest = NULL;
 	size_t rest_len = 0, at = 0, said_from = 0;
-	if (!total || !next || !each) return fail(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the copies to");
+	if (!total || !next || !each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the copies to");
 	*total = 0;
 	*next = from;
 	const int an = snprintf(arg, sizeof arg, "duplicates copies %zu", from);
@@ -6184,7 +6200,7 @@ int fzn_rpc_library_duplicate_keep(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB
 	char arg[128], hex[2 * FZN_RPC_BLOB_HASH_LEN + 1];
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	if (!root || kept < 0 || kept > 2) return fail(c, FZN_RPC_ERR_MALFORMED, "no copy, or no such word");
+	if (!root || kept < 0 || kept > 2) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no copy, or no such word");
 	for (size_t i = 0; i < FZN_RPC_BLOB_HASH_LEN; i++) snprintf(hex + 2 * i, 3, "%02x", root[i]);
 	const int n = kept ? snprintf(arg, sizeof arg, "duplicates kept %s %s", hex, kept == 2 ? "only" : "this")
 	                   : snprintf(arg, sizeof arg, "duplicates kept %s", hex);
@@ -6198,7 +6214,7 @@ int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
 	size_t rest_len = 0, esc_len = 0;
 	int n;
 	if (!root || !name || !name[0] || strlen(name) > 16 || (value && !value_len))
-		return fail(c, FZN_RPC_ERR_MALFORMED, "no file, no name, or an empty word");
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no file, no name, or an empty word");
 	for (size_t i = 0; i < FZN_RPC_BLOB_HASH_LEN; i++) snprintf(hex + 2 * i, 3, "%02x", root[i]);
 	if (value && !(esc_len = node_escape(value, value_len, esc, sizeof esc))) return encode_failed(c);
 	n = value ? snprintf(arg, sizeof arg, "tag %s %s %.*s", hex, name, (int)esc_len, esc)
@@ -6213,7 +6229,7 @@ int fzn_rpc_jobs(fzn_rpc_t *c, const uint8_t host[32], fzn_rpc_job_fn each, void
 	size_t rest_len = 0, len = 0;
 	static uint8_t text[8192];
 	int n = snprintf(arg, sizeof arg, "jobs");
-	if (!each) return fail(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the jobs to");
+	if (!each) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nothing to hand the jobs to");
 	if (host) {
 		n += snprintf(arg + n, sizeof arg - (size_t)n, " at ");
 		for (size_t i = 0; i < 32; i++) n += snprintf(arg + n, sizeof arg - (size_t)n, "%02x", host[i]);
@@ -6283,7 +6299,7 @@ static int trumped_group(void *ctx, const char *how, const uint8_t (*roots)[FZN_
 int fzn_rpc_library_trumped(fzn_rpc_t *c, uint8_t (**roots)[FZN_RPC_BLOB_HASH_LEN], size_t *n) {
 	struct trumped_read t = { NULL, 0, 0, 0 };
 	size_t from = 0, total = 0;
-	if (!roots || !n) return fail(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the copies");
+	if (!roots || !n) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the copies");
 	*roots = NULL;
 	*n = 0;
 	do {
@@ -12834,6 +12850,14 @@ int fzn_rpc_node_reply(fzn_rpc_t *c, const char *reply, size_t len, const char *
 	return fail(c, code, text);
 }
 
+/* WHAT IS UNDER WAY, for an entry: the verb and its subject, the words after
+ * them left out, since one of them may be a password. */
+static void asked_of(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len) {
+	size_t n = 0;
+	while (n < arg_len && arg[n] != ' ') n++;
+	snprintf(c->asked, sizeof c->asked, "%s%s%.*s", verb, n ? " " : "", (int)(n < 40 ? n : 40), n ? arg : "");
+}
+
 int fzn_rpc_node(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len,
                   const char **rest, size_t *rest_len) {
 	c->error[0] = '\0';
@@ -12841,6 +12865,7 @@ int fzn_rpc_node(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len
 	c->answered = 0;
 	c->unreadable = 0;
 	c->held = 0;
+	asked_of(c, verb, arg, arg ? arg_len : 0);
 	*rest = NULL;
 	*rest_len = 0;
 	if (c->answer) {
@@ -12849,6 +12874,7 @@ int fzn_rpc_node(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len
 		                         sizeof(c->resp) - 1u, &len);
 		if (rc != FZN_RPC_OK) return fail(c, rc, "that was not answered");
 		c->resp[len] = '\0';
+		FZN_RPC_LOG(c, FZN_ENTRY_DEBUG, "`%s` answered in %zu bytes", c->asked, len);
 		return fzn_rpc_node_reply(c, (const char *)c->resp, len, rest, rest_len);
 	}
 	if (!c->node_socket[0]) return fail(c, FZN_RPC_ERR_NO_PEER_TRANSPORT, "no node is set for this node");
@@ -12885,6 +12911,7 @@ int fzn_rpc_node(fzn_rpc_t *c, const char *verb, const char *arg, size_t arg_len
 		            text);
 	}
 	c->resp[got] = '\0';
+	FZN_RPC_LOG(c, FZN_ENTRY_DEBUG, "`%s` answered by %s in %zu bytes", c->asked, c->node_socket, got);
 	return fzn_rpc_node_reply(c, (const char *)c->resp, got, rest, rest_len);
 }
 
@@ -13787,9 +13814,9 @@ static int search_ask_write(fzn_rpc_t *c, uint8_t op, const char *with, const ch
 	if (where && *where
 	    && !fzn_search_filter_line_parts(where, strlen(where), filter, sizeof filter, &filter_len, exclude,
 	                                     sizeof exclude, &exclude_len))
-		return fail(c, FZN_RPC_ERR_MALFORMED, "not a filter: where DIM=VALUE, not DIM=VALUE");
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "not a filter: where DIM=VALUE, not DIM=VALUE");
 	if (exclude_len && !w_len)
-		return fail(c, FZN_RPC_ERR_MALFORMED, "a filter of `not` terms alone needs words to take from");
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a filter of `not` terms alone needs words to take from");
 	if (fzn_search_local_ask_build(ask, sizeof ask, (const uint8_t *)w, (uint32_t)w_len, NULL, 0, 0, 0, 20,
 	                               after ? 1 : 0, after ? after->score : 0, after ? after->time_ms : 0,
 	                               after ? (const uint8_t *)after->store : NULL,
@@ -14021,7 +14048,7 @@ int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_
 	    || fzn_rrpc_local_call_build(body, sizeof body, (const uint8_t *)name, (uint32_t)strlen(name), args,
 	                                 (uint32_t)args_len, &body_len) != SITU_OK
 	    || fzn_rrpc_local_message_build_call(req, sizeof req, (uint8_t)FZN_CMD_RRPC, body, body_len, &n) != SITU_OK)
-		return fail(c, FZN_RPC_ERR_MALFORMED, "a procedure's name is 1 to 32 of a-z and 0-9, its arguments "
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a procedure's name is 1 to 32 of a-z and 0-9, its arguments "
 		                                      "what one local message holds");
 	memset(&a, 0, sizeof a);
 	a.out = out;
@@ -14058,7 +14085,7 @@ static int login_audience_ok(fzn_rpc_t *c, const char *audience) {
 		      audience[i] == '-'))
 			n = 0;
 	if (n && n <= 16) return 1;
-	fail(c, FZN_RPC_ERR_MALFORMED, "what a login is for is one word of a-z, 0-9 and -, at most 16");
+	node_unasked(c, FZN_RPC_ERR_MALFORMED, "what a login is for is one word of a-z, 0-9 and -, at most 16");
 	return 0;
 }
 int fzn_rpc_login_list(fzn_rpc_t *c, const char *audience, fzn_rpc_login_t *rows, size_t cap,
@@ -14834,6 +14861,8 @@ int fzn_rpc_init_at(fzn_rpc_t *c, fzn_rpc_at_t *at, fzn_rpc_t *through, const ch
 	memcpy(at->host, host, sizeof at->host);
 	c->answer = at_answer;
 	c->answer_ctx = at;
+	c->log = through->log;
+	c->log_ctx = through->log_ctx;
 	return FZN_RPC_OK;
 }
 

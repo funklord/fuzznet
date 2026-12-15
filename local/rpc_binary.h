@@ -32,4 +32,21 @@ int fzn_rpc_binary(fzn_rpc_t *c, const uint8_t *msg, size_t len, fzn_rpc_binary_
  * answers there", or why else not. */
 void fzn_rpc_connect_words(const fzn_rpc_t *c, fzn_client_err_t err, char *out, size_t cap);
 
+/* ONE ENTRY into `c->log`, where it has one; and the failure just noted in `c`,
+ * as rpc.h says of it. Compiled to nothing without FZN_FLOG_ON, as every entry
+ * of this tree is. */
+#ifdef FZN_FLOG_ON
+void fzn_rpc_log(const fzn_rpc_t *c, fzn_entry_level_t level, const char *fmt, ...)
+#if defined(__GNUC__)
+        __attribute__((format(printf, 3, 4)))
+#endif
+        ;
+void fzn_rpc_log_failure(const fzn_rpc_t *c);
+#define FZN_RPC_LOG(...) fzn_rpc_log(__VA_ARGS__)
+#define FZN_RPC_LOG_FAILURE(c) fzn_rpc_log_failure(c)
+#else
+#define FZN_RPC_LOG(...) ((void)0)
+#define FZN_RPC_LOG_FAILURE(c) ((void)0)
+#endif
+
 #endif /* FZN_LOCAL_RPC_BINARY_H */
