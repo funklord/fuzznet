@@ -152,7 +152,10 @@ def main(argv):
 				raise failed("a: typing was not said")
 			took = until("a: C never listed A typing", lambda: typing(socks["c"]) == [a], TYPING_S)
 			print("livecheck: a: C lists A typing %.1f s after A said so" % took)
-			until("a: B never listed A typing", lambda: typing(socks["b"]) == [a], TYPING_S)
+			try:
+				until("a: B never listed A typing", lambda: typing(socks["b"]) == [a], TYPING_S)
+			except failed as e:
+				raise failed("%s; B's list is %r" % (e, ask(socks["b"], "list typing @chat")))
 			if typing(socks["a"]) != []:
 				raise failed("a: A's own list named A")
 			want = "event typing %s" % group
@@ -212,6 +215,12 @@ def main(argv):
 			print("livecheck: f: a group past the bound answers ok large")
 		except failed as e:
 			print("livecheck: FAILED: %s" % e, file=sys.stderr)
+			# WHO ASKED WHOM, AND WHO ANSWERED: the failure is one run in
+			# several, so it says enough to chase.
+			for who in sorted(started):
+				lines = [l.rstrip()[:230] for l in started[who].log().splitlines()
+				         if re.search(r"node/groups|node/round|did not answer|a round|contact pass", l)]
+				print("livecheck: --- %s\n%s" % (who, "\n".join(lines[-45:])), file=sys.stderr)
 			return 1
 		finally:
 			for d in started.values():

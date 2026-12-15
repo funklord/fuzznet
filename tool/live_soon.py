@@ -14,6 +14,10 @@ B approves, and both are let finish the rounds that brings.
     c  B says a line, and A reads it within LINE_S: sealed as it was written
        and asked for at once, A's round started by B's lines asking it
     d  A says one back, and B reads it as soon
+    e  they go on talking, TURNS lines in turn, each said once the one before
+       was read: every one is read within TURN_S, the last as the first. A
+       host's extra rounds are so many a minute, and once spent the next line
+       waited for the timed round, up to a minute
 
 Fuzzypickles' scenarios, given two minutes, failed where a joining took
 three rounds and a line two (inbox 2026-11-10). Against a daemon that starts
@@ -39,12 +43,15 @@ from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 420.0
+live_trim.DEADLINE = time.monotonic() + 780.0
 
 # A TIMED ROUND IS 60 s: each wait is well inside one, so a pass shows a
 # follow-up round did the work.
 JOIN_S = 40.0
 LINE_S = 30.0
+# A CONVERSATION: more lines than one host has rounds to spend at once.
+TURNS = 18
+TURN_S = 25.0
 # A CONTACT'S LINE, tighter: one waiting out a timed round waits some 40 s.
 CONTACT_S = 12.0
 # HOW LONG A IS GIVEN TO HOLD B'S HOST, its contact passes' work.
@@ -133,6 +140,21 @@ def main(argv):
 			took = until("d: B never read A's line",
 			             lambda: "from_a" in ask(socks["b"], "list message @soon"), LINE_S)
 			print("livecheck: d: B read A's line in %.1f s" % took)
+
+			# e: A CONVERSATION.
+			waits = []
+			for i in range(TURNS):
+				who, other = ("b", "a") if i % 2 == 0 else ("a", "b")
+				expect(socks[who], who, "add message @soon out %032x turn_%d_" % (0xe000 + i, i), "ok")
+				try:
+					waits.append(until("", lambda: "turn_%d_" % i in ask(socks[other], "list message @soon 0"), 90.0))
+				except failed:
+					raise failed("e: line %d was never read; the ones before took %s s"
+					             % (i, " ".join("%.0f" % w for w in waits)))
+			if max(waits) > TURN_S:
+				raise failed("e: a line waited %.0f s; the lines took %s s"
+				             % (max(waits), " ".join("%.0f" % w for w in waits)))
+			print("livecheck: e: %d lines in turn, each read in %.1f to %.1f s" % (TURNS, min(waits), max(waits)))
 		except failed as e:
 			print("livecheck: FAILED: %s" % e, file=sys.stderr)
 			return 1

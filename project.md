@@ -91180,13 +91180,10 @@ the seen table is; `peer_heard_ms` reads it. Measured on hull:
 `HULL_HOSTUP_CLIENT=1 hull_hostup.py`, the target with no socket -- the
 holder never heard it after its wake before (the run stuck at phase 2);
 now it passes, woken by LAN in 9 s. In `livecheck-hull`.
-- **Open, found on the way: `live_group_typing` phase d is intermittent**
-  -- "C never read A's line within 30 s". At HEAD before this change it
-  failed 1 run in 5; with it, 3 in 6. The fault is older than the change;
-  whether the change makes it likelier is not settled by so few runs, and
-  why a line sometimes does not arrive is not yet looked into.
-  fuzzypickles' own two-node typing test passed 5 of 5 at 3b391cc1, load
-  about 30 (their inbox 20261214T0221Z): one more data point, no verdict.
+- **Found on the way and closed since** (sec 1832): `live_group_typing`
+  phase d, "C never read A's line within 30 s", failed 1 run in 5 before
+  this change and 3 in 6 with it. A line waited out the timed round once
+  news had spent its six.
 
 **Hostup end to end on hull** (sec 1815), with hull 0.90-010's
 `(wake lan rtc)`: `tool/hull_hostup.py`, in `livecheck-hull`, boots a holder
@@ -91669,3 +91666,36 @@ marked; a machine's programs are gathered before one is marked.
   the same on each device, is sec 403's deferred re-founding.
 - **A root key apart from its device's** (`--new-root`) is marked by its own
   key; nothing says which machine held it (sec 1829's bound root key).
+
+## 1832. A group conversation waited a minute every few lines, 2026-12-15 {#news-bore}
+
+Status:  settled 2026-12-15
+Decides: news-bore
+
+News starts a round (sec 1004), at most six between timed ones, so that a
+peer staying ahead with what this host refuses costs a handful a minute and
+no more. The six counted every such round, one that carried a line as much
+as one that came back with nothing. **Measured, two hosts writing in turn,
+each line said once the one before was read:** 3 3 60 3 3 3 3 3 3 60 3 3 3 3
+3 3 60 3 s. Every seventh line or so waited out the timed round.
+
+A round that bore something is none of the six now (`news_bore`): a line of
+this host's sealed as it was written, or a member's newly filed here, gives
+them back. Both end by themselves -- a person writes so fast, and a line is
+filed once -- and the 3 s between rounds bounds them meanwhile, as it alone
+bounds a typing word's (sec 1796). A refused line files nothing, so the peer
+the six are for is bounded as before. *Rejected:* giving one back every ten
+seconds instead, which holds the same six a minute and makes every line of a
+conversation wait ten.
+
+**After:** the same 18 lines in 2.5 to 3.3 s each, `live_soon` phase e, which
+the old daemon fails at 60 s. `live_group_typing` phase d, the line that
+"never came within 30 s" in 3 runs of 6 (sec 1826), has come in 2.8 to 3.5 s
+in each of 34 runs since.
+
+**Still open there:** its phase a failed in 2 of those 36 runs, B never
+listing A typing though C did within a second, and every round of all three
+answered. A word let go was let go in silence, so which check refused it is
+not known; it says why at debug now, and the test prints the hosts' rounds
+where it fails. A window says the word again every 10 s, so what a person
+loses is a few seconds of "is typing".

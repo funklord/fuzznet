@@ -4319,6 +4319,17 @@ static int typing_round_due;
 #define SEALED_SOON 4
 static int sealed_due;
 static unsigned news_followups;
+
+/* A FOLLOW-UP THAT BROUGHT SOMETHING is none of the six: a line this user
+ * just wrote, or one of a member's newly filed here. They bound a peer that
+ * stays ahead with what this host refuses, round after round for nothing --
+ * and counted against a conversation as well, so that some six lines into
+ * one the next waited out the timed round, a minute (sec 1832). What is
+ * written or filed ends by itself, and the gap bounds it meanwhile. */
+static void news_bore(void)
+{
+	news_followups = 0;
+}
 /* PAIRED AT THIS ROUND'S START, sec 1353: its grants step pushes as for a
  * pairing of its own. */
 static size_t paired_at_start;
@@ -18360,17 +18371,34 @@ static int group_typing_hear(const fzn_group_t *g, const uint8_t *word)
 	static fzn_group_line_t line;
 	uint8_t secret[FZN_GROUP_SECRET_LEN];
 	int changed = 0, taken;
+	const char *why = NULL;
 
-	if (g->n_members > group_typing_members_max()
-	    || fzn_group_line_peek(word, FZN_GROUP_TYPING_WORD_LEN, &line) != FZN_GROUP_LINE_OK
-	    || memcmp(line.group, g->id, FZN_GROUP_ID_LEN) != 0 || line.epoch != g->epoch
-	    || !epoch_secret(g, g->epoch, secret)
-	    || fzn_group_line_open(word, FZN_GROUP_TYPING_WORD_LEN, secret, contact_hash_ops, contact_aead_ops,
-	                           &line)
-	               != FZN_GROUP_LINE_OK
-	    || fzn_group_line_admit(g, &line) != FZN_GROUP_LINE_OK)
-		return 0;
+	/* A WORD LET GO SAYS WHY (as sec 1801's do): let go in silence, one
+	 * never shown on a member's screen left nothing to tell a word that did
+	 * not come from one that was refused. */
+	memset(&line, 0, sizeof(line));
+	if (g->n_members > group_typing_members_max())
+		why = "the group is larger than typing is told to";
+	else if (fzn_group_line_peek(word, FZN_GROUP_TYPING_WORD_LEN, &line) != FZN_GROUP_LINE_OK
+	         || memcmp(line.group, g->id, FZN_GROUP_ID_LEN) != 0)
+		why = "it is no word of this group";
+	else if (line.epoch != g->epoch)
+		why = "it is of another epoch than the group's here";
+	else if (!epoch_secret(g, g->epoch, secret))
+		why = "the epoch's secret is not held here yet";
+	else if (fzn_group_line_open(word, FZN_GROUP_TYPING_WORD_LEN, secret, contact_hash_ops, contact_aead_ops,
+	                             &line)
+	         != FZN_GROUP_LINE_OK)
+		why = "it does not open under the epoch's secret";
+	else if (fzn_group_line_admit(g, &line) != FZN_GROUP_LINE_OK)
+		why = "its host is not listed for its sender";
 	memset(secret, 0, sizeof(secret));
+	if (why) {
+		say(FZN_ENTRY_DEBUG, "node/groups",
+		    "a typing word of group %02x%02x%02x%02x let go: %s (its epoch %u, the group's %u)", g->id[0], g->id[1],
+		    g->id[2], g->id[3], why, line.epoch, g->epoch);
+		return 0;
+	}
 	taken = fzn_group_typing_take(&group_typing, &line, word, wall_ms(), &changed);
 	if (changed)
 		group_typing_told(NULL, line.group, line.sender);
@@ -19050,6 +19078,7 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 
 		hex_of(g->id, FZN_GROUP_ID_LEN, hex);
 		publish("message", hex);
+		news_bore();
 	}
 	return filed;
 }
@@ -19596,6 +19625,7 @@ static void group_seal_written(void)
 		say(FZN_ENTRY_DEBUG, "node/groups", "%zu line(s) of this host's sealed as written",
 		    sealed);
 		news_round_due = 1;
+		news_bore();
 	}
 }
 

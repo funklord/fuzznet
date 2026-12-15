@@ -8982,7 +8982,7 @@ else
 	@# AND WITH EVERY IDLE TABLE FREED AT ONCE (sec 1828): each phase runs on
 	@# group copies given back and taken again, and phase i sees it said.
 	@FZN_TUNE_SCRATCH_IDLE_MS=1 timeout 700 python3 tool/live_groups.py $(BUILD_DIR)/faults/fuzznetd
-	@$(if $(GROUPS_ON),timeout 450 python3 tool/live_soon.py $(FUZZNETD),echo \
+	@$(if $(GROUPS_ON),timeout 800 python3 tool/live_soon.py $(FUZZNETD),echo \
 	  "livecheck: news soon SKIPPED -- this build has no groups")
 	@$(if $(GROUPS_ON),timeout 200 python3 tool/live_name_cells.py $(FUZZNETD),echo \
 	  "livecheck: name cells SKIPPED -- this build has no groups")
