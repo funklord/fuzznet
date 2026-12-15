@@ -172,6 +172,14 @@ registry node {
 		"which hosts of the estate may call this procedure here: member, admin, root, host:HEX or none, apart by spaces";
 	"remote/permit" : text [min_size = 1, max_size = 256, scope = host]
 		"the same, for every procedure with no rule of its own; member when unset";
+	"visit/audience" : text [min_size = 1, max_size = 16, scope = host, display = sensitive]
+		"whose logins may visit this host: an audience of `set login`, as its own word where this host alone is meant; unset, nobody who is not one of your devices is answered";
+	"visit/admin" : text [min_size = 3, max_size = 256, scope = host, display = sensitive]
+		"which visitors may do all this host's own user may, as login:alice, apart by spaces; unset, none";
+	"visit/permit/" : text [min_size = 5, max_size = 256, scope = host, display = sensitive]
+		"which visitors may read (r) or change (rw) a verb's subject on this host: login:alice=rw, or any=r for everybody let in";
+	"visit/idle" : duration [min = 60, max = 43200, default = "15m", scope = host]
+		"how long a visit lasts with nothing asked; twelve hours end one whatever is asked";
 	"preset/chosen" : text [min_size = 1, max_size = 32, scope = host, display = advanced]
 		"the profile this host's user chose, by `set preset`";
 	"preset/applied" : text [min_size = 1, max_size = 64, scope = host, display = advanced]

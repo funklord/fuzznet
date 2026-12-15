@@ -2,6 +2,7 @@
 
 #include "permit.h"
 
+#include "../hex/hex.h"
 #include "../wire/generated/permit.h"
 
 #include <grp.h>
@@ -526,4 +527,115 @@ int fzn_node_remote_permit_allows(const uint8_t *value, size_t len,
 		at += n + 1u;
 	}
 	return 0;
+}
+
+/* ---- a visitor's grants, sec 1835 ---- */
+
+/* A PRINCIPAL AS A WORD, `n` bytes with %XX for what a word cannot hold: 1
+ * where it is one -- a source, a colon, a name -- and, `is` given, `*same` set
+ * where it is that one. */
+static int principal_word(const uint8_t *w, size_t n, const char *is, int *same)
+{
+	size_t i, at = 0, colon = 0;
+	const size_t len = is ? strlen(is) : 0u;
+	int alike = is != NULL;
+
+	for (i = 0; i < n; i++, at++) {
+		int c = w[i];
+
+		if (c == '%') {
+			const int hi = i + 2u < n ? fzn_hex_digit(w[i + 1u]) : -1;
+			const int lo = hi >= 0 ? fzn_hex_digit(w[i + 2u]) : -1;
+
+			if (lo < 0)
+				return 0;
+			c = hi * 16 + lo;
+			i += 2u;
+			if (c < 0x20 || c == 0x7f)
+				return 0;
+		} else if (c <= 0x20 || c == 0x7f) {
+			return 0;
+		}
+		if (c == ':' && !colon)
+			colon = at;
+		if (at >= len || (uint8_t)(is ? is[at] : 0) != (uint8_t)c)
+			alike = 0;
+	}
+	if (same && alike && at == len)
+		*same = 1;
+	return colon != 0u && colon + 1u < at;
+}
+
+/* EVERY WORD OF `value` read as a grant, or for `admins` as a principal alone:
+ * 1 where each is one, `*given` set where one gives `principal` `right`. */
+static int visit_walk(const uint8_t *value, size_t len, int admins, const char *principal, unsigned right,
+                      int *given)
+{
+	size_t at, end;
+
+	if (!value || !len)
+		return 0;
+	for (at = 0; at < len; at = end + 1u) {
+		size_t name;
+		unsigned rights = 0;
+		int same = 0;
+
+		for (end = at; end < len && value[end] != ' '; end++)
+			;
+		if (end == at || end + 1u == len)
+			return 0;
+		name = end;
+		if (!admins) {
+			while (name > at && value[name - 1u] != '=')
+				name--;
+			if (name == at)
+				return 0;
+			if (end - name == 1u && value[name] == 'r')
+				rights = FZN_PERMIT_READ;
+			else if (end - name == 2u && value[name] == 'r' && value[name + 1u] == 'w')
+				rights = FZN_PERMIT_READ | FZN_PERMIT_CHANGE;
+			else
+				return 0;
+			name--;
+		}
+		if (!admins && name - at == 3u && !memcmp(value + at, "any", 3u))
+			same = 1;
+		else if (!principal_word(value + at, name - at, principal, &same))
+			return 0;
+		if (same && (admins || (rights & right)))
+			*given = 1;
+	}
+	return 1;
+}
+
+const char *fzn_node_visit_permit_check(const uint8_t *value, size_t len)
+{
+	int given = 0;
+
+	return visit_walk(value, len, 0, NULL, 0u, &given)
+	               ? NULL
+	               : "grants are PRINCIPAL=r or PRINCIPAL=rw, as login:alice=rw, or any=r, apart by single spaces";
+}
+
+const char *fzn_node_visit_admin_check(const uint8_t *value, size_t len)
+{
+	int given = 0;
+
+	return visit_walk(value, len, 1, NULL, 0u, &given) ? NULL
+	                                                   : "principals, as login:alice, apart by single spaces";
+}
+
+int fzn_node_visit_permit_allows(const uint8_t *value, size_t len, const char *principal, unsigned right)
+{
+	int given = 0;
+
+	return principal && (right == FZN_PERMIT_READ || right == FZN_PERMIT_CHANGE)
+	       && visit_walk(value, len, 0, principal, right, &given) && given;
+}
+
+int fzn_node_visit_admin_is(const uint8_t *value, size_t len, const char *principal)
+{
+	int given = 0;
+
+	return principal && visit_walk(value, len, 1, principal, 0u, &given) && given;
 }

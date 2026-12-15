@@ -236,6 +236,36 @@ int main(void)
 		ok(!fzn_node_permit_key(FZN_VERB_GRANT, (const uint8_t *)"login x", 7u, key, sizeof(key), &right),
 		   "a grant of logins found a permit");
 	}
+	/* A VISITOR'S GRANTS, sec 1835. */
+	{
+		static const char G[] = "login:alice=rw radius:b%20b=r any=r", ADMINS[] = "login:alice radius:x=y";
+		static const char *const BAD[] = { "", "login:alice", "login:alice=w", "login:alice=x", "alice=r",
+		                                   "login:=r",  ":alice=r", "login:a  any=r", " any=r", "any=r ",
+		                                   "login:a%2=r", "login:a%0a=r", "=r" };
+		size_t i;
+
+		ok(!fzn_node_visit_permit_check((const uint8_t *)G, strlen(G)), "a visitor's grants were refused");
+		for (i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++)
+			ok(fzn_node_visit_permit_check((const uint8_t *)BAD[i], strlen(BAD[i])) != NULL,
+			   "a visitor's grant out of shape was taken");
+		ok(fzn_node_visit_permit_allows((const uint8_t *)G, strlen(G), "login:alice", FZN_PERMIT_CHANGE)
+		           && fzn_node_visit_permit_allows((const uint8_t *)G, strlen(G), "radius:b b", FZN_PERMIT_READ)
+		           && fzn_node_visit_permit_allows((const uint8_t *)G, strlen(G), "login:who", FZN_PERMIT_READ),
+		   "a visitor was not given what their grant says");
+		ok(!fzn_node_visit_permit_allows((const uint8_t *)G, strlen(G), "radius:b b", FZN_PERMIT_CHANGE)
+		           && !fzn_node_visit_permit_allows((const uint8_t *)G, strlen(G), "login:alic", FZN_PERMIT_CHANGE)
+		           && !fzn_node_visit_permit_allows((const uint8_t *)G, strlen(G), "login:alicee", FZN_PERMIT_CHANGE)
+		           && !fzn_node_visit_permit_allows((const uint8_t *)G, strlen(G), "login:alice", FZN_PERMIT_RRPC),
+		   "a visitor was given another's right, or one nobody has");
+		ok(!fzn_node_visit_permit_allows((const uint8_t *)"login:a=rw b", 12u, "login:a", FZN_PERMIT_READ),
+		   "a value whose end is out of shape gave its first half");
+		ok(!fzn_node_visit_admin_check((const uint8_t *)ADMINS, strlen(ADMINS))
+		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "login:alice")
+		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "radius:x=y")
+		           && !fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "login:bob"),
+		   "visit/admin named somebody else");
+		ok(fzn_node_visit_admin_check((const uint8_t *)"any", 3u) != NULL, "everybody who gets in was made an admin");
+	}
 	printf("permit_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

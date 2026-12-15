@@ -499,6 +499,11 @@ int fzn_node_auth_decide(const fzn_node_auth_t *auth, const fzn_node_auth_questi
  * asked of other hosts. */
 int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_t len);
 
+/* WHETHER `principal`'S LOGIN TO `audience` STILL STANDS by what is kept here,
+ * for somebody let in before and asking again, sec 1835: 1 where its row is
+ * there. For an outside authority's principal there is none to ask. */
+int fzn_node_auth_stands(const fzn_node_auth_t *auth, const char *audience, const char *principal);
+
 /* WHETHER A LOGIN TO `audience` WANTS the secret `key` names, for the host that
  * seals them: a password's verifier always, a form's secret where the
  * audience takes that form. */

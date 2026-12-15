@@ -138,6 +138,10 @@ typedef struct fzn_node_state {
 	struct pollfd *wait_polled;
 	size_t wait_polled_cap;
 	void *on_box_ctx;
+	/* A VISITOR'S LINE, sec 1835: a datagram opening with FZN_VISIT_MARK
+	 * (node/visit.h), handed over as received. NULL drops every one. */
+	void (*on_visit)(void *ctx, const uint8_t *datagram, size_t len, const fzn_udp_addr_t *from);
+	void *on_visit_ctx;
 	/* A LAN PROBE, sec 624: a datagram opening with FZN_NODE_PROBE_MARK,
 	 * which no frame and no box does, handed over with where it came from
 	 * -- a probe is answered there or not at all. NULL drops every probe. */

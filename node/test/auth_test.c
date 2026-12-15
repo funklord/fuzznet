@@ -572,6 +572,14 @@ int main(void)
 	CHECK(said("list login network", "ok 0 2 0 login:alice,zone=guest%20vlan=20 login:carol,-\n"),
 	      "the logins were not listed by principal");
 	CHECK(said("list login network 1", "ok 1 1 0 login:carol,-\n"), "a list from 1 was wrong");
+	/* STANDING STILL, for somebody let in by it before, sec 1835. */
+	CHECK(fzn_node_auth_stands(&auth, "network", "login:alice")
+	              && !fzn_node_auth_stands(&auth, "printers", "login:alice")
+	              && !fzn_node_auth_stands(&auth, "network", "login:alic"),
+	      "a login does not stand, or stands where it was not given");
+	CHECK(said("remove login network login:alice", "ok\n") && !fzn_node_auth_stands(&auth, "network", "login:alice"),
+	      "a login taken away stands");
+	CHECK(said("set login network login:alice zone=guest vlan=20", "ok\n"), "a login was not given again");
 	CHECK(said("remove login network login:alice", "ok\n")
 	              && said("ask login network password login:alice s3cret%20pw",
 	                      "ok refuse no%20login%20for%20that%20principal "

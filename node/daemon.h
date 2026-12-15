@@ -66,6 +66,12 @@ int fzn_daemon_call_fits(const uint8_t *answer, size_t len);
  * cap by; the caller's key is what is proved. */
 const char *fzn_daemon_call_claimed_user(void);
 
+/* WHO IS ASKING, WHERE IT IS A VISITOR, sec 1835: while a verb runs for somebody
+ * logged in here from elsewhere, the principal they logged in as, as
+ * `login:alice` -- proved by their login, which a claimed user is not -- and
+ * NULL otherwise. */
+const char *fzn_daemon_visitor(void);
+
 typedef struct fzn_daemon_procedure {
 	const char *name;
 	size_t (*call)(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,

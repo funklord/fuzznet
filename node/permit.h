@@ -96,6 +96,28 @@ int fzn_node_permit_allows(const uint8_t *value, size_t len, const fzn_peer_t *p
 /* (`right` is one of FZN_PERMIT_READ, _CHANGE and _CALL.) */
 
 /*
+ * WHAT A VISITOR MAY DO, sec 1835: somebody logged in here who is no local
+ * user, named as the principal they logged in as. `visit/permit/SUBJECT`,
+ * the subjects those of a local permit, grants apart by single spaces:
+ *
+ *     login:alice=rw radius:bob=r any=r
+ *
+ * `any` whoever is in; a principal's space, `%` and control bytes are %XX. A
+ * family of its own: `any` in a local permit means this machine's users, and
+ * shared it would have meant every login too. And `visit/admin`, who may do
+ * all this host's own user may: principals alone, apart by single spaces,
+ * with no `any`.
+ */
+#define FZN_VISIT_PERMIT_KEY_PREFIX "visit/permit/"
+#define FZN_VISIT_ADMIN_KEY "visit/admin"
+const char *fzn_node_visit_permit_check(const uint8_t *value, size_t len);
+const char *fzn_node_visit_admin_check(const uint8_t *value, size_t len);
+/* 1 WHEN `value` gives `principal` `right` (FZN_PERMIT_READ or _CHANGE), or
+ * names them an admin. A value out of shape gives nobody anything. */
+int fzn_node_visit_permit_allows(const uint8_t *value, size_t len, const char *principal, unsigned right);
+int fzn_node_visit_admin_is(const uint8_t *value, size_t len, const char *principal);
+
+/*
  * WHO MAY CALL A PROCEDURE FROM ANOTHER HOST, sec 921, the holder's: "each call
  * should probably be gated by the permission system". A rule is a host's setting,
  * `remote/permit/NAME` for one procedure and `remote/permit` for every procedure

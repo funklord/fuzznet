@@ -62,6 +62,7 @@
 #include "contact_card.h"
 #include "contact_request.h"
 #include "invite.h"
+#include "visit.h"
 #include "votes.h"
 #include "groups.h"
 #include "group_lines.h"
@@ -565,6 +566,7 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* JOIN BY REQUEST'S OFFER, sec 1288. */
 static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t visit_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                          size_t cap);
 static size_t admin_chain_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -916,6 +918,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 #endif
 	if (!n)
 		n = offer_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = visit_local(origin, request, reply, reply_cap);
 	if (!n && node_auth.get)
 		n = fzn_node_auth_local(&node_auth, origin, request, reply, reply_cap);
 	if (!n && node_auth.get)
@@ -11897,6 +11901,19 @@ static size_t card_local(fzn_origin_t origin, const fzn_request_t *request, char
  * agreement and several signatures. */
 #define FZND_REQUEST_LIFE_S (7u * 86400u)
 #define FZND_BOXES_A_MINUTE 32u
+#define FZND_DOOR_BOXES_A_MINUTE 600u
+/* A VISIT'S, sec 1835: hellos answered in a minute and attempts judged, over
+ * everybody; and, as the visitor, how long each thing said is waited for. */
+#define FZND_VISIT_HELLOS_A_MINUTE 120u
+#define FZND_VISIT_ATTEMPTS_BURST 10u
+#define FZND_VISIT_ATTEMPT_MS 3000u
+#define FZND_VISIT_RESEND_MS 700u
+#define FZND_VISIT_HELLO_MS 2500u
+#define FZND_VISIT_ENTER_MS 6000u
+#define FZND_VISIT_LINE_MS 2500u
+#define FZND_VISIT_KNOCK_MS 1000u
+/* How long one that came to nothing is listed. */
+#define FZND_VISIT_TOLD_MS 60000u
 
 static int asked_due;
 
@@ -12437,6 +12454,11 @@ static int ours(const uint8_t key[FZN_PUBKEY_LEN])
 }
 
 static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from);
+static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u]);
+static size_t visit_fds(int *fds, size_t cap);
+static int visit_ready(int fd);
+static void visit_hello(const uint8_t *plain, size_t len, const char *audience, const fzn_udp_addr_t *from);
+static void visit_enter(const uint8_t *box, size_t len, const char *audience, const fzn_udp_addr_t *from);
 
 /* A BOX A STRANGER SENT, sec 619: opened, read as a contact request to
  * this host, checked, and queued for this user to approve -- or, from a
@@ -12444,9 +12466,10 @@ static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *f
  * device. Anything else is dropped without a word. */
 static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp_addr_t *from)
 {
-	static uint64_t window, opened;
+	static uint64_t window, opened, asked;
 	static uint8_t plain[FZN_UDP_DATAGRAM_MAX];
 	static fzn_contact_request_t r;
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 	uint64_t now = wall_clock();
 	size_t n = 0;
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
@@ -12457,15 +12480,29 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 		return;
 	if (now >= window + 60u || window > now) {
 		window = now;
-		opened = 0;
+		opened = asked = 0;
 	}
-	if (opened >= FZND_BOXES_A_MINUTE)
+	/* WITH A DOOR OPEN, sec 1835, more are opened: a visitor's two come by
+	 * the same way, and a stranger's 32 a minute would keep them out. What
+	 * each is then allowed is its own count. */
+	if (opened >= (visit_audience(audience) ? FZND_DOOR_BOXES_A_MINUTE : FZND_BOXES_A_MINUTE))
 		return;
 	opened++;
 	if (fzn_box_open(contact_id->agree_secret, contact_id->agree, contact_id->hash,
 	                 contact_aead_ops, box, len, plain, sizeof(plain), &n)
-	            != FZN_BOX_OK)
+	            != FZN_BOX_OK) {
+		if (audience[0])
+			visit_enter(box, len, audience, from);
 		return;
+	}
+	if (fzn_visit_is_hello(plain, n)) {
+		if (audience[0])
+			visit_hello(plain, n, audience, from);
+		return;
+	}
+	if (asked >= FZND_BOXES_A_MINUTE)
+		return;
+	asked++;
 	/* AN INVITE'S, sec 896, which is no contact request. */
 	if (fzn_invite_kind(plain, n)) {
 		invite_box(plain, n, from);
@@ -13347,6 +13384,8 @@ static size_t ext_fds(void *ctx, int *fds, size_t cap)
 		offer_close();
 	if (offer.fd >= 0 && n < cap)
 		fds[n++] = offer.fd;
+	/* AND EACH VISIT ON ITS WAY IN, sec 1835. */
+	n += visit_fds(fds + n, cap - n);
 	return n + (daemon_ext && daemon_ext->fds && daemon_ext->ready
 	                    ? daemon_ext->fds(daemon_ext->ctx, fds + n, cap - n)
 	                    : 0u);
@@ -13359,7 +13398,7 @@ static void ext_ready(void *ctx, int fd)
 		offer_heard();
 		return;
 	}
-	if (media_channel_ready(fd))
+	if (media_channel_ready(fd) || visit_ready(fd))
 		return;
 	if (daemon_ext && daemon_ext->ready)
 		daemon_ext->ready(daemon_ext->ctx, fd);
@@ -25961,6 +26000,32 @@ static size_t auth_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 		return 0;
 	return fzn_node_auth_answer(&node_auth, caller, args, args_len, answer, cap);
 }
+/* A LINE RUN AS THIS NODE'S OWN USER'S for somebody elsewhere who may, secs
+ * 1834 and 1835, its answer one that comes back whole through a call. */
+static size_t line_run(const fzn_request_t *request, fzn_authz_verdict_t verdict, char *answer, size_t cap)
+{
+	size_t n, room = FZN_REPLY_MAX < cap ? FZN_REPLY_MAX : cap;
+
+	for (;;) {
+		n = local_handle(running_admin, verdict, FZN_ORIGIN_SAME_USER, NULL, request,
+		                 answer, room);
+		if (!n && request->parsed == FZN_VERB_STATUS)
+			n = fzn_node_status_line(verdict, FZN_ORIGIN_SAME_USER, answer, room);
+		if (n && fzn_daemon_call_fits((const uint8_t *)answer, n))
+			return n;
+		/* A LISTING PAGES TO THE ROOM IT IS GIVEN, so one whose answer
+		 * would not come back whole is asked for less. A change is never
+		 * run twice: it is done, and its answer is what is lost. */
+		if (!n || fzn_verb_mutates(request->parsed) || room < 340u)
+			break;
+		room = room * 2u / 3u;
+	}
+	/* DONE, with an answer too long to send; a refusal is said as one. */
+	if (n >= 2u && memcmp(answer, "ok", 2u) == 0 && fzn_verb_mutates(request->parsed))
+		return (size_t)snprintf(answer, cap, "ok\n");
+	return (size_t)snprintf(answer, cap, "error that answer is longer than one line carries\n");
+}
+
 
 /* `line`, sec 1834: one of this host's verbs, run for another of this user's
  * machines -- `rrpc line at HOST VERB ARGS` -- so a window on one configures
@@ -25972,7 +26037,7 @@ static size_t line_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
                         size_t args_len, uint8_t *answer, size_t cap)
 {
 	fzn_request_t request;
-	size_t n, room = FZN_REPLY_MAX < cap ? FZN_REPLY_MAX : cap, i = 0, words = 0;
+	size_t i = 0, words = 0;
 
 	(void)ctx;
 	(void)peer;
@@ -25998,24 +26063,7 @@ static size_t line_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 	for (; i < args_len && words < 2u; i++)
 		words += args[i] == ' ' && i && args[i - 1u] != ' ';
 	remote_ran(NULL, caller, args, words == 2u ? i - 1u : args_len);
-	for (;;) {
-		n = local_handle(running_admin, FZN_AUTHZ_GRANTED_BY_CHAIN, FZN_ORIGIN_SAME_USER, NULL, &request,
-		                 (char *)answer, room);
-		if (!n && request.parsed == FZN_VERB_STATUS)
-			n = fzn_node_status_line(FZN_AUTHZ_GRANTED_BY_CHAIN, FZN_ORIGIN_SAME_USER, (char *)answer, room);
-		if (n && fzn_daemon_call_fits(answer, n))
-			return n;
-		/* A LISTING PAGES TO THE ROOM IT IS GIVEN, so one whose answer
-		 * would not come back whole is asked for less. A change is never
-		 * run twice: it is done, and its answer is what is lost. */
-		if (!n || fzn_verb_mutates(request.parsed) || room < 340u)
-			break;
-		room = room * 2u / 3u;
-	}
-	/* DONE, with an answer too long to send; a refusal is said as one. */
-	if (n >= 2u && memcmp(answer, "ok", 2u) == 0 && fzn_verb_mutates(request.parsed))
-		return (size_t)snprintf((char *)answer, cap, "ok\n");
-	return (size_t)snprintf((char *)answer, cap, "error that answer is longer than one line carries\n");
+	return line_run(&request, FZN_AUTHZ_GRANTED_BY_CHAIN, (char *)answer, cap);
 }
 
 /* THE WAYS A CHALLENGE MAY BE ANSWERED, sec 1753. */
@@ -31154,6 +31202,805 @@ static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
 	return n;
 }
 
+/* ---- visits: a person logged in from a machine not of their estate, sec 1835 -- */
+
+static fzn_visit_host_t visit_here;
+static int visit_here_on;
+/* A VISITOR'S LINE IS RUN ONE AT A TIME, and who it is while it does. */
+static const char *visit_running;
+
+const char *fzn_daemon_visitor(void)
+{
+	return visit_running;
+}
+
+static int visit_ops(fzn_visit_ops_t *ops)
+{
+	if (!contact_id || !contact_id->agree || !contact_id->hash || !contact_id->sign || !contact_aead_ops
+	    || !contact_rng_ops)
+		return 0;
+	ops->agree = contact_id->agree;
+	ops->hash = contact_id->hash;
+	ops->aead = contact_aead_ops;
+	ops->rng = contact_rng_ops;
+	ops->sign = contact_id->sign;
+	return 1;
+}
+
+static int visit_setting(const char *key, uint8_t value[FZN_SETTING_VALUE_MAX], size_t *len)
+{
+	fzn_setting_rank_t rank;
+
+	return routing_self
+	       && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, routing_self, (const uint8_t *)key, strlen(key),
+	                                value, len, &rank);
+}
+
+/* WHOSE LOGINS MAY VISIT HERE: 1 with the audience, or 0 and "" where no door
+ * is open -- and then nobody who was in stays. */
+static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u])
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_visit_ops_t ops;
+	size_t len = 0;
+
+	audience[0] = '\0';
+	if (!node_auth.get || !visit_setting("visit/audience", value, &len)
+	    || !fzn_node_auth_audience_ok((const char *)value, len) || !visit_ops(&ops))
+		return 0;
+	if (!visit_here_on) {
+		fzn_visit_host_init(&visit_here, &ops, contact_id->pubkey);
+		visit_here_on = 1;
+	}
+	memcpy(audience, value, len);
+	audience[len] = '\0';
+	return 1;
+}
+
+static void visit_send(const fzn_udp_addr_t *to, const uint8_t *datagram, size_t len)
+{
+	if (len && peers_state && peers_state->udp_fd >= 0)
+		(void)fzn_udp_send(peers_state->udp_fd, to, datagram, len);
+}
+
+static void visit_hello(const uint8_t *plain, size_t len, const char *audience, const fzn_udp_addr_t *from)
+{
+	static uint64_t window, told;
+	uint8_t out[FZN_UDP_DATAGRAM_MAX];
+	const uint64_t now = mono_ms();
+
+	/* A SIGNATURE EACH, so counted apart from the boxes. */
+	if (now - window >= 60000u) {
+		window = now;
+		told = 0;
+	}
+	if (told >= FZND_VISIT_HELLOS_A_MINUTE)
+		return;
+	told++;
+	visit_send(from, out, fzn_visit_host_hello(&visit_here, plain, len, audience, now, out, sizeof(out)));
+}
+
+/* MAY ANOTHER ATTEMPT BE JUDGED, over everybody at the door: 0, or the seconds
+ * to wait. A check costs a tenth of a second and 19 MiB. */
+static uint32_t visit_attempts_wait(void)
+{
+	static uint64_t at;
+	static uint32_t left = FZND_VISIT_ATTEMPTS_BURST;
+	const uint64_t now = mono_ms();
+	const uint64_t more = (now - at) / FZND_VISIT_ATTEMPT_MS;
+
+	if (!at || more >= FZND_VISIT_ATTEMPTS_BURST) {
+		left = FZND_VISIT_ATTEMPTS_BURST;
+		at = now;
+	} else if (more) {
+		left = left + (uint32_t)more > FZND_VISIT_ATTEMPTS_BURST ? FZND_VISIT_ATTEMPTS_BURST : left + (uint32_t)more;
+		at += more * FZND_VISIT_ATTEMPT_MS;
+	}
+	if (!left)
+		return (uint32_t)((FZND_VISIT_ATTEMPT_MS - (now - at)) / 1000u) + 1u;
+	left--;
+	return 0;
+}
+
+static uint32_t visit_idle(void)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+	uint64_t s = 0;
+
+	return visit_setting("visit/idle", value, &len) && fzn_schema_duration(value, len, 60u, FZN_VISIT_LIFE_S, &s)
+	               ? (uint32_t)s
+	               : FZN_VISIT_IDLE_S;
+}
+
+/* SOMEBODY AT THE DOOR: their password judged as any login to the audience is
+ * (sec 1737), and they are told in, no, or not yet -- never why not, which the
+ * log says (`auth_decided`). */
+static void visit_enter(const uint8_t *box, size_t len, const char *audience, const fzn_udp_addr_t *from)
+{
+	static const uint8_t LABEL[] = "fuzznet visit door asker";
+	uint8_t out[FZN_UDP_DATAGRAM_MAX], asker[FZN_PUBKEY_LEN], line[FZN_AUTH_AUDIENCE_MAX + 16u + 3u * FZN_AUTH_PRINCIPAL_MAX],
+	        in[sizeof(LABEL) + FZN_PUBKEY_LEN];
+	char where[FZN_UDP_HOST_MAX];
+	fzn_visit_attempt_t a;
+	fzn_node_auth_question_t q;
+	fzn_node_auth_verdict_t v;
+	size_t n = 0, w = 0;
+	uint32_t wait;
+	uint16_t port = 0;
+	int k = fzn_visit_host_enter(&visit_here, box, len, mono_ms(), &a, out, sizeof(out), &n);
+
+	if (k == 2)
+		visit_send(from, out, n);
+	if (k != 1)
+		return;
+	/* ANOTHER HOST'S TO DECIDE, sec 1740, and this one is waiting on a peer:
+	 * left for the visitor to send again, as a login asked here waits. */
+	if (waiting_in_turn) {
+		const int had = snprintf((char *)line, sizeof(line), "%s password ", audience);
+
+		if (had > 0 && fzn_escape((const uint8_t *)a.principal, strlen(a.principal), (char *)line + had,
+		                          sizeof(line) - (size_t)had, &w) == strlen(a.principal)
+		    && fzn_node_auth_relays(&node_auth, line, (size_t)had + w)) {
+			fzn_wipe(&a, sizeof(a));
+			return;
+		}
+	}
+	if (fzn_udp_addr_text(from, where, &port) != FZN_UDP_OK)
+		(void)snprintf(where, sizeof(where), "?");
+	wait = visit_attempts_wait();
+	if (wait) {
+		say(FZN_ENTRY_NOTE, "node/visit", "too many at the door: %s from %s is told to wait %u s", a.principal, where,
+		    (unsigned)wait);
+		visit_send(from, out, fzn_visit_host_not(&visit_here, &a, wait, out, sizeof(out)));
+		fzn_wipe(&a, sizeof(a));
+		return;
+	}
+	/* ASKED AS BY A HOST OF ITS OWN, so guesses at the door make nobody wait
+	 * at the wifi, and its share of the loop's time is its own (sec 1750). */
+	memcpy(in, LABEL, sizeof(LABEL));
+	memcpy(in + sizeof(LABEL), contact_id->pubkey, FZN_PUBKEY_LEN);
+	if (!contact_id->hash->hash(contact_id->hash->ctx, asker, sizeof(asker), in, sizeof(in))) {
+		fzn_wipe(&a, sizeof(a));
+		return;
+	}
+	memset(&q, 0, sizeof(q));
+	q.audience = audience;
+	q.principal = a.principal;
+	q.method = "password";
+	q.credential = a.credential;
+	q.credential_len = a.credential_len;
+	q.asker = asker;
+	if (!fzn_node_auth_decide(&node_auth, &q, &v)) {
+		fzn_wipe(&a, sizeof(a));
+		return;
+	}
+	if (v.admit) {
+		n = fzn_visit_host_in(&visit_here, &a, audience, v.source, visit_idle(), mono_ms(), out, sizeof(out));
+		say(n ? FZN_ENTRY_NOTE : FZN_ENTRY_ERROR, "node/visit", n ? "%s is in, from %s port %u, let in as %s"
+		                                                          : "%s, from %s port %u, let in as %s, could not be: no memory",
+		    a.principal, where, (unsigned)port, v.source);
+	} else {
+		n = fzn_visit_host_not(&visit_here, &a, v.busy, out, sizeof(out));
+		if (!v.busy)
+			say(FZN_ENTRY_NOTE, "node/visit", "%s was not let in from %s port %u", a.principal, where, (unsigned)port);
+	}
+	visit_send(from, out, n);
+	fzn_wipe(&a, sizeof(a));
+}
+
+/* WHAT `who` MAY DO BY `request`: 2 for anything, 1 for this, 0. */
+static int visit_may(const char *who, const fzn_request_t *request)
+{
+	char key[sizeof(FZN_PERMIT_AT_KEY_PREFIX) + FZN_PERMIT_SUBJECT_MAX],
+	     mine[sizeof(FZN_VISIT_PERMIT_KEY_PREFIX) + sizeof(key)];
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+	unsigned right = 0;
+
+	if (visit_setting(FZN_VISIT_ADMIN_KEY, value, &len) && fzn_node_visit_admin_is(value, len, who))
+		return 2;
+	if (!request->arg
+	    || !fzn_node_permit_key(request->parsed, request->arg, request->arg_len, key, sizeof(key), &right)
+	    || right == FZN_PERMIT_RRPC || strncmp(key, FZN_PERMIT_KEY_PREFIX, sizeof(FZN_PERMIT_KEY_PREFIX) - 1u) != 0)
+		return 0;
+	(void)snprintf(mine, sizeof(mine), FZN_VISIT_PERMIT_KEY_PREFIX "%s", key + sizeof(FZN_PERMIT_KEY_PREFIX) - 1u);
+	return visit_setting(mine, value, &len) && fzn_node_visit_permit_allows(value, len, who, right);
+}
+
+/* A VISITOR'S LINE: theirs still, theirs to ask, and run as sec 1834's is. */
+static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn_udp_addr_t *from)
+{
+	static const char WHO[] = "get visit";
+	static char line[FZN_VISIT_TEXT_ROOM + 1u], answer[FZN_REPLY_MAX + 1u];
+	char audience[FZN_AUTH_AUDIENCE_MAX + 1u], name[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	fzn_visitor_t *who = NULL;
+	fzn_request_t request;
+	size_t n = 0, i, words = 0;
+	uint64_t handle;
+	int may, k;
+
+	(void)ctx;
+	/* NOT IN A STEP THAT HOLDS WHAT A LINE MAY CHANGE (sec 727), nor inside
+	 * another's: unanswered, it is sent again. */
+	if (!visit_here_on || visit_running || (waiting_in_turn && !answering_local))
+		return;
+	k = fzn_visit_host_line(&visit_here, datagram, len, mono_ms(), &who, line, sizeof(line), &n);
+	if (k == 2)
+		visit_send(from, who->reply, who->reply_len);
+	if (k != 1)
+		return;
+	if (waiting_in_turn && peer_asks_defer(NULL, (const uint8_t *)line, n)) {
+		fzn_visit_host_later(who);
+		return;
+	}
+	/* LET GO SINCE: the door shut or another's, or the login taken away. An
+	 * outside authority's word needs the password, so stands to the idle time. */
+	if (!visit_audience(audience) || strcmp(audience, who->audience) != 0
+	    || (strcmp(who->source, "outside") != 0 && !fzn_node_auth_stands(&node_auth, audience, who->principal))) {
+		say(FZN_ENTRY_NOTE, "node/visit", "%s is out: their login to %s is no more", who->principal, who->audience);
+		fzn_visit_host_out(&visit_here, who);
+		return;
+	}
+	if (n == sizeof(FZN_VISIT_LEAVE) - 1u && !memcmp(line, FZN_VISIT_LEAVE, n)) {
+		say(FZN_ENTRY_NOTE, "node/visit", "%s left", who->principal);
+		if (fzn_visit_host_reply(&visit_here, who, "ok\n", 3u))
+			visit_send(from, who->reply, who->reply_len);
+		fzn_visit_host_out(&visit_here, who);
+		return;
+	}
+	handle = who->handle;
+	memcpy(name, who->principal, sizeof(name));
+	/* WHO THEY ARE HERE, which any of them may ask: what a window shows where
+	 * one granted a single subject may ask for no identity. */
+	if (n == sizeof(WHO) - 1u && !memcmp(line, WHO, n)) {
+		uint8_t value[FZN_SETTING_VALUE_MAX];
+		char word[3u * FZN_AUTH_PRINCIPAL_MAX + 1u];
+		size_t len_v = 0, e = 0;
+		const int all = visit_setting(FZN_VISIT_ADMIN_KEY, value, &len_v) && fzn_node_visit_admin_is(value, len_v, name);
+
+		(void)fzn_escape((const uint8_t *)name, strlen(name), word, sizeof(word) - 1u, &e);
+		word[e] = '\0';
+		n = (size_t)snprintf(answer, sizeof(answer), "ok %s %s %s\n", word, audience, all ? "admin" : "granted");
+		if (fzn_visit_host_reply(&visit_here, who, answer, n))
+			visit_send(from, who->reply, who->reply_len);
+		return;
+	}
+	for (i = 0; i < n && words < 2u; i++)
+		words += line[i] == ' ' && i && line[i - 1u] != ' ';
+	if (words == 2u)
+		i--;
+	if (!n || !fzn_vocabulary_split((const uint8_t *)line, n, &request) || request.parsed == FZN_VERB_RRPC) {
+		n = (size_t)snprintf(answer, sizeof(answer), "malformed a visit's line is VERB ARGS, VERB any but rrpc\n");
+	} else if (!(may = visit_may(name, &request))) {
+		say(FZN_ENTRY_INFO, "node/visit", "%s was refused %.*s", name, (int)i, line);
+		n = (size_t)snprintf(answer, sizeof(answer), "denied %s may not do that here\n", name);
+	} else {
+		say(FZN_ENTRY_NOTE, "node/visit", "%s ran %.*s", name, (int)i, line);
+		visit_running = name;
+		n = line_run(&request, may == 2 ? FZN_AUTHZ_GRANTED_BY_CHAIN : FZN_AUTHZ_GRANTED_UNGUARDED, answer,
+		             sizeof(answer));
+		visit_running = NULL;
+	}
+	fzn_wipe(line, sizeof(line));
+	/* THE LINE MAY HAVE PUT THEM OUT, or somebody else. */
+	who = fzn_visit_host_find(&visit_here, handle);
+	if (who && fzn_visit_host_reply(&visit_here, who, answer, n))
+		visit_send(from, who->reply, who->reply_len);
+}
+
+static void visit_out_told(void *ctx, const fzn_visitor_t *who)
+{
+	(void)ctx;
+	say(FZN_ENTRY_NOTE, "node/visit", "%s is out: %s", who->principal,
+	    mono_ms() - who->entered_ms >= (uint64_t)who->life_s * 1000u ? "their visit's time is up" : "nothing was asked");
+}
+
+/* ---- and from this machine, as the visitor ---- */
+
+typedef struct visiting {
+	fzn_visit_t visit;
+	fzn_udp_addr_t to;
+	int fd;
+	uint64_t entered_ms, answered_ms;
+	/* ON THE WAY IN: what is said until it is answered, when again and when
+	 * given up; and the password, wiped once it is sealed. */
+	uint8_t said[FZN_UDP_DATAGRAM_MAX];
+	size_t said_len;
+	uint64_t again_ms, until_ms;
+	int silent;
+	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	uint8_t password[FZN_AUTH_PASSWORD_MAX];
+	size_t password_len;
+} visiting_t;
+
+static visiting_t **visits;
+static size_t n_visits;
+/* ONE ASK AT A TIME: its wait serves others, and no row goes meanwhile. */
+static int visits_busy;
+
+static int visit_asking(const visiting_t *v)
+{
+	return !v->silent && (v->visit.state == FZN_VISIT_ASKING || v->visit.state == FZN_VISIT_ENTERING);
+}
+
+static void visits_drop(visiting_t *v)
+{
+	size_t i;
+
+	for (i = 0; i < n_visits && visits[i] != v; i++)
+		;
+	if (i < n_visits)
+		visits[i] = visits[--n_visits];
+	if (v->fd >= 0)
+		(void)close(v->fd);
+	fzn_visit_end(&v->visit);
+	fzn_wipe(v, sizeof(*v));
+	free(v);
+}
+
+/* THE VISIT IN at `host`, the newest, or NULL. */
+static visiting_t *visit_at(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	visiting_t *found = NULL;
+	size_t i;
+
+	for (i = 0; i < n_visits; i++)
+		if (visits[i]->visit.state == FZN_VISIT_IN && !memcmp(visits[i]->visit.code.host, host, FZN_PUBKEY_LEN)
+		    && (!found || visits[i]->entered_ms >= found->entered_ms))
+			found = visits[i];
+	return found;
+}
+
+/* SENT AND SENT AGAIN until `take` has what it waits for or `for_ms` is up, the
+ * node's peers answered meanwhile as in any wait (`recv_answering`). */
+static int visit_await(visiting_t *v, const uint8_t *datagram, size_t len, unsigned for_ms,
+                       int (*take)(void *ctx, const uint8_t *got, size_t n), void *ctx)
+{
+	const uint64_t until = mono_ms() + for_ms;
+	uint64_t again = 0, now;
+
+	while ((now = mono_ms()) < until) {
+		uint8_t got[FZN_UDP_DATAGRAM_MAX];
+		fzn_udp_addr_t from;
+		uint8_t dscp = 0;
+		size_t n = 0;
+		unsigned left;
+		int heard;
+
+		if (now >= again) {
+			(void)fzn_udp_send(v->fd, &v->to, datagram, len);
+			again = now + FZND_VISIT_RESEND_MS;
+		}
+		left = (unsigned)((again < until ? again : until) - now);
+		if (answering) {
+			waiting_in_turn = 1;
+			heard = fzn_node_wait_answering(answering, v->fd, left, answering_local);
+			waiting_in_turn = 0;
+		} else {
+			struct pollfd p = { .fd = v->fd, .events = POLLIN, .revents = 0 };
+
+			heard = poll(&p, 1u, (int)left) > 0;
+		}
+		while (heard && fzn_udp_recv_ready(v->fd, got, sizeof(got), &n, &from, &dscp) == FZN_UDP_OK)
+			if (take(ctx, got, n))
+				return 1;
+	}
+	return 0;
+}
+
+struct visit_taking {
+	visiting_t *v;
+	const fzn_visit_ops_t *ops;
+	char *reply;
+	size_t cap, len;
+};
+
+static int visit_take_step(void *ctx, const uint8_t *got, size_t n)
+{
+	const struct visit_taking *t = ctx;
+
+	return fzn_visit_take(&t->v->visit, t->ops, got, n);
+}
+
+static int visit_take_reply(void *ctx, const uint8_t *got, size_t n)
+{
+	struct visit_taking *t = ctx;
+
+	return fzn_visit_reply(&t->v->visit, t->ops, got, n, t->reply, t->cap, &t->len);
+}
+
+/* ONE LINE ASKED of a host visited: the answer's length into `reply`, or 0 with
+ * `*why` the words for why none came. A visit that is over is dropped. */
+static size_t visit_ask(visiting_t *v, const uint8_t *line, size_t len, char *reply, size_t cap, const char **why)
+{
+	uint8_t datagram[FZN_UDP_DATAGRAM_MAX];
+	struct visit_taking t;
+	fzn_visit_ops_t ops;
+	const uint64_t now = mono_ms();
+	static visiting_t knock;
+	size_t n;
+	int there;
+
+	*why = "that visit is over: log in again";
+	if (!visit_ops(&ops) || now - v->answered_ms >= (uint64_t)v->visit.idle_s * 1000u
+	    || now - v->entered_ms >= (uint64_t)v->visit.life_s * 1000u) {
+		visits_drop(v);
+		return 0;
+	}
+	n = fzn_visit_line(&v->visit, &ops, (const char *)line, len, datagram, sizeof(datagram));
+	if (!n) {
+		*why = "that line is longer than a visit carries";
+		return 0;
+	}
+	t.v = v;
+	t.ops = &ops;
+	t.reply = reply;
+	t.cap = cap;
+	t.len = 0;
+	visits_busy = 1;
+	if (visit_await(v, datagram, n, FZND_VISIT_LINE_MS, visit_take_reply, &t)) {
+		visits_busy = 0;
+		v->answered_ms = mono_ms();
+		return t.len;
+	}
+	/* SILENCE, OR PUT OUT: a host tells neither from the other, but one that
+	 * is there answers a knock. */
+	memset(&knock, 0, sizeof(knock));
+	knock.to = v->to;
+	knock.fd = v->fd;
+	t.v = &knock;
+	n = fzn_visit_begin(&knock.visit, &ops, &v->visit.code, datagram, sizeof(datagram));
+	there = n && visit_await(&knock, datagram, n, FZND_VISIT_KNOCK_MS, visit_take_step, &t);
+	fzn_visit_end(&knock.visit);
+	visits_busy = 0;
+	if (there)
+		visits_drop(v);
+	else
+		*why = "the host did not answer";
+	return 0;
+}
+
+/* `rrpc line at HOST LINE` for a host visited: 1 with the answer in `reply`,
+ * or 0 where none is (call_local_claimed). */
+static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *line, size_t len, char *reply, size_t cap)
+{
+	static char got[FZN_VISIT_TEXT_ROOM + 1u];
+	visiting_t *const v = visit_at(host);
+	const char *why = NULL;
+	size_t n;
+
+	if (!v)
+		return 0;
+	if (visits_busy)
+		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
+	n = visit_ask(v, line, len, got, sizeof(got), &why);
+	if (!n)
+		return (size_t)snprintf(reply, cap, "error %s\n", why);
+	return call_said((const uint8_t *)got, n, reply, cap);
+}
+
+static void visit_say(visiting_t *v, size_t len, unsigned for_ms)
+{
+	const uint64_t now = mono_ms();
+
+	v->said_len = len;
+	v->again_ms = now + FZND_VISIT_RESEND_MS;
+	v->until_ms = now + for_ms;
+	(void)fzn_udp_send(v->fd, &v->to, v->said, len);
+}
+
+/* ONE ON ITS WAY IN, moved on by what has come and what the time is. */
+static void visit_step(visiting_t *v)
+{
+	char host[2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t got[FZN_UDP_DATAGRAM_MAX];
+	fzn_udp_addr_t from;
+	fzn_visit_ops_t ops;
+	uint8_t dscp = 0;
+	const uint64_t now = mono_ms();
+	size_t n = 0;
+
+	if (!visit_asking(v) || !visit_ops(&ops))
+		return;
+	hex_of(v->visit.code.host, FZN_PUBKEY_LEN, host);
+	while (visit_asking(v) && fzn_udp_recv_ready(v->fd, got, sizeof(got), &n, &from, &dscp) == FZN_UDP_OK) {
+		if (!fzn_visit_take(&v->visit, &ops, got, n))
+			continue;
+		if (v->visit.state == FZN_VISIT_AT_DOOR) {
+			n = fzn_visit_enter(&v->visit, &ops, v->principal, v->password, v->password_len, v->said, sizeof(v->said));
+			fzn_wipe(v->password, sizeof(v->password));
+			if (n)
+				visit_say(v, n, FZND_VISIT_ENTER_MS);
+			else
+				v->silent = 1;
+			continue;
+		}
+		v->entered_ms = v->answered_ms = now;
+		say(FZN_ENTRY_NOTE, "node/visit", v->visit.state == FZN_VISIT_IN ? "in at %.16s as %s"
+		                                  : v->visit.state == FZN_VISIT_BUSY ? "%.16s is too busy to let %s in now"
+		                                                                     : "%.16s did not let %s in",
+		    host, v->principal);
+		publish("visit", host);
+		return;
+	}
+	if (!visit_asking(v))
+		return;
+	if (now >= v->until_ms) {
+		v->silent = 1;
+		v->entered_ms = v->answered_ms = now;
+		fzn_wipe(v->password, sizeof(v->password));
+		say(FZN_ENTRY_INFO, "node/visit", v->visit.state == FZN_VISIT_ASKING ? "%.16s at %s port %u opened no door"
+		                                                                     : "%.16s at %s port %u opened its door and said no more",
+		    host, v->visit.code.where, (unsigned)v->visit.code.port);
+		publish("visit", host);
+	} else if (now >= v->again_ms) {
+		v->again_ms = now + FZND_VISIT_RESEND_MS;
+		(void)fzn_udp_send(v->fd, &v->to, v->said, v->said_len);
+	}
+}
+
+static size_t visit_fds(int *fds, size_t cap)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < n_visits && n < cap; i++)
+		if (visit_asking(visits[i]))
+			fds[n++] = visits[i]->fd;
+	return n;
+}
+
+static int visit_ready(int fd)
+{
+	size_t i;
+
+	for (i = 0; i < n_visits; i++)
+		if (visit_asking(visits[i]) && visits[i]->fd == fd) {
+			visit_step(visits[i]);
+			return 1;
+		}
+	return 0;
+}
+
+/* `add visit CODE PRINCIPAL PASSWORD`: begun, and answered at once; how it went
+ * is `list visit`'s, so a machine switched off holds nobody's window. */
+static size_t visit_add(const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	const uint8_t *w;
+	char host[2u * FZN_PUBKEY_LEN + 1u];
+	fzn_visit_code_t code;
+	fzn_visit_ops_t ops;
+	visiting_t *v, **grown;
+	size_t w_len, n = 0, p_len = 0, i;
+	int family;
+
+	if (!next_word(&at, &left, &w, &w_len) || !fzn_visit_code_parse((const char *)w, w_len, &code))
+		return (size_t)snprintf(reply, cap, "malformed that is no visit code: it opens with FZL1: and the other "
+		                                    "machine's `get visit-code` gives it\n");
+	v = calloc(1, sizeof(*v));
+	grown = realloc(visits, (n_visits + 1u) * sizeof(*grown));
+	if (grown)
+		visits = grown;
+	if (!v || !grown || !visit_ops(&ops)) {
+		free(v);
+		return (size_t)snprintf(reply, cap, "error this node can visit nobody now\n");
+	}
+	v->fd = -1;
+	if (!next_word(&at, &left, &w, &w_len)
+	    || !fzn_unescape(w, w_len, (uint8_t *)v->principal, FZN_AUTH_PRINCIPAL_MAX, &p_len)
+	    || !fzn_node_auth_principal_ok(v->principal, p_len) || !next_word(&at, &left, &w, &w_len)
+	    || !fzn_unescape(w, w_len, v->password, sizeof(v->password), &v->password_len) || !v->password_len
+	    || next_word(&at, &left, &w, &w_len)) {
+		visits_drop(v);
+		return (size_t)snprintf(reply, cap, "malformed add visit CODE PRINCIPAL PASSWORD, the last two %%XX escaped\n");
+	}
+	family = strchr(code.where, ':') ? AF_INET6 : AF_INET;
+	if (fzn_udp_resolve(family, code.where, code.port, &v->to) != FZN_UDP_OK
+	    || fzn_udp_bind(family, NULL, 0, &v->fd) != FZN_UDP_OK
+	    || !(n = fzn_visit_begin(&v->visit, &ops, &code, v->said, sizeof(v->said)))) {
+		visits_drop(v);
+		return (size_t)snprintf(reply, cap, "error no way to %s from here\n", code.where);
+	}
+	/* AN EARLIER TRY at the same machine that came to nothing makes way. */
+	for (i = 0; !visits_busy && i < n_visits;) {
+		if (visits[i]->visit.state != FZN_VISIT_IN && !memcmp(visits[i]->visit.code.host, code.host, FZN_PUBKEY_LEN))
+			visits_drop(visits[i]);
+		else
+			i++;
+	}
+	v->entered_ms = v->answered_ms = mono_ms();
+	visits[n_visits++] = v;
+	visit_say(v, n, FZND_VISIT_HELLO_MS);
+	hex_of(code.host, FZN_PUBKEY_LEN, host);
+	return (size_t)snprintf(reply, cap, "ok %s\n", host);
+}
+
+/* EACH PASS: who is on their way in; and each second who has been quiet too long,
+ * at either end. */
+static void visit_tick(void)
+{
+	static uint64_t last;
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	for (i = 0; i < n_visits; i++)
+		visit_step(visits[i]);
+	if (now - last < 1000u)
+		return;
+	last = now;
+	if (visit_here_on && !visit_running)
+		(void)fzn_visit_host_sweep(&visit_here, now, visit_out_told, NULL);
+	for (i = 0; !visits_busy && i < n_visits;) {
+		visiting_t *const v = visits[i];
+		const int in = v->visit.state == FZN_VISIT_IN;
+
+		if (!visit_asking(v)
+		    && (in ? now - v->answered_ms >= (uint64_t)v->visit.idle_s * 1000u
+		                     || now - v->entered_ms >= (uint64_t)v->visit.life_s * 1000u
+		                     || visit_at(v->visit.code.host) != v
+		           : now - v->answered_ms >= FZND_VISIT_TOLD_MS))
+			visits_drop(v);
+		else
+			i++;
+	}
+}
+
+/* THE VERBS, this node's own user's:
+ *
+ *   get visit-code              what somebody types to find this machine's door
+ *   list visitor [FROM]         ok FROM SHOWN MORE, then PRINCIPAL,SOURCE,IN_S,QUIET_S
+ *   remove visitor PRINCIPAL|all   out, every visit of theirs: ok N
+ *   add visit CODE PRINCIPAL PASSWORD
+ *                               log in there: ok HOST, at once, and how it goes
+ *                               is in the list, `visit HOST` published as it
+ *                               ends; in, `rrpc line at HOST` goes by the visit
+ *   list visit [FROM]           ok FROM SHOWN MORE, then
+ *                               HOST,PRINCIPAL,WHERE:PORT,STATE,AUDIENCE,IN_S,QUIET_S,
+ *                               STATE `asking`, `in`, `refused`, `busy:SECONDS` to
+ *                               try again after, or `silent`: what is neither of
+ *                               the first two is listed a minute. AUDIENCE `-`
+ *                               until told
+ *   remove visit HOST|all       leave: ok N
+ *
+ * AND OF A VISITOR'S LINES two are nobody's to grant: `get visit`, answered
+ * `ok PRINCIPAL AUDIENCE admin|granted`, and `leave`. */
+static size_t visit_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request->arg, *w;
+	size_t left = request->arg_len, w_len, i, n, from = 0, shown = 0, total;
+	const uint64_t now = mono_ms();
+	char rows[FZN_REPLY_MAX], row[640], name[3u * FZN_AUTH_PRINCIPAL_MAX + 1u];
+	long long number;
+	int mine;
+
+	if (!at || !next_word(&at, &left, &w, &w_len))
+		return 0;
+	if (w_len == 10u && !memcmp(w, "visit-code", 10u)) {
+		char text[FZN_VISIT_TEXT_MAX], where[FZN_PROVISION_HOST_MAX + 1u], audience[FZN_AUTH_AUDIENCE_MAX + 1u];
+		fzn_visit_code_t code;
+
+		if (request->parsed != FZN_VERB_GET)
+			return 0;
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return (size_t)snprintf(reply, cap, "denied a visit's code is this node's own user's to give\n");
+		if (!visit_audience(audience))
+			return (size_t)snprintf(reply, cap, "error nobody may visit here: set setting host visit/audience NAME, an "
+			                                    "audience of `set login`\n");
+		memset(&code, 0, sizeof(code));
+		if (!own_address((void *)(uintptr_t)contact_id->pubkey, where, &code.port) || strlen(where) > FZN_VISIT_WHERE_MAX)
+			return (size_t)snprintf(reply, cap, "error this host has no net/address to be found at\n");
+		code.where_len = strlen(where);
+		memcpy(code.where, where, code.where_len);
+		memcpy(code.host, contact_id->pubkey, FZN_PUBKEY_LEN);
+		memcpy(code.box, contact_id->prekey_record + FZN_PREKEY_OFF_PREKEY, FZN_AGREE_PUBLIC_LEN);
+		if (!fzn_visit_code_text(&code, text, sizeof(text)))
+			return (size_t)snprintf(reply, cap, "error this host's address will not go in a code\n");
+		return (size_t)snprintf(reply, cap, "ok %s\n", text);
+	}
+	mine = w_len == 5u && !memcmp(w, "visit", 5u);
+	if (!mine && !(w_len == 7u && !memcmp(w, "visitor", 7u)))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied visits are this node's own user's\n");
+	if (request->parsed == FZN_VERB_LIST) {
+		if (next_word(&at, &left, &w, &w_len)) {
+			if (!word_number(w, w_len, 0, 1000000000, &number))
+				return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", mine ? "visit" : "visitor");
+			from = (size_t)number;
+		}
+		total = mine ? n_visits : visit_here_on ? visit_here.n_rows : 0u;
+		for (i = from, n = 0; i < total; i++, shown++) {
+			const char *principal = mine ? visits[i]->principal : visit_here.rows[i]->principal;
+			size_t e = 0;
+			int k;
+
+			(void)fzn_escape((const uint8_t *)principal, strlen(principal), name, sizeof(name) - 1u, &e);
+			name[e] = '\0';
+			if (mine) {
+				const visiting_t *v = visits[i];
+				char host[2u * FZN_PUBKEY_LEN + 1u], state[24];
+
+				hex_of(v->visit.code.host, FZN_PUBKEY_LEN, host);
+				if (!v->silent && v->visit.state == FZN_VISIT_BUSY)
+					(void)snprintf(state, sizeof(state), "busy:%lu", (unsigned long)v->visit.again_s);
+				else
+					(void)snprintf(state, sizeof(state), "%s", v->silent ? "silent" : visit_asking(v) ? "asking"
+					                                           : v->visit.state == FZN_VISIT_IN ? "in" : "refused");
+				k = snprintf(row, sizeof(row), " %s,%s,%s:%u,%s,%s,%llu,%llu", host, name, v->visit.code.where,
+				             (unsigned)v->visit.code.port, state, v->visit.audience[0] ? v->visit.audience : "-",
+				             (unsigned long long)((now - v->entered_ms) / 1000u),
+				             (unsigned long long)((now - v->answered_ms) / 1000u));
+			} else {
+				const fzn_visitor_t *v = visit_here.rows[i];
+
+				k = snprintf(row, sizeof(row), " %s,%s,%llu,%llu", name, v->source,
+				             (unsigned long long)((now - v->entered_ms) / 1000u),
+				             (unsigned long long)((now - v->heard_ms) / 1000u));
+			}
+			if (k <= 0 || (size_t)k >= sizeof(row) || n + (size_t)k + 64u > cap || n + (size_t)k >= sizeof(rows))
+				break;
+			memcpy(rows + n, row, (size_t)k);
+			n += (size_t)k;
+		}
+		return (size_t)snprintf(reply, cap, "ok %zu %zu %zu%.*s\n", from, shown, i < total ? total - i : 0u, (int)n, rows);
+	}
+	if (mine && request->parsed == FZN_VERB_ADD)
+		return visit_add(at, left, reply, cap);
+	if (mine && visits_busy)
+		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
+	if (request->parsed != FZN_VERB_REMOVE || !next_word(&at, &left, &w, &w_len))
+		return (size_t)snprintf(reply, cap, mine ? "malformed add visit CODE PRINCIPAL PASSWORD, list visit, or remove visit HOST|all\n"
+		                                         : "malformed list visitor, or remove visitor PRINCIPAL|all\n");
+	{
+		const int all = w_len == 3u && !memcmp(w, "all", 3u);
+		uint8_t host[FZN_PUBKEY_LEN];
+		size_t e = 0;
+
+		total = 0;
+		if (mine) {
+			if (!all && !unhex32(w, w_len, host))
+				return (size_t)snprintf(reply, cap, "malformed remove visit HOST|all, HOST the machine's key in hex\n");
+			for (i = 0; i < n_visits;) {
+				visiting_t *const v = visits[i];
+				uint8_t datagram[FZN_UDP_DATAGRAM_MAX];
+				fzn_visit_ops_t ops;
+				size_t said;
+
+				if (!all && memcmp(v->visit.code.host, host, FZN_PUBKEY_LEN) != 0) {
+					i++;
+					continue;
+				}
+				/* TOLD, twice as nobody waits for the answer, so the host
+				 * forgets it now and not when it is quiet. */
+				if (v->visit.state == FZN_VISIT_IN && visit_ops(&ops)
+				    && (said = fzn_visit_line(&v->visit, &ops, FZN_VISIT_LEAVE, sizeof(FZN_VISIT_LEAVE) - 1u,
+				                              datagram, sizeof(datagram))) != 0) {
+					(void)fzn_udp_send(v->fd, &v->to, datagram, said);
+					(void)fzn_udp_send(v->fd, &v->to, datagram, said);
+				}
+				visits_drop(v);
+				total++;
+			}
+		} else {
+			if (!all && (!fzn_unescape(w, w_len, (uint8_t *)name, sizeof(name) - 1u, &e) || !e))
+				return (size_t)snprintf(reply, cap, "malformed remove visitor PRINCIPAL|all\n");
+			name[e] = '\0';
+			for (i = 0; visit_here_on && i < visit_here.n_rows;) {
+				if (!all && strcmp(visit_here.rows[i]->principal, name) != 0) {
+					i++;
+					continue;
+				}
+				say(FZN_ENTRY_NOTE, "node/visit", "%s is out: put out here", visit_here.rows[i]->principal);
+				fzn_visit_host_out(&visit_here, visit_here.rows[i]);
+				total++;
+			}
+		}
+		if (!total && !all)
+			return (size_t)snprintf(reply, cap, "error no such %s\n", mine ? "visit" : "visitor");
+		return (size_t)snprintf(reply, cap, "ok %zu\n", total);
+	}
+}
+
 static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
                                  const fzn_request_t *request, char *reply, size_t cap)
 {
@@ -31233,6 +32080,10 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 	if (waiting_in_turn)
 		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask "
 		                                    "again\n");
+	/* A HOST LOGGED IN AT, sec 1835, by the visit: made on purpose, so before
+	 * any other way there. */
+	if (name_len == 4u && !memcmp(name, "line", 4u) && (n = visit_call(host, args, args_len, reply, cap)) != 0)
+		return n;
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			break;
@@ -36617,6 +37468,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				admin.groups = &node_groups;
 			/* A STRANGER'S CONTACT REQUEST, sec 619. */
 			state.on_box = contact_box;
+			/* AND WHAT A VISITOR ASKS, sec 1835. */
+			state.on_visit = visit_line;
 			routing_self = identity.pubkey;
 			routing_sign = &sign_ops;
 			routing_hash = &hash_ops;
@@ -37567,6 +38420,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("stages_tick", stages_tick());
 			LOOP_TIMED("sealed_tick", sealed_tick());
 			LOOP_TIMED("invite_tick", invite_tick());
+			LOOP_TIMED("visit_tick", visit_tick());
 			LOOP_TIMED("near_tick", near_tick());
 			LOOP_TIMED("preset_tick", preset_tick());
 			LOOP_TIMED("ext_tick", ext_tick());

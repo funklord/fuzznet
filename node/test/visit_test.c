@@ -296,9 +296,12 @@ static void test_lines(void)
 	      "the visitor reads it");
 	CHECK(!fzn_visit_host_line(&h, old, old_n, 2000u, &who, line, sizeof(line), &m), "a reply is no line");
 	n = fzn_visit_line(&v, &ops, "set thing a", 11u, d, sizeof(d));
+	CHECK(fzn_visit_host_line(&h, d, n, 2000u, &who, line, sizeof(line), &m) == 1, "a line taken at a bad moment");
+	fzn_visit_host_later(who);
+	CHECK(fzn_visit_host_find(&h, who->handle) == who && !fzn_visit_host_find(&h, 0u), "its visitor is found by handle");
 	CHECK(!fzn_visit_reply(&v, &ops, old, old_n, reply, sizeof(reply), &m), "the last answer is not this line's");
 	d[n - 1u] ^= 1u;
-	CHECK(!fzn_visit_host_line(&h, d, n, 2000u, &who, line, sizeof(line), &m), "a line altered is none");
+	CHECK(!fzn_visit_host_line(&h, d, n, 2000u, &who, line, sizeof(line), &m), "a line altered is none, put back or not");
 	d[n - 1u] ^= 1u;
 	CHECK(fzn_visit_host_line(&h, d, n, 2000u, &who, line, sizeof(line), &m) == 1, "and whole it is");
 	CHECK(fzn_visit_host_reply(&h, who, "ok", 2u)

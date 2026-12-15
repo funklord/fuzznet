@@ -91866,11 +91866,21 @@ out at their next request and not at the end of a session. An outside
 authority's word cannot be asked again without the password, so there the
 idle time is the bound, and this says so.
 
+`add visit` answers at once and the login goes on from the loop, `list visit`
+saying `asking`, `in`, `refused`, `busy` or `silent`: a machine switched off
+would have held a window, and the visitor's whole node, for seconds.
+
+A visitor asking after their visit ended hears nothing, as any stranger does.
+Their own machine then knocks: a door that answers where the visit does not
+means it is over, and it says *log in again* rather than *did not answer*.
+
 ### What it costs a stranger to be a nuisance
 
 A hello is an agreement and a signature, an enter a password check. Both are
 counted over everybody: 32 hellos a minute, as contact boxes are, and enters
-at one in three seconds past a burst of ten. So a flood at the door spends
+at one in three seconds past a burst of ten. With a door open 600 boxes a
+minute are opened rather than 32, or a stranger's 32 would keep every visitor
+out; a contact request or an invite is still one of 32. So a flood at the door spends
 the door's share: other visitors wait, while the wifi's logins and the rest
 of the node do not. A visit costs its host about 1.5 KiB and only a login that
 was let in makes one, so there is no bound on how many stand but the idle time.
@@ -91894,7 +91904,10 @@ was let in makes one, so there is no bound on how many stand but the idle time.
    door key, the host's table and the visitor's, with no socket and no clock
    of its own.
 2. fuzznetd as host and as visitor: the settings, the verdict, the judging of a
-   line, `add visit`, `list visit`, `remove visit`, `rrpc line at`.
+   line; `get visit-code`, `list visitor`, `remove visitor`; and from the other
+   end `add visit`, `list visit`, `remove visit`, and `rrpc line at` by the
+   visit. A program built on the daemon learns who is asking by
+   `fzn_daemon_visitor`. Held by `tool/live_visit.py`.
 3. The client, the command line, and the connect view's *Another machine...*.
 4. Entering by a key.
 

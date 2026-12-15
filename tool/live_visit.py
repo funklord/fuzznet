@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""A machine reached by a login: `make livecheck`, sec 1835. Two daemons on
+loopback, each alone in an estate of its own: H, visited, and V, whose person
+holds a login at H and no key H knows.
+
+    a  no door: H gives no code, and to V, holding one from before, says nothing
+    b  a door, and a wrong password and a name nobody has are refused in the
+       same words; the right one is in. The password is in no log
+    c  in, V may do nothing; granted `hostup` to read it lists and does not
+       change; an admin by name, it changes H's settings, and H says who did
+    d  the command line, `--at` by H's key, works by the visit
+    e  put out by H, V's next line says the visit is over, and V forgets it;
+       the login taken away, the same
+    f  H stopped, V says it did not answer and keeps the visit; started again,
+       H has forgotten everybody and V is told so
+    g  leaving, H forgets at once; eleven tries one after another are told to
+       wait
+    h  the door shut, whoever was in is out
+
+BOUNDED FROM INSIDE: one deadline, each daemon in its own process group.
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import daemon, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 280.0
+
+PASSWORD = "correct%20horse"
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_visit.py PATH_TO_FAULTS_FUZZNETD PATH_TO_FUZZNET", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	fuzznet = os.path.abspath(argv[2])
+	run.started = []
+	base = free_slot(47900, 2, 300, 2)
+	port = {"h": str(base), "v": str(base + 1)}
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in port}
+		socks = {k: os.path.join(sock_dir, k) for k in port}
+		started = {}
+
+		def once(who, line):
+			return ask(socks[who], line).strip()
+
+		# ASKED AGAIN where the node was mid-round past what `ask` waits.
+		def said(who, line):
+			try:
+				return once(who, line)
+			except OSError:
+				return once(who, line)
+
+		def up(who, name):
+			os.environ["FZN_MACHINE_ID"] = "visit-" + who
+			started[who] = daemon(run, name, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+			end = time.monotonic() + 30.0
+			while True:
+				try:
+					if once(who, "status").startswith("ok "):
+						return
+				except OSError:
+					pass
+				if time.monotonic() > end:
+					raise failed("%s never answered" % who)
+				time.sleep(0.2)
+
+		def h(line, want="ok"):
+			got = once("h", line)
+			if not got.startswith(want):
+				raise failed("H answered %r to %r" % (got[:200], line[:60]))
+			return got
+
+		def at(line):
+			return said("v", "rrpc line at %s %s" % (key, line))
+
+		def enter(principal="login:al", password=PASSWORD):
+			"""How an attempt ended, as `list visit` has it: `in`, `refused`, ...; the
+			list answers at once while it is under way, and `asking` is no end."""
+			got = once("v", "add visit %s %s %s" % (code, principal, password))
+			if got != "ok " + key:
+				raise failed("an attempt was answered %r" % got)
+			end = time.monotonic() + 12.0
+			while True:
+				row = [w.split(",") for w in once("v", "list visit").split()[4:]][-1]
+				if row[0] != key or row[1].replace("%3a", ":") != principal:
+					raise failed("an attempt by %s is listed as %r" % (principal, row))
+				if row[3] != "asking":
+					return row[3]
+				if time.monotonic() > end:
+					raise failed("an attempt was never answered: %r" % row)
+				time.sleep(0.05)
+
+		try:
+			for who in "hv":
+				os.mkdir(dirs[who])
+				up(who, who)
+			key = once("h", "get identity").split()[1]
+			h("set setting host net/address 127.0.0.1 " + port["h"])
+			h("get visit-code", "error nobody may visit here")
+			h("set setting host visit/audience config")
+			code = h("get visit-code").split()[1]
+			h("remove setting host visit/audience")
+			got = enter()
+			if got != "silent":
+				raise failed("a: with no door, V was answered %r" % got)
+			print("livecheck: a: no door, and nobody is answered")
+
+			h("set setting host visit/audience config")
+			h("set login config login:al")
+			h("set login other login:bo")
+			for who in ("al", "bo"):
+				h("set login-password login:%s %s" % (who, PASSWORD))
+			# A STRANGER WITHOUT THE CODE still hears nothing, the door open or not.
+			with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as stranger:
+				for mark in (0xFB, 0xF7):
+					for size in (16, 80, 400):
+						stranger.sendto(bytes([mark, 1, 1]) + os.urandom(size), ("127.0.0.1", int(port["h"])))
+				stranger.settimeout(2.0)
+				try:
+					raise failed("b: a stranger was answered %r" % stranger.recv(2000)[:16])
+				except socket.timeout:
+					pass
+			words = {enter(password="wrong"), enter("login:nobody"), enter("login:bo")}
+			if words != {"refused"}:
+				raise failed("b: refusals tell one from another: %r" % words)
+			got = enter()
+			if got != "in" or ",in,config," not in once("v", "list visit"):
+				raise failed("b: the right password was answered %r" % got)
+			if "login:al," not in h("list visitor") or key not in once("v", "list visit"):
+				raise failed("b: H has %r, V %r" % (h("list visitor"), once("v", "list visit")))
+			print("livecheck: b: refused alike, whatever was wrong, and let in with the right password")
+
+			if at("get visit") != "ok ok%20login:al%20config%20granted%0a":
+				raise failed("c: who V is at H reads %r" % at("get visit"))
+			got = at("list hostup")
+			if "denied login:al" not in got.replace("%20", " ").replace("%3a", ":").replace("%3A", ":"):
+				raise failed("c: granted nothing, V was answered %r" % got)
+			h("set setting host visit/permit/hostup login:al=r")
+			if not at("list hostup").startswith("ok ok"):
+				raise failed("c: granted hostup, its list was answered %r" % at("list hostup"))
+			if "denied" not in at("add hostup self x 60"):
+				raise failed("c: granted to read, V changed")
+			if "denied" not in at("set setting host host/idle-off 600"):
+				raise failed("c: V wrote a setting")
+			h("set setting host visit/admin login:al")
+			got = at("set setting host host/idle-off 600")
+			if not got.startswith("ok ok") or not h("get setting host host/idle-off").endswith(" 600"):
+				raise failed("c: an admin's setting was answered %r, and H reads %r" % (got, h("get setting host host/idle-off", "")))
+			if "malformed" not in at("rrpc line here"):
+				raise failed("c: a call in a visit's line was run")
+			print("livecheck: c: nothing, then what is granted, then everything, as H's settings say")
+
+			if h("remove visitor login:al") != "ok 1":
+				raise failed("e: H did not put V out")
+			got = at("list hostup")
+			if "visit is over" not in got or key in once("v", "list visit"):
+				raise failed("e: put out, V was answered %r and lists %r" % (got, once("v", "list visit")))
+			if enter() != "in":
+				raise failed("e: V did not come in again")
+			h("remove login config login:al")
+			got = at("list hostup")
+			if "visit is over" not in got:
+				raise failed("e: the login gone, V was answered %r" % got)
+			if enter() != "refused":
+				raise failed("e: the login gone, V came in")
+			h("set login config login:al")
+			h("set login-password login:al " + PASSWORD)
+			print("livecheck: e: put out, or the login gone, the next line says the visit is over")
+
+			if enter() != "in":
+				raise failed("f: V did not come in")
+			first = started["h"].log()
+			started["h"].stop()
+			got = at("list hostup")
+			if "did not answer" not in got or key not in once("v", "list visit"):
+				raise failed("f: H stopped, V was answered %r" % got)
+			up("h", "h2")
+			got = at("list hostup")
+			if "visit is over" not in got:
+				raise failed("f: H started again, V was answered %r" % got)
+			print("livecheck: f: H stopped did not answer; started again, it has forgotten everybody")
+
+			if enter() != "in" or once("v", "remove visit " + key) != "ok 1":
+				raise failed("g: V did not come and go")
+			time.sleep(0.5)
+			if "login:al" in h("list visitor"):
+				raise failed("g: V left and H still has %r" % h("list visitor"))
+			got = [enter(password="wrong") for _ in range(12)]
+			if not any(g.startswith("busy:") for g in got) or got[0] != "refused":
+				raise failed("g: twelve tries in a row gave %r" % got)
+			print("livecheck: g: left, V is forgotten at once; tries without a pause are told to wait")
+
+			end = time.monotonic() + 60.0
+			while enter() != "in":
+				if time.monotonic() > end:
+					raise failed("h: V never came in after waiting: %r" % enter())
+				time.sleep(2.0)
+			h("remove setting host visit/audience")
+			got = at("list hostup")
+			if not got.startswith("error"):
+				raise failed("h: the door shut, V was answered %r" % got)
+			h("set setting host visit/audience config")
+			if "login:al" in h("list visitor"):
+				raise failed("h: the door shut and opened, V is still in")
+			print("livecheck: h: the door shut, whoever was in is out")
+
+			logs = first + started["h"].log() + started["v"].log()
+			for word in ("login:al is in", "login:al ran set setting", "login:al was refused"):
+				if word not in logs:
+					raise failed("no log says %r" % word)
+			if "correct horse" in logs or PASSWORD in logs:
+				raise failed("the password is in a log")
+			print("livecheck: H's log says who came in and what they ran, and no log holds the password")
+		finally:
+			for d in started.values():
+				d.stop()
+	print("livecheck: a machine reached by a login: passed")
+	return 0
+
+
+if __name__ == "__main__":
+	try:
+		sys.exit(main(sys.argv))
+	except failed as why:
+		print("livecheck: FAILED -- %s" % why, file=sys.stderr)
+		sys.exit(1)

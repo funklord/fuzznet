@@ -408,17 +408,16 @@ int fzn_visit_host_line(fzn_visit_host_t *h, const uint8_t *datagram, size_t len
 {
 	uint64_t handle;
 	uint32_t number;
-	size_t i;
+	fzn_visitor_t *of;
 
 	if (!h || !ops_ok(&h->ops) || !who || !line || !line_len
 	    || !head_of(datagram, len, FZN_VISIT_WIRE_WAY_LINE, &handle, &number))
 		return 0;
-	for (i = 0; i < h->n_rows && h->rows[i]->handle != handle; i++)
-		;
-	if (i == h->n_rows || over(h->rows[i], now_ms)
-	    || !heard(&h->ops, h->rows[i]->key, FZN_VISIT_WIRE_WAY_LINE, number, datagram, len, line, cap, line_len))
+	of = fzn_visit_host_find(h, handle);
+	if (!of || over(of, now_ms)
+	    || !heard(&h->ops, of->key, FZN_VISIT_WIRE_WAY_LINE, number, datagram, len, line, cap, line_len))
 		return 0;
-	*who = h->rows[i];
+	*who = of;
 	/* ITS OWN LAST ONE, come again: the same reply. And one older, or past
 	 * the next, is no line of a visitor's that waits for each answer. */
 	if (number == (*who)->number)
@@ -429,6 +428,22 @@ int fzn_visit_host_line(fzn_visit_host_t *h, const uint8_t *datagram, size_t len
 	(*who)->reply_len = 0;
 	(*who)->heard_ms = now_ms;
 	return 1;
+}
+
+void fzn_visit_host_later(fzn_visitor_t *who)
+{
+	if (who && who->number)
+		who->number--;
+}
+
+fzn_visitor_t *fzn_visit_host_find(const fzn_visit_host_t *h, uint64_t handle)
+{
+	size_t i;
+
+	for (i = 0; h && i < h->n_rows; i++)
+		if (h->rows[i]->handle == handle)
+			return h->rows[i];
+	return NULL;
 }
 
 int fzn_visit_host_reply(fzn_visit_host_t *h, fzn_visitor_t *who, const char *text, size_t len)

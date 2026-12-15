@@ -131,3 +131,7 @@ registry node
   key="routing/public" cell=flag default="off" display=advertised safe=lower scope=estate
   key="sticker/" cell=text family display=verb max_size=256 min_size=1 scope=estate\x20|\x20host
   key="stream/grant/" cell=count family display=verb max=3 min=0 scope=estate
+  key="visit/admin" cell=text display=sensitive max_size=256 min_size=3 scope=host
+  key="visit/audience" cell=text display=sensitive max_size=16 min_size=1 scope=host
+  key="visit/idle" cell=duration default="15m" max=43200 min=60 scope=host
+  key="visit/permit/" cell=text family display=sensitive max_size=256 min_size=5 scope=host

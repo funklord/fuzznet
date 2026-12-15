@@ -73,6 +73,27 @@ static const char *permit_check(const uint8_t *value, size_t len)
 	return fzn_node_permit_check(value, len);
 }
 
+static const char *visit_permit_check(const uint8_t *value, size_t len)
+{
+	return fzn_node_visit_permit_check(value, len);
+}
+
+static const char *visit_admin_check(const uint8_t *value, size_t len)
+{
+	return fzn_node_visit_admin_check(value, len);
+}
+
+/* AN AUDIENCE, spelled as node/auth.h says: 1 to 16 of a-z, 0-9 and `-`. */
+static const char *visit_audience_check(const uint8_t *value, size_t len)
+{
+	size_t i;
+
+	for (i = 0; value && i < len; i++)
+		if (!((value[i] >= 'a' && value[i] <= 'z') || (value[i] >= '0' && value[i] <= '9') || value[i] == '-'))
+			break;
+	return value && len && len <= 16u && i == len ? NULL : "an audience is 1 to 16 of a-z, 0-9 and -";
+}
+
 static const char *events_permit_check(const uint8_t *value, size_t len)
 {
 	return fzn_node_permit_events_check(value, len);
@@ -260,6 +281,8 @@ static const struct {
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
+	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
+	{ "visit/admin", visit_admin_check },
 };
 
 /* A REGISTRY CELL'S TYPE, by situ's name for it (situ 7febf9ed): a cell

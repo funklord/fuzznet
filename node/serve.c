@@ -5,6 +5,7 @@
 #include "ages.h"
 #include "serve.h"
 #include "offer.h"
+#include "visit.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -561,6 +562,12 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	if (flen && frame[0] == FZN_BOX_MARK) {
 		if (state->on_box)
 			state->on_box(state->on_box_ctx, frame, flen, &from);
+		return;
+	}
+	/* A VISITOR'S LINE, sec 1835, the same way. */
+	if (flen && frame[0] == FZN_VISIT_MARK) {
+		if (state->on_visit)
+			state->on_visit(state->on_visit_ctx, frame, flen, &from);
 		return;
 	}
 	/* A SESSION FRAME, the same way. */

@@ -1123,6 +1123,18 @@ static void decide_relayed(const fzn_node_auth_t *auth, const fzn_node_auth_ques
 	               answered, n, k);
 }
 
+int fzn_node_auth_stands(const fzn_node_auth_t *auth, const char *audience, const char *principal)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	char key[KEY_MAX + 1u], kept[FZN_AUTH_PRINCIPAL_MAX + 1u], attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u];
+	size_t key_len, value_len = 0;
+
+	return auth && auth->get && audience && principal
+	       && (key_len = login_key(auth, audience, strlen(audience), principal, strlen(principal), key)) != 0u
+	       && auth->get(auth->ctx, key, key_len, value, &value_len) && row_read(value, value_len, kept, attributes)
+	       && !strcmp(kept, principal);
+}
+
 int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_t len)
 {
 	uint8_t hosts[DECIDERS_MAX][FZN_PUBKEY_LEN];

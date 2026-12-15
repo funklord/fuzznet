@@ -154,10 +154,15 @@ size_t fzn_visit_host_not(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, uin
  * come again, its reply in `who->reply` to send again; 0 for anything else. */
 int fzn_visit_host_line(fzn_visit_host_t *h, const uint8_t *datagram, size_t len, uint64_t now_ms,
                         fzn_visitor_t **who, char *line, size_t cap, size_t *line_len);
+/* NOT NOW: the line just taken is put back, to be taken when the visitor sends
+ * it again. */
+void fzn_visit_host_later(fzn_visitor_t *who);
 /* ITS REPLY, kept in `who->reply`, `who->reply_len` to send; 0 for one too
  * long. */
 int fzn_visit_host_reply(fzn_visit_host_t *h, fzn_visitor_t *who, const char *text, size_t len);
 
+/* WHO HOLDS `handle`, or NULL: a line that was run may have put anybody out. */
+fzn_visitor_t *fzn_visit_host_find(const fzn_visit_host_t *h, uint64_t handle);
 /* `who` IS OUT: `*who` is good no more. And everybody quiet past their idle
  * time or past their life, each told to `out` first; how many. */
 void fzn_visit_host_out(fzn_visit_host_t *h, fzn_visitor_t *who);
