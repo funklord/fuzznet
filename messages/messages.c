@@ -546,6 +546,11 @@ static int written_unindexed(const fzn_messages_t *m, const uint8_t contact[FZN_
 	return 0;
 }
 
+int fzn_messages_behind(const fzn_messages_t *m)
+{
+	return ready(m) && cursor_of(m, m->issuer) < own_head(m);
+}
+
 fzn_messages_err_t fzn_messages_import(const fzn_messages_t *m,
                                        const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                                        const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime,

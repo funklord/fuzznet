@@ -422,6 +422,11 @@ fzn_messages_err_t fzn_messages_items_backfill(const fzn_messages_t *m, size_t *
  * are rebuilt without their parts. `*marks` (may be NULL) counts marks. */
 fzn_messages_err_t fzn_messages_reindex(const fzn_messages_t *m, size_t *marks);
 
+/* WHETHER RECORDS OF THIS DEVICE'S OWN ARE NOT TAKEN IN: a crash fell between one
+ * and its index, and until the next absorb that line, and each written after it,
+ * is answered as kept and listed nowhere (sec 1848). */
+int fzn_messages_behind(const fzn_messages_t *m);
+
 /* BRING A STORE TO THIS LAYOUT, sec 536: a store whose lines predate their
  * rows is rebuilt once by `fzn_messages_reindex`, from the journal, which
  * holds every line until it is kept as a window; `*rebuilt` says whether it

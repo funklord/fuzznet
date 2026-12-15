@@ -30897,6 +30897,7 @@ static size_t call_said(const uint8_t *answer, size_t n, char *reply, size_t cap
 static struct {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint64_t away, answered; /* mono_ms, 0 for never */
+	int claims;		 /* it has answered a call that said who asked */
 } call_memory[16];
 
 static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
@@ -30918,6 +30919,7 @@ static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
 	}
 	memcpy(call_memory[room].host, host, FZN_PUBKEY_LEN);
 	call_memory[room].away = call_memory[room].answered = 0;
+	call_memory[room].claims = 0;
 	return room;
 }
 
@@ -30979,12 +30981,16 @@ static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const 
 static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
                           size_t args_len, uint8_t *got, size_t cap, size_t *n)
 {
-	unsigned status = call_once(i, name, name_len, args, args_len, got, cap, n);
 	const size_t m = call_memory_of(loop_pulls[i].pairing.node);
+	unsigned status = call_once(i, name, name_len, args, args_len, got, cap, n);
 
+	if (status != FZND_CALL_SILENT && call_claim[0])
+		call_memory[m].claims = 1;
 	/* A HOST BEFORE THE CLAIM answers it nothing: asked again without it, as
-	 * every call was before (sec 1824). */
-	if (status == FZND_CALL_SILENT && call_claim[0]) {
+	 * every call was before (sec 1824). Not one that has answered a claim: it
+	 * is gone, and the second 3 s made every call of it longer than a client
+	 * waits (sec 1848). */
+	if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims) {
 		char kept[sizeof(call_claim)];
 
 		memcpy(kept, call_claim, sizeof(kept));
@@ -38640,6 +38646,23 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			uint64_t now = wall_clock();
 
 			admit_writers(&state, running_roots);
+			/* A LINE A CRASH LEFT OUT OF ITS CONVERSATION, sec 1848, put in
+			 * before anybody is answered: the first round's absorb did, after
+			 * its waits, and until then a client that sent it again was told
+			 * `ok` and shown no line -- nor told when it came, being this
+			 * host's own. */
+			{
+				static int looked;
+
+				if (!looked && messages_on) {
+					looked = 1;
+					if (fzn_messages_behind(&node_messages.m)) {
+						say(FZN_ENTRY_NOTE, "messages",
+						    "this host stopped between writing a line and listing it: taken in now");
+						(void)messages_absorb();
+					}
+				}
+			}
 #ifdef FZN_LOG_FILE_ON
 			/* A ROTATION THE LOGGER MADE packs and prunes now, outside it. */
 			if (dlog.rotated) {

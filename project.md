@@ -92342,3 +92342,36 @@ and `visitors_view` could grant one, so whoever was let in there could use half.
 
 **Tests:** `auth_test` (221), `visitors_view_test` (29), `tool/live_visit_ext.py` e: in
 by what the command printed and nothing else. Sabotage: four entries.
+
+## 1848. What the live scripts had been saying, 2026-12-15 {#live-run-whole}
+
+Status:  settled 2026-12-15
+Decides: live-run-whole
+
+Every live script was run once on master, since `tool/live_strangers.py` had
+failed for days with nobody told (sec 1835) and no gate runs them. Three of 87
+failed: `live_trim`, a test out of date, and two faults.
+
+- **A call of a host just gone took 6 s** (`live_regained`, since `4a66dac6`,
+  2026-12-13). Who asked is claimed in a call since sec 1824, and one left
+  unanswered was asked again without the claim, for a host from before it: so a
+  device switched off cost its caller two waits of 3 s, where a client gives up
+  after 5 and a window is held throughout. **A host that has answered a claim once
+  is not asked again without it.** Whether it has is remembered with the rest of
+  what calls have found of it. A first call after a start, of a host no round has
+  yet found gone, is still asked twice.
+- **A line a crash cut off was answered `ok` and listed nowhere** (`live_faults` o,
+  one run in some hundreds). Its record written and its entry not, the first
+  round's absorb took it in, after that round's waits: until then a client that
+  sent it again was told it was kept and shown nothing, nor each line after it;
+  and nothing was published when it came, as a host's own lines are told by the
+  verb that wrote them. **A host whose own stream is ahead of its index
+  (`fzn_messages_behind`) takes it in at start, before anybody is answered.** No
+  line was ever lost.
+
+**Left as it is:** `live_faults` fails now and then as a daemon finds the port it
+had taken by somebody's outgoing socket (sec 1581). It is the test's.
+
+**Tests:** `live_regained`, whole; `messages_test`'s sweep of a cut at every save
+says where a line is recorded and unlisted that the store is behind, and not
+once it is taken in. Sabotage: two entries.

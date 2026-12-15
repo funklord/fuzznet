@@ -824,6 +824,16 @@ static int cut_at(long k, const uint8_t *contact, int earlier, int *cut)
 	memcpy(&kept, &A.store, sizeof(kept));
 	device_up(&A, 0x11, 1u);
 	memcpy(&A.store, &kept, sizeof(kept));
+	/* RECORDED AND NOT LISTED, the store says it is behind (sec 1848), which is
+	 * what has a start take the line in before anybody asks. */
+	n2 = 0;
+	for (i = 0; list(&A, contact, 0u, 8u) && i < count; i++)
+		n2 += page[i].id[0] == 2u;
+	if (recorded && !n2 && !fzn_messages_behind(&A.m)) {
+		fprintf(stderr, "    cut at save %ld: the line is listed nowhere and nothing says so\n", k);
+		return 0;
+	}
+	n2 = 0;
 	if (!write_line(&A, contact, FZN_MESSAGE_OUT, 3u, "after")) {
 		fprintf(stderr, "    cut at save %ld: the next line was refused\n", k);
 		return 0;
@@ -831,6 +841,10 @@ static int cut_at(long k, const uint8_t *contact, int earlier, int *cut)
 	at[0] = 0u;
 	if (fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) != FZN_MESSAGES_OK) {
 		fprintf(stderr, "    cut at save %ld: the lines would not be taken in\n", k);
+		return 0;
+	}
+	if (fzn_messages_behind(&A.m)) {
+		fprintf(stderr, "    cut at save %ld: all taken in, it is still behind\n", k);
 		return 0;
 	}
 	if (!list(&A, X, 0u, 8u))

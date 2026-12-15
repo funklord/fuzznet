@@ -9236,6 +9236,20 @@ SABOTAGES = [
 		"one set by somebody let manage logins is said to open a door -- sec 1847",
 	),
 	(
+		"messages-never-behind",
+		"messages/messages.c",
+		"\treturn ready(m) && cursor_of(m, m->issuer) < own_head(m);\n",
+		"\treturn 0 && ready(m);\n",
+		"a line sent again after a crash is said to be kept, and shown nowhere until the round is over -- sec 1848",
+	),
+	(
+		"call-asked-twice",
+		"node/daemon.c",
+		"status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims",
+		"status == FZND_CALL_SILENT && call_claim[0]",
+		"a call of a device switched off takes longer than its caller waits; live_regained only -- sec 1848",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",
