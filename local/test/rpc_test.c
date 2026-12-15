@@ -3383,6 +3383,14 @@ static int said_to_line(void *ctx, const char *verb, const char *arg, size_t arg
 	return FZN_RPC_OK;
 }
 
+static int heard_line(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply, size_t reply_cap,
+                      size_t *reply_len)
+{
+	(void)snprintf((char *)ctx, 200, "%s %.*s", verb, (int)arg_len, arg);
+	*reply_len = (size_t)snprintf((char *)reply, reply_cap, "ok two%%20ok");
+	return FZN_RPC_OK;
+}
+
 static void test_failures_are_logged(void)
 {
 	static fzn_rpc_t told_c, there;
@@ -3420,6 +3428,22 @@ static void test_failures_are_logged(void)
 	CHECK(fzn_rpc_init_at(&there, &at, &told_c, "1111111111111111111111111111111111111111111111111111111111111111")
 	              == FZN_RPC_OK && there.log == tell && there.log_ctx == &t,
 	      "a client of another machine tells nobody");
+	{
+		/* ANOTHER MACHINE'S PROCEDURE, sec 1840: called there by name, its answer
+		 * as a local call's. */
+		char line[200] = "";
+
+		there.answer_ctx = &at;
+		told_c.answer = heard_line;
+		told_c.answer_ctx = line;
+		CHECK(fzn_rpc_node(&there, "rrpc", "raid 0 status", 13, &rest, &rest_len) == FZN_RPC_OK
+		              && !strncmp(line, "rrpc raid at 1111", 17) && strstr(line, "1111 0 status") && rest_len == 8u
+		              && !memcmp(rest, "two%20ok", 8),
+		      "a procedure of another machine was run as a line, or its answer undone");
+		(void)fzn_rpc_node(&there, "get", "identity", 8, &rest, &rest_len);
+		CHECK(!strncmp(line, "rrpc line at 1111", 17),
+		      "a line of another machine was called as a procedure");
+	}
 	fzn_rpc_init(&told_c);
 	CHECK(!told_c.log, "a client tells a log nobody gave it");
 }

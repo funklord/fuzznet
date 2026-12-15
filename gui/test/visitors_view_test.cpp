@@ -23,7 +23,7 @@ static int checks, failures;
 
 #define CODE "FZL1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
-static char audience[32], admins[128], last[300];
+static char audience[32], admins[128], last[300], grants[128] = "login:bob=rx";
 #define CARA "4444444444444444444444444444444444444444444444444444444444444444"
 
 static bool bob_in = true, off, no_address, cara_in;
@@ -47,6 +47,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strncmp(line, "set setting host visit/admin ", 29)) {
 		snprintf(admins, sizeof admins, "%s", line + 29);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "get setting host visit/permit/raid"))
+		return (size_t)(grants[0] ? snprintf(reply, cap, "ok host %s\n", grants) : snprintf(reply, cap, "ok absent\n"));
+	if (!strncmp(line, "set setting host visit/permit/raid ", 35)) {
+		snprintf(grants, sizeof grants, "%s", line + 35);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "remove setting host visit/audience")) {
@@ -112,6 +118,22 @@ int main(int argc, char **argv)
 	              && v.logins()[0] == "[ ] cara" && v.status().startsWith("cara may log in from any device of theirs"),
 	      "a contact was not let in by their key, or is not called by their name");
 
+	/* ONE PROGRAM'S WINDOW, sec 1840. */
+	{
+		fzn_visitors_view arrays(node, nullptr);
+
+		admins[0] = '\0';
+		arrays.offer("raid", "the arrays");
+		CHECK(arrays.refresh() && arrays.logins().contains("alice -- nothing") && arrays.logins().contains("bob -- look at the arrays"),
+		      "what each may of the program offered is not shown");
+		CHECK(arrays.allow(1, 2) && !strcmp(grants, "login:bob=rx%20login:alice=rwx") && arrays.logins().contains("alice -- change the arrays"),
+		      "alice was not let change the arrays, or bob's look was lost");
+		CHECK(arrays.allow(1, 3) && !strcmp(admins, "login:alice") && arrays.logins().contains("alice -- everything on this machine"),
+		      "alice was not let do everything");
+		fzn_test_shot(&arrays, "visitors_view_program");
+		CHECK(arrays.allow(1, 0) && !admins[0] && !strcmp(grants, "login:bob=rx") && arrays.logins().contains("alice -- nothing"),
+		      "told to do nothing, alice keeps something");
+	}
 	CHECK(!v.open("two words") && v.is_open() && v.status().startsWith("an audience is"), "a word refused was not said to be");
 	CHECK(v.open("shop") && v.logins().isEmpty(), "another word's logins are config's");
 	fzn_test_shot(&v, "visitors_view_nobody");

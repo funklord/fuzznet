@@ -1158,7 +1158,7 @@ const fzn_settings_registry_node_entry_t fzn_settings_registry_node_entries[FZN_
 		.max_size  = 256u,
 		.def       = NULL,
 		.unit      = NULL,
-		.summary   = "which visitors may read (r) or change (rw) a verb's subject on this host: login:alice=rw, or any=r for everybody let in",
+		.summary   = "which visitors may read (r) or change (rw) a verb's subject on this host, or call (x) it as a program's procedure, which then reads r and w as it does: login:alice=rwx, or any=r for everybody let in",
 		.window_ms = 0u,
 		.scope = FZN_SETTINGS_REGISTRY_SCOPE_HOST,
 		.display = FZN_SETTINGS_REGISTRY_DISPLAY_SENSITIVE,

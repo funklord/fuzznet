@@ -79,6 +79,7 @@ static char own_word[32] = "none";
 static char poke_path[256];
 static int poke_fd = -1;
 static unsigned long pokes, ticks;
+static char whovisits_name[33] = "whovisits";
 /* WHAT THE POKES ASKED, sec 835. */
 static char poke_line[32];
 static size_t poke_line_len;
@@ -118,6 +119,12 @@ static const char *option(void *ctx, const char *name, const char *value)
 		if (strcmp(value, "no") == 0)
 			return "this daemon will not say no";
 		memcpy(greeting, value, strlen(value) + 1u);
+	}
+	if (strcmp(name, "--visits-as") == 0) {
+		if (!value || !*value || strlen(value) >= sizeof(whovisits_name))
+			return "a procedure's name is 1 to 32 of a-z and 0-9";
+		memcpy(whovisits_name, value, strlen(value) + 1u);
+		return NULL;
 	}
 	if (strcmp(name, "--echo-as") == 0) {
 		size_t i, n = value ? strlen(value) : 0u;
@@ -500,7 +507,25 @@ static size_t outside(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, 
 	return strlen(said);
 }
 
+/* WHO IS VISITING, sec 1840: `PRINCIPAL ATTRIBUTES ADMIN READ CHANGE`, or the
+ * words of one nobody visiting called. */
+static size_t whovisits(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
+                        uint8_t *answer, size_t cap)
+{
+	const fzn_daemon_visiting_t *v = fzn_daemon_visiting();
+	int n;
+
+	(void)ctx;
+	(void)args;
+	(void)args_len;
+	n = v ? snprintf((char *)answer, cap, "%s|%s|%s|%d%d%d%s", v->principal, v->audience, v->attributes, v->admin,
+	                 v->may_read, v->may_change, caller || peer ? " and a caller" : "")
+	      : snprintf((char *)answer, cap, "nobody");
+	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
+}
+
 static const fzn_daemon_procedure_t procedures[] = {
+	{ whovisits_name, whovisits, NULL },
 	{ outside_name, outside, "none" },
 	{ echo_name, echo, NULL },
 	{ "ring", ring, NULL },
@@ -554,6 +579,7 @@ static const fzn_daemon_option_t options[] = {
 	{ "--echo-as", 1, "the name its echo procedure is called by" },
 	{ "--outside-as", 1, "the name its outside authority is called by (sec 1737)" },
 	{ "--setting-as", 1, "the name its setting procedure is called by" },
+	{ "--visits-as", 1, "the name its whovisits procedure is called by (sec 1840)" },
 };
 
 /* ITS SETTINGS, sec 686: one of its own, and -- with FZN_EXT_CLASH set in
@@ -599,6 +625,13 @@ int main(int argc, char **argv)
 	static char *given[64];
 	int i, n = 0;
 
+	/* VISITORS TAKEN, sec 1840, in `whovisits` alone; and at 2 in its own verbs
+	 * too. Unset, in nothing, as a program from before visits. */
+	if (getenv("FZN_EXT_VISITORS")) {
+		static const char *const names[] = { whovisits_name, NULL };
+
+		fzn_daemon_welcome_visitors(names, strcmp(getenv("FZN_EXT_VISITORS"), "2") == 0);
+	}
 	if (getenv("FZN_EXT_CLASH"))
 		ext.settings = clashing;
 	/* ITS OWN OPTION TAKEN OUT, as netcfgd takes its own before calling

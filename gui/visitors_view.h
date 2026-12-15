@@ -8,6 +8,10 @@
  * may do everything and unticked where only what the settings
  * `visit/permit/SUBJECT` grant. And who is in now, each put out by a button.
  *
+ * A PROGRAM'S OWN SETTINGS, sec 1840: a window that configures one program says
+ * so by `offer`, and each login is then given nothing, a look, changes, or
+ * everything on the machine, by a choice beneath the list instead of a tick.
+ *
  * THE LOGINS THEMSELVES are the logins view's (`logins_view.h`), for the word
  * this view names: kept apart from the wifi's, so that a guest's password for
  * the one is none for the other.
@@ -39,6 +43,10 @@ public:
 	fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_visitors_view() override;
 
+	/* GRANT `subject`, a program's procedure, as `label` names it to a person:
+	 * "your arrays", "its network". Said once, before the first refresh. */
+	void offer(const QString &subject, const QString &label);
+
 	/* Read everything afresh. Whether the node answered. */
 	bool refresh();
 
@@ -49,6 +57,9 @@ public:
 	bool shut();
 	/* Row `row` of the logins given everything, or only what is granted. */
 	bool allow_all(int row, bool all);
+	/* With a program offered: row `row` of the logins given `level`, 0 nothing, 1
+	 * a look at it, 2 changes to it, 3 everything on the machine. */
+	bool allow(int row, int level);
 	/* A CONTACT LET IN, by their own key and with no password: row `row` of the
 	 * contacts offered, those without a login here yet. */
 	bool let_contact(int row);
@@ -58,7 +69,7 @@ public:
 
 	bool is_open() const;
 	QString code() const;
-	QStringList logins() const;   /* "[x] alice", "[ ] bob" */
+	QStringList logins() const;   /* "[x] alice", "[ ] bob"; offered, as shown */
 	QStringList visitors() const; /* as shown */
 	QString status() const;
 
@@ -75,6 +86,8 @@ private:
 	fzn_qr_view *m_qr;
 	QLabel *m_who_label;
 	QListWidget *m_logins;
+	QComboBox *m_level;
+	QString m_subject, m_label;
 	QComboBox *m_contacts;
 	QHash<QString, QString> m_names; /* contacts', by their principal */
 	QLabel *m_in_label;

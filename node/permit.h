@@ -100,9 +100,11 @@ int fzn_node_permit_allows(const uint8_t *value, size_t len, const fzn_peer_t *p
  * user, named as the principal they logged in as. `visit/permit/SUBJECT`,
  * the subjects those of a local permit, grants apart by single spaces:
  *
- *     login:alice=rw radius:bob=r any=r
+ *     login:alice=rw radius:bob=r login:carol=rx any=r
  *
- * `any` whoever is in; a principal's space, `%` and control bytes are %XX. A
+ * `x` calls SUBJECT as a procedure, where its program takes visitors (sec
+ * 1840), and `r` and `w` beside it are that program's to read: whether the call
+ * may only look or also change. `any` whoever is in; a principal's space, `%` and control bytes are %XX. A
  * family of its own: `any` in a local permit means this machine's users, and
  * shared it would have meant every login too. And `visit/admin`, who may do
  * all this host's own user may: principals alone, apart by single spaces,
@@ -112,8 +114,9 @@ int fzn_node_permit_allows(const uint8_t *value, size_t len, const fzn_peer_t *p
 #define FZN_VISIT_ADMIN_KEY "visit/admin"
 const char *fzn_node_visit_permit_check(const uint8_t *value, size_t len);
 const char *fzn_node_visit_admin_check(const uint8_t *value, size_t len);
-/* 1 WHEN `value` gives `principal` `right` (FZN_PERMIT_READ or _CHANGE), or
- * names them an admin. A value out of shape gives nobody anything. */
+/* EVERY RIGHT `value` gives `principal`, FZN_PERMIT_ bits; 1 WHEN `right` is one
+ * of them, or when `value` names them an admin. A value out of shape gives nobody anything. */
+unsigned fzn_node_visit_permit_rights(const uint8_t *value, size_t len, const char *principal);
 int fzn_node_visit_permit_allows(const uint8_t *value, size_t len, const char *principal, unsigned right);
 int fzn_node_visit_admin_is(const uint8_t *value, size_t len, const char *principal);
 

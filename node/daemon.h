@@ -72,6 +72,30 @@ const char *fzn_daemon_call_claimed_user(void);
  * NULL otherwise. */
 const char *fzn_daemon_visitor(void);
 
+/* AND WHAT THEY MAY DO, sec 1840; NULL when nobody visiting asks. A procedure
+ * they call is called with neither a `caller` nor a `peer`, as nothing of theirs
+ * is this machine's or the estate's: one that reads both missing as its own user
+ * would serve a stranger as root, so it reads this first. Good until the call
+ * returns. */
+typedef struct fzn_daemon_visiting {
+	const char *principal;  /* as `login:alice`, or `fuzznet:KEY` for a contact */
+	const char *audience;	/* what their login is for */
+	const char *attributes; /* the login's, this program's words, as `zone=lab`; "" for none */
+	int admin;		/* `visit/admin` names them: everything */
+	int may_read;		/* `r` and `w` in `visit/permit/SUBJECT`, SUBJECT the */
+	int may_change;		/* procedure's name or the verb's; both for an admin */
+} fzn_daemon_visiting_t;
+const fzn_daemon_visiting_t *fzn_daemon_visiting(void);
+
+/* THIS DAEMON TAKES VISITORS, sec 1840, in the procedures `names` lists, ended by
+ * NULL, and in its own local verbs where `local` is 1: said before
+ * fzn_daemon_main, by a program that reads `fzn_daemon_visiting` in each. EVERY
+ * OTHER REFUSES A VISITOR before it is reached, whatever the host's settings
+ * grant, so a program that never heard of visits is never asked by one. Whether
+ * anybody may visit at all is still the host's setting, off as it comes. `names`
+ * must outlive the daemon. */
+void fzn_daemon_welcome_visitors(const char *const *names, int local);
+
 typedef struct fzn_daemon_procedure {
 	const char *name;
 	size_t (*call)(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,

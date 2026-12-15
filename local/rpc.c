@@ -14470,6 +14470,63 @@ int fzn_rpc_door_admin_set(fzn_rpc_t *c, const char *principal, int on) {
 	return door_value_set(c, "visit/admin", next);
 }
 
+static int door_subject(fzn_rpc_t *c, const char *subject, char key[48]) {
+	size_t n = subject ? strlen(subject) : 0;
+	for (size_t i = 0; i < n; i++)
+		if (!((subject[i] >= 'a' && subject[i] <= 'z') || (subject[i] >= '0' && subject[i] <= '9'))) n = 0;
+	if (!n || n > 32) {
+		(void)node_unasked(c, FZN_RPC_ERR_MALFORMED, "what is granted is one word of a-z and 0-9, at most 32");
+		return 0;
+	}
+	snprintf(key, 48, "visit/permit/%s", subject);
+	return 1;
+}
+
+int fzn_rpc_door_grants(fzn_rpc_t *c, const char *subject, fzn_rpc_door_grant_t *rows, size_t cap, size_t *count) {
+	char value[257], key[48];
+	*count = 0;
+	if (!door_subject(c, subject, key)) return FZN_RPC_ERR_MALFORMED;
+	const int rc = door_value(c, key, value, sizeof value);
+	if (rc != FZN_RPC_OK) return rc;
+	for (const char *p = value; *p && *count < cap;) {
+		const size_t len = strcspn(p, " ");
+		size_t name = len;
+		while (name > 0 && p[name - 1] != '=') name--;
+		if (name < 2 || len - name == 0 || len - name > 3
+		    || !visit_word(p, name - 1, rows[*count].principal, sizeof rows[0].principal))
+			return unreadable(c);
+		memcpy(rows[*count].rights, p + name, len - name);
+		rows[*count].rights[len - name] = '\0';
+		(*count)++;
+		p += len;
+		while (*p == ' ') p++;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_door_grant_set(fzn_rpc_t *c, const char *subject, const char *principal, const char *rights) {
+	fzn_rpc_door_grant_t rows[FZN_RPC_DOOR_ADMINS_MAX];
+	char key[48], next[1024];
+	size_t count = 0, n = 0;
+	if (!principal || !*principal || !rights || strlen(rights) > 3) return encode_failed(c);
+	const int rc = fzn_rpc_door_grants(c, subject, rows, sizeof rows / sizeof rows[0], &count);
+	if (rc != FZN_RPC_OK) return rc;
+	(void)door_subject(c, subject, key);
+	/* THE OTHERS AS THEY STAND, and this one last where it is given any. */
+	for (size_t i = 0; i <= count; i++) {
+		const int mine = i == count;
+		const char *who = mine ? principal : rows[i].principal, *what = mine ? rights : rows[i].rights;
+		char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
+		if ((!mine && strcmp(who, principal) == 0) || !*what) continue;
+		const size_t p_len = node_escape(who, strlen(who), p, sizeof p);
+		if (!p_len) return encode_failed(c);
+		if (n + p_len + 6 > 256) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "too many are granted that already");
+		n += (size_t)snprintf(next + n, sizeof next - n, "%s%.*s=%s", n ? " " : "", (int)p_len, p, what);
+	}
+	next[n] = '\0';
+	return door_value_set(c, key, next);
+}
+
 /* `list login-certificate`: PRINCIPAL,SHA256,LABEL a row, `-` for none. */
 int fzn_rpc_login_certificates(fzn_rpc_t *c, fzn_rpc_login_certificate_t *rows, size_t cap,
                                size_t *count) {
@@ -14833,8 +14890,14 @@ static int at_answer(void *ctx, const char *verb, const char *arg, size_t arg_le
 	char line[FZN_REQUEST_MAX];
 	const char *rest = NULL;
 	size_t rest_len = 0, len = 0;
-	const int n = snprintf(line, sizeof line, "line at %s %s%s%.*s", at->host, verb, arg_len ? " " : "",
-	                       (int)arg_len, arg ? arg : "");
+	/* ONE OF ITS PROCEDURES is called there by name, as that machine judges
+	 * calls, and not run as a line, which takes none (sec 1840). */
+	const char *space = !strcmp(verb, "rrpc") && arg ? memchr(arg, ' ', arg_len) : NULL;
+	const size_t name_len = !strcmp(verb, "rrpc") && arg ? (space ? (size_t)(space - arg) : arg_len) : 0;
+	const int n = name_len ? snprintf(line, sizeof line, "%.*s at %s%.*s", (int)name_len, arg, at->host,
+	                                  (int)(arg_len - name_len), arg + name_len)
+	                       : snprintf(line, sizeof line, "line at %s %s%s%.*s", at->host, verb, arg_len ? " " : "",
+	                                  (int)arg_len, arg ? arg : "");
 	if (n < 0 || (size_t)n >= sizeof line) return FZN_RPC_ERR_MALFORMED;
 	const int rc = fzn_rpc_node(at->through, "rrpc", line, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) {
@@ -14844,6 +14907,13 @@ static int at_answer(void *ctx, const char *verb, const char *arg, size_t arg_le
 		const int w = snprintf((char *)reply, reply_cap, "%s %s",
 		                       rc == FZN_RPC_ERR_NOT_AUTHORIZED ? "denied" : "error", at->through->error);
 		*reply_len = w < 0 ? 0 : (size_t)w < reply_cap ? (size_t)w : reply_cap - 1u;
+		return FZN_RPC_OK;
+	}
+	/* A PROCEDURE'S ANSWER as a local call's is: `ok` and the answer escaped. */
+	if (name_len) {
+		const int w = snprintf((char *)reply, reply_cap, "ok %.*s", (int)rest_len, rest ? rest : "");
+		if (w < 0 || (size_t)w >= reply_cap) return FZN_RPC_ERR_MALFORMED;
+		*reply_len = (size_t)w;
 		return FZN_RPC_OK;
 	}
 	if (!rest || !fzn_unescape((const uint8_t *)rest, rest_len, reply, reply_cap, &len)) return FZN_RPC_ERR_MALFORMED;

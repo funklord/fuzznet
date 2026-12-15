@@ -179,7 +179,7 @@ registry node {
 	"visit/admin" : text [min_size = 3, max_size = 256, scope = host, display = sensitive]
 		"which visitors may do all this host's own user may, as login:alice, apart by spaces; unset, none";
 	"visit/permit/" : text [min_size = 5, max_size = 256, scope = host, display = sensitive]
-		"which visitors may read (r) or change (rw) a verb's subject on this host: login:alice=rw, or any=r for everybody let in";
+		"which visitors may read (r) or change (rw) a verb's subject on this host, or call (x) it as a program's procedure, which then reads r and w as it does: login:alice=rwx, or any=r for everybody let in";
 	"visit/idle" : duration [min = 60, max = 43200, default = "15m", scope = host]
 		"how long a visit lasts with nothing asked; twelve hours end one whatever is asked";
 	"preset/chosen" : text [min_size = 1, max_size = 32, scope = host, display = advanced]

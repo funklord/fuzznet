@@ -540,6 +540,37 @@ static int host_in_group(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group
 static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *caller,
                            const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
                            uint8_t *answer, size_t cap, unsigned *status);
+/* WHO IS VISITING while their line runs, and which of this program's procedures
+ * and verbs judge one, sec 1840. */
+static const fzn_daemon_visiting_t *visit_running;
+static const char *const *visit_welcome;
+static int visit_welcome_local;
+
+const fzn_daemon_visiting_t *fzn_daemon_visiting(void)
+{
+	return visit_running;
+}
+
+const char *fzn_daemon_visitor(void)
+{
+	return visit_running ? visit_running->principal : NULL;
+}
+
+void fzn_daemon_welcome_visitors(const char *const *names, int local)
+{
+	visit_welcome = names;
+	visit_welcome_local = local;
+}
+
+static int visitor_welcome(const uint8_t *name, size_t len)
+{
+	size_t i;
+
+	for (i = 0; visit_welcome && visit_welcome[i]; i++)
+		if (strlen(visit_welcome[i]) == len && !memcmp(visit_welcome[i], name, len))
+			return 1;
+	return 0;
+}
 static size_t routing_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                             size_t reply_cap);
 static size_t card_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -566,7 +597,8 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* JOIN BY REQUEST'S OFFER, sec 1288. */
 static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
-static size_t visit_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn_request_t *request, char *reply,
+                          size_t cap);
 static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                          size_t cap);
 static size_t admin_chain_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -919,7 +951,7 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	if (!n)
 		n = offer_local(origin, request, reply, reply_cap);
 	if (!n)
-		n = visit_local(origin, request, reply, reply_cap);
+		n = visit_local(origin, peer, request, reply, reply_cap);
 	if (!n && node_auth.get)
 		n = fzn_node_auth_local(&node_auth, origin, request, reply, reply_cap);
 	if (!n && node_auth.get)
@@ -13163,9 +13195,15 @@ size_t fzn_daemon_local(const char *line, char *reply, size_t cap)
 	if (verdict == FZN_AUTHZ_DENIED)
 		return fzn_node_status_line(verdict, FZN_ORIGIN_SAME_USER, reply, cap);
 	inside = 1;
-	if (serving_state->on_local)
+	if (serving_state->on_local) {
+		/* THE DAEMON'S OWN ASK, though a visitor's call made it. */
+		const fzn_daemon_visiting_t *const visiting = visit_running;
+
+		visit_running = NULL;
 		n = serving_state->on_local(serving_state->on_local_ctx, verdict,
 		                            FZN_ORIGIN_SAME_USER, &peer, &request, reply, cap);
+		visit_running = visiting;
+	}
 	inside = 0;
 	if (n == 0u || n > cap)
 		n = fzn_node_status_line(verdict, FZN_ORIGIN_SAME_USER, reply, cap);
@@ -15075,6 +15113,11 @@ static size_t ext_local(void *ctx, fzn_origin_t origin, const fzn_request_t *req
                         char *reply, size_t cap)
 {
 	(void)ctx;
+	/* A VISITOR only where the daemon says it judges one, sec 1840. */
+	if (visit_running && !visit_welcome_local)
+		return daemon_ext && (daemon_ext->local || daemon_ext->local_from)
+		               ? (size_t)snprintf(reply, cap, "denied this program takes no visitors there\n")
+		               : 0u;
 	return daemon_ext && daemon_ext->local
 	       ? daemon_ext->local(daemon_ext->ctx, origin, request, reply, cap) : 0u;
 }
@@ -15084,7 +15127,7 @@ static size_t ext_local(void *ctx, fzn_origin_t origin, const fzn_request_t *req
 static size_t ext_local_from(void *ctx, fzn_origin_t origin, const fzn_peer_t *peer,
                              const fzn_request_t *request, char *reply, size_t cap)
 {
-	if (daemon_ext && daemon_ext->local_from)
+	if (daemon_ext && daemon_ext->local_from && (!visit_running || visit_welcome_local))
 		return daemon_ext->local_from(daemon_ext->ctx, origin, peer, request, reply, cap);
 	return ext_local(ctx, origin, request, reply, cap);
 }
@@ -31218,14 +31261,6 @@ static size_t call_local(fzn_origin_t origin, const fzn_peer_t *peer,
 
 static fzn_visit_host_t visit_here;
 static int visit_here_on;
-/* A VISITOR'S LINE IS RUN ONE AT A TIME, and who it is while it does. */
-static const char *visit_running;
-
-const char *fzn_daemon_visitor(void)
-{
-	return visit_running;
-}
-
 static int visit_ops(fzn_visit_ops_t *ops)
 {
 	if (!contact_id || !contact_id->agree || !contact_id->hash || !contact_id->sign || !contact_aead_ops
@@ -31407,23 +31442,38 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	fzn_wipe(&a, sizeof(a));
 }
 
-/* WHAT `who` MAY DO BY `request`: 2 for anything, 1 for this, 0. */
-static int visit_may(const char *who, const fzn_request_t *request)
+/* WHETHER `about->principal` MAY `request`, and what else of its subject they
+ * may into `about`: an admin everything; else what `visit/permit/SUBJECT` gives
+ * them, and no more than the right the verb asks. */
+static int visit_may(fzn_daemon_visiting_t *about, const fzn_request_t *request)
 {
 	char key[sizeof(FZN_PERMIT_AT_KEY_PREFIX) + FZN_PERMIT_SUBJECT_MAX],
 	     mine[sizeof(FZN_VISIT_PERMIT_KEY_PREFIX) + sizeof(key)];
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	size_t len = 0;
-	unsigned right = 0;
+	unsigned right = 0, rights;
 
-	if (visit_setting(FZN_VISIT_ADMIN_KEY, value, &len) && fzn_node_visit_admin_is(value, len, who))
-		return 2;
+	/* A CALL GOES NO FURTHER than this host: asked of another, it would wait
+	 * on a third in this one's turn, under this host's key. */
+	if (request->parsed == FZN_VERB_RRPC
+	    && (!request->arg || !fzn_node_permit_key(request->parsed, request->arg, request->arg_len, key, sizeof(key), &right)
+	        || strncmp(key, FZN_PERMIT_KEY_PREFIX, sizeof(FZN_PERMIT_KEY_PREFIX) - 1u) != 0))
+		return 0;
+	if (visit_setting(FZN_VISIT_ADMIN_KEY, value, &len) && fzn_node_visit_admin_is(value, len, about->principal)) {
+		about->admin = about->may_read = about->may_change = 1;
+		return 1;
+	}
 	if (!request->arg
 	    || !fzn_node_permit_key(request->parsed, request->arg, request->arg_len, key, sizeof(key), &right)
-	    || right == FZN_PERMIT_RRPC || strncmp(key, FZN_PERMIT_KEY_PREFIX, sizeof(FZN_PERMIT_KEY_PREFIX) - 1u) != 0)
+	    || strncmp(key, FZN_PERMIT_KEY_PREFIX, sizeof(FZN_PERMIT_KEY_PREFIX) - 1u) != 0)
 		return 0;
 	(void)snprintf(mine, sizeof(mine), FZN_VISIT_PERMIT_KEY_PREFIX "%s", key + sizeof(FZN_PERMIT_KEY_PREFIX) - 1u);
-	return visit_setting(mine, value, &len) && fzn_node_visit_permit_allows(value, len, who, right);
+	if (!visit_setting(mine, value, &len))
+		return 0;
+	rights = fzn_node_visit_permit_rights(value, len, about->principal);
+	about->may_read = (rights & FZN_PERMIT_READ) != 0u;
+	about->may_change = (rights & FZN_PERMIT_CHANGE) != 0u;
+	return (rights & right) != 0u;
 }
 
 /* WHETHER WHO CAME IN WOULD BE LET IN NOW, as far as can be told without their
@@ -31450,8 +31500,10 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 	fzn_visitor_t *who = NULL;
 	fzn_request_t request;
 	size_t n = 0, i, words = 0;
+	fzn_daemon_visiting_t about;
+	char attributes[FZN_AUTH_ATTRIBUTES_MAX + 1u] = "";
 	uint64_t handle;
-	int may, k;
+	int k;
 
 	(void)ctx;
 	/* NOT IN A STEP THAT HOLDS WHAT A LINE MAY CHANGE (sec 727), nor inside
@@ -31503,17 +31555,28 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 		words += line[i] == ' ' && i && line[i - 1u] != ' ';
 	if (words == 2u)
 		i--;
-	if (!n || !fzn_vocabulary_split((const uint8_t *)line, n, &request) || request.parsed == FZN_VERB_RRPC) {
-		n = (size_t)snprintf(answer, sizeof(answer), "malformed a visit's line is VERB ARGS, VERB any but rrpc\n");
-	} else if (!(may = visit_may(name, &request))) {
+	memset(&about, 0, sizeof(about));
+	about.principal = name;
+	about.audience = audience;
+	about.attributes = attributes;
+	if (!n || !fzn_vocabulary_split((const uint8_t *)line, n, &request)) {
+		n = (size_t)snprintf(answer, sizeof(answer), "malformed a visit's line is VERB ARGS\n");
+	} else if (!visit_may(&about, &request)) {
 		say(FZN_ENTRY_INFO, "node/visit", "%s was refused %.*s", name, (int)i, line);
 		n = (size_t)snprintf(answer, sizeof(answer), "denied %s may not do that here\n", name);
 	} else {
 		say(FZN_ENTRY_NOTE, "node/visit", "%s ran %.*s", name, (int)i, line);
-		visit_running = name;
-		n = line_run(&request, may == 2 ? FZN_AUTHZ_GRANTED_BY_CHAIN : FZN_AUTHZ_GRANTED_UNGUARDED, answer,
-		             sizeof(answer));
+		fzn_node_auth_attributes(&node_auth, audience, name, attributes);
+		visit_running = &about;
+		/* A PROCEDURE'S ANSWER COMES ESCAPED, and goes back as it is. */
+		n = request.parsed == FZN_VERB_RRPC
+		            ? local_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, NULL, &request,
+		                           answer, FZN_REPLY_MAX)
+		            : line_run(&request, about.admin ? FZN_AUTHZ_GRANTED_BY_CHAIN : FZN_AUTHZ_GRANTED_UNGUARDED, answer,
+		                       sizeof(answer));
 		visit_running = NULL;
+		if (!n)
+			n = (size_t)snprintf(answer, sizeof(answer), "unsupported\n");
 	}
 	fzn_wipe(line, sizeof(line));
 	/* THE LINE MAY HAVE PUT THEM OUT, or somebody else. */
@@ -31542,6 +31605,7 @@ typedef struct visiting {
 	size_t said_len;
 	uint64_t again_ms, until_ms;
 	int silent;
+	uint32_t uid; /* the local user whose login it is, and nobody else's to use */
 	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	uint8_t password[FZN_AUTH_PASSWORD_MAX];
 	size_t password_len; /* 0 to go in by this host's own key */
@@ -31572,14 +31636,21 @@ static void visits_drop(visiting_t *v)
 	free(v);
 }
 
-/* THE VISIT IN at `host`, the newest, or NULL. */
-static visiting_t *visit_at(const uint8_t host[FZN_PUBKEY_LEN])
+/* WHOSE A LOCAL REQUEST IS: the user on the socket, or this node's own. */
+static uint32_t uid_of(const fzn_peer_t *peer)
+{
+	return peer ? (uint32_t)peer->uid : (uint32_t)getuid();
+}
+
+/* `uid`'s VISIT IN at `host`, the newest, or NULL. */
+static visiting_t *visit_at(const uint8_t host[FZN_PUBKEY_LEN], uint32_t uid)
 {
 	visiting_t *found = NULL;
 	size_t i;
 
 	for (i = 0; i < n_visits; i++)
-		if (visits[i]->visit.state == FZN_VISIT_IN && !memcmp(visits[i]->visit.code.host, host, FZN_PUBKEY_LEN)
+		if (visits[i]->visit.state == FZN_VISIT_IN && visits[i]->uid == uid
+		    && !memcmp(visits[i]->visit.code.host, host, FZN_PUBKEY_LEN)
 		    && (!found || visits[i]->entered_ms >= found->entered_ms))
 			found = visits[i];
 	return found;
@@ -31694,23 +31765,47 @@ static size_t visit_ask(visiting_t *v, const uint8_t *line, size_t len, char *re
 	return 0;
 }
 
-/* `rrpc line at HOST LINE` for a host visited: 1 with the answer in `reply`,
- * or 0 where none is (call_local_claimed). */
-static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *line, size_t len, char *reply, size_t cap)
+/* `rrpc NAME at HOST ARGS` for a host visited: 0 where `peer` has no visit there
+ * (call_local_claimed). `line` is ARGS as they are; any other name is that
+ * host's procedure, called in the visit as its own clients call it (sec 1840),
+ * and its answer is as it came. */
+static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *peer, const uint8_t *name,
+                         size_t name_len, const uint8_t *args, size_t args_len, char *reply, size_t cap)
 {
 	static char got[FZN_VISIT_TEXT_ROOM + 1u];
-	visiting_t *const v = visit_at(host);
+	static uint8_t line[FZN_VISIT_TEXT_ROOM];
+	const int plain = name_len == 4u && !memcmp(name, "line", 4u);
+	visiting_t *const v = visit_at(host, uid_of(peer));
 	const char *why = NULL;
-	size_t n;
+	size_t n = 0;
 
 	if (!v)
 		return 0;
 	if (visits_busy)
 		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
-	n = visit_ask(v, line, len, got, sizeof(got), &why);
+	if (!plain) {
+		static const char CALL[] = "rrpc ";
+
+		if (sizeof(CALL) + name_len + args_len > sizeof(line))
+			return (size_t)snprintf(reply, cap, "malformed that call is longer than a visit carries\n");
+		memcpy(line, CALL, sizeof(CALL) - 1u);
+		memcpy(line + sizeof(CALL) - 1u, name, name_len);
+		n = sizeof(CALL) - 1u + name_len;
+		line[n++] = ' ';
+		if (args_len)
+			memcpy(line + n, args, args_len);
+		args = line;
+		args_len += n;
+	}
+	n = visit_ask(v, args, args_len, got, sizeof(got), &why);
 	if (!n)
 		return (size_t)snprintf(reply, cap, "error %s\n", why);
-	return call_said((const uint8_t *)got, n, reply, cap);
+	if (plain)
+		return call_said((const uint8_t *)got, n, reply, cap);
+	if (n >= cap)
+		return (size_t)snprintf(reply, cap, "error that answer is longer than one line carries\n");
+	memcpy(reply, got, n);
+	return n;
 }
 
 static void visit_say(visiting_t *v, size_t len, unsigned for_ms)
@@ -31800,7 +31895,7 @@ static int visit_ready(int fd)
 
 /* `add visit CODE PRINCIPAL PASSWORD`: begun, and answered at once; how it went
  * is `list visit`'s, so a machine switched off holds nobody's window. */
-static size_t visit_add(const uint8_t *at, size_t left, char *reply, size_t cap)
+static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	const uint8_t *w;
 	char host[2u * FZN_PUBKEY_LEN + 1u];
@@ -31824,6 +31919,12 @@ static size_t visit_add(const uint8_t *at, size_t left, char *reply, size_t cap)
 	v->fd = -1;
 	if (!next_word(&at, &left, &w, &w_len))
 		w_len = 0;
+	if (w_len == 3u && !memcmp(w, "key", 3u) && uid != (uint32_t)getuid()) {
+		/* THIS NODE'S KEY is its own user's, and nobody else here goes in by it. */
+		visits_drop(v);
+		return (size_t)snprintf(reply, cap, "denied this node's key is its own user's: log in with a name and a "
+		                                    "password\n");
+	}
 	if (w_len == 3u && !memcmp(w, "key", 3u) && !next_word(&at, &left, &w, &w_len)) {
 		/* AS ONESELF: whose devices this one is of, as that host may know. */
 		hex_of(estate_owner() ? estate_owner() : contact_id->pubkey, FZN_PUBKEY_LEN, host);
@@ -31845,11 +31946,13 @@ static size_t visit_add(const uint8_t *at, size_t left, char *reply, size_t cap)
 	}
 	/* AN EARLIER TRY at the same machine that came to nothing makes way. */
 	for (i = 0; !visits_busy && i < n_visits;) {
-		if (visits[i]->visit.state != FZN_VISIT_IN && !memcmp(visits[i]->visit.code.host, code.host, FZN_PUBKEY_LEN))
+		if (visits[i]->visit.state != FZN_VISIT_IN && visits[i]->uid == uid
+		    && !memcmp(visits[i]->visit.code.host, code.host, FZN_PUBKEY_LEN))
 			visits_drop(visits[i]);
 		else
 			i++;
 	}
+	v->uid = uid;
 	v->entered_ms = v->answered_ms = mono_ms();
 	visits[n_visits++] = v;
 	visit_say(v, n, FZND_VISIT_HELLO_MS);
@@ -31879,7 +31982,7 @@ static void visit_tick(void)
 		if (!visit_asking(v)
 		    && (in ? now - v->answered_ms >= (uint64_t)v->visit.idle_s * 1000u
 		                     || now - v->entered_ms >= (uint64_t)v->visit.life_s * 1000u
-		                     || visit_at(v->visit.code.host) != v
+		                     || visit_at(v->visit.code.host, v->uid) != v
 		           : now - v->answered_ms >= FZND_VISIT_TOLD_MS))
 			visits_drop(v);
 		else
@@ -31907,8 +32010,10 @@ static void visit_tick(void)
  *
  * AND OF A VISITOR'S LINES two are nobody's to grant: `get visit`, answered
  * `ok PRINCIPAL AUDIENCE admin|granted`, and `leave`. */
-static size_t visit_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn_request_t *request, char *reply,
+                          size_t cap)
 {
+	const uint32_t uid = uid_of(peer);
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len, i, n, from = 0, shown = 0, total;
 	const uint64_t now = mono_ms();
@@ -31951,12 +32056,17 @@ static size_t visit_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", mine ? "visit" : "visitor");
 			from = (size_t)number;
 		}
-		total = mine ? n_visits : visit_here_on ? visit_here.n_rows : 0u;
-		for (i = from, n = 0; i < total; i++, shown++) {
+		total = mine ? 0u : visit_here_on ? visit_here.n_rows : 0u;
+		/* ONE'S OWN VISITS, of whichever local user asks. */
+		for (i = 0; mine && i < n_visits; i++)
+			total += visits[i]->uid == uid;
+		for (i = 0, n = 0, number = 0; i < (mine ? n_visits : total); i++) {
 			const char *principal = mine ? visits[i]->principal : visit_here.rows[i]->principal;
 			size_t e = 0;
 			int k;
 
+			if ((mine && visits[i]->uid != uid) || (size_t)number++ < from)
+				continue;
 			(void)fzn_escape((const uint8_t *)principal, strlen(principal), name, sizeof(name) - 1u, &e);
 			name[e] = '\0';
 			if (mine) {
@@ -31984,11 +32094,13 @@ static size_t visit_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				break;
 			memcpy(rows + n, row, (size_t)k);
 			n += (size_t)k;
+			shown++;
 		}
-		return (size_t)snprintf(reply, cap, "ok %zu %zu %zu%.*s\n", from, shown, i < total ? total - i : 0u, (int)n, rows);
+		return (size_t)snprintf(reply, cap, "ok %zu %zu %zu%.*s\n", from, shown,
+		                        total > from + shown ? total - from - shown : 0u, (int)n, rows);
 	}
 	if (mine && request->parsed == FZN_VERB_ADD)
-		return visit_add(at, left, reply, cap);
+		return visit_add(uid, at, left, reply, cap);
 	if (mine && visits_busy)
 		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
 	if (request->parsed != FZN_VERB_REMOVE || !next_word(&at, &left, &w, &w_len))
@@ -32009,7 +32121,7 @@ static size_t visit_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				fzn_visit_ops_t ops;
 				size_t said;
 
-				if (!all && memcmp(v->visit.code.host, host, FZN_PUBKEY_LEN) != 0) {
+				if (v->uid != uid || (!all && memcmp(v->visit.code.host, host, FZN_PUBKEY_LEN) != 0)) {
 					i++;
 					continue;
 				}
@@ -32107,12 +32219,19 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 			                 sizeof(answer), &status);
 			if (status == FZN_RRPC_OK)
 				return call_said(answer, n, reply, cap);
+			if (status == FZN_RRPC_DENIED)
+				return (size_t)snprintf(reply, cap, "denied %.*s takes no visitors here\n",
+				                        (int)name_len, (const char *)name);
 			if (status == FZN_RRPC_UNKNOWN)
 				return (size_t)snprintf(reply, cap, "error no procedure %.*s here\n",
 				                        (int)name_len, (const char *)name);
 			return (size_t)snprintf(reply, cap, "error the follower serving %.*s failed\n",
 			                        (int)name_len, (const char *)name);
 		}
+		/* FUZZNET'S OWN AMONG THEM: none of those judges a visitor. */
+		if (visit_running && !visitor_welcome(name, name_len))
+			return (size_t)snprintf(reply, cap, "denied %.*s takes no visitors here\n", (int)name_len,
+			                        (const char *)name);
 		n = p->call(daemon_ext ? daemon_ext->ctx : NULL, NULL, peer, args, args_len, answer, sizeof(answer));
 		if (!n || n > sizeof(answer))
 			return (size_t)snprintf(reply, cap, "error the procedure failed\n");
@@ -32125,7 +32244,7 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 		                                    "again\n");
 	/* A HOST LOGGED IN AT, sec 1835, by the visit: made on purpose, so before
 	 * any other way there. */
-	if (name_len == 4u && !memcmp(name, "line", 4u) && (n = visit_call(host, args, args_len, reply, cap)) != 0)
+	if ((n = visit_call(host, peer, name, name_len, args, args_len, reply, cap)) != 0)
 		return n;
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
@@ -34821,7 +34940,9 @@ static int follower_setting_here(const uint8_t *key, size_t key_len, uint8_t *va
  *
  *     call NAME FROM UID GID ARGS
  *
- * FROM the calling host's key in hex or `-` for a local caller, UID and GID
+ * FROM the calling host's key in hex, or `-` for a local caller, or for one
+ * visiting (sec 1840) `visit,PRINCIPAL,AUDIENCE,ATTRIBUTES,ADMIN,READ,CHANGE`,
+ * which a follower from before reads as no key and fails; UID and GID
  * a local caller's or `-`, ARGS escaped (one word, possibly empty). The
  * follower answers `ok ESCAPED`, `unknown` or `failed`. Nothing on the face
  * reads the arguments or the answer: whom the call is from has been judged
@@ -34832,7 +34953,9 @@ static int follower_setting_here(const uint8_t *key, size_t key_len, uint8_t *va
  * without its exit leaves a file naming a socket nobody answers on, which
  * the face reports as the follower failing, and the next offer overwrites. */
 #define PROCEDURE_DIR "procedure"
-#define OFFER_LINE_MAX (64u + 2u * FZN_PUBKEY_LEN + 3u * FZND_CALL_ANSWER_MAX)
+/* Who a visitor is, as one word of it. */
+#define OFFER_VISITOR_MAX (3u * (FZN_AUTH_PRINCIPAL_MAX + FZN_AUTH_AUDIENCE_MAX + FZN_AUTH_ATTRIBUTES_MAX) + 32u)
+#define OFFER_LINE_MAX (64u + OFFER_VISITOR_MAX + 3u * FZND_CALL_ANSWER_MAX)
 
 static int offer_fd = -1;
 static char offer_sock[1100], offer_core[1100];
@@ -34923,6 +35046,65 @@ static void offers_make(const char *core_dir)
 	        daemon_ext->n_procedures, offer_sock);
 }
 
+/* WHO IS VISITING, AS A FORWARDED CALL'S FROM: one word, each text in it escaped
+ * so that it holds no comma and no space. */
+static void offer_visitor_write(const fzn_daemon_visiting_t *v, char out[OFFER_VISITOR_MAX])
+{
+	const char *const texts[] = { v->principal, v->audience, v->attributes };
+	size_t at = 5u, i, k;
+
+	memcpy(out, "visit", 5u);
+	for (i = 0; i < 3u; i++) {
+		out[at++] = ',';
+		for (k = 0; texts[i][k] && at + 12u < OFFER_VISITOR_MAX; k++) {
+			const unsigned char c = (unsigned char)texts[i][k];
+
+			if (c > ' ' && c < 0x7fu && c != '%' && c != ',')
+				out[at++] = (char)c;
+			else
+				at += (size_t)snprintf(out + at, 4u, "%%%02x", c);
+		}
+	}
+	(void)snprintf(out + at, OFFER_VISITOR_MAX - at, ",%d,%d,%d", !!v->admin, !!v->may_read, !!v->may_change);
+}
+
+/* AND READ: 1, or 0 for a word out of shape, which is nobody. */
+static int offer_visitor_read(const uint8_t *w, size_t len, char texts[3][FZN_AUTH_ATTRIBUTES_MAX + 1u],
+                              fzn_daemon_visiting_t *v)
+{
+	int flags[3];
+	size_t i, n;
+
+	if (len < 6u || memcmp(w, "visit,", 6u) != 0)
+		return 0;
+	w += 6;
+	len -= 6u;
+	for (i = 0; i < 3u; i++) {
+		const uint8_t *comma = memchr(w, ',', len);
+
+		n = 0;
+		if (!comma || !fzn_unescape(w, (size_t)(comma - w), (uint8_t *)texts[i], FZN_AUTH_ATTRIBUTES_MAX, &n))
+			return 0;
+		texts[i][n] = '\0';
+		len -= (size_t)(comma + 1 - w);
+		w = comma + 1;
+	}
+	if (len != 5u || w[1] != ',' || w[3] != ',')
+		return 0;
+	for (i = 0; i < 3u; i++) {
+		if (w[2u * i] != '0' && w[2u * i] != '1')
+			return 0;
+		flags[i] = w[2u * i] == '1';
+	}
+	v->principal = texts[0];
+	v->audience = texts[1];
+	v->attributes = texts[2];
+	v->admin = flags[0];
+	v->may_read = flags[1];
+	v->may_change = flags[2];
+	return texts[0][0] != '\0';
+}
+
 /* ONE FORWARDED CALL ANSWERED, the face's connection accepted on the
  * offer socket: one line read within 3 s, the procedure run, one line
  * written. */
@@ -34937,7 +35119,9 @@ static void offer_serve(void)
 	const fzn_daemon_procedure_t *p;
 	fzn_peer_t peer, them;
 	struct timeval tv = { 3, 0 };
-	int fd = -1, local_caller = 0;
+	int fd = -1, local_caller = 0, visiting = 0;
+	static char visitor[3][FZN_AUTH_ATTRIBUTES_MAX + 1u];
+	fzn_daemon_visiting_t about;
 
 	if (fzn_socket_accept(offer_fd, &fd, &them) != FZN_SOCKET_OK)
 		return;
@@ -34966,7 +35150,8 @@ static void offer_serve(void)
 	    || memcmp(name, "rrpc", 4u) != 0 || !next_word(&at, &left, &name, &name_len)
 	    || !call_name_ok(name, name_len) || !next_word(&at, &left, &from, &from_len)
 	    || !next_word(&at, &left, &uid_w, &uid_len) || !next_word(&at, &left, &gid_w, &gid_len)
-	    || (from_len != 1u && !unhex32(from, from_len, caller))) {
+	    || (from_len != 1u && !unhex32(from, from_len, caller)
+	        && !(visiting = offer_visitor_read(from, from_len, visitor, &about)))) {
 		say_to(fd, "failed\n");
 		(void)close(fd);
 		return;
@@ -34998,9 +35183,17 @@ static void offer_serve(void)
 		(void)close(fd);
 		return;
 	}
+	/* A VISITOR of the face's, and this daemon's own word whether it judges one. */
+	if (visiting && (local_caller || !visitor_welcome(name, name_len))) {
+		say_to(fd, "denied\n");
+		(void)close(fd);
+		return;
+	}
 	forward_fd = fd;
-	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, from_len == 1u ? NULL : caller, local_caller ? &peer : NULL,
-	            args, args_len, answer, sizeof(answer));
+	visit_running = visiting ? &about : NULL;
+	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, from_len == 1u || visiting ? NULL : caller,
+	            local_caller ? &peer : NULL, args, args_len, answer, sizeof(answer));
+	visit_running = NULL;
 	forward_fd = -1;
 	if (!n || n > sizeof(answer)) {
 		say_to(fd, "failed\n");
@@ -35075,7 +35268,7 @@ static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *
                            uint8_t *answer, size_t cap, unsigned *status)
 {
 	static char line[OFFER_LINE_MAX], got[8u + 3u * FZND_CALL_ANSWER_MAX];
-	char path[1200], sock[1100], nm[FZN_RRPC_NAME_MAX + 1u], from[2u * FZN_PUBKEY_LEN + 1u];
+	char path[1200], sock[1100], nm[FZN_RRPC_NAME_MAX + 1u], from[OFFER_VISITOR_MAX];
 	size_t w = 0, at, got_len = 0, n = 0, i;
 	uint64_t began;
 	FILE *f;
@@ -35100,6 +35293,8 @@ static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *
 	if (caller)
 		for (i = 0; i < FZN_PUBKEY_LEN; i++)
 			(void)snprintf(from + 2u * i, 3u, "%02x", caller[i]);
+	else if (visit_running)
+		offer_visitor_write(visit_running, from);
 	else
 		memcpy(from, "-", 2u);
 	if (peer)
@@ -35145,6 +35340,10 @@ static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *
 	fzn_client_close(fd);
 	if (got_len == 7u && memcmp(got, "unknown", 7u) == 0) {
 		*status = FZN_RRPC_UNKNOWN;
+		return 0;
+	}
+	if (got_len == 6u && memcmp(got, "denied", 6u) == 0) {
+		*status = FZN_RRPC_DENIED;
 		return 0;
 	}
 	if (got_len < 3u || memcmp(got, "ok ", 3u) != 0

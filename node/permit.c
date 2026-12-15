@@ -566,10 +566,30 @@ static int principal_word(const uint8_t *w, size_t n, const char *is, int *same)
 	return colon != 0u && colon + 1u < at;
 }
 
+/* r, w AND x IN ORDER, w never without r, as a local permit's are: the bits, or
+ * 0 for any other word. */
+static unsigned visit_rights(const uint8_t *w, size_t n)
+{
+	static const struct {
+		const char *word;
+		unsigned rights;
+	} WORDS[] = { { "r", FZN_PERMIT_READ },
+		      { "rw", FZN_PERMIT_READ | FZN_PERMIT_CHANGE },
+		      { "x", FZN_PERMIT_RRPC },
+		      { "rx", FZN_PERMIT_READ | FZN_PERMIT_RRPC },
+		      { "rwx", FZN_PERMIT_READ | FZN_PERMIT_CHANGE | FZN_PERMIT_RRPC } };
+	size_t i;
+
+	for (i = 0; i < sizeof(WORDS) / sizeof(WORDS[0]); i++)
+		if (strlen(WORDS[i].word) == n && !memcmp(WORDS[i].word, w, n))
+			return WORDS[i].rights;
+	return 0;
+}
+
 /* EVERY WORD OF `value` read as a grant, or for `admins` as a principal alone:
- * 1 where each is one, `*given` set where one gives `principal` `right`. */
-static int visit_walk(const uint8_t *value, size_t len, int admins, const char *principal, unsigned right,
-                      int *given)
+ * 1 where each is one, with what they give `principal` in `*given` -- its rights,
+ * or 1 for an admin. */
+static int visit_walk(const uint8_t *value, size_t len, int admins, const char *principal, unsigned *given)
 {
 	size_t at, end;
 
@@ -590,11 +610,8 @@ static int visit_walk(const uint8_t *value, size_t len, int admins, const char *
 				name--;
 			if (name == at)
 				return 0;
-			if (end - name == 1u && value[name] == 'r')
-				rights = FZN_PERMIT_READ;
-			else if (end - name == 2u && value[name] == 'r' && value[name + 1u] == 'w')
-				rights = FZN_PERMIT_READ | FZN_PERMIT_CHANGE;
-			else
+			rights = visit_rights(value + name, end - name);
+			if (!rights)
 				return 0;
 			name--;
 		}
@@ -602,40 +619,44 @@ static int visit_walk(const uint8_t *value, size_t len, int admins, const char *
 			same = 1;
 		else if (!principal_word(value + at, name - at, principal, &same))
 			return 0;
-		if (same && (admins || (rights & right)))
-			*given = 1;
+		if (same)
+			*given |= admins ? 1u : rights;
 	}
 	return 1;
 }
 
 const char *fzn_node_visit_permit_check(const uint8_t *value, size_t len)
 {
-	int given = 0;
+	unsigned given = 0;
 
-	return visit_walk(value, len, 0, NULL, 0u, &given)
+	return visit_walk(value, len, 0, NULL, &given)
 	               ? NULL
-	               : "grants are PRINCIPAL=r or PRINCIPAL=rw, as login:alice=rw, or any=r, apart by single spaces";
+	               : "grants are PRINCIPAL=r, rw, x, rx or rwx, as login:alice=rw, or any=r, apart by single spaces";
 }
 
 const char *fzn_node_visit_admin_check(const uint8_t *value, size_t len)
 {
-	int given = 0;
+	unsigned given = 0;
 
-	return visit_walk(value, len, 1, NULL, 0u, &given) ? NULL
-	                                                   : "principals, as login:alice, apart by single spaces";
+	return visit_walk(value, len, 1, NULL, &given) ? NULL : "principals, as login:alice, apart by single spaces";
+}
+
+unsigned fzn_node_visit_permit_rights(const uint8_t *value, size_t len, const char *principal)
+{
+	unsigned given = 0;
+
+	return principal && visit_walk(value, len, 0, principal, &given) ? given : 0u;
 }
 
 int fzn_node_visit_permit_allows(const uint8_t *value, size_t len, const char *principal, unsigned right)
 {
-	int given = 0;
-
-	return principal && (right == FZN_PERMIT_READ || right == FZN_PERMIT_CHANGE)
-	       && visit_walk(value, len, 0, principal, right, &given) && given;
+	return (right == FZN_PERMIT_READ || right == FZN_PERMIT_CHANGE || right == FZN_PERMIT_RRPC)
+	       && (fzn_node_visit_permit_rights(value, len, principal) & right) != 0u;
 }
 
 int fzn_node_visit_admin_is(const uint8_t *value, size_t len, const char *principal)
 {
-	int given = 0;
+	unsigned given = 0;
 
-	return principal && visit_walk(value, len, 1, principal, 0u, &given) && given;
+	return principal && visit_walk(value, len, 1, principal, &given) && given != 0u;
 }

@@ -238,8 +238,9 @@ int main(void)
 	}
 	/* A VISITOR'S GRANTS, sec 1835. */
 	{
+		static const char CALLS[] = "login:al=rx login:bo=rwx any=r login:cy=x";
 		static const char G[] = "login:alice=rw radius:b%20b=r any=r", ADMINS[] = "login:alice radius:x=y";
-		static const char *const BAD[] = { "", "login:alice", "login:alice=w", "login:alice=x", "alice=r",
+		static const char *const BAD[] = { "", "login:alice", "login:alice=w", "login:alice=xr", "login:alice=wx", "alice=r",
 		                                   "login:=r",  ":alice=r", "login:a  any=r", " any=r", "any=r ",
 		                                   "login:a%2=r", "login:a%0a=r", "=r" };
 		size_t i;
@@ -259,6 +260,15 @@ int main(void)
 		   "a visitor was given another's right, or one nobody has");
 		ok(!fzn_node_visit_permit_allows((const uint8_t *)"login:a=rw b", 12u, "login:a", FZN_PERMIT_READ),
 		   "a value whose end is out of shape gave its first half");
+		ok(!fzn_node_visit_permit_check((const uint8_t *)CALLS, strlen(CALLS))
+		           && fzn_node_visit_permit_rights((const uint8_t *)CALLS, strlen(CALLS), "login:al")
+		                      == (FZN_PERMIT_READ | FZN_PERMIT_RRPC)
+		           && fzn_node_visit_permit_rights((const uint8_t *)CALLS, strlen(CALLS), "login:bo")
+		                      == (FZN_PERMIT_READ | FZN_PERMIT_CHANGE | FZN_PERMIT_RRPC)
+		           && fzn_node_visit_permit_rights((const uint8_t *)CALLS, strlen(CALLS), "login:cy")
+		                      == (FZN_PERMIT_READ | FZN_PERMIT_RRPC)
+		           && fzn_node_visit_permit_rights((const uint8_t *)CALLS, strlen(CALLS), "login:who") == FZN_PERMIT_READ,
+		   "a visitor's rights to a procedure are not what their grant and everybody's say");
 		ok(!fzn_node_visit_admin_check((const uint8_t *)ADMINS, strlen(ADMINS))
 		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "login:alice")
 		           && fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "radius:x=y")

@@ -26,6 +26,7 @@
 #define LOGINS_MAX 1024
 #define VISITORS_MAX 256
 #define ROLE_PRINCIPAL (Qt::UserRole)
+#define ROLE_LEVEL (Qt::UserRole + 1)
 
 /* `login:alice` is shown as alice (logins_view.cpp). */
 static QString shown_name(const QString &principal)
@@ -86,6 +87,9 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_who_label = fzn_plain_label(m_box);
 	m_who_label->setWordWrap(true);
 	m_logins = rows_of(m_box, tr("Who may do everything on this machine"));
+	m_level = new fzn_combo_box(m_box);
+	m_level->setAccessibleName(tr("What the chosen login may do"));
+	m_level->hide();
 	m_contacts = new fzn_combo_box(m_box);
 	m_contacts->setAccessibleName(tr("Let a contact in, with no password"));
 	m_contacts->setToolTip(fzn_plain_tip(tr("They log in as themselves, from any device of theirs.")));
@@ -117,6 +121,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	box->addLayout(top);
 	box->addWidget(m_who_label);
 	box->addWidget(m_logins);
+	box->addWidget(m_level, 0, Qt::AlignLeft);
 	box->addWidget(m_contacts, 0, Qt::AlignLeft);
 	box->addWidget(m_in_label);
 	box->addWidget(m_in);
@@ -140,6 +145,16 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_logins, &QListWidget::itemChanged, [this](QListWidgetItem *item) {
 		allow_all(m_logins->row(item), item->checkState() == Qt::Checked);
 	});
+	connect(m_logins, &QListWidget::currentRowChanged, [this](int row) {
+		QListWidgetItem *item = row >= 0 ? m_logins->item(row) : nullptr;
+		const QSignalBlocker quiet(m_level);
+
+		m_level->setEnabled(item != nullptr);
+		if (item)
+			m_level->setCurrentIndex(item->data(ROLE_LEVEL).toInt());
+	});
+	fzn_choose_on_accessible_select(m_logins, nullptr);
+	connect(m_level, qOverload<int>(&QComboBox::activated), [this](int i) { allow(m_logins->currentRow(), i); });
 	connect(m_contacts, qOverload<int>(&QComboBox::activated), [this](int i) { let_contact(i - 1); });
 	connect(m_in, &QListWidget::currentRowChanged, [this](int row) { m_out->setEnabled(row >= 0); });
 	fzn_choose_on_accessible_select(m_in, nullptr);
@@ -169,7 +184,8 @@ bool fzn_visitors_view::refresh()
 	std::vector<fzn_rpc_login_t> logins(LOGINS_MAX);
 	std::vector<fzn_rpc_visitor_t> in(VISITORS_MAX);
 	std::vector<fzn_rpc_door_admin_t> admins(FZN_RPC_DOOR_ADMINS_MAX);
-	size_t n_logins = 0, n_in = 0, n_admins = 0;
+	std::vector<fzn_rpc_door_grant_t> grants(FZN_RPC_DOOR_ADMINS_MAX);
+	size_t n_logins = 0, n_in = 0, n_admins = 0, n_grants = 0;
 	char audience[17], text[FZN_RPC_VISIT_CODE_MAX + 1];
 
 	if (fzn_rpc_door(&m_rpc->c, audience) != FZN_RPC_OK) {
@@ -188,6 +204,9 @@ bool fzn_visitors_view::refresh()
 		m_audience->setText(QString::fromLatin1(audience));
 	if (fzn_rpc_login_list(&m_rpc->c, audience, logins.data(), logins.size(), &n_logins) != FZN_RPC_OK
 	    || fzn_rpc_door_admins(&m_rpc->c, admins.data(), admins.size(), &n_admins) != FZN_RPC_OK
+	    || (!m_subject.isEmpty()
+	        && fzn_rpc_door_grants(&m_rpc->c, m_subject.toUtf8().constData(), grants.data(), grants.size(), &n_grants)
+	                   != FZN_RPC_OK)
 	    || fzn_rpc_visitors(&m_rpc->c, in.data(), in.size(), &n_in) != FZN_RPC_OK) {
 		(void)fail();
 		fzn_keep_answer::said(m_status);
@@ -217,9 +236,24 @@ bool fzn_visitors_view::refresh()
 
 			for (size_t k = 0; k < n_admins; k++)
 				all = all || !strcmp(admins[k], logins[i].principal);
-			item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-			item->setCheckState(all ? Qt::Checked : Qt::Unchecked);
 			item->setData(ROLE_PRINCIPAL, p);
+			if (m_subject.isEmpty()) {
+				item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+				item->setCheckState(all ? Qt::Checked : Qt::Unchecked);
+				continue;
+			}
+			/* WHAT THEY MAY OF THE PROGRAM, the widest of their own grant
+			 * and everybody's. */
+			int level = 0;
+
+			for (size_t k = 0; k < n_grants; k++)
+				if ((!strcmp(grants[k].principal, logins[i].principal) || !strcmp(grants[k].principal, "any"))
+				    && strchr(grants[k].rights, 'x'))
+					level = qMax(level, strchr(grants[k].rights, 'w') ? 2 : 1);
+			if (all)
+				level = 3;
+			item->setData(ROLE_LEVEL, level);
+			item->setText(QStringLiteral("%1 -- %2").arg(item->text(), m_level->itemText(level)));
 		}
 	}
 	{
@@ -239,7 +273,17 @@ bool fzn_visitors_view::refresh()
 	m_contacts->setVisible(m_contacts->count() > 1);
 	m_logins->updateGeometry();
 	m_logins->setVisible(n_logins != 0);
-	m_who_label->setText(n_logins ? tr("Ticked may do everything on this machine; the others only what its settings let them.")
+	m_level->setVisible(n_logins != 0 && !m_subject.isEmpty());
+	{
+		const QSignalBlocker quiet(m_level);
+		QListWidgetItem *item = m_logins->currentItem();
+
+		m_level->setEnabled(item != nullptr);
+		if (item)
+			m_level->setCurrentIndex(item->data(ROLE_LEVEL).toInt());
+	}
+	m_who_label->setText(n_logins && !m_subject.isEmpty() ? tr("What each may do. Choose one to change it.")
+	                     : n_logins ? tr("Ticked may do everything on this machine; the others only what its settings let them.")
 	                              : tr("Nobody has a login for %1 yet. Add one to the logins, for that word.")
 	                                        .arg(QString::fromLatin1(audience)));
 	{
@@ -319,6 +363,39 @@ bool fzn_visitors_view::allow_all(int row, bool all)
 	return refresh();
 }
 
+void fzn_visitors_view::offer(const QString &subject, const QString &label)
+{
+	m_subject = subject;
+	m_label = label;
+	m_level->clear();
+	m_level->addItems({ tr("nothing"), tr("look at %1").arg(label), tr("change %1").arg(label),
+	                    tr("everything on this machine") });
+}
+
+bool fzn_visitors_view::allow(int row, int level)
+{
+	static const char *const RIGHTS[] = { "", "rx", "rwx", "rwx" };
+	QListWidgetItem *item = row >= 0 ? m_logins->item(row) : nullptr;
+
+	if (!item || m_subject.isEmpty() || level < 0 || level > 3)
+		return false;
+	const QString principal = item->data(ROLE_PRINCIPAL).toString();
+	const QByteArray p = principal.toUtf8();
+
+	/* EVERYTHING TAKEN AWAY FIRST, so nobody keeps more than was chosen where
+	 * the second is refused. */
+	if (fzn_rpc_door_admin_set(&m_rpc->c, p.constData(), level == 3) != FZN_RPC_OK
+	    || fzn_rpc_door_grant_set(&m_rpc->c, m_subject.toUtf8().constData(), p.constData(), RIGHTS[level])
+	               != FZN_RPC_OK) {
+		(void)fail();
+		(void)refresh();
+		return false;
+	}
+	m_status->setText(level ? tr("%1 may now: %2.").arg(named(principal), m_level->itemText(level))
+	                        : tr("%1 may do nothing here now.").arg(named(principal)));
+	return refresh();
+}
+
 bool fzn_visitors_view::let_contact(int row)
 {
 	const QString principal = row >= 0 ? m_contacts->itemData(row + 1).toString() : QString();
@@ -328,7 +405,9 @@ bool fzn_visitors_view::let_contact(int row)
 	if (fzn_rpc_login_set(&m_rpc->c, m_audience->text().toUtf8().constData(), principal.toUtf8().constData(), "")
 	    != FZN_RPC_OK)
 		return fail();
-	m_status->setText(tr("%1 may log in from any device of theirs, with no password. Tick them to let them do everything.")
+	m_status->setText((m_subject.isEmpty()
+	                           ? tr("%1 may log in from any device of theirs, with no password. Tick them to let them do everything.")
+	                           : tr("%1 may log in from any device of theirs, with no password. Choose what they may do."))
 	                          .arg(named(principal)));
 	return refresh();
 }
@@ -365,7 +444,7 @@ QStringList fzn_visitors_view::logins() const
 	QStringList out;
 
 	for (int i = 0; i < m_logins->count(); i++)
-		out.append((m_logins->item(i)->checkState() == Qt::Checked ? QStringLiteral("[x] ") : QStringLiteral("[ ] "))
+		out.append(!m_subject.isEmpty() ? m_logins->item(i)->text() : (m_logins->item(i)->checkState() == Qt::Checked ? QStringLiteral("[x] ") : QStringLiteral("[ ] "))
 		           + m_logins->item(i)->text());
 	return out;
 }

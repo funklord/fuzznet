@@ -506,6 +506,9 @@ int fzn_node_auth_relays(const fzn_node_auth_t *auth, const uint8_t *line, size_
  * for somebody let in before and asking again, sec 1835: 1 where its row is
  * there. For an outside authority's principal there is none to ask. */
 int fzn_node_auth_stands(const fzn_node_auth_t *auth, const char *audience, const char *principal);
+/* WHAT THAT LOGIN CARRIES, its consumer's words, into `out`: "" for none. */
+void fzn_node_auth_attributes(const fzn_node_auth_t *auth, const char *audience, const char *principal,
+                              char out[FZN_AUTH_ATTRIBUTES_MAX + 1u]);
 /* THE SAME OF SOMEBODY LET IN BY `key`: the whole verdict asked again here and
  * told to no log, as a key costs nothing to judge -- so a device its owner
  * revoked is out though the owner's login stands. 1 while `key` is admitted as

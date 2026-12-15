@@ -91826,8 +91826,8 @@ audience of its own and opens no door here unless somebody names it.
 `visit/permit` takes the subjects `local/permit` takes and refuses the ones it
 refuses -- identity, root, setting and the rest of the estate's trust -- as a
 grant on those is a grant of all; `visit/admin` is the way to them, said by
-that name. `rrpc` is nobody's on a visit, as on sec 1834's line: it would wait
-on a third host in this one's turn. Both are an admin's to set, shown as sensitive. *Rejected:* one
+that name. A program's procedures are called where it takes visitors (sec
+1840). Both are an admin's to set, shown as sensitive. *Rejected:* one
 family with `local/permit`, whose `any` means every local user and would have
 meant every login too; and reading a role out of a
 login's attributes, which are the consumer's and never read (property 2).
@@ -92056,3 +92056,46 @@ file it was told to run, so `ps`, `top` and `pgrep netcfgd` showed `exe`.
 and only where the name is `exe`: one the program gave itself is left.
 *Rejected:* running the file by its path, which after an upgrade is another
 program than the one running, or none. `tool/live_face.py` c; one sabotage entry.
+
+## 1840. A program's procedures over a visit, and who is asking, 2026-12-15 {#visitor-procedures}
+
+Status:  settled 2026-12-15
+Decides: visitor-procedures
+
+The holder, 2026-12-15, on netcfgd having refused every visitor: "default off but
+we do want netcfgd and diskcfgd hosts to accept external users".
+
+**As sec 1835 left it nobody could have**, whatever they refused. Both programs'
+windows speak through procedures -- `rrpc ask`, `rrpc raid` -- and a visit carried
+none. And netcfgd was right to refuse: a procedure called with no calling host
+and no local user is its own user's, and its user is root, so the first visitor
+would have been root there.
+
+- **A procedure over a visit**: `x` in `visit/permit/NAME`, or `visit/admin`.
+  `rrpc NAME at HOST ARGS`, which both windows already say of another machine,
+  goes by the visit where there is one, so they need no new way to ask. Never
+  `at` a further host.
+- **Refused unless the program takes visitors.** `fzn_daemon_welcome_visitors`
+  names the procedures that judge one, and whether its own verbs do; every other
+  refuses before it is reached, an admin of the door's too, and so do fuzznet's
+  own procedures. A program from before visits is never reached by one, where
+  until now it was safe only if it thought to refuse.
+- **`fzn_daemon_visiting` says who**: the principal, the audience, what their login
+  carries in that program's words, and whether this host gave them `r` and `w` of
+  the procedure's name, or everything. So a program maps a visitor onto its own
+  ranks without keeping a list. A follower is told the same by the face, in the
+  forwarded call's FROM; one from before reads that as no key and fails it.
+- **A visit is the local user's who made it.** A node may serve others on its
+  machine (`local/permit/visit`), and any of them could have used the login of
+  whoever visited first; nor does any but the node's own user go in by its key.
+- **The owner's page for one program**: `fzn_visitors_view::offer` with the
+  procedure's name and a person's words for it, and each login is given nothing,
+  a look, changes or everything.
+
+**Off by default, three times over**: no door without `visit/audience`, nothing
+granted without `visit/permit` or `visit/admin`, and no procedure the program has
+not opened.
+
+**Tests:** `tool/live_visit_ext.py`, `permit_test` (72), `rpc_test`,
+`visitors_view_test` (21). Sabotage: eight entries. That one local user cannot
+use another's visit has no test: it wants two users on one machine.

@@ -159,7 +159,8 @@ int fzn_rpc_hostup_get(fzn_rpc_t *c, const char *target, fzn_rpc_hostup_state_t 
  * client already pointed at this machine's node. There `remote/admin` must be
  * on and this machine an admin or a root of the estate; refused, the call
  * fails in that machine's words, and FZN_RPC_ERR_SEND_FAILED is only this
- * machine's own node not answering. Text, one request and answer of a line's
+ * machine's own node not answering. A procedure (`rrpc NAME ARGS`) is called
+ * there by name, under that machine's rules for calls. Text, one request and answer of a line's
  * length each, so what streams -- events, a file's bytes -- is not for it.
  * `at` and `through` must outlive `c`. FZN_RPC_OK, or malformed. */
 typedef struct fzn_rpc_at {
@@ -221,6 +222,15 @@ int fzn_rpc_door(fzn_rpc_t *c, char audience[17]);
 int fzn_rpc_door_set(fzn_rpc_t *c, const char *audience);
 int fzn_rpc_door_admins(fzn_rpc_t *c, fzn_rpc_door_admin_t *rows, size_t cap, size_t *count);
 int fzn_rpc_door_admin_set(fzn_rpc_t *c, const char *principal, int on);
+/* ONE PROGRAM'S, sec 1840: what each principal may of `subject` -- its procedure,
+ * or a verb's subject -- in `r`, `w` and `x` as `visit/permit/SUBJECT` has them,
+ * `any` a principal too for everybody let in. `rights` "" takes a grant away. */
+typedef struct fzn_rpc_door_grant {
+	char principal[114];
+	char rights[4];
+} fzn_rpc_door_grant_t;
+int fzn_rpc_door_grants(fzn_rpc_t *c, const char *subject, fzn_rpc_door_grant_t *rows, size_t cap, size_t *count);
+int fzn_rpc_door_grant_set(fzn_rpc_t *c, const char *subject, const char *principal, const char *rights);
 
 /* A DEVICE LOST OR STOLEN, marked by hand on this one (fuzznet sec 1831):
  * `key` (64 hex digits) and every other host of its machine refused here, and
