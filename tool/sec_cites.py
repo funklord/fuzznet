@@ -31,7 +31,7 @@ HEADING = re.compile(r"^#{2,4} ([0-9]+)[0-9a-z.]*[. ]")
 CITE = re.compile(r"\bsec(?:s|tions?)?\.? ((?:[0-9]+[0-9a-z.]*(?:, (?:and )?| and | to | ?- ?|-)(?![0-9]{4}-[0-9]{2}))*[0-9]+)")
 NUMBER = re.compile(r"[0-9]+")
 # WHOSE SECTION: a project or another document named just before.
-OTHERS = re.compile(r"(situ|netcfgd|fuzzypickles|raidcfgd|hembygd|beerssh|hydra|qtty|ossacli|hull|fmake|"
+OTHERS = re.compile(r"(situ|netcfgd|fuzzypickles|diskcfgd|raidcfgd|hembygd|beerssh|hydra|qtty|ossacli|hull|fmake|"
                     r"their|its own|the guidelines|guidelines'|decision|RFC|kernel|harmonization|"
                     r"working-practice|code-style|build-and-commit|running-code)[^.;\n]{0,24}$", re.I)
 TEXT = (".c", ".h", ".cpp", ".py", ".md", ".situ", ".sh", ".mk", ".pro", ".pri", ".txt", ".vectors")

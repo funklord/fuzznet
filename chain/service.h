@@ -72,12 +72,13 @@
  *   FZN_PRODUCT_NETCFGD       netcfgd, and the fuzznetd a phone pairs with it.
  *   FZN_PRODUCT_BEERSSH       beerssh: beersshd and the client's device
  *                             side, one product (asked 2026-11-18, sec 1270).
- *   FZN_PRODUCT_RAIDCFGD      raidcfgd: its root daemon served as a node,
- *                             its bridge and tray (asked 2026-11-23, sec 1410).
+ *   FZN_PRODUCT_DISKCFGD      diskcfgd (raidcfgd until 2026-12-15): its root
+ *                             daemon served as a node, its bridge and tray
+ *                             (asked 2026-11-23, sec 1410).
  *   FZN_PRODUCT_HOST          a host, whatever consumers it carries: the
  *                             daemons one user runs on a machine share that
  *                             user's estate and one pairing -- root's
- *                             (netcfgd, raidcfgd, a root fuzzypickles) and
+ *                             (netcfgd, diskcfgd, a root fuzzypickles) and
  *                             each other user's alike (the holder,
  *                             2026-11-24, sec 1429). fuzznetd composes every
  *                             capability it checks under this one, whatever
@@ -89,7 +90,7 @@
 #define FZN_PRODUCT_FUZZYPICKLES 2u
 #define FZN_PRODUCT_NETCFGD 3u
 #define FZN_PRODUCT_BEERSSH 4u
-#define FZN_PRODUCT_RAIDCFGD 5u
+#define FZN_PRODUCT_DISKCFGD 5u
 #define FZN_PRODUCT_HOST 6u
 
 /* The longest consumer-supplied name. Bounded so the derivation's input

@@ -75247,7 +75247,7 @@ its root daemon links fuzznet and serves its vocabulary as a node, as
 netcfgd's does. Its pin moved to d34610a2, its bridge and tray link
 `make daemon-lib`. Three asks:
 
-1. **A product number: `FZN_PRODUCT_RAIDCFGD` 5** (`chain/service.h`),
+1. **A product number: `FZN_PRODUCT_RAIDCFGD` 5** (`chain/service.h`; `FZN_PRODUCT_DISKCFGD` since the rename, 2026-12-15),
    assigned now, as sec 813 assigns one when a consumer needs it.
 
 2. **Room for a binary answer on the local leg.** raidcfgd's wire is
