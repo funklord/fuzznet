@@ -1,6 +1,5 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
-#include "answer_near.h"
 #include "choose_accessible.h"
 #include "count_words.h"
 #include "menu_exec.h"
@@ -118,7 +117,10 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_hold->setInterval(FZN_ESTATE_HOLD_MS);
 	connect(m_hold, &QTimer::timeout, [this]() { open_menu(m_hold_at); });
 	m_tree->viewport()->installEventFilter(this);
-	fzn_answer_near(this, m_status);
+	/* THE LINE STAYS UNDER THE LIST, where other views move theirs to the button
+	 * pressed (answer_near.h): moved above it, every row was one lower and the next
+	 * click hit another machine (diskcfgd, inbox 20261215T1600Z). Nothing here is
+	 * answered but by the menu, which is in the list. */
 	rebuild();
 }
 
@@ -209,6 +211,8 @@ void fzn_estate_tree::ask_lost(const QPoint &at)
  * past the drag distance or the pointer leaving. */
 bool fzn_estate_tree::eventFilter(QObject *watched, QEvent *event)
 {
+	if (watched == m_tree->viewport() && event->type() == QEvent::Resize)
+		fit_columns();
 	if (watched == m_tree->viewport() && m_hold) {
 		const QEvent::Type t = event->type();
 
@@ -301,10 +305,10 @@ QString fzn_estate_tree::machine_key(const fzn_estate_row &r) const
 static QString heard_words(qint64 heard_s)
 {
 	if (heard_s < 0)
-		return QObject::tr("never heard");
+		return QObject::tr("never answered");
 	if (heard_s < 180)
-		return QObject::tr("heard");
-	return QObject::tr("silent %1").arg(fzn_span_words((uint32_t)qMin<qint64>(heard_s, 0xffffffff)));
+		return QObject::tr("answering");
+	return QObject::tr("no answer for %1").arg(fzn_span_words((uint32_t)qMin<qint64>(heard_s, 0xffffffff)));
 }
 
 QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
@@ -355,9 +359,35 @@ static QString alarms_words(int n, const QString &worst)
 	return QObject::tr("%1, the worst %2").arg(fzn_count_words(n, "alarm", "alarms"), worst);
 }
 
+/* EACH COLUMN AS WIDE AS WHAT IT HOLDS, but the name's gives way first: at 300 px
+ * it took its full width, and the state beside it read "this mach". Never under a
+ * half where it wants that much, and cut short with the whole of it in the tip. */
+void fzn_estate_tree::fit_columns()
+{
+	const int columns = m_tree->columnCount(), room = m_tree->viewport()->width();
+	int others = 0;
+
+	for (int c = 0; c < columns; c++)
+		m_tree->resizeColumnToContents(c);
+	for (int c = 1; c < columns; c++)
+		others += m_tree->columnWidth(c);
+	if (m_tree->columnWidth(0) + others > room)
+		m_tree->setColumnWidth(0, qMax(qMin(room / 2, m_tree->columnWidth(0)), room - others));
+}
+
+void fzn_estate_tree::show_machines_only(bool only)
+{
+	m_only = only;
+	m_machines->setVisible(!only);
+	m_peers->setVisible(!only);
+	if (only)
+		m_peer_view = false;
+	rebuild();
+}
+
 void fzn_estate_tree::rebuild()
 {
-	QStringList headers{ tr("Name"), m_peer_view ? tr("Heard") : tr("State"), tr("Alarms") };
+	QStringList headers{ tr("Name"), tr("State"), tr("Alarms") };
 	if (m_peer_view)
 		headers << tr("Machine") << tr("Program") << tr("Reached at");
 	const int first_own = headers.size();
@@ -370,7 +400,7 @@ void fzn_estate_tree::rebuild()
 	}
 	m_tree->setColumnCount(headers.size());
 	m_tree->setHeaderLabels(headers);
-	m_tree->setRootIsDecorated(!m_peer_view);
+	m_tree->setRootIsDecorated(!m_peer_view && !m_only);
 	const QBrush grey = palette().brush(QPalette::Disabled, QPalette::Text);
 	auto own_cells = [&](QTreeWidgetItem *it, const QString &key) {
 		const auto cells = m_cells.value(key.toLower());
@@ -379,7 +409,7 @@ void fzn_estate_tree::rebuild()
 				it->setText(first_own + c.key(), severity_word(c.value().second) + c.value().first);
 	};
 	auto peer_name = [](const fzn_estate_row &r) {
-		QString n = r.name.isEmpty() ? QObject::tr("a peer %1").arg(r.peer.left(8)) : r.name;
+		QString n = r.name.isEmpty() ? QObject::tr("no name, key %1").arg(r.peer.left(8)) : r.name;
 		if (!r.program.isEmpty())
 			n += QStringLiteral(" (%1)").arg(r.program);
 		if (r.self)
@@ -431,12 +461,15 @@ void fzn_estate_tree::rebuild()
 			/* A MACHINE RUNNING NONE OF THE PROGRAM'S PEERS is left out. */
 			if (!any_of_program)
 				continue;
-			auto *top = new QTreeWidgetItem(m_tree, QStringList{ name.isEmpty() ? tr("a machine %1").arg(m.left(8)) : name,
+			auto *top = new QTreeWidgetItem(m_tree, QStringList{ name.isEmpty() ? tr("no name, %1").arg(m.left(8)) : name,
 			                                                     machine_state(peers), alarms_words(alarms, worst) });
 			top->setData(0, Qt::UserRole, m);
 			top->setData(0, Qt::UserRole + 1, QString());
+			top->setToolTip(0, top->text(0));
 			own_cells(top, m);
 			for (const fzn_estate_row &r : peers) {
+				if (m_only)
+					break;
 				auto *it = new QTreeWidgetItem(top, QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s),
 				                                                 alarms_words(r.alarms, r.worst) });
 				it->setData(0, Qt::UserRole, m);
@@ -450,8 +483,7 @@ void fzn_estate_tree::rebuild()
 			top->setExpanded(true);
 		}
 	}
-	for (int c = 0; c + 1 < headers.size(); c++)
-		m_tree->resizeColumnToContents(c);
+	fit_columns();
 	if (m_rows.isEmpty())
 		m_status->setText(tr("No machine known yet."));
 	else {
@@ -462,7 +494,8 @@ void fzn_estate_tree::rebuild()
 				seen.append(machine_key(r));
 				n_machines++;
 			}
-		m_status->setText(tr("%1 with %2.").arg(fzn_count_words(n_machines, "machine", "machines"),
+		m_status->setText(m_only ? tr("%1.").arg(fzn_count_words(n_machines, "machine", "machines"))
+		                         : tr("%1 with %2.").arg(fzn_count_words(n_machines, "machine", "machines"),
 		                                        fzn_count_words(m_rows.size(), "peer", "peers")));
 	}
 	if (!m_chosen_machine.isEmpty() || !m_chosen_peer.isEmpty())

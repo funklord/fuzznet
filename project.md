@@ -92204,3 +92204,19 @@ user and reached by `visit/permit/SUBJECT` as by `local/permit/SUBJECT`.
 and a device's call in a visitor's wait, which wants the two at once.
 
 **Tests:** `permit_test` (74), `tool/live_visit.py` c. Sabotage: four entries.
+
+## 1843. The estate tree as somebody new to it read it, 2026-12-15 {#estate-tree-first-read}
+
+Status:  settled 2026-12-15
+Decides: estate-tree-first-read
+
+diskcfgd, inbox 20261215T1600Z: its window walked by somebody who had never seen
+it. **Choosing Machines or Peers moved every row**, as the line that answers an act
+goes to the button pressed (sec 1731): it came above the list, and the next click
+hit another machine. It stays under the list here, where nothing but the menu
+acts. **The name's column gives way** where there is no room, so the state beside
+it is read whole. "heard" and "silent 3 h" are "answering" and "no answer for 3
+h"; a peer with no name says that it has none. **`show_machines_only`** leaves the
+switch and the peers out, for a program that only chooses a machine.
+
+**Tests:** `estate_tree_test` (47). Sabotage: one entry more.

@@ -9117,6 +9117,13 @@ SABOTAGES = [
 		"whoever keeps the wifi's guests knows the password of one later let in here; live_visit only -- sec 1842",
 	),
 	(
+		"estate-tree-state-has-room",
+		"gui/estate_tree.cpp",
+		"\tif (m_tree->columnWidth(0) + others > room)\n",
+		"\tif (0)\n",
+		"at a phone's width a machine's state is cut to `this mach` -- sec 1843",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

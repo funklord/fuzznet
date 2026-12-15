@@ -15,6 +15,8 @@
 #include "../menu_exec.h"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QPushButton>
 #include <QDateTime>
 #include <QTreeWidget>
 #include <QMouseEvent>
@@ -122,7 +124,7 @@ int main(int argc, char **argv)
 	const QStringList l = v.lines();
 	CHECK(l.size() == 5, "not two machines with three peers under them");
 	CHECK(l.value(0).startsWith("desk | this machine"), "this machine not named and said");
-	CHECK(l.value(1).startsWith("  desk, this one") && l.value(2).startsWith("  a peer bbbbbbbb (snurra) | heard"),
+	CHECK(l.value(1).startsWith("  desk, this one") && l.value(2).startsWith("  no name, key bbbbbbbb (snurra) | answering"),
 	      "two peers of one machine not grouped under it");
 	CHECK(l.value(3).startsWith("backup03 | waking, held by 1 until") && l.value(3).contains("may switch itself off after")
 	              && l.value(3).endsWith("1 alarm, the worst error"),
@@ -132,7 +134,7 @@ int main(int argc, char **argv)
 		CHECK(!s.contains("host", Qt::CaseInsensitive), "the tree says host, which has meant both");
 
 	v.show_peers(true);
-	CHECK(v.lines().size() == 3 && v.lines().value(2).startsWith("backup03 | silent"),
+	CHECK(v.lines().size() == 3 && v.lines().value(2).startsWith("backup03 | no answer for"),
 	      "the peers view is not the three peers, flat");
 	v.show_peers(false);
 
@@ -322,6 +324,34 @@ int main(int argc, char **argv)
 	v.refresh();
 	fzn_test_shot(&v, "estate_tree");
 
+	/* ITS ROWS WHERE THEY WERE whichever view is chosen, and the state whole at a
+	 * phone's width. */
+	{
+		fzn_estate_tree w(node, nullptr);
+		auto *tree = w.findChild<QTreeWidget *>();
+		QPushButton *machines = nullptr, *peers = nullptr;
+
+		for (QPushButton *b : w.findChildren<QPushButton *>())
+			(b->text() == QStringLiteral("Machines") ? machines : peers) = b;
+		w.refresh();
+		w.resize(300, 480);
+		w.show();
+		QCoreApplication::processEvents();
+		const int at = tree->mapTo(&w, QPoint(0, 0)).y();
+
+		peers->click();
+		QCoreApplication::processEvents();
+		machines->click();
+		QCoreApplication::processEvents();
+		CHECK(tree->mapTo(&w, QPoint(0, 0)).y() == at, "choosing a view moved the rows under the next click");
+		CHECK(tree->columnWidth(0) < tree->viewport()->width() * 3 / 4, "the name takes the state's room");
+		w.show_machines_only(true);
+		QCoreApplication::processEvents();
+		CHECK(machines->isHidden() && peers->isHidden() && !w.lines().join('\n').contains("\n  ")
+		              && !w.status().contains("peer"),
+		      "machines alone, and peers are still spoken of");
+		w.hide();
+	}
 	if (failures) {
 		fprintf(stderr, "estate_tree_test: %d of %d checks failed\n", failures, checks);
 		return 1;

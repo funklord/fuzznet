@@ -89,6 +89,9 @@ public:
 	void show_peers(bool peers); /* the flat peers view, or machines */
 	void show_program(const QString &program); /* empty for every peer */
 	void set_allow_all(bool allow);
+	/* MACHINES AND NOTHING ELSE, for a program that only chooses one: no peers
+	 * under them, and no switch to a view of peers. */
+	void show_machines_only(bool only);
 
 	/* A COLUMN OF THE PROGRAM'S, its index; and a cell of it for a machine
 	 * (16 hex digits) or a peer (64): severity 0 fine, 1 note, 2 warning,
@@ -125,6 +128,7 @@ protected:
 private:
 	void open_menu(const QPoint &at); /* at, in the tree's viewport */
 	void rebuild();
+	void fit_columns();
 	QString machine_key(const fzn_estate_row &r) const;
 	QString machine_state(const QList<fzn_estate_row> &peers) const;
 	QString chosen_target() const;
@@ -142,7 +146,7 @@ private:
 	QStringList m_columns;
 	QHash<QString, QHash<int, QPair<QString, int>>> m_cells;
 	QString m_program;
-	bool m_peer_view = false, m_allow_all = false;
+	bool m_peer_view = false, m_allow_all = false, m_only = false;
 	QString m_chosen_machine, m_chosen_peer;
 	std::function<void(const QString &, const QString &)> m_on_chosen;
 	QList<QPair<QString, std::function<void(const QString &, const QString &)>>> m_actions;
