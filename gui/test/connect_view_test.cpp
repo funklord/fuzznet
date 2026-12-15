@@ -79,6 +79,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return !visit[0] ? (size_t)snprintf(reply, cap, "ok 0 0 0\n")
 		                 : (size_t)snprintf(reply, cap, "ok 0 1 0 " SHOP ",%s,192.0.2.9:29300,%s,config,0,0\n",
 		                            by_key ? "fuzznet:" SELF : "login:al", visit);
+	if (!visit[0] && !strncmp(line, "rrpc line at " SHOP, 13 + 64))
+		return (size_t)snprintf(reply, cap, "error that visit is over: log in again\n");
 	if (!strcmp(line, "rrpc line at " SHOP " get visit"))
 		return (size_t)snprintf(reply, cap, "ok ok%%20login:al%%20config%%20%s%%0a\n", shop_all ? "admin" : "granted");
 	if (!strcmp(line, "remove visit " SHOP)) {
@@ -217,6 +219,22 @@ int main(int argc, char **argv)
 	v.look_in();
 	CHECK(v.chosen() == SHOP && box->currentText() == "the office, as al" && !strcmp(named, "the%20office"),
 	      "what they call it was not kept, or not shown");
+	/* OVER while a page is on it: asked for again, and nothing sent here instead. */
+	visit = "";
+	changes = 0;
+	CHECK(fzn_connect_view::ask(v.ask_ctx(), "get setting host host/idle-off", reply, sizeof reply)
+	              && !strncmp(reply, "error that visit is over", 24) && !v.asks_for_login(),
+	      "a page is not told its login is over");
+	QCoreApplication::processEvents();
+	CHECK(v.asks_for_login() && v.chosen() == SHOP && changes == 0
+	              && v.findChildren<QLineEdit *>()[2]->text().isEmpty(),
+	      "a login that ended is not asked for again where it was");
+	fzn_test_shot(&v, "connect_view_over");
+	visit = "in";
+	CHECK(v.log_in(SHOP, "al", "a horse"), "it could not be logged in at again");
+	v.look_in();
+	CHECK(v.chosen() == SHOP && changes == 1 && !v.asks_for_login() && box->currentText() == "the office, as al",
+	      "in again, the pages are not told to read");
 	CHECK(v.leave() && box->findText("the office, log in again...") == 3, "left, it is no longer offered");
 	visit = "silent";
 	CHECK(v.again(SHOP) && v.log_in(SHOP, "al", "a horse"), "it could not be tried again");

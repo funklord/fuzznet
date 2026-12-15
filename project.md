@@ -92274,8 +92274,14 @@ found once more: nothing here remembered it.
 - **A code withdrawn (sec 1844) leaves the one kept good for nothing**, which looks
   the same as a machine that is off; the view says both, and who has the new one.
 
-**Tests:** `node/test/visited_test.c` (18), `connect_view_test` (39),
-`tool/live_visit.py` l. Sabotage: four entries.
+- **A login that ends under a page is asked for again in place.** An outside one
+  lasts an hour (sec 1841), so it ends while somebody is configuring. The page's
+  next line finds it over, and the form comes up for that machine, which stays the
+  one chosen. *Rejected:* going back to this machine by itself: the pages would
+  then be changing the wrong one.
+
+**Tests:** `node/test/visited_test.c` (18), `connect_view_test` (43),
+`tool/live_visit.py` l. Sabotage: five entries.
 
 **Also run:** a netcfgd with `visitors` written (its 10.1047), logged in to from
 outside its estate by `ncfg --at`: reads, changes and refusals as its grants say.

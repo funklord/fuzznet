@@ -18,7 +18,8 @@
  * machine logged in at is listed with the others, says whose name it goes by
  * and whether everything or only what was granted may be done, and is left by a
  * button. One they were let in at BEFORE is listed too, sec 1845: chosen, it asks
- * for the password alone, or may be forgotten. NOTHING WAITS IN THE WINDOW for a machine that is off: the node goes
+ * for the password alone, or may be forgotten. A login that ends while a page is
+ * on that machine is asked for again in place. NOTHING WAITS IN THE WINDOW for a machine that is off: the node goes
  * on and the view asks it how it went. NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_CONNECT_VIEW_H
@@ -88,6 +89,7 @@ public:
 private:
 	void look();
 	void list_before();
+	void offer_again();
 	QString called(const QString &host, const QString &otherwise) const;
 	void show_form(bool shown, const QString &host = QString());
 

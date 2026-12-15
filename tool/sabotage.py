@@ -8829,8 +8829,8 @@ SABOTAGES = [
 	(
 		"connect-let-in-is-chosen",
 		"gui/connect_view.cpp",
-		"\t\trefresh();\n\t\tchoose(host);\n\t\treturn;\n",
-		"\t\trefresh();\n\t\treturn;\n",
+		"\t\trefresh();\n\t\tchoose(host);\n",
+		"\t\trefresh();\n",
 		"let in there, the window goes on configuring this machine -- sec 1835",
 	),
 	(
@@ -9171,6 +9171,13 @@ SABOTAGES = [
 		"log_in(m_again.isEmpty() ? m_code->text() : m_again, myself",
 		"log_in(m_code->text(), myself",
 		"logging in again asks for a code the form does not show -- sec 1845",
+	),
+	(
+		"visited-over-silent",
+		"gui/connect_view.cpp",
+		"\tif (t->visiting && says_over(reply, len)) {\n",
+		"\tif (0) {\n",
+		"a login that ended leaves every page failing with no way back -- sec 1845",
 	),
 	(
 		"visit-key-signs",

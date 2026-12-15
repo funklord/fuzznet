@@ -20,9 +20,10 @@ extern "C" {
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <string.h>
+
 #include <algorithm>
 #include <utility>
-#include <string.h>
 
 /* THE ROW THAT IS NO MACHINE YET, and as many turns of the timer as the node
  * takes to give up, and then some. */
@@ -43,7 +44,20 @@ struct fzn_connect_target {
 	fzn_gui_rpc here, there;
 	fzn_rpc_at_t at;
 	bool remote;
+	/* LOGGED IN at the one chosen, and what to do when a line of a page's finds
+	 * that is over. */
+	bool visiting = false;
+	std::function<void()> over;
 };
+
+/* Said by the node of a visit that ended there, and by one started again here. */
+static bool says_over(const char *reply, size_t len)
+{
+	const QByteArray said = QByteArray::fromRawData(reply, (int)len);
+
+	return said.startsWith("error that visit is over")
+	       || said.startsWith("error that host is not one this node reaches");
+}
 
 /* `login:alice` is shown, and typed, as alice: the estate's own kind. */
 static QString shown_name(const char *principal)
@@ -63,6 +77,8 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_target->ask = ask;
 	m_target->ask_ctx = ask_ctx;
 	m_target->remote = false;
+	/* NOT WITHIN THE PAGE'S ASKING, which is under way. */
+	m_target->over = [this]() { QTimer::singleShot(0, this, [this]() { offer_again(); }); };
 	fzn_gui_rpc_init(&m_target->here, ask, ask_ctx);
 	m_machines = new fzn_combo_box(this);
 	m_machines->setAccessibleName(tr("The machine this window configures"));
@@ -183,6 +199,10 @@ size_t fzn_connect_view::ask(void *ctx, const char *line, char *reply, size_t re
 	    || t->there.c.answer(t->there.c.answer_ctx, verb.constData(), arg.constData(), (size_t)arg.size(),
 	                         (uint8_t *)reply, reply_cap - 1, &len) != FZN_RPC_OK)
 		return 0;
+	if (t->visiting && says_over(reply, len)) {
+		t->visiting = false; /* said once */
+		t->over();
+	}
 	reply[len++] = '\n';
 	return len;
 }
@@ -233,7 +253,7 @@ void fzn_connect_view::refresh()
 		m_machines->addItem(tr("Another machine..."), QString::fromLatin1(ANOTHER));
 		/* ONE NO LONGER LISTED is still the one chosen, and named. */
 		if (!was.isEmpty() && m_machines->findData(was) < 0)
-			m_machines->addItem(tr("a device %1").arg(was.left(8)), was);
+			m_machines->addItem(called(was, tr("a device %1").arg(was.left(8))), was);
 		m_machines->setCurrentIndex(qMax(0, m_machines->findData(was)));
 	}
 	look();
@@ -294,6 +314,7 @@ void fzn_connect_view::look()
 		}
 	}
 	m_leave->setVisible(m_visiting);
+	m_target->visiting = m_visiting;
 	if (m_visiting) {
 		m_let->hide();
 		return;
@@ -434,8 +455,13 @@ void fzn_connect_view::look_in()
 			(void)fzn_rpc_visited_name(&m_target->here.c, host.toLatin1().constData(), name.toUtf8().constData());
 		m_again.clear();
 		m_name->clear();
+		const bool same = host == chosen();
+
 		refresh();
 		choose(host);
+		/* IN AGAIN where the pages were: what they could not read is there now. */
+		if (same && m_changed)
+			m_changed();
 		return;
 	}
 	if (!asking && mine && mine->state == FZN_RPC_VISIT_REFUSED)
@@ -493,6 +519,21 @@ bool fzn_connect_view::again(const QString &host)
 		return true;
 	}
 	return false;
+}
+
+/* THE LOGIN AT THE CHOSEN MACHINE IS OVER, its time up or put out: asked for
+ * again where it was, and that machine still the one chosen -- a page that went
+ * back to this machine by itself would be changing the wrong one. */
+void fzn_connect_view::offer_again()
+{
+	const QString host = chosen();
+
+	if (host.isEmpty() || logging_in())
+		return;
+	refresh();
+	if (!m_visited.contains(host) && again(host))
+		m_intro->setText(tr("Your login at %1 is over. Log in again to go on.")
+		                         .arg(called(host, tr("that machine"))));
 }
 
 bool fzn_connect_view::forget()
