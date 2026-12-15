@@ -95,7 +95,7 @@ static int come_in(fzn_visit_host_t *h, fzn_visit_t *v, uint64_t now, uint32_t i
 	n = fzn_visit_enter(v, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d));
 	if (!n || fzn_visit_host_enter(h, d, n, now, &at, a, sizeof(a), &m) != 1)
 		return 0;
-	n = fzn_visit_host_in(h, &at, "config", "kept", idle_s, now, a, sizeof(a));
+	n = fzn_visit_host_in(h, &at, at.principal, "config", "kept", idle_s, now, a, sizeof(a));
 	return n && fzn_visit_take(v, &ops, a, n) && v->state == FZN_VISIT_IN;
 }
 
@@ -192,7 +192,7 @@ static void test_enter(void)
 	/* IN, and its answer lost. */
 	dn = fzn_visit_enter(&v, &ops, "login:al", (const uint8_t *)"horse", 5u, d, sizeof(d));
 	CHECK(fzn_visit_host_enter(&h, d, dn, 4000u, &at, a, sizeof(a), &m) == 1
-	              && fzn_visit_host_in(&h, &at, "config", "kept", 60u, 4000u, a, sizeof(a)),
+	              && fzn_visit_host_in(&h, &at, at.principal, "config", "kept", 60u, 4000u, a, sizeof(a)),
 	      "let in");
 	CHECK(fzn_visit_host_enter(&h, d, dn, 5000u, &at, a, sizeof(a), &m) == 2 && h.n_rows == 1u
 	              && fzn_visit_take(&v, &ops, a, m) && v.state == FZN_VISIT_IN && v.idle_s == 60u,
@@ -256,6 +256,58 @@ static void test_bent(void)
 		}
 	CHECK(taken > 100u && refused > 10u, "some were taken and some were not, or this tested nothing");
 	fzn_visit_host_release(&h);
+}
+
+/* BY A KEY, which signs the door it is at. */
+static void test_key(void)
+{
+	static fzn_visit_host_t h, elsewhere;
+	fzn_visit_t v, w;
+	fzn_visit_attempt_t at;
+	uint8_t a[FZN_UDP_DATAGRAM_MAX], d[FZN_UDP_DATAGRAM_MAX], plain[FZN_UDP_DATAGRAM_MAX];
+	size_t n, m = 0, dn, whole = 0, i;
+
+	fzn_visit_host_init(&h, &ops, self);
+	fzn_visit_host_init(&elsewhere, &ops, self);
+	memset(&v, 0, sizeof(v));
+	memset(&w, 0, sizeof(w));
+	n = knock(&h, &v, 1000u, a);
+	CHECK(fzn_visit_take(&v, &ops, a, n), "at the door");
+	dn = fzn_visit_enter_key(&v, &other_ops, stranger, "fuzznet:22", d, sizeof(d));
+	CHECK(dn && fzn_visit_host_enter(&h, d, dn, 1000u, &at, a, sizeof(a), &m) == 1 && at.by_key
+	              && at.credential_len == FZN_PUBKEY_LEN && !memcmp(at.credential, stranger, FZN_PUBKEY_LEN),
+	      "a key that signed the door is told by its key");
+	n = fzn_visit_host_in(&h, &at, "fuzznet:23", "config", "kept", 60u, 1000u, a, sizeof(a));
+	CHECK(n && fzn_visit_take(&v, &ops, a, n) && v.state == FZN_VISIT_IN && h.rows[0]->by_key
+	              && !memcmp(h.rows[0]->pubkey, stranger, FZN_PUBKEY_LEN) && !strcmp(h.rows[0]->principal, "fuzznet:23"),
+	      "and who is in is kept with it");
+	/* SOMEBODY ELSE'S KEY, named without holding it. */
+	n = knock(&h, &w, 1000u, a);
+	CHECK(fzn_visit_take(&w, &ops, a, n), "another at the door");
+	dn = fzn_visit_enter_key(&w, &ops, stranger, "fuzznet:22", d, sizeof(d));
+	CHECK(dn && !fzn_visit_host_enter(&h, d, dn, 1000u, &at, a, sizeof(a), &m), "a key nobody signed with is none");
+	/* SIGNED FOR THIS DOOR and carried to another by the host it was said to. */
+	n = knock(&h, &w, 1000u, a);
+	CHECK(fzn_visit_take(&w, &ops, a, n), "and a third");
+	dn = fzn_visit_enter_key(&w, &other_ops, stranger, "fuzznet:22", d, sizeof(d));
+	CHECK(fzn_box_open(&h.door[0].secret, &agree, &hash, &aead, d, dn, plain, sizeof(plain), &whole) == FZN_BOX_OK,
+	      "the host reads it");
+	n = knock(&elsewhere, &v, 1000u, a);
+	CHECK(n && fzn_box_seal(&agree, &hash, &aead, &rng, fzn_agree_secret_public(&elsewhere.door[0].secret), plain, whole,
+	                        d, sizeof(d), &dn) == FZN_BOX_OK
+	              && !fzn_visit_host_enter(&elsewhere, d, dn, 1000u, &at, a, sizeof(a), &m),
+	      "what was signed for one door opens another");
+	/* NOT A BYTE OF IT ELSE. */
+	for (i = 2u; i < whole - 32u; i++) {
+		plain[i] ^= 1u;
+		if (fzn_box_seal(&agree, &hash, &aead, &rng, fzn_agree_secret_public(&h.door[0].secret), plain, whole, d,
+		                 sizeof(d), &dn) == FZN_BOX_OK
+		    && fzn_visit_host_enter(&h, d, dn, 1000u, &at, a, sizeof(a), &m) == 1)
+			CHECK(i >= 52u && i < 63u, "an attempt altered past the name it goes by was taken");
+		plain[i] ^= 1u;
+	}
+	fzn_visit_host_release(&h);
+	fzn_visit_host_release(&elsewhere);
 }
 
 static unsigned told;
@@ -335,6 +387,7 @@ int main(void)
 	test_door();
 	test_enter();
 	test_bent();
+	test_key();
 	test_lines();
 	printf("visit_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

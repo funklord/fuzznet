@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum method : u8 unknown=error
-  password=1
+  password=1 key=2
 
 enum answer : u8 unknown=error
   in=0 refused=1 busy=2

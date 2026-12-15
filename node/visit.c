@@ -19,6 +19,24 @@
  * taken for nothing else this key signs. */
 static const char DOOR_LABEL[] = "fuzznet visit door 1";
 static const char KEY_LABEL[] = "fuzznet visit line 1";
+static const char ENTER_LABEL[] = "fuzznet visit enter 1";
+#define BY_KEY_LEN (FZN_PUBKEY_LEN + FZN_SIG_LEN)
+#define ENTER_SIGNED_LEN (sizeof(ENTER_LABEL) + 3u * FZN_PUBKEY_LEN + FZN_VISIT_NONCE_LEN + FZN_AGREE_PUBLIC_LEN)
+
+/* WHAT A KEY SIGNS to be let in: the host, its door's key, whose key, and the
+ * attempt's own nonce and key. */
+static void enter_signed(uint8_t out[ENTER_SIGNED_LEN], const uint8_t *host, const uint8_t *door, const uint8_t *key,
+                         const uint8_t *nonce, const uint8_t *reply_key)
+{
+	uint8_t *at = out;
+
+	memcpy(at, ENTER_LABEL, sizeof(ENTER_LABEL));
+	memcpy(at += sizeof(ENTER_LABEL), host, FZN_PUBKEY_LEN);
+	memcpy(at += FZN_PUBKEY_LEN, door, FZN_AGREE_PUBLIC_LEN);
+	memcpy(at += FZN_AGREE_PUBLIC_LEN, key, FZN_PUBKEY_LEN);
+	memcpy(at += FZN_PUBKEY_LEN, nonce, FZN_VISIT_NONCE_LEN);
+	memcpy(at + FZN_VISIT_NONCE_LEN, reply_key, FZN_AGREE_PUBLIC_LEN);
+}
 
 /* ---- the code --------------------------------------------------------------- */
 
@@ -292,21 +310,35 @@ static size_t entered(fzn_visit_host_t *h, const uint8_t *nonce, const uint8_t *
 	return n;
 }
 
+/* WHOEVER ASKS BY A KEY HOLDS IT, and means this door now. */
+static int key_signed(const fzn_visit_host_t *h, const fzn_visit_door_t *door, const fzn_visit_attempt_t *a)
+{
+	uint8_t msg[ENTER_SIGNED_LEN];
+
+	if (a->credential_len != BY_KEY_LEN || !h->ops.sign->verify)
+		return 0;
+	enter_signed(msg, h->self, fzn_agree_secret_public(&door->secret), a->credential, a->nonce, a->reply_key);
+	return h->ops.sign->verify(h->ops.sign->ctx, a->credential, msg, sizeof(msg), a->credential + FZN_PUBKEY_LEN);
+}
+
 int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, uint64_t now_ms,
                          fzn_visit_attempt_t *a, uint8_t *out, size_t cap, size_t *out_len)
 {
 	uint8_t plain[FZN_UDP_DATAGRAM_MAX];
-	size_t n = 0, i;
+	size_t n = 0, i, opened = 0;
 	situ_msg_t m;
 	situ_view_t v;
 	int got = 0;
 
 	if (!h || !ops_ok(&h->ops) || !box || !a || !out || !out_len || !fzn_box_is(box, len) || len > sizeof(plain))
 		return 0;
-	for (i = 0; i < 2u && !got; i++)
+	for (i = 0; i < 2u && !got; i++) {
 		got = h->door[i].secret.live && now_ms >= h->door[i].drawn_ms
 		      && now_ms - h->door[i].drawn_ms < 2u * DOOR_MS
 		      && unboxed(&h->ops, &h->door[i].secret, box, len, plain, sizeof(plain), &n);
+		if (got)
+			opened = i;
+	}
 	if (!got || !WHOLE(enter, plain, n, &m, &v)) {
 		fzn_wipe(plain, sizeof(plain));
 		return 0;
@@ -317,6 +349,7 @@ int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, ui
 	memcpy(a->principal, fzn_visit_wire_enter_principal_ptr(v), fzn_visit_wire_enter_principal_len(v));
 	a->credential_len = fzn_visit_wire_enter_credential_len(v);
 	memcpy(a->credential, fzn_visit_wire_enter_credential_ptr(v), a->credential_len);
+	a->by_key = fzn_visit_wire_enter_method_get(v) == FZN_VISIT_WIRE_METHOD_KEY;
 	fzn_wipe(plain, sizeof(plain));
 	/* ANSWERED BEFORE: the same answer, and nothing checked again. */
 	for (i = 0; i < h->n_rows; i++)
@@ -331,21 +364,25 @@ int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, ui
 			fzn_wipe(a, sizeof(*a));
 			return *out_len ? 2 : 0;
 		}
-	if (!fzn_node_auth_principal_ok(a->principal, strlen(a->principal))) {
+	if (!fzn_node_auth_principal_ok(a->principal, strlen(a->principal))
+	    || (a->by_key && !key_signed(h, &h->door[opened], a))) {
 		fzn_wipe(a, sizeof(*a));
 		return 0;
 	}
+	if (a->by_key)
+		a->credential_len = FZN_PUBKEY_LEN;
 	return 1;
 }
 
-size_t fzn_visit_host_in(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, const char *audience,
-                         const char *source, uint32_t idle_s, uint64_t now_ms, uint8_t *out, size_t cap)
+size_t fzn_visit_host_in(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, const char *principal,
+                         const char *audience, const char *source, uint32_t idle_s, uint64_t now_ms, uint8_t *out, size_t cap)
 {
 	fzn_visitor_t *who, **rows;
 	uint8_t drawn[8];
 	size_t i, n;
 
-	if (!h || !ops_ok(&h->ops) || !a || !audience || !source || !idle_s || strlen(audience) >= sizeof(who->audience)
+	if (!h || !ops_ok(&h->ops) || !a || !principal || strlen(principal) >= sizeof(who->principal) || !audience || !source
+	    || !idle_s || strlen(audience) >= sizeof(who->audience)
 	    || strlen(source) >= sizeof(who->source) || !(who = calloc(1, sizeof(*who))))
 		return 0;
 	/* A HANDLE NOBODY HAS, never 0. */
@@ -360,9 +397,12 @@ size_t fzn_visit_host_in(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, cons
 	    || !lines_key(&h->ops, who->secret, who->key))
 		goto no;
 	memcpy(who->nonce, a->nonce, sizeof(who->nonce));
-	memcpy(who->principal, a->principal, sizeof(who->principal));
+	memcpy(who->principal, principal, strlen(principal) + 1u);
 	memcpy(who->audience, audience, strlen(audience) + 1u);
 	memcpy(who->source, source, strlen(source) + 1u);
+	who->by_key = a->by_key;
+	if (a->by_key)
+		memcpy(who->pubkey, a->credential, sizeof(who->pubkey));
 	who->entered_ms = who->heard_ms = now_ms;
 	who->idle_s = idle_s;
 	who->life_s = FZN_VISIT_LIFE_S;
@@ -599,22 +639,33 @@ int fzn_visit_take(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t *da
 	return moved;
 }
 
-size_t fzn_visit_enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *principal,
-                       const uint8_t *password, size_t password_len, uint8_t *out, size_t cap)
+/* ASKED TO BE LET IN, by `method` and its credential; by a key, its signature is
+ * made here, once the attempt has its nonce. */
+static size_t enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, fzn_visit_wire_method_t method,
+                    const char *principal, const uint8_t *credential, size_t credential_len, uint8_t *out, size_t cap)
 {
 	static const uint8_t PAD[32];
-	uint8_t plain[FZN_VISIT_WIRE_ENTER_SIZE_MAX];
+	uint8_t plain[FZN_VISIT_WIRE_ENTER_SIZE_MAX], by_key[BY_KEY_LEN], msg[ENTER_SIGNED_LEN];
 	uint32_t wrote = 0;
 	size_t n = 0;
 
 	if (!v || !ops_ok(ops)
-	    || (v->state != FZN_VISIT_AT_DOOR && v->state != FZN_VISIT_REFUSED && v->state != FZN_VISIT_BUSY) || !principal || !password || !password_len
-	    || password_len > FZN_AUTH_PASSWORD_MAX || !fzn_node_auth_principal_ok(principal, strlen(principal)) || !out
+	    || (v->state != FZN_VISIT_AT_DOOR && v->state != FZN_VISIT_REFUSED && v->state != FZN_VISIT_BUSY) || !principal
+	    || !credential || !credential_len || credential_len > FZN_AUTH_PASSWORD_MAX
+	    || !fzn_node_auth_principal_ok(principal, strlen(principal)) || !out
 	    || !ops->rng->fill(ops->rng->ctx, v->nonce, sizeof(v->nonce)) || !draw(ops, &v->reply))
 		return 0;
-	if (fzn_visit_wire_enter_build(plain, sizeof(plain), 3u, 1u, v->nonce, fzn_agree_secret_public(&v->reply),
-	                               FZN_VISIT_WIRE_METHOD_PASSWORD, (const uint8_t *)principal,
-	                               (uint32_t)strlen(principal), password, (uint32_t)password_len, PAD, &wrote)
+	if (method == FZN_VISIT_WIRE_METHOD_KEY) {
+		enter_signed(msg, v->code.host, v->door_key, credential, v->nonce, fzn_agree_secret_public(&v->reply));
+		memcpy(by_key, credential, FZN_PUBKEY_LEN);
+		if (!ops->sign->sign || !ops->sign->sign(ops->sign->ctx, by_key + FZN_PUBKEY_LEN, msg, sizeof(msg)))
+			return 0;
+		credential = by_key;
+		credential_len = sizeof(by_key);
+	}
+	if (fzn_visit_wire_enter_build(plain, sizeof(plain), 3u, 1u, v->nonce, fzn_agree_secret_public(&v->reply), method,
+	                               (const uint8_t *)principal, (uint32_t)strlen(principal), credential,
+	                               (uint32_t)credential_len, PAD, &wrote)
 	    == SITU_OK)
 		n = boxed(ops, v->door_key, plain, wrote, out, cap);
 	fzn_wipe(plain, sizeof(plain));
@@ -623,6 +674,18 @@ size_t fzn_visit_enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *p
 	memcpy(v->principal, principal, strlen(principal) + 1u);
 	v->state = FZN_VISIT_ENTERING;
 	return n;
+}
+
+size_t fzn_visit_enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *principal,
+                       const uint8_t *password, size_t password_len, uint8_t *out, size_t cap)
+{
+	return enter(v, ops, FZN_VISIT_WIRE_METHOD_PASSWORD, principal, password, password_len, out, cap);
+}
+
+size_t fzn_visit_enter_key(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t self[FZN_PUBKEY_LEN],
+                           const char *principal, uint8_t *out, size_t cap)
+{
+	return enter(v, ops, FZN_VISIT_WIRE_METHOD_KEY, principal, self, FZN_PUBKEY_LEN, out, cap);
 }
 
 size_t fzn_visit_line(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *line, size_t len,

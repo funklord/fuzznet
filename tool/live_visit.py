@@ -16,6 +16,8 @@ holds a login at H and no key H knows.
        H has forgotten everybody and V is told so
     g  leaving, H forgets at once; eleven tries one after another are told to
        wait
+    i  V's person as themselves, by their key: refused, then let in once H
+       keeps a login for that key, and out when it is gone
     h  the door shut, whoever was in is out
 
 BOUNDED FROM INSIDE: one deadline, each daemon in its own process group.
@@ -238,6 +240,29 @@ def main(argv):
 			if not any(g.startswith("busy:") for g in got) or got[0] != "refused":
 				raise failed("g: twelve tries in a row gave %r" % got)
 			print("livecheck: g: left, V is forgotten at once; tries without a pause are told to wait")
+
+			# i: V'S PERSON AS THEMSELVES, the door still busy with g's tries or not.
+			def as_oneself():
+				end = time.monotonic() + 60.0
+				while True:
+					rc, got = cli("v", "visit", "--code", code)
+					if rc != 3 or time.monotonic() > end:
+						return rc, got
+					time.sleep(1.0)
+
+			me = once("v", "get identity").split()[1]
+			rc, got = as_oneself()
+			if rc != 2 or "without a password" not in got:
+				raise failed("i: V, known to nobody at H, came as itself and got %d %r" % (rc, got))
+			h("set login config fuzznet:" + me)
+			h("set setting host visit/permit/hostup fuzznet:%s=r" % me)
+			rc, got = as_oneself()
+			if rc or not at("list hostup").startswith("ok ok") or "fuzznet:" + me not in h("list visitor"):
+				raise failed("i: V, let in by its key, got %d %r and %r" % (rc, got, at("list hostup")))
+			h("remove login config fuzznet:" + me)
+			if "visit is over" not in at("list hostup"):
+				raise failed("i: the login for its key gone, V is still in")
+			print("livecheck: i: in by one's own key, and out when that login goes")
 
 			end = time.monotonic() + 60.0
 			while enter() != "in":

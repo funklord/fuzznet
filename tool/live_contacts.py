@@ -13,7 +13,8 @@ and S's estate advertises.
        with anybody of S's, takes S's hosts from R. R2 writes a line to S:
        it is delivered, and S files it IN under R's root -- the user, not
        the device that sent it; S2 names R `rory`, as S named it, the
-       name being the user's (sec 699)
+       name being the user's (sec 699). A login S keeps for R lets R2 in
+       (sec 1835)
     b  S restarted under `policy messages drop`, R2 restarted with S's
        manifest now held: its next line is refused by S, the host of lower
        metric, and held by S2, which files it under R's root too
@@ -265,6 +266,12 @@ def main(argv):
 					             % who.upper())
 			if filed.get(LINE_1) != ("in", "-", "from%20r2"):
 				raise failed("a: S and S2 hold %r under R's root" % (filed,))
+			# AND LET IN AS ROOT R'S, sec 1835: a login given to the contact is
+			# any of their devices'.
+			expect(socks["s"], "s", "set login config fuzznet:" + keys["r"], "ok")
+			got = ask(socks["s"], "ask login config key " + keys["r2"])
+			if not got.startswith("ok admit fuzznet:%s kept " % keys["r"]):
+				raise failed("a: R2, a device of the contact R, let in by their login, was answered %r" % got)
 			print("livecheck: a: R2, paired by nobody of S's, delivered a line to S's "
 			      "estate, filed under R's root")
 
@@ -415,6 +422,9 @@ def main(argv):
 			for who in ("s", "s2"):
 				if LINE_4 in lines(socks[who], who, keys["r"]):
 					raise failed("e: %s filed a line R2 wrote once revoked" % who.upper())
+			got = ask(socks["s"], "ask login config key " + keys["r2"])
+			if not got.startswith("ok refuse "):
+				raise failed("e: R2, revoked by its owner, is let in by R's login at S: %r" % got)
 			print("livecheck: e: R revoked R2, and S's estate dropped it and took no line "
 			      "of it")
 			said_ = ask(socks["r"], "remove revocation " + keys["r2"])

@@ -31,10 +31,13 @@ struct door {
 
 enum method : u8 {
 	password = 1,
+	key      = 2,                             // a fuzznet key, 32 bytes, and its
+	                                          // signature, 64, of the door
 	default  = error,
 }
 
-// Let me in.
+// Let me in. By a key, the principal says whose, and the host takes it from the
+// key alone.
 struct enter {
 	u8     kind [must_eq = 3];
 	u8     version [must_eq = 1];

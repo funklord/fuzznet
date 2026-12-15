@@ -156,7 +156,9 @@ int fzn_rpc_init_at(fzn_rpc_t *c, fzn_rpc_at_t *at, fzn_rpc_t *through, const ch
  * this machine gives out to be found by, `FZL1:...`, no secret; on the other,
  * `visit` takes it with the name (`login:alice`) and the password, and says
  * only that it has begun -- the host's key into `host` -- so a machine that is
- * off holds nobody's window. `visits` says how each goes; once one is
+ * off holds nobody's window. `principal` NULL goes in as oneself, by this
+ * device's key and no password, where that machine's owner gave a contact the
+ * login (`fuzznet:KEY`, KEY the contact's). `visits` says how each goes; once one is
  * FZN_RPC_VISIT_IN, `fzn_rpc_init_at` by its host speaks to that machine.
  * What may be done there is that machine's to say: its settings `visit/admin`
  * and `visit/permit/SUBJECT`. `visit_who`, asked OF a machine visited, says

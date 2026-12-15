@@ -8810,7 +8810,7 @@ SABOTAGES = [
 	(
 		"visit-line-checks-the-login",
 		"node/daemon.c",
-		"\t    || (strcmp(who->source, \"outside\") != 0 && !fzn_node_auth_stands(&node_auth, audience, who->principal))) {\n",
+		"\t    || !visit_stands(who, audience)) {\n",
 		"\t    ) {\n",
 		"a person let go goes on configuring the machine until they stop -- sec 1835",
 	),
@@ -8876,6 +8876,47 @@ SABOTAGES = [
 		"\t\tm_open->setChecked(!m_box->isHidden());\n\t\tif (!word.isEmpty())\n\t\t\treturn fail();\n",
 		"\t\tm_open->setChecked(!m_box->isHidden());\n\t\tif (!word.isEmpty())\n\t\t\treturn refresh();\n",
 		"a word the node refuses looks taken -- sec 1835",
+	),
+	(
+		"visit-named-by-the-verdict",
+		"node/visit.c",
+		"\tmemcpy(who->principal, principal, strlen(principal) + 1u);\n",
+		"\tmemcpy(who->principal, a->principal, sizeof(who->principal));\n",
+		"whoever comes by a key has the rights of whichever name they say -- sec 1835",
+	),
+
+
+
+
+	(
+		"visit-key-signs",
+		"node/visit.c",
+		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",
+		"\t    ) {\n",
+		"whoever knows a friend's key, which is no secret, is let in as them -- sec 1835",
+	),
+	(
+		"visit-key-signs-this-door",
+		"node/visit.c",
+		"\tmemcpy(at += FZN_PUBKEY_LEN, door, FZN_AGREE_PUBLIC_LEN);\n\tmemcpy(at += FZN_AGREE_PUBLIC_LEN, key",
+		"\tmemset(at += FZN_PUBKEY_LEN, 0, FZN_AGREE_PUBLIC_LEN);\n\tmemcpy(at += FZN_AGREE_PUBLIC_LEN, key",
+		"what was signed to be let in once opens the door again after it was drawn anew -- sec 1835",
+	),
+
+
+	(
+		"login-any-device-of-a-contact",
+		"node/daemon.c",
+		"\treturn running_admin && fzn_node_admin_contact_of(running_admin, key, root);\n}\n\n",
+		"\treturn 0;\n}\n\n",
+		"a login given to a contact lets in one of their devices and no other -- sec 1835",
+	),
+	(
+		"connect-myself-no-password",
+		"local/rpc.c",
+		"\t                        : snprintf(arg, sizeof arg, \"visit %s key\", code);\n",
+		"\t                        : snprintf(arg, sizeof arg, \"visit %s login:me x\", code);\n",
+		"somebody known by their key is asked for a password they were never given -- sec 1835",
 	),
 	(
 		"invite-one-use",

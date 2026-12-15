@@ -6,10 +6,12 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "qr_view.h"
+#include "combo.h"
 #include "rpc_ask.h"
 
 #include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -29,6 +31,18 @@
 static QString shown_name(const QString &principal)
 {
 	return principal.startsWith(QLatin1String("login:")) ? principal.mid(6) : principal;
+}
+
+/* AND A CONTACT, in by their own key, by the name this user gives them. */
+QString fzn_visitors_view::named(const QString &principal) const
+{
+	const QString contact = m_names.value(principal);
+
+	if (!contact.isEmpty())
+		return contact;
+	if (principal.startsWith(QLatin1String("fuzznet:")))
+		return tr("somebody by the key %1").arg(principal.mid(8, 8));
+	return shown_name(principal);
 }
 
 static QString for_how_long(quint64 seconds)
@@ -72,6 +86,9 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_who_label = fzn_plain_label(m_box);
 	m_who_label->setWordWrap(true);
 	m_logins = rows_of(m_box, tr("Who may do everything on this machine"));
+	m_contacts = new fzn_combo_box(m_box);
+	m_contacts->setAccessibleName(tr("Let a contact in, with no password"));
+	m_contacts->setToolTip(fzn_plain_tip(tr("They log in as themselves, from any device of theirs.")));
 	auto *code_label = fzn_plain_label(tr("Give them this code, which says where this machine is"), m_box);
 	code_label->setWordWrap(true);
 	m_code = new QLineEdit(m_box);
@@ -100,6 +117,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	box->addLayout(top);
 	box->addWidget(m_who_label);
 	box->addWidget(m_logins);
+	box->addWidget(m_contacts, 0, Qt::AlignLeft);
 	box->addWidget(m_in_label);
 	box->addWidget(m_in);
 	box->addWidget(m_out, 0, Qt::AlignLeft);
@@ -122,6 +140,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_logins, &QListWidget::itemChanged, [this](QListWidgetItem *item) {
 		allow_all(m_logins->row(item), item->checkState() == Qt::Checked);
 	});
+	connect(m_contacts, qOverload<int>(&QComboBox::activated), [this](int i) { let_contact(i - 1); });
 	connect(m_in, &QListWidget::currentRowChanged, [this](int row) { m_out->setEnabled(row >= 0); });
 	fzn_choose_on_accessible_select(m_in, nullptr);
 	connect(m_out, &QPushButton::clicked, [this]() { put_out(m_in->currentRow()); });
@@ -175,13 +194,25 @@ bool fzn_visitors_view::refresh()
 		return m_rpc->c.answered;
 	}
 	{
+		fzn_rpc_peer_list_resp_t contacts;
+
+		memset(&contacts, 0, sizeof contacts);
+		m_names.clear();
+		if (fzn_rpc_peer_list(&m_rpc->c, &contacts) == FZN_RPC_OK)
+			for (size_t i = 0; i < contacts.count; i++)
+				m_names.insert(QStringLiteral("fuzznet:")
+				                       + QString::fromLatin1(QByteArray((const char *)contacts.entries[i].root_pubkey, 32).toHex()),
+				               QString::fromUtf8(contacts.entries[i].name, (int)contacts.entries[i].name_len));
+		fzn_rpc_peer_list_release(&contacts);
+	}
+	{
 		const QSignalBlocker quiet(m_logins);
 		fzn_keep_place kept(m_logins, 0, ROLE_PRINCIPAL);
 
 		m_logins->clear();
 		for (size_t i = 0; i < n_logins; i++) {
 			const QString p = QString::fromUtf8(logins[i].principal);
-			auto *item = new QListWidgetItem(shown_name(p), m_logins);
+			auto *item = new QListWidgetItem(named(p), m_logins);
 			bool all = false;
 
 			for (size_t k = 0; k < n_admins; k++)
@@ -191,6 +222,21 @@ bool fzn_visitors_view::refresh()
 			item->setData(ROLE_PRINCIPAL, p);
 		}
 	}
+	{
+		const QSignalBlocker quiet(m_contacts);
+
+		m_contacts->clear();
+		m_contacts->addItem(tr("Let a contact in..."));
+		for (auto it = m_names.constBegin(); it != m_names.constEnd(); ++it) {
+			bool has = false;
+
+			for (size_t i = 0; i < n_logins; i++)
+				has = has || it.key() == QLatin1String(logins[i].principal);
+			if (!has)
+				m_contacts->addItem(it.value(), it.key());
+		}
+	}
+	m_contacts->setVisible(m_contacts->count() > 1);
 	m_logins->updateGeometry();
 	m_logins->setVisible(n_logins != 0);
 	m_who_label->setText(n_logins ? tr("Ticked may do everything on this machine; the others only what its settings let them.")
@@ -203,7 +249,7 @@ bool fzn_visitors_view::refresh()
 		m_in->clear();
 		for (size_t i = 0; i < n_in; i++) {
 			const QString p = QString::fromUtf8(in[i].principal);
-			auto *item = new QListWidgetItem(tr("%1, in for %2").arg(shown_name(p), for_how_long(in[i].in_s)), m_in);
+			auto *item = new QListWidgetItem(tr("%1, in for %2").arg(named(p), for_how_long(in[i].in_s)), m_in);
 
 			item->setData(ROLE_PRINCIPAL, p);
 		}
@@ -268,9 +314,32 @@ bool fzn_visitors_view::allow_all(int row, bool all)
 		(void)refresh();
 		return false;
 	}
-	m_status->setText(all ? tr("%1 may do everything on this machine.").arg(shown_name(principal))
-	                      : tr("%1 may do only what this machine's settings let them.").arg(shown_name(principal)));
+	m_status->setText(all ? tr("%1 may do everything on this machine.").arg(named(principal))
+	                      : tr("%1 may do only what this machine's settings let them.").arg(named(principal)));
 	return refresh();
+}
+
+bool fzn_visitors_view::let_contact(int row)
+{
+	const QString principal = row >= 0 ? m_contacts->itemData(row + 1).toString() : QString();
+
+	if (principal.isEmpty())
+		return false;
+	if (fzn_rpc_login_set(&m_rpc->c, m_audience->text().toUtf8().constData(), principal.toUtf8().constData(), "")
+	    != FZN_RPC_OK)
+		return fail();
+	m_status->setText(tr("%1 may log in from any device of theirs, with no password. Tick them to let them do everything.")
+	                          .arg(named(principal)));
+	return refresh();
+}
+
+QStringList fzn_visitors_view::contacts() const
+{
+	QStringList out;
+
+	for (int i = 1; i < m_contacts->count(); i++)
+		out.append(m_contacts->itemText(i));
+	return out;
 }
 
 bool fzn_visitors_view::put_out(int row)
@@ -283,7 +352,7 @@ bool fzn_visitors_view::put_out(int row)
 
 	if (fzn_rpc_visitor_out(&m_rpc->c, principal.toUtf8().constData()) != FZN_RPC_OK)
 		return fail();
-	m_status->setText(tr("%1 is out.").arg(shown_name(principal)));
+	m_status->setText(tr("%1 is out.").arg(named(principal)));
 	return refresh();
 }
 

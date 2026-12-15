@@ -28,7 +28,7 @@ static int checks, failures;
 
 #define SHOP "3333333333333333333333333333333333333333333333333333333333333333"
 
-static bool off, allowed, shop_all;
+static bool off, allowed, shop_all, by_key;
 static const char *visit = "";
 static char last[600];
 
@@ -55,13 +55,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	/* A MACHINE THAT IS NONE OF THIS USER'S, sec 1835. */
 	if (!strncmp(line, "add visit ", 10)) {
+		by_key = !strcmp(line, "add visit FZL1:AAAA key");
 		if (strncmp(line, "add visit FZL1:AAAA ", 20) != 0)
 			return (size_t)snprintf(reply, cap, "malformed that is no visit code\n");
 		return (size_t)snprintf(reply, cap, "ok " SHOP "\n");
 	}
 	if (!strcmp(line, "list visit 0"))
 		return !visit[0] ? (size_t)snprintf(reply, cap, "ok 0 0 0\n")
-		                 : (size_t)snprintf(reply, cap, "ok 0 1 0 " SHOP ",login:al,192.0.2.9:29300,%s,config,0,0\n", visit);
+		                 : (size_t)snprintf(reply, cap, "ok 0 1 0 " SHOP ",%s,192.0.2.9:29300,%s,config,0,0\n",
+		                            by_key ? "fuzznet:" SELF : "login:al", visit);
 	if (!strcmp(line, "rrpc line at " SHOP " get visit"))
 		return (size_t)snprintf(reply, cap, "ok ok%%20login:al%%20config%%20%s%%0a\n", shop_all ? "admin" : "granted");
 	if (!strcmp(line, "remove visit " SHOP)) {
@@ -162,6 +164,17 @@ int main(int argc, char **argv)
 	fzn_test_shot(&v, "connect_view_visiting");
 	CHECK(v.leave() && v.chosen().isEmpty() && !v.offers_to_leave() && box->findData(SHOP) < 0,
 	      "a machine left is still the one configured, or still listed");
+	/* AS ONESELF, by this device's key. */
+	visit = "refused";
+	CHECK(v.log_in("FZL1:AAAA", "", "") && !strcmp(last, "add visit FZL1:AAAA key"), "oneself was asked for a password");
+	v.look_in();
+	CHECK(v.status() == QStringLiteral("You are not let in there without a name and a password."),
+	      "refused as oneself, a password that was never given is blamed");
+	visit = "in";
+	CHECK(v.log_in("FZL1:AAAA", "", ""), "oneself could not try again");
+	v.look_in();
+	CHECK(v.chosen() == SHOP && box->currentText() == "192.0.2.9:29300, as yourself", "in as oneself is not said so");
+	CHECK(v.leave(), "oneself could not leave");
 	Q_EMIT box->activated(box->count() - 1);
 	CHECK(v.asks_for_login(), "Another machine did not ask for what it needs");
 	fzn_test_shot(&v, "connect_view_login");

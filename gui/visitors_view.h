@@ -20,11 +20,13 @@
 
 #include "notebook_view.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
 
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -47,6 +49,10 @@ public:
 	bool shut();
 	/* Row `row` of the logins given everything, or only what is granted. */
 	bool allow_all(int row, bool all);
+	/* A CONTACT LET IN, by their own key and with no password: row `row` of the
+	 * contacts offered, those without a login here yet. */
+	bool let_contact(int row);
+	QStringList contacts() const;
 	/* Row `row` of who is in. */
 	bool put_out(int row);
 
@@ -58,6 +64,7 @@ public:
 
 private:
 	bool fail();
+	QString named(const QString &principal) const;
 
 	struct fzn_gui_rpc *m_rpc;
 	QCheckBox *m_open;
@@ -68,6 +75,8 @@ private:
 	fzn_qr_view *m_qr;
 	QLabel *m_who_label;
 	QListWidget *m_logins;
+	QComboBox *m_contacts;
+	QHash<QString, QString> m_names; /* contacts', by their principal */
 	QLabel *m_in_label;
 	QListWidget *m_in;
 	QPushButton *m_out;

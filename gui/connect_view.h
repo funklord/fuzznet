@@ -31,6 +31,7 @@
 
 #include <functional>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -63,7 +64,8 @@ public:
 	/* LOGGING IN at a machine that is none of this user's: begun, and the
 	 * answer is `status()`'s once `logging_in()` is over, the machine chosen if
 	 * it let them in. `look_in()` is the timer's step, for a test that has no
-	 * time. A name with no source is `login:NAME`. */
+	 * time. A name with no source is `login:NAME`; no name and no password is
+	 * oneself, by this device's key. */
 	bool log_in(const QString &code, const QString &who, const QString &password);
 	bool logging_in() const;
 	void look_in();
@@ -85,6 +87,7 @@ private:
 	QPushButton *m_let, *m_leave, *m_enter, *m_not;
 	QWidget *m_form;
 	QLineEdit *m_code, *m_who, *m_password;
+	QCheckBox *m_myself;
 	QLabel *m_answer;
 	QTimer *m_waits;
 	QString m_entering; /* the machine being logged in at, by its key */

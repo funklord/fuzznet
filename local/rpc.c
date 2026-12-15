@@ -14231,10 +14231,11 @@ int fzn_rpc_visit(fzn_rpc_t *c, const char *code, const char *principal, const c
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	uint8_t key[32];
-	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
-	const size_t w_len = node_escape(password, strlen(password), w, sizeof w);
-	if (!code || !*code || strpbrk(code, " \t\r\n") || !p_len || !w_len) return encode_failed(c);
-	const int n = snprintf(arg, sizeof arg, "visit %s %.*s %.*s", code, (int)p_len, p, (int)w_len, w);
+	const size_t p_len = principal ? node_escape(principal, strlen(principal), p, sizeof p) : 0;
+	const size_t w_len = principal && password ? node_escape(password, strlen(password), w, sizeof w) : 0;
+	if (!code || !*code || strpbrk(code, " \t\r\n") || (principal && (!p_len || !w_len))) return encode_failed(c);
+	const int n = principal ? snprintf(arg, sizeof arg, "visit %s %.*s %.*s", code, (int)p_len, p, (int)w_len, w)
+	                        : snprintf(arg, sizeof arg, "visit %s key", code);
 	memset(w, 0, sizeof w);
 	const int rc = n < 0 || (size_t)n >= sizeof arg ? encode_failed(c)
 	                                                : fzn_rpc_node(c, "add", arg, (size_t)n, &rest, &rest_len);

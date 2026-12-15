@@ -322,9 +322,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 visit/admin and visit/permit/SUBJECT say what they may do)\n"
 	      "  visitor-list                               (who is logged in here so)\n"
 	      "  visitor-out --name WHO                     (put them out)\n"
-	      "  visit --code CODE --name WHO               (log in at a machine that gave you a\n"
+	      "  visit --code CODE [--name WHO]             (log in at a machine that gave you a\n"
 	      "                 login, its password asked for or one line of a pipe; then\n"
-	      "                 --at its key or address asks any command of it)\n"
+	      "                 --at its key or address asks any command of it. Without\n"
+	      "                 --name, as yourself, where its owner let in a contact)\n"
 	      "  visit-list | visit-leave --host KEY        (where you are logged in; and leave)\n",
 	      out);
 	fputs("  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
@@ -6236,8 +6237,8 @@ static int do_visit(const cli_opts_t *o) {
 		say("visit requires --code, as the other machine's visit-code prints it\n");
 		return 1;
 	}
-	if (!login_who(o, who, sizeof who) || !secret_read("password: ", password, sizeof password)) return 1;
-	int rc = fzn_rpc_visit(&g_call, o->code, who, password, host);
+	if (o->name && (!login_who(o, who, sizeof who) || !secret_read("password: ", password, sizeof password))) return 1;
+	int rc = fzn_rpc_visit(&g_call, o->code, o->name ? who : NULL, o->name ? password : NULL, host);
 	memset(password, 0, sizeof password);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	/* THE NODE GIVES UP at each step within seconds; this waits longer than
@@ -6262,7 +6263,8 @@ static int do_visit(const cli_opts_t *o) {
 				printf("in at %s\n", host);
 				return 0;
 			}
-			if (v->state == FZN_RPC_VISIT_REFUSED) say("that name and password are not let in there\n");
+			if (v->state == FZN_RPC_VISIT_REFUSED)
+				say(o->name ? "that name and password are not let in there\n" : "you are not let in there without a password\n");
 			else if (v->state == FZN_RPC_VISIT_BUSY)
 				say("too many are at that door: try again in %lu s\n", (unsigned long)v->again_s);
 			else say("the machine did not answer: it is off or out of reach, or lets nobody visit\n");

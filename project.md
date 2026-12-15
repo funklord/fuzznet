@@ -91887,9 +91887,6 @@ was let in makes one, so there is no bound on how many stand but the idle time.
 
 ### Not in it
 
-- **A person with a key of their own** (`fuzznet:ROOT`, sec 1737's integrated
-  user) entering without a password: `enter` has a method for it, built after
-  the password's.
 - **What streams**, as sec 1834 says.
 - **A visitor's machine with no node of its own**: the typed client speaks to a
   local node, which holds the visit. A phone or a desktop that runs any
@@ -91915,5 +91912,30 @@ was let in makes one, so there is no bound on how many stand but the idle time.
    machine...*, and `gui/visitors_view` for the machine's owner -- one switch,
    the code to give, who may do everything, who is in. A subject granted by
    itself stays a setting: which subjects a program has is the program's.
-4. Entering by a key.
+4. Entering by a key, below.
+
+### A person known by their key
+
+A login may be a contact's (`fuzznet:KEY`, sec 1737's integrated user), and then
+no password is wanted: `enter` carries the visitor's device key and its
+signature over the host, its door key, the attempt's nonce and the key to answer
+to. So it opens that door, once, and a host it was said to cannot carry it to
+another. The question asked is sec 1737's `key`, and who it is the verdict's
+word, never the visitor's. `add visit CODE key`; *As myself, with no password*
+in the window; and the owner lets a contact in by name in `visitors_view`.
+
+**Any of their devices**, as sec 1737 says and the code did not: a contact's
+device asked by its own key was nobody, so a login given to a contact let in
+only the device whose key is the contact's. `auth_whose` knows them now, for
+every service that asks by a key, and one its owner revokes is refused as it is
+dropped. Asked again at each line, the whole verdict and not only the row.
+
+Removing a contact takes no login with it: the login was given by itself, is
+listed among those who may come in, and is taken away there.
+
+**Tests:** `visit_test` (736), `permit_test`, `auth_test`, `connect_view_test`
+(30), `visitors_view_test` (17), `visit_wire`'s vectors; `tool/live_visit.py`;
+`tool/live_contacts.py` a and e, a contact's second device let in and, revoked,
+refused. Sabotage: 29 entries; that a key is judged again whole at each line, and not by
+its row, has none, since no test holds a visit across a revocation.
 

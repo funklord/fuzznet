@@ -25,6 +25,7 @@ extern "C" {
  */
 typedef enum fzn_visit_wire_method {
 	FZN_VISIT_WIRE_METHOD_PASSWORD = 1,
+	FZN_VISIT_WIRE_METHOD_KEY = 2,
 } fzn_visit_wire_method_t;
 
 /** Whether a value names a member of method (section 8.7).
@@ -33,6 +34,7 @@ static inline int fzn_visit_wire_method_is_known(fzn_visit_wire_method_t value)
 {
 	switch (value) {
 	case FZN_VISIT_WIRE_METHOD_PASSWORD:
+	case FZN_VISIT_WIRE_METHOD_KEY:
 		return 1;
 	default:
 		return 0;

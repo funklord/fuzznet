@@ -24,7 +24,9 @@ static int checks, failures;
 #define CODE "FZL1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 static char audience[32], admins[128], last[300];
-static bool bob_in = true, off, no_address;
+#define CARA "4444444444444444444444444444444444444444444444444444444444444444"
+
+static bool bob_in = true, off, no_address, cara_in;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -56,7 +58,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "list login config"))
-		return (size_t)snprintf(reply, cap, "ok 0 2 0 login:alice,- login:bob,-\n");
+		return (size_t)(cara_in ? snprintf(reply, cap, "ok 0 3 0 fuzznet:" CARA ",- login:alice,- login:bob,-\n")
+		                        : snprintf(reply, cap, "ok 0 2 0 login:alice,- login:bob,-\n"));
+	if (!strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 cara," CARA "\n");
+	if (!strcmp(line, "set login config fuzznet:" CARA)) {
+		cara_in = true;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strncmp(line, "list login ", 11))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	if (!strcmp(line, "list visitor 0"))
@@ -97,6 +106,11 @@ int main(int argc, char **argv)
 	CHECK(v.allow_all(0, false) && !strcmp(last, "set setting host visit/admin login:bob"), "alice's was not taken alone");
 	CHECK(v.allow_all(1, false) && !strcmp(last, "remove setting host visit/admin"), "nobody left is a setting of nothing");
 	CHECK(v.put_out(0) && v.visitors().isEmpty() && v.status() == QStringLiteral("bob is out."), "bob was not put out");
+
+	CHECK(v.contacts() == QStringList{ "cara" }, "the contact without a login is not offered");
+	CHECK(v.let_contact(0) && !strcmp(last, "set login config fuzznet:" CARA) && v.contacts().isEmpty()
+	              && v.logins()[0] == "[ ] cara" && v.status().startsWith("cara may log in from any device of theirs"),
+	      "a contact was not let in by their key, or is not called by their name");
 
 	CHECK(!v.open("two words") && v.is_open() && v.status().startsWith("an audience is"), "a word refused was not said to be");
 	CHECK(v.open("shop") && v.logins().isEmpty(), "another word's logins are config's");

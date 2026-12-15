@@ -4675,14 +4675,19 @@ static int auth_each(void *ctx, const char *prefix, size_t prefix_len,
 
 /* A DEVICE OF THIS ESTATE IS ITS ROOT'S: a member by a chain that
  * verifies now, so a revoked device is nobody's. */
+static fzn_node_admin_t *running_admin;
 static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN])
 {
 	(void)ctx;
-	if (!node_apply.root || !node_apply.capability
-	    || !fzn_node_apply_holds(&node_apply, key, node_apply.capability))
-		return 0;
-	memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
-	return 1;
+	if (node_apply.root && node_apply.capability
+	    && fzn_node_apply_holds(&node_apply, key, node_apply.capability)) {
+		memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	/* A CONTACT'S DEVICE is the contact's, as node/auth.h says of any fuzznet
+	 * person: without it each of their devices was somebody else, and a login
+	 * given to them let none in (sec 1835). */
+	return running_admin && fzn_node_admin_contact_of(running_admin, key, root);
 }
 
 /* A LOGIN'S SECRETS SEALED TO ITS AUTHORITIES, sec 1752: defined with the
@@ -31337,7 +31342,7 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	/* ANOTHER HOST'S TO DECIDE, sec 1740, and this one is waiting on a peer:
 	 * left for the visitor to send again, as a login asked here waits. */
 	if (waiting_in_turn) {
-		const int had = snprintf((char *)line, sizeof(line), "%s password ", audience);
+		const int had = snprintf((char *)line, sizeof(line), "%s %s ", audience, a.by_key ? "key" : "password");
 
 		if (had > 0 && fzn_escape((const uint8_t *)a.principal, strlen(a.principal), (char *)line + had,
 		                          sizeof(line) - (size_t)had, &w) == strlen(a.principal)
@@ -31366,8 +31371,8 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 	}
 	memset(&q, 0, sizeof(q));
 	q.audience = audience;
-	q.principal = a.principal;
-	q.method = "password";
+	q.principal = a.by_key ? "" : a.principal;
+	q.method = a.by_key ? "key" : "password";
 	q.credential = a.credential;
 	q.credential_len = a.credential_len;
 	q.asker = asker;
@@ -31376,10 +31381,10 @@ static void visit_enter(const uint8_t *box, size_t len, const char *audience, co
 		return;
 	}
 	if (v.admit) {
-		n = fzn_visit_host_in(&visit_here, &a, audience, v.source, visit_idle(), mono_ms(), out, sizeof(out));
+		n = fzn_visit_host_in(&visit_here, &a, v.principal, audience, v.source, visit_idle(), mono_ms(), out, sizeof(out));
 		say(n ? FZN_ENTRY_NOTE : FZN_ENTRY_ERROR, "node/visit", n ? "%s is in, from %s port %u, let in as %s"
 		                                                          : "%s, from %s port %u, let in as %s, could not be: no memory",
-		    a.principal, where, (unsigned)port, v.source);
+		    v.principal, where, (unsigned)port, v.source);
 	} else {
 		n = fzn_visit_host_not(&visit_here, &a, v.busy, out, sizeof(out));
 		if (!v.busy)
@@ -31406,6 +31411,36 @@ static int visit_may(const char *who, const fzn_request_t *request)
 		return 0;
 	(void)snprintf(mine, sizeof(mine), FZN_VISIT_PERMIT_KEY_PREFIX "%s", key + sizeof(FZN_PERMIT_KEY_PREFIX) - 1u);
 	return visit_setting(mine, value, &len) && fzn_node_visit_permit_allows(value, len, who, right);
+}
+
+/* WHETHER WHO CAME IN WOULD BE LET IN NOW, as far as can be told without their
+ * password: the login's row; for a key its whole verdict, which costs nothing,
+ * so a device its owner revoked is out at once. */
+static int visit_stands(const fzn_visitor_t *who, const char *audience)
+{
+	fzn_node_auth_question_t q;
+	fzn_node_auth_verdict_t v;
+	int admitted;
+
+	if (strcmp(who->source, "outside") == 0)
+		return 1;
+	if (!who->by_key)
+		return fzn_node_auth_stands(&node_auth, audience, who->principal);
+	memset(&q, 0, sizeof(q));
+	q.audience = audience;
+	q.principal = "";
+	q.method = "key";
+	q.credential = who->pubkey;
+	q.credential_len = sizeof(who->pubkey);
+	/* NOT TOLD TO THE LOG as a login decided: it is the same one, asked each
+	 * line. */
+	{
+		fzn_node_auth_t quiet = node_auth;
+
+		quiet.decided = NULL;
+		admitted = fzn_node_auth_decide_here(&quiet, &q, &v) && v.admit && !strcmp(v.principal, who->principal);
+	}
+	return admitted;
 }
 
 /* A VISITOR'S LINE: theirs still, theirs to ask, and run as sec 1834's is. */
@@ -31437,7 +31472,7 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 	/* LET GO SINCE: the door shut or another's, or the login taken away. An
 	 * outside authority's word needs the password, so stands to the idle time. */
 	if (!visit_audience(audience) || strcmp(audience, who->audience) != 0
-	    || (strcmp(who->source, "outside") != 0 && !fzn_node_auth_stands(&node_auth, audience, who->principal))) {
+	    || !visit_stands(who, audience)) {
 		say(FZN_ENTRY_NOTE, "node/visit", "%s is out: their login to %s is no more", who->principal, who->audience);
 		fzn_visit_host_out(&visit_here, who);
 		return;
@@ -31511,7 +31546,7 @@ typedef struct visiting {
 	int silent;
 	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	uint8_t password[FZN_AUTH_PASSWORD_MAX];
-	size_t password_len;
+	size_t password_len; /* 0 to go in by this host's own key */
 } visiting_t;
 
 static visiting_t **visits;
@@ -31708,7 +31743,10 @@ static void visit_step(visiting_t *v)
 		if (!fzn_visit_take(&v->visit, &ops, got, n))
 			continue;
 		if (v->visit.state == FZN_VISIT_AT_DOOR) {
-			n = fzn_visit_enter(&v->visit, &ops, v->principal, v->password, v->password_len, v->said, sizeof(v->said));
+			n = v->password_len ? fzn_visit_enter(&v->visit, &ops, v->principal, v->password, v->password_len, v->said,
+			                                      sizeof(v->said))
+			                    : fzn_visit_enter_key(&v->visit, &ops, contact_id->pubkey, v->principal, v->said,
+			                                          sizeof(v->said));
 			fzn_wipe(v->password, sizeof(v->password));
 			if (n)
 				visit_say(v, n, FZND_VISIT_ENTER_MS);
@@ -31786,13 +31824,19 @@ static size_t visit_add(const uint8_t *at, size_t left, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "error this node can visit nobody now\n");
 	}
 	v->fd = -1;
-	if (!next_word(&at, &left, &w, &w_len)
-	    || !fzn_unescape(w, w_len, (uint8_t *)v->principal, FZN_AUTH_PRINCIPAL_MAX, &p_len)
-	    || !fzn_node_auth_principal_ok(v->principal, p_len) || !next_word(&at, &left, &w, &w_len)
-	    || !fzn_unescape(w, w_len, v->password, sizeof(v->password), &v->password_len) || !v->password_len
-	    || next_word(&at, &left, &w, &w_len)) {
+	if (!next_word(&at, &left, &w, &w_len))
+		w_len = 0;
+	if (w_len == 3u && !memcmp(w, "key", 3u) && !next_word(&at, &left, &w, &w_len)) {
+		/* AS ONESELF: whose devices this one is of, as that host may know. */
+		hex_of(estate_owner() ? estate_owner() : contact_id->pubkey, FZN_PUBKEY_LEN, host);
+		(void)snprintf(v->principal, sizeof(v->principal), "fuzznet:%s", host);
+	} else if (!w_len || !fzn_unescape(w, w_len, (uint8_t *)v->principal, FZN_AUTH_PRINCIPAL_MAX, &p_len)
+	           || !fzn_node_auth_principal_ok(v->principal, p_len) || !next_word(&at, &left, &w, &w_len)
+	           || !fzn_unescape(w, w_len, v->password, sizeof(v->password), &v->password_len) || !v->password_len
+	           || next_word(&at, &left, &w, &w_len)) {
 		visits_drop(v);
-		return (size_t)snprintf(reply, cap, "malformed add visit CODE PRINCIPAL PASSWORD, the last two %%XX escaped\n");
+		return (size_t)snprintf(reply, cap, "malformed add visit CODE PRINCIPAL PASSWORD, the last two %%XX escaped, or "
+		                                    "add visit CODE key\n");
 	}
 	family = strchr(code.where, ':') ? AF_INET6 : AF_INET;
 	if (fzn_udp_resolve(family, code.where, code.port, &v->to) != FZN_UDP_OK
@@ -31850,8 +31894,9 @@ static void visit_tick(void)
  *   get visit-code              what somebody types to find this machine's door
  *   list visitor [FROM]         ok FROM SHOWN MORE, then PRINCIPAL,SOURCE,IN_S,QUIET_S
  *   remove visitor PRINCIPAL|all   out, every visit of theirs: ok N
- *   add visit CODE PRINCIPAL PASSWORD
- *                               log in there: ok HOST, at once, and how it goes
+ *   add visit CODE PRINCIPAL PASSWORD | CODE key
+ *                               log in there, by a password or as oneself where
+ *                               that machine knows this one's owner: ok HOST, at once, and how it goes
  *                               is in the list, `visit HOST` published as it
  *                               ends; in, `rrpc line at HOST` goes by the visit
  *   list visit [FROM]           ok FROM SHOWN MORE, then

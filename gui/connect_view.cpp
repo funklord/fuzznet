@@ -10,6 +10,7 @@ extern "C" {
 #include "../hex/hex.h"
 }
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -42,6 +43,9 @@ static QString shown_name(const char *principal)
 {
 	const QString p = QString::fromUtf8(principal);
 
+	/* BY A KEY of one's own, whose digits say nothing to whoever holds it. */
+	if (p.startsWith(QStringLiteral("fuzznet:")))
+		return QObject::tr("yourself");
 	return p.startsWith(QStringLiteral("login:")) ? p.mid(6) : p;
 }
 
@@ -73,6 +77,8 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_code->setPlaceholderText(QStringLiteral("FZL1:..."));
 	m_code->setAccessibleName(tr("The machine's code"));
 	code_label->setBuddy(m_code);
+	m_myself = new QCheckBox(tr("As myself, with no password"), m_form);
+	m_myself->setToolTip(fzn_plain_tip(tr("Where whoever looks after it has you among their contacts and let you in.")));
 	auto *who_label = fzn_plain_label(tr("Your name there"), m_form);
 	m_who = new QLineEdit(m_form);
 	m_who->setAccessibleName(tr("Your name there"));
@@ -90,8 +96,8 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	acts->addStretch(1);
 	auto *form = new QVBoxLayout(m_form);
 	form->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
-	for (QWidget *w : std::initializer_list<QWidget *>{ intro, code_label, m_code, who_label, m_who, password_label,
-	                                                    m_password })
+	for (QWidget *w : std::initializer_list<QWidget *>{ intro, code_label, m_code, m_myself, who_label, m_who,
+	                                                    password_label, m_password })
 		form->addWidget(w);
 	form->addLayout(acts);
 	/* WHAT CAME OF IT UNDER THE BUTTON, sec 1731. */
@@ -117,7 +123,19 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		else
 			choose(peer);
 	});
-	connect(m_enter, &QPushButton::clicked, [this]() { log_in(m_code->text(), m_who->text(), m_password->text()); });
+	connect(m_enter, &QPushButton::clicked, [this]() {
+		const bool myself = m_myself->isChecked();
+
+		if (!myself && m_who->text().trimmed().isEmpty()) {
+			m_answer->setText(tr("The code, the name and the password are all needed."));
+			return;
+		}
+		log_in(m_code->text(), myself ? QString() : m_who->text(), myself ? QString() : m_password->text());
+	});
+	connect(m_myself, &QCheckBox::toggled, [this, who_label, password_label](bool myself) {
+		for (QWidget *w : std::initializer_list<QWidget *>{ who_label, m_who, password_label, m_password })
+			w->setVisible(!myself);
+	});
 	connect(m_password, &QLineEdit::returnPressed, m_enter, &QPushButton::click);
 	connect(m_not, &QPushButton::clicked, [this]() { show_form(false); });
 	connect(m_leave, &QPushButton::clicked, [this]() { leave(); });
@@ -316,12 +334,14 @@ bool fzn_connect_view::log_in(const QString &code, const QString &who, const QSt
 	QByteArray secret = password.toUtf8();
 	char host[65];
 
-	if (code.trimmed().isEmpty() || name.isEmpty() || password.isEmpty()) {
+	const bool myself = name.isEmpty() && password.isEmpty();
+
+	if (code.trimmed().isEmpty() || (!myself && (name.isEmpty() || password.isEmpty()))) {
 		m_answer->setText(tr("The code, the name and the password are all needed."));
 		return false;
 	}
-	const int rc = fzn_rpc_visit(&m_target->here.c, code.trimmed().toLatin1().constData(), principal.constData(),
-	                             secret.constData(), host);
+	const int rc = fzn_rpc_visit(&m_target->here.c, code.trimmed().toLatin1().constData(),
+	                             myself ? nullptr : principal.constData(), secret.constData(), host);
 	secret.fill('\0');
 	if (rc != FZN_RPC_OK) {
 		m_answer->setText(m_target->here.c.answered ? tr("Not logged in: %1").arg(QString::fromUtf8(m_target->here.c.error))
@@ -371,7 +391,9 @@ void fzn_connect_view::look_in()
 		return;
 	}
 	if (!asking && mine && mine->state == FZN_RPC_VISIT_REFUSED)
-		m_answer->setText(tr("That name and password are not let in there."));
+		m_answer->setText(mine->principal[0] == 'f' && !strncmp(mine->principal, "fuzznet:", 8)
+		                          ? tr("You are not let in there without a name and a password.")
+		                          : tr("That name and password are not let in there."));
 	else if (!asking && mine && mine->state == FZN_RPC_VISIT_BUSY)
 		m_answer->setText(tr("Too many are logging in there. Try again in a moment."));
 	else

@@ -90,6 +90,8 @@ typedef struct fzn_visitor {
 	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	char audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 	char source[16];                    /* as the verdict said: who let them in */
+	int by_key;                         /* in by a key, and which */
+	uint8_t pubkey[FZN_PUBKEY_LEN];
 	uint64_t entered_ms, heard_ms;
 	uint32_t idle_s, life_s;
 	uint32_t number;                    /* the last line taken, 0 for none */
@@ -135,6 +137,9 @@ typedef struct fzn_visit_attempt {
 	char principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	uint8_t credential[FZN_AUTH_PASSWORD_MAX];
 	size_t credential_len;
+	/* BY A KEY INSTEAD, which signed this door: `credential` is the key, 32
+	 * bytes, and `principal` only who it says it is. */
+	int by_key;
 } fzn_visit_attempt_t;
 
 /* `box` TAKEN AS AN ATTEMPT: 1 with `*a`, to be judged and answered by one of
@@ -142,9 +147,11 @@ typedef struct fzn_visit_attempt {
  * answer to send again; 0 for anything else. */
 int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, uint64_t now_ms,
                          fzn_visit_attempt_t *a, uint8_t *out, size_t cap, size_t *out_len);
-/* LET IN, with the answer to send into `out`: its length, or 0 with nobody in. */
-size_t fzn_visit_host_in(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, const char *audience,
-                         const char *source, uint32_t idle_s, uint64_t now_ms, uint8_t *out, size_t cap);
+/* LET IN as `principal`, the verdict's word -- what an attempt by a key says of
+ * itself is nobody's word -- with the answer to send into `out`: its length, or
+ * 0 with nobody in. */
+size_t fzn_visit_host_in(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, const char *principal,
+                         const char *audience, const char *source, uint32_t idle_s, uint64_t now_ms, uint8_t *out, size_t cap);
 /* NOT: refused, or `busy_s` above 0 for not decided. */
 size_t fzn_visit_host_not(fzn_visit_host_t *h, const fzn_visit_attempt_t *a, uint32_t busy_s,
                           uint8_t *out, size_t cap);
@@ -204,6 +211,12 @@ int fzn_visit_take(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t *da
  * try again, while its key stands. */
 size_t fzn_visit_enter(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *principal,
                        const uint8_t *password, size_t password_len, uint8_t *out, size_t cap);
+/* THE SAME WITHOUT A PASSWORD, sec 1835's stage 4: by `self`, the key
+ * `ops->sign` signs with, whose owner the host may know -- `principal` who that
+ * is here. What is signed names the host, its door's key and this attempt, so
+ * it opens no other door and not this one twice. */
+size_t fzn_visit_enter_key(fzn_visit_t *v, const fzn_visit_ops_t *ops, const uint8_t self[FZN_PUBKEY_LEN],
+                           const char *principal, uint8_t *out, size_t cap);
 /* IN: the next line's datagram, the same one to be sent until it is answered. */
 size_t fzn_visit_line(fzn_visit_t *v, const fzn_visit_ops_t *ops, const char *line, size_t len,
                       uint8_t *out, size_t cap);
