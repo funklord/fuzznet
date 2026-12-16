@@ -105,6 +105,10 @@ struct fzn_contact_devices_listed size=2..65537
   @0x0000   2         u16        len  big
   @0x0002   0..65535  u8         entry  sized-by=len
 
+struct fzn_contact_devices_news size=2
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=72
+
 struct fzn_contact_devices_offer size=2..1862
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=29
