@@ -2791,6 +2791,11 @@ int fzn_node_admin_contact_of(const fzn_node_admin_t *admin, const uint8_t sende
 
 	if (!admin || !sender || !owner)
 		return 0;
+	/* ONE MARKED LOST HERE is nobody's, a contact's device as one of this
+	 * user's own (sec 1831): it was refused by every chain of this estate,
+	 * and a contact's is under none. */
+	if (admin->roots && fzn_root_view_hand_cut(&admin->roots->view, sender))
+		return 0;
 	if (fzn_node_admin_contact_stands(admin, sender)) {
 		memcpy(owner, sender, FZN_PUBKEY_LEN);
 		return 1;

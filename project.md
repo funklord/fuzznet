@@ -90518,14 +90518,13 @@ holder decides.** It would reverse "an estate is one person's machines"
 (the holder's, 2026-10-08) and bring forward "a user in several estates is
 v2" (sec 906).
 
-**Reported by netcfgd's session, 2026-12-15, and not yet heard here from the
-holder:** that he said "user/host/machine/estate it is", as a work in progress --
-first a minimal skeleton to test the model, a full implementation decided only
-after it. A peer's report is no decision, so this stays open until he says so
-here. With it, the case that raised it: netcfgd's `remote` tiers open a machine to
-every member of its estate alike, so a person's own host, once a member, is
-admin on every machine by its key alone, whatever grant that person has; and
-which user asks is a claim. What it would need of a skeleton: **of any caller's
+**The holder, here, 2026-12-16: "Yes we evaluate this change to decide."** So it is
+evaluated, in sec 1854, and not built. netcfgd's session relays his words of the
+15th: "user/host/machine/estate it is", a work in progress, a minimal skeleton
+first to test the model. With them, the case that raised it: netcfgd's `remote`
+tiers open a machine to every member of its estate alike, so a person's own host,
+once a member, is admin on every machine by its key alone, whatever grant that
+person has; and which user asks is a claim. What it needs is, **of any caller's
 key, whether it is a machine's host or a person's, and if a person's, whose.**
 
 ### The shape weighed
@@ -92504,3 +92503,24 @@ empty, though the node has looked in `Takeout/Keep` since sec 985.
 
 **Tests:** `notes_test` (1073), `notebook_view_test` (1314), `tool/live_node_cli.py` l.
 Sabotage: four entries.
+
+## 1855. A contact's device marked lost was let in, 2026-12-16 {#contact-lost}
+
+Status:  settled 2026-12-16
+Decides: contact-lost
+
+`add lost KEY` refuses a key every capability at the host it is made on (sec 1831),
+and for a contact's device it answered `ok` and refused nothing: the mark is asked
+by this estate's chains, and a contact's device is under none. It went on being
+heard, told, and let in at a machine's door.
+
+**A marked key is no contact's** (`fzn_node_admin_contact_of`), so what it sends is
+nobody's; **it is told nothing**, judged with those its owner revoked; **and a login
+asked by it is refused.** That last had a way round: a key nobody claims was taken
+for a person of its own, and a person's first key is their identity, which is what a
+login names. `whose` answers such a key with nobody at all.
+
+Others of that contact's devices go on. Found again, it is let in; dropped from what
+is kept of the contact meanwhile, it is learned again at a round.
+
+**Tests:** `tool/live_division.py` f, where it was found. Sabotage: two entries.

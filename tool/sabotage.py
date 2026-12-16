@@ -9327,6 +9327,20 @@ SABOTAGES = [
 		"pictures brought with a note are there and out of sight -- sec 1853",
 	),
 	(
+		"contact-lost-heard",
+		"node/admin.c",
+		"\tif (admin->roots && fzn_root_view_hand_cut(&admin->roots->view, sender))\n\t\treturn 0;\n",
+		"",
+		"a contact's stolen device, marked lost here, goes on being heard as theirs; live_division only -- sec 1855",
+	),
+	(
+		"contact-lost-is-itself",
+		"node/daemon.c",
+		"\tif (lost_here(key)) {\n\t\tmemset(root, 0, FZN_PUBKEY_LEN);\n",
+		"\tif (0) {\n\t\tmemset(root, 0, FZN_PUBKEY_LEN);\n",
+		"a device marked lost is let in by the login its own key names; live_division only -- sec 1855",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

@@ -4766,9 +4766,22 @@ static int auth_each(void *ctx, const char *prefix, size_t prefix_len,
 /* A DEVICE OF THIS ESTATE IS ITS ROOT'S: a member by a chain that
  * verifies now, so a revoked device is nobody's. */
 static fzn_node_admin_t *running_admin;
+/* WHETHER `key` IS MARKED LOST AT THIS HOST, sec 1831. */
+static int lost_here(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return running_admin && running_admin->roots
+	       && fzn_root_view_hand_cut(&running_admin->roots->view, key) != NULL;
+}
+
 static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN])
 {
 	(void)ctx;
+	/* ONE MARKED LOST IS NOBODY, and not itself: a person's own first key is
+	 * their identity, and a login names it (sec 1854). */
+	if (lost_here(key)) {
+		memset(root, 0, FZN_PUBKEY_LEN);
+		return 1;
+	}
 	if (node_apply.root && node_apply.capability
 	    && fzn_node_apply_holds(&node_apply, key, node_apply.capability)) {
 		memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
@@ -10909,6 +10922,9 @@ static int contact_device_revoked(const fzn_contact_device_t *d)
 {
 	const fzn_contact_estate_t *e;
 
+	/* MARKED LOST HERE, by whoever is at this host, whatever its owner says yet. */
+	if (lost_here(fzn_contact_device_key(d)))
+		return 1;
 	if (!node_apply.capability)
 		return 0;
 	estate_judged++;
