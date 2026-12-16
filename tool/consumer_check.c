@@ -317,6 +317,7 @@
 #include <fuzznet/node/succession.h>
 #include <fuzznet/chain/root_log.h>
 #include <fuzznet/chain/succession.h>
+#include <fuzznet/chain/trusted_set.h>
 #include <fuzznet/session/aead.h>
 #include <fuzznet/session/commitment.h>
 #include <fuzznet/session/random.h>
@@ -614,6 +615,7 @@
 #include "node/succession.h"
 #include "chain/root_log.h"
 #include "chain/succession.h"
+#include "chain/trusted_set.h"
 #include "session/aead.h"
 #include "session/commitment.h"
 #include "session/random.h"

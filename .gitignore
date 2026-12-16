@@ -210,6 +210,7 @@
 /session/test/agree_monocypher_test
 /chain/test/sign_monocypher_test
 /chain/test/division_test
+/chain/test/trusted_set_test
 /session/test/hash_monocypher_test
 /frame/test/freshness_test
 /chunk/test/reassembly_test
@@ -506,6 +507,7 @@ __pycache__/
 /wire/test/record_row_vectors
 /wire/test/hop_record_vectors
 /wire/test/succession_record_vectors
+/wire/test/trusted_set_record_vectors
 /wire/test/entry_record_vectors
 /wire/test/cause_wire_vectors
 /wire/test/tree_row_vectors

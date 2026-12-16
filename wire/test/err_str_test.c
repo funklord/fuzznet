@@ -131,6 +131,7 @@
 #include "../../admit/admit.h"
 #include "../../roster/roster.h"
 #include "../../chain/root_log.h"
+#include "../../chain/trusted_set.h"
 #include "../../node/roots.h"
 #include "../../notes/store.h"
 #include "../../notes/sync.h"
@@ -200,6 +201,10 @@ static const char *r_pull(int v)
 static const char *r_root_log(int v)
 {
 	return fzn_root_log_err_str((fzn_root_log_err_t)v);
+}
+static const char *r_trusted_set(int v)
+{
+	return fzn_trusted_set_err_str((fzn_trusted_set_err_t)v);
 }
 static const char *r_node_roots(int v)
 {
@@ -410,6 +415,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_node_members_err_str", r_members, 4 },
 	{ "fzn_notes_denial_str", r_notes_denial, 6 },
 	{ "fzn_root_log_err_str", r_root_log, 6 },
+	{ "fzn_trusted_set_err_str", r_trusted_set, 6 },
 	{ "fzn_node_roots_err_str", r_node_roots, 10 },
 	{ "fzn_record_err_str", r_record, 6 },
 	{ "fzn_journal_err_str", r_journal, 9 },

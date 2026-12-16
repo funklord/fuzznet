@@ -92981,11 +92981,11 @@ looks like an attack. A reachable host remains the answer.
 
 ## 1862. The change to estates, as one proposal, 2026-12-16 {#estate-change}
 
-Status:  open
+Status:  settled 2026-12-16
 Decides: estate-change
 
-Secs 1854, 1858, 1859 and 1860 as one design, for the holder to approve or change. No
-running code has been changed for it. *(new)* marks what was not talked through.
+Secs 1854, 1858, 1859 and 1860 as one design. **Approved by the holder 2026-12-16**, the
+three questions at its end with it. Built so far: sec 1863, which nothing running uses. *(new)* marks what was not talked through.
 
 ### What there is
 
@@ -93065,8 +93065,69 @@ suspected, as whoever has today's root key could sign a record of their own.
   counting and saying what it would have done before it does it.
 - Step 2's fourth act, the only one that deletes.
 
-### For the holder
+### Asked of the holder, and answered yes
 
 1. The person keeps today's estate and the machines get the new one.
 2. A machine's key in an estate's set as a fallback with a week's wait, or none.
 3. The halt on unless turned off.
+
+## 1863. The trusted set: step 1, as a model and as C, 2026-12-16 {#trusted-set}
+
+Status:  settled 2026-12-16
+Decides: trusted-set
+
+Sec 1862's first step, the part that says who a person is. `chain/trusted_set.{h,c}`,
+its record in `chain/trusted_set_record.situ`, `tool/auth_set.py` the same judge as a
+model. **Nothing running uses it yet:** a host judges by its roots (sec 405) until the
+next part of this step.
+
+- **A founding** names members and k, and its id names the set for good. **A change**
+  states the whole set as it is after and follows the record whose id it carries,
+  signed by k of the members of that one. Ids leave the signatures out, so they are
+  gathered one by one, hours apart.
+- **Where two follow one record** and one leaves out somebody who signed the other, they
+  are at odds: the one signed by most goes, and as many on each side is a fight, the
+  set staying where it was. Otherwise the later round goes, then the lower id.
+- **What a host let stand some days is settled** and not gone back on.
+
+**Rejected:** today's adds and removals, each signed by one root and settled in rounds
+to a fixed point (sec 405): no place for k, and what a set *is* has to be worked out
+from all that ever happened to it.
+
+### What the model found
+
+Every play of a thief's, up to two records with a device of their own brought in, and
+one answer signed by all the others:
+
+| trusted | stolen | k = 1 | a majority |
+|---|---|---|---|
+| 2 | 1 | a fight, always | no answer |
+| 3 | 1 | kept, always | kept, always |
+| 4 | 2 | kept 176, a fight 88 | no answer |
+| 5 | 2 | kept, always | kept, always |
+
+- **Counting signatures in a fight gives k = 1 what a majority was for.** Sec 1859 had
+  every theft at k = 1 a fight for the secret to settle; with three members the other
+  two settle it. What is left to the secret is two members, or half of them stolen.
+  **So k = 1 is no worse kept than a majority from three up**, and does not need two
+  devices for an everyday change. What it costs is that a thief's change holds until it
+  is answered, which the wait and the halt are for (sec 1862, step 4).
+- **The answer goes before the theft, not on top of it.** A thief who puts in five devices
+  of their own is not outvoted by them.
+- **Old keys are dangerous for ever without settling**: two of three devices long gone
+  put today's set in doubt, all three take it. Settled, neither. *Open:* a host off for
+  longer than the settling, or new, has nothing settled and must be told by one it
+  trusts. A device that leaves in good order should erase its key.
+- **Two honest changes made apart** never fight, unless one puts the other's device out.
+
+### What holds it
+
+`trusted_set_test`, with real keys, judges 3000 cases as the model does, each in two
+orders (`make model`); every byte of a record changed, and every length cut. Sabotage:
+eight entries.
+
+### Next in this step
+
+Contacts and an estate's hosts know a person by the founding's id; today's root founds
+it and signs it in; the set answers what the roots are asked now (`fzn_root_ops_t`); a
+spare is made and put away; the settling kept on disk.

@@ -266,7 +266,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/fix_row.c wire/generated/opjournal_row.c \
              wire/generated/contact_request_record.c wire/generated/prekey_record.c \
              wire/generated/setting_record.c wire/generated/record_row.c wire/generated/hop_record.c \
-             wire/generated/succession_record.c wire/generated/entry_record.c wire/generated/cause_wire.c \
+             wire/generated/succession_record.c wire/generated/trusted_set_record.c wire/generated/entry_record.c wire/generated/cause_wire.c \
              wire/generated/tree_row.c wire/generated/revocation_record.c wire/generated/manifest_record.c \
              wire/generated/chain_wire.c wire/generated/roster_record.c wire/generated/root_act_record.c \
              wire/generated/attribute_row.c wire/generated/piece_wire.c wire/generated/gather_wire.c \
@@ -300,7 +300,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/opjournal_row_vectors.c wire/generated/contact_request_record_vectors.c \
                  wire/generated/prekey_record_vectors.c wire/generated/setting_record_vectors.c \
                  wire/generated/record_row_vectors.c wire/generated/hop_record_vectors.c \
-                 wire/generated/succession_record_vectors.c wire/generated/entry_record_vectors.c \
+                 wire/generated/succession_record_vectors.c wire/generated/trusted_set_record_vectors.c wire/generated/entry_record_vectors.c \
                  wire/generated/cause_wire_vectors.c wire/generated/tree_row_vectors.c \
                  wire/generated/revocation_record_vectors.c wire/generated/manifest_record_vectors.c \
                  wire/generated/chain_wire_vectors.c wire/generated/roster_record_vectors.c \
@@ -334,7 +334,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              log/rules.c \
              node/received.c node/members.c \
              chain/chain.c chain/revocation.c chain/manifest.c chain/authz.c \
-             chain/root_log.c chain/succession.c \
+             chain/root_log.c chain/succession.c chain/trusted_set.c \
              chain/chain_store.c chain/service.c claim/claim.c \
              record/store.c qr/qr.c \
              frame/freshness.c \
@@ -440,7 +440,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              log/rules.h \
              node/received.h node/members.h \
              chain/chain.h chain/revocation.h chain/manifest.h chain/authz.h \
-             chain/root_log.h chain/succession.h \
+             chain/root_log.h chain/succession.h chain/trusted_set.h \
              chain/chain_store.h chain/service.h claim/claim.h \
              record/store.h qr/qr.h \
              frame/freshness.h \
@@ -828,6 +828,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/record_row_vectors \
              $(BUILD_DIR)/wire/test/hop_record_vectors \
              $(BUILD_DIR)/wire/test/succession_record_vectors \
+             $(BUILD_DIR)/wire/test/trusted_set_record_vectors \
              $(BUILD_DIR)/wire/test/entry_record_vectors \
              $(BUILD_DIR)/wire/test/cause_wire_vectors \
              $(BUILD_DIR)/wire/test/tree_row_vectors \
@@ -2176,6 +2177,7 @@ MONO_HDRS  := chain/sign_monocypher.h session/hash_monocypher.h \
 HDRS       += $(MONO_HDRS)
 MONO_TSRC  := chain/test/sign_monocypher_test.c \
               chain/test/division_test.c \
+              chain/test/trusted_set_test.c \
               session/test/hash_monocypher_test.c \
               session/test/aead_monocypher_test.c \
               session/test/agree_monocypher_test.c \
@@ -2230,6 +2232,8 @@ MONO_CONSUMER := -DFZN_CONSUMER_MONOCYPHER -I$(MONO_ABS)/src -I$(MONO_ABS)/src/o
 MONO_BIN   := $(BUILD_DIR)/chain/test/sign_monocypher_test
 # The division of sec 1819 as a skeleton, sec 1854: nothing running uses it.
 MONO_DIVN  := $(BUILD_DIR)/chain/test/division_test
+# Who a person or an estate is, sec 1863: nothing running uses it yet.
+MONO_TRUST := $(BUILD_DIR)/chain/test/trusted_set_test
 MONO_HASH  := $(BUILD_DIR)/session/test/hash_monocypher_test
 MONO_AEAD  := $(BUILD_DIR)/session/test/aead_monocypher_test
 MONO_AGREE := $(BUILD_DIR)/session/test/agree_monocypher_test
@@ -2271,7 +2275,7 @@ SRCS       += $(DAEMON_SRCS)
 HDRS       += $(if $(and $(CLI_ON),$(SPOOL_FILE_ON)),node/daemon.h)
 OBJS       += $(MONO_OBJS)
 TEST_OBJS  += $(MONO_TOBJ)
-TEST_BINS  += $(MONO_BIN) $(MONO_DIVN) $(MONO_HASH) $(MONO_AEAD) $(MONO_AGREE) $(MONO_GOLD) \
+TEST_BINS  += $(MONO_BIN) $(MONO_DIVN) $(MONO_TRUST) $(MONO_HASH) $(MONO_AEAD) $(MONO_AGREE) $(MONO_GOLD) \
               $(MONO_KAT) $(MONO_RKAT) $(MONO_BKAT) $(MONO_HKAT) \
               $(MONO_NREM) $(MONO_NPROV) $(MONO_NPAIR) $(MONO_NADM) $(MONO_NAUTH) $(MONO_NVIS) \
               $(BUILD_DIR)/device/test/device_test
@@ -2318,6 +2322,14 @@ $(BUILD_DIR)/monocypher-ed25519.o: $(MONOCYPHER_DIR)/src/optional/monocypher-ed2
 # Each names its own objects rather than linking $(MONO_OBJS) wholesale.
 # Linking both bindings into both binaries would work and would hide which
 # one each test actually exercises, which is the thing these tests are for.
+$(MONO_TRUST): $(BUILD_DIR)/chain/test/trusted_set_test.o $(BUILD_DIR)/chain/trusted_set.o \
+              $(BUILD_DIR)/wire/generated/trusted_set_record.o $(BUILD_DIR)/wire/generated/situ.o \
+              $(BUILD_DIR)/session/hash_monocypher.o $(BUILD_DIR)/chain/sign_monocypher.o \
+              $(BUILD_DIR)/monocypher-ed25519.o $(BUILD_DIR)/monocypher.o \
+              $(BUILD_DIR)/constant_time/constant_time.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 $(MONO_DIVN): $(BUILD_DIR)/chain/test/division_test.o $(BUILD_DIR)/session/hash_monocypher.o \
              $(BUILD_DIR)/chain/sign_monocypher.o $(BUILD_DIR)/monocypher-ed25519.o $(BUILD_DIR)/monocypher.o \
              $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/wire/generated/situ.o \
@@ -5521,6 +5533,12 @@ $(BUILD_DIR)/wire/test/succession_record_vectors: wire/generated/succession_reco
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+$(BUILD_DIR)/wire/test/trusted_set_record_vectors: wire/generated/trusted_set_record_vectors.c \
+                                                 wire/generated/trusted_set_record.c wire/generated/situ.c \
+                                                 $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 # A CAPABILITY HOP, opened and written through the edit layer, generated, sec 1359.
 $(BUILD_DIR)/wire/test/hop_record_vectors: wire/generated/hop_record_vectors.c \
                                           wire/generated/hop_record.c wire/generated/situ.c \
@@ -7072,7 +7090,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                       $(BUILD_DIR)/local/client.o \
                                       $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/wire/generated/lost_row.o \
                                       $(BUILD_DIR)/roster/roster.o $(BUILD_DIR)/wire/generated/roster_record.o \
-                                      $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+                                      $(BUILD_DIR)/chain/trusted_set.o $(BUILD_DIR)/wire/generated/trusted_set_record.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
                                       $(BUILD_DIR)/node/identity.o \
                                       $(BUILD_DIR)/node/pair.o \
                                       $(BUILD_DIR)/node/revoke.o \
@@ -7899,11 +7917,13 @@ check: style cites model test installcheck device-check ctcheck sancheck arrange
 
 # THE TRUST RULES' MODEL, variant against variant (sec 1829): today's
 # results pinned, so a change that moves them is seen. About a second.
-model: $(MONO_DIVN)
+model: $(MONO_DIVN) $(MONO_TRUST)
 	timeout 120 python3 tool/auth_model.py
 ifneq ($(MONO_DIVN),)
 	@# AND THE DIVISION'S JUDGE, sec 1854: each of its cases made of real records.
 	python3 tool/auth_division.py --cases | timeout 120 $(MONO_DIVN) -
+	@# AND THE TRUSTED SET'S, sec 1863.
+	python3 tool/auth_set.py --cases | timeout 120 $(MONO_TRUST) -
 endif
 
 # EVERY `sec N` THE TREE CITES NAMES A SECTION, in project.md or
@@ -8891,7 +8911,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               spool/sidecar.situ record/record_row.situ tree/tree_row.situ \
               chain/chain_wire.situ provision/provision_record.situ \
               record/store_file.situ catalog/attribute_row.situ \
-              roster/roster_record.situ chain/root_act_record.situ chain/succession_record.situ node/call.situ wire/status.situ node/address.situ \
+              roster/roster_record.situ chain/root_act_record.situ chain/succession_record.situ chain/trusted_set_record.situ node/call.situ wire/status.situ node/address.situ \
               record/exchange_wire.situ \
               wire/session_frame_wire.situ node/verify_memo_record.situ notes/sync_wire.situ node/members_wire.situ notes/note_row.situ node/opjournal_row.situ messages/line_record.situ \
               messages/keys_wire.situ messages/deliver_wire.situ state/setting_record.situ \
@@ -9919,6 +9939,12 @@ schema:
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_succession_record \
 	         --out $(BUILD_DIR)/.gen.new chain/succession_record.situ \
 	         chain/succession_record.vectors >/dev/null 2>&1
+	@# AND WHO A PERSON OR AN ESTATE IS, sec 1863.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_trusted_set_record --layer edit \
+	         --out $(BUILD_DIR)/.gen.new chain/trusted_set_record.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_trusted_set_record \
+	         --out $(BUILD_DIR)/.gen.new chain/trusted_set_record.situ \
+	         chain/trusted_set_record.vectors >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_hop_record --layer edit \
 	         --out $(BUILD_DIR)/.gen.new chain/hop_record.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_hop_record \
@@ -10077,6 +10103,7 @@ schema:
 	          record_row.c record_row.h record_row_edit.h record_row_vectors.c \
 	          hop_record.c hop_record.h hop_record_vectors.c \
 	          succession_record.c succession_record.h succession_record_vectors.c \
+	          trusted_set_record.c trusted_set_record.h trusted_set_record_build.h trusted_set_record_vectors.c \
 	          entry_record.c entry_record.h entry_record_build.h entry_record_edit.h entry_record_vectors.c \
 	          cause_wire.c cause_wire.h cause_wire_build.h cause_wire_edit.h cause_wire_vectors.c \
 	          tree_row.c tree_row.h tree_row_build.h tree_row_edit.h tree_row_vectors.c \

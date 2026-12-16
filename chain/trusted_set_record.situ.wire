@@ -1,0 +1,43 @@
+# situ wire signature v4
+# schema: trusted_set_record.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+struct fzn_trusted_gone size=64
+  @0x0000   32        u8         key  big
+  @0x0020   32        u8         cut  big
+
+struct fzn_trusted_key size=32
+  @0x0000   32        u8         key  big
+
+struct fzn_trusted_set size=71..48999
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         u8         object  min=153 max=154
+  @0x0002   32        u8         follows  big
+  @0x0022   1         u8         round
+  @0x0023   1         u8         k  min=1
+  @0x0024   1         u8         member_count  min=1
+  @0x0025   32..8160  fzn_trusted_key members  big sized-by=member_count ascending=key
+  ~         1         u8         gone_count
+  ~         0..16320  fzn_trusted_gone gone  sized-by=gone_count ascending=key
+  ~         1         u8         signature_count
+  ~         0..24480  fzn_trusted_signature signatures  sized-by=signature_count ascending=key
+
+struct fzn_trusted_signature size=96
+  @0x0000   32        u8         key  big
+  @0x0020   64        u8         signature  big

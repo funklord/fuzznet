@@ -1,0 +1,49 @@
+// A trusted set as a situ schema: who a person, or an estate, is, project.md
+// sec 1863. chain/trusted_set.c builds and reads it through the code situ
+// generates from this; `_record`, so the generated file's name meets no
+// source's.
+//
+// A FOUNDING names the first members and begins a set; its `follows` is 32
+// random bytes, so that no two are alike. A CHANGE states the whole set as it is
+// after, and follows the record whose id it carries. The id is the hash of
+// every byte before `signature_count`: the signatures are left out, as they are gathered
+// one by one, by whoever may.
+//
+// What the schema says and the generated code checks: no key twice in any list,
+// each in order, at least one member and a k of at least one. What it cannot: that
+// k is no more than the members, and the signatures, each over the bytes the id hashes.
+
+target buffer;
+endian big;
+
+struct fzn_trusted_key {
+	u8  key[32];
+}
+
+// A member that went, and the last of its acts that stands (all-zero for none), as
+// a root-remove's cut, sec 405.
+struct fzn_trusted_gone {
+	u8  key[32];
+	u8  cut[32];
+}
+
+struct fzn_trusted_signature {
+	u8  key[32];
+	u8  signature[64];
+}
+
+struct fzn_trusted_set {
+	u8  version [must_eq = 1];
+	u8  object [min = 153, max = 154];   // FZN_OBJECT_TRUSTED_FOUNDING, _CHANGE
+	u8  follows[32];
+	u8  round;                           // the later of two asked for at once goes
+	u8  k [min = 1];                     // how many of these sign the next
+	u8  member_count [min = 1];
+	fzn_trusted_key members[member_count] [ascending = (key)];
+	u8  gone_count;
+	fzn_trusted_gone gone[gone_count] [ascending = (key)];
+	// SIGNED AND HASHED: every byte before this one. No `authenticated`, which wants one
+	// tag over it where here there are as many as have signed.
+	u8  signature_count;
+	fzn_trusted_signature signatures[signature_count] [ascending = (key)];
+}
