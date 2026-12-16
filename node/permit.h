@@ -127,6 +127,12 @@ unsigned fzn_node_visit_permit_rights(const uint8_t *value, size_t len, const ch
 int fzn_node_visit_permit_allows(const uint8_t *value, size_t len, const char *principal, unsigned right);
 int fzn_node_visit_admin_is(const uint8_t *value, size_t len, const char *principal);
 
+/* EITHER VALUE WITHOUT `principal`, sec 1865: what else it names, in its order, into
+ * `out`, `len` bytes at the most and possibly `value` itself. `admins` as for which of
+ * the two it is; `any` is nobody's and stays. The length left, 0 for nothing or a value
+ * that does not read. */
+size_t fzn_node_visit_without(const uint8_t *value, size_t len, int admins, const char *principal, uint8_t *out);
+
 /*
  * WHO MAY CALL A PROCEDURE FROM ANOTHER HOST, sec 921, the holder's: "each call
  * should probably be gated by the permission system". A rule is a host's setting,

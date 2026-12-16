@@ -678,3 +678,30 @@ int fzn_node_visit_admin_is(const uint8_t *value, size_t len, const char *princi
 
 	return principal && visit_walk(value, len, 1, principal, &given) && given != 0u;
 }
+
+size_t fzn_node_visit_without(const uint8_t *value, size_t len, int admins, const char *principal, uint8_t *out)
+{
+	unsigned given = 0;
+	size_t at, end, n = 0;
+
+	if (!out || !principal || !visit_walk(value, len, admins, principal, &given))
+		return 0;
+	for (at = 0; at < len; at = end + 1u) {
+		size_t name;
+		int same = 0;
+
+		for (end = at; end < len && value[end] != ' '; end++)
+			;
+		for (name = end; !admins && value[name - 1u] != '='; name--)
+			;
+		name -= admins ? 0u : 1u;
+		if ((admins || name - at != 3u || memcmp(value + at, "any", 3u) != 0)
+		    && principal_word(value + at, name - at, principal, &same) && same)
+			continue;
+		if (n)
+			out[n++] = ' ';
+		memmove(out + n, value + at, end - at);
+		n += end - at;
+	}
+	return n;
+}

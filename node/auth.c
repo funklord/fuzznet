@@ -1658,9 +1658,11 @@ static size_t set_login(const fzn_node_auth_t *auth, int set, const uint8_t *at,
 	if (!key_len)
 		return REPLY("error the login could not be named\n");
 	if (!set) {
-		const char *why = auth->put ? auth->put(auth->ctx, key, key_len, 0, NULL, 0)
-		                            : "this host keeps no logins";
+		const char *why = auth->leaving ? auth->leaving(auth->ctx, audience, principal) : NULL;
 
+		if (why)
+			return REPLY("error the login stays: what it may do at this machine's door could not be taken away: %s\n", why);
+		why = auth->put ? auth->put(auth->ctx, key, key_len, 0, NULL, 0) : "this host keeps no logins";
 		if (why)
 			return REPLY("error %s\n", why);
 		why = leave_nothing(auth, principal, len);

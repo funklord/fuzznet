@@ -337,6 +337,11 @@ typedef struct fzn_node_auth {
 	 * refusal's words. */
 	const char *(*put)(void *ctx, const char *key, size_t key_len, int set, const uint8_t *value,
 	                   size_t value_len);
+	/* A LOGIN IS BEING TAKEN AWAY, sec 1865, and what it let `principal` do at this
+	 * host's own door is to go first, or whoever is next let in by that name has it:
+	 * NULL when gone or never there, else why not, and the login stays. NULL, and
+	 * this host has no door. */
+	const char *(*leaving)(void *ctx, const char *audience, const char *principal);
 	/* EVERY ESTATE CELL IN FORCE whose key opens with `prefix`, each to
 	 * `fn`: 1, or 0 when the store cannot be walked. */
 	int (*each)(void *ctx, const char *prefix, size_t prefix_len,

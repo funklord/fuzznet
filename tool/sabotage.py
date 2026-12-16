@@ -9481,6 +9481,20 @@ SABOTAGES = [
 		"a device let in from the second computer is nobody's to any contact; live_first_host only -- sec 1864",
 	),
 	(
+		"login-leaves-its-rights",
+		"node/auth.c",
+		"\t\tconst char *why = auth->leaving ? auth->leaving(auth->ctx, audience, principal) : NULL;\n",
+		"\t\tconst char *why = NULL;\n",
+		"somebody let in again by a name may do all it once might; live_visit only -- sec 1865",
+	),
+	(
+		"without-takes-another",
+		"node/permit.c",
+		"principal_word(value + at, name - at, principal, &same) && same)\n\t\t\tcontinue;",
+		"principal_word(value + at, name - at, principal, &same) && n)\n\t\t\tcontinue;",
+		"taking one name's rights away takes another's; permit_test -- sec 1865",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

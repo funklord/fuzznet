@@ -284,6 +284,29 @@ int main(void)
 		           && !fzn_node_visit_admin_is((const uint8_t *)ADMINS, strlen(ADMINS), "login:bob"),
 		   "visit/admin named somebody else");
 		ok(fzn_node_visit_admin_check((const uint8_t *)"any", 3u) != NULL, "everybody who gets in was made an admin");
+		/* ONE NAME TAKEN OUT, sec 1865, and nobody else, nor `any`. */
+		{
+			static const struct {
+				const char *value, *who, *left;
+				int admins;
+			} OUT[] = { { "login:al login:alice radius:x", "login:al", "login:alice radius:x", 1 },
+				    { "login:alice login:al", "login:al", "login:alice", 1 },
+				    { "login:al", "login:al", "", 1 },
+				    { "login:alice", "login:al", "login:alice", 1 },
+				    { "login:al=rwx any=r login:bo=r", "login:al", "any=r login:bo=r", 0 },
+				    { "any=r login:al=r", "any", "any=r login:al=r", 0 },
+				    { "login:al=r", "login:al", "", 0 } };
+			uint8_t out[64];
+			size_t j;
+
+			for (j = 0; j < sizeof(OUT) / sizeof(OUT[0]); j++) {
+				const size_t n = fzn_node_visit_without((const uint8_t *)OUT[j].value, strlen(OUT[j].value), OUT[j].admins,
+				                                        OUT[j].who, out);
+
+				ok(n == strlen(OUT[j].left) && !memcmp(out, OUT[j].left, n), "one name taken out left another's rights wrong");
+			}
+			ok(fzn_node_visit_without((const uint8_t *)"login:al=", 9u, 0, "login:al", out) == 0u, "a value that does not read was kept");
+		}
 	}
 	printf("permit_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

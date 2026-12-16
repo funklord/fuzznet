@@ -4797,6 +4797,9 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 	return running_admin && fzn_node_admin_contact_of(running_admin, key, root);
 }
 
+/* WHAT A LOGIN MAY DO AT THIS HOST'S DOOR, gone with it: with the visits, below. */
+static const char *auth_leaving(void *ctx, const char *audience, const char *principal);
+
 /* A LOGIN'S SECRETS SEALED TO ITS AUTHORITIES, sec 1752: defined with the
  * sealed values, below. */
 static const char *auth_seal(void *ctx, const char *key, size_t key_len, const uint8_t *value,
@@ -32753,6 +32756,83 @@ static void visit_tick(void)
 	}
 }
 
+/* THE GRANTS AT THIS HOST'S DOOR that name somebody, gathered before any is written. */
+struct visit_rights_of {
+	const char *principal;
+	char (*keys)[FZN_SETTING_KEY_MAX + 1u];
+	size_t n, cap;
+	int failed;
+};
+
+static void visit_rights_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	const size_t p = sizeof(FZN_VISIT_PERMIT_KEY_PREFIX) - 1u;
+	struct visit_rights_of *of = ctx;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_HOST || memcmp(s->about, routing_self, FZN_PUBKEY_LEN) != 0 || s->key_len <= p
+	    || s->key_len > FZN_SETTING_KEY_MAX || memcmp(s->key, FZN_VISIT_PERMIT_KEY_PREFIX, p) != 0
+	    || fzn_node_visit_without(s->value, s->value_len, 0, of->principal, (uint8_t[FZN_SETTING_VALUE_MAX]){ 0 }) == s->value_len)
+		return;
+	if (of->n == of->cap) {
+		const size_t cap = of->cap ? of->cap * 2u : 8u;
+		char (*more)[FZN_SETTING_KEY_MAX + 1u] = realloc(of->keys, cap * sizeof(*more));
+
+		if (!more) {
+			of->failed = 1;
+			return;
+		}
+		of->keys = more;
+		of->cap = cap;
+	}
+	memcpy(of->keys[of->n], s->key, s->key_len);
+	of->keys[of->n++][s->key_len] = '\0';
+}
+
+static const char *visit_right_dropped(const char *key, int admins, const char *principal)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0, left;
+	fzn_node_settings_err_t err;
+
+	if (!visit_setting(key, value, &len) || (left = fzn_node_visit_without(value, len, admins, principal, value)) == len)
+		return NULL;
+	err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_HOST, routing_self, (const uint8_t *)key, strlen(key), left != 0u,
+	                                  left ? value : NULL, left);
+	if (err != FZN_NODE_SETTINGS_OK)
+		return fzn_node_settings_err_str(err);
+	say(FZN_ENTRY_NOTE, "node/visit", "%s may no longer do what %s let them, their login taken away", principal, key);
+	return NULL;
+}
+
+/* THE SAME NAME LET IN AGAIN had all it had before, with nobody having said so, sec
+ * 1865, found by fuzzypickles: what the door let them do goes with the login it is
+ * opened by. A door shut opens for `config` (`fzn_rpc_visitor_let`), so then for that. */
+static const char *auth_leaving(void *ctx, const char *audience, const char *principal)
+{
+	struct visit_rights_of of = { principal, NULL, 0, 0, 0 };
+	uint8_t door[FZN_SETTING_VALUE_MAX];
+	size_t len = 0, i;
+	const char *why;
+
+	(void)ctx;
+	if (!routing_self)
+		return NULL;
+	if (!visit_setting("visit/audience", door, &len) || !len) {
+		memcpy(door, "config", 6u);
+		len = 6u;
+	}
+	if (strlen(audience) != len || memcmp(audience, door, len) != 0)
+		return NULL;
+	why = visit_right_dropped(FZN_VISIT_ADMIN_KEY, 1, principal);
+	if (!why && (fzn_node_settings_each(&node_settings, visit_rights_one, &of) != FZN_NODE_SETTINGS_OK || of.failed))
+		why = "this host's settings could not be read";
+	for (i = 0; !why && i < of.n; i++)
+		why = visit_right_dropped(of.keys[i], 0, principal);
+	free(of.keys);
+	return why;
+}
+
 /* EACH SUBJECT GRANTED to `principal` at this host, its name written on. */
 struct visit_named {
 	char *out;
@@ -38383,6 +38463,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* WHO MAY LOG IN, sec 1737, kept in the settings. */
 				node_auth.get = auth_get;
 				node_auth.put = auth_put;
+				node_auth.leaving = auth_leaving;
 				node_auth.each = auth_each;
 				node_auth.whose = auth_whose;
 				node_auth.holds = auth_holds;

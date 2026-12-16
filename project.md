@@ -93201,3 +93201,24 @@ has devices no contact knows; sec 1863's set ends that.
 
 **Tests:** `contact_devices_test`, `apply_test`, `tool/live_first_host.py`. Sabotage: six
 entries.
+
+## 1865. A login taken away takes what it might do at the door with it, 2026-12-16 {#login-leaves}
+
+Status:  settled 2026-12-16
+Decides: login-leaves
+
+Found by fuzzypickles in its terminal and in our `logins_view`: a login removed left its
+name in `visit/admin` and `visit/permit/*`, so whoever was next let in by that name had
+everything the last one had, with nobody having said so. `fzn_rpc_visitor_forbid` did it
+right and a plain `remove login` did not.
+
+**The node does it now**, before the login goes, for the audience this machine's door is
+open for, or `config` while it is shut. Where it cannot, the login stays and the answer
+says why. So every client has it, a script included. Another audience's login is no
+visitor's and changes nothing at the door; `any` is nobody's and stays.
+
+**Left:** an estate's login removed at one machine leaves what it might do at another
+one's door, as those settings are each machine's own. Its login is gone there, so it
+lets nobody in meanwhile. Sec 1862's step 3 says rights once for an estate.
+
+**Tests:** `permit_test`, `live_visit` e. Sabotage: two entries.

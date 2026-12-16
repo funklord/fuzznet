@@ -427,7 +427,9 @@ bool fzn_logins_view::save()
 		pw.fill('\0');
 		return false;
 	}
-	if (!pw.isEmpty()) {
+	const bool with_password = !pw.isEmpty();
+
+	if (with_password) {
 		const int rc = fzn_rpc_login_password(&m_rpc->c, p.constData(), pw.constData());
 
 		pw.fill('\0');
@@ -440,8 +442,18 @@ bool fzn_logins_view::save()
 			return false;
 		}
 	}
+	/* A PASSWORD THE MACHINE'S DOOR TAKES FROM NOBODY answers there as a wrong one, so
+	 * it is said here, where it was set (fuzzypickles, 2026-12-16). */
+	int state = FZN_RPC_PASSWORD_NONE;
+	const bool shut_out = with_password && audience == "config"
+	                      && fzn_rpc_login_password_state(&m_rpc->c, p.constData(), &state) == FZN_RPC_OK
+	                      && state == FZN_RPC_PASSWORD_SHORT;
+
 	refresh();
-	m_status->setText(tr("%1 may log in to %2.").arg(shown_name(principal), QString::fromUtf8(audience)));
+	m_status->setText(shut_out ? tr("%1 may log in to %2, but with this password not to a machine from outside: that takes "
+	                                "one of 15 characters or more.")
+	                                     .arg(shown_name(principal), QString::fromUtf8(audience))
+	                           : tr("%1 may log in to %2.").arg(shown_name(principal), QString::fromUtf8(audience)));
 	return true;
 }
 

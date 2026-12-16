@@ -287,7 +287,16 @@ def main(argv):
 				raise failed("e: the login gone, V was answered %r" % got)
 			if enter() != "refused":
 				raise failed("e: the login gone, V came in")
+			# THE SAME NAME LET IN AGAIN may do nothing nobody said, sec 1865.
+			for key_ in ("visit/admin", "visit/permit/hostup"):
+				if "login:al" in h("get setting host " + key_, ""):
+					raise failed("e: the login gone, %s still reads %r" % (key_, h("get setting host " + key_, "")))
 			h("set login config login:al")
+			h("set login-password login:al " + PASSWORD)
+			if enter() != "in" or "denied" not in at("list hostup"):
+				raise failed("e: let in anew, V may do what it might before")
+			h("set setting host visit/permit/hostup login:al=r")
+			h("set setting host visit/admin login:zed%20login:al")
 			h("set login-password login:al " + PASSWORD)
 			# A PASSWORD CHANGED because somebody else has it: they are out.
 			if enter() != "in" or not at("list hostup").startswith("ok ok"):
@@ -386,7 +395,7 @@ def main(argv):
 			if rc or not code.startswith("FZL1:") or code == old or h("get visit-code").split()[1] != code:
 				raise failed("k: another code was %d %r" % (rc, got))
 			if not at("list hostup").startswith("ok ok"):
-				raise failed("k: another code put V out")
+				raise failed("k: another code put V out: %r" % at("list hostup"))
 			if visited("correct horse battery\n", old)[0] != 3:
 				raise failed("k: the code withdrawn still opens the door")
 			if enter() != "in":

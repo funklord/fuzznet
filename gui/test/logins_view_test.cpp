@@ -89,8 +89,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		checkers = 2;
 		return (size_t)snprintf(reply, cap, "ok h01\n");
 	}
-	if (!strcmp(line, "list login printers"))
+	if (!strcmp(line, "list login printers") || !strcmp(line, "list login config"))
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+	if (!strcmp(line, "get login-password login:carol"))
+		return (size_t)snprintf(reply, cap, "%s\n", strlen(said_password) < 48u ? "ok short" : "ok kept");
 	if (!strcmp(line, "list login-certificate"))
 		return (size_t)snprintf(reply, cap, phone_gone
 		                        ? "ok 0 2 0 login:alice," LAPTOP ",- login:bob," OTHER ",bob\n"
@@ -265,6 +267,13 @@ int main(int argc, char **argv)
 	CHECK(!strcmp(asked, "list login printers") && v.rows().isEmpty()
 	              && v.status() == QStringLiteral("Nobody may log in to printers yet."),
 	      "another audience with no logins was not said so");
+	/* A MACHINE'S DOOR takes no short password, and says it is a wrong one: so it is said
+	 * here, and of no other audience (above). */
+	v.set_audience(QStringLiteral("config"));
+	v.fill(QStringLiteral("carol"), QString(), QStringLiteral("s3cret pw"));
+	CHECK(v.save() && v.status().contains(QStringLiteral("15 characters")), "a password the door takes from nobody was set with nothing said");
+	v.fill(QStringLiteral("carol"), QString(), QStringLiteral("s3cret-of-twenty-let"));
+	CHECK(v.save() && v.status() == QStringLiteral("carol may log in to config."), "a good password was said to be short");
 	/* AN AUDIENCE OF TWO WORDS is refused, never sent: a space would make
 	 * the next word the principal (fuzzypickles, 20261208T1923Z). */
 	asked[0] = said_set[0] = '\0';
