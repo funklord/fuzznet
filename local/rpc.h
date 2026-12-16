@@ -925,6 +925,20 @@ int fzn_rpc_note_parts(fzn_rpc_t *c, const uint8_t id[32], fzn_rpc_mail_part_t *
  * writes: `*size` the bytes written. */
 int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, const char *path, uint64_t *size);
 
+/* A NOTE'S EARLIER VERSIONS, oldest first, sec 1866: those from `from` on into `rows`, at
+ * most `cap`, `*count` of them, `*total` in all. A row's place in the whole is its number.
+ * `here` is 0 for one whose text has not come, which has no title either. */
+typedef struct fzn_rpc_note_version {
+	uint64_t ms;
+	char writer[17]; /* the first half of the key that wrote it, in hex */
+	int here;
+	char title[FZN_RPC_NOTES_TITLE_MAX + 1];
+} fzn_rpc_note_version_t;
+int fzn_rpc_note_versions(fzn_rpc_t *c, const uint8_t id[32], size_t from, fzn_rpc_note_version_t *rows, size_t cap,
+                          size_t *count, size_t *total);
+/* VERSION `n`'s text whole into the file `path`, absolute and on the node's own disk. */
+int fzn_rpc_note_version_write(fzn_rpc_t *c, const uint8_t id[32], size_t n, const char *path, uint64_t *size);
+
 /* A FOLDER AS ONE FILE, secs 1655-1656, written by the node to `path`
  * (absolute, its own file system, as above), oldest first, what an import
  * reads back: its mail as an mbox (mboxrd), its address-book entries as a

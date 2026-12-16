@@ -93222,3 +93222,20 @@ one's door, as those settings are each machine's own. Its login is gone there, s
 lets nobody in meanwhile. Sec 1862's step 3 says rights once for an estate.
 
 **Tests:** `permit_test`, `live_visit` e. Sabotage: two entries.
+
+## 1866. A note's earlier versions from the command line, 2026-12-16 {#note-versions}
+
+Asked by fuzzypickles: the versions of secs 581 and 583 had no typed call, so the
+notebook read the verb's own lines and a person at a command line had nothing.
+
+- `fzn_rpc_note_versions` lists them, over as many pages as there are, and
+  `fzn_rpc_note_version_write` writes one's text whole to a file, of whatever length.
+- `notes-history --id HEX` numbers them, `--index N` prints one, and `notes-restore` makes
+  one the note again, which keeps what it was. Past an edit's length it says so and
+  names the notebook.
+
+**Open, found by them too:** an edit of a title and a text is two writes, so a version
+between them, the new title over the old words, that nobody ever wrote; a restore makes
+one as well. One record for both is the mend.
+
+**Tests:** `rpc_test`; the two commands by hand against a running daemon.

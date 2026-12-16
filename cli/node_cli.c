@@ -377,7 +377,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 every host of yours)\n"
 	      "  notes-part --id HEX --index N --out PATH   (a mail's attachment N, as notes-show\n"
 	      "                 numbers them, written out alone and decoded; PATH on the\n"
-	      "                 host's own disk, as notes-file --out)\n",
+	      "                 host's own disk, as notes-file --out)\n"
+	      "  notes-history --id HEX [--index N]   (a note's earlier versions, numbered, or\n"
+	      "                 version N's text)\n"
+	      "  notes-restore --id HEX --index N   (that version made the note again)\n",
 	      out);
 	fputs("  notes-list [--parent HEX] [--from KEY | --from-group CHAT_ID]\n"
 	      "                                              (notes under one, or the top level.\n"
@@ -3292,6 +3295,90 @@ static int do_notes_merge(const cli_opts_t *o) {
 
 /* notes-part, sec 1643: one attachment written out alone, by the host --
  * a part set aside is a file only it can read. */
+/* notes-history: a note's earlier versions, or one's text; notes-restore: one of them
+ * made the note again, which keeps what it was as a version too. sec 1866. */
+static int do_notes_history(const cli_opts_t *o, int restore) {
+	fzn_rpc_note_version_t *rows = NULL;
+	char path[] = "/tmp/fzn-version.XXXXXX", *text = NULL;
+	unsigned long long index = 0;
+	size_t count = 0, total = 0, len;
+	uint64_t size = 0;
+	uint8_t id[32];
+	FILE *f = NULL;
+	int fd, rc;
+
+	if (!o->id || hex_decode(o->id, id, sizeof(id)) != 0 || (restore && !o->index)
+	    || (o->index && parse_count(o->index, 1000000u, &index) != 0)) {
+		say("%s requires --id HEX (64 hex characters)%s\n", restore ? "notes-restore" : "notes-history",
+		    restore ? " and --index N, as notes-history numbers them" : "; --index N is a version's number");
+		return 1;
+	}
+	if (!o->index) {
+		size_t from = 0, i;
+
+		rows = calloc(64u, sizeof(*rows));
+		if (!rows) {
+			say("out of memory\n");
+			return 1;
+		}
+		do {
+			rc = fzn_rpc_note_versions(&g_call, id, from, rows, 64u, &count, &total);
+			for (i = 0; rc == FZN_RPC_OK && i < count; i++) {
+				const time_t at = (time_t)(rows[i].ms / 1000u);
+				char when[32] = "";
+				struct tm tm;
+
+				if (localtime_r(&at, &tm)) strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
+				printf("%zu  %s  by %s  ", from + i, when, rows[i].writer);
+				cli_safe_t safe;
+				printf("%s\n", rows[i].here ? cli_safe(rows[i].title, &safe) : "(not here yet)");
+			}
+			from += count;
+		} while (rc == FZN_RPC_OK && count && from < total);
+		free(rows);
+		return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+	}
+	rows = calloc(1u, sizeof(*rows));
+	fd = mkstemp(path);
+	if (!rows || fd < 0) {
+		say("no file could be made in /tmp for the version\n");
+		free(rows);
+		return 1;
+	}
+	/* HOW MANY first: the node refuses a place past the last. */
+	rc = fzn_rpc_note_versions(&g_call, id, 0u, rows, 1u, &count, &total);
+	if (rc == FZN_RPC_OK && index < total) rc = fzn_rpc_note_versions(&g_call, id, (size_t)index, rows, 1u, &count, &total);
+	else count = 0;
+	if (rc == FZN_RPC_OK && !count) {
+		say("there is no version %llu: notes-history lists %zu\n", index, total);
+		rc = -1;
+	} else if (rc == FZN_RPC_OK && (rc = fzn_rpc_note_version_write(&g_call, id, (size_t)index, path, &size)) == FZN_RPC_OK) {
+		/* READ BY ITS NAME: the host may have put another file in this one's place. */
+		f = fopen(path, "rb");
+		text = malloc((size_t)size + 1u);
+		len = f && text ? fread(text, 1u, (size_t)size, f) : 0u;
+		if (len != size) {
+			say("the version could not be read back\n");
+			rc = -1;
+		} else if (restore && len > FZN_RPC_NOTES_TEXT_MAX) {
+			say("version %llu is %zu bytes, and an edit from here takes %d: restore it in the notebook\n", index, len,
+			    (int)FZN_RPC_NOTES_TEXT_MAX);
+			rc = -1;
+		} else if (!restore) {
+			rc = fwrite(text, 1u, len, stdout) == len ? FZN_RPC_OK : -1;
+		} else {
+			rc = fzn_rpc_notes_edit(&g_call, id, FZN_RPC_NOTES_EDIT_TITLE | FZN_RPC_NOTES_EDIT_TEXT, rows->title, strlen(rows->title), text, len);
+			if (rc == FZN_RPC_OK) printf("restored version %llu; what it was is a version too\n", index);
+		}
+	}
+	if (f) fclose(f);
+	close(fd);
+	(void)unlink(path);
+	free(text);
+	free(rows);
+	return rc == FZN_RPC_OK ? 0 : rc == -1 ? 1 : call_failed(rc);
+}
+
 static int do_notes_part(const cli_opts_t *o) {
 	uint8_t id[32];
 	unsigned long long index = 0;
@@ -6587,6 +6674,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-mail") == 0) return do_notes_mail(o);
 	if (strcmp(cmd, "notes-mail-read") == 0) return do_notes_mail_read(o);
 	if (strcmp(cmd, "notes-part") == 0) return do_notes_part(o);
+	if (strcmp(cmd, "notes-history") == 0) return do_notes_history(o, 0);
+	if (strcmp(cmd, "notes-restore") == 0) return do_notes_history(o, 1);
 	if (strcmp(cmd, "notes-labels") == 0) return do_notes_labels(o);
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);

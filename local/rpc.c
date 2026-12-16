@@ -7465,6 +7465,59 @@ int fzn_rpc_note_part_write(fzn_rpc_t *c, const uint8_t id[32], size_t index, co
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_note_versions(fzn_rpc_t *c, const uint8_t id[32], size_t from, fzn_rpc_note_version_t *rows, size_t cap,
+                          size_t *count, size_t *total) {
+	char arg[128], hex[65];
+	fzn_hex_encode(id, 32, hex);
+	*count = *total = 0;
+	while (*count < cap) {
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, first = 0, took = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)snprintf(arg, sizeof arg, "history %s %zu", hex, from + *count),
+		                            &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, total) || !node_number(rest, rest_len, &at, &first)) return unreadable(c);
+		while (*count < cap) {
+			while (at < rest_len && rest[at] == ' ') at++;
+			if (at >= rest_len) break;
+			const char *w = rest + at, *end = memchr(w, ' ', rest_len - at);
+			const size_t n = end ? (size_t)(end - w) : rest_len - at;
+			const char *one = memchr(w, ',', n), *two = one ? memchr(one + 1, ',', n - (size_t)(one + 1 - w)) : NULL,
+			           *three = two ? memchr(two + 1, ',', n - (size_t)(two + 1 - w)) : NULL;
+			fzn_rpc_note_version_t *r = &rows[*count];
+			size_t title_len = 0;
+			at += n;
+			if (!three || two - one - 1 != 16 || !node_u64(w, (size_t)(one - w), &r->ms)) return unreadable(c);
+			const size_t raw = n - (size_t)(three + 1 - w);
+			memcpy(r->writer, one + 1, 16);
+			r->writer[16] = '\0';
+			r->here = three - two - 1 == 4 && !memcmp(two + 1, "here", 4);
+			if (raw && !fzn_unescape((const uint8_t *)three + 1, raw, (uint8_t *)r->title, FZN_RPC_NOTES_TITLE_MAX, &title_len))
+				return unreadable(c);
+			r->title[title_len] = '\0';
+			(*count)++;
+			took++;
+		}
+		/* ALL OF THEM, or a page that says nothing, which would be asked for ever. */
+		if (from + *count >= *total || !took) break;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_note_version_write(fzn_rpc_t *c, const uint8_t id[32], size_t n, const char *path, uint64_t *size) {
+	char arg[128 + 512], hex[65];
+	const size_t path_len = path ? strlen(path) : 0u;
+	if (!path_len || path[0] != '/' || path_len >= 512u || memchr(path, '\n', path_len) || memchr(path, '\r', path_len))
+		return encode_failed(c);
+	fzn_hex_encode(id, 32, hex);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "history %s %zu file %s", hex, n, path), &rest,
+	                            &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	return node_u64(rest, rest_len, size) ? FZN_RPC_OK : unreadable(c);
+}
+
 /* ONE PAGE of a folder written out, sec 1657: `WRITTEN LEFT BYTES NEXT`,
  * NEXT 0 when done -- for a caller saying how far between pages. */
 int fzn_rpc_notes_folder_write_page(fzn_rpc_t *c, const uint8_t folder[32], enum fzn_rpc_folder_format format,

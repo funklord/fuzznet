@@ -284,6 +284,38 @@ static void test_the_mail_is_read(void)
 	}
 }
 
+/* `list history ID FROM` and `get history ID N file PATH`, sec 1866. */
+static void test_a_notes_versions_are_read(void)
+{
+	struct script s = { { "ok 3 0 1700000000123,00112233aabbccdd,here,A%20first%2c", "ok 3 1 1700000001000,00112233aabbccdd,pending,",
+		              "ok 3 2 1700000002000,ffeeddccbbaa9988,here,Third" },
+		            0, 3, 0, { { 0 } } };
+	struct script w = { { "ok 12" }, 0, 1, 0, { { 0 } } };
+	struct script bad = { { "ok 1 0 1700000000123,0011,here,x" }, 0, 1, 0, { { 0 } } };
+	struct script none = { { "ok 5 0" }, 0, 1, 0, { { 0 } } };
+	static fzn_rpc_note_version_t rows[4];
+	static const uint8_t id[32] = { 0xaa };
+	size_t count = 0, total = 0;
+	uint64_t size = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_note_versions(&c, id, 0, rows, 4, &count, &total) == FZN_RPC_OK && count == 3 && total == 3
+	              && !strcmp(s.asked[2] + 78, "2"),
+	      "a note's versions on three pages were not all read");
+	CHECK(rows[0].ms == 1700000000123u && !strcmp(rows[0].title, "A first,") && rows[0].here && !rows[1].here && !rows[1].title[0]
+	              && !strcmp(rows[2].writer, "ffeeddccbbaa9988"),
+	      "a version's time, writer, title or whether it is here was not read");
+	on(&c, &w);
+	CHECK(fzn_rpc_note_version_write(&c, id, 2, "/tmp/a b", &size) == FZN_RPC_OK && size == 12
+	              && !strcmp(w.asked[0] + 76, " 2 file /tmp/a b"),
+	      "a version was not written where asked");
+	CHECK(fzn_rpc_note_version_write(&c, id, 2, "a b", &size) != FZN_RPC_OK, "a relative path was sent");
+	on(&c, &bad);
+	CHECK(fzn_rpc_note_versions(&c, id, 0, rows, 4, &count, &total) != FZN_RPC_OK, "a writer that is no key's half was taken");
+	on(&c, &none);
+	CHECK(fzn_rpc_note_versions(&c, id, 0, rows, 4, &count, &total) == FZN_RPC_OK && !count, "a page of nothing was asked for again");
+}
+
 /* `get note ID parts INDEX`, fuzznet sec 1643: SIZE,TYPE,NAME a row, `-`
  * for a size the node cannot say; `get note ID part N PATH` answers the
  * bytes written. */
@@ -3503,6 +3535,7 @@ int main(void)
 	test_the_agenda_is_read_across_pages();
 	test_the_tasks_are_read();
 	test_a_mails_parts_are_read();
+	test_a_notes_versions_are_read();
 	test_the_people_are_read();
 	test_the_mail_is_read();
 	test_a_folder_is_written_as_an_mbox();
