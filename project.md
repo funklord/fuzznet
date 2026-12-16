@@ -92664,4 +92664,5 @@ login names. `whose` answers such a key with nobody at all.
 Others of that contact's devices go on. Found again, it is let in; dropped from what
 is kept of the contact meanwhile, it is learned again at a round.
 
-**Tests:** `tool/live_division.py` f, where it was found. Sabotage: two entries.
+**Tests:** `tool/live_division.py` f, where it was found; `pair_test` for being heard.
+Sabotage: two entries.

@@ -4574,6 +4574,26 @@ static void test_contacts_travel(const fzn_cap_id_t *cap)
 		       + kinds_of(&r, r.id.pubkey, (uint32_t)FZN_OBJECT_ROSTER_SET);
 		CHECK(acts == 1u, "R's roster record, written as the root, is not in its log");
 		r_ro.wrote = NULL;
+		/* MARKED LOST HERE, a contact's device is nobody's (sec 1855), until it
+		 * is found: no chain of this estate's refuses it. */
+		{
+			static const uint8_t none[FZN_ROOT_ACT_ID_LEN];
+			int (*const removes)(void *, fzn_persist_slot_t, const uint8_t *) = r.ops.remove;
+			uint8_t owner[FZN_PUBKEY_LEN];
+
+			r.ops.remove = mem_remove;
+			CHECK(fzn_node_admin_contact_of(&r_admin, x.id.pubkey, owner)
+			              && memcmp(owner, x.id.pubkey, FZN_PUBKEY_LEN) == 0,
+			      "fixture: a contact's key is not theirs");
+			CHECK(fzn_node_roots_lost(&r_roots, &r.ops, x.id.pubkey, none, 1u) == FZN_NODE_ROOTS_OK
+			              && !fzn_node_admin_contact_of(&r_admin, x.id.pubkey, owner),
+			      "a contact's device marked lost is heard as theirs");
+			CHECK(fzn_node_roots_found(&r_roots, &r.ops, x.id.pubkey) == FZN_NODE_ROOTS_OK
+			              && fzn_node_admin_contact_of(&r_admin, x.id.pubkey, owner),
+			      "found again, it is nobody's");
+			fzn_node_roots_drop(&r_roots);
+			r.ops.remove = removes;
+		}
 	}
 	CHECK(carried == 1u
 	              && fzn_node_roster_standing(&r_ro, x.id.pubkey, NULL, 2u) == FZN_ROSTER_ACTIVE

@@ -9331,7 +9331,7 @@ SABOTAGES = [
 		"node/admin.c",
 		"\tif (admin->roots && fzn_root_view_hand_cut(&admin->roots->view, sender))\n\t\treturn 0;\n",
 		"",
-		"a contact's stolen device, marked lost here, goes on being heard as theirs; live_division only -- sec 1855",
+		"a contact's stolen device, marked lost here, goes on being heard as theirs -- sec 1855",
 	),
 	(
 		"contact-lost-is-itself",
