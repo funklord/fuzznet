@@ -368,6 +368,7 @@ __pycache__/
 /node/test/admin_test
 /node/test/auth_test
 /node/test/local_test
+/node/test/machine_load_test
 /node/test/permit_test
 /node/test/stage_test
 /node/test/remote_test

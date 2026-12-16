@@ -9495,6 +9495,27 @@ SABOTAGES = [
 		"taking one name's rights away takes another's; permit_test -- sec 1865",
 	),
 	(
+		"load-waiting-is-work",
+		"node/machine_load.c",
+		"\tout->worked = out->all - v[3] - v[4];\n",
+		"\tout->worked = out->all - v[3];\n",
+		"a processor waiting for a disk is shown as busy; machine_load_test -- sec 1867",
+	),
+	(
+		"load-first-reading-is-busy",
+		"node/machine_load.c",
+		"\tif (!before || !before->all || all <= before->all",
+		"\tif (!before || all <= before->all",
+		"a machine is shown busy by all it did since it started; machine_load_test -- sec 1867",
+	),
+	(
+		"load-cpu-by-place",
+		"node/machine_load.c",
+		"\t\tone.busy = busy_since(cpu_before(load, one.number), one.worked, one.all);\n",
+		"\t\tone.busy = busy_since(n < load->cpu_count ? &load->cpus[n] : NULL, one.worked, one.all);\n",
+		"a processor switched on shifts every other's load by one; machine_load_test -- sec 1867",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

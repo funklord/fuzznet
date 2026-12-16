@@ -93241,3 +93241,42 @@ wrote; a restore made one as well. `set note ID whole TITLE PATH` is one change,
 begins with a version that has none, and a checklist's items are a change each.
 
 **Tests:** `rpc_test`, `notes_test`; the two commands by hand against a running daemon.
+
+## 1867. Every host's load in one view, watched by subscription, 2026-12-16 {#load-view}
+
+Status:  settled 2026-12-16
+Decides: load-view
+
+The holder: "a load/cpu usage view for all fuzznet hosts, that is likely to be used in
+netcfgd/diskcfgd/fuzzypickles at least. It should show load value and a bar for total
+and then each CPU in a row for each host in a list of hosts. and a coloured bar for
+memory too, same for gfx card and its mem"; and it belongs to telemetry, "that should be
+subscriptions based".
+
+**Built: the reading,** `node/machine_load.{c,h}`: the load, the share each processor
+worked since the reading before, memory in use, and a graphics card's two where its driver
+says them under /sys (amdgpu does). What is not known is said to be, not guessed.
+
+**The subscription, decided and not built.** *Rejected:* an app stream (sec 632), whose
+record holds 64 bytes where a machine of 200 processors wants 300, and which is kept on
+disk, where a load is worth nothing a minute later; and polling from the view, which
+each view would do apart.
+
+1. **A host watches for another for a minute at a time.** The watcher's node asks
+   `watch load`, how often (2 s at the soonest) and for how long; the host measures only
+   while one such stands, once however many watch, and sends each a sample unanswered, as
+   sec 1856's news goes. Unrenewed it ends by itself, so a watcher that is gone costs a
+   minute. Lost samples are lost: the next says it all. The shape is any telemetry's, by
+   its subject; load is the first.
+2. **A node renews while a local subscriber asks to,** and tells it `event load HOST` as
+   each comes (sec 609): one subscription a host, however many windows.
+3. **Who may:** this estate's hosts; others by `remote/permit`, as any subject.
+4. **The view,** `gui/load_view`: a row a host with its name, its load, the total's bar and
+   one for each processor, narrow and side by side and in lines of as many as fit, then memory,
+   and each card and its memory. Coloured by how full, with the number said as well. A host not
+   heard from is greyed with since when, never shown idle. It subscribes while it is visible
+   and not while it is hidden. On a terminal, the same by `load-show`.
+5. **NVIDIA's cards** say nothing under /sys: through its own library, opened only while
+   somebody watches.
+
+**Tests:** `machine_load_test`. Sabotage: three entries.
