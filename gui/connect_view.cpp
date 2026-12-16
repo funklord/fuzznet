@@ -96,6 +96,9 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_intro->setWordWrap(true);
 	m_code_label = fzn_plain_label(tr("Its code"), m_form);
 	m_code = new QLineEdit(m_form);
+	/* A PHONE'S KEYBOARD capitalises otherwise, and another spelling is refused as a
+	 * wrong password is (fuzzypickles, 2026-12-16). */
+	m_code->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
 	m_code->setPlaceholderText(QStringLiteral("FZL1:..."));
 	m_code->setAccessibleName(tr("The machine's code"));
 	m_code_label->setBuddy(m_code);
@@ -103,6 +106,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_myself->setToolTip(fzn_plain_tip(tr("Where whoever looks after it has you among their contacts and let you in.")));
 	auto *who_label = fzn_plain_label(tr("Your name there"), m_form);
 	m_who = new QLineEdit(m_form);
+	m_who->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
 	m_who->setAccessibleName(tr("Your name there"));
 	who_label->setBuddy(m_who);
 	auto *password_label = fzn_plain_label(tr("Password"), m_form);

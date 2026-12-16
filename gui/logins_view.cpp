@@ -71,6 +71,9 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 
 	auto *who_label = fzn_plain_label(tr("Who"), this);
 	m_who = new QLineEdit(this);
+	/* A PHONE'S KEYBOARD capitalises otherwise, and another spelling is refused as a
+	 * wrong password is (fuzzypickles, 2026-12-16). */
+	m_who->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
 	m_who->setPlaceholderText(tr("a name, such as alice"));
 	m_who->setAccessibleName(tr("Who may log in"));
 	who_label->setBuddy(m_who);

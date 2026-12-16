@@ -94,6 +94,9 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_contacts->setAccessibleName(tr("Let a contact in, with no password"));
 	m_contacts->setToolTip(fzn_plain_tip(tr("They log in as themselves, from any device of theirs.")));
 	m_new = new QLineEdit(m_box);
+	/* A PHONE'S KEYBOARD capitalises otherwise, and another spelling is refused as a
+	 * wrong password is (fuzzypickles, 2026-12-16). */
+	m_new->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
 	m_new->setPlaceholderText(tr("alice"));
 	m_new->setAccessibleName(tr("Who to let in, a name"));
 	m_let = new QPushButton(tr("Let somebody in"), m_box);

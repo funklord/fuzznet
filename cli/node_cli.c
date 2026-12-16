@@ -6385,15 +6385,17 @@ static int do_visitor_let(const cli_opts_t *o) {
 		printf("code\t%s\n", code);
 		where_said();
 	}
+	/* ASKED BEFORE IT IS WIPED: after, every password was one they had already. */
+	const int made = told.password[0] != '\0';
 	printf("name\t%s\n", safe);
-	if (told.password[0]) printf("password\t%s\n", told.password);
+	if (made) printf("password\t%s\n", told.password);
 	memset(told.password, 0, sizeof told.password);
 	if (told.password_state == FZN_RPC_PASSWORD_SHORT || told.password_state == FZN_RPC_PASSWORD_MANAGED)
 		say("%s's password lets nobody in here, being %s: login-password --name %s --value new\n"
 		    "makes another, which everything else they log in to then asks for too\n",
 		    safe, told.password_state == FZN_RPC_PASSWORD_SHORT ? "under 15 characters" : "set by somebody only let manage logins",
 		    safe);
-	else if (!strncmp(who, "login:", 6) && !told.password[0]) say("the password is the one they have\n");
+	else if (!strncmp(who, "login:", 6) && !made) say("the password is the one they have\n");
 	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
 }
 
