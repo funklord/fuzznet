@@ -92506,7 +92506,7 @@ Sabotage: four entries.
 
 ## 1854. Users, hosts, machines and estates, evaluated, 2026-12-16 {#division-evaluated}
 
-Status:  open
+Status:  settled 2026-12-16
 Decides: division-shape
 
 Sec 1819's proposal put to sec 1829's instrument, as the holder asked ("test it
@@ -92632,7 +92632,15 @@ and A cannot, but for one thing to learn rather than two estates.
 **Proposed:** A, its six steps each useful alone, the first four changing nothing for
 anybody with one estate. The rules above hold for either.
 
-### For the holder to decide
+### Decided by the holder, 2026-12-16
+
+1. **A.** 2. **Machines do hold permissions for sensitive operations on each other**:
+"everything useful about fuzznet disappears" without, the user being often only a
+conductor. What goes is the blanket rule that each is admin of all; sec 1858 has the
+language. 3. **Yes**: one user who is admin to begin with, a separate admin user
+offered, nobody hidden. Equal roots (sec 1829) he leans to, to land together with A.
+
+As they were asked:
 
 1. **A or B**, or neither.
 2. **Machines as peers** and no longer each other's administrators: it is what keeps
@@ -92718,3 +92726,100 @@ knock every few seconds.
 
 **Tests:** `tool/live_division.py` b: the machine started again twice, and left.
 Sabotage: two entries, by that alone.
+
+## 1858. An estate's permissions as a few lines, and where its keys are, 2026-12-16 {#permission-rules}
+
+Status:  open
+Decides: permission-rules
+
+The holder, on sec 1854: machines are subjects too, so "our permission language
+syntax and model needs to be very good, so we can condense it into a short amount of
+text/gui"; and his own estate is too simple to judge it by. `tool/auth_rules.py`, in
+`make model`, has the language and five invented estates, each with the questions its
+people would ask. It is a model: no running code was changed.
+
+    WHO  looks at | uses | manages  WHAT  [on WHERE]  [until DAY]  [for PERSON]
+
+WHO is a person, a machine, a group, `all machines`, or somebody of another estate.
+Rules only add. A machine set `apart` is reached only by a rule that names it.
+
+| estate | people | machines | rules | groups | the same as today's settings |
+|---|---|---|---|---|---|
+| the holder's | 1 | 5 | 4 | 0 | 50 |
+| a family | 5 | 10 | 9 | 4 | 100 |
+| an office | 45 | 58 | 17 | 10 | 580 |
+| a provider's customer | 7 | 8 | 7 | 3 | 80 |
+| a fleet | 12 | 2000 | 13 | 7 | 20000 |
+
+All 77 questions come out as expected; they are the author's own, so this shows the
+language can say it, not that people will find it easy. **One machine's root in other
+hands** manages all the others today. By these rules it manages none, from every
+machine but those given it by name: the office's deploy host, the fleet's two
+controllers. Those are what `apart` and a second signature are for.
+
+**It cannot say:** hours of the day; two people for one act; how often; "everybody
+but"; one person's files inside a machine; and two acts at one level told apart.
+
+**No rule has an owner** (the holder leans so): it is the estate's, who signed it is
+kept to be read, and only one written `for PERSON` ends with them, never giving more
+than they have. An admin who signed a third of the office's rules goes:
+
+| rules are | in good order | key stolen |
+|---|---|---|
+| each its signer's | 5 of 17 things needed stop | the same |
+| the estate's | none stop | none stop, and the thief's way in stays |
+| the estate's, less those since the theft | none stop | none stop, no way in |
+
+**Equal roots are the same question and take the same answer.** Over every history of
+four roots, one removed: by ancestry with nothing kept the first costs 1.53 honest
+roots and the last none; losing only what was done since the theft, none costs any
+and no root of the thief's is left. It rests on knowing when: one act too early costs
+0.62 honest roots a removal, one too late leaves 0.62 of the thief's.
+
+### Where the keys to an account are
+
+The holder: "losing two completely unimportant machines loses your user account
+right?" It can, and by default one does: only the first machine can say which devices
+are a person's, and nothing warns of it. Five machines, by which can:
+
+| the keys are on | lost with one machine | with two | a theft takes a key |
+|---|---|---|---|
+| the first (today, unasked) | 1 of 5 | 4 of 10 | 1 of 5 |
+| two chosen | 0 | 1 of 10 | 2 of 5 |
+| every machine | 0 | 0 | 5 of 5 |
+| two chosen, and one put away | 0 | 0 | 2 of 5 |
+| one put away, and no machine | 0 | 0 | 0 |
+
+**Proposed:** a machine never holds one for having joined; a person chooses two and
+puts one away, and is told while losing one machine would lose the account. A backup
+file (sec 1761) serves as the one put away against loss, not theft: it is the same key
+as the thief's.
+
+**Apart, a person and an estate can each be islanded** (the holder): nobody left who
+can say what belongs to it. A person of two devices and an estate of three machines,
+any two of the five lost, of 10 ways:
+
+| the keys are on | the person | the estate | both |
+|---|---|---|---|
+| each its first machine | 4 | 4 | 1 |
+| the estate's with its person alone | 4 | 4 | 4 |
+| each its first, the person speaking for the estate too | 4 | 1 | 1 |
+| each two | 1 | 1 | 0 |
+| the person's on two; the estate's on one, and them | 1 | 0 | 0 |
+| the same, and the person's put away | 0 | 0 | 0 |
+
+**So the two are to hold each other up, and not evenly.** A person who may speak for
+the estate brings it back; an estate with a key of its own lets in somebody who had to
+start anew, as a new person: it cannot give them their old name with contacts, or
+what only their devices held. An estate whose only keys are a person's falls with
+them. *Proposed:* the estate has a key on a machine of its own besides its person.
+That key is as good as managing everything, so where it is is the person's choice.
+
+**FOUND, and not mended: a first machine stolen stays its owner to contacts.** Run
+live: f2, made a root, revoked f1, the estate's first host, and removed it as a
+root, both answered `ok`. M1, a contact, went on letting f1 change things, 90 s on,
+and let it in anew. A contact knows a person by their first host's key, and
+`fzn_contact_estate_revoked` never judges the owner's own. `add lost` at the
+contact refuses it there (sec 1855). The mend belongs to equal roots: a person is
+to be known by something no one machine is. *Not tried:* whether a device added by f2
+after that is known to contacts.
