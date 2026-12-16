@@ -75,6 +75,7 @@ extern "C" {
 #include "../connect_view.h"
 #include "../visitors_view.h"
 #include "../estate_tree.h"
+#include "../load_view.h"
 #include "../agenda_view.h"
 #include "../tasks_view.h"
 #include "../people_view.h"
@@ -496,6 +497,8 @@ static void test_every_widget_survives_a_terminal(void)
 	(void)alarms_v.refresh();
 	fzn_estate_tree estate_v(empty_node, nullptr);
 	(void)estate_v.refresh();
+	/* NO HOST YET IS SAID, sec 1867. */
+	fzn_load_view load_v;
 	fzn_agenda_view agenda_v(empty_node, nullptr);
 	(void)agenda_v.refresh();
 	fzn_tasks_view tasks_v(empty_node, nullptr);
@@ -848,6 +851,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "visitors_view", &visitors_v, "not one of yours" },
 			/* THIS MACHINE ALONE, counted in words (sec 1820). */
 			{ "estate_tree", &estate_v, "1 machine with 1 peer." },
+			{ "load_view", &load_v, "No host has said how hard it works yet." },
 			/* AN EMPTY WEEK IS SAID, not a blank list (sec 1639). */
 			{ "agenda_view", &agenda_v, "Nothing this week." },
 			{ "tasks_view", &tasks_v, "Nothing to do." },

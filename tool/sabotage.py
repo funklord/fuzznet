@@ -9516,6 +9516,20 @@ SABOTAGES = [
 		"a processor switched on shifts every other's load by one; machine_load_test -- sec 1867",
 	),
 	(
+		"load-view-away-as-here",
+		"gui/load_view.cpp",
+		"\t\tconst QColor c = m_row.away_s > 0 ? palette().color(QPalette::Disabled, QPalette::WindowText) : fullness(percent);\n",
+		"\t\tconst QColor c = fullness(percent);\n",
+		"a host that is gone is shown at work; load_view_test -- sec 1867",
+	),
+	(
+		"load-view-cpus-in-one-line",
+		"gui/load_view.cpp",
+		"y + (i / across) * (tall + CELL_GAP)",
+		"y + 0 * (tall + CELL_GAP)",
+		"the processors past the first line are drawn over it; load_view_test -- sec 1867",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

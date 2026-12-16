@@ -93257,6 +93257,9 @@ subscriptions based".
 worked since the reading before, memory in use, and a graphics card's two where its driver
 says them under /sys (amdgpu does). What is not known is said to be, not guessed.
 
+**And the view,** `gui/load_view`, fed its rows (`set_rows`), so that a program with figures
+of its own can show it now.
+
 **The subscription, decided and not built.** *Rejected:* an app stream (sec 632), whose
 record holds 64 bytes where a machine of 200 processors wants 300, and which is kept on
 disk, where a load is worth nothing a minute later; and polling from the view, which
@@ -93271,12 +93274,9 @@ each view would do apart.
 2. **A node renews while a local subscriber asks to,** and tells it `event load HOST` as
    each comes (sec 609): one subscription a host, however many windows.
 3. **Who may:** this estate's hosts; others by `remote/permit`, as any subject.
-4. **The view,** `gui/load_view`: a row a host with its name, its load, the total's bar and
-   one for each processor, narrow and side by side and in lines of as many as fit, then memory,
-   and each card and its memory. Coloured by how full, with the number said as well. A host not
-   heard from is greyed with since when, never shown idle. It subscribes while it is visible
-   and not while it is hidden. On a terminal, the same by `load-show`.
+4. **The view fed by it,** subscribed while it is visible and not while it is hidden, and on
+   a terminal the same by `load-show`.
 5. **NVIDIA's cards** say nothing under /sys: through its own library, opened only while
    somebody watches.
 
-**Tests:** `machine_load_test`. Sabotage: three entries.
+**Tests:** `machine_load_test`, `load_view_test`. Sabotage: five entries.
