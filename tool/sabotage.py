@@ -9355,6 +9355,20 @@ SABOTAGES = [
 		"whatever a contact sends starts an exchange -- sec 1856",
 	),
 	(
+		"visit-back-after-leaving",
+		"node/daemon.c",
+		"visits_busy || visit_left_at(host) < n_visits_left\n",
+		"visits_busy\n",
+		"a machine somebody left is gone back to by whatever window still asks of it; live_division only -- sec 1857",
+	),
+	(
+		"visit-back-changes-twice",
+		"node/daemon.c",
+		"plain && visit_line_reads(args, args_len)) {",
+		"plain) {",
+		"a change asked as a visit ended is made twice; live_division only -- sec 1857",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

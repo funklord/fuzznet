@@ -151,7 +151,7 @@ static fzn_visit_code_t code_of(uint8_t host, uint8_t box, const char *where, ui
 
 int main(void)
 {
-	char longest[FZN_VISIT_WHERE_MAX + 1u], who[FZN_AUTH_PRINCIPAL_MAX + 1u], line[512];
+	char longest[FZN_VISIT_WHERE_MAX + 1u], who[FZN_AUTH_PRINCIPAL_MAX + 1u], line[512], as[FZN_AUTH_PRINCIPAL_MAX + 1u];
 	fzn_visit_code_t c = code_of(0x11, 0xa1, "10.0.0.1", 930u), got;
 	uint8_t host[32];
 	size_t i, n;
@@ -162,17 +162,19 @@ int main(void)
 	store.each = mem_each;
 	memset(host, 0x11, sizeof(host));
 
-	CHECK(!strcmp(say(5u, FZN_VERB_LIST, "visited"), "ok 0 0 0\n") && !fzn_node_visited_find(&store, &hash, 5u, host, &got),
+	CHECK(!strcmp(say(5u, FZN_VERB_LIST, "visited"), "ok 0 0 0\n") && !fzn_node_visited_find(&store, &hash, 5u, host, &got, NULL),
 	      "a machine is known before one was");
 	CHECK(fzn_node_visited_keep(&store, &hash, 5u, &c, "login:al", 1765756800u)
-	              && fzn_node_visited_find(&store, &hash, 5u, host, &got) && !memcmp(got.box, c.box, sizeof(c.box))
+	              && fzn_node_visited_find(&store, &hash, 5u, host, &got, NULL) && !memcmp(got.box, c.box, sizeof(c.box))
 	              && !strcmp(got.where, "10.0.0.1") && got.where_len == 8u && got.port == 930u,
 	      "the code of a machine logged in at did not come back");
 	CHECK(!strcmp(say(5u, FZN_VERB_LIST, "visited"), "ok 0 1 0 " ONE ",login:al,10.0.0.1:930,1765756800,-\n"),
 	      "it is not listed as it was");
 
+	CHECK(fzn_node_visited_find(&store, &hash, 5u, host, &got, as) && !strcmp(as, "login:al"), "as whom is not said");
+
 	/* EACH LOCAL USER THEIR OWN. */
-	CHECK(!fzn_node_visited_find(&store, &hash, 6u, host, &got) && !strcmp(say(6u, FZN_VERB_LIST, "visited"), "ok 0 0 0\n")
+	CHECK(!fzn_node_visited_find(&store, &hash, 6u, host, &got, NULL) && !strcmp(say(6u, FZN_VERB_LIST, "visited"), "ok 0 0 0\n")
 	              && !strncmp(say(6u, FZN_VERB_SET, "visited " ONE " mine"), "error", 5u)
 	              && !strncmp(say(6u, FZN_VERB_REMOVE, "visited " ONE), "error", 5u),
 	      "one local user's machine is another's");
@@ -185,7 +187,7 @@ int main(void)
 	CHECK(fzn_node_visited_keep(&store, &hash, 5u, &c, "fuzznet:" TWO, 1765756900u)
 	              && !strcmp(say(5u, FZN_VERB_LIST, "visited"),
 	                         "ok 0 1 0 " ONE ",fuzznet:" TWO ",host.example:6280,1765756900,the%20office%2c%20up\n")
-	              && fzn_node_visited_find(&store, &hash, 5u, host, &got) && got.box[0] == 0xa2,
+	              && fzn_node_visited_find(&store, &hash, 5u, host, &got, NULL) && got.box[0] == 0xa2,
 	      "in again by another code, it is two machines, or the old one, or has no name");
 	CHECK(!strcmp(say(5u, FZN_VERB_SET, "visited " ONE), "ok\n") && strstr(say(5u, FZN_VERB_LIST, "visited"), ",-\n"),
 	      "a name could not be taken away");
@@ -226,16 +228,16 @@ int main(void)
 	/* FORGOTTEN, one and then all of this user's. */
 	c = code_of(0x11, 0xa1, "10.0.0.1", 930u);
 	CHECK(fzn_node_visited_keep(&store, &hash, 6u, &c, "login:bo", 1u), "a second user's was not kept");
-	CHECK(!strcmp(say(5u, FZN_VERB_REMOVE, "visited " ONE), "ok 1\n") && !fzn_node_visited_find(&store, &hash, 5u, host, &got)
+	CHECK(!strcmp(say(5u, FZN_VERB_REMOVE, "visited " ONE), "ok 1\n") && !fzn_node_visited_find(&store, &hash, 5u, host, &got, NULL)
 	              && !strncmp(say(5u, FZN_VERB_REMOVE, "visited " ONE), "error", 5u),
 	      "a machine forgotten is still known");
 	CHECK(!strcmp(say(5u, FZN_VERB_REMOVE, "visited all"), "ok 1\n") && !strcmp(say(5u, FZN_VERB_LIST, "visited"), "ok 0 0 0\n")
-	              && fzn_node_visited_find(&store, &hash, 6u, host, &got),
+	              && fzn_node_visited_find(&store, &hash, 6u, host, &got, NULL),
 	      "all forgotten left one, or took another user's");
 	for (i = 0; i < 16u; i++)
 		if (rows[i].used)
 			rows[i].len--;
-	CHECK(!fzn_node_visited_find(&store, &hash, 6u, host, &got), "a row cut short was read");
+	CHECK(!fzn_node_visited_find(&store, &hash, 6u, host, &got, NULL), "a row cut short was read");
 
 	printf("visited_test: %d checks, %d failure(s)\n", checks, failures);
 	for (i = 0; i < 16u; i++)

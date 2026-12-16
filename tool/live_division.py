@@ -10,7 +10,8 @@ by that root (sec 430, section 3).
     a  HOME's two machines, funk with two hosts, alex with one: three estates, each
        person a contact of HOME's
     b  funk, granted everything, comes to a machine from either of his hosts with no
-       password; alex, granted a look, looks and changes nothing
+       password; alex, granted a look, looks and changes nothing. The machine
+       started again, funk goes on with nothing typed (sec 1857)
     c  the second machine: what is granted at the first is nothing there until it
        is said there too, which HOME does from the first
     d  a note of funk's is at funk's hosts and at no machine's and not alex's --
@@ -36,7 +37,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 580.0
 WHO = ("m1", "m2", "f1", "f2", "a1", "x")
 
 
@@ -66,6 +67,11 @@ def main(argv):
 			if who in ("m1", "f1", "a1"):
 				command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 			started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+
+		def again(who):
+			started.pop(who).stop()
+			os.environ["FZN_MACHINE_ID"] = "division-" + who
+			started[who] = daemon(run, who + "-again", dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 
 		def until(what, test, within=90.0):
 			end = time.monotonic() + within
@@ -151,6 +157,24 @@ def main(argv):
 			if not at("a1", m1, LOOK).startswith("ok ok") or at("a1", m1, CHANGE).startswith("ok ok"):
 				raise failed("b: alex was answered %r and %r" % (at("a1", m1, LOOK), at("a1", m1, CHANGE)))
 			print("livecheck: b: funk does everything from either of his hosts, alex looks, no password given")
+
+			# STARTED AGAIN, M1 has forgotten everybody, and funk logs in nowhere: his
+			# key is all it took (sec 1857). A line that changes is not asked twice.
+			again("m1")
+			until("b: M1 never came back", lambda: ask(socks["m1"], "status").startswith("ok "), 20.0)
+			if not at("f1", m1, LOOK).startswith("ok ok"):
+				raise failed("b: M1 started again, funk was answered %r" % at("f1", m1, LOOK))
+			again("m1")
+			until("b: M1 never came back", lambda: ask(socks["m1"], "status").startswith("ok "), 20.0)
+			got = at("f1", m1, CHANGE)
+			if "may have been done" not in got or not at("f1", m1, CHANGE).startswith("ok ok"):
+				raise failed("b: a change asked over M1's start was %r, and then %r" % (got, at("f1", m1, CHANGE)))
+			does("f1", "remove visit " + m1)
+			if at("f1", m1, LOOK).startswith("ok"):
+				raise failed("b: funk left M1 and was taken back there by asking")
+			if not visits("f1", code):
+				raise failed("b: funk could not go back to M1 by a word")
+			print("livecheck: b: M1 started again twice, and funk goes on with nothing to type, until he leaves")
 
 			# M2 KNOWS THE LOGINS, the estate's, and has a door and grants of its own.
 			until("c: the logins never reached M2", lambda: f1 in ask(socks["m2"], "list login config"))

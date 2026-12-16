@@ -92616,7 +92616,8 @@ netcfgd's question answered. What it wants, in order:
    a machine;
 2. ~~a person's revocation told at once: the machines heard in up to 70 s, on their
    round with contacts;~~ built, sec 1856: 4 to 8 s;
-3. reaching such a machine without logging in by hand first, and again when that ends;
+3. reaching such a machine without logging in by hand the first time (~~and again
+   when that ends~~, sec 1857);
 4. one ladder -- look, use, manage -- where now each program names procedures;
 5. **taking one estate apart into two without losing anything**, which is the hard
    one: the machines' hosts hold a person's data today;
@@ -92689,3 +92690,31 @@ estate's records (sec 781), which would have to come too.
 
 **Tests:** `contact_devices_test`, a golden vector, `live_division` e within 30 s.
 Sabotage: two entries.
+
+## 1857. A visit by one's own key goes on by itself, 2026-12-16 {#visit-back}
+
+Status:  settled 2026-12-16
+Decides: visit-back
+
+A visit ends when nothing is asked for a quarter of an hour, after twelve hours, or
+when the machine starts again. Whoever came by a password is asked for it; whoever
+came by their own key (sec 1835) has nothing to be asked for, and every program of
+theirs failed with "log in again" until somebody did.
+
+**The next thing asked of such a machine goes in again first**, where this node's user
+was let in there by this node's key and is kept as having been (sec 1845). It waits
+3 s as any call does; one slower goes on, and the next ask finds it. Turned away
+or silent, that stands for a minute, so a window asking every few seconds does not
+knock every few seconds.
+
+- **A line that changes something is not asked twice.** Ended at the other end while
+  one was under way, it may have been done, and that is said, as before. `get`,
+  `list` and `status` are asked again.
+- **A machine left by a word is not gone back to** until somebody goes there by one, or
+  this node starts again.
+- **Only this node's own user**, whose key it is, and never over another way there.
+- *For the owner:* a contact put out is in again at their next ask while their login
+  stands, which `visitors_view` says as it puts them out.
+
+**Tests:** `tool/live_division.py` b: the machine started again twice, and left.
+Sabotage: two entries, by that alone.

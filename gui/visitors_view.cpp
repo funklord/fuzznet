@@ -619,7 +619,11 @@ bool fzn_visitors_view::put_out(int row)
 
 	if (fzn_rpc_visitor_out(&m_rpc->c, principal.toUtf8().constData()) != FZN_RPC_OK)
 		return fail();
-	m_status->setText(tr("%1 is out.").arg(named(principal)));
+	/* A CONTACT'S OWN KEY lets them in again at their next ask (sec 1857). */
+	m_status->setText(principal.startsWith(QStringLiteral("fuzznet:"))
+	                          ? tr("%1 is out, and comes in again when they next ask. Take their login away to keep them out.")
+	                                    .arg(named(principal))
+	                          : tr("%1 is out.").arg(named(principal)));
 	return refresh();
 }
 

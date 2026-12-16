@@ -31,9 +31,11 @@
 int fzn_node_visited_keep(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, uint32_t uid,
                           const fzn_visit_code_t *code, const char *principal, uint64_t now_s);
 
-/* THE CODE of a machine `uid` was let in at: 1 with it, 0 for one not known. */
+/* THE CODE of a machine `uid` was let in at, and as whom into `principal`, which may
+ * be NULL: 1 with them, 0 for one not known. */
 int fzn_node_visited_find(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, uint32_t uid,
-                          const uint8_t host[FZN_PUBKEY_LEN], fzn_visit_code_t *code);
+                          const uint8_t host[FZN_PUBKEY_LEN], fzn_visit_code_t *code,
+                          char principal[FZN_AUTH_PRINCIPAL_MAX + 1u]);
 
 /* The answer to `request`, one of the above and allowed, for `uid`; 0 for any
  * other. */

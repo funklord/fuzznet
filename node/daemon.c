@@ -32277,6 +32277,106 @@ static size_t visit_ask(visiting_t *v, const uint8_t *line, size_t len, char *re
 	return 0;
 }
 
+/* MACHINES THIS NODE'S USER LEFT by a word, since it started: not gone back to by
+ * itself (sec 1857). */
+static uint8_t (*visits_left)[FZN_PUBKEY_LEN];
+static size_t n_visits_left;
+
+static size_t visit_left_at(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_visits_left && memcmp(visits_left[i], host, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	return i;
+}
+
+static void visit_left(const uint8_t host[FZN_PUBKEY_LEN], int left)
+{
+	const size_t at = visit_left_at(host);
+	uint8_t (*more)[FZN_PUBKEY_LEN];
+
+	if (!left && at < n_visits_left)
+		memcpy(visits_left[at], visits_left[--n_visits_left], FZN_PUBKEY_LEN);
+	if (!left || at < n_visits_left)
+		return;
+	more = realloc(visits_left, (n_visits_left + 1u) * sizeof(*more));
+	if (!more)
+		return;
+	visits_left = more;
+	memcpy(visits_left[n_visits_left++], host, FZN_PUBKEY_LEN);
+}
+
+static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *reply, size_t cap);
+static void visit_step(visiting_t *v);
+
+/* BACK IN WHERE ONE'S OWN KEY LET ONE IN, sec 1857: a visit ends when nothing is
+ * asked, or the machine starts again, and one made with no password has nothing to
+ * ask its person for. The visit, or NULL: with `*why` NULL where this is no
+ * such machine, else the words. Waited for as any call is, 3 s; one not
+ * in by then goes on, and the next ask finds it. */
+static visiting_t *visit_back(const uint8_t host[FZN_PUBKEY_LEN], uint32_t uid, const char **why)
+{
+	char line[2u * FZN_PUBKEY_LEN + 5u], said[160], principal[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	const uint64_t until = boot_ms() + 3000u;
+	fzn_visit_code_t code;
+	visiting_t *v = NULL;
+	size_t i;
+
+	*why = NULL;
+	if (uid != (uint32_t)getuid() || visits_busy || visit_left_at(host) < n_visits_left
+	    || !fzn_node_visited_find(node_apply.store, contact_id->hash, uid, host, &code, principal)
+	    || strncmp(principal, "fuzznet:", 8u) != 0)
+		return NULL;
+	/* ONE OF THIS USER'S OWN, reached as such. */
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
+			return NULL;
+	/* ON THE WAY, or just turned away: what came of it is listed a minute. */
+	for (i = 0; i < n_visits && !v; i++)
+		if (visits[i]->uid == uid && visits[i]->visit.state != FZN_VISIT_IN
+		    && memcmp(visits[i]->visit.code.host, host, FZN_PUBKEY_LEN) == 0)
+			v = visits[i];
+	if (!v) {
+		hex_of(host, FZN_PUBKEY_LEN, line);
+		memcpy(line + 2u * FZN_PUBKEY_LEN, " key", 5u);
+		i = visit_add(uid, (const uint8_t *)line, strlen(line), said, sizeof(said));
+		if (i < 3u || memcmp(said, "ok ", 3u) != 0 || !n_visits) {
+			*why = "that visit is over, and there is no way back in from here now";
+			return NULL;
+		}
+		v = visits[n_visits - 1u];
+		say(FZN_ENTRY_INFO, "node/visit", "the visit at %.16s was over: going in again by this node's key", line);
+	}
+	visits_busy = 1;
+	while (visit_asking(v) && boot_ms() < until) {
+		if (answering) {
+			waiting_in_turn = 1;
+			(void)wait_answering(v->fd, 100u);
+			waiting_in_turn = 0;
+		} else {
+			struct pollfd p = { .fd = v->fd, .events = POLLIN, .revents = 0 };
+
+			(void)poll(&p, 1u, 100);
+		}
+		visit_step(v);
+	}
+	visits_busy = 0;
+	if (v->visit.state == FZN_VISIT_IN && !v->silent)
+		return v;
+	*why = visit_asking(v) ? "that visit is over, and this node is going in again: ask again"
+	       : v->silent     ? "the host did not answer"
+	                       : "that visit is over, and you are not let in there now";
+	return NULL;
+}
+
+/* A LINE THAT READS AND NO MORE, so asking it twice is asking it once. */
+static int visit_line_reads(const uint8_t *line, size_t len)
+{
+	return (len > 4u && !memcmp(line, "get ", 4u)) || (len > 5u && !memcmp(line, "list ", 5u))
+	       || (len == 6u && !memcmp(line, "status", 6u));
+}
+
 /* `rrpc NAME at HOST ARGS` for a host visited: 0 where `peer` has no visit there
  * (call_local_claimed). `line` is ARGS as they are; any other name is that
  * host's procedure, called in the visit as its own clients call it (sec 1840),
@@ -32287,14 +32387,23 @@ static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *p
 	static char got[FZN_VISIT_TEXT_ROOM + 1u];
 	static uint8_t line[FZN_VISIT_TEXT_ROOM];
 	const int plain = name_len == 4u && !memcmp(name, "line", 4u);
-	visiting_t *const v = visit_at(host, uid_of(peer));
+	visiting_t *v = visit_at(host, uid_of(peer));
 	const char *why = NULL;
 	size_t n = 0;
+	const uint64_t now = boot_ms();
 
-	if (!v)
-		return 0;
-	if (visits_busy)
+	if (v && visits_busy)
 		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
+	/* OVER BY THIS END'S CLOCK, so nothing is asked by it. */
+	if (v
+	    && (now - v->answered_ms >= (uint64_t)v->visit.idle_s * 1000u
+	        || now - v->entered_ms >= (uint64_t)v->visit.life_s * 1000u)
+	    && v->uid == (uint32_t)getuid() && !strncmp(v->principal, "fuzznet:", 8u)) {
+		visits_drop(v);
+		v = NULL;
+	}
+	if (!v && !(v = visit_back(host, uid_of(peer), &why)))
+		return why ? (size_t)snprintf(reply, cap, "error %s\n", why) : 0u;
 	if (!plain) {
 		static const char CALL[] = "rrpc ";
 
@@ -32310,6 +32419,17 @@ static size_t visit_call(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *p
 		args_len += n;
 	}
 	n = visit_ask(v, args, args_len, got, sizeof(got), &why);
+	/* ENDED AT THE OTHER END: a line that only reads is asked again once in. One
+	 * that changes something may have been done, and is not. */
+	if (!n && !visit_at(host, uid_of(peer)) && plain && visit_line_reads(args, args_len)) {
+		const char *back = NULL;
+
+		v = visit_back(host, uid_of(peer), &back);
+		if (v)
+			n = visit_ask(v, args, args_len, got, sizeof(got), &why);
+		else if (back)
+			why = back;
+	}
 	if (!n)
 		return (size_t)snprintf(reply, cap, "error %s\n", why);
 	if (plain)
@@ -32458,7 +32578,7 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 	if (!next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed add visit CODE|HOST PRINCIPAL PASSWORD\n");
 	if (unhex32(w, w_len, key)) {
-		if (!fzn_node_visited_find(node_apply.store, contact_id->hash, uid, key, &code))
+		if (!fzn_node_visited_find(node_apply.store, contact_id->hash, uid, key, &code, NULL))
 			return (size_t)snprintf(reply, cap, "error nobody logged in there from here: its code is needed\n");
 	} else if (!fzn_visit_code_parse((const char *)w, w_len, &code))
 		return (size_t)snprintf(reply, cap, "malformed that is no visit code: it opens with FZL1: and the other "
@@ -32515,6 +32635,8 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 	v->uid = uid;
 	v->entered_ms = v->answered_ms = boot_ms();
 	visits[n_visits++] = v;
+	if (uid == (uint32_t)getuid())
+		visit_left(code.host, 0);
 	visit_say(v, n, FZND_VISIT_HELLO_MS);
 	hex_of(code.host, FZN_PUBKEY_LEN, host);
 	return (size_t)snprintf(reply, cap, "ok %s\n", host);
@@ -32778,6 +32900,7 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 					i++;
 					continue;
 				}
+				visit_left(v->visit.code.host, 1);
 				visit_leave(v);
 				total++;
 			}

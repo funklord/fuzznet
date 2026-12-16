@@ -106,7 +106,8 @@ int fzn_node_visited_keep(const fzn_persist_ops_t *store, const fzn_hash_ops_t *
 }
 
 int fzn_node_visited_find(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, uint32_t uid,
-                          const uint8_t host[FZN_PUBKEY_LEN], fzn_visit_code_t *code)
+                          const uint8_t host[FZN_PUBKEY_LEN], fzn_visit_code_t *code,
+                          char principal[FZN_AUTH_PRINCIPAL_MAX + 1u])
 {
 	uint8_t subject[FZN_PUBKEY_LEN];
 	struct known k;
@@ -115,6 +116,8 @@ int fzn_node_visited_find(const fzn_persist_ops_t *store, const fzn_hash_ops_t *
 	    || k.uid != uid || memcmp(k.code.host, host, FZN_PUBKEY_LEN) != 0)
 		return 0;
 	*code = k.code;
+	if (principal)
+		memcpy(principal, k.principal, sizeof(k.principal));
 	return 1;
 }
 
