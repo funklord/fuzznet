@@ -1,4 +1,4 @@
-/* Vendored from situ's runtime/c/ at 90d35b5f, unmodified below this
+/* Vendored from situ's runtime/c/ at 1.03, unmodified below this
  * comment. `make schema SITU_DIR=...` re-copies both files and refuses on
  * drift, so this cannot quietly diverge.
  *
@@ -187,6 +187,11 @@ typedef struct situ_sealing {
 	uint32_t       text_len;
 	uint8_t       *tag;
 	uint32_t       tag_len;
+	/* The key itself, where the schema names one the caller holds --
+	 * `parameter u8 k[32] [secret]` with `key = k` -- at the width the
+	 * schema states; NULL where it names none (26.1512). */
+	const uint8_t *key;
+	uint32_t       key_len;
 } situ_sealing_t;
 
 typedef int (*situ_seal_fn)(void *ctx, const situ_sealing_t *sealing);
@@ -3253,6 +3258,76 @@ void situ_zeroize(void *buf, uint32_t len);
 
 /* Human-readable name for a code, for tests and diagnostics. Never NULL. */
 const char *situ_err_str(situ_err_t err);
+
+/* An arena the caller supplies and frees whole (26.1510, plan H of
+ * 26.1464): what an arena decode copies out of a message comes from it,
+ * so there is no individual free to get wrong and nothing outlives the
+ * arena by accident. Nothing here allocates; `base` is the caller's. */
+typedef struct situ_arena {
+	uint8_t  *base;
+	uint32_t  cap;
+	uint32_t  used;
+} situ_arena_t;
+
+static inline void situ_arena_init(situ_arena_t *arena, uint8_t *base, uint32_t cap)
+{
+	arena->base = base;
+	arena->cap  = base != NULL ? cap : 0u;
+	arena->used = 0u;
+}
+
+/* `n` bytes from `from`, copied into the arena: where they now are, or
+ * NULL where the arena has not that much room left -- and then nothing
+ * was taken. */
+static inline const uint8_t *situ_arena_copy(situ_arena_t *arena, const uint8_t *from, uint32_t n)
+{
+	uint8_t *to;
+
+	if (arena->base == NULL || n > arena->cap - arena->used) {
+		return NULL;
+	}
+	to = arena->base + arena->used;
+	for (uint32_t i = 0u; i < n; i++) {
+		to[i] = from[i];
+	}
+	arena->used += n;
+	return to;
+}
+
+/* Room for `count` items of `size` bytes, aligned to `align` (a power of
+ * two), taken from the arena: where it is, or NULL where the arena has not
+ * that much room left or the product does not fit -- and then nothing was
+ * taken. For the array an arena decode fills with a run's elements
+ * (26.1513). */
+static inline void *situ_arena_take(situ_arena_t *arena, uint32_t count, uint32_t size, uint32_t align)
+{
+	uint64_t at;
+	uint64_t total = (uint64_t)count * (uint64_t)size;
+
+	if (arena->base == NULL || align == 0u || (align & (align - 1u)) != 0u) {
+		return NULL;
+	}
+	at = ((uint64_t)(uintptr_t)(arena->base + arena->used) + (align - 1u))
+	     & ~(uint64_t)(align - 1u);
+	at -= (uint64_t)(uintptr_t)arena->base;
+	if (at > arena->cap || total > (uint64_t)arena->cap - at) {
+		return NULL;
+	}
+	arena->used = (uint32_t)(at + total);
+	return arena->base + at;
+}
+
+/* A run an arena decode copied: where it is in the arena, and how long. */
+typedef struct situ_arena_bytes {
+	const uint8_t *ptr;
+	uint32_t       len;
+} situ_arena_bytes_t;
+
+/* Everything copied so far given back at once. */
+static inline void situ_arena_reset(situ_arena_t *arena)
+{
+	arena->used = 0u;
+}
 
 #ifdef __cplusplus
 }

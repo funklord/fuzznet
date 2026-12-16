@@ -66,7 +66,7 @@ typedef struct fzn_node_ask {
  * sized by `node/asks.c`, which checks it fits: this header reaches
  * consumers -- a Qt one among them -- that install fuzznet's headers and not
  * situ's generated ones. */
-#define FZN_NODE_ASKS_DRIVE_WORDS (16u + FZN_NODE_ASKS_MAX * 10u)
+#define FZN_NODE_ASKS_DRIVE_WORDS (16u + FZN_NODE_ASKS_MAX * 11u)
 
 typedef struct fzn_node_asks {
 	/* ENTRIES, not `slots`: Qt defines `slots` as a macro, and this header
