@@ -126,7 +126,7 @@ static void test_a_first_machine_stolen(void)
 	int doubt = 0;
 
 	make(&m[0], NULL, 7u, 1u, 1u, 0);
-	make(&m[1], &m[0], 15u, 1u, 1u, 0);
+	make(&m[1], &m[0], 9u, 1u, 1u, 0);
 	make(&m[2], &m[1], 9u, 2u, 9u, 0);
 	CHECK(judged(m, 3u, &doubt) == 2 && !doubt, "what one device does at k 1 is not done");
 	make(&m[3], &m[0], 6u, 1u, 2u, 0);
@@ -136,6 +136,22 @@ static void test_a_first_machine_stolen(void)
 	              && judged(m, 4u, &doubt) == 3 && !doubt && !fzn_trusted_set_member(&m[3].r, who[0].pub)
 	              && !fzn_trusted_set_member(&m[3].r, who[3].pub),
 	      "two against one leave the first machine in, or what it brought");
+}
+
+/* AN OLD LAPTOP TAKEN OUT, which had let a device in with nobody hearing of it: that is
+ * no fight, whichever is heard first, and the laptop is out. */
+static void test_an_ordinary_day(void)
+{
+	static made_t m[4];
+	int doubt = 0;
+
+	make(&m[0], NULL, 3u, 1u, 1u, 0);
+	/* Its round the later, so that only being taken out can settle it. */
+	make(&m[1], &m[0], 7u, 1u, 2u, 1u);
+	make(&m[2], &m[0], 1u, 1u, 1u, 0);
+	CHECK(judged(m, 3u, &doubt) == 2 && !doubt, "taking out a device that had done something is a fight, or is undone by it");
+	make(&m[3], &m[0], 2u, 1u, 2u, 0);
+	CHECK(judged(m, 4u, &doubt) == 0 && doubt, "two that put each other out are no fight");
 }
 
 /* LET STAND, by the host's word: no more signatures on another go back on it. */
@@ -283,6 +299,7 @@ int main(int argc, char **argv)
 		CHECK(seat.install(seat.ctx, seed, who[i].pub), "a key could not be made");
 	}
 	test_a_first_machine_stolen();
+	test_an_ordinary_day();
 	test_what_is_settled_stays();
 	test_signatures_gathered();
 	test_strangers_count_for_nothing();

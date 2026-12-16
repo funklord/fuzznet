@@ -92999,6 +92999,30 @@ three questions at its end with it. Built so far: sec 1863, which nothing runnin
 - **A host** belongs to one person or one estate, and shows the signed record that says
   so. **A client** belongs to one host.
 
+### The main case comes first
+
+The holder, 2026-12-16: "we need to foremost cater for the main use cases where a root is
+never lost and users add and remove hosts haphazardly from a small to medium sized
+fuzznet. We cannot make too many problems for the main use case to cover for a series of
+serious mistake on the part of the user." **So this wins over every line below it.**
+Somebody who never loses a root meets no new question, no new wait and no new word, and
+each protection is measured against a week of theirs before it ships:
+
+| | what they meet |
+|---|---|
+| let a device in | the code, as today; on the same screen *my own* or *phone or shared*, filled in |
+| take one out, old, gone or sold | one tap, at once; nothing to wait for or to answer |
+| two changes made apart | nothing: one goes and the other is offered again by itself (sec 1863) |
+| a spare | one line on the notice a missing backup has (sec 1761), dismissed for good |
+| k, the secret, dormancy | nothing, until they look for more protection |
+
+- **Nothing waits but what gives power to somebody new**, and that only where another
+  trusted device is there to object. A host let in with no rights waits for nothing.
+- **Letting hosts in and out is never counted towards a halt**, however many in a day: a
+  halt comes of two trusted devices putting each other out, or of a person's button.
+  Counting (sec 1859) is for the estate that turns it on.
+- **No device goes dormant** unless asked to: a laptop in a drawer is an ordinary laptop.
+
 ### Who is trusted
 
 - Any number of members. **k begins at 1 and goes up when the person chooses** (the
@@ -93025,8 +93049,8 @@ given. A client does what its list says.
   some days unless that device, unlocked, objects.
 - **Acts that give power** -- the sets, the rules, letting a host in, publishing software --
   are told to all and to their person always, and take effect 30 s later.
-- **Doubt is silence:** too many such acts in a day, two members against each other, or
-  a person's button. The same as a fault to whoever looks. Not ended by time: k, the
+- **Doubt is silence:** two members against each other, or a person's button; too many
+  such acts in a day only where that is turned on. The same as a fault to whoever looks. Not ended by time: k, the
   secret or the spare, sec 1859's lift.
 - *(new)* **A halt is of one set.** A person's halts their hosts, and in every estate
   that person alone is refused; a theft at home does not stop work. An estate's
@@ -93089,8 +93113,9 @@ next part of this step.
   signed by k of the members of that one. Ids leave the signatures out, so they are
   gathered one by one, hours apart.
 - **Where two follow one record** and one leaves out somebody who signed the other, they
-  are at odds: the one signed by most goes, and as many on each side is a fight, the
-  set staying where it was. Otherwise the later round goes, then the lower id.
+  are at odds: the one signed by most goes; with as many, the one that leaves the
+  other's signer out. Two that leave each other's out are a fight, the set staying where
+  it was. Otherwise the later round goes, then the lower id.
 - **What a host let stand some days is settled** and not gone back on.
 
 **Rejected:** today's adds and removals, each signed by one root and settled in rounds
@@ -93104,9 +93129,9 @@ one answer signed by all the others:
 
 | trusted | stolen | k = 1 | a majority |
 |---|---|---|---|
-| 2 | 1 | a fight, always | no answer |
+| 2 | 1 | kept 11, a fight 7 | no answer |
 | 3 | 1 | kept, always | kept, always |
-| 4 | 2 | kept 176, a fight 88 | no answer |
+| 4 | 2 | kept 200, a fight 64 | no answer |
 | 5 | 2 | kept, always | kept, always |
 
 - **Counting signatures in a fight gives k = 1 what a majority was for.** Sec 1859 had
@@ -93121,7 +93146,10 @@ one answer signed by all the others:
   put today's set in doubt, all three take it. Settled, neither. *Open:* a host off for
   longer than the settling, or new, has nothing settled and must be told by one it
   trusts. A device that leaves in good order should erase its key.
-- **Two honest changes made apart** never fight, unless one puts the other's device out.
+- **Two honest changes made apart never fight**, but for two people's worth of haste: each
+  device taking the other out. As first built, an old laptop taken out that had made a
+  change of its own offline was a fight; the holder's word on the main case found it,
+  and the rule that mended it keeps more thefts as well.
 
 ### k, up by choice and down by offer
 
@@ -93134,7 +93162,7 @@ locked out**, so it is offered before a device is taken out, never after.
 
 `trusted_set_test`, with real keys, judges 3000 cases as the model does, each in two
 orders (`make model`); every byte of a record changed, and every length cut. Sabotage:
-nine entries.
+ten entries.
 
 ### Next in this step
 

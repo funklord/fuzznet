@@ -11,8 +11,10 @@
  * from each record to the change that follows it. Where several do,
  *
  *   - two are AT ODDS when one leaves out a member who signed the other;
- *   - where any are, the one signed by most goes, and two at odds with as many are a
- *     FIGHT: the set stays where it was, in doubt, until somebody else signs;
+ *   - where any are, the one signed by most goes, and of two with as many the one that
+ *     leaves the other's signer out: a device taken out that had made a change nobody
+ *     had heard is an ordinary day. Two that leave EACH OTHER's out are a FIGHT: the set
+ *     stays where it was, in doubt, until somebody else signs;
  *   - where none are, the later round goes, then the lower id. Who signed another
  *     offers it again on top.
  *

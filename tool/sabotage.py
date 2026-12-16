@@ -9432,6 +9432,13 @@ SABOTAGES = [
 		"a set is left with every device needed, and the next one lost locks its person out; trusted_set_test -- sec 1863",
 	),
 	(
+		"trusted-ordinary-day-a-fight",
+		"chain/trusted_set.c",
+		"\t\tif (any_at_odds(records, count, now, least, 1)) {\n",
+		"\t\tif (any_at_odds(records, count, now, least, 0)) {\n",
+		"an old laptop taken out, which had made a change nobody heard of, leaves its person in doubt; trusted_set_test -- sec 1863",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

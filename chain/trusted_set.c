@@ -250,20 +250,37 @@ static int follows(const fzn_trusted_set_record_t *c, const fzn_trusted_set_reco
 	return !c->founding && memcmp(c->follows, now->id, sizeof(now->id)) == 0 && signed_by(c, now) >= least;
 }
 
-/* WHETHER ANY TWO that may follow `now` are at odds. */
-static int any_at_odds(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now, size_t least)
+/* WHETHER `c` GIVES WAY to one signed by as many: it leaves out a signer of `c`, and
+ * `c` none of its. */
+static int gives_way(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now, size_t least,
+                     const fzn_trusted_set_record_t *c)
 {
-	size_t i, j;
+	size_t i;
+
+	for (i = 0; i < count; i++)
+		if (&records[i] != c && follows(&records[i], now, least) && leaves_out(&records[i], c, now)
+		    && !leaves_out(c, &records[i], now))
+			return 1;
+	return 0;
+}
+
+/* WHETHER ANY TWO that may follow `now` are at odds, those that give way left aside
+ * where `standing`; none standing at all is a ring, and as bad. */
+static int any_at_odds(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now, size_t least,
+                       int standing)
+{
+	size_t i, j, n = 0;
 
 	for (i = 0; i < count; i++) {
-		if (!follows(&records[i], now, least))
+		if (!follows(&records[i], now, least) || (standing && gives_way(records, count, now, least, &records[i])))
 			continue;
+		n++;
 		for (j = i + 1u; j < count; j++)
-			if (follows(&records[j], now, least)
+			if (follows(&records[j], now, least) && !(standing && gives_way(records, count, now, least, &records[j]))
 			    && (leaves_out(&records[i], &records[j], now) || leaves_out(&records[j], &records[i], now)))
 				return 1;
 	}
-	return 0;
+	return n == 0u && standing;
 }
 
 static const fzn_trusted_set_record_t *next_of(const fzn_trusted_set_record_t *records, size_t count,
@@ -271,15 +288,17 @@ static const fzn_trusted_set_record_t *next_of(const fzn_trusted_set_record_t *r
 {
 	const fzn_trusted_set_record_t *best = NULL;
 	size_t i, least = now->k;
+	int odds;
 
 	for (i = 0; i < count; i++)
 		if (records[i].settled && follows(&records[i], now, least))
 			return &records[i];
-	if (any_at_odds(records, count, now, least)) {
+	odds = any_at_odds(records, count, now, least, 0);
+	if (odds) {
 		for (i = 0; i < count; i++)
 			if (follows(&records[i], now, least))
 				least = signed_by(&records[i], now);
-		if (any_at_odds(records, count, now, least)) {
+		if (any_at_odds(records, count, now, least, 1)) {
 			*in_doubt = 1;
 			return NULL;
 		}
@@ -287,7 +306,7 @@ static const fzn_trusted_set_record_t *next_of(const fzn_trusted_set_record_t *r
 	for (i = 0; i < count; i++) {
 		const fzn_trusted_set_record_t *const c = &records[i];
 
-		if (follows(c, now, least)
+		if (follows(c, now, least) && !(odds && gives_way(records, count, now, least, c))
 		    && (!best || c->round > best->round
 		        || (c->round == best->round && memcmp(c->id, best->id, sizeof(c->id)) < 0)))
 			best = c;

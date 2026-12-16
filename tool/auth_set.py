@@ -14,8 +14,10 @@ THE JUDGE, from the records held and never from the order they came in: begin at
 founding and go from a record to the change that follows it. Where several do:
 
   - TWO ARE AT ODDS when one leaves out somebody who signed the other.
-  - Where any are, the one signed by most goes; two at odds with as many is a FIGHT, and
-    the set stays where it was, in doubt.
+  - Where any are, the one signed by most goes. With as many, the one that leaves the
+    other's signer out goes: a device taken out that had made a change of its own
+    unheard is an ordinary day. Two that leave EACH OTHER's out are a FIGHT, and the set
+    stays where it was, in doubt.
   - Where none are, the later round goes, then the lower id; whoever signed another
     offers it again on top.
 
@@ -47,8 +49,12 @@ class Change:
 		self.signers, self.round, self.order = frozenset(signers), round_, order
 
 
+def leaves_out(a, b):
+	return bool(b.signers - a.members)
+
+
 def at_odds(a, b):
-	return bool(b.signers - a.members or a.signers - b.members)
+	return leaves_out(a, b) or leaves_out(b, a)
 
 
 def judge(members, k, changes):
@@ -63,8 +69,9 @@ def judge(members, k, changes):
 		able = [(i, Change(c.parent, c.members, c.k, c.signers & now, c.round, c.order), n) for i, c, n in able]
 		if any(at_odds(a[1], b[1]) for a, b in itertools.combinations(able, 2)):
 			most = max(n for _, _, n in able)
-			able = [x for x in able if x[2] == most]
-			if any(at_odds(a[1], b[1]) for a, b in itertools.combinations(able, 2)):
+			top = [x for x in able if x[2] == most]
+			able = [x for x in top if not any(leaves_out(y[1], x[1]) and not leaves_out(x[1], y[1]) for y in top)]
+			if not able or any(at_odds(a[1], b[1]) for a, b in itertools.combinations(able, 2)):
 				return at, True
 		i, c, _ = min(able, key=lambda x: (-x[1].round, x[1].order))
 		at, now, need = i, c.members, c.k
@@ -218,8 +225,8 @@ def moved(t):
 		out.append("set: old keys rewrite what was let stand")
 	if t["long after"][(3, False)] != "taken":
 		out.append("set: the control for old keys no longer fails")
-	if t["honest"][("lets one in", "lets one in")] == "a fight":
-		out.append("set: two honest additions fight")
+	if [p for p, r in t["honest"].items() if r == "a fight"] != [("takes out the other", "takes out the other")]:
+		out.append("set: an ordinary day is a fight: %r" % t["honest"])
 	return out
 
 
