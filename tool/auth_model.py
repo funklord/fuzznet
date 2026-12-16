@@ -41,6 +41,9 @@ by hand on each device reached -- all, some or none, as it is not always
 possible -- a local override stronger than a signed removal; the share of
 devices left held, and whether they disagree meanwhile.
 
+A sixth, the DIVISION into users, hosts, machines and estates (sec 1819), is
+`tool/auth_division.py`, its tables printed and pinned with these.
+
 A third, COLLATERAL: every add tree over the roots, each root removed in
 turn with its acts kept to its head or none kept; counted, the other roots
 that fall with it. Symmetric roots would lose none.
@@ -58,6 +61,10 @@ moves today's numbers is seen.
 import argparse
 import itertools
 import sys
+
+sys.dont_write_bytecode = True
+
+import auth_division  # noqa: E402
 
 
 class Estate:
@@ -501,6 +508,8 @@ def main(argv):
 		manual[v] = row
 		print("%-16s %-10s %s" % (v, signed, " ".join("%7.2f%s" % (row[c][0], "!" if row[c][1] else " ")
 		                                               for c, _ in MANUAL_REACH)))
+	division = auth_division.tables()
+	auth_division.show(division)
 	broken = set(results["current"]["violations"])
 	ok = all((name in broken) == want for name, want in EXPECT_CURRENT.items())
 	ok = ok and all((theft[v].get("kept", 0) > 0) == want for v, want in EXPECT_THEFT_KEPT.items())
@@ -508,6 +517,9 @@ def main(argv):
 	ok = ok and all(manual[v][c][0] == want for (v, c), want in EXPECT_MANUAL.items())
 	today = collateral_evaluate("current", 5)
 	ok = ok and all(today[name] == want for name, want in EXPECT_COLLATERAL.items())
+	for line in auth_division.moved(division):
+		print("auth_model: division moved: " + line)
+		ok = False
 	if a.machines == 3 and a.depth == 3 and not ok:
 		print("auth_model: results moved from the pinned %r, %r" % (EXPECT_CURRENT, EXPECT_THEFT_KEPT))
 		return 1

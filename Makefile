@@ -2175,6 +2175,7 @@ MONO_HDRS  := chain/sign_monocypher.h session/hash_monocypher.h \
 # tree had the submodule is not a fact about what THEY can build.
 HDRS       += $(MONO_HDRS)
 MONO_TSRC  := chain/test/sign_monocypher_test.c \
+              chain/test/division_test.c \
               session/test/hash_monocypher_test.c \
               session/test/aead_monocypher_test.c \
               session/test/agree_monocypher_test.c \
@@ -2227,6 +2228,8 @@ MONO_ABS      := $(abspath $(MONOCYPHER_DIR))
 MONO_CONSUMER := -DFZN_CONSUMER_MONOCYPHER -I$(MONO_ABS)/src -I$(MONO_ABS)/src/optional \
                  $(MONO_ABS)/src/monocypher.c $(MONO_ABS)/src/optional/monocypher-ed25519.c
 MONO_BIN   := $(BUILD_DIR)/chain/test/sign_monocypher_test
+# The division of sec 1819 as a skeleton, sec 1854: nothing running uses it.
+MONO_DIVN  := $(BUILD_DIR)/chain/test/division_test
 MONO_HASH  := $(BUILD_DIR)/session/test/hash_monocypher_test
 MONO_AEAD  := $(BUILD_DIR)/session/test/aead_monocypher_test
 MONO_AGREE := $(BUILD_DIR)/session/test/agree_monocypher_test
@@ -2268,7 +2271,7 @@ SRCS       += $(DAEMON_SRCS)
 HDRS       += $(if $(and $(CLI_ON),$(SPOOL_FILE_ON)),node/daemon.h)
 OBJS       += $(MONO_OBJS)
 TEST_OBJS  += $(MONO_TOBJ)
-TEST_BINS  += $(MONO_BIN) $(MONO_HASH) $(MONO_AEAD) $(MONO_AGREE) $(MONO_GOLD) \
+TEST_BINS  += $(MONO_BIN) $(MONO_DIVN) $(MONO_HASH) $(MONO_AEAD) $(MONO_AGREE) $(MONO_GOLD) \
               $(MONO_KAT) $(MONO_RKAT) $(MONO_BKAT) $(MONO_HKAT) \
               $(MONO_NREM) $(MONO_NPROV) $(MONO_NPAIR) $(MONO_NADM) $(MONO_NAUTH) $(MONO_NVIS) \
               $(BUILD_DIR)/device/test/device_test
@@ -2315,6 +2318,16 @@ $(BUILD_DIR)/monocypher-ed25519.o: $(MONOCYPHER_DIR)/src/optional/monocypher-ed2
 # Each names its own objects rather than linking $(MONO_OBJS) wholesale.
 # Linking both bindings into both binaries would work and would hide which
 # one each test actually exercises, which is the thing these tests are for.
+$(MONO_DIVN): $(BUILD_DIR)/chain/test/division_test.o $(BUILD_DIR)/session/hash_monocypher.o \
+             $(BUILD_DIR)/chain/sign_monocypher.o $(BUILD_DIR)/monocypher-ed25519.o $(BUILD_DIR)/monocypher.o \
+             $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/wire/generated/situ.o \
+             $(BUILD_DIR)/chain/revocation.o $(BUILD_DIR)/wire/generated/revocation_record.o \
+             $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+             $(BUILD_DIR)/chain/manifest.o $(BUILD_DIR)/wire/generated/manifest_record.o \
+             $(BUILD_DIR)/constant_time/constant_time.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 $(MONO_BIN): $(BUILD_DIR)/chain/test/sign_monocypher_test.o \
              $(BUILD_DIR)/chain/sign_monocypher.o $(BUILD_DIR)/monocypher-ed25519.o $(BUILD_DIR)/monocypher.o \
              $(BUILD_DIR)/chain/chain.o $(BUILD_DIR)/wire/generated/hop_record.o $(BUILD_DIR)/wire/generated/chain_wire.o $(BUILD_DIR)/wire/generated/situ.o \
@@ -7886,8 +7899,12 @@ check: style cites model test installcheck device-check ctcheck sancheck arrange
 
 # THE TRUST RULES' MODEL, variant against variant (sec 1829): today's
 # results pinned, so a change that moves them is seen. About a second.
-model:
+model: $(MONO_DIVN)
 	timeout 120 python3 tool/auth_model.py
+ifneq ($(MONO_DIVN),)
+	@# AND THE DIVISION'S JUDGE, sec 1854: each of its cases made of real records.
+	python3 tool/auth_division.py --cases | timeout 120 $(MONO_DIVN) -
+endif
 
 # EVERY `sec N` THE TREE CITES NAMES A SECTION, in project.md or
 # doc/journal.md (sec 1403): the checker's own cases first, so a checker
@@ -9209,6 +9226,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# ONE OF THIS USER'S MACHINES CONFIGURED FROM ANOTHER, sec 1834.
 	@timeout 300 python3 tool/live_at.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_visit.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 600 python3 tool/live_division.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# STORE ALARMS raised and cleared by their checks, sec 1817.
 	@timeout 220 python3 tool/live_alarms.py $(BUILD_DIR)/faults/fuzznetd
 	@# EVERY ALARM CHECK ON AND OFF through its refusal point, sec 1823.

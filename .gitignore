@@ -209,6 +209,7 @@
 /chain/test/hop_kat_test
 /session/test/agree_monocypher_test
 /chain/test/sign_monocypher_test
+/chain/test/division_test
 /session/test/hash_monocypher_test
 /frame/test/freshness_test
 /chunk/test/reassembly_test

@@ -92504,6 +92504,147 @@ empty, though the node has looked in `Takeout/Keep` since sec 985.
 **Tests:** `notes_test` (1073), `notebook_view_test` (1314), `tool/live_node_cli.py` l.
 Sabotage: four entries.
 
+## 1854. Users, hosts, machines and estates, evaluated, 2026-12-16 {#division-evaluated}
+
+Status:  open
+Decides: division-shape
+
+Sec 1819's proposal put to sec 1829's instrument, as the holder asked ("test it
+there too?"): the rules as variants beside today's (`tool/auth_division.py`, run by
+`make model`); a judge made of real signed records (`chain/test/division_test.c`),
+agreeing with the model on each of 3072 cases; and as much of it as today's daemons
+do already, on six of them (`tool/live_division.py`). No running code was changed
+for it. **The change itself stays the holder's to decide; what follows is what it
+would rest on.**
+
+### netcfgd's fault is in the rule, and any rule short of a signed owner keeps it
+
+A request says which key signed it, and may say for whom. Over every person, host
+and lie (20 requests):
+
+| decided by | let more than granted | honest, let less |
+|---|---|---|
+| being a member (today, with netcfgd's `remote { root = true }`) | 8 | 0 |
+| the user the request names | 6 | 0 |
+| a list of hosts kept by hand on each machine | 4, each a host not yet listed | 0 |
+| the owner a signed record names | 0 | 0 |
+
+So a stopgap that judges by a claimed name is little better than none, and a list
+must refuse what it does not know, not take it for a machine.
+
+### It needs no new format
+
+Three kinds of one-hop chain, by `fzn_chain_verify` and the revocation store as they
+are: the estate's root says *this host is a machine of mine*; a person's root says
+*this host is mine*; the estate's root grants a person's root a level. 179 bytes
+each. Four things the skeleton settled:
+
+- **The kind is in the record, never read off who signed it.** One person with one
+  estate has one root for both, and every host of theirs would otherwise be both.
+  With one root they manage, and no grant is written: today's case costs nothing.
+- **A host shows the record that says whose it is; nobody looks it up.** A record
+  can be signed for any key by anyone. Looked up, alex signing "this host is mine"
+  moves 3 to 6 of 6 hosts not alex's, and refusing a host with two owners lets
+  alex shut out every machine. Shown by the host, none.
+- **The estate must be able to refuse one host of a person's** by itself: their own
+  word may come late or never.
+- **A machine's host is a peer, not an administrator.** With machines managing each
+  other, as now, one machine's root is everybody's; as peers, it is its own.
+
+### What it buys, and what it does not
+
+The most one theft may then do at another machine:
+
+| stolen | today | the division |
+|---|---|---|
+| a guest's account (granted look) | manage | look |
+| the everyday account of somebody granted manage | manage | manage |
+| one app on that person's phone | manage | manage |
+| the root of a laptop that person has an account on | manage | manage |
+| the root of a machine nobody granted manage uses | manage | nothing |
+
+**The second to fourth rows are the case for a superuser apart**, and the model
+bears out what netcfgd relays of the holder's view:
+
+| funk's everyday account infected, and | reaches |
+|---|---|
+| it is admin, as today | manage |
+| it elevates when needed | manage |
+| it goes to another account by `su` | manage |
+| the superuser logs in apart, on that laptop | look; manage if the laptop's root falls |
+| the superuser is on another device | look, the laptop's root included |
+
+**A person with no host of their own** must not go as the machine (bea, granted use,
+manages). A machine may vouch for who is asking, but **only for people with an
+account on it**: vouching for anybody, one laptop's root is everybody. Where somebody
+granted manage has an account there, its root has their key whatever the rule.
+
+**Who may grant:** somebody managing one machine may grant on that machine and no
+further: granting anywhere, 84 of 144 short sequences reach a machine never given.
+When a granter goes, what they granted falls or stands: falling, an honest bea
+loses with them; standing, a way back in is left. It is sec 1829's third result
+over again, and the answer should be the same one.
+
+**A person's own key has the two-roots problem of sec 1829, once a person.** A phone
+stolen with the key on it, or with a key of two, loses the identity: the estate can
+end it, and they come back as somebody new. Kept in a drawer, or two devices and a
+drawer, they revoke and go on. Whatever is decided there serves both.
+
+### Two ways to it, and one is nearly here
+
+**One estate is one person in this code, and it goes deeper than grants.** Every
+host of an estate holds all of a person's notes, messages and contacts: a second
+person's host, joined to it, reads them (`live_division` d). 21 of the 36
+estate-wide settings are a person's, 14 the machines', one (`retention/`) both.
+
+| a note of funk's | alex reads it | a NAS's root reads it | outlives funk's devices |
+|---|---|---|---|
+| one estate (today) | yes | yes | yes |
+| A. machines an estate of their own, people contacts of it | no | no | no |
+| B. users inside one estate, machines keeping all | no | yes | yes |
+| B. the same, sealed to its owner | no | no | yes |
+
+**A runs today.** It is sec 430's third part, the holder's of 2026-10-01: "a contact
+configures netcfgd" is "a capability its owner grants to a key outside the estate".
+Six daemons, three estates, and in every step what the division asks: funk does
+everything at a machine from either of his hosts, with no password; alex looks and
+changes nothing; funk takes a phone back and both machines turn it away with
+nothing done at them; a program hears who it is by `fzn_daemon_visiting()`, which is
+netcfgd's question answered. What it wants, in order:
+
+1. a grant said once for the estate's machines: it is said at each, four acts more
+   a machine;
+2. a person's revocation told at once: the machines heard in up to 70 s, on their
+   round with contacts;
+3. reaching such a machine without logging in by hand first, and again when that ends;
+4. one ladder -- look, use, manage -- where now each program names procedures;
+5. **taking one estate apart into two without losing anything**, which is the hard
+   one: the machines' hosts hold a person's data today;
+6. a person's copies on a machine that is always on: an account of theirs there is a
+   host and keeps all; sealed, at a machine's own host, is new.
+
+**B is a new identity in every stream**: who a record is for, beside who wrote it,
+in the journal, the buckets, 22 settings and every "this node's own user"; and ends
+where A ends, plus the sealed copies. *Not found:* anything people need that B gives
+and A cannot, but for one thing to learn rather than two estates.
+
+**Proposed:** A, its six steps each useful alone, the first four changing nothing for
+anybody with one estate. The rules above hold for either.
+
+### For the holder to decide
+
+1. **A or B**, or neither.
+2. **Machines as peers** and no longer each other's administrators: it is what keeps
+   one machine's fall its own, and `ncfg --at` run as root would stop working.
+3. **A superuser apart** as the way shown to people, against an everyday account
+   granted manage, which stays possible and is what a household would do.
+
+**Not modelled:** more than one thief, how a person is known apart from their key,
+groups, time (a revocation in flight was measured, not modelled), and what 1 to 6
+cost to build.
+
+**Seen on the way**, and mended: sec 1855.
+
 ## 1855. A contact's device marked lost was let in, 2026-12-16 {#contact-lost}
 
 Status:  settled 2026-12-16
