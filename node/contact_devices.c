@@ -582,6 +582,35 @@ int fzn_contact_revoked_query_step(fzn_contact_revoked_querying_t *q, const uint
 	return 1;
 }
 
+int fzn_contact_devices_news(uint8_t *request, size_t cap)
+{
+	uint32_t wrote = 0;
+
+	return request && cap >= FZN_CONTACT_DEVICES_NEWS_LEN
+	       && fzn_contact_devices_wire_fzn_contact_devices_news_build(request, FZN_CONTACT_DEVICES_NEWS_LEN, FZN_CMD_CONTACTS,
+	                                                                  FZN_CONTACT_DEVICES_NEWS, &wrote)
+	                  == SITU_OK
+	       && wrote == FZN_CONTACT_DEVICES_NEWS_LEN;
+}
+
+size_t fzn_contact_devices_news_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap)
+{
+	uint32_t wrote = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!request || !reply || request_len != FZN_CONTACT_DEVICES_NEWS_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_news_view(&m, 0u, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_news_validate(v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_taken_build(reply, (uint32_t)reply_cap, FZN_CMD_CONTACTS,
+	                                                                FZN_CONTACT_DEVICES_TAKEN, 1u, &wrote)
+	               != SITU_OK)
+		return 0;
+	return wrote;
+}
+
 size_t fzn_contact_revoked_answer(const uint8_t *request, size_t request_len,
                                   int (*record_at)(void *ctx, size_t i,
                                                    uint8_t out[FZN_REVOCATION_LEN]),

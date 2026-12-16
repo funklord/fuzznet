@@ -9341,6 +9341,20 @@ SABOTAGES = [
 		"a device marked lost is let in by the login its own key names; live_division only -- sec 1855",
 	),
 	(
+		"contact-news-untold",
+		"node/daemon.c",
+		"\tif (is == told)\n\t\treturn;\n\t/* AS FOUND AT START",
+		"\tif (1)\n\t\treturn;\n\t/* AS FOUND AT START",
+		"a stolen device is its owner's to every contact for a minute more; live_division only -- sec 1856",
+	),
+	(
+		"contact-news-any-length",
+		"node/contact_devices.c",
+		"request_len != FZN_CONTACT_DEVICES_NEWS_LEN)\n\t\treturn 0;\n",
+		"request_len < 1u)\n\t\treturn 0;\n",
+		"whatever a contact sends starts an exchange -- sec 1856",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",

@@ -239,6 +239,44 @@ situ_err_t fzn_contact_devices_wire_fzn_contact_devices_query_validate(situ_view
 	return fzn_contact_devices_wire_fzn_contact_devices_query_check(view, NULL);
 }
 
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_news_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_NEWS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_news.version [must_eq = 11] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_news_version_get(view) != 11) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_NEWS_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_news.type [must_eq = 72] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_news_type_get(view) != 72) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_NEWS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_news_validate(situ_view_t view)
+{
+	return fzn_contact_devices_wire_fzn_contact_devices_news_check(view, NULL);
+}
+
 situ_err_t fzn_contact_devices_wire_fzn_contact_devices_listed_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller

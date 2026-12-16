@@ -54,6 +54,13 @@ struct fzn_contact_devices_query {
 	u8   whose [max = 1];                   // 0 this estate's hosts, 1 kept
 }
 
+// NEWS, sec 1856: the sender's estate took a device back, so its contact asks
+// now and not at its next round. Answered as an offer is, TAKEN.
+struct fzn_contact_devices_news {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 72];
+}
+
 // LIST: as many entries as fit, each after its length.
 struct fzn_contact_devices_list {
 	u8   version [must_eq = 11];

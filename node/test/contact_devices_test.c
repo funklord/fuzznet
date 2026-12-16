@@ -1687,8 +1687,29 @@ static void test_the_suite_can_tell_pass_from_fail(void)
 	checks -= 1;
 }
 
+
+/* ASK ME NOW, sec 1856: two bytes said and answered as an offer taken is, and
+ * nothing else taken for it. */
+static void test_news(void)
+{
+	uint8_t news[FZN_CONTACT_DEVICES_NEWS_LEN], reply[8], longer[FZN_CONTACT_DEVICES_NEWS_LEN + 1u] = { 0 };
+	size_t n;
+
+	CHECK(!fzn_contact_devices_news(news, 1u) && fzn_contact_devices_news(news, sizeof(news)), "news could not be said");
+	n = fzn_contact_devices_news_answer(news, sizeof(news), reply, sizeof(reply));
+	CHECK(n != 0u && fzn_contact_devices_offer_reply(reply, n), "news is not answered, or not as an offer taken");
+	memcpy(longer, news, sizeof(news));
+	CHECK(!fzn_contact_devices_news_answer(longer, sizeof(longer), reply, sizeof(reply))
+	              && !fzn_contact_devices_news_answer(news, 1u, reply, sizeof(reply))
+	              && !fzn_contact_devices_news_answer(news, sizeof(news), reply, 1u),
+	      "news of another length is taken, or an answer written past its room");
+	longer[1] = (uint8_t)FZN_CONTACT_DEVICES_QUERY;
+	CHECK(!fzn_contact_devices_news_answer(longer, sizeof(news), reply, sizeof(reply)), "a query is taken for news");
+}
+
 int main(void)
 {
+	test_news();
 	memset(owner, 0x11, sizeof(owner));
 	memset(phone, 0x22, sizeof(phone));
 	memset(other, 0x33, sizeof(other));

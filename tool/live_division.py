@@ -15,8 +15,8 @@ by that root (sec 430, section 3).
        is said there too, which HOME does from the first
     d  a note of funk's is at funk's hosts and at no machine's and not alex's --
        where in ONE estate, as today, a second person's host reads it
-    e  funk revokes a host of his own, and the machines turn it away, HOME doing
-       nothing; the other goes on
+    e  funk revokes a host of his own, and the machines turn it away within 30 s
+       (sec 1856), HOME doing nothing; the other goes on
     f  a machine refuses a host of funk's marked lost at it, funk saying nothing,
        and takes it again once found
 
@@ -181,7 +181,7 @@ def main(argv):
 			act("a host of one's own taken back", "f1", "revoke peer " + f2)
 			for who, host, c in (("m1", m1, code), ("m2", m2, code2)):
 				heard = until("e: %s goes on letting in a host funk revoked" % who, lambda: not at(
-				              "f2", host, LOOK).startswith("ok ok") and not visits("f2", c), 200.0)
+				              "f2", host, LOOK).startswith("ok ok") and not visits("f2", c), 30.0)
 				print("livecheck: e: %s turns it away %.0f s after funk revoked it" % (who.upper(), heard - said))
 			if not visits("f1", code) or not at("f1", m1, CHANGE).startswith("ok ok"):
 				raise failed("e: funk's other host fell with it")

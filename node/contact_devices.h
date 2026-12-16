@@ -148,6 +148,11 @@ fzn_contact_device_err_t fzn_contact_device_remove(const fzn_persist_ops_t *stor
 #define FZN_CONTACT_DEVICES_TAKEN 30u
 #define FZN_CONTACT_DEVICES_QUERY 31u
 #define FZN_CONTACT_DEVICES_LIST 32u
+/* ASK ME NOW, sec 1856: what a host says to its contacts' hosts when its estate
+ * takes a device back, which they learned up to a minute later. It says nothing
+ * else: what is asked is judged as ever. A host before it answers nothing. */
+#define FZN_CONTACT_DEVICES_NEWS 72u
+#define FZN_CONTACT_DEVICES_NEWS_LEN 2u
 #define FZN_CONTACT_DEVICES_HOSTS 0u
 #define FZN_CONTACT_DEVICES_KEPT 1u
 #define FZN_CONTACT_DEVICES_QUERY_LEN 4u
@@ -175,6 +180,11 @@ int fzn_contact_devices_offer_request(const fzn_contact_device_t *d, uint8_t *re
                                       size_t cap, size_t *request_len);
 
 int fzn_contact_devices_offer_reply(const uint8_t *reply, size_t reply_len);
+
+/* NEWS into `request`, FZN_CONTACT_DEVICES_NEWS_LEN: 1 when written. And NEWS
+ * heard: the answer's length in `reply`, or 0 for anything else. */
+int fzn_contact_devices_news(uint8_t *request, size_t cap);
+size_t fzn_contact_devices_news_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap);
 
 /* AN OFFER, answered: `take` is handed the entry decoded -- not verified,
  * which is its to do -- and says whether it took it. 0 for anything that is

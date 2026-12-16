@@ -3100,6 +3100,8 @@ static const int fresh_messages_plan[] = {
 /* A STREAM FETCH ASKED (sec 632), and WHERE THIS HOST IS SEEN (sec 621). */
 static const int streams_plan[] = { ROUND_STREAMS, ROUND_STREAMS_SETTLE, 0 };
 static const int received_plan[] = { ROUND_RECEIVED, ROUND_SHARES_SETTLE, 0 };
+/* WHAT A CONTACT'S ESTATE TOOK BACK, asked for as it says so, sec 1856. */
+static const int contacts_plan[] = { ROUND_CONTACTS, ROUND_CONTACTS_SETTLE, 0 };
 static const int address_plan[] = { ROUND_ADDRESS, ROUND_ADDRESS_SETTLE, 0 };
 
 /* THE PEERS THAT DID NOT ANSWER THIS ROUND, sec 587, by where they are: a
@@ -11180,6 +11182,11 @@ static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_de
 /* SET WHEN A CONTACT'S DEVICE WAS KEPT while a request was being answered:
  * the loop pairs it once the answer is out. */
 static int contact_pair_due;
+/* A CONTACT SAID ITS ESTATE TOOK A DEVICE BACK, sec 1856. Any device of a
+ * contact's may say so, the one taken back among them, so it starts a pass no
+ * oftener than CONTACT_NEWS_GAP_MS. */
+static int contact_news_due;
+#define CONTACT_NEWS_GAP_MS 10000u
 
 /* AN OFFER FROM A CONTACT: kept, and paired by the loop afterwards. NOT
  * PAIRED HERE: pairing reloads the running peer set in place, and the
@@ -11532,6 +11539,8 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	}
 	n = fzn_contact_devices_offer_answer(request, request_len, take_offered, (void *)owner, reply,
 	                                     reply_cap);
+	if (!n && (n = fzn_contact_devices_news_answer(request, request_len, reply, reply_cap)) != 0)
+		contact_news_due = 1;
 	if (!n)
 		n = fzn_contact_revoked_answer(request, request_len, root_record_at, NULL, reply,
 		                               reply_cap);
@@ -18147,6 +18156,43 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 		(void)talk_start(&dt->talk, &dt->m, &pulls[i], now, devices_talk_step, dt,
 		                 dt->request, sizeof(dt->request), len);
 	}
+}
+
+/* THIS ESTATE'S REVOCATIONS AS LAST TOLD, sec 1856: when they move, each host of a
+ * contact is told to ask, once and unanswered, as its next round asks anyway. */
+static void contact_news_told(void)
+{
+	static uint64_t told;
+	uint8_t news[FZN_CONTACT_DEVICES_NEWS_LEN];
+	size_t i, sent = 0;
+	uint64_t is;
+
+	if (!running_admin || !running_admin->revocations)
+		return;
+	is = fzn_revocation_generation(running_admin->revocations);
+	if (is == told)
+		return;
+	/* AS FOUND AT START, which is no news. */
+	if (!told) {
+		told = is;
+		return;
+	}
+	told = is;
+	if (!fzn_contact_devices_news(news, sizeof(news)))
+		return;
+	load_contact_targets();
+	for (i = 0; i < ncontact_targets; i++) {
+		fzn_caller_t via = contact_targets[i].pt.caller;
+		uint32_t msg = 0;
+
+		if (!contact_targets[i].pt.port || fzn_caller_send(&via, news, sizeof(news), wall_clock() + 300u, &msg) != FZN_CALLER_OK)
+			continue;
+		contact_targets[i].pt.caller.next_msg = via.next_msg;
+		sent++;
+	}
+	if (sent)
+		say(FZN_ENTRY_INFO, "contact/devices", "what this estate takes back has changed: %zu host(s) of contacts told to ask",
+		    sent);
 }
 
 /* THE CONTACT PASS'S END: the devices their owners revoked dropped, those
@@ -39226,6 +39272,21 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					if (paired)
 						say(FZN_ENTRY_INFO, "contact/devices",
 						    "%zu contact device(s) paired as offered", paired);
+				}
+				/* WHAT THIS ESTATE TOOK BACK, told; and what a contact's did,
+				 * asked. sec 1856. */
+				if (!round_step) {
+					static uint64_t asked_at;
+
+					contact_news_told();
+					if (contact_news_due && (!asked_at || mono_ms() - asked_at >= CONTACT_NEWS_GAP_MS)) {
+						contact_news_due = 0;
+						asked_at = mono_ms();
+						plan = contacts_plan;
+						plan_at = 0;
+						round_step = plan[0];
+						round_now = now;
+					}
 				}
 				/* A SHARE JUST ACCEPTED is pulled now. sec 437. */
 				if (!round_step && running_admin && running_admin->received_fresh) {

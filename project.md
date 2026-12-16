@@ -92614,8 +92614,8 @@ netcfgd's question answered. What it wants, in order:
 
 1. a grant said once for the estate's machines: it is said at each, four acts more
    a machine;
-2. a person's revocation told at once: the machines heard in up to 70 s, on their
-   round with contacts;
+2. ~~a person's revocation told at once: the machines heard in up to 70 s, on their
+   round with contacts;~~ built, sec 1856: 4 to 8 s;
 3. reaching such a machine without logging in by hand first, and again when that ends;
 4. one ladder -- look, use, manage -- where now each program names procedures;
 5. **taking one estate apart into two without losing anything**, which is the hard
@@ -92643,7 +92643,7 @@ anybody with one estate. The rules above hold for either.
 groups, time (a revocation in flight was measured, not modelled), and what 1 to 6
 cost to build.
 
-**Seen on the way**, and mended: sec 1855.
+**Seen on the way**, and mended: secs 1855 and 1856.
 
 ## 1855. A contact's device marked lost was let in, 2026-12-16 {#contact-lost}
 
@@ -92665,4 +92665,27 @@ Others of that contact's devices go on. Found again, it is let in; dropped from 
 is kept of the contact meanwhile, it is learned again at a round.
 
 **Tests:** `tool/live_division.py` f, where it was found; `pair_test` for being heard.
+Sabotage: two entries.
+
+## 1856. A contact hears at once that a device was taken back, 2026-12-16 {#contact-news}
+
+Status:  settled 2026-12-16
+Decides: contact-news
+
+A person's stolen phone, revoked by them, went on being theirs to every contact until
+that contact's next round asked (sec 776): 61 to 70 s measured, at a friend's host
+and at a machine that lets them in alike. Asking oftener would cost every contact of
+everybody a conversation each time, for what is rare.
+
+**A host whose estate's revocations change says so to its contacts' hosts**, NEWS, two
+bytes and nothing of what changed: they ask, by the exchange they have, and judge as
+ever. Not waited for, and lost it costs what it did, as the round asks anyway.
+**Any device of a contact's may say it, the stolen one too**, so it starts an exchange
+at most every 10 s. A host from before this answers it nothing.
+
+**Measured:** 4 and 8 s, at the two machines of `tool/live_division.py` e, twice.
+*Rejected:* sending the revocation itself: it is judged with the rest of that
+estate's records (sec 781), which would have to come too.
+
+**Tests:** `contact_devices_test`, a golden vector, `live_division` e within 30 s.
 Sabotage: two entries.
