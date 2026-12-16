@@ -92815,14 +92815,13 @@ what only their devices held. An estate whose only keys are a person's falls wit
 them. *Proposed:* the estate has a key on a machine of its own besides its person.
 That key is as good as managing everything, so where it is is the person's choice.
 
-**FOUND, and not mended: a first machine stolen stays its owner to contacts.** Run
+**FOUND, and mended by sec 1864: a first machine stolen stays its owner to contacts.** Run
 live: f2, made a root, revoked f1, the estate's first host, and removed it as a
 root, both answered `ok`. M1, a contact, went on letting f1 change things, 90 s on,
 and let it in anew. A contact knows a person by their first host's key, and
 `fzn_contact_estate_revoked` never judges the owner's own. `add lost` at the
-contact refuses it there (sec 1855). The mend belongs to equal roots: a person is
-to be known by something no one machine is. *Not tried:* whether a device added by f2
-after that is known to contacts.
+contact refuses it there (sec 1855). A person is
+still to be known by something no one machine is, which is sec 1863's.
 
 ## 1859. Who keeps an account when a device is in other hands, modelled, 2026-12-16 {#account-battle}
 
@@ -93169,3 +93168,36 @@ ten entries.
 Contacts and an estate's hosts know a person by the founding's id; today's root founds
 it and signs it in; the set answers what the roots are asked now (`fzn_root_ops_t`); a
 spare is made and put away; the settling kept on disk.
+
+## 1864. A first host taken back is refused by contacts, 2026-12-16 {#first-host-gone}
+
+Status:  settled 2026-12-16
+Decides: first-host-gone
+
+Sec 1858's FOUND, closed with the records there are, ahead of the trusted set (sec
+1863): a contact knows a person by their first host's key, so nothing their others said
+of that host was ever asked about. Three faults, one behind the other:
+
+1. **Nothing judged the first host.** Now it is gone once one it had put in charge has
+   revoked it, and stands, or one of them has put the first host out. So a thief answering by putting the
+   other root out changes nothing. Its key goes on naming the contact, who keeps their
+   name, their lines and their other hosts. **Merely in charge no more, it goes on as it
+   did**: an old computer still in use.
+2. **The news was asked of the thief.** A contact asks one of a person's hosts, the first
+   that answers, and the first host led every round (sec 898). Whoever told the news
+   leads the round it starts, and otherwise the first host leads every other round. 4 s
+   with it, 44 s by the rounds alone.
+3. **A device let in from the second computer was nobody's**, to a contact, a stranger
+   handed its card or a group, whether or not the first was gone: what each is shown is a
+   chain from the first key, and ours began at the nearest root. Now it reaches the first
+   where it can (`fzn_node_apply_chain_from`). This one is an ordinary day's: somebody who
+   puts a new computer in charge and lets their phone in from it.
+
+**What it costs a host of many contacts:** a walk of the kept rows when one has moved, and
+nobody's estate built unless a first host is spoken of.
+
+**Left:** a chain is 8 hops at the most, so a person seven computers on from their first
+has devices no contact knows; sec 1863's set ends that.
+
+**Tests:** `contact_devices_test`, `apply_test`, `tool/live_first_host.py`. Sabotage: six
+entries.

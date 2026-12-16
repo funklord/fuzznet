@@ -300,6 +300,9 @@ static void test_the_journal_applied(void)
 		              && fzn_node_apply_chain(&ap, r, &cap, hops, &n) && n == 0u
 		              && !fzn_node_apply_chain(&ap, s, &cap, hops, &n),
 		      "the index did not rebuild M's chain, a root's empty one, and no stranger's");
+		CHECK(fzn_node_apply_chain_from(&ap, m, &cap, r, hops, &n) && n == 1u && memcmp(hops[0], hop, FZN_HOP_LEN) == 0
+		              && !fzn_node_apply_chain_from(&ap, m, &cap, s, hops, &n) && !fzn_node_apply_chain_from(&ap, r, &cap, m, hops, &n),
+		      "a chain from one key ends at another, or does not reach it");
 	}
 	/* THE GRANTS KEPT, sec 545: a fresh context, with no journal round at
 	 * all, rebuilds M's chain from the store alone. */

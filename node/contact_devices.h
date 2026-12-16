@@ -713,6 +713,19 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
  * above judges. 0 for another owner's device and for the owner itself. */
 int fzn_contact_estate_revoked(const fzn_contact_estate_t *e, const fzn_contact_device_t *d);
 
+/* WHETHER THE ESTATE TOOK BACK ITS OWN FIRST HOST, whose key is the name a contact
+ * knows it by and which no chain grants, sec 1864: one it had put in charge revoked it, and
+ * stands, or one of them put the first host out. So a first host that answers by putting the
+ * other out is gone as well, and one merely no root any more is not. */
+int fzn_contact_estate_first_gone(const fzn_contact_estate_t *e);
+
+/* THE CONTACTS ABOUT WHOM THAT IS WORTH ASKING: each owner with a record kept that
+ * revokes the owner itself, by a walk of the rows; one may be told twice. 0 for a store
+ * that will not walk. Nearly always none, so a host of many contacts builds nobody's
+ * estate to learn it. */
+int fzn_contact_estate_first_named(const fzn_persist_ops_t *store, void (*named)(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN]),
+                                   void *ctx);
+
 /* The estate's k as built: what a test asks. */
 uint8_t fzn_contact_estate_k(const fzn_contact_estate_t *e);
 

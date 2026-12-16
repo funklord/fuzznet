@@ -2797,6 +2797,8 @@ int fzn_node_admin_contact_of(const fzn_node_admin_t *admin, const uint8_t sende
 	if (admin->roots && fzn_root_view_hand_cut(&admin->roots->view, sender))
 		return 0;
 	if (fzn_node_admin_contact_stands(admin, sender)) {
+		if (admin->contact_first_gone && admin->contact_first_gone(admin->contact_first_gone_ctx, sender))
+			return 0;
 		memcpy(owner, sender, FZN_PUBKEY_LEN);
 		return 1;
 	}
@@ -2967,9 +2969,12 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 			return refuse(req, reply, reply_cap, FZN_REPLY_DENIED, FZN_STATUS_DENIED,
 			              "no longer a contact");
 		/* ITS USER'S DEVICES, AND THIS ESTATE'S HOSTS, sec 614. */
-		if (contact && admin->contact_devices && req->payload)
+		if (contact && admin->contact_devices && req->payload) {
+			admin->contact_devices_from = req->sender;
 			n = admin->contact_devices(admin->contact_devices_ctx, owner, req->payload,
 			                           req->payload_len, reply, reply_cap);
+			admin->contact_devices_from = NULL;
+		}
 		/* A LINE IT DELIVERS, sec 613, filed under the contact it
 		 * speaks for. */
 		if (!n && contact && admin->messages_contact && req->payload)

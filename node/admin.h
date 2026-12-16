@@ -113,6 +113,11 @@ typedef struct fzn_node_admin {
 	size_t contacts_cap;
 	int (*contacts_room)(void *ctx, size_t needed);
 	void *contacts_room_ctx;
+	/* WHETHER A CONTACT'S OWN FIRST HOST WAS TAKEN BACK by that contact's estate, sec
+	 * 1864: its key goes on naming the contact and speaks for them no more. NULL, and
+	 * none was. */
+	int (*contact_first_gone)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+	void *contact_first_gone_ctx;
 	/* A LIST KEPT WHILE NOTHING MOVES, sec 927: a page costs a sort of every contact,
 	 * so 20000 contacts cost 1430 sorts. The hook answers a number that moves with
 	 * any contact written; NULL lists afresh each page. */
@@ -306,6 +311,8 @@ typedef struct fzn_node_admin {
 	size_t (*contact_devices)(void *ctx, const uint8_t *owner, const uint8_t *request,
 	                          size_t request_len, uint8_t *reply, size_t reply_cap);
 	void *contact_devices_ctx;
+	/* THE HOST that hook is answering, while it is, when `owner` is a contact. */
+	const uint8_t *contact_devices_from;
 	/* A FRAME TO RELAY, sec 622: forwarded or refused by the hook, which
 	 * holds the switch, the quota and where the target was seen. Asked of
 	 * any peer granted, member or contact; 0 for what is not one. */

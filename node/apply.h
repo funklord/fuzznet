@@ -190,6 +190,14 @@ int fzn_node_apply_chain_now(const fzn_node_apply_t *ap, const uint8_t key[FZN_P
                              const fzn_cap_id_t *capability,
                              uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count);
 
+/* A CHAIN FROM `first` ITSELF and no other root, sec 1864: what is shown to somebody who
+ * knows this estate by its first key alone -- a contact, a stranger handed a card, a group.
+ * The two above stop at the first root they meet, and a device let in from a second
+ * computer in charge was nobody's to any of them. 0 where no chain reaches so far. */
+int fzn_node_apply_chain_from(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
+                              const fzn_cap_id_t *capability, const uint8_t first[FZN_PUBKEY_LEN],
+                              uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count);
+
 /* WHETHER `key` HOLDS `capability`, sec 567: a root standing now does; any other key by a
  * chain from a root among the grants this node indexed, verified now --
  * expired or revoked, it does not. */

@@ -845,6 +845,77 @@ static int judged(const fzn_contact_device_t *d, uint8_t *k)
 	return r;
 }
 
+/* THE FIRST HOST, whose key names the contact, taken back by another root, sec 1864. */
+static int first_gone(void)
+{
+	fzn_contact_estate_t *e = fzn_contact_estate_open(&STORE, owner, &member, &admin_cap, &SIGN, &HASH);
+	const int r = e ? fzn_contact_estate_first_gone(e) : -1;
+
+	fzn_contact_estate_close(e);
+	return r;
+}
+
+static void first_counted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	*(size_t *)ctx += (size_t)(memcmp(key, owner, FZN_PUBKEY_LEN) == 0);
+}
+
+static void root_change(const uint8_t signer[32], const uint8_t subject[32], int add)
+{
+	static fzn_contact_estate_item_t it;
+
+	memset(&it, 0, sizeof(it));
+	it.kind = FZN_CONTACT_ESTATE_CHANGE;
+	signing_as = signer[0];
+	it.record_len = add ? FZN_ROOT_ADD_LEN : FZN_ROOT_REMOVE_LEN;
+	if (add)
+		(void)fzn_root_add_issue(signer, subject, &SIGN, it.record);
+	else
+		(void)fzn_root_remove_issue(signer, subject, NULL, &SIGN, it.record);
+	CHECK(fzn_contact_estate_keep(&STORE, &HASH, &SIGN, owner, &it) == FZN_CONTACT_DEVICE_OK, "fixture: a root change");
+}
+
+static void test_the_first_host_taken_back(void)
+{
+	static fzn_contact_estate_item_t it;
+	fzn_revocation_record_t rec;
+	uint8_t target[FZN_REVOCATION_ID_LEN];
+	size_t named = 0;
+
+	memset(rows, 0, sizeof(rows));
+	CHECK(first_gone() == 0 && fzn_contact_estate_first_named(&STORE, first_counted, &named) && named == 0u,
+	      "a first host is gone with nothing said of it");
+	vote_item(&it, root2, owner, 300u);
+	CHECK(fzn_contact_estate_keep(&STORE, &HASH, &SIGN, owner, &it) == FZN_CONTACT_DEVICE_OK && first_gone() == 0
+	              && fzn_contact_estate_first_named(&STORE, first_counted, &named) && named == 1u,
+	      "a key no root added takes the first host back, or its word is not found by the walk");
+	root_change(owner, root2, 1);
+	CHECK(first_gone() == 1, "another root does not take the first host back");
+	/* ITS ANSWER, putting the other root out, does not bring it back once the other has
+	 * put it out; and alone it does, the first host standing. */
+	root_change(owner, root2, 0);
+	CHECK(first_gone() == 0, "a root put out takes the first host back");
+	root_change(root2, owner, 0);
+	CHECK(first_gone() == 1, "a first host put out brings itself back by putting the other out");
+	/* FOUND AGAIN: who said it takes it back. */
+	CHECK(fzn_revocation_open(it.record, FZN_REVOCATION_LEN, &rec) == FZN_CHAIN_OK
+	              && HASH.hash(HASH.ctx, target, sizeof(target), it.record, FZN_REVOCATION_LEN),
+	      "fixture: the vote's id");
+	signing_as = root2[0];
+	CHECK(fzn_revocation_issue_withdrawal(root2, &member, owner, 400u, 0u, target, &SIGN, it.record) == FZN_CHAIN_OK
+	              && fzn_contact_estate_keep(&STORE, &HASH, &SIGN, owner, &it) == FZN_CONTACT_DEVICE_OK && first_gone() == 0,
+	      "found again, the first host stays gone");
+
+	/* IN CHARGE NO MORE, and nobody says it was taken back: an old computer in use. */
+	memset(rows, 0, sizeof(rows));
+	root_change(owner, root2, 1);
+	root_change(root2, owner, 0);
+	CHECK(first_gone() == 0, "a first host in charge no more is taken for one taken back");
+	vote_item(&it, admin_b, owner, 500u);
+	CHECK(fzn_contact_estate_keep(&STORE, &HASH, &SIGN, owner, &it) == FZN_CONTACT_DEVICE_OK && first_gone() == 0,
+	      "in charge no more, a first host is taken back by anybody's word");
+}
+
 static void test_a_contacts_estate(void)
 {
 	static fzn_contact_device_t d;
@@ -1729,6 +1800,7 @@ int main(void)
 	test_a_contacts_revocations();
 	test_the_revoked_messages();
 	test_a_contacts_estate();
+	test_the_first_host_taken_back();
 	test_a_contacts_member_as_grantor();
 	test_the_estate_messages();
 	test_estate_rows_between_members();

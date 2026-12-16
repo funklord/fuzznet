@@ -127,6 +127,7 @@ struct chain_walk {
 	const fzn_cap_id_t *capability;
 	uint8_t walked[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
 	uint32_t walk;
+	const uint8_t *first; /* the one root to end at, or NULL for any */
 	int now; /* the key asked about as it stands now */
 };
 
@@ -185,7 +186,8 @@ static int walk_up(struct chain_walk *w, const uint8_t *at, size_t depth, size_t
 
 	/* THE KEY ASKED ABOUT by what it is now, where that is the question; each
 	 * grantor above it by what it was when it granted. */
-	if (depth == 0u && w->now ? stands_now(ap, at) : is_root(ap, at)) {
+	if (w->first ? fzn_ct_memeq(at, w->first, FZN_PUBKEY_LEN)
+	             : depth == 0u && w->now ? stands_now(ap, at) : is_root(ap, at)) {
 		*depth_out = depth;
 		return 1;
 	}
@@ -217,7 +219,7 @@ static int walk_up(struct chain_walk *w, const uint8_t *at, size_t depth, size_t
 }
 
 static int chain_of(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
-                    const fzn_cap_id_t *capability, int now,
+                    const fzn_cap_id_t *capability, int now, const uint8_t *first,
                     uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count)
 {
 	static struct chain_walk w;
@@ -234,6 +236,7 @@ static int chain_of(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN
 		walks = 1u;
 	w.walk = walks;
 	w.now = now;
+	w.first = first;
 	if (!walk_up(&w, key, 0, &depth))
 		return 0;
 	/* ROOT FIRST, as a chain is read. */
@@ -247,14 +250,21 @@ int fzn_node_apply_chain(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKE
                          const fzn_cap_id_t *capability,
                          uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count)
 {
-	return chain_of(ap, key, capability, 0, hops, hop_count);
+	return chain_of(ap, key, capability, 0, NULL, hops, hop_count);
 }
 
 int fzn_node_apply_chain_now(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
                              const fzn_cap_id_t *capability,
                              uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count)
 {
-	return chain_of(ap, key, capability, 1, hops, hop_count);
+	return chain_of(ap, key, capability, 1, NULL, hops, hop_count);
+}
+
+int fzn_node_apply_chain_from(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
+                              const fzn_cap_id_t *capability, const uint8_t first[FZN_PUBKEY_LEN],
+                              uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count)
+{
+	return first && chain_of(ap, key, capability, 1, first, hops, hop_count);
 }
 
 /* A grant's row in FZN_PERSIST_GRANT: a hash of the hop's bytes. */
@@ -558,7 +568,7 @@ int fzn_node_apply_holds(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKE
 	if (!ap || !key || !capability || !ap->root || !ap->sign)
 		return 0;
 	return stands_now(ap, key)
-	       || (chain_of(ap, key, capability, 1, hops, &n) && n
+	       || (chain_of(ap, key, capability, 1, NULL, hops, &n) && n
 	           && chain_proves(ap, key, (const uint8_t (*)[FZN_HOP_LEN])hops, n, capability));
 }
 
@@ -581,7 +591,7 @@ static int rank_of(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN]
 	/* AN ADMIN BY THE STANDING A RETENTION SETTING TAKES (sec 479): the
 	 * chain admitted by the revocation store, confirmations and all. */
 	if (ap->admin_capability && ap->revocations
-	    && chain_of(ap, key, ap->admin_capability, now, hops, &n) && n) {
+	    && chain_of(ap, key, ap->admin_capability, now, NULL, hops, &n) && n) {
 		found = 1;
 		for (i = 0; i < n; i++)
 			if (fzn_hop_open(hops[i], FZN_HOP_LEN, &opened[i]) != FZN_CHAIN_OK)
@@ -595,7 +605,7 @@ static int rank_of(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN]
 	}
 	/* THE HOST ITSELF, for its own host-scoped cells alone. */
 	if (scope == FZN_SCOPE_HOST && fzn_ct_memeq(about, key, FZN_PUBKEY_LEN) && ap->capability
-	    && chain_of(ap, key, ap->capability, now, hops, &n) && n) {
+	    && chain_of(ap, key, ap->capability, now, NULL, hops, &n) && n) {
 		found = 1;
 		if (chain_proves(ap, key, (const uint8_t (*)[FZN_HOP_LEN])hops, n, ap->capability)) {
 			*rank = FZN_SETTING_RANK_HOST;
@@ -605,7 +615,7 @@ static int rank_of(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN]
 	/* A MEMBER WITH NO STANDING FOR THIS CELL IS REFUSED, not left to wait:
 	 * its chain is here, so nothing still to arrive would change the
 	 * answer, and a setting that waits stops its setter's whole stream. */
-	if (!found && ap->capability && chain_of(ap, key, ap->capability, now, hops, &n) && n)
+	if (!found && ap->capability && chain_of(ap, key, ap->capability, now, NULL, hops, &n) && n)
 		found = 1;
 	return found ? -1 : 0;
 }

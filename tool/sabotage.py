@@ -2719,15 +2719,15 @@ SABOTAGES = [
 	(
 		"removed-root-acts-dropped",
 		"node/apply.c",
-		"\tif (depth == 0u && w->now ? stands_now(ap, at) : is_root(ap, at)) {\n",
-		"\tif (depth == 0u ? stands_now(ap, at) : is_root(ap, at)) {\n",
+		"\t             : depth == 0u && w->now ? stands_now(ap, at) : is_root(ap, at)) {\n",
+		"\t             : depth == 0u ? stands_now(ap, at) : is_root(ap, at)) {\n",
 		"what a removed root signed while it stood is a root's -- sec 1758",
 	),
 	(
 		"removed-root-member-forgotten",
 		"node/apply.c",
-		"\t       || (chain_of(ap, key, capability, 1, hops, &n) && n\n",
-		"\t       || (0 && chain_of(ap, key, capability, 1, hops, &n) && n\n",
+		"\t       || (chain_of(ap, key, capability, 1, NULL, hops, &n) && n\n",
+		"\t       || (0 && chain_of(ap, key, capability, 1, NULL, hops, &n) && n\n",
 		"a removed root is what its own grant says -- sec 1758",
 	),
 	(
@@ -9336,7 +9336,7 @@ SABOTAGES = [
 	(
 		"contact-lost-is-itself",
 		"node/daemon.c",
-		"\tif (lost_here(key)) {\n\t\tmemset(root, 0, FZN_PUBKEY_LEN);\n",
+		"\tif (lost_here(key) || contact_first_gone(NULL, key)) {\n\t\tmemset(root, 0, FZN_PUBKEY_LEN);\n",
 		"\tif (0) {\n\t\tmemset(root, 0, FZN_PUBKEY_LEN);\n",
 		"a device marked lost is let in by the login its own key names; live_division only -- sec 1855",
 	),
@@ -9437,6 +9437,48 @@ SABOTAGES = [
 		"\t\tif (any_at_odds(records, count, now, least, 1)) {\n",
 		"\t\tif (any_at_odds(records, count, now, least, 0)) {\n",
 		"an old laptop taken out, which had made a change nobody heard of, leaves its person in doubt; trusted_set_test -- sec 1863",
+	),
+	(
+		"first-gone-by-any-key",
+		"node/contact_devices.c",
+		"!ever_in_charge(e, counts, issuer)\n\t\t    || (!put_out",
+		"(!put_out",
+		"anybody's word takes a contact's first host away; contact_devices_test -- sec 1864",
+	),
+	(
+		"first-gone-answers-back",
+		"node/contact_devices.c",
+		"(!put_out && !fzn_root_view_stands(&e->view, issuer))",
+		"!fzn_root_view_stands(&e->view, issuer)",
+		"a stolen first computer comes back by putting the others out; contact_devices_test -- sec 1864",
+	),
+	(
+		"first-gone-found-stays",
+		"node/contact_devices.c",
+		"\t\tif (j == e->n_items)\n\t\t\treturn 1;\n",
+		"\t\treturn 1;\n",
+		"a first computer found again stays refused by every contact; contact_devices_test -- sec 1864",
+	),
+	(
+		"first-gone-not-asked",
+		"node/daemon.c",
+		"\tif (lost_here(key) || contact_first_gone(NULL, key)) {\n",
+		"\tif (lost_here(key)) {\n",
+		"a stolen first computer goes on as its owner at every contact's; live_first_host only -- sec 1864",
+	),
+	(
+		"news-asked-of-the-thief",
+		"node/daemon.c",
+		"\t\t\t\tleads = news_from[n];\n",
+		"\t\t\t\t(void)news_from[n];\n",
+		"the news that a first computer is stolen is asked of that computer; live_first_host only, by how long it takes -- sec 1864",
+	),
+	(
+		"device-of-a-second-root-unknown",
+		"node/daemon.c",
+		"\t\t        || (!fzn_node_apply_chain_from(&node_apply, key, node_apply.capability, owner, d->hops, &hop_count)\n\t\t            && ",
+		"\t\t        || (",
+		"a device let in from the second computer is nobody's to any contact; live_first_host only -- sec 1864",
 	),
 	(
 		"visit-key-signs",
@@ -14807,7 +14849,7 @@ SABOTAGES = [
 	(
 		"apply-rank-member-refused",
 		"node/apply.c",
-		"\tif (!found && ap->capability && chain_of(ap, key, ap->capability, now, hops, &n) && n)\n\t\tfound = 1;",
+		"\tif (!found && ap->capability && chain_of(ap, key, ap->capability, now, NULL, hops, &n) && n)\n\t\tfound = 1;",
 		"",
 		"a member's setting it may not make waits for ever, and stops its whole stream -- sec 540",
 	),
@@ -15427,8 +15469,8 @@ SABOTAGES = [
 	(
 		'apply-holds-a-chain-verified-now',
 		'node/apply.c',
-		'\t       || (chain_of(ap, key, capability, 1, hops, &n) && n\n\t           && chain_proves(ap, key, (const uint8_t (*)[FZN_HOP_LEN])hops, n, capability));',
-		'\t       || (chain_of(ap, key, capability, 1, hops, &n) && n);',
+		'\t       || (chain_of(ap, key, capability, 1, NULL, hops, &n) && n\n\t           && chain_proves(ap, key, (const uint8_t (*)[FZN_HOP_LEN])hops, n, capability));',
+		'\t       || (chain_of(ap, key, capability, 1, NULL, hops, &n) && n);',
 		'an expired or revoked grant of the retention capability is still served everything -- sec 567',
 	),
 	(

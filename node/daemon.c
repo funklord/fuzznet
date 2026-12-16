@@ -4775,12 +4775,14 @@ static int lost_here(const uint8_t key[FZN_PUBKEY_LEN])
 	       && fzn_root_view_hand_cut(&running_admin->roots->view, key) != NULL;
 }
 
+static int contact_first_gone(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+
 static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN])
 {
 	(void)ctx;
 	/* ONE MARKED LOST IS NOBODY, and not itself: a person's own first key is
 	 * their identity, and a login names it (sec 1854). */
-	if (lost_here(key)) {
+	if (lost_here(key) || contact_first_gone(NULL, key)) {
 		memset(root, 0, FZN_PUBKEY_LEN);
 		return 1;
 	}
@@ -10935,6 +10937,65 @@ static int contact_device_revoked(const fzn_contact_device_t *d)
 	         : fzn_contact_device_revoked(d, &contact_revoked, node_apply.capability);
 }
 
+/* THE CONTACTS WHOSE OWN FIRST HOST IS GONE, sec 1864, gathered when a row of any
+ * contact's estate has moved: nearly always none. */
+static uint8_t (*first_gone)[FZN_PUBKEY_LEN];
+static size_t n_first_gone, first_gone_cap;
+static uint64_t first_gone_gen;
+static int first_gone_held;
+
+static void first_gone_named(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < n_first_gone; i++)
+		if (memcmp(first_gone[i], owner, FZN_PUBKEY_LEN) == 0)
+			return;
+	if (n_first_gone == first_gone_cap) {
+		const size_t cap = first_gone_cap ? first_gone_cap * 2u : 4u;
+		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(first_gone, cap * sizeof(*more));
+
+		if (!more) {
+			say(FZN_ENTRY_ERROR, "contact/devices", "no memory to keep that %.2x%.2x%.2x%.2x's first host was taken back",
+			    owner[0], owner[1], owner[2], owner[3]);
+			return;
+		}
+		first_gone = more;
+		first_gone_cap = cap;
+	}
+	memcpy(first_gone[n_first_gone++], owner, FZN_PUBKEY_LEN);
+}
+
+static int contact_first_gone(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	size_t i, kept = 0;
+
+	(void)ctx;
+	if (!node_apply.store)
+		return 0;
+	if (!first_gone_held || first_gone_gen != estate_rows_gen) {
+		first_gone_held = 1;
+		first_gone_gen = estate_rows_gen;
+		n_first_gone = 0;
+		if (!fzn_contact_estate_first_named(node_apply.store, first_gone_named, NULL))
+			say(FZN_ENTRY_WARNING, "contact/devices",
+			    "the contacts' records could not be walked: whether one's first host was taken back is not known");
+		for (i = 0; i < n_first_gone; i++)
+			if (fzn_contact_estate_first_gone(estate_of(first_gone[i]))) {
+				memmove(first_gone[kept++], first_gone[i], FZN_PUBKEY_LEN);
+				say(FZN_ENTRY_INFO, "contact/devices", "%.2x%.2x%.2x%.2x's first host was taken back by their others: refused here",
+				    first_gone[kept - 1u][0], first_gone[kept - 1u][1], first_gone[kept - 1u][2], first_gone[kept - 1u][3]);
+			}
+		n_first_gone = kept;
+	}
+	for (i = 0; i < n_first_gone; i++)
+		if (memcmp(first_gone[i], contact, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+
 /* A HOST OF A CONTACT this node delivers to: the pairing derived from its
  * prekey, the contact it is a host of, and its metric in that contact's
  * manifest -- 255 when the manifest does not list it. */
@@ -11057,8 +11118,8 @@ static size_t estate_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 			continue;
 		if (memcmp(key, owner, FZN_PUBKEY_LEN) != 0
 		    && (!node_apply.capability
-		        || !fzn_node_apply_chain_now(&node_apply, key, node_apply.capability, d->hops,
-		                                 &hop_count)
+		        || (!fzn_node_apply_chain_from(&node_apply, key, node_apply.capability, owner, d->hops, &hop_count)
+		            && !fzn_node_apply_chain_now(&node_apply, key, node_apply.capability, d->hops, &hop_count))
 		        || hop_count == 0u))
 			continue;
 		d->hop_count = hop_count;
@@ -11186,6 +11247,10 @@ static int contact_pair_due;
  * contact's may say so, the one taken back among them, so it starts a pass no
  * oftener than CONTACT_NEWS_GAP_MS. */
 static int contact_news_due;
+/* WHO TOLD, sec 1864: asked first in the round the news starts, since another of the
+ * contact's hosts may be the one it is about, and will not say. */
+static uint8_t news_from[8][FZN_PUBKEY_LEN];
+static size_t n_news_from;
 #define CONTACT_NEWS_GAP_MS 10000u
 
 /* AN OFFER FROM A CONTACT: kept, and paired by the loop afterwards. NOT
@@ -11539,8 +11604,12 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	}
 	n = fzn_contact_devices_offer_answer(request, request_len, take_offered, (void *)owner, reply,
 	                                     reply_cap);
-	if (!n && (n = fzn_contact_devices_news_answer(request, request_len, reply, reply_cap)) != 0)
+	if (!n && (n = fzn_contact_devices_news_answer(request, request_len, reply, reply_cap)) != 0) {
 		contact_news_due = 1;
+		if (running_admin && running_admin->contact_devices_from)
+			memcpy(news_from[n_news_from++ % (sizeof(news_from) / sizeof(news_from[0]))], running_admin->contact_devices_from,
+			       FZN_PUBKEY_LEN);
+	}
 	if (!n)
 		n = fzn_contact_revoked_answer(request, request_len, root_record_at, NULL, reply,
 		                               reply_cap);
@@ -18047,17 +18116,25 @@ static void introduce_contacts(struct pull_target *pulls, size_t npulls, uint64_
 /* WHO IS ASKED FIRST, sec 898. A talk stops at the first host that answers, and
  * what it answers may be old: a member behind its journal, or a device its
  * owner revoked, which stopped pulling, and so says nothing of it. Always the
- * same one, a contact's news never came. So the contact's root leads every
- * round, it being where a revocation and a k are made, and the rest turn a
- * place a round, so that with the root quiet no one of them holds the news. */
+ * same one, a contact's news never came. So the contact's root leads every other
+ * round, it being where a revocation and a k are mostly made, and the rest turn a
+ * place, so that with the root quiet no one of them holds the news. NOT EVERY ROUND,
+ * sec 1864: a first host stolen answers, and says nothing of being taken back. AND
+ * WHOEVER TOLD OF NEWS leads the round it starts. */
 static void contact_hosts_turned(struct contact_talk *ct, size_t turn)
 {
 	struct pull_target *hosts[FZND_CONTACT_HOSTS_TRIED];
 	const char *names[FZND_CONTACT_HOSTS_TRIED];
 	size_t i, by, first = 0, n;
 
+	const uint8_t *leads = turn % 2u == 0u ? ct->contact : NULL;
+
 	for (i = 0; i < ct->n_hosts; i++)
-		if (memcmp(ct->hosts[i]->pairing.node, ct->contact, FZN_PUBKEY_LEN) == 0) {
+		for (n = 0; n < n_news_from && n < sizeof(news_from) / sizeof(news_from[0]); n++)
+			if (memcmp(ct->hosts[i]->pairing.node, news_from[n], FZN_PUBKEY_LEN) == 0)
+				leads = news_from[n];
+	for (i = 0; leads && i < ct->n_hosts; i++)
+		if (memcmp(ct->hosts[i]->pairing.node, leads, FZN_PUBKEY_LEN) == 0) {
 			struct pull_target *pt = ct->hosts[0];
 			const char *name = ct->names[0];
 
@@ -18071,7 +18148,7 @@ static void contact_hosts_turned(struct contact_talk *ct, size_t turn)
 	n = ct->n_hosts - first;
 	if (n < 2u)
 		return;
-	by = turn % n;
+	by = turn / 2u % n;
 	for (i = 0; i < n; i++) {
 		hosts[i] = ct->hosts[first + (i + by) % n];
 		names[i] = ct->names[first + (i + by) % n];
@@ -18140,6 +18217,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 		contact_hosts_turned(&contact_talks[k], contact_turn - 1u);
 		(void)contact_talk_begin(&contact_talks[k]);
 	}
+	n_news_from = 0;
 	/* WHAT THE ESTATE'S MEMBERS KEEP, asked of every one at once, sec 636;
 	 * `contact_settle` pairs and says what came. */
 	for (i = 0; i < npulls && n_devices_talks < FZND_ROUND_TARGETS_MAX; i++) {
@@ -38112,6 +38190,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			admin.peers_room = peers_room;
 			peers_admin = &admin;
 			admin.contacts_room = contacts_room;
+			admin.contact_first_gone = contact_first_gone;
 			admin.contacts_stamp = contacts_stamp;
 			contacts_admin = &admin;
 			admin.roster_room = roster_room_now;

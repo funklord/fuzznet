@@ -1849,6 +1849,7 @@ fzn_contact_device_err_t fzn_contact_estate_cut_keys_all(const fzn_persist_ops_t
 
 struct fzn_contact_estate {
 	uint8_t owner[FZN_PUBKEY_LEN];
+	int first_gone;
 	fzn_cap_id_t member;
 	uint8_t k;
 	fzn_root_set_t set;
@@ -2146,6 +2147,120 @@ static int open_hops(const fzn_contact_estate_item_t *item, fzn_chain_hop_t *hop
 	return 1;
 }
 
+/* A REVOCATION of `owner` of its own estate, or the withdrawal of one, into `rec`. */
+static int about_the_first(const fzn_contact_estate_item_t *it, const uint8_t owner[FZN_PUBKEY_LEN], fzn_revocation_record_t *rec)
+{
+	return it->kind == FZN_CONTACT_ESTATE_VOTE && it->record_len == FZN_REVOCATION_LEN
+	       && fzn_revocation_open(it->record, it->record_len, rec) == FZN_CHAIN_OK
+	       && memcmp(fzn_revocation_grantee(*rec), owner, FZN_PUBKEY_LEN) == 0;
+}
+
+/* THE CHANGES that put somebody in charge by the word of the first host, or of one so put,
+ * marked in `counts`, whatever came after. Not the root set's word: with the first host
+ * put out and none of its acts kept, the act that put the other in charge goes too, and
+ * nobody is left to have done it. EACH IS MARKED ONCE and looks at the rest once, so a
+ * contact's tangle of them costs its square and no more. */
+static void mark_charged(const fzn_contact_estate_t *e, uint8_t *counts, size_t *queue)
+{
+	const fzn_root_change_t *const c = e->set.changes;
+	size_t i, at, n = 0;
+
+	for (i = 0; i < e->set.used; i++)
+		if (c[i].object == (uint8_t)FZN_OBJECT_ROOT_ADD && memcmp(c[i].signer, e->owner, FZN_PUBKEY_LEN) == 0) {
+			counts[i] = 1u;
+			queue[n++] = i;
+		}
+	for (at = 0; at < n; at++)
+		for (i = 0; i < e->set.used; i++)
+			if (!counts[i] && c[i].object == (uint8_t)FZN_OBJECT_ROOT_ADD
+			    && memcmp(c[i].signer, c[queue[at]].subject, FZN_PUBKEY_LEN) == 0) {
+				counts[i] = 1u;
+				queue[n++] = i;
+			}
+}
+
+static int ever_in_charge(const fzn_contact_estate_t *e, const uint8_t *counts, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < e->set.used; i++)
+		if (counts[i] && memcmp(e->set.changes[i].subject, key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* JUDGED FROM THE ITEMS and not from the store, which asks of a chain and takes no
+ * record of a root put out: the first host's answer to being revoked is to put that root
+ * out, and that must not bring it back. */
+static int first_taken_back(const fzn_contact_estate_t *e, const uint8_t *counts)
+{
+	fzn_revocation_record_t rec, later;
+	int put_out = 0;
+	size_t i, j;
+
+	for (i = 0; i < e->set.used && !put_out; i++)
+		put_out = e->set.changes[i].object == (uint8_t)FZN_OBJECT_ROOT_REMOVE
+		          && memcmp(e->set.changes[i].subject, e->owner, FZN_PUBKEY_LEN) == 0
+		          && memcmp(e->set.changes[i].signer, e->owner, FZN_PUBKEY_LEN) != 0
+		          && ever_in_charge(e, counts, e->set.changes[i].signer);
+	for (i = 0; i < e->n_items; i++) {
+		const uint8_t *issuer;
+
+		if (!about_the_first(&e->items[i], e->owner, &rec) || fzn_revocation_is_withdrawal(rec)
+		    || memcmp(fzn_revocation_capability(rec), &e->member, sizeof(e->member)) != 0)
+			continue;
+		issuer = fzn_revocation_issuer(rec);
+		if (memcmp(issuer, e->owner, FZN_PUBKEY_LEN) == 0 || !ever_in_charge(e, counts, issuer)
+		    || (!put_out && !fzn_root_view_stands(&e->view, issuer)))
+			continue;
+		/* TAKEN BACK BY WHO SAID IT, in that epoch or a later one. */
+		for (j = 0; j < e->n_items; j++)
+			if (about_the_first(&e->items[j], e->owner, &later) && fzn_revocation_is_withdrawal(later)
+			    && memcmp(fzn_revocation_issuer(later), issuer, FZN_PUBKEY_LEN) == 0
+			    && memcmp(fzn_revocation_capability(later), &e->member, sizeof(e->member)) == 0
+			    && fzn_revocation_epoch(later) >= fzn_revocation_epoch(rec))
+				break;
+		if (j == e->n_items)
+			return 1;
+	}
+	return 0;
+}
+
+struct first_walk {
+	const fzn_persist_ops_t *store;
+	void (*named)(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN]);
+	void *ctx;
+};
+
+static int first_row_walked(void *arg, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	static uint8_t row[ESTATE_ROW_MAX];
+	static fzn_contact_estate_item_t item;
+	const struct first_walk *w = arg;
+	fzn_revocation_record_t rec;
+	size_t len = 0;
+
+	if (w->store->load(w->store->ctx, FZN_PERSIST_CONTACT_ESTATE, key, row, sizeof(row), &len)
+	    && len > FZN_PUBKEY_LEN + 2u && row[FZN_PUBKEY_LEN] == (uint8_t)FZN_CONTACT_ESTATE_VOTE
+	    && fzn_contact_estate_item_decode(row + FZN_PUBKEY_LEN, len - FZN_PUBKEY_LEN, &item) == FZN_CONTACT_DEVICE_OK
+	    && about_the_first(&item, row, &rec) && !fzn_revocation_is_withdrawal(rec))
+		w->named(w->ctx, row);
+	return 1;
+}
+
+int fzn_contact_estate_first_named(const fzn_persist_ops_t *store, void (*named)(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN]),
+                                   void *ctx)
+{
+	struct first_walk w = { store, named, ctx };
+
+	return store && store->load && named && fzn_persist_each(store, FZN_PERSIST_CONTACT_ESTATE, first_row_walked, &w);
+}
+
+int fzn_contact_estate_first_gone(const fzn_contact_estate_t *e)
+{
+	return e && e->first_gone;
+}
+
 fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
                                               const uint8_t owner[FZN_PUBKEY_LEN],
                                               const fzn_cap_id_t *member,
@@ -2286,6 +2401,20 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 		                                   ? fzn_revocation_offer_chain(rec, hops, it->hop_count)
 		                                   : fzn_revocation_offer_root(rec),
 		                           owner, sign, hash, NULL);
+	}
+	{
+		uint8_t *const counts = calloc(e->set.used + 1u, sizeof(*counts));
+		size_t *const queue = calloc(e->set.used + 1u, sizeof(*queue));
+		const int held = counts && queue;
+
+		if (held) {
+			mark_charged(e, counts, queue);
+			e->first_gone = first_taken_back(e, counts);
+		}
+		free(counts);
+		free(queue);
+		if (!held)
+			goto fail;
 	}
 	free(e->items);
 	e->items = NULL;
