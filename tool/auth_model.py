@@ -65,6 +65,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import auth_division  # noqa: E402
+import auth_battle  # noqa: E402
 import auth_rules  # noqa: E402
 
 
@@ -513,6 +514,8 @@ def main(argv):
 	auth_division.show(division)
 	rules = auth_rules.tables()
 	auth_rules.show(rules)
+	battle = auth_battle.tables()
+	auth_battle.show(battle)
 	broken = set(results["current"]["violations"])
 	ok = all((name in broken) == want for name, want in EXPECT_CURRENT.items())
 	ok = ok and all((theft[v].get("kept", 0) > 0) == want for v, want in EXPECT_THEFT_KEPT.items())
@@ -525,6 +528,9 @@ def main(argv):
 		ok = False
 	for line in auth_rules.moved(rules):
 		print("auth_model: rules moved: " + line)
+		ok = False
+	for line in auth_battle.moved(battle):
+		print("auth_model: battle moved: " + line)
 		ok = False
 	if a.machines == 3 and a.depth == 3 and not ok:
 		print("auth_model: results moved from the pinned %r, %r" % (EXPECT_CURRENT, EXPECT_THEFT_KEPT))

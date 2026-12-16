@@ -92823,3 +92823,122 @@ and let it in anew. A contact knows a person by their first host's key, and
 contact refuses it there (sec 1855). The mend belongs to equal roots: a person is
 to be known by something no one machine is. *Not tried:* whether a device added by f2
 after that is known to contacts.
+
+## 1859. Who keeps an account when a device is in other hands, modelled, 2026-12-16 {#account-battle}
+
+Status:  open
+Decides: account-battle
+
+Worked out with the holder over 2026-12-16, and put to the instrument:
+`tool/auth_battle.py`, in `make model`. No running code was changed. The holder's, in
+his order: any number of trusted devices and k of them to agree, k = 1 and more both
+offered; a secret unused until it is needed, and damning when wrong or not known; the
+battle short; mostly from the side of somebody who lost a device long before anybody
+finds it; and where Eve is in and has time, a halt that is **singular, immediate and
+complete**, with nothing that tips her off unless it cannot be told from an ordinary
+fault.
+
+**k of n** (one stolen / one lost / two lost):
+
+| trusted | k = 1 | a majority |
+|---|---|---|
+| 2 | a fight / kept / stuck | stuck / stuck / stuck |
+| 3 | a fight / kept / kept | kept / kept / stuck |
+| 5 | a fight / kept / kept | kept / kept / kept |
+
+So at k = 1 every theft is a fight, which is what the secret is for; a majority wants
+three, a spare put away among them; and two with both to agree is worse than either.
+
+**The secret.** An answer takes effect at once, and a right one from the other side
+within three days makes it a tie, for the spare. Eve has 1000 machines:
+
+| what she can try it against | 6 digits, a day | 3 words, a day | 3 words, two weeks |
+|---|---|---|---|
+| the box tells right from wrong, 1 s a guess | certain | 1 in 5442 | 1 in 389 |
+| the same, 1 h a guess | 2% | 1 in 20 million | 1 in 1.4 million |
+| the box cannot tell; outsiders hold the public key | 1 in a million | 1 in 470 billion | the same |
+| the same, and one outsider helps her | 2% | 1 in 20 million | 1 in 1.4 million |
+
+- **One bad judge is enough**, not a majority: whoever can check a word can try them
+  all, and tell her. So judges too want three words and the slow hour.
+- **The three days matter more than the arithmetic:** somebody who answers within them
+  never loses for good, even where Eve knew the word.
+- The box that cannot tell is cryptographic camouflage (Hoover and Kausik, 1999). *It
+  wants a cryptographer's review*, as does erasing the public key from the device.
+
+**The halt, and what the model changed.** 18 machines on, three acts in a day bring
+silence, news takes 4 to 8 s (sec 1856). Eve takes:
+
+| | one a minute | one a second | a script |
+|---|---|---|---|
+| no halt | 18 | 18 | 18 |
+| each machine counts what is done to it | 18 | 18 | 18 |
+| each is told of every act | 2 | 7.5 | 18 |
+| told, and an act waits 30 s to take effect | 2 | 0 | 0 |
+
+- **A machine alone sees one act, and nothing odd.** Acts of this kind have to be told
+  to the others, which managing a machine directly is not today.
+- **Silence cannot outrun a script; only waiting can.** An act that gives power over a
+  machine or over who is trusted is told at once and takes effect 30 s later.
+- **Patience beats any count.** Under a limit she knows she has all 18 in 4.5 days;
+  hidden, in 9 and never noticed. So every such act is told to its person as a matter of
+  course, which, being always done, tips nobody off.
+- **Honest days would set it off**: ten laptops replaced by ten acts, an office set up.
+  By a rule for a group each is one act. Setting up wants saying so beforehand.
+
+**Its end.** A halt, its lifting and the acts around them reach a machine in any order,
+as some are off. Of 5040 orders:
+
+| the lift is | silent for ever | keeps an act of Eve's | misses an honest one |
+|---|---|---|---|
+| a plain word | 2520 | 4536 | 2520 |
+| and puts her key out, undoing what it did | 2520 | 0 | 2520 |
+| and each halt has a number | 0 | 0 | 1260 |
+| and what was refused is asked for again | 0 | 0 | 0 |
+
+**Not modelled:** whether silence can really not be told from a fault by somebody with
+root on one machine; the panic button; a machine of hers let back in; several thieves;
+how people take to any of it.
+
+## 1860. Mini-peers: an app that uses a host and holds nothing, 2026-12-16 {#mini-peer}
+
+Status:  open
+Decides: mini-peer
+
+The holder: "peers that only ever use services from a fuzznet host. They would then not
+need to be configured with reduced permissions. Instead their permissions are static
+based on the app" -- hydra, beerssh, perhaps the GUIs, which "don't store any data
+themselves (except initial config)". It is sec 906's client, with no disk and no relay,
+given a name, a key and a list; and sec 912's button is nearly one already.
+
+**What it is.** A key, paired with one host and known to no other. The app ships a list
+of what it uses; the host keeps the list as it was when a person let the app in, **and
+the host is what holds it to that**, never the app. An update that wants more asks.
+It is in no trusted set, has no vote, passes nothing on and is never synced with.
+
+An app in other hands, and what it then may do, of 24 things a person may, the apps
+needing 2, 3, 3 and 8 (sizes made up, the shape being the point):
+
+| the app is | may do | holds | its host must be on |
+|---|---|---|---|
+| a host of its own | 24 | everything | no |
+| one of an untrusted group | 16 | what is chosen | no |
+| a mini-peer with its own key | its own 2 to 8 | nothing | yes |
+| on its user's own socket, as today | 24 | nothing | yes |
+| there, saying which app it is | 8, the most any may | nothing | yes |
+| there, under an account or sandbox of its own | its own 2 to 8 | nothing | yes |
+
+- **On a desktop the list holds only where the system keeps programs apart.** Two
+  programs of one account can each say they are the other, and read each other's key.
+  Android gives each app its own account; a plain desktop does not. There it guards
+  against mistakes, not malice, and is not to be shown as more.
+- **A lost phone with nothing on it** needs no encryption to be harmless, but for its key
+  and what was on the screen. It answers much of the untrusted device's case sooner.
+- **The price is that its host is on.** An app wanted on a train is a host, untrusted.
+  Two hosts named, one standing in for the other, covers one being off.
+- **Not for what keeps its own data**: hydra's history is hydra's; what it asks fuzznet
+  for would go this way.
+
+**To build, when decided:** the list as a file beside the program, in the ladder of
+sec 1858; the host's record of it; and `device/`'s answer as a member (sec 912) ending,
+as a mini-peer is none.
