@@ -111,6 +111,17 @@ fzn_trusted_set_err_t fzn_trusted_set_open(const uint8_t *bytes, size_t len, con
 
 int fzn_trusted_set_member(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN]);
 
+/* THE k TO OFFER somebody whose change leaves `members`, where it has been `k`: the
+ * holder's, 2026-12-16. k begins at 1 and goes up by a person's choice alone, so this
+ * never answers more than `k`. It answers less where the loss of one more device would
+ * leave nobody able to change the set: at most one fewer than the members, and 1 for
+ * one or two. 0 for no members.
+ *
+ * TO BE OFFERED with the change and not done behind it, and only to somebody whose set
+ * is not in doubt. It opens nothing to a thief: the lower k is in the record of the
+ * change, which wants the k it was, like any other. */
+uint8_t fzn_trusted_set_k_offered(uint8_t k, size_t members);
+
 /* THE SET NAMED `founding`, from the `count` records held, in any order, each held once
  * (`fzn_trusted_set_gather`): the record in force, or NULL where its founding is not
  * among them or is not signed by its own k. `*in_doubt` is 1 in a fight, the record

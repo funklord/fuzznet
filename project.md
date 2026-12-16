@@ -93001,8 +93001,11 @@ three questions at its end with it. Built so far: sec 1863, which nothing runnin
 
 ### Who is trusted
 
-- Any number of members; k is the person's choice. Unasked, a majority from three
-  up, and 1 with one or two, as two who must both agree are worse than either.
+- Any number of members. **k begins at 1 and goes up when the person chooses** (the
+  holder, 2026-12-16, after sec 1863 found it as well kept; a majority from three up
+  was what was first approved). **A change that would leave them one loss from being
+  locked out offers a lower k with it**, where it is sure not to be an attack: the set
+  in no doubt, nothing halted, and the change signed by the k it was.
 - A member is a device's key or a spare put away. A host that joins is in `untrusted`;
   making it trusted is a change to the set.
 - **An estate's set** is its people who manage it. *(new)* A machine's own key may be in
@@ -93120,11 +93123,18 @@ one answer signed by all the others:
   trusts. A device that leaves in good order should erase its key.
 - **Two honest changes made apart** never fight, unless one puts the other's device out.
 
+### k, up by choice and down by offer
+
+`fzn_trusted_set_k_offered`: never more than it was, at most one fewer than the members,
+1 for one or two. The lower k is in the record of the change itself and so wants the old
+k's signatures, which is what makes it no way in. **It cannot help somebody already
+locked out**, so it is offered before a device is taken out, never after.
+
 ### What holds it
 
 `trusted_set_test`, with real keys, judges 3000 cases as the model does, each in two
 orders (`make model`); every byte of a record changed, and every length cut. Sabotage:
-eight entries.
+nine entries.
 
 ### Next in this step
 

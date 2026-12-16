@@ -199,6 +199,15 @@ fzn_trusted_set_err_t fzn_trusted_set_gather(uint8_t *record, size_t cap, size_t
 	return err;
 }
 
+uint8_t fzn_trusted_set_k_offered(uint8_t k, size_t members)
+{
+	const size_t most = members > 2u ? members - 1u : members ? 1u : 0u;
+
+	if (k == 0u && members)
+		return 1u;
+	return k < most ? k : (uint8_t)most;
+}
+
 /* ---- judging --------------------------------------------------------------- */
 
 int fzn_trusted_set_member(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN])

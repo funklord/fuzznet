@@ -187,6 +187,31 @@ static void test_strangers_count_for_nothing(void)
 	CHECK(judged(m, 1u, &doubt) == -1, "a founding short of its own k founds a set");
 }
 
+/* LOWERED WITH THE DEVICE THAT GOES, by as many as it took before and no fewer. */
+static void test_k_goes_down_by_its_own_k(void)
+{
+	static made_t m[3];
+	unsigned k, n;
+	int doubt = 0;
+
+	for (n = 1; n <= 255u; n++)
+		for (k = 1; k <= n; k++) {
+			const unsigned to = fzn_trusted_set_k_offered((uint8_t)k, n);
+
+			CHECK(to >= 1u && to <= k && (n == 1u || to <= n - 1u), "of %u, k %u is offered as %u", n, k, to);
+			CHECK(to == k || k == n, "of %u, k %u is lowered with a device to spare", n, k);
+		}
+	CHECK(fzn_trusted_set_k_offered(2u, 0u) == 0u, "a set of nobody is offered a k");
+	make(&m[0], NULL, 7u, 2u, 3u, 0);
+	make(&m[1], &m[0], 3u, fzn_trusted_set_k_offered(2u, 2u), 1u, 0);
+	CHECK(m[1].r.k == 1u && judged(m, 2u, &doubt) == 0 && !doubt, "one device lowers the k that wants two");
+	CHECK(fzn_trusted_set_sign(m[1].bytes, ROOM, &m[1].len, who[1].pub, &who[1].sign) == FZN_TRUSTED_SET_OK
+	              && fzn_trusted_set_open(m[1].bytes, m[1].len, &who[0].sign, &hash, &m[1].r) == FZN_TRUSTED_SET_OK,
+	      "the fixture does not sign");
+	make(&m[2], &m[1], 1u, 1u, 1u, 0);
+	CHECK(judged(m, 3u, &doubt) == 2 && !doubt, "lowered by two, k still wants two");
+}
+
 static void test_refusals(void)
 {
 	static made_t m;
@@ -261,6 +286,7 @@ int main(int argc, char **argv)
 	test_what_is_settled_stays();
 	test_signatures_gathered();
 	test_strangers_count_for_nothing();
+	test_k_goes_down_by_its_own_k();
 	test_refusals();
 	if (argc == 2 && strcmp(argv[1], "-") == 0)
 		cases = against_the_model();

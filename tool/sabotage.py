@@ -9425,6 +9425,13 @@ SABOTAGES = [
 		"a set is founded with keys whose holders never agreed; trusted_set_test -- sec 1863",
 	),
 	(
+		"trusted-k-offered-at-all-members",
+		"chain/trusted_set.c",
+		"members > 2u ? members - 1u : members ? 1u : 0u;\n",
+		"members;\n",
+		"a set is left with every device needed, and the next one lost locks its person out; trusted_set_test -- sec 1863",
+	),
+	(
 		"visit-key-signs",
 		"node/visit.c",
 		"\t    || (a->by_key && !key_signed(h, &h->door[opened], a))) {\n",
