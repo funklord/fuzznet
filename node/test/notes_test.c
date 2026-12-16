@@ -4017,6 +4017,27 @@ static void test_history(void)
 	              && !has(",third"),
 	      "two edits did not leave the two earlier versions, oldest first");
 
+	/* A TITLE AND A TEXT AT ONCE ARE ONE VERSION, sec 1866, with none between. */
+	{
+		char both[65], path[64];
+		FILE *f;
+
+		snprintf(path, sizeof(path), "/tmp/fzn-notes-both-%ld", (long)getpid());
+		f = fopen(path, "wb");
+		CHECK(f && fputs("new words", f) >= 0 && !fclose(f), "fixture: a text");
+		CHECK(ask("add note top old") == FZN_REPLY_OK, "fixture: a note");
+		take_id(both);
+		snprintf(line, sizeof(line), "set note %s whole", both);
+		CHECK(ask(line) == FZN_REPLY_MALFORMED, "a note was given no title and no text");
+		snprintf(line, sizeof(line), "set note %s whole a%%20new%%20one %s", both, path);
+		CHECK(ask(line) == FZN_REPLY_OK, "a title and a text were not taken at once");
+		snprintf(line, sizeof(line), "list history %s", both);
+		CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0 ", 4u) && has(",here,old"), "the two left a version between them");
+		snprintf(line, sizeof(line), "get note %s text", both);
+		CHECK(ask(line) == FZN_REPLY_OK && has("new%20words"), "the text was not the one given");
+		(void)unlink(path);
+	}
+
 	/* THE VERB READS THE HISTORY FIRST: the cache still holds none, and an
 	 * earlier version's text offered to it is kept. */
 	memcpy(offered[0], first_root, FZN_BLOB_HASH_LEN);

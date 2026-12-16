@@ -2206,9 +2206,13 @@ static int node_notes_show(fzn_rpc_t *c, const char *tree, const uint8_t id[32],
 	}
 }
 
+static size_t node_escape(const char *in, size_t n, char *out, size_t cap);
+
 /* A text into a file of this process's own, for `set note ID file PATH`:
- * a note's text holds newlines, which the request line cannot. */
-static int node_note_text(fzn_rpc_t *c, const char *hex, const char *text, size_t text_len) {
+ * a note's text holds newlines, which the request line cannot. With a title, both as
+ * one change, sec 1866. */
+static int node_note_text(fzn_rpc_t *c, const char *hex, const char *title, size_t title_len, const char *text,
+                          size_t text_len) {
 	char path[NODE_STAGE_MAX];
 	const int fd = node_stage_file(c, "note", path);
 	if (fd < 0) return fail(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the text for the node");
@@ -2218,8 +2222,13 @@ static int node_note_text(fzn_rpc_t *c, const char *hex, const char *text, size_
 		unlink(path);
 		return fail(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the text for the node");
 	}
-	char arg[NODE_STAGE_MAX + 96];
-	const int rc = node_ack(c, "set", arg, snprintf(arg, sizeof arg, "note %s file %s", hex, path));
+	char arg[NODE_STAGE_MAX + 96 + 3 * FZN_RPC_NOTES_TITLE_MAX + 1], said[3 * FZN_RPC_NOTES_TITLE_MAX + 1] = "";
+	const size_t said_len = title ? node_escape(title, title_len, said, sizeof said) : 0u;
+	const int rc = title && !said_len
+	                       ? encode_failed(c)
+	                       : node_ack(c, "set", arg,
+	                                  title ? snprintf(arg, sizeof arg, "note %s whole %.*s %s", hex, (int)said_len, said, path)
+	                                        : snprintf(arg, sizeof arg, "note %s file %s", hex, path));
 	unlink(path);
 	return rc;
 }
@@ -2284,7 +2293,7 @@ static int node_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *ti
 	if (!text_len) return FZN_RPC_OK;
 	char hex[65];
 	fzn_hex_encode(out->id, 32, hex);
-	return list ? node_items_write(c, hex, items, n_items) : node_note_text(c, hex, text, text_len);
+	return list ? node_items_write(c, hex, items, n_items) : node_note_text(c, hex, NULL, 0, text, text_len);
 }
 
 /* `set note ID title TEXT`, `set note ID file PATH`, `set note ID trash`
@@ -2297,8 +2306,9 @@ static int node_notes_edit(fzn_rpc_t *c, const uint8_t id[32], uint8_t fields, c
 	char hex[65], arg[16 + 64 + 8 + FZN_RPC_NOTES_TITLE_MAX + 1];
 	fzn_hex_encode(id, 32, hex);
 	int rc = FZN_RPC_OK;
-	if (fields & FZN_RPC_NOTES_EDIT_TITLE) {
-		if (!node_title_ok(title, title_len)) return node_title_refused(c);
+	const int both = (fields & FZN_RPC_NOTES_EDIT_TITLE) && (fields & FZN_RPC_NOTES_EDIT_TEXT);
+	if ((fields & FZN_RPC_NOTES_EDIT_TITLE) && !node_title_ok(title, title_len)) return node_title_refused(c);
+	if ((fields & FZN_RPC_NOTES_EDIT_TITLE) && !both) {
 		rc = node_ack(c, "set", arg,
 		              snprintf(arg, sizeof arg, "note %s title %.*s", hex, (int)title_len, title));
 	}
@@ -2314,10 +2324,13 @@ static int node_notes_edit(fzn_rpc_t *c, const uint8_t id[32], uint8_t fields, c
 		if (rc == FZN_RPC_OK && type == 0x0002) {
 			static node_item_t items[NODE_ITEMS_MAX];
 			size_t n = 0;
-			rc = node_items_decode(text, text_len, items, &n) ? node_items_write(c, hex, items, n)
-			                                                  : node_items_refused(c);
+			rc = node_items_decode(text, text_len, items, &n) ? FZN_RPC_OK : node_items_refused(c);
+			/* ITS ITEMS ARE A CHANGE EACH, so its title is one as well. */
+			if (rc == FZN_RPC_OK && both)
+				rc = node_ack(c, "set", arg, snprintf(arg, sizeof arg, "note %s title %.*s", hex, (int)title_len, title));
+			if (rc == FZN_RPC_OK) rc = node_items_write(c, hex, items, n);
 		} else if (rc == FZN_RPC_OK) {
-			rc = node_note_text(c, hex, text, text_len);
+			rc = node_note_text(c, hex, both ? title : NULL, title_len, text, text_len);
 		}
 	}
 	if (rc == FZN_RPC_OK && (fields & (FZN_RPC_NOTES_EDIT_TRASH | FZN_RPC_NOTES_EDIT_UNTRASH)))
@@ -6937,7 +6950,7 @@ int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, 
 	if (!tx) return FZN_RPC_OK;
 	char hex[65];
 	fzn_hex_encode(id, 32, hex);
-	return node_note_text(c, hex, text, text_len);
+	return node_note_text(c, hex, NULL, 0, text, text_len);
 }
 
 int fzn_rpc_notes_show(fzn_rpc_t *c, const uint8_t id[32], const uint8_t from[32],

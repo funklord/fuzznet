@@ -2784,8 +2784,22 @@ bool fzn_notebook_view::restore_version()
 
 	if (m_viewing < 0 || !m_version_text || shared() || m_open.isEmpty())
 		return false;
-	if ((!title.isEmpty() && note_set(m_open, FZN_RPC_NOTE_SET_TITLE, title.toUtf8(), &why) != 1)
-	    || note_text(m_body->toPlainText().toUtf8(), &why) != 1) {
+	const QByteArray id = QByteArray::fromHex(m_open.toLatin1()), t = title.toUtf8(), body = m_body->toPlainText().toUtf8();
+	bool done;
+
+	/* BOTH AS ONE CHANGE, sec 1866, or the restore itself left a version nobody wrote.
+	 * A text past what the call takes goes as it did, in two. */
+	if (id.size() == 32 && !title.isEmpty() && body.size() <= FZN_RPC_NOTES_TEXT_MAX) {
+		done = fzn_rpc_notes_edit(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
+		                          FZN_RPC_NOTES_EDIT_TITLE | FZN_RPC_NOTES_EDIT_TEXT, t.constData(), (size_t)t.size(),
+		                          body.constData(), (size_t)body.size())
+		       == FZN_RPC_OK;
+		if (!done)
+			why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+	} else {
+		done = (title.isEmpty() || note_set(m_open, FZN_RPC_NOTE_SET_TITLE, t, &why) == 1) && note_text(body, &why) == 1;
+	}
+	if (!done) {
 		fail(QStringLiteral("The version was not restored: %1").arg(why));
 		return false;
 	}

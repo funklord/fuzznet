@@ -1184,7 +1184,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 	 * item verbs only. The edit checks a list's shape, and refuses bytes
 	 * that are no items as malformed, and this answer is the plainer one.
 	 * sec 442. */
-	if (is_word(field, field_len, "text") || is_word(field, field_len, "file")) {
+	if (is_word(field, field_len, "text") || is_word(field, field_len, "file") || is_word(field, field_len, "whole")) {
 		size_t idx = 0;
 		const fzn_tree_node_t *node;
 
@@ -1205,6 +1205,27 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		if (len > FZN_NOTE_TEXT_MAX)
 			return say(reply, cap, FZN_REPLY_ERROR, "past 256 KiB");
 		return set_text(n, id, text, len, reply, cap);
+	}
+	/* ITS TITLE AND ITS TEXT AT ONCE, sec 1866: `set note ID whole TITLE PATH`, TITLE one
+	 * escaped word. Apart, they were two records, and the note's history kept one
+	 * between them, the new title over the old words, that nobody wrote. */
+	if (is_word(field, field_len, "whole")) {
+		static uint8_t title[FZN_NOTE_TITLE_MAX];
+		size_t title_len = 0;
+
+		if (!word(&at, &left, &w, &w_len) || !left || !fzn_unescape(w, w_len, title, sizeof(title), &title_len) || !title_len)
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID whole TITLE PATH, TITLE one escaped word");
+		if (!read_file(at, left, text, sizeof(text), &len))
+			return say(reply, cap, FZN_REPLY_ERROR, "cannot read that file");
+		if (len > FZN_NOTE_TEXT_MAX)
+			return say(reply, cap, FZN_REPLY_ERROR, "past 256 KiB");
+		memset(&with, 0, sizeof(with));
+		with.title = title;
+		with.title_len = title_len;
+		with.text = text;
+		with.text_len = len;
+		err = fzn_notes_edit(author_of(n), id, FZN_NOTES_EDIT_TITLE | FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now(n));
+		return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
 	}
 	/* A NOTE'S LABELS, sec 869: `set note ID labels [LABEL]...`, each
 	 * label one word `%XX`-escaped (so a space is %20), none for no

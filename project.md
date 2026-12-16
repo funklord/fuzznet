@@ -93234,8 +93234,10 @@ notebook read the verb's own lines and a person at a command line had nothing.
   one the note again, which keeps what it was. Past an edit's length it says so and
   names the notebook.
 
-**Open, found by them too:** an edit of a title and a text is two writes, so a version
-between them, the new title over the old words, that nobody ever wrote; a restore makes
-one as well. One record for both is the mend.
+**Found by them too, and mended:** an edit of a title and a text was two writes, and
+history kept a version between them, the new title over the old words, that nobody ever
+wrote; a restore made one as well. `set note ID whole TITLE PATH` is one change, which
+`fzn_rpc_notes_edit` and the notebook's restore use. *Left:* a note added with a text
+begins with a version that has none, and a checklist's items are a change each.
 
-**Tests:** `rpc_test`; the two commands by hand against a running daemon.
+**Tests:** `rpc_test`, `notes_test`; the two commands by hand against a running daemon.
