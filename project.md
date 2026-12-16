@@ -59062,7 +59062,7 @@ The holder's, settling how the project talks and what each part is.
 - **A host has a key,** made at the daemon's first start (`node/identity.h`), the
   holder's. A local socket connection may come to be an alternative to it.
 - **Clients and daemons are delineated by the app.** For all the software so far, a
-  client does not touch the disk or relay, by configuration or by what is hardcoded,
+  client does not touch the disk or relay (sec 1860 amends the relaying), by configuration or by what is hardcoded,
   which also means less consensus and locking to get right. It has a daemon's
   checks and most features hardcoded out.
 - **A local link between hosts is authenticated by the OS,** so `local:alice` (sec
@@ -92900,7 +92900,7 @@ as some are off. Of 5040 orders:
 root on one machine; the panic button; a machine of hers let back in; several thieves;
 how people take to any of it.
 
-## 1860. Mini-peers: an app that uses a host and holds nothing, 2026-12-16 {#mini-peer}
+## 1860. Clients: an app that uses a host and holds nothing, 2026-12-16 {#mini-peer}
 
 Status:  open
 Decides: mini-peer
@@ -92909,12 +92909,18 @@ The holder: "peers that only ever use services from a fuzznet host. They would t
 need to be configured with reduced permissions. Instead their permissions are static
 based on the app" -- hydra, beerssh, perhaps the GUIs, which "don't store any data
 themselves (except initial config)". It is sec 906's client, with no disk and no relay,
-given a name, a key and a list; and sec 912's button is nearly one already.
+given a key and a list of its own; and sec 912's button is nearly one already.
+
+**Two classes of peer, the holder's the same day:** a **host** and a **client**, in place
+of every peer being the same and a client one with less switched on. "Client" is his
+name for the mini-peer, and the word below. Sec 906's client is a process of a host and
+has no key; one with a key is this. **It may relay**, at lower priority than a host, to
+get through difficult networks (sec 1861): it may carry, never decide and never keep.
 
 **What it is.** A key, paired with one host and known to no other. The app ships a list
 of what it uses; the host keeps the list as it was when a person let the app in, **and
 the host is what holds it to that**, never the app. An update that wants more asks.
-It is in no trusted set, has no vote, passes nothing on and is never synced with.
+It is in no trusted set, has no vote, and is never synced with.
 
 An app in other hands, and what it then may do, of 24 things a person may, the apps
 needing 2, 3, 3 and 8 (sizes made up, the shape being the point):
@@ -92923,7 +92929,7 @@ needing 2, 3, 3 and 8 (sizes made up, the shape being the point):
 |---|---|---|---|
 | a host of its own | 24 | everything | no |
 | one of an untrusted group | 16 | what is chosen | no |
-| a mini-peer with its own key | its own 2 to 8 | nothing | yes |
+| a client with its own key | its own 2 to 8 | nothing | yes |
 | on its user's own socket, as today | 24 | nothing | yes |
 | there, saying which app it is | 8, the most any may | nothing | yes |
 | there, under an account or sandbox of its own | its own 2 to 8 | nothing | yes |
@@ -92941,4 +92947,126 @@ needing 2, 3, 3 and 8 (sizes made up, the shape being the point):
 
 **To build, when decided:** the list as a file beside the program, in the ladder of
 sec 1858; the host's record of it; and `device/`'s answer as a member (sec 912) ending,
-as a mini-peer is none.
+as a client is none.
+
+## 1861. Choosing among paths, and getting through NATs, to build apart, 2026-12-16 {#path-choice}
+
+Status:  open
+Decides: path-choice
+
+The holder's, put here to be built by itself, the estate's changes going first.
+
+1. **Compare the paths that work, and move.** Sec 1030's third gap: today a relay is taken
+   when the direct way fails, and the direct way asked again every 300 s (sec 1052). Two
+   paths held at once, each measured for loss and round trip, with a margin held for some
+   time before moving either way. One mechanism for every path below.
+2. **A connection handed over.** A phone in touch with two hosts, each behind a NAT,
+   carries between them at once, tells each where the other is seen from (sec 698's
+   introduction, by a client), and leaves when their own session stands. The traffic
+   moves and not the connection: a NAT lets in whom its host spoke to, and a TCP
+   connection is bound to the phone's address. The phone's keys are never handed on.
+3. **TLS over TCP to port 443 of a reachable relay**, where a network blocks UDP. Not
+   between two NATs, where UDP gets through more often. NATs commonly keep a TCP mapping
+   longer, so a phone may wake less; a call is worse for it, a lost segment holding
+   back all behind it. A place for it is `net/bearer.h`, which has framing for a stream.
+4. **The order**, the next begun a second or so after the last: direct; through a hole;
+   a relay over UDP; a relay over TLS. What worked is kept for each network.
+5. **A client relays last of all**: for its own estate's hosts alone, on power and a link
+   that is not metered unless let, never the only way where there is another. It sees who
+   talks to whom and when. One that drops frames is passed over by 1.
+
+**Where nothing gets through:** a NAT that picks a new port for each destination at both
+ends, or one such beside a strict one. Many ports tried at once helps the second and
+looks like an attack. A reachable host remains the answer.
+
+## 1862. The change to estates, as one proposal, 2026-12-16 {#estate-change}
+
+Status:  open
+Decides: estate-change
+
+Secs 1854, 1858, 1859 and 1860 as one design, for the holder to approve or change. No
+running code has been changed for it. *(new)* marks what was not talked through.
+
+### What there is
+
+- **A person** has devices, data and contacts. **An estate** has machines and rules. A
+  person belongs to any number of estates, as one person (against sec 25's two
+  identities), and no estate stands between them and another.
+- **Each is known by its trusted set, not by a machine's key:** a founding record naming
+  the members, and every change to it signed by k of them. The same record and code for
+  both. Every root is then equal, no one machine is the person, and a first machine
+  stolen is taken out like any other (sec 1858's FOUND).
+- **A host** belongs to one person or one estate, and shows the signed record that says
+  so. **A client** belongs to one host.
+
+### Who is trusted
+
+- Any number of members; k is the person's choice. Unasked, a majority from three
+  up, and 1 with one or two, as two who must both agree are worse than either.
+- A member is a device's key or a spare put away. A host that joins is in `untrusted`;
+  making it trusted is a change to the set.
+- **An estate's set** is its people who manage it. *(new)* A machine's own key may be in
+  it as a **fallback**: what it alone signs waits a week, and any person in the set can
+  refuse it. So the estate is not islanded with its people, and one machine's
+  root does not take it.
+
+### Who may do what
+
+Sec 1858's lines: people, machines and groups as subjects, look, use and manage, rules
+the estate's and not their signer's. A device does for its person what its group is
+given. A client does what its list says.
+
+### When something is wrong
+
+- **Lost:** one tap on any other trusted device, no secret. It stands by itself after
+  some days unless that device, unlocked, objects.
+- **Acts that give power** -- the sets, the rules, letting a host in, publishing software --
+  are told to all and to their person always, and take effect 30 s later.
+- **Doubt is silence:** too many such acts in a day, two members against each other, or
+  a person's button. The same as a fault to whoever looks. Not ended by time: k, the
+  secret or the spare, sec 1859's lift.
+- *(new)* **A halt is of one set.** A person's halts their hosts, and in every estate
+  that person alone is refused; a theft at home does not stop work. An estate's
+  halts its machines.
+- **The secret:** three random words, an hour to open, nothing on the box that says
+  whether it opened.
+
+### Taking today's estate apart *(new)*
+
+**The person keeps the estate there is, and the machines get a new one**: contacts,
+messages and notes know today's root, and machines have nobody who does. So nobody
+outside sees more than one record, signed by today's root, naming the new set.
+
+1. The set is founded on today's estate: its root, a second device, a spare.
+2. A new estate is founded for the machines, the person managing it.
+3. Each host of a machine's own -- netcfgd's, diskcfgd's -- goes over to it, one at a
+   time, the rules it had written as lines. Of 36 settings 14 go, 21 stay and
+   `retention/` is in both.
+4. Such a host lets go of the person's notes and messages only when a host of that person
+   has answered that it has every one.
+
+Each step leaves both working, and until 4 can be gone back on. Done with nothing lost or
+suspected, as whoever has today's root key could sign a record of their own.
+
+### The order to build it
+
+| | what | by itself it gives |
+|---|---|---|
+| 1 | the trusted set, k, the spare; contacts know a person by it | closes the hole; an account survives its first machine |
+| 2 | people and machines apart, and the taking apart | the machines' root reads nobody's notes |
+| 3 | the rules as lines, the groups, the clients' lists | netcfgd's and diskcfgd's questions answered |
+| 4 | power told and waiting; lost; silence and its lift | a theft stopped |
+| 5 | the secret | a fight settled; after a cryptographer's review |
+
+### What could sink it
+
+- A spare nobody makes. It is asked for at the start, and said until it is there.
+- A halt on an honest day, by somebody with nothing but their phone. Step 4 ships
+  counting and saying what it would have done before it does it.
+- Step 2's fourth act, the only one that deletes.
+
+### For the holder
+
+1. The person keeps today's estate and the machines get the new one.
+2. A machine's key in an estate's set as a fallback with a week's wait, or none.
+3. The halt on unless turned off.
