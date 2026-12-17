@@ -241,16 +241,6 @@ int fzn_node_trusted_counts(const fzn_node_trusted_t *t, const uint8_t key[FZN_P
 	return cut && acts && acts->stands && acts->stands(acts->ctx, key, cut, act);
 }
 
-int fzn_node_trusted_quit(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN])
-{
-	const fzn_trusted_set_record_t *r;
-
-	for (r = t ? t->now : NULL; r; r = fzn_trusted_set_before(t->records, t->count, r))
-		if (fzn_trusted_set_cut(r, key))
-			return !r->founding && r->signature_count == 1u && memcmp(r->signatures, key, FZN_PUBKEY_LEN) == 0;
-	return 0;
-}
-
 /* ---- a person's change --------------------------------------------------------- */
 
 static int same_members(const fzn_trusted_set_record_t *r, const uint8_t (*members)[FZN_PUBKEY_LEN], size_t n)

@@ -571,8 +571,11 @@ static int told_one(void *ctx, uint8_t kind, const uint8_t *record, size_t len, 
 	return 1;
 }
 
-static int no_contact(const struct host *h, int granted_by, int *first_gone)
+/* WHETHER A CONTACT OF `h`'s WOULD REFUSE a device `granted_by` let in; and `*first_gone`
+ * whether the first device itself, once `votes` has voted it out (KEYS: nobody has). */
+static int no_contact(const struct host *h, int granted_by, int votes, int *first_gone)
 {
+	uint8_t vote[FZN_REVOCATION_LEN];
 	static const fzn_cap_id_t MEMBER = { { 7 } }, ADMIN = { { 8 } };
 	struct store *contact = calloc(1, sizeof(*contact));
 	struct told t = { contact, 0u };
@@ -588,6 +591,10 @@ static int no_contact(const struct host *h, int granted_by, int *first_gone)
 	contact->ops.list = mem_list;
 	contact->ops.ctx = contact;
 	CHECK(fzn_node_estate_records(&h->store.ops, told_one, &t) == FZN_PERSIST_OK && t.n, "nothing was told");
+	if (votes < KEYS) {
+		CHECK(fzn_revocation_issue(who[votes].pub, &MEMBER, who[A].pub, 1u, 1u, NULL, &who[votes].sign, vote) == FZN_CHAIN_OK, "fixture: a vote");
+		(void)told_one(&t, (uint8_t)FZN_CONTACT_ESTATE_VOTE, vote, sizeof(vote), NULL, 0u, 0);
+	}
 	e = fzn_contact_estate_open(&contact->ops, who[A].pub, &MEMBER, &ADMIN, &who[A].sign, &hash);
 	CHECK(e != NULL, "a contact's estate could not be built");
 	memset(&d, 0, sizeof(d));
@@ -602,9 +609,10 @@ static int no_contact(const struct host *h, int granted_by, int *first_gone)
 	return out;
 }
 
-/* A CONTACT, WHO KNOWS THEM BY THE FIRST DEVICE'S KEY, judges by the same set: the first one
- * out by the others is gone, one that handed over is not, and a stolen first one's word that
- * it alone is in charge loses to the two others'. */
+/* A CONTACT, WHO KNOWS THEM BY THE FIRST DEVICE'S KEY, judges by the same set whose word it
+ * is that the first one was stolen: of somebody in charge it is, and of one put out, or of
+ * one a thief brought in and who went with the theft, it is not. And merely in charge no
+ * more the first goes on, an old computer still in use. */
 static void test_a_contact(void)
 {
 	struct host *h[3];
@@ -612,9 +620,11 @@ static void test_a_contact(void)
 	int gone = 0;
 
 	estate(h, 3u);
-	CHECK(!no_contact(h[0], A, &gone) && !gone, "with nothing wrong a contact refuses the first device");
-	CHECK(changes(h[0], A, 1, A) == FZN_NODE_ROOTS_OK, "fixture: the first hands over");
-	CHECK(!fzn_node_roots_stands(&h[0]->roots, who[A].pub) && !no_contact(h[0], B, &gone) && !gone, "one that handed over is refused");
+	CHECK(!no_contact(h[0], A, KEYS, &gone) && !gone, "with nothing wrong a contact refuses the first device");
+	CHECK(changes(h[1], B, 1, A) == FZN_NODE_ROOTS_OK, "fixture: the first in charge no more");
+	CHECK(!no_contact(h[1], B, KEYS, &gone) && !gone, "an old computer in charge no more is refused");
+	(void)no_contact(h[1], B, B, &gone);
+	CHECK(gone, "one the others voted out is the person still");
 	done(h, 3u);
 
 	estate(h, 3u);
@@ -622,13 +632,15 @@ static void test_a_contact(void)
 	              && changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK,
 	      "fixture: the first device stolen");
 	hears(h[1]);
-	(void)no_contact(h[1], A, &gone);
-	CHECK(!gone, "fixture: the thief has their way with a contact");
+	(void)no_contact(h[1], A, B, &gone);
+	CHECK(!gone, "fixture: a thief who put B out is not heard past it");
 	CHECK(fzn_node_roots_change(&h[1]->roots, &h[1]->store.ops, who[B].pub, &who[B].sign, 1, who[A].pub, cut) == FZN_NODE_ROOTS_OK
 	              && standing(h[1]) == (ONE(B) | ONE(C)),
 	      "fixture: answered, %x in charge", standing(h[1]));
-	(void)no_contact(h[1], B, &gone);
-	CHECK(gone, "a contact goes on with a first device its others took out");
+	(void)no_contact(h[1], B, B, &gone);
+	CHECK(gone, "a contact goes on with a stolen first device, B's answer told");
+	(void)no_contact(h[1], B, T, &gone);
+	CHECK(!gone, "one the thief brought in votes a person out");
 	done(h, 3u);
 }
 

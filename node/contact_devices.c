@@ -2229,8 +2229,11 @@ static int first_taken_back(const fzn_contact_estate_t *e, const uint8_t *counts
 		    || memcmp(fzn_revocation_capability(rec), &e->member, sizeof(e->member)) != 0)
 			continue;
 		issuer = fzn_revocation_issuer(rec);
-		if (memcmp(issuer, e->owner, FZN_PUBKEY_LEN) == 0 || !ever_in_charge(e, counts, issuer)
-		    || (!put_out && !fzn_root_view_stands(&e->view, issuer)))
+		/* BY SOMEBODY IN CHARGE: as the trusted set has it, or before there is one by
+		 * the root log, where one the first host put out meanwhile is heard still. */
+		if (memcmp(issuer, e->owner, FZN_PUBKEY_LEN) == 0
+		    || (e->trusted.now ? !fzn_node_trusted_stands(&e->trusted, issuer)
+		                       : !ever_in_charge(e, counts, issuer) || (!put_out && !fzn_root_view_stands(&e->view, issuer))))
 			continue;
 		/* TAKEN BACK BY WHO SAID IT, in that epoch or a later one. */
 		for (j = 0; j < e->n_items; j++)
@@ -2461,10 +2464,6 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 		if (held) {
 			mark_charged(e, counts, queue);
 			e->first_gone = first_taken_back(e, counts);
-			/* AND ONCE THE TRUSTED SET LEAVES IT OUT, however many came after it. */
-			if (e->trusted.now)
-				e->first_gone |= !fzn_node_trusted_stands(&e->trusted, e->owner)
-				                 && !fzn_node_trusted_quit(&e->trusted, e->owner);
 		}
 		free(counts);
 		free(queue);
