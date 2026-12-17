@@ -35,10 +35,12 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 640.0
+live_trim.DEADLINE = time.monotonic() + 1100.0
 
 NOTES = 2500
-TEXTS_WAIT_S = 120.0
+# Sixteen a turn: 130 s at load 50 (2026-12-17), a tenth of that on an idle machine, and
+# the wait ends as they are there.
+TEXTS_WAIT_S = 500.0
 # CPU ticks a listing of NOTES may take, rounds landing in it included.
 LISTING_TICKS = 40
 # The note whose text is searched for, and how long a search of them all may take.

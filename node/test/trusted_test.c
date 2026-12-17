@@ -503,7 +503,9 @@ static void test_a_spare(void)
 	      "the spare does not settle it: %x in charge", standing(h[0]));
 	hears(h[1]);
 	CHECK(standing(h[1]) == (ONE(A) | ONE(B)), "settled at one host, %x in charge at another", standing(h[1]));
-	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && h[0]->roots.trusted.now->signature_count == 1u, "the spare puts somebody in charge");
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && h[0]->roots.trusted.now->signature_count == 1u
+	              && standing(h[0]) == (ONE(A) | ONE(B) | ONE(D)),
+	      "the spare has a word in letting somebody in: %x in charge", standing(h[0]));
 	done(h, 3u);
 
 	estate(h, 3u);
