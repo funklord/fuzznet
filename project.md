@@ -93538,7 +93538,8 @@ Devices let in or taken out, who is in charge, and the estate's rules (`node/pow
   is the one question only they can answer, and what to do if not is beneath the list.
 - **Seen is each device's own,** and goes to no other: a thief's would say it for all. So
   somebody with three devices is told on each, which is the price.
-- **No news:** what was done on the device itself, and what one new to the estate finds in
+- **No news:** what was done on the device itself, one marked lost there among it (sec 1831;
+  fuzzypickles, 20261217T0720Z: it was told as taken out, by nobody), and what one new to the estate finds in
   its first ten minutes.
   **As first built that was one second, and a look every half second**, in every ordinary
   build: `FZN_TUNE(name, what it is, the most)` was read as the least and the usual. The live
@@ -93668,3 +93669,17 @@ root reads none.
 apart of an estate that holds both today, whose last act deletes.
 
 **Tests:** `rules_view_test`, `tool/live_rules.py` f. Sabotage: one entry.
+
+## 1879. A contact taken back holds no name, 2026-12-17 {#retired-name}
+
+Status:  settled 2026-12-17
+Decides: retired-name
+
+fuzzypickles, 20261217T0651Z: bob added by a swapped card, taken back, and added again by his
+own, was two people on the person's other devices, which had known the first: `bob` was refused
+there as ambiguous (sec 893), though the list they are shown has one. It is what sec 1873 tells
+a person to do. Where several have a name and one alone of them stands, that one is meant
+(`fzn_contact_stands_by`, set by the node, for every place that resolves a name); two that
+stand are ambiguous as before. The number to compare is of no contact taken back.
+
+**Tests:** `contact_test`, `live_contact_check` d. Sabotage: one entry.

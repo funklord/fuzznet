@@ -11,8 +11,10 @@ A and B are two people, A2 is A's other device, and M stands between.
     b  each given the other's own: one number at A, at A2 and at B, and saying so at A is
        known at A2, and not at B, whose word is B's
     c  bob removed and added anew is to be checked anew, at both of A's
+    d  M, added as eve by a swapped card and taken back, and B added as eve: at A2, which knew
+       M as eve, eve is B (sec 1879)
 
-Every wait ends: 240 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 400 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -28,7 +30,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 240.0
+live_trim.DEADLINE = time.monotonic() + 400.0
 WHO = ("a", "a2", "b", "m")
 
 
@@ -134,6 +136,17 @@ def main(argv):
 				raise failed("c: bob added anew is checked")
 			until("c: A2 still has bob as checked", lambda: known("a2") == "0")
 			print("livecheck: c: removed and added anew, he is to be checked anew")
+
+			# d: A SWAPPED CARD TAKEN BACK, A2 having had it long enough to know it.
+			does("a", "remove contact bob")
+			does("a", "add contact eve " + root("m"))
+			until("d: A2 never had eve", lambda: root("m") in does("a2", "list contact"))
+			does("a", "remove contact eve")
+			does("a", "add contact eve " + root("b"))
+			until("d: A2 never had the other eve", lambda: "eve,%s" % root("b") in does("a2", "list contact").replace("bob,", "eve,"))
+			until("d: A2 does not know which eve is meant: %r" % ask(socks["a2"], "get contact-check eve"),
+			      lambda: ask(socks["a2"], "get contact-check eve").strip() == does("a", "get contact-check eve"), 90.0)
+			print("livecheck: d: one taken back holds no name against the one there is now")
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

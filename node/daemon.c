@@ -7834,6 +7834,12 @@ static size_t nshares_in;
 static fzn_node_admin_t *running_admin;
 
 #ifdef FZN_RECORD_STORE_FILE_ON
+static int contact_not_taken_back(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	return running_admin && fzn_node_admin_contact_stands(running_admin, contact);
+}
+
 static int contact_stands(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 {
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
@@ -20924,6 +20930,9 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 	cerr = fzn_contact_find(node_apply.store, (const char *)w, n, &c);
 	if (cerr != FZN_CONTACT_OK)
 		return (size_t)snprintf(reply, cap, "%s %s\n", cerr == FZN_CONTACT_ERR_NAME ? "malformed" : "error", fzn_contact_err_str(cerr));
+	/* NOT ONE TAKEN BACK: its number is of nobody this user means by that name. */
+	if (running_admin && !fzn_node_admin_contact_stands(running_admin, c.key))
+		return (size_t)snprintf(reply, cap, "error no such contact\n");
 	if (!contact_checked(c.key, digits, &since))
 		return (size_t)snprintf(reply, cap, "error there is no number to compare with them\n");
 	if (request->parsed == FZN_VERB_GET)
@@ -32533,6 +32542,7 @@ static void power_pass(void)
 	const uint64_t now = mono_ms();
 	uint8_t (*keys)[FZN_PUBKEY_LEN] = NULL;
 	fzn_setting_rank_t rank;
+	uint8_t by[FZN_PUBKEY_LEN];
 	size_t n = 0, i, told;
 
 	if ((last && now - last < FZN_TUNE("POWER_EVERY_MS", 20000u, 600000u)) || !running_admin || !running_admin->state || !contact_hash_ops
@@ -32544,7 +32554,11 @@ static void power_pass(void)
 		return;
 	for (i = 0; i < n; i++)
 		if (memcmp(keys[i], routing_self, FZN_PUBKEY_LEN) != 0
-		    && fzn_node_apply_rank(&node_apply, keys[i], FZN_SCOPE_HOST, keys[i], &rank) == 1)
+		    && (fzn_node_apply_rank(&node_apply, keys[i], FZN_SCOPE_HOST, keys[i], &rank) == 1
+		        /* MARKED LOST HERE is this device's own word, and nobody's change of who has
+		         * a say: there still, until it is taken out. */
+		        || (running_admin->roots && fzn_root_view_hand_cut(&running_admin->roots->view, keys[i])
+		            && !power_who(NULL, FZN_POWER_DEVICE, keys[i], 1, by))))
 			fzn_node_power_met(&node_power, FZN_POWER_DEVICE, keys[i], NULL);
 	/* IN CHARGE, AND IN A FIGHT TOO: that neither has a say meanwhile is an alarm's. */
 	if (running_admin->roots && running_admin->roots->trusted.now)
@@ -39436,6 +39450,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			admin.contact_first_gone = contact_first_gone;
 			admin.contacts_stamp = contacts_stamp;
 			contacts_admin = &admin;
+			fzn_contact_stands_by(contact_not_taken_back, NULL);
 			admin.roster_room = roster_room_now;
 			admin.id = &identity;
 			admin.store = store_ops;

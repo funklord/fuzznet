@@ -264,6 +264,15 @@ static int key_of(const char *name, size_t len, uint8_t key[FZN_PUBKEY_LEN])
 	return 1;
 }
 
+static int (*contact_stands)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]);
+static void *contact_stands_ctx;
+
+void fzn_contact_stands_by(int (*stands)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]), void *ctx)
+{
+	contact_stands = stands;
+	contact_stands_ctx = ctx;
+}
+
 fzn_contact_err_t fzn_contact_find(const fzn_persist_ops_t *store, const char *name,
                                    size_t name_len, fzn_contact_t *out)
 {
@@ -278,8 +287,20 @@ fzn_contact_err_t fzn_contact_find(const fzn_persist_ops_t *store, const char *n
 	err = fzn_contact_named(store, name, name_len, NULL, keys, 2u, &n);
 	if (err != FZN_CONTACT_OK)
 		return err;
-	if (n > 1u)
-		return FZN_CONTACT_ERR_AMBIGUOUS;
+	if (n > 1u) {
+		uint8_t all[16][FZN_PUBKEY_LEN];
+		size_t i, stands = 0, at = 0;
+
+		/* ONE TAKEN BACK does not hold its name against the one there is now, sec 1879. */
+		if (!contact_stands || n > 16u || fzn_contact_named(store, name, name_len, NULL, all, 16u, &n) != FZN_CONTACT_OK || n > 16u)
+			return FZN_CONTACT_ERR_AMBIGUOUS;
+		for (i = 0; i < n; i++)
+			if (contact_stands(contact_stands_ctx, all[i])) {
+				stands++;
+				at = i;
+			}
+		return stands == 1u ? fzn_contact_get(store, all[at], out) : FZN_CONTACT_ERR_AMBIGUOUS;
+	}
 	return n ? fzn_contact_get(store, keys[0], out) : FZN_CONTACT_ERR_ABSENT;
 }
 

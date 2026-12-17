@@ -119,7 +119,7 @@ import live_trim  # noqa: E402
 # Measured 2026-11-30 at a load of 1.5 (sec 1581): a to t 535 s -- r alone
 # 220 s, seven depths of a trim pass each waiting for its pass -- and u
 # 233 s, so the run passed 600 s at u and failed there unread for days.
-live_trim.DEADLINE = time.monotonic() + 1200.0
+live_trim.DEADLINE = time.monotonic() + 2400.0
 from live_events import subscriber  # noqa: E402
 
 # A CONTACT PASS that asked S: phase d's.

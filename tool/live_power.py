@@ -27,7 +27,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 300.0
+live_trim.DEADLINE = time.monotonic() + 330.0
 WHO = ("a", "b", "c")
 
 
@@ -133,6 +133,17 @@ def main(argv):
 			does("a", "revoke peer " + c)
 			until("c: B was never told that C is out", lambda: ("device", c, "gone", a, "new") in told("b"), 90.0)
 			print("livecheck: c: seen on one device is not on the other; one taken out is told, by whom")
+
+			# MARKED LOST BY THE PERSON HERE, nobody's change: not told, nor when found.
+			had = told("b")
+			does("b", "add lost " + a)
+			time.sleep(5.0)
+			lost = told("b")
+			does("b", "remove lost " + a)
+			time.sleep(5.0)
+			if lost != had or told("b") != had:
+				raise failed("c2: marked lost here and found, B tells %r, then %r" % (lost, told("b")))
+			print("livecheck: c2: one marked lost here, and found, is no news here")
 
 			before = told("a")
 			started["a"].stop()

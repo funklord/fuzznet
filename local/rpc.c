@@ -536,6 +536,8 @@ static int node_name_is_free(fzn_rpc_t *c, const char *name, size_t name_len, co
 	for (size_t i = 0; i < held.count; i++) {
 		const fzn_rpc_peer_list_entry_t *e = &held.entries[i];
 		if (e->name_len != name_len || memcmp(e->name, name, name_len) != 0) continue;
+		/* ONE TAKEN BACK FOR GOOD holds no name, sec 1879. */
+		if (e->state == FZN_RPC_CONTACT_RETIRED) continue;
 		if (key && memcmp(e->root_pubkey, key, 32) == 0) continue;
 		return node_unasked(c, FZN_RPC_ERR_PEER_EXISTS,
 		                    "you already have a contact of that name -- give this one another");
@@ -9717,7 +9719,7 @@ int fzn_rpc_contact_by_card(fzn_rpc_t *c, const char *card, size_t len, char who
 		char one[FZN_RPC_PEER_NAME_MAX + 1];
 		snprintf(one, sizeof one, "%.*s%s", (int)(FZN_RPC_PEER_NAME_MAX - strlen(with)), offered, with);
 		for (size_t i = 0; i < held.count && !taken; i++)
-			taken = held.entries[i].name_len == strlen(one) && memcmp(held.entries[i].name, one, strlen(one)) == 0
+			taken = held.entries[i].state != FZN_RPC_CONTACT_RETIRED && held.entries[i].name_len == strlen(one) && memcmp(held.entries[i].name, one, strlen(one)) == 0
 			        && memcmp(held.entries[i].root_pubkey, read.host.owner, 32) != 0;
 		if (taken) continue;
 		if ((rc = fzn_rpc_peer_request_send(c, (const uint8_t *)card, len, one, strlen(one), NULL, 0, &sent)) != FZN_RPC_OK) break;

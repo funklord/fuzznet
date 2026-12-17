@@ -271,6 +271,10 @@ def main(argv):
 			        and int(second.split()[1]) > int(first.split()[1])):
 				raise failed("j: two adds answered %r and %r, not rising ids" % (first, second))
 			first, second = first.split()[1], second.split()[1]
+			# THE FIRST BEGUN at the loop's next turn, and then this one is first in line.
+			until = time.monotonic() + 5.0
+			while ask(socks["a"], "get put " + second).strip() == "ok queued 2" and time.monotonic() < until:
+				time.sleep(0.01)
 			expect(socks["a"], "j", "get put " + second, "ok queued 1")
 			seen_running = seen_job = seen_waiting = False
 			until_at = time.monotonic() + 120.0

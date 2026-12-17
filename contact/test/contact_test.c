@@ -107,6 +107,17 @@ static int mem_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject
 
 static const fzn_persist_ops_t OPS = { mem_load, mem_save, mem_list, mem_remove, NULL, NULL, NULL };
 
+static uint8_t only[FZN_PUBKEY_LEN];
+static int only_one(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]) { return memcmp(ctx, key, FZN_PUBKEY_LEN) == 0; }
+static const uint8_t *got_key(const fzn_persist_ops_t *ops, size_t which)
+{
+	static uint8_t keys[2][FZN_PUBKEY_LEN];
+	size_t n = 0;
+
+	(void)fzn_contact_named(ops, "alice", 5u, NULL, keys, 2u, &n);
+	return keys[which];
+}
+
 static void key_of(uint8_t k, uint8_t out[FZN_PUBKEY_LEN])
 {
 	memset(out, k, FZN_PUBKEY_LEN);
@@ -166,6 +177,15 @@ int main(void)
 		      "a second key under her name is kept");
 		CHECK(fzn_contact_find(&OPS, "alice", 5u, &got) == FZN_CONTACT_ERR_AMBIGUOUS,
 		      "and the name is refused, not guessed");
+		/* ONE ALONE OF THEM STANDS, sec 1879, and is who is meant. */
+		fzn_contact_stands_by(only_one, &only);
+		memcpy(only, got_key(&OPS, 0), sizeof(only));
+		CHECK(fzn_contact_find(&OPS, "alice", 5u, &got) == FZN_CONTACT_OK && !memcmp(got.key, only, sizeof(only)), "one taken back holds its name against the one there is");
+		memcpy(only, got_key(&OPS, 1), sizeof(only));
+		CHECK(fzn_contact_find(&OPS, "alice", 5u, &got) == FZN_CONTACT_OK && !memcmp(got.key, only, sizeof(only)), "which of them is meant does not go by which stands");
+		memset(only, 0, sizeof(only));
+		CHECK(fzn_contact_find(&OPS, "alice", 5u, &got) == FZN_CONTACT_ERR_AMBIGUOUS, "with none of them standing, one is taken for the other");
+		fzn_contact_stands_by(NULL, NULL);
 		CHECK(fzn_contact_named(&OPS, "alice", 5u, a, others, 2u, &count) == FZN_CONTACT_OK
 		              && count == 1u && memcmp(others[0], b, FZN_PUBKEY_LEN) == 0,
 		      "the other holder is named");

@@ -8705,8 +8705,8 @@ SABOTAGES = [
 	(
 		"contact-shared-name-refused",
 		"contact/contact.c",
-		"\tif (n > 1u)\n\t\treturn FZN_CONTACT_ERR_AMBIGUOUS;\n",
-		"",
+		"\tif (n > 1u) {\n\t\tuint8_t all[16]",
+		"\tif (0) {\n\t\tuint8_t all[16]",
 		"two keys under one name, and a person picking a contact by name gets whichever the walk met first -- sec 893",
 	),
 	(
@@ -9829,6 +9829,13 @@ SABOTAGES = [
 		"\t\t\t        && memcmp(held.entries[i].root_pubkey, read.host.owner, 32) != 0;\n\t\tif (taken) continue;\n",
 		"\t\t\t        && memcmp(held.entries[i].root_pubkey, read.host.owner, 32) != 0;\n",
 		"two people's cards of one name, and the second is refused; by hand only -- sec 1878",
+	),
+	(
+		"contact-any-of-the-name",
+		"contact/contact.c",
+		"\t\treturn stands == 1u ? fzn_contact_get(store, all[at], out) : FZN_CONTACT_ERR_AMBIGUOUS;\n",
+		"\t\treturn fzn_contact_get(store, all[at], out);\n",
+		"with two people of one name, a line goes to either; contact_test -- sec 1879",
 	),
 	(
 		"load-watch-for-ever",

@@ -79,6 +79,11 @@ fzn_contact_err_t fzn_contact_add(const fzn_persist_ops_t *store,
 fzn_contact_err_t fzn_contact_get(const fzn_persist_ops_t *store,
                                   const uint8_t key[FZN_PUBKEY_LEN], fzn_contact_t *out);
 
+/* WHO SAYS WHETHER A CONTACT STANDS, for the whole process: the store keeps names and keys, and
+ * one taken back keeps both. Where several have a name and one alone of them stands, that one
+ * is who is meant by `fzn_contact_find`. NULL, as it begins, and they are ambiguous. sec 1879. */
+void fzn_contact_stands_by(int (*stands)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]), void *ctx);
+
 /* THE CONTACT `name` MEANS: one so named, or one whose key `name` is, as 64
  * hex, which no name can be. AMBIGUOUS when two are so named, sec 893, and
  * `out` is then not filled. */
