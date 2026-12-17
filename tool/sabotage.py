@@ -9798,9 +9798,9 @@ SABOTAGES = [
 	(
 		"compact-silent-label-keeps-its-line",
 		"gui/plain_label.h",
-		"\tint heightForWidth(int width) const override { return silent() ? 0 : QLabel::heightForWidth(width); }\n",
-		"",
-		"every line a view may answer on is a gap in its page until it does; hosts_view_test -- sec 1876",
+		"\tbool silent() const { return text().isEmpty() && ",
+		"\tbool silent() const { return width() < 0 && text().isEmpty() && ",
+		"every line a view may answer on is a gap in its page until it does; check_view_test reach_view_test -- sec 1876",
 	),
 	(
 		"compact-rows-as-qt-has-them",
