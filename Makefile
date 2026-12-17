@@ -10770,6 +10770,10 @@ MONO_CLEAN := $(MONO_SRCS:%.c=$(BUILD_DIR)/%.o) $(MONO_SRCS:%.c=$(BUILD_DIR)/%.d
 PROG_CLEAN := $(PROG_OBJS) $(PROG_OBJS:.o=.d) $(BUILD_DIR)/fuzznetd \
               $(BUILD_DIR)/node/test/ext_daemon $(BUILD_DIR)/fuzznet-bridge \
               $(BUILD_DIR)/device/test/device_sim $(BUILD_DIR)/fuzznet $(BUILD_DIR)/fuzznet-duplicates
+# EACH WITH ITS OBJECT: its .d went with DEPS and the object stayed, so after a clean
+# nothing said which headers it was of, and one of an older `rpc.h` was linked on.
+PROG_CLEAN += $(BUILD_DIR)/tool/rpc_probe $(BUILD_DIR)/tool/rpc_probe.o \
+              $(BUILD_DIR)/tool/sticker_convert $(BUILD_DIR)/tool/sticker_convert.o
 
 clean:
 	@# THE SANITIZER TREE, which `sancheck` keeps between runs so that an
