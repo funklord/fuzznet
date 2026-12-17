@@ -15,6 +15,7 @@ extern "C" {
 #include "../net/own_address.h"
 }
 #include "camera_feed.h"
+#include "check_view.h"
 
 #include "rpc_ask.h"
 
@@ -25,6 +26,7 @@ extern "C" {
 #include <QDateTime>
 #include <QComboBox>
 #include <QGuiApplication>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -40,7 +42,13 @@ struct fzn_contacts_view::keys {
 	QVector<QByteArray> contact; /* each contact's user key, 32 bytes */
 	QVector<uint8_t> state;      /* each contact's fzn_rpc_contact_state_t */
 	QVector<QByteArray> request; /* each request's host key, 32 bytes */
+	QHash<QByteArray, quint64> checked; /* since when, by a contact's key (sec 1873) */
 };
+
+static void checked_kept(void *ctx, const uint8_t key[32], uint64_t checked_s)
+{
+	static_cast<QHash<QByteArray, quint64> *>(ctx)->insert(QByteArray((const char *)key, 32), checked_s);
+}
 
 /* A KEY'S FIRST 8 BYTES IN HEX, as the node names a host it has no name for. */
 static QString short_key(const uint8_t *key)
@@ -210,6 +218,16 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addWidget(m_contacts, 2);
 	col->addWidget(m_name);
 	col->addLayout(change);
+	/* IS IT REALLY THEM, sec 1873: for a contact chosen, and closed until asked for. */
+	m_check_open = new QPushButton(tr("Is it really them?"), this);
+	m_check_open->setCheckable(true);
+	m_check_open->setToolTip(fzn_plain_tip(tr("A number to compare with them, to know that nobody stands between you")));
+	m_check_open->hide();
+	m_check = new fzn_check_view(ask, ask_ctx, this);
+	m_check->hide();
+	connect(m_check_open, &QPushButton::clicked, [this](bool on) { open_check(on); });
+	col->addWidget(m_check_open, 0, Qt::AlignLeft);
+	col->addWidget(m_check);
 	col->addLayout(cards);
 	col->addWidget(m_card_row);
 	/* MY CARD AS A CODE TO SCAN (sec 1555), shown with Copy my card. */
@@ -417,13 +435,28 @@ QString fzn_contacts_view::contact_detail(int row) const
 
 	for (int i = 0; i < hex.size(); i += 4)
 		groups << hex.mid(i, 4);
+	const quint64 checked = m_keys->checked.value(m_keys->contact.at(row));
 	const QString where = address.isEmpty() ? tr("No address known") : tr("Reached at %1").arg(address);
 	const QString location = sees == 0 ? tr("does not see your location")
 	                         : sees == 1 + FZN_RPC_LOCATION_PRECISION_COARSE ? tr("sees your location to about 1 km")
 	                         : sees == 1 + FZN_RPC_LOCATION_PRECISION_REGION ? tr("sees your location to about 10 km")
 	                                                                         : tr("sees your location exactly");
 	return tr("%1. Their key: %2. %3 %4.")
-	        .arg(where, groups.join(QLatin1Char(' ')), item->text(), location);
+	               .arg(where, groups.join(QLatin1Char(' ')), item->text(), location)
+	       + (checked ? QLatin1Char(' ')
+	                            + tr("Checked on %1.").arg(QDateTime::fromSecsSinceEpoch((qint64)checked).toString(QStringLiteral("yyyy-MM-dd")))
+	                  : QString());
+}
+
+bool fzn_contacts_view::open_check(bool on)
+{
+	const int row = m_contacts->currentRow();
+	const bool shown = on && row >= 0 && row < m_keys->contact.size() && m_contacts->item(row, 0);
+
+	m_check_open->setChecked(shown);
+	m_check->setVisible(shown);
+	return m_check->show_for(shown ? QString::fromLatin1(m_keys->contact.at(row).toHex()) : QString(),
+	                         shown ? m_contacts->item(row, 0)->text() : QString());
 }
 
 bool fzn_contacts_view::share_location(int precision) { return set_share(true, precision); }
@@ -657,6 +690,9 @@ bool fzn_contacts_view::refresh()
 	/* WHO SEES THIS USER'S LOCATION, read back (sec 1556): a listing of
 	 * its own, which the contacts listing does not carry. */
 	fzn_rpc_peer_shares(&m_rpc->c, &list);
+	/* AND WHO IS CHECKED; a node of before that is asked in vain and nobody is. */
+	m_keys->checked.clear();
+	(void)fzn_rpc_contacts_checked(&m_rpc->c, checked_kept, &m_keys->checked);
 	m_contacts->setRowCount((int)list.count);
 	m_keys->contact.clear();
 	m_keys->state.clear();
@@ -756,6 +792,15 @@ void fzn_contacts_view::select_contact(int row)
 		m_precision->setVisible(active);
 		m_share->setVisible(active);
 		m_unshare->setVisible(active);
+	}
+	{
+		const bool active = chosen && m_keys->state.at(row) == FZN_RPC_CONTACT_ACTIVE;
+
+		m_check_open->setVisible(active);
+		if (!active)
+			(void)open_check(false);
+		else if (!m_check->isHidden())
+			(void)open_check(true);
 	}
 	m_remove->setEnabled(chosen);
 	m_approve->setEnabled(false);

@@ -60,6 +60,7 @@
 #include "talk.h"
 #include "routing.h"
 #include "contact_card.h"
+#include "contact_check.h"
 #include "contact_request.h"
 #include "invite.h"
 #include "visit.h"
@@ -853,6 +854,7 @@ static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
@@ -1023,6 +1025,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `add rule`, `list rule`, `remove rule`, sec 1871. */
 	if (!n)
 		n = rule_local(origin, request, reply, reply_cap);
+	/* `get`, `set` and `list contact-check`, sec 1873. */
+	if (!n)
+		n = contact_check_local(origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -20588,6 +20593,51 @@ static void contact_first(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 	}
 }
 
+/* THE CELL SAYING A CONTACT WAS CHECKED, sec 1873, by the same half of its key. */
+#define CONTACT_CHECKED_KEY_LEN (sizeof(FZN_CONTACT_CHECKED_KEY_PREFIX) - 1u + 32u)
+static void contact_checked_key(const uint8_t *who, uint8_t key[CONTACT_CHECKED_KEY_LEN])
+{
+	char hex[33];
+
+	hex_of(who, 16u, hex);
+	memcpy(key, FZN_CONTACT_CHECKED_KEY_PREFIX, sizeof(FZN_CONTACT_CHECKED_KEY_PREFIX) - 1u);
+	memcpy(key + sizeof(FZN_CONTACT_CHECKED_KEY_PREFIX) - 1u, hex, 32u);
+}
+
+/* Its number into `digits`, and since when it is checked, 0 for not: 1, or 0 for no number. */
+static int contact_checked(const uint8_t who[FZN_PUBKEY_LEN], char digits[FZN_CONTACT_CHECK_DIGITS + 1u], uint64_t *since)
+{
+	uint8_t cell[CONTACT_CHECKED_KEY_LEN], value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	*since = 0;
+	if (!node_settings.estate || !fzn_contact_check_digits(node_settings.estate, who, contact_hash_ops, digits))
+		return 0;
+	contact_checked_key(who, cell);
+	if (node_settings.store
+	    && fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), value, &len, &rank))
+		*since = fzn_contact_checked_read(value, len, digits);
+	return 1;
+}
+
+/* NO CONTACT ANY MORE: added anew, it is to be checked anew. */
+static void contact_checked_gone(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	uint8_t cell[CONTACT_CHECKED_KEY_LEN], value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	contact_checked_key(who, cell);
+	if (!node_settings.store || !node_settings.estate
+	    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), value, &len, &rank)
+	    || fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), 0, NULL, 0u)
+	               != FZN_NODE_SETTINGS_OK)
+		return;
+	journal_pushed = 1;
+	say(FZN_ENTRY_INFO, "contact", "somebody who is no contact any more is not checked any more");
+}
+
 /* WHAT THIS USER GRANTED A CONTACT, TAKEN BACK AS IT STOPS BEING ONE, sec
  * 1244, fuzzypickles' 1330Z: a grant outlived a removal, inert while the
  * contact was retired (sec 1226) but standing again for it if it were
@@ -20605,6 +20655,7 @@ static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 	int taken = 0;
 
 	(void)ctx;
+	contact_checked_gone(key);
 	if (!stream_granted("location", 8u, key, &level))
 		return;
 	/* THIS HOST'S OWN SLOT, a member's grant that could not set the
@@ -20810,6 +20861,87 @@ static fzn_contact_err_t contacts_list(struct contacts_room *r, size_t *n)
 	if (err == FZN_CONTACT_ERR_ROOM && contacts_grow(r, *n))
 		err = fzn_contact_list(node_apply.store, r->at, r->cap, n);
 	return err;
+}
+
+/* THE NUMBER TO COMPARE WITH A CONTACT, sec 1873 (`contact_check.h`):
+ *
+ *     get contact-check NAME           ok DIGITS CHECKED, seconds since 1970, 0 for not
+ *     set contact-check NAME yes|no    that the two were the same, or no longer said
+ *     list contact-check [FROM]        ok FROM SHOWN MORE KEY,CHECKED ..., those checked
+ *
+ * NAME a contact's, or its key in 64 hex, as elsewhere. */
+#define CONTACT_CHECKS_LISTED 200u
+static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, v;
+	char digits[FZN_CONTACT_CHECK_DIGITS + 1u], value[FZN_CONTACT_CHECKED_VALUE_MAX + 1u];
+	uint8_t cell[CONTACT_CHECKED_KEY_LEN];
+	fzn_node_settings_err_t serr;
+	fzn_contact_err_t cerr;
+	uint64_t since;
+	fzn_contact_t c;
+	int on = 0;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 13u || memcmp(w, "contact-check", 13u) != 0
+	    || (request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_LIST))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied a contact is checked by this node's own user\n");
+	if (!node_apply.store || !node_settings.estate)
+		return (size_t)snprintf(reply, cap, "error this node keeps no contacts\n");
+	if (request->parsed == FZN_VERB_LIST) {
+		static struct contacts_room room;
+		static char rows[CONTACT_CHECKS_LISTED * 86u];
+		size_t from = 0, met = 0, shown = 0, all = 0, i, r = 0;
+		char hex[65];
+
+		if (next_word(&at, &left, &w, &n))
+			for (i = 0; i < n; i++) {
+				if (w[i] < '0' || w[i] > '9' || from > 100000000u)
+					return (size_t)snprintf(reply, cap, "malformed list contact-check [FROM]\n");
+				from = from * 10u + (size_t)(w[i] - '0');
+			}
+		if (contacts_list(&room, &all) != FZN_CONTACT_OK)
+			return (size_t)snprintf(reply, cap, "error the contacts could not be read\n");
+		for (i = 0; i < all && shown < CONTACT_CHECKS_LISTED; i++) {
+			if (!contact_checked(room.at[i].key, digits, &since) || !since || met++ < from)
+				continue;
+			hex_of(room.at[i].key, FZN_PUBKEY_LEN, hex);
+			r += (size_t)snprintf(rows + r, sizeof(rows) - r, " %s,%llu", hex, (unsigned long long)since);
+			shown++;
+		}
+		n = (size_t)snprintf(reply, cap, "ok %zu %zu %d%.*s\n", from, shown, i < all, (int)r, rows);
+		return n < cap ? n : 0u;
+	}
+	if (!next_word(&at, &left, &w, &n))
+		return (size_t)snprintf(reply, cap, "malformed get contact-check NAME\n");
+	cerr = fzn_contact_find(node_apply.store, (const char *)w, n, &c);
+	if (cerr != FZN_CONTACT_OK)
+		return (size_t)snprintf(reply, cap, "%s %s\n", cerr == FZN_CONTACT_ERR_NAME ? "malformed" : "error", fzn_contact_err_str(cerr));
+	if (!contact_checked(c.key, digits, &since))
+		return (size_t)snprintf(reply, cap, "error there is no number to compare with them\n");
+	if (request->parsed == FZN_VERB_GET)
+		return (size_t)snprintf(reply, cap, "ok %s %llu\n", digits, (unsigned long long)since);
+	if (next_word(&at, &left, &w, &n))
+		on = n == 3u && memcmp(w, "yes", 3u) == 0 ? 1 : n == 2u && memcmp(w, "no", 2u) == 0 ? 0 : -1;
+	else
+		on = -1;
+	if (on < 0 || left)
+		return (size_t)snprintf(reply, cap, "malformed set contact-check NAME yes|no\n");
+	since = on ? wall_ms() / 1000u : 0u;
+	v = on ? fzn_contact_checked_write(since, digits, value, sizeof(value)) : 0u;
+	if (on && !v)
+		return (size_t)snprintf(reply, cap, "error this node does not know what time it is\n");
+	contact_checked_key(c.key, cell);
+	serr = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), on,
+	                                   on ? (const uint8_t *)value : NULL, v);
+	if (serr != FZN_NODE_SETTINGS_OK)
+		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_settings_err_str(serr));
+	journal_pushed = 1;
+	news_round_due = 1;
+	say(FZN_ENTRY_NOTE, "contact", on ? "%s: their number was compared, and is the same" : "%s: no longer said to be checked", c.name);
+	return (size_t)snprintf(reply, cap, "ok %s %llu\n", digits, (unsigned long long)since);
 }
 
 /* TWO CONTACTS OF ONE NAME CELL, sec 1010: the cell names the first 16 bytes of a key,

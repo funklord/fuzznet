@@ -1,0 +1,13 @@
+// What the number two contacts compare is a hash of: project.md sec 1873.
+//
+// Both people's names, the first keys of their estates, the smaller first, so
+// that each end hashes the same bytes. Hashed and never sent or stored.
+
+target buffer;
+endian big;
+
+struct contact_pair {
+	u8   domain[24];                          // "fuzznet contact check 1", a NUL after it
+	u8   first[32];
+	u8   second[32];
+}

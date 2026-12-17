@@ -75,6 +75,7 @@ extern "C" {
 #include "../connect_view.h"
 #include "../visitors_view.h"
 #include "../rules_view.h"
+#include "../check_view.h"
 #include "../estate_tree.h"
 #include "../load_view.h"
 #include "../agenda_view.h"
@@ -386,6 +387,9 @@ static int empty_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *repl
 static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	/* A NUMBER TO COMPARE, sec 1873. */
+	if (!strncmp(line, "get contact-check ", 18))
+		return (size_t)snprintf(reply, cap, "ok 012345678901234567890123456789012345678901234567890123456789 0\n");
 	/* THE OBJECTS' LISTING SAYS FIRST, SHOWN AND MORE, sec 948. */
 	/* A HOST THAT DOES NOT SAMPLE ITS POSITION, sec 1109. */
 	if (!strcmp(line, "get location"))
@@ -494,6 +498,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_alarms_view alarms_v(empty_node, nullptr);
 	fzn_connect_view connect_v(empty_node, nullptr);
 	fzn_rules_view rules_v(empty_node, nullptr);
+	fzn_check_view check_v(empty_node, nullptr);
+	(void)check_v.show_for(QString(64, QLatin1Char('1')), "bob");
 	fzn_visitors_view visitors_v(empty_node, nullptr);
 	(void)visitors_v.refresh();
 	(void)alarms_v.refresh();
@@ -852,6 +858,7 @@ static void test_every_widget_survives_a_terminal(void)
 			/* WHAT SOMEBODY LET IN IS NOT, said first (sec 1835). */
 			{ "visitors_view", &visitors_v, "not one of yours" },
 			{ "rules_view", &rules_v, "Nobody is let in everywhere" },
+			{ "check_view", &check_v, "01234  56789" },
 			/* THIS MACHINE ALONE, counted in words (sec 1820). */
 			{ "estate_tree", &estate_v, "1 machine with 1 peer." },
 			{ "load_view", &load_v, "No host has said how hard it works yet." },

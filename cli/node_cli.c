@@ -178,6 +178,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  prekey-show\n"
 	      "  peer-list\n"
 	      "  peer-remove --name NAME\n"
+	      "  contact-check --name NAME [--code THEIRS | --value yes|no]\n"
+	      "                 (a number that is the same at both ends unless somebody stands\n"
+	      "                 between: shown, held against theirs, or said to be checked)\n"
 	      "  peer-rename --host KEY --name NEW_NAME    (a contact by its key, which is how\n"
 	      "                two sharing a name come apart; peer-list prints the key)\n"
 	      "  search --text WORDS [--peer NAME]         (this user's lines, notes, stickers and\n"
@@ -6155,6 +6158,38 @@ static int do_peer_remove(const cli_opts_t *o) {
 	return 0;
 }
 
+/* THE NUMBER TO COMPARE, sec 1873: alone it is shown, with --code it is held against the
+ * other's as typed or scanned, and with --value this user's word is kept. */
+static int do_contact_check(const cli_opts_t *o) {
+	fzn_rpc_contact_check_t k;
+	int rc;
+	if (!o->name) {
+		say("contact-check requires --name NAME, and takes --code THEIRS or --value yes|no\n");
+		return 1;
+	}
+	if (o->value && strcmp(o->value, "yes") != 0 && strcmp(o->value, "no") != 0) {
+		say("--value is yes or no\n");
+		return 1;
+	}
+	if (o->value) rc = fzn_rpc_contact_checked_set(&g_call, o->name, strlen(o->name), o->value[0] == 'y', &k);
+	else rc = fzn_rpc_contact_check(&g_call, o->name, strlen(o->name), &k);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (o->code) {
+		const int same = fzn_rpc_contact_check_same(&k, o->code, strlen(o->code));
+		if (same < 0) {
+			say("that is no number to compare: sixty digits, or FZK1: and them\n");
+			return 1;
+		}
+		printf(same ? "the same: nobody stands between you and them\n"
+		            : "NOT the same: you hold another key than theirs, or they another than yours\n");
+		return same ? 0 : 2;
+	}
+	printf("%.35s\n%s\n%s\n", k.spoken, k.spoken + 36, k.code);
+	if (k.checked_s) printf("checked %llu\n", (unsigned long long)k.checked_s);
+	else printf("not checked: have them read theirs to you, over a call or side by side\n");
+	return 0;
+}
+
 static int do_message_send(const cli_opts_t *o) {
 	if (!o->to || !o->text) {
 		say("message-send requires --to NAME --text TEXT\n");
@@ -6846,6 +6881,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "peer-list") == 0) return do_peer_list();
 	if (strcmp(cmd, "peer-rename") == 0) return do_peer_rename(o);
 	if (strcmp(cmd, "peer-remove") == 0) return do_peer_remove(o);
+	if (strcmp(cmd, "contact-check") == 0) return do_contact_check(o);
 	if (strcmp(cmd, "peer-request") == 0) return do_peer_request(o);
 	if (strcmp(cmd, "peer-request-list") == 0) return do_peer_request_list();
 	if (strcmp(cmd, "peer-request-approve") == 0) return do_peer_request_approve(o);

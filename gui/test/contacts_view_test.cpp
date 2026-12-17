@@ -8,6 +8,7 @@
  */
 
 #include "../contacts_view.h"
+#include "../check_view.h"
 #include "shot.h"
 #include "../qr_frame.h"
 extern "C" {
@@ -83,6 +84,7 @@ static int no_peers;
 /* This host has no address yet; one is set (sec 1539). */
 static int no_address;
 static char address_set[160];
+static int checks_old;
 static char last[160];
 static const char *write_reply = "ok";
 
@@ -113,6 +115,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* BOB SEES THIS USER'S LOCATION, to about 1 km (sec 1556). */
 	if (!strcmp(line, "list stream location granted 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 bob,1\n");
+	/* CAROL'S A KEY the node has no contact for; ALICE is checked, sec 1873. */
+	if (!strcmp(line, "list contact-check 0"))
+		return checks_old ? (size_t)snprintf(reply, cap, "unsupported\n")
+		                  : (size_t)snprintf(reply, cap, "ok 0 1 0 da40%060d,1797000000\n", 3);
+	if (!strncmp(line, "get contact-check ", 18))
+		return (size_t)snprintf(reply, cap, "ok 0123456789012345678901234567890123456789012345678901234567%s\n",
+		                        strncmp(line + 18, "da40", 4) ? "89 0" : "11 1797000000");
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 5 0 bob,%s alice,%s carol,%s,suspended zed,%s,later dee,%s,retired\n",
@@ -287,6 +296,17 @@ int main(int argc, char **argv)
 	 * refused before asking; text that is no card refused. */
 	CHECK(v.my_card() == QString::fromLatin1(ADA_CARD), "this host's card was not read");
 	/* WHO A CONTACT IS, AND WHAT IT SEES OF YOU (sec 1556). */
+	/* IS IT REALLY THEM (sec 1873): for a contact chosen, opened and closed, and following the choice. */
+	v.select_contact(0);
+	CHECK(v.check()->isHidden() && v.open_check(true) && !v.check()->isHidden() && v.check()->number().endsWith("56789") && !v.check()->checked_s(),
+	      "the number to compare did not open");
+	v.select_contact(1);
+	CHECK(v.check()->number().endsWith("56711") && v.check()->checked_s() && v.contact_detail(1).contains(" Checked on 2026-12-1"),
+	      "another contact chosen has the last one's number, or is not said to be checked");
+	v.select_contact(-1);
+	CHECK(v.check()->isHidden() && v.check()->number().isEmpty(), "nobody chosen has a number");
+	checks_old = 1;
+	CHECK(v.refresh() && !v.contact_detail(1).contains("Checked"), "a node of before the number broke the list");
 	CHECK(v.contact_detail(0).contains(". Their key: ") && v.contact_detail(0).endsWith("bob sees your location to about 1 km.")
 	              && v.contact_detail(1).endsWith("alice does not see your location."),
 	      "a contact chosen did not say its key and whether it sees this user's location");

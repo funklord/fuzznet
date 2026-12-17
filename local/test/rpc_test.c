@@ -106,6 +106,12 @@ static void rule_read(void *ctx, const fzn_rpc_visit_rule_t *r)
 		all->rows[all->n++] = *r;
 }
 
+static void checked_sum(void *ctx, const uint8_t key[32], uint64_t checked_s)
+{
+	if (key[0] == 0x11)
+		*(uint64_t *)ctx += checked_s;
+}
+
 static void test_the_estates_rules(void)
 {
 	struct script s = { { "ok 0 1 1 01234567,manage,everything,all,0,login:al%20ice",
@@ -135,6 +141,34 @@ static void test_the_estates_rules(void)
 	CHECK(fzn_rpc_visit_rule_add(&c, &all.rows[1], id) == FZN_RPC_OK && strcmp(id, "89abcdef") == 0
 	              && strcmp(make.asked[0], "add rule use object 0123456789abcdef,fedcba9876543210 until=1796774400 fuzznet:" ID_A) == 0,
 	      "a rule was not asked for as it is");
+	{
+#define CHECKED "012345678901234567890123456789012345678901234567890123456789"
+#define THEM "1111111111111111111111111111111111111111111111111111111111111111"
+		struct script chk = { { "ok " CHECKED " 0", "ok " CHECKED " 1797000000", "ok 12345 0", "ok 0 1 1 " THEM ",1797000000",
+			                "ok 1 1 0 " THEM ",1797000001" }, 0, 5, 0, { { 0 } } };
+		fzn_rpc_contact_check_t k, set;
+		uint64_t sum = 0;
+
+		on(&c, &chk);
+		CHECK(fzn_rpc_contact_check(&c, "bob", 3, &k) == FZN_RPC_OK && strcmp(chk.asked[0], "get contact-check bob") == 0 && !k.checked_s
+		              && strcmp(k.digits, CHECKED) == 0 && strncmp(k.spoken, "01234 56789 01234 ", 18) == 0 && strlen(k.spoken) == 71
+		              && strcmp(k.code, "FZK1:" CHECKED) == 0,
+		      "the number to compare was not read");
+		CHECK(fzn_rpc_contact_checked_set(&c, "bob", 3, 1, &set) == FZN_RPC_OK && strcmp(chk.asked[1], "set contact-check bob yes") == 0
+		              && set.checked_s == 1797000000u,
+		      "a contact was not said to be checked");
+		CHECK(fzn_rpc_contact_check(&c, "bob", 3, &set) != FZN_RPC_OK && fzn_rpc_contact_check(&c, "b ob", 4, &set) == FZN_RPC_ERR_INVALID_PEER_NAME,
+		      "a number cut short was taken, or a name that is none");
+		CHECK(fzn_rpc_contacts_checked(&c, checked_sum, &sum) == FZN_RPC_OK && strcmp(chk.asked[4], "list contact-check 1") == 0
+		              && sum == 2u * 1797000000u + 1u,
+		      "those checked were not all read");
+		CHECK(fzn_rpc_contact_check_same(&k, k.code, strlen(k.code)) == 1 && fzn_rpc_contact_check_same(&k, k.spoken, strlen(k.spoken)) == 1
+		              && fzn_rpc_contact_check_same(&k, "1" CHECKED, 60) == 0,
+		      "the same number is another, or another the same");
+		CHECK(fzn_rpc_contact_check_same(&k, CHECKED, 59) == -1 && fzn_rpc_contact_check_same(&k, CHECKED "0", 61) == -1
+		              && fzn_rpc_contact_check_same(&k, "FZC1:AAAA", 9) == -1,
+		      "what is no number is another number");
+	}
 	{
 		struct script why = { { "ok use visit/rule/89abcdef shut login", "ok nothing - open -", "ok all x open login" }, 0, 3, 0, { { 0 } } };
 		fzn_rpc_visit_why_t w;

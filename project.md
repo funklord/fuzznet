@@ -93474,3 +93474,41 @@ part (`offer`) has that beside *everything*, a rule for each name it answers by.
 - With a node of before the rules the part is not there.
 
 **Tests:** `rules_view_test`, `visitors_view_test`, `qtty_render_test`. Sabotage: two entries.
+
+## 1873. The number two contacts compare, 2026-12-17 {#contact-check}
+
+Status:  settled 2026-12-17
+Decides: contact-check
+
+Asked for by fuzzypickles (20261217T0353Z). A contact is made by a card sent some other way.
+Whoever carries it may put their own in its place, at both ends, and pass on what is said; A
+then holds M's key as B's, B holds it as A's, and nothing ever said so. Now there is a number
+of the two people, the same at both ends, and not where each holds M's.
+
+    01234  56789  01234 ...          sixty digits, or FZK1: and them as a code
+
+- **Of the first keys of their two estates** (`node/contact_pair.situ`), the smaller first,
+  hashed with a word of its own: a person is known by that key through every change of their
+  devices, so the number stays. **Sixty digits are 199 bits**: whoever stands between chooses
+  both keys they show, so it is two pairs that agree they look for, 2^99. Thirty would be 2^50.
+- **Checked is this user's word**, with when, the estate's setting `contact/checked/KEY`, so
+  every device of theirs knows it. Kept **with the number it was said of**: an estate or a
+  contact that goes by another key is not checked any more, with nothing to clean up. It goes
+  as the contact does, so one removed and added anew is to be checked anew. A device that may
+  not write the estate's settings is refused, in words.
+- **Held against the other's by the machine, where it can be.** `fzn_rpc_contact_check_same`
+  takes the code, or the digits as typed or sent, and says the same, another, or no such
+  number: sixty digits compared by eye are compared badly. The same is kept as checked at
+  once; another takes an earlier word back and says what to do.
+- **Not checked is no warning.** Most never are.
+
+`get`, `set` and `list contact-check`; `fzn_rpc_contact_check` and its kin; `contact-check` in
+the CLI, which exits 2 for another number; `gui/check_view`, and *Is it really them?* for a
+contact chosen in `contacts_view`.
+
+*Rejected:* words or pictures in place of digits, which two people with two languages cannot
+read to each other; and the host's scope for a device that may not write the estate's, as one
+person would then have said so on one device and not another.
+
+**Tests:** `contact_check_test`, `rpc_test`, `check_view_test`, `contacts_view_test`, and
+`tool/live_contact_check.py`, with M's card in place of each. Sabotage: six entries.

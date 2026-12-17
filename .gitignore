@@ -92,6 +92,7 @@
 /gui/test/objects_view_test
 /gui/test/settings_view_test
 /gui/test/contacts_view_test
+/gui/test/check_view_test
 /gui/test/devices_view_test
 /gui/test/hosts_view_test
 /gui/test/conversation_view_test
@@ -247,6 +248,7 @@
 /node/test/trusted_test
 /node/test/spare_test
 /node/test/rule_test
+/node/test/contact_check_test
 /node/test/reconcile_test
 /node/test/buckets_test
 /node/test/records_test
@@ -517,6 +519,7 @@ __pycache__/
 /wire/test/succession_record_vectors
 /wire/test/trusted_set_record_vectors
 /wire/test/trusted_row_vectors
+/wire/test/contact_pair_vectors
 /wire/test/entry_record_vectors
 /wire/test/cause_wire_vectors
 /wire/test/tree_row_vectors

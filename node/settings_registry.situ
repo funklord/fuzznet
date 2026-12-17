@@ -120,6 +120,8 @@ registry node {
 		"the level a grantee holds of a stream, by `grant stream`";
 	"contact/name/" : text [min_size = 1, max_size = 32, scope = estate, display = verb]
 		"a contact's name, the user's on every host, by `add contact`, which checks it";
+	"contact/checked/" : text [min_size = 62, max_size = 81, scope = estate, display = verb]
+		"when this user and a contact compared their number, and the number, by `set contact-check`";
 	"metric/log/" : count [min = 10, max = 86400, unit = "seconds", scope = host]
 		"a metric family logged every so many seconds, subsystem metric/NAME; unset, not logged";
 	"net/address" : address [max_size = 253, scope = host, display = advertised]

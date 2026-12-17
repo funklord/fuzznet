@@ -1341,6 +1341,29 @@ int fzn_rpc_peer_remove(fzn_rpc_t *c, const char *name, size_t name_len);
  * for that key. FZN_RPC_ERR_NO_PEER when no contact holds it. Renaming
  * (`fzn_rpc_peer_rename`) goes in binary the same way. */
 int fzn_rpc_contact_remove(fzn_rpc_t *c, const uint8_t key[32]);
+/* THE NUMBER TO COMPARE WITH A CONTACT, sec 1873: the same at both ends unless somebody put
+ * their own card in place of one sent, and stands between. Read aloud, or shown as `code`
+ * and read by the other's camera. `name` a contact's, or its key in 64 hex.
+ *
+ * CHECKED is this user's word that the two were the same, with when, on every device of
+ * theirs. It goes with the contact, and where either's number becomes another. Not checked
+ * is no warning: most never are. */
+#define FZN_RPC_CONTACT_CHECK_DIGITS 60
+#define FZN_RPC_CONTACT_CHECK_CODE_MAX 65
+typedef struct fzn_rpc_contact_check {
+	char digits[FZN_RPC_CONTACT_CHECK_DIGITS + 1];
+	char spoken[FZN_RPC_CONTACT_CHECK_DIGITS + 12];		/* the same in fives */
+	char code[FZN_RPC_CONTACT_CHECK_CODE_MAX + 1];		/* FZK1: and the digits, for a QR code */
+	uint64_t checked_s;					/* since 1970, 0 for not checked */
+} fzn_rpc_contact_check_t;
+int fzn_rpc_contact_check(fzn_rpc_t *c, const char *name, size_t name_len, fzn_rpc_contact_check_t *out);
+/* `out` may be NULL. */
+int fzn_rpc_contact_checked_set(fzn_rpc_t *c, const char *name, size_t name_len, int on, fzn_rpc_contact_check_t *out);
+/* Those checked, each with when. */
+int fzn_rpc_contacts_checked(fzn_rpc_t *c, void (*each)(void *ctx, const uint8_t key[32], uint64_t checked_s), void *ctx);
+/* WHETHER WHAT WAS READ OR TYPED from the other's is the same: 1, 0 for another number, and
+ * -1 for what is no such number at all -- another code, or digits missing. Asks no node. */
+int fzn_rpc_contact_check_same(const fzn_rpc_contact_check_t *mine, const char *theirs, size_t len);
 int fzn_rpc_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
                                  const char *address, size_t address_len);
 /* THE SIBLING A NAME NAMES (or its key's first 16 hex and on), UNLINKED

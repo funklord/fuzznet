@@ -91,6 +91,10 @@ public:
 	bool share_location(int precision);
 	bool stop_sharing();
 	QString request_detail(int row) const;
+	/* IS IT REALLY THEM (sec 1873): the chosen contact's number to compare, opened beneath
+	 * and closed again. */
+	class fzn_check_view *check() const { return m_check; }
+	bool open_check(bool on);
 	bool use_card_address(int row);
 	/* AN ADDRESS TYPED for the card (sec 1561), `HOST:PORT`, written as a
 	 * chosen one is. */
@@ -162,6 +166,8 @@ private:
 	QLabel *m_status;
 	std::function<void(const QString &)> m_log;
 	void say(const QString &line);
+	class fzn_check_view *m_check = nullptr;
+	QPushButton *m_check_open = nullptr;
 	QLabel *m_shared;
 	void read_shared(const QString &name);
 };

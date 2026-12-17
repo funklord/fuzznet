@@ -317,6 +317,7 @@
 #include <fuzznet/node/revoke.h>
 #include <fuzznet/node/roots.h>
 #include <fuzznet/node/trusted.h>
+#include <fuzznet/node/contact_check.h>
 #include <fuzznet/node/spare.h>
 #include <fuzznet/node/rule.h>
 #include <fuzznet/node/roster.h>

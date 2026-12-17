@@ -4795,6 +4795,88 @@ int fzn_rpc_contact_remove(fzn_rpc_t *c, const uint8_t key[32]) {
 	return rc != FZN_RPC_OK ? rc : fail(c, FZN_RPC_ERR_NO_PEER, "no such contact");
 }
 
+/* `ok DIGITS CHECKED`, into what a caller shows. */
+static int contact_check_read(const char *rest, size_t len, fzn_rpc_contact_check_t *out) {
+	const size_t digits = FZN_RPC_CONTACT_CHECK_DIGITS;
+	size_t w = 0;
+	memset(out, 0, sizeof *out);
+	if (len < digits + 2 || rest[digits] != ' ' || !node_u64(rest + digits + 1, len - digits - 1, &out->checked_s)) return 0;
+	for (size_t i = 0; i < digits; i++) {
+		if (rest[i] < '0' || rest[i] > '9') return 0;
+		if (i && i % 5 == 0) out->spoken[w++] = ' ';
+		out->spoken[w++] = rest[i];
+	}
+	memcpy(out->digits, rest, digits);
+	snprintf(out->code, sizeof out->code, "FZK1:%s", out->digits);
+	return 1;
+}
+
+static int contact_check_ask(fzn_rpc_t *c, const char *verb, const char *name, size_t name_len, const char *word,
+                             fzn_rpc_contact_check_t *out) {
+	char arg[128];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	fzn_rpc_contact_check_t got;
+	if (!name || !name_len || name_len > 64 || memchr(name, ' ', name_len))
+		return fail(c, FZN_RPC_ERR_INVALID_PEER_NAME, "no contact is named that");
+	const int n = snprintf(arg, sizeof arg, "contact-check %.*s%s%s", (int)name_len, name, word ? " " : "", word ? word : "");
+	const int rc = fzn_rpc_node(c, verb, arg, (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!contact_check_read(rest, rest_len, &got)) return unreadable(c);
+	if (out) *out = got;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_contact_check(fzn_rpc_t *c, const char *name, size_t name_len, fzn_rpc_contact_check_t *out) {
+	return contact_check_ask(c, "get", name, name_len, NULL, out);
+}
+
+int fzn_rpc_contact_checked_set(fzn_rpc_t *c, const char *name, size_t name_len, int on, fzn_rpc_contact_check_t *out) {
+	return contact_check_ask(c, "set", name, name_len, on ? "yes" : "no", out);
+}
+
+int fzn_rpc_contacts_checked(fzn_rpc_t *c, void (*each)(void *ctx, const uint8_t key[32], uint64_t checked_s), void *ctx) {
+	for (size_t from = 0;;) {
+		char arg[40];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, first = 0, shown = 0, more = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)snprintf(arg, sizeof arg, "contact-check %zu", from), &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &first) || !node_number(rest, rest_len, &at, &shown)
+		    || !node_number(rest, rest_len, &at, &more))
+			return unreadable(c);
+		for (size_t i = 0; i < shown; i++) {
+			uint8_t key[32];
+			uint64_t since = 0;
+			size_t end = at;
+			while (end < rest_len && rest[end] != ' ') end++;
+			if (end - at < 66 || rest[at + 64] != ',' || !node_key(rest + at, 64, key)
+			    || !node_u64(rest + at + 65, end - at - 65, &since))
+				return unreadable(c);
+			each(ctx, key, since);
+			at = end < rest_len ? end + 1 : end;
+		}
+		if (!more || !shown) return FZN_RPC_OK;
+		from += shown;
+	}
+}
+
+int fzn_rpc_contact_check_same(const fzn_rpc_contact_check_t *mine, const char *theirs, size_t len) {
+	size_t n = 0, differ = 0;
+	if (!mine || !theirs) return -1;
+	if (len >= 5 && memcmp(theirs, "FZK1:", 5) == 0) {
+		theirs += 5;
+		len -= 5;
+	}
+	/* AS READ ALOUD AND TYPED, in fives or lines or neither. */
+	for (size_t i = 0; i < len; i++) {
+		if (theirs[i] == ' ' || theirs[i] == '\n' || theirs[i] == '\r' || theirs[i] == '\t' || theirs[i] == '-') continue;
+		if (theirs[i] < '0' || theirs[i] > '9' || n == FZN_RPC_CONTACT_CHECK_DIGITS) return -1;
+		differ += theirs[i] != mine->digits[n++];
+	}
+	return n != FZN_RPC_CONTACT_CHECK_DIGITS ? -1 : differ == 0;
+}
+
 int fzn_rpc_peer_list(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out) {
 	static const uint8_t ask_list[] = { FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_LIST };
 	struct contacts_answer a;
