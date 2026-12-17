@@ -93848,7 +93848,11 @@ aside that nobody dares let go.
 - **What is shared is known where it was shared, and nowhere else**: a note with a contact, a
   file sent. With that device gone the sharing ends, though every other device has the note.
   `list apart` says each as a request, and the device asked does it again. *Left:* a share
-  as the estate's, which would do away with that for any device that dies.
+  as the estate's, which would do away with that for any device that dies. A folder or a file
+  shared by hand can go as stream grants do (sec 660), a setting each, written over the rows
+  that are there once and only once, or an unshared folder comes back by a device long away. An
+  attachment is not to: one is shared with each line that sends it, so every device can tell it
+  from the conversation, where a setting each would be thousands.
 
 ### From the person's own device
 

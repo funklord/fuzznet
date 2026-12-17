@@ -46,11 +46,11 @@ struct message size=3..65610 mutate=Shifting address=Unstable repr=ValueConverte
   message.body.sample.cpus               offset=AbsoluteStatic(0x19) size=Bounded(0, 1024) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.sample.card_count         offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   message.body.sample.cards              offset=Dynamic size=Bounded(0, 288) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
-  message.body.sample.cards[]            offset=FrameStatic(0x02) size=Fixed(18) align=Aligned(2) repr=ValueConverted atomic=NonAtomic address=FrameStable
-  message.body.sample.cards[].number     offset=FrameStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
-  message.body.sample.cards[].busy       offset=FrameStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
-  message.body.sample.cards[].memory     offset=FrameStatic(0x04) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic address=FrameStable
-  message.body.sample.cards[].memory_used offset=FrameStatic(0x0C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  message.body.sample.cards[]            offset=FrameStatic(0x00) size=Fixed(18) align=Aligned(8) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  message.body.sample.cards[].number     offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  message.body.sample.cards[].busy       offset=FrameStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  message.body.sample.cards[].memory     offset=FrameStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  message.body.sample.cards[].memory_used offset=FrameStatic(0x0A) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic address=FrameStable
   message.body.loads                     offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.loads.every_s             offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.load_row                  offset=AbsoluteStatic(0x02) size=Bounded(41, 65608) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable

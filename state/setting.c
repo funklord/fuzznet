@@ -142,7 +142,7 @@ fzn_setting_err_t fzn_setting_open(const uint8_t *bytes, size_t len, const fzn_s
 {
 	situ_msg_t m;
 	situ_view_t v, arm;
-	uint32_t need = 0;
+	uint32_t tail;
 	int ranked;
 
 	if (!bytes || !sign || !sign->verify || !out)
@@ -153,12 +153,19 @@ fzn_setting_err_t fzn_setting_open(const uint8_t *bytes, size_t len, const fzn_s
 	 * LENGTHS ACCOUNT FOR EVERY BYTE -- the two shapes, with the rank its
 	 * setter states (sec 728) or without, being the arms of `tail` the
 	 * length selects. The rank is signed with the rest. */
-	if (len < FZN_SETTING_MIN || len > FZN_SETTING_MAX
-	    || fzn_setting_record_fzn_setting_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len)
+	if (len < FZN_SETTING_MIN || len > FZN_SETTING_MAX)
 		return FZN_SETTING_ERR_SHAPE;
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
 	if (fzn_setting_record_fzn_setting_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_setting_record_fzn_setting_validate(v) != SITU_OK)
+		return FZN_SETTING_ERR_SHAPE;
+	/* WHAT IS LEFT FOR THE TAIL IS ONE OF ITS TWO ARMS, whole: the schema takes any
+	 * other length for the one without a rank, and a byte past it is nobody's. Since
+	 * situ 1.05 no length is worked out for a message whose arm its length picks. */
+	tail = fzn_setting_record_fzn_setting_tail_ranked_offset(v);
+	if (tail > len
+	    || (len - tail != FZN_SETTING_RECORD_FZN_SETTING_RANKED_SIZE_FIXED
+	        && len - tail != FZN_SETTING_RECORD_FZN_SETTING_UNRANKED_SIZE_FIXED))
 		return FZN_SETTING_ERR_SHAPE;
 	ranked = fzn_setting_record_fzn_setting_tail_ranked_view(v, &arm) == SITU_OK;
 	if (!scope_served((fzn_scope_t)fzn_setting_record_fzn_setting_scope_get(v)))

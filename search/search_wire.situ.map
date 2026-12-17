@@ -72,9 +72,9 @@ struct message size=5..9955 access=Sequential mutate=Shifting address=Unstable r
   message.body.ask.words                 offset=AbsoluteStatic(0x03) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.ask.store_count           offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   message.body.ask.stores                offset=Dynamic size=Bounded(0, 136) align=Unaligned repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting address=Unstable
-  message.body.ask.stores[]              offset=FrameStatic(0x02) size=Bounded(2, 17) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting address=FrameStable
-  message.body.ask.stores[].len          offset=FrameStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
-  message.body.ask.stores[].name         offset=FrameStatic(0x03) size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
+  message.body.ask.stores[]              offset=FrameStatic(0x00) size=Bounded(2, 17) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting address=FrameStable
+  message.body.ask.stores[].len          offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  message.body.ask.stores[].name         offset=FrameStatic(0x01) size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=FrameStable
   message.body.ask.since_ms              offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.ask.until_ms              offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.ask.k                     offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
@@ -96,10 +96,10 @@ struct message size=5..9955 access=Sequential mutate=Shifting address=Unstable r
   message.body.answer.partial            offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   message.body.answer.count              offset=AbsoluteStatic(0x04) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
   message.body.answer.hits               offset=AbsoluteStatic(0x05) size=Bounded(0, 9950) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting
-  message.body.answer.hits[]             offset=FrameStatic(0x02) size=Bounded(17, 199) align=Aligned(2) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting address=Unstable
-  message.body.answer.hits[].store       offset=FrameStatic(0x02) size=Bounded(2, 17) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
-  message.body.answer.hits[].store.len   offset=FrameStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
-  message.body.answer.hits[].store.name  offset=FrameStatic(0x03) size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.answer.hits[]             offset=FrameStatic(0x00) size=Bounded(17, 199) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting address=Unstable
+  message.body.answer.hits[].store       offset=FrameStatic(0x00) size=Bounded(2, 17) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.answer.hits[].store.len   offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  message.body.answer.hits[].store.name  offset=FrameStatic(0x01) size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.answer.hits[].key_len     offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   message.body.answer.hits[].key         offset=Dynamic size=Bounded(1, 48) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   message.body.answer.hits[].score       offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable

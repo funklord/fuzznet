@@ -15206,8 +15206,8 @@ SABOTAGES = [
 	(
 		"setting-lengths-account",
 		"state/setting.c",
-		" || need != len)\n\t\treturn FZN_SETTING_ERR_SHAPE;",
-		")\n\t\treturn FZN_SETTING_ERR_SHAPE;",
+		"\tif (tail > len\n\t    || (len - tail",
+		"\tif (0\n\t    && (len - tail",
 		"a setting with bytes past its signature is opened -- secs 540, 1342",
 	),
 	(

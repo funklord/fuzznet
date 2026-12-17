@@ -19,9 +19,9 @@ struct message size=11..71 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   message.body.pieces.msg                offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.pieces.n                  offset=AbsoluteStatic(0x06) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.pieces.ranges             offset=AbsoluteStatic(0x07) size=Bounded(4, 64) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
-  message.body.pieces.ranges[]           offset=FrameStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
-  message.body.pieces.ranges[].first     offset=FrameStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  message.body.pieces.ranges[].count     offset=FrameStatic(0x04) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  message.body.pieces.ranges[]           offset=FrameStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  message.body.pieces.ranges[].first     offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  message.body.pieces.ranges[].count     offset=FrameStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
 
 struct pieces size=9..69 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   pieces.msg                             offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
