@@ -57,6 +57,7 @@
 #include "caller.h"
 #include "pair.h"
 #include "revoke.h"
+#include "trusted.h"
 #include "../chain/revocation.h"
 #include "../chain/root_log.h"
 #include "../log/retain.h"
@@ -99,7 +100,12 @@ typedef enum fzn_node_roots_err {
 	FZN_NODE_ROOTS_NO_PROOF = -8,
 	/* A table is full and the record was not taken: `fzn_node_roots_wants`
 	 * says which and how large it must be. sec 703. */
-	FZN_NODE_ROOTS_FULL = -9
+	FZN_NODE_ROOTS_FULL = -9,
+	/* A key taken out of the trusted set is not let in again, sec 1868: what
+	 * it signed since is nobody's to sort. Its device makes a new one. */
+	FZN_NODE_ROOTS_WAS_ONE = -10,
+	/* It would leave the estate with nobody in charge. */
+	FZN_NODE_ROOTS_LAST = -11
 } fzn_node_roots_err_t;
 
 const char *fzn_node_roots_err_str(fzn_node_roots_err_t err);
@@ -168,6 +174,12 @@ typedef struct fzn_node_roots {
 	fzn_root_hand_t *hands;
 	uint64_t *hands_at_us;
 	size_t hands_used, hands_capacity;
+	/* THE TRUSTED SET, sec 1868: once the estate's founding is here it says who
+	 * stands and which acts count, and the root log above is kept for hosts and
+	 * contacts that read nothing else. `clock_us` says when a record came, or is
+	 * NULL, and then nothing is ever settled. */
+	fzn_node_trusted_t trusted;
+	uint64_t (*clock_us)(void);
 	/* WHERE THIS SAYS WHAT IT DECIDED, the caller's, or NULL for silence:
 	 * which key signed a change and why that one, a mark taken or found. */
 	struct flog_t *log;
@@ -305,6 +317,32 @@ fzn_node_roots_err_t fzn_node_roots_log_signed(fzn_node_roots_t *roots,
  * choice as readily as the owner's. secs 497 and 506. */
 int fzn_node_roots_head(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
                         uint8_t id[FZN_ROOT_ACT_ID_LEN]);
+
+/* WHETHER `key` STANDS AS A ROOT, whether it is or was one that counts, and whether `act`
+ * of its does: by the trusted set once the estate has one, else by the root log. The one
+ * place these are asked; `ops` answers the same. sec 1868. */
+int fzn_node_roots_stands(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN]);
+int fzn_node_roots_member(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN]);
+int fzn_node_roots_counts(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
+                          const uint8_t act[FZN_ROOT_ACT_ID_LEN]);
+/* HOW MANY `fzn_node_roots_standing` may write at the most. */
+size_t fzn_node_roots_standing_most(const fzn_node_roots_t *roots);
+/* TWO DEVICES EACH TOOK THE OTHER OUT, and neither has a say until somebody settles it. */
+int fzn_node_roots_in_doubt(const fzn_node_roots_t *roots);
+
+/* TAKE A RECORD OF THE TRUSTED SET, and save it. `signer` whose stream it came in, which it
+ * is to carry the signature of and no other; NULL for one that came alone, every signature
+ * gathered. REFUSED for a founding that is not the estate's first device's. */
+fzn_node_roots_err_t fzn_node_roots_learn_trusted(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                                  const uint8_t *bytes, size_t len, const uint8_t *signer);
+
+/* WHAT A NODE DOES FOR ITS SET UNASKED, at each round: founds it, where this host holds the
+ * estate's first key and nothing is marked lost; asks again for a change made here that gave
+ * way to another made at the same moment; and settles what has stood long enough. How many
+ * records it made. */
+size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                           const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
+                           const fzn_random_ops_t *rng);
 
 /* Every root of the estate that stands -- the genesis and each one added,
  * less those removed -- into `out`, at most `cap`. The count. A root

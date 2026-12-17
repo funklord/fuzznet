@@ -25,8 +25,7 @@
  * WHAT A HOST LET STAND, some days after it heard it, is SETTLED by its word and not
  * gone back on: else the keys of devices long sold could sign another history.
  *
- * NOTHING RUNNING USES IT YET: the roots of `chain/root_log.h` are what a host judges
- * by until it does. Allocates nothing, keeps nothing and logs nothing; every answer is
+ * A node keeps one and judges its roots by it: `node/trusted.h`. Allocates nothing, keeps nothing and logs nothing; every answer is
  * the caller's to say something about. `tool/auth_set.py` is the same judge as a
  * model, and `make model` holds the two to each other.
  */
@@ -111,6 +110,9 @@ typedef struct fzn_trusted_set_record {
 fzn_trusted_set_err_t fzn_trusted_set_open(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *sign,
                                            const fzn_hash_ops_t *hash, fzn_trusted_set_record_t *out);
 
+/* THE PARTS ALONE, of one whose signatures were checked when it was kept: no id. */
+fzn_trusted_set_err_t fzn_trusted_set_read(const uint8_t *bytes, size_t len, fzn_trusted_set_record_t *out);
+
 int fzn_trusted_set_member(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN]);
 
 /* THE k TO OFFER somebody whose change leaves `members`, where it has been `k`: the
@@ -130,5 +132,19 @@ uint8_t fzn_trusted_set_k_offered(uint8_t k, size_t members);
  * answered being the last before it. */
 const fzn_trusted_set_record_t *fzn_trusted_set_judge(const fzn_trusted_set_record_t *records, size_t count,
                                                       const uint8_t founding[FZN_TRUSTED_SET_ID_LEN], int *in_doubt);
+
+/* WHOM A FIGHT LEAVES WITHOUT A SAY, `now` being the record it is about: 1 for a member of
+ * it that one of those most signed leaves out, `*out` then that one. Until somebody settles
+ * it neither side acts, as a thief is one of the two and nobody can say which. */
+int fzn_trusted_set_suspended(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
+                              const uint8_t key[FZN_PUBKEY_LEN], const fzn_trusted_set_record_t **out);
+
+/* THE CUT `record` KEEPS `key`'s ACTS TO, where it is the one that let it go; NULL where it
+ * did not. */
+const uint8_t *fzn_trusted_set_cut(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN]);
+
+/* THE RECORD `record` FOLLOWS among those held, or NULL: a founding follows none. */
+const fzn_trusted_set_record_t *fzn_trusted_set_before(const fzn_trusted_set_record_t *records, size_t count,
+                                                       const fzn_trusted_set_record_t *record);
 
 #endif /* FZN_TRUSTED_SET_H */

@@ -1,6 +1,8 @@
 /* See revoke.h. */
 
 #include "revoke.h"
+#include "trusted.h"
+#include "../wire/generated/trusted_row.h"
 #include "../wire/generated/persist_wire.h"
 #include "../wire/generated/persist_wire_build.h"
 
@@ -683,6 +685,7 @@ fzn_persist_err_t fzn_node_root_records(const fzn_persist_ops_t *store,
 #define ESTATE_CHANGE 1u
 #define ESTATE_VOTE 2u
 #define ESTATE_CONFIRM 3u
+#define ESTATE_TRUSTED 4u
 
 struct estate_records_walk {
 	const fzn_persist_ops_t *store;
@@ -763,14 +766,34 @@ static int estate_confirm_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN
 	return 1;
 }
 
+/* THE TRUSTED SET'S, sec 1868, the last of all (`node/contact_devices.h`). */
+static int estate_trusted_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	struct estate_records_walk *w = arg;
+	uint8_t row[FZN_TRUSTED_ROW_TRUSTED_ROW_SIZE_MIN + FZN_NODE_TRUSTED_MAX];
+	size_t len = 0;
+
+	if (!w->store->load(w->store->ctx, FZN_PERSIST_TRUSTED, subject, row, sizeof(row), &len)
+	    || len <= FZN_TRUSTED_ROW_TRUSTED_ROW_SIZE_MIN)
+		return 1;
+	if (!w->fn(w->ctx, ESTATE_TRUSTED, row + FZN_TRUSTED_ROW_TRUSTED_ROW_SIZE_MIN,
+	           len - FZN_TRUSTED_ROW_TRUSTED_ROW_SIZE_MIN, NULL, 0u, 0)) {
+		w->stopped = 1;
+		return 0;
+	}
+	return 1;
+}
+
 fzn_persist_err_t fzn_node_estate_records(const fzn_persist_ops_t *store,
                                           fzn_node_estate_record_fn fn, void *ctx)
 {
 	struct estate_records_walk w;
 	static const fzn_persist_slot_t slots[] = { FZN_PERSIST_ROOT_CHANGE, FZN_PERSIST_ADMIN_CONFIRM,
-		                                    FZN_PERSIST_VOTE, FZN_PERSIST_ISSUED_REVOCATION };
+		                                    FZN_PERSIST_VOTE, FZN_PERSIST_ISSUED_REVOCATION,
+		                                    FZN_PERSIST_TRUSTED };
 	int (*walked[])(void *, const uint8_t *) = { estate_change_walked, estate_confirm_walked,
-		                                     estate_vote_walked, estate_issued_walked };
+		                                     estate_vote_walked, estate_issued_walked,
+		                                     estate_trusted_walked };
 	size_t i;
 
 	if (!store || !store->load || !fn)
@@ -811,6 +834,13 @@ static int held_cut_listed(void *ctx, uint8_t kind, const uint8_t *record, size_
 	    && memcmp(record + FZN_ROOT_SET_OFF_SUBJECT, h->key, FZN_PUBKEY_LEN) == 0
 	    && memcmp(record + FZN_ROOT_SET_OFF_CUT, NOTHING, sizeof(NOTHING)) != 0)
 		h->held = 1;
+	if (kind == ESTATE_TRUSTED) {
+		fzn_trusted_set_record_t r;
+		const uint8_t *cut = fzn_trusted_set_read(record, len, &r) == FZN_TRUSTED_SET_OK ? fzn_trusted_set_cut(&r, h->key) : NULL;
+
+		if (cut && memcmp(cut, NOTHING, sizeof(NOTHING)) != 0)
+			h->held = 1;
+	}
 	return !h->held;
 }
 

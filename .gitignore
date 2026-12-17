@@ -243,6 +243,7 @@
 /node/test/mend_test
 /node/test/fork_follow_test
 /node/test/apply_test
+/node/test/trusted_test
 /node/test/reconcile_test
 /node/test/buckets_test
 /node/test/records_test
@@ -512,6 +513,7 @@ __pycache__/
 /wire/test/hop_record_vectors
 /wire/test/succession_record_vectors
 /wire/test/trusted_set_record_vectors
+/wire/test/trusted_row_vectors
 /wire/test/entry_record_vectors
 /wire/test/cause_wire_vectors
 /wire/test/tree_row_vectors

@@ -99,8 +99,9 @@ struct fzn_contact_devices_records {
 }
 
 // A CONTACT'S ESTATE, sec 781: its root changes and quorum settings, votes
-// and admin confirmations, each with its signer's chain, so its devices are
-// judged as its own estate judges them.
+// and admin confirmations, each with its signer's chain, and the records of
+// its trusted set (sec 1868), so its devices are judged as its own estate
+// judges them.
 
 // ESTATE: a page of the answerer's estate records, from the `from`th.
 struct fzn_contact_devices_estate {
@@ -127,8 +128,8 @@ struct fzn_contact_estate_listed {
 
 // AN ITEM: its kind, its record, its signer's chain.
 struct fzn_contact_estate_item {
-	u8   kind [min = 1, max = 3];           // change, vote, confirmation
-	u16  record_len [min = 1, max = 242];
+	u8   kind [min = 1, max = 4];           // change, vote, confirmation, trusted set
+	u16  record_len [min = 1, max = 1536];  // 242 at the most but for the last, which has no hops
 	u8   record[record_len];
 	u8   hop_count [max = 8];               // none for a root
 	u8   hops[hop_count * 179];             // FZN_HOP_LEN each

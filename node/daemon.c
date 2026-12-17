@@ -3857,7 +3857,7 @@ static void follow_estate(const uint8_t identity[FZN_PUBKEY_LEN], const fzn_node
 	/* ROOM FOR EVERY ONE BELOW, sec 704: this node, the root, the root key,
 	 * every root that stands, the peers, the members proved and the
 	 * grantees. Then the journal's room, four streams a key. */
-	bound = 3u + (roots ? roots->set.used + 1u : 0u) + state->peer_count + n_pulled_members
+	bound = 3u + fzn_node_roots_standing_most(roots) + state->peer_count + n_pulled_members
 	        + node_apply.grants_used;
 	if (!heap_room((void **)&keys, &keys_cap, bound, sizeof(*keys))
 	    || !heap_room((void **)&notes_keys, &notes_keys_cap, bound, sizeof(*notes_keys))) {
@@ -4086,7 +4086,7 @@ static void roots_watched(void)
 	}
 	for (i = 0; i < n; i++)
 		sum += fzn_get_be64(keys[i]);
-	self = contact_id && fzn_root_view_stands(&round_roots->view, contact_id->pubkey);
+	self = contact_id && fzn_node_roots_stands(round_roots, contact_id->pubkey);
 	if (known && n == was_n && sum == was_sum && self == was_self)
 		return;
 	if (known && was_self && !self)
@@ -9457,6 +9457,12 @@ static void wave1_alarms(uint64_t now)
 		fzn_node_alarms_pass_say("fzn.contact.revocations.full", FZN_NODE_ALARM_CRITICAL,
 		                         "contacts' revocations are full and could not grow: a device a contact "
 		                         "revokes from now on may still be served");
+	/* TWO IN CHARGE EACH PUT THE OTHER OUT, sec 1868: a theft, as a rule. */
+	if (running_admin && running_admin->roots && fzn_node_roots_in_doubt(running_admin->roots))
+		fzn_node_alarms_pass_say("fzn.trust", FZN_NODE_ALARM_CRITICAL,
+		                         "two devices in charge have each taken the other out, so neither counts. On "
+		                         "another that is in charge, take out the one that is lost; with no other, "
+		                         "mark it lost on each device you have");
 	if (routing_left_out)
 		fzn_node_alarms_pass_say("fzn.routing.short", FZN_NODE_ALARM_WARNING,
 		                         "%zu reachable machines are left out of the estate's routing manifest, "
@@ -31476,6 +31482,24 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	return status;
 }
 
+static uint64_t roots_clock_us(void)
+{
+	return wall_ms() * 1000u;
+}
+
+/* WHO IS IN CHARGE, looked after once a round, sec 1868: founded here where this host has
+ * the estate's first key, and what this host changed asked again where another's change
+ * made at the same moment went. */
+static void roots_tended(void)
+{
+	if (running_admin && running_admin->roots && running_admin->id && contact_rng_ops
+	    && fzn_node_roots_tend(running_admin->roots, running_admin->store, running_admin->id->pubkey,
+	                           running_admin->id->sign, contact_rng_ops)) {
+		journal_pushed = 1;
+		news_round_due = 1;
+	}
+}
+
 /* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed
  * waits its turn. Served in the wait it could ask nobody, and was decided
  * from this host's own copy -- which, with passwords sealed to the
@@ -38467,6 +38491,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		    || fzn_node_roots_init(&estate_roots, state.config.root, &sign_ops, &hash_ops)
 		               != FZN_NODE_ROOTS_OK
 		    || ((estate_roots.log = library_log()), 0)
+		    || ((estate_roots.clock_us = roots_clock_us), 0)
 		    || roots_load(&estate_roots, store_ops, &nroots) != FZN_NODE_ROOTS_OK
 		    || fzn_node_roots_key_load(&estate_roots, store_ops, &root_seat, &root_sign_ops)
 		               != FZN_NODE_ROOTS_OK
@@ -39559,8 +39584,10 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 							}
 						catch_up_round(answered, lacked, forked);
 					}
-					if (plan == round_plan)
+					if (plan == round_plan) {
 						apply_journal();
+						roots_tended();
+					}
 #endif
 					break;
 				case ROUND_RECONCILE:

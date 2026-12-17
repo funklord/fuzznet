@@ -1,0 +1,402 @@
+/* See trusted.h. */
+
+#include "trusted.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "../chain/root_log.h"
+
+/* ---- what is held ----------------------------------------------------------- */
+
+static int room_for_one(fzn_node_trusted_t *t)
+{
+	const size_t room = t->room ? 2u * t->room : 8u;
+	const size_t now = t->now ? (size_t)(t->now - t->records) : 0u;
+	fzn_node_trusted_row_t *rows;
+	fzn_trusted_set_record_t *records;
+	uint8_t **kept;
+
+	if (t->count < t->room)
+		return 1;
+	rows = realloc(t->rows, room * sizeof(*rows));
+	if (!rows)
+		return 0;
+	t->rows = rows;
+	kept = realloc(t->kept, room * sizeof(*kept));
+	if (!kept)
+		return 0;
+	t->kept = kept;
+	records = realloc(t->records, room * sizeof(*records));
+	if (!records)
+		return 0;
+	t->records = records;
+	if (t->now)
+		t->now = &records[now];
+	t->room = room;
+	return 1;
+}
+
+static size_t row_of(const fzn_node_trusted_t *t, const uint8_t id[FZN_TRUSTED_SET_ID_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < t->count && memcmp(t->records[i].id, id, FZN_TRUSTED_SET_ID_LEN) != 0; i++)
+		;
+	return i;
+}
+
+fzn_node_trusted_took_t fzn_node_trusted_take(fzn_node_trusted_t *t, const uint8_t genesis[FZN_PUBKEY_LEN], const uint8_t *bytes,
+                                              size_t len, const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash, size_t *at)
+{
+	fzn_trusted_set_record_t r;
+	uint8_t whole[FZN_NODE_TRUSTED_MAX], *copy;
+	size_t i, whole_len, s;
+	int mine = 0;
+
+	if (!t || !genesis || !bytes || !at || fzn_trusted_set_open(bytes, len, sign, hash, &r) != FZN_TRUSTED_SET_OK)
+		return FZN_NODE_TRUSTED_REFUSED;
+	for (s = 0; s < r.signature_count; s++)
+		mine |= memcmp(r.signatures + s * FZN_TRUSTED_SIGNATURE_LEN, genesis, FZN_PUBKEY_LEN) == 0;
+	if (r.founding && !mine)
+		return FZN_NODE_TRUSTED_REFUSED;
+	if (len > FZN_NODE_TRUSTED_MAX)
+		return FZN_NODE_TRUSTED_ROOM;
+	*at = row_of(t, r.id);
+	if (*at < t->count) {
+		fzn_node_trusted_row_t *const row = &t->rows[*at];
+
+		memcpy(whole, row->bytes, row->len);
+		whole_len = row->len;
+		if (fzn_trusted_set_gather(whole, sizeof(whole), &whole_len, bytes, len) != FZN_TRUSTED_SET_OK)
+			return FZN_NODE_TRUSTED_ROOM;
+		if (whole_len == row->len)
+			return FZN_NODE_TRUSTED_HELD;
+		copy = malloc(whole_len);
+		if (!copy)
+			return FZN_NODE_TRUSTED_ROOM;
+		memcpy(copy, whole, whole_len);
+		free(row->bytes);
+		row->bytes = copy;
+		row->len = whole_len;
+	} else {
+		copy = malloc(len);
+		if (!copy || !room_for_one(t)) {
+			free(copy);
+			return FZN_NODE_TRUSTED_ROOM;
+		}
+		memcpy(copy, bytes, len);
+		memset(&t->rows[t->count], 0, sizeof(t->rows[0]));
+		t->rows[t->count].bytes = copy;
+		t->rows[t->count].len = len;
+		t->kept[t->count++] = NULL;
+	}
+	i = *at;
+	/* READ AGAIN where it lies now: a record points into its bytes. */
+	if (fzn_trusted_set_open(t->rows[i].bytes, t->rows[i].len, sign, hash, &t->records[i]) != FZN_TRUSTED_SET_OK)
+		return FZN_NODE_TRUSTED_REFUSED;
+	t->records[i].settled = t->rows[i].settled;
+	free(t->kept[i]);
+	t->kept[i] = NULL;
+	return FZN_NODE_TRUSTED_KEPT;
+}
+
+/* ---- what each signer did ---------------------------------------------------- */
+
+/* THE RECORD OF ROW `at` AS `signer` LOGGED IT, its signature the only one. 0 without one. */
+static size_t logged_by(const fzn_node_trusted_t *t, size_t at, const uint8_t *signer, uint8_t out[FZN_NODE_TRUSTED_MAX])
+{
+	fzn_trusted_set_record_t r = t->records[at];
+	const fzn_node_trusted_row_t *const row = &t->rows[at];
+	const size_t body = fzn_trusted_set_len(r.member_count, r.gone_count, 0u);
+	const size_t n = row->bytes[body - 1u];
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		const uint8_t *const s = row->bytes + body + i * FZN_TRUSTED_SIGNATURE_LEN;
+
+		if (memcmp(s, signer, FZN_PUBKEY_LEN) != 0)
+			continue;
+		memcpy(out, row->bytes, body);
+		out[body - 1u] = 1u;
+		memcpy(out + body, s, FZN_TRUSTED_SIGNATURE_LEN);
+		return body + FZN_TRUSTED_SIGNATURE_LEN;
+	}
+	return 0;
+}
+
+int fzn_node_trusted_act(const fzn_node_trusted_t *t, size_t at, const uint8_t signer[FZN_PUBKEY_LEN], const fzn_hash_ops_t *hash,
+                         uint8_t act[FZN_TRUSTED_SET_ID_LEN])
+{
+	uint8_t one[FZN_NODE_TRUSTED_MAX];
+	size_t len;
+
+	if (!t || at >= t->count || !signer || !hash || !hash->hash || !act)
+		return 0;
+	len = logged_by(t, at, signer, one);
+	return len && hash->hash(hash->ctx, act, FZN_TRUSTED_SET_ID_LEN, one, len);
+}
+
+/* ROW `at` READ WITHOUT what a key marked lost signed past its line. 0 without the memory. */
+static int read_without(fzn_node_trusted_t *t, size_t at, const fzn_root_hand_t *lost, size_t lost_count,
+                        const fzn_act_log_ops_t *acts, const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash)
+{
+	fzn_node_trusted_row_t *const row = &t->rows[at];
+	uint8_t act[FZN_TRUSTED_SET_ID_LEN], *copy = NULL;
+	size_t body, i, j;
+
+	if (fzn_trusted_set_open(row->bytes, row->len, sign, hash, &t->records[at]) != FZN_TRUSTED_SET_OK)
+		return 0;
+	t->records[at].settled = row->settled;
+	body = fzn_trusted_set_len(t->records[at].member_count, t->records[at].gone_count, 0u);
+	for (i = 0; i < lost_count; i++) {
+		if (!fzn_node_trusted_act(t, at, lost[i].key, hash, act)
+		    || (acts && acts->stands && acts->stands(acts->ctx, lost[i].key, lost[i].cut, act)))
+			continue;
+		if (!copy) {
+			copy = malloc(row->len);
+			if (!copy)
+				return 0;
+			memcpy(copy, row->bytes, row->len);
+		}
+		for (j = 0; j < copy[body - 1u]; j++) {
+			uint8_t *const s = copy + body + j * FZN_TRUSTED_SIGNATURE_LEN;
+
+			if (memcmp(s, lost[i].key, FZN_PUBKEY_LEN) != 0)
+				continue;
+			copy[body - 1u]--;
+			memmove(s, s + FZN_TRUSTED_SIGNATURE_LEN, (copy[body - 1u] - j) * FZN_TRUSTED_SIGNATURE_LEN);
+			break;
+		}
+	}
+	free(t->kept[at]);
+	t->kept[at] = copy;
+	if (!copy)
+		return 1;
+	/* SETTLED BY A THIEF'S WORD ALONE is not settled. */
+	if (fzn_trusted_set_open(copy, body + copy[body - 1u] * FZN_TRUSTED_SIGNATURE_LEN, sign, hash, &t->records[at])
+	    != FZN_TRUSTED_SET_OK)
+		return 0;
+	t->records[at].settled = row->settled && t->records[at].signature_count > 0u;
+	return 1;
+}
+
+int fzn_node_trusted_judge(fzn_node_trusted_t *t, const struct fzn_root_hand *lost, size_t lost_count, const fzn_act_log_ops_t *acts,
+                           const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash)
+{
+	const fzn_trusted_set_record_t *founding = NULL;
+	size_t i;
+
+	if (!t)
+		return 0;
+	for (i = 0; i < t->count; i++)
+		if ((lost_count || t->kept[i]) && !read_without(t, i, lost, lost_count, acts, sign, hash))
+			return 0;
+	/* THE FIRST DEVICE'S OWN, and where its key was in two places and made two, the lower:
+	 * every host is to take the same. */
+	for (i = 0; i < t->count; i++)
+		if (t->records[i].founding && t->records[i].signature_count >= t->records[i].k
+		    && (!founding || memcmp(t->records[i].id, founding->id, FZN_TRUSTED_SET_ID_LEN) < 0))
+			founding = &t->records[i];
+	t->in_doubt = 0;
+	t->now = founding ? fzn_trusted_set_judge(t->records, t->count, founding->id, &t->in_doubt) : NULL;
+	return 1;
+}
+
+/* ---- what they come to -------------------------------------------------------- */
+
+int fzn_node_trusted_stands(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const fzn_trusted_set_record_t *out = NULL;
+
+	return t && t->now && fzn_trusted_set_member(t->now, key)
+	       && !(t->in_doubt && fzn_trusted_set_suspended(t->records, t->count, t->now, key, &out));
+}
+
+int fzn_node_trusted_member(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const fzn_trusted_set_record_t *r;
+
+	for (r = t ? t->now : NULL; r; r = fzn_trusted_set_before(t->records, t->count, r))
+		if (fzn_trusted_set_member(r, key) || fzn_trusted_set_cut(r, key))
+			return 1;
+	return 0;
+}
+
+int fzn_node_trusted_counts(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t act[FZN_REVOCATION_ID_LEN],
+                            const fzn_act_log_ops_t *acts)
+{
+	const fzn_trusted_set_record_t *r, *out = NULL;
+	const uint8_t *cut = NULL;
+
+	if (!t || !t->now || !key || !act)
+		return 0;
+	if (fzn_trusted_set_member(t->now, key)) {
+		if (!t->in_doubt || !fzn_trusted_set_suspended(t->records, t->count, t->now, key, &out))
+			return 1;
+		cut = fzn_trusted_set_cut(out, key);
+	}
+	for (r = t->now; r && !cut; r = fzn_trusted_set_before(t->records, t->count, r))
+		cut = fzn_trusted_set_cut(r, key);
+	return cut && acts && acts->stands && acts->stands(acts->ctx, key, cut, act);
+}
+
+int fzn_node_trusted_quit(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const fzn_trusted_set_record_t *r;
+
+	for (r = t ? t->now : NULL; r; r = fzn_trusted_set_before(t->records, t->count, r))
+		if (fzn_trusted_set_cut(r, key))
+			return !r->founding && r->signature_count == 1u && memcmp(r->signatures, key, FZN_PUBKEY_LEN) == 0;
+	return 0;
+}
+
+/* ---- a person's change --------------------------------------------------------- */
+
+static int same_members(const fzn_trusted_set_record_t *r, const uint8_t (*members)[FZN_PUBKEY_LEN], size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (!fzn_trusted_set_member(r, members[i]))
+			return 0;
+	return r->member_count == n;
+}
+
+/* THE SET TO ANSWER FROM: see `fzn_node_trusted_make`. */
+static const fzn_trusted_set_record_t *before_the_theft(const fzn_node_trusted_t *t, const fzn_trusted_set_record_t *base,
+                                                        const uint8_t *subject, const uint8_t *cut, const uint8_t *by,
+                                                        const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts)
+{
+	const fzn_trusted_set_record_t *r, *before;
+	uint8_t act[FZN_TRUSTED_SET_ID_LEN];
+
+	for (r = base; r && !r->settled; r = before) {
+		before = fzn_trusted_set_before(t->records, t->count, r);
+		if (!before || !fzn_trusted_set_member(before, by) || !fzn_trusted_set_member(before, subject))
+			break;
+		if (fzn_node_trusted_act(t, (size_t)(r - t->records), subject, hash, act)
+		    && !(cut && acts && acts->stands && acts->stands(acts->ctx, subject, cut, act)))
+			base = before;
+	}
+	return base;
+}
+
+fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int remove, const uint8_t subject[FZN_PUBKEY_LEN],
+                                              const uint8_t *cut, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
+                                              const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts, uint8_t *out,
+                                              size_t *len)
+{
+	uint8_t members[256][FZN_PUBKEY_LEN];
+	const fzn_trusted_set_record_t *base, *was_out = NULL;
+	fzn_trusted_set_draft_t d;
+	fzn_trusted_gone_t gone;
+	size_t i, n = 0;
+
+	if (!t || !t->now || !subject || !by || !sign || !out || !len)
+		return FZN_NODE_TRUSTED_FAILED;
+	/* FROM THE SET IN FORCE, where this one is in it: a fight too is answered from there,
+	 * being about what follows it. One put out answers from the last it was in, which
+	 * nothing settled may lie after. */
+	for (base = t->now; base && !fzn_trusted_set_member(base, by);
+	     base = base->settled ? NULL : fzn_trusted_set_before(t->records, t->count, base))
+		;
+	if (!base || (!remove && (base != t->now || (t->in_doubt && fzn_trusted_set_suspended(t->records, t->count, base, by, &was_out)))))
+		return FZN_NODE_TRUSTED_NOT_ONE;
+	if (remove ? !fzn_trusted_set_member(base, subject) : fzn_trusted_set_member(base, subject))
+		return FZN_NODE_TRUSTED_ALREADY;
+	if (remove)
+		base = before_the_theft(t, base, subject, cut, by, hash, acts);
+	if (!remove && fzn_node_trusted_member(t, subject))
+		return FZN_NODE_TRUSTED_WAS_ONE;
+	if (remove && base->member_count == 1u)
+		return FZN_NODE_TRUSTED_LAST;
+	if (base->member_count + 1u > sizeof(members) / sizeof(members[0]) - 1u)
+		return FZN_NODE_TRUSTED_FAILED;
+	for (i = 0; i < base->member_count; i++)
+		if (!remove || memcmp(base->members + i * FZN_PUBKEY_LEN, subject, FZN_PUBKEY_LEN) != 0)
+			memcpy(members[n++], base->members + i * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+	if (!remove)
+		memcpy(members[n++], subject, FZN_PUBKEY_LEN);
+
+	/* ASKED FOR ALREADY, by another: signed as well. */
+	for (i = 0; i < t->count; i++) {
+		const fzn_trusted_set_record_t *const r = &t->records[i];
+		size_t s;
+
+		if (r->founding || memcmp(r->follows, base->id, FZN_TRUSTED_SET_ID_LEN) != 0
+		    || !same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))
+			continue;
+		for (s = 0; s < r->signature_count; s++)
+			if (memcmp(r->signatures + s * FZN_TRUSTED_SIGNATURE_LEN, by, FZN_PUBKEY_LEN) == 0)
+				return FZN_NODE_TRUSTED_ALREADY;
+		*len = fzn_trusted_set_len(r->member_count, r->gone_count, 0u);
+		memcpy(out, t->rows[i].bytes, *len);
+		out[*len - 1u] = 0u;
+		return fzn_trusted_set_sign(out, FZN_NODE_TRUSTED_MAX, len, by, sign) == FZN_TRUSTED_SET_OK ? FZN_NODE_TRUSTED_MADE
+		                                                                                             : FZN_NODE_TRUSTED_FAILED;
+	}
+
+	memset(&d, 0, sizeof(d));
+	memset(&gone, 0, sizeof(gone));
+	memcpy(d.follows, base->id, sizeof(d.follows));
+	/* k AS IT WAS, and no more than there are: the last of two leaves one. */
+	d.k = base->k < n ? base->k : (uint8_t)n;
+	d.members = members;
+	d.member_count = n;
+	if (remove) {
+		memcpy(gone.key, subject, sizeof(gone.key));
+		if (cut)
+			memcpy(gone.cut, cut, sizeof(gone.cut));
+		d.gone = &gone;
+		d.gone_count = 1u;
+	}
+	return fzn_trusted_set_write(&d, out, FZN_NODE_TRUSTED_MAX, len) == FZN_TRUSTED_SET_OK
+	                       && fzn_trusted_set_sign(out, FZN_NODE_TRUSTED_MAX, len, by, sign) == FZN_TRUSTED_SET_OK
+	               ? FZN_NODE_TRUSTED_MADE
+	               : FZN_NODE_TRUSTED_FAILED;
+}
+
+/* ---- settling, and the end ------------------------------------------------------ */
+
+size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*saved)(void *ctx, size_t row), void *ctx)
+{
+	const fzn_trusted_set_record_t *r;
+	size_t n = 0;
+
+	if (!t || !saved)
+		return 0;
+	/* ONLY WHAT IS IN FORCE, and not the record a fight is about what follows: that one
+	 * stands, and its followers are none of them let stand. */
+	for (r = t->now; r; r = fzn_trusted_set_before(t->records, t->count, r)) {
+		const size_t at = (size_t)(r - t->records);
+		fzn_node_trusted_row_t *const row = &t->rows[at];
+
+		if (row->settled || !row->heard_us || now_us < row->heard_us || now_us - row->heard_us < FZN_NODE_TRUSTED_SETTLES_US)
+			continue;
+		row->settled = 1;
+		if (!saved(ctx, at)) {
+			row->settled = 0;
+			continue;
+		}
+		t->records[at].settled = 1;
+		n++;
+	}
+	return n;
+}
+
+void fzn_node_trusted_free(fzn_node_trusted_t *t)
+{
+	size_t i;
+
+	if (!t)
+		return;
+	for (i = 0; i < t->count; i++) {
+		free(t->rows[i].bytes);
+		free(t->kept[i]);
+	}
+	free(t->rows);
+	free(t->kept);
+	free(t->records);
+	memset(t, 0, sizeof(*t));
+}

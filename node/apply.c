@@ -794,6 +794,23 @@ static enum outcome roots_outcome(fzn_node_roots_err_t rerr)
 	                                     : REFUSED;
 }
 
+/* A RECORD OF THE TRUSTED SET, sec 1868: in its signer's stream with their signature alone,
+ * or come by itself with every one gathered, `signer` NULL. It waits for somebody this node
+ * knows to have been in charge, as a root record does; who may sign what is the judge's. */
+static enum outcome take_trusted(fzn_node_apply_t *ap, const uint8_t *body, size_t len, const uint8_t *signer)
+{
+	fzn_trusted_set_record_t r;
+	size_t i;
+
+	if (!ap->roots || fzn_trusted_set_open(body, len, ap->sign, ap->hash, &r) != FZN_TRUSTED_SET_OK)
+		return REFUSED;
+	for (i = 0; i < r.signature_count && !ever_root(ap, r.signatures + i * FZN_TRUSTED_SIGNATURE_LEN); i++)
+		;
+	if (i == r.signature_count)
+		return r.founding ? REFUSED : WAIT;
+	return roots_outcome(fzn_node_roots_learn_trusted(ap->roots, ap->store, body, len, signer));
+}
+
 /* ONE OBJECT of `kind`, signed by `signer`: the journal's record issuer, or
  * the object's own signer when it came alone (sec 550). */
 static enum outcome apply_body(fzn_node_apply_t *ap, uint32_t kind, const uint8_t *body,
@@ -820,6 +837,9 @@ static enum outcome apply_body(fzn_node_apply_t *ap, uint32_t kind, const uint8_
 		if (!ever_root(ap, signer))
 			return WAIT;
 		return roots_outcome(fzn_node_roots_learn(ap->roots, ap->store, body, len));
+	case FZN_OBJECT_TRUSTED_FOUNDING:
+	case FZN_OBJECT_TRUSTED_CHANGE:
+		return take_trusted(ap, body, len, signer);
 	case FZN_OBJECT_RETENTION_SET:
 		/* A ROOT'S SETTING TO THE ROOTS, an admin's through its chain. */
 		if (ap->roots && is_root(ap, signer)) {
@@ -879,10 +899,13 @@ fzn_node_apply_outcome_t fzn_node_apply_object(fzn_node_apply_t *ap, const uint8
 		at = FZN_REV_OFF_ISSUER;
 	if (len < at + FZN_PUBKEY_LEN)
 		return FZN_NODE_APPLY_REFUSED;
+	/* AND THE TRUSTED SET'S by as many as signed it, none of them the one. */
+	if (object[1] == (uint8_t)FZN_OBJECT_TRUSTED_FOUNDING || object[1] == (uint8_t)FZN_OBJECT_TRUSTED_CHANGE)
+		at = SIZE_MAX;
 	/* A GRANT IS SIGNED BY ITS GRANTOR, checked where every grant is
 	 * indexed (`index_grant`): indexed unchecked, one peer could fill the
 	 * index and every digest with hops nobody signed. */
-	switch (apply_body(ap, object[1], object, len, object + at, tally)) {
+	switch (apply_body(ap, object[1], object, len, at == SIZE_MAX ? NULL : object + at, tally)) {
 	case APPLIED:
 		return FZN_NODE_APPLY_APPLIED;
 	case WAIT:

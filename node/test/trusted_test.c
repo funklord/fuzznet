@@ -1,0 +1,671 @@
+/* trusted_test -- an estate of several hosts with real keys, each with its own view of who
+ * is in charge: founded, changed at the same moment, one stolen. sec 1868.
+ *
+ * THE HOSTS SHARE A JOURNAL, which is where an act is logged and a line asked about, and a
+ * record is carried from one to another by hand: so each case says who has heard what.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include "../roots.h"
+#include "../holdings.h"
+#include "../journal.h"
+#include "../contact_devices.h"
+#include "../../chain/sign_monocypher.h"
+#include "../../session/hash_monocypher.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int checks, failures;
+
+#define CHECK(cond, ...)                                                                       \
+	do {                                                                                   \
+		checks++;                                                                      \
+		if (!(cond)) {                                                                 \
+			failures++;                                                            \
+			fprintf(stderr, "  FAIL trusted_test.c:%d: ", __LINE__);               \
+			fprintf(stderr, __VA_ARGS__);                                          \
+			fprintf(stderr, "\n");                                                 \
+		}                                                                              \
+	} while (0)
+
+/* ---- keys, a store in memory, and the hosts ------------------------------------ */
+
+enum { A, B, C, D, E, T, KEYS };
+
+static struct party {
+	uint8_t pub[FZN_PUBKEY_LEN];
+	fzn_sign_monocypher_t state;
+	fzn_sign_ops_t sign;
+} who[KEYS];
+static fzn_hash_ops_t hash;
+static uint64_t now_us = 1000000u;
+
+static uint64_t clock_us(void)
+{
+	return now_us;
+}
+
+static int count_up(void *ctx, uint8_t *out, size_t len)
+{
+	static uint8_t next;
+
+	(void)ctx;
+	memset(out, ++next, len);
+	return 1;
+}
+
+static const fzn_random_ops_t RNG = { count_up, NULL };
+
+#define ROWS 64u
+struct store {
+	struct {
+		int used;
+		fzn_persist_slot_t slot;
+		uint8_t subject[FZN_PUBKEY_LEN], bytes[4096];
+		size_t len;
+	} rows[ROWS];
+	int refuses;
+	fzn_persist_ops_t ops;
+};
+
+static size_t row_at(const struct store *s, fzn_persist_slot_t slot, const uint8_t *subject)
+{
+	size_t i;
+
+	for (i = 0; i < ROWS && !(s->rows[i].used && s->rows[i].slot == slot && !memcmp(s->rows[i].subject, subject, FZN_PUBKEY_LEN)); i++)
+		;
+	return i;
+}
+
+static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out, size_t cap, size_t *len)
+{
+	struct store *s = ctx;
+	const size_t i = subject ? row_at(s, slot, subject) : ROWS;
+
+	if (i == ROWS || s->rows[i].len > cap)
+		return 0;
+	memcpy(out, s->rows[i].bytes, s->rows[i].len);
+	*len = s->rows[i].len;
+	return 1;
+}
+
+static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, const uint8_t *bytes, size_t len)
+{
+	struct store *s = ctx;
+	size_t i = row_at(s, slot, subject);
+
+	if (s->refuses || len > sizeof(s->rows[0].bytes))
+		return 0;
+	if (i == ROWS)
+		for (i = 0; i < ROWS && s->rows[i].used; i++)
+			;
+	if (i == ROWS)
+		return 0;
+	s->rows[i].used = 1;
+	s->rows[i].slot = slot;
+	memcpy(s->rows[i].subject, subject, FZN_PUBKEY_LEN);
+	memcpy(s->rows[i].bytes, bytes, len);
+	s->rows[i].len = len;
+	return 1;
+}
+
+static int mem_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject)
+{
+	struct store *s = ctx;
+	const size_t i = row_at(s, slot, subject);
+
+	if (i < ROWS)
+		s->rows[i].used = 0;
+	return 1;
+}
+
+static int mem_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t max, size_t *count)
+{
+	struct store *s = ctx;
+	size_t i;
+
+	*count = 0;
+	for (i = 0; i < ROWS && *count < max; i++)
+		if (s->rows[i].used && s->rows[i].slot == slot)
+			memcpy(out + (*count)++ * FZN_PUBKEY_LEN, s->rows[i].subject, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+/* WHAT WAS LOGGED, in order: its signer and its bytes. */
+static struct act {
+	int by;
+	uint8_t bytes[FZN_RECORD_BODY_MAX];
+	size_t len;
+} acts[64];
+static size_t n_acts;
+static fzn_node_journal_t journal;
+
+static int logged(void *ctx, const uint8_t pub[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign, uint8_t kind,
+                  const uint8_t act[FZN_ROOT_ACT_ID_LEN], const uint8_t *record, size_t len)
+{
+	struct act *const a = &acts[n_acts];
+
+	(void)ctx;
+	(void)kind;
+	(void)act;
+	for (a->by = 0; a->by < KEYS && memcmp(who[a->by].pub, pub, FZN_PUBKEY_LEN) != 0; a->by++)
+		;
+	if (n_acts == sizeof(acts) / sizeof(acts[0]) || a->by == KEYS || len > sizeof(a->bytes))
+		return 0;
+	memcpy(a->bytes, record, len);
+	a->len = len;
+	n_acts++;
+	return fzn_node_journal_append_object(&journal, pub, sign, record, len, now_us / 1000u, NULL) == FZN_NODE_JOURNAL_OK;
+}
+
+struct host {
+	struct store store;
+	fzn_node_roots_t roots;
+	size_t heard; /* of `acts` */
+};
+
+static struct host *host_new(int genesis)
+{
+	struct host *h = calloc(1, sizeof(*h));
+	size_t count = 0;
+
+	if (!h)
+		exit(2);
+	h->store.ops.load = mem_load;
+	h->store.ops.save = mem_save;
+	h->store.ops.remove = mem_remove;
+	h->store.ops.list = mem_list;
+	h->store.ops.ctx = &h->store;
+	CHECK(fzn_node_roots_init(&h->roots, who[genesis].pub, &who[A].sign, &hash) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_load(&h->roots, &h->store.ops, &count) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_set_journal(&h->roots, &journal) == FZN_NODE_ROOTS_OK,
+	      "fixture: a host");
+	h->roots.logged = logged;
+	h->roots.clock_us = clock_us;
+	return h;
+}
+
+static void host_free(struct host *h)
+{
+	fzn_node_roots_drop(&h->roots);
+	free(h);
+}
+
+/* `h` HEARS what was logged since, all of it or up to `to`. */
+static void hears_to(struct host *h, size_t to)
+{
+	for (; h->heard < to; h->heard++) {
+		const struct act *const a = &acts[h->heard];
+		const int set = a->bytes[1] == FZN_OBJECT_TRUSTED_FOUNDING || a->bytes[1] == FZN_OBJECT_TRUSTED_CHANGE;
+		const fzn_node_roots_err_t err = set ? fzn_node_roots_learn_trusted(&h->roots, &h->store.ops, a->bytes, a->len, who[a->by].pub)
+		                                     : fzn_node_roots_learn(&h->roots, &h->store.ops, a->bytes, a->len);
+
+		CHECK(err == FZN_NODE_ROOTS_OK, "act %zu was not taken: %s", h->heard, fzn_node_roots_err_str(err));
+	}
+}
+
+static void hears(struct host *h)
+{
+	hears_to(h, n_acts);
+}
+
+static size_t tends(struct host *h, int as)
+{
+	return fzn_node_roots_tend(&h->roots, &h->store.ops, who[as].pub, &who[as].sign, &RNG);
+}
+
+/* `as`, at `h`, puts `subject` in charge or takes it out, at the last act of its held. */
+static fzn_node_roots_err_t changes(struct host *h, int as, int remove, int subject)
+{
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+	const int has = remove && fzn_node_roots_head(&h->roots, who[subject].pub, cut);
+
+	return fzn_node_roots_change(&h->roots, &h->store.ops, who[as].pub, &who[as].sign, remove, who[subject].pub, has ? cut : NULL);
+}
+
+/* WHO STANDS at `h`, as bits. */
+static unsigned standing(const struct host *h)
+{
+	unsigned out = 0;
+	int i;
+
+	for (i = 0; i < KEYS; i++)
+		out |= fzn_node_roots_stands(&h->roots, who[i].pub) ? 1u << i : 0u;
+	return out;
+}
+
+#define ONE(x) (1u << (x))
+
+/* OTHER KEYS FOR EACH CASE, so that no act of one lies in another's streams. */
+static uint8_t used[16u * KEYS][FZN_PUBKEY_LEN];
+static size_t n_used;
+
+static void new_keys(void)
+{
+	int i;
+
+	for (i = 0; i < KEYS; i++) {
+		uint8_t seed[FZN_SIGN_SEED_LEN];
+		fzn_sign_seat_t seat;
+
+		memset(seed, 0x30 + i, sizeof(seed));
+		seed[0] = (uint8_t)n_used;
+		fzn_sign_monocypher_init(&who[i].sign, &who[i].state);
+		fzn_sign_monocypher_seat_init(&seat, &who[i].state);
+		CHECK(n_used < sizeof(used) / sizeof(used[0]) && seat.install(seat.ctx, seed, who[i].pub)
+		              && fzn_node_journal_follow(&journal, who[i].pub, NULL) == FZN_NODE_JOURNAL_OK,
+		      "a key could not be made");
+		memcpy(used[n_used++], who[i].pub, FZN_PUBKEY_LEN);
+	}
+}
+
+/* AN ESTATE founded by A, with B and C in charge too, heard by every host of `h`. */
+static void estate(struct host **h, size_t n)
+{
+	size_t i;
+
+	n_acts = 0;
+	new_keys();
+	for (i = 0; i < n; i++)
+		h[i] = host_new(A);
+	CHECK(changes(h[0], A, 0, B) == FZN_NODE_ROOTS_OK && changes(h[0], A, 0, C) == FZN_NODE_ROOTS_OK && !h[0]->roots.trusted.now,
+	      "the root log no longer decides before there is a set");
+	CHECK(tends(h[0], A) == 1u && h[0]->roots.trusted.now && h[0]->roots.trusted.now->member_count == 3u, "the estate was not founded");
+	CHECK(tends(h[0], A) == 0u, "an estate was founded twice");
+	for (i = 0; i < n; i++) {
+		if (i == 0)
+			h[0]->heard = n_acts;
+		hears(h[i]);
+		CHECK(standing(h[i]) == (ONE(A) | ONE(B) | ONE(C)) && !fzn_node_roots_in_doubt(&h[i]->roots), "host %zu has %x in charge", i, standing(h[i]));
+	}
+}
+
+static void done(struct host **h, size_t n)
+{
+	while (n)
+		host_free(h[--n]);
+}
+
+/* ---- the cases ------------------------------------------------------------------- */
+
+/* AN ORDINARY LIFE: let in and taken out from any of them, kept over a start. */
+static void test_an_ordinary_life(void)
+{
+	struct host *h[2];
+	fzn_node_roots_t again;
+	uint8_t act[FZN_ROOT_ACT_ID_LEN];
+	size_t count = 0, i;
+
+	estate(h, 2u);
+	CHECK(tends(h[1], B) == 0u && n_acts == 3u, "a host without the first key founds one, or asks for what is so");
+	/* B, not the first, lets D in and takes the first out. */
+	CHECK(changes(h[1], B, 0, D) == FZN_NODE_ROOTS_OK && changes(h[1], B, 0, D) == FZN_NODE_ROOTS_OK, "B could not let D in, or not say so twice");
+	hears(h[0]);
+	CHECK(standing(h[0]) == (ONE(A) | ONE(B) | ONE(C) | ONE(D)), "A has %x in charge", standing(h[0]));
+	CHECK(hash.hash(hash.ctx, act, sizeof(act), acts[0].bytes, acts[0].len) && fzn_node_roots_counts(&h[1]->roots, who[A].pub, act),
+	      "what A did while in charge does not count");
+	CHECK(changes(h[1], B, 1, A) == FZN_NODE_ROOTS_OK, "B could not take the first device out");
+	hears(h[0]);
+	CHECK(standing(h[0]) == (ONE(B) | ONE(C) | ONE(D)) && standing(h[1]) == standing(h[0]), "%x and %x in charge", standing(h[0]), standing(h[1]));
+	CHECK(fzn_node_roots_counts(&h[1]->roots, who[A].pub, act) && fzn_node_roots_member(&h[1]->roots, who[A].pub),
+	      "what A did before it was taken out fell with it");
+	memset(act, 0x5a, sizeof(act));
+	CHECK(!fzn_node_roots_counts(&h[1]->roots, who[A].pub, act) && fzn_node_roots_counts(&h[1]->roots, who[B].pub, act)
+	              && !fzn_node_roots_counts(&h[1]->roots, who[T].pub, act) && !fzn_node_roots_member(&h[1]->roots, who[T].pub),
+	      "an act past the line counts, or one of somebody in charge does not, or a stranger's does");
+	CHECK(changes(h[1], B, 0, A) == FZN_NODE_ROOTS_WAS_ONE, "one taken out is let in again by its old key");
+	CHECK(changes(h[0], A, 0, E) == FZN_NODE_ROOTS_NOT_ROOT, "one taken out lets somebody in");
+	/* STARTED AGAIN. */
+	memset(&again, 0, sizeof(again));
+	CHECK(fzn_node_roots_init(&again, who[A].pub, &who[A].sign, &hash) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_load(&again, &h[1]->store.ops, &count) == FZN_NODE_ROOTS_OK && again.trusted.now
+	              && again.trusted.now->member_count == 3u && !fzn_node_roots_stands(&again, who[A].pub)
+	              && again.trusted.rows[0].heard_us == now_us,
+	      "started again, the first device is in charge once more, or when a record came is forgotten");
+	fzn_node_roots_drop(&again);
+	/* IN ANOTHER ESTATE since: this one's records are no fault of its store, and go. */
+	CHECK(fzn_node_roots_init(&again, who[T].pub, &who[A].sign, &hash) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_load(&again, &h[0]->store.ops, &count) == FZN_NODE_ROOTS_OK && !again.trusted.count
+	              && fzn_node_roots_stands(&again, who[T].pub),
+	      "a host that joined another estate does not start, or is ruled by the one it left");
+	for (i = 0; i < ROWS && !(h[0]->store.rows[i].used && h[0]->store.rows[i].slot == FZN_PERSIST_TRUSTED); i++)
+		;
+	CHECK(i == ROWS, "the records of an estate left behind stay");
+	fzn_node_roots_drop(&again);
+	/* THE LAST ONE. */
+	CHECK(changes(h[1], B, 1, C) == FZN_NODE_ROOTS_OK && changes(h[1], B, 1, D) == FZN_NODE_ROOTS_OK
+	              && changes(h[1], B, 1, B) == FZN_NODE_ROOTS_LAST && standing(h[1]) == ONE(B),
+	      "the last in charge took itself out");
+	done(h, 2u);
+}
+
+/* AT THE SAME MOMENT: A lets D in as B lets E in, neither having heard. Both are in after
+ * a round, with nobody asked. */
+static void test_two_at_once(void)
+{
+	struct host *h[3];
+	unsigned all = ONE(A) | ONE(B) | ONE(C) | ONE(D) | ONE(E);
+	size_t made;
+
+	estate(h, 3u);
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && changes(h[1], B, 0, E) == FZN_NODE_ROOTS_OK, "fixture: two at once");
+	hears(h[0]);
+	hears(h[1]);
+	hears(h[2]);
+	CHECK(standing(h[0]) == standing(h[1]) && standing(h[2]) == standing(h[0]) && standing(h[0]) != all, "%x %x %x", standing(h[0]), standing(h[1]), standing(h[2]));
+	made = tends(h[0], A) + tends(h[1], B);
+	CHECK(made == 1u && tends(h[2], C) == 0u, "%zu asked again, where one's change went", made);
+	hears(h[0]);
+	hears(h[1]);
+	hears(h[2]);
+	CHECK(standing(h[0]) == all && standing(h[1]) == all && standing(h[2]) == all && tends(h[0], A) + tends(h[1], B) == 0u,
+	      "after a round %x %x %x are in charge", standing(h[0]), standing(h[1]), standing(h[2]));
+	done(h, 3u);
+}
+
+/* C IS STOLEN, lets a device of the thief's in and takes the other two out. A, out, says
+ * where the line is: the set as it was then, less C, and nobody has to agree. */
+static void test_one_stolen(void)
+{
+	struct host *h[3];
+	uint8_t act[FZN_ROOT_ACT_ID_LEN], cut[FZN_ROOT_ACT_ID_LEN] = { 0 };
+	size_t theft;
+
+	estate(h, 3u);
+	/* SOMETHING OF C'S OWN before that: it let E in. */
+	CHECK(changes(h[2], C, 0, E) == FZN_NODE_ROOTS_OK && fzn_node_roots_head(&h[2]->roots, who[C].pub, cut), "fixture: C's own");
+	theft = n_acts;
+	CHECK(changes(h[2], C, 0, T) == FZN_NODE_ROOTS_OK && changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK && changes(h[2], C, 1, B) == FZN_NODE_ROOTS_OK,
+	      "fixture: the theft");
+	hears(h[0]);
+	hears(h[1]);
+	CHECK(standing(h[0]) == (ONE(C) | ONE(E) | ONE(T)), "the thief did not get their way at first: %x", standing(h[0]));
+	CHECK(fzn_node_roots_change(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign, 1, who[C].pub, cut) == FZN_NODE_ROOTS_OK
+	              && !fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == (ONE(A) | ONE(B) | ONE(E)),
+	      "answered from before the theft, %x are in charge", standing(h[0]));
+	hears(h[1]);
+	hears(h[2]);
+	CHECK(standing(h[1]) == standing(h[0]) && standing(h[2]) == standing(h[0]), "%x and %x", standing(h[1]), standing(h[2]));
+	CHECK(hash.hash(hash.ctx, act, sizeof(act), acts[theft].bytes, acts[theft].len) && !fzn_node_roots_member(&h[1]->roots, who[T].pub)
+	              && !fzn_node_roots_counts(&h[1]->roots, who[T].pub, act) && !fzn_node_roots_counts(&h[1]->roots, who[C].pub, act),
+	      "what the thief did counts still");
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && standing(h[0]) == (ONE(A) | ONE(B) | ONE(D) | ONE(E)), "A, back, lets nobody in");
+	CHECK(changes(h[2], C, 0, T) == FZN_NODE_ROOTS_NOT_ROOT && tends(h[2], C) == 0u, "the thief goes on");
+	done(h, 3u);
+}
+
+/* EACH TAKES THE OTHER OUT from the one set, so nobody can say who is the thief: neither has
+ * a say until B signs one of the two. */
+static void test_a_fight(void)
+{
+	struct host *h[4];
+	const fzn_trusted_set_record_t *r;
+
+	estate(h, 4u);
+	CHECK(changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK, "fixture: a fight");
+	hears(h[0]);
+	hears(h[1]);
+	hears(h[3]);
+	CHECK(fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == ONE(B) && standing(h[1]) == ONE(B), "in a fight %x and %x have a say",
+	      standing(h[0]), standing(h[1]));
+	CHECK(tends(h[1], B) == 0u && tends(h[0], A) == 0u, "somebody joins a fight unasked");
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_NOT_ROOT, "one of the two lets somebody in");
+	CHECK(changes(h[1], B, 1, C) == FZN_NODE_ROOTS_OK && !fzn_node_roots_in_doubt(&h[1]->roots) && standing(h[1]) == (ONE(A) | ONE(B)),
+	      "two against one, and %x in charge", standing(h[1]));
+	r = h[1]->roots.trusted.now;
+	CHECK(r && r->signature_count == 2u, "B made a record of its own beside A's");
+	hears(h[0]);
+	hears(h[2]);
+	hears(h[3]);
+	CHECK(standing(h[0]) == (ONE(A) | ONE(B)) && standing(h[2]) == standing(h[0]) && standing(h[3]) == standing(h[0]), "%x %x %x",
+	      standing(h[0]), standing(h[2]), standing(h[3]));
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && tends(h[2], C) == 0u, "with it settled A lets nobody in, or C goes on");
+	done(h, 4u);
+}
+
+/* TWO, AND ONE IS STOLEN: a fight nobody settles, so neither has a say; and the person at
+ * the other marks it lost there, which settles it there. */
+static void test_marked_lost(void)
+{
+	struct host *h[2];
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+	size_t dropped = 0, removals = 0;
+
+	estate(h, 2u);
+	CHECK(changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK, "fixture: two in charge");
+	hears(h[1]);
+	CHECK(changes(h[1], B, 0, D) == FZN_NODE_ROOTS_OK && changes(h[1], B, 1, A) == FZN_NODE_ROOTS_OK, "fixture: the theft");
+	hears(h[0]);
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == ONE(D), "%x have a say in a fight", standing(h[0]));
+	/* LOST, THE LINE WHERE IT FIRST TURNED ON THIS HOST: D, let in before that, stays. */
+	CHECK(fzn_node_roots_lost_cut(&h[0]->roots, who[B].pub, who[A].pub, 0u, cut, &dropped, &removals) && dropped == 2u,
+	      "the line is not drawn at the change that put this host out: %zu dropped", dropped);
+	CHECK(fzn_node_roots_lost(&h[0]->roots, &h[0]->store.ops, who[B].pub, cut, now_us) == FZN_NODE_ROOTS_OK
+	              && !fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == (ONE(A) | ONE(D)),
+	      "marked lost, and %x in charge", standing(h[0]));
+	CHECK(!fzn_node_roots_stands(&h[0]->roots, who[B].pub), "a device marked lost is in charge");
+	CHECK(fzn_node_roots_found(&h[0]->roots, &h[0]->store.ops, who[B].pub) == FZN_NODE_ROOTS_OK && fzn_node_roots_in_doubt(&h[0]->roots),
+	      "found again, the records do not say what they said");
+	/* NONE OF ITS ACTS: what it let in goes too, and what this host did stays. */
+	memset(cut, 0, sizeof(cut));
+	CHECK(fzn_node_roots_lost(&h[0]->roots, &h[0]->store.ops, who[B].pub, cut, now_us) == FZN_NODE_ROOTS_OK && standing(h[0]) == ONE(A),
+	      "with none of its acts kept %x are in charge", standing(h[0]));
+	done(h, 2u);
+}
+
+/* WHAT IS REFUSED: a founding of somebody else's, one not signed by whose stream it came
+ * in, and one whose signature is none. And one gathered, come by itself, is taken whole. */
+static void test_what_is_taken(void)
+{
+	struct host *h[2], *stranger = NULL;
+	uint8_t bytes[FZN_NODE_TRUSTED_MAX];
+	size_t at, founding, len;
+
+	estate(h, 2u);
+	for (founding = 0; founding < n_acts && acts[founding].bytes[1] != FZN_OBJECT_TRUSTED_FOUNDING; founding++)
+		;
+	CHECK(founding < n_acts, "no founding was logged");
+	stranger = host_new(T);
+	CHECK(fzn_node_roots_learn_trusted(&stranger->roots, &stranger->store.ops, acts[founding].bytes, acts[founding].len, who[A].pub)
+	              == FZN_NODE_ROOTS_REFUSED,
+	      "an estate takes another's founding for its own");
+	memcpy(bytes, acts[founding].bytes, acts[founding].len);
+	bytes[acts[founding].len - 1u] ^= 1u;
+	CHECK(fzn_node_roots_learn_trusted(&stranger->roots, &stranger->store.ops, bytes, acts[founding].len, NULL) == FZN_NODE_ROOTS_REFUSED,
+	      "a record whose signature is none is taken");
+	CHECK(fzn_node_roots_learn_trusted(&h[1]->roots, &h[1]->store.ops, acts[founding].bytes, acts[founding].len, who[B].pub)
+	              == FZN_NODE_ROOTS_REFUSED,
+	      "a record is taken in a stream of somebody who did not sign it");
+	host_free(stranger);
+	/* A AND B BOTH ASK for C to go; a third host is handed the one record whole. */
+	stranger = host_new(A);
+	CHECK(changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK, "fixture: A's word");
+	hears_to(h[1], n_acts);
+	CHECK(changes(h[1], B, 1, C) == FZN_NODE_ROOTS_OK, "B's word after A's is refused");
+	for (at = 0; at < h[0]->roots.trusted.count; at++) {
+		len = h[0]->roots.trusted.rows[at].len;
+		memcpy(bytes, h[0]->roots.trusted.rows[at].bytes, len);
+		CHECK(fzn_node_roots_learn_trusted(&stranger->roots, &stranger->store.ops, bytes, len, NULL) == FZN_NODE_ROOTS_OK,
+		      "row %zu, come by itself, is refused", at);
+	}
+	CHECK(standing(stranger) == (ONE(A) | ONE(B)), "handed the records alone, %x are in charge", standing(stranger));
+	/* NOT SAVED is said, as it is forgotten by a start. */
+	stranger->store.refuses = 1;
+	CHECK(changes(stranger, A, 0, D) == FZN_NODE_ROOTS_NOT_SAVED, "a change that was not kept is said to be");
+	host_free(stranger);
+	done(h, 2u);
+}
+
+/* ---- settling, and the estate's objects ---------------------------------------------- */
+
+static size_t listed;
+
+static int list_one(void *ctx, const uint8_t id[FZN_HOLDINGS_ID_LEN], const uint8_t *object, size_t len)
+{
+	(void)id;
+	(void)len;
+	listed++;
+	*(size_t *)ctx += object[1] == FZN_OBJECT_TRUSTED_FOUNDING || object[1] == FZN_OBJECT_TRUSTED_CHANGE;
+	return 1;
+}
+
+/* A MONTH ON, what stood is not gone back on: C's key, sold with its laptop and never
+ * erased, signs another history from the founding on, and it says nothing. */
+static void test_settled(void)
+{
+	struct host *h[3];
+	size_t ours = 0;
+
+	estate(h, 3u);
+	CHECK(changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK, "fixture: C goes");
+	hears(h[1]);
+	now_us += FZN_NODE_TRUSTED_SETTLES_US - 1u;
+	(void)tends(h[1], B);
+	CHECK(!h[1]->roots.trusted.now->settled, "settled before its time");
+	now_us += 1u;
+	(void)tends(h[1], B);
+	CHECK(h[1]->roots.trusted.now->settled && tends(h[1], B) == 0u, "never settled");
+	/* C, WHICH NEVER HEARD, takes both out, and has a friend sign it. */
+	CHECK(changes(h[2], C, 0, T) == FZN_NODE_ROOTS_OK && changes(h[2], C, 1, B) == FZN_NODE_ROOTS_OK, "fixture: C's history");
+	hears(h[0]);
+	hears(h[1]);
+	CHECK(standing(h[1]) == (ONE(A) | ONE(B)) && !fzn_node_roots_in_doubt(&h[1]->roots), "a key long gone puts %x in charge", standing(h[1]));
+	/* THEY GO WITH THE ESTATE'S OTHER ROOT RECORDS, for a host that missed the journal. */
+	listed = 0;
+	CHECK(fzn_holdings_each(&h[0]->store.ops, &hash, FZN_HOLDINGS_ROOTS, list_one, &ours, NULL) == FZN_HOLDINGS_OK
+	              && ours == h[0]->roots.trusted.count && listed > ours,
+	      "%zu of %zu records of the set are among the %zu an estate reconciles", ours, h[0]->roots.trusted.count, listed);
+	done(h, 3u);
+}
+
+/* ---- a contact's view of it --------------------------------------------------------- */
+
+struct told {
+	struct store *contact;
+	size_t n;
+};
+
+static int told_one(void *ctx, uint8_t kind, const uint8_t *record, size_t len, const uint8_t (*hops)[FZN_HOP_LEN],
+                    size_t hop_count, int issued)
+{
+	static fzn_contact_estate_item_t item, back;
+	struct told *t = ctx;
+	uint8_t bytes[FZN_CONTACT_ESTATE_ITEM_MAX];
+	size_t n = 0;
+
+	(void)hops;
+	(void)issued;
+	memset(&item, 0, sizeof(item));
+	item.kind = kind;
+	item.record_len = len;
+	memcpy(item.record, record, len < sizeof(item.record) ? len : sizeof(item.record));
+	item.hop_count = hop_count;
+	CHECK(fzn_contact_estate_item_encode(&item, bytes, sizeof(bytes), &n) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_estate_item_decode(bytes, n, &back) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_estate_keep(&t->contact->ops, &hash, &who[A].sign, who[A].pub, &back) == FZN_CONTACT_DEVICE_OK,
+	      "a record of kind %u was not kept", (unsigned)kind);
+	t->n++;
+	return 1;
+}
+
+static int no_contact(const struct host *h, int granted_by, int *first_gone)
+{
+	static const fzn_cap_id_t MEMBER = { { 7 } }, ADMIN = { { 8 } };
+	struct store *contact = calloc(1, sizeof(*contact));
+	struct told t = { contact, 0u };
+	fzn_contact_device_t d;
+	fzn_contact_estate_t *e;
+	int out;
+
+	if (!contact)
+		exit(2);
+	contact->ops.load = mem_load;
+	contact->ops.save = mem_save;
+	contact->ops.remove = mem_remove;
+	contact->ops.list = mem_list;
+	contact->ops.ctx = contact;
+	CHECK(fzn_node_estate_records(&h->store.ops, told_one, &t) == FZN_PERSIST_OK && t.n, "nothing was told");
+	e = fzn_contact_estate_open(&contact->ops, who[A].pub, &MEMBER, &ADMIN, &who[A].sign, &hash);
+	CHECK(e != NULL, "a contact's estate could not be built");
+	memset(&d, 0, sizeof(d));
+	memcpy(d.owner, who[A].pub, FZN_PUBKEY_LEN);
+	d.hop_count = 1u;
+	CHECK(fzn_chain_mint(who[granted_by].pub, who[E].pub, &MEMBER, 0u, FZN_NO_EXPIRY, 0, &who[granted_by].sign, d.hops[0]) == FZN_CHAIN_OK,
+	      "fixture: a device");
+	out = fzn_contact_estate_revoked(e, &d);
+	*first_gone = fzn_contact_estate_first_gone(e);
+	fzn_contact_estate_close(e);
+	free(contact);
+	return out;
+}
+
+/* A CONTACT, WHO KNOWS THEM BY THE FIRST DEVICE'S KEY, judges by the same set: the first one
+ * out by the others is gone, one that handed over is not, and a stolen first one's word that
+ * it alone is in charge loses to the two others'. */
+static void test_a_contact(void)
+{
+	struct host *h[3];
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN] = { 0 };
+	int gone = 0;
+
+	estate(h, 3u);
+	CHECK(!no_contact(h[0], A, &gone) && !gone, "with nothing wrong a contact refuses the first device");
+	CHECK(changes(h[0], A, 1, A) == FZN_NODE_ROOTS_OK, "fixture: the first hands over");
+	CHECK(!fzn_node_roots_stands(&h[0]->roots, who[A].pub) && !no_contact(h[0], B, &gone) && !gone, "one that handed over is refused");
+	done(h, 3u);
+
+	estate(h, 3u);
+	CHECK(fzn_node_roots_head(&h[0]->roots, who[A].pub, cut) && changes(h[0], A, 0, T) == FZN_NODE_ROOTS_OK
+	              && changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK,
+	      "fixture: the first device stolen");
+	hears(h[1]);
+	(void)no_contact(h[1], A, &gone);
+	CHECK(!gone, "fixture: the thief has their way with a contact");
+	CHECK(fzn_node_roots_change(&h[1]->roots, &h[1]->store.ops, who[B].pub, &who[B].sign, 1, who[A].pub, cut) == FZN_NODE_ROOTS_OK
+	              && standing(h[1]) == (ONE(B) | ONE(C)),
+	      "fixture: answered, %x in charge", standing(h[1]));
+	(void)no_contact(h[1], B, &gone);
+	CHECK(gone, "a contact goes on with a first device its others took out");
+	done(h, 3u);
+}
+
+static void cleared(const char *dir)
+{
+	static const char HEX[] = "0123456789abcdef";
+	char path[256];
+	size_t i, j, at;
+
+	for (i = 0; i < n_used; i++) {
+		at = (size_t)snprintf(path, sizeof(path), "%s/", dir);
+		for (j = 0; j < FZN_PUBKEY_LEN; j++) {
+			path[at++] = HEX[used[i][j] >> 4];
+			path[at++] = HEX[used[i][j] & 15u];
+		}
+		(void)snprintf(path + at, sizeof(path) - at, "-%08lx.rec", (unsigned long)FZN_NODE_JOURNAL_STREAM);
+		(void)unlink(path);
+	}
+	CHECK(rmdir(dir) == 0, "the scratch directory would not go: a file the suite did not name");
+}
+
+int main(void)
+{
+	char dir[] = "/tmp/fzn-trusted.XXXXXX";
+
+	fzn_hash_monocypher_init(&hash);
+	fzn_sign_monocypher_init(&who[A].sign, &who[A].state);
+	CHECK(mkdtemp(dir) && fzn_node_journal_init(&journal, dir, &who[A].sign, &hash) == FZN_NODE_JOURNAL_OK, "fixture: a journal");
+	test_an_ordinary_life();
+	test_two_at_once();
+	test_one_stolen();
+	test_a_fight();
+	test_marked_lost();
+	test_what_is_taken();
+	test_settled();
+	test_a_contact();
+	cleared(dir);
+	printf("trusted_test: %d checks, %d failure(s)\n", checks, failures);
+	return failures != 0;
+}

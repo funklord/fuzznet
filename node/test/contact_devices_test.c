@@ -943,7 +943,7 @@ static void test_a_contacts_estate(void)
 	              && fzn_contact_estate_item_decode(bytes, len + 1u, &back)
 	                         == FZN_CONTACT_DEVICE_ERR_SHAPE,
 	      "an item a byte short or long decodes");
-	bytes[0] = 4u;
+	bytes[0] = 5u;
 	CHECK(fzn_contact_estate_item_decode(bytes, len, &back) == FZN_CONTACT_DEVICE_ERR_SHAPE,
 	      "an item of a kind nobody reads decodes");
 

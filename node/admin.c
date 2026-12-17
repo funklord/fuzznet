@@ -200,7 +200,7 @@ static size_t add_peer(fzn_node_admin_t *admin, const uint8_t *hex, size_t hex_l
 	if (!authority
 	    && memcmp(admin->state->config.root, admin->id->pubkey, FZN_PUBKEY_LEN) != 0
 	    && admin->roots && admin->roots->key_held
-	    && fzn_root_view_stands(&admin->roots->view, admin->roots->key))
+	    && fzn_node_roots_stands(admin->roots, admin->roots->key))
 		return answer_text(reply, cap, FZN_REPLY_ERROR,
 		                   "this node pairs through its root key, and that card is too "
 		                   "long for one reply line; pair with fuzznetd --pair");
@@ -985,15 +985,14 @@ static size_t list_roots(fzn_node_admin_t *admin, char *reply, size_t cap)
 	const fzn_sign_ops_t *sign = NULL;
 	int w;
 
-	/* ROOM FOR EVERY CANDIDATE, the genesis and each change's subject. */
-	if (admin->roots->set.used + 1u > keys_cap) {
+	if (fzn_node_roots_standing_most(admin->roots) > keys_cap) {
 		uint8_t (*grown)[FZN_PUBKEY_LEN] =
-		        realloc(keys, (admin->roots->set.used + 1u) * sizeof(*keys));
+		        realloc(keys, fzn_node_roots_standing_most(admin->roots) * sizeof(*keys));
 
 		if (!grown)
 			return answer_text(reply, cap, FZN_REPLY_ERROR, "out of memory");
 		keys = grown;
-		keys_cap = admin->roots->set.used + 1u;
+		keys_cap = fzn_node_roots_standing_most(admin->roots);
 	}
 	got = fzn_node_roots_standing(admin->roots, keys, keys_cap);
 	/* EACH ONCE: a root removed and added again is named once per add. */
@@ -1150,6 +1149,15 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 		return answer_text(reply, cap, FZN_REPLY_ERROR,
 		                   "the cut at that root's head as held here would drop an act of "
 		                   "its this node counts: ask again after a round, or name a cut");
+	/* PUT OUT BY IT, this host answers from before that, sec 1868: at the head, the
+	 * theft itself would be kept. */
+	if (remove && !word && !fzn_node_roots_identity_stands(admin->roots, admin->id->pubkey)
+	    && fzn_node_roots_member(admin->roots, admin->id->pubkey)) {
+		size_t dropped = 0, removals = 0;
+
+		if (fzn_node_roots_lost_cut(admin->roots, subject, admin->id->pubkey, 0u, cut, &dropped, &removals))
+			drawn = cut;
+	}
 	err = fzn_node_roots_change(admin->roots, admin->store, admin->id->pubkey, admin->id->sign,
 	                            remove, subject, drawn);
 	if (err != FZN_NODE_ROOTS_OK)
@@ -1276,11 +1284,16 @@ static size_t change_lost(fzn_node_admin_t *admin, int found, const uint8_t *tex
 		if (err != FZN_NODE_ROOTS_OK)
 			return answer_text(reply, cap, FZN_REPLY_ERROR, fzn_node_roots_err_str(err));
 	}
-	/* WHAT STANDS NOW, each root once. */
-	for (i = 0; i <= roots->set.used; i++) {
+	/* WHAT STANDS NOW, each root once: by the set each is named once, by the root log
+	 * once an add. */
+	if (roots->trusted.now) {
+		for (i = 0; i < roots->trusted.now->member_count; i++)
+			n += (size_t)fzn_node_roots_stands(roots, roots->trusted.now->members + i * FZN_PUBKEY_LEN);
+	}
+	for (i = 0; !roots->trusted.now && i <= roots->set.used; i++) {
 		const uint8_t *r = i ? roots->set.changes[i - 1u].subject : roots->set.genesis;
 
-		if (!fzn_root_view_stands(&roots->view, r))
+		if (!fzn_node_roots_stands(roots, r))
 			continue;
 		for (j = 0; j < i; j++)
 			if (fzn_ct_memeq(j ? roots->set.changes[j - 1u].subject : roots->set.genesis, r,
@@ -1503,7 +1516,7 @@ static int is_member(const fzn_node_admin_t *admin, const uint8_t key[FZN_PUBKEY
 		return 1;
 	/* EVERY ROOT THAT STANDS, not only the one this node joined through:
 	 * an estate added by its roots is the estate's (sec 407). */
-	if (admin->roots && fzn_root_view_stands(&admin->roots->view, key))
+	if (admin->roots && fzn_node_roots_stands(admin->roots, key))
 		return 1;
 	for (i = 0; i < admin->state->peer_count; i++)
 		if (memcmp(key, admin->state->peers[i].sender, FZN_PUBKEY_LEN) == 0

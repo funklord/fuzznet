@@ -5,6 +5,8 @@
 #include "../wire/generated/persist_wire_build.h"
 #include "../wire/generated/lost_row.h"
 #include "../wire/generated/lost_row_build.h"
+#include "../wire/generated/trusted_row.h"
+#include "../wire/generated/trusted_row_build.h"
 #include "journal.h"
 
 #include "../wire/bytes.h"
@@ -65,26 +67,90 @@ const char *fzn_node_roots_err_str(fzn_node_roots_err_t err)
 		return "no root-adds this node holds reach from the estate's root to its root key";
 	case FZN_NODE_ROOTS_FULL:
 		return "a table of root records is full; the node must be given a larger one";
+	case FZN_NODE_ROOTS_WAS_ONE:
+		return "that key was taken out before, and a key taken out stays out: its device joins anew with "
+		       "a new one";
+	case FZN_NODE_ROOTS_LAST:
+		return "it is the only one left in charge: put another in charge first";
 	}
 	return "unknown";
+}
+
+/* ---- who stands, sec 1868 -------------------------------------------- */
+
+static int set_rules(const fzn_node_roots_t *roots)
+{
+	return roots->trusted.now != NULL;
+}
+
+int fzn_node_roots_stands(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	if (!roots || !key)
+		return 0;
+	if (!set_rules(roots))
+		return fzn_root_view_stands(&roots->view, key);
+	return !fzn_root_view_hand_cut(&roots->view, key) && fzn_node_trusted_stands(&roots->trusted, key);
+}
+
+int fzn_node_roots_member(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	if (!roots || !key)
+		return 0;
+	return set_rules(roots) ? fzn_node_trusted_member(&roots->trusted, key) : fzn_root_view_member(&roots->view, key);
+}
+
+int fzn_node_roots_counts(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
+                          const uint8_t act[FZN_ROOT_ACT_ID_LEN])
+{
+	const uint8_t *hand;
+
+	if (!roots || !key || !act)
+		return 0;
+	if (!set_rules(roots))
+		return fzn_root_view_counts(&roots->view, key, act);
+	/* MARKED LOST HERE: only under that line, whatever the set says of it. */
+	hand = fzn_root_view_hand_cut(&roots->view, key);
+	if (hand && (!roots->acts.stands || !roots->acts.stands(roots->acts.ctx, key, hand, act)))
+		return 0;
+	return fzn_node_trusted_counts(&roots->trusted, key, act, roots->journal ? &roots->acts : NULL);
+}
+
+size_t fzn_node_roots_standing_most(const fzn_node_roots_t *roots)
+{
+	return !roots ? 0u : set_rules(roots) ? roots->trusted.now->member_count : roots->set.used + 1u;
+}
+
+int fzn_node_roots_in_doubt(const fzn_node_roots_t *roots)
+{
+	return roots && roots->trusted.in_doubt;
+}
+
+static int judge_member(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return fzn_node_roots_member(ctx, key);
+}
+
+static int ops_counts(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t act[FZN_ROOT_ACT_ID_LEN])
+{
+	return fzn_node_roots_counts(ctx, key, act);
+}
+
+static const uint8_t *ops_hand_cut(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const fzn_node_roots_t *roots = ctx;
+
+	return fzn_root_view_hand_cut(&roots->view, key);
 }
 
 /* A RETENTION RECORD COUNTS, sec 479, when its setter's act counts under
  * the set -- a root's -- or its setter stands as an admin in the attached
  * revocations. */
-static int judge_member(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
-{
-	const fzn_node_roots_t *roots = ctx;
-
-	return fzn_root_view_member(&roots->view, key);
-}
-
 static int judge_counts(void *ctx, const uint8_t setter[FZN_PUBKEY_LEN],
                         const uint8_t act[FZN_ROOT_ACT_ID_LEN])
 {
 	const fzn_node_roots_t *roots = ctx;
 
-	return fzn_root_view_counts(&roots->view, setter, act)
+	return fzn_node_roots_counts(roots, setter, act)
 	       || (roots->revocations && fzn_revocation_admin_stands(roots->revocations, setter));
 }
 
@@ -111,7 +177,10 @@ fzn_node_roots_err_t fzn_node_roots_init(fzn_node_roots_t *roots,
 	            != FZN_ROOT_LOG_OK
 	    || fzn_root_view_init(&roots->view, &roots->set, NULL) != FZN_ROOT_LOG_OK)
 		return FZN_NODE_ROOTS_MALFORMED;
-	fzn_root_view_ops(&roots->view, &roots->ops);
+	roots->ops.member = judge_member;
+	roots->ops.counts = ops_counts;
+	roots->ops.hand_cut = ops_hand_cut;
+	roots->ops.ctx = roots;
 	roots->judge.member = judge_member;
 	roots->judge.counts = judge_counts;
 	roots->judge.ctx = roots;
@@ -249,6 +318,11 @@ static void settle(fzn_node_roots_t *roots)
 	(void)fzn_root_view_init_with(&roots->view, &roots->set,
 	                              roots->journal ? &roots->acts : NULL, roots->view_flags,
 	                              roots->view_capacity);
+	if (!fzn_node_trusted_judge(&roots->trusted, roots->hands, roots->hands_used,
+	                            roots->journal ? &roots->acts : NULL, roots->sign, roots->hash))
+		ROOTS_LOG(roots, "node/roots", FLOG_ERR,
+		          "the trusted set's %zu record(s) could not be judged again, for want of memory: who stands is "
+		          "what it was", roots->trusted.count);
 }
 
 fzn_node_roots_err_t fzn_node_roots_set_journal(fzn_node_roots_t *roots,
@@ -354,6 +428,161 @@ static fzn_node_roots_err_t load_slot(fzn_node_roots_t *roots, const fzn_persist
 		(*count)++;
 	}
 	return FZN_NODE_ROOTS_OK;
+}
+
+/* ---- the trusted set's records, sec 1868 ------------------------------- */
+
+#define TRUSTED_ROW_MAX ((size_t)FZN_TRUSTED_ROW_TRUSTED_ROW_SIZE_MIN + FZN_NODE_TRUSTED_MAX)
+
+static int trusted_save(const fzn_node_roots_t *roots, const fzn_persist_ops_t *store, size_t at)
+{
+	const fzn_node_trusted_row_t *const row = &roots->trusted.rows[at];
+	uint8_t blob[TRUSTED_ROW_MAX];
+	uint32_t wrote = 0;
+
+	return fzn_trusted_row_trusted_row_build(blob, sizeof(blob), 1u, row->heard_us, (uint8_t)(row->settled != 0), row->bytes,
+	                                         (uint32_t)row->len, &wrote)
+	               == SITU_OK
+	       && store->save(store->ctx, FZN_PERSIST_TRUSTED, roots->trusted.records[at].id, blob, wrote);
+}
+
+struct trusted_loading {
+	fzn_node_roots_t *roots;
+	const fzn_persist_ops_t *store;
+	size_t n;
+	int ok;
+	/* FOUNDINGS OF ANOTHER ESTATE'S: this host was its own before it joined this one, or
+	 * was in a third. The last one met, and whether this estate's was. */
+	int left, ours;
+	uint8_t left_id[FZN_TRUSTED_SET_ID_LEN];
+};
+
+static int trusted_load_one(void *arg, const uint8_t id[FZN_PUBKEY_LEN])
+{
+	struct trusted_loading *l = arg;
+	fzn_node_trusted_t *const t = &l->roots->trusted;
+	fzn_trusted_set_record_t r;
+	uint8_t blob[TRUSTED_ROW_MAX];
+	size_t len = 0, at = 0, i;
+	situ_msg_t m;
+	situ_view_t v;
+
+	l->ok = 0;
+	if (!l->store->load(l->store->ctx, FZN_PERSIST_TRUSTED, id, blob, sizeof(blob), &len))
+		return 0;
+	situ_msg_init(&m, blob, (uint32_t)len);
+	if (fzn_trusted_row_trusted_row_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_trusted_row_trusted_row_validate(v) != SITU_OK
+	    || fzn_trusted_set_open(fzn_trusted_row_trusted_row_record_ptr(v), fzn_trusted_row_trusted_row_record_len(v),
+	                            l->roots->sign, l->roots->hash, &r)
+	               != FZN_TRUSTED_SET_OK)
+		return 0;
+	if (r.founding) {
+		for (i = 0; i < r.signature_count
+		            && !fzn_ct_memeq(r.signatures + i * FZN_TRUSTED_SIGNATURE_LEN, l->roots->set.genesis, FZN_PUBKEY_LEN);
+		     i++)
+			;
+		if (i == r.signature_count) {
+			l->left = 1;
+			memcpy(l->left_id, r.id, sizeof(l->left_id));
+			l->ok = 1;
+			return 1;
+		}
+		l->ours = 1;
+	}
+	if (fzn_node_trusted_take(t, l->roots->set.genesis, fzn_trusted_row_trusted_row_record_ptr(v),
+	                             fzn_trusted_row_trusted_row_record_len(v), l->roots->sign, l->roots->hash, &at)
+	               != FZN_NODE_TRUSTED_KEPT
+	    || memcmp(t->records[at].id, id, FZN_TRUSTED_SET_ID_LEN) != 0)
+		return 0;
+	t->rows[at].heard_us = fzn_trusted_row_trusted_row_heard_us_get(v);
+	t->rows[at].settled = t->records[at].settled = fzn_trusted_row_trusted_row_settled_get(v);
+	l->n++;
+	l->ok = 1;
+	return 1;
+}
+
+/* ONE THAT WILL NOT READ FAILS THE LOAD, as a root record does: without a removal the one
+ * removed stands again. */
+static fzn_node_roots_err_t trusted_load(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, size_t *count)
+{
+	struct trusted_loading l;
+	size_t i;
+
+	memset(&l, 0, sizeof(l));
+	l.roots = roots;
+	l.store = store;
+	l.ok = 1;
+	/* LOADED AGAIN, on larger tables: from nothing, as each is taken once. */
+	fzn_node_trusted_free(&roots->trusted);
+	if (!fzn_persist_each(store, FZN_PERSIST_TRUSTED, trusted_load_one, &l) || !l.ok) {
+		ROOTS_LOG(roots, "node/roots", FLOG_CRIT,
+		          "the trusted set's records would not read back after %zu: one taken out could stand again, so "
+		          "the roots are not loaded", l.n);
+		return FZN_NODE_ROOTS_STORE;
+	}
+	/* AN ESTATE LEFT BEHIND: its records are let go, each in turn, and with no founding of
+	 * this one's they were all its. */
+	if (l.left && !l.ours) {
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+		          "%zu record(s) of who was in charge of an estate this host has left are let go", l.n + 1u);
+		for (i = 0; store->remove && i < roots->trusted.count; i++)
+			(void)store->remove(store->ctx, FZN_PERSIST_TRUSTED, roots->trusted.records[i].id);
+		fzn_node_trusted_free(&roots->trusted);
+		l.n = 0;
+	}
+	if (l.left && store->remove)
+		(void)store->remove(store->ctx, FZN_PERSIST_TRUSTED, l.left_id);
+	*count += l.n;
+	return FZN_NODE_ROOTS_OK;
+}
+
+fzn_node_roots_err_t fzn_node_roots_learn_trusted(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                                  const uint8_t *bytes, size_t len, const uint8_t *signer)
+{
+	const fzn_trusted_set_record_t *before;
+	fzn_trusted_set_record_t r;
+	uint8_t was[FZN_TRUSTED_SET_ID_LEN] = { 0 };
+	const int doubted = fzn_node_roots_in_doubt(roots);
+	size_t at = 0;
+
+	if (!roots || !store || !store->save || !bytes)
+		return FZN_NODE_ROOTS_MALFORMED;
+	if (signer
+	    && (fzn_trusted_set_open(bytes, len, roots->sign, roots->hash, &r) != FZN_TRUSTED_SET_OK || r.signature_count != 1u
+	        || !fzn_ct_memeq(r.signatures, signer, FZN_PUBKEY_LEN)))
+		return FZN_NODE_ROOTS_REFUSED;
+	if (roots->trusted.now)
+		memcpy(was, roots->trusted.now->id, sizeof(was));
+	switch (fzn_node_trusted_take(&roots->trusted, roots->set.genesis, bytes, len, roots->sign, roots->hash, &at)) {
+	case FZN_NODE_TRUSTED_HELD:
+		return FZN_NODE_ROOTS_OK;
+	case FZN_NODE_TRUSTED_REFUSED:
+		return FZN_NODE_ROOTS_REFUSED;
+	case FZN_NODE_TRUSTED_ROOM:
+		return FZN_NODE_ROOTS_NOT_SAVED;
+	case FZN_NODE_TRUSTED_KEPT:
+		break;
+	}
+	if (!roots->trusted.rows[at].heard_us && roots->clock_us)
+		roots->trusted.rows[at].heard_us = roots->clock_us();
+	settle(roots);
+	/* WHAT A STORE ATTACHED MADE OF THE LAST SET is made again: a set may give back
+	 * somebody it had let go, which no record of the log ever did. */
+	if (roots->revocations)
+		(void)fzn_revocation_store_set_roots(roots->revocations, &roots->ops, roots->hash);
+	before = roots->trusted.now;
+	if (before && memcmp(was, before->id, sizeof(was)) != 0)
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+		          "%zu key(s) in charge now, by a record of %zu signature(s), %s", before->member_count,
+		          before->signature_count, before->founding ? "the estate's founding" : "a change to who they are");
+	if (fzn_node_roots_in_doubt(roots) && !doubted)
+		ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+		          "two changes to who is in charge each leave out who made the other: those keys have no say "
+		          "here until one more in charge signs one of them");
+	else if (!fzn_node_roots_in_doubt(roots) && doubted)
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE, "who is in charge is in doubt no more");
+	return trusted_save(roots, store, at) ? FZN_NODE_ROOTS_OK : FZN_NODE_ROOTS_NOT_SAVED;
 }
 
 /* ---- a key marked lost by hand, sec 1831 ----------------------------- */
@@ -518,13 +747,14 @@ void fzn_node_roots_drop(fzn_node_roots_t *roots)
 	roots->hands_used = roots->hands_capacity = 0;
 	roots->set.hands = NULL;
 	roots->set.hands_used = 0;
+	fzn_node_trusted_free(&roots->trusted);
 }
 
 /* ITS ACTS WALKED, newest first: `cut` moves down to each act's predecessor
  * as that act is found to be past the line. */
 struct lost_walk {
 	const fzn_node_roots_t *roots;
-	const uint8_t *identity;
+	const uint8_t *identity, *key;
 	uint64_t since_ms;
 	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
 	size_t seen, dropped, removals;
@@ -566,6 +796,18 @@ static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
 		else
 			w->removals++;
 	}
+	/* AND A CHANGE TO THE TRUSTED SET leaving this host out. */
+	for (i = 0; i < w->roots->trusted.count; i++) {
+		const fzn_node_trusted_t *const t = &w->roots->trusted;
+		uint8_t act[FZN_TRUSTED_SET_ID_LEN];
+
+		if (!t->records[i].gone_count || !fzn_node_trusted_act(t, i, w->key, w->roots->hash, act)
+		    || !fzn_ct_memeq(act, subject, sizeof(act)))
+			continue;
+		if ((w->identity && fzn_trusted_set_cut(&t->records[i], w->identity))
+		    || (w->roots->key_held && fzn_trusted_set_cut(&t->records[i], w->roots->key)))
+			past = 1;
+	}
 	if (past) {
 		memcpy(w->cut, prev, FZN_ROOT_ACT_ID_LEN);
 		w->dropped = w->seen;
@@ -591,6 +833,7 @@ int fzn_node_roots_lost_cut(const fzn_node_roots_t *roots, const uint8_t key[FZN
 	memset(&w, 0, sizeof(w));
 	w.roots = roots;
 	w.identity = identity;
+	w.key = key;
 	w.since_ms = since_ms;
 	if (fzn_node_journal_head(roots->journal, key, w.cut))
 		(void)fzn_node_journal_act_log(roots->journal, key, lost_walk_one, &w);
@@ -609,6 +852,8 @@ fzn_node_roots_err_t fzn_node_roots_load(fzn_node_roots_t *roots,
 		return FZN_NODE_ROOTS_MALFORMED;
 	*count = 0;
 	err = load_slot(roots, store, FZN_PERSIST_ROOT_CHANGE, count);
+	if (err == FZN_NODE_ROOTS_OK)
+		err = trusted_load(roots, store, count);
 	if (err == FZN_NODE_ROOTS_OK)
 		err = lost_load(roots, store);
 	settle(roots);
@@ -716,6 +961,12 @@ size_t fzn_node_roots_standing(const fzn_node_roots_t *roots, uint8_t (*out)[FZN
 
 	if (!roots || !out)
 		return 0;
+	if (set_rules(roots)) {
+		for (i = 0; i < roots->trusted.now->member_count && n < cap; i++)
+			if (fzn_node_roots_stands(roots, roots->trusted.now->members + i * FZN_PUBKEY_LEN))
+				memcpy(out[n++], roots->trusted.now->members + i * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+		return n;
+	}
 	/* THE CANDIDATES are the genesis and every change's subject; the view
 	 * says which stand, so a removed root drops out however it was added. */
 	for (i = 0; i <= roots->set.used && n < cap; i++) {
@@ -739,12 +990,15 @@ int fzn_node_roots_known(const fzn_node_roots_t *roots, const uint8_t key[FZN_PU
 		if (roots->set.changes[i].object == (uint8_t)FZN_OBJECT_ROOT_ADD
 		    && fzn_ct_memeq(roots->set.changes[i].subject, key, FZN_PUBKEY_LEN))
 			return 1;
+	for (i = 0; i < roots->trusted.count; i++)
+		if (fzn_trusted_set_member(&roots->trusted.records[i], key))
+			return 1;
 	return 0;
 }
 
 int fzn_node_roots_identity_stands(const fzn_node_roots_t *roots, const uint8_t identity[FZN_PUBKEY_LEN])
 {
-	return roots && identity && fzn_root_view_stands(&roots->view, identity);
+	return fzn_node_roots_stands(roots, identity);
 }
 
 int fzn_node_roots_acting(const fzn_node_roots_t *roots, const uint8_t identity[FZN_PUBKEY_LEN],
@@ -753,12 +1007,12 @@ int fzn_node_roots_acting(const fzn_node_roots_t *roots, const uint8_t identity[
 {
 	if (!roots || !pubkey || !sign)
 		return 0;
-	if (roots->key_held && fzn_root_view_stands(&roots->view, roots->key)) {
+	if (roots->key_held && fzn_node_roots_stands(roots, roots->key)) {
 		*pubkey = roots->key;
 		*sign = roots->key_sign;
 		return 1;
 	}
-	if (identity && identity_sign && fzn_root_view_stands(&roots->view, identity)) {
+	if (identity && identity_sign && fzn_node_roots_stands(roots, identity)) {
 		*pubkey = identity;
 		*sign = identity_sign;
 		return 1;
@@ -828,13 +1082,94 @@ int fzn_node_roots_cut_keeps(const fzn_node_roots_t *roots, const uint8_t root[F
 		const fzn_root_change_t *c = &roots->set.changes[i];
 
 		if (!fzn_ct_memeq(c->signer, root, FZN_PUBKEY_LEN)
-		    || !fzn_root_view_counts(&roots->view, root, c->id))
+		    || !fzn_node_roots_counts(roots, root, c->id))
 			continue;
 		if (!fzn_node_journal_stands(roots->journal, root, cut, c->id))
 			return 0;
 	}
 	return 1;
 }
+
+/* ---- a change to the trusted set, sec 1868 ------------------------------ */
+
+/* THIS HOST'S KEY THAT MAY SAY IT: one that stands, its own root key first, else for a
+ * removal one that was in the set. 0 for neither. */
+static int trusted_signer(const fzn_node_roots_t *roots, const uint8_t *identity, const fzn_sign_ops_t *identity_sign, int remove,
+                          const uint8_t **by, const fzn_sign_ops_t **sign)
+{
+	if (fzn_node_roots_acting(roots, identity, identity_sign, by, sign))
+		return 1;
+	if (remove && roots->key_held && fzn_node_trusted_member(&roots->trusted, roots->key)) {
+		*by = roots->key;
+		*sign = roots->key_sign;
+		return 1;
+	}
+	if (remove && identity && identity_sign && fzn_node_trusted_member(&roots->trusted, identity)) {
+		*by = identity;
+		*sign = identity_sign;
+		return 1;
+	}
+	return 0;
+}
+
+/* LOGGED IN THE SIGNER'S STREAM, then learned. One too long for a record's body is not
+ * logged, and goes with the estate's other objects as it is reconciled (sec 551): a line
+ * drawn in its signer's acts cannot place it, and takes it for one past the line. */
+static fzn_node_roots_err_t trusted_out(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t *by,
+                                        const fzn_sign_ops_t *sign, const uint8_t *record, size_t len)
+{
+	fzn_node_roots_err_t err = FZN_NODE_ROOTS_OK;
+
+	if (len <= FZN_RECORD_BODY_MAX)
+		err = fzn_node_roots_log_act(roots, store, by, sign, (uint8_t)FZN_ROOT_ACT_TRUSTED, record, len);
+	else
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+		          "a change to the trusted set is %zu bytes, too long to be sent at once: the other hosts have it "
+		          "at their next round", len);
+	return err == FZN_NODE_ROOTS_OK ? fzn_node_roots_learn_trusted(roots, store, record, len, by) : err;
+}
+
+static fzn_node_roots_err_t trusted_change(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t *identity,
+                                           const fzn_sign_ops_t *identity_sign, int remove, const uint8_t *subject,
+                                           const uint8_t *cut)
+{
+	uint8_t record[FZN_NODE_TRUSTED_MAX];
+	const fzn_sign_ops_t *sign = NULL;
+	const uint8_t *by = NULL;
+	size_t len = 0;
+
+	if (!trusted_signer(roots, identity, identity_sign, remove, &by, &sign)) {
+		ROOTS_LOG(roots, "node/roots", FLOG_INFO, "key " KEY_FMT " not %s: no key of this host has a say in who is in charge",
+		          KEY_ARG(subject), remove ? "taken out" : "put in charge");
+		return FZN_NODE_ROOTS_NOT_ROOT;
+	}
+	switch (fzn_node_trusted_make(&roots->trusted, remove, subject, cut, by, sign, roots->hash,
+	                              roots->journal ? &roots->acts : NULL, record, &len)) {
+	case FZN_NODE_TRUSTED_MADE:
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE, "key " KEY_FMT " %s, signed by " KEY_FMT "%s", KEY_ARG(subject),
+		          remove ? "to be taken out of charge" : "to be put in charge", KEY_ARG(by),
+		          fzn_node_roots_stands(roots, by) ? "" : ", which was itself taken out: judged from before that");
+		return trusted_out(roots, store, by, sign, record, len);
+	case FZN_NODE_TRUSTED_ALREADY:
+		return FZN_NODE_ROOTS_OK;
+	case FZN_NODE_TRUSTED_NOT_ONE:
+		return FZN_NODE_ROOTS_NOT_ROOT;
+	case FZN_NODE_TRUSTED_WAS_ONE:
+		return FZN_NODE_ROOTS_WAS_ONE;
+	case FZN_NODE_TRUSTED_LAST:
+		return FZN_NODE_ROOTS_LAST;
+	case FZN_NODE_TRUSTED_FAILED:
+		break;
+	}
+	ROOTS_LOG(roots, "node/roots", FLOG_ERR, "key " KEY_FMT " not %s: the record would not be made of %zu key(s)",
+	          KEY_ARG(subject), remove ? "taken out" : "put in charge", roots->trusted.now->member_count);
+	return FZN_NODE_ROOTS_REFUSED;
+}
+
+static fzn_node_roots_err_t log_change(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                       const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
+                                       int remove, const uint8_t subject[FZN_PUBKEY_LEN],
+                                       const uint8_t cut[FZN_ROOT_ACT_ID_LEN], int alone);
 
 fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
                                            const fzn_persist_ops_t *store,
@@ -843,14 +1178,39 @@ fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
                                            const uint8_t subject[FZN_PUBKEY_LEN],
                                            const uint8_t cut[FZN_ROOT_ACT_ID_LEN])
 {
+	fzn_node_roots_err_t err;
+
+	if (!roots || !store || !subject)
+		return FZN_NODE_ROOTS_MALFORMED;
+	if (set_rules(roots)) {
+		err = trusted_change(roots, store, identity, identity_sign, remove, subject, cut);
+		if (err != FZN_NODE_ROOTS_OK)
+			return err;
+		/* AND IN THE ROOT LOG, which hosts of before the set, contacts and a pairing
+		 * card's proof still go by. What comes of it changes nothing here. */
+		err = log_change(roots, store, identity, identity_sign, remove, subject, cut, 0);
+		if (err != FZN_NODE_ROOTS_OK)
+			ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+			          "root " KEY_FMT " %s by the trusted set and not in the root log (%s): contacts, and hosts "
+			          "older than the set, still go by what it said", KEY_ARG(subject), remove ? "removed" : "added",
+			          fzn_node_roots_err_str(err));
+		return FZN_NODE_ROOTS_OK;
+	}
+	return log_change(roots, store, identity, identity_sign, remove, subject, cut, 1);
+}
+
+/* A CHANGE MADE IN THE ROOT LOG, as it always was. `alone`: it is what decides. */
+static fzn_node_roots_err_t log_change(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                                       const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
+                                       int remove, const uint8_t subject[FZN_PUBKEY_LEN],
+                                       const uint8_t cut[FZN_ROOT_ACT_ID_LEN], int alone)
+{
 	uint8_t record[FZN_ROOT_REMOVE_LEN];
 	const uint8_t *as = NULL;
 	const fzn_sign_ops_t *sign = NULL;
 	size_t len = remove ? FZN_ROOT_REMOVE_LEN : FZN_ROOT_ADD_LEN;
 	fzn_node_roots_err_t err;
 
-	if (!roots || !store || !subject)
-		return FZN_NODE_ROOTS_MALFORMED;
 	/* A REMOVED ROOT MAY STILL REMOVE (sec 1829): the set counts a removal
 	 * by any member, removed or not -- removals win, so two roots removing
 	 * each other both fall (sec 403) -- but this node signed only as a
@@ -872,6 +1232,9 @@ fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
 			ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
 			          "this host's identity " KEY_FMT " no longer stands as a root; as a member it "
 			          "still signs the removal of root " KEY_FMT, KEY_ARG(as), KEY_ARG(subject));
+		} else if (!alone && identity && identity_sign && fzn_root_view_member(&roots->view, identity)) {
+			as = identity;
+			sign = identity_sign;
 		} else {
 			ROOTS_LOG(roots, "node/roots", FLOG_INFO,
 			          "root " KEY_FMT " not %s: neither key of this host stands as a root, nor may "
@@ -893,6 +1256,172 @@ fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
 	return fzn_node_roots_learn(roots, store, record, len);
 }
 
+/* THE LOWEST OF THE LINES drawn in `key`'s acts: what every removal of it keeps. */
+struct lowest {
+	const fzn_node_roots_t *roots;
+	const uint8_t *key;
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
+	int none;
+};
+
+static int line_named(const struct lowest *l, const uint8_t id[FZN_ROOT_ACT_ID_LEN])
+{
+	const fzn_root_set_t *const set = &l->roots->set;
+	size_t i;
+
+	for (i = 0; i < set->used; i++)
+		if (set->changes[i].object == (uint8_t)FZN_OBJECT_ROOT_REMOVE && l->roots->view.rem_ok[i]
+		    && memcmp(set->changes[i].subject, l->key, FZN_PUBKEY_LEN) == 0
+		    && memcmp(set->changes[i].cut, id, FZN_ROOT_ACT_ID_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+static int lowest_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
+{
+	struct lowest *l = ctx;
+	const uint8_t *prev = bytes + FZN_RECORD_ID_LEN;
+	fzn_record_t rec;
+
+	if (!spine) {
+		if (fzn_record_open(bytes, len, &rec) != FZN_RECORD_OK)
+			return 0;
+		prev = fzn_record_prev(rec);
+	}
+	/* DOWN FROM THE HEAD, so the last one met lies lowest. */
+	if (line_named(l, prev))
+		memcpy(l->cut, prev, sizeof(l->cut));
+	return 1;
+}
+
+static void lowest_line(const fzn_node_roots_t *roots, const uint8_t *key, uint8_t cut[FZN_ROOT_ACT_ID_LEN])
+{
+	static const uint8_t NOTHING[FZN_ROOT_ACT_ID_LEN];
+	struct lowest l;
+
+	memset(&l, 0, sizeof(l));
+	l.roots = roots;
+	l.key = key;
+	if (roots->journal && !line_named(&l, NOTHING)) {
+		if (fzn_node_journal_head(roots->journal, key, l.cut) && !line_named(&l, l.cut))
+			memset(l.cut, 0, sizeof(l.cut));
+		(void)fzn_node_journal_act_log(roots->journal, key, lowest_one, &l);
+	}
+	memcpy(cut, l.cut, sizeof(l.cut));
+}
+
+/* THE ESTATE FOUNDED, sec 1862: the keys that stand by the root log, and those that went
+ * with their lines, signed by the first device. 1 when it was. */
+static int found(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t *identity,
+                 const fzn_sign_ops_t *identity_sign, const fzn_random_ops_t *rng)
+{
+	uint8_t members[255][FZN_PUBKEY_LEN], record[FZN_NODE_TRUSTED_MAX];
+	fzn_trusted_gone_t gone[64];
+	const uint8_t *const first = roots->set.genesis;
+	const fzn_sign_ops_t *sign = NULL;
+	fzn_trusted_set_draft_t d;
+	fzn_node_roots_err_t err;
+	size_t i, j, n = 0, left = 0, len = 0;
+
+	if (identity && identity_sign && fzn_ct_memeq(identity, first, FZN_PUBKEY_LEN))
+		sign = identity_sign;
+	else if (roots->key_held && fzn_ct_memeq(roots->key, first, FZN_PUBKEY_LEN))
+		sign = roots->key_sign;
+	/* WITH NOTHING IN DOUBT: whoever has the first key could sign one of their own, so a
+	 * device marked lost, or an older state taken up again, waits for a person. */
+	if (!sign || !rng || !rng->fill || !roots->journal || roots->journal->catching_up || roots->hands_used
+	    || !fzn_root_view_stands(&roots->view, first) || fzn_node_journal_forked(roots->journal, first))
+		return 0;
+	for (i = 0; i <= roots->set.used; i++) {
+		const uint8_t *const key = i ? roots->set.changes[i - 1u].subject : first;
+
+		for (j = 0; j < i && memcmp(j ? roots->set.changes[j - 1u].subject : first, key, FZN_PUBKEY_LEN) != 0; j++)
+			;
+		if (j < i || !fzn_root_view_member(&roots->view, key))
+			continue;
+		if (fzn_root_view_stands(&roots->view, key)) {
+			if (n == sizeof(members) / sizeof(members[0]))
+				break;
+			memcpy(members[n++], key, FZN_PUBKEY_LEN);
+		} else {
+			if (left == sizeof(gone) / sizeof(gone[0]))
+				break;
+			memcpy(gone[left].key, key, FZN_PUBKEY_LEN);
+			lowest_line(roots, key, gone[left++].cut);
+		}
+	}
+	memset(&d, 0, sizeof(d));
+	d.founding = 1;
+	d.k = 1u;
+	d.members = members;
+	d.member_count = n;
+	d.gone = gone;
+	d.gone_count = left;
+	if (i <= roots->set.used || !rng->fill(rng->ctx, d.follows, sizeof(d.follows))
+	    || fzn_trusted_set_write(&d, record, sizeof(record), &len) != FZN_TRUSTED_SET_OK
+	    || fzn_trusted_set_sign(record, sizeof(record), &len, first, sign) != FZN_TRUSTED_SET_OK) {
+		ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+		          "the estate's trusted set was not founded: %zu key(s) in charge and %zu that went make no record. The "
+		          "root log goes on deciding", n, left);
+		return 0;
+	}
+	err = trusted_out(roots, store, first, sign, record, len);
+	ROOTS_LOG(roots, "node/roots", err == FZN_NODE_ROOTS_OK ? FLOG_NOTE : FLOG_ERR,
+	          "the estate's trusted set founded with %zu key(s) in charge and %zu that went: %s", n, left,
+	          fzn_node_roots_err_str(err));
+	return err == FZN_NODE_ROOTS_OK;
+}
+
+struct settling {
+	const fzn_node_roots_t *roots;
+	const fzn_persist_ops_t *store;
+};
+
+static int settled_saved(void *ctx, size_t row)
+{
+	const struct settling *s = ctx;
+
+	return trusted_save(s->roots, s->store, row);
+}
+
+size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
+                           const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
+                           const fzn_random_ops_t *rng)
+{
+	struct settling s = { roots, store };
+	size_t i, n = 0, settled;
+
+	if (!roots || !store || !store->save)
+		return 0;
+	if (!set_rules(roots))
+		n += (size_t)found(roots, store, identity, identity_sign, rng);
+	if (!set_rules(roots))
+		return n;
+	/* WHAT THIS HOST CHANGED AND IS NOT SO: two changes were made at one moment and the
+	 * other went, or the founding came from a host that had not heard of it. The root log
+	 * keeps what was asked. Never in a fight, where it has been said. */
+	for (i = 0; !roots->trusted.in_doubt && i < roots->set.used; i++) {
+		const fzn_root_change_t c = roots->set.changes[i];
+		const int mine = (identity && fzn_ct_memeq(c.signer, identity, FZN_PUBKEY_LEN))
+		                 || (roots->key_held && fzn_ct_memeq(c.signer, roots->key, FZN_PUBKEY_LEN));
+		const int out = c.object == (uint8_t)FZN_OBJECT_ROOT_REMOVE;
+
+		if (!mine || !fzn_node_roots_stands(roots, c.signer)
+		    || (out ? !fzn_trusted_set_member(roots->trusted.now, c.subject) : fzn_node_trusted_member(&roots->trusted, c.subject)))
+			continue;
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE, "key " KEY_FMT " was %s here and the trusted set does not have it: asked again",
+		          KEY_ARG(c.subject), out ? "taken out" : "put in charge");
+		n += (size_t)(trusted_change(roots, store, identity, identity_sign, out, c.subject, out ? c.cut : NULL) == FZN_NODE_ROOTS_OK);
+	}
+	if (roots->clock_us) {
+		settled = fzn_node_trusted_settle(&roots->trusted, roots->clock_us(), settled_saved, &s);
+		if (settled)
+			ROOTS_LOG(roots, "node/roots", FLOG_INFO, "%zu record(s) of the trusted set have stood long enough and are settled here",
+			          settled);
+	}
+	return n;
+}
+
 /* A path of accepted adds from `from` to `to`, at most `left` long, as change
  * indices into `path` from position `depth`; its length, or 0 with none. An
  * add is followed only where the settled view accepted it, so a proof never
@@ -905,7 +1434,10 @@ static size_t find_path(const fzn_node_roots_t *roots, const uint8_t *from, cons
 	for (i = 0; left && i < roots->set.used; i++) {
 		const fzn_root_change_t *c = &roots->set.changes[i];
 
-		if (c->object != (uint8_t)FZN_OBJECT_ROOT_ADD || !roots->view.add_ok[i]
+		if (c->object != (uint8_t)FZN_OBJECT_ROOT_ADD
+		    /* OR BOTH IN THE TRUSTED SET, which may have given back what the log let fall. */
+		    || (!roots->view.add_ok[i]
+		        && !(set_rules(roots) && fzn_node_roots_member(roots, c->signer) && fzn_node_roots_member(roots, c->subject)))
 		    || !fzn_ct_memeq(c->signer, from, FZN_PUBKEY_LEN))
 			continue;
 		path[depth] = i;
@@ -967,7 +1499,7 @@ fzn_node_roots_err_t fzn_node_roots_identity_root(fzn_node_roots_t *roots,
 		return FZN_NODE_ROOTS_MALFORMED;
 	/* THE GENESIS NEEDS NO PROOF and pairs as it always has. */
 	if (fzn_ct_memeq(roots->set.genesis, identity, FZN_PUBKEY_LEN)
-	    || !fzn_root_view_stands(&roots->view, identity))
+	    || !fzn_node_roots_stands(roots, identity))
 		return FZN_NODE_ROOTS_NOT_ROOT;
 	err = build_proof(roots, store, identity, proof, &count);
 	if (err != FZN_NODE_ROOTS_OK)
@@ -994,7 +1526,7 @@ fzn_node_roots_err_t fzn_node_roots_self_grant(fzn_node_roots_t *roots,
 
 	if (!roots || !store || !store->load || !identity || !cap || !hop || !proof || !authority)
 		return FZN_NODE_ROOTS_MALFORMED;
-	if (!roots->key_held || !fzn_root_view_stands(&roots->view, roots->key))
+	if (!roots->key_held || !fzn_node_roots_stands(roots, roots->key))
 		return FZN_NODE_ROOTS_NOT_ROOT;
 
 	err = build_proof(roots, store, roots->key, proof, &count);

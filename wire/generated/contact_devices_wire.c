@@ -563,8 +563,8 @@ situ_err_t fzn_contact_devices_wire_fzn_contact_estate_item_check(situ_view_t vi
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_estate_item.kind [max = 3] */
-	if (fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view) > 3) {
+	/* fzn_contact_estate_item.kind [max = 4] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view) > 4) {
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
@@ -573,8 +573,8 @@ situ_err_t fzn_contact_devices_wire_fzn_contact_estate_item_check(situ_view_t vi
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_estate_item.record_len [max = 242] */
-	if (fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view) > 242) {
+	/* fzn_contact_estate_item.record_len [max = 1536] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view) > 1536) {
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
@@ -1365,8 +1365,8 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_item_check_fast(si
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_estate_item.kind [max = 3] */
-	if (fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view) > 3) {
+	/* fzn_contact_estate_item.kind [max = 4] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_kind_get(view) > 4) {
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
@@ -1375,8 +1375,8 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_estate_item_check_fast(si
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_estate_item.record_len [max = 242] */
-	if (fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view) > 242) {
+	/* fzn_contact_estate_item.record_len [max = 1536] */
+	if (fzn_contact_devices_wire_fzn_contact_estate_item_record_len_get(view) > 1536) {
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

@@ -393,9 +393,13 @@ int fzn_contact_device_revoked(const fzn_contact_device_t *d,
 #define FZN_CONTACT_ESTATE_CHANGE 1u  /* a root-add, root-remove or quorum setting */
 #define FZN_CONTACT_ESTATE_VOTE 2u    /* a revocation or withdrawal */
 #define FZN_CONTACT_ESTATE_CONFIRM 3u /* an admin's confirmation of an admin grant */
-#define FZN_CONTACT_ESTATE_RECORD_MAX FZN_REVOCATION_LEN
+/* A RECORD OF THE ESTATE'S TRUSTED SET, sec 1868, with every signature gathered and no
+ * chain: some thirty in charge. One longer is not sent, and a contact goes on by the last
+ * it had. SENT LAST, as a host of before it refuses the page it is on. */
+#define FZN_CONTACT_ESTATE_TRUSTED 4u
+#define FZN_CONTACT_ESTATE_RECORD_MAX 1536u
 #define FZN_CONTACT_ESTATE_ITEM_MAX                                                           \
-	(1u + 2u + FZN_CONTACT_ESTATE_RECORD_MAX + 1u + FZN_CHAIN_MAX_HOPS * FZN_HOP_LEN)
+	(1u + 2u + FZN_REVOCATION_LEN + 1u + FZN_CHAIN_MAX_HOPS * FZN_HOP_LEN)
 #define FZN_CONTACT_DEVICES_ESTATE 59u
 #define FZN_CONTACT_DEVICES_ITEMS 60u
 #define FZN_CONTACT_DEVICES_ESTATE_LEN 6u

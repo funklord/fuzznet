@@ -39,7 +39,9 @@ typedef enum fzn_root_act_kind {
 	FZN_ROOT_ACT_ROOT_ADD = 4u,
 	FZN_ROOT_ACT_ROOT_REMOVE = 5u,
 	/* A setting of the estate's, sec 418: its k. */
-	FZN_ROOT_ACT_SETTING = 6u
+	FZN_ROOT_ACT_SETTING = 6u,
+	/* A record of the trusted set's, sec 1868. */
+	FZN_ROOT_ACT_TRUSTED = 7u
 } fzn_root_act_kind_t;
 
 typedef enum fzn_root_log_err {

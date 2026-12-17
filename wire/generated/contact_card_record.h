@@ -2065,7 +2065,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_estate_vali
 /* ---- struct fzn_contact_estate_item ---- */
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_SIZE_MIN   5u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_SIZE_MAX   1678u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_SIZE_MAX   2972u
 
 /* INVALIDATION: a fzn_contact_estate_item view, and every view derived from
  * it, is invalidated by writing `hop_count`, `record_len` -- those decide where the
@@ -2092,7 +2092,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_estate_item_view(co
 }
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_KIND_VALUE_MIN 1u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_KIND_VALUE_MAX 3u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_KIND_VALUE_MAX 4u
 
 /** fzn_contact_estate_item.kind : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -2111,7 +2111,7 @@ static inline void fzn_contact_card_record_fzn_contact_estate_item_kind_set(situ
 }
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_VALUE_MIN 1u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_VALUE_MAX 242u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_VALUE_MAX 1536u
 
 /** fzn_contact_estate_item.record_len : u16  at AbsoluteStatic(0x01)
  * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
@@ -2126,7 +2126,7 @@ static inline uint16_t fzn_contact_card_record_fzn_contact_estate_item_record_le
  * which takes the message and bumps its generation. */
 
 /** fzn_contact_estate_item.record : u8  at AbsoluteStatic(0x03)
- * size=Bounded(1, 242) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ * size=Bounded(1, 1536) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
  */
 static inline uint32_t fzn_contact_card_record_fzn_contact_estate_item_record_len(situ_view_t view)
 {
@@ -2336,8 +2336,8 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_estate_item_check(s
 		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_estate_item.kind [max = 3] */
-	if (fzn_contact_card_record_fzn_contact_estate_item_kind_get(view) > 3) {
+	/* fzn_contact_estate_item.kind [max = 4] */
+	if (fzn_contact_card_record_fzn_contact_estate_item_kind_get(view) > 4) {
 		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_KIND_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
@@ -2346,8 +2346,8 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_estate_item_check(s
 		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_estate_item.record_len [max = 242] */
-	if (fzn_contact_card_record_fzn_contact_estate_item_record_len_get(view) > 242) {
+	/* fzn_contact_estate_item.record_len [max = 1536] */
+	if (fzn_contact_card_record_fzn_contact_estate_item_record_len_get(view) > 1536) {
 		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_ITEM_RECORD_LEN_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
@@ -2389,7 +2389,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_estate_item_validat
 /* ---- struct fzn_contact_estate_listed ---- */
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_SIZE_MIN   7u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_SIZE_MAX   1680u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_SIZE_MAX   2974u
 
 /* INVALIDATION: nothing invalidates a fzn_contact_estate_listed view.
  * Every member has a fixed size, so no write can move another.
@@ -2423,7 +2423,7 @@ static inline void fzn_contact_card_record_fzn_contact_estate_listed_len_set(sit
 }
 
 /* fzn_contact_estate_listed.item : fzn_contact_estate_item  at AbsoluteStatic(0x02)
- * size=Bounded(5, 1678) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+ * size=Bounded(5, 2972) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
  */
 /** How many bytes `item` occupies, measured at an
  * offset the caller already knows. Summing these forward is
@@ -2472,10 +2472,10 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_estate_listed_item_
 }
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_ITEM_KIND_VALUE_MIN 1u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_ITEM_KIND_VALUE_MAX 3u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_ITEM_KIND_VALUE_MAX 4u
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_ITEM_RECORD_LEN_VALUE_MIN 1u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_ITEM_RECORD_LEN_VALUE_MAX 242u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_ITEM_RECORD_LEN_VALUE_MAX 1536u
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_ESTATE_LISTED_ITEM_HOP_COUNT_VALUE_MAX 8u
 
@@ -2598,7 +2598,7 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_estate_listed_valid
 /* ---- struct fzn_contact_devices_items ---- */
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_SIZE_MIN   9u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_SIZE_MAX   428409u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_SIZE_MAX   758379u
 
 /* INVALIDATION: a fzn_contact_devices_items view, and every view derived from
  * it, is invalidated by writing `count` -- those decide where the
@@ -2727,7 +2727,7 @@ static inline void fzn_contact_card_record_fzn_contact_devices_items_k_set(situ_
 }
 
 /** fzn_contact_devices_items.items : fzn_contact_estate_listed  at AbsoluteStatic(0x09)
- * size=Bounded(0, 428400) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ * size=Bounded(0, 758370) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
 static inline uint32_t fzn_contact_card_record_fzn_contact_devices_items_items_count(situ_view_t view)
 {
@@ -2889,10 +2889,10 @@ static inline int fzn_contact_card_record_fzn_contact_devices_items_items_fits(s
 }
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_ITEMS_ITEM_KIND_VALUE_MIN 1u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_ITEMS_ITEM_KIND_VALUE_MAX 3u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_ITEMS_ITEM_KIND_VALUE_MAX 4u
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_ITEMS_ITEM_RECORD_LEN_VALUE_MIN 1u
-#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_ITEMS_ITEM_RECORD_LEN_VALUE_MAX 242u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_ITEMS_ITEM_RECORD_LEN_VALUE_MAX 1536u
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_ITEMS_ITEMS_ITEM_HOP_COUNT_VALUE_MAX 8u
 

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "settings.h"
+#include "trusted.h"
 #include "../record/record.h"
 #include "../state/setting.h"
 #include "../wire/bytes.h"
@@ -907,7 +908,7 @@ fzn_contact_device_err_t fzn_contact_estate_item_encode(const fzn_contact_estate
 		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
 	n = 1u + 2u + item->record_len + 1u + item->hop_count * FZN_HOP_LEN;
 	/* BUILT BY THE GENERATED CODE, sec 1388, which refuses a kind outside
-	 * 1 to 3. */
+	 * 1 to 4. */
 	{
 		uint32_t wrote = 0;
 
@@ -936,7 +937,7 @@ fzn_contact_device_err_t fzn_contact_estate_item_decode(const uint8_t *bytes, si
 		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
 	memset(out, 0, sizeof(*out));
 	/* READ AS THE SCHEMA SAYS, sec 1388: EXACTLY ITS LENGTH, a kind this
-	 * reads, a record of 1 to 242 bytes and at most 8 hops. */
+	 * reads, a record of 1 to 1536 bytes and at most 8 hops. */
 	if (len < 4u || len > UINT32_MAX
 	    || fzn_contact_devices_wire_fzn_contact_estate_item_required(bytes, (uint32_t)len, &need) != SITU_OK
 	    || need != len)
@@ -1149,6 +1150,11 @@ static int item_signed(const fzn_contact_estate_item_t *item, const fzn_sign_ops
 		       && fzn_revocation_open(item->record, item->record_len, &rec) == FZN_CHAIN_OK
 		       && sign->verify(sign->ctx, fzn_revocation_issuer(rec), item->record,
 		                       FZN_REVOCATION_BODY_LEN, fzn_revocation_signature(rec));
+	case FZN_CONTACT_ESTATE_TRUSTED: {
+		fzn_trusted_set_record_t r;
+
+		return !item->hop_count && fzn_trusted_set_open(item->record, item->record_len, sign, hash, &r) == FZN_TRUSTED_SET_OK;
+	}
 	case FZN_CONTACT_ESTATE_CONFIRM:
 		return item->record_len == FZN_ADMIN_CONFIRM_LEN
 		       && item->record[0] == FZN_SIGNED_VERSION
@@ -1780,6 +1786,16 @@ static int cut_key_walked(void *ctx, const uint8_t *row, size_t len)
 	if (item.kind == FZN_CONTACT_ESTATE_CHANGE && item.record_len == FZN_ROOT_REMOVE_LEN
 	    && memcmp(item.record + FZN_ROOT_SET_OFF_CUT, NOTHING, sizeof(NOTHING)) != 0)
 		cut_key_add(w, item.record + FZN_ROOT_SET_OFF_SUBJECT);
+	if (item.kind == FZN_CONTACT_ESTATE_TRUSTED) {
+		fzn_trusted_set_record_t r;
+		size_t i;
+
+		/* Its signatures were asked when it was kept; here only what it names. */
+		if (fzn_trusted_set_read(item.record, item.record_len, &r) == FZN_TRUSTED_SET_OK)
+			for (i = 0; i < r.gone_count; i++)
+				if (memcmp(r.gone + i * sizeof(fzn_trusted_gone_t) + FZN_PUBKEY_LEN, NOTHING, sizeof(NOTHING)) != 0)
+					cut_key_add(w, r.gone + i * sizeof(fzn_trusted_gone_t));
+	}
 	return 1;
 }
 
@@ -1883,6 +1899,9 @@ struct fzn_contact_estate {
 		uint8_t k;
 	} *ksets;
 	size_t n_ksets, cap_ksets;
+	/* ITS TRUSTED SET, sec 1868, which rules in place of the root set once its founding
+	 * has come. */
+	fzn_node_trusted_t trusted;
 };
 
 struct estate_walk {
@@ -2226,6 +2245,20 @@ static int first_taken_back(const fzn_contact_estate_t *e, const uint8_t *counts
 	return 0;
 }
 
+/* BY THE TRUSTED SET where there is one, sec 1868: the same three questions a node of that
+ * estate's asks of its own (`node/roots.c`). */
+static int estate_member(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return fzn_node_trusted_member(&((const fzn_contact_estate_t *)ctx)->trusted, key);
+}
+
+static int estate_counts(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t act[FZN_REVOCATION_ID_LEN])
+{
+	const fzn_contact_estate_t *e = ctx;
+
+	return fzn_node_trusted_counts(&e->trusted, key, act, &e->strict);
+}
+
 struct first_walk {
 	const fzn_persist_ops_t *store;
 	void (*named)(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN]);
@@ -2298,6 +2331,8 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 			*(it->record_len == FZN_QUORUM_SET_LEN ? &n_settings : &n_changes) += 1u;
 		else if (it->kind == FZN_CONTACT_ESTATE_CONFIRM)
 			n_confirms++;
+		else if (it->kind == FZN_CONTACT_ESTATE_TRUSTED)
+			continue;
 		else
 			n_votes++;
 	}
@@ -2325,6 +2360,22 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 	    != FZN_ROOT_LOG_OK)
 		goto fail;
 	fzn_root_view_ops(&e->view, &e->ops);
+	for (i = 0; i < e->n_items; i++) {
+		size_t at = 0;
+
+		if (e->items[i].kind == FZN_CONTACT_ESTATE_TRUSTED
+		    && fzn_node_trusted_take(&e->trusted, owner, e->items[i].record, e->items[i].record_len, sign, hash, &at)
+		               == FZN_NODE_TRUSTED_ROOM)
+			goto fail;
+	}
+	if (!fzn_node_trusted_judge(&e->trusted, NULL, 0u, &e->strict, sign, hash))
+		goto fail;
+	if (e->trusted.now) {
+		e->ops.member = estate_member;
+		e->ops.counts = estate_counts;
+		e->ops.hand_cut = NULL;
+		e->ops.ctx = e;
+	}
 	/* k: THE LARGER of what the roots' settings resolve to and the host's. */
 	if (n_settings) {
 		size_t at = 0;
@@ -2410,6 +2461,10 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 		if (held) {
 			mark_charged(e, counts, queue);
 			e->first_gone = first_taken_back(e, counts);
+			/* AND ONCE THE TRUSTED SET LEAVES IT OUT, however many came after it. */
+			if (e->trusted.now)
+				e->first_gone |= !fzn_node_trusted_stands(&e->trusted, e->owner)
+				                 && !fzn_node_trusted_quit(&e->trusted, e->owner);
 		}
 		free(counts);
 		free(queue);
@@ -2479,5 +2534,6 @@ void fzn_contact_estate_close(fzn_contact_estate_t *e)
 	free(e->entries);
 	free(e->admins);
 	free(e->confirms);
+	fzn_node_trusted_free(&e->trusted);
 	free(e);
 }

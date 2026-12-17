@@ -92984,7 +92984,7 @@ Status:  settled 2026-12-16
 Decides: estate-change
 
 Secs 1854, 1858, 1859 and 1860 as one design. **Approved by the holder 2026-12-16**, the
-three questions at its end with it. Built so far: sec 1863, which nothing running uses. *(new)* marks what was not talked through.
+three questions at its end with it. Built so far: secs 1863 and 1868, most of step 1. *(new)* marks what was not talked through.
 
 ### What there is
 
@@ -93104,8 +93104,7 @@ Decides: trusted-set
 
 Sec 1862's first step, the part that says who a person is. `chain/trusted_set.{h,c}`,
 its record in `chain/trusted_set_record.situ`, `tool/auth_set.py` the same judge as a
-model. **Nothing running uses it yet:** a host judges by its roots (sec 405) until the
-next part of this step.
+model. What runs by it is sec 1868.
 
 - **A founding** names members and k, and its id names the set for good. **A change**
   states the whole set as it is after and follows the record whose id it carries,
@@ -93165,9 +93164,7 @@ ten entries.
 
 ### Next in this step
 
-Contacts and an estate's hosts know a person by the founding's id; today's root founds
-it and signs it in; the set answers what the roots are asked now (`fzn_root_ops_t`); a
-spare is made and put away; the settling kept on disk.
+Done in sec 1868 but for the spare, and for raising k.
 
 ## 1864. A first host taken back is refused by contacts, 2026-12-16 {#first-host-gone}
 
@@ -93297,3 +93294,61 @@ later; and each view asking every host apart.
 
 **Tests:** `machine_load_test`, `load_watch_test`, `rpc_test`, `load_view_test`,
 `tool/live_load.py`. Sabotage: fourteen entries.
+
+## 1868. Hosts and contacts go by the trusted set, 2026-12-17 {#trusted-runs}
+
+Status:  settled 2026-12-17
+Decides: trusted-runs
+
+Sec 1862's step 1 in what runs. `node/trusted.{h,c}` is the set as a node keeps it, and
+`node/roots.c` answers by it once the estate has one; before that by the root log, as ever.
+
+- **The estate is founded by itself**, by the host that holds its first key, at a round, with
+  whoever is in charge then; never while a device is marked lost there. Nobody is asked
+  anything and nothing is shown. An estate whose first device is gone already has nobody to
+  found it and stays with the root log.
+- **What names it is still the first device's key.** A founding counts only with that key's
+  signature, so every host and contact has the name it had, and nobody is told a new one.
+  *Rejected:* the founding's id as the name (sec 1863's *Next*): it would have to reach
+  every contact, card and code there is, and gives nothing the signature does not.
+- **Every change is made in both**, the set and the root log: pairing cards prove a root by
+  the log's adds, and hosts of before this read nothing else. The set decides. *So update
+  every host of an estate:* one left behind goes on by the log, where a thief's removal
+  wins, and what it changes itself the others do not follow.
+
+**What is different for somebody:**
+
+| | by the root log | by the set |
+|---|---|---|
+| a device in charge stolen, it takes the others out | each other host gone to by hand | any one of them takes it out, `remove root`, and all are back |
+| two in charge each take the other out | both gone for good | neither has a say until a third signs; then one is back |
+| two changes at one moment | both stand | one goes and its host asks again within the round |
+| one taken out long ago, its key in other hands | what it signs past its line falls | the same, and after 30 days it cannot sign another history either |
+
+- **A removal goes before what it undoes.** It follows the set as it was before the first
+  change the stolen device signed past the line, so nobody has to outvote it and what it let
+  in is not there. A host that was put out draws that line itself, where it was put out; a
+  thief who let devices in *before* that keeps them until the line is named
+  (`remove root KEY CUT`) or they are taken out too.
+- **Signing is asking for the same.** A second device taking out the one the first did signs
+  the first's record. Each signer logs the record with their own signature alone, so an act
+  has one id however many have signed.
+- **A fight is an alarm** (`fzn.trust`) and says what to do.
+- **Somebody taken out stays out** by that key. The last in charge cannot take itself out.
+
+**Contacts go by it too:** the set's records are among what a contact is told of an estate
+(sec 781), and a first device its set leaves out is refused, unless it handed over by its
+own word.
+
+**Limits, measured and kept:** a record past 512 bytes -- ten in charge -- is too long for
+the journal and reaches the others as they reconcile, at their next round rather than at
+once; contacts are told of sets of some thirty. A contact's host older than this refuses the page
+the set's records are on, the last of them, and goes on by the rest.
+
+**Left in step 1:** the spare; k above 1, with its offer; a host new to the estate settles
+what it is told 30 days after it hears it and not when its sponsor did; and a contact still
+asks a device's chain to begin at the first key, so a person seven computers on has devices
+no contact knows (sec 1864).
+
+**Tests:** `trusted_test`, several hosts with real keys; `live_estate`, `live_lost`,
+`live_first_host` and `live_division` unchanged and passing. Sabotage: twelve entries.

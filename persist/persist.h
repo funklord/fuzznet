@@ -447,13 +447,17 @@ typedef enum fzn_persist_slot {
 	 * password. STORE: lost, the code is asked for once more. `node/visited.h`
 	 * keeps it. sec 1845. */
 	FZN_PERSIST_VISITED = 76u,
+	/* Per record id: one of the estate's trusted set, its signatures gathered,
+	 * when it came and whether it is settled. CORE: without a removal the one
+	 * removed is in charge again. `node/roots.h` keeps it. sec 1868. */
+	FZN_PERSIST_TRUSTED = 77u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 77u
+#define FZN_PERSIST_SLOT_END 78u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

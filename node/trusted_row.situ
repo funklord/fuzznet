@@ -1,0 +1,12 @@
+// A record of the estate's trusted set as a node keeps it, in persist slot
+// FZN_PERSIST_TRUSTED, keyed by the record's id: project.md sec 1868.
+
+target buffer;
+endian big;
+
+struct trusted_row {
+	u8   version [must_eq = 1];
+	u64  heard_us;                            // when it first came, microseconds since 1970, UTC; 0 for unknown
+	u8   settled [max = 1];                   // let stand, and not gone back on
+	u8   record[remaining];       // chain/trusted_set_record.situ's, its signatures gathered
+}

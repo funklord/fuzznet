@@ -115,6 +115,13 @@ static fzn_trusted_set_err_t parts(const uint8_t *bytes, size_t len, fzn_trusted
 	return FZN_TRUSTED_SET_OK;
 }
 
+fzn_trusted_set_err_t fzn_trusted_set_read(const uint8_t *bytes, size_t len, fzn_trusted_set_record_t *out)
+{
+	size_t covered = 0;
+
+	return bytes && out ? parts(bytes, len, out, &covered) : FZN_TRUSTED_SET_ERR_MALFORMED;
+}
+
 fzn_trusted_set_err_t fzn_trusted_set_open(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *sign,
                                            const fzn_hash_ops_t *hash, fzn_trusted_set_record_t *out)
 {
@@ -337,4 +344,45 @@ const fzn_trusted_set_record_t *fzn_trusted_set_judge(const fzn_trusted_set_reco
 		now = next;
 	}
 	return now;
+}
+
+int fzn_trusted_set_suspended(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
+                              const uint8_t key[FZN_PUBKEY_LEN], const fzn_trusted_set_record_t **out)
+{
+	size_t i, most = 0;
+
+	if (!records || !now || !key || !out || !fzn_trusted_set_member(now, key))
+		return 0;
+	for (i = 0; i < count; i++)
+		if (follows(&records[i], now, now->k) && signed_by(&records[i], now) > most)
+			most = signed_by(&records[i], now);
+	for (i = 0; most && i < count; i++)
+		if (follows(&records[i], now, most) && !fzn_trusted_set_member(&records[i], key)) {
+			*out = &records[i];
+			return 1;
+		}
+	return 0;
+}
+
+const uint8_t *fzn_trusted_set_cut(const fzn_trusted_set_record_t *record, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; record && key && i < record->gone_count; i++)
+		if (memcmp(record->gone + i * sizeof(fzn_trusted_gone_t), key, FZN_PUBKEY_LEN) == 0)
+			return record->gone + i * sizeof(fzn_trusted_gone_t) + FZN_PUBKEY_LEN;
+	return NULL;
+}
+
+const fzn_trusted_set_record_t *fzn_trusted_set_before(const fzn_trusted_set_record_t *records, size_t count,
+                                                       const fzn_trusted_set_record_t *record)
+{
+	size_t i;
+
+	if (!records || !record || record->founding)
+		return NULL;
+	for (i = 0; i < count; i++)
+		if (memcmp(records[i].id, record->follows, sizeof(records[i].id)) == 0)
+			return &records[i];
+	return NULL;
 }

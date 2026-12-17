@@ -316,6 +316,7 @@
 #include <fuzznet/node/admin.h>
 #include <fuzznet/node/revoke.h>
 #include <fuzznet/node/roots.h>
+#include <fuzznet/node/trusted.h>
 #include <fuzznet/node/roster.h>
 #include <fuzznet/node/succession.h>
 #include <fuzznet/chain/root_log.h>
