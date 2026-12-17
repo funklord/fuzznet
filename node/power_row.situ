@@ -1,0 +1,19 @@
+// One thing somebody has a say by -- a device of the estate's, one in charge,
+// a rule -- as this host last saw it, and what changed of it: project.md sec
+// 1874. Persist slot FZN_PERSIST_POWER, keyed by a hash of kind and key. The
+// row of kind 0 is of the estate itself, and says since when this host looks.
+
+target buffer;
+endian big;
+
+struct power_row {
+	u8   version [must_eq = 1];
+	u8   kind [max = 3];                      // 0 the estate, 1 a device, 2 in charge, 3 a rule
+	u8   present [max = 1];                   // there now, or gone
+	u8   seen [max = 1];                      // the person at this host knows
+	u64  at_s;                                // when it changed, seconds since 1970; 0 for as it was found
+	u8   key[32];                             // the device's, the rule's name in hex, or the estate's
+	u8   by[32];                              // who did it, all zero for not known
+	u8   text_len [max = 200];
+	u8   text[text_len];                      // a rule's line
+}

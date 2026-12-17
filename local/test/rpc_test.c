@@ -106,6 +106,13 @@ static void rule_read(void *ctx, const fzn_rpc_visit_rule_t *r)
 		all->rows[all->n++] = *r;
 }
 
+static void power_kept(void *ctx, const fzn_rpc_power_t *p)
+{
+	fzn_rpc_power_t *const all = ctx;
+
+	all[p->kind] = *p;
+}
+
 static void checked_sum(void *ctx, const uint8_t key[32], uint64_t checked_s)
 {
 	if (key[0] == 0x11)
@@ -141,6 +148,27 @@ static void test_the_estates_rules(void)
 	CHECK(fzn_rpc_visit_rule_add(&c, &all.rows[1], id) == FZN_RPC_OK && strcmp(id, "89abcdef") == 0
 	              && strcmp(make.asked[0], "add rule use object 0123456789abcdef,fedcba9876543210 until=1796774400 fuzznet:" ID_A) == 0,
 	      "a rule was not asked for as it is");
+	{
+#define THEY "2222222222222222222222222222222222222222222222222222222222222222"
+		struct script pw = { { "ok 2 0 2 1 device," THEY ",there,1797000000,-,new,- later," THEY ",there,1,-,new,-",
+			               "ok 2 2 1 0 rule,01234567,gone,1797000001," THEY ",seen,look%20everything%20all%20login:al", "ok 3 0 0 0", "ok 1",
+			               "ok 1 0 1 0 device," THEY ",there,x,-,new,-" }, 0, 5, 0, { { 0 } } };
+		fzn_rpc_power_t got[4];
+		size_t news = 0;
+
+		memset(got, 0, sizeof got);
+		on(&c, &pw);
+		CHECK(fzn_rpc_power(&c, power_kept, got, &news) == FZN_RPC_OK && news == 2 && strcmp(pw.asked[1], "list power 2") == 0 && got[1].present
+		              && got[1].at_s == 1797000000u && !got[1].by[0] && !got[1].seen && strcmp(got[1].key, THEY) == 0 && !got[0].kind,
+		      "a device let in was not told");
+		CHECK(strcmp(got[3].key, "01234567") == 0 && !got[3].present && got[3].seen && strcmp(got[3].by, THEY) == 0
+		              && strcmp(got[3].line, "look everything all login:al") == 0,
+		      "a rule ended was not told");
+		CHECK(fzn_rpc_power(&c, NULL, NULL, &news) == FZN_RPC_OK && news == 3 && fzn_rpc_power_seen(&c, 1797000001u) == FZN_RPC_OK
+		              && strcmp(pw.asked[3], "set power seen 1797000001") == 0,
+		      "the count alone, or that it was seen, was not asked");
+		CHECK(fzn_rpc_power(&c, power_kept, got, NULL) != FZN_RPC_OK, "a row that does not read was taken");
+	}
 	{
 #define CHECKED "012345678901234567890123456789012345678901234567890123456789"
 #define THEM "1111111111111111111111111111111111111111111111111111111111111111"

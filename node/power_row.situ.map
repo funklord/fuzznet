@@ -1,0 +1,23 @@
+# situ capability map v1
+# schema: power_row.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct power_row size=77..277 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  power_row.version                      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  power_row.kind                         offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  power_row.present                      offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  power_row.seen                         offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  power_row.at_s                         offset=AbsoluteStatic(0x04) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  power_row.key                          offset=AbsoluteStatic(0x0C) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  power_row.by                           offset=AbsoluteStatic(0x2C) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  power_row.text_len                     offset=AbsoluteStatic(0x4C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  power_row.text                         offset=AbsoluteStatic(0x4D) size=Bounded(0, 200) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting

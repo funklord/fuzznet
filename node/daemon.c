@@ -61,6 +61,7 @@
 #include "routing.h"
 #include "contact_card.h"
 #include "contact_check.h"
+#include "power.h"
 #include "contact_request.h"
 #include "invite.h"
 #include "visit.h"
@@ -855,6 +856,7 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
@@ -1028,6 +1030,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `get`, `set` and `list contact-check`, sec 1873. */
 	if (!n)
 		n = contact_check_local(origin, request, reply, reply_cap);
+	/* `list power` and `set power`, sec 1874. */
+	if (!n)
+		n = power_local(origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -32392,6 +32397,150 @@ static size_t rule_why(const uint8_t *at, size_t left, char *reply, size_t cap)
 	                        fzn_node_auth_stands(&node_auth, open ? audience : "config", (const char *)who) ? "login" : "-");
 }
 
+/* ---- told who has a say, sec 1874 (`node/power.h`) ------------------- */
+
+static fzn_node_power_t node_power;
+
+/* WHO DID IT, as the estate's records say: who granted a device in, who first signed the
+ * set one came to be in charge by, whose setting a rule is. */
+static int power_who(void *ctx, fzn_power_kind_t kind, const uint8_t key[FZN_PUBKEY_LEN], int gone, uint8_t by[FZN_PUBKEY_LEN])
+{
+	uint8_t cell[sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN];
+	uint64_t version = 0;
+	size_t i;
+
+	(void)ctx;
+	if (kind == FZN_POWER_CHARGE)
+		return running_admin->roots && fzn_node_trusted_by(&running_admin->roots->trusted, key, gone, by);
+	if (kind == FZN_POWER_RULE) {
+		memcpy(cell, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+		memcpy(cell + sizeof(FZN_RULE_KEY_PREFIX) - 1u, key, FZN_RULE_ID_LEN);
+		return !gone
+		       && fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), &version, by);
+	}
+	if (gone) {
+		for (i = alarm_revoked ? alarm_revoked->used : 0u; i-- > 0;)
+			if (memcmp(alarm_revoked->entries[i].grantee, key, FZN_PUBKEY_LEN) == 0) {
+				memcpy(by, alarm_revoked->entries[i].issuer, FZN_PUBKEY_LEN);
+				return 1;
+			}
+		return 0;
+	}
+	for (i = node_apply.grants_used; i-- > 0;)
+		if (node_apply.capability && memcmp(node_apply.grants[i].grantee, key, FZN_PUBKEY_LEN) == 0
+		    && memcmp(node_apply.grants[i].capability.b, node_apply.capability->b, FZN_CAP_ID_LEN) == 0) {
+			memcpy(by, node_apply.grants[i].grantor, FZN_PUBKEY_LEN);
+			return 1;
+		}
+	return 0;
+}
+
+static void power_rule(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	char line[FZN_POWER_TEXT_MAX + 1u];
+	const size_t n = s->value_len < FZN_POWER_TEXT_MAX ? s->value_len : FZN_POWER_TEXT_MAX;
+	fzn_rule_t rule;
+
+	(void)ctx;
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	    || memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) != 0 || fzn_rule_read(s->value, s->value_len, &rule))
+		return;
+	memset(key, 0, sizeof(key));
+	memcpy(key, s->key + sizeof(FZN_RULE_KEY_PREFIX) - 1u, FZN_RULE_ID_LEN);
+	memcpy(line, s->value, n);
+	line[n] = '\0';
+	fzn_node_power_met(&node_power, FZN_POWER_RULE, key, line);
+}
+
+/* EVERY DEVICE that stands now, everyone in charge and every rule, held against the last
+ * time, and the person here told of what another device changed. */
+static void power_pass(void)
+{
+	static uint64_t last;
+	const uint64_t now = mono_ms();
+	uint8_t (*keys)[FZN_PUBKEY_LEN] = NULL;
+	fzn_setting_rank_t rank;
+	size_t n = 0, i, told;
+
+	if ((last && now - last < FZN_TUNE("POWER_EVERY_MS", 500u, 20000u)) || !running_admin || !running_admin->state || !contact_hash_ops
+	    || !node_apply.store || !routing_self)
+		return;
+	last = now ? now : 1u;
+	if (!siblings_gather(&keys, &n)
+	    || !fzn_node_power_begin(&node_power, node_apply.store, contact_hash_ops, running_admin->state->config.root, wall_clock()))
+		return;
+	for (i = 0; i < n; i++)
+		if (memcmp(keys[i], routing_self, FZN_PUBKEY_LEN) != 0
+		    && fzn_node_apply_rank(&node_apply, keys[i], FZN_SCOPE_HOST, keys[i], &rank) == 1)
+			fzn_node_power_met(&node_power, FZN_POWER_DEVICE, keys[i], NULL);
+	/* IN CHARGE, AND IN A FIGHT TOO: that neither has a say meanwhile is an alarm's. */
+	if (running_admin->roots && running_admin->roots->trusted.now)
+		for (i = 0; i < running_admin->roots->trusted.now->member_count; i++)
+			fzn_node_power_met(&node_power, FZN_POWER_CHARGE, running_admin->roots->trusted.now->members + i * FZN_PUBKEY_LEN, NULL);
+	(void)fzn_node_settings_each(&node_settings, power_rule, NULL);
+	told = fzn_node_power_end(&node_power, routing_self, FZN_TUNE("POWER_SETTLE_S", 1u, 600u), power_who, NULL);
+	if (!told)
+		return;
+	say(FZN_ENTRY_NOTE, "node/power", "%zu change(s) in who has a say, made on another device, for the person here to know of", told);
+	(void)fzn_node_events_publish_extension(&node_events, "power", "-");
+}
+
+/* `list power [FROM]`: `ok UNSEEN FROM SHOWN MORE KIND,KEY,there|gone,AT,BY,seen|new,LINE ...`,
+ * the last change first; BY `-` for not known, LINE a rule's, escaped, or `-`.
+ * `set power seen AT`: every change up to AT, seconds since 1970, known to the person here. */
+#define POWER_LISTED 40u
+static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char *const KINDS[] = { "estate", "device", "charge", "rule" };
+	static char rows[POWER_LISTED * (170u + 3u * FZN_POWER_TEXT_MAX)];
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, i, r = 0, seen;
+	uint64_t number = 0;
+	const fzn_power_t *c = NULL;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 5u || memcmp(w, "power", 5u) != 0
+	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_SET))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied who has a say is told this node's own user\n");
+	if (request->parsed == FZN_VERB_SET && (!next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "seen", 4u) != 0 || !left))
+		return (size_t)snprintf(reply, cap, "malformed set power seen AT\n");
+	if (next_word(&at, &left, &w, &n))
+		for (i = 0; i < n; i++) {
+			if (w[i] < '0' || w[i] > '9' || number > 1000000000000u)
+				return (size_t)snprintf(reply, cap, "malformed list power [FROM], or set power seen AT\n");
+			number = number * 10u + (uint64_t)(w[i] - '0');
+		}
+	if (request->parsed == FZN_VERB_SET) {
+		seen = fzn_node_power_see(&node_power, number);
+		if (seen)
+			(void)fzn_node_events_publish_extension(&node_events, "power", "-");
+		return (size_t)snprintf(reply, cap, "ok %zu\n", seen);
+	}
+	for (i = 0; i < POWER_LISTED && (c = fzn_node_power_change(&node_power, (size_t)number + i)) != NULL; i++) {
+		static const uint8_t NOBODY[FZN_PUBKEY_LEN];
+		char key[65], by[65] = "-", line[3u * FZN_POWER_TEXT_MAX + 1u] = "-";
+		size_t e = 0;
+
+		hex_of(c->key, FZN_PUBKEY_LEN, key);
+		if (c->kind == FZN_POWER_RULE)
+			(void)snprintf(key, sizeof(key), "%.*s", (int)FZN_RULE_ID_LEN, (const char *)c->key);
+		if (memcmp(c->by, NOBODY, sizeof(NOBODY)) != 0)
+			hex_of(c->by, FZN_PUBKEY_LEN, by);
+		if (c->text[0]) {
+			(void)fzn_escape((const uint8_t *)c->text, strlen(c->text), line, sizeof(line) - 1u, &e);
+			line[e] = '\0';
+		}
+		r += (size_t)snprintf(rows + r, sizeof(rows) - r, " %s,%s,%s,%llu,%s,%s,%s", KINDS[c->kind & 3u], key, c->present ? "there" : "gone",
+		                      (unsigned long long)c->at_s, by, c->seen ? "seen" : "new", line);
+	}
+	n = (size_t)snprintf(reply, cap, "ok %zu %llu %zu %d%.*s\n", fzn_node_power_unseen(&node_power), (unsigned long long)number, i,
+	                     i == POWER_LISTED && fzn_node_power_change(&node_power, (size_t)number + i) != NULL, (int)r, rows);
+	return n < cap ? n : 0u;
+}
+
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	char key[sizeof(FZN_RULE_KEY_PREFIX) + FZN_RULE_ID_LEN], detail[10u * (FZN_RULE_ID_LEN + 64u + FZN_SETTING_VALUE_MAX)];
@@ -40663,6 +40812,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			hostup_pass();
 			/* ALARMS: what is wrong here, raised and cleared by its checks, sec 1817. */
 			alarms_pass();
+			/* TOLD WHO HAS A SAY, as another device changes it, sec 1874. */
+			power_pass();
 			replay_room();
 			/* NAMED FILES landed where this host subscribes, sec 1821. */
 			named_pass();

@@ -315,6 +315,24 @@ typedef struct fzn_rpc_visit_why {
 } fzn_rpc_visit_why_t;
 int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn_rpc_visit_why_t *out);
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id);
+/* TOLD WHO HAS A SAY, sec 1874: each device let in or taken out, each put in charge or no
+ * more, each rule made, rewritten or ended, the last first. `seen` is this machine's alone:
+ * what was done on it is, and the rest once `power_seen` says so, for every change up to
+ * `at_s` -- the newest shown, so one that comes meanwhile is told yet. The node publishes
+ * `power` as there is news. */
+enum fzn_rpc_power_kind { FZN_RPC_POWER_DEVICE = 1, FZN_RPC_POWER_CHARGE = 2, FZN_RPC_POWER_RULE = 3 };
+typedef struct fzn_rpc_power {
+	int kind;
+	char key[65];	 /* the device's, or the rule's name */
+	int present;	 /* there now, or gone */
+	uint64_t at_s;	 /* since 1970, when this machine learned it */
+	char by[65];	 /* whose doing, "" for not known */
+	int seen;
+	char line[201];	 /* a rule's: LEVEL WHAT WHERE [until=S] WHO */
+} fzn_rpc_power_t;
+/* `unseen` may be NULL, and so may `each`, for the count alone. */
+int fzn_rpc_power(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_power_t *p), void *ctx, size_t *unseen);
+int fzn_rpc_power_seen(fzn_rpc_t *c, uint64_t at_s);
 int fzn_rpc_visit_rule_everywhere(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9], fzn_rpc_let_t *told);
 /* NO MORE THAN `level`, NOTHING or LOOK, of any subject granted to them here by name,
  * a follower's among them, which `door_subjects` does not list. */

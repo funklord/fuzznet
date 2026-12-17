@@ -93081,7 +93081,7 @@ suspected, as whoever has today's root key could sign a record of their own.
 | 1 | the trusted set, k, the spare; contacts know a person by it | closes the hole; an account survives its first machine |
 | 2 | people and machines apart, and the taking apart | the machines' root reads nobody's notes |
 | 3 | the rules as lines, the groups, the clients' lists | netcfgd's and diskcfgd's questions answered |
-| 4 | power told and waiting; lost; silence and its lift | a theft stopped |
+| 4 | power told (done, sec 1874) and waiting; lost; silence and its lift | a theft stopped |
 | 5 | the secret | a fight settled; after a cryptographer's review |
 
 ### What could sink it
@@ -93512,3 +93512,41 @@ person would then have said so on one device and not another.
 
 **Tests:** `contact_check_test`, `rpc_test`, `check_view_test`, `contacts_view_test`, and
 `tool/live_contact_check.py`, with M's card in place of each. Sabotage: six entries.
+
+## 1874. Told who has a say, 2026-12-17 {#power-told}
+
+Status:  settled 2026-12-17
+Decides: power-told
+
+The first of sec 1862's fourth step. Whoever holds a stolen device lets another in, puts it in
+charge, or writes themselves a rule, and every record of it is in order; none of the others
+said a word. Now each tells its person what another changed, until they have seen it there:
+
+    2026-12-17 09:12: nas let tablet in as a device of yours
+    2026-12-17 09:14: nas made a rule: al may manage everything on every machine
+
+Devices let in or taken out, who is in charge, and the estate's rules (`node/power.h`).
+
+- **By what there is, and not by what was done:** gone through every 20 s and held against the
+  last time. No way a device may come in by needs a hook of its own, and one that was off for a
+  month is told on its return. What came and went between two looks is not told.
+- **Always, and as no alarm.** On an ordinary day it is the person's own doing on another
+  device, and one press ends it; as it is always told it tips nobody off. Whether it was them
+  is the one question only they can answer, and what to do if not is beneath the list.
+- **Seen is each device's own,** and goes to no other: a thief's would say it for all. So
+  somebody with three devices is told on each, which is the price.
+- **No news:** what was done on the device itself, and what one new to the estate finds in
+  its first ten minutes.
+- **Who did it** is who granted the device in, who first signed the set by which one is in
+  charge, or whose setting a rule is; where that is not known it is told without.
+
+`list power`, `set power seen AT` and the event `power`; `fzn_rpc_power`; `power-list`;
+`gui/power_view`, above the list in `hosts_view` while there is any, and `fzn_power_notice`
+for a program's notice bar.
+
+**Left:** logins and grants made at one machine alone, which that machine's settings hold; the
+30 s before such an act takes effect; and a notice on a phone that is asleep, which is its
+program's.
+
+**Tests:** `power_test`, `rpc_test`, `power_view_test`, `tool/live_power.py`: three devices.
+Sabotage: six entries.

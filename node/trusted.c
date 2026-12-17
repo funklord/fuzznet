@@ -375,6 +375,43 @@ size_t fzn_node_trusted_settle(fzn_node_trusted_t *t, uint64_t now_us, int (*sav
 	return n;
 }
 
+static int in_members(const fzn_trusted_set_record_t *r, const uint8_t *key)
+{
+	size_t i;
+
+	for (i = 0; i < r->member_count; i++)
+		if (memcmp(r->members + i * FZN_PUBKEY_LEN, key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+int fzn_node_trusted_by(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], int gone, uint8_t by[FZN_PUBKEY_LEN])
+{
+	const fzn_trusted_set_record_t *r = t ? t->now : NULL;
+	size_t steps, i;
+
+	/* BACK FROM WHAT IS IN FORCE to the change it came by. */
+	if (!r || in_members(r, key) == gone)
+		return 0;
+	for (steps = 0; steps <= t->count; steps++) {
+		const fzn_trusted_set_record_t *before = NULL;
+
+		for (i = 0; !r->founding && i < t->count && !before; i++)
+			if (memcmp(t->records[i].id, r->follows, FZN_TRUSTED_SET_ID_LEN) == 0)
+				before = &t->records[i];
+		if (!before && gone)
+			return 0; /* never was one, or before what is held */
+		if (!before || in_members(before, key) == gone) {
+			if (!r->signature_count)
+				return 0;
+			memcpy(by, r->signatures, FZN_PUBKEY_LEN);
+			return 1;
+		}
+		r = before;
+	}
+	return 0;
+}
+
 void fzn_node_trusted_free(fzn_node_trusted_t *t)
 {
 	size_t i;

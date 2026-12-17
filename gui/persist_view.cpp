@@ -165,6 +165,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("visitors' code");
 	case FZN_PERSIST_TRUSTED:
 		return QStringLiteral("who is in charge");
+	case FZN_PERSIST_POWER:
+		return QStringLiteral("who had a say");
 	case FZN_PERSIST_VISITED:
 		return QStringLiteral("machine logged in at");
 	case FZN_PERSIST_DRAFT:

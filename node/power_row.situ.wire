@@ -1,0 +1,30 @@
+# situ wire signature v4
+# schema: power_row.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+struct power_row size=77..277
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         u8         kind  max=3
+  @0x0002   1         u8         present  max=1
+  @0x0003   1         u8         seen  max=1
+  @0x0004   8         u64        at_s  big
+  @0x000c   32        u8         key  big
+  @0x002c   32        u8         by  big
+  @0x004c   1         u8         text_len  max=200
+  @0x004d   0..200    u8         text  sized-by=text_len

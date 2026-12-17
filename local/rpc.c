@@ -15030,6 +15030,63 @@ int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id) {
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule %.16s", id ? id : ""));
 }
 
+static int power_row(const char *at, size_t len, fzn_rpc_power_t *p) {
+	static const char *const KINDS[] = { "", "device", "charge", "rule" };
+	const char *q = at, *const end = at + len, *f;
+	size_t n, got = 0;
+	memset(p, 0, sizeof *p);
+	if (!node_field(&q, end, &f, &n)) return 0;
+	for (int k = FZN_RPC_POWER_DEVICE; k <= FZN_RPC_POWER_RULE; k++)
+		if (strlen(KINDS[k]) == n && memcmp(f, KINDS[k], n) == 0) p->kind = k;
+	if (!node_field(&q, end, &f, &n) || !n || n >= sizeof p->key) return 0;
+	memcpy(p->key, f, n);
+	if (!node_field(&q, end, &f, &n)) return 0;
+	p->present = n == 5 && memcmp(f, "there", 5) == 0;
+	if (!node_field(&q, end, &f, &n) || !node_u64(f, n, &p->at_s) || !node_field(&q, end, &f, &n) || n >= sizeof p->by) return 0;
+	if (n != 1 || f[0] != '-') memcpy(p->by, f, n);
+	if (!node_field(&q, end, &f, &n)) return 0;
+	p->seen = n == 4 && memcmp(f, "seen", 4) == 0;
+	if (!node_field(&q, end, &f, &n)) return 0;
+	if (n != 1 || f[0] != '-') {
+		if (!fzn_unescape((const uint8_t *)f, n, (uint8_t *)p->line, sizeof p->line - 1, &got)) return 0;
+		p->line[got] = '\0';
+	}
+	return 1;
+}
+
+int fzn_rpc_power(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_power_t *p), void *ctx, size_t *unseen) {
+	for (size_t from = 0;;) {
+		char arg[40];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, news = 0, first = 0, shown = 0, more = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)snprintf(arg, sizeof arg, "power %zu", from), &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &news) || !node_number(rest, rest_len, &at, &first)
+		    || !node_number(rest, rest_len, &at, &shown) || !node_number(rest, rest_len, &at, &more))
+			return unreadable(c);
+		if (unseen) *unseen = news;
+		if (!each) return FZN_RPC_OK;
+		for (size_t i = 0; i < shown; i++) {
+			fzn_rpc_power_t p;
+			size_t end = at;
+			while (end < rest_len && rest[end] != ' ') end++;
+			if (!power_row(rest + at, end - at, &p)) return unreadable(c);
+			/* A KIND THIS CLIENT DOES NOT KNOW is passed over, and counted unseen. */
+			if (p.kind) each(ctx, &p);
+			at = end < rest_len ? end + 1 : end;
+		}
+		if (!more || !shown) return FZN_RPC_OK;
+		from += shown;
+	}
+}
+
+int fzn_rpc_power_seen(fzn_rpc_t *c, uint64_t at_s) {
+	char arg[48];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "set", arg, (size_t)snprintf(arg, sizeof arg, "power seen %llu", (unsigned long long)at_s), &rest, &rest_len);
+}
+
 int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn_rpc_visit_why_t *out) {
 	char arg[FZN_REQUEST_MAX], text[96], level[8], by[40], door[8], login[8];
 	const char *rest = NULL;

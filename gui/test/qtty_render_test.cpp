@@ -76,6 +76,7 @@ extern "C" {
 #include "../visitors_view.h"
 #include "../rules_view.h"
 #include "../check_view.h"
+#include "../power_view.h"
 #include "../estate_tree.h"
 #include "../load_view.h"
 #include "../agenda_view.h"
@@ -387,6 +388,9 @@ static int empty_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *repl
 static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	/* A DEVICE LET IN by nobody knows whom, sec 1874. */
+	if (!strcmp(line, "list power 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 1 0 device,%064d,there,1797000000,-,new,-\n", 7);
 	/* A NUMBER TO COMPARE, sec 1873. */
 	if (!strncmp(line, "get contact-check ", 18))
 		return (size_t)snprintf(reply, cap, "ok 012345678901234567890123456789012345678901234567890123456789 0\n");
@@ -499,6 +503,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_connect_view connect_v(empty_node, nullptr);
 	fzn_rules_view rules_v(empty_node, nullptr);
 	fzn_check_view check_v(empty_node, nullptr);
+	fzn_power_view power_v(empty_node, nullptr);
+	(void)power_v.refresh();
 	(void)check_v.show_for(QString(64, QLatin1Char('1')), "bob");
 	fzn_visitors_view visitors_v(empty_node, nullptr);
 	(void)visitors_v.refresh();
@@ -859,6 +865,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "visitors_view", &visitors_v, "not one of yours" },
 			{ "rules_view", &rules_v, "Nobody is let in everywhere" },
 			{ "check_view", &check_v, "01234  56789" },
+			{ "power_view", &power_v, "in as a device of" },
 			/* THIS MACHINE ALONE, counted in words (sec 1820). */
 			{ "estate_tree", &estate_v, "1 machine with 1 peer." },
 			{ "load_view", &load_v, "No host has said how hard it works yet." },

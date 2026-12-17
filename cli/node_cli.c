@@ -329,6 +329,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 of them: who may look at, use or manage everything or one\n"
 	      "                 subject there. It adds to what visitor-let gave at each)\n"
 	      "  rule-list | rule-remove --id ID\n"
+	      "  power-list [--value seen]                  (devices let in or put in charge and\n"
+	      "                 rules made, by whom, NEW where this machine's person was not\n"
+	      "                 told yet; with seen, they are now)\n"
 	      "  rule-why --name WHO [--key SUBJECT]        (what they may do here and the one\n"
 	      "                 line that says so; 0 when they may and can come in, else 2)\n",
 	      out);
@@ -6621,6 +6624,30 @@ static int do_rule_why(const cli_opts_t *o) {
 	return w.level && w.open && w.login ? 0 : 2;
 }
 
+/* WHO HAS A SAY, and what changed of it on another device, the last first. */
+static void power_printed(void *ctx, const fzn_rpc_power_t *p) {
+	uint64_t *const newest = ctx;
+	char line[2 * sizeof p->line + 1];
+	if (p->at_s > *newest) *newest = p->at_s;
+	fzn_rpc_tty_escape(p->line, strlen(p->line), line, sizeof line);
+	printf("%s %llu %s %s%s%s%s%s\n", p->seen ? "    " : "NEW ", (unsigned long long)p->at_s,
+	       p->kind == FZN_RPC_POWER_DEVICE   ? (p->present ? "let in" : "taken out")
+	       : p->kind == FZN_RPC_POWER_CHARGE ? (p->present ? "put in charge" : "no longer in charge")
+	                                         : (p->present ? "rule" : "rule ended"),
+	       p->key, p->line[0] ? " " : "", line, p->by[0] ? " by " : "", p->by);
+}
+
+static int do_power_list(const cli_opts_t *o) {
+	uint64_t newest = 0;
+	size_t unseen = 0;
+	int rc = fzn_rpc_power(&g_call, power_printed, &newest, &unseen);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!newest) printf("nothing has changed in who has a say since this machine began to look\n");
+	if (unseen && o->value && strcmp(o->value, "seen") == 0 && (rc = fzn_rpc_power_seen(&g_call, newest)) != FZN_RPC_OK)
+		return call_failed(rc);
+	return 0;
+}
+
 static int do_rule_remove(const cli_opts_t *o) {
 	if (!o->id || strlen(o->id) != 8) {
 		say("rule-remove requires --id, as rule-list prints it\n");
@@ -6957,6 +6984,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "rule-list") == 0) return do_rule_list();
 	if (strcmp(cmd, "rule-remove") == 0) return do_rule_remove(o);
 	if (strcmp(cmd, "rule-why") == 0) return do_rule_why(o);
+	if (strcmp(cmd, "power-list") == 0) return do_power_list(o);
 	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
 	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();
 	if (strcmp(cmd, "visited-name") == 0) return do_visited_name(o);

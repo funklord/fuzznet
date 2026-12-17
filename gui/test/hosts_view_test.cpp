@@ -138,7 +138,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                    : (size_t)snprintf(reply, cap, "ok never\n");
 	if (!strcmp(line, "list spare"))
 		return (size_t)snprintf(reply, cap, spare_made ? "ok 1 " DESK ",1796774400\n" : "ok 0\n");
-	snprintf(last, sizeof last, "%s", line);
+	if (strcmp(line, "list power 0") != 0)
+		snprintf(last, sizeof last, "%s", line);
 	/* A SPARE, sec 1870: made and answered once; one typed in, in hand ten minutes. */
 	if (!strcmp(line, "add spare")) {
 		if (spare_refused)

@@ -5,6 +5,7 @@
 #include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
+#include "power_view.h"
 #include "phone_layout.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
@@ -134,6 +135,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	name->addWidget(m_name, 1);
 	name->addWidget(m_rename);
 	col->addLayout(name);
+	m_power = new fzn_power_view(ask, ask_ctx, this);
+	m_power->hide();
+	col->addWidget(m_power);
 	col->addWidget(m_table, 1);
 	col->addLayout(where);
 	col->addLayout(again);
@@ -400,6 +404,8 @@ bool fzn_hosts_view::refresh()
 	size_t i;
 	fzn_keep_answer answer(m_status);
 
+	(void)m_power->refresh();
+	m_power->setVisible(m_power->count() != 0);
 	if (fzn_gui_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
 		say(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);

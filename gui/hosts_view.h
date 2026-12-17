@@ -98,6 +98,8 @@ public:
 	bool use_spare(const QString &text);
 	QString spare_shown() const;
 	QString spares() const;
+	/* WHAT ANOTHER DEVICE CHANGED in who has a say, sec 1874, above the list while there is any. */
+	class fzn_power_view *power() const { return m_power; }
 	QString backed_up() const;
 	/* RESETTING THIS HOST, sec 1215: possible, and hard to do by accident.
 	 * Its keys and everything it holds wiped, and its node stopped -- only
@@ -141,6 +143,7 @@ private:
 	QPushButton *m_set;
 	QPushButton *m_refresh;
 	QLineEdit *m_backup_pass, *m_backup_again;
+	class fzn_power_view *m_power;
 	QLabel *m_spares;
 	QLineEdit *m_spare_typed;
 	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written;

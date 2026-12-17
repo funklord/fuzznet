@@ -82,6 +82,10 @@ int fzn_node_trusted_member(const fzn_node_trusted_t *t, const uint8_t key[FZN_P
 int fzn_node_trusted_counts(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t act[FZN_REVOCATION_ID_LEN],
                             const fzn_act_log_ops_t *acts);
 
+/* WHO LET `key` IN, or with `gone` took it out, as the records in force have it: the first
+ * to have signed that. 1 with them, 0 where it is not so. */
+int fzn_node_trusted_by(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], int gone, uint8_t by[FZN_PUBKEY_LEN]);
+
 /* THE ID OF `signer`'s act in signing the record of row `at`. 0 where it did not. */
 int fzn_node_trusted_act(const fzn_node_trusted_t *t, size_t at, const uint8_t signer[FZN_PUBKEY_LEN], const fzn_hash_ops_t *hash,
                          uint8_t act[FZN_TRUSTED_SET_ID_LEN]);
