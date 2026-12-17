@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""The face to the program that carries most of the node: `make livecheck`, sec 1886.
+
+One store. L is a program built with fewer of the node's parts (FZN_TUNE_CARRIES_LESS on
+the faults build), F one with all of them.
+
+    a  L, started first, is the face
+    b  F started after it waits, and within seconds L hands it the face and follows it:
+       the store's face is F's, and a setting written through L is F's
+    c  L started again follows at once, and never takes the face back while F runs
+    d  F stopped, L takes the face
+
+BOUNDED FROM INSIDE: one deadline; each daemon in its own process group, stopped by
+SIGTERM then SIGKILL, and checked gone.
+
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_trim import ask, failed  # noqa: E402
+
+DEADLINE_S = 200.0
+
+
+def main(argv):
+	if len(argv) != 2:
+		print("usage: live_face_carries.py PATH_TO_FAULTS_FUZZNETD", file=sys.stderr)
+		return 2
+	fuzznetd = os.path.abspath(argv[1])
+	deadline = time.monotonic() + DEADLINE_S
+	procs = {}
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzc.", dir="/tmp") as sock_dir:
+		store = os.path.join(scratch, "store")
+		os.mkdir(store)
+		socks = {k: os.path.join(sock_dir, k) for k in ("l", "f")}
+
+		def start(who):
+			env = dict(os.environ)
+			if who == "l":
+				env["FZN_TUNE_CARRIES_LESS"] = "3"
+			log = open(os.path.join(scratch, who + ".err"), "a")
+			procs[who] = subprocess.Popen([fuzznetd, "--socket=" + socks[who], "--fuzznet-dir=" + store,
+			                               "--log-dir=" + os.path.join(scratch, "log-" + who),
+			                               "--fuzznet-service=1", "--fuzznet-product=1"],
+			                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
+
+		def stop(who):
+			p = procs.pop(who)
+			if p.poll() is None:
+				os.killpg(p.pid, signal.SIGTERM)
+				try:
+					p.wait(timeout=10)
+				except subprocess.TimeoutExpired:
+					os.killpg(p.pid, signal.SIGKILL)
+					p.wait(timeout=10)
+
+		def face():
+			try:
+				with open(os.path.join(store, "face")) as f:
+					return f.read().strip()
+			except OSError:
+				return None
+
+		def until(what, test, within=60.0):
+			end = min(time.monotonic() + within, deadline)
+			while time.monotonic() < end:
+				try:
+					if test():
+						return
+				except OSError:
+					pass
+				time.sleep(0.25)
+			raise failed(what)
+
+		def said(who):
+			with open(os.path.join(scratch, who + ".err")) as f:
+				return f.read()
+
+		try:
+			start("l")
+			until("a: L never became the face", lambda: face() == socks["l"], 30.0)
+			print("livecheck: a: L, carrying less, is the face while it is alone")
+
+			start("f")
+			until(lambda: "b: F is not the face: %r; L said %r" % (face(), said("l")[-600:]), lambda: face() == socks["f"], 40.0)
+			if "handing it the face" not in said("l"):
+				raise failed("b: L did not say why it handed the face over")
+			until("b: L does not answer for F", lambda: ask(socks["l"], "set setting host x/through-l 1").strip() == "ok", 30.0)
+			if not ask(socks["f"], "get setting host x/through-l").strip().endswith(" 1"):
+				raise failed("b: what was written through L is not F's")
+			print("livecheck: b: F, carrying more, was handed the face, and L follows it")
+
+			stop("l")
+			start("l")
+			until("c: L, started again, never served", lambda: ask(socks["l"], "status").startswith("ok"), 30.0)
+			time.sleep(8.0)
+			if face() != socks["f"] or "waits to be its face; following it" not in said("l"):
+				raise failed("c: L started again took the face from F: %r" % face())
+			print("livecheck: c: L started again follows at once, and takes nothing from F")
+
+			stop("f")
+			until("d: L never took the face back", lambda: face() == socks["l"], 40.0)
+			print("livecheck: d: F gone, L is the face again")
+			print("livecheck: the face goes to the program that carries most: passed")
+			return 0
+		finally:
+			for who in list(procs):
+				stop(who)
+
+
+if __name__ == "__main__":
+	try:
+		sys.exit(main(sys.argv))
+	except failed as why:
+		print("livecheck: FAILED -- %s" % why, file=sys.stderr)
+		sys.exit(1)

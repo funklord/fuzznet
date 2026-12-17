@@ -93934,3 +93934,30 @@ A host that may not set the estate's settings shares what it holds itself, as be
 others, a second or so, as with every revocation.
 
 **Tests:** `tool/live_share_outlives.py`, `handover_test`, `attachments_test`. Sabotage: five entries.
+
+## 1886. The face goes to the program that carries most of the node, 2026-12-18 {#face-carries}
+
+Status:  settled 2026-12-18
+Decides: face-carries
+
+fuzzypickles, 20261217T2256Z, measured on the ml350: the holder's fzpd stopped to start a newer
+one, dirigentd -- which links fuzznet with fewer of its parts -- took the claim within the second,
+and the new fzpd waited behind it. The node had no library, nothing served where fzpd had, and
+nothing said so. The first program of an identity to start is its face (sec 667), so a person had
+less until another program happened to end.
+
+- **A follower says what it carries**, in `wait-PID` beside the claim: a number, one for each of
+  the node's parts its build has (notes, messages, files, the catalogue, groups, search, stickers,
+  logs) and one for a program's own.
+- **A face that carries less hands over**: it says so, starts again in place, and follows. It looks
+  every three seconds.
+- **No follower takes the face from one that carries more and is running**, nor does one started
+  later; one whose process is gone has its mark taken away.
+
+*Rejected:* a priority set by hand: two programs' authors would each want theirs first, and a person
+would have to know there is one to set. What a program carries says what a person loses.
+
+**Left:** two programs that carry as much go by who came first, as before; a program's own verbs are
+answered by the face alone, so one with an extension of its own that follows still lacks them.
+
+**Tests:** `tool/live_face_carries.py`, `tool/live_face.py`. Sabotage: three entries.

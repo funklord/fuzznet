@@ -38968,6 +38968,114 @@ static int follow_step(follow_t *f, const short ev[2])
 	return f->eof[0] && f->eof[1] && !f->len[0] && !f->len[1] ? -1 : 0;
 }
 
+/* ---- the face to the program that carries most, sec 1886 -------------------
+ *
+ * The first program of an identity to start is its face, and every later one follows
+ * it: so where a program built with fewer of the node's parts came first -- dirigentd,
+ * with no library -- the person had less until it ended, and fzpd, started after it,
+ * waited with no way to ask (fuzzypickles, 2026-12-17). A follower says what it carries
+ * in `wait-PID` beside the claim; a face that carries less hands the claim over, and
+ * follows; and no follower takes it from one that carries more and waits. */
+#define WAIT_PREFIX "wait-"
+
+/* HOW MANY OF THE NODE'S PARTS this build carries, and a program's own on top. */
+static unsigned carries(void)
+{
+	unsigned n = 1u;
+
+#ifdef FZN_NOTES_ON
+	n++;
+#endif
+#ifdef FZN_MESSAGES_ON
+	n++;
+#endif
+#ifdef FZN_FILES_ON
+	n++;
+#endif
+#ifdef FZN_CATALOG_ON
+	n++;
+#endif
+#ifdef FZN_GROUPS_ON
+	n++;
+#endif
+#ifdef FZN_SEARCH_ON
+	n++;
+#endif
+#ifdef FZN_STICKERS_ON
+	n++;
+#endif
+#ifdef FZN_LOG_FILE_ON
+	n++;
+#endif
+	if (daemon_ext && (daemon_ext->remote || daemon_ext->local))
+		n++;
+	/* FEWER, for a test to be a lesser program with this build. */
+	return n - (unsigned)FZN_TUNE("CARRIES_LESS", 0u, 16u);
+}
+
+static void wait_path(const char *core_dir, long pid, char *out, size_t cap)
+{
+	(void)snprintf(out, cap, "%s/" WAIT_PREFIX "%ld", core_dir, pid);
+}
+
+/* THIS ONE WAITING, or no more. */
+static void wait_mark(const char *core_dir, int on)
+{
+	char path[1100], line[16];
+	FILE *f;
+
+	if (!core_dir)
+		return;
+	wait_path(core_dir, (long)getpid(), path, sizeof(path));
+	if (!on) {
+		(void)unlink(path);
+		return;
+	}
+	(void)snprintf(line, sizeof(line), "%u\n", carries());
+	if ((f = fopen(path, "w")) != NULL) {
+		(void)fputs(line, f);
+		(void)fclose(f);
+	}
+}
+
+/* ANOTHER RUNNING PROGRAM that waits carrying more than this one: its pid, or 0. One
+ * whose process is gone has its mark taken away. */
+static long richer_waiting(const char *core_dir)
+{
+	const unsigned mine = carries();
+	char path[1100];
+	struct dirent *e;
+	long found = 0;
+	DIR *d;
+
+	if (!core_dir || !(d = opendir(core_dir)))
+		return 0;
+	while (!found && (e = readdir(d)) != NULL) {
+		char *end = NULL;
+		unsigned theirs = 0;
+		long pid;
+		FILE *f;
+
+		if (strncmp(e->d_name, WAIT_PREFIX, sizeof(WAIT_PREFIX) - 1u) != 0)
+			continue;
+		pid = strtol(e->d_name + sizeof(WAIT_PREFIX) - 1u, &end, 10);
+		if (!end || *end || pid <= 0 || pid == (long)getpid())
+			continue;
+		wait_path(core_dir, pid, path, sizeof(path));
+		if (kill((pid_t)pid, 0) != 0 && errno == ESRCH) {
+			(void)unlink(path);
+			continue;
+		}
+		if ((f = fopen(path, "r")) != NULL) {
+			if (fscanf(f, "%u", &theirs) == 1 && theirs > mine)
+				found = pid;
+			(void)fclose(f);
+		}
+	}
+	(void)closedir(d);
+	return found;
+}
+
 static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_t *claim)
 {
 	static struct pollfd *pfd;
@@ -39012,6 +39120,7 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 	following_dir = core_dir;
 	follow_sock = mine;
 	offers_make(core_dir);
+	wait_mark(core_dir, 1);
 	for (;;) {
 		size_t k, n = follows_n, n_own, first_own, offer_at;
 		int r;
@@ -39101,7 +39210,8 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 		/* THE FACE GONE, its claim released: this process starts again as
 		 * the face, its clients' connections closed with every other
 		 * descriptor. */
-		if (fzn_claim_take(claim) == FZN_CLAIM_OK) {
+		/* NOT TAKEN FROM ONE THAT CARRIES MORE and is about to, sec 1886. */
+		if (!richer_waiting(core_dir) && fzn_claim_take(claim) == FZN_CLAIM_OK) {
 			fprintf(stderr, "fuzznetd: the face is gone; starting again as the face\n");
 			offers_withdraw();
 			{
@@ -39841,6 +39951,16 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			fprintf(stderr, "fuzznetd: the claim at %s cannot be made: going on unclaimed\n",
 			        claim_path);
 		} else {
+			/* ONE THAT CARRIES MORE WAITS for it, sec 1886: this one follows. */
+			{
+				const long richer = serving ? richer_waiting(store_dir) : 0;
+
+				if (richer) {
+					fprintf(stderr, "fuzznetd: a program carrying more of the node (pid %ld) waits to be its "
+					                "face; following it\n", richer);
+					return follower_main(sock_path, store_dir, &claim);
+				}
+			}
 			cerr = fzn_claim_take(&claim);
 			if (cerr == FZN_CLAIM_ERR_HELD)
 				return follower_main(sock_path, store_dir, &claim);
@@ -39850,6 +39970,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			}
 			face_dir = store_dir;
 			face_claim = &claim;
+			wait_mark(store_dir, 0);
 		}
 	}
 #endif
@@ -42367,6 +42488,25 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				if (ufd >= 0)
 					fzn_udp_close(ufd);
 				return 0;
+			}
+			/* THE FACE HANDED TO ONE THAT CARRIES MORE, sec 1886, looked for every few
+			 * seconds: this one starts again, and follows it. */
+			if (face_dir && !rejoin_due) {
+				static uint64_t looked_ms;
+				long richer;
+
+				if (mono_ms() - looked_ms >= 3000u) {
+					looked_ms = mono_ms();
+					if ((richer = richer_waiting(face_dir)) != 0) {
+						say(FZN_ENTRY_NOTE, "node", "a program carrying more of the node than this one (%u "
+						                            "part(s)) waits, pid %ld: handing it the face",
+						    carries(), richer);
+						flush_held();
+						face_unwrite();
+						face_written[0] = '\0';
+						rejoin_due = 1;
+					}
+				}
 			}
 			/* A JOIN, its answer out: started again, joined. sec 638. A
 			 * TERM first stops it instead (sec 1259). */

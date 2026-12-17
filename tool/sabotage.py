@@ -21228,6 +21228,27 @@ SABOTAGES = [
 		"a file a rule let go is still said to be in its conversation -- sec 1885",
 	),
 	(
+		"face-to-who-carries-more",
+		"node/daemon.c",
+		"\t\t\tif (fscanf(f, \"%u\", &theirs) == 1 && theirs > mine)\n",
+		"\t\t\tif (fscanf(f, \"%u\", &theirs) == 1 && theirs < mine)\n",
+		"a program built with less stays the face, and the person has less; live_face_carries only -- sec 1886",
+	),
+	(
+		"face-not-taken-from-the-fuller",
+		"node/daemon.c",
+		"\t\tif (!richer_waiting(core_dir) && fzn_claim_take(claim) == FZN_CLAIM_OK) {\n",
+		"\t\tif (fzn_claim_take(claim) == FZN_CLAIM_OK) {\n",
+		"the face goes back and forth between two programs; live_face_carries only -- sec 1886",
+	),
+	(
+		"face-gone-waiter-forgotten",
+		"node/daemon.c",
+		"\t\tif (kill((pid_t)pid, 0) != 0 && errno == ESRCH) {\n\t\t\t(void)unlink(path);\n\t\t\tcontinue;\n\t\t}\n",
+		"",
+		"a program gone that waited keeps the face from anyone; live_face_carries only -- sec 1886",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",
