@@ -387,6 +387,24 @@ static fzn_group_log_err_t act_with(const fzn_node_groups_t *g, uint8_t kind, co
 /* How many of one name a host tries before a group goes by its id. */
 #define GROUP_NAME_TRIES 16u
 
+/* WHETHER `owner` WENT BY THEIR OWN WORD, the newest act about them being their leave
+ * and not somebody's taking them out. */
+static int left_by_word(const fzn_node_groups_t *g, const uint8_t *id, const fzn_group_t *held, const uint8_t *owner)
+{
+	static fzn_group_act_t a;
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	uint32_t s;
+	size_t len;
+
+	for (s = held->seq; s-- > 0u;)
+		if (fzn_group_log_act(&g->log, id, s, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK
+		    && fzn_group_act_decode(bytes, len, &a) == FZN_GROUP_ACT_OK
+		    && (a.kind == FZN_GROUP_ACT_LEAVE || a.kind == FZN_GROUP_ACT_REMOVE)
+		    && memcmp(a.subject, owner, FZN_PUBKEY_LEN) == 0)
+			return a.kind == FZN_GROUP_ACT_LEAVE;
+	return 0;
+}
+
 fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
                                                const uint8_t id[FZN_GROUP_ID_LEN])
 {
@@ -404,8 +422,18 @@ fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
 
 	if (!g || !g->log.store || !id)
 		return FZN_CONTACT_ERR_MALFORMED;
-	if (fzn_node_group_name(g->log.store, id, name, &len) == FZN_CONTACT_OK)
-		return FZN_CONTACT_OK;
+	if (fzn_node_group_name(g->log.store, id, name, &len) == FZN_CONTACT_OK) {
+		/* LEFT ON ANOTHER DEVICE, fuzzypickles' of 2026-12-17: what this one shared
+		 * with it goes, and its name, as where it was left -- where its lines were no
+		 * more found by its name and here they were. One taken out keeps them. */
+		if (!g->signer || !g->signer(g->signer_ctx, &self)
+		    || fzn_group_log_get(g->log.store, id, held) != FZN_GROUP_LOG_OK
+		    || fzn_group_is_member(held, self.owner) || !left_by_word(g, id, held, self.owner)
+		    || (g->forget && !g->forget(g->forget_ctx, id)) || !g->log.store->remove)
+			return FZN_CONTACT_OK;
+		(void)g->log.store->remove(g->log.store->ctx, FZN_PERSIST_GROUP_LABEL, id);
+		return FZN_CONTACT_ERR_ABSENT;
+	}
 	/* ONLY A GROUP THIS USER IS IN, sec 1096: an act of one it left still
 	 * arrives, as the log is served on, and named again it took the name
 	 * back from the group made since -- `@family` naming the group left. */

@@ -21151,6 +21151,13 @@ SABOTAGES = [
 		"a machine that was only looked at is moved out; apart_view_test -- sec 1883",
 	),
 	(
+		"group-taken-out-keeps-its-name",
+		"node/groups.c",
+		"\t\t\treturn a.kind == FZN_GROUP_ACT_LEAVE;\n",
+		"\t\t\treturn 1;\n",
+		"one an admin took out of a group can no more read what was said there",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

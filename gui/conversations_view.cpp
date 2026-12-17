@@ -1179,7 +1179,7 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 	memset(&peers, 0, sizeof peers);
 	if (fzn_rpc_group_show(&m_rpc->c, name.constData(), (size_t)name.size(), &show) != FZN_RPC_OK) {
 		free(show.members);
-		*out << tr("Delete this device's copy");
+		*out << tr("Leave the group");
 		return;
 	}
 	if (!show.is_admin) {
@@ -1215,7 +1215,7 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 					                 tr("added from a prekey; no verified identity"));
 			}
 	}
-	*out << tr("Delete this device's copy");
+	*out << tr("Leave the group");
 	free(show.members);
 	free(peers.entries);
 }
@@ -1231,7 +1231,7 @@ bool fzn_conversations_view::member_act(const QString &group, const QString &act
 	size_t approvals = 0, needed = 0;
 	int rc;
 
-	if (what == tr("Delete this device's copy")) {
+	if (what == tr("Leave the group")) {
 		/* CONFIRMED BY CHOOSING IT AGAIN, not by a dialog over the list:
 		 * the first choice says what it does, the second within
 		 * FZN_CONVERSATIONS_CONFIRM_S does it. */
@@ -1239,8 +1239,11 @@ bool fzn_conversations_view::member_act(const QString &group, const QString &act
 		if (m_armed != group || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {
 			m_armed = group;
 			m_armed_at = now;
-			say(tr("Choose \"Delete this device's copy\" again to delete %1 here; the other members keep it.")
-			                          .arg(group));
+			/* WHAT IT IS, fuzzypickles' of 2026-12-17: this user out of the group on
+			 * every device of theirs, where it said a copy here was deleted. */
+			say(tr("Choose \"Leave the group\" again to leave %1 on all your devices; only an admin can let you in "
+			       "again.")
+			            .arg(group));
 			return true;
 		}
 		m_armed.clear();
@@ -1250,7 +1253,7 @@ bool fzn_conversations_view::member_act(const QString &group, const QString &act
 		}
 		/* THE LIST WITHOUT IT, and then said: a refresh says its own. */
 		refresh();
-		say(tr("Deleted %1 from this device.").arg(group));
+		say(tr("You have left %1.").arg(group));
 		return true;
 	}
 	if (who.isEmpty())
@@ -1443,7 +1446,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 	if (kind == ROW_GROUP
 	    && (action.startsWith(tr("Add a member: ")) || action.startsWith(tr("Remove: "))
 	        || action.startsWith(tr("Make an admin: ")) || action.startsWith(tr("Stop being an admin: "))
-	        || action == tr("Delete this device's copy")))
+	        || action == tr("Leave the group")))
 		return member_act(to.mid(1), action);
 	if (kind == ROW_CONTACT && action == tr("Is it really them?")) {
 		const QByteArray key = item->data(0, ROLE_KEY).toByteArray();

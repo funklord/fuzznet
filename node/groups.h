@@ -177,7 +177,10 @@ long fzn_node_groups_lost_load(const fzn_node_groups_t *g, fzn_node_groups_lost_
  * by the name its maker gave it, carried in its CREATE act, where that
  * name is free here -- and otherwise, or for a group made before the name
  * was carried, by its id's first 8 bytes in hex, as before. Its user may
- * rename it either way. OK when it is named. */
+ * rename it either way. OK when it is named.
+ *
+ * ONE THIS USER LEFT on another device loses its name here too, and what this host
+ * shared with it, as it did there: ABSENT. */
 fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
                                                const uint8_t id[FZN_GROUP_ID_LEN]);
 

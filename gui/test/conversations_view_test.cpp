@@ -487,7 +487,7 @@ int main(int argc, char **argv)
 		v.actions(1, 0);
 
 		CHECK(offered.contains("Make an admin: bob") && offered.contains("Remove: dan")
-		              && offered.contains("Delete this device's copy") && !offered.contains("Remove: you"),
+		              && offered.contains("Leave the group") && !offered.contains("Remove: you"),
 		      "an admin was not offered each member to make an admin or remove");
 		asked[0] = '\0';
 		/* ASKED INLINE FIRST, sec 1501: chosen once, said; again, done. */
@@ -506,12 +506,12 @@ int main(int argc, char **argv)
 		CHECK(changed == QStringList({ "family", "family" }) && noticed.contains("dan is no longer in family.")
 		              && noticed.contains("Choose \"Remove: dan\" again to take dan out of family."),
 		      "the host was not told the members changed, or the lines said");
-		CHECK(v.act(1, 0, "Delete this device's copy") && !strstr(asked, "remove group family")
-		              && v.status().startsWith("Choose \"Delete this device's copy\" again"),
-		      "deleting this device's copy was done at once, not asked");
-		CHECK(v.act(1, 0, "Delete this device's copy") && strstr(asked, "remove group family")
-		              && v.status() == "Deleted family from this device.",
-		      "deleting this device's copy, chosen again, was not done");
+		CHECK(v.act(1, 0, "Leave the group") && !strstr(asked, "remove group family")
+		              && v.status().startsWith("Choose \"Leave the group\" again to leave family on all your devices"),
+		      "a group was left at once, not asked, or not said to be left everywhere");
+		CHECK(v.act(1, 0, "Leave the group") && strstr(asked, "remove group family")
+		              && v.status() == "You have left family.",
+		      "a group left by choosing it again was not");
 		v.refresh();
 		members_mode = 3;
 		const QStringList barred = v.actions(1, 0);

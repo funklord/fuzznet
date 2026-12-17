@@ -66193,6 +66193,12 @@ silence. Sabotage `group-view-non-admin-asks`,
 `group-view-you-unmarked` are each caught. The qtty render check sizes
 it at 20 columns and 295 px.
 
+**Leaving is every device's**, fuzzypickles' of 2026-12-17: the conversations' menu called it
+"Delete this device's copy", and somebody tidying one phone left everywhere and needed an admin
+to come back. It is *Leave the group* there too, and both say it is on all one's devices. And the
+others forget it as the one it was left at does -- its name and what they shared with it -- where
+they went on finding its lines by its name. Somebody an admin took out keeps both.
+
 ## 1144. Each conversation's menu, 2026-11-14
 
 **fuzzypickles' conversation row menu** (inbox 1553Z, item 3), on

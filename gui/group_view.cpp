@@ -107,7 +107,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		if (m_again.confirmed(m_group))
 			leave();
 		else
-			m_status->setText(tr("Press Leave group again to leave %1; the others are told.").arg(m_group));
+			m_status->setText(tr("Press Leave group again to leave %1 on all your devices; the others are told.").arg(m_group));
 	});
 	connect(m_members, &QListWidget::currentRowChanged, [this](int) { enable(); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */

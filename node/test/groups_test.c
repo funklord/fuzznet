@@ -1215,6 +1215,22 @@ static void test_a_group_once_shared_is_left_alone(void)
 	      "a group left was named again by an act of it arriving");
 	CHECK(verb(a, "list group", reply, sizeof(reply)) && strncmp(reply, "ok 0 0", 6) == 0,
 	      "a group left is still listed");
+	/* LEFT ON ANOTHER DEVICE, this one having named it: its name goes as the leave
+	 * comes. B, whom an admin took out of it, still has a name for what was said. */
+	CHECK(fzn_node_group_rename(a->groups.log.store, id, "crew", 4u) == FZN_CONTACT_OK
+	              && fzn_node_groups_name_learned(&a->groups, id) == FZN_CONTACT_ERR_ABSENT
+	              && fzn_node_group_name(a->groups.log.store, id, name, &len) != FZN_CONTACT_OK,
+	      "a group left on another device goes by its name here still");
+	{
+		void *const was = a->groups.signer_ctx;
+
+		a->groups.signer_ctx = b->groups.signer_ctx;
+		CHECK(fzn_node_group_rename(a->groups.log.store, id, "crew", 4u) == FZN_CONTACT_OK
+		              && fzn_node_groups_name_learned(&a->groups, id) == FZN_CONTACT_OK,
+		      "one taken out of a group lost its name for it");
+		a->groups.signer_ctx = was;
+		(void)a->groups.log.store->remove(a->groups.log.store->ctx, FZN_PERSIST_GROUP_LABEL, id);
+	}
 	/* A NAME LEFT BEHIND ON IT GIVES WAY: the group made again, as if
 	 * learned, takes its maker's name from the group left. */
 	CHECK(verb(a, "add group crew", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0,
