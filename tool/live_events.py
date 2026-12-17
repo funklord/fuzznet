@@ -67,6 +67,11 @@ from live_rpc import binary  # noqa: E402
 MANY = 3000
 
 
+# THE HOST'S OWN NEWS as it starts -- the estate's set founded, a manifest signed, its machine
+# named -- which comes when it comes, and at load 50 among the lines a phase waits for.
+STARTING = ("event estate -", "event routing -", "event power -")
+
+
 class subscriber:
 	"""A local client that asked `get events`."""
 
@@ -80,7 +85,13 @@ class subscriber:
 		self.first = self.line()
 
 	def line(self):
-		"""The next line, or None at end of stream."""
+		"""The next line but for the host's own as it starts, or None at end of stream."""
+		while True:
+			one = self.any_line()
+			if one not in STARTING:
+				return one
+
+	def any_line(self):
 		until = time.monotonic() + 5.0
 		while b"\n" not in self.buf:
 			if time.monotonic() > until or left() < 0.1:
@@ -102,7 +113,7 @@ class subscriber:
 		while time.monotonic() < until and left() > 0.1:
 			while b"\n" in self.buf:
 				line, self.buf = self.buf.split(b"\n", 1)
-				got.append(line.decode())
+				got += [line.decode()] if line.decode() not in STARTING else []
 			self.s.settimeout(max(0.05, min(0.5, until - time.monotonic())))
 			try:
 				chunk = self.s.recv(4096)
@@ -113,7 +124,7 @@ class subscriber:
 			self.buf += chunk
 		while b"\n" in self.buf:
 			line, self.buf = self.buf.split(b"\n", 1)
-			got.append(line.decode())
+			got += [line.decode()] if line.decode() not in STARTING else []
 		return got
 
 	def close(self):

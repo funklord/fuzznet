@@ -165,7 +165,17 @@ def main(argv):
 				f.seek(100)
 				f.write(bytes([byte[0] ^ 1]))
 			d = daemon(run, "s2", store, sock)
-			if not ask(sock, "list contact 0").startswith("ok "):
+			# EVERY SIGNATURE CHECKED AGAIN before it answers: 3 s of one processor, and
+			# more than an ask's 5 where fifty want it.
+			until = time.monotonic() + 60.0
+			while True:
+				try:
+					first = ask(sock, "list contact 0")
+					break
+				except TimeoutError:
+					if time.monotonic() > until:
+						raise failed("e: nothing answered within 60 s of a start")
+			if not first.startswith("ok "):
 				raise failed("e: nothing answered after a start")
 			slow = cpu_ticks(d.proc.pid)
 			kept = d.wait_for(REMEMBERED, "what was remembered")
