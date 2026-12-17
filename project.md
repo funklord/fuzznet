@@ -93575,9 +93575,10 @@ a second is taken for gone, and the call goes by a relay without need; the direc
 again in its time (sec 1052).
 
 - **Nothing heard is not always a way gone:** two people saying nothing with their cameras off
-  send no words, as a report is made only of frames. There the ask is granted, and asked again
-  after 15 s. That is what it costs; a word of its own to say *still here* would be one more on
-  the wire to learn the same.
+  sent no words, as a report is made only of frames. So an end with nothing to report says
+  RINGING once a second, which in a call that is up an older host takes as nothing. *As first
+  built* such a call asked for a new session every 15 s instead, and a frame said as one took
+  the other's place was lost: `live_sibling_call` found it. With an older host it still is so.
 - **Not for a call carried on by another device of one's own** (sec 1025), whose way is between
   two of one estate.
 

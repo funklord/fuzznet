@@ -30625,10 +30625,10 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
  * ended. */
 /* WHAT THIS HOST MEASURED OF PATH `g`, each stream with frames since its last
  * report, said to `to`. sec 1021, sec 1026. */
-static void live_report_path(struct live_path *g, const uint8_t call[FZN_LIVE_CALL_LEN],
+static size_t live_report_path(struct live_path *g, const uint8_t call[FZN_LIVE_CALL_LEN],
                             const uint8_t to[FZN_PUBKEY_LEN], uint64_t now_ms)
 {
-	size_t st;
+	size_t st, said = 0;
 
 	for (st = 0; st < FZND_LIVE_STREAMS; st++) {
 		fzn_live_word_t w;
@@ -30649,9 +30649,12 @@ static void live_report_path(struct live_path *g, const uint8_t call[FZN_LIVE_CA
 		w.held_ms = now_ms - g->rx[st].last_arrival_ms > 0xffffffffu
 		                    ? 0xffffffffu
 		                    : (uint32_t)(now_ms - g->rx[st].last_arrival_ms);
-		if ((len = fzn_live_write(&w, word, sizeof(word))) != 0 && fzn_daemon_say(to, word, len))
+		if ((len = fzn_live_write(&w, word, sizeof(word))) != 0 && fzn_daemon_say(to, word, len)) {
 			g->rx_reported[st] = g->rx[st].received;
+			said++;
+		}
 	}
+	return said;
 }
 
 /* THE WAY TO THE OTHER END GONE, sec 1875: a session does not lapse, so one whose way went
@@ -30760,6 +30763,10 @@ static void live_pump(void)
 			}
 		}
 	}
+	/* EACH CALL THAT IS UP HAS ITS PLACE, sec 1875, frames or none: it says it is there. */
+	for (i = 0; i < node_calls.cap; i++)
+		if (node_calls.rows[i].used && node_calls.rows[i].state == FZN_LIVE_UP)
+			(void)kept_of(node_calls.rows[i].call, 1);
 	/* QUALITY REPORTED, sec 1021: each second a call is up and a stream had
 	 * frames since the last, what this host measured of each path, to its far end
 	 * -- at a hub, each joined participant its own (sec 1027). */
@@ -30778,11 +30785,15 @@ static void live_pump(void)
 		if (now_ms < k->reported_ms + FZND_LIVE_REPORT_MS)
 			continue;
 		k->reported_ms = now_ms;
-		if (!k->n_participants)
-			live_report_path(&k->path, k->call, c->host, now_ms);
+		/* STILL HERE, where there is nothing to report: two people saying nothing are so told
+		 * from a way gone, and no session is asked for. RINGING in a call that is up, which
+		 * an older host takes as nothing. */
+		if (!k->n_participants && !live_report_path(&k->path, k->call, c->host, now_ms))
+			live_ringing(c->host, k->call);
 		for (m = 0; m < k->n_participants; m++)
-			if (k->participants[m].joined)
-				live_report_path(&k->participants[m].path, k->call, k->participants[m].host, now_ms);
+			if (k->participants[m].joined
+			    && !live_report_path(&k->participants[m].path, k->call, k->participants[m].host, now_ms))
+				live_ringing(k->participants[m].host, k->call);
 	}
 	if (node_calls.n)
 		(void)fzn_live_expire(&node_calls, wall_clock(), live_gone, NULL);
