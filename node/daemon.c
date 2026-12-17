@@ -27058,7 +27058,13 @@ static int relay_send(struct pull_target *target, struct pull_target *relay,
                       const uint8_t *request, size_t request_len, uint64_t now, uint32_t *msg);
 
 /* ASKED OF `host`, unless an ask of it waits: 1 when one is on its way. */
-static int session_ask(const uint8_t host[FZN_PUBKEY_LEN])
+static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_ms);
+
+static int session_ask(const uint8_t host[FZN_PUBKEY_LEN]) { return session_ask_within(host, FZND_SESSION_ASK_WAIT_MS); }
+
+/* `wait_ms` FOR THE DIRECT WAY'S ANSWER: shorter in a call that has gone silent, where a
+ * relay tried too soon costs less than a second more of nothing. */
+static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_ms)
 {
 	uint8_t request[2u + FZN_SESSION_ASK_LEN];
 	struct session_asking *a = NULL;
@@ -27139,7 +27145,7 @@ static int session_ask(const uint8_t host[FZN_PUBKEY_LEN])
 	 * its answer is routed back here -- once this function's own branch, measured
 	 * on hull by sec 1031's journey. */
 	if (!fzn_node_asks_send(&round_asks, &a->caller, request, sizeof(request),
-	                        wall_clock() + 60u, FZND_SESSION_ASK_WAIT_MS, session_granted, a)) {
+	                        wall_clock() + 60u, wait_ms, session_granted, a)) {
 		session_ask_close(a);
 		return 0;
 	}
@@ -27203,8 +27209,9 @@ int fzn_daemon_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, siz
 /* A CALL UP WITH NOTHING HEARD for this long has its session asked anew, sec 1875, again
  * after the second -- an ask's wait and a little -- and after the third where that brought
  * one: two people saying nothing with their cameras off are heard from no more than that. */
-#define FZND_LIVE_QUIET_MS 2500u
-#define FZND_LIVE_QUIET_ASK_MS 3250u
+#define FZND_LIVE_QUIET_MS 2000u
+#define FZND_LIVE_QUIET_WAIT_MS 1000u
+#define FZND_LIVE_QUIET_ASK_MS 1100u
 #define FZND_LIVE_QUIET_REST_MS 15000u
 static fzn_live_calls_t node_calls;
 /* ONE PATH'S QUALITY, sec 1021, a stream each: what this host measured of the
@@ -30672,7 +30679,7 @@ static void live_path_tend(struct live_path *g, const uint8_t host[FZN_PUBKEY_LE
 		    host[0], host[1], host[2], host[3], FZND_LIVE_QUIET_MS);
 	g->asked_ms = now_ms;
 	g->asked_of = of;
-	(void)session_ask(host);
+	(void)session_ask_within(host, FZND_LIVE_QUIET_WAIT_MS);
 }
 
 static void live_pump(void)
@@ -30761,19 +30768,21 @@ static void live_pump(void)
 		fzn_live_call_t *c;
 		size_t m;
 
-		if (!k->used || now_ms < k->reported_ms + FZND_LIVE_REPORT_MS
-		    || !(c = fzn_live_find(&node_calls, k->call)) || c->state != FZN_LIVE_UP)
+		if (!k->used || !(c = fzn_live_find(&node_calls, k->call)) || c->state != FZN_LIVE_UP)
+			continue;
+		if (!k->n_participants)
+			live_path_tend(&k->path, c->host, now_ms);
+		for (m = 0; m < k->n_participants; m++)
+			if (k->participants[m].joined)
+				live_path_tend(&k->participants[m].path, k->participants[m].host, now_ms);
+		if (now_ms < k->reported_ms + FZND_LIVE_REPORT_MS)
 			continue;
 		k->reported_ms = now_ms;
-		if (!k->n_participants) {
+		if (!k->n_participants)
 			live_report_path(&k->path, k->call, c->host, now_ms);
-			live_path_tend(&k->path, c->host, now_ms);
-		}
 		for (m = 0; m < k->n_participants; m++)
-			if (k->participants[m].joined) {
+			if (k->participants[m].joined)
 				live_report_path(&k->participants[m].path, k->call, k->participants[m].host, now_ms);
-				live_path_tend(&k->participants[m].path, k->participants[m].host, now_ms);
-			}
 	}
 	if (node_calls.n)
 		(void)fzn_live_expire(&node_calls, wall_clock(), live_gone, NULL);

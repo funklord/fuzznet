@@ -93564,10 +93564,12 @@ answer a session asked directly (sec 1045), and a session does not lapse: so a c
 whose direct way went -- a router started again, a phone on a network that lets nothing through
 -- said its sound into nothing until somebody hung up, with a relay standing by.
 
-Each end that has heard nothing at all from the other for 2.5 s now asks a session anew. Asked
-directly it is granted, and the way stands; unanswered, the next goes by a relay, and the call
-with it. **Measured over loopback with that one way cut: the sound goes on after 8 s**, 2.5 of
-them noticing and 3 the direct ask's wait. The direct way is asked again in its time (sec 1052).
+Each end that has heard nothing at all from the other for 2 s now asks a session anew. Asked
+directly it is granted, and the way stands; unanswered for a second, the next goes by a relay,
+and the call with it. **Measured over loopback with that one way cut, at load 70: the sound goes
+on after 4.3 s**, where it was 8.3 with a direct ask's ordinary 3 s. A way slower to answer than
+a second is taken for gone, and the call goes by a relay without need; the direct way is asked
+again in its time (sec 1052).
 
 - **Nothing heard is not always a way gone:** two people saying nothing with their cameras off
   send no words, as a report is made only of frames. There the ask is granted, and asked again
@@ -93576,8 +93578,7 @@ them noticing and 3 the direct ask's wait. The direct way is asked again in its 
 - **Not for a call carried on by another device of one's own** (sec 1025), whose way is between
   two of one estate.
 
-*Left:* the two ways held and compared, which is sec 1861's first point in full; and the 3 s,
-which a second ask by a relay beside the first would save.
+*Left:* the two ways held and compared, which is sec 1861's first point in full.
 
 **Test:** `tool/live_call_path.py`, with `FZN_FAULT_MUTE_FILE` naming ports, so that one way to
 a host goes and the others stay. Sabotage: two entries, live only.
