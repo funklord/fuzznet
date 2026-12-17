@@ -93540,6 +93540,9 @@ Devices let in or taken out, who is in charge, and the estate's rules (`node/pow
   somebody with three devices is told on each, which is the price.
 - **No news:** what was done on the device itself, and what one new to the estate finds in
   its first ten minutes.
+  **As first built that was one second, and a look every half second**, in every ordinary
+  build: `FZN_TUNE(name, what it is, the most)` was read as the least and the usual. The live
+  test set both values and so passed; its third device now has what everybody has.
 - **Who did it** is who granted the device in, who first signed the set by which one is in
   charge, or whose setting a rule is; where that is not known it is told without.
 

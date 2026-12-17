@@ -73,8 +73,11 @@ def main(argv):
 
 		def up(who):
 			os.environ["FZN_MACHINE_ID"] = "power-" + who
-			# WHAT IS FOUND IN THE FIRST 15 s is no news; C's whole time is.
-			os.environ["FZN_TUNE_POWER_SETTLE_S"] = "600" if who == "c" else "15"
+			# WHAT IS FOUND IN THE FIRST 15 s is no news; C has the time every device has,
+			# which as first built was one second (2026-12-17): this test set it for all.
+			os.environ.pop("FZN_TUNE_POWER_SETTLE_S", None)
+			if who != "c":
+				os.environ["FZN_TUNE_POWER_SETTLE_S"] = "15"
 			started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 
 		def joins(who, to):

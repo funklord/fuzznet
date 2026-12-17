@@ -32524,7 +32524,7 @@ static void power_pass(void)
 	fzn_setting_rank_t rank;
 	size_t n = 0, i, told;
 
-	if ((last && now - last < FZN_TUNE("POWER_EVERY_MS", 500u, 20000u)) || !running_admin || !running_admin->state || !contact_hash_ops
+	if ((last && now - last < FZN_TUNE("POWER_EVERY_MS", 20000u, 600000u)) || !running_admin || !running_admin->state || !contact_hash_ops
 	    || !node_apply.store || !routing_self)
 		return;
 	last = now ? now : 1u;
@@ -32540,7 +32540,7 @@ static void power_pass(void)
 		for (i = 0; i < running_admin->roots->trusted.now->member_count; i++)
 			fzn_node_power_met(&node_power, FZN_POWER_CHARGE, running_admin->roots->trusted.now->members + i * FZN_PUBKEY_LEN, NULL);
 	(void)fzn_node_settings_each(&node_settings, power_rule, NULL);
-	told = fzn_node_power_end(&node_power, routing_self, FZN_TUNE("POWER_SETTLE_S", 1u, 600u), power_who, NULL);
+	told = fzn_node_power_end(&node_power, routing_self, FZN_TUNE("POWER_SETTLE_S", 600u, 3600u), power_who, NULL);
 	if (!told)
 		return;
 	say(FZN_ENTRY_NOTE, "node/power", "%zu change(s) in who has a say, made on another device, for the person here to know of", told);

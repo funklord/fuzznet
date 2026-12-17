@@ -9784,7 +9784,7 @@ SABOTAGES = [
 	(
 		"call-path-never-asked",
 		"node/daemon.c",
-		"\tg->asked_ms = now_ms;\n\tg->asked_of = of;\n\t(void)session_ask(host);\n",
+		"\tg->asked_ms = now_ms;\n\tg->asked_of = of;\n\t(void)session_ask_within(host, FZND_LIVE_QUIET_WAIT_MS);\n",
 		"\tg->asked_ms = now_ms;\n\tg->asked_of = of;\n",
 		"a call whose direct way goes is silent until somebody hangs up; live_call_path only -- sec 1875",
 	),
