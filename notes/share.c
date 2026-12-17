@@ -260,6 +260,8 @@ fzn_notes_err_t fzn_notes_share_set_catch_up(const fzn_notes_store_t *store,
 	err = share_get(store, key, &held);
 	if (err != FZN_NOTES_OK)
 		return err;
+	if (held.catch_up == catch_up)
+		return FZN_NOTES_OK;
 	/* REWRITTEN WHOLE, its time kept: a row of the old length gains the
 	 * byte. */
 	if (!share_build(blob, held.subtree, held.contact, held.shared_at_ms, catch_up))

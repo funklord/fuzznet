@@ -14883,6 +14883,336 @@ static size_t ext_remote(void *ctx, const uint8_t *sender, int contact, const ui
 }
 
 #if defined(FZN_SPOOL_FILE_ON)
+/* ---- what is shared, on every device of this user's, sec 1885 -------------
+ *
+ * A NOTE OR A FILE SHARED BY HAND is an estate setting, as a stream's grant is (sec
+ * 660): `share/note/` or `share/file/` and 32 hex of a hash of what and with whom,
+ * its value both, so that every device has the row it is served by and lists it.
+ * Ended, it is `off` and not cleared: a clear is forgotten with the window, and a
+ * device away for longer would bring back a share that was taken away.
+ *
+ * A FILE SENT IN A CONVERSATION has no setting, as there are as many as lines. Each
+ * device knows the line, and serves by it, unless the share was ended by hand.
+ *
+ * A host that may not set the estate's shares what it holds itself, as before. */
+#define SHARE_KEY_LEN (11u + 32u)
+#define SHARE_VALUE_MAX (2u * 64u + 4u)
+#define SHARES_CARRIED_A_PASS 64u
+
+static int share_cell(int file, const uint8_t what[32], const uint8_t whom[32], uint8_t key[SHARE_KEY_LEN])
+{
+	uint8_t in[65], digest[16];
+	char hex[33];
+
+	in[0] = file ? 1u : 0u;
+	memcpy(in + 1, what, 32u);
+	memcpy(in + 33, whom, 32u);
+	if (!contact_hash_ops || !contact_hash_ops->hash(contact_hash_ops->ctx, digest, sizeof(digest), in, sizeof(in)))
+		return 0;
+	hex_of(digest, sizeof(digest), hex);
+	memcpy(key, file ? "share/file/" : "share/note/", 11u);
+	memcpy(key + 11, hex, 32u);
+	return 1;
+}
+
+/* THE SETTING of it: -1 for none, 0 for off, 1 for on. */
+static int share_standing(int file, const uint8_t what[32], const uint8_t whom[32], uint8_t value[FZN_SETTING_VALUE_MAX],
+                          size_t *len)
+{
+	uint8_t key[SHARE_KEY_LEN];
+	fzn_setting_rank_t rank;
+
+	if (!node_settings.store || !node_settings.estate || !share_cell(file, what, whom, key)
+	    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, key, sizeof(key), value, len,
+	                              &rank))
+		return -1;
+	return !(*len == 3u && !memcmp(value, "off", 3u));
+}
+
+/* SAID TO THE OTHERS: 1 where it stands as said, 0 where this host may not say. */
+static int share_say(int file, const uint8_t *what, const uint8_t *whom, int on, uint8_t catch_up)
+{
+	uint8_t key[SHARE_KEY_LEN], held[FZN_SETTING_VALUE_MAX];
+	char value[SHARE_VALUE_MAX] = "off", a[65], b[65];
+	size_t held_len = 0, n;
+	fzn_node_settings_err_t err;
+
+	if (!node_settings.store || !node_settings.estate || !share_cell(file, what, whom, key))
+		return 0;
+	if (on) {
+		hex_of(what, 32u, a);
+		hex_of(whom, 32u, b);
+		(void)snprintf(value, sizeof(value), file ? "%s %s" : "%s %s %u", a, b, (unsigned)catch_up);
+	}
+	n = strlen(value);
+	if (share_standing(file, what, whom, held, &held_len) >= 0 && held_len == n && !memcmp(held, value, n))
+		return 1;
+	err = fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, key, sizeof(key), 1,
+	                              (const uint8_t *)value, n);
+	if (err != FZN_NODE_SETTINGS_OK) {
+		say(err == FZN_NODE_SETTINGS_REFUSED ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "node/share",
+		    "%s %02x%02x%02x%02x %s by this device alone, the others not told: %s", file ? "file" : "note", what[0],
+		    what[1], what[2], what[3], on ? "shared" : "no more shared", fzn_node_settings_err_str(err));
+		return 0;
+	}
+	journal_pushed = 1;
+	return 1;
+}
+
+static void note_share_told(const uint8_t *subtree, const uint8_t *whom, int add, uint8_t catch_up)
+{
+	(void)share_say(0, subtree, whom, add, catch_up);
+}
+
+static void file_share_told(const uint8_t *root, const uint8_t *whom, int add)
+{
+	(void)share_say(1, root, whom, add, 0u);
+}
+
+/* WHETHER `root` WAS SENT TO `sender`, or in a group it is in, and is theirs still. A
+ * fetch asks many times over, so the last few answers are kept a while. */
+static int sent_to(const uint8_t *root, const uint8_t *sender)
+{
+	static struct {
+		uint8_t root[32], sender[32];
+		uint64_t until;
+		int yes;
+	} known[16];
+	static size_t next;
+	static fzn_group_held_t in;
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	const uint64_t now = mono_ms();
+	size_t i, len = 0;
+	int yes;
+
+	if (!node_attachments.store)
+		return 0;
+	for (i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+		if (known[i].until > now && !memcmp(known[i].root, root, 32u) && !memcmp(known[i].sender, sender, 32u))
+			return known[i].yes;
+	yes = fzn_attachments_in(&node_attachments, sender, root) && share_standing(1, root, sender, value, &len) != 0;
+	if (!yes && fzn_node_group_ids_of(node_attachments.store, sender, &in) == FZN_CONTACT_OK)
+		for (i = 0; i < in.n && !yes; i++)
+			yes = fzn_attachments_in(&node_attachments, in.ids[i], root)
+			      && share_standing(1, root, in.ids[i], value, &len) != 0;
+	memcpy(known[next].root, root, 32u);
+	memcpy(known[next].sender, sender, 32u);
+	known[next].until = now + 5000u;
+	known[next].yes = yes;
+	next = (next + 1u) % (sizeof(known) / sizeof(known[0]));
+	return yes;
+}
+
+/* THE SHARES THE ESTATE SAYS, gathered: a row is written and not while they are walked. */
+struct shares_said {
+	struct share_said {
+		uint8_t what[32], whom[32], catch_up;
+		uint8_t file, on;
+	} *rows;
+	size_t n, cap;
+	int short_of_room;
+};
+
+static int share_value_read(const uint8_t *v, size_t len, int file, struct share_said *s)
+{
+	if (len != (file ? 129u : 131u) || v[64] != ' ' || !unhex32(v, 64u, s->what) || !unhex32(v + 65, 64u, s->whom)
+	    || (!file && (v[129] != ' ' || v[130] < '0' || v[130] > '0' + (int)FZN_NOTES_SHARE_CATCH_UP_NO)))
+		return 0;
+	s->catch_up = file ? 0u : (uint8_t)(v[130] - '0');
+	return 1;
+}
+
+static void share_gathered(void *ctx, const fzn_setting_t *t, fzn_setting_rank_t rank)
+{
+	struct shares_said *all = (struct shares_said *)ctx;
+	struct share_said one;
+
+	(void)rank;
+	if (!t->set || t->scope != FZN_SCOPE_ESTATE || t->key_len != SHARE_KEY_LEN || memcmp(t->key, "share/", 6u) != 0)
+		return;
+	memset(&one, 0, sizeof(one));
+	one.file = memcmp(t->key + 6, "file/", 5u) == 0;
+	if (!share_value_read(t->value, t->value_len, one.file, &one))
+		return;
+	if (all->n == all->cap) {
+		const size_t cap = all->cap ? all->cap * 2u : 64u;
+		struct share_said *more = realloc(all->rows, cap * sizeof(*more));
+
+		if (!more) {
+			all->short_of_room = 1;
+			return;
+		}
+		all->rows = more;
+		all->cap = cap;
+	}
+	all->rows[all->n++] = one;
+}
+
+#ifdef FZN_FILES_ON
+/* THE ROWS FILES ARE SHARED BY, their keys: 1, or 0 where they would not be listed. */
+struct share_rows {
+	uint8_t (**keys)[FZN_PUBKEY_LEN];
+	size_t *room, *n;
+	int ok;
+};
+
+static int share_row(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	struct share_rows *r = (struct share_rows *)arg;
+
+	if (*r->n == *r->room) {
+		const size_t room = *r->room ? *r->room * 2u : 64u;
+		uint8_t(*more)[FZN_PUBKEY_LEN] = realloc(*r->keys, room * sizeof(*more));
+
+		if (!more)
+			return r->ok = 0;
+		*r->keys = more;
+		*r->room = room;
+	}
+	memcpy((*r->keys)[(*r->n)++], subject, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+static int file_share_rows(uint8_t (**keys)[FZN_PUBKEY_LEN], size_t *room, size_t *n)
+{
+	struct share_rows r = { keys, room, n, 1 };
+
+	*n = 0;
+	return fzn_persist_each(node_apply.store, FZN_PERSIST_FILE_SHARE, share_row, &r) && r.ok;
+}
+#endif
+
+/* EACH ROW HERE THE ESTATE SAYS `off` OF, gone; and one it says nothing of, made before
+ * this or by a host that might not say, told once this host has heard from the others.
+ * How many were told. */
+static size_t shares_here(int tell)
+{
+	static fzn_notes_share_t *rows;
+	static size_t room;
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t n = 0, i, len = 0, told = 0;
+
+	if (notes_on && fzn_notes_share_all(&node_notes.store, &rows, &room, &n) == FZN_NOTES_OK)
+		for (i = 0; i < n; i++) {
+			const int on = share_standing(0, rows[i].subtree, rows[i].contact, value, &len);
+
+			if (on == 0)
+				(void)fzn_notes_share_remove(&node_notes.store, rows[i].subtree, rows[i].contact);
+			else if (on < 0 && tell && told < SHARES_CARRIED_A_PASS
+			         && share_say(0, rows[i].subtree, rows[i].contact, 1, rows[i].catch_up))
+				told++;
+		}
+#ifdef FZN_FILES_ON
+	if (files_on) {
+		static uint8_t (*keys)[FZN_PUBKEY_LEN];
+		static size_t keys_room;
+		n = 0;
+		if (file_share_rows(&keys, &keys_room, &n))
+			for (i = 0; i < n; i++) {
+				uint8_t root[32], whom[32], conversation[32];
+				char name[FZN_ATTACHMENT_NAME_MAX + 1u];
+				size_t name_len = 0;
+				int on;
+
+				if (!fzn_node_files_share_read(&files, keys[i], root, whom))
+					continue;
+				on = share_standing(1, root, whom, value, &len);
+				if (on == 0)
+					(void)fzn_node_files_share(&files, root, whom, 0, wall_ms());
+				else if (on < 0 && tell && told < SHARES_CARRIED_A_PASS
+				         && !fzn_attachments_received(&node_attachments, root, conversation, name, &name_len)
+				         && share_say(1, root, whom, 1, 0u))
+					told++;
+			}
+	}
+#endif
+	return told;
+}
+
+/* ONCE A SECOND, where a setting or the files here changed since. */
+static void shares_pass(int alone)
+{
+	static uint64_t next_ms, seen;
+	static size_t seen_files, carried = 1u;
+	static struct shares_said all;
+	fzn_contact_t contact;
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t i, n_files = 0, len = 0, made = 0;
+	uint64_t stamp;
+	const int tell = carried && (alone || node_idle.caught_up);
+
+	if (mono_ms() < next_ms || !node_settings.store || !node_settings.estate || !node_settings.store->stamp)
+		return;
+	next_ms = mono_ms() + 1000u;
+#ifdef FZN_FILES_ON
+	if (files_on)
+		(void)fzn_node_files_list(&files, NULL, 0u, &n_files);
+#endif
+	stamp = node_settings.store->stamp(node_settings.store->ctx, FZN_PERSIST_SETTING);
+	if (stamp && stamp == seen && n_files == seen_files && !tell)
+		return;
+	seen = stamp;
+	seen_files = n_files;
+	carried = shares_here(tell);
+	if (!tell)
+		carried = 1u;
+	all.n = 0;
+	all.short_of_room = 0;
+	if (fzn_node_settings_each(&node_settings, share_gathered, &all) != FZN_NODE_SETTINGS_OK)
+		return;
+	for (i = 0; i < all.n; i++) {
+		const struct share_said *r = &all.rows[i];
+
+		/* WITH NOBODY KNOWN HERE, a group left or a contact not yet heard of: no row,
+		 * until there is. */
+		if (memcmp(r->whom, FZN_NODE_FILES_EVERY_CONTACT, FZN_PUBKEY_LEN) != 0
+		    && fzn_contact_get(node_apply.store, r->whom, &contact) != FZN_CONTACT_OK
+		    && fzn_node_group_name(node_apply.store, r->whom, name, &len) != FZN_CONTACT_OK)
+			continue;
+		if (!r->file && notes_on) {
+			made += fzn_notes_share_add(&node_notes.store, r->what, r->whom, wall_ms()) == FZN_NOTES_OK
+			        && fzn_notes_share_set_catch_up(&node_notes.store, r->what, r->whom, r->catch_up) == FZN_NOTES_OK;
+		}
+#ifdef FZN_FILES_ON
+		else if (r->file && files_on)
+			made += fzn_node_files_share(&files, r->what, r->whom, 1, wall_ms()) == FZN_NODE_FILES_OK;
+#endif
+	}
+	if (all.n)
+		say(all.short_of_room ? FZN_ENTRY_WARNING : FZN_ENTRY_DEBUG, "node/share",
+		    "%zu share(s) of this user's devices, %zu served from here%s", all.n, made,
+		    all.short_of_room ? ", and more there was no memory for" : "");
+}
+
+/* A GROUP LEFT, or a grantee gone: ended for every device, and the rows here go. */
+static int shares_forget(void *ctx, const uint8_t *id)
+{
+	static fzn_notes_share_t *rows;
+	static size_t room;
+	size_t n = 0, i;
+
+	if (notes_on && fzn_notes_share_all(&node_notes.store, &rows, &room, &n) == FZN_NOTES_OK)
+		for (i = 0; i < n; i++)
+			if (memcmp(rows[i].contact, id, FZN_PUBKEY_LEN) == 0)
+				(void)share_say(0, rows[i].subtree, id, 0, 0u);
+#ifdef FZN_FILES_ON
+	if (files_on) {
+		static uint8_t (*keys)[FZN_PUBKEY_LEN];
+		static size_t keys_room;
+		uint8_t root[32], whom[32], value[FZN_SETTING_VALUE_MAX];
+		size_t len = 0;
+
+		n = 0;
+		if (file_share_rows(&keys, &keys_room, &n))
+			for (i = 0; i < n; i++)
+				if (fzn_node_files_share_read(&files, keys[i], root, whom) && !memcmp(whom, id, FZN_PUBKEY_LEN)
+				    && share_standing(1, root, whom, value, &len) > 0)
+					(void)share_say(1, root, id, 0, 0u);
+	}
+#endif
+	return fzn_node_admin_group_forget(ctx, id);
+}
+
 /* A STICKER A LINE NAMES, sec 682: what a message carries is a reference
  * (`sticker/pack.h`), and its pack a file of somebody's. A line come IN
  * wants the pack, so it is fetched to be shown -- from whoever granted it
@@ -14915,7 +15245,8 @@ static void sticker_seen(void *ctx, const uint8_t *contact, uint8_t direction,
 	if (fzn_node_files_held(&files, ref.root, &held) == FZN_NODE_FILES_OK) {
 		if (direction == FZN_MESSAGE_OUT
 		    && fzn_node_files_share(&files, ref.root, contact, 1, wall_ms())
-		               == FZN_NODE_FILES_OK)
+		               == FZN_NODE_FILES_OK
+		    && share_say(1, ref.root, contact, 1, 0u))
 			say(FZN_ENTRY_DEBUG, "sticker", "pack %02x%02x%02x%02x granted to %02x%02x%02x%02x",
 			    ref.root[0], ref.root[1], ref.root[2], ref.root[3], contact[0], contact[1],
 			    contact[2], contact[3]);
@@ -25198,6 +25529,8 @@ static void put_tick(void)
 		put_end(e, PUT_FAILED, "added, but not shared with every contact");
 		return;
 	}
+	if (e->public_)
+		file_share_told(ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1);
 	fzn_node_file_ref_write(&ref, e->ref);
 	fzn_wipe(&ref, sizeof(ref));
 	if (node_apply.store)
@@ -36205,7 +36538,7 @@ static int files_also_shared(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],
                              const uint8_t sender[FZN_PUBKEY_LEN])
 {
 	(void)ctx;
-	return notes_on && fzn_node_notes_shares_file(&node_notes, sender, root);
+	return (notes_on && fzn_node_notes_shares_file(&node_notes, sender, root)) || sent_to(root, sender);
 }
 #endif
 
@@ -36303,6 +36636,24 @@ static int apart_take(void *ctx, unsigned slot, const uint8_t *bytes, size_t len
 	       && fzn_node_notes_file(&node_notes, bytes, len, NULL) == FZN_NOTES_OK
 	       && node_apply.hash->hash(node_apply.hash->ctx, row, sizeof(row), bytes, len)
 	       && node_apply.store->load(node_apply.store->ctx, FZN_PERSIST_NOTE_HISTORY, row, blob, sizeof(blob), &held);
+}
+
+/* A FILE SENT IN A CONVERSATION, which every device serves by the line, sec 1885. */
+static int apart_own(void *ctx, unsigned slot, const uint8_t subject[32])
+{
+	uint8_t root[32], whom[32];
+
+	(void)ctx;
+#ifdef FZN_FILES_ON
+	return slot == FZN_PERSIST_FILE_SHARE && files_on && fzn_node_files_share_read(&files, subject, root, whom)
+	       && fzn_attachments_in(&node_attachments, whom, root);
+#else
+	(void)slot;
+	(void)subject;
+	(void)root;
+	(void)whom;
+	return 0;
+#endif
 }
 
 static size_t apart_offer(void *ctx, unsigned slot, const uint8_t subject[32], uint8_t *out, size_t cap)
@@ -36746,6 +37097,7 @@ static void apart_begin(const uint8_t *host, int going)
 	apart.walk.blobs = apart_blobs;
 	apart.walk.lacked = apart_lacked;
 	apart.walk.offer = apart_offer;
+	apart.walk.own = apart_own;
 	fzn_handover_begin(&apart.walk);
 	node_journal.leaving = going;
 }
@@ -40928,7 +41280,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			 * an adder whose clock is behind no longer hands a new member
 			 * what was written before it joined (sec 722). */
 			node_groups.clock = estate_clock;
-			node_groups.forget = fzn_node_admin_group_forget;
+			node_groups.forget = shares_forget;
 			node_groups.forget_ctx = &admin;
 			node_groups.log.dropped = group_dropped;
 			/* EPOCH SECRETS, sec 627: sealed to prekeys, this host's
@@ -40991,6 +41343,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					admin.files_ctx = &files;
 					files.store = store_ops;
 					files.also_shared = files_also_shared;
+					files.share_told = file_share_told;
 					files_on = 1;
 					file_holds_begin();
 #ifdef FZN_CATALOG_ON
@@ -41056,6 +41409,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						node_notes.open = shelf_open;
 						node_notes.text_ctx = &shelf;
 						node_notes.collect = shelf_collect;
+						node_notes.share_told = note_share_told;
 						node_notes.place = shelf_place;
 						node_notes.span = shelf_span;
 						admin.text_shared = shared_text;
@@ -41970,6 +42324,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("typing_pay", typing_pay());
 			LOOP_TIMED("spare_tick", spare_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
+			LOOP_TIMED("shares_pass", shares_pass(!npulls));
 			LOOP_TIMED("apart_tick", apart_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("apart_carry_tick", apart_carry_tick(!round_step));
 			LOOP_TIMED("apart_ending_tick", apart_ending_tick());

@@ -99,6 +99,20 @@ static int entry_save(const fzn_attachments_t *a, const uint8_t contact[32], uin
 	       && a->store->save(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, e, E_LEN);
 }
 
+int fzn_attachments_in(const fzn_attachments_t *a, const uint8_t contact[32], const uint8_t root[32])
+{
+	uint8_t e[E_LEN];
+	uint64_t i;
+
+	if (!root)
+		return 0;
+	/* THE NEWEST FIRST, as what was just sent is what is asked for. */
+	for (i = fzn_attachments_count(a, contact); i > 0u; i--)
+		if (entry_load(a, contact, i - 1u, e) && !e[E_RELEASED] && memcmp(e + E_ROOT, root, 32u) == 0)
+			return 1;
+	return 0;
+}
+
 /* THE CONVERSATIONS NOTED, in the order first noted. */
 static int conversation_at(const fzn_attachments_t *a, uint64_t i, uint8_t contact[32])
 {

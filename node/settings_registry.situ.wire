@@ -131,6 +131,8 @@ registry node
   key="revocation/k" cell=count max=255 min=1 safe=higher scope=estate
   key="routing/advertise" cell=flag default="off" display=advertised safe=lower scope=estate
   key="routing/public" cell=flag default="off" display=advertised safe=lower scope=estate
+  key="share/file/" cell=text family display=verb max_size=129 min_size=3 scope=estate
+  key="share/note/" cell=text family display=verb max_size=131 min_size=3 scope=estate
   key="sticker/" cell=text family display=verb max_size=256 min_size=1 scope=estate\x20|\x20host
   key="stream/grant/" cell=count family display=verb max=3 min=0 scope=estate
   key="visit/address" cell=address max_size=253 scope=host

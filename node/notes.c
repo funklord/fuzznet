@@ -3337,6 +3337,8 @@ static size_t change_share(fzn_node_notes_t *n, int add, const uint8_t *at, size
 		           fzn_contact_err_str(cerr));
 	if (!add) {
 		err = fzn_notes_share_remove(&n->store, subtree, contact.key);
+		if (err == FZN_NOTES_OK && n->share_told)
+			n->share_told(subtree, contact.key, 0, 0u);
 		return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
 	}
 	/* A NOTE THIS NODE HOLDS, so a typo is refused rather than shared and
@@ -3353,6 +3355,9 @@ static size_t change_share(fzn_node_notes_t *n, int add, const uint8_t *at, size
 	 * kept: a later member's catch-up is decided from here on. */
 	if (err == FZN_NOTES_OK && catch_up >= 0)
 		err = fzn_notes_share_set_catch_up(&n->store, subtree, contact.key, (uint8_t)catch_up);
+	if (err == FZN_NOTES_OK && n->share_told)
+		n->share_told(subtree, contact.key, 1,
+		              catch_up >= 0 ? (uint8_t)catch_up : (uint8_t)FZN_NOTES_SHARE_CATCH_UP_GROUP);
 	return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : refuse(reply, cap, err);
 }
 

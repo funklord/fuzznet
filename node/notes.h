@@ -207,6 +207,11 @@ typedef struct fzn_node_notes {
 	fzn_node_notes_place_fn place;
 	fzn_node_notes_span_fn span;
 	void *text_ctx;
+	/* A SUBTREE SHARED OR UNSHARED BY HAND with `whom`, once it is, sec 1885: for
+	 * the user's other devices to hear. `catch_up` a FZN_NOTES_SHARE_CATCH_UP_*.
+	 * NULL tells nobody. */
+	void (*share_told)(const uint8_t subtree[FZN_TREE_ID_LEN], const uint8_t whom[FZN_PUBKEY_LEN], int add,
+	                   uint8_t catch_up);
 	/* WHAT EACH PEER SAID IT HOLDS WHOLE, sec 1877, so that it is not offered again each
 	 * round: allocated as peers are met, in RAM alone. Zeroed to begin with. */
 	struct fzn_node_notes_whole **whole; /* each where it was made: a push holds one */

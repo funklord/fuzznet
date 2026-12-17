@@ -55,6 +55,10 @@ int fzn_attachments_received(const fzn_attachments_t *a, const uint8_t root[32],
                              uint8_t conversation[32], char name[FZN_ATTACHMENT_NAME_MAX + 1u],
                              size_t *name_len);
 
+/* WHETHER `root` WENT IN `contact`'s CONVERSATION, either way, and no rule let it go
+ * since: what lets any of the sender's devices serve it, sec 1885. */
+int fzn_attachments_in(const fzn_attachments_t *a, const uint8_t contact[32], const uint8_t root[32]);
+
 /* How many attachments `contact`'s conversation has noted. */
 uint64_t fzn_attachments_count(const fzn_attachments_t *a, const uint8_t contact[32]);
 

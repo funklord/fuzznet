@@ -159,6 +159,9 @@ typedef struct fzn_node_files {
 	int (*also_shared)(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],
 	                   const uint8_t sender[FZN_PUBKEY_LEN]);
 	void *also_shared_ctx;
+	/* SHARED OR UNSHARED BY HAND with `grantee`, sec 1885: told once the row is
+	 * written or gone, for the user's other devices to hear. NULL tells nobody. */
+	void (*share_told)(const uint8_t root[FZN_BLOB_HASH_LEN], const uint8_t grantee[FZN_PUBKEY_LEN], int add);
 } fzn_node_files_t;
 
 /* THE PLAYHEAD OF `root`, sec 998: the leaf its fetch asks from first, 0

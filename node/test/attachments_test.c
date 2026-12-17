@@ -220,6 +220,19 @@ static void test_a_line_noted_once(void)
 	              && take(0xc1, 1, 680u, 0x01, 10u, &added) && added == 0
 	              && fzn_attachments_count(&A, contact) == 1u,
 	      "a line told twice is noted once");
+	{
+		/* WHOSE CONVERSATION A FILE WENT IN, sec 1885, until a rule lets it go. */
+		const fzn_retain_rule_t all = rule("prune attachments size 0");
+		uint8_t root[32], y[32];
+
+		memset(root, 0x01, sizeof(root));
+		memset(y, 0xc2, sizeof(y));
+		CHECK(fzn_attachments_in(&A, contact, root) && !fzn_attachments_in(&A, y, root)
+		              && !fzn_attachments_in(&A, contact, y),
+		      "a file sent is not in its conversation, or is in another's");
+		CHECK(trim(&all, 1u) && tally.released == 1u && !fzn_attachments_in(&A, contact, root),
+		      "a file a rule let go is in its conversation still");
+	}
 }
 
 /* A FILE'S NAME KEPT BY ITS ROOT, sec 1574: the first line in names it, a

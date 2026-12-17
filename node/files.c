@@ -2602,6 +2602,8 @@ static size_t change_share(fzn_node_files_t *files, fzn_verb_t verb, const uint8
 		/* PRIVATE ALREADY is what was asked for. */
 		if (!add && err == FZN_NODE_FILES_ERR_ABSENT)
 			err = FZN_NODE_FILES_OK;
+		if (err == FZN_NODE_FILES_OK && files->share_told)
+			files->share_told(root, grantee, add);
 	} else {
 		/* `@NAME` IS A GROUP, found by its name; a revocation also takes
 		 * the grantee as 64 hex, as a notes share does (sec 516). */
@@ -2627,6 +2629,13 @@ static size_t change_share(fzn_node_files_t *files, fzn_verb_t verb, const uint8
 			memcpy(grantee, contact.key, sizeof(grantee));
 		}
 		err = fzn_node_files_share(files, root, grantee, add, files_now_ms());
+		/* ONE SENT THEM IN A CONVERSATION is theirs to fetch with no row, and what
+		 * ends that is the telling. */
+		if (!add && err == FZN_NODE_FILES_ERR_ABSENT && files->share_told && files->also_shared
+		    && files->also_shared(files->also_shared_ctx, root, grantee))
+			err = FZN_NODE_FILES_OK;
+		if (err == FZN_NODE_FILES_OK && files->share_told)
+			files->share_told(root, grantee, add);
 	}
 	return err == FZN_NODE_FILES_OK ? answer(reply, cap, FZN_REPLY_OK, NULL)
 	                                : refused(reply, cap, err);
@@ -2773,6 +2782,8 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 		if (err == FZN_NODE_FILES_OK && public_)
 			err = fzn_node_files_share(files, ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1,
 			                           files_now_ms());
+		if (err == FZN_NODE_FILES_OK && public_ && files->share_told)
+			files->share_told(ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1);
 		if (err != FZN_NODE_FILES_OK)
 			return refused(reply, reply_cap, err);
 		fzn_node_file_ref_write(&ref, bytes);

@@ -79,6 +79,9 @@ typedef struct fzn_handover {
 	/* EVERY FILE AND TEXT something here still names, each to `fn`: 1, or 0
 	 * where they would not be listed. NULL holds none. */
 	int (*blobs)(void *ctx, int (*fn)(void *arg, const uint8_t root[32]), void *arg);
+	/* A ROW THAT IS THIS HOST'S ALONE though its slot's are not, as what it says the
+	 * other knows without it: nonzero and it is not asked about. NULL for none. */
+	int (*own)(void *ctx, unsigned slot, const uint8_t subject[32]);
 	/* WHAT TO OFFER of a row not had there, into `out`: its length, or 0 for one
 	 * that comes by itself or that only the person can do something about. NULL
 	 * offers none. */

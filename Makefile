@@ -9386,6 +9386,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 600 python3 tool/live_division.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE IN CHARGE STOLEN, answered from one other, secs 1868-1869.
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# WHAT ONE DEVICE SHARES, shared by the others when it is gone, sec 1885.
+	@timeout 430 python3 tool/live_share_outlives.py $(BUILD_DIR)/faults/fuzznetd
 	@# A PERSON AND THEIR MACHINES IN ONE ESTATE, taken apart, sec 1883.
 	@timeout 590 python3 tool/live_apart.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT SOMEBODY MAY DO, said once for every machine, sec 1871.

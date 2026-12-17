@@ -93847,12 +93847,8 @@ aside that nobody dares let go.
   so the host that leaves hands it over.
 - **What is shared is known where it was shared, and nowhere else**: a note with a contact, a
   file sent. With that device gone the sharing ends, though every other device has the note.
-  `list apart` says each as a request, and the device asked does it again. *Left:* a share
-  as the estate's, which would do away with that for any device that dies. A folder or a file
-  shared by hand can go as stream grants do (sec 660), a setting each, written over the rows
-  that are there once and only once, or an unshared folder comes back by a device long away. An
-  attachment is not to: one is shared with each line that sends it, so every device can tell it
-  from the conversation, where a setting each would be thousands.
+  `list apart` says each as a request, and the device asked does it again. *Since sec 1885 a
+  share is every device's, and a machine that leaves has none to hand over.*
 
 ### From the person's own device
 
@@ -93911,3 +93907,30 @@ cheaper and not less, and the second a format for what the order already says.
 
 **Tests:** `buckets_test`, of 300 items, one more at either side, in the bytes of ids listed;
 `reconcile_test`. Sabotage: five entries.
+
+## 1885. What one device shares, every device of one's does, 2026-12-17 {#share-everywhere}
+
+Status:  settled 2026-12-17
+Decides: share-everywhere
+
+A note or a file shared was known to the device it was shared from alone (sec 1883 found it), so
+that device gone, the friend was told of nothing new in the folder and could not fetch the file,
+though every other device had both. And ended at one, a share made at two went on at the other.
+
+- **Shared by hand, it is an estate setting**, as a stream's grant is (sec 660): `share/note/` and
+  `share/file/`, told as it is made, and each device makes the row it serves and lists by.
+- **Ended, it is `off`, and not cleared.** A clear is forgotten with the journal's window, and a
+  device away for longer would bring the share back by its own old row.
+- **A file sent in a conversation has no setting**, as there is one to a line and there may be
+  thousands. Every device holds the line, and serves the file to whom it went by that
+  (`fzn_attachments_in`); taken back by hand it is `off` like the rest.
+- **Shares of before are told** once a device has heard from the others, 64 a second: not
+  sooner, or it would say anew what another had ended.
+- **A group left ends what was shared with it**, on every device.
+
+A host that may not set the estate's settings shares what it holds itself, as before.
+
+**What is not at once:** a device just started serves by what it knew until it has heard from the
+others, a second or so, as with every revocation.
+
+**Tests:** `tool/live_share_outlives.py`, `handover_test`, `attachments_test`. Sabotage: five entries.

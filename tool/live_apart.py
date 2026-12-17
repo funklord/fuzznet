@@ -5,8 +5,8 @@ N is a machine, and the first device this person ever had; L is their laptop, in
 beside it; N2 another machine; C a contact of theirs. All of one estate but C.
 
     a  with notes, conversations, a group, a file and a login there, N is asked to leave before
-       it has asked: refused. L is asked, and lacks the file and what N alone shares: N says
-       what L is to do about each
+       it has asked: refused. L is asked, and lacks the file alone: N says what L is
+       to do about it
     b  L does it, and then has everything. N2, a member and not in charge, is no one to ask
     c  N leaves: another key, an estate of its own, its own settings and the login with it and
        none of the notes. L grants the one request, comes in, and manages it
@@ -181,13 +181,12 @@ def main(argv):
 			until("a: L never had what N wrote", lambda: TEXT in said("l", "list note top") and
 			      "from-the-nas" in said("l", "list message carl"))
 			asked("n", "lacking")
-			until(lambda: "a: more than a file and what is shared is lacking at L: %r" % said("n", "get apart"),
-			      lambda: [w.split(":")[:2] for w in asked("n", "lacking").split()[4].split(",")] == [
-			          ["0", "1"], ["22", "1"], ["29", "1"]], 120.0)
+			until(lambda: "a: more than a file is lacking at L: %r" % said("n", "get apart"),
+			      lambda: [w.split(":")[:2] for w in asked("n", "lacking").split()[4].split(",")] == [["0", "1"]], 120.0)
 			todo = said("n", "list apart").split()[3:]
-			if [w.split("+")[0] for w in todo] != ["fetch", "add", "grant"] or ref[:64] not in todo[0] or edited not in todo[1]:
+			if [w.split("+")[0] for w in todo] != ["fetch"] or ref[:64] not in todo[0] or edited not in said("l", "list share"):
 				raise failed("a: N says this is to be done: %r" % todo)
-			print("livecheck: a: N may not leave unasked, and L lacks one file and what N alone shares")
+			print("livecheck: a: N may not leave unasked, and L lacks one file alone, what N shares being shared there")
 
 			for w in todo:
 				until("b: L will not %r: %r" % (w, said("l", w.replace("+", " "))),

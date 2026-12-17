@@ -194,6 +194,12 @@ static void test_sorted(void)
 	CHECK(fzn_handover_rule(FZN_PERSIST_OWN_IDENTITY) == FZN_HANDOVER_OWN, "a host's key is its own");
 }
 
+static int known_by_the_line(void *ctx, unsigned slot, const uint8_t subject[32])
+{
+	(void)ctx;
+	return slot == FZN_PERSIST_FILE_SHARE && subject[0] == 7u;
+}
+
 static void test_walk(void)
 {
 	fzn_handover_t h;
@@ -262,6 +268,15 @@ static void test_walk(void)
 	old = 1;
 	CHECK(walked(&h) == FZN_HANDOVER_ERR_SHAPE, "a host of before this says so, and is not taken for a yes");
 	old = 0;
+
+	/* A ROW THE OTHER KNOWS WITHOUT IT. */
+	put(&here, FZN_PERSIST_FILE_SHARE, 7u, "sent in a line");
+	put(&here, FZN_PERSIST_FILE_SHARE, 8u, "shared by hand");
+	h.own = known_by_the_line;
+	CHECK(walked(&h) == FZN_HANDOVER_DONE && h.lacking[FZN_PERSIST_FILE_SHARE] == 1u && h.asked == 43u,
+	      "a row the other knows without it is asked about, or one it does not is not");
+	h.own = NULL;
+	here.n -= 2u;
 
 	/* AN EARLIER VERSION, which comes by nothing but being given. */
 	put(&here, FZN_PERSIST_NOTE_HISTORY, 4u, "version one");

@@ -421,6 +421,10 @@ fzn_handover_err_t fzn_handover_step(fzn_handover_t *h, fzn_reconcile_ask_t ask,
 		uint8_t *row = rows + n * FZN_HANDOVER_ROW_LEN;
 		size_t len = 0;
 
+		if (h->own && h->own(h->ctx, h->slot, subject)) {
+			gone++;
+			continue;
+		}
 		memcpy(row, subject, 32u);
 		memset(row + 32u, 0, 32u);
 		if (h->slot != FZN_HANDOVER_BLOBS && !row_hash(h->store, h->hash, h->slot, subject, row + 32u)) {
