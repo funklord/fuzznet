@@ -255,6 +255,13 @@ static void test_an_object_carried_whole(void)
 		              && fzn_journal_next(&a.journal, w, FZN_NODE_JOURNAL_STREAM) == next,
 		      "a restored host wrote before it had caught up");
 		a.catching_up = 0;
+		/* NOR ONE LEAVING ITS ESTATE, sec 1883, while another is asked if it has all. */
+		a.leaving = 1;
+		CHECK(fzn_node_journal_append_object(&a, w, &SIGN, object, sizeof(object), 7u, NULL)
+		                      == FZN_NODE_JOURNAL_WAITING
+		              && fzn_journal_next(&a.journal, w, FZN_NODE_JOURNAL_STREAM) == next,
+		      "a host about to leave wrote what nobody will have");
+		a.leaving = 0;
 	}
 	object[1] = 0x36u;
 	CHECK(fzn_node_journal_append_object(&a, w, &SIGN, object, sizeof(object), 7u, NULL)

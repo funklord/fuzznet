@@ -266,6 +266,10 @@ typedef int (*fzn_node_shelf_keep_t)(void *ctx, const uint8_t root[FZN_BLOB_HASH
 fzn_node_shelf_err_t fzn_node_shelf_collect(fzn_node_shelf_t *shelf, fzn_node_shelf_keep_t keep,
                                             void *keep_ctx, size_t *kept, size_t *removed);
 
+/* EVERY TEXT HELD WHOLE, the disk's and RAM's, each to `fn`, which answers
+ * nonzero to go on: STORE when the directory will not read or `fn` stopped. */
+fzn_node_shelf_err_t fzn_node_shelf_each(const fzn_node_shelf_t *shelf, fzn_node_shelf_keep_t fn, void *ctx);
+
 /*
  * A SHELF WITH A DISK THAT WILL NOT WRITE, sec 919. A text the disk refuses, sealed
  * here or arriving from a peer, is kept in RAM, sealed as it would be on disk, and

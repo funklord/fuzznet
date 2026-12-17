@@ -2283,6 +2283,7 @@ int fzn_node_notes_names_blob(fzn_node_notes_t *n, const uint8_t root[FZN_BLOB_H
 
 /* THE TEXTS THE HISTORY NAMES, as the last refresh read them. */
 static uint8_t history_roots[FZN_NOTES_HISTORY_MAX][FZN_BLOB_HASH_LEN];
+static uint64_t history_lengths[FZN_NOTES_HISTORY_MAX];
 static size_t n_history_roots;
 static int history_unread;
 
@@ -2294,8 +2295,19 @@ static void history_root(void *ctx, const uint8_t row[FZN_PUBKEY_LEN], fzn_recor
 	(void)ctx;
 	(void)row;
 	if (n_history_roots < FZN_NOTES_HISTORY_MAX && fzn_tree_open(record, &node) == FZN_TREE_OK
-	    && fzn_notes_ref_of(&node, &ref))
+	    && fzn_notes_ref_of(&node, &ref)) {
+		history_lengths[n_history_roots] = ref.length;
 		memcpy(history_roots[n_history_roots++], ref.root, FZN_BLOB_HASH_LEN);
+	}
+}
+
+const uint8_t *fzn_node_notes_history_text(size_t i, uint64_t *length)
+{
+	if (i >= n_history_roots)
+		return NULL;
+	if (length)
+		*length = history_lengths[i];
+	return history_roots[i];
 }
 
 void fzn_node_notes_history_refresh(fzn_node_notes_t *n)

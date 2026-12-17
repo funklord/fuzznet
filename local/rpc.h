@@ -334,6 +334,79 @@ typedef struct fzn_rpc_power {
 int fzn_rpc_power(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_power_t *p), void *ctx, size_t *unseen);
 int fzn_rpc_power_seen(fzn_rpc_t *c, uint64_t at_s);
 int fzn_rpc_visit_rule_everywhere(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9], fzn_rpc_let_t *told);
+
+/* A MACHINE OUT OF ITS PERSON'S ESTATE, sec 1883, into one of the machines' own, so that
+ * its root reads none of the person's notes. Asked of the machine, `there`; `host` the
+ * device it is to ask whether it has everything, 64 hex, NULL for any in charge.
+ *
+ * `ask` begins that and `apart` says how it stands. `leave` goes once it is FZN_RPC_APART_ALL
+ * -- beside the machine whose invite `code` is, or on its own for NULL -- saying the new
+ * host's key and what it is visited by. `back` undoes it, whole; `end` lets go for good of
+ * what the machine held of the person's, with no way back: begun when it answers, and
+ * over when `apart` is FZN_RPC_APART_NONE again. */
+enum fzn_rpc_apart_state {
+	FZN_RPC_APART_NONE = 0,	   /* nobody asked anything */
+	FZN_RPC_APART_ASKING = 1,  /* `asked` so far */
+	FZN_RPC_APART_ALL = 2,	   /* `host` has everything: it may leave */
+	FZN_RPC_APART_LACKING = 3, /* `host` lacks `lacking`, by kind */
+	FZN_RPC_APART_FAILED = 4,  /* `why` */
+	FZN_RPC_APART_IS = 5,	   /* it has left: it was `was`, with `left` still to be told */
+	FZN_RPC_APART_ENDING = 6   /* what it held as `was` goes: `asked` files so far */
+};
+#define FZN_RPC_APART_KINDS 24
+typedef struct fzn_rpc_apart {
+	int state;
+	char host[65], was[65];
+	size_t asked, lacking, left;
+	struct {
+		char what[48]; /* "notes' keys", in English: a listing's word */
+		size_t count;
+	} kinds[FZN_RPC_APART_KINDS];
+	size_t kind_count;
+	char why[200];
+} fzn_rpc_apart_t;
+#define FZN_RPC_APART_CODE_MAX FZN_RPC_VISIT_CODE_MAX
+int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out);
+int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host);
+int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char visit[FZN_RPC_APART_CODE_MAX + 1]);
+int fzn_rpc_apart_back(fzn_rpc_t *there);
+int fzn_rpc_apart_end(fzn_rpc_t *there);
+
+/* THE WHOLE OF IT FROM THE PERSON'S OWN DEVICE, `here`, which is to be in charge: a step a
+ * second or so, none waiting on the machine for longer than one request.
+ *
+ * Zeroed, with `name` what the machine is to be called here. `tend` asks, brings here what
+ * only the machine has -- its files fetched, what it shares shared here -- and asks again,
+ * until `at` is FZN_RPC_APART_READY; `told` says what is still lacking meanwhile. `go` is
+ * the person's word. After it `there` answers nobody: `tend` is given NULL, says yes to the
+ * new host as a contact, logs in to it, and is done at FZN_RPC_APART_IN, from when the
+ * machine is spoken to by `key` (`fzn_rpc_init_at`). `error` is why nothing goes on.
+ *
+ * `forget` is after `end`: the key the machine had, `was`, out of the estate. That one and
+ * no other of the same machine, where the person may have a host of their own. */
+enum fzn_rpc_apart_at {
+	FZN_RPC_APART_BEGIN = 0,
+	FZN_RPC_APART_CHECKING = 1,
+	FZN_RPC_APART_READY = 2,
+	FZN_RPC_APART_GOING = 3,
+	FZN_RPC_APART_IN = 4,
+	FZN_RPC_APART_STOPPED = 5
+};
+typedef struct fzn_rpc_apart_move {
+	int at;
+	char name[33];
+	char key[65];
+	char code[FZN_RPC_APART_CODE_MAX + 1];
+	int beside;		/* it joins another, and asks to be nobody's contact */
+	int known, visiting;
+	uint64_t next_ms;	/* not asked again before */
+	size_t brought;		/* files and shares seen to here */
+	fzn_rpc_apart_t told;
+	char error[200];
+} fzn_rpc_apart_move_t;
+int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *m);
+int fzn_rpc_apart_go(fzn_rpc_t *there, fzn_rpc_apart_move_t *m, const char *code);
+int fzn_rpc_apart_forget(fzn_rpc_t *here, const char *was);
 /* NO MORE THAN `level`, NOTHING or LOOK, of any subject granted to them here by name,
  * a follower's among them, which `door_subjects` does not list. */
 int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level);

@@ -92,6 +92,10 @@ fzn_notes_err_t fzn_notes_share_remove(const fzn_notes_store_t *store,
 fzn_notes_err_t fzn_notes_share_forget(const fzn_notes_store_t *store,
                                        const uint8_t contact[FZN_PUBKEY_LEN], size_t *removed);
 
+/* THE SHARE filed as `row`, sec 1883: ABSENT where there is none. */
+fzn_notes_err_t fzn_notes_share_read(const fzn_notes_store_t *store, const uint8_t row[FZN_PUBKEY_LEN],
+                                     fzn_notes_share_t *out);
+
 /* Every share, `cap` of them. */
 fzn_notes_err_t fzn_notes_share_list(const fzn_notes_store_t *store, fzn_notes_share_t *out,
                                      size_t cap, size_t *count);

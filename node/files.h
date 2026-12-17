@@ -367,6 +367,10 @@ fzn_node_files_err_t fzn_node_files_share(fzn_node_files_t *files,
                                           const uint8_t grantee[FZN_PUBKEY_LEN], int add,
                                           uint64_t now_ms);
 
+/* THE SHARE filed as `row`, sec 1883: 1 with what is shared and with whom. */
+int fzn_node_files_share_read(const fzn_node_files_t *files, const uint8_t row[FZN_PUBKEY_LEN],
+                              uint8_t root[FZN_BLOB_HASH_LEN], uint8_t grantee[FZN_PUBKEY_LEN]);
+
 /* The grantees of `root`, `cap` at most; `*count` how many. */
 fzn_node_files_err_t fzn_node_files_shares_of(const fzn_node_files_t *files,
                                               const uint8_t root[FZN_BLOB_HASH_LEN],

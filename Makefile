@@ -327,7 +327,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/rule.c node/contact_check.c node/power.c node/way.c node/roster.c node/succession.c node/notes.c \
-             node/journal.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c \
+             node/journal.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
              node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/hostup.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
@@ -433,7 +433,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
-             node/journal.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h \
+             node/journal.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/wake.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
              contact/contact.h \
@@ -596,7 +596,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/contact_card_test.c node/test/contact_request_test.c \
              node/test/group_log_test.c node/test/groups_test.c node/test/streams_test.c \
              node/test/node_catalog_test.c node/test/library_binary_test.c node/test/file_refs_test.c \
-             node/test/state_dir_test.c node/test/relay_test.c \
+             node/test/state_dir_test.c node/test/apart_test.c node/test/handover_test.c node/test/relay_test.c \
              local/test/vocabulary_fuzz.c local/test/admit_test.c \
              local/test/line_test.c local/test/socket_test.c \
              net/test/udp_test.c net/test/bearer_test.c persist/test/delta_test.c persist/test/cache_test.c node/test/verify_memo_test.c wire/test/session_frame_test.c node/test/sessions_test.c node/test/live_test.c node/test/reach_test.c node/test/rate_test.c node/test/challenge_mschap_test.c node/test/metric_test.c node/test/guard_test.c \
@@ -774,6 +774,8 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/node/test/library_binary_test \
              $(BUILD_DIR)/node/test/file_refs_test \
              $(BUILD_DIR)/node/test/state_dir_test \
+             $(BUILD_DIR)/node/test/apart_test \
+             $(BUILD_DIR)/node/test/handover_test \
              $(BUILD_DIR)/node/test/relay_test \
              $(BUILD_DIR)/local/test/vocabulary_fuzz \
              $(BUILD_DIR)/local/test/admit_test \
@@ -5983,6 +5985,11 @@ $(BUILD_DIR)/node/test/file_refs_test: $(BUILD_DIR)/node/test/file_refs_test.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# A host's store set aside and put back, sec 1883.
+$(BUILD_DIR)/node/test/apart_test: $(BUILD_DIR)/node/test/apart_test.o $(BUILD_DIR)/node/apart.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # A state directory copied out and wiped, sec 620.
 $(BUILD_DIR)/node/test/state_dir_test: $(BUILD_DIR)/node/test/state_dir_test.o \
                                        $(BUILD_DIR)/node/state_dir.o
@@ -6146,6 +6153,7 @@ $(BUILD_DIR)/node/test/pair_test: $(BUILD_DIR)/node/test/pair_test.o \
               $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
+              $(BUILD_DIR)/node/apart.o $(BUILD_DIR)/node/handover.o \
               $(BUILD_DIR)/node/members.o $(BUILD_DIR)/wire/generated/members_wire.o \
               $(BUILD_DIR)/node/peer_persist.o $(BUILD_DIR)/persist/persist.o $(BUILD_DIR)/wire/generated/persist_wire.o \
               $(BUILD_DIR)/node/provision.o $(BUILD_DIR)/node/remote.o $(BUILD_DIR)/node/clocks.o \
@@ -6199,6 +6207,7 @@ $(BUILD_DIR)/node/test/admin_test: $(BUILD_DIR)/node/test/admin_test.o \
               $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
+              $(BUILD_DIR)/node/apart.o $(BUILD_DIR)/node/handover.o \
               $(BUILD_DIR)/node/members.o $(BUILD_DIR)/wire/generated/members_wire.o \
               $(BUILD_DIR)/node/roots.o $(BUILD_DIR)/node/trusted.o $(BUILD_DIR)/wire/generated/trusted_row.o $(BUILD_DIR)/chain/trusted_set.o $(BUILD_DIR)/wire/generated/trusted_set_record.o $(BUILD_DIR)/wire/generated/lost_row.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
               $(BUILD_DIR)/node/revoke.o $(BUILD_DIR)/node/caller.o \
@@ -6332,6 +6341,7 @@ NODE_APPLY_LINK := $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/node/apply.o $(BUILD_DI
               $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
+              $(BUILD_DIR)/node/apart.o $(BUILD_DIR)/node/handover.o \
                    $(BUILD_DIR)/node/members.o $(BUILD_DIR)/wire/generated/members_wire.o \
                    $(BUILD_DIR)/node/peer_persist.o $(BUILD_DIR)/persist/persist.o $(BUILD_DIR)/wire/generated/persist_wire.o \
                    $(BUILD_DIR)/node/provision.o $(BUILD_DIR)/node/remote.o \
@@ -6391,6 +6401,12 @@ $(BUILD_DIR)/node/test/spare_test: $(BUILD_DIR)/node/test/spare_test.o $(BUILD_D
 	$(CC) $(CFLAGS) $^ -o $@
 
 $(BUILD_DIR)/node/test/apply_test: $(BUILD_DIR)/node/test/apply_test.o $(NODE_APPLY_LINK)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# Whether another host has everything here, sec 1883.
+$(BUILD_DIR)/node/test/handover_test: $(BUILD_DIR)/node/test/handover_test.o $(BUILD_DIR)/node/handover.o \
+                                      $(BUILD_DIR)/wire/generated/reconcile_wire.o $(NODE_APPLY_LINK)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -6688,6 +6704,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(B
               $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
+              $(BUILD_DIR)/node/apart.o $(BUILD_DIR)/node/handover.o \
               $(BUILD_DIR)/local/client.o $(BUILD_DIR)/claim/claim.o \
               $(if $(CLAIM_FILE_ON),$(BUILD_DIR)/claim/claim_file.o) \
               $(MONO_OBJS) $(FLOG_OBJS)
@@ -7186,9 +7203,10 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
               $(BUILD_DIR)/node/catalog.o \
               $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
+              $(BUILD_DIR)/node/apart.o $(BUILD_DIR)/node/handover.o \
                                       $(BUILD_DIR)/node/holdings.o \
                                       $(BUILD_DIR)/node/buckets.o $(BUILD_DIR)/wire/generated/buckets_row.o \
-                                      $(BUILD_DIR)/node/reconcile.o $(BUILD_DIR)/wire/generated/reconcile_wire.o \
+                                      $(BUILD_DIR)/node/reconcile.o $(BUILD_DIR)/node/handover.o $(BUILD_DIR)/wire/generated/reconcile_wire.o \
                                       $(BUILD_DIR)/node/apply.o \
                                       $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/wire/generated/note_row.o \
                                       $(BUILD_DIR)/local/client.o \
@@ -9363,6 +9381,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 600 python3 tool/live_division.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE IN CHARGE STOLEN, answered from one other, secs 1868-1869.
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A PERSON AND THEIR MACHINES IN ONE ESTATE, taken apart, sec 1883.
+	@timeout 590 python3 tool/live_apart.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT SOMEBODY MAY DO, said once for every machine, sec 1871.
 	@timeout 590 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

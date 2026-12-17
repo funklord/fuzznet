@@ -345,6 +345,10 @@ void fzn_node_notes_collecting(int on);
  * purge's history let go, is seen by the pass that follows. */
 void fzn_node_notes_history_refresh(fzn_node_notes_t *n);
 
+/* THE i'TH OF THEM as last read, with its length, or NULL past the last: what a
+ * host that was not told of a version until a newer one stood has to ask for. */
+const uint8_t *fzn_node_notes_history_text(size_t i, uint64_t *length);
+
 /* What one push of texts did. */
 typedef struct fzn_node_notes_text_tally {
 	size_t offered; /* texts this node's notes name and it holds whole */

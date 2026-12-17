@@ -214,6 +214,8 @@
 #include <fuzznet/node/asks.h>
 #include <fuzznet/node/talk.h>
 #include <fuzznet/node/state_dir.h>
+#include <fuzznet/node/apart.h>
+#include <fuzznet/node/handover.h>
 #include <fuzznet/node/relay.h>
 #include <fuzznet/node/holdings.h>
 #include <fuzznet/node/buckets.h>
@@ -541,6 +543,8 @@
 #include "node/asks.h"
 #include "node/talk.h"
 #include "node/state_dir.h"
+#include "node/apart.h"
+#include "node/handover.h"
 #include "node/relay.h"
 #include "node/holdings.h"
 #include "node/buckets.h"

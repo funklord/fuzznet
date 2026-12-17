@@ -372,6 +372,8 @@ __pycache__/
 /node/test/library_binary_test
 /node/test/file_refs_test
 /node/test/state_dir_test
+/node/test/apart_test
+/node/test/handover_test
 /node/test/relay_test
 /node/test/identity_test
 /node/test/pair_test

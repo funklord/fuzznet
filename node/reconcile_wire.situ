@@ -28,6 +28,11 @@ enum fzn_reconcile_type : u8 {
 	item          = 14,  // "Of so many, these." 0 of 0: not held here.
 	item_put      = 15,  // "Take this item, these bytes of it." sec 569.
 	item_took     = 16,  // "Of it I hold so much -- or kept it, or will not."
+	held_query    = 17,  // "Do you have these rows, as they are here?" sec 1883.
+	held          = 18,  // "Of each: no, another, the same."
+	card_query    = 19,  // "Your contact card?" from a host about to leave.
+	card          = 20,  // "This."
+	row_put       = 21,  // "Take this, which you have not." `held` answers it.
 }
 
 // What a receiver says of an item pushed to it, sec 569.
@@ -218,4 +223,58 @@ struct fzn_reconcile_item_took {
 	u8                  id[32];
 	fzn_reconcile_took  took;
 	u32                 held;               // bytes held of it, for `more`
+}
+
+// WHETHER A HOST HAS WHAT ANOTHER IS ABOUT TO GIVE UP, sec 1883: rows of one
+// persist slot by their subject, which every host of an estate files alike,
+// each with the hash of its bytes; slot 0 is files and texts held whole, by
+// root, their hash zero. `node/handover.h` says which slots are answered.
+enum fzn_reconcile_has : u8 {
+	no      = 0,
+	another = 1,   // a row of that subject, of other bytes
+	same    = 2,
+}
+
+struct fzn_reconcile_row {
+	u8  subject[32];
+	u8  hash[32];
+}
+
+struct fzn_reconcile_held_query {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = held_query];
+	u8                  slot;
+	u8                  count   [min = 1, max = 32];
+	fzn_reconcile_row   rows[count];
+}
+
+struct fzn_reconcile_held {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = fzn_reconcile_type.held];
+	u8                  slot;               // echoed
+	u8                  count   [max = 32];
+	fzn_reconcile_has   has[count];         // in the order asked
+}
+
+struct fzn_reconcile_card_query {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = card_query];
+}
+
+struct fzn_reconcile_card {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = fzn_reconcile_type.card];
+	u16                 len     [min = 1, max = 2048];
+	u8                  bytes[len];         // node/contact_card_record.situ's
+}
+
+// ONE THING THE OTHER DID NOT HAVE and cannot come by, offered: of a slot of
+// notes' earlier versions, the version as its writer signed it. Answered by
+// `fzn_reconcile_held` with one `has`, `same` where it is held now.
+struct fzn_reconcile_row_put {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = row_put];
+	u8                  slot;
+	u16                 len     [min = 1, max = 2048];
+	u8                  bytes[len];
 }

@@ -634,6 +634,15 @@ static const uint8_t *dropped_root;
 
 /* Everything but one text, so the case does not depend on what else the
  * cases before it left on the shelf. */
+static size_t walked;
+/* ONE TEXT SEEN: nonzero to go on, which SIZE_MAX does not. */
+static int walk_text(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	(void)ctx;
+	(void)root;
+	return ++walked != 0u;
+}
+
 static int keep_one(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN])
 {
 	(void)ctx;
@@ -759,6 +768,11 @@ static void test_collecting_removes_only_what_nothing_keeps(void)
 	              && removed == 0u,
 	      "a second collection finds nothing more");
 	(void)remove(other);
+	/* EVERY TEXT WALKED, sec 1883. */
+	walked = 0;
+	CHECK(fzn_node_shelf_each(&A, walk_text, NULL) == FZN_NODE_SHELF_OK && walked == kept, "each text once");
+	walked = SIZE_MAX;
+	CHECK(fzn_node_shelf_each(&A, walk_text, NULL) == FZN_NODE_SHELF_ERR_STORE, "and one that stops it is no whole walk");
 	CHECK(fzn_node_shelf_collect(&A, NULL, NULL, &kept, &removed)
 	              == FZN_NODE_SHELF_ERR_MALFORMED,
 	      "a collection with nothing to say what is kept is refused");

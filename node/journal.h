@@ -61,7 +61,7 @@ typedef enum fzn_node_journal_err {
 	/* A record would not be signed or admitted -- a fork of this node's own
 	 * stream among them, which is a key used in two places. */
 	FZN_NODE_JOURNAL_REFUSED = -4,
-	/* Nothing of this node's own is written yet: `catching_up`. */
+	/* Nothing of this node's own is written now: `catching_up`, `leaving`. */
 	FZN_NODE_JOURNAL_WAITING = -5
 } fzn_node_journal_err_t;
 
@@ -89,6 +89,10 @@ typedef struct fzn_node_journal {
 	 * hold already, and this node's every later act be refused by them. While
 	 * set, a write answers WAITING. */
 	int catching_up;
+	/* ABOUT TO LEAVE its estate, sec 1883, with another host being asked whether
+	 * it has everything here: a write now would be had by nobody, so it answers
+	 * WAITING too. */
+	int leaving;
 } fzn_node_journal_t;
 
 /* WHAT THE DISK WOULD NOT TAKE, WRITTEN BACK if it will now, sec 917: how many

@@ -308,8 +308,9 @@ fzn_notes_err_t fzn_notes_history_forget(const fzn_notes_store_t *store,
 
 /* KEEP `bytes`, the record a newer one supersedes, as a version: under a hash
  * of its bytes, the oldest version let go first when FZN_NOTES_HISTORY_MAX
- * are held. A version that cannot be kept does not stop the newer record. */
-static void history_keep(const fzn_notes_store_t *store, const uint8_t *bytes, size_t len)
+ * are held. A version that cannot be kept does not stop the newer record.
+ * `late` for one that came after the record that superseded it. */
+static void history_keep(const fzn_notes_store_t *store, const uint8_t *bytes, size_t len, int late)
 {
 	static uint8_t blob[NOTE_BLOB_MAX];
 	static struct history_pick p;
@@ -317,14 +318,17 @@ static void history_keep(const fzn_notes_store_t *store, const uint8_t *bytes, s
 	size_t count = 0;
 
 	if (!store->hash->hash(store->hash->ctx, row, sizeof(row), bytes, len)
+	    || (late && store->ops->load(store->ops->ctx, FZN_PERSIST_NOTE_HISTORY, row, blob, sizeof(blob), &count))
 	    || fzn_persist_head_write(blob, sizeof(blob), len, FZN_PERSIST_BLOB_NOTE)
 	               != FZN_PERSIST_OK)
 		return;
+	count = 0;
 	if (store->ops->list(store->ops->ctx, FZN_PERSIST_NOTE_HISTORY, (uint8_t *)history_rows,
 	                     FZN_NOTES_HISTORY_MAX, &count)
 	    && count >= FZN_NOTES_HISTORY_MAX) {
 		memset(&p, 0, sizeof(p));
-		if (fzn_notes_history_each(store, pick_row, &p) != FZN_NOTES_OK || !p.any
+		/* ONE COME LATE takes nobody's place: what is held may be newer. */
+		if (late || fzn_notes_history_each(store, pick_row, &p) != FZN_NOTES_OK || !p.any
 		    || fzn_notes_history_remove(store, p.oldest) != FZN_NOTES_OK)
 			return;
 	}
@@ -370,11 +374,17 @@ fzn_notes_err_t fzn_notes_put(const fzn_notes_store_t *store, const uint8_t *rec
 		if (fzn_record_seq(rec) == fzn_record_seq(held_rec)
 		    && !(held_len == record_len && memcmp(bytes, record, record_len) == 0))
 			return FZN_NOTES_ERR_EQUIVOCATION;
-		if (fzn_record_seq(rec) <= fzn_record_seq(held_rec))
+		if (fzn_record_seq(rec) <= fzn_record_seq(held_rec)) {
+			/* A VERSION COME AFTER THE ONE THAT SUPERSEDED IT, sec 1883: a
+			 * host told of the newest first, as a round tells it, kept no
+			 * earlier one, whichever came later. */
+			if (store->history && fzn_record_seq(rec) < fzn_record_seq(held_rec))
+				history_keep(store, record, record_len, 1);
 			return FZN_NOTES_OK;
+		}
 		/* THE VERSION SUPERSEDED, KEPT, sec 581. */
 		if (store->history)
-			history_keep(store, bytes, held_len);
+			history_keep(store, bytes, held_len, 0);
 	} else if (err == FZN_NOTES_ERR_ABSENT) {
 		/* A NEW CLAIM, AND THE BOUND IS CHECKED BEFORE IT IS WRITTEN. A
 		 * backend holding more than the bound fails the list, which

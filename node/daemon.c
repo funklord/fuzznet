@@ -92,6 +92,8 @@
 #include "../claim/claim_file.h"
 #endif
 #include "../session/box.h"
+#include "apart.h"
+#include "handover.h"
 #include "state_dir.h"
 #include "../contact/contact.h"
 #include "admin.h"
@@ -639,6 +641,13 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
                           size_t cap);
 static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                          size_t cap);
+/* A MACHINE'S HOST OUT OF ITS PERSON'S ESTATE, sec 1883: its verbs, and what
+ * one leaving asks this one. */
+static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t apart_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap);
+/* STARTED WITH ITS ESTATE ON THE COMMAND LINE, which the host it became would
+ * be started with too. */
+static int apart_bound;
 static size_t admin_chain_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                                 size_t cap);
 static size_t address_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -958,6 +967,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = lost_machine_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = join_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = apart_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = admin_chain_local(origin, request, reply, reply_cap);
 	if (!n)
@@ -5173,8 +5184,13 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_server_t srv;
 
+	size_t n;
+
 	if (!sender)
 		return 0;
+	/* ONE OF THIS ESTATE about to leave it, sec 1883. */
+	if ((n = apart_answer(request, request_len, reply, reply_cap)) != 0)
+		return n;
 	memset(&srv, 0, sizeof(srv));
 	srv.store = ap->store;
 	srv.hash = ap->hash;
@@ -17134,12 +17150,15 @@ static uint64_t catching_up_since;
 
 static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap)
 {
-	if (!node_journal.catching_up || !request
+	if ((!node_journal.catching_up && !node_journal.leaving) || !request
 	    || (request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_PUT
 	        && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_GRANT
 	        && request->parsed != FZN_VERB_REVOKE)
 	    || (request->arg_len >= 5u && !memcmp(request->arg, "draft", 5u)))
 		return 0;
+	if (node_journal.leaving)
+		return (size_t)snprintf(reply, cap, "error this machine is leaving the estate it is in, and writes nothing "
+		                                    "until it has\n");
 	return (size_t)snprintf(reply, cap, "error this device was restored from a backup and is catching up with "
 	                                    "your others: try again in a moment\n");
 }
@@ -36190,6 +36209,869 @@ static int files_also_shared(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],
 }
 #endif
 
+/* ---- a machine's host, out of its person's estate, sec 1883 ---------------
+ *
+ *   fetch apart [HOST]     one of this person's devices in charge asked whether
+ *                          it has everything here: HOST, or the first that is
+ *                          reached. `ok`
+ *   get apart              how it stands: `ok none`, `ok asking N`, `ok all HOST
+ *                          N`, `ok lacking HOST N SLOT:COUNT:WORD,...`, `ok
+ *                          failed WHY`, or, once apart, `ok apart WAS HOST LEFT`
+ *                          -- the key this host had, the device asked, and how
+ *                          much the new one has still to be told
+ *   list apart [FROM]      what that device can do to have what it lacks, each a
+ *                          request it might be given, `+` for a space: `ok TOTAL FROM
+ *                          fetch+file+REF add+share+NOTE+WHO ...`. A
+ *                          file or a share is known where it was made alone; the
+ *                          rest reaches it by itself, with time
+ *   add apart [CODE]       asked once more, writing nothing meanwhile, and where
+ *                          nothing is lacking this host goes on as another, in an
+ *                          estate of its own with the person let in to manage it,
+ *                          or in that of the machine whose invite CODE is. `ok
+ *                          KEY CODE`, the new host's and what it is visited by,
+ *                          `-` where this one has no address
+ *   remove apart           back as it was
+ *   remove apart old       what was set aside let go, for good, from here on: `ok`,
+ *                          and `get apart` is `ok ending FILES WAS` until it has gone
+ */
+#define FZND_APART_WAS "apart-was"
+/* What is not had and can be done something about, kept to be listed. */
+#define FZND_APART_TODO 4096u
+/* How long a pass of the loop asks for. */
+#define FZND_APART_MS 60u
+#define FZND_APART_TRIES 4u
+
+enum apart_at { APART_IDLE, APART_ASKING, APART_ALL, APART_LACKING, APART_FAILED };
+
+static struct {
+	enum apart_at at;
+	int going;      /* `add apart`: to leave where nothing is lacking */
+	int named;      /* HOST was said */
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t key[FZN_PUBKEY_LEN]; /* the new host's */
+	char door[FZN_VISIT_TEXT_MAX]; /* and the code it is visited by */
+	uint64_t began_ms;
+	unsigned missed;
+	fzn_handover_t walk;
+	char why[160];
+	char code[FZN_INVITE_TEXT_MAX];
+	struct {
+		uint8_t slot;
+		uint8_t subject[32];
+	} *todo;
+	size_t n_todo;
+} apart;
+
+/* ---- what this host is asked by one leaving */
+
+static int apart_blob_held(void *ctx, const uint8_t root[32])
+{
+	(void)ctx;
+#ifdef FZN_SPOOL_FILE_ON
+	uint64_t len = 0;
+
+	return (files_on && fzn_node_files_held(&files, root, &len) == FZN_NODE_FILES_OK)
+	       || (shelf_on && fzn_node_shelf_held(&shelf, root, &len) == FZN_NODE_SHELF_OK);
+#else
+	(void)root;
+	return 0;
+#endif
+}
+
+static size_t apart_card_of(void *ctx, uint8_t *out, size_t cap)
+{
+	static fzn_contact_card_t card;
+	static uint8_t bytes[FZN_CONTACT_CARD_MAX];
+	size_t len = 0;
+
+	(void)ctx;
+	if (!own_card(&card, NULL, 0u, cap < sizeof(bytes) ? cap : sizeof(bytes), bytes, &len))
+		return 0;
+	memcpy(out, bytes, len);
+	return len;
+}
+
+/* AN EARLIER VERSION OF A NOTE, from a host that kept one this host never had: filed
+ * as any record is, its writer judged and the signature checked. */
+static int apart_take(void *ctx, unsigned slot, const uint8_t *bytes, size_t len)
+{
+	uint8_t row[FZN_PUBKEY_LEN], blob[FZN_RECORD_MAX_LEN + 64u];
+	size_t held = 0;
+
+	(void)ctx;
+	return slot == FZN_PERSIST_NOTE_HISTORY && notes_on
+	       && fzn_node_notes_file(&node_notes, bytes, len, NULL) == FZN_NOTES_OK
+	       && node_apply.hash->hash(node_apply.hash->ctx, row, sizeof(row), bytes, len)
+	       && node_apply.store->load(node_apply.store->ctx, FZN_PERSIST_NOTE_HISTORY, row, blob, sizeof(blob), &held);
+}
+
+static size_t apart_offer(void *ctx, unsigned slot, const uint8_t subject[32], uint8_t *out, size_t cap)
+{
+	size_t len = 0;
+
+	(void)ctx;
+	return slot == FZN_PERSIST_NOTE_HISTORY && notes_on
+	                       && fzn_notes_history_get(&node_notes.store, subject, out, cap, &len) == FZN_NOTES_OK
+	               ? len
+	               : 0u;
+}
+
+static size_t apart_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap)
+{
+	fzn_handover_server_t srv;
+
+	memset(&srv, 0, sizeof(srv));
+	srv.store = node_apply.store;
+	srv.hash = node_apply.hash;
+	srv.blob = apart_blob_held;
+	srv.card = apart_card_of;
+	srv.take = apart_take;
+	return fzn_handover_answer(&srv, request, request_len, reply, reply_cap);
+}
+
+/* ---- what it asks, leaving */
+
+#ifdef FZN_SPOOL_FILE_ON
+struct apart_texts {
+	int (*fn)(void *arg, const uint8_t root[32]);
+	void *arg;
+};
+
+static int apart_text(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	const struct apart_texts *t = (const struct apart_texts *)ctx;
+
+	/* ONE NO NOTE NAMES is nobody's, and goes by itself. */
+	return !keep_blob(&node_notes, root) || t->fn(t->arg, root);
+}
+#endif
+
+static int apart_blobs(void *ctx, int (*fn)(void *arg, const uint8_t root[32]), void *arg)
+{
+	int ok = 1;
+
+	(void)ctx;
+#ifdef FZN_SPOOL_FILE_ON
+	if (files_on) {
+		uint8_t(*roots)[FZN_BLOB_HASH_LEN] = NULL;
+		size_t n = 0, again = 0, i;
+
+		ok = fzn_node_files_list(&files, NULL, 0u, &n) == FZN_NODE_FILES_OK;
+		if (ok && n) {
+			roots = malloc(n * sizeof(*roots));
+			ok = roots && fzn_node_files_list(&files, roots, n, &again) == FZN_NODE_FILES_OK && again <= n;
+		}
+		for (i = 0; ok && i < again; i++)
+			ok = fn(arg, roots[i]);
+		free(roots);
+	}
+	if (ok && shelf_on && notes_on) {
+		struct apart_texts t = { fn, arg };
+
+		fzn_node_notes_history_refresh(&node_notes);
+		ok = fzn_node_shelf_each(&shelf, apart_text, &t) == FZN_NODE_SHELF_OK;
+	}
+#else
+	(void)fn;
+	(void)arg;
+#endif
+	return ok;
+}
+
+static void apart_lacked(void *ctx, unsigned slot, const uint8_t subject[32])
+{
+	(void)ctx;
+	if ((slot != FZN_HANDOVER_BLOBS && slot != FZN_PERSIST_NOTE_SHARE && slot != FZN_PERSIST_FILE_SHARE)
+	    || apart.n_todo >= FZND_APART_TODO)
+		return;
+	if (!apart.todo && !(apart.todo = malloc(FZND_APART_TODO * sizeof(*apart.todo))))
+		return;
+	apart.todo[apart.n_todo].slot = (uint8_t)slot;
+	memcpy(apart.todo[apart.n_todo++].subject, subject, 32u);
+}
+
+static void apart_over(enum apart_at at, const char *why)
+{
+	apart.at = at;
+	apart.going = 0;
+	node_journal.leaving = 0;
+	(void)snprintf(apart.why, sizeof(apart.why), "%s", why ? why : "");
+}
+
+static const uint8_t *apart_key_of(const struct pull_target *pt)
+{
+	return pt->is_root_at ? node_apply.root : pt->pairing.node;
+}
+
+/* ONE IN CHARGE OF THE ESTATE, other than this host: whoever is asked must be
+ * able to go on without it. */
+static int apart_may_ask(const struct pull_target *pt)
+{
+	const uint8_t *key = apart_key_of(pt);
+
+	return !pt->gone && pt->port && pt->caller.fd >= 0 && peer_in_estate(pt) && running_admin
+	       && running_admin->roots && fzn_node_roots_in_charge(running_admin->roots, key)
+	       && memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
+}
+
+static int apart_line(FILE *f, const char *line, size_t *lines, size_t *left_out)
+{
+	if (strlen(line) >= FZN_REQUEST_MAX || strchr(line, '\n')) {
+		(*left_out)++;
+		return 0;
+	}
+	(*lines)++;
+	return fprintf(f, "%s\n", line) > 0;
+}
+
+/* WHAT IS THE MACHINES', of an estate's settings: who may log in and come in,
+ * how long what is kept is kept, and whatever the program here declares, whose
+ * machine this is. The rest are the person's. */
+static int apart_machines(const uint8_t *key, size_t len)
+{
+	static const char *const THEIRS[] = { "journal/", "archive/", "routing/", "auth/", "visit/", "retention/",
+		                              "named-publishers" };
+	size_t i;
+
+	for (i = 0; i < sizeof(THEIRS) / sizeof(THEIRS[0]); i++)
+		if (len >= strlen(THEIRS[i]) && !memcmp(key, THEIRS[i], strlen(THEIRS[i])))
+			return 1;
+	{
+		const fzn_schema_entry_t *e = fzn_node_schema_find(&node_schema, key, len);
+
+		for (i = 0; e && i < node_schema.n_extra; i++)
+			if (e == &node_schema.extra[i])
+				return 1;
+	}
+	return 0;
+}
+
+/* AND OF THIS HOST'S OWN, what is of its place in the estate it leaves, or of
+ * the person's library. */
+static int apart_stays(const uint8_t *key, size_t len)
+{
+	static const char *const THEIRS[] = { "host/unlinked", "host/backed-up", "group/member", "library/" };
+	size_t i;
+
+	for (i = 0; i < sizeof(THEIRS) / sizeof(THEIRS[0]); i++)
+		if (len >= strlen(THEIRS[i]) && !memcmp(key, THEIRS[i], strlen(THEIRS[i])))
+			return 1;
+	return 0;
+}
+
+struct apart_telling {
+	FILE *f;
+	int joining, ok;
+	size_t lines, left_out;
+	char person[2u * FZN_PUBKEY_LEN + 1u];
+};
+
+static void apart_setting(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct apart_telling *t = (struct apart_telling *)ctx;
+	static const char RULE[] = "visit/rule/", BY_KEY[] = "fuzznet:";
+	char line[FZN_REQUEST_MAX + 3u * FZN_SETTING_VALUE_MAX], said[3u * FZN_SETTING_VALUE_MAX + 1u];
+	uint8_t value[FZN_SETTING_VALUE_MAX], about[FZN_SUBJECT_LEN];
+	const uint8_t *v = s->value;
+	size_t v_len = s->value_len, n = 0;
+	const int host = s->scope == FZN_SCOPE_HOST;
+	fzn_setting_rank_t r = rank;
+	fzn_scope_t scope;
+
+	if (!s->set || !s->key_len
+	    || (host ? memcmp(s->about, contact_id->pubkey, FZN_PUBKEY_LEN) != 0 || apart_stays(s->key, s->key_len)
+	             : s->scope != FZN_SCOPE_ESTATE || t->joining || !apart_machines(s->key, s->key_len)))
+		return;
+	/* ONE SEALED TO THIS HOST'S KEY is opened by it, its last to do. */
+	if (host) {
+		if (fzn_node_settings_here(&node_settings, s->key, s->key_len, value, &v_len, &r, &scope, about) <= 0) {
+			t->left_out++;
+			return;
+		}
+		v = value;
+	}
+	if (!host && s->key_len > sizeof(RULE) - 1u && !memcmp(s->key, RULE, sizeof(RULE) - 1u)) {
+		/* A RULE FOR ANOTHER CONTACT stays behind: the new estate knows
+		 * nobody but the person, and a rule for who cannot come is a
+		 * surprise on the day they can. */
+		size_t i;
+
+		for (i = 0; i + sizeof(BY_KEY) - 1u <= v_len; i++)
+			if (!memcmp(v + i, BY_KEY, sizeof(BY_KEY) - 1u)) {
+				t->left_out++;
+				return;
+			}
+		(void)snprintf(line, sizeof(line), "add rule %.*s", (int)v_len, (const char *)v);
+	} else {
+		if (v_len && fzn_escape(v, v_len, said, sizeof(said) - 1u, &n) != v_len) {
+			t->left_out++;
+			return;
+		}
+		said[n] = '\0';
+		(void)snprintf(line, sizeof(line), "set setting %s %.*s %s", host ? "host" : "estate", (int)s->key_len,
+		               (const char *)s->key, said);
+	}
+	(void)apart_line(t->f, line, &t->lines, &t->left_out);
+	fzn_wipe(value, sizeof(value));
+	fzn_wipe(said, sizeof(said));
+	fzn_wipe(line, sizeof(line));
+}
+
+static int apart_file(const char *dir, const char *name, const char *text)
+{
+	char path[4300];
+	FILE *f;
+	int ok, fd;
+
+	if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, name) >= sizeof(path)
+	    || (fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)) < 0)
+		return 0;
+	if (!(f = fdopen(fd, "w"))) {
+		(void)close(fd);
+		return 0;
+	}
+	ok = fputs(text, f) >= 0 && fflush(f) == 0 && fsync(fd) == 0;
+	return fclose(f) == 0 && ok;
+}
+
+/* THE NEW HOST, made in apart-new with nothing but its key: 1 with that in
+ * `apart.key`, or 0 with `*why`. Made before this host leaves, so whoever asked
+ * knows whom to expect. */
+static int apart_make(const char **why)
+{
+	static fzn_persist_file_t file;
+	static fzn_sign_monocypher_t signer;
+	fzn_sign_ops_t sign;
+	fzn_sign_seat_t seat;
+	fzn_node_identity_env_t env;
+	fzn_agree_secret_t secret, door;
+	fzn_trust_t trust;
+	fzn_node_identity_t made;
+	uint8_t drawn[FZN_AGREE_SECRET_LEN];
+	fzn_visit_code_t code;
+	char dir[4200], where[FZN_PROVISION_HOST_MAX + 1u];
+	int ok;
+
+	apart.door[0] = '\0';
+	if (!fzn_apart_prepare(state_core_dir, dir, sizeof(dir), why))
+		return 0;
+	*why = "the new host's store could not be made";
+	memset(&env, 0, sizeof(env));
+	if (!contact_rng_ops || !(env.store = fzn_persist_file_init(&file, dir)))
+		return 0;
+	memset(&signer, 0, sizeof(signer));
+	fzn_sign_monocypher_init(&sign, &signer);
+	fzn_sign_monocypher_seat_init(&seat, &signer);
+	env.rng = contact_rng_ops;
+	env.seat = &seat;
+	env.sign = &sign;
+	env.hash = contact_id->hash;
+	env.agree = contact_id->agree;
+	ok = fzn_node_identity_create(&env, wall_clock(), &secret, &trust, &made) == FZN_NODE_IDENTITY_OK;
+	if (ok)
+		memcpy(apart.key, made.pubkey, FZN_PUBKEY_LEN);
+	/* AND ITS DOOR'S KEY, drawn now, so the person has the code of the new
+	 * host before there is nobody at the old one to ask for it. */
+	memset(&door, 0, sizeof(door));
+	ok = ok && contact_rng_ops->fill(contact_rng_ops->ctx, drawn, sizeof(drawn))
+	     && fzn_agree_secret_install(&door, contact_id->agree, drawn) == FZN_AGREE_OK
+	     && env.store->save(env.store->ctx, FZN_PERSIST_DOOR, NULL, drawn, sizeof(drawn));
+	memset(&code, 0, sizeof(code));
+	if (ok && visit_address(where, &code.port) && strlen(where) <= FZN_VISIT_WHERE_MAX) {
+		code.where_len = strlen(where);
+		memcpy(code.where, where, code.where_len);
+		memcpy(code.host, apart.key, FZN_PUBKEY_LEN);
+		memcpy(code.box, fzn_agree_secret_public(&door), FZN_AGREE_PUBLIC_LEN);
+		if (!fzn_visit_code_text(&code, apart.door, sizeof(apart.door)))
+			apart.door[0] = '\0';
+	}
+	fzn_wipe(drawn, sizeof(drawn));
+	fzn_wipe(&door, sizeof(door));
+	fzn_wipe(&secret, sizeof(secret));
+	fzn_wipe(&signer, sizeof(signer));
+	return ok;
+}
+
+/* WHAT IT WILL BE TOLD, written beside its key: 1, or 0 with `*why`. `card` is
+ * the person's, from the device asked. */
+static int apart_tell(const uint8_t *card, size_t card_len, const char **why)
+{
+	static char text[FZN_CONTACT_CARD_TEXT_MAX];
+	struct apart_telling t;
+	char dir[4200], line[sizeof(dir) + 64u], was[2u * FZN_PUBKEY_LEN + 1u], asked[2u * FZN_PUBKEY_LEN + 1u];
+	int ok, fd;
+
+	(void)snprintf(dir, sizeof(dir), "%s/" FZN_APART_NEW, state_core_dir);
+	*why = "what the new host is to be told could not be written";
+	memset(&t, 0, sizeof(t));
+	t.joining = apart.code[0] != '\0';
+	hex_of(estate_owner(), FZN_PUBKEY_LEN, t.person);
+	hex_of(contact_id->pubkey, FZN_PUBKEY_LEN, was);
+	hex_of(apart.host, FZN_PUBKEY_LEN, asked);
+	(void)snprintf(line, sizeof(line), "%s %s", was, asked);
+	if (!apart_file(dir, FZND_APART_WAS, line))
+		return 0;
+	if ((size_t)snprintf(line, sizeof(line), "%s/" FZN_APART_CARRY, dir) >= sizeof(line)
+	    || (fd = open(line, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)) < 0)
+		return 0;
+	if (!(t.f = fdopen(fd, "w"))) {
+		(void)close(fd);
+		return 0;
+	}
+	ok = 1;
+	if (t.joining) {
+		(void)snprintf(line, sizeof(line), "add join %s", apart.code);
+		ok = apart_line(t.f, line, &t.lines, &t.left_out);
+	}
+	/* ITS SETTINGS FIRST: where it is reached goes in what the person is sent. */
+	ok = ok && fzn_node_settings_each(&node_settings, apart_setting, &t) == FZN_NODE_SETTINGS_OK;
+	if (ok && !t.joining) {
+		/* THEN THE PERSON, as themselves, by the card of the device that has
+		 * everything: a contact, a login and a rule, which opens the door. */
+		ok = fzn_contact_card_text(card, card_len, text, sizeof(text)) == FZN_CONTACT_CARD_OK
+		     && apart_file(dir, FZN_APART_CARD, text);
+		(void)snprintf(line, sizeof(line), "add contact owner %s/" FZN_APART_CARD, state_core_dir);
+		ok = ok && apart_line(t.f, line, &t.lines, &t.left_out);
+		(void)snprintf(line, sizeof(line), "set login config fuzznet:%s", t.person);
+		ok = ok && apart_line(t.f, line, &t.lines, &t.left_out);
+		(void)snprintf(line, sizeof(line), "add rule manage everything all fuzznet:%s", t.person);
+		ok = ok && apart_line(t.f, line, &t.lines, &t.left_out);
+	}
+	ok = fflush(t.f) == 0 && fsync(fd) == 0 && ok;
+	ok = fclose(t.f) == 0 && ok;
+	if (ok)
+		say(t.left_out ? FZN_ENTRY_WARNING : FZN_ENTRY_NOTE, "node/apart",
+		    "the host this one goes on as is made, %02x%02x%02x%02x, with %zu thing(s) to be told; %zu setting(s) "
+		    "or rule(s) stay behind as they cannot be said there",
+		    apart.key[0], apart.key[1], apart.key[2], apart.key[3], t.lines, t.left_out);
+	return ok;
+}
+
+/* NOTHING IS LACKING, and this host is to go. */
+static void apart_go(struct peer_asking *asking)
+{
+	static uint8_t card[FZN_CONTACT_CARD_MAX], reply[FZN_RECONCILE_REPLY_MIN];
+	static fzn_contact_card_t read;
+	const uint8_t *const key = apart.key;
+	const char *why = "the device asked gave no contact card: it needs an address it is reached at";
+	size_t len = 0;
+
+	if (!apart.code[0]
+	    && (fzn_handover_card(peer_ask, asking, card, sizeof(card), &len, reply, sizeof(reply)) != FZN_HANDOVER_DONE
+	        || fzn_contact_card_decode(card, len, &read) != FZN_CONTACT_CARD_OK
+	        || memcmp(read.host.owner, estate_owner(), FZN_PUBKEY_LEN) != 0)) {
+		apart_over(APART_FAILED, why);
+		return;
+	}
+	if (!apart_tell(card, len, &why) || !fzn_apart_leave(state_core_dir, state_bulk_dir, &why)) {
+		say(FZN_ENTRY_ERROR, "node/apart", "not gone out of this estate: %s", why);
+		apart_over(APART_FAILED, why);
+		return;
+	}
+	say(FZN_ENTRY_NOTE, "node/apart",
+	    "%02x%02x%02x%02x has all %zu thing(s) this host held of its person's; going on as "
+	    "%02x%02x%02x%02x, %s, with the old store set aside",
+	    apart.host[0], apart.host[1], apart.host[2], apart.host[3], apart.walk.asked, key[0], key[1], key[2], key[3],
+	    apart.code[0] ? "to join the machines it has a code of" : "in an estate of its own");
+	/* STILL `leaving`: nothing is written from here to the start. */
+	restart_due();
+}
+
+/* A FEW ASKS, between rounds. */
+static void apart_tick(struct pull_target *pulls, size_t npulls, int between)
+{
+	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
+	struct peer_asking asking;
+	fzn_handover_err_t err = FZN_HANDOVER_MORE;
+	const uint64_t began = mono_ms();
+	size_t i;
+
+	if (apart.at != APART_ASKING || !between)
+		return;
+	for (i = 0; i < npulls; i++)
+		if (apart_may_ask(&pulls[i]) && (!apart.named || !memcmp(apart_key_of(&pulls[i]), apart.host, FZN_PUBKEY_LEN)))
+			break;
+	if (i == npulls) {
+		/* ONE JUST STARTED has paired nobody yet. */
+		if (began - apart.began_ms > FZN_TUNE("APART_WAIT_MS", 90000u, 600000u))
+			apart_over(APART_FAILED, apart.named ? "that device is not one in charge that this host reaches"
+			                                     : "no other device in charge is reached: one must be, and "
+			                                       "have everything, before this host can leave");
+		return;
+	}
+	if (!apart.named) {
+		memcpy(apart.host, apart_key_of(&pulls[i]), FZN_PUBKEY_LEN);
+		apart.named = 1;
+	}
+	memset(&asking, 0, sizeof(asking));
+	asking.caller = &pulls[i].caller;
+	asking.now = wall_clock();
+	asking.host = pulls[i].host;
+	while (err == FZN_HANDOVER_MORE && mono_ms() - began < FZND_APART_MS)
+		err = fzn_handover_step(&apart.walk, peer_ask, &asking, reply, sizeof(reply));
+	if (err == FZN_HANDOVER_MORE) {
+		apart.missed = 0;
+		return;
+	}
+	if (err == FZN_HANDOVER_ERR_NO_ANSWER && ++apart.missed < FZND_APART_TRIES)
+		return;
+	if (err != FZN_HANDOVER_DONE) {
+		say(FZN_ENTRY_WARNING, "node/apart", "whether %02x%02x%02x%02x has everything here is not known: %s",
+		    apart.host[0], apart.host[1], apart.host[2], apart.host[3], fzn_handover_err_str(err));
+		apart_over(APART_FAILED, fzn_handover_err_str(err));
+		return;
+	}
+	say(FZN_ENTRY_NOTE, "node/apart", "%02x%02x%02x%02x lacks %zu of the %zu thing(s) this host holds of its person's",
+	    apart.host[0], apart.host[1], apart.host[2], apart.host[3], apart.walk.lacking_all, apart.walk.asked);
+	if (apart.walk.lacking_all)
+		apart_over(APART_LACKING, NULL);
+	else if (apart.going)
+		apart_go(&asking);
+	else
+		apart_over(APART_ALL, NULL);
+}
+
+static void apart_begin(const uint8_t *host, int going)
+{
+	apart.at = APART_ASKING;
+	apart.going = going;
+	apart.named = host != NULL;
+	if (host)
+		memcpy(apart.host, host, FZN_PUBKEY_LEN);
+	apart.began_ms = mono_ms();
+	apart.missed = 0;
+	apart.n_todo = 0;
+	apart.walk.store = node_apply.store;
+	apart.walk.hash = node_apply.hash;
+	apart.walk.blobs = apart_blobs;
+	apart.walk.lacked = apart_lacked;
+	apart.walk.offer = apart_offer;
+	fzn_handover_begin(&apart.walk);
+	node_journal.leaving = going;
+}
+
+/* THE OLD STORE GOING, some files a pass: a person's whole library may be in it. */
+#define FZND_APART_GO 32u
+static size_t apart_gone;
+static void apart_ending_tick(void)
+{
+	static uint64_t again_ms;
+	static int none;
+	const char *why = "";
+	char path[4200];
+	size_t files_gone = 0;
+	int done;
+
+	if (none || !state_core_dir || mono_ms() < again_ms)
+		return;
+	/* LOOKED FOR once a second, and not again once nothing is set aside. */
+	again_ms = mono_ms() + 1000u;
+	done = fzn_apart_state(state_core_dir);
+	if (done != FZN_APART_ENDING) {
+		none = done == FZN_APART_NONE;
+		return;
+	}
+	done = fzn_apart_let_go(state_core_dir, state_bulk_dir, FZND_APART_GO, &files_gone, &why);
+	apart_gone += files_gone;
+	if (done < 0) {
+		say(FZN_ENTRY_ERROR, "node/apart", "what this machine held of its person's is not all let go: %s", why);
+		again_ms = mono_ms() + 60000u;
+		return;
+	}
+	if (!done) {
+		again_ms = 0;
+		return;
+	}
+	none = 1;
+	(void)snprintf(path, sizeof(path), "%s/" FZND_APART_WAS, state_core_dir);
+	(void)unlink(path);
+	say(FZN_ENTRY_NOTE, "node/apart", "what this machine held of its person's is let go: %zu file(s)", apart_gone);
+}
+
+/* WHAT THE NEW HOST IS TOLD, a line at a time, as its own person would. */
+static void apart_carry_tick(int between)
+{
+	static uint64_t again_ms;
+	static int left = -1;
+	char line[FZN_REQUEST_MAX], reply[FZN_REPLY_MAX + 1u];
+	static const struct {
+		const char *word;
+		fzn_verb_t verb;
+	} VERBS[] = { { "set ", FZN_VERB_SET }, { "add ", FZN_VERB_ADD } };
+	size_t i, n;
+
+	if (!left || !between || mono_ms() < again_ms || fzn_apart_state(state_core_dir) == FZN_APART_NONE)
+		return;
+	if (!(left = (int)fzn_apart_carry_next(state_core_dir, line, sizeof(line))))
+		return;
+	if (!strncmp(line, "add join ", 9u)) {
+		/* JOINED, seen by whose this host is; else asked, and again later. */
+		if (memcmp(estate_owner(), contact_id->pubkey, FZN_PUBKEY_LEN) != 0) {
+			(void)fzn_apart_carry_done(state_core_dir);
+			return;
+		}
+		again_ms = mono_ms() + 60000u;
+	} else if (memcmp(estate_owner(), contact_id->pubkey, FZN_PUBKEY_LEN) != 0 && !node_idle.caught_up) {
+		/* A MEMBER TELLS its estate nothing before it has heard from it. */
+		return;
+	}
+	for (i = 0; i < sizeof(VERBS) / sizeof(VERBS[0]) && strncmp(line, VERBS[i].word, 4u) != 0; i++)
+		;
+	if (i == sizeof(VERBS) / sizeof(VERBS[0])) {
+		(void)fzn_apart_carry_done(state_core_dir);
+		return;
+	}
+	n = gov_ask(FZN_ORIGIN_SAME_USER, VERBS[i].verb, line + 4, reply, sizeof(reply) - 1u);
+	reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
+	if (!gov_ok(reply, n)) {
+		/* WHICH, by its first words alone: a value may be a secret. */
+		size_t shown = 0, words = 0;
+
+		while (line[shown] && (line[shown] != ' ' || ++words < 4u))
+			shown++;
+		say(FZN_ENTRY_WARNING, "node/apart", "not taken over from the host this one was: %.*s: %s", (int)shown, line, reply);
+	}
+	if (strncmp(line, "add join ", 9u) != 0)
+		(void)fzn_apart_carry_done(state_core_dir);
+	fzn_wipe(line, sizeof(line));
+}
+
+/* WHO THIS HOST WAS, and the device that had everything: 1 with both as hex. */
+static int apart_was(char was[2u * FZN_PUBKEY_LEN + 1u], char asked[2u * FZN_PUBKEY_LEN + 1u])
+{
+	char path[4200];
+	FILE *f;
+	int ok;
+
+	if ((size_t)snprintf(path, sizeof(path), "%s/" FZND_APART_WAS, state_core_dir) >= sizeof(path)
+	    || !(f = fopen(path, "r")))
+		return 0;
+	ok = fscanf(f, "%64[0-9a-f] %64[0-9a-f]", was, asked) == 2 && strlen(was) == 64u && strlen(asked) == 64u;
+	(void)fclose(f);
+	return ok;
+}
+
+static size_t apart_told(char *reply, size_t cap)
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u], was[2u * FZN_PUBKEY_LEN + 1u], line[FZN_REQUEST_MAX];
+	const int state = fzn_apart_state(state_core_dir);
+	size_t at, n;
+	unsigned slot;
+
+	if (state != FZN_APART_NONE) {
+		if (!apart_was(was, hex))
+			return (size_t)snprintf(reply, cap, "error a host's store is set aside here, and whose is not known\n");
+		if (state == FZN_APART_ENDING)
+			return (size_t)snprintf(reply, cap, "ok ending %zu %s\n", apart_gone, was);
+		n = fzn_apart_carry_next(state_core_dir, line, sizeof(line));
+		fzn_wipe(line, sizeof(line));
+		return (size_t)snprintf(reply, cap, "ok apart %s %s %zu\n", was, hex, n);
+	}
+	hex_of(apart.host, FZN_PUBKEY_LEN, hex);
+	switch (apart.at) {
+	case APART_IDLE:
+		return (size_t)snprintf(reply, cap, "ok none\n");
+	case APART_ASKING:
+		return (size_t)snprintf(reply, cap, "ok asking %zu\n", apart.walk.asked);
+	case APART_FAILED:
+		return (size_t)snprintf(reply, cap, "ok failed %s\n", apart.why);
+	case APART_ALL:
+		return (size_t)snprintf(reply, cap, "ok all %s %zu\n", hex, apart.walk.asked);
+	case APART_LACKING:
+		break;
+	}
+	at = (size_t)snprintf(reply, cap, "ok lacking %s %zu ", hex, apart.walk.lacking_all);
+	for (slot = 0, n = 0; slot < FZN_PERSIST_SLOT_END; slot++) {
+		char word[96];
+		size_t w = 0;
+
+		if (!apart.walk.lacking[slot])
+			continue;
+		(void)fzn_escape((const uint8_t *)fzn_handover_word(slot), strlen(fzn_handover_word(slot)), word,
+		                 sizeof(word) - 1u, &w);
+		word[w] = '\0';
+		for (w = 0; word[w]; w++)
+			if (word[w] == ' ')
+				word[w] = '+';
+		if (at < cap)
+			at += (size_t)snprintf(reply + at, cap - at, "%s%u:%zu:%s", n++ ? "," : "", slot,
+			                       apart.walk.lacking[slot], word);
+	}
+	return at < cap ? at + (size_t)snprintf(reply + at, cap - at, "\n") : 0u;
+}
+
+/* WHO a share is with, as a verb takes them: a group as `@ID`, a contact by key. */
+static void apart_whom(const uint8_t key[FZN_PUBKEY_LEN], char out[2u * FZN_PUBKEY_LEN + 2u])
+{
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t len = 0;
+	const int group = fzn_node_group_name(node_apply.store, key, name, &len) == FZN_CONTACT_OK;
+
+	out[0] = '@';
+	hex_of(key, FZN_PUBKEY_LEN, out + group);
+}
+
+/* THE REQUEST that would mend the i'th thing lacking, into `line`: 1, or 0 for
+ * one that no longer is. */
+static int apart_request(size_t i, char *line, size_t cap)
+{
+	const uint8_t *subject = apart.todo[i].subject;
+	char whom[2u * FZN_PUBKEY_LEN + 2u], hex[2u * FZN_NODE_FILE_REF_LEN + 1u];
+	fzn_notes_share_t share;
+
+	if (apart.todo[i].slot == FZN_PERSIST_NOTE_SHARE) {
+		if (!notes_on || fzn_notes_share_read(&node_notes.store, subject, &share) != FZN_NOTES_OK)
+			return 0;
+		apart_whom(share.contact, whom);
+		hex_of(share.subtree, FZN_TREE_ID_LEN, hex);
+		(void)snprintf(line, cap, "add share %s %s%s", hex, whom,
+		               whom[0] != '@' || share.catch_up == FZN_NOTES_SHARE_CATCH_UP_GROUP ? ""
+		               : share.catch_up == FZN_NOTES_SHARE_CATCH_UP_YES                   ? " backfill 1"
+		                                                                                  : " backfill 0");
+		return 1;
+	}
+#ifdef FZN_SPOOL_FILE_ON
+	if (apart.todo[i].slot == FZN_PERSIST_FILE_SHARE) {
+		uint8_t root[FZN_BLOB_HASH_LEN], grantee[FZN_PUBKEY_LEN];
+
+		if (!files_on || !fzn_node_files_share_read(&files, subject, root, grantee))
+			return 0;
+		hex_of(root, FZN_BLOB_HASH_LEN, hex);
+		apart_whom(grantee, whom);
+		if (!memcmp(grantee, FZN_NODE_FILES_EVERY_CONTACT, FZN_PUBKEY_LEN))
+			(void)snprintf(line, cap, "set file %s public", hex);
+		else
+			(void)snprintf(line, cap, "grant file %s %s", hex, whom);
+		return 1;
+	}
+	{
+		uint8_t ref[FZN_NODE_FILE_REF_LEN];
+
+		if (!fzn_node_file_ref_get(node_apply.store, subject, ref))
+			return 0;
+		hex_of(ref, sizeof(ref), hex);
+		(void)snprintf(line, cap, "fetch file %s", hex);
+		return 1;
+	}
+#else
+	return 0;
+#endif
+}
+
+static size_t apart_listed(size_t from, char *reply, size_t cap)
+{
+	size_t at = (size_t)snprintf(reply, cap, "ok %zu %zu", apart.n_todo, from), i, n;
+	const size_t room = cap < FZN_REPLY_MAX ? cap : FZN_REPLY_MAX;
+	char line[320];
+
+	/* ONE THAT CANNOT BE MENDED SO is said as `-`, for the count to be right. */
+	for (i = from; i < apart.n_todo; i++) {
+		if (!apart_request(i, line, sizeof(line)))
+			(void)snprintf(line, sizeof(line), "-");
+		for (n = 0; line[n]; n++)
+			if (line[n] == ' ')
+				line[n] = '+';
+		if (at + n + 3u >= room)
+			break;
+		at += (size_t)snprintf(reply + at, cap - at, " %s", line);
+	}
+	return at + (size_t)snprintf(reply + at, cap - at, "\n");
+}
+
+static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request->arg, *w, *a = NULL;
+	size_t left = request->arg_len, w_len, a_len = 0, i, from = 0;
+	uint8_t key[FZN_PUBKEY_LEN];
+	const char *why = "";
+	int state;
+
+	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "apart", 5u) != 0)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied whose this machine is, is its own person's to say\n");
+	if (!state_core_dir || !contact_id || !estate_owner() || !node_apply.store || !journal_on)
+		return (size_t)snprintf(reply, cap, "error this host keeps no state to set aside\n");
+	/* NO WORD leaves `next_word` pointing past the end. */
+	if (!next_word(&at, &left, &a, &a_len))
+		a = NULL;
+	if (a && next_word(&at, &left, &w, &w_len))
+		return (size_t)snprintf(reply, cap, "malformed one word at most after apart\n");
+	state = fzn_apart_state(state_core_dir);
+	if (request->parsed == FZN_VERB_GET)
+		return apart_told(reply, cap);
+	if (request->parsed == FZN_VERB_LIST) {
+		for (i = 0; a && i < a_len; i++) {
+			if (a[i] < '0' || a[i] > '9' || from > (1u << 30))
+				return (size_t)snprintf(reply, cap, "malformed list apart [FROM]\n");
+			from = from * 10u + (size_t)(a[i] - '0');
+		}
+		return apart_listed(from, reply, cap);
+	}
+	if (request->parsed == FZN_VERB_REMOVE) {
+		if (!a) {
+			if (!fzn_apart_return(state_core_dir, state_bulk_dir, &why))
+				return (size_t)snprintf(reply, cap, "error %s\n", why);
+			say(FZN_ENTRY_NOTE, "node/apart", "going back to the estate this machine's host was in, as it was");
+			restart_due();
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
+		if (a_len != 3u || memcmp(a, "old", 3u) != 0)
+			return (size_t)snprintf(reply, cap, "malformed remove apart [old]\n");
+		/* NOT WHILE IT IS HALF TOLD: until then going back is the way out of
+		 * whatever is wrong. */
+		{
+			char line[FZN_REQUEST_MAX];
+
+			if (fzn_apart_carry_next(state_core_dir, line, sizeof(line)))
+				return (size_t)snprintf(reply, cap, "error this host is still being told what the other knew: in a moment\n");
+		}
+		if (!fzn_apart_end(state_core_dir, &why))
+			return (size_t)snprintf(reply, cap, "error %s\n", why);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (request->parsed != FZN_VERB_FETCH && request->parsed != FZN_VERB_ADD)
+		return 0;
+	if (state != FZN_APART_NONE)
+		return (size_t)snprintf(reply, cap, "error a host's store is set aside here already\n");
+	if (apart.going)
+		return (size_t)snprintf(reply, cap, "error this host is leaving already\n");
+	if (request->parsed == FZN_VERB_FETCH) {
+		if (a && !unhex32(a, a_len, key))
+			return (size_t)snprintf(reply, cap, "malformed fetch apart [HOST]\n");
+		apart_begin(a ? key : NULL, 0);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	/* ONLY AFTER ASKING, so that what is lacking was seen, and of that device. */
+	if (apart_bound)
+		return (size_t)snprintf(reply, cap, "error this host is started with --root-at or --pull-from, which names the "
+		                                    "estate it would leave: start it without\n");
+	if (apart.at != APART_ALL)
+		return (size_t)snprintf(reply, cap, "error ask first whether another device has everything here: fetch apart\n");
+	apart.code[0] = '\0';
+	if (a) {
+		fzn_invite_t in;
+
+		if (a_len >= sizeof(apart.code) || !fzn_invite_parse((const char *)a, a_len, &in))
+			return (size_t)snprintf(reply, cap, "malformed that is no code a machine gave: it begins FZI1:\n");
+		fzn_wipe(&in, sizeof(in));
+		memcpy(apart.code, a, a_len);
+		apart.code[a_len] = '\0';
+	}
+	if (!apart_make(&why)) {
+		fzn_wipe(apart.code, sizeof(apart.code));
+		return (size_t)snprintf(reply, cap, "error %s\n", why);
+	}
+	memcpy(key, apart.host, FZN_PUBKEY_LEN);
+	apart_begin(key, 1);
+	{
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+		hex_of(apart.key, FZN_PUBKEY_LEN, hex);
+		return (size_t)snprintf(reply, cap, "ok %s %s\n", hex, apart.door[0] ? apart.door : "-");
+	}
+}
+
 static size_t shared_text(void *ctx, const uint8_t *sender, const uint8_t *request,
                           size_t request_len, uint8_t *reply, size_t reply_cap)
 {
@@ -36600,6 +37482,68 @@ static void fetch_texts(struct pull_target *pulls, size_t npulls, uint64_t now)
 			say(FZN_ENTRY_INFO, "shelf/fetch", "%zu text(s) from %s", got, pulls[t].host);
 	}
 }
+/* THE EARLIER VERSIONS' TEXTS, sec 1883. A host told of a version when a newer one
+ * stood already kept the version and never asked for its text, so what a person
+ * wrote first was on the device they wrote it at alone. Asked of each peer, a few
+ * a pass, once as one is kept and then every ten minutes; not through the shelf's
+ * wants, which hold one until it comes, as one that every device has let go never
+ * does. */
+#define FZND_HISTORY_TEXTS_MS 600000u
+#define FZND_HISTORY_TEXTS_PASS 4u
+static size_t history_at, history_seen;
+static unsigned history_rest; /* looks left before it is time to ask again */
+static uint64_t history_next_ms;
+static int history_on;
+
+static void history_texts(struct pull_target *pulls, size_t npulls, uint64_t now)
+{
+	const uint64_t ms = mono_ms();
+	const uint8_t *root;
+	uint64_t length = 0, have;
+	size_t n, t, asked = 0, got = 0;
+
+	if (!shelf_on || !notes_on || (!history_on && ms < history_next_ms))
+		return;
+	if (!history_on) {
+		fzn_node_notes_history_refresh(&node_notes);
+		for (n = 0; fzn_node_notes_history_text(n, NULL); n++)
+			;
+		/* LOOKED FOR AGAIN in a few seconds, which costs a walk of the rows,
+		 * and asked about only where there are more, or it is time. */
+		if (n <= history_seen && history_rest) {
+			history_rest--;
+			history_next_ms = ms + FZN_TUNE("HISTORY_TEXTS_MS", FZND_HISTORY_TEXTS_MS, FZND_HISTORY_TEXTS_MS) / 60u;
+			return;
+		}
+		history_seen = n;
+		history_at = 0;
+		history_on = 1;
+	}
+	for (; asked < FZND_HISTORY_TEXTS_PASS && (root = fzn_node_notes_history_text(history_at, &length)) != NULL;
+	     history_at++) {
+		if (fzn_node_shelf_held(&shelf, root, &have) == FZN_NODE_SHELF_OK)
+			continue;
+		asked++;
+		for (t = 0; t < npulls; t++) {
+			struct peer_asking asking = { &pulls[t].caller, now, pulls[t].host, &pulls[t], 0 };
+
+			if (silent_peer(&pulls[t]) || !peer_in_estate(&pulls[t]))
+				continue;
+			if (fzn_node_shelf_fetch(&shelf, root, length, peer_ask, &asking) == FZN_NODE_SHELF_OK) {
+				got++;
+				break;
+			}
+		}
+	}
+	if (got)
+		say(FZN_ENTRY_INFO, "shelf/fetch", "%zu text(s) of notes' earlier versions fetched", got);
+	if (root)
+		return;
+	/* DONE: the next look in a sixtieth of the time, sixty of them to the next ask. */
+	history_on = 0;
+	history_rest = 60u;
+	history_next_ms = ms + FZN_TUNE("HISTORY_TEXTS_MS", FZND_HISTORY_TEXTS_MS, FZND_HISTORY_TEXTS_MS) / 60u;
+}
 #endif
 
 #ifdef FZN_SPOOL_FILE_ON
@@ -36686,7 +37630,7 @@ static void texts_more(void)
 static int texts_waiting(void)
 {
 #ifdef FZN_SPOOL_FILE_ON
-	return own_texts.on || n_share_texts;
+	return own_texts.on || n_share_texts || history_on;
 #else
 	return 0;
 #endif
@@ -38091,6 +39035,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				return 2;
 			}
 		} else if (!strcmp(argv[i], "--root-at") && i + 2 < argc) {
+			apart_bound = 1;
 			if (npulls >= FZND_PULL_TARGETS_MAX) {
 				fprintf(stderr, "fuzznetd: at most %u peers to pull from\n",
 				        FZND_PULL_TARGETS_MAX);
@@ -38106,6 +39051,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			pulls[npulls].is_root_at = 1;
 			npulls++;
 		} else if (!strcmp(argv[i], "--pull-from") && i + 3 < argc) {
+			apart_bound = 1;
 			if (npulls >= FZND_PULL_TARGETS_MAX) {
 				fprintf(stderr, "fuzznetd: at most %u peers to pull from\n",
 				        FZND_PULL_TARGETS_MAX);
@@ -38572,6 +39518,22 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		} else if (!S_ISDIR(dir_st.st_mode)) {
 			fprintf(stderr, "fuzznetd: %s is not a directory\n", store_dir);
 			return 1;
+		}
+		/* A HOST'S STORE SET ASIDE, or put back, sec 1883, the same. */
+		{
+			const char *why = NULL;
+			const int put = fzn_apart_settle(store_dir, bulk_dir == store_dir ? NULL : bulk_dir, &why);
+
+			if (put < 0) {
+				fprintf(stderr, "fuzznetd: %s\n", why);
+				return 1;
+			}
+			if (put)
+				fprintf(stderr, "fuzznetd: %s\n",
+				        fzn_apart_state(store_dir) == FZN_APART_IS
+				                ? "this machine goes on as another host, its old store set aside"
+				                : "this machine's host is the one it was before it left its estate, or that "
+				                  "one's store is gone");
 		}
 		/* A BACKUP UNPACKED, sec 1761, put in place before anything is opened. */
 		{
@@ -40804,8 +41766,10 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				 * round. sec 424. */
 				if (shelf.fresh)
 					fetch_texts(pulls, npulls, now);
-				else
+				else if (own_texts.on || n_share_texts)
 					texts_more();
+				else
+					history_texts(pulls, npulls, now);
 				if (files.fresh)
 					fetch_files(pulls, npulls, now);
 #endif
@@ -41006,6 +41970,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("typing_pay", typing_pay());
 			LOOP_TIMED("spare_tick", spare_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
+			LOOP_TIMED("apart_tick", apart_tick(pulls, npulls, !round_step));
+			LOOP_TIMED("apart_carry_tick", apart_carry_tick(!round_step));
+			LOOP_TIMED("apart_ending_tick", apart_ending_tick());
 			session_probe_direct();
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */
 			if (node_objects.rate && node_records.now_ms)

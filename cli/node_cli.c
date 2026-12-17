@@ -160,7 +160,17 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 the phone app does with each fix its platform gives it.\n"
 	      "                 Refused while location is switched off)\n"
 	      "  relay-status                               (what this host is carrying for\n"
-	      "                others, and how close each peer is to its quota)\n"
+	      "                others, and how close each peer is to its quota)\n",
+	      out);
+	fputs("  machine-apart --at MACHINE [--name NAME] [--to MACHINE] [--value yes]\n"
+	      "                (from a device of yours in charge: MACHINE out of your own\n"
+	      "                 hosts and into an estate of its own, or beside the one of --to,\n"
+	      "                 which is so already; yours to manage, with none of your notes or\n"
+	      "                 messages on it. First what only it has is brought here; with\n"
+	      "                 --value yes it then goes, and may come back)\n"
+	      "  machine-apart-back --at MACHINE            (as it was, whole)\n"
+	      "  machine-apart-end --at MACHINE --value yes (what it kept of yours let go,\n"
+	      "                 for good, and its old key out of your hosts)\n"
 	      "  backup --out FILE                          (this host whole, in one new file\n"
 	      "                sealed by a passphrase asked for here, or one line of a pipe)\n"
 	      "  restore --from FILE                        (a backup's host, on one nobody has\n"
@@ -6873,7 +6883,18 @@ static int do_visit(const cli_opts_t *o) {
 	return 3;
 }
 
-/* A MACHINE VISITED by its key or where it is: 1 with its key in `out`. */
+/* A MACHINE THIS PERSON LOGGED IN AT, by what they call it, where one alone is called so. */
+static int at_called(const char *want, char out[65]) {
+	static fzn_rpc_visited_t called[64];
+	size_t of = 0, hits = 0;
+	if (fzn_rpc_visited(&g_call, called, sizeof called / sizeof called[0], &of) != FZN_RPC_OK) return 0;
+	for (size_t i = 0; i < of && i < sizeof called / sizeof called[0]; i++)
+		if (strcmp(called[i].name, want) == 0 && called[i].name[0] && !hits++) memcpy(out, called[i].host, 65);
+	return hits == 1;
+}
+
+/* A MACHINE VISITED by its key, where it is or what it is called here: 1 with its key in
+ * `out`. */
 static int at_visited(const char *want, char out[65]) {
 	size_t n = 0;
 	if (fzn_rpc_visits(&g_call, g_visits, sizeof g_visits / sizeof g_visits[0], &n) != FZN_RPC_OK) return 0;
@@ -6888,12 +6909,16 @@ static int at_visited(const char *want, char out[65]) {
 		memcpy(out, v->host, 65);
 		return 1;
 	}
-	return 0;
+	return at_called(want, out);
 }
 
 static int at_machine(const char *want) {
 	struct at_seek s = {want, "", 0};
-	const int rc = fzn_rpc_siblings_each(&g_call, at_one, &s);
+	/* BY A NAME THEY GAVE IT FIRST, as the node takes a visit before any other way: the
+	 * machine that left this person's hosts (sec 1883) is listed among them by the same
+	 * name until its old key is out. */
+	if (at_called(want, s.key)) s.found = 1;
+	const int rc = s.found ? FZN_RPC_OK : fzn_rpc_siblings_each(&g_call, at_one, &s);
 	if (rc != FZN_RPC_OK) {
 		(void)call_failed(rc);
 		return 0;
@@ -6907,6 +6932,154 @@ static int at_machine(const char *want) {
 	}
 	g_through = g_call;
 	return fzn_rpc_init_at(&g_call, &g_at, &g_through, s.key) == FZN_RPC_OK;
+}
+
+/* A MACHINE OUT OF THIS PERSON'S ESTATE, sec 1883: seen through from this device, a line as
+ * each thing changes. `g_call` speaks to the machine, `g_through` to this host. */
+static void apart_lacks(const fzn_rpc_apart_t *a) {
+	for (size_t i = 0; i < a->kind_count; i++) say("  %zu %s\n", a->kinds[i].count, a->kinds[i].what);
+}
+
+static int do_machine_apart(const cli_opts_t *o) {
+	static fzn_rpc_apart_move_t m;
+	static fzn_rpc_at_t beside_at;
+	fzn_rpc_t there = g_call, beside;
+	char code[512] = "";
+	const int go = o->value && strcmp(o->value, "yes") == 0;
+	if (!o->at || (o->value && !go)) {
+		say("machine-apart requires --at MACHINE, and takes --value yes\n");
+		return 1;
+	}
+	if (o->to) {
+		char key[65];
+		g_call = g_through;
+		const int found = at_visited(o->to, key);
+		g_call = there;
+		if (!found || fzn_rpc_init_at(&beside, &beside_at, &g_through, key) != FZN_RPC_OK) {
+			say("you are logged in at no machine that goes by %s\n", o->to);
+			return 1;
+		}
+	}
+	memset(&m, 0, sizeof m);
+	snprintf(m.name, sizeof m.name, "%s", o->name ? o->name : o->at);
+	size_t last = 0, brought = 0;
+	const time_t began = time(NULL);
+	for (time_t moved = began; m.at < FZN_RPC_APART_READY;) {
+		const int rc = fzn_rpc_apart_tend(&g_through, &there, &m);
+		if (rc != FZN_RPC_OK) {
+			g_call = m.at == FZN_RPC_APART_STOPPED ? there : g_through;
+			if (there.error[0]) g_call = there;
+			return call_failed(rc);
+		}
+		if (m.brought != brought) {
+			say("%zu thing(s) only %s had are being brought here\n", m.brought - brought, o->at);
+			brought = m.brought;
+			moved = time(NULL);
+		}
+		if (m.told.state == FZN_RPC_APART_LACKING && m.told.lacking != last) {
+			say("this device still lacks %zu thing(s) that are on %s:\n", m.told.lacking, o->at);
+			apart_lacks(&m.told);
+			last = m.told.lacking;
+			moved = time(NULL);
+		}
+		/* NOTHING NEW in five minutes: what is left does not come by itself. */
+		if (time(NULL) - moved > 300) {
+			say("it has not changed in five minutes, so nothing was done: look at what is named above, and try again\n");
+			return 1;
+		}
+		nanosleep(&(struct timespec){ 0, 300000000 }, NULL);
+	}
+	if (m.at == FZN_RPC_APART_STOPPED) {
+		say("%s\n", m.error);
+		return 1;
+	}
+	printf("this device has everything of yours that is on %s: %zu thing(s)\n", o->at, m.told.asked);
+	if (!go) {
+		printf("it may go: the same again with --value yes. Until machine-apart-end it can come back, whole\n");
+		return 0;
+	}
+	if (o->to) {
+		const int rc = fzn_rpc_device_invite(&beside, code, sizeof code);
+		if (rc != FZN_RPC_OK) {
+			g_call = beside;
+			return call_failed(rc);
+		}
+	}
+	const int rc = fzn_rpc_apart_go(&there, &m, o->to ? code : NULL);
+	memset(code, 0, sizeof code);
+	if (rc != FZN_RPC_OK) {
+		g_call = there;
+		return call_failed(rc);
+	}
+	printf("%s is another host now, %s\n", o->at, m.key);
+	for (const time_t from = time(NULL); m.at == FZN_RPC_APART_GOING && time(NULL) - from < 300;) {
+		(void)fzn_rpc_apart_tend(&g_through, NULL, &m);
+		nanosleep(&(struct timespec){ 0, 300000000 }, NULL);
+	}
+	if (m.at != FZN_RPC_APART_IN) {
+		say("%s\n", m.at == FZN_RPC_APART_STOPPED ? m.error : "it has not let this device in yet. It is let in by its code:");
+		if (m.code[0]) say("  visit --code %s\n", m.code);
+		return 1;
+	}
+	printf("you are logged in there as yourself: --at %s\n", m.name);
+	printf("when all is as you want it: machine-apart-end --at %s --value yes. To undo it: machine-apart-back --at %s\n", m.name,
+	       m.name);
+	return 0;
+}
+
+static int do_machine_apart_back(const cli_opts_t *o) {
+	char key[sizeof g_at.host];
+	if (!o->at) {
+		say("machine-apart-back requires --at MACHINE\n");
+		return 1;
+	}
+	snprintf(key, sizeof key, "%s", g_at.host);
+	const int rc = fzn_rpc_apart_back(&g_call);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* THE ONE THAT IS NO MORE, a contact and a login to nothing. One beside another
+	 * machine was never a contact. */
+	(void)fzn_rpc_visit_leave(&g_through, key);
+	(void)fzn_rpc_visited_forget(&g_through, key);
+	(void)fzn_rpc_peer_remove(&g_through, key, 64);
+	printf("%s is on its way back among your own hosts, as it was\n", o->at);
+	return 0;
+}
+
+static int do_machine_apart_end(const cli_opts_t *o) {
+	static fzn_rpc_apart_t a;
+	size_t files = 0;
+	if (!o->at || !o->value || strcmp(o->value, "yes") != 0) {
+		say("machine-apart-end requires --at MACHINE and --value yes: there is no way back from it\n");
+		return 1;
+	}
+	int rc = fzn_rpc_apart(&g_call, &a);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (a.state != FZN_RPC_APART_IS && a.state != FZN_RPC_APART_ENDING) {
+		say("%s keeps nothing aside: it has not left your hosts, or this was done already\n", o->at);
+		return 1;
+	}
+	char was[65];
+	snprintf(was, sizeof was, "%s", a.was);
+	if (a.state == FZN_RPC_APART_IS && (rc = fzn_rpc_apart_end(&g_call)) != FZN_RPC_OK) return call_failed(rc);
+	/* NOT FAILED by one answer lost: it goes on there whoever asks. */
+	for (int lost = 0; lost < 20;) {
+		if (fzn_rpc_apart(&g_call, &a) != FZN_RPC_OK) lost++;
+		else if (a.state != FZN_RPC_APART_ENDING) break;
+		else files = a.asked;
+		nanosleep(&(struct timespec){ 0, 200000000 }, NULL);
+	}
+	if (a.state != FZN_RPC_APART_NONE) {
+		say("%zu file(s) of yours are gone from %s, and more go: the same again in a while\n", files, o->at);
+		return 1;
+	}
+	printf("what %s kept of yours is gone\n", o->at);
+	if ((rc = fzn_rpc_apart_forget(&g_through, was)) != FZN_RPC_OK) {
+		g_call = g_through;
+		say("the key it had is among your hosts still: host-revoke --host %s\n", was);
+		return call_failed(rc);
+	}
+	printf("the key it had is out of your hosts\n");
+	return 0;
 }
 
 static int run_command(const char *cmd, const cli_opts_t *o) {
@@ -7052,6 +7225,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-lost") == 0) return do_host_lost(o, 0);
 	if (strcmp(cmd, "host-found") == 0) return do_host_lost(o, 1);
 	if (strcmp(cmd, "host-gone") == 0) return do_host_gone(o);
+	if (strcmp(cmd, "machine-apart") == 0) return do_machine_apart(o);
+	if (strcmp(cmd, "machine-apart-back") == 0) return do_machine_apart_back(o);
+	if (strcmp(cmd, "machine-apart-end") == 0) return do_machine_apart_end(o);
 	if (strcmp(cmd, "spare-make") == 0) return do_spare_make();
 	if (strcmp(cmd, "spare-list") == 0) return do_spare_list();
 	if (strcmp(cmd, "spare-use") == 0) return do_spare_use();

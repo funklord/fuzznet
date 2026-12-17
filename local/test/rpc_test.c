@@ -119,6 +119,58 @@ static void checked_sum(void *ctx, const uint8_t key[32], uint64_t checked_s)
 		*(uint64_t *)ctx += checked_s;
 }
 
+/* A MACHINE OUT OF ITS PERSON'S ESTATE, sec 1883. */
+static void test_apart(void)
+{
+	static struct script told = { { "ok none", "ok asking 40", "ok all " ID_A " 90",
+		                        "ok lacking " ID_A " 5 0:1:files,22:2:notes%27+keys,30:2:notes%27+keys", "ok failed it is off",
+		                        "ok apart " ID_A " " ID_A " 3", "ok ending 12 " ID_A, "ok lacking short 1 0:1:files" },
+		                      0, 8, 0, { { 0 } } };
+	static struct script leave = { { "ok " ID_A " FZL1:CODE", "ok " ID_A " -" }, 0, 2, 0, { { 0 } } };
+	/* THE MACHINE'S WORDS, some of which nobody should do on its word. */
+	static struct script there_says = { { "ok lacking " ID_A " 3 0:3:files",
+		                              "ok 6 0 fetch+file+ab12 remove+contact+" ID_A " add+share+12+@34+backfill+1 "
+		                              "set+setting+estate+x+1 grant+file+12+34+56 -" },
+		                            0, 2, 0, { { 0 } } };
+	static struct script here_does = { { "ok", "ok" }, 0, 2, 0, { { 0 } } };
+	static fzn_rpc_t here;
+	fzn_rpc_apart_t a;
+	fzn_rpc_apart_move_t m;
+	char key[65], code[FZN_RPC_APART_CODE_MAX + 1];
+
+	on(&c, &told);
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_NONE, "nobody asked anything");
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_ASKING && a.asked == 40u, "being asked");
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_ALL && a.asked == 90u && !strcmp(a.host, ID_A),
+	      "a device that has everything");
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_LACKING && a.lacking == 5u && a.kind_count == 2u
+	              && !strcmp(a.kinds[1].what, "notes' keys") && a.kinds[1].count == 4u,
+	      "what is lacking, one kind once");
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_FAILED && !strcmp(a.why, "it is off"), "why not");
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_IS && a.left == 3u && !strcmp(a.was, ID_A), "gone");
+	CHECK(fzn_rpc_apart(&c, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_ENDING && a.asked == 12u && !strcmp(a.was, ID_A),
+	      "what it held, going");
+	CHECK(fzn_rpc_apart(&c, &a) != FZN_RPC_OK, "a key cut short was read");
+
+	on(&c, &leave);
+	CHECK(fzn_rpc_apart_leave(&c, "FZI1:BESIDE", key, code) == FZN_RPC_OK && !strcmp(leave.asked[0], "add apart FZI1:BESIDE")
+	              && !strcmp(key, ID_A) && !strcmp(code, "FZL1:CODE"),
+	      "to leave, beside another");
+	CHECK(fzn_rpc_apart_leave(&c, NULL, key, code) == FZN_RPC_OK && !strcmp(leave.asked[1], "add apart") && !code[0],
+	      "and by itself, with nowhere to be found");
+
+	on(&c, &there_says);
+	on(&here, &here_does);
+	memset(&m, 0, sizeof m);
+	m.at = FZN_RPC_APART_CHECKING;
+	m.told.state = FZN_RPC_APART_ASKING;
+	CHECK(fzn_rpc_apart_tend(&here, &c, &m) == FZN_RPC_OK && m.at == FZN_RPC_APART_CHECKING && m.brought == 2u
+	              && !strcmp(here_does.asked[0], "fetch file ab12") && !strcmp(here_does.asked[1], "add share 12 @34 backfill 1")
+	              && here_does.at == 2u,
+	      "this device does on a machine's word more than fetch a file or share, or less");
+	CHECK(fzn_rpc_apart_go(&c, &m, NULL) != FZN_RPC_OK, "it went with something lacking");
+}
+
 static void test_the_estates_rules(void)
 {
 	struct script s = { { "ok 0 1 1 01234567,manage,everything,all,0,login:al%20ice",
@@ -3736,6 +3788,7 @@ int main(void)
 	test_procedure_in_binary();
 	test_a_node_that_reads_no_binary_is_asked_in_text();
 	test_the_agenda_is_read_across_pages();
+	test_apart();
 	test_the_estates_rules();
 	test_the_tasks_are_read();
 	test_a_mails_parts_are_read();

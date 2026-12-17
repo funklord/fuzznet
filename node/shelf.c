@@ -801,6 +801,46 @@ fzn_node_shelf_err_t fzn_node_shelf_collect(fzn_node_shelf_t *shelf, fzn_node_sh
 	return err;
 }
 
+fzn_node_shelf_err_t fzn_node_shelf_each(const fzn_node_shelf_t *shelf, fzn_node_shelf_keep_t fn, void *ctx)
+{
+	fzn_node_shelf_err_t err = FZN_NODE_SHELF_OK;
+	const ram_t *r;
+	struct dirent *e;
+	uint64_t length;
+	DIR *dir;
+
+	if (!shelf || !fn)
+		return FZN_NODE_SHELF_ERR_MALFORMED;
+	for (r = shelf->ram; r && err == FZN_NODE_SHELF_OK; r = r->newer)
+		if (fzn_node_shelf_held(shelf, r->root, &length) == FZN_NODE_SHELF_OK && !fn(ctx, r->root))
+			err = FZN_NODE_SHELF_ERR_STORE;
+	if (err != FZN_NODE_SHELF_OK)
+		return err;
+	dir = opendir(shelf->dir);
+	if (!dir)
+		return FZN_NODE_SHELF_ERR_STORE;
+	for (;;) {
+		uint8_t root[FZN_BLOB_HASH_LEN];
+
+		errno = 0;
+		if (!(e = readdir(dir))) {
+			if (errno)
+				err = FZN_NODE_SHELF_ERR_STORE;
+			break;
+		}
+		if (strlen(e->d_name) != ROOT_HEX + 5u || strcmp(e->d_name + ROOT_HEX, ".bits") != 0
+		    || !from_hex((const uint8_t *)e->d_name, ROOT_HEX, root, sizeof(root))
+		    || fzn_node_shelf_held(shelf, root, &length) != FZN_NODE_SHELF_OK)
+			continue;
+		if (!fn(ctx, root)) {
+			err = FZN_NODE_SHELF_ERR_STORE;
+			break;
+		}
+	}
+	(void)closedir(dir);
+	return err;
+}
+
 /* WRITE ONE WHOLE TEXT out of RAM, as a put would have: under the working name, its
  * sidecar last. */
 static int ram_to_disk(fzn_node_shelf_t *shelf, ram_t *r)

@@ -93674,7 +93674,8 @@ device -- *Add a machine beside it...* in `connect_view`, or `host-invite --at` 
 one joins by it. The rule that lets them in at the first holds there too, and it is none of
 their own devices.
 
-**Left of step 2:** the taking apart of an estate that holds both today, whose last act deletes.
+~~**Left of step 2:** the taking apart of an estate that holds both today, whose last act deletes.~~
+Sec 1883.
 
 **Tests:** `rules_view_test`, `connect_view_test`, `tool/live_rules.py` f and g. Sabotage: one
 entry.
@@ -93783,3 +93784,88 @@ in which everybody had been answered between its asks (sec 1494). It says now th
 nobody was answered.
 
 **Tests:** `buckets_test`, `reconcile_test`, `tool/live_quiet_round.py`. Sabotage: six entries.
+
+## 1883. An estate of a person and their machines, taken apart, 2026-12-17 {#taken-apart}
+
+Status:  settled 2026-12-17
+Decides: taken-apart
+
+Sec 1862's *Taking today's estate apart*, built in the node. A machine's host leaves its
+person's estate for one of the machines' own, with its settings, its logins and the person
+let in to manage it, and holds none of their notes, messages or contacts. The person keeps
+their estate, and nobody outside it notices.
+
+    fetch apart [HOST]    a device of theirs in charge is asked whether it has everything here
+    get apart, list apart  how that stands; what that device can do about what it lacks
+    add apart [CODE]      asked once more, and gone: to an estate of its own, or beside the
+                          machine whose invite CODE is
+    remove apart          back, as it was
+    remove apart old      the last act: the person's data on this machine let go, for good
+
+- **It goes on as a new host, with a key of its own.** *Rejected:* keeping the key. It would be
+  a stranger and a member by one name, a member is never a contact (sec 430), and a key taken
+  out of the trusted set never comes back (sec 1868).
+- **The old store is set aside whole and unopened**, `apart-old` beside the new one
+  (`node/apart.h`), so until the last act everything can be gone back on, by moving names at
+  a start. A start cut short is gone on with at the next.
+- **What it takes with it is said again, not copied**: its own settings, and of the estate's
+  those that are the machines' -- who may log in, the rules, how long things are kept, what
+  the program here declares -- as requests a person might have typed, each judged as they
+  are. So there is no second way for a setting to come about. A rule for a contact of the
+  person's stays behind, as the new estate does not know them; the log counts those.
+- **The person is let in by the card of the device asked** (sec 1878): a contact, a login, and
+  a rule to manage everything.
+
+**Nothing is let go that another device has not answered for.** The device asked is in charge,
+so the person can go on without this one; that is also what keeps somebody
+whose first device was the machine from losing their account with it. It is asked row by row:
+hosts of one estate file a person's data under the same subjects, so one question serves for
+notes, lines, keys, groups and votes alike (`node/handover.h`), with the hash of each, and
+files by root. What is compared is therefore what is on the disk, and not what a round said.
+Every slot of the store is sorted as a person's or this host's own, and a test fails for one
+that is not. While the last asking runs the host writes nothing.
+
+*Rejected:* asking at the last act, when the old host runs no more and could not be told of
+what is lacking; and leaving with something lacking, to be seen to later, which is a store set
+aside that nobody dares let go.
+
+### What it found
+
+- **A note's earlier version had its text on one device alone.** A device told of a version
+  when a newer one stood already kept the version and never asked for its text. It asks now.
+- **And which versions a device kept hung on the order it was told in**: told of the newest
+  first, as a round tells it, it threw away each earlier one that came after. They are kept
+  now, whichever comes first. One written before the other device was there comes by nothing,
+  so the host that leaves hands it over.
+- **What is shared is known where it was shared, and nowhere else**: a note with a contact, a
+  file sent. With that device gone the sharing ends, though every other device has the note.
+  `list apart` says each as a request, and the device asked does it again. *Left:* a share
+  as the estate's, which would do away with that for any device that dies.
+
+### From the person's own device
+
+    machine-apart --at nas [--to MACHINE] [--value yes]
+    machine-apart-back --at nas
+    machine-apart-end --at nas --value yes
+
+The first asks, brings here what only the machine has, and says what is lacking until nothing
+is; with `--value yes` it then goes, the new host's request to be a contact is said yes to,
+and this device logs in to it as its person. Nobody need be at the machine, which is to take
+lines from its owner's other devices (`remote/admin`, sec 1834). `fzn_rpc_apart_tend` is the same
+for any program, a step a second.
+
+- **This device does on the machine's word two things alone**: fetch a file, and share a note
+  or a file. Whatever else a machine in other hands might ask is passed over.
+- **The last act is begun and then goes on by itself**, a few files a pass, as it may be a
+  whole library; a start in the middle goes on with it.
+- **The old key goes out by itself**, not with its machine (`revoke machine`): the person may
+  have a host of their own there.
+
+**What a person may notice:** the device asked lists the old host as silent until its key is
+taken out, which comes after the last act, as a key taken out cannot come back.
+
+**Left:** the window.
+
+**Tests:** `handover_test`, `apart_test`, `tool/live_apart.py`: a machine that was the person's
+first device, a laptop, a second machine and a contact; `rpc_test`, `notes_store_test`.
+Sabotage: nineteen entries.

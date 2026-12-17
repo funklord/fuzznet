@@ -126,6 +126,12 @@ static fzn_notes_err_t share_get(const fzn_notes_store_t *store,
 	return FZN_NOTES_OK;
 }
 
+fzn_notes_err_t fzn_notes_share_read(const fzn_notes_store_t *store, const uint8_t row[FZN_PUBKEY_LEN],
+                                     fzn_notes_share_t *out)
+{
+	return store && store->ops && store->hash && row && out ? share_get(store, row, out) : FZN_NOTES_ERR_MALFORMED;
+}
+
 /* EVERY ROW'S KEY, into `*keys` grown as needed: a list holding more than
  * it was asked for fails, so the room doubles until it holds them. */
 static fzn_notes_err_t share_keys(const fzn_notes_store_t *store, uint8_t **keys, size_t *room,

@@ -47,7 +47,14 @@ typedef enum fzn_reconcile_type {
 	FZN_RECONCILE_ITEM = 14,
 	/* The same items pushed, sec 569. */
 	FZN_RECONCILE_ITEM_PUT = 15,
-	FZN_RECONCILE_ITEM_TOOK = 16
+	FZN_RECONCILE_ITEM_TOOK = 16,
+	/* Whether a host has what another is about to give up, sec 1883:
+	 * `node/handover.h`'s. */
+	FZN_RECONCILE_HELD_QUERY = 17,
+	FZN_RECONCILE_HELD = 18,
+	FZN_RECONCILE_CARD_QUERY = 19,
+	FZN_RECONCILE_CARD = 20,
+	FZN_RECONCILE_ROW_PUT = 21
 } fzn_reconcile_type_t;
 
 /* What a receiver says of a pushed item: `node/reconcile_wire.situ`'s
@@ -59,6 +66,13 @@ typedef enum fzn_reconcile_took {
 	FZN_RECONCILE_TOOK_REFUSED = 3,
 	FZN_RECONCILE_TOOK_NOT_WANTED = 4
 } fzn_reconcile_took_t;
+
+/* Whether a host has a row: fzn_reconcile_has. */
+typedef enum fzn_reconcile_has {
+	FZN_RECONCILE_HAS_NO = 0,
+	FZN_RECONCILE_HAS_ANOTHER = 1,
+	FZN_RECONCILE_HAS_SAME = 2
+} fzn_reconcile_has_t;
 
 /* The fixed parts, from `node/reconcile_wire.situ.map`. */
 #define FZN_RECONCILE_DIGEST_QUERY_LEN 2u

@@ -15398,6 +15398,287 @@ int fzn_rpc_machine_revoke(fzn_rpc_t *c, const uint8_t host[32], size_t *voted, 
 	return FZN_RPC_OK;
 }
 
+/* ---- a machine out of its person's estate, sec 1883 ---- */
+
+static uint64_t apart_ms(void) {
+	struct timespec t;
+	return clock_gettime(CLOCK_MONOTONIC, &t) == 0 ? (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u : 0;
+}
+
+/* THE NEXT WORD of `[*p, end)`: 0 for none. */
+static int apart_word(const char **p, const char *end, const char **w, size_t *n) {
+	while (*p < end && **p == ' ') (*p)++;
+	*w = *p;
+	while (*p < end && **p != ' ') (*p)++;
+	*n = (size_t)(*p - *w);
+	return *n > 0;
+}
+
+static int apart_hex(const char *w, size_t n, char out[65]) {
+	if (n != 64) return 0;
+	memcpy(out, w, 64);
+	out[64] = '\0';
+	return strspn(out, "0123456789abcdef") == 64;
+}
+
+int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out) {
+	const char *p = NULL, *w;
+	size_t len = 0, n;
+	uint64_t v = 0;
+	memset(out, 0, sizeof *out);
+	const int rc = fzn_rpc_node(there, "get", "apart", 5, &p, &len);
+	if (rc != FZN_RPC_OK) return rc;
+	const char *const end = p + len;
+	if (!apart_word(&p, end, &w, &n)) return unreadable(there);
+	if (n == 4 && memcmp(w, "none", 4) == 0) return FZN_RPC_OK;
+	if (n == 6 && memcmp(w, "failed", 6) == 0) {
+		out->state = FZN_RPC_APART_FAILED;
+		while (p < end && *p == ' ') p++;
+		snprintf(out->why, sizeof out->why, "%.*s", (int)(end - p), p);
+		return FZN_RPC_OK;
+	}
+	const int ending = n == 6 && memcmp(w, "ending", 6) == 0;
+	if (ending || (n == 6 && memcmp(w, "asking", 6) == 0)) {
+		if (!apart_word(&p, end, &w, &n) || !node_u64(w, n, &v)) return unreadable(there);
+		out->state = ending ? FZN_RPC_APART_ENDING : FZN_RPC_APART_ASKING;
+		if (ending && (!apart_word(&p, end, &w, &n) || !apart_hex(w, n, out->was))) return unreadable(there);
+		out->asked = (size_t)v;
+		return FZN_RPC_OK;
+	}
+	if (n == 5 && memcmp(w, "apart", 5) == 0) {
+		if (!apart_word(&p, end, &w, &n) || !apart_hex(w, n, out->was) || !apart_word(&p, end, &w, &n)
+		    || !apart_hex(w, n, out->host) || !apart_word(&p, end, &w, &n) || !node_u64(w, n, &v))
+			return unreadable(there);
+		out->state = FZN_RPC_APART_IS;
+		out->left = (size_t)v;
+		return FZN_RPC_OK;
+	}
+	const int all = n == 3 && memcmp(w, "all", 3) == 0;
+	if ((!all && (n != 7 || memcmp(w, "lacking", 7) != 0)) || !apart_word(&p, end, &w, &n)
+	    || !apart_hex(w, n, out->host) || !apart_word(&p, end, &w, &n) || !node_u64(w, n, &v))
+		return unreadable(there);
+	out->state = all ? FZN_RPC_APART_ALL : FZN_RPC_APART_LACKING;
+	*(all ? &out->asked : &out->lacking) = (size_t)v;
+	/* SLOT:COUNT:WORDS, one kind said under two slots counted as one. */
+	if (!apart_word(&p, end, &w, &n)) return FZN_RPC_OK;
+	const char *q = w, *f;
+	size_t f_len;
+	while (node_field(&q, w + n, &f, &f_len)) {
+		const char *first = memchr(f, ':', f_len);
+		const char *second = first ? memchr(first + 1, ':', (size_t)(f + f_len - first - 1)) : NULL;
+		char raw[64], what[sizeof out->kinds[0].what];
+		size_t got = 0, k = 0;
+		if (!second || !node_u64(first + 1, (size_t)(second - first - 1), &v)) return unreadable(there);
+		snprintf(raw, sizeof raw, "%.*s", (int)(f + f_len - second - 1), second + 1);
+		for (char *r = raw; *r; r++)
+			if (*r == '+') *r = ' ';
+		if (!fzn_unescape((const uint8_t *)raw, strlen(raw), (uint8_t *)what, sizeof what - 1, &got)) return unreadable(there);
+		what[got] = '\0';
+		while (k < out->kind_count && strcmp(out->kinds[k].what, what) != 0) k++;
+		if (k == FZN_RPC_APART_KINDS) continue;
+		if (k == out->kind_count) snprintf(out->kinds[out->kind_count++].what, sizeof what, "%s", what);
+		out->kinds[k].count += (size_t)v;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host) {
+	char arg[80], key[65];
+	if (host && !apart_hex(host, strlen(host), key)) return encode_failed(there);
+	return node_ack(there, "fetch", arg, snprintf(arg, sizeof arg, "apart%s%s", host ? " " : "", host ? host : ""));
+}
+
+int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char visit[FZN_RPC_APART_CODE_MAX + 1]) {
+	char arg[FZN_REQUEST_MAX];
+	const char *p = NULL, *w;
+	size_t len = 0, n;
+	key[0] = visit[0] = '\0';
+	const int a = snprintf(arg, sizeof arg, "apart%s%s", code ? " " : "", code ? code : "");
+	if (a < 0 || (size_t)a >= sizeof arg || (code && strchr(code, ' '))) return encode_failed(there);
+	const int rc = fzn_rpc_node(there, "add", arg, (size_t)a, &p, &len);
+	if (rc != FZN_RPC_OK) return rc;
+	const char *const end = p + len;
+	if (!apart_word(&p, end, &w, &n) || !apart_hex(w, n, key) || !apart_word(&p, end, &w, &n)
+	    || n > FZN_RPC_APART_CODE_MAX)
+		return unreadable(there);
+	if (n != 1 || w[0] != '-') snprintf(visit, FZN_RPC_APART_CODE_MAX + 1, "%.*s", (int)n, w);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_apart_back(fzn_rpc_t *there) { return node_ack(there, "remove", "apart", 5); }
+
+int fzn_rpc_apart_end(fzn_rpc_t *there) { return node_ack(there, "remove", "apart old", 9); }
+
+/* WHETHER `line`, which the machine says would mend something, is one of the few this
+ * device does on its word: a file fetched, and a note or a file shared with somebody. What
+ * it asks for is done as this person, so nothing else is, however it is put. */
+static int apart_may(const char *line) {
+	static const struct {
+		const char *verb;
+		int words; /* after it, at most */
+	} MAY[] = { { "fetch file ", 1 }, { "add share ", 4 }, { "grant file ", 2 }, { "set file ", 2 } };
+	for (size_t i = 0; i < sizeof MAY / sizeof MAY[0]; i++) {
+		const size_t n = strlen(MAY[i].verb);
+		int words = 1;
+		if (strncmp(line, MAY[i].verb, n) != 0 || !line[n]) continue;
+		for (const char *q = line + n; *q; q++) {
+			if (*q == ' ') words++;
+			else if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'z') || *q == '@')) return 0;
+		}
+		return words <= MAY[i].words;
+	}
+	return 0;
+}
+
+/* WHAT ONLY THE MACHINE HAS, seen to here: how many were, or -1 with `there`'s error. */
+static int apart_mend(fzn_rpc_t *here, fzn_rpc_t *there) {
+	int done = 0;
+	for (size_t from = 0, page = 0; page < 4096; page++) {
+		char arg[32], rows[FZN_REPLY_MAX + 1];
+		const char *p = NULL, *w;
+		size_t len = 0, n, shown = 0;
+		uint64_t total = 0, v = 0;
+		if (fzn_rpc_node(there, "list", arg, (size_t)snprintf(arg, sizeof arg, "apart %zu", from), &p, &len) != FZN_RPC_OK) return -1;
+		/* COPIED, as what is asked here may stand where the answer does. */
+		if (len >= sizeof rows) return done;
+		memcpy(rows, p, len);
+		rows[len] = '\0';
+		p = rows;
+		const char *const end = rows + len;
+		if (!apart_word(&p, end, &w, &n) || !node_u64(w, n, &total) || !apart_word(&p, end, &w, &n) || !node_u64(w, n, &v)) return done;
+		while (apart_word(&p, end, &w, &n)) {
+			char line[400];
+			shown++;
+			if (n >= sizeof line) continue;
+			memcpy(line, w, n);
+			line[n] = '\0';
+			for (char *q = line; *q; q++)
+				if (*q == '+') *q = ' ';
+			char *arg_at = strchr(line, ' ');
+			if (!apart_may(line) || !arg_at) continue;
+			*arg_at++ = '\0';
+			const char *rest = NULL;
+			size_t rest_len = 0;
+			if (fzn_rpc_node(here, line, arg_at, strlen(arg_at), &rest, &rest_len) == FZN_RPC_OK) done++;
+		}
+		from += shown;
+		if (!shown || from >= total) break;
+	}
+	return done;
+}
+
+static void apart_stop(fzn_rpc_apart_move_t *m, const char *why) {
+	m->at = FZN_RPC_APART_STOPPED;
+	snprintf(m->error, sizeof m->error, "%s", why);
+}
+
+/* THE NEW HOST ASKS to be a contact, by the card it was given: said yes to, as `name`, or
+ * that with a number where another has it. */
+static int apart_known(fzn_rpc_t *here, fzn_rpc_apart_move_t *m) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	char arg[160], with[8] = "";
+	for (unsigned t = 1; t < 100; t++) {
+		if (t > 1) snprintf(with, sizeof with, "-%u", t);
+		const int n = snprintf(arg, sizeof arg, "request %s %.*s%s", m->key, (int)(32 - strlen(with)), m->name, with);
+		if (fzn_rpc_node(here, "grant", arg, (size_t)n, &rest, &rest_len) == FZN_RPC_OK) return 1;
+		if (here->error_code != FZN_RPC_ERR_PEER_EXISTS) return 0;
+	}
+	return 0;
+}
+
+int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *m) {
+	fzn_rpc_status_resp_t me;
+	char key[65];
+	int rc;
+	const uint64_t now = apart_ms();
+	if (!here || !m) return FZN_RPC_ERR_MALFORMED;
+	if (now < m->next_ms || m->at == FZN_RPC_APART_READY || m->at == FZN_RPC_APART_IN || m->at == FZN_RPC_APART_STOPPED)
+		return FZN_RPC_OK;
+	if (m->at == FZN_RPC_APART_BEGIN || (m->at == FZN_RPC_APART_CHECKING && m->told.state == FZN_RPC_APART_LACKING)) {
+		if (!there) return FZN_RPC_ERR_MALFORMED;
+		if ((rc = fzn_rpc_status(here, &me)) != FZN_RPC_OK) return rc;
+		fzn_hex_encode(me.host_pubkey, 32, key);
+		if ((rc = fzn_rpc_apart_ask(there, key)) != FZN_RPC_OK) {
+			apart_stop(m, there->error);
+			return rc;
+		}
+		m->at = FZN_RPC_APART_CHECKING;
+		m->told.state = FZN_RPC_APART_ASKING;
+		m->next_ms = now + 1000;
+		return FZN_RPC_OK;
+	}
+	if (m->at == FZN_RPC_APART_CHECKING) {
+		if (!there) return FZN_RPC_ERR_MALFORMED;
+		if ((rc = fzn_rpc_apart(there, &m->told)) != FZN_RPC_OK) return rc;
+		if (m->told.state == FZN_RPC_APART_ALL) m->at = FZN_RPC_APART_READY;
+		else if (m->told.state == FZN_RPC_APART_LACKING) {
+			const int done = apart_mend(here, there);
+			if (done > 0) m->brought += (size_t)done;
+			m->next_ms = now + 5000;
+		} else if (m->told.state == FZN_RPC_APART_ASKING) m->next_ms = now + 1000;
+		else apart_stop(m, m->told.state == FZN_RPC_APART_FAILED ? m->told.why
+		                   : m->told.state == FZN_RPC_APART_IS   ? "that machine has left already"
+		                                                         : "that machine started again meanwhile: begin once more");
+		return FZN_RPC_OK;
+	}
+	/* GOING: the new host is heard of when it asks, and let in when it serves. */
+	m->next_ms = now + 2000;
+	if (!m->beside && !m->known) {
+		m->known = apart_known(here, m);
+		if (!m->known) return FZN_RPC_OK;
+	}
+	if (!m->code[0]) {
+		apart_stop(m, "it is gone into an estate of its own, and has no address to be found at: its code, by visit-code "
+		              "there, lets you in");
+		return FZN_RPC_OK;
+	}
+	fzn_rpc_visit_t visits[64];
+	size_t n = 0;
+	if ((rc = fzn_rpc_visits(here, visits, 64, &n)) != FZN_RPC_OK) return rc;
+	for (size_t i = 0; i < n && i < 64; i++) {
+		if (strcmp(visits[i].host, m->key) != 0) continue;
+		if (visits[i].state == FZN_RPC_VISIT_IN) {
+			(void)fzn_rpc_visited_name(here, m->key, m->name);
+			m->at = FZN_RPC_APART_IN;
+			return FZN_RPC_OK;
+		}
+		if (visits[i].state == FZN_RPC_VISIT_ASKING) return FZN_RPC_OK;
+	}
+	/* NOT YET UP, or not yet told of this person: asked again until it is. */
+	(void)fzn_rpc_visit(here, m->code, NULL, NULL, key);
+	here->error[0] = '\0';
+	here->error_code = 0;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_apart_go(fzn_rpc_t *there, fzn_rpc_apart_move_t *m, const char *code) {
+	if (!there || !m || m->at != FZN_RPC_APART_READY) return FZN_RPC_ERR_MALFORMED;
+	const int rc = fzn_rpc_apart_leave(there, code, m->key, m->code);
+	if (rc != FZN_RPC_OK) {
+		apart_stop(m, there->error);
+		return rc;
+	}
+	m->beside = code != NULL;
+	m->known = 0;
+	m->at = FZN_RPC_APART_GOING;
+	m->next_ms = apart_ms() + 2000;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_apart_forget(fzn_rpc_t *here, const char *was) {
+	static fzn_rpc_roots_t roots;
+	fzn_rpc_host_revoke_resp_t voted;
+	uint8_t key[32];
+	char hex[65];
+	int rc;
+	if (!was || !apart_hex(was, strlen(was), hex) || fzn_hex_decode(hex, key, sizeof key) != 0) return encode_failed(here);
+	if ((rc = fzn_rpc_roots(here, &roots)) != FZN_RPC_OK) return rc;
+	for (size_t i = 0; i < roots.count; i++)
+		if (strcmp(roots.root[i].key, hex) == 0 && (rc = fzn_rpc_root_change(here, 0, hex, 64)) != FZN_RPC_OK) return rc;
+	return fzn_rpc_host_revoke(here, key, &voted);
+}
+
 int fzn_rpc_login_authorities(fzn_rpc_t *c, const char *audience, fzn_rpc_login_authority_t *rows, size_t cap,
                               size_t *count) {
 	static const char *const HOW[] = { "here", "answers", "away", "unmet", "waiting" };

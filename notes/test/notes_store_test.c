@@ -1950,6 +1950,21 @@ static void test_history_bound(void)
 	              && q.count == FZN_NOTES_HISTORY_MAX && q.low == 2u
 	              && q.high == FZN_NOTES_HISTORY_MAX + 1u,
 	      "at the bound, the oldest version was not the one let go for the newest");
+	wipe();
+	/* THE NEWEST TOLD FIRST, sec 1883, as a round tells it: the earlier ones, coming
+	 * after it, are kept, once each, and the newest stands. */
+	CHECK(edit_at(9u) && edit_at(4u) && edit_at(6u) && edit_at(4u) && edit_at(9u), "fixture: told out of order");
+	memset(&q, 0, sizeof(q));
+	CHECK(fzn_notes_history_each(&store, seq_span, &q) == FZN_NOTES_OK && q.count == 2u && q.low == 4u && q.high == 6u,
+	      "a version that came after a newer one was not kept, or the newer was");
+	/* AND TAKES NOBODY'S PLACE where there is no more room. */
+	wipe();
+	for (ok = 1, seq = 10; seq <= FZN_NOTES_HISTORY_MAX + 10u && ok; seq++)
+		ok = edit_at(seq);
+	memset(&q, 0, sizeof(q));
+	CHECK(ok && edit_at(3u) && fzn_notes_history_each(&store, seq_span, &q) == FZN_NOTES_OK
+	              && q.count == FZN_NOTES_HISTORY_MAX && q.low == 10u,
+	      "one come late pushed out a version that was held");
 	store.history = 0;
 	wipe();
 }

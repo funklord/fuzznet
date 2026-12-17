@@ -1927,6 +1927,12 @@ static int share_read(const fzn_node_files_t *files, const uint8_t key[FZN_PUBKE
 	return share_key(files, root, grantee, again) && memcmp(again, key, FZN_PUBKEY_LEN) == 0;
 }
 
+int fzn_node_files_share_read(const fzn_node_files_t *files, const uint8_t row[FZN_PUBKEY_LEN],
+                              uint8_t root[FZN_BLOB_HASH_LEN], uint8_t grantee[FZN_PUBKEY_LEN])
+{
+	return files && files->store && row && root && grantee && share_read(files, row, root, grantee);
+}
+
 /* ---- the shares by root, sec 954 ------------------------------------------ */
 
 struct share_row {

@@ -116,6 +116,7 @@
 #include "../../chunk/erasure.h"
 #include "../../node/holdings.h"
 #include "../../node/reconcile.h"
+#include "../../node/handover.h"
 #include "../../state/setting.h"
 #endif
 #ifdef FZN_LOG_FILE_ON
@@ -321,6 +322,7 @@ static const char *r_siblings(int v)
 	return fzn_node_siblings_err_str((fzn_node_siblings_err_t)v);
 }
 static const char *r_reconcile(int v) { return fzn_reconcile_err_str((fzn_reconcile_err_t)v); }
+static const char *r_handover(int v) { return fzn_handover_err_str((fzn_handover_err_t)v); }
 #ifdef FZN_RECORD_STORE_FILE_ON
 static const char *r_njournal(int v)
 {
@@ -462,6 +464,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_node_catalog_err_str", r_node_catalog, 4 },
 	{ "fzn_erasure_err_str", r_erasure, 3 },
 	{ "fzn_reconcile_err_str", r_reconcile, 6 },
+	{ "fzn_handover_err_str", r_handover, 6 },
 #ifdef FZN_RECORD_STORE_FILE_ON
 	{ "fzn_node_journal_err_str", r_njournal, 6 },
 	{ "fzn_fork_follow_result_str", r_follow, 5 },

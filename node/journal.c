@@ -274,7 +274,7 @@ fzn_node_journal_err_t fzn_node_journal_write(fzn_node_journal_t *nj,
 	if (!nj || !issuer || !sign || !sign->sign || !subject || (body_len && !body) || !buf
 	    || !out_len || cap < FZN_RECORD_MAX_LEN)
 		return FZN_NODE_JOURNAL_MALFORMED;
-	if (nj->catching_up)
+	if (nj->catching_up || nj->leaving)
 		return FZN_NODE_JOURNAL_WAITING;
 	err = fzn_node_journal_follow_stream(nj, issuer, stream, NULL);
 	if (err != FZN_NODE_JOURNAL_OK)
