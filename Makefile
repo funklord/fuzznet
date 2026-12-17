@@ -9004,14 +9004,16 @@ coverage:
 # AGAINST THE INSTALLED SITUC (the holder, 2026-12-12: our own tools are used
 # installed): `situc` on PATH, SITUC naming another, its runtime from the
 # package's share/situc/runtime/c beside it. At least SITU_MIN, said by
-# `situc --version`, since generated code names the situc that wrote it.
+# `situc --version`. THE CODE IS COMPARED, NOT WHICH SITUC WROTE IT: each file
+# names that in its first line, and 1.04-003 writing what 1.03 wrote failed
+# the gate at the first of 357 files with nothing in any of them changed.
 # Without one it fails, saying to install the situc package -- a target that
 # no-ops when its tool is absent is a gate over an empty file list.
 #
 # A DEVELOPER'S SOURCE TREE instead: `make schema SITU_DIR=../situ`, checked
 # against its HEAD (below).
 SITUC ?= situc
-SITU_MIN := 1.03
+SITU_MIN := 1.04-003
 SITU_DIR ?=
 
 # The spec schemas: hand-written layouts also described as situ schemas and
@@ -10275,7 +10277,8 @@ schema:
 	          settings_local.c settings_local.h \
 	          settings_local_edit.h settings_local_build.h settings_local_vectors.c notes_local.c \
 	          notes_local.h notes_local_edit.h notes_local_build.h notes_local_vectors.c; do \
-		cmp -s $(BUILD_DIR)/.gen.new/$$f wire/generated/$$f || { \
+		sed '1s/ by situc [^ ]* from / from /' $(BUILD_DIR)/.gen.new/$$f > $(BUILD_DIR)/.gen.new/said; \
+		sed '1s/ by situc [^ ]* from / from /' wire/generated/$$f | cmp -s - $(BUILD_DIR)/.gen.new/said || { \
 			echo "schema: wire/generated/$$f is stale"; \
 			rm -rf $(BUILD_DIR)/.gen.new $(BUILD_DIR)/.situ-head; exit 1; }; \
 	done

@@ -168,8 +168,8 @@ static int tiff_ifd(const struct tiff *t, uint32_t off, situ_view_t *ifd)
 
 	return off >= 8u && off < t->len
 	       && fzn_exif_ifd_required(t->base + off, t->len - off, &need, t->order) == SITU_OK
-	       && fzn_exif_ifd_view(&t->msg, off, need, ifd) == SITU_OK
-	       && fzn_exif_ifd_validate(*ifd, t->order) == SITU_OK;
+	       && fzn_exif_ifd_view_given(&t->msg, off, need, ifd) == SITU_OK
+	       && fzn_exif_ifd_validate_given(*ifd, t->order) == SITU_OK;
 }
 
 /* An entry's value bytes, where its type and count put them: in the
@@ -181,7 +181,7 @@ static const uint8_t *tiff_value(const struct tiff *t, situ_view_t entry, uint32
 
 	if (size <= 4u)
 		return entry.base + 8;
-	if (fzn_exif_ifd_entry_value_long_get(entry, &at, t->order) != SITU_OK || at > t->len
+	if (fzn_exif_ifd_entry_value_long_get_given(entry, &at, t->order) != SITU_OK || at > t->len
 	    || size > t->len - at)
 		return NULL;
 	return t->base + at;
@@ -190,11 +190,11 @@ static const uint8_t *tiff_value(const struct tiff *t, situ_view_t entry, uint32
 /* An ASCII entry's text: its bytes up to the first NUL, or none. */
 static size_t tiff_ascii(const struct tiff *t, situ_view_t entry, const uint8_t **text)
 {
-	uint32_t count = fzn_exif_ifd_entry_count_get(entry, t->order);
+	uint32_t count = fzn_exif_ifd_entry_count_get_given(entry, t->order);
 	const uint8_t *v;
 	size_t n = 0;
 
-	if (fzn_exif_ifd_entry_type_get(entry, t->order) != TIFF_ASCII || !count || count > 4096u
+	if (fzn_exif_ifd_entry_type_get_given(entry, t->order) != TIFF_ASCII || !count || count > 4096u
 	    || !(v = tiff_value(t, entry, count)))
 		return 0;
 	while (n < count && v[n])
@@ -207,15 +207,15 @@ static size_t tiff_ascii(const struct tiff *t, situ_view_t entry, const uint8_t 
 static int tiff_number(const struct tiff *t, situ_view_t entry, uint32_t *out)
 {
 	uint16_t s = 0;
-	uint16_t type = fzn_exif_ifd_entry_type_get(entry, t->order);
+	uint16_t type = fzn_exif_ifd_entry_type_get_given(entry, t->order);
 
-	if (!fzn_exif_ifd_entry_count_get(entry, t->order))
+	if (!fzn_exif_ifd_entry_count_get_given(entry, t->order))
 		return 0;
-	if (type == TIFF_SHORT && fzn_exif_ifd_entry_value_shorts_get(entry, 0, &s, t->order) == SITU_OK) {
+	if (type == TIFF_SHORT && fzn_exif_ifd_entry_value_shorts_get_given(entry, 0, &s, t->order) == SITU_OK) {
 		*out = s;
 		return 1;
 	}
-	return type == TIFF_LONG && fzn_exif_ifd_entry_value_long_get(entry, out, t->order) == SITU_OK;
+	return type == TIFF_LONG && fzn_exif_ifd_entry_value_long_get_given(entry, out, t->order) == SITU_OK;
 }
 
 /* A GPS coordinate, three RATIONALs of degrees, minutes and seconds, in
@@ -225,19 +225,19 @@ static int tiff_degrees(const struct tiff *t, situ_view_t entry, double *out)
 	uint32_t at = 0, i;
 	double part[3];
 
-	if (fzn_exif_ifd_entry_type_get(entry, t->order) != TIFF_RATIONAL
-	    || fzn_exif_ifd_entry_count_get(entry, t->order) != 3u
-	    || fzn_exif_ifd_entry_value_long_get(entry, &at, t->order) != SITU_OK || at > t->len
+	if (fzn_exif_ifd_entry_type_get_given(entry, t->order) != TIFF_RATIONAL
+	    || fzn_exif_ifd_entry_count_get_given(entry, t->order) != 3u
+	    || fzn_exif_ifd_entry_value_long_get_given(entry, &at, t->order) != SITU_OK || at > t->len
 	    || t->len - at < 24u)
 		return 0;
 	for (i = 0; i < 3u; i++) {
 		situ_view_t r;
 		uint32_t num, den;
 
-		if (fzn_exif_rational_view(&t->msg, at + 8u * i, &r) != SITU_OK)
+		if (fzn_exif_rational_view_given(&t->msg, at + 8u * i, &r) != SITU_OK)
 			return 0;
-		num = fzn_exif_rational_numerator_get(r, t->order);
-		den = fzn_exif_rational_denominator_get(r, t->order);
+		num = fzn_exif_rational_numerator_get_given(r, t->order);
+		den = fzn_exif_rational_denominator_get_given(r, t->order);
 		if (!den)
 			return 0;
 		part[i] = (double)num / (double)den;
@@ -303,11 +303,11 @@ static void exif_read(const uint8_t *tiff_bytes, uint32_t len, fzn_media_tags_t 
 	t.order = fzn_exif_tiff_header_byte_order_get(head);
 	if (!tiff_ifd(&t, fzn_exif_tiff_header_ifd_offset_get(head), &ifd0))
 		return;
-	count = fzn_exif_ifd_entries_count(ifd0, t.order);
+	count = fzn_exif_ifd_entries_count_given(ifd0, t.order);
 	for (i = 0; i < count; i++) {
-		if (fzn_exif_ifd_entries_at(ifd0, i, &e, t.order) != SITU_OK)
+		if (fzn_exif_ifd_entries_at_given(ifd0, i, &e, t.order) != SITU_OK)
 			continue;
-		switch (fzn_exif_ifd_entry_tag_get(e, t.order)) {
+		switch (fzn_exif_ifd_entry_tag_get_given(e, t.order)) {
 		case TAG_MAKE:
 			make_len = tiff_ascii(&t, e, &make);
 			break;
@@ -336,11 +336,11 @@ static void exif_read(const uint8_t *tiff_bytes, uint32_t len, fzn_media_tags_t 
 	}
 	/* THE EXIF DIRECTORY: when the picture was taken, and its size. */
 	if (exif_at && tiff_ifd(&t, exif_at, &sub)) {
-		count = fzn_exif_ifd_entries_count(sub, t.order);
+		count = fzn_exif_ifd_entries_count_given(sub, t.order);
 		for (i = 0; i < count; i++) {
-			if (fzn_exif_ifd_entries_at(sub, i, &e, t.order) != SITU_OK)
+			if (fzn_exif_ifd_entries_at_given(sub, i, &e, t.order) != SITU_OK)
 				continue;
-			switch (fzn_exif_ifd_entry_tag_get(e, t.order)) {
+			switch (fzn_exif_ifd_entry_tag_get_given(e, t.order)) {
 			case TAG_DATETIME_ORIGINAL:
 				if ((n = tiff_ascii(&t, e, &text)) != 0)
 					(void)exif_date(text, n, taken);
@@ -350,7 +350,7 @@ static void exif_read(const uint8_t *tiff_bytes, uint32_t len, fzn_media_tags_t 
 				if (tiff_number(&t, e, &v) && v) {
 					char num[12];
 					(void)snprintf(num, sizeof(num), "%u", (unsigned)v);
-					put_text(out, fzn_exif_ifd_entry_tag_get(e, t.order) == TAG_PIXEL_X ? N_WIDTH : N_HEIGHT,
+					put_text(out, fzn_exif_ifd_entry_tag_get_given(e, t.order) == TAG_PIXEL_X ? N_WIDTH : N_HEIGHT,
 					         num);
 				}
 				break;
@@ -361,11 +361,11 @@ static void exif_read(const uint8_t *tiff_bytes, uint32_t len, fzn_media_tags_t 
 	}
 	/* THE GPS DIRECTORY: where. */
 	if (gps_at && tiff_ifd(&t, gps_at, &sub)) {
-		count = fzn_exif_ifd_entries_count(sub, t.order);
+		count = fzn_exif_ifd_entries_count_given(sub, t.order);
 		for (i = 0; i < count; i++) {
-			if (fzn_exif_ifd_entries_at(sub, i, &e, t.order) != SITU_OK)
+			if (fzn_exif_ifd_entries_at_given(sub, i, &e, t.order) != SITU_OK)
 				continue;
-			switch (fzn_exif_ifd_entry_tag_get(e, t.order)) {
+			switch (fzn_exif_ifd_entry_tag_get_given(e, t.order)) {
 			case TAG_GPS_LAT_REF:
 				if (tiff_ascii(&t, e, &text))
 					south = text[0] == 'S';
@@ -429,15 +429,15 @@ static int exif_thumbnail(const uint8_t *tiff_bytes, uint32_t len, uint32_t *at,
 		return 0;
 	t.order = (uint16_t)fzn_exif_tiff_header_byte_order_get(head);
 	if (!tiff_ifd(&t, fzn_exif_tiff_header_ifd_offset_get(head), &ifd0)
-	    || !tiff_ifd(&t, fzn_exif_ifd_next_get(ifd0, t.order), &ifd1))
+	    || !tiff_ifd(&t, fzn_exif_ifd_next_get_given(ifd0, t.order), &ifd1))
 		return 0;
-	count = fzn_exif_ifd_entries_count(ifd1, t.order);
+	count = fzn_exif_ifd_entries_count_given(ifd1, t.order);
 	for (i = 0; i < count; i++) {
-		if (fzn_exif_ifd_entries_at(ifd1, i, &e, t.order) != SITU_OK || !tiff_number(&t, e, &v))
+		if (fzn_exif_ifd_entries_at_given(ifd1, i, &e, t.order) != SITU_OK || !tiff_number(&t, e, &v))
 			continue;
-		if (fzn_exif_ifd_entry_tag_get(e, t.order) == 0x0201u)
+		if (fzn_exif_ifd_entry_tag_get_given(e, t.order) == 0x0201u)
 			offset = v;
-		else if (fzn_exif_ifd_entry_tag_get(e, t.order) == 0x0202u)
+		else if (fzn_exif_ifd_entry_tag_get_given(e, t.order) == 0x0202u)
 			length = v;
 	}
 	if (!offset || length < 4u || offset > len || length > len - offset || tiff_bytes[offset] != 0xFFu
@@ -1675,17 +1675,17 @@ static size_t find_bytes(const uint8_t *b, size_t len, size_t at, const char *wh
  * elsewhere. `origin` is where the TIFF stands in the file. */
 static void gps_spans(const struct tiff *t, situ_view_t ifd, size_t origin, struct spans *s)
 {
-	uint32_t i, k, count = fzn_exif_ifd_entries_count(ifd, t->order), at, n;
+	uint32_t i, k, count = fzn_exif_ifd_entries_count_given(ifd, t->order), at, n;
 	situ_view_t e, gps;
 
 	s->looked += count;
 
 	for (i = 0; i < count; i++) {
-		if (fzn_exif_ifd_entries_at(ifd, i, &e, t->order) != SITU_OK
-		    || fzn_exif_ifd_entry_tag_get(e, t->order) != TAG_GPS_IFD || !tiff_number(t, e, &at)
+		if (fzn_exif_ifd_entries_at_given(ifd, i, &e, t->order) != SITU_OK
+		    || fzn_exif_ifd_entry_tag_get_given(e, t->order) != TAG_GPS_IFD || !tiff_number(t, e, &at)
 		    || !tiff_ifd(t, at, &gps))
 			continue;
-		n = fzn_exif_ifd_entries_count(gps, t->order);
+		n = fzn_exif_ifd_entries_count_given(gps, t->order);
 		if ((s->looked += n) > LOOKED_MAX)
 			return;
 		for (k = 0; k < n; k++) {
@@ -1693,13 +1693,13 @@ static void gps_spans(const struct tiff *t, situ_view_t ifd, size_t origin, stru
 			static const uint8_t SIZE[13] = { 1, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8 };
 			uint32_t where = 0, type, each, many;
 
-			if (fzn_exif_ifd_entries_at(gps, k, &e, t->order) != SITU_OK)
+			if (fzn_exif_ifd_entries_at_given(gps, k, &e, t->order) != SITU_OK)
 				continue;
-			type = fzn_exif_ifd_entry_type_get(e, t->order);
-			many = fzn_exif_ifd_entry_count_get(e, t->order);
+			type = fzn_exif_ifd_entry_type_get_given(e, t->order);
+			many = fzn_exif_ifd_entry_count_get_given(e, t->order);
 			each = SIZE[type <= 12u ? type : 0u];
 			if (many > t->len / each || many * each <= 4u
-			    || fzn_exif_ifd_entry_value_long_get(e, &where, t->order) != SITU_OK || where >= t->len)
+			    || fzn_exif_ifd_entry_value_long_get_given(e, &where, t->order) != SITU_OK || where >= t->len)
 				continue;
 			span_add(s, origin + where, many * each < t->len - where ? many * each : t->len - where);
 		}
@@ -1714,26 +1714,26 @@ static void gps_spans(const struct tiff *t, situ_view_t ifd, size_t origin, stru
  * reads. Zeroes over all of it leave the directory naming a block of zeroes. */
 static void maker_spans(const struct tiff *t, situ_view_t ifd, size_t origin, struct spans *s)
 {
-	uint32_t i, k, count = fzn_exif_ifd_entries_count(ifd, t->order), at, n, where, many;
+	uint32_t i, k, count = fzn_exif_ifd_entries_count_given(ifd, t->order), at, n, where, many;
 	situ_view_t e, exif;
 
 	for (i = 0; i < count; i++) {
-		if (fzn_exif_ifd_entries_at(ifd, i, &e, t->order) != SITU_OK
-		    || fzn_exif_ifd_entry_tag_get(e, t->order) != TAG_EXIF_IFD || !tiff_number(t, e, &at)
+		if (fzn_exif_ifd_entries_at_given(ifd, i, &e, t->order) != SITU_OK
+		    || fzn_exif_ifd_entry_tag_get_given(e, t->order) != TAG_EXIF_IFD || !tiff_number(t, e, &at)
 		    || !tiff_ifd(t, at, &exif))
 			continue;
-		n = fzn_exif_ifd_entries_count(exif, t->order);
+		n = fzn_exif_ifd_entries_count_given(exif, t->order);
 		if ((s->looked += n) > LOOKED_MAX)
 			return;
 		for (k = 0; k < n; k++) {
-			if (fzn_exif_ifd_entries_at(exif, k, &e, t->order) != SITU_OK
-			    || fzn_exif_ifd_entry_tag_get(e, t->order) != TAG_MAKER_NOTE)
+			if (fzn_exif_ifd_entries_at_given(exif, k, &e, t->order) != SITU_OK
+			    || fzn_exif_ifd_entry_tag_get_given(e, t->order) != TAG_MAKER_NOTE)
 				continue;
 			/* UNDEFINED, a byte each; four or fewer stand in the entry,
 			 * too few to name a place. */
-			many = fzn_exif_ifd_entry_count_get(e, t->order);
+			many = fzn_exif_ifd_entry_count_get_given(e, t->order);
 			where = 0;
-			if (many <= 4u || fzn_exif_ifd_entry_value_long_get(e, &where, t->order) != SITU_OK
+			if (many <= 4u || fzn_exif_ifd_entry_value_long_get_given(e, &where, t->order) != SITU_OK
 			    || where >= t->len)
 				continue;
 			span_add(s, origin + where, many < t->len - where ? many : t->len - where);
@@ -1759,7 +1759,7 @@ static void tiff_spans(const uint8_t *b, size_t origin, size_t len, struct spans
 	for (i = 0; i < 2 && s->looked <= LOOKED_MAX && next && tiff_ifd(&t, next, &ifd); i++) {
 		gps_spans(&t, ifd, origin, s);
 		maker_spans(&t, ifd, origin, s);
-		next = fzn_exif_ifd_next_get(ifd, t.order);
+		next = fzn_exif_ifd_next_get_given(ifd, t.order);
 	}
 }
 

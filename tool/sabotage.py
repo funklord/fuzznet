@@ -2614,15 +2614,15 @@ SABOTAGES = [
 	(
 		"media-place-slow",
 		"media/tags.c",
-		"\t\tn = fzn_exif_ifd_entries_count(gps, t->order);\n\t\tif ((s->looked += n) > LOOKED_MAX)\n\t\t\treturn;\n",
-		"\t\tn = fzn_exif_ifd_entries_count(gps, t->order);\n",
+		"\t\tn = fzn_exif_ifd_entries_count_given(gps, t->order);\n\t\tif ((s->looked += n) > LOOKED_MAX)\n\t\t\treturn;\n",
+		"\t\tn = fzn_exif_ifd_entries_count_given(gps, t->order);\n",
 		"a photograph made for it holds the window for a minute -- sec 1776",
 	),
 	(
 		"media-place-maker-slow",
 		"media/tags.c",
-		"\t\tn = fzn_exif_ifd_entries_count(exif, t->order);\n\t\tif ((s->looked += n) > LOOKED_MAX)\n\t\t\treturn;\n",
-		"\t\tn = fzn_exif_ifd_entries_count(exif, t->order);\n",
+		"\t\tn = fzn_exif_ifd_entries_count_given(exif, t->order);\n\t\tif ((s->looked += n) > LOOKED_MAX)\n\t\t\treturn;\n",
+		"\t\tn = fzn_exif_ifd_entries_count_given(exif, t->order);\n",
 		"a photograph whose every entry names its EXIF directory holds the window for a minute -- sec 1779",
 	),
 	(
@@ -3868,8 +3868,8 @@ SABOTAGES = [
 	(
 		"media-tags-thumbnail-offset-for-length",
 		"media/tags.c",
-		"\t\tif (fzn_exif_ifd_entry_tag_get(e, t.order) == 0x0201u)\n",
-		"\t\tif (fzn_exif_ifd_entry_tag_get(e, t.order) == 0x0202u)\n",
+		"\t\tif (fzn_exif_ifd_entry_tag_get_given(e, t.order) == 0x0201u)\n",
+		"\t\tif (fzn_exif_ifd_entry_tag_get_given(e, t.order) == 0x0202u)\n",
 		"IFD1's 0x0201 is the thumbnail's offset, 0x0202 its length -- sec 1455",
 	),
 	(
