@@ -327,6 +327,9 @@ int fzn_node_roots_counts(const fzn_node_roots_t *roots, const uint8_t key[FZN_P
                           const uint8_t act[FZN_ROOT_ACT_ID_LEN]);
 /* HOW MANY `fzn_node_roots_standing` may write at the most. */
 size_t fzn_node_roots_standing_most(const fzn_node_roots_t *roots);
+/* WHETHER `key` IS IN CHARGE by the estate's records, whatever this host alone makes of it:
+ * marked lost here, or without a say in a fight, it is to be taken out all the same. */
+int fzn_node_roots_in_charge(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN]);
 /* TWO DEVICES EACH TOOK THE OTHER OUT, and neither has a say until somebody settles it. */
 int fzn_node_roots_in_doubt(const fzn_node_roots_t *roots);
 

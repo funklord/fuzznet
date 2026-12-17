@@ -146,6 +146,7 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
 	                                  : nullptr;
+	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
 	QList<QAction *> theirs;
 	if (m_can_ask && !m_actions.isEmpty())
 		menu.addSeparator();
@@ -168,6 +169,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 			mark_found();
 		else if (row)
 			ask_lost(at);
+	} else if (picked && picked == out) {
+		ask_out(at);
 	}
 	for (int i = 0; i < theirs.size(); i++)
 		if (picked == theirs[i])
@@ -205,6 +208,21 @@ void fzn_estate_tree::ask_lost(const QPoint &at)
 			return;
 		}
 	m_status->setText(tr("Not marked: nothing changed."));
+}
+
+/* FOR GOOD, so asked: a key taken out never comes back, whoever has it. */
+void fzn_estate_tree::ask_out(const QPoint &at)
+{
+	QMenu menu(this);
+
+	m_status->setText(tr("Take it out for all your devices? None of them lets it in again, and what it did since it was lost "
+	                     "is undone on each. If it turns up after all, it joins as a new device."));
+	QAction *yes = menu.addAction(tr("Take it out for good"));
+	(void)menu.addAction(tr("Not now"));
+	if (fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at)) == yes)
+		(void)take_out();
+	else
+		m_status->setText(tr("Not taken out: it is refused on this device and no other."));
 }
 
 /* THE HELD PRESS: begun by a left press on a row, let go by a release, a move
@@ -560,8 +578,8 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 		return false;
 	}
 	refresh();
-	QStringList said{ tr("Marked as lost on this device, which lets it in no more. Do the same on each of your other "
-	                     "devices.") };
+	QStringList said{ tr("Marked as lost on this device, which lets it in no more. If it will not turn up, take it out for "
+	                     "all your devices: press it again. Until then, do the same on each of your other devices.") };
 	if (told.removals)
 		said.append(tr("It took the estate from %1 of yours before that time, which still counts: choose an earlier "
 		               "time to undo it.")
@@ -569,6 +587,26 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 	if (!told.roots)
 		said.append(tr("No device is left here that may let others in."));
 	m_status->setText(said.join(QLatin1Char(' ')));
+	return true;
+}
+
+bool fzn_estate_tree::take_out()
+{
+	const fzn_estate_row *row = chosen_row();
+	size_t voted = 0, refused = 0;
+
+	if (!row || row->self || !row->lost)
+		return false;
+	const QByteArray key = QByteArray::fromHex(row->peer.toLatin1());
+	if (key.size() != 32
+	    || fzn_rpc_machine_revoke(&m_rpc->c, reinterpret_cast<const uint8_t *>(key.constData()), &voted, &refused) != FZN_RPC_OK) {
+		m_status->setText(tr("Not taken out: %1 It is refused on this device and no other.")
+		                          .arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		return false;
+	}
+	refresh();
+	m_status->setText(refused ? tr("Taken out but for %n program(s) of it: try those again.", nullptr, (int)refused)
+	                          : tr("Taken out: your other devices hear of it at once, or as each is next on."));
 	return true;
 }
 
@@ -663,6 +701,8 @@ QStringList fzn_estate_tree::actions() const
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	if (row && !row->self)
 		words << (row->lost ? tr("It was found") : tr("Lost or stolen..."));
+	if (row && row->lost)
+		words << tr("It will not turn up...");
 	for (const auto &a : m_actions)
 		words << a.first;
 	return words;

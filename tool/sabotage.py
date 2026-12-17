@@ -9441,8 +9441,8 @@ SABOTAGES = [
 	(
 		"first-gone-by-any-key",
 		"node/contact_devices.c",
-		"!ever_in_charge(e, counts, issuer)\n\t\t    || (!put_out",
-		"(!put_out",
+		"\t\t                       : !ever_in_charge(e, counts, issuer) || (!put_out && !fzn_root_view_stands(&e->view, issuer))))\n",
+		"\t\t                       : (!put_out && !fzn_root_view_stands(&e->view, issuer))))\n",
 		"anybody's word takes a contact's first host away; contact_devices_test -- sec 1864",
 	),
 	(
@@ -9595,9 +9595,30 @@ SABOTAGES = [
 	(
 		"trusted-contact-keeps-first",
 		"node/contact_devices.c",
-		"\t\t\t\te->first_gone |= !fzn_node_trusted_stands(&e->trusted, e->owner)\n",
-		"\t\t\t\te->first_gone |= 0 && !fzn_node_trusted_stands(&e->trusted, e->owner)\n",
+		"\t\t    || (e->trusted.now ? !fzn_node_trusted_stands(&e->trusted, issuer)\n",
+		"\t\t    || (e->trusted.now ? fzn_node_trusted_stands(&e->trusted, issuer)\n",
 		"a stolen first device is its owner to every contact; trusted_test -- sec 1868",
+	),
+	(
+		"stolen-in-charge-asks-standing",
+		"node/daemon.c",
+		"\tif (fzn_node_roots_in_charge(running_admin->roots, host)) {\n",
+		"\tif (fzn_node_roots_stands(running_admin->roots, host)) {\n",
+		"one marked lost is voted out and left in charge; live_stolen only -- sec 1869",
+	),
+	(
+		"stolen-line-at-the-head",
+		"node/admin.c",
+		"\tif (admin->roots && fzn_root_view_hand_cut(&admin->roots->view, old)) {\n",
+		"\tif (!admin->roots && old) {\n",
+		"a thief's own stay in charge when the stolen device is taken out; live_stolen only -- sec 1869",
+	),
+	(
+		"stolen-out-unasked",
+		"gui/estate_tree.cpp",
+		"\tif (!row || row->self || !row->lost)\n",
+		"\tif (!row || row->self)\n",
+		"a machine nobody marked lost is taken out for good; estate_tree_test -- sec 1869",
 	),
 	(
 		"load-watch-for-ever",
@@ -20409,8 +20430,8 @@ SABOTAGES = [
 	(
 		"remove-root-keeps-counted-acts",
 		"node/admin.c",
-		"\tif (remove && !word && drawn && !fzn_node_roots_cut_keeps(admin->roots, subject, drawn))",
-		"\tif (0 && remove && !word && drawn && !fzn_node_roots_cut_keeps(admin->roots, subject, drawn))",
+		"\t    && !fzn_node_roots_cut_keeps(admin->roots, subject, drawn))",
+		"\t    && 0)",
 		"removing a root cuts below the add that made this node one -- sec 721",
 	),
 	(

@@ -701,8 +701,8 @@ int fzn_node_admin_log_roster(void *ctx, const uint8_t *record, size_t len)
 /* ---- successions, sec 499 ---------------------------------------------- */
 
 /* The line a vote against `old` draws: a cut named, `none`, or with neither
- * the head of `old`'s log as held here (sec 497). 0 for a word that is
- * neither an id nor `none`. */
+ * the one it was marked lost at here (sec 1869), else the head of `old`'s log
+ * as held here (sec 497). 0 for a word that is neither an id nor `none`. */
 static int line_of(fzn_node_admin_t *admin, const uint8_t old[FZN_PUBKEY_LEN],
                    const uint8_t *word, size_t word_len, uint8_t cut[FZN_REVOCATION_ID_LEN],
                    const uint8_t **drawn)
@@ -716,8 +716,12 @@ static int line_of(fzn_node_admin_t *admin, const uint8_t old[FZN_PUBKEY_LEN],
 		*drawn = cut;
 		return 1;
 	}
-	if (admin->roots && fzn_node_roots_head(admin->roots, old, cut))
+	if (admin->roots && fzn_root_view_hand_cut(&admin->roots->view, old)) {
+		memcpy(cut, fzn_root_view_hand_cut(&admin->roots->view, old), FZN_REVOCATION_ID_LEN);
 		*drawn = cut;
+	} else if (admin->roots && fzn_node_roots_head(admin->roots, old, cut)) {
+		*drawn = cut;
+	}
 	return 1;
 }
 
@@ -1145,13 +1149,15 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 	 * the set took the act as an object before the journal held its record
 	 * (sec 721). A round brings the record, and the removal can be asked
 	 * again; a named cut is the user's own line and is taken as said. */
-	if (remove && !word && drawn && !fzn_node_roots_cut_keeps(admin->roots, subject, drawn))
+	if (remove && !word && drawn && !fzn_root_view_hand_cut(&admin->roots->view, subject)
+	    && !fzn_node_roots_cut_keeps(admin->roots, subject, drawn))
 		return answer_text(reply, cap, FZN_REPLY_ERROR,
 		                   "the cut at that root's head as held here would drop an act of "
 		                   "its this node counts: ask again after a round, or name a cut");
 	/* PUT OUT BY IT, this host answers from before that, sec 1868: at the head, the
 	 * theft itself would be kept. */
-	if (remove && !word && !fzn_node_roots_identity_stands(admin->roots, admin->id->pubkey)
+	if (remove && !word && !fzn_root_view_hand_cut(&admin->roots->view, subject)
+	    && !fzn_node_roots_identity_stands(admin->roots, admin->id->pubkey)
 	    && fzn_node_roots_member(admin->roots, admin->id->pubkey)) {
 		size_t dropped = 0, removals = 0;
 

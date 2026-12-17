@@ -15822,13 +15822,14 @@ static int host_voted_out(const uint8_t host[FZN_PUBKEY_LEN], char *said, size_t
 	int root_stays = 0;
 
 	hex_of(host, FZN_PUBKEY_LEN, line + 12);
-	if (fzn_node_roots_identity_stands(running_admin->roots, host)) {
+	if (fzn_node_roots_in_charge(running_admin->roots, host)) {
 		uint8_t head[FZN_REVOCATION_ID_LEN];
 
 		/* ITS ACTS KEPT to the last this host holds; holding none, there is
 		 * nothing of its to keep, and `none` says so. */
 		memcpy(line, "remove root ", 12u);
-		if (!fzn_node_roots_head(running_admin->roots, host, head))
+		if (!fzn_node_roots_head(running_admin->roots, host, head)
+		    && !fzn_root_view_hand_cut(&running_admin->roots->view, host))
 			memcpy(line + 12u + 2u * FZN_PUBKEY_LEN, " none", 6u);
 		got = fzn_vocabulary_split((const uint8_t *)line, strlen(line), &one)
 		              ? fzn_node_admin_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED,
@@ -16019,7 +16020,7 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len, n = 0, i, voted = 0, refused = 0, rows = 0, out;
 	static char list[FZN_REPLY_MAX];
-	int alone;
+	int alone, one_more;
 
 	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "machine", 7u) != 0
 	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REVOKE))
@@ -16049,14 +16050,19 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 	if (!next_word(&at, &left, &w, &w_len) || left || !unhex32(w, w_len, key))
 		return (size_t)snprintf(reply, cap, "malformed revoke machine HOST\n");
 	alone = !machine_of(key, machine);
-	for (i = 0; i < n; i++) {
+	for (i = 0; i < n && memcmp(hosts[i], key, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	/* MARKED LOST HERE IT IS NO MEMBER, and listed nowhere: still the one meant. */
+	one_more = i == n && fzn_root_view_hand_cut(&running_admin->roots->view, key) != NULL;
+	for (i = 0; i < n + (size_t)one_more; i++) {
+		const uint8_t *const host = i < n ? hosts[i] : key;
 		char said[512];
 
-		if (!memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN)
-		    || (memcmp(hosts[i], key, FZN_PUBKEY_LEN) != 0
-		        && (alone || !machine_of(hosts[i], its) || memcmp(its, machine, MACHINE_LEN) != 0)))
+		if (!memcmp(host, contact_id->pubkey, FZN_PUBKEY_LEN)
+		    || (memcmp(host, key, FZN_PUBKEY_LEN) != 0
+		        && (alone || !machine_of(host, its) || memcmp(its, machine, MACHINE_LEN) != 0)))
 			continue;
-		if (host_voted_out(hosts[i], said, sizeof(said))) {
+		if (host_voted_out(host, said, sizeof(said))) {
 			voted++;
 		} else {
 			refused++;

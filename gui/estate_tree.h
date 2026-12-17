@@ -114,6 +114,9 @@ public:
 	 * device, or with none of it kept. And found again. */
 	bool mark_lost(qint64 ago_s, bool keep_nothing = false);
 	bool mark_found();
+	/* AND ONE THAT WILL NOT TURN UP, marked already: taken out for every device of this
+	 * user's, its standing with it, at the line it was marked at (sec 1869). For good. */
+	bool take_out();
 
 	/* WHAT IS ON SCREEN: each top row, and its children indented by two
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
@@ -134,6 +137,7 @@ private:
 	QString chosen_target() const;
 	const fzn_estate_row *chosen_row() const;
 	void ask_lost(const QPoint &at);
+	void ask_out(const QPoint &at);
 
 	struct fzn_gui_rpc *m_rpc;
 	bool m_can_ask;

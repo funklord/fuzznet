@@ -82,6 +82,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		marked_lost = line[0] == 'a';
 		return (size_t)snprintf(reply, cap, marked_lost ? "ok 1 0 2 3 acting\n" : "ok 1 0 0 4 -\n");
 	}
+	if (!strncmp(line, "revoke machine ", 15)) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok 2 0\n");
+	}
 	if (!strcmp(line, "set hostup fedcba9876543210 off")) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok held 2\n");
@@ -198,6 +202,14 @@ int main(int argc, char **argv)
 		      "a machine was not marked lost, or what is left to do is not said");
 		CHECK(v.actions().contains("It was found") && !v.actions().contains("Lost or stolen..."),
 		      "a machine marked lost is not offered to be found");
+		/* AND ONE THAT WILL NOT TURN UP: asked first, then out for every device. */
+		want = QStringLiteral("It will not turn up...");
+		last_hold[0] = '\0';
+		tree->customContextMenuRequested(at);
+		CHECK(!last_hold[0] && v.status().startsWith("Not taken out") && shown.contains("Take it out for good"),
+		      "a machine was taken out for good by one press");
+		CHECK(v.take_out() && !strcmp(last_hold, "revoke machine " BACKUP) && v.status().startsWith("Taken out:"),
+		      "a machine that will not turn up is not taken out for every device");
 		want = QStringLiteral("It was found");
 		tree->customContextMenuRequested(at);
 		CHECK(!strcmp(last_hold, "remove lost machine " BACKUP) && !v.lines().value(3).contains("lost"),
@@ -207,6 +219,8 @@ int main(int argc, char **argv)
 		CHECK(shown.contains("Turn on") && !shown.contains("Lost or stolen..."), "this machine is offered to be marked lost");
 		v.choose(BACKUP_M);
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
+		last_hold[0] = '\0';
+		CHECK(!v.take_out() && !last_hold[0], "one nobody marked lost is taken out");
 		CHECK(v.mark_lost(3600) && qAbs(QString(last_hold).section("since=", 1).toLongLong() - (now - 3600)) < 5
 		              && v.mark_found(),
 		      "an hour out of hand is not a time an hour ago");

@@ -120,6 +120,13 @@ size_t fzn_node_roots_standing_most(const fzn_node_roots_t *roots)
 	return !roots ? 0u : set_rules(roots) ? roots->trusted.now->member_count : roots->set.used + 1u;
 }
 
+int fzn_node_roots_in_charge(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	if (!roots || !key)
+		return 0;
+	return set_rules(roots) ? fzn_trusted_set_member(roots->trusted.now, key) : fzn_root_view_stands(&roots->view, key);
+}
+
 int fzn_node_roots_in_doubt(const fzn_node_roots_t *roots)
 {
 	return roots && roots->trusted.in_doubt;

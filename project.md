@@ -93337,8 +93337,9 @@ Sec 1862's step 1 in what runs. `node/trusted.{h,c}` is the set as a node keeps 
 - **Somebody taken out stays out** by that key. The last in charge cannot take itself out.
 
 **Contacts go by it too:** the set's records are among what a contact is told of an estate
-(sec 781), and a first device its set leaves out is refused, unless it handed over by its
-own word.
+(sec 781). A first device is gone once somebody the set has in charge revoked it, so a
+thief who put that somebody out is not listened to once they answer. Merely in charge no
+more it goes on, as sec 1864 has it.
 
 **Limits, measured and kept:** a record past 512 bytes -- ten in charge -- is too long for
 the journal and reaches the others as they reconcile, at their next round rather than at
@@ -93352,3 +93353,28 @@ no contact knows (sec 1864).
 
 **Tests:** `trusted_test`, several hosts with real keys; `live_estate`, `live_lost`,
 `live_first_host` and `live_division` unchanged and passing. Sabotage: twelve entries.
+
+## 1869. A stolen device taken out from one other, 2026-12-17 {#stolen-from-one}
+
+Status:  settled 2026-12-17
+Decides: stolen-from-one
+
+*Lost or stolen* (sec 1831) binds the device it is pressed on, and said to do the same on
+each of the others: before the trusted set nothing signed could reach past a thief's
+removals. Now something can, so a person goes to one device.
+
+- **It is marked lost first**, with since when, as ever; that is the one to take back when it
+  turns up behind the sofa. **On one marked there is then *It will not turn up...***, which
+  asks once more and takes it out for every device of theirs, with each program of its
+  machine: `fuzznet host-gone`, `revoke machine`. For good, and the question says so.
+- **Both go by the one line**: what the mark undid here is undone on every device.
+  With no mark, a device that was itself put out draws it where it was put out.
+- **Nothing is taken out everywhere by the first press.** *Rejected:* signing it as it is
+  marked: what is marked is mostly found again, and a key taken out never comes back.
+- A device the estate has in charge is taken out though this host gives it no say, marked
+  lost here or in a fight. Asked whether it *stands*, the vote went by and it stayed in
+  charge.
+
+**Tests:** `tool/live_stolen.py`: three in charge, one stolen that puts the others out and one
+of the thief's in; answered at one device, every device has the two back within seconds;
+and two that put each other out. `estate_tree_test`. Sabotage: three entries.

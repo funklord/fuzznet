@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""A device in charge stolen, and answered from one other: `make livecheck`, secs 1868-1869.
+
+    a  A, B and C, three machines of one person, each in charge; D one that is not. The
+       estate has founded its set with nobody asked
+    b  C is stolen: it lets a device of the thief's be in charge and puts A and B out, and
+       every device goes by that
+    c  at A alone: C is lost, and will not turn up. A and B are in charge again, at A, B and
+       D, none of the thief's is, and C is let in nowhere
+    d  A and B each put the other out: neither has a say, and the alarm says what to do
+
+BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import command, daemon, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 420.0
+WHO = ("a", "b", "c", "d", "t")
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_stolen.py PATH_TO_FUZZNETD_WITH_FAULTS PATH_TO_FUZZNET", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	fuzznet = os.path.abspath(argv[2])
+	run.started = []
+	base = free_slot(28700, 5, 60, 5)
+	port = {k: str(base + i) for i, k in enumerate(WHO)}
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in WHO}
+		socks = {k: os.path.join(sock_dir, k) for k in WHO}
+		started, key = {}, {}
+
+		def said(who, line):
+			return ask(socks[who], line).strip()
+
+		def charge(who):
+			"""Who is in charge, as `who` has it, by their letters."""
+			listed = {w.split(",")[0] for w in said(who, "list root").split()[3:]}
+			return "".join(sorted(k for k in key if key[k] in listed))
+
+		def until(what, test, within=60.0):
+			end = time.monotonic() + within
+			while True:
+				try:
+					if test():
+						return
+				except (OSError, IndexError):
+					pass
+				if time.monotonic() > end:
+					raise failed("%s; in charge: %r" % (what, {k: charge(k) for k in started}))
+				time.sleep(0.25)
+
+		def does(who, line):
+			got = said(who, line)
+			if not got.startswith("ok"):
+				raise failed("%s answered %r to %r" % (who, got[:200], line[:60]))
+			return got
+
+		def cli(who, *args):
+			r = subprocess.run([fuzznet, *args, "--node-socket", socks[who]], capture_output=True, text=True, timeout=60)
+			if r.returncode:
+				raise failed("%s at %s ended %d: %r" % (args[0], who, r.returncode, (r.stdout + r.stderr)[:300]))
+			return r.stdout
+
+		try:
+			for who in WHO:
+				os.environ["FZN_MACHINE_ID"] = "stolen-" + who
+				os.mkdir(dirs[who])
+				if who == "a":
+					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+			does("a", "set setting host net/address 127.0.0.1 " + port["a"])
+			root = said("a", "get identity").split()[2]
+			for who in WHO[1:]:
+				code = does("a", "add invite delegable").split()[1]
+				until("%s's asking to join was not taken" % who, lambda: said(who, "add join " + code).startswith("ok"), 20.0)
+				until("%s never joined" % who, lambda: said(who, "get identity").split()[2] == root)
+				until("%s took no address" % who, lambda: said(who, "set setting host net/address 127.0.0.1 " + port[who]) == "ok")
+			for who in WHO:
+				key[who] = said(who, "get identity").split()[1]
+			does("a", "add root " + key["b"])
+			does("a", "add root " + key["c"])
+			for who in "abcd":
+				until("a: %s never had all three in charge" % who, lambda: charge(who) == "abc")
+			until("a: the set was never founded", lambda: "trusted set founded with" in started["a"].log(), 90.0)
+			until("a: D never went by it", lambda: "in charge now, by a record" in started["d"].log(), 90.0)
+			print("livecheck: a: three in charge, by a set nobody was asked about")
+
+			time.sleep(2.0)
+			stolen = time.time()
+			time.sleep(2.0)
+			does("c", "add root " + key["t"])
+			does("c", "remove root " + key["a"])
+			does("c", "remove root " + key["b"])
+			for who in "abd":
+				until("b: %s does not go by what C says" % who, lambda: charge(who) == "ct")
+			print("livecheck: b: C, stolen, put the others out and the thief's own in, and all go by it")
+
+			# THE PERSON, AT A AND NOWHERE ELSE.
+			cli("a", "host-lost", "--host", key["c"], "--seconds", str(int(time.time() - stolen) + 1))
+			if charge("a") == "ct":
+				raise failed("c: marked lost at A, C is in charge there still")
+			out = cli("a", "host-gone", "--host", key["c"])
+			if "taken out for all your devices" not in out:
+				raise failed("c: host-gone said %r" % out)
+			for who in "abd":
+				until("c: %s does not have A and B back" % who, lambda: charge(who) == "ab")
+			for who in "bd":
+				until("c: %s never heard that C is voted out: %r" % (who, said(who, "list vote")[:300]),
+				      lambda: key["c"] in said(who, "list vote"))
+			# WHETHER C TAKES IT OR NOT, which depends on what it has heard.
+			said("c", "set setting estate x/theirs 1")
+			does("b", "set setting estate x/ours 1")
+			until("c: B, back, is not heard by D", lambda: said("d", "get setting estate x/ours").endswith(" 1"))
+			if "absent" not in said("d", "get setting estate x/theirs"):
+				raise failed("c: D hears C still: %r" % said("d", "get setting estate x/theirs"))
+			print("livecheck: c: answered at A alone, A and B are in charge on every device and C is nobody")
+
+			# EACH PUTS THE OTHER OUT before it hears the other's word.
+			does("b", "remove root " + key["a"])
+			does("a", "remove root " + key["b"])
+			until("d: no device says that two put each other out", lambda: "fzn.trust" in said("d", "list alarm 0"), 60.0)
+			until("d: one of the two has a say", lambda: charge("d") == "")
+			print("livecheck: d: two that put each other out have no say, and the alarm says so")
+			print("livecheck: a device in charge stolen: passed")
+			return 0
+		finally:
+			for d in started.values():
+				d.stop()
+
+
+if __name__ == "__main__":
+	try:
+		sys.exit(main(sys.argv))
+	except failed as why:
+		print("livecheck: FAILED -- %s" % why, file=sys.stderr)
+		sys.exit(1)

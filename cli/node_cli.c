@@ -419,6 +419,10 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                              program of its machine, whoever holds the estate; do\n"
 	      "                              the same on each of your others. What it did in the\n"
 	      "                              last N seconds is undone here, or all it did)\n"
+	      "  host-gone --host KEY        (it will not turn up: out for ALL your devices, with\n"
+	      "                              every program of its machine, and for good. Marked\n"
+	      "                              lost here first, what it did since then is undone\n"
+	      "                              on each; asked on any one device in charge)\n"
 	      "  host-found --host KEY       (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
@@ -6035,8 +6039,23 @@ static int do_host_lost(const cli_opts_t *o, int found) {
 		printf("%zu root(s) it removed before that time stay removed: --seconds with more undoes it\n", told.removals);
 	if (!told.roots) printf("no root stands on this device now\n");
 	else printf("%zu root(s) stand here%s\n", told.roots, told.acting ? ", this device one of them" : "");
-	printf("do the same on each of your other devices\n");
+	printf("do the same on each of your other devices, or host-gone --host KEY here for all of them\n");
 	return 0;
+}
+
+/* ONE THAT WILL NOT TURN UP, out for every device of this user's: sec 1869. */
+static int do_host_gone(const cli_opts_t *o) {
+	uint8_t key[32];
+	size_t voted = 0, refused = 0;
+	if (!o->host || hex_decode(o->host, key, sizeof key) != 0) {
+		say("host-gone requires --host KEY (64 hex)\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_machine_revoke(&g_call, key, &voted, &refused);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("taken out for all your devices: %zu key(s) of that machine\n", voted);
+	if (refused) printf("%zu key(s) of it could not be: ask again\n", refused);
+	return refused ? 1 : 0;
 }
 
 static void lost_line(void *ctx, const fzn_rpc_lost_t *l) {
@@ -6777,6 +6796,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-revoke") == 0) return do_host_revoke(o, 0);
 	if (strcmp(cmd, "host-lost") == 0) return do_host_lost(o, 0);
 	if (strcmp(cmd, "host-found") == 0) return do_host_lost(o, 1);
+	if (strcmp(cmd, "host-gone") == 0) return do_host_gone(o);
 	if (strcmp(cmd, "host-lost-list") == 0) return do_host_lost_list();
 	if (strcmp(cmd, "host-unrevoke") == 0) return do_host_revoke(o, 1);
 	if (strcmp(cmd, "host-join") == 0) return do_host_join(o);
