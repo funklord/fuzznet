@@ -496,11 +496,14 @@ static void note_declined(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint
 	declined.count = count;
 }
 
+/* WHAT B NOTES AS SETTLED, sec 1882, or NULL. */
+static fzn_reconcile_settled_t *remembering;
+
 static fzn_reconcile_err_t round_b_from_a(fzn_reconcile_bucket_tally_t *t, size_t cap)
 {
 	static uint8_t reply[8192];
 	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL,
-		                        NULL,    NULL,          note_declined };
+		                        NULL,    NULL,          note_declined, remembering };
 
 	asked.store = &store_a;
 	asked.cap = cap;
@@ -710,7 +713,7 @@ static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
                 size_t reply_cap, size_t *reply_len)
 {
 	static uint8_t copy[FZN_RECONCILE_ITEM_PUT_HEAD_LEN + FZN_RECONCILE_PIECE_MAX];
-	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t filer = { keep_it, months_wanted, (void *)&B, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_server_t srv;
 	size_t n;
 
@@ -784,6 +787,77 @@ static void test_a_push_brings_a_peer_up(void)
 	receiving.puts = 0;
 	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK && t.buckets == 0u && receiving.puts == 0u,
 	      "a second push sent anything");
+}
+
+/* LET GO ON BOTH SIDES, sec 1882, each other items: the digests never agree,
+ * and every round asked again for each id the peer lists and has no longer.
+ * Once asked, not again; a new item is fetched with nothing else asked for;
+ * after the time noted, asked again; and another peer is asked for itself. */
+static void test_what_is_settled_is_not_asked_again(void)
+{
+	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
+	fzn_reconcile_settled_t settled;
+	fzn_reconcile_filer_t pushing = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, &settled };
+	uint8_t s[FZN_PUBKEY_LEN], ids[40][FZN_BUCKETS_ID_LEN];
+	fzn_reconcile_bucket_tally_t t;
+	uint64_t total = 0;
+	size_t n = 0, i;
+	int all = 1;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	memset(&receiving, 0, sizeof(receiving));
+	receiving.taking = 1;
+	memset(&settled, 0, sizeof(settled));
+	settled.hash = &HASH;
+	settled.now = 1000u;
+	settled.peer[0] = 0xaa;
+	remembering = &settled;
+	wanted_months_below = 0;
+	asked.lie = 0;
+	subject_of(s, 30);
+	for (i = 0; i < 40u; i++)
+		all &= add_n(&A, s, 780u, (unsigned)i, 25u);
+	all &= add_n(&B, s, 780u, 500u, 25u)
+	       && fzn_buckets_ids(&A, FZN_BUCKETS_MESSAGES, s, 780u, 0u, ids, 40u, &n, &total) == FZN_BUCKETS_OK
+	       && n == 40u;
+	for (i = 0; all && i < 40u; i++)
+		all &= fzn_buckets_let_go(&A, FZN_BUCKETS_MESSAGES, ids[i]) == FZN_BUCKETS_OK;
+	CHECK(all, "fixture: forty let go at A that B never had, one at B that A never had");
+	CHECK(round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.lacked == 40u && t.nothing == 40u && t.applied == 0u
+	              && asked.asks == 42u,
+	      "the first round did not ask for each of the forty once");
+	CHECK(round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.lacked == 0u && t.buckets == 0u && asked.asks == 1u,
+	      "a bucket gone through with nothing to do was listed again");
+	all = add_n(&A, s, 780u, 600u, 25u);
+	CHECK(all && round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.lacked == 1u && t.applied == 1u
+	              && t.nothing == 0u && asked.asks == 3u,
+	      "a new item did not come alone: the forty were asked for again");
+	settled.peer[0] = 0xbb;
+	CHECK(round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.nothing == 40u,
+	      "what one peer had nothing for was not asked of another");
+	settled.peer[0] = 0xaa;
+	settled.now += FZN_RECONCILE_SETTLED_S;
+	CHECK(round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.nothing == 40u,
+	      "what was noted is never asked again, however long ago");
+
+	/* AND PUSHED: A has nothing B lacks but ids, and goes through them once. */
+	CHECK(fzn_reconcile_push(&A, FZN_BUCKETS_MESSAGES, NULL, &pushing, NULL, to_b, NULL, reply, sizeof(reply), &t)
+	                      == FZN_RECONCILE_OK
+	              && t.buckets == 1u && t.lacked == 40u && t.sent == 0u,
+	      "fixture: A goes through the bucket to push");
+	CHECK(fzn_reconcile_push(&A, FZN_BUCKETS_MESSAGES, NULL, &pushing, NULL, to_b, NULL, reply, sizeof(reply), &t)
+	                      == FZN_RECONCILE_OK
+	              && t.buckets == 0u,
+	      "a bucket with nothing to push was gone through again");
+	CHECK(add_n(&A, s, 780u, 601u, 25u)
+	              && fzn_reconcile_push(&A, FZN_BUCKETS_MESSAGES, NULL, &pushing, NULL, to_b, NULL, reply,
+	                                    sizeof(reply), &t)
+	                         == FZN_RECONCILE_OK
+	              && t.sent == 1u,
+	      "a new item was not pushed past what was settled");
+	remembering = NULL;
+	fzn_reconcile_settled_free(&settled);
 }
 
 /* AN IDS ANSWER, THEN A BUCKETS ANSWER, from one server, sec 970: the ids'
@@ -979,9 +1053,9 @@ static fzn_node_apply_outcome_t large_file(void *ctx, const uint8_t subject[FZN_
 }
 
 static const fzn_reconcile_filer_t LARGE_A = { large_file, NULL, &large_a, large_stage,
-	                                       large_finish, large_read, NULL };
+	                                       large_finish, large_read, NULL, NULL };
 static const fzn_reconcile_filer_t LARGE_B = { large_file, NULL, &large_b, large_stage,
-	                                       large_finish, large_read, NULL };
+	                                       large_finish, large_read, NULL, NULL };
 
 /* A ASKED BY B, serving its large items through its kind. */
 static int large_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -1067,7 +1141,7 @@ static void test_large_items_pulled_and_pushed(void)
 {
 	static uint8_t reply[8192];
 	uint8_t s1[FZN_PUBKEY_LEN], id[FZN_BUCKETS_ID_LEN];
-	fzn_reconcile_filer_t no_large = { large_file, NULL, &large_b, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t no_large = { large_file, NULL, &large_b, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_bucket_tally_t t;
 	fzn_bucket_t a, b;
 	fzn_reconcile_err_t err;
@@ -1440,6 +1514,7 @@ int main(void)
 	test_what_is_not_taken();
 	test_a_gate_serves_only_what_it_may();
 	test_a_push_brings_a_peer_up();
+	test_what_is_settled_is_not_asked_again();
 	test_ids_served_leave_the_buckets_room();
 	test_what_a_push_does_not_leave();
 	test_large_items_pulled_and_pushed();

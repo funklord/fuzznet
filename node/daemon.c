@@ -578,6 +578,8 @@ void fzn_daemon_welcome_visitors(const char *const *names, int local)
 
 static fzn_node_state_t *answering;
 static int answering_local;
+static uint64_t mono_ms(void);
+static void loop_waited(uint64_t began);
 static fzn_node_auth_t node_auth;
 /* A WAIT IN A VISITOR'S LINE serves others meanwhile, sec 1842, and what they call
  * is theirs: nobody is visiting while it lasts. */
@@ -585,6 +587,7 @@ static int wait_answering(int fd, unsigned ms)
 {
 	const fzn_daemon_visiting_t *const visiting = visit_running;
 	const int by_grant = node_auth.by_grant;
+	const uint64_t began = mono_ms();
 	int heard;
 
 	visit_running = NULL;
@@ -592,6 +595,8 @@ static int wait_answering(int fd, unsigned ms)
 	heard = fzn_node_wait_answering(answering, fd, ms, answering_local);
 	visit_running = visiting;
 	node_auth.by_grant = by_grant;
+	if (answering_local)
+		loop_waited(began);
 	return heard;
 }
 
@@ -2279,7 +2284,7 @@ static uint64_t boot_ms(void)
  * FZND_LOOP_HELD_MS between two answering passes, or in the answering
  * itself, it is said with what took longest. A knob in the fault build. */
 #define FZND_LOOP_HELD_MS 1000u
-static uint64_t loop_free_ms, loop_longest_ms;
+static uint64_t loop_free_ms, loop_longest_ms, loop_gap_ms;
 static const char *loop_longest;
 static char loop_longest_step[32];
 
@@ -2300,12 +2305,25 @@ static void loop_note(const char *what, uint64_t began)
 		loop_note(what, loop_began_);                                                  \
 	} while (0)
 
+/* A WAIT WITHIN A STEP THAT ANSWERED EVERYBODY, sec 1882, is no time held:
+ * what is said is the longest anybody went unanswered. A round against
+ * four peers was said to hold the loop 18 s that had answered all along. */
+static void loop_waited(uint64_t began)
+{
+	if (loop_free_ms && began > loop_free_ms && began - loop_free_ms > loop_gap_ms)
+		loop_gap_ms = began - loop_free_ms;
+	loop_free_ms = mono_ms();
+}
+
 /* Before a pass waits to answer: the loop's own work since it last did. */
 static void loop_before_answering(void)
 {
 	const uint64_t limit = FZN_TUNE("LOOP_HELD_MS", FZND_LOOP_HELD_MS, 600000u);
 	uint64_t held = loop_free_ms ? mono_ms() - loop_free_ms : 0u;
 
+	if (held < loop_gap_ms)
+		held = loop_gap_ms;
+	loop_gap_ms = 0;
 	if (held >= limit)
 		say(FZN_ENTRY_WARNING, "node",
 		    "the loop's own work held it %llu ms between answers, %s the longest, %llu ms",
@@ -5008,8 +5026,10 @@ static size_t records_and_decisions_local(void *ctx, fzn_origin_t origin,
 	return n;
 }
 
+/* WHAT THE ROUNDS NEED NOT ASK AGAIN, sec 1882, of each peer in turn. */
+static fzn_reconcile_settled_t rounds_settled;
 static fzn_reconcile_filer_t records_filer = { record_file, NULL, &node_records,
-	                                       NULL,        NULL, NULL, NULL };
+	                                       NULL,        NULL, NULL, NULL, &rounds_settled };
 
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 /* THIS HOST'S LOG AS BUCKET ITEMS, sec 571: its packed segments, and the
@@ -5089,6 +5109,7 @@ static int logs_up(void)
 			node_logs.archive[0] = '\0';
 	}
 	fzn_log_buckets_filer(&node_logs, &logs_filer);
+	logs_filer.settled = &rounds_settled;
 	if (node_logs.archive[0]) {
 		char dir[sizeof(node_logs.archive) + 8u];
 
@@ -5149,7 +5170,7 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	const fzn_node_apply_t *ap = (const fzn_node_apply_t *)ctx;
 	struct serving_to to = { sender, -1 };
 	fzn_reconcile_gate_t gate = { serves_bucket, &to, SERVES_PIECE };
-	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL, NULL };
 	fzn_reconcile_server_t srv;
 
 	if (!sender)
@@ -6240,8 +6261,8 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 {
 	static uint8_t reply[FZND_PULL_REPLY_MAX];
 	fzn_reconcile_notes_t notes = { notes_file, &node_notes };
-	size_t t, lacked = 0, applied = 0, waiting = 0, refused = 0, foreign = 0;
-	size_t lines_lacked = 0, lines_filed = 0, lines_passed = 0, lines_pushed = 0;
+	size_t t, lacked = 0, applied = 0, unkept = 0, waiting = 0, refused = 0, foreign = 0;
+	size_t nothing = 0, lines_lacked = 0, lines_filed = 0, lines_passed = 0, lines_pushed = 0;
 	size_t segments_taken = 0, segments_refused = 0, segments_pushed = 0;
 	size_t pieces_taken = 0, pieces_pushed = 0, pieces_refused = 0;
 
@@ -6288,6 +6309,8 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			foreign++;
 			continue;
 		}
+		memcpy(rounds_settled.peer, pulls[t].is_root_at ? node_apply.root : pulls[t].node, FZN_PUBKEY_LEN);
+		rounds_settled.now = now;
 		fzn_reconcile_err_t err = fzn_reconcile_round(&node_apply, notes_on ? &notes : NULL,
 		                                              peer_ask, &asking, reply, sizeof(reply),
 		                                              &tally);
@@ -6313,6 +6336,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			    (unsigned long)tally.refused_kind);
 		lacked += tally.lacked;
 		applied += tally.applied;
+		unkept += tally.unkept;
 		waiting += tally.waiting;
 		refused += tally.refused;
 		/* THEN THE CONVERSATIONS, by bucket (sec 564): a device away past
@@ -6321,7 +6345,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 		if (messages_on && messages_upgrade()) {
 			fzn_reconcile_filer_t lines = { line_file,         line_wanted, &line_rules,
 			                                NULL,              NULL,        NULL,
-			                                line_passed_over };
+			                                line_passed_over,  &rounds_settled };
 			fzn_reconcile_bucket_tally_t bt;
 
 			err = fzn_reconcile_buckets(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &lines,
@@ -6352,7 +6376,7 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 				fzn_reconcile_sent_t owed = { line_pushed, &node_messages };
 
 				err = fzn_reconcile_push(&node_messages.buckets, FZN_BUCKETS_MESSAGES, &gate,
-				                         NULL, &owed, peer_ask, &asking, reply, sizeof(reply),
+				                         &lines, &owed, peer_ask, &asking, reply, sizeof(reply),
 				                         &bt);
 				if (err != FZN_RECONCILE_OK) {
 					say(FZN_ENTRY_WARNING, "reconcile", "conversations to %s: %s",
@@ -6380,7 +6404,8 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 			if (err != FZN_RECONCILE_OK)
 				say(FZN_ENTRY_WARNING, "reconcile", "records from %s: %s", pulls[t].host,
 				    fzn_reconcile_err_str(err));
-			else if (rt.applied || rt.refused)
+			nothing += rt.nothing;
+			if (err == FZN_RECONCILE_OK && (rt.applied || rt.refused))
 				say(rt.refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
 				    "%zu record(s) taken from %s, %zu refused", rt.applied, pulls[t].host,
 				    rt.refused);
@@ -6463,9 +6488,10 @@ static void reconcile_estate(struct pull_target *pulls, size_t npulls, uint64_t 
 	say(FZN_ENTRY_DEBUG, "reconcile",
 	    "reconcile pass: %zu peer(s), %zu of another estate passed over, %zu lacked, "
 	    "%zu applied, %zu waiting, %zu refused; lines %zu lacked, %zu filed, %zu month(s) "
-	    "passed over, %zu pushed; segments %zu taken, %zu refused, %zu pushed",
+	    "passed over, %zu pushed; segments %zu taken, %zu refused, %zu pushed; %zu object(s) already "
+	    "replaced here, %zu record(s) listed there and gone",
 	    npulls, foreign, lacked, applied, waiting, refused, lines_lacked, lines_filed,
-	    lines_passed, lines_pushed, segments_taken, segments_refused, segments_pushed);
+	    lines_passed, lines_pushed, segments_taken, segments_refused, segments_pushed, unkept, nothing);
 	if (n_held_back || held_back_dropped)
 		say(FZN_ENTRY_DEBUG, "reconcile",
 		    "%zu month(s) of older history held back by the retention rules%s", n_held_back,
@@ -39712,6 +39738,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				        state.config.has_admin ? &state.config.admin_capability : NULL;
 				node_apply.sign = &sign_ops;
 				node_apply.hash = &hash_ops;
+				rounds_settled.hash = &hash_ops;
+				node_apply.settled = &rounds_settled;
 				node_apply.now = wall_clock;
 				/* STAGED CHANGES, sec 873. */
 				node_apply.stage = stage_apply;

@@ -93747,3 +93747,39 @@ stayed in meanwhile. `live_stolen` found it and was first taken for a test too i
   minute later they stood one against one with nobody told. Seen in one run of ten.
 
 **Tests:** `admin_test`, `trusted_test`, `live_stolen`. Sabotage: two entries.
+
+## 1882. A round with nothing to do asks for nothing, 2026-12-17 {#quiet-rounds}
+
+Status:  settled 2026-12-17
+Decides: quiet-rounds
+
+On the holder's own host each round of the minute took 8 to 18 s against four others on the same
+LAN, and said "10 object(s)" had come from each, every time (fuzzypickles, inbox 1209Z).
+
+- **What took the time** was records (sec 814). Each host lets an object's and an alarm's older
+  values go by its own rules at its own time, and keeps their ids (sec 572), so that nobody
+  fetches them back: 1208 of about 1230 there. A value let go before another host saw it is an id
+  that one never had. The two digests then differ for good, and every round the id was asked for
+  by itself and answered with nothing: 150 asks of each peer, more each day of the month.
+- **What "came"** were settings a newer one had replaced here: fetched, judged older, counted as
+  applied, not held, and so fetched again.
+
+So a host notes, in memory and for six hours, what a peer listed and had nothing for, which
+two digests of a bucket it went through with nothing to take or send, and which objects it
+judged and did not keep (`fzn_reconcile_settled_t`).
+
+- **By peer**, as another may still have the item; an object's judgement is the host's own.
+- **An object is judged again as soon as anything held here changes**, of any class: a vote or a
+  grant may make the older one the one that stands.
+- **Not for pieces of archived logs**: a lost one is put back (sec 600), and may be there in a
+  minute.
+- **The first round after a start asks for all of them once.** Rejected: the peer leaving out of
+  its list what it let go, as a push reads that list to know what not to send; and a mark on
+  each id in the list, a change of the wire to save one round a start. That is what to do if
+  the first round ever becomes the complaint.
+
+**Who waited is measured as it is**: the warning that the loop was held counted the whole round,
+in which everybody had been answered between its asks (sec 1494). It says now the longest time
+nobody was answered.
+
+**Tests:** `buckets_test`, `reconcile_test`, `tool/live_quiet_round.py`. Sabotage: six entries.

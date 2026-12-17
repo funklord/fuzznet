@@ -9345,6 +9345,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A CHANGE'S ROUND THAT MISSED A LIVE SIBLING, sec 1149: R cut off by
 	@# FZN_FAULT_MUTE_FILE, which only this build has.
 	@timeout 330 python3 tool/live_object_missed.py $(BUILD_DIR)/faults/fuzznetd
+	@timeout 330 python3 tool/live_quiet_round.py $(BUILD_DIR)/faults/fuzznetd
 	@# JOURNEY 2, 1:1 chat over two users of two hosts (sec 731), and a call ringing
 	@# every host of a user (sec 1071): run by hand only until then.
 	@timeout 900 python3 tool/live_chat.py $(BUILD_DIR)/faults/fuzznetd

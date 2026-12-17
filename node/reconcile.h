@@ -149,6 +149,38 @@ size_t fzn_reconcile_answer_gated(const fzn_persist_ops_t *store, const fzn_hash
  * pushed items files them through it. */
 struct fzn_reconcile_filer;
 
+/*
+ * WHAT NEED NOT BE DONE AGAIN, sec 1882, in memory alone. Two nodes that let
+ * different items go list different ids for good, so their buckets never
+ * agree: each round asked the peer, one at a time, for every id it lists and
+ * no longer has. And an object judged here and not kept -- a setting a newer
+ * one had replaced -- was fetched and judged anew each round. So it is
+ * noted, for FZN_RECONCILE_SETTLED_S:
+ *
+ *   - an item PEER listed and answered nothing for;
+ *   - two digests of a bucket that were gone through with nothing to do;
+ *   - an object judged and not kept, while nothing this node holds of any
+ *     class changes.
+ *
+ * Forgetting costs one more ask, so a table that cannot grow is emptied.
+ * Zeroed to begin with, and `hash` set; the caller sets `peer` (its key) and
+ * `now` (seconds) before each peer is gone through.
+ */
+#define FZN_RECONCILE_SETTLED_S 21600u
+typedef struct fzn_reconcile_settled {
+	const fzn_hash_ops_t *hash;
+	uint8_t peer[FZN_PUBKEY_LEN];
+	uint64_t now;
+	struct fzn_reconcile_settled_row {
+		uint8_t key[32];
+		uint64_t until; /* 0: an empty place */
+	} *rows;
+	size_t cap, used;
+} fzn_reconcile_settled_t;
+
+/* Its memory given back, and nothing noted. */
+void fzn_reconcile_settled_free(fzn_reconcile_settled_t *s);
+
 /* EVERYTHING ONE CALLER'S REQUEST IS ANSWERED FROM, sec 569: the store,
  * the journal (NULL answers no BASE_QUERY), the gate (NULL serves every
  * bucket), and for pushed items the kind's filer -- NULL takes none -- and
@@ -178,7 +210,8 @@ typedef int (*fzn_reconcile_ask_t)(void *ctx, const uint8_t *request, size_t req
 typedef struct fzn_reconcile_tally {
 	size_t classes;  /* classes whose digest differed */
 	size_t lacked;   /* ids the peer holds and this node does not */
-	size_t applied;  /* objects fetched and applied */
+	size_t applied;  /* objects fetched, applied and held since */
+	size_t unkept;   /* objects judged good and not kept: a newer one stands */
 	size_t waiting;  /* objects whose signer's chain is not here yet */
 	size_t refused;  /* objects judged and refused, or not of their class */
 	size_t full;     /* classes too large to list, here or there */
@@ -229,6 +262,9 @@ typedef struct fzn_reconcile_filer {
 	 * NULL where nobody asks. */
 	void (*passed_over)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
 	                    uint64_t count);
+	/* WHAT NEED NOT BE DONE AGAIN, or NULL: not for a kind whose lost items
+	 * are put back, which a peer may hold again in a minute. */
+	fzn_reconcile_settled_t *settled;
 } fzn_reconcile_filer_t;
 
 typedef struct fzn_reconcile_bucket_tally {
@@ -237,6 +273,7 @@ typedef struct fzn_reconcile_bucket_tally {
 	size_t held;     /* items the peer said it held already (push) */
 	size_t passed;   /* buckets gone here, or not wanted */
 	size_t lacked;   /* items the peer holds and this node does not */
+	size_t nothing;  /* items asked for that the peer lists and no longer has */
 	size_t applied;  /* items fetched and filed */
 	size_t waiting;  /* items filed whose key, or writer, is not here yet */
 	size_t refused;  /* items judged and refused, or not their id */

@@ -80,6 +80,7 @@ typedef struct fzn_node_grant {
 struct fzn_node_roots;
 struct fzn_node_roster;
 struct fzn_node_successions;
+struct fzn_reconcile_settled;
 
 typedef struct fzn_node_apply {
 	fzn_node_journal_t *journal;
@@ -113,6 +114,9 @@ typedef struct fzn_node_apply {
 	int (*stage)(void *ctx, const uint8_t *body, size_t len,
 	             const uint8_t signer[FZN_PUBKEY_LEN]);
 	void *stage_ctx;
+	/* WHAT RECONCILING NEED NOT DO AGAIN, sec 1882 (`node/reconcile.h`); NULL
+	 * does it every round. */
+	struct fzn_reconcile_settled *settled;
 	/* THE GRANT INDEX: `grants_own` until the caller gives it a larger
 	 * table; NULL reads as that. `grants_wanted` is how large it must be
 	 * when a grant found it full, 0 otherwise. */

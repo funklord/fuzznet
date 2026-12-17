@@ -241,8 +241,8 @@ static int grant(node_t *n, uint8_t grantor, uint8_t grantee, const fzn_cap_id_t
 	       && give(n, hop, sizeof(hop));
 }
 
-static int setting(node_t *n, uint8_t setter, fzn_scope_t scope, uint8_t about, const char *k,
-                   const char *value)
+static int setting_of(node_t *n, uint8_t setter, uint64_t version, fzn_scope_t scope, uint8_t about,
+                      const char *k, const char *value)
 {
 	uint8_t who[FZN_PUBKEY_LEN], subject[FZN_SUBJECT_LEN], obj[FZN_SETTING_MAX];
 	size_t len = 0;
@@ -250,10 +250,16 @@ static int setting(node_t *n, uint8_t setter, fzn_scope_t scope, uint8_t about, 
 	key(who, setter);
 	key(subject, about);
 	signing_as = setter;
-	return fzn_setting_issue(who, &SIGN, scope, subject, 1u, (const uint8_t *)k, strlen(k), 1,
+	return fzn_setting_issue(who, &SIGN, scope, subject, version, (const uint8_t *)k, strlen(k), 1,
 	                         (const uint8_t *)value, strlen(value), obj, &len)
 	               == FZN_SETTING_OK
 	       && give(n, obj, len);
+}
+
+static int setting(node_t *n, uint8_t setter, fzn_scope_t scope, uint8_t about, const char *k,
+                   const char *value)
+{
+	return setting_of(n, setter, 1u, scope, about, k, value);
 }
 
 /* ---- the peer, honest and otherwise -------------------------------------- */
@@ -358,6 +364,40 @@ static void test_a_node_comes_to_its_peer(void)
 	CHECK(fzn_reconcile_round(&c.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
 	              && t.applied == 22u && same(&a, &c) && pa.asked > 5u,
 	      "over the smallest reply buffer the round did not page, re-ask and arrive");
+}
+
+/* AN OLDER SETTING THAN THE ONE HELD, sec 1882: a peer that holds what a newer
+ * one here replaced was asked for it every round, and it was counted as
+ * applied. Fetched and judged once, it is said to be replaced; fetched again
+ * only when something this node holds changes. The peer takes the newer one,
+ * as ever. */
+static void test_a_replaced_object_is_judged_once(void)
+{
+	static node_t a, b;
+	static fzn_reconcile_settled_t settled;
+	struct peer pa = { &a, sizeof(reply), 0, 0 };
+	fzn_reconcile_tally_t t;
+
+	CHECK(node_up(&a) && node_up(&b) && setting(&a, 0x91, FZN_SCOPE_ESTATE, 0x91, "k", "old")
+	              && fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.applied == 1u && setting_of(&b, 0x91, 2u, FZN_SCOPE_ESTATE, 0x91, "k", "new") && !same(&a, &b),
+	      "fixture: A holds a setting, and B a newer one");
+	memset(&settled, 0, sizeof(settled));
+	settled.hash = &HASH;
+	settled.now = 1000u;
+	b.ap.settled = &settled;
+	CHECK(fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.lacked == 1u && t.applied == 0u && t.unkept == 1u,
+	      "an object judged and not kept was counted as applied");
+	CHECK(fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.lacked == 0u && t.unkept == 0u,
+	      "an object judged here was fetched again the next round");
+	CHECK(setting(&b, 0x91, FZN_SCOPE_ESTATE, 0x91, "other", "1")
+	              && fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.unkept == 1u,
+	      "an object was not judged again after what this node holds changed");
+	b.ap.settled = NULL;
+	fzn_reconcile_settled_free(&settled);
 }
 
 /* A REVOCATION RECONCILED, sec 550's open case: its signer is its issuer,
@@ -756,6 +796,7 @@ int main(void)
 	memcpy(estate, root_key, sizeof(estate));
 	test_the_suite_can_tell_pass_from_fail();
 	test_a_node_comes_to_its_peer();
+	test_a_replaced_object_is_judged_once();
 	test_a_dishonest_peer();
 	test_a_vote_reconciled();
 	test_a_stream_behind_a_peers_base();

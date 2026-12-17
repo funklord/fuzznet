@@ -765,8 +765,103 @@ size_t fzn_reconcile_serve(const fzn_reconcile_server_t *srv, const uint8_t *req
 
 /* ---- the round ------------------------------------------------------------- */
 
+/* ---- what need not be done again, sec 1882 ------------------------------- */
+
+enum { SETTLED_ITEM = 1, SETTLED_TAKEN = 2, SETTLED_PUSHED = 3, SETTLED_OBJECT = 4 };
+
+void fzn_reconcile_settled_free(fzn_reconcile_settled_t *s)
+{
+	if (!s)
+		return;
+	free(s->rows);
+	s->rows = NULL;
+	s->cap = s->used = 0;
+}
+
+/* THE KEY OF (what, whose, a, b), hashed so that whoever chooses an id
+ * chooses neither its place nor another peer's. */
+static int settled_key(const fzn_reconcile_settled_t *s, uint8_t what, const uint8_t a[32], const uint8_t b[32],
+                       uint8_t key[32])
+{
+	uint8_t in[1u + FZN_PUBKEY_LEN + 64u];
+
+	if (!s || !s->hash || !s->hash->hash)
+		return 0;
+	memset(in, 0, sizeof(in));
+	in[0] = what;
+	/* AN OBJECT'S JUDGEMENT IS THIS NODE'S, whoever sent it. */
+	if (what != SETTLED_OBJECT)
+		memcpy(in + 1u, s->peer, FZN_PUBKEY_LEN);
+	memcpy(in + 1u + FZN_PUBKEY_LEN, a, 32u);
+	if (b)
+		memcpy(in + 1u + FZN_PUBKEY_LEN + 32u, b, 32u);
+	return s->hash->hash(s->hash->ctx, key, 32u, in, sizeof(in));
+}
+
+/* Where `key` is, or the empty place it would go. The table is never full. */
+static size_t settled_at(const struct fzn_reconcile_settled_row *rows, size_t cap, const uint8_t key[32])
+{
+	uint64_t h;
+	size_t at;
+
+	memcpy(&h, key, sizeof(h));
+	for (at = (size_t)(h % cap); rows[at].until && memcmp(rows[at].key, key, 32u) != 0; at = (at + 1u) % cap)
+		;
+	return at;
+}
+
+static int settled(const fzn_reconcile_settled_t *s, uint8_t what, const uint8_t a[32], const uint8_t b[32])
+{
+	uint8_t key[32];
+
+	if (!s || !s->cap || !settled_key(s, what, a, b, key))
+		return 0;
+	return s->rows[settled_at(s->rows, s->cap, key)].until > s->now;
+}
+
+static void settle(fzn_reconcile_settled_t *s, uint8_t what, const uint8_t a[32], const uint8_t b[32])
+{
+	uint8_t key[32];
+	size_t at, i;
+
+	if (!settled_key(s, what, a, b, key))
+		return;
+	if ((s->used + 1u) * 4u > s->cap * 3u) {
+		struct fzn_reconcile_settled_row *more;
+		size_t live = 0, cap = 256u;
+
+		for (i = 0; i < s->cap; i++)
+			live += s->rows[i].until > s->now;
+		while (cap < (live + 1u) * 2u)
+			cap *= 2u;
+		more = calloc(cap, sizeof(*more));
+		if (!more) {
+			if (!s->cap)
+				return;
+			memset(s->rows, 0, s->cap * sizeof(*s->rows));
+			s->used = 0;
+		} else {
+			for (i = 0; i < s->cap; i++)
+				if (s->rows[i].until > s->now)
+					more[settled_at(more, cap, s->rows[i].key)] = s->rows[i];
+			free(s->rows);
+			s->rows = more;
+			s->cap = cap;
+			s->used = live;
+		}
+	}
+	at = settled_at(s->rows, s->cap, key);
+	if (!s->rows[at].until)
+		s->used++;
+	memcpy(s->rows[at].key, key, 32u);
+	s->rows[at].until = s->now + FZN_RECONCILE_SETTLED_S;
+}
+
 /* What this node lacks of one class, fetched and applied. */
 static uint8_t lacked[FZN_HOLDINGS_MAX][FZN_HOLDINGS_ID_LEN];
+/* Those of them applied, to be looked for among what is held after. */
+static uint8_t took[FZN_HOLDINGS_MAX][FZN_HOLDINGS_ID_LEN];
+static size_t n_took;
 
 /* Fetch and apply `lacked[0 .. n)`, `FZN_RECONCILE_ASK_MAX` at a time: each
  * object hashed to one of the ids asked, so a peer sends nothing it was not
@@ -843,6 +938,8 @@ static fzn_reconcile_err_t fetch(fzn_node_apply_t *ap, const fzn_reconcile_notes
 				                : fzn_node_apply_object(ap, object, len, &t)) {
 				case FZN_NODE_APPLY_APPLIED:
 					tally->applied++;
+					if (n_took < FZN_HOLDINGS_MAX)
+						memcpy(took[n_took++], id, sizeof(id));
 					break;
 				case FZN_NODE_APPLY_WAITING:
 					tally->waiting++;
@@ -879,6 +976,39 @@ static fzn_reconcile_err_t fetch(fzn_node_apply_t *ap, const fzn_reconcile_notes
 	return FZN_RECONCILE_OK;
 }
 
+/* ALL THIS NODE HOLDS OF EVERY CLASS, as one hash: what an object is judged
+ * by. 0 when a class would not be listed, and nothing is noted then. */
+static int held_state(const fzn_node_apply_t *ap, uint8_t state[32])
+{
+	uint8_t all[FZN_HOLDINGS_CLASSES][FZN_HOLDINGS_ID_LEN];
+	size_t c;
+
+	for (c = 0; c < FZN_HOLDINGS_CLASSES; c++)
+		if (fzn_holdings_digest(ap->store, ap->hash, (fzn_holdings_class_t)c, all[c], NULL)
+		    != FZN_HOLDINGS_OK)
+			return 0;
+	return ap->hash->hash(ap->hash->ctx, state, 32u, all[0], sizeof(all));
+}
+
+/* WHAT WAS APPLIED AND IS NOT HELD is counted apart and noted, with the state
+ * it was judged in. */
+static void note_unkept(fzn_node_apply_t *ap, fzn_holdings_class_t cls, const uint8_t state[32],
+                        fzn_reconcile_tally_t *tally)
+{
+	size_t held = 0, i;
+
+	if (!n_took
+	    || fzn_holdings_ids_all(ap->store, ap->hash, cls, &ids_buf, &held_ids_room, &held) != FZN_HOLDINGS_OK)
+		return;
+	for (i = 0; i < n_took; i++) {
+		if (fzn_holdings_among((const uint8_t(*)[FZN_HOLDINGS_ID_LEN])ids_buf, held, took[i]))
+			continue;
+		tally->applied--;
+		tally->unkept++;
+		settle(ap->settled, SETTLED_OBJECT, took[i], state);
+	}
+}
+
 fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcile_notes_t *notes,
                                         fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *reply,
                                         size_t reply_cap, fzn_reconcile_tally_t *tally)
@@ -886,8 +1016,9 @@ fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcil
 	uint8_t theirs[FZN_HOLDINGS_CLASSES][FZN_HOLDINGS_ID_LEN];
 	uint32_t their_count[FZN_HOLDINGS_CLASSES];
 	uint8_t request[FZN_RECONCILE_IDS_QUERY_LEN];
+	uint8_t state[32];
 	size_t reply_len = 0, n, c;
-	int listed[FZN_HOLDINGS_CLASSES];
+	int listed[FZN_HOLDINGS_CLASSES], stated = -1;
 
 	if (!ap || !ap->store || !ap->hash || !ap->hash->hash || !ask || !reply || !tally
 	    || reply_cap < FZN_RECONCILE_REPLY_MIN)
@@ -959,6 +1090,10 @@ fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcil
 		                            &held_ids_room, &n_mine) != FZN_HOLDINGS_OK)
 			return FZN_RECONCILE_ERR_STORE;
 		tally->classes++;
+		/* ONCE A ROUND, where the first class differs: one taken after that is
+		 * judged again next round, when the state has settled. */
+		if (stated < 0)
+			stated = ap->settled && held_state(ap, state);
 		total = their_count[c];
 		/* THEIR IDS, A PAGE AT A TIME, each this node does not hold
 		 * noted. A page that brings none ends the listing: a peer whose
@@ -1000,13 +1135,17 @@ fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcil
 				const uint8_t *id = ids + (i * FZN_HOLDINGS_ID_LEN);
 
 				if (!fzn_holdings_among((const uint8_t(*)[FZN_HOLDINGS_ID_LEN])ids_buf,
-				                        n_mine, id))
+				                        n_mine, id)
+				    && !(stated > 0 && settled(ap->settled, SETTLED_OBJECT, id, state)))
 					memcpy(lacked[n_lacked++], id, FZN_HOLDINGS_ID_LEN);
 			}
 			from += count;
 		}
 		tally->lacked += n_lacked;
+		n_took = 0;
 		err = fetch(ap, notes, ask, ask_ctx, (uint8_t)c, n_lacked, reply, reply_cap, tally);
+		if (stated > 0)
+			note_unkept(ap, (fzn_holdings_class_t)c, state, tally);
 		if (err != FZN_RECONCILE_OK)
 			return err;
 	}
@@ -1275,14 +1414,20 @@ static fzn_reconcile_err_t take_bucket(const fzn_buckets_t *b, fzn_buckets_kind_
 
 			if (fzn_buckets_has(b, kind, ids[i]))
 				continue;
+			if (settled(filer->settled, SETTLED_ITEM, ids[i], NULL))
+				continue;
 			tally->lacked++;
 			err = fetch_item(kind, ids[i], filer, subject, month, ask, ask_ctx, reply, reply_cap,
 			                 &len, &is_large, &outcome);
 			if (err != FZN_RECONCILE_OK)
 				return err;
 			if (!is_large) {
-				if (len == 0u)
+				/* LISTED AND NO LONGER THERE, let go by the peer's rules. */
+				if (len == 0u) {
+					tally->nothing++;
+					settle(filer->settled, SETTLED_ITEM, ids[i], NULL);
 					continue;
+				}
 				/* WHAT WAS ASKED FOR, or nothing: an item is its id's. A
 				 * large one the kind checked in FINISH. */
 				if (!fzn_buckets_id(b->hash, fetched_item, len, id))
@@ -1387,11 +1532,21 @@ fzn_reconcile_err_t fzn_reconcile_buckets(const fzn_buckets_t *b, fzn_buckets_ki
 				tally->passed++;
 				continue;
 			}
+			/* GONE THROUGH ALREADY, both as they are now. */
+			if (settled(filer->settled, SETTLED_TAKEN, page[i].digest, mine.digest))
+				continue;
 			tally->buckets++;
-			err = take_bucket(b, kind, filer, page[i].subject, page[i].month, ask, ask_ctx,
-			                  reply, reply_cap, tally);
-			if (err != FZN_RECONCILE_OK)
-				return err;
+			{
+				const size_t lacked_before = tally->lacked, nothing_before = tally->nothing;
+
+				err = take_bucket(b, kind, filer, page[i].subject, page[i].month, ask, ask_ctx,
+				                  reply, reply_cap, tally);
+				if (err != FZN_RECONCILE_OK)
+					return err;
+				/* NOTHING TO TAKE, every id accounted for. */
+				if (tally->lacked - lacked_before == tally->nothing - nothing_before)
+					settle(filer->settled, SETTLED_TAKEN, page[i].digest, mine.digest);
+			}
 		}
 	} while (from < total);
 	return FZN_RECONCILE_OK;
@@ -1678,10 +1833,11 @@ fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_
 		const fzn_bucket_t *k = &own_buckets[i];
 		const fzn_bucket_t *theirs = NULL;
 		uint8_t ids[64][FZN_BUCKETS_ID_LEN];
-		size_t n_ids = 0, got, j;
+		size_t n_ids = 0, got, j, item_len = 0;
 		uint64_t at = 0, mine = 0;
 		fzn_reconcile_err_t err;
 		int overflow = 0;
+		size_t lacked_before, unsendable;
 
 		while (p < n_peer) {
 			int d = memcmp(peer_buckets[p].subject, k->subject, FZN_PUBKEY_LEN);
@@ -1701,7 +1857,11 @@ fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_
 			tally->passed++;
 			continue;
 		}
+		if (theirs && filer && settled(filer->settled, SETTLED_PUSHED, theirs->digest, k->digest))
+			continue;
 		tally->buckets++;
+		lacked_before = tally->lacked;
+		unsendable = 0;
 		/* WHAT IT HOLDS OF THIS BUCKET, sorted to be searched. */
 		if (theirs) {
 			uint8_t q[FZN_RECONCILE_BUCKET_IDS_QUERY_LEN];
@@ -1751,6 +1911,13 @@ fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_
 				if (n_ids && bsearch(ids[j], peer_ids, n_ids, FZN_BUCKETS_ID_LEN, by_id))
 					continue;
 				tally->lacked++;
+				/* LET GO HERE: an id, with nothing to send. */
+				if (fzn_buckets_item(b, kind, ids[j], pushed_item, sizeof(pushed_item), &item_len, NULL,
+				                     NULL)
+				    == FZN_BUCKETS_ABSENT) {
+					unsendable++;
+					continue;
+				}
 				err = push_item(b, kind, k, ids[j], filer, sent, ask, ask_ctx, reply,
 				                reply_cap, tally);
 				if (err != FZN_RECONCILE_OK)
@@ -1758,6 +1925,8 @@ fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_
 			}
 			at += got;
 		} while (got && at < mine);
+		if (theirs && filer && tally->lacked - lacked_before == unsendable)
+			settle(filer->settled, SETTLED_PUSHED, theirs->digest, k->digest);
 	}
 	return FZN_RECONCILE_OK;
 }
