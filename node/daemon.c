@@ -27200,6 +27200,12 @@ int fzn_daemon_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, siz
 #define FZND_LIVE_RING_AGAIN_MS 1000u
 /* A RING'S SESSION ASKED ANEW after this long with no RINGING, sec 1072. */
 #define FZND_LIVE_RING_RENEW_MS 3000u
+/* A CALL UP WITH NOTHING HEARD for this long has its session asked anew, sec 1875, again
+ * after the second -- an ask's wait and a little -- and after the third where that brought
+ * one: two people saying nothing with their cameras off are heard from no more than that. */
+#define FZND_LIVE_QUIET_MS 2500u
+#define FZND_LIVE_QUIET_ASK_MS 3250u
+#define FZND_LIVE_QUIET_REST_MS 15000u
 static fzn_live_calls_t node_calls;
 /* ONE PATH'S QUALITY, sec 1021, a stream each: what this host measured of the
  * frames it received over the path, and what the far end reported of those it
@@ -27210,6 +27216,10 @@ struct live_path {
 	uint32_t rx_reported[FZND_LIVE_STREAMS];
 	fzn_live_word_t tx[FZND_LIVE_STREAMS];
 	uint64_t tx_heard_ms[FZND_LIVE_STREAMS];
+	/* WHEN ANY WORD CAME over it, and when a session was asked anew for want of one, sec
+	 * 1875; the session there was then, by what this end hears as. */
+	uint64_t any_ms, asked_ms;
+	uint32_t asked_of;
 };
 static struct live_kept {
 	uint8_t call[FZN_LIVE_CALL_LEN];
@@ -30305,6 +30315,15 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 	if (!fzn_live_read(bytes, len, &w) || !group_owner_of(host, owner, &own))
 		return;
 	c = fzn_live_find(&node_calls, w.call);
+	/* HEARD, whatever it was: the way to them stands, sec 1875. */
+	if (c && c->state == FZN_LIVE_UP && (k = kept_of(w.call, 0)) != NULL) {
+		struct live_participant *const p = participant_at(k, host);
+
+		if (p)
+			p->path.any_ms = wall_ms();
+		else if (memcmp(c->host, host, FZN_PUBKEY_LEN) == 0)
+			k->path.any_ms = wall_ms();
+	}
 	/* TAKEN OR TURNED AWAY ON ANOTHER HOST of this user, sec 1090, fuzzypickles':
 	 * from the caller (sec 1071) or from a sibling (sec 1025), a call ringing in
 	 * here ends with that reason, so a missed call can be told from one answered
@@ -30628,6 +30647,34 @@ static void live_report_path(struct live_path *g, const uint8_t call[FZN_LIVE_CA
 	}
 }
 
+/* THE WAY TO THE OTHER END GONE, sec 1875: a session does not lapse, so one whose way went
+ * -- a router started again, a network that lets nothing through any more -- carried a call
+ * into nothing until somebody hung up. Asked anew, directly; unanswered, that marks the host
+ * for a relay and the next ask goes by one (sec 1045), and the direct way is asked again in
+ * its time (sec 1052). */
+static void live_path_tend(struct live_path *g, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now_ms)
+{
+	const fzn_node_session_t *s;
+	uint32_t of;
+
+	if (!g->any_ms || now_ms < g->any_ms)
+		g->any_ms = now_ms;
+	if (now_ms < g->any_ms + FZND_LIVE_QUIET_MS) {
+		g->asked_ms = 0;
+		return;
+	}
+	s = fzn_node_sessions_of(&granted_sessions, host);
+	of = s ? s->end.hears_as : 0u;
+	if (g->asked_ms && now_ms < g->asked_ms + (of != g->asked_of ? FZND_LIVE_QUIET_REST_MS : FZND_LIVE_QUIET_ASK_MS))
+		return;
+	if (!g->asked_ms)
+		say(FZN_ENTRY_INFO, "node/session", "a call with %02x%02x%02x%02x has heard nothing for %u ms: another way is looked for",
+		    host[0], host[1], host[2], host[3], FZND_LIVE_QUIET_MS);
+	g->asked_ms = now_ms;
+	g->asked_of = of;
+	(void)session_ask(host);
+}
+
 static void live_pump(void)
 {
 	uint64_t now_ms = wall_ms();
@@ -30718,11 +30765,15 @@ static void live_pump(void)
 		    || !(c = fzn_live_find(&node_calls, k->call)) || c->state != FZN_LIVE_UP)
 			continue;
 		k->reported_ms = now_ms;
-		if (!k->n_participants)
+		if (!k->n_participants) {
 			live_report_path(&k->path, k->call, c->host, now_ms);
+			live_path_tend(&k->path, c->host, now_ms);
+		}
 		for (m = 0; m < k->n_participants; m++)
-			if (k->participants[m].joined)
+			if (k->participants[m].joined) {
 				live_report_path(&k->participants[m].path, k->call, k->participants[m].host, now_ms);
+				live_path_tend(&k->participants[m].path, k->participants[m].host, now_ms);
+			}
 	}
 	if (node_calls.n)
 		(void)fzn_live_expire(&node_calls, wall_clock(), live_gone, NULL);

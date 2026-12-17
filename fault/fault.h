@@ -19,7 +19,9 @@
  *   FZN_FAULT_MUTE_FILE=PATH  drop every datagram while PATH exists: a
  *                             host cut off for exactly as long as a test
  *                             says, where loss by chance cannot be timed
- *                             (sec 1149)
+ *                             (sec 1149). With ports in it, apart by spaces,
+ *                             those sent to one of them alone: one way to a
+ *                             host gone and the others not (sec 1875)
  *   FZN_FAULT_CRASH=NAME[:N]  die by SIGKILL at the Nth reach (1st when
  *                             unset) of the point NAME -- as a power cut
  *                             does: no cleanup, no core
@@ -57,7 +59,7 @@ typedef enum fzn_fault_datagram {
 #ifdef FZN_TEST_FAULTS
 
 /* What to do with the datagram about to be sent. */
-fzn_fault_datagram_t fzn_fault_datagram(void);
+fzn_fault_datagram_t fzn_fault_datagram(unsigned port);
 
 /* The point NAME is reached: dies there when it is the one named. */
 void fzn_fault_point(const char *name);
@@ -78,7 +80,7 @@ int fzn_fault_refuse(const char *name);
  * `def`. Said once on stderr when it is set. */
 unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long max);
 
-#define FZN_FAULT_DATAGRAM() fzn_fault_datagram()
+#define FZN_FAULT_DATAGRAM(port) fzn_fault_datagram(port)
 #define FZN_FAULT_POINT(name) fzn_fault_point(name)
 #define FZN_FAULT_WRITE(n) fzn_fault_write(n)
 #define FZN_FAULT_RAM() fzn_fault_ram()
@@ -87,7 +89,7 @@ unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long 
 
 #else
 
-#define FZN_FAULT_DATAGRAM() FZN_FAULT_SEND
+#define FZN_FAULT_DATAGRAM(port) FZN_FAULT_SEND
 #define FZN_FAULT_POINT(name) ((void)0)
 #define FZN_FAULT_WRITE(n) 1
 #define FZN_FAULT_RAM() 1

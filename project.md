@@ -92956,7 +92956,8 @@ Decides: path-choice
 The holder's, put here to be built by itself, the estate's changes going first.
 
 1. **Compare the paths that work, and move.** Sec 1030's third gap: today a relay is taken
-   when the direct way fails, and the direct way asked again every 300 s (sec 1052). Two
+   when the direct way fails, and the direct way asked again every 300 s (sec 1052). *In a
+   call it was not taken at all once the call was up: mended by sec 1875.* Two
    paths held at once, each measured for loss and round trip, with a margin held for some
    time before moving either way. One mechanism for every path below.
 2. **A connection handed over.** A phone in touch with two hosts, each behind a NAT,
@@ -93164,7 +93165,9 @@ ten entries.
 
 ### Next in this step
 
-Done in secs 1868 and 1870 but for raising k.
+Done in secs 1868 and 1870 but for raising k, **left on purpose, 2026-12-17:** by the table
+above k = 1 is kept as well as a majority from three up, and the root log written beside the
+set (sec 1868) goes on taking one signature, so a higher k would hold only once that is gone.
 
 ## 1864. A first host taken back is refused by contacts, 2026-12-16 {#first-host-gone}
 
@@ -93550,3 +93553,31 @@ program's.
 
 **Tests:** `power_test`, `rpc_test`, `power_view_test`, `tool/live_power.py`: three devices.
 Sabotage: six entries.
+
+## 1875. A call whose direct way goes takes another, 2026-12-17 {#call-path-gone}
+
+Status:  settled 2026-12-17
+Decides: call-path-gone
+
+The part of sec 1861's first point that a person hears. A relay is taken where a host does not
+answer a session asked directly (sec 1045), and a session does not lapse: so a call already up
+whose direct way went -- a router started again, a phone on a network that lets nothing through
+-- said its sound into nothing until somebody hung up, with a relay standing by.
+
+Each end that has heard nothing at all from the other for 2.5 s now asks a session anew. Asked
+directly it is granted, and the way stands; unanswered, the next goes by a relay, and the call
+with it. **Measured over loopback with that one way cut: the sound goes on after 8 s**, 2.5 of
+them noticing and 3 the direct ask's wait. The direct way is asked again in its time (sec 1052).
+
+- **Nothing heard is not always a way gone:** two people saying nothing with their cameras off
+  send no words, as a report is made only of frames. There the ask is granted, and asked again
+  after 15 s. That is what it costs; a word of its own to say *still here* would be one more on
+  the wire to learn the same.
+- **Not for a call carried on by another device of one's own** (sec 1025), whose way is between
+  two of one estate.
+
+*Left:* the two ways held and compared, which is sec 1861's first point in full; and the 3 s,
+which a second ask by a relay beside the first would save.
+
+**Test:** `tool/live_call_path.py`, with `FZN_FAULT_MUTE_FILE` naming ports, so that one way to
+a host goes and the others stay. Sabotage: two entries, live only.

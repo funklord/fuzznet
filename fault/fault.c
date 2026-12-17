@@ -81,10 +81,27 @@ static unsigned roll(void)
 	return (unsigned)(f.state % 100u);
 }
 
-fzn_fault_datagram_t fzn_fault_datagram(void)
+/* WHETHER THE MUTE FILE names `port`, or is there and names none, which is every one. */
+static int muted(unsigned port)
+{
+	FILE *in = f.mute[0] ? fopen(f.mute, "r") : NULL;
+	unsigned one;
+	int any = 0, hit = 0;
+
+	if (!in)
+		return 0;
+	while (!hit && fscanf(in, "%u", &one) == 1) {
+		any = 1;
+		hit = one == port;
+	}
+	(void)fclose(in);
+	return hit || !any;
+}
+
+fzn_fault_datagram_t fzn_fault_datagram(unsigned port)
 {
 	read_once();
-	if (f.mute[0] && access(f.mute, F_OK) == 0)
+	if (muted(port))
 		return FZN_FAULT_DROP;
 	if (f.loss && roll() < f.loss)
 		return FZN_FAULT_DROP;

@@ -194,6 +194,16 @@ static struct {
 } held;
 #endif
 
+#ifdef FZN_TEST_FAULTS
+static unsigned port_to(const fzn_udp_addr_t *to)
+{
+	const struct sockaddr *const sa = (const struct sockaddr *)(const void *)to->storage;
+
+	return sa->sa_family == AF_INET6 ? ntohs(((const struct sockaddr_in6 *)(const void *)sa)->sin6_port)
+	                                 : ntohs(((const struct sockaddr_in *)(const void *)sa)->sin_port);
+}
+#endif
+
 fzn_udp_err_t fzn_udp_send(int fd, const fzn_udp_addr_t *to,
                            const uint8_t *frame, size_t len)
 {
@@ -215,7 +225,7 @@ fzn_udp_err_t fzn_udp_send_marked(int fd, const fzn_udp_addr_t *to, const uint8_
 	if (len > FZN_UDP_DATAGRAM_MAX)
 		return FZN_UDP_ERR_OVERSIZED;
 #ifdef FZN_TEST_FAULTS
-	switch (FZN_FAULT_DATAGRAM()) {
+	switch (FZN_FAULT_DATAGRAM(port_to(to))) {
 	case FZN_FAULT_DROP:
 		return FZN_UDP_OK;
 	case FZN_FAULT_TWICE:

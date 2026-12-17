@@ -9782,6 +9782,20 @@ SABOTAGES = [
 		"a press ends what was not on the screen yet; power_view_test -- sec 1874",
 	),
 	(
+		"call-path-never-asked",
+		"node/daemon.c",
+		"\tg->asked_ms = now_ms;\n\tg->asked_of = of;\n\t(void)session_ask(host);\n",
+		"\tg->asked_ms = now_ms;\n\tg->asked_of = of;\n",
+		"a call whose direct way goes is silent until somebody hangs up; live_call_path only -- sec 1875",
+	),
+	(
+		"call-path-heard-unmarked",
+		"node/daemon.c",
+		"\t\telse if (memcmp(c->host, host, FZN_PUBKEY_LEN) == 0)\n\t\t\tk->path.any_ms = wall_ms();\n",
+		"",
+		"whoever is called asks a session anew every few seconds of every call; live_call_path only, by its log -- sec 1875",
+	),
+	(
 		"load-watch-for-ever",
 		"node/load_watch.c",
 		"\t\tif (now_ms >= r->until_ms) {\n",
