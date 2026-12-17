@@ -426,6 +426,19 @@ int main(int argc, char **argv)
 	              == QStringList({ "Send a file...", "Call", "Video call", "Share my location: exactly",
 	                               "Share my location: within a kilometre", "Share my location: within ten kilometres" }),
 	      "a contact's menu did not offer its calls and sharing at each precision");
+	/* IS IT REALLY THEM, sec 1873: offered where the host takes it, with their key. */
+	{
+		QString key, name;
+
+		CHECK(!v.actions(0, 0).contains("Is it really them?") && !v.act(0, 0, "Is it really them?"), "a check is offered that nobody carries out");
+		v.on_check([&key, &name](const QString &k, const QString &n) {
+			key = k;
+			name = n;
+		});
+		CHECK(v.actions(0, 0).contains("Is it really them?") && v.act(0, 0, "Is it really them?") && key.size() == 64 && !name.isEmpty()
+		              && !v.actions(1, 0).contains("Is it really them?"),
+		      "a contact is not handed over to be checked, or a group is");
+	}
 	CHECK(v.actions(0, 1).value(3) == "Stop sharing my location",
 	      "a contact who sees this user's location was not offered to stop");
 	CHECK(v.act(0, 0, "Video call") && what == "video" && to == "bob", "a video call was not handed over");

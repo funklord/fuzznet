@@ -1157,6 +1157,8 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		    << tr("Share my location: within ten kilometres");
 	else if (on == 1)
 		out << tr("Stop sharing my location");
+	if (m_check_told)
+		out << tr("Is it really them?");
 	read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
 	return out;
 }
@@ -1443,6 +1445,14 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 	        || action.startsWith(tr("Make an admin: ")) || action.startsWith(tr("Stop being an admin: "))
 	        || action == tr("Delete this device's copy")))
 		return member_act(to.mid(1), action);
+	if (kind == ROW_CONTACT && action == tr("Is it really them?")) {
+		const QByteArray key = item->data(0, ROLE_KEY).toByteArray();
+
+		if (!m_check_told || key.size() != 32)
+			return false;
+		m_check_told(QString::fromLatin1(key.toHex()), to);
+		return true;
+	}
 	if (action == tr("Mute") || action == tr("Unmute")) {
 		const QByteArray key = item->data(0, ROLE_KEY).toByteArray();
 		const bool on = action == tr("Mute");

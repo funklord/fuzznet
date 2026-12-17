@@ -112,6 +112,10 @@ public:
 	 * took it (sec 1513): the contact and which, so the host says what is
 	 * true of this device -- location off here, a permission to ask. */
 	void on_location_shared(std::function<void(const QString &contact, bool on)> told) { m_location_told = told; }
+	/* IS IT REALLY THEM (sec 1873), from a contact's menu: their key in 64 hex and the name
+	 * they are known by, for the host to show `fzn_check_view` with where it has the room.
+	 * Offered only where a host takes it. */
+	void on_check(std::function<void(const QString &key, const QString &name)> told) { m_check_told = told; }
 	void set_layout(int flat);
 	/* WHETHER THE OPEN ONE STAYS CHOSEN (sec 1512): 1 as on a desktop, 0 as
 	 * on a phone, where opening leaves the list; -1, the default, by the
@@ -230,6 +234,7 @@ private:
 	std::function<void(const QString &)> m_notice_told, m_members_told;
 	std::function<void()> m_new_group_told;
 	std::function<void(const QString &, bool)> m_location_told;
+	std::function<void(const QString &, const QString &)> m_check_told;
 	void say(const QString &line);
 	void opened(const QString &to);
 	void show_menu(QTreeWidgetItem *item, const QPoint &at);

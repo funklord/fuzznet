@@ -93508,6 +93508,8 @@ of the two people, the same at both ends, and not where each holds M's.
 `get`, `set` and `list contact-check`; `fzn_rpc_contact_check` and its kin; `contact-check` in
 the CLI, which exits 2 for another number; `gui/check_view`, and *Is it really them?* for a
 contact chosen in `contacts_view`.
+From a conversation's menu too, where the host shows the view: `on_check` of
+`conversations_view` hands it the key and the name.
 
 *Rejected:* words or pictures in place of digits, which two people with two languages cannot
 read to each other; and the host's scope for a device that may not write the estate's, as one
