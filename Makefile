@@ -4251,6 +4251,8 @@ $(BUILD_DIR)/term/test/png_decode_test: $(BUILD_DIR)/term/test/png_decode_test.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+endif # GUI_ON, and back below: the recogniser is C, for a build with no Qt as well
+
 # A CODE READ FROM A PICTURE, sec 1158: the devices view joins with a code it
 # scans, through qr/decode.c over the vendored quirc -- the recogniser
 # `qrcheck` has proved since sec 1095, now linked where a person uses it.
@@ -4294,6 +4296,7 @@ $(BUILD_DIR)/qr/test/decode_test: $(BUILD_DIR)/qr/test/decode_test.o $(BUILD_DIR
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -lm -o $@
 
+ifdef GUI_ON
 # THE CAMERA, sec 1158: gui/camera_feed through Qt 6 Multimedia, where both
 # are; elsewhere the feed says this build has no camera and a picture from a
 # file is the way left. Its flags reach only its own object, so no other
@@ -7988,6 +7991,10 @@ arrangements:
 			|| { echo "arrangements: the tree does not build with $$a"; exit 1; }; \
 		echo "arrangements: builds with $$a"; \
 	done
+	@# THE RECOGNISER NEEDS NO QT: a consumer's terminal and command line read a card by
+	@# it, and with no Qt here the manifest named none of it and their build stopped.
+	@$(if $(QR_DECODE_ON),$(MAKE) --no-print-directory -s manifest FZN_GUI=0 | grep -q '^backend qr/decode.c ' \
+		|| { echo "arrangements: with no GUI the manifest names no recogniser"; exit 1; },echo "arrangements: no quirc here, so no recogniser to name")
 
 sancheck:
 	@test -n "$(BUILD_DIR)" || { echo "BUILD_DIR is empty; refusing"; exit 1; }
