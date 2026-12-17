@@ -860,6 +860,110 @@ static void test_what_is_settled_is_not_asked_again(void)
 	fzn_reconcile_settled_free(&settled);
 }
 
+/* WHAT A ROUND'S IDS COST, in bytes answered: sec 1884. */
+static size_t ids_listed;
+
+static int ask_counted(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                       size_t *reply_len)
+{
+	const int ok = ask(ctx, request, request_len, reply, reply_cap, reply_len);
+
+	if (ok && reply[1] == FZN_RECONCILE_BUCKET_IDS)
+		ids_listed += *reply_len;
+	return ok;
+}
+
+static int to_b_counted(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                        size_t *reply_len)
+{
+	const int ok = to_b(ctx, request, request_len, reply, reply_cap, reply_len);
+
+	if (ok && reply[1] == FZN_RECONCILE_BUCKET_IDS)
+		ids_listed += *reply_len;
+	return ok;
+}
+
+/* A's ROUND WITH B, as a host's is: taken, and then pushed. */
+static int round_of_a(fzn_reconcile_settled_t *settled, fzn_reconcile_bucket_tally_t *took, fzn_reconcile_bucket_tally_t *gave)
+{
+	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&A, NULL, NULL, NULL, NULL, settled };
+
+	ids_listed = 0;
+	asked.store = &store_b;
+	asked.cap = 0u;
+	asked.asks = 0;
+	return fzn_reconcile_buckets(&A, FZN_BUCKETS_MESSAGES, &filer, ask_counted, &asked, reply, sizeof(reply), took)
+	               == FZN_RECONCILE_OK
+	       && fzn_reconcile_push(&A, FZN_BUCKETS_MESSAGES, NULL, &filer, NULL, to_b_counted, NULL, reply, sizeof(reply), gave)
+	                  == FZN_RECONCILE_OK;
+}
+
+/* ONE ITEM MORE IN A BUCKET OF HUNDREDS, sec 1884: it comes, or goes, and the
+ * hundreds are not listed for it. And nothing is missed by that: one refused is
+ * asked for again, a list that is another is gone through whole, and all of them
+ * are in the end. */
+static void test_a_bucket_is_gone_on_with(void)
+{
+	fzn_reconcile_settled_t settled;
+	fzn_reconcile_bucket_tally_t took, gave;
+	uint8_t s[FZN_PUBKEY_LEN];
+	unsigned i;
+	int all = 1;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	memset(&receiving, 0, sizeof(receiving));
+	receiving.taking = 1;
+	memset(&settled, 0, sizeof(settled));
+	settled.hash = &HASH;
+	settled.now = 1000u;
+	settled.peer[0] = 0xaa;
+	wanted_months_below = 0;
+	asked.lie = 0;
+	subject_of(s, 31);
+	for (i = 0; i < 300u; i++)
+		all &= add_n(&B, s, 781u, i, 25u);
+	all &= add_n(&A, s, 781u, 1000u, 25u);
+	CHECK(all && round_of_a(&settled, &took, &gave) && took.applied == 300u && gave.sent == 1u && same_buckets(),
+	      "fixture: three hundred taken and one given");
+	CHECK(ids_listed > 300u * FZN_BUCKETS_ID_LEN, "fixture: the first round lists them all");
+
+	CHECK(add_n(&B, s, 781u, 2000u, 25u) && round_of_a(&settled, &took, &gave) && took.applied == 1u && same_buckets(),
+	      "one more at the peer did not come");
+	CHECK(ids_listed < 10u * FZN_BUCKETS_ID_LEN, "for one more at the peer every id was listed again");
+	CHECK(add_n(&A, s, 781u, 2001u, 25u) && round_of_a(&settled, &took, &gave) && gave.sent == 1u && same_buckets(),
+	      "one more here did not go");
+	CHECK(ids_listed < 10u * FZN_BUCKETS_ID_LEN, "for one more here every id was listed again");
+	CHECK(add_n(&A, s, 781u, 2002u, 25u) && add_n(&B, s, 781u, 2003u, 25u) && round_of_a(&settled, &took, &gave)
+	              && took.applied == 1u && gave.sent == 1u && gave.held == 0u && same_buckets(),
+	      "one more at each did not cross, or what was just taken was sent back");
+
+	/* REFUSED, and asked for again from there, with what came after it kept. */
+	memcpy(refused_subject, s, sizeof(refused_subject));
+	CHECK(add_n(&B, s, 781u, 2004u, 25u) && round_of_a(&settled, &took, &gave) && took.refused == 1u, "fixture: one refused");
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	CHECK(add_n(&B, s, 781u, 2005u, 25u) && round_of_a(&settled, &took, &gave) && took.applied == 2u && same_buckets(),
+	      "one refused was gone past, and never asked for again");
+
+	/* ANOTHER LIST: the peer's bucket made anew, shorter and in another order. */
+	fresh();
+	all = 1;
+	for (i = 0; i < 20u; i++)
+		all &= add_n(&B, s, 781u, 3000u + i, 25u);
+	for (i = 0; i < 200u; i++)
+		all &= add_n(&A, s, 781u, 4000u + i, 25u);
+	CHECK(all && round_of_a(&settled, &took, &gave) && took.applied == 20u && gave.sent == 200u && same_buckets(),
+	      "a peer's list made anew was gone on with as the one before it");
+
+	/* AND WHOLE once in FZN_RECONCILE_SETTLED_S, whatever was noted. */
+	settled.now += FZN_RECONCILE_SETTLED_S;
+	CHECK(add_n(&B, s, 781u, 5000u, 25u) && round_of_a(&settled, &took, &gave) && took.applied == 1u
+	              && ids_listed > 200u * FZN_BUCKETS_ID_LEN,
+	      "what was noted is never looked at again");
+	fzn_reconcile_settled_free(&settled);
+}
+
 /* AN IDS ANSWER, THEN A BUCKETS ANSWER, from one server, sec 970: the ids'
  * grown room was once declared under the buckets' own name, which C makes
  * one variable, so after any class was served its ids every buckets answer
@@ -1515,6 +1619,7 @@ int main(void)
 	test_a_gate_serves_only_what_it_may();
 	test_a_push_brings_a_peer_up();
 	test_what_is_settled_is_not_asked_again();
+	test_a_bucket_is_gone_on_with();
 	test_ids_served_leave_the_buckets_room();
 	test_what_a_push_does_not_leave();
 	test_large_items_pulled_and_pushed();

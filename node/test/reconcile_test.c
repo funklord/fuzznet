@@ -392,10 +392,22 @@ static void test_a_replaced_object_is_judged_once(void)
 	CHECK(fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
 	              && t.lacked == 0u && t.unkept == 0u,
 	      "an object judged here was fetched again the next round");
+	CHECK(t.classes == 1u && fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.classes == 0u,
+	      "a class with nothing lacking was listed again, the peer's the same");
+	/* A SETTING WRITTEN HERE, as a hold renewed each minute is, sec 1884. */
 	CHECK(setting(&b, 0x91, FZN_SCOPE_ESTATE, 0x91, "other", "1")
 	              && fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.classes == 0u && t.unkept == 0u,
+	      "for a setting written here, one judged already was fetched again");
+	CHECK(setting(&a, 0x91, FZN_SCOPE_ESTATE, 0x91, "more", "1")
+	              && fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
+	              && t.applied == 1u && t.lacked == 1u && t.unkept == 0u,
+	      "a new one at the peer did not come, or not alone");
+	CHECK(grant(&b, 0x91, 0x92, &cap)
+	              && fzn_reconcile_round(&b.ap, NULL, ask, &pa, reply, sizeof(reply), &t) == FZN_RECONCILE_OK
 	              && t.unkept == 1u,
-	      "an object was not judged again after what this node holds changed");
+	      "an object was not judged again after who may say what changed");
 	b.ap.settled = NULL;
 	fzn_reconcile_settled_free(&settled);
 }

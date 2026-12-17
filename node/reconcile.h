@@ -173,8 +173,17 @@ struct fzn_reconcile_filer;
  *
  *   - an item PEER listed and answered nothing for;
  *   - two digests of a bucket that were gone through with nothing to do;
- *   - an object judged and not kept, while nothing this node holds of any
- *     class changes.
+ *   - an object judged and not kept, while who may say what, as this node
+ *     holds it, does not change;
+ *   - a class whose ids were gone through with none lacking, while the peer's
+ *     digest of it is the same.
+ *
+ * AND HOW FAR A BUCKET WAS GONE THROUGH with PEER, sec 1884: its ids are listed
+ * in the order they were taken, so where nothing before a place was lacking,
+ * the next round goes on from there. One item a minute in a month of them had
+ * every id of the month listed, twice for each peer, every round. Where the id
+ * at that place is another now, the list is not the one it was, and it is
+ * gone through from its start; as it is every FZN_RECONCILE_SETTLED_S.
  *
  * Forgetting costs one more ask, so a table that cannot grow is emptied.
  * Zeroed to begin with, and `hash` set; the caller sets `peer` (its key) and
@@ -190,6 +199,15 @@ typedef struct fzn_reconcile_settled {
 		uint64_t until; /* 0: an empty place */
 	} *rows;
 	size_t cap, used;
+	struct fzn_reconcile_through {
+		uint8_t key[32];
+		uint64_t until;
+		/* THE PEER'S IDS gone through, the last of them; and for what is pushed,
+		 * this node's. */
+		uint64_t theirs, mine;
+		uint8_t last_theirs[32], last_mine[32];
+	} *through;
+	size_t through_cap, through_used;
 } fzn_reconcile_settled_t;
 
 /* Its memory given back, and nothing noted. */

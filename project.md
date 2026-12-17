@@ -93791,6 +93791,8 @@ nobody was answered.
 
 **Tests:** `buckets_test`, `reconcile_test`, `tool/live_quiet_round.py`. Sabotage: six entries.
 
+*More of it in sec 1884.*
+
 ## 1883. An estate of a person and their machines, taken apart, 2026-12-17 {#taken-apart}
 
 Status:  settled 2026-12-17
@@ -93881,3 +93883,27 @@ membership still wants while an estate holds both.
 **Tests:** `handover_test`, `apart_test`, `tool/live_apart.py`: a machine that was the person's
 first device, a laptop, a second machine and a contact; `rpc_test`, `notes_store_test`,
 `apart_view_test`. Sabotage: twenty-one entries.
+
+## 1884. One thing changed is not a month gone through, 2026-12-17 {#rounds-go-on}
+
+Status:  settled 2026-12-17
+Decides: rounds-go-on
+
+diskcfgd, 20261217T1915Z, with sec 1882 installed: the ml350's node still took 136 to 186
+datagrams a peer every round, 12 s of it, and its guess was that whatever changes each minute --
+two holds of netcfgd's, renewed -- drops what was noted. Two things did that:
+
+- **A bucket that changed had all its ids listed**, for the taking and again for the giving, with
+  every peer: one record a minute, in a month of them. Ids are listed in the order they were
+  taken, so a round goes on from where nothing before was lacking (`fzn_reconcile_settled_t`). It asks
+  for the id at that place again, and where that is another the list is gone through whole; as it
+  is every six hours.
+- **An object judged and not kept was judged anew after any change at all.** One that a newer one
+  stands over is not brought back by another setting, so only a change of who may say what counts
+  now. And a class where none was lacking is not listed again while the peer's is the same.
+
+*Rejected:* the bytes of an id cut short, or a digest per day within the month: the first makes it
+cheaper and not less, and the second a format for what the order already says.
+
+**Tests:** `buckets_test`, of 300 items, one more at either side, in the bytes of ids listed;
+`reconcile_test`. Sabotage: five entries.
