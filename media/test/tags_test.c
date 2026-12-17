@@ -566,8 +566,7 @@ int main(void)
 			size_t len_, m;
 
 			memcpy(made, photo, size);
-			for (m = 0; m < 1u + (k & 3u); m++)
-			{
+			for (m = 0; m < 1u + (k & 3u); m++) {
 				rng = rng * 1103515245u + 12345u;
 				made[(rng >> 8) % size] = (uint8_t)(rng >> 3);
 			}
