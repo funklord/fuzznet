@@ -8181,10 +8181,13 @@ style: $(OBJS)
 	@# `livecheck`, which starts the node it needs (sec 1098). The sixth:
 	@# `tool/sticker_convert.c`, built by `sticker-convert` and by its test,
 	@# kept apart so it can be retired (sec 1278).
+	@# And the log's packing, listed whether or not this machine has zstd to
+	@# build it with: without, style failed on the NAS for no fault of a file's.
 	@known=" $(SRCS) $(PROG_SRCS) $(TEST_SRCS) $(GEN_SRCS) $(GEN_TEST_SRCS) $(MONO_SRCS) $(MONO_TSRC) \
 	         $(FLOG_TSRC) tool/consumer_check.c qr/test/qr_quirc_check.c \
 	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c $(BOARD_SRCS) \
-	         term/png_decode.c term/test/png_decode_test.c term/jpeg_decode.c term/test/jpeg_decode_test.c "; \
+	         term/png_decode.c term/test/png_decode_test.c term/jpeg_decode.c term/test/jpeg_decode_test.c \
+	         $(LOG_PACK_SRCS) $(LOG_PACK_TSRC) "; \
 	unlisted=; n=0; \
 	for c in `find . -name '*.c' -not -path './build/*' -not -path './san/*' \
 	                 -not -path './*-coverage/*' -not -path './.claude/*' \
@@ -10378,6 +10381,7 @@ installcheck: $(HDRS) $(SRCS) $(OBJS) tool/consumer_check.c
 	@inc=$(BUILD_DIR)/installcheck/usr/include; \
 	n=0; : > $(BUILD_DIR)/installcheck/qt_keywords.c; \
 	for h in `sed -n 's/^#include <\(fuzznet\/[^>]*\.h\)>.*/\1/p' tool/consumer_check.c | sort -u`; do \
+		test -f $$inc/$$h || { case " $(LOG_PACK_HDRS) " in *" $${h#fuzznet/} "*) continue;; esac; }; \
 		echo "#include <$$h>" >> $(BUILD_DIR)/installcheck/qt_keywords.c; n=$$((n+1)); \
 	done; \
 	test $$n -gt 0 || { echo "installcheck: no headers installed to read"; exit 1; }; \
