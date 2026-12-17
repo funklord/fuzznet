@@ -9690,6 +9690,46 @@ int fzn_rpc_peer_request_send(fzn_rpc_t *c, const uint8_t *card_blob, size_t car
 	                              proposed_display_name, proposed_display_name_len, out);
 }
 
+int fzn_rpc_contact_by_card(fzn_rpc_t *c, const char *card, size_t len, char who[FZN_RPC_CARD_WHO_MAX + 1],
+                            char name[FZN_RPC_PEER_NAME_MAX + 1]) {
+	static uint8_t bytes[FZN_CONTACT_CARD_MAX];
+	static fzn_contact_card_t read;
+	static fzn_rpc_peer_list_resp_t held;
+	fzn_rpc_peer_request_send_resp_t sent;
+	char offered[FZN_RPC_PEER_NAME_MAX + 1];
+	size_t n = 0;
+	int rc;
+	who[0] = name[0] = '\0';
+	if (!card || fzn_contact_card_from_text(card, len, bytes, sizeof bytes, &n) != FZN_CONTACT_CARD_OK
+	    || fzn_contact_card_decode(bytes, n, &read) != FZN_CONTACT_CARD_OK)
+		return fail(c, FZN_RPC_ERR_MALFORMED, "that is not a card: it begins FZC1:");
+	snprintf(offered, sizeof offered, "%.*s", (int)read.name_len, read.name);
+	if (!node_name_ok(offered, strlen(offered))) snprintf(offered, sizeof offered, "owner");
+	if ((rc = fzn_rpc_peer_list(c, &held)) != FZN_RPC_OK) return rc;
+	for (size_t i = 0; i < held.count; i++)
+		if (memcmp(held.entries[i].root_pubkey, read.host.owner, 32) == 0 && held.entries[i].state == FZN_RPC_CONTACT_ACTIVE)
+			snprintf(name, FZN_RPC_PEER_NAME_MAX + 1, "%.*s", (int)held.entries[i].name_len, held.entries[i].name);
+	/* A NAME NOBODY HERE HAS, theirs with a number after it where somebody does. */
+	for (unsigned t = 1; !name[0] && t < 100; t++) {
+		char with[8] = "";
+		int taken = 0;
+		if (t > 1) snprintf(with, sizeof with, "-%u", t);
+		char one[FZN_RPC_PEER_NAME_MAX + 1];
+		snprintf(one, sizeof one, "%.*s%s", (int)(FZN_RPC_PEER_NAME_MAX - strlen(with)), offered, with);
+		for (size_t i = 0; i < held.count && !taken; i++)
+			taken = held.entries[i].name_len == strlen(one) && memcmp(held.entries[i].name, one, strlen(one)) == 0
+			        && memcmp(held.entries[i].root_pubkey, read.host.owner, 32) != 0;
+		if (taken) continue;
+		if ((rc = fzn_rpc_peer_request_send(c, (const uint8_t *)card, len, one, strlen(one), NULL, 0, &sent)) != FZN_RPC_OK) break;
+		snprintf(name, FZN_RPC_PEER_NAME_MAX + 1, "%s", one);
+	}
+	fzn_rpc_peer_list_release(&held);
+	if (!name[0]) return rc != FZN_RPC_OK ? rc : fail(c, FZN_RPC_ERR_PEER_EXISTS, "a hundred here have that name");
+	memcpy(who, "fuzznet:", 8);
+	fzn_hex_encode(read.host.owner, 32, who + 8);
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_peer_request_approve(fzn_rpc_t *c, const uint8_t requester_host_pubkey[32],
                                   const char *name, size_t name_len,
                                   fzn_rpc_peer_request_approve_resp_t *out) {

@@ -93645,3 +93645,25 @@ free, so beside others one in some hundred began with a daemon that could not bi
 take it by `free_slot` now.
 
 **Tests:** `notes_test`, `live_many_notes`. Sabotage: two entries.
+
+## 1878. Whose a new machine is, by their card, 2026-12-17 {#owner-by-card}
+
+Status:  settled 2026-12-17
+Decides: owner-by-card
+
+Sec 1862's second step from its easy end. A machine's own estate beside its person's runs
+today (sec 1854), but to say whose a new machine is took three acts at it, and a person it
+knew as a contact already. Now *Let in* takes a contact card, typed, pasted or scanned into
+the box: the person is a contact of the machine from then on, by the name the card offers or
+one like it that is free, and a rule or a login lets them in **at once**, as themselves, from
+every device of theirs and with no password -- before they have answered the machine's own
+request to be a contact of theirs. The machine holds none of their notes or messages, and its
+root reads none.
+
+`fzn_rpc_contact_by_card`, `rule-add --card FZC1:... --value manage`, and both boxes of
+`visitors_view`. A card is no secret: it says who, and lets its bearer in nowhere.
+
+**Left of step 2:** a second machine into the first's estate in the same act; and the taking
+apart of an estate that holds both today, whose last act deletes.
+
+**Tests:** `rules_view_test`, `tool/live_rules.py` f. Sabotage: one entry.

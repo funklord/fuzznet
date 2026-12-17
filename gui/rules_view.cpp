@@ -46,7 +46,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_end->setEnabled(false);
 	m_who = new QLineEdit(this);
 	m_who->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
-	m_who->setPlaceholderText(tr("a contact, or a name to log in by"));
+	m_who->setPlaceholderText(tr("a contact, their card, or a name to log in by"));
 	m_who->setAccessibleName(tr("Who to let in on your machines"));
 	m_level = new fzn_combo_box(this);
 	m_level->setAccessibleName(tr("What they may do"));
@@ -237,7 +237,7 @@ int fzn_rules_view::count() const { return m_rules->count(); }
 
 bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 seconds)
 {
-	const QString who = name.trimmed();
+	QString who = name.trimmed();
 	const bool ours = !m_subjects.isEmpty() && m_what->currentIndex() == 0;
 	QString principal = m_names.key(who);
 	fzn_rpc_visit_rule_t r;
@@ -252,6 +252,16 @@ bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 se
 	if (who.isEmpty()) {
 		m_status->setText(tr("Say who: a contact, or a name they log in by."));
 		return false;
+	}
+	/* BY THEIR CARD, sec 1878: whose machine a new one is. */
+	if (who.startsWith(QLatin1String("FZC1:"))) {
+		const QByteArray card = who.simplified().remove(QLatin1Char(' ')).toUtf8();
+		char by[FZN_RPC_CARD_WHO_MAX + 1], called[FZN_RPC_PEER_NAME_MAX + 1];
+
+		if (fzn_rpc_contact_by_card(&m_rpc->c, card.constData(), (size_t)card.size(), by, called) != FZN_RPC_OK)
+			return fail();
+		principal = QString::fromLatin1(by);
+		who = QString::fromUtf8(called);
 	}
 	if (principal.isEmpty())
 		principal = who.contains(QLatin1Char(':')) ? who : QStringLiteral("login:") + who;

@@ -324,8 +324,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
 	      out);
-	fputs("  rule-add --name WHO --value look|use|manage [--key SUBJECT] [--host MACHINE]\n"
-	      "           [--seconds N]       (the same for all your machines at once, or for one\n"
+	fputs("  rule-add --name WHO | --card FZC1:...  --value look|use|manage [--key SUBJECT]\n"
+	      "           [--host MACHINE] [--seconds N]\n"
+	      "                 (by their card, somebody who is no contact yet: whose a new\n"
+	      "                 machine is. They come in as themselves with no password.\n"
+	      "                 The same for all your machines at once, or for one\n"
 	      "                 of them: who may look at, use or manage everything or one\n"
 	      "                 subject there. It adds to what visitor-let gave at each)\n"
 	      "  rule-list | rule-remove --id ID\n"
@@ -6542,13 +6545,12 @@ static int do_rule_add(const cli_opts_t *o) {
 	fzn_rpc_let_t told;
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], code[FZN_RPC_VISIT_CODE_MAX + 1], id[9];
 	uint64_t seconds = 0;
-	if (!login_who(o, who, sizeof who)) return 1;
+	if (!o->card && !login_who(o, who, sizeof who)) return 1;
 	memset(&r, 0, sizeof r);
-	snprintf(r.who, sizeof r.who, "%s", who);
 	for (int i = 1; o->value && i < 4; i++)
 		if (!strcmp(o->value, LEVELS[i])) r.level = i;
 	if (!r.level || (o->key && strlen(o->key) >= sizeof r.what) || (o->seconds && (!u64_arg(o->seconds, &seconds) || !seconds))) {
-		say("rule-add takes --name WHO --value look|use|manage [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
+		say("rule-add takes --name WHO or --card FZC1:..., --value look|use|manage [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
 		return 1;
 	}
 	if (o->key) snprintf(r.what, sizeof r.what, "%s", o->key);
@@ -6574,6 +6576,14 @@ static int do_rule_add(const cli_opts_t *o) {
 		snprintf(r.machines[0], sizeof r.machines[0], "%s", m.found);
 		r.machine_count = 1;
 	}
+	/* BY THEIR CARD, once all else is known to be right, as it makes them a contact. */
+	if (o->card) {
+		char name[FZN_RPC_PEER_NAME_MAX + 1];
+		const int rc = fzn_rpc_contact_by_card(&g_call, o->card, strlen(o->card), who, name);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("contact\t%s\n", name);
+	}
+	snprintf(r.who, sizeof r.who, "%s", who);
 	memset(&told, 0, sizeof told);
 	int rc = fzn_rpc_visit_rule_everywhere(&g_call, &r, id, &told);
 	if (rc != FZN_RPC_OK) rc = call_failed(rc);

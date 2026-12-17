@@ -1339,6 +1339,14 @@ int fzn_rpc_preset_choose(fzn_rpc_t *c, const char *name, size_t name_len);
  */
 int fzn_rpc_node_card_read(const char *text, size_t text_len, char *name, size_t name_cap,
                        char *address, size_t address_cap);
+/* SOMEBODY BY THEIR CARD, sec 1878, `FZC1:...`: a contact here from now on, by the name the
+ * card offers or one like it that is free, and asked to have this host as theirs; one who is
+ * a contact already stays as they are. `who` is then how they log in, as themselves: a rule
+ * or a login for it lets them in at once, from every device of theirs and with no password.
+ * The way to say at a new machine whose it is. */
+#define FZN_RPC_CARD_WHO_MAX 72
+int fzn_rpc_contact_by_card(fzn_rpc_t *c, const char *card, size_t len, char who[FZN_RPC_CARD_WHO_MAX + 1],
+                            char name[FZN_RPC_PEER_NAME_MAX + 1]);
 int fzn_rpc_peer_request_send(fzn_rpc_t *c, const uint8_t *card_blob, size_t card_blob_len,
                                const char *local_name, size_t local_name_len,
                                const char *proposed_display_name,

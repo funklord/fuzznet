@@ -9824,6 +9824,13 @@ SABOTAGES = [
 		"a peer that lost a text is never offered it again; notes_test -- sec 1877",
 	),
 	(
+		"card-name-of-another",
+		"local/rpc.c",
+		"\t\t\t        && memcmp(held.entries[i].root_pubkey, read.host.owner, 32) != 0;\n\t\tif (taken) continue;\n",
+		"\t\t\t        && memcmp(held.entries[i].root_pubkey, read.host.owner, 32) != 0;\n",
+		"two people's cards of one name, and the second is refused; by hand only -- sec 1878",
+	),
+	(
 		"load-watch-for-ever",
 		"node/load_watch.c",
 		"\t\tif (now_ms >= r->until_ms) {\n",

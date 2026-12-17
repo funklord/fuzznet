@@ -491,6 +491,22 @@ bool fzn_visitors_view::let_in(const QString &name)
 		m_status->setText(tr("Say who: a name they log in by."));
 		return false;
 	}
+	/* BY THEIR CARD, sec 1878: a contact from now on, and let in as one is. */
+	if (who.startsWith(QLatin1String("FZC1:"))) {
+		const QByteArray card = who.simplified().remove(QLatin1Char(' ')).toUtf8();
+		char by[FZN_RPC_CARD_WHO_MAX + 1], called[FZN_RPC_PEER_NAME_MAX + 1];
+
+		if (fzn_rpc_contact_by_card(&m_rpc->c, card.constData(), (size_t)card.size(), by, called) != FZN_RPC_OK)
+			return fail();
+		m_new->clear();
+		if (!refresh())
+			return false;
+		for (int i = 1; i < m_contacts->count(); i++)
+			if (m_contacts->itemData(i).toString() == QLatin1String(by))
+				return let_contact(i - 1);
+		m_status->setText(tr("%1 is let in already.").arg(QString::fromUtf8(called)));
+		return true;
+	}
 	for (size_t i = 0; i < subjects.size(); i++)
 		snprintf(subjects[i].name, sizeof subjects[i].name, "%s", m_subjects.at((int)i).toUtf8().constData());
 	/* ONE WHO HAS A LOGIN HERE keeps what they may: a name typed again is no

@@ -26,7 +26,12 @@ static int checks, failures;
 #define M1 "0123456789abcdef"
 #define M2 "fedcba9876543210"
 
+static const char ADA_CARD[] =
+        "FZC1:AGKABOAB5RTAQKIVKUKS5DNW2F3EPQ3CRYRAE62BBN4G27PMAGNMWCD3ZG6ADBHMMYECSFKVCUXI3NWROZD4GYUOEIBHWQILPBWX33ABTLFQQ66JXRMNXJL334Q7JRLBB7LHXQTYC3G2RVJ2HDHUP4DM4M6WIPHY2L7HIAAAAAAGWCEPJGQ6YTQCYILIFBWOA66"
+        "DZFW5THTYQUVRSTO7LZTLYD4E5NPNVOETSPKNOLOFWNBX2TZYA6ZPAYDWSPPXZQGF2EMLSQ6WIL5WXRHFN3AOBEYTENZOGAXDALRRUYIAAAADMFSGCAAAAAAAAAAAAACHWM4M336JJFCEDWS3PT4PN2YOAIX2T7L6CQAABMHQCITSLJ2T3APVPAVFMCHC2U4VQRUXGL5LCAZLPEUGQI7XZK2B26L7GP64DBYF";
+
 static QStringList held, added;
+static QByteArray contact;
 static QByteArray logins;
 static bool old, refused;
 static int made;
@@ -54,6 +59,10 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 			if (held[i].startsWith(QString::fromUtf8(l.mid(12))))
 				held.removeAt(i);
 		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (l.startsWith("add contact ")) {
+		contact = l.mid(12);
+		return (size_t)snprintf(reply, cap, "ok %064d\n", 9);
 	}
 	if (l == "list contact 0")
 		return (size_t)snprintf(reply, cap, "ok 1 0 cara," CARA "\n");
@@ -107,7 +116,15 @@ int main(int argc, char **argv)
 	      "a program of two names is let by one of them");
 
 	CHECK(v.end(0) && v.count() == 3 && !v.rules().join('|').contains("cara") && v.status().contains("Ended, on every machine: cara"), "a rule ended stays");
-	CHECK(!v.end(9) && !v.let_in("  ", 1) && v.status().startsWith("Say who"), "nobody is let in, or nothing is ended");
+	/* BY THEIR CARD, sec 1878: a contact by the name it offers, and let in as themselves. */
+	v.offer({}, "");
+	CHECK(v.let_in(QString(" ") + ADA_CARD + " ", 3) && contact.startsWith("ada FZC1:") && added.last().startsWith("add rule manage everything all fuzznet:")
+	              && logins.contains("set login config fuzznet:" + added.last().section("fuzznet:", 1).toUtf8()) && v.given().isEmpty()
+	              && v.status().startsWith("ada may come in as themselves"),
+	      "a card does not let its person in");
+	contact.clear();
+	CHECK(!v.let_in("FZC1:AAAA", 3) && contact.isEmpty() && v.status().contains("not a card"), "what is no card lets somebody in");
+	CHECK(!v.end(99) && !v.let_in("  ", 1) && v.status().startsWith("Say who"), "nobody is let in, or nothing is ended");
 	const int before = (int)added.size();
 	refused = true;
 	CHECK(!v.let_in("cara", 1) && v.status().contains("only one in charge") && added.size() == before, "why not is not said");

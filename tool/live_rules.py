@@ -8,6 +8,8 @@
     c  one more, he manages M2 alone: there he does everything, and at M1 no more than before
     d  that one ended, he looks at M2 again and no more, with his visit going on
     e  his login taken away at M1: the rule that was left goes with it, and he is in at neither
+    f  N, a new machine that knows nobody, given his card: he manages it at once, before he has
+       answered it, and a second time changes nothing (sec 1878)
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -26,7 +28,7 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 400.0
-WHO = ("m1", "m2", "f")
+WHO = ("m1", "m2", "f", "n")
 LOOK, CHANGE = "list hostup", "set setting host x/seen 1"
 
 
@@ -41,7 +43,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(29000, 3, 100, 3)
+	base = free_slot(29000, 4, 100, 4)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -103,7 +105,7 @@ def main(argv):
 				if who != "m2":
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
-			for who in ("m1", "f"):
+			for who in ("m1", "f", "n"):
 				does(who, "set setting host net/address 127.0.0.1 " + port[who])
 			code = does("m1", "add invite delegable").split()[1]
 			root = said("m1", "get identity").split()[2]
@@ -162,6 +164,18 @@ def main(argv):
 			if "no rule" not in rules("m1", "rule-list"):
 				raise failed("e: a rule is left for somebody with no login: %r" % rules("m1", "rule-list"))
 			print("livecheck: e: his login gone, the rule is too and he is in at neither")
+
+			card = does("f", "get card funk").split(" ", 1)[1].strip()
+			out = rules("n", "rule-add", "--card", card, "--value", "manage")
+			if "contact\tfunk\n" not in out or "password\t" in out:
+				raise failed("f: the card made %r" % out)
+			until("f: funk does not come in at the machine given his card", lambda: comes("n"), 30.0)
+			if not at("n", CHANGE):
+				raise failed("f: he is in, and manages nothing")
+			until("f: funk was never asked to have it as a contact", lambda: key["n"] in said("f", "list request"))
+			if "contact\tfunk\n" not in rules("n", "rule-add", "--card", card, "--value", "look") or not at("n", CHANGE):
+				raise failed("f: his card a second time is somebody else, or takes from him")
+			print("livecheck: f: a new machine given his card is his to manage at once")
 			print("livecheck: one's machines by one rule: passed")
 			return 0
 		finally:
