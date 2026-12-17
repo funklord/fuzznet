@@ -9217,8 +9217,8 @@ SABOTAGES = [
 	(
 		"visitor-let-new-password",
 		"local/rpc.c",
-		"\t\tif (told->password_state == FZN_RPC_PASSWORD_NONE) {\n",
-		"\t\tif (1) {\n",
+		"\tif (rc != FZN_RPC_OK || told->password_state != FZN_RPC_PASSWORD_NONE) return rc;\n",
+		"\tif (rc != FZN_RPC_OK) return rc;\n",
 		"letting somebody in changes the password their wifi asks for -- sec 1847",
 	),
 	(
@@ -9647,6 +9647,41 @@ SABOTAGES = [
 		"\tif (spare_until && mono_ms() >= spare_until) {\n",
 		"\tif (spare_until && mono_ms() < 1u) {\n",
 		"a spare typed in once signs at that device from then on; by hand only -- sec 1870",
+	),
+	(
+		"rule-past-its-end",
+		"node/rule.c",
+		"(rule->until_s && now_s >= rule->until_s)",
+		"(rule->until_s && now_s < 1u)",
+		"somebody let in for a week is let in for good; rule_test -- sec 1871",
+	),
+	(
+		"rule-of-one-is-of-all",
+		"node/rule.c",
+		"(!rule->what[0] || strcmp(rule->what, what) == 0)",
+		"(!rule->what[0] || rule->what[0])",
+		"who may use a lamp manages the machine; rule_test -- sec 1871",
+	),
+	(
+		"rule-any-machine",
+		"node/rule.c",
+		"\treturn rule->machine_count == 0u;\n",
+		"\treturn 1;\n",
+		"a rule for one machine holds on every one; rule_test -- sec 1871",
+	),
+	(
+		"rule-use-is-change",
+		"node/daemon.c",
+		"\tif (level == FZN_RULE_MANAGE\n",
+		"\tif (level >= FZN_RULE_USE\n",
+		"who may use what is there may set it up; by hand only -- sec 1871",
+	),
+	(
+		"rule-outlives-login",
+		"node/daemon.c",
+		"\treturn why ? why : rules_dropped(principal);\n",
+		"\treturn why;\n",
+		"the same name let in again has every rule of the last one; live_rules only -- sec 1871",
 	),
 	(
 		"load-watch-for-ever",

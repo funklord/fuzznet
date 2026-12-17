@@ -91,6 +91,56 @@ static void on(fzn_rpc_t *c, struct script *s)
 
 static fzn_rpc_t c;
 
+/* THE ESTATE'S RULES, sec 1871, over two pages; one made as it is asked; and a spare's
+ * text given with no space in it. */
+struct rules_read {
+	fzn_rpc_visit_rule_t rows[4];
+	size_t n;
+};
+
+static void rule_read(void *ctx, const fzn_rpc_visit_rule_t *r)
+{
+	struct rules_read *all = ctx;
+
+	if (all->n < 4u)
+		all->rows[all->n++] = *r;
+}
+
+static void test_the_estates_rules(void)
+{
+	struct script s = { { "ok 0 1 1 01234567,manage,everything,all,0,login:al%20ice",
+		              "ok 1 1 0 89abcdef,use,object,0123456789abcdef+fedcba9876543210,1796774400,fuzznet:" ID_A },
+		            0, 2, 0, { { 0 } } };
+	struct script bad = { { "ok 0 1 0 01234567,rule,everything,all,0,login:a" }, 0, 1, 0, { { 0 } } };
+	struct script cut = { { "ok 0 1 0 01234567,look,object,0123456789abcde,0,login:a" }, 0, 1, 0, { { 0 } } };
+	struct script make = { { "ok 89abcdef" }, 0, 1, 0, { { 0 } } };
+	struct script spare = { { "ok " ID_A " 600" }, 0, 1, 0, { { 0 } } };
+	static struct rules_read all;
+	char id[9];
+	uint64_t seconds = 0;
+
+	on(&c, &s);
+	CHECK(fzn_rpc_visit_rules(&c, rule_read, &all) == FZN_RPC_OK && all.n == 2u && strcmp(s.asked[1], "list rule 1") == 0,
+	      "the rules were not read to the last page");
+	CHECK(all.rows[0].level == FZN_RPC_RULE_MANAGE && !all.rows[0].what[0] && !all.rows[0].machine_count
+	              && strcmp(all.rows[0].who, "login:al ice") == 0 && all.rows[1].level == FZN_RPC_RULE_USE
+	              && strcmp(all.rows[1].what, "object") == 0 && all.rows[1].machine_count == 2u
+	              && strcmp(all.rows[1].machines[1], "fedcba9876543210") == 0 && all.rows[1].until_s == 1796774400u,
+	      "a rule was read for something else");
+	on(&c, &bad);
+	CHECK(fzn_rpc_visit_rules(&c, rule_read, &all) != FZN_RPC_OK, "a level nobody knows was read");
+	on(&c, &cut);
+	CHECK(fzn_rpc_visit_rules(&c, rule_read, &all) != FZN_RPC_OK, "a machine cut short was read");
+	on(&c, &make);
+	CHECK(fzn_rpc_visit_rule_add(&c, &all.rows[1], id) == FZN_RPC_OK && strcmp(id, "89abcdef") == 0
+	              && strcmp(make.asked[0], "add rule use object 0123456789abcdef,fedcba9876543210 until=1796774400 fuzznet:" ID_A) == 0,
+	      "a rule was not asked for as it is");
+	on(&c, &spare);
+	CHECK(fzn_rpc_spare_use(&c, "FZS1:AB CD\nEF", 13, &seconds) == FZN_RPC_OK && seconds == 600u
+	              && strcmp(spare.asked[0], "put spare FZS1:ABCDEF") == 0,
+	      "a spare typed with spaces was not asked for whole");
+}
+
 /* `list tasks [all] INDEX`, fuzznet secs 1642, 1669: DUE,DONE,ID,DEPTH,TITLE,
  * `-` for no due day. */
 static void test_the_tasks_are_read(void)
@@ -3612,6 +3662,7 @@ int main(void)
 	test_procedure_in_binary();
 	test_a_node_that_reads_no_binary_is_asked_in_text();
 	test_the_agenda_is_read_across_pages();
+	test_the_estates_rules();
 	test_the_tasks_are_read();
 	test_a_mails_parts_are_read();
 	test_a_notes_versions_are_read();

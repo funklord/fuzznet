@@ -852,6 +852,7 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
@@ -1019,6 +1020,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `add spare`, `list spare`, `put spare`, sec 1870. */
 	if (!n)
 		n = spare_local(origin, request, reply, reply_cap);
+	/* `add rule`, `list rule`, `remove rule`, sec 1871. */
+	if (!n)
+		n = rule_local(origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -32074,6 +32078,189 @@ static int door_ready(void)
 	return ok || door_drawn();
 }
 
+#include "rule.h"
+/* ---- the estate's rules, sec 1871 ---- */
+
+/* THE RULES THAT REACH THIS MACHINE, read out of the settings once a second and not for
+ * each datagram at the door, as a stranger decides how many of those there are. */
+static struct {
+	fzn_rule_t *rows;
+	size_t n, cap;
+	uint64_t read_ms;
+	int short_of; /* memory, so some are missing: said once */
+} rules_here;
+
+static void rule_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	const char *machine = ctx;
+	fzn_rule_t rule;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	    || memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) != 0 || fzn_rule_read(s->value, s->value_len, &rule)
+	    || !fzn_rule_here(&rule, machine, wall_clock()))
+		return;
+	if (rules_here.n == rules_here.cap) {
+		const size_t cap = rules_here.cap ? 2u * rules_here.cap : 8u;
+		fzn_rule_t *more = realloc(rules_here.rows, cap * sizeof(*more));
+
+		if (!more) {
+			if (!rules_here.short_of)
+				say(FZN_ENTRY_ERROR, "node/visit", "no memory for the estate's rules past %zu: the rest let nobody in here",
+				    rules_here.n);
+			rules_here.short_of = 1;
+			return;
+		}
+		rules_here.rows = more;
+		rules_here.cap = cap;
+	}
+	rules_here.rows[rules_here.n++] = rule;
+}
+
+static void rules_read(void)
+{
+	const uint64_t now = mono_ms();
+	char machine[MACHINE_LEN + 1u];
+	int placed;
+
+	if (rules_here.read_ms && now < rules_here.read_ms + 1000u)
+		return;
+	placed = routing_self && machine_of(routing_self, (uint8_t *)machine);
+	machine[MACHINE_LEN] = '\0';
+	rules_here.n = 0;
+	rules_here.read_ms = now ? now : 1u;
+	(void)fzn_node_settings_each(&node_settings, rule_kept, placed ? machine : NULL);
+}
+
+/* THE MOST the estate's rules give `who` here of `what`, "" for everything; with `who`
+ * NULL, the most they give anybody. */
+static fzn_rule_level_t rules_give(const char *who, const char *what)
+{
+	fzn_rule_level_t most = FZN_RULE_NOTHING;
+	size_t i;
+
+	rules_read();
+	for (i = 0; i < rules_here.n; i++) {
+		const fzn_rule_level_t gives = who ? fzn_rule_gives(&rules_here.rows[i], who, what) : rules_here.rows[i].level;
+
+		if (gives > most)
+			most = gives;
+	}
+	return most;
+}
+
+/* ALL THIS HOST'S OWN USER MAY: by this machine's word or the estate's. */
+static int visit_is_admin(const char *principal)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+
+	return (visit_setting(FZN_VISIT_ADMIN_KEY, value, &len) && fzn_node_visit_admin_is(value, len, principal))
+	       || rules_give(principal, "") == FZN_RULE_MANAGE;
+}
+
+/* `list rule [FROM]`: the estate's, wherever they hold, ten at the most an answer:
+ * `ok FROM SHOWN MORE ID,LEVEL,WHAT,WHERE,UNTIL,WHO ...`, WHERE's machines apart by `+` and
+ * UNTIL 0 for no end. `add rule LINE`, a rule as node/rule.h writes it: `ok ID`, its name
+ * drawn here. `remove rule ID`. Written as any estate setting is, so by who may. */
+struct rules_listed {
+	char *out;
+	size_t cap, n, from, met, shown;
+	int more;
+};
+
+static void rule_listed(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct rules_listed *l = ctx;
+	char where[FZN_RULE_MACHINES_MAX * (FZN_RULE_MACHINE_LEN + 1u)] = "all", who[3u * FZN_AUTH_PRINCIPAL_MAX + 1u];
+	size_t i, w = 0, e = 0;
+	fzn_rule_t rule;
+	int n;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	    || memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) != 0 || fzn_rule_read(s->value, s->value_len, &rule)
+	    || l->met++ < l->from)
+		return;
+	if (l->shown == 10u) {
+		l->more = 1;
+		return;
+	}
+	for (i = 0; i < rule.machine_count; i++)
+		w += (size_t)snprintf(where + w, sizeof(where) - w, "%s%s", i ? "+" : "", rule.machines[i]);
+	(void)fzn_escape((const uint8_t *)rule.who, strlen(rule.who), who, sizeof(who) - 1u, &e);
+	who[e] = '\0';
+	n = snprintf(l->out + l->n, l->cap - l->n, " %.*s,%s,%s,%s,%llu,%s", (int)FZN_RULE_ID_LEN,
+	             (const char *)s->key + sizeof(FZN_RULE_KEY_PREFIX) - 1u, fzn_rule_level_word(rule.level),
+	             rule.what[0] ? rule.what : "everything", where, (unsigned long long)rule.until_s, who);
+	if (n < 0 || (size_t)n >= l->cap - l->n) {
+		l->more = 1;
+		return;
+	}
+	l->n += (size_t)n;
+	l->shown++;
+}
+
+static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	char key[sizeof(FZN_RULE_KEY_PREFIX) + FZN_RULE_ID_LEN], detail[10u * (FZN_RULE_ID_LEN + 64u + FZN_SETTING_VALUE_MAX)];
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, i;
+	fzn_node_settings_err_t err;
+	uint8_t drawn[FZN_RULE_ID_LEN / 2u];
+	fzn_rule_t rule;
+	const char *why;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "rule", 4u) != 0
+	    || (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE))
+		return 0;
+	if (left && *at == ' ') {
+		at++;
+		left--;
+	}
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied the estate's rules are its own user's\n");
+	if (!contact_rng_ops || !routing_self)
+		return (size_t)snprintf(reply, cap, "error this node keeps no estate\n");
+	if (request->parsed == FZN_VERB_LIST) {
+		struct rules_listed l = { detail, sizeof(detail), 0, 0, 0, 0, 0 };
+
+		for (i = 0; i < left; i++) {
+			if (at[i] < '0' || at[i] > '9' || l.from > 1000000u)
+				return (size_t)snprintf(reply, cap, "malformed list rule [FROM]\n");
+			l.from = l.from * 10u + (size_t)(at[i] - '0');
+		}
+		if (fzn_node_settings_each(&node_settings, rule_listed, &l) != FZN_NODE_SETTINGS_OK)
+			return (size_t)snprintf(reply, cap, "error the estate's settings could not be read\n");
+		return (size_t)snprintf(reply, cap, "ok %zu %zu %d%.*s\n", l.from, l.shown, l.more, (int)l.n, detail);
+	}
+	memcpy(key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+	if (request->parsed == FZN_VERB_REMOVE) {
+		for (i = 0; i < left && i < FZN_RULE_ID_LEN && ((at[i] >= '0' && at[i] <= '9') || (at[i] >= 'a' && at[i] <= 'f')); i++)
+			key[sizeof(FZN_RULE_KEY_PREFIX) - 1u + i] = (char)at[i];
+		if (i != left || i != FZN_RULE_ID_LEN)
+			return (size_t)snprintf(reply, cap, "malformed remove rule ID\n");
+	} else {
+		if ((why = fzn_rule_read(at, left, &rule)) != NULL)
+			return (size_t)snprintf(reply, cap, "malformed %s\n", why);
+		if (!contact_rng_ops->fill(contact_rng_ops->ctx, drawn, sizeof(drawn)))
+			return (size_t)snprintf(reply, cap, "error no randomness to name a rule by\n");
+		hex_of(drawn, sizeof(drawn), key + sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+	}
+	key[sizeof(key) - 1u] = '\0';
+	err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)key, sizeof(key) - 1u,
+	                                  request->parsed == FZN_VERB_ADD, request->parsed == FZN_VERB_ADD ? at : NULL,
+	                                  request->parsed == FZN_VERB_ADD ? left : 0u);
+	if (err != FZN_NODE_SETTINGS_OK)
+		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_settings_err_str(err));
+	rules_here.read_ms = 0;
+	journal_pushed = 1;
+	news_round_due = 1;
+	say(FZN_ENTRY_NOTE, "node/visit", "the estate's rule %s %s", key + sizeof(FZN_RULE_KEY_PREFIX) - 1u,
+	    request->parsed == FZN_VERB_ADD ? "made" : "ended");
+	return (size_t)snprintf(reply, cap, "ok %s\n", key + sizeof(FZN_RULE_KEY_PREFIX) - 1u);
+}
+
 /* WHOSE LOGINS MAY VISIT HERE: 1 with the audience, or 0 and "" where no door
  * is open -- and then nobody who was in stays. */
 static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u])
@@ -32083,7 +32270,13 @@ static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u])
 	size_t len = 0;
 
 	audience[0] = '\0';
-	if (!node_auth.get || !visit_setting("visit/audience", value, &len)
+	/* THIS MACHINE'S OWN WORD, or, where it has none, open to `config` while a rule of the
+	 * estate's lets anybody do anything here: a rule is all it takes. */
+	if (!visit_setting("visit/audience", value, &len) && rules_give(NULL, NULL) != FZN_RULE_NOTHING) {
+		memcpy(value, "config", 6u);
+		len = 6u;
+	}
+	if (!node_auth.get || !len
 	    || !fzn_node_auth_audience_ok((const char *)value, len) || !visit_ops(&ops))
 		return 0;
 	if (!door_ready())
@@ -32473,6 +32666,7 @@ static int visit_may(fzn_daemon_visiting_t *about, const fzn_request_t *request)
 	char key[sizeof(FZN_PERMIT_AT_KEY_PREFIX) + FZN_PERMIT_SUBJECT_MAX],
 	     mine[sizeof(FZN_VISIT_PERMIT_KEY_PREFIX) + sizeof(key)];
 	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_rule_level_t level;
 	size_t len = 0;
 	unsigned right = 0, rights;
 
@@ -32482,8 +32676,9 @@ static int visit_may(fzn_daemon_visiting_t *about, const fzn_request_t *request)
 	    && (!request->arg || !fzn_node_permit_key(request->parsed, request->arg, request->arg_len, key, sizeof(key), &right)
 	        || strncmp(key, FZN_PERMIT_KEY_PREFIX, sizeof(FZN_PERMIT_KEY_PREFIX) - 1u) != 0))
 		return 0;
-	if (visit_setting(FZN_VISIT_ADMIN_KEY, value, &len) && fzn_node_visit_admin_is(value, len, about->principal)) {
+	if (visit_is_admin(about->principal)) {
 		about->admin = about->may_read = about->may_change = 1;
+		about->level = FZN_RULE_MANAGE;
 		return 1;
 	}
 	if (!request->arg
@@ -32494,11 +32689,20 @@ static int visit_may(fzn_daemon_visiting_t *about, const fzn_request_t *request)
 	if (request->parsed != FZN_VERB_RRPC && !visit_subject_ok(request) && !visit_welcome_local)
 		return 0;
 	(void)snprintf(mine, sizeof(mine), FZN_VISIT_PERMIT_KEY_PREFIX "%s", key + sizeof(FZN_PERMIT_KEY_PREFIX) - 1u);
-	if (!visit_setting(mine, value, &len))
-		return 0;
 	if (login_opens_door(request))
 		return 0;
-	rights = fzn_node_visit_permit_rights(value, len, about->principal);
+	rights = visit_setting(mine, value, &len) ? fzn_node_visit_permit_rights(value, len, about->principal) : 0u;
+	about->level = (rights & FZN_PERMIT_CHANGE) ? FZN_RULE_MANAGE : rights ? FZN_RULE_LOOK : FZN_RULE_NOTHING;
+	/* AND BY THE ESTATE'S RULES. To use is to change nothing but what is there to be
+	 * switched, of fuzznet's own; a program is told the level and knows its own. */
+	level = rules_give(about->principal, key + sizeof(FZN_PERMIT_KEY_PREFIX) - 1u);
+	if (level >= FZN_RULE_LOOK)
+		rights |= FZN_PERMIT_READ | FZN_PERMIT_RRPC;
+	if (level == FZN_RULE_MANAGE
+	    || (level == FZN_RULE_USE && request->parsed != FZN_VERB_RRPC && !strcmp(key + sizeof(FZN_PERMIT_KEY_PREFIX) - 1u, "object")))
+		rights |= FZN_PERMIT_CHANGE;
+	if ((int)level > about->level)
+		about->level = (int)level;
 	about->may_read = (rights & FZN_PERMIT_READ) != 0u;
 	about->may_change = (rights & FZN_PERMIT_CHANGE) != 0u;
 	return (rights & right) != 0u;
@@ -32600,10 +32804,9 @@ static void visit_line(void *ctx, const uint8_t *datagram, size_t len, const fzn
 	/* WHO THEY ARE HERE, which any of them may ask: what a window shows where
 	 * one granted a single subject may ask for no identity. */
 	if (n == sizeof(WHO) - 1u && !memcmp(line, WHO, n)) {
-		uint8_t value[FZN_SETTING_VALUE_MAX];
 		char word[3u * FZN_AUTH_PRINCIPAL_MAX + 1u];
-		size_t len_v = 0, e = 0;
-		const int all = visit_setting(FZN_VISIT_ADMIN_KEY, value, &len_v) && fzn_node_visit_admin_is(value, len_v, name);
+		size_t e = 0;
+		const int all = visit_is_admin(name);
 
 		(void)fzn_escape((const uint8_t *)name, strlen(name), word, sizeof(word) - 1u, &e);
 		word[e] = '\0';
@@ -33279,6 +33482,61 @@ static void visit_rights_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank
 	of->keys[of->n++][s->key_len] = '\0';
 }
 
+/* THE ESTATE'S RULES for `principal`, every one, on whichever machine: NULL, or why one
+ * stays. Where one does the login does too. */
+struct rules_of {
+	const char *principal;
+	char (*keys)[FZN_SETTING_KEY_MAX + 1u];
+	size_t n, cap;
+	int failed;
+};
+
+static void rules_of_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct rules_of *of = ctx;
+	fzn_rule_t rule;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	    || memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) != 0 || fzn_rule_read(s->value, s->value_len, &rule)
+	    || strcmp(rule.who, of->principal) != 0)
+		return;
+	if (of->n == of->cap) {
+		const size_t cap = of->cap ? of->cap * 2u : 8u;
+		char (*more)[FZN_SETTING_KEY_MAX + 1u] = realloc(of->keys, cap * sizeof(*more));
+
+		if (!more) {
+			of->failed = 1;
+			return;
+		}
+		of->keys = more;
+		of->cap = cap;
+	}
+	memcpy(of->keys[of->n], s->key, s->key_len);
+	of->keys[of->n++][s->key_len] = '\0';
+}
+
+static const char *rules_dropped(const char *principal)
+{
+	struct rules_of of = { principal, NULL, 0, 0, 0 };
+	const char *why = NULL;
+	size_t i;
+
+	if (fzn_node_settings_each(&node_settings, rules_of_one, &of) != FZN_NODE_SETTINGS_OK || of.failed)
+		why = "the estate's rules could not be read";
+	for (i = 0; !why && i < of.n; i++) {
+		const fzn_node_settings_err_t err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
+		                                                                (const uint8_t *)of.keys[i], strlen(of.keys[i]), 0, NULL, 0u);
+
+		if (err != FZN_NODE_SETTINGS_OK)
+			why = fzn_node_settings_err_str(err);
+		else
+			say(FZN_ENTRY_NOTE, "node/visit", "%s: the estate's rule %s ended with their login", principal, of.keys[i]);
+	}
+	free(of.keys);
+	return why;
+}
+
 static const char *visit_right_dropped(const char *key, int admins, const char *principal)
 {
 	uint8_t value[FZN_SETTING_VALUE_MAX];
@@ -33320,7 +33578,7 @@ static const char *auth_leaving(void *ctx, const char *audience, const char *pri
 	for (i = 0; !why && i < of.n; i++)
 		why = visit_right_dropped(of.keys[i], 0, principal);
 	free(of.keys);
-	return why;
+	return why ? why : rules_dropped(principal);
 }
 
 /* EACH SUBJECT GRANTED to `principal` at this host, its name written on. */

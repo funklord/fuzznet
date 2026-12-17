@@ -321,6 +321,12 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
 	      out);
+	fputs("  rule-add --name WHO --value look|use|manage [--key SUBJECT] [--host MACHINE]\n"
+	      "           [--seconds N]       (the same for all your machines at once, or for one\n"
+	      "                 of them: who may look at, use or manage everything or one\n"
+	      "                 subject there. It adds to what visitor-let gave at each)\n"
+	      "  rule-list | rule-remove --id ID\n",
+	      out);
 	fputs("  visitor-let --name WHO [--value look|change|all]  (somebody who is not one of\n"
 	      "                 yours may log in here, to look at what the programs here\n"
 	      "                 configure, change it, or do everything; prints the code,\n"
@@ -6468,6 +6474,108 @@ static int do_visitor_let(const cli_opts_t *o) {
 	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
 }
 
+/* THE ESTATE'S RULES, sec 1871. Machines by the name or key of any host on one. */
+static fzn_rpc_machine_t g_machines[4096];
+static size_t g_machine_n;
+
+struct machine_named {
+	const char *want;	/* a host's name or the start of its key */
+	char found[17];
+	int twice;
+};
+
+static void machine_taken(struct machine_named *m, const char *machine) {
+	m->twice |= m->found[0] && strcmp(m->found, machine) != 0;
+	memcpy(m->found, machine, sizeof m->found);
+}
+
+static void machine_by(void *ctx, const fzn_rpc_sibling_entry_t *s) {
+	struct machine_named *m = ctx;
+	if (s->name_len && !strcmp(s->name, m->want))
+		for (size_t i = 0; i < g_machine_n; i++)
+			if (memcmp(g_machines[i].host, s->host_pubkey, 32) == 0) machine_taken(m, g_machines[i].machine);
+}
+
+static int do_rule_add(const cli_opts_t *o) {
+	static const char *const LEVELS[] = {"", "look", "use", "manage"};
+	fzn_rpc_visit_rule_t r;
+	fzn_rpc_let_t told;
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], code[FZN_RPC_VISIT_CODE_MAX + 1], id[9];
+	uint64_t seconds = 0;
+	if (!login_who(o, who, sizeof who)) return 1;
+	memset(&r, 0, sizeof r);
+	snprintf(r.who, sizeof r.who, "%s", who);
+	for (int i = 1; o->value && i < 4; i++)
+		if (!strcmp(o->value, LEVELS[i])) r.level = i;
+	if (!r.level || (o->key && strlen(o->key) >= sizeof r.what) || (o->seconds && (!u64_arg(o->seconds, &seconds) || !seconds))) {
+		say("rule-add takes --name WHO --value look|use|manage [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
+		return 1;
+	}
+	if (o->key) snprintf(r.what, sizeof r.what, "%s", o->key);
+	if (seconds) r.until_s = (uint64_t)time(NULL) + seconds;
+	if (o->host) {
+		struct machine_named m;
+		memset(&m, 0, sizeof m);
+		m.want = o->host;
+		int rc = fzn_rpc_machines(&g_call, g_machines, sizeof g_machines / sizeof g_machines[0], &g_machine_n);
+		if (rc == FZN_RPC_OK) rc = fzn_rpc_siblings_each(&g_call, machine_by, &m);
+		/* THIS ONE TOO, by its key or its machine's own digits, as no list of the
+		 * others names it. */
+		for (size_t i = 0; strlen(o->host) >= 8 && i < g_machine_n; i++) {
+			char key[65];
+			fzn_hex_encode(g_machines[i].host, 32, key);
+			if (!strncmp(key, o->host, strlen(o->host)) || !strcmp(g_machines[i].machine, o->host)) machine_taken(&m, g_machines[i].machine);
+		}
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!m.found[0] || m.twice) {
+			say(m.twice ? "more than one machine is called %s: give a host's key\n" : "no machine of yours is called %s, or it has not said which it is yet\n", o->host);
+			return 1;
+		}
+		snprintf(r.machines[0], sizeof r.machines[0], "%s", m.found);
+		r.machine_count = 1;
+	}
+	memset(&told, 0, sizeof told);
+	int rc = fzn_rpc_visit_rule_everywhere(&g_call, &r, id, &told);
+	if (rc != FZN_RPC_OK) rc = call_failed(rc);
+	else printf("rule\t%s\n", id);
+	if (told.password[0]) printf("password\t%s\n", told.password);
+	memset(told.password, 0, sizeof told.password);
+	if (rc == 0 && fzn_rpc_visit_code(&g_call, code, sizeof code) == FZN_RPC_OK)
+		say("each machine it reaches gives its own code, by visit-code there; this one's is %s\n", code);
+	return rc;
+}
+
+static void rule_line(void *ctx, const fzn_rpc_visit_rule_t *r) {
+	static const char *const LEVELS[] = {"?", "look at", "use", "manage"};
+	char who[2 * sizeof r->who];
+	(*(size_t *)ctx)++;
+	fzn_rpc_tty_escape(r->who, strlen(r->who), who, sizeof who);
+	printf("%s\t%s may %s %s on ", r->id, who, LEVELS[r->level], r->what[0] ? r->what : "everything");
+	if (!r->machine_count) printf("every machine");
+	for (size_t i = 0; i < r->machine_count; i++) printf("%s%s", i ? ", " : "", r->machines[i]);
+	if (r->until_s) printf(" until %llu", (unsigned long long)r->until_s);
+	printf("\n");
+}
+
+static int do_rule_list(void) {
+	size_t n = 0;
+	const int rc = fzn_rpc_visit_rules(&g_call, rule_line, &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!n) printf("no rule: what people may do is said at each machine\n");
+	return 0;
+}
+
+static int do_rule_remove(const cli_opts_t *o) {
+	if (!o->id || strlen(o->id) != 8) {
+		say("rule-remove requires --id, as rule-list prints it\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_visit_rule_remove(&g_call, o->id);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("ended on every machine\n");
+	return 0;
+}
+
 static int do_visitor_forbid(const cli_opts_t *o) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
 	fzn_rpc_door_subject_t subjects[SUBJECTS_MAX];
@@ -6788,6 +6896,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "visit-leave") == 0) return do_visit_leave(o);
 	if (strcmp(cmd, "visit-address") == 0) return do_visit_address(o);
 	if (strcmp(cmd, "visitor-let") == 0) return do_visitor_let(o);
+	if (strcmp(cmd, "rule-add") == 0) return do_rule_add(o);
+	if (strcmp(cmd, "rule-list") == 0) return do_rule_list();
+	if (strcmp(cmd, "rule-remove") == 0) return do_rule_remove(o);
 	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
 	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();
 	if (strcmp(cmd, "visited-name") == 0) return do_visited_name(o);

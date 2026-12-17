@@ -93413,3 +93413,42 @@ records of any more; a new device would have to learn them from a contact. The b
 
 **Tests:** `spare_test`, `trusted_test`, `hosts_view_test`, `live_stolen` e. Sabotage: four
 entries.
+
+## 1871. What somebody may do, said once for every machine, 2026-12-17 {#estate-rules}
+
+Status:  settled 2026-12-17
+Decides: estate-rules
+
+Sec 1854's first step towards machines as an estate of their own, and the beginning of sec
+1862's third: letting a person in was said at each machine, four acts more for every one. Now
+one line of the estate's says it, by sec 1858's ladder (`node/rule.h`):
+
+    manage everything all login:alice
+    look hostup 0123456789abcdef until=1796774400 fuzznet:KEY
+
+- **A setting of the estate's**, `visit/rule/ID`, so it travels, is written by who may write
+  one, and stays when whoever wrote it goes. `rule-add`, `rule-list`, `rule-remove`;
+  `fzn_rpc_visit_rules` and its kin. A machine is named by its `host/machine`.
+- **A machine a rule reaches opens its door** to the logins for `config`, with nothing set at
+  it; one whose own `visit/audience` is set keeps that.
+- **Rules only add**, to each other and to what a machine's own settings give, and the most
+  holds. So whoever asks why is shown one line.
+- **The three levels**: to look is to read, and to call a procedure that is told they may
+  read. To manage everything is `visit/admin`. **To use** changes only a named object among
+  fuzznet's own subjects; a program is told the level, `fzn_daemon_visiting()->level`, and
+  one that reads `may_change` alone lets them look: not knowing the word costs a visitor
+  something and the machine nothing.
+- **A login taken away takes its rules**, as it takes a machine's grants (sec 1865), and
+  stays where one of them could not be ended.
+- **Read once a second and not for each datagram** at the door, of which a stranger decides
+  how many there are.
+
+**Nothing changes for an estate with no rule.**
+
+**Left:** people and machines in groups; `all machines` and a machine as WHO, which is what
+replaces each machine being admin of all; what a program calls each of its operations, in
+place of a procedure's name; the GUI, where letting somebody in is still for the machine in
+hand; and saying why somebody may.
+
+**Tests:** `rule_test`, `rpc_test`, `tool/live_rules.py`: two machines and a person's own
+device. Sabotage: five entries.

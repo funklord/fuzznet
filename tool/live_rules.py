@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""What somebody may do, said once for all one's machines: `make livecheck`, sec 1871.
+
+    a  M1 and M2, two machines of one estate, neither with a door; funk, a contact, with a
+       device of his own, F. A code of either is none yet
+    b  one rule at M1, funk may look everywhere: both machines open to him, by his key, and
+       at both he looks and changes nothing
+    c  one more, he manages M2 alone: there he does everything, and at M1 no more than before
+    d  that one ended, he looks at M2 again and no more, with his visit going on
+    e  his login taken away at M1: the rule that was left goes with it, and he is in at neither
+
+BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import command, daemon, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 400.0
+WHO = ("m1", "m2", "f")
+LOOK, CHANGE = "list hostup", "set setting host x/seen 1"
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_rules.py PATH_TO_FUZZNETD_WITH_FAULTS PATH_TO_FUZZNET", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	fuzznet = os.path.abspath(argv[2])
+	run.started = []
+	base = free_slot(29000, 3, 100, 3)
+	port = {k: str(base + i) for i, k in enumerate(WHO)}
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in WHO}
+		socks = {k: os.path.join(sock_dir, k) for k in WHO}
+		started = {}
+
+		def said(who, line):
+			return ask(socks[who], line).strip()
+
+		def does(who, line):
+			got = said(who, line)
+			if not got.startswith("ok"):
+				raise failed("%s answered %r to %r" % (who, got[:200], line[:80]))
+			return got
+
+		def until(what, test, within=90.0):
+			end = time.monotonic() + within
+			while True:
+				try:
+					if test():
+						return
+				except (OSError, IndexError):
+					pass
+				if time.monotonic() > end:
+					raise failed(what)
+				time.sleep(0.25)
+
+		def cli(who, *args):
+			r = subprocess.run([fuzznet, *args, "--node-socket", socks[who]], capture_output=True, text=True, timeout=60)
+			return r.returncode, r.stdout + r.stderr
+
+		def rules(who, *args):
+			rc, out = cli(who, *args)
+			if rc:
+				raise failed("%s at %s ended %d: %r" % (args[0], who, rc, out[:300]))
+			return out
+
+		def comes(to):
+			"""Funk at the door of `to`, by his key; again where it is busy."""
+			end = time.monotonic() + 60.0
+			while True:
+				code = said(to, "get visit-code").split()
+				if len(code) < 2 or code[0] != "ok":
+					return False
+				rc, _ = cli("f", "visit", "--code", code[1])
+				if rc != 3 or time.monotonic() > end:
+					return rc == 0
+				time.sleep(1.0)
+
+		def at(to, line):
+			return said("f", "rrpc line at %s %s" % (key[to], line)).startswith("ok ok")
+
+		try:
+			for who in WHO:
+				os.environ["FZN_MACHINE_ID"] = "rules-" + who
+				os.mkdir(dirs[who])
+				if who != "m2":
+					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+			for who in ("m1", "f"):
+				does(who, "set setting host net/address 127.0.0.1 " + port[who])
+			code = does("m1", "add invite delegable").split()[1]
+			root = said("m1", "get identity").split()[2]
+			until("M2 never asked to join", lambda: said("m2", "add join " + code).startswith("ok"), 20.0)
+			until("M2 never joined", lambda: said("m2", "get identity").split()[2] == root)
+			until("M2 took no address", lambda: said("m2", "set setting host net/address 127.0.0.1 " + port["m2"]) == "ok")
+			key = {k: said(k, "get identity").split()[1] for k in WHO}
+			path = os.path.join(scratch, "card")
+			with open(path, "w") as f:
+				f.write(does("m1", "get card home").split(" ", 1)[1])
+			does("f", "add contact home " + path)
+			until("funk's request never reached M1", lambda: key["f"] in said("m1", "list request"))
+			does("m1", "grant request %s funk" % key["f"])
+			until("M2 never knew funk", lambda: key["f"] in said("m2", "list contact"), 150.0)
+			until("M1 never knew which machine M2 is", lambda: said("m1", "list machine").startswith("ok 2 "), 150.0)
+			for m in ("m1", "m2"):
+				if said(m, "get visit-code").startswith("ok"):
+					raise failed("a: %s gives a code with nobody let in" % m)
+			print("livecheck: a: two machines, and a door at neither")
+
+			rules("m1", "rule-add", "--name", "fuzznet:" + key["f"], "--value", "look")
+			for m in ("m1", "m2"):
+				until("b: funk is not let in at %s: %r" % (m, said(m, "list rule")), lambda: comes(m), 60.0)
+				if not at(m, LOOK) or at(m, CHANGE):
+					raise failed("b: at %s funk looks %r and changes %r" % (m, at(m, LOOK), at(m, CHANGE)))
+			print("livecheck: b: one rule, and he looks at both and changes nothing")
+
+			made = rules("m1", "rule-add", "--name", "fuzznet:" + key["f"], "--value", "manage", "--host", key["m2"][:16])
+			name = [w for w in made.split() if len(w) == 8 and all(c in "0123456789abcdef" for c in w)][0]
+			until("c: funk may not manage M2", lambda: at("m2", CHANGE))
+			if at("m1", CHANGE):
+				raise failed("c: a rule for M2 lets him change M1")
+			listed = rules("m2", "rule-list")
+			if listed.count("\n") != 2 or "every machine" not in listed or name not in listed:
+				raise failed("c: M2 lists %r" % listed)
+			print("livecheck: c: a second for one machine, and he manages that one alone")
+
+			rules("m1", "rule-remove", "--id", name)
+			until("d: the rule ended, funk manages M2 still", lambda: not at("m2", CHANGE))
+			if not at("m2", LOOK):
+				raise failed("d: with that rule went what the other gives")
+			print("livecheck: d: that one ended, he looks as before, his visit going on")
+
+			does("m1", "remove login config fuzznet:" + key["f"])
+			for m in ("m1", "m2"):
+				until("e: funk, with no login, may look at %s" % m, lambda: not at(m, LOOK))
+			if "no rule" not in rules("m1", "rule-list"):
+				raise failed("e: a rule is left for somebody with no login: %r" % rules("m1", "rule-list"))
+			print("livecheck: e: his login gone, the rule is too and he is in at neither")
+			print("livecheck: one's machines by one rule: passed")
+			return 0
+		finally:
+			for d in started.values():
+				d.stop()
+
+
+if __name__ == "__main__":
+	try:
+		sys.exit(main(sys.argv))
+	except failed as why:
+		print("livecheck: FAILED -- %s" % why, file=sys.stderr)
+		sys.exit(1)

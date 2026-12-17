@@ -123,7 +123,7 @@ static void test_the_table_is_made_from_the_registry(void)
 		                               "group/member",   "log/level",     "log/scope",
 		                               "library/keep", "library/duplicates", "library/duplicates-by",
 		                               "library/trump", "auth/decide", "auth/method/", "visit/audience", "visit/admin",
-		                               "visit/permit/" };
+		                               "visit/permit/", "visit/rule/" };
 	const fzn_schema_entry_t *own = fzn_node_schema_own();
 	size_t i, k, with_check = 0, untyped = 0;
 

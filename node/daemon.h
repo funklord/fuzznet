@@ -84,6 +84,10 @@ typedef struct fzn_daemon_visiting {
 	int admin;		/* `visit/admin` names them: everything */
 	int may_read;		/* `r` and `w` in `visit/permit/SUBJECT`, SUBJECT the */
 	int may_change;		/* procedure's name or the verb's; both for an admin */
+	/* AND ON ONE LADDER, sec 1871: 1 to look, 2 to use, 3 to manage, the most that any
+	 * rule or setting gives. One who may use and not manage has `may_change` 0: a
+	 * program that asks no more than that lets them look. */
+	int level;
 } fzn_daemon_visiting_t;
 const fzn_daemon_visiting_t *fzn_daemon_visiting(void);
 

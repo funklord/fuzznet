@@ -285,6 +285,27 @@ typedef struct fzn_rpc_let {
 } fzn_rpc_let_t;
 int fzn_rpc_visitor_let(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects, size_t n,
                         fzn_rpc_let_t *told);
+/* A RULE OF THE ESTATE'S, sec 1871: what one person may do on every machine of theirs, or
+ * on those named, said once. It adds to what each machine lets them do by itself and takes
+ * nothing away; a machine a rule reaches opens its door to them. `list` gives each rule to
+ * `each`; `add` makes one and answers its name in `id`, its own `id` not read. A login they
+ * come in by is another thing: `everywhere` makes both, as `visitor_let` does for one
+ * machine, its password too where they have none. */
+#define FZN_RPC_RULE_MACHINES 8
+enum { FZN_RPC_RULE_LOOK = 1, FZN_RPC_RULE_USE = 2, FZN_RPC_RULE_MANAGE = 3 };
+typedef struct fzn_rpc_visit_rule {
+	char id[9];
+	int level;
+	char what[33];					/* empty for everything */
+	char machines[FZN_RPC_RULE_MACHINES][17];	/* by `fzn_rpc_machines`' name for each */
+	size_t machine_count;				/* 0 for all */
+	uint64_t until_s;				/* since 1970, 0 for no end */
+	char who[128];
+} fzn_rpc_visit_rule_t;
+int fzn_rpc_visit_rules(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_rule_t *r), void *ctx);
+int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9]);
+int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id);
+int fzn_rpc_visit_rule_everywhere(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9], fzn_rpc_let_t *told);
 /* NO MORE THAN `level`, NOTHING or LOOK, of any subject granted to them here by name,
  * a follower's among them, which `door_subjects` does not list. */
 int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level);
