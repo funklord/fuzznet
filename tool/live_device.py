@@ -52,7 +52,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import live_rejoin  # noqa: E402
-from live_rejoin import command, daemon  # noqa: E402
+from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_groups import PREKEY_HOST  # noqa: E402
 import live_trim  # noqa: E402
@@ -168,7 +168,7 @@ def main(argv):
 	run.bridge = os.path.abspath(argv[2])
 	run.sim = os.path.abspath(argv[3])
 	run.started = []
-	port = str(27900 + (os.getpid() % 300))
+	port = str(free_slot(27900, 1, 300, 1))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch

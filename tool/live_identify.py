@@ -42,7 +42,7 @@ import urllib.parse
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import ROUND_DONE_RE, command, daemon, expect  # noqa: E402
+from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_sound import write_tune  # noqa: E402
 import live_trim  # noqa: E402
@@ -85,7 +85,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	port = str(40000 + (os.getpid() % 500) * 2)
+	port = str(free_slot(40000, 2, 500, 2))
 	started = []
 	server = http.server.HTTPServer(("127.0.0.1", 0), acoustid)
 	serving = threading.Thread(target=server.serve_forever, daemon=True)

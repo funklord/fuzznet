@@ -52,7 +52,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import ROUND_DONE_RE, command, daemon, expect  # noqa: E402
+from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 from live_rpc import binary  # noqa: E402
@@ -83,7 +83,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	base = 26000 + (os.getpid() % 300) * 6
+	base = free_slot(26000, 6, 300, 6)
 	port = {k: str(base + i) for i, k in enumerate(("r", "d", "e", "f", "g", "h"))}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:

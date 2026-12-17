@@ -72,7 +72,7 @@ import traceback
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import ROUND_DONE_RE, command, daemon, expect  # noqa: E402
+from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
 from live_events import subscriber  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
@@ -140,7 +140,7 @@ def main(argv):
 	# runs, three at a time, had a late daemon fail to bind. Below 32768
 	# no block is left (sec 743). A daemon started again keeps its port,
 	# which its siblings know it by.
-	base = 43000 + (os.getpid() % 600) * 8
+	base = free_slot(43000, 8, 600, 8)
 	port = {}
 
 	def port_for(who):

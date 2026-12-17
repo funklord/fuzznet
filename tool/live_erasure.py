@@ -42,7 +42,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import live_trim  # noqa: E402
-from live_rejoin import ROUND_DONE_RE, COUNTED_RE, OWN_ARCHIVED_RE, command, daemon, expect  # noqa: E402
+from live_rejoin import COUNTED_RE, OWN_ARCHIVED_RE, ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
 from live_trim import failed  # noqa: E402
 
 # SIX HOSTS GOING ROUND IN TURN take longer than the 240 s the other checks
@@ -99,7 +99,7 @@ def main(argv):
 	run.started = []
 	# BELOW THE EPHEMERAL RANGE (32768 up), where a daemon's own client
 	# sockets take their ports and could take one of these between runs.
-	base = 12000 + (os.getpid() % 1000) * 6
+	base = free_slot(12000, 6, 1000, 6)
 	ports = {h: str(base + i) for i, h in enumerate(HOSTS)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:

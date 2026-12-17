@@ -30,7 +30,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_device import on_the_air  # noqa: E402
-from live_rejoin import command, daemon  # noqa: E402
+from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_groups import PREKEY_HOST  # noqa: E402
 import live_trim  # noqa: E402
@@ -66,7 +66,7 @@ def main(argv):
 		for path in dirs.values():
 			os.mkdir(path)
 		sock = os.path.join(sock_dir, "r")
-		port = str(28300 + (os.getpid() % 300))
+		port = str(free_slot(28300, 1, 300, 1))
 		r = None
 		try:
 			command(run, ["--fuzznet-dir=" + dirs["r"], "--new-root"], None)

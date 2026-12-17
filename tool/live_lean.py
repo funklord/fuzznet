@@ -35,7 +35,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import live_trim  # noqa: E402
-from live_rejoin import command, daemon  # noqa: E402
+from live_rejoin import command, daemon, free_slot  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 560.0
 failed = live_trim.failed
@@ -107,7 +107,7 @@ def estate(lean_path, full_path, scratch, sock_dir):
 	"""A lean root carrying a full sibling's record and note to another."""
 	lean, full = run_of(lean_path, scratch), run_of(full_path, scratch)
 	# BELOW THE EPHEMERAL RANGE, which starts at 32768 here.
-	port = 31700 + (os.getpid() % 16) * 3
+	port = free_slot(31700, 3, 16, 3)
 	dirs = {k: os.path.join(scratch, "e-" + k) for k in "abc"}
 	socks = {k: os.path.join(sock_dir, "e" + k) for k in "abc"}
 	started = {}

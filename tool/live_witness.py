@@ -43,7 +43,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import RECONCILE_RE, command, daemon, expect  # noqa: E402
+from live_rejoin import RECONCILE_RE, command, daemon, expect, free_slot  # noqa: E402
 from live_trim import failed  # noqa: E402
 
 WITNESS_RE = re.compile(r"an estate stream moved up to 127\.0\.0\.1's base, its bridge "
@@ -90,8 +90,8 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	port_a = str(22000 + os.getpid() % 2000)
-	port_w = str(24000 + os.getpid() % 2000)
+	port_a = str(free_slot(22000, 1, 2000, 1))
+	port_w = str(free_slot(24000, 1, 2000, 1))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch

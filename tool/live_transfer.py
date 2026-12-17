@@ -35,7 +35,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import RECONCILE_RE, command, daemon  # noqa: E402
+from live_rejoin import RECONCILE_RE, command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_rpc import binary  # noqa: E402
 
@@ -98,7 +98,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	port = str(16000 + os.getpid() % 2000)
+	port = str(free_slot(16000, 1, 2000, 1))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch

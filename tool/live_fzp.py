@@ -53,7 +53,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import ROUND_DONE_RE, command, daemon  # noqa: E402
+from live_rejoin import ROUND_DONE_RE, command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
@@ -93,7 +93,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(args.fuzznetd)
 	run.started = []
-	base = 40000 + os.getpid() % 10000
+	base = free_slot(40000, 1, 10000, 4)
 	port = {}
 	for k in WHO:
 		while not free(base):

@@ -253,7 +253,7 @@ def trim_faults(run, scratch, sock_dir):
 def location_faults(run, scratch, sock_dir):
 	"""Phases s and t: journey 5's writes, a fix's record and its head, at
 	every crash point and at every depth of a full disk."""
-	port = 44400 + (os.getpid() % 500) * 2
+	port = free_slot(44400, 2, 500, 2)
 	lats = ["59.0000001", "59.0000002", "59.0000003"]
 
 	def on(sock):
@@ -393,7 +393,7 @@ def delivery_faults(run, scratch, sock_dir):
 	write of its filing. Sec 733 crashed a line filed by the verb; the
 	delivery files through the same write, from the remote handler."""
 	line, text = "75" * 16, "from%20rory"
-	port = 45400 + (os.getpid() % 500) * 2
+	port = free_slot(45400, 2, 500, 2)
 	s_args = ["--udp-port=%d" % port]
 	offered = re.compile(r"line\(s\) offered to 127\.0\.0\.1: (\d+) delivered, "
 	                     r"(\d+) settled, (\d+) refused, (\d+) unanswered")
@@ -539,7 +539,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	port = str(14000 + os.getpid() % 2000)
+	port = str(free_slot(14000, 1, 2000, 3))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch

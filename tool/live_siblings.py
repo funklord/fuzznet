@@ -73,7 +73,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import (ROUND_DONE_RE, COUNTED_RE, OWN_ARCHIVED_RE, RECONCILE_RE,  # noqa: E402
-                         command, daemon, expect)
+                         command, daemon, expect, free_slot)
 from live_trim import ask, failed  # noqa: E402
 from live_events import subscriber  # noqa: E402
 import live_trim  # noqa: E402
@@ -118,8 +118,8 @@ def main(argv):
 	run.started = []
 	# PAST FUZZYPICKLES' FIXED PORTS, 29800 to 31000: its suite runs on this
 	# machine beside this one (sec 892).
-	port_a = str(47000 + os.getpid() % 2000)
-	port_c = str(49000 + os.getpid() % 2000)
+	port_a = str(free_slot(47000, 1, 2000, 1))
+	port_c = str(free_slot(49000, 1, 2000, 1))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch

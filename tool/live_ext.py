@@ -71,7 +71,7 @@ DEADLINE_S = 480.0
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import live_trim  # noqa: E402
-from live_rejoin import ROUND_DONE_RE, command, daemon  # noqa: E402
+from live_rejoin import ROUND_DONE_RE, command, daemon, free_slot  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + DEADLINE_S
 
@@ -127,7 +127,7 @@ def c_marks(daemon_path, scratch, sock_dir):
 	run.fuzznetd = daemon_path
 	run.started = []
 	run.scratch = scratch
-	base = 32700 + (os.getpid() % 16) * 2
+	base = free_slot(32700, 2, 16, 2)
 	port = {"a": str(base), "b": str(base + 1)}
 	dirs = {k: os.path.join(scratch, "c-" + k) for k in port}
 	socks = {k: os.path.join(sock_dir, "c" + k) for k in port}
