@@ -80,6 +80,12 @@ public:
 	void call_it(const QString &name);
 	/* Leave the chosen machine, one logged in at. */
 	bool leave();
+	/* ANOTHER MACHINE BESIDE the chosen one, in its owner's place: a code it makes, which the
+	 * new one joins by, to be one more of the same and under the same rules -- none of this
+	 * user's devices, and holding nothing of theirs. `beside_code` while it is shown. */
+	bool add_beside();
+	QString beside_code() const;
+	bool offers_beside() const;
 	bool asks_for_login() const;
 	bool offers_to_leave() const;
 
@@ -96,7 +102,11 @@ private:
 	fzn_connect_target *m_target;
 	QComboBox *m_machines;
 	QLabel *m_status;
-	QPushButton *m_let, *m_leave, *m_enter, *m_not;
+	QPushButton *m_let, *m_leave, *m_enter, *m_not, *m_beside;
+	QWidget *m_beside_box;
+	QLabel *m_beside_note;
+	QLineEdit *m_beside_code;
+	class fzn_qr_view *m_beside_qr;
 	QWidget *m_form;
 	QLineEdit *m_code, *m_who, *m_password, *m_name;
 	QLabel *m_intro, *m_code_label;

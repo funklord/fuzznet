@@ -34,6 +34,7 @@ static char named[80] = "-";
 static const char *visit = "";
 static char last[600];
 
+static bool no_invites;
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -83,6 +84,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "error that visit is over: log in again\n");
 	if (!strcmp(line, "rrpc line at " SHOP " get visit"))
 		return (size_t)snprintf(reply, cap, "ok ok%%20login:al%%20config%%20%s%%0a\n", shop_all ? "admin" : "granted");
+	if (!strcmp(line, "rrpc line at " SHOP " add invite delegable"))
+		return (size_t)snprintf(reply, cap, no_invites ? "ok denied%%20not%%20here%%0a\n" : "ok ok%%20FZI1:ABCDEF%%0a\n");
 	if (!strcmp(line, "remove visit " SHOP)) {
 		visit = "";
 		return (size_t)snprintf(reply, cap, "ok 1\n");
@@ -178,9 +181,17 @@ int main(int argc, char **argv)
 	v.refresh();
 	CHECK(v.chosen() == SHOP && v.status() == QStringLiteral("Configuring 192.0.2.9:29300, as al."),
 	      "one who may do everything is told less");
+	/* A SECOND MACHINE BESIDE IT, sec 1878: its code, shown while this one is chosen. */
+	no_invites = true;
+	CHECK(v.offers_beside() && !v.add_beside() && v.beside_code().isEmpty() && v.status().contains("not here"), "why there is no code is not said");
+	no_invites = false;
+	CHECK(v.add_beside() && v.beside_code() == "FZI1:ABCDEF", "no code to join the machine's place by");
+	v.refresh();
+	CHECK(v.beside_code() == "FZI1:ABCDEF", "a refresh took the code from under whoever types it");
 	fzn_test_shot(&v, "connect_view_visiting");
 	CHECK(v.leave() && v.chosen().isEmpty() && !v.offers_to_leave() && box->findData(SHOP) < 0,
 	      "a machine left is still the one configured, or still listed");
+	CHECK(!v.offers_beside() && !v.add_beside() && v.beside_code().isEmpty(), "its code is shown beside another machine");
 	/* AS ONESELF, by this device's key. */
 	visit = "refused";
 	CHECK(v.log_in("FZL1:AAAA", "", "") && !strcmp(last, "add visit FZL1:AAAA key"), "oneself was asked for a password");
@@ -205,7 +216,7 @@ int main(int argc, char **argv)
 	Q_EMIT box->activated(3);
 	{
 		const auto fields = v.findChildren<QLineEdit *>();
-		CHECK(v.asks_for_login() && fields.size() == 4 && fields[0]->isHidden() && fields[1]->text() == "al"
+		CHECK(v.asks_for_login() && fields.size() == 5 && fields[0]->isHidden() && fields[1]->text() == "al"
 		              && fields[2]->text().isEmpty(),
 		      "logging in again asks for the code, or not as who they were");
 		v.call_it(QStringLiteral("the office"));

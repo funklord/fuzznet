@@ -4554,7 +4554,7 @@ $(BUILD_DIR)/gui/test/visitors_view_test: $(BUILD_DIR)/gui/test/visitors_view_te
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/connect_view_test: $(BUILD_DIR)/gui/test/connect_view_test.o \
-                                     $(BUILD_DIR)/gui/connect_view.o $(RPC_LINK_OBJS)
+                                     $(BUILD_DIR)/gui/connect_view.o $(BUILD_DIR)/gui/qr_view.o $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/load_view_test: $(BUILD_DIR)/gui/test/load_view_test.o $(BUILD_DIR)/gui/load_view.o \
@@ -9356,7 +9356,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A DEVICE IN CHARGE STOLEN, answered from one other, secs 1868-1869.
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT SOMEBODY MAY DO, said once for every machine, sec 1871.
-	@timeout 420 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 590 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 370 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_call_path.py $(BUILD_DIR)/faults/fuzznetd

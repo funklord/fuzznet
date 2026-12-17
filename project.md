@@ -93667,10 +93667,15 @@ root reads none.
 `fzn_rpc_contact_by_card`, `rule-add --card FZC1:... --value manage`, and both boxes of
 `visitors_view`. A card is no secret: it says who, and lets its bearer in nowhere.
 
-**Left of step 2:** a second machine into the first's estate in the same act; and the taking
-apart of an estate that holds both today, whose last act deletes.
+**A second machine beside the first**: whoever manages one asks it for a code from their own
+device -- *Add a machine beside it...* in `connect_view`, or `host-invite --at` -- and the new
+one joins by it. The rule that lets them in at the first holds there too, and it is none of
+their own devices.
 
-**Tests:** `rules_view_test`, `tool/live_rules.py` f. Sabotage: one entry.
+**Left of step 2:** the taking apart of an estate that holds both today, whose last act deletes.
+
+**Tests:** `rules_view_test`, `connect_view_test`, `tool/live_rules.py` f and g. Sabotage: one
+entry.
 
 ## 1879. A contact taken back holds no name, 2026-12-17 {#retired-name}
 

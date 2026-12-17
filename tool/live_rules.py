@@ -10,6 +10,8 @@
     e  his login taken away at M1: the rule that was left goes with it, and he is in at neither
     f  N, a new machine that knows nobody, given his card: he manages it at once, before he has
        answered it, and a second time changes nothing (sec 1878)
+    g  N2, another new one, joins N by a code funk asks of N from F: his too by the same rule,
+       and no device of his own
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -27,8 +29,8 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 400.0
-WHO = ("m1", "m2", "f", "n")
+live_trim.DEADLINE = time.monotonic() + 560.0
+WHO = ("m1", "m2", "f", "n", "n2")
 LOOK, CHANGE = "list hostup", "set setting host x/seen 1"
 
 
@@ -43,7 +45,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(29000, 4, 100, 4)
+	base = free_slot(29000, 5, 100, 5)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -102,7 +104,7 @@ def main(argv):
 			for who in WHO:
 				os.environ["FZN_MACHINE_ID"] = "rules-" + who
 				os.mkdir(dirs[who])
-				if who != "m2":
+				if who not in ("m2", "n2"):
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 			for who in ("m1", "f", "n"):
@@ -176,6 +178,21 @@ def main(argv):
 			if "contact\tfunk\n" not in rules("n", "rule-add", "--card", card, "--value", "look") or not at("n", CHANGE):
 				raise failed("f: his card a second time is somebody else, or takes from him")
 			print("livecheck: f: a new machine given his card is his to manage at once")
+
+			# N2, BESIDE N, by a code funk asks of N from his own device: his too by the one rule.
+			got = said("f", "rrpc line at %s add invite delegable" % key["n"])
+			if not got.startswith("ok ok%20FZI1:"):
+				raise failed("g: N gives funk no code: %r" % got[:200])
+			code = got.split("ok%20", 1)[1].split("%0a")[0]
+			until("g: N2 never joined N", lambda: said("n2", "add join " + code).startswith("ok"), 20.0)
+			until("g: N2 is not of N's estate", lambda: said("n2", "get identity").split()[2] == said("n", "get identity").split()[2])
+			until("g: N2 took no address", lambda: said("n2", "set setting host net/address 127.0.0.1 " + port["n2"]) == "ok")
+			key["n2"] = said("n2", "get identity").split()[1]
+			until("g: funk does not come in at N2: %r" % said("n2", "list rule"), lambda: comes("n2"), 150.0)
+			until("g: he is in at N2, and manages nothing", lambda: at("n2", CHANGE))
+			if key["n2"] in said("f", "list sibling"):
+				raise failed("g: N2 is a device of funk's own")
+			print("livecheck: g: a second machine beside it, by a code he asked for from his own device, is his as well")
 			print("livecheck: one's machines by one rule: passed")
 			return 0
 		finally:

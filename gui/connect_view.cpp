@@ -1,9 +1,11 @@
 /* See connect_view.h. */
 
 #include "connect_view.h"
+#include "compact.h"
 #include "combo.h"
 #include "phone_layout.h"
 #include "plain_label.h"
+#include "qr_view.h"
 #include "rpc_ask.h"
 
 extern "C" {
@@ -150,6 +152,29 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addLayout(row);
 	col->addWidget(m_let);
 	col->addWidget(m_leave, 0, Qt::AlignLeft);
+	m_beside = new QPushButton(tr("Add a machine beside it..."), this);
+	m_beside->setToolTip(fzn_plain_tip(tr("One more like it, looked after together: whoever may do something here may there too.")));
+	m_beside->hide();
+	col->addWidget(m_beside, 0, Qt::AlignLeft);
+	m_beside_box = new QWidget(this);
+	{
+		auto *box = new QVBoxLayout(m_beside_box);
+
+		fzn_no_margins(box);
+		m_beside_note = fzn_plain_label(m_beside_box);
+		m_beside_note->setWordWrap(true);
+		m_beside_code = new QLineEdit(m_beside_box);
+		m_beside_code->setReadOnly(true);
+		m_beside_code->setAccessibleName(tr("The code the new machine joins by"));
+		m_beside_qr = new fzn_qr_view(m_beside_box);
+		m_beside_qr->setAccessibleName(tr("The same code to scan"));
+		box->addWidget(m_beside_note);
+		box->addWidget(m_beside_code);
+		box->addWidget(m_beside_qr);
+	}
+	m_beside_box->hide();
+	col->addWidget(m_beside_box);
+	connect(m_beside, &QPushButton::clicked, [this]() { add_beside(); });
 	col->addWidget(m_form);
 	col->addStretch(1);
 	connect(m_machines, qOverload<int>(&QComboBox::activated), [this](int i) {
@@ -304,6 +329,12 @@ void fzn_connect_view::look()
 
 	m_answering = rc == FZN_RPC_OK;
 	m_visiting = false;
+	m_beside->hide();
+	/* ITS CODE IS OF THE MACHINE CHOSEN THEN. */
+	if (m_beside_code->property("of").toString() != chosen()) {
+		m_beside_box->hide();
+		m_beside_code->clear();
+	}
 	m_status->setVisible(m_form->isHidden());
 	/* A MACHINE LOGGED IN AT answers everybody in who they are there, where it
 	 * answers for its identity only who may do everything. */
@@ -316,6 +347,7 @@ void fzn_connect_view::look()
 			m_refused = false;
 			m_status->setText(all ? tr("Configuring %1.").arg(name)
 			                      : tr("Configuring %1: what its owner lets you.").arg(name));
+			m_beside->setVisible(all != 0);
 		}
 	}
 	m_leave->setVisible(m_visiting);
@@ -353,6 +385,31 @@ bool fzn_connect_view::let_it()
 	m_let->hide();
 	return true;
 }
+
+bool fzn_connect_view::add_beside()
+{
+	char code[512];
+	const QString name = m_machines->currentText();
+
+	if (!m_visiting || m_beside->isHidden())
+		return false;
+	if (fzn_rpc_device_invite(&m_target->there.c, code, sizeof code) != FZN_RPC_OK) {
+		m_status->setText(tr("%1 makes no code: %2").arg(name, QString::fromUtf8(m_target->there.c.error)));
+		return false;
+	}
+	m_beside_note->setText(tr("On the new machine, join with this code within ten minutes. It is then one more beside %1, with the "
+	                          "same people let in, and none of your own devices.").arg(name));
+	m_beside_code->setText(QString::fromLatin1(code));
+	m_beside_code->setCursorPosition(0);
+	m_beside_code->setProperty("of", chosen());
+	m_beside_qr->show_text(QString::fromLatin1(code), FZN_QR_LEVEL_M);
+	m_beside_qr->setVisible(m_beside_qr->has_code());
+	m_beside_box->show();
+	return true;
+}
+
+QString fzn_connect_view::beside_code() const { return m_beside_box->isHidden() ? QString() : m_beside_code->text(); }
+bool fzn_connect_view::offers_beside() const { return !m_beside->isHidden(); }
 
 bool fzn_connect_view::answering() const { return m_answering; }
 void fzn_connect_view::on_changed(std::function<void()> changed) { m_changed = std::move(changed); }
