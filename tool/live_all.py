@@ -69,6 +69,9 @@ def main(argv):
 				print("livecheck: %-24s %s, %.0f s" % (name, "FAILED" if status else "passed", took), flush=True)
 				if status:
 					failed.append((line, name))
+					# WHY, NOW: alone it passes as a rule, and then nobody knows.
+					why = [x for x in said.splitlines() if "FAILED" in x] or said.splitlines()[-2:]
+					print("livecheck:     " + " | ".join(why)[:600], flush=True)
 
 	threads = [threading.Thread(target=worker) for _ in range(jobs)]
 	for t in threads:
