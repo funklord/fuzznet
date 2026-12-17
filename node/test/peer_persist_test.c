@@ -13,6 +13,8 @@
 
 #include "../persist/persist_file.h"
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -432,6 +434,19 @@ int main(void)
 				ok(fzn_node_peers_load(&blind, got, 4u, &n)
 				       == FZN_PERSIST_ERR_BACKEND,
 				   "a backend with no list read as a store holding nobody");
+			}
+			/* NOTHING LEFT BEHIND: one directory a run was 143 of them in /tmp in
+			 * a week (2026-12-17). Its own directory, emptied and gone. */
+			{
+				DIR *d = opendir(dir);
+				struct dirent *e;
+
+				while (d && (e = readdir(d)) != NULL)
+					if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0)
+						(void)unlinkat(dirfd(d), e->d_name, 0);
+				if (d)
+					(void)closedir(d);
+				ok(rmdir(dir) == 0, "the store this test made is still there");
 			}
 		}
 	}

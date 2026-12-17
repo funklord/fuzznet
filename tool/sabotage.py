@@ -7263,15 +7263,15 @@ SABOTAGES = [
 	(
 		"votes-load-skips-only-the-superseded",
 		"node/revoke.c",
-		"\t\t                            fzn_revocation_grantee(rec)))\n\t\t\treturn 1;\n\t\treturn walk_failed(w, cerr);\n",
-		"\t\t                            fzn_revocation_grantee(rec)))\n\t\t\treturn 1;\n\t\treturn 1;\n",
+		"\t\tif (cerr != FZN_CHAIN_ERR_STORE_FULL && held)\n\t\t\treturn 1;\n\t\treturn walk_failed(w, cerr);\n",
+		"\t\tif (cerr != FZN_CHAIN_ERR_STORE_FULL && held)\n\t\t\treturn 1;\n\t\treturn 1;\n",
 		"a learned vote that will not admit and whose triple nothing else holds is a store changed underneath the node, not a copy to skip -- sec 399",
 	),
 	(
 		"votes-load-superseded-is-not-fatal",
 		"node/revoke.c",
-		"\t\t                            fzn_revocation_grantee(rec)))\n\t\t\treturn 1;\n",
-		"\t\t                            fzn_revocation_grantee(rec)))\n\t\t\treturn walk_failed(w, cerr);\n",
+		"\t\tif (cerr != FZN_CHAIN_ERR_STORE_FULL && held)\n\t\t\treturn 1;\n",
+		"\t\tif (cerr != FZN_CHAIN_ERR_STORE_FULL && held)\n\t\t\treturn walk_failed(w, cerr);\n",
 		"a node whose own vote came back from a peer and was then withdrawn would refuse to start -- sec 399",
 	),
 	(

@@ -41,7 +41,9 @@ LATE_SAMPLES = 3
 # machine's load and not the work.
 ANSWERED_S = 1.0
 # A round comes within this of the start, and its tending takes some seconds.
-ROUND_S = 100.0
+# DONE WELL WITHIN IT on an idle machine, and at 8 acts a second on one at load 50
+# (2026-12-17), where 100 s ended it a quarter of the way: the wait stops when they are done.
+ROUND_S = 500.0
 TENDED = re.compile(r"(\d+) group act\(s\) made tending")
 
 

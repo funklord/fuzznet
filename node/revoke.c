@@ -422,6 +422,7 @@ static int vote_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 	fzn_revocation_record_t rec;
 	fzn_chain_err_t cerr;
 	size_t n = 0, h;
+	int held;
 
 	if (!load_vote(w->store, subject, record, vote_hops, &n)
 	    || fzn_revocation_open(record, sizeof(record), &rec) != FZN_CHAIN_OK) {
@@ -438,19 +439,20 @@ static int vote_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 	 * withdrawal of it lands in slot 9, which was admitted first. Refused
 	 * with the triple already held, it is skipped; refused with nothing
 	 * held, it is fatal -- unless the store is full. */
+	held = fzn_revocation_known(w->revocations, fzn_revocation_issuer(rec), fzn_revocation_capability(rec),
+	                            fzn_revocation_grantee(rec));
 	cerr = fzn_revocation_admit(w->revocations,
 	                            n ? fzn_revocation_offer_chain(rec, opened, n)
 	                              : fzn_revocation_offer_root(rec),
 	                            w->root, w->sign, w->hash, NULL);
 	if (cerr != FZN_CHAIN_OK) {
-		if (cerr != FZN_CHAIN_ERR_STORE_FULL
-		    && fzn_revocation_known(w->revocations, fzn_revocation_issuer(rec),
-		                            fzn_revocation_capability(rec),
-		                            fzn_revocation_grantee(rec)))
+		if (cerr != FZN_CHAIN_ERR_STORE_FULL && held)
 			return 1;
 		return walk_failed(w, cerr);
 	}
-	w->total++;
+	/* AND COUNTED ONCE: that copy of its own is no other revocation. */
+	if (!held)
+		w->total++;
 	return 1;
 }
 
