@@ -21137,6 +21137,20 @@ SABOTAGES = [
 		"a machine in other hands has this device do whatever it says -- sec 1883",
 	),
 	(
+		"apart-view-asks-twice",
+		"gui/apart_view.cpp",
+		"\tif (!m_again.confirmed(m_on->all[i].key)) {\n",
+		"\tif (0) {\n",
+		"what a machine kept of somebody's goes for good at one press; apart_view_test -- sec 1883",
+	),
+	(
+		"apart-view-waits-for-the-word",
+		"gui/apart_view.cpp",
+		"\t\tm_timer->stop();\n\t\tm_on->on = false;\n\t\tm_status->setText(tr(\"This device has everything",
+		"\t\t(void)next();\n\t\tm_status->setText(tr(\"This device has everything",
+		"a machine that was only looked at is moved out; apart_view_test -- sec 1883",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

@@ -112,6 +112,7 @@
 /gui/test/connect_view_test
 /gui/test/visitors_view_test
 /gui/test/rules_view_test
+/gui/test/apart_view_test
 /gui/test/estate_tree_test
 /gui/test/agenda_view_test
 /gui/test/tasks_view_test

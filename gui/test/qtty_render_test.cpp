@@ -75,6 +75,7 @@ extern "C" {
 #include "../connect_view.h"
 #include "../visitors_view.h"
 #include "../rules_view.h"
+#include "../apart_view.h"
 #include "../check_view.h"
 #include "../power_view.h"
 #include "../estate_tree.h"
@@ -502,6 +503,7 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_alarms_view alarms_v(empty_node, nullptr);
 	fzn_connect_view connect_v(empty_node, nullptr);
 	fzn_rules_view rules_v(empty_node, nullptr);
+	fzn_apart_view apart_v(empty_node, nullptr);
 	fzn_check_view check_v(empty_node, nullptr);
 	fzn_power_view power_v(empty_node, nullptr);
 	(void)power_v.refresh();
@@ -864,6 +866,7 @@ static void test_every_widget_survives_a_terminal(void)
 			/* WHAT SOMEBODY LET IN IS NOT, said first (sec 1835). */
 			{ "visitors_view", &visitors_v, "not one of yours" },
 			{ "rules_view", &rules_v, "Nobody is let in everywhere" },
+			{ "apart_view", &apart_v, "You have no other device." },
 			{ "check_view", &check_v, "01234  56789" },
 			{ "power_view", &power_v, "in as a device of" },
 			/* THIS MACHINE ALONE, counted in words (sec 1820). */

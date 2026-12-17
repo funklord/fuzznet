@@ -93861,11 +93861,17 @@ for any program, a step a second.
 - **The old key goes out by itself**, not with its machine (`revoke machine`): the person may
   have a host of their own there.
 
+**In a window**, `gui/apart_view`: one machine chosen and one button, which looks, says what is
+still only there while it is brought here, and then moves the machine out; one that has left is
+taken back, or lets go of what it kept, asked twice. `hosts_view` carries it under *More choices*,
+so a program that has that has this.
+
 **What a person may notice:** the device asked lists the old host as silent until its key is
 taken out, which comes after the last act, as a key taken out cannot come back.
 
-**Left:** the window.
+**Left:** whose a host is, said by the record it shows (sec 1862), which a netcfgd that judges by
+membership still wants while an estate holds both.
 
 **Tests:** `handover_test`, `apart_test`, `tool/live_apart.py`: a machine that was the person's
-first device, a laptop, a second machine and a contact; `rpc_test`, `notes_store_test`.
-Sabotage: nineteen entries.
+first device, a laptop, a second machine and a contact; `rpc_test`, `notes_store_test`,
+`apart_view_test`. Sabotage: twenty-one entries.

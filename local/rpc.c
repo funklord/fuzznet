@@ -15530,10 +15530,12 @@ static int apart_may(const char *line) {
 	return 0;
 }
 
-/* WHAT ONLY THE MACHINE HAS, seen to here: how many were, or -1 with `there`'s error. */
+/* WHAT ONLY THE MACHINE HAS, seen to here for a second, the rest when it is asked again: how
+ * many were, or -1 with `there`'s error. */
 static int apart_mend(fzn_rpc_t *here, fzn_rpc_t *there) {
+	const uint64_t until = apart_ms() + 1000;
 	int done = 0;
-	for (size_t from = 0, page = 0; page < 4096; page++) {
+	for (size_t from = 0, page = 0; page < 4096 && apart_ms() < until; page++) {
 		char arg[32], rows[FZN_REPLY_MAX + 1];
 		const char *p = NULL, *w;
 		size_t len = 0, n, shown = 0;
@@ -15549,7 +15551,7 @@ static int apart_mend(fzn_rpc_t *here, fzn_rpc_t *there) {
 		while (apart_word(&p, end, &w, &n)) {
 			char line[400];
 			shown++;
-			if (n >= sizeof line) continue;
+			if (n >= sizeof line || apart_ms() >= until) continue;
 			memcpy(line, w, n);
 			line[n] = '\0';
 			for (char *q = line; *q; q++)
@@ -15588,7 +15590,6 @@ static int apart_known(fzn_rpc_t *here, fzn_rpc_apart_move_t *m) {
 }
 
 int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *m) {
-	fzn_rpc_status_resp_t me;
 	char key[65];
 	int rc;
 	const uint64_t now = apart_ms();
@@ -15597,8 +15598,11 @@ int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *
 		return FZN_RPC_OK;
 	if (m->at == FZN_RPC_APART_BEGIN || (m->at == FZN_RPC_APART_CHECKING && m->told.state == FZN_RPC_APART_LACKING)) {
 		if (!there) return FZN_RPC_ERR_MALFORMED;
-		if ((rc = fzn_rpc_status(here, &me)) != FZN_RPC_OK) return rc;
-		fzn_hex_encode(me.host_pubkey, 32, key);
+		/* THIS DEVICE'S KEY, the first of `get identity`'s two. */
+		const char *p = NULL, *w;
+		size_t len = 0, n;
+		if ((rc = fzn_rpc_node(here, "get", "identity", 8, &p, &len)) != FZN_RPC_OK) return rc;
+		if (!apart_word(&p, p + len, &w, &n) || !apart_hex(w, n, key)) return unreadable(here);
 		if ((rc = fzn_rpc_apart_ask(there, key)) != FZN_RPC_OK) {
 			apart_stop(m, there->error);
 			return rc;
