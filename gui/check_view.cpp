@@ -28,7 +28,11 @@ fzn_check_view::fzn_check_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	{
 		QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
 
-		f.setPointSizeF(f.pointSizeF() * 1.25);
+		/* BY WHICH IT HAS: a font given in pixels, as Android's are, has no points. */
+		if (f.pixelSize() > 0)
+			f.setPixelSize(f.pixelSize() * 5 / 4);
+		else
+			f.setPointSizeF(f.pointSizeF() * 1.25);
 		m_number->setFont(f);
 	}
 	m_number->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);

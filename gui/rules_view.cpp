@@ -69,6 +69,8 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_given->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
 	m_given->hide();
 	m_copy = new QPushButton(tr("Copy it for them"), this);
+	/* NOT SPOKEN AS the one of the machine in hand is, in the same window. */
+	m_copy->setAccessibleName(tr("Copy the name and the password for them, for all your machines"));
 	m_copy->hide();
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
