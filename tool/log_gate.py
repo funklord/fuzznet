@@ -73,7 +73,9 @@ def sources(test):
 		for name in filenames:
 			if not name.endswith(".c"):
 				continue
-			is_test = os.sep + "test" + os.sep in dirpath + os.sep
+			# WITHIN THE TREE: a copy run under /home/test was all tests, and
+			# the gate said its pattern had stopped matching.
+			is_test = os.sep + "test" + os.sep in os.sep + os.path.relpath(dirpath, ROOT) + os.sep
 			if is_test == test:
 				yield os.path.join(dirpath, name)
 
