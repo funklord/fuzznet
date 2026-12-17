@@ -10,6 +10,9 @@
 #include "../holdings.h"
 #include "../journal.h"
 #include "../contact_devices.h"
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#endif
 #include "../../chain/sign_monocypher.h"
 #include "../../session/hash_monocypher.h"
 
@@ -397,6 +400,19 @@ static void test_one_stolen(void)
 	done(h, 3u);
 }
 
+/* WHAT THE ROOTS SAID of a fight: how loudly, and that it was said. */
+#ifdef FZN_FLOG_ON
+static int warned;
+
+static int roots_heard(flog_t *p, const flog_msg_t *m)
+{
+	(void)p;
+	if (m->subsystem && !strcmp(m->subsystem, "node/roots") && m->type == FLOG_WARNING && m->text && strstr(m->text, "have no say"))
+		warned++;
+	return 0;
+}
+#endif
+
 /* EACH TAKES THE OTHER OUT from the one set, so nobody can say who is the thief: neither has
  * a say until B signs one of the two. */
 static void test_a_fight(void)
@@ -407,6 +423,19 @@ static void test_a_fight(void)
 	estate(h, 4u);
 	CHECK(changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK, "fixture: a fight");
 	hears(h[0]);
+#ifdef FZN_FLOG_ON
+	{
+		flog_t log;
+
+		init_flog_t(&log);
+		log.output_func = roots_heard;
+		log.accepted_msg_type = FLOG_ACCEPT_ALL;
+		h[1]->roots.log = &log;
+		hears(h[1]);
+		h[1]->roots.log = NULL;
+		CHECK(warned == 1, "a fight is not said aloud, or over and over: %d", warned);
+	}
+#endif
 	hears(h[1]);
 	hears(h[3]);
 	CHECK(fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == ONE(B) && standing(h[1]) == ONE(B), "in a fight %x and %x have a say",

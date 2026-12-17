@@ -1387,9 +1387,13 @@ static int found(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const 
 		return 0;
 	}
 	err = trusted_out(roots, store, first, sign, record, len);
-	ROOTS_LOG(roots, "node/roots", err == FZN_NODE_ROOTS_OK ? FLOG_NOTE : FLOG_ERR,
-	          "the estate's trusted set founded with %zu key(s) in charge and %zu that went: %s", n, left,
-	          fzn_node_roots_err_str(err));
+	if (err != FZN_NODE_ROOTS_OK)
+		ROOTS_LOG(roots, "node/roots", FLOG_ERR,
+		          "the estate's trusted set, %zu key(s) in charge and %zu that went, was not founded: %s", n, left,
+		          fzn_node_roots_err_str(err));
+	else
+		ROOTS_LOG(roots, "node/roots", FLOG_NOTE,
+		          "the estate's trusted set founded with %zu key(s) in charge and %zu that went", n, left);
 	return err == FZN_NODE_ROOTS_OK;
 }
 
