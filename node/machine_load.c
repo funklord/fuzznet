@@ -165,16 +165,31 @@ static void cards_read(fzn_machine_load_t *load, const char *root)
 
 int fzn_machine_load_read(fzn_machine_load_t *load, const char *root)
 {
+	const fzn_machine_load_t was = load ? *load : (fzn_machine_load_t){ 0 };
 	unsigned whole = 0, part = 0;
+	int cpus;
 	FILE *f;
 
-	if (!load || !root || !cpus_read(load, root))
+	if (!load || !root)
 		return 0;
 	f = opened(root, "/proc/loadavg");
-	load->load_100 = f && fscanf(f, "%u.%2u", &whole, &part) == 2 && whole < 10000000u ? whole * 100u + part : 0u;
+	load->load_100 = f && fscanf(f, "%u.%2u", &whole, &part) == 2 && whole < 10000000u ? whole * 100u + part
+	                                                                               : FZN_MACHINE_LOAD_NO_LOAD;
 	if (f)
 		(void)fclose(f);
 	memory_read(load, root);
+	cpus = cpus_read(load, root);
+	if (!cpus && !load->memory && load->load_100 == FZN_MACHINE_LOAD_NO_LOAD) {
+		*load = was;
+		return 0;
+	}
+	if (!cpus) {
+		free(load->cpus);
+		load->cpus = NULL;
+		load->cpu_count = 0;
+		memset(&load->total, 0, sizeof(load->total));
+		load->total.busy = FZN_MACHINE_LOAD_UNKNOWN;
+	}
 	cards_read(load, root);
 	/* THIS MACHINE'S OWN DRIVER, and a test's files have none. */
 	if (!root[0] && fzn_nvidia_open(&load->nvidia))

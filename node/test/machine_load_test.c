@@ -132,9 +132,21 @@ int main(void)
 	say("/proc/stat", "cpu  1 0 1 8 0 0 0 0 0 0\ncpu0 1 0 1 8 0 0 0 0 0 0\n");
 	CHECK(fzn_machine_load_read(&l, root) && l.total.busy == FZN_MACHINE_LOAD_UNKNOWN && l.cpus[0].busy == FZN_MACHINE_LOAD_UNKNOWN,
 	      "counts that went back were taken for work");
-	(void)snprintf(name, sizeof(name), "%s/proc/stat", root);
-	(void)unlink(name);
-	CHECK(!fzn_machine_load_read(&l, root) && l.cpu_count == 1u, "a reading that failed took away the last");
+	/* AN APP ON ANDROID: its memory, and neither its load nor its processors. */
+	for (i = 0; i < 2u; i++) {
+		(void)snprintf(name, sizeof(name), "%s%s", root, FILES[i]);
+		(void)unlink(name);
+	}
+	CHECK(fzn_machine_load_read(&l, root) && !l.cpu_count && l.total.busy == FZN_MACHINE_LOAD_UNKNOWN
+	              && l.load_100 == FZN_MACHINE_LOAD_NO_LOAD && l.memory == 1024000u,
+	      "a machine that says its memory alone says nothing, or is said to be idle");
+	say("/proc/stat", "cpu  1 0 1 8 0 0 0 0 0 0\ncpu0 1 0 1 8 0 0 0 0 0 0\n");
+	CHECK(fzn_machine_load_read(&l, root) && l.cpu_count == 1u, "fixture: processors again");
+	for (i = 0; i < 3u; i++) {
+		(void)snprintf(name, sizeof(name), "%s%s", root, FILES[i]);
+		(void)unlink(name);
+	}
+	CHECK(!fzn_machine_load_read(&l, root) && l.cpu_count == 1u && l.memory == 1024000u, "a reading that failed took away the last");
 	fzn_machine_load_free(&l);
 	CHECK(!l.cpus && !l.cpu_count, "freed, it still names processors");
 

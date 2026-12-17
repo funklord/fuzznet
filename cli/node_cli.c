@@ -6492,15 +6492,16 @@ static void load_print(void *ctx, const fzn_rpc_load_t *l) {
 	fzn_rpc_tty_escape(l->name, strlen(l->name), name, sizeof name);
 	printf("%s%s", name[0] ? name : key, l->own ? " (this one)" : "");
 	if (l->state != FZN_RPC_LOAD_SAID) {
-		printf("  %s\n", l->state == FZN_RPC_LOAD_CANNOT ? "does not say: an older fuzznet, or a system without the figures"
+		printf("  %s\n", l->state == FZN_RPC_LOAD_CANNOT ? "does not say: an older fuzznet, or a system that shows it none of the figures"
 		                                                 : "has not answered");
 		return;
 	}
-	printf("  load %u.%02u  processors %s", (unsigned)(l->load_100 / 100u), (unsigned)(l->load_100 % 100u),
-	       load_share(l->busy, share));
+	if (l->load_100 == FZN_RPC_LOAD_NO_LOAD) printf("  load -");
+	else printf("  load %u.%02u", (unsigned)(l->load_100 / 100u), (unsigned)(l->load_100 % 100u));
+	printf("  processors %s", load_share(l->busy, share));
 	load_memory("memory", l->memory_used, l->memory);
 	if (l->age_s > 10u) printf("  (%u s ago)", (unsigned)l->age_s);
-	printf("\n ");
+	printf(l->cpu_count ? "\n " : "");
 	for (size_t i = 0; i < l->cpu_count; i++) printf(" %s", load_share(l->cpus[i], share));
 	printf("\n");
 	for (size_t i = 0; i < l->card_count; i++) {

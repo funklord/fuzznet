@@ -550,11 +550,12 @@ int fzn_rpc_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_si
  * some seconds after it no longer is. So the first answer says little of them, and a view
  * asks every `every_s` while it is seen. */
 #define FZN_RPC_LOAD_UNKNOWN 255u /* a share in percent that is not known */
+#define FZN_RPC_LOAD_NO_LOAD 0xffffffffu /* and a `load_100` that is not */
 #define FZN_RPC_LOAD_CARDS_MAX 16u
 enum {
 	FZN_RPC_LOAD_SILENT = 0, /* nothing came from it yet */
 	FZN_RPC_LOAD_SAID = 1,
-	FZN_RPC_LOAD_CANNOT = 2, /* its fuzznet is older, or its system has no such figures */
+	FZN_RPC_LOAD_CANNOT = 2, /* its fuzznet is older, or its system shows it none of the figures */
 };
 typedef struct fzn_rpc_load_card {
 	uint8_t number, busy;

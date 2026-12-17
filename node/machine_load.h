@@ -18,6 +18,7 @@
 
 #define FZN_MACHINE_LOAD_UNKNOWN 255u /* a share in percent that is not known */
 #define FZN_MACHINE_LOAD_CARDS_MAX 16u
+#define FZN_MACHINE_LOAD_NO_LOAD 0xffffffffu /* a load that is not known, as 0.00 is one */
 
 typedef struct fzn_machine_cpu {
 	uint32_t number;      /* as the system numbers it; one switched off leaves a gap */
@@ -33,7 +34,7 @@ typedef struct fzn_machine_card {
 
 /* ZEROED BEFORE THE FIRST READING, and then kept: `cpus` grows to as many as there are. */
 typedef struct fzn_machine_load {
-	uint32_t load_100; /* the last minute's load, in hundredths */
+	uint32_t load_100; /* the last minute's load, in hundredths, or NO_LOAD */
 	fzn_machine_cpu_t total, *cpus;
 	size_t cpu_count;
 	uint64_t memory, memory_used; /* bytes; used is what is not available to programs */
@@ -43,8 +44,9 @@ typedef struct fzn_machine_load {
 } fzn_machine_load_t;
 
 /* A READING into `load`, of the machine whose files are under `root`: "" for this one, a
- * directory for a test. 1, or 0 where the processors could not be read, or there was no
- * memory for them, and `load` is what it was. */
+ * directory for a test. 1 where ANY of it is known, the rest said not to be: an app on
+ * Android may read its memory and neither its load nor its processors. 0 where nothing is,
+ * and `load` is what it was. */
 int fzn_machine_load_read(fzn_machine_load_t *load, const char *root);
 
 void fzn_machine_load_free(fzn_machine_load_t *load);

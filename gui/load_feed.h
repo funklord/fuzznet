@@ -106,13 +106,13 @@ private:
 		r.name = QString::fromUtf8(l->name);
 		if (l->state != FZN_RPC_LOAD_SAID) {
 			r.instead = l->state == FZN_RPC_LOAD_CANNOT
-			                    ? QCoreApplication::translate("fzn_load_feed", "does not say: its fuzznet is older, or its system has no such figures")
+			                    ? QCoreApplication::translate("fzn_load_feed", "does not say: its fuzznet is older, or its system shows it none of the figures")
 			                    : QCoreApplication::translate("fzn_load_feed", "has not answered yet");
 			rows->append(r);
 			return;
 		}
 		r.away_s = (int)qMin<quint32>(l->age_s, 1u << 30);
-		r.load_100 = (int)qMin<quint32>(l->load_100, 1u << 30);
+		r.load_100 = l->load_100 == FZN_RPC_LOAD_NO_LOAD ? FZN_LOAD_UNKNOWN : (int)qMin<quint32>(l->load_100, 1u << 30);
 		r.busy = share(l->busy);
 		for (size_t i = 0; i < l->cpu_count; i++)
 			r.cpus << share(l->cpus[i]);

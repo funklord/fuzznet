@@ -10577,6 +10577,7 @@ static void loads_each(void *ctx, const uint8_t *msg, size_t len) {
 	l.state = fzn_load_wire_load_row_state_get(b);
 	l.age_s = fzn_load_wire_load_row_age_s_get(b);
 	l.busy = FZN_RPC_LOAD_UNKNOWN;
+	l.load_100 = FZN_RPC_LOAD_NO_LOAD;
 	if (l.state == FZN_RPC_LOAD_SAID
 	    && !load_sample_read(fzn_load_wire_load_row_sample_ptr(b), fzn_load_wire_load_row_sample_len(b), &l)) {
 		a->bad = 1;

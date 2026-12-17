@@ -93255,7 +93255,8 @@ worked since the reading before, memory in use, and a graphics card's two where 
 says them under /sys (amdgpu does). NVIDIA's says them in no file, so its own library is
 asked (`node/nvidia_load.c`), opened by name and only while somebody watches: 54 ms the
 first time on the ml350's RTX 3060, under one after that, and nothing is linked. What is not
-known is said to be, not guessed.
+known is said to be, not guessed: an app on Android may read its memory and no more, which
+fuzzypickles measured on API 36, and then that is what is shown.
 
 **And the view,** `gui/load_view`, fed its rows (`set_rows`), so that a program with figures
 of its own can show it now.

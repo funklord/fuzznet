@@ -3092,6 +3092,7 @@ static void test_loads(void)
 	              && r.rows[0].cards[0].memory == 8u && r.rows[0].cards[0].memory_used == 2u,
 	      "its processors or its card were not read as it said them");
 	CHECK(!r.rows[1].own && r.rows[1].state == FZN_RPC_LOAD_SILENT && r.rows[1].busy == FZN_RPC_LOAD_UNKNOWN
+	              && r.rows[1].load_100 == FZN_RPC_LOAD_NO_LOAD
 	              && r.rows[2].state == FZN_RPC_LOAD_CANNOT,
 	      "one that has said nothing is said to be idle");
 	load_onto(&broken, 0, "here", 1u, 1u, SAMPLE, sizeof(SAMPLE) - 1u);

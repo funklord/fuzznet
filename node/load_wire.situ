@@ -32,7 +32,7 @@ struct card {
 	u64  memory_used;
 }
 
-// LOAD_100 the last minute's load in hundredths, BUSY the processors
+// LOAD_100 the last minute's load in hundredths, all ones for not known, BUSY the processors
 // together, CPUS each by its number, 255 for one that is switched off.
 struct sample {
 	u32  load_100;
