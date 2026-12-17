@@ -1,0 +1,340 @@
+/* See rules_view.h. */
+#include "rules_view.h"
+#include "answer_near.h"
+#include "choose_accessible.h"
+#include "combo.h"
+#include "keep_place.h"
+#include "phone_layout.h"
+#include "plain_label.h"
+#include "rpc_ask.h"
+
+#include <QClipboard>
+#include <QDateTime>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+
+#include <vector>
+
+#define ROLE_ID (Qt::UserRole)
+#define MACHINES_MAX 4096
+
+fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+{
+	fzn_phone_layout_watch(this);
+	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	auto *title = fzn_plain_label(tr("People on all your machines"), this);
+	QFont bold = title->font();
+	bold.setBold(true);
+	title->setFont(bold);
+	m_none = fzn_plain_label(tr("Nobody is let in everywhere. Say it once here and it holds on each machine of yours, the ones "
+	                            "you get later too."), this);
+	m_none->setWordWrap(true);
+	m_rules = new QListWidget(this);
+	m_rules->setAccessibleName(tr("Who may do what on your machines"));
+	m_rules->setWordWrap(true);
+	m_rules->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_rules->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+	m_rules->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+	m_end = new QPushButton(tr("End this"), this);
+	m_end->setEnabled(false);
+	m_who = new QLineEdit(this);
+	m_who->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
+	m_who->setPlaceholderText(tr("a contact, or a name to log in by"));
+	m_who->setAccessibleName(tr("Who to let in on your machines"));
+	m_level = new fzn_combo_box(this);
+	m_level->setAccessibleName(tr("What they may do"));
+	m_level->addItems({ tr("may look at"), tr("may use"), tr("may manage") });
+	m_what = new fzn_combo_box(this);
+	m_what->setAccessibleName(tr("Of what"));
+	m_what->addItem(tr("everything"));
+	m_where = new fzn_combo_box(this);
+	m_where->setAccessibleName(tr("On which machine"));
+	m_where->addItem(tr("on every machine"));
+	m_until = new fzn_combo_box(this);
+	m_until->setAccessibleName(tr("For how long"));
+	m_until->addItem(tr("for good"), 0);
+	m_until->addItem(tr("for a day"), 86400);
+	m_until->addItem(tr("for a week"), 7 * 86400);
+	m_until->addItem(tr("for a month"), 30 * 86400);
+	m_let = new QPushButton(tr("Let in"), this);
+	m_given = fzn_plain_label(this);
+	m_given->setWordWrap(true);
+	m_given->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+	m_given->hide();
+	m_copy = new QPushButton(tr("Copy it for them"), this);
+	m_copy->hide();
+	m_status = fzn_plain_label(this);
+	m_status->setWordWrap(true);
+
+	auto *one = new QHBoxLayout, *two = new QHBoxLayout;
+	one->addWidget(m_level);
+	one->addWidget(m_what, 1);
+	two->addWidget(m_where, 1);
+	two->addWidget(m_until);
+	auto *col = new QVBoxLayout(this);
+	col->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+	col->addWidget(title);
+	col->addWidget(m_none);
+	col->addWidget(m_rules);
+	col->addWidget(m_end, 0, Qt::AlignLeft);
+	col->addWidget(m_who);
+	col->addLayout(one);
+	col->addLayout(two);
+	col->addWidget(m_let, 0, Qt::AlignLeft);
+	col->addWidget(m_given);
+	col->addWidget(m_copy, 0, Qt::AlignLeft);
+	col->addWidget(m_status);
+
+	connect(m_rules, &QListWidget::currentRowChanged, [this](int row) { m_end->setEnabled(row >= 0); });
+	fzn_choose_on_accessible_select(m_rules, nullptr);
+	connect(m_end, &QPushButton::clicked, [this]() { end(m_rules->currentRow()); });
+	const auto let = [this]() {
+		if (let_in(m_who->text(), m_level->currentIndex() + 1, m_where->currentIndex(), m_until->currentData().toLongLong()))
+			m_who->clear();
+	};
+	connect(m_let, &QPushButton::clicked, let);
+	connect(m_who, &QLineEdit::returnPressed, let);
+	connect(m_copy, &QPushButton::clicked, [this]() {
+		QGuiApplication::clipboard()->setText(m_for_them);
+		m_status->setText(tr("Copied, the password with it."));
+	});
+	fzn_answer_near(this, m_status);
+}
+
+fzn_rules_view::~fzn_rules_view() { delete m_rpc; }
+
+bool fzn_rules_view::fail()
+{
+	m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+	return false;
+}
+
+void fzn_rules_view::offer(const QStringList &subjects, const QString &label)
+{
+	m_subjects = subjects;
+	m_label = label;
+	m_what->clear();
+	m_what->addItems({ label, tr("everything") });
+}
+
+static void rule_kept(void *ctx, const fzn_rpc_visit_rule_t *r)
+{
+	static_cast<std::vector<fzn_rpc_visit_rule_t> *>(ctx)->push_back(*r);
+}
+
+bool fzn_rules_view::refresh()
+{
+	std::vector<fzn_rpc_visit_rule_t> rules;
+	std::vector<fzn_rpc_machine_t> machines(MACHINES_MAX);
+	fzn_gui_siblings siblings;
+	fzn_rpc_peer_list_resp_t contacts;
+	size_t n = 0;
+
+	if (fzn_rpc_visit_rules(&m_rpc->c, rule_kept, &rules) != FZN_RPC_OK) {
+		m_known = false;
+		(void)fail();
+		return m_rpc->c.answered;
+	}
+	m_known = true;
+	memset(&contacts, 0, sizeof contacts);
+	m_names.clear();
+	if (fzn_rpc_peer_list(&m_rpc->c, &contacts) == FZN_RPC_OK)
+		for (size_t i = 0; i < contacts.count; i++)
+			m_names.insert(QStringLiteral("fuzznet:") + QString::fromLatin1(QByteArray((const char *)contacts.entries[i].root_pubkey, 32).toHex()),
+			               QString::fromUtf8(contacts.entries[i].name, (int)contacts.entries[i].name_len));
+	fzn_rpc_peer_list_release(&contacts);
+
+	/* A MACHINE BY THE NAME of the first host on it that has one. */
+	m_machines.clear();
+	if (fzn_rpc_machines(&m_rpc->c, machines.data(), machines.size(), &n) == FZN_RPC_OK
+	    && fzn_gui_sibling_list(&m_rpc->c, &siblings) == FZN_RPC_OK)
+		for (size_t i = 0; i < n && i < machines.size(); i++) {
+			const QString digits = QString::fromLatin1(machines[i].machine);
+			QString name;
+			bool ours = true, had = false;
+
+			for (size_t k = 0; k < siblings.count; k++)
+				if (!memcmp(siblings.entries[k].host_pubkey, machines[i].host, 32)) {
+					ours = false;
+					name = QString::fromUtf8(siblings.entries[k].name, (int)siblings.entries[k].name_len);
+				}
+			if (ours)
+				name = tr("this one");
+			for (auto &m : m_machines)
+				if (m.first == digits) {
+					had = true;
+					if (ours || m.second.isEmpty())
+						m.second = name;
+				}
+			if (!had)
+				m_machines.append({ digits, name });
+		}
+	{
+		const QSignalBlocker quiet(m_where);
+		const QString chosen = m_where->currentData().toString();
+
+		m_where->clear();
+		m_where->addItem(tr("on every machine"));
+		for (const auto &m : std::as_const(m_machines))
+			m_where->addItem(tr("on %1").arg(m.second.isEmpty() ? m.first : m.second), m.first);
+		m_where->setCurrentIndex(qMax(0, chosen.isEmpty() ? 0 : m_where->findData(chosen)));
+	}
+	{
+		const QSignalBlocker quiet(m_rules);
+		fzn_keep_place kept(m_rules, 0, ROLE_ID);
+
+		m_rules->clear();
+		for (const fzn_rpc_visit_rule_t &r : rules) {
+			const QString p = QString::fromUtf8(r.who), what = QString::fromUtf8(r.what);
+			const QString who = m_names.contains(p)                     ? m_names.value(p)
+			                    : p.startsWith(QLatin1String("login:")) ? p.mid(6)
+			                    : p.startsWith(QLatin1String("fuzznet:")) ? tr("somebody by the key %1").arg(p.mid(8, 8))
+			                                                              : p;
+			const QString of = what.isEmpty() ? tr("everything") : m_subjects.contains(what) ? m_label : what;
+			QStringList where;
+
+			for (size_t i = 0; i < r.machine_count; i++) {
+				QString name = QString::fromLatin1(r.machines[i]);
+
+				for (const auto &m : std::as_const(m_machines))
+					if (m.first == name && !m.second.isEmpty()) {
+						name = m.second;
+						break;
+					}
+				where << name;
+			}
+			QString line = (r.level == FZN_RPC_RULE_LOOK  ? tr("%1 may look at %2 on %3")
+			                : r.level == FZN_RPC_RULE_USE ? tr("%1 may use %2 on %3")
+			                                              : tr("%1 may manage %2 on %3"))
+			                       .arg(who, of, where.isEmpty() ? tr("every machine") : where.join(QStringLiteral(", ")));
+			if (r.until_s)
+				line += (qint64)r.until_s <= QDateTime::currentSecsSinceEpoch()
+				                ? tr(" (it has ended)")
+				                : tr(", until %1").arg(QDateTime::fromSecsSinceEpoch((qint64)r.until_s).toString(QStringLiteral("yyyy-MM-dd hh:mm")));
+			auto *item = new QListWidgetItem(line, m_rules);
+
+			item->setData(ROLE_ID, QString::fromLatin1(r.id));
+		}
+	}
+	m_rules->updateGeometry();
+	m_rules->setVisible(!rules.empty());
+	m_end->setVisible(!rules.empty());
+	m_end->setEnabled(m_rules->currentRow() >= 0);
+	m_none->setVisible(rules.empty());
+	return true;
+}
+
+int fzn_rules_view::count() const { return m_rules->count(); }
+
+bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 seconds)
+{
+	const QString who = name.trimmed();
+	const bool ours = !m_subjects.isEmpty() && m_what->currentIndex() == 0;
+	QString principal = m_names.key(who);
+	fzn_rpc_visit_rule_t r;
+	fzn_rpc_let_t told;
+	QString password, failed;
+	char id[9];
+
+	m_given->hide();
+	m_copy->hide();
+	m_given->clear();
+	m_for_them.clear();
+	if (who.isEmpty()) {
+		m_status->setText(tr("Say who: a contact, or a name they log in by."));
+		return false;
+	}
+	if (principal.isEmpty())
+		principal = who.contains(QLatin1Char(':')) ? who : QStringLiteral("login:") + who;
+	memset(&r, 0, sizeof r);
+	r.level = level;
+	if (principal.toUtf8().size() >= (int)sizeof r.who) {
+		m_status->setText(tr("That name is too long."));
+		return false;
+	}
+	snprintf(r.who, sizeof r.who, "%s", principal.toUtf8().constData());
+	if (where > 0 && where <= m_machines.size()) {
+		snprintf(r.machines[0], sizeof r.machines[0], "%s", m_machines[where - 1].first.toLatin1().constData());
+		r.machine_count = 1;
+	}
+	if (seconds > 0)
+		r.until_s = (uint64_t)(QDateTime::currentSecsSinceEpoch() + seconds);
+	/* A PROGRAM THAT ANSWERS BY SEVERAL NAMES is let by a rule for each. */
+	const QStringList subjects = ours ? m_subjects : QStringList{ QString() };
+	for (const QString &s : subjects) {
+		snprintf(r.what, sizeof r.what, "%s", s.toUtf8().constData());
+		const int rc = fzn_rpc_visit_rule_everywhere(&m_rpc->c, &r, id, &told);
+
+		if (told.password[0])
+			password = QString::fromLatin1(told.password);
+		memset(told.password, 0, sizeof told.password);
+		if (rc != FZN_RPC_OK) {
+			(void)fail();
+			if (password.isEmpty())
+				return false;
+			/* A PASSWORD SET IS THEIRS whatever came after, so it is shown. */
+			failed = m_status->text();
+			break;
+		}
+	}
+	const QString shown = principal.startsWith(QLatin1String("login:")) ? principal.mid(6) : who;
+
+	if (!password.isEmpty()) {
+		m_for_them = tr("Name: %1\nPassword: %2").arg(shown, password);
+		m_given->setText(m_for_them + QLatin1Char('\n') + tr("The password is shown only now. Each machine's own code says where it is."));
+		m_given->show();
+		m_copy->show();
+	}
+	(void)refresh();
+	if (!failed.isEmpty())
+		m_status->setText(tr("Not let in: %1").arg(failed));
+	else
+		m_status->setText(principal.startsWith(QLatin1String("fuzznet:")) ? tr("%1 may come in as themselves, from any device of theirs.").arg(who)
+		                  : password.isEmpty()                            ? tr("%1 is let in, by the password they have.").arg(shown)
+		                                                                  : tr("%1 is let in.").arg(shown));
+	return failed.isEmpty();
+}
+
+bool fzn_rules_view::end(int row)
+{
+	QListWidgetItem *item = row >= 0 ? m_rules->item(row) : nullptr;
+
+	if (!item)
+		return false;
+	const QString line = item->text();
+
+	if (fzn_rpc_visit_rule_remove(&m_rpc->c, item->data(ROLE_ID).toString().toLatin1().constData()) != FZN_RPC_OK)
+		return fail();
+	(void)refresh();
+	m_status->setText(tr("Ended, on every machine: %1. Their login stays.").arg(line));
+	return true;
+}
+
+QString fzn_rules_view::given() const { return m_for_them; }
+
+QStringList fzn_rules_view::rules() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_rules->count(); i++)
+		out << m_rules->item(i)->text();
+	return out;
+}
+
+QStringList fzn_rules_view::places() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_where->count(); i++)
+		out << m_where->itemText(i);
+	return out;
+}
+
+QString fzn_rules_view::status() const { return m_status->text(); }

@@ -93447,8 +93447,27 @@ one line of the estate's says it, by sec 1858's ladder (`node/rule.h`):
 
 **Left:** people and machines in groups; `all machines` and a machine as WHO, which is what
 replaces each machine being admin of all; what a program calls each of its operations, in
-place of a procedure's name; the GUI, where letting somebody in is still for the machine in
-hand; and saying why somebody may.
+place of a procedure's name; and saying why somebody may. ~~The GUI.~~ Sec 1872.
 
 **Tests:** `rule_test`, `rpc_test`, `tool/live_rules.py`: two machines and a person's own
 device. Sabotage: five entries.
+
+## 1872. The estate's rules in a window, 2026-12-17 {#rules-view}
+
+Status:  settled 2026-12-17
+Decides: rules-view
+
+`gui/rules_view`: each rule of sec 1871 as a line -- "alice may manage everything on nas,
+until 2026-12-24 09:00" -- with a button that ends it; and one made by a contact's name or a
+name to log in by, what they may, on which machine, and for how long. A contact comes as
+themselves; somebody without a password is made one, shown once. A program that offers its own
+part (`offer`) has that beside *everything*, a rule for each name it answers by.
+
+- **Beneath the machine's own list** in `visitors_view`, so every program that hosts that has
+  it, and a widget by itself for one that wants it elsewhere.
+- **The door's switch told half the truth:** off, with people let in by a rule. It says so now
+  in words under it. *Rejected:* the switch on by itself: turning it off would then not shut
+  anything.
+- With a node of before the rules the part is not there.
+
+**Tests:** `rules_view_test`, `visitors_view_test`, `qtty_render_test`. Sabotage: two entries.

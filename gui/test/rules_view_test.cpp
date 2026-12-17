@@ -1,0 +1,121 @@
+/* Who may do what on all one's machines, sec 1872, from a scripted node: the rules in words,
+ * one made for a contact, one by a name with a password, one for a machine, and one ended. */
+#include "../rules_view.h"
+#include "shot.h"
+
+#include <QApplication>
+#include <QDateTime>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(ok, why) \
+	do { \
+		checks++; \
+		if (!(ok)) { \
+			failures++; \
+			fprintf(stderr, "  FAIL rules_view_test.cpp:%d: %s\n", __LINE__, why); \
+		} \
+	} while (0)
+
+#define CARA "4444444444444444444444444444444444444444444444444444444444444444"
+#define HERE "1111111111111111111111111111111111111111111111111111111111111111"
+#define NAS "2222222222222222222222222222222222222222222222222222222222222222"
+#define M1 "0123456789abcdef"
+#define M2 "fedcba9876543210"
+
+static QStringList held, added;
+static QByteArray logins;
+static bool old, refused;
+static int made;
+
+static size_t node(void *, const char *line, char *reply, size_t cap)
+{
+	const QByteArray l(line);
+
+	if (old && l.contains("rule"))
+		return (size_t)snprintf(reply, cap, "unsupported\n");
+	if (l == "list rule 0")
+		return (size_t)snprintf(reply, cap, "ok 0 %d 0%s%s\n", (int)held.size(), held.isEmpty() ? "" : " ", held.join(' ').toUtf8().constData());
+	if (l.startsWith("add rule ")) {
+		if (refused)
+			return (size_t)snprintf(reply, cap, "denied only one in charge may say so\n");
+		QList<QByteArray> w = l.mid(9).split(' ');
+		const QString id = QString::number(++made).rightJustified(8, '0');
+		const QByteArray until = w.size() == 5 ? w.takeAt(3).mid(6) : QByteArray("0");
+		added << QString::fromUtf8(l);
+		held << QString("%1,%2,%3,%4,%5,%6").arg(id, w[0], w[1], QString(w[2]).replace(',', '+'), until, w[3]);
+		return (size_t)snprintf(reply, cap, "ok %s\n", id.toLatin1().constData());
+	}
+	if (l.startsWith("remove rule ")) {
+		for (int i = 0; i < held.size(); i++)
+			if (held[i].startsWith(QString::fromUtf8(l.mid(12))))
+				held.removeAt(i);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (l == "list contact 0")
+		return (size_t)snprintf(reply, cap, "ok 1 0 cara," CARA "\n");
+	if (l == "list machine")
+		return (size_t)snprintf(reply, cap, "ok 2 " M2 "," NAS " " M1 "," HERE "\n");
+	if (l.startsWith("list sibling"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 " NAS ",127.0.0.1:4000,paired,3,nas\n");
+	if (l == "list login config")
+		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
+	if (l.startsWith("set login config ") || l.startsWith("set login-password ")) {
+		logins += l + '\n';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (l.startsWith("get login-password "))
+		return (size_t)snprintf(reply, cap, "ok none\n");
+	return (size_t)snprintf(reply, cap, "unsupported\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	QApplication app(argc, argv);
+	fzn_rules_view v(node, nullptr);
+
+	v.resize(360, 640);
+	v.show();
+	CHECK(v.refresh() && v.known() && !v.count() && v.rules().isEmpty(), "an estate with no rule has some");
+	CHECK(v.places().size() == 3 && v.places()[0] == "on every machine" && v.places().contains("on nas") && v.places().contains("on this one"),
+	      "the machines are not offered by their names");
+
+	/* A CONTACT, AS THEMSELVES: by the name this user knows them by, and no password. */
+	CHECK(v.let_in("cara", 1) && added.last() == "add rule look everything all fuzznet:" CARA && logins.contains("set login config fuzznet:" CARA)
+	              && !logins.contains("password") && v.given().isEmpty(),
+	      "a contact is not let in as themselves");
+	CHECK(v.rules() == QStringList{ "cara may look at everything on every machine" } && v.status().contains("as themselves"), "a rule is not said in words");
+
+	/* BY A NAME, managing one machine for a week, with a password shown once. */
+	const int nas = (int)v.places().indexOf("on nas");
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+	CHECK(v.let_in(" al ", 3, nas, 7 * 86400) && added.last().startsWith("add rule manage everything " M2 " until=")
+	              && qAbs(added.last().section("until=", 1).section(' ', 0, 0).toLongLong() - now - 7 * 86400) < 5 && added.last().endsWith(" login:al"),
+	      "a rule for one machine and a week is something else");
+	CHECK(v.given().startsWith("Name: al\nPassword: ") && logins.contains("set login-password login:al "), "there is no password to give them");
+	CHECK(v.rules().size() == 2 && v.rules()[1].startsWith("al may manage everything on nas, until "), "its machine or its end is not said");
+	fzn_test_shot(&v, "rules_view");
+
+	/* A PROGRAM'S OWN PART, by both its names. */
+	v.offer({ "raid", "raidlong" }, "your arrays");
+	CHECK(v.let_in("bo", 2) && added.size() == 4 && added[2] == "add rule use raid all login:bo" && added[3] == "add rule use raidlong all login:bo"
+	              && v.rules().last() == "bo may use your arrays on every machine",
+	      "a program of two names is let by one of them");
+
+	CHECK(v.end(0) && v.count() == 3 && !v.rules().join('|').contains("cara") && v.status().contains("Ended, on every machine: cara"), "a rule ended stays");
+	CHECK(!v.end(9) && !v.let_in("  ", 1) && v.status().startsWith("Say who"), "nobody is let in, or nothing is ended");
+	const int before = (int)added.size();
+	refused = true;
+	CHECK(!v.let_in("cara", 1) && v.status().contains("only one in charge") && added.size() == before, "why not is not said");
+
+	/* A NODE OF BEFORE THE RULES. */
+	old = true;
+	(void)v.refresh();
+	CHECK(!v.known(), "a node that knows of no rules is said to");
+	printf("rules_view_test: %d checks, %d failure(s)\n", checks, failures);
+	return failures != 0;
+}

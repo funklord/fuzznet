@@ -1,6 +1,7 @@
 /* Who may log in to configure this machine, sec 1835, from a scripted node: the
  * door shut and opened, the code to give, who may do everything, who is in. */
 #include "../visitors_view.h"
+#include "../rules_view.h"
 #include "shot.h"
 
 #include <QApplication>
@@ -29,6 +30,7 @@ static char audience[32], admins[128], last[300], grants[128] = "login:bob=rx";
 static char longs[128], dan_given[80], dan_password[16] = "none";
 static bool dan_in;
 static char outside[80];
+static const char *rules = "unsupported\n";
 static bool bob_in = true, off, no_address, cara_in, another;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -38,6 +40,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (strncmp(line, "list ", 5) != 0 && strncmp(line, "get ", 4) != 0)
 		snprintf(last, sizeof last, "%s", line);
+	if (!strcmp(line, "list rule 0"))
+		return (size_t)snprintf(reply, cap, "%s", rules);
 	if (!strcmp(line, "get setting host visit/audience"))
 		return (size_t)(audience[0] ? snprintf(reply, cap, "ok host %s\n", audience) : snprintf(reply, cap, "ok absent\n"));
 	if (!strcmp(line, "get setting host visit/admin"))
@@ -145,6 +149,12 @@ int main(int argc, char **argv)
 
 	CHECK(v.refresh() && !v.is_open() && open && !open->isChecked() && v.status().isEmpty(),
 	      "a machine nobody may log in to is not shown so");
+	/* OPEN BY A RULE of the estate's where its own switch is off: said, sec 1872. */
+	CHECK(v.by_rule().isEmpty() && v.rules()->isHidden(), "a node of before the rules is said to have some");
+	rules = "ok 0 1 0 01234567,look,everything,all,0,login:alice\n";
+	CHECK(v.refresh() && !v.is_open() && v.by_rule().contains("open all the same") && !v.rules()->isHidden() && v.rules()->count() == 1,
+	      "a door open by a rule is said to be shut");
+	rules = "unsupported\n";
 	open->click();
 	CHECK(!strcmp(last, "set setting host visit/audience config") && v.is_open() && open->isChecked(),
 	      "the switch did not open the door for config's logins");

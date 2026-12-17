@@ -9684,6 +9684,20 @@ SABOTAGES = [
 		"the same name let in again has every rule of the last one; live_rules only -- sec 1871",
 	),
 	(
+		"rules-view-one-name",
+		"gui/rules_view.cpp",
+		"\tconst QStringList subjects = ours ? m_subjects : QStringList{ QString() };\n",
+		"\tconst QStringList subjects = ours ? m_subjects.mid(0, 1) : QStringList{ QString() };\n",
+		"a program that answers by two names lets somebody half in; rules_view_test -- sec 1872",
+	),
+	(
+		"rules-view-contact-by-name",
+		"gui/rules_view.cpp",
+		"\tif (principal.isEmpty())\n",
+		"\tif (!principal.isEmpty() || principal.isEmpty())\n",
+		"a contact let in is a stranger with their name and a password; rules_view_test -- sec 1872",
+	),
+	(
 		"load-watch-for-ever",
 		"node/load_watch.c",
 		"\t\tif (now_ms >= r->until_ms) {\n",

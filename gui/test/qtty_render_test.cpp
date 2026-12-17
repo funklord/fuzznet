@@ -74,6 +74,7 @@ extern "C" {
 #include "../alarms_view.h"
 #include "../connect_view.h"
 #include "../visitors_view.h"
+#include "../rules_view.h"
 #include "../estate_tree.h"
 #include "../load_view.h"
 #include "../agenda_view.h"
@@ -492,6 +493,7 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_reach_view reach_v(empty_node, nullptr);
 	fzn_alarms_view alarms_v(empty_node, nullptr);
 	fzn_connect_view connect_v(empty_node, nullptr);
+	fzn_rules_view rules_v(empty_node, nullptr);
 	fzn_visitors_view visitors_v(empty_node, nullptr);
 	(void)visitors_v.refresh();
 	(void)alarms_v.refresh();
@@ -849,6 +851,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "connect_view", &connect_v, "Configuring this machine." },
 			/* WHAT SOMEBODY LET IN IS NOT, said first (sec 1835). */
 			{ "visitors_view", &visitors_v, "not one of yours" },
+			{ "rules_view", &rules_v, "Nobody is let in everywhere" },
 			/* THIS MACHINE ALONE, counted in words (sec 1820). */
 			{ "estate_tree", &estate_v, "1 machine with 1 peer." },
 			{ "load_view", &load_v, "No host has said how hard it works yet." },

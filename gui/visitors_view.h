@@ -37,6 +37,7 @@ class QLineEdit;
 class QListWidget;
 class QPushButton;
 class fzn_qr_view;
+class fzn_rules_view;
 struct fzn_gui_rpc;
 
 class fzn_visitors_view : public QWidget {
@@ -84,6 +85,10 @@ public:
 	/* Row `row` of who is in. */
 	bool put_out(int row);
 
+	/* WHAT HOLDS ON EVERY MACHINE, sec 1872, beneath what is this one's. */
+	fzn_rules_view *rules() const { return m_rules; }
+	QString by_rule() const;
+
 	bool is_open() const;
 	QString code() const;
 	QStringList logins() const;   /* "[x] alice", "[ ] bob"; offered, as shown */
@@ -120,6 +125,8 @@ private:
 	QListWidget *m_in;
 	QPushButton *m_out;
 	QLabel *m_status;
+	QLabel *m_rules_in;	/* that the door is open by a rule, where it says shut */
+	fzn_rules_view *m_rules;
 };
 
 #endif /* FZN_GUI_VISITORS_VIEW_H */

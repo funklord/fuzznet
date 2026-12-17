@@ -8,6 +8,7 @@
 #include "qr_view.h"
 #include "combo.h"
 #include "rpc_ask.h"
+#include "rules_view.h"
 
 #include <QCheckBox>
 #include <QClipboard>
@@ -168,7 +169,13 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addWidget(m_open);
 	col->addWidget(intro);
 	col->addWidget(m_status);
+	m_rules_in = fzn_plain_label(this);
+	m_rules_in->setWordWrap(true);
+	m_rules_in->hide();
+	col->addWidget(m_rules_in);
 	col->addWidget(m_box);
+	m_rules = new fzn_rules_view(ask, ask_ctx, this);
+	col->addWidget(m_rules);
 	col->addStretch(1);
 	m_box->hide();
 
@@ -245,6 +252,12 @@ bool fzn_visitors_view::refresh()
 		fzn_keep_answer::said(m_status);
 		return m_rpc->c.answered;
 	}
+	/* A NODE BEFORE THE RULES has none to show, and its refusal is nobody's news. */
+	(void)m_rules->refresh();
+	m_rules->setVisible(m_rules->known());
+	m_rules_in->setText(audience[0] || !m_rules->count() ? QString()
+	                                                     : tr("It is open all the same to those let in on all your machines, below."));
+	m_rules_in->setVisible(!m_rules_in->text().isEmpty());
 	m_open->setChecked(audience[0] != '\0');
 	m_box->setVisible(audience[0] != '\0');
 	m_status->clear();
@@ -396,6 +409,8 @@ bool fzn_visitors_view::refresh()
 	return true;
 }
 
+QString fzn_visitors_view::by_rule() const { return m_rules_in->text(); }
+
 bool fzn_visitors_view::open(const QString &audience)
 {
 	const QByteArray word = audience.trimmed().toUtf8();
@@ -446,6 +461,7 @@ void fzn_visitors_view::offer(const QStringList &subjects, const QString &label)
 {
 	m_subjects = subjects;
 	m_label = label;
+	m_rules->offer(subjects, label);
 	m_level->clear();
 	m_level->addItems({ tr("nothing"), tr("look at %1").arg(label), tr("change %1").arg(label),
 	                    tr("everything on this machine") });
