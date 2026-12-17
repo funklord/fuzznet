@@ -4861,6 +4861,9 @@ static void test_the_title_cache(void)
 	      "and the renamed note is opened once, under its new root");
 }
 
+static uint64_t pushed_on;
+static uint64_t a_day_on(void) { return 1797000000000u + pushed_on; }
+
 static void test_pushing_texts(void)
 {
 	static char long_text[5001];
@@ -4882,27 +4885,52 @@ static void test_pushing_texts(void)
 	CHECK(ask(line) == FZN_REPLY_OK, "fixture: its text a blob");
 	(void)unlink(path);
 
-	CHECK(fzn_node_notes_push_texts(&notes, ask_self, NULL, &t) == 1 && t.offered == 0u,
+	CHECK(fzn_node_notes_push_texts(&notes, NULL, ask_self, NULL, &t) == 1 && t.offered == 0u,
 	      "with no shelf hooks, nothing is offered");
 	notes.place = fake_place;
 	notes.span = fake_span;
 	spans_taken = 0;
 	pushing_as = PEER;
-	CHECK(fzn_node_notes_push_texts(&notes, ask_self, NULL, &t) == 1 && t.offered == 1u
+	CHECK(fzn_node_notes_push_texts(&notes, NULL, ask_self, NULL, &t) == 1 && t.offered == 1u
 	              && t.pushed == 1u && t.spans == 3u && t.refused == 0u,
 	      "a wanted text is pushed span by span until it is whole");
 	CHECK(spans_taken == 3u && span_firsts[0] == 0u && span_firsts[1] == 1u
 	              && span_firsts[2] == 2u,
 	      "the spans arrive in order, each once");
-	CHECK(fzn_node_notes_push_texts(&notes, ask_self, NULL, &t) == 1 && t.offered == 1u
+	CHECK(fzn_node_notes_push_texts(&notes, NULL, ask_self, NULL, &t) == 1 && t.offered == 1u
 	              && t.pushed == 0u && t.spans == 0u,
 	      "a text the peer holds whole is offered and not sent");
+	/* AND NOT OFFERED EACH ROUND to a peer who said so, sec 1877, but to another, and to
+	 * them again after a day. */
+	{
+		uint64_t (*const was)(void) = notes.now_ms;
+
+		notes.now_ms = a_day_on;
+		pushed_on = 0;
+		CHECK(fzn_node_notes_push_texts(&notes, PEER, ask_self, NULL, &t) == 1 && t.offered == 1u
+		              && fzn_node_notes_push_texts(&notes, PEER, ask_self, NULL, &t) == 1 && t.offered == 0u,
+		      "a text the peer said it holds is offered it again");
+		CHECK(fzn_node_notes_push_texts(&notes, (const uint8_t *)long_text, ask_self, NULL, &t) == 1 && t.offered == 1u,
+		      "one peer's word is taken for another's");
+		pushed_on = FZN_NODE_NOTES_WHOLE_MS;
+		CHECK(fzn_node_notes_push_texts(&notes, PEER, ask_self, NULL, &t) == 1 && t.offered == 1u, "a day on it is not asked again");
+		notes.now_ms = was;
+	}
 	memset(stranger, 0xd6, sizeof(stranger));
 	pushing_as = stranger;
 	spans_taken = 0;
-	CHECK(fzn_node_notes_push_texts(&notes, ask_self, NULL, &t) == 1 && t.refused == 1u
+	CHECK(fzn_node_notes_push_texts(&notes, NULL, ask_self, NULL, &t) == 1 && t.refused == 1u
 	              && spans_taken == 0u,
 	      "a sender the server does not admit is refused");
+	{
+		uint64_t (*const was)(void) = notes.now_ms;
+
+		notes.now_ms = a_day_on;
+		CHECK(fzn_node_notes_push_texts(&notes, stranger, ask_self, NULL, &t) == 1 && t.refused == 1u
+		              && fzn_node_notes_push_texts(&notes, stranger, ask_self, NULL, &t) == 1 && t.offered == 1u,
+		      "a text refused, its note not there yet, is never offered again");
+		notes.now_ms = was;
+	}
 	pushing_as = PEER;
 	{
 		uint8_t req[2u + FZN_BLOB_HASH_LEN + 8u], out[8];

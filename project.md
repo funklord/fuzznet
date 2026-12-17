@@ -93617,3 +93617,31 @@ It goes when qtkit has the same.
 
 **Tests:** forty view tests by `gui/test/shot.h`, `conversation_view_test` and
 `calendar_view_test` for the finger. Sabotage: two entries.
+
+## 1877. A text a peer holds is not offered it each round, 2026-12-17 {#texts-offered-once}
+
+Status:  settled 2026-12-17
+Decides: texts-offered-once
+
+`live_many_notes` failed beside other scripts and twice alone, 2384 texts of 2500 after 100 s,
+where an idle machine took 16 s in all. **Not the load alone**: sec 448 pushes the texts of
+this host's notes to the peers it pulls from, and offered each of them every one, a request
+and an answer each, every round, with nothing kept of what they said. 2500 notes were 2500
+round trips a peer a round for ever; and as notes arrive their rounds follow each other, so
+the fetching of the texts, which waits for a round to end, had a batch of 16 between them.
+
+What a peer says it holds whole is kept, in RAM, by the first eight bytes of the text's root,
+and the text is not offered that peer again for a day. One refused, its note not there yet, is
+offered again as before. A peer that lost a text asks for it itself, and is offered it within
+the day. **14335 such requests in one run are 16; the texts are there in 16 to 21 s at load 50
+to 80, and a quiet round with 2500 notes is 0.35 s.**
+
+**The same lens over the rest**, what a round asks for everything it holds: two hosts with 300
+notes, files, contacts and settings each exchange some fifteen messages in a quiet round. The
+texts were the only one.
+
+Also here: a live script took its port by its process's number and did not look whether it was
+free, so beside others one in some hundred began with a daemon that could not bind. All forty
+take it by `free_slot` now.
+
+**Tests:** `notes_test`, `live_many_notes`. Sabotage: two entries.

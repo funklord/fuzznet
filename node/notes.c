@@ -2701,6 +2701,96 @@ static int texts_end(fzn_node_notes_texting_t *x, int *done, int ok)
 	return ok;
 }
 
+/* WHAT ONE PEER HOLDS WHOLE by its own word, sec 1877: each text by the first eight bytes of
+ * its root, which is a hash, in an open table half empty at the least; 0 is no entry. Two
+ * roots alike there is one text offered a day late. */
+struct fzn_node_notes_whole {
+	uint8_t peer[FZN_PUBKEY_LEN];
+	uint64_t since_ms;
+	uint64_t *at;
+	size_t room, used;
+};
+
+static uint64_t whole_mark(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	const uint64_t mark = fzn_get_be64(root);
+
+	return mark ? mark : 1u;
+}
+
+static size_t whole_slot(const uint64_t *at, size_t room, uint64_t mark)
+{
+	size_t i = (size_t)(mark % room);
+
+	while (at[i] && at[i] != mark)
+		i = (i + 1u) % room;
+	return i;
+}
+
+static int whole_there(const struct fzn_node_notes_whole *w, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	const uint64_t mark = whole_mark(root);
+
+	return w && w->room && w->at[whole_slot(w->at, w->room, mark)] == mark;
+}
+
+/* NOT KEPT where there is no memory for it: the text is offered again, as every one was. */
+static void whole_said(struct fzn_node_notes_whole *w, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	const uint64_t mark = whole_mark(root);
+	size_t i;
+
+	if (!w)
+		return;
+	if (2u * (w->used + 1u) > w->room) {
+		const size_t room = w->room ? 2u * w->room : 64u;
+		uint64_t *const at = calloc(room, sizeof(*at));
+
+		if (!at)
+			return;
+		for (i = 0; i < w->room; i++)
+			if (w->at[i])
+				at[whole_slot(at, room, w->at[i])] = w->at[i];
+		free(w->at);
+		w->at = at;
+		w->room = room;
+	}
+	i = whole_slot(w->at, w->room, mark);
+	w->used += !w->at[i];
+	w->at[i] = mark;
+}
+
+/* THE PEER'S, made if it has none, and empty where what it said is a day old. */
+static struct fzn_node_notes_whole *whole_of(fzn_node_notes_t *n, const uint8_t *peer)
+{
+	const uint64_t now = n->now_ms ? n->now_ms() : 0u;
+	struct fzn_node_notes_whole **more, *w;
+	size_t i;
+
+	if (!peer || !now)
+		return NULL;
+	for (i = 0; i < n->whole_count && memcmp(n->whole[i]->peer, peer, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (i == n->whole_count) {
+		if (!(more = realloc(n->whole, (i + 1u) * sizeof(*more))))
+			return NULL;
+		n->whole = more;
+		if (!(w = calloc(1u, sizeof(*w))))
+			return NULL;
+		memcpy(w->peer, peer, FZN_PUBKEY_LEN);
+		w->since_ms = now;
+		n->whole[n->whole_count++] = w;
+	}
+	w = n->whole[i];
+	if (now < w->since_ms || now - w->since_ms >= FZN_NODE_NOTES_WHOLE_MS) {
+		free(w->at);
+		w->at = NULL;
+		w->room = w->used = 0;
+		w->since_ms = now;
+	}
+	return w;
+}
+
 /* THE NEXT TEXT HELD WHOLE HERE, offered; or the end. ONLY A TEXT HELD WHOLE
  * HERE is offered: a part has no proofs. */
 static int texts_next_offer(fzn_node_notes_texting_t *x, uint8_t *request, size_t *request_len,
@@ -2749,7 +2839,7 @@ static int texts_next_span(fzn_node_notes_texting_t *x, uint8_t *request, size_t
 	return texts_next_offer(x, request, request_len, done);
 }
 
-int fzn_node_notes_push_texts_begin(fzn_node_notes_texting_t *x, fzn_node_notes_t *n,
+int fzn_node_notes_push_texts_begin(fzn_node_notes_texting_t *x, fzn_node_notes_t *n, const uint8_t *peer,
                                     uint8_t *request, size_t cap, size_t *request_len, int *done)
 {
 	size_t i, j;
@@ -2759,15 +2849,17 @@ int fzn_node_notes_push_texts_begin(fzn_node_notes_texting_t *x, fzn_node_notes_
 	memset(&x->tally, 0, sizeof(x->tally));
 	x->n = n;
 	x->n_roots = x->at = 0;
+	x->whole = NULL;
 	*done = 0;
 	if (!n->place || !n->span || fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
 		return texts_end(x, done, 1);
-	/* EVERY TEXT A NOTE HERE NAMES, each once. */
+	x->whole = whole_of(n, peer);
+	/* EVERY TEXT A NOTE HERE NAMES and the peer has not said it holds, each once. */
 	for (i = 0; i < view->count && x->n_roots < FZN_NOTES_MAX; i++) {
 		fzn_note_blob_ref_t ref;
 		int seen = 0;
 
-		if (!fzn_notes_ref_of(&view->nodes[i], &ref))
+		if (!fzn_notes_ref_of(&view->nodes[i], &ref) || whole_there(x->whole, ref.root))
 			continue;
 		for (j = 0; j < x->n_roots && !seen; j++)
 			seen = memcmp(x->roots[j], ref.root, FZN_BLOB_HASH_LEN) == 0;
@@ -2808,6 +2900,7 @@ int fzn_node_notes_push_texts_step(fzn_node_notes_texting_t *x, const uint8_t *r
 		}
 		x->first += x->count;
 		if (outcome != TEXT_WANTED) {
+			whole_said(x->whole, x->roots[x->at]);
 			x->at++;
 			return texts_next_offer(x, request, request_len, done);
 		}
@@ -2819,6 +2912,7 @@ int fzn_node_notes_push_texts_step(fzn_node_notes_texting_t *x, const uint8_t *r
 		return texts_next_offer(x, request, request_len, done);
 	}
 	if (outcome == TEXT_WHOLE) {
+		whole_said(x->whole, x->roots[x->at]);
 		x->at++;
 		return texts_next_offer(x, request, request_len, done);
 	}
@@ -2827,7 +2921,7 @@ int fzn_node_notes_push_texts_step(fzn_node_notes_texting_t *x, const uint8_t *r
 	return texts_next_span(x, request, request_len, done);
 }
 
-int fzn_node_notes_push_texts(fzn_node_notes_t *n, fzn_notes_sync_ask_t ask, void *ask_ctx,
+int fzn_node_notes_push_texts(fzn_node_notes_t *n, const uint8_t *peer, fzn_notes_sync_ask_t ask, void *ask_ctx,
                               fzn_node_notes_text_tally_t *tally)
 {
 	static fzn_node_notes_texting_t x;
@@ -2839,7 +2933,7 @@ int fzn_node_notes_push_texts(fzn_node_notes_t *n, fzn_notes_sync_ask_t ask, voi
 	if (!n || !ask || !tally)
 		return 0;
 	memset(tally, 0, sizeof(*tally));
-	ok = fzn_node_notes_push_texts_begin(&x, n, request, sizeof(request), &request_len, &done);
+	ok = fzn_node_notes_push_texts_begin(&x, n, peer, request, sizeof(request), &request_len, &done);
 	while (ok && !done) {
 		/* Asked first, apart from the step: see `record/exchange.c`. */
 		reply_len = 0;

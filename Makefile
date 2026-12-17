@@ -9205,7 +9205,7 @@ endif
 	@timeout 200 python3 tool/live_host_session.py $(EXT_DAEMON)
 	@timeout 580 python3 tool/live_group_call.py $(FUZZNETD)
 	@timeout 480 python3 tool/live_sibling_call.py $(FUZZNETD) $(DEVICE_SIM)
-	@timeout 1120 python3 tool/live_many_notes.py $(FUZZNETD)
+	@timeout 660 python3 tool/live_many_notes.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_many_shared.py $(FUZZNETD)
 	@timeout 220 python3 tool/live_many_contacts.py $(FUZZNETD)
 	@$(if $(GROUPS_ON),timeout 700 python3 tool/live_many_groups.py $(FUZZNETD),echo \

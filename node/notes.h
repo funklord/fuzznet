@@ -207,6 +207,10 @@ typedef struct fzn_node_notes {
 	fzn_node_notes_place_fn place;
 	fzn_node_notes_span_fn span;
 	void *text_ctx;
+	/* WHAT EACH PEER SAID IT HOLDS WHOLE, sec 1877, so that it is not offered again each
+	 * round: allocated as peers are met, in RAM alone. Zeroed to begin with. */
+	struct fzn_node_notes_whole **whole; /* each where it was made: a push holds one */
+	size_t whole_count;
 	/* The wall clock, in milliseconds. */
 	uint64_t (*now_ms)(void);
 	/* Set when a write takes -- a note, a share, an import -- or emptying
@@ -361,7 +365,7 @@ int fzn_node_notes_release_purges(fzn_node_notes_t *n, size_t *released, size_t 
  * pushed note whose text stayed on its writer was a note no one else could
  * read; the peer takes a text only for a note it holds, at that note's
  * length, from a sender it admits. */
-int fzn_node_notes_push_texts(fzn_node_notes_t *n, fzn_notes_sync_ask_t ask, void *ask_ctx,
+int fzn_node_notes_push_texts(fzn_node_notes_t *n, const uint8_t *peer, fzn_notes_sync_ask_t ask, void *ask_ctx,
                               fzn_node_notes_text_tally_t *tally);
 
 /* THE SAME PUSH AS STEPS, sec 636: begin writes the first offer, or sets
@@ -380,9 +384,16 @@ typedef struct fzn_node_notes_texting {
 	size_t n_roots, at;    /* the text offered or spanned */
 	uint64_t first, count; /* its next span, and the last span's leaves */
 	fzn_node_notes_text_tally_t tally;
+	struct fzn_node_notes_whole *whole; /* the peer's, or NULL */
 } fzn_node_notes_texting_t;
 
-int fzn_node_notes_push_texts_begin(fzn_node_notes_texting_t *x, fzn_node_notes_t *n,
+/* HOW LONG A PEER'S WORD THAT IT HOLDS A TEXT is good for: one that lost some is offered
+ * them again within it, and asks for them itself sooner. */
+#define FZN_NODE_NOTES_WHOLE_MS (24u * 3600u * 1000u)
+
+/* `peer` WHOM, sec 1877: what they said they hold whole is not offered them again. NULL
+ * offers everything. */
+int fzn_node_notes_push_texts_begin(fzn_node_notes_texting_t *x, fzn_node_notes_t *n, const uint8_t *peer,
                                     uint8_t *request, size_t cap, size_t *request_len, int *done);
 
 int fzn_node_notes_push_texts_step(fzn_node_notes_texting_t *x, const uint8_t *reply,

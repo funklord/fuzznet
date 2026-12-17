@@ -7779,7 +7779,7 @@ static void notes_start(struct pull_target *pulls, size_t npulls, uint64_t now)
 		 * would be a note nobody there could read. */
 		len = 0;
 		done = 0;
-		nt->texts.ok = fzn_node_notes_push_texts_begin(&nt->texts.state, &node_notes,
+		nt->texts.ok = fzn_node_notes_push_texts_begin(&nt->texts.state, &node_notes, pulls[t].pairing.node,
 		                                               nt->texts.request,
 		                                               sizeof(nt->texts.request), &len,
 		                                               &done);

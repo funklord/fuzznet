@@ -9810,6 +9810,20 @@ SABOTAGES = [
 		"a table shows half the rows it has room for; alarms_view_test -- sec 1876",
 	),
 	(
+		"texts-offered-every-round",
+		"node/notes.c",
+		"\t\tif (!fzn_notes_ref_of(&view->nodes[i], &ref) || whole_there(x->whole, ref.root))\n",
+		"\t\tif (!fzn_notes_ref_of(&view->nodes[i], &ref))\n",
+		"every text is offered every peer each round for ever; notes_test -- sec 1877",
+	),
+	(
+		"texts-whole-for-ever",
+		"node/notes.c",
+		"now < w->since_ms || now - w->since_ms >= FZN_NODE_NOTES_WHOLE_MS",
+		"now < w->since_ms",
+		"a peer that lost a text is never offered it again; notes_test -- sec 1877",
+	),
+	(
 		"load-watch-for-ever",
 		"node/load_watch.c",
 		"\t\tif (now_ms >= r->until_ms) {\n",
@@ -22147,8 +22161,8 @@ SABOTAGES = [
 	(
 		"texts-step-spans-on",
 		"node/notes.c",
-		"\t\tif (outcome != TEXT_WANTED) {\n\t\t\tx->at++;\n",
-		"\t\tif (1) {\n\t\t\tx->at++;\n",
+		"\t\tif (outcome != TEXT_WANTED) {\n\t\t\twhole_said(x->whole, x->roots[x->at]);\n\t\t\tx->at++;\n",
+		"\t\tif (1) {\n\t\t\twhole_said(x->whole, x->roots[x->at]);\n\t\t\tx->at++;\n",
 		"a text pushed by steps stops after its first span, and the peer never holds it whole -- sec 636",
 	),
 	(

@@ -31,16 +31,15 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_many_contacts import cpu_ticks  # noqa: E402
-from live_rejoin import command, daemon  # noqa: E402
+from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 1100.0
+live_trim.DEADLINE = time.monotonic() + 640.0
 
 NOTES = 2500
-# Sixteen a turn: 130 s at load 50 (2026-12-17), a tenth of that on an idle machine, and
-# the wait ends as they are there.
-TEXTS_WAIT_S = 500.0
+# 20 s at load 80, sec 1877; where each text was offered each round it was past 100.
+TEXTS_WAIT_S = 90.0
 # CPU ticks a listing of NOTES may take, rounds landing in it included.
 LISTING_TICKS = 40
 # The note whose text is searched for, and how long a search of them all may take.
@@ -92,7 +91,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	port = str(28300 + (os.getpid() % 300))
+	port = str(free_slot(28300, 1, 300, 1))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
