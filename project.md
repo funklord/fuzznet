@@ -93255,7 +93255,10 @@ subscriptions based".
 
 **Built: the reading,** `node/machine_load.{c,h}`: the load, the share each processor
 worked since the reading before, memory in use, and a graphics card's two where its driver
-says them under /sys (amdgpu does). What is not known is said to be, not guessed.
+says them under /sys (amdgpu does). NVIDIA's says them in no file, so its own library is
+asked (`node/nvidia_load.c`), opened by name and only while somebody watches: 54 ms the
+first time on the ml350's RTX 3060, under one after that, and nothing is linked. What is not
+known is said to be, not guessed.
 
 **And the view,** `gui/load_view`, fed its rows (`set_rows`), so that a program with figures
 of its own can show it now.
@@ -93288,11 +93291,9 @@ later; and each view asking every host apart.
 
 **Left:**
 
-- **NVIDIA's cards** say nothing under /sys: through its own library, opened only while
-  somebody watches.
 - **An estate past what a round asks at once** (`FZND_ROUND_TARGETS_MAX`) is watched in turns,
   as it is synced: the rest go grey between their turns.
 - **A machine one only visits** (sec 1835) is not among them.
 
 **Tests:** `machine_load_test`, `load_watch_test`, `rpc_test`, `load_view_test`,
-`tool/live_load.py`. Sabotage: twelve entries.
+`tool/live_load.py`. Sabotage: fourteen entries.

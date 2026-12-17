@@ -38,6 +38,61 @@ static void say(const char *path, const char *text)
 	CHECK(f && fputs(text, f) >= 0 && !fclose(f), "fixture: %s", path);
 }
 
+/* A DRIVER of three cards: one that says both, one nothing, one its memory alone. */
+static int three(unsigned *n)
+{
+	*n = 3u;
+	return 0;
+}
+
+static int none(unsigned *n)
+{
+	(void)n;
+	return 1;
+}
+
+static int nth(unsigned i, void **card)
+{
+	static unsigned numbers[3] = { 0u, 1u, 2u };
+
+	*card = &numbers[i];
+	return 0;
+}
+
+static int used(void *card, fzn_nvidia_use_t *out)
+{
+	out->gpu = 42u;
+	return *(unsigned *)card != 0u;
+}
+
+static int held(void *card, fzn_nvidia_memory_t *out)
+{
+	out->total = 12000u;
+	out->used = 9000u;
+	return *(unsigned *)card == 1u;
+}
+
+static void nvidia(void)
+{
+	fzn_nvidia_t n = { 0 };
+	fzn_machine_card_t cards[3];
+
+	memset(cards, 0, sizeof(cards));
+	cards[0].number = 1u;
+	CHECK(fzn_nvidia_cards(&n, cards, 1u, 3u) == 1u, "with no driver there are its cards");
+	n.count = three;
+	n.card = nth;
+	n.use = used;
+	n.memory = held;
+	CHECK(fzn_nvidia_cards(&n, cards, 1u, 3u) == 3u && cards[1].number == 2u && cards[1].busy == 42u && cards[1].memory == 12000u
+	              && cards[1].memory_used == 9000u && cards[2].number == 3u && cards[2].busy == FZN_MACHINE_LOAD_UNKNOWN
+	              && cards[2].memory == 12000u,
+	      "a driver's cards were read wrong");
+	CHECK(fzn_nvidia_cards(&n, cards, 2u, 2u) == 2u, "a card past the room for them");
+	n.count = none;
+	CHECK(fzn_nvidia_cards(&n, cards, 1u, 3u) == 1u, "a driver that fails has cards");
+}
+
 int main(void)
 {
 	fzn_machine_load_t l = { 0 };
@@ -87,6 +142,7 @@ int main(void)
 	if (access("/proc/stat", R_OK) == 0)
 		CHECK(fzn_machine_load_read(&l, "") && l.cpu_count > 0u && l.memory > l.memory_used, "this machine's own load does not read");
 	fzn_machine_load_free(&l);
+	nvidia();
 
 	for (i = 0; i < sizeof(FILES) / sizeof(FILES[0]); i++) {
 		(void)snprintf(name, sizeof(name), "%s%s", root, FILES[i]);

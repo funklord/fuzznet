@@ -9565,6 +9565,20 @@ SABOTAGES = [
 		"every program of a machine measures the one machine; live_load only -- sec 1867",
 	),
 	(
+		"load-nvidia-silent-card",
+		"node/nvidia_load.c",
+		"\t\thave += (size_t)says;\n",
+		"\t\thave++;\n",
+		"a card that says nothing is a row of dashes; machine_load_test -- sec 1867",
+	),
+	(
+		"load-nvidia-first-again",
+		"node/nvidia_load.c",
+		"have ? cards[have - 1u].number + 1u : 0u",
+		"0u",
+		"two cards of one machine are both the first; machine_load_test -- sec 1867",
+	),
+	(
 		"load-view-away-as-here",
 		"gui/load_view.cpp",
 		"\t\tconst QColor c = m_row.away_s > 0 ? palette().color(QPalette::Disabled, QPalette::WindowText) : fullness(percent);\n",

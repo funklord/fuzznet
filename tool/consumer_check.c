@@ -171,6 +171,7 @@
 #include <fuzznet/node/hostup.h>
 #include <fuzznet/node/load_watch.h>
 #include <fuzznet/node/machine_load.h>
+#include <fuzznet/node/nvidia_load.h>
 #include <fuzznet/node/login1.h>
 #include <fuzznet/node/wake.h>
 #include <fuzznet/node/alarms.h>

@@ -5,7 +5,7 @@
  * so the first answers the load and the memory and says nothing of how busy anything is.
  * Linux's own files, all of them readable by anybody: /proc/loadavg, /proc/stat,
  * /proc/meminfo and, for a card whose driver says (amdgpu does), the card's directory under
- * /sys/class/drm. What a machine does not say is FZN_MACHINE_LOAD_UNKNOWN or 0 in all, never
+ * /sys/class/drm; NVIDIA's, whose driver does not, through `nvidia_load.h`. What a machine does not say is FZN_MACHINE_LOAD_UNKNOWN or 0 in all, never
  * a guess. Nothing is written, spawned or logged: the caller says what went wrong.
  */
 #ifndef FZN_NODE_MACHINE_LOAD_H
@@ -13,6 +13,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include "nvidia_load.h"
 
 #define FZN_MACHINE_LOAD_UNKNOWN 255u /* a share in percent that is not known */
 #define FZN_MACHINE_LOAD_CARDS_MAX 16u
@@ -37,6 +39,7 @@ typedef struct fzn_machine_load {
 	uint64_t memory, memory_used; /* bytes; used is what is not available to programs */
 	fzn_machine_card_t cards[FZN_MACHINE_LOAD_CARDS_MAX];
 	size_t card_count;
+	fzn_nvidia_t nvidia; /* open from the first reading of this machine until it is freed */
 } fzn_machine_load_t;
 
 /* A READING into `load`, of the machine whose files are under `root`: "" for this one, a

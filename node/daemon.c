@@ -28773,6 +28773,12 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 			    load_hosts.count);
 			fzn_load_hosts_free(&load_hosts);
 		}
+		/* NOR IS THIS ONE'S WANTED: a graphics driver held open keeps its card awake. */
+		if (!load_watchers.count && load_read_ms) {
+			fzn_machine_load_free(&load_here);
+			load_read_ms = 0;
+			say(FZN_ENTRY_DEBUG, "node/load", "nobody watches this machine's load: no longer measured");
+		}
 		return;
 	}
 	if (!between || !(len = fzn_load_watch_write(load_hosts.every_s, FZN_LOAD_FOR_S, ask, sizeof(ask))))

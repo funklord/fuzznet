@@ -176,6 +176,9 @@ int fzn_machine_load_read(fzn_machine_load_t *load, const char *root)
 		(void)fclose(f);
 	memory_read(load, root);
 	cards_read(load, root);
+	/* THIS MACHINE'S OWN DRIVER, and a test's files have none. */
+	if (!root[0] && fzn_nvidia_open(&load->nvidia))
+		load->card_count = fzn_nvidia_cards(&load->nvidia, load->cards, load->card_count, FZN_MACHINE_LOAD_CARDS_MAX);
 	return 1;
 }
 
@@ -184,5 +187,6 @@ void fzn_machine_load_free(fzn_machine_load_t *load)
 	if (!load)
 		return;
 	free(load->cpus);
+	fzn_nvidia_close(&load->nvidia);
 	memset(load, 0, sizeof(*load));
 }
