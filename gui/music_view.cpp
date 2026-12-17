@@ -1,5 +1,6 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "phone_layout.h"
@@ -235,6 +236,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			                              QT_TRANSLATE_NOOP("fzn_music_view", "Year"),
 			                              QT_TRANSLATE_NOOP("fzn_music_view", "Track") };
 		auto *box = new QVBoxLayout(m_edit);
+		fzn_no_margins(box);
 		auto *form = new QFormLayout;
 		auto *acts = new QHBoxLayout;
 		auto *save = new QPushButton(tr("Save"), m_edit);
@@ -282,6 +284,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		                                "never sent."),
 		                             m_choices);
 		auto *box = new QVBoxLayout(m_choices);
+		fzn_no_margins(box);
 		auto *keys = new QHBoxLayout;
 
 		what->setWordWrap(true);

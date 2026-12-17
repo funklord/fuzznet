@@ -1,5 +1,6 @@
 /* The calendar as a widget: gui/calendar_view.h, sec 1654. */
 #include "calendar_view.h"
+#include "compact.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
 #include "notice_line.h"
@@ -85,6 +86,7 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		bar->addWidget(m_previous);
 		bar->addWidget(m_this);
 		bar->addWidget(m_next);
+		bar->addStretch(1);
 		outer->addWidget(m_heading);
 		outer->addLayout(bar);
 	}
@@ -92,7 +94,7 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_previous, &QPushButton::clicked, this, [this]() { previous_month(); });
 	connect(m_this, &QPushButton::clicked, this, [this]() { this_month(); });
 	connect(m_next, &QPushButton::clicked, this, [this]() { next_month(); });
-	outer->addWidget(m_new);
+	outer->addWidget(m_new, 0, Qt::AlignLeft);
 	outer->addWidget(m_list, 1);
 	connect(m_new, &QPushButton::clicked, this, [this]() { new_event(); });
 	outer->addWidget(m_status);
@@ -123,7 +125,7 @@ void fzn_calendar_view::resizeEvent(QResizeEvent *event)
 	 * far as three quarters of what the month and the day's list share: a
 	 * share and not a least height, which a phone turned sideways could not
 	 * shrink from. Qt's own size, 21 px a day, elsewhere. */
-	const bool phone = fzn_phone_layout(width());
+	const bool phone = fzn_phone_layout(width()) && fzn_finger();
 	auto *outer = static_cast<QVBoxLayout *>(layout());
 
 	outer->setStretchFactor(m_month, phone ? 3 : 0);

@@ -10,18 +10,77 @@
 #ifndef FZN_GUI_TEST_SHOT_H
 #define FZN_GUI_TEST_SHOT_H
 
+#include <QCalendarWidget>
 #include <QCoreApplication>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLayout>
 #include <QPixmap>
+#include <QPushButton>
 #include <QString>
+#include <QStringList>
+#include <QTableView>
 #include <QWidget>
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+/* AS COMPACT AS THE DESKTOP'S OWN PROGRAMS, sec 1876, asked of every view shown here, at a
+ * desktop's size and with a mouse: no label with nothing to say keeps a line, no table's
+ * rows are taller than their text wants, no button is wider than its words, and nothing is
+ * a finger's size. What is not so is said, and ends the test. */
+static inline void fzn_test_compact(QWidget *view, const char *name)
+{
+	const QSize was = view->size();
+	const bool shown = view->isVisible();
+	QStringList wrong;
+
+	view->resize(900, 680);
+	view->show();
+	QCoreApplication::processEvents();
+	for (QLabel *l : view->findChildren<QLabel *>())
+		if (l->isVisibleTo(view) && l->text().isEmpty() && l->pixmap(Qt::ReturnByValue).isNull() && l->height() > 1
+		    && !l->minimumHeight()) /* a picture's place is kept for it */
+			wrong << QStringLiteral("a label with nothing to say is %1 px tall").arg(l->height());
+	for (QTableView *t : view->findChildren<QTableView *>())
+		if (t->isVisibleTo(view) && !qobject_cast<QCalendarWidget *>(t->parentWidget()) && t->verticalHeader()->defaultSectionSize() > t->fontMetrics().height() + 8)
+			wrong << QStringLiteral("the rows of \"%1\" are %2 px tall").arg(t->accessibleName()).arg(t->verticalHeader()->defaultSectionSize());
+	for (QPushButton *b : view->findChildren<QPushButton *>()) {
+		if (!b->isVisibleTo(view) || b->property("fzn_wide").toBool())
+			continue;
+		if (b->width() > b->sizeHint().width() + 8)
+			wrong << QStringLiteral("the button \"%1\" is %2 px wide and wants %3").arg(b->text()).arg(b->width()).arg(b->sizeHint().width());
+		if (b->height() > b->fontMetrics().height() + 20)
+			wrong << QStringLiteral("the button \"%1\" is %2 px tall").arg(b->text()).arg(b->height());
+	}
+	/* A BOX THAT ONLY HOLDS OTHERS repeats the page's margin, met again at each depth. */
+	for (QWidget *w : view->findChildren<QWidget *>()) {
+		const QWidget *const up = w->parentWidget();
+
+		if (w->isVisibleTo(view) && w->layout() && !strcmp(w->metaObject()->className(), "QWidget") && !w->isWindow()
+		    && strcmp(up->metaObject()->className(), "QStackedWidget") != 0 && !up->objectName().startsWith(QLatin1String("qt_"))
+		    && w->layout()->contentsMargins().top() > 0)
+			wrong << QStringLiteral("a box at %1,%2 of %3 by %4 px repeats the margin").arg(w->x()).arg(w->y()).arg(w->width()).arg(w->height());
+	}
+	for (const QString &w : wrong)
+		fprintf(stderr, "  FAIL %s, as a window 900 by 680: %s\n", name, w.toUtf8().constData());
+	if (!wrong.isEmpty() && !getenv("FZN_COMPACT_SURVEY"))
+		exit(1);
+	view->resize(was);
+	if (!shown)
+		view->hide();
+	QCoreApplication::processEvents();
+}
 
 static inline void fzn_test_shot(QWidget *view, const char *name)
 {
 	const char *dir = getenv("FZN_SHOT_DIR");
 
-	if (!dir || !*dir || !view)
+	if (!view)
+		return;
+	fzn_test_compact(view, name);
+	if (!dir || !*dir)
 		return;
 	const QSize was = view->size();
 	const bool shown = view->isVisible();

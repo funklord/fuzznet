@@ -1844,7 +1844,7 @@ SABOTAGES = [
 	(
 		"conversation-send-takes-focus",
 		"gui/conversation_view.cpp",
-		"m_bubbles->narrow ? Qt::TabFocus : Qt::StrongFocus",
+		"finger ? Qt::TabFocus : Qt::StrongFocus",
 		"Qt::StrongFocus",
 		"a tap on Send leaves the focus in the line being written -- sec 1751",
 	),
@@ -9794,6 +9794,20 @@ SABOTAGES = [
 		"\t\telse if (memcmp(c->host, host, FZN_PUBKEY_LEN) == 0)\n\t\t\tk->path.any_ms = wall_ms();\n",
 		"",
 		"whoever is called asks a session anew every few seconds of every call; live_call_path only, by its log -- sec 1875",
+	),
+	(
+		"compact-silent-label-keeps-its-line",
+		"gui/plain_label.h",
+		"\tint heightForWidth(int width) const override { return silent() ? 0 : QLabel::heightForWidth(width); }\n",
+		"",
+		"every line a view may answer on is a gap in its page until it does; hosts_view_test -- sec 1876",
+	),
+	(
+		"compact-rows-as-qt-has-them",
+		"gui/compact.h",
+		"\tif (!fzn_finger())\n\t\trows->setDefaultSectionSize",
+		"\tif (fzn_finger())\n\t\trows->setDefaultSectionSize",
+		"a table shows half the rows it has room for; alarms_view_test -- sec 1876",
 	),
 	(
 		"load-watch-for-ever",
@@ -26268,7 +26282,7 @@ SABOTAGES = [
 	(
 		"notice-no-touch",
 		"gui/conversation_view.cpp",
-		"\t\tw->setMinimumHeight(m_bubbles->narrow ? FZN_NOTICE_LINE_TOUCH_PX : 0);\n",
+		"\t\tw->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);\n",
 		"\t\tw->setMinimumHeight(0);\n",
 		"on a phone the buttons are smaller than a finger -- sec 1253",
 	),

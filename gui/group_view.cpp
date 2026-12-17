@@ -64,7 +64,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addLayout(member_row);
 	col->addLayout(add_row);
 	col->addWidget(m_earlier);
-	col->addWidget(m_leave);
+	col->addWidget(m_leave, 0, Qt::AlignLeft);
 	col->addWidget(m_status);
 
 	connect(m_add, &QPushButton::clicked, [this]() { add_member(m_contacts->currentText()); });

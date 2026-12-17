@@ -1,6 +1,7 @@
 /* The photographs this user's hosts hold, as a widget: gui/photo_view.h,
  * secs 1450, 1460. */
 #include "photo_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "answer_near.h"
 #include "phone_layout.h"
@@ -141,6 +142,7 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_date_bar = new QWidget(this);
 	{
 		auto *box = new QVBoxLayout(m_date_bar);
+		fzn_no_margins(box);
 		auto *acts = new QHBoxLayout;
 		auto *what = fzn_plain_label(tr("When it was taken, as every device lists it; the file is left as it is."),
 		                             m_date_bar);

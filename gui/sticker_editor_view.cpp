@@ -1,6 +1,7 @@
 /* Authoring a sticker pack: sticker_editor_view.h, sec 1568 -- fuzzypickles'
  * sticker editor, moved here on its author's word. */
 #include "sticker_editor_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "choose_accessible.h"
 #include "combo.h"
@@ -124,6 +125,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	/* ---- the pack itself ---- */
 	m_pack_box = new QWidget(this);
 	m_pack_grid = new QGridLayout(m_pack_box);
+	fzn_no_margins(m_pack_grid);
 	m_pack_label = fzn_plain_label(tr("Pack name"), m_pack_box);
 	m_pack_name = new QLineEdit(m_pack_box);
 	m_pack_name->setObjectName(QStringLiteral("sticker_editor_pack_name"));
@@ -141,6 +143,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	/* ---- the stickers in this pack ---- */
 	m_list_side = new QWidget(this);
 	auto *left_box = new QVBoxLayout(m_list_side);
+	fzn_no_margins(left_box);
 	m_stickers = new QListWidget(m_list_side);
 	m_stickers->setObjectName(QStringLiteral("sticker_editor_list"));
 	m_stickers->setAccessibleName(tr("Stickers in this pack"));
@@ -153,11 +156,13 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	remove_button->setAccessibleName(tr("Remove the sticker chosen"));
 	list_buttons->addWidget(add_button);
 	list_buttons->addWidget(remove_button);
+	list_buttons->addStretch(1);
 	left_box->addLayout(list_buttons);
 
 	/* ---- everything about the sticker chosen ---- */
 	m_detail = new QWidget(this);
 	auto *right_box = new QVBoxLayout(m_detail);
+	fzn_no_margins(right_box);
 
 	m_form = new QFormLayout();
 	/* Text, not a spin box: an id is 64 bits, and empty is the usual
@@ -306,6 +311,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	/* ---- open, save, build ---- */
 	m_bottom_box = new QWidget(this);
 	m_bottom_grid = new QGridLayout(m_bottom_box);
+	fzn_no_margins(m_bottom_grid);
 	m_open_button = new QPushButton(tr("Open spec..."), m_bottom_box);
 	m_open_button->setObjectName(QStringLiteral("sticker_editor_open"));
 	m_save_button = new QPushButton(tr("Save spec..."), m_bottom_box);

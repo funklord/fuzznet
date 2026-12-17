@@ -1,6 +1,7 @@
 /* See retention_view.h. */
 
 #include "retention_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "plain_label.h"
 #include "keep_place.h"
@@ -67,12 +68,14 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	node_col->addWidget(m_node, 1);
 	node_buttons->addWidget(m_add_node);
 	node_buttons->addWidget(m_remove_node);
+	node_buttons->addStretch(1);
 	node_col->addLayout(node_buttons);
 	node_col->addWidget(m_status);
 	estate_col->addWidget(fzn_plain_label(QStringLiteral("The estate's rules"), this));
 	estate_col->addWidget(m_estate, 1);
 	estate_buttons->addWidget(m_add_estate);
 	estate_buttons->addWidget(m_remove_estate);
+	estate_buttons->addStretch(1);
 	estate_col->addLayout(estate_buttons);
 	estate_col->addWidget(m_estate_status);
 	lists->addLayout(node_col, 1);
@@ -84,6 +87,7 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	auto *form_box = new QWidget(this);
 	{
 		auto *form = new QFormLayout(form_box);
+		fzn_no_margins(form);
 		static const char *const LEVELS[] = { "critical", "error", "warning", "note",
 			                              "info",     "verbose", "debug",  "trace" };
 
@@ -161,7 +165,7 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	outer->addLayout(lists, 1);
 	/* FULL WIDTH, so it is read whole at any width. */
 	outer->addWidget(m_estate_note);
-	outer->addWidget(m_refresh);
+	outer->addWidget(m_refresh, 0, Qt::AlignLeft);
 
 	connect(m_add_node, &QPushButton::clicked, this, [this]() { add(false); });
 	connect(m_remove_node, &QPushButton::clicked, this, [this]() { remove(false); });

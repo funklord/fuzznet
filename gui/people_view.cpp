@@ -47,7 +47,7 @@ fzn_people_view::fzn_people_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_status->setWordWrap(true);
 	outer->addWidget(m_filter);
 	outer->addWidget(m_list, 1);
-	outer->addWidget(m_merge);
+	outer->addWidget(m_merge, 0, Qt::AlignLeft);
 	outer->addWidget(m_status);
 	connect(m_merge, &QPushButton::clicked, this, [this]() { merge_duplicates(); });
 	connect(m_filter, &QLineEdit::textChanged, this, [this](const QString &text) { filter(text); });

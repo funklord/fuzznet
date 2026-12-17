@@ -67,6 +67,7 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	bar->addWidget(m_previous);
 	bar->addWidget(m_today);
 	bar->addWidget(m_next);
+	bar->addStretch(1);
 	outer->addWidget(m_week);
 	outer->addLayout(bar);
 	outer->addWidget(m_list, 1);

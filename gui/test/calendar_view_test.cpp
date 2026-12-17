@@ -9,6 +9,7 @@
  */
 
 #include "../calendar_view.h"
+#include "../compact.h"
 #include "shot.h"
 
 #include <QApplication>
@@ -196,12 +197,15 @@ int main(int argc, char **argv)
 		auto *month = v.findChild<QCalendarWidget *>();
 		int phone = 0, rows = 0, turned = 0, desk = 0;
 
+		fzn_finger_pin(1);
 		v.show();
 		v.resize(411, 914);
 		QApplication::processEvents();
 		phone = grid ? grid->rowHeight(3) : 0;
 		rows = v.findChild<QListWidget *>()->height();
+		fzn_finger_pin(-1);
 		fzn_test_shot(&v, "calendar_view_phone");
+		fzn_finger_pin(1);
 		v.resize(411, 914);
 		QApplication::processEvents();
 		v.resize(411, 460);
@@ -213,6 +217,11 @@ int main(int argc, char **argv)
 		CHECK(phone >= 44 && rows >= 3 * 48, "a day on a phone is too short for a finger, or the day's rows have no room");
 		CHECK(turned <= 460, "the month would not shrink on a phone turned sideways");
 		CHECK(desk <= month->sizeHint().height() + 2, "the month grew on a desk");
+		/* AND UNDER A MOUSE in a narrow window, sec 1876. */
+		fzn_finger_pin(-1);
+		v.resize(411, 914);
+		QApplication::processEvents();
+		CHECK(month->height() <= month->sizeHint().height() + 2, "a mouse in a narrow window gets a finger's days");
 	}
 	if (failures) {
 		fprintf(stderr, "calendar_view_test: %d of %d checks failed\n", failures, checks);

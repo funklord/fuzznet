@@ -50,6 +50,7 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	auto *buttons = new QHBoxLayout;
 	buttons->addWidget(m_cancel);
 	buttons->addWidget(again);
+	buttons->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_status);
 	col->addWidget(m_tree, 1);

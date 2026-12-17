@@ -151,6 +151,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(m_let);
 	col->addWidget(m_leave, 0, Qt::AlignLeft);
 	col->addWidget(m_form);
+	col->addStretch(1);
 	connect(m_machines, qOverload<int>(&QComboBox::activated), [this](int i) {
 		const QString peer = m_machines->itemData(i).toString();
 

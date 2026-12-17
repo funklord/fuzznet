@@ -1,5 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "conversation_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "contrast.h"
@@ -766,6 +767,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_reply_cancel->setAccessibleName(tr("Cancel the reply"));
 	{
 		auto *bar = new QHBoxLayout(m_reply_row);
+		fzn_no_margins(bar);
 		bar->addWidget(m_reply_said, 1);
 		bar->addWidget(m_reply_cancel);
 	}
@@ -779,6 +781,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	{
 		m_words_cancel = new QPushButton(tr("Cancel"), m_words_row);
 		auto *bar = new QHBoxLayout(m_words_row);
+		fzn_no_margins(bar);
 		m_words_cancel->setAccessibleName(tr("Cancel the sticker"));
 		bar->addWidget(m_words_said, 1);
 		bar->addWidget(m_words_cancel);
@@ -3397,13 +3400,15 @@ void fzn_conversation_view::apply_touch()
 	/* EVERY BUTTON the view shows: React (sec 1282) and the reply's Cancel
 	 * (sec 1527) came after the list was written and stayed 25 px tall on a
 	 * phone beside a 48 px Older lines. */
+	/* AND OF A FINGER, sec 1876: a narrow window under a mouse is a layout. */
+	const bool finger = m_touch_pin < 0 ? m_bubbles->narrow && fzn_finger() : m_touch_pin == 1;
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
 	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text })
-		w->setMinimumHeight(m_bubbles->narrow ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
 	 * the phone's keyboard after every message. Tab still reaches it. */
-	m_send->setFocusPolicy(m_bubbles->narrow ? Qt::TabFocus : Qt::StrongFocus);
-	m_notice->set_touch(m_bubbles->narrow);
+	m_send->setFocusPolicy(finger ? Qt::TabFocus : Qt::StrongFocus);
+	m_notice->set_touch(finger);
 	m_send_file->setText(m_bubbles->narrow ? tr("File") : tr("Send a file"));
 	/* BY HEIGHT TOO, sec 1762: held sideways there is width for one row, and
 	 * none to spare above it. Upright with its keyboard up a phone is low as

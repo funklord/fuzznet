@@ -141,7 +141,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addLayout(make);
 	/* NO CODE CARRIED, sec 1288: on one network, the device finds this
 	 * host itself. A row of its own, a phone's width. */
-	col->addWidget(m_offer);
+	col->addWidget(m_offer, 0, Qt::AlignLeft);
 	col->addWidget(m_code);
 	col->addWidget(m_qr);
 	col->addWidget(m_confirm);
@@ -169,9 +169,9 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	scan_row->addStretch(1);
 	col->addLayout(join_row);
 	col->addLayout(scan_row);
-	col->addWidget(m_look);
+	col->addWidget(m_look, 0, Qt::AlignLeft);
 	col->addWidget(m_found);
-	col->addWidget(m_join_found);
+	col->addWidget(m_join_found, 0, Qt::AlignLeft);
 	col->addWidget(m_status);
 
 	connect(m_invite, &QPushButton::clicked, [this]() { invite(); });

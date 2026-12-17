@@ -1,5 +1,6 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "conversations_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "answer_near.h"
@@ -270,6 +271,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	auto *cancel_group = new QPushButton(tr("Cancel"), m_group_row);
 	{
 		auto *naming = new QHBoxLayout(m_group_row);
+		fzn_no_margins(naming);
 		naming->addWidget(m_group_name, 1);
 		naming->addWidget(m_make_group);
 		naming->addWidget(cancel_group);

@@ -64,7 +64,7 @@ fzn_settings_view::fzn_settings_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addWidget(m_where);
 	col->addLayout(row);
 	col->addWidget(m_notes);
-	col->addWidget(m_reach);
+	col->addWidget(m_reach, 0, Qt::AlignLeft);
 	col->addWidget(m_reached);
 	col->addWidget(m_status);
 

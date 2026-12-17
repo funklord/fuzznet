@@ -1,5 +1,6 @@
 /* The named objects as a widget: gui/objects_view.h, sec 1102. */
 #include "objects_view.h"
+#include "compact.h"
 #include "answer_near.h"
 #include "phone_layout.h"
 #include "plain_label.h"
@@ -37,6 +38,7 @@ fzn_objects_view::fzn_objects_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	m_table->verticalHeader()->hide();
+	fzn_compact_rows(m_table);
 	/* EVERY COLUMN BUT THE LAST WHOLE: a short key was cut to
 	 * "b0b000000..." at its default width with the row's room free
 	 * (sec 1705's pass); the last takes the rest. */

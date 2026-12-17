@@ -57,6 +57,7 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		auto *acts = new QHBoxLayout;
 		acts->addWidget(m_send);
 		acts->addWidget(m_decline);
+		acts->addStretch(1);
 		col->addLayout(acts);
 	}
 	connect(m_filter, &QLineEdit::textChanged, [this](const QString &w) { set_filter(w); });

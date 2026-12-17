@@ -1,5 +1,6 @@
 /* Calls, as a widget: gui/call_view.h, sec 1142. */
 #include "call_view.h"
+#include "compact.h"
 #include "combo.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
@@ -71,6 +72,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_choices = new QWidget(this);
 	{
 		auto *box = new QVBoxLayout(m_choices);
+		fzn_no_margins(box);
 		auto *what = fzn_plain_label(tr("How long a call to you rings on this device before the caller is told "
 		                                "there was no answer:"),
 		                             m_choices);

@@ -15,6 +15,7 @@
 #include "../voice_words.h"
 #include "../voice_message.h"
 #include "../conversation_view.h"
+#include "../compact.h"
 #include "draft_node.h"
 #include "shot.h"
 #include "../sticker_picker_view.h"
@@ -883,6 +884,12 @@ int main(int argc, char **argv)
 		for (QPushButton *b : v.findChildren<QPushButton *>())
 			if (b->text() == "Send")
 				send = b;
+		/* A NARROW WINDOW UNDER A MOUSE is no finger's, sec 1876. */
+		CHECK(send && send->minimumHeight() == 0 && send->height() < 40, "a mouse in a narrow window gets a finger's button");
+		fzn_finger_pin(1);
+		v.resize(321, 600);
+		v.resize(320, 600);
+		app.processEvents();
 		CHECK(send && send->minimumHeight() == FZN_NOTICE_LINE_TOUCH_PX
 		              && send->geometry().bottom() >= v.height() - FZN_NOTICE_LINE_TOUCH_PX - 16,
 		      "on a phone Send was not a finger's height, or not at the bottom above the keyboard");
@@ -898,6 +905,7 @@ int main(int argc, char **argv)
 				short_ones += b->minimumHeight() < FZN_NOTICE_LINE_TOUCH_PX;
 		}
 		CHECK(short_ones == 0, "on a phone a button of the conversation was less than a finger's height");
+		fzn_finger_pin(-1);
 	}
 	v.resize(800, 600);
 	app.processEvents();

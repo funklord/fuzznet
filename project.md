@@ -93581,3 +93581,35 @@ which a second ask by a relay beside the first would save.
 
 **Test:** `tool/live_call_path.py`, with `FZN_FAULT_MUTE_FILE` naming ports, so that one way to
 a host goes and the others stay. Sabotage: two entries, live only.
+
+## 1876. Windows as compact as the desktop's own programs, 2026-12-17 {#compact-views}
+
+Status:  settled 2026-12-17
+Decides: compact-views
+
+The holder, 2026-12-17: "A lot of our Qt apps seem to initially be designed in a strange way
+where all the widgets are much taller than they'd normally be, wasting space and decreasing
+readability", with the Trinity desktop's programs as the model. Measured in our forty views
+with a test of their own, as a window 900 by 680 under a mouse, 65 faults of four kinds, and
+18 of a fifth once it was asked for:
+
+| | was | is |
+|---|---|---|
+| a label with nothing to say yet | a line of the page, 17 px and more | no height (`fzn_label`) |
+| a table's row | Qt's 30 px | what its text needs, 19 to 22 (`fzn_compact_rows`) |
+| a button alone in its row | as wide as the window | as wide as its words |
+| a finger's sizes, 48 px | wherever the window was narrow | where there is a finger (`fzn_finger`) |
+| a box that only holds others | the page's margin again, at each depth | none (`fzn_no_margins`) |
+
+- **`gui/compact.h`**, header alone. What is a finger is asked of the devices there are, or
+  Android; `fzn_finger_pin` for a program that knows better, and for a test. *Narrow is a
+  layout and not a finger*: the conversation's 48 px buttons and the calendar's tall days went
+  by the width, and a person may choose the narrow one with a mouse in hand.
+- **The margins round a page and between what is on it stay the program's**, by its style.
+- **Held by every view's test**: `fzn_test_shot` asks it of whatever it is shown, and ends the
+  test with what is wrong. `FZN_COMPACT_SURVEY=1` says it and goes on.
+
+It goes when qtkit has the same.
+
+**Tests:** forty view tests by `gui/test/shot.h`, `conversation_view_test` and
+`calendar_view_test` for the finger. Sabotage: two entries.

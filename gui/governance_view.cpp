@@ -1,6 +1,7 @@
 /* See governance_view.h. */
 
 #include "governance_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "plain_label.h"
 #include "keep_place.h"
@@ -126,6 +127,7 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	m_vote_bar = new QWidget(this);
 	{
 		auto *bar = new QHBoxLayout(m_vote_bar);
+		fzn_no_margins(bar);
 		auto *yes = m_vote_yes = new QPushButton(QStringLiteral("Vote"), m_vote_bar);
 		auto *no = new QPushButton(QStringLiteral("Cancel"), m_vote_bar);
 
@@ -161,7 +163,7 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	m_confirm_succession = new QPushButton(QStringLiteral("Confirm re-key"), this);
 	m_successions_status = status_label(this);
 	col->addWidget(m_successions, 1);
-	col->addWidget(m_confirm_succession);
+	col->addWidget(m_confirm_succession, 0, Qt::AlignLeft);
 	/* A DEVICE REPLACED, sec 1716: said before the choice, and asked
 	 * before it is done -- it votes the lost one revoked. */
 	col->addWidget(note_label(this, QStringLiteral("A device lost or reset, and set up again: say which "
@@ -188,6 +190,7 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 		/* THE QUESTION ABOVE ITS ANSWERS: beside them, a phone's width
 		 * left it a word a line. */
 		auto *bar = new QVBoxLayout(m_replace_bar);
+		fzn_no_margins(bar);
 		auto *answers = new QHBoxLayout();
 		auto *yes = new QPushButton(QStringLiteral("Replace"), m_replace_bar);
 		auto *no = new QPushButton(QStringLiteral("Cancel"), m_replace_bar);
@@ -233,7 +236,7 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	col->addWidget(m_preset_status);
 
 	m_refresh = new QPushButton(QStringLiteral("Refresh"), this);
-	outer->addWidget(m_refresh);
+	outer->addWidget(m_refresh, 0, Qt::AlignLeft);
 
 	/* EVERY INPUT NAMED for a screen reader, sec 1044: a placeholder and a
 	 * spin box's prefix are not read as a name, and the page that decides who

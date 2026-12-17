@@ -1,5 +1,6 @@
 /* How this host is reached, as a widget: gui/reach_view.h, sec 1134. */
 #include "reach_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "plain_label.h"
 #include "phone_layout.h"
@@ -114,6 +115,7 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_allowance_row->setObjectName(QStringLiteral("reach_allowance_row"));
 	{
 		auto *row = new QHBoxLayout(m_allowance_row);
+		fzn_no_margins(row);
 		/* WRAPPED, so the sentence fits a 320 px screen around its chooser. */
 		auto *pass = fzn_plain_label(tr("Each device may pass"), m_allowance_row);
 		pass->setWordWrap(true);

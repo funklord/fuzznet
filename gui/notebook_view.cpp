@@ -1,6 +1,7 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "file_steps.h"
@@ -1152,6 +1153,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_empty_bar->setObjectName(QStringLiteral("empty_trash_bar"));
 	{
 		auto *bar = new QHBoxLayout(m_empty_bar);
+		fzn_no_margins(bar);
 		auto *note = fzn_plain_label(QStringLiteral("Empty the trash? Its notes, and the files "
 		                                       "attached to them that nothing else keeps, are "
 		                                       "erased on every node that holds them, and this "
@@ -1181,6 +1183,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_folder_row->setObjectName(QStringLiteral("new_folder_row"));
 	{
 		auto *row = new QHBoxLayout(m_folder_row);
+		fzn_no_margins(row);
 		auto *cancel = new QPushButton(QStringLiteral("Cancel"), m_folder_row);
 
 		m_folder_name = new QLineEdit(m_folder_row);

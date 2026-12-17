@@ -1,5 +1,6 @@
 /* Positions shared with this user, as a widget: gui/location_view.h, sec 1109. */
 #include "location_view.h"
+#include "compact.h"
 #include "plain_label.h"
 #include "span_words.h"
 #include "choose_accessible.h"
@@ -68,6 +69,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_table->setWordWrap(true);
 	/* NO ROW NUMBERS: they were the first thing on a phone, and say nothing. */
 	m_table->verticalHeader()->hide();
+	fzn_compact_rows(m_table);
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* ON ONE LINE AT A DESKTOP'S WIDTH: at its default width a position
 	 * wrapped to two lines, and in a short table the second was cut
@@ -167,6 +169,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_follow = new QCheckBox(tr("Ask contacts' positions every 30 s"), m_choices);
 	{
 		auto *box = new QVBoxLayout(m_choices);
+		fzn_no_margins(box);
 		auto *often = new QHBoxLayout;
 		auto *newc = new QHBoxLayout;
 

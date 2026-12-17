@@ -1,5 +1,6 @@
 /* The files the catalogue names, as a widget: gui/library_view.h, sec 1131. */
 #include "library_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "long_work.h"
 
@@ -83,6 +84,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	m_table->verticalHeader()->hide();
+	fzn_compact_rows(m_table);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -115,6 +117,8 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_detail->setAccessibleName(tr("Where the chosen file is"));
 	m_confirm = new fzn_notice_line(this);
 	m_duplicates = new fzn_duplicates_page(m_rpc, this, m_confirm);
+	/* A PAGE OF THIS VIEW here, whose margin it has; a window's elsewhere. */
+	fzn_no_margins(m_duplicates->layout());
 	m_keeps = new QCheckBox(tr("This device keeps copies"), this);
 	m_keeps->setToolTip(tr("Which of the library's files this device fetches and keeps a copy of by itself"));
 	m_keep_panel = new QWidget(this);
@@ -122,6 +126,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		static const char *const words[4] = { QT_TR_NOOP("Music"), QT_TR_NOOP("Video"), QT_TR_NOOP("Photos"),
 			                              QT_TR_NOOP("Everything") };
 		auto *ticks = new QHBoxLayout(m_keep_panel);
+		fzn_no_margins(ticks);
 
 		for (int k = 0; k < 4; k++) {
 			m_keep[k] = new QCheckBox(tr(words[k]), m_keep_panel);

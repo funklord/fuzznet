@@ -19,16 +19,29 @@
 #include <QString>
 #include <QTextDocument>
 
+/* AND ONE WITH NOTHING TO SAY TAKES NO HEIGHT, sec 1876: the line a view answers on stood
+ * empty until it did, a gap in the page each time. */
+class fzn_label : public QLabel {
+public:
+	using QLabel::QLabel;
+	QSize sizeHint() const override { return silent() ? QSize(0, 0) : QLabel::sizeHint(); }
+	QSize minimumSizeHint() const override { return silent() ? QSize(0, 0) : QLabel::minimumSizeHint(); }
+	int heightForWidth(int width) const override { return silent() ? 0 : QLabel::heightForWidth(width); }
+
+private:
+	bool silent() const { return text().isEmpty() && pixmap(Qt::ReturnByValue).isNull(); }
+};
+
 static inline QLabel *fzn_plain_label(QWidget *parent = nullptr)
 {
-	QLabel *l = new QLabel(parent);
+	QLabel *l = new fzn_label(parent);
 	l->setTextFormat(Qt::PlainText);
 	return l;
 }
 
 static inline QLabel *fzn_plain_label(const QString &text, QWidget *parent = nullptr)
 {
-	QLabel *l = new QLabel(parent);
+	QLabel *l = new fzn_label(parent);
 	l->setTextFormat(Qt::PlainText);
 	l->setText(text);
 	return l;

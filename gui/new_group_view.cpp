@@ -1,5 +1,6 @@
 /* A new group with its members: new_group_view.h, fuzznet sec 1508. */
 #include "new_group_view.h"
+#include "compact.h"
 #include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
@@ -29,6 +30,7 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	auto *naming = new QWidget(this);
 	{
 		auto *col = new QVBoxLayout(naming);
+		fzn_no_margins(col);
 		m_name_edit = new QLineEdit(naming);
 		m_name_edit->setPlaceholderText(tr("The group's name"));
 		m_name_edit->setAccessibleName(tr("The group's name"));
@@ -47,6 +49,7 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	auto *members = new QWidget(this);
 	{
 		auto *col = new QVBoxLayout(members);
+		fzn_no_margins(col);
 		m_contacts = new QListWidget(members);
 		m_contacts->setAccessibleName(tr("Contacts to add"));
 		auto *add = new QPushButton(tr("Add the ones ticked"), members);
@@ -67,6 +70,7 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	auto *ready = new QWidget(this);
 	{
 		auto *col = new QVBoxLayout(ready);
+		fzn_no_margins(col);
 		m_summary = fzn_plain_label(ready);
 		m_summary->setWordWrap(true);
 		m_summary->setAccessibleName(tr("The new group"));

@@ -1,5 +1,6 @@
 /* This user's other hosts, as a widget: gui/hosts_view.h, sec 1124. */
 #include "hosts_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "size_words.h"
 #include "enter_key.h"
@@ -49,6 +50,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	m_table->verticalHeader()->hide();
+	fzn_compact_rows(m_table);
 	/* EVERY COLUMN BUT THE LAST WHOLE: a short key was cut to
 	 * "b0b000000..." at its default width with the row's room free
 	 * (sec 1705's pass); the last takes the rest. */
@@ -159,6 +161,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_more = new QCheckBox(tr("More choices"), this);
 	m_choices = new QWidget(this);
 	auto *more = new QVBoxLayout(m_choices);
+	fzn_no_margins(more);
 	more->addWidget(backup_note);
 	more->addWidget(m_backed_up);
 	auto *backup = new QHBoxLayout;
@@ -166,8 +169,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	backup->addWidget(m_backup_again, 1);
 	more->addLayout(backup);
 	auto *backup_acts = new QHBoxLayout;
-	backup_acts->addWidget(m_back_up, 1);
-	backup_acts->addWidget(m_restore, 1);
+	backup_acts->addWidget(m_back_up);
+	backup_acts->addWidget(m_restore);
+	backup_acts->addStretch(1);
 	more->addLayout(backup_acts);
 	auto *spare_note = fzn_plain_label(tr("A spare is one more say in your devices, on paper. If one of them is stolen and "
 	                                      "takes the others out, the spare counts with the device in your hand. Keep it "
@@ -176,7 +180,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	spare_note->setWordWrap(true);
 	more->addWidget(spare_note);
 	more->addWidget(m_spares);
-	more->addWidget(m_spare_make);
+	more->addWidget(m_spare_make, 0, Qt::AlignLeft);
 	more->addWidget(m_spare_text);
 	more->addWidget(m_spare_written);
 	auto *spare_use = new QHBoxLayout;

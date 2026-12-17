@@ -108,7 +108,7 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	dev_col->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
 	dev_col->addWidget(dev_label);
 	dev_col->addWidget(m_devices);
-	dev_col->addWidget(m_device_remove);
+	dev_col->addWidget(m_device_remove, 0, Qt::AlignLeft);
 	m_devices_box->hide();
 
 	/* WHO CHECKS THE PASSWORDS, sec 1754. */
@@ -130,7 +130,7 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	checks_col->addWidget(checks_label);
 	checks_col->addWidget(m_checks);
 	checks_col->addWidget(m_checks_note);
-	checks_col->addWidget(m_let_check);
+	checks_col->addWidget(m_let_check, 0, Qt::AlignLeft);
 	m_checks_box->hide();
 
 	m_save = new QPushButton(tr("Save"), this);
@@ -165,7 +165,7 @@ fzn_logins_view::fzn_logins_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(intro);
 	col->addLayout(top);
 	col->addWidget(m_list, 1);
-	col->addWidget(m_older);
+	col->addWidget(m_older, 0, Qt::AlignLeft);
 	col->addWidget(who_label);
 	col->addWidget(m_who);
 	col->addWidget(attr_label);

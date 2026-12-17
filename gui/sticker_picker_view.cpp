@@ -1,5 +1,6 @@
 /* Choosing a sticker, and keeping packs: gui/sticker_picker_view.h, sec 1141. */
 #include "sticker_picker_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "staged_file.h"
@@ -574,6 +575,7 @@ bool fzn_sticker_picker_view::ask_words(int limit, QString *words)
 		m_words_send = new QPushButton(tr("Send"), m_words_row);
 		m_words_cancel = new QPushButton(tr("Cancel"), m_words_row);
 		auto *col = new QVBoxLayout(m_words_row);
+		fzn_no_margins(col);
 		auto *row = new QHBoxLayout;
 		row->addWidget(m_words_edit, 1);
 		row->addWidget(m_words_send);

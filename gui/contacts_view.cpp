@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "compact.h"
 #include "count_words.h"
 #include "enter_key.h"
 #include "answer_near.h"
@@ -79,6 +80,7 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 	t->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	t->verticalHeader()->hide();
+	fzn_compact_rows(t);
 	/* EVERY COLUMN BUT THE LAST WHOLE: a short key was cut to
 	 * "b0b000000..." at its default width with the row's room free
 	 * (sec 1705's pass); the last takes the rest. */
@@ -164,6 +166,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * wider than a 320 px screen (sec 1559). */
 	{
 		auto *card_col = new QVBoxLayout(m_card_row);
+		fzn_no_margins(card_col);
 		auto *row = new QHBoxLayout;
 		card_col->addWidget(m_card);
 		row->addWidget(ask_card);
@@ -245,6 +248,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	{
 		auto *use = new QPushButton(tr("Use for my card"), m_address_row);
 		auto *row = new QHBoxLayout(m_address_row);
+		fzn_no_margins(row);
 		row->addWidget(m_card_address, 1);
 		row->addWidget(use);
 		connect(use, &QPushButton::clicked, [this]() { (void)use_typed_address(m_card_address->currentText()); });
@@ -268,6 +272,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		/* TWO LINES, so a 320 px screen holds them (sec 1503). */
 		share_row->addWidget(m_share);
 		share_row->addWidget(m_unshare);
+		share_row->addStretch(1);
 		col->addWidget(m_share_whom);
 		col->addWidget(m_precision);
 		col->addLayout(share_row);
