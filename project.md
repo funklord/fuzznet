@@ -92957,7 +92957,8 @@ The holder's, put here to be built by itself, the estate's changes going first.
 
 1. **Compare the paths that work, and move.** Sec 1030's third gap: today a relay is taken
    when the direct way fails, and the direct way asked again every 300 s (sec 1052). *In a
-   call it was not taken at all once the call was up: mended by sec 1875.* Two
+   call it was not taken at all once the call was up: mended by sec 1875.* *Compared by what each
+   loses, in a call: sec 1880.* Two
    paths held at once, each measured for loss and round trip, with a margin held for some
    time before moving either way. One mechanism for every path below.
 2. **A connection handed over.** A phone in touch with two hosts, each behind a NAT,
@@ -93585,7 +93586,8 @@ again in its time (sec 1052).
 - **Not for a call carried on by another device of one's own** (sec 1025), whose way is between
   two of one estate.
 
-*Left:* the two ways held and compared, which is sec 1861's first point in full.
+**The end that called looks first**, and the other 4 s after where that brought nothing: two
+asking at once are each granted a session and speak on different ones.
 
 **Test:** `tool/live_call_path.py`, with `FZN_FAULT_MUTE_FILE` naming ports, so that one way to
 a host goes and the others stay. Sabotage: two entries, live only.
@@ -93690,3 +93692,34 @@ a person to do. Where several have a name and one alone of them stands, that one
 stand are ambiguous as before. The number to compare is of no contact taken back.
 
 **Tests:** `contact_test`, `live_contact_check` d. Sabotage: one entry.
+
+## 1880. A call goes the way that loses less, 2026-12-17 {#call-better-way}
+
+Status:  settled 2026-12-17
+Decides: call-better-way
+
+Sec 1030's third gap, for what it named: a direct way that answers and loses much, with a relay
+that loses little standing by. Nobody knows without trying, so the call tries (`node/way.h`):
+
+| | |
+|---|---|
+| 8 in a hundred lost, for two looks of 5 s | the relay is tried, asked for three times at most |
+| by it half as much or less, in one look | kept |
+| else | back to the direct way, and no other try for five minutes |
+| the direct way asked again in its time (sec 1052) | as bad as before, 5 s of it are enough |
+
+- **One end decides, the caller's**, for both directions, by the worse of what it lost and
+  what the other end reports: a session's frames go back the way they came.
+- **Fewer than 30 frames a look judge nothing**: two people with nothing to say.
+- *Not two sessions held at once*, as sec 1861 has it: a relay would carry every call twice
+  for the few that gain by it. A try costs five seconds of a relay once.
+- *Not by delay*: a relay is further by its nature, and loss is what is heard.
+
+**Found by it, and wider than calls: what a host answered through a relay was lost where the
+relay says hello to the asker.** Such a request leaves by the serving socket, and only the
+relay's own `ok` was routed back from there to whoever waited; the far host's answer came to
+that socket and was nobody's. Seen with sessions; a line and a clock asked through a relay go
+by the same code.
+
+**Tests:** `way_test`, `tool/live_call_path.py` d and e, with a part of what goes to a port
+lost (`FZN_FAULT_MUTE_FILE`, PORT:PERCENT). Sabotage: four entries.

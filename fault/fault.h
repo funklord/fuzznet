@@ -21,7 +21,8 @@
  *                             says, where loss by chance cannot be timed
  *                             (sec 1149). With ports in it, apart by spaces,
  *                             those sent to one of them alone: one way to a
- *                             host gone and the others not (sec 1875)
+ *                             host gone and the others not (sec 1875);
+ *                             PORT:P drops P per cent of them (sec 1880)
  *   FZN_FAULT_CRASH=NAME[:N]  die by SIGKILL at the Nth reach (1st when
  *                             unset) of the point NAME -- as a power cut
  *                             does: no cleanup, no core

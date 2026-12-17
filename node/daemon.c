@@ -62,6 +62,7 @@
 #include "contact_card.h"
 #include "contact_check.h"
 #include "power.h"
+#include "way.h"
 #include "contact_request.h"
 #include "invite.h"
 #include "visit.h"
@@ -2845,8 +2846,7 @@ static int same_way(const fzn_udp_addr_t *a, const fzn_udp_addr_t *b)
 
 /* `frame` FROM THE SERVING SOCKET to `to`, its answer -- `host`'s, under `msg` --
  * routed back to `caller`'s socket by a route of this host's own. 1 when sent. */
-static int send_serving(const fzn_caller_t *caller, const uint8_t *host, uint32_t msg,
-                        const fzn_udp_addr_t *to, const uint8_t *frame, size_t len)
+static int routed_back(const fzn_caller_t *caller, const uint8_t *host, uint32_t msg)
 {
 	const struct sockaddr *sa = (const struct sockaddr *)caller->node.storage;
 	fzn_udp_addr_t back;
@@ -2859,7 +2859,14 @@ static int send_serving(const fzn_caller_t *caller, const uint8_t *host, uint32_
 	               != FZN_UDP_OK)
 		return 0;
 	fzn_node_relay_route_own(serving_state->relay, host, msg, &back, wall_clock());
-	return fzn_udp_send(serving_state->udp_fd, to, frame, len) == FZN_UDP_OK;
+	return 1;
+}
+
+static int send_serving(const fzn_caller_t *caller, const uint8_t *host, uint32_t msg,
+                        const fzn_udp_addr_t *to, const uint8_t *frame, size_t len)
+{
+	return routed_back(caller, host, msg)
+	       && fzn_udp_send(serving_state->udp_fd, to, frame, len) == FZN_UDP_OK;
 }
 
 /* ALWAYS BY THE SERVING SOCKET, sec 1038: a request whose asker must be seen from
@@ -27171,7 +27178,7 @@ static void session_probe_direct(void)
 	size_t i;
 
 	for (i = 0; i < FZND_SESSION_ASKS; i++) {
-		if (!session_relayed[i].used || session_relayed[i].since + FZND_SESSION_RELAY_S > now)
+		if (!session_relayed[i].used || session_relayed[i].since + FZN_TUNE("SESSION_RELAY_S", FZND_SESSION_RELAY_S, 3600u) > now)
 			continue;
 		session_relayed[i].since = now;
 		session_relay_unmark(session_relayed[i].host);
@@ -27220,6 +27227,7 @@ int fzn_daemon_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, siz
  * one: two people saying nothing with their cameras off are heard from no more than that. */
 #define FZND_LIVE_QUIET_MS 2000u
 #define FZND_LIVE_QUIET_WAIT_MS 1000u
+#define FZND_LIVE_QUIET_SECOND_MS 4000u
 #define FZND_LIVE_QUIET_ASK_MS 1100u
 #define FZND_LIVE_QUIET_REST_MS 15000u
 static fzn_live_calls_t node_calls;
@@ -27236,6 +27244,7 @@ struct live_path {
 	 * 1875; the session there was then, by what this end hears as. */
 	uint64_t any_ms, asked_ms;
 	uint32_t asked_of;
+	fzn_way_t way; /* sec 1880, at the end that called */
 };
 static struct live_kept {
 	uint8_t call[FZN_LIVE_CALL_LEN];
@@ -30671,14 +30680,16 @@ static size_t live_report_path(struct live_path *g, const uint8_t call[FZN_LIVE_
  * into nothing until somebody hung up. Asked anew, directly; unanswered, that marks the host
  * for a relay and the next ask goes by one (sec 1045), and the direct way is asked again in
  * its time (sec 1052). */
-static void live_path_tend(struct live_path *g, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now_ms)
+static void live_path_tend(struct live_path *g, const uint8_t host[FZN_PUBKEY_LEN], int called, uint64_t now_ms)
 {
 	const fzn_node_session_t *s;
 	uint32_t of;
 
 	if (!g->any_ms || now_ms < g->any_ms)
 		g->any_ms = now_ms;
-	if (now_ms < g->any_ms + FZND_LIVE_QUIET_MS) {
+	/* THE END THAT CALLED FIRST, and the other where that brought nothing: two asking at once
+	 * are each granted a session, and speak on different ones. */
+	if (now_ms < g->any_ms + FZND_LIVE_QUIET_MS + (called ? 0u : FZND_LIVE_QUIET_SECOND_MS)) {
 		g->asked_ms = 0;
 		return;
 	}
@@ -30692,6 +30703,53 @@ static void live_path_tend(struct live_path *g, const uint8_t host[FZN_PUBKEY_LE
 	g->asked_ms = now_ms;
 	g->asked_of = of;
 	(void)session_ask_within(host, FZND_LIVE_QUIET_WAIT_MS);
+}
+
+static int session_is_relayed(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < FZND_SESSION_ASKS; i++)
+		if (session_relayed[i].used && memcmp(session_relayed[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* THE BETTER OF TWO WAYS, sec 1880 (`node/way.h`): by the sound's losses, or the picture's
+ * where there is no sound. */
+static void live_path_better(struct live_path *g, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now_ms)
+{
+	const size_t st = g->rx[1].started || g->tx_heard_ms[1] ? 1u : 2u;
+	const fzn_way_count_t count = { g->rx[st].received, g->rx[st].lost, g->tx[st].received, g->tx[st].lost };
+	const fzn_way_do_t what = fzn_way_look(&g->way, now_ms, session_is_relayed(host), &count);
+	struct pull_target *pt;
+
+	if (what == FZN_WAY_STAY)
+		return;
+	if (what == FZN_WAY_TRY_RELAY) {
+		/* WITH NONE TO TRY, `way` goes back by itself in its time. */
+		if (!(pt = target_of(host)) || !session_relay_of(pt))
+			return;
+		say(FZN_ENTRY_INFO, "node/session", "a call with %02x%02x%02x%02x loses %u in a hundred: a relay is tried", host[0], host[1],
+		    host[2], host[3], g->way.was);
+		session_relay_mark(host, wall_clock() + FZND_SESSION_RELAY_S);
+		(void)session_ask(host);
+		return;
+	}
+	if (what == FZN_WAY_KEEP_RELAY) {
+		say(FZN_ENTRY_INFO, "node/session", "a call with %02x%02x%02x%02x stays with its relay: %u in a hundred lost, %u directly",
+		    host[0], host[1], host[2], host[3], g->way.is, g->way.was);
+		return;
+	}
+	session_relay_unmark(host);
+	if (!session_is_relayed(host)) {
+		say(FZN_ENTRY_INFO, "node/session", "a call with %02x%02x%02x%02x goes on directly: no relay took it", host[0], host[1], host[2],
+		    host[3]);
+		return;
+	}
+	say(FZN_ENTRY_INFO, "node/session", "a call with %02x%02x%02x%02x goes back from its relay: %u in a hundred lost, %u directly",
+	    host[0], host[1], host[2], host[3], g->way.is, g->way.was);
+	(void)session_ask(host);
 }
 
 static void live_pump(void)
@@ -30787,10 +30845,12 @@ static void live_pump(void)
 		if (!k->used || !(c = fzn_live_find(&node_calls, k->call)) || c->state != FZN_LIVE_UP)
 			continue;
 		if (!k->n_participants)
-			live_path_tend(&k->path, c->host, now_ms);
+			live_path_tend(&k->path, c->host, 0, now_ms);
 		for (m = 0; m < k->n_participants; m++)
-			if (k->participants[m].joined)
-				live_path_tend(&k->participants[m].path, k->participants[m].host, now_ms);
+			if (k->participants[m].joined) {
+				live_path_tend(&k->participants[m].path, k->participants[m].host, 1, now_ms);
+				live_path_better(&k->participants[m].path, k->participants[m].host, now_ms);
+			}
 		if (now_ms < k->reported_ms + FZND_LIVE_REPORT_MS)
 			continue;
 		k->reported_ms = now_ms;
@@ -34960,6 +35020,10 @@ static int relay_carry(struct pull_target *target, struct pull_target *relay,
 	memcpy(outer + FZND_RELAY_HEAD_LEN, inner, inner_len);
 	via = relay->caller;
 	via.fd = target->caller.fd;
+	/* THE TARGET'S OWN ANSWER ROUTED BACK TOO, sec 1880, where the relay said hello here and
+	 * so is asked from the serving socket: only the relay's was, and what the target said
+	 * came to that socket and was nobody's. */
+	(void)routed_back(&via, target->pairing.node, *msg);
 	if ((again ? fzn_caller_resend(&via, outer, FZND_RELAY_HEAD_LEN + inner_len, now + 300u,
 	                               outer_msg)
 	           : fzn_caller_send(&via, outer, FZND_RELAY_HEAD_LEN + inner_len, now + 300u,

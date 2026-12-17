@@ -251,6 +251,7 @@
 /node/test/rule_test
 /node/test/contact_check_test
 /node/test/power_test
+/node/test/way_test
 /node/test/reconcile_test
 /node/test/buckets_test
 /node/test/records_test

@@ -9,8 +9,12 @@ A is one person's device. B1 and B2 are another's, B1 relaying for its own.
     b  the way between A and B2 is cut, both directions, and nothing else is: the sound goes
        on through B1 within 15 s, both ways, in the same call
     c  a call where nobody makes a sound goes on, and is not taken for one cut off
+    d  a seventh of it lost on every way: the relay is tried, is no better, and the call goes
+       back to the direct way (sec 1880)
+    e  a third of it lost on the direct way alone: the relay is tried and kept, and what is
+       said comes through it whole
 
-Every wait ends: 380 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 560 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -26,7 +30,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 380.0
+live_trim.DEADLINE = time.monotonic() + 560.0
 WHO = ("a", "b1", "b2")
 
 
@@ -49,6 +53,8 @@ def main(argv):
 		socks = {k: os.path.join(sock_dir, k) for k in WHO}
 		mute = {k: os.path.join(scratch, "mute-" + k) for k in WHO}
 		started = {}
+		# THE DIRECT WAY ASKED AGAIN after this long by a relay, and not five minutes.
+		os.environ["FZN_TUNE_SESSION_RELAY_S"] = "40"
 
 		def until(what, test, within=60.0, every=0.25):
 			end = time.monotonic() + within
@@ -155,6 +161,46 @@ def main(argv):
 					raise failed("c: twenty silent seconds ended the call at " + who)
 			heard_anew(call, 10.0, "c: after twenty silent seconds nothing is heard")
 			print("livecheck: c: twenty seconds with nobody speaking, and the call goes on")
+			does("a", "set call %s hangup" % call)
+
+			def lossy(percent, *ways):
+				"""So much of what goes these ways, each WHO to WHOM, and of nothing else."""
+				for who in WHO:
+					to = ["%s:%d" % (port[b], percent) for a_, b in ways if a_ == who]
+					with open(mute[who] + ".new", "w") as f:
+						f.write(" ".join(to) or "1")
+					os.rename(mute[who] + ".new", mute[who])
+
+			def speaks_until(call, what, word, within):
+				"""Twenty frames a second each way until A says `word`, said since now."""
+				words = (word,) if isinstance(word, str) else word
+				had = sum(started["a"].log().count(x) for x in words)
+				until(what + ":\n" + "\n".join(x for x in started["a"].log().splitlines() if "a call with" in x)[-800:],
+				      lambda: speak(call) or sum(started["a"].log().count(x) for x in words) > had, within, 0.04)
+
+			# b LEFT THE SESSION BY THE RELAY, and c went by it: the direct way is asked in its time.
+			until("d: the direct way was never asked again", lambda: "asked directly again" in started["a"].log() + started["b2"].log(), 90.0)
+			time.sleep(5.0)
+			lossy(15, ("a", "b2"), ("b2", "a"), ("a", "b1"), ("b1", "a"), ("b1", "b2"), ("b2", "b1"))
+			call = called()
+			# THE ASKS THEMSELVES MAY BE LOST, three of them one time in ten.
+			speaks_until(call, "d: no relay was tried", "a relay is tried", 60.0)
+			speaks_until(call, "d: a relay as bad was kept", ("goes back from its relay", "no relay took it"), 60.0)
+			print("livecheck: d: a relay that loses as much is tried and left")
+			does("a", "set call %s hangup" % call)
+
+			lossy(34, ("a", "b2"), ("b2", "a"))
+			call = called()
+			speaks_until(call, "e: no relay was tried", "a relay is tried", 60.0)
+			speaks_until(call, "e: a relay that loses nothing was not kept", "stays with its relay", 60.0)
+			had = frames("b2", call)
+			for _ in range(40):
+				speak(call)
+				time.sleep(0.04)
+			time.sleep(0.5)
+			if frames("b2", call) < had + 38:
+				raise failed("e: by the relay B2 had %d of 40" % (frames("b2", call) - had))
+			print("livecheck: e: one that loses nothing is kept, and what is said comes whole")
 		except (failed, TimeoutError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who in ("a", "b2"):

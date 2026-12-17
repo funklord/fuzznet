@@ -91,8 +91,13 @@ static int muted(unsigned port)
 	if (!in)
 		return 0;
 	while (!hit && fscanf(in, "%u", &one) == 1) {
+		unsigned of = 100u;
+
+		/* PORT:PERCENT, as many of them and not all. */
+		if (fscanf(in, ":%u", &of) != 1)
+			of = 100u;
 		any = 1;
-		hit = one == port;
+		hit = one == port && (of >= 100u || roll() < of);
 	}
 	(void)fclose(in);
 	return hit || !any;
