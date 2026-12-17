@@ -289,11 +289,13 @@ static int fuzz_one(uint32_t seed, struct coverage *cov)
 		theirs[i].received = next(&state) % 60u;
 	}
 
-	/* ONE CASE IN SIXTEEN SENDS MORE THAN THE EXAMINATION CAP, so the
+	/* ONE CASE IN 1024 SENDS MORE THAN THE EXAMINATION CAP -- it was one in
+	 * sixteen while the cap was a thousandth of this, and then eight minutes
+	 * of every `make test` was sorting a million positions -- so the
 	 * `positions_ignored` path is reached rather than merely described.
 	 * The excess is accounted for exactly, which is the promise `sync.h`
 	 * makes about that field. */
-	if ((next(&state) % 16u) == 0u) {
+	if ((next(&state) % 1024u) == 0u) {
 		size_t n = FZN_SYNC_MAX_POSITIONS + 1u + (next(&state) % 8u);
 
 		for (i = 0; i < n; i++) {
@@ -456,7 +458,7 @@ int main(int argc, char **argv)
 	if (cov.planned < floor_of(cases, 4u) || cov.empty_plan < floor_of(cases, 8u)
 	    || cov.unknown < floor_of(cases, 8u) || cov.duplicates_sent < floor_of(cases, 4u)
 	    || cov.refused < floor_of(cases, 2u) || cov.truncated < floor_of(cases, 100u)
-	    || cov.ignored < floor_of(cases, 50u)) {
+	    || cov.ignored < floor_of(cases, 2000u)) {
 		printf("sync_fuzz: REACHED TOO LITTLE -- %lu planned, %lu empty, %lu "
 		       "truncated, %lu unknown, %lu ignored, %lu duplicated, %lu refused "
 		       "in %lu cases.\n",
