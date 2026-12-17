@@ -141,6 +141,21 @@ class stand_in(threading.Thread):
 
 
 def status(sock):
+	"""The status, its text and its binary agreeing: read again where the link to gpsd
+	changed between the two, which it does once as it connects."""
+	for _ in range(4):
+		try:
+			return status_once(sock)
+		except changed:
+			pass
+	return status_once(sock)
+
+
+class changed(failed):
+	pass
+
+
+def status_once(sock):
 	reply = ask(sock, "get location").split()
 	# TEN WORDS since sec 774: SOURCE and SUPPLIED appended to the eight.
 	if len(reply) != 10 or reply[0] != "ok":
@@ -158,7 +173,7 @@ def status(sock):
 	          str(int.from_bytes(r[28:36], "big")), sources[r[36]], str(int.from_bytes(r[37:45], "big"))]
 	# THE COUNTS MAY MOVE between the two reads while sampling; the rest may not.
 	if fields[0:4] != reply[1:5] or fields[7] != reply[8] or fields[8] != reply[9]:
-		raise failed("the sampling in binary said %r where get location said %r" % (fields, reply))
+		raise changed("the sampling in binary said %r where get location said %r" % (fields, reply))
 	if fields[1] in ("connecting", "watching") and (not r[45] or b":" not in r[46:46 + r[45]]):
 		raise failed("the sampling in binary named no gpsd while aimed: %r" % r[45:])
 	return reply

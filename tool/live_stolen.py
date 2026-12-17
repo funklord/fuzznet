@@ -144,7 +144,8 @@ def main(argv):
 			# EACH PUTS THE OTHER OUT before it hears the other's word.
 			does("b", "remove root " + key["a"])
 			does("a", "remove root " + key["b"])
-			until("d: no device says that two put each other out", lambda: "fzn.trust" in said("d", "list alarm 0"), 60.0)
+			until("d: no device says that two put each other out", lambda: "fzn.trust" in said("d", "list alarm 0"),
+			      150.0) # a round of 60 s, and the look for what is wrong after it
 			until("d: one of the two has a say", lambda: charge("d") == "")
 			print("livecheck: d: two that put each other out have no say, and the alarm says so")
 
