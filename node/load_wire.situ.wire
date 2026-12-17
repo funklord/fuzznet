@@ -1,0 +1,66 @@
+# situ wire signature v4
+# schema: load_wire.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum op : u8 unknown=error
+  watch=1 sample=2 loads=128 load_row=129
+
+struct card size=18
+  @0x0000   1         u8         number
+  @0x0001   1         u8         busy
+  @0x0002   8         u64        memory  big
+  @0x000a   8         u64        memory_used  big
+
+struct load_row size=41..65608
+  @0x0000   32        u8         host  big
+  @0x0020   1         u8         own  max=1
+  @0x0021   1         u8         state  max=2
+  @0x0022   4         u32        age_s  big
+  @0x0026   1         u8         name_len  max=32
+  @0x0027   0..32     u8         name  sized-by=name_len
+  ~         2         u16        sample_len  big
+  ~         0..65535  u8         sample  sized-by=sample_len
+
+struct loads size=1
+  @0x0000   1         u8         every_s  min=1 max=60
+
+struct message size=3..65610
+  @0x0000   1         u8         cmd  must_eq=27
+  @0x0001   1         op         op
+  @0x0002   1..65608  variant    body
+  body switch: op
+  body case 1: watch watch
+  body case 2: sample sample
+  body case 128: loads loads
+  body case 129: load_row load_row
+  body case default: error
+
+struct sample size=24..1336
+  @0x0000   4         u32        load_100  big
+  @0x0004   1         u8         busy
+  @0x0005   8         u64        memory  big
+  @0x000d   8         u64        memory_used  big
+  @0x0015   2         u16        cpu_count  big max=1024
+  @0x0017   0..1024   u8         cpus  sized-by=cpu_count
+  ~         1         u8         card_count  max=16
+  ~         0..288    card       cards  sized-by=card_count
+
+struct watch size=3
+  @0x0000   1         u8         every_s  min=1 max=60
+  @0x0001   2         u16        for_s  big max=300

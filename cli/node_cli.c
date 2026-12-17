@@ -146,6 +146,9 @@ static void usage_list(FILE *out, const char *prog) {
 	/* IN PIECES, each within the 4095 bytes C asks a compiler to take. */
 	fputs("commands:\n"
 	      "  status\n"
+	      "  load-show [--every S]                      (how hard each of your machines\n"
+	      "                 works: its load, processors, memory and graphics, two\n"
+	      "                 seconds measured; with --every again each S, until stopped)\n"
 	      "  sync-load                                  (what waits to sync and whether the\n"
 	      "                                             rounds clear it; 1 when they do not)\n"
 	      "  location-show [--origin NAME]              (omit --origin for this host)\n"
@@ -6445,6 +6448,66 @@ static int do_visit_leave(const cli_opts_t *o) {
 	return 0;
 }
 
+/* load-show: every machine's load, sec 1867. Nothing is measured until somebody looks, and
+ * how busy a processor is takes two readings, so the first asking is followed by a wait. */
+static void load_nothing(void *ctx, const fzn_rpc_load_t *l) {
+	(void)ctx;
+	(void)l;
+}
+
+static const char *load_share(uint8_t percent, char out[8]) {
+	if (percent == FZN_RPC_LOAD_UNKNOWN) return "-";
+	snprintf(out, 8, "%u%%", (unsigned)percent);
+	return out;
+}
+
+static void load_memory(const char *what, uint64_t used, uint64_t all) {
+	if (all)
+		printf("  %s %.1f of %.1f GB", what, (double)used / (1u << 30), (double)all / (1u << 30));
+}
+
+static void load_print(void *ctx, const fzn_rpc_load_t *l) {
+	char name[4 * sizeof l->name], share[8], key[17];
+	(void)ctx;
+	fzn_hex_encode(l->host, 8, key);
+	fzn_rpc_tty_escape(l->name, strlen(l->name), name, sizeof name);
+	printf("%s%s", name[0] ? name : key, l->own ? " (this one)" : "");
+	if (l->state != FZN_RPC_LOAD_SAID) {
+		printf("  %s\n", l->state == FZN_RPC_LOAD_CANNOT ? "does not say: an older fuzznet, or a system without the figures"
+		                                                 : "has not answered");
+		return;
+	}
+	printf("  load %u.%02u  processors %s", (unsigned)(l->load_100 / 100u), (unsigned)(l->load_100 % 100u),
+	       load_share(l->busy, share));
+	load_memory("memory", l->memory_used, l->memory);
+	if (l->age_s > 10u) printf("  (%u s ago)", (unsigned)l->age_s);
+	printf("\n ");
+	for (size_t i = 0; i < l->cpu_count; i++) printf(" %s", load_share(l->cpus[i], share));
+	printf("\n");
+	for (size_t i = 0; i < l->card_count; i++) {
+		printf("  graphics %u %s", (unsigned)l->cards[i].number, load_share(l->cards[i].busy, share));
+		load_memory("memory", l->cards[i].memory_used, l->cards[i].memory);
+		printf("\n");
+	}
+}
+
+static int do_load_show(const cli_opts_t *o) {
+	const unsigned long every = o->every ? strtoul(o->every, NULL, 10) : 0;
+	if (o->every && (!every || every > 60 || strspn(o->every, "0123456789") != strlen(o->every))) {
+		say("load-show takes --every S, 1 to 60\n");
+		return 1;
+	}
+	int rc = fzn_rpc_loads(&g_call, every ? (unsigned)every : 1u, load_nothing, NULL);
+	for (unsigned wait = every ? (unsigned)every + 1u : 3u; rc == FZN_RPC_OK; wait = (unsigned)every) {
+		fflush(stdout);
+		sleep(wait);
+		rc = fzn_rpc_loads(&g_call, every ? (unsigned)every : 1u, load_print, NULL);
+		if (!every) break;
+		printf("\n");
+	}
+	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+}
+
 static fzn_rpc_visited_t g_visited[256];
 
 static int do_visited_list(void) {
@@ -6580,6 +6643,7 @@ static int at_machine(const char *want) {
 
 static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "status") == 0) return do_status();
+	if (strcmp(cmd, "load-show") == 0) return do_load_show(o);
 	if (strcmp(cmd, "sync-load") == 0) return do_sync_load();
 	if (strcmp(cmd, "call-watch") == 0) return do_call_watch();
 	if (strcmp(cmd, "prekey-show") == 0) return do_prekey_show();

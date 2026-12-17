@@ -54,6 +54,8 @@
 #include "../search/search.h"
 #include "../wire/generated/notes_local_build.h"
 #include "../wire/generated/meter_local.h"
+#include "../wire/generated/load_wire.h"
+#include "../wire/generated/load_wire_build.h"
 #include "../wire/generated/reach_local.h"
 #include "../wire/generated/time_local.h"
 #include "../wire/generated/settings_local.h"
@@ -10505,6 +10507,105 @@ int fzn_rpc_leg_list(fzn_rpc_t *c, fzn_rpc_leg_list_resp_t *out) {
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	if (!a.summary_seen) return unreadable(c);
+	return FZN_RPC_OK;
+}
+
+/* EVERY MACHINE'S LOAD, sec 1867: a row each, then a STATUS. */
+struct loads_answer {
+	void (*each)(void *ctx, const fzn_rpc_load_t *l);
+	void *ctx;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static int load_sample_read(const uint8_t *msg, size_t len, fzn_rpc_load_t *l) {
+	situ_msg_t m;
+	situ_view_t v, b, card;
+	uint32_t i;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_load_wire_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK || fzn_load_wire_message_validate(v) != SITU_OK
+	    || fzn_load_wire_message_op_get(v) != FZN_LOAD_WIRE_OP_SAMPLE
+	    || fzn_load_wire_message_body_sample_view(v, &b) != SITU_OK)
+		return 0;
+	l->load_100 = fzn_load_wire_sample_load_100_get(b);
+	l->busy = fzn_load_wire_sample_busy_get(b);
+	l->memory = fzn_load_wire_sample_memory_get(b);
+	l->memory_used = fzn_load_wire_sample_memory_used_get(b);
+	l->cpu_count = fzn_load_wire_sample_cpus_len(b);
+	l->cpus = fzn_load_wire_sample_cpus_ptr(b);
+	for (i = 0; i < fzn_load_wire_sample_cards_count(b) && i < FZN_RPC_LOAD_CARDS_MAX; i++) {
+		if (fzn_load_wire_sample_cards_at(b, i, &card) != SITU_OK) return 0;
+		l->cards[i].number = fzn_load_wire_card_number_get(card);
+		l->cards[i].busy = fzn_load_wire_card_busy_get(card);
+		l->cards[i].memory = fzn_load_wire_card_memory_get(card);
+		l->cards[i].memory_used = fzn_load_wire_card_memory_used_get(card);
+		l->card_count++;
+	}
+	return 1;
+}
+
+static void loads_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct loads_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	fzn_rpc_load_t l;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	memset(&l, 0, sizeof l);
+	if (a->status_seen || len > UINT32_MAX || fzn_load_wire_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_load_wire_message_validate(v) != SITU_OK || fzn_load_wire_message_op_get(v) != FZN_LOAD_WIRE_OP_LOAD_ROW
+	    || fzn_load_wire_message_body_load_row_view(v, &b) != SITU_OK
+	    || fzn_load_wire_load_row_name_len(b) >= sizeof l.name) {
+		a->bad = 1;
+		return;
+	}
+	memcpy(l.host, fzn_load_wire_load_row_host_ptr(b), sizeof l.host);
+	memcpy(l.name, fzn_load_wire_load_row_name_ptr(b), fzn_load_wire_load_row_name_len(b));
+	l.own = fzn_load_wire_load_row_own_get(b);
+	l.state = fzn_load_wire_load_row_state_get(b);
+	l.age_s = fzn_load_wire_load_row_age_s_get(b);
+	l.busy = FZN_RPC_LOAD_UNKNOWN;
+	if (l.state == FZN_RPC_LOAD_SAID
+	    && !load_sample_read(fzn_load_wire_load_row_sample_ptr(b), fzn_load_wire_load_row_sample_len(b), &l)) {
+		a->bad = 1;
+		return;
+	}
+	a->each(a->ctx, &l);
+}
+
+int fzn_rpc_loads(fzn_rpc_t *c, unsigned every_s, void (*each)(void *ctx, const fzn_rpc_load_t *l), void *ctx) {
+	uint8_t body[1], ask[3];
+	uint32_t n = 0, ask_len = 0;
+	struct loads_answer a;
+	int text = 0;
+	memset(&a, 0, sizeof a);
+	a.each = each;
+	a.ctx = ctx;
+	if (every_s > UINT8_MAX || fzn_load_wire_loads_build(body, sizeof body, (uint8_t)every_s, &n) != SITU_OK
+	    || fzn_load_wire_message_build_loads(ask, sizeof ask, (uint8_t)FZN_CMD_TELEMETRY, body, n, &ask_len) != SITU_OK)
+		return encode_failed(c);
+	const int rc = fzn_rpc_binary(c, ask, ask_len, loads_each, &a, &text);
+	if (text) return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to say how hard the hosts work");
+	if (rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* the loads cut short */
+	/* ONE THAT DOES NOT KNOW THE QUESTION takes it for a media channel's. */
+	if (a.code == FZN_STATUS_MALFORMED)
+		return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to say how hard the hosts work");
+	if (a.code != FZN_STATUS_OK)
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
 	return FZN_RPC_OK;
 }
 

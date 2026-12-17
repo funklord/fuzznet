@@ -1,0 +1,80 @@
+// How hard a host works, watched from another: project.md sec 1867.
+//
+// FZN_CMD_TELEMETRY (27, wire/cmd.h). Between hosts, below 128: `watch` asks
+// for samples a while, and is answered with one; each further one is sent as
+// it is measured, and answered with a STATUS nobody waits for. On the local
+// leg, 128 and up: `loads` asks for every machine of the estate, answered
+// with a load_row each and then a STATUS, and is what keeps this host
+// watching.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	watch    = 1,
+	sample   = 2,
+	loads    = 128,
+	load_row = 129,
+	default  = error,
+}
+
+// EVERY_S how often, FOR_S how long from now; 0 is no longer.
+struct watch {
+	u8   every_s [min = 1, max = 60];
+	u16  for_s [max = 300];
+}
+
+// A share is in percent, 255 for not known.
+struct card {
+	u8   number;
+	u8   busy;
+	u64  memory;                              // bytes; 0 where the driver does not say
+	u64  memory_used;
+}
+
+// LOAD_100 the last minute's load in hundredths, BUSY the processors
+// together, CPUS each by its number, 255 for one that is switched off.
+struct sample {
+	u32  load_100;
+	u8   busy;
+	u64  memory;                              // bytes
+	u64  memory_used;
+	u16  cpu_count [max = 1024];
+	u8   cpus[cpu_count];
+	u8   card_count [max = 16];
+	card cards[card_count];
+}
+
+// EVERY_S how often the asker wants them.
+struct loads {
+	u8   every_s [min = 1, max = 60];
+}
+
+// HOST one of the machine's, the one that answered; OWN 1 for this machine.
+// STATE 0 for a host not heard from since it was first asked, 1 for one whose
+// sample follows, 2 for one too old to say. AGE_S since the sample came.
+// NAME the host's, empty for none. SAMPLE a whole `sample` message as it
+// came, read by this same schema, empty unless STATE is 1.
+struct load_row {
+	u8   host[32];
+	u8   own [max = 1];
+	u8   state [max = 2];
+	u32  age_s;
+	u8   name_len [max = 32];
+	u8   name[name_len];
+	u16  sample_len;
+	u8   sample[sample_len];
+}
+
+struct message {
+	u8   cmd [must_eq = 27];
+	op   op;
+
+	variant body switch (op) {
+		case op.watch:    watch    watch;
+		case op.sample:   sample   sample;
+		case op.loads:    loads    loads;
+		case op.load_row: load_row load_row;
+		default: error;
+	}
+}

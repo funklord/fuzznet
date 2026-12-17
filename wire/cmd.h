@@ -39,5 +39,6 @@
 #define FZN_CMD_SETTINGS 24u  /* settings and their forks, the local leg's alone (sec 1187) */
 #define FZN_CMD_WANT 25u      /* a kept reply's missing pieces, asked again (sec 1214) */
 #define FZN_CMD_SEARCH 26u    /* one search asked of another host (sec 1287) */
+#define FZN_CMD_TELEMETRY 27u /* a host's measures while watched (sec 1867) */
 
 #endif /* FZN_WIRE_CMD_H */

@@ -25,6 +25,7 @@
 #include "../../wire/generated/members_local_build.h"
 #include "../../wire/generated/call_build.h"
 #include "../../wire/generated/meter_local_build.h"
+#include "../../wire/generated/load_wire_build.h"
 #include "../../wire/generated/reach_local_build.h"
 #include "../../wire/generated/notes_local_build.h"
 #include "../../wire/generated/time_local_build.h"
@@ -3033,6 +3034,82 @@ static void legs_summary_onto(struct bscript *s, size_t i, uint64_t unmeasured)
 	framed(s, i, m, n);
 }
 
+/* EVERY MACHINE'S LOAD, sec 1867: one row onto answer `i`, its sample as it came. */
+static void load_onto(struct bscript *s, size_t i, const char *name, uint8_t own, uint8_t state, const uint8_t *sample,
+                      size_t sample_len)
+{
+	uint8_t row[256], m[272], host[32];
+	uint32_t row_len = 0, n = 0;
+
+	memset(host, name[0], sizeof(host));
+	if (fzn_load_wire_load_row_build(row, sizeof(row), host, own, state, 4u, (const uint8_t *)name, (uint32_t)strlen(name),
+	                                 sample, (uint32_t)sample_len, &row_len)
+	            != SITU_OK
+	    || fzn_load_wire_message_build_load_row(m, sizeof(m), (uint8_t)FZN_CMD_TELEMETRY, row, row_len, &n) != SITU_OK)
+		return;
+	framed(s, i, m, n);
+}
+
+struct loads_read {
+	fzn_rpc_load_t rows[4];
+	uint8_t cpus[4];
+	size_t n;
+};
+
+static void load_read(void *ctx, const fzn_rpc_load_t *l)
+{
+	struct loads_read *r = ctx;
+
+	if (l->cpu_count && l->cpu_count <= sizeof(r->cpus))
+		memcpy(r->cpus, l->cpus, l->cpu_count);
+	if (r->n < sizeof(r->rows) / sizeof(r->rows[0]))
+		r->rows[r->n++] = *l;
+}
+
+static void test_loads(void)
+{
+	/* 12.07, 55 per cent, 250 of 1000 bytes; processors at 10, off and 90; card 1 at 40
+	 * per cent, 2 of 8 bytes. */
+	static const uint8_t SAMPLE[] = { 27, 2, 0, 0, 4, 0xb7, 55, 0, 0, 0, 0, 0, 0, 3, 0xe8, 0, 0, 0, 0, 0, 0, 0, 250,
+	                                  0, 3, 10, 255, 90, 1, 1, 40, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 2 };
+	static struct bscript held, broken, cut, old;
+	static struct loads_read r;
+
+	load_onto(&held, 0, "here", 1u, 1u, SAMPLE, sizeof(SAMPLE));
+	load_onto(&held, 0, "nas", 0u, 0u, NULL, 0u);
+	load_onto(&held, 0, "old", 0u, 2u, NULL, 0u);
+	status_onto(&held, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &held);
+	CHECK(fzn_rpc_loads(&c, 2u, load_read, &r) == FZN_RPC_OK && r.n == 3u && held.asked_len[0] == 3u
+	              && held.asked[0][0] == 27u && held.asked[0][1] == 128u && held.asked[0][2] == 2u,
+	      "the loads were not asked for, or not every machine was read");
+	CHECK(r.rows[0].own && r.rows[0].state == FZN_RPC_LOAD_SAID && strcmp(r.rows[0].name, "here") == 0
+	              && r.rows[0].load_100 == 1207u && r.rows[0].busy == 55u && r.rows[0].memory == 1000u
+	              && r.rows[0].memory_used == 250u && r.rows[0].age_s == 4u && r.rows[0].host[31] == 'h',
+	      "a machine's load was not read as it said it");
+	CHECK(r.rows[0].cpu_count == 3u && r.cpus[0] == 10u && r.cpus[1] == FZN_RPC_LOAD_UNKNOWN && r.cpus[2] == 90u
+	              && r.rows[0].card_count == 1u && r.rows[0].cards[0].number == 1u && r.rows[0].cards[0].busy == 40u
+	              && r.rows[0].cards[0].memory == 8u && r.rows[0].cards[0].memory_used == 2u,
+	      "its processors or its card were not read as it said them");
+	CHECK(!r.rows[1].own && r.rows[1].state == FZN_RPC_LOAD_SILENT && r.rows[1].busy == FZN_RPC_LOAD_UNKNOWN
+	              && r.rows[2].state == FZN_RPC_LOAD_CANNOT,
+	      "one that has said nothing is said to be idle");
+	load_onto(&broken, 0, "here", 1u, 1u, SAMPLE, sizeof(SAMPLE) - 1u);
+	status_onto(&broken, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &broken);
+	CHECK(fzn_rpc_loads(&c, 2u, load_read, &r) != FZN_RPC_OK, "a sample cut short was read");
+	load_onto(&cut, 0, "here", 1u, 1u, SAMPLE, sizeof(SAMPLE));
+	bon(&c, &cut);
+	CHECK(fzn_rpc_loads(&c, 2u, load_read, &r) != FZN_RPC_OK, "a listing cut before its end was taken as whole");
+	/* A NODE BEFORE IT takes the question for a media channel's. */
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a channel's asking");
+	bon(&c, &old);
+	CHECK(fzn_rpc_loads(&c, 2u, load_read, &r) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && strstr(c.error, "too old"),
+	      "an older node's refusal is passed on in its own words");
+	CHECK(fzn_rpc_loads(&c, 0u, load_read, &r) != FZN_RPC_OK && fzn_rpc_loads(&c, 61u, load_read, &r) != FZN_RPC_OK,
+	      "a pace no node takes was asked for");
+}
+
 /* THE LEGS IN BINARY, sec 1183: the unmeasured count, a measured leg and
  * one nothing has been observed on, read as the text rows are, with sec
  * 1210's figures -- the last ANSWER's age, not the last observation's; a
@@ -3490,6 +3567,7 @@ int main(void)
 	test_forks_in_binary();
 	test_clocks_in_binary();
 	test_legs_in_binary();
+	test_loads();
 	test_deliveries_in_binary();
 	test_roster_in_binary();
 	test_transfers_in_binary();

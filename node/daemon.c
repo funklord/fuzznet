@@ -28595,6 +28595,303 @@ static int local_legs(int fd, fzn_origin_t origin, const uint8_t *msg, size_t le
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+#include "load_watch.h"
+#include "../wire/generated/load_wire.h"
+#include "../wire/generated/load_wire_build.h"
+/* ---- how hard each host works, sec 1867 ----
+ *
+ * READ WHILE SOMEBODY WATCHES: this machine's load is measured for another host that asked
+ * (`load_remote`) or for a program here that looks (`local_loads`), and not otherwise. */
+static fzn_load_watchers_t load_watchers;
+static fzn_load_hosts_t load_hosts;
+static fzn_machine_load_t load_here;
+static uint8_t load_sample[FZN_LOAD_SAMPLE_MAX];
+static size_t load_sample_len;
+static uint64_t load_read_ms;
+/* THE ASKINGS OUT, each by the target's own caller, which a round builds anew
+ * (`load_asks_end`). */
+static struct load_ask {
+	const fzn_caller_t *caller; /* NULL for a free one */
+	uint8_t key[FZN_PUBKEY_LEN];
+} load_asks[FZN_NODE_ASKS_MAX];
+
+/* HOW SOON IT IS MEASURED AGAIN, however many ask: a share over less says little. */
+#define LOAD_READ_GAP_MS 900u
+/* A READING BEFORE THIS is of another hour: the shares since it are no news. */
+#define LOAD_READ_OLD_MS 120000u
+
+/* THIS MACHINE'S LOAD NOW, in `load_sample`: its length, or 0 where the system says
+ * nothing, as one that is no Linux does. */
+static size_t load_measured(uint64_t ms)
+{
+	static int refused;
+
+	if (load_read_ms && ms < load_read_ms + LOAD_READ_GAP_MS)
+		return load_sample_len;
+	if (load_read_ms && ms > load_read_ms + LOAD_READ_OLD_MS)
+		fzn_machine_load_free(&load_here);
+	load_read_ms = ms ? ms : 1u;
+	load_sample_len = fzn_machine_load_read(&load_here, "")
+	                          ? fzn_load_sample_write(&load_here, load_sample, sizeof(load_sample))
+	                          : 0u;
+	if (!load_sample_len && !refused)
+		say(FZN_ENTRY_WARNING, "node/load", "this machine's load could not be read from /proc: whoever "
+		    "watches it is told so");
+	refused = !load_sample_len;
+	return load_sample_len;
+}
+
+/* ANOTHER HOST OF THIS ESTATE, asking for samples or sending one. 0 for what is neither. */
+static size_t load_remote(void *ctx, const uint8_t *sender, const uint8_t *request, size_t request_len,
+                          uint8_t *reply, size_t reply_cap)
+{
+	const uint64_t ms = mono_ms();
+	unsigned every = 0, how_long = 0;
+	size_t before;
+
+	(void)ctx;
+	if (!sender || !request || request_len < 2u || request[0] != FZN_CMD_TELEMETRY)
+		return 0;
+	if (fzn_load_watch_read(request, request_len, &every, &how_long)) {
+		before = load_watchers.count;
+		if (!fzn_load_watchers_take(&load_watchers, sender, every, how_long, ms))
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory to keep who watches");
+		if (load_watchers.count != before)
+			say(FZN_ENTRY_INFO, "node/load", "%02x%02x%02x%02x %s this machine's load, every %u s: %zu watching",
+			    sender[0], sender[1], sender[2], sender[3], how_long ? "watches" : "no longer watches", every,
+			    load_watchers.count);
+		if (!how_long)
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+		if (!load_measured(ms) || load_sample_len > reply_cap)
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_UNSUPPORTED, "this machine does not say its load");
+		memcpy(reply, load_sample, load_sample_len);
+		return load_sample_len;
+	}
+	if (fzn_load_sample_ok(request, request_len)) {
+		/* ONE NOBODY HERE WATCHES ANY MORE is let go: its sender was told, or its
+		 * minute ends by itself. */
+		fzn_load_host_t *h = fzn_load_hosts_wanted(&load_hosts, ms) ? fzn_load_hosts_of(&load_hosts, sender, 0) : NULL;
+
+		if (h) {
+			const int waiting = h->waiting;
+
+			(void)fzn_load_host_said(h, request, request_len, ms);
+			h->waiting = waiting; /* an asking out is ended by its own answer */
+		}
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+	}
+	return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "neither a watch nor a sample");
+}
+
+static void load_answered(void *ctx, const uint8_t *reply, size_t reply_len)
+{
+	struct load_ask *a = ctx;
+	fzn_load_host_t *h = fzn_load_hosts_of(&load_hosts, a->key, 0);
+	const int had = h && h->heard_ms, was_old = h && h->old;
+
+	a->caller = NULL;
+	if (!h)
+		return;
+	(void)fzn_load_host_said(h, reply, reply_len, mono_ms());
+	if (!had && h->heard_ms)
+		say(FZN_ENTRY_DEBUG, "node/load", "%02x%02x%02x%02x says its load", a->key[0], a->key[1], a->key[2], a->key[3]);
+	else if (h->old && !was_old)
+		say(FZN_ENTRY_INFO, "node/load", "%02x%02x%02x%02x does not say its load: an older fuzznet, or no such figures there",
+		    a->key[0], a->key[1], a->key[2], a->key[3]);
+	else if (h->silences == 1u)
+		say(FZN_ENTRY_DEBUG, "node/load", "%02x%02x%02x%02x did not answer for its load; asked less often until it does",
+		    a->key[0], a->key[1], a->key[2], a->key[3]);
+}
+
+/* BEFORE THE TARGETS ARE BUILT ANEW: an asking out by one of their callers ends here, as no
+ * silence of that host's. It is asked again after the round. */
+static void load_asks_end(void)
+{
+	size_t i;
+
+	for (i = 0; i < FZN_NODE_ASKS_MAX; i++) {
+		const fzn_caller_t *caller = load_asks[i].caller;
+		fzn_load_host_t *h;
+
+		if (!caller)
+			continue;
+		(void)fzn_node_asks_cancel(&round_asks, caller);
+		if ((h = fzn_load_hosts_of(&load_hosts, load_asks[i].key, 0)) != NULL && h->silences)
+			h->silences--;
+	}
+}
+
+/* WHETHER ANOTHER PROGRAM OF THE MACHINE `key` RUNS ON says its load already: one is asked
+ * for a machine, and the next once that one is silent. */
+static int load_told_by_another(const uint8_t key[FZN_PUBKEY_LEN], uint64_t ms)
+{
+	size_t i;
+
+	for (i = 0; i < load_hosts.count; i++) {
+		const fzn_load_host_t *h = &load_hosts.rows[i];
+
+		if (memcmp(h->key, key, FZN_PUBKEY_LEN) != 0 && (h->waiting || h->heard_ms) && !h->silences && !h->old
+		    && (h->waiting || ms < h->heard_ms + 5u * 1000u * load_hosts.every_s) && same_machine(h->key, key))
+			return 1;
+	}
+	return 0;
+}
+
+static void load_tick(struct pull_target *pulls, size_t npulls, int between)
+{
+	const uint64_t ms = mono_ms();
+	const fzn_load_watcher_t *w;
+	uint8_t ask[FZN_LOAD_WATCH_LEN];
+	size_t i, a, len;
+
+	/* WHOEVER WATCHES, sent one, its answer waited for by nobody. */
+	while ((w = fzn_load_watchers_due(&load_watchers, ms)) != NULL) {
+		for (i = 0; i < npulls && (pulls[i].gone || !pulls[i].port || pulls[i].caller.fd < 0
+		                           || memcmp(pulls[i].pairing.node, w->key, FZN_PUBKEY_LEN) != 0);
+		     i++)
+			;
+		/* NOT ONE THIS HOST REACHES: it finds itself sent nothing, and asks. */
+		if (i < npulls && load_measured(ms)) {
+			uint32_t msg = 0;
+
+			(void)fzn_caller_send(&pulls[i].caller, load_sample, load_sample_len, wall_clock() + 60u, &msg);
+		}
+	}
+	if (!fzn_load_hosts_wanted(&load_hosts, ms)) {
+		/* NOBODY LOOKS ANY MORE: those asked are told, once and unanswered. */
+		if (load_hosts.count && between) {
+			len = fzn_load_watch_write(load_hosts.every_s, 0u, ask, sizeof(ask));
+			load_asks_end();
+			for (i = 0; len && i < npulls; i++) {
+				const fzn_load_host_t *h = fzn_load_hosts_of(&load_hosts, pulls[i].pairing.node, 0);
+				uint32_t msg = 0;
+
+				if (h && h->heard_ms && !pulls[i].gone && pulls[i].port && pulls[i].caller.fd >= 0)
+					(void)fzn_caller_send(&pulls[i].caller, ask, len, wall_clock() + 60u, &msg);
+			}
+			say(FZN_ENTRY_DEBUG, "node/load", "nobody here looks at the hosts' load any more: %zu let go",
+			    load_hosts.count);
+			fzn_load_hosts_free(&load_hosts);
+		}
+		return;
+	}
+	if (!between || !(len = fzn_load_watch_write(load_hosts.every_s, FZN_LOAD_FOR_S, ask, sizeof(ask))))
+		return;
+	for (i = 0; i < npulls; i++) {
+		const uint8_t *key = pulls[i].pairing.node;
+		fzn_load_host_t *h;
+
+		if (pulls[i].gone || !pulls[i].port || pulls[i].caller.fd < 0 || !peer_in_estate(&pulls[i])
+		    || same_machine(key, routing_self) || load_told_by_another(key, ms)
+		    || !(h = fzn_load_hosts_of(&load_hosts, key, 1)) || !fzn_load_host_due(&load_hosts, h, ms))
+			continue;
+		for (a = 0; a < FZN_NODE_ASKS_MAX && load_asks[a].caller; a++)
+			;
+		if (a == FZN_NODE_ASKS_MAX)
+			return;
+		memcpy(load_asks[a].key, key, FZN_PUBKEY_LEN);
+		if (!fzn_node_asks_send(&round_asks, &pulls[i].caller, ask, len, wall_clock() + 60u, 3000u, load_answered,
+		                        &load_asks[a]))
+			continue;
+		load_asks[a].caller = &pulls[i].caller;
+		fzn_load_host_asked(h, ms);
+	}
+}
+
+static int load_row_put(int fd, const uint8_t key[FZN_PUBKEY_LEN], int own, unsigned kind, uint64_t age_s,
+                        const uint8_t *sample, size_t sample_len)
+{
+	static uint8_t row[64u + 32u + FZN_LOAD_SAMPLE_MAX], out[sizeof(row) + 2u];
+	uint8_t name[FZN_SETTING_VALUE_MAX];
+	uint32_t row_len = 0, out_len = 0;
+	fzn_setting_rank_t rank;
+	size_t name_len = 0;
+
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, key, (const uint8_t *)FZN_NODE_SETTINGS_NAME_KEY,
+	                           sizeof(FZN_NODE_SETTINGS_NAME_KEY) - 1u, name, &name_len, &rank)
+	    || name_len > 32u)
+		name_len = 0;
+	return fzn_load_wire_load_row_build(row, sizeof(row), key, (uint8_t)own, (uint8_t)kind,
+	                                    age_s > UINT32_MAX ? UINT32_MAX : (uint32_t)age_s, name, (uint32_t)name_len,
+	                                    sample, (uint32_t)sample_len, &row_len)
+	               == SITU_OK
+	       && fzn_load_wire_message_build_load_row(out, sizeof(out), (uint8_t)FZN_CMD_TELEMETRY, row, row_len, &out_len)
+	                  == SITU_OK
+	       && local_put(&fd, out, out_len);
+}
+
+/* EVERY MACHINE'S LOAD, for this node's own user: the latest each has said, this one's
+ * measured now. ASKING IS WHAT KEEPS THE WATCH, so a view that is closed ends it by
+ * asking no more. */
+static int local_loads(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	/* WHICH MACHINE EACH HOST IS ON, read once each: an estate may have thousands, and
+	 * every one is held against those before it. An empty one is alone on its own. */
+	static struct load_machine {
+		uint8_t id[MACHINE_LEN];
+		int known;
+	} *on;
+	static size_t on_room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	const uint64_t ms = mono_ms();
+	situ_msg_t m;
+	situ_view_t v, b;
+	size_t n = 0, i, k;
+
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "what this estate's hosts do is its own user's"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_load_wire_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_load_wire_message_validate(v) != SITU_OK || fzn_load_wire_message_op_get(v) != FZN_LOAD_WIRE_OP_LOADS
+	    || fzn_load_wire_message_body_loads_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request for the loads"), 0;
+	if (!siblings_gather(&hosts, &n))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the hosts would not read"), 0;
+	fzn_load_hosts_looked(&load_hosts, fzn_load_wire_loads_every_s_get(b), ms);
+	if (n > on_room) {
+		struct load_machine *more = realloc(on, n * sizeof(*more));
+
+		if (!more)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "no memory for this many hosts"), 0;
+		on = more;
+		on_room = n;
+	}
+	for (i = 0; i < n; i++)
+		on[i].known = machine_of(hosts[i], on[i].id);
+	k = load_measured(ms);
+	if (!load_row_put(fd, routing_self, 1, k ? 1u : 2u, 0u, load_sample, k))
+		return 0;
+	for (i = 0; i < n; i++) {
+		const uint8_t *key = hosts[i];
+		const fzn_load_host_t *h = NULL;
+		uint64_t newest = 0;
+
+		if (memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0 || same_machine(key, routing_self)
+		    || fzn_node_siblings_unlinked(node_apply.store, key, NULL))
+			continue;
+		/* ONE ROW A MACHINE, its first host's, with what any of its programs said
+		 * last: so a row neither moves nor changes its name as they take turns. */
+#define LOAD_TOGETHER(x, y) ((x) == (y) || (on[x].known && on[y].known && !memcmp(on[x].id, on[y].id, MACHINE_LEN)))
+		for (k = 0; k < i && !LOAD_TOGETHER(k, i); k++)
+			;
+		if (k < i)
+			continue;
+		for (k = i; k < n; k++) {
+			const fzn_load_host_t *its = LOAD_TOGETHER(k, i) ? fzn_load_hosts_of(&load_hosts, hosts[k], 0) : NULL;
+
+			if (its && (!h || its->heard_ms > newest)) {
+				h = its;
+				newest = its->heard_ms;
+			}
+		}
+		if (!load_row_put(fd, key, 0, h && h->heard_ms ? 1u : h && h->old ? 2u : 0u,
+		                  h && h->heard_ms ? (ms - h->heard_ms) / 1000u : 0u, h ? h->sample : NULL,
+		                  h && h->heard_ms ? h->sample_len : 0u))
+			return 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 #include "clocks_binary.h"
 /* THE CLOCKS IN BINARY, sec 1184: `list clock` in one answer, for this
  * node's own user alone, as the verb is. */
@@ -29044,6 +29341,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_search(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_REACH)
 		return local_legs(fd, origin, msg, len);
+	if (len && msg[0] == FZN_CMD_TELEMETRY)
+		return local_loads(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_TIME)
 		return local_clocks(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_SETTINGS)
@@ -38704,6 +39003,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #ifdef FZN_LOG_FILE_ON
 			admin.logs_remote = logs_remote;
 #endif
+			admin.load_remote = load_remote;
 #ifdef FZN_SPOOL_FILE_ON
 			{
 				char shelf_dir[FZN_NODE_SHELF_DIR_MAX];
@@ -39191,6 +39491,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					intro_note_silent(pulls, npulls_base, npulls);
 #endif
 					silent_round_start();
+					load_asks_end();
 					here_named();
 					near_probe();
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -39706,6 +40007,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("live_pump", live_pump());
 			LOOP_TIMED("typing_sweep", typing_sweep());
 			LOOP_TIMED("typing_pay", typing_pay());
+			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
 			session_probe_direct();
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */
 			if (node_objects.rate && node_records.now_ms)

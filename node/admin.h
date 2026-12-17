@@ -288,6 +288,11 @@ typedef struct fzn_node_admin {
 	size_t (*logs_remote)(void *ctx, const uint8_t *sender, const uint8_t *request,
 	                      size_t request_len, uint8_t *reply, size_t reply_cap);
 	void *logs_ctx;
+	/* HOW HARD THIS HOST WORKS, asked by a member, or a member's sent because
+	 * this host asked (`node/load_watch.h`), sec 1867. 0 for what is neither. */
+	size_t (*load_remote)(void *ctx, const uint8_t *sender, const uint8_t *request,
+	                      size_t request_len, uint8_t *reply, size_t reply_cap);
+	void *load_ctx;
 	/* `get routing`, sec 611: this estate's routing manifest, answered to a
 	 * member always and to a contact (`contact` 1) as the estate's
 	 * `routing/advertise` says -- the hook's to know. 0 for what is not

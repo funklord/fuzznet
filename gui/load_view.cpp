@@ -48,7 +48,7 @@ public:
 	void set(const fzn_load_row &row)
 	{
 		const bool as_tall = row.cpus.size() == m_row.cpus.size() && row.cards.size() == m_row.cards.size()
-		                     && (row.away_s > 0) == (m_row.away_s > 0);
+		                     && (row.away_s > 0) == (m_row.away_s > 0) && row.instead == m_row.instead;
 
 		m_row = row;
 		setAccessibleName(said());
@@ -63,6 +63,8 @@ public:
 		QStringList w;
 
 		w << name();
+		if (!m_row.instead.isEmpty())
+			return w.join(QString()) + QStringLiteral(", ") + m_row.instead;
 		if (m_row.away_s > 0)
 			w << away();
 		if (m_row.load_100 != FZN_LOAD_UNKNOWN)
@@ -129,7 +131,7 @@ private:
 		return y + line() + 2;
 	}
 
-	QColor words() const { return palette().color(m_row.away_s > 0 ? QPalette::Disabled : QPalette::Active, QPalette::WindowText); }
+	QColor words() const { return palette().color(m_row.away_s > 0 || !m_row.instead.isEmpty() ? QPalette::Disabled : QPalette::Active, QPalette::WindowText); }
 
 	void fill(QPainter *p, const QRect &track, int percent, bool up) const
 	{
@@ -173,6 +175,15 @@ private:
 			p->setFont(font());
 		}
 		y += line() + 2;
+		if (!m_row.instead.isEmpty()) {
+			/* IN WORDS, as many lines as they take. */
+			const QRect room(PAD, y, qMax(10, w - 2 * PAD), 1 << 16);
+			const QRect took = fontMetrics().boundingRect(room, Qt::AlignLeft | Qt::TextWordWrap, m_row.instead);
+
+			if (p)
+				p->drawText(room, Qt::AlignLeft | Qt::TextWordWrap, m_row.instead);
+			return took.bottom() + 1 + PAD;
+		}
 		y = bar(p, w, y, tr("Processors"), m_row.busy, m_row.busy == FZN_LOAD_UNKNOWN ? dash : tr("%1%").arg(m_row.busy));
 		if (!m_row.cpus.isEmpty()) {
 			const int n = (int)m_row.cpus.size(), room = qMax(CELL_MIN, w - 2 * PAD),

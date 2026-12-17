@@ -93260,23 +93260,39 @@ says them under /sys (amdgpu does). What is not known is said to be, not guessed
 **And the view,** `gui/load_view`, fed its rows (`set_rows`), so that a program with figures
 of its own can show it now.
 
-**The subscription, decided and not built.** *Rejected:* an app stream (sec 632), whose
-record holds 64 bytes where a machine of 200 processors wants 300, and which is kept on
-disk, where a load is worth nothing a minute later; and polling from the view, which
-each view would do apart.
+**The subscription, between hosts,** `node/load_watch.{c,h}`, its messages in
+`node/load_wire.situ`:
 
-1. **A host watches for another for a minute at a time.** The watcher's node asks
-   `watch load`, how often (2 s at the soonest) and for how long; the host measures only
-   while one such stands, once however many watch, and sends each a sample unanswered, as
-   sec 1856's news goes. Unrenewed it ends by itself, so a watcher that is gone costs a
-   minute. Lost samples are lost: the next says it all. The shape is any telemetry's, by
-   its subject; load is the first.
-2. **A node renews while a local subscriber asks to,** and tells it `event load HOST` as
-   each comes (sec 609): one subscription a host, however many windows.
-3. **Who may:** this estate's hosts; others by `remote/permit`, as any subject.
-4. **The view fed by it,** subscribed while it is visible and not while it is hidden, and on
-   a terminal the same by `load-show`.
-5. **NVIDIA's cards** say nothing under /sys: through its own library, opened only while
-   somebody watches.
+- **A host watches another for a minute at a time**, asked again at half. The other measures
+  only while one such stands, once however many watch, and sends each a sample unanswered.
+  A watcher that is gone costs a minute; one that looks no more says so.
+- **The answer to the asking is a sample too.** So a host that cannot send to the watcher --
+  no socket it reaches, a NAT shut -- is seen all the same, by being asked more often, and one
+  that answers nothing is asked less and less, to twice a minute.
+- **One program of a machine is asked**, the next when it falls silent, and the machine is one
+  row (`host/machine`, sec 1816): several daemons of one machine would each have measured it.
+- **Who may:** this estate's hosts. A contact is refused.
+- **Here, asking is watching.** A program asks its node for every machine's load
+  (`fzn_rpc_loads`), and the node watches for as long as it is asked again, and some seconds.
+  *Rejected:* `event load HOST` to a subscriber, as first decided: the last 256 events are
+  kept for members that ask what they missed (sec 866), and a dozen machines at two seconds
+  would push everything else out of them in a minute; and a subscriber has to keep saying
+  that it looks in any case, a window being hidden without its program ending.
 
-**Tests:** `machine_load_test`, `load_view_test`. Sabotage: five entries.
+**And what shows it:** `gui/load_feed.h` beside a `load_view` fills it while it is on the
+screen; `load-show` prints the same, `--every S` over and over.
+
+*Rejected:* an app stream (sec 632), whose record holds 64 bytes where a machine of 200
+processors wants 300, and which is kept on disk, where a load is worth nothing a minute
+later; and each view asking every host apart.
+
+**Left:**
+
+- **NVIDIA's cards** say nothing under /sys: through its own library, opened only while
+  somebody watches.
+- **An estate past what a round asks at once** (`FZND_ROUND_TARGETS_MAX`) is watched in turns,
+  as it is synced: the rest go grey between their turns.
+- **A machine one only visits** (sec 1835) is not among them.
+
+**Tests:** `machine_load_test`, `load_watch_test`, `rpc_test`, `load_view_test`,
+`tool/live_load.py`. Sabotage: twelve entries.

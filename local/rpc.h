@@ -544,6 +544,37 @@ int fzn_rpc_config_get(fzn_rpc_t *c, const char *key, size_t key_len, fzn_rpc_co
 int fzn_rpc_sibling_list(fzn_rpc_t *c, fzn_rpc_sibling_list_resp_t *out);
 /* EVERY SIBLING, each to `each`, however many the estate has (sec 1825). */
 int fzn_rpc_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_sibling_entry_t *e), void *ctx);
+/* HOW HARD EACH MACHINE OF THE ESTATE WORKS, sec 1867: this one first, then one for each
+ * other, by the name of a host on it. ASKING IS WATCHING: the node has the others send
+ * theirs every `every_s` seconds (1 to 60) for as long as it is asked again, and lets go
+ * some seconds after it no longer is. So the first answer says little of them, and a view
+ * asks every `every_s` while it is seen. */
+#define FZN_RPC_LOAD_UNKNOWN 255u /* a share in percent that is not known */
+#define FZN_RPC_LOAD_CARDS_MAX 16u
+enum {
+	FZN_RPC_LOAD_SILENT = 0, /* nothing came from it yet */
+	FZN_RPC_LOAD_SAID = 1,
+	FZN_RPC_LOAD_CANNOT = 2, /* its fuzznet is older, or its system has no such figures */
+};
+typedef struct fzn_rpc_load_card {
+	uint8_t number, busy;
+	uint64_t memory, memory_used; /* bytes; `memory` 0 where not known */
+} fzn_rpc_load_card_t;
+typedef struct fzn_rpc_load {
+	uint8_t host[32];
+	char name[33]; /* empty for none */
+	int own, state;
+	uint32_t age_s; /* since it said so */
+	/* WHERE `state` IS SAID, and nothing otherwise: */
+	uint32_t load_100; /* the last minute's load, in hundredths */
+	uint8_t busy;      /* the processors together */
+	uint64_t memory, memory_used;
+	const uint8_t *cpus; /* each by its number; the answer's own bytes, for the call alone */
+	size_t cpu_count;
+	fzn_rpc_load_card_t cards[FZN_RPC_LOAD_CARDS_MAX];
+	size_t card_count;
+} fzn_rpc_load_t;
+int fzn_rpc_loads(fzn_rpc_t *c, unsigned every_s, void (*each)(void *ctx, const fzn_rpc_load_t *l), void *ctx);
 int fzn_rpc_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t *out);
 int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                        fzn_rpc_card_show_resp_t *out);

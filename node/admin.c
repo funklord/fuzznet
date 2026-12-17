@@ -3024,6 +3024,15 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 			return n;
 	}
 
+	/* A MACHINE'S LOAD WATCHED, sec 1867, by a member. */
+	if (admin->load_remote && req->payload) {
+		size_t n = admin->load_remote(admin->load_ctx, req->sender, req->payload,
+		                              req->payload_len, reply, reply_cap);
+
+		if (n)
+			return n;
+	}
+
 	/* THE ESTATE'S ROUTING MANIFEST, sec 611, to a member. */
 	if (admin->routing_remote && req->payload) {
 		size_t n = admin->routing_remote(admin->routing_ctx, req->sender, 0, req->payload,

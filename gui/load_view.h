@@ -9,7 +9,7 @@
  *
  * FED: `set_rows` takes what is known, and whoever has it decides how often. A share that
  * is not known is an empty bar and a dash, and a host not heard from is grey with since
- * when: never shown idle. NO Q_OBJECT AND THEREFORE NO moc.
+ * when: never shown idle. `load_feed.h` feeds it from the node. NO Q_OBJECT AND THEREFORE NO moc.
  */
 #ifndef FZN_GUI_LOAD_VIEW_H
 #define FZN_GUI_LOAD_VIEW_H
@@ -41,6 +41,7 @@ struct fzn_load_row {
 	quint64 memory = 0, memory_used = 0;
 	QList<fzn_load_card> cards;
 	int away_s = 0; /* seconds since it was heard, 0 for one that is */
+	QString instead; /* why it says nothing: shown in place of every bar, where not empty */
 };
 
 class fzn_load_host;
