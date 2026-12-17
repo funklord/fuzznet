@@ -423,6 +423,13 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                              every program of its machine, and for good. Marked\n"
 	      "                              lost here first, what it did since then is undone\n"
 	      "                              on each; asked on any one device in charge)\n"
+	      "  spare-make                  (one more say in your devices, on paper: printed once\n"
+	      "                              and kept on none of them; estate-root-remove takes\n"
+	      "                              it back)\n"
+	      "  spare-use                   (typed in, a line of input: host-gone here counts\n"
+	      "                              twice for ten minutes, which settles two devices\n"
+	      "                              that each took the other out)\n"
+	      "  spare-list                  (the spares there are, and since when)\n"
 	      "  host-found --host KEY       (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
@@ -6058,6 +6065,46 @@ static int do_host_gone(const cli_opts_t *o) {
 	return refused ? 1 : 0;
 }
 
+/* A SPARE PUT AWAY, sec 1870. */
+static int do_spare_make(void) {
+	char text[FZN_RPC_SPARE_TEXT + 1], key[65];
+	const int rc = fzn_rpc_spare_make(&g_call, text, sizeof text, key);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("%s\n", text);
+	memset(text, 0, sizeof text);
+	fprintf(stderr, "write it down and put it where your devices are not: it is kept on none and not shown again\n");
+	return 0;
+}
+
+static int do_spare_list(void) {
+	fzn_rpc_spare_t rows[32];
+	size_t n = 0;
+	const int rc = fzn_rpc_spare_list(&g_call, rows, sizeof rows / sizeof rows[0], &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < n && i < sizeof rows / sizeof rows[0]; i++)
+		printf("%s made %llu\n", rows[i].key, (unsigned long long)rows[i].made_s);
+	if (!n) printf("no spare\n");
+	return 0;
+}
+
+static int do_spare_use(void) {
+	char line[512];
+	uint64_t seconds = 0;
+	size_t len;
+	/* NOT AN ARGUMENT, which every program of this machine may read: one line of input. */
+	if (isatty(0)) fprintf(stderr, "the spare, as you wrote it down: ");
+	if (!fgets(line, sizeof line, stdin)) {
+		say("spare-use reads the spare as one line of its input\n");
+		return 1;
+	}
+	len = strcspn(line, "\n");
+	const int rc = fzn_rpc_spare_use(&g_call, line, len, &seconds);
+	memset(line, 0, sizeof line);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("in hand for %llu s: what host-gone takes out here meanwhile it signs too\n", (unsigned long long)seconds);
+	return 0;
+}
+
 static void lost_line(void *ctx, const fzn_rpc_lost_t *l) {
 	size_t *n = ctx;
 	(*n)++;
@@ -6798,6 +6845,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-lost") == 0) return do_host_lost(o, 0);
 	if (strcmp(cmd, "host-found") == 0) return do_host_lost(o, 1);
 	if (strcmp(cmd, "host-gone") == 0) return do_host_gone(o);
+	if (strcmp(cmd, "spare-make") == 0) return do_spare_make();
+	if (strcmp(cmd, "spare-list") == 0) return do_spare_list();
+	if (strcmp(cmd, "spare-use") == 0) return do_spare_use();
 	if (strcmp(cmd, "host-lost-list") == 0) return do_host_lost_list();
 	if (strcmp(cmd, "host-unrevoke") == 0) return do_host_revoke(o, 1);
 	if (strcmp(cmd, "host-join") == 0) return do_host_join(o);

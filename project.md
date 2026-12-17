@@ -93164,7 +93164,7 @@ ten entries.
 
 ### Next in this step
 
-Done in sec 1868 but for the spare, and for raising k.
+Done in secs 1868 and 1870 but for raising k.
 
 ## 1864. A first host taken back is refused by contacts, 2026-12-16 {#first-host-gone}
 
@@ -93347,7 +93347,7 @@ the journal and reaches the others as they reconcile, at their next round rather
 once; contacts are told of sets of some thirty. A contact's host older than this refuses the page
 the set's records are on, the last of them, and goes on by the rest.
 
-**Left in step 1:** the spare; k above 1, with its offer; a host new to the estate settles
+**Left in step 1:** k above 1, with its offer; a host new to the estate settles
 what it is told 30 days after it hears it and not when its sponsor did; and a contact still
 asks a device's chain to begin at the first key, so a person seven computers on has devices
 no contact knows (sec 1864).
@@ -93379,3 +93379,37 @@ removals. Now something can, so a person goes to one device.
 **Tests:** `tool/live_stolen.py`: three in charge, one stolen that puts the others out and one
 of the thief's in; answered at one device, every device has the two back within seconds;
 and two that put each other out. `estate_tree_test`. Sabotage: three entries.
+
+## 1870. A spare, on paper, 2026-12-17 {#spare}
+
+Status:  settled 2026-12-17
+Decides: spare
+
+Two devices, one stolen, each having put the other out: nobody can say which is the thief's
+(sec 1868's fight). A spare is the third voice: **one more key in charge, which no device
+keeps**. It is made under *More choices* beside the backup (`spare-make`), shown once, 63
+letters in fours, and written down.
+
+- **Typed in, it is in hand for ten minutes** (`spare-use`, *Use it*): what is taken out on
+  that device meanwhile is signed by it as well. So taking out the stolen device again, or
+  for the first time, counts twice. On a device that was never in charge it counts once, which
+  is enough where every one that was is gone.
+- **It only takes out.** It puts nobody in charge: whoever finds the paper cannot quietly add
+  a device of their own by a device of the owner's. They can with one of their own making, so
+  the words beside it say to keep it from others, and one lost is taken out like any device.
+- **Its text finds its own mistakes**: four bytes of a hash, so a letter copied wrong is said
+  to be. No 0, 1 or 8 is ever written, and typed they are the letters they look like.
+- An estate setting, `spare/` and the start of its key, says that a key in charge is one and
+  since when, as it is no device's. The secret is in no setting, no log and no argument: the
+  command reads it from its input.
+- **Nobody is told to make one.** Sec 1862 has it asked for at the start; the main case comes
+  first there, and somebody who never loses a device should not be asked. It stands beside
+  the backup. *Open for the holder:* a line on the backup's notice for somebody with exactly
+  two in charge, dismissed for good.
+
+**Not served by it:** every device lost. A spare is in charge of an estate nobody has the
+records of any more; a new device would have to learn them from a contact. The backup file
+(sec 1761) is for that, and brings back what was written as well.
+
+**Tests:** `spare_test`, `trusted_test`, `hosts_view_test`, `live_stolen` e. Sabotage: four
+entries.

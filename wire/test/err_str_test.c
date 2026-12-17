@@ -416,7 +416,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_notes_denial_str", r_notes_denial, 6 },
 	{ "fzn_root_log_err_str", r_root_log, 6 },
 	{ "fzn_trusted_set_err_str", r_trusted_set, 6 },
-	{ "fzn_node_roots_err_str", r_node_roots, 10 },
+	{ "fzn_node_roots_err_str", r_node_roots, 12 },
 	{ "fzn_record_err_str", r_record, 6 },
 	{ "fzn_journal_err_str", r_journal, 9 },
 	{ "fzn_ledger_err_str", r_ledger, 4 },

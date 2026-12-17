@@ -8,6 +8,8 @@
     c  at A alone: C is lost, and will not turn up. A and B are in charge again, at A, B and
        D, none of the thief's is, and C is let in nowhere
     d  A and B each put the other out: neither has a say, and the alarm says what to do
+    e  the spare A wrote down before, typed in at A as it was spaced on the paper: A is in
+       charge again on every device, and B is not
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -66,7 +68,9 @@ def main(argv):
 				except (OSError, IndexError):
 					pass
 				if time.monotonic() > end:
-					raise failed("%s; in charge: %r" % (what, {k: charge(k) for k in started}))
+					raise failed("%s; in charge: %r; alarms at D %r; D's log ends %s" % (
+					             what, {k: charge(k) for k in started}, said("d", "list alarm 0")[:400],
+					             [l for l in started["d"].log().splitlines() if "charge" in l or "doubt" in l or "say here" in l][-6:]))
 				time.sleep(0.25)
 
 		def does(who, line):
@@ -135,12 +139,25 @@ def main(argv):
 				raise failed("c: D hears C still: %r" % said("d", "get setting estate x/theirs"))
 			print("livecheck: c: answered at A alone, A and B are in charge on every device and C is nobody")
 
+			spare = cli("a", "spare-make").strip()
+			until("d: B never heard of the spare", lambda: said("b", "list spare").startswith("ok 1 "))
 			# EACH PUTS THE OTHER OUT before it hears the other's word.
 			does("b", "remove root " + key["a"])
 			does("a", "remove root " + key["b"])
 			until("d: no device says that two put each other out", lambda: "fzn.trust" in said("d", "list alarm 0"), 60.0)
 			until("d: one of the two has a say", lambda: charge("d") == "")
 			print("livecheck: d: two that put each other out have no say, and the alarm says so")
+
+			if said("a", "put spare " + spare[:-1] + ("A" if spare[-1] != "A" else "B")).startswith("ok"):
+				raise failed("e: a spare read wrong was taken")
+			r = subprocess.run([fuzznet, "spare-use", "--node-socket", socks["a"]], capture_output=True, text=True, timeout=60,
+			                   input=" ".join(spare[i:i + 4] for i in range(0, len(spare), 4)).lower() + "\n")
+			if r.returncode:
+				raise failed("e: the spare was not taken: %r" % (r.stdout + r.stderr))
+			cli("a", "host-gone", "--host", key["b"])
+			for who in "ad":
+				until("e: %s does not have A alone, with the spare" % who, lambda: charge(who) == "a")
+			print("livecheck: e: with the spare beside it A is believed")
 			print("livecheck: a device in charge stolen: passed")
 			return 0
 		finally:

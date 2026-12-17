@@ -12621,6 +12621,68 @@ int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_spare_make(fzn_rpc_t *c, char *text, size_t cap, char key[65]) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	if (cap) text[0] = '\0';
+	key[0] = '\0';
+	if (cap <= FZN_RPC_SPARE_TEXT) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "add", "spare", 5, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len != FZN_RPC_SPARE_TEXT + 1 + 64 || memcmp(rest, "FZS1:", 5) != 0 || rest[FZN_RPC_SPARE_TEXT] != ' ')
+		return unreadable(c);
+	memcpy(text, rest, FZN_RPC_SPARE_TEXT);
+	text[FZN_RPC_SPARE_TEXT] = '\0';
+	memcpy(key, rest + FZN_RPC_SPARE_TEXT + 1, 64);
+	key[64] = '\0';
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *count) {
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, total = 0;
+	*count = 0;
+	const int rc = fzn_rpc_node(c, "list", "spare", 5, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (!node_number(rest, rest_len, &at, &total)) return unreadable(c);
+	for (size_t i = 0; i < total; i++) {
+		size_t made = 0;
+		while (at < rest_len && rest[at] == ' ') at++;
+		if (rest_len - at < 66 || rest[at + 64] != ',') return unreadable(c);
+		if (i < cap) {
+			memcpy(rows[i].key, rest + at, 64);
+			rows[i].key[64] = '\0';
+		}
+		at += 65;
+		while (at < rest_len && rest[at] >= '0' && rest[at] <= '9') made = made * 10 + (size_t)(rest[at++] - '0');
+		if (i < cap) rows[i].made_s = made;
+	}
+	*count = total;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds) {
+	char arg[FZN_REQUEST_MAX / 2];
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 65, s = 0, n = 6;
+	*seconds = 0;
+	memcpy(arg, "spare ", 6);
+	/* ITS SPACES LEFT OUT here, a line's end among them, which no request may hold. */
+	for (size_t i = 0; i < text_len; i++) {
+		if (text[i] == ' ' || text[i] == '\n' || text[i] == '\r' || text[i] == '\t') continue;
+		if (n == sizeof arg) return encode_failed(c);
+		arg[n++] = text[i];
+	}
+	const int rc = fzn_rpc_node(c, "put", arg, n, &rest, &rest_len);
+	fzn_wipe(arg, sizeof arg);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len < 66 || rest[64] != ' ' || !node_number(rest, rest_len, &at, &s)) return unreadable(c);
+	*seconds = s;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_spare_away(fzn_rpc_t *c) { return node_ack(c, "remove", "spare", 5); }
+
 /* `draft PLACE ` at the front of `arg`: its length, 0 for no such place. */
 static size_t draft_head(const char *place, size_t place_len, char *arg, size_t cap) {
 	size_t wrote = 0;

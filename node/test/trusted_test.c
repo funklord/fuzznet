@@ -456,6 +456,36 @@ static void test_marked_lost(void)
 	done(h, 2u);
 }
 
+/* A AND C ALONE, each having put the other out, and B the spare A wrote down: typed in at A
+ * it settles the two, and at D, a device never in charge, it does as much by itself. */
+static void test_a_spare(void)
+{
+	struct host *h[3];
+
+	estate(h, 3u);
+	CHECK(changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK, "fixture: a fight");
+	hears(h[0]);
+	hears(h[1]);
+	CHECK(fzn_node_roots_in_doubt(&h[0]->roots), "fixture: in doubt");
+	memcpy(h[0]->roots.spare, who[B].pub, FZN_PUBKEY_LEN);
+	h[0]->roots.spare_sign = &who[B].sign;
+	CHECK(changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK && !fzn_node_roots_in_doubt(&h[0]->roots)
+	              && standing(h[0]) == (ONE(A) | ONE(B)),
+	      "the spare does not settle it: %x in charge", standing(h[0]));
+	hears(h[1]);
+	CHECK(standing(h[1]) == (ONE(A) | ONE(B)), "settled at one host, %x in charge at another", standing(h[1]));
+	CHECK(changes(h[0], A, 0, D) == FZN_NODE_ROOTS_OK && h[0]->roots.trusted.now->signature_count == 1u, "the spare puts somebody in charge");
+	done(h, 3u);
+
+	estate(h, 3u);
+	memcpy(h[1]->roots.spare, who[B].pub, FZN_PUBKEY_LEN);
+	h[1]->roots.spare_sign = &who[B].sign;
+	CHECK(changes(h[1], D, 1, C) == FZN_NODE_ROOTS_OK && standing(h[1]) == (ONE(A) | ONE(B)), "at a device with no say the spare has none");
+	h[1]->roots.spare_sign = NULL;
+	CHECK(changes(h[1], D, 1, A) == FZN_NODE_ROOTS_NOT_ROOT, "put away again, the spare signs still");
+	done(h, 3u);
+}
+
 /* WHAT IS REFUSED: a founding of somebody else's, one not signed by whose stream it came
  * in, and one whose signature is none. And one gathered, come by itself, is taken whole. */
 static void test_what_is_taken(void)
@@ -676,6 +706,7 @@ int main(void)
 	test_marked_lost();
 	test_what_is_taken();
 	test_settled();
+	test_a_spare();
 	test_a_contact();
 	cleared(dir);
 	printf("trusted_test: %d checks, %d failure(s)\n", checks, failures);

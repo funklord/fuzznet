@@ -91,6 +91,13 @@ public:
 	bool back_up_to(const QString &path, const QString &pass, const QString &again);
 	bool restore_from(const QString &path, const QString &pass);
 	/* When it was last backed up, as said. */
+	/* A SPARE, sec 1870: made, and its text then on the screen until it is put away; one
+	 * typed in, so that what is taken out next is signed by it too. */
+	bool make_spare();
+	void spare_written(); /* the text off the screen again */
+	bool use_spare(const QString &text);
+	QString spare_shown() const;
+	QString spares() const;
 	QString backed_up() const;
 	/* RESETTING THIS HOST, sec 1215: possible, and hard to do by accident.
 	 * Its keys and everything it holds wiped, and its node stopped -- only
@@ -134,6 +141,11 @@ private:
 	QPushButton *m_set;
 	QPushButton *m_refresh;
 	QLineEdit *m_backup_pass, *m_backup_again;
+	QLabel *m_spares;
+	QLineEdit *m_spare_typed;
+	class QPushButton *m_spare_make, *m_spare_use, *m_spare_written;
+	class QPlainTextEdit *m_spare_text;
+	void read_spares();
 	QPushButton *m_restore;
 	QLabel *m_backed_up;
 	void read_backed_up();

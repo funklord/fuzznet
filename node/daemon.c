@@ -851,6 +851,7 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 /* RESTORED FROM A BACKUP and not caught up, as this start found it, sec 1761. */
 static int restored_fresh;
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t catching_up_local(const fzn_request_t *request, char *reply, size_t cap);
 
 /* `add event SUBJECT [NAME]`, sec 1419: an event published for the
@@ -1015,6 +1016,9 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `put backup-file`, `put restore` and `get backup`, sec 1761. */
 	if (!n)
 		n = backup_file_local(origin, request, reply, reply_cap);
+	/* `add spare`, `list spare`, `put spare`, sec 1870. */
+	if (!n)
+		n = spare_local(origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -17299,6 +17303,157 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 	say(FZN_ENTRY_NOTE, "node/identity", "backed up into one file: %zu file(s), %llu byte(s)", count,
 	    (unsigned long long)bytes);
 	return (size_t)snprintf(reply, cap, "ok %zu %llu\n", count, (unsigned long long)bytes);
+}
+
+#include "spare.h"
+/* ---- a spare put away, sec 1870 -------------------------------------------- */
+
+/* THE ONE IN HAND, its seed in the signer and nowhere else, until this moment. */
+static fzn_sign_monocypher_t spare_signer;
+static fzn_sign_ops_t spare_sign_ops;
+static uint64_t spare_until;
+
+static void spare_away(void)
+{
+	if (running_admin && running_admin->roots)
+		running_admin->roots->spare_sign = NULL;
+	fzn_wipe(&spare_signer, sizeof(spare_signer));
+	spare_until = 0;
+}
+
+static void spare_tick(void)
+{
+	if (spare_until && mono_ms() >= spare_until) {
+		spare_away();
+		say(FZN_ENTRY_INFO, "node/spare", "the spare that was typed in is let go: it signs no more here");
+	}
+}
+
+/* THE SETTING that says `key` is a spare: its name, NUL after it. */
+static void spare_setting(const uint8_t key[FZN_PUBKEY_LEN], char out[sizeof(FZN_SPARE_SETTING) + 16u])
+{
+	memcpy(out, FZN_SPARE_SETTING, sizeof(FZN_SPARE_SETTING) - 1u);
+	hex_of(key, 8u, out + sizeof(FZN_SPARE_SETTING) - 1u);
+}
+
+/* SECONDS SINCE 1970 a spare was made, 0 for a key that is none. */
+static uint64_t spare_made(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	char name[sizeof(FZN_SPARE_SETTING) + 16u];
+	uint8_t value[FZN_SETTING_VALUE_MAX + 1u];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	spare_setting(key, name);
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)name, strlen(name), value,
+	                           &len, &rank)
+	    || !len || len > FZN_SETTING_VALUE_MAX)
+		return 0;
+	value[len] = '\0';
+	return strtoull((const char *)value, NULL, 10);
+}
+
+/* `add spare`: a key made, put in charge and answered, `ok TEXT KEY`, and kept nowhere.
+ * `list spare`: `ok N KEY,SECONDS ...`, those in charge now. `put spare TEXT`: in hand for
+ * FZN_SPARE_IN_HAND_S, `ok KEY SECONDS`; `remove spare` puts it away again. A spare lost is
+ * taken out as anything in charge is, by `remove root KEY`. */
+static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request ? request->arg : NULL, *w;
+	size_t left = request ? request->arg_len : 0u, n, i, out;
+	uint8_t seed[FZN_SIGN_SEED_LEN], key[FZN_PUBKEY_LEN], (*standing)[FZN_PUBKEY_LEN];
+	char hex[2u * FZN_PUBKEY_LEN + 1u], text[FZN_SPARE_TEXT_LEN + 1u], name[sizeof(FZN_SPARE_SETTING) + 16u], made[24];
+	fzn_node_roots_t *const roots = running_admin ? running_admin->roots : NULL;
+	fzn_sign_seat_t seat;
+	fzn_node_roots_err_t err;
+	const char *why;
+
+	if (!at || !next_word(&at, &left, &w, &n) || n != 5u || memcmp(w, "spare", 5u) != 0)
+		return 0;
+	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_PUT
+	    && request->parsed != FZN_VERB_REMOVE)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied who is in charge is this node's own user's\n");
+	if (!roots || !contact_rng_ops || !contact_hash_ops || !contact_id)
+		return (size_t)snprintf(reply, cap, "error this node keeps no estate\n");
+	if (request->parsed != FZN_VERB_PUT && left)
+		return (size_t)snprintf(reply, cap, "malformed add spare, list spare, put spare TEXT or remove spare\n");
+	if (request->parsed == FZN_VERB_LIST) {
+		size_t most = fzn_node_roots_standing_most(roots), spares = 0;
+
+		standing = malloc((most ? most : 1u) * sizeof(*standing));
+		if (!standing)
+			return (size_t)snprintf(reply, cap, "error out of memory\n");
+		most = fzn_node_roots_standing(roots, standing, most);
+		for (i = 0; i < most; i++)
+			spares += spare_made(standing[i]) != 0;
+		out = (size_t)snprintf(reply, cap, "ok %zu", spares);
+		for (i = 0; i < most && out + 2u * FZN_PUBKEY_LEN + 26u < cap; i++)
+			if (spare_made(standing[i])) {
+				hex_of(standing[i], FZN_PUBKEY_LEN, hex);
+				out += (size_t)snprintf(reply + out, cap - out, " %s,%llu", hex, (unsigned long long)spare_made(standing[i]));
+			}
+		free(standing);
+		return out + (size_t)snprintf(reply + out, cap - out, "\n");
+	}
+	if (request->parsed == FZN_VERB_REMOVE) {
+		const int held = spare_until != 0;
+
+		spare_away();
+		return (size_t)snprintf(reply, cap, held ? "ok\n" : "error no spare is in hand here\n");
+	}
+	spare_away();
+	fzn_sign_monocypher_init(&spare_sign_ops, &spare_signer);
+	fzn_sign_monocypher_seat_init(&seat, &spare_signer);
+	if (request->parsed == FZN_VERB_PUT) {
+		why = fzn_spare_read((const char *)at, left, contact_hash_ops, seed);
+		if (!why && !seat.install(seat.ctx, seed, key))
+			why = "that spare's key would not be made";
+		fzn_wipe(seed, sizeof(seed));
+		/* OF THIS ESTATE, and not taken out since: anything else signs nothing here, and
+		 * whoever typed it is to know now. */
+		if (!why && !fzn_node_roots_member(roots, key))
+			why = "that is a spare of somebody else's, or of before you began anew: it has no say here";
+		if (why) {
+			spare_away();
+			return (size_t)snprintf(reply, cap, "error %s\n", why);
+		}
+		memcpy(roots->spare, key, FZN_PUBKEY_LEN);
+		roots->spare_sign = &spare_sign_ops;
+		spare_until = mono_ms() + FZN_SPARE_IN_HAND_S * 1000u;
+		hex_of(key, FZN_PUBKEY_LEN, hex);
+		say(FZN_ENTRY_NOTE, "node/spare", "a spare typed in here, %.8s: what is taken out in the next %u s is signed by it too", hex,
+		    FZN_SPARE_IN_HAND_S);
+		return (size_t)snprintf(reply, cap, "ok %s %u\n", hex, FZN_SPARE_IN_HAND_S);
+	}
+	if (!contact_rng_ops->fill(contact_rng_ops->ctx, seed, sizeof(seed)) || !seat.install(seat.ctx, seed, key)
+	    || !fzn_spare_write(seed, contact_hash_ops, text)) {
+		fzn_wipe(seed, sizeof(seed));
+		spare_away();
+		return (size_t)snprintf(reply, cap, "error a spare's key would not be made\n");
+	}
+	fzn_wipe(seed, sizeof(seed));
+	spare_away();
+	err = fzn_node_roots_change(roots, running_admin->store, contact_id->pubkey, running_admin->id->sign, 0, key, NULL);
+	if (err != FZN_NODE_ROOTS_OK) {
+		fzn_wipe(text, sizeof(text));
+		return (size_t)snprintf(reply, cap, "error %s\n",
+		                        err == FZN_NODE_ROOTS_NOT_ROOT ? "this device is not in charge, so it can make no spare: make it on "
+		                                                         "one that is"
+		                                                       : fzn_node_roots_err_str(err));
+	}
+	spare_setting(key, name);
+	(void)fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)name, strlen(name), 1,
+	                              (const uint8_t *)made,
+	                              (size_t)snprintf(made, sizeof(made), "%llu", (unsigned long long)wall_clock()));
+	journal_pushed = 1;
+	news_round_due = 1;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	say(FZN_ENTRY_NOTE, "node/spare", "a spare made, %.8s, and shown once: it is kept on no device", hex);
+	out = (size_t)snprintf(reply, cap, "ok %s %s\n", text, hex);
+	fzn_wipe(text, sizeof(text));
+	return out;
 }
 
 /* ---- the address this host is seen at, sec 621 ---------------------------- */
@@ -40046,6 +40201,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("live_pump", live_pump());
 			LOOP_TIMED("typing_sweep", typing_sweep());
 			LOOP_TIMED("typing_pay", typing_pay());
+			LOOP_TIMED("spare_tick", spare_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
 			session_probe_direct();
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */

@@ -180,6 +180,11 @@ typedef struct fzn_node_roots {
 	 * NULL, and then nothing is ever settled. */
 	fzn_node_trusted_t trusted;
 	uint64_t (*clock_us)(void);
+	/* A SPARE IN HAND, sec 1870: a key in charge that no device keeps, typed in by the
+	 * person here, which every removal made here is then signed by as well. `spare_sign`
+	 * NULL for none. The caller's, and theirs to take away again. */
+	uint8_t spare[FZN_PUBKEY_LEN];
+	const fzn_sign_ops_t *spare_sign;
 	/* WHERE THIS SAYS WHAT IT DECIDED, the caller's, or NULL for silence:
 	 * which key signed a change and why that one, a mark taken or found. */
 	struct flog_t *log;

@@ -1532,6 +1532,21 @@ int fzn_rpc_backup_make(fzn_rpc_t *c, const char *path, size_t path_len, const c
                         size_t *files, uint64_t *bytes);
 int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len);
 int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when);
+/* A SPARE PUT AWAY, sec 1870: a key in charge of the estate that no device keeps. `make`
+ * answers it once as the text somebody writes down, `text` at least FZN_RPC_SPARE_TEXT + 1
+ * bytes; wipe it when it has been shown. `use` takes one typed in, however it was spaced,
+ * and what is taken out here in the next `*seconds` is signed by it too, which settles two
+ * devices that each put the other out; `away` ends that sooner. `list` those in charge now,
+ * the first `cap` written and `*count` how many there are. */
+#define FZN_RPC_SPARE_TEXT 63
+typedef struct fzn_rpc_spare {
+	char key[65];
+	uint64_t made_s; /* since 1970 */
+} fzn_rpc_spare_t;
+int fzn_rpc_spare_make(fzn_rpc_t *c, char *text, size_t cap, char key[65]);
+int fzn_rpc_spare_list(fzn_rpc_t *c, fzn_rpc_spare_t *rows, size_t cap, size_t *count);
+int fzn_rpc_spare_use(fzn_rpc_t *c, const char *text, size_t text_len, uint64_t *seconds);
+int fzn_rpc_spare_away(fzn_rpc_t *c);
 int fzn_rpc_host_create(fzn_rpc_t *c, const char *host_name, size_t host_name_len,
                      fzn_rpc_host_create_resp_t *out);
 int fzn_rpc_host_join_request(fzn_rpc_t *c, const char *host_name, size_t host_name_len,

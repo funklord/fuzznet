@@ -23,6 +23,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QTableWidget>
@@ -77,6 +78,20 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_restore = new QPushButton(tr("Restore from a file..."), this);
 	m_backed_up = fzn_plain_label(this);
 	m_backed_up->setWordWrap(true);
+	m_spares = fzn_plain_label(this);
+	m_spares->setWordWrap(true);
+	m_spare_make = new QPushButton(tr("Make a spare..."), this);
+	m_spare_text = new QPlainTextEdit(this);
+	m_spare_text->setReadOnly(true);
+	m_spare_text->setAccessibleName(tr("The spare to write down"));
+	m_spare_text->setMaximumHeight(4 * m_spare_text->fontMetrics().lineSpacing() + 12);
+	m_spare_text->hide();
+	m_spare_written = new QPushButton(tr("I have written it down"), this);
+	m_spare_written->hide();
+	m_spare_typed = new QLineEdit(this);
+	m_spare_typed->setPlaceholderText(QStringLiteral("FZS1:..."));
+	m_spare_typed->setAccessibleName(tr("A spare you wrote down"));
+	m_spare_use = new QPushButton(tr("Use it"), this);
 	/* RESET, sec 1215: the button stays off until this host's name is
 	 * typed in full, so no slip of a finger reaches it. */
 	m_reset_note = fzn_plain_label(this);
@@ -150,6 +165,20 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	backup_acts->addWidget(m_back_up, 1);
 	backup_acts->addWidget(m_restore, 1);
 	more->addLayout(backup_acts);
+	auto *spare_note = fzn_plain_label(tr("A spare is one more say in your devices, on paper. If one of them is stolen and "
+	                                      "takes the others out, the spare counts with the device in your hand. Keep it "
+	                                      "away from them all: whoever reads it has that say."),
+	                                   this);
+	spare_note->setWordWrap(true);
+	more->addWidget(spare_note);
+	more->addWidget(m_spares);
+	more->addWidget(m_spare_make);
+	more->addWidget(m_spare_text);
+	more->addWidget(m_spare_written);
+	auto *spare_use = new QHBoxLayout;
+	spare_use->addWidget(m_spare_typed, 1);
+	spare_use->addWidget(m_spare_use);
+	more->addLayout(spare_use);
 	more->addWidget(m_reset_note);
 	auto *reset = new QHBoxLayout;
 	reset->addWidget(m_reset_typed, 1);
@@ -210,6 +239,12 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		const QString from = QFileDialog::getOpenFileName(this, tr("Restore from"));
 		if (!from.isEmpty() && restore_from(from, m_backup_pass->text()))
 			m_backup_pass->clear();
+	});
+	connect(m_spare_make, &QPushButton::clicked, [this]() { make_spare(); });
+	connect(m_spare_written, &QPushButton::clicked, [this]() { spare_written(); });
+	connect(m_spare_use, &QPushButton::clicked, [this]() {
+		if (use_spare(m_spare_typed->text()))
+			m_spare_typed->clear();
 	});
 	connect(m_reset_typed, &QLineEdit::textChanged, [this](const QString &t) {
 		m_reset->setEnabled(!m_reset_phrase.isEmpty() && t == m_reset_phrase);
@@ -394,6 +429,7 @@ bool fzn_hosts_view::refresh()
 	}
 	say(hosts->count ? QString() : tr("This user has no other host yet."));
 	read_backed_up();
+	read_spares();
 	/* EVERY AUTHORITY THIS HOST HAS ISSUED, sec 1542: each capability, to
 	 * whom -- named as one of this user's hosts where it is one -- until
 	 * when, and revoked as far as this host has heard. Admin alone, and a
@@ -630,6 +666,85 @@ bool fzn_hosts_view::restore_from(const QString &path, const QString &pass)
 	}
 	say(tr("Restored. This device is the one the backup was of from now on."));
 	return true;
+}
+
+/* IN FOURS, as a person copies it, eight to a line. */
+static QString in_fours(const QString &text)
+{
+	QString out = text.left(5);
+
+	for (int i = 5; i < text.size(); i += 4)
+		out += ((i - 5) % 16 == 0 ? QLatin1Char('\n') : QLatin1Char(' ')) + text.mid(i, 4);
+	return out;
+}
+
+bool fzn_hosts_view::make_spare()
+{
+	char text[FZN_RPC_SPARE_TEXT + 1], key[65];
+
+	if (fzn_rpc_spare_make(&m_rpc->c, text, sizeof text, key) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	m_spare_text->setPlainText(in_fours(QString::fromLatin1(text)));
+	memset(text, 0, sizeof text);
+	m_spare_text->show();
+	m_spare_written->show();
+	m_spare_make->setEnabled(false);
+	read_spares();
+	say(tr("Write this down, every letter, and put it somewhere your devices are not. It is not shown again and no "
+	       "device keeps it."));
+	return true;
+}
+
+void fzn_hosts_view::spare_written()
+{
+	m_spare_text->clear();
+	m_spare_text->hide();
+	m_spare_written->hide();
+	m_spare_make->setEnabled(true);
+	say(tr("The spare is on your paper and nowhere else."));
+}
+
+bool fzn_hosts_view::use_spare(const QString &text)
+{
+	const QByteArray typed = text.toUtf8();
+	uint64_t seconds = 0;
+
+	if (text.trimmed().isEmpty()) {
+		say(tr("Type the spare first, as you wrote it down."));
+		return false;
+	}
+	if (fzn_rpc_spare_use(&m_rpc->c, typed.constData(), (size_t)typed.size(), &seconds) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	say(tr("The spare counts here for %n minute(s). Take out the device that is not yours any more now, or again if you "
+	       "did already.",
+	       nullptr, (int)((seconds + 59u) / 60u)));
+	return true;
+}
+
+QString fzn_hosts_view::spare_shown() const { return m_spare_text->toPlainText(); }
+QString fzn_hosts_view::spares() const { return m_spares->text(); }
+
+void fzn_hosts_view::read_spares()
+{
+	fzn_rpc_spare_t rows[8];
+	size_t count = 0;
+
+	if (fzn_rpc_spare_list(&m_rpc->c, rows, sizeof rows / sizeof rows[0], &count) != FZN_RPC_OK) {
+		m_spares->clear();
+	} else if (!count) {
+		m_spares->setText(tr("You have no spare."));
+	} else {
+		QStringList made;
+
+		for (size_t i = 0; i < count && i < sizeof rows / sizeof rows[0]; i++)
+			made << QDateTime::fromSecsSinceEpoch((qint64)rows[i].made_s).date().toString(Qt::ISODate);
+		m_spares->setText(tr("You have %n spare(s), made %1.", nullptr, (int)count).arg(made.join(QStringLiteral(", "))));
+	}
+	m_spares->setVisible(!m_spares->text().isEmpty());
 }
 
 void fzn_hosts_view::read_backed_up()

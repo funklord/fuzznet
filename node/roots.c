@@ -1136,20 +1136,14 @@ static fzn_node_roots_err_t trusted_out(fzn_node_roots_t *roots, const fzn_persi
 	return err == FZN_NODE_ROOTS_OK ? fzn_node_roots_learn_trusted(roots, store, record, len, by) : err;
 }
 
-static fzn_node_roots_err_t trusted_change(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t *identity,
-                                           const fzn_sign_ops_t *identity_sign, int remove, const uint8_t *subject,
-                                           const uint8_t *cut)
+/* THE CHANGE MADE AND SENT, signed by `by`. */
+static fzn_node_roots_err_t trusted_make_out(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, int remove,
+                                             const uint8_t *subject, const uint8_t *cut, const uint8_t *by,
+                                             const fzn_sign_ops_t *sign)
 {
 	uint8_t record[FZN_NODE_TRUSTED_MAX];
-	const fzn_sign_ops_t *sign = NULL;
-	const uint8_t *by = NULL;
 	size_t len = 0;
 
-	if (!trusted_signer(roots, identity, identity_sign, remove, &by, &sign)) {
-		ROOTS_LOG(roots, "node/roots", FLOG_INFO, "key " KEY_FMT " not %s: no key of this host has a say in who is in charge",
-		          KEY_ARG(subject), remove ? "taken out" : "put in charge");
-		return FZN_NODE_ROOTS_NOT_ROOT;
-	}
 	switch (fzn_node_trusted_make(&roots->trusted, remove, subject, cut, by, sign, roots->hash,
 	                              roots->journal ? &roots->acts : NULL, record, &len)) {
 	case FZN_NODE_TRUSTED_MADE:
@@ -1173,6 +1167,21 @@ static fzn_node_roots_err_t trusted_change(fzn_node_roots_t *roots, const fzn_pe
 	return FZN_NODE_ROOTS_REFUSED;
 }
 
+static fzn_node_roots_err_t trusted_change(fzn_node_roots_t *roots, const fzn_persist_ops_t *store, const uint8_t *identity,
+                                           const fzn_sign_ops_t *identity_sign, int remove, const uint8_t *subject,
+                                           const uint8_t *cut)
+{
+	const fzn_sign_ops_t *sign = NULL;
+	const uint8_t *by = NULL;
+
+	if (!trusted_signer(roots, identity, identity_sign, remove, &by, &sign)) {
+		ROOTS_LOG(roots, "node/roots", FLOG_INFO, "key " KEY_FMT " not %s: no key of this host has a say in who is in charge",
+		          KEY_ARG(subject), remove ? "taken out" : "put in charge");
+		return FZN_NODE_ROOTS_NOT_ROOT;
+	}
+	return trusted_make_out(roots, store, remove, subject, cut, by, sign);
+}
+
 static fzn_node_roots_err_t log_change(fzn_node_roots_t *roots, const fzn_persist_ops_t *store,
                                        const uint8_t identity[FZN_PUBKEY_LEN], const fzn_sign_ops_t *identity_sign,
                                        int remove, const uint8_t subject[FZN_PUBKEY_LEN],
@@ -1191,6 +1200,11 @@ fzn_node_roots_err_t fzn_node_roots_change(fzn_node_roots_t *roots,
 		return FZN_NODE_ROOTS_MALFORMED;
 	if (set_rules(roots)) {
 		err = trusted_change(roots, store, identity, identity_sign, remove, subject, cut);
+		/* AND BY THE SPARE, after this host's own word or in place of it: a host that never
+		 * had a say may be the only one left. */
+		if (remove && roots->spare_sign && !fzn_ct_memeq(roots->spare, subject, FZN_PUBKEY_LEN)
+		    && trusted_make_out(roots, store, 1, subject, cut, roots->spare, roots->spare_sign) == FZN_NODE_ROOTS_OK)
+			err = FZN_NODE_ROOTS_OK;
 		if (err != FZN_NODE_ROOTS_OK)
 			return err;
 		/* AND IN THE ROOT LOG, which hosts of before the set, contacts and a pairing

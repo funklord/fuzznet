@@ -50,7 +50,8 @@ static int granted;
 static char own_name[64];
 static int name_clears;
 
-static int backed_up_at, backup_refused;
+static int backed_up_at, backup_refused, spare_made, spare_refused;
+#define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -135,7 +136,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "get backup"))
 		return backed_up_at ? (size_t)snprintf(reply, cap, "ok %d\n", backed_up_at)
 		                    : (size_t)snprintf(reply, cap, "ok never\n");
+	if (!strcmp(line, "list spare"))
+		return (size_t)snprintf(reply, cap, spare_made ? "ok 1 " DESK ",1796774400\n" : "ok 0\n");
 	snprintf(last, sizeof last, "%s", line);
+	/* A SPARE, sec 1870: made and answered once; one typed in, in hand ten minutes. */
+	if (!strcmp(line, "add spare")) {
+		if (spare_refused)
+			return (size_t)snprintf(reply, cap, "error this device is not in charge, so it can make no spare: make it on one that is\n");
+		spare_made = 1;
+		return (size_t)snprintf(reply, cap, "ok " SPARE " " DESK "\n");
+	}
+	if (!strncmp(line, "put spare ", 10))
+		return (size_t)snprintf(reply, cap, strcmp(line + 10, SPARE) ? "error a letter or digit of that spare's text is wrong: read it again\n"
+		                                                             : "ok " DESK " 600\n");
 	/* ONE FILE, sec 1761: made where the node is told, as the node does, or
 	 * refused; one restored is read there. */
 	if (!strncmp(line, "put backup-file ", 16)) {
@@ -305,6 +318,23 @@ int main(int argc, char **argv)
 		fzn_stage_force(false);
 		CHECK(!v.restore_from(dir.filePath("none"), "correct horse") && v.status() == "that is not a backup",
 		      "a refused restore lost the node's words");
+	}
+
+	/* A SPARE, sec 1870: on the screen in fours until it is written down, and no longer. */
+	{
+		spare_refused = 1;
+		CHECK(!v.make_spare() && v.spare_shown().isEmpty() && v.status().contains("not in charge"), "a spare refused is shown, or why is not");
+		spare_refused = 0;
+		CHECK(v.spares() == "You have no spare." && v.make_spare() && v.spares().contains("made 2026-12-09"), "that there is a spare is not said");
+		CHECK(v.spare_shown().startsWith("FZS1:\nABCD EFGH IJKL MNOP\n") && QString(v.spare_shown()).remove(' ').remove('\n') == SPARE,
+		      "a spare is not shown whole, in fours");
+		QString typed = v.spare_shown();
+		v.spare_written();
+		CHECK(v.spare_shown().isEmpty() && v.status().contains("nowhere else"), "a spare written down stays on the screen");
+		CHECK(v.use_spare(typed) && !strcmp(last, "put spare " SPARE) && v.status().contains("for 10 minute"), "a spare typed as it was written is not used");
+		last[0] = '\0';
+		CHECK(!v.use_spare(typed.replace('Q', 'R')) && v.status().contains("read it again") && !v.use_spare(" ") && v.status().startsWith("Type the spare"),
+		      "a spare typed wrong, or none, is not said to be");
 	}
 
 	/* ADMIN, sec 1157: the phone made an admin and its chain shown; whom this
