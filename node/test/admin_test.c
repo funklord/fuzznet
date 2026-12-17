@@ -3379,6 +3379,37 @@ int main(void)
 			              && fzn_reply_of(reply, reply_len, &detail, &detail_len)
 			                         == FZN_REPLY_ERROR,
 			      "a vote whose line would drop a setting held here was cast");
+			/* MARKED LOST HERE, sec 1881: taken by the mark's line, whatever it drops. */
+			{
+				static const uint8_t mark[FZN_ROOT_ACT_ID_LEN] = { 0x5a };
+				static struct node lost;
+				fzn_revocation_record_t rec;
+				uint8_t held[FZN_REVOCATION_LEN];
+
+				CHECK(node_up(&lost)
+				              && fzn_setting_issue_ranked(lost.id.pubkey, &lost.sign, FZN_SCOPE_HOST, lost.id.pubkey, 1u,
+				                                          (const uint8_t *)"line/l", 6u, 1, (const uint8_t *)"1", 1u,
+				                                          FZN_SETTING_RANK_HOST, obj, &len)
+				                         == FZN_SETTING_OK
+				              && fzn_node_settings_learn(&ns, obj, len, FZN_SETTING_RANK_HOST) == FZN_NODE_SETTINGS_OK
+				              && fzn_node_roots_lost(admin.roots, admin.store, lost.id.pubkey, mark, 1u) == FZN_NODE_ROOTS_OK,
+				      "fixture: a device marked lost, with a setting held past the mark");
+				hex(lost.id.pubkey, FZN_PUBKEY_LEN, peer_hex);
+				snprintf(line, sizeof(line), "revoke peer %s", peer_hex);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+				              && fzn_node_issued_revocation(admin.store, lost.id.pubkey, held)
+				              && fzn_revocation_open(held, sizeof(held), &rec) == FZN_CHAIN_OK
+				              && !memcmp(fzn_revocation_cut(rec), mark, sizeof(mark)),
+				      "one marked lost is not voted out, or not by the mark's line");
+				hex(peer.id.pubkey, FZN_PUBKEY_LEN, peer_hex);
+				snprintf(line, sizeof(line), "revoke peer %s", peer_hex);
+				CHECK(fzn_setting_issue_ranked(peer.id.pubkey, &peer.sign, FZN_SCOPE_HOST, peer.id.pubkey, 1u,
+				                               (const uint8_t *)"line/p", 6u, 1, (const uint8_t *)"1", 1u,
+				                               FZN_SETTING_RANK_HOST, obj, &len)
+				              == FZN_SETTING_OK,
+				      "fixture: P's setting again");
+			}
 			CHECK(fzn_node_journal_append_object(&journal, peer.id.pubkey, &peer.sign, obj, len,
 			                                     2000u, NULL)
 			                      == FZN_NODE_JOURNAL_OK

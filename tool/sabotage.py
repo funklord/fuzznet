@@ -9532,8 +9532,8 @@ SABOTAGES = [
 	(
 		"trusted-second-beside",
 		"node/trusted.c",
-		"\t\t    || !same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))\n",
-		"\t\t    || same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))\n",
+		"\t\t    && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))\n",
+		"\t\t    && !same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))\n",
 		"two who agree make two records and settle nothing; trusted_test -- sec 1868",
 	),
 	(
@@ -9602,7 +9602,7 @@ SABOTAGES = [
 	(
 		"stolen-in-charge-asks-standing",
 		"node/daemon.c",
-		"\tif (fzn_node_roots_in_charge(running_admin->roots, host)) {\n",
+		"\tif (charged || fzn_node_roots_member(running_admin->roots, host)) {\n",
 		"\tif (fzn_node_roots_stands(running_admin->roots, host)) {\n",
 		"one marked lost is voted out and left in charge; live_stolen only -- sec 1869",
 	),
@@ -9864,6 +9864,20 @@ SABOTAGES = [
 		"\t(void)routed_back(&via, target->pairing.node, *msg);\n",
 		"",
 		"what a host answers through a relay that says hello here is nobody's; live_call_path only -- sec 1880",
+	),
+	(
+		"vote-past-the-mark",
+		"node/admin.c",
+		"\t\tdrawn = cut;\n\t\tmarked = 1;\n",
+		"\t\tdrawn = fzn_node_roots_head(admin->roots, grantee, cut) ? cut : NULL;\n",
+		"what a thief did after the mark stands in every device by the vote that takes them out; admin_test -- sec 1881",
+	),
+	(
+		"trusted-gone-unsigned",
+		"node/trusted.c",
+		"\t\treturn gone_signed_too(t, subject, by, sign, out, len);\n",
+		"\t\treturn FZN_NODE_TRUSTED_ALREADY;\n",
+		"a spare typed in before the thief's word is heard settles nothing; trusted_test -- sec 1881",
 	),
 	(
 		"load-watch-for-ever",
@@ -20726,8 +20740,8 @@ SABOTAGES = [
 	(
 		"vote-line-keeps-held-settings",
 		"node/admin.c",
-		"\telse if (!named && admin->settings && admin->roots && admin->roots->journal\n",
-		"\telse if (0 && !named && admin->settings && admin->roots && admin->roots->journal\n",
+		"\telse if (!named && !marked && admin->settings && admin->roots && admin->roots->journal\n",
+		"\telse if (0 && !named && !marked && admin->settings && admin->roots && admin->roots->journal\n",
 		"a vote's line at the head held drops a setting this node holds of the peer's -- sec 730",
 	),
 	(

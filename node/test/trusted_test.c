@@ -508,6 +508,21 @@ static void test_a_spare(void)
 	      "the spare has a word in letting somebody in: %x in charge", standing(h[0]));
 	done(h, 3u);
 
+	/* TYPED IN BEFORE A HAS HEARD that C put it out, sec 1881: C is gone already, as far as A
+	 * knows, and the spare says so too, so that the fight is none when it comes. */
+	estate(h, 3u);
+	CHECK(changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK
+	              && !fzn_node_roots_in_doubt(&h[0]->roots),
+	      "fixture: a fight A has not heard of");
+	memcpy(h[0]->roots.spare, who[B].pub, FZN_PUBKEY_LEN);
+	h[0]->roots.spare_sign = &who[B].sign;
+	CHECK(changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK && h[0]->roots.trusted.now->signature_count == 2u, "the spare says nothing of one gone already");
+	hears(h[0]);
+	hears(h[1]);
+	CHECK(!fzn_node_roots_in_doubt(&h[0]->roots) && standing(h[0]) == (ONE(A) | ONE(B)) && standing(h[1]) == (ONE(A) | ONE(B)),
+	      "and the fight comes all the same: %x in charge", standing(h[0]));
+	done(h, 3u);
+
 	estate(h, 3u);
 	memcpy(h[1]->roots.spare, who[B].pub, FZN_PUBKEY_LEN);
 	h[1]->roots.spare_sign = &who[B].sign;

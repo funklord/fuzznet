@@ -93723,3 +93723,27 @@ by the same code.
 
 **Tests:** `way_test`, `tool/live_call_path.py` d and e, with a part of what goes to a port
 lost (`FZN_FAULT_MUTE_FILE`, PORT:PERCENT). Sabotage: four entries.
+
+## 1881. One gone for good is taken out at the first press, 2026-12-17 {#gone-first-press}
+
+Status:  settled 2026-12-17
+Decides: gone-first-press
+
+*It will not turn up* (sec 1869) was refused one time in three beside other work: "a line at
+that peer's head as held here would drop a setting of its this node holds: ask again after a
+round, or name a line". A setting comes by reconciliation a moment before its record, and a vote
+whose line falls between them would take it (sec 730). That is for somebody at a keyboard to
+weigh. Here it was the thief's setting, the words were nobody's to act on, and a stolen device
+stayed in meanwhile. `live_stolen` found it and was first taken for a test too impatient.
+
+- **One marked lost here is voted out by the mark's own line**, as it already left those in
+  charge by it; its vote went by its last act here, which is the thief's.
+- **One taken out for good with no mark** is asked for as before and, where that is refused,
+  again with the line named at its last act here. A setting of its last second goes with it.
+- `revoke peer` typed by hand is refused as before.
+- **One who is out already is signed out by one more.** A taken out by a thief has taken the
+  thief out, types in the spare and presses *It will not turn up* before hearing what the
+  thief did: the thief was gone as far as that device knew, so the spare signed nothing, and a
+  minute later they stood one against one with nobody told. Seen in one run of ten.
+
+**Tests:** `admin_test`, `trusted_test`, `live_stolen`. Sabotage: two entries.

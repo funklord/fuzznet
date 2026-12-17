@@ -142,8 +142,9 @@ def main(argv):
 			spare = cli("a", "spare-make").strip()
 			until("d: B never heard of the spare", lambda: said("b", "list spare").startswith("ok 1 "))
 			# EACH PUTS THE OTHER OUT before it hears the other's word.
-			does("b", "remove root " + key["a"])
-			does("a", "remove root " + key["b"])
+			# AGAIN WHERE THE OTHER'S LAST ACT is here and its record is not yet, as a person would.
+			until("d: B may not take A out", lambda: said("b", "remove root " + key["a"]).startswith("ok"), 20.0)
+			until("d: A may not take B out", lambda: said("a", "remove root " + key["b"]).startswith("ok"), 20.0)
 			until("d: no device says that two put each other out", lambda: "fzn.trust" in said("d", "list alarm 0"),
 			      150.0) # a round of 60 s, and the look for what is wrong after it
 			until("d: one of the two has a say", lambda: charge("d") == "")

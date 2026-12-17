@@ -272,6 +272,41 @@ static const fzn_trusted_set_record_t *before_the_theft(const fzn_node_trusted_t
 	return base;
 }
 
+/* ROW `at` SIGNED by `by` beside those who have: their signature alone goes out. */
+static fzn_node_trusted_made_t sign_beside(const fzn_node_trusted_t *t, size_t at, const uint8_t by[FZN_PUBKEY_LEN],
+                                           const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
+{
+	const fzn_trusted_set_record_t *const r = &t->records[at];
+	size_t s;
+
+	for (s = 0; s < r->signature_count; s++)
+		if (memcmp(r->signatures + s * FZN_TRUSTED_SIGNATURE_LEN, by, FZN_PUBKEY_LEN) == 0)
+			return FZN_NODE_TRUSTED_ALREADY;
+	*len = fzn_trusted_set_len(r->member_count, r->gone_count, 0u);
+	memcpy(out, t->rows[at].bytes, *len);
+	out[*len - 1u] = 0u;
+	return fzn_trusted_set_sign(out, FZN_NODE_TRUSTED_MAX, len, by, sign) == FZN_TRUSTED_SET_OK ? FZN_NODE_TRUSTED_MADE
+	                                                                                             : FZN_NODE_TRUSTED_FAILED;
+}
+
+/* `subject` GONE ALREADY, and `by`, in the set that let it go, has not said so: it says so
+ * too, sec 1881. The one gone may have put out who did it, which nobody here has heard yet,
+ * and then they are counted. */
+static fzn_node_trusted_made_t gone_signed_too(const fzn_node_trusted_t *t, const uint8_t *subject, const uint8_t by[FZN_PUBKEY_LEN],
+                                               const fzn_sign_ops_t *sign, uint8_t *out, size_t *len)
+{
+	const fzn_trusted_set_record_t *r, *before;
+
+	for (r = t->now; r && !r->settled; r = before) {
+		before = fzn_trusted_set_before(t->records, t->count, r);
+		if (!fzn_trusted_set_cut(r, subject))
+			continue;
+		return before && fzn_trusted_set_member(before, by) ? sign_beside(t, (size_t)(r - t->records), by, sign, out, len)
+		                                                   : FZN_NODE_TRUSTED_ALREADY;
+	}
+	return FZN_NODE_TRUSTED_ALREADY;
+}
+
 fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int remove, const uint8_t subject[FZN_PUBKEY_LEN],
                                               const uint8_t *cut, const uint8_t by[FZN_PUBKEY_LEN], const fzn_sign_ops_t *sign,
                                               const fzn_hash_ops_t *hash, const fzn_act_log_ops_t *acts, uint8_t *out,
@@ -293,7 +328,9 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
 		;
 	if (!base || (!remove && (base != t->now || (t->in_doubt && fzn_trusted_set_suspended(t->records, t->count, base, by, &was_out)))))
 		return FZN_NODE_TRUSTED_NOT_ONE;
-	if (remove ? !fzn_trusted_set_member(base, subject) : fzn_trusted_set_member(base, subject))
+	if (remove && !fzn_trusted_set_member(base, subject))
+		return gone_signed_too(t, subject, by, sign, out, len);
+	if (!remove && fzn_trusted_set_member(base, subject))
 		return FZN_NODE_TRUSTED_ALREADY;
 	if (remove)
 		base = before_the_theft(t, base, subject, cut, by, hash, acts);
@@ -312,19 +349,10 @@ fzn_node_trusted_made_t fzn_node_trusted_make(const fzn_node_trusted_t *t, int r
 	/* ASKED FOR ALREADY, by another: signed as well. */
 	for (i = 0; i < t->count; i++) {
 		const fzn_trusted_set_record_t *const r = &t->records[i];
-		size_t s;
 
-		if (r->founding || memcmp(r->follows, base->id, FZN_TRUSTED_SET_ID_LEN) != 0
-		    || !same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))
-			continue;
-		for (s = 0; s < r->signature_count; s++)
-			if (memcmp(r->signatures + s * FZN_TRUSTED_SIGNATURE_LEN, by, FZN_PUBKEY_LEN) == 0)
-				return FZN_NODE_TRUSTED_ALREADY;
-		*len = fzn_trusted_set_len(r->member_count, r->gone_count, 0u);
-		memcpy(out, t->rows[i].bytes, *len);
-		out[*len - 1u] = 0u;
-		return fzn_trusted_set_sign(out, FZN_NODE_TRUSTED_MAX, len, by, sign) == FZN_TRUSTED_SET_OK ? FZN_NODE_TRUSTED_MADE
-		                                                                                             : FZN_NODE_TRUSTED_FAILED;
+		if (!r->founding && memcmp(r->follows, base->id, FZN_TRUSTED_SET_ID_LEN) == 0
+		    && same_members(r, (const uint8_t (*)[FZN_PUBKEY_LEN])members, n))
+			return sign_beside(t, i, by, sign, out, len);
 	}
 
 	memset(&d, 0, sizeof(d));

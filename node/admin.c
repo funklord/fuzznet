@@ -583,7 +583,7 @@ static size_t revoke_peer(fzn_node_admin_t *admin, const uint8_t *rest, size_t r
 	fzn_revocation_record_t rec;
 	fzn_node_revoke_err_t rerr;
 	uint64_t now;
-	int named;
+	int named, marked = 0;
 
 	if (!next_word(&rest, &rest_len, &hex, &hex_len)
 	    || !unhex(hex, hex_len, grantee, sizeof(grantee)))
@@ -594,7 +594,13 @@ static size_t revoke_peer(fzn_node_admin_t *admin, const uint8_t *rest, size_t r
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a log entry id, nor none");
 	if (named)
 		drawn = (line_len == 4u && memcmp(line, "none", 4u) == 0) ? NULL : cut;
-	else if (admin->roots && fzn_node_roots_head(admin->roots, grantee, cut))
+	else if (admin->roots && fzn_root_view_hand_cut(&admin->roots->view, grantee)) {
+		/* MARKED LOST HERE: by the mark's own line, as its removal from those in charge
+		 * is (`line_of`), and not its last act, which is the thief's. sec 1881. */
+		memcpy(cut, fzn_root_view_hand_cut(&admin->roots->view, grantee), sizeof(cut));
+		drawn = cut;
+		marked = 1;
+	} else if (admin->roots && fzn_node_roots_head(admin->roots, grantee, cut))
 		drawn = cut;
 	now = admin->state->clock ? admin->state->clock() : 0u;
 	/* NO CUT NAMED OVER A LIVE VOTE leaves its line: `fzn_node_revoke_at`
@@ -610,7 +616,7 @@ static size_t revoke_peer(fzn_node_admin_t *admin, const uint8_t *rest, size_t r
 	 * acts. A peer with no head here and no setting held -- a device that
 	 * never wrote -- is voted with no line, which drops nothing. A named
 	 * line, and `none`, are taken as said. */
-	else if (!named && admin->settings && admin->roots && admin->roots->journal
+	else if (!named && !marked && admin->settings && admin->roots && admin->roots->journal
 	         && !fzn_node_settings_setter_within(
 	                 admin->settings, grantee, act_within_line,
 	                 &(struct line_of_key){ admin->roots->journal, grantee, drawn }))

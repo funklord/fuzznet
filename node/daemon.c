@@ -15844,46 +15844,70 @@ static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	return n;
 }
 
+/* `line` ASKED of this host's own admin: 1, or 0 with `said` why. */
+static int own_line(const char *line, char *said, size_t cap)
+{
+	fzn_request_t one;
+	const size_t got = fzn_vocabulary_split((const uint8_t *)line, strlen(line), &one)
+	                           ? fzn_node_admin_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER, NULL, &one,
+	                                                   said, cap)
+	                           : 0u;
+
+	said[got < cap ? got : cap - 1u] = '\0';
+	return got >= 2u && !memcmp(said, "ok", 2u);
+}
+
+/* `line` ASKED, and where it is refused asked again with the line named: the last act of the
+ * host's held here. Refused, it is for an act of its that came before its record did, which
+ * somebody at a keyboard asks again for in a moment (sec 730); one gone for good is taken out
+ * now, and a setting of its last second goes with it. sec 1881. */
+static int own_line_at(char *line, size_t room, const uint8_t host[FZN_PUBKEY_LEN], char *said, size_t cap)
+{
+	uint8_t head[FZN_REVOCATION_ID_LEN];
+	const size_t n = strlen(line);
+
+	if (own_line(line, said, cap))
+		return 1;
+	if (!fzn_node_roots_head(running_admin->roots, host, head) || n + 2u + 2u * sizeof(head) > room)
+		return 0;
+	line[n] = ' ';
+	hex_of(head, sizeof(head), line + n + 1u);
+	return own_line(line, said, cap);
+}
+
 /* A HOST VOTED OUT, its standing as a root with it: 1, or 0 with `said`. */
 static int host_voted_out(const uint8_t host[FZN_PUBKEY_LEN], char *said, size_t cap)
 {
-	char line[20u + 2u * FZN_PUBKEY_LEN], why[256] = "";
-	fzn_request_t one;
-	size_t got;
+	char line[24u + 2u * FZN_PUBKEY_LEN + 2u * FZN_REVOCATION_ID_LEN], why[256] = "";
 	int root_stays = 0;
 
-	hex_of(host, FZN_PUBKEY_LEN, line + 12);
-	if (fzn_node_roots_in_charge(running_admin->roots, host)) {
+	const int charged = fzn_node_roots_in_charge(running_admin->roots, host);
+
+	/* ONE WHO WAS in charge too: gone already, this host and its spare say so beside whoever
+	 * did, sec 1881. */
+	if (charged || fzn_node_roots_member(running_admin->roots, host)) {
 		uint8_t head[FZN_REVOCATION_ID_LEN];
 
 		/* ITS ACTS KEPT to the last this host holds; holding none, there is
 		 * nothing of its to keep, and `none` says so. */
 		memcpy(line, "remove root ", 12u);
+		hex_of(host, FZN_PUBKEY_LEN, line + 12);
 		if (!fzn_node_roots_head(running_admin->roots, host, head)
 		    && !fzn_root_view_hand_cut(&running_admin->roots->view, host))
 			memcpy(line + 12u + 2u * FZN_PUBKEY_LEN, " none", 6u);
-		got = fzn_vocabulary_split((const uint8_t *)line, strlen(line), &one)
-		              ? fzn_node_admin_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED,
-		                                      FZN_ORIGIN_SAME_USER, NULL, &one, said, cap)
-		              : 0u;
 		/* REFUSED, as for a host that is no root itself: the vote is still
 		 * worth casting, and the refusal is what is told. */
-		root_stays = got < 2u || memcmp(said, "ok", 2u) != 0;
+		root_stays = !own_line_at(line, sizeof(line), host, said, cap) && charged;
 		if (root_stays)
-			(void)snprintf(why, sizeof(why), "%.*s", (int)(got < cap ? got : cap - 1u), said);
-		line[12u + 2u * FZN_PUBKEY_LEN] = '\0';
+			(void)snprintf(why, sizeof(why), "%s", said);
 	}
 	memcpy(line, "revoke peer ", 12u);
-	got = fzn_vocabulary_split((const uint8_t *)line, strlen(line), &one)
-	              ? fzn_node_admin_handle(running_admin, FZN_AUTHZ_GRANTED_UNGUARDED, FZN_ORIGIN_SAME_USER,
-	                                      NULL, &one, said, cap)
-	              : 0u;
-	said[got < cap ? got : cap - 1u] = '\0';
-	if (root_stays) {
+	hex_of(host, FZN_PUBKEY_LEN, line + 12);
+	if (own_line_at(line, sizeof(line), host, said, cap) && !root_stays)
+		return 1;
+	if (root_stays)
 		(void)snprintf(said, cap, "%s", why);
-		return 0;
-	}
-	return got >= 2u && !memcmp(said, "ok", 2u);
+	return 0;
 }
 
 /* PROGRAM `program` IS `host` NOW: any other of that name on this machine was
