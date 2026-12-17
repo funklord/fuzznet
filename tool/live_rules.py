@@ -141,6 +141,15 @@ def main(argv):
 				raise failed("c: M2 lists %r" % listed)
 			print("livecheck: c: a second for one machine, and he manages that one alone")
 
+			rc, why = cli("m2", "rule-why", "--name", "fuzznet:" + key["f"])
+			if rc or "may manage everything here, by the rule " + name not in why:
+				raise failed("c: why he may manage M2 is said as %r" % why)
+			rc, why = cli("m1", "rule-why", "--name", "fuzznet:" + key["f"], "--key", "hostup")
+			if rc or "may look at hostup here, by the rule" not in why:
+				raise failed("c: why he may look at M1 is said as %r" % why)
+			rc, why = cli("m1", "rule-why", "--name", "login:nobody")
+			if rc != 2 or "nothing says they may" not in why:
+				raise failed("c: why nobody may is said as %r" % why)
 			rules("m1", "rule-remove", "--id", name)
 			until("d: the rule ended, funk manages M2 still", lambda: not at("m2", CHANGE))
 			if not at("m2", LOOK):

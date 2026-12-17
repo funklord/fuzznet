@@ -325,7 +325,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "           [--seconds N]       (the same for all your machines at once, or for one\n"
 	      "                 of them: who may look at, use or manage everything or one\n"
 	      "                 subject there. It adds to what visitor-let gave at each)\n"
-	      "  rule-list | rule-remove --id ID\n",
+	      "  rule-list | rule-remove --id ID\n"
+	      "  rule-why --name WHO [--key SUBJECT]        (what they may do here and the one\n"
+	      "                 line that says so; 0 when they may and can come in, else 2)\n",
 	      out);
 	fputs("  visitor-let --name WHO [--value look|change|all]  (somebody who is not one of\n"
 	      "                 yours may log in here, to look at what the programs here\n"
@@ -6565,6 +6567,25 @@ static int do_rule_list(void) {
 	return 0;
 }
 
+/* WHY somebody may, or may not, at the machine asked: one line gives it or none does. */
+static int do_rule_why(const cli_opts_t *o) {
+	static const char *const LEVELS[] = {"do nothing with", "look at", "use", "manage"};
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who];
+	fzn_rpc_visit_why_t w;
+	if (!login_who(o, who, sizeof who)) return 1;
+	const int rc = fzn_rpc_visit_why(&g_call, who, o->key, &w);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe);
+	printf("%s may %s %s here", safe, LEVELS[w.level], o->key ? o->key : "everything");
+	if (w.rule[0]) printf(", by the rule %s (rule-list)", w.rule);
+	else if (w.by[0]) printf(", by this machine's own %s", w.by);
+	else printf(": nothing says they may%s", o->key ? "" : "; --key SUBJECT asks of one thing");
+	printf("\n");
+	if (w.level && !w.open) printf("but the door is shut, so nobody comes in\n");
+	if (w.level && !w.login) printf("but they have no login, so they do not come in\n");
+	return w.level && w.open && w.login ? 0 : 2;
+}
+
 static int do_rule_remove(const cli_opts_t *o) {
 	if (!o->id || strlen(o->id) != 8) {
 		say("rule-remove requires --id, as rule-list prints it\n");
@@ -6899,6 +6920,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "rule-add") == 0) return do_rule_add(o);
 	if (strcmp(cmd, "rule-list") == 0) return do_rule_list();
 	if (strcmp(cmd, "rule-remove") == 0) return do_rule_remove(o);
+	if (strcmp(cmd, "rule-why") == 0) return do_rule_why(o);
 	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
 	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();
 	if (strcmp(cmd, "visited-name") == 0) return do_visited_name(o);

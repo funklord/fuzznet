@@ -304,6 +304,16 @@ typedef struct fzn_rpc_visit_rule {
 } fzn_rpc_visit_rule_t;
 int fzn_rpc_visit_rules(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_rule_t *r), void *ctx);
 int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9]);
+/* WHY SOMEBODY MAY, at this machine, of `what` or (empty) of everything: the level and the one
+ * line that gives it, or that nothing does. And the two usual reasons why not: that its door
+ * is shut, and that they have no login. */
+typedef struct fzn_rpc_visit_why {
+	int level;	 /* 0 for nothing, else FZN_RPC_RULE_* */
+	char by[33];	 /* "visit/admin" or "visit/permit", this machine's own settings; else empty */
+	char rule[9];	 /* or the rule's name */
+	int open, login;
+} fzn_rpc_visit_why_t;
+int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn_rpc_visit_why_t *out);
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id);
 int fzn_rpc_visit_rule_everywhere(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9], fzn_rpc_let_t *told);
 /* NO MORE THAN `level`, NOTHING or LOOK, of any subject granted to them here by name,

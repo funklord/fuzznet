@@ -93447,7 +93447,10 @@ one line of the estate's says it, by sec 1858's ladder (`node/rule.h`):
 
 **Left:** people and machines in groups; `all machines` and a machine as WHO, which is what
 replaces each machine being admin of all; what a program calls each of its operations, in
-place of a procedure's name; and saying why somebody may. ~~The GUI.~~ Sec 1872.
+place of a procedure's name. ~~The GUI.~~ Sec 1872. **Why somebody may**, one of the holder's
+points of sec 1819, is `rule-why --name WHO [--key SUBJECT]` at a machine (`get rule`): the one
+line that gives the most, or that none does, and whether the door or the want of a login is
+what stands in the way.
 
 **Tests:** `rule_test`, `rpc_test`, `tool/live_rules.py`: two machines and a person's own
 device. Sabotage: five entries.

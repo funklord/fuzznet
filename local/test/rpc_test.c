@@ -135,6 +135,18 @@ static void test_the_estates_rules(void)
 	CHECK(fzn_rpc_visit_rule_add(&c, &all.rows[1], id) == FZN_RPC_OK && strcmp(id, "89abcdef") == 0
 	              && strcmp(make.asked[0], "add rule use object 0123456789abcdef,fedcba9876543210 until=1796774400 fuzznet:" ID_A) == 0,
 	      "a rule was not asked for as it is");
+	{
+		struct script why = { { "ok use visit/rule/89abcdef shut login", "ok nothing - open -", "ok all x open login" }, 0, 3, 0, { { 0 } } };
+		fzn_rpc_visit_why_t w;
+
+		on(&c, &why);
+		CHECK(fzn_rpc_visit_why(&c, "login:al ice", "object", &w) == FZN_RPC_OK && strcmp(why.asked[0], "get rule login:al%20ice object") == 0
+		              && w.level == FZN_RPC_RULE_USE && strcmp(w.rule, "89abcdef") == 0 && !w.by[0] && !w.open && w.login,
+		      "why somebody may was not read");
+		CHECK(fzn_rpc_visit_why(&c, "login:a", "", &w) == FZN_RPC_OK && strcmp(why.asked[1], "get rule login:a") == 0 && !w.level && !w.rule[0]
+		              && w.open && !w.login && fzn_rpc_visit_why(&c, "login:a", "", &w) != FZN_RPC_OK,
+		      "why somebody may not was not read, or a level nobody knows was");
+	}
 	on(&c, &spare);
 	CHECK(fzn_rpc_spare_use(&c, "FZS1:AB CD\nEF", 13, &seconds) == FZN_RPC_OK && seconds == 600u
 	              && strcmp(spare.asked[0], "put spare FZS1:ABCDEF") == 0,

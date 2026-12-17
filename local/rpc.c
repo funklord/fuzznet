@@ -14948,6 +14948,32 @@ int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id) {
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule %.16s", id ? id : ""));
 }
 
+int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn_rpc_visit_why_t *out) {
+	char arg[FZN_REQUEST_MAX], text[96], level[8], by[40], door[8], login[8];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	memset(out, 0, sizeof *out);
+	memcpy(arg, "rule ", 5);
+	const size_t e = node_escape(principal, strlen(principal), arg + 5, sizeof arg - 5);
+	if (!e) return encode_failed(c);
+	const int n = snprintf(arg + 5 + e, sizeof arg - 5 - e, "%s%s", what && what[0] ? " " : "", what ? what : "");
+	if (n < 0 || (size_t)n >= sizeof arg - 5 - e) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "get", arg, 5 + e + (size_t)n, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len >= sizeof text) return unreadable(c);
+	memcpy(text, rest, rest_len);
+	text[rest_len] = '\0';
+	if (sscanf(text, "%7s %39s %7s %7s", level, by, door, login) != 4) return unreadable(c);
+	for (int l = FZN_RPC_RULE_LOOK; l <= FZN_RPC_RULE_MANAGE; l++)
+		if (!strcmp(level, RULE_LEVELS[l])) out->level = l;
+	if (!out->level && strcmp(level, "nothing") != 0) return unreadable(c);
+	if (!strncmp(by, "visit/rule/", 11)) snprintf(out->rule, sizeof out->rule, "%.8s", by + 11);
+	else if (strcmp(by, "-") != 0) snprintf(out->by, sizeof out->by, "%.32s", by);
+	out->open = !strcmp(door, "open");
+	out->login = !strcmp(login, "login");
+	return FZN_RPC_OK;
+}
+
 /* ONE OF `list rule`'s: ID,LEVEL,WHAT,WHERE,UNTIL,WHO. */
 static int rule_row(const char *w, size_t len, fzn_rpc_visit_rule_t *r) {
 	const char *f[6];
