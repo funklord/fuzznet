@@ -22,7 +22,7 @@
  * nothing typed here, and no single quote, as they go inside one. */
 #define STORE_DIR "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/fuzznet\"; "
 #define STORE_THERE "[ -d \"$d\" ] && [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ]"
-static const char PROBE[] = STORE_DIR "if " STORE_THERE "; then echo \"there $d\"; else echo \"free $d\"; fi";
+static const char PROBE[] = STORE_DIR "if " STORE_THERE "; then echo \"there $d\"; else echo \"free $(uname -n) $d\"; fi";
 static const char PLACE[] = "umask 077; " STORE_DIR "if " STORE_THERE "; then echo \"there $d\"; exit 3; fi; "
                             "mkdir -p \"$d\" && cat > \"$d/join\" && echo \"placed $d\"";
 
@@ -145,7 +145,17 @@ static int deploy_one(fzn_rpc_t *c, const char *at, const char *user, FILE *out,
 		const char *rest = NULL;
 		size_t rest_len = 0;
 
-		rc = fzn_rpc_node(c, "add", "invite delegable kept", 21u, &rest, &rest_len);
+		/* FOR THAT MACHINE, as it calls itself, sec 1895: asked from another, the invite
+		 * waits on `grant invite` here. */
+		char ask[40 + 128], *sp = strchr(said + 5, ' ');
+		const size_t name_len = sp ? (size_t)(sp - (said + 5)) : 0u;
+
+		if (!name_len || name_len > 64u || !word_ok(said + 5, name_len) || memchr(said + 5, '@', name_len)) {
+			fprintf(err, "%s: %s gave no name of itself to make the invite for: %.80s\n", who, at, said);
+			return 1;
+		}
+		(void)snprintf(ask, sizeof(ask), "invite delegable kept for %.*s", (int)name_len, said + 5);
+		rc = fzn_rpc_node(c, "add", ask, strlen(ask), &rest, &rest_len);
 		if (rc != FZN_RPC_OK || rest_len < 5u || rest_len >= sizeof(code) - 2u || memcmp(rest, "FZI1:", 5u) != 0) {
 			fprintf(err, "%s: this node made no invite (%d): it needs a net/address to be asked at\n", who, rc);
 			return 1;

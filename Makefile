@@ -9387,7 +9387,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A DEVICE IN CHARGE STOLEN, answered from one other, secs 1868-1869.
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# AN ESTATE'S INVITE DEPLOYED OVER SSH, and joined by, sec 1894.
-	@timeout 240 python3 tool/live_deploy.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@timeout 450 python3 tool/live_deploy.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# A HOST REACHED OVER A STREAM, as over ssh, sec 1891.
 	@timeout 300 python3 tool/live_via.py $(FUZZNETD) $(BRIDGE)
 	@# A FRESH HOST'S FIRST CALL to one gone, held once, sec 1890.

@@ -232,6 +232,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <pwd.h>
 #include <time.h>
@@ -16070,6 +16071,7 @@ static struct {
 	fzn_invite_t invite;
 	fzn_invite_card_t card;
 	uint64_t next_ask, until;
+	char machine[FZN_INVITE_NAME_MAX + 1u]; /* said with the ask, sec 1895, or "" */
 } invited;
 
 /* ---- one machine's hosts, sec 1758 --------------------------------------- */
@@ -16632,7 +16634,7 @@ static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *reque
 /* ---- invites kept on disk, and a join begun by a file, sec 1894 -------------------
  *
  * An invite made `kept` is written to `invites-kept` in the core directory, beside this
- * host's own keys and as private, one line each, `SECRET EXPIRES DELEGABLE`, and read back
+ * host's own keys and as private, one line each, `SECRET EXPIRES DELEGABLE MACHINE`, and read back
  * at a start: so one handed to a machine over ssh (`fuzznet deploy`) holds until that
  * machine's program is installed and asks. Written again, used and lapsed ones left out,
  * as one is used. */
@@ -16662,7 +16664,7 @@ static void kept_invites_write(void)
 		if (!r->used || !r->kept || r->claimed || r->expires_at <= now)
 			continue;
 		hex_of(r->secret, FZN_INVITE_SECRET_LEN, hex);
-		fprintf(f, "%s %llu %d\n", hex, (unsigned long long)r->expires_at, r->delegable);
+		fprintf(f, "%s %llu %d %s\n", hex, (unsigned long long)r->expires_at, r->delegable, r->machine[0] ? r->machine : "-");
 	}
 	fzn_wipe(hex, sizeof(hex));
 	if (fflush(f) != 0 || fsync(fd) != 0 || fclose(f) != 0 || rename(tmp, path) != 0) {
@@ -16673,7 +16675,7 @@ static void kept_invites_write(void)
 
 static void kept_invites_read(void)
 {
-	char path[4200], line[128];
+	char path[4200], line[128 + FZN_INVITE_NAME_MAX], machine[FZN_INVITE_NAME_MAX + 1u];
 	const uint64_t now = wall_clock();
 	unsigned long long expires;
 	uint8_t secret[FZN_INVITE_SECRET_LEN];
@@ -16689,14 +16691,17 @@ static void kept_invites_read(void)
 	while (fgets(line, sizeof(line), f)) {
 		fzn_invite_open_t *row;
 
-		if (strlen(line) < 2u * FZN_INVITE_SECRET_LEN + 4u || sscanf(line + 2u * FZN_INVITE_SECRET_LEN, " %llu %d", &expires, &delegable) != 2
-		    || expires <= now)
+		machine[0] = '\0';
+		if (strlen(line) < 2u * FZN_INVITE_SECRET_LEN + 4u
+		    || sscanf(line + 2u * FZN_INVITE_SECRET_LEN, " %llu %d %64s", &expires, &delegable, machine) < 2 || expires <= now)
 			continue;
 		for (i = 0; i < FZN_INVITE_SECRET_LEN && hexval((uint8_t)line[2u * i]) >= 0 && hexval((uint8_t)line[2u * i + 1u]) >= 0; i++)
 			secret[i] = (uint8_t)(hexval((uint8_t)line[2u * i]) * 16 + hexval((uint8_t)line[2u * i + 1u]));
 		if (i != FZN_INVITE_SECRET_LEN || !(row = fzn_invites_add(&invites, secret, delegable, 0, now, (uint64_t)expires)))
 			continue;
 		row->kept = 1;
+		if (strcmp(machine, "-") != 0)
+			(void)snprintf(row->machine, sizeof(row->machine), "%s", machine);
 		n++;
 	}
 	fzn_wipe(line, sizeof(line));
@@ -16739,6 +16744,13 @@ static void join_file_tick(void)
 		return;
 	}
 	(void)join_invited((const uint8_t *)text, n, reply, sizeof(reply));
+	/* SAID WITH THE ASK, sec 1895: an invite put here may be for this machine alone. */
+	{
+		struct utsname u;
+
+		if (invited.on && uname(&u) == 0 && strlen(u.nodename) <= FZN_INVITE_NAME_MAX)
+			(void)snprintf(invited.machine, sizeof(invited.machine), "%s", u.nodename);
+	}
 	say(FZN_ENTRY_NOTE, "node/invite", "an invite was put here to join an estate by (%s): %.*s", path, (int)strcspn(reply, "\n"),
 	    reply);
 	fzn_wipe(text, sizeof(text));
@@ -16746,7 +16758,7 @@ static void join_file_tick(void)
 
 /* THE HOST: an ask opened, the device paired once, and its card sent back
  * where the ask came from. */
-static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
+static void invite_asked(const uint8_t *plain, size_t plain_len, const fzn_udp_addr_t *from)
 {
 	static uint8_t answer[FZN_INVITE_ANSWER_MAX], box[FZN_UDP_DATAGRAM_MAX];
 	const uint8_t *secret = plain + FZN_INVITE_MARK_LEN;
@@ -16764,6 +16776,17 @@ static void invite_asked(const uint8_t *plain, const fzn_udp_addr_t *from)
 	if (!r || (r->here && !from_here(from))) {
 		say(FZN_ENTRY_DEBUG, "node/invite", "an invite's ask refused");
 		return;
+	}
+	/* FOR ONE MACHINE, sec 1895: asked from one that calls itself otherwise, or says
+	 * nothing, it waits on a person here as a confirmed invite does. */
+	if (r->machine[0] && !r->claimed && !r->confirm) {
+		char machine[FZN_INVITE_NAME_MAX + 1u];
+
+		if (!fzn_invite_ask_name(plain, plain_len, machine) || strcmp(machine, r->machine) != 0) {
+			say(FZN_ENTRY_WARNING, "node/invite", "an invite for the machine %s was asked from one that calls itself %s: "
+			    "it waits on `grant invite`", r->machine, machine[0] ? machine : "nothing");
+			r->confirm = 1;
+		}
 	}
 	if (!r->claimed) {
 		const char *why = NULL;
@@ -16904,7 +16927,7 @@ static void invite_card_whole(void)
 static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from)
 {
 	if (fzn_invite_kind(plain, len) == 1) {
-		invite_asked(plain, from);
+		invite_asked(plain, len, from);
 		return;
 	}
 	if (invited.on && fzn_invite_card_take(&invited.card, invited.invite.secret, plain, len))
@@ -16914,9 +16937,9 @@ static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *f
 /* THE ASK, sent again until it is answered or given up. */
 static void invite_tick(void)
 {
-	static uint8_t ask[FZN_INVITE_ASK_LEN], box[FZN_UDP_DATAGRAM_MAX];
+	static uint8_t ask[FZN_INVITE_ASK_NAMED_MAX], box[FZN_UDP_DATAGRAM_MAX];
 	uint64_t now;
-	size_t box_len = 0;
+	size_t box_len = 0, ask_len;
 	fzn_udp_addr_t to;
 
 	if (!invited.on || (now = wall_clock()) < invited.next_ask)
@@ -16928,9 +16951,9 @@ static void invite_tick(void)
 		return;
 	}
 	invited.next_ask = now + FZND_INVITE_ASK_EVERY_S;
-	fzn_invite_ask(invited.invite.secret, joining.id->prekey_record, ask);
+	ask_len = fzn_invite_ask_named(invited.invite.secret, joining.id->prekey_record, invited.machine, ask);
 	if (fzn_box_seal(contact_id->agree, contact_id->hash, contact_aead_ops, contact_rng_ops,
-	                 invited.invite.agree, ask, sizeof(ask), box, sizeof(box), &box_len)
+	                 invited.invite.agree, ask, ask_len, box, sizeof(box), &box_len)
 	            == FZN_BOX_OK
 	    && fzn_udp_resolve(contact_family, invited.invite.where, invited.invite.port, &to)
 	               == FZN_UDP_OK)
@@ -16982,6 +17005,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	uint16_t port = 0;
 	char program[FZN_INVITE_PROGRAM_MAX + 1u] = "";
 	int delegable = 0, here = 0, confirm = host_flag("invite/confirm") == 1, kept = 0;
+	char machine[FZN_INVITE_NAME_MAX + 1u] = "";
 	uint8_t key[FZN_PUBKEY_LEN];
 
 	if (!at || !next_word(&at, &left, &subject, &subject_len))
@@ -17068,6 +17092,14 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			confirm = w_len == 7u;
 			continue;
 		}
+		if (w_len == 3u && memcmp(w, "for", 3u) == 0) {
+			if (!next_word(&at, &left, &w, &w_len) || !program_ok(w, w_len) || w_len > FZN_INVITE_NAME_MAX)
+				return (size_t)snprintf(reply, cap, "malformed for MACHINE, as it calls itself, 1 to %u of a-z, A-Z, 0-9, "
+				                                    "`.`, `_` and `-`\n", (unsigned)FZN_INVITE_NAME_MAX);
+			memcpy(machine, w, w_len);
+			machine[w_len] = '\0';
+			continue;
+		}
 		if (w_len == 4u && memcmp(w, "kept", 4u) == 0) {
 			kept = 1;
 			if (life == FZN_INVITE_LIFE_S)
@@ -17078,7 +17110,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			if (w[i] < '0' || w[i] > '9')
 				return (size_t)snprintf(reply, cap,
 				                        "malformed add invite [delegable|here [as NAME]|kept] "
-				                        "[open|confirm] [LIFE]\n");
+				                        "[for MACHINE] [open|confirm] [LIFE]\n");
 			life = life * 10u + (uint64_t)(w[i] - '0');
 		}
 		if (!life || life > (kept ? FZN_INVITE_KEPT_LIFE_MAX_S : FZN_INVITE_LIFE_MAX_S))
@@ -17125,6 +17157,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		}
 		row->here = here;
 		row->kept = kept;
+		memcpy(row->machine, machine, sizeof(row->machine));
 		memcpy(row->program, program, sizeof(row->program));
 		if (kept)
 			kept_invites_write();

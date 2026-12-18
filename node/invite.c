@@ -79,7 +79,10 @@ int fzn_invite_kind(const uint8_t *plain, size_t len)
 {
 	if (!plain || len < FZN_INVITE_MARK_LEN)
 		return 0;
-	if (memcmp(plain, MARK_ASK, FZN_INVITE_MARK_LEN) == 0 && len == FZN_INVITE_ASK_LEN)
+	if (memcmp(plain, MARK_ASK, FZN_INVITE_MARK_LEN) == 0
+	    && (len == FZN_INVITE_ASK_LEN
+	        || (len > FZN_INVITE_ASK_LEN + 1u && plain[FZN_INVITE_ASK_LEN] && plain[FZN_INVITE_ASK_LEN] <= FZN_INVITE_NAME_MAX
+	            && len == FZN_INVITE_ASK_LEN + 1u + plain[FZN_INVITE_ASK_LEN])))
 		return 1;
 	if (memcmp(plain, MARK_ANSWER, FZN_INVITE_MARK_LEN) == 0 && len > FZN_INVITE_ANSWER_HEAD
 	    && len <= FZN_INVITE_ANSWER_MAX)
@@ -93,6 +96,29 @@ void fzn_invite_ask(const uint8_t secret[FZN_INVITE_SECRET_LEN],
 	memcpy(out, MARK_ASK, FZN_INVITE_MARK_LEN);
 	memcpy(out + FZN_INVITE_MARK_LEN, secret, FZN_INVITE_SECRET_LEN);
 	memcpy(out + FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN, record, FZN_PREKEY_LEN_TOTAL);
+}
+
+size_t fzn_invite_ask_named(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t record[FZN_PREKEY_LEN_TOTAL],
+                            const char *name, uint8_t out[FZN_INVITE_ASK_NAMED_MAX])
+{
+	const size_t n = name ? strlen(name) : 0u;
+
+	fzn_invite_ask(secret, record, out);
+	if (!n || n > FZN_INVITE_NAME_MAX)
+		return FZN_INVITE_ASK_LEN;
+	out[FZN_INVITE_ASK_LEN] = (uint8_t)n;
+	memcpy(out + FZN_INVITE_ASK_LEN + 1u, name, n);
+	return FZN_INVITE_ASK_LEN + 1u + n;
+}
+
+int fzn_invite_ask_name(const uint8_t *plain, size_t len, char name[FZN_INVITE_NAME_MAX + 1u])
+{
+	name[0] = '\0';
+	if (fzn_invite_kind(plain, len) != 1 || len == FZN_INVITE_ASK_LEN)
+		return 0;
+	memcpy(name, plain + FZN_INVITE_ASK_LEN + 1u, plain[FZN_INVITE_ASK_LEN]);
+	name[plain[FZN_INVITE_ASK_LEN]] = '\0';
+	return 1;
 }
 
 size_t fzn_invite_answer(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t *card,

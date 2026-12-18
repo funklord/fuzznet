@@ -82,6 +82,10 @@
 
 #define FZN_INVITE_MARK_LEN 4u
 #define FZN_INVITE_ASK_LEN (FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN + FZN_PREKEY_LEN_TOTAL)
+/* AND THE MACHINE'S NAME AFTER IT, sec 1895: a byte of length and the name, as the machine
+ * calls itself (`uname -n`), where an invite may be for one machine. */
+#define FZN_INVITE_NAME_MAX 64u
+#define FZN_INVITE_ASK_NAMED_MAX (FZN_INVITE_ASK_LEN + 1u + FZN_INVITE_NAME_MAX)
 #define FZN_INVITE_PART_MAX 900u
 #define FZN_INVITE_ANSWER_HEAD (FZN_INVITE_MARK_LEN + FZN_INVITE_SECRET_LEN + 2u)
 #define FZN_INVITE_ANSWER_MAX (FZN_INVITE_ANSWER_HEAD + FZN_INVITE_PART_MAX)
@@ -109,6 +113,14 @@ int fzn_invite_kind(const uint8_t *plain, size_t len);
 /* THE ASK: FZN_INVITE_ASK_LEN bytes into `out`. */
 void fzn_invite_ask(const uint8_t secret[FZN_INVITE_SECRET_LEN],
                     const uint8_t record[FZN_PREKEY_LEN_TOTAL], uint8_t out[FZN_INVITE_ASK_LEN]);
+
+/* THE ASK WITH THE MACHINE'S NAME after it, where there is one of 1 to 64 bytes: its
+ * length. A host from before reads only an ask of FZN_INVITE_ASK_LEN, so only a join for an
+ * invite made to go to one machine sends it (sec 1895). */
+size_t fzn_invite_ask_named(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t record[FZN_PREKEY_LEN_TOTAL],
+                            const char *name, uint8_t out[FZN_INVITE_ASK_NAMED_MAX]);
+/* THE NAME AN ASK CARRIES: 1 with it in `name`, 0 for an ask with none. */
+int fzn_invite_ask_name(const uint8_t *plain, size_t len, char name[FZN_INVITE_NAME_MAX + 1u]);
 
 /* ANSWER PART `part` of a card of `card_len` bytes, into `out`
  * (FZN_INVITE_ANSWER_MAX): its length, or 0 past the last part. */
@@ -149,6 +161,7 @@ typedef struct fzn_invite_open {
 	int approved;                           /* and has it */
 	int claimed;                            /* a device has it */
 	int kept;                               /* on disk too, sec 1894 */
+	char machine[FZN_INVITE_NAME_MAX + 1u]; /* the one it is for, or "": sec 1895 */
 	uint8_t device[FZN_PUBKEY_LEN];
 	uint8_t card[FZN_INVITE_CARD_MAX];
 	size_t card_len;

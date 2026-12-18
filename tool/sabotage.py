@@ -21396,6 +21396,20 @@ SABOTAGES = [
 		"an invite is made for a user with a store already; live_deploy only -- sec 1894",
 	),
 	(
+		"invite-for-machine-unchecked",
+		"node/daemon.c",
+		"\tif (r->machine[0] && !r->claimed && !r->confirm) {\n",
+		"\tif (0 && r->machine[0] && !r->claimed && !r->confirm) {\n",
+		"an invite for one machine lets in whatever machine asks with it; live_deploy only -- sec 1895",
+	),
+	(
+		"join-file-machine-unsaid",
+		"node/daemon.c",
+		"\t\t\t(void)snprintf(invited.machine, sizeof(invited.machine), \"%s\", u.nodename);\n",
+		"\t\t\t(void)u;\n",
+		"the machine an invite was made for waits on a person as any other would; live_deploy only -- sec 1895",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

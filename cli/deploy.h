@@ -6,7 +6,8 @@
  *
  * For each user: asked first whether a store is there already, and one that is is left
  * alone, whatever estate it is of. Otherwise the running node makes an invite it keeps
- * until it is used (`add invite kept`, a month), and its text goes over ssh into that
+ * until it is used (`add invite kept for MACHINE`, a month, for the machine as it calls
+ * itself: asked from another, it waits on `grant invite` here), and its text goes over ssh into that
  * user's `$XDG_DATA_HOME/fuzznet/join` (`~/.local/share/fuzznet`), nothing but that user
  * able to read it. The program's first start there makes its own keys and joins by it: the
  * keys are never anywhere but on that machine, so whoever ran this holds no way into it

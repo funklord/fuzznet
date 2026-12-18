@@ -94228,3 +94228,30 @@ is, which a restart of the inviting host ends before the program there is instal
 by itself; the window.
 
 **Tests:** `tool/live_deploy.py`, with ssh and sudo as scripts. Sabotage: three entries.
+
+## 1895. A deployed invite is for that machine, 2026-12-18 {#invite-for-machine}
+
+Status:  settled 2026-12-18
+Decides: invite-for-machine
+
+The holder, on sec 1894: "The invite should probably be for that hostname only. If wrong
+hostname the process requires an acceptance from the other side."
+
+- **`add invite ... for MACHINE`**: the invite holds the name the machine calls itself.
+  `fuzznet deploy` reads it there (`uname -n`, as the user it places the invite for) and
+  makes the invite for it; it is kept with the invite on disk.
+- **The join says its machine's name** with its ask, after the fixed part (a byte of length
+  and the name, `fzn_invite_ask_named`), where it was begun by a `join` file. A host from
+  before reads only an ask of the fixed length, so an ordinary `add join` sends none.
+- **Asked from a machine calling itself otherwise, or saying nothing**, the invite waits as a
+  confirmed one does (sec 896): the device is named at the inviting host, said why in its
+  log, and comes in on `grant invite KEY`, or is turned away by `remove invite KEY`.
+
+**What it is not:** a proof. A machine says its own name, so this stops an invite copied to
+another machine by mistake or by somebody who does not lie about the name, not one who does;
+the invite was in that user's own account, 0600, to begin with.
+
+**Left:** a grant given and the inviting host started again before the device came: the
+grant is not kept, and the device is named again.
+
+**Tests:** `tool/live_deploy.py` case d, uname a script saying `box`. Sabotage: two entries.
