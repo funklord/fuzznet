@@ -21326,6 +21326,20 @@ SABOTAGES = [
 		"a fresh host's first call to one gone holds its client 6 s, past what netcfgd waits; live_call_cold only -- sec 1890",
 	),
 	(
+		"via-ignored",
+		"node/daemon.c",
+		"\t\t\tvia = fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port);\n",
+		"\t\t\tvia = 0;\n",
+		"a host told to reach another another way goes by what that one says; live_via only -- sec 1891",
+	),
+	(
+		"bridge-listen-answers-nobody",
+		"net/bridge.c",
+		"\t\t\t\tif (whole && (!listen_at || heard))\n",
+		"\t\t\t\tif (whole && !listen_at)\n",
+		"a listening bridge carries a node's frames out and none back; live_via only -- sec 1891",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

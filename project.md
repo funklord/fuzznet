@@ -94083,3 +94083,45 @@ meets the same 6 s. That the hosts at the two addresses did not answer at all is
 own (diskcfgd serves the node there), and is told netcfgd and diskcfgd.
 
 **Tests:** `tool/live_call_cold.py`: 3.0 s here, no answer within 5 s before. Sabotage: one entry.
+
+## 1891. A host reached over a stream, as over ssh, 2026-12-18 {#via-stream}
+
+Status:  settled 2026-12-18
+Decides: via-stream
+
+The holder, 2026-12-18: "Maybe fuzznet should support ssh as a transport as well? It may be set up
+with keys to a host where fuzznet isn't?" Two things can be meant, and this is the first: a host
+that runs fuzznet, reached where only ssh gets through, by a machine with no fuzznet on it that
+the person has keys to. The second, managing a machine that has no fuzznet at all over ssh, is a
+question for the holder (dirigent task 18).
+
+fuzznet speaks UDP, and `ssh -W` carries TCP, so nothing of fuzznet's runs on the jump: ssh carries
+a byte stream to the far host, where `fuzznet-bridge` -- the bearer bridge of sec 912, a stream on
+one side and a host's UDP port on the other -- hands each frame to the node there. At this end
+the same program, listening:
+
+    fuzznet-bridge --unit=1200 --listen=127.0.0.1:47001 -- \
+        ssh -J me@jump hostb fuzznet-bridge --unit=1200 --udp=127.0.0.1:PORT
+
+and this host told where it reaches hostb, by a setting of its own:
+
+    set setting host net/via/FIRST-32-HEX-OF-HOSTB 127.0.0.1 47001
+
+- **`net/via/`** comes before every other way to that host: the hello's, an introduction, its
+  own `net/address`. A person said so.
+- **The bridge holds no key and checks nothing**, as sec 912's does: frames are sealed end to
+  end, and ssh only carries them. Whoever runs the jump can drop them and no more.
+- **The command is started by the bridge with no shell** and ended with it; the bridge ends
+  when the command does. It answers whoever sent to its port last, which is the node.
+- **What ssh costs**: a frame lost in TCP holds back the ones behind it, as sec 1861 says of TLS;
+  a call over it is worse for that, a round is not.
+
+*Rejected:* a command in a setting, for the node to start itself: whoever may write the setting
+would run programs here. The setting holds an address, and what listens there is the person's.
+
+**Left:** the node starting the bridge itself from a setting naming the jump and the host (not a
+command); TCP on the far host, so that `ssh -W` alone suffices and the far host needs no login;
+a window for it beside the host in `hosts_view`.
+
+**Tests:** `tool/live_via.py`, the second bridge standing in for ssh, as no test here may log in
+anywhere. Sabotage: two entries.

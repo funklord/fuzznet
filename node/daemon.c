@@ -9842,7 +9842,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			struct pull_target *pt = &pulls[npulls + built];
 			struct introduced *in;
 			uint16_t port = 0;
-			int fd, intro, by_hello = 0;
+			int fd, intro, by_hello = 0, via;
 
 			i = pass ? (sibling_from + j) % n : j;
 			in = intro_of(hosts[i], 0);
@@ -9874,6 +9874,8 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			 * `net/address` -- the contact round's order. A hello reached this
 			 * round only by being copied into the introductions, when an
 			 * introduction fell due. */
+			/* A WAY THIS HOST WAS TOLD, sec 1891, before all of them: a person said so. */
+			via = fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port);
 			{
 				fzn_udp_addr_t heard_at;
 				fzn_reach_pair_t way;
@@ -9881,7 +9883,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 				char seen[FZN_UDP_HOST_MAX];
 				uint16_t seen_port = 0;
 
-				if (reach_ready()) {
+				if (!via && reach_ready()) {
 					if (fzn_node_relay_where(&relay_tables, hosts[i], &heard_at, &heard_when))
 						fzn_reach_learn(&reach_table, hosts[i], FZN_REACH_SERVING, &heard_at,
 						                FZN_REACH_HELLO, heard_when);
@@ -9896,7 +9898,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 					port = seen_port;
 				}
 			}
-			if (by_hello) {
+			if (via || by_hello) {
 				/* chosen above */
 			} else if (intro) {
 				(void)snprintf(sibling_hosts[built], sizeof(sibling_hosts[built]), "%s", in->host);

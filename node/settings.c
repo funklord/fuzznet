@@ -816,6 +816,23 @@ uint32_t fzn_node_settings_gone_s(const fzn_node_settings_t *ns)
 	return (uint32_t)seconds;
 }
 
+int fzn_node_settings_via(const fzn_node_settings_t *ns, const uint8_t about[FZN_SUBJECT_LEN],
+                          char host[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port)
+{
+	char via[sizeof(FZN_NODE_SETTINGS_VIA_PREFIX) + 2u * FZN_NODE_SETTINGS_VIA_BYTES];
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0, i;
+
+	if (!ready(ns) || !about || !host || !port || !ns->id || memcmp(about, ns->id->pubkey, FZN_SUBJECT_LEN) == 0)
+		return 0;
+	memcpy(via, FZN_NODE_SETTINGS_VIA_PREFIX, sizeof(FZN_NODE_SETTINGS_VIA_PREFIX) - 1u);
+	for (i = 0; i < FZN_NODE_SETTINGS_VIA_BYTES; i++)
+		(void)snprintf(via + sizeof(FZN_NODE_SETTINGS_VIA_PREFIX) - 1u + 2u * i, 3u, "%02x", about[i]);
+	return fzn_node_settings_get(ns, FZN_SCOPE_HOST, ns->id->pubkey, (const uint8_t *)via, sizeof(via) - 1u, value, &len, &rank)
+	       && fzn_schema_address(value, len, host, FZN_NODE_SETTINGS_HOST_MAX + 1u, port);
+}
+
 int fzn_node_settings_address(const fzn_node_settings_t *ns, const uint8_t about[FZN_SUBJECT_LEN],
                               char host[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port)
 {
@@ -823,10 +840,13 @@ int fzn_node_settings_address(const fzn_node_settings_t *ns, const uint8_t about
 	fzn_setting_rank_t rank;
 	size_t len = 0;
 
-	if (!ready(ns) || !about || !host || !port
-	    || !fzn_node_settings_get(ns, FZN_SCOPE_HOST, about,
-	                              (const uint8_t *)FZN_NODE_SETTINGS_ADDRESS_KEY,
-	                              sizeof(FZN_NODE_SETTINGS_ADDRESS_KEY) - 1u, value, &len, &rank))
+
+	if (!ready(ns) || !about || !host || !port)
+		return 0;
+	if (fzn_node_settings_via(ns, about, host, port))
+		return 1;
+	if (!fzn_node_settings_get(ns, FZN_SCOPE_HOST, about, (const uint8_t *)FZN_NODE_SETTINGS_ADDRESS_KEY,
+	                           sizeof(FZN_NODE_SETTINGS_ADDRESS_KEY) - 1u, value, &len, &rank))
 		return 0;
 	return fzn_schema_address(value, len, host, FZN_NODE_SETTINGS_HOST_MAX + 1u, port);
 }

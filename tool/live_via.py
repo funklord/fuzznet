@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""A host reached only over a stream, as over ssh: `make livecheck`, sec 1891.
+
+    a  A and B, one estate; B says it is at a port where nothing answers
+    b  a bridge listens at A's side and carries A's frames over a command's stdin and stdout
+       to a bridge beside B -- here the second bridge itself, where a person would put
+       `ssh -J jump hostb fuzznet-bridge ...`; A told by its own net/via/ that B is there
+       asks B there, and is answered over it
+    c  the bridge gone, A's calls to B are not answered: they went that way and no other
+
+BOUNDED FROM INSIDE: one deadline; each daemon and the bridge gone with this script.
+Exit 0 on a pass, 1 on a failure.
+"""
+
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_rejoin import command, daemon, free_slot  # noqa: E402
+from live_trim import ask, failed  # noqa: E402
+import live_trim  # noqa: E402
+
+live_trim.DEADLINE = time.monotonic() + 200.0
+WHO = ("a", "b")
+
+
+def main(argv):
+	if len(argv) != 3:
+		print("usage: live_via.py PATH_TO_FUZZNETD PATH_TO_FUZZNET_BRIDGE", file=sys.stderr)
+		return 2
+
+	class run:
+		pass
+
+	run.fuzznetd = os.path.abspath(argv[1])
+	bridge = os.path.abspath(argv[2])
+	run.started = []
+	base = free_slot(44000, 4, 100, 4)
+	port = {k: str(base + i) for i, k in enumerate(WHO)}
+	nowhere, listen = str(base + 2), str(base + 3)
+	carrier = None
+	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
+	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
+		run.scratch = scratch
+		dirs = {k: os.path.join(scratch, k) for k in WHO}
+		socks = {k: os.path.join(sock_dir, k) for k in WHO}
+		started = {}
+
+		def said(who, line):
+			return ask(socks[who], line).strip()
+
+		def until(what, test, within=60.0):
+			end = time.monotonic() + within
+			while True:
+				try:
+					if test():
+						return
+				except (OSError, IndexError):
+					pass
+				if time.monotonic() > end:
+					raise failed(what)
+				time.sleep(0.5)
+
+		try:
+			for who in WHO:
+				os.environ["FZN_MACHINE_ID"] = "via-" + who
+				os.mkdir(dirs[who])
+				if who == "a":
+					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
+			said("a", "set setting host net/address 127.0.0.1 " + port["a"])
+			code = said("a", "add invite delegable").split()[1]
+			said("b", "add join " + code)
+			until("B never joined", lambda: said("b", "get identity").split()[2] == said("a", "get identity").split()[2])
+			b = said("b", "get identity").split()[1]
+			until("B never said where it is", lambda: said("b", "set setting host net/address 127.0.0.1 " + nowhere) == "ok")
+			until("A never learned where B says it is",
+			      lambda: said("a", "get setting host=" + b + " net/address").endswith(nowhere), 90.0)
+
+			def reaches():
+				return said("a", "rrpc status at " + b).startswith("error no procedure")
+
+			print("livecheck: a: B says it is where nothing answers")
+
+			def over_bridge():
+				for row in said("a", "list leg").split(" "):
+					f = row.split(",")
+					if f[0] == "127.0.0.1:" + listen and len(f) > 6 and int(f[6]) > 0:
+						return True
+				return False
+
+			carrier = subprocess.Popen([bridge, "--unit=1200", "--listen=127.0.0.1:" + listen, "--",
+			                            bridge, "--unit=1200", "--udp=127.0.0.1:" + port["b"]],
+			                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+			if said("a", "set setting host net/via/%s 127.0.0.1 %s" % (b[:32], listen)) != "ok":
+				raise failed("b: A would not be told where B is reached")
+			until("b: A does not reach B over the bridge: %r" % (said("a", "list leg")[:600],), lambda: reaches() and over_bridge(), 90.0)
+			print("livecheck: b: A, told by net/via/, reaches B over a stream")
+
+			os.killpg(carrier.pid, signal.SIGTERM)
+			carrier.wait(timeout=10)
+			until("c: with the bridge gone A still reaches B", lambda: not reaches(), 90.0)
+			if said("a", "remove setting host net/via/" + b[:32]) != "ok":
+				raise failed("c: the setting would not be removed")
+			print("livecheck: c: the bridge gone, B is not reached: it was the way")
+			print("livecheck: a host reached over a stream: passed")
+			return 0
+		finally:
+			if carrier and carrier.poll() is None:
+				os.killpg(carrier.pid, signal.SIGTERM)
+				try:
+					carrier.wait(timeout=10)
+				except subprocess.TimeoutExpired:
+					os.killpg(carrier.pid, signal.SIGKILL)
+					carrier.wait(timeout=10)
+			for d in started.values():
+				d.stop()
+
+
+if __name__ == "__main__":
+	try:
+		sys.exit(main(sys.argv))
+	except failed as why:
+		print("livecheck: FAILED -- %s" % why, file=sys.stderr)
+		sys.exit(1)

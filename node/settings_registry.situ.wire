@@ -118,6 +118,7 @@ registry node
   key="net/budget-window" cell=count default="86400" max=2592000 min=60 scope=host
   key="net/discovery" cell=text default="255.255.255.255" display=advanced max_size=45 min_size=1 scope=host
   key="net/metric" cell=count default="100" display=advanced\x20|\x20advertised max=255 min=0 scope=host
+  key="net/via/" cell=address family max_size=253 scope=host
   key="preset/applied" cell=text display=advanced max_size=64 min_size=1 scope=host
   key="preset/chosen" cell=text display=advanced max_size=32 min_size=1 scope=host
   key="pressure/rank/" cell=pressure_rank family display=advanced max_size=16 min_size=1 scope=host
