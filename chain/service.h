@@ -75,6 +75,9 @@
  *   FZN_PRODUCT_DISKCFGD      diskcfgd (raidcfgd until 2026-12-15): its root
  *                             daemon served as a node, its bridge and tray
  *                             (asked 2026-11-23, sec 1410).
+ *   FZN_PRODUCT_HULL          hull: its relay of hull's own messages between
+ *                             machines, a hull core at each end (asked
+ *                             2026-12-18, sec 1896).
  *   FZN_PRODUCT_HOST          a host, whatever consumers it carries: the
  *                             daemons one user runs on a machine share that
  *                             user's estate and one pairing -- root's
@@ -92,6 +95,7 @@
 #define FZN_PRODUCT_BEERSSH 4u
 #define FZN_PRODUCT_DISKCFGD 5u
 #define FZN_PRODUCT_HOST 6u
+#define FZN_PRODUCT_HULL 7u
 
 /* The longest consumer-supplied name. Bounded so the derivation's input
  * buffer is a fixed size and the function allocates nothing, which is this

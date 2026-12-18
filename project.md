@@ -94255,3 +94255,16 @@ the invite was in that user's own account, 0600, to begin with.
 grant is not kept, and the device is named again.
 
 **Tests:** `tool/live_deploy.py` case d, uname a script saying `box`. Sabotage: two entries.
+
+## 1896. hull's product, 2026-12-18 {#product-hull}
+
+Status:  settled 2026-12-18
+Decides: product-hull
+
+hull, 20261218T1847Z: its hosts connect over ssh and over fuzznet (the holder's word, its task
+hull/19), by messages -- one hull wire message a fuzznet message, a fuzznet-linked end at each
+machine joining them to that user's hull core. It asked for a product. Products are fuzznet's
+to assign as a consumer needs one (sec 813): `FZN_PRODUCT_HULL` is 7, under `FZN_SERVICE_NODE`
+as every product is. As with the other consumers' products (sec 1437), what fuzznetd checks
+is composed under `FZN_PRODUCT_HOST` whatever a program says, so this names hull's records and
+streams; it gives hull nothing the host's pairing does not.
