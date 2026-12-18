@@ -70,6 +70,11 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_until->addItem(tr("for a week"), 7 * 86400);
 	m_until->addItem(tr("for a month"), 30 * 86400);
 	m_let = new QPushButton(tr("Let in"), this);
+	m_group = new QLineEdit(this);
+	m_group->setPlaceholderText(tr("or a group to put them in"));
+	m_group->setAccessibleName(tr("The group to put them in"));
+	m_group->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
+	m_put = new QPushButton(tr("Put in group"), this);
 	m_given = fzn_plain_label(this);
 	m_given->setWordWrap(true);
 	m_given->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -97,6 +102,10 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addLayout(one);
 	col->addLayout(two);
 	col->addWidget(m_let, 0, Qt::AlignLeft);
+	auto *three = new QHBoxLayout;
+	three->addWidget(m_group, 1);
+	three->addWidget(m_put);
+	col->addLayout(three);
 	col->addWidget(m_given);
 	col->addWidget(m_copy, 0, Qt::AlignLeft);
 	col->addWidget(m_status);
@@ -111,6 +120,10 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			m_who->clear();
 	};
 	connect(m_let, &QPushButton::clicked, let);
+	connect(m_put, &QPushButton::clicked, [this]() {
+		if (put_in_group(m_who->text(), m_group->text()))
+			m_group->clear();
+	});
 	connect(m_level, QOverload<int>::of(&QComboBox::currentIndexChanged),
 	        [this](int i) { m_let->setText(i == 3 ? tr("Take away") : tr("Let in")); });
 	connect(m_from, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)start_from(m_from->itemData(i).toInt()); });
@@ -138,6 +151,11 @@ void fzn_rules_view::offer(const QStringList &subjects, const QString &label)
 	m_what->addItems({ label, tr("everything") });
 }
 
+static void member_kept(void *ctx, const fzn_rpc_visit_member_t *m)
+{
+	static_cast<std::vector<fzn_rpc_visit_member_t> *>(ctx)->push_back(*m);
+}
+
 static void rule_kept(void *ctx, const fzn_rpc_visit_rule_t *r)
 {
 	static_cast<std::vector<fzn_rpc_visit_rule_t> *>(ctx)->push_back(*r);
@@ -146,6 +164,7 @@ static void rule_kept(void *ctx, const fzn_rpc_visit_rule_t *r)
 bool fzn_rules_view::refresh()
 {
 	std::vector<fzn_rpc_visit_rule_t> rules;
+	std::vector<fzn_rpc_visit_member_t> members;
 	std::vector<fzn_rpc_machine_t> machines(MACHINES_MAX);
 	fzn_gui_siblings siblings;
 	fzn_rpc_peer_list_resp_t contacts;
@@ -250,12 +269,45 @@ bool fzn_rules_view::refresh()
 
 			item->setData(ROLE_ID, QString::fromLatin1(r.id));
 		}
+		/* WHO IS IN EACH GROUP, sec 1892, after the rules: from a node that has groups. */
+		if (fzn_rpc_visit_members(&m_rpc->c, member_kept, &members) == FZN_RPC_OK)
+			for (const fzn_rpc_visit_member_t &m : members) {
+				const QString p = QString::fromUtf8(m.who);
+				const QString who = p == m_self                               ? tr("You")
+				                    : m_names.contains(p)                     ? m_names.value(p)
+				                    : p.startsWith(QLatin1String("machine:")) ? tr("The machine %1").arg(machine_called(p.mid(8)))
+				                    : p.startsWith(QLatin1String("login:"))   ? p.mid(6)
+				                    : p.startsWith(QLatin1String("fuzznet:")) ? tr("somebody by the key %1").arg(p.mid(8, 8))
+				                                                              : p;
+				auto *item = new QListWidgetItem(tr("%1 is in the group %2").arg(who, QString::fromUtf8(m.group)), m_rules);
+
+				item->setData(ROLE_ID, QStringLiteral("m:") + QString::fromLatin1(m.id));
+			}
 	}
 	m_rules->updateGeometry();
-	m_rules->setVisible(!rules.empty());
-	m_end->setVisible(!rules.empty());
+	m_rules->setVisible(m_rules->count() > 0);
+	m_end->setVisible(m_rules->count() > 0);
 	m_end->setEnabled(m_rules->currentRow() >= 0);
-	m_none->setVisible(rules.empty());
+	m_none->setVisible(!m_rules->count());
+	return true;
+}
+
+bool fzn_rules_view::put_in_group(const QString &name, const QString &group)
+{
+	const QString who = name.trimmed(), g = group.trimmed();
+	QString principal = m_names.key(who);
+	char id[9];
+
+	if (who.isEmpty() || g.isEmpty()) {
+		m_status->setText(tr("Say who, and the group to put them in."));
+		return false;
+	}
+	if (principal.isEmpty())
+		principal = who.contains(QLatin1Char(':')) ? who : QStringLiteral("login:") + who;
+	if (fzn_rpc_visit_member_add(&m_rpc->c, g.toUtf8().constData(), principal.toUtf8().constData(), id) != FZN_RPC_OK)
+		return fail();
+	(void)refresh();
+	m_status->setText(tr("%1 is in the group %2 now, on every machine.").arg(who, g));
 	return true;
 }
 
@@ -365,6 +417,8 @@ bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 se
 		m_status->setText(tr("Not let in: %1").arg(failed));
 	else if (level == FZN_RPC_RULE_NOTHING)
 		m_status->setText(tr("%1 may not touch it now, whatever else says they may.").arg(who));
+	else if (principal.startsWith(QLatin1String("group:")))
+		m_status->setText(tr("Everyone in %1 may do it now.").arg(principal.mid(6)));
 	else if (principal.startsWith(QLatin1String("machine:")))
 		m_status->setText(tr("%1 may do it now.").arg(principal == QLatin1String("machine:all") ? tr("Every machine")
 		                                                                                     : tr("The machine %1").arg(machine_called(principal.mid(8)))));
@@ -381,9 +435,16 @@ bool fzn_rules_view::end(int row)
 
 	if (!item)
 		return false;
-	const QString line = item->text();
+	const QString line = item->text(), id = item->data(ROLE_ID).toString();
 
-	if (fzn_rpc_visit_rule_remove(&m_rpc->c, item->data(ROLE_ID).toString().toLatin1().constData()) != FZN_RPC_OK)
+	if (id.startsWith(QLatin1String("m:"))) {
+		if (fzn_rpc_visit_member_remove(&m_rpc->c, id.mid(2).toLatin1().constData()) != FZN_RPC_OK)
+			return fail();
+		(void)refresh();
+		m_status->setText(tr("Out of the group, on every machine: %1.").arg(line));
+		return true;
+	}
+	if (fzn_rpc_visit_rule_remove(&m_rpc->c, id.toLatin1().constData()) != FZN_RPC_OK)
 		return fail();
 	(void)refresh();
 	m_status->setText(tr("Ended, on every machine: %1. Their login stays.").arg(line));

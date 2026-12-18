@@ -94148,8 +94148,14 @@ bundle, as in UNIX. A rule may now be for `group:NAME`, and holds for each of it
 *Rejected:* a group as one setting listing its members, which holds three keys; and groups
 inside groups.
 
-**Left:** a group's members in the window (its rules show as *Everyone in admins*); a group
-named by another estate.
+**In the window**: each member a line beneath the rules, *cara is in the group admins*, ended
+by the same button; *Put in group* beside the name puts one in.
+
+**FOUND the same day:** a rule for a group, made from the window or `rule-add`, also made a
+login named `group:admins` with a password, as one for a person does. A rule for a group, like
+one for a machine or one that takes away, now makes no login.
+
+**Left:** a group named by another estate.
 
 **Tests:** `rule_test`, `rules_view_test`, `tool/live_rules.py` case i. Sabotage: three entries.
 

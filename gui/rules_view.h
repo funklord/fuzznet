@@ -51,6 +51,9 @@ public:
 	/* WHERE THE RULES START FROM, sec 1888: FZN_RPC_RULE_FROM_*. To start from nothing, this
 	 * person is given everything first where nothing gives it them. */
 	bool start_from(int from);
+	/* ONE MORE IN A GROUP, sec 1892, by a contact's name or a name to log in by, or a
+	 * principal as a rule names one; `end` of its row takes them out. */
+	bool put_in_group(const QString &who, const QString &group);
 	int from() const;
 	bool end(int row);
 	QString given() const;
@@ -66,9 +69,9 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	QListWidget *m_rules;
 	QPushButton *m_end;
-	QLineEdit *m_who;
+	QLineEdit *m_who, *m_group;
 	QComboBox *m_from, *m_level, *m_what, *m_where, *m_until;
-	QPushButton *m_let, *m_copy;
+	QPushButton *m_let, *m_copy, *m_put;
 	QLabel *m_none, *m_given, *m_status;
 	bool m_known = false;
 	QStringList m_subjects;

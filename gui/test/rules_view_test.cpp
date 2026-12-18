@@ -30,7 +30,7 @@ static const char ADA_CARD[] =
         "FZC1:AGKABOAB5RTAQKIVKUKS5DNW2F3EPQ3CRYRAE62BBN4G27PMAGNMWCD3ZG6ADBHMMYECSFKVCUXI3NWROZD4GYUOEIBHWQILPBWX33ABTLFQQ66JXRMNXJL334Q7JRLBB7LHXQTYC3G2RVJ2HDHUP4DM4M6WIPHY2L7HIAAAAAAGWCEPJGQ6YTQCYILIFBWOA66"
         "DZFW5THTYQUVRSTO7LZTLYD4E5NPNVOETSPKNOLOFWNBX2TZYA6ZPAYDWSPPXZQGF2EMLSQ6WIL5WXRHFN3AOBEYTENZOGAXDALRRUYIAAAADMFSGCAAAAAAAAAAAAACHWM4M336JJFCEDWS3PT4PN2YOAIX2T7L6CQAABMHQCITSLJ2T3APVPAVFMCHC2U4VQRUXGL5LCAZLPEUGQI7XZK2B26L7GP64DBYF";
 
-static QStringList held, added;
+static QStringList held, added, members;
 static QByteArray contact;
 static QByteArray logins;
 static bool old, refused;
@@ -46,6 +46,20 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "unsupported\n");
 	if (l == "list rule 0")
 		return (size_t)snprintf(reply, cap, "ok 0 %d 0%s%s\n", (int)held.size(), held.isEmpty() ? "" : " ", held.join(' ').toUtf8().constData());
+	if (l.startsWith("add rule member ")) {
+		members << QString::fromUtf8(l.mid(16));
+		return (size_t)snprintf(reply, cap, "ok 0000abcd\n");
+	}
+	if (l == "list rule member 0") {
+		QStringList rows;
+		for (const QString &m : std::as_const(members))
+			rows << "0000abcd," + m.section(' ', 0, 0) + "," + m.section(' ', 1);
+		return (size_t)snprintf(reply, cap, "ok 0 %d 0%s%s\n", (int)rows.size(), rows.isEmpty() ? "" : " ", rows.join(' ').toUtf8().constData());
+	}
+	if (l == "remove rule member 0000abcd") {
+		members.clear();
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (l.startsWith("add rule ")) {
 		if (refused)
 			return (size_t)snprintf(reply, cap, "denied only one in charge may say so\n");
@@ -153,8 +167,16 @@ int main(int argc, char **argv)
 	CHECK(v.let_in("machine:all", 0) && v.rules().contains("Every machine may not touch everything on every machine")
 	              && v.let_in("machine:" M2, 3) && v.rules().contains("The machine nas may manage everything on every machine")
 	              && v.status() == "The machine nas may do it now."
-	              && v.let_in("group:admins", 3) && v.rules().contains("Everyone in admins may manage everything on every machine"),
+	              && v.let_in("group:admins", 3) && v.rules().contains("Everyone in admins may manage everything on every machine")
+	              && v.given().isEmpty() && v.status() == "Everyone in admins may do it now.",
 	      "a machine as who is not said by its name");
+	/* GROUPS' MEMBERS, sec 1892: put in by a contact's name, shown by it, taken out. */
+	CHECK(v.put_in_group("cara", "admins") && members.size() == 1 && members[0] == "admins fuzznet:" CARA
+	              && v.rules().contains("cara is in the group admins") && v.status().contains("in the group admins now"),
+	      "a contact was not put in a group by their name");
+	CHECK(v.end((int)v.rules().indexOf("cara is in the group admins")) && members.isEmpty() && v.status().startsWith("Out of the group"),
+	      "a member was not taken out");
+	CHECK(!v.put_in_group("cara", " ") && v.status().startsWith("Say who"), "a member of no group was asked for");
 	fzn_test_shot(&v, "rules_view_from");
 	CHECK(v.start_from(1) && from == "allow" && v.from() == 1 && v.status().startsWith("Everything is allowed"), "starting from everything");
 	const int before = (int)added.size();

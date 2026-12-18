@@ -9756,8 +9756,8 @@ SABOTAGES = [
 	(
 		"rules-view-contact-by-name",
 		"gui/rules_view.cpp",
-		"\tif (principal.isEmpty())\n",
-		"\tif (!principal.isEmpty() || principal.isEmpty())\n",
+		"\tif (principal.isEmpty())\n\t\tprincipal = who.contains(QLatin1Char(':')) ? who : QStringLiteral(\"login:\") + who;\n\tmemset(&r, 0, sizeof r);\n",
+		"\tif (!principal.isEmpty() || principal.isEmpty())\n\t\tprincipal = who.contains(QLatin1Char(':')) ? who : QStringLiteral(\"login:\") + who;\n\tmemset(&r, 0, sizeof r);\n",
 		"a contact let in is a stranger with their name and a password; rules_view_test -- sec 1872",
 	),
 	(

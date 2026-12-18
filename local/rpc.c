@@ -15353,8 +15353,9 @@ int fzn_rpc_visit_rule_everywhere(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, c
 	memset(told, 0, sizeof *told);
 	told->password_state = FZN_RPC_PASSWORD_KEPT;
 	snprintf(told->audience, sizeof told->audience, "config");
-	/* A RULE THAT TAKES AWAY, or one for a machine, wants no login (sec 1888). */
-	if (r->level == FZN_RPC_RULE_NOTHING || !strncmp(r->who, "machine:", 8)) return fzn_rpc_visit_rule_add(c, r, id);
+	/* A RULE THAT TAKES AWAY, or one for a machine or a group, wants no login (secs 1888, 1892). */
+	if (r->level == FZN_RPC_RULE_NOTHING || !strncmp(r->who, "machine:", 8) || !strncmp(r->who, "group:", 6))
+		return fzn_rpc_visit_rule_add(c, r, id);
 	if ((rc = login_there(c, told->audience, r->who, &there)) != FZN_RPC_OK
 	    || (!there && (rc = fzn_rpc_login_set(c, told->audience, r->who, "")) != FZN_RPC_OK)
 	    || (rc = login_password_had(c, r->who, told)) != FZN_RPC_OK)
