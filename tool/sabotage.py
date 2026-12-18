@@ -9245,8 +9245,8 @@ SABOTAGES = [
 	(
 		"call-asked-twice",
 		"node/daemon.c",
-		"status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims",
-		"status == FZND_CALL_SILENT && call_claim[0]",
+		"else if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims) {",
+		"else if (status == FZND_CALL_SILENT && call_claim[0]) {",
 		"a call of a device switched off takes longer than its caller waits; live_regained only -- sec 1848",
 	),
 	(
@@ -21317,6 +21317,13 @@ SABOTAGES = [
 		"\t\t\t\t\t\tfzn_socket_close(lfd, sock_path);\n\t\t\t\t\t\tlfd = -1;\n\t\t\t\t\t\trejoin_due = 1;\n",
 		"\t\t\t\t\t\trejoin_due = 1;\n",
 		"the program handed the face cannot listen where it is to, and ends; live_face_carries only -- sec 1886",
+	),
+	(
+		"call-cold-asked-twice",
+		"node/daemon.c",
+		"\tif (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims && !answered_lately(&loop_pulls[i]))\n",
+		"\tif (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims && 0)\n",
+		"a fresh host's first call to one gone holds its client 6 s, past what netcfgd waits; live_call_cold only -- sec 1890",
 	),
 	(
 		"state-dir-backup-mode-0700",

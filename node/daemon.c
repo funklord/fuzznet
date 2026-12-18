@@ -32307,7 +32307,14 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 	 * every call was before (sec 1824). Not one that has answered a claim: it
 	 * is gone, and the second 3 s made every call of it longer than a client
 	 * waits (sec 1848). */
-	if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims) {
+	/* AND ONLY ONE HEARD FROM LATELY, sec 1890: a host no round has heard since this one
+	 * started is as likely gone as before the claim, and the second 3 s held a fresh
+	 * host's first call past what its client waited (netcfgd, 20261218T0215Z). */
+	if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims && !answered_lately(&loop_pulls[i]))
+		say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x did not answer a call, and no round has heard it yet: not asked "
+		    "again without the claim", loop_pulls[i].pairing.node[0], loop_pulls[i].pairing.node[1],
+		    loop_pulls[i].pairing.node[2], loop_pulls[i].pairing.node[3]);
+	else if (status == FZND_CALL_SILENT && call_claim[0] && !call_memory[m].claims) {
 		char kept[sizeof(call_claim)];
 
 		memcpy(kept, call_claim, sizeof(kept));

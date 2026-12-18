@@ -94061,3 +94061,25 @@ asking says which row it lacks, by slot and subject, where it said only how many
 
 **Tests:** `tool/live_apart.py`, whose N2 is now a root of its own before it joins, as
 fuzzypickles' are. Sabotage: one entry.
+
+## 1890. A fresh host's first call is not held twice, 2026-12-18 {#call-cold-once}
+
+Status:  settled 2026-12-18
+Decides: call-cold-once
+
+netcfgd, 20261218T0215Z: since its 0.91, `ncfg status --at` a machine, from a laptop with no
+user host running, failed: ncfg starts the host and waits 8 s, and the host's first `rrpc
+status` held the loop 6002 ms. A call carries its caller's claim (sec 1824); a host that has
+never answered one is asked again without it, for a host from before the claim (sec 1848) --
+another 3 s. A host just started has heard from nobody, so a host gone cost every first call
+6 s and a start.
+
+Now the second asking is only of a host a round has heard from lately: one not heard yet is as
+likely gone as before the claim, and is said not to answer after one 3 s wait. A host from
+before the claim, not yet heard, is asked without it once a round hears it.
+
+*Decided here*, as netcfgd asked which of us changes: the node, as any client starting a host
+meets the same 6 s. That the hosts at the two addresses did not answer at all is the machines'
+own (diskcfgd serves the node there), and is told netcfgd and diskcfgd.
+
+**Tests:** `tool/live_call_cold.py`: 3.0 s here, no answer within 5 s before. Sabotage: one entry.
