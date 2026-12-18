@@ -7,6 +7,9 @@
        `ssh -J jump hostb fuzznet-bridge ...`; A told by its own net/via/ that B is there
        asks B there, and is answered over it
     c  the bridge gone, A's calls to B are not answered: they went that way and no other
+    d  sec 1893: A told by its own net/ssh/ to reach B over ssh runs the bridge itself, ssh
+       here a script that runs the far command as it is, and reaches B by it
+    e  that setting removed, A ends the bridge
 
 BOUNDED FROM INSIDE: one deadline; each daemon and the bridge gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -25,7 +28,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 200.0
+live_trim.DEADLINE = time.monotonic() + 280.0
 WHO = ("a", "b")
 
 
@@ -108,6 +111,37 @@ def main(argv):
 			if said("a", "remove setting host net/via/" + b[:32]) != "ok":
 				raise failed("c: the setting would not be removed")
 			print("livecheck: c: the bridge gone, B is not reached: it was the way")
+
+			# d: THE NODE RUNS IT. ssh a script that runs what it is asked to run, here.
+			fake = os.path.join(scratch, "bin")
+			os.mkdir(fake)
+			with open(os.path.join(fake, "ssh"), "w") as f:
+				f.write("#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != fuzznet-bridge ]; do shift; done\n"
+				        "shift\nexec %s \"$@\"\n" % bridge)
+			os.chmod(os.path.join(fake, "ssh"), 0o755)
+			started.pop("a").stop()
+			os.environ["PATH"] = fake + ":" + os.environ["PATH"]
+			os.environ["FZN_MACHINE_ID"] = "via-a"
+			started["a"] = daemon(run, "a-ssh", dirs["a"], socks["a"], extra=["--udp-port=" + port["a"]])
+			said("b", "set setting host net/address 127.0.0.1 " + port["b"])
+			until("d: A never learned where B is", lambda: said("a", "get setting host=" + b + " net/address").endswith(port["b"]), 90.0)
+			if said("a", "set setting host net/ssh/%s - hostb" % b[:32]) != "ok":
+				raise failed("d: A would not be told to reach B over ssh")
+			until("d: A never ran the bridge itself", lambda: "over ssh to hostb" in started["a"].log(), 90.0)
+			local = started["a"].log().split("listening on 127.0.0.1:")[1].split(",")[0]
+
+			def over_ssh():
+				for row in said("a", "list leg").split(" "):
+					f = row.split(",")
+					if f[0] == "127.0.0.1:" + local and len(f) > 6 and int(f[6]) > 0:
+						return True
+				return False
+
+			until("d: A does not reach B by the bridge it runs", lambda: reaches() and over_ssh(), 90.0)
+			print("livecheck: d: A, told by net/ssh/, runs the bridge and reaches B by it")
+			said("a", "remove setting host net/ssh/" + b[:32])
+			until("e: the bridge outlived its setting", lambda: "its setting is gone" in started["a"].log(), 90.0)
+			print("livecheck: e: the setting gone, so is the bridge")
 			print("livecheck: a host reached over a stream: passed")
 			return 0
 		finally:

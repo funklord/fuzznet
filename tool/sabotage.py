@@ -21349,8 +21349,8 @@ SABOTAGES = [
 	(
 		"via-ignored",
 		"node/daemon.c",
-		"\t\t\tvia = fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port);\n",
-		"\t\t\tvia = 0;\n",
+		"\t\t\t      || fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port);\n",
+		"\t\t\t      || 0;\n",
 		"a host told to reach another another way goes by what that one says; live_via only -- sec 1891",
 	),
 	(
@@ -21359,6 +21359,20 @@ SABOTAGES = [
 		"\t\t\t\tif (whole && (!listen_at || heard))\n",
 		"\t\t\t\tif (whole && !listen_at)\n",
 		"a listening bridge carries a node's frames out and none back; live_via only -- sec 1891",
+	),
+	(
+		"ssh-bridge-outlives-setting",
+		"node/daemon.c",
+		"\t\t\t\tssh_stop(&ssh_ways[i], \"its setting is gone\");\n",
+		"\t\t\t\t(void)0;\n",
+		"a bridge over ssh goes on with the user's keys after it was taken away; live_via only -- sec 1893",
+	),
+	(
+		"ssh-way-not-taken",
+		"node/daemon.c",
+		"\t\t\tvia = ssh_via(hosts[i], sibling_hosts[built], &port)\n\t\t\t      || fzn_node_settings_via(",
+		"\t\t\tvia = 0\n\t\t\t      || fzn_node_settings_via(",
+		"a host told to reach another over ssh never does; live_via only -- sec 1893",
 	),
 	(
 		"state-dir-backup-mode-0700",

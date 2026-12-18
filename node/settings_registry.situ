@@ -132,6 +132,8 @@ registry node {
 		"where this host is reached, HOST PORT, an admin's to correct";
 	"net/via/" : address [max_size = 253, scope = host]
 		"where this host reaches another, HOST PORT, over what that one says: net/via/ and the first 16 bytes of its key in hex. A local bridge, as fuzznet-bridge --listen carrying it over ssh";
+	"net/ssh/" : text [min_size = 3, max_size = 256, scope = host]
+		"reach another host over ssh by a bridge this one runs, JUMP HOST, JUMP - for none: net/ssh/ and the first 16 bytes of its key in hex. Followed only as this host's own word, as it uses this user's ssh keys";
 	"media/acoustid" : text [min_size = 1, max_size = 64, scope = estate]
 		"the AcoustID client key registered to this user; set, a host hearing a tune asks AcoustID which recording it is, sending its fingerprint and length and nothing else";
 	"library/keep" : text [min_size = 3, max_size = 32, scope = host]

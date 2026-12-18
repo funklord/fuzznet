@@ -1910,6 +1910,8 @@ static void caller_sent(void *ctx, const fzn_caller_t *caller, uint32_t msg,
 /* A HOST OF ANOTHER GENERATION, sec 1759: kept for `list version`, said once
  * when first heard of. */
 static void hex_of(const uint8_t *bytes, size_t len, char *out);
+/* A HOST REACHED OVER SSH BY A BRIDGE THIS NODE RUNS, sec 1893. */
+static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port);
 
 static void age_noted(const uint8_t host[FZN_PUBKEY_LEN], uint8_t speaks)
 {
@@ -9875,7 +9877,8 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			 * round only by being copied into the introductions, when an
 			 * introduction fell due. */
 			/* A WAY THIS HOST WAS TOLD, sec 1891, before all of them: a person said so. */
-			via = fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port);
+			via = ssh_via(hosts[i], sibling_hosts[built], &port)
+			      || fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port);
 			{
 				fzn_udp_addr_t heard_at;
 				fzn_reach_pair_t way;
@@ -39340,6 +39343,231 @@ static int follow_step(follow_t *f, const short ev[2])
 	return f->eof[0] && f->eof[1] && !f->len[0] && !f->len[1] ? -1 : 0;
 }
 
+/* ---- a host reached over ssh, by a bridge this node runs, sec 1893 ---------------
+ *
+ * `net/ssh/` and the first 16 bytes of a host's key, a setting of this host's own:
+ * `JUMP HOST`, JUMP `-` for none. Where it stands, and this host wrote it itself, a round
+ * that would reach that host starts
+ *
+ *     fuzznet-bridge --unit=1200 --listen=127.0.0.1:LOCAL -- ssh -o BatchMode=yes -J JUMP HOST \
+ *         fuzznet-bridge --unit=1200 --udp=127.0.0.1:PORT
+ *
+ * PORT the host's own net/address's, and reaches it at LOCAL. Only this host's own word,
+ * as it is this user's ssh keys that are used: an admin's setting of it is not followed.
+ * The words are letters, digits and `.@_:-`, none starting with `-`, so that nothing in
+ * them is an option to ssh. Ended when the setting goes, and with the node. */
+#define SSH_PREFIX "net/ssh/"
+#define SSH_WAYS_MAX 64u
+static struct ssh_way {
+	uint8_t prefix[FZN_NODE_SETTINGS_VIA_BYTES];
+	pid_t pid;
+	uint16_t local;
+	uint64_t began_ms, seen_ms;
+} ssh_ways[SSH_WAYS_MAX];
+static size_t n_ssh_ways;
+
+static int ssh_word_ok(const char *w, size_t n)
+{
+	size_t i;
+
+	if (!n || n > 120u || w[0] == '-')
+		return n == 1u && w[0] == '-';
+	for (i = 0; i < n; i++)
+		if (!((w[i] >= 'a' && w[i] <= 'z') || (w[i] >= 'A' && w[i] <= 'Z') || (w[i] >= '0' && w[i] <= '9') || w[i] == '.'
+		      || w[i] == '@' || w[i] == '_' || w[i] == ':' || w[i] == '-'))
+			return 0;
+	return 1;
+}
+
+/* THIS HOST'S OWN `net/ssh/` FOR `host`: 1 with JUMP and HOST in `jump` and `far`. */
+static int ssh_said(const uint8_t host[FZN_PUBKEY_LEN], char jump[128], char far[128])
+{
+	char key[sizeof(SSH_PREFIX) + 2u * FZN_NODE_SETTINGS_VIA_BYTES], value[FZN_SETTING_VALUE_MAX + 1u];
+	uint8_t setter[FZN_PUBKEY_LEN];
+	fzn_setting_rank_t rank;
+	uint64_t version = 0;
+	size_t len = 0;
+	char *space;
+
+	if (!routing_self || !contact_id)
+		return 0;
+	memcpy(key, SSH_PREFIX, sizeof(SSH_PREFIX) - 1u);
+	hex_of(host, FZN_NODE_SETTINGS_VIA_BYTES, key + sizeof(SSH_PREFIX) - 1u);
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, routing_self, (const uint8_t *)key, sizeof(key) - 1u,
+	                           (uint8_t *)value, &len, &rank)
+	    || !fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_HOST, routing_self, (const uint8_t *)key, sizeof(key) - 1u,
+	                                      &version, setter))
+		return 0;
+	value[len] = '\0';
+	if (memcmp(setter, contact_id->pubkey, FZN_PUBKEY_LEN) != 0) {
+		say(FZN_ENTRY_WARNING, "node/ssh", "%s was set by %02x%02x%02x%02x and not by this host: not followed, as it would use "
+		    "this user's ssh keys", key, setter[0], setter[1], setter[2], setter[3]);
+		return 0;
+	}
+	if (!(space = strchr(value, ' ')) || !ssh_word_ok(value, (size_t)(space - value)) || !ssh_word_ok(space + 1, strlen(space + 1))
+	    || !strcmp(space + 1, "-") || (size_t)(space - value) >= 128u || strlen(space + 1) >= 128u) {
+		say(FZN_ENTRY_WARNING, "node/ssh", "%s is not JUMP HOST of letters, digits and .@_:-: not followed", key);
+		return 0;
+	}
+	*space = '\0';
+	(void)snprintf(jump, 128u, "%.127s", value);
+	(void)snprintf(far, 128u, "%.127s", space + 1);
+	return 1;
+}
+
+/* THE BRIDGE: beside this program, else on the PATH. */
+static void ssh_bridge_path(char out[4200])
+{
+	char self[4096];
+	ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1u);
+	char *slash;
+
+	(void)snprintf(out, 4200u, "fuzznet-bridge");
+	if (n <= 0)
+		return;
+	self[n] = '\0';
+	if ((slash = strrchr(self, '/')) != NULL) {
+		*slash = '\0';
+		(void)snprintf(out, 4200u, "%s/fuzznet-bridge", self);
+		if (access(out, X_OK) != 0)
+			(void)snprintf(out, 4200u, "fuzznet-bridge");
+	}
+}
+
+static void ssh_stop(struct ssh_way *w, const char *why)
+{
+	if (w->pid > 0) {
+		(void)kill(w->pid, SIGTERM);
+		(void)waitpid(w->pid, NULL, 0);
+		say(FZN_ENTRY_NOTE, "node/ssh", "the ssh bridge to %02x%02x%02x%02x, pid %ld, ended: %s", w->prefix[0], w->prefix[1],
+		    w->prefix[2], w->prefix[3], (long)w->pid, why);
+	}
+	w->pid = 0;
+}
+
+static void ssh_stop_all(void)
+{
+	size_t i;
+
+	for (i = 0; i < n_ssh_ways; i++)
+		ssh_stop(&ssh_ways[i], "the node stops");
+}
+
+static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port)
+{
+	static int at_exit;
+	char jump[128], far[128], bridge[4200], listen[32], udp[48], there[FZN_NODE_SETTINGS_HOST_MAX + 1u], value[FZN_SETTING_VALUE_MAX];
+	struct ssh_way *w = NULL;
+	fzn_setting_rank_t rank;
+	uint16_t far_port = 0;
+	size_t i, len = 0;
+	int fd = -1, st;
+	pid_t pid;
+
+	if (!ssh_said(host, jump, far)) {
+		/* NO LONGER SAID: its bridge goes. */
+		for (i = 0; i < n_ssh_ways; i++)
+			if (!memcmp(ssh_ways[i].prefix, host, FZN_NODE_SETTINGS_VIA_BYTES) && ssh_ways[i].pid > 0)
+				ssh_stop(&ssh_ways[i], "its setting is gone");
+		return 0;
+	}
+	for (i = 0; i < n_ssh_ways; i++)
+		if (!memcmp(ssh_ways[i].prefix, host, FZN_NODE_SETTINGS_VIA_BYTES))
+			w = &ssh_ways[i];
+	if (!w) {
+		if (n_ssh_ways == SSH_WAYS_MAX)
+			return 0;
+		w = &ssh_ways[n_ssh_ways++];
+		memset(w, 0, sizeof(*w));
+		memcpy(w->prefix, host, FZN_NODE_SETTINGS_VIA_BYTES);
+	}
+	w->seen_ms = mono_ms();
+	if (w->pid > 0 && waitpid(w->pid, &st, WNOHANG) != 0) {
+		say(FZN_ENTRY_WARNING, "node/ssh", "the ssh bridge to %02x%02x%02x%02x ended by itself; started again", host[0], host[1],
+		    host[2], host[3]);
+		w->pid = 0;
+	}
+	/* NOT MORE THAN ONE START IN TEN SECONDS: an ssh that cannot log in ends at once. */
+	if (w->pid <= 0 && (!w->began_ms || mono_ms() - w->began_ms >= 10000u)) {
+		struct sockaddr_in a;
+		socklen_t al = sizeof(a);
+
+		/* WHERE THE HOST SAYS IT IS, its port at the far end: never the way this host was told. */
+		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)FZN_NODE_SETTINGS_ADDRESS_KEY,
+		                           sizeof(FZN_NODE_SETTINGS_ADDRESS_KEY) - 1u, (uint8_t *)value, &len, &rank)
+		    || !fzn_schema_address((const uint8_t *)value, len, there, sizeof(there), &far_port))
+			return 0;
+		memset(&a, 0, sizeof(a));
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		if ((fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) < 0 || bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0
+		    || getsockname(fd, (struct sockaddr *)&a, &al) != 0) {
+			if (fd >= 0)
+				(void)close(fd);
+			return 0;
+		}
+		(void)close(fd);
+		w->local = ntohs(a.sin_port);
+		w->began_ms = mono_ms();
+		ssh_bridge_path(bridge);
+		(void)snprintf(listen, sizeof(listen), "--listen=127.0.0.1:%u", (unsigned)w->local);
+		(void)snprintf(udp, sizeof(udp), "--udp=127.0.0.1:%u", (unsigned)far_port);
+		if ((pid = fork()) == 0) {
+			char *argv[16];
+			int k = 0;
+
+			argv[k++] = bridge;
+			argv[k++] = (char *)"--unit=1200";
+			argv[k++] = listen;
+			argv[k++] = (char *)"--";
+			argv[k++] = (char *)"ssh";
+			argv[k++] = (char *)"-o";
+			argv[k++] = (char *)"BatchMode=yes";
+			if (strcmp(jump, "-") != 0) {
+				argv[k++] = (char *)"-J";
+				argv[k++] = jump;
+			}
+			argv[k++] = far;
+			argv[k++] = (char *)"fuzznet-bridge";
+			argv[k++] = (char *)"--unit=1200";
+			argv[k++] = udp;
+			argv[k] = NULL;
+			(void)setpgid(0, 0);
+			execvp(argv[0], argv);
+			_exit(127);
+		}
+		if (pid < 0) {
+			say(FZN_ENTRY_ERROR, "node/ssh", "no ssh bridge to %02x%02x%02x%02x could be started", host[0], host[1], host[2], host[3]);
+			return 0;
+		}
+		w->pid = pid;
+		if (!at_exit && atexit(ssh_stop_all) == 0)
+			at_exit = 1;
+		say(FZN_ENTRY_NOTE, "node/ssh", "reaching %02x%02x%02x%02x over ssh to %s%s%s, by a bridge listening on 127.0.0.1:%u, pid %ld",
+		    host[0], host[1], host[2], host[3], far, strcmp(jump, "-") ? " through " : "", strcmp(jump, "-") ? jump : "",
+		    (unsigned)w->local, (long)pid);
+	}
+	if (w->pid <= 0)
+		return 0;
+	(void)snprintf(out, FZN_NODE_SETTINGS_HOST_MAX + 1u, "127.0.0.1");
+	*port = w->local;
+	return 1;
+}
+
+/* A BRIDGE WHOSE SETTING WENT, or that no round asked of in ten minutes, is ended. */
+static void ssh_tend(void)
+{
+	static uint64_t next_ms;
+	size_t i;
+
+	if (mono_ms() < next_ms)
+		return;
+	next_ms = mono_ms() + 5000u;
+	for (i = 0; i < n_ssh_ways; i++)
+		if (ssh_ways[i].pid > 0 && mono_ms() - ssh_ways[i].seen_ms > 600000u)
+			ssh_stop(&ssh_ways[i], "nothing asked of it in ten minutes");
+}
+
 /* A SOCKET GONE FROM UNDER THE NODE, sec 1887: elogind takes /run/user/UID away at a
  * user's last logout and makes it again, empty, at the next login, so the node served
  * the estate and its own user's programs found nothing to connect to (dirigent, on
@@ -42929,6 +43157,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				return 0;
 			}
 			socket_tend(&lfd, sock_path);
+			ssh_tend();
 			/* THE FACE HANDED TO ONE THAT CARRIES MORE, sec 1886, looked for every few
 			 * seconds: this one starts again, and follows it. */
 			if (face_dir && !rejoin_due) {

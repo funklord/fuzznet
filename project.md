@@ -94152,3 +94152,32 @@ inside groups.
 named by another estate.
 
 **Tests:** `rule_test`, `rules_view_test`, `tool/live_rules.py` case i. Sabotage: three entries.
+
+## 1893. The node runs the ssh bridge itself, 2026-12-18 {#ssh-bridge}
+
+Status:  settled 2026-12-18
+Decides: ssh-bridge
+
+Sec 1891's way needed a person to start a bridge by hand and keep it running. Now a setting of
+this host's own says it:
+
+    set setting host net/ssh/FIRST-32-HEX-OF-HOSTB me@jump hostb      (JUMP - for none)
+
+and a round that would reach that host starts `fuzznet-bridge --listen=127.0.0.1:LOCAL -- ssh
+-o BatchMode=yes -J me@jump hostb fuzznet-bridge --unit=1200 --udp=127.0.0.1:PORT`, PORT the
+host's own `net/address` port, and reaches it at LOCAL, before `net/via/` or any other way.
+
+- **Only this host's own word is followed.** It is this user's ssh keys that are used, so a
+  setting an admin wrote about this host is refused, and said so in the log.
+- **No shell, and no option in the words**: JUMP and HOST are letters, digits and `.@_:-`,
+  neither starting with `-`, so nothing in them reaches ssh as an option (`-oProxyCommand=`).
+- **BatchMode**: ssh never asks for a password where nobody is there to type one; one that
+  cannot log in ends, and is started again no oftener than every ten seconds.
+- **Ended** when its setting goes, when no round has asked of it in ten minutes, and with the
+  node. The far host needs `fuzznet-bridge` on its PATH.
+
+**Left:** a field for it beside a host in `hosts_view`; TCP on the far host (sec 1891).
+**Not tested:** an admin's setting refused, as no live test has a second device in charge.
+
+**Tests:** `tool/live_via.py` cases d and e, ssh a script that runs the far command as it is.
+Sabotage: two entries.
