@@ -9712,6 +9712,27 @@ SABOTAGES = [
 		"starting from nothing as a person does it is refused, or shuts them out; rules_view_test -- sec 1888",
 	),
 	(
+		"rule-group-holds-nobody",
+		"node/rule.c",
+		"\t           && in_group_now(in_group_ctx, rule->who + sizeof(FZN_RULE_GROUP_WHO) - 1u, who));\n",
+		"\t           && 0);\n",
+		"a rule for a group holds for none of its members; rule_test -- sec 1892",
+	),
+	(
+		"rule-group-keeps-nobody",
+		"node/rule.c",
+		"\t\tkept = members[i] && strncmp(members[i], FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) != 0\n",
+		"\t\tkept = 0 && members[i] && strncmp(members[i], FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) != 0\n",
+		"a person managing by a group cannot deny the rest; rule_test -- sec 1892",
+	),
+	(
+		"rule-member-out-unguarded",
+		"node/daemon.c",
+		"\t\tif (!rules_would_keep_less(NULL, NULL, rules_default(), key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u))\n",
+		"\t\tif (0)\n",
+		"the member that alone keeps a person managing is taken out; live_rules only -- sec 1892",
+	),
+	(
 		"rule-use-is-change",
 		"node/daemon.c",
 		"\tif (level == FZN_RULE_MANAGE\n",

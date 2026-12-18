@@ -106,6 +106,15 @@ static void rule_read(void *ctx, const fzn_rpc_visit_rule_t *r)
 		all->rows[all->n++] = *r;
 }
 
+static int members_seen;
+
+static void member_seen(void *ctx, const fzn_rpc_visit_member_t *m)
+{
+	(void)ctx;
+	members_seen += (!strcmp(m->id, "0123abcd") && !strcmp(m->group, "admins") && !strcmp(m->who, "login:al ice"))
+	                || (!strcmp(m->id, "89abcdef") && !strcmp(m->group, "servers") && !strcmp(m->who, "machine:0123456789abcdef"));
+}
+
 static void power_kept(void *ctx, const fzn_rpc_power_t *p)
 {
 	fzn_rpc_power_t *const all = ctx;
@@ -216,6 +225,20 @@ static void test_the_estates_rules(void)
 		CHECK(fzn_rpc_visit_rule_default_set(&c, FZN_RPC_RULE_FROM_DENY) == FZN_RPC_OK && strcmp(from.asked[4], "set rule default deny") == 0
 		              && fzn_rpc_visit_rule_default_set(&c, 5) != FZN_RPC_OK,
 		      "where the rules start was not set as asked");
+		{
+			/* GROUPS, sec 1892. */
+			struct script mem = { { "ok 0123abcd", "ok 0 2 0 0123abcd,admins,login:al%20ice 89abcdef,servers,machine:0123456789abcdef" },
+				               0, 2, 0, { { 0 } } };
+			char mid[9];
+
+			on(&c, &mem);
+			members_seen = 0;
+			CHECK(fzn_rpc_visit_member_add(&c, "admins", "login:al ice", mid) == FZN_RPC_OK && !strcmp(mid, "0123abcd")
+			              && !strcmp(mem.asked[0], "add rule member admins login:al%20ice")
+			              && fzn_rpc_visit_members(&c, member_seen, NULL) == FZN_RPC_OK && members_seen == 2,
+			      "a group's member was not made or read as it is");
+			CHECK(fzn_rpc_visit_member_add(&c, "two words", "login:a", mid) != FZN_RPC_OK, "a group of two words was asked for");
+		}
 	}
 	on(&c, &make);
 	CHECK(fzn_rpc_visit_rule_add(&c, &all.rows[1], id) == FZN_RPC_OK && strcmp(id, "89abcdef") == 0

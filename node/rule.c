@@ -117,6 +117,9 @@ const char *fzn_rule_read(const uint8_t *value, size_t len, fzn_rule_t *out)
 	colon = strchr(out->who, ':');
 	if (!colon || colon == out->who || !colon[1])
 		return "a rule is for one principal, as login:alice or fuzznet:KEY";
+	if (strncmp(out->who, FZN_RULE_GROUP_WHO, sizeof(FZN_RULE_GROUP_WHO) - 1u) == 0
+	    && !fzn_rule_group_name_ok(out->who + sizeof(FZN_RULE_GROUP_WHO) - 1u, strlen(out->who) - (sizeof(FZN_RULE_GROUP_WHO) - 1u)))
+		return "a group is named by 1 to 32 of a-z, 0-9 and -";
 	if (strncmp(out->who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) == 0 && strcmp(out->who, FZN_RULE_MACHINES_WHO) != 0) {
 		const char *const m = out->who + sizeof(FZN_RULE_MACHINE_WHO) - 1u;
 
@@ -161,11 +164,48 @@ int fzn_rule_here(const fzn_rule_t *rule, const char *machine, uint64_t now_s)
 	return rule->machine_count == 0u;
 }
 
-/* WHETHER A RULE IS FOR `who`: by name, or `machine:all` for any machine. */
+int fzn_rule_group_name_ok(const char *name, size_t len)
+{
+	size_t i;
+
+	for (i = 0; name && i < len && ((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') || name[i] == '-'); i++)
+		;
+	return name && len && len <= FZN_RULE_GROUP_MAX && i == len;
+}
+
+const char *fzn_rule_member_read(const uint8_t *value, size_t len, char group[FZN_RULE_GROUP_MAX + 1u],
+                                 char who[FZN_AUTH_PRINCIPAL_MAX + 1u])
+{
+	const uint8_t *space = value ? memchr(value, ' ', len) : NULL;
+	const char *colon;
+	size_t n, got = 0;
+
+	if (!space || !fzn_rule_group_name_ok((const char *)value, (size_t)(space - value)))
+		return "a member is GROUP WHO, the group by 1 to 32 of a-z, 0-9 and -";
+	n = (size_t)(space - value);
+	memcpy(group, value, n);
+	group[n] = '\0';
+	if (!fzn_unescape(space + 1, len - n - 1u, (uint8_t *)who, FZN_AUTH_PRINCIPAL_MAX, &got) || !got || memchr(who, '\0', got)
+	    || memchr(space + 1, ' ', len - n - 1u))
+		return "a member is one principal, as login:alice, fuzznet:KEY or machine:DIGITS";
+	who[got] = '\0';
+	colon = strchr(who, ':');
+	if (!colon || colon == who || !colon[1] || !strncmp(who, FZN_RULE_GROUP_WHO, sizeof(FZN_RULE_GROUP_WHO) - 1u))
+		return "a member is one principal, and not a group";
+	return NULL;
+}
+
+/* THE GROUPS' MEMBERS, while a decision is made: set by `fzn_rule_decide_in`. */
+static int (*in_group_now)(void *ctx, const char *group, const char *who);
+static void *in_group_ctx;
+
+/* WHETHER A RULE IS FOR `who`: by name, `machine:all` for any machine, or a group they are in. */
 static int rule_for(const fzn_rule_t *rule, const char *who)
 {
 	return strcmp(rule->who, who) == 0
-	       || (strcmp(rule->who, FZN_RULE_MACHINES_WHO) == 0 && strncmp(who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) == 0);
+	       || (strcmp(rule->who, FZN_RULE_MACHINES_WHO) == 0 && strncmp(who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) == 0)
+	       || (in_group_now && strncmp(rule->who, FZN_RULE_GROUP_WHO, sizeof(FZN_RULE_GROUP_WHO) - 1u) == 0
+	           && in_group_now(in_group_ctx, rule->who + sizeof(FZN_RULE_GROUP_WHO) - 1u, who));
 }
 
 fzn_rule_level_t fzn_rule_gives(const fzn_rule_t *rule, const char *who, const char *what)
@@ -184,6 +224,20 @@ int fzn_rule_denies(const fzn_rule_t *rule, const char *who, const char *what)
 int fzn_rule_default_read(const uint8_t *value, size_t len)
 {
 	return value && is(value, len, "allow") ? 1 : value && is(value, len, "deny") ? 0 : -1;
+}
+
+fzn_rule_level_t fzn_rule_decide_in(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
+                                    uint64_t now_s, const char *who, const char *what, size_t *which,
+                                    int (*in_group)(void *ctx, const char *group, const char *who), void *ctx)
+{
+	fzn_rule_level_t level;
+
+	in_group_now = in_group;
+	in_group_ctx = ctx;
+	level = fzn_rule_decide(rules, n, stride, allow, machine, now_s, who, what, which);
+	in_group_now = NULL;
+	in_group_ctx = NULL;
+	return level;
 }
 
 fzn_rule_level_t fzn_rule_decide(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
@@ -217,6 +271,25 @@ fzn_rule_level_t fzn_rule_decide(const fzn_rule_t *rules, size_t n, size_t strid
 /* SOMEBODY WHO STILL MANAGES EVERYTHING at a machine no rule names: one of those a rule for
  * all gives it, or, where everything is allowed, somebody no rule names. A person: a machine
  * kept is no way back in for anybody. */
+int fzn_rule_kept_in(const fzn_rule_t *rules, size_t n, size_t stride, int allow, uint64_t now_s,
+                     int (*in_group)(void *ctx, const char *group, const char *who), void *ctx, const char *const *members,
+                     size_t n_members)
+{
+	size_t i;
+	int kept = 0;
+
+	in_group_now = in_group;
+	in_group_ctx = ctx;
+	kept = fzn_rule_kept(rules, n, stride, allow, now_s);
+	/* AND ONE KEPT BY A GROUP: each member asked as themselves. */
+	for (i = 0; !kept && i < n_members; i++)
+		kept = members[i] && strncmp(members[i], FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) != 0
+		       && fzn_rule_decide(rules, n, stride, allow, NULL, now_s, members[i], "", NULL) == FZN_RULE_MANAGE;
+	in_group_now = NULL;
+	in_group_ctx = NULL;
+	return kept;
+}
+
 int fzn_rule_kept(const fzn_rule_t *rules, size_t n, size_t stride, int allow, uint64_t now_s)
 {
 	const fzn_rule_t *r;
@@ -228,6 +301,7 @@ int fzn_rule_kept(const fzn_rule_t *rules, size_t n, size_t stride, int allow, u
 		r = (const fzn_rule_t *)(const void *)((const char *)rules + i * stride);
 		if (!r->denies && r->level == FZN_RULE_MANAGE && !r->what[0]
 		    && strncmp(r->who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) != 0
+		    && strncmp(r->who, FZN_RULE_GROUP_WHO, sizeof(FZN_RULE_GROUP_WHO) - 1u) != 0
 		    && fzn_rule_decide(rules, n, stride, allow, NULL, now_s, r->who, "", NULL) == FZN_RULE_MANAGE)
 			return 1;
 	}

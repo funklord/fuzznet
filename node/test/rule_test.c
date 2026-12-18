@@ -20,6 +20,13 @@ static int checks, failures;
 #define ONE "0123456789abcdef"
 #define TWO "fedcba9876543210"
 
+static int in_admins(void *ctx, const char *group, const char *who)
+{
+	const char *const *in = ctx;
+
+	return !strcmp(group, "admins") && (!strcmp(who, in[0]) || !strcmp(who, in[1]));
+}
+
 static const char *read_one(const char *line, fzn_rule_t *r)
 {
 	return fzn_rule_read((const uint8_t *)line, strlen(line), r);
@@ -106,6 +113,36 @@ int main(void)
 	(void)read_one("nothing everything all login:alice", &rules[3]);
 	CHECK(fzn_rule_kept(rules + 2, 1u, sizeof(rules[0]), 1, 1u), "allowing, taking every machine away leaves nobody");
 	CHECK(!fzn_rule_kept(rules, 4u, sizeof(rules[0]), 0, 1u), "alice taken away is kept");
+
+	/* GROUPS, sec 1892. */
+	{
+		static const char *const ADMINS[] = { "login:carol", "machine:" ONE };
+		char group[FZN_RULE_GROUP_MAX + 1u], who[FZN_AUTH_PRINCIPAL_MAX + 1u];
+		fzn_rule_t g[2];
+		const char *const members[] = { "login:carol" };
+
+		CHECK(read_one("manage everything all group:Admins", &g[0]) != NULL && read_one("manage everything all group:", &g[0]) != NULL,
+		      "a group of no name, or of capitals, reads");
+		CHECK(!read_one("manage everything all group:admins", &g[0]) && !read_one("nothing hostup all group:admins", &g[1]),
+		      "a rule for a group does not read");
+		CHECK(!fzn_rule_member_read((const uint8_t *)"admins login:al%20ice", 21u, group, who) && !strcmp(group, "admins")
+		              && !strcmp(who, "login:al ice"),
+		      "a member does not read");
+		CHECK(fzn_rule_member_read((const uint8_t *)"admins group:x", 14u, group, who) && fzn_rule_member_read((const uint8_t *)"admins", 6u, group, who)
+		              && fzn_rule_member_read((const uint8_t *)"Admins login:a", 14u, group, who)
+		              && fzn_rule_member_read((const uint8_t *)"admins login:a login:b", 22u, group, who),
+		      "a member of a group in a group, of nobody, or of two reads");
+#define IN(who_) fzn_rule_decide_in(g, 2u, sizeof(g[0]), 0, NULL, 1u, who_, "hostup", NULL, in_admins, (void *)ADMINS)
+		CHECK(IN("login:carol") == FZN_RULE_NOTHING && fzn_rule_decide_in(g, 2u, sizeof(g[0]), 0, NULL, 1u, "login:carol", "root", NULL, in_admins, (void *)ADMINS) == FZN_RULE_MANAGE
+		              && IN("login:dave") == FZN_RULE_NOTHING
+		              && fzn_rule_decide(g, 2u, sizeof(g[0]), 0, NULL, 1u, "login:carol", "root", NULL) == FZN_RULE_NOTHING,
+		      "a group's rules do not hold for its members alone");
+		CHECK(fzn_rule_decide_in(g, 1u, sizeof(g[0]), 0, NULL, 1u, "machine:" ONE, "", NULL, in_admins, (void *)ADMINS) == FZN_RULE_MANAGE,
+		      "a machine in a group is not");
+		CHECK(!fzn_rule_kept(g, 1u, sizeof(g[0]), 0, 1u) && fzn_rule_kept_in(g, 1u, sizeof(g[0]), 0, 1u, in_admins, (void *)ADMINS, members, 1u)
+		              && !fzn_rule_kept_in(g, 1u, sizeof(g[0]), 0, 1u, in_admins, (void *)ADMINS, ADMINS + 1, 1u),
+		      "a person kept by a group is not, or a machine is");
+	}
 	printf("rule_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures != 0;
 }

@@ -81,6 +81,13 @@ static const char *visit_rule_check(const uint8_t *value, size_t len)
 	return fzn_rule_read(value, len, &rule);
 }
 
+static const char *visit_member_check(const uint8_t *value, size_t len)
+{
+	char group[FZN_RULE_GROUP_MAX + 1u], who[FZN_AUTH_PRINCIPAL_MAX + 1u];
+
+	return fzn_rule_member_read(value, len, group, who);
+}
+
 static const char *visit_default_check(const uint8_t *value, size_t len)
 {
 	return fzn_rule_default_read(value, len) >= 0 ? NULL : "allow or deny";
@@ -295,7 +302,7 @@ static const struct {
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
-	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check },
+	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },
 };
 
 /* A REGISTRY CELL'S TYPE, by situ's name for it (situ 7febf9ed): a cell

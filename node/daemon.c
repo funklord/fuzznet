@@ -32812,6 +32812,58 @@ static void rule_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank
 	rules_here.rows[rules_here.n++].id[FZN_RULE_ID_LEN] = '\0';
 }
 
+/* THE ESTATE'S GROUPS, sec 1892: each member a setting, `visit/member/ID` = `GROUP WHO`, read
+ * with the rules. */
+static struct {
+	struct member_here {
+		char group[FZN_RULE_GROUP_MAX + 1u];
+		char who[FZN_AUTH_PRINCIPAL_MAX + 1u];
+		char id[FZN_RULE_ID_LEN + 1u];
+	} *rows;
+	size_t n, cap;
+	int short_of;
+} members_here;
+
+static void member_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct member_here m;
+
+	(void)ctx;
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	    || memcmp(s->key, FZN_RULE_MEMBER_KEY_PREFIX, sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u) != 0
+	    || fzn_rule_member_read(s->value, s->value_len, m.group, m.who))
+		return;
+	if (members_here.n == members_here.cap) {
+		const size_t cap = members_here.cap ? 2u * members_here.cap : 16u;
+		struct member_here *more = realloc(members_here.rows, cap * sizeof(*more));
+
+		if (!more) {
+			if (!members_here.short_of)
+				say(FZN_ENTRY_ERROR, "node/visit", "no memory for the estate's groups past %zu members: the rest are in none",
+				    members_here.n);
+			members_here.short_of = 1;
+			return;
+		}
+		members_here.rows = more;
+		members_here.cap = cap;
+	}
+	memcpy(m.id, s->key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u, FZN_RULE_ID_LEN);
+	m.id[FZN_RULE_ID_LEN] = '\0';
+	members_here.rows[members_here.n++] = m;
+}
+
+static int in_group(void *ctx, const char *group, const char *who)
+{
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < members_here.n; i++)
+		if (!strcmp(members_here.rows[i].group, group) && !strcmp(members_here.rows[i].who, who))
+			return 1;
+	return 0;
+}
+
 /* THE ESTATE'S visit/default, sec 1888: 1 allow, 0 deny, -1 not said (or not read). */
 static int rules_default(void)
 {
@@ -32841,6 +32893,8 @@ static void rules_read(void)
 	rules_here.read_ms = now ? now : 1u;
 	rules_here.allow = rules_default();
 	(void)fzn_node_settings_each(&node_settings, rule_kept, placed ? machine : NULL);
+	members_here.n = 0;
+	(void)fzn_node_settings_each(&node_settings, member_kept, NULL);
 }
 
 /* THE MOST the estate's rules give `who` here of `what`, "" for everything; with `who`
@@ -32868,8 +32922,8 @@ static fzn_rule_level_t rules_give_from(const char *who, const char *what, int a
 			}
 		return most;
 	}
-	most = fzn_rule_decide(rules_here.n ? &rules_here.rows[0].rule : NULL, rules_here.n, sizeof(rules_here.rows[0]), allow,
-	                       rules_here.machine[0] ? rules_here.machine : NULL, wall_clock(), who, what, &which);
+	most = fzn_rule_decide_in(rules_here.n ? &rules_here.rows[0].rule : NULL, rules_here.n, sizeof(rules_here.rows[0]), allow,
+	                          rules_here.machine[0] ? rules_here.machine : NULL, wall_clock(), who, what, &which, in_group, NULL);
 	if (which != SIZE_MAX) {
 		rules_said = rules_here.rows[which].id;
 		rules_denied = rules_here.rows[which].rule.denies;
@@ -33215,7 +33269,7 @@ static void rule_all(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 	a->rows[a->n++] = rule;
 }
 
-static int rules_would_keep(const char *skip, const fzn_rule_t *extra, int allow)
+static int rules_would_keep_less(const char *skip, const fzn_rule_t *extra, int allow, const char *gone)
 {
 	struct rules_all a = { NULL, 0, 0, skip, 0 };
 	int kept;
@@ -33228,10 +33282,35 @@ static int rules_would_keep(const char *skip, const fzn_rule_t *extra, int allow
 		a.cap = 16u;
 		a.rows[a.n++] = *extra;
 	}
-	kept = fzn_node_settings_each(&node_settings, rule_all, &a) == FZN_NODE_SETTINGS_OK && !a.short_of
-	       && fzn_rule_kept(a.rows, a.n, sizeof(*a.rows), allow, wall_clock());
+	if (fzn_node_settings_each(&node_settings, rule_all, &a) != FZN_NODE_SETTINGS_OK || a.short_of) {
+		free(a.rows);
+		return 0;
+	}
+	/* THE GROUPS AS THEY WOULD BE, the member `gone` (an ID) out of them. */
+	rules_here.read_ms = 0;
+	rules_read();
+	{
+		const char **who = members_here.n ? malloc(members_here.n * sizeof(*who)) : NULL;
+		size_t i, k = 0;
+
+		for (i = 0; who && i < members_here.n; i++)
+			if (!gone || strcmp(members_here.rows[i].id, gone) != 0)
+				who[k++] = members_here.rows[i].who;
+		if (gone)
+			for (i = 0; i < members_here.n; i++)
+				if (!strcmp(members_here.rows[i].id, gone))
+					members_here.rows[i].who[0] = '\0';
+		kept = (!members_here.n || who) && fzn_rule_kept_in(a.rows, a.n, sizeof(*a.rows), allow, wall_clock(), in_group, NULL, who, k);
+		free((void *)who);
+		rules_here.read_ms = 0;
+	}
 	free(a.rows);
 	return kept;
+}
+
+static int rules_would_keep(const char *skip, const fzn_rule_t *extra, int allow)
+{
+	return rules_would_keep_less(skip, extra, allow, NULL);
 }
 
 /* `set rule default allow|deny|none`, sec 1888: where the estate starts from. To deny,
@@ -33268,6 +33347,95 @@ static size_t rule_default_local(const fzn_request_t *request, const uint8_t *at
 	return (size_t)snprintf(reply, cap, "ok %s\n", WORDS[allow + 1]);
 }
 
+/* `add rule member GROUP WHO`: `ok ID`; `remove rule member ID`; `list rule member [FROM]`:
+ * `ok FROM SHOWN MORE ID,GROUP,WHO ...`, ten at the most, WHO escaped. sec 1892. */
+struct members_listed {
+	char *out;
+	size_t cap, n, from, met, shown;
+	int more;
+};
+
+static void member_listed(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct members_listed *l = ctx;
+	char group[FZN_RULE_GROUP_MAX + 1u], who[FZN_AUTH_PRINCIPAL_MAX + 1u], shown[3u * FZN_AUTH_PRINCIPAL_MAX + 1u];
+	size_t e = 0;
+	int n;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	    || memcmp(s->key, FZN_RULE_MEMBER_KEY_PREFIX, sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u) != 0
+	    || fzn_rule_member_read(s->value, s->value_len, group, who) || l->met++ < l->from)
+		return;
+	if (l->shown == 10u) {
+		l->more = 1;
+		return;
+	}
+	(void)fzn_escape((const uint8_t *)who, strlen(who), shown, sizeof(shown) - 1u, &e);
+	shown[e] = '\0';
+	n = snprintf(l->out + l->n, l->cap - l->n, " %.*s,%s,%s", (int)FZN_RULE_ID_LEN,
+	             (const char *)s->key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u, group, shown);
+	if (n < 0 || (size_t)n >= l->cap - l->n) {
+		l->more = 1;
+		return;
+	}
+	l->n += (size_t)n;
+	l->shown++;
+}
+
+static size_t rule_member_local(const fzn_request_t *request, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	static char detail[10u * (FZN_RULE_ID_LEN + FZN_RULE_GROUP_MAX + 3u * FZN_AUTH_PRINCIPAL_MAX + 4u)];
+	char key[sizeof(FZN_RULE_MEMBER_KEY_PREFIX) + FZN_RULE_ID_LEN], group[FZN_RULE_GROUP_MAX + 1u], who[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	uint8_t drawn[FZN_RULE_ID_LEN / 2u];
+	fzn_node_settings_err_t err;
+	const char *why;
+	size_t i;
+
+	if (request->parsed == FZN_VERB_LIST) {
+		struct members_listed l = { detail, sizeof(detail), 0, 0, 0, 0, 0 };
+
+		for (i = 0; i < left; i++) {
+			if (at[i] < '0' || at[i] > '9' || l.from > 1000000u)
+				return (size_t)snprintf(reply, cap, "malformed list rule member [FROM]\n");
+			l.from = l.from * 10u + (size_t)(at[i] - '0');
+		}
+		if (fzn_node_settings_each(&node_settings, member_listed, &l) != FZN_NODE_SETTINGS_OK)
+			return (size_t)snprintf(reply, cap, "error the estate's settings could not be read\n");
+		return (size_t)snprintf(reply, cap, "ok %zu %zu %d%.*s\n", l.from, l.shown, l.more, (int)l.n, detail);
+	}
+	memcpy(key, FZN_RULE_MEMBER_KEY_PREFIX, sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u);
+	if (request->parsed == FZN_VERB_REMOVE) {
+		for (i = 0; i < left && i < FZN_RULE_ID_LEN && ((at[i] >= '0' && at[i] <= '9') || (at[i] >= 'a' && at[i] <= 'f')); i++)
+			key[sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u + i] = (char)at[i];
+		if (i != left || i != FZN_RULE_ID_LEN)
+			return (size_t)snprintf(reply, cap, "malformed remove rule member ID\n");
+		key[sizeof(key) - 1u] = '\0';
+		if (!rules_would_keep_less(NULL, NULL, rules_default(), key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u))
+			return (size_t)snprintf(reply, cap, "denied without that member nobody would manage everything\n");
+	} else if (request->parsed == FZN_VERB_ADD) {
+		if ((why = fzn_rule_member_read(at, left, group, who)) != NULL)
+			return (size_t)snprintf(reply, cap, "malformed %s\n", why);
+		if (!contact_rng_ops->fill(contact_rng_ops->ctx, drawn, sizeof(drawn)))
+			return (size_t)snprintf(reply, cap, "error no randomness to name a member by\n");
+		hex_of(drawn, sizeof(drawn), key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u);
+	} else {
+		return (size_t)snprintf(reply, cap, "malformed add rule member GROUP WHO, remove rule member ID, list rule member\n");
+	}
+	key[sizeof(key) - 1u] = '\0';
+	err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)key, sizeof(key) - 1u,
+	                                  request->parsed == FZN_VERB_ADD, request->parsed == FZN_VERB_ADD ? at : NULL,
+	                                  request->parsed == FZN_VERB_ADD ? left : 0u);
+	if (err != FZN_NODE_SETTINGS_OK)
+		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_settings_err_str(err));
+	rules_here.read_ms = 0;
+	journal_pushed = 1;
+	news_round_due = 1;
+	say(FZN_ENTRY_NOTE, "node/visit", "the estate's group member %s %s", key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u,
+	    request->parsed == FZN_VERB_ADD ? "made" : "ended");
+	return (size_t)snprintf(reply, cap, "ok %s\n", key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u);
+}
+
 static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	char key[sizeof(FZN_RULE_KEY_PREFIX) + FZN_RULE_ID_LEN], detail[10u * (FZN_RULE_ID_LEN + 64u + FZN_SETTING_VALUE_MAX)];
@@ -33290,6 +33458,8 @@ static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char
 		return (size_t)snprintf(reply, cap, "denied the estate's rules are its own user's\n");
 	if (!contact_rng_ops || !routing_self)
 		return (size_t)snprintf(reply, cap, "error this node keeps no estate\n");
+	if (left >= 6u && !memcmp(at, "member", 6u) && (left == 6u || at[6] == ' '))
+		return rule_member_local(request, at + (left > 6u ? 7u : 6u), left > 6u ? left - 7u : 0u, reply, cap);
 	if ((request->parsed == FZN_VERB_GET || request->parsed == FZN_VERB_SET) && left >= 7u && !memcmp(at, "default", 7u)
 	    && (left == 7u || at[7] == ' '))
 		return rule_default_local(request, at + (left > 7u ? 8u : 7u), left > 7u ? left - 8u : 0u, reply, cap);

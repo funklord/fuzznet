@@ -15117,6 +15117,60 @@ int fzn_rpc_visit_rule_start(fzn_rpc_t *c, int from, char made[9]) {
 	return fzn_rpc_visit_rule_default_set(c, from);
 }
 
+int fzn_rpc_visit_member_add(fzn_rpc_t *c, const char *group, const char *who, char id[9]) {
+	char arg[FZN_REQUEST_MAX];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	id[0] = '\0';
+	if (!group || !who || !group[0] || strlen(group) > 32 || strchr(group, ' ')) return encode_failed(c);
+	const int n = snprintf(arg, sizeof arg, "rule member %s ", group);
+	if (n < 0 || (size_t)n >= sizeof arg) return encode_failed(c);
+	const size_t e = node_escape(who, strlen(who), arg + n, sizeof arg - (size_t)n);
+	if (!e) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "add", arg, (size_t)n + e, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len != 8) return unreadable(c);
+	memcpy(id, rest, 8);
+	id[8] = '\0';
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_visit_member_remove(fzn_rpc_t *c, const char *id) {
+	char arg[40];
+	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule member %.16s", id ? id : ""));
+}
+
+int fzn_rpc_visit_members(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_member_t *m), void *ctx) {
+	for (size_t from = 0;;) {
+		char arg[40];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, first = 0, shown = 0, more = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)snprintf(arg, sizeof arg, "rule member %zu", from), &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &first) || !node_number(rest, rest_len, &at, &shown)
+		    || !node_number(rest, rest_len, &at, &more))
+			return unreadable(c);
+		for (size_t i = 0; i < shown; i++) {
+			fzn_rpc_visit_member_t m;
+			size_t end = at, got = 0;
+			const char *c1, *c2;
+			while (end < rest_len && rest[end] != ' ') end++;
+			memset(&m, 0, sizeof m);
+			c1 = memchr(rest + at, ',', end - at);
+			c2 = c1 ? memchr(c1 + 1, ',', (size_t)(rest + end - c1 - 1)) : NULL;
+			if (!c2 || c1 - (rest + at) != 8 || (size_t)(c2 - c1 - 1) >= sizeof m.group
+			    || !fzn_unescape((const uint8_t *)c2 + 1, (size_t)(rest + end - c2 - 1), (uint8_t *)m.who, sizeof m.who - 1, &got) || !got)
+				return unreadable(c);
+			memcpy(m.id, rest + at, 8);
+			memcpy(m.group, c1 + 1, (size_t)(c2 - c1 - 1));
+			if (each) each(ctx, &m);
+			at = end < rest_len ? end + 1 : end;
+		}
+		if (!more) return FZN_RPC_OK;
+		from += shown;
+	}
+}
+
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id) {
 	char arg[32];
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule %.16s", id ? id : ""));

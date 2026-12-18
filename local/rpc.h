@@ -328,6 +328,18 @@ int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from);
 /* AND AS A PERSON DOES IT: to start from nothing, first a rule that this host's person
  * manages everything, where there is none, its name in `made` ("" for none made). */
 int fzn_rpc_visit_rule_start(fzn_rpc_t *c, int from, char made[9]);
+/* THE ESTATE'S GROUPS, sec 1892: a rule for `group:NAME` holds for each member of NAME, one
+ * at a time added, by WHO as a rule names them (a person, a login, or `machine:DIGITS`). A
+ * member taken out while it alone kept a person managing everything is refused, as a rule
+ * ended would be. */
+typedef struct fzn_rpc_visit_member {
+	char id[9];
+	char group[33];
+	char who[128];
+} fzn_rpc_visit_member_t;
+int fzn_rpc_visit_member_add(fzn_rpc_t *c, const char *group, const char *who, char id[9]);
+int fzn_rpc_visit_member_remove(fzn_rpc_t *c, const char *id);
+int fzn_rpc_visit_members(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_member_t *m), void *ctx);
 /* TOLD WHO HAS A SAY, sec 1874: each device let in or taken out, each put in charge or no
  * more, each rule made, rewritten or ended, the last first. `seen` is this machine's alone:
  * what was done on it is, and the rest once `power_seen` says so, for every change up to

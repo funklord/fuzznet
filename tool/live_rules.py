@@ -17,6 +17,9 @@
        rule, with no remote/admin at M2; a rule of nothing for every machine takes it away. All
        allowed, M1 runs them with no rule for it, a person taken away by name may not, and funk,
        of another estate, gets nothing by it
+    i  groups, sec 1892: denying again, the person kept by a group alone, which lets M1 run
+       M2's verbs; M1 in a group of machines given nothing may not, out of it may again; and
+       the member that alone keeps the person is not taken out
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -238,6 +241,35 @@ def main(argv):
 			if "everything is allowed" not in rules("m2", "rule-default"):
 				raise failed("h: M2 does not say where its rules start")
 			print("livecheck: h: from either end, the exception first, and machines by the rules")
+
+			# i: GROUPS. The person kept by being in one, the default denying.
+			listed = rules("m1", "rule-list")
+			for line in listed.splitlines():
+				if line[:8] and all(c in "0123456789abcdef" for c in line[:8]) and "\t" in line:
+					rules("m1", "rule-remove", "--id", line[:8])
+			rules("m1", "rule-default", "--value", "none")
+			keeper = rules("m1", "rule-member", "--value", "admins", "--name", "fuzznet:" + root).split()[1]
+			rules("m1", "rule-add", "--name", "group:admins", "--value", "manage")
+			out = said("m1", "set rule default deny")
+			if out != "ok deny":
+				raise failed("i: denying with the person kept by a group was %r" % out)
+			mid = said("m1", "list machine").split()
+			m1_machine = [r.split(",")[0] for r in mid[2:] if key["m1"] in r][0]
+			until("i: by the person's group, M1 may not run M2's verbs", m1_at_m2)
+			# A GROUP OF MACHINES, and a rule of nothing for it: M1 in it is refused.
+			taken = rules("m1", "rule-add", "--name", "group:servers", "--value", "nothing").split()[1]
+			member = rules("m1", "rule-member", "--value", "servers", "--name", "machine:" + m1_machine).split()[1]
+			until("i: M1, in a group given nothing, still runs M2's verbs", lambda: not m1_at_m2())
+			if "is in the group servers" not in rules("m1", "rule-list"):
+				raise failed("i: the group's member is not listed: %r" % rules("m1", "rule-list"))
+			rc, out = cli("m1", "rule-member-remove", "--id", keeper)
+			if rc == 0:
+				raise failed("i: the member that alone kept the person was taken out")
+			rules("m1", "rule-member-remove", "--id", member)
+			until("i: M1 out of the group may still not run M2's verbs", m1_at_m2)
+			rules("m1", "rule-remove", "--id", taken)
+			rules("m1", "rule-default", "--value", "none")
+			print("livecheck: i: groups name people and machines, and the one keeping a person stays")
 			print("livecheck: one's machines by one rule: passed")
 			return 0
 		finally:

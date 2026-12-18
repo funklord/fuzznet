@@ -347,6 +347,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 nothing but what a rule gives, and you are given\n"
 	      "                 everything first; none, each machine's own settings. WHO may be\n"
 	      "                 machine:DIGITS or machine:all, and a rule of nothing wins)\n"
+	      "  rule-member --value GROUP --name WHO | rule-member-remove --id ID\n"
+	      "                 (who is in a group, which a rule names as group:GROUP)\n"
 	      "  power-list [--value seen]                  (devices let in or put in charge and\n"
 	      "                 rules made, by whom, NEW where this machine's person was not\n"
 	      "                 told yet; with seen, they are now)\n"
@@ -6623,14 +6625,48 @@ static void rule_line(void *ctx, const fzn_rpc_visit_rule_t *r) {
 	printf("\n");
 }
 
+static void member_line(void *ctx, const fzn_rpc_visit_member_t *m) {
+	char who[2 * sizeof m->who];
+	(*(size_t *)ctx)++;
+	fzn_rpc_tty_escape(m->who, strlen(m->who), who, sizeof who);
+	printf("%s\t%s is in the group %s\n", m->id, who, m->group);
+}
+
 static int do_rule_list(void) {
 	size_t n = 0;
-	const int rc = fzn_rpc_visit_rules(&g_call, rule_line, &n);
+	int rc = fzn_rpc_visit_rules(&g_call, rule_line, &n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* AND WHO IS IN EACH GROUP, from a node that has them. */
+	rc = fzn_rpc_visit_members(&g_call, member_line, &n);
+	if (rc != FZN_RPC_OK && rc != FZN_RPC_ERR_MALFORMED) return call_failed(rc);
 	int from = FZN_RPC_RULE_FROM_NONE;
 	if (fzn_rpc_visit_rule_default(&g_call, &from) == FZN_RPC_OK && from != FZN_RPC_RULE_FROM_NONE)
 		printf("everybody else may %s\n", from == FZN_RPC_RULE_FROM_ALLOW ? "do everything" : "do nothing");
 	else if (!n) printf("no rule: what people may do is said at each machine\n");
+	return 0;
+}
+
+/* ONE MORE IN A GROUP, or one out of it, sec 1892. */
+static int do_rule_member(const cli_opts_t *o) {
+	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], id[9];
+	if (!o->value || !login_who(o, who, sizeof who)) {
+		say("rule-member takes --value GROUP and --name WHO\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_visit_member_add(&g_call, o->value, who, id);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("member\t%s\n", id);
+	return 0;
+}
+
+static int do_rule_member_remove(const cli_opts_t *o) {
+	if (!o->id || strlen(o->id) != 8) {
+		say("rule-member-remove requires --id, as rule-list prints it\n");
+		return 1;
+	}
+	const int rc = fzn_rpc_visit_member_remove(&g_call, o->id);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("out of the group on every machine\n");
 	return 0;
 }
 
@@ -7201,6 +7237,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "rule-remove") == 0) return do_rule_remove(o);
 	if (strcmp(cmd, "rule-why") == 0) return do_rule_why(o);
 	if (strcmp(cmd, "rule-default") == 0) return do_rule_default(o);
+	if (strcmp(cmd, "rule-member") == 0) return do_rule_member(o);
+	if (strcmp(cmd, "rule-member-remove") == 0) return do_rule_member_remove(o);
 	if (strcmp(cmd, "power-list") == 0) return do_power_list(o);
 	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
 	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();

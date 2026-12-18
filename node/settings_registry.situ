@@ -190,6 +190,8 @@ registry node {
 		"which visitors may read (r) or change (rw) a verb's subject on this host, or call (x) it as a program's procedure, which then reads r and w as it does: login:alice=rwx, or any=r for everybody let in";
 	"visit/rule/" : text [min_size = 12, max_size = 256, scope = estate, display = sensitive]
 		"what one person may do on this estate's machines, a line: nothing, look, use or manage; everything or one subject; all, or machines by their sixteen digits; until=SECONDS where it ends; and who, as manage everything all login:alice, or nothing to take away (visit/default)";
+	"visit/member/" : text [min_size = 3, max_size = 256, scope = estate, display = sensitive]
+		"one member of a group the estate's rules may name as group:NAME, a line: GROUP WHO, as admins login:alice";
 	"visit/default" : text [min_size = 4, max_size = 5, scope = estate, display = sensitive]
 		"where the estate's rules start from: allow, everything let and rules of nothing take away; deny, rules add; unset, each machine's own settings";
 	"visit/address" : address [max_size = 253, scope = host]

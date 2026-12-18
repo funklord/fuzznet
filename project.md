@@ -94125,3 +94125,30 @@ a window for it beside the host in `hosts_view`.
 
 **Tests:** `tool/live_via.py`, the second bridge standing in for ssh, as no test here may log in
 anywhere. Sabotage: two entries.
+
+## 1892. Groups in the estate's rules, 2026-12-18 {#rule-groups}
+
+Status:  settled 2026-12-18
+Decides: rule-groups
+
+Sec 1858's WHO had groups, and netcfgd's proposal of 20261215T2258Z made them the only way to
+bundle, as in UNIX. A rule may now be for `group:NAME`, and holds for each of its members:
+
+    rule-member --value admins --name fuzznet:KEY     visit/member/ID = "admins fuzznet:KEY"
+    rule-add --name group:admins --value manage
+
+- **One member a setting**, as one rule is: a group of thousands is thousands of small settings
+  and not one value past its 256 bytes, and two devices adding members at once both stand.
+- **Members are people, logins and machines; never a group.** One level is all UNIX has, and a
+  group in a group is the question "why may they" with a tree under it.
+- **A rule of nothing for a group takes from each member**, as sec 1888's do.
+- **The guard counts a person kept by a group**, and refuses to take out the member that alone
+  keeps one managing everything.
+
+*Rejected:* a group as one setting listing its members, which holds three keys; and groups
+inside groups.
+
+**Left:** a group's members in the window (its rules show as *Everyone in admins*); a group
+named by another estate.
+
+**Tests:** `rule_test`, `rules_view_test`, `tool/live_rules.py` case i. Sabotage: three entries.

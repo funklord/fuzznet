@@ -152,7 +152,8 @@ int main(int argc, char **argv)
 	      "taking everything away from somebody is said as something else, or gives them a login");
 	CHECK(v.let_in("machine:all", 0) && v.rules().contains("Every machine may not touch everything on every machine")
 	              && v.let_in("machine:" M2, 3) && v.rules().contains("The machine nas may manage everything on every machine")
-	              && v.status() == "The machine nas may do it now.",
+	              && v.status() == "The machine nas may do it now."
+	              && v.let_in("group:admins", 3) && v.rules().contains("Everyone in admins may manage everything on every machine"),
 	      "a machine as who is not said by its name");
 	fzn_test_shot(&v, "rules_view_from");
 	CHECK(v.start_from(1) && from == "allow" && v.from() == 1 && v.status().startsWith("Everything is allowed"), "starting from everything");

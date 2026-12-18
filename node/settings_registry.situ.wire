@@ -141,5 +141,6 @@ registry node
   key="visit/audience" cell=text display=sensitive max_size=16 min_size=1 scope=host
   key="visit/default" cell=text display=sensitive max_size=5 min_size=4 scope=estate
   key="visit/idle" cell=duration default="15m" max=43200 min=60 scope=host
+  key="visit/member/" cell=text family display=sensitive max_size=256 min_size=3 scope=estate
   key="visit/permit/" cell=text family display=sensitive max_size=256 min_size=5 scope=host
   key="visit/rule/" cell=text family display=sensitive max_size=256 min_size=12 scope=estate

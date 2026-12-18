@@ -21,7 +21,9 @@
  * keeping the one exception first.
  *
  * WHO is a principal as they log in, or a machine as `machine:` and its `host/machine`, or
- * `machine:all` for every one of the estate's machines.
+ * `machine:all` for every one of the estate's machines, or `group:NAME`, those the estate's
+ * settings `visit/member/ID` say are in it, one a setting: `GROUP WHO` (sec 1892). A group
+ * holds no group.
  *
  * What rules give adds to what a machine's own settings give (`visit/admin`,
  * `visit/permit/`). A rule is the estate's: who wrote it may go and it stays.
@@ -44,6 +46,9 @@
 #define FZN_RULE_DEFAULT_KEY "visit/default"
 #define FZN_RULE_MACHINE_WHO "machine:"
 #define FZN_RULE_MACHINES_WHO "machine:all"
+#define FZN_RULE_GROUP_WHO "group:"
+#define FZN_RULE_GROUP_MAX 32u
+#define FZN_RULE_MEMBER_KEY_PREFIX "visit/member/"
 
 typedef enum fzn_rule_level { FZN_RULE_NOTHING = 0, FZN_RULE_LOOK = 1, FZN_RULE_USE = 2, FZN_RULE_MANAGE = 3 } fzn_rule_level_t;
 
@@ -84,8 +89,24 @@ int fzn_rule_default_read(const uint8_t *value, size_t len);
 fzn_rule_level_t fzn_rule_decide(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
                                  uint64_t now_s, const char *who, const char *what, size_t *which);
 
+/* THE SAME, with groups: `in_group` says whether `who` is in `group`, as the estate's members
+ * say. */
+fzn_rule_level_t fzn_rule_decide_in(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
+                                    uint64_t now_s, const char *who, const char *what, size_t *which,
+                                    int (*in_group)(void *ctx, const char *group, const char *who), void *ctx);
+
+/* A GROUP'S NAME: 1 to 32 of a-z, 0-9 and `-`. */
+int fzn_rule_group_name_ok(const char *name, size_t len);
+/* ONE MEMBER, `GROUP WHO`, WHO escaped as in a rule: NULL with both read, or why not. */
+const char *fzn_rule_member_read(const uint8_t *value, size_t len, char group[FZN_RULE_GROUP_MAX + 1u],
+                                 char who[FZN_AUTH_PRINCIPAL_MAX + 1u]);
+
 /* WHETHER SOMEBODY still manages everything at a machine no rule names, by these rules and
  * this default: what an estate may not be left without, sec 1888. */
 int fzn_rule_kept(const fzn_rule_t *rules, size_t n, size_t stride, int allow, uint64_t now_s);
+/* AND WITH GROUPS, `members` every principal some group holds, asked each as themselves. */
+int fzn_rule_kept_in(const fzn_rule_t *rules, size_t n, size_t stride, int allow, uint64_t now_s,
+                     int (*in_group)(void *ctx, const char *group, const char *who), void *ctx, const char *const *members,
+                     size_t n_members);
 
 #endif /* FZN_NODE_RULE_H */
