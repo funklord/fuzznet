@@ -94031,3 +94031,22 @@ devices apart from the machines; and which end the holder settles on, which is w
 
 **Tests:** `rule_test`, `rpc_test`, `rules_view_test`, `tool/live_rules.py` case h. Sabotage: six
 entries.
+
+## 1889. A machine that was its own root once leaves when asked, 2026-12-18 {#apart-own-root-once}
+
+Status:  settled 2026-12-18
+Decides: apart-own-root-once
+
+fuzzypickles, 20261218T0145Z: `machine-apart` never said the machine had everything -- "lacks 1
+of the 18", settings -- while the rounds lacked nothing; sec 1883's own live test passed. Their
+nodes are each made a root first and join after, as `fuzznetd --new-root` then `add join`.
+What a host wrote while it was a root of its own stays in its store, filed at the root's rank;
+once it joined another estate that act stands for nothing (sec 706) and no other host holds
+it. The handover compared every row of the slot, so it asked for that one for good.
+
+Now a setting's row is asked about only while it counts: its setter's act stands at the rank it
+is filed under, and none above it stands (`fzn_node_settings_row_counts`). The handover's
+asking says which row it lacks, by slot and subject, where it said only how many.
+
+**Tests:** `tool/live_apart.py`, whose N2 is now a root of its own before it joins, as
+fuzzypickles' are. Sabotage: one entry.

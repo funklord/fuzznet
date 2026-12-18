@@ -17,6 +17,9 @@ beside it; N2 another machine; C a contact of theirs. All of one estate but C.
        and the old key is out
     h  each started again, it is as it was
 
+N2 is a root of its own before it joins, as fuzzypickles' nodes are: what it wrote as one
+counts for nothing once it has joined, and is not asked about when it leaves (sec 1889).
+
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
 """
@@ -131,11 +134,14 @@ def main(argv):
 		try:
 			for who in WHO:
 				os.mkdir(dirs[who])
-				if who in ("n", "c"):
+				# N2 AS fuzzypickles' scenarios make every node, sec 1889: a root of its own
+				# first, its settings written as one, and only then joined.
+				if who in ("n", "c", "n2"):
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				up(who)
-			for who in ("n", "c"):
+			for who in ("n", "c", "n2"):
 				does(who, "set setting host net/address 127.0.0.1 " + port[who])
+			does("n2", "set setting host host/name n2-alone")
 			for who in ("l", "n2"):
 				code = does("n", "add invite delegable").split()[1]
 				until("%s's asking was not taken" % who, lambda: said(who, "add join " + code).startswith("ok"), 20.0)

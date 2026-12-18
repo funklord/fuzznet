@@ -36826,6 +36826,14 @@ static int apart_own(void *ctx, unsigned slot, const uint8_t subject[32])
 	uint8_t root[32], whom[32];
 
 	(void)ctx;
+	/* A SETTING THAT NO LONGER COUNTS, sec 1889: written by this host as the root of the
+	 * estate it had before it joined this one, it stands for nothing and nobody else holds
+	 * it, so asking for it would wait for good. */
+	if (slot == FZN_PERSIST_SETTING && !fzn_node_settings_row_counts(&node_settings, subject)) {
+		say(FZN_ENTRY_DEBUG, "node/apart", "a setting of %02x%02x%02x%02x counts no more here, and is not asked about", subject[0],
+		    subject[1], subject[2], subject[3]);
+		return 1;
+	}
 #ifdef FZN_FILES_ON
 	return slot == FZN_PERSIST_FILE_SHARE && files_on && fzn_node_files_share_read(&files, subject, root, whom)
 	       && fzn_attachments_in(&node_attachments, whom, root);
@@ -36914,6 +36922,9 @@ static int apart_blobs(void *ctx, int (*fn)(void *arg, const uint8_t root[32]), 
 static void apart_lacked(void *ctx, unsigned slot, const uint8_t subject[32])
 {
 	(void)ctx;
+	say(FZN_ENTRY_INFO, "node/apart", "%02x%02x%02x%02x lacks, of slot %u, %02x%02x%02x%02x%02x%02x%02x%02x", apart.host[0], apart.host[1],
+	    apart.host[2], apart.host[3], slot, subject[0], subject[1], subject[2], subject[3], subject[4], subject[5], subject[6],
+	    subject[7]);
 	if ((slot != FZN_HANDOVER_BLOBS && slot != FZN_PERSIST_NOTE_SHARE && slot != FZN_PERSIST_FILE_SHARE)
 	    || apart.n_todo >= FZND_APART_TODO)
 		return;

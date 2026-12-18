@@ -306,6 +306,12 @@ int fzn_node_settings_k_setting(const fzn_node_settings_t *ns, uint8_t *out, siz
  * shape. */
 size_t fzn_node_settings_row_setting(const uint8_t *row, size_t len);
 
+/* WHETHER THE ROW `row` OF SLOT FZN_PERSIST_SETTING STILL COUNTS, sec 1889: its setter's act
+ * stands at the rank it is filed under, and none above it stands for its cell. A row a host
+ * wrote as the root of an estate of its own, before it joined another, does not, and nobody
+ * else holds it. 0 for one that will not read. */
+int fzn_node_settings_row_counts(const fzn_node_settings_t *ns, const uint8_t row[FZN_PUBKEY_LEN]);
+
 /*
  * FORGET THE CLEARS LEARNED BEFORE `older_than`, sec 549: a clear stands only
  * to stop an older set arriving late from putting its value back, and past

@@ -21305,6 +21305,13 @@ SABOTAGES = [
 		"whatever stands at the node's path is taken over; live_socket_gone only -- sec 1887",
 	),
 	(
+		"apart-asks-of-settings-gone",
+		"node/daemon.c",
+		"\tif (slot == FZN_PERSIST_SETTING && !fzn_node_settings_row_counts(&node_settings, subject)) {\n",
+		"\tif (slot == FZN_PERSIST_SETTING && !fzn_node_settings_row_counts(&node_settings, subject) && 0) {\n",
+		"a machine that was a root of its own before it joined is never ready to leave; live_apart only -- sec 1889",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

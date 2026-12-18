@@ -451,6 +451,27 @@ static int each_walked(void *arg, const uint8_t row[FZN_PUBKEY_LEN])
 	return 1;
 }
 
+int fzn_node_settings_row_counts(const fzn_node_settings_t *ns, const uint8_t row[FZN_PUBKEY_LEN])
+{
+	static uint8_t buf[ROW_MAX], other[ROW_MAX];
+	uint8_t cell[FZN_SUBJECT_LEN], again[FZN_PUBKEY_LEN];
+	fzn_setting_rank_t rank;
+	fzn_setting_t s, t;
+	uint64_t learned;
+	size_t len = 0, at = 0;
+	int r;
+
+	if (!ready(ns) || !row || !ns->store->load(ns->store->ctx, FZN_PERSIST_SETTING, row, buf, sizeof(buf), &len)
+	    || !row_read(buf, len, &rank, &learned, &at) || fzn_setting_open(buf + at, len - at, ns->verify, &s) != FZN_SETTING_OK
+	    || !fzn_setting_cell(&s, ns->hash, cell) || !row_of(ns, cell, rank, again) || memcmp(again, row, FZN_PUBKEY_LEN) != 0
+	    || !standing(ns, cell, rank, other, &t, NULL, NULL))
+		return 0;
+	for (r = (int)rank + 1; r < (int)FZN_SETTING_RANKS; r++)
+		if (standing(ns, cell, (fzn_setting_rank_t)r, other, &t, NULL, NULL))
+			return 0;
+	return 1;
+}
+
 /* EVERY ROW WALKED, sec 704: every cell of every host and contact, each
  * rank's -- past 1024 the walk once failed, and the routing manifest came
  * out empty with nothing said. */
