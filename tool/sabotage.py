@@ -21312,6 +21312,13 @@ SABOTAGES = [
 		"a machine that was a root of its own before it joined is never ready to leave; live_apart only -- sec 1889",
 	),
 	(
+		"face-handed-socket-kept",
+		"node/daemon.c",
+		"\t\t\t\t\t\tfzn_socket_close(lfd, sock_path);\n\t\t\t\t\t\tlfd = -1;\n\t\t\t\t\t\trejoin_due = 1;\n",
+		"\t\t\t\t\t\trejoin_due = 1;\n",
+		"the program handed the face cannot listen where it is to, and ends; live_face_carries only -- sec 1886",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

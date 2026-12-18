@@ -39322,6 +39322,22 @@ static int follower_main(const char *sock_path, const char *core_dir, fzn_claim_
 	 * the face already, and the extension's work still has a loop to run
 	 * in. fuzznetd alone, with nothing to pass through, has nothing to
 	 * follow for. */
+	/* ONE THAT HANDED THE FACE TO A FULLER PROGRAM, sec 1886, waits for it to say where it
+	 * serves before taking a path: on the one path both found, it took the socket the new
+	 * face was to listen on, and that one ended (fuzzypickles, on the ml350). */
+	if (sock_path && daemon_ext && richer_waiting(core_dir)) {
+		char face[1100];
+		unsigned waited;
+
+		for (waited = 0; waited < 100u && !face_socket(core_dir, face, sizeof(face)); waited++)
+			(void)poll(NULL, 0, 100);
+		if (face_socket(core_dir, face, sizeof(face)) && strcmp(face, sock_path) == 0) {
+			fprintf(stderr, "fuzznetd: the program this one handed the face to serves on %s; following it there\n",
+			        sock_path);
+			sock_path = NULL;
+			mine = NULL;
+		}
+	}
 	if (sock_path) {
 		fzn_socket_err_t serr = (lfd = listener_kept(sock_path)) >= 0
 		                                ? FZN_SOCKET_OK
@@ -41006,10 +41022,22 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	 * top of that. */
 	/* THE LISTENER THE IMAGE BEFORE KEPT, where this is a start in place
 	 * (sec 1259); bound afresh otherwise. */
-	if (sock_path && (lfd = listener_kept(sock_path)) < 0
-	    && fzn_socket_listen(sock_path, 0777u, SOMAXCONN, &lfd) != FZN_SOCKET_OK) {
-		say(FZN_ENTRY_ERROR, "node", "could not listen on %s", sock_path);
-		return 1;
+	if (sock_path && (lfd = listener_kept(sock_path)) < 0) {
+		fzn_socket_err_t serr;
+		unsigned tries = 0;
+
+		/* HELD A MOMENT LONGER by the face this one took over, as it lets the path go
+		 * (sec 1886): asked again for five seconds before this ends. */
+		while ((serr = fzn_socket_listen(sock_path, 0777u, SOMAXCONN, &lfd)) == FZN_SOCKET_ERR_IN_USE && ++tries < 50u) {
+			if (tries == 1u)
+				say(FZN_ENTRY_INFO, "node", "%s is still another's; asked again for five seconds", sock_path);
+			(void)poll(NULL, 0, 100);
+		}
+		if (serr != FZN_SOCKET_OK) {
+			say(FZN_ENTRY_ERROR, "node", "could not listen on %s%s", sock_path,
+			    serr == FZN_SOCKET_ERR_IN_USE ? ": another program serves there" : "");
+			return 1;
+		}
 	}
 	state.listen_fd = lfd;
 	/* AN EXTENSION'S OWN DESCRIPTORS, sec 831, in whatever node this is. */
@@ -42737,6 +42765,12 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						flush_held();
 						face_unwrite();
 						face_written[0] = '\0';
+						/* AND ITS SOCKET LET GO, not kept across the start as a start in
+						 * place keeps it: the one taking the face listens on the same
+						 * path, and found it held and ended (fuzzypickles, on the
+						 * ml350, 20261218T1122Z). */
+						fzn_socket_close(lfd, sock_path);
+						lfd = -1;
 						rejoin_due = 1;
 					}
 				}

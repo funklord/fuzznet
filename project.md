@@ -93964,7 +93964,18 @@ would have to know there is one to set. What a program carries says what a perso
 **Left:** two programs that carry as much go by who came first, as before; a program's own verbs are
 answered by the face alone, so one with an extension of its own that follows still lacks them.
 
-**Tests:** `tool/live_face_carries.py`, `tool/live_face.py`. Sabotage: three entries.
+**FOUND on the ml350, the same day** (fuzzypickles, 20261218T1122Z): dirigentd handed fzpd the
+face, and fzpd could not listen and ended, twice, leaving the node to dirigentd. Both find the
+one default socket, and the face started again in place keeps its listener across the start
+(sec 1259), so the path was still held when fzpd took the claim. The live test gave its two
+programs a socket each, and plain fuzznetd, which does not follow on the face's own path. Now
+the face that hands over lets its socket go; the one taking the face asks again for five
+seconds where the path is still held; and the one that handed over waits for the new face to
+say where it serves before taking a path, as on that machine it took the socket first. Case e
+of the live test is the ml350's: two programs with an extension on one socket.
+
+**Tests:** `tool/live_face_carries.py` (now with the faults build's `ext_daemon`),
+`tool/live_face.py`. Sabotage: four entries.
 
 ## 1887. A socket taken away is listened on again, 2026-12-18 {#socket-again}
 

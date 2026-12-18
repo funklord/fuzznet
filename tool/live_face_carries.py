@@ -9,6 +9,9 @@ the faults build), F one with all of them.
        the store's face is F's, and a setting written through L is F's
     c  L started again follows at once, and never takes the face back while F runs
     d  F stopped, L takes the face
+    e  as on the ml350 (fuzzypickles, 20261218T1122Z), both programs with an extension and on
+       the one socket a person's programs use: F is handed the face, listens there and stays,
+       L waits to follow it there, and what is asked there is answered
 
 BOUNDED FROM INSIDE: one deadline; each daemon in its own process group, stopped by
 SIGTERM then SIGKILL, and checked gone.
@@ -31,10 +34,11 @@ DEADLINE_S = 200.0
 
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_face_carries.py PATH_TO_FAULTS_FUZZNETD", file=sys.stderr)
+	if len(argv) != 3:
+		print("usage: live_face_carries.py PATH_TO_FAULTS_FUZZNETD PATH_TO_FAULTS_EXT_DAEMON", file=sys.stderr)
 		return 2
 	fuzznetd = os.path.abspath(argv[1])
+	program = {"l": fuzznetd, "f": fuzznetd}
 	deadline = time.monotonic() + DEADLINE_S
 	procs = {}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
@@ -48,7 +52,7 @@ def main(argv):
 			if who == "l":
 				env["FZN_TUNE_CARRIES_LESS"] = "3"
 			log = open(os.path.join(scratch, who + ".err"), "a")
-			procs[who] = subprocess.Popen([fuzznetd, "--socket=" + socks[who], "--fuzznet-dir=" + store,
+			procs[who] = subprocess.Popen([program[who], "--socket=" + socks[who], "--fuzznet-dir=" + store,
 			                               "--log-dir=" + os.path.join(scratch, "log-" + who),
 			                               "--fuzznet-service=1", "--fuzznet-product=1"],
 			                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
@@ -110,6 +114,24 @@ def main(argv):
 			stop("f")
 			until("d: L never took the face back", lambda: face() == socks["l"], 40.0)
 			print("livecheck: d: F gone, L is the face again")
+
+			# e: ONE SOCKET for both, as each program finds the default; programs with an
+			# extension, as fzpd and dirigentd are, since fuzznetd alone does not follow there.
+			stop("l")
+			socks["f"] = socks["l"]
+			program["l"] = program["f"] = os.path.abspath(argv[2])
+			start("l")
+			until("e: L never served alone", lambda: ask(socks["l"], "status").startswith("ok"), 30.0)
+			was = said("l").count("handing it the face")
+			start("f")
+			until("e: L never handed F the face on one socket: F said %r" % said("f")[-700:], lambda: said("l").count("handing it the face") > was, 40.0)
+			time.sleep(8.0)
+			if procs["f"].poll() is not None:
+				raise failed("e: F, handed the face, ended: %r" % said("f")[-500:])
+			until("e: the one socket does not answer", lambda: ask(socks["l"], "set setting host x/one-socket 1").strip() == "ok", 30.0)
+			if "could not listen" in said("f") or "following it there" not in said("l"):
+				raise failed("e: F could not listen: %r" % said("f")[-500:])
+			print("livecheck: e: on the one socket, F takes the face and serves there")
 			print("livecheck: the face goes to the program that carries most: passed")
 			return 0
 		finally:
