@@ -9386,6 +9386,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 600 python3 tool/live_division.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE IN CHARGE STOLEN, answered from one other, secs 1868-1869.
 	@timeout 440 python3 tool/live_stolen.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A SOCKET TAKEN AWAY WITH ITS DIRECTORY, at a last logout, sec 1887.
+	@timeout 90 python3 tool/live_socket_gone.py $(FUZZNETD)
 	@# THE FACE TO THE PROGRAM THAT CARRIES MOST of the node, sec 1886.
 	@timeout 220 python3 tool/live_face_carries.py $(BUILD_DIR)/faults/fuzznetd
 	@# WHAT ONE DEVICE SHARES, shared by the others when it is gone, sec 1885.

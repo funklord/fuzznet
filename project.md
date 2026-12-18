@@ -93961,3 +93961,16 @@ would have to know there is one to set. What a program carries says what a perso
 answered by the face alone, so one with an extension of its own that follows still lacks them.
 
 **Tests:** `tool/live_face_carries.py`, `tool/live_face.py`. Sabotage: three entries.
+
+## 1887. A socket taken away is listened on again, 2026-12-18 {#socket-again}
+
+Status:  settled 2026-12-18
+Decides: socket-again
+
+dirigent, 20261218T0000Z: elogind removes `/run/user/UID` at a user's last logout unless they
+linger, and the next login makes it again, empty. A node that a daemon runs for that user then
+went on serving the estate with no socket and no face, and its own user's programs could not reach
+it. The face looks every five seconds: its socket gone, it makes the directory again (one level,
+0700), listens, and says where the face is. Something else standing at the path is left alone.
+
+**Tests:** `tool/live_socket_gone.py`. Sabotage: two entries.

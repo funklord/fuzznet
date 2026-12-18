@@ -21249,6 +21249,20 @@ SABOTAGES = [
 		"a program gone that waited keeps the face from anyone; live_face_carries only -- sec 1886",
 	),
 	(
+		"socket-listened-again",
+		"node/daemon.c",
+		"\tif (stat(sock_path, &st) == 0 || errno != ENOENT)\n\t\treturn;\n",
+		"\treturn;\n",
+		"after a last logout the node serves the estate and its own user finds nothing; live_socket_gone only -- sec 1887",
+	),
+	(
+		"socket-another-left-alone",
+		"node/daemon.c",
+		"\tif (stat(sock_path, &st) == 0 || errno != ENOENT)\n",
+		"\tif (stat(sock_path, &st) != 0 && errno != ENOENT)\n",
+		"whatever stands at the node's path is taken over; live_socket_gone only -- sec 1887",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

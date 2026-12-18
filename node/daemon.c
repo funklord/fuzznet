@@ -814,7 +814,7 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
  * remove, this host's trumped copies removed, and none fetched. */
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static void duplicates_tick(void);
-static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN]);
+static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN]);
 static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request_t *request, char *reply,
                                size_t reply_cap);
 static void sound_tick(void);
@@ -25002,7 +25002,7 @@ static int duplicates_held(const uint8_t root[FZN_PUBKEY_LEN])
 /* 1 where `library/duplicates` is remove and another copy trumps `root`:
  * the keep tick (sec 1473) fetches no such file, which the next pass here
  * would only remove. */
-static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
+static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	size_t lo = 0, hi;
 
@@ -25386,7 +25386,7 @@ static void duplicates_tick(void)
 {
 }
 
-static int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
+static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	(void)root;
 	return 0;
@@ -38968,6 +38968,44 @@ static int follow_step(follow_t *f, const short ev[2])
 	return f->eof[0] && f->eof[1] && !f->len[0] && !f->len[1] ? -1 : 0;
 }
 
+/* A SOCKET GONE FROM UNDER THE NODE, sec 1887: elogind takes /run/user/UID away at a
+ * user's last logout and makes it again, empty, at the next login, so the node served
+ * the estate and its own user's programs found nothing to connect to (dirigent, on
+ * funklapthai). Looked for every five seconds: gone, it is listened on again, its
+ * directory made where that went with it, and the face said again. A path that is there,
+ * whoever's, is left alone. *lfd is the listener, replaced. */
+static void socket_tend(int *lfd, const char *sock_path)
+{
+	static uint64_t next_ms;
+	struct stat st;
+	char dir[1100], *slash;
+	int fd = -1;
+
+	if (!sock_path || *lfd < 0 || mono_ms() < next_ms)
+		return;
+	next_ms = mono_ms() + 5000u;
+	if (stat(sock_path, &st) == 0 || errno != ENOENT)
+		return;
+	(void)snprintf(dir, sizeof(dir), "%s", sock_path);
+	if ((slash = strrchr(dir, '/')) != NULL && slash != dir) {
+		*slash = '\0';
+		(void)mkdir(dir, 0700);
+	}
+	if (fzn_socket_listen(sock_path, 0777u, SOMAXCONN, &fd) != FZN_SOCKET_OK) {
+		say(FZN_ENTRY_DEBUG, "node", "%s is gone, and could not be listened on again yet", sock_path);
+		return;
+	}
+	(void)close(*lfd);
+	*lfd = fd;
+	if (serving_state)
+		serving_state->listen_fd = fd;
+	if (face_dir) {
+		face_write(face_dir, sock_path);
+		face_copy(sock_path, sock_path);
+	}
+	say(FZN_ENTRY_NOTE, "node", "%s was gone, its directory with it, and is listened on again", sock_path);
+}
+
 /* ---- the face to the program that carries most, sec 1886 -------------------
  *
  * The first program of an identity to start is its face, and every later one follows
@@ -42489,6 +42527,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					fzn_udp_close(ufd);
 				return 0;
 			}
+			socket_tend(&lfd, sock_path);
 			/* THE FACE HANDED TO ONE THAT CARRIES MORE, sec 1886, looked for every few
 			 * seconds: this one starts again, and follows it. */
 			if (face_dir && !rejoin_due) {
