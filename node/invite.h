@@ -66,6 +66,10 @@
  * may be open as a host's user makes, sec 903. */
 #define FZN_INVITE_LIFE_S 600u
 #define FZN_INVITE_LIFE_MAX_S 86400u
+/* ONE KEPT ON DISK, sec 1894, for a machine whose program is installed later: until it is
+ * used, or a month by default and three at the most, and across restarts. */
+#define FZN_INVITE_KEPT_LIFE_S (30u * 86400u)
+#define FZN_INVITE_KEPT_LIFE_MAX_S (90u * 86400u)
 
 /* A program's name, `add invite here as NAME`: an Android application id. */
 #define FZN_INVITE_PROGRAM_MAX 64u
@@ -144,6 +148,7 @@ typedef struct fzn_invite_open {
 	int asked;                              /* `device` waits on that */
 	int approved;                           /* and has it */
 	int claimed;                            /* a device has it */
+	int kept;                               /* on disk too, sec 1894 */
 	uint8_t device[FZN_PUBKEY_LEN];
 	uint8_t card[FZN_INVITE_CARD_MAX];
 	size_t card_len;

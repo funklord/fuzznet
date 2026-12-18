@@ -94191,3 +94191,40 @@ for ssh typed there is refused before the node is asked.
 
 **Tests:** `tool/live_via.py` cases d and e, ssh a script that runs the far command as it is;
 `hosts_view_test`. Sabotage: two entries.
+
+## 1894. An estate's invite deployed over ssh, 2026-12-18 {#deploy}
+
+Status:  settled 2026-12-18
+Decides: deploy
+
+The holder, 2026-12-18: "Fuzznet should be able to deploy the required secrets to be part of
+the estate via ssh, but only to that user and whatever user that user can sudo to without a
+password. So that once they install a fuzznet program it already has the right credentials
+and doesn't need to be joined. But no more than that for now", "and that is assuming there
+isn't already an estate there".
+
+    fuzznet deploy --host me@box --value root,backup
+
+- **For the user ssh logs in as, and each named one it becomes by `sudo -n`**: one sudo would
+  ask a password of is left alone and said so. Nothing is installed or started there.
+- **Asked first, and a store there is left alone**, whatever estate it is of. Exit 2 when one
+  was.
+- **What goes there is an invite, not keys.** The first version made the host's keys here and
+  sent the store; the holder: "then the deployer knows the private keys of that host... it's
+  a backdooring situation." Now the running node makes an invite it keeps (`add invite
+  kept`, open, a month by default and three at most, written to `invites-kept` beside its
+  own keys and read again at a start), and its text goes into that user's
+  `~/.local/share/fuzznet/join`, 0600 in a 0700 directory. A fuzznet program's first start
+  there makes its own keys, finds the file, joins by it as `add join` would, asks again a
+  minute after each ask lapses, and removes the file once joined. Its keys are never
+  anywhere but there; what was handed over lets one device in, once.
+- **ssh in BatchMode**, so it asks nothing; user and machine are letters, digits and `._@:-`,
+  none first a `-`, and the scripts run there hold nothing typed here but those.
+
+*Rejected:* the keys made here and the store sent (above); an invite in memory, as every other
+is, which a restart of the inviting host ends before the program there is installed.
+
+**Left:** an invite whose placing failed lapses unused, as there is no way to end one invite
+by itself; the window.
+
+**Tests:** `tool/live_deploy.py`, with ssh and sudo as scripts. Sabotage: three entries.

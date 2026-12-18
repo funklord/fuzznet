@@ -247,6 +247,7 @@
 #include <fuzznet/local/client.h>
 #include <fuzznet/local/rpc.h>
 #include <fuzznet/cli/node_cli.h>
+#include <fuzznet/cli/deploy.h>
 #include <fuzznet/term/term_gfx.h>
 #include <fuzznet/term/sticker_draw.h>
 #include <fuzznet/term/png_decode.h>
@@ -575,6 +576,7 @@
 #include "hex/base32.h"
 #include "local/rpc.h"
 #include "cli/node_cli.h"
+#include "cli/deploy.h"
 #include "term/term_gfx.h"
 #include "term/sticker_draw.h"
 #include "term/png_decode.h"

@@ -21375,6 +21375,27 @@ SABOTAGES = [
 		"a host told to reach another over ssh never does; live_via only -- sec 1893",
 	),
 	(
+		"invites-kept-forgotten",
+		"node/daemon.c",
+		"\t\t\t\t\tkept_invites_read();\n",
+		"\t\t\t\t\t(void)0;\n",
+		"an invite deployed is gone at the inviting host's next start; live_deploy only -- sec 1894",
+	),
+	(
+		"join-file-never-asked",
+		"node/daemon.c",
+		"\t(void)join_invited((const uint8_t *)text, n, reply, sizeof(reply));\n",
+		"\t(void)reply;\n",
+		"a program installed where an invite was put never joins; live_deploy only -- sec 1894",
+	),
+	(
+		"deploy-store-there-unasked",
+		"cli/deploy.c",
+		"\tif (rc != 0 || strncmp(said, \"free \", 5) != 0) {\n",
+		"\tif (rc != 0) {\n",
+		"an invite is made for a user with a store already; live_deploy only -- sec 1894",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

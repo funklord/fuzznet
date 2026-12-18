@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "../local/rpc.h" /* the typed calls: every request a command makes */
+#include "deploy.h"
 #include "../local/rpc_types.h"
 #include "../notes/note.h" /* fuzznet's note: types, flags, items */
 #include "../pim/person.h" /* an address-book entry, and vCard (sec 1621) */
@@ -347,6 +348,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 nothing but what a rule gives, and you are given\n"
 	      "                 everything first; none, each machine's own settings. WHO may be\n"
 	      "                 machine:DIGITS or machine:all, and a rule of nothing wins)\n"
+	      "  deploy --host USER@MACHINE [--value USER,...]  (a store of this estate's, put\n"
+	      "                 over ssh for that user and each named one it becomes by sudo\n"
+	      "                 with no password: a fuzznet program installed there later is\n"
+	      "                 joined from its start. A user with a store already is left\n"
+	      "                 alone; 2 when one was)\n"
 	      "  rule-member --value GROUP --name WHO | rule-member-remove --id ID\n"
 	      "                 (who is in a group, which a rule names as group:GROUP)\n"
 	      "  power-list [--value seen]                  (devices let in or put in charge and\n"
@@ -7238,6 +7244,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "rule-why") == 0) return do_rule_why(o);
 	if (strcmp(cmd, "rule-default") == 0) return do_rule_default(o);
 	if (strcmp(cmd, "rule-member") == 0) return do_rule_member(o);
+	if (strcmp(cmd, "deploy") == 0) return fzn_cli_deploy(&g_call, o->host, o->value, stdout, stderr);
 	if (strcmp(cmd, "rule-member-remove") == 0) return do_rule_member_remove(o);
 	if (strcmp(cmd, "power-list") == 0) return do_power_list(o);
 	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
