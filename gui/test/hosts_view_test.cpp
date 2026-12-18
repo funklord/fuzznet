@@ -138,6 +138,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                    : (size_t)snprintf(reply, cap, "ok never\n");
 	if (!strcmp(line, "list spare"))
 		return (size_t)snprintf(reply, cap, spare_made ? "ok 1 " DESK ",1796774400\n" : "ok 0\n");
+	/* OVER SSH, sec 1893: read as a host is chosen, and not kept as what was last asked. */
+	if (!strncmp(line, "get setting host net/ssh/", 25))
+		return (size_t)snprintf(reply, cap, "ok absent\n");
 	if (strcmp(line, "list power 0") != 0)
 		snprintf(last, sizeof last, "%s", line);
 	/* A SPARE, sec 1870: made and answered once; one typed in, in hand ten minutes. */
@@ -269,6 +272,20 @@ int main(int argc, char **argv)
 	CHECK(!v.set_address() && !last[0] && v.status().contains("HOST:PORT"), "an address with a space was asked");
 	v.set_address_text("   ");
 	CHECK(!v.set_address() && !last[0] && v.status().contains("HOST:PORT"), "no address was asked");
+
+	/* OVER SSH, sec 1893: set for the chosen host by its key, no option to ssh asked, and
+	 * ended by an empty field. */
+	v.select(0);
+	v.set_ssh_text(" me@jump   desk.lan ");
+	CHECK(v.set_ssh() && QByteArray(last).startsWith("set setting host net/ssh/0a0a") && QByteArray(last).endsWith(" me@jump desk.lan")
+	              && v.status().contains("through me@jump"),
+	      "a way over ssh was not asked for the chosen host");
+	v.set_ssh_text("-oProxyCommand=x desk");
+	CHECK(!v.set_ssh() && QByteArray(last).startsWith("set setting host net/ssh/") && !QByteArray(last).contains("Proxy"),
+	      "an option to ssh was asked for");
+	v.set_ssh_text("");
+	CHECK(v.set_ssh() && QByteArray(last).startsWith("remove setting host net/ssh/0a0a") && v.status().contains("not over ssh"),
+	      "an empty field did not end the way over ssh");
 
 	/* A BACKUP, sec 1133: where said, how much said; a refusal in the node's
 	 * words; no directory, nothing asked. */

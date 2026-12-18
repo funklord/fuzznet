@@ -1354,8 +1354,8 @@ SABOTAGES = [
 	(
 		"hosts-view-address-refilled",
 		"gui/hosts_view.cpp",
-		"\t\tif (host != m_address_for)\n",
-		"\t\tif (1)\n",
+		"\t\tif (host != m_address_for) {\n",
+		"\t\tif (1) {\n",
 		"a refresh does not wipe the address being typed -- sec 1515",
 	),
 	(

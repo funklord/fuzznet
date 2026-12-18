@@ -82,6 +82,10 @@ public:
 	QString name_hint() const;
 	void set_address_text(const QString &address);
 	bool set_address();
+	/* REACHED OVER SSH, sec 1893: `way` "JUMP HOST", "HOST", or empty to end it. */
+	void set_ssh_text(const QString &way);
+	bool set_ssh();
+	QString ssh_text() const;
 	bool back_up(const QString &dir);
 	/* THIS DEVICE IN ONE FILE, sec 1761, sealed by a passphrase typed twice,
 	 * wherever the person chooses to keep it -- a phone's picker too, whose
@@ -141,8 +145,8 @@ private:
 	QTableWidget *m_table;
 	QLineEdit *m_name;
 	QPushButton *m_rename;
-	QLineEdit *m_address;
-	QPushButton *m_set;
+	QLineEdit *m_address, *m_ssh;
+	QPushButton *m_set, *m_ssh_set;
 	QPushButton *m_refresh;
 	QLineEdit *m_backup_pass, *m_backup_again;
 	class fzn_power_view *m_power;

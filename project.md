@@ -94176,8 +94176,12 @@ host's own `net/address` port, and reaches it at LOCAL, before `net/via/` or any
 - **Ended** when its setting goes, when no round has asked of it in ten minutes, and with the
   node. The far host needs `fuzznet-bridge` on its PATH.
 
-**Left:** a field for it beside a host in `hosts_view`; TCP on the far host (sec 1891).
+**In the window**: *Over ssh* beside a chosen host's address in `hosts_view` -- a jump and a
+host, or a host -- and *Reach over ssh*; empty, it ends it (`fzn_rpc_ssh_way_set`). An option
+for ssh typed there is refused before the node is asked.
+
+**Left:** TCP on the far host (sec 1891).
 **Not tested:** an admin's setting refused, as no live test has a second device in charge.
 
-**Tests:** `tool/live_via.py` cases d and e, ssh a script that runs the far command as it is.
-Sabotage: two entries.
+**Tests:** `tool/live_via.py` cases d and e, ssh a script that runs the far command as it is;
+`hosts_view_test`. Sabotage: two entries.

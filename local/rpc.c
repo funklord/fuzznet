@@ -15171,6 +15171,44 @@ int fzn_rpc_visit_members(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_vi
 	}
 }
 
+static int ssh_word_ok(const char *w) {
+	if (!w || !w[0] || w[0] == '-' || strlen(w) > 120) return 0;
+	for (; *w; w++)
+		if (!((*w >= 'a' && *w <= 'z') || (*w >= 'A' && *w <= 'Z') || (*w >= '0' && *w <= '9') || *w == '.' || *w == '@'
+		      || *w == '_' || *w == ':' || *w == '-'))
+			return 0;
+	return 1;
+}
+
+int fzn_rpc_ssh_way_set(fzn_rpc_t *c, const uint8_t host[32], const char *jump, const char *far) {
+	char arg[400], hex[65];
+	if (!host) return encode_failed(c);
+	fzn_hex_encode(host, 32, hex);
+	if (!far || !far[0])
+		return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "setting host net/ssh/%.32s", hex));
+	if (!ssh_word_ok(far) || (jump && jump[0] && !ssh_word_ok(jump))) return encode_failed(c);
+	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "setting host net/ssh/%.32s %s %s", hex, jump && jump[0] ? jump : "-", far));
+}
+
+int fzn_rpc_ssh_way(fzn_rpc_t *c, const uint8_t host[32], char jump[128], char far[128]) {
+	char arg[80], hex[65], text[300], *space;
+	const char *rest = NULL;
+	size_t rest_len = 0, got = 0;
+	jump[0] = far[0] = '\0';
+	fzn_hex_encode(host, 32, hex);
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "setting host net/ssh/%.32s", hex), &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc == FZN_RPC_ERR_MALFORMED || rc == FZN_RPC_ERR_NO_PEER ? FZN_RPC_OK : rc;
+	/* `ok RANK VALUE`, the value escaped, or `ok absent`. */
+	const char *v = memchr(rest, ' ', rest_len);
+	if (!v || !fzn_unescape((const uint8_t *)v + 1, (size_t)(rest + rest_len - v - 1), (uint8_t *)text, sizeof text - 1, &got)) return FZN_RPC_OK;
+	text[got] = '\0';
+	if (!(space = strchr(text, ' '))) return FZN_RPC_OK;
+	*space = '\0';
+	snprintf(jump, 128, "%.127s", strcmp(text, "-") ? text : "");
+	snprintf(far, 128, "%.127s", space + 1);
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id) {
 	char arg[32];
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule %.16s", id ? id : ""));

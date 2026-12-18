@@ -69,6 +69,12 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_address->setPlaceholderText(QStringLiteral("HOST:PORT"));
 	m_address->setAccessibleName(tr("Where the chosen host is reached"));
 	m_set = new QPushButton(tr("Set address"), this);
+	/* OVER SSH, sec 1893: where nothing else gets through, by a machine this user has keys to. */
+	m_ssh = new QLineEdit(this);
+	m_ssh->setPlaceholderText(tr("Over ssh: jump host and host, or a host"));
+	m_ssh->setAccessibleName(tr("Reach the chosen host over ssh, through a host you have keys to"));
+	m_ssh->setInputMethodHints(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
+	m_ssh_set = new QPushButton(tr("Reach over ssh"), this);
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_backup_pass = new QLineEdit(this);
 	m_backup_pass->setEchoMode(QLineEdit::Password);
@@ -129,6 +135,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *where = new QHBoxLayout;
 	where->addWidget(m_address, 1);
 	where->addWidget(m_set);
+	auto *over = new QHBoxLayout;
+	over->addWidget(m_ssh, 1);
+	over->addWidget(m_ssh_set);
 	auto *again = new QHBoxLayout;
 	again->addWidget(m_refresh);
 	again->addStretch(1);
@@ -143,6 +152,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_power);
 	col->addWidget(m_table, 1);
 	col->addLayout(where);
+	col->addLayout(over);
 	col->addLayout(again);
 	col->addWidget(m_lost);
 	/* THE WARNING BEFORE THE BUTTON: a backup is this host, to whoever
@@ -231,6 +241,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	fzn_enter_key(m_name, Qt::EnterKeyDone);
 	connect(m_name, &QLineEdit::returnPressed, [this]() { rename(); });
 	connect(m_set, &QPushButton::clicked, [this]() { set_address(); });
+	connect(m_ssh_set, &QPushButton::clicked, [this]() { set_ssh(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_make_admin, &QPushButton::clicked, [this]() { make_admin(); });
 	connect(m_unlink, &QPushButton::clicked, [this]() { unlink(); });
@@ -507,12 +518,20 @@ void fzn_hosts_view::select(int row)
 	if (chosen) {
 		const QString host = m_table->item(row, 0)->text() + QLatin1Char('\x1f') + m_table->item(row, 1)->text();
 		QString at = m_table->item(row, 2)->text();
-		if (host != m_address_for)
+		if (host != m_address_for) {
+			char jump[128], far[128];
+			const QByteArray key = QByteArray::fromHex(row < m_row_keys.size() ? m_row_keys[row].toLatin1() : QByteArray());
+
 			m_address->setText(at == tr("not known") ? QString() : at);
+			m_ssh->clear();
+			if (key.size() == 32 && fzn_rpc_ssh_way(&m_rpc->c, (const uint8_t *)key.constData(), jump, far) == FZN_RPC_OK && far[0])
+				m_ssh->setText(jump[0] ? QStringLiteral("%1 %2").arg(QString::fromUtf8(jump), QString::fromUtf8(far)) : QString::fromUtf8(far));
+		}
 		m_address_for = host;
 	} else
 		m_address_for.clear();
 	m_set->setEnabled(chosen);
+	m_ssh_set->setEnabled(chosen);
 	m_make_admin->setEnabled(chosen);
 	/* A PRESS ARMED FOR ONE HOST IS NOT FOR ANOTHER, sec 1595. */
 	if (m_unlink_armed != row)
@@ -586,6 +605,33 @@ bool fzn_hosts_view::set_address()
 	}
 	refresh();
 	say(tr("%1 is reached at %2 now.").arg(QString::fromUtf8(name), QString::fromUtf8(at)));
+	return true;
+}
+
+void fzn_hosts_view::set_ssh_text(const QString &way) { m_ssh->setText(way); }
+
+QString fzn_hosts_view::ssh_text() const { return m_ssh->text(); }
+
+bool fzn_hosts_view::set_ssh()
+{
+	const int row = m_table->currentRow();
+	const QStringList words = m_ssh->text().simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+
+	if (row < 0 || row >= m_row_keys.size() || words.size() > 2) {
+		say(tr("Say a host to go through ssh to, with the host to jump through first if there is one."));
+		return false;
+	}
+	const QByteArray key = QByteArray::fromHex(m_row_keys[row].toLatin1()), name = m_table->item(row, 0)->text().toUtf8();
+	const QByteArray jump = words.size() == 2 ? words[0].toUtf8() : QByteArray(), far = words.isEmpty() ? QByteArray() : words.last().toUtf8();
+
+	if (fzn_rpc_ssh_way_set(&m_rpc->c, (const uint8_t *)key.constData(), jump.constData(), far.constData()) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	say(far.isEmpty() ? tr("%1 is reached as it says again, not over ssh.").arg(QString::fromUtf8(name))
+	    : jump.isEmpty() ? tr("%1 is reached over ssh to %2.").arg(QString::fromUtf8(name), QString::fromUtf8(far))
+	                     : tr("%1 is reached over ssh to %2, through %3.").arg(QString::fromUtf8(name), QString::fromUtf8(far),
+	                                                                             QString::fromUtf8(jump)));
 	return true;
 }
 

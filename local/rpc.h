@@ -340,6 +340,11 @@ typedef struct fzn_rpc_visit_member {
 int fzn_rpc_visit_member_add(fzn_rpc_t *c, const char *group, const char *who, char id[9]);
 int fzn_rpc_visit_member_remove(fzn_rpc_t *c, const char *id);
 int fzn_rpc_visit_members(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_member_t *m), void *ctx);
+/* A HOST REACHED OVER SSH, sec 1893: this host runs a bridge, `ssh -J jump far`, to reach
+ * `host`. `jump` empty or NULL for none; `far` empty or NULL ends it. Read back as set, both
+ * empty where none is. */
+int fzn_rpc_ssh_way_set(fzn_rpc_t *c, const uint8_t host[32], const char *jump, const char *far);
+int fzn_rpc_ssh_way(fzn_rpc_t *c, const uint8_t host[32], char jump[128], char far[128]);
 /* TOLD WHO HAS A SAY, sec 1874: each device let in or taken out, each put in charge or no
  * more, each rule made, rewritten or ended, the last first. `seen` is this machine's alone:
  * what was done on it is, and the rest once `power_seen` says so, for every change up to
