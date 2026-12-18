@@ -13,7 +13,7 @@
     g  N2, another new one, joins N by a code funk asks of N from F: his too by the same rule,
        and no device of his own
     h  from either end, sec 1888: denying everything is refused while nobody would manage
-       everything; with the person given it first, it is not. M1 then runs M2's verbs by that
+       everything; as a person does it, they are given everything first, once. M1 then runs M2's verbs by that
        rule, with no remote/admin at M2; a rule of nothing for every machine takes it away. All
        allowed, M1 runs them with no rule for it, a person taken away by name may not, and funk,
        of another estate, gets nothing by it
@@ -204,13 +204,16 @@ def main(argv):
 
 			if m1_at_m2():
 				raise failed("h: M1 runs M2's verbs before any rule or remote/admin")
-			rc, out = cli("m1", "rule-default", "--value", "deny")
-			if rc == 0 or "manage everything" not in out:
-				raise failed("h: denying everything with nobody to manage was %d %r" % (rc, out[:200]))
-			person = rules("m1", "rule-add", "--name", "fuzznet:" + root, "--value", "manage")
-			person = [w for w in person.split() if len(w) == 8 and all(c in "0123456789abcdef" for c in w)][0]
-			if "nothing is allowed" not in rules("m1", "rule-default", "--value", "deny"):
-				raise failed("h: denying everything was refused with the person given it")
+			out = said("m1", "set rule default deny")
+			if not out.startswith("denied") or "manage everything" not in out:
+				raise failed("h: denying everything with nobody to manage was %r" % out[:200])
+			out = rules("m1", "rule-default", "--value", "deny")
+			if "nothing is allowed" not in out or "you manage everything" not in out:
+				raise failed("h: denying everything as a person does it said %r" % out[:300])
+			person = out.split("\t")[1]
+			if "nothing is allowed" not in rules("m1", "rule-default", "--value", "deny") or person not in rules("m1", "rule-list") \
+			   or rules("m1", "rule-list").count("\n") != 2:
+				raise failed("h: denying a second time made the exception twice: %r" % rules("m1", "rule-list"))
 			rc, out = cli("m1", "rule-remove", "--id", person)
 			if rc == 0:
 				raise failed("h: the one rule that keeps the person was ended while denying")

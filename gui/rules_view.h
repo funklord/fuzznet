@@ -45,9 +45,13 @@ public:
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. `who` a contact's
 	 * name, who then comes as themselves, or a name to log in by; `level` 1 to look, 2 to
-	 * use, 3 to manage; `where` an entry of `places`, 0 for every machine; `seconds` 0 for
+	 * use, 3 to manage, 0 to take away; `where` an entry of `places`, 0 for every machine; `seconds` 0 for
 	 * good. What to give one with a password is `given`, shown until the next. */
 	bool let_in(const QString &who, int level, int where = 0, qint64 seconds = 0);
+	/* WHERE THE RULES START FROM, sec 1888: FZN_RPC_RULE_FROM_*. To start from nothing, this
+	 * person is given everything first where nothing gives it them. */
+	bool start_from(int from);
+	int from() const;
 	bool end(int row);
 	QString given() const;
 
@@ -57,17 +61,18 @@ public:
 
 private:
 	bool fail();
+	QString machine_called(const QString &digits) const;
 
 	struct fzn_gui_rpc *m_rpc;
 	QListWidget *m_rules;
 	QPushButton *m_end;
 	QLineEdit *m_who;
-	QComboBox *m_level, *m_what, *m_where, *m_until;
+	QComboBox *m_from, *m_level, *m_what, *m_where, *m_until;
 	QPushButton *m_let, *m_copy;
 	QLabel *m_none, *m_given, *m_status;
 	bool m_known = false;
 	QStringList m_subjects;
-	QString m_label, m_for_them;
+	QString m_label, m_for_them, m_self;
 	QHash<QString, QString> m_names;		/* contacts', by their principal */
 	QList<QPair<QString, QString>> m_machines;	/* digits, name */
 };

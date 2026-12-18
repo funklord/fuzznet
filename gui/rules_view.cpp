@@ -36,6 +36,12 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_none = fzn_plain_label(tr("Nobody is let in everywhere. Say it once here and it holds on each machine of yours, the ones "
 	                            "you get later too."), this);
 	m_none->setWordWrap(true);
+	/* WHERE THE RULES START FROM, sec 1888: to try either end. */
+	m_from = new fzn_combo_box(this);
+	m_from->setAccessibleName(tr("Where the rules start from"));
+	m_from->addItem(tr("Each machine says who may come in"), FZN_RPC_RULE_FROM_NONE);
+	m_from->addItem(tr("Nothing is allowed but what is let here"), FZN_RPC_RULE_FROM_DENY);
+	m_from->addItem(tr("Everything is allowed but what is taken away here"), FZN_RPC_RULE_FROM_ALLOW);
 	m_rules = new QListWidget(this);
 	m_rules->setAccessibleName(tr("Who may do what on your machines"));
 	m_rules->setWordWrap(true);
@@ -50,7 +56,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_who->setAccessibleName(tr("Who to let in on your machines"));
 	m_level = new fzn_combo_box(this);
 	m_level->setAccessibleName(tr("What they may do"));
-	m_level->addItems({ tr("may look at"), tr("may use"), tr("may manage") });
+	m_level->addItems({ tr("may look at"), tr("may use"), tr("may manage"), tr("may not touch") });
 	m_what = new fzn_combo_box(this);
 	m_what->setAccessibleName(tr("Of what"));
 	m_what->addItem(tr("everything"));
@@ -83,6 +89,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *col = new QVBoxLayout(this);
 	col->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
 	col->addWidget(title);
+	col->addWidget(m_from);
 	col->addWidget(m_none);
 	col->addWidget(m_rules);
 	col->addWidget(m_end, 0, Qt::AlignLeft);
@@ -98,10 +105,15 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	fzn_choose_on_accessible_select(m_rules, nullptr);
 	connect(m_end, &QPushButton::clicked, [this]() { end(m_rules->currentRow()); });
 	const auto let = [this]() {
-		if (let_in(m_who->text(), m_level->currentIndex() + 1, m_where->currentIndex(), m_until->currentData().toLongLong()))
+		const int level = m_level->currentIndex() < 3 ? m_level->currentIndex() + 1 : FZN_RPC_RULE_NOTHING;
+
+		if (let_in(m_who->text(), level, m_where->currentIndex(), m_until->currentData().toLongLong()))
 			m_who->clear();
 	};
 	connect(m_let, &QPushButton::clicked, let);
+	connect(m_level, QOverload<int>::of(&QComboBox::currentIndexChanged),
+	        [this](int i) { m_let->setText(i == 3 ? tr("Take away") : tr("Let in")); });
+	connect(m_from, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)start_from(m_from->itemData(i).toInt()); });
 	connect(m_who, &QLineEdit::returnPressed, let);
 	connect(m_copy, &QPushButton::clicked, [this]() {
 		QGuiApplication::clipboard()->setText(m_for_them);
@@ -145,6 +157,23 @@ bool fzn_rules_view::refresh()
 		return m_rpc->c.answered;
 	}
 	m_known = true;
+	{
+		int from = FZN_RPC_RULE_FROM_NONE;
+		const QSignalBlocker quiet(m_from);
+
+		/* A NODE OF BEFORE THE CHOICE has none to show. */
+		m_from->setVisible(fzn_rpc_visit_rule_default(&m_rpc->c, &from) == FZN_RPC_OK);
+		m_from->setCurrentIndex(qMax(0, m_from->findData(from)));
+	}
+	{
+		/* THIS PERSON, as a rule names them: `get identity`'s second key. */
+		const char *rest = nullptr;
+		size_t rest_len = 0;
+
+		m_self.clear();
+		if (fzn_rpc_node(&m_rpc->c, "get", "identity", 8, &rest, &rest_len) == FZN_RPC_OK && rest_len == 129u)
+			m_self = QStringLiteral("fuzznet:") + QString::fromLatin1(rest + 65, 64);
+	}
 	memset(&contacts, 0, sizeof contacts);
 	m_names.clear();
 	if (fzn_rpc_peer_list(&m_rpc->c, &contacts) == FZN_RPC_OK)
@@ -195,26 +224,22 @@ bool fzn_rules_view::refresh()
 		m_rules->clear();
 		for (const fzn_rpc_visit_rule_t &r : rules) {
 			const QString p = QString::fromUtf8(r.who), what = QString::fromUtf8(r.what);
-			const QString who = m_names.contains(p)                     ? m_names.value(p)
+			const QString who = p == m_self                             ? tr("You")
+			                    : m_names.contains(p)                   ? m_names.value(p)
+			                    : p == QLatin1String("machine:all")     ? tr("Every machine")
+			                    : p.startsWith(QLatin1String("machine:")) ? tr("The machine %1").arg(machine_called(p.mid(8)))
 			                    : p.startsWith(QLatin1String("login:")) ? p.mid(6)
 			                    : p.startsWith(QLatin1String("fuzznet:")) ? tr("somebody by the key %1").arg(p.mid(8, 8))
 			                                                              : p;
 			const QString of = what.isEmpty() ? tr("everything") : m_subjects.contains(what) ? m_label : what;
 			QStringList where;
 
-			for (size_t i = 0; i < r.machine_count; i++) {
-				QString name = QString::fromLatin1(r.machines[i]);
-
-				for (const auto &m : std::as_const(m_machines))
-					if (m.first == name && !m.second.isEmpty()) {
-						name = m.second;
-						break;
-					}
-				where << name;
-			}
-			QString line = (r.level == FZN_RPC_RULE_LOOK  ? tr("%1 may look at %2 on %3")
-			                : r.level == FZN_RPC_RULE_USE ? tr("%1 may use %2 on %3")
-			                                              : tr("%1 may manage %2 on %3"))
+			for (size_t i = 0; i < r.machine_count; i++)
+				where << machine_called(QString::fromLatin1(r.machines[i]));
+			QString line = (r.level == FZN_RPC_RULE_NOTHING ? tr("%1 may not touch %2 on %3")
+			                : r.level == FZN_RPC_RULE_LOOK  ? tr("%1 may look at %2 on %3")
+			                : r.level == FZN_RPC_RULE_USE   ? tr("%1 may use %2 on %3")
+			                                                : tr("%1 may manage %2 on %3"))
 			                       .arg(who, of, where.isEmpty() ? tr("every machine") : where.join(QStringLiteral(", ")));
 			if (r.until_s)
 				line += (qint64)r.until_s <= QDateTime::currentSecsSinceEpoch()
@@ -234,6 +259,36 @@ bool fzn_rules_view::refresh()
 }
 
 int fzn_rules_view::count() const { return m_rules->count(); }
+
+QString fzn_rules_view::machine_called(const QString &digits) const
+{
+	for (const auto &m : std::as_const(m_machines))
+		if (m.first == digits && !m.second.isEmpty())
+			return m.second;
+	return digits;
+}
+
+int fzn_rules_view::from() const { return m_from->currentData().toInt(); }
+
+bool fzn_rules_view::start_from(int from)
+{
+	char made[9];
+
+	if (fzn_rpc_visit_rule_start(&m_rpc->c, from, made) != FZN_RPC_OK) {
+		(void)fail();
+		(void)refresh();
+		return false;
+	}
+	(void)refresh();
+	m_status->setText(from == FZN_RPC_RULE_FROM_DENY
+	                          ? (made[0] ? tr("Nothing is allowed now but what is let here. You may still do everything, by the first "
+	                                          "rule.")
+	                                     : tr("Nothing is allowed now but what is let here."))
+	                  : from == FZN_RPC_RULE_FROM_ALLOW ? tr("Everything is allowed now but what is taken away here, to your own "
+	                                                         "devices and machines and those let in by name.")
+	                                                    : tr("Each machine says again who may come in."));
+	return true;
+}
 
 bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 seconds)
 {
@@ -307,6 +362,11 @@ bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 se
 	(void)refresh();
 	if (!failed.isEmpty())
 		m_status->setText(tr("Not let in: %1").arg(failed));
+	else if (level == FZN_RPC_RULE_NOTHING)
+		m_status->setText(tr("%1 may not touch it now, whatever else says they may.").arg(who));
+	else if (principal.startsWith(QLatin1String("machine:")))
+		m_status->setText(tr("%1 may do it now.").arg(principal == QLatin1String("machine:all") ? tr("Every machine")
+		                                                                                     : tr("The machine %1").arg(machine_called(principal.mid(8)))));
 	else
 		m_status->setText(principal.startsWith(QLatin1String("fuzznet:")) ? tr("%1 may come in as themselves, from any device of theirs.").arg(who)
 		                  : password.isEmpty()                            ? tr("%1 is let in, by the password they have.").arg(shown)

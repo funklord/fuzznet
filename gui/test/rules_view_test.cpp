@@ -35,6 +35,8 @@ static QByteArray contact;
 static QByteArray logins;
 static bool old, refused;
 static int made;
+static QByteArray from = "none";
+#define SELF "3333333333333333333333333333333333333333333333333333333333333333"
 
 static size_t node(void *, const char *line, char *reply, size_t cap)
 {
@@ -76,6 +78,17 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 		logins += l + '\n';
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	if (l == "get rule default")
+		return (size_t)snprintf(reply, cap, "ok %s\n", from.constData());
+	if (l.startsWith("set rule default ")) {
+		/* THE NODE'S GUARD, sec 1888: nobody left to manage everything. */
+		if (l.endsWith(" deny") && !held.join(' ').contains(",manage,everything,all,0,fuzznet:" SELF))
+			return (size_t)snprintf(reply, cap, "denied nobody would manage everything\n");
+		from = l.mid(17);
+		return (size_t)snprintf(reply, cap, "ok %s\n", from.constData());
+	}
+	if (l == "get identity")
+		return (size_t)snprintf(reply, cap, "ok " HERE " " SELF "\n");
 	if (l.startsWith("get login-password "))
 		return (size_t)snprintf(reply, cap, "ok none\n");
 	return (size_t)snprintf(reply, cap, "unsupported\n");
@@ -125,6 +138,24 @@ int main(int argc, char **argv)
 	contact.clear();
 	CHECK(!v.let_in("FZC1:AAAA", 3) && contact.isEmpty() && v.status().contains("not a card"), "what is no card lets somebody in");
 	CHECK(!v.end(99) && !v.let_in("  ", 1) && v.status().startsWith("Say who"), "nobody is let in, or nothing is ended");
+
+	/* FROM EITHER END, sec 1888: starting from nothing gives this person everything first, once. */
+	CHECK(v.from() == -1, "an estate that says nothing starts from something");
+	const int had = (int)held.size();
+	CHECK(v.start_from(0) && from == "deny" && added.last() == "add rule manage everything all fuzznet:" SELF && v.from() == 0
+	              && v.rules().contains("You may manage everything on every machine") && v.status().contains("You may still do everything"),
+	      "starting from nothing does not keep this person first");
+	CHECK(v.start_from(0) && (int)held.size() == had + 1, "starting from nothing a second time gives the person everything twice");
+	const QByteArray logins_had = logins;
+	CHECK(v.let_in("cara", 0) && added.last() == "add rule nothing everything all fuzznet:" CARA && logins == logins_had
+	              && v.rules().contains("cara may not touch everything on every machine") && v.status().contains("may not touch"),
+	      "taking everything away from somebody is said as something else, or gives them a login");
+	CHECK(v.let_in("machine:all", 0) && v.rules().contains("Every machine may not touch everything on every machine")
+	              && v.let_in("machine:" M2, 3) && v.rules().contains("The machine nas may manage everything on every machine")
+	              && v.status() == "The machine nas may do it now.",
+	      "a machine as who is not said by its name");
+	fzn_test_shot(&v, "rules_view_from");
+	CHECK(v.start_from(1) && from == "allow" && v.from() == 1 && v.status().startsWith("Everything is allowed"), "starting from everything");
 	const int before = (int)added.size();
 	refused = true;
 	CHECK(!v.let_in("cara", 1) && v.status().contains("only one in charge") && added.size() == before, "why not is not said");

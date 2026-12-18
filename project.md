@@ -94019,7 +94019,15 @@ everything disallowed as the first thing we do".
 in a long list and answers why less plainly; and a default per level, which nobody has asked
 for yet.
 
+**In the window** (`gui/rules_view`): a choice above the rules, *each machine says who may
+come in*, *nothing is allowed but what is let here*, *everything is allowed but what is taken
+away here*; and *may not touch* beside the levels, whose button reads *Take away*. Choosing
+nothing, and `rule-default --value deny`, give the person everything first where nothing gives
+it them (`fzn_rpc_visit_rule_start`), once, and say so: the holder's order in one press. The
+person's own rule reads *You may manage everything on every machine*.
+
 **Left:** sec 1858's groups, `for PERSON` and a second signature; a rule of the person's own
 devices apart from the machines; and which end the holder settles on, which is what this is for.
 
-**Tests:** `rule_test`, `rpc_test`, `tool/live_rules.py` case h. Sabotage: five entries.
+**Tests:** `rule_test`, `rpc_test`, `rules_view_test`, `tool/live_rules.py` case h. Sabotage: six
+entries.

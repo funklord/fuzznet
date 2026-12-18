@@ -15086,6 +15086,37 @@ int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from) {
 	                                        from == FZN_RPC_RULE_FROM_ALLOW ? "allow" : from == FZN_RPC_RULE_FROM_DENY ? "deny" : "none"));
 }
 
+struct person_kept {
+	const char *who;
+	int found;
+};
+
+static void person_rule(void *ctx, const fzn_rpc_visit_rule_t *r) {
+	struct person_kept *k = ctx;
+	k->found |= r->level == FZN_RPC_RULE_MANAGE && !r->what[0] && !r->machine_count && !r->until_s && !strcmp(r->who, k->who);
+}
+
+int fzn_rpc_visit_rule_start(fzn_rpc_t *c, int from, char made[9]) {
+	uint8_t user[32];
+	char hex[65];
+	struct person_kept k = { NULL, 0 };
+	fzn_rpc_visit_rule_t r;
+	int rc;
+	made[0] = '\0';
+	if (from == FZN_RPC_RULE_FROM_DENY) {
+		/* THE EXCEPTION FIRST: this person manages everything, then nothing else is let. */
+		if ((rc = node_user_key(c, user)) != FZN_RPC_OK) return rc;
+		memset(&r, 0, sizeof r);
+		fzn_hex_encode(user, 32, hex);
+		snprintf(r.who, sizeof r.who, "fuzznet:%s", hex);
+		r.level = FZN_RPC_RULE_MANAGE;
+		k.who = r.who;
+		if ((rc = fzn_rpc_visit_rules(c, person_rule, &k)) != FZN_RPC_OK) return rc;
+		if (!k.found && (rc = fzn_rpc_visit_rule_add(c, &r, made)) != FZN_RPC_OK) return rc;
+	}
+	return fzn_rpc_visit_rule_default_set(c, from);
+}
+
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id) {
 	char arg[32];
 	return node_ack(c, "remove", arg, snprintf(arg, sizeof arg, "rule %.16s", id ? id : ""));

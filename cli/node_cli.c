@@ -344,8 +344,8 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  rule-list | rule-remove --id ID\n"
 	      "  rule-default [--value allow|deny|none]  (where the rules start from: allow,\n"
 	      "                 everything but what a rule of nothing takes away; deny,\n"
-	      "                 nothing but what a rule gives -- give yourself everything\n"
-	      "                 first; none, each machine's own settings. WHO may be\n"
+	      "                 nothing but what a rule gives, and you are given\n"
+	      "                 everything first; none, each machine's own settings. WHO may be\n"
 	      "                 machine:DIGITS or machine:all, and a rule of nothing wins)\n"
 	      "  power-list [--value seen]                  (devices let in or put in charge and\n"
 	      "                 rules made, by whom, NEW where this machine's person was not\n"
@@ -6647,7 +6647,9 @@ static int do_rule_default(const cli_opts_t *o) {
 			say("rule-default takes --value allow|deny|none, or nothing to ask\n");
 			return 1;
 		}
-		if ((rc = fzn_rpc_visit_rule_default_set(&g_call, from)) != FZN_RPC_OK) return call_failed(rc);
+		char made[9];
+		if ((rc = fzn_rpc_visit_rule_start(&g_call, from, made)) != FZN_RPC_OK) return call_failed(rc);
+		if (made[0]) printf("rule\t%s\tyou manage everything on every machine, made first\n", made);
 	} else if ((rc = fzn_rpc_visit_rule_default(&g_call, &from)) != FZN_RPC_OK) {
 		return call_failed(rc);
 	}

@@ -9705,6 +9705,13 @@ SABOTAGES = [
 		"what one machine may do at another is not the estate's rules'; live_rules only -- sec 1888",
 	),
 	(
+		"rule-start-keeps-nobody",
+		"local/rpc.c",
+		"\t\tif (!k.found && (rc = fzn_rpc_visit_rule_add(c, &r, made)) != FZN_RPC_OK) return rc;\n",
+		"\t\tif (0 && (rc = fzn_rpc_visit_rule_add(c, &r, made)) != FZN_RPC_OK) return rc;\n",
+		"starting from nothing as a person does it is refused, or shuts them out; rules_view_test -- sec 1888",
+	),
+	(
 		"rule-use-is-change",
 		"node/daemon.c",
 		"\tif (level == FZN_RULE_MANAGE\n",

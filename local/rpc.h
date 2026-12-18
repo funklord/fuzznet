@@ -325,6 +325,9 @@ int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id);
 enum { FZN_RPC_RULE_FROM_NONE = -1, FZN_RPC_RULE_FROM_DENY = 0, FZN_RPC_RULE_FROM_ALLOW = 1 };
 int fzn_rpc_visit_rule_default(fzn_rpc_t *c, int *from);
 int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from);
+/* AND AS A PERSON DOES IT: to start from nothing, first a rule that this host's person
+ * manages everything, where there is none, its name in `made` ("" for none made). */
+int fzn_rpc_visit_rule_start(fzn_rpc_t *c, int from, char made[9]);
 /* TOLD WHO HAS A SAY, sec 1874: each device let in or taken out, each put in charge or no
  * more, each rule made, rewritten or ended, the last first. `seen` is this machine's alone:
  * what was done on it is, and the rest once `power_seen` says so, for every change up to
