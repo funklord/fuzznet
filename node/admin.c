@@ -2665,7 +2665,8 @@ size_t fzn_node_admin_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_
 	return answer_text(reply, reply_cap, FZN_REPLY_UNSUPPORTED, NULL);
 }
 
-/* WHETHER `sender` MAY RUN THIS NODE'S VERBS REMOTELY, sec 543: only where
+/* WHETHER `sender` MAY RUN THIS NODE'S VERBS REMOTELY, sec 543: as the estate's rules say,
+ * where they say anything of it (sec 1888); else only where
  * this host's setting `remote/admin` is in force as on (`on`, or `1` since
  * sec 686), and only for a
  * sender judged an admin or a root -- as a setting's setter is judged, by
@@ -2676,7 +2677,11 @@ static int remote_admin(const fzn_node_admin_t *admin, const uint8_t *sender)
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	fzn_setting_rank_t rank;
 	size_t len = 0;
+	int said;
 
+	/* THE ESTATE'S RULES FIRST, where they say anything of it, sec 1888. */
+	if (sender && admin->remote_rule && (said = admin->remote_rule(admin->remote_rule_ctx, sender)) >= 0)
+		return said;
 	if (!admin->settings || !admin->settings->apply || !sender || !admin->id
 	    || !fzn_node_settings_get(admin->settings, FZN_SCOPE_HOST, admin->id->pubkey,
 	                              (const uint8_t *)KEY, sizeof(KEY) - 1u, value, &len, &rank)

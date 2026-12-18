@@ -334,7 +334,7 @@ static void usage_list(FILE *out, const char *prog) {
 	      "  login-device-remove --id SHA256            (one device's certificate taken away,\n"
 	      "                 a phone lost; the person's others go on)\n",
 	      out);
-	fputs("  rule-add --name WHO | --card FZC1:...  --value look|use|manage [--key SUBJECT]\n"
+	fputs("  rule-add --name WHO | --card FZC1:...  --value nothing|look|use|manage [--key SUBJECT]\n"
 	      "           [--host MACHINE] [--seconds N]\n"
 	      "                 (by their card, somebody who is no contact yet: whose a new\n"
 	      "                 machine is. They come in as themselves with no password.\n"
@@ -342,6 +342,11 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                 of them: who may look at, use or manage everything or one\n"
 	      "                 subject there. It adds to what visitor-let gave at each)\n"
 	      "  rule-list | rule-remove --id ID\n"
+	      "  rule-default [--value allow|deny|none]  (where the rules start from: allow,\n"
+	      "                 everything but what a rule of nothing takes away; deny,\n"
+	      "                 nothing but what a rule gives -- give yourself everything\n"
+	      "                 first; none, each machine's own settings. WHO may be\n"
+	      "                 machine:DIGITS or machine:all, and a rule of nothing wins)\n"
 	      "  power-list [--value seen]                  (devices let in or put in charge and\n"
 	      "                 rules made, by whom, NEW where this machine's person was not\n"
 	      "                 told yet; with seen, they are now)\n"
@@ -6550,17 +6555,18 @@ static void machine_by(void *ctx, const fzn_rpc_sibling_entry_t *s) {
 }
 
 static int do_rule_add(const cli_opts_t *o) {
-	static const char *const LEVELS[] = {"", "look", "use", "manage"};
+	static const char *const LEVELS[] = {"nothing", "look", "use", "manage"};
 	fzn_rpc_visit_rule_t r;
 	fzn_rpc_let_t told;
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], code[FZN_RPC_VISIT_CODE_MAX + 1], id[9];
 	uint64_t seconds = 0;
 	if (!o->card && !login_who(o, who, sizeof who)) return 1;
 	memset(&r, 0, sizeof r);
-	for (int i = 1; o->value && i < 4; i++)
+	r.level = -1;
+	for (int i = 0; o->value && i < 4; i++)
 		if (!strcmp(o->value, LEVELS[i])) r.level = i;
-	if (!r.level || (o->key && strlen(o->key) >= sizeof r.what) || (o->seconds && (!u64_arg(o->seconds, &seconds) || !seconds))) {
-		say("rule-add takes --name WHO or --card FZC1:..., --value look|use|manage [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
+	if (r.level < 0 || (o->key && strlen(o->key) >= sizeof r.what) || (o->seconds && (!u64_arg(o->seconds, &seconds) || !seconds))) {
+		say("rule-add takes --name WHO or --card FZC1:..., --value nothing|look|use|manage [--key SUBJECT] [--host MACHINE] [--seconds N]\n");
 		return 1;
 	}
 	if (o->key) snprintf(r.what, sizeof r.what, "%s", o->key);
@@ -6600,13 +6606,13 @@ static int do_rule_add(const cli_opts_t *o) {
 	else printf("rule\t%s\n", id);
 	if (told.password[0]) printf("password\t%s\n", told.password);
 	memset(told.password, 0, sizeof told.password);
-	if (rc == 0 && fzn_rpc_visit_code(&g_call, code, sizeof code) == FZN_RPC_OK)
+	if (rc == 0 && r.level && strncmp(r.who, "machine:", 8) && fzn_rpc_visit_code(&g_call, code, sizeof code) == FZN_RPC_OK)
 		say("each machine it reaches gives its own code, by visit-code there; this one's is %s\n", code);
 	return rc;
 }
 
 static void rule_line(void *ctx, const fzn_rpc_visit_rule_t *r) {
-	static const char *const LEVELS[] = {"?", "look at", "use", "manage"};
+	static const char *const LEVELS[] = {"not touch", "look at", "use", "manage"};
 	char who[2 * sizeof r->who];
 	(*(size_t *)ctx)++;
 	fzn_rpc_tty_escape(r->who, strlen(r->who), who, sizeof who);
@@ -6621,7 +6627,31 @@ static int do_rule_list(void) {
 	size_t n = 0;
 	const int rc = fzn_rpc_visit_rules(&g_call, rule_line, &n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	if (!n) printf("no rule: what people may do is said at each machine\n");
+	int from = FZN_RPC_RULE_FROM_NONE;
+	if (fzn_rpc_visit_rule_default(&g_call, &from) == FZN_RPC_OK && from != FZN_RPC_RULE_FROM_NONE)
+		printf("everybody else may %s\n", from == FZN_RPC_RULE_FROM_ALLOW ? "do everything" : "do nothing");
+	else if (!n) printf("no rule: what people may do is said at each machine\n");
+	return 0;
+}
+
+/* WHERE THE ESTATE'S RULES START FROM, sec 1888, asked or set. */
+static int do_rule_default(const cli_opts_t *o) {
+	static const char *const SAID[] = {"each machine says for itself (none)", "nothing is allowed but what a rule gives (deny)",
+	                                   "everything is allowed but what a rule takes away (allow)"};
+	int from = FZN_RPC_RULE_FROM_NONE, rc;
+	if (o->value) {
+		from = !strcmp(o->value, "allow") ? FZN_RPC_RULE_FROM_ALLOW : !strcmp(o->value, "deny") ? FZN_RPC_RULE_FROM_DENY
+		       : !strcmp(o->value, "none")                                                    ? FZN_RPC_RULE_FROM_NONE
+		                                                                                      : -2;
+		if (from == -2) {
+			say("rule-default takes --value allow|deny|none, or nothing to ask\n");
+			return 1;
+		}
+		if ((rc = fzn_rpc_visit_rule_default_set(&g_call, from)) != FZN_RPC_OK) return call_failed(rc);
+	} else if ((rc = fzn_rpc_visit_rule_default(&g_call, &from)) != FZN_RPC_OK) {
+		return call_failed(rc);
+	}
+	printf("%s\n", SAID[from + 1]);
 	return 0;
 }
 
@@ -6636,6 +6666,7 @@ static int do_rule_why(const cli_opts_t *o) {
 	fzn_rpc_tty_escape(who, strlen(who), safe, sizeof safe);
 	printf("%s may %s %s here", safe, LEVELS[w.level], o->key ? o->key : "everything");
 	if (w.rule[0]) printf(", by the rule %s (rule-list)", w.rule);
+	else if (!strcmp(w.by, "visit/default")) printf(", as the estate allows everything a rule does not take away");
 	else if (w.by[0]) printf(", by this machine's own %s", w.by);
 	else printf(": nothing says they may%s", o->key ? "" : "; --key SUBJECT asks of one thing");
 	printf("\n");
@@ -7167,6 +7198,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "rule-list") == 0) return do_rule_list();
 	if (strcmp(cmd, "rule-remove") == 0) return do_rule_remove(o);
 	if (strcmp(cmd, "rule-why") == 0) return do_rule_why(o);
+	if (strcmp(cmd, "rule-default") == 0) return do_rule_default(o);
 	if (strcmp(cmd, "power-list") == 0) return do_power_list(o);
 	if (strcmp(cmd, "visitor-forbid") == 0) return do_visitor_forbid(o);
 	if (strcmp(cmd, "visited-list") == 0) return do_visited_list();

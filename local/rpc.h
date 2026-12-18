@@ -286,13 +286,14 @@ typedef struct fzn_rpc_let {
 int fzn_rpc_visitor_let(fzn_rpc_t *c, const char *principal, int level, const fzn_rpc_door_subject_t *subjects, size_t n,
                         fzn_rpc_let_t *told);
 /* A RULE OF THE ESTATE'S, sec 1871: what one person may do on every machine of theirs, or
- * on those named, said once. It adds to what each machine lets them do by itself and takes
- * nothing away; a machine a rule reaches opens its door to them. `list` gives each rule to
+ * on those named, said once. It adds to what each machine lets them do by itself, or with
+ * the level NOTHING takes away what the estate's other rules give (below); a machine a rule
+ * reaches opens its door to them. `list` gives each rule to
  * `each`; `add` makes one and answers its name in `id`, its own `id` not read. A login they
  * come in by is another thing: `everywhere` makes both, as `visitor_let` does for one
  * machine, its password too where they have none. */
 #define FZN_RPC_RULE_MACHINES 8
-enum { FZN_RPC_RULE_LOOK = 1, FZN_RPC_RULE_USE = 2, FZN_RPC_RULE_MANAGE = 3 };
+enum { FZN_RPC_RULE_NOTHING = 0, FZN_RPC_RULE_LOOK = 1, FZN_RPC_RULE_USE = 2, FZN_RPC_RULE_MANAGE = 3 };
 typedef struct fzn_rpc_visit_rule {
 	char id[9];
 	int level;
@@ -315,6 +316,15 @@ typedef struct fzn_rpc_visit_why {
 } fzn_rpc_visit_why_t;
 int fzn_rpc_visit_why(fzn_rpc_t *c, const char *principal, const char *what, fzn_rpc_visit_why_t *out);
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id);
+/* WHERE THE ESTATE'S RULES START FROM, sec 1888: everything let, and rules of NOTHING take
+ * away; nothing let, and rules give; or neither said, each machine's own settings, as before
+ * there was a choice. A rule of NOTHING wins over any rule that gives. To start from nothing
+ * somebody must already be given everything, or it is refused as denied: make that
+ * rule first. WHO may also be `machine:` and a machine's sixteen digits, or `machine:all`;
+ * a person is `fuzznet:` and their key, as a visit by key is. */
+enum { FZN_RPC_RULE_FROM_NONE = -1, FZN_RPC_RULE_FROM_DENY = 0, FZN_RPC_RULE_FROM_ALLOW = 1 };
+int fzn_rpc_visit_rule_default(fzn_rpc_t *c, int *from);
+int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from);
 /* TOLD WHO HAS A SAY, sec 1874: each device let in or taken out, each put in charge or no
  * more, each rule made, rewritten or ended, the last first. `seen` is this machine's alone:
  * what was done on it is, and the rest once `power_seen` says so, for every change up to

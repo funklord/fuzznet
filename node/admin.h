@@ -340,6 +340,10 @@ typedef struct fzn_node_admin {
 	 * written, so what this user granted it can go. */
 	void (*contact_gone)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]);
 	void *contact_gone_ctx;
+	/* WHAT THE ESTATE'S RULES SAY of `sender` running this node's verbs, sec 1888: 1 it may,
+	 * 0 it may not, -1 they say nothing and `remote/admin` decides as it did. NULL, -1. */
+	int (*remote_rule)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN]);
+	void *remote_rule_ctx;
 } fzn_node_admin_t;
 
 /* A GROUP'S SHARES FORGOTTEN, notes and files, as `fzn_node_groups_t.forget`

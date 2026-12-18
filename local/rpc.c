@@ -15043,14 +15043,14 @@ static int login_password_had(fzn_rpc_t *c, const char *principal, fzn_rpc_let_t
 	return FZN_RPC_OK;
 }
 
-static const char *const RULE_LEVELS[] = { "", "look", "use", "manage" };
+static const char *const RULE_LEVELS[] = { "nothing", "look", "use", "manage" };
 
 int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[9]) {
 	char arg[FZN_REQUEST_MAX], where[FZN_RPC_RULE_MACHINES * 17] = "all", until[32] = "";
 	const char *rest = NULL;
 	size_t rest_len = 0, w = 0;
 	id[0] = '\0';
-	if (!r || r->level < FZN_RPC_RULE_LOOK || r->level > FZN_RPC_RULE_MANAGE || r->machine_count > FZN_RPC_RULE_MACHINES)
+	if (!r || r->level < FZN_RPC_RULE_NOTHING || r->level > FZN_RPC_RULE_MANAGE || r->machine_count > FZN_RPC_RULE_MACHINES)
 		return encode_failed(c);
 	for (size_t i = 0; i < r->machine_count; i++)
 		w += (size_t)snprintf(where + w, sizeof where - w, "%s%.16s", i ? "," : "", r->machines[i]);
@@ -15065,6 +15065,25 @@ int fzn_rpc_visit_rule_add(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, char id[
 	memcpy(id, rest, 8);
 	id[8] = '\0';
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_visit_rule_default(fzn_rpc_t *c, int *from) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", "rule default", 12, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	if (rest_len == 5 && !memcmp(rest, "allow", 5)) *from = FZN_RPC_RULE_FROM_ALLOW;
+	else if (rest_len == 4 && !memcmp(rest, "deny", 4)) *from = FZN_RPC_RULE_FROM_DENY;
+	else if (rest_len == 4 && !memcmp(rest, "none", 4)) *from = FZN_RPC_RULE_FROM_NONE;
+	else return unreadable(c);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_visit_rule_default_set(fzn_rpc_t *c, int from) {
+	char arg[32];
+	if (from < FZN_RPC_RULE_FROM_NONE || from > FZN_RPC_RULE_FROM_ALLOW) return encode_failed(c);
+	return node_ack(c, "set", arg, snprintf(arg, sizeof arg, "rule default %s",
+	                                        from == FZN_RPC_RULE_FROM_ALLOW ? "allow" : from == FZN_RPC_RULE_FROM_DENY ? "deny" : "none"));
 }
 
 int fzn_rpc_visit_rule_remove(fzn_rpc_t *c, const char *id) {
@@ -15170,15 +15189,16 @@ static int rule_row(const char *w, size_t len, fzn_rpc_visit_rule_t *r) {
 	    || !fzn_unescape((const uint8_t *)f[5], n[5], (uint8_t *)r->who, sizeof r->who - 1, &got) || !got)
 		return 0;
 	memcpy(r->id, f[0], 8);
-	for (int l = FZN_RPC_RULE_LOOK; l <= FZN_RPC_RULE_MANAGE; l++)
+	r->level = -1;
+	for (int l = FZN_RPC_RULE_NOTHING; l <= FZN_RPC_RULE_MANAGE; l++)
 		if (strlen(RULE_LEVELS[l]) == n[1] && !memcmp(RULE_LEVELS[l], f[1], n[1])) r->level = l;
 	if (!(n[2] == 10 && !memcmp(f[2], "everything", 10))) memcpy(r->what, f[2], n[2]);
-	if (n[3] == 3 && !memcmp(f[3], "all", 3)) return r->level != 0;
+	if (n[3] == 3 && !memcmp(f[3], "all", 3)) return r->level >= 0;
 	for (size_t at = 0; at < n[3]; at += 17) {
 		if (r->machine_count == FZN_RPC_RULE_MACHINES || n[3] - at < 16 || (n[3] - at > 16 && f[3][at + 16] != '+')) return 0;
 		memcpy(r->machines[r->machine_count++], f[3] + at, 16);
 	}
-	return r->level != 0 && r->machine_count != 0;
+	return r->level >= 0 && r->machine_count != 0;
 }
 
 int fzn_rpc_visit_rules(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_visit_rule_t *r), void *ctx) {
@@ -15210,6 +15230,8 @@ int fzn_rpc_visit_rule_everywhere(fzn_rpc_t *c, const fzn_rpc_visit_rule_t *r, c
 	memset(told, 0, sizeof *told);
 	told->password_state = FZN_RPC_PASSWORD_KEPT;
 	snprintf(told->audience, sizeof told->audience, "config");
+	/* A RULE THAT TAKES AWAY, or one for a machine, wants no login (sec 1888). */
+	if (r->level == FZN_RPC_RULE_NOTHING || !strncmp(r->who, "machine:", 8)) return fzn_rpc_visit_rule_add(c, r, id);
 	if ((rc = login_there(c, told->audience, r->who, &there)) != FZN_RPC_OK
 	    || (!there && (rc = fzn_rpc_login_set(c, told->audience, r->who, "")) != FZN_RPC_OK)
 	    || (rc = login_password_had(c, r->who, told)) != FZN_RPC_OK)

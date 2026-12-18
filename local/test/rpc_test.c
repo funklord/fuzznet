@@ -196,6 +196,27 @@ static void test_the_estates_rules(void)
 	CHECK(fzn_rpc_visit_rules(&c, rule_read, &all) != FZN_RPC_OK, "a level nobody knows was read");
 	on(&c, &cut);
 	CHECK(fzn_rpc_visit_rules(&c, rule_read, &all) != FZN_RPC_OK, "a machine cut short was read");
+	{
+		/* FROM EITHER END, sec 1888: a rule of nothing, and where the rules start. */
+		struct script no = { { "ok 0 1 0 01234567,nothing,hostup,all,0,machine:all" }, 0, 1, 0, { { 0 } } };
+		struct script from = { { "ok allow", "ok deny", "ok none", "ok maybe", "ok deny" }, 0, 5, 0, { { 0 } } };
+		int f = 7;
+
+		on(&c, &no);
+		all.n = 2u;
+		CHECK(fzn_rpc_visit_rules(&c, rule_read, &all) == FZN_RPC_OK && all.n == 3u && all.rows[2].level == FZN_RPC_RULE_NOTHING
+		              && strcmp(all.rows[2].who, "machine:all") == 0 && strcmp(all.rows[2].what, "hostup") == 0,
+		      "a rule of nothing was not read");
+		on(&c, &from);
+		CHECK(fzn_rpc_visit_rule_default(&c, &f) == FZN_RPC_OK && f == FZN_RPC_RULE_FROM_ALLOW && strcmp(from.asked[0], "get rule default") == 0
+		              && fzn_rpc_visit_rule_default(&c, &f) == FZN_RPC_OK && f == FZN_RPC_RULE_FROM_DENY
+		              && fzn_rpc_visit_rule_default(&c, &f) == FZN_RPC_OK && f == FZN_RPC_RULE_FROM_NONE
+		              && fzn_rpc_visit_rule_default(&c, &f) != FZN_RPC_OK,
+		      "where the rules start was not read");
+		CHECK(fzn_rpc_visit_rule_default_set(&c, FZN_RPC_RULE_FROM_DENY) == FZN_RPC_OK && strcmp(from.asked[4], "set rule default deny") == 0
+		              && fzn_rpc_visit_rule_default_set(&c, 5) != FZN_RPC_OK,
+		      "where the rules start was not set as asked");
+	}
 	on(&c, &make);
 	CHECK(fzn_rpc_visit_rule_add(&c, &all.rows[1], id) == FZN_RPC_OK && strcmp(id, "89abcdef") == 0
 	              && strcmp(make.asked[0], "add rule use object 0123456789abcdef,fedcba9876543210 until=1796774400 fuzznet:" ID_A) == 0,

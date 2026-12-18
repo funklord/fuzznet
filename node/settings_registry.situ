@@ -187,7 +187,9 @@ registry node {
 	"visit/permit/" : text [min_size = 5, max_size = 256, scope = host, display = sensitive]
 		"which visitors may read (r) or change (rw) a verb's subject on this host, or call (x) it as a program's procedure, which then reads r and w as it does: login:alice=rwx, or any=r for everybody let in";
 	"visit/rule/" : text [min_size = 12, max_size = 256, scope = estate, display = sensitive]
-		"what one person may do on this estate's machines, a line: look, use or manage; everything or one subject; all, or machines by their sixteen digits; until=SECONDS where it ends; and who, as manage everything all login:alice. Rules only add";
+		"what one person may do on this estate's machines, a line: nothing, look, use or manage; everything or one subject; all, or machines by their sixteen digits; until=SECONDS where it ends; and who, as manage everything all login:alice, or nothing to take away (visit/default)";
+	"visit/default" : text [min_size = 4, max_size = 5, scope = estate, display = sensitive]
+		"where the estate's rules start from: allow, everything let and rules of nothing take away; deny, rules add; unset, each machine's own settings";
 	"visit/address" : address [max_size = 253, scope = host]
 		"where somebody outside finds this machine, HOST PORT, when that is not net/address: the address of the router before it, and the port that is passed on to this machine's own; a visit's code says it";
 	"visit/idle" : duration [min = 60, max = 43200, default = "15m", scope = host]

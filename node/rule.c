@@ -90,11 +90,12 @@ const char *fzn_rule_read(const uint8_t *value, size_t len, fzn_rule_t *out)
 	memset(out, 0, sizeof(*out));
 	if (!word(value, len, &at, &w, &n))
 		return "a rule is LEVEL WHAT WHERE [until=SECONDS] WHO";
-	for (i = FZN_RULE_LOOK; i <= FZN_RULE_MANAGE && !is(w, n, LEVELS[i]); i++)
+	for (i = FZN_RULE_NOTHING; i <= FZN_RULE_MANAGE && !is(w, n, LEVELS[i]); i++)
 		;
 	if (i > FZN_RULE_MANAGE)
-		return "a rule's level is look, use or manage";
+		return "a rule's level is nothing, look, use or manage";
 	out->level = (fzn_rule_level_t)i;
+	out->denies = i == FZN_RULE_NOTHING;
 	if (!word(value, len, &at, &w, &n)
 	    || (!is(w, n, EVERYTHING) && (n > FZN_PERMIT_SUBJECT_MAX || !fzn_node_permit_subject_ok((const char *)w, n))))
 		return "a rule is of everything, or of one subject that may be granted";
@@ -116,6 +117,14 @@ const char *fzn_rule_read(const uint8_t *value, size_t len, fzn_rule_t *out)
 	colon = strchr(out->who, ':');
 	if (!colon || colon == out->who || !colon[1])
 		return "a rule is for one principal, as login:alice or fuzznet:KEY";
+	if (strncmp(out->who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) == 0 && strcmp(out->who, FZN_RULE_MACHINES_WHO) != 0) {
+		const char *const m = out->who + sizeof(FZN_RULE_MACHINE_WHO) - 1u;
+
+		for (i = 0; i < FZN_RULE_MACHINE_LEN && ((m[i] >= '0' && m[i] <= '9') || (m[i] >= 'a' && m[i] <= 'f')); i++)
+			;
+		if (i != FZN_RULE_MACHINE_LEN || m[i])
+			return "a rule for a machine names it by its sixteen digits, or is for machine:all";
+	}
 	return NULL;
 }
 
@@ -144,7 +153,7 @@ int fzn_rule_here(const fzn_rule_t *rule, const char *machine, uint64_t now_s)
 {
 	size_t i;
 
-	if (!rule || !rule->level || (rule->until_s && now_s >= rule->until_s))
+	if (!rule || (!rule->level && !rule->denies) || (rule->until_s && now_s >= rule->until_s))
 		return 0;
 	for (i = 0; machine && i < rule->machine_count; i++)
 		if (memcmp(rule->machines[i], machine, FZN_RULE_MACHINE_LEN) == 0)
@@ -152,8 +161,75 @@ int fzn_rule_here(const fzn_rule_t *rule, const char *machine, uint64_t now_s)
 	return rule->machine_count == 0u;
 }
 
+/* WHETHER A RULE IS FOR `who`: by name, or `machine:all` for any machine. */
+static int rule_for(const fzn_rule_t *rule, const char *who)
+{
+	return strcmp(rule->who, who) == 0
+	       || (strcmp(rule->who, FZN_RULE_MACHINES_WHO) == 0 && strncmp(who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) == 0);
+}
+
 fzn_rule_level_t fzn_rule_gives(const fzn_rule_t *rule, const char *who, const char *what)
 {
-	return rule && who && what && strcmp(rule->who, who) == 0 && (!rule->what[0] || strcmp(rule->what, what) == 0) ? rule->level
-	                                                                                                              : FZN_RULE_NOTHING;
+	return rule && !rule->denies && who && what && rule_for(rule, who) && (!rule->what[0] || strcmp(rule->what, what) == 0)
+	               ? rule->level
+	               : FZN_RULE_NOTHING;
+}
+
+int fzn_rule_denies(const fzn_rule_t *rule, const char *who, const char *what)
+{
+	/* A SUBJECT TAKEN AWAY is one less of everything, so asked of everything it holds. */
+	return rule && rule->denies && who && what && rule_for(rule, who) && (!rule->what[0] || !what[0] || strcmp(rule->what, what) == 0);
+}
+
+int fzn_rule_default_read(const uint8_t *value, size_t len)
+{
+	return value && is(value, len, "allow") ? 1 : value && is(value, len, "deny") ? 0 : -1;
+}
+
+fzn_rule_level_t fzn_rule_decide(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
+                                 uint64_t now_s, const char *who, const char *what, size_t *which)
+{
+	fzn_rule_level_t most = allow > 0 ? FZN_RULE_MANAGE : FZN_RULE_NOTHING, gives;
+	const fzn_rule_t *r;
+	size_t i;
+
+	if (which)
+		*which = SIZE_MAX;
+	for (i = 0; i < n; i++) {
+		r = (const fzn_rule_t *)(const void *)((const char *)rules + i * stride);
+		if (fzn_rule_here(r, machine, now_s) && fzn_rule_denies(r, who, what)) {
+			if (which)
+				*which = i;
+			return FZN_RULE_NOTHING;
+		}
+	}
+	for (i = 0; allow <= 0 && i < n; i++) {
+		r = (const fzn_rule_t *)(const void *)((const char *)rules + i * stride);
+		if (fzn_rule_here(r, machine, now_s) && (gives = fzn_rule_gives(r, who, what)) > most) {
+			most = gives;
+			if (which)
+				*which = i;
+		}
+	}
+	return most;
+}
+
+/* SOMEBODY WHO STILL MANAGES EVERYTHING at a machine no rule names: one of those a rule for
+ * all gives it, or, where everything is allowed, somebody no rule names. A person: a machine
+ * kept is no way back in for anybody. */
+int fzn_rule_kept(const fzn_rule_t *rules, size_t n, size_t stride, int allow, uint64_t now_s)
+{
+	const fzn_rule_t *r;
+	size_t i;
+
+	if (allow > 0 && fzn_rule_decide(rules, n, stride, allow, NULL, now_s, "nobody:named", "", NULL) == FZN_RULE_MANAGE)
+		return 1;
+	for (i = 0; i < n; i++) {
+		r = (const fzn_rule_t *)(const void *)((const char *)rules + i * stride);
+		if (!r->denies && r->level == FZN_RULE_MANAGE && !r->what[0]
+		    && strncmp(r->who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) != 0
+		    && fzn_rule_decide(rules, n, stride, allow, NULL, now_s, r->who, "", NULL) == FZN_RULE_MANAGE)
+			return 1;
+	}
+	return 0;
 }

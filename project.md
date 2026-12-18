@@ -92738,6 +92738,10 @@ Sabotage: two entries, by that alone.
 Status:  open
 Decides: permission-rules
 
+*Partly answered by sec 1888 (holder, 2026-12-18): both ends are built to be tried -- everything
+denied with rules that give, or everything allowed with rules that take away -- and machines
+are WHO. Which fits is still open.*
+
 The holder, on sec 1854: machines are subjects too, so "our permission language
 syntax and model needs to be very good, so we can condense it into a short amount of
 text/gui"; and his own estate is too simple to judge it by. `tool/auth_rules.py`, in
@@ -93974,3 +93978,48 @@ it. The face looks every five seconds: its socket gone, it makes the directory a
 0700), listens, and says where the face is. Something else standing at the path is left alone.
 
 **Tests:** `tool/live_socket_gone.py`. Sabotage: two entries.
+
+## 1888. The estate's rules from either end, 2026-12-18 {#rules-either-end}
+
+Status:  settled 2026-12-18
+Decides: rules-either-end
+
+The holder, of sec 1858's question (what one machine may do at another once none is admin
+of all): "we are not sure what kind of permission system is required" -- so the rules are to
+start from either end, everything denied or everything allowed, to see which fits better. And
+the chicken and egg: denying everything shuts out whoever would write the rule that lets them
+back in, "maybe we should have everything-allowed at first, then we put an exception and
+everything disallowed as the first thing we do".
+
+    rule-default --value allow|deny|none          visit/default, the estate's
+    nothing everything all machine:all            a rule that takes away
+    manage everything all fuzznet:ROOT            a person, as a visit by key names them
+
+- **`visit/default`**: `deny`, nothing but what a rule gives; `allow`, everything but what a
+  rule of `nothing` takes away; unset, as before there was a choice -- rules only add, and
+  each machine's own settings (`remote/admin`, `visit/admin`) decide the rest. Nothing changes
+  for an estate that says neither.
+- **A rule of `nothing` wins** over any that gives, at either end; so one line still answers
+  why (`rule-why`): the widest that gives, the one that took it away, or the default.
+- **WHO may be a machine**, `machine:` and its `host/machine`, or `machine:all`. A host asking
+  to run another's verbs (sec 543's remote hop, sec 1834's `line`) is judged as its machine
+  and as its person, `fuzznet:ROOT`: a `nothing` rule for either refuses it; else either
+  given everything lets it, past `remote/admin`. Where the estate says nothing of either and
+  has no default, `remote/admin` decides as it did.
+- **Everything allowed is the estate's own**: a host whose chain is here, or a login the
+  estate made. A contact's device gets only what a rule names it for.
+- **The chicken and egg, by order and a refusal.** Set to `deny`, or a rule made or ended,
+  is refused while nobody would still manage everything at a machine no rule names; a person,
+  as a machine kept is no way back in for anybody. So the exception comes first and the door
+  shuts after, as the holder put it, in whichever order a person tries: refused, they are told
+  which rule to make. Under `allow` somebody no rule names is kept, so taking people away one
+  by one never trips it.
+
+*Rejected:* the most specific rule winning (a person's over `machine:all`), which reads better
+in a long list and answers why less plainly; and a default per level, which nobody has asked
+for yet.
+
+**Left:** sec 1858's groups, `for PERSON` and a second signature; a rule of the person's own
+devices apart from the machines; and which end the holder settles on, which is what this is for.
+
+**Tests:** `rule_test`, `rpc_test`, `tool/live_rules.py` case h. Sabotage: five entries.

@@ -12,6 +12,11 @@
        answered it, and a second time changes nothing (sec 1878)
     g  N2, another new one, joins N by a code funk asks of N from F: his too by the same rule,
        and no device of his own
+    h  from either end, sec 1888: denying everything is refused while nobody would manage
+       everything; with the person given it first, it is not. M1 then runs M2's verbs by that
+       rule, with no remote/admin at M2; a rule of nothing for every machine takes it away. All
+       allowed, M1 runs them with no rule for it, a person taken away by name may not, and funk,
+       of another estate, gets nothing by it
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -29,7 +34,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 640.0
 WHO = ("m1", "m2", "f", "n", "n2")
 LOOK, CHANGE = "list hostup", "set setting host x/seen 1"
 
@@ -193,6 +198,43 @@ def main(argv):
 			if key["n2"] in said("f", "list sibling"):
 				raise failed("g: N2 is a device of funk's own")
 			print("livecheck: g: a second machine beside it, by a code he asked for from his own device, is his as well")
+
+			def m1_at_m2():
+				return said("m1", "rrpc line at %s %s" % (key["m2"], CHANGE)).startswith("ok ok")
+
+			if m1_at_m2():
+				raise failed("h: M1 runs M2's verbs before any rule or remote/admin")
+			rc, out = cli("m1", "rule-default", "--value", "deny")
+			if rc == 0 or "manage everything" not in out:
+				raise failed("h: denying everything with nobody to manage was %d %r" % (rc, out[:200]))
+			person = rules("m1", "rule-add", "--name", "fuzznet:" + root, "--value", "manage")
+			person = [w for w in person.split() if len(w) == 8 and all(c in "0123456789abcdef" for c in w)][0]
+			if "nothing is allowed" not in rules("m1", "rule-default", "--value", "deny"):
+				raise failed("h: denying everything was refused with the person given it")
+			rc, out = cli("m1", "rule-remove", "--id", person)
+			if rc == 0:
+				raise failed("h: the one rule that keeps the person was ended while denying")
+			until("h: M1 may not run M2's verbs by the person's rule", m1_at_m2)
+			rc, why = cli("m2", "rule-why", "--name", "login:nobody")
+			if rc != 2:
+				raise failed("h: denying, nobody may: %r" % why)
+			machines = rules("m1", "rule-add", "--name", "machine:all", "--value", "nothing")
+			machines = [w for w in machines.split() if len(w) == 8 and all(c in "0123456789abcdef" for c in w)][0]
+			until("h: a rule of nothing for every machine did not take M1's away", lambda: not m1_at_m2())
+			rules("m1", "rule-remove", "--id", machines)
+			rules("m1", "rule-default", "--value", "allow")
+			rules("m1", "rule-remove", "--id", person)
+			until("h: all allowed, M1 may not run M2's verbs", m1_at_m2)
+			rc, why = cli("m2", "rule-why", "--name", "login:nobody")
+			if "manage everything here, as the estate allows" not in why:
+				raise failed("h: all allowed, why is said as %r" % why)
+			if at("m2", CHANGE):
+				raise failed("h: all allowed, funk of another estate changes M2")
+			rules("m1", "rule-add", "--name", "fuzznet:" + root, "--value", "nothing")
+			until("h: the person taken away by name still runs M2's verbs", lambda: not m1_at_m2())
+			if "everything is allowed" not in rules("m2", "rule-default"):
+				raise failed("h: M2 does not say where its rules start")
+			print("livecheck: h: from either end, the exception first, and machines by the rules")
 			print("livecheck: one's machines by one rule: passed")
 			return 0
 		finally:

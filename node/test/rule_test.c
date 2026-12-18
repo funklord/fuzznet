@@ -34,8 +34,15 @@ int main(void)
 		"look everything " ONE ", login:a", "look everything 0123456789ABCDEF login:a", "look everything all until= login:a",
 		"look everything all until=0 login:a", "look everything all until=12x login:a", "look everything all until=5",
 		"look everything all login:a login:b", "look everything all login:a%2", "look everything all login:a%00b",
-		"look everything " ONE "," ONE "," ONE "," ONE "," ONE "," ONE "," ONE "," ONE "," ONE " login:a"
+		"look everything " ONE "," ONE "," ONE "," ONE "," ONE "," ONE "," ONE "," ONE "," ONE " login:a",
+		"look everything all machine:" ONE "0", "look everything all machine:0123", "look everything all machine:ALL",
+		"none everything all login:a"
 	};
+	static const char *const ESTATE[] = {
+		"manage everything all login:alice", "nothing hostup all login:alice", "look everything all machine:all",
+		"nothing everything " ONE " machine:" TWO, "manage everything " TWO " login:bob"
+	};
+	fzn_rule_t rules[5];
 	char line[FZN_SETTING_VALUE_MAX + 1u];
 	fzn_rule_t r;
 	size_t i, n;
@@ -68,6 +75,37 @@ int main(void)
 	CHECK(!fzn_rule_write(&r, line, sizeof(line)), "a rule for nobody is written");
 	memset(&r, 0, sizeof(r));
 	CHECK(!fzn_rule_here(&r, NULL, 1u), "no rule at all reaches a machine");
+
+	/* FROM EITHER END, sec 1888. */
+	for (i = 0; i < 5u; i++)
+		CHECK(!read_one(ESTATE[i], &rules[i]), "'%s' does not read", ESTATE[i]);
+	CHECK(rules[1].denies && !rules[0].denies && fzn_rule_here(&rules[1], NULL, 1u), "a nothing rule is not one that takes away");
+	n = fzn_rule_write(&rules[3], line, sizeof(line));
+	CHECK(n == strlen(ESTATE[3]) && !memcmp(line, ESTATE[3], n), "a nothing rule is not written as read");
+	CHECK(fzn_rule_default_read((const uint8_t *)"allow", 5u) == 1 && fzn_rule_default_read((const uint8_t *)"deny", 4u) == 0
+	              && fzn_rule_default_read((const uint8_t *)"al", 2u) == -1 && fzn_rule_default_read(NULL, 0u) == -1,
+	      "the default reads wrong");
+#define DECIDE(allow, at, who, what) fzn_rule_decide(rules, 5u, sizeof(rules[0]), allow, at, 1u, who, what, &i)
+	CHECK(DECIDE(0, NULL, "login:alice", "root") == FZN_RULE_MANAGE && i == 0u, "denying, a rule that gives does not");
+	CHECK(DECIDE(0, NULL, "login:alice", "hostup") == FZN_RULE_NOTHING && i == 1u, "one subject taken away is given");
+	CHECK(DECIDE(0, NULL, "login:alice", "") == FZN_RULE_NOTHING, "taken one subject, everything is still managed");
+	CHECK(DECIDE(0, NULL, "login:carol", "") == FZN_RULE_NOTHING && i == SIZE_MAX, "denying, one no rule names is let");
+	CHECK(DECIDE(1, NULL, "login:carol", "") == FZN_RULE_MANAGE && i == SIZE_MAX, "allowing, one no rule names is not let");
+	CHECK(DECIDE(-1, NULL, "login:carol", "") == FZN_RULE_NOTHING, "unsaid is not deny");
+	CHECK(DECIDE(0, NULL, "machine:" ONE, "object") == FZN_RULE_LOOK && DECIDE(1, NULL, "machine:" ONE, "") == FZN_RULE_MANAGE,
+	      "machine:all is not every machine");
+	CHECK(DECIDE(1, ONE, "machine:" TWO, "") == FZN_RULE_NOTHING && DECIDE(1, TWO, "machine:" TWO, "") == FZN_RULE_MANAGE,
+	      "a machine taken away somewhere is not, or everywhere");
+	CHECK(DECIDE(0, TWO, "login:bob", "") == FZN_RULE_MANAGE && DECIDE(0, ONE, "login:bob", "") == FZN_RULE_NOTHING,
+	      "a rule for one machine gives at another");
+	CHECK(fzn_rule_kept(rules, 5u, sizeof(rules[0]), 1, 1u), "allowing, nobody is kept");
+	CHECK(!fzn_rule_kept(rules, 5u, sizeof(rules[0]), 0, 1u), "denying, alice is kept though she is denied hostup, or bob by one machine");
+	CHECK(fzn_rule_kept(rules, 1u, sizeof(rules[0]), 0, 1u), "denying, alice alone is not kept");
+	CHECK(!fzn_rule_kept(rules + 2, 2u, sizeof(rules[0]), 0, 1u), "a machine is kept as somebody");
+	(void)read_one("nothing everything all machine:all", &rules[2]);
+	(void)read_one("nothing everything all login:alice", &rules[3]);
+	CHECK(fzn_rule_kept(rules + 2, 1u, sizeof(rules[0]), 1, 1u), "allowing, taking every machine away leaves nobody");
+	CHECK(!fzn_rule_kept(rules, 4u, sizeof(rules[0]), 0, 1u), "alice taken away is kept");
 	printf("rule_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures != 0;
 }

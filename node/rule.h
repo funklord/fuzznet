@@ -12,10 +12,19 @@
  * WHERE  `all`, or machines by their `host/machine`, apart by commas.
  * WHO    a principal, as they log in: a space, `%` and control bytes as %XX.
  *
- * RULES ONLY ADD: none takes away what another gives, or what a machine's own settings
- * give (`visit/admin`, `visit/permit/`), and the most that any gives is what holds. So one
- * rule answers why somebody may, and no rule why they may not. A rule is the estate's: who
- * wrote it may go and it stays.
+ * FROM EITHER END, sec 1888: the estate's `visit/default` is `deny`, where rules add, or
+ * `allow`, where everything is let and rules of the level `nothing` take away; neither set,
+ * an estate is as it was before, and rules only add. A `nothing` rule wins over any that
+ * gives, in both, so one rule still answers why: the widest that gives, or the one that took
+ * it away. Somebody must still manage everything when the estate says either: see
+ * `fzn_rule_kept`, which is what lets an estate start with everything let and close it,
+ * keeping the one exception first.
+ *
+ * WHO is a principal as they log in, or a machine as `machine:` and its `host/machine`, or
+ * `machine:all` for every one of the estate's machines.
+ *
+ * What rules give adds to what a machine's own settings give (`visit/admin`,
+ * `visit/permit/`). A rule is the estate's: who wrote it may go and it stays.
  *
  * ONE THAT DOES NOT READ gives nobody anything. Reads, and keeps nothing.
  */
@@ -32,11 +41,15 @@
 #define FZN_RULE_ID_LEN 8u /* hex digits after it */
 #define FZN_RULE_MACHINE_LEN 16u
 #define FZN_RULE_MACHINES_MAX 8u
+#define FZN_RULE_DEFAULT_KEY "visit/default"
+#define FZN_RULE_MACHINE_WHO "machine:"
+#define FZN_RULE_MACHINES_WHO "machine:all"
 
 typedef enum fzn_rule_level { FZN_RULE_NOTHING = 0, FZN_RULE_LOOK = 1, FZN_RULE_USE = 2, FZN_RULE_MANAGE = 3 } fzn_rule_level_t;
 
 typedef struct fzn_rule {
 	fzn_rule_level_t level;
+	int denies; /* a `nothing` rule: takes away */
 	char what[FZN_PERMIT_SUBJECT_MAX + 1u]; /* "" for everything */
 	char machines[FZN_RULE_MACHINES_MAX][FZN_RULE_MACHINE_LEN + 1u];
 	size_t machine_count; /* 0 for all */
@@ -55,6 +68,24 @@ int fzn_rule_here(const fzn_rule_t *rule, const char *machine, uint64_t now_s);
 /* WHAT IT GIVES `who` of `what` where it reaches; `what` "" asks of everything. */
 fzn_rule_level_t fzn_rule_gives(const fzn_rule_t *rule, const char *who, const char *what);
 
+/* WHETHER A `nothing` RULE TAKES `what` AWAY FROM `who`; taking one subject takes away
+ * everything, asked of everything. */
+int fzn_rule_denies(const fzn_rule_t *rule, const char *who, const char *what);
+
 const char *fzn_rule_level_word(fzn_rule_level_t level);
+
+/* THE ESTATE'S `visit/default`: 1 allow, 0 deny, -1 neither. */
+int fzn_rule_default_read(const uint8_t *value, size_t len);
+
+/* WHAT `who` MAY DO OF `what` at `machine` by `n` rules `stride` bytes apart and the default
+ * (`allow` 1, 0 deny, -1 not said, which is deny): a `nothing` rule that reaches gives nothing;
+ * else the default allowing gives everything; else the most a rule gives. `which` is set to
+ * the index of the rule that said so, or SIZE_MAX for the default. */
+fzn_rule_level_t fzn_rule_decide(const fzn_rule_t *rules, size_t n, size_t stride, int allow, const char *machine,
+                                 uint64_t now_s, const char *who, const char *what, size_t *which);
+
+/* WHETHER SOMEBODY still manages everything at a machine no rule names, by these rules and
+ * this default: what an estate may not be left without, sec 1888. */
+int fzn_rule_kept(const fzn_rule_t *rules, size_t n, size_t stride, int allow, uint64_t now_s);
 
 #endif /* FZN_NODE_RULE_H */
