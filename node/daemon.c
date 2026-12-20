@@ -39661,6 +39661,41 @@ static fzn_claim_t *face_claim;
 #endif
 static char face_written[1100];
 
+/* THE PORT THE NODE LAST SERVED ON, sec 1909, beside `face`: a program told no port that takes
+ * the face from one told one serves there, or the node was out of reach from the moment a
+ * fuller program took it over. Kept when the face stops, as the next to start is likeliest the
+ * same person's other program. 0 for none. */
+#define FACE_UDP_FILE "face-udp"
+
+static void face_udp_write(const char *core_dir, long port)
+{
+	char path[1110], tmp[1120];
+	FILE *f;
+
+	(void)snprintf(path, sizeof(path), "%s/" FACE_UDP_FILE, core_dir);
+	(void)snprintf(tmp, sizeof(tmp), "%s.new", path);
+	if (!(f = fopen(tmp, "w")))
+		return;
+	(void)fprintf(f, "%ld\n", port);
+	if (fclose(f) != 0 || rename(tmp, path) != 0)
+		(void)unlink(tmp);
+}
+
+static long face_udp_read(const char *core_dir)
+{
+	char path[1110];
+	long port = 0;
+	FILE *f;
+
+	(void)snprintf(path, sizeof(path), "%s/" FACE_UDP_FILE, core_dir);
+	if (!(f = fopen(path, "r")))
+		return 0;
+	if (fscanf(f, "%ld", &port) != 1 || port <= 0 || port > 65535)
+		port = 0;
+	(void)fclose(f);
+	return port;
+}
+
 static void face_unwrite(void)
 {
 	if (face_written[0])
@@ -43257,6 +43292,24 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		face_copy(sock_path, sock_path);
 	}
 
+	/* TOLD NO PORT, THE FACE SERVES WHERE THE NODE DID, sec 1909: the one it took the face from,
+	 * which lets it go as it starts again to follow, asked again for five seconds. */
+	{
+		const long kept = udp_port < 0 && !cli.has_udp_port && face_dir ? face_udp_read(face_dir) : 0;
+		unsigned tries;
+
+		for (tries = 0; kept && tries < 50u && fzn_udp_bind(family, NULL, (uint16_t)kept, &ufd) != FZN_UDP_OK; tries++)
+			(void)poll(NULL, 0, 100);
+		if (kept && ufd >= 0) {
+			fzn_udp_close(ufd);
+			ufd = -1;
+			udp_port = kept;
+			say(FZN_ENTRY_NOTE, "node", "serving on udp port %ld, where this node last served, as this program was told none", kept);
+		} else if (kept) {
+			say(FZN_ENTRY_WARNING, "node", "udp port %ld, where this node last served, is another's: this program serves none, "
+			    "and the node is out of reach until one that does takes the face", kept);
+		}
+	}
 	if (udp_port >= 0) {
 		/* FUZZNET'S SPAN, sec 1289: its first free port, the root span's
 		 * below 1024 only for a daemon allowed to bind there. */
@@ -43286,6 +43339,8 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		}
 		state.udp_fd = ufd;
 		state.config.serves_remote = 1;
+		if (face_dir)
+			face_udp_write(face_dir, udp_port);
 		node_udp_fd = ufd;
 		/* EACH DATAGRAM'S MARK REPORTED, sec 1112: counted by `get marks`. */
 		if (fzn_udp_read_marks(ufd) != FZN_UDP_OK)

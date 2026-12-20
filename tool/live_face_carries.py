@@ -12,6 +12,7 @@ the faults build), F one with all of them.
     e  as on the ml350 (fuzzypickles, 20261218T1122Z), both programs with an extension and on
        the one socket a person's programs use: F is handed the face, listens there and stays,
        L waits to follow it there, and what is asked there is answered
+    f  L told a UDP port and F none: F, handed the face, serves where L did (sec 1909)
 
 BOUNDED FROM INSIDE: one deadline; each daemon in its own process group, stopped by
 SIGTERM then SIGKILL, and checked gone.
@@ -30,7 +31,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_trim import ask, failed  # noqa: E402
 
-DEADLINE_S = 200.0
+DEADLINE_S = 300.0
 
 
 def main(argv):
@@ -41,6 +42,7 @@ def main(argv):
 	program = {"l": fuzznetd, "f": fuzznetd}
 	deadline = time.monotonic() + DEADLINE_S
 	procs = {}
+	extra = {"l": [], "f": []}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzc.", dir="/tmp") as sock_dir:
 		store = os.path.join(scratch, "store")
@@ -54,7 +56,7 @@ def main(argv):
 			log = open(os.path.join(scratch, who + ".err"), "a")
 			procs[who] = subprocess.Popen([program[who], "--socket=" + socks[who], "--fuzznet-dir=" + store,
 			                               "--log-dir=" + os.path.join(scratch, "log-" + who),
-			                               "--fuzznet-service=1", "--fuzznet-product=1"],
+			                               "--fuzznet-service=1", "--fuzznet-product=1"] + extra[who],
 			                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
 
 		def stop(who):
@@ -132,6 +134,20 @@ def main(argv):
 			if "could not listen" in said("f") or "following it there" not in said("l"):
 				raise failed("e: F could not listen: %r" % said("f")[-500:])
 			print("livecheck: e: on the one socket, F takes the face and serves there")
+
+			# f: THE PORT, sec 1909: L told one, F none; F handed the face serves where L did.
+			stop("f")
+			stop("l")
+			socks["f"] = os.path.join(sock_dir, "f2")
+			udp = str(49700 + os.getpid() % 200)
+			extra["l"] = ["--udp-port=" + udp]
+			start("l")
+			until("f: L told a port never served", lambda: face() == socks["l"], 30.0)
+			start("f")
+			until(lambda: "f: F was never handed the face: %r" % said("f")[-500:], lambda: face() == socks["f"], 40.0)
+			until(lambda: "f: F, told no port, does not serve where L did: %r" % said("f")[-700:],
+			      lambda: "serving on udp port %s, where this node last served" % udp in said("f"), 20.0)
+			print("livecheck: f: F, told no port, serves where L, told one, did")
 			print("livecheck: the face goes to the program that carries most: passed")
 			return 0
 		finally:

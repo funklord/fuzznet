@@ -9416,7 +9416,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A SOCKET TAKEN AWAY WITH ITS DIRECTORY, at a last logout, sec 1887.
 	@timeout 90 python3 tool/live_socket_gone.py $(FUZZNETD)
 	@# THE FACE TO THE PROGRAM THAT CARRIES MOST of the node, sec 1886.
-	@timeout 260 python3 tool/live_face_carries.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/faults/node/test/ext_daemon
+	@timeout 360 python3 tool/live_face_carries.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/faults/node/test/ext_daemon
 	@# WHAT ONE DEVICE SHARES, shared by the others when it is gone, sec 1885.
 	@timeout 430 python3 tool/live_share_outlives.py $(BUILD_DIR)/faults/fuzznetd
 	@# A PERSON AND THEIR MACHINES IN ONE ESTATE, taken apart, sec 1883.

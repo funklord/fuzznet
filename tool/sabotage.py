@@ -21739,6 +21739,13 @@ SABOTAGES = [
 		"a contact's groups are asked of their phone, which nobody reaches, and not of the server that answers; live_home f -- sec 1908",
 	),
 	(
+		"face-port-left",
+		"node/daemon.c",
+		"\t\tconst long kept = udp_port < 0 && !cli.has_udp_port && face_dir ? face_udp_read(face_dir) : 0;\n",
+		"\t\tconst long kept = 0;\n",
+		"a program told no port that is handed the face serves none, and the node is out of reach; live_face_carries f -- sec 1909",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

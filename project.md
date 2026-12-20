@@ -93972,7 +93972,7 @@ would have to know there is one to set. What a program carries says what a perso
 **Left:** two programs that carry as much go by who came first, as before; a program's own verbs are
 answered by the face alone, so one with an extension of its own that follows still lacks them. And the
 port is each program's own to be told: one started with no `--udp-port` that takes the face from one
-with it serves none, and the node is out of reach (met by `live_ext` c9, 2026-12-20).
+with it served none, and the node was out of reach (met by `live_ext` c9, 2026-12-20); sec 1909.
 
 **FOUND on the ml350, the same day** (fuzzypickles, 20261218T1122Z): dirigentd handed fzpd the
 face, and fzpd could not listen and ended, twice, leaving the node to dirigentd. Both find the
@@ -94717,3 +94717,28 @@ either way between two at home, and 16 s from a group of two who reach each othe
 friend's machine to a line each way in it.
 
 **Tests:** `tool/live_home.py` f, `tool/live_friend_relay.py` e. Sabotage: three entries.
+
+## 1909. A face told no port serves where the node did, 2026-12-20 {#face-port}
+
+Status:  settled 2026-12-20
+Decides: face-port
+
+Met by `live_ext` c9 (sec 1886, *Left*): a program started with no `--udp-port` that took the face
+from one started with it served no UDP at all, and the node's devices and contacts reached
+nothing from the second it was handed over.
+
+- **The face writes the port it serves on**, `face-udp` beside `face` in the core directory, and
+  leaves it when it stops.
+- **A program told no port that becomes the face serves there**, said so in its log, and asks
+  again for five seconds as the one it took over lets the port go; where it stays another's, it
+  says that the node is out of reach and serves none.
+
+*Rejected:* refusing to take the face without a port: the program would leave the node to one
+that carries less, which sec 1886 settled the other way. *Rejected:* each program writing the same
+`--udp-port` by hand: nothing tells a person they must, and a program is written without knowing
+which others share its node.
+
+Anyone who means a node to serve no UDP after it once did removes `face-udp`; nothing does so
+today, which is a choice no program has asked for.
+
+**Tests:** `tool/live_face_carries.py` f. Sabotage: one entry.
