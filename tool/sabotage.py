@@ -21503,8 +21503,8 @@ SABOTAGES = [
 	(
 		"tcp-joined-through",
 		"node/daemon.c",
-		"\t\t\t\t\ttcp_base_targets(pulls, npulls_base);\n",
-		"",
+		"\t    || tcp_via(pt->pairing.node, host, &port)",
+		"\t    || 0",
 		"the host this one joined by is never asked over TCP; live_tcp only -- sec 1898",
 	),
 	(
@@ -21660,6 +21660,20 @@ SABOTAGES = [
 		"\tmemcpy(in + sizeof(LABEL), nonce, 16u);\n",
 		"\tmemset(in + sizeof(LABEL), 0, 16u);\n",
 		"the same mark is asked of every friend and each time, so two can tell they were asked about one person; caught by relay_test -- sec 1905",
+	),
+	(
+		"way-said-waits",
+		"node/daemon.c",
+		"\t\tway_said(request);\n",
+		"\t\t(void)way_said;\n",
+		"a way a person says is gone by only from the next timed round, up to a minute on; live_via only -- sec 1906",
+	),
+	(
+		"way-base-unturned",
+		"node/daemon.c",
+		"\t\t\t\t\tbase_targets_ways(pulls, npulls_base);\n",
+		"\t\t\t\t\t(void)base_targets_ways;\n",
+		"the host one joined by is asked where it always was once its way's setting is gone; live_via only -- sec 1906",
 	),
 	(
 		"state-dir-backup-mode-0700",

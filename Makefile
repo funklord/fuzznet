@@ -9408,7 +9408,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# AN ESTATE'S INVITE DEPLOYED OVER SSH, and joined by, sec 1894.
 	@timeout 670 python3 tool/live_deploy.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# A HOST REACHED OVER A STREAM, as over ssh, sec 1891.
-	@timeout 300 python3 tool/live_via.py $(FUZZNETD) $(BRIDGE)
+	@timeout 480 python3 tool/live_via.py $(FUZZNETD) $(BRIDGE)
 	@timeout 450 python3 tool/live_tcp.py $(FUZZNETD) $(BRIDGE)
 	@timeout 550 python3 tool/live_introduce_phone.py $(FUZZNETD)
 	@# A FRESH HOST'S FIRST CALL to one gone, held once, sec 1890.

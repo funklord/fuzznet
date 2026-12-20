@@ -5,7 +5,8 @@
     b  a bridge listens at A's side and carries A's frames over a command's stdin and stdout
        to a bridge beside B -- here the second bridge itself, where a person would put
        `ssh -J jump hostb fuzznet-bridge ...`; A told by its own net/via/ that B is there
-       asks B there, and is answered over it
+       asks B there, and is answered over it; told a wrong way and the right one again, it
+       takes it up within seconds (sec 1906), and B its own word of where A is
     c  the bridge gone, A's calls to B are not answered: they went that way and no other
     d  sec 1893: A told by its own net/ssh/ to reach B over ssh runs the bridge itself, ssh
        here a script that runs the far command as it is, and reaches B by it
@@ -28,7 +29,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 280.0
+live_trim.DEADLINE = time.monotonic() + 460.0
 WHO = ("a", "b")
 
 
@@ -104,6 +105,26 @@ def main(argv):
 				raise failed("b: A would not be told where B is reached")
 			until("b: A does not reach B over the bridge: %r" % (said("a", "list leg")[:600],), lambda: reaches() and over_bridge(), 90.0)
 			print("livecheck: b: A, told by net/via/, reaches B over a stream")
+
+			# THERE AND THEN, sec 1906: told wrong, B is not reached; told right, it is, well
+			# before a timed round could have read it.
+			said("a", "set setting host net/via/%s 127.0.0.1 %s" % (b[:32], nowhere))
+			until("b: A told a way where nothing answers still reaches B", lambda: not reaches(), 30.0)
+			time.sleep(8.0)
+			at = time.monotonic()
+			said("a", "set setting host net/via/%s 127.0.0.1 %s" % (b[:32], listen))
+			until("b: the way said right again was not taken up at once", reaches, 6.0)
+			print("livecheck: b: a way said anew is gone by at once, in %.1f s" % (time.monotonic() - at))
+
+			# AND ROUND BY ROUND, for the host one joined by, which keeps its place in them.
+			a_key = said("a", "get identity").split()[1]
+			said("b", "set setting host net/via/%s 127.0.0.1 %s" % (a_key[:32], nowhere))
+			until("b: the host B joined by is reached whatever B's own net/via/ says",
+			      lambda: not said("b", "rrpc status at " + a_key).startswith("error no procedure"), 30.0)
+			said("b", "remove setting host net/via/" + a_key[:32])
+			until("b: that setting removed, the host B joined by is not reached as before",
+			      lambda: said("b", "rrpc status at " + a_key).startswith("error no procedure"), 90.0)
+			print("livecheck: b: the host one joined by is asked where a person says, and back")
 
 			os.killpg(carrier.pid, signal.SIGTERM)
 			carrier.wait(timeout=10)

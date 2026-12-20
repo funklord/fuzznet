@@ -94615,3 +94615,24 @@ leaves the two apart for want of a setting on a third person's machine that says
 **Left:** strangers, the rest of fuzzypickles' *Volunteer relays*; and a friend of a friend.
 
 **Tests:** `relay_test`, `tool/live_friend_relay.py`. Sabotage: four entries.
+
+## 1906. A way a person says is gone by at once, 2026-12-20 {#way-at-once}
+
+Status:  settled 2026-12-20
+Decides: way-at-once
+
+netcfgd, 20261220T1818Z, where a change moves many hosts to new addresses at one instant and
+each undoes it if not reached in time: this host's own `net/via/` was read by the next timed
+round alone, so a call went to the old address for up to a minute.
+
+- **Written or removed, it is followed there and then**, `net/ssh/` as well: the way is turned,
+  what calls and rounds held against that host is dropped, and a round begins, which does the
+  rest -- a host in no turn yet, and where one is asked once the setting is gone.
+- **And for the host one joined by**, or named at the start, which was asked where it always had
+  been whatever was said: only a sibling was looked up by the setting. Its place is now turned
+  each round and back, one for each, where the TCP way (sec 1898) had one for all of them.
+
+This host's own word only. An admin's, written from another host, is read by the round that
+brings it.
+
+**Tests:** `tool/live_via.py` b. Sabotage: two entries.

@@ -543,6 +543,8 @@ static void publish(const char *subject, const char *name)
 		catalog_untold = 0;
 	(void)fzn_node_events_publish(&node_events, subject, name);
 }
+/* THIS HOST'S OWN WORD of how it reaches another, sec 1906, below. */
+static void way_said(const fzn_request_t *request);
 static void publish_change(const fzn_request_t *request, const char *reply, size_t n,
                            size_t reply_cap);
 
@@ -1129,6 +1131,8 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
 	subject[s] = '\0';
 	if (at < request->arg_len && request->arg[at] != ' ')
 		return;
+	if (!strcmp(subject, "setting"))
+		way_said(request);
 	/* `add event` PUBLISHED ITS OWN EVENT ALREADY (sec 1419): told again as
 	 * a change of `event`, each subscriber would read a second line no
 	 * state stands behind. */
@@ -40720,10 +40724,6 @@ static struct tcp_host {
 	uint16_t local; /* 127.0.0.1's port the process hears */
 	char to[FZN_NODE_SETTINGS_HOST_MAX + 1u];
 	uint16_t to_port;
-	/* WHERE UDP HAS IT, for a target that is not built anew each round. */
-	const char *udp_host;
-	long udp_port;
-	fzn_udp_addr_t udp_node;
 } *tcp_hosts;
 static size_t n_tcp_hosts, tcp_hosts_room;
 
@@ -40909,34 +40909,106 @@ static void tcp_round(const uint8_t host[FZN_PUBKEY_LEN], int answered)
 }
 
 /* THE TARGETS THIS NODE WAS TOLD OF or joined by, which keep their place from round to
- * round: turned to the TCP way and back. */
-static void tcp_base_targets(struct pull_target *pulls, size_t n)
+ * round: turned to the way a person said (net/ssh/, net/via/) or to the TCP one, as a
+ * sibling built each round is, and back to where they were told to be. */
+static struct base_way {
+	const char *host;
+	long port;
+	fzn_udp_addr_t node;
+	int turned;
+	char here[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+} base_ways[FZND_ROUND_TARGETS_MAX];
+
+static void base_target_way(struct pull_target *pt, struct base_way *w)
 {
-	static char here[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	fzn_udp_addr_t node;
+	uint16_t port = 0;
+
+	if (ssh_via(pt->pairing.node, host, &port) || fzn_node_settings_via(&node_settings, pt->pairing.node, host, &port)
+	    || tcp_via(pt->pairing.node, host, &port)) {
+		if (fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK) {
+			say(FZN_ENTRY_WARNING, "node/round", "%s port %u, the way said to %02x%02x%02x%02x, is no address here: asked where it "
+			    "was", host, (unsigned)port, pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3]);
+			return;
+		}
+		if (!w->turned) {
+			w->host = pt->host;
+			w->port = pt->port;
+			w->node = pt->caller.node;
+			w->turned = 1;
+		}
+		(void)snprintf(w->here, sizeof(w->here), "%s", host);
+		pt->host = w->here;
+		pt->port = (long)port;
+		pt->caller.node = node;
+	} else if (w->turned) {
+		pt->host = w->host;
+		pt->port = w->port;
+		pt->caller.node = w->node;
+		w->turned = 0;
+	}
+}
+
+static void base_targets_ways(struct pull_target *pulls, size_t n)
+{
 	size_t i;
 
-	for (i = 0; i < n; i++) {
-		struct pull_target *pt = &pulls[i];
-		struct tcp_host *h = pt->gone ? NULL : tcp_host_of(pt->pairing.node, 0);
-		uint16_t port = 0;
+	for (i = 0; i < n && i < FZND_ROUND_TARGETS_MAX; i++)
+		if (!pulls[i].gone)
+			base_target_way(&pulls[i], &base_ways[i]);
+}
 
-		if (!h)
+/* THIS HOST'S OWN net/via/ OR net/ssh/ WRITTEN OR REMOVED, sec 1906: the way is turned there
+ * and then, and the host asked as one nothing is known against. Read by the next timed round
+ * alone, a person's new way waited up to a minute. The round begun now does what is not done
+ * here: a host that is in no turn yet, and a way removed. */
+static void way_said(const fzn_request_t *request)
+{
+	static const char *const SAID[] = { "setting host " FZN_NODE_SETTINGS_VIA_PREFIX, "setting host " SSH_PREFIX };
+	uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES];
+	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t port = 0;
+	size_t i, k, at, base;
+
+	for (k = 0; k < 2u; k++)
+		if (request->arg_len >= strlen(SAID[k]) + 2u * sizeof(about) && !memcmp(request->arg, SAID[k], strlen(SAID[k])))
+			break;
+	if (k == 2u)
+		return;
+	for (i = 0; i < sizeof(about); i++) {
+		const uint8_t *const two = request->arg + strlen(SAID[k]) + 2u * i;
+		const int hi = fzn_hex_digit(two[0]), lo = fzn_hex_digit(two[1]);
+
+		if (hi < 0 || lo < 0)
+			return;
+		about[i] = (uint8_t)(hi << 4 | lo);
+	}
+	object_round_due = 1;
+	for (i = 0; i < sizeof(call_memory) / sizeof(call_memory[0]); i++)
+		if (!memcmp(call_memory[i].host, about, sizeof(about)))
+			call_memory[i].away = 0;
+	base = loop_pulls && loop_npulls && *loop_npulls >= n_sibling_targets ? *loop_npulls - n_sibling_targets : 0u;
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
+		struct pull_target *const pt = &loop_pulls[i];
+		fzn_udp_addr_t node;
+
+		if (pt->gone || memcmp(pt->pairing.node, about, sizeof(about)) != 0)
 			continue;
-		if (tcp_via(pt->pairing.node, here, &port)) {
-			if (pt->host != here) {
-				h->udp_host = pt->host;
-				h->udp_port = pt->port;
-				h->udp_node = pt->caller.node;
-			}
-			if (fzn_udp_resolve(AF_INET, here, port, &pt->caller.node) == FZN_UDP_OK) {
-				pt->host = here;
-				pt->port = (long)port;
-			}
-		} else if (pt->host == here && h->udp_host) {
-			pt->host = h->udp_host;
-			pt->port = h->udp_port;
-			pt->caller.node = h->udp_node;
+		if (i < base) {
+			base_target_way(pt, &base_ways[i]);
+		} else if ((ssh_via(pt->pairing.node, host, &port) || fzn_node_settings_via(&node_settings, pt->pairing.node, host, &port))
+		           && fzn_udp_resolve(contact_family, host, port, &node) == FZN_UDP_OK) {
+			(void)snprintf(sibling_hosts[i - base], sizeof(sibling_hosts[0]), "%s", host);
+			pt->host = sibling_hosts[i - base];
+			pt->port = (long)port;
+			pt->caller.node = node;
 		}
+		at = silent_find(pt);
+		if (at < n_silent)
+			silent[at].misses = 0;
+		say(FZN_ENTRY_INFO, "node/round", "%02x%02x%02x%02x is asked at %s port %ld from now", about[0], about[1], about[2], about[3],
+		    pt->host, pt->port);
 	}
 }
 
@@ -44034,7 +44106,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					apply_journal();
 					targets_gone(pulls, npulls_base);
 					paired_at_start = pair_siblings(&identity, round_now);
-					tcp_base_targets(pulls, npulls_base);
+					base_targets_ways(pulls, npulls_base);
 					npulls = npulls_base + load_siblings(pulls, npulls_base, family,
 					                                     identity.pubkey, state.config.root,
 					                                     &hash_ops, &aead_ops, &rng_ops, 1);
