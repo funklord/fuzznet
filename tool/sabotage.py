@@ -21718,6 +21718,27 @@ SABOTAGES = [
 		"a phone that leaves one network for another never notices, speaking from 0.0.0.0 in each; caught by udp_test -- sec 1907",
 	),
 	(
+		"round-relay-unused",
+		"node/daemon.c",
+		"\tif ((by_relay = relayed_out(caller, msg, frame, len)) >= 0)\n",
+		"\tif ((by_relay = -1) >= 0)\n",
+		"two people at home with no server between them are in no group together; live_friend_relay e -- sec 1908",
+	),
+	(
+		"round-relay-not-tried",
+		"node/daemon.c",
+		"\t\tif (ct->at >= ct->n_hosts && !contact_talk_by_relay(ct))\n",
+		"\t\tif (ct->at >= ct->n_hosts)\n",
+		"a contact nobody reaches directly is asked nothing until a line has gone by a relay; live_friend_relay e may catch it -- sec 1908",
+	),
+	(
+		"group-asked-of-the-first",
+		"node/daemon.c",
+		"\t\t\tif (memcmp(met_hosts[k], contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN) == 0)\n",
+		"\t\t\tif (0 && memcmp(met_hosts[k], contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN) == 0)\n",
+		"a contact's groups are asked of their phone, which nobody reaches, and not of the server that answers; live_home f -- sec 1908",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

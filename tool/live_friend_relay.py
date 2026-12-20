@@ -10,10 +10,11 @@ them both, has a machine each of them reaches, and relays.
     b  A calls B, who answers, and each hears the other; and B calls A
     c  D, a friend of A's who relays as well and does not know B, was asked, and is told
        nothing of whom: what it was asked names no key of B's
+    e  a group of A and B alone, and a line each way in it, by C, who learns of no group
     d  C told to carry nothing between its contacts, a line no longer arrives; let again, it
        does
 
-Every wait ends: 560 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 880 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -29,7 +30,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 880.0
 WHO = ("a", "b", "c", "d")
 
 
@@ -172,6 +173,19 @@ def main(argv):
 			does("c", "set setting host relay/between-contacts on")
 			until("d: C let it again and it never came", lambda: "held-back" in ask(socks["b"], "list message a"), 150.0)
 			print("livecheck: d: C carries between its contacts only while its user lets it")
+
+			# WHAT A ROUND ASKS goes by C as well, sec 1908: a group C knows nothing of.
+			does("b", "add group ours")
+			does("b", "add member ours a")
+			began = time.monotonic()
+			until("e: A never held the group B put it in", lambda: "ours," in ask(socks["a"], "list group"), 200.0)
+			for one, other in (("b", "a"), ("a", "b")):
+				does(one, "add message @ours out %s %s-to-all" % (next(ids), one))
+				until("e: %s's line in the group never came to %s" % (one, other),
+				      lambda: one + "-to-all" in ask(socks[other], "list message @ours"), 150.0)
+			if "ours," in ask(socks["c"], "list group"):
+				raise failed("e: C, who is not in the group, holds it")
+			print("livecheck: e: a group of the two alone and a line each way, by C, in %.0f s" % (time.monotonic() - began))
 		except (failed, TimeoutError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who in ("a", "b", "c"):

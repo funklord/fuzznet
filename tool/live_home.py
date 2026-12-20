@@ -240,6 +240,27 @@ def main(argv):
 			if max(rung) > SOON_S:
 				raise failed("e: a call took %s s to ring" % ", ".join("%.1f" % t for t in rung))
 			print("livecheck: e: a call rings there in %s s" % ", ".join("%.1f" % t for t in rung))
+
+			# A GROUP, made at home by the one with no machine of their own.
+			does("b", "add group home")
+			does("b", "add member home a")
+
+			def comes(what, who, test):
+				began = time.monotonic()
+				until("f: %s" % what, test, 150.0, 0.2)
+				spent = time.monotonic() - began
+				print("livecheck:   %s: %.1f s" % (what, spent), flush=True)
+				return spent
+
+			comes("A holds B's group", "a", lambda: "home," in ask(socks["a"], "list group"))
+			grouped = []
+			for i in range(3):
+				for one, other in (("b", "a"), ("a", "b")):
+					word = "%s-to-all-%d" % (one, i)
+					does(one, "add message @home out %s %s" % (next(ids), word))
+					grouped.append(comes("%s's line in the group is at %s" % (one, other), other,
+					                     lambda: word in ask(socks[other], "list message @home")))
+			print("livecheck: f: a group's lines, %s s" % ", ".join("%.1f" % t for t in grouped))
 			time.sleep(125.0)
 			late = [w for w in ("a", "b") if not writes(w, "ab"["ab".index(w) ^ 1], w + "-after-quiet", SOON_S)]
 			if late:

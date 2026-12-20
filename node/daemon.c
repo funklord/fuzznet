@@ -2931,15 +2931,26 @@ static int serving_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, cons
 	return send_serving(caller, (const uint8_t *)ctx, msg, &caller->node, frame, len);
 }
 
+/* A GROUP THIS HOST LACKS WAS NAMED to it, sec 1908: this user's hosts are asked for it at the
+ * next round, as one holding none asks them every tenth. */
+static int group_lacked;
+
+/* ONE OF A CONTACT'S HOSTS ASKED BY THE WAY OF A RELAY, sec 1908, where it is reached only by
+ * one: below. -1 where it is not, and the frame goes as ever; else whether it was sent. */
+static int relayed_out(const fzn_caller_t *caller, uint32_t msg, const uint8_t *frame, size_t len);
+
 static int caller_out(void *ctx, const fzn_caller_t *caller, uint32_t msg, const uint8_t *frame,
                       size_t len)
 {
 	const fzn_reach_pair_t *way = NULL;
 	uint64_t now = wall_clock();
 	size_t i;
+	int by_relay;
 
 	(void)ctx;
 	fzn_node_ages_asked(&node_ages, caller->asks, frame, len);
+	if ((by_relay = relayed_out(caller, msg, frame, len)) >= 0)
+		return by_relay;
 	for (i = 0; reach_ready() && serving_state && serving_state->relay
 	            && serving_state->udp_fd >= 0 && i < reach_table.cap; i++) {
 		const fzn_reach_pair_t *p = &reach_table.pairs[i];
@@ -3432,6 +3443,8 @@ struct meter {
  * rest of the round, as one whose journal pull went unanswered is (sec
  * 587) -- a sibling loaded mid-round (sec 586) is asked first here, and
  * every later step would otherwise wait out its silence again. */
+static void way_unanswered(const struct pull_target *pt, uint64_t asked_ms);
+
 static void meter_answer(struct meter *m, const uint8_t *reply, size_t reply_len)
 {
 	leg_answered(m->leg, m->began, reply_len, !reply);
@@ -3439,8 +3452,11 @@ static void meter_answer(struct meter *m, const uint8_t *reply, size_t reply_len
 		if (m->pt && m->silences)
 			silent_heard(m->pt);
 		said_refusal(m->host, reply, reply_len);
-	} else if (m->pt && m->silences)
+	} else if (m->pt && m->silences) {
 		silent_mark(m->pt);
+	} else if (m->pt) {
+		way_unanswered(m->pt, m->began);
+	}
 }
 
 static void meter_asked(struct meter *m, size_t request_len)
@@ -18680,6 +18696,7 @@ struct contact_talk {
 	const char *names[FZND_CONTACT_HOSTS_TRIED];
 	size_t n_hosts, at;
 	int phase, ok;
+	int by_relay; /* its hosts tried that way, none having answered directly */
 	size_t offered;
 	fzn_contact_devices_querying_t q;
 	fzn_contact_revoked_querying_t rq;
@@ -18987,6 +19004,52 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 }
 
 static void contact_talk_over(void *ctx);
+static long relayed_of(const struct pull_target *pt, uint64_t now);
+
+/* THE HOSTS THAT ANSWERED this round's contact pass, sec 1908, one a contact: what a round
+ * asks one host of a contact's for next is asked of that one, where the first in the list may
+ * be a phone nobody reaches. */
+static uint8_t (*met_hosts)[FZN_PUBKEY_LEN];
+static size_t n_met, met_cap;
+static int heap_room(void **table, size_t *cap, size_t want, size_t size);
+
+static void met_add(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	if (heap_room((void **)&met_hosts, &met_cap, n_met + 1u, sizeof(*met_hosts)))
+		memcpy(met_hosts[n_met++], host, FZN_PUBKEY_LEN);
+}
+
+/* THE HOST OF `contact` TO ASK: the one that answered, else its first not known to be down.
+ * -1 for none. */
+static long contact_asked_at(const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	long first = -1;
+	size_t i, k;
+
+	for (i = 0; i < ncontact_targets; i++) {
+		if (memcmp(contact_targets[i].contact, contact, FZN_PUBKEY_LEN) != 0 || contact_targets[i].pt.fd < 0)
+			continue;
+		for (k = 0; k < n_met; k++)
+			if (memcmp(met_hosts[k], contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN) == 0)
+				return (long)i;
+		if (first < 0 && !contact_targets[i].down)
+			first = (long)i;
+	}
+	return first;
+}
+
+/* NONE OF `ct`'S HOSTS ANSWERED: those that `way_unanswered` found a relay for tried once
+ * more, by it, sec 1908. 1 to try. */
+static int contact_talk_by_relay(struct contact_talk *ct)
+{
+	size_t i, marked = 0;
+
+	for (i = 0; !ct->by_relay && i < ct->n_hosts; i++)
+		marked += relayed_of(ct->hosts[i], ct->now) >= 0;
+	ct->by_relay = 1;
+	ct->at = 0;
+	return marked != 0u;
+}
 
 /* THE EXCHANGE THROUGH `ct->hosts[ct->at]`, begun; through the next host
  * while one cannot be. 1 when one is awaited. */
@@ -18994,9 +19057,14 @@ static int contact_talk_begin(struct contact_talk *ct)
 {
 	size_t len;
 
-	for (; ct->at < ct->n_hosts; ct->at++) {
-		struct pull_target *pt = ct->hosts[ct->at];
+	for (;; ct->at++) {
+		struct pull_target *pt;
 
+		if (ct->at >= ct->n_hosts && !contact_talk_by_relay(ct))
+			return 0;
+		pt = ct->hosts[ct->at];
+		if (ct->by_relay && relayed_of(pt, ct->now) < 0)
+			continue;
 		ct->phase = CONTACT_OFFER;
 		ct->offered = 0;
 		ct->ht.contact = ct->contact;
@@ -19011,7 +19079,6 @@ static int contact_talk_begin(struct contact_talk *ct)
 		                    contact_talk_over, 0, ct, ct->request, sizeof(ct->request), len))
 			return 1;
 	}
-	return 0;
 }
 
 /* ONE CONTACT'S EXCHANGE OVER: answered, said; or tried through its next
@@ -19030,6 +19097,7 @@ static void contact_talk_over(void *ctx)
 			    "%zu device(s) offered to %s, %zu host(s) kept", n_contact_own,
 			    ct->names[ct->at], ct->ht.kept);
 		contacts_asked++;
+		met_add(ct->hosts[ct->at]->pairing.node);
 		return;
 	}
 	ct->at++;
@@ -19168,6 +19236,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 	estate_builds = 0;
 	estate_judged = 0;
 	n_contact_talks = 0;
+	n_met = 0;
 	n_devices_talks = 0;
 	if (!running_admin || !contact_id || !node_apply.store)
 		return;
@@ -19202,7 +19271,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 			ct = &contact_talks[n_contact_talks++];
 			memcpy(ct->contact, contact, FZN_PUBKEY_LEN);
 			ct->n_hosts = ct->at = 0;
-			ct->ok = 0;
+			ct->ok = ct->by_relay = 0;
 			ct->now = now;
 		}
 		ct = &contact_talks[k];
@@ -19479,13 +19548,13 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the groups did not read");
 	/* A GROUP THE ASKER NAMES AND THIS HOST DOES NOT HOLD: asked back soon
 	 * (sec 1004) -- an asker names only groups this host's user is in. */
-	for (k = 0; k < entries && !news_round_due; k++) {
+	for (k = 0; k < entries && !group_lacked; k++) {
 		for (i = 0; i < n && memcmp(request + 3u + k * FZND_GROUP_ENTRY_LEN, ids[i],
 		                            FZN_GROUP_ID_LEN) != 0;
 		     i++)
 			;
 		if (i == n)
-			news_round_due = 1;
+			news_round_due = group_lacked = 1;
 	}
 	for (i = 0; i < n; i++) {
 		const uint8_t *asked = NULL;
@@ -21046,6 +21115,7 @@ static void group_round(struct pull_target *pulls, size_t npulls, uint64_t now)
 {
 	uint8_t (*done)[FZN_PUBKEY_LEN] = groups_done;
 	size_t ndone = 0, i, k;
+	long at;
 
 	static unsigned idle_rounds;
 	static fzn_group_held_t held_room;
@@ -21063,7 +21133,7 @@ static void group_round(struct pull_target *pulls, size_t npulls, uint64_t now)
 	 * device learns its user's groups within ten rounds; one holding any
 	 * asks every round. A listing that fails counts as holding some. */
 	if (!groups_held(&held_room, &held, &n_held)
-	    || n_held > 0u || idle_rounds++ % 10u == 0u)
+	    || n_held > 0u || group_lacked || idle_rounds++ % 10u == 0u)
 		for (i = 0; i < npulls; i++)
 			if (!silent_peer(&pulls[i]) && peer_in_estate(&pulls[i]))
 				group_sync_start(&pulls[i], estate_owner(), 1, now);
@@ -21072,9 +21142,9 @@ static void group_round(struct pull_target *pulls, size_t npulls, uint64_t now)
 
 		for (k = 0; k < ndone && memcmp(done[k], ct->contact, FZN_PUBKEY_LEN) != 0; k++)
 			;
-		if (k < ndone || ct->down || ct->pt.fd < 0)
+		if (k < ndone || (at = contact_asked_at(ct->contact)) < 0)
 			continue;
-		group_sync_start(&ct->pt, ct->contact, 0, now);
+		group_sync_start(&contact_targets[at].pt, ct->contact, 0, now);
 		memcpy(done[ndone++], ct->contact, FZN_PUBKEY_LEN);
 	}
 	/* EVERY MEMBER'S HOST, sec 642, each a conversation of the round --
@@ -21084,6 +21154,7 @@ static void group_round(struct pull_target *pulls, size_t npulls, uint64_t now)
 	 * hosts only from that user's -- so with one host of a member down,
 	 * its other hosts' acts reached nobody who was not that user's
 	 * contact. Every host, not one per member, for that reason. */
+	group_lacked = 0;
 	member_targets_build(now);
 	for (i = 0; i < ngroup_shares_in; i++)
 		if (group_shares_in[i].pt.fd >= 0)
@@ -21142,8 +21213,14 @@ static void group_settle(struct pull_target *pulls, size_t npulls, uint64_t now)
 		tending.on = 1;
 	}
 	group_tend_slice();
-	if (taken)
+	if (taken) {
 		say(FZN_ENTRY_INFO, "node/groups", "group pass: %zu act(s) taken", taken);
+		/* AND THIS USER'S OTHER HOSTS ASKED SOON, sec 1908, which names them what is new
+		 * here: they ask back. One that had to go by this one learned of a group it was put
+		 * in a round later, and then at its tenth. */
+		if (npulls)
+			news_round_due = 1;
+	}
 	/* THE LINES ASKED, the round waiting; `group_lines_settle` files them. */
 	group_lines_start(pulls, npulls, now);
 }
@@ -27889,7 +27966,8 @@ static struct pull_target *session_relay_of(const struct pull_target *pt)
 	uint64_t now = wall_clock();
 	size_t i, t, n = 0;
 
-	for (t = 0; t < ncontact_targets && &contact_targets[t].pt != pt; t++)
+	/* BY ITS KEY: a group member's host is a target of its own (sec 1908). */
+	for (t = 0; t < ncontact_targets && memcmp(contact_targets[t].pt.pairing.node, pt->pairing.node, FZN_PUBKEY_LEN) != 0; t++)
 		;
 	for (i = 0; t < ncontact_targets && i < ncontact_targets && n < 8u; i++)
 		if (i != t && !contact_targets[i].down && contact_targets[i].pt.fd >= 0
@@ -36684,6 +36762,41 @@ static int relay_carry(struct pull_target *target, struct pull_target *relay,
 	return 1;
 }
 
+/* THE SAME OF A FRAME SEALED ALREADY, for what a round asks a contact's host: its devices, what
+ * was taken back, a group's acts and its lines were asked directly alone, so two people each at
+ * home, whose lines a relay carried, never learned of each other's groups. Only for a target
+ * itself and never a copy of its caller, as a session and an introduction ask by ways of
+ * their own. The relay's refusal is not waited for: no answer, as of one switched off. */
+static int relayed_out(const fzn_caller_t *caller, uint32_t msg, const uint8_t *frame, size_t len)
+{
+	static uint8_t outer[FZND_RELAY_HEAD_LEN + FZN_UDP_DATAGRAM_MAX];
+	const struct pull_target *pt = NULL;
+	struct pull_target *relay;
+	fzn_caller_t via;
+	uint32_t outer_msg = 0;
+	size_t i;
+
+	for (i = 0; i < ncontact_targets && !pt; i++)
+		if (&contact_targets[i].pt.caller == caller)
+			pt = &contact_targets[i].pt;
+	for (i = 0; i < ngroup_shares_in && !pt; i++)
+		if (&group_shares_in[i].pt.caller == caller)
+			pt = &group_shares_in[i].pt;
+	if (!pt || len > FZN_UDP_DATAGRAM_MAX || relayed_of(pt, wall_clock()) < 0 || !(relay = session_relay_of(pt)))
+		return -1;
+	outer[0] = FZN_CMD_REACH;
+	outer[1] = FZN_SUBCMD_REACH_RELAY;
+	memcpy(outer + 2, pt->pairing.node, FZN_PUBKEY_LEN);
+	memcpy(outer + FZND_RELAY_HEAD_LEN, frame, len);
+	via = relay->caller;
+	via.fd = caller->fd;
+	(void)routed_back(&via, pt->pairing.node, msg);
+	if (fzn_caller_send(&via, outer, FZND_RELAY_HEAD_LEN + len, wall_clock() + 300u, &outer_msg) != FZN_CALLER_OK)
+		return 0;
+	relay->caller.next_msg = via.next_msg;
+	return 1;
+}
+
 static int relay_send(struct pull_target *target, struct pull_target *relay,
                       const uint8_t *request, size_t request_len, uint64_t now, uint32_t *msg)
 {
@@ -37194,6 +37307,7 @@ static struct {
 	char host[FZN_UDP_HOST_MAX];
 	long port;
 	uint64_t until;
+	uint64_t set_ms, ended_ms; /* 0 for never */
 } *relayed;
 
 /* `pt`'s place in `relayed` while it is relayed to first, else -1. */
@@ -37225,10 +37339,43 @@ static void relayed_set(const struct pull_target *pt, uint64_t now)
 		if (relayed[i].until < relayed[at].until)
 			at = i;
 	}
+	if (memcmp(relayed[at].key, pt->pairing.node, FZN_PUBKEY_LEN) != 0)
+		relayed[at].ended_ms = 0;
 	memcpy(relayed[at].key, pt->pairing.node, FZN_PUBKEY_LEN);
 	(void)snprintf(relayed[at].host, sizeof(relayed[at].host), "%s", pt->host);
 	relayed[at].port = pt->port;
 	relayed[at].until = now + FZND_RELAYED_S;
+	relayed[at].set_ms = mono_ms();
+}
+
+static void relayed_ended(size_t q)
+{
+	relayed[q].until = 0;
+	relayed[q].ended_ms = mono_ms();
+}
+
+/* `pt`, A CONTACT'S OR A GROUP MEMBER'S HOST, DID NOT ANSWER what was asked of it at
+ * `asked_ms`, sec 1908: the rest of the round goes by a relay where there is one, or each of
+ * its steps waited 3 s for the same silence. Where it was asked so already it is asked
+ * directly again, and a relay tried once more no sooner than FZND_RELAY_TRIED_MS on: who is
+ * switched off answers neither way. */
+#define FZND_RELAY_TRIED_MS 50000u
+static void way_unanswered(const struct pull_target *pt, uint64_t asked_ms)
+{
+	const long q = relayed_of(pt, wall_clock());
+	size_t i;
+
+	if (q >= 0) {
+		if (asked_ms >= relayed[q].set_ms)
+			relayed_ended((size_t)q);
+		return;
+	}
+	for (i = 0; relayed && i < ct_cap; i++)
+		if (memcmp(relayed[i].key, pt->pairing.node, FZN_PUBKEY_LEN) == 0 && relayed[i].ended_ms
+		    && mono_ms() - relayed[i].ended_ms < FZND_RELAY_TRIED_MS)
+			return;
+	if (session_relay_of(pt))
+		relayed_set(pt, wall_clock());
 }
 
 /* NONE OF THEM KNOWN ANY MORE, as this host is somewhere else. */
@@ -37431,7 +37578,7 @@ static void deliver_host_done(struct deliver_talk *dt)
 		long q = relayed_of(dt->hosts[dt->at].pt, dt->now);
 
 		if (q >= 0)
-			relayed[q].until = 0;
+			relayed_ended((size_t)q);
 	}
 	dt->relay++;
 	deliver_relay_next(dt);

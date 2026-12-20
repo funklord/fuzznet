@@ -94681,8 +94681,39 @@ line after both moved, seconds after they had met, 4 s where it was 85 to 140. O
 as that machine's a store's write alone held a host for 12 s, so the test keeps its stores in
 memory.
 
-**Left:** what a contact's hosts are asked each round -- their devices, what they took back, a
-group's lines -- is asked directly alone, so two only ever reached by a relay learn it from no
-one.
+What a round asks a contact's hosts, asked directly alone, is sec 1908.
 
 **Tests:** `tool/live_home.py`, `tool/live_relay.py`, `relay_test`. Sabotage: six entries.
+
+## 1908. What a round asks a contact goes by a relay too, 2026-12-20 {#round-by-relay}
+
+Status:  settled 2026-12-20
+Decides: round-by-relay
+
+A relay carried lines (sec 622), clocks (sec 757) and sessions (sec 1045), and nothing else. What
+a round asks a contact's host -- its devices, what it took back, a group's acts and its lines --
+was asked directly alone, so two people each at home were in no group together: `live_home` put
+one in a group of the other's and it was not there after 150 s, though a server of one of them
+was up throughout.
+
+- **A frame for a host reached only by a relay goes by it**, at the one place every request of a
+  round's leaves from (`relayed_out`), so nothing that asks has to know. Only a target itself: a
+  session and an introduction ask by ways of their own.
+- **A contact's host that leaves one question unanswered is asked the rest by a relay**, where
+  there is one, and the contact none of whose hosts answered is asked again so in the same round;
+  it is asked directly again once that fails too, and a relay tried no sooner than 50 s after.
+  One switched off costs a few frames and 3 s of a round that waits for all at once. Each step of
+  a round waited out the same silence before, and a group's line took 12 to 87 s.
+- **The host that answered is the one asked next.** Groups were asked of the first in the list,
+  which with a phone before its owner's server was the phone nobody reaches, each round.
+- **A device told of a group it lacks asks its own others at once.** One holding none asked
+  them every tenth round, ten minutes, and who had taken the group in said so a round later.
+
+*Rejected:* carrying each kind of question by itself, as lines, clocks and sessions are: three
+were written in three ways, and the rest never was.
+
+**Measured after**, at load 100: the group held 14 s after it was made, its lines 0.2 to 5 s
+either way between two at home, and 16 s from a group of two who reach each other only by a
+friend's machine to a line each way in it.
+
+**Tests:** `tool/live_home.py` f, `tool/live_friend_relay.py` e. Sabotage: three entries.
