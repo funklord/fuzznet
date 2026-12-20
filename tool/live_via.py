@@ -17,6 +17,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -56,6 +57,13 @@ def main(argv):
 		started = {}
 
 		def said(who, line):
+			# ASKED AGAIN where the node is a while in a round that asks one nobody answers, as
+			# this test makes it on purpose.
+			for _ in range(5):
+				try:
+					return ask(socks[who], line).strip()
+				except TimeoutError:
+					pass
 			return ask(socks[who], line).strip()
 
 		def until(what, test, within=60.0):
@@ -67,7 +75,7 @@ def main(argv):
 				except (OSError, IndexError):
 					pass
 				if time.monotonic() > end:
-					raise failed(what)
+					raise failed(what() if callable(what) else what)
 				time.sleep(0.5)
 
 		try:
@@ -145,7 +153,9 @@ def main(argv):
 			os.environ["FZN_MACHINE_ID"] = "via-a"
 			started["a"] = daemon(run, "a-ssh", dirs["a"], socks["a"], extra=["--udp-port=" + port["a"]])
 			said("b", "set setting host net/address 127.0.0.1 " + port["b"])
-			until("d: A never learned where B is", lambda: said("a", "get setting host=" + b + " net/address").endswith(port["b"]), 90.0)
+			until(lambda: "d: A never learned where B is:\n" + "\n".join(x[-220:] for x in started["a"].log().splitlines()
+			                                                          if "sibling" in x or "round" in x or "hello" in x)[-2500:],
+			      lambda: said("a", "get setting host=" + b + " net/address").endswith(port["b"]), 90.0)
 			if said("a", "set setting host net/ssh/%s - hostb" % b[:32]) != "ok":
 				raise failed("d: A would not be told to reach B over ssh")
 			until("d: A never ran the bridge itself", lambda: "over ssh to hostb" in started["a"].log(), 90.0)
@@ -166,6 +176,9 @@ def main(argv):
 			print("livecheck: a host reached over a stream: passed")
 			return 0
 		finally:
+			# KEPT FOR WHOEVER LOOKS, where asked: the stores and the logs.
+			if os.environ.get("FZN_LIVE_KEEP"):
+				shutil.copytree(scratch, os.environ["FZN_LIVE_KEEP"], dirs_exist_ok=True, ignore_dangling_symlinks=True)
 			if carrier and carrier.poll() is None:
 				os.killpg(carrier.pid, signal.SIGTERM)
 				try:

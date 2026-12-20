@@ -21678,8 +21678,8 @@ SABOTAGES = [
 	(
 		"home-first-address-for-good",
 		"node/daemon.c",
-		" || heard_way(pt->pairing.node, host, &port)) {\n\t\tif (fzn_udp_resolve(",
-		") {\n\t\tif (fzn_udp_resolve(",
+		"\telse if ((silent_peer(pt) || (w->turned && w->by_hello)) && heard_way(pt->pairing.node, host, &port))\n\t\thow = 2;\n",
+		"\telse if (0)\n\t\thow = 2;\n",
 		"a phone its server joined by is asked where it stood that day; live_home only -- sec 1907",
 	),
 	(

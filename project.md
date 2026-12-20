@@ -94652,7 +94652,9 @@ and these were in the way:
 - **The host one joined by was asked where it stood that day.** A phone makes an estate and its
   owner's server joins by it: the server then asked and pushed to the phone's first address for
   good, whatever the phone said hello from, so the phone heard of each line at its own timed
-  round. Its way is now where it says hello from, as any other sibling's is (sec 1036).
+  round. Its way is now where it says hello from once it answers nothing where it was: a hello
+  carried by a bridge comes from the bridge's end (`live_via` d), so one that answers is left
+  where it is, and one turned is still said hello to where it was told it is.
 - **A host heard somewhere else is turned to at once**, between rounds, and not at the next
   timed one; one that was silent till then is told what it missed.
 - **A delivery with nothing left to say forgot the relay** that had just worked (sec 699), so the

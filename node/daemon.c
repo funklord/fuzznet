@@ -36772,6 +36772,14 @@ static int time_ask_relayed(size_t t, uint64_t now)
  * socket to each peer this host pulls from, so one that relays knows where
  * this host is reached and a NAT keeps the way open. */
 static int hello_due;
+/* WHERE THE TARGETS GIVEN AT THE START WERE TURNED, sec 1907: below. */
+static struct base_way {
+	const char *host;
+	long port;
+	fzn_udp_addr_t node;
+	int turned, by_hello;
+	char here[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+} base_ways[FZND_ROUND_TARGETS_MAX];
 
 /* THIS HOST ON ANOTHER NETWORK, sec 1907, looked for every two seconds: everybody is told
  * where it is now, what was known of who is reached only by a relay is let go, as it was known
@@ -36813,9 +36821,20 @@ static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, 
 		return;
 	hello_due = 0;
 	next = now + FZND_HELLO_EVERY;
-	for (i = 0; i < npulls; i++)
-		if (!pulls[i].gone)
-			(void)fzn_caller_hello(&pulls[i].caller, serving_fd, now + 60u);
+	for (i = 0; i < npulls; i++) {
+		if (pulls[i].gone)
+			continue;
+		(void)fzn_caller_hello(&pulls[i].caller, serving_fd, now + 60u);
+		/* AND WHERE IT WAS TOLD IT IS, sec 1907, for one turned to where it said hello from: a
+		 * hello can come by a way that ends, and then neither would hear of the other again. */
+		if (i < FZND_ROUND_TARGETS_MAX && base_ways[i].turned && base_ways[i].by_hello) {
+			fzn_caller_t told = pulls[i].caller;
+
+			told.node = base_ways[i].node;
+			(void)fzn_caller_hello(&told, serving_fd, now + 60u);
+			pulls[i].caller.next_msg = told.next_msg;
+		}
+	}
 	/* AND TO EVERY CONTACT'S HOST, sec 697, the holder's choice of
 	 * 2026-10-22: a contact's reachable host -- its server -- then knows
 	 * where this host is and may relay to it, which is the only way a line
@@ -41000,26 +41019,24 @@ static void tcp_round(const uint8_t host[FZN_PUBKEY_LEN], int answered)
 /* THE TARGETS THIS NODE WAS TOLD OF or joined by, which keep their place from round to
  * round: turned to the way a person said (net/ssh/, net/via/) or to the TCP one, as a
  * sibling built each round is, and back to where they were told to be. */
-static struct base_way {
-	const char *host;
-	long port;
-	fzn_udp_addr_t node;
-	int turned;
-	char here[FZN_NODE_SETTINGS_HOST_MAX + 1u];
-} base_ways[FZND_ROUND_TARGETS_MAX];
-
 static void base_target_way(struct pull_target *pt, struct base_way *w)
 {
 	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
 	fzn_udp_addr_t node;
 	uint16_t port = 0;
+	int how = 0; /* 1 a way said, 2 where it says hello from */
 
-	/* AND WHERE IT SAYS HELLO FROM, sec 1907, as for any other of this estate's: a phone its
-	 * server joined by was asked where it stood that day, and never again reached by it. */
 	if (ssh_via(pt->pairing.node, host, &port) || fzn_node_settings_via(&node_settings, pt->pairing.node, host, &port)
-	    || tcp_via(pt->pairing.node, host, &port) || heard_way(pt->pairing.node, host, &port)) {
+	    || tcp_via(pt->pairing.node, host, &port))
+		how = 1;
+	/* AND WHERE IT SAYS HELLO FROM, sec 1907, once it answers nothing where it was: a phone its
+	 * server joined by was asked where it stood that day, and never again reached by it. Not
+	 * before: a hello carried by a bridge comes from the bridge's end, which is no way to it. */
+	else if ((silent_peer(pt) || (w->turned && w->by_hello)) && heard_way(pt->pairing.node, host, &port))
+		how = 2;
+	if (how) {
 		if (fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK) {
-			say(FZN_ENTRY_WARNING, "node/round", "%s port %u, the way said to %02x%02x%02x%02x, is no address here: asked where it "
+			say(FZN_ENTRY_WARNING, "node/round", "%s port %u, the way to %02x%02x%02x%02x, is no address here: asked where it "
 			    "was", host, (unsigned)port, pt->pairing.node[0], pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3]);
 			return;
 		}
@@ -41029,6 +41046,7 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 			w->node = pt->caller.node;
 			w->turned = 1;
 		}
+		w->by_hello = how == 2;
 		(void)snprintf(w->here, sizeof(w->here), "%s", host);
 		pt->host = w->here;
 		pt->port = (long)port;
@@ -41037,7 +41055,7 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 		pt->host = w->host;
 		pt->port = w->port;
 		pt->caller.node = w->node;
-		w->turned = 0;
+		w->turned = w->by_hello = 0;
 	}
 }
 
