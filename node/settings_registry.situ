@@ -164,6 +164,8 @@ registry node {
 		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here`";
 	"host/program" : text [min_size = 1, max_size = 64, scope = host, display = verb]
 		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME`";
+	"host/machine-own" : flag [default = "off", scope = host, safe = higher, display = sensitive]
+		"on: this host is its machine's own, as a server's is, and nobody's device: it is let nothing here for being of this user's estate, only what a rule gives its machine or everybody, and is told to no contact as a device of theirs";
 	"host/backed-up" : text [min_size = 1, max_size = 20, scope = host, display = verb]
 		"when this host was last backed up into a file, in seconds since 1970; written by `put backup-file`";
 	"named/" : text [min_size = 2, max_size = 256, scope = host]

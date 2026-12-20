@@ -10465,6 +10465,28 @@ int fzn_rpc_host_relink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]) {
 	return sibling_link_estate(c, 0, host_pubkey);
 }
 
+int fzn_rpc_host_machine_own(fzn_rpc_t *c, const uint8_t host_pubkey[32], int *own) {
+	char arg[40 + 64 + 1], hex[65];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	*own = 0;
+	fzn_hex_encode(host_pubkey, 32, hex);
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "setting host=%s host/machine-own", hex), &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	/* `absent`, or `RANK VALUE`. */
+	const char *sp = memchr(rest, ' ', rest_len);
+	const size_t len = sp ? rest_len - (size_t)(sp + 1 - rest) : 0;
+	*own = (len == 2 && memcmp(sp + 1, "on", 2) == 0) || (len == 1 && sp[1] == '1');
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_host_machine_own_set(fzn_rpc_t *c, const uint8_t host_pubkey[32], int own) {
+	char arg[48 + 64 + 1], hex[65];
+	fzn_hex_encode(host_pubkey, 32, hex);
+	return node_ack(c, own ? "set" : "remove", arg,
+	                snprintf(arg, sizeof arg, "setting host=%s host/machine-own%s", hex, own ? " on" : ""));
+}
+
 int fzn_rpc_sibling_remove_estate(fzn_rpc_t *c, const char *name, size_t name_len) {
 	char hex[65];
 	uint8_t key[32];

@@ -4842,6 +4842,19 @@ static int lost_here(const uint8_t key[FZN_PUBKEY_LEN])
 
 static int contact_first_gone(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 
+/* A HOST THAT IS ITS MACHINE'S OWN, sec 1900, as the estate says of it: a member, and
+ * nobody's device. */
+static int machine_own(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	static const char KEY[] = "host/machine-own";
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	return fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)KEY, sizeof(KEY) - 1u, value, &len, &rank)
+	       && fzn_schema_flag(value, len) == 1;
+}
+
 static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN])
 {
 	(void)ctx;
@@ -4853,7 +4866,14 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 	}
 	if (node_apply.root && node_apply.capability
 	    && fzn_node_apply_holds(&node_apply, key, node_apply.capability)) {
-		memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
+		/* OR ITS MACHINE'S, sec 1900, and then its own and no person's. The estate's first,
+		 * whose key is what its person goes by, is then nobody. */
+		if (!machine_own(key))
+			memcpy(root, node_apply.root, FZN_PUBKEY_LEN);
+		else if (memcmp(key, node_apply.root, FZN_PUBKEY_LEN) != 0)
+			memcpy(root, key, FZN_PUBKEY_LEN);
+		else
+			memset(root, 0, FZN_PUBKEY_LEN);
 		return 1;
 	}
 	/* A CONTACT'S DEVICE is the contact's, as node/auth.h says of any fuzznet
@@ -11245,6 +11265,23 @@ static size_t estate_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 	return count;
 }
 
+/* AND THE PERSON'S AMONG THEM, what a contact is told of: a host that is its machine's own
+ * (sec 1900) is no device of theirs, and a contact who was told it was would let it in. */
+static size_t persons_devices(fzn_contact_device_t *out, size_t cap, int hosts)
+{
+	const size_t n = estate_devices(out, cap, hosts);
+	size_t i, kept = 0;
+
+	for (i = 0; i < n; i++) {
+		if (machine_own(fzn_contact_device_key(&out[i])))
+			continue;
+		if (kept != i)
+			out[kept] = out[i];
+		kept++;
+	}
+	return kept;
+}
+
 /* ROOM FOR EVERY CONTACT DEVICE KEPT, sec 704: each caller its own, grown
  * when a listing says there are more -- past 128 for all contacts together
  * the listing once failed, and delivery to every contact stopped with
@@ -11306,7 +11343,7 @@ static int hosts_at(void *ctx, size_t i, fzn_contact_device_t *out)
 		if (siblings_list(&counting, &keys, &n, 0u) != FZN_NODE_SIBLINGS_OK)
 			n = 0;
 		devices_page_n = devices_grow(&devices_page, n + 1u)
-		                 ? estate_devices(devices_page.at, devices_page.cap, 1)
+		                 ? persons_devices(devices_page.at, devices_page.cap, 1)
 		                 : 0u;
 	}
 	if (i >= devices_page_n)
@@ -18745,7 +18782,7 @@ static size_t own_devices(void)
 			contact_own_cap = n + 1u + (n / 4u);
 		}
 	}
-	return contact_own ? estate_devices(contact_own, contact_own_cap, 0) : 0u;
+	return contact_own ? persons_devices(contact_own, contact_own_cap, 0) : 0u;
 }
 
 /* THE NEXT REQUEST of the exchange with the host at `ct->at`, from its
@@ -39224,6 +39261,42 @@ static int forward_fd = -1;
  * in the one process that holds it. As `fzn_daemon_setting_here`; a face
  * that does not answer is -1, for the caller's default must not stand in
  * for a value nobody could read. */
+#define MACHINE_OWN_HERE "host/machine-own "
+/* WHETHER ANOTHER HOST IS ITS MACHINE'S OWN, asked of the face: in a procedure beside its
+ * other reads, as `here host/machine-own HEX`, which a face from before refuses. */
+static int follower_machine_own(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	char line[sizeof("get setting host= ") + sizeof(MACHINE_OWN_HERE) + 2u * FZN_PUBKEY_LEN + 8u], hex[2u * FZN_PUBKEY_LEN + 1u];
+	char reply[64u + 3u * FZN_SETTING_VALUE_MAX];
+	size_t got = 0, n;
+
+	hex_of(host, FZN_PUBKEY_LEN, hex);
+	if (forward_fd >= 0) {
+		n = (size_t)snprintf(line, sizeof(line), "here " MACHINE_OWN_HERE "%s\n", hex);
+		if (follow_send(forward_fd, line, n) != (ssize_t)n
+		    || fzn_client_recv(forward_fd, (uint8_t *)reply, sizeof(reply) - 1u, &got, 2000u) != FZN_CLIENT_OK)
+			got = 0;
+	} else {
+		n = (size_t)snprintf(line, sizeof(line), "get setting host=%s host/machine-own", hex);
+		got = follower_ask(line, n, reply, sizeof(reply) - 1u);
+	}
+	reply[got < sizeof(reply) ? got : 0u] = '\0';
+	reply[strcspn(reply, "\n")] = '\0';
+	if (strncmp(reply, "ok ", 3u) != 0)
+		return -1;
+	n = strlen(reply);
+	return (n > 3u && !strcmp(reply + n - 3u, " on")) || (n > 2u && !strcmp(reply + n - 2u, " 1"));
+}
+
+int fzn_daemon_machine_own(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	if (!host)
+		return -1;
+	if (following_dir)
+		return follower_machine_own(host);
+	return serving_state && node_settings.store ? machine_own(host) : -1;
+}
+
 static int follower_setting_here(const uint8_t *key, size_t key_len, uint8_t *value, size_t cap,
                                  size_t *len)
 {
@@ -39519,6 +39592,16 @@ static void offer_serve(void)
 		left = nl ? (size_t)(nl - line_buf) : 0u;
 	}
 	memset(&peer, 0, sizeof(peer));
+	/* SAID IN A SESSION, sec 1904: nothing answered. The face has judged whose it is. */
+	if (left > 5u && !memcmp(at, "said ", 5u)) {
+		at += 5;
+		left -= 5u;
+		(void)close(fd);
+		if (daemon_ext && daemon_ext->said && next_word(&at, &left, &from, &from_len) && unhex32(from, from_len, caller)
+		    && (!next_word(&at, &left, &esc, &esc_len) || fzn_unescape(esc, esc_len, args, sizeof(args), &args_len)))
+			daemon_ext->said(daemon_ext->ctx, caller, args, args_len);
+		return;
+	}
 	if (!left || !next_word(&at, &left, &name, &name_len) || name_len != 4u
 	    || memcmp(name, "rrpc", 4u) != 0 || !next_word(&at, &left, &name, &name_len)
 	    || !call_name_ok(name, name_len) || !next_word(&at, &left, &from, &from_len)
@@ -39616,9 +39699,13 @@ static void forward_read(int fd, const char *key, size_t key_len)
 	static const char ASK[] = "get setting here ";
 	char line[sizeof(ASK) + FZN_SETTING_KEY_MAX + 8u], reply[64u + 3u * FZN_SETTING_VALUE_MAX];
 	fzn_request_t request;
+	uint8_t host[FZN_PUBKEY_LEN];
 	size_t n = 0;
 
-	if (key_len <= FZN_SETTING_KEY_MAX) {
+	if (key_len > sizeof(MACHINE_OWN_HERE) - 1u && !memcmp(key, MACHINE_OWN_HERE, sizeof(MACHINE_OWN_HERE) - 1u)) {
+		if (unhex32((const uint8_t *)key + sizeof(MACHINE_OWN_HERE) - 1u, key_len - (sizeof(MACHINE_OWN_HERE) - 1u), host))
+			n = (size_t)snprintf(reply, sizeof(reply), "ok estate %s\n", machine_own(host) ? "on" : "off");
+	} else if (key_len <= FZN_SETTING_KEY_MAX) {
 		memcpy(line, ASK, sizeof(ASK) - 1u);
 		memcpy(line + sizeof(ASK) - 1u, key, key_len);
 		if (fzn_vocabulary_split((const uint8_t *)line, sizeof(ASK) - 1u + key_len, &request))

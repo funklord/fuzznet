@@ -21536,6 +21536,27 @@ SABOTAGES = [
 		"a machine given nothing calls itself another and is past its rule; live_ext only -- sec 1899",
 	),
 	(
+		"machine-own-still-the-persons",
+		"node/daemon.c",
+		"\t\tif (!machine_own(key))\n\t\t\tmemcpy(root,",
+		"\t\tif (1)\n\t\t\tmemcpy(root,",
+		"a server's host is given what its person is; live_ext only -- sec 1900",
+	),
+	(
+		"machine-own-box-left",
+		"gui/hosts_view.cpp",
+		"\t\tm_machine_own->setChecked(!own);\n",
+		"",
+		"a refused change is shown as made; caught by hosts_view_test -- sec 1900",
+	),
+	(
+		"machine-own-follower-unasked",
+		"node/daemon.c",
+		"\tif (following_dir)\n\t\treturn follower_machine_own(host);\n",
+		"",
+		"a follower's program is told of nobody that it is its machine's own; live_ext only -- sec 1900",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

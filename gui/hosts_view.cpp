@@ -112,6 +112,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_reset->setEnabled(false);
 	m_make_admin = new QPushButton(tr("Make admin"), this);
 	m_unlink = new QPushButton(tr("Unlink this host..."), this);
+	m_machine_own = new QCheckBox(tr("It is its machine's own"), this);
+	m_machine_own->setAccessibleName(tr("The host chosen is its machine's own, and no device of mine"));
 	m_given = new QLineEdit(this);
 	m_given->setReadOnly(true);
 	m_given->setAccessibleName(tr("The chain to carry to that host"));
@@ -198,6 +200,13 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	spare_use->addWidget(m_spare_typed, 1);
 	spare_use->addWidget(m_spare_use);
 	more->addLayout(spare_use);
+	/* OR ONE THAT STAYS, and is said to be nobody's device (sec 1900). */
+	auto *own_note = fzn_plain_label(tr("A server's host is no device of yours, though it is among your hosts. Say so of the host "
+	                                    "chosen, and it is let nothing for being yours, only what the rules give its machine, "
+	                                    "and nobody you know is told of it."), this);
+	own_note->setWordWrap(true);
+	more->addWidget(own_note);
+	more->addWidget(m_machine_own);
 	/* A SERVER THAT IS NO DEVICE OF ONE'S OWN, sec 1883: once in its life too. */
 	m_apart = new fzn_apart_view(ask, ask_ctx, this);
 	more->addWidget(m_apart);
@@ -245,6 +254,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_make_admin, &QPushButton::clicked, [this]() { make_admin(); });
 	connect(m_unlink, &QPushButton::clicked, [this]() { unlink(); });
+	/* A CLICK, not a toggle: setting it from what the node said must not write it back. */
+	connect(m_machine_own, &QCheckBox::clicked, [this](bool on) { set_machine_own(on); });
 	connect(m_apply, &QPushButton::clicked, [this]() { apply_chain(); });
 	connect(m_back_up, &QPushButton::clicked, [this]() {
 		/* THE PASSPHRASE FIRST, or a place is chosen for nothing. */
@@ -542,6 +553,35 @@ void fzn_hosts_view::select(int row)
 	                  : m_unlink_armed >= 0 ? tr("Yes, unlink it")
 	                                        : tr("Unlink this host..."));
 	m_unlink->setAccessibleName(m_unlink->text());
+	int own = 0;
+	if (chosen && row < m_row_keys.size() && !m_row_keys[row].isEmpty())
+		(void)fzn_rpc_host_machine_own(&m_rpc->c, (const uint8_t *)QByteArray::fromHex(m_row_keys[row].toLatin1()).constData(), &own);
+	m_machine_own->setEnabled(chosen && row < m_row_keys.size());
+	m_machine_own->setChecked(own != 0);
+}
+
+bool fzn_hosts_view::machine_own() const { return m_machine_own->isChecked(); }
+
+bool fzn_hosts_view::set_machine_own(bool own)
+{
+	const int row = m_table->currentRow();
+
+	if (row < 0 || row >= m_row_keys.size())
+		return false;
+	const QString name = m_table->item(row, 0)->text();
+	const QByteArray key = QByteArray::fromHex(m_row_keys[row].toLatin1());
+
+	if (fzn_rpc_host_machine_own_set(&m_rpc->c, (const uint8_t *)key.constData(), own ? 1 : 0) != FZN_RPC_OK) {
+		/* PUT BACK as it stands, and why. */
+		m_machine_own->setChecked(!own);
+		say(failed_words(m_rpc));
+		return false;
+	}
+	m_machine_own->setChecked(own);
+	say(own ? tr("%1 is its machine's own now: your other hosts let it what the rules give that machine, and nothing "
+	             "for being yours.").arg(name)
+	        : tr("%1 is a device of yours again.").arg(name));
+	return true;
 }
 
 QString fzn_hosts_view::unlink_text() const { return m_unlink->text(); }

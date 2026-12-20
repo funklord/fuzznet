@@ -93565,9 +93565,17 @@ Devices let in or taken out, who is in charge, and the estate's rules (`node/pow
 `gui/power_view`, above the list in `hosts_view` while there is any, and `fzn_power_notice`
 for a program's notice bar.
 
-**Left:** logins and grants made at one machine alone, which that machine's settings hold; the
-30 s before such an act takes effect; and a notice on a phone that is asleep, which is its
-program's.
+**Left:** logins and grants made at one machine alone, which that machine's settings hold; and a
+notice on a phone that is asleep, which is its program's.
+
+**The 30 s before such an act takes effect (sec 1862), weighed 2026-12-20 and put to the
+holder:** not worth building, by the main case. What it was to buy is bought: a device taken out
+takes with it all it let in, put in charge or ruled, however long ago (sec 1868), so 30 s more
+to press a button changes nothing that pressing it later does not. What cannot be undone is
+what was read meanwhile, and a device let in with no say waits for nothing by sec 1862's own
+rule, so the wait never covered that. Against it: every person who makes a second laptop one in
+charge, or writes a rule, watches it not work for half a minute. Two devices that each take the
+other out are silent already (sec 1868).
 
 **Tests:** `power_test`, `rpc_test`, `power_view_test`, `tool/live_power.py`: three devices.
 Sabotage: six entries.
@@ -93882,8 +93890,7 @@ so a program that has that has this.
 **What a person may notice:** the device asked lists the old host as silent until its key is
 taken out, which comes after the last act, as a key taken out cannot come back.
 
-**Left:** whose a host is, said by the record it shows (sec 1862), which a netcfgd that judges by
-membership still wants while an estate holds both.
+*Whose a host is, where an estate still holds both: sec 1900.*
 
 **Tests:** `handover_test`, `apart_test`, `tool/live_apart.py`: a machine that was the person's
 first device, a laptop, a second machine and a contact; `rpc_test`, `notes_store_test`,
@@ -94411,3 +94418,38 @@ the host's own; and a host that names none counts among *every machine*.
 machine, under another name. It takes somebody with a say to let it in, who is told (sec 1874).
 
 **Tests:** `tool/live_ext.py` c2c and c4. Sabotage: four entries.
+
+## 1900. A host that is its machine's own, and nobody's device, 2026-12-20 {#machine-own}
+
+Status:  settled 2026-12-20
+Decides: machine-own
+
+What secs 1862 and 1883 left of *people and machines apart*: an estate that holds both, where
+every host is its person's by being a member. So where an estate denies, the one rule that has
+to be there -- its person manages everything (sec 1888) -- gave everything to each server's
+host too, and whoever broke into one of those was the person, at home and at a contact's door.
+
+    host-machine-own --host KEY --value on       set setting host=KEY host/machine-own on
+
+- **Such a host is judged as its machine alone**: what a rule gives `machine:HEX`, its group or
+  `machine:all`, and never what `fuzznet:PERSON` is given. Whose a login by key is, what a rule
+  gives a person, and what netcfgd asks (`fzn_daemon_machine_own`) go by the same answer.
+- **No contact is told of it as a device.** They would let it in as the person, and from where
+  they stand nothing tells it from a laptop.
+- **Said by one in charge, about another**, as a setting of that host's whose setter outranks
+  it, so it cannot say otherwise of itself. *So one in charge is not held by it*: a server
+  whose host is a root can say anything of the estate, itself among it, and is taken out of
+  charge first (`estate-root-remove`).
+- **It is still a member.** It syncs, and holds what members hold; an estate whose machines
+  are to hold none of the person's data is taken apart (sec 1883).
+
+*Rejected:* a signed record of its own, as sec 1862 had it. A setting is a signed record, is
+carried to every host already, has a rank that says whose word stands, and can be taken back.
+And guessing: that a host runs as root, or has no screen, says what it is and not whose.
+
+**In the window**, under *More choices* in `hosts_view`, for the host chosen.
+
+**Left:** a contact told of such a host before it was said goes on having it as a device of that
+person's until the host's key is taken out.
+
+**Tests:** `hosts_view_test`, `tool/live_ext.py` c5. Sabotage: three entries.

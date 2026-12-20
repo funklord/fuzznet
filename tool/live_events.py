@@ -220,7 +220,14 @@ def main(argv):
 				# request back.
 				soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
 				resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
-				for i in range(MANY):
+				# AS MANY AS THIS MACHINE LETS ONE PROCESS HOLD, each twice over: a test
+				# account's limit stopped this with "Too many open files".
+				many = MANY if hard == resource.RLIM_INFINITY else min(MANY, (hard - 100) // 2)
+				if many < 100:
+					raise failed("c: %d open files is too few to ask of" % hard)
+				if many < MANY:
+					print("livecheck: c: %d of each, not %d: a process here holds %d files" % (many, MANY, hard))
+				for i in range(many):
 					subs.append(subscriber(sock, "c%d" % i))
 					if subs[-1].first != "ok events":
 						raise failed("c: subscriber %d answered %r" % (i, subs[-1].first))
@@ -228,7 +235,7 @@ def main(argv):
 				if any(sub.line() != "event setting -" for sub in subs):
 					raise failed("c: a subscriber among %d was not told" % len(subs))
 				quiet = []
-				for _ in range(MANY):
+				for _ in range(many):
 					q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 					q.connect(sock)
 					quiet.append(q)
@@ -237,7 +244,7 @@ def main(argv):
 				took = time.monotonic() - began
 				if not said.startswith("ok ") or took > 1.0:
 					raise failed("c: behind %d silent connections, status took %.1f s: %r"
-					             % (MANY, took, said))
+					             % (many, took, said))
 				for q in quiet:
 					q.close()
 				for sub in subs[2:]:
@@ -252,9 +259,9 @@ def main(argv):
 					while heard[-1] not in ("event setting -", None):
 						heard.append(sub.line())
 					if heard[-1] is None:
-						raise failed("c: after %d left, the rest were not told, but %r" % (MANY, heard))
+						raise failed("c: after %d left, the rest were not told, but %r" % (many, heard))
 				print("livecheck: c: %d subscribers told, and %d silent connections held "
-				      "nothing back: status in %.3f s" % (MANY, MANY, took))
+				      "nothing back: status in %.3f s" % (many, many, took))
 
 				# d: ONE LINE, ONE EVENT, sec 876 -- fuzzypickles saw two, the
 				# second when the node absorbed its own record.

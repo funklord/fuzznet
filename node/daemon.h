@@ -96,6 +96,13 @@ typedef struct fzn_daemon_visiting {
 } fzn_daemon_visiting_t;
 const fzn_daemon_visiting_t *fzn_daemon_visiting(void);
 
+/* WHETHER `host`, a `caller`, IS ITS MACHINE'S OWN, sec 1900: a member of the estate and
+ * nobody's device, as a server's host is where the estate says so (`host/machine-own`). A
+ * program that lets its person's devices do more than any member asks this. 1 or 0; -1 where
+ * it cannot be said -- before the node serves, or in a follower whose face is from before
+ * this or does not answer -- which is to be taken as 1. */
+int fzn_daemon_machine_own(const uint8_t host[32]);
+
 /* THIS DAEMON TAKES VISITORS, sec 1840, in the procedures `names` lists, ended by
  * NULL, and in its own local verbs where `local` is 1: said before
  * fzn_daemon_main, by a program that reads `fzn_daemon_visiting` in each. EVERY

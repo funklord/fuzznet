@@ -1548,6 +1548,11 @@ int fzn_rpc_host_relink(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
  * the same way, everywhere. Not a revocation either. */
 int fzn_rpc_host_unlink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
 int fzn_rpc_host_relink_estate(fzn_rpc_t *c, const uint8_t host_pubkey[32]);
+/* A HOST THAT IS ITS MACHINE'S OWN (fuzznet sec 1900): a server's, say, a member of the
+ * estate and no device of its person's, so nothing is let to it for being theirs. Said for
+ * the whole estate; `*own` 0 where nobody has said. */
+int fzn_rpc_host_machine_own(fzn_rpc_t *c, const uint8_t host_pubkey[32], int *own);
+int fzn_rpc_host_machine_own_set(fzn_rpc_t *c, const uint8_t host_pubkey[32], int own);
 
 /* ---- step 7 (sec 281): identity, hosts, prekeys ---- */
 

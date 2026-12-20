@@ -47,6 +47,8 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        A's, fuzznet's own and a follower's among them; let only to look, it calls what asks no
        more, and a program's only where that judges a visitor, which is told who and how much;
        the rule gone, it calls as before
+    c5 a host said to be its machine's own, sec 1900: where the estate denies, what its person is
+       given is not given to it, whatever it says of itself, but what its machine is given is
     d  at A, the extension's declared setting is listed by `list schema`
        and `get schema`, and `set setting` refuses a value past its
        declaration and takes one inside it (sec 686); in phase a, an
@@ -201,7 +203,7 @@ def c_marks(daemon_path, scratch, sock_dir):
 		# forwarded there with B as the caller.
 		os.environ["FZN_MACHINE_ID"] = "ext-a"
 		follower = daemon(run, "cf", dirs["a"], os.path.join(sock_dir, "cf"),
-		                  extra=["--echo-as=fecho", "--shut-as=fshut", "--visits-as=fvisits"])
+		                  extra=["--echo-as=fecho", "--shut-as=fshut", "--visits-as=fvisits", "--whose-as=fwhose"])
 		started["af"] = follower
 		until = time.monotonic() + 20.0
 		while "procedure(s) to the face" not in follower.stderr():
@@ -286,6 +288,39 @@ def c_marks(daemon_path, scratch, sock_dir):
 		rule("")
 		becomes("fecho @ x", "ok remote%20x", "the rule gone")
 		print("livecheck: c4: the estate's rules held for a program's procedures, a follower's and fuzznet's own")
+
+		# c5: ITS MACHINE'S OWN, sec 1900: the estate denies, and its person manages everything.
+		person = ask(socks["a"], "get identity").split()[2]
+		rule("manage everything all fuzznet:" + person)
+		if not ask(socks["a"], "set rule default deny").startswith("ok"):
+			raise failed("c5: the estate would not deny: %r" % ask(socks["a"], "set rule default deny"))
+		becomes("echo @ x", "ok remote%20x", "a device of the person's, where the estate denies")
+		for name in ("whose", "fwhose"):
+			becomes(name + " @", "ok own0", "asked whose B is")
+		if ask(socks["a"], "set setting host=%s host/machine-own on" % b_key) != "ok":
+			raise failed("c5: A would not say B is its machine's own")
+		becomes("echo @ x", "denied", "its machine's own, and no rule for that machine")
+		until = time.monotonic() + 60.0
+		while not ask(socks["b"], "get setting here host/machine-own").endswith(" on"):
+			if time.monotonic() > until:
+				raise failed("c5: B never heard what is said of it")
+			time.sleep(0.5)
+		ask(socks["b"], "remove setting host host/machine-own")
+		ask(socks["b"], "set setting host host/machine-own off")
+		time.sleep(5.0)
+		becomes("echo @ x", "denied", "its machine's own, and saying it is not")
+		got = ask(socks["a"], "add rule manage everything all machine:" + b_machine).split()
+		for name in ("whose", "fwhose"):
+			becomes(name + " @", "ok own1", "its machine's own, that machine let to manage, and a program asking whose it is")
+		if got[0] != "ok" or not ask(socks["a"], "remove rule " + got[1]).startswith("ok"):
+			raise failed("c5: the machine's rule was not made, or not ended: %r" % got)
+		if ask(socks["a"], "remove setting host=%s host/machine-own" % b_key) != "ok":
+			raise failed("c5: A would not take it back")
+		becomes("echo @ x", "ok remote%20x", "the person's device again")
+		if not ask(socks["a"], "set rule default none").startswith("ok"):
+			raise failed("c5: the estate would not stop denying")
+		rule("")
+		print("livecheck: c5: a host that is its machine's own was let nothing for being its person's, and could not say otherwise")
 		follower.stop()
 		del started["af"]
 		# c2a: AN OUTSIDE VERDICT CARRIED, sec 1737 stage 3: B decides by A,

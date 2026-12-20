@@ -78,6 +78,7 @@ registry node
   key="host/backed-up" cell=text display=verb max_size=20 min_size=1 scope=host
   key="host/idle-off" cell=count max=604800 min=60 scope=host
   key="host/machine" cell=text display=verb max_size=16 min_size=16 scope=host
+  key="host/machine-own" cell=flag default="off" display=sensitive safe=higher scope=host
   key="host/name" cell=text max_size=32 min_size=1 scope=host
   key="host/program" cell=text display=verb max_size=64 min_size=1 scope=host
   key="host/unlinked" cell=flag default="off" scope=host

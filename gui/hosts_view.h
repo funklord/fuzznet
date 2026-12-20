@@ -121,6 +121,10 @@ public:
 	 * button's words now. */
 	bool unlink();
 	QString unlink_text() const;
+	/* THE CHOSEN HOST ITS MACHINE'S OWN, sec 1900, and nobody's device: a server's. Whether
+	 * it was said; `machine_own` as it stands for the host chosen. */
+	bool set_machine_own(bool own);
+	bool machine_own() const;
 	void set_chain_text(const QString &chain);
 	bool apply_chain();
 
@@ -175,6 +179,7 @@ private:
 	QPushButton *m_make_admin;
 	/* UNLINKING, sec 1595: each row's whole key and whether the node has it
 	 * unlinked, and the row a first press armed, -1 for none. */
+	QCheckBox *m_machine_own;
 	QPushButton *m_unlink;
 	QStringList m_row_keys; /* hex, 64 */
 	QList<bool> m_row_unlinked;

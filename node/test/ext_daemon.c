@@ -81,6 +81,7 @@ static int poke_fd = -1;
 static unsigned long pokes, ticks;
 static char whovisits_name[33] = "whovisits";
 static char shut_name[33] = "shut";
+static char whose_name[33] = "whose";
 /* WHAT THE POKES ASKED, sec 835. */
 static char poke_line[32];
 static size_t poke_line_len;
@@ -125,6 +126,12 @@ static const char *option(void *ctx, const char *name, const char *value)
 		if (!value || !*value || strlen(value) >= sizeof(shut_name))
 			return "--shut-as is a procedure's name";
 		memcpy(shut_name, value, strlen(value) + 1u);
+		return NULL;
+	}
+	if (strcmp(name, "--whose-as") == 0) {
+		if (!value || !*value || strlen(value) >= sizeof(whose_name))
+			return "--whose-as is a procedure's name";
+		memcpy(whose_name, value, strlen(value) + 1u);
 		return NULL;
 	}
 	if (strcmp(name, "--visits-as") == 0) {
@@ -531,7 +538,19 @@ static size_t whovisits(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
 }
 
+/* WHETHER THE CALLER IS ITS MACHINE'S OWN, sec 1900, as a program judging it would ask. */
+static size_t whose(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
+                    uint8_t *answer, size_t cap)
+{
+	(void)ctx;
+	(void)peer;
+	(void)args;
+	(void)args_len;
+	return caller ? (size_t)snprintf((char *)answer, cap, "own%d", fzn_daemon_machine_own(caller)) : 0u;
+}
+
 static const fzn_daemon_procedure_t procedures[] = {
+	{ whose_name, whose, NULL },
 	{ whovisits_name, whovisits, NULL },
 	{ outside_name, outside, "none" },
 	{ echo_name, echo, NULL },
@@ -586,6 +605,7 @@ static const fzn_daemon_option_t options[] = {
 	{ "--echo-as", 1, "the name its echo procedure is called by" },
 	{ "--outside-as", 1, "the name its outside authority is called by (sec 1737)" },
 	{ "--setting-as", 1, "the name its setting procedure is called by" },
+	{ "--whose-as", 1, "the name its whose procedure is called by (sec 1900)" },
 	{ "--shut-as", 1, "the name its shut procedure is called by (sec 1899)" },
 	{ "--visits-as", 1, "the name its whovisits procedure is called by (sec 1840)" },
 };

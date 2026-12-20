@@ -54,6 +54,9 @@ static int backed_up_at, backup_refused, spare_made, spare_refused;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 
+/* THE CHOSEN HOST ITS MACHINE'S OWN, sec 1900: 2 to refuse a change. */
+static int machine_own;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -141,8 +144,16 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* OVER SSH, sec 1893: read as a host is chosen, and not kept as what was last asked. */
 	if (!strncmp(line, "get setting host net/ssh/", 25))
 		return (size_t)snprintf(reply, cap, "ok absent\n");
+	if (strstr(line, " host/machine-own") && !strncmp(line, "get ", 4))
+		return (size_t)snprintf(reply, cap, machine_own ? "ok root on\n" : "ok absent\n");
 	if (strcmp(line, "list power 0") != 0)
 		snprintf(last, sizeof last, "%s", line);
+	if (strstr(line, " host/machine-own")) {
+		if (machine_own == 2)
+			return (size_t)snprintf(reply, cap, "denied only one in charge may\n");
+		machine_own = !strncmp(line, "set ", 4);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	/* A SPARE, sec 1870: made and answered once; one typed in, in hand ten minutes. */
 	if (!strcmp(line, "add spare")) {
 		if (spare_refused)
@@ -286,6 +297,21 @@ int main(int argc, char **argv)
 	v.set_ssh_text("");
 	CHECK(v.set_ssh() && QByteArray(last).startsWith("remove setting host net/ssh/0a0a") && v.status().contains("not over ssh"),
 	      "an empty field did not end the way over ssh");
+
+	/* ITS MACHINE'S OWN, sec 1900: said of the host chosen, read as it stands, and put back
+	 * where the node refuses. */
+	v.select(0);
+	CHECK(!v.machine_own() && v.set_machine_own(true) && machine_own == 1 && v.machine_own()
+	              && QByteArray(last).startsWith("set setting host=0a0a") && QByteArray(last).endsWith(" host/machine-own on"),
+	      "the host chosen was not said to be its machine's own");
+	v.select(0);
+	CHECK(v.machine_own(), "what stands was not read for the host chosen");
+	machine_own = 2;
+	CHECK(!v.set_machine_own(false) && v.machine_own() && v.status() == "only one in charge may",
+	      "a refusal left the box as though it were done");
+	machine_own = 1;
+	CHECK(v.set_machine_own(false) && machine_own == 0 && !v.machine_own() && v.status().contains("device of yours again"),
+	      "it was not taken back");
 
 	/* A BACKUP, sec 1133: where said, how much said; a refusal in the node's
 	 * words; no directory, nothing asked. */

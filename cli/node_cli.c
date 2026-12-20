@@ -516,6 +516,9 @@ static void usage_list(FILE *out, const char *prog) {
 	      "                allow; host-revoke ends that)\n"
 	      "  host-link --name NAME                     (link an unlinked host again, on\n"
 	      "                every host)\n"
+	      "  host-machine-own --host KEY [--value on|off]  (a server's host, say: a member\n"
+	      "                              of the estate and no device of yours, let only\n"
+	      "                              what rules give its machine)\n"
 	      "  host-unlink-here --name NAME              (unlink it from THIS host only; a\n"
 	      "                way to test. host-link-here links it here again)\n"
 	      "  host-link-here --name NAME\n"
@@ -5685,6 +5688,24 @@ static int do_host_invite_end(const cli_opts_t *o) {
 	return 0;
 }
 
+/* A HOST ITS MACHINE'S OWN, sec 1900: said, or asked with no --value. */
+static int do_host_machine_own(const cli_opts_t *o) {
+	uint8_t key[32];
+	int own = 0;
+	if (!o->host || hex_decode(o->host, key, sizeof key) != 0 || (o->value && strcmp(o->value, "on") != 0 && strcmp(o->value, "off") != 0)) {
+		say("host-machine-own requires --host KEY (64 hex), and --value on|off to change it\n");
+		return 1;
+	}
+	if (o->value) {
+		const int rc = fzn_rpc_host_machine_own_set(&g_call, key, strcmp(o->value, "on") == 0);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+	}
+	const int rc = fzn_rpc_host_machine_own(&g_call, key, &own);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(own ? "its machine's own, and nobody's device\n" : "a device of this user's\n");
+	return 0;
+}
+
 static int do_fork_list(void) {
 	static fzn_rpc_fork_side_t sides[64];
 	size_t count = 0;
@@ -7318,6 +7339,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-address") == 0) return do_host_address(o);
 	if (strcmp(cmd, "host-remove") == 0) return do_host_unlink(o, cmd, 1);
 	if (strcmp(cmd, "host-link") == 0) return do_host_link(o, cmd, 1);
+	if (strcmp(cmd, "host-machine-own") == 0) return do_host_machine_own(o);
 	if (strcmp(cmd, "host-unlink-here") == 0) return do_host_unlink(o, cmd, 0);
 	if (strcmp(cmd, "host-link-here") == 0) return do_host_link(o, cmd, 0);
 	if (strcmp(cmd, "host-join-request") == 0) return do_host_join_request(o);
