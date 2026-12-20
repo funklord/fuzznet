@@ -8,7 +8,9 @@
  * pages, a connection each. Here a caller sends FZN_CMD_RRPC `call` (128)
  * with the name and the arguments as bytes, and the node answers `part`
  * (129) messages, the answer's bytes in order, and then a STATUS: ok once
- * all of it is sent, or why not.
+ * all of it is sent, or why not. `call_at` (130) is the same of another host's
+ * procedure, HOST its key, sec 1901: `call NAME at HOST`, whose answer in text
+ * was a quarter of what crosses between the two.
  *
  * WHO MAY CALL, and which procedure runs, are the daemon's, as on the text
  * path: this file reads the request, hands the name and arguments to `run`,
@@ -30,19 +32,20 @@
  * when it was written. */
 typedef int (*fzn_node_rrpc_put_t)(void *ctx, const uint8_t *msg, size_t len);
 
-/* THE PROCEDURE RUN: `name` (1 to FZN_RRPC_NAME_MAX of a-z and 0-9, checked
+/* THE PROCEDURE RUN, `host`'s where that is not NULL: `name` (1 to FZN_RRPC_NAME_MAX of a-z and 0-9, checked
  * before it is called) with `args`, its answer written into `answer`, at
  * most `cap` bytes. Returns the answer's length and FZN_STATUS_OK in
  * `*status`, or 0 and the reason -- FZN_STATUS_UNSUPPORTED for no such
  * procedure, FZN_STATUS_DENIED, FZN_STATUS_ERROR -- with `*why` the words
  * said beside it, or NULL. An empty answer is length 0 and ok. */
-typedef size_t (*fzn_node_rrpc_run_t)(void *ctx, const uint8_t *name, size_t name_len, const uint8_t *args,
+typedef size_t (*fzn_node_rrpc_run_t)(void *ctx, const uint8_t *host, const uint8_t *name, size_t name_len, const uint8_t *args,
                                       size_t args_len, uint8_t *answer, size_t cap, fzn_status_t *status,
                                       const char **why);
 
 /* THE NAME MSG CALLS, borrowed from MSG: 1 when MSG is a call whose name
  * `call NAME` would take, 0 otherwise. What the daemon judges a caller by
  * who is not the node's own user, as the text verb is judged (sec 1416). */
+int fzn_node_rrpc_binary_elsewhere(const uint8_t *msg, size_t len); /* whether MSG is `call_at` */
 int fzn_node_rrpc_binary_name(const uint8_t *msg, size_t len, const uint8_t **name, size_t *name_len);
 
 /* Answers MSG, a FZN_CMD_RRPC `call`, through `put`, running the procedure

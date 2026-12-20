@@ -138,6 +138,11 @@ static void waiting_step(fzn_node_state_t *state, size_t i, int in_wait)
 			state->waiting[state->n_waiting++] = w;
 			return;
 		}
+		if (in_wait && state->defers && state->defers(state->defers_ctx, peek, total)) {
+			w.deferred = 1;
+			state->waiting[state->n_waiting++] = w;
+			return;
+		}
 		if (recv(w.fd, peek, total, MSG_DONTWAIT) != (ssize_t)total || !state->on_binary
 		    || !state->on_binary(state->on_binary_ctx, w.fd,
 		                         fzn_node_local_origin(&state->config, &w.peer), &w.peer,

@@ -120,6 +120,12 @@ int fzn_rpc_object_get(fzn_rpc_t *c, const char *name, fzn_rpc_object_t *out, in
 #define FZN_RPC_PROCEDURE_NAME_MAX 32u
 int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_t args_len, uint8_t *out,
                       size_t cap, size_t *out_len);
+/* THE SAME OF ANOTHER HOST'S, sec 1901, `host` its key: at most FZN_RPC_PROCEDURE_AT_MAX
+ * bytes of arguments and of answer, the node asking that host within its 3 s. A host this
+ * user is logged in at (sec 1835) is asked in text, and said so. */
+#define FZN_RPC_PROCEDURE_AT_MAX 4096u
+int fzn_rpc_procedure_at(fzn_rpc_t *c, const uint8_t host[32], const char *name, const uint8_t *args, size_t args_len,
+                         uint8_t *out, size_t cap, size_t *out_len);
 int fzn_rpc_object_list(fzn_rpc_t *c, fzn_rpc_object_list_resp_t *out);
 int fzn_rpc_object_remove(fzn_rpc_t *c, const char *name);
 

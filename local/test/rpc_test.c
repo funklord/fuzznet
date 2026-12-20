@@ -3556,15 +3556,20 @@ struct procedure_node {
 	char asked_name[40];
 	size_t answer_len;
 	int calls;
+	int elsewhere;          /* and asked of another host, this one */
+	uint8_t asked_host[32];
 };
 
-static size_t procedure_run(void *ctx, const uint8_t *name, size_t name_len, const uint8_t *args,
+static size_t procedure_run(void *ctx, const uint8_t *host, const uint8_t *name, size_t name_len, const uint8_t *args,
                             size_t args_len, uint8_t *answer, size_t cap, fzn_status_t *status, const char **why)
 {
 	struct procedure_node *p = ctx;
 	size_t i;
 
 	p->calls++;
+	p->elsewhere = host != NULL;
+	if (host)
+		memcpy(p->asked_host, host, sizeof p->asked_host);
 	snprintf(p->asked_name, sizeof p->asked_name, "%.*s", (int)name_len, (const char *)name);
 	p->asked_args_len = args_len < sizeof p->asked_args ? args_len : sizeof p->asked_args;
 	memcpy(p->asked_args, args, p->asked_args_len);
@@ -3703,6 +3708,31 @@ static void test_procedure_in_binary(void)
 		              && !fzn_node_rrpc_binary_name(part, sizeof part, &name, &name_len)
 		              && !fzn_node_rrpc_binary_name(call, 5u, &name, &name_len),
 		      "a bad name, a part or a cut call gave a name to judge a permit by");
+	}
+
+	/* ANOTHER HOST'S, sec 1901: by its key, as many bytes as cross between two, and no more
+	 * sent; here it stays this node's. */
+	{
+		static uint8_t long_args[FZN_RPC_PROCEDURE_AT_MAX + 1u];
+		uint8_t host[32];
+
+		for (i = 0; i < sizeof long_args; i++)
+			long_args[i] = (uint8_t)(i * 5u);
+		for (i = 0; i < sizeof host; i++)
+			host[i] = (uint8_t)(0xa0u + i);
+		p.answer_len = 4096u;
+		CHECK(fzn_rpc_procedure_at(&pc, host, "status", long_args, FZN_RPC_PROCEDURE_AT_MAX, got, sizeof got, &n) == FZN_RPC_OK
+		              && n == 4096u && p.elsewhere && !memcmp(p.asked_host, host, sizeof host)
+		              && p.asked_args_len == sizeof p.asked_args && !memcmp(p.asked_args, long_args, sizeof p.asked_args),
+		      "another host's procedure was not asked by its key, or its arguments did not cross");
+		p.calls = 0;
+		CHECK(fzn_rpc_procedure_at(&pc, host, "status", long_args, sizeof long_args, got, sizeof got, &n) == FZN_RPC_ERR_MALFORMED
+		              && fzn_rpc_procedure_at(&pc, host, "Status", NULL, 0, got, sizeof got, &n) == FZN_RPC_ERR_MALFORMED
+		              && fzn_rpc_procedure_at(&pc, NULL, "status", NULL, 0, got, sizeof got, &n) == FZN_RPC_ERR_MALFORMED
+		              && p.calls == 0,
+		      "more than crosses, a bad name or no host was sent");
+		CHECK(fzn_rpc_procedure(&pc, "status", NULL, 0, got, sizeof got, &n) == FZN_RPC_OK && !p.elsewhere,
+		      "a call of this node's own was made of another");
 	}
 
 	/* NO NODE THERE, said with the socket asked, as the line path says it

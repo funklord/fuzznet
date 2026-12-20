@@ -94453,3 +94453,32 @@ And guessing: that a host runs as root, or has no screen, says what it is and no
 person's until the host's key is taken out.
 
 **Tests:** `hosts_view_test`, `tool/live_ext.py` c5. Sabotage: three entries.
+
+## 1901. Another host's procedure called in binary, 2026-12-20 {#binary-call-at}
+
+Status:  settled 2026-12-20
+Decides: binary-call-at
+
+hull, 20261220T1645Z: its wire goes between two machines by a procedure, and `rrpc NAME at HOST`
+took a request of one line, 512 bytes, and an answer of 1020 *escaped*, so some 250 bytes went
+up and 730 down in each round trip, every one of which holds the node. Sec 1411 left it in text
+as *an answer between hosts is 4096 bytes, in binary or not*; what it missed is that text could
+carry a quarter of those.
+
+**`call_at` (130)** beside `call` in `node/rrpc_local.situ`: the host's key, the name, the
+arguments; answered by `part`s and a STATUS as `call` is. 4096 bytes up and 4096 down, which
+is what a call between hosts carried already. `fzn_rpc_procedure_at` in the client.
+
+- **The same gates as the text**: this node's own user alone; asked while a round waits on a
+  peer it waits its turn rather than being told to ask again (sec 1746); a host found gone is
+  said so at once and looked for.
+- **A host this user is logged in at** (sec 1835) is asked in text, as a visit carries a line a
+  datagram, and the refusal says so.
+- **Both hosts have to be of this build** for more than 512 bytes of arguments: one from before
+  took a call that says who asked (sec 1824) into the room of a line, and answered nothing to a
+  longer one. It is not asked again without saying so, as a call asked twice may be done twice.
+
+`said` for a follower, so that the far end may speak first, is sec 1904.
+
+**Tests:** `rpc_test`, vectors written by hand, `tool/live_ext.py` c6 over two hosts and a
+follower. Sabotage: two entries.

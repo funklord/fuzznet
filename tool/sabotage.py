@@ -1998,8 +1998,8 @@ SABOTAGES = [
 	(
 		"live-gone-until-the-round",
 		"node/daemon.c",
-		"\t\t\ttried = mono_ms();\n\t\t\tobject_round_due = 1;\n",
-		"\t\t\ttried = mono_ms();\n",
+		"\t\ttried = mono_ms();\n\t\tobject_round_due = 1;\n",
+		"\t\ttried = mono_ms();\n",
 		"live_regained b only: a host switched on is gone for a minute more -- sec 1763",
 	),
 	(
@@ -2858,10 +2858,17 @@ SABOTAGES = [
 		"the node never sleeps on a datagram a nested wait read -- sec 1739",
 	),
 	(
+		"serve-binary-served-in-the-wait",
+		"node/serve.c",
+		"state->defers(state->defers_ctx, peek, total)) {\n",
+		"state->defers(state->defers_ctx, peek, total) && 0) {\n",
+		"a call of another host's in binary, made while a round waits, is told to ask again; live_ext c6 may catch it -- sec 1901",
+	),
+	(
 		"serve-deferred-served-in-the-wait",
 		"node/serve.c",
-		"\tif (in_wait && state->defers && state->defers(",
-		"\tif (0 && in_wait && state->defers && state->defers(",
+		"state->defers(state->defers_ctx, peek, (size_t)n)) {\n",
+		"state->defers(state->defers_ctx, peek, (size_t)n) && 0) {\n",
 		"a request that must ask a peer waits its turn -- sec 1740",
 	),
 	(
@@ -21550,6 +21557,20 @@ SABOTAGES = [
 		"a refused change is shown as made; caught by hosts_view_test -- sec 1900",
 	),
 	(
+		"binary-call-at-asked-here",
+		"node/rrpc_binary.c",
+		"\t\tn = run(run_ctx, fzn_rrpc_local_call_at_host_ptr(b), ",
+		"\t\tn = run(run_ctx, NULL, ",
+		"a procedure asked of another host is run on this one; caught by rpc_test -- sec 1901",
+	),
+	(
+		"binary-call-at-cut",
+		"local/rpc.c",
+		" || (host && args_len > FZN_RPC_PROCEDURE_AT_MAX)",
+		"",
+		"more than crosses between two hosts is sent to be refused; caught by rpc_test -- sec 1901",
+	),
+	(
 		"machine-own-follower-unasked",
 		"node/daemon.c",
 		"\tif (following_dir)\n\t\treturn follower_machine_own(host);\n",
@@ -28312,8 +28333,8 @@ SABOTAGES = [
 	(
 		"daemon-rrpc-waits-on-silent",
 		"node/daemon.c",
-		"\tif (call_gone(i)) {\n",
-		"\tif (0 && call_gone(i)) {\n",
+		"\tif (call_gone(i)) {\n\t\tcall_gone_looked_for();\n\t\treturn",
+		"\tif (0 && call_gone(i)) {\n\t\tcall_gone_looked_for();\n\t\treturn",
 		"a call to a sibling switched off holds the asker the whole 3 s -- sec 1710",
 	),
 	(

@@ -49,6 +49,8 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        the rule gone, it calls as before
     c5 a host said to be its machine's own, sec 1900: where the estate denies, what its person is
        given is not given to it, whatever it says of itself, but what its machine is given is
+    c6 B calls A's procedures in binary, sec 1901: 4000 bytes of every value up and back, 4096
+       down, a follower's too, and one that is shut, unknown or asked too much said so
     d  at A, the extension's declared setting is listed by `list schema`
        and `get schema`, and `set setting` refuses a value past its
        declaration and takes one inside it (sec 686); in phase a, an
@@ -108,6 +110,30 @@ def ask(sock, line, within=20.0):
 			if time.monotonic() > until:
 				raise failed("%s never answered %r" % (sock, line))
 			time.sleep(0.2)
+
+
+def binary_call(sock, host, name, args):
+	"""A procedure of the host `host`, its key in hex, called in binary (sec 1901): the status and
+	the answer's bytes, or its reason."""
+	msg = bytes([16, 130]) + bytes.fromhex(host) + bytes([len(name)]) + name.encode() + args
+	c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+	c.settimeout(20.0)
+	c.connect(sock)
+	c.sendall(len(msg).to_bytes(2, "big") + msg)
+	got, said = b"", b""
+	while True:
+		more = c.recv(65536)
+		if not more:
+			raise failed("a binary call was cut short after %d bytes" % len(said))
+		got += more
+		while len(got) >= 2 and len(got) >= 2 + int.from_bytes(got[:2], "big"):
+			n = int.from_bytes(got[:2], "big")
+			one, got = got[2:2 + n], got[2 + n:]
+			if one[:2] == bytes([16, 129]):
+				said += one[2:]
+			else:
+				c.close()
+				return one[1], said if one[1] == 0 else one[3:]
 
 
 def outside_asked(tag, sock, decider):
@@ -320,6 +346,21 @@ def c_marks(daemon_path, scratch, sock_dir):
 		if not ask(socks["a"], "set rule default none").startswith("ok"):
 			raise failed("c5: the estate would not stop denying")
 		rule("")
+		# c6: IN BINARY, both ways, what one line and one escaped answer could not hold.
+		every = bytes(i * 7 % 256 for i in range(4000))
+		for name in ("echo", "fecho"):
+			got = binary_call(socks["b"], a_host, name, every)
+			if got != (0, b"remote " + every):
+				raise failed("c6: %s answered %d and %d bytes: %r" % (name, got[0], len(got[1]), got[1][:80]))
+		got = binary_call(socks["b"], a_host, "fill", b"4096")
+		if got != (0, b"a" * 4096):
+			raise failed("c6: fill 4096 answered %d and %d bytes" % (got[0], len(got[1])))
+		for name, args, code, word in (("shut", b"x", 1, b"no such procedure"), ("nosuch", b"", 4, b"no such procedure there"),
+		                               ("echo", bytes(4097), 2, b"4096"), ("fill", b"4097", 3, b"failed there")):
+			got = binary_call(socks["b"], a_host, name, args)
+			if got[0] != code or word not in got[1]:
+				raise failed("c6: %s of %d bytes answered %r" % (name, len(args), got))
+		print("livecheck: c6: 4000 bytes up and back and 4096 down, between two hosts in binary")
 		print("livecheck: c5: a host that is its machine's own was let nothing for being its person's, and could not say otherwise")
 		follower.stop()
 		del started["af"]

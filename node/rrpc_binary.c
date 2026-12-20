@@ -42,6 +42,25 @@ static int call_view(const uint8_t *msg, size_t len, situ_msg_t *m, situ_view_t 
 	       && name_ok(fzn_rrpc_local_call_name_ptr(*b), fzn_rrpc_local_call_name_len(*b));
 }
 
+int fzn_node_rrpc_binary_elsewhere(const uint8_t *msg, size_t len)
+{
+	return msg && len >= 2u && msg[0] == FZN_CMD_RRPC && msg[1] == FZN_RRPC_LOCAL_OP_CALL_AT;
+}
+
+/* AND `call_at`'s, its host before its name. */
+static int call_at_view(const uint8_t *msg, size_t len, situ_msg_t *m, situ_view_t *b)
+{
+	situ_view_t v;
+
+	if (!msg || len > UINT32_MAX)
+		return 0;
+	situ_msg_init(m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	return fzn_rrpc_local_message_view(m, 0u, (uint32_t)len, &v) == SITU_OK
+	       && fzn_rrpc_local_message_validate(v) == SITU_OK
+	       && fzn_rrpc_local_message_body_call_at_view(v, b) == SITU_OK
+	       && name_ok(fzn_rrpc_local_call_at_name_ptr(*b), fzn_rrpc_local_call_at_name_len(*b));
+}
+
 int fzn_node_rrpc_binary_name(const uint8_t *msg, size_t len, const uint8_t **name, size_t *name_len)
 {
 	situ_msg_t m;
@@ -68,10 +87,19 @@ int fzn_node_rrpc_binary(const uint8_t *msg, size_t len, fzn_node_rrpc_run_t run
 		return 0;
 	if (!run || !answer || !msg || len > UINT32_MAX)
 		return status(put, put_ctx, FZN_STATUS_UNSUPPORTED, "no procedures here");
-	if (!call_view(msg, len, &m, &b))
+	if (fzn_node_rrpc_binary_elsewhere(msg, len)) {
+		if (!call_at_view(msg, len, &m, &b))
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a call: a host's key, a name of a-z and 0-9, then "
+			                                                  "its arguments");
+		n = run(run_ctx, fzn_rrpc_local_call_at_host_ptr(b), fzn_rrpc_local_call_at_name_ptr(b),
+		        fzn_rrpc_local_call_at_name_len(b), fzn_rrpc_local_call_at_args_ptr(b),
+		        fzn_rrpc_local_call_at_args_len(b), answer, room, &code, &why);
+	} else if (!call_view(msg, len, &m, &b)) {
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a call: a name of a-z and 0-9, then its arguments");
-	n = run(run_ctx, fzn_rrpc_local_call_name_ptr(b), fzn_rrpc_local_call_name_len(b),
-	        fzn_rrpc_local_call_args_ptr(b), fzn_rrpc_local_call_args_len(b), answer, room, &code, &why);
+	} else {
+		n = run(run_ctx, NULL, fzn_rrpc_local_call_name_ptr(b), fzn_rrpc_local_call_name_len(b),
+		        fzn_rrpc_local_call_args_ptr(b), fzn_rrpc_local_call_args_len(b), answer, room, &code, &why);
+	}
 	if (code != FZN_STATUS_OK)
 		return status(put, put_ctx, code, why);
 	if (n > room)

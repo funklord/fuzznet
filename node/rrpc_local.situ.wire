@@ -19,11 +19,17 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  call=128 part=129
+  call=128 part=129 call_at=130 say=131
 
 struct call size=2..
   @0x0000   1         u8         name_len  min=1 max=32
   @0x0001   1..32     u8         name  sized-by=name_len
+  ~         0..       u8         args  sized-by=remaining
+
+struct call_at size=34..
+  @0x0000   32        u8         host  big
+  @0x0020   1         u8         name_len  min=1 max=32
+  @0x0021   1..32     u8         name  sized-by=name_len
   ~         0..       u8         args  sized-by=remaining
 
 struct message size=2..
@@ -33,7 +39,13 @@ struct message size=2..
   body switch: op
   body case 128: call call
   body case 129: part part
+  body case 130: call_at call_at
+  body case 131: say say
   body case default: error
 
 struct part size=0..
   @0x0000   0..       u8         bytes  sized-by=remaining
+
+struct say size=32..
+  @0x0000   32        u8         host  big
+  @0x0020   0..       u8         bytes  sized-by=remaining

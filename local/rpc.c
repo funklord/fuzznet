@@ -14478,20 +14478,23 @@ static int procedure_name_ok(const char *name) {
 	return n && n <= FZN_RPC_PROCEDURE_NAME_MAX;
 }
 
-int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_t args_len, uint8_t *out,
-                      size_t cap, size_t *out_len) {
+static int procedure_called(fzn_rpc_t *c, const uint8_t *host, const char *name, const uint8_t *args, size_t args_len,
+                            uint8_t *out, size_t cap, size_t *out_len) {
 	static uint8_t body[FZN_LOCAL_BINARY_MAX], req[FZN_LOCAL_BINARY_MAX];
 	uint32_t body_len = 0, n = 0;
 	struct procedure_answer a;
 	int text = 0, rc;
 	if (!c || !out_len || (cap && !out)) return FZN_RPC_ERR_MALFORMED;
 	*out_len = 0;
-	if (!procedure_name_ok(name) || (args_len && !args)
-	    || fzn_rrpc_local_call_build(body, sizeof body, (const uint8_t *)name, (uint32_t)strlen(name), args,
-	                                 (uint32_t)args_len, &body_len) != SITU_OK
-	    || fzn_rrpc_local_message_build_call(req, sizeof req, (uint8_t)FZN_CMD_RRPC, body, body_len, &n) != SITU_OK)
+	if (!procedure_name_ok(name) || (args_len && !args) || (host && args_len > FZN_RPC_PROCEDURE_AT_MAX)
+	    || (host ? fzn_rrpc_local_call_at_build(body, sizeof body, host, (const uint8_t *)name, (uint32_t)strlen(name),
+	                                            args, (uint32_t)args_len, &body_len)
+	             : fzn_rrpc_local_call_build(body, sizeof body, (const uint8_t *)name, (uint32_t)strlen(name), args,
+	                                         (uint32_t)args_len, &body_len)) != SITU_OK
+	    || (host ? fzn_rrpc_local_message_build_call_at(req, sizeof req, (uint8_t)FZN_CMD_RRPC, body, body_len, &n)
+	             : fzn_rrpc_local_message_build_call(req, sizeof req, (uint8_t)FZN_CMD_RRPC, body, body_len, &n)) != SITU_OK)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a procedure's name is 1 to 32 of a-z and 0-9, its arguments "
-		                                      "what one local message holds");
+		                                      "what one local message holds, or 4096 bytes between hosts");
 	memset(&a, 0, sizeof a);
 	a.out = out;
 	a.cap = cap;
@@ -14511,6 +14514,17 @@ int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_
 	*out_len = a.len;
 	if (a.over) return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "the answer is longer than the room given; *out_len says how long");
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_procedure(fzn_rpc_t *c, const char *name, const uint8_t *args, size_t args_len, uint8_t *out,
+                      size_t cap, size_t *out_len) {
+	return procedure_called(c, NULL, name, args, args_len, out, cap, out_len);
+}
+
+int fzn_rpc_procedure_at(fzn_rpc_t *c, const uint8_t host[32], const char *name, const uint8_t *args, size_t args_len,
+                         uint8_t *out, size_t cap, size_t *out_len) {
+	if (!host) return FZN_RPC_ERR_MALFORMED;
+	return procedure_called(c, host, name, args, args_len, out, cap, out_len);
 }
 
 /* WHO MAY LOG IN, fuzznet sec 1737: `list login`, `set login`, `remove

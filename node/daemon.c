@@ -55,6 +55,8 @@
 #include "metric.h"
 #include "guard.h"
 #include "../wire/status.h"
+#include "../wire/generated/rrpc_local.h"
+#include "../wire/generated/rrpc_local_build.h"
 #include "../wire/generated/address.h"
 #include "../wire/generated/address_build.h"
 #include "talk.h"
@@ -28312,16 +28314,22 @@ static int local_put(void *ctx, const uint8_t *msg, size_t len)
  * the room a reply between them has. */
 #define FZND_CALL_LOCAL_ANSWER_MAX (256u * 1024u)
 
-static size_t rrpc_binary_run(void *ctx, const uint8_t *name, size_t name_len, const uint8_t *args,
+static size_t call_elsewhere(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *peer, const uint8_t *name,
+                             size_t name_len, const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap,
+                             fzn_status_t *status, const char **why);
+
+static size_t rrpc_binary_run(void *ctx, const uint8_t *host, const uint8_t *name, size_t name_len, const uint8_t *args,
                               size_t args_len, uint8_t *answer, size_t cap, fzn_status_t *status,
                               const char **why)
 {
 	const fzn_peer_t *peer = ctx;
-	const fzn_daemon_procedure_t *p = procedure_of(name, name_len);
+	const fzn_daemon_procedure_t *p = host ? NULL : procedure_of(name, name_len);
 	unsigned forwarded = FZN_RRPC_UNKNOWN;
 	size_t n;
 
 	*status = FZN_STATUS_ERROR;
+	if (host)
+		return call_elsewhere(host, peer, name, name_len, args, args_len, answer, cap, status, why);
 	if (!p) {
 		n = call_forward(name, name_len, NULL, peer, args, args_len, answer,
 		                 cap < FZND_CALL_ANSWER_MAX ? cap : FZND_CALL_ANSWER_MAX, &forwarded);
@@ -28359,6 +28367,10 @@ static int local_rrpc(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const
 		const uint8_t *name = NULL;
 		size_t name_len = 0, value_len = 0;
 
+		/* ANOTHER HOST'S is this node's own user's alone, as `call NAME at` is. */
+		if (fzn_node_rrpc_binary_elsewhere(msg, len))
+			return local_binary_status(fd, FZN_STATUS_DENIED, "calls of another host's procedures are this node's own "
+			                                                  "user's"), 0;
 		if (!fzn_node_rrpc_binary_name(msg, len, &name, &name_len))
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a call: a name of a-z and 0-9, then its "
 			                                                     "arguments"), 0;
@@ -32687,7 +32699,7 @@ static int call_gone(size_t i)
 static unsigned call_once(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
                           size_t args_len, uint8_t *got, size_t cap, size_t *n)
 {
-	static uint8_t wire[FZN_REQUEST_MAX + 3u];
+	static uint8_t wire[3u + FZN_RRPC_NAME_MAX + 1u + FZND_CLAIM_MAX + FZND_CALL_ANSWER_MAX];
 	fzn_caller_t via = loop_pulls[i].caller;
 	uint64_t now = wall_clock();
 	uint32_t msg = 0;
@@ -32793,6 +32805,13 @@ static int peer_asks_defer(void *ctx, const uint8_t *line, size_t len)
 	const uint8_t *name;
 
 	(void)ctx;
+	{
+		size_t total = 0;
+
+		/* IN BINARY, its length in two bytes first (sec 1901). */
+		if (fzn_local_binary(line, len, &total) > 0)
+			return total <= len && total > 2u && fzn_node_rrpc_binary_elsewhere(line + 2u, total - 2u);
+	}
 	if (len > sizeof(ASK) - 1u && !memcmp(line, ASK, sizeof(ASK) - 1u))
 		return fzn_node_auth_relays(&node_auth, line + sizeof(ASK) - 1u, len - (sizeof(ASK) - 1u));
 	if (len <= sizeof(CALL) - 1u || memcmp(line, CALL, sizeof(CALL) - 1u) != 0)
@@ -35572,6 +35591,20 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 	}
 }
 
+/* A HOST CALLED AND FOUND GONE, LOOKED FOR AGAIN NOW, sec 1763, not at the next timed
+ * round: one switched on again was said to be gone for up to a minute more. The asker is
+ * not held. FZND_GONE_AGAIN_MS apart, as a view asks this every few seconds of a device
+ * switched off for good. */
+static void call_gone_looked_for(void)
+{
+	static uint64_t tried;
+
+	if (!tried || mono_ms() - tried >= FZND_GONE_AGAIN_MS) {
+		tried = mono_ms();
+		object_round_due = 1;
+	}
+}
+
 static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
                                  const fzn_request_t *request, char *reply, size_t cap)
 {
@@ -35674,16 +35707,7 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 	 * refresh froze its window that long for every device switched off.
 	 * One heard from again is asked again after its next round. */
 	if (call_gone(i)) {
-		static uint64_t tried;
-
-		/* AND LOOKED FOR AGAIN NOW, sec 1763, not at the next timed round: one
-		 * switched on again was said to be gone for up to a minute more. The
-		 * asker is not held. FZND_GONE_AGAIN_MS apart, as a view asks this
-		 * every few seconds of a device switched off for good. */
-		if (!tried || mono_ms() - tried >= FZND_GONE_AGAIN_MS) {
-			tried = mono_ms();
-			object_round_due = 1;
-		}
+		call_gone_looked_for();
 		return (size_t)snprintf(reply, cap, "error the host did not answer its last rounds\n");
 	}
 	if (call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n) == FZND_CALL_SILENT)
@@ -35699,6 +35723,64 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 	default:
 		return (size_t)snprintf(reply, cap, "error the procedure failed there\n");
 	}
+}
+
+/* THE SAME IN BINARY, sec 1901: ARGS and the answer as bytes, at most FZND_CALL_ANSWER_MAX
+ * each, which is what crosses between hosts; in text the answer was a quarter of it and
+ * ARGS what one line holds. */
+static size_t call_elsewhere(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_t *peer, const uint8_t *name,
+                             size_t name_len, const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap,
+                             fzn_status_t *status, const char **why)
+{
+	static uint8_t got[FZND_CALL_ANSWER_MAX + 3u];
+	size_t i, n = 0;
+	unsigned said;
+
+	*status = FZN_STATUS_ERROR;
+	if (args_len > FZND_CALL_ANSWER_MAX) {
+		*status = FZN_STATUS_MALFORMED;
+		*why = "a call between hosts carries 4096 bytes of arguments at the most";
+		return 0;
+	}
+	if (waiting_in_turn) {
+		*status = FZN_STATUS_BUSY;
+		*why = "the node is waiting on a peer; ask again";
+		return 0;
+	}
+	/* LOGGED IN AT: a visit carries a line a datagram, and is asked in text. */
+	if (visit_at(host, uid_of(peer))) {
+		*status = FZN_STATUS_UNSUPPORTED;
+		*why = "that host is logged in at: its calls are made in text";
+		return 0;
+	}
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (!loop_pulls || !loop_npulls || i == *loop_npulls) {
+		*why = "that host is not one this node reaches";
+		return 0;
+	}
+	if (call_gone(i)) {
+		call_gone_looked_for();
+		*why = "the host did not answer its last rounds";
+		return 0;
+	}
+	claim_of(peer);
+	said = call_pull(i, name, name_len, args, args_len, got, sizeof(got), &n);
+	call_claim[0] = '\0';
+	if (said == FZN_RRPC_OK && n >= 3u && n - 3u <= cap) {
+		*status = FZN_STATUS_OK;
+		memcpy(answer, got + 3, n - 3u);
+		return n - 3u;
+	}
+	*why = said == FZND_CALL_SILENT    ? "the host did not answer"
+	       : said == FZN_RRPC_UNKNOWN  ? "no such procedure there"
+	       : said == FZN_RRPC_DENIED   ? "that host lets this one call no such procedure"
+	                                   : "the procedure failed there";
+	*status = said == FZN_RRPC_UNKNOWN  ? FZN_STATUS_UNSUPPORTED
+	          : said == FZN_RRPC_DENIED ? FZN_STATUS_DENIED
+	                                    : FZN_STATUS_ERROR;
+	return 0;
 }
 
 /* A RELAYED SESSION'S FRAME, sec 1050, on its asker's quota as a relayed request
@@ -36010,7 +36092,7 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	/* AND ONE WITH WHO ASKED CLAIMED, sec 1824: the claim taken out, kept for the
 	 * procedure to read while it runs, and the call answered as any. */
 	if (request_len >= 4u && request[0] == FZN_CMD_RRPC && request[1] == FZN_SUBCMD_RRPC_ASK_AS) {
-		static uint8_t plain[FZN_REQUEST_MAX + 3u];
+		static uint8_t plain[3u + FZN_RRPC_NAME_MAX + FZND_CALL_ANSWER_MAX];
 		const size_t name_len = request[2];
 		size_t claim_len, k, out;
 
