@@ -10519,7 +10519,7 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 	 * went unanswered, so one that never can is not asked first every
 	 * round, holding up the rest (sec 726). */
 	static size_t from;
-	size_t j, i, k, count = npulls > npulls_base ? npulls - npulls_base : 0u;
+	size_t j, i, k = 0, count = npulls > npulls_base ? npulls - npulls_base : 0u;
 
 	for (j = 0; j < count; j++) {
 		struct pull_target *pt;
@@ -11629,7 +11629,10 @@ static int estate_item_listed(void *ctx, uint8_t kind, const uint8_t *record, si
 			return 1;
 		}
 	} else {
-		memcpy(it->hops, hops, hop_count * FZN_HOP_LEN);
+		/* NONE, AS A ROOT'S RECORD CARRIES, from no list at all: memcpy from NULL is undefined
+		 * whatever the length, and a sanitized node ended at a contact's first page. */
+		if (hop_count)
+			memcpy(it->hops, hops, hop_count * FZN_HOP_LEN);
 		it->hop_count = hop_count;
 	}
 	estate_items_n++;
