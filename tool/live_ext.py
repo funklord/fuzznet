@@ -53,6 +53,10 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        down, a follower's too, and one that is shut, unknown or asked too much said so
     c7 what a follower declares is listed by the face and held to there, sec 1903, by a program
        of another name; and stays so when that program is not running
+    c8 what B says in a session to A, whose face is fuzznetd alone, is heard by the program
+       that follows it, which says it back, sec 1904
+    c9 A and its follower started again, B's words are lost for some 15 s and then heard, in a
+       session asked anew
     d  at A, the extension's declared setting is listed by `list schema`
        and `get schema`, and `set setting` refuses a value past its
        declaration and takes one inside it (sec 686); in phase a, an
@@ -593,6 +597,36 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 				raise failed("d7: B's %s answered %r" % (line, got))
 		print("livecheck: d7: a procedure read the value in force in-process, a sealed one "
 		      "opened and one it cannot open said so")
+		# c8: A'S FACE IS FUZZNETD ALONE, and this program follows it.
+		def faced_plain():
+			for k in ("af", "a"):
+				if k in started:
+					started.pop(k).stop()
+			os.environ["FZN_MACHINE_ID"] = "ext-a"
+			started["a"] = daemon(other, "c8face", dirs["a"], socks["a"], extra=["--udp-port=" + port["a"]])
+			started["af"] = daemon(run, "c8f", dirs["a"], os.path.join(sock_dir, "cf8"))
+
+		def said_back(word, within):
+			"""B says `word` over and over until it is said back."""
+			began = time.monotonic()
+			while True:
+				ask(socks["b"], "add said %s %s" % (a_host, word))
+				time.sleep(0.5)
+				if ask(socks["b"], "get heard").endswith(" %s %s" % (a_host, word)):
+					return time.monotonic() - began
+				if time.monotonic() - began > within:
+					raise failed("c8: %s was never said back: %r; A said %s" % (
+					             word, ask(socks["b"], "get heard"),
+					             "\n".join(x[-200:] for x in started["a"].log().splitlines() if "session" in x)[-900:]))
+
+		faced_plain()
+		took = said_back("by-the-face", 90.0)
+		print("livecheck: c8: what B said was heard by the program that follows A's face, and said back after %.1f s" % took)
+		faced_plain()
+		took = said_back("after-a-restart", 60.0)
+		if "asked anew" not in started["b"].log():
+			raise failed("c9: A was started again, and B found out some other way")
+		print("livecheck: c9: A started again, B was heard once more after %.1f s" % took)
 	finally:
 		del os.environ["FZN_EXT_VISITORS"]
 		os.environ.pop("FZN_MACHINE_ID", None)

@@ -21606,6 +21606,27 @@ SABOTAGES = [
 		"a follower's program is told of nobody that it is its machine's own; live_ext only -- sec 1900",
 	),
 	(
+		"said-follower-unheard",
+		"node/daemon.c",
+		"\t\tsaid_forward(said->sender, said->payload, said->payload_len);\n",
+		"\t\t(void)0;\n",
+		"a follower's program hears nothing said; live_ext only -- sec 1904",
+	),
+	(
+		"said-follower-mute",
+		"node/daemon.c",
+		"\tif (following_dir)\n\t\treturn follower_say(host, bytes, len);\n",
+		"",
+		"a follower's program cannot speak; live_ext only -- sec 1904",
+	),
+	(
+		"session-never-doubted",
+		"node/daemon.c",
+		"\t\tsession_doubted(host);\n\t\treturn 1;\n",
+		"\t\treturn 1;\n",
+		"a host started again is spoken to for good in a session it does not hold; live_ext only -- sec 1904",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

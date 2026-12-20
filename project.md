@@ -94542,3 +94542,35 @@ socket. **Left, each by that shape:** requests of its own from another host
 (`FZN_CMD_EXTENSION`) and its own kinds of journal record reach only the face.
 
 **Tests:** `schema_files_test`, `tool/live_ext.py` c7. Sabotage: three entries.
+
+## 1904. Speaking in a session, by a follower and to a host started again, 2026-12-20 {#session-unheard}
+
+Status:  settled 2026-12-20
+Decides: session-unheard
+
+vscp, 20261220T1736Z, whose bridge carries a house's frames between two hosts in a session
+(sec 935), met two faults; hull asked for the first too (20261220T1645Z).
+
+**What is said was told to the face alone.** By sec 1899's shape once more: a program that
+follows heard nothing, and could say nothing either, as `fzn_daemon_say` answered 0 in it. Now
+a follower that hears (`fzn_daemon_ext_t.said`) says so with its offers, in `procedure/said`, and
+the face hands it each thing said where its own program hears none: a connection each, answered
+by nothing and waited for by nobody, so a follower that does not keep up loses some and the
+face goes on. Its own words go by the face, `say` (131) beside `call` in `node/rrpc_local.situ`.
+
+**A session whose other end was started again was kept for good.** That end knows no such
+handle and drops the frame without a word, this one goes on being told its words were sent,
+and vscp's bridge had taken to starting itself again after 35 s of silence. Now a session
+spoken in, with nothing come back for 15 s, is asked anew, and no oftener than that; the one
+granted replaces it, as ever. Words are lost for those seconds and no longer.
+
+- *Rejected:* the other end answering *no such session*. It cannot sign that, having no key to
+  the handle, so anybody could end a session by sending it.
+- *Rejected:* `fzn_daemon_unsay(HOST)`, as vscp offered: every program would have to find out
+  for itself, as theirs did.
+- **Two programs that speak one way only** pay an ask each 15 s of speaking: one exchange.
+
+A program started by a person, one of theirs among others, is `--fuzznet-product=host` (sec
+1437): right for vscp's bridge too.
+
+**Tests:** vectors by hand, `tool/live_ext.py` c8 and c9. Sabotage: three entries.

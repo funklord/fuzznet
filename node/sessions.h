@@ -58,6 +58,9 @@ typedef struct fzn_node_session {
 	/* THIS HOST ASKED IT, sec 1018, of another host: `root` is then the key this
 	 * host sends under, and it stands once the grant is taken. */
 	uint8_t initiator;
+	/* WHEN A FRAME OF IT LAST CAME, and it was last asked anew, sec 1904, in the
+	 * monotonic milliseconds of whoever writes them: 0 for never. */
+	uint64_t heard_ms, asked_ms;
 } fzn_node_session_t;
 
 typedef struct fzn_node_sessions {

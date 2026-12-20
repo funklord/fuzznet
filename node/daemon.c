@@ -27577,6 +27577,9 @@ static int call_permitted(const uint8_t *sender, const uint8_t *name, size_t nam
 	return fzn_node_remote_permit_allows((const uint8_t *)rule, strlen(rule), sender, rank);
 }
 
+/* HANDED ON to the follower that hears what is said, sec 1904, where the face's own does not. */
+static void said_forward(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
+
 /* SAID IN A SESSION, sec 935: a member's, and one `said`'s rule lets in, as a call
  * by that name would be. */
 static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
@@ -27602,15 +27605,16 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 		typing_heard_from(said->sender, said->payload, said->payload_len);
 		return;
 	}
-	if (!daemon_ext || !daemon_ext->said)
-		return;
 	asker_of(said->sender, &asker);
 	/* AS A CALL OF THAT NAME, by the estate's rules too: what is said so is judged by
 	 * nobody after this, so one let to less than manage says nothing. */
 	if (!asker.member || call_by_rules(said->sender, NAME, sizeof(NAME) - 1u, &about, who) != 1
 	    || !call_permitted(said->sender, NAME, sizeof(NAME) - 1u, NULL))
 		return;
-	daemon_ext->said(daemon_ext->ctx, said->sender, said->payload, said->payload_len);
+	if (daemon_ext && daemon_ext->said)
+		daemon_ext->said(daemon_ext->ctx, said->sender, said->payload, said->payload_len);
+	else
+		said_forward(said->sender, said->payload, said->payload_len);
 }
 
 /* ---- a session asked of another host, sec 1018 ---------------------------------
@@ -28031,12 +28035,41 @@ static void session_probe_direct(void)
 	}
 }
 
+static int follower_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
+
+/* A SESSION SPOKEN IN AND NOT HEARD FROM for so long is asked anew, sec 1904, and no oftener:
+ * a host started again holds none of its sessions, and what is said in one it has no key to
+ * is heard by nobody, with nothing to say so. */
+#define FZND_SESSION_UNHEARD_MS 15000u
+
+static void session_doubted(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	fzn_node_session_t *s = fzn_node_sessions_of(&granted_sessions, host);
+	const uint64_t now = mono_ms(), long_s = FZN_TUNE("SESSION_UNHEARD_MS", FZND_SESSION_UNHEARD_MS, 600000u);
+
+	if (!s)
+		return;
+	/* FROM THE FIRST WORD SAID IN IT: one just granted has been heard from. */
+	if (!s->heard_ms)
+		s->heard_ms = now ? now : 1u;
+	if (now - s->heard_ms < long_s || (s->asked_ms && now - s->asked_ms < long_s))
+		return;
+	s->asked_ms = now;
+	say(FZN_ENTRY_DEBUG, "node/session", "nothing heard of %02x%02x%02x%02x in its session for %llu s: asked anew, as it may have "
+	    "started again", host[0], host[1], host[2], host[3], (unsigned long long)((now - s->heard_ms) / 1000u));
+	(void)session_ask(host);
+}
+
 int fzn_daemon_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len)
 {
+	if (following_dir)
+		return follower_say(host, bytes, len);
 	if (!serving_state)
 		return 0;
-	if (fzn_node_serve_say(serving_state, host, bytes, len))
+	if (fzn_node_serve_say(serving_state, host, bytes, len)) {
+		session_doubted(host);
 		return 1;
+	}
 	/* NO SESSION WITH IT: one asked, and the caller says again (sec 1018). */
 	(void)session_ask(host);
 	return 0;
@@ -28376,10 +28409,35 @@ static size_t rrpc_binary_run(void *ctx, const uint8_t *host, const uint8_t *nam
 	return n;
 }
 
+/* `say`, sec 1904: what a follower's program says to a host goes by the face, which holds the
+ * sessions. This node's own user's. */
+static int local_say(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "speaking for this node is its own user's"), 0;
+	if (len > UINT32_MAX)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not something to say"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_rrpc_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK || fzn_rrpc_local_message_validate(v) != SITU_OK
+	    || fzn_rrpc_local_message_body_say_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not something to say: a host's key, then the bytes"), 0;
+	return local_binary_status(fd, fzn_daemon_say(fzn_rrpc_local_say_host_ptr(b), fzn_rrpc_local_say_bytes_ptr(b),
+	                                              fzn_rrpc_local_say_bytes_len(b))
+	                                       ? FZN_STATUS_OK
+	                                       : FZN_STATUS_ERROR,
+	                           NULL),
+	       0;
+}
+
 static int local_rrpc(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const uint8_t *msg, size_t len)
 {
 	uint8_t *answer;
 
+	if (len >= 2u && msg[1] == FZN_RRPC_LOCAL_OP_SAY)
+		return local_say(fd, origin, msg, len);
 	/* ANOTHER LOCAL USER, judged as the text verb judges one (`permit_judge`,
 	 * sec 852): served when `local/permit/NAME` on this host grants it the
 	 * call (FZN_PERMIT_RRPC), NAME the procedure's. Sec 1411 refused every
@@ -39496,6 +39554,20 @@ static void offer_file(const char *core_dir, const char *name, char *out, size_t
 	(void)snprintf(out, cap, "%s/" PROCEDURE_DIR "/%s", core_dir, name);
 }
 
+/* A FILE'S LINES, at most `cap` - 1 bytes: 1, or 0 where it is not there or too long. */
+static int offer_text_at(const char *path, char *out, size_t cap)
+{
+	FILE *f = fopen(path, "r");
+	size_t n;
+
+	if (!f)
+		return 0;
+	n = fread(out, 1u, cap - 1u, f);
+	(void)fclose(f);
+	out[n] = '\0';
+	return n < cap - 1u;
+}
+
 /* THE OFFERS WITHDRAWN: each name's file that is still this process's, and
  * the socket. Another follower's later offer of a name is left alone. */
 static void offers_withdraw(void)
@@ -39528,6 +39600,14 @@ static void offers_withdraw(void)
 			offer_file(offer_core, beside, path, sizeof(path));
 			(void)unlink(path);
 		}
+	}
+	{
+		char path[1200], held[1100];
+
+		offer_file(offer_core, "said", path, sizeof(path));
+		if (offer_text_at(path, held, sizeof(held)) && strncmp(held, offer_sock, strlen(offer_sock)) == 0
+		    && held[strlen(offer_sock)] == '\n')
+			(void)unlink(path);
 	}
 	fzn_socket_close(offer_fd, offer_sock);
 	offer_fd = -1;
@@ -39583,7 +39663,7 @@ static void offers_make(const char *core_dir)
 	size_t i;
 	int n;
 
-	if (!daemon_ext || !daemon_ext->procedures || !daemon_ext->n_procedures)
+	if (!daemon_ext || ((!daemon_ext->procedures || !daemon_ext->n_procedures) && !daemon_ext->said))
 		return;
 	(void)snprintf(offer_core, sizeof(offer_core), "%s", core_dir);
 	(void)snprintf(dir, sizeof(dir), "%s/" PROCEDURE_DIR, core_dir);
@@ -39594,7 +39674,7 @@ static void offers_make(const char *core_dir)
 	}
 	n = snprintf(offer_sock, sizeof(offer_sock), "%s/%ld.sock", dir, (long)getpid());
 	if (n < 0 || (size_t)n >= sizeof(offer_sock) || fzn_socket_path_ok(offer_sock) != FZN_SOCKET_OK
-	    || fzn_socket_listen(offer_sock, 0600u, 8, &offer_fd) != FZN_SOCKET_OK) {
+	    || fzn_socket_listen(offer_sock, 0600u, 64, &offer_fd) != FZN_SOCKET_OK) {
 		fprintf(stderr, "fuzznetd: could not listen on %s; this follower's procedures are "
 		                "not offered\n", offer_sock);
 		offer_fd = -1;
@@ -39636,6 +39716,19 @@ static void offers_make(const char *core_dir)
 		(void)fprintf(f, "%s\n", offer_sock);
 		if (fclose(f) != 0 || rename(tmp, path) != 0)
 			(void)unlink(tmp);
+	}
+	/* AND TO HEAR WHAT IS SAID, under the name its rule has. */
+	if (daemon_ext->said) {
+		char path[1200], tmp[1210];
+		FILE *f;
+
+		offer_file(core_dir, "said", path, sizeof(path));
+		n = snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
+		if (n > 0 && (size_t)n < sizeof(tmp) && (f = fopen(tmp, "w")) != NULL) {
+			(void)fprintf(f, "%s\n", offer_sock);
+			if (fclose(f) != 0 || rename(tmp, path) != 0)
+				(void)unlink(tmp);
+		}
 	}
 	fprintf(stderr, "fuzznetd: offering %zu procedure(s) to the face on %s\n",
 	        daemon_ext->n_procedures, offer_sock);
@@ -39868,20 +39961,12 @@ static void forward_read(int fd, const char *key, size_t key_len)
 	fzn_wipe(reply, sizeof(reply));
 }
 
-/* A FILE'S LINES, at most `cap` - 1 bytes: 1, or 0 where it is not there or too long. */
 static int offer_text(const char *name, char *out, size_t cap)
 {
 	char path[1200];
-	FILE *f;
-	size_t n;
 
 	offer_file(face_dir, name, path, sizeof(path));
-	if (!(f = fopen(path, "r")))
-		return 0;
-	n = fread(out, 1u, cap - 1u, f);
-	(void)fclose(f);
-	out[n] = '\0';
-	return n < cap - 1u;
+	return offer_text_at(path, out, cap);
 }
 
 /* WHAT THE FOLLOWER OFFERING `name` SAYS of who may call it: its rule in `out`, or NULL where
@@ -39905,6 +39990,70 @@ static const char *offered_rule(const uint8_t *name, size_t name_len, char *out,
 		return NULL;
 	(void)snprintf(out, cap, "%.*s", (int)strcspn(said + at + 1u, "\n"), said + at + 1u);
 	return out[0] ? out : NULL;
+}
+
+/* WHAT IS SAID IN A SESSION, to the follower that offers `said`: `said FROM BYTES`, escaped, a
+ * connection each and nothing answered, as nothing is to what is said. Never waited for: a
+ * follower that does not keep up loses some, as the network does, and the face goes on. */
+static void said_forward(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len)
+{
+	static char line[8u + 2u * FZN_PUBKEY_LEN + 3u * FZN_SESSION_FRAME_PAYLOAD_MAX];
+	static uint64_t lost_said_ms;
+	struct sockaddr_un addr;
+	char sock[1100];
+	size_t w = 0, at;
+	int fd;
+
+	if (!face_dir || len > FZN_SESSION_FRAME_PAYLOAD_MAX || !offer_text("said", sock, sizeof(sock)))
+		return;
+	sock[strcspn(sock, "\n")] = '\0';
+	if (!sock[0] || strlen(sock) >= sizeof(addr.sun_path))
+		return;
+	memcpy(line, "said ", 5u);
+	hex_of(host, FZN_PUBKEY_LEN, line + 5);
+	at = 5u + 2u * FZN_PUBKEY_LEN;
+	line[at++] = ' ';
+	if (fzn_escape(bytes, len, line + at, sizeof(line) - at - 1u, &w) != len)
+		return;
+	line[at + w] = '\n';
+	memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	memcpy(addr.sun_path, sock, strlen(sock));
+	if ((fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0)) < 0)
+		return;
+	if ((connect(fd, (const struct sockaddr *)&addr, sizeof(addr)) != 0 || follow_send(fd, line, at + w + 1u) != (ssize_t)(at + w + 1u))
+	    && (!lost_said_ms || mono_ms() - lost_said_ms > 60000u)) {
+		lost_said_ms = mono_ms();
+		say(FZN_ENTRY_WARNING, "node/session", "what a host said did not reach the program that hears it, at %s: %s", sock, strerror(errno));
+	}
+	(void)close(fd);
+}
+
+/* AND ITS OWN WORDS, by the face: 1 sent, 0 not -- no session yet, or no face. */
+static int follower_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len)
+{
+	static uint8_t body[FZN_PUBKEY_LEN + FZN_SESSION_FRAME_PAYLOAD_MAX], msg[2u + sizeof(body) + 8u];
+	uint8_t reply[2u + FZN_STATUS_LEN_MAX];
+	const struct timeval wait = { 2, 0 };
+	uint32_t body_len = 0, n = 0;
+	size_t got = 0;
+	char face[1100];
+	ssize_t r;
+	int fd = -1, sent = 0;
+
+	if (!host || (len && !bytes) || len > FZN_SESSION_FRAME_PAYLOAD_MAX || !face_socket(following_dir, face, sizeof(face))
+	    || face_is_own(face) || fzn_rrpc_local_say_build(body, sizeof(body), host, bytes, (uint32_t)len, &body_len) != SITU_OK
+	    || fzn_rrpc_local_message_build_say(msg + 2, sizeof(msg) - 2u, (uint8_t)FZN_CMD_RRPC, body, body_len, &n) != SITU_OK
+	    || fzn_client_connect(face, &fd) != FZN_CLIENT_OK)
+		return 0;
+	fzn_put_be16(msg, (uint16_t)n);
+	(void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));
+	if (follow_send(fd, msg, 2u + n) == (ssize_t)(2u + n))
+		while (got < 4u && (r = read(fd, reply + got, sizeof(reply) - got)) > 0)
+			got += (size_t)r;
+	sent = got >= 4u && reply[2] == FZN_CMD_STATUS && reply[3] == FZN_STATUS_OK;
+	fzn_client_close(fd);
+	return sent;
 }
 
 /* A CALL OF A NAME THIS PROCESS HAS NONE OF, forwarded to the follower

@@ -466,6 +466,7 @@ static void serve_session_frame(fzn_node_state_t *state, uint8_t *frame, size_t 
 	if (fzn_session_frame_open(&s->end, frame, flen, state->aead, &got) != FZN_SESSION_FRAME_OK)
 		return;
 	fzn_node_sessions_confirm(sessions, s);
+	s->heard_ms = monotonic_ms();
 	if (from->len <= sizeof(s->from)) {
 		memcpy(s->from, from->storage, from->len);
 		s->from_len = from->len;
