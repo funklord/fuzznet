@@ -263,6 +263,7 @@
 #include <fuzznet/local/rpc_sticker_read.h>
 #include <fuzznet/local/rpc_media.h>
 #include <fuzznet/local/call_sound.h>
+#include <fuzznet/local/deploy.h>
 #include <fuzznet/local/rpc_binary.h>
 #include <fuzznet/net/udp.h>
 #include <fuzznet/net/own_address.h>

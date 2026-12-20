@@ -65,6 +65,7 @@
 #include "way.h"
 #include "contact_request.h"
 #include "invite.h"
+#include "rule.h"
 #include "visit.h"
 #include "visited.h"
 #include "votes.h"
@@ -557,6 +558,7 @@ static int host_in_group(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group
 static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *caller,
                            const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
                            uint8_t *answer, size_t cap, unsigned *status);
+static const char *offered_rule(const uint8_t *name, size_t name_len, char *out, size_t cap);
 /* WHO IS VISITING while their line runs, and which of this program's procedures
  * and verbs judge one, sec 1840. */
 static const fzn_daemon_visiting_t *visit_running;
@@ -27420,6 +27422,58 @@ static const fzn_daemon_procedure_t *procedure_of(const uint8_t *name, size_t le
 	return NULL;
 }
 
+static int member_rules(const uint8_t sender[FZN_PUBKEY_LEN], const char *what, char who[FZN_AUTH_PRINCIPAL_MAX + 1u],
+                        fzn_rule_level_t *level, const char **id);
+
+/* WHAT THE ESTATE'S RULES LEAVE MEMBER `sender` of the procedure `name`, sec 1899: 0 refused,
+ * 1 to be called as it always was, and 2 let, but to less than manage -- `about` then says who
+ * and how much, and only a procedure that judges that may be called. Asked before this
+ * host's own `remote/permit`, which may still refuse: a rule takes away, or names how much,
+ * and lets nobody past what this host closed. */
+static int call_by_rules(const uint8_t *sender, const uint8_t *name, size_t name_len, fzn_daemon_visiting_t *about,
+                         char who[FZN_AUTH_PRINCIPAL_MAX + 1u])
+{
+	char what[FZN_RRPC_NAME_MAX + 1u];
+	fzn_rule_level_t level;
+	const char *id;
+	int said;
+
+	if (name_len > FZN_RRPC_NAME_MAX)
+		return 0;
+	memcpy(what, name, name_len);
+	what[name_len] = '\0';
+	said = member_rules(sender, what, who, &level, &id);
+	if (said < 0 || (said && level == FZN_RULE_MANAGE))
+		return 1;
+	if (!said) {
+		say(FZN_ENTRY_INFO, "node/call", "%s may not call %s here: %s%s", who, what,
+		    id ? "the estate's rule takes it away, " : "the estate's rules give it nothing here", id ? id : "");
+		return 0;
+	}
+	memset(about, 0, sizeof(*about));
+	about->principal = who;
+	about->audience = "";
+	about->attributes = "";
+	about->may_read = 1;
+	about->level = (int)level;
+	return 2;
+}
+
+/* WHAT FUZZNET'S OWN PROCEDURES ASK of somebody let to less than manage: to look, but for
+ * `object`, which switches things, and `line`, which is judged as the remote hop is. 0 for
+ * one that is none of fuzznet's. */
+static int builtin_level(const uint8_t *name, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(builtin_procedures) / sizeof(builtin_procedures[0]); i++)
+		if (strlen(builtin_procedures[i].name) == len && memcmp(builtin_procedures[i].name, name, len) == 0)
+			return builtin_procedures[i].call == line_call     ? FZN_RULE_MANAGE
+			       : builtin_procedures[i].call == object_call ? FZN_RULE_USE
+			                                                   : FZN_RULE_LOOK;
+	return 0;
+}
+
 /* WHETHER MEMBER `sender` MAY CALL `name` HERE, sec 921: its own rule; what the
  * procedure says of itself, `said`; the rule for every procedure; or any member. */
 static int call_permitted(const uint8_t *sender, const uint8_t *name, size_t name_len,
@@ -27450,6 +27504,8 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 {
 	static const uint8_t NAME[] = "said";
 	fzn_node_relay_asker_t asker;
+	char who[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	fzn_daemon_visiting_t about;
 
 	(void)ctx;
 	/* A CALL'S WORD, sec 1020: a contact's host or one of this estate's may
@@ -27467,7 +27523,10 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
 	if (!daemon_ext || !daemon_ext->said)
 		return;
 	asker_of(said->sender, &asker);
-	if (!asker.member || !call_permitted(said->sender, NAME, sizeof(NAME) - 1u, NULL))
+	/* AS A CALL OF THAT NAME, by the estate's rules too: what is said so is judged by
+	 * nobody after this, so one let to less than manage says nothing. */
+	if (!asker.member || call_by_rules(said->sender, NAME, sizeof(NAME) - 1u, &about, who) != 1
+	    || !call_permitted(said->sender, NAME, sizeof(NAME) - 1u, NULL))
 		return;
 	daemon_ext->said(daemon_ext->ctx, said->sender, said->payload, said->payload_len);
 }
@@ -32386,7 +32445,11 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 {
 	fzn_node_relay_asker_t asker;
 	const fzn_daemon_procedure_t *p;
+	char who[FZN_AUTH_PRINCIPAL_MAX + 1u], itself[FZN_SETTING_VALUE_MAX + 1u];
+	fzn_daemon_visiting_t about;
+	const uint8_t *as = sender;
 	size_t name_len, n;
+	int let;
 
 	if (len < 3u || cap < 3u)
 		return 0;
@@ -32410,7 +32473,18 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 		return 3u;
 	}
 	p = procedure_of(request + 3, name_len);
-	if (!call_permitted(sender, request + 3, name_len, p ? p->rule : NULL)) {
+	let = call_by_rules(sender, request + 3, name_len, &about, who);
+	/* LET TO LESS THAN MANAGE, sec 1899: fuzznet's own say what they ask; a program's is
+	 * called as for a visitor let that much, where it judges those, and not otherwise. */
+	if (let == 2 && builtin_level(request + 3, name_len))
+		let = about.level >= builtin_level(request + 3, name_len);
+	else if (let == 2 && p && !visitor_welcome(request + 3, name_len))
+		let = 0;
+	if (let == 2)
+		as = NULL;
+	if (!let
+	    || !call_permitted(sender, request + 3, name_len,
+	                       p ? p->rule : offered_rule(request + 3, name_len, itself, sizeof(itself)))) {
 		reply[2] = FZN_RRPC_DENIED;
 		return 3u;
 	}
@@ -32418,15 +32492,19 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 	if (!p) {
 		unsigned status = FZN_RRPC_UNKNOWN;
 
-		n = call_forward(request + 3, name_len, sender, NULL, request + 3 + name_len,
+		visit_running = as ? NULL : &about;
+		n = call_forward(request + 3, name_len, as, NULL, request + 3 + name_len,
 		                 len - 3u - name_len, reply + 3,
 		                 cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX,
 		                 &status);
+		visit_running = NULL;
 		reply[2] = (uint8_t)status;
 		return 3u + n;
 	}
-	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, sender, NULL, request + 3 + name_len, len - 3u - name_len,
+	visit_running = as ? NULL : &about;
+	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, as, NULL, request + 3 + name_len, len - 3u - name_len,
 	            reply + 3, cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX);
+	visit_running = NULL;
 	if (!n || n > cap - 3u) {
 		reply[2] = FZN_RRPC_FAILED;
 		return 3u;
@@ -33062,7 +33140,6 @@ static int door_ready(void)
 	return ok || door_drawn();
 }
 
-#include "rule.h"
 /* ---- the estate's rules, sec 1871 ---- */
 
 /* THE RULES THAT REACH THIS MACHINE, read out of the settings once a second and not for
@@ -33233,6 +33310,59 @@ static fzn_rule_level_t rules_give(const char *who, const char *what)
 	return rules_give_from(who, what, rules_here.allow);
 }
 
+/* WHAT THE ESTATE'S RULES SAY of the member host `sender` and `what`, "" for everything: by
+ * the machine it is on, `machine:HEX`, and by whose devices it is, `fuzznet:ROOT`. -1 where
+ * they say nothing of either and no default is set; 0 where a `nothing` rule takes it from
+ * either, its id in `*id`, or neither is given any of it, `*id` NULL; 1 with the more the two
+ * are given in `*level`. `who` is the one that decided. */
+static int member_rules(const uint8_t sender[FZN_PUBKEY_LEN], const char *what, char who[FZN_AUTH_PRINCIPAL_MAX + 1u],
+                        fzn_rule_level_t *level, const char **id)
+{
+	char each[2][FZN_AUTH_PRINCIPAL_MAX + 1u];
+	uint8_t machine[MACHINE_LEN], root[FZN_PUBKEY_LEN];
+	fzn_setting_rank_t rank = FZN_SETTING_RANK_HOST;
+	int said = 0, k, asked = 0, allow;
+
+	*level = FZN_RULE_NOTHING;
+	*id = NULL;
+	rules_read();
+	/* EVERYTHING LET IS LET TO THE ESTATE'S OWN: a host whose chain is here. Anybody else
+	 * is given only what a rule names them for. */
+	allow = fzn_node_apply_rank(&node_apply, sender, FZN_SCOPE_HOST, sender, &rank) == 1 ? rules_here.allow
+	        : rules_here.allow > 0                                                      ? 0
+	                                                                                    : rules_here.allow;
+	/* ONE THAT NAMES NO MACHINE, as any does its first minute and one may go on doing, is on
+	 * one all the same: what is said of every machine holds for it. */
+	if (machine_of(sender, machine))
+		(void)snprintf(each[asked++], sizeof(each[0]), "%s%.*s", FZN_RULE_MACHINE_WHO, (int)MACHINE_LEN, (const char *)machine);
+	else
+		(void)snprintf(each[asked++], sizeof(each[0]), "%sunnamed", FZN_RULE_MACHINE_WHO);
+	if (!auth_whose(NULL, sender, root))
+		memcpy(root, sender, FZN_PUBKEY_LEN);
+	memcpy(each[asked], "fuzznet:", 8u);
+	hex_of(root, FZN_PUBKEY_LEN, each[asked] + 8u);
+	asked++;
+	memcpy(who, each[0], sizeof(each[0]));
+	for (k = 0; k < asked; k++) {
+		const fzn_rule_level_t gives = rules_give_from(each[k], what, allow);
+
+		said |= rules_said != NULL;
+		if (rules_denied) {
+			memcpy(who, each[k], sizeof(each[0]));
+			*id = rules_said;
+			*level = FZN_RULE_NOTHING;
+			return 0;
+		}
+		if (gives > *level) {
+			memcpy(who, each[k], sizeof(each[0]));
+			*level = gives;
+		}
+	}
+	if (!said && allow < 0)
+		return -1;
+	return *level != FZN_RULE_NOTHING;
+}
+
 /* WHAT THE ESTATE'S RULES SAY OF ANOTHER HOST ASKING TO RUN THIS ONE'S VERBS, sec 1888: by
  * the machine it is on, `machine:HEX`, and by whose devices it is, `fuzznet:ROOT`. -1 where
  * they say nothing of either and no default is set, and `remote/admin` decides as it did; 0
@@ -33240,40 +33370,21 @@ static fzn_rule_level_t rules_give(const char *who, const char *what)
  * one is. */
 static int remote_by_rules(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 {
-	char who[2][FZN_AUTH_PRINCIPAL_MAX + 1u];
-	uint8_t machine[MACHINE_LEN], root[FZN_PUBKEY_LEN];
-	fzn_rule_level_t level[2] = { FZN_RULE_NOTHING, FZN_RULE_NOTHING };
-	fzn_setting_rank_t rank = FZN_SETTING_RANK_HOST;
-	int said = 0, k, asked = 0, allow;
+	char who[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	const char *id = NULL;
+	fzn_rule_level_t level;
+	const int said = member_rules(sender, "", who, &level, &id);
 
 	(void)ctx;
-	rules_read();
-	/* EVERYTHING LET IS LET TO THE ESTATE'S OWN: a host whose chain is here. Anybody else
-	 * is given only what a rule names them for. */
-	allow = fzn_node_apply_rank(&node_apply, sender, FZN_SCOPE_HOST, sender, &rank) == 1 ? rules_here.allow
-	        : rules_here.allow > 0                                                      ? 0
-	                                                                                    : rules_here.allow;
-	if (machine_of(sender, machine))
-		(void)snprintf(who[asked++], sizeof(who[0]), "%s%.*s", FZN_RULE_MACHINE_WHO, (int)MACHINE_LEN, (const char *)machine);
-	if (!auth_whose(NULL, sender, root))
-		memcpy(root, sender, FZN_PUBKEY_LEN);
-	memcpy(who[asked], "fuzznet:", 8u);
-	hex_of(root, FZN_PUBKEY_LEN, who[asked] + 8u);
-	asked++;
-	for (k = 0; k < asked; k++) {
-		level[k] = rules_give_from(who[k], "", allow);
-		said |= rules_said != NULL;
-		if (rules_denied) {
-			say(FZN_ENTRY_INFO, "node/visit", "%s may not run this machine's verbs: the estate's rule %s takes it away", who[k],
-			    rules_said);
-			return 0;
-		}
-	}
-	if (!said && allow < 0)
-		return -1;
-	if (level[0] == FZN_RULE_MANAGE || level[asked - 1] == FZN_RULE_MANAGE)
+	if (!said)
+		say(FZN_ENTRY_INFO, "node/visit", "%s may not run this machine's verbs: %s%s", who,
+		    id ? "the estate's rule takes it away, " : "the estate's rules give it nothing here", id ? id : "");
+	if (said <= 0)
+		return said;
+	if (level == FZN_RULE_MANAGE)
 		return 1;
-	say(FZN_ENTRY_INFO, "node/visit", "%s may not run this machine's verbs: the estate's rules give it nothing here", who[0]);
+	say(FZN_ENTRY_INFO, "node/visit", "%s may not run this machine's verbs: the estate's rules let it %s, and not manage", who,
+	    fzn_rule_level_word(level));
 	return 0;
 }
 
@@ -33679,6 +33790,32 @@ static void member_listed(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t 
 	l->shown++;
 }
 
+/* A RULE THAT NAMES A MACHINE HOLDS ITS HOSTS TO THAT NAME, sec 1899: which machine a host is
+ * on is its own word, so one given nothing could call itself another and be past the rule.
+ * Said again by whoever makes the rule, whose word about a host stands above the host's own.
+ * `who` the rule's, or a group member's. */
+static void machine_held_to(const char *who)
+{
+	const char *const named = who + sizeof(FZN_RULE_MACHINE_WHO) - 1u;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, its[MACHINE_LEN], setter[FZN_PUBKEY_LEN];
+	uint64_t version = 0;
+	size_t n = 0, i;
+
+	if (strncmp(who, FZN_RULE_MACHINE_WHO, sizeof(FZN_RULE_MACHINE_WHO) - 1u) != 0 || strlen(named) != MACHINE_LEN
+	    || !siblings_gather(&hosts, &n))
+		return;
+	for (i = 0; i < n; i++)
+		if (memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0 && machine_of(hosts[i], its)
+		    && memcmp(its, named, MACHINE_LEN) == 0
+		    && fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_HOST, hosts[i], (const uint8_t *)MACHINE_KEY,
+		                                     sizeof(MACHINE_KEY) - 1u, &version, setter)
+		    && memcmp(setter, hosts[i], FZN_PUBKEY_LEN) == 0
+		    && fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, hosts[i], (const uint8_t *)MACHINE_KEY,
+		                               sizeof(MACHINE_KEY) - 1u, 1, its, sizeof(its)) != FZN_NODE_SETTINGS_OK)
+			say(FZN_ENTRY_WARNING, "node/visit", "%02x%02x%02x%02x could not be held to the machine it is on, %.*s: it may call "
+			    "itself another, past a rule for this one", hosts[i][0], hosts[i][1], hosts[i][2], hosts[i][3], (int)MACHINE_LEN, named);
+}
+
 static size_t rule_member_local(const fzn_request_t *request, const uint8_t *at, size_t left, char *reply, size_t cap)
 {
 	static char detail[10u * (FZN_RULE_ID_LEN + FZN_RULE_GROUP_MAX + 3u * FZN_AUTH_PRINCIPAL_MAX + 4u)];
@@ -33727,6 +33864,8 @@ static size_t rule_member_local(const fzn_request_t *request, const uint8_t *at,
 	rules_here.read_ms = 0;
 	journal_pushed = 1;
 	news_round_due = 1;
+	if (request->parsed == FZN_VERB_ADD)
+		machine_held_to(who);
 	say(FZN_ENTRY_NOTE, "node/visit", "the estate's group member %s %s", key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u,
 	    request->parsed == FZN_VERB_ADD ? "made" : "ended");
 	return (size_t)snprintf(reply, cap, "ok %s\n", key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u);
@@ -33803,6 +33942,8 @@ static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char
 	rules_here.read_ms = 0;
 	journal_pushed = 1;
 	news_round_due = 1;
+	if (request->parsed == FZN_VERB_ADD)
+		machine_held_to(rule.who);
 	say(FZN_ENTRY_NOTE, "node/visit", "the estate's rule %s %s", key + sizeof(FZN_RULE_KEY_PREFIX) - 1u,
 	    request->parsed == FZN_VERB_ADD ? "made" : "ended");
 	return (size_t)snprintf(reply, cap, "ok %s\n", key + sizeof(FZN_RULE_KEY_PREFIX) - 1u);
@@ -39131,7 +39272,13 @@ static int follower_setting_here(const uint8_t *key, size_t key_len, uint8_t *va
  *
  * Two followers offering one name: the later file wins. A follower killed
  * without its exit leaves a file naming a socket nobody answers on, which
- * the face reports as the follower failing, and the next offer overwrites. */
+ * the face reports as the follower failing, and the next offer overwrites.
+ *
+ * AND WHAT A PROCEDURE SAYS OF ITSELF, sec 1899, who of the estate may call it, in
+ * `procedure/NAME.rule`: the socket's path, then its `rule` on a line of its own, empty where it has none.
+ * Written before the offer, so a name offered is never without it; a face from before reads
+ * only the other. Judged by the face, as everything about who calls is. One whose socket is
+ * not the offer's, or that is not there, is a follower from before, and says nothing. */
 #define PROCEDURE_DIR "procedure"
 /* Who a visitor is, as one word of it. */
 #define OFFER_VISITOR_MAX (3u * (FZN_AUTH_PRINCIPAL_MAX + FZN_AUTH_AUDIENCE_MAX + FZN_AUTH_ATTRIBUTES_MAX) + 32u)
@@ -39169,8 +39316,14 @@ static void offers_withdraw(void)
 		while (n && held[n - 1u] == '\n')
 			n--;
 		held[n] = '\0';
-		if (strcmp(held, offer_sock) == 0)
+		if (strcmp(held, offer_sock) == 0) {
+			char beside[FZN_RRPC_NAME_MAX + 6u];
+
 			(void)unlink(path);
+			(void)snprintf(beside, sizeof(beside), "%.*s.rule", (int)FZN_RRPC_NAME_MAX, name);
+			offer_file(offer_core, beside, path, sizeof(path));
+			(void)unlink(path);
+		}
 	}
 	fzn_socket_close(offer_fd, offer_sock);
 	offer_fd = -1;
@@ -39215,6 +39368,23 @@ static void offers_make(const char *core_dir)
 		    || !call_name_ok((const uint8_t *)name, strlen(name)))
 			continue;
 		offer_file(core_dir, name, path, sizeof(path));
+		/* WHAT IT SAYS OF ITSELF FIRST; a name whose rule could not be written is not
+		 * offered, as the face would let every member call it. */
+		{
+			const char *const rule = daemon_ext->procedures[i].rule;
+			char beside[1220];
+
+			(void)snprintf(beside, sizeof(beside), "%s.rule", path);
+			n = snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
+			if (n < 0 || (size_t)n >= sizeof(tmp) || !(f = fopen(tmp, "w")))
+				continue;
+			(void)fprintf(f, "%s\n%s\n", offer_sock, rule ? rule : "");
+			if (fclose(f) != 0 || rename(tmp, beside) != 0) {
+				(void)unlink(tmp);
+				fprintf(stderr, "fuzznetd: who may call %s could not be written: it is not offered\n", name);
+				continue;
+			}
+		}
 		n = snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
 		if (n < 0 || (size_t)n >= sizeof(tmp) || !(f = fopen(tmp, "w")))
 			continue;
@@ -39437,6 +39607,45 @@ static void forward_read(int fd, const char *key, size_t key_len)
 	else
 		say_to(fd, "error\n");
 	fzn_wipe(reply, sizeof(reply));
+}
+
+/* A FILE'S LINES, at most `cap` - 1 bytes: 1, or 0 where it is not there or too long. */
+static int offer_text(const char *name, char *out, size_t cap)
+{
+	char path[1200];
+	FILE *f;
+	size_t n;
+
+	offer_file(face_dir, name, path, sizeof(path));
+	if (!(f = fopen(path, "r")))
+		return 0;
+	n = fread(out, 1u, cap - 1u, f);
+	(void)fclose(f);
+	out[n] = '\0';
+	return n < cap - 1u;
+}
+
+/* WHAT THE FOLLOWER OFFERING `name` SAYS of who may call it: its rule in `out`, or NULL where
+ * it says none or is from before it could. */
+static const char *offered_rule(const uint8_t *name, size_t name_len, char *out, size_t cap)
+{
+	char sock[1100], said[1100 + FZN_SETTING_VALUE_MAX + 4u], nm[FZN_RRPC_NAME_MAX + 6u];
+	size_t at;
+
+	if (!face_dir || name_len > FZN_RRPC_NAME_MAX)
+		return NULL;
+	memcpy(nm, name, name_len);
+	nm[name_len] = '\0';
+	if (!offer_text(nm, sock, sizeof(sock)))
+		return NULL;
+	memcpy(nm + name_len, ".rule", 6u);
+	if (!offer_text(nm, said, sizeof(said)))
+		return NULL;
+	at = strcspn(sock, "\n");
+	if (!at || strncmp(sock, said, at) != 0 || said[at] != '\n')
+		return NULL;
+	(void)snprintf(out, cap, "%.*s", (int)strcspn(said + at + 1u, "\n"), said + at + 1u);
+	return out[0] ? out : NULL;
 }
 
 /* A CALL OF A NAME THIS PROCESS HAS NONE OF, forwarded to the follower

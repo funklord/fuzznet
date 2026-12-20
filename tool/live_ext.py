@@ -41,6 +41,12 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        process is carried and handed over (sec 675). B was started with
        `--own-word=kept`, the extension's own option that fuzznet never
        sees, and still says it after the join's restart (sec 835)
+    c2c what a follower's procedure says of itself holds at the face, sec 1899: one that says
+       `none` refuses B until a rule here says otherwise, though the face has none of that name
+    c4 the estate's rules hold for procedures, sec 1899: B's machine given nothing calls none of
+       A's, fuzznet's own and a follower's among them; let only to look, it calls what asks no
+       more, and a program's only where that judges a visitor, which is told who and how much;
+       the rule gone, it calls as before
     d  at A, the extension's declared setting is listed by `list schema`
        and `get schema`, and `set setting` refuses a value past its
        declaration and takes one inside it (sec 686); in phase a, an
@@ -132,11 +138,13 @@ def c_marks(daemon_path, scratch, sock_dir):
 	dirs = {k: os.path.join(scratch, "c-" + k) for k in port}
 	socks = {k: os.path.join(sock_dir, "c" + k) for k in port}
 	started = {}
+	os.environ["FZN_EXT_VISITORS"] = "1" # `whovisits` judges a visitor, and nothing else does
 	try:
 		for who in port:
 			os.mkdir(dirs[who])
 		command(run, ["--fuzznet-dir=" + dirs["a"], "--new-root"], None)
 		for who in ("a", "b"):
+			os.environ["FZN_MACHINE_ID"] = "ext-" + who
 			started[who] = daemon(run, "c" + who, dirs[who], socks[who],
 			                      extra=["--udp-port=" + port[who]]
 			                      + (["--own-word=kept"] if who == "b" else []))
@@ -191,8 +199,9 @@ def c_marks(daemon_path, scratch, sock_dir):
 		# c2: A FOLLOWER'S PROCEDURE CALLED FROM ANOTHER HOST, sec 853 step 3:
 		# A's face has no `fecho`, its follower offers it, and B's call is
 		# forwarded there with B as the caller.
+		os.environ["FZN_MACHINE_ID"] = "ext-a"
 		follower = daemon(run, "cf", dirs["a"], os.path.join(sock_dir, "cf"),
-		                  extra=["--echo-as=fecho"])
+		                  extra=["--echo-as=fecho", "--shut-as=fshut", "--visits-as=fvisits"])
 		started["af"] = follower
 		until = time.monotonic() + 20.0
 		while "procedure(s) to the face" not in follower.stderr():
@@ -202,10 +211,83 @@ def c_marks(daemon_path, scratch, sock_dir):
 		got = ask(socks["b"], "rrpc fecho at %s from b" % a_host)
 		if got != "ok remote%20from%20b":
 			raise failed("c2: B's call of A's follower's fecho answered %r" % got)
-		follower.stop()
-		del started["af"]
 		print("livecheck: c2: B called a procedure A's follower offered, and A's face "
 		      "forwarded it as a remote caller's")
+		if not ask(socks["b"], "rrpc fshut at %s x" % a_host).startswith("denied"):
+			raise failed("c2c: a follower's procedure saying none was open to a member: %r"
+			             % ask(socks["b"], "rrpc fshut at %s x" % a_host))
+		if ask(socks["a"], "set setting host remote/permit/fshut member") != "ok":
+			raise failed("c2c: the rule was refused")
+		got = ask(socks["b"], "rrpc fshut at %s x" % a_host)
+		if got != "ok remote%20x":
+			raise failed("c2c: a rule opened it and B was answered %r" % got)
+		print("livecheck: c2c: a follower's procedure saying none refused a member, until a rule said")
+
+		# c4: THE ESTATE'S RULES, sec 1899.
+		b_key = ask(socks["b"], "get identity").split()[1]
+		rules = []
+
+		def rule(line):
+			"""This rule and no other, or none."""
+			had = rules[:]
+			del rules[:]
+			for at in ["add rule " + line] * bool(line) + ["remove rule " + i for i in had]:
+				got = ask(socks["a"], at)
+				if not got.startswith("ok "):
+					raise failed("c4: %r was answered %r" % (at, got))
+				if at.startswith("add"):
+					rules.append(got.split()[1])
+
+		def becomes(call, want, what):
+			until = time.monotonic() + 15.0
+			while True:
+				got = ask(socks["b"], "rrpc %s" % call.replace("@", "at " + a_host))
+				if got.startswith(want):
+					return
+				if time.monotonic() > until:
+					raise failed("c4: %s: %s answered %r" % (what, call, got))
+				time.sleep(0.5)
+
+		# EVERY MACHINE, and B has not said yet that it is on one.
+		rule("nothing everything all machine:all")
+		becomes("echo @ x", "denied", "every machine given nothing")
+		rule("")
+		becomes("echo @ x", "ok remote%20x", "that rule gone")
+
+		# A MACHINE IS NAMED at the first look after a minute, and carried by a round.
+		until = time.monotonic() + 150.0
+		while True:
+			b_machine = ask(socks["a"], "get setting host=%s host/machine" % b_key).split()[-1]
+			if len(b_machine) == 16:
+				break
+			if time.monotonic() > until:
+				raise failed("c4: A never knew B's machine: %r" % b_machine)
+			time.sleep(1.0)
+
+		becomes("jobs @", "ok", "with no rule")
+		rule("nothing everything all machine:" + b_machine)
+		for call in ("echo @ x", "fecho @ x", "events @ 0", "jobs @", "fvisits @"):
+			becomes(call, "denied", "given nothing")
+		# IT CALLS ITSELF ANOTHER MACHINE, and is held to the one the rule was made for.
+		got = ask(socks["b"], "set setting host host/machine 0123456789abcdef")
+		time.sleep(5.0)
+		held = ask(socks["a"], "get setting host=%s host/machine" % b_key).split()[-1]
+		if held != b_machine:
+			raise failed("c4: B said %r and is on another machine at A: %r" % (got, held))
+		becomes("echo @ x", "denied", "given nothing, and calling itself another machine")
+		rule("look everything all machine:" + b_machine)
+		becomes("jobs @", "ok", "let to look")
+		for name in ("whovisits", "fvisits"):
+			becomes(name + " @", "ok machine:%s|||010" % b_machine, "let to look")
+		for call in ("echo @ x", "fecho @ x", "line @ list hostup", "object @ on lamp"):
+			becomes(call, "denied", "let to look, and what would judge it does not")
+		rule("manage everything all machine:" + b_machine)
+		becomes("echo @ x", "ok remote%20x", "let to manage")
+		rule("")
+		becomes("fecho @ x", "ok remote%20x", "the rule gone")
+		print("livecheck: c4: the estate's rules held for a program's procedures, a follower's and fuzznet's own")
+		follower.stop()
+		del started["af"]
 		# c2a: AN OUTSIDE VERDICT CARRIED, sec 1737 stage 3: B decides by A,
 		# which asks its own outside authority; and B may not ask that one.
 		if ask(socks["b"], "set setting host auth/decide " + a_host) != "ok":
@@ -406,6 +488,8 @@ def c_marks(daemon_path, scratch, sock_dir):
 		print("livecheck: d7: a procedure read the value in force in-process, a sealed one "
 		      "opened and one it cannot open said so")
 	finally:
+		del os.environ["FZN_EXT_VISITORS"]
+		os.environ.pop("FZN_MACHINE_ID", None)
 		for d in started.values():
 			d.stop()
 

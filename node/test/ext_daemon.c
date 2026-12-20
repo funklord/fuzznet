@@ -80,6 +80,7 @@ static char poke_path[256];
 static int poke_fd = -1;
 static unsigned long pokes, ticks;
 static char whovisits_name[33] = "whovisits";
+static char shut_name[33] = "shut";
 /* WHAT THE POKES ASKED, sec 835. */
 static char poke_line[32];
 static size_t poke_line_len;
@@ -119,6 +120,12 @@ static const char *option(void *ctx, const char *name, const char *value)
 		if (strcmp(value, "no") == 0)
 			return "this daemon will not say no";
 		memcpy(greeting, value, strlen(value) + 1u);
+	}
+	if (strcmp(name, "--shut-as") == 0) {
+		if (!value || !*value || strlen(value) >= sizeof(shut_name))
+			return "--shut-as is a procedure's name";
+		memcpy(shut_name, value, strlen(value) + 1u);
+		return NULL;
 	}
 	if (strcmp(name, "--visits-as") == 0) {
 		if (!value || !*value || strlen(value) >= sizeof(whovisits_name))
@@ -533,7 +540,7 @@ static const fzn_daemon_procedure_t procedures[] = {
 	{ "fill", fill, NULL },
 	{ setting_name, setting, NULL },
 	/* SHUT UNTIL A HOST SAYS OTHERWISE, as a shell would be, sec 921. */
-	{ "shut", echo, "none" },
+	{ shut_name, echo, "none" },
 };
 
 static size_t remote(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], int contact,
@@ -579,6 +586,7 @@ static const fzn_daemon_option_t options[] = {
 	{ "--echo-as", 1, "the name its echo procedure is called by" },
 	{ "--outside-as", 1, "the name its outside authority is called by (sec 1737)" },
 	{ "--setting-as", 1, "the name its setting procedure is called by" },
+	{ "--shut-as", 1, "the name its shut procedure is called by (sec 1899)" },
 	{ "--visits-as", 1, "the name its whovisits procedure is called by (sec 1840)" },
 };
 

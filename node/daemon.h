@@ -76,9 +76,14 @@ const char *fzn_daemon_visitor(void);
  * they call is called with neither a `caller` nor a `peer`, as nothing of theirs
  * is this machine's or the estate's: one that reads both missing as its own user
  * would serve a stranger as root, so it reads this first. Good until the call
- * returns. */
+ * returns.
+ *
+ * OR A HOST OF THE ESTATE'S LET TO LESS THAN MANAGE by the estate's rules, sec 1899: called
+ * the same way, `principal` the machine or the person whose rule it is, `level` how much.
+ * One let nothing never gets here, and one no rule speaks of, or let to manage, is an
+ * ordinary `caller`. */
 typedef struct fzn_daemon_visiting {
-	const char *principal;  /* as `login:alice`, or `fuzznet:KEY` for a contact */
+	const char *principal;  /* as `login:alice`, `fuzznet:KEY` for a contact, `machine:HEX` */
 	const char *audience;	/* what their login is for */
 	const char *attributes; /* the login's, this program's words, as `zone=lab`; "" for none */
 	int admin;		/* `visit/admin` names them: everything */
@@ -106,7 +111,10 @@ typedef struct fzn_daemon_procedure {
 	               const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap);
 	/* WHO MAY CALL IT FROM ANOTHER HOST where no rule on this host says, sec 921, in
 	 * `remote/permit`'s words: a shell's is `none`, so nobody has one until a host
-	 * says so. NULL is the host's own default, then `member`. */
+	 * says so. NULL is the host's own default, then `member`. Held to by the face for a
+	 * follower's procedure too (sec 1899; before, only where the face had it itself). The
+	 * estate's rules come first: `nothing` for a machine or a person refuses it every
+	 * procedure here. */
 	const char *rule;
 } fzn_daemon_procedure_t;
 

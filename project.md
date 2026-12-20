@@ -94307,3 +94307,53 @@ stopped half way and would use the client from two threads.
 
 **Tests:** `invite_test`, `rpc_test`, `devices_view_test` with ssh a script,
 `tool/live_deploy.py` cases e to h. Sabotage: five entries.
+
+## 1899. The estate's rules hold for a program's procedures, 2026-12-20 {#rules-procedures}
+
+Status:  settled 2026-12-20
+Decides: rules-procedures
+
+Two holes, each found by reading by the project it would have hurt.
+
+**netcfgd, 20261220T1642Z:** sec 1888's rules decided what one machine may run of another's
+*verbs* and never looked at what it calls of a program's *procedures*. So with `nothing
+everything all machine:M`, which the window reads out as *may not touch*, M could still change
+a host's whole network through netcfgd's. `visit/default deny` the same.
+
+**hull, 20261220T1645Z:** what a procedure says of itself -- `none`, nobody until a host says
+so, as a shell does (sec 921) -- was held to only where the program that has it is the face. A
+follower's was open to every member, so which program started first decided who could call it.
+
+Now, before any procedure is called for another host, fuzznet's own and a follower's too:
+
+| the rules say, of the machine or of whose devices it is | the call |
+|---|---|
+| a rule of `nothing`, or nothing at all where the estate denies | refused |
+| `look` or `use` | let to what asks no more: below |
+| `manage`, or the estate allows, or nothing is said and no default | as it always was |
+
+- **Let to less than manage,** it reaches a program's procedure only where that judges a
+  visitor (`fzn_daemon_welcome_visitors`), called as for one: `fzn_daemon_visiting()` says the
+  principal, `machine:HEX` or `fuzznet:KEY`, and the level. So a program that took up visits
+  honours these rules with nothing written for them, and one that never did is never asked by
+  somebody it would let do everything. *Rejected:* a second call saying the rule to programs
+  that ask for it, as netcfgd offered: whoever did not ask would let a `look` change things.
+- **fuzznet's own say what they ask**: `events`, `jobs` and `auth` a look, `object` use, `line`
+  what the remote hop asks.
+- **A rule takes away, and opens nothing this host closed.** `remote/permit` is asked after it.
+- **What is said in a session** (sec 935) is judged as a call of that name, and needs manage.
+- **A follower says its rule with its offer**, in `procedure/NAME.rule` beside `procedure/NAME`,
+  written first; one whose rule cannot be written is not offered. A face from before reads
+  only the other file, and a follower from before has none, and is called as it was.
+
+**FOUND writing the test: a machine could walk out from under its rule.** Which machine a host
+is on is its own word (`host/machine`). One given nothing had only to call itself another. And
+one that names no machine, as every host does not for its first minute, was not met by a rule
+for `machine:all`. Now whoever makes a rule for a machine, or puts one in a group, says again
+for each host on it that that is where it is, and an admin's word about a host stands above
+the host's own; and a host that names none counts among *every machine*.
+
+**What that does not cover:** a host let in to the estate *after* the rule, from that same
+machine, under another name. It takes somebody with a say to let it in, who is told (sec 1874).
+
+**Tests:** `tool/live_ext.py` c2c and c4. Sabotage: four entries.
