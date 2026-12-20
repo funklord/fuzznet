@@ -1,6 +1,7 @@
 /* Adding a device to this user's hosts, as a widget: gui/devices_view.h, sec 1122. */
 #include "devices_view.h"
 #include "answer_near.h"
+#include "compact.h"
 #include "plain_label.h"
 #include "choose_accessible.h"
 #include "keep_place.h"
@@ -57,14 +58,13 @@ struct fzn_devices_view::keys {
 	uint8_t before[32];          /* whom this host served as when it joined */
 };
 
-/* AS TALL AS WHAT IT HOLDS, eight rows at most before it scrolls: three lists that each
- * took a share of the window were mostly empty (sec 1897). */
+/* AS TALL AS WHAT IT HOLDS: three lists that each took a share of the window were mostly
+ * empty (sec 1897). */
 static void fit_rows(QListWidget *list)
 {
-	const int rows = qBound(1, list->count(), 8);
-	const int row = list->count() ? list->sizeHintForRow(0) : list->fontMetrics().height();
-
-	list->setFixedHeight(rows * row + 2 * list->frameWidth() + 2);
+	list->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+	list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+	list->updateGeometry();
 }
 
 static QString failed_words(const fzn_gui_rpc *r)
@@ -189,7 +189,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		auto *go = new QHBoxLayout;
 
 		what->setWordWrap(true);
-		in->setContentsMargins(0, 0, 0, 0);
+		fzn_no_margins(in);
 		in->addWidget(what);
 		in->addWidget(m_ssh_at);
 		in->addWidget(m_ssh_users);
