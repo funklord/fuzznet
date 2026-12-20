@@ -430,7 +430,8 @@ def main(argv):
 			# lately, B reached at it, a cost, no budget; then a budget of one
 			# byte, said spent.
 			f = to_b[0]
-			if len(f) != 18 or f[9] == "-" or f[10] == "-" or f[13] != "1" or f[14] == "-" \
+			# AND SEC 1910'S WAY after them, `-` for a leg that is its own address.
+			if len(f) != 19 or f[18] != "-" or f[9] == "-" or f[10] == "-" or f[13] != "1" or f[14] == "-" \
 			   or int(f[14]) < int(f[1]) or f[15] != "0" or f[17] != "86400000":
 				raise failed("e: A's leg to B lacked sec 1210's figures: %r" % (f,))
 			expect(socks["a"], "a", "set setting host net/budget 1", "ok")
@@ -455,7 +456,8 @@ def main(argv):
 			   or mine[0][3 + mine[0][2]] != 1:
 				raise failed("e2: A's legs in binary were %r; in text %r" % (got, links))
 			at = 3 + mine[0][2] + 1 + 64
-			if len(mine[0]) != at + 57 or mine[0][at + 24] != 1 \
+			# AND SEC 1910'S WAY, its length 0 for a leg that is its own address.
+			if len(mine[0]) != at + 58 or mine[0][at + 57] != 0 or mine[0][at + 24] != 1 \
 			   or int.from_bytes(mine[0][at + 33:at + 41], "big") != 0 \
 			   or int.from_bytes(mine[0][at + 49:at + 57], "big") != 86400000:
 				raise failed("e2: A's leg to B in binary lacked sec 1210's figures: %r" % (mine[0],))
