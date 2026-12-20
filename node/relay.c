@@ -243,6 +243,34 @@ const char *fzn_node_relay_refuse_relay(const fzn_node_relay_asker_t *asker, int
 	return NULL;
 }
 
+const char *fzn_node_relay_refuse_between(const fzn_node_relay_asker_t *asker, const fzn_node_relay_asker_t *target,
+                                          int between)
+{
+	if (!asker || !target)
+		return "relayed only for this estate and its contacts";
+	if (asker->member || target->member)
+		return NULL;
+	if (asker->contact && target->contact && memcmp(asker->owner, target->owner, FZN_PUBKEY_LEN) == 0)
+		return NULL;
+	if (!target->contact)
+		return "that host is nobody this one knows";
+	return between ? NULL : "this host carries nothing between its user's contacts";
+}
+
+int fzn_node_relay_mark(const fzn_hash_ops_t *hash, const uint8_t nonce[16], const uint8_t key[FZN_PUBKEY_LEN],
+                        uint8_t mark[32])
+{
+	static const char LABEL[] = "fzn/relay-carries";
+	uint8_t in[sizeof(LABEL) + 16u + FZN_PUBKEY_LEN];
+
+	if (!hash || !hash->hash || !nonce || !key || !mark)
+		return 0;
+	memcpy(in, LABEL, sizeof(LABEL));
+	memcpy(in + sizeof(LABEL), nonce, 16u);
+	memcpy(in + sizeof(LABEL) + 16u, key, FZN_PUBKEY_LEN);
+	return hash->hash(hash->ctx, mark, 32u, in, sizeof(in)) != 0;
+}
+
 const char *fzn_node_relay_refuse_introduce(const fzn_node_relay_asker_t *asker)
 {
 	return asker && asker->member ? NULL : "introductions only within this estate";

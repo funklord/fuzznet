@@ -100,6 +100,12 @@
  * asker calls again without it. */
 #define FZN_SUBCMD_RRPC_ASK_AS 71u
 #define FZN_RELAY_SESSION_LEN (2u + 32u + 4u + 4u)
+/* WHETHER THIS HOST WOULD CARRY FRAMES TO ONE IT ALONE MAY NAME, sec 1905, asked of a
+ * friend's host: version 2, the type, 16 bytes drawn for this one question, and a hash of
+ * them with the key meant (`fzn_node_relay_mark`), so a friend who does not know that host
+ * learns nothing of whom was meant. Answered `ok`, or `denied`. */
+#define FZN_SUBCMD_REACH_CARRIES 72u
+#define FZN_REACH_CARRIES_LEN (2u + 16u + 32u)
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u
 #define FZN_RRPC_DENIED 2u

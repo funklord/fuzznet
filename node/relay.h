@@ -164,6 +164,16 @@ typedef struct fzn_node_relay_asker {
  * budget left), and only a frame the asker sealed itself (`own`). */
 const char *fzn_node_relay_refuse_relay(const fzn_node_relay_asker_t *asker, int enabled,
                                         unsigned hops, int own);
+/* AND FROM ONE CONTACT TO ANOTHER, sec 1905: `target` what this host knows of whom it is
+ * for. Its own user's devices and the asker's own are carried to as ever; another contact's
+ * only where this host's user lets it be a way between two people they know (`between`,
+ * `relay/between-contacts`). */
+const char *fzn_node_relay_refuse_between(const fzn_node_relay_asker_t *asker, const fzn_node_relay_asker_t *target,
+                                          int between);
+/* THE KEY MEANT, hidden in a question: a hash over the 16 bytes drawn for it and the key. 1,
+ * or 0 when the hash refused. */
+int fzn_node_relay_mark(const fzn_hash_ops_t *hash, const uint8_t nonce[16], const uint8_t key[FZN_PUBKEY_LEN],
+                        uint8_t mark[32]);
 /* AN INTRODUCTION ASKED: where a host is is its estate's to know. */
 const char *fzn_node_relay_refuse_introduce(const fzn_node_relay_asker_t *asker);
 /* A NOTIFY, about `about`: from a member, about a host this one knows; or

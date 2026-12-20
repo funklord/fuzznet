@@ -27854,6 +27854,10 @@ static void session_relayed_answered(void *ctx, const uint8_t *reply, size_t len
 
 static long relayed_of(const struct pull_target *pt, uint64_t now);
 
+/* A FRIEND'S HOST that carries to one, and the asking for one: sec 1905, below. */
+static struct pull_target *friend_of(const uint8_t target[FZN_PUBKEY_LEN]);
+static void friends_asked_for(size_t t, uint64_t now);
+
 /* THE RELAY FOR `pt`, sec 1045 and 1051: the candidates are the same contact's
  * other hosts that are up and not themselves reached only through a relay --
  * its own estate's, which `pt` says hello to, as a relayed line's are (sec 697)
@@ -27876,6 +27880,9 @@ static struct pull_target *session_relay_of(const struct pull_target *pt)
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls && n < 16u; i++)
 		if (&loop_pulls[i] != pt && loop_pulls[i].fd >= 0 && !silent_peer(&loop_pulls[i]))
 			cands[n++] = &loop_pulls[i];
+	/* AND A FRIEND'S, sec 1905, whom it was asked of. */
+	if (n < 16u && (cands[n] = friend_of(pt->pairing.node)) != NULL)
+		n++;
 	return n ? cands[session_relay_turn % n] : NULL;
 }
 
@@ -27884,8 +27891,14 @@ static void session_granted(void *ctx, const uint8_t *reply, size_t len)
 	struct session_asking *a = ctx;
 
 	/* ASKED DIRECTLY AND UNANSWERED, sec 1045: through a relay next. */
-	if (!reply && !a->relayed)
+	if (!reply && !a->relayed) {
+		size_t t;
+
 		session_relay_mark(a->host, wall_clock() + FZND_SESSION_RELAY_S);
+		for (t = 0; t < ncontact_targets; t++)
+			if (memcmp(contact_targets[t].pt.pairing.node, a->host, FZN_PUBKEY_LEN) == 0)
+				friends_asked_for(t, wall_clock());
+	}
 
 	if (!reply || len != 2u + FZN_SESSION_GRANT_LEN)
 		say(FZN_ENTRY_DEBUG, "node/session", "a session asked of %02x%02x%02x%02x: %s %.*s",
@@ -27917,6 +27930,157 @@ static void say_once_session_unserved(const uint8_t host[FZN_PUBKEY_LEN])
 
 static int relay_send(struct pull_target *target, struct pull_target *relay,
                       const uint8_t *request, size_t request_len, uint64_t now, uint32_t *msg);
+
+/* ---- carried by a friend of both, sec 1905 ----------------------------------------
+ *
+ * TWO PEOPLE WHOSE DEVICES CANNOT REACH EACH OTHER, and who have no machine of their own to
+ * go by, are carried between by one of somebody both know, where that one relays. Which of
+ * this user's contacts that is, nobody here can know: each that answers is asked whether it
+ * would carry to a host it alone may name (`fzn_node_relay_mark`), so one who does not know
+ * them learns nothing, and one who does learns what carrying for them tells it anyway. The
+ * first to say yes is gone by for FZND_FRIEND_S, after the contact's own hosts and this
+ * user's; nobody is asked again about the same host within FZND_FRIEND_AGAIN_S. */
+#define FZND_FRIEND_S 600u
+#define FZND_FRIEND_AGAIN_S 600u
+#define FZND_FRIENDS_ASKED 16u
+static struct friend_way {
+	uint8_t target[FZN_PUBKEY_LEN], friend[FZN_PUBKEY_LEN];
+	uint64_t until, asked;
+} *friend_ways;
+static size_t n_friend_ways, friend_ways_room;
+/* ONE QUESTION EACH, its slot the answer's context. */
+static struct friend_asked {
+	int live;
+	uint8_t target[FZN_PUBKEY_LEN], friend[FZN_PUBKEY_LEN];
+} friend_asks[FZND_FRIENDS_ASKED];
+
+static struct friend_way *friend_way_of(const uint8_t target[FZN_PUBKEY_LEN], int make)
+{
+	size_t i;
+
+	for (i = 0; i < n_friend_ways; i++)
+		if (memcmp(friend_ways[i].target, target, FZN_PUBKEY_LEN) == 0)
+			return &friend_ways[i];
+	if (!make)
+		return NULL;
+	if (n_friend_ways == friend_ways_room) {
+		const size_t room = friend_ways_room ? 2u * friend_ways_room : 16u;
+		struct friend_way *more = realloc(friend_ways, room * sizeof(*more));
+
+		if (!more)
+			return NULL;
+		friend_ways = more;
+		friend_ways_room = room;
+	}
+	memset(&friend_ways[n_friend_ways], 0, sizeof(friend_ways[0]));
+	memcpy(friend_ways[n_friend_ways].target, target, FZN_PUBKEY_LEN);
+	return &friend_ways[n_friend_ways++];
+}
+
+/* THE FRIEND'S HOST that carries to `target` now, or NULL. */
+static struct pull_target *friend_of(const uint8_t target[FZN_PUBKEY_LEN])
+{
+	const struct friend_way *w = friend_way_of(target, 0);
+	size_t i;
+
+	if (!w || w->until <= wall_clock())
+		return NULL;
+	for (i = 0; i < ncontact_targets; i++)
+		if (!contact_targets[i].down && contact_targets[i].pt.fd >= 0
+		    && memcmp(contact_targets[i].pt.pairing.node, w->friend, FZN_PUBKEY_LEN) == 0)
+			return &contact_targets[i].pt;
+	return NULL;
+}
+
+static void friend_answered(void *ctx, const uint8_t *reply, size_t len)
+{
+	struct friend_asked *a = &friend_asks[(size_t)(uintptr_t)ctx];
+	struct friend_way *w;
+
+	if (!a->live)
+		return;
+	a->live = 0;
+	if (!reply || !status_is(reply, len, FZN_STATUS_OK) || !(w = friend_way_of(a->target, 1)) || w->until > wall_clock())
+		return;
+	memcpy(w->friend, a->friend, FZN_PUBKEY_LEN);
+	w->until = wall_clock() + FZND_FRIEND_S;
+	say(FZN_ENTRY_INFO, "node/relay", "%02x%02x%02x%02x, which does not answer, is carried to by a friend's host, %02x%02x%02x%02x",
+	    a->target[0], a->target[1], a->target[2], a->target[3], a->friend[0], a->friend[1], a->friend[2], a->friend[3]);
+	/* WHAT WAITS FOR IT goes now, and not at the next timed round. */
+	news_round_due = 1;
+}
+
+/* EACH FRIEND WHO ANSWERS ASKED about contact host `t`, which does not: at most one host a
+ * friend, and as many as there are slots for. */
+static void friends_asked_for(size_t t, uint64_t now)
+{
+	const uint8_t *const target = contact_targets[t].pt.pairing.node;
+	uint8_t request[FZN_REACH_CARRIES_LEN];
+	struct friend_way *w;
+	size_t i, k, asked = 0;
+
+	if (here_flag("relay/by-friends") == 0 || !contact_rng_ops || !contact_hash_ops || !(w = friend_way_of(target, 1)) || w->until > now
+	    || (w->asked && now < w->asked + FZN_TUNE("FRIEND_AGAIN_S", FZND_FRIEND_AGAIN_S, 86400u)))
+		return;
+	w->asked = now;
+	request[0] = FZN_CMD_REACH;
+	request[1] = FZN_SUBCMD_REACH_CARRIES;
+	for (k = 0; k < ncontact_targets; k++) {
+		struct contact_target *f = &contact_targets[k];
+
+		if (f->down || f->pt.fd < 0 || !memcmp(f->contact, contact_targets[t].contact, FZN_PUBKEY_LEN))
+			continue;
+		/* THE FIRST OF EACH FRIEND'S that is up. */
+		for (i = 0; i < k && (contact_targets[i].down || memcmp(contact_targets[i].contact, f->contact, FZN_PUBKEY_LEN) != 0); i++)
+			;
+		if (i < k)
+			continue;
+		for (i = 0; i < FZND_FRIENDS_ASKED && friend_asks[i].live; i++)
+			;
+		if (i == FZND_FRIENDS_ASKED || !contact_rng_ops->fill(contact_rng_ops->ctx, request + 2, 16u)
+		    || !fzn_node_relay_mark(contact_hash_ops, request + 2, target, request + 18))
+			break;
+		friend_asks[i].live = 1;
+		memcpy(friend_asks[i].target, target, FZN_PUBKEY_LEN);
+		memcpy(friend_asks[i].friend, f->pt.pairing.node, FZN_PUBKEY_LEN);
+		if (fzn_node_asks_send(&round_asks, &f->pt.caller, request, sizeof(request), now + 60u, 3000u, friend_answered, (void *)(uintptr_t)i))
+			asked++;
+		else
+			friend_asks[i].live = 0;
+	}
+	if (asked)
+		say(FZN_ENTRY_DEBUG, "node/relay", "%zu friend(s) asked whether they carry to %02x%02x%02x%02x, which does not answer", asked,
+		    target[0], target[1], target[2], target[3]);
+}
+
+/* THE QUESTION ANSWERED: yes where this host relays, between contacts too, and the one meant
+ * is a contact's host that said hello lately -- no more than carrying for the asker would
+ * tell it. A no says nothing of why. */
+static size_t carries_remote(const uint8_t *sender, const uint8_t *request, uint8_t *reply, size_t reply_cap)
+{
+	const uint64_t now = wall_clock();
+	fzn_node_relay_asker_t asker, target;
+	uint8_t mark[32];
+	size_t i;
+
+	asker_of(sender, &asker);
+	if (host_flag("relay/enabled") == 1 && (asker.member || asker.contact))
+		for (i = 0; relay_tables.seen && i < relay_tables.seen_cap; i++) {
+			const fzn_node_relay_seen_t *const s = &relay_tables.seen[i];
+
+			if (!s->used || s->when + FZND_RELAY_SEEN_S < now || memcmp(s->key, sender, FZN_PUBKEY_LEN) == 0
+			    || !fzn_node_relay_mark(contact_hash_ops, request + 2, s->key, mark) || !fzn_ct_memeq(mark, request + 18, sizeof(mark)))
+				continue;
+			asker_of(s->key, &target);
+			if (!fzn_node_relay_refuse_between(&asker, &target, host_flag("relay/between-contacts") != 0)) {
+				say(FZN_ENTRY_INFO, "node/relay", "%02x%02x%02x%02x would be carried to %02x%02x%02x%02x, and is told so", sender[0],
+				    sender[1], sender[2], sender[3], s->key[0], s->key[1], s->key[2], s->key[3]);
+				return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+			}
+			break;
+		}
+	return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, NULL);
+}
 
 /* ASKED OF `host`, unless an ask of it waits: 1 when one is on its way. */
 static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_ms);
@@ -35913,6 +36077,12 @@ static size_t relay_session_remote(const uint8_t *sender, const uint8_t *request
 	                                 st && st->udp_fd >= 0 && st->asking_from
 	                                         && host_flag("relay/enabled") == 1,
 	                                 st ? st->asking_hops : 0u, 1);
+	if (!no) {
+		fzn_node_relay_asker_t target;
+
+		asker_of(request + 2, &target);
+		no = fzn_node_relay_refuse_between(&asker, &target, host_flag("relay/between-contacts") != 0);
+	}
 	if (!no && (!fzn_node_relay_where(&relay_tables, request + 2, &to, &when)
 	            || when + FZND_RELAY_SEEN_S < now))
 		no = "that host has not said where it is";
@@ -36233,6 +36403,8 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	if (request_len >= 2u && request[0] == FZN_CMD_REACH
 	    && (request[1] == FZN_SUBCMD_REACH_INTRODUCE || request[1] == FZN_SUBCMD_REACH_NOTIFY))
 		return introduce_remote(sender, request, request_len, reply, reply_cap);
+	if (request_len == FZN_REACH_CARRIES_LEN && request[0] == FZN_CMD_REACH && request[1] == FZN_SUBCMD_REACH_CARRIES)
+		return carries_remote(sender, request, reply, reply_cap);
 	if (request_len == FZN_RELAY_SESSION_LEN && request[0] == FZN_CMD_REACH
 	    && request[1] == FZN_SUBCMD_REACH_RELAY_SESSION)
 		return relay_session_remote(sender, request, reply, reply_cap);
@@ -36264,6 +36436,13 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 		                                 st ? st->asking_hops : 0u, own);
 		if (no)
 			return RELAY_NO(no);
+		{
+			fzn_node_relay_asker_t target;
+
+			asker_of(request + 2, &target);
+			if ((no = fzn_node_relay_refuse_between(&asker, &target, host_flag("relay/between-contacts") != 0)) != NULL)
+				return RELAY_NO(no);
+		}
 	}
 	if (!fzn_node_relay_where(&relay_tables, request + 2, &to, &when)
 	    || when + FZND_RELAY_SEEN_S < now)
@@ -37101,6 +37280,8 @@ static void deliver_host_done(struct deliver_talk *dt)
 			contact_targets[ti].down = dt->err == FZN_MESSAGES_OK && d->unanswered;
 		if (ti >= 0 && contact_targets[ti].down)
 			deliver_unanswered(ti, dt->now);
+		if (ti >= 0 && contact_targets[ti].down)
+			friends_asked_for((size_t)ti, dt->now);
 		/* ALL OF THEM TAKEN, OR NONE WAITING: this contact is done. A
 		 * refusal or no answer tries its next host. */
 		if (dt->err == FZN_MESSAGES_OK && !d->refused && !d->unanswered) {
@@ -37161,6 +37342,15 @@ static struct pull_target *deliver_relay_pt(const struct deliver_talk *dt, const
 	if (loop_pulls && loop_npulls && own < *loop_npulls) {
 		*name = loop_pulls[own].host;
 		return &loop_pulls[own];
+	}
+	/* PAST THEM ALL, a friend's, sec 1905. */
+	if (dt->hosts[dt->at].target >= 0) {
+		struct pull_target *const f = friend_of(dt->hosts[dt->at].pt->pairing.node);
+
+		if (f) {
+			*name = f->host;
+			return f;
+		}
 	}
 	return NULL;
 }
@@ -37281,6 +37471,7 @@ static void deliver_host(struct deliver_talk *dt)
 			    "%s passed over: reached only through a relay lately", dt->hosts[dt->at].name);
 			contact_targets[ti].down = 1;
 			deliver_unanswered(ti, dt->now);
+			friends_asked_for((size_t)ti, dt->now);
 			deliver_direct_next(dt);
 			return;
 		}
@@ -37308,7 +37499,14 @@ static void deliver_relay_next(struct deliver_talk *dt)
 
 		if (ti < 0 || !contact_targets[ti].down)
 			continue;
-		for (; dt->relay < dt->n_hosts + (loop_npulls ? *loop_npulls : 0u); dt->relay++) {
+		for (; dt->relay <= dt->n_hosts + (loop_npulls ? *loop_npulls : 0u); dt->relay++) {
+			/* LAST, A FRIEND'S, sec 1905, where one said it carries. */
+			if (dt->relay == dt->n_hosts + (loop_npulls ? *loop_npulls : 0u)) {
+				if (!friend_of(dt->hosts[dt->at].pt->pairing.node))
+					break;
+				deliver_host(dt);
+				return;
+			}
 			if (dt->relay < dt->n_hosts) {
 				long ri = dt->hosts[dt->relay].target;
 
@@ -37317,7 +37515,7 @@ static void deliver_relay_next(struct deliver_talk *dt)
 			} else if (dt->own_tried) {
 				/* ONE OWN RELAY A HOST, sec 697: a contact merely away would
 				 * otherwise cost a deadline for every host of this estate. */
-				break;
+				continue;
 			} else if (silent_peer(&loop_pulls[dt->relay - dt->n_hosts])
 			           || loop_pulls[dt->relay - dt->n_hosts].fd < 0) {
 				/* THIS HOST'S OWN, sec 697: one that has gone silent here

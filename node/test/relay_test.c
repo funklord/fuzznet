@@ -161,6 +161,22 @@ static int is(const char *got, const char *want)
 	return want ? got && strcmp(got, want) == 0 : got == NULL;
 }
 
+/* NO HASH TO TRUST, but one that tells its inputs apart, which is all this asks of it. */
+static int mixed(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, size_t in_len)
+{
+	size_t i, k;
+
+	(void)ctx;
+	for (k = 0; k < out_len; k++) {
+		uint32_t h = 2166136261u + (uint32_t)k;
+
+		for (i = 0; i < in_len; i++)
+			h = (h ^ in[i]) * 16777619u;
+		out[k] = (uint8_t)(h >> 24);
+	}
+	return 1;
+}
+
 static void test_who_may_ask(void)
 {
 	static const char *const NO_RELAY = "this host relays nothing",
@@ -205,6 +221,32 @@ static void test_who_may_ask(void)
 	CHECK(is(fzn_node_relay_refuse_relay(&member, 1, 1u, 0), NOT_OWN)
 	              && is(fzn_node_relay_refuse_relay(&x, 1, 1u, 0), NOT_OWN),
 	      "a frame another host sealed was relayed for its asker");
+
+	/* BETWEEN TWO CONTACTS, sec 1905: only where let; this estate's own and the asker's own
+	 * devices whatever that says, and a host nobody knows never. */
+	for (i = 0; i < 2u; i++)
+		CHECK(is(fzn_node_relay_refuse_between(&member, &x, (int)i), NULL)
+		              && is(fzn_node_relay_refuse_between(&x, &member, (int)i), NULL)
+		              && is(fzn_node_relay_refuse_between(&x, &x, (int)i), NULL)
+		              && !is(fzn_node_relay_refuse_between(&x, &neither, (int)i), NULL)
+		              && !is(fzn_node_relay_refuse_between(&neither, &x, 0), NULL)
+		              && !is(fzn_node_relay_refuse_between(NULL, &x, (int)i), NULL)
+		              && !is(fzn_node_relay_refuse_between(&x, NULL, (int)i), NULL),
+		      "who is carried to hangs on a word that is about two contacts");
+	CHECK(is(fzn_node_relay_refuse_between(&x, &y, 1), NULL) && !is(fzn_node_relay_refuse_between(&x, &y, 0), NULL),
+	      "two contacts were carried between against the user's word, or not with it");
+
+	/* THE KEY MEANT: the same question gives the same mark, another question or key another. */
+	{
+		static const fzn_hash_ops_t hash = { mixed, NULL };
+		uint8_t nonce[16] = { 1 }, other[16] = { 2 }, m[4][32];
+
+		CHECK(fzn_node_relay_mark(&hash, nonce, x.owner, m[0]) && fzn_node_relay_mark(&hash, nonce, x.owner, m[1])
+		              && fzn_node_relay_mark(&hash, other, x.owner, m[2]) && fzn_node_relay_mark(&hash, nonce, y.owner, m[3])
+		              && !memcmp(m[0], m[1], 32u) && memcmp(m[0], m[2], 32u) != 0 && memcmp(m[0], m[3], 32u) != 0,
+		      "a key is asked for by a mark that is not its own, or not of this question alone");
+		CHECK(!fzn_node_relay_mark(NULL, nonce, x.owner, m[0]), "a mark with no hash");
+	}
 
 	/* AN INTRODUCTION: the estate's own. */
 	CHECK(is(fzn_node_relay_refuse_introduce(&member), NULL),

@@ -28,7 +28,7 @@ static fzn_meter_family_t reach_family(unsigned subcmd)
 {
 	if (subcmd == FZN_SUBCMD_REACH_RELAY)
 		return FZN_METER_RELAY;
-	if (subcmd == FZN_SUBCMD_REACH_INTRODUCE || subcmd == FZN_SUBCMD_REACH_NOTIFY || subcmd == FZN_SUBCMD_REACH_ADDRESS_ASK
+	if (subcmd == FZN_SUBCMD_REACH_INTRODUCE || subcmd == FZN_SUBCMD_REACH_NOTIFY || subcmd == FZN_SUBCMD_REACH_CARRIES || subcmd == FZN_SUBCMD_REACH_ADDRESS_ASK
 	    || subcmd == FZN_SUBCMD_REACH_ROUTING_ASK)
 		return FZN_METER_INTRODUCE;
 	return FZN_METER_OTHER;

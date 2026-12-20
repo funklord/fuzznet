@@ -94581,3 +94581,37 @@ A program started by a person, one of theirs among others, is `--fuzznet-product
 1437): right for vscp's bridge too.
 
 **Tests:** vectors by hand, `tool/live_ext.py` c8 and c9. Sabotage: three entries.
+
+## 1905. Carried between by a friend of both, 2026-12-20 {#friend-relay}
+
+Status:  settled 2026-12-20
+Decides: friend-relay
+
+fuzzypickles, 20261220T1754Z: two friends with a phone each and nothing more, each behind a NAT
+that picks its ports at random, never met, though a friend of both had a machine up that
+relays. It is sec 622's *Not yet*: such a host carried already, unread, between any two it knew
+(sec 622, 1045), and nobody asked it, as nobody here can know which of one's friends that is.
+
+- **Each friend whose host answers is asked**, once in ten minutes about a host that does not
+  answer, whether it would carry to it. The question is a hash over 16 bytes drawn for it and the
+  key meant, so a friend who does not know that host learns nothing of whom was meant; one who
+  does learns what carrying for the two tells it anyway. A no says nothing of why.
+- **Gone by last**: the contact's own hosts, then one's own, then the friend's. Lines and calls
+  alike; what waits goes as soon as one has said yes.
+- **Both sides have a word.** `relay/between-contacts`, beside `relay/enabled` and on with it:
+  an owner who carries for their own devices and not for their friends' friends turns it off, and
+  it is held to for every frame and not the question alone. `relay/by-friends`: somebody who will
+  not have a friend's machine see whom they speak to waits until they can be reached directly.
+
+**What it tells whom**, as the settings say it: the friend's machine sees that two people it
+knows speak, when and how much, and never what. Each of the two learns that this friend knows
+the other.
+
+**`relay/enabled` opts in, and not a switch of its own**, as it is off until somebody turns it
+on and said already that it carries for others. *Rejected:* on only where turned on again, which
+leaves the two apart for want of a setting on a third person's machine that says nothing to them.
+*Rejected:* asking each friend by the key itself, which tells every friend whom one speaks to.
+
+**Left:** strangers, the rest of fuzzypickles' *Volunteer relays*; and a friend of a friend.
+
+**Tests:** `relay_test`, `tool/live_friend_relay.py`. Sabotage: four entries.

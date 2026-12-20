@@ -272,6 +272,10 @@ registry node {
 		"an invite waits for this host's user unless `add invite open` says not";
 	"relay/enabled" : flag [default = "off", scope = host, safe = lower]
 		"this host relays frames for others";
+	"relay/between-contacts" : flag [default = "on", scope = host]
+		"while relay/enabled is on, carry frames from one contact of this host's user to another where the two cannot reach each other; each then learns that this host's user knows the other, and this host sees that they speak and when, never what. off: only for this user's own devices and to them";
+	"relay/by-friends" : flag [default = "on", scope = estate | host]
+		"reach a contact whose devices do not answer through the machine of another contact who knows them too and carries for both; that machine sees that the two speak and when, never what. off: they wait until they can be reached directly";
 	"relay/quota" : count [min = 0, max = 1000000000000000000, default = "104857600", unit = "bytes", scope = host]
 		"what one requester may relay through this host a window; 0 for no bound";
 	"relay/window" : count [min = 1, max = 31536000, default = "86400", unit = "seconds", scope = host]

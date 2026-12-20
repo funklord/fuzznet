@@ -126,6 +126,8 @@ registry node
   key="preset/applied" cell=text display=advanced max_size=64 min_size=1 scope=host
   key="preset/chosen" cell=text display=advanced max_size=32 min_size=1 scope=host
   key="pressure/rank/" cell=pressure_rank family display=advanced max_size=16 min_size=1 scope=host
+  key="relay/between-contacts" cell=flag default="on" scope=host
+  key="relay/by-friends" cell=flag default="on" scope=estate\x20|\x20host
   key="relay/enabled" cell=flag default="off" safe=lower scope=host
   key="relay/quota" cell=count default="104857600" max=1000000000000000000 min=0 scope=host
   key="relay/window" cell=count default="86400" max=31536000 min=1 scope=host
