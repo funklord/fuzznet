@@ -119,6 +119,8 @@ registry node
   key="net/discovery" cell=text default="255.255.255.255" display=advanced max_size=45 min_size=1 scope=host
   key="net/metric" cell=count default="100" display=advanced\x20|\x20advertised max=255 min=0 scope=host
   key="net/ssh/" cell=text family max_size=256 min_size=3 scope=host
+  key="net/tcp" cell=count display=sensitive\x20|\x20advertised max=65535 min=1 scope=host
+  key="net/tcp-address" cell=address display=advertised max_size=253 scope=host
   key="net/via/" cell=address family max_size=253 scope=host
   key="preset/applied" cell=text display=advanced max_size=64 min_size=1 scope=host
   key="preset/chosen" cell=text display=advanced max_size=32 min_size=1 scope=host

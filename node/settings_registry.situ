@@ -214,6 +214,10 @@ registry node {
 		"how many bytes each leg may carry in a budget window before a file is no longer fetched over it; unset is no limit";
 	"net/budget-window" : count [min = 60, max = 2592000, default = "86400", unit = "seconds", scope = host]
 		"how long a leg's budget lasts before it begins again, as `relay/window` is";
+	"net/tcp" : count [min = 1, max = 65535, unit = "port", scope = host, display = sensitive | advertised]
+		"the TCP port this host takes frames on as well, for a network that lets no UDP out: one of this user's other hosts that gets no answer over UDP asks here; unset, none";
+	"net/tcp-address" : address [max_size = 253, scope = host, display = advertised]
+		"where others find that port, HOST PORT, when it is not at net/address's host by the same number: the router before this machine, and the port it passes on";
 	"net/metric" : count [min = 0, max = 255, default = "100", scope = host, display = advanced | advertised]
 		"this host's place in the routing manifest, lower first";
 	"net/discovery" : text [min_size = 1, max_size = 45, default = "255.255.255.255", scope = host, display = advanced]

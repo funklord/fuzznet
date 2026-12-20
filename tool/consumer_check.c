@@ -279,6 +279,7 @@
 #include <fuzznet/media/voice_decode.h>
 #include <fuzznet/media/placeless.h>
 #include <fuzznet/net/bearer.h>
+#include <fuzznet/net/stream.h>
 #include <fuzznet/node/verify_memo.h>
 #include <fuzznet/node/sessions.h>
 #include <fuzznet/node/live.h>
@@ -324,6 +325,7 @@
 #include <fuzznet/node/contact_check.h>
 #include <fuzznet/node/power.h>
 #include <fuzznet/node/way.h>
+#include <fuzznet/node/tcp_way.h>
 #include <fuzznet/node/spare.h>
 #include <fuzznet/node/rule.h>
 #include <fuzznet/node/roster.h>

@@ -259,6 +259,7 @@
 /node/test/duplicates_test
 /node/test/decisions_test
 /node/test/invite_test
+/node/test/tcp_way_test
 /node/test/visit_test
 /node/test/presets_test
 /node/test/votes_test
@@ -464,6 +465,7 @@ __pycache__/
 /device/test/device_sim
 /device/test/device_test
 /net/test/bearer_test
+/net/test/stream_test
 /persist/test/delta_test
 /persist/test/cache_test
 /node/test/verify_memo_test

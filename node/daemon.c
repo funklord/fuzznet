@@ -66,6 +66,7 @@
 #include "contact_request.h"
 #include "invite.h"
 #include "rule.h"
+#include "tcp_way.h"
 #include "visit.h"
 #include "visited.h"
 #include "votes.h"
@@ -187,6 +188,7 @@
 #include "../local/socket.h"
 #include "../net/udp.h"
 #include "../net/ports.h"
+#include "../net/stream.h"
 #include "../link/link.h"
 #include "../persist/persist_file.h"
 #include "../chain/service.h"
@@ -1915,6 +1917,10 @@ static void caller_sent(void *ctx, const fzn_caller_t *caller, uint32_t msg,
 static void hex_of(const uint8_t *bytes, size_t len, char *out);
 /* A HOST REACHED OVER SSH BY A BRIDGE THIS NODE RUNS, sec 1893. */
 static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port);
+static void ssh_stop_all(void);
+static void tcp_stop_all(void);
+static int tcp_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port);
+static void tcp_round(const uint8_t host[FZN_PUBKEY_LEN], int answered);
 
 static void age_noted(const uint8_t host[FZN_PUBKEY_LEN], uint8_t speaks)
 {
@@ -6078,9 +6084,15 @@ static void mark_heard(struct pull_target *pulls, size_t npulls)
 
 	if (!node_apply.store)
 		return;
-	for (t = 0; t < npulls; t++)
-		if (!silent_peer(&pulls[t]) && peer_in_estate(&pulls[t]))
+	for (t = 0; t < npulls; t++) {
+		if (!peer_in_estate(&pulls[t]))
+			continue;
+		if (!silent_peer(&pulls[t]))
 			(void)fzn_heard_mark(node_apply.store, pulls[t].pairing.node, now_us);
+		/* AND BY WHICH WAY the next round asks it, sec 1898. */
+		if (!pulls[t].gone)
+			tcp_round(pulls[t].pairing.node, !silent_peer(&pulls[t]));
+	}
 }
 
 /* THE ESTATE'S MANIFEST, each round, sec 611: signed afresh by the root or
@@ -9880,8 +9892,10 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			 * round only by being copied into the introductions, when an
 			 * introduction fell due. */
 			/* A WAY THIS HOST WAS TOLD, sec 1891, before all of them: a person said so. */
+			/* AND OVER TCP, sec 1898, where it gets no answer by UDP. */
 			via = ssh_via(hosts[i], sibling_hosts[built], &port)
-			      || fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port);
+			      || fzn_node_settings_via(&node_settings, hosts[i], sibling_hosts[built], &port)
+			      || tcp_via(hosts[i], sibling_hosts[built], &port);
 			{
 				fzn_udp_addr_t heard_at;
 				fzn_reach_pair_t way;
@@ -16149,13 +16163,13 @@ static int machine_of(const uint8_t host[FZN_PUBKEY_LEN], uint8_t out[MACHINE_LE
 	return 1;
 }
 
-/* SENT FROM THIS MACHINE ITSELF. */
+/* SENT FROM THIS MACHINE ITSELF, and not carried in over TCP from another (sec 1898). */
 static int from_here(const fzn_udp_addr_t *from)
 {
 	char host[FZN_UDP_HOST_MAX];
 	uint16_t port = 0;
 
-	return fzn_udp_addr_text(from, host, &port) == FZN_UDP_OK
+	return fzn_udp_addr_text(from, host, &port) == FZN_UDP_OK && !fzn_stream_is(host)
 	       && (!strncmp(host, "127.", 4u) || !strcmp(host, "::1") || !strncmp(host, "::ffff:127.", 11u));
 }
 
@@ -17566,8 +17580,11 @@ static int start_again(int lfd, const char *sock_path)
 	char word[24];
 	int keep;
 
-	/* A TUNE BEING HEARD is let go: the new image knows nothing of it. */
+	/* A TUNE BEING HEARD is let go, and the ways others are reached by: the new image knows
+	 * nothing of them. */
 	sound_stop();
+	ssh_stop_all();
+	tcp_stop_all();
 	/* A TERM FROM HERE ON STAYS PENDING, for the new image to take once its
 	 * handler is in (`term_unblock`): a handler's flag set here would be lost
 	 * with this image, and a TERM sent while a node started again in place
@@ -18379,7 +18396,7 @@ static size_t address_local(fzn_origin_t origin, const fzn_request_t *request, c
 			int r;
 
 			if (!e->used || !lan_probed_at || e->when < lan_probed_at
-			    || fzn_udp_addr_text(&e->at, host, &port) != FZN_UDP_OK || !local_scope(host))
+			    || fzn_udp_addr_text(&e->at, host, &port) != FZN_UDP_OK || !local_scope(host) || fzn_stream_is(host))
 				continue;
 			hex_of(e->key, FZN_PUBKEY_LEN, key);
 			r = snprintf(rows + used, sizeof(rows) - used, " %s,%s,%u,%llu", key, host,
@@ -36094,6 +36111,12 @@ static size_t introduce_remote(const uint8_t *sender, const uint8_t *request,
 		if (!fzn_node_relay_where(&relay_tables, request + 2, &at, &when)
 		    || when + FZND_RELAY_SEEN_S < now || fzn_udp_addr_text(&at, host, &port) != FZN_UDP_OK)
 			return INTRO_NO("that host has not said where it is");
+		/* ONE THAT IS HERE BY TCP is nowhere else, sec 1898, nor is an asker that is: the
+		 * two go on through this host. */
+		if (fzn_stream_is(host)
+		    || (st->asking_from && fzn_udp_addr_text(st->asking_from, asker, &asker_port) == FZN_UDP_OK
+		        && fzn_stream_is(asker)))
+			return INTRO_NO("one of the two is reached over TCP, through this host alone");
 		/* THE NOTIFY, sent and not waited on: its answer comes to the
 		 * serving socket, and opens there as nothing. */
 		if (st->asking_from && fzn_udp_addr_text(st->asking_from, asker, &asker_port) == FZN_UDP_OK
@@ -40070,6 +40093,304 @@ static void ssh_tend(void)
 			ssh_stop(&ssh_ways[i], "nothing asked of it in ten minutes");
 }
 
+/* ---- TCP, where UDP is let nowhere, sec 1898 ---------------------------------------
+ *
+ * THE FAR END: while this host's own `net/tcp` names a port, a process of this one's takes
+ * connections there, and hands what comes to this node's UDP port (`net/stream.h`).
+ *
+ * THIS END: another host of the estate with a `net/tcp`, that a round over UDP gets no
+ * answer from, is asked by one such process at 127.0.0.1 (`node/tcp_way.h` says when).
+ *
+ * Every process closes all it was handed but what it needs, and ends as `tcp_alive` does,
+ * which this node alone holds the other end of. */
+#define TCP_KEY "net/tcp"
+#define TCP_ADDRESS_KEY "net/tcp-address"
+static int tcp_alive[2] = { -1, -1 };
+static struct {
+	pid_t pid;
+	uint16_t port;
+	uint64_t looked_ms, failed_ms;
+} tcp_serving;
+static struct tcp_host {
+	uint8_t key[FZN_PUBKEY_LEN];
+	fzn_tcp_way_t way;
+	pid_t pid;
+	uint16_t local; /* 127.0.0.1's port the process hears */
+	char to[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t to_port;
+	/* WHERE UDP HAS IT, for a target that is not built anew each round. */
+	const char *udp_host;
+	long udp_port;
+	fzn_udp_addr_t udp_node;
+} *tcp_hosts;
+static size_t n_tcp_hosts, tcp_hosts_room;
+
+/* A CHILD'S OWN: nothing of the node's but `a` and `b` and the end it watches. */
+static void tcp_child_keeps(int a, int b)
+{
+	struct rlimit r;
+	long max = 65536, fd;
+
+	(void)signal(SIGTERM, SIG_DFL);
+	(void)signal(SIGINT, SIG_DFL);
+	(void)signal(SIGHUP, SIG_DFL);
+	if (getrlimit(RLIMIT_NOFILE, &r) == 0 && r.rlim_cur != RLIM_INFINITY && (long)r.rlim_cur < max)
+		max = (long)r.rlim_cur;
+	for (fd = 3; fd < max; fd++)
+		if (fd != a && fd != b && fd != tcp_alive[0])
+			(void)close((int)fd);
+}
+
+static int tcp_alive_ready(void)
+{
+	return tcp_alive[0] >= 0 || (pipe(tcp_alive) == 0 && fcntl(tcp_alive[0], F_SETFD, FD_CLOEXEC) == 0
+	                             && fcntl(tcp_alive[1], F_SETFD, FD_CLOEXEC) == 0);
+}
+
+static void tcp_end(pid_t *pid)
+{
+	if (*pid > 0) {
+		(void)kill(*pid, SIGKILL);
+		(void)waitpid(*pid, NULL, 0);
+	}
+	*pid = 0;
+}
+
+static void tcp_stop_all(void)
+{
+	size_t i;
+
+	tcp_end(&tcp_serving.pid);
+	for (i = 0; i < n_tcp_hosts; i++)
+		tcp_end(&tcp_hosts[i].pid);
+}
+
+/* A HOST CELL that is a number, 0 where it is not set. */
+static uint16_t tcp_port_of(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	char value[FZN_SETTING_VALUE_MAX + 1u];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+	unsigned long n;
+
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)TCP_KEY, sizeof(TCP_KEY) - 1u,
+	                           (uint8_t *)value, &len, &rank)
+	    || !len || len > 5u)
+		return 0;
+	value[len] = '\0';
+	n = strtoul(value, NULL, 10);
+	return n <= 65535u ? (uint16_t)n : 0u;
+}
+
+/* WHERE `host` TAKES FRAMES OVER TCP: 1, or 0 where it says nowhere. */
+static int tcp_where(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port)
+{
+	char value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+	uint16_t udp = 0;
+	const uint16_t own = tcp_port_of(host);
+
+	if (!own)
+		return 0;
+	if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)TCP_ADDRESS_KEY,
+	                          sizeof(TCP_ADDRESS_KEY) - 1u, (uint8_t *)value, &len, &rank)
+	    && fzn_schema_address((const uint8_t *)value, len, out, FZN_NODE_SETTINGS_HOST_MAX + 1u, port))
+		return 1;
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)FZN_NODE_SETTINGS_ADDRESS_KEY,
+	                           sizeof(FZN_NODE_SETTINGS_ADDRESS_KEY) - 1u, (uint8_t *)value, &len, &rank)
+	    || !fzn_schema_address((const uint8_t *)value, len, out, FZN_NODE_SETTINGS_HOST_MAX + 1u, &udp))
+		return 0;
+	*port = own;
+	return 1;
+}
+
+static struct tcp_host *tcp_host_of(const uint8_t host[FZN_PUBKEY_LEN], int make)
+{
+	size_t i;
+
+	for (i = 0; i < n_tcp_hosts; i++)
+		if (!memcmp(tcp_hosts[i].key, host, FZN_PUBKEY_LEN))
+			return &tcp_hosts[i];
+	if (!make)
+		return NULL;
+	if (n_tcp_hosts == tcp_hosts_room) {
+		const size_t room = tcp_hosts_room ? 2u * tcp_hosts_room : 16u;
+		struct tcp_host *more = realloc(tcp_hosts, room * sizeof(*more));
+
+		if (!more)
+			return NULL;
+		tcp_hosts = more;
+		tcp_hosts_room = room;
+	}
+	memset(&tcp_hosts[n_tcp_hosts], 0, sizeof(tcp_hosts[0]));
+	memcpy(tcp_hosts[n_tcp_hosts].key, host, FZN_PUBKEY_LEN);
+	return &tcp_hosts[n_tcp_hosts++];
+}
+
+/* THE PROCESS that carries to it, begun where it is not running yet or goes elsewhere now. */
+static int tcp_reach_begun(struct tcp_host *h, const char *to, uint16_t to_port)
+{
+	uint16_t local = 0;
+	int fd = -1;
+
+	if (h->pid > 0 && (h->to_port != to_port || strcmp(h->to, to) != 0 || waitpid(h->pid, NULL, WNOHANG) != 0))
+		tcp_end(&h->pid);
+	if (h->pid > 0)
+		return 1;
+	if (!tcp_alive_ready() || fzn_udp_bind(AF_INET, "127.0.0.1", 0, &fd) != FZN_UDP_OK
+	    || fzn_udp_local_port(fd, &local) != FZN_UDP_OK) {
+		if (fd >= 0)
+			fzn_udp_close(fd);
+		return 0;
+	}
+	if ((h->pid = fork()) == 0) {
+		tcp_child_keeps(fd, -1);
+		fzn_stream_reach(fd, to, to_port, tcp_alive[0]);
+		_exit(0);
+	}
+	fzn_udp_close(fd);
+	if (h->pid < 0) {
+		h->pid = 0;
+		return 0;
+	}
+	h->local = local;
+	h->to_port = to_port;
+	(void)snprintf(h->to, sizeof(h->to), "%s", to);
+	return 1;
+}
+
+/* THE WAY TO `host` OVER TCP, where that is how this round asks it. */
+static int tcp_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port)
+{
+	char to[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t to_port = 0;
+	struct tcp_host *h = tcp_host_of(host, 0);
+
+	if (!h || !fzn_tcp_way_now(&h->way, mono_ms()))
+		return 0;
+	if (contact_family != AF_INET || !tcp_where(host, to, &to_port) || !tcp_reach_begun(h, to, to_port))
+		return 0;
+	(void)snprintf(out, FZN_NODE_SETTINGS_HOST_MAX + 1u, "127.0.0.1");
+	*port = h->local;
+	return 1;
+}
+
+/* A ROUND HAS ASKED `host`, and it answered or did not. */
+static void tcp_round(const uint8_t host[FZN_PUBKEY_LEN], int answered)
+{
+	char to[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t to_port = 0;
+	struct tcp_host *h = tcp_host_of(host, 0);
+	int was, stood, at_once;
+
+	if (!h && (answered || contact_family != AF_INET || !tcp_where(host, to, &to_port) || !(h = tcp_host_of(host, 1))))
+		return;
+	if (h->way.tcp && !tcp_where(host, to, &to_port))
+		answered = 0;
+	was = h->way.tcp;
+	stood = h->way.answered;
+	at_once = fzn_tcp_way_round(&h->way, answered, mono_ms());
+	if (at_once)
+		object_round_due = 1;
+	if (h->way.tcp && !was)
+		say(FZN_ENTRY_INFO, "node/tcp", "%02x%02x%02x%02x answers nothing over UDP: asked over TCP", host[0], host[1], host[2],
+		    host[3]);
+	else if (h->way.tcp && h->way.answered && !stood)
+		say(FZN_ENTRY_NOTE, "node/tcp", "%02x%02x%02x%02x is reached over TCP at %s %u", host[0], host[1], host[2], host[3], h->to,
+		    (unsigned)h->to_port);
+	else if (was && !h->way.tcp) {
+		say(stood ? FZN_ENTRY_NOTE : FZN_ENTRY_INFO, "node/tcp", "%02x%02x%02x%02x %s", host[0], host[1], host[2], host[3],
+		    answered ? "answers over UDP again" : "answers nothing over TCP either");
+		tcp_end(&h->pid);
+	}
+}
+
+/* THE TARGETS THIS NODE WAS TOLD OF or joined by, which keep their place from round to
+ * round: turned to the TCP way and back. */
+static void tcp_base_targets(struct pull_target *pulls, size_t n)
+{
+	static char here[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		struct pull_target *pt = &pulls[i];
+		struct tcp_host *h = pt->gone ? NULL : tcp_host_of(pt->pairing.node, 0);
+		uint16_t port = 0;
+
+		if (!h)
+			continue;
+		if (tcp_via(pt->pairing.node, here, &port)) {
+			if (pt->host != here) {
+				h->udp_host = pt->host;
+				h->udp_port = pt->port;
+				h->udp_node = pt->caller.node;
+			}
+			if (fzn_udp_resolve(AF_INET, here, port, &pt->caller.node) == FZN_UDP_OK) {
+				pt->host = here;
+				pt->port = (long)port;
+			}
+		} else if (pt->host == here && h->udp_host) {
+			pt->host = h->udp_host;
+			pt->port = h->udp_port;
+			pt->caller.node = h->udp_node;
+		}
+	}
+}
+
+/* THIS HOST'S OWN PORT, looked at every two seconds: taken up, changed and given up as its
+ * setting says. */
+static void tcp_tend(void)
+{
+	const uint64_t now = mono_ms();
+	uint16_t want, udp = 0;
+	int fd;
+
+	if (tcp_serving.looked_ms && now - tcp_serving.looked_ms < 2000u)
+		return;
+	tcp_serving.looked_ms = now;
+	if (!contact_id || !routing_self || node_udp_fd < 0)
+		return;
+	want = tcp_port_of(routing_self);
+	if (tcp_serving.pid > 0 && waitpid(tcp_serving.pid, NULL, WNOHANG) != 0) {
+		say(FZN_ENTRY_WARNING, "node/tcp", "what took connections on TCP port %u ended by itself; begun again",
+		    (unsigned)tcp_serving.port);
+		tcp_serving.pid = 0;
+	}
+	if (tcp_serving.pid > 0 && want != tcp_serving.port) {
+		tcp_end(&tcp_serving.pid);
+		say(FZN_ENTRY_NOTE, "node/tcp", "TCP port %u is taken connections on no more", (unsigned)tcp_serving.port);
+	}
+	if (!want || tcp_serving.pid > 0 || (want == tcp_serving.port && tcp_serving.failed_ms && now - tcp_serving.failed_ms < 60000u))
+		return;
+	tcp_serving.port = want;
+	tcp_serving.failed_ms = now;
+	if (contact_family != AF_INET) {
+		say(FZN_ENTRY_ERROR, "node/tcp", "net/tcp %u: this node serves UDP over IPv6 alone, which a TCP port here does not "
+		    "reach yet", (unsigned)want);
+		return;
+	}
+	if (!tcp_alive_ready() || fzn_udp_local_port(node_udp_fd, &udp) != FZN_UDP_OK)
+		return;
+	if ((fd = fzn_stream_listen(want)) < 0) {
+		say(FZN_ENTRY_ERROR, "node/tcp", "TCP port %u could not be taken: %s; tried again in a minute", (unsigned)want,
+		    strerror(errno));
+		return;
+	}
+	if ((tcp_serving.pid = fork()) == 0) {
+		tcp_child_keeps(fd, -1);
+		fzn_stream_serve(fd, udp, tcp_alive[0]);
+		_exit(0);
+	}
+	(void)close(fd);
+	if (tcp_serving.pid < 0) {
+		tcp_serving.pid = 0;
+		return;
+	}
+	tcp_serving.failed_ms = 0;
+	say(FZN_ENTRY_NOTE, "node/tcp", "taking frames on TCP port %u too, pid %ld", (unsigned)want, (long)tcp_serving.pid);
+}
+
 /* A SOCKET GONE FROM UNDER THE NODE, sec 1887: elogind takes /run/user/UID away at a
  * user's last logout and makes it again, empty, at the next login, so the node served
  * the estate and its own user's programs found nothing to connect to (dirigent, on
@@ -43110,6 +43431,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					apply_journal();
 					targets_gone(pulls, npulls_base);
 					paired_at_start = pair_siblings(&identity, round_now);
+					tcp_base_targets(pulls, npulls_base);
 					npulls = npulls_base + load_siblings(pulls, npulls_base, family,
 					                                     identity.pubkey, state.config.root,
 					                                     &hash_ops, &aead_ops, &rng_ops, 1);
@@ -43669,6 +43991,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			}
 			socket_tend(&lfd, sock_path);
 			ssh_tend();
+			tcp_tend();
 			/* THE FACE HANDED TO ONE THAT CARRIES MORE, sec 1886, looked for every few
 			 * seconds: this one starts again, and follows it. */
 			if (face_dir && !rejoin_due) {

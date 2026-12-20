@@ -20,6 +20,7 @@
 #include "members.h"
 #include "succession.h"
 #include "received.h"
+#include "../net/stream.h"
 #include "../net/udp.h"
 #include "../wire/generated/address_build.h"
 #include "../hex/hex.h"
@@ -2928,7 +2929,9 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 		uint16_t port = 0;
 		uint32_t wrote = 0;
 
-		if (fzn_udp_addr_text(admin->state->asking_from, host, &port) != FZN_UDP_OK || !port
+		/* NOT OFF A STREAM, sec 1898: that address is this machine's own, and the asker
+		 * would give it out as a place to be found. */
+		if (fzn_udp_addr_text(admin->state->asking_from, host, &port) != FZN_UDP_OK || !port || fzn_stream_is(host)
 		    || reply_cap > UINT32_MAX
 		    || fzn_address_message_build(reply, (uint32_t)reply_cap, FZN_CMD_REACH,
 		                                 FZN_SUBCMD_REACH_ADDRESS, (const uint8_t *)host,

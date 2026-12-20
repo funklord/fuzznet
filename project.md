@@ -17709,7 +17709,7 @@ question when every writer is the same person.
 
 ### And one thing hydra found that is not fuzznet's problem but bears on the transport
 
-hydra's filter engine implements no exception rules (`@@||x^`) and reads no
+hydra's filter engine implements no exception rules (`eight entries.||x^`) and reads no
 rule options (`$script,third-party`). A list carrying them, replicated
 faithfully, would make that browser block **more** than the list's author
 intended. That is hydra's to fix at ingestion and it is recorded there; it is
@@ -92976,7 +92976,8 @@ The holder's, put here to be built by itself, the estate's changes going first.
    introduction, by a client), and leaves when their own session stands. The traffic
    moves and not the connection: a NAT lets in whom its host spoke to, and a TCP
    connection is bound to the phone's address. The phone's keys are never handed on.
-3. **TLS over TCP to port 443 of a reachable relay**, where a network blocks UDP. Not
+3. **TLS over TCP to port 443 of a reachable relay**, where a network blocks UDP. *Over TCP,
+   without the TLS: sec 1898.* Not
    between two NATs, where UDP gets through more often. NATs commonly keep a TCP mapping
    longer, so a phone may wake less; a call is worse for it, a lost segment holding
    back all behind it. A place for it is `net/bearer.h`, which has framing for a stream.
@@ -94186,7 +94187,7 @@ host's own `net/address` port, and reaches it at LOCAL, before `net/via/` or any
 host, or a host -- and *Reach over ssh*; empty, it ends it (`fzn_rpc_ssh_way_set`). An option
 for ssh typed there is refused before the node is asked.
 
-**Left:** TCP on the far host (sec 1891).
+*TCP on the far host: sec 1898.*
 **Not tested:** an admin's setting refused, as no live test has a second device in charge.
 
 **Tests:** `tool/live_via.py` cases d and e, ssh a script that runs the far command as it is;
@@ -94307,6 +94308,59 @@ stopped half way and would use the client from two threads.
 
 **Tests:** `invite_test`, `rpc_test`, `devices_view_test` with ssh a script,
 `tool/live_deploy.py` cases e to h. Sabotage: five entries.
+
+## 1898. Over TCP where UDP gets nowhere, 2026-12-20 {#tcp-way}
+
+Status:  settled 2026-12-20
+Decides: tcp-way
+
+Sec 1861's third way, its first half, and what secs 1891 and 1893 left: a network that lets
+no UDP out, and a jump that forwards nothing but TCP.
+
+    set setting host net/tcp PORT                   this host takes frames on a TCP port too
+    set setting host net/tcp-address HOST PORT      where others find it, behind a router
+
+- **Another of this user's hosts asks there by itself** when a round over UDP gets no answer:
+  at once, and keeps to it while it is answered. UDP is asked again after five minutes, and
+  after twice as long each time it stays silent, up to forty, since the network may be another
+  by then. A host that answers neither way is off, and is tried over TCP after two minutes,
+  then four, up to half an hour (`node/tcp_way.h`, which has no clock and no socket).
+- **The node knows nothing of it but the choice.** `net/stream.h` makes a connection look as
+  UDP does: at the far end each is a UDP socket of its own towards the node there, at this end
+  each socket of the node's that sends has a connection. So the far host hears this one's
+  hello, and reaches *it* by the same connection, through whatever NAT it is behind, for
+  rounds, pushes and what it relays for others.
+- **On the stream is what `fuzznet-bridge` writes**, so `ssh -W` alone suffices now, and the
+  far machine needs no `fuzznet-bridge`, nor a login that may run one:
+
+      fuzznet-bridge --unit=1200 --listen=127.0.0.1:PORT -- ssh -W 127.0.0.1:TCP_PORT me@hostb
+
+- **A process of its own at each end**, forked by the node and ended with it by a pipe only the
+  node holds the other end of. A node that waits for an answer does not turn its loop, and
+  what carries the answer has to. *Rejected:* a thread, the first in the daemon; and the
+  bridge run as a program, which an Android package does not carry.
+
+**Whose a frame is, when it comes out of this machine's own loopback.** An invite for *another
+program of this machine* (sec 1758) is taken from 127.0.0.1 alone, and a frame off the port
+would have come from there. It comes from 127.90.x.y instead, which counts as nobody's
+machine: refused such an invite, never listed as found on this network, never told to a third
+host or to the asker as where it is seen. x.y is drawn from the far address with a number made
+at each start, so what is counted by address (asks a minute, sec 1844) still counts apart.
+
+**A stranger on the port** can make a connection and nothing else: one the node has answered
+nothing on is closed after 20 s, and the oldest such goes first where no more can be had.
+
+**FOUND beside it:** a node starting again in place (sec 1259) left the ssh bridges of sec 1893
+running, with nobody to end them: what ends them runs at an exit, and an exec is none. They end
+first now.
+
+**Left:** TLS around it. Frames are sealed already, so it adds nothing to keep secret; it is for
+a network that looks at what port 443 carries, and it brings a library, which is the holder's
+to choose. A contact's host, which learns no `net/tcp`: those go through a host of one's own
+that both reach. A node that serves UDP over IPv6 alone. And the window: `list leg` shows
+the way as 127.0.0.1.
+
+**Tests:** `tcp_way_test`, `stream_test`, `tool/live_tcp.py`. Sabotage: eight entries.
 
 ## 1899. The estate's rules hold for a program's procedures, 2026-12-20 {#rules-procedures}
 
