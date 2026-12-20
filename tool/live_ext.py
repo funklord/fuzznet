@@ -604,7 +604,9 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 					started.pop(k).stop()
 			os.environ["FZN_MACHINE_ID"] = "ext-a"
 			started["a"] = daemon(other, "c8face", dirs["a"], socks["a"], extra=["--udp-port=" + port["a"]])
-			started["af"] = daemon(run, "c8f", dirs["a"], os.path.join(sock_dir, "cf8"))
+			# THE SAME PORT, as this one carries more and takes the face within seconds (sec 1886):
+			# without it the node then served none.
+			started["af"] = daemon(run, "c8f", dirs["a"], os.path.join(sock_dir, "cf8"), extra=["--udp-port=" + port["a"]])
 
 		def said_back(word, within):
 			"""B says `word` over and over until it is said back."""
@@ -615,9 +617,11 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 				if ask(socks["b"], "get heard").endswith(" %s %s" % (a_host, word)):
 					return time.monotonic() - began
 				if time.monotonic() - began > within:
-					raise failed("c8: %s was never said back: %r; A said %s" % (
-					             word, ask(socks["b"], "get heard"),
-					             "\n".join(x[-200:] for x in started["a"].log().splitlines() if "session" in x)[-900:]))
+					raise failed("c8: %s was never said back: %r; %s" % (
+					             word, ask(socks["b"], "get heard"), "; ".join(
+					                     "%s said:\n%s" % (who, "\n".join(x[-220:] for x in started[who].log().splitlines()
+					                                                       if "session" in x or "said" in x)[-1800:])
+					                     for who in ("b", "a", "af"))))
 
 		faced_plain()
 		took = said_back("by-the-face", 90.0)

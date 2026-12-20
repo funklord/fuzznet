@@ -98,11 +98,11 @@ def main(argv):
 			for who, other in (("b", "c"), ("c", "b")):
 				until(lambda: "b: %s never reached %s:\n%s" % (who, other, "\n".join(
 				      x[-200:] for x in started[who].log().splitlines() if "sibling" in x or "introduc" in x)[-1800:]),
-				      lambda: "a sibling introduced at 127.0.0.1 %d, by 127.0.0.1" % moved[other] in started[who].log()
-				      or "a sibling found where it said hello, 127.0.0.1 %d" % moved[other] in started[who].log(), 200.0)
-				until("b: %s was told where %s is, and cannot ask it" % (who, other), lambda: reaches(who, other), 90.0)
+				      lambda: reaches(who, other), 290.0)
+			# BY THE PHONE: the one that asked it was answered, and the other told to say hello.
+			# Which of the two asks is whose round comes first.
 			logs = started["b"].log() + started["c"].log()
-			if ", by 127.0.0.1" not in logs:
+			if ", by 127.0.0.1" not in logs and ", introduced" not in logs:
 				raise failed("b: they found each other, and not by the phone")
 			print("livecheck: b: with the first host off, the phone introduced the two to each other")
 

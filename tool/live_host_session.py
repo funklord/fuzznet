@@ -116,6 +116,20 @@ def main(argv):
 			      lambda: (lambda w: len(w) == 4 and int(w[1]) > before and w[3] == "ping")(
 			              ask(socks["m"], "get heard").split()))
 			print("livecheck: c: M said a word, and R said it back")
+
+			# d: R STARTED AGAIN, sec 1904: it holds none of its sessions, and M finds out.
+			started.pop("r").stop()
+			started["r"] = daemon(run, "r-again", dirs["r"], socks["r"],
+			                      extra=["--udp-port=%d" % port["r"]])
+			answering(socks["r"], "r")
+			began = time.monotonic()
+
+			def heard_again():
+				ask(socks["m"], "add said %s noecho:again" % key["r"])
+				return ask(socks["r"], "get heard").split()[-1] == "noecho:again"
+
+			until("d: R, started again, never heard M", heard_again)
+			print("livecheck: d: R started again, M was heard once more after %.1f s" % (time.monotonic() - began))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1
