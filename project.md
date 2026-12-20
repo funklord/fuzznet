@@ -94763,3 +94763,32 @@ the host was reached.
 - **The window says "TCP to HOST:PORT" or "ssh to HOST"** where it said udp.
 
 **Tests:** `rpc_test`, the schema's vectors, `tool/live_tcp.py` b, `tool/live_via.py` d.
+
+## 1911. A shared note's edit reaches its contact in seconds, 2026-12-20 {#share-news}
+
+Status:  settled 2026-12-20
+Decides: share-news
+
+Sec 1004 left it open: a line and a group's act start a round and go in seconds, and a note
+shared with a contact was pulled at that contact's next round, up to a minute after an edit.
+
+- **The sharer tells whom an edit is news to.** After a write here, or one of this user's other
+  hosts' arriving, each contact whose shares reach something new is sent two bytes
+  (`FZN_SUBCMD_REACH_SHARE_NEWS`), and pulls what it was given at once. No oftener than every two
+  seconds.
+- **Only whom it concerns.** What each contact is shared is folded into one number, the claims
+  its shares reach (`fzn_notes_sync_scope_digest`); a contact hears of an edit only where that
+  number moved, so a contact learns nothing of edits to what it was not given -- not even that
+  there were any.
+- **Answered by a contact alone**, as anything that has a host do work.
+
+*Rejected:* telling every contact on every write, which says to each when this user writes
+anything at all.
+
+- **A group's members too**: each member of a group held here is told where what it is shared,
+  its groups' shares included, moved, and its round, begun at once, pulls it.
+
+**Measured**, at load 100: 0.3 to 2 s an edit of a note shared with a contact, 1.3 to 2.3 s of one
+shared with a group.
+
+**Tests:** `tool/live_share_soon.py`. Sabotage: one entry.

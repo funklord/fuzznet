@@ -167,6 +167,11 @@ size_t fzn_notes_sync_answer_scoped(const fzn_notes_store_t *store,
                                     const fzn_notes_sync_scope_t *scope, const uint8_t *request,
                                     size_t request_len, uint8_t *reply, size_t reply_cap);
 
+/* WHAT `scope` OFFERS, AS ONE NUMBER, sec 1911: the claims its index lists, each note's
+ * writer and sequence, folded together. It changes when anything a share reaches is written,
+ * and not for what it does not reach, so a sharer can tell whom an edit is news to. */
+uint64_t fzn_notes_sync_scope_digest(const fzn_notes_store_t *store, const fzn_notes_sync_scope_t *scope);
+
 /* The nodes that pull notes from this one, `cap` of them. */
 fzn_notes_err_t fzn_notes_partners(const fzn_notes_store_t *store,
                                    uint8_t (*keys)[FZN_PUBKEY_LEN], size_t cap, size_t *count);

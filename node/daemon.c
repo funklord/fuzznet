@@ -28186,6 +28186,110 @@ static size_t carries_remote(const uint8_t *sender, const uint8_t *request, uint
 	return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, NULL);
 }
 
+/* ---- what a contact was shared, changed, sec 1911 ------------------------------------
+ *
+ * A NOTE SHARED WITH A CONTACT WAS PULLED AT ITS NEXT ROUND, a minute after an edit, where a
+ * line goes in a second (sec 1004). After a write here, or one of this user's other hosts'
+ * arriving, each contact whose shares reach something new -- told by `fzn_node_notes_share_digest`,
+ * so one shared nothing that changed hears nothing of it -- is told so in two bytes, and pulls.
+ * No oftener than every two seconds. A member of a group shared something is told as well, and
+ * its next round, begun at once, pulls it. */
+static int shares_due;
+static struct share_digest {
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint64_t digest;
+} *share_digests;
+static size_t n_share_digests, share_digests_room;
+
+/* `who`'S DIGEST AGAINST THE LAST, kept; 1 where it moved, never for the first look. */
+static int share_digest_moved(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	const uint64_t now_is = fzn_node_notes_share_digest(&node_notes, who);
+	size_t k;
+
+	for (k = 0; k < n_share_digests; k++)
+		if (!memcmp(share_digests[k].contact, who, FZN_PUBKEY_LEN)) {
+			const int moved = share_digests[k].digest != now_is;
+
+			share_digests[k].digest = now_is;
+			return moved;
+		}
+	if (heap_room((void **)&share_digests, &share_digests_room, n_share_digests + 1u, sizeof(*share_digests))) {
+		memcpy(share_digests[n_share_digests].contact, who, FZN_PUBKEY_LEN);
+		share_digests[n_share_digests++].digest = now_is;
+	}
+	return 0;
+}
+
+/* `who`'S HOSTS TOLD: a contact's, and those of a member of a group held here. */
+static size_t share_news_to(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	static const uint8_t NEWS[2] = { FZN_CMD_REACH, FZN_SUBCMD_REACH_SHARE_NEWS };
+	size_t t, told = 0;
+	uint32_t msg = 0;
+
+	for (t = 0; t < ncontact_targets; t++)
+		if (!memcmp(contact_targets[t].contact, who, FZN_PUBKEY_LEN) && contact_targets[t].pt.fd >= 0)
+			told += fzn_caller_send(&contact_targets[t].pt.caller, NEWS, sizeof(NEWS), wall_clock() + 300u, &msg)
+			        == FZN_CALLER_OK;
+	for (t = 0; t < ngroup_shares_in; t++)
+		if (!memcmp(group_shares_in[t].sharer, who, FZN_PUBKEY_LEN) && group_shares_in[t].pt.fd >= 0)
+			told += fzn_caller_send(&group_shares_in[t].pt.caller, NEWS, sizeof(NEWS), wall_clock() + 300u, &msg)
+			        == FZN_CALLER_OK;
+	return told;
+}
+
+static void shares_told(void)
+{
+	static fzn_notes_share_t *rows;
+	static size_t rows_room;
+	static uint64_t told_ms;
+	size_t n = 0, i, k;
+
+	if (!shares_due || !notes_on || mono_ms() - told_ms < 2000u)
+		return;
+	shares_due = 0;
+	told_ms = mono_ms();
+	if (fzn_notes_share_all(&node_notes.store, &rows, &rows_room, &n) != FZN_NOTES_OK)
+		return;
+	/* EACH CONTACT SHARED SOMETHING, and each member of a group held here, which a share with
+	 * the group reaches: who is shared what is each one's own digest, its groups' included. */
+	for (i = 0; i < n + ngroup_shares_in; i++) {
+		const uint8_t *const who = i < n ? rows[i].contact : group_shares_in[i - n].sharer;
+
+		for (k = 0; k < i && memcmp(k < n ? rows[k].contact : group_shares_in[k - n].sharer, who, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k < i || (i < n && (!running_admin || !fzn_node_admin_contact_stands(running_admin, who))))
+			continue;
+		if (share_digest_moved(who))
+			say(FZN_ENTRY_DEBUG, "notes/shared", "what %02x%02x%02x%02x is shared changed: %zu of its host(s) told", who[0],
+			    who[1], who[2], who[3], share_news_to(who));
+	}
+}
+
+/* TOLD BY A CONTACT THAT WHAT IT SHARES CHANGED: what it gave is pulled now. */
+static size_t share_news_remote(const uint8_t *sender, uint8_t *reply, size_t reply_cap)
+{
+	fzn_node_relay_asker_t asker;
+
+	size_t t;
+	int member = 0;
+
+	asker_of(sender, &asker);
+	/* OR A MEMBER'S HOST of a group held here, whose shares with it the next round pulls. */
+	for (t = 0; t < ngroup_shares_in && !member; t++)
+		member = !memcmp(group_shares_in[t].pt.pairing.node, sender, FZN_PUBKEY_LEN);
+	if ((!asker.contact && !member) || !running_admin)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, NULL);
+	if (asker.contact)
+		running_admin->received_fresh = 1;
+	if (member)
+		news_round_due = 1;
+	say(FZN_ENTRY_DEBUG, "notes/received", "%02x%02x%02x%02x says what it shares changed: pulled now", sender[0], sender[1],
+	    sender[2], sender[3]);
+	return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+}
+
 /* ASKED OF `host`, unless an ask of it waits: 1 when one is on its way. */
 static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_ms);
 
@@ -36513,6 +36617,8 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 		return introduce_remote(sender, request, request_len, reply, reply_cap);
 	if (request_len == FZN_REACH_CARRIES_LEN && request[0] == FZN_CMD_REACH && request[1] == FZN_SUBCMD_REACH_CARRIES)
 		return carries_remote(sender, request, reply, reply_cap);
+	if (request_len == 2u && request[0] == FZN_CMD_REACH && request[1] == FZN_SUBCMD_REACH_SHARE_NEWS)
+		return share_news_remote(sender, reply, reply_cap);
 	if (request_len == FZN_RELAY_SESSION_LEN && request[0] == FZN_CMD_REACH
 	    && request[1] == FZN_SUBCMD_REACH_RELAY_SESSION)
 		return relay_session_remote(sender, request, reply, reply_cap);
@@ -44833,6 +44939,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				 * at the next round. sec 433. */
 				/* HELLO to the peers it pulls from, sec 622. */
 				own_way_tend();
+				shares_told();
 				say_hello(pulls, npulls, state.udp_fd, now);
 				metric_log_legs(now);
 				grants_of_the_gone(now);
@@ -44912,6 +45019,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				    && (now >= last_fresh_round + 2u || last_fresh_round > now)) {
 					node_notes.fresh = 0;
 					last_fresh_round = now;
+					shares_due = 1;
 					/* THE NOTE GOES IN THE JOURNAL, sec 519, pushed with it:
 					 * the steps from the next pass on. */
 					plan = fresh_notes_plan;
@@ -44975,6 +45083,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			if (journal_pushed) {
 				journal_pushed = 0;
 				LOOP_TIMED("index_notes", index_notes());
+				shares_due = 1;
 				LOOP_TIMED("index_catalog", index_catalog());
 				LOOP_TIMED("messages_absorb", (void)messages_absorb());
 			}

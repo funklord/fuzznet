@@ -21739,6 +21739,13 @@ SABOTAGES = [
 		"a program told no port that is handed the face serves none, and the node is out of reach; live_face_carries f -- sec 1909",
 	),
 	(
+		"share-news-unsaid",
+		"node/daemon.c",
+		"\t\tif (share_digest_moved(who))\n",
+		"\t\tif (0 && share_digest_moved(who))\n",
+		"a shared note's edit waits for its contact's next round, up to a minute; live_share_soon only -- sec 1911",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

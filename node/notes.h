@@ -486,4 +486,8 @@ int fzn_node_notes_exporting(uint64_t now_ms, uint64_t *done, uint64_t *total, u
 int fzn_node_notes_search(void *ctx, const fzn_search_query_t *q, const uint8_t *asker, fzn_search_emit_t emit,
                           void *emit_ctx);
 
+/* WHAT IS SHARED WITH `contact`, AS ONE NUMBER, sec 1911: `fzn_notes_sync_scope_digest` of the
+ * notes its shares reach, 0 where none does. */
+uint64_t fzn_node_notes_share_digest(fzn_node_notes_t *n, const uint8_t contact[FZN_PUBKEY_LEN]);
+
 #endif /* FZN_NODE_NOTES_H */

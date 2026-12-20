@@ -761,6 +761,22 @@ static size_t answer_writers(const fzn_notes_store_t *store, const fzn_notes_syn
 	return FZN_NOTES_SYNC_LIST_HEAD_LEN + (n * FZN_PUBKEY_LEN);
 }
 
+uint64_t fzn_notes_sync_scope_digest(const fzn_notes_store_t *store, const fzn_notes_sync_scope_t *scope)
+{
+	static struct offer_room room;
+	const size_t n = offered(store, scope, &room);
+	uint64_t h = 14695981039346656037ull;
+	size_t i, k;
+
+	for (i = 0; i < n; i++) {
+		for (k = 0; k < FZN_PUBKEY_LEN; k++)
+			h = (h ^ room.keys[i][k]) * 1099511628211ull;
+		for (k = 0; k < 8u; k++)
+			h = (h ^ (uint8_t)(room.seqs[i] >> (8u * k))) * 1099511628211ull;
+	}
+	return h ^ n;
+}
+
 size_t fzn_notes_sync_answer_scoped(const fzn_notes_store_t *store,
                                     const fzn_notes_sync_scope_t *scope, const uint8_t *request,
                                     size_t request_len, uint8_t *reply, size_t reply_cap)

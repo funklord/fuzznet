@@ -6811,6 +6811,17 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
 	scope->floor_ms = reach_floor;
 }
 
+uint64_t fzn_node_notes_share_digest(fzn_node_notes_t *n, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	fzn_notes_sync_scope_t scope;
+
+	if (!n || !contact)
+		return 0;
+	memset(&scope, 0, sizeof(scope));
+	shared_scope(n, contact, NULL, &scope);
+	return scope.count ? fzn_notes_sync_scope_digest(&n->store, &scope) : 0u;
+}
+
 static size_t answer_shared(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *request,
                             size_t request_len, uint8_t *reply, size_t reply_cap)
 {

@@ -106,6 +106,9 @@
  * learns nothing of whom was meant. Answered `ok`, or `denied`. */
 #define FZN_SUBCMD_REACH_CARRIES 72u
 #define FZN_REACH_CARRIES_LEN (2u + 16u + 32u)
+/* WHAT YOU WERE SHARED CHANGED, sec 1911: two bytes from a sharer's host to its contact's, which
+ * pulls what it was given now and not at its next round. Answered `ok`, by a contact alone. */
+#define FZN_SUBCMD_REACH_SHARE_NEWS 73u
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u
 #define FZN_RRPC_DENIED 2u
