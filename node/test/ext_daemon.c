@@ -532,9 +532,13 @@ static size_t whovisits(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 	(void)ctx;
 	(void)args;
 	(void)args_len;
-	n = v ? snprintf((char *)answer, cap, "%s|%s|%s|%d%d%d%s", v->principal, v->audience, v->attributes, v->admin,
-	                 v->may_read, v->may_change, caller || peer ? " and a caller" : "")
-	      : snprintf((char *)answer, cap, "nobody");
+	/* AND A MEMBER'S LEVEL, sec 1912, for a host of the estate let to less: a visitor's is said
+	 * as it always was. */
+	n = v && v->member ? snprintf((char *)answer, cap, "%s|%s|%s|%d%d%d|member %d%s", v->principal, v->audience, v->attributes,
+	                              v->admin, v->may_read, v->may_change, v->level, caller || peer ? " and a caller" : "")
+	    : v ? snprintf((char *)answer, cap, "%s|%s|%s|%d%d%d%s", v->principal, v->audience, v->attributes, v->admin,
+	                   v->may_read, v->may_change, caller || peer ? " and a caller" : "")
+	        : snprintf((char *)answer, cap, "nobody");
 	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
 }
 

@@ -27657,6 +27657,7 @@ static int call_by_rules(const uint8_t *sender, const uint8_t *name, size_t name
 	about->attributes = "";
 	about->may_read = 1;
 	about->level = (int)level;
+	about->member = 1;
 	return 2;
 }
 
@@ -40415,7 +40416,10 @@ static void offer_visitor_write(const fzn_daemon_visiting_t *v, char out[OFFER_V
 				at += (size_t)snprintf(out + at, 4u, "%%%02x", c);
 		}
 	}
-	(void)snprintf(out + at, OFFER_VISITOR_MAX - at, ",%d,%d,%d", !!v->admin, !!v->may_read, !!v->may_change);
+	/* AND SEC 1912'S LEVEL AND MEMBER, after them: a follower before it reads three flags and
+	 * refuses what has more, which is a visitor refused, never one let in. */
+	(void)snprintf(out + at, OFFER_VISITOR_MAX - at, ",%d,%d,%d,%d,%d", !!v->admin, !!v->may_read, !!v->may_change,
+	               v->level >= 0 && v->level <= 9 ? v->level : 0, !!v->member);
 }
 
 /* AND READ: 1, or 0 for a word out of shape, which is nobody. */
@@ -40439,12 +40443,21 @@ static int offer_visitor_read(const uint8_t *w, size_t len, char texts[3][FZN_AU
 		len -= (size_t)(comma + 1 - w);
 		w = comma + 1;
 	}
-	if (len != 5u || w[1] != ',' || w[3] != ',')
+	/* THREE FLAGS, or sec 1912's five: the level, a digit, and whether a member. */
+	if ((len != 5u && len != 9u) || w[1] != ',' || w[3] != ',' || (len == 9u && (w[5] != ',' || w[7] != ',')))
 		return 0;
 	for (i = 0; i < 3u; i++) {
 		if (w[2u * i] != '0' && w[2u * i] != '1')
 			return 0;
 		flags[i] = w[2u * i] == '1';
+	}
+	v->level = 0;
+	v->member = 0;
+	if (len == 9u) {
+		if (w[6] < '0' || w[6] > '9' || (w[8] != '0' && w[8] != '1'))
+			return 0;
+		v->level = w[6] - '0';
+		v->member = w[8] == '1';
 	}
 	v->principal = texts[0];
 	v->audience = texts[1];

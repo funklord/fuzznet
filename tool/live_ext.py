@@ -312,7 +312,8 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 		rule("look everything all machine:" + b_machine)
 		becomes("jobs @", "ok", "let to look")
 		for name in ("whovisits", "fvisits"):
-			becomes(name + " @", "ok machine:%s|||010" % b_machine, "let to look")
+			# A MEMBER, sec 1912, and let to look, in-process and as a follower is told.
+			becomes(name + " @", "ok machine:%s|||010|member%%201" % b_machine, "let to look")
 		for call in ("echo @ x", "fecho @ x", "line @ list hostup", "object @ on lamp"):
 			becomes(call, "denied", "let to look, and what would judge it does not")
 		rule("manage everything all machine:" + b_machine)

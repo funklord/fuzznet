@@ -93,6 +93,10 @@ typedef struct fzn_daemon_visiting {
 	 * rule or setting gives. One who may use and not manage has `may_change` 0: a
 	 * program that asks no more than that lets them look. */
 	int level;
+	/* A HOST OF THIS ESTATE, sec 1912, let to `level` by the estate's rules, and no visitor:
+	 * a program that opens a machine to its own estate judges it so, lowered to `level`. 0 for
+	 * a visitor, a login or a contact. A follower is told it by a face of this build or later. */
+	int member;
 } fzn_daemon_visiting_t;
 const fzn_daemon_visiting_t *fzn_daemon_visiting(void);
 

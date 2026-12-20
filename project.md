@@ -94800,3 +94800,21 @@ anything at all.
 shared with a group.
 
 **Tests:** `tool/live_share_soon.py`. Sabotage: one entry.
+
+## 1912. A procedure is told its caller is a member, 2026-12-20 {#visiting-member}
+
+Status:  settled 2026-12-20
+Decides: visiting-member
+
+netcfgd, 20261220T2320Z: a host of this estate let to look or use by a rule (sec 1899) was told to
+a procedure as a visitor is -- `machine:HEX` or `fuzznet:ROOT`, level 1 or 2 -- and nothing said
+it was one of the estate's. netcfgd opens a machine to its own estate by its `remote` block and
+to visitors by `visitors`, off as it comes, so such a member was refused everything there.
+
+- **`fzn_daemon_visiting_t.member`** is 1 for a host of this estate let to `level` by the rules,
+  0 for a visitor, a login or a contact.
+- **A follower is told it, and `level`**, which the forwarded call left out before, so a follower
+  read every member and visitor as level 0. The call's word grows from three flags to five; a
+  follower of before reads it as nobody, which refuses, and is never let in by it.
+
+**Tests:** `tool/live_ext.py` c4, in-process and in a follower.
