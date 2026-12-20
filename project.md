@@ -94738,8 +94738,10 @@ Met by `live_ext` c9 (sec 1886, *Left*): a program started with no `--udp-port` 
 from one started with it served no UDP at all, and the node's devices and contacts reached
 nothing from the second it was handed over.
 
-- **The face writes the port it serves on**, `face-udp` beside `face` in the core directory, and
-  leaves it when it stops.
+- **The face handing over writes the port it serves on**, `face-udp` beside `face` in the core
+  directory, and the one taking the face reads it and takes it away. *Corrected the same night:*
+  written by every face and kept when it stopped, it had netcfgd's node, started again with no
+  port to shut it, serving on it all the same (netcfgd, 20261221T0000Z).
 - **A program told no port that becomes the face serves there**, said so in its log, and asks
   again for five seconds as the one it took over lets the port go; where it stays another's, it
   says that the node is out of reach and serves none.
@@ -94749,8 +94751,6 @@ that carries less, which sec 1886 settled the other way. *Rejected:* each progra
 `--udp-port` by hand: nothing tells a person they must, and a program is written without knowing
 which others share its node.
 
-Anyone who means a node to serve no UDP after it once did removes `face-udp`; nothing does so
-today, which is a choice no program has asked for.
 
 **Tests:** `tool/live_face_carries.py` f. Sabotage: one entry.
 

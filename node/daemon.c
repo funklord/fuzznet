@@ -39823,11 +39823,13 @@ static fzn_claim_t *face_claim;
 #endif
 static char face_written[1100];
 
-/* THE PORT THE NODE LAST SERVED ON, sec 1909, beside `face`: a program told no port that takes
- * the face from one told one serves there, or the node was out of reach from the moment a
- * fuller program took it over. Kept when the face stops, as the next to start is likeliest the
- * same person's other program. 0 for none. */
+/* THE PORT A FACE HANDING OVER SERVED ON, sec 1909, beside `face`: a program told no port that
+ * takes the face from one told one serves there, or the node was out of reach from the moment a
+ * fuller program took it over. Written by the face handing over and nowhere else, and taken away
+ * by the one that reads it: a program started afresh with no port serves none, as netcfgd starts
+ * its node to shut the port (netcfgd, 20261221T0000Z). 0 for none. */
 #define FACE_UDP_FILE "face-udp"
+static long face_served_port;
 
 static void face_udp_write(const char *core_dir, long port)
 {
@@ -39855,6 +39857,7 @@ static long face_udp_read(const char *core_dir)
 	if (fscanf(f, "%ld", &port) != 1 || port <= 0 || port > 65535)
 		port = 0;
 	(void)fclose(f);
+	(void)unlink(path);
 	return port;
 }
 
@@ -43555,8 +43558,7 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		}
 		state.udp_fd = ufd;
 		state.config.serves_remote = 1;
-		if (face_dir)
-			face_udp_write(face_dir, udp_port);
+		face_served_port = udp_port;
 		node_udp_fd = ufd;
 		/* EACH DATAGRAM'S MARK REPORTED, sec 1112: counted by `get marks`. */
 		if (fzn_udp_read_marks(ufd) != FZN_UDP_OK)
@@ -45303,6 +45305,9 @@ int fzn_daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						flush_held();
 						face_unwrite();
 						face_written[0] = '\0';
+						/* ITS PORT FOR THE ONE TAKING THE FACE, sec 1909. */
+						if (face_served_port > 0)
+							face_udp_write(face_dir, face_served_port);
 						/* AND ITS SOCKET LET GO, not kept across the start as a start in
 						 * place keeps it: the one taking the face listens on the same
 						 * path, and found it held and ended (fuzzypickles, on the

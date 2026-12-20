@@ -12,7 +12,8 @@ the faults build), F one with all of them.
     e  as on the ml350 (fuzzypickles, 20261218T1122Z), both programs with an extension and on
        the one socket a person's programs use: F is handed the face, listens there and stays,
        L waits to follow it there, and what is asked there is answered
-    f  L told a UDP port and F none: F, handed the face, serves where L did (sec 1909)
+    f  L told a UDP port and F none: F, handed the face, serves where L did (sec 1909); both
+       stopped, L started anew with no port serves none
 
 BOUNDED FROM INSIDE: one deadline; each daemon in its own process group, stopped by
 SIGTERM then SIGKILL, and checked gone.
@@ -148,6 +149,19 @@ def main(argv):
 			until(lambda: "f: F, told no port, does not serve where L did: %r" % said("f")[-700:],
 			      lambda: "serving on udp port %s, where this node last served" % udp in said("f"), 20.0)
 			print("livecheck: f: F, told no port, serves where L, told one, did")
+
+			# AND NOT AFRESH: stopped, a program told no port and started anew serves none, as
+			# netcfgd starts its node to shut the port (its 20261221T0000Z).
+			stop("f")
+			stop("l")
+			extra["l"] = []
+			had = said("l").count("where this node last served")
+			start("l")
+			until("f: L, started anew, never served", lambda: face() == socks["l"], 30.0)
+			time.sleep(6.0)
+			if said("l").count("where this node last served") != had:
+				raise failed("f: started afresh with no port, L served where the node last did")
+			print("livecheck: f: started afresh with no port, it serves none")
 			print("livecheck: the face goes to the program that carries most: passed")
 			return 0
 		finally:
