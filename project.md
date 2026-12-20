@@ -92971,7 +92971,7 @@ The holder's, put here to be built by itself, the estate's changes going first.
    loses, in a call: sec 1880.* Two
    paths held at once, each measured for loss and round trip, with a margin held for some
    time before moving either way. One mechanism for every path below.
-2. **A connection handed over.** A phone in touch with two hosts, each behind a NAT,
+2. **A connection handed over.** *Introduced: sec 1902.* A phone in touch with two hosts, each behind a NAT,
    carries between them at once, tells each where the other is seen from (sec 698's
    introduction, by a client), and leaves when their own session stands. The traffic
    moves and not the connection: a NAT lets in whom its host spoke to, and a TCP
@@ -94482,3 +94482,32 @@ is what a call between hosts carried already. `fzn_rpc_procedure_at` in the clie
 
 **Tests:** `rpc_test`, vectors written by hand, `tool/live_ext.py` c6 over two hosts and a
 follower. Sabotage: two entries.
+
+## 1902. Two hosts introduced by a third of one's own, a phone among them, 2026-12-20 {#phone-introduces}
+
+Status:  settled 2026-12-20
+Decides: phone-introduces
+
+Sec 1861's second way. Two hosts each behind a NAT were introduced (sec 623) only by a host one
+of them was given or had joined by -- a home server, commonly, and with that one off they stayed
+apart, though the phone in the person's hand was in touch with both. A phone's node has said
+for long what an introducer says: every host says hello to each it asks, and whoever has had a
+hello may introduce. Nobody asked it.
+
+Now a host unanswered at its address is asked for of **whichever of the user's hosts answered
+lately**, those first among them, four in a round: each answers or refuses at once, and one that
+does neither ends it for that round, as before. One of the first that did not answer lately is
+asked last. As first built it was asked before the phone, and a home server switched off took
+every round's one wait for itself. When their own way stands they need
+nobody: each has the other's hello, and says its own every half minute or so.
+
+- **The traffic does not pass the introducer**, and its keys are not handed on.
+- *Rejected:* the phone telling the two unasked. It would have to know who cannot reach whom,
+  which only they do.
+
+**Left:** a hole through two NATs that each pick a new port for each destination, which no
+introduction opens (sec 1861, *Where nothing gets through*); a relay, or a port over TCP (sec
+1898), is the answer there.
+
+**Tests:** `tool/live_introduce_phone.py`: the first host off, two moved, and the phone; and
+then without the phone. Sabotage: one entry.

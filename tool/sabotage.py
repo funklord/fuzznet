@@ -21571,6 +21571,13 @@ SABOTAGES = [
 		"more than crosses between two hosts is sent to be refused; caught by rpc_test -- sec 1901",
 	),
 	(
+		"introducer-joined-by-alone",
+		"node/daemon.c",
+		"\tfor (k = 0; k < npulls; k++)\n\t\tif (k != i && !pulls[k].gone && answered_lately(",
+		"\tfor (k = 0; k < npulls_base; k++)\n\t\tif (k != i && !pulls[k].gone && answered_lately(",
+		"with the host they joined by off, two behind NATs are introduced by nobody; live_introduce_phone only -- sec 1902",
+	),
+	(
 		"machine-own-follower-unasked",
 		"node/daemon.c",
 		"\tif (following_dir)\n\t\treturn follower_machine_own(host);\n",
@@ -23901,8 +23908,8 @@ SABOTAGES = [
 	(
 		"address-never-read",
 		"node/daemon.c",
-		"\t\tif (!address_read(reply, len, host, &port)) {\n\t\t\tchar said[FZN_STATUS_LEN_MAX + 16u];\n\n\t\t\tsay(FZN_ENTRY_DEBUG, \"node/siblings\",",
-		"\t\tif (1) {\n\t\t\tchar said[FZN_STATUS_LEN_MAX + 16u];\n\n\t\t\tsay(FZN_ENTRY_DEBUG, \"node/siblings\",",
+		"\t\t\tif (address_read(reply, len, host, &port))\n\t\t\t\tintroduced_by = 1;\n",
+		"\t\t\tif (0)\n\t\t\t\tintroduced_by = 1;\n",
 		"a sibling's introduction is never taken, where it is -- sec 1077",
 	),
 	(

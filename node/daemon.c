@@ -8225,6 +8225,9 @@ static fzn_node_sessions_t granted_sessions;
 #define FZND_INTRO_MAX 16u
 /* How long an introduced address is used, seconds. */
 #define FZND_INTRO_S 600u
+/* How many peers are asked to introduce one host, in one round, sec 1902: each answers or
+ * refuses at once, and one that does neither ends the asking for that round. */
+#define FZND_INTRODUCERS 4u
 
 static struct sibling_socket {
 	uint8_t key[FZN_PUBKEY_LEN];
@@ -10442,9 +10445,28 @@ static void intro_note_silent(struct pull_target *pulls, size_t from, size_t to)
 		}
 }
 
-/* INTRODUCE each sibling due one, through the first peer that is not one
- * and answered: asked from the sibling's own socket, so the peer sees the
- * mapping the sibling's answer must come back to; the address it says the
+/* WHO MAY INTRODUCE sibling `i`, the `nth` of them, sec 1902: whoever answered lately, a peer
+ * this host was given or joined by before any other sibling -- a phone in touch with two
+ * hosts that are each behind a NAT knows where both are seen -- and only then one of the
+ * first that did not, which is asked as nobody has said it is gone. Asked before the rest,
+ * one switched off took each round's one unanswered ask. `npulls` for no more. */
+static size_t introducer(const struct pull_target *pulls, size_t npulls_base, size_t npulls, size_t i, size_t nth)
+{
+	size_t k;
+
+	for (k = 0; k < npulls; k++)
+		if (k != i && !pulls[k].gone && answered_lately(&pulls[k]) && !silent_peer(&pulls[k]) && nth-- == 0u)
+			return k;
+	for (k = 0; k < npulls_base; k++)
+		if (k != i && !pulls[k].gone && !answered_lately(&pulls[k]) && !silent_peer(&pulls[k]) && nth-- == 0u)
+			return k;
+	return npulls;
+}
+
+/* INTRODUCE each sibling due one, through the first of those that knows
+ * where it is, as many as FZND_INTRODUCERS asked in one round: asked from
+ * the sibling's own socket, so the peer sees the mapping the sibling's
+ * answer must come back to; the address it says the
  * sibling said hello from used for this round and the next ten minutes,
  * and a hello sent there at once, opening this host's NAT's way to it. */
 static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, size_t npulls,
@@ -10465,7 +10487,8 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 		uint8_t request[2u + FZN_PUBKEY_LEN], reply[160];
 		char host[FZN_UDP_HOST_MAX];
 		uint16_t port = 0;
-		size_t len = 0;
+		size_t len = 0, tried;
+		int introduced_by = 0;
 
 		if (!in || !in->due)
 			continue;
@@ -10494,42 +10517,44 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 				continue;
 			}
 		}
-		for (k = 0; k < npulls_base && silent_peer(&pulls[k]); k++)
-			;
-		if (k == npulls_base)
-			return;
-		{
-			fzn_caller_t via = pulls[k].caller;
-			uint32_t msg = 0;
-
-			via.fd = pt->fd;
-			request[0] = FZN_CMD_REACH;
-			request[1] = FZN_SUBCMD_REACH_INTRODUCE;
-			memcpy(request + 2, pt->node, FZN_PUBKEY_LEN);
-			if (fzn_caller_send(&via, request, sizeof(request), now + 300u, &msg)
-			            != FZN_CALLER_OK
-			    || recv_answering(&via, msg, request, sizeof(request), now + 300u, reply,
-			                      sizeof(reply) - 1u, &len)
-			               != FZN_CALLER_OK) {
-				/* ONE UNANSWERED A ROUND, then no more this round: each waits
-				 * three seconds in turn, local clients unserved, and an
-				 * introducer just gone -- not yet judged silent -- left every
-				 * silent sibling waiting on it, past a client's five (sec
-				 * 726). The rest are introduced next round. */
-				say(FZN_ENTRY_DEBUG, "node/siblings", "an introduction asked of %s: no answer",
-				    pulls[k].host);
-				from = (i - npulls_base + 1u) % count;
-				return;
-			}
-			pulls[k].caller.next_msg = via.next_msg;
-		}
-		if (!address_read(reply, len, host, &port)) {
+		for (tried = 0; tried < FZND_INTRODUCERS && !introduced_by; tried++) {
 			char said[FZN_STATUS_LEN_MAX + 16u];
 
-			say(FZN_ENTRY_DEBUG, "node/siblings", "an introduction refused: %s",
-			    status_said(reply, len, said, sizeof(said)));
-			continue;
+			if ((k = introducer(pulls, npulls_base, npulls, i, tried)) == npulls)
+				break;
+			{
+				fzn_caller_t via = pulls[k].caller;
+				uint32_t msg = 0;
+
+				via.fd = pt->fd;
+				request[0] = FZN_CMD_REACH;
+				request[1] = FZN_SUBCMD_REACH_INTRODUCE;
+				memcpy(request + 2, pt->node, FZN_PUBKEY_LEN);
+				if (fzn_caller_send(&via, request, sizeof(request), now + 300u, &msg)
+				            != FZN_CALLER_OK
+				    || recv_answering(&via, msg, request, sizeof(request), now + 300u, reply,
+				                      sizeof(reply) - 1u, &len)
+				               != FZN_CALLER_OK) {
+					/* ONE UNANSWERED A ROUND, then no more this round: each waits
+					 * three seconds in turn, local clients unserved, and an
+					 * introducer just gone -- not yet judged silent -- left every
+					 * silent sibling waiting on it, past a client's five (sec
+					 * 726). The rest are introduced next round. */
+					say(FZN_ENTRY_DEBUG, "node/siblings", "an introduction asked of %s: no answer",
+					    pulls[k].host);
+					from = (i - npulls_base + 1u) % count;
+					return;
+				}
+				pulls[k].caller.next_msg = via.next_msg;
+			}
+			if (address_read(reply, len, host, &port))
+				introduced_by = 1;
+			else
+				say(FZN_ENTRY_DEBUG, "node/siblings", "an introduction by %s refused: %s", pulls[k].host,
+				    status_said(reply, len, said, sizeof(said)));
 		}
+		if (!introduced_by)
+			continue;
 		in->due = 0;
 		(void)snprintf(in->host, sizeof(in->host), "%s", host);
 		in->port = (uint16_t)port;
@@ -10541,7 +10566,7 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 		pt->port = (long)port;
 		if (fzn_udp_resolve(family, host, (uint16_t)port, &pt->caller.node) == FZN_UDP_OK)
 			(void)fzn_caller_hello(&pt->caller, pt->fd, now + 60u);
-		say(FZN_ENTRY_INFO, "node/siblings", "a sibling introduced at %s %u", host, port);
+		say(FZN_ENTRY_INFO, "node/siblings", "a sibling introduced at %s %u, by %s", host, port, pulls[k].host);
 	}
 }
 #endif
