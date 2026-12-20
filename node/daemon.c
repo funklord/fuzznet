@@ -1138,6 +1138,11 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
 		way_said(request);
 		setting_said(request);
 	}
+	/* A CONTACT ADDED, GRANTED OR TAKEN AWAY HERE, sec 1913: this user's other hosts are told in
+	 * a round begun now, and not at the next timed one. Its server, which carries for the two,
+	 * was told a minute later. */
+	if (!strcmp(subject, "contact") || !strcmp(subject, "request"))
+		setting_said(NULL);
 	/* `add event` PUBLISHED ITS OWN EVENT ALREADY (sec 1419): told again as
 	 * a change of `event`, each subscriber would read a second line no
 	 * state stands behind. */
@@ -41494,11 +41499,11 @@ static void setting_said(const fzn_request_t *request)
 {
 	static const char HOST[] = "setting host";
 
-	if (request->arg_len > sizeof(HOST) - 1u && !memcmp(request->arg, HOST, sizeof(HOST) - 1u)
+	if (request && request->arg_len > sizeof(HOST) - 1u && !memcmp(request->arg, HOST, sizeof(HOST) - 1u)
 	    && request->arg[sizeof(HOST) - 1u] == ' ')
 		return;
 	news_round_due = 1;
-	say(FZN_ENTRY_DEBUG, "node/settings", "a setting for another host, a group or the estate written: a round soon");
+	say(FZN_ENTRY_DEBUG, "node/settings", "%s written: a round soon", request ? "a setting for another host, a group or the estate" : "a contact");
 }
 
 /* THIS HOST'S OWN net/via/ OR net/ssh/ WRITTEN OR REMOVED, sec 1906: the way is turned there

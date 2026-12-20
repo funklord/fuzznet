@@ -94834,5 +94834,8 @@ the 90 s held it.
 - **A setting written here for another host, a group or the estate starts a round soon**, as a
   line does (sec 1004), so it is there in seconds. One of this host's own goes nowhere and starts
   nothing.
+- **So does a contact added, granted or taken away here**: this user's other hosts, its server
+  among them, heard of it at the next timed round, a minute in which the server carried nothing
+  for the two (sec 1907 put the receiving side right; this is the sending side).
 
 **Tests:** `tool/live_via.py` a, 3.5 s. Sabotage: one entry, caught where the round falls late.

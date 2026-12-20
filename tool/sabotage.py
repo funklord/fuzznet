@@ -21748,8 +21748,8 @@ SABOTAGES = [
 	(
 		"setting-said-waits",
 		"node/daemon.c",
-		"\tnews_round_due = 1;\n\tsay(FZN_ENTRY_DEBUG, \"node/settings\", \"a setting for another host, a group or the estate written: a round soon\");\n",
-		"\tsay(FZN_ENTRY_DEBUG, \"node/settings\", \"a setting for another host, a group or the estate written: a round soon\");\n",
+		"\t\treturn;\n\tnews_round_due = 1;\n",
+		"\t\treturn;\n",
 		"a setting written for another host waits for the next timed round, up to a minute; live_via a may catch it -- sec 1913",
 	),
 	(
