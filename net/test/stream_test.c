@@ -90,11 +90,28 @@ static pid_t serve_begun(int listen_fd, uint16_t node, const int alive[2])
 	return pid;
 }
 
+/* `pid` ENDED BY ITSELF within five seconds; killed, so that nothing is left, where not. */
+static int ended(pid_t pid)
+{
+	const struct timespec bit = { 0, 20000000 };
+	int status = 0;
+	unsigned i;
+
+	for (i = 0; i < 250u; i++) {
+		if (waitpid(pid, &status, WNOHANG) == pid)
+			return WIFEXITED(status);
+		(void)nanosleep(&bit, NULL);
+	}
+	(void)kill(pid, SIGKILL);
+	(void)waitpid(pid, &status, 0);
+	return 0;
+}
+
 int main(void)
 {
 	static uint8_t big[1168], got[2000];
 	struct sockaddr_in from_one, from_two, from;
-	int alive[2], node, one, two, way, listen_fd, again, status = 0;
+	int alive[2], node, one, two, way, listen_fd, again = 0;
 	uint16_t node_port = 0, one_port = 0, two_port = 0, way_port = 0, tcp_port;
 	pid_t far, near;
 	size_t i, whole = 0;
@@ -211,8 +228,7 @@ int main(void)
 
 	/* BOTH END WITH THE ONE THAT BEGAN THEM. */
 	(void)close(alive[1]);
-	CHECK(waitpid(far, &status, 0) == far && WIFEXITED(status) && waitpid(near, &status, 0) == near && WIFEXITED(status),
-	      "a process outlived the node");
+	CHECK(ended(far) && ended(near), "a process outlived the node");
 	(void)close(alive[0]);
 	printf("stream_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

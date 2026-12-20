@@ -307,8 +307,13 @@ int main(int argc, char **argv)
 	v.select(0);
 	CHECK(v.machine_own(), "what stands was not read for the host chosen");
 	machine_own = 2;
-	CHECK(!v.set_machine_own(false) && v.machine_own() && v.status() == "only one in charge may",
-	      "a refusal left the box as though it were done");
+	/* BY A PRESS, which turns the box before anything is asked. */
+	for (QCheckBox *box : v.findChildren<QCheckBox *>())
+		if (box->text().startsWith("It is its machine's own")) {
+			box->setEnabled(true);
+			box->click();
+		}
+	CHECK(v.machine_own() && v.status() == "only one in charge may", "a refusal left the box as though it were done");
 	machine_own = 1;
 	CHECK(v.set_machine_own(false) && machine_own == 0 && !v.machine_own() && v.status().contains("device of yours again"),
 	      "it was not taken back");

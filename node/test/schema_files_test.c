@@ -98,6 +98,7 @@ int main(void)
 
 	/* WHAT CLAIMS A CELL SOMEBODY HAS, and what is no declaration, is passed over. */
 	{
+		unsigned i;
 		static const char BAD[] = "chat/sound,flag,host,0,0,off,-,-,mine 0\n"
 		                          "net/address,address,host,0,0,-,-,-,fuzznet's 0\n"
 		                          "Bad/Key,flag,host,0,0,-,-,-,x 0\n"
@@ -116,9 +117,18 @@ int main(void)
 		n = fzn_schema_files_read(dir, "chat", CHAT, 2u, &got, &room);
 		CHECK(n == 5u, "a line that is no declaration, or claims a cell that is another's, was taken");
 		CHECK(n == 5u && (!strcmp(got[4].key, "good/one") || !strcmp(got[2].key, "good/one")), "the one good line was lost with the rest");
-		put(path, "good/two,count,host,1,9,-,-,-,x 0\n\0good/three,count,host,1,9,-,-,-,x 0\n", 70u);
-		CHECK(fzn_schema_files_read(dir, "chat", CHAT, 2u, &got, &room) == 4u, "a file with a NUL in it was read");
 		(void)unlink(path);
+		/* A FILE WITH A NUL IN IT, a dozen of them: what is kept of one shows only where it
+		 * is read last, and the order a directory is read in is its own. */
+		for (i = 0; i < 12u; i++) {
+			(void)snprintf(path, sizeof(path), "%s/schema/bad%u", dir, i);
+			put(path, "good/two,count,host,1,9,-,-,-,x 0\n\0good/three,count,host,1,9,-,-,-,x 0\n", 70u);
+		}
+		CHECK(fzn_schema_files_read(dir, "chat", CHAT, 2u, &got, &room) == 4u, "a file with a NUL in it was read");
+		for (i = 0; i < 12u; i++) {
+			(void)snprintf(path, sizeof(path), "%s/schema/bad%u", dir, i);
+			(void)unlink(path);
+		}
 	}
 	{
 		/* EVERY LINE CUT SHORT at every length is one or none, and never read past. */
