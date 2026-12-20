@@ -545,6 +545,9 @@ static void publish(const char *subject, const char *name)
 }
 /* THIS HOST'S OWN WORD of how it reaches another, sec 1906, below. */
 static void way_said(const fzn_request_t *request);
+
+/* A SETTING WRITTEN HERE FOR ANOTHER HOST, or the estate, sec 1913, below. */
+static void setting_said(const fzn_request_t *request);
 static void publish_change(const fzn_request_t *request, const char *reply, size_t n,
                            size_t reply_cap);
 
@@ -1131,8 +1134,10 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
 	subject[s] = '\0';
 	if (at < request->arg_len && request->arg[at] != ' ')
 		return;
-	if (!strcmp(subject, "setting"))
+	if (!strcmp(subject, "setting")) {
 		way_said(request);
+		setting_said(request);
+	}
 	/* `add event` PUBLISHED ITS OWN EVENT ALREADY (sec 1419): told again as
 	 * a change of `event`, each subscriber would read a second line no
 	 * state stands behind. */
@@ -41479,6 +41484,21 @@ static void targets_moved(struct pull_target *pulls, size_t npulls_base, size_t 
 		say(FZN_ENTRY_INFO, "node/siblings", "%02x%02x%02x%02x says hello from %s port %ld: asked there from now", pt->pairing.node[0],
 		    pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3], pt->host, pt->port);
 	}
+}
+
+/* A SETTING WRITTEN HERE FOR ANOTHER HOST, or for the estate or a group, sec 1913: it goes in a
+ * round begun now, and not at the next timed one. A host's remote/admin turned on from another of
+ * the person's was off there for up to a minute, and a window asking it meanwhile was refused
+ * (fuzzypickles, 20261220T2225Z). This host's own settings are its own and go nowhere. */
+static void setting_said(const fzn_request_t *request)
+{
+	static const char HOST[] = "setting host";
+
+	if (request->arg_len > sizeof(HOST) - 1u && !memcmp(request->arg, HOST, sizeof(HOST) - 1u)
+	    && request->arg[sizeof(HOST) - 1u] == ' ')
+		return;
+	news_round_due = 1;
+	say(FZN_ENTRY_DEBUG, "node/settings", "a setting for another host, a group or the estate written: a round soon");
 }
 
 /* THIS HOST'S OWN net/via/ OR net/ssh/ WRITTEN OR REMOVED, sec 1906: the way is turned there

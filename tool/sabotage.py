@@ -21746,6 +21746,13 @@ SABOTAGES = [
 		"a shared note's edit waits for its contact's next round, up to a minute; live_share_soon only -- sec 1911",
 	),
 	(
+		"setting-said-waits",
+		"node/daemon.c",
+		"\tnews_round_due = 1;\n\tsay(FZN_ENTRY_DEBUG, \"node/settings\", \"a setting for another host, a group or the estate written: a round soon\");\n",
+		"\tsay(FZN_ENTRY_DEBUG, \"node/settings\", \"a setting for another host, a group or the estate written: a round soon\");\n",
+		"a setting written for another host waits for the next timed round, up to a minute; live_via a may catch it -- sec 1913",
+	),
+	(
 		"state-dir-backup-mode-0700",
 		"node/state_dir.c",
 		"\tif ((st.st_mode & 07777) != 0700)\n\t\treturn say_why(why, \"not mode 0700: a backup holds the identity's seed\");\n",

@@ -94818,3 +94818,21 @@ to visitors by `visitors`, off as it comes, so such a member was refused everyth
   follower of before reads it as nobody, which refuses, and is never let in by it.
 
 **Tests:** `tool/live_ext.py` c4, in-process and in a follower.
+
+## 1913. A setting written for another host goes at once, 2026-12-20 {#setting-soon}
+
+Status:  settled 2026-12-20
+Decides: setting-soon
+
+fuzzypickles, 20261220T2225Z: desk turned laptop's `remote/admin` on, answered ok, and its window
+asked laptop's settings every 3 s for 90 s, refused each time. Their test passed at 5bea418d
+and failed at a88f0f58 and 8138d2b4. Read from their logs kept by a copy of the test: laptop ran
+the first line at 22:46:45, a minute after the setting was written -- at desk's next timed
+round, which carried it. Nothing in the range turned it off; where a round fell decided whether
+the 90 s held it.
+
+- **A setting written here for another host, a group or the estate starts a round soon**, as a
+  line does (sec 1004), so it is there in seconds. One of this host's own goes nowhere and starts
+  nothing.
+
+**Tests:** `tool/live_via.py` a, 3.5 s. Sabotage: one entry, caught where the round falls late.

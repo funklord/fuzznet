@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A host reached only over a stream, as over ssh: `make livecheck`, sec 1891.
 
-    a  A and B, one estate; B says it is at a port where nothing answers
+    a  A and B, one estate; B says it is at a port where nothing answers; a setting A writes for
+       B is at B in seconds (sec 1913)
     b  a bridge listens at A's side and carries A's frames over a command's stdin and stdout
        to a bridge beside B -- here the second bridge itself, where a person would put
        `ssh -J jump hostb fuzznet-bridge ...`; A told by its own net/via/ that B is there
@@ -98,6 +99,15 @@ def main(argv):
 				return said("a", "rrpc status at " + b).startswith("error no procedure")
 
 			print("livecheck: a: B says it is where nothing answers")
+
+			# A SETTING FOR ANOTHER HOST goes at once, sec 1913, not at the next timed round:
+			# remote/admin turned on from A was off at B for up to a minute.
+			began = time.monotonic()
+			if said("a", "set setting host=%s remote/admin on" % b) != "ok":
+				raise failed("a: A would not turn on B's remote/admin")
+			until("a: B's remote/admin, turned on from A, was not on at B within 15 s",
+			      lambda: said("b", "get setting host remote/admin").endswith(" on"), 15.0)
+			print("livecheck: a: a setting A wrote for B was at B in %.1f s" % (time.monotonic() - began))
 
 			def over_bridge():
 				for row in said("a", "list leg").split(" "):
